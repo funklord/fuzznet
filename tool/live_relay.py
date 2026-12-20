@@ -75,7 +75,7 @@ FINAL = "63" * 16
 FOURTH = "64" * 16
 FIFTH = "65" * 16
 QUOTA_RE = re.compile(r"the relay to 127\.0\.0\.1 refused: over this host's relay quota")
-PASSED_RE = re.compile(r"127\.0\.0\.1 passed over: reached only through a relay lately")
+PASSED_RE = re.compile(r"127\.0\.0\.1 passed over: reached only through a relay or another of theirs lately")
 NOBODY_RE = re.compile(r"line\(s\) offered to 127\.0\.0\.1: 0 delivered, 0 settled, 0 refused, "
                        r"1 unanswered")
 PREKEY_HOST = slice(4, 68)

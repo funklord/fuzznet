@@ -204,6 +204,9 @@ void fzn_node_relay_saw(fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN],
 			if (r->seen[i].when < r->seen[pick].when)
 				pick = i;
 	}
+	if (!r->seen[pick].used || memcmp(r->seen[pick].key, key, FZN_PUBKEY_LEN) != 0 || r->seen[pick].at.len != at->len
+	    || memcmp(r->seen[pick].at.storage, at->storage, at->len) != 0)
+		r->moved = 1;
 	memcpy(r->seen[pick].key, key, FZN_PUBKEY_LEN);
 	r->seen[pick].at = *at;
 	r->seen[pick].when = now;

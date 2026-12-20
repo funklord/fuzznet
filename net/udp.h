@@ -149,6 +149,11 @@ fzn_udp_err_t fzn_udp_broadcast(int fd);
 fzn_udp_err_t fzn_udp_addr_text(const fzn_udp_addr_t *addr, char host[FZN_UDP_HOST_MAX],
                                 uint16_t *port);
 
+/* WHERE THIS MACHINE WOULD SPEAK FROM to somebody far away, its IPv4 address as text into
+ * `out`: the kernel's choice of way and no packet. ERR_ADDR where it has no way out. It
+ * changes as a phone leaves one network for another, and not as a bridge comes and goes. */
+fzn_udp_err_t fzn_udp_way_out(char out[FZN_UDP_HOST_MAX]);
+
 /* A BEARER OVER THIS SOCKET, to one address, for `device/device.h` on a host (sec
  * 935): frames go whole. `link` is the bearer's context and outlives it. */
 typedef struct fzn_udp_link {

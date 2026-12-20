@@ -95,8 +95,14 @@ static void test_where_peers_said_hello(void)
 	fzn_node_relay_init(&r);
 	memset(key, 0x33, sizeof(key));
 	CHECK(!fzn_node_relay_where(&r, key, &got, &when), "a peer never seen was found");
+	r.moved = 0;
 	fzn_node_relay_saw(&r, key, &a, 10u);
+	CHECK(r.moved, "a host first heard is not told as one");
+	r.moved = 0;
+	fzn_node_relay_saw(&r, key, &a, 11u);
+	CHECK(!r.moved, "a host heard where it was is told as moved, and turned to every time");
 	fzn_node_relay_saw(&r, key, &b, 20u);
+	CHECK(r.moved, "a host heard somewhere else is not told as moved");
 	CHECK(fzn_node_relay_where(&r, key, &got, &when) && same(&got, &b) && when == 20u,
 	      "a peer's latest hello did not replace its earlier");
 	fzn_node_relay_init(&r);

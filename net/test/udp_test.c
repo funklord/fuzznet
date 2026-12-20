@@ -258,6 +258,22 @@ int main(void)
 		   "no socket was read for a port");
 	}
 
+	/* WHERE THIS MACHINE SPEAKS FROM, sec 1907: an address of its own, or that it has no
+	 * way out, as in a container with no network. */
+	{
+		char out[FZN_UDP_HOST_MAX] = "", again[FZN_UDP_HOST_MAX] = "";
+		const fzn_udp_err_t way = fzn_udp_way_out(out);
+		int fd = -1;
+
+		ok(way == FZN_UDP_OK ? fzn_udp_bind(AF_INET, out, 0, &fd) == FZN_UDP_OK && strcmp(out, "0.0.0.0") != 0 && strcmp(out, "192.0.2.1") != 0
+		                     : way == FZN_UDP_ERR_ADDR && !out[0],
+		   "where this machine speaks from is no address of its own");
+		if (fd >= 0)
+			fzn_udp_close(fd);
+		ok(fzn_udp_way_out(again) == way && !strcmp(out, again), "it moved between one look and the next");
+		ok(fzn_udp_way_out(NULL) == FZN_UDP_ERR_ADDR, "nowhere to say it");
+	}
+
 	/* Oversize send: one byte past the maximum is refused, not
 	 * fragmented. The exact maximum went through above, so the two
 	 * together pin the boundary. */

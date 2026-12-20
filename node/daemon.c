@@ -3169,6 +3169,17 @@ static const int fresh_messages_plan[] = {
 	ROUND_MESSAGES_ROUND, ROUND_JOURNAL, ROUND_JOURNAL_SETTLE, ROUND_MESSAGES_ROUND,
 	ROUND_DELIVER,        0
 };
+
+static const int deliver_plan[] = { ROUND_DELIVER, 0 };
+
+/* WHERE A ROUND MAY BE HELD for a fresh line's steps, sec 1907: before a step that begins a
+ * conversation, never before one that reads what the last began. A round that asks one who
+ * does not answer takes some 9 s of each minute, and a line waited for its end. */
+static int round_may_wait(int step)
+{
+	return step == ROUND_ROUTING || step == ROUND_GRANTS || step == ROUND_MEMBERS || step == ROUND_RECEIVED_IN_ROUND
+	       || step == ROUND_CONTACTS || step == ROUND_GROUPS || step == ROUND_REFERENCES || step == ROUND_END;
+}
 /* A STREAM FETCH ASKED (sec 632), and WHERE THIS HOST IS SEEN (sec 621). */
 static const int streams_plan[] = { ROUND_STREAMS, ROUND_STREAMS_SETTLE, 0 };
 static const int received_plan[] = { ROUND_RECEIVED, ROUND_SHARES_SETTLE, 0 };
@@ -4216,6 +4227,10 @@ static void own_acts_applied(const fzn_node_admin_t *admin, const char *reply, s
 }
 
 /* The grants indexed. */
+/* A CONTACT ADDED ON ANOTHER MEMBER came in, sec 1907: the round that names it and asks
+ * that member for its hosts begins soon, and not a minute on. */
+static int contact_came;
+
 static size_t apply_journal(void)
 {
 	fzn_node_apply_tally_t tally, one;
@@ -4231,6 +4246,7 @@ static size_t apply_journal(void)
 		err = fzn_node_apply_round(&node_apply, &one);
 		tally.applied += one.applied;
 		tally.grants += one.grants;
+		contact_came |= one.contacts != 0u;
 		tally.refused += one.refused;
 		tally.waiting = one.waiting;
 		if (err != FZN_NODE_PULL_REFUSED || tries == 8u || !room_for_round())
@@ -31945,34 +31961,32 @@ static void live_pump(void)
 		(void)fzn_live_expire(&node_calls, wall_clock(), live_gone, NULL);
 }
 
-/* WHETHER `contact_targets[t]` IS RUNG for `who`: a host of theirs that answers this one, or,
- * where none does, one that a relay might reach -- from a network that lets this host speak to
- * nobody but its own home, every contact's host is silent, and each rings by way of home (sec
- * 1898). */
+/* WHETHER `contact_targets[t]` IS RUNG for `who`: a host of theirs that answers this one, or
+ * one that a relay might reach -- from a network that lets this host speak to nobody but its
+ * own home, every contact's host is silent, and each rings by way of home (sec 1898). Whether
+ * another of theirs answers says nothing of it, sec 1907: a phone at home behind its router
+ * answers nobody directly, and with its server up the server alone was rung. One switched off
+ * costs the few words a ring is said in. */
 static int contact_rung(const uint8_t who[FZN_PUBKEY_LEN], size_t t)
 {
-	size_t i;
-
 	if (memcmp(contact_targets[t].contact, who, FZN_PUBKEY_LEN) != 0)
 		return 0;
-	if (!contact_targets[t].down)
-		return 1;
-	for (i = 0; i < ncontact_targets; i++)
-		if (!contact_targets[i].down && memcmp(contact_targets[i].contact, who, FZN_PUBKEY_LEN) == 0)
-			return 0;
-	return contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL;
+	return !contact_targets[t].down || (contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL);
 }
 
-/* THE HOST TO RING for contact `who`: its first host this host can reach. */
+/* THE HOST TO RING for contact `who`: its first that answers this one, or its first that a
+ * relay might reach. */
 static int contact_host(const uint8_t who[FZN_PUBKEY_LEN], uint8_t host[FZN_PUBKEY_LEN])
 {
 	size_t i;
+	int down;
 
-	for (i = 0; i < ncontact_targets; i++)
-		if (contact_rung(who, i)) {
-			memcpy(host, contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN);
-			return 1;
-		}
+	for (down = 0; down < 2; down++)
+		for (i = 0; i < ncontact_targets; i++)
+			if (!contact_targets[i].down == !down && contact_rung(who, i)) {
+				memcpy(host, contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN);
+				return 1;
+			}
 	return 0;
 }
 
@@ -36757,13 +36771,47 @@ static int time_ask_relayed(size_t t, uint64_t now)
 /* HELLO, sec 622, every FZND_HELLO_EVERY seconds: a NOP from the serving
  * socket to each peer this host pulls from, so one that relays knows where
  * this host is reached and a NAT keeps the way open. */
+static int hello_due;
+
+/* THIS HOST ON ANOTHER NETWORK, sec 1907, looked for every two seconds: everybody is told
+ * where it is now, what was known of who is reached only by a relay is let go, as it was known
+ * from elsewhere, and a round begins. A phone that left home was looked for there until its
+ * next hello, and tried its own contacts by the ways it had had. */
+static void relayed_forgotten(void);
+
+static void own_way_tend(void)
+{
+	static char was[FZN_UDP_HOST_MAX];
+	static uint64_t looked_ms;
+	static int looked;
+	char now_at[FZN_UDP_HOST_MAX] = "";
+
+	if (looked && mono_ms() - looked_ms < 2000u)
+		return;
+	looked_ms = mono_ms();
+	if (fzn_udp_way_out(now_at) != FZN_UDP_OK)
+		now_at[0] = '\0';
+	if (looked && strcmp(was, now_at) != 0) {
+		say(FZN_ENTRY_INFO, "node/peer", "this host speaks from %s now, and not %s", now_at[0] ? now_at : "nowhere",
+		    was[0] ? was : "nowhere");
+		if (now_at[0]) {
+			hello_due = 1;
+			news_round_due = 1;
+			relayed_forgotten();
+		}
+	}
+	looked = 1;
+	(void)snprintf(was, sizeof(was), "%s", now_at);
+}
+
 static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, uint64_t now)
 {
 	static uint64_t next;
 	size_t i;
 
-	if (serving_fd < 0 || (now < next && next <= now + FZND_HELLO_EVERY))
+	if (serving_fd < 0 || (!hello_due && now < next && next <= now + FZND_HELLO_EVERY))
 		return;
+	hello_due = 0;
 	next = now + FZND_HELLO_EVERY;
 	for (i = 0; i < npulls; i++)
 		if (!pulls[i].gone)
@@ -37163,6 +37211,16 @@ static void relayed_set(const struct pull_target *pt, uint64_t now)
 	relayed[at].port = pt->port;
 	relayed[at].until = now + FZND_RELAYED_S;
 }
+
+/* NONE OF THEM KNOWN ANY MORE, as this host is somewhere else. */
+static void relayed_forgotten(void)
+{
+	size_t i;
+
+	for (i = 0; relayed && i < ct_cap; i++)
+		relayed[i].until = 0;
+}
+
 /* ROOM FOR `want` CONTACT HOSTS in every table sized by them, sec 704,
  * grown by half again; what is held is kept and the rest zeroed. Only while
  * no request is in flight: talks and asks point into these tables, and a
@@ -37229,9 +37287,23 @@ static int contact_room(size_t want)
 
 static struct pull_target *deliver_relay_pt(const struct deliver_talk *dt, const char **name);
 
+/* LINES NOBODY TOOK, sec 1907: tried again after 5, 10, 20 and 40 s, and then each timed
+ * round as ever. One of two who had just moved was heard of at the relay seconds after it
+ * had said it knew nothing of it, and the line waited a minute more. */
+#define FZND_DELIVER_AGAIN_MS 5000u
+#define FZND_DELIVER_AGAINS 4u
+static struct {
+	int left;
+	unsigned tries;
+	uint64_t at_ms;
+} deliver_again;
+
 static void deliver_over(struct deliver_talk *dt)
 {
-	(void)dt;
+	if (dt->err == FZN_MESSAGES_OK && dt->d.tally.unanswered && !dt->d.tally.delivered) {
+		deliver_again.left = 1;
+		deliver_again.at_ms = mono_ms();
+	}
 	if (round_pending)
 		round_pending--;
 }
@@ -37289,6 +37361,14 @@ static void deliver_host_done(struct deliver_talk *dt)
 		/* ALL OF THEM TAKEN, OR NONE WAITING: this contact is done. A
 		 * refusal or no answer tries its next host. */
 		if (dt->err == FZN_MESSAGES_OK && !d->refused && !d->unanswered) {
+			/* THOSE BEFORE IT THAT DID NOT ANSWER are passed over next time, sec 1907:
+			 * a phone at home behind its router cost each line 3 s before the server
+			 * that takes them for it. Not put off again by each line: asked directly
+			 * once the mark ends, or at once where it is found somewhere else. */
+			for (size_t j = 0; d->sent && j < dt->at; j++)
+				if (dt->hosts[j].target >= 0 && contact_targets[dt->hosts[j].target].down
+				    && relayed_of(dt->hosts[j].pt, dt->now) < 0)
+					relayed_set(dt->hosts[j].pt, dt->now);
 			deliver_over(dt);
 			return;
 		}
@@ -37317,6 +37397,15 @@ static void deliver_host_done(struct deliver_talk *dt)
 			deliver_relay_next(dt);
 			return;
 		}
+	}
+	/* NOTHING LEFT TO SAY TO IT, sec 1907: that tells nothing of the way, and ended the mark
+	 * below, so that the next line waited 3 s at the address it is not at. */
+	if (dt->err == FZN_MESSAGES_OK && !d->sent) {
+		dt->at++;
+		dt->relay = 0;
+		dt->own_tried = 0;
+		deliver_relay_next(dt);
+		return;
 	}
 	/* NOT REACHED THROUGH THIS ONE EITHER: asked directly next round. */
 	{
@@ -37472,7 +37561,7 @@ static void deliver_host(struct deliver_talk *dt)
 		/* RELAYED TO FIRST, sec 699: not asked where it went unanswered. */
 		if (ti >= 0 && relayed_of(dt->hosts[dt->at].pt, dt->now) >= 0) {
 			say(FZN_ENTRY_DEBUG, "messages/deliver",
-			    "%s passed over: reached only through a relay lately", dt->hosts[dt->at].name);
+			    "%s passed over: reached only through a relay or another of theirs lately", dt->hosts[dt->at].name);
 			contact_targets[ti].down = 1;
 			deliver_unanswered(ti, dt->now);
 			friends_asked_for((size_t)ti, dt->now);
@@ -40925,8 +41014,10 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 	fzn_udp_addr_t node;
 	uint16_t port = 0;
 
+	/* AND WHERE IT SAYS HELLO FROM, sec 1907, as for any other of this estate's: a phone its
+	 * server joined by was asked where it stood that day, and never again reached by it. */
 	if (ssh_via(pt->pairing.node, host, &port) || fzn_node_settings_via(&node_settings, pt->pairing.node, host, &port)
-	    || tcp_via(pt->pairing.node, host, &port)) {
+	    || tcp_via(pt->pairing.node, host, &port) || heard_way(pt->pairing.node, host, &port)) {
 		if (fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK) {
 			say(FZN_ENTRY_WARNING, "node/round", "%s port %u, the way said to %02x%02x%02x%02x, is no address here: asked where it "
 			    "was", host, (unsigned)port, pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3]);
@@ -40957,6 +41048,46 @@ static void base_targets_ways(struct pull_target *pulls, size_t n)
 	for (i = 0; i < n && i < FZND_ROUND_TARGETS_MAX; i++)
 		if (!pulls[i].gone)
 			base_target_way(&pulls[i], &base_ways[i]);
+}
+
+/* ONE OF THIS ESTATE'S HEARD SOMEWHERE ELSE, sec 1907: its way turned there and then, and
+ * not at the next timed round, so what is written meanwhile goes where it is. Silent until
+ * now, it is told what it missed. Between rounds only, as a round's talks hold their ways. */
+static void targets_moved(struct pull_target *pulls, size_t npulls_base, size_t npulls)
+{
+	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u], other[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t port = 0, other_port = 0;
+	fzn_udp_addr_t node;
+	size_t i, at;
+
+	for (i = 0; i < npulls; i++) {
+		struct pull_target *const pt = &pulls[i];
+		const fzn_udp_addr_t was = pt->caller.node;
+		const int silent_there = silent_peer(pt);
+
+		if (pt->gone || !heard_way(pt->pairing.node, host, &port))
+			continue;
+		if (i < npulls_base) {
+			base_target_way(pt, &base_ways[i]);
+		} else if (!ssh_via(pt->pairing.node, other, &other_port)
+		           && !fzn_node_settings_via(&node_settings, pt->pairing.node, other, &other_port)
+		           && !tcp_via(pt->pairing.node, other, &other_port)
+		           && fzn_udp_resolve(contact_family, host, port, &node) == FZN_UDP_OK) {
+			(void)snprintf(sibling_hosts[i - npulls_base], sizeof(sibling_hosts[0]), "%s", host);
+			pt->host = sibling_hosts[i - npulls_base];
+			pt->port = (long)port;
+			pt->caller.node = node;
+		}
+		if (same_way(&was, &pt->caller.node))
+			continue;
+		at = silent_find(pt);
+		if (at < n_silent)
+			silent[at].misses = 0;
+		if (silent_there)
+			news_round_due = 1;
+		say(FZN_ENTRY_INFO, "node/siblings", "%02x%02x%02x%02x says hello from %s port %ld: asked there from now", pt->pairing.node[0],
+		    pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3], pt->host, pt->port);
+	}
 }
 
 /* THIS HOST'S OWN net/via/ OR net/ssh/ WRITTEN OR REMOVED, sec 1906: the way is turned there
@@ -43858,6 +43989,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		const uint64_t pull_every = FZN_TUNE("PULL_EVERY", FZND_PULL_EVERY, 86400u);
 		int round_step = 0;
 		const int *plan = round_plan;
+		/* A ROUND HELD for a fresh line's steps, its place in `round_plan`, or 0. */
+		size_t held_at = 0;
 		size_t plan_at = 0;
 		/* THE COMMAND LINE'S PEERS; a round adds the siblings after them. */
 		size_t npulls_base = npulls;
@@ -44037,6 +44170,11 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				}
 				last_pass = pass;
 			}
+			/* ONE SAYING HELLO FROM SOMEWHERE ELSE, sec 1907. */
+			if (relay_tables.moved && !round_step) {
+				relay_tables.moved = 0;
+				targets_moved(pulls, npulls_base, npulls);
+			}
 			/* A GROUP LINE WRITTEN HERE, sealed between rounds, sec 1004. */
 			if (group_seal_due && !round_step)
 				group_seal_written();
@@ -44074,6 +44212,21 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			 * meanwhile -- a sibling mid-round no longer waits out this
 			 * host's whole round for an answer. Every step reads the
 			 * round's one clock, as the round in one piece did. */
+#ifdef FZN_RECORD_STORE_FILE_ON
+			/* A LINE WRITTEN OR TAKEN WHILE A ROUND GOES ON, sec 1907: sent between two of
+			 * its steps, the round going on after. */
+			if (round_step && !round_pending && !held_at && plan == round_plan && round_may_wait(round_step) && messages_on
+			    && node_messages.fresh && (now >= last_fresh_round + 2u || last_fresh_round > now)) {
+				node_messages.fresh = 0;
+				last_fresh_round = now;
+				held_at = plan_at;
+				plan = fresh_messages_plan;
+				deliver_again.left = 0;
+				deliver_again.tries = 0;
+				plan_at = 0;
+				round_step = plan[0];
+			}
+#endif
 			/* A STEP STILL WAITING on its conversations holds the next. */
 			if (round_step && !round_pending) {
 				const uint64_t step_began = mono_ms();
@@ -44391,6 +44544,12 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				}
 				loop_note(loop_longest_step, step_began);
 				round_step = plan[++plan_at];
+				if (!round_step && held_at) {
+					plan = round_plan;
+					plan_at = held_at;
+					round_step = plan[plan_at];
+					held_at = 0;
+				}
 			}
 #ifdef FZN_SPOOL_FILE_ON
 			/* A FETCH UNDER WAY moves on every pass, round or no round: its
@@ -44417,6 +44576,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* A TRASH JUST EMPTIED is carried to the pull peers now, not
 				 * at the next round. sec 433. */
 				/* HELLO to the peers it pulls from, sec 622. */
+				own_way_tend();
 				say_hello(pulls, npulls, state.udp_fd, now);
 				metric_log_legs(now);
 				grants_of_the_gone(now);
@@ -44455,9 +44615,15 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 
 					contact_pair_due = 0;
 					paired = pair_contact_devices();
-					if (paired)
+					if (paired) {
 						say(FZN_ENTRY_INFO, "contact/devices",
 						    "%zu contact device(s) paired as offered", paired);
+						/* TOLD WHERE THIS ONE IS at once, sec 1907, as one of them
+						 * may be who carries to it: a round away, each was a host
+						 * that had not said where it is. */
+						load_contact_targets();
+						hello_due = 1;
+					}
 				}
 				/* WHAT THIS ESTATE TOOK BACK, told; and what a contact's did,
 				 * asked. sec 1856. */
@@ -44508,6 +44674,18 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				last_fresh_round = now;
 				targets_gone(pulls, npulls_base);
 				plan = fresh_messages_plan;
+				deliver_again.left = 0;
+				deliver_again.tries = 0;
+				plan_at = 0;
+				round_step = plan[0];
+				round_now = now;
+			}
+			/* AND ONE NOBODY TOOK, again (`deliver_again`). */
+			if (!round_step && messages_on && deliver_again.left && deliver_again.tries < FZND_DELIVER_AGAINS
+			    && mono_ms() - deliver_again.at_ms >= (uint64_t)FZND_DELIVER_AGAIN_MS << deliver_again.tries) {
+				deliver_again.left = 0;
+				deliver_again.tries++;
+				plan = deliver_plan;
 				plan_at = 0;
 				round_step = plan[0];
 				round_now = now;
@@ -44526,6 +44704,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					arrived_at = ms;
 					journal_arrived = 0;
 					LOOP_TIMED("apply_journal", grants = apply_journal());
+					if (contact_came)
+						news_round_due = 1;
+					contact_came = 0;
 					if (grants) {
 						follow_estate(identity.pubkey, &state, running_roots);
 						object_round_due = 1;

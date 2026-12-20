@@ -998,6 +998,8 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 				}
 				if (out == APPLIED && fzn_record_kind(rec) != (uint32_t)FZN_OBJECT_HOP)
 					tally->applied++;
+				if (out == APPLIED && fzn_record_kind(rec) == (uint32_t)FZN_OBJECT_ROSTER_ADD)
+					tally->contacts++;
 				if (out == REFUSED)
 					tally->refused++;
 				(void)fzn_journal_confirm(&ap->journal->journal, entry->issuer,

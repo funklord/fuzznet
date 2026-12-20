@@ -93970,7 +93970,9 @@ less until another program happened to end.
 would have to know there is one to set. What a program carries says what a person loses.
 
 **Left:** two programs that carry as much go by who came first, as before; a program's own verbs are
-answered by the face alone, so one with an extension of its own that follows still lacks them.
+answered by the face alone, so one with an extension of its own that follows still lacks them. And the
+port is each program's own to be told: one started with no `--udp-port` that takes the face from one
+with it serves none, and the node is out of reach (met by `live_ext` c9, 2026-12-20).
 
 **FOUND on the ml350, the same day** (fuzzypickles, 20261218T1122Z): dirigentd handed fzpd the
 face, and fzpd could not listen and ended, twice, leaving the node to dirigentd. Both find the
@@ -94636,3 +94638,49 @@ This host's own word only. An admin's, written from another host, is read by the
 brings it.
 
 **Tests:** `tool/live_via.py` b. Sabotage: two entries.
+
+## 1907. Two at home write in a second, not a minute, 2026-12-20 {#two-at-home}
+
+Status:  settled 2026-12-20
+Decides: two-at-home
+
+fuzzypickles, 20261220T1822Z, measured between two homes, each behind a router with random
+ports, and a machine of one of them where both reach it: a line took 12 s one way and 59.9 s the
+other, and a ring 55 s. `tool/live_home.py` is that world, in network namespaces of its own,
+and these were in the way:
+
+- **The host one joined by was asked where it stood that day.** A phone makes an estate and its
+  owner's server joins by it: the server then asked and pushed to the phone's first address for
+  good, whatever the phone said hello from, so the phone heard of each line at its own timed
+  round. Its way is now where it says hello from, as any other sibling's is (sec 1036).
+- **A host heard somewhere else is turned to at once**, between rounds, and not at the next
+  timed one; one that was silent till then is told what it missed.
+- **A delivery with nothing left to say forgot the relay** that had just worked (sec 699), so the
+  next line waited 3 s at an address nobody is at.
+- **A phone that does not answer was asked before the server that does**, each line. Passed over
+  for ten minutes now, as one reached by a relay is, or until it is heard somewhere else.
+- **A line waited for the round to end**, and a round that asks one who does not answer takes
+  some 9 s of each minute. Its steps run between two of the round's, before one that begins a
+  conversation and never before one that reads what the last began.
+- **A line nobody took waited a timed round**, though the relay heard of the one it was for
+  seconds later. Tried again after 5, 10, 20 and 40 s, and then each round as before.
+- **A contact made on a phone was known to its server a round later**, up to a minute in which
+  it carried nothing between the two. It begins a round as it hears of one; and a host told of
+  another of a contact's says hello to it at once.
+- **A call rang the server alone** where the server answered and the phone did not: any host
+  of theirs that a relay might reach is rung now, whichever else answers.
+- **A phone did not notice that it had moved**, and was heard from its new address at its next
+  hello, within 20 s. Each host looks every two seconds where it speaks from
+  (`fzn_udp_way_out`, the kernel's choice of way and no packet); changed, everybody is told at
+  once, and what it knew of who is reached only by a relay is let go.
+
+**Measured after**, at load 100: a line 1 to 3 s either way, a ring 0.1 to 1 s, and the first
+line after both moved, seconds after they had met, 4 s where it was 85 to 140. On a disk as busy
+as that machine's a store's write alone held a host for 12 s, so the test keeps its stores in
+memory.
+
+**Left:** what a contact's hosts are asked each round -- their devices, what they took back, a
+group's lines -- is asked directly alone, so two only ever reached by a relay learn it from no
+one.
+
+**Tests:** `tool/live_home.py`, `tool/live_relay.py`, `relay_test`. Sabotage: six entries.

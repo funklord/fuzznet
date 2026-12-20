@@ -393,6 +393,27 @@ fzn_udp_err_t fzn_udp_addr_text(const fzn_udp_addr_t *addr, char host[FZN_UDP_HO
 	return FZN_UDP_ERR_ADDR;
 }
 
+fzn_udp_err_t fzn_udp_way_out(char out[FZN_UDP_HOST_MAX])
+{
+	fzn_udp_addr_t far, near;
+	struct sockaddr_storage ss;
+	socklen_t len = sizeof(ss);
+	uint16_t port = 0;
+	int fd = -1, ok;
+
+	/* AN ADDRESS NOBODY HAS (192.0.2.0/24 is for documents), so the way is the default one. */
+	if (!out || fzn_udp_resolve(AF_INET, "192.0.2.1", 9u, &far) != FZN_UDP_OK || fzn_udp_bind(AF_INET, NULL, 0, &fd) != FZN_UDP_OK)
+		return FZN_UDP_ERR_ADDR;
+	ok = connect(fd, (const struct sockaddr *)far.storage, (socklen_t)far.len) == 0
+	     && getsockname(fd, (struct sockaddr *)&ss, &len) == 0 && (size_t)len <= sizeof(near.storage);
+	fzn_udp_close(fd);
+	if (!ok)
+		return FZN_UDP_ERR_ADDR;
+	memcpy(near.storage, &ss, (size_t)len);
+	near.len = len;
+	return fzn_udp_addr_text(&near, out, &port);
+}
+
 fzn_udp_err_t fzn_udp_local_port(int fd, uint16_t *port)
 {
 	struct sockaddr_storage ss;

@@ -79,6 +79,9 @@ typedef struct fzn_node_relay {
 	fzn_node_relay_route_t *routes;
 	fzn_node_relay_seen_t *seen;
 	size_t routes_cap, seen_cap;
+	/* ONE SEEN SOMEWHERE ELSE than it was, or for the first time, sec 1907: set by
+	 * `fzn_node_relay_saw`, cleared by whoever turns its ways. */
+	int moved;
 	fzn_node_relay_route_t own_routes[FZN_NODE_RELAY_ROUTES_MAX];
 	fzn_node_relay_seen_t own_seen[FZN_NODE_RELAY_SEEN_MAX];
 	fzn_node_relay_session_t sessions[FZN_NODE_RELAY_SESSIONS_MAX];
