@@ -41371,8 +41371,11 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 		how = 1;
 	/* AND WHERE IT SAYS HELLO FROM, sec 1907, once it answers nothing where it was: a phone its
 	 * server joined by was asked where it stood that day, and never again reached by it. Not
-	 * before: a hello carried by a bridge comes from the bridge's end, which is no way to it. */
-	else if ((silent_peer(pt) || (w->turned && w->by_hello)) && heard_way(pt->pairing.node, host, &port))
+	 * before: a hello carried by a bridge comes from the bridge's end, which is no way to it.
+	 * Not heard this round or the last, as well as silent: a round's start forgets who was
+	 * not, so silent alone never held when a round turned it, and a slow host kept asking the
+	 * old address. */
+	else if ((silent_peer(pt) || !answered_lately(pt) || (w->turned && w->by_hello)) && heard_way(pt->pairing.node, host, &port))
 		how = 2;
 	if (how) {
 		if (fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK) {

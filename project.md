@@ -94654,7 +94654,10 @@ and these were in the way:
   good, whatever the phone said hello from, so the phone heard of each line at its own timed
   round. Its way is now where it says hello from once it answers nothing where it was: a hello
   carried by a bridge comes from the bridge's end (`live_via` d), so one that answers is left
-  where it is, and one turned is still said hello to where it was told it is.
+  where it is, and one turned is still said hello to where it was told it is. "Answers nothing"
+  is not heard this round or the last: a round's start forgets who was not heard, so a test of
+  silence alone never held when a round turned it, and under a sanitizer, slow enough to change
+  the order, the server asked the phone's old address for good.
 - **A host heard somewhere else is turned to at once**, between rounds, and not at the next
   timed one; one that was silent till then is told what it missed.
 - **A delivery with nothing left to say forgot the relay** that had just worked (sec 699), so the
