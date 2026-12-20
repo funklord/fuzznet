@@ -2523,10 +2523,15 @@ static int leg_budget_say(size_t leg)
 	return 1;
 }
 
+/* WHAT CARRIES A LEG AT 127.0.0.1, sec 1910, into `out`: `tcp:HOST:PORT` for the TCP way
+ * (sec 1898), `ssh:HOST` for a bridge this node runs (sec 1893), `-` for the address itself.
+ * Without it the window said a host reached over TCP was at 127.0.0.1. */
+static void leg_way(const char *host, uint16_t port, char *out, size_t cap);
+
 static size_t leg_row(size_t i, uint64_t now, char *row, size_t cap)
 {
 	struct leg_fact f;
-	char lat[24], loss[24], age[24];
+	char lat[24], loss[24], age[24], way[FZN_NODE_SETTINGS_HOST_MAX + 16u];
 	int k;
 
 	if (!leg_fact_of(i, now, &f))
@@ -2543,7 +2548,8 @@ static size_t leg_row(size_t i, uint64_t now, char *row, size_t cap)
 	/* AND SEC 1210'S, after them so a reader of the first nine reads on:
 	 * the two ages in ms and `-` for never, the losses in a row, the asks
 	 * out, in use 1 or 0, the cost and `-` for none, and the budget's
-	 * limit, spent and window. */
+	 * limit, spent and window; and sec 1910's way after those. */
+	leg_way(f.host, f.port, way, sizeof(way));
 	{
 		char asked_ago[24], answer_ago[24], cost[24];
 
@@ -2553,13 +2559,13 @@ static size_t leg_row(size_t i, uint64_t now, char *row, size_t cap)
 		               (unsigned long long)f.since_answer);
 		(void)snprintf(cost, sizeof(cost), f.observed ? "%llu" : "-", (unsigned long long)f.cost);
 		k = snprintf(row, cap,
-		             " %s:%u,%s,%s,%llu,%s,%llu,%llu,%llu,%llu,%s,%s,%lu,%lu,%d,%s,%llu,%llu,%llu",
+		             " %s:%u,%s,%s,%llu,%s,%llu,%llu,%llu,%llu,%s,%s,%lu,%lu,%d,%s,%llu,%llu,%llu,%s",
 		             f.host, (unsigned)f.port, lat, loss, (unsigned long long)f.observations, age,
 		             (unsigned long long)f.asked, (unsigned long long)f.answered,
 		             (unsigned long long)f.sent, (unsigned long long)f.received, asked_ago,
 		             answer_ago, (unsigned long)f.lost_in_row, (unsigned long)f.outstanding,
 		             f.in_use ? 1 : 0, cost, (unsigned long long)f.budget_limit,
-		             (unsigned long long)f.budget_spent, (unsigned long long)f.budget_window);
+		             (unsigned long long)f.budget_spent, (unsigned long long)f.budget_window, way);
 	}
 	return k > 0 && (size_t)k < cap ? (size_t)k : 0u;
 }
@@ -30087,11 +30093,16 @@ static int local_legs(int fd, fzn_origin_t origin, const uint8_t *msg, size_t le
 		return 0;
 	for (i = 0; i < n_leg_meters; i++) {
 		struct leg_fact f;
-		char address[FZN_UDP_HOST_MAX + 8u];
+		char address[FZN_UDP_HOST_MAX + 8u], way[FZN_NODE_SETTINGS_HOST_MAX + 16u];
+		size_t way_len;
 		int n;
 
 		if (!leg_fact_of(i, now, &f))
 			continue;
+		leg_way(f.host, f.port, way, sizeof(way));
+		way_len = strcmp(way, "-") != 0 ? strlen(way) : 0u;
+		if (way_len > 72u)
+			way_len = 0;
 		n = snprintf(address, sizeof(address), "%s:%u", f.host, (unsigned)f.port);
 		if (n <= 0 || (size_t)n >= sizeof(address)
 		    || fzn_reach_local_leg_row_build(row, sizeof(row), (const uint8_t *)address, (uint32_t)n,
@@ -30099,7 +30110,8 @@ static int local_legs(int fd, fzn_origin_t origin, const uint8_t *msg, size_t le
 		                                     f.age, f.asked, f.answered, f.sent, f.received,
 		                                     f.asked ? f.since_asked : 0u, f.answered ? f.since_answer : 0u,
 		                                     f.lost_in_row, f.outstanding, (uint8_t)(f.in_use ? 1 : 0), f.cost,
-		                                     f.budget_limit, f.budget_spent, f.budget_window, &row_len)
+		                                     f.budget_limit, f.budget_spent, f.budget_window, (const uint8_t *)way,
+		                                     (uint32_t)way_len, &row_len)
 		               != SITU_OK
 		    || fzn_reach_local_message_build_leg_row(out, sizeof(out), (uint8_t)FZN_CMD_REACH, row, row_len,
 		                                             &out_len) != SITU_OK
@@ -41166,6 +41178,30 @@ static int tcp_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTING
 	(void)snprintf(out, FZN_NODE_SETTINGS_HOST_MAX + 1u, "127.0.0.1");
 	*port = h->local;
 	return 1;
+}
+
+static void leg_way(const char *host, uint16_t port, char *out, size_t cap)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	char jump[128], far[128];
+	size_t i;
+
+	(void)snprintf(out, cap, "-");
+	if (strcmp(host, "127.0.0.1") != 0)
+		return;
+	for (i = 0; i < n_tcp_hosts; i++)
+		if (tcp_hosts[i].pid > 0 && tcp_hosts[i].local == port) {
+			(void)snprintf(out, cap, "tcp:%s:%u", tcp_hosts[i].to, (unsigned)tcp_hosts[i].to_port);
+			return;
+		}
+	for (i = 0; i < n_ssh_ways; i++)
+		if (ssh_ways[i].pid > 0 && ssh_ways[i].local == port) {
+			memset(key, 0, sizeof(key));
+			memcpy(key, ssh_ways[i].prefix, FZN_NODE_SETTINGS_VIA_BYTES);
+			if (ssh_said(key, jump, far))
+				(void)snprintf(out, cap, "ssh:%s", far);
+			return;
+		}
 }
 
 /* A ROUND HAS ASKED `host`, and it answered or did not. */

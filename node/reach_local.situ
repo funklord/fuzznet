@@ -39,7 +39,9 @@ struct legs_summary {
 // reached at this address now; COST_MS the expected time to an answer, the
 // latency over what is not lost, 0 while not MEASURED; BUDGET_LIMIT the
 // bytes a window may carry, 0 for no limit, BUDGET_SPENT this window's,
-// BUDGET_WINDOW_MS its length.
+// BUDGET_WINDOW_MS its length. WAY what carries it where the address is this machine's own
+// end of a way the node runs (sec 1910): `tcp:HOST:PORT` or `ssh:HOST`, empty for the address
+// itself.
 struct leg_row {
 	u8   address_len [max = 52];
 	u8   address[address_len];
@@ -61,6 +63,8 @@ struct leg_row {
 	u64  budget_limit;
 	u64  budget_spent;
 	u64  budget_window_ms;
+	u8   way_len [max = 72];
+	u8   way[way_len];
 }
 
 struct message {

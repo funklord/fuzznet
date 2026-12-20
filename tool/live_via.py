@@ -164,7 +164,8 @@ def main(argv):
 			def over_ssh():
 				for row in said("a", "list leg").split(" "):
 					f = row.split(",")
-					if f[0] == "127.0.0.1:" + local and len(f) > 6 and int(f[6]) > 0:
+					# AND SAID TO BE THE BRIDGE, sec 1910: 127.0.0.1 alone says nothing of the way.
+					if f[0] == "127.0.0.1:" + local and len(f) > 18 and int(f[6]) > 0 and f[18] == "ssh:hostb":
 						return True
 				return False
 

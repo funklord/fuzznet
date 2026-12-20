@@ -3284,7 +3284,8 @@ static void leg_onto(struct bscript *s, size_t i, const char *address, uint8_t m
 	                                  measured, latency, loss, seen, age, 10u, 9u, 900u, 800u,
 	                                  measured ? 1500u : 2000u, measured ? 2500u : 0u, measured ? 0u : 4u,
 	                                  measured ? 1u : 0u, measured ? 1u : 0u, measured ? 43u : 0u,
-	                                  measured ? 0u : 1000000u, measured ? 1700u : 1000000u, 86400000u, &row_len)
+	                                  measured ? 0u : 1000000u, measured ? 1700u : 1000000u, 86400000u,
+	                                  (const uint8_t *)(measured ? "tcp:192.0.2.9:443" : ""), measured ? 17u : 0u, &row_len)
 	            != SITU_OK
 	    || fzn_reach_local_message_build_leg_row(m, sizeof(m), (uint8_t)FZN_CMD_REACH, row, row_len, &n) != SITU_OK)
 		return;
@@ -3407,6 +3408,9 @@ static void test_legs_in_binary(void)
 	              && !out.entries[1].outstanding && !out.entries[1].in_use && out.entries[1].cost == 0
 	              && out.entries[1].budget_limit == 1000000u && out.entries[1].budget_spent == 1000000u,
 	      "a leg's sec 1210 figures were not read as sent");
+	CHECK(out.entries[0].carried_by_len == 17 && !memcmp(out.entries[0].carried_by, "tcp:192.0.2.9:443", 17)
+	              && out.entries[1].carried_by_len == 0,
+	      "what carries a leg was not read, or read where nothing does");
 	leg_onto(&early, 0, "192.0.2.7:4000", 1u, 42u, 25u, 1u, 3u);
 	status_onto(&early, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &early);

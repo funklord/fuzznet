@@ -194,9 +194,14 @@ bool fzn_leg_view::refresh()
 		const QString budget = l->budget_limit
 		                               ? tr("%1 of %2").arg(fzn_size_words(l->budget_spent), fzn_size_words(l->budget_limit))
 		                               : tr("unlimited");
+		/* WHAT CARRIES IT, sec 1910: a way the node runs is at 127.0.0.1, which says nothing. */
+		const QString by = QString::fromUtf8(l->carried_by, (int)l->carried_by_len);
+		const QString way = by.startsWith(QLatin1String("tcp:")) ? tr("TCP to %1").arg(by.mid(4))
+		                    : by.startsWith(QLatin1String("ssh:")) ? tr("ssh to %1").arg(by.mid(4))
+		                                                           : QString::fromLatin1(fzn_rpc_transport_name(l->transport, over, sizeof over));
 		const QString cells[COLS] = {
 			QString::fromUtf8(l->address, (int)l->address_len),
-			QString::fromLatin1(fzn_rpc_transport_name(l->transport, over, sizeof over)),
+			way,
 			l->replied ? tr("%1 ms").arg(l->rtt_ms) : tr("unmeasured"),
 			answered,
 			l->replied && l->cost ? tr("%1 ms").arg(l->cost) : QStringLiteral("-"),

@@ -3246,6 +3246,13 @@ static int node_leg_list(fzn_rpc_t *c, fzn_rpc_leg_list_resp_t *out) {
 			for (unsigned k = 0; has_more && k < 9; k++)
 				if (!node_field(&q, stop, &f, &f_len) || !node_u64_or_dash(f, f_len, &more[k]))
 					return unreadable(c);
+			/* AND WHAT CARRIES IT, fuzznet sec 1910, where the node says. */
+			const char *by = NULL;
+			size_t by_len = 0;
+			if (has_more && q < stop && (!node_field(&q, stop, &by, &by_len) || by_len > FZN_RPC_PEER_ADDRESS_MAX + 7))
+				return unreadable(c);
+			if (by_len == 1 && by[0] == '-')
+				by_len = 0;
 			if (out->count >= FZN_RPC_LEG_LIST_MAX) continue;
 			fzn_rpc_leg_entry_t *l = &out->entries[out->count++];
 			memcpy(l->address, addr, addr_len);
@@ -3260,6 +3267,9 @@ static int node_leg_list(fzn_rpc_t *c, fzn_rpc_leg_list_resp_t *out) {
 			 * only the observation's, which is the best there is then. */
 			l->since_success_ms = has_more ? more[1] : seen ? age * 1000u : 0;
 			l->observations = seen;
+			if (by_len)
+				memcpy(l->carried_by, by, by_len);
+			l->carried_by_len = by_len;
 			l->loss_permille = seen && loss <= 1000u ? (uint16_t)loss : 0;
 			if (has_more) {
 				l->since_attempt_ms = more[0];
@@ -10702,6 +10712,11 @@ static void legs_each(void *ctx, const uint8_t *msg, size_t len) {
 	l->budget_limit = fzn_reach_local_leg_row_budget_limit_get(b);
 	l->budget_spent = fzn_reach_local_leg_row_budget_spent_get(b);
 	l->budget_window_ms = fzn_reach_local_leg_row_budget_window_ms_get(b);
+	/* WHAT CARRIES IT, fuzznet sec 1910. */
+	l->carried_by_len = fzn_reach_local_leg_row_way_len(b);
+	if (l->carried_by_len > sizeof(l->carried_by) - 1u)
+		l->carried_by_len = 0;
+	memcpy(l->carried_by, fzn_reach_local_leg_row_way_ptr(b), l->carried_by_len);
 }
 
 int fzn_rpc_leg_list(fzn_rpc_t *c, fzn_rpc_leg_list_resp_t *out) {

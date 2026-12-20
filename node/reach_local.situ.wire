@@ -21,7 +21,7 @@ target buffer
 enum op : u8 unknown=error
   legs=128 legs_summary=129 leg_row=130
 
-struct leg_row size=123..175
+struct leg_row size=124..248
   @0x0000   1         u8         address_len  max=52
   @0x0001   0..52     u8         address  sized-by=address_len
   ~         1         u8         measured  max=1
@@ -42,14 +42,16 @@ struct leg_row size=123..175
   ~         8         u64        budget_limit  big
   ~         8         u64        budget_spent  big
   ~         8         u64        budget_window_ms  big
+  ~         1         u8         way_len  max=72
+  ~         0..72     u8         way  sized-by=way_len
 
 struct legs_summary size=8
   @0x0000   8         u64        unmeasured  big
 
-struct message size=2..177
+struct message size=2..250
   @0x0000   1         u8         cmd  must_eq=12
   @0x0001   1         op         op
-  @0x0002   0..175    variant    body
+  @0x0002   0..248    variant    body
   body switch: op
   body case 128: legs nothing
   body case 129: legs_summary legs_summary

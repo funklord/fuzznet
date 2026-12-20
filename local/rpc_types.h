@@ -1634,6 +1634,11 @@ typedef struct fzn_rpc_leg_entry {
 	 * `-`, nothing observed, so loss_permille means nothing there. */
 	uint16_t loss_permille;
 	uint64_t observations;
+	/* WHAT CARRIES IT, fuzznet sec 1910, where the address is this machine's own end of a way
+	 * the node runs: `tcp:HOST:PORT` or `ssh:HOST`; empty for the address itself, and from a
+	 * node before it. */
+	char carried_by[FZN_RPC_PEER_ADDRESS_MAX + 8];
+	size_t carried_by_len;
 } fzn_rpc_leg_entry_t;
 
 /* The most legs one listing holds. A node with more is read to this many,

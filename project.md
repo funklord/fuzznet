@@ -94746,3 +94746,20 @@ today, which is a choice no program has asked for.
 
 **Tests:** `tool/live_face_carries.py` f. Sabotage: one entry.
 
+## 1910. A leg says what carries it, 2026-12-20 {#leg-way}
+
+Status:  settled 2026-12-20
+Decides: leg-way
+
+Sec 1898 *Left*: a host reached over TCP, or by an ssh bridge this node runs, is asked at
+127.0.0.1, and `list leg` and its window said so and no more; nobody could tell from them how
+the host was reached.
+
+- **`list leg` ends each row with the way**: `tcp:HOST:PORT`, `ssh:HOST`, or `-` for the address
+  itself, after sec 1210's nine so a reader of fewer reads on; and the binary row
+  (`node/reach_local.situ`) with `way`, empty for the address itself -- a wire change, which a
+  client of a node before it reads as the node's own: both are built of one fuzznet.
+  `fzn_rpc_leg_list` gives it as `carried_by`.
+- **The window says "TCP to HOST:PORT" or "ssh to HOST"** where it said udp.
+
+**Tests:** `rpc_test`, the schema's vectors, `tool/live_tcp.py` b, `tool/live_via.py` d.

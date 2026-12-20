@@ -146,6 +146,10 @@ def main(argv):
 			time.sleep(6.0)
 			if "127.90." in said("a", "get address"):
 				raise failed("b: A was told it is seen at a connection's own address: %r" % said("a", "get address"))
+			# THE WAY NAMED, sec 1910: `list leg` said the TCP way was at 127.0.0.1, and no more.
+			ways = [r.split(",")[18] for r in said("a", "list leg").split(" ")[3:] if len(r.split(",")) > 18]
+			if "tcp:127.0.0.1:%d" % tcp["b"] not in ways:
+				raise failed("b: A's legs do not name the TCP way to B: %r" % ways)
 			print("livecheck: b: neither heard over UDP, each reached the other over TCP, and what each wrote arrived")
 
 			# c: WHO A FRAME OFF THE PORT IS FROM: never this machine.
