@@ -68,6 +68,7 @@
 #include "contact_request.h"
 #include "invite.h"
 #include "rule.h"
+#include "schema_files.h"
 #include "tcp_way.h"
 #include "visit.h"
 #include "visited.h"
@@ -39532,6 +39533,47 @@ static void offers_withdraw(void)
 	offer_fd = -1;
 }
 
+/* WHAT THIS PROGRAM DECLARES, WRITTEN for whichever program answers for this node (sec
+ * 1903), and in the face what the others wrote read beside its own: at its first pass, and
+ * again within five seconds of a change. */
+static void schema_offered(const char *core_dir)
+{
+	char program[FZN_SCHEMA_PROGRAM_MAX + 1u];
+
+	fzn_schema_files_program(daemon_argv ? daemon_argv[0] : "fuzznetd", program);
+	if (!fzn_schema_files_write(core_dir, program, daemon_ext ? daemon_ext->settings : NULL, daemon_ext ? daemon_ext->n_settings : 0u))
+		say(FZN_ENTRY_WARNING, "node/schema", "the settings %s declares could not be written for the node's other programs: %s",
+		    program, strerror(errno));
+}
+
+static void schema_tend(void)
+{
+	static fzn_schema_files_room_t room;
+	static uint64_t next_ms, stamp;
+	static int written;
+	const uint64_t now = mono_ms();
+	char program[FZN_SCHEMA_PROGRAM_MAX + 1u];
+	uint64_t as;
+	size_t own;
+
+	if (!state_core_dir || now < next_ms)
+		return;
+	next_ms = now + 5000u;
+	if (!written) {
+		written = 1;
+		schema_offered(state_core_dir);
+	}
+	if ((as = fzn_schema_files_stamp(state_core_dir)) == stamp)
+		return;
+	stamp = as;
+	own = daemon_ext ? daemon_ext->n_settings : 0u;
+	fzn_schema_files_program(daemon_argv ? daemon_argv[0] : "fuzznetd", program);
+	node_schema.n_extra = fzn_schema_files_read(state_core_dir, program, daemon_ext ? daemon_ext->settings : NULL, own,
+	                                            &node_schema.extra, &room);
+	if (node_schema.n_extra != own)
+		say(FZN_ENTRY_INFO, "node/schema", "%zu setting(s) declared by this node's other programs", node_schema.n_extra - own);
+}
+
 /* THE OFFERS MADE, where this daemon has procedures; said when they cannot
  * be, and the follower goes on without them. */
 static void offers_make(const char *core_dir)
@@ -40791,6 +40833,7 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 	following_dir = core_dir;
 	follow_sock = mine;
 	offers_make(core_dir);
+	schema_offered(core_dir);
 	wait_mark(core_dir, 1);
 	for (;;) {
 		size_t k, n = follows_n, n_own, first_own, offer_at;
@@ -44186,6 +44229,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			socket_tend(&lfd, sock_path);
 			ssh_tend();
 			tcp_tend();
+			schema_tend();
 			/* THE FACE HANDED TO ONE THAT CARRIES MORE, sec 1886, looked for every few
 			 * seconds: this one starts again, and follows it. */
 			if (face_dir && !rejoin_due) {

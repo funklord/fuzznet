@@ -62,6 +62,9 @@ const char *fzn_node_schema_unusable(const fzn_node_schema_t *schema, const fzn_
  * earlier one of them declares; else the first offending key. */
 const char *fzn_node_schema_refused(const fzn_schema_entry_t *extra, size_t n);
 
+/* AN ENTRY AS `list schema` SAYS IT, one word: its length, or 0 where it does not fit. */
+size_t fzn_node_schema_row(const fzn_schema_entry_t *e, char *out, size_t cap);
+
 /* A LOG LEVEL BY NAME OR LETTER, as `log/level` and `--log-level` take it:
  * 1 (critical) to 8 (trace), or 0 for neither. */
 int fzn_node_schema_log_level(const uint8_t *value, size_t len);

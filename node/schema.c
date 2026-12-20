@@ -498,7 +498,7 @@ static size_t escaped(const char *text, char *out, size_t cap)
 }
 
 /* ONE ROW, into `out`: its length, or 0 when it does not fit. */
-static size_t row_of(const fzn_schema_entry_t *e, char *out, size_t cap)
+size_t fzn_node_schema_row(const fzn_schema_entry_t *e, char *out, size_t cap)
 {
 	char def[96], unit[96], summary[600], flags[96];
 	int n;
@@ -556,7 +556,7 @@ static size_t list_schema(const fzn_node_schema_t *schema, const uint8_t *prefix
 
 			if (!opens(&tables[t][i], prefix, prefix_len) || index++ < from)
 				continue;
-			n = row_of(&tables[t][i], row, sizeof(row));
+			n = fzn_node_schema_row(&tables[t][i], row, sizeof(row));
 			/* ROOM FOR THE ROW, its space and the newline. */
 			if (!n || at + 1u + n + 1u >= cap) {
 				full = 1;
@@ -594,7 +594,7 @@ size_t fzn_node_schema_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		e = fzn_node_schema_find(schema, w, n);
 		if (!e)
 			return REPLY("error no such setting is declared\n");
-		n = row_of(e, row, sizeof(row));
+		n = fzn_node_schema_row(e, row, sizeof(row));
 		return n && n + 4u < cap ? REPLY("ok %s\n", row) : REPLY("error the row does not fit\n");
 	}
 	/* `list schema [PREFIX] [FROM]`: a FROM is all digits. */

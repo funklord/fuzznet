@@ -51,6 +51,8 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        given is not given to it, whatever it says of itself, but what its machine is given is
     c6 B calls A's procedures in binary, sec 1901: 4000 bytes of every value up and back, 4096
        down, a follower's too, and one that is shut, unknown or asked too much said so
+    c7 what a follower declares is listed by the face and held to there, sec 1903, by a program
+       of another name; and stays so when that program is not running
     d  at A, the extension's declared setting is listed by `list schema`
        and `get schema`, and `set setting` refuses a value past its
        declaration and takes one inside it (sec 686); in phase a, an
@@ -152,7 +154,7 @@ def outside_asked(tag, sock, decider):
 			raise failed("%s: the outside attributes were not carried: %r" % (tag, got))
 
 
-def c_marks(daemon_path, scratch, sock_dir):
+def c_marks(daemon_path, plain, scratch, sock_dir):
 	"""Phase c: a mark written at A, applied by B's extension."""
 
 	class run:
@@ -360,6 +362,34 @@ def c_marks(daemon_path, scratch, sock_dir):
 			got = binary_call(socks["b"], a_host, name, args)
 			if got[0] != code or word not in got[1]:
 				raise failed("c6: %s of %d bytes answered %r" % (name, len(args), got))
+		# c7: A FACE THAT DECLARES NOTHING, fuzznetd itself, on a store of its own, and this
+		# program following it.
+		only = os.path.join(scratch, "c-only")
+		os.mkdir(only)
+
+		class other:
+			fuzznetd, scratch, started = plain, run.scratch, run.started
+
+		faced = daemon(other, "c7face", only, os.path.join(sock_dir, "c7"), extra=["--udp-port=0"])
+		started["c7face"] = faced
+		at = os.path.join(sock_dir, "c7")
+		if ask(at, "get schema ext/greeting").startswith("ok"):
+			raise failed("c7: the plain node declares the extension's setting by itself")
+		started["c7f"] = daemon(run, "c7f", only, os.path.join(sock_dir, "c7f"))
+		until = time.monotonic() + 30.0
+		while not ask(at, "get schema ext/greeting").startswith("ok ext/greeting,text,host,1,16,hello,"):
+			if time.monotonic() > until:
+				raise failed("c7: the face never listed what its follower declares: %r" % ask(at, "get schema ext/greeting"))
+			time.sleep(0.5)
+		started.pop("c7f").stop()
+		time.sleep(6.0)
+		for line, want in (("get schema ext/greeting", "ok ext/greeting,"), ("set setting host ext/greeting " + "x" * 17, "malformed ext/greeting"),
+		                   ("set setting host ext/greeting hi", "ok")):
+			got = ask(at, line)
+			if not got.startswith(want):
+				raise failed("c7: %s was answered %r" % (line, got))
+		started.pop("c7face").stop()
+		print("livecheck: c7: the face lists and holds to what another program of the node declares, running or not")
 		print("livecheck: c6: 4000 bytes up and back and 4096 down, between two hosts in binary")
 		print("livecheck: c5: a host that is its machine's own was let nothing for being its person's, and could not say otherwise")
 		follower.stop()
@@ -571,8 +601,8 @@ def c_marks(daemon_path, scratch, sock_dir):
 
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_ext.py PATH_TO_EXT_DAEMON", file=sys.stderr)
+	if len(argv) != 3:
+		print("usage: live_ext.py PATH_TO_EXT_DAEMON PATH_TO_FUZZNETD", file=sys.stderr)
 		return 2
 	daemon = os.path.abspath(argv[1])
 	deadline = time.monotonic() + DEADLINE_S
@@ -1063,7 +1093,7 @@ def main(argv):
 					alone.wait(timeout=10)
 			print("livecheck: b6: with no capability its verbs, its caller's credentials and "
 			      "its procedure answered, status stayed fuzznet's, the rest unsupported")
-			c_marks(daemon_path=daemon, scratch=scratch, sock_dir=sock_dir)
+			c_marks(daemon_path=daemon, plain=os.path.abspath(argv[2]), scratch=scratch, sock_dir=sock_dir)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

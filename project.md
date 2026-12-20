@@ -94511,3 +94511,34 @@ introduction opens (sec 1861, *Where nothing gets through*); a relay, or a port 
 
 **Tests:** `tool/live_introduce_phone.py`: the first host off, two moved, and the phone; and
 then without the phone. Sabotage: one entry.
+
+## 1903. What every program of a node declares, whichever answers, 2026-12-20 {#schema-files}
+
+Status:  settled 2026-12-20
+Decides: schema-files
+
+Found by the shape of sec 1899's second hole: *something a program says of itself, held to only
+where that program is the face*. What a program declares of its settings (sec 686) was another.
+Programs of one user share one node, and the face alone listed and checked its own: with a
+different program answering, a person's settings page lacked the rest, and `set setting` took
+any value for them without a word. Which it was hung on which program came first, or since
+sec 1886 carries the most.
+
+**Each writes what it declares as it starts**, face or not, into `schema/PROGRAM` in the core
+directory: a line a setting, the row `list schema` says of it and its window
+(`node/schema_files.h`). The face reads them all, again within five seconds of a change.
+
+- **A program that is not running keeps its file.** Its settings are its own still, and the
+  time to set them may be before it runs. *Rejected:* asking the followers there are, over
+  their sockets, which knows nothing of one that is off.
+- **A cell has one owner**: fuzznet's, then the answering program's, then the first other's
+  that claims it.
+- **A text's own grammar does not cross**, being a function of the program's: here such a value
+  is held to its length, and the program falls back as for one written on another host.
+
+The same shape was looked for in what else a program declares (`node/daemon.h`). *Held already:*
+procedures (sec 853), who may call them (1899), which judge a visitor, its verbs on its own
+socket. **Left, each by that shape:** requests of its own from another host
+(`FZN_CMD_EXTENSION`) and its own kinds of journal record reach only the face.
+
+**Tests:** `schema_files_test`, `tool/live_ext.py` c7. Sabotage: three entries.

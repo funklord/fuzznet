@@ -322,7 +322,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              cli/node_cli.c cli/deploy.c term/term_gfx.c term/sticker_draw.c term/sent_smaller.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/conceal.c media/tags.c media/placeless.c \
              node/peer_persist.c \
-             node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/ages.c node/drafts.c node/visited.c node/backup_file.c node/clocks_binary.c \
+             node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/schema_files.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/ages.c node/drafts.c node/visited.c node/backup_file.c node/clocks_binary.c \
              net/udp.c net/ports.c net/bearer.c net/stream.c device/device.c persist/delta.c persist/cache.c node/verify_memo.c node/pressure.c record/store_held.c fault/fault.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
@@ -429,7 +429,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              cli/node_cli.h cli/deploy.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/sent_smaller.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/auth.h node/challenge_mschap.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/ages.h node/drafts.h node/visited.h node/backup_file.h node/clocks_binary.h \
-             net/udp.h net/ports.h net/bearer.h net/stream.h node/tcp_way.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
+             net/udp.h net/ports.h net/bearer.h net/stream.h node/tcp_way.h node/schema_files.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
@@ -599,7 +599,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/state_dir_test.c node/test/apart_test.c node/test/handover_test.c node/test/relay_test.c \
              local/test/vocabulary_fuzz.c local/test/admit_test.c \
              local/test/line_test.c local/test/socket_test.c \
-             net/test/udp_test.c net/test/bearer_test.c net/test/stream_test.c node/test/tcp_way_test.c persist/test/delta_test.c persist/test/cache_test.c node/test/verify_memo_test.c wire/test/session_frame_test.c node/test/sessions_test.c node/test/live_test.c node/test/reach_test.c node/test/rate_test.c node/test/challenge_mschap_test.c node/test/metric_test.c node/test/guard_test.c \
+             net/test/udp_test.c net/test/bearer_test.c net/test/stream_test.c node/test/tcp_way_test.c node/test/schema_files_test.c persist/test/delta_test.c persist/test/cache_test.c node/test/verify_memo_test.c wire/test/session_frame_test.c node/test/sessions_test.c node/test/live_test.c node/test/reach_test.c node/test/rate_test.c node/test/challenge_mschap_test.c node/test/metric_test.c node/test/guard_test.c \
              node/test/pressure_test.c record/test/held_test.c \
              node/test/node_test.c node/test/local_test.c node/test/machine_load_test.c node/test/load_watch_test.c node/test/permit_test.c node/test/stage_test.c node/test/stage_fuzz.c \
              node/test/serve_test.c node/test/replies_test.c \
@@ -785,6 +785,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/net/test/bearer_test \
              $(BUILD_DIR)/net/test/stream_test \
              $(BUILD_DIR)/node/test/tcp_way_test \
+             $(BUILD_DIR)/node/test/schema_files_test \
              $(BUILD_DIR)/persist/test/delta_test \
              $(BUILD_DIR)/persist/test/cache_test \
              $(BUILD_DIR)/node/test/verify_memo_test \
@@ -6669,7 +6670,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -7121,6 +7122,13 @@ $(BUILD_DIR)/node/test/settings_registry_test: $(BUILD_DIR)/node/test/settings_r
 	$(CC) $(CFLAGS) $^ -o $@
 
 $(BUILD_DIR)/node/test/schema_test: $(BUILD_DIR)/node/test/schema_test.o \
+                                    $(BUILD_DIR)/node/schema.o $(BUILD_DIR)/node/rule.o $(BUILD_DIR)/node/permit.o $(BUILD_DIR)/wire/generated/permit.o $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o \
+                                    $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/wire/generated/situ.o $(BUILD_DIR)/state/scope.o \
+                                    $(BUILD_DIR)/local/escape.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+# EVERY PROGRAM'S DECLARED SETTINGS, sec 1903.
+$(BUILD_DIR)/node/test/schema_files_test: $(BUILD_DIR)/node/test/schema_files_test.o $(BUILD_DIR)/node/schema_files.o \
                                     $(BUILD_DIR)/node/schema.o $(BUILD_DIR)/node/rule.o $(BUILD_DIR)/node/permit.o $(BUILD_DIR)/wire/generated/permit.o $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o \
                                     $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/wire/generated/situ.o $(BUILD_DIR)/state/scope.o \
                                     $(BUILD_DIR)/local/escape.o
@@ -9266,7 +9274,7 @@ endif
 	@timeout 300 python3 tool/live_duplicates.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_duplicates_in.py $(BUILD_DIR)/fuzznet-duplicates
 	@timeout 150 python3 tool/live_face.py $(FUZZNETD)
-	@timeout 560 python3 tool/live_ext.py $(EXT_DAEMON)
+	@timeout 560 python3 tool/live_ext.py $(EXT_DAEMON) $(FUZZNETD)
 	@timeout 300 python3 tool/live_visit_ext.py $(EXT_DAEMON) $(BUILD_DIR)/fuzznet
 	@timeout 220 python3 tool/live_other_user.py $(FUZZNETD)
 	@timeout 170 python3 tool/live_location.py $(FUZZNETD)

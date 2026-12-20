@@ -260,6 +260,7 @@
 /node/test/decisions_test
 /node/test/invite_test
 /node/test/tcp_way_test
+/node/test/schema_files_test
 /node/test/visit_test
 /node/test/presets_test
 /node/test/votes_test

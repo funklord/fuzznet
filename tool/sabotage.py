@@ -21578,6 +21578,27 @@ SABOTAGES = [
 		"with the host they joined by off, two behind NATs are introduced by nobody; live_introduce_phone only -- sec 1902",
 	),
 	(
+		"schema-files-nul",
+		"node/schema_files.c",
+		"\t\tmore[*len] = '\\0';\n\t\treturn 0;\n",
+		"\t\treturn 0;\n",
+		"a file refused is read all the same; caught by schema_files_test -- sec 1903",
+	),
+	(
+		"schema-files-clash",
+		"node/schema_files.c",
+		"\t\tif (i < fzn_node_schema_own_n)\n\t\t\tcontinue;\n",
+		"",
+		"another program redeclares a cell of fuzznet's; caught by schema_files_test -- sec 1903",
+	),
+	(
+		"schema-follower-unsaid",
+		"node/daemon.c",
+		"\toffers_make(core_dir);\n\tschema_offered(core_dir);\n",
+		"\toffers_make(core_dir);\n",
+		"what a follower declares is known to nobody; live_ext only -- sec 1903",
+	),
+	(
 		"machine-own-follower-unasked",
 		"node/daemon.c",
 		"\tif (following_dir)\n\t\treturn follower_machine_own(host);\n",
