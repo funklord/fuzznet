@@ -22,6 +22,12 @@
  * The camera's frames come from gui/camera_feed (sec 1158), stopped once a
  * code is read.
  *
+ * OR PUT THERE OVER SSH, sec 1897, where this user has keys to the machine: an invite for
+ * each user named there, joined by at a fuzznet program's first start, with nobody to carry
+ * a code (`local/deploy.h`). ssh runs beside the event loop, and can be stopped. Offered
+ * only where there is an ssh to run. The codes nobody has used yet -- these last a month --
+ * are listed, and one of them ended by itself.
+ *
  * Through the typed client on the host's ask callback (`rpc_ask.h`), as the
  * contacts and location views are. NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -42,6 +48,7 @@ class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
 class QTimer;
+class QProcess;
 class fzn_qr_view;
 class fzn_camera_feed;
 struct fzn_gui_rpc;
@@ -96,6 +103,18 @@ public:
 	bool join_found(int row);
 	QStringList found() const;
 
+	/* OVER SSH, sec 1897: `at` USER@MACHINE, `users` others there by sudo, apart by
+	 * commas. Whether it began; `deploying` until `deployed` says what became of each.
+	 * `stop_deploy` ends it where it is, and the invite under way with it. */
+	bool deploy(const QString &at, const QString &users);
+	void stop_deploy();
+	bool deploying() const;
+	QStringList deployed() const;
+	static bool can_deploy();
+	/* THE CODES NOBODY HAS USED, a line each, and the one in `row` ended. */
+	QStringList open_invites() const;
+	bool end_invite(int row);
+
 	QString code() const;
 	bool code_drawn() const;
 	bool confirm() const;
@@ -105,6 +124,23 @@ public:
 private:
 	QLabel *m_waiting_head = nullptr;
 	void show_waiting(bool any);
+	bool refresh_invites();
+	void deploy_step();
+	void deploy_took(int status);
+	void deploy_over();
+	struct deploying_t;
+	deploying_t *m_deploy = nullptr;
+	QLabel *m_open_head = nullptr;
+	QListWidget *m_open = nullptr;
+	QStringList m_open_ids;
+	QPushButton *m_end_invite = nullptr;
+	QPushButton *m_ssh = nullptr; /* shows the fields below */
+	QWidget *m_ssh_fields = nullptr;
+	QLineEdit *m_ssh_at = nullptr;
+	QLineEdit *m_ssh_users = nullptr;
+	QPushButton *m_ssh_go = nullptr;
+	QLabel *m_ssh_said = nullptr;
+	QStringList m_deployed;
 	struct fzn_gui_rpc *m_rpc;
 	struct keys;
 	keys *m_keys; /* each waiting device's full key */

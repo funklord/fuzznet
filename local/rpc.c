@@ -2990,6 +2990,72 @@ int fzn_rpc_device_answer(fzn_rpc_t *c, const uint8_t key[32], int let_in) {
 	                snprintf(arg, sizeof arg, "invite %s", hex));
 }
 
+/* `ID,EXPIRES,open|waits|granted,kept|-,MACHINE|-,DEVICE|-`. */
+static int invite_row(const char *p, size_t len, fzn_rpc_invite_t *one) {
+	char row[320], state[8], kept[8], device[65];
+	unsigned long long expires;
+	if (!len || len >= sizeof row) return 0;
+	memcpy(row, p, len);
+	row[len] = '\0';
+	memset(one, 0, sizeof *one);
+	if (sscanf(row, "%16[0-9a-f],%llu,%7[a-z],%7[a-z-],%64[^,],%64[0-9a-f-]", one->id, &expires, state, kept,
+	           one->machine, device) != 6)
+		return 0;
+	one->expires_at_s = expires;
+	one->state = !strcmp(state, "granted") ? FZN_RPC_INVITE_GRANTED
+	             : !strcmp(state, "waits") ? FZN_RPC_INVITE_WAITS : FZN_RPC_INVITE_OPEN;
+	one->kept = !strcmp(kept, "kept");
+	if (!strcmp(one->machine, "-")) one->machine[0] = '\0';
+	return !strcmp(device, "-") || node_key(device, strlen(device), one->device);
+}
+
+int fzn_rpc_invites(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_invite_t *one), void *ctx) {
+	for (size_t from = 0;;) {
+		char arg[40];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, total = 0, shown = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)snprintf(arg, sizeof arg, "invite open %zu", from), &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &total)) return unreadable(c);
+		while (at < rest_len) {
+			fzn_rpc_invite_t one;
+			const char *sp = memchr(rest + at, ' ', rest_len - at);
+			const size_t n = sp ? (size_t)(sp - (rest + at)) : rest_len - at;
+			if (!invite_row(rest + at, n, &one)) return unreadable(c);
+			each(ctx, &one);
+			shown++;
+			at += n + (sp != NULL);
+		}
+		from += shown;
+		if (!shown || from >= total) return FZN_RPC_OK;
+	}
+}
+
+int fzn_rpc_invite_end(fzn_rpc_t *c, const char *id_or_code) {
+	char arg[300];
+	const size_t n = strlen(id_or_code);
+	/* A KEY IS NOT ONE: `remove invite KEY` turns a waiting device away, and with
+	 * nothing after it every invite ends. */
+	if (!n || n == 64 || n > sizeof arg - 8 || strpbrk(id_or_code, " \r\n"))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that is neither an invite's name nor its code");
+	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "invite %s", id_or_code));
+}
+
+int fzn_rpc_invite_for(fzn_rpc_t *c, const char *machine, char *code, size_t cap) {
+	char ask[40 + 65];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int n = snprintf(ask, sizeof ask, "invite delegable kept for %s", machine);
+	if (!machine[0] || strchr(machine, ' ') || n < 0 || (size_t)n >= sizeof ask)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a machine's name is 1 to 64 letters, digits, dots and dashes");
+	const int rc = fzn_rpc_node(c, "add", ask, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len + 1 > cap || rest_len < 5 || memcmp(rest, "FZI1:", 5) != 0) return unreadable(c);
+	memcpy(code, rest, rest_len);
+	code[rest_len] = '\0';
+	return FZN_RPC_OK;
+}
+
 /* `add join FZI1:...`: the node asks the host until it answers, then starts
  * again as a device of that estate, so this waits for it to serve under the
  * host's root, or says it is still asking. */

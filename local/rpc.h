@@ -1609,6 +1609,26 @@ int fzn_rpc_device_confirm_get(fzn_rpc_t *c, int *on);
 int fzn_rpc_device_confirm_set(fzn_rpc_t *c, int on);
 int fzn_rpc_device_waiting(fzn_rpc_t *c, uint8_t (*keys)[32], size_t cap, size_t *count);
 int fzn_rpc_device_answer(fzn_rpc_t *c, const uint8_t key[32], int let_in);
+/* THE INVITES NOBODY HAS USED (fuzznet sec 1897), each by a name that says nothing of its
+ * code: `invites` calls `each` for every one, and `invite_end` ends one by that name or by
+ * the code itself. `invite_for` makes one kept on disk, good for a month and for the
+ * machine calling itself `machine`: asked from another, it waits as above. */
+typedef enum fzn_rpc_invite_state {
+	FZN_RPC_INVITE_OPEN = 1, /* nobody has asked with it */
+	FZN_RPC_INVITE_WAITS,    /* `device` has, and waits for `fzn_rpc_device_answer` */
+	FZN_RPC_INVITE_GRANTED   /* `device` is let in, and has not come yet */
+} fzn_rpc_invite_state_t;
+typedef struct fzn_rpc_invite {
+	char id[17];
+	uint64_t expires_at_s;
+	fzn_rpc_invite_state_t state;
+	int kept;
+	char machine[65];       /* "" for any */
+	uint8_t device[32];     /* zeros while nobody has asked */
+} fzn_rpc_invite_t;
+int fzn_rpc_invites(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_invite_t *one), void *ctx);
+int fzn_rpc_invite_end(fzn_rpc_t *c, const char *id_or_code);
+int fzn_rpc_invite_for(fzn_rpc_t *c, const char *machine, char *code, size_t cap);
 int fzn_rpc_device_join(fzn_rpc_t *c, const char *code, size_t code_len, int *joined);
 /* THE SAME IN TWO STEPS, neither waiting (sec 1122), for a caller with a
  * window to keep answering: `begin` hands the code to the node and keeps who

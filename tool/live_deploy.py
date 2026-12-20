@@ -13,7 +13,13 @@ password it would ask. No test here may log in anywhere.
     c  me's program started there with nothing but its default store joins A's estate by
        itself, with keys it made, the invite's file gone; A keeps one invite open
     d  sec 1895: an invite made for a machine called `box` (uname a script too), and the
-       program asking from this one: it waits, named at A, and joins once A grants it
+       program asking from this one: it waits, named at A, and is let in while it is off
+    e  sec 1897: A started again still has it let in, and it joins with nobody asked twice
+    f  an invite that could not be put in place is ended, and one is ended by its name
+       alone: neither is there at A's next start
+    g  an invite asked first by one that gives no name waits, and the machine it was made
+       for, asking after it, is let in all the same
+    h  one turned away does not come back open at A's next start
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -32,7 +38,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 420.0
+live_trim.DEADLINE = time.monotonic() + 640.0
 
 SSH = """#!/bin/sh
 # ssh as this test has it: options and the host dropped, the command run as `me`.
@@ -47,6 +53,7 @@ SUDO = """#!/bin/sh
 while [ $# -gt 0 ]; do
 	case "$1" in -u) user="$2"; shift 2 ;; -*) shift ;; *) break ;; esac
 done
+[ "$user" = full ] && case "$*" in *"cat >"*) echo "no space left" >&2; exit 1 ;; esac
 [ "$user" = locked ] && { echo "sudo: a password is required" >&2; exit 1; }
 HOME="$FAKE_HOMES/$user" exec "$@"
 """
@@ -63,7 +70,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(45000, 2, 100, 2)
+	base = free_slot(45000, 2, 100, 5)
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -72,7 +79,7 @@ def main(argv):
 		fake = os.path.join(scratch, "bin")
 		for d in (homes, fake):
 			os.mkdir(d)
-		for u in ("me", "root", "locked", "other", "away"):
+		for u in ("me", "root", "locked", "other", "away", "full", "here", "gone"):
 			os.mkdir(os.path.join(homes, u))
 		theirs = os.path.join(homes, "other", ".local", "share", "fuzznet")
 		os.makedirs(theirs)
@@ -160,10 +167,82 @@ def main(argv):
 			if "calls itself" not in started["a"].log():
 				raise failed("d: A did not say why it waits")
 			waiting = said(a_sock, "list invite").split()[2]
+			row = [r for r in said(a_sock, "list invite open").split()[2:] if r.split(",")[4] == "box"]
+			if len(row) != 1 or row[0].split(",")[2:4] != ["waits", "kept"] or row[0].split(",")[5] != waiting:
+				raise failed("d: A does not list it as waiting: %r" % said(a_sock, "list invite open"))
+			started.pop("away").stop()
 			if said(a_sock, "grant invite " + waiting) != "ok":
 				raise failed("d: A would not grant the one waiting")
-			until("d: granted, it never joined", lambda: said(away_sock, "get identity").split()[2] == root, 120.0)
 			print("livecheck: d: asked from another machine's name, it waited until A said yes")
+
+			# e: LET IN WHILE IT IS OFF, and A started again before it comes.
+			def again():
+				started.pop("a").stop()
+				os.environ["FZN_MACHINE_ID"] = "deploy-a"
+				started["a"] = daemon(run, "a-again-%d" % len(run.started), a_dir, a_sock, extra=["--udp-port=%d" % base])
+				until("A does not answer, started again", lambda: said(a_sock, "get invite").startswith("ok "), 30.0)
+
+			def listed():
+				return [r.split(",") for r in said(a_sock, "list invite open").split()[2:]]
+
+			again()
+			until("e: A started again forgot who it let in: %r" % listed(),
+			      lambda: [r[2] for r in listed() if r[5] == waiting] == ["granted"], 30.0)
+			os.environ["FZN_MACHINE_ID"] = "deploy-away"
+			started["away"] = daemon(run, "away-again", away, away_sock, extra=["--udp-port=%d" % (base + 2)])
+			until("e: let in before A was started again, it never joined", lambda: said(away_sock, "get identity").split()[2] == root, 150.0)
+			print("livecheck: e: let in, and A started again before it came: it joined, nobody asked twice")
+
+			# f: NOT PUT IN PLACE, and one ended by its name.
+			before = listed()
+			if len(before) != 1 or before[0][2] != "open":
+				raise failed("f: A lists %r, not root's invite alone" % before)
+			r = subprocess.run([fuzznet, "deploy", "--host", "me@box", "--value", "full", "--node-socket", a_sock],
+			                   capture_output=True, text=True, timeout=120, env=env)
+			if r.returncode != 1 or "not put in place, and is ended" not in r.stderr or listed() != before:
+				raise failed("f: an invite that went nowhere stays open: %d %r %r" % (r.returncode, r.stderr[:300], listed()))
+			cli = subprocess.run([fuzznet, "host-invite-end", "--id", before[0][0], "--node-socket", a_sock],
+			                     capture_output=True, text=True, timeout=60, env=env)
+			if cli.returncode != 0 or listed():
+				raise failed("f: an invite would not end by its name: %r %r" % (cli.stderr[:300], listed()))
+			if "no open invite" not in said(a_sock, "remove invite " + before[0][0]):
+				raise failed("f: one ended is ended again")
+			again()
+			if listed():
+				raise failed("f: one ended is back at the next start: %r" % listed())
+			print("livecheck: f: one that went nowhere and one ended by its name are gone for good")
+
+			# g: THE MACHINE IT WAS MADE FOR, after one that gives no name.
+			r = subprocess.run([fuzznet, "deploy", "--host", "me@box", "--value", "here,gone", "--node-socket", a_sock],
+			                   capture_output=True, text=True, timeout=120, env=env)
+			codes = {u: os.path.join(homes, u, ".local", "share", "fuzznet", "join") for u in ("here", "gone")}
+			if "here\tplaced" not in r.stdout or "gone\tplaced" not in r.stdout:
+				raise failed("g: the invites were not placed: %r" % (r.stdout + r.stderr)[:400])
+			taker, taker_sock = os.path.join(scratch, "taker"), os.path.join(sock_dir, "taker")
+			os.mkdir(taker)
+			os.environ["FZN_MACHINE_ID"] = "deploy-taker"
+			started["taker"] = daemon(run, "taker", taker, taker_sock, extra=["--udp-port=%d" % (base + 3)])
+			if said(taker_sock, "add join " + open(codes["here"]).read().strip()) != "ok asking":
+				raise failed("g: the taker would not ask")
+			until("g: the one that gives no name does not wait", lambda: [r[2] for r in listed()].count("waits") == 1, 60.0)
+			here_sock = os.path.join(sock_dir, "here")
+			os.environ["FZN_MACHINE_ID"] = "deploy-here"
+			started["here"] = daemon(run, "here", os.path.dirname(codes["here"]), here_sock, extra=["--udp-port=%d" % (base + 4)])
+			until("g: the machine it was made for is held up by the other", lambda: said(here_sock, "get identity").split()[2] == root, 150.0)
+			if said(taker_sock, "get identity").split()[2] == root:
+				raise failed("g: the one that gave no name was let in")
+			print("livecheck: g: the machine it was made for came in past one that gave no name")
+
+			# h: TURNED AWAY stays so.
+			if said(taker_sock, "add join " + open(codes["gone"]).read().strip()) != "ok asking":
+				raise failed("h: the taker would not ask again")
+			until("h: it does not wait", lambda: [r[2] for r in listed()] == ["waits"], 60.0)
+			if said(a_sock, "remove invite " + listed()[0][5]) != "ok" or listed():
+				raise failed("h: it was not turned away: %r" % listed())
+			again()
+			if listed():
+				raise failed("h: one turned away is back open at the next start: %r" % listed())
+			print("livecheck: h: one turned away does not come back")
 			print("livecheck: an estate's invite deployed over ssh: passed")
 			return 0
 		finally:

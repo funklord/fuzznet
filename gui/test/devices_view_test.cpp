@@ -19,6 +19,9 @@ extern "C" {
 #include <QPushButton>
 #include <QListWidget>
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
 #include <QImage>
 #include <QTemporaryDir>
 #ifdef FZN_CAMERA_ON
@@ -47,6 +50,8 @@ static int none_waiting;
 
 static int silent, confirm_on = 1, refuse_set, joined_after, hosts_found, long_code;
 static char last[200];
+/* THE CODES NOBODY HAS USED, sec 1897. */
+static int open_rows, for_asked, refuse_for;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -83,6 +88,20 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list offer"))
 		return hosts_found ? (size_t)snprintf(reply, cap, "ok 1 the%%20root,aa00000000000001,FZI1:FOUNDCODE\n")
 		                   : (size_t)snprintf(reply, cap, "ok 0\n");
+	if (!strncmp(line, "list invite open ", 17)) {
+		if (!open_rows)
+			return (size_t)snprintf(reply, cap, "ok 0\n");
+		/* A PAGE OF TWO, then the third. */
+		return !strcmp(line + 17, "0")
+		               ? (size_t)snprintf(reply, cap, "ok 3 00000000000000aa,1800000000,open,kept,box,- "
+		                                              "00000000000000bb,1800000000,waits,-,-," DEV1 "\n")
+		               : (size_t)snprintf(reply, cap, "ok 3 00000000000000cc,1800000000,granted,kept,nas," DEV2 "\n");
+	}
+	if (!strncmp(line, "add invite delegable kept for ", 30)) {
+		for_asked++;
+		return refuse_for ? (size_t)snprintf(reply, cap, "error this host has no net/address to invite to\n")
+		                  : (size_t)snprintf(reply, cap, "ok FZI1:FOR%s%d\n", line + 30, for_asked);
+	}
 	if (!strcmp(line, "list invite"))
 		return none_waiting ? (size_t)snprintf(reply, cap, "ok 0\n")
 		                    : (size_t)snprintf(reply, cap, "ok 2 %s %s\n", DEV1, DEV2);
@@ -300,11 +319,121 @@ int main(int argc, char **argv)
 	}
 #endif
 
+	/* THE CODES NOBODY HAS USED, sec 1897: the one that waits is in the other list,
+	 * and one is ended by its own name. */
+	{
+		QListWidget *list = nullptr;
+
+		for (QListWidget *l : v.findChildren<QListWidget *>())
+			if (l->accessibleName() == "Codes nobody has used yet")
+				list = l;
+		CHECK(list && !list->isVisibleTo(&v), "an empty list of codes is shown");
+		open_rows = 1;
+		CHECK(v.refresh() && v.open_invites().size() == 2 && v.open_invites()[0].startsWith("for box, until ")
+		              && v.open_invites()[1].startsWith("for nas: let in, not come yet") && list->isVisibleTo(&v),
+		      "the codes nobody has used were not listed, or one that waits is among them");
+		last[0] = '\0';
+		CHECK(v.end_invite(1) && !strcmp(last, "remove invite 00000000000000cc")
+		              && v.status() == "That code lets nobody in now.",
+		      "the code chosen was not ended by its own name");
+		last[0] = '\0';
+		CHECK(!v.end_invite(2) && !last[0], "a code not there was ended");
+		open_rows = 0;
+	}
+
+#if QT_CONFIG(process)
+	/* OVER SSH, sec 1897, ssh a script: it answers as a machine called `box` would. */
+	{
+		QTemporaryDir bin;
+		const QByteArray path = qgetenv("PATH");
+		auto ssh = [&](const char *body) {
+			QFile f(bin.filePath("ssh"));
+
+			f.remove();
+			if (f.open(QIODevice::WriteOnly)) {
+				f.write("#!/bin/sh\nfor a; do last=$a; done\n");
+				f.write(body);
+			}
+			f.close();
+			f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+		};
+		auto run = [&](const QString &at, const QString &users) {
+			const bool began = v.deploy(at, users);
+			QElapsedTimer t;
+
+			t.start();
+			while (v.deploying() && t.elapsed() < 20000)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+			return began && !v.deploying();
+		};
+
+		qputenv("PATH", bin.path().toLocal8Bit() + ":" + path);
+		ssh("case \"$last\" in\n"
+		    "*'-u locked'*) exit 1 ;;\n"
+		    "*'-u other'*) echo there /home/other/x ;;\n"
+		    "*'cat >'*) cat >> \"$0.in\"; echo placed /d ;;\n"
+		    "*) echo free box /d ;;\nesac\n");
+		CHECK(v.can_deploy(), "with an ssh to run, it is not offered");
+		for_asked = 0;
+		CHECK(run("me@box", "root, locked,other")
+		              && v.deployed()
+		                         == QStringList({ "me@box: the code is there.", "root: the code is there.",
+		                                          "locked: left alone, as becoming them there asks for a password.",
+		                                          "other: left alone, as fuzznet keeps something there already "
+		                                          "(/home/other/x)." }),
+		      "what became of each user there was not said");
+		QFile in(bin.filePath("ssh.in"));
+		CHECK(for_asked == 2 && in.open(QIODevice::ReadOnly) && in.readAll() == "FZI1:FORbox1\nFZI1:FORbox2\n",
+		      "not each of the two was left a code of its own, made for that machine");
+		for_asked = 0;
+		CHECK(!v.deploy("-oProxyCommand=x", "") && !v.deploy("me@box", "a;b") && !v.deploying() && !for_asked,
+		      "words ssh or a shell would take for more than a name were run");
+
+		/* NOT LEFT THERE: ended, and nobody after it tried. */
+		ssh("case \"$last\" in *'cat >'*) exit 1 ;; *) echo free box /d ;; esac\n");
+		last[0] = '\0';
+		CHECK(run("box", "root") && v.deployed() == QStringList({ "box: the code could not be left there, and is ended." })
+		              && !strcmp(last, "remove invite FZI1:FORbox1"),
+		      "a code that never got there stays open");
+		refuse_for = 1;
+		CHECK(run("box", "root")
+		              && v.deployed()
+		                         == QStringList({ "box: this host made no code: this host has no net/address to invite to" }),
+		      "why this host made no code was not said");
+		refuse_for = 0;
+		ssh("exit 255\n");
+		CHECK(run("box", "root") && v.deployed().size() == 1 && v.deployed()[0].contains("did not get there"),
+		      "a machine ssh cannot reach was not said so, or was asked again for the next user");
+
+		/* STOPPED while it hangs, with the code made: ended too. */
+		ssh("case \"$last\" in *'cat >'*) touch \"$0.hangs\"; exec sleep 30 ;; *) echo free box /d ;; esac\n");
+		for_asked = 0;
+		last[0] = '\0';
+		QElapsedTimer t;
+		t.start();
+		CHECK(v.deploy("box", QString()), "it did not begin");
+		while (!QFile::exists(bin.filePath("ssh.hangs")) && t.elapsed() < 10000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		v.stop_deploy();
+		CHECK(!v.deploying() && !strcmp(last, "remove invite FZI1:FORbox1") && t.elapsed() < 15000
+		              && v.deployed() == QStringList({ "Stopped." }),
+		      "stopped, it ran on or left a code open");
+		qputenv("PATH", path);
+	}
+#endif
+
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
 
 	CHECK(0, "deliberate");
 	failures--;
+	/* UNFOLDED, with codes listed, as compact as the rest. */
+	silent = 0;
+	open_rows = 1;
+	v.refresh();
+	for (QPushButton *b : v.findChildren<QPushButton *>())
+		if (b->isCheckable())
+			b->setChecked(true);
 	fzn_test_shot(&v, "devices_view");
 	if (failures) {
 		fprintf(stderr, "gui devices_view_test: %d of %d checks failed\n", failures, checks);

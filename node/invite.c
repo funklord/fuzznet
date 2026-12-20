@@ -285,6 +285,28 @@ fzn_invite_open_t *fzn_invites_find(fzn_invites_t *t, const uint8_t secret[FZN_I
 	return NULL;
 }
 
+fzn_invite_open_t *fzn_invites_named(fzn_invites_t *t, const uint8_t secret[FZN_INVITE_SECRET_LEN],
+                                     const char *name, uint64_t now)
+{
+	size_t i;
+
+	if (!t || !secret || !name || !name[0])
+		return NULL;
+	for (i = 0; i < t->cap; i++) {
+		fzn_invite_open_t *r = &t->rows[i];
+
+		if (!r->used || !fzn_ct_memeq(r->secret, secret, FZN_INVITE_SECRET_LEN))
+			continue;
+		if (r->claimed || r->approved || !r->misnamed || r->expires_at <= now || strcmp(r->machine, name) != 0)
+			return NULL;
+		r->misnamed = 0;
+		r->asked = 0;
+		fzn_wipe(r->device, sizeof(r->device));
+		return r;
+	}
+	return NULL;
+}
+
 fzn_invite_open_t *fzn_invites_waiting(fzn_invites_t *t, const uint8_t device[FZN_PUBKEY_LEN],
                                        uint64_t now)
 {

@@ -10,6 +10,7 @@
 #include "rpc_ask.h"
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QFileDialog>
 #include <QImage>
 #include <QCheckBox>
@@ -17,12 +18,17 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QTextOption>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QVector>
+#if QT_CONFIG(process)
+#include <QProcess>
+#endif
 
 #include <array>
 #include <vector>
@@ -31,6 +37,7 @@
 
 #include "qr_frame.h"
 extern "C" {
+#include "../local/deploy.h"
 #include "../node/invite.h"
 }
 
@@ -42,11 +49,23 @@ extern "C" {
 /* An offer's window, fuzznet's default. */
 #define OFFER_S 300u
 #define JOIN_LOOKS 300
+/* One command over ssh, sec 1897: the login is given 15 s of it. */
+#define DEPLOY_STEP_MS 60000
 
 struct fzn_devices_view::keys {
 	QVector<QByteArray> waiting; /* each waiting device's key, 32 bytes */
 	uint8_t before[32];          /* whom this host served as when it joined */
 };
+
+/* AS TALL AS WHAT IT HOLDS, eight rows at most before it scrolls: three lists that each
+ * took a share of the window were mostly empty (sec 1897). */
+static void fit_rows(QListWidget *list)
+{
+	const int rows = qBound(1, list->count(), 8);
+	const int row = list->count() ? list->sizeHintForRow(0) : list->fontMetrics().height();
+
+	list->setFixedHeight(rows * row + 2 * list->frameWidth() + 2);
+}
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -74,6 +93,22 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_qr = new fzn_qr_view(this);
 	m_invite = new QPushButton(tr("Make a code"), this);
 	m_invite->setAccessibleName(tr("Make a code for a new device"));
+	m_ssh = new QPushButton(tr("Or put it on a machine over ssh..."), this);
+	m_ssh->setCheckable(true);
+	m_ssh->setVisible(can_deploy());
+	m_ssh_fields = new QWidget(this);
+	m_ssh_at = new QLineEdit(m_ssh_fields);
+	m_ssh_at->setPlaceholderText(tr("user@machine, or a name from your ssh settings"));
+	m_ssh_at->setAccessibleName(tr("The machine, as ssh reaches it"));
+	m_ssh_users = new QLineEdit(m_ssh_fields);
+	m_ssh_users->setPlaceholderText(tr("other users there too, as root, backup"));
+	m_ssh_users->setAccessibleName(tr("Other users on that machine, whom you become there without a password"));
+	m_ssh_go = new QPushButton(tr("Put it there"), m_ssh_fields);
+	m_ssh_said = fzn_plain_label(m_ssh_fields);
+	m_ssh_said->setWordWrap(true);
+	m_open = new QListWidget(this);
+	m_open->setAccessibleName(tr("Codes nobody has used yet"));
+	m_end_invite = new QPushButton(tr("End the code chosen"), this);
 	m_confirm = new QCheckBox(tr("Ask me before a device joins"), this);
 	m_confirm_note = fzn_plain_label(this);
 	m_confirm_note->setWordWrap(true);
@@ -144,6 +179,33 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(m_offer, 0, Qt::AlignLeft);
 	col->addWidget(m_code);
 	col->addWidget(m_qr);
+	/* OVER SSH, folded away until it is asked for: two fields and what came of it. */
+	col->addWidget(m_ssh, 0, Qt::AlignLeft);
+	{
+		auto *in = new QVBoxLayout(m_ssh_fields);
+		auto *what = fzn_plain_label(tr("A code for that machine alone is left there, good for a month. A fuzznet "
+		                                "program installed there later joins by it at its first start."),
+		                             m_ssh_fields);
+		auto *go = new QHBoxLayout;
+
+		what->setWordWrap(true);
+		in->setContentsMargins(0, 0, 0, 0);
+		in->addWidget(what);
+		in->addWidget(m_ssh_at);
+		in->addWidget(m_ssh_users);
+		go->addWidget(m_ssh_go);
+		go->addStretch(1);
+		in->addLayout(go);
+		in->addWidget(m_ssh_said);
+	}
+	m_ssh_fields->hide();
+	col->addWidget(m_ssh_fields);
+	m_open_head = fzn_plain_label(tr("Codes nobody has used yet"), this);
+	col->addWidget(m_open_head);
+	col->addWidget(m_open);
+	col->addWidget(m_end_invite, 0, Qt::AlignLeft);
+	for (QWidget *w : { (QWidget *)m_open_head, (QWidget *)m_open, (QWidget *)m_end_invite })
+		w->hide();
 	col->addWidget(m_confirm);
 	col->addWidget(m_confirm_note);
 	/* THE LIST AND ITS ANSWERS WHILE A DEVICE WAITS (sec 1705's second
@@ -152,7 +214,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	 * stays, the way to look again. */
 	m_waiting_head = fzn_plain_label(tr("Waiting to join"), this);
 	col->addWidget(m_waiting_head);
-	col->addWidget(m_waiting, 1);
+	col->addWidget(m_waiting);
 	col->addLayout(answer_row);
 	show_waiting(false);
 	auto *joining = fzn_plain_label(tr("Or join this device to your other hosts with their code:"), this);
@@ -173,8 +235,26 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(m_found);
 	col->addWidget(m_join_found, 0, Qt::AlignLeft);
 	col->addWidget(m_status);
+	col->addStretch(1);
 
 	connect(m_invite, &QPushButton::clicked, [this]() { invite(); });
+	connect(m_ssh, &QPushButton::toggled, [this](bool on) {
+		m_ssh_fields->setVisible(on);
+		if (on)
+			m_ssh_at->setFocus();
+	});
+	auto go = [this]() {
+		if (deploying())
+			stop_deploy();
+		else
+			deploy(m_ssh_at->text(), m_ssh_users->text());
+	};
+	connect(m_ssh_go, &QPushButton::clicked, go);
+	connect(m_ssh_at, &QLineEdit::returnPressed, [this, go]() { deploying() ? (void)0 : go(); });
+	connect(m_ssh_users, &QLineEdit::returnPressed, [this, go]() { deploying() ? (void)0 : go(); });
+	connect(m_open, &QListWidget::currentRowChanged, [this](int row) { m_end_invite->setEnabled(row >= 0); });
+	fzn_choose_on_accessible_select(m_open, nullptr);
+	connect(m_end_invite, &QPushButton::clicked, [this]() { end_invite(m_open->currentRow()); });
 	/* A CLICK, not a toggle: setting the box from what the node said must
 	 * not write it back. */
 	connect(m_confirm, &QCheckBox::clicked, [this](bool on) { set_confirm(on); });
@@ -218,6 +298,8 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 
 fzn_devices_view::~fzn_devices_view()
 {
+	if (m_deploy)
+		stop_deploy();
 	delete m_camera;
 	delete m_reader;
 	delete m_keys;
@@ -266,8 +348,10 @@ bool fzn_devices_view::refresh()
 		m_keys->waiting.append(QByteArray((const char *)keys[i].data(), 32));
 	}
 	m_status->setText(count ? QString() : tr("No device is waiting to join."));
+	fit_rows(m_waiting);
 	show_waiting(count > 0);
 	select_waiting(place.restore());
+	refresh_invites();
 	answer.restore();
 	return true;
 }
@@ -277,6 +361,241 @@ void fzn_devices_view::show_waiting(bool any)
 	for (QWidget *w : { (QWidget *)m_waiting_head, (QWidget *)m_waiting, (QWidget *)m_let_in,
 	                    (QWidget *)m_turn_away })
 		w->setVisible(any);
+}
+
+/* ---- the codes nobody has used, sec 1897 ------------------------------------------ */
+
+struct invites_shown {
+	QStringList lines, ids;
+};
+
+/* ONE THAT WAITS is in the list that answers it, and passed over here. */
+static void invite_shown(void *ctx, const fzn_rpc_invite_t *one)
+{
+	invites_shown *shown = static_cast<invites_shown *>(ctx);
+	const QString until = QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)one->expires_at_s), QLocale::ShortFormat);
+	const QString machine = QString::fromLatin1(one->machine);
+	const bool granted = one->state == FZN_RPC_INVITE_GRANTED;
+
+	if (one->state == FZN_RPC_INVITE_WAITS)
+		return;
+	if (machine.isEmpty())
+		shown->lines << (granted ? QObject::tr("let in, not come yet, until %1") : QObject::tr("for any device, until %1")).arg(until);
+	else
+		shown->lines << (granted ? QObject::tr("for %1: let in, not come yet, until %2") : QObject::tr("for %1, until %2"))
+		                        .arg(machine, until);
+	shown->ids << QString::fromLatin1(one->id);
+}
+
+bool fzn_devices_view::refresh_invites()
+{
+	invites_shown got;
+	/* A NODE FROM BEFORE THE LIST, or silent: nothing is shown, and nothing said of it
+	 * over what the rest of the view has to say. */
+	const bool ok = fzn_rpc_invites(&m_rpc->c, invite_shown, &got) == FZN_RPC_OK;
+	fzn_keep_place place(m_open, 0, Qt::UserRole);
+
+	if (!ok) {
+		got.lines.clear();
+		got.ids.clear();
+	}
+	m_open->clear();
+	m_open_ids = got.ids;
+	for (int i = 0; i < got.ids.size(); i++) {
+		auto *item = new QListWidgetItem(got.lines[i], m_open);
+
+		item->setData(Qt::UserRole, got.ids[i]);
+	}
+	fit_rows(m_open);
+	const int row = place.restore();
+	m_open->setCurrentRow(row >= 0 && row < m_open_ids.size() ? row : -1);
+	m_end_invite->setEnabled(m_open->currentRow() >= 0);
+	for (QWidget *w : { (QWidget *)m_open_head, (QWidget *)m_open, (QWidget *)m_end_invite })
+		w->setVisible(!m_open_ids.isEmpty());
+	return ok;
+}
+
+QStringList fzn_devices_view::open_invites() const
+{
+	QStringList rows;
+
+	for (int i = 0; i < m_open->count(); i++)
+		rows << m_open->item(i)->text();
+	return rows;
+}
+
+bool fzn_devices_view::end_invite(int row)
+{
+	if (row < 0 || row >= m_open_ids.size())
+		return false;
+	const bool ok = fzn_rpc_invite_end(&m_rpc->c, m_open_ids[row].toLatin1().constData()) == FZN_RPC_OK;
+	const QString why = ok ? tr("That code lets nobody in now.") : failed_words(m_rpc);
+
+	refresh_invites();
+	m_status->setText(why);
+	return ok;
+}
+
+/* ---- put there over ssh, sec 1897 ------------------------------------------------- */
+
+struct fzn_devices_view::deploying_t {
+	fzn_deploy_t d;
+	QString at;
+#if QT_CONFIG(process)
+	QProcess *p = nullptr;
+	QTimer *limit = nullptr;
+#endif
+};
+
+bool fzn_devices_view::can_deploy()
+{
+#if QT_CONFIG(process)
+	return !QStandardPaths::findExecutable(QStringLiteral("ssh")).isEmpty();
+#else
+	return false;
+#endif
+}
+
+bool fzn_devices_view::deploying() const { return m_deploy != nullptr; }
+QStringList fzn_devices_view::deployed() const { return m_deployed; }
+
+/* WHAT BECAME OF ONE USER THERE, in words. */
+static QString deploy_words(const fzn_deploy_one_t &one, const QString &at)
+{
+	const QString who = one.user[0] ? QString::fromLatin1(one.user) : at;
+	const QString detail = QString::fromUtf8(one.detail);
+
+	switch (one.what) {
+	case FZN_DEPLOY_PLACED:
+		return QObject::tr("%1: the code is there.").arg(who);
+	case FZN_DEPLOY_HAS_STORE:
+		return QObject::tr("%1: left alone, as fuzznet keeps something there already (%2).").arg(who, detail);
+	case FZN_DEPLOY_NO_SUDO:
+		return QObject::tr("%1: left alone, as becoming them there asks for a password.").arg(who);
+	case FZN_DEPLOY_UNREACHED:
+		return QObject::tr("%1: ssh did not get there, or was not let in without a password.").arg(who);
+	case FZN_DEPLOY_NO_INVITE:
+		return QObject::tr("%1: this host made no code: %2").arg(who, detail);
+	case FZN_DEPLOY_NOT_PLACED:
+		return detail.isEmpty() ? QObject::tr("%1: the code could not be left there, and is ended.").arg(who)
+		                        : QObject::tr("%1: the code could not be left there, and is ended: %2").arg(who, detail);
+	case FZN_DEPLOY_STRANGE:
+		break;
+	}
+	return QObject::tr("%1: the machine answered otherwise than expected: %2").arg(who, detail);
+}
+
+bool fzn_devices_view::deploy(const QString &at, const QString &users)
+{
+	if (m_deploy)
+		return false;
+	auto *run = new deploying_t;
+	const int began = fzn_deploy_begin(&run->d, at.trimmed().toUtf8().constData(), users.toUtf8().constData());
+
+	if (began != 1) {
+		delete run;
+		m_ssh_said->setText(began ? tr("Other users are names of letters, digits and . _ - with a comma between, "
+		                               "%1 at most.").arg(FZN_DEPLOY_USERS_MAX)
+		                          : tr("Write the machine as ssh takes it: user@machine, or a name from your ssh "
+		                               "settings."));
+		return false;
+	}
+	run->at = at.trimmed();
+	m_deploy = run;
+	m_deployed.clear();
+	m_ssh_said->setText(tr("Asking %1...").arg(run->at));
+	m_ssh_go->setText(tr("Stop"));
+	m_ssh_at->setEnabled(false);
+	m_ssh_users->setEnabled(false);
+	deploy_step();
+	return true;
+}
+
+/* THE NEXT COMMAND, or the end. Never waited for. */
+void fzn_devices_view::deploy_step()
+{
+#if QT_CONFIG(process)
+	const char *const *argv = nullptr;
+	const char *input = nullptr;
+
+	if (!fzn_deploy_next(&m_deploy->d, &argv, &input)) {
+		deploy_over();
+		return;
+	}
+	QStringList args;
+	for (size_t i = 1; argv[i]; i++)
+		args << QString::fromUtf8(argv[i]);
+	m_deploy->p = new QProcess(this);
+	m_deploy->limit = new QTimer(m_deploy->p);
+	m_deploy->limit->setSingleShot(true);
+	QProcess *p = m_deploy->p;
+	/* A MACHINE THAT TAKES THE LOGIN AND SAYS NOTHING is given up on. */
+	connect(m_deploy->limit, &QTimer::timeout, p, &QProcess::kill);
+	connect(p, &QProcess::finished, this, [this](int code, QProcess::ExitStatus how) {
+		deploy_took(how == QProcess::NormalExit ? code : -1);
+	});
+	/* NOT STARTED never finishes: heard from the loop, as `start` may say it inside itself. */
+	auto unstarted = [this, p](QProcess::ProcessError e) {
+		if (e == QProcess::FailedToStart && m_deploy && m_deploy->p == p)
+			deploy_took(-1);
+	};
+	connect(p, &QProcess::errorOccurred, this, unstarted, Qt::QueuedConnection);
+	p->setStandardErrorFile(QProcess::nullDevice());
+	p->start(QString::fromUtf8(argv[0]), args);
+	if (input)
+		p->write(input);
+	p->closeWriteChannel();
+	m_deploy->limit->start(DEPLOY_STEP_MS);
+#else
+	deploy_over();
+#endif
+}
+
+void fzn_devices_view::deploy_took(int status)
+{
+#if QT_CONFIG(process)
+	fzn_deploy_one_t one;
+	const QByteArray out = m_deploy->p->readAllStandardOutput().left((qsizetype)FZN_DEPLOY_OUT_MAX);
+
+	m_deploy->p->deleteLater();
+	m_deploy->p = nullptr;
+	if (fzn_deploy_took(&m_deploy->d, &m_rpc->c, status, out.constData(), &one)) {
+		m_deployed << deploy_words(one, m_deploy->at);
+		m_ssh_said->setText(m_deployed.join(QLatin1Char('\n')));
+	}
+	deploy_step();
+#else
+	(void)status;
+#endif
+}
+
+void fzn_devices_view::deploy_over()
+{
+	delete m_deploy;
+	m_deploy = nullptr;
+	m_ssh_go->setText(tr("Put it there"));
+	m_ssh_at->setEnabled(true);
+	m_ssh_users->setEnabled(true);
+	refresh_invites();
+}
+
+void fzn_devices_view::stop_deploy()
+{
+	if (!m_deploy)
+		return;
+#if QT_CONFIG(process)
+	if (QProcess *p = m_deploy->p) {
+		p->disconnect(this);
+		p->kill();
+		p->waitForFinished(1000);
+		p->deleteLater();
+		m_deploy->p = nullptr;
+	}
+#endif
+	fzn_deploy_stop(&m_deploy->d, &m_rpc->c);
+	m_deployed << tr("Stopped.");
+	m_ssh_said->setText(m_deployed.join(QLatin1Char('\n')));
+	deploy_over();
 }
 
 bool fzn_devices_view::invite()
@@ -292,6 +611,7 @@ bool fzn_devices_view::invite()
 	/* M: a code photographed off a screen, at arm's length. */
 	m_qr->show_text(QString::fromLatin1(code), FZN_QR_LEVEL_M);
 	m_qr->show();
+	refresh_invites();
 	m_status->setText(tr("Give this code to the new device within ten minutes."));
 	return true;
 }
@@ -362,6 +682,7 @@ int fzn_devices_view::show_found()
 		                                        QString::fromLatin1(hosts[i].fingerprint)));
 		m_found_codes << QString::fromLatin1(hosts[i].code);
 	}
+	fit_rows(m_found);
 	m_found->setVisible(n > 0);
 	m_join_found->setVisible(n > 0);
 	if (n)

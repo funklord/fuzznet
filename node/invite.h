@@ -162,6 +162,7 @@ typedef struct fzn_invite_open {
 	int claimed;                            /* a device has it */
 	int kept;                               /* on disk too, sec 1894 */
 	char machine[FZN_INVITE_NAME_MAX + 1u]; /* the one it is for, or "": sec 1895 */
+	int misnamed;                           /* asked from a machine calling itself otherwise: as `confirm` */
 	uint8_t device[FZN_PUBKEY_LEN];
 	uint8_t card[FZN_INVITE_CARD_MAX];
 	size_t card_len;
@@ -187,6 +188,12 @@ fzn_invite_open_t *fzn_invites_find(fzn_invites_t *t, const uint8_t secret[FZN_I
 /* THE ROW WHERE `device` WAITS ON A PERSON, or NULL. */
 fzn_invite_open_t *fzn_invites_waiting(fzn_invites_t *t, const uint8_t device[FZN_PUBKEY_LEN],
                                        uint64_t now);
+
+/* THE RIGHT MACHINE ASKING WHERE A WRONG ONE WAITS, sec 1897: the row of `secret` made for
+ * `name` and held by a device that called itself otherwise and nobody has let in, free again
+ * for this one. NULL where it is not so held, or lapsed. */
+fzn_invite_open_t *fzn_invites_named(fzn_invites_t *t, const uint8_t secret[FZN_INVITE_SECRET_LEN],
+                                     const char *name, uint64_t now);
 
 /* EVERY INVITE ENDED, secret and card wiped: how many were live. */
 size_t fzn_invites_clear(fzn_invites_t *t, uint64_t now);

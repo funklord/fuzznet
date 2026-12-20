@@ -1160,6 +1160,55 @@ static void test_waiting_by_verb_says_how_many(void)
 	      "room for one of two devices waiting, read by the verb, said nothing");
 }
 
+/* THE INVITES NOBODY HAS USED, sec 1897: read to the last page, and one ended by its name or
+ * its code -- never by a key, which turns a device away, nor by nothing, which ends all. */
+struct invites_read {
+	fzn_rpc_invite_t rows[4];
+	size_t n;
+};
+
+static void invite_read(void *ctx, const fzn_rpc_invite_t *one)
+{
+	struct invites_read *r = ctx;
+
+	if (r->n < 4u)
+		r->rows[r->n] = *one;
+	r->n++;
+}
+
+static void test_invites_listed_and_ended(void)
+{
+	struct script s = { { "ok 3 00000000000000aa,1800000000,open,kept,box,- 00000000000000bb,1800000001,waits,-,-," ID_A,
+		              "ok 3 00000000000000cc,1800000002,granted,kept,nas," ID_B, "ok", "ok", "ok FZI1:ABC", "ok 1 x,1,open,-,-,-",
+		              "ok FZI1:ABCDEFGHIJ" }, 0, 7, 0, { { 0 } } };
+	struct invites_read got;
+	char code[12];
+	size_t i;
+
+	memset(&got, 0, sizeof got);
+	on(&c, &s);
+	CHECK(fzn_rpc_invites(&c, invite_read, &got) == FZN_RPC_OK && got.n == 3u && !strcmp(s.asked[1], "list invite open 2"),
+	      "the invites were not read to the last page");
+	CHECK(!strcmp(got.rows[0].id, "00000000000000aa") && got.rows[0].state == FZN_RPC_INVITE_OPEN && got.rows[0].kept
+	              && !strcmp(got.rows[0].machine, "box") && got.rows[0].expires_at_s == 1800000000u && !got.rows[0].device[0],
+	      "an open one was not read as it is");
+	CHECK(got.rows[1].state == FZN_RPC_INVITE_WAITS && !got.rows[1].kept && !got.rows[1].machine[0] && got.rows[1].device[0] == 0xaa
+	              && got.rows[2].state == FZN_RPC_INVITE_GRANTED && got.rows[2].device[0] == 0xbb,
+	      "who waits, or who is let in, was not read");
+	CHECK(fzn_rpc_invite_end(&c, "00000000000000aa") == FZN_RPC_OK && !strcmp(s.asked[2], "remove invite 00000000000000aa")
+	              && fzn_rpc_invite_end(&c, "FZI1:ABC") == FZN_RPC_OK && !strcmp(s.asked[3], "remove invite FZI1:ABC"),
+	      "one was not ended by its name, or by its code");
+	i = s.at;
+	CHECK(fzn_rpc_invite_end(&c, "") != FZN_RPC_OK && fzn_rpc_invite_end(&c, ID_A) != FZN_RPC_OK
+	              && fzn_rpc_invite_end(&c, "aa bb") != FZN_RPC_OK && s.at == i,
+	      "nothing, a key or two words ended invites");
+	CHECK(fzn_rpc_invite_for(&c, "box", code, sizeof code) == FZN_RPC_OK && !strcmp(code, "FZI1:ABC")
+	              && !strcmp(s.asked[4], "add invite delegable kept for box"),
+	      "one for a machine was not asked for");
+	CHECK(fzn_rpc_invites(&c, invite_read, &got) != FZN_RPC_OK, "a row that does not read was taken");
+	CHECK(fzn_rpc_invite_for(&c, "box", code, sizeof code) != FZN_RPC_OK, "a code past its room was taken");
+}
+
 static void test_an_offer_is_made_and_found(void)
 {
 	struct script s = { { 0 }, 0, 6, 0, { { 0 } } };
@@ -3863,6 +3912,7 @@ int main(void)
 	test_an_offer_is_made_and_found();
 	test_login_authorities_say_how_many();
 	test_waiting_by_verb_says_how_many();
+	test_invites_listed_and_ended();
 	test_contact_hosts_every_page();
 	test_dropped_figures_are_carried();
 	test_every_newest_line_is_read();

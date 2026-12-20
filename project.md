@@ -94224,8 +94224,7 @@ isn't already an estate there".
 *Rejected:* the keys made here and the store sent (above); an invite in memory, as every other
 is, which a restart of the inviting host ends before the program there is installed.
 
-**Left:** an invite whose placing failed lapses unused, as there is no way to end one invite
-by itself; the window.
+*Ended by itself where its placing failed, and in a window: sec 1897.*
 
 **Tests:** `tool/live_deploy.py`, with ssh and sudo as scripts. Sabotage: three entries.
 
@@ -94251,8 +94250,7 @@ hostname the process requires an acceptance from the other side."
 another machine by mistake or by somebody who does not lie about the name, not one who does;
 the invite was in that user's own account, 0600, to begin with.
 
-**Left:** a grant given and the inviting host started again before the device came: the
-grant is not kept, and the device is named again.
+*A grant given is kept over the inviting host's restart: sec 1897.*
 
 **Tests:** `tool/live_deploy.py` case d, uname a script saying `box`. Sabotage: two entries.
 
@@ -94268,3 +94266,44 @@ to assign as a consumer needs one (sec 813): `FZN_PRODUCT_HULL` is 7, under `FZN
 as every product is. As with the other consumers' products (sec 1437), what fuzznetd checks
 is composed under `FZN_PRODUCT_HOST` whatever a program says, so this names hull's records and
 streams; it gives hull nothing the host's pairing does not.
+
+## 1897. An invite listed, ended by itself, and put there from a window, 2026-12-20 {#invites-open}
+
+Status:  settled 2026-12-20
+Decides: invites-open
+
+What secs 1894 and 1895 left. An invite deployed lasts a month and up to three, and until now
+nobody could see which were open, or end one without ending all.
+
+    list invite open [FROM]     ok TOTAL ID,EXPIRES,open|waits|granted,kept|-,MACHINE|-,DEVICE|- ...
+    remove invite ID | CODE     one ended
+    host-invite-list, host-invite-end --id NAME
+
+- **An invite's name** is eight bytes hashed from its secret, the same after a restart, and
+  gives nobody a way in: a list can be shown, sent or logged.
+- **One let in by a person** is kept with the invite on disk, so the inviting host may start
+  again before the device comes, and nobody is asked twice.
+- **One that could not be put in place is ended** by `deploy` at once. It lay open for a month,
+  its code perhaps half written on a machine somebody else uses.
+
+**FOUND, two faults beside it.** An invite kept on disk and *turned away* was open again at
+the inviting host's next start, as only its use and its making wrote the file. And an invite
+made for one machine, asked first by one that calls itself otherwise, was held by that one:
+the machine it was made for was refused until a person turned the other away, which ended the
+invite. The right name frees it now. A name is no proof (sec 1895), but whoever would lie
+about it could have come in at the first ask, so this gives away nothing.
+
+**In the window** (`gui/devices_view`): *Or put it on a machine over ssh*, a machine and other
+users there, with what became of each beneath; and the codes nobody has used, one ended by a
+button. Its three lists are as tall as what they hold.
+
+**The steps are `local/deploy.h`**, what to run next and what came of it, so that the command
+line runs them one after another and the window beside its event loop, where they can be
+stopped: a code made and not known to be there is then ended too. Where there is no `ssh` to
+run, as on a phone, it is not offered.
+
+*Rejected:* a thread for the window around the command line's function, which could not be
+stopped half way and would use the client from two threads.
+
+**Tests:** `invite_test`, `rpc_test`, `devices_view_test` with ssh a script,
+`tool/live_deploy.py` cases e to h. Sabotage: five entries.

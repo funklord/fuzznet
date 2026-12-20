@@ -241,6 +241,29 @@ static void test_confirmed(void)
 	CHECK(fzn_invites_find(&t, s, other, 200u) == NULL, "and another may not ask past it");
 	CHECK(fzn_invites_waiting(&t, dev, 700u) == NULL && fzn_invites_find(&t, s, dev, 700u) == NULL,
 	      "a wait ends with the invite's life");
+
+	/* MADE FOR ONE MACHINE, sec 1897, and asked first by one calling itself otherwise. */
+	memset(s, 8, sizeof(s));
+	r = fzn_invites_add(&t, s, 1, 0, 100u, 700u);
+	CHECK(r != NULL, "another invite");
+	if (!r)
+		return;
+	memcpy(r->machine, "box", 4u);
+	CHECK(fzn_invites_named(&t, s, "box", 200u) == NULL, "one nobody holds is not freed");
+	r->misnamed = r->asked = 1;
+	memcpy(r->device, other, sizeof(other));
+	CHECK(fzn_invites_find(&t, s, dev, 200u) == NULL, "held by the one that asked first");
+	CHECK(!fzn_invites_named(&t, s, "", 200u) && !fzn_invites_named(&t, s, "nas", 200u)
+	              && !fzn_invites_named(&t, s, "box", 700u) && r->asked,
+	      "no other name frees it, nor the right one too late");
+	CHECK(fzn_invites_named(&t, s, "box", 200u) == r && !r->asked && !r->misnamed
+	              && fzn_invites_find(&t, s, dev, 200u) == r,
+	      "the machine it is for does, and may have it");
+	r->misnamed = r->asked = r->approved = 1;
+	CHECK(!fzn_invites_named(&t, s, "box", 200u), "one a person let in keeps it");
+	r->approved = 0;
+	r->claimed = 1;
+	CHECK(!fzn_invites_named(&t, s, "box", 200u), "and so does one that has joined");
 }
 
 int main(void)

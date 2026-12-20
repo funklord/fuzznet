@@ -490,6 +490,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                for a host's setting too, as estate-show lists it)\n"
 	      "  host-invite-waiting         (devices waiting to join by a code)\n"
 	      "  host-invite-grant --host KEY | host-invite-refuse --host KEY\n"
+	      "  host-invite-list            (the codes nobody has used, deployed ones too:\n"
+	      "                a name, until when, for which machine, and who waits)\n"
+	      "  host-invite-end --id NAME   (one of them ended; its code lets nobody in)\n"
 	      "  host-join --code FZI1:...   (run on the new device; one code, nothing to\n"
 	      "                              carry back)\n"
 	      "  host-join-install --approval-blob HEX\n"
@@ -5649,6 +5652,39 @@ static int do_host_invite_answer(const cli_opts_t *o, int let_in) {
 	return 0;
 }
 
+static void invite_line(void *ctx, const fzn_rpc_invite_t *one) {
+	char until[32] = "?", device[65];
+	const time_t at = (time_t)one->expires_at_s;
+	struct tm tm;
+	size_t *count = ctx;
+	if (localtime_r(&at, &tm)) strftime(until, sizeof until, "%Y-%m-%d %H:%M", &tm);
+	fzn_hex_encode(one->device, 32, device);
+	printf("%s\tuntil %s\t%s\t%s%s\n", one->id, until, one->machine[0] ? one->machine : "any machine",
+	       one->state == FZN_RPC_INVITE_GRANTED ? "let in, not come yet: "
+	       : one->state == FZN_RPC_INVITE_WAITS ? "waits for host-invite-grant: " : "nobody has asked",
+	       one->state == FZN_RPC_INVITE_OPEN ? "" : device);
+	(*count)++;
+}
+
+static int do_host_invite_list(void) {
+	size_t count = 0;
+	const int rc = fzn_rpc_invites(&g_call, invite_line, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!count) printf("no invite is open\n");
+	return 0;
+}
+
+static int do_host_invite_end(const cli_opts_t *o) {
+	if (!o->id || !o->id[0]) {
+		say("host-invite-end requires --id NAME, as host-invite-list says it\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_invite_end(&g_call, o->id);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("ended\n");
+	return 0;
+}
+
 static int do_fork_list(void) {
 	static fzn_rpc_fork_side_t sides[64];
 	size_t count = 0;
@@ -7298,6 +7334,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-invite-waiting") == 0) return do_host_invite_waiting();
 	if (strcmp(cmd, "host-invite-grant") == 0) return do_host_invite_answer(o, 1);
 	if (strcmp(cmd, "host-invite-refuse") == 0) return do_host_invite_answer(o, 0);
+	if (strcmp(cmd, "host-invite-list") == 0) return do_host_invite_list();
+	if (strcmp(cmd, "host-invite-end") == 0) return do_host_invite_end(o);
 	if (strcmp(cmd, "fork-list") == 0) return do_fork_list();
 	if (strcmp(cmd, "fork-settle") == 0) return do_fork_settle(o);
 	if (strcmp(cmd, "host-revoke") == 0) return do_host_revoke(o, 0);
