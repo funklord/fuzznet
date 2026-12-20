@@ -9423,6 +9423,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 590 python3 tool/live_apart.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT SOMEBODY MAY DO, said once for every machine, sec 1871.
 	@timeout 680 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 430 python3 tool/live_tcp_call.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 370 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 590 python3 tool/live_call_path.py $(BUILD_DIR)/faults/fuzznetd

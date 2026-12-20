@@ -31777,14 +31777,31 @@ static void live_pump(void)
 		(void)fzn_live_expire(&node_calls, wall_clock(), live_gone, NULL);
 }
 
+/* WHETHER `contact_targets[t]` IS RUNG for `who`: a host of theirs that answers this one, or,
+ * where none does, one that a relay might reach -- from a network that lets this host speak to
+ * nobody but its own home, every contact's host is silent, and each rings by way of home (sec
+ * 1898). */
+static int contact_rung(const uint8_t who[FZN_PUBKEY_LEN], size_t t)
+{
+	size_t i;
+
+	if (memcmp(contact_targets[t].contact, who, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	if (!contact_targets[t].down)
+		return 1;
+	for (i = 0; i < ncontact_targets; i++)
+		if (!contact_targets[i].down && memcmp(contact_targets[i].contact, who, FZN_PUBKEY_LEN) == 0)
+			return 0;
+	return contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL;
+}
+
 /* THE HOST TO RING for contact `who`: its first host this host can reach. */
 static int contact_host(const uint8_t who[FZN_PUBKEY_LEN], uint8_t host[FZN_PUBKEY_LEN])
 {
 	size_t i;
 
 	for (i = 0; i < ncontact_targets; i++)
-		if (!contact_targets[i].down
-		    && memcmp(contact_targets[i].contact, who, FZN_PUBKEY_LEN) == 0) {
+		if (contact_rung(who, i)) {
 			memcpy(host, contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN);
 			return 1;
 		}
@@ -32309,12 +32326,14 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				                        (int)(end - name), (const char *)name);
 			}
 			for (t = 0; t < ncontact_targets; t++) {
-				if (contact_targets[t].down
-				    || memcmp(contact_targets[t].contact, who.key, FZN_PUBKEY_LEN) != 0)
+				if (!contact_rung(who.key, t))
 					continue;
 				memcpy(host, contact_targets[t].pt.pairing.node, FZN_PUBKEY_LEN);
 				if (participant_at(k, host))
 					continue;
+				/* NOT ASKED DIRECTLY FIRST, where the rounds had no answer. */
+				if (contact_targets[t].down)
+					session_relay_mark(host, wall_clock() + FZN_LIVE_RING_MAX_S);
 				if (k->n_participants == FZN_LIVE_PARTICIPANTS_MAX) {
 					kept_drop(call);
 					fzn_live_end(&node_calls, c);

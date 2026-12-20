@@ -94361,13 +94361,20 @@ nothing on is closed after 20 s, and the oldest such goes first where no more ca
 running, with nobody to end them: what ends them runs at an exit, and an exec is none. They end
 first now.
 
+**A call from such a network**, which is what it was wanted for (dirigent's task 6). One coming in
+rang and was heard both ways at once, by way of home. One going out did not: nothing but home
+answers there, so every contact's host counted as down and the call was refused as reaching
+nobody. Where none of a contact's hosts answers and one of one's own may relay, they are rung
+through it now, and asked so first.
+
 **Left:** TLS around it. Frames are sealed already, so it adds nothing to keep secret; it is for
 a network that looks at what port 443 carries, and it brings a library, which is the holder's
 to choose. A contact's host, which learns no `net/tcp`: those go through a host of one's own
 that both reach. A node that serves UDP over IPv6 alone. And the window: `list leg` shows
 the way as 127.0.0.1.
 
-**Tests:** `tcp_way_test`, `stream_test`, `tool/live_tcp.py`. Sabotage: eight entries.
+**Tests:** `tcp_way_test`, `stream_test`, `tool/live_tcp.py`, and `tool/live_tcp_call.py`: a line
+and a call each way with a phone whose every UDP datagram is dropped. Sabotage: nine entries.
 
 ## 1899. The estate's rules hold for a program's procedures, 2026-12-20 {#rules-procedures}
 

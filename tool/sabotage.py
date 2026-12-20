@@ -21508,6 +21508,13 @@ SABOTAGES = [
 		"the host this one joined by is never asked over TCP; live_tcp only -- sec 1898",
 	),
 	(
+		"tcp-call-out-refused",
+		"node/daemon.c",
+		"\treturn contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL;\n",
+		"\treturn 0;\n",
+		"from a network that lets no UDP out nobody can be called; live_tcp_call only -- sec 1898",
+	),
+	(
 		"tcp-seen-at-stream",
 		"node/admin.c",
 		" || !port || fzn_stream_is(host)",
