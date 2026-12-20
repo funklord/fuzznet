@@ -63,6 +63,15 @@ static inline void fzn_test_compact(QWidget *view, const char *name)
 		    && w->layout()->contentsMargins().top() > 0)
 			wrong << QStringLiteral("a box at %1,%2 of %3 by %4 px repeats the margin").arg(w->x()).arg(w->y()).arg(w->width()).arg(w->height());
 	}
+	/* AND ON A FOLD'S COVER SCREEN, 320 px: a view that needs more scrolls sideways there
+	 * (fuzzypickles, 2026-12-20, of a list as wide as its longest entry). */
+	if (view->minimumSizeHint().width() > 320) {
+		wrong << QStringLiteral("it needs %1 px of width, and a cover screen has 320").arg(view->minimumSizeHint().width());
+		for (QWidget *w : view->findChildren<QWidget *>())
+			if (w->isVisibleTo(view) && w->minimumSizeHint().width() > 298 && !w->layout())
+				wrong << QStringLiteral("a %1 \"%2\" wants %3 px at the least")
+				                 .arg(QLatin1String(w->metaObject()->className()), w->accessibleName()).arg(w->minimumSizeHint().width());
+	}
 	for (const QString &w : wrong)
 		fprintf(stderr, "  FAIL %s, as a window 900 by 680: %s\n", name, w.toUtf8().constData());
 	if (!wrong.isEmpty() && !getenv("FZN_COMPACT_SURVEY"))

@@ -39,6 +39,9 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* WHERE THE RULES START FROM, sec 1888: to try either end. */
 	m_from = new fzn_combo_box(this);
 	m_from->setAccessibleName(tr("Where the rules start from"));
+	/* NOT AS WIDE AS ITS LONGEST ENTRY, which was two pixels past a cover screen's 320. */
+	m_from->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_from->setMinimumContentsLength(16);
 	m_from->addItem(tr("Each machine says who may come in"), FZN_RPC_RULE_FROM_NONE);
 	m_from->addItem(tr("Nothing is allowed but what is let here"), FZN_RPC_RULE_FROM_DENY);
 	m_from->addItem(tr("Everything is allowed but what is taken away here"), FZN_RPC_RULE_FROM_ALLOW);
