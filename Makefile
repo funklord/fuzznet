@@ -9426,7 +9426,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 680 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 430 python3 tool/live_tcp_call.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 900 python3 tool/live_friend_relay.py $(BUILD_DIR)/faults/fuzznetd
-	@TMPDIR=/dev/shm timeout 600 python3 tool/live_home.py $(FUZZNETD)
+	@TMPDIR=/dev/shm timeout 700 python3 tool/live_home.py $(FUZZNETD)
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 370 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 590 python3 tool/live_call_path.py $(BUILD_DIR)/faults/fuzznetd

@@ -11,6 +11,7 @@ in nothing unasked, so whatever passes between them passes by C.
     b  lines A writes are at B, each within seconds
     c  lines B writes are at A, each within seconds, though it is C they were given to
     e  a call from either rings at the other as soon
+    g  a call between them up, and nine in ten of 200 frames heard each way
     d  after two minutes of quiet, one each way, as soon
 
 In network namespaces of its own, made by an ordinary user (`unshare -Urnm`): nothing of this
@@ -25,6 +26,7 @@ with it.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,7 +39,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 660.0
 WHO = ("a", "b", "c")
 # WHAT A PERSON WAITS for a line, on a machine as loaded as these are.
 SOON_S = float(os.environ.get("FZN_LIVE_SOON", "8"))
@@ -240,6 +242,35 @@ def main(argv):
 			if max(rung) > SOON_S:
 				raise failed("e: a call took %s s to ring" % ", ".join("%.1f" % t for t in rung))
 			print("livecheck: e: a call rings there in %s s" % ", ".join("%.1f" % t for t in rung))
+
+			# THE SOUND, as fuzzypickles' scenario has it: 200 frames each way, a fiftieth of a
+			# second each, and nine in ten of them heard.
+			call = does("a", "add call b audio").split()[1]
+			until("g: B was never rung", lambda: call in ask(socks["b"], "list call"), 30.0)
+			until("g: B could not answer", lambda: ask(socks["b"], "set call %s answer" % call).startswith("ok"), 15.0)
+			until("g: the call never came up at A", lambda: call + "  up" in ask(socks["a"], "list call")
+			      or re.search(call + r"\S* ?\S*up", ask(socks["a"], "list call")), 20.0)
+
+			def frames(who):
+				said = ask(socks[who], "list frame " + call).split()
+				return int(said[1]) if said[0] == "ok" else 0
+
+			had = {w: frames(w) for w in "ab"}
+			began = time.monotonic()
+			for seq in range(1, 201):
+				for who in "ab":
+					ask(socks[who], "add frame %s 1 %d %d 0 1 %s" % (call, seq, 20 * seq, "7f" * 160))
+				ahead = began + seq * 0.02 - time.monotonic()
+				if ahead > 0:
+					time.sleep(ahead)
+			end = time.monotonic() + 10.0
+			while time.monotonic() < end and min(frames(w) - had[w] for w in "ab") < 180:
+				time.sleep(0.5)
+			came = {w: frames(w) - had[w] for w in "ab"}
+			does("a", "set call %s hangup" % call)
+			if min(came.values()) < 180:
+				raise failed("g: of 200 frames each way, A heard %d and B %d" % (came["a"], came["b"]))
+			print("livecheck: g: a call between the two, of 200 frames each way A heard %d and B %d" % (came["a"], came["b"]))
 
 			# A GROUP, made at home by the one with no machine of their own.
 			does("b", "add group home")
