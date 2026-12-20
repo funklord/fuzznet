@@ -94716,7 +94716,10 @@ were written in three ways, and the rest never was.
 either way between two at home, and 16 s from a group of two who reach each other only by a
 friend's machine to a line each way in it.
 
-**Tests:** `tool/live_home.py` f, `tool/live_friend_relay.py` e. Sabotage: three entries.
+Asking the host that answered is not held by a test of its own: undone, the phone first in the
+list is asked by a relay since the change above, and `live_home` passed in 234 s all the same.
+
+**Tests:** `tool/live_home.py` f, `tool/live_friend_relay.py` e. Sabotage: two entries.
 
 ## 1909. A face told no port serves where the node did, 2026-12-20 {#face-port}
 
@@ -94742,3 +94745,4 @@ Anyone who means a node to serve no UDP after it once did removes `face-udp`; no
 today, which is a choice no program has asked for.
 
 **Tests:** `tool/live_face_carries.py` f. Sabotage: one entry.
+

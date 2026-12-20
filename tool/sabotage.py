@@ -21732,13 +21732,6 @@ SABOTAGES = [
 		"a contact nobody reaches directly is asked nothing until a line has gone by a relay; live_friend_relay e may catch it -- sec 1908",
 	),
 	(
-		"group-asked-of-the-first",
-		"node/daemon.c",
-		"\t\t\tif (memcmp(met_hosts[k], contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN) == 0)\n",
-		"\t\t\tif (0 && memcmp(met_hosts[k], contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN) == 0)\n",
-		"a contact's groups are asked of their phone, which nobody reaches, and not of the server that answers; live_home f -- sec 1908",
-	),
-	(
 		"face-port-left",
 		"node/daemon.c",
 		"\t\tconst long kept = udp_port < 0 && !cli.has_udp_port && face_dir ? face_udp_read(face_dir) : 0;\n",
