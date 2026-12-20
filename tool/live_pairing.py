@@ -334,7 +334,8 @@ def main(argv):
 			# list ordered by it moved under a person choosing a row.
 			first = [w.split(",")[2] for w in ask(socks["b"], "list request").split()[2:]]
 			c_hex = keys["c"][:16]
-			kept_c = "a contact request from %s, waiting" % c_hex
+			# EITHER WORDING: the first says it waits, each after that that it is held already.
+			kept_c = "a contact request from %s, " % c_hex
 			times = started["b"].log().count(kept_c)
 			deadline = time.monotonic() + a_round_more(ROUND_S + 20.0)
 			while time.monotonic() < deadline and started["b"].log().count(kept_c) == times:

@@ -12887,6 +12887,7 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 	size_t n = 0;
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
 	fzn_contact_request_err_t err;
+	int again;
 
 	(void)ctx;
 	if (!contact_id || !running_admin || !node_apply.store || !node_apply.capability)
@@ -12941,6 +12942,14 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 		    hex);
 		return;
 	}
+	/* ONE HELD ALREADY, sent again: by its asker's rounds, and to this host's address and each
+	 * seed at once, so four came together and each said it waited (fuzzypickles,
+	 * 20261220T2023Z). Kept again, as it may be newer, and said once. */
+	{
+		fzn_contact_request_held_t held;
+
+		again = fzn_contact_request_get(node_apply.store, r.card.host.owner, &held) == FZN_CONTACT_REQUEST_OK;
+	}
 	{
 		size_t evicted = 0;
 
@@ -12954,6 +12963,10 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 			say(FZN_ENTRY_WARNING, "contact/request",
 			    "%zu unanswered contact request(s) let go: %u are held at most", evicted,
 			    (unsigned)FZN_CONTACT_REQUESTS_MAX);
+	}
+	if (again) {
+		say(FZN_ENTRY_DEBUG, "contact/request", "a contact request from %.16s, held already, again", hex);
+		return;
 	}
 	say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, waiting", hex);
 	publish("request", hex);
