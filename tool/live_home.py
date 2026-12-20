@@ -291,6 +291,10 @@ def main(argv):
 					does(one, "add message @home out %s %s" % (next(ids), word))
 					grouped.append(comes("%s's line in the group is at %s" % (one, other), other,
 					                     lambda: word in ask(socks[other], "list message @home")))
+			# WELL INSIDE A ROUND, which is what a line waited before (sec 1908); one in six took
+			# a round once under a sanitizer, which this is to catch again.
+			if max(grouped) > 30.0:
+				raise failed("f: a group's lines took %s s" % ", ".join("%.1f" % t for t in grouped))
 			print("livecheck: f: a group's lines, %s s" % ", ".join("%.1f" % t for t in grouped))
 			time.sleep(125.0)
 			late = [w for w in ("a", "b") if not writes(w, "ab"["ab".index(w) ^ 1], w + "-after-quiet", SOON_S)]
