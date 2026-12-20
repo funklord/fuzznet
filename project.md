@@ -94614,6 +94614,11 @@ on and said already that it carries for others. *Rejected:* on only where turned
 leaves the two apart for want of a setting on a third person's machine that says nothing to them.
 *Rejected:* asking each friend by the key itself, which tells every friend whom one speaks to.
 
+**Asked again after 30 s, doubling to ten minutes** (fuzzypickles, 20261220T2237Z). Asked once in ten
+minutes, the one question went before the friend had heard from the one meant, was answered no,
+and the two waited the ten out in their scenario; the live test had shortened the wait and never
+met it.
+
 **Left:** strangers, the rest of fuzzypickles' *Volunteer relays*; and a friend of a friend.
 
 **Tests:** `relay_test`, `tool/live_friend_relay.py`. Sabotage: four entries.

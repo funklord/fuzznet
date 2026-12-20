@@ -28061,11 +28061,16 @@ static int relay_send(struct pull_target *target, struct pull_target *relay,
  * first to say yes is gone by for FZND_FRIEND_S, after the contact's own hosts and this
  * user's; nobody is asked again about the same host within FZND_FRIEND_AGAIN_S. */
 #define FZND_FRIEND_S 600u
-#define FZND_FRIEND_AGAIN_S 600u
+/* ASKED AGAIN after 30 s, then 60, 120 and on to ten minutes: asked once in ten minutes, a
+ * question that came before the one meant had said hello to the friend was answered no, and
+ * the two waited the ten out (fuzzypickles, 20261220T2237Z). */
+#define FZND_FRIEND_AGAIN_S 30u
+#define FZND_FRIEND_AGAIN_MAX_S 600u
 #define FZND_FRIENDS_ASKED 16u
 static struct friend_way {
 	uint8_t target[FZN_PUBKEY_LEN], friend[FZN_PUBKEY_LEN];
 	uint64_t until, asked;
+	unsigned again; /* how many times asked with no yes, for the wait before the next */
 } *friend_ways;
 static size_t n_friend_ways, friend_ways_room;
 /* ONE QUESTION EACH, its slot the answer's context. */
@@ -28124,6 +28129,7 @@ static void friend_answered(void *ctx, const uint8_t *reply, size_t len)
 		return;
 	memcpy(w->friend, a->friend, FZN_PUBKEY_LEN);
 	w->until = wall_clock() + FZND_FRIEND_S;
+	w->again = 0;
 	say(FZN_ENTRY_INFO, "node/relay", "%02x%02x%02x%02x, which does not answer, is carried to by a friend's host, %02x%02x%02x%02x",
 	    a->target[0], a->target[1], a->target[2], a->target[3], a->friend[0], a->friend[1], a->friend[2], a->friend[3]);
 	/* WHAT WAITS FOR IT goes now, and not at the next timed round. */
@@ -28139,10 +28145,21 @@ static void friends_asked_for(size_t t, uint64_t now)
 	struct friend_way *w;
 	size_t i, k, asked = 0;
 
-	if (here_flag("relay/by-friends") == 0 || !contact_rng_ops || !contact_hash_ops || !(w = friend_way_of(target, 1)) || w->until > now
-	    || (w->asked && now < w->asked + FZN_TUNE("FRIEND_AGAIN_S", FZND_FRIEND_AGAIN_S, 86400u)))
+	if (here_flag("relay/by-friends") == 0 || !contact_rng_ops || !contact_hash_ops || !(w = friend_way_of(target, 1)) || w->until > now)
 		return;
+	{
+		uint64_t wait = FZN_TUNE("FRIEND_AGAIN_S", FZND_FRIEND_AGAIN_S, 86400u);
+		unsigned doubled;
+
+		for (doubled = 0; doubled < w->again && wait < FZND_FRIEND_AGAIN_MAX_S; doubled++)
+			wait *= 2u;
+		if (wait > FZND_FRIEND_AGAIN_MAX_S)
+			wait = FZND_FRIEND_AGAIN_MAX_S;
+		if (w->asked && now < w->asked + wait)
+			return;
+	}
 	w->asked = now;
+	w->again++;
 	request[0] = FZN_CMD_REACH;
 	request[1] = FZN_SUBCMD_REACH_CARRIES;
 	for (k = 0; k < ncontact_targets; k++) {
