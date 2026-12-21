@@ -92,6 +92,12 @@ class failed(Exception):
 	pass
 
 
+def leave_nothing():
+	"""Before a script becomes another program by exec, as one in namespaces of its own does by
+	unshare: nothing runs at its end then, and the directory above was left behind each time."""
+	_OWN_DATA.cleanup()
+
+
 def left():
 	remaining = DEADLINE - time.monotonic()
 	if remaining <= 0:

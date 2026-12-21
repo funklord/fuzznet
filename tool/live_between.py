@@ -62,6 +62,7 @@ def main(argv):
 			print("livecheck: live_between: no network namespace with a router can be made here by this user (skipped)")
 			return 0
 		os.environ["FZN_LIVE_BETWEEN_IN"] = "1"
+		live_trim.leave_nothing()
 		os.execvp("unshare", ["unshare", "-Urnm", "--kill-child", "--fork", "--pid", "--mount-proc", sys.executable,
 		                      os.path.abspath(__file__), os.path.abspath(argv[1])])
 	started = {}
