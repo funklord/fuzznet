@@ -51,7 +51,8 @@ import live_trim  # noqa: E402
 
 TAKEN_RE = re.compile(r"(\d+) sibling\(s\) paired, (\d+) pairing\(s\) taken")
 WHOLE_RE = re.compile(r"file [0-9a-f]{8}, (\d+) bytes, whole from (\d+) peer\(s\)")
-FOUND_RE = re.compile(r"a sibling found where it said hello, 127\.0\.0\.1 (\d+)")
+# HOWEVER IT IS SAID: at the hello itself, sec 1907, or at the round after it.
+FOUND_RE = re.compile(r"(?:a sibling found where it said hello, 127\.0\.0\.1|says hello from 127\.0\.0\.1 port) (\d+)")
 PROBED_RE = re.compile(r"(\d+) LAN probe\(s\) sent to 127\.0\.0\.1")
 # ROUNDS EACH, more under loss, as live_introduce.py's (sec 756).
 LOSS = int(os.environ.get("FZN_FAULT_LOSS", "0") or 0)

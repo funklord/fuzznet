@@ -152,7 +152,8 @@ def main(argv):
 			print("livecheck: c: the bridge gone, B is not reached: it was the way")
 
 			# d: THE NODE RUNS IT. ssh a script that runs what it is asked to run, here.
-			fake = os.path.join(scratch, "bin")
+			# IN /tmp, not TMPDIR, which may be /dev/shm and let nothing run.
+			fake = os.path.join(sock_dir, "bin")
 			os.mkdir(fake)
 			with open(os.path.join(fake, "ssh"), "w") as f:
 				f.write("#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != fuzznet-bridge ]; do shift; done\n"
