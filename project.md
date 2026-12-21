@@ -95051,6 +95051,11 @@ came next -- a friend's line -- waited for the timed round.
 
 - **A peer asked again has a count of its own**, six as well. News that comes meanwhile goes with
   such a round and costs none of its own.
+- **They come back one every ten seconds**, and not all six at the timed round: as many a minute as
+  before, and whoever has spent them waits ten seconds, not the rest of the minute. Making a group
+  is itself eight to ten rounds of news at its server in half a minute, counted in ten runs, and a
+  friend's first line in it came behind them: 64 s once in four with only the change above. With
+  both, twelve copies beside other load: none over 7.1 s.
 
 **Measured** on an idle machine, sixteen estates of three and four side by side, 64 lines in
 groups between people behind routers: none over 17.2 s, and that the first after the group was

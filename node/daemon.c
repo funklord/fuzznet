@@ -4555,7 +4555,8 @@ static void hostup_changed(void);
  * three minutes; now the host with news asks soon, and the asked, seeing
  * it ahead, asks back. A follow-up comes at most one a gap and a few
  * between timed rounds, so a peer that stays ahead -- acts this host
- * refuses -- costs a handful of rounds a minute and no more. */
+ * refuses -- costs a handful of rounds a minute and no more. The six are a
+ * burst: they come back one every FZND_NEWS_GIVEN_BACK_S (sec 1921). */
 #define FZND_NEWS_ROUND_GAP_S 3u
 #define FZND_NEWS_FOLLOWUPS_MAX 6u
 /* A host asked of and gone is looked for no oftener than this, sec 1763. */
@@ -4580,6 +4581,28 @@ static unsigned news_followups;
  * out the timed round, 50 to 67 s. */
 static int missed_round_due;
 static unsigned missed_followups;
+
+/* EACH GIVEN BACK ONE AT A TIME, sec 1921, one every ten seconds and not all six at the timed
+ * round: as many a minute as before, and whoever has spent them waits ten seconds and not the
+ * rest of the minute. Making a group is itself eight or ten rounds of news at its server, and
+ * a friend's first line in it came behind them. */
+#define FZND_NEWS_GIVEN_BACK_S 10u
+static void followups_given_back(uint64_t now)
+{
+	static uint64_t last;
+
+	if (!last || now < last)
+		last = now;
+	for (; now - last >= FZND_NEWS_GIVEN_BACK_S; last += FZND_NEWS_GIVEN_BACK_S) {
+		news_followups -= news_followups != 0u;
+		missed_followups -= missed_followups != 0u;
+		/* NONE SPENT, so none owed for the time gone by. */
+		if (!news_followups && !missed_followups) {
+			last = now;
+			break;
+		}
+	}
+}
 
 /* A FOLLOW-UP THAT BROUGHT SOMETHING is none of the six: a line this user
  * just wrote, or one of a member's newly filed here. They bound a peer that
@@ -44961,6 +44984,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* A GROUP LINE WRITTEN HERE, sealed between rounds, sec 1004. */
 			if (group_seal_due && !round_step)
 				group_seal_written();
+			followups_given_back(now);
 			if (!round_step
 			    && (now >= next_pull || next_pull > now + pull_every
 			        || (object_round_due && now >= round_now + FZND_OBJECT_ROUND_GAP_S)
@@ -44969,12 +44993,10 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			        || (missed_round_due && missed_followups < FZND_NEWS_FOLLOWUPS_MAX
 			            && now >= round_now + FZND_NEWS_ROUND_GAP_S)
 			        || (typing_round_due && now >= round_now + FZND_NEWS_ROUND_GAP_S))) {
-				/* A TIMED ROUND gives the follow-ups their count back. */
 				round_by_change = !(now >= next_pull || next_pull > now + pull_every);
 				round_missed_live = 0;
 				round_missed_any = 0;
 				if (!round_by_change) {
-					news_followups = missed_followups = 0;
 					change_undelivered = 0;
 				}
 				/* ASKED AGAIN ANYWAY, news goes with it and is not counted. */

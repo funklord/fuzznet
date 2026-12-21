@@ -21760,6 +21760,13 @@ SABOTAGES = [
 		"two devices that never reach each other spend the minute's rounds asking again, and a friend's line waits for the next; live_between c, one run in some -- sec 1921",
 	),
 	(
+		"news-rounds-never-given-back",
+		"node/daemon.c",
+		"\t\tnews_followups -= news_followups != 0u;\n",
+		"",
+		"six rounds of news and no more until something is written here: a friend's line waits for the timed round; live_between c, one run in some -- sec 1921",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",
