@@ -11,8 +11,9 @@
  *                     against, `L` asks the next tick for an in-process
  *                     `status`, `H` for the value in force of three keys
  *                     (sec 882), `E` for `event ext-poke -` to the node's
- *                     subscribers (sec 843), and `S` stops the node (sec
- *                     835)
+ *                     subscribers (sec 843), `D` asks for a tick in 1.5 s
+ *                     (sec 1923) and `d` only measures one, and `S` stops
+ *                     the node (sec 835)
  *   --own-word=WORD   this program's own option, parsed here and NOT
  *                     handed to fuzznet, as netcfgd's are: kept over a
  *                     restart only through `restart_argv` (sec 835)
@@ -28,6 +29,8 @@
  *                     when the node's loop said it was readable
  *   get ticks         `ok N`: the times the node's loop called its tick
  *   get late          `ok MS`: the latest a `T` poke was read, past its time
+ *   get due           `ok N MS`: how many of `D`'s and `d`'s ticks came, and
+ *                     the latest of them since last asked, past its time
  *   get inproc        the reply `fzn_daemon_local` gave the last `L`'s tick,
  *                     or `ok none`
  *   get nested        `ok N`: what `fzn_daemon_local` answers asked from
@@ -79,6 +82,7 @@ static char own_word[32] = "none";
 static char poke_path[256];
 static int poke_fd = -1;
 static unsigned long pokes, ticks;
+static unsigned long due_at, dues, due_late; /* `D` and `d`: when, how many came, the latest */
 static char whovisits_name[33] = "whovisits";
 static char shut_name[33] = "shut";
 static char whose_name[33] = "whose";
@@ -205,6 +209,12 @@ static void own_ready(void *ctx, int fd)
 				poke_line_len = 0;
 			} else if (poke_line_len + 1u < sizeof(poke_line))
 				poke_line[poke_line_len++] = c;
+		} else if (c == 'D' || c == 'd') {
+			/* A TICK WANTED IN 1.5 s, sec 1923: asked for by `D`, and by `d` only
+			 * measured against, which is how late one comes with nothing said. */
+			due_at = mono_ms() + 1500u;
+			if (c == 'D')
+				fzn_daemon_due(1500u);
 		} else if (c == 'T')
 			poke_line[poke_line_len++] = c;
 		else if (c == 'L')
@@ -233,6 +243,14 @@ static void own_tick(void *ctx, uint64_t now)
 	(void)ctx;
 	(void)now;
 	ticks++;
+	if (due_at && mono_ms() >= due_at) {
+		const unsigned long by = mono_ms() - due_at;
+
+		due_at = 0;
+		dues++;
+		if (by > due_late)
+			due_late = by;
+	}
 	if (want_event) {
 		/* SAID, so a follower's publish through the face (sec 1419) is
 		 * told from the face's own: how many subscribers it reached. */
@@ -330,7 +348,10 @@ static size_t local(void *ctx, fzn_origin_t origin, const fzn_request_t *request
 		n = snprintf(reply, cap, "ok %lu\n", ticks);
 	else if (is(request, FZN_VERB_GET, "late"))
 		n = snprintf(reply, cap, "ok %lu\n", late_ms);
-	else if (is(request, FZN_VERB_GET, "inproc"))
+	else if (is(request, FZN_VERB_GET, "due")) {
+		n = snprintf(reply, cap, "ok %lu %lu\n", dues, due_late);
+		due_late = 0;
+	} else if (is(request, FZN_VERB_GET, "inproc"))
 		n = snprintf(reply, cap, "%s", inproc);
 	else if (is(request, FZN_VERB_GET, "nested")) {
 		char inner[64];

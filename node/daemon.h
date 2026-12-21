@@ -217,6 +217,7 @@ typedef struct fzn_daemon_ext {
 	 * in seconds. NEVER IN THE MIDDLE OF A STEP, sec 835: a round waiting
 	 * in turn on a peer holds it back, up to 3 s a wait. So `tick` may call
 	 * `fzn_daemon_local`, `fzn_daemon_journal_append` and `fzn_daemon_stop`.
+	 * A tick that must come at a time says so first: `fzn_daemon_due`.
 	 * NULL for none. */
 	void (*tick)(void *ctx, uint64_t now);
 	/* WHAT A RESTART EXECUTES, sec 835: a join, or a follower taking the
@@ -327,6 +328,15 @@ int fzn_daemon_setting_here(const uint8_t *key, size_t key_len, uint8_t *value, 
  * its socket and returns 0 (sec 838). Safe from `ready`, `tick` and a
  * signal handler; only a flag is set. */
 void fzn_daemon_stop(void);
+
+/* A TICK WANTED IN `ms` MILLISECONDS, sec 1923, at that time and not up to some waits after it:
+ * the loop wakes for it, and until it has been called no round begins a wait in turn that
+ * could run past it, and one under way ends at it. ONE AT A TIME, the last said standing; 0 takes it back; it is spent by the
+ * tick it brings. ROUNDS GO ON ALL THE SAME: past ten seconds held back in one round this is
+ * passed over until the next, so what is asked for without end holds nothing for ever. A call
+ * of another host's procedure that a client makes meanwhile still has its 3 s (sec 1834).
+ * Safe from `ready`, `tick` and a procedure; only a time is set. */
+void fzn_daemon_due(unsigned ms);
 
 /* SPEAK FIRST, sec 935: `len` bytes to `host` in the session it holds here, to where
  * it was last heard. A device's light with nothing to poll, a terminal's output.

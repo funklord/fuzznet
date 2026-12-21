@@ -3000,6 +3000,33 @@ static int caller_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, const
  * piece of the reply sends the request again, at most FZN_CALLER_RESENDS
  * times. One lost datagram passed the peer over for the round before. */
 #define ASK_WAIT_MS 3000u
+
+/* A TICK DUE AT A TIME THE PROGRAM NAMED, sec 1923: 0 for none. */
+#define TICK_HOLDS_MS 10000u
+static uint64_t tick_due_ms;
+static uint64_t tick_held_since; /* when this round was first held for one, 0 for not yet */
+
+void fzn_daemon_due(unsigned ms)
+{
+	tick_due_ms = ms ? mono_ms() + ms : 0u;
+}
+
+/* WHETHER A WAIT BEGUN NOW could run past it. One whose time has come is so until its tick. */
+static int tick_near(void)
+{
+	const uint64_t now = mono_ms();
+
+	if (!tick_due_ms || now + ASK_WAIT_MS <= tick_due_ms)
+		return 0;
+	if (!tick_held_since)
+		tick_held_since = now;
+	return now - tick_held_since < TICK_HOLDS_MS;
+}
+
+/* A WAIT UNDER WAY ENDS WHEN THE TICK IS DUE, one asked for since it began: `wait_cut` says so,
+ * as that is no silence of the peer's. Not a client's own call, `wait_whole`. */
+static int wait_cut, wait_whole;
+
 static unsigned ask_wait_ms = ASK_WAIT_MS; /* less for the second half of one question */
 static fzn_caller_err_t recv_answering(fzn_caller_t *caller, uint32_t msg,
                                        const uint8_t *request, size_t request_len,
@@ -3009,9 +3036,18 @@ static fzn_caller_err_t recv_answering(fzn_caller_t *caller, uint32_t msg,
 	uint64_t began = mono_ms();
 	unsigned resends = 0;
 
+	wait_cut = 0;
 	for (;;) {
 		uint64_t spent = mono_ms() - began;
 		unsigned left = spent < ask_wait_ms ? ask_wait_ms - (unsigned)spent : 0u, slice;
+
+		if (left && !wait_whole && tick_near()) {
+			const uint64_t now = mono_ms(), until = tick_due_ms > now ? tick_due_ms - now : 0u;
+
+			if (until < left)
+				left = (unsigned)until;
+			wait_cut = left == 0u;
+		}
 		fzn_caller_err_t err = FZN_CALLER_ERR_TIMEOUT;
 
 		if (!left)
@@ -3050,6 +3086,9 @@ static fzn_caller_err_t recv_answering(fzn_caller_t *caller, uint32_t msg,
 			if (!answering)
 				break;
 		}
+		/* AT THE TICK'S TIME the loop above says what ended it. */
+		if (tick_due_ms && !wait_whole && mono_ms() >= tick_due_ms && tick_near())
+			continue;
 		if (resends >= FZN_CALLER_RESENDS || mono_ms() - began >= ask_wait_ms)
 			break;
 		/* WHAT THE SOCKET HAD, sec 1492: fuzzypickles' sibling answered each
@@ -3083,6 +3122,11 @@ static int peer_ask(void *ctx, const uint8_t *request, size_t request_len, uint8
 		return 0;
 	if (asking->missed >= FZND_PASS_MISSES)
 		return 0;
+	/* NOT BEGUN, sec 1923: no word of the peer, which the next round asks. */
+	if (tick_near()) {
+		say(FZN_ENTRY_DEBUG, "node/round", "%s not asked now: the program's tick is due", asking->host ? asking->host : "a peer");
+		return 0;
+	}
 	/* ITS ENVELOPE, if any, is the caller's `wrap`, sec 465. */
 	leg_asked(leg, request_len);
 	if (fzn_caller_send(asking->caller, request, request_len, asking->now + 300u, &msg)
@@ -3090,6 +3134,12 @@ static int peer_ask(void *ctx, const uint8_t *request, size_t request_len, uint8
 	    || recv_answering(asking->caller, msg, request, request_len, asking->now + 300u, reply,
 	                      reply_cap, reply_len)
 	               != FZN_CALLER_OK) {
+		if (wait_cut) {
+			wait_cut = 0;
+			say(FZN_ENTRY_DEBUG, "node/round", "%s waited for no longer: the program's tick is due",
+			    asking->host ? asking->host : "a peer");
+			return 0;
+		}
 		leg_answered(leg, began, 0, 1);
 		if (asking->pt)
 			silent_mark(asking->pt);
@@ -3216,6 +3266,26 @@ static int round_may_wait(int step)
 	return step == ROUND_ROUTING || step == ROUND_GRANTS || step == ROUND_MEMBERS || step == ROUND_RECEIVED_IN_ROUND
 	       || step == ROUND_CONTACTS || step == ROUND_GROUPS || step == ROUND_REFERENCES || step == ROUND_END;
 }
+/* A STEP THAT WAITS IN TURN, each wait up to 3 s: held while a tick is due, sec 1923, rather
+ * than begun and its peers passed over. */
+static int step_waits(int step)
+{
+	return step == ROUND_START || step == ROUND_RECONCILE || step == ROUND_GRANTS || step == ROUND_CONTACTS
+	       || step == ROUND_MESSAGES_AFTER || step == ROUND_END;
+}
+
+/* HOW LONG A PASS MAY SLEEP, `most` or until the tick that is due. */
+static int tick_wait(int most)
+{
+	const uint64_t now = mono_ms();
+
+	if (!tick_due_ms || most <= 0)
+		return most;
+	if (now >= tick_due_ms)
+		return 0;
+	return tick_due_ms - now < (uint64_t)most ? (int)(tick_due_ms - now) : most;
+}
+
 /* A STREAM FETCH ASKED (sec 632), and WHERE THIS HOST IS SEEN (sec 621). */
 static const int streams_plan[] = { ROUND_STREAMS, ROUND_STREAMS_SETTLE, 0 };
 static const int received_plan[] = { ROUND_RECEIVED, ROUND_SHARES_SETTLE, 0 };
@@ -6469,6 +6539,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 	}
 	for (t = 0; t < npulls; t++) {
 		struct peer_asking asking = { &pulls[t].caller, now, pulls[t].host, &pulls[t], 0 };
+
 		fzn_reconcile_tally_t tally;
 
 		if (silent_peer(&pulls[t]))
@@ -10700,6 +10771,8 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 
 		if (!in || !in->due)
 			continue;
+		if (tick_near())
+			return;
 		/* A HELLO ALREADY HEARD FROM IT, sec 624 -- a LAN probe answered,
 		 * or its own hellos to this host -- needs nobody to introduce it. */
 		{
@@ -14110,6 +14183,9 @@ static void scratch_tick(void)
 
 static void ext_tick(void)
 {
+	/* SPENT BY THIS TICK, which may name the next. */
+	if (tick_due_ms && mono_ms() >= tick_due_ms)
+		tick_due_ms = 0;
 	if (daemon_ext && daemon_ext->tick)
 		daemon_ext->tick(daemon_ext->ctx, wall_clock());
 }
@@ -19357,6 +19433,8 @@ static void introduce_contacts(struct pull_target *pulls, size_t npulls, uint64_
 
 		if (!in || !in->due || ct->pt.fd < 0)
 			continue;
+		if (tick_near())
+			return;
 		in->due = 0;
 		for (k = 0; k < npulls && (silent_peer(&pulls[k]) || pulls[k].fd < 0); k++)
 			;
@@ -33470,9 +33548,16 @@ static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const 
 	}
 	if (args_len)
 		memcpy(wire + 3 + name_len + (claim_len ? 1u + claim_len : 0u), args, args_len);
-	if (fzn_caller_send(&via, wire, wire_len, now + 300u, &msg) != FZN_CALLER_OK
-	    || recv_answering(&via, msg, wire, wire_len, now + 300u, got, cap, n) != FZN_CALLER_OK)
-		return FZND_CALL_SILENT;
+	{
+		int heard;
+
+		wait_whole = 1;
+		heard = fzn_caller_send(&via, wire, wire_len, now + 300u, &msg) == FZN_CALLER_OK
+		        && recv_answering(&via, msg, wire, wire_len, now + 300u, got, cap, n) == FZN_CALLER_OK;
+		wait_whole = 0;
+		if (!heard)
+			return FZND_CALL_SILENT;
+	}
 	loop_pulls[i].caller.next_msg = via.next_msg;
 	if (*n < 3u || got[0] != FZN_CMD_RRPC || got[1] != FZN_SUBCMD_RRPC_RESULT
 	    || got[2] > FZN_RRPC_FAILED)
@@ -44794,6 +44879,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * build. */
 		const uint64_t pull_every = FZN_TUNE("PULL_EVERY", FZND_PULL_EVERY, 86400u);
 		int round_step = 0;
+		int step_held; /* a tick is due, sec 1923 */
 		const int *plan = round_plan;
 		/* A ROUND HELD for a fresh line's steps, its place in `round_plan`, or 0. */
 		size_t held_at = 0;
@@ -45016,6 +45102,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				round_step = plan[0];
 				round_now = now;
 				round_began_ms = mono_ms();
+				tick_held_since = 0;
 			}
 			/* THE ROUND A STEP AT A TIME, sec 636: one step each pass of
 			 * this loop, and between steps the loop answers whoever asked
@@ -45038,7 +45125,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			}
 #endif
 			/* A STEP STILL WAITING on its conversations holds the next. */
-			if (round_step && !round_pending) {
+			step_held = round_step && !round_pending && step_waits(round_step) && tick_near();
+			if (round_step && !round_pending && !step_held) {
 				const uint64_t step_began = mono_ms();
 
 				(void)snprintf(loop_longest_step, sizeof(loop_longest_step),
@@ -45665,11 +45753,11 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				(void)fzn_node_records_due(&node_records, node_records.now_ms());
 			LOOP_TIMED("group_tend_slice", group_tend_slice());
 			loop_before_answering();
-			(void)fzn_node_run_once(&state, (round_step && !round_pending) || logs_verifying()
+			(void)fzn_node_run_once(&state, tick_wait((round_step && !round_pending && !step_held) || logs_verifying()
 			                                                || tending.on || put_running()
 			                                                || (!round_step && texts_waiting())
 			                                        ? 0
-			                                        : 1000);
+			                                        : 1000));
 			loop_after_answering(&state);
 			/* AN IDENTITY RESET, sec 620, its answer out: wiped once more,
 			 * for what was written since, and stopped. */

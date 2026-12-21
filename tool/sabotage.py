@@ -21767,6 +21767,13 @@ SABOTAGES = [
 		"six rounds of news and no more until something is written here: a friend's line waits for the timed round; live_between c, one run in some -- sec 1921",
 	),
 	(
+		"tick-named-not-kept",
+		"node/daemon.c",
+		"\ttick_due_ms = ms ? mono_ms() + ms : 0u;\n",
+		"\ttick_due_ms = 0u;\n\t(void)ms;\n",
+		"a program's tick comes seconds after the time it named, a round waiting for hosts that are gone; live_due b only -- sec 1923",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",

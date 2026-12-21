@@ -95087,3 +95087,26 @@ twelve at a time, `live_files_many` failed three in twelve at 922cc9ee and four 
 
 **Tests:** `node/test/files_test`, `tool/live_files_many.py`, `tool/live_faults.py` h and i,
 `tool/live_together.py`; `make installcheck`. Sabotage: two entries.
+
+## 1923. A program's tick at the time it names, 2026-12-21 {#tick-due}
+
+Status:  settled 2026-12-21
+Decides: tick-due
+
+netcfgd, 20261221T1750Z: three hosts had just been cut off, a round asked each in turn, and the
+extension's `tick` came 5817 ms after the instant netcfgd had for it. `node/daemon.h` says up to
+3 s a wait; several in one step add up.
+
+- **`fzn_daemon_due(ms)`** asks for a tick then. The loop wakes for it; a step that waits in turn
+  is not begun while it is near, no wait is begun that could run past it, and one under way ends
+  at it. None of that is taken for a peer's silence.
+- **Ten seconds a round at most.** A program that always asks holds each round up so long and no
+  longer, and the rest of the estate is still gone round.
+- **A client's own call keeps its 3 s** (sec 1834): what a person asked is not cut short.
+
+*Rejected:* calling `tick` within a wait, where it may write the journal the step is reading.
+
+**Measured,** three hosts killed as they were asked: 8.5 s late with nothing said, 0 to 1 ms
+asked for.
+
+**Tests:** `tool/live_due.py`, its phase a the control. Sabotage: one entry.
