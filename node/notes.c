@@ -2803,6 +2803,21 @@ static struct fzn_node_notes_whole *whole_of(fzn_node_notes_t *n, const uint8_t 
 	return w;
 }
 
+void fzn_node_notes_free(fzn_node_notes_t *notes)
+{
+	size_t i;
+
+	if (!notes)
+		return;
+	for (i = 0; i < notes->whole_count; i++) {
+		free(notes->whole[i]->at);
+		free(notes->whole[i]);
+	}
+	free(notes->whole);
+	notes->whole = NULL;
+	notes->whole_count = 0;
+}
+
 /* THE NEXT TEXT HELD WHOLE HERE, offered; or the end. ONLY A TEXT HELD WHOLE
  * HERE is offered: a part has no proofs. */
 static int texts_next_offer(fzn_node_notes_texting_t *x, uint8_t *request, size_t *request_len,

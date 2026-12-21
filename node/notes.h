@@ -267,6 +267,10 @@ fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_o
                                     const uint8_t (*pulls)[FZN_PUBKEY_LEN], size_t pull_count,
                                     uint64_t (*now_ms)(void));
 
+/* WHAT IT ALLOCATED LET GO, sec 1877's word of what each peer holds whole; before a second
+ * `fzn_node_notes_init`, which forgets where it was. No push may be under way. */
+void fzn_node_notes_free(fzn_node_notes_t *notes);
+
 /* ADMIT THE ESTATE'S MEMBERS, proved by their chains (`node/members.h`):
  * the set becomes the one the node was opened with and these, each once, as
  * far as room allows. Replaces the members admitted before, so one revoked

@@ -4954,6 +4954,9 @@ static void test_pushing_texts(void)
 	}
 	notes.place = NULL;
 	notes.span = NULL;
+	/* AND WHAT IT KEPT OF THEM LET GO: the next test sets the notes up again. */
+	fzn_node_notes_free(&notes);
+	CHECK(!notes.whole && !notes.whole_count, "what the peers hold was kept past the notes");
 }
 
 /* AN UN-PAIRED PARTNER IS NOT PINNED, sec 451: a node admitted from the live
