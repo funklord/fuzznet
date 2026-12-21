@@ -110,9 +110,35 @@ static void test_rules(void)
 	      "a full table did not give its lapsed pair way, keeping the held ones");
 }
 
+/* EVERY WAY HELD, sec 1907: a host's ways each once, from either socket, and
+ * none lapsed or another host's. */
+static void test_ways(void)
+{
+	static fzn_reach_pair_t pairs[8];
+	fzn_reach_t r;
+	uint8_t b[FZN_PUBKEY_LEN], c[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t was = at(7), now_at = at(8), other = at(9), out[4];
+	size_t n;
+
+	memset(b, 0xbd, sizeof(b));
+	memset(c, 0xbe, sizeof(c));
+	fzn_reach_init(&r, pairs, 8u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &was, FZN_REACH_HELLO, 100u);
+	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &was, FZN_REACH_INTRODUCED, 100u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &now_at, FZN_REACH_HELLO, 200u);
+	fzn_reach_learn(&r, c, FZN_REACH_SERVING, &other, FZN_REACH_HELLO, 200u);
+	n = fzn_reach_ways(&r, b, 201u, out, 4u);
+	CHECK(n == 2u && out[0].storage[0] + out[1].storage[0] == 7u + 8u,
+	      "the ways held were not each given once, and only the host's");
+	CHECK(fzn_reach_ways(&r, b, 201u, out, 1u) == 1u, "more ways were written than there was room for");
+	n = fzn_reach_ways(&r, b, 200u + FZN_REACH_HELLO_S, out, 4u);
+	CHECK(n == 1u && out[0].storage[0] == 7u, "a lapsed way was given, or a held one not");
+}
+
 int main(void)
 {
 	test_contact_order();
+	test_ways();
 	test_ask_order();
 	test_rules();
 	printf("reach_test: %d checks, %d failure(s)\n", checks, failures);

@@ -21678,8 +21678,8 @@ SABOTAGES = [
 	(
 		"home-first-address-for-good",
 		"node/daemon.c",
-		"\telse if ((silent_peer(pt) || !answered_lately(pt) || (w->turned && w->by_hello)) && heard_way(pt->pairing.node, host, &port))\n\t\thow = 2;\n",
-		"\telse if (0)\n\t\thow = 2;\n",
+		"\t         && heard_way(pt->pairing.node, host, &port))\n\t\thow = 2;\n",
+		"\t         && 0)\n\t\thow = 2;\n",
 		"a phone its server joined by is asked where it stood that day; live_home only -- sec 1907",
 	),
 	(
@@ -24076,8 +24076,8 @@ SABOTAGES = [
 	(
 		"address-never-read",
 		"node/daemon.c",
-		"\t\t\tif (address_read(reply, len, host, &port))\n\t\t\t\tintroduced_by = 1;\n",
-		"\t\t\tif (0)\n\t\t\t\tintroduced_by = 1;\n",
+		"\t\t\t\telse\n\t\t\t\t\tintroduced_by = 1;\n\t\t\t} else {\n",
+		"\t\t\t\telse\n\t\t\t\t\t;\n\t\t\t} else {\n",
 		"a sibling's introduction is never taken, where it is -- sec 1077",
 	),
 	(

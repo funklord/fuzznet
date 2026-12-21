@@ -94839,3 +94839,38 @@ the 90 s held it.
   for the two (sec 1907 put the receiving side right; this is the sending side).
 
 **Tests:** `tool/live_via.py` a, 3.5 s. Sabotage: one entry, caught where the round falls late.
+
+## 1914. Hosts that all move at once are found again, 2026-12-21 {#moved-together}
+
+Status:  settled 2026-12-21
+Decides: moved-together
+
+netcfgd, 20261221T0000Z: its `node_together` renumbers three hosts at the same moment, the
+operator's node beside one of them, and fails 3 of 4 at 88aa12b6 against db0a157f -- each host
+went on asking the others at their old addresses, and the operator could not reach h3 in 120 s.
+Bisected with their test in a scratch clone: 8138d2b4, 285bfe0c and e01ae2e4 pass, 735c8ea0
+fails. Two faults, one each side of that commit.
+
+- **The host one joined by is turned to where it says hello from once one ask there goes
+  unanswered**, this round or at the end of the last, as well as once it is silent or unheard
+  for a round. 735c8ea0 waited for silence, so as not to follow a bridge's end (live_via d);
+  hosts that had all answered earlier in the round were held at their old addresses for two
+  rounds, two minutes. A bridge's end is followed only where the told address stops answering,
+  and the told address is still said hello to (sec 1907).
+- **Each peer is said hello to at every way still held for it**, not only the newest. In the
+  step where a change cuts one host off and every host puts it back, the operator learnt the
+  others' addresses of the half minute between, they learnt its, and after the undo each said
+  its hellos to where the other had been: nobody heard of anybody again. db0a157f passed only
+  because it never learnt the passing addresses. A way is held 300 s at most (sec 1036), so a
+  host that moved for good costs a lost hello every 20 s for five minutes.
+- **A sibling that goes unanswered is not found again where it went unanswered.** An
+  introduction due took where it had said hello lately, and held it ten minutes with no
+  introducer asked; after the move that was the old address. An introducer naming that address
+  is passed over for the next. In one run of three with the first two fixes, every host asked
+  the others' old addresses this way to the end.
+
+**Tests:** netcfgd's `c/tests/node_together.sh`, all checks, in a scratch clone with this
+fuzznet; `node/test/reach_test` (every way held, each once); `tool/live_via.py` and
+`tool/live_home.py` unchanged. Sabotage: the existing entries moved to the new code. No test
+here moves every host at once, so only netcfgd's catches these; a live script that renumbers
+three hosts in namespaces, as theirs does, is the gap.

@@ -3237,6 +3237,8 @@ static struct silent_row {
 	int heard;
 	int heard_before;
 	unsigned misses;
+	/* Its last ask went unanswered, kept across a round's start, sec 1907. */
+	int missed_last;
 } *silent;
 /* GROWN, sec 964: the siblings a round asks are a turn of an estate of any
  * size, so last round's heard and this round's asked are not one round's
@@ -3270,6 +3272,16 @@ static int answered_lately(const struct pull_target *pt)
 	size_t i = silent_find(pt);
 
 	return i < n_silent && (silent[i].heard || silent[i].heard_before);
+}
+
+/* Whether the last ask of the peer went unanswered, this round or at the end
+ * of the last, sec 1907: where it was told it is may be no way to it any
+ * more, though it answered there lately. */
+static int missed_last_ask(const struct pull_target *pt)
+{
+	size_t i = silent_find(pt);
+
+	return i < n_silent && (silent[i].misses > 0u || silent[i].missed_last);
 }
 
 /* The row of the peer at `host` and `port`, made when it has none;
@@ -3318,6 +3330,7 @@ static void silent_round_start(void)
 			silent[kept] = silent[i];
 			silent[kept].heard_before = 1;
 			silent[kept].heard = 0;
+			silent[kept].missed_last = silent[i].misses > 0u;
 			silent[kept].misses = 0;
 			kept++;
 		}
@@ -3333,6 +3346,7 @@ static void silent_heard_at(const char *host, long port)
 	if (i < n_silent) {
 		silent[i].heard = 1;
 		silent[i].misses = 0;
+		silent[i].missed_last = 0;
 	}
 }
 
@@ -10553,8 +10567,15 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 			char seen[FZN_UDP_HOST_MAX];
 			uint16_t seen_port = 0;
 
+			/* NOT WHERE IT WENT UNANSWERED, sec 1914: a hello heard before the
+			 * sibling moved names the address that just failed, and held it there
+			 * ten minutes with no introducer asked -- netcfgd's three hosts
+			 * renumbered at once each asked the others' old addresses throughout
+			 * (netcfgd, 20261221T0000Z). */
 			if (fzn_node_relay_where(&relay_tables, pt->node, &at, &when)
 			    && when + FZND_RELAY_SEEN_S >= now
+			    && !(at.len == pt->caller.node.len
+			         && memcmp(at.storage, pt->caller.node.storage, at.len) == 0)
 			    && fzn_udp_addr_text(&at, seen, &seen_port) == FZN_UDP_OK) {
 				in->due = 0;
 				(void)snprintf(in->host, sizeof(in->host), "%s", seen);
@@ -10600,11 +10621,23 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 				}
 				pulls[k].caller.next_msg = via.next_msg;
 			}
-			if (address_read(reply, len, host, &port))
-				introduced_by = 1;
-			else
+			if (address_read(reply, len, host, &port)) {
+				fzn_udp_addr_t named;
+
+				/* NOR WHERE IT WENT UNANSWERED, sec 1914: an introducer that heard
+				 * it before it moved names the address that just failed. The next
+				 * is asked. */
+				if (fzn_udp_resolve(family, host, (uint16_t)port, &named) == FZN_UDP_OK
+				    && named.len == pt->caller.node.len
+				    && memcmp(named.storage, pt->caller.node.storage, named.len) == 0)
+					say(FZN_ENTRY_DEBUG, "node/siblings", "an introduction by %s names %s %u, where the "
+					    "sibling went unanswered: passed over", pulls[k].host, host, (unsigned)port);
+				else
+					introduced_by = 1;
+			} else {
 				say(FZN_ENTRY_DEBUG, "node/siblings", "an introduction by %s refused: %s", pulls[k].host,
 				    status_said(reply, len, said, sizeof(said)));
+			}
 		}
 		if (!introduced_by)
 			continue;
@@ -37087,6 +37120,31 @@ static void own_way_tend(void)
 	(void)snprintf(was, sizeof(was), "%s", now_at);
 }
 
+/* AND AT EVERY OTHER WAY STILL HELD FOR IT, sec 1907: hosts that moved and moved back -- a
+ * change undone, netcfgd's renumbering of three at once -- were asked where they had said
+ * hello from in between, and said their hellos to where this host had been, so neither heard
+ * of the other again (netcfgd, 20261221T0000Z). A hello where it was before finds it there. */
+static void hello_held_ways(struct pull_target *pt, int serving_fd, uint64_t now)
+{
+	fzn_udp_addr_t ways[8];
+	size_t n = reach_ready() ? fzn_reach_ways(&reach_table, pt->pairing.node, wall_clock(), ways, 8u) : 0u, i;
+
+	for (i = 0; i < n; i++) {
+		fzn_caller_t other;
+
+		if (ways[i].len == pt->caller.node.len
+		    && memcmp(ways[i].storage, pt->caller.node.storage, ways[i].len) == 0)
+			continue;
+		other = pt->caller;
+		other.node = ways[i];
+		(void)fzn_caller_hello(&other, serving_fd, now + 60u);
+		pt->caller.next_msg = other.next_msg;
+		say(FZN_ENTRY_DEBUG, "node/peer", "hello to %02x%02x%02x%02x at a way held besides %s port %ld",
+		    pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3],
+		    pt->host ? pt->host : "-", pt->port);
+	}
+}
+
 static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, uint64_t now)
 {
 	static uint64_t next;
@@ -37109,6 +37167,7 @@ static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, 
 			(void)fzn_caller_hello(&told, serving_fd, now + 60u);
 			pulls[i].caller.next_msg = told.next_msg;
 		}
+		hello_held_ways(&pulls[i], serving_fd, now);
 	}
 	/* AND TO EVERY CONTACT'S HOST, sec 697, the holder's choice of
 	 * 2026-10-22: a contact's reachable host -- its server -- then knows
@@ -41417,8 +41476,11 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 	 * before: a hello carried by a bridge comes from the bridge's end, which is no way to it.
 	 * Not heard this round or the last, as well as silent: a round's start forgets who was
 	 * not, so silent alone never held when a round turned it, and a slow host kept asking the
-	 * old address. */
-	else if ((silent_peer(pt) || !answered_lately(pt) || (w->turned && w->by_hello)) && heard_way(pt->pairing.node, host, &port))
+	 * old address. Or its last ask there unanswered: hosts that all moved at once had answered
+	 * at their old addresses earlier in the round, which held them for two rounds, and
+	 * netcfgd's operator could not reach them in two minutes (netcfgd, 20261221T0000Z). */
+	else if ((silent_peer(pt) || !answered_lately(pt) || missed_last_ask(pt) || (w->turned && w->by_hello))
+	         && heard_way(pt->pairing.node, host, &port))
 		how = 2;
 	if (how) {
 		if (fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK) {

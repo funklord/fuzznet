@@ -77,4 +77,10 @@ void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_rea
 int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
                    fzn_reach_pair_t *out);
 
+/* EVERY WAY STILL HELD for `host` at `now`, each remote once, into `out`, at
+ * most `cap` of them: how many were written. A hello said at each, sec 1907,
+ * finds a host back where it was before its newest way, which is gone. */
+size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
+                      fzn_udp_addr_t *out, size_t cap);
+
 #endif /* FZN_NODE_REACH_H */

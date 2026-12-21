@@ -92,3 +92,23 @@ int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uin
 		*out = *best;
 	return 1;
 }
+
+size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
+                      fzn_udp_addr_t *out, size_t cap)
+{
+	size_t i, j, n = 0;
+
+	if (!r || !r->pairs || !host || !out)
+		return 0;
+	for (i = 0; i < r->cap && n < cap; i++) {
+		const fzn_reach_pair_t *p = &r->pairs[i];
+
+		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0)
+			continue;
+		for (j = 0; j < n && !same_remote(&out[j], &p->remote); j++)
+			;
+		if (j == n)
+			out[n++] = p->remote;
+	}
+	return n;
+}
