@@ -174,23 +174,28 @@ def main(argv):
 			sent = 0
 			asked = set()
 			flood = time.monotonic()
+
+			def says(frame):
+				# EVERY FRAME'S OPENING KEPT, as a notice says it again: a flood that took more
+				# than its second was answered to its last frames too, and was called a leak.
+				asked.add(frame[:16])
+				stranger.sendto(frame, a_at)
+
 			for first in range(256):
 				for size in (1, 2, 40, PROBE_LEN, 1200):
-					frame = bytes([first]) + os.urandom(size - 1)
-					asked.add(frame[:16])
-					stranger.sendto(frame, a_at)
+					says(bytes([first]) + os.urandom(size - 1))
 					sent += 1
 			for _ in range(200):
-				stranger.sendto(os.urandom(1 + (os.urandom(1)[0] * 5)), a_at)
+				says(os.urandom(1 + (os.urandom(1)[0] * 5)))
 				sent += 1
 			for size in (1, 64, 400):
-				stranger.sendto(bytes([BOX_MARK]) + os.urandom(size), a_at)
+				says(bytes([BOX_MARK]) + os.urandom(size))
 				sent += 1
 			for _ in range(8):
-				stranger.sendto(probe(os.urandom(32)), a_at)
+				says(probe(os.urandom(32)))
 				sent += 1
 			if via.passed:
-				stranger.sendto(via.passed[0][:len(via.passed[0]) // 2], a_at)
+				says(via.passed[0][:len(via.passed[0]) // 2])
 				sent += 1
 			seconds = int(time.monotonic() - flood) + 2
 			back = heard(stranger, LISTEN_S)
