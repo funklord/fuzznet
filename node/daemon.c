@@ -7159,6 +7159,24 @@ static int onward_to(const struct onward *news, const struct pull_target *pt)
 	return 0;
 }
 
+/* WHETHER WHAT CAME FROM `from` is news to one of this user's hosts it may not have reached:
+ * a group's lines go by asking and not by the journal, so whoever holds new ones begins a
+ * round, and the others, seeing it ahead, ask back (sec 1004). */
+static int onward_any(const fzn_udp_addr_t *from)
+{
+	struct onward news;
+	uint16_t port = 0;
+	size_t i, npulls = loop_pulls && loop_npulls ? *loop_npulls : 0u;
+
+	memset(&news, 0, sizeof(news));
+	if (fzn_udp_addr_text(from, news.from[0], &port) != FZN_UDP_OK)
+		return 0;
+	for (i = 0; i < npulls; i++)
+		if (onward_to(&news, &loop_pulls[i]))
+			return 1;
+	return 0;
+}
+
 static int onward_not_to(const struct pull_target *pt)
 {
 	return onward_on && !onward_to(&onward_passing, pt);
@@ -20987,6 +21005,7 @@ static void group_shares_round(uint64_t now)
 static fzn_group_held_t lines_room;
 #define lines_groups (lines_room.ids)
 static size_t n_lines_groups, lines_sealed, lines_taken;
+static int lines_onward; /* some of those taken are news to another of this user's hosts */
 static int lines_on;
 
 struct lines_talk {
@@ -21035,7 +21054,13 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 		lt->at++;
 		lt->page = 0;
 	} else {
-		lines_taken += group_lines_take(reply, reply_len, &typing);
+		{
+			const size_t taken = group_lines_take(reply, reply_len, &typing);
+
+			lines_taken += taken;
+			if (taken && !lines_onward)
+				lines_onward = onward_any(&lt->pt->caller.node);
+		}
 		/* ITS TYPING ASKED after its last page, when either side holds
 		 * any: the words held here said, the answerer's taken. */
 		if (lt->end
@@ -21115,6 +21140,7 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 		return;
 
 	n_lines_groups = lines_sealed = lines_taken = n_lines_talks = 0;
+	lines_onward = 0;
 	lines_on = 0;
 	if (!group_lines.store || !contact_hash_ops || !contact_aead_ops || !contact_rng_ops
 	    || !groups_signer(NULL, &own)
@@ -21242,6 +21268,12 @@ static void group_lines_settle(void)
 	if (lines_sealed || lines_taken || filed)
 		say(FZN_ENTRY_INFO, "node/groups", "lines pass: %zu sealed, %zu taken, %zu filed",
 		    lines_sealed, lines_taken, filed);
+	/* A FRIEND'S LINE GOES ON from the server that took it to the phone and the laptop behind
+	 * their routers, sec 1918: they were asked in this same round, before it came. */
+	if (lines_onward) {
+		say(FZN_ENTRY_DEBUG, "node/groups", "group line(s) taken here are news to another of this user's hosts: a round soon");
+		news_round_due = 1;
+	}
 }
 
 /* A LINE WRITTEN HERE SEALED AS SOON AS THE LOOP IS BETWEEN ROUNDS, sec
@@ -44928,6 +44960,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 
 				(void)snprintf(loop_longest_step, sizeof(loop_longest_step),
 				               "round step %d", round_step);
+				/* ONLY IN ITS OWN STEPS: a line written meanwhile may have taken its place. */
+				if (plan != onward_plan)
+					onward_on = 0;
 				switch (round_step) {
 				case ROUND_START:
 					/* EVERY PEER ASKED AGAIN, sec 587 -- and a sibling that did

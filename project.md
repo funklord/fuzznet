@@ -94975,6 +94975,12 @@ taken was read there at once, and offered to nobody until the server's next time
   and if each passed on what it was sent, one note among N hosts would be N times N offers.
 - **It ends by itself**: only records that were new here are news, and the host they go on to
   offers nothing back that is.
+- **A friend's line in a group too.** Lines go by asking and not by the journal: a round asks the
+  friend and this user's own hosts at the same moment, so what the friend's answer brought was
+  not there yet when the others were told what the server holds, and they heard of it a minute on.
+  Whoever takes lines that are news to another of its user's hosts, by the same rule, begins a
+  round soon, and they ask back (sec 1004). One friend's line in three took 59 to 61 s; eight
+  since took 0.1 to 3.4 s.
 - **What an exchange between rounds pulls is read as a push is.** Only a round read what it
   pulled; the shorter exchange after a write, which pulls as well, left it lying until the next.
 
@@ -94987,7 +94993,7 @@ one two devices of its owner meet at.
 *Left:* a person's hosts that say no address and are behind a router all count as such, so with
 several servers each offers the same news on; what is held already costs one short question.
 
-**Tests:** `tool/live_between.py`, `node/test/reach_test` (`test_onward`). Sabotage: two entries.
+**Tests:** `tool/live_between.py`, `node/test/reach_test` (`test_onward`). Sabotage: three entries.
 
 ## 1919. An ssh link that worked and went is made again in seconds, 2026-12-21 {#ssh-again}
 

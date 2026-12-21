@@ -3,20 +3,22 @@
 
     python3 tool/live_between.py FUZZNETD
 
-A, B and C are one estate, C its root and a server anybody reaches.
+A, B and C are one estate, C its root and a server anybody reaches. F is a friend's.
 
     a  all three on one network: a note A writes is at both others in seconds, and nobody passes
        it on, as each reaches each
     b  A and B each behind a router that lets in nothing unasked for: a note written at either is
        at the other in seconds, by C, which has it at once and offers it on
+    c  F says a line in a group with them: it is at A and at B in seconds, by C
 
+c took a minute one time in three before sec 1918, C asking A and B just before the line came.
 b took up to a minute before sec 1918: C had the note in 0.1 s and offered it on at its next
 timed round.
 
 The routers and networks are namespaces of its own (`tool/live_home.py`), made by an ordinary
 user; where that cannot be had it says so and passes nothing: exit 0, "skipped".
 
-Every wait ends: 300 s for the whole, less for each. Daemons are ended by the script and die
+Every wait ends: 420 s for the whole, less for each. Daemons are ended by the script and die
 with it.
 """
 
@@ -29,13 +31,16 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import live_home  # noqa: E402
 from live_home import home, reaches, world  # noqa: E402
 from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 300.0
-WHO = ("a", "b", "c")
+live_trim.DEADLINE = time.monotonic() + 420.0
+WHO = ("a", "b", "c", "f")
+MINE = ("a", "b", "c")
+live_home.WHO = WHO
 # WHAT A PERSON WAITS for what they wrote on the other device, on a machine as loaded as these are.
 SOON_S = 12.0
 PASSED_ON = "taken here offered on to"
@@ -99,7 +104,7 @@ def main(argv):
 			does(one, "add note %s %s" % ("0" * 64, word))
 			at = {}
 			while len(at) < 2:
-				for w in WHO:
+				for w in MINE:
 					if w != one and w not in at and word in ask(socks[w], "list note top"):
 						at[w] = time.monotonic() - began
 				if time.monotonic() - began > within:
@@ -112,7 +117,7 @@ def main(argv):
 			for i, who in enumerate(WHO):
 				os.environ["FZN_MACHINE_ID"] = "between-" + who
 				os.mkdir(dirs[who])
-				if who == "c":
+				if who in "cf":
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				path = os.path.join(sock_dir, "in-" + who)
 				with open(path, "w") as f:
@@ -124,6 +129,7 @@ def main(argv):
 
 				started[who] = daemon(inside, who, dirs[who], socks[who], extra=["--udp-port=48080"])
 			does("c", "set setting host net/address 203.0.113.13 48080")
+			does("f", "set setting host net/address 203.0.113.14 48080")
 			for i, who in enumerate("ab"):
 				does(who, "add join " + does("c", "add invite delegable").split()[1])
 				until("%s never joined" % who, lambda: key(who, 2) == key("c", 2), 60.0)
@@ -131,6 +137,14 @@ def main(argv):
 			for one, other in (("a", "b"), ("b", "a")):
 				until("%s never reached %s" % (one, other), lambda: ask(socks[one], "rrpc status at " + key(other, 1))
 				      .startswith("error no procedure"), 90.0)
+
+			card = os.path.join(scratch, "card")
+			with open(card, "w") as f:
+				f.write(does("c", "get card me").split(" ", 1)[1])
+			does("f", "add contact me " + card)
+			until("F's request never reached C", lambda: key("f", 1) in ask(socks["c"], "list request"), 60.0)
+			does("c", "grant request %s fred" % key("f", 1))
+			until("A and B never learned of F", lambda: all("fred" in ask(socks[w], "list contact") for w in "ab"), 150.0)
 
 			before = started["c"].log().count(PASSED_ON)
 			at = writes("a", "a", "on-one-network", SOON_S)
@@ -157,6 +171,28 @@ def main(argv):
 			if PASSED_ON not in started["c"].log():
 				raise failed("b: C never said it passed any on, so something else carried them")
 			print("livecheck: b: between two behind routers, by a server both reach, %s s" % ", ".join("%.1f" % t for t in took))
+
+			does("c", "add group club")
+			does("c", "add member club fred")
+			for w in "abf":
+				until("c: %s never held the group" % w, lambda: "club," in ask(socks[w], "list group"), 150.0)
+			took = []
+			for i in range(5):
+				word = "from-fred-%d" % i
+				# WHEREVER IT FALLS between two rounds of C's, some asked just before the line comes.
+				time.sleep(3.0 + i)
+				began = time.monotonic()
+				does("f", "add message @club out %032x %s" % (0xabc000 + i, word))
+				left = set("ab")
+				while left:
+					left = {w for w in left if word not in ask(socks[w], "list message @club")}
+					if time.monotonic() - began > 90.0:
+						raise failed("c: a friend's line in the group never came to %s" % ", ".join(sorted(left)))
+					time.sleep(0.1)
+				took.append(time.monotonic() - began)
+			if max(took) > SOON_S:
+				raise failed("c: a friend's lines in the group took %s s" % ", ".join("%.1f" % t for t in took))
+			print("livecheck: c: a friend's lines in a group, at both, %s s" % ", ".join("%.1f" % t for t in took))
 			print("livecheck: one person's devices that meet at a server: passed")
 			return 0
 		except (failed, TimeoutError) as e:

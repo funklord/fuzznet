@@ -21725,6 +21725,13 @@ SABOTAGES = [
 		"what a phone wrote waits at the server up to a minute for the laptop; live_between b only -- sec 1918",
 	),
 	(
+		"friends-group-line-kept",
+		"node/daemon.c",
+		"\tif (lines_onward) {\n",
+		"\tif (0 && lines_onward) {\n",
+		"a friend's line in a group waits at the server up to a minute, one in three; live_between c only -- sec 1918",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",
