@@ -94956,3 +94956,35 @@ its next timed round. Eight starts at once: seven took 67 s.
 With it, eight starts of eight took 4 s or less, seven of them 2 s.
 
 **Tests:** `tool/live_together.py` 0, at most 30 s. Sabotage: one entry, caught by it only.
+
+## 1918. What a phone wrote goes on from the server at once, 2026-12-21 {#news-onward}
+
+Status:  settled 2026-12-21
+Decides: news-onward
+
+Two of one person's devices each behind a router, a phone outside and a laptop at home, meet only
+at a server. What one wrote was at the server in 0.1 s and at the other 44 to 57 s later: a push
+taken was read there at once, and offered to nobody until the server's next timed round.
+
+- **What a host is sent it offers on, about a second later**, by the steps a note written there
+  goes out by: the records, the keys, the notes' keys and texts. The record alone was not enough
+  -- it was filed at the other device in a second and could not be read there without its key.
+- **Only to whom its giver may not reach** (`fzn_reach_onward`): a host asked somewhere else than
+  where it says it is, so behind a router; or one at a home's own address, when what came did not
+  come from such an address. In a home, or among servers, every host pushes to every other itself,
+  and if each passed on what it was sent, one note among N hosts would be N times N offers.
+- **It ends by itself**: only records that were new here are news, and the host they go on to
+  offers nothing back that is.
+- **What an exchange between rounds pulls is read as a push is.** Only a round read what it
+  pulled; the shorter exchange after a write, which pulls as well, left it lying until the next.
+
+*Rejected:* a whole round on every push, which costs a round's twenty steps with every peer; and
+only where `relay/enabled` is on, as a server at home that carries for nobody else is exactly the
+one two devices of its owner meet at.
+
+**Measured:** six notes a run between two behind routers, three runs: 1.0 to 4.8 s, most 1.2 s.
+
+*Left:* a person's hosts that say no address and are behind a router all count as such, so with
+several servers each offers the same news on; what is held already costs one short question.
+
+**Tests:** `tool/live_between.py`, `node/test/reach_test` (`test_onward`). Sabotage: two entries.

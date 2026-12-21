@@ -184,8 +184,25 @@ static void test_in_use(void)
 	CHECK(picks_now(&r, b, &told, 0, 310u) == 2, "a hello since the introduction was not taken");
 }
 
+/* WHAT CAME HERE GOES ON, sec 1918, only to whom its giver may not reach. */
+static void test_onward(void)
+{
+	CHECK(fzn_reach_onward("203.0.113.21", "203.0.113.22", 0), "a host behind a router was passed nothing on");
+	CHECK(fzn_reach_onward("192.168.1.5", "203.0.113.22", 0), "a phone outside was passed nothing from home");
+	CHECK(fzn_reach_onward("203.0.113.21", "192.168.1.5", 1) && fzn_reach_onward("::ffff:203.0.113.21", "::ffff:10.0.0.5", 1)
+	              && fzn_reach_onward("2001:db8::1", "fd00::5", 1) && fzn_reach_onward("203.0.113.21", "172.20.1.1", 1),
+	      "a laptop at home was passed nothing from a phone outside");
+	CHECK(!fzn_reach_onward("192.168.1.6", "192.168.1.5", 1) && !fzn_reach_onward("127.0.0.1", "127.0.0.1", 1)
+	              && !fzn_reach_onward("fe80::1", "fd00::5", 1),
+	      "in one home each was passed what the other sent it already");
+	CHECK(!fzn_reach_onward("203.0.113.21", "198.51.100.7", 1) && !fzn_reach_onward("203.0.113.21", "172.32.1.1", 1)
+	              && !fzn_reach_onward("203.0.113.21", "nas.example.org", 1) && !fzn_reach_onward("203.0.113.21", "2001:db8::2", 1),
+	      "a server anybody reaches was passed what it is sent");
+}
+
 int main(void)
 {
+	test_onward();
 	test_in_use();
 	test_contact_order();
 	test_ways();

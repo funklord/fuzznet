@@ -1,6 +1,7 @@
 /* Where a host is reached. node/reach.h says what and why. */
 #include "reach.h"
 
+#include <arpa/inet.h>
 #include <string.h>
 
 static uint64_t hold_of(fzn_reach_source_t source)
@@ -165,4 +166,27 @@ size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], 
 			out[n++] = p->remote;
 	}
 	return n;
+}
+
+/* AN ADDRESS NOBODY OUTSIDE REACHES: a home's network's, a link's, this machine's, or one a
+ * provider shares out (100.64/10, which some VPNs number their hosts from too). A name is none. */
+static int home_address(const char *text)
+{
+	uint8_t a[16];
+
+	if (strncmp(text, "::ffff:", 7) == 0)
+		text += 7;
+	if (inet_pton(AF_INET, text, a) == 1)
+		return a[0] == 10u || a[0] == 127u || (a[0] == 172u && (a[1] & 0xf0u) == 16u) || (a[0] == 192u && a[1] == 168u)
+		       || (a[0] == 169u && a[1] == 254u) || (a[0] == 100u && (a[1] & 0xc0u) == 64u);
+	if (inet_pton(AF_INET6, text, a) == 1)
+		return (a[0] & 0xfeu) == 0xfcu || (a[0] == 0xfeu && (a[1] & 0xc0u) == 0x80u) || strcmp(text, "::1") == 0;
+	return 0;
+}
+
+int fzn_reach_onward(const char *from, const char *at, int told)
+{
+	if (!from || !at)
+		return 0;
+	return !told || (home_address(at) && !home_address(from));
 }

@@ -2245,6 +2245,8 @@ struct peer_asking {
 /* A PEER'S PASS GIVES UP after this many unanswered asks, sec 1492. */
 #define FZND_PASS_MISSES 2u
 static int silent_peer(const struct pull_target *pt);
+/* `pt` LEFT OUT of the exchange under way, which passes news on to others, sec 1918. */
+static int onward_not_to(const struct pull_target *pt);
 static void silent_mark(const struct pull_target *pt);
 static void silent_heard(const struct pull_target *pt);
 
@@ -3199,6 +3201,11 @@ static const int fresh_messages_plan[] = {
 
 static const int deliver_plan[] = { ROUND_DELIVER, 0 };
 
+/* NEWS TAKEN HERE PASSED ON, sec 1918. */
+static const int onward_plan[] = {
+	ROUND_JOURNAL, ROUND_JOURNAL_SETTLE, ROUND_MESSAGES_ROUND, ROUND_NOTES, ROUND_NOTES_SETTLE, 0
+};
+
 /* WHERE A ROUND MAY BE HELD for a fresh line's steps, sec 1907: before a step that begins a
  * conversation, never before one that reads what the last began. A round that asks one who
  * does not answer takes some 9 s of each minute, and a line waited for its end. */
@@ -3871,6 +3878,9 @@ static size_t journal_forked_count(void)
 	return n;
 }
 
+/* NEWS TAKEN HERE, to go on, sec 1918: where it came from, below. */
+static void onward_pushed(size_t records);
+
 static size_t journal_remote(void *ctx, const uint8_t *request, size_t request_len,
                              uint8_t *reply, size_t reply_cap)
 {
@@ -3881,6 +3891,9 @@ static size_t journal_remote(void *ctx, const uint8_t *request, size_t request_l
 
 	if (n && push) {
 		journal_pushed = journal_arrived = 1;
+		/* HOW MANY IT BROUGHT: PUSHED's first count. */
+		if (n >= FZN_EXCHANGE_PUSHED_LEN)
+			onward_pushed(fzn_get_be16(reply + 2));
 		/* A FORK MET IN A PUSH IS FOLLOWED SOON, sec 1784: only a round's own
 		 * talk follows another's line past one (sec 1780), and a device a
 		 * restored one pushed its mended line to waited out its timed round
@@ -7090,6 +7103,90 @@ static void stamp_offset(fzn_caller_t *caller, const uint8_t peer[FZN_PUBKEY_LEN
 
 static void time_ask_contacts(uint64_t now);
 
+/* ---- news passed on, sec 1918 ------------------------------------------------------
+ *
+ * TWO OF ONE PERSON'S DEVICES that cannot reach each other, a phone outside and a laptop
+ * behind its router, meet at a third that both reach. What one wrote was there in seconds, and
+ * went no further until that host's next timed round, up to a minute. It is offered on at once
+ * now, by the steps a write here goes out by, to whom its giver may not reach
+ * (`fzn_reach_onward`): to nobody in an estate whose hosts all reach each other. */
+#define ONWARD_AFTER_MS 700u /* what a note's writer sends after its record: its key, its text */
+#define ONWARD_GAP_MS 2000u
+struct onward {
+	size_t records;
+	uint64_t since_ms;
+	/* WHERE IT CAME FROM: one address of outside and one of a home's network, as they differ. */
+	char from[2][FZN_UDP_HOST_MAX];
+};
+static struct onward onward_news, onward_passing;
+static int onward_on; /* the exchange under way is this one, of `onward_passing` */
+
+static void onward_note(const fzn_udp_addr_t *from, size_t records)
+{
+	char host[FZN_UDP_HOST_MAX];
+	uint16_t port = 0;
+	int home;
+
+	if (!records || !from || fzn_udp_addr_text(from, host, &port) != FZN_UDP_OK)
+		return;
+	home = !fzn_reach_onward(host, "127.0.0.1", 1);
+	(void)snprintf(onward_news.from[home], sizeof(onward_news.from[home]), "%s", host);
+	if (!onward_news.records)
+		onward_news.since_ms = mono_ms();
+	onward_news.records += records;
+}
+
+static void onward_pushed(size_t records)
+{
+	if (running_admin && running_admin->state)
+		onward_note(running_admin->state->asking_from, records);
+}
+
+static int onward_to(const struct onward *news, const struct pull_target *pt)
+{
+	char told[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t port = 0;
+	int is_told;
+	size_t i;
+
+	if (pt->gone || pt->fd < 0 || silent_peer(pt) || !peer_in_estate(pt))
+		return 0;
+	is_told = fzn_node_settings_address(&node_settings, pt->pairing.node, told, &port) && pt->port == (long)port
+	          && strcmp(told, pt->host) == 0;
+	for (i = 0; i < 2u; i++)
+		if (news->from[i][0] && fzn_reach_onward(news->from[i], pt->host, is_told))
+			return 1;
+	return 0;
+}
+
+static int onward_not_to(const struct pull_target *pt)
+{
+	return onward_on && !onward_to(&onward_passing, pt);
+}
+
+/* WHETHER THERE IS NEWS TO PASS ON NOW, and somebody to pass it to; what there is, is let go
+ * where there is nobody. */
+static int onward_begin(const struct pull_target *pulls, size_t npulls)
+{
+	static uint64_t last_ms;
+	const uint64_t ms = mono_ms();
+	size_t i, n = 0;
+
+	if (!onward_news.records || ms - onward_news.since_ms < ONWARD_AFTER_MS || (last_ms && ms - last_ms < ONWARD_GAP_MS))
+		return 0;
+	onward_passing = onward_news;
+	memset(&onward_news, 0, sizeof(onward_news));
+	for (i = 0; i < npulls; i++)
+		n += onward_to(&onward_passing, &pulls[i]) != 0;
+	if (!n)
+		return 0;
+	last_ms = ms;
+	onward_on = 1;
+	say(FZN_ENTRY_DEBUG, "journal", "%zu record(s) taken here offered on to %zu host(s) that who gave them may not reach",
+	    onward_passing.records, n);
+	return 1;
+}
+
 /* `pt` stamped, and its clock asked if not sampled in TIME_ASK_EVERY; 0
  * once the ask table is full, 1 otherwise. */
 static int time_ask_one(struct pull_target *pt, int estate, int target, uint64_t now)
@@ -7151,7 +7248,7 @@ static void journal_start(struct pull_target *pulls, size_t npulls, uint64_t now
 	for (t = 0; t < npulls && n_journal_talks < FZND_ROUND_TARGETS_MAX; t++) {
 		struct journal_talk *jt = &journal_talks[n_journal_talks];
 
-		if (silent_peer(&pulls[t]))
+		if (silent_peer(&pulls[t]) || onward_not_to(&pulls[t]))
 			continue;
 		jt->t = t;
 		jt->pushing = 0;
@@ -7233,6 +7330,7 @@ static void journal_settle(struct pull_target *pulls, size_t npulls, uint64_t no
 			                               : "asked again, having answered lately");
 			continue;
 		}
+		onward_note(&pulls[jt->t].caller.node, tally->learned);
 		if (jt->pull_err != FZN_EXCHANGE_OK)
 			say(FZN_ENTRY_WARNING, "journal", "the journal from %s: %s", host,
 			    fzn_exchange_err_str(jt->pull_err));
@@ -7616,7 +7714,7 @@ static void messages_round(struct pull_target *pulls, size_t npulls, uint64_t no
 	keys_talk.n = keys_talk.at = 0;
 	keys_talk.now = now;
 	for (p = 0; p < npulls && keys_talk.n < FZND_ROUND_TARGETS_MAX; p++)
-		if (!silent_peer(&pulls[p]))
+		if (!silent_peer(&pulls[p]) && !onward_not_to(&pulls[p]))
 			keys_talk.peers[keys_talk.n++] = &pulls[p];
 	/* EACH PEER'S EXCHANGE COUNTED AS IT STARTS, the next begun before the
 	 * last is released, so the round waits for the whole chain. */
@@ -7915,7 +8013,7 @@ static void notes_start(struct pull_target *pulls, size_t npulls, uint64_t now)
 	for (t = 0; t < npulls && n_notes_talks < FZND_ROUND_TARGETS_MAX; t++) {
 		struct notes_talk *nt = &notes_talks[n_notes_talks];
 
-		if (silent_peer(&pulls[t]))
+		if (silent_peer(&pulls[t]) || onward_not_to(&pulls[t]))
 			continue;
 		n_notes_talks++;
 		nt->pt = &pulls[t];
@@ -44869,6 +44967,13 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 							}
 						catch_up_round(answered, lacked, forked);
 					}
+					/* WHAT A WRITE'S OR A PASSING-ON'S EXCHANGE BROUGHT is read as a push
+					 * is, sec 1918: only a round read what it pulled, up to a minute
+					 * after it came. */
+					if (plan != round_plan)
+						for (t = 0; t < n_journal_talks; t++)
+							if (journal_talks[t].pull.tally.learned)
+								journal_pushed = journal_arrived = 1;
 					if (plan == round_plan) {
 						/* A MEMBER THIS HOST DID NOT KNOW, pulled, sec 1917: its own
 						 * acts, its prekey among them, are followed from the next
@@ -45001,11 +45106,14 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					/* NOTES, then TEXTS, secs 432 and 424: a note's text is
 					 * fetched once the note naming it has arrived. Each
 					 * peer's asked at once, the round waiting on them. */
-					members_settle(&state, running_roots);
+					/* No members asked where news is only passed on (sec 1918). */
+					if (plan != onward_plan)
+						members_settle(&state, running_roots);
 					notes_start(pulls, npulls, round_now);
 					break;
 				case ROUND_NOTES_SETTLE:
 					notes_settle();
+					onward_on = 0;
 					break;
 				case ROUND_RECEIVED_IN_ROUND:
 				case ROUND_RECEIVED:
@@ -45212,6 +45320,14 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						round_step = plan[0];
 						round_now = now;
 					}
+				}
+				/* NEWS TAKEN HERE PASSED ON, sec 1918, no oftener than a write
+				 * here goes out. */
+				if (!round_step && onward_begin(pulls, npulls)) {
+					plan = onward_plan;
+					plan_at = 0;
+					round_step = plan[0];
+					round_now = now;
 				}
 				/* A SHARE JUST ACCEPTED is pulled now. sec 437. */
 				if (!round_step && running_admin && running_admin->received_fresh) {

@@ -101,4 +101,15 @@ int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], con
 size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
                       fzn_udp_addr_t *out, size_t cap);
 
+/* WHETHER WHAT CAME FROM `from` IS TO GO ON, sec 1918, to a host asked at `at`, both address
+ * text: whether whoever gave it here may not reach that host itself. `told` is whether `at` is
+ * where that host says it is.
+ *
+ *     not where it says    behind a router, which lets in only whom it said hello to: 1
+ *     where it says        1 only for an address of a home's own network, when what came did
+ *                          not come from one -- a phone outside, and a laptop beside this host
+ *
+ * So in a home, or among servers, where each reaches each, nobody passes anything on. */
+int fzn_reach_onward(const char *from, const char *at, int told);
+
 #endif /* FZN_NODE_REACH_H */

@@ -2754,8 +2754,8 @@ SABOTAGES = [
 	(
 		"live-change-waits-a-round",
 		"node/daemon.c",
-		"\t\tjournal_pushed = journal_arrived = 1;\n",
-		"\t\tjournal_pushed = 1;\n",
+		"\tif (n && push) {\n\t\tjournal_pushed = journal_arrived = 1;\n",
+		"\tif (n && push) {\n\t\tjournal_pushed = 1;\n",
 		"live_here b only: what is pushed is acted on as it comes -- sec 1758",
 	),
 	(
@@ -21709,6 +21709,20 @@ SABOTAGES = [
 		"\t\t\t\t\t\tif (apply_journal())\n\t\t\t\t\t\t\tobject_round_due = 1;\n",
 		"\t\t\t\t\t\tif (apply_journal() && 0)\n\t\t\t\t\t\t\tobject_round_due = 1;\n",
 		"a machine that joined just before another is unanswered by it for a minute; live_together 0 only -- sec 1917",
+	),
+	(
+		"passed-on-to-everybody",
+		"node/reach.c",
+		"\treturn !told || (home_address(at) && !home_address(from));\n",
+		"\treturn !told || home_address(at) || !home_address(from);\n",
+		"in an estate whose hosts all reach each other each passes on to all what they were sent; caught by reach_test -- sec 1918",
+	),
+	(
+		"passed-on-to-nobody",
+		"node/daemon.c",
+		"\tif (!n)\n\t\treturn 0;\n\tlast_ms = ms;\n\tonward_on = 1;\n",
+		"\tif (!n || 1)\n\t\treturn 0;\n\tlast_ms = ms;\n\tonward_on = 1;\n",
+		"what a phone wrote waits at the server up to a minute for the laptop; live_between b only -- sec 1918",
 	),
 	(
 		"moved-unprobed",
