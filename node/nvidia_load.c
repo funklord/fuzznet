@@ -62,8 +62,9 @@ int fzn_nvidia_open(fzn_nvidia_t *n)
 	if (n->count || n->tried)
 		return n->count != NULL;
 	n->tried = 1;
-	/* NOT WITHOUT THE DRIVER: the library can outlive it, and looks for it then. */
-	if (access("/proc/driver/nvidia/version", F_OK) != 0 || !(n->library = dlopen("libnvidia-ml.so.1", RTLD_NOW | RTLD_LOCAL)))
+	/* NOT WITHOUT THE DRIVER: the library can outlive it, and looks for it then. LEFT IN PLACE
+	 * once closed: what it keeps at each start is then named as its own in a leak report. */
+	if (access("/proc/driver/nvidia/version", F_OK) != 0 || !(n->library = dlopen("libnvidia-ml.so.1", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE)))
 		return 0;
 	if (!named(n->library, "nvmlInit_v2", &start, sizeof(start)) || !named(n->library, "nvmlShutdown", &n->stop, sizeof(n->stop))
 	    || !named(n->library, "nvmlDeviceGetCount_v2", &n->count, sizeof(n->count))
