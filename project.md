@@ -95147,3 +95147,20 @@ node than one outside.
 and 120 after.
 
 **Tests:** `tool/live_due.py` d. Sabotage: one entry.
+
+## 1926. Room for many contact hosts grows between rounds, 2026-12-21 {#contact-room}
+
+Status:  settled 2026-12-21
+Decides: contact-room
+
+The contact hosts' tables grow only while no request is in flight (sec 704), and they were asked
+to only in a round's steps, when one nearly always is. With 140 contact hosts that do not answer,
+the room stayed at 128 and twelve were reached by no round: `tool/live_faults.py` j failed two runs
+in four beside sixteen busy processors, and in the gates beside other scripts.
+
+- **Room asked for in a round is grown after it**, between rounds with nothing in flight, and the
+  hosts loaded again at once.
+
+**Measured** beside sixteen busy loops: j failed two in four before, none in four after.
+
+**Tests:** `tool/live_faults.py` j. Sabotage: one entry.

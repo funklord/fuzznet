@@ -11486,6 +11486,10 @@ static size_t ncontact_targets;
 /* How many contact hosts every table below has room for. */
 static size_t ct_cap;
 static int contact_room(size_t want);
+/* ROOM ASKED FOR WHILE A REQUEST WAS IN FLIGHT, sec 1926: grown between rounds instead. A round's
+ * steps rebuild the contact hosts with talks under way, so with many hosts that do not answer the
+ * room was never free to grow, and past 128 the rest were reached by no round at all. */
+static size_t contact_room_wanted;
 
 /* EVERY ACCEPTED SHARE, and EVERY CONTACT'S HOSTS ASKED for what their user
  * shares with this one, sec 826, as a group member's hosts are (sec 630):
@@ -12272,7 +12276,8 @@ static void load_contact_targets(void)
 	/* ROOM FOR EVERY ONE KEPT, sec 704, if no request is in flight to
 	 * move from under; else this round reaches as many as there is room
 	 * for, and the next grows. */
-	(void)contact_room(n);
+	if (!contact_room(n))
+		contact_room_wanted = n;
 	for (i = 0; i < n && ncontact_targets < ct_cap; i++) {
 		struct contact_target *ct = &contact_targets[ncontact_targets];
 		fzn_routing_t r;
@@ -45095,6 +45100,16 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			if (relay_tables.moved && !round_step) {
 				relay_tables.moved = 0;
 				targets_moved(pulls, npulls_base, npulls);
+			}
+			/* THE CONTACT HOSTS' ROOM, asked for in a round and grown here, sec 1926. */
+			if (contact_room_wanted && !round_step && fzn_node_asks_pending(&round_asks) == 0) {
+				const size_t want = contact_room_wanted;
+
+				contact_room_wanted = 0;
+				if (contact_room(want))
+					load_contact_targets();
+				else
+					say(FZN_ENTRY_WARNING, "contact/devices", "no room for %zu contact hosts", want);
 			}
 			/* A GROUP LINE WRITTEN HERE, sealed between rounds, sec 1004. */
 			if (group_seal_due && !round_step)

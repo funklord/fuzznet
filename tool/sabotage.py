@@ -21788,6 +21788,13 @@ SABOTAGES = [
 		"a program in the daemon reads nothing of its node while a round waits for hosts that are gone; live_due d only -- sec 1925",
 	),
 	(
+		"contact-room-grown-in-rounds-only",
+		"node/daemon.c",
+		"\tif (!contact_room(n))\n\t\tcontact_room_wanted = n;\n",
+		"\t(void)contact_room(n);\n",
+		"with many contact hosts that do not answer, those past 128 are reached by no round; live_faults j, beside load -- sec 1926",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",
