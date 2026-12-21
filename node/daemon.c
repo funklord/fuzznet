@@ -3481,6 +3481,7 @@ struct meter {
  * 587) -- a sibling loaded mid-round (sec 586) is asked first here, and
  * every later step would otherwise wait out its silence again. */
 static void way_unanswered(const struct pull_target *pt, uint64_t asked_ms);
+static void way_answered(const struct pull_target *pt);
 
 static void meter_answer(struct meter *m, const uint8_t *reply, size_t reply_len)
 {
@@ -3488,6 +3489,8 @@ static void meter_answer(struct meter *m, const uint8_t *reply, size_t reply_len
 	if (reply) {
 		if (m->pt && m->silences)
 			silent_heard(m->pt);
+		else if (m->pt)
+			way_answered(m->pt);
 		said_refusal(m->host, reply, reply_len);
 	} else if (m->pt && m->silences) {
 		silent_mark(m->pt);
@@ -37693,8 +37696,12 @@ static void deliver_relay_next(struct deliver_talk *dt);
  * where it is, as the round tried it, and until when it is relayed to
  * first. Its home network's `net/address` cost each delivery a deadline
  * before the relay that reaches it; tried directly again once the mark
- * ends, or at once when it is found somewhere else -- a hello, an
- * introduction. */
+ * ends, or at once when it says hello from somewhere else.
+ *
+ * THE HOST'S AND NOT AN ADDRESS'S, sec 1920. One host may be two targets, a contact's and a
+ * group member's, at two addresses that both lead nowhere, and an introduction gives another
+ * each time: held to an address, the mark of one was lost to the other, and every step of a
+ * round waited 3 s for silence. An introduction that opened a way brings a hello by it. */
 #define FZND_RELAYED_S 600u
 static struct {
 	uint8_t key[FZN_PUBKEY_LEN];
@@ -37702,6 +37709,7 @@ static struct {
 	long port;
 	uint64_t until;
 	uint64_t set_ms, ended_ms; /* 0 for never */
+	int serves;                /* it answered by a relay since it was last asked by one in vain */
 } *relayed;
 
 /* `pt`'s place in `relayed` while it is relayed to first, else -1. */
@@ -37710,11 +37718,35 @@ static long relayed_of(const struct pull_target *pt, uint64_t now)
 	size_t i;
 
 	for (i = 0; relayed && i < ct_cap; i++)
-		if (relayed[i].until > now && relayed[i].port == pt->port
-		    && memcmp(relayed[i].key, pt->pairing.node, FZN_PUBKEY_LEN) == 0
-		    && strcmp(relayed[i].host, pt->host) == 0)
+		if (relayed[i].until > now && memcmp(relayed[i].key, pt->pairing.node, FZN_PUBKEY_LEN) == 0)
 			return (long)i;
 	return -1;
+}
+
+/* `key` SAYS HELLO from `at`: reached there, unless that is where it went unanswered. */
+static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at)
+{
+	char host[FZN_UDP_HOST_MAX];
+	uint16_t port = 0;
+	size_t i;
+
+	for (i = 0; relayed && i < ct_cap; i++) {
+		if (!relayed[i].until || memcmp(relayed[i].key, key, FZN_PUBKEY_LEN) != 0)
+			continue;
+		if (fzn_udp_addr_text(at, host, &port) == FZN_UDP_OK
+		    && ((long)port != relayed[i].port || strcmp(host, relayed[i].host) != 0))
+			relayed[i].until = 0;
+		return;
+	}
+}
+
+/* `pt` ANSWERED what was asked of it, by a relay where it is marked. */
+static void way_answered(const struct pull_target *pt)
+{
+	const long q = relayed_of(pt, wall_clock());
+
+	if (q >= 0)
+		relayed[q].serves = 1;
 }
 
 /* `pt` relayed to first from `now`, in its own place or the one that ends
@@ -37735,6 +37767,8 @@ static void relayed_set(const struct pull_target *pt, uint64_t now)
 	}
 	if (memcmp(relayed[at].key, pt->pairing.node, FZN_PUBKEY_LEN) != 0)
 		relayed[at].ended_ms = 0;
+	if (memcmp(relayed[at].key, pt->pairing.node, FZN_PUBKEY_LEN) != 0 || relayed[at].until <= now)
+		relayed[at].serves = 0;
 	memcpy(relayed[at].key, pt->pairing.node, FZN_PUBKEY_LEN);
 	(void)snprintf(relayed[at].host, sizeof(relayed[at].host), "%s", pt->host);
 	relayed[at].port = pt->port;
@@ -37760,8 +37794,17 @@ static void way_unanswered(const struct pull_target *pt, uint64_t asked_ms)
 	size_t i;
 
 	if (q >= 0) {
-		if (asked_ms >= relayed[q].set_ms)
-			relayed_ended((size_t)q);
+		/* ONE THAT SERVED IS NOT GIVEN UP FOR ONE SILENCE, sec 1920, as a peer is not (sec
+		 * 742): a datagram lost or an answer late under load, and the host was out of reach
+		 * for the 50 s below. Asks begun before the last such silence are the same one. */
+		if (asked_ms < relayed[q].set_ms)
+			return;
+		if (relayed[q].serves) {
+			relayed[q].serves = 0;
+			relayed[q].set_ms = mono_ms();
+			return;
+		}
+		relayed_ended((size_t)q);
 		return;
 	}
 	for (i = 0; relayed && i < ct_cap; i++)
@@ -41671,6 +41714,7 @@ static void hello_noted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_
 	if (!reach_ready())
 		return;
 	fzn_reach_learn(&reach_table, key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
+	relayed_heard(key, at);
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, key, FZN_PUBKEY_LEN) == 0 && !same_way(&loop_pulls[i].caller.node, at))
 			relay_tables.moved = 1;

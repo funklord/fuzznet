@@ -21732,6 +21732,20 @@ SABOTAGES = [
 		"a friend's line in a group waits at the server up to a minute, one in three; live_between c only -- sec 1918",
 	),
 	(
+		"relay-given-up-at-one-silence",
+		"node/daemon.c",
+		"\t\tif (relayed[q].serves) {\n",
+		"\t\tif (0 && relayed[q].serves) {\n",
+		"one datagram lost by a relay that serves, and the host behind it is out of reach for 50 s; under loss only -- sec 1920",
+	),
+	(
+		"relayed-host-never-found",
+		"node/daemon.c",
+		"\trelayed_heard(key, at);\n",
+		"",
+		"a contact that came where it can be reached goes on being asked by a relay for ten minutes -- sec 1920",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",

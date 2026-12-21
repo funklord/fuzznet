@@ -95012,3 +95012,27 @@ the old one until a round read the way again.
 
 **Tests:** `tool/live_via.py` d2: the bridge ended, the host reached again in 0.5 s; without this
 not within 30. Sabotage: one entry, caught by it only.
+
+## 1920. A relay's mark is the host's, and one silence does not end it, 2026-12-21 {#relay-mark}
+
+Status:  settled 2026-12-21
+Decides: relay-mark
+
+A contact's host that does not answer where it is asked is gone to by a relay from then (secs 699,
+1908). The mark that says so was held to the address it did not answer at. One host may be two
+targets, a contact's and a group member's, and between two homes behind routers nothing passes,
+so an introduction gives an address that leads nowhere either: with a target at each, each took
+the mark from the other, and every step of a round waited 3 s for silence -- rounds of 9 s, one
+after another.
+
+- **The mark is the host's**, whatever address a target has for it. It ends after ten minutes,
+  or when the host says hello from anywhere but where it went unanswered: a way an introduction
+  opens is one its hello comes by.
+- **A relay that has been answering is not given up for one silence.** One lost datagram did it,
+  and then no relay was tried for 50 s. Two in a row end it now, as for a peer (sec 742).
+
+Sec 1916's rule made this worse before it was found: with it two runs of eight had lines of 44 to
+67 s, where the build before had them in one run of some twenty.
+
+**Tests:** `tool/live_home.py` f, `tool/live_friend_relay.py`, `tool/live_relay.py`. Sabotage: two
+entries; the first shows only under loss.
