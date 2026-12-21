@@ -95036,3 +95036,25 @@ Sec 1916's rule made this worse before it was found: with it two runs of eight h
 
 **Tests:** `tool/live_home.py` f, `tool/live_friend_relay.py`, `tool/live_relay.py`. Sabotage: two
 entries; the first shows only under loss.
+
+## 1921. Asking an unreachable peer again does not spend the news's rounds, 2026-12-21 {#missed-rounds}
+
+Status:  settled 2026-12-21
+Decides: missed-rounds
+
+One group line in some took a minute, seen since 2026-12-20 and put down to a sanitized build's
+slowness; the gate of 922cc9ee met it on a plain one, 60.0 s. News starts a round at once, at most
+six between timed ones (sec 1004). A round of news that a peer missed asks for another (sec 1149),
+from the same six. Two of one user's devices behind routers never answer each other, so where
+there was any news they spent all six in some twenty seconds asking each other again, and what
+came next -- a friend's line -- waited for the timed round.
+
+- **A peer asked again has a count of its own**, six as well. News that comes meanwhile goes with
+  such a round and costs none of its own.
+
+**Measured** on an idle machine, sixteen estates of three and four side by side, 64 lines in
+groups between people behind routers: none over 17.2 s, and that the first after the group was
+made, while its keys are given out; after each run's first none over 3.8 s.
+
+**Tests:** `tool/live_between.py` c and `tool/live_home.py` f, each of which met it in some runs
+and not in others. Sabotage: one entry, caught in some runs.

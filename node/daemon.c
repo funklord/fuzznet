@@ -4572,6 +4572,12 @@ static int typing_round_due;
 #define SEALED_SOON 4
 static int sealed_due;
 static unsigned news_followups;
+/* A PEER A CHANGE MISSED, ASKED AGAIN, sec 1921: a round of its own count. Two of one user's
+ * devices behind routers never answer each other, so each round of news ended by asking for
+ * another, and the six a minute were spent on that alone: a friend's line that came next waited
+ * out the timed round, 50 to 67 s. */
+static int missed_round_due;
+static unsigned missed_followups;
 
 /* A FOLLOW-UP THAT BROUGHT SOMETHING is none of the six: a line this user
  * just wrote, or one of a member's newly filed here. They bound a peer that
@@ -44954,22 +44960,27 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			        || (object_round_due && now >= round_now + FZND_OBJECT_ROUND_GAP_S)
 			        || (news_round_due && news_followups < FZND_NEWS_FOLLOWUPS_MAX
 			            && now >= round_now + FZND_NEWS_ROUND_GAP_S)
+			        || (missed_round_due && missed_followups < FZND_NEWS_FOLLOWUPS_MAX
+			            && now >= round_now + FZND_NEWS_ROUND_GAP_S)
 			        || (typing_round_due && now >= round_now + FZND_NEWS_ROUND_GAP_S))) {
 				/* A TIMED ROUND gives the follow-ups their count back. */
 				round_by_change = !(now >= next_pull || next_pull > now + pull_every);
 				round_missed_live = 0;
 				round_missed_any = 0;
 				if (!round_by_change) {
-					news_followups = 0;
+					news_followups = missed_followups = 0;
 					change_undelivered = 0;
 				}
+				/* ASKED AGAIN ANYWAY, news goes with it and is not counted. */
+				else if (missed_round_due && missed_followups < FZND_NEWS_FOLLOWUPS_MAX)
+					missed_followups++;
 				/* NOT ONE TYPING STARTED (sec 1796): news a typing round
 				 * came upon rides it free, or a group's line waited out the
 				 * minute behind a member's typing. */
 				else if (news_round_due && !object_round_due && !typing_round_due
 				         && news_followups < FZND_NEWS_FOLLOWUPS_MAX)
 					news_followups++;
-				news_round_due = 0;
+				news_round_due = missed_round_due = 0;
 				object_round_due = 0;
 				typing_round_due = 0;
 				plan = round_plan;
@@ -45308,7 +45319,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						    "a peer that answered lately missed this round's change; "
 						    "asking again soon");
 						change_undelivered = 1;
-						news_round_due = 1;
+						missed_round_due = 1;
 					} else if (!round_missed_any) {
 						change_undelivered = 0;
 					}

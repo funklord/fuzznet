@@ -21746,6 +21746,13 @@ SABOTAGES = [
 		"a contact that came where it can be reached goes on being asked by a relay for ten minutes -- sec 1920",
 	),
 	(
+		"retries-spend-the-news",
+		"node/daemon.c",
+		"\t\t\t\t\t\tmissed_round_due = 1;\n",
+		"\t\t\t\t\t\tnews_round_due = 1;\n",
+		"two devices that never reach each other spend the minute's rounds asking again, and a friend's line waits for the next; live_between c, one run in some -- sec 1921",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",
@@ -25113,7 +25120,7 @@ SABOTAGES = [
 	(
 		"object-miss-not-asked-again",
 		"node/daemon.c",
-		"\t\t\t\t\t\tchange_undelivered = 1;\n\t\t\t\t\t\tnews_round_due = 1;\n",
+		"\t\t\t\t\t\tchange_undelivered = 1;\n\t\t\t\t\t\tmissed_round_due = 1;\n",
 		"\t\t\t\t\t\tchange_undelivered = 1;\n",
 		"a change's round that missed a live sibling waits out the timed round; live_object_missed only -- sec 1149",
 	),
