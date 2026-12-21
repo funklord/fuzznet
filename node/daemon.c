@@ -44821,7 +44821,14 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						catch_up_round(answered, lacked, forked);
 					}
 					if (plan == round_plan) {
-						apply_journal();
+						/* A MEMBER THIS HOST DID NOT KNOW, pulled, sec 1917: its own
+						 * acts, its prekey among them, are followed from the next
+						 * round, which is soon, as for a grant pushed here. Until
+						 * then what it asks here is dropped: a machine that joined
+						 * just before this one waited out its timed round, a
+						 * minute, to be answered. */
+						if (apply_journal())
+							object_round_due = 1;
 						roots_tended();
 					}
 #endif

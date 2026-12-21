@@ -21676,6 +21676,13 @@ SABOTAGES = [
 		"the host one joined by is asked where it always was once its way's setting is gone; live_via only -- sec 1906",
 	),
 	(
+		"pulled-member-waits",
+		"node/daemon.c",
+		"\t\t\t\t\t\tif (apply_journal())\n\t\t\t\t\t\t\tobject_round_due = 1;\n",
+		"\t\t\t\t\t\tif (apply_journal() && 0)\n\t\t\t\t\t\t\tobject_round_due = 1;\n",
+		"a machine that joined just before another is unanswered by it for a minute; live_together 0 only -- sec 1917",
+	),
+	(
 		"moved-unprobed",
 		"node/daemon.c",
 		"\t\t\tif (lan_probe(&why, probed, sizeof(probed)))\n",

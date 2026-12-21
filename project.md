@@ -94897,3 +94897,21 @@ another subnet does exactly that to every machine behind it.
 
 **Tests:** `tool/live_together.py`, in `make livecheck` with TMPDIR=/dev/shm. Sabotage: one
 entry, caught by it only.
+
+## 1917. A machine that joins just before another is answered by it at once, 2026-12-21 {#member-pulled}
+
+Status:  settled 2026-12-21
+Decides: member-pulled
+
+`tool/live_together.py` took 2 s to have three new hosts reach each other, or 67 s. H2 and H3 join
+H1 within a second; H2 has H3's address and asks, and H3 drops it, holding no key of H2's, until
+its next timed round. Eight starts at once: seven took 67 s.
+
+- **A grant pulled in a round starts another round soon**, as one pushed between rounds already
+  did. The grant names a member whose own stream -- its prekey among it -- this host follows only
+  from its next round's start, and that was the timed one. The count of grants was returned to
+  both callers and read by one.
+
+With it, eight starts of eight took 4 s or less, seven of them 2 s.
+
+**Tests:** `tool/live_together.py` 0, at most 30 s. Sabotage: one entry, caught by it only.
