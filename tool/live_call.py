@@ -164,7 +164,7 @@ class watcher:
 		self.lines = []
 		self.lock = threading.Lock()
 		self.proc = subprocess.Popen([cli, "call-watch", "--node-socket", sock],
-		                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+		                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, preexec_fn=live_trim.goes_with_us)
 		threading.Thread(target=self.read, daemon=True).start()
 
 	def read(self):

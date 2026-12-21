@@ -686,7 +686,7 @@ def main(argv):
 			os.mkfifo(fifo)
 			proc = subprocess.Popen(base + ["--greeting=howdy", "--quiet", "--poke=" + fifo],
 			                        stdout=log, stderr=subprocess.STDOUT,
-			                        start_new_session=True)
+			                        start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			got = ask(sock, "get greeting")
 			if got != "ok howdy":
 				raise failed("b: get greeting answered %r" % got)
@@ -865,7 +865,7 @@ def main(argv):
 
 			# b4: A FOLLOWER IS STILL THE DAEMON, sec 838.
 			face_proc = subprocess.Popen(base + ["--outside-as=elsewhere"], stdout=log, stderr=subprocess.STDOUT,
-			                             start_new_session=True)
+			                             start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			try:
 				if not ask(sock, "status").startswith("ok "):
 					raise failed("b4: the face did not answer")
@@ -876,7 +876,7 @@ def main(argv):
 				follower = subprocess.Popen(fargs + ["--socket=" + fsock, "--poke=" + fifo,
 				                                     "--echo-as=fecho", "--setting-as=fsetting"],
 				                            stdout=ferr, stderr=subprocess.STDOUT,
-				                            start_new_session=True)
+				                            start_new_session=True, preexec_fn=live_trim.goes_with_us)
 				try:
 					until = time.monotonic() + 10.0
 					while "following the face" not in open(ferr_path).read():
@@ -1058,7 +1058,7 @@ def main(argv):
 				s_err_path = os.path.join(scratch, "shared.err")
 				s_err = open(s_err_path, "w")
 				shared = subprocess.Popen(base + ["--poke=" + fifo], stdout=s_err,
-				                          stderr=subprocess.STDOUT, start_new_session=True)
+				                          stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=live_trim.goes_with_us)
 				try:
 					until = time.monotonic() + 10.0
 					while "its clients the face's" not in open(s_err_path).read():
@@ -1104,7 +1104,7 @@ def main(argv):
 			# a real node had there decided the answer, and the test wrote into it.
 			bare = [a for a in base if not a.startswith(("--fuzznet-service", "--fuzznet-product"))]
 			alone = subprocess.Popen(bare, stdout=log, stderr=subprocess.STDOUT,
-			                         start_new_session=True)
+			                         start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			try:
 				if not ask(sock, "status").startswith("ok "):
 					raise failed("b6: with no capability, status did not answer")

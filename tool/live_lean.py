@@ -181,7 +181,7 @@ def main(argv):
 			if r.returncode != 0:
 				raise failed("--new-root failed: %r" % r.stderr.decode(errors="replace")[-300:])
 			proc = subprocess.Popen(base + ["--socket=" + sock], stdout=subprocess.DEVNULL,
-			                        stderr=subprocess.DEVNULL, start_new_session=True)
+			                        stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			if not ask(sock, "status").startswith("ok "):
 				raise failed("the lean daemon did not answer status")
 			for service, lines in GONE.items():

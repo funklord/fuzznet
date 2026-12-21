@@ -53,6 +53,7 @@ import tempfile
 import time
 
 from live_rpc import binary  # noqa: E402
+import live_trim  # noqa: E402
 
 DEADLINE_S = 120.0
 
@@ -130,7 +131,7 @@ def main(argv):
 			proc = subprocess.Popen([fuzznetd, "--socket=" + sock, "--fuzznet-dir=" + store,
 			                         "--log-dir=" + os.path.join(scratch, "log"),
 			                         "--fuzznet-service=1", "--fuzznet-product=1"],
-			                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+			                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			# A SPEC NAMING ART THAT IS NOT THERE is refused in words, and the
 			# node goes on: it answered from memory it had just freed, which a
 			# sanitized build dies on (fuzzypickles, inbox 2026-11-04).

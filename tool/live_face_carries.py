@@ -31,6 +31,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
 
 DEADLINE_S = 300.0
 
@@ -58,7 +59,7 @@ def main(argv):
 			procs[who] = subprocess.Popen([program[who], "--socket=" + socks[who], "--fuzznet-dir=" + store,
 			                               "--log-dir=" + os.path.join(scratch, "log-" + who),
 			                               "--fuzznet-service=1", "--fuzznet-product=1"] + extra[who],
-			                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
+			                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env, preexec_fn=live_trim.goes_with_us)
 
 		def stop(who):
 			p = procs.pop(who)

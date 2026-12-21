@@ -115,12 +115,12 @@ def on_the_air(run, image, unit, loss, name, args, port, tty=False, presses=1, d
 	if tty:
 		master, slave = pty.openpty()
 		bridge = subprocess.Popen(argv + ["--serial=" + os.ttyname(slave)],
-		                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+		                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, preexec_fn=live_trim.goes_with_us)
 	else:
-		bridge = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+		bridge = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, preexec_fn=live_trim.goes_with_us)
 	sim = subprocess.Popen([run.sim, image, str(unit), name, args or "", str(presses), str(life)],
 	                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-	                       stderr=subprocess.PIPE)
+	                       stderr=subprocess.PIPE, preexec_fn=live_trim.goes_with_us)
 	up = wire(sim.stdout.fileno(), master if tty else bridge.stdin.fileno(), unit, loss, rng)
 	down = wire(master if tty else bridge.stdout.fileno(), sim.stdin.fileno(), unit, loss, rng)
 	up.echo_after = echo_after

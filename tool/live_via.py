@@ -120,7 +120,7 @@ def main(argv):
 
 			carrier = subprocess.Popen([bridge, "--unit=1200", "--listen=127.0.0.1:" + listen, "--",
 			                            bridge, "--unit=1200", "--udp=127.0.0.1:" + port["b"]],
-			                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+			                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			if said("a", "set setting host net/via/%s 127.0.0.1 %s" % (b[:32], listen)) != "ok":
 				raise failed("b: A would not be told where B is reached")
 			until("b: A does not reach B over the bridge: %r" % (said("a", "list leg")[:600],), lambda: reaches() and over_bridge(), 90.0)

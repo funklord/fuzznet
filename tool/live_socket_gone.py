@@ -23,6 +23,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
 
 
 def main(argv):
@@ -41,7 +42,7 @@ def main(argv):
 		p = subprocess.Popen([fuzznetd, "--socket=" + sock, "--fuzznet-dir=" + store,
 		                      "--log-dir=" + os.path.join(scratch, "log"),
 		                      "--fuzznet-service=1", "--fuzznet-product=1"],
-		                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+		                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=live_trim.goes_with_us)
 
 		def until(what, test, within):
 			end = time.monotonic() + within

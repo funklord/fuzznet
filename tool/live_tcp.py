@@ -157,7 +157,7 @@ def main(argv):
 			with open(script, "w") as f:
 				f.write(STREAM)
 			carrier = subprocess.Popen([bridge, "--unit=1200", "--listen=127.0.0.1:%d" % via, "--", sys.executable, script, str(tcp["a"])],
-			                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+			                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			start("c", real["c"])
 			here = said("a", "add invite here").split()[1]
 			if said("c", "add join " + elsewhere(here, via)) != "ok asking":

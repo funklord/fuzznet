@@ -62,6 +62,7 @@ import threading
 import time
 
 from live_rpc import binary  # noqa: E402
+import live_trim  # noqa: E402
 
 DEADLINE_S = 120.0
 
@@ -201,7 +202,7 @@ def main(argv):
 			               "--log-dir=" + os.path.join(scratch, "log"),
 			               "--fuzznet-service=1", "--fuzznet-product=1"]
 			proc = subprocess.Popen(argv_daemon, stdout=log, stderr=subprocess.STDOUT,
-			                        start_new_session=True)
+			                        start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			got = status(sock)
 			if got[1:3] != ["0", "off"] or got[5] != "0":
 				raise failed("a: before it was set, get location said %r" % got)
@@ -251,7 +252,7 @@ def main(argv):
 			os.killpg(proc.pid, signal.SIGKILL)
 			proc.wait(timeout=10)
 			proc = subprocess.Popen(argv_daemon, stdout=log, stderr=subprocess.STDOUT,
-			                        start_new_session=True)
+			                        start_new_session=True, preexec_fn=live_trim.goes_with_us)
 			until = time.monotonic() + 40.0
 			while True:
 				got = status(sock)

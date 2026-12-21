@@ -90,7 +90,7 @@ class device:
 		        [run.sim, run.image, "udp:127.0.0.1:%s" % run.port_b, "live",
 		         ",".join(w.hex() for w in words), str(seconds)],
 		        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.out,
-		        start_new_session=True)
+		        start_new_session=True, preexec_fn=live_trim.goes_with_us)
 		self.seconds = seconds
 
 	def heard(self):
