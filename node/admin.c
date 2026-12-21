@@ -2795,6 +2795,58 @@ static int pair_device(fzn_node_admin_t *admin, const fzn_contact_device_t *d, i
 	return 1;
 }
 
+int fzn_node_admin_pair_client(fzn_node_admin_t *admin, const uint8_t record_bytes[FZN_PREKEY_LEN_TOTAL], uint8_t *card,
+                               size_t card_cap, size_t *card_len, const char **why)
+{
+	fzn_prekey_record_t record;
+	fzn_node_pair_err_t perr;
+	size_t loaded = 0;
+	uint64_t now;
+
+	if (why)
+		*why = NULL;
+	if (!admin || !admin->id || !admin->state || !admin->store || !admin->peers || !record_bytes || !card || !card_len
+	    || fzn_prekey_open(record_bytes, FZN_PREKEY_LEN_TOTAL, &record) != FZN_PREKEY_OK
+	    || fzn_prekey_verify(record, admin->id->sign) != FZN_PREKEY_OK) {
+		if (why)
+			*why = "that is no app's code: a prekey record, signed by its key";
+		return -1;
+	}
+	if (!admin->state->config.has_share) {
+		if (why)
+			*why = "this node shares nothing, so has no capability to grant one that holds nothing";
+		return -1;
+	}
+	/* NOBODY WHO IS SOMEBODY ELSE ALREADY: a member's grant, or a contact's device's pairing,
+	 * would be lost under a client's. */
+	if (is_member(admin, record.host) || fzn_ct_memeq(record.host, admin->id->pubkey, FZN_PUBKEY_LEN)) {
+		if (why)
+			*why = "a member of this estate, not an app";
+		return -1;
+	}
+	if (fzn_node_find_peer(admin->state->peers, admin->state->peer_count, record.host)) {
+		if (why)
+			*why = "already paired here, as a contact's device or a client";
+		return -1;
+	}
+	now = admin->state->clock ? admin->state->clock() : 0u;
+	perr = fzn_node_pair(admin->id, admin->id->pubkey, &admin->state->config.share_capability, NULL, 0, admin->store, record, now,
+	                     now + admin->card_lifetime, card, card_cap, card_len);
+	if (perr != FZN_NODE_PAIR_OK) {
+		if (why)
+			*why = fzn_node_pair_err_str(perr);
+		return -1;
+	}
+	if (reload_peers(admin, &loaded) != FZN_PERSIST_OK) {
+		if (why)
+			*why = "paired and saved, and the running peer set did not reload";
+		return -1;
+	}
+	admin->state->peers = admin->peers;
+	admin->state->peer_count = loaded;
+	return 1;
+}
+
 int fzn_node_admin_unpair_contact_device(fzn_node_admin_t *admin,
                                          const uint8_t key[FZN_PUBKEY_LEN])
 {

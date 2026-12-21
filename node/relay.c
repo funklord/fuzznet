@@ -304,8 +304,8 @@ const char *fzn_node_relay_refuse_notify(const fzn_node_relay_asker_t *asker,
 
 const char *fzn_node_relay_refuse_time(const fzn_node_relay_asker_t *asker)
 {
-	return asker && (asker->member || asker->contact) ? NULL
-	                                                  : "clocks only for this estate and its contacts";
+	return asker && (asker->member || asker->contact || asker->client) ? NULL
+	                                                                   : "clocks only for this estate, its contacts and its apps";
 }
 
 const char *fzn_node_relay_refuse_local(fzn_origin_t origin)

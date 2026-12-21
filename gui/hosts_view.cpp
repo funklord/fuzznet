@@ -6,6 +6,7 @@
 #include "enter_key.h"
 #include "answer_near.h"
 #include "apart_view.h"
+#include "clients_view.h"
 #include "plain_label.h"
 #include "power_view.h"
 #include "phone_layout.h"
@@ -210,6 +211,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* A SERVER THAT IS NO DEVICE OF ONE'S OWN, sec 1883: once in its life too. */
 	m_apart = new fzn_apart_view(ask, ask_ctx, this);
 	more->addWidget(m_apart);
+	/* AND THE APPS THAT USE IT, sec 1928, each held here to its list. */
+	m_clients = new fzn_clients_view(ask, ask_ctx, this);
+	more->addWidget(m_clients);
 	more->addWidget(m_reset_note);
 	auto *reset = new QHBoxLayout;
 	reset->addWidget(m_reset_typed, 1);
@@ -235,8 +239,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_choices);
 	connect(m_more, &QCheckBox::toggled, [this](bool on) {
 		m_choices->setVisible(on);
-		if (on)
+		if (on) {
 			(void)m_apart->refresh();
+			(void)m_clients->refresh();
+		}
 	});
 	col->addWidget(m_held);
 	col->addWidget(m_granted);

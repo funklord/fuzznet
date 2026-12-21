@@ -205,7 +205,7 @@ static void test_who_may_ask(void)
 	                         *const NO_NOTIFY =
 	                                 "only this estate, or a contact about its own, introduces",
 	                         *const UNKNOWN = "not a host this one knows",
-	                         *const NO_TIME = "clocks only for this estate and its contacts",
+	                         *const NO_TIME = "clocks only for this estate, its contacts and its apps",
 	                         *const NO_SEARCH = "a search only for this estate, its contacts and its groups' members",
 	                         *const OWN_USER = "where this host is reached is its own user's";
 	fzn_node_relay_asker_t member, x, y, neither;
@@ -299,6 +299,13 @@ static void test_who_may_ask(void)
 	CHECK(is(fzn_node_relay_refuse_time(&neither), NO_TIME)
 	              && is(fzn_node_relay_refuse_time(NULL), NO_TIME),
 	      "a host neither of the estate nor a standing contact's was told this host's clock");
+	/* AND AN APP LET IN AS A CLIENT, sec 1928, which has no clock of its own to go by. */
+	{
+		fzn_node_relay_asker_t app = neither;
+
+		app.client = 1;
+		CHECK(is(fzn_node_relay_refuse_time(&app), NULL), "an app let in here was refused this host's clock");
+	}
 
 	/* A SEARCH: the estate's and its contacts', sec 1287 -- a contact's
 	 * stores answering only what it reads here (sec 1291). */

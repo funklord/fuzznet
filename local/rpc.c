@@ -27,6 +27,7 @@
 #include "../provision/provision.h"
 #include "../messages/attachment.h"
 #include "../node/contact_card.h"
+#include "../node/client.h"
 #include "../sticker/pack.h"
 #include "rpc_binary.h"
 #include "../hex/hex.h"
@@ -12909,6 +12910,59 @@ int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t 
 }
 
 int fzn_rpc_spare_away(fzn_rpc_t *c) { return node_ack(c, "remove", "spare", 5); }
+
+int fzn_rpc_client_add(fzn_rpc_t *c, const char *prekey, const char *list, size_t list_len, char *card, size_t cap) {
+	char arg[FZN_REQUEST_MAX - 8], line[FZN_RPC_CLIENT_LIST_MAX + 1];
+	fzn_client_list_t read;
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	if (cap) card[0] = '\0';
+	/* ONE LINE, as a request is: the file's lines and comments read here, and written back. */
+	if (!prekey || !list || fzn_client_list_read(list, list_len, &read) || !fzn_client_list_write(&read, line, sizeof line))
+		return encode_failed(c);
+	const int n = snprintf(arg, sizeof arg, "client %s %s", prekey, line);
+	if (n < 0 || (size_t)n >= sizeof arg || strpbrk(prekey, " \t\r\n")) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len < 3 || rest_len >= cap || memcmp(rest, "FZ", 2) != 0) return unreadable(c);
+	memcpy(card, rest, rest_len);
+	card[rest_len] = '\0';
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_client_list(fzn_rpc_t *c, fzn_rpc_client_t *rows, size_t cap, size_t *count) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, total = 0;
+	*count = 0;
+	const int rc = fzn_rpc_node(c, "list", "client", 6, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, &total)) return unreadable(c);
+	for (size_t i = 0; i < total; i++) {
+		size_t end;
+		while (at < rest_len && rest[at] == ' ') at++;
+		for (end = at; end < rest_len && rest[end] != ' '; end++)
+			;
+		if (end - at < 66 || rest[at + 64] != ',' || end - at - 65 > FZN_RPC_CLIENT_LIST_MAX) return unreadable(c);
+		if (i < cap) {
+			memcpy(rows[i].key, rest + at, 64);
+			rows[i].key[64] = '\0';
+			memcpy(rows[i].list, rest + at + 65, end - at - 65);
+			rows[i].list[end - at - 65] = '\0';
+			for (char *p = rows[i].list; *p; p++)
+				if (*p == ',') *p = ' ';
+		}
+		at = end;
+	}
+	*count = total;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_client_remove(fzn_rpc_t *c, const char *key) {
+	char arg[80];
+	if (!key || strlen(key) != 64 || strpbrk(key, " \t\r\n")) return encode_failed(c);
+	const int n = snprintf(arg, sizeof arg, "client %s", key);
+	return node_ack(c, "remove", arg, (size_t)n);
+}
 
 /* `draft PLACE ` at the front of `arg`: its length, 0 for no such place. */
 static size_t draft_head(const char *place, size_t place_len, char *arg, size_t cap) {

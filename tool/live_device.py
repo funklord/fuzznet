@@ -26,6 +26,8 @@ that passes is held to the link's size, and may be lost.
     c3 R is restarted between two calls of one session, as another product (sec
        1437): R says nothing to a frame it cannot read, the device asks for a
        session again and is answered
+    e  an app let in as a client (sec 1928): answered what its list names, at the level
+       named, refused the rest, no device of the person's, and answered nothing once let go
     d  R revokes D while a session stands: the very next call is refused, and the
        same image is answered no more
 
@@ -156,8 +158,8 @@ def on_the_air(run, image, unit, loss, name, args, port, tty=False, presses=1, d
 
 
 def main(argv):
-	if len(argv) != 4:
-		print("usage: live_device.py PATH_TO_FUZZNETD PATH_TO_BRIDGE PATH_TO_DEVICE_SIM",
+	if len(argv) not in (4, 5):
+		print("usage: live_device.py PATH_TO_FUZZNETD PATH_TO_BRIDGE PATH_TO_DEVICE_SIM [PATH_TO_FUZZNET]",
 		      file=sys.stderr)
 		return 2
 
@@ -167,12 +169,14 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.bridge = os.path.abspath(argv[2])
 	run.sim = os.path.abspath(argv[3])
+	# THE COMMAND A PERSON TYPES, where given: phase e lets the app in again by it.
+	run.cli = os.path.abspath(argv[4]) if len(argv) == 5 else None
 	run.started = []
 	port = str(free_slot(27900, 1, 300, 1))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
-		dirs = {k: os.path.join(scratch, k) for k in ("r", "d", "o", "p", "q")}
+		dirs = {k: os.path.join(scratch, k) for k in ("r", "d", "o", "p", "q", "e")}
 		sock = os.path.join(sock_dir, "r")
 		# P IS NOT MADE HERE: its --prekey makes it, and its --accept then
 		# finds the same identity -- beerssh's of 2026-11-18, where a missing
@@ -343,6 +347,80 @@ def main(argv):
 				raise failed("c3: no second session in %d units up" % up.passed)
 			print("livecheck: c3: asked again after R restarted as another product, %d units up"
 			      % up.passed)
+
+			# e: AN APP LET IN AS A CLIENT, sec 1928: paired to R alone and nobody's member,
+			# it is answered what its list names, at the level named, and nothing else,
+			# whatever a rule for members says; let go, nothing at all.
+			prekey_e = command(run, ["--fuzznet-dir=" + dirs["e"], "--prekey"], None)
+			reply = ask(sock, "add client %s button events:look object:look" % prekey_e)
+			if not reply.startswith("ok FZ"):
+				raise failed("e: add client answered %r" % reply[:80])
+			gateway_e = command(run, ["--fuzznet-dir=" + dirs["e"], "--accept=" + reply.split()[1]], None)
+			image_e = command(run, ["--fuzznet-dir=" + dirs["e"], "--device-image=" + gateway_e], None)
+			client_host = prekey_e[PREKEY_HOST]
+			listed = ask(sock, "list client")
+			if not listed.startswith("ok 1 ") or client_host not in listed or "button,events:look,object:look" not in listed:
+				raise failed("e: list client answered %r" % listed[:160])
+			siblings = ask(sock, "list sibling")
+			if client_host in siblings:
+				raise failed("e: the app is listed as one of this person's devices: %r" % siblings[:160])
+			reply = ask(sock, "add client %s button events" % prekey_e)
+			if reply.startswith("ok"):
+				raise failed("e: an app let in twice was paired again: %r" % reply[:80])
+			code, said, _, _ = on_the_air(run, image_e, 222, 0.0, "events", "0", port)
+			if code != 0:
+				raise failed("e: the app was not answered what its list names: %r (%d)" % (said, code))
+			# `object` ASKS USE, so named to look at it is refused it, set or got.
+			for args in ("get lamp", "set lamp off"):
+				code, said, _, _ = on_the_air(run, image_e, 222, 0.0, "object", args, port)
+				if code == 0:
+					raise failed("e: an app let look was answered `object %s`: %r" % (args, said))
+			if not ask(sock, "get object lamp").startswith("ok on "):
+				raise failed("e: an app let look changed an object")
+			code, said, _, _ = on_the_air(run, image_e, 222, 0.0, "jobs", "", port)
+			if code == 0:
+				raise failed("e: the app was answered what its list does not name: %r" % said)
+			print("livecheck: e: an app let in as a client was answered its list and refused the rest")
+			# A POSITIVE CONTROL: let in again, named to use it, the same app gets the lamp.
+			reply = ask(sock, "remove client " + client_host)
+			if not reply.startswith("ok") or not ask(sock, "list client").startswith("ok 0"):
+				raise failed("e: remove client answered %r" % reply)
+			if run.cli:
+				# BY `fuzznet`, with the list as the file beside the program.
+				listed = os.path.join(scratch, "button.list")
+				with open(listed, "w") as f:
+					f.write("# what the button asks of its host\nbutton\n\tobject:use\n")
+				cli = subprocess.run([run.cli, "client-add", "--node-socket", sock, "--code", prekey_e, "--file", listed],
+				                     capture_output=True, text=True, timeout=20)
+				if cli.returncode != 0 or not cli.stdout.startswith("FZ"):
+					raise failed("e: fuzznet client-add said %r %r" % (cli.stdout[:80], cli.stderr[:120]))
+				card_e = cli.stdout.strip()
+				cli = subprocess.run([run.cli, "client-list", "--node-socket", sock], capture_output=True, text=True, timeout=20)
+				if cli.returncode != 0 or cli.stdout.strip() != client_host + " button object:use":
+					raise failed("e: fuzznet client-list said %r" % cli.stdout[:160])
+			else:
+				reply = ask(sock, "add client %s button object:use" % prekey_e)
+				if not reply.startswith("ok FZ"):
+					raise failed("e: let in again, add client answered %r" % reply[:80])
+				card_e = reply.split()[1]
+			command(run, ["--fuzznet-dir=" + dirs["e"], "--accept=" + card_e], None)
+			image_e = command(run, ["--fuzznet-dir=" + dirs["e"], "--device-image=" + gateway_e], None)
+			code, said, _, _ = on_the_air(run, image_e, 222, 0.0, "object", "get lamp", port)
+			if code != 0 or "on" not in said:
+				raise failed("e: named to use it, the app was refused `object`: %r (%d)" % (said, code))
+			if run.cli:
+				cli = subprocess.run([run.cli, "client-remove", "--node-socket", sock, "--host", client_host],
+				                     capture_output=True, text=True, timeout=20)
+				if cli.returncode != 0:
+					raise failed("e: fuzznet client-remove said %r" % cli.stderr[:120])
+			else:
+				reply = ask(sock, "remove client " + client_host)
+				if not reply.startswith("ok"):
+					raise failed("e: remove client answered %r" % reply)
+			code, said, _, _ = on_the_air(run, image_e, 222, 0.0, "events", "0", port)
+			if code == 0:
+				raise failed("e: an app let go was answered: %r" % said)
+			print("livecheck: e: let go, the app is answered nothing: %s" % said[:60])
 
 			# d: revoked in the middle of a session. Its next frame is refused, with
 			# no new ask needed for that to be so.

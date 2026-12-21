@@ -1761,6 +1761,20 @@ int fzn_rpc_spare_make(fzn_rpc_t *c, char *text, size_t cap, char key[65]);
 int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *count);
 int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds);
 int fzn_rpc_spare_away(fzn_rpc_t *c);
+
+/* AN APP THAT USES THIS HOST AND HOLDS NOTHING, a client (fuzznet sec 1928): `client_add`
+ * lets the app whose prekey record `prekey` is, in hex, call what `list` names -- the text
+ * of the file beside the program, `node/client.h`, put on one line here -- and answers its
+ * card, `FZ...`, which the app takes with `--accept`. `client_list` says each let in, `key`
+ * and its list as one line; `client_remove` lets one go. The host's own user's. */
+#define FZN_RPC_CLIENT_LIST_MAX 256
+typedef struct fzn_rpc_client {
+	char key[65];
+	char list[FZN_RPC_CLIENT_LIST_MAX + 1];
+} fzn_rpc_client_t;
+int fzn_rpc_client_add(fzn_rpc_t *c, const char *prekey, const char *list, size_t list_len, char *card, size_t cap);
+int fzn_rpc_client_list(fzn_rpc_t *c, fzn_rpc_client_t *rows, size_t cap, size_t *count);
+int fzn_rpc_client_remove(fzn_rpc_t *c, const char *key);
 int fzn_rpc_host_create(fzn_rpc_t *c, const char *host_name, size_t host_name_len,
                      fzn_rpc_host_create_resp_t *out);
 int fzn_rpc_host_join_request(fzn_rpc_t *c, const char *host_name, size_t host_name_len,

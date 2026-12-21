@@ -113,6 +113,7 @@
 /gui/test/visitors_view_test
 /gui/test/rules_view_test
 /gui/test/apart_view_test
+/gui/test/clients_view_test
 /gui/test/estate_tree_test
 /gui/test/agenda_view_test
 /gui/test/tasks_view_test
@@ -249,6 +250,7 @@
 /node/test/apply_test
 /node/test/trusted_test
 /node/test/spare_test
+/node/test/client_test
 /node/test/rule_test
 /node/test/contact_check_test
 /node/test/power_test

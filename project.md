@@ -92911,8 +92911,10 @@ how people take to any of it.
 
 ## 1860. Clients: an app that uses a host and holds nothing, 2026-12-16 {#mini-peer}
 
-Status:  open
+Status:  settled 2026-12-16
 Decides: mini-peer
+
+*Approved with sec 1862 by the holder, 2026-12-16; built as sec 1928.*
 
 The holder: "peers that only ever use services from a fuzznet host. They would then not
 need to be configured with reduced permissions. Instead their permissions are static
@@ -95192,3 +95194,50 @@ contact. The holder, 2026-12-21: finish the estate and trust work before anythin
 go by, and still need the first key's chain (`node/contact_card.c`, `node/group_act.c`).
 
 **Tests:** `trusted_test` (far from the first). Sabotage: three entries.
+
+## 1928. A client: an app that uses one host and holds nothing, 2026-12-21 {#client}
+
+Status:  settled 2026-12-21
+Decides: client
+
+Sec 1860, approved with sec 1862, built as its step 3 names it: "a client does what its list
+says". The holder, 2026-12-21: the estate and trust work first, as it costs more the later it
+comes, and two classes of peer is the shape everything else is built on.
+
+- **Let in by a person, at one host:** `add client PREKEY LIST` (`fuzznet client add`), the
+  app's prekey record and the list it ships, answered with the card the app takes by
+  `--accept`. `list client` and `remove client KEY` beside it.
+- **Paired as a contact's device is**, by a grant of this host's own key and not the
+  estate's, kept in this host's store alone: no other host knows it, it is in no trusted set,
+  no journal follows it and no round asks it. Every count of an estate's members already
+  leaves such a peer out.
+- **The list** (`node/client.h`) is the app's name and the procedures it calls, each at a
+  level, `look`, `use` or `manage`, `use` where none is said; a file beside the program, the
+  same text as the host keeps in its setting `client/` and the key. 16 procedures at most,
+  and a request's line holds about eight beside the app's code; more wait for the code to
+  go by a file of its own.
+- **The host holds it to that, and the app nothing.** A client's call of a procedure its list
+  names, at a level as high as the procedure asks, is called as for a visitor let in that far
+  (sec 1899), principal `client:KEY`: so fuzznet's own say what they ask, and a program's is
+  reached only where it judges visitors. Anything else a client sends but the time is refused
+  before any handler sees it.
+- **Neither the estate's rules nor `remote/permit` are asked of a client.** Both are about
+  members; the list is the person's word for this app, given as it was let in. *Rejected:*
+  asking them as well -- `remote/permit` judges an unknown key at the host's own rank.
+- **A list that changes is a new letting in**: remove it and add it again, which the person
+  does. An update that wants more asks (sec 1860).
+- **In a window,** `gui/clients_view`, under More choices where one's devices are: the apps let
+  in, each with what it may do in words; the app's code and its list, chosen as a file and read
+  out before anything is done; the card to give it; and *Let it go* at one press, as one let go
+  is let in again as easily.
+
+**Left of sec 1860:** the button of sec 912 still pairs as a member with `--pair`, offline;
+`add client` is the way for one that only calls. A client relaying for its host (sec 1861) is
+still to build.
+
+**Tests:** `node client_test` (14), `rpc_test` (the clients), `clients_view_test` (9); `tool/live_device.py` e, by the verbs
+and again by `fuzznet client-add`, `client-list` and `client-remove`: let in, answered `events` at look,
+refused `object` at look and `jobs` unnamed, let in again with `object:use` and answered it,
+let go and answered nothing; not listed among the person's devices. Sabotage: five entries, two in `client_test`, one in `clients_view_test`.
+A client's frames other than calls are refused with no test that sends one: `device_sim`
+sends nothing else.

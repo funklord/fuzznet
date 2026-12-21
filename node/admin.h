@@ -411,6 +411,14 @@ int fzn_node_admin_pair_sibling_member(fzn_node_admin_t *admin,
 int fzn_node_admin_pair_contact_device(fzn_node_admin_t *admin, const fzn_contact_device_t *d,
                                        const char **why);
 
+/* PAIR A CLIENT, sec 1928: an app's key, from its prekey record, granted this node's share
+ * capability from this node's own key as a contact's device is, and so known to no other host
+ * and no member anywhere. `card` its card, as `--accept` takes one. 1 paired; -1 with `*why`
+ * for a record that is none, a member, or a key paired here already. NOT FROM INSIDE A
+ * REQUEST, as below. */
+int fzn_node_admin_pair_client(fzn_node_admin_t *admin, const uint8_t record_bytes[FZN_PREKEY_LEN_TOTAL], uint8_t *card,
+                               size_t card_cap, size_t *card_len, const char **why);
+
 /* UN-PAIR A CONTACT'S DEVICE, sec 776: one its owner revoked. The store
  * forgets the peer and the running set reloads, as `remove peer` does; a
  * member of this estate is never un-paired this way. 1 un-paired, 0 when no

@@ -16297,7 +16297,7 @@ SABOTAGES = [
 	(
 		"time-only-for-estate-and-contacts",
 		'node/relay.c',
-		"\treturn asker && (asker->member || asker->contact) ? NULL\n",
+		"\treturn asker && (asker->member || asker->contact || asker->client) ? NULL\n",
 		"\treturn asker ? NULL\n",
 		"a removed contact is still told this host's clock -- sec 762",
 	),
@@ -21788,6 +21788,41 @@ SABOTAGES = [
 		"a program in the daemon reads nothing of its node while a round waits for hosts that are gone; live_due d only -- sec 1925",
 	),
 	(
+		"clients-view-lets-go-unchosen",
+		"gui/clients_view.cpp",
+		"\tif (i < 0 || i >= m_keys.size() || !m_apps->item(i)->isSelected()) {",
+		"\tif (i < 0 || i >= m_keys.size()) {",
+		"one press lets go the first app listed, chosen or not; clients_view_test -- sec 1928",
+	),
+	(
+		"client-list-names-anything",
+		"node/client.c",
+		"\t\tif (strlen(list->calls[i].name) == len && memcmp(list->calls[i].name, name, len) == 0)\n\t\t\treturn list->calls[i].level;",
+		"\t\tif (strlen(list->calls[i].name) <= len && memcmp(list->calls[i].name, name, strlen(list->calls[i].name)) == 0)\n\t\t\treturn list->calls[i].level;",
+		"a list naming `events` lets `eventsx` be called; client_test -- sec 1928",
+	),
+	(
+		"client-list-level-unread",
+		"node/client.c",
+		"\t\t\tif (level > FZN_RULE_MANAGE)\n\t\t\t\treturn \"a level is look, use or manage\";",
+		"\t\t\tif (level > FZN_RULE_MANAGE)\n\t\t\t\tlevel = FZN_RULE_MANAGE;",
+		"a list's level of no known word is taken as manage; client_test -- sec 1928",
+	),
+	(
+		"client-call-under-its-level",
+		"node/daemon.c",
+		"\tif ((int)level < (builtin ? builtin : (int)FZN_RULE_LOOK) || (!builtin && !visitor_welcome(name, name_len))",
+		"\tif (0 || (!builtin && !visitor_welcome(name, name_len))",
+		"an app calls what its list does not name, or uses what it is named to look at; live_device e only -- sec 1928",
+	),
+	(
+		"client-unknown",
+		"node/daemon.c",
+		"\ta->client = !a->member && !a->contact && client_of(key, &list);",
+		"\ta->client = 0 && !a->member && !a->contact && client_of(key, &list);",
+		"an app let in as a client is answered nothing; live_device e only -- sec 1928",
+	),
+	(
 		"far-device-by-first-chain-only",
 		"node/contact_devices.c",
 		"\tif (err != FZN_CONTACT_DEVICE_ERR_REFUSED || !e || !e->trusted.now || ",
@@ -26415,8 +26450,8 @@ SABOTAGES = [
 	(
 		"search-group-member-passes-every-gate",
 		"node/relay.c",
-		"\treturn asker && (asker->member || asker->contact) ? NULL\n\t                                                  : \"clocks only",
-		"\treturn asker && (asker->member || asker->contact || asker->group_member) ? NULL\n\t                                                  : \"clocks only",
+		"\treturn asker && (asker->member || asker->contact || asker->client) ? NULL\n\t                                                                   : \"clocks only",
+		"\treturn asker && (asker->member || asker->contact || asker->client || asker->group_member) ? NULL\n\t                                                                   : \"clocks only",
 		"a group's member who is no contact is told this host's clock -- sec 1406 widened the search alone",
 	),
 	(

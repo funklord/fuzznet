@@ -469,7 +469,14 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  spare-use                   (typed in, a line of input: host-gone here counts\n"
 	      "                              twice for ten minutes, which settles two devices\n"
 	      "                              that each took the other out)\n"
-	      "  spare-list                  (the spares there are, and since when)\n"
+	      "  spare-list                  (the spares there are, and since when)\n",
+	      out);
+	fputs("  client-add --code PREKEY --file LIST\n"
+	      "                              (an app that uses this host and holds nothing: let\n"
+	      "                              in to call what the list beside it names, and no\n"
+	      "                              more; prints the card it takes with --accept)\n"
+	      "  client-list                 (the apps let in here, and what each may call)\n"
+	      "  client-remove --host KEY    (an app let go: it calls nothing here any more)\n"
 	      "  host-found --host KEY       (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
@@ -6162,6 +6169,51 @@ static int do_host_gone(const cli_opts_t *o) {
 	return refused ? 1 : 0;
 }
 
+/* AN APP THAT USES THIS HOST AND HOLDS NOTHING, sec 1928. */
+static int do_client_add(const cli_opts_t *o) {
+	char list[4096], card[1024];
+	size_t len;
+	FILE *f;
+	if (!o->code || !o->file) {
+		say("client-add requires --code PREKEY (the app's prekey record) and --file LIST (the list beside it)\n");
+		return 1;
+	}
+	if (!(f = fopen(o->file, "r"))) {
+		say("client-add: %s would not open: %s\n", o->file, strerror(errno));
+		return 1;
+	}
+	len = fread(list, 1, sizeof list, f);
+	fclose(f);
+	if (len == sizeof list) {
+		say("client-add: %s is longer than any list\n", o->file);
+		return 1;
+	}
+	const int rc = fzn_rpc_client_add(&g_call, o->code, list, len, card, sizeof card);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s\n", card);
+	return 0;
+}
+
+static int do_client_list(void) {
+	fzn_rpc_client_t rows[32];
+	size_t n = 0;
+	const int rc = fzn_rpc_client_list(&g_call, rows, sizeof rows / sizeof rows[0], &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < n && i < sizeof rows / sizeof rows[0]; i++)
+		printf("%s %s\n", rows[i].key, rows[i].list);
+	if (!n) printf("no app uses this host\n");
+	return 0;
+}
+
+static int do_client_remove(const cli_opts_t *o) {
+	if (!o->host || strlen(o->host) != 64) {
+		say("client-remove requires --host KEY (64 hex)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_client_remove(&g_call, o->host);
+	return rc != FZN_RPC_OK ? call_failed(rc) : 0;
+}
+
 /* A SPARE PUT AWAY, sec 1870. */
 static int do_spare_make(void) {
 	char text[FZN_RPC_SPARE_TEXT + 1], key[65];
@@ -7369,6 +7421,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "machine-apart-end") == 0) return do_machine_apart_end(o);
 	if (strcmp(cmd, "spare-make") == 0) return do_spare_make();
 	if (strcmp(cmd, "spare-list") == 0) return do_spare_list();
+	if (strcmp(cmd, "client-add") == 0) return do_client_add(o);
+	if (strcmp(cmd, "client-list") == 0) return do_client_list();
+	if (strcmp(cmd, "client-remove") == 0) return do_client_remove(o);
 	if (strcmp(cmd, "spare-use") == 0) return do_spare_use();
 	if (strcmp(cmd, "host-lost-list") == 0) return do_host_lost_list();
 	if (strcmp(cmd, "host-unrevoke") == 0) return do_host_revoke(o, 1);

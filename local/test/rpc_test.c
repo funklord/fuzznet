@@ -180,6 +180,31 @@ static void test_apart(void)
 	CHECK(fzn_rpc_apart_go(&c, &m, NULL) != FZN_RPC_OK, "it went with something lacking");
 }
 
+/* AN APP LET IN AS A CLIENT, sec 1928: its list put on one line as a request is, what is let
+ * in read back with its list's spaces, and one let go. */
+static void test_the_clients(void)
+{
+	static struct script told = { { "ok FZP1:CARD", "ok 2 " ID_A ",hydra,events:look,object:use " ID_A ",beerssh", "ok 1 " ID_A,
+		                        "ok" },
+		                      0, 4, 0, { { 0 } } };
+	static const char LIST[] = "# hydra's\nhydra\n  events:look\n  object   # the lamp\n";
+	fzn_rpc_client_t rows[4];
+	char card[64];
+	size_t n = 0;
+
+	on(&c, &told);
+	CHECK(fzn_rpc_client_add(&c, "ab12", LIST, sizeof LIST - 1u, card, sizeof card) == FZN_RPC_OK && !strcmp(card, "FZP1:CARD")
+	              && !strcmp(told.asked[0], "add client ab12 hydra events:look object:use"),
+	      "a list as a file is not one line as asked");
+	CHECK(fzn_rpc_client_list(&c, rows, 4u, &n) == FZN_RPC_OK && n == 2u && !strcmp(rows[0].key, ID_A)
+	              && !strcmp(rows[0].list, "hydra events:look object:use") && !strcmp(rows[1].list, "beerssh"),
+	      "what is let in is not read back");
+	CHECK(fzn_rpc_client_list(&c, rows, 4u, &n) != FZN_RPC_OK, "an app said with no list was read");
+	CHECK(fzn_rpc_client_remove(&c, ID_A) == FZN_RPC_OK && !strncmp(told.asked[3], "remove client " ID_A, 79u), "one let go");
+	CHECK(fzn_rpc_client_add(&c, "ab12", "Hydra x", 7u, card, sizeof card) != FZN_RPC_OK && told.at == 4u,
+	      "a list that does not read was sent");
+}
+
 static void test_the_estates_rules(void)
 {
 	struct script s = { { "ok 0 1 1 01234567,manage,everything,all,0,login:al%20ice",
@@ -3916,6 +3941,7 @@ int main(void)
 	test_a_node_that_reads_no_binary_is_asked_in_text();
 	test_the_agenda_is_read_across_pages();
 	test_apart();
+	test_the_clients();
 	test_the_estates_rules();
 	test_the_tasks_are_read();
 	test_a_mails_parts_are_read();

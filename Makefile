@@ -326,7 +326,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              net/udp.c net/ports.c net/bearer.c net/stream.c device/device.c persist/delta.c persist/cache.c node/verify_memo.c node/pressure.c record/store_held.c fault/fault.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
-             node/revoke.c node/roots.c node/trusted.c node/spare.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
+             node/revoke.c node/roots.c node/trusted.c node/spare.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
              node/journal.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
              node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/hostup.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
@@ -432,7 +432,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              net/udp.h net/ports.h net/bearer.h net/stream.h node/tcp_way.h node/schema_files.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
-             node/revoke.h node/roots.h node/trusted.h node/spare.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
+             node/revoke.h node/roots.h node/trusted.h node/spare.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
              node/journal.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/wake.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
@@ -1548,7 +1548,7 @@ endif
 GUI_SRCS := gui/trust_view.cpp gui/qr_view.cpp gui/notebook_view.cpp \
             gui/retention_view.cpp gui/governance_view.cpp gui/objects_view.cpp \
             gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp gui/location_view.cpp gui/devices_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp \
-            gui/forks_view.cpp gui/logins_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
+            gui/forks_view.cpp gui/logins_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
             gui/traffic_view.cpp gui/search_view.cpp \
             gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
             gui/call_view.cpp gui/call_bar.cpp gui/group_view.cpp \
@@ -1594,14 +1594,14 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/audio_device.h gui/file_steps.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/audio_device.h gui/file_steps.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/notebook_view_test.cpp gui/test/retention_view_test.cpp \
             gui/test/governance_view_test.cpp gui/test/objects_view_test.cpp \
             gui/test/settings_view_test.cpp gui/test/contacts_view_test.cpp gui/test/check_view_test.cpp gui/test/devices_view_test.cpp gui/test/hosts_view_test.cpp gui/test/power_view_test.cpp \
             gui/test/conversation_view_test.cpp gui/test/forks_view_test.cpp gui/test/logins_view_test.cpp \
-            gui/test/library_view_test.cpp gui/test/work_view_test.cpp gui/test/music_view_test.cpp gui/test/photo_view_test.cpp gui/test/reach_view_test.cpp gui/test/load_view_test.cpp gui/test/alarms_view_test.cpp gui/test/connect_view_test.cpp gui/test/visitors_view_test.cpp gui/test/rules_view_test.cpp gui/test/apart_view_test.cpp gui/test/estate_tree_test.cpp gui/test/agenda_view_test.cpp gui/test/tasks_view_test.cpp gui/test/people_view_test.cpp gui/test/mail_view_test.cpp gui/test/calendar_view_test.cpp gui/test/rpc_ask_test.cpp \
+            gui/test/library_view_test.cpp gui/test/work_view_test.cpp gui/test/music_view_test.cpp gui/test/photo_view_test.cpp gui/test/reach_view_test.cpp gui/test/load_view_test.cpp gui/test/alarms_view_test.cpp gui/test/connect_view_test.cpp gui/test/visitors_view_test.cpp gui/test/rules_view_test.cpp gui/test/apart_view_test.cpp gui/test/clients_view_test.cpp gui/test/estate_tree_test.cpp gui/test/agenda_view_test.cpp gui/test/tasks_view_test.cpp gui/test/people_view_test.cpp gui/test/mail_view_test.cpp gui/test/calendar_view_test.cpp gui/test/rpc_ask_test.cpp \
             gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp \
             gui/test/conversations_view_test.cpp gui/test/sticker_picker_view_test.cpp \
             gui/test/sticker_editor_view_test.cpp \
@@ -1737,6 +1737,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/visitors_view_test \
               $(BUILD_DIR)/gui/test/rules_view_test \
               $(BUILD_DIR)/gui/test/apart_view_test \
+              $(BUILD_DIR)/gui/test/clients_view_test \
               $(BUILD_DIR)/gui/test/estate_tree_test \
               $(BUILD_DIR)/gui/test/load_view_test \
               $(BUILD_DIR)/gui/test/agenda_view_test \
@@ -1854,7 +1855,7 @@ RECORD_STORE_FILE_SRCS := record/store_file.c node/mend.c node/fork_follow.c
 RECORD_STORE_FILE_HDRS := record/store_file.h node/mend.h node/fork_follow.h
 RECORD_STORE_FILE_TSRC := record/test/store_file_test.c node/test/node_journal_test.c node/test/mend_test.c \
                           node/test/fork_follow_test.c \
-                          node/test/opjournal_test.c node/test/apply_test.c node/test/trusted_test.c node/test/spare_test.c node/test/rule_test.c node/test/contact_check_test.c node/test/power_test.c node/test/way_test.c \
+                          node/test/opjournal_test.c node/test/apply_test.c node/test/trusted_test.c node/test/spare_test.c node/test/client_test.c node/test/rule_test.c node/test/contact_check_test.c node/test/power_test.c node/test/way_test.c \
                           node/test/reconcile_test.c node/test/buckets_test.c \
                           messages/test/messages_test.c node/test/messages_test.c
 
@@ -1871,6 +1872,7 @@ TEST_BINS += $(BUILD_DIR)/node/test/opjournal_test
 TEST_BINS += $(BUILD_DIR)/node/test/apply_test
 TEST_BINS += $(BUILD_DIR)/node/test/trusted_test
 TEST_BINS += $(BUILD_DIR)/node/test/spare_test
+TEST_BINS += $(BUILD_DIR)/node/test/client_test
 TEST_BINS += $(BUILD_DIR)/node/test/rule_test
 TEST_BINS += $(BUILD_DIR)/node/test/contact_check_test
 TEST_BINS += $(BUILD_DIR)/node/test/power_test
@@ -4000,7 +4002,7 @@ $(BUILD_DIR)/qr/test/qr_test: $(BUILD_DIR)/qr/test/qr_test.o $(BUILD_DIR)/qr/qr.
 # The typed client, fzn_rpc_, over a scripted node (sec 1098): its own objects
 # and what they call -- the local socket's client and reply words, the
 # attachment and sticker formats its structs carry, and location's fix.
-RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/local/estate.o \
+RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/local/estate.o $(BUILD_DIR)/node/client.o \
             $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o \
             $(BUILD_DIR)/local/call_sound.o $(BUILD_DIR)/local/deploy.o $(BUILD_DIR)/media/ulaw.o $(BUILD_DIR)/media/jitter.o \
             $(BUILD_DIR)/media/conceal.o $(BUILD_DIR)/local/rpc_describe.o \
@@ -4449,7 +4451,7 @@ $(BUILD_DIR)/gui/test/power_view_test: $(BUILD_DIR)/gui/test/power_view_test.o \
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/hosts_view_test: $(BUILD_DIR)/gui/test/hosts_view_test.o \
-                                    $(BUILD_DIR)/gui/hosts_view.o $(BUILD_DIR)/gui/apart_view.o $(BUILD_DIR)/gui/power_view.o $(BUILD_DIR)/gui/qr_view.o \
+                                    $(BUILD_DIR)/gui/hosts_view.o $(BUILD_DIR)/gui/apart_view.o $(BUILD_DIR)/gui/clients_view.o $(BUILD_DIR)/gui/power_view.o $(BUILD_DIR)/gui/qr_view.o \
                                     $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
@@ -4557,6 +4559,10 @@ $(BUILD_DIR)/gui/test/rules_view_test: $(BUILD_DIR)/gui/test/rules_view_test.o \
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/apart_view_test: $(BUILD_DIR)/gui/test/apart_view_test.o \
                                      $(BUILD_DIR)/gui/apart_view.o $(RPC_LINK_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
+$(BUILD_DIR)/gui/test/clients_view_test: $(BUILD_DIR)/gui/test/clients_view_test.o \
+                                       $(BUILD_DIR)/gui/clients_view.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/visitors_view_test: $(BUILD_DIR)/gui/test/visitors_view_test.o \
@@ -6412,6 +6418,10 @@ $(BUILD_DIR)/node/test/rule_test: $(BUILD_DIR)/node/test/rule_test.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+$(BUILD_DIR)/node/test/client_test: $(BUILD_DIR)/node/test/client_test.o $(BUILD_DIR)/node/client.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 $(BUILD_DIR)/node/test/spare_test: $(BUILD_DIR)/node/test/spare_test.o $(BUILD_DIR)/node/spare.o \
                                    $(BUILD_DIR)/constant_time/constant_time.o $(MONO_OBJS)
 	@mkdir -p $(dir $@)
@@ -6670,7 +6680,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -9246,7 +9256,7 @@ endif
 	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
 	@timeout 1110 python3 tool/live_here.py $(FUZZNETD)
 	@timeout 450 python3 tool/live_regained.py $(FUZZNETD)
-	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
+	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM) $(BUILD_DIR)/fuzznet
 	@timeout 310 python3 tool/live_objects.py $(FUZZNETD)
 	@# NAMED FILES landed where wanted, sec 1821; the faults build, so one
 	@# that cannot land is an alarm in seconds.
@@ -9787,7 +9797,7 @@ qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(TH
 	       gui/persist_view.cpp gui/notebook_view.cpp gui/retention_view.cpp \
 	       gui/governance_view.cpp gui/objects_view.cpp gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp \
 	       gui/devices_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp gui/forks_view.cpp gui/logins_view.cpp \
-	       gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
+	       gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
 	       gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
 	       gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \
 	       gui/call_bar.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/new_group_view.cpp \

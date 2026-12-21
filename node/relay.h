@@ -164,6 +164,9 @@ typedef struct fzn_node_relay_asker {
 	 * no contact (sec 1406). Only a search reads it: a group already tells
 	 * its members who each other is. */
 	int group_member;
+	/* AN APP'S KEY THIS HOST LET IN, and nobody's member or contact (sec 1928): asks the time
+	 * and calls what its list names, and nothing else. */
+	int client;
 } fzn_node_relay_asker_t;
 
 /* A FRAME RELAYED: this host relaying at all (`relay/enabled`), for its

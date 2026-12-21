@@ -882,6 +882,7 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -1054,6 +1055,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `add spare`, `list spare`, `put spare`, sec 1870. */
 	if (!n)
 		n = spare_local(origin, request, reply, reply_cap);
+	/* `add client`, `list client`, `remove client`, sec 1928. */
+	if (!n)
+		n = client_local(origin, request, reply, reply_cap);
 	/* `add rule`, `list rule`, `remove rule`, sec 1871. */
 	if (!n)
 		n = rule_local(origin, request, reply, reply_cap);
@@ -18497,6 +18501,7 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 }
 
 #include "spare.h"
+#include "client.h"
 /* ---- a spare put away, sec 1870 -------------------------------------------- */
 
 /* THE ONE IN HAND, its seed in the signer and nowhere else, until this moment. */
@@ -27788,13 +27793,36 @@ static size_t introduce_remote(const uint8_t *sender, const uint8_t *request,
 
 /* WHAT THIS HOST KNOWS OF `key`, sec 762: a member, or a standing
  * contact's host and whose, as `node/relay.h`'s judgments take it. */
+/* ---- clients, sec 1928 -------------------------------------------------- */
+
+/* `client/` and the first 28 bytes of its key in hex: as much as a setting's name of 64 holds,
+ * and no app can make a key to stand in another's place by. */
+#define CLIENT_KEY_NAMED 28u
+static void client_setting(const uint8_t key[FZN_PUBKEY_LEN], char out[sizeof(FZN_CLIENT_SETTING) + 2u * FZN_PUBKEY_LEN])
+{
+	memcpy(out, FZN_CLIENT_SETTING, sizeof(FZN_CLIENT_SETTING) - 1u);
+	hex_of(key, CLIENT_KEY_NAMED, out + sizeof(FZN_CLIENT_SETTING) - 1u);
+}
+
+/* THE LIST THIS HOST KEPT for the app `key` when a person let it in: 1 with it in `list`. One
+ * that no longer reads is no client's, and lets nothing. */
+static int client_of(const uint8_t key[FZN_PUBKEY_LEN], fzn_client_list_t *list)
+{
+	char name[sizeof(FZN_CLIENT_SETTING) + 2u * FZN_PUBKEY_LEN], text[FZN_SETTING_VALUE_MAX + 1u];
+
+	client_setting(key, name);
+	return host_text(name, text, sizeof(text)) && !fzn_client_list_read(text, strlen(text), list);
+}
+
 static void asker_of(const uint8_t key[FZN_PUBKEY_LEN], fzn_node_relay_asker_t *a)
 {
+	fzn_client_list_t list;
 	fzn_setting_rank_t rank;
 
 	memset(a, 0, sizeof(*a));
 	a->member = fzn_node_apply_rank(&node_apply, key, FZN_SCOPE_HOST, key, &rank) == 1;
 	a->contact = running_admin && fzn_node_admin_contact_of(running_admin, key, a->owner);
+	a->client = !a->member && !a->contact && client_of(key, &list);
 }
 
 /* ---- calls, sec 853 ---------------------------------------------------- */
@@ -33370,6 +33398,161 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	return 0;
 }
 
+/* A CLIENT'S CALL, sec 1928: of what its list names, at the level it names, called as for a
+ * visitor let in that far (sec 1899) -- `client:KEY` -- so fuzznet's own say what they ask and
+ * a program's is reached only where it judges visitors. Neither the estate's rules nor
+ * `remote/permit` are asked: they are about members, and the list is the person's word for
+ * this app. */
+static size_t client_call(const uint8_t *sender, const uint8_t *request, size_t len, uint8_t *reply, size_t cap)
+{
+	static char principal[sizeof("client:") + 2u * FZN_PUBKEY_LEN];
+	const size_t name_len = request[2];
+	const uint8_t *name = request + 3;
+	const fzn_daemon_procedure_t *p = procedure_of(name, name_len);
+	fzn_daemon_visiting_t about;
+	fzn_client_list_t list;
+	fzn_rule_level_t level;
+	int builtin;
+	size_t n;
+
+	level = client_of(sender, &list) ? fzn_client_list_allows(&list, name, name_len) : FZN_RULE_NOTHING;
+	builtin = builtin_level(name, name_len);
+	/* AS HIGH AS IT ASKS, a program's asking a look at the least: one the list does not name
+	 * is let nothing, and so refused whatever it is. */
+	if ((int)level < (builtin ? builtin : (int)FZN_RULE_LOOK) || (!builtin && !visitor_welcome(name, name_len))
+	    || (name_len == sizeof(FZN_AUTH_OUTSIDE_PROCEDURE) - 1u && !memcmp(name, FZN_AUTH_OUTSIDE_PROCEDURE, name_len))) {
+		say(FZN_ENTRY_INFO, "node/client", "refused %s's call of %.*s: %s", list.name[0] ? list.name : "an app", (int)name_len,
+		    (const char *)name,
+		    level == FZN_RULE_NOTHING ? "its list does not name it"
+		    : builtin                 ? "its list names it at too low a level"
+		                              : "the program that has it takes no visitors");
+		reply[2] = FZN_RRPC_DENIED;
+		return 3u;
+	}
+	memset(&about, 0, sizeof(about));
+	memcpy(principal, "client:", 7u);
+	hex_of(sender, FZN_PUBKEY_LEN, principal + 7);
+	about.principal = principal;
+	about.audience = list.name;
+	about.attributes = "";
+	about.level = (int)level;
+	about.may_read = 1;
+	about.may_change = level >= FZN_RULE_MANAGE;
+	visit_running = &about;
+	if (!p) {
+		unsigned status = FZN_RRPC_UNKNOWN;
+
+		n = call_forward(name, name_len, NULL, NULL, request + 3 + name_len, len - 3u - name_len, reply + 3,
+		                 cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX, &status);
+		visit_running = NULL;
+		reply[2] = (uint8_t)status;
+		return 3u + n;
+	}
+	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, NULL, NULL, request + 3 + name_len, len - 3u - name_len, reply + 3,
+	            cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX);
+	visit_running = NULL;
+	if (!n || n > cap - 3u) {
+		reply[2] = FZN_RRPC_FAILED;
+		return 3u;
+	}
+	reply[2] = FZN_RRPC_OK;
+	return 3u + n;
+}
+
+/* `add client PREKEY LIST`: the app whose prekey record that is, in hex, let in to call what
+ * LIST names (`node/client.h`), `ok CARD`, the card it takes with `--accept`. `list client`:
+ * `ok N KEY,NAME,CALL:LEVEL,...` for each. `remove client KEY`: it is un-paired and its list
+ * let go, `ok`. The node's own user's, as letting a device in is. */
+static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static uint8_t card[FZN_PROVISION_MAX_LEN];
+	static char text[FZN_PROVISION_TEXT_MAX_LEN];
+	char hex[2u * FZN_PUBKEY_LEN + 1u], name[sizeof(FZN_CLIENT_SETTING) + 2u * FZN_PUBKEY_LEN], kept[FZN_SETTING_VALUE_MAX + 1u],
+	        word[2u * FZN_PREKEY_LEN_TOTAL + 1u];
+	uint8_t record[FZN_PREKEY_LEN_TOTAL], key[FZN_PUBKEY_LEN];
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, i, out, card_len = 0, count = 0;
+	fzn_client_list_t list;
+	fzn_prekey_record_t opened;
+	const char *why = NULL;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "client", 6u) != 0)
+		return 0;
+	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied which apps use this host is its own user's to say\n");
+	if (!running_admin || !running_admin->state || !contact_id)
+		return (size_t)snprintf(reply, cap, "error this node serves nobody\n");
+	if (request->parsed == FZN_VERB_LIST) {
+		const fzn_node_state_t *st = running_admin->state;
+
+		if (left)
+			return (size_t)snprintf(reply, cap, "malformed list client\n");
+		for (i = 0; i < st->peer_count; i++)
+			count += fzn_node_peer_contact(&st->config, &st->peers[i]) && client_of(st->peers[i].sender, &list);
+		out = (size_t)snprintf(reply, cap, "ok %zu", count);
+		for (i = 0; i < st->peer_count && out < cap; i++) {
+			size_t j;
+
+			if (!fzn_node_peer_contact(&st->config, &st->peers[i]) || !client_of(st->peers[i].sender, &list)
+			    || !fzn_client_list_write(&list, kept, sizeof(kept)))
+				continue;
+			for (j = 0; kept[j]; j++)
+				if (kept[j] == ' ')
+					kept[j] = ',';
+			hex_of(st->peers[i].sender, FZN_PUBKEY_LEN, hex);
+			out += (size_t)snprintf(reply + out, cap - out, " %s,%s", hex, kept);
+		}
+		return out < cap ? out + (size_t)snprintf(reply + out, cap - out, "\n") : (size_t)snprintf(reply, cap, "error too many apps to say\n");
+	}
+	if (!next_word(&at, &left, &w, &n) || n >= sizeof(word))
+		return (size_t)snprintf(reply, cap, request->parsed == FZN_VERB_ADD ? "malformed add client PREKEY LIST\n"
+		                                                                     : "malformed remove client KEY\n");
+	memcpy(word, w, n);
+	word[n] = '\0';
+	if (request->parsed == FZN_VERB_REMOVE) {
+		int r;
+
+		if (left || !hex_pubkey(word, key))
+			return (size_t)snprintf(reply, cap, "malformed remove client KEY\n");
+		hex_of(key, FZN_PUBKEY_LEN, hex);
+		if (!client_of(key, &list))
+			return (size_t)snprintf(reply, cap, "error no app of that key uses this host\n");
+		r = fzn_node_admin_unpair_contact_device(running_admin, key);
+		client_setting(key, name);
+		(void)fzn_node_settings_write_now(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)name, strlen(name), 0,
+		                                  NULL, 0u);
+		say(FZN_ENTRY_NOTE, "node/client", "the app %s, %.8s, let go: it calls nothing here any more%s", list.name, hex,
+		    r < 0 ? ", and its pairing would not go" : "");
+		return (size_t)snprintf(reply, cap, r < 0 ? "error its list is gone, and its pairing would not go\n" : "ok\n");
+	}
+	if (!hex_bytes(word, record, sizeof(record)) || fzn_prekey_open(record, sizeof(record), &opened) != FZN_PREKEY_OK)
+		return (size_t)snprintf(reply, cap, "malformed add client PREKEY LIST: PREKEY is an app's prekey record, %u hex characters\n",
+		                        (unsigned)(2u * FZN_PREKEY_LEN_TOTAL));
+	why = fzn_client_list_read((const char *)at, left, &list);
+	if (!why && !fzn_client_list_write(&list, kept, sizeof(kept)))
+		why = "the list is too long for a host to keep";
+	if (why)
+		return (size_t)snprintf(reply, cap, "malformed add client PREKEY LIST: %s\n", why);
+	if (fzn_node_admin_pair_client(running_admin, record, card, sizeof(card), &card_len, &why) <= 0)
+		return (size_t)snprintf(reply, cap, "error %s\n", why ? why : "it would not pair");
+	/* THE LIST AT ONCE, so the app's first call finds it; and the pairing undone where it is
+	 * not kept, as an app that may call nothing is not to be paired. */
+	client_setting(opened.host, name);
+	if (fzn_node_settings_write_now(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)name, strlen(name), 1,
+	                                (const uint8_t *)kept, strlen(kept))
+	    != FZN_NODE_SETTINGS_OK) {
+		(void)fzn_node_admin_unpair_contact_device(running_admin, opened.host);
+		return (size_t)snprintf(reply, cap, "error its list would not be kept, so it was not let in\n");
+	}
+	if (fzn_provision_text(card, card_len, text, sizeof(text)) != FZN_PROVISION_OK)
+		return (size_t)snprintf(reply, cap, "error it is let in, and its card would not be written: remove it and add it again\n");
+	hex_of(opened.host, FZN_PUBKEY_LEN, hex);
+	say(FZN_ENTRY_NOTE, "node/client", "the app %s, %.8s, let in to call %zu procedure(s) here: %s", list.name, hex, list.count, kept);
+	return (size_t)snprintf(reply, cap, "ok %s\n", text);
+}
+
 /* A CALL FROM ANOTHER HOST: an estate member's alone, and one a rule lets in, answered
  * by the procedure of that name, its bytes carried and read by nothing here. The
  * answer is the type, a status and the procedure's bytes. */
@@ -33390,7 +33573,7 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 	reply[1] = FZN_SUBCMD_RRPC_RESULT;
 	name_len = request[2];
 	asker_of(sender, &asker);
-	if (!asker.member) {
+	if (!asker.member && !asker.client) {
 		reply[2] = FZN_RRPC_DENIED;
 		return 3u;
 	}
@@ -33398,6 +33581,8 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 		reply[2] = FZN_RRPC_UNKNOWN;
 		return 3u;
 	}
+	if (asker.client)
+		return client_call(sender, request, len, reply, cap);
 	/* THE OUTSIDE AUTHORITY is this node's alone to ask (sec 1737): a
 	 * member asks `auth`, which decides first whose login it is. */
 	if (name_len == sizeof(FZN_AUTH_OUTSIDE_PROCEDURE) - 1u
@@ -36936,6 +37121,16 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 		if (++answered > TIME_ANSWERS_A_SECOND)
 			return 0;
 		return fzn_node_time_answer(request, request_len, wall_ms(), reply, reply_cap);
+	}
+	/* AN APP LET IN HERE, sec 1928: its calls and the time, and nothing else -- whatever a
+	 * handler below would make of a peer of the share capability that is nobody's contact. */
+	{
+		fzn_node_relay_asker_t asker;
+
+		asker_of(sender, &asker);
+		if (asker.client && !(request_len >= 3u && request[0] == FZN_CMD_RRPC
+		                      && (request[1] == FZN_SUBCMD_RRPC_ASK || request[1] == FZN_SUBCMD_RRPC_ASK_AS)))
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "an app is answered the calls its list names and no more");
 	}
 	/* A SEARCH ASKED BY ANOTHER HOST OF THIS ESTATE, sec 1287 step 2: its
 	 * stores run as this user's, whose they all are. OR BY A CONTACT'S
