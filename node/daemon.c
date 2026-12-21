@@ -41161,6 +41161,7 @@ static struct ssh_way {
 	pid_t pid;
 	uint16_t local;
 	uint64_t began_ms, seen_ms;
+	int worked; /* the host answered by it since it began */
 } ssh_ways[SSH_WAYS_MAX];
 static size_t n_ssh_ways;
 
@@ -41281,7 +41282,7 @@ static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTING
 	}
 	w->seen_ms = mono_ms();
 	if (w->pid > 0 && waitpid(w->pid, &st, WNOHANG) != 0) {
-		say(FZN_ENTRY_WARNING, "node/ssh", "the ssh bridge to %02x%02x%02x%02x ended by itself; started again", host[0], host[1],
+		say(FZN_ENTRY_WARNING, "node/ssh", "the ssh bridge to %02x%02x%02x%02x ended by itself", host[0], host[1],
 		    host[2], host[3]);
 		w->pid = 0;
 	}
@@ -41339,6 +41340,7 @@ static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTING
 			return 0;
 		}
 		w->pid = pid;
+		w->worked = 0;
 		if (!at_exit && atexit(ssh_stop_all) == 0)
 			at_exit = 1;
 		say(FZN_ENTRY_NOTE, "node/ssh", "reaching %02x%02x%02x%02x over ssh to %s%s%s, by a bridge listening on 127.0.0.1:%u, pid %ld",
@@ -41353,17 +41355,39 @@ static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTING
 }
 
 /* A BRIDGE WHOSE SETTING WENT, or that no round asked of in ten minutes, is ended. */
+static void way_turned(const uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES]);
+
 static void ssh_tend(void)
 {
 	static uint64_t next_ms;
-	size_t i;
+	size_t i, k;
 
 	if (mono_ms() < next_ms)
 		return;
 	next_ms = mono_ms() + 5000u;
-	for (i = 0; i < n_ssh_ways; i++)
-		if (ssh_ways[i].pid > 0 && mono_ms() - ssh_ways[i].seen_ms > 600000u)
-			ssh_stop(&ssh_ways[i], "nothing asked of it in ten minutes");
+	for (i = 0; i < n_ssh_ways; i++) {
+		struct ssh_way *const w = &ssh_ways[i];
+
+		if (w->pid > 0 && mono_ms() - w->seen_ms > 600000u) {
+			ssh_stop(w, "nothing asked of it in ten minutes");
+			w->worked = 0;
+			continue;
+		}
+		for (k = 0; k < n_silent && !w->worked; k++)
+			w->worked = silent[k].port == (long)w->local && strcmp(silent[k].host, "127.0.0.1") == 0 && silent[k].heard;
+		/* A LINK THAT WORKED AND WENT is made again now, sec 1919, and not at the next
+		 * round. One that never answered waits for a round as ever: it may be a login the
+		 * far host refuses, and asking every few seconds has some hosts bar whoever asks. */
+		if (w->worked && (w->pid <= 0 || waitpid(w->pid, NULL, WNOHANG) != 0)
+		    && mono_ms() - w->began_ms >= 10000u) {
+			if (w->pid > 0)
+				say(FZN_ENTRY_WARNING, "node/ssh", "the ssh bridge to %02x%02x%02x%02x, which it answered by, ended by itself",
+				    w->prefix[0], w->prefix[1], w->prefix[2], w->prefix[3]);
+			w->pid = 0;
+			w->worked = 0;
+			way_turned(w->prefix);
+		}
+	}
 }
 
 /* ---- TCP, where UDP is let nowhere, sec 1898 ---------------------------------------
@@ -41741,9 +41765,7 @@ static void way_said(const fzn_request_t *request)
 {
 	static const char *const SAID[] = { "setting host " FZN_NODE_SETTINGS_VIA_PREFIX, "setting host " SSH_PREFIX };
 	uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES];
-	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
-	uint16_t port = 0;
-	size_t i, k, at, base;
+	size_t i, k;
 
 	for (k = 0; k < 2u; k++)
 		if (request->arg_len >= strlen(SAID[k]) + 2u * sizeof(about) && !memcmp(request->arg, SAID[k], strlen(SAID[k])))
@@ -41758,16 +41780,26 @@ static void way_said(const fzn_request_t *request)
 			return;
 		about[i] = (uint8_t)(hi << 4 | lo);
 	}
+	way_turned(about);
+}
+
+/* THE WAY TO `about` LOOKED AT AGAIN, and it is asked there from now. */
+static void way_turned(const uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES])
+{
+	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t port = 0;
+	size_t i, at, base;
+
 	object_round_due = 1;
 	for (i = 0; i < sizeof(call_memory) / sizeof(call_memory[0]); i++)
-		if (!memcmp(call_memory[i].host, about, sizeof(about)))
+		if (!memcmp(call_memory[i].host, about, FZN_NODE_SETTINGS_VIA_BYTES))
 			call_memory[i].away = 0;
 	base = loop_pulls && loop_npulls && *loop_npulls >= n_sibling_targets ? *loop_npulls - n_sibling_targets : 0u;
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
 		struct pull_target *const pt = &loop_pulls[i];
 		fzn_udp_addr_t node;
 
-		if (pt->gone || memcmp(pt->pairing.node, about, sizeof(about)) != 0)
+		if (pt->gone || memcmp(pt->pairing.node, about, FZN_NODE_SETTINGS_VIA_BYTES) != 0)
 			continue;
 		if (i < base) {
 			base_target_way(pt, &base_ways[i]);

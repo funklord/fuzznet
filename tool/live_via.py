@@ -11,6 +11,7 @@
     c  the bridge gone, A's calls to B are not answered: they went that way and no other
     d  sec 1893: A told by its own net/ssh/ to reach B over ssh runs the bridge itself, ssh
        here a script that runs the far command as it is, and reaches B by it
+    d2 sec 1919: that link gone, another is made in seconds, not at the next round
     e  that setting removed, A ends the bridge
 
 BOUNDED FROM INSIDE: one deadline; each daemon and the bridge gone with this script.
@@ -18,6 +19,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -182,6 +184,16 @@ def main(argv):
 
 			until("d: A does not reach B by the bridge it runs", lambda: reaches() and over_ssh(), 90.0)
 			print("livecheck: d: A, told by net/ssh/, runs the bridge and reaches B by it")
+			# d2: A LINK THAT WORKED AND WENT, a lid shut or a network changed, is made again in
+			# seconds (sec 1919) and not at A's next round, which may be a minute away.
+			was = re.findall(r"over ssh to hostb, by a bridge .* pid (\d+)", started["a"].log())[-1]
+			time.sleep(12.0)
+			os.kill(int(was), signal.SIGTERM)
+			began = time.monotonic()
+			until("d2: the link gone, A did not make another in 25 s",
+			      lambda: re.findall(r"over ssh to hostb, by a bridge .* pid (\d+)", started["a"].log())[-1] != was, 25.0)
+			until("d2: the link made again, A does not reach B", reaches, 30.0)
+			print("livecheck: d2: the ssh link gone, it is made again in %.1f s" % (time.monotonic() - began))
 			said("a", "remove setting host net/ssh/" + b[:32])
 			until("e: the bridge outlived its setting", lambda: "its setting is gone" in started["a"].log(), 90.0)
 			print("livecheck: e: the setting gone, so is the bridge")

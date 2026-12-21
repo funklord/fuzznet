@@ -21725,6 +21725,13 @@ SABOTAGES = [
 		"what a phone wrote waits at the server up to a minute for the laptop; live_between b only -- sec 1918",
 	),
 	(
+		"ssh-link-left-down",
+		"node/daemon.c",
+		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",
+		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n",
+		"a host reached over ssh is out of reach until a round once the link drops; live_via d2 only -- sec 1919",
+	),
+	(
 		"moved-unprobed",
 		"node/daemon.c",
 		"\t\t\tif (lan_probe(&why, probed, sizeof(probed)))\n",

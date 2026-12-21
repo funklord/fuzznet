@@ -94988,3 +94988,21 @@ one two devices of its owner meet at.
 several servers each offers the same news on; what is held already costs one short question.
 
 **Tests:** `tool/live_between.py`, `node/test/reach_test` (`test_onward`). Sabotage: two entries.
+
+## 1919. An ssh link that worked and went is made again in seconds, 2026-12-21 {#ssh-again}
+
+Status:  settled 2026-12-21
+Decides: ssh-again
+
+A host reached over ssh (sec 1893) is out of reach once the link ends, a lid shut or a network
+changed. The log said "started again" at that moment, and it was not: another bridge was made
+when something next asked for the way, at a port of its own, and the host went on being asked at
+the old one until a round read the way again.
+
+- **A bridge its host answered by, that ends, is replaced within some five seconds**, no sooner
+  than ten after it began, and the host is asked at the new one from then.
+- **One its host never answered by waits for a round, as before**: it may be a login the far host
+  refuses, and some bar whoever tries every few seconds.
+
+**Tests:** `tool/live_via.py` d2: the bridge ended, the host reached again in 0.5 s; without this
+not within 30. Sabotage: one entry, caught by it only.
