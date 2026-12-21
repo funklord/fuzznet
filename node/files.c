@@ -1000,9 +1000,11 @@ fzn_node_files_err_t fzn_node_files_want(fzn_node_files_t *files,
 	 * (`fzn_node_files_fetch` refuses it once that leaf is here). */
 	if (read_length(len_path, &before) && before == length)
 		return FZN_NODE_FILES_OK;
+#ifdef FZN_NODE_FILES_WANTED_MOST
 	/* FULL, said as full, sec 846: it read as "malformed" to the user. */
-	if (fzn_node_files_wanted(files, NULL, NULL, 0) >= FZN_NODE_FILES_WANTS_MAX)
+	if (fzn_node_files_wanted(files, NULL, NULL, 0) >= FZN_NODE_FILES_WANTED_MOST)
 		return FZN_NODE_FILES_ERR_FULL;
+#endif
 	return write_length(files, root, length) ? FZN_NODE_FILES_OK : FZN_NODE_FILES_ERR_STORE;
 }
 

@@ -35,8 +35,9 @@
 #define FZN_REACH_HELLO_S 300u
 #define FZN_REACH_INTRODUCED_S 600u
 #define FZN_REACH_SESSION_S 300u
-/* A WAY IS LIVE that was heard this lately: hosts say hello every 20 s. */
-#define FZN_REACH_LIVE_S 30u
+/* A WAY IS LIVE that was heard this lately: hosts say hello every 20 s, and one hello lost is
+ * no way lost. */
+#define FZN_REACH_LIVE_S 50u
 
 typedef enum fzn_reach_source {
 	FZN_REACH_ADVERTISED = 1,
@@ -80,7 +81,7 @@ void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_rea
 int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
                    fzn_reach_pair_t *out);
 
-/* THE PAIR TO USE for `host`, asked at `using` until now (NULL for nowhere), whose last ask
+/* THE PAIR TO USE for `host`, asked at `asked_at` until now (NULL for nowhere), whose last ask
  * there went unanswered where `failed`, sec 1916: `fzn_reach_best`'s, but
  *
  *     answered   the way in use while it is live, as long as it was heard since the other
@@ -91,8 +92,8 @@ int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uin
  *                nobody answered; and an introduced way is not left for a hello older than
  *                it, as two that both fail would be changed for each other at every round
  *
- * `using` is compared by its bytes. 1, or 0 when none is held. */
-int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *using,
+ * `asked_at` is compared by its bytes. 1, or 0 when none is held. */
+int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at,
                    int failed, uint64_t now, fzn_reach_pair_t *out);
 
 /* EVERY WAY STILL HELD for `host` at `now`, each remote once, into `out`, at

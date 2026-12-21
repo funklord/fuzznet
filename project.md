@@ -94909,10 +94909,10 @@ the newest hello (sec 1036): measured in namespaces, three hosts each turned to 
 way at nearly every hello, 20 to 40 s apart, without end. Each turn counts the misses from none
 again, so a way that serves badly was never found to.
 
-- **The way in use is kept while it is live**: heard in the last 30 s, and heard since the other
-  began. A way that began since is a host that moved, and is turned to at once, as before (sec
-  1907). A way unheard for 30 s and heard again counts as begun again, so moving away and back is
-  followed at once as well; back within half a minute, it is when the way between goes unheard or
+- **The way in use is kept while it is live**: heard in the last 50 s, two hellos and some, so that
+  one lost leaves nothing; and heard since the other began. A way that began since is a host that moved, and is turned to at once, as before (sec
+  1907). A way unheard for 50 s and heard again counts as begun again, so moving away and back is
+  followed at once as well; back within a minute, it is when the way between goes unheard or
   unanswered.
 - **A way whose last ask went unanswered is left** for another live one, and where there is none,
   for an introduction newer than the hello: a hello heard before a host moved outranked, for up
@@ -95058,3 +95058,27 @@ made, while its keys are given out; after each run's first none over 3.8 s.
 
 **Tests:** `tool/live_between.py` c and `tool/live_home.py` f, each of which met it in some runs
 and not in others. Sabotage: one entry, caught in some runs.
+
+## 1922. A busy host refuses nobody for want of a moment, 2026-12-21 {#busy-host}
+
+Status:  settled 2026-12-21
+Decides: busy-host
+
+Four faults the gate of 366401e3 met on a machine at load, three of them there before it: run
+twelve at a time, `live_files_many` failed three in twelve at 922cc9ee and four in twelve after.
+
+- **A client is served fifteen times a pass at most.** Every connection the listener held was
+  answered before the loop went on, and a client that asks again as it is answered is always
+  holding one: other hosts waited, and a table is made larger between passes only, so the 65th
+  re-key and the 257th revocation from one quick client were refused as "a table is full". The
+  smallest is grown with sixteen places left.
+- **As many files may be wanted as are asked for.** The 65th was refused (sec 846), so of seventy
+  pictures sent at once a busy host lost those asked for before the first had come. The fetch and
+  the listings were made for any number since (sec 965). A `small` build keeps the bound.
+- **A call that is not answered says so within what its client waits.** A host asked with the
+  caller's claim and then without it had 3 s for each, and a client gives up after 5: calling a
+  host that had just joined and just gone ended in nothing at all. The second has 1.5.
+- **The headers read as C++ again**: a parameter named `using` in `node/reach.h` was sec 1916's.
+
+**Tests:** `node/test/files_test`, `tool/live_files_many.py`, `tool/live_faults.py` h and i,
+`tool/live_together.py`; `make installcheck`. Sabotage: two entries.

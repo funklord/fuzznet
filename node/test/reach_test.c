@@ -173,15 +173,17 @@ static void test_in_use(void)
 	CHECK(picks_now(&r, b, &vpn, 1, 201u) == 1, "a way that failed was kept beside a live one");
 	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &lan, FZN_REACH_HELLO, 220u);
 	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &lan, FZN_REACH_HELLO, 240u);
-	CHECK(picks_now(&r, b, &vpn, 0, 240u) == 1, "a way no longer heard was kept beside one that is");
-	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &told, FZN_REACH_INTRODUCED, 300u);
-	CHECK(picks_now(&r, b, &lan, 0, 300u) == 1, "an introduction was taken over a hello that serves");
-	CHECK(picks_now(&r, b, &lan, 1, 300u) == 3, "a hello that led nowhere was kept over a newer introduction");
-	CHECK(picks_now(&r, b, &told, 0, 301u) == 3, "an introduced way was left for the older hello that failed");
-	CHECK(picks_now(&r, b, &told, 1, 301u) == 3, "an introduced way that failed was left for the hello that failed before it");
-	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &vpn, FZN_REACH_HELLO, 310u);
-	CHECK(picks_now(&r, b, &told, 1, 310u) == 2, "a hello since the introduction that failed was not taken");
-	CHECK(picks_now(&r, b, &told, 0, 310u) == 2, "a hello since the introduction was not taken");
+	CHECK(picks_now(&r, b, &vpn, 0, 240u) == 2, "one hello lost, and the way in use was left");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &lan, FZN_REACH_HELLO, 260u);
+	CHECK(picks_now(&r, b, &vpn, 0, 260u) == 1, "a way no longer heard was kept beside one that is");
+	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &told, FZN_REACH_INTRODUCED, 330u);
+	CHECK(picks_now(&r, b, &lan, 0, 330u) == 1, "an introduction was taken over a hello that serves");
+	CHECK(picks_now(&r, b, &lan, 1, 330u) == 3, "a hello that led nowhere was kept over a newer introduction");
+	CHECK(picks_now(&r, b, &told, 0, 331u) == 3, "an introduced way was left for the older hello that failed");
+	CHECK(picks_now(&r, b, &told, 1, 331u) == 3, "an introduced way that failed was left for the hello that failed before it");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &vpn, FZN_REACH_HELLO, 340u);
+	CHECK(picks_now(&r, b, &told, 1, 340u) == 2, "a hello since the introduction that failed was not taken");
+	CHECK(picks_now(&r, b, &told, 0, 340u) == 2, "a hello since the introduction was not taken");
 }
 
 /* WHAT CAME HERE GOES ON, sec 1918, only to whom its giver may not reach. */

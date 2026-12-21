@@ -69,7 +69,9 @@
 #define FZN_NODE_FILES_REPLY_MAX                                                               \
 	((size_t)FZN_MSG_DATA_OFF_PROOF + ((size_t)FZN_MSG_MAX_PROOF * FZN_BLOB_HASH_LEN)      \
 	 + ((size_t)FZN_NODE_FILES_SPAN * (4u + FZN_BLOB_SEALED_MAX)))
-/* Files a node fetches at once. */
+/* Files wanted and not here yet that one listing tells of. HOW MANY MAY BE WANTED is
+ * not bounded, sec 1922, but by a `small` build (sec 922), which may set
+ * FZN_NODE_FILES_WANTED_MOST. */
 #define FZN_NODE_FILES_WANTS_MAX 64u
 
 typedef enum fzn_node_files_err {

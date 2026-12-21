@@ -7037,11 +7037,18 @@ SABOTAGES = [
 		"another user on this machine lists, builds and forgets this user's sticker packs -- sec 845",
 	),
 	(
+		"local-client-without-end",
+		"node/serve.c",
+		"\twhile (served++ < LOCAL_A_PASS && !state->hold_accepts",
+		"\twhile (!state->hold_accepts",
+		"one quick client holds the loop, and its 65th re-key is refused as a table is full; live_faults h and i on a fast machine -- sec 1922",
+	),
+	(
 		"files-wants-bound",
 		"node/files.c",
-		"\tif (fzn_node_files_wanted(files, NULL, NULL, 0) >= FZN_NODE_FILES_WANTS_MAX)\n",
-		"\tif (fzn_node_files_wanted(files, NULL, NULL, 0) > FZN_NODE_FILES_WANTS_MAX)\n",
-		"a want past the bound is taken, and the fetch's table of wants is read short of it -- sec 846",
+		"#ifdef FZN_NODE_FILES_WANTED_MOST\n",
+		"#ifndef FZN_NODE_FILES_WANTED_MOST\n#define FZN_NODE_FILES_WANTED_MOST 64u\n#endif\n#ifdef FZN_NODE_FILES_WANTED_MOST\n",
+		"the 65th file wanted at once is refused, and some of a person's pictures never come; caught by files_test -- secs 846, 1922",
 	),
 	(
 		"local-denied-judged",

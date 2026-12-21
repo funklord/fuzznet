@@ -98,7 +98,7 @@ int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uin
 	return 1;
 }
 
-int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *using,
+int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at,
                    int failed, uint64_t now, fzn_reach_pair_t *out)
 {
 	const fzn_reach_pair_t *in_use = NULL, *other = NULL, *told = NULL, *pick = NULL;
@@ -109,14 +109,14 @@ int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], con
 		return 0;
 	if (out)
 		*out = best;
-	if (!using)
+	if (!asked_at)
 		return 1;
 	for (i = 0; i < r->cap; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0)
 			continue;
-		if (same_remote(&p->remote, using)) {
+		if (same_remote(&p->remote, asked_at)) {
 			if (!in_use || p->source > in_use->source)
 				in_use = p;
 		} else if (p->source == FZN_REACH_HELLO) {

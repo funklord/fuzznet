@@ -185,16 +185,22 @@ static void waiting_step(fzn_node_state_t *state, size_t i, int in_wait)
 	}
 }
 
-/* EVERY CONNECTION THE LISTENER HOLDS, not one a pass: a pass polls everything
- * open, so one at a time is that cost for each of thousands. */
+/* SEVERAL OF THE CONNECTIONS THE LISTENER HOLDS, not one a pass: a pass polls everything
+ * open, so one at a time is that cost for each of thousands. AND NOT AS MANY AS COME, sec
+ * 1922: a client that asks again as soon as it is answered was served without end, and the
+ * pass that sees to everything else -- other hosts, a table that must grow before it is
+ * full -- waited for it. Fewer than the smallest table has left when it is next grown, 16
+ * of 64; the listener is readable still, so the next pass begins at once. */
+#define LOCAL_A_PASS 15u
 static void serve_ready_local(fzn_node_state_t *state, int in_wait)
 {
 	int cfd, flags = fcntl(state->listen_fd, F_GETFL);
+	unsigned served = 0;
 	fzn_peer_t peer;
 
 	if (flags >= 0 && !(flags & O_NONBLOCK))
 		(void)fcntl(state->listen_fd, F_SETFL, flags | O_NONBLOCK);
-	while (!state->hold_accepts && fzn_socket_accept(state->listen_fd, &cfd, &peer) == FZN_SOCKET_OK) {
+	while (served++ < LOCAL_A_PASS && !state->hold_accepts && fzn_socket_accept(state->listen_fd, &cfd, &peer) == FZN_SOCKET_OK) {
 		if (state->n_waiting == state->waiting_cap) {
 			size_t cap = state->waiting_cap ? state->waiting_cap * 2u : 16u;
 			struct fzn_node_waiting *more = realloc(state->waiting, cap * sizeof(*more));

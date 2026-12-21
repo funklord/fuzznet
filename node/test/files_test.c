@@ -798,9 +798,14 @@ static void test_a_short_file_halves_what_was_asked(const fzn_node_files_t *A,
 	CHECK(entries(dir_s) == 0u && rmdir(dir_s) == 0, "the short fetch's store did not empty");
 }
 
-/* THE WANTS AT THEIR BOUND, sec 846: 64 files wanted, the 65th refused as
- * full -- "malformed" before -- and one wanted again at the bound taken. */
-static void test_the_wants_hold_at_their_bound(void)
+/* AS MANY WANTED AS ASKED FOR, sec 1922: the 65th was refused, and 70 pictures sent at once
+ * lost some on a busy host. In a `small` build the bound stands, and says so (sec 846). */
+#ifdef FZN_NODE_FILES_WANTED_MOST
+#define WANTED_HERE FZN_NODE_FILES_WANTED_MOST
+#else
+#define WANTED_HERE (3u * FZN_NODE_FILES_WANTS_MAX)
+#endif
+static void test_as_many_wanted_as_asked_for(void)
 {
 	static fzn_node_files_t W;
 	uint8_t root[FZN_BLOB_HASH_LEN];
@@ -811,22 +816,24 @@ static void test_the_wants_hold_at_their_bound(void)
 	(void)snprintf(dir_w, sizeof(dir_w), "%s/wants", top);
 	CHECK(fzn_node_files_init(&W, dir_w, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK,
 	      "fixture: a store for wants");
-	for (k = 0; k < FZN_NODE_FILES_WANTS_MAX && err == FZN_NODE_FILES_OK; k++) {
+	for (k = 0; k < WANTED_HERE && err == FZN_NODE_FILES_OK; k++) {
 		memset(root, 0x7a, sizeof(root));
 		root[0] = (uint8_t)k;
 		err = fzn_node_files_want(&W, root, 5000u);
 	}
 	CHECK(err == FZN_NODE_FILES_OK && fzn_node_files_wanted(&W, NULL, NULL, 0)
-	                                          == FZN_NODE_FILES_WANTS_MAX,
-	      "a want inside the bound was refused");
+	                                          == WANTED_HERE,
+	      "a file wanted beside many others was refused");
+#ifdef FZN_NODE_FILES_WANTED_MOST
 	memset(root, 0x7b, sizeof(root));
 	CHECK(fzn_node_files_want(&W, root, 5000u) == FZN_NODE_FILES_ERR_FULL,
 	      "a want past the bound was taken, or refused as something else");
+#endif
 	memset(root, 0x7a, sizeof(root));
 	root[0] = 0u;
 	CHECK(fzn_node_files_want(&W, root, 5000u) == FZN_NODE_FILES_OK,
 	      "a file wanted again at the bound was refused");
-	for (k = 0; k < FZN_NODE_FILES_WANTS_MAX; k++) {
+	for (k = 0; k < WANTED_HERE; k++) {
 		memset(root, 0x7a, sizeof(root));
 		root[0] = (uint8_t)k;
 		(void)fzn_node_files_remove(&W, root);
@@ -2093,7 +2100,7 @@ int main(void)
 		test_a_key_from_the_content(&F);
 		test_a_pack_file_is_kept_by_its_bytes(&F);
 #endif
-		test_the_wants_hold_at_their_bound();
+		test_as_many_wanted_as_asked_for();
 		(void)fzn_node_files_remove(&F, stepped.root);
 	}
 	/* AND OF A SHORT ONE, 30 leaves, as live_groups' phase f sends. */
