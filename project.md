@@ -94875,3 +94875,25 @@ fuzznet; `node/test/reach_test` (every way held, each once); `tool/live_via.py` 
 `tool/live_home.py` unchanged. Sabotage: the existing entries moved to the new code. No test
 here moves every host at once, so only netcfgd's catches these; a live script that renumbers
 three hosts in namespaces, as theirs does, is the gap.
+
+## 1915. A host that finds itself on another network probes the LAN, 2026-12-21 {#moved-probe}
+
+Status:  settled 2026-12-21
+Decides: moved-probe
+
+Sec 1914 left a gap: nothing here moved every host at once, and with no help from outside --
+netcfgd's test points its operator at the new addresses beforehand -- hosts renumbered together
+never found each other: each said its hellos where the others had been. A home's router taking
+another subnet does exactly that to every machine behind it.
+
+- **A host that sees its own address change sends LAN probes at once** (sec 624), as `fetch lan`
+  does, to every port its siblings and contacts' hosts advertise. An answer is a hello from where
+  the other host is now, which turns the way to it there and then (sec 1907). Not where
+  `net/discovery` is `off`, which sends nothing anywhere.
+- **`tool/live_together.py`**: three hosts of one estate in network namespaces, renumbered within
+  a few milliseconds of each other, each saying where it is now; then away for half a minute and
+  back. Every host must reach both others within 90 s: 14 s and 4 s measured. Without the probe
+  none reaches any after 90 s (a daemon with it taken out, the control run).
+
+**Tests:** `tool/live_together.py`, in `make livecheck` with TMPDIR=/dev/shm. Sabotage: one
+entry, caught by it only.

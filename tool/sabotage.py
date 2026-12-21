@@ -21676,6 +21676,13 @@ SABOTAGES = [
 		"the host one joined by is asked where it always was once its way's setting is gone; live_via only -- sec 1906",
 	),
 	(
+		"moved-unprobed",
+		"node/daemon.c",
+		"\t\t\tif (lan_probe(&why, probed, sizeof(probed)))\n",
+		"\t\t\tif (0 && lan_probe(&why, probed, sizeof(probed)))\n",
+		"hosts that all moved at once never find each other again; live_together only -- sec 1915",
+	),
+	(
 		"home-first-address-for-good",
 		"node/daemon.c",
 		"\t         && heard_way(pt->pairing.node, host, &port))\n\t\thow = 2;\n",

@@ -37111,9 +37111,20 @@ static void own_way_tend(void)
 		say(FZN_ENTRY_INFO, "node/peer", "this host speaks from %s now, and not %s", now_at[0] ? now_at : "nowhere",
 		    was[0] ? was : "nowhere");
 		if (now_at[0]) {
+			const char *why = NULL;
+			char probed[FZN_UDP_HOST_MAX];
+
 			hello_due = 1;
 			news_round_due = 1;
 			relayed_forgotten();
+			/* AND THE LAN PROBED, sec 1914: where every host moved at once -- a home's
+			 * router renumbering it, netcfgd's change on three -- each hello goes where
+			 * the others were, and nobody heard of anybody again. A probe answered is
+			 * a hello from where one is now. Not where net/discovery is off. */
+			if (lan_probe(&why, probed, sizeof(probed)))
+				lan_probed_at = wall_clock();
+			else
+				say(FZN_ENTRY_DEBUG, "net/lan", "no LAN probe on moving: %s", why ? why : "none sent");
 		}
 	}
 	looked = 1;
