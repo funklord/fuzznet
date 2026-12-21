@@ -21774,6 +21774,13 @@ SABOTAGES = [
 		"a program's tick comes seconds after the time it named, a round waiting for hosts that are gone; live_due b only -- sec 1923",
 	),
 	(
+		"alarm-kept-at-the-server",
+		"node/daemon.c",
+		"\t\t\tlisted_goes_on();\n",
+		"",
+		"an alarm from behind one router is behind another a minute later; live_between d only -- sec 1924",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",

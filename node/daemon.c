@@ -4745,6 +4745,21 @@ static void object_changed(const uint8_t *name, size_t name_len)
 	object_round_due = 1;
 }
 
+static int onward_any(const fzn_udp_addr_t *from);
+static const fzn_udp_addr_t *asking_now(void); /* whose datagram is being answered, or NULL */
+static const fzn_udp_addr_t *filing_from; /* whom the round's reconcile is asking, else NULL */
+
+/* WHAT A PERSON WAITS FOR GOES ON from the server it reached, sec 1924, as a note does (sec
+ * 1918): an alarm from a machine behind one router was at a laptop behind another a minute
+ * later. A round soon carries it. Readings, which come by the minute, start none. */
+static void listed_goes_on(void)
+{
+	const fzn_udp_addr_t *const from = filing_from ? filing_from : asking_now();
+
+	if (from && onward_any(from))
+		object_round_due = 1;
+}
+
 static void record_filed(void *ctx, const fzn_setting_t *s)
 {
 	char object[FZN_NODE_OBJECT_NAME_MAX + 1u];
@@ -4775,6 +4790,7 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 
 			if (s->key_len <= at || memcmp(s->key, LISTS[k].prefix, at) != 0)
 				continue;
+			listed_goes_on();
 			/* A NAMED FILE'S EVENT NAMES IT, as the publisher's own does. */
 			if (!strcmp(LISTS[k].subject, "named") && s->key_len - at <= FZN_NAMED_NAME_MAX) {
 				memcpy(name, s->key + at, s->key_len - at);
@@ -6549,6 +6565,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			foreign++;
 			continue;
 		}
+		filing_from = &pulls[t].caller.node;
 		memcpy(rounds_settled.peer, pulls[t].is_root_at ? node_apply.root : pulls[t].node, FZN_PUBKEY_LEN);
 		rounds_settled.now = now;
 		fzn_reconcile_err_t err = fzn_reconcile_round(&node_apply, notes_on ? &notes : NULL,
@@ -6714,6 +6731,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 		}
 #endif
 	}
+	filing_from = NULL;
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 	if (pieces_taken || pieces_pushed || pieces_refused)
 		say(pieces_refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "log/copy",
@@ -7241,10 +7259,14 @@ static void onward_note(const fzn_udp_addr_t *from, size_t records)
 	onward_news.records += records;
 }
 
+static const fzn_udp_addr_t *asking_now(void)
+{
+	return running_admin && running_admin->state ? running_admin->state->asking_from : NULL;
+}
+
 static void onward_pushed(size_t records)
 {
-	if (running_admin && running_admin->state)
-		onward_note(running_admin->state->asking_from, records);
+	onward_note(asking_now(), records);
 }
 
 static int onward_to(const struct onward *news, const struct pull_target *pt)

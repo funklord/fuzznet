@@ -95110,3 +95110,20 @@ extension's `tick` came 5817 ms after the instant netcfgd had for it. `node/daem
 asked for.
 
 **Tests:** `tool/live_due.py`, its phase a the control. Sabotage: one entry.
+
+## 1924. An alarm goes on from the server at once, 2026-12-21 {#alarm-onward}
+
+Status:  settled 2026-12-21
+Decides: alarm-onward
+
+Sec 1918 passes the journal on, and a friend's group lines; alarms, holds and named files are
+records (sec 752) and go by the reconcile, so one from a machine behind a router was at a laptop
+behind another at the server's next timed round, up to a minute later.
+
+- **One of those filed from another host begins a round soon** where some of this user's hosts
+  may not have it from its maker, by sec 1918's rule.
+- **Readings do not**: they are written by the minute or oftener, and nobody waits for one.
+
+**Measured:** eight alarms between two behind routers, 0.5 to 3.1 s.
+
+**Tests:** `tool/live_between.py` d. Sabotage: one entry.

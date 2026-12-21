@@ -10,6 +10,7 @@ A, B and C are one estate, C its root and a server anybody reaches. F is a frien
     b  A and B each behind a router that lets in nothing unasked for: a note written at either is
        at the other in seconds, by C, which has it at once and offers it on
     c  F says a line in a group with them: it is at A and at B in seconds, by C
+    d  an alarm raised at A is at B in seconds, and B's at A (sec 1924)
 
 c took a minute one time in three before sec 1918, C asking A and B just before the line came.
 b took up to a minute before sec 1918: C had the note in 0.1 s and offered it on at its next
@@ -18,7 +19,7 @@ timed round.
 The routers and networks are namespaces of its own (`tool/live_home.py`), made by an ordinary
 user; where that cannot be had it says so and passes nothing: exit 0, "skipped".
 
-Every wait ends: 420 s for the whole, less for each. Daemons are ended by the script and die
+Every wait ends: 520 s for the whole, less for each. Daemons are ended by the script and die
 with it.
 """
 
@@ -37,7 +38,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 420.0
+live_trim.DEADLINE = time.monotonic() + 520.0
 WHO = ("a", "b", "c", "f")
 MINE = ("a", "b", "c")
 live_home.WHO = WHO
@@ -172,6 +173,18 @@ def main(argv):
 			if PASSED_ON not in started["c"].log():
 				raise failed("b: C never said it passed any on, so something else carried them")
 			print("livecheck: b: between two behind routers, by a server both reach, %s s" % ", ".join("%.1f" % t for t in took))
+			took = []
+			for i in range(4):
+				for one, other in (("a", "b"), ("b", "a")):
+					time.sleep(4.0 + i)
+					began = time.monotonic()
+					does(one, "add alarm disk-%s-%d error it is failing" % (one, i))
+					until("d: an alarm at %s never came to %s" % (one, other),
+					      lambda: "disk-%s-%d" % (one, i) in ask(socks[other], "list alarm"), 90.0, 0.1)
+					took.append(time.monotonic() - began)
+			if max(took) > SOON_S:
+				raise failed("d: alarms between two behind routers took %s s" % ", ".join("%.1f" % t for t in took))
+			print("livecheck: d: an alarm of one at the other, %s s" % ", ".join("%.1f" % t for t in took))
 
 			does("c", "add group club")
 			does("c", "add member club fred")
