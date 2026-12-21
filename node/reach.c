@@ -60,6 +60,10 @@ void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_rea
 	if (r->pairs[pick].used && held(&r->pairs[pick], now) && r->pairs[pick].source > source
 	    && memcmp(r->pairs[pick].host, host, FZN_PUBKEY_LEN) == 0)
 		return;
+	if (!r->pairs[pick].used || r->pairs[pick].source != source || r->pairs[pick].local != local
+	    || memcmp(r->pairs[pick].host, host, FZN_PUBKEY_LEN) != 0
+	    || !same_remote(&r->pairs[pick].remote, remote) || now > r->pairs[pick].learnt + FZN_REACH_LIVE_S)
+		r->pairs[pick].first = now;
 	memcpy(r->pairs[pick].host, host, FZN_PUBKEY_LEN);
 	r->pairs[pick].remote = *remote;
 	r->pairs[pick].local = local;
@@ -90,6 +94,56 @@ int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uin
 		return 0;
 	if (out)
 		*out = *best;
+	return 1;
+}
+
+int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *using,
+                   int failed, uint64_t now, fzn_reach_pair_t *out)
+{
+	const fzn_reach_pair_t *in_use = NULL, *other = NULL, *told = NULL, *pick = NULL;
+	fzn_reach_pair_t best;
+	size_t i;
+
+	if (!fzn_reach_best(r, host, now, &best))
+		return 0;
+	if (out)
+		*out = best;
+	if (!using)
+		return 1;
+	for (i = 0; i < r->cap; i++) {
+		const fzn_reach_pair_t *p = &r->pairs[i];
+
+		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0)
+			continue;
+		if (same_remote(&p->remote, using)) {
+			if (!in_use || p->source > in_use->source)
+				in_use = p;
+		} else if (p->source == FZN_REACH_HELLO) {
+			if (!other || p->learnt > other->learnt)
+				other = p;
+		} else if (p->source == FZN_REACH_INTRODUCED && (!told || p->learnt > told->learnt)) {
+			told = p;
+		}
+	}
+	if (!in_use)
+		return 1;
+	if (failed) {
+		if (other && other->learnt + FZN_REACH_LIVE_S >= in_use->learnt)
+			pick = other;
+		else if (told && told->learnt > in_use->learnt)
+			pick = told;
+		/* NOT BACK to the hello it was introduced for, which failed first: where neither
+		 * leads anywhere, the relay that does is known by the way in use. */
+		else if (in_use->source == FZN_REACH_INTRODUCED && other && other->learnt < in_use->learnt)
+			pick = in_use;
+	} else if (in_use->source == FZN_REACH_HELLO) {
+		if (other && in_use->learnt >= other->first && in_use->learnt + FZN_REACH_LIVE_S >= other->learnt)
+			pick = in_use;
+	} else if (in_use->source == FZN_REACH_INTRODUCED && other && in_use->learnt > other->learnt) {
+		pick = in_use;
+	}
+	if (pick && out)
+		*out = *pick;
 	return 1;
 }
 

@@ -94873,8 +94873,8 @@ fails. Two faults, one each side of that commit.
 **Tests:** netcfgd's `c/tests/node_together.sh`, all checks, in a scratch clone with this
 fuzznet; `node/test/reach_test` (every way held, each once); `tool/live_via.py` and
 `tool/live_home.py` unchanged. Sabotage: the existing entries moved to the new code. No test
-here moves every host at once, so only netcfgd's catches these; a live script that renumbers
-three hosts in namespaces, as theirs does, is the gap.
+here moved every host at once, so only netcfgd's caught these until `tool/live_together.py`
+(sec 1915).
 
 ## 1915. A host that finds itself on another network probes the LAN, 2026-12-21 {#moved-probe}
 
@@ -94897,6 +94897,47 @@ another subnet does exactly that to every machine behind it.
 
 **Tests:** `tool/live_together.py`, in `make livecheck` with TMPDIR=/dev/shm. Sabotage: one
 entry, caught by it only.
+
+## 1916. A host with two live ways is asked by one of them, 2026-12-21 {#way-in-use}
+
+Status:  settled 2026-12-21
+Decides: way-in-use
+
+Sec 1914 has each host say hello at every way still held for another. Where two are live -- a
+cable and a VPN, two networks both up -- that keeps both held for ever, and the reach rule took
+the newest hello (sec 1036): measured in namespaces, three hosts each turned to the others' other
+way at nearly every hello, 20 to 40 s apart, without end. Each turn counts the misses from none
+again, so a way that serves badly was never found to.
+
+- **The way in use is kept while it is live**: heard in the last 30 s, and heard since the other
+  began. A way that began since is a host that moved, and is turned to at once, as before (sec
+  1907). A way unheard for 30 s and heard again counts as begun again, so moving away and back is
+  followed at once as well; back within half a minute, it is when the way between goes unheard or
+  unanswered.
+- **A way whose last ask went unanswered is left** for another live one, and where there is none,
+  for an introduction newer than the hello: a hello heard before a host moved outranked, for up
+  to five minutes, the introduction that had just found it. A hello since still wins.
+- **An introduced way that fails too is not left for the hello before it.** Two homes behind
+  routers nothing passes reach each other by a relay, known by the way in use; going back and
+  forth between two addresses that both lead nowhere lost that mark at each change, and a group's
+  line took a minute in three runs of three (`tool/live_home.py` f), against 0.2 to 5.6 s.
+- **A group member's host that is a contact's too is asked where the contact round asks it.** It is
+  one machine with two targets, each choosing for itself; with two addresses between them each
+  lost the other's relay mark, and lines took 6 or 12 s where they had taken 3.4.
+- **`fzn_reach_pick`** is that rule, asked with where a target is asked now and how that went, by
+  the hosts this one was told of, its siblings and the contacts' hosts alike. The siblings' round
+  had its own copy of the choice; it is gone.
+- **Every hello is noted with its way as it comes** (`on_saw`): the relay's table keeps where a
+  key was last, so of two ways heard in one pass the earlier was lost.
+
+**Found on the way: a contact's hosts sorted by metric kept each other's addresses.** A target
+names its address by a pointer into itself, and the sort swaps targets, so after a swap each named
+the other's: in the log, and in what marks a host as reached through a relay, which is to end when
+that host is found somewhere else and looked at the wrong one's address.
+
+**Tests:** `node/test/reach_test` (`test_in_use`), `node/test/relay_test`, and
+`tool/live_together.py` c, which fails before this. Sabotage: three entries, caught by the unit
+tests. The addresses after a sort have no test.
 
 ## 1917. A machine that joins just before another is answered by it at once, 2026-12-21 {#member-pulled}
 

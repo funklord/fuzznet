@@ -9897,6 +9897,9 @@ static void targets_gone(struct pull_target *pulls, size_t npulls_base)
 	}
 }
 
+static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *using, int failed,
+                     char seen[FZN_UDP_HOST_MAX], uint16_t *seen_port);
+
 /* WHERE THIS ROUND'S TURN OF SIBLINGS BEGINS, sec 964: an estate holds
  * as many machines as its user has, and a round asks
  * FZND_SIBLING_TARGETS_MAX of them, so each round asks the next ones,
@@ -9918,6 +9921,9 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 	static struct {
 		uint8_t key[FZN_PUBKEY_LEN];
 		fzn_caller_t numbering;
+		/* WHERE IT WAS ASKED, and whether that went unanswered, sec 1916. */
+		fzn_udp_addr_t using;
+		int failed;
 	} carried[FZND_SIBLING_TARGETS_MAX];
 	size_t n = 0, i, j, t, built = 0, n_kept = 0, n_carried = 0, walked = 0;
 	int pass;
@@ -9927,6 +9933,8 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 		memcpy(carried[n_carried].key, pulls[npulls + i].node, FZN_PUBKEY_LEN);
 		memset(&carried[n_carried].numbering, 0, sizeof(carried[n_carried].numbering));
 		fzn_caller_carry(&carried[n_carried].numbering, &pulls[npulls + i].caller);
+		carried[n_carried].using = pulls[npulls + i].caller.node;
+		carried[n_carried].failed = silent_peer(&pulls[npulls + i]) || missed_last_ask(&pulls[npulls + i]);
 		n_carried++;
 		fzn_wipe(&pulls[npulls + i].pairing, sizeof(pulls[npulls + i].pairing));
 	}
@@ -9988,28 +9996,11 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			via = ssh_via(hosts[i], sibling_hosts[built], &port)
 			      || fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port)
 			      || tcp_via(hosts[i], sibling_hosts[built], &port);
-			{
-				fzn_udp_addr_t heard_at;
-				fzn_reach_pair_t way;
-				uint64_t heard_when = 0;
-				char seen[FZN_UDP_HOST_MAX];
-				uint16_t seen_port = 0;
-
-				if (!via && reach_ready()) {
-					if (fzn_node_relay_where(&relay_tables, hosts[i], &heard_at, &heard_when))
-						fzn_reach_learn(&reach_table, hosts[i], FZN_REACH_SERVING, &heard_at,
-						                FZN_REACH_HELLO, heard_when);
-					by_hello = fzn_reach_best(&reach_table, hosts[i], wall_clock(), &way)
-					           && way.source == FZN_REACH_HELLO
-					           && fzn_udp_addr_text(&way.remote, seen, &seen_port)
-					                      == FZN_UDP_OK;
-				}
-				if (by_hello) {
-					(void)snprintf(sibling_hosts[built], sizeof(sibling_hosts[built]), "%s",
-					               seen);
-					port = seen_port;
-				}
-			}
+			for (t = 0; t < n_carried && memcmp(carried[t].key, hosts[i], FZN_PUBKEY_LEN) != 0; t++)
+				;
+			if (!via)
+				by_hello = heard_way(hosts[i], t < n_carried ? &carried[t].using : NULL,
+				                     t < n_carried && carried[t].failed, sibling_hosts[built], &port);
 			if (via || by_hello) {
 				/* chosen above */
 			} else if (intro) {
@@ -11947,6 +11938,8 @@ static int contact_pairing(const uint8_t key[FZN_PUBKEY_LEN], fzn_node_pairing_t
 	                  == FZN_NODE_PAIR_OK;
 }
 
+static long relayed_of(const struct pull_target *pt, uint64_t now);
+
 /* THE CONTACT HOSTS THIS NODE DELIVERS TO, rebuilt: each kept device with
  * an address whose owner stands, a pairing derived from its prekey, in
  * its contact's manifest order. */
@@ -11957,14 +11950,19 @@ static int contact_pairing(const uint8_t key[FZN_PUBKEY_LEN], fzn_node_pairing_t
  * The contact round and the group share pass both ask it (sec 1607): the
  * share pass dialled only the address a member's host had signed into its
  * HOST act, which goes stale when the host moves and never reaches one
- * behind a NAT. */
-static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], char seen[FZN_UDP_HOST_MAX],
-                     uint16_t *seen_port)
+ * behind a NAT.
+ *
+ * `using` IS WHERE IT IS ASKED NOW, NULL for nowhere, and `failed` whether the last ask there
+ * went unanswered, sec 1916: a way that serves is not left for another each time that one is
+ * heard, and one that does not is (`fzn_reach_pick`). */
+static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *using, int failed,
+                     char seen[FZN_UDP_HOST_MAX], uint16_t *seen_port)
 {
 	const struct introduced *in = intro_of(who, 0);
 	fzn_reach_pair_t way;
-	fzn_udp_addr_t at;
+	fzn_udp_addr_t at, ways[8];
 	uint64_t when = 0;
+	size_t n, i;
 
 	if (!reach_ready())
 		return 0;
@@ -11974,7 +11972,11 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], char seen[FZN_UDP_HOST_M
 	    && fzn_udp_resolve(contact_family, in->host, in->port, &at) == FZN_UDP_OK)
 		fzn_reach_learn(&reach_table, who, FZN_REACH_TARGET, &at, FZN_REACH_INTRODUCED,
 		                in->until - FZND_INTRO_S);
-	return fzn_reach_best(&reach_table, who, wall_clock(), &way)
+	/* AS THE TABLE HAS IT: an IPv4 address and its mapped form are one way. */
+	n = using ? fzn_reach_ways(&reach_table, who, wall_clock(), ways, sizeof(ways) / sizeof(ways[0])) : 0u;
+	for (i = 0; i < n && !same_way(&ways[i], using); i++)
+		;
+	return fzn_reach_pick(&reach_table, who, i < n ? &ways[i] : NULL, failed, wall_clock(), &way)
 	       && (way.source == FZN_REACH_HELLO || way.source == FZN_REACH_INTRODUCED)
 	       && fzn_udp_addr_text(&way.remote, seen, seen_port) == FZN_UDP_OK;
 }
@@ -11995,6 +11997,8 @@ static void load_contact_targets(void)
 		uint8_t key[FZN_PUBKEY_LEN];
 		int fd;
 		fzn_caller_t numbering;
+		fzn_udp_addr_t using;
+		int failed;
 	} *old = calloc(ncontact_targets ? ncontact_targets : 1u, sizeof(*old));
 	size_t n = 0, i, j, n_old = 0;
 
@@ -12002,6 +12006,8 @@ static void load_contact_targets(void)
 		if (old && contact_targets[i].pt.fd >= 0) {
 			memcpy(old[n_old].key, contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN);
 			fzn_caller_carry(&old[n_old].numbering, &contact_targets[i].pt.caller);
+			old[n_old].using = contact_targets[i].pt.caller.node;
+			old[n_old].failed = contact_targets[i].down || relayed_of(&contact_targets[i].pt, wall_clock()) >= 0;
 			old[n_old++].fd = contact_targets[i].pt.fd;
 		} else if (contact_targets[i].pt.fd >= 0) {
 			fzn_udp_close(contact_targets[i].pt.fd);
@@ -12037,7 +12043,11 @@ static void load_contact_targets(void)
 		 * before an introduction, as this round always chose. Its advertised
 		 * address stays the fallback below, unresolved here. */
 		const uint8_t *who = fzn_contact_device_key(&kept[i]);
-		const int heard = heard_way(who, seen, &seen_port);
+		int heard;
+
+		for (j = 0; j < n_old && memcmp(old[j].key, who, FZN_PUBKEY_LEN) != 0; j++)
+			;
+		heard = heard_way(who, j < n_old ? &old[j].using : NULL, j < n_old && old[j].failed, seen, &seen_port);
 
 		if ((!kept[i].port && !heard)
 		    || !fzn_node_admin_contact_stands(running_admin, kept[i].owner))
@@ -20691,6 +20701,20 @@ static int group_host_device(const fzn_group_t *g, const fzn_group_host_t *h,
 	return 1;
 }
 
+/* WHERE THE CONTACT ROUND ASKS `host`, NULL where it is no contact's, sec 1916: a member's host
+ * that is a contact's too is one machine asked by two targets, and what marks it as reached by a
+ * relay goes by its address. With one asked where it said hello and the other where it was
+ * introduced, each lost the other's mark, and every step of a round waited 3 s for silence. */
+static const fzn_udp_addr_t *contact_asked_way(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < ncontact_targets; i++)
+		if (memcmp(contact_targets[i].pt.pairing.node, host, FZN_PUBKEY_LEN) == 0)
+			return &contact_targets[i].pt.caller.node;
+	return NULL;
+}
+
 /* EVERY OTHER MEMBER'S HOSTS, paired and opened afresh from the log as it
  * stands: at the groups round's start, to sync the log with (sec 642), and
  * again for the share pass, after the round's acts are taken.
@@ -20780,7 +20804,7 @@ static void member_targets_build(uint64_t now)
 			/* REACHED SOMEWHERE, so one to ask in its turn: where it was
 			 * heard first, as the contact round asks (sec 1607), else what
 			 * its HOST act advertised. */
-			heard = heard_way(h->key, seen, &seen_port);
+			heard = heard_way(h->key, contact_asked_way(h->key), 0, seen, &seen_port);
 			if (!heard && (!d.port || !d.address_len || d.address_len > FZN_NODE_RECEIVED_HOST_MAX))
 				continue;
 			if (askable == member_hosts_room) {
@@ -41477,6 +41501,27 @@ static void tcp_round(const uint8_t host[FZN_PUBKEY_LEN], int answered)
 	}
 }
 
+/* WHERE A ROUND'S TARGET WAS HEARD, by where it is asked now and how that went. */
+static int target_heard_way(const struct pull_target *pt, char host[FZN_UDP_HOST_MAX], uint16_t *port)
+{
+	return heard_way(pt->pairing.node, &pt->caller.node, silent_peer(pt) || missed_last_ask(pt), host, port);
+}
+
+/* A HELLO HEARD, sec 1916: kept with its way, two a host, as they come. Its ways are looked
+ * at again where it is not the one its host is asked by. */
+static void hello_noted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, uint64_t now)
+{
+	size_t i;
+
+	(void)ctx;
+	if (!reach_ready())
+		return;
+	fzn_reach_learn(&reach_table, key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, key, FZN_PUBKEY_LEN) == 0 && !same_way(&loop_pulls[i].caller.node, at))
+			relay_tables.moved = 1;
+}
+
 /* THE TARGETS THIS NODE WAS TOLD OF or joined by, which keep their place from round to
  * round: turned to the way a person said (net/ssh/, net/via/) or to the TCP one, as a
  * sibling built each round is, and back to where they were told to be. */
@@ -41499,7 +41544,7 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 	 * at their old addresses earlier in the round, which held them for two rounds, and
 	 * netcfgd's operator could not reach them in two minutes (netcfgd, 20261221T0000Z). */
 	else if ((silent_peer(pt) || !answered_lately(pt) || missed_last_ask(pt) || (w->turned && w->by_hello))
-	         && heard_way(pt->pairing.node, host, &port))
+	         && target_heard_way(pt, host, &port))
 		how = 2;
 	if (how) {
 		if (fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK) {
@@ -41550,7 +41595,7 @@ static void targets_moved(struct pull_target *pulls, size_t npulls_base, size_t 
 		const fzn_udp_addr_t was = pt->caller.node;
 		const int silent_there = silent_peer(pt);
 
-		if (pt->gone || !heard_way(pt->pairing.node, host, &port))
+		if (pt->gone || !target_heard_way(pt, host, &port))
 			continue;
 		if (i < npulls_base) {
 			base_target_way(pt, &base_ways[i]);
@@ -44182,6 +44227,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				}
 			}
 			admin.relay_remote = relay_remote;
+			relay_tables.on_saw = hello_noted;
 			state.relay = &relay_tables;
 			state.on_heard = frame_heard;
 			state.relay_charge = relayed_frame_charged;

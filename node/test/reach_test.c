@@ -135,8 +135,58 @@ static void test_ways(void)
 	CHECK(n == 1u && out[0].storage[0] == 7u, "a lapsed way was given, or a held one not");
 }
 
+static int picks_now(const fzn_reach_t *r, const uint8_t *host, const fzn_udp_addr_t *using, int failed,
+                     uint64_t now)
+{
+	fzn_reach_pair_t p;
+
+	return fzn_reach_pick(r, host, using, failed, now, &p) ? p.remote.storage[0] : 0;
+}
+
+/* THE WAY IN USE, sec 1916: kept while it is live, whichever of two was heard last; left at
+ * once for one that began since, for a live one where it failed, and for an introduction
+ * newer than the hello that failed. */
+static void test_in_use(void)
+{
+	static fzn_reach_pair_t pairs[8];
+	fzn_reach_t r;
+	uint8_t b[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t lan = at(1), vpn = at(2), told = at(3), nowhere = at(9);
+	uint64_t t;
+	int stayed = 1;
+
+	memset(b, 0xbf, sizeof(b));
+	fzn_reach_init(&r, pairs, 8u);
+	CHECK(!picks_now(&r, b, &lan, 0, 100u), "a host nothing was learnt of had a way");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &lan, FZN_REACH_HELLO, 100u);
+	CHECK(picks_now(&r, b, NULL, 0, 100u) == 1 && picks_now(&r, b, &nowhere, 0, 100u) == 1,
+	      "with no way of it in use the best was not chosen");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &vpn, FZN_REACH_HELLO, 110u);
+	CHECK(picks_now(&r, b, &lan, 0, 110u) == 2, "a host heard somewhere new was not asked there at once");
+	for (t = 120u; t <= 200u; t += 20u) {
+		fzn_reach_learn(&r, b, FZN_REACH_SERVING, &lan, FZN_REACH_HELLO, t);
+		stayed &= picks_now(&r, b, &vpn, 0, t) == 2;
+		fzn_reach_learn(&r, b, FZN_REACH_SERVING, &vpn, FZN_REACH_HELLO, t + 1u);
+		stayed &= picks_now(&r, b, &vpn, 0, t + 1u) == 2 && picks_now(&r, b, &lan, 0, t + 1u) == 1;
+	}
+	CHECK(stayed, "of two live ways the one in use was left for the other");
+	CHECK(picks_now(&r, b, &vpn, 1, 201u) == 1, "a way that failed was kept beside a live one");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &lan, FZN_REACH_HELLO, 220u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &lan, FZN_REACH_HELLO, 240u);
+	CHECK(picks_now(&r, b, &vpn, 0, 240u) == 1, "a way no longer heard was kept beside one that is");
+	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &told, FZN_REACH_INTRODUCED, 300u);
+	CHECK(picks_now(&r, b, &lan, 0, 300u) == 1, "an introduction was taken over a hello that serves");
+	CHECK(picks_now(&r, b, &lan, 1, 300u) == 3, "a hello that led nowhere was kept over a newer introduction");
+	CHECK(picks_now(&r, b, &told, 0, 301u) == 3, "an introduced way was left for the older hello that failed");
+	CHECK(picks_now(&r, b, &told, 1, 301u) == 3, "an introduced way that failed was left for the hello that failed before it");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &vpn, FZN_REACH_HELLO, 310u);
+	CHECK(picks_now(&r, b, &told, 1, 310u) == 2, "a hello since the introduction that failed was not taken");
+	CHECK(picks_now(&r, b, &told, 0, 310u) == 2, "a hello since the introduction was not taken");
+}
+
 int main(void)
 {
+	test_in_use();
 	test_contact_order();
 	test_ways();
 	test_ask_order();

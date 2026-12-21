@@ -82,6 +82,10 @@ typedef struct fzn_node_relay {
 	/* ONE SEEN SOMEWHERE ELSE than it was, or for the first time, sec 1907: set by
 	 * `fzn_node_relay_saw`, cleared by whoever turns its ways. */
 	int moved;
+	/* TOLD OF EACH ONE SEEN, sec 1916, where set: the table keeps only where a key was last,
+	 * and a host heard at two ways in one pass was known by the later alone. */
+	void (*on_saw)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, uint64_t now);
+	void *on_saw_ctx;
 	fzn_node_relay_route_t own_routes[FZN_NODE_RELAY_ROUTES_MAX];
 	fzn_node_relay_seen_t own_seen[FZN_NODE_RELAY_SEEN_MAX];
 	fzn_node_relay_session_t sessions[FZN_NODE_RELAY_SESSIONS_MAX];

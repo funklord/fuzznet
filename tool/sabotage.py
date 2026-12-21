@@ -21676,6 +21676,34 @@ SABOTAGES = [
 		"the host one joined by is asked where it always was once its way's setting is gone; live_via only -- sec 1906",
 	),
 	(
+		"live-way-left",
+		"node/reach.c",
+		"\t\tif (other && in_use->learnt >= other->first && in_use->learnt + FZN_REACH_LIVE_S >= other->learnt)\n",
+		"\t\tif (0 && other && in_use->learnt >= other->first && in_use->learnt + FZN_REACH_LIVE_S >= other->learnt)\n",
+		"a host with two live ways is asked by one and then the other at every hello; caught by reach_test -- sec 1916",
+	),
+	(
+		"failed-way-kept",
+		"node/reach.c",
+		"\t\telse if (told && told->learnt > in_use->learnt)\n",
+		"\t\telse if (0 && told && told->learnt > in_use->learnt)\n",
+		"a hello from before a host moved is asked again over the introduction that found it; caught by reach_test -- sec 1916",
+	),
+	(
+		"failed-ways-swapped",
+		"node/reach.c",
+		"\t\telse if (in_use->source == FZN_REACH_INTRODUCED && other && other->learnt < in_use->learnt)\n",
+		"\t\telse if (0 && in_use->source == FZN_REACH_INTRODUCED && other && other->learnt < in_use->learnt)\n",
+		"two ways that both fail are changed for each other at every round, and the relay that serves forgotten; caught by reach_test -- sec 1916",
+	),
+	(
+		"hello-unnoted",
+		"node/relay.c",
+		"\tif (r->on_saw)\n",
+		"\tif (0 && r->on_saw)\n",
+		"of two ways a host is heard by only the later is known; caught by relay_test -- sec 1916",
+	),
+	(
 		"pulled-member-waits",
 		"node/daemon.c",
 		"\t\t\t\t\t\tif (apply_journal())\n\t\t\t\t\t\t\tobject_round_due = 1;\n",
@@ -21692,7 +21720,7 @@ SABOTAGES = [
 	(
 		"home-first-address-for-good",
 		"node/daemon.c",
-		"\t         && heard_way(pt->pairing.node, host, &port))\n\t\thow = 2;\n",
+		"\t         && target_heard_way(pt, host, &port))\n\t\thow = 2;\n",
 		"\t         && 0)\n\t\thow = 2;\n",
 		"a phone its server joined by is asked where it stood that day; live_home only -- sec 1907",
 	),

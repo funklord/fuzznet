@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Three hosts that all move at once are found again, sec 1914.
+"""Three hosts that meet, that all move at once, and that have two ways, secs 1914-1917.
 
     python3 tool/live_together.py FUZZNETD
 
@@ -7,11 +7,14 @@ H1, H2 and H3 are one estate, H1 its root, on one network, 10.9.0.0/24. Every ho
 another at the same moment, as netcfgd renumbers them (its node_together), and each says where
 it is now. Then all move again for half a minute and back, as a change undone does.
 
+    0  the second and third join one after the other: each reaches the others in seconds
     a  all three renumbered at once: each reaches the other two again
     b  all three away for half a minute and back: each reaches the other two again
+    c  a second network beside the first, and hellos heard by both: each keeps to one way
 
-Each was failed by fuzznet before sec 1914: the hosts went on asking each other at the old
-addresses, by a hello heard before the move, for minutes.
+a and b were failed before sec 1914: the hosts went on asking each other at the old addresses,
+by a hello heard before the move, for minutes. 0 was failed in seven starts of eight before sec
+1917, by a minute; c before sec 1916, each way left for the other at every hello.
 
 In network namespaces of its own, made by an ordinary user (`unshare -Urnm`): nothing of this
 machine's network is touched, and all of it goes with the script. Where that cannot be had it
@@ -41,6 +44,11 @@ PORT = 48090
 # HOW LONG ALL OF THEM MAY TAKE to find each other after a move: a timed round, and some. Before
 # sec 1914 it was two rounds and more, and in one run of three never.
 FOUND_S = float(os.environ.get("FZN_LIVE_FOUND", "90"))
+# HOW LONG TWO THAT JUST JOINED MAY TAKE to reach each other: less than a timed round, 60 s.
+MEET_S = 30.0
+# TWO HELLOS AND SOME, in which a host with two live ways to another changes for neither.
+KEEPS_S = 45.0
+TURNED = b"asked there from now"
 
 
 def sh(*lines):
@@ -54,14 +62,17 @@ def world():
 	"""One network, a bridge, each host on it at 10.9.0.N."""
 	sh("mount -t tmpfs none /run")
 	os.mkdir("/run/netns")
-	sh("ip link add pub type bridge", "ip link set pub up", "ip link set lo up")
+	sh("ip link add pub type bridge", "ip link set pub up", "ip link add vpn type bridge", "ip link set vpn up", "ip link set lo up")
 	for i, n in enumerate(WHO):
 		sh("ip netns add " + n, "ip link add p%s type veth peer name eth0 netns %s" % (n, n), "ip link set p%s master pub up" % n,
 		   "ip -n %s link set lo up" % n, "ip -n %s addr add 10.9.0.%d/24 dev eth0" % (n, i + 1),
 		   "ip -n %s link set eth0 up" % n,
 		   # A WAY OUT, as at home: the host's own address is read by it, and a probe to the
 		   # whole LAN goes by it.
-		   "ip -n %s route add default dev eth0" % n)
+		   "ip -n %s route add default dev eth0" % n,
+		   # THE SECOND NETWORK, down until phase c.
+		   "ip link add v%s type veth peer name eth1 netns %s" % (n, n), "ip link set v%s master vpn up" % n,
+		   "ip -n %s addr add 10.8.0.%d/24 dev eth1" % (n, i + 1))
 
 
 def renumber(net):
@@ -142,7 +153,17 @@ def main(argv):
 
 		def says_where(net):
 			for i, who in enumerate(WHO):
-				does(who, "set setting host net/address 10.9.%d.%d %d" % (net, i + 1, PORT))
+				does(who, "set setting host net/address 10.%s.%d %d" % (net, i + 1, PORT))
+
+		def turned():
+			"""How many times each host has turned to another way so far."""
+			n = {}
+			for who in WHO:
+				n[who] = 0
+				for name in os.listdir(os.path.join(scratch, "log-" + who)):
+					with open(os.path.join(scratch, "log-" + who, name), "rb") as f:
+						n[who] += f.read().count(TURNED)
+			return n
 
 		try:
 			world()
@@ -168,23 +189,44 @@ def main(argv):
 				      60.0)
 			for i, who in enumerate(WHO):
 				keys[who] = does(who, "get identity").split()[1]
-			says_where(0)
-			print("livecheck: the three found each other in %.1f s" % all_found("before any move", 150.0), flush=True)
+			says_where("9.0")
+			print("livecheck: the three found each other in %.1f s" % all_found("0: just joined", MEET_S), flush=True)
 
 			spent = renumber(1)
-			says_where(1)
+			says_where("9.1")
 			took = all_found("a: renumbered together", FOUND_S)
 			print("livecheck: a: all three renumbered within %.0f ms, all found again in %.1f s" % (spent * 1000.0, took),
 			      flush=True)
 
 			renumber(2)
-			says_where(2)
+			says_where("9.2")
 			time.sleep(30.0)
 			renumber(1)
-			says_where(1)
+			says_where("9.1")
 			took = all_found("b: away and back", FOUND_S)
 			print("livecheck: b: all three away for 30 s and back, all found again in %.1f s" % took, flush=True)
-			print("livecheck: three hosts that move at once: passed")
+
+			# BOTH WAYS LIVE: found by the second while the first is cut, and the first back.
+			for n in WHO:
+				sh("ip -n %s link set eth1 up" % n, "ip -n %s link set eth0 down" % n, "ip -n %s route replace default dev eth1" % n)
+			says_where("8.0")
+			took = all_found("c: by the second network", FOUND_S)
+			for n in WHO:
+				sh("ip -n %s link set eth0 up" % n)
+			says_where("9.1")
+			# WHAT EACH THEN SETTLES ON is its own; the first half minute is for that.
+			time.sleep(30.0)
+			before = turned()
+			if not sum(before.values()):
+				raise failed("c: no host was ever turned to another way, so this looked at nothing")
+			time.sleep(KEEPS_S)
+			after = turned()
+			if after != before:
+				raise failed("c: with two live ways hosts went from one to the other and back: %s, then %s in %.0f s"
+				             % (before, after, KEEPS_S))
+			print("livecheck: c: found by the second network in %.1f s, and with both live each kept to one" % took, flush=True)
+			all_found("c: at the end", MEET_S)
+			print("livecheck: three hosts that meet, move at once and have two ways: passed")
 			return 0
 		except (failed, TimeoutError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)

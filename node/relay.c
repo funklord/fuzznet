@@ -190,6 +190,8 @@ void fzn_node_relay_saw(fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN],
 
 	if (!r || !r->seen || !key || !at)
 		return;
+	if (r->on_saw)
+		r->on_saw(r->on_saw_ctx, key, at, now);
 	pick = r->seen_cap;
 	/* THE SAME KEY, else an empty slot, else the oldest. */
 	for (i = 0; i < r->seen_cap && pick == r->seen_cap; i++)
