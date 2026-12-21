@@ -12111,6 +12111,9 @@ static void load_contact_targets(void)
 			t = *a;
 			*a = *b;
 			*b = t;
+			/* EACH ITS OWN ADDRESS'S TEXT AGAIN: it lies in the target itself. */
+			a->pt.host = a->host;
+			b->pt.host = b->host;
 		}
 }
 
