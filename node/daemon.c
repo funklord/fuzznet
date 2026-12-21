@@ -37175,8 +37175,13 @@ static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, 
 	 * reaches a host behind a NAT from a user with none reachable of their
 	 * own. One that cannot be reached loses the hello, and nothing else. */
 	for (i = 0; i < ncontact_targets; i++)
-		if (contact_targets[i].pt.fd >= 0)
+		if (contact_targets[i].pt.fd >= 0) {
 			(void)fzn_caller_hello(&contact_targets[i].pt.caller, serving_fd, now + 60u);
+			/* AT EVERY WAY HELD FOR IT as well, sec 1914, as for this estate's: a contact's
+			 * server that moved and moved back is otherwise said hello to where it was in
+			 * between, and this host's way to it is lost to both until a round finds it. */
+			hello_held_ways(&contact_targets[i].pt, serving_fd, now);
+		}
 }
 
 /* ---- LAN discovery, sec 624 ------------------------------------------------- */

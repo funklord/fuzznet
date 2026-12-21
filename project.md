@@ -94862,7 +94862,8 @@ fails. Two faults, one each side of that commit.
   others' addresses of the half minute between, they learnt its, and after the undo each said
   its hellos to where the other had been: nobody heard of anybody again. db0a157f passed only
   because it never learnt the passing addresses. A way is held 300 s at most (sec 1036), so a
-  host that moved for good costs a lost hello every 20 s for five minutes.
+  host that moved for good costs a lost hello every 20 s for five minutes. A contact's host is
+  said hello to the same way, as a hello is what keeps its server's way to this one open.
 - **A sibling that goes unanswered is not found again where it went unanswered.** An
   introduction due took where it had said hello lately, and held it ten minutes with no
   introducer asked; after the move that was the old address. An introducer naming that address
