@@ -95127,3 +95127,23 @@ behind another at the server's next timed round, up to a minute later.
 **Measured:** eight alarms between two behind routers, 0.5 to 3.1 s.
 
 **Tests:** `tool/live_between.py` d. Sabotage: one entry.
+
+## 1925. A program in the daemon reads its node while a round waits, 2026-12-21 {#read-in-wait}
+
+Status:  settled 2026-12-21
+Decides: read-in-wait
+
+netcfgd, 20261221T2110Z: `fzn_daemon_local` answered nothing in 30 of 60 calls with one host of
+ten switched off, and in every call for 45 s after three hosts started together. It was refused
+in any wait in turn, while a client at the socket is answered in the longest of them, the
+introductions', the reconcile's and the grants' (sec 748): a program in the daemon had less of its
+node than one outside.
+
+- **A `list` or a `get` is answered in those waits**, by the handlers that answer the socket.
+- **A change is refused there as before**: `ready` may take its input and no more (sec 1739), and
+  a daemon's own change waits for `tick`, which can be had at a time (sec 1923).
+
+**Measured,** three hosts killed and 120 reads from `ready` in 12 s: 48 and 77 answered before, 120
+and 120 after.
+
+**Tests:** `tool/live_due.py` d. Sabotage: one entry.

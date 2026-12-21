@@ -21781,6 +21781,13 @@ SABOTAGES = [
 		"an alarm from behind one router is behind another a minute later; live_between d only -- sec 1924",
 	),
 	(
+		"own-reads-refused-in-a-wait",
+		"node/daemon.c",
+		"\treturn answering_local && line && ",
+		"\treturn 0 && answering_local && line && ",
+		"a program in the daemon reads nothing of its node while a round waits for hosts that are gone; live_due d only -- sec 1925",
+	),
+	(
 		"ssh-link-left-down",
 		"node/daemon.c",
 		"\t\t\tw->pid = 0;\n\t\t\tw->worked = 0;\n\t\t\tway_turned(w->prefix);\n",

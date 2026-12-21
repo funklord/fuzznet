@@ -31,6 +31,8 @@
  *   get late          `ok MS`: the latest a `T` poke was read, past its time
  *   get due           `ok N MS`: how many of `D`'s and `d`'s ticks came, and
  *                     the latest of them since last asked, past its time
+ *   get reads         `ok N M`: the reads `R` asked from `ready`, and how
+ *                     many were answered (sec 1925)
  *   get inproc        the reply `fzn_daemon_local` gave the last `L`'s tick,
  *                     or `ok none`
  *   get nested        `ok N`: what `fzn_daemon_local` answers asked from
@@ -82,6 +84,7 @@ static char own_word[32] = "none";
 static char poke_path[256];
 static int poke_fd = -1;
 static unsigned long pokes, ticks;
+static unsigned long reads, reads_answered; /* `R` */
 static unsigned long due_at, dues, due_late; /* `D` and `d`: when, how many came, the latest */
 static char whovisits_name[33] = "whovisits";
 static char shut_name[33] = "shut";
@@ -219,7 +222,13 @@ static void own_ready(void *ctx, int fd)
 			poke_line[poke_line_len++] = c;
 		else if (c == 'L')
 			want_inproc = 1;
-		else if (c == 'H')
+		else if (c == 'R') {
+			/* A READ FROM `ready`, sec 1925, in the middle of a wait or not. */
+			static char got[4096];
+
+			reads++;
+			reads_answered += fzn_daemon_local("list alarm", got, sizeof(got)) != 0u && strncmp(got, "ok", 2u) == 0;
+		} else if (c == 'H')
 			want_here = 1;
 		else if (c == 'B')
 			want_burst = 1;
@@ -348,6 +357,8 @@ static size_t local(void *ctx, fzn_origin_t origin, const fzn_request_t *request
 		n = snprintf(reply, cap, "ok %lu\n", ticks);
 	else if (is(request, FZN_VERB_GET, "late"))
 		n = snprintf(reply, cap, "ok %lu\n", late_ms);
+	else if (is(request, FZN_VERB_GET, "reads"))
+		n = snprintf(reply, cap, "ok %lu %lu\n", reads, reads_answered);
 	else if (is(request, FZN_VERB_GET, "due")) {
 		n = snprintf(reply, cap, "ok %lu %lu\n", dues, due_late);
 		due_late = 0;

@@ -13859,6 +13859,13 @@ size_t fzn_daemon_publish(const char *subject, const char *name)
 	return (size_t)reached;
 }
 
+/* A READ ASKED WHILE A ROUND WAITS, sec 1925: answered where a client at the socket is, in the
+ * waits that serve local clients (sec 748), and by the same handlers. */
+static int read_in_wait(const char *line)
+{
+	return answering_local && line && (strncmp(line, "list ", 5u) == 0 || strncmp(line, "get ", 4u) == 0);
+}
+
 /* A LOCAL REQUEST IN-PROCESS, sec 835: the line read as the socket reads
  * one, judged as this user, and answered by the same handler. */
 size_t fzn_daemon_local(const char *line, char *reply, size_t cap)
@@ -13869,7 +13876,7 @@ size_t fzn_daemon_local(const char *line, char *reply, size_t cap)
 	fzn_authz_verdict_t verdict;
 	size_t len, n = 0;
 
-	if ((!serving_state && !following_dir) || waiting_in_turn || inside || !line || !reply
+	if ((!serving_state && !following_dir) || (waiting_in_turn && !read_in_wait(line)) || inside || !line || !reply
 	    || cap < 2u)
 		return 0;
 	len = strlen(line);

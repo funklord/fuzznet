@@ -9,9 +9,10 @@ goes round every two seconds. B, C and D join it, answer, and are killed.
     a  a tick R's program only measures, 1.5 s ahead, comes late by a round's waits: the control,
        without which the next says nothing
     b  one it asks for with `fzn_daemon_due` comes within LATE_MS
+    d  what the program reads of its node meanwhile is answered, sec 1925
     c  asked for again and again, the rounds go on
 
-Every wait ends: 180 s for the whole. Daemons are ended by the script and die with it.
+Every wait ends: 230 s for the whole. Daemons are ended by the script and die with it.
 """
 
 import os
@@ -26,11 +27,12 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 180.0
+live_trim.DEADLINE = time.monotonic() + 230.0
 WHO = ("r", "b", "c", "d")
 # WELL UNDER ONE WAIT, 3 s, and over what a loaded machine takes to run a program.
 LATE_MS = 700
 TRIES = 8
+READS_AT_LEAST = float(os.environ.get("FZN_LIVE_READS", "0.95"))
 
 
 def main(argv):
@@ -124,6 +126,16 @@ def main(argv):
 			free = ticks("d")
 			print("livecheck: a: with nothing said, ticks came %s ms late" % ", ".join(str(t) for t in free))
 			back(1)
+			gone()
+			for _ in range(120):
+				with open(fifo, "w") as f:
+					f.write("R")
+				time.sleep(0.1)
+			asked, answered = (int(x) for x in does("r", "get reads").split()[1:3])
+			if asked < 100 or answered < asked * READS_AT_LEAST:
+				raise failed("d: of %d reads the program made as rounds waited %d were answered" % (asked, answered))
+			print("livecheck: d: of %d reads the program made as rounds waited %d were answered" % (asked, answered))
+			back(2)
 			gone()
 			due = ticks("D")
 			print("livecheck: b: asked for, %s ms late" % ", ".join(str(t) for t in due))

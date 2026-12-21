@@ -200,7 +200,8 @@ typedef struct fzn_daemon_ext {
 	 * So `ready` may run in the middle of a step, and must do no more than
 	 * take its descriptor's input into the daemon's own memory, from a
 	 * descriptor that does not block (sec 1739): of
-	 * fuzznet's calls only `fzn_daemon_stop` is allowed in it.
+	 * fuzznet's calls only `fzn_daemon_stop`, `fzn_daemon_due` and
+	 * `fzn_daemon_local`'s reads are allowed in it.
 	 *
 	 * AND IN A FOLLOWER, sec 838: a process that finds another holding the
 	 * face follows it, and still polls these and ticks, so the daemon's
@@ -290,7 +291,9 @@ int fzn_daemon_journal_append(const uint8_t *object, size_t len);
  * verbs it would send to the socket, which its own thread serves and could
  * not answer while blocked writing to it. The reply's length in `reply`,
  * at most `cap`, ending in a newline; 0 when it cannot be asked: before
- * the node serves, inside a wait in turn (from `ready`), inside another
+ * the node serves, inside a wait in turn (from `ready`) unless it is a read,
+ * `list` or `get`, in a wait that answers the socket's clients too, as a
+ * round's longest do (sec 1925), inside another
  * such request, or with a line that is too long or no request. In a
  * follower it is asked of the face, over its socket, within 5 s (sec 838), and
  * the face's calls of this daemon's procedures are answered meanwhile (sec
