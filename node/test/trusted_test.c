@@ -720,6 +720,80 @@ static void test_a_contact(void)
 	done(h, 3u);
 }
 
+/* WHAT A CONTACT OF `h`'s MAKES of a device `key`, let in by `granted_by` (KEYS: by
+ * nobody, as one in charge needs no chain): by the first key's chain alone, and by the set. */
+static void judged_signed(const struct host *h, int key, int granted_by, int signer, fzn_contact_device_err_t *by_chain,
+                          fzn_contact_device_err_t *by_set)
+{
+	static const fzn_cap_id_t MEMBER = { { 7 } }, ADMIN = { { 8 } };
+	struct store *contact = calloc(1, sizeof(*contact));
+	struct told t = { contact, 0u };
+	uint8_t agree[FZN_PREKEY_LEN];
+	fzn_contact_device_t d;
+	fzn_contact_estate_t *e;
+
+	if (!contact)
+		exit(2);
+	contact->ops.load = mem_load;
+	contact->ops.save = mem_save;
+	contact->ops.remove = mem_remove;
+	contact->ops.list = mem_list;
+	contact->ops.ctx = contact;
+	CHECK(fzn_node_estate_records(&h->store.ops, told_one, &t) == FZN_PERSIST_OK && t.n, "nothing was told");
+	e = fzn_contact_estate_open(&contact->ops, who[A].pub, &MEMBER, &ADMIN, &who[A].sign, &hash);
+	CHECK(e != NULL, "a contact's estate could not be built");
+	memset(&d, 0, sizeof(d));
+	memcpy(d.owner, who[A].pub, FZN_PUBKEY_LEN);
+	memset(agree, 0x5a, sizeof(agree));
+	CHECK(fzn_prekey_issue(who[key].pub, agree, 1u, &who[key].sign, d.record) == FZN_PREKEY_OK, "fixture: a device's record");
+	if (granted_by < KEYS) {
+		d.hop_count = 1u;
+		CHECK(fzn_chain_mint(who[granted_by].pub, who[key].pub, &MEMBER, 0u, FZN_NO_EXPIRY, 0, &who[signer].sign, d.hops[0]) == FZN_CHAIN_OK,
+		      "fixture: a device let in");
+	}
+	*by_chain = fzn_contact_device_verify(&d, &who[A].sign, &MEMBER, 2u);
+	*by_set = fzn_contact_estate_device_verify(e, &d, &who[A].sign, &MEMBER, 2u);
+	fzn_contact_estate_close(e);
+	free(contact);
+}
+
+static void judged(const struct host *h, int key, int granted_by, fzn_contact_device_err_t *by_chain, fzn_contact_device_err_t *by_set)
+{
+	judged_signed(h, key, granted_by, granted_by, by_chain, by_set);
+}
+
+/* FAR FROM THE FIRST DEVICE, sec 1927: a chain from the first key is 8 hops at the most, so
+ * a device let in by one in charge, and that one itself, are the person's by the set; once
+ * it is taken out it vouches for nobody, and a key the set never had vouches for nobody. */
+static void test_far_from_the_first(void)
+{
+	struct host *h[2];
+	fzn_contact_device_err_t by_chain, by_set;
+
+	estate(h, 2u);
+	judged(h[0], E, B, &by_chain, &by_set);
+	CHECK(by_chain == FZN_CONTACT_DEVICE_ERR_REFUSED, "fixture: B's device is A's by a chain from A");
+	CHECK(by_set == FZN_CONTACT_DEVICE_OK, "a device B let in is nobody's to a contact");
+	judged(h[0], B, KEYS, &by_chain, &by_set);
+	CHECK(by_set == FZN_CONTACT_DEVICE_OK, "B, in charge, is nobody's to a contact");
+	judged(h[0], T, KEYS, &by_chain, &by_set);
+	CHECK(by_set == FZN_CONTACT_DEVICE_ERR_REFUSED, "a key never in charge stands for the person");
+	judged(h[0], E, T, &by_chain, &by_set);
+	CHECK(by_set == FZN_CONTACT_DEVICE_ERR_REFUSED, "a device let in by a stranger is the person's");
+	judged_signed(h[0], E, B, T, &by_chain, &by_set);
+	CHECK(by_set == FZN_CONTACT_DEVICE_ERR_REFUSED, "a grant in B's name that B never signed is taken");
+	judged(h[0], A, KEYS, &by_chain, &by_set);
+	CHECK(by_chain == FZN_CONTACT_DEVICE_OK && by_set == FZN_CONTACT_DEVICE_OK, "the first device is refused");
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && standing(h[0]) == (ONE(A) | ONE(C)), "fixture: B taken out");
+	judged(h[0], E, B, &by_chain, &by_set);
+	CHECK(by_set == FZN_CONTACT_DEVICE_ERR_REFUSED, "one taken out still vouches for a device");
+	judged(h[0], B, KEYS, &by_chain, &by_set);
+	CHECK(by_set == FZN_CONTACT_DEVICE_ERR_REFUSED, "one taken out stands for the person");
+	judged(h[0], E, C, &by_chain, &by_set);
+	CHECK(by_set == FZN_CONTACT_DEVICE_OK, "C's device went with B");
+	done(h, 2u);
+}
+
 static void cleared(const char *dir)
 {
 	static const char HEX[] = "0123456789abcdef";
@@ -754,6 +828,7 @@ int main(void)
 	test_settled();
 	test_a_spare();
 	test_a_contact();
+	test_far_from_the_first();
 	cleared(dir);
 	printf("trusted_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures != 0;

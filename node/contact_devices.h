@@ -717,6 +717,15 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
  * above judges. 0 for another owner's device and for the owner itself. */
 int fzn_contact_estate_revoked(const fzn_contact_estate_t *e, const fzn_contact_device_t *d);
 
+/* WHETHER `d` IS THE OWNER'S, BY THE ESTATE'S TRUSTED SET where its owner's chain will not
+ * say, sec 1927: a chain from the first key is 8 hops at the most, so a device let in seven
+ * computers on from the first was nobody's to a contact. Here a chain may begin at any device
+ * the set has in charge now and with a say, and a device in charge needs none. Without a set,
+ * or of another owner, it is `fzn_contact_device_verify`'s answer alone. */
+fzn_contact_device_err_t fzn_contact_estate_device_verify(const fzn_contact_estate_t *e, const fzn_contact_device_t *d,
+                                                          const fzn_sign_ops_t *sign, const fzn_cap_id_t *member,
+                                                          uint64_t now);
+
 /* WHETHER THE ESTATE TOOK BACK ITS OWN FIRST HOST, whose key is the name a contact
  * knows it by and which no chain grants, sec 1864: one it had put in charge revoked it, and
  * stands, or one of them put the first host out. So a first host that answers by putting the

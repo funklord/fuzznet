@@ -21788,6 +21788,27 @@ SABOTAGES = [
 		"a program in the daemon reads nothing of its node while a round waits for hosts that are gone; live_due d only -- sec 1925",
 	),
 	(
+		"far-device-by-first-chain-only",
+		"node/contact_devices.c",
+		"\tif (err != FZN_CONTACT_DEVICE_ERR_REFUSED || !e || !e->trusted.now || ",
+		"\tif (1 || err != FZN_CONTACT_DEVICE_ERR_REFUSED || !e || !e->trusted.now || ",
+		"a device let in seven computers on from the first is nobody's to a contact; trusted_test -- sec 1927",
+	),
+	(
+		"far-device-vouched-by-one-taken-out",
+		"node/contact_devices.c",
+		"\tif (!fzn_node_trusted_stands(&e->trusted, from))\n\t\treturn FZN_CONTACT_DEVICE_ERR_REFUSED;\n\tif (d->hop_count == 0u)",
+		"\tif (!fzn_node_trusted_member(&e->trusted, from))\n\t\treturn FZN_CONTACT_DEVICE_ERR_REFUSED;\n\tif (d->hop_count == 0u)",
+		"a device taken out goes on vouching for the person to a contact; trusted_test -- sec 1927",
+	),
+	(
+		"far-device-chain-unchecked",
+		"node/contact_devices.c",
+		"\treturn fzn_chain_verify(hops, d->hop_count, from, member, now, sign, NULL, NULL, &chain) == FZN_CHAIN_OK\n",
+		"\treturn 1 || fzn_chain_verify(hops, d->hop_count, from, member, now, sign, NULL, NULL, &chain) == FZN_CHAIN_OK\n",
+		"a device's chain from one in charge is taken unread; trusted_test -- sec 1927",
+	),
+	(
 		"contact-room-grown-in-rounds-only",
 		"node/daemon.c",
 		"\tif (!contact_room(n))\n\t\tcontact_room_wanted = n;\n",

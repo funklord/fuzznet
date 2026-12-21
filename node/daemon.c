@@ -11560,6 +11560,12 @@ static const uint8_t *estate_owner(void)
  * this node among them -- with its chain from the root for the member
  * capability and its `net/address`; with `hosts` set, only those with an
  * address, and only this node unless the estate advertises (sec 611). */
+static int set_stands(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return running_admin && running_admin->roots && running_admin->roots->trusted.now
+	       && fzn_node_roots_stands(running_admin->roots, key);
+}
+
 static size_t estate_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 {
 	static struct key_room keys_room;
@@ -11593,11 +11599,13 @@ static size_t estate_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 		         || fzn_node_siblings_prekey(node_apply.store, key, d->record)
 		                    != FZN_NODE_SIBLINGS_OK)
 			continue;
+		/* A CHAIN FROM THE FIRST KEY, or else from one in charge, which a contact takes by the
+		 * estate's set (sec 1927); and one in charge needs none, where there is a set to say so. */
 		if (memcmp(key, owner, FZN_PUBKEY_LEN) != 0
 		    && (!node_apply.capability
 		        || (!fzn_node_apply_chain_from(&node_apply, key, node_apply.capability, owner, d->hops, &hop_count)
 		            && !fzn_node_apply_chain_now(&node_apply, key, node_apply.capability, d->hops, &hop_count))
-		        || hop_count == 0u))
+		        || (hop_count == 0u && !set_stands(key))))
 			continue;
 		d->hop_count = hop_count;
 		if (fzn_node_settings_address(&node_settings, key, host, &port)
@@ -11726,7 +11734,7 @@ static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_de
 	if (!running_admin || memcmp(d->owner, owner, FZN_PUBKEY_LEN) != 0
 	    || !node_apply.capability || !contact_id
 	    || memcmp(fzn_contact_device_key(d), contact_id->pubkey, FZN_PUBKEY_LEN) == 0
-	    || fzn_contact_device_verify(d, contact_id->sign, node_apply.capability, wall_clock())
+	    || fzn_contact_estate_device_verify(estate_of(owner), d, contact_id->sign, node_apply.capability, wall_clock())
 	               != FZN_CONTACT_DEVICE_OK
 	    || contact_device_revoked(d))
 		return 0;

@@ -93209,7 +93209,7 @@ of that host was ever asked about. Three faults, one behind the other:
 nobody's estate built unless a first host is spoken of.
 
 **Left:** a chain is 8 hops at the most, so a person seven computers on from their first
-has devices no contact knows; sec 1863's set ends that.
+had devices no contact knows; for a contact the set ends that, sec 1927.
 
 **Tests:** `contact_devices_test`, `apply_test`, `tool/live_first_host.py`. Sabotage: six
 entries.
@@ -93363,9 +93363,9 @@ once; contacts are told of sets of some thirty. A contact's host older than this
 the set's records are on, the last of them, and goes on by the rest.
 
 **Left in step 1:** k above 1, with its offer; a host new to the estate settles
-what it is told 30 days after it hears it and not when its sponsor did; and a contact still
-asks a device's chain to begin at the first key, so a person seven computers on has devices
-no contact knows (sec 1864).
+what it is told 30 days after it hears it and not when its sponsor did; and a contact asked
+a device's chain to begin at the first key, so a person seven computers on had devices no
+contact knew (sec 1864); it goes by the set now, sec 1927.
 
 **Tests:** `trusted_test`, several hosts with real keys; `live_estate`, `live_lost`,
 `live_first_host` and `live_division` unchanged and passing. Sabotage: twelve entries.
@@ -95164,3 +95164,31 @@ in four beside sixteen busy processors, and in the gates beside other scripts.
 **Measured** beside sixteen busy loops: j failed two in four before, none in four after.
 
 **Tests:** `tool/live_faults.py` j. Sabotage: one entry.
+
+## 1927. A device far from the first is the person's by the trusted set, 2026-12-21 {#far-from-first}
+
+Status:  settled 2026-12-21
+Decides: far-from-first
+
+Sec 1862's step 1 is that an account survives its first machine, and one gap of it was left
+(secs 1864, 1868): a contact is shown a chain from the first key, at most 8 hops, so somebody
+seven computers on from their first, or a device let in from one of those, was nobody's to a
+contact. The holder, 2026-12-21: finish the estate and trust work before anything else.
+
+- **A chain may begin at any device the set has in charge now, with a say**, where the chain
+  from the first key will not do; and a device in charge is the person's with no chain at all.
+  The contact judges it by the set's records it is told of (sec 1868), the same set its own
+  host would. Without a set it is the first key's chain, as before.
+- **One taken out vouches for nobody**, and nor does one without a say in a fight, so a thief
+  who put the others out vouches for none of their devices. *Rejected:* a device ever in the
+  set, as a revocation's line judges a chain from the first key: a laptop sold and taken out
+  would go on letting devices in to every contact. What it let in while it was in charge stays
+  the person's by the first key's chain wherever that reaches, as ever.
+- **A host offers such a chain only where the first key's is not there**, and a device in
+  charge with none only where its estate has a set. A contact's host older than this refuses
+  them, as it did.
+
+**Left:** a stranger handed a card, and a group's member judging another's act, have no set to
+go by, and still need the first key's chain (`node/contact_card.c`, `node/group_act.c`).
+
+**Tests:** `trusted_test` (far from the first). Sabotage: three entries.

@@ -2262,6 +2262,37 @@ static int estate_counts(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const uin
 	return fzn_node_trusted_counts(&e->trusted, key, act, &e->strict);
 }
 
+fzn_contact_device_err_t fzn_contact_estate_device_verify(const fzn_contact_estate_t *e, const fzn_contact_device_t *d,
+                                                          const fzn_sign_ops_t *sign, const fzn_cap_id_t *member,
+                                                          uint64_t now)
+{
+	fzn_chain_hop_t hops[FZN_CHAIN_MAX_HOPS];
+	fzn_prekey_record_t record;
+	fzn_chain_t chain;
+	const uint8_t *from;
+	size_t i;
+	const fzn_contact_device_err_t err = fzn_contact_device_verify(d, sign, member, now);
+
+	if (err != FZN_CONTACT_DEVICE_ERR_REFUSED || !e || !e->trusted.now || memcmp(d->owner, e->owner, FZN_PUBKEY_LEN) != 0)
+		return err;
+	if (fzn_prekey_open(d->record, FZN_PREKEY_LEN_TOTAL, &record) != FZN_PREKEY_OK || fzn_prekey_verify(record, sign) != FZN_PREKEY_OK)
+		return FZN_CONTACT_DEVICE_ERR_REFUSED;
+	for (i = 0; i < d->hop_count; i++)
+		if (fzn_hop_open(d->hops[i], FZN_HOP_LEN, &hops[i]) != FZN_CHAIN_OK)
+			return FZN_CONTACT_DEVICE_ERR_REFUSED;
+	/* FROM ONE IN CHARGE WITH A SAY: one put out, or without a say in a fight, vouches
+	 * for nobody, so a thief who put the others out has nobody vouched for by them. */
+	from = d->hop_count ? fzn_hop_grantor(hops[0]) : record.host;
+	if (!fzn_node_trusted_stands(&e->trusted, from))
+		return FZN_CONTACT_DEVICE_ERR_REFUSED;
+	if (d->hop_count == 0u)
+		return FZN_CONTACT_DEVICE_OK;
+	return fzn_chain_verify(hops, d->hop_count, from, member, now, sign, NULL, NULL, &chain) == FZN_CHAIN_OK
+	                       && memcmp(chain.grantee, record.host, FZN_PUBKEY_LEN) == 0
+	               ? FZN_CONTACT_DEVICE_OK
+	               : FZN_CONTACT_DEVICE_ERR_REFUSED;
+}
+
 struct first_walk {
 	const fzn_persist_ops_t *store;
 	void (*named)(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN]);
