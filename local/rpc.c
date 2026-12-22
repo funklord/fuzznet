@@ -12929,6 +12929,67 @@ int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_secret_make(fzn_rpc_t *c, char words[FZN_RPC_SECRET_WORDS], unsigned long *steps) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 18, n = 0;
+	words[0] = '\0';
+	const int rc = fzn_rpc_node(c, "add", "secret", 6, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len < 19 || rest[17] != ' ' || !node_number(rest, rest_len, &at, &n)) return unreadable(c);
+	memcpy(words, rest, 17);
+	words[17] = '\0';
+	*steps = (unsigned long)n;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_secret_open(fzn_rpc_t *c, const char *words, size_t len, unsigned long *steps) {
+	char arg[128];
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, n = 7, got = 0;
+	memcpy(arg, "secret ", 7);
+	/* ONE LINE: what parts the words is one space, a line's end among it. */
+	for (size_t i = 0; i < len; i++) {
+		const char ch = words[i] == '\n' || words[i] == '\r' || words[i] == '\t' ? ' ' : words[i];
+		if (n == sizeof arg) return encode_failed(c);
+		if (ch == ' ' && arg[n - 1] == ' ') continue;
+		arg[n++] = ch;
+	}
+	while (n > 7 && arg[n - 1] == ' ') n--;
+	const int rc = fzn_rpc_node(c, "put", arg, n, &rest, &rest_len);
+	fzn_wipe(arg, sizeof arg);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, &got)) return unreadable(c);
+	*steps = (unsigned long)got;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_secret_state(fzn_rpc_t *c, fzn_rpc_secret_t *out) {
+	static const char *const WORDS[] = {"none", "making", "opening", "made", "opened", "wrong", "failed"};
+	const char *rest = NULL;
+	size_t rest_len = 0, at, a = 0, b = 0, w;
+	memset(out, 0, sizeof *out);
+	const int rc = fzn_rpc_node(c, "get", "secret", 6, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	for (w = 0; w < 7; w++)
+		if (rest_len >= strlen(WORDS[w]) && !memcmp(rest, WORDS[w], strlen(WORDS[w]))
+		    && (rest_len == strlen(WORDS[w]) || rest[strlen(WORDS[w])] == ' '))
+			break;
+	if (w == 7) return unreadable(c);
+	out->state = (int)w;
+	at = strlen(WORDS[w]) + 1;
+	if (w == FZN_RPC_SECRET_MAKING || w == FZN_RPC_SECRET_OPENING) {
+		if (!node_number(rest, rest_len, &at, &a) || !node_number(rest, rest_len, &at, &b)) return unreadable(c);
+		out->done = (unsigned long)a;
+		out->steps = (unsigned long)b;
+	} else if (w == FZN_RPC_SECRET_MADE || w == FZN_RPC_SECRET_OPENED) {
+		if (rest_len != at + 64) return unreadable(c);
+		memcpy(out->key, rest + at, 64);
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_secret_stop(fzn_rpc_t *c) { return node_ack(c, "remove", "secret", 6); }
+
 int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, a = 0, b = 0, d = 0;

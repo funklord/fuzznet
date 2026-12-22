@@ -485,6 +485,12 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                              or one and the spare -- take the lost one out)\n"
 	      "  estate-halt-end             (take back a halt this device pressed by mistake)\n"
 	      "  estate-halted               (whether one stands, and which device pressed it)\n"
+	      "  secret-make                 (three words to keep in your head, shown once, and an\n"
+	      "                              hour's work begun here; at its end a key in charge\n"
+	      "                              that no device keeps, which takes out as a spare does)\n"
+	      "  secret-use                  (the three words, a line of input: an hour's work,\n"
+	      "                              and then in hand as a typed-in spare is)\n"
+	      "  secret-state | secret-stop  (how far the hour is, or what came of it; stop it)\n"
 	      "  estate-k [--value K]        (how many of your devices in charge a change takes;\n"
 	      "                              with K, ask for it, which holds once as many as it\n"
 	      "                              took before have asked)\n"
@@ -6305,6 +6311,52 @@ static int do_spare_use(void) {
 	return 0;
 }
 
+/* THE SECRET, sec 1938. */
+static int do_secret_make(void) {
+	char words[FZN_RPC_SECRET_WORDS];
+	unsigned long steps = 0;
+	const int rc = fzn_rpc_secret_make(&g_call, words, &steps);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s\n", words);
+	memset(words, 0, sizeof words);
+	printf("Keep these three words in your head, and nowhere else: they are shown this once.\n"
+	       "This device works for about an hour (%lu steps), and then they are in charge;\n"
+	       "secret-state says how far it is.\n", steps);
+	return 0;
+}
+
+static int do_secret_use(void) {
+	char line[256];
+	unsigned long steps = 0;
+	/* NOT AN ARGUMENT, which every program of this machine may read: one line of input. */
+	if (isatty(0)) fprintf(stderr, "the secret's three words: ");
+	if (!fgets(line, sizeof line, stdin)) {
+		say("secret-use reads the three words as one line of its input\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_secret_open(&g_call, line, strcspn(line, "\n"), &steps);
+	memset(line, 0, sizeof line);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("being worked through, %lu steps, about an hour; secret-state says how far it is\n", steps);
+	return 0;
+}
+
+static int do_secret_state(void) {
+	static const char *const SAID[] = {"nothing is being worked on, nor has been", "making", "opening", "made: in charge as",
+	                                   "opened: in hand as", "the words opened nothing: they are not this estate's secret",
+	                                   "the work failed: see this host's log"};
+	fzn_rpc_secret_t s;
+	const int rc = fzn_rpc_secret_state(&g_call, &s);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (s.state == FZN_RPC_SECRET_MAKING || s.state == FZN_RPC_SECRET_OPENING)
+		printf("%s: %lu of %lu steps\n", SAID[s.state], s.done, s.steps);
+	else if (s.state == FZN_RPC_SECRET_MADE || s.state == FZN_RPC_SECRET_OPENED)
+		printf("%s %.16s\n", SAID[s.state], s.key);
+	else
+		printf("%s\n", SAID[s.state]);
+	return 0;
+}
+
 static void lost_line(void *ctx, const fzn_rpc_lost_t *l) {
 	size_t *n = ctx;
 	(*n)++;
@@ -7484,6 +7536,13 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "estate-halt-end") == 0) return do_halt(0);
 	if (strcmp(cmd, "estate-halted") == 0) return do_halted();
 	if (strcmp(cmd, "estate-k") == 0) return do_trusted_k(o);
+	if (strcmp(cmd, "secret-make") == 0) return do_secret_make();
+	if (strcmp(cmd, "secret-use") == 0) return do_secret_use();
+	if (strcmp(cmd, "secret-state") == 0) return do_secret_state();
+	if (strcmp(cmd, "secret-stop") == 0) {
+		const int rc = fzn_rpc_secret_stop(&g_call);
+		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+	}
 	if (strcmp(cmd, "client-add") == 0) return do_client_add(o);
 	if (strcmp(cmd, "client-list") == 0) return do_client_list();
 	if (strcmp(cmd, "client-remove") == 0) return do_client_remove(o);

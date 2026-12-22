@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""The secret, sec 1938: three words, an hour's work (a few seconds here), a key in charge.
+
+    python3 tool/live_secret.py FUZZNETD_WITH_FAULTS FUZZNET
+
+A is somebody's first device and B their second, both in charge.
+
+    a  made at A: three words shown once, the work begun, and at its end a key in charge that
+       is a spare, and the salt and steps beside it, which B hears
+    b  at B, words with a letter wrong are refused at once; other words, right in shape, are
+       worked through and open nothing
+    c  at B, the words: worked through, and in hand as a spare is
+    d  the words are in no file of either device, its log included
+
+FZN_TUNE_SECRET_S makes the hour 3 s. Every wait ends: 240 s for the whole. Daemons are ended
+by the script and die with it.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import command, daemon, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 240.0
+WHO = ("a", "b")
+CONSONANTS, VOWELS = "bdfghjklmnprstvz", "aeiou"
+
+
+def checked(words):
+	"""The words with their last letter made right for the rest, as node/secret.c does."""
+	total = 0
+	for i, c in enumerate(words[:16]):
+		if c != " ":
+			total = (total * 31 + ord(c) * (i + 7)) % 65521
+	return words[:16] + CONSONANTS[total & 15]
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_secret.py PATH_TO_FUZZNETD_WITH_FAULTS PATH_TO_FUZZNET", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	fuzznet = os.path.abspath(argv[2])
+	run.started = []
+	base = free_slot(28400, 3, 120, 2)
+	port = {k: str(base + i) for i, k in enumerate(WHO)}
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in WHO}
+		socks = {k: os.path.join(sock_dir, k) for k in WHO}
+		started = {}
+
+		def until(what, test, within=60.0):
+			end = time.monotonic() + within
+			while True:
+				try:
+					if test():
+						return
+				except (OSError, IndexError):
+					pass
+				if time.monotonic() > end:
+					raise failed(what)
+				time.sleep(0.25)
+
+		def does(who, line):
+			said = ask(socks[who], line)
+			if not said.startswith("ok"):
+				raise failed("%s: %s: %s" % (who, line[:40], said))
+			return said.strip()
+
+		def key(who, at):
+			return does(who, "get identity").split()[at]
+
+		def use(who, words):
+			r = subprocess.run([fuzznet, "secret-use", "--node-socket", socks[who]], input=words + "\n", capture_output=True,
+			                   text=True, timeout=30)
+			return r.returncode, r.stdout + r.stderr
+
+		os.environ["FZN_TUNE_SECRET_S"] = "3"
+		os.environ["FZN_TUNE_POWER_WAITS_S"] = "1"
+		try:
+			for who in WHO:
+				os.mkdir(dirs[who])
+				os.environ["FZN_MACHINE_ID"] = "secret-" + who
+				if who == "a":
+					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+			does("a", "set setting host net/address 127.0.0.1 " + port["a"])
+			code = does("a", "add invite delegable").split()[1]
+			until("B never joined A", lambda: ask(socks["b"], "add join " + code).startswith("ok"), 20.0)
+			until("B never joined A", lambda: key("b", 2) == key("a", 2))
+			until("B took no address", lambda: ask(socks["b"], "set setting host net/address 127.0.0.1 " + port["b"]) == "ok", 60.0)
+			b = key("b", 1)
+			until("A has not B in charge", lambda: ask(socks["a"], "add root " + b).startswith("ok"), 30.0)
+			until("B is not in charge at B", lambda: b in does("b", "list root"), 60.0)
+
+			r = subprocess.run([fuzznet, "secret-make", "--node-socket", socks["a"]], capture_output=True, text=True, timeout=30)
+			words = r.stdout.splitlines()[0] if r.stdout else ""
+			if r.returncode or len(words) != 17 or words.count(" ") != 2:
+				raise failed("a: secret-make said %d %r %r" % (r.returncode, r.stdout, r.stderr))
+			until("a: the secret was never made: %r" % ask(socks["a"], "get secret"),
+			      lambda: does("a", "get secret").startswith("ok made "), 60.0)
+			made = does("a", "get secret").split()[2]
+			# IN CHARGE AFTER THE WAIT, as B could object (sec 1936).
+			until("a: the secret %s is no spare in charge: %r" % (made[:8], ask(socks["a"], "list spare")),
+			      lambda: made in does("a", "list spare") and made in does("a", "list root"), 30.0)
+			until("a: B never heard of the secret", lambda: does("b", "list secret") == "ok 1", 60.0)
+			until("a: B never had the secret in charge", lambda: made in does("b", "list spare"), 60.0)
+			print("livecheck: a: three words, the work, and a key in charge that is a spare, which B hears")
+
+			# THE CHECK LETTER WRONG, which is found every time.
+			wrong = list(words)
+			wrong[16] = "b" if wrong[16] != "b" else "d"
+			rc, out = use("b", "".join(wrong))
+			if rc == 0 or "wrong" not in out:
+				raise failed("b: a letter wrong was taken: %d %r" % (rc, out))
+			other = checked(("dabem" if words[:5] != "dabem" else "dibem") + words[5:16])
+			rc, out = use("b", other)
+			if rc:
+				raise failed("b: other words of the right shape were refused: %r" % out)
+			until("b: other words were never worked through", lambda: does("b", "get secret") == "ok wrong", 60.0)
+			print("livecheck: b: a letter wrong refused at once, and other words open nothing")
+
+			rc, out = use("b", words.upper().replace(" ", "-"))
+			if rc:
+				raise failed("c: the words as typed were refused: %r" % out)
+			until("c: the words never opened the secret: %r" % ask(socks["b"], "get secret"),
+			      lambda: does("b", "get secret") == "ok opened " + made, 60.0)
+			print("livecheck: c: the words worked through, and in hand")
+
+			for who in WHO:
+				started[who].stop()
+			for root in (scratch,):
+				for top, _, names in os.walk(root):
+					for name in names:
+						path = os.path.join(top, name)
+						try:
+							with open(path, "rb") as f:
+								data = f.read()
+						except OSError:
+							continue
+						for w in (words, words.replace(" ", ""), words.replace(" ", "-")):
+							if w.encode() in data:
+								raise failed("d: the secret's words are in %s" % os.path.relpath(path, root))
+			print("livecheck: d: the words are in no file of either device")
+		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
+			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
+			return 1
+		finally:
+			for d in started.values():
+				d.stop()
+	print("livecheck: the secret: passed")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv))

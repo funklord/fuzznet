@@ -1774,6 +1774,24 @@ int fzn_rpc_halt(fzn_rpc_t *c);
 int fzn_rpc_unhalt(fzn_rpc_t *c);
 int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]);
 
+/* THE SECRET (fuzznet sec 1938): three words a person keeps in their head, and an hour's work to
+ * open. `secret_make` makes them, shown once into `words` (18 bytes), and begins the hour, at its
+ * end a key in charge that no device keeps. `secret_open` works the words typed through, and at
+ * its end they are in hand as a spare is. `secret_state` says how far, or what came of the last;
+ * `secret_stop` stops it. `*steps` how many steps it takes. */
+#define FZN_RPC_SECRET_WORDS 18
+enum { FZN_RPC_SECRET_NONE, FZN_RPC_SECRET_MAKING, FZN_RPC_SECRET_OPENING, FZN_RPC_SECRET_MADE, FZN_RPC_SECRET_OPENED,
+       FZN_RPC_SECRET_WRONG, FZN_RPC_SECRET_FAILED };
+typedef struct fzn_rpc_secret {
+	int state;
+	unsigned long done, steps;
+	char key[65]; /* made or opened */
+} fzn_rpc_secret_t;
+int fzn_rpc_secret_make(fzn_rpc_t *c, char words[FZN_RPC_SECRET_WORDS], unsigned long *steps);
+int fzn_rpc_secret_open(fzn_rpc_t *c, const char *words, size_t len, unsigned long *steps);
+int fzn_rpc_secret_state(fzn_rpc_t *c, fzn_rpc_secret_t *out);
+int fzn_rpc_secret_stop(fzn_rpc_t *c);
+
 /* HOW MANY OF THOSE IN CHARGE A CHANGE TAKES (fuzznet sec 1937): `k` of `members`, and `offered`,
  * the lower k offered with a change that would leave one loss from being locked out.
  * `trusted_k_set` asks for `k`, signed by this device: it holds once as many have signed as k

@@ -93108,7 +93108,7 @@ suspected, as whoever has today's root key could sign a record of their own.
 | 2 | people and machines apart, and the taking apart | the machines' root reads nobody's notes |
 | 3 | the rules as lines, the groups, the clients' lists | netcfgd's and diskcfgd's questions answered |
 | 4 | power told (done, sec 1874) and waiting; lost; silence and its lift | a theft stopped |
-| 5 | the secret | a fight settled; after a cryptographer's review |
+| 5 | the secret | a fight settled; built without the review, sec 1938 |
 
 ### What could sink it
 
@@ -95526,6 +95526,59 @@ lock-out is read (`get trusted-k`'s third word) and not yet put to the person be
 set takes a forged one.
 
 **Tests:** `trusted_test` (k raised), `provision_test`, `hosts_view_test`. Sabotage: four entries.
+
+## 1938. The secret: three words in one's head, an hour to open, 2026-12-22 {#secret}
+
+Status:  settled 2026-12-22
+Decides: secret
+
+Sec 1862's fifth step, which waited on a cryptographer's review. The holder: "we are not going
+to get a cryptographers review, eventually almost all data it holds will have to sync over
+fuzznet but we need to mind the details."
+
+**Built as a spare kept in the head** (sec 1870): a key in charge that no device keeps, that
+only takes out, and that is in hand for ten minutes once opened. What is new is how it is held:
+
+- **Three made-up words** of five letters, consonant and vowel in turn, from sixteen and five
+  (`node/secret.h`): about 50 bits, the last letter a check on the rest, so a letter typed wrong
+  or two swapped are said at once and not after the hour. Made by the device, never chosen.
+- **An hour to open, on the device that made it**: a chain of Argon2id steps of 8 MiB, each of
+  the one before, through the backup's stretch (sec 1761). The number of steps is counted at
+  making from one step's time there, so a slower phone takes longer. Chained, more processors
+  do not shorten one try. The work runs in a child of the host, which says how far it is down a
+  pipe and dies with the host; the host's own loop waits on nothing.
+- **What is kept and synced** is the estate's setting `secret/` and the key's first 16 hex: the
+  salt and the steps, which any device of the estate needs to open it, and the spare's own
+  `spare/`. *Never the words, nor the seed*: the words are wiped as the work begins, the seed when
+  it is in hand or put in charge. `tool/live_secret.py` looks for the words in every file of both
+  devices, their logs included, and finds none.
+- `add secret`, `put secret WORDS`, `get secret`, `remove secret`, `list secret`;
+  `fuzznet secret-make`, `secret-use` (the words a line of input, never an argument),
+  `secret-state`, `secret-stop`; in the hosts window *Make a secret...*, how far it is, and
+  *Open it*.
+
+**What the box can tell, and why it is let:** the key is in the trusted set like any member, so a
+device can tell right words from wrong after the hour, and so can a thief holding a device.
+Sec 1859's table with the box telling, one try an hour: Eve's 1000 machines for two weeks try
+some 336,000 sets of words of about 2^46 -- about one chance in 200 million. The box that cannot
+tell (cryptographic camouflage) wants the public key off every device, and that is what was to
+be reviewed; it is not built.
+
+**Left:** the box that cannot tell; making it on a phone, whose hour is the phone's own; a word
+list of real words in place of made-up ones (open below).
+
+### Open: real words for the secret {#secret-words}
+
+Status:  open
+Decides: secret-words
+
+Sec 1859's table assumed three words of a list of 7776, the size of the Diceware and EFF lists.
+Such a list is somebody else's work under its own terms (the EFF's is CC BY 3.0), which is the
+holder's to take or not; so the words are made up instead, pronounceable and about as strong.
+Real words are easier to keep in one's head. *Whose decision:* the holder's -- a published list
+and its terms, or one written here, or the made-up words as they are.
+
+**Tests:** `secret_test`, `hosts_view_test`, `tool/live_secret.py`. Sabotage: four entries.
 ## 1940. A node becoming the face as another does follows it, 2026-12-22 {#face-again}
 
 Status:  settled 2026-12-22

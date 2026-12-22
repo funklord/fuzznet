@@ -250,6 +250,7 @@
 /node/test/apply_test
 /node/test/trusted_test
 /node/test/spare_test
+/node/test/secret_test
 /node/test/client_test
 /node/test/rule_test
 /node/test/contact_check_test

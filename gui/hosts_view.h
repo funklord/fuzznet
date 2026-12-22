@@ -98,6 +98,12 @@ public:
 	/* When it was last backed up, as said. */
 	/* A SPARE, sec 1870: made, and its text then on the screen until it is put away; one
 	 * typed in, so that what is taken out next is signed by it too. */
+	/* THE SECRET, sec 1938: three words made and shown once, worked on an hour; or typed, and
+	 * worked through to open. `read_secret` says how far, and is asked again while it works. */
+	bool make_secret();
+	bool use_secret(const QString &words);
+	void read_secret();
+	QString secret_said() const;
 	bool make_spare();
 	void spare_written(); /* the text off the screen again */
 	bool use_spare(const QString &text);
@@ -172,6 +178,11 @@ private:
 	QLabel *m_spares;
 	QLineEdit *m_spare_typed;
 	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written;
+	QLabel *m_secret_said;
+	QLineEdit *m_secret_typed;
+	class QPushButton *m_secret_make, *m_secret_use, *m_secret_stop;
+	class QTimer *m_secret_timer;
+	bool m_secret_shown = false; /* the words on screen, as they were made */
 	class QPlainTextEdit *m_spare_text;
 	void read_spares();
 	QLabel *m_halted;

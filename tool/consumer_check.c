@@ -328,6 +328,7 @@
 #include <fuzznet/node/tcp_way.h>
 #include <fuzznet/node/schema_files.h>
 #include <fuzznet/node/spare.h>
+#include <fuzznet/node/secret.h>
 #include <fuzznet/node/client.h>
 #include <fuzznet/node/rule.h>
 #include <fuzznet/node/roster.h>

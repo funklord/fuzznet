@@ -50,7 +50,7 @@ static int granted;
 static char own_name[64];
 static int name_clears;
 
-static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1;
+static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 
@@ -140,6 +140,22 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return backed_up_at ? (size_t)snprintf(reply, cap, "ok %d\n", backed_up_at)
 		                    : (size_t)snprintf(reply, cap, "ok never\n");
 	/* k, sec 1937: four in charge, and k as this device asked it (one asking is enough here). */
+	/* THE SECRET, sec 1938: made, worked on, done. */
+	if (!strcmp(line, "add secret")) {
+		secret_state = 1;
+		return (size_t)snprintf(reply, cap, "ok tabek moril sudak 3600\n");
+	}
+	if (!strncmp(line, "put secret ", 11)) {
+		if (strcmp(line + 11, "tabek moril sudak"))
+			return (size_t)snprintf(reply, cap, "error a letter of the secret is wrong, or two are the wrong way round: read it again\n");
+		secret_state = 2;
+		return (size_t)snprintf(reply, cap, "ok 3600\n");
+	}
+	if (!strcmp(line, "get secret"))
+		return secret_state == 1   ? (size_t)snprintf(reply, cap, "ok making 900 3600\n")
+		       : secret_state == 2 ? (size_t)snprintf(reply, cap, "ok opening 1800 3600\n")
+		       : secret_state == 3 ? (size_t)snprintf(reply, cap, "ok opened %064d\n", 7)
+		                           : (size_t)snprintf(reply, cap, "ok none\n");
 	if (!strcmp(line, "get trusted-k"))
 		return (size_t)snprintf(reply, cap, "ok %d 4 %d\n", trusted_k, trusted_k);
 	if (!strncmp(line, "set trusted-k ", 14)) {
@@ -399,6 +415,15 @@ int main(int argc, char **argv)
 		CHECK(v.set_two(true) && trusted_k == 2 && v.two_checked() && v.status().contains("take two"),
 		      "two to change who is in charge was not asked, or not shown");
 		CHECK(v.set_two(false) && trusted_k == 1 && !v.two_checked(), "one again was not asked");
+		CHECK(v.make_secret() && v.secret_said().contains("tabek moril sudak"), "the secret's words are not shown as made");
+		v.read_secret();
+		CHECK(v.secret_said().contains("tabek moril sudak"), "the words went from the screen while they are being made");
+		CHECK(!v.use_secret("tabek moril sudax") && v.status().contains("letter of the secret is wrong"),
+		      "why the words were refused is not said");
+		CHECK(v.use_secret("  tabek moril sudak ") && v.secret_said().contains("50%"), "how far the opening is, is not said");
+		secret_state = 3;
+		v.read_secret();
+		CHECK(v.secret_said().contains("open") && !v.secret_said().contains("tabek"), "what came of it is not said, or the words stay");
 	}
 
 	/* A SPARE, sec 1870: on the screen in fours until it is written down, and no longer. */

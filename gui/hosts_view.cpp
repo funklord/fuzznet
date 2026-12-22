@@ -31,6 +31,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <string.h>
@@ -201,6 +202,52 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	spare_use->addWidget(m_spare_typed, 1);
 	spare_use->addWidget(m_spare_use);
 	more->addLayout(spare_use);
+	/* THE SECRET, sec 1938: a spare in one's head, an hour to open. */
+	auto *secret_note = fzn_plain_label(tr("A secret is a spare you keep in your head: three made-up words. Opening it takes "
+	                                       "an hour of this device's work, so whoever guesses at it guesses slowly."),
+	                                    this);
+	secret_note->setWordWrap(true);
+	more->addWidget(secret_note);
+	m_secret_said = fzn_plain_label(this);
+	m_secret_said->setWordWrap(true);
+	m_secret_said->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_secret_said->hide();
+	more->addWidget(m_secret_said);
+	m_secret_make = new QPushButton(tr("Make a secret..."), this);
+	m_secret_stop = new QPushButton(tr("Stop"), this);
+	m_secret_stop->hide();
+	auto *secret_acts = new QHBoxLayout;
+	secret_acts->addWidget(m_secret_make);
+	secret_acts->addWidget(m_secret_stop);
+	secret_acts->addStretch(1);
+	more->addLayout(secret_acts);
+	m_secret_typed = new QLineEdit(this);
+	m_secret_typed->setPlaceholderText(tr("three words"));
+	m_secret_typed->setAccessibleName(tr("The secret's three words"));
+	m_secret_typed->setEchoMode(QLineEdit::Password);
+	m_secret_use = new QPushButton(tr("Open it"), this);
+	auto *secret_use = new QHBoxLayout;
+	secret_use->addWidget(m_secret_typed, 1);
+	secret_use->addWidget(m_secret_use);
+	more->addLayout(secret_use);
+	/* HOW FAR, asked every two seconds while it works and not otherwise. */
+	m_secret_timer = new QTimer(this);
+	m_secret_timer->setInterval(2000);
+	connect(m_secret_timer, &QTimer::timeout, [this]() { read_secret(); });
+	connect(m_secret_make, &QPushButton::clicked, [this]() { make_secret(); });
+	connect(m_secret_use, &QPushButton::clicked, [this]() {
+		if (use_secret(m_secret_typed->text()))
+			m_secret_typed->clear();
+	});
+	connect(m_secret_typed, &QLineEdit::returnPressed, [this]() {
+		if (use_secret(m_secret_typed->text()))
+			m_secret_typed->clear();
+	});
+	connect(m_secret_stop, &QPushButton::clicked, [this]() {
+		if (fzn_rpc_secret_stop(&m_rpc->c) != FZN_RPC_OK)
+			say(failed_words(m_rpc));
+		read_secret();
+	});
 	/* A PERSON'S BUTTON, sec 1931, beside the spare that lifts it. */
 	auto *halt_note = fzn_plain_label(tr("If a device of yours is in other hands and you cannot take it out yet, halt everything: "
 	                                     "nobody then has a say in who is in charge, on any device, until two of yours, or one and "
@@ -510,6 +557,7 @@ bool fzn_hosts_view::refresh()
 	read_backed_up();
 	read_spares();
 	read_halt();
+	read_secret();
 	/* EVERY AUTHORITY THIS HOST HAS ISSUED, sec 1542: each capability, to
 	 * whom -- named as one of this user's hosts where it is one -- until
 	 * when, and revoked as far as this host has heard. Admin alone, and a
@@ -870,6 +918,80 @@ bool fzn_hosts_view::use_spare(const QString &text)
 }
 
 QString fzn_hosts_view::spare_shown() const { return m_spare_text->toPlainText(); }
+
+bool fzn_hosts_view::make_secret()
+{
+	char words[FZN_RPC_SECRET_WORDS];
+	unsigned long steps = 0;
+
+	if (fzn_rpc_secret_make(&m_rpc->c, words, &steps) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	/* SHOWN THIS ONCE, until the work is done or another look is taken. */
+	m_secret_said->setText(tr("Your secret: %1\n\nKeep these three words in your head and nowhere else: they are not shown "
+	                          "again, and no device keeps them. This device works on them for about an hour; you can go on "
+	                          "meanwhile.")
+	                               .arg(QString::fromLatin1(words)));
+	memset(words, 0, sizeof words);
+	m_secret_shown = true;
+	m_secret_said->show();
+	m_secret_make->setEnabled(false);
+	m_secret_stop->show();
+	m_secret_timer->start();
+	return true;
+}
+
+bool fzn_hosts_view::use_secret(const QString &text)
+{
+	const QByteArray typed = text.toUtf8();
+	unsigned long steps = 0;
+
+	if (text.trimmed().isEmpty()) {
+		say(tr("Type the secret's three words first."));
+		return false;
+	}
+	if (fzn_rpc_secret_open(&m_rpc->c, typed.constData(), (size_t)typed.size(), &steps) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	say(tr("This device works the words through for about an hour. You can go on meanwhile."));
+	read_secret();
+	return true;
+}
+
+void fzn_hosts_view::read_secret()
+{
+	fzn_rpc_secret_t s;
+	const bool known = fzn_rpc_secret_state(&m_rpc->c, &s) == FZN_RPC_OK;
+	const bool working = known && (s.state == FZN_RPC_SECRET_MAKING || s.state == FZN_RPC_SECRET_OPENING);
+
+	if (working) {
+		const QString far = tr("%1%").arg(s.steps ? (int)(100.0 * (double)s.done / (double)s.steps) : 0);
+		/* THE WORDS STAY ON SCREEN while they are being made, and are said below them. */
+		if (s.state == FZN_RPC_SECRET_OPENING || !m_secret_shown)
+			m_secret_said->setText(s.state == FZN_RPC_SECRET_MAKING ? tr("A secret is being made: %1 done.").arg(far)
+			                                                        : tr("The secret is being opened: %1 done.").arg(far));
+		m_secret_said->show();
+		m_secret_timer->start();
+	} else {
+		m_secret_timer->stop();
+		m_secret_shown = false;
+		m_secret_said->setText(!known                               ? QString()
+		                       : s.state == FZN_RPC_SECRET_MADE   ? tr("Your secret is made, and counts as a spare.")
+		                       : s.state == FZN_RPC_SECRET_OPENED ? tr("The secret is open: it counts here for ten minutes. Take out "
+		                                                               "the device that is not yours any more now.")
+		                       : s.state == FZN_RPC_SECRET_WRONG  ? tr("Those words are not this estate's secret.")
+		                       : s.state == FZN_RPC_SECRET_FAILED ? tr("The work on the secret failed; this device's log says why.")
+		                                                          : QString());
+		m_secret_said->setVisible(!m_secret_said->text().isEmpty());
+	}
+	m_secret_make->setEnabled(!working);
+	m_secret_use->setEnabled(!working);
+	m_secret_stop->setVisible(working);
+}
+
+QString fzn_hosts_view::secret_said() const { return m_secret_said->text(); }
 QString fzn_hosts_view::spares() const { return m_spares->text(); }
 
 void fzn_hosts_view::read_spares()

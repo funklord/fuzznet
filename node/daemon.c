@@ -887,6 +887,7 @@ static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static size_t power_over, power_over_at;
 static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -1068,6 +1069,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `get trusted-k`, `set trusted-k K`, sec 1937. */
 	if (!n)
 		n = trusted_k_local(origin, request, reply, reply_cap);
+	/* `add`, `put`, `get`, `list` and `remove secret`, sec 1938. */
+	if (!n)
+		n = secret_local(origin, request, reply, reply_cap);
 	/* `add rule`, `list rule`, `remove rule`, sec 1871. */
 	if (!n)
 		n = rule_local(origin, request, reply, reply_cap);
@@ -18642,6 +18646,36 @@ static uint64_t spare_made(const uint8_t key[FZN_PUBKEY_LEN])
 	return strtoull((const char *)value, NULL, 10);
 }
 
+static const char *spare_hold(const uint8_t seed[FZN_SIGN_SEED_LEN], uint8_t key[FZN_PUBKEY_LEN])
+{
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	fzn_sign_seat_t seat;
+
+	spare_away();
+	if (!roots)
+		return "this node keeps no estate";
+	fzn_sign_monocypher_init(&spare_sign_ops, &spare_signer);
+	fzn_sign_monocypher_seat_init(&seat, &spare_signer);
+	if (!seat.install(seat.ctx, seed, key)) {
+		spare_away();
+		return "that spare's key would not be made";
+	}
+	/* OF THIS ESTATE, and not taken out since: anything else signs nothing here, and whoever
+	 * typed it is to know now. */
+	if (!fzn_node_roots_member(roots, key)) {
+		spare_away();
+		return "that is a spare of somebody else's, or of before you began anew: it has no say here";
+	}
+	memcpy(roots->spare, key, FZN_PUBKEY_LEN);
+	roots->spare_sign = &spare_sign_ops;
+	spare_until = mono_ms() + FZN_SPARE_IN_HAND_S * 1000u;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	say(FZN_ENTRY_NOTE, "node/spare", "a spare in hand here, %.8s: what is taken out in the next %u s is signed by it too", hex,
+	    FZN_SPARE_IN_HAND_S);
+	return NULL;
+}
+
 /* `add spare`: a key made, put in charge and answered, `ok TEXT KEY`, and kept nowhere.
  * `list spare`: `ok N KEY,SECONDS ...`, those in charge now. `put spare TEXT`: in hand for
  * FZN_SPARE_IN_HAND_S, `ok KEY SECONDS`; `remove spare` puts it away again. A spare lost is
@@ -18697,23 +18731,12 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	fzn_sign_monocypher_seat_init(&seat, &spare_signer);
 	if (request->parsed == FZN_VERB_PUT) {
 		why = fzn_spare_read((const char *)at, left, contact_hash_ops, seed);
-		if (!why && !seat.install(seat.ctx, seed, key))
-			why = "that spare's key would not be made";
+		if (!why)
+			why = spare_hold(seed, key);
 		fzn_wipe(seed, sizeof(seed));
-		/* OF THIS ESTATE, and not taken out since: anything else signs nothing here, and
-		 * whoever typed it is to know now. */
-		if (!why && !fzn_node_roots_member(roots, key))
-			why = "that is a spare of somebody else's, or of before you began anew: it has no say here";
-		if (why) {
-			spare_away();
+		if (why)
 			return (size_t)snprintf(reply, cap, "error %s\n", why);
-		}
-		memcpy(roots->spare, key, FZN_PUBKEY_LEN);
-		roots->spare_sign = &spare_sign_ops;
-		spare_until = mono_ms() + FZN_SPARE_IN_HAND_S * 1000u;
 		hex_of(key, FZN_PUBKEY_LEN, hex);
-		say(FZN_ENTRY_NOTE, "node/spare", "a spare typed in here, %.8s: what is taken out in the next %u s is signed by it too", hex,
-		    FZN_SPARE_IN_HAND_S);
 		return (size_t)snprintf(reply, cap, "ok %s %u\n", hex, FZN_SPARE_IN_HAND_S);
 	}
 	if (!contact_rng_ops->fill(contact_rng_ops->ctx, seed, sizeof(seed)) || !seat.install(seat.ctx, seed, key)
@@ -18743,6 +18766,346 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	out = (size_t)snprintf(reply, cap, "ok %s %s\n", text, hex);
 	fzn_wipe(text, sizeof(text));
 	return out;
+}
+
+/* ---- the secret, sec 1938 -------------------------------------------------- */
+
+#include "secret.h"
+
+static int tcp_alive[2];
+static void tcp_child_keeps(int a, int b);
+static int tcp_alive_ready(void);
+
+/* THE HOUR'S WORK, in a child of its own, so that nothing here waits on it: it says how far it
+ * is down the pipe, a number of steps, and at its end the seed after a mark. Ended with this
+ * host, as it reads the pipe this host's TCP child reads too. */
+static struct {
+	pid_t pid;
+	int fd;
+	int making;          /* 1 making, 0 opening */
+	uint32_t done, steps;
+	uint8_t salt[FZN_SECRET_SALT_LEN];
+	uint8_t want[FZN_PUBKEY_LEN]; /* opening: the key it is to be, by the estate's setting */
+	uint64_t began_ms;
+	/* WHAT CAME OF THE LAST: 0 nothing, 1 made, 2 opened, 3 the words did not open it, 4 failed. */
+	int last;
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint8_t got[4u + FZN_SIGN_SEED_LEN];
+	size_t got_len;
+} secret_job = { 0, -1, 0, 0, 0, { 0 }, { 0 }, 0, 0, { 0 }, { 0 }, 0 };
+
+#define SECRET_SEED_MARK 0xffffffffu
+
+static void secret_stop(void)
+{
+	if (secret_job.pid > 0) {
+		(void)kill(secret_job.pid, SIGKILL);
+		(void)waitpid(secret_job.pid, NULL, 0);
+	}
+	if (secret_job.fd >= 0)
+		(void)close(secret_job.fd);
+	secret_job.pid = 0;
+	secret_job.fd = -1;
+	fzn_wipe(secret_job.got, sizeof(secret_job.got));
+	secret_job.got_len = 0;
+}
+
+/* THE CHILD: every step, how far it is said each second, and the seed at the end. */
+static void secret_child(fzn_secret_work_t *w, int out)
+{
+	uint8_t seed[FZN_SIGN_SEED_LEN], said[4u + FZN_SIGN_SEED_LEN];
+	uint64_t told = 0;
+	int done = 0;
+
+	tcp_child_keeps(out, -1);
+	while (!done) {
+		struct pollfd parent = { tcp_alive[0], POLLIN, 0 };
+
+		if ((done = fzn_secret_step(w, 1u)) < 0)
+			_exit(1);
+		/* GONE, the host that asked: nobody to tell. */
+		if (tcp_alive[0] >= 0 && poll(&parent, 1u, 0) > 0)
+			_exit(0);
+		if (!done && mono_ms() >= told + 1000u) {
+			said[0] = (uint8_t)(w->done >> 24);
+			said[1] = (uint8_t)(w->done >> 16);
+			said[2] = (uint8_t)(w->done >> 8);
+			said[3] = (uint8_t)w->done;
+			if (write(out, said, 4u) != 4)
+				_exit(0);
+			told = mono_ms();
+		}
+	}
+	if (!fzn_secret_seed(w, contact_hash_ops, seed))
+		_exit(1);
+	memset(said, 0xff, 4u);
+	memcpy(said + 4u, seed, sizeof(seed));
+	fzn_wipe(seed, sizeof(seed));
+	fzn_secret_end(w);
+	_exit(write(out, said, sizeof(said)) == (ssize_t)sizeof(said) ? 0 : 1);
+}
+
+/* BEGUN, the words wiped here at once: 1, or 0 with why in `*why`. */
+static int secret_start(const char words[FZN_SECRET_TEXT_LEN], const uint8_t salt[FZN_SECRET_SALT_LEN], uint32_t steps, int making,
+                        const char **why)
+{
+	fzn_secret_work_t w;
+	int fds[2];
+
+	secret_stop();
+	if (!estate_owner() || !fzn_secret_begin(&w, words, estate_owner(), salt, steps, fzn_password_monocypher_key, contact_hash_ops)) {
+		*why = "the secret's work would not begin";
+		return 0;
+	}
+	if (!tcp_alive_ready() || pipe(fds) != 0) {
+		fzn_secret_end(&w);
+		*why = "no pipe for the secret's work";
+		return 0;
+	}
+	if ((secret_job.pid = fork()) == 0) {
+		(void)close(fds[0]);
+		secret_child(&w, fds[1]);
+	}
+	fzn_secret_end(&w);
+	(void)close(fds[1]);
+	if (secret_job.pid < 0) {
+		(void)close(fds[0]);
+		secret_job.pid = 0;
+		*why = "the secret's work would not start";
+		return 0;
+	}
+	(void)fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
+	(void)fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+	secret_job.fd = fds[0];
+	secret_job.making = making;
+	secret_job.done = 0;
+	secret_job.steps = steps;
+	memcpy(secret_job.salt, salt, FZN_SECRET_SALT_LEN);
+	secret_job.began_ms = mono_ms();
+	secret_job.last = 0;
+	return 1;
+}
+
+/* THE SETTING that says how to open the secret `key` is: its name, NUL after it. */
+static void secret_setting(const uint8_t key[FZN_PUBKEY_LEN], char out[sizeof(FZN_SECRET_SETTING) + 16u])
+{
+	memcpy(out, FZN_SECRET_SETTING, sizeof(FZN_SECRET_SETTING) - 1u);
+	hex_of(key, 8u, out + sizeof(FZN_SECRET_SETTING) - 1u);
+}
+
+/* HELD, a seed: in charge as the spare in hand for FZN_SPARE_IN_HAND_S. NULL, or why not. */
+static const char *spare_hold(const uint8_t seed[FZN_SIGN_SEED_LEN], uint8_t key[FZN_PUBKEY_LEN]);
+
+/* WHAT CAME OF IT, once the child has said its seed. */
+static void secret_done(const uint8_t seed[FZN_SIGN_SEED_LEN])
+{
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	char name[sizeof(FZN_SECRET_SETTING) + 16u], params[FZN_SECRET_PARAMS_LEN], made[24];
+	fzn_sign_monocypher_t signer;
+	fzn_sign_ops_t signer_ops;
+	fzn_sign_seat_t seat;
+	fzn_node_roots_err_t err;
+	const char *why;
+	size_t len;
+
+	if (!secret_job.making) {
+		why = spare_hold(seed, secret_job.key);
+		secret_job.last = why ? 3 : 2;
+		if (why)
+			say(FZN_ENTRY_NOTE, "node/secret", "the secret was worked through and opened nothing: %s", why);
+		else
+			say(FZN_ENTRY_NOTE, "node/secret", "the secret opened after %llu s: in hand for %u s",
+			    (unsigned long long)((mono_ms() - secret_job.began_ms) / 1000u), FZN_SPARE_IN_HAND_S);
+		return;
+	}
+	fzn_sign_monocypher_init(&signer_ops, &signer);
+	fzn_sign_monocypher_seat_init(&seat, &signer);
+	if (!roots || !seat.install(seat.ctx, seed, secret_job.key)) {
+		fzn_wipe(&signer, sizeof(signer));
+		secret_job.last = 4;
+		say(FZN_ENTRY_ERROR, "node/secret", "the secret's key would not be made");
+		return;
+	}
+	fzn_wipe(&signer, sizeof(signer));
+	/* SAID HOW TO OPEN IT FIRST, then put in charge: a device that hears the key hears how. */
+	secret_setting(secret_job.key, name);
+	len = fzn_secret_params_write(secret_job.salt, secret_job.steps, params);
+	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)name, strlen(name), 1,
+	                              (const uint8_t *)params, len);
+	memcpy(name, FZN_SPARE_SETTING, sizeof(FZN_SPARE_SETTING) - 1u);
+	hex_of(secret_job.key, 8u, name + sizeof(FZN_SPARE_SETTING) - 1u);
+	name[sizeof(FZN_SPARE_SETTING) - 1u + 16u] = '\0';
+	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)name, strlen(name), 1,
+	                              (const uint8_t *)made, (size_t)snprintf(made, sizeof(made), "%llu", (unsigned long long)wall_clock()));
+	err = fzn_node_roots_change(roots, running_admin->store, contact_id->pubkey, running_admin->id->sign, 0, secret_job.key, NULL);
+	journal_pushed = 1;
+	news_round_due = 1;
+	secret_job.last = err == FZN_NODE_ROOTS_OK ? 1 : 4;
+	say(err == FZN_NODE_ROOTS_OK ? FZN_ENTRY_NOTE : FZN_ENTRY_ERROR, "node/secret",
+	    "a secret made in %llu s, %02x%02x%02x%02x: %s", (unsigned long long)((mono_ms() - secret_job.began_ms) / 1000u),
+	    secret_job.key[0], secret_job.key[1], secret_job.key[2], secret_job.key[3],
+	    err == FZN_NODE_ROOTS_OK ? "put in charge, and kept on no device" : fzn_node_roots_err_str(err));
+}
+
+static void secret_tick(void)
+{
+	ssize_t n;
+
+	if (secret_job.fd < 0)
+		return;
+	while ((n = read(secret_job.fd, secret_job.got + secret_job.got_len, sizeof(secret_job.got) - secret_job.got_len)) > 0) {
+		secret_job.got_len += (size_t)n;
+		/* HOW FAR, four bytes at a time; or the mark and the seed. */
+		while (secret_job.got_len >= 4u) {
+			const uint32_t v = (uint32_t)secret_job.got[0] << 24 | (uint32_t)secret_job.got[1] << 16 | (uint32_t)secret_job.got[2] << 8
+			                   | secret_job.got[3];
+
+			if (v == SECRET_SEED_MARK) {
+				if (secret_job.got_len < sizeof(secret_job.got))
+					break;
+				secret_job.done = secret_job.steps;
+				secret_done(secret_job.got + 4u);
+				secret_stop();
+				return;
+			}
+			secret_job.done = v;
+			memmove(secret_job.got, secret_job.got + 4u, secret_job.got_len - 4u);
+			secret_job.got_len -= 4u;
+		}
+		if (secret_job.got_len == sizeof(secret_job.got))
+			break;
+	}
+	/* ENDED WITH NOTHING TO SAY: it failed. */
+	if (n == 0) {
+		say(FZN_ENTRY_ERROR, "node/secret", "the secret's work ended at step %lu of %lu with nothing to say", (unsigned long)secret_job.done,
+		    (unsigned long)secret_job.steps);
+		secret_job.last = 4;
+		secret_stop();
+	}
+}
+
+/* THE SECRET IN CHARGE TO OPEN: the newest `secret/` the estate holds whose key is in charge. */
+struct secret_found {
+	uint8_t salt[FZN_SECRET_SALT_LEN];
+	uint32_t steps;
+	char prefix[17];
+	int found;
+	size_t n;
+};
+
+static void secret_seen(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct secret_found *f = ctx;
+	uint8_t salt[FZN_SECRET_SALT_LEN];
+	uint32_t steps = 0;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_SECRET_SETTING) - 1u + 16u
+	    || memcmp(s->key, FZN_SECRET_SETTING, sizeof(FZN_SECRET_SETTING) - 1u) != 0
+	    || !fzn_secret_params_read(s->value, s->value_len, salt, &steps))
+		return;
+	f->n++;
+	memcpy(f->salt, salt, sizeof(salt));
+	f->steps = steps;
+	memcpy(f->prefix, s->key + sizeof(FZN_SECRET_SETTING) - 1u, 16u);
+	f->prefix[16] = '\0';
+	f->found = 1;
+}
+
+/* `add secret`: three words made, `ok WORDS STEPS`, shown once, and an hour's work begun, at its
+ * end a key in charge that no device keeps. `put secret WORDS`: worked through against the
+ * estate's secret, `ok STEPS`, and at its end in hand as a spare is. `get secret`: `ok none`,
+ * `ok making|opening DONE STEPS`, or what came of the last, `ok made|opened KEY`, `ok wrong` or
+ * `ok failed`. `remove secret` stops it. `list secret`: `ok N`, those the estate holds. */
+static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char *const LAST[] = { "none", "made", "opened", "wrong", "failed" };
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n;
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	char words[FZN_SECRET_TEXT_LEN], hex[2u * FZN_PUBKEY_LEN + 1u];
+	struct secret_found f;
+	uint8_t salt[FZN_SECRET_SALT_LEN];
+	const char *why = NULL;
+	uint32_t steps;
+	uint64_t began;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "secret", 6u) != 0)
+		return 0;
+	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_PUT && request->parsed != FZN_VERB_GET
+	    && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied who is in charge is this node's own user's\n");
+	if (!roots || !contact_rng_ops || !contact_hash_ops || !contact_id || !roots->trusted.now)
+		return (size_t)snprintf(reply, cap, "error this node keeps no estate with a trusted set\n");
+	if (request->parsed != FZN_VERB_PUT && left)
+		return (size_t)snprintf(reply, cap, "malformed add, get, list or remove secret, or put secret WORDS\n");
+	if (request->parsed == FZN_VERB_GET) {
+		if (secret_job.pid > 0)
+			return (size_t)snprintf(reply, cap, "ok %s %lu %lu\n", secret_job.making ? "making" : "opening",
+			                        (unsigned long)secret_job.done, (unsigned long)secret_job.steps);
+		if (secret_job.last == 1 || secret_job.last == 2) {
+			hex_of(secret_job.key, FZN_PUBKEY_LEN, hex);
+			return (size_t)snprintf(reply, cap, "ok %s %s\n", LAST[secret_job.last], hex);
+		}
+		return (size_t)snprintf(reply, cap, "ok %s\n", LAST[secret_job.last]);
+	}
+	memset(&f, 0, sizeof(f));
+	if (request->parsed == FZN_VERB_LIST) {
+		(void)fzn_node_settings_each(&node_settings, secret_seen, &f);
+		return (size_t)snprintf(reply, cap, "ok %zu\n", f.n);
+	}
+	if (request->parsed == FZN_VERB_REMOVE) {
+		const int was = secret_job.pid > 0;
+
+		secret_stop();
+		if (was)
+			say(FZN_ENTRY_NOTE, "node/secret", "the secret's work stopped at step %lu of %lu, as asked", (unsigned long)secret_job.done,
+			    (unsigned long)secret_job.steps);
+		return (size_t)snprintf(reply, cap, was ? "ok\n" : "error no secret is being worked on here\n");
+	}
+	if (request->parsed == FZN_VERB_ADD) {
+		fzn_secret_work_t probe;
+
+		if (!fzn_node_roots_stands(roots, contact_id->pubkey))
+			return (size_t)snprintf(reply, cap, "error this device is not in charge, so it can make no secret: make it on one that is\n");
+		if (!fzn_secret_make(contact_rng_ops->fill, contact_rng_ops->ctx, words)
+		    || !contact_rng_ops->fill(contact_rng_ops->ctx, salt, sizeof(salt)))
+			return (size_t)snprintf(reply, cap, "error no randomness for a secret\n");
+		/* AN HOUR HERE: one step timed, the rest counted from it. */
+		if (!fzn_secret_begin(&probe, words, estate_owner(), salt, 1u, fzn_password_monocypher_key, contact_hash_ops)) {
+			fzn_wipe(words, sizeof(words));
+			return (size_t)snprintf(reply, cap, "error the secret's work would not begin\n");
+		}
+		began = mono_us();
+		n = fzn_secret_step(&probe, 1u) == 1;
+		steps = fzn_secret_steps_for((uint32_t)FZN_TUNE("SECRET_S", FZN_SECRET_SECONDS, FZN_SECRET_SECONDS), mono_us() - began);
+		fzn_secret_end(&probe);
+		if (!n || !secret_start(words, salt, steps, 1, &why)) {
+			fzn_wipe(words, sizeof(words));
+			return (size_t)snprintf(reply, cap, "error %s\n", why ? why : "no memory for the secret's work");
+		}
+		say(FZN_ENTRY_NOTE, "node/secret", "a secret's words made and shown once; %lu steps begun, an hour's here", (unsigned long)steps);
+		n = (size_t)snprintf(reply, cap, "ok %s %lu\n", words, (unsigned long)steps);
+		fzn_wipe(words, sizeof(words));
+		return n;
+	}
+	/* `put secret WORDS`: read, and against the estate's newest secret. */
+	if ((why = fzn_secret_read((const char *)at, left, words)) != NULL)
+		return (size_t)snprintf(reply, cap, "error %s\n", why);
+	(void)fzn_node_settings_each(&node_settings, secret_seen, &f);
+	if (!f.found) {
+		fzn_wipe(words, sizeof(words));
+		return (size_t)snprintf(reply, cap, "error this estate has no secret yet: make one on a device in charge\n");
+	}
+	if (!secret_start(words, f.salt, f.steps, 0, &why)) {
+		fzn_wipe(words, sizeof(words));
+		return (size_t)snprintf(reply, cap, "error %s\n", why);
+	}
+	fzn_wipe(words, sizeof(words));
+	say(FZN_ENTRY_NOTE, "node/secret", "the secret %s is being worked through: %lu steps", f.prefix, (unsigned long)f.steps);
+	return (size_t)snprintf(reply, cap, "ok %lu\n", (unsigned long)f.steps);
 }
 
 /* `add halt`: a person's button, sec 1931, `ok`; `remove halt` takes back one this host pressed;
@@ -46631,6 +46994,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("typing_sweep", typing_sweep());
 			LOOP_TIMED("typing_pay", typing_pay());
 			LOOP_TIMED("spare_tick", spare_tick());
+			LOOP_TIMED("secret_tick", secret_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("shares_pass", shares_pass(!npulls));
 			LOOP_TIMED("apart_tick", apart_tick(pulls, npulls, !round_step));
