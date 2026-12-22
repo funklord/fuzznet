@@ -95579,6 +95579,48 @@ Real words are easier to keep in one's head. *Whose decision:* the holder's -- a
 and its terms, or one written here, or the made-up words as they are.
 
 **Tests:** `secret_test`, `hosts_view_test`, `tool/live_secret.py`. Sabotage: four entries.
+
+## 1939. A machine's own key as a fallback in an estate's set, modelled, 2026-12-22 {#fallback-key}
+
+Status:  open
+Decides: fallback-key
+
+Sec 1862's question 2, answered yes by the holder (2026-12-16): a machine's own key may be in
+an estate's set as a **fallback**, "what it alone signs waits a week, and any person in the set
+can refuse it", so the estate is not islanded with its people and one machine's root does not
+take it. Step 1, the model (`tool/auth_set.py`, `make model`):
+
+- **What fallbacks alone sign is slow**: it goes only once it has stood a week where it is
+  judged, and never where anybody else in the set has answered it -- any change following the
+  same record with a signature of one who is no fallback. A halt by fallbacks alone is no halt.
+  A person's change, with or without a fallback's signature beside it, goes at once.
+
+| a person's device P, the machine's key M a fallback, k 1 | M's change at once | a week on | P answered |
+|---|---|---|---|
+| P lost, M lets a new person in | as it was | M's | P's |
+| M stolen, lets the thief in | as it was | M's | P's |
+| M stolen, takes P out | as it was | M's | P's |
+
+The cost is the second column's last two rows: a person who does not look for a week loses the
+estate to whoever holds M, which is what the week is for and why it is told (sec 1874).
+
+**Step 2, the C, and why it is a step of its own:** the record has to say which members are
+fallbacks, and records of the set are on every host now, the holder's among them; since the root
+log was retired (sec 1937) the set's changes are nowhere else. A record of a new shape that a host
+cannot read would leave it with the log's stale view. So the fallbacks go in a **second version of
+the record, read beside the first**, never in place of it, with the model's cases in both. Then a
+week as `heard_us` already keeps it (sec 1936's wait uses the same), and a verb to put a machine's
+key in as a fallback on the estate of its machines (sec 1883).
+
+### Open: does a device let in as one's own wait? {#device-wait}
+
+Status:  open
+Decides: device-wait
+
+Sec 1862 lists letting a host in among the acts that take effect 30 s later; its table for the main
+case says letting a device in is "the code, as today". Built as the table has it: only putting in
+charge, rules, members and *everything allowed* wait (sec 1936). *Whose decision:* the holder's
+(dirigent task 37). Guess: no.
 ## 1940. A node becoming the face as another does follows it, 2026-12-22 {#face-again}
 
 Status:  settled 2026-12-22

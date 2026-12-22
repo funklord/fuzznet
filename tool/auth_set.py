@@ -32,6 +32,12 @@ can give -- two at k 1, k above -- or the halt's own signers taking it back with
 was. Before it, off its line only a lift goes, so a change forked from earlier does not walk
 round it; and where two lines each lead to a halt, the set is in doubt there.
 
+A FALLBACK (sec 1939, sec 1862's question 2) is a member that is a machine's own key in an
+estate's set, so that the estate is not islanded with its people. What fallbacks alone sign is
+SLOW: it goes only once it has stood a week where it is judged (`aged`), and never where
+somebody else in the set has answered it -- any change following the same record with a
+signature of one who is no fallback. A halt by fallbacks alone is no halt.
+
 BOUNDED: every loop is over the subsets of at most five keys; no files, no processes.
 """
 
@@ -51,9 +57,11 @@ def subsets(keys, least=1):
 class Change:
 	"""`parent`: an index into the records, -1 the founding. `order` stands for the id."""
 
-	def __init__(self, parent, members, k, signers, round_=0, order=0, halt=False):
+	def __init__(self, parent, members, k, signers, round_=0, order=0, halt=False, fallback=(), aged=True):
 		self.parent, self.members, self.k = parent, frozenset(members), k
 		self.signers, self.round, self.order, self.halt = frozenset(signers), round_, order, halt
+		# THE FALLBACKS OF THE SET AFTER IT, and whether it has stood a week where judged.
+		self.fallback, self.aged = frozenset(fallback) & self.members, aged
 
 
 def leaves_out(a, b):
@@ -87,16 +95,21 @@ def halts_below(members, k, changes, at):
 	return out
 
 
-def judge(members, k, changes):
+def judge(members, k, changes, fallback=()):
 	"""(index of the record in force, -1 the founding; whether it is in doubt)"""
-	at, now, need = -1, frozenset(members), k
+	at, now, need, fb = -1, frozenset(members), k, frozenset(fallback) & frozenset(members)
 	while True:
 		able = [(i, c, len(c.signers & now)) for i, c in enumerate(changes)
 		        if c.parent == at and c.members and 1 <= c.k <= len(c.members) and len(c.signers & now) >= need]
+		# SLOW, what fallbacks alone sign: a week, and nobody else answering it.
+		answered = any(c.parent == at and (c.signers & now) - fb for c in changes)
+		able = [x for x in able if not (x[1].signers & now) <= fb
+		        or (not x[1].halt and x[1].aged and not answered)]
 		if not able:
 			return at, False
 		# ONLY A MEMBER'S SIGNATURE COUNTS, for or against.
-		able = [(i, Change(c.parent, c.members, c.k, c.signers & now, c.round, c.order, c.halt), n) for i, c, n in able]
+		able = [(i, Change(c.parent, c.members, c.k, c.signers & now, c.round, c.order, c.halt, c.fallback, c.aged), n)
+		        for i, c, n in able]
 		# A HALT, of the set as it is: silence but for a lift. One further on freezes the line to it.
 		halts = [x for x in able if x[1].halt and x[1].members == now and x[1].k == need]
 		able = [x for x in able if not x[1].halt]
@@ -121,7 +134,7 @@ def judge(members, k, changes):
 			if not able or any(at_odds(a[1], b[1]) for a, b in itertools.combinations(able, 2)):
 				return at, True
 		i, c, _ = min(able, key=lambda x: (-x[1].round, x[1].order))
-		at, now, need = i, c.members, c.k
+		at, now, need, fb = i, c.members, c.k, c.fallback
 
 
 def state(members, changes, at):
@@ -247,6 +260,34 @@ def halted():
 	return out
 
 
+# ---- a fallback --------------------------------------------------------------------------
+
+def fallbacks():
+	"""An estate of a person's device P (0) and the machine's own key M (1), a fallback, at k 1.
+	Each play, M's change aged a week or not, and whether P answered it: what the set comes to."""
+	members, fb = (0, 1), (1,)
+	out = {}
+	plays = {
+		"P lost, M lets a new person in": lambda aged: [Change(-1, (1, 2), 1, (1,), 0, 1, False, fb, aged)],
+		"M stolen, lets the thief in": lambda aged: [Change(-1, (0, 1, 3), 1, (1,), 0, 1, False, fb, aged)],
+		"M stolen, takes P out": lambda aged: [Change(-1, (1,), 1, (1,), 0, 1, False, fb, aged)],
+	}
+	for name, play in plays.items():
+		for aged in (False, True):
+			for answered in (False, True):
+				changes = play(aged) + ([Change(-1, (0,), 1, (0,), 0, 2)] if answered else [])
+				at, doubt = judge(members, 1, changes, fb)
+				now = state(members, changes, at)
+				out[(name, aged, answered)] = ("in doubt" if doubt else "as it was" if now == frozenset(members)
+				                               else "P's answer" if now == frozenset((0,)) else "M's")
+	# P ITSELF, and M halting alone.
+	at, _ = judge(members, 1, [Change(-1, (0, 1, 4), 1, (0,), 0, 1, False, fb, False)], fb)
+	out[("P lets a device in", False, False)] = "at once" if at == 0 else "not"
+	_, doubt = judge(members, 1, [Change(-1, members, 1, (1,), 0, 1, True, fb, True)], fb)
+	out[("M halts alone", True, False)] = "silent" if doubt else "not heard"
+	return out
+
+
 # ---- cases for the C ---------------------------------------------------------------------
 
 def cases(count=3000, seed=1863):
@@ -286,7 +327,7 @@ def cases(count=3000, seed=1863):
 # ---- tables, pinned --------------------------------------------------------------------------
 
 def tables():
-	return {"thefts": thefts(), "honest": honest(), "long after": long_after(), "halted": halted()}
+	return {"thefts": thefts(), "honest": honest(), "long after": long_after(), "halted": halted(), "fallback": fallbacks()}
 
 
 def show(t):
@@ -299,6 +340,9 @@ def show(t):
 	print("set: a halt pressed by Alice or by Eve, at k 1 of three, and each act after it:")
 	for (who, name), r in t["halted"].items():
 		print("pressed by %-5s %-30s %s" % (who, name, r))
+	print("set: a person's device P and the machine's own key M as a fallback, at k 1:")
+	for (name, aged, answered), r in t["fallback"].items():
+		print("%-34s %-14s %-14s %s" % (name, "a week on" if aged else "at once", "P answered" if answered else "", r))
 	print("set: the keys of devices long gone, signing another history:")
 	for (old, kept), r in t["long after"].items():
 		print("%d of 3 old keys, the first change %-24s %s" % (old, "let stand for good" if kept else "open for ever", r))
@@ -328,6 +372,15 @@ def moved(t):
 		out.append("set: two halted lines are not silence, or two devices cannot lift: %r" % h)
 	if h[("Alice", "the presser takes it back")] != "as it was" or h[("Eve", "Eve takes it back")] != "as it was":
 		out.append("set: a halt cannot be taken back by who pressed it: %r" % h)
+	f = t["fallback"]
+	if f[("P lost, M lets a new person in", True, False)] != "M's" or f[("P lost, M lets a new person in", False, False)] != "as it was":
+		out.append("set: a fallback does not bring an estate back after a week, or does at once: %r" % f)
+	if any(f[(n, a, True)] != "P's answer" for n in ("M stolen, lets the thief in", "M stolen, takes P out") for a in (False, True)):
+		out.append("set: a person's answer does not stop a fallback in other hands: %r" % f)
+	if any(f[(n, False, False)] != "as it was" for n in ("M stolen, lets the thief in", "M stolen, takes P out")):
+		out.append("set: a fallback alone changes the set before its week: %r" % f)
+	if f[("P lets a device in", False, False)] != "at once" or f[("M halts alone", True, False)] != "not heard":
+		out.append("set: a person waits beside a fallback, or a fallback alone halts: %r" % f)
 	if [p for p, r in t["honest"].items() if r == "a fight"] != [("takes out the other", "takes out the other")]:
 		out.append("set: an ordinary day is a fight: %r" % t["honest"])
 	return out
