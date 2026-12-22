@@ -90,7 +90,8 @@ int main(void)
 	n = fzn_rule_write(&rules[3], line, sizeof(line));
 	CHECK(n == strlen(ESTATE[3]) && !memcmp(line, ESTATE[3], n), "a nothing rule is not written as read");
 	CHECK(fzn_rule_default_read((const uint8_t *)"allow", 5u) == 1 && fzn_rule_default_read((const uint8_t *)"deny", 4u) == 0
-	              && fzn_rule_default_read((const uint8_t *)"al", 2u) == -1 && fzn_rule_default_read(NULL, 0u) == -1,
+	              && fzn_rule_default_read((const uint8_t *)"machine", 7u) == -1 && fzn_rule_default_read((const uint8_t *)"al", 2u) == -2
+	              && fzn_rule_default_read(NULL, 0u) == -2,
 	      "the default reads wrong");
 #define DECIDE(allow, at, who, what) fzn_rule_decide(rules, 5u, sizeof(rules[0]), allow, at, 1u, who, what, &i)
 	CHECK(DECIDE(0, NULL, "login:alice", "root") == FZN_RULE_MANAGE && i == 0u, "denying, a rule that gives does not");
@@ -113,6 +114,33 @@ int main(void)
 	(void)read_one("nothing everything all login:alice", &rules[3]);
 	CHECK(fzn_rule_kept(rules + 2, 1u, sizeof(rules[0]), 1, 1u), "allowing, taking every machine away leaves nobody");
 	CHECK(!fzn_rule_kept(rules, 4u, sizeof(rules[0]), 0, 1u), "alice taken away is kept");
+
+	/* AN EXCEPTION TO WHAT IS TAKEN AWAY, sec 1935: guests banned from everything, but hostup. */
+	{
+		static const char *const BANNED[] = { "nothing everything all login:guest", "still use hostup all login:guest",
+			                              "use media all login:guest", "still look everything " ONE " login:guest" };
+		fzn_rule_t b[4];
+
+		for (i = 0; i < 4u; i++)
+			CHECK(!read_one(BANNED[i], &b[i]), "'%s' does not read", BANNED[i]);
+		CHECK(b[1].still && !b[1].denies && !b[2].still, "still is not read as an exception");
+		n = fzn_rule_write(&b[1], line, sizeof(line));
+		CHECK(n == strlen(BANNED[1]) && !memcmp(line, BANNED[1], n), "a still rule is not written as read");
+		CHECK(read_one("still nothing everything all login:guest", &r) != NULL && read_one("still", &r) != NULL,
+		      "a still rule that gives nothing reads");
+#define BAN(n_, allow, at, what) fzn_rule_decide(b, n_, sizeof(b[0]), allow, at, 1u, "login:guest", what, &i)
+		CHECK(BAN(3u, 1, NULL, "hostup") == FZN_RULE_USE && i == 1u, "allowing, the exception to a ban does not give");
+		CHECK(BAN(3u, 1, NULL, "media") == FZN_RULE_NOTHING && i == 0u, "a rule that gives is over the ban, as only still is");
+		CHECK(BAN(3u, 1, NULL, "") == FZN_RULE_NOTHING && i == 0u, "an exception of one subject gives everything");
+		CHECK(BAN(3u, 0, NULL, "hostup") == FZN_RULE_USE && BAN(3u, 0, NULL, "media") == FZN_RULE_NOTHING,
+		      "denying, the ban and its exception are not as allowing");
+		CHECK(BAN(4u, 1, ONE, "media") == FZN_RULE_LOOK && i == 3u && BAN(4u, 1, TWO, "media") == FZN_RULE_NOTHING,
+		      "an exception for one machine holds at another, or not at its own");
+		CHECK(BAN(2u, 1, NULL, "hostup") == FZN_RULE_USE && fzn_rule_decide(b + 1, 1u, sizeof(b[0]), 1, NULL, 1u, "login:guest", "", &i)
+		                                                    == FZN_RULE_MANAGE,
+		      "allowing with no ban, a still rule takes away what it does not name");
+#undef BAN
+	}
 
 	/* GROUPS, sec 1892. */
 	{

@@ -308,6 +308,7 @@ typedef struct fzn_rpc_visit_rule {
 	size_t machine_count;				/* 0 for all */
 	uint64_t until_s;				/* since 1970, 0 for no end */
 	char who[128];
+	int still;	/* an exception: gives over what a rule of NOTHING takes away (sec 1935) */
 } fzn_rpc_visit_rule_t;
 int fzn_rpc_visit_rules(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_rule_t *r), void *ctx);
 int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9]);
@@ -323,13 +324,16 @@ typedef struct fzn_rpc_visit_why {
 int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn_rpc_visit_why_t *out);
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id);
 /* WHERE THE ESTATE'S RULES START FROM, sec 1888: everything let, and rules of NOTHING take
- * away; nothing let, and rules give; or neither said, each machine's own settings, as before
- * there was a choice. A rule of NOTHING wins over any rule that gives. To start from nothing
+ * away; nothing let, and rules give; or NONE, each machine's own settings, as before there
+ * was a choice. An estate that never chose follows the build, which lets everything (sec
+ * 1935): `_chosen` says which, and setting FZN_RPC_RULE_FROM_BUILT goes back to following it.
+ * A rule of NOTHING wins over any rule that gives, but one marked `still`. To start from nothing
  * somebody must already be given everything, or it is refused as denied: make that
  * rule first. WHO may also be `machine:` and a machine's sixteen digits, or `machine:all`;
  * a person is `fuzznet:` and their key, as a visit by key is. */
-enum { FZN_RPC_RULE_FROM_NONE = -1, FZN_RPC_RULE_FROM_DENY = 0, FZN_RPC_RULE_FROM_ALLOW = 1 };
+enum { FZN_RPC_RULE_FROM_BUILT = -2, FZN_RPC_RULE_FROM_NONE = -1, FZN_RPC_RULE_FROM_DENY = 0, FZN_RPC_RULE_FROM_ALLOW = 1 };
 int fzn_rpc_visit_rule_default(fzn_rpc_t *c, int *from);
+int fzn_rpc_visit_rule_default_chosen(fzn_rpc_t *c, int *from, int *chosen);
 int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from);
 /* AND AS A PERSON DOES IT: to start from nothing, first a rule that this host's person
  * manages everything, where there is none, its name in `made` ("" for none made). */

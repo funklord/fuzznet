@@ -8,7 +8,7 @@
 #include "../local/escape.h"
 
 static const char *const LEVELS[] = { "nothing", "look", "use", "manage" };
-static const char EVERYTHING[] = "everything", ALL[] = "all", UNTIL[] = "until=";
+static const char EVERYTHING[] = "everything", ALL[] = "all", UNTIL[] = "until=", STILL[] = "still";
 
 const char *fzn_rule_level_word(fzn_rule_level_t level)
 {
@@ -89,13 +89,21 @@ const char *fzn_rule_read(const uint8_t *value, size_t len, fzn_rule_t *out)
 		return "no rule";
 	memset(out, 0, sizeof(*out));
 	if (!word(value, len, &at, &w, &n))
-		return "a rule is LEVEL WHAT WHERE [until=SECONDS] WHO";
+		return "a rule is [still] LEVEL WHAT WHERE [until=SECONDS] WHO";
+	/* AN EXCEPTION to what a `nothing` rule takes away, sec 1935. */
+	if (is(w, n, STILL)) {
+		out->still = 1;
+		if (!word(value, len, &at, &w, &n))
+			return "a rule is [still] LEVEL WHAT WHERE [until=SECONDS] WHO";
+	}
 	for (i = FZN_RULE_NOTHING; i <= FZN_RULE_MANAGE && !is(w, n, LEVELS[i]); i++)
 		;
 	if (i > FZN_RULE_MANAGE)
 		return "a rule's level is nothing, look, use or manage";
 	out->level = (fzn_rule_level_t)i;
 	out->denies = i == FZN_RULE_NOTHING;
+	if (out->still && out->denies)
+		return "a still rule gives: look, use or manage";
 	if (!word(value, len, &at, &w, &n)
 	    || (!is(w, n, EVERYTHING) && (n > FZN_PERMIT_SUBJECT_MAX || !fzn_node_permit_subject_ok((const char *)w, n))))
 		return "a rule is of everything, or of one subject that may be granted";
@@ -144,7 +152,8 @@ size_t fzn_rule_write(const fzn_rule_t *rule, char *out, size_t cap)
 		n += (size_t)snprintf(where + n, sizeof(where) - n, "%s%s", i ? "," : "", rule->machines[i]);
 	if (rule->until_s)
 		(void)snprintf(until, sizeof(until), "%s%llu ", UNTIL, (unsigned long long)rule->until_s);
-	head = snprintf(out, cap, "%s %s %s %s", fzn_rule_level_word(rule->level), rule->what[0] ? rule->what : EVERYTHING, where, until);
+	head = snprintf(out, cap, "%s%s %s %s %s", rule->still ? "still " : "", fzn_rule_level_word(rule->level),
+	                rule->what[0] ? rule->what : EVERYTHING, where, until);
 	if (head < 0 || (size_t)head >= cap
 	    || fzn_escape((const uint8_t *)rule->who, strlen(rule->who), out + head, cap - (size_t)head, &wrote) != strlen(rule->who))
 		return 0;
@@ -223,7 +232,11 @@ int fzn_rule_denies(const fzn_rule_t *rule, const char *who, const char *what)
 
 int fzn_rule_default_read(const uint8_t *value, size_t len)
 {
-	return value && is(value, len, "allow") ? 1 : value && is(value, len, "deny") ? 0 : -1;
+	return !value                                           ? -2
+	       : is(value, len, "allow")                        ? 1
+	       : is(value, len, "deny")                         ? 0
+	       : is(value, len, FZN_RULE_DEFAULT_MACHINE)       ? -1
+	                                                        : -2;
 }
 
 fzn_rule_level_t fzn_rule_decide_in(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
@@ -243,19 +256,28 @@ fzn_rule_level_t fzn_rule_decide_in(const fzn_rule_t *rules, size_t n, size_t st
 fzn_rule_level_t fzn_rule_decide(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
                                  uint64_t now_s, const char *who, const char *what, size_t *which)
 {
-	fzn_rule_level_t most = allow > 0 ? FZN_RULE_MANAGE : FZN_RULE_NOTHING, gives;
+	fzn_rule_level_t most = allow > 0 ? FZN_RULE_MANAGE : FZN_RULE_NOTHING, over = FZN_RULE_NOTHING, gives;
+	size_t i, denied = SIZE_MAX, still = SIZE_MAX;
 	const fzn_rule_t *r;
-	size_t i;
 
 	if (which)
 		*which = SIZE_MAX;
 	for (i = 0; i < n; i++) {
 		r = (const fzn_rule_t *)(const void *)((const char *)rules + i * stride);
-		if (fzn_rule_here(r, machine, now_s) && fzn_rule_denies(r, who, what)) {
-			if (which)
-				*which = i;
-			return FZN_RULE_NOTHING;
+		if (!fzn_rule_here(r, machine, now_s))
+			continue;
+		if (denied == SIZE_MAX && fzn_rule_denies(r, who, what))
+			denied = i;
+		if (r->still && (gives = fzn_rule_gives(r, who, what)) > over) {
+			over = gives;
+			still = i;
 		}
+	}
+	/* TAKEN AWAY, but for what an exception to it gives back, sec 1935. */
+	if (denied != SIZE_MAX) {
+		if (which)
+			*which = still != SIZE_MAX ? still : denied;
+		return over;
 	}
 	for (i = 0; allow <= 0 && i < n; i++) {
 		r = (const fzn_rule_t *)(const void *)((const char *)rules + i * stride);

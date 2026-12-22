@@ -190,8 +190,10 @@ def main(argv):
 					if not got.startswith("unsupported"):
 						raise failed("%s left out, %r answered %r" % (service, line, got))
 			print("livecheck-lean: gone: %s answer unsupported" % ", ".join(sorted(GONE)))
+			# ITS OWN AMONG WHAT ELSE IS THERE: the start of the rules written as the estate was
+			# founded is a record too (sec 1935).
 			if ask(sock, "add record seen/wlan0/aa-bb 1") != "ok" \
-			   or not ask(sock, "list record self").startswith("ok 0 1 0 "):
+			   or ",seen/wlan0/aa-bb," not in ask(sock, "list record self"):
 				raise failed("records were not kept by the lean build")
 			if ask(sock, "add listed allow aa-bb") != "ok" \
 			   or ask(sock, "get listed allow aa-bb") != "ok in":

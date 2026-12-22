@@ -64,6 +64,11 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 		if (refused)
 			return (size_t)snprintf(reply, cap, "denied only one in charge may say so\n");
 		QList<QByteArray> w = l.mid(9).split(' ');
+		/* AN EXCEPTION, sec 1935, listed as still- and its level. */
+		if (w[0] == "still") {
+			w.removeFirst();
+			w[0] = "still-" + w[0];
+		}
 		const QString id = QString::number(++made).rightJustified(8, '0');
 		const QByteArray until = w.size() == 5 ? w.takeAt(3).mid(6) : QByteArray("0");
 		added << QString::fromUtf8(l);
@@ -98,7 +103,7 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 		/* THE NODE'S GUARD, sec 1888: nobody left to manage everything. */
 		if (l.endsWith(" deny") && !held.join(' ').contains(",manage,everything,all,0,fuzznet:" SELF))
 			return (size_t)snprintf(reply, cap, "denied nobody would manage everything\n");
-		from = l.mid(17);
+		from = l.mid(17) == "default" ? QByteArray("allow default") : l.mid(17);
 		return (size_t)snprintf(reply, cap, "ok %s\n", from.constData());
 	}
 	if (l == "get identity")
@@ -179,6 +184,13 @@ int main(int argc, char **argv)
 	CHECK(!v.put_in_group("cara", " ") && v.status().startsWith("Say who"), "a member of no group was asked for");
 	fzn_test_shot(&v, "rules_view_from");
 	CHECK(v.start_from(1) && from == "allow" && v.from() == 1 && v.status().startsWith("Everything is allowed"), "starting from everything");
+	CHECK(v.start_from(-2) && from == "allow default" && v.from() == -2 /* FZN_RPC_RULE_FROM_BUILT */
+	              && v.status().contains("as this host starts"),
+	      "following the host again is not shown as chosen, sec 1935");
+	CHECK(v.let_in("guest", 2 + FZN_RULES_VIEW_STILL) && added.last() == "add rule still use everything all login:guest"
+	              && v.rules().join('\n').contains("may still use everything on every machine, whatever is taken away"),
+	      "an exception was not made, or not shown");
+	CHECK(v.start_from(1) && from == "allow", "starting from everything again");
 	const int before = (int)added.size();
 	refused = true;
 	CHECK(!v.let_in("cara", 1) && v.status().contains("only one in charge") && added.size() == before, "why not is not said");

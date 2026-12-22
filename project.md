@@ -92742,12 +92742,12 @@ Sabotage: two entries, by that alone.
 
 ## 1858. An estate's permissions as a few lines, and where its keys are, 2026-12-16 {#permission-rules}
 
-Status:  open
+Status:  settled 2026-12-22
 Decides: permission-rules
 
-*Partly answered by sec 1888 (holder, 2026-12-18): both ends are built to be tried -- everything
-denied with rules that give, or everything allowed with rules that take away -- and machines
-are WHO. Which fits is still open.*
+*Answered by sec 1888 (holder, 2026-12-18): both ends are built -- everything denied with rules
+that give, or everything allowed with rules that take away -- and machines are WHO. Which end
+is the start: everything allowed, sec 1935 (holder, 2026-12-22).*
 
 The holder, on sec 1854: machines are subjects too, so "our permission language
 syntax and model needs to be very good, so we can condense it into a short amount of
@@ -94062,7 +94062,7 @@ it them (`fzn_rpc_visit_rule_start`), once, and say so: the holder's order in on
 person's own rule reads *You may manage everything on every machine*.
 
 **Left:** sec 1858's groups, `for PERSON` and a second signature; a rule of the person's own
-devices apart from the machines; and which end the holder settles on, which is what this is for.
+devices apart from the machines. Which end is the start is sec 1935's.
 
 **Tests:** `rule_test`, `rpc_test`, `rules_view_test`, `tool/live_rules.py` case h. Sabotage: six
 entries.
@@ -95399,3 +95399,49 @@ the first back up, and the second slowed by 150 ms each way: all six asking on i
 first within 11 s and kept to it for 45 s.
 
 **Tests:** `reach_test` (faster), `tool/live_together.py` d. Sabotage: two entries.
+
+## 1935. Everything allowed to start, a ban that can be excepted, and the start written as founded, 2026-12-22 {#rules-start}
+
+Status:  settled 2026-12-22
+Decides: rules-start
+
+The holder, of sec 1858's open end: "Allow everything and enable rules that invert that and
+ban everything, and that can be excepted"; then "make default everything allowed/banned
+configurable, and make it our norm that any initial setup always overrides this with a rule";
+and "by configurable I mean in a config file initially when deploying the software. Until we
+connect to it to configure it initially."
+
+- **An estate that never said starts from everything allowed**, to its own hosts and its
+  logins (sec 1888's `allow`): `visit/default` unset is read as the host's start, which is
+  `allow` unless deployed otherwise. What each machine said by itself before there was a
+  choice is now a choice of its own, `none`, stored as `machine`. `default` goes back to
+  following the host; `get rule default` says ` default` after the word where it does.
+- **The start is deployed in a file**: `DIR/start.conf`, `rules-start allow|deny`, read as the
+  host starts (`--rules-start=` on the command line over it). A name it does not know, or a
+  value, stops the host and says which line: a deployment that meant to shut the door and is
+  read as open is the failure to avoid.
+- **Our norm: setting up writes the start down.** The host that founds an estate's trusted set
+  (sec 1868) writes `visit/default` as the estate's, once, where nothing is there yet -- under
+  `deny` after a rule that its person manages everything, the exception before the door shuts
+  (sec 1888). So no estate set up goes by what one of its hosts was deployed with, and two
+  hosts deployed differently read it alike. An estate founded before this follows its hosts,
+  `allow` everywhere unless deployed otherwise, until somebody chooses.
+- **A ban can be excepted.** A rule written `still LEVEL ...` gives over what a `nothing`
+  rule takes away: `nothing everything all group:guests` and `still use hostup all
+  group:guests` let guests use hostup and nothing else. Where nothing is taken away it gives
+  as any rule does. Why still takes one line: the widest `still`, else the ban, else the
+  default, else the widest that gives. `still nothing` is no rule. Listed as `still-use`; in
+  the window, *may still use*, its line ending *whatever is taken away*.
+
+**What allowing opens, measured from the code:** a host of the estate may run another's verbs
+without `remote/admin` turned on there (sec 1888's `remote_by_rules`), and a machine with no
+`visit/audience` opens its door to the estate's logins (`config`). Contacts' hosts and clients
+are given nothing by it: everything allowed is the estate's own, and a client goes by its list
+(sec 1928). A theft is the trusted set's, the halt's and the wait's to answer (secs 1862, 1931).
+
+*Rejected:* writing `allow` into every estate already there, which would pin today's start as
+everybody's choice; the most specific rule winning over a ban (sec 1888 rejected it, and an
+exception says itself); a per-host setting for the start, which another host could change
+before anybody had connected.
+
+**Tests:** `rule_test`, `rules_view_test`, `rpc_test`, `tool/live_rules.py`.

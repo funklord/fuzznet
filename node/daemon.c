@@ -34003,8 +34003,12 @@ static void settled_taken(void)
 		memcpy(done, id, sizeof(id));
 }
 
+static void rules_founded(void);
+
 static void roots_tended(void)
 {
+	const int unfounded = running_admin && running_admin->roots && !running_admin->roots->trusted.now;
+
 	/* SETTLED SOONER ON A FAULTS BUILD, for a test that cannot wait a month (sec 1930). */
 	if (running_admin && running_admin->roots)
 		running_admin->roots->trusted.settles_us = 1000000ull * FZN_TUNE("TRUSTED_SETTLES_S", 0u, 3600u);
@@ -34016,6 +34020,9 @@ static void roots_tended(void)
 	}
 	settled_taken();
 	settled_said();
+	/* FOUNDED THIS ROUND, here: the estate's first setting up, sec 1935. */
+	if (unfounded && running_admin->roots->trusted.now)
+		rules_founded();
 }
 
 /* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed
@@ -34535,18 +34542,89 @@ static int in_group(void *ctx, const char *group, const char *who)
 	return 0;
 }
 
-/* THE ESTATE'S visit/default, sec 1888: 1 allow, 0 deny, -1 not said (or not read). */
-static int rules_default(void)
+/* WHERE THIS HOST STARTS AN ESTATE'S RULES, `--rules-start`: what founding writes, and what an
+ * estate that never said is read as here. */
+static int rules_start = FZN_RULE_DEFAULT_BUILT;
+
+/* WHAT A HOST IS DEPLOYED WITH, sec 1935: `DIR/start.conf`, lines of `NAME VALUE`, `#` for a
+ * remark, read as it starts and before anybody has connected to it to set it up. It holds
+ * only until then: what a person sets is the estate's and stands over it. Today one name,
+ * `rules-start allow|deny`. NULL, or why the file is refused; a host with none has nothing
+ * to read. */
+#define START_CONF "start.conf"
+static const char *start_conf_read(const char *dir, int rules_given, unsigned *line_at)
+{
+	char path[4096], line[256];
+	FILE *f;
+	const char *why = NULL;
+
+	*line_at = 0;
+	if (!dir || (size_t)snprintf(path, sizeof(path), "%s/%s", dir, START_CONF) >= sizeof(path))
+		return NULL;
+	if (!(f = fopen(path, "r")))
+		return errno == ENOENT ? NULL : strerror(errno);
+	while (!why && fgets(line, sizeof(line), f)) {
+		char *name = line, *value, *end;
+
+		(*line_at)++;
+		if (!strchr(line, '\n') && !feof(f)) {
+			why = "a line is longer than 255 bytes";
+			break;
+		}
+		while (*name == ' ' || *name == '\t')
+			name++;
+		if (*name == '#' || *name == '\n' || !*name)
+			continue;
+		for (end = name + strlen(name); end > name && (end[-1] == '\n' || end[-1] == ' ' || end[-1] == '\t'); end--)
+			;
+		*end = '\0';
+		value = name + strcspn(name, " \t");
+		if (*value)
+			*value++ = '\0';
+		while (*value == ' ' || *value == '\t')
+			value++;
+		if (!strcmp(name, "rules-start")) {
+			const int start = fzn_rule_default_read((const uint8_t *)value, strlen(value));
+
+			if (start < 0)
+				why = "rules-start takes allow or deny";
+			else if (!rules_given)
+				rules_start = start;
+		} else {
+			why = "no such name here: rules-start is the one there is";
+		}
+	}
+	(void)fclose(f);
+	return why;
+}
+
+/* WHETHER THE ESTATE HAS SAID where its rules start from, `*said` 1, or follows this host. */
+static int rules_default_said(int *said)
 {
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	fzn_setting_rank_t rank;
 	size_t len = 0;
+	int read;
 
-	return node_settings.estate
-	               && fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)FZN_RULE_DEFAULT_KEY,
-	                                        sizeof(FZN_RULE_DEFAULT_KEY) - 1u, value, &len, &rank)
-	               ? fzn_rule_default_read(value, len)
-	               : -1;
+	*said = 0;
+	/* NO ESTATE, no rules: each machine says. */
+	if (!node_settings.estate)
+		return -1;
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)FZN_RULE_DEFAULT_KEY,
+	                           sizeof(FZN_RULE_DEFAULT_KEY) - 1u, value, &len, &rank)
+	    || (read = fzn_rule_default_read(value, len)) < -1)
+		return rules_start;
+	*said = 1;
+	return read;
+}
+
+/* THE ESTATE'S visit/default, sec 1888: 1 allow, 0 deny, -1 each machine's. Unset, this
+ * host's --rules-start, which is everything allowed unless told (sec 1935). */
+static int rules_default(void)
+{
+	int said;
+
+	return rules_default_said(&said);
 }
 
 static void rules_read(void)
@@ -34699,8 +34777,8 @@ static int visit_is_admin(const char *principal)
 static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u]);
 
 /* `list rule [FROM]`: the estate's, wherever they hold, ten at the most an answer:
- * `ok FROM SHOWN MORE ID,LEVEL,WHAT,WHERE,UNTIL,WHO ...`, WHERE's machines apart by `+` and
- * UNTIL 0 for no end. `add rule LINE`, a rule as node/rule.h writes it: `ok ID`, its name
+ * `ok FROM SHOWN MORE ID,LEVEL,WHAT,WHERE,UNTIL,WHO ...`, WHERE's machines apart by `+`,
+ * UNTIL 0 for no end, and LEVEL `still-` and the level for an exception (sec 1935). `add rule LINE`, a rule as node/rule.h writes it: `ok ID`, its name
  * drawn here. `remove rule ID`. Written as any estate setting is, so by who may. */
 struct rules_listed {
 	char *out;
@@ -34729,8 +34807,8 @@ static void rule_listed(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ra
 		w += (size_t)snprintf(where + w, sizeof(where) - w, "%s%s", i ? "+" : "", rule.machines[i]);
 	(void)fzn_escape((const uint8_t *)rule.who, strlen(rule.who), who, sizeof(who) - 1u, &e);
 	who[e] = '\0';
-	n = snprintf(l->out + l->n, l->cap - l->n, " %.*s,%s,%s,%s,%llu,%s", (int)FZN_RULE_ID_LEN,
-	             (const char *)s->key + sizeof(FZN_RULE_KEY_PREFIX) - 1u, fzn_rule_level_word(rule.level),
+	n = snprintf(l->out + l->n, l->cap - l->n, " %.*s,%s%s,%s,%s,%llu,%s", (int)FZN_RULE_ID_LEN,
+	             (const char *)s->key + sizeof(FZN_RULE_KEY_PREFIX) - 1u, rule.still ? "still-" : "", fzn_rule_level_word(rule.level),
 	             rule.what[0] ? rule.what : "everything", where, (unsigned long long)rule.until_s, who);
 	if (n < 0 || (size_t)n >= l->cap - l->n) {
 		l->more = 1;
@@ -35059,32 +35137,100 @@ static int rules_would_keep(const char *skip, const fzn_rule_t *extra, int allow
  * default`: `ok allow|deny|none`. */
 static size_t rule_default_local(const fzn_request_t *request, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
-	static const char *const WORDS[] = { "none", "deny", "allow" };
+	static const char *const WORDS[] = { "none", "deny", "allow" }, *const STORED[] = { FZN_RULE_DEFAULT_MACHINE, "deny", "allow" };
 	fzn_node_settings_err_t err;
-	int allow;
+	int allow, said, follow = 0;
 
-	if (request->parsed == FZN_VERB_GET)
-		return (size_t)snprintf(reply, cap, "ok %s\n", WORDS[rules_default() + 1]);
+	/* `ok WORD`, and ` default` after it where the estate never chose and follows the build. */
+	if (request->parsed == FZN_VERB_GET) {
+		allow = rules_default_said(&said);
+		return (size_t)snprintf(reply, cap, "ok %s%s\n", WORDS[allow + 1], said ? "" : " default");
+	}
 	if (left == 4u && !memcmp(at, "none", 4u))
 		allow = -1;
-	else if ((allow = fzn_rule_default_read(at, left)) < 0)
-		return (size_t)snprintf(reply, cap, "malformed set rule default allow|deny|none\n");
+	else if (left == 7u && !memcmp(at, "default", 7u)) {
+		allow = rules_start;
+		follow = 1;
+	} else if ((allow = fzn_rule_default_read(at, left)) < 0)
+		return (size_t)snprintf(reply, cap, "malformed set rule default allow|deny|none|default\n");
 	if (!rules_would_keep(NULL, NULL, allow)) {
 		say(FZN_ENTRY_NOTE, "node/visit", "the estate's rules were not set to %s: nobody would be left who manages everything",
 		    WORDS[allow + 1]);
 		return (size_t)snprintf(reply, cap, "denied nobody would manage everything: make a rule that gives a person that, "
 		                                    "then this\n");
 	}
+	/* THE CHOICE IS STORED, and following the build is the key's absence. */
 	err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)FZN_RULE_DEFAULT_KEY,
-	                                  sizeof(FZN_RULE_DEFAULT_KEY) - 1u, allow >= 0, allow >= 0 ? (const uint8_t *)WORDS[allow + 1] : NULL,
-	                                  allow >= 0 ? strlen(WORDS[allow + 1]) : 0u);
+	                                  sizeof(FZN_RULE_DEFAULT_KEY) - 1u, !follow, follow ? NULL : (const uint8_t *)STORED[allow + 1],
+	                                  follow ? 0u : strlen(STORED[allow + 1]));
 	if (err != FZN_NODE_SETTINGS_OK)
 		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_settings_err_str(err));
 	rules_here.read_ms = 0;
 	journal_pushed = 1;
 	news_round_due = 1;
-	say(FZN_ENTRY_NOTE, "node/visit", "the estate's rules start from %s", allow > 0 ? "everything allowed" : allow == 0 ? "nothing allowed" : "what each machine says");
-	return (size_t)snprintf(reply, cap, "ok %s\n", WORDS[allow + 1]);
+	say(FZN_ENTRY_NOTE, "node/visit", "the estate's rules start from %s%s",
+	    allow > 0 ? "everything allowed" : allow == 0 ? "nothing allowed" : "what each machine says",
+	    follow ? ", as the build does" : "");
+	return (size_t)snprintf(reply, cap, "ok %s%s\n", WORDS[allow + 1], follow ? " default" : "");
+}
+
+/* AN ESTATE FOUNDED HERE SAYS WHERE ITS RULES START, sec 1935: written as its own choice, so
+ * that no estate set up goes by what some host of it was started with, and under `deny` its
+ * person given everything first, the exception before the door shuts (sec 1888). Once, as
+ * the estate is founded; what it says is the person's to change after. */
+static void rules_founded(void)
+{
+	static const char *const WORDS[] = { FZN_RULE_DEFAULT_MACHINE, "deny", "allow" };
+	char line[48u + 2u * FZN_PUBKEY_LEN], key[sizeof(FZN_RULE_KEY_PREFIX) + FZN_RULE_ID_LEN];
+	uint8_t value[FZN_SETTING_VALUE_MAX], drawn[FZN_RULE_ID_LEN / 2u];
+	fzn_setting_rank_t rank;
+	fzn_node_settings_err_t err;
+	size_t len = 0;
+	int n;
+
+	if (!node_settings.estate || !estate_owner() || !contact_rng_ops)
+		return;
+	if (fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)FZN_RULE_DEFAULT_KEY,
+	                          sizeof(FZN_RULE_DEFAULT_KEY) - 1u, value, &len, &rank)) {
+		say(FZN_ENTRY_INFO, "node/visit", "the estate founded here says already where its rules start: left as it is");
+		return;
+	}
+	if (rules_start == 0) {
+		memcpy(line, "manage everything all fuzznet:", 30u);
+		hex_of(estate_owner(), FZN_PUBKEY_LEN, line + 30);
+		n = 30 + 2 * FZN_PUBKEY_LEN;
+		memcpy(key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+		if (!contact_rng_ops->fill(contact_rng_ops->ctx, drawn, sizeof(drawn))) {
+			say(FZN_ENTRY_WARNING, "node/visit", "the estate founded here starts from what each machine says: "
+			                                     "no randomness to name the rule its person would need first");
+			return;
+		}
+		hex_of(drawn, sizeof(drawn), key + sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+		key[sizeof(key) - 1u] = '\0';
+		err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)key,
+		                                  sizeof(key) - 1u, 1, (const uint8_t *)line, (size_t)n);
+		if (err != FZN_NODE_SETTINGS_OK) {
+			say(FZN_ENTRY_WARNING, "node/visit", "the estate founded here starts from what each machine says: "
+			                                     "the rule giving its person everything was not written: %s",
+			    fzn_node_settings_err_str(err));
+			return;
+		}
+		say(FZN_ENTRY_NOTE, "node/visit", "the estate's rule %s made as it was founded: its person manages everything",
+		    key + sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+	}
+	err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)FZN_RULE_DEFAULT_KEY,
+	                                  sizeof(FZN_RULE_DEFAULT_KEY) - 1u, 1, (const uint8_t *)WORDS[rules_start + 1],
+	                                  strlen(WORDS[rules_start + 1]));
+	if (err != FZN_NODE_SETTINGS_OK) {
+		say(FZN_ENTRY_WARNING, "node/visit", "the estate founded here did not say where its rules start: %s",
+		    fzn_node_settings_err_str(err));
+		return;
+	}
+	rules_here.read_ms = 0;
+	journal_pushed = 1;
+	news_round_due = 1;
+	say(FZN_ENTRY_NOTE, "node/visit", "the estate founded here starts its rules from %s, as this host was started to",
+	    rules_start > 0 ? "everything allowed" : "nothing allowed");
 }
 
 /* `add rule member GROUP WHO`: `ok ID`; `remove rule member ID`; `list rule member [FROM]`:
@@ -35232,7 +35378,7 @@ static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char
 	    && (left == 7u || at[7] == ' '))
 		return rule_default_local(request, at + (left > 7u ? 8u : 7u), left > 7u ? left - 8u : 0u, reply, cap);
 	if (request->parsed == FZN_VERB_SET)
-		return (size_t)snprintf(reply, cap, "malformed set rule default allow|deny|none\n");
+		return (size_t)snprintf(reply, cap, "malformed set rule default allow|deny|none|default\n");
 	if (request->parsed == FZN_VERB_GET)
 		return rule_why(at, left, reply, cap);
 	if (request->parsed == FZN_VERB_LIST) {
@@ -40522,6 +40668,11 @@ static void usage(FILE *out, const char *prog)
 	        "--op-journal-replay=ENTRY [--op-journal-generation=N] --into=DIR writes\n"
 	        "the state as of that entry of generation N (the newest) into a fresh\n"
 	        "store at DIR, and exits\n"
+	        "--rules-start=allow|deny says where the rules of an estate founded here start:\n"
+	        "everything allowed but what a rule takes away (allow, the default), or nothing\n"
+	        "but what one gives; founding writes it as the estate's, and under deny first a\n"
+	        "rule that its person manages everything. DIR/start.conf, as deployed, may say\n"
+	        "it as `rules-start deny`, until somebody sets the estate's own\n"
 	        "--switch-off=COMMAND switches this host off once nothing has held it as needed\n"
 	        "for its host/idle-off (unset: never); its host/wake says how others wake it\n"
 	        "--check-log[=PROGRAM] walks a packed log's chain and its signatures;\n"
@@ -42970,7 +43121,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	static fzn_sign_monocypher_t root_signer;
 	fzn_sign_ops_t root_sign_ops;
 	fzn_sign_seat_t root_seat;
-	int new_root = 0;
+	int new_root = 0, rules_given = 0;
 	fzn_agree_ops_t agree_ops;
 	fzn_sign_monocypher_t signer;
 	static fzn_persist_file_t core_file, bulk_file;
@@ -43066,6 +43217,16 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			root_hex = argv[++i];
 		} else if (!strcmp(argv[i], "--new-root")) {
 			new_root = 1;
+		} else if (!strncmp(argv[i], "--rules-start=", 14)) {
+			/* WHERE AN ESTATE FOUNDED HERE STARTS ITS RULES, sec 1935. */
+			const int start = fzn_rule_default_read((const uint8_t *)argv[i] + 14, strlen(argv[i] + 14));
+
+			if (start < 0) {
+				fprintf(stderr, "fuzznetd: --rules-start takes allow or deny\n");
+				return 2;
+			}
+			rules_start = start;
+			rules_given = 1;
 		} else if (!strcmp(argv[i], "--set-admin") && i + 1 < argc) {
 			set_admin = argv[++i];
 		} else if (!strcmp(argv[i], "--delegable")) {
@@ -43335,6 +43496,19 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			return 1;
 		}
 		cli.dir = default_dir;
+	}
+	/* AS IT WAS DEPLOYED, where nothing on the command line says otherwise (sec 1935). */
+	{
+		unsigned at = 0;
+		const char *why = start_conf_read(cli.dir, rules_given, &at);
+
+		if (why) {
+			if (at)
+				fprintf(stderr, "fuzznetd: %s/%s, line %u: %s\n", cli.dir, START_CONF, at, why);
+			else
+				fprintf(stderr, "fuzznetd: %s/%s: %s\n", cli.dir, START_CONF, why);
+			return 2;
+		}
 	}
 	if (!sock_path && !pair_hex && !show_prekey && !device_image && !new_root && !accept_text
 	    && !ask_line && !gather_program && !gather_ring && !check_log

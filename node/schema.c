@@ -90,7 +90,7 @@ static const char *visit_member_check(const uint8_t *value, size_t len)
 
 static const char *visit_default_check(const uint8_t *value, size_t len)
 {
-	return fzn_rule_default_read(value, len) >= 0 ? NULL : "allow or deny";
+	return fzn_rule_default_read(value, len) >= -1 ? NULL : "allow, deny or machine";
 }
 
 static const char *visit_permit_check(const uint8_t *value, size_t len)

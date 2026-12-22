@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """What somebody may do, said once for all one's machines: `make livecheck`, sec 1871.
 
+    0  sec 1935: an estate founded says it starts from everything allowed, written as it was
+       founded, and M1 runs M2's verbs by it; D, deployed with start.conf `rules-start deny`,
+       founds its estate denying, its person managing everything first; a start.conf with a
+       name it does not know stops a host, naming the line. Then each machine says, as below
     a  M1 and M2, two machines of one estate, neither with a door; funk, a contact, with a
        device of his own, F. A code of either is none yet
     b  one rule at M1, funk may look everywhere: both machines open to him, by his key, and
@@ -20,6 +24,8 @@
     i  groups, sec 1892: denying again, the person kept by a group alone, which lets M1 run
        M2's verbs; M1 in a group of machines given nothing may not, out of it may again; and
        the member that alone keeps the person is not taken out
+    j  an exception, sec 1935: all allowed, every machine banned, and M1 still let manage:
+       M1 runs M2's verbs again; the exception ended, it may not; back to the host's start
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -38,7 +44,7 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 640.0
-WHO = ("m1", "m2", "f", "n", "n2")
+WHO = ("m1", "m2", "f", "n", "n2", "d")
 LOOK, CHANGE = "list hostup", "set setting host x/seen 1"
 
 
@@ -53,7 +59,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(29000, 5, 100, 5)
+	base = free_slot(29000, 6, 100, 6)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -112,6 +118,9 @@ def main(argv):
 			for who in WHO:
 				os.environ["FZN_MACHINE_ID"] = "rules-" + who
 				os.mkdir(dirs[who])
+				if who == "d":
+					with open(os.path.join(dirs[who], "start.conf"), "w") as f:
+						f.write("# as deployed\nrules-start deny\n")
 				if who not in ("m2", "n2"):
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
@@ -131,6 +140,27 @@ def main(argv):
 			does("m1", "grant request %s funk" % key["f"])
 			until("M2 never knew funk", lambda: key["f"] in said("m2", "list contact"), 150.0)
 			until("M1 never knew which machine M2 is", lambda: said("m1", "list machine").startswith("ok 2 "), 150.0)
+			# 0: WHERE THE RULES START, sec 1935.
+			until("0: the estate founded at M1 never said it allows everything", lambda: said("m1", "get rule default") == "ok allow")
+			until("0: all allowed as founded, M1 may not run M2's verbs",
+			      lambda: said("m1", "rrpc line at %s %s" % (key["m2"], CHANGE)).startswith("ok ok"))
+			until("0: D, deployed denying, never said so", lambda: said("d", "get rule default") == "ok deny")
+			person_d = "fuzznet:" + said("d", "get identity").split()[2]
+			if person_d + " may manage everything on every machine" not in rules("d", "rule-list"):
+				raise failed("0: D's person is not given everything first: %r" % rules("d", "rule-list"))
+			bad = os.path.join(scratch, "bad")
+			os.mkdir(bad)
+			with open(os.path.join(bad, "start.conf"), "w") as f:
+				f.write("rules-start deny\nrules-begin allow\n")
+			r = subprocess.run([run.fuzznetd, "--fuzznet-dir=" + bad, "--prekey"], capture_output=True, text=True, timeout=30)
+			if r.returncode != 2 or "start.conf, line 2" not in r.stderr:
+				raise failed("0: a start.conf with an unknown name was taken: %d %r" % (r.returncode, r.stderr[-300:]))
+			rules("m1", "rule-default", "--value", "none")
+			until("0: M2 never heard each machine says", lambda: said("m2", "get rule default") == "ok none")
+			until("0: each machine saying, M1 still runs M2's verbs",
+			      lambda: not said("m1", "rrpc line at %s %s" % (key["m2"], CHANGE)).startswith("ok ok"))
+			print("livecheck: 0: founded allowing everything, deployed denying, and each machine saying when asked")
+
 			for m in ("m1", "m2"):
 				if said(m, "get visit-code").startswith("ok"):
 					raise failed("a: %s gives a code with nobody let in" % m)
@@ -270,6 +300,24 @@ def main(argv):
 			rules("m1", "rule-remove", "--id", taken)
 			rules("m1", "rule-default", "--value", "none")
 			print("livecheck: i: groups name people and machines, and the one keeping a person stays")
+
+			# j: AN EXCEPTION TO A BAN, sec 1935.
+			rules("m1", "rule-default", "--value", "allow")
+			until("j: all allowed, M1 may not run M2's verbs", m1_at_m2)
+			ban = rules("m1", "rule-add", "--name", "machine:all", "--value", "nothing").split()[1]
+			until("j: every machine banned, M1 still runs M2's verbs", lambda: not m1_at_m2())
+			still = rules("m1", "rule-add", "--name", "machine:" + m1_machine, "--value", "still-manage").split()[1]
+			if "may still manage everything" not in rules("m1", "rule-list"):
+				raise failed("j: the exception is not listed as one: %r" % rules("m1", "rule-list"))
+			until("j: banned but excepted, M1 may not run M2's verbs", m1_at_m2)
+			rules("m1", "rule-remove", "--id", still)
+			until("j: the exception ended, M1 still runs M2's verbs", lambda: not m1_at_m2())
+			rules("m1", "rule-remove", "--id", ban)
+			out = rules("m1", "rule-default", "--value", "default")
+			if "everything is allowed" not in out or "as nobody chose otherwise" not in out:
+				raise failed("j: following the host again said %r" % out)
+			until("j: following the host, M1 may not run M2's verbs", m1_at_m2)
+			print("livecheck: j: a ban on every machine, excepted for one, and the host's start again")
 			print("livecheck: one's machines by one rule: passed")
 			return 0
 		finally:

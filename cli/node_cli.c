@@ -335,7 +335,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
 	      out);
-	fputs("  rule-add --name WHO | --card FZC1:...  --value nothing|look|use|manage [--key SUBJECT]\n"
+	fputs("  rule-add --name WHO | --card FZC1:...  --value nothing|look|use|manage|still-LEVEL\n"
+	      "           [--key SUBJECT]\n"
 	      "           [--host MACHINE] [--seconds N]\n"
 	      "                 (by their card, somebody who is no contact yet: whose a new\n"
 	      "                 machine is. They come in as themselves with no password.\n"
@@ -343,11 +344,13 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 of them: who may look at, use or manage everything or one\n"
 	      "                 subject there. It adds to what visitor-let gave at each)\n"
 	      "  rule-list | rule-remove --id ID\n"
-	      "  rule-default [--value allow|deny|none]  (where the rules start from: allow,\n"
-	      "                 everything but what a rule of nothing takes away; deny,\n"
-	      "                 nothing but what a rule gives, and you are given\n"
-	      "                 everything first; none, each machine's own settings. WHO may be\n"
-	      "                 machine:DIGITS or machine:all, and a rule of nothing wins)\n"
+	      "  rule-default [--value allow|deny|none|default]  (where the rules start from:\n"
+	      "                 allow, everything but what a rule of nothing takes away;\n"
+	      "                 deny, nothing but what a rule gives, and you are given\n"
+	      "                 everything first; none, each machine's own settings;\n"
+	      "                 default, the build's, which is allow. WHO may be\n"
+	      "                 machine:DIGITS or machine:all. A rule of nothing wins but\n"
+	      "                 over a still-look, still-use or still-manage, its exception)\n"
 	      "  deploy --host USER@MACHINE [--value USER,...]  (a store of this estate's, put\n"
 	      "                 over ssh for that user and each named one it becomes by sudo\n"
 	      "                 with no password: a fuzznet program installed there later is\n"
@@ -6705,10 +6708,16 @@ static int do_rule_add(const cli_opts_t *o) {
 	if (!o->card && !login_who(o, who, sizeof who)) return 1;
 	memset(&r, 0, sizeof r);
 	r.level = -1;
-	for (int i = 0; o->value && i < 4; i++)
-		if (!strcmp(o->value, LEVELS[i])) r.level = i;
+	/* AN EXCEPTION to what a rule of nothing takes away: still- and the level it gives. */
+	const char *level = o->value;
+	if (level && !strncmp(level, "still-", 6)) {
+		r.still = 1;
+		level += 6;
+	}
+	for (int i = r.still ? 1 : 0; level && i < 4; i++)
+		if (!strcmp(level, LEVELS[i])) r.level = i;
 	if (r.level < 0 || (o->key && strlen(o->key) >= sizeof r.what) || (o->seconds && (!u64_arg(o->seconds, &seconds) || !seconds))) {
-		say("rule-add takes --name WHO or --card FZC1:..., --value nothing|look|use|manage [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
+		say("rule-add takes --name WHO or --card FZC1:..., --value nothing|look|use|manage|still-LEVEL [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
 		return 1;
 	}
 	if (o->key) snprintf(r.what, sizeof r.what, "%s", o->key);
@@ -6758,7 +6767,7 @@ static void rule_line(void *ctx, const fzn_rpc_visit_rule_t *r) {
 	char who[2 * sizeof r->who];
 	(*(size_t *)ctx)++;
 	fzn_rpc_tty_escape(r->who, strlen(r->who), who, sizeof who);
-	printf("%s\t%s may %s %s on ", r->id, who, LEVELS[r->level], r->what[0] ? r->what : "everything");
+	printf("%s\t%s may %s%s %s on ", r->id, who, r->still ? "still " : "", LEVELS[r->level], r->what[0] ? r->what : "everything");
 	if (!r->machine_count) printf("every machine");
 	for (size_t i = 0; i < r->machine_count; i++) printf("%s%s", i ? ", " : "", r->machines[i]);
 	if (r->until_s) printf(" until %llu", (unsigned long long)r->until_s);
@@ -6779,9 +6788,10 @@ static int do_rule_list(void) {
 	/* AND WHO IS IN EACH GROUP, from a node that has them. */
 	rc = fzn_rpc_visit_members(&g_call, member_line, &n);
 	if (rc != FZN_RPC_OK && rc != FZN_RPC_ERR_MALFORMED) return call_failed(rc);
-	int from = FZN_RPC_RULE_FROM_NONE;
-	if (fzn_rpc_visit_rule_default(&g_call, &from) == FZN_RPC_OK && from != FZN_RPC_RULE_FROM_NONE)
-		printf("everybody else may %s\n", from == FZN_RPC_RULE_FROM_ALLOW ? "do everything" : "do nothing");
+	int from = FZN_RPC_RULE_FROM_NONE, chosen = 1;
+	if (fzn_rpc_visit_rule_default_chosen(&g_call, &from, &chosen) == FZN_RPC_OK && from != FZN_RPC_RULE_FROM_NONE)
+		printf("everybody else of yours may %s%s\n", from == FZN_RPC_RULE_FROM_ALLOW ? "do everything" : "do nothing",
+		       chosen ? "" : ", as nobody chose otherwise");
 	else if (!n) printf("no rule: what people may do is said at each machine\n");
 	return 0;
 }
@@ -6814,22 +6824,23 @@ static int do_rule_member_remove(const cli_opts_t *o) {
 static int do_rule_default(const cli_opts_t *o) {
 	static const char *const SAID[] = {"each machine says for itself (none)", "nothing is allowed but what a rule gives (deny)",
 	                                   "everything is allowed but what a rule takes away (allow)"};
-	int from = FZN_RPC_RULE_FROM_NONE, rc;
+	int from = FZN_RPC_RULE_FROM_NONE, chosen = 1, rc;
 	if (o->value) {
-		from = !strcmp(o->value, "allow") ? FZN_RPC_RULE_FROM_ALLOW : !strcmp(o->value, "deny") ? FZN_RPC_RULE_FROM_DENY
-		       : !strcmp(o->value, "none")                                                    ? FZN_RPC_RULE_FROM_NONE
-		                                                                                      : -2;
-		if (from == -2) {
-			say("rule-default takes --value allow|deny|none, or nothing to ask\n");
+		from = !strcmp(o->value, "allow")     ? FZN_RPC_RULE_FROM_ALLOW
+		       : !strcmp(o->value, "deny")    ? FZN_RPC_RULE_FROM_DENY
+		       : !strcmp(o->value, "none")    ? FZN_RPC_RULE_FROM_NONE
+		       : !strcmp(o->value, "default") ? FZN_RPC_RULE_FROM_BUILT
+		                                      : -3;
+		if (from == -3) {
+			say("rule-default takes --value allow|deny|none|default, or nothing to ask\n");
 			return 1;
 		}
 		char made[9];
 		if ((rc = fzn_rpc_visit_rule_start(&g_call, from, made)) != FZN_RPC_OK) return call_failed(rc);
 		if (made[0]) printf("rule\t%s\tyou manage everything on every machine, made first\n", made);
-	} else if ((rc = fzn_rpc_visit_rule_default(&g_call, &from)) != FZN_RPC_OK) {
-		return call_failed(rc);
 	}
-	printf("%s\n", SAID[from + 1]);
+	if ((rc = fzn_rpc_visit_rule_default_chosen(&g_call, &from, &chosen)) != FZN_RPC_OK) return call_failed(rc);
+	printf("%s%s\n", SAID[from + 1], chosen ? "" : ", as nobody chose otherwise");
 	return 0;
 }
 

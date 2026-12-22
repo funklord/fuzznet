@@ -21,6 +21,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#define FZN_RULES_VIEW_STILL 4
+
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -47,6 +49,8 @@ public:
 	 * name, who then comes as themselves, or a name to log in by; `level` 1 to look, 2 to
 	 * use, 3 to manage, 0 to take away; `where` an entry of `places`, 0 for every machine; `seconds` 0 for
 	 * good. What to give one with a password is `given`, shown until the next. */
+	/* `level` FZN_RPC_RULE_*, or one of them and FZN_RULES_VIEW_STILL for an exception to what
+	 * a rule of nothing takes away (sec 1935). */
 	bool let_in(const QString &who, int level, int where = 0, qint64 seconds = 0);
 	/* WHERE THE RULES START FROM, sec 1888: FZN_RPC_RULE_FROM_*. To start from nothing, this
 	 * person is given everything first where nothing gives it them. */

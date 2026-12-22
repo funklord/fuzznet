@@ -15244,7 +15244,9 @@ int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[
 	for (size_t i = 0; i < r->machine_count; i++)
 		w += (size_t)snprintf(where + w, sizeof where - w, "%s%.16s", i ? "," : "", r->machines[i]);
 	if (r->until_s) snprintf(until, sizeof until, "until=%llu ", (unsigned long long)r->until_s);
-	const int n = snprintf(arg, sizeof arg, "rule %s %s %s %s", RULE_LEVELS[r->level], r->what[0] ? r->what : "everything", where, until);
+	if (r->still && r->level == FZN_RPC_RULE_NOTHING) return encode_failed(c);
+	const int n = snprintf(arg, sizeof arg, "rule %s%s %s %s %s", r->still ? "still " : "", RULE_LEVELS[r->level],
+	                       r->what[0] ? r->what : "everything", where, until);
 	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
 	const size_t e = node_escape(r->who, strlen(r->who), arg + n, sizeof arg - (size_t)n);
 	if (!e) return encode_failed(c);
@@ -15256,11 +15258,14 @@ int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_visit_rule_default(fzn_rpc_t *c, int *from) {
+int fzn_rpc_visit_rule_default_chosen(fzn_rpc_t *c, int *from, int *chosen) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "get", "rule default", 12, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
+	/* ` default` after it: never chosen, the build's. A node of before says neither. */
+	*chosen = !(rest_len > 8 && !memcmp(rest + rest_len - 8, " default", 8));
+	if (!*chosen) rest_len -= 8;
 	if (rest_len == 5 && !memcmp(rest, "allow", 5)) *from = FZN_RPC_RULE_FROM_ALLOW;
 	else if (rest_len == 4 && !memcmp(rest, "deny", 4)) *from = FZN_RPC_RULE_FROM_DENY;
 	else if (rest_len == 4 && !memcmp(rest, "none", 4)) *from = FZN_RPC_RULE_FROM_NONE;
@@ -15268,11 +15273,16 @@ int fzn_rpc_visit_rule_default(fzn_rpc_t *c, int *from) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_visit_rule_default(fzn_rpc_t *c, int *from) {
+	int chosen;
+	return fzn_rpc_visit_rule_default_chosen(c, from, &chosen);
+}
+
 int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from) {
+	static const char *const WORDS[] = {"default", "none", "deny", "allow"};
 	char arg[32];
-	if (from < FZN_RPC_RULE_FROM_NONE || from > FZN_RPC_RULE_FROM_ALLOW) return encode_failed(c);
-	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "rule default %s",
-	                                        from == FZN_RPC_RULE_FROM_ALLOW ? "allow" : from == FZN_RPC_RULE_FROM_DENY ? "deny" : "none"));
+	if (from < FZN_RPC_RULE_FROM_BUILT || from > FZN_RPC_RULE_FROM_ALLOW) return encode_failed(c);
+	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "rule default %s", WORDS[from + 2]));
 }
 
 struct person_kept {
@@ -15486,7 +15496,7 @@ int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn
 	return FZN_RPC_OK;
 }
 
-/* ONE OF `list rule`'s: ID,LEVEL,WHAT,WHERE,UNTIL,WHO. */
+/* ONE OF `list rule`'s: ID,LEVEL,WHAT,WHERE,UNTIL,WHO, LEVEL `still-LEVEL` for an exception. */
 static int rule_row(const char *w, size_t len, fzn_rpc_visit_rule_t *r) {
 	const char *f[6];
 	size_t n[6], k = 0, start = 0, got = 0;
@@ -15502,6 +15512,12 @@ static int rule_row(const char *w, size_t len, fzn_rpc_visit_rule_t *r) {
 		return 0;
 	memcpy(r->id, f[0], 8);
 	r->level = -1;
+	/* AN EXCEPTION, sec 1935: `still-` and the level. */
+	if (n[1] > 6 && !memcmp(f[1], "still-", 6)) {
+		r->still = 1;
+		f[1] += 6;
+		n[1] -= 6;
+	}
 	for (int l = FZN_RPC_RULE_NOTHING; l <= FZN_RPC_RULE_MANAGE; l++)
 		if (strlen(RULE_LEVELS[l]) == n[1] && !memcmp(RULE_LEVELS[l], f[1], n[1])) r->level = l;
 	if (!(n[2] == 10 && !memcmp(f[2], "everything", 10))) memcpy(r->what, f[2], n[2]);

@@ -42,6 +42,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* NOT AS WIDE AS ITS LONGEST ENTRY, which was two pixels past a cover screen's 320. */
 	m_from->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_from->setMinimumContentsLength(16);
+	m_from->addItem(tr("As this host starts any estate (everything is allowed but what is taken away here)"), FZN_RPC_RULE_FROM_BUILT);
 	m_from->addItem(tr("Each machine says who may come in"), FZN_RPC_RULE_FROM_NONE);
 	m_from->addItem(tr("Nothing is allowed but what is let here"), FZN_RPC_RULE_FROM_DENY);
 	m_from->addItem(tr("Everything is allowed but what is taken away here"), FZN_RPC_RULE_FROM_ALLOW);
@@ -59,7 +60,9 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_who->setAccessibleName(tr("Who to let in on your machines"));
 	m_level = new fzn_combo_box(this);
 	m_level->setAccessibleName(tr("What they may do"));
-	m_level->addItems({ tr("may look at"), tr("may use"), tr("may manage"), tr("may not touch") });
+	/* THE LAST THREE ARE EXCEPTIONS, sec 1935: what they give stands over what is taken away. */
+	m_level->addItems({ tr("may look at"), tr("may use"), tr("may manage"), tr("may not touch"), tr("may still look at"),
+	                    tr("may still use"), tr("may still manage") });
 	m_what = new fzn_combo_box(this);
 	m_what->setAccessibleName(tr("Of what"));
 	m_what->addItem(tr("everything"));
@@ -117,7 +120,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	fzn_choose_on_accessible_select(m_rules, nullptr);
 	connect(m_end, &QPushButton::clicked, [this]() { end(m_rules->currentRow()); });
 	const auto let = [this]() {
-		const int level = m_level->currentIndex() < 3 ? m_level->currentIndex() + 1 : FZN_RPC_RULE_NOTHING;
+		const int level = m_level->currentIndex() == 3 ? FZN_RPC_RULE_NOTHING : m_level->currentIndex() + 1;
 
 		if (let_in(m_who->text(), level, m_where->currentIndex(), m_until->currentData().toLongLong()))
 			m_who->clear();
@@ -180,12 +183,14 @@ bool fzn_rules_view::refresh()
 	}
 	m_known = true;
 	{
-		int from = FZN_RPC_RULE_FROM_NONE;
+		int from = FZN_RPC_RULE_FROM_NONE, chosen = 1;
 		const QSignalBlocker quiet(m_from);
 
-		/* A NODE OF BEFORE THE CHOICE has none to show. */
-		m_from->setVisible(fzn_rpc_visit_rule_default(&m_rpc->c, &from) == FZN_RPC_OK);
-		m_from->setCurrentIndex(qMax(0, m_from->findData(from)));
+		/* A NODE OF BEFORE THE CHOICE has none to show; an estate that never chose follows its host. */
+		m_from->setVisible(fzn_rpc_visit_rule_default_chosen(&m_rpc->c, &from, &chosen) == FZN_RPC_OK);
+		m_from->setItemText(0, from == FZN_RPC_RULE_FROM_DENY ? tr("As this host starts any estate (nothing is allowed but what is let here)")
+		                                                      : tr("As this host starts any estate (everything is allowed but what is taken away here)"));
+		m_from->setCurrentIndex(qMax(0, m_from->findData(chosen ? from : FZN_RPC_RULE_FROM_BUILT)));
 	}
 	{
 		/* THIS PERSON, as a rule names them: `get identity`'s second key. */
@@ -260,9 +265,12 @@ bool fzn_rules_view::refresh()
 			for (size_t i = 0; i < r.machine_count; i++)
 				where << machine_called(QString::fromLatin1(r.machines[i]));
 			QString line = (r.level == FZN_RPC_RULE_NOTHING ? tr("%1 may not touch %2 on %3")
-			                : r.level == FZN_RPC_RULE_LOOK  ? tr("%1 may look at %2 on %3")
-			                : r.level == FZN_RPC_RULE_USE   ? tr("%1 may use %2 on %3")
-			                                                : tr("%1 may manage %2 on %3"))
+			                : r.still && r.level == FZN_RPC_RULE_LOOK ? tr("%1 may still look at %2 on %3, whatever is taken away")
+			                : r.still && r.level == FZN_RPC_RULE_USE  ? tr("%1 may still use %2 on %3, whatever is taken away")
+			                : r.still                                 ? tr("%1 may still manage %2 on %3, whatever is taken away")
+			                : r.level == FZN_RPC_RULE_LOOK            ? tr("%1 may look at %2 on %3")
+			                : r.level == FZN_RPC_RULE_USE             ? tr("%1 may use %2 on %3")
+			                                                          : tr("%1 may manage %2 on %3"))
 			                       .arg(who, of, where.isEmpty() ? tr("every machine") : where.join(QStringLiteral(", ")));
 			if (r.until_s)
 				line += (qint64)r.until_s <= QDateTime::currentSecsSinceEpoch()
@@ -340,6 +348,7 @@ bool fzn_rules_view::start_from(int from)
 	                          ? (made[0] ? tr("Nothing is allowed now but what is let here. You may still do everything, by the first "
 	                                          "rule.")
 	                                     : tr("Nothing is allowed now but what is let here."))
+	                  : from == FZN_RPC_RULE_FROM_BUILT ? tr("The rules start again as this host starts any estate.")
 	                  : from == FZN_RPC_RULE_FROM_ALLOW ? tr("Everything is allowed now but what is taken away here, to your own "
 	                                                         "devices and machines and those let in by name.")
 	                                                    : tr("Each machine says again who may come in."));
@@ -377,7 +386,9 @@ bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 se
 	if (principal.isEmpty())
 		principal = who.contains(QLatin1Char(':')) ? who : QStringLiteral("login:") + who;
 	memset(&r, 0, sizeof r);
-	r.level = level;
+	/* PAST MANAGE, an exception: the level and FZN_RULES_VIEW_STILL. */
+	r.still = level > FZN_RPC_RULE_MANAGE;
+	r.level = r.still ? level - FZN_RULES_VIEW_STILL : level;
 	if (principal.toUtf8().size() >= (int)sizeof r.who) {
 		m_status->setText(tr("That name is too long."));
 		return false;
