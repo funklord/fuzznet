@@ -50,7 +50,7 @@ static int granted;
 static char own_name[64];
 static int name_clears;
 
-static int backed_up_at, backup_refused, spare_made, spare_refused;
+static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 
@@ -139,6 +139,18 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get backup"))
 		return backed_up_at ? (size_t)snprintf(reply, cap, "ok %d\n", backed_up_at)
 		                    : (size_t)snprintf(reply, cap, "ok never\n");
+	if (!strcmp(line, "get halt"))
+		return (size_t)snprintf(reply, cap, halted_by_desk ? "ok halted " DESK "\n" : "ok none\n");
+	if (!strcmp(line, "add halt")) {
+		halted_by_desk = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove halt")) {
+		if (!halted_by_desk)
+			return (size_t)snprintf(reply, cap, "error no halt this device pressed stands\n");
+		halted_by_desk = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list spare"))
 		return (size_t)snprintf(reply, cap, spare_made ? "ok 1 " DESK ",1796774400\n" : "ok 0\n");
 	/* OVER SSH, sec 1893: read as a host is chosen, and not kept as what was last asked. */
@@ -367,6 +379,15 @@ int main(int argc, char **argv)
 		fzn_stage_force(false);
 		CHECK(!v.restore_from(dir.filePath("none"), "correct horse") && v.status() == "that is not a backup",
 		      "a refused restore lost the node's words");
+	}
+
+	/* A PERSON'S BUTTON, sec 1931: at the second press, said with who pressed it, and taken back. */
+	{
+		CHECK(v.refresh() && v.halted().isEmpty(), "halted where nothing is");
+		CHECK(!v.halt() && !halted_by_desk && v.status().startsWith("Press again"), "halted at the first press");
+		CHECK(v.halt() && halted_by_desk && v.halted().startsWith("Everything is halted, by "), "the halt is not said");
+		CHECK(v.unhalt() && !halted_by_desk && v.halted().isEmpty(), "the halt is not taken back");
+		CHECK(!v.unhalt() && v.status().contains("no halt this device pressed"), "why a halt is not taken back is not said");
 	}
 
 	/* A SPARE, sec 1870: on the screen in fours until it is written down, and no longer. */

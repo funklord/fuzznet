@@ -476,6 +476,12 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                              in to call what the list beside it names, and no\n"
 	      "                              more; prints the card it takes with --accept)\n"
 	      "  client-list                 (the apps let in here, and what each may call)\n"
+	      "  estate-halt                 (a device is in other hands and you do not know which,\n"
+	      "                              or cannot take it out yet: nobody has a say in who\n"
+	      "                              is in charge, anywhere, until two of your devices --\n"
+	      "                              or one and the spare -- take the lost one out)\n"
+	      "  estate-halt-end             (take back a halt this device pressed by mistake)\n"
+	      "  estate-halted               (whether one stands, and which device pressed it)\n"
 	      "  client-remove --host KEY    (an app let go: it calls nothing here any more)\n"
 	      "  host-found --host KEY       (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
@@ -6214,6 +6220,25 @@ static int do_client_remove(const cli_opts_t *o) {
 	return rc != FZN_RPC_OK ? call_failed(rc) : 0;
 }
 
+/* A PERSON'S BUTTON, sec 1931. */
+static int do_halt(int on) {
+	const int rc = on ? fzn_rpc_halt(&g_call) : fzn_rpc_unhalt(&g_call);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(on ? "halted: nobody has a say in who is in charge until two of your devices, or one and the spare, take the lost one out\n"
+	          : "the halt is taken back\n");
+	return 0;
+}
+
+static int do_halted(void) {
+	char by[65];
+	int halted = 0;
+	const int rc = fzn_rpc_halted(&g_call, &halted, by);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (halted) printf("halted by %s\n", by);
+	else printf("not halted\n");
+	return 0;
+}
+
 /* A SPARE PUT AWAY, sec 1870. */
 static int do_spare_make(void) {
 	char text[FZN_RPC_SPARE_TEXT + 1], key[65];
@@ -7421,6 +7446,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "machine-apart-end") == 0) return do_machine_apart_end(o);
 	if (strcmp(cmd, "spare-make") == 0) return do_spare_make();
 	if (strcmp(cmd, "spare-list") == 0) return do_spare_list();
+	if (strcmp(cmd, "estate-halt") == 0) return do_halt(1);
+	if (strcmp(cmd, "estate-halt-end") == 0) return do_halt(0);
+	if (strcmp(cmd, "estate-halted") == 0) return do_halted();
 	if (strcmp(cmd, "client-add") == 0) return do_client_add(o);
 	if (strcmp(cmd, "client-list") == 0) return do_client_list();
 	if (strcmp(cmd, "client-remove") == 0) return do_client_remove(o);

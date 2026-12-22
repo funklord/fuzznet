@@ -883,6 +883,7 @@ static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -1058,6 +1059,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `add client`, `list client`, `remove client`, sec 1928. */
 	if (!n)
 		n = client_local(origin, request, reply, reply_cap);
+	/* `add halt`, `remove halt`, `get halt`, sec 1931. */
+	if (!n)
+		n = halt_local(origin, request, reply, reply_cap);
 	/* `add rule`, `list rule`, `remove rule`, sec 1871. */
 	if (!n)
 		n = rule_local(origin, request, reply, reply_cap);
@@ -9886,8 +9890,14 @@ static void wave1_alarms(uint64_t now)
 		fzn_node_alarms_pass_say("fzn.contact.revocations.full", FZN_NODE_ALARM_CRITICAL,
 		                         "contacts' revocations are full and could not grow: a device a contact "
 		                         "revokes from now on may still be served");
-	/* TWO IN CHARGE EACH PUT THE OTHER OUT, sec 1868: a theft, as a rule. */
-	if (running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots))
+	/* HALTED BY A PERSON'S BUTTON, sec 1931; else TWO IN CHARGE EACH PUT THE OTHER OUT, sec 1868: a
+	 * theft, as a rule. */
+	if (running_admin && running_admin->roots && fzn_node_roots_halted(running_admin->roots, NULL))
+		fzn_node_alarms_pass_say("fzn.trust", FZN_NODE_ALARM_CRITICAL,
+		                         "everything is halted: nobody has a say in who is in charge. Take out the device "
+		                         "that is lost on two others of yours, or on one with the spare; or, on the one that "
+		                         "pressed it, take the halt back");
+	else if (running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots))
 		fzn_node_alarms_pass_say("fzn.trust", FZN_NODE_ALARM_CRITICAL,
 		                         "two devices in charge have each taken the other out, so neither counts. On "
 		                         "another that is in charge, take out the one that is lost; with no other, "
@@ -18650,6 +18660,48 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	out = (size_t)snprintf(reply, cap, "ok %s %s\n", text, hex);
 	fzn_wipe(text, sizeof(text));
 	return out;
+}
+
+/* `add halt`: a person's button, sec 1931, `ok`; `remove halt` takes back one this host pressed;
+ * `get halt`: `ok none`, or `ok halted KEY`, the key that pressed it. */
+static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n;
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	uint8_t by[FZN_PUBKEY_LEN];
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	fzn_node_roots_err_t err;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "halt", 4u) != 0)
+		return 0;
+	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_GET)
+		return 0;
+	if (left)
+		return (size_t)snprintf(reply, cap, "malformed add halt, remove halt or get halt\n");
+	if (!roots || !running_admin->store || !contact_id || !roots->trusted.now)
+		return (size_t)snprintf(reply, cap, "error this node keeps no estate with a trusted set\n");
+	if (request->parsed == FZN_VERB_GET) {
+		if (!fzn_node_roots_halted(roots, by))
+			return (size_t)snprintf(reply, cap, "ok none\n");
+		hex_of(by, FZN_PUBKEY_LEN, hex);
+		return (size_t)snprintf(reply, cap, "ok halted %s\n", hex);
+	}
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied who is in charge is this node's own user's\n");
+	err = request->parsed == FZN_VERB_ADD ? fzn_node_roots_halt(roots, running_admin->store, contact_id->pubkey, running_admin->id->sign)
+	                                      : fzn_node_roots_unhalt(roots, running_admin->store, contact_id->pubkey, running_admin->id->sign);
+	if (err != FZN_NODE_ROOTS_OK)
+		return (size_t)snprintf(reply, cap, "error %s\n",
+		                        err == FZN_NODE_ROOTS_NOT_ROOT
+		                                ? (request->parsed == FZN_VERB_ADD ? "this device is not in charge, so it cannot halt anything"
+		                                                                   : "no halt this device pressed stands")
+		                                : fzn_node_roots_err_str(err));
+	journal_pushed = 1;
+	news_round_due = 1;
+	say(FZN_ENTRY_NOTE, "node/roots", request->parsed == FZN_VERB_ADD ? "halted on this device's word: who is in charge is silent"
+	                                                                  : "the halt this device pressed is taken back");
+	return (size_t)snprintf(reply, cap, "ok\n");
 }
 
 /* ---- the address this host is seen at, sec 621 ---------------------------- */

@@ -1762,6 +1762,14 @@ int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *
 int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds);
 int fzn_rpc_spare_away(fzn_rpc_t *c);
 
+/* A PERSON'S BUTTON (fuzznet sec 1931): `halt` silences who is in charge everywhere it reaches,
+ * until two devices -- or one and the spare -- take the lost one out; `unhalt` takes back a halt
+ * this device pressed. `halted` says whether one stands, `*halted` 1 with the key that pressed it
+ * in `by` (65 bytes), 0 for none. */
+int fzn_rpc_halt(fzn_rpc_t *c);
+int fzn_rpc_unhalt(fzn_rpc_t *c);
+int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]);
+
 /* AN APP THAT USES THIS HOST AND HOLDS NOTHING, a client (fuzznet sec 1928): `client_add`
  * lets the app whose prekey record `prekey` is, in hex, call what `list` names -- the text
  * of the file beside the program, `node/client.h`, put on one line here -- and answers its

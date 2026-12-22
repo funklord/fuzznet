@@ -46,7 +46,7 @@ typedef struct made {
 } made_t;
 
 /* A RECORD after `after` (NULL: a founding), its members and signers as bits. */
-static void make(made_t *m, const made_t *after, unsigned members, unsigned k, unsigned signers, unsigned round)
+static void make_halt(made_t *m, const made_t *after, unsigned members, unsigned k, unsigned signers, unsigned round, int halt)
 {
 	uint8_t list[KEYS][FZN_PUBKEY_LEN];
 	fzn_trusted_set_draft_t d;
@@ -54,6 +54,7 @@ static void make(made_t *m, const made_t *after, unsigned members, unsigned k, u
 
 	memset(&d, 0, sizeof(d));
 	d.founding = !after;
+	d.halt = halt;
 	memset(d.follows, 0x77, sizeof(d.follows));
 	if (after)
 		memcpy(d.follows, after->r.id, sizeof(d.follows));
@@ -69,6 +70,11 @@ static void make(made_t *m, const made_t *after, unsigned members, unsigned k, u
 			CHECK(fzn_trusted_set_sign(m->bytes, sizeof(m->bytes), &m->len, who[i].pub, &who[i].sign) == FZN_TRUSTED_SET_OK,
 			      "a record could not be signed");
 	CHECK(fzn_trusted_set_open(m->bytes, m->len, &who[0].sign, &hash, &m->r) == FZN_TRUSTED_SET_OK, "a record of its own making does not open");
+}
+
+static void make(made_t *m, const made_t *after, unsigned members, unsigned k, unsigned signers, unsigned round)
+{
+	make_halt(m, after, members, k, signers, round, 0);
 }
 
 /* JUDGED in the order made and in the other: which of them, -1 for none. */
@@ -95,15 +101,15 @@ static int judged(const made_t *m, size_t n, int *doubt)
 static size_t against_the_model(void)
 {
 	static made_t m[RECORDS];
-	unsigned members, k, after, after_k, signers, round;
+	unsigned members, k, after, after_k, signers, round, halt;
 	int parent, want, want_doubt, doubt, got;
 	size_t n, cases = 0, apart = 0;
 	char sep[2];
 
 	while (scanf("%u %u |", &members, &k) == 2) {
 		make(&m[0], NULL, members, k, members, 0);
-		for (n = 1; n < RECORDS && scanf("%d %u %u %u %u", &parent, &after, &after_k, &signers, &round) == 5; n++)
-			make(&m[n], &m[parent + 1], after, after_k, signers, round);
+		for (n = 1; n < RECORDS && scanf("%d %u %u %u %u %u", &parent, &after, &after_k, &signers, &round, &halt) == 6; n++)
+			make_halt(&m[n], &m[parent + 1], after, after_k, signers, round, halt != 0u);
 		if (scanf(" %1[>] %d %d", sep, &want, &want_doubt) != 3)
 			break;
 		got = judged(m, n, &doubt) - 1;
@@ -136,6 +142,44 @@ static void test_a_first_machine_stolen(void)
 	              && judged(m, 4u, &doubt) == 3 && !doubt && !fzn_trusted_set_member(&m[3].r, who[0].pub)
 	              && !fzn_trusted_set_member(&m[3].r, who[3].pub),
 	      "two against one leave the first machine in, or what it brought");
+}
+
+/* A HALT, sec 1931, of three at k 1, device 0 Eve's: pressed by Alice's device 1, nothing one
+ * device does goes but taking it back by who pressed it; two of Alice's lift it; a fork from
+ * before it does not walk round it, and two halted lines are silence. Bits: 1 is device 0. */
+static void test_a_halt(void)
+{
+	static made_t m[5];
+	const fzn_trusted_set_record_t *at;
+	fzn_trusted_set_record_t r[5];
+	int doubt = 0;
+	size_t i;
+
+	make(&m[0], NULL, 7u, 1u, 7u, 0);
+	make_halt(&m[1], &m[0], 7u, 1u, 2u, 0, 1);
+	CHECK(judged(m, 2u, &doubt) == 0 && doubt, "a halt is not silence");
+	for (i = 0; i < 2u; i++)
+		r[i] = m[i].r;
+	CHECK((at = fzn_trusted_set_halted(r, 2u, &r[0])) == &r[1], "the halt is not told from a fight");
+	make(&m[2], &m[0], 1u, 1u, 1u, 0);
+	CHECK(judged(m, 3u, &doubt) == 0 && doubt, "Eve alone took the others out through a halt");
+	make(&m[2], &m[0], 7u, 1u, 1u, 0);
+	CHECK(judged(m, 3u, &doubt) == 0 && doubt, "Eve took Alice's halt back");
+	make(&m[2], &m[0], 7u, 1u, 2u, 0);
+	CHECK(judged(m, 3u, &doubt) == 2 && !doubt, "who pressed it cannot take it back");
+	make(&m[2], &m[0], 6u, 1u, 2u, 0);
+	CHECK(judged(m, 3u, &doubt) == 0 && doubt, "one of Alice's alone lifted it");
+	make(&m[2], &m[0], 6u, 1u, 6u, 0);
+	CHECK(judged(m, 3u, &doubt) == 2 && !doubt, "two of Alice's cannot lift it");
+	/* FORKED FROM BEFORE IT: Alice let a fourth in and halted that. */
+	make(&m[1], &m[0], 15u, 1u, 2u, 0);
+	make_halt(&m[2], &m[1], 15u, 1u, 2u, 0, 1);
+	make(&m[3], &m[0], 1u, 1u, 1u, 1);
+	CHECK(judged(m, 4u, &doubt) == 1 && doubt, "a fork of Eve's from before the halt walked round it");
+	make_halt(&m[4], &m[3], 1u, 1u, 1u, 1, 1);
+	CHECK(judged(m, 5u, &doubt) == 0 && doubt, "two lines, each halted, are not silence");
+	make(&m[3], &m[0], 6u, 1u, 6u, 1);
+	CHECK(judged(m, 4u, &doubt) == 3 && !doubt, "two of Alice's cannot fork from before it");
 }
 
 /* AN OLD LAPTOP TAKEN OUT, which had let a device in with nobody hearing of it: that is
@@ -300,6 +344,7 @@ int main(int argc, char **argv)
 	}
 	test_a_first_machine_stolen();
 	test_an_ordinary_day();
+	test_a_halt();
 	test_what_is_settled_stays();
 	test_signatures_gathered();
 	test_strangers_count_for_nothing();

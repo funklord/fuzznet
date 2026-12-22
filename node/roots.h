@@ -348,6 +348,20 @@ fzn_node_roots_err_t fzn_node_roots_learn_trusted(fzn_node_roots_t *roots, const
  * estate's first key and nothing is marked lost; asks again for a change made here that gave
  * way to another made at the same moment; and settles what has stood long enough. How many
  * records it made. */
+/* A PERSON'S BUTTON, sec 1931: the set halted as it is, signed by this host's key in it, each
+ * member's acts kept to its head as held here, or to none where none is. While it stands nobody
+ * has a say anywhere the halt reaches; it ends by a change signed by more than one device can
+ * give -- a second device or the spare beside this one -- or `fzn_node_roots_unhalt` by who
+ * pressed it. OK where it was pressed here already. */
+fzn_node_roots_err_t fzn_node_roots_halt(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t identity[FZN_PUBKEY_LEN],
+                                         const fzn_sign_ops_t *identity_sign);
+fzn_node_roots_err_t fzn_node_roots_unhalt(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                           const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign);
+/* WHETHER A HALT STANDS: 1 with the key that pressed it, the first, in `by` (NULL: not wanted). */
+int fzn_node_roots_halted(const fzn_node_roots_t *roots, uint8_t by[FZN_PUBKEY_LEN]);
+/* THE LINE A HALT DREW FOR `key`'s ACTS: 1 with it in `cut`, where a halt stands and named one. */
+int fzn_node_roots_halt_cut(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN], uint8_t cut[FZN_ROOT_ACT_ID_LEN]);
+
 /* SETTLED AS THE HOST THAT LET THIS ONE IN HAS IT, sec 1930: `id`, a record of the trusted
  * set, and all before it, where held, and the set judged again; how many were new. A host new
  * to the estate has nothing settled of its own for 30 days, and the keys of devices long gone

@@ -39,6 +39,7 @@
 #define FZN_GUI_HOSTS_VIEW_H
 
 #include "notebook_view.h"
+#include "press_again.h"
 
 #include <QList>
 #include <QString>
@@ -102,6 +103,11 @@ public:
 	bool use_spare(const QString &text);
 	QString spare_shown() const;
 	QString spares() const;
+	/* A PERSON'S BUTTON, sec 1931: everything halted, at the second press within a few seconds,
+	 * and taken back on the device that pressed it. `halted` says whether it stands, in words. */
+	bool halt();
+	bool unhalt();
+	QString halted() const;
 	/* WHAT ANOTHER DEVICE CHANGED in who has a say, sec 1874, above the list while there is any. */
 	class fzn_power_view *power() const { return m_power; }
 	/* A MACHINE MOVED OUT of one's own devices, sec 1883, under More choices. */
@@ -163,6 +169,10 @@ private:
 	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written;
 	class QPlainTextEdit *m_spare_text;
 	void read_spares();
+	QLabel *m_halted;
+	QPushButton *m_halt, *m_unhalt;
+	fzn_press_again m_halt_again;
+	void read_halt();
 	QPushButton *m_restore;
 	QLabel *m_backed_up;
 	void read_backed_up();

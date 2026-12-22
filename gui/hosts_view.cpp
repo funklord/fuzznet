@@ -201,6 +201,27 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	spare_use->addWidget(m_spare_typed, 1);
 	spare_use->addWidget(m_spare_use);
 	more->addLayout(spare_use);
+	/* A PERSON'S BUTTON, sec 1931, beside the spare that lifts it. */
+	auto *halt_note = fzn_plain_label(tr("If a device of yours is in other hands and you cannot take it out yet, halt everything: "
+	                                     "nobody then has a say in who is in charge, on any device, until two of yours, or one and "
+	                                     "the spare, take the lost one out."),
+	                                  this);
+	halt_note->setWordWrap(true);
+	more->addWidget(halt_note);
+	m_halted = fzn_plain_label(this);
+	m_halted->setWordWrap(true);
+	m_halted->hide();
+	more->addWidget(m_halted);
+	m_halt = new QPushButton(tr("Halt everything..."), this);
+	m_unhalt = new QPushButton(tr("Take the halt back"), this);
+	m_unhalt->hide();
+	auto *halt_acts = new QHBoxLayout;
+	halt_acts->addWidget(m_halt);
+	halt_acts->addWidget(m_unhalt);
+	halt_acts->addStretch(1);
+	more->addLayout(halt_acts);
+	connect(m_halt, &QPushButton::clicked, [this]() { halt(); });
+	connect(m_unhalt, &QPushButton::clicked, [this]() { unhalt(); });
 	/* OR ONE THAT STAYS, and is said to be nobody's device (sec 1900). */
 	auto *own_note = fzn_plain_label(tr("A server's host is no device of yours, though it is among your hosts. Say so of the host "
 	                                    "chosen, and it is let nothing for being yours, only what the rules give its machine, "
@@ -476,6 +497,7 @@ bool fzn_hosts_view::refresh()
 	say(hosts->count ? QString() : tr("This user has no other host yet."));
 	read_backed_up();
 	read_spares();
+	read_halt();
 	/* EVERY AUTHORITY THIS HOST HAS ISSUED, sec 1542: each capability, to
 	 * whom -- named as one of this user's hosts where it is one -- until
 	 * when, and revoked as far as this host has heard. Admin alone, and a
@@ -856,6 +878,57 @@ void fzn_hosts_view::read_spares()
 	}
 	m_spares->setVisible(!m_spares->text().isEmpty());
 }
+
+void fzn_hosts_view::read_halt()
+{
+	char by[65];
+	int halted = 0;
+	QString who;
+
+	if (fzn_rpc_halted(&m_rpc->c, &halted, by) != FZN_RPC_OK)
+		halted = 0;
+	/* BY NAME where it is one of these, else by its key's start. */
+	for (int i = 0; halted && i < m_row_keys.size() && who.isEmpty(); i++)
+		if (m_row_keys[i] == QLatin1String(by) && m_table->item(i, 0))
+			who = m_table->item(i, 0)->text();
+	if (halted && who.isEmpty())
+		who = QString::fromLatin1(by).left(8);
+	m_halted->setText(halted ? tr("Everything is halted, by %1. Take the lost device out on two of your devices, or on one "
+	                              "with the spare; or take the halt back on the one that pressed it.")
+	                                   .arg(who)
+	                         : QString());
+	m_halted->setVisible(halted);
+	m_unhalt->setVisible(halted);
+	m_halt->setVisible(!halted);
+}
+
+bool fzn_hosts_view::halt()
+{
+	if (!m_halt_again.confirmed(QStringLiteral("halt"))) {
+		say(tr("Press again to halt everything: nobody will have a say in who is in charge until it is lifted."));
+		return false;
+	}
+	if (fzn_rpc_halt(&m_rpc->c) != FZN_RPC_OK) {
+		say(tr("Not halted: %1").arg(QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	say(tr("Halted. Every device of yours goes silent as it hears."));
+	read_halt();
+	return true;
+}
+
+bool fzn_hosts_view::unhalt()
+{
+	if (fzn_rpc_unhalt(&m_rpc->c) != FZN_RPC_OK) {
+		say(tr("Not taken back: %1").arg(QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	say(tr("The halt is taken back."));
+	read_halt();
+	return true;
+}
+
+QString fzn_hosts_view::halted() const { return m_halted->text(); }
 
 void fzn_hosts_view::read_backed_up()
 {

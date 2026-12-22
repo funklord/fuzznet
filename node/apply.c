@@ -839,6 +839,7 @@ static enum outcome apply_body(fzn_node_apply_t *ap, uint32_t kind, const uint8_
 		return roots_outcome(fzn_node_roots_learn(ap->roots, ap->store, body, len));
 	case FZN_OBJECT_TRUSTED_FOUNDING:
 	case FZN_OBJECT_TRUSTED_CHANGE:
+	case FZN_OBJECT_TRUSTED_HALT:
 		return take_trusted(ap, body, len, signer);
 	case FZN_OBJECT_RETENTION_SET:
 		/* A ROOT'S SETTING TO THE ROOTS, an admin's through its chain. */
@@ -900,7 +901,8 @@ fzn_node_apply_outcome_t fzn_node_apply_object(fzn_node_apply_t *ap, const uint8
 	if (len < at + FZN_PUBKEY_LEN)
 		return FZN_NODE_APPLY_REFUSED;
 	/* AND THE TRUSTED SET'S by as many as signed it, none of them the one. */
-	if (object[1] == (uint8_t)FZN_OBJECT_TRUSTED_FOUNDING || object[1] == (uint8_t)FZN_OBJECT_TRUSTED_CHANGE)
+	if (object[1] == (uint8_t)FZN_OBJECT_TRUSTED_FOUNDING || object[1] == (uint8_t)FZN_OBJECT_TRUSTED_CHANGE
+	    || object[1] == (uint8_t)FZN_OBJECT_TRUSTED_HALT)
 		at = SIZE_MAX;
 	/* A GRANT IS SIGNED BY ITS GRANTOR, checked where every grant is
 	 * indexed (`index_grant`): indexed unchecked, one peer could fill the

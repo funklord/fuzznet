@@ -9392,8 +9392,8 @@ SABOTAGES = [
 	(
 		"trusted-k-not-asked",
 		"chain/trusted_set.c",
-		"\tsize_t i, least = now->k;\n",
-		"\tsize_t i, least = 1u;\n",
+		"\tsize_t i, least = now->k, toward = 0;\n",
+		"\tsize_t i, least = 1u, toward = 0;\n",
 		"one stolen device of a set that wants two changes it; trusted_set_test -- sec 1863",
 	),
 	(
@@ -9413,8 +9413,8 @@ SABOTAGES = [
 	(
 		"trusted-settled-gone-back-on",
 		"chain/trusted_set.c",
-		"\t\tif (records[i].settled && follows",
-		"\t\tif (0 && follows",
+		"\t\tif (records[i].settled && !records[i].halt && follows",
+		"\t\tif (0 && !records[i].halt && follows",
 		"keys of devices long sold write another history; trusted_set_test -- sec 1863",
 	),
 	(
@@ -9448,8 +9448,8 @@ SABOTAGES = [
 	(
 		"trusted-ordinary-day-a-fight",
 		"chain/trusted_set.c",
-		"\t\tif (any_at_odds(records, count, now, least, 1)) {\n",
-		"\t\tif (any_at_odds(records, count, now, least, 0)) {\n",
+		"\t\tif (any_at_odds(records, count, now, least, halted, 1)) {\n",
+		"\t\tif (any_at_odds(records, count, now, least, halted, 0)) {\n",
 		"an old laptop taken out, which had made a change nobody heard of, leaves its person in doubt; trusted_set_test -- sec 1863",
 	),
 	(
@@ -21800,6 +21800,55 @@ SABOTAGES = [
 		"\tif (i < 0 || i >= m_keys.size() || !m_apps->item(i)->isSelected()) {",
 		"\tif (i < 0 || i >= m_keys.size()) {",
 		"one press lets go the first app listed, chosen or not; clients_view_test -- sec 1928",
+	),
+	(
+		"halt-heard-as-nothing",
+		"chain/trusted_set.c",
+		"\thalted = fzn_trusted_set_halted(records, count, now) ? LIFTS_ONLY : toward_halt(records, count, now, NULL) ? STRONG_ONLY : AS_EVER;",
+		"\thalted = AS_EVER;",
+		"a person's halt is no halt; trusted_set_test against the model -- sec 1931",
+	),
+	(
+		"halt-lifted-by-one",
+		"chain/trusted_set.c",
+		"\tif (signed_by(c, now) >= (now->k > 2u ? now->k : 2u))\n\t\treturn 1;",
+		"\tif (signed_by(c, now) >= now->k)\n\t\treturn 1;",
+		"one device alone lifts a halt, the stolen one among them; trusted_set_test against the model -- sec 1931",
+	),
+	(
+		"halted-lines-not-silence",
+		"chain/trusted_set.c",
+		"\t\tif (toward > 1u) {\n\t\t\t*in_doubt = 1;",
+		"\t\tif (0 && toward > 1u) {\n\t\t\t*in_doubt = 1;",
+		"a thief's own halt on a fork of hers outvotes the person's; trusted_set_test -- sec 1931",
+	),
+	(
+		"halt-leaves-a-say",
+		"chain/trusted_set.c",
+		"\tif ((*out = fzn_trusted_set_halted(records, count, now)) != NULL)\n\t\treturn 1;",
+		"\tif (0 && (*out = fzn_trusted_set_halted(records, count, now)) != NULL)\n\t\treturn 1;",
+		"under a halt every device still has a say; trusted_test -- sec 1931",
+	),
+	(
+		"halt-taken-back-by-anybody",
+		"node/trusted.c",
+		"\tif (i == t->count)\n\t\treturn FZN_NODE_TRUSTED_NOT_ONE;\n\t/* ASKED FOR ALREADY, by another who pressed one",
+		"\t/* ASKED FOR ALREADY, by another who pressed one",
+		"a device that pressed no halt is said to have taken it back; trusted_test -- sec 1931",
+	),
+	(
+		"halt-unsaid",
+		"node/daemon.c",
+		"\tif (running_admin && running_admin->roots && fzn_node_roots_halted(running_admin->roots, NULL))\n\t\tfzn_node_alarms_pass_say(\"fzn.trust\"",
+		"\tif (0 && running_admin && running_admin->roots && fzn_node_roots_halted(running_admin->roots, NULL))\n\t\tfzn_node_alarms_pass_say(\"fzn.trust\"",
+		"a halt says nothing of what to do; live_halt b only -- sec 1931",
+	),
+	(
+		"halt-at-one-press",
+		"gui/hosts_view.cpp",
+		"\tif (!m_halt_again.confirmed(QStringLiteral(\"halt\"))) {",
+		"\tif (0 && !m_halt_again.confirmed(QStringLiteral(\"halt\"))) {",
+		"everything is halted at one press, by a slip; hosts_view_test -- sec 1931",
 	),
 	(
 		"settled-on-no-word",

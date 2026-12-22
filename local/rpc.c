@@ -12911,6 +12911,24 @@ int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t 
 
 int fzn_rpc_spare_away(fzn_rpc_t *c) { return node_ack(c, "remove", "spare", 5); }
 
+int fzn_rpc_halt(fzn_rpc_t *c) { return node_ack(c, "add", "halt", 4); }
+int fzn_rpc_unhalt(fzn_rpc_t *c) { return node_ack(c, "remove", "halt", 4); }
+
+int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	*halted = 0;
+	by[0] = '\0';
+	const int rc = fzn_rpc_node(c, "get", "halt", 4, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len == 4 && !memcmp(rest, "none", 4)) return FZN_RPC_OK;
+	if (rest_len != 7 + 64 || memcmp(rest, "halted ", 7) != 0) return unreadable(c);
+	memcpy(by, rest + 7, 64);
+	by[64] = '\0';
+	*halted = 1;
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_client_add(fzn_rpc_t *c, const char *prekey, const char *list, size_t list_len, char *card, size_t cap) {
 	char arg[FZN_REQUEST_MAX - 8], line[FZN_RPC_CLIENT_LIST_MAX + 1];
 	fzn_client_list_t read;

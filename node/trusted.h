@@ -118,6 +118,20 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
                                               const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts, uint8_t *out,
                                               size_t *len);
 
+/* A HALT, sec 1931: the record that keeps the set in force as it is, each member's acts kept to
+ * the cut `gone` gives it (`gone_count` of them, put in order here), signed by `by`, a member
+ * of it. While it stands nobody has a say, and only a lift follows: a change signed by more
+ * than one device can give, or `fzn_node_trusted_unhalt` by everybody who pressed it. ALREADY
+ * where `by` pressed one on this record. */
+fzn_node_trusted_made_t fzn_node_trusted_halt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], fzn_trusted_gone_t *gone,
+                                              size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len);
+/* AND TAKEN BACK by one who pressed it: the set as it was, signed by `by`. NOT_ONE where `by`
+ * pressed no halt that stands. */
+fzn_node_trusted_made_t fzn_node_trusted_unhalt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
+                                                uint8_t *out, size_t *len);
+/* THE HALT THAT STANDS, the first, or NULL. */
+const fzn_trusted_set_record_t *fzn_node_trusted_halted(const fzn_node_trusted_t *t);
+
 /* WHAT HAS STOOD HERE LONG ENOUGH is settled: the rows whose mark is new into `fresh`
  * by calling `saved`, which answers 0 where it could not keep one and it is then not. */
 size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*saved)(void *ctx, size_t row), void *ctx);

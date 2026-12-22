@@ -90511,8 +90511,11 @@ command's 7, and its hold is gone after.
 
 ## 1819. Proposal: users apart from estates, and where it would hurt, 2026-12-13 {#users-apart}
 
-Status:  open
+Status:  settled 2026-12-16
 Decides: users-apart
+
+*Answered by sec 1862, approved by the holder 2026-12-16: a person apart from the estate of
+their machines, the person keeping the estate there was; built as sec 1883.*
 
 The holder, 2026-12-13, as a what-if: "What if ... users were separate
 from an estate, so a single user might have access to multiple estates?
@@ -91369,8 +91372,12 @@ answer -- in `livecheck`; sabotage `scratch-freed-kept-pointing`.
 
 ## 1829. A model of the trust rules, to decide by results, 2026-12-14 {#auth-model}
 
-Status:  open
+Status:  settled 2026-12-16
 Decides: auth-model
+
+*The instrument stands (`make model`), and the choices it was built to put were made in sec
+1862, approved 2026-12-16: equal members of a trusted set in place of roots of unequal worth
+(sec 1863).*
 
 The holder, 2026-12-14, on roots that should be symmetric -- any machine
 holding a root may need revoking whole at any time, and none should carry
@@ -92835,8 +92842,12 @@ still to be known by something no one machine is, which is sec 1863's.
 
 ## 1859. Who keeps an account when a device is in other hands, modelled, 2026-12-16 {#account-battle}
 
-Status:  open
+Status:  settled 2026-12-16
 Decides: account-battle
+
+*Approved with sec 1862, 2026-12-16, and built: k of n from 1 (secs 1863, 1868), the spare (sec
+1870), the fight's silence (sec 1868) and the person's button (sec 1931). Left: the secret, after
+a cryptographer's review (sec 1862 step 5), and halting by count, off unless turned on.*
 
 Worked out with the holder over 2026-12-16, and put to the instrument:
 `tool/auth_battle.py`, in `make model`. No running code was changed. The holder's, in
@@ -95288,3 +95299,40 @@ has for its first month, waits as before.
 heard, with it they are not); `tool/live_settled.py`, A settling within seconds by
 `FZN_TUNE_TRUSTED_SETTLES_S` on a faults build, N and B taking its word and nothing before.
 Sabotage: three entries.
+
+## 1931. A person's button: everything halted, and lifted by two devices, 2026-12-22 {#halt}
+
+Status:  settled 2026-12-22
+Decides: halt
+
+Sec 1862's step 4 has "doubt is silence: two members against each other, or a person's button",
+ended "not by time: k, the secret or the spare". The fight was built (sec 1868); this is the
+button, for somebody who knows a device is in other hands and cannot take it out yet -- or does
+not know which.
+
+- **A halt is a record of the trusted set** (`FZN_OBJECT_TRUSTED_HALT`, sec 1863's records): it
+  follows the record in force and keeps the set as it is, and names each member with the last
+  of its acts this device held, so what was done before it stands.
+- **While one stands nobody has a say**, on any device that hears it: nothing changes who is in
+  charge, and what a device in charge does after the halt counts for nothing. The alarm
+  `fzn.trust` says so and what to do.
+- **It ends by a lift**: a change signed by more than one device can give -- two at k 1, k above
+  -- so a second device of the person's, or one and the spare typed in beside it (sec 1870).
+  Taking the stolen device out on two devices is the lift, cut where the halt drew its line.
+  Or the device that pressed it takes it back, for a halt pressed by mistake; nobody else can.
+- **It freezes the line it is on.** A change forked from before it, which the judge would
+  otherwise follow round it, goes only as a lift does; and two lines each leading to a halt --
+  a thief's own on her fork -- are silence until a lift. *Found in the model:* without this, a
+  thief who forked from the founding walked round the halt.
+- **In the model first** (`tool/auth_set.py`): the table of what each act after a halt comes
+  to, and its 3000 cases for the C now with halts among them.
+- `add halt`, `remove halt`, `get halt`; `fuzznet estate-halt`, `estate-halt-end`,
+  `estate-halted`; and in the devices window under More choices, *Halt everything...* at a second
+  press, with who pressed it said and *Take the halt back*.
+
+**What it does not do:** a host of before this reads a halt as nothing, and the root log
+written beside the set (sec 1868) has none. Halting by count (sec 1859) stays off.
+
+**Tests:** `trusted_set_test` (the model's cases, and a halt by hand: one device, the presser,
+two devices, a fork, two halted lines), `trusted_test` (a halt among three hosts),
+`rpc_test`, `hosts_view_test`; `tool/live_halt.py`. Sabotage: seven entries.

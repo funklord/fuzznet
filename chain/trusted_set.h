@@ -25,6 +25,13 @@
  * WHAT A HOST LET STAND, some days after it heard it, is SETTLED by its word and not
  * gone back on: else the keys of devices long sold could sign another history.
  *
+ * A HALT, sec 1931, is a person's button: a record that follows like a change, keeps
+ * the set as it is -- its members and k -- and names in `gone` each member with the
+ * last of its acts that stands. While one follows the record in force the set is in
+ * doubt and every member without a say, and nothing that follows goes but a LIFT: a
+ * change signed by more than one device can give, two at k 1 and k above, or the
+ * halt's own signers taking it back with the set as it was.
+ *
  * A node keeps one and judges its roots by it: `node/trusted.h`. Allocates nothing, keeps nothing and logs nothing; every answer is
  * the caller's to say something about. `tool/auth_set.py` is the same judge as a
  * model, and `make model` holds the two to each other.
@@ -66,6 +73,7 @@ typedef struct fzn_trusted_gone {
 /* WHAT A RECORD IS TO SAY. At most 255 of each, which is what its counts hold. */
 typedef struct fzn_trusted_set_draft {
 	int founding;			/* `follows` is then 32 random bytes */
+	int halt;			/* a halt and no change, sec 1931 */
 	uint8_t follows[FZN_TRUSTED_SET_ID_LEN];
 	uint8_t round, k;
 	uint8_t (*members)[FZN_PUBKEY_LEN];	/* put in order where they lie */
@@ -94,6 +102,7 @@ fzn_trusted_set_err_t fzn_trusted_set_gather(uint8_t *record, size_t cap, size_t
 typedef struct fzn_trusted_set_record {
 	uint8_t id[FZN_TRUSTED_SET_ID_LEN];
 	int founding;
+	int halt;
 	/* THE HOST'S OWN WORD, 0 as read: let stand, and not gone back on. */
 	int settled;
 	uint8_t round, k;
@@ -135,9 +144,15 @@ const fzn_trusted_set_record_t *fzn_trusted_set_judge(const fzn_trusted_set_reco
 
 /* WHOM A FIGHT LEAVES WITHOUT A SAY, `now` being the record it is about: 1 for a member of
  * it that one of those most signed leaves out, `*out` then that one. Until somebody settles
- * it neither side acts, as a thief is one of the two and nobody can say which. */
+ * it neither side acts, as a thief is one of the two and nobody can say which. Under a halt,
+ * every member, `*out` the halt. */
 int fzn_trusted_set_suspended(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
                               const uint8_t key[FZN_PUBKEY_LEN], const fzn_trusted_set_record_t **out);
+
+/* THE HALT ON `now` among those held, the first, or NULL: what a fight's silence is told
+ * apart from by. */
+const fzn_trusted_set_record_t *fzn_trusted_set_halted(const fzn_trusted_set_record_t *records, size_t count,
+                                                       const fzn_trusted_set_record_t *now);
 
 /* THE CUT `record` KEEPS `key`'s ACTS TO, where it is the one that let it go; NULL where it
  * did not. */

@@ -1409,6 +1409,86 @@ static int settled_saved(void *ctx, size_t row)
 	return trusted_save(s->roots, s->store, row);
 }
 
+/* ---- a halt, sec 1931 ---------------------------------------------------------- */
+
+static fzn_node_roots_err_t halt_out(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, int on, const uint8_t *identity,
+                                     const fzn_sign_ops_t *identity_sign)
+{
+	static fzn_trusted_gone_t gone[256];
+	uint8_t record[FZN_NODE_TRUSTED_MAX];
+	const fzn_sign_ops_t *sign = NULL;
+	const uint8_t *by = NULL;
+	size_t len = 0, n = 0, i;
+	fzn_node_trusted_made_t made;
+
+	if (!roots || !store || !roots->trusted.now)
+		return FZN_NODE_ROOTS_MALFORMED;
+	/* WHOEVER IS IN IT may press it, in a fight too, as one taking a device out may. */
+	if (!trusted_signer(roots, identity, identity_sign, 1, &by, &sign) || !fzn_trusted_set_member(roots->trusted.now, by)) {
+		ROOTS_LOG(roots, "node/roots", FLOG_INFO, "%s: no key of this host is in charge", on ? "not halted" : "the halt not taken back");
+		return FZN_NODE_ROOTS_NOT_ROOT;
+	}
+	if (on) {
+		for (i = 0; i < roots->trusted.now->member_count && n < sizeof(gone) / sizeof(gone[0]); i++) {
+			memset(&gone[n], 0, sizeof(gone[n]));
+			memcpy(gone[n].key, roots->trusted.now->members + i * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+			(void)fzn_node_roots_head(roots, gone[n].key, gone[n].cut);
+			n++;
+		}
+		made = fzn_node_trusted_halt(&roots->trusted, by, gone, n, sign, record, &len);
+	} else {
+		made = fzn_node_trusted_unhalt(&roots->trusted, by, sign, record, &len);
+	}
+	switch (made) {
+	case FZN_NODE_TRUSTED_MADE:
+		ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+		          on ? "halted by " KEY_FMT ": nobody has a say in who is in charge until two devices, or one and the spare, lift it"
+		             : "the halt taken back by " KEY_FMT ", which pressed it",
+		          KEY_ARG(by));
+		return trusted_out(roots, store, by, sign, record, len);
+	case FZN_NODE_TRUSTED_ALREADY:
+		return FZN_NODE_ROOTS_OK;
+	case FZN_NODE_TRUSTED_NOT_ONE:
+		return FZN_NODE_ROOTS_NOT_ROOT;
+	default:
+		ROOTS_LOG(roots, "node/roots", FLOG_ERR, "%s: the record would not be made", on ? "not halted" : "the halt not taken back");
+		return FZN_NODE_ROOTS_REFUSED;
+	}
+}
+
+fzn_node_roots_err_t fzn_node_roots_halt(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t identity[FZN_PUBKEY_LEN],
+                                         const fzn_sign_ops_t *identity_sign)
+{
+	return halt_out(roots, store, 1, identity, identity_sign);
+}
+
+fzn_node_roots_err_t fzn_node_roots_unhalt(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                           const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign)
+{
+	return halt_out(roots, store, 0, identity, identity_sign);
+}
+
+int fzn_node_roots_halted(const fzn_node_roots_t *roots, uint8_t by[FZN_PUBKEY_LEN])
+{
+	const fzn_trusted_set_record_t *const h = roots ? fzn_node_trusted_halted(&roots->trusted) : NULL;
+
+	if (h && by && h->signature_count)
+		memcpy(by, h->signatures, FZN_PUBKEY_LEN);
+	return h != NULL;
+}
+
+int fzn_node_roots_halt_cut(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN], uint8_t cut[FZN_ROOT_ACT_ID_LEN])
+{
+	static const uint8_t NONE[FZN_ROOT_ACT_ID_LEN] = { 0 };
+	const fzn_trusted_set_record_t *const h = roots ? fzn_node_trusted_halted(&roots->trusted) : NULL;
+	const uint8_t *const at = h ? fzn_trusted_set_cut(h, key) : NULL;
+
+	if (!at || !cut || memcmp(at, NONE, sizeof(NONE)) == 0)
+		return 0;
+	memcpy(cut, at, FZN_ROOT_ACT_ID_LEN);
+	return 1;
+}
+
 size_t fzn_node_roots_settle_as(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t id[FZN_TRUSTED_SET_ID_LEN])
 {
 	struct settling s = { roots, store };

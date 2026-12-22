@@ -202,7 +202,8 @@ static void hears_to(struct host *h, size_t to)
 {
 	for (; h->heard < to; h->heard++) {
 		const struct act *const a = &acts[h->heard];
-		const int set = a->bytes[1] == FZN_OBJECT_TRUSTED_FOUNDING || a->bytes[1] == FZN_OBJECT_TRUSTED_CHANGE;
+		const int set = a->bytes[1] == FZN_OBJECT_TRUSTED_FOUNDING || a->bytes[1] == FZN_OBJECT_TRUSTED_CHANGE
+		                || a->bytes[1] == FZN_OBJECT_TRUSTED_HALT;
 		const fzn_node_roots_err_t err = set ? fzn_node_roots_learn_trusted(&h->roots, &h->store.ops, a->bytes, a->len, who[a->by].pub)
 		                                     : fzn_node_roots_learn(&h->roots, &h->store.ops, a->bytes, a->len);
 
@@ -584,7 +585,8 @@ static int list_one(void *ctx, const uint8_t id[FZN_HOLDINGS_ID_LEN], const uint
 	(void)id;
 	(void)len;
 	listed++;
-	*(size_t *)ctx += object[1] == FZN_OBJECT_TRUSTED_FOUNDING || object[1] == FZN_OBJECT_TRUSTED_CHANGE;
+	*(size_t *)ctx += object[1] == FZN_OBJECT_TRUSTED_FOUNDING || object[1] == FZN_OBJECT_TRUSTED_CHANGE
+	                  || object[1] == FZN_OBJECT_TRUSTED_HALT;
 	return 1;
 }
 
@@ -652,6 +654,59 @@ static void test_settled_by_sponsor(void)
 	CHECK(fzn_node_roots_settle_as(&fresh[0]->roots, &fresh[0]->store.ops, id) == 0u, "settled twice");
 	host_free(fresh[0]);
 	host_free(fresh[1]);
+	done(h, 3u);
+}
+
+/* A PERSON'S BUTTON, sec 1931: C is stolen and A halts everything. Nothing C does counts, nor A
+ * alone; A and B together take C out, at the line the halt drew. And pressed by mistake, A takes
+ * it back. */
+static void test_a_halt(void)
+{
+	struct host *h[3];
+	uint8_t by[FZN_PUBKEY_LEN], cut[FZN_ROOT_ACT_ID_LEN];
+	int i;
+
+	estate(h, 3u);
+	CHECK(fzn_node_roots_halt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK, "A could not halt");
+	for (i = 0; i < 3; i++) {
+		hears(h[i]);
+		CHECK(standing(h[i]) == 0u && fzn_node_roots_in_doubt(&h[i]->roots) && fzn_node_roots_halted(&h[i]->roots, by)
+		              && !memcmp(by, who[A].pub, sizeof(by)),
+		      "host %d is not halted: %x in charge", i, standing(h[i]));
+	}
+	CHECK(fzn_node_roots_halt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && h[0]->roots.trusted.count == 2u,
+	      "halted twice by one");
+	/* C, IN OTHER HANDS, takes the others out and lets one of the thief's in: silence. */
+	CHECK(changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK, "fixture: C's answer");
+	hears(h[0]);
+	hears(h[1]);
+	CHECK(standing(h[0]) == 0u && standing(h[1]) == 0u, "C is heard through a halt: %x", standing(h[0]));
+	/* A ALONE is not enough; A and B are, and C is cut where the halt drew its line. */
+	CHECK(fzn_node_roots_halt_cut(&h[0]->roots, who[A].pub, cut) && !fzn_node_roots_halt_cut(&h[0]->roots, who[C].pub, cut),
+	      "the halt drew no line for A, whose acts it holds, or one for C, whose it does not");
+	CHECK(changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK && standing(h[0]) == 0u, "one device alone lifted the halt");
+	hears(h[1]);
+	CHECK(changes(h[1], B, 1, C) == FZN_NODE_ROOTS_OK && standing(h[1]) == (ONE(A) | ONE(B)) && !fzn_node_roots_halted(&h[1]->roots, NULL),
+	      "two devices did not lift the halt: %x", standing(h[1]));
+	hears(h[0]);
+	hears(h[2]);
+	CHECK(standing(h[0]) == (ONE(A) | ONE(B)) && standing(h[2]) == (ONE(A) | ONE(B)), "the lift is not heard: %x, %x", standing(h[0]),
+	      standing(h[2]));
+	done(h, 3u);
+
+	/* PRESSED BY MISTAKE, and taken back by who pressed it; nobody else can. */
+	estate(h, 3u);
+	CHECK(fzn_node_roots_halt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK, "A could not halt");
+	hears(h[1]);
+	CHECK(fzn_node_roots_unhalt(&h[1]->roots, &h[1]->store.ops, who[B].pub, &who[B].sign) == FZN_NODE_ROOTS_NOT_ROOT
+	              && standing(h[1]) == 0u,
+	      "one who did not press it took the halt back");
+	CHECK(fzn_node_roots_unhalt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && standing(h[0]) == (ONE(A) | ONE(B) | ONE(C)),
+	      "who pressed it could not take it back: %x", standing(h[0]));
+	hears(h[1]);
+	CHECK(standing(h[1]) == (ONE(A) | ONE(B) | ONE(C)), "the halt taken back is not heard: %x", standing(h[1]));
 	done(h, 3u);
 }
 
@@ -865,6 +920,7 @@ int main(void)
 	test_what_is_taken();
 	test_settled();
 	test_settled_by_sponsor();
+	test_a_halt();
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();

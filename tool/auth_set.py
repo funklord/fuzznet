@@ -25,6 +25,13 @@ So at k = 1 one device changes the set alone, and in a fight the rest are counte
 thief that put her own devices in is answered from BEFORE them, by a change that
 leaves her out, and all that followed hers goes with it.
 
+A HALT (sec 1931) is a person's button: a record that follows like a change and keeps the
+set as it is. It freezes the line it is on. While one follows the record in force, the set is
+in doubt and nothing that follows it goes but a LIFT: a change signed by more than one device
+can give -- two at k 1, k above -- or the halt's own signers taking it back with the set as it
+was. Before it, off its line only a lift goes, so a change forked from earlier does not walk
+round it; and where two lines each lead to a halt, the set is in doubt there.
+
 BOUNDED: every loop is over the subsets of at most five keys; no files, no processes.
 """
 
@@ -44,9 +51,9 @@ def subsets(keys, least=1):
 class Change:
 	"""`parent`: an index into the records, -1 the founding. `order` stands for the id."""
 
-	def __init__(self, parent, members, k, signers, round_=0, order=0):
+	def __init__(self, parent, members, k, signers, round_=0, order=0, halt=False):
 		self.parent, self.members, self.k = parent, frozenset(members), k
-		self.signers, self.round, self.order = frozenset(signers), round_, order
+		self.signers, self.round, self.order, self.halt = frozenset(signers), round_, order, halt
 
 
 def leaves_out(a, b):
@@ -55,6 +62,29 @@ def leaves_out(a, b):
 
 def at_odds(a, b):
 	return leaves_out(a, b) or leaves_out(b, a)
+
+
+def line_of(changes, i):
+	"""`i` and every record before it, -1 the founding."""
+	out = set()
+	while i not in out:
+		out.add(i)
+		if i < 0:
+			break
+		i = changes[i].parent
+	return out
+
+
+def halts_below(members, k, changes, at):
+	"""The records at or after `at` that a halt follows, of the set as it is and signed by its k."""
+	out = set()
+	for c in changes:
+		if not c.halt or at not in line_of(changes, c.parent):
+			continue
+		base, need = (frozenset(members), k) if c.parent < 0 else (changes[c.parent].members, changes[c.parent].k)
+		if c.members == base and c.k == need and len(c.signers & base) >= need:
+			out.add(c.parent)
+	return out
 
 
 def judge(members, k, changes):
@@ -66,7 +96,24 @@ def judge(members, k, changes):
 		if not able:
 			return at, False
 		# ONLY A MEMBER'S SIGNATURE COUNTS, for or against.
-		able = [(i, Change(c.parent, c.members, c.k, c.signers & now, c.round, c.order), n) for i, c, n in able]
+		able = [(i, Change(c.parent, c.members, c.k, c.signers & now, c.round, c.order, c.halt), n) for i, c, n in able]
+		# A HALT, of the set as it is: silence but for a lift. One further on freezes the line to it.
+		halts = [x for x in able if x[1].halt and x[1].members == now and x[1].k == need]
+		able = [x for x in able if not x[1].halt]
+		frozen = halts_below(members, k, changes, at) - {at}
+		lift = lambda x: x[2] >= max(need, 2) or (halts and x[1].members == now and x[1].k == need
+		                                         and frozenset().union(*(h[1].signers for h in halts)) <= x[1].signers)
+		if halts:
+			able = [x for x in able if lift(x)]
+			if not able:
+				return at, True
+		elif frozen:
+			toward = [x for x in able if not lift(x) and any(x[0] in line_of(changes, n) for n in frozen)]
+			able = [x for x in able if lift(x)] or toward
+			if len(toward) > 1 and not any(lift(x) for x in able):
+				return at, True
+		if not able:
+			return at, False
 		if any(at_odds(a[1], b[1]) for a, b in itertools.combinations(able, 2)):
 			most = max(n for _, _, n in able)
 			top = [x for x in able if x[2] == most]
@@ -164,11 +211,48 @@ def long_after():
 	return out
 
 
+# ---- a halt ------------------------------------------------------------------------------
+
+def halted():
+	"""Three in charge at k 1, device 0 stolen. Somebody presses the halt, and then each of the
+	others' acts: what the set comes to."""
+	members = (0, 1, 2)
+	out = {}
+	plays = {
+		"Eve takes the others out": [Change(-1, (0,), 1, (0,), 0, 1)],
+		"Eve lets one of hers in": [Change(-1, (0, 1, 2, 3), 1, (0,), 0, 1)],
+		"two of Alice's take Eve out": [Change(-1, (1, 2), 1, (1, 2), 0, 1)],
+		"one of Alice's takes Eve out": [Change(-1, (1, 2), 1, (1,), 0, 1)],
+		"the presser takes it back": [Change(-1, members, 1, (1,), 0, 1)],
+		"Eve takes it back": [Change(-1, members, 1, (0,), 0, 1)],
+	}
+	forked = {
+		"Eve forks from before it": [Change(-1, (0,), 1, (0,), 0, 2)],
+		"Eve forks and halts hers": [Change(-1, (0,), 1, (0,), 0, 2), Change(2, (0,), 1, (0,), 0, 3, True)],
+		"two of Alice's fork from before": [Change(-1, (1, 2), 1, (1, 2), 0, 2)],
+	}
+	for presser, who in ((1, "Alice"), (0, "Eve")):
+		for name, play in plays.items():
+			changes = [Change(-1, members, 1, (presser,), 0, 0, True)] + play
+			at, doubt = judge(members, 1, changes)
+			out[(who, name)] = "silent" if doubt else "as it was" if state(members, changes, at) == frozenset(members) else \
+			                   "Eve out" if state(members, changes, at) == frozenset((1, 2)) else "Eve's"
+	# AND FORKED FROM BEFORE IT: Alice let a fourth in, and halted that.
+	for name, play in forked.items():
+		changes = [Change(-1, (0, 1, 2, 3), 1, (1,), 0, 0), Change(0, (0, 1, 2, 3), 1, (1,), 0, 1, True)] + play
+		at, doubt = judge(members, 1, changes)
+		now = state(members, changes, at)
+		out[("Alice", name)] = "silent" if doubt else "Alice's" if now == frozenset((0, 1, 2, 3)) else \
+		                       "Eve out" if now == frozenset((1, 2)) else "Eve's"
+	return out
+
+
 # ---- cases for the C ---------------------------------------------------------------------
 
 def cases(count=3000, seed=1863):
-	"""FOUNDED MEMBERS K | PARENT MEMBERS K SIGNERS ROUND ... > AT DOUBT, sets as bit masks.
-	Where two go by their id alone the C's ids are hashes, so such a case is left out."""
+	"""FOUNDED MEMBERS K | PARENT MEMBERS K SIGNERS ROUND HALT ... > AT DOUBT, sets as bit
+	masks. Where two go by their id alone the C's ids are hashes, so such a case is left out.
+	One record in five is a halt, of the set it follows as that set is."""
 	rng = random.Random(seed)
 	mask = lambda s: sum(1 << x for x in s)
 	made = 0
@@ -179,8 +263,12 @@ def cases(count=3000, seed=1863):
 		for i in range(rng.randint(1, 4)):
 			parent = rng.randint(-1, i - 1)
 			base = state(members, changes, parent)
-			after = tuple(x for x in range(KEYS) if rng.random() < (0.8 if x in base else 0.3)) or (0,)
+			base_k = k if parent < 0 else changes[parent].k
 			signers = tuple(x for x in range(KEYS) if rng.random() < (0.6 if x in base else 0.1)) or (rng.randrange(KEYS),)
+			if rng.random() < 0.2:
+				changes.append(Change(parent, base, base_k, signers, rng.randint(0, 1), i, True))
+				continue
+			after = tuple(x for x in range(KEYS) if rng.random() < (0.8 if x in base else 0.3)) or (0,)
 			changes.append(Change(parent, after, rng.choice((1, len(after) // 2 + 1)), signers, rng.randint(0, 1), i))
 		one = judge(members, k, changes)
 		for c in changes:
@@ -188,17 +276,17 @@ def cases(count=3000, seed=1863):
 		if judge(members, k, changes) != one:
 			continue
 		# THE SAME RECORD TWICE is one record in the C.
-		if len({(c.parent, c.members, c.k, c.round) for c in changes}) != len(changes):
+		if len({(c.parent, c.members, c.k, c.round, c.halt) for c in changes}) != len(changes):
 			continue
 		made += 1
-		yield "%d %d | %s > %d %d" % (mask(members), k, " ".join("%d %d %d %d %d" % (c.parent, mask(c.members), c.k, mask(c.signers), c.round)
-		                                                        for c in changes), one[0], one[1])
+		yield "%d %d | %s > %d %d" % (mask(members), k, " ".join("%d %d %d %d %d %d" % (c.parent, mask(c.members), c.k, mask(c.signers), c.round,
+		                                                                          int(c.halt)) for c in changes), one[0], one[1])
 
 
 # ---- tables, pinned --------------------------------------------------------------------------
 
 def tables():
-	return {"thefts": thefts(), "honest": honest(), "long after": long_after()}
+	return {"thefts": thefts(), "honest": honest(), "long after": long_after(), "halted": halted()}
 
 
 def show(t):
@@ -208,6 +296,9 @@ def show(t):
 	print("set: two honest changes made apart, at k 1:")
 	for (a, b), r in t["honest"].items():
 		print("%-22s and %-22s %s" % (a, b, r))
+	print("set: a halt pressed by Alice or by Eve, at k 1 of three, and each act after it:")
+	for (who, name), r in t["halted"].items():
+		print("pressed by %-5s %-30s %s" % (who, name, r))
 	print("set: the keys of devices long gone, signing another history:")
 	for (old, kept), r in t["long after"].items():
 		print("%d of 3 old keys, the first change %-24s %s" % (old, "let stand for good" if kept else "open for ever", r))
@@ -225,6 +316,18 @@ def moved(t):
 		out.append("set: old keys rewrite what was let stand")
 	if t["long after"][(3, False)] != "taken":
 		out.append("set: the control for old keys no longer fails")
+	h = t["halted"]
+	if any(h[(w, n)] != "silent" for w in ("Alice",) for n in ("Eve takes the others out", "Eve lets one of hers in",
+	                                                        "one of Alice's takes Eve out", "Eve takes it back")):
+		out.append("set: one device is heard through Alice's halt: %r" % h)
+	if h[("Alice", "two of Alice's take Eve out")] != "Eve out" or h[("Eve", "two of Alice's take Eve out")] != "Eve out":
+		out.append("set: two of Alice's devices cannot lift a halt: %r" % h)
+	if h[("Alice", "Eve forks from before it")] != "silent" and h[("Alice", "Eve forks from before it")] != "Alice's":
+		out.append("set: a fork from before a halt walks round it: %r" % h)
+	if h[("Alice", "Eve forks and halts hers")] != "silent" or h[("Alice", "two of Alice's fork from before")] != "Eve out":
+		out.append("set: two halted lines are not silence, or two devices cannot lift: %r" % h)
+	if h[("Alice", "the presser takes it back")] != "as it was" or h[("Eve", "Eve takes it back")] != "as it was":
+		out.append("set: a halt cannot be taken back by who pressed it: %r" % h)
 	if [p for p, r in t["honest"].items() if r == "a fight"] != [("takes out the other", "takes out the other")]:
 		out.append("set: an ordinary day is a fight: %r" % t["honest"])
 	return out

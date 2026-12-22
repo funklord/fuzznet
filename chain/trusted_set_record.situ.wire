@@ -27,7 +27,7 @@ struct fzn_trusted_key size=32
 
 struct fzn_trusted_set size=71..48999
   @0x0000   1         u8         version  must_eq=1
-  @0x0001   1         u8         object  min=153 max=154
+  @0x0001   1         u8         object  min=153 max=155
   @0x0002   32        u8         follows  big
   @0x0022   1         u8         round
   @0x0023   1         u8         k  min=1

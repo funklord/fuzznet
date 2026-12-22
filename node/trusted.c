@@ -350,7 +350,7 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
 	for (i = 0; i < t->count; i++) {
 		const fzn_trusted_set_record_t *const r = &t->records[i];
 
-		if (!r->founding && memcmp(r->follows, base->id, FZN_TRUSTED_SET_ID_LEN) == 0
+		if (!r->founding && !r->halt && memcmp(r->follows, base->id, FZN_TRUSTED_SET_ID_LEN) == 0
 		    && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))
 			return sign_beside(t, i, by, sign, out, len);
 	}
@@ -402,6 +402,89 @@ size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*sav
 		n++;
 	}
 	return n;
+}
+
+/* ---- a halt, sec 1931 ---------------------------------------------------------- */
+
+const fzn_trusted_set_record_t *fzn_node_trusted_halted(const fzn_node_trusted_t *t)
+{
+	return t && t->now ? fzn_trusted_set_halted(t->records, t->count, t->now) : NULL;
+}
+
+static int signed_by_key(const fzn_trusted_set_record_t *r, const uint8_t *key)
+{
+	size_t s;
+
+	for (s = 0; s < r->signature_count; s++)
+		if (memcmp(r->signatures + s * FZN_TRUSTED_SIGNATURE_LEN, key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* THE SET IN FORCE AGAIN, as a record of `halt` or none that follows it, signed by `by`. */
+static fzn_node_trusted_made_t as_it_is(const fzn_node_trusted_t *t, int halt, const uint8_t *by, fzn_trusted_gone_t *gone,
+                                        size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
+{
+	uint8_t members[256][FZN_PUBKEY_LEN];
+	fzn_trusted_set_draft_t d;
+	size_t i;
+
+	if (t->now->member_count > sizeof(members) / sizeof(members[0]))
+		return FZN_NODE_TRUSTED_FAILED;
+	for (i = 0; i < t->now->member_count; i++)
+		memcpy(members[i], t->now->members + i * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+	memset(&d, 0, sizeof(d));
+	d.halt = halt;
+	memcpy(d.follows, t->now->id, sizeof(d.follows));
+	d.round = t->now->round;
+	d.k = t->now->k;
+	d.members = members;
+	d.member_count = t->now->member_count;
+	d.gone = gone;
+	d.gone_count = gone_count;
+	return fzn_trusted_set_write(&d, out, FZN_NODE_TRUSTED_MAX, len) == FZN_TRUSTED_SET_OK
+	                       && fzn_trusted_set_sign(out, FZN_NODE_TRUSTED_MAX, len, by, sign) == FZN_TRUSTED_SET_OK
+	               ? FZN_NODE_TRUSTED_MADE
+	               : FZN_NODE_TRUSTED_FAILED;
+}
+
+fzn_node_trusted_made_t fzn_node_trusted_halt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], fzn_trusted_gone_t *gone,
+                                              size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
+{
+	size_t i;
+
+	if (!t || !t->now || !by || !sign || !out || !len || (gone_count && !gone))
+		return FZN_NODE_TRUSTED_FAILED;
+	if (!fzn_trusted_set_member(t->now, by))
+		return FZN_NODE_TRUSTED_NOT_ONE;
+	for (i = 0; i < t->count; i++)
+		if (t->records[i].halt && memcmp(t->records[i].follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) == 0
+		    && signed_by_key(&t->records[i], by))
+			return FZN_NODE_TRUSTED_ALREADY;
+	return as_it_is(t, 1, by, gone, gone_count, sign, out, len);
+}
+
+fzn_node_trusted_made_t fzn_node_trusted_unhalt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
+                                                uint8_t *out, size_t *len)
+{
+	const fzn_trusted_set_record_t *const h = fzn_node_trusted_halted(t);
+	size_t i;
+
+	if (!h || !by || !sign || !out || !len)
+		return FZN_NODE_TRUSTED_NOT_ONE;
+	for (i = 0; i < t->count && !(t->records[i].halt && memcmp(t->records[i].follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) == 0
+	                               && signed_by_key(&t->records[i], by));
+	     i++)
+		;
+	if (i == t->count)
+		return FZN_NODE_TRUSTED_NOT_ONE;
+	/* ASKED FOR ALREADY, by another who pressed one: signed as well. */
+	for (i = 0; i < t->count; i++)
+		if (!t->records[i].founding && !t->records[i].halt && memcmp(t->records[i].follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) == 0
+		    && t->records[i].member_count == t->now->member_count && t->records[i].k == t->now->k && !t->records[i].gone_count
+		    && same_members(&t->records[i], (const uint8_t (*)[FZN_PUBKEY_LEN])t->now->members, t->now->member_count))
+			return sign_beside(t, i, by, sign, out, len);
+	return as_it_is(t, 0, by, NULL, 0u, sign, out, len);
 }
 
 size_t fzn_node_trusted_settle_to(fzn_node_trusted_t *t, const uint8_t id[FZN_TRUSTED_SET_ID_LEN],

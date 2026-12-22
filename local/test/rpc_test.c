@@ -205,6 +205,21 @@ static void test_the_clients(void)
 	      "a list that does not read was sent");
 }
 
+/* A PERSON'S BUTTON, sec 1931: pressed, read, taken back. */
+static void test_a_halt(void)
+{
+	static struct script told = { { "ok", "ok halted " ID_A, "ok none", "ok", "ok halted short" }, 0, 5, 0, { { 0 } } };
+	char by[65];
+	int halted = 0;
+
+	on(&c, &told);
+	CHECK(fzn_rpc_halt(&c) == FZN_RPC_OK && !strcmp(told.asked[0], "add halt"), "not halted");
+	CHECK(fzn_rpc_halted(&c, &halted, by) == FZN_RPC_OK && halted && !strcmp(by, ID_A), "who pressed it is not read");
+	CHECK(fzn_rpc_halted(&c, &halted, by) == FZN_RPC_OK && !halted && !by[0], "none read as a halt");
+	CHECK(fzn_rpc_unhalt(&c) == FZN_RPC_OK && !strcmp(told.asked[3], "remove halt"), "not taken back");
+	CHECK(fzn_rpc_halted(&c, &halted, by) != FZN_RPC_OK && !halted, "a key cut short was read");
+}
+
 static void test_the_estates_rules(void)
 {
 	struct script s = { { "ok 0 1 1 01234567,manage,everything,all,0,login:al%20ice",
@@ -3942,6 +3957,7 @@ int main(void)
 	test_the_agenda_is_read_across_pages();
 	test_apart();
 	test_the_clients();
+	test_a_halt();
 	test_the_estates_rules();
 	test_the_tasks_are_read();
 	test_a_mails_parts_are_read();

@@ -1142,6 +1142,10 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a cut");
 	if (remove && !line_of(admin, subject, word, word_len, cut, &drawn))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a cut");
+	/* UNDER A HALT, at the line the halt drew, sec 1931: what was done in the silence counted
+	 * for nothing, and its taking out is not to keep it. */
+	if (remove && !word && fzn_node_roots_halt_cut(admin->roots, subject, cut))
+		drawn = cut;
 	/* NO CUT NAMED AND NONE TO DRAW -- the root's head not held here, or its
 	 * stream forked -- is refused, not taken as `none`. Taken as `none`, a
 	 * removal kept none of the root's acts, among them the very add that
@@ -1163,7 +1167,7 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 		                   "its this node counts: ask again after a round, or name a cut");
 	/* PUT OUT BY IT, this host answers from before that, sec 1868: at the head, the
 	 * theft itself would be kept. */
-	if (remove && !word && !fzn_root_view_hand_cut(&admin->roots->view, subject)
+	if (remove && !word && !fzn_root_view_hand_cut(&admin->roots->view, subject) && !fzn_node_roots_halted(admin->roots, NULL)
 	    && !fzn_node_roots_identity_stands(admin->roots, admin->id->pubkey)
 	    && fzn_node_roots_member(admin->roots, admin->id->pubkey)) {
 		size_t dropped = 0, removals = 0;

@@ -34,7 +34,7 @@ struct fzn_trusted_signature {
 
 struct fzn_trusted_set {
 	u8  version [must_eq = 1];
-	u8  object [min = 153, max = 154];   // FZN_OBJECT_TRUSTED_FOUNDING, _CHANGE
+	u8  object [min = 153, max = 155];   // FZN_OBJECT_TRUSTED_FOUNDING, _CHANGE, _HALT
 	u8  follows[32];
 	u8  round;                           // the later of two asked for at once goes
 	u8  k [min = 1];                     // how many of these sign the next
