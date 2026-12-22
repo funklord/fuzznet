@@ -9854,8 +9854,8 @@ SABOTAGES = [
 	(
 		"lost-streams-not-rejudged",
 		"node/roots.c",
-		"\tif (roots->hands_used && hands_heads(roots) != roots->hands_heads) {\n",
-		"\tif (0) {\n",
+		"\tif (!roots || !roots->hands_used || hands_heads(roots) == roots->hands_heads)\n\t\treturn 0;\n",
+		"\treturn 0;\n",
 		"a host started again after marking the first device lost has nobody in charge; live_lost only -- sec 1937",
 	),
 	(

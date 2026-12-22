@@ -1653,6 +1653,18 @@ int fzn_node_roots_settled_id(const fzn_node_roots_t *roots, uint8_t id[FZN_TRUS
 	return roots && id && fzn_node_trusted_settled_id(&roots->trusted, id);
 }
 
+int fzn_node_roots_streams_read(fzn_node_roots_t *roots)
+{
+	/* A STREAM OF A KEY MARKED LOST READ NOW AND NOT AT THE LAST JUDGING, as after a start: what
+	 * lay under its line could not be told, and is now (sec 1937). */
+	if (!roots || !roots->hands_used || hands_heads(roots) == roots->hands_heads)
+		return 0;
+	ROOTS_LOG(roots, "node/roots", FLOG_INFO, "the streams of the %zu key(s) marked lost here read otherwise now: who is in "
+	                                         "charge judged again", roots->hands_used);
+	settle(roots);
+	return 1;
+}
+
 size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
                            const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
                            const fzn_random_ops_t *rng)
@@ -1682,13 +1694,7 @@ size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *sto
 		          KEY_ARG(c.subject), out ? "taken out" : "put in charge");
 		n += (size_t)(trusted_change(roots, store, identity, identity_sign, out, c.subject, out ? c.cut : NULL) == FZN_NODE_ROOTS_OK);
 	}
-	/* A STREAM OF A KEY MARKED LOST READ NOW AND NOT AT THE LAST JUDGING, as after a start: what
-	 * lay under its line could not be told, and is now (sec 1937). */
-	if (roots->hands_used && hands_heads(roots) != roots->hands_heads) {
-		ROOTS_LOG(roots, "node/roots", FLOG_INFO, "the streams of the %zu key(s) marked lost here read otherwise now: who is in "
-		                                         "charge judged again", roots->hands_used);
-		settle(roots);
-	}
+	(void)fzn_node_roots_streams_read(roots);
 	/* WHAT FALLBACKS ALONE SIGNED, judged again as its week passes (sec 1939). */
 	if (fzn_node_trusted_slow_pending(&roots->trusted)) {
 		const fzn_trusted_set_record_t *was = roots->trusted.now;

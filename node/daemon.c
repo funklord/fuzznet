@@ -45636,6 +45636,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #endif
 #endif
 				follow_estate(identity.pubkey, &state, &estate_roots);
+				/* AND WHO IS IN CHARGE judged again where a marked key's stream reads now (sec 1937). */
+				(void)fzn_node_roots_streams_read(&estate_roots);
 				node_apply.journal = &node_journal;
 				node_apply.revocations = &revoked;
 				node_apply.roots = &estate_roots;

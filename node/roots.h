@@ -407,6 +407,10 @@ size_t fzn_node_roots_settle_as(fzn_node_roots_t *roots, const fzn_persist_ops_t
 /* THE NEWEST RECORD SETTLED HERE, for the hosts this one lets in: 1 with its id. */
 int fzn_node_roots_settled_id(const fzn_node_roots_t *roots, uint8_t id[FZN_TRUSTED_SET_ID_LEN]);
 
+/* JUDGED AGAIN where the streams of the keys marked lost read otherwise than at the last judging,
+ * as once a host started again follows them (sec 1937): 1 where it was. Each round asks it too. */
+int fzn_node_roots_streams_read(fzn_node_roots_t *roots);
+
 size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
                            const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
                            const fzn_random_ops_t *rng);
