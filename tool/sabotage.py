@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"lost-streams-not-rejudged",
+		"node/roots.c",
+		"\tif (roots->hands_used && hands_heads(roots) != roots->hands_heads) {\n",
+		"\tif (0) {\n",
+		"a host started again after marking the first device lost has nobody in charge; live_lost only -- sec 1937",
+	),
+	(
 		"founding-falls-with-its-key",
 		"node/trusted.c",
 		"\tif (t->records[at].founding)\n\t\tlost_count = 0;\n",

@@ -343,8 +343,25 @@ static fzn_root_log_err_t admit(fzn_node_roots_t *roots, const uint8_t *bytes, s
 
 /* Settle the view again over what is held now. The ops point at it and
  * need no refresh. */
+/* THE HEADS OF THE STREAMS OF THE KEYS MARKED LOST, as far as this host can read them now. */
+static uint64_t hands_heads(const fzn_node_roots_t *roots)
+{
+	uint8_t head[FZN_ROOT_ACT_ID_LEN];
+	uint64_t d = 1469598103934665603ull;
+	size_t i, b;
+
+	for (i = 0; i < roots->hands_used; i++) {
+		if (!fzn_node_roots_head(roots, roots->hands[i].key, head))
+			memset(head, 0, sizeof(head));
+		for (b = 0; b < 8u; b++)
+			d = (d ^ head[b]) * 1099511628211ull;
+	}
+	return d;
+}
+
 static void settle(fzn_node_roots_t *roots)
 {
+	roots->hands_heads = hands_heads(roots);
 	(void)fzn_root_view_init_with(&roots->view, &roots->set,
 	                              roots->journal ? &roots->acts : NULL, roots->view_flags,
 	                              roots->view_capacity);
@@ -1664,6 +1681,13 @@ size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *sto
 		ROOTS_LOG(roots, "node/roots", FLOG_NOTE, "key " KEY_FMT " was %s here and the trusted set does not have it: asked again",
 		          KEY_ARG(c.subject), out ? "taken out" : "put in charge");
 		n += (size_t)(trusted_change(roots, store, identity, identity_sign, out, c.subject, out ? c.cut : NULL) == FZN_NODE_ROOTS_OK);
+	}
+	/* A STREAM OF A KEY MARKED LOST READ NOW AND NOT AT THE LAST JUDGING, as after a start: what
+	 * lay under its line could not be told, and is now (sec 1937). */
+	if (roots->hands_used && hands_heads(roots) != roots->hands_heads) {
+		ROOTS_LOG(roots, "node/roots", FLOG_INFO, "the streams of the %zu key(s) marked lost here read otherwise now: who is in "
+		                                         "charge judged again", roots->hands_used);
+		settle(roots);
 	}
 	/* WHAT FALLBACKS ALONE SIGNED, judged again as its week passes (sec 1939). */
 	if (fzn_node_trusted_slow_pending(&roots->trusted)) {

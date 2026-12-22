@@ -179,6 +179,11 @@ typedef struct fzn_node_roots {
 	 * of it in the root log once was. With the set the set decides, and says if it was wrong. */
 	uint8_t pinned[FZN_PUBKEY_LEN];
 	int pinned_set;
+	/* WHAT THIS HOST COULD READ OF THE STREAMS OF THE KEYS MARKED LOST when it last judged the set:
+	 * a digest of their heads. A host started again judges before it follows them again, and so
+	 * judged every act of one as past its line (sec 1937); a round that finds the digest moved
+	 * judges again. */
+	uint64_t hands_heads;
 	/* WHAT THIS HOST ASKED OF THE SET since the root log was retired (sec 1937), to ask again
 	 * where another change made at the same moment went: in memory, on the heap, let go by
 	 * `fzn_node_roots_drop`. A host started again asks again for nothing it asked before. */

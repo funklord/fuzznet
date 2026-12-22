@@ -95520,6 +95520,14 @@ new device pins the first key and its sponsor and checks it against the set it p
 **Measured in the model's terms by `trusted_test`:** at k = 2 one device alone takes nobody out,
 and two do.
 
+**Found by the gate's `live_lost`, and mended twice over.** A host that marked the estate's first
+device lost, and started again, had nobody in charge: it judged the set before it followed that
+key's stream again, so every act of it read as past its line, and nothing judged again once the
+stream was read. While the log was written beside the set its view hid this. Now a round that can
+read a marked key's stream otherwise than at the last judging judges again. And **a founding is the
+estate's name**: no mark takes its signature away, so marking the first device lost from before
+the founding takes what it did after the line and leaves the set it began.
+
 **Left:** an estate whose first device went before there was a set has nobody to found one and
 stays with the log, as sec 1868 said; the lower k offered with a change that would risk a
 lock-out is read (`get trusted-k`'s third word) and not yet put to the person beside the change. *The alarm `fzn.trust.sponsor` is run by no test yet*: making a card from a key outside the
