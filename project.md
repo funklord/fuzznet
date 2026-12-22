@@ -93157,8 +93157,8 @@ one answer signed by all the others:
   of their own is not outvoted by them.
 - **Old keys are dangerous for ever without settling**: two of three devices long gone
   put today's set in doubt, all three take it. Settled, neither. *Open:* a host off for
-  longer than the settling, or new, has nothing settled and must be told by one it
-  trusts. A device that leaves in good order should erase its key.
+  longer than the settling has nothing settled of what it missed; a new one is told by its
+  sponsor (sec 1930). A device that leaves in good order should erase its key.
 - **Two honest changes made apart never fight**, but for two people's worth of haste: each
   device taking the other out. As first built, an old laptop taken out that had made a
   change of its own offline was a fight; the holder's word on the main case found it,
@@ -93364,8 +93364,9 @@ the journal and reaches the others as they reconcile, at their next round rather
 once; contacts are told of sets of some thirty. A contact's host older than this refuses the page
 the set's records are on, the last of them, and goes on by the rest.
 
-**Left in step 1:** k above 1, with its offer; a host new to the estate settles
-what it is told 30 days after it hears it and not when its sponsor did; and a contact asked
+**Left in step 1:** k above 1, with its offer; a host new to the estate settled
+what it was told 30 days after it heard it and not when its sponsor did, which it now takes from
+its sponsor (sec 1930); and a contact asked
 a device's chain to begin at the first key, so a person seven computers on had devices no
 contact knew (sec 1864); it goes by the set now, sec 1927.
 
@@ -95258,3 +95259,32 @@ puts the other out is a fight nobody can settle, and a spare is the third voice.
 - Nothing else asks: the main case meets one line, once.
 
 **Tests:** `clock_notice_test` (two in charge, again, with a spare, three). Sabotage: one entry.
+
+## 1930. A host new to the estate settles on its sponsor's word, 2026-12-22 {#settled-by-sponsor}
+
+Status:  settled 2026-12-22
+Decides: settled-by-sponsor
+
+Sec 1868 left it: "a host new to the estate settles what it is told 30 days after it hears
+it and not when its sponsor did". Meanwhile it has nothing settled, and two devices taken out
+long ago that sign another history together outvote the one that took them out: the hosts of
+the estate stay where they are, a new phone goes by the thieves' (`trusted_test`, settled by
+the sponsor).
+
+- **A host says how far it has settled**, in a host setting of its own, `trusted/settled`, the
+  newest record's id, written when that moves: once a month at the most.
+- **A host takes that word from the host whose grant it holds**, the one that let it in, whose
+  card it trusted, and from nobody else; and only as that host wrote it, not as anybody wrote it
+  of that host. The record and every one before it are settled here, and the set judged again.
+- **What settles on a sponsor's word is said again by this host**, so a host let in by one let
+  in a week ago is settled as well.
+- *Rejected:* the word of any device in charge. The set a new host has judged is what the
+  thieves would have it be, and so is who stands in it.
+
+**What it does not cover:** a host let in by one that has itself settled nothing, as every host
+has for its first month, waits as before.
+
+**Tests:** `trusted_test` (settled by the sponsor: without its word two keys long gone are
+heard, with it they are not); `tool/live_settled.py`, A settling within seconds by
+`FZN_TUNE_TRUSTED_SETTLES_S` on a faults build, N and B taking its word and nothing before.
+Sabotage: three entries.

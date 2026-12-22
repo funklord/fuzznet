@@ -348,6 +348,14 @@ fzn_node_roots_err_t fzn_node_roots_learn_trusted(fzn_node_roots_t *roots, const
  * estate's first key and nothing is marked lost; asks again for a change made here that gave
  * way to another made at the same moment; and settles what has stood long enough. How many
  * records it made. */
+/* SETTLED AS THE HOST THAT LET THIS ONE IN HAS IT, sec 1930: `id`, a record of the trusted
+ * set, and all before it, where held, and the set judged again; how many were new. A host new
+ * to the estate has nothing settled of its own for 30 days, and the keys of devices long gone
+ * could sign it another history meanwhile. */
+size_t fzn_node_roots_settle_as(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t id[FZN_TRUSTED_SET_ID_LEN]);
+/* THE NEWEST RECORD SETTLED HERE, for the hosts this one lets in: 1 with its id. */
+int fzn_node_roots_settled_id(const fzn_node_roots_t *roots, uint8_t id[FZN_TRUSTED_SET_ID_LEN]);
+
 size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
                            const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
                            const fzn_random_ops_t *rng);

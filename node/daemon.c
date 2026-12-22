@@ -33846,14 +33846,83 @@ static uint64_t roots_clock_us(void)
 /* WHO IS IN CHARGE, looked after once a round, sec 1868: founded here where this host has
  * the estate's first key, and what this host changed asked again where another's change
  * made at the same moment went. */
+/* WHAT THIS HOST HAS SETTLED OF WHO IS IN CHARGE, sec 1930, said where the hosts it lets in
+ * read it: its own host setting, the newest record's id. Written when that moves, which is
+ * once a month at most. */
+#define SETTLED_KEY "trusted/settled"
+static void settled_said(void)
+{
+	uint8_t id[FZN_TRUSTED_SET_ID_LEN];
+	char hex[2u * FZN_TRUSTED_SET_ID_LEN + 1u], had[FZN_SETTING_VALUE_MAX + 1u];
+
+	if (!running_admin || !running_admin->roots || !contact_id || !fzn_node_roots_settled_id(running_admin->roots, id))
+		return;
+	hex_of(id, sizeof(id), hex);
+	if (host_text(SETTLED_KEY, had, sizeof(had)) && !strcmp(had, hex))
+		return;
+	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)SETTLED_KEY,
+	                            sizeof(SETTLED_KEY) - 1u, 1, (const uint8_t *)hex, strlen(hex))
+	    == FZN_NODE_SETTINGS_OK) {
+		journal_pushed = 1;
+		say(FZN_ENTRY_INFO, "node/roots", "said that the trusted set is settled here as far as %.16s", hex);
+	}
+}
+
+/* AND TAKEN BY A HOST THIS ONE LET IN, from that host alone: the host whose grant it holds,
+ * whom it trusted when it took its card, and whose word, written by itself, is the only one a
+ * thief with keys of devices long gone cannot put in its place. Each value once. */
+static void settled_taken(void)
+{
+	static uint8_t done[FZN_TRUSTED_SET_ID_LEN];
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], id[FZN_TRUSTED_SET_ID_LEN], mine[FZN_TRUSTED_SET_ID_LEN],
+	        value[FZN_SETTING_VALUE_MAX + 1u], setter[FZN_PUBKEY_LEN];
+	const uint8_t *sponsor;
+	fzn_setting_rank_t rank;
+	fzn_chain_hop_t hop;
+	uint64_t version = 0;
+	size_t n = 0, len = 0;
+
+	if (!running_admin || !running_admin->roots || !running_admin->store || !contact_id || !node_apply.capability
+	    || !running_admin->roots->trusted.now)
+		return;
+	/* ITS JOIN GRANT: its own chain, or for one put in charge since, which needs none, the chain
+	 * from the first key that still names it. */
+	if ((!fzn_node_apply_chain(&node_apply, contact_id->pubkey, node_apply.capability, hops, &n) || n == 0u)
+	    && (!estate_owner()
+	        || !fzn_node_apply_chain_from(&node_apply, contact_id->pubkey, node_apply.capability, estate_owner(), hops, &n)))
+		return;
+	if (n == 0u || fzn_hop_open(hops[n - 1u], FZN_HOP_LEN, &hop) != FZN_CHAIN_OK)
+		return;
+	sponsor = fzn_hop_grantor(hop);
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, sponsor, (const uint8_t *)SETTLED_KEY, sizeof(SETTLED_KEY) - 1u, value,
+	                           &len, &rank)
+	    || len != 2u * FZN_TRUSTED_SET_ID_LEN
+	    || !fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_HOST, sponsor, (const uint8_t *)SETTLED_KEY,
+	                                      sizeof(SETTLED_KEY) - 1u, &version, setter)
+	    || memcmp(setter, sponsor, FZN_PUBKEY_LEN) != 0)
+		return;
+	value[len] = '\0';
+	if (!hex_bytes((const char *)value, id, sizeof(id)) || memcmp(id, done, sizeof(id)) == 0)
+		return;
+	/* HELD, or asked again at the next round: the record comes with the set's others. */
+	if (fzn_node_roots_settle_as(running_admin->roots, running_admin->store, id)
+	    || (fzn_node_roots_settled_id(running_admin->roots, mine) && memcmp(mine, id, sizeof(id)) == 0))
+		memcpy(done, id, sizeof(id));
+}
+
 static void roots_tended(void)
 {
+	/* SETTLED SOONER ON A FAULTS BUILD, for a test that cannot wait a month (sec 1930). */
+	if (running_admin && running_admin->roots)
+		running_admin->roots->trusted.settles_us = 1000000ull * FZN_TUNE("TRUSTED_SETTLES_S", 0u, 3600u);
 	if (running_admin && running_admin->roots && running_admin->id && contact_rng_ops
 	    && fzn_node_roots_tend(running_admin->roots, running_admin->store, running_admin->id->pubkey,
 	                           running_admin->id->sign, contact_rng_ops)) {
 		journal_pushed = 1;
 		news_round_due = 1;
 	}
+	settled_taken();
+	settled_said();
 }
 
 /* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed

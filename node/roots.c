@@ -1409,6 +1409,27 @@ static int settled_saved(void *ctx, size_t row)
 	return trusted_save(s->roots, s->store, row);
 }
 
+size_t fzn_node_roots_settle_as(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t id[FZN_TRUSTED_SET_ID_LEN])
+{
+	struct settling s = { roots, store };
+	size_t n;
+
+	if (!roots || !store || !store->save || !id)
+		return 0;
+	n = fzn_node_trusted_settle_to(&roots->trusted, id, settled_saved, &s);
+	if (n) {
+		settle(roots);
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+		          "%zu record(s) of the trusted set settled on the word of the host that let this one in", n);
+	}
+	return n;
+}
+
+int fzn_node_roots_settled_id(const fzn_node_roots_t *roots, uint8_t id[FZN_TRUSTED_SET_ID_LEN])
+{
+	return roots && id && fzn_node_trusted_settled_id(&roots->trusted, id);
+}
+
 size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
                            const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
                            const fzn_random_ops_t *rng)

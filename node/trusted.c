@@ -390,7 +390,8 @@ size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*sav
 		const size_t at = (size_t)(r - t->records);
 		fzn_node_trusted_row_t *const row = &t->rows[at];
 
-		if (row->settled || !row->heard_us || now_us < row->heard_us || now_us - row->heard_us < FZN_NODE_TRUSTED_SETTLES_US)
+		if (row->settled || !row->heard_us || now_us < row->heard_us
+		    || now_us - row->heard_us < (t->settles_us ? t->settles_us : FZN_NODE_TRUSTED_SETTLES_US))
 			continue;
 		row->settled = 1;
 		if (!saved(ctx, at)) {
@@ -401,6 +402,47 @@ size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*sav
 		n++;
 	}
 	return n;
+}
+
+size_t fzn_node_trusted_settle_to(fzn_node_trusted_t *t, const uint8_t id[FZN_TRUSTED_SET_ID_LEN],
+                                  int (*saved)(void *ctx, size_t row), void *ctx)
+{
+	const fzn_trusted_set_record_t *r = NULL;
+	size_t i, n = 0;
+
+	if (!t || !id || !saved)
+		return 0;
+	for (i = 0; i < t->count && !r; i++)
+		if (memcmp(t->records[i].id, id, FZN_TRUSTED_SET_ID_LEN) == 0)
+			r = &t->records[i];
+	for (; r; r = fzn_trusted_set_before(t->records, t->count, r)) {
+		const size_t at = (size_t)(r - t->records);
+		fzn_node_trusted_row_t *const row = &t->rows[at];
+
+		if (row->settled)
+			continue;
+		row->settled = 1;
+		if (!saved(ctx, at)) {
+			row->settled = 0;
+			continue;
+		}
+		/* AS A ROW READ IS, sec 1868: settled by a thief's word alone is not. */
+		t->records[at].settled = t->records[at].signature_count > 0u;
+		n++;
+	}
+	return n;
+}
+
+int fzn_node_trusted_settled_id(const fzn_node_trusted_t *t, uint8_t id[FZN_TRUSTED_SET_ID_LEN])
+{
+	const fzn_trusted_set_record_t *r;
+
+	for (r = t ? t->now : NULL; r; r = fzn_trusted_set_before(t->records, t->count, r))
+		if (r->settled) {
+			memcpy(id, r->id, FZN_TRUSTED_SET_ID_LEN);
+			return 1;
+		}
+	return 0;
 }
 
 static int in_members(const fzn_trusted_set_record_t *r, const uint8_t *key)

@@ -617,6 +617,44 @@ static void test_settled(void)
 	done(h, 3u);
 }
 
+/* A HOST NEW TO THE ESTATE, sec 1930: it has heard everything and settled nothing of its own,
+ * and a device taken out long ago signs it another history. On the word of the host that let it
+ * in, it is where that one is; without it, not. */
+static void test_settled_by_sponsor(void)
+{
+	struct host *h[3], *fresh[2];
+	uint8_t id[FZN_TRUSTED_SET_ID_LEN];
+	int i;
+
+	/* A TAKES B AND C OUT, and its host settles that a month on. */
+	estate(h, 3u);
+	CHECK(changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK
+	              && standing(h[0]) == ONE(A),
+	      "fixture: B and C go");
+	now_us += FZN_NODE_TRUSTED_SETTLES_US;
+	(void)tends(h[0], A);
+	CHECK(fzn_node_roots_settled_id(&h[0]->roots, id) && !memcmp(id, h[0]->roots.trusted.now->id, sizeof(id)),
+	      "the sponsor does not say what it settled");
+	/* B AND C, LONG GONE, sign another history together where nobody heard of their going. */
+	CHECK(changes(h[2], B, 1, A) == FZN_NODE_ROOTS_OK && changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK, "fixture: B and C's history");
+	for (i = 0; i < 2; i++) {
+		fresh[i] = host_new(A);
+		hears(fresh[i]);
+		CHECK(!fzn_node_roots_settled_id(&fresh[i]->roots, id) || memcmp(id, h[0]->roots.trusted.now->id, sizeof(id)),
+		      "a host new to the estate has settled what it heard of its own");
+	}
+	CHECK(standing(fresh[1]) != ONE(A), "fixture: without the sponsor's word two keys long gone are not heard, %x",
+	      standing(fresh[1]));
+	CHECK(fzn_node_roots_settled_id(&h[0]->roots, id) && fzn_node_roots_settle_as(&fresh[0]->roots, &fresh[0]->store.ops, id) > 0u,
+	      "the sponsor's word settles nothing");
+	CHECK(standing(fresh[0]) == ONE(A) && !fzn_node_roots_in_doubt(&fresh[0]->roots),
+	      "on the sponsor's word, two keys long gone put %x in charge", standing(fresh[0]));
+	CHECK(fzn_node_roots_settle_as(&fresh[0]->roots, &fresh[0]->store.ops, id) == 0u, "settled twice");
+	host_free(fresh[0]);
+	host_free(fresh[1]);
+	done(h, 3u);
+}
+
 /* ---- a contact's view of it --------------------------------------------------------- */
 
 struct told {
@@ -826,6 +864,7 @@ int main(void)
 	test_marked_lost();
 	test_what_is_taken();
 	test_settled();
+	test_settled_by_sponsor();
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();

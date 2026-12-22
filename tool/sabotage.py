@@ -9574,8 +9574,8 @@ SABOTAGES = [
 	(
 		"trusted-settles-at-once",
 		"node/trusted.c",
-		"|| now_us - row->heard_us < FZN_NODE_TRUSTED_SETTLES_US)\n",
-		"|| now_us - row->heard_us > FZN_NODE_TRUSTED_SETTLES_US)\n",
+		"|| now_us - row->heard_us < (t->settles_us ? t->settles_us : FZN_NODE_TRUSTED_SETTLES_US))\n",
+		"|| now_us - row->heard_us > (t->settles_us ? t->settles_us : FZN_NODE_TRUSTED_SETTLES_US))\n",
 		"a theft is settled the moment it is heard; trusted_test -- sec 1868",
 	),
 	(
@@ -21800,6 +21800,27 @@ SABOTAGES = [
 		"\tif (i < 0 || i >= m_keys.size() || !m_apps->item(i)->isSelected()) {",
 		"\tif (i < 0 || i >= m_keys.size()) {",
 		"one press lets go the first app listed, chosen or not; clients_view_test -- sec 1928",
+	),
+	(
+		"settled-on-no-word",
+		"node/trusted.c",
+		"\tfor (; r; r = fzn_trusted_set_before(t->records, t->count, r)) {\n\t\tconst size_t at = (size_t)(r - t->records);\n\t\tfzn_node_trusted_row_t *const row = &t->rows[at];\n\n\t\tif (row->settled)\n\t\t\tcontinue;",
+		"\tfor (; r && 0; r = fzn_trusted_set_before(t->records, t->count, r)) {\n\t\tconst size_t at = (size_t)(r - t->records);\n\t\tfzn_node_trusted_row_t *const row = &t->rows[at];\n\n\t\tif (row->settled)\n\t\t\tcontinue;",
+		"a host new to the estate settles nothing on its sponsor's word; trusted_test -- sec 1930",
+	),
+	(
+		"settled-and-not-judged-again",
+		"node/roots.c",
+		"\tif (n) {\n\t\tsettle(roots);\n\t\tROOTS_LOG(roots, \"node/roots\", FLOG_NOTE,\n\t\t          \"%zu record(s) of the trusted set settled on the word",
+		"\tif (n) {\n\t\tROOTS_LOG(roots, \"node/roots\", FLOG_NOTE,\n\t\t          \"%zu record(s) of the trusted set settled on the word",
+		"settled on its sponsor's word, a host goes on by another history until something else is heard; trusted_test -- sec 1930",
+	),
+	(
+		"settled-word-never-taken",
+		"node/daemon.c",
+		"\tsettled_taken();\n\tsettled_said();\n",
+		"\tsettled_said();\n",
+		"a host new to the estate waits a month to settle whatever its sponsor says; live_settled c only -- sec 1930",
 	),
 	(
 		"client-list-names-anything",

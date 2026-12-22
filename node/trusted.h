@@ -51,6 +51,8 @@ typedef struct fzn_node_trusted {
 	size_t count, room;
 	const fzn_trusted_set_record_t *now; /* in force; NULL before a founding */
 	int in_doubt;
+	/* HOW LONG UNTIL SETTLED here, 0 for FZN_NODE_TRUSTED_SETTLES_US: a test's, shorter. */
+	uint64_t settles_us;
 } fzn_node_trusted_t;
 
 /* WHAT TAKING ONE CAME TO. */
@@ -119,6 +121,15 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
 /* WHAT HAS STOOD HERE LONG ENOUGH is settled: the rows whose mark is new into `fresh`
  * by calling `saved`, which answers 0 where it could not keep one and it is then not. */
 size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*saved)(void *ctx, size_t row), void *ctx);
+
+/* SETTLED ON THE WORD OF THE HOST THAT LET THIS ONE IN, sec 1930: the record `id` and every one
+ * before it, where `id` is held, as `fzn_node_trusted_settle` marks them; how many were new.
+ * Judge again after, as the set in force may be another then. */
+size_t fzn_node_trusted_settle_to(fzn_node_trusted_t *t, const uint8_t id[FZN_TRUSTED_SET_ID_LEN],
+                                  int (*saved)(void *ctx, size_t row), void *ctx);
+
+/* THE NEWEST SETTLED HERE of the set in force: 1 with its id. */
+int fzn_node_trusted_settled_id(const fzn_node_trusted_t *t, uint8_t id[FZN_TRUSTED_SET_ID_LEN]);
 
 void fzn_node_trusted_free(fzn_node_trusted_t *t);
 
