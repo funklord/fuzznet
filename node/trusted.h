@@ -117,6 +117,13 @@ typedef enum fzn_node_trusted_made {
 	FZN_NODE_TRUSTED_FAILED = 5	/* no room for it, or the signer would not run */
 } fzn_node_trusted_made_t;
 
+/* k MADE `k`, the members as they are, signed by `by` (sec 1937): beside one asked for
+ * already. It counts with the signatures of k as it was, so raising it takes no more than
+ * any change, and lowering it no less. ALREADY where it is so; NOT_ONE for one with no say,
+ * or under a halt; FAILED for a k of none or past the members. */
+fzn_node_trusted_made_t fzn_node_trusted_k(const fzn_node_trusted_t *t, uint8_t k, const uint8_t by[FZN_PUBKEY_LEN],
+                                           const fzn_sign_ops_t *sign, uint8_t *out, size_t *len);
+
 /* WRITE into `out` (FZN_NODE_TRUSTED_MAX) the record that lets `subject` in, or with
  * `remove` takes it out at `cut` (NULL: none of its acts kept), signed by `by`.
  *

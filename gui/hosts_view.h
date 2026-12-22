@@ -108,6 +108,11 @@ public:
 	bool halt();
 	bool unhalt();
 	QString halted() const;
+	/* CHANGES TO WHO IS IN CHARGE TAKE TWO DEVICES, or one (sec 1937): asked of this device, and
+	 * holding once as many have asked as it takes now. */
+	bool set_two(bool two);
+	bool two_shown() const;
+	bool two_checked() const;
 	/* WHAT ANOTHER DEVICE CHANGED in who has a say, sec 1874, above the list while there is any. */
 	class fzn_power_view *power() const { return m_power; }
 	/* A MACHINE MOVED OUT of one's own devices, sec 1883, under More choices. */
@@ -172,6 +177,8 @@ private:
 	QLabel *m_halted;
 	QPushButton *m_halt, *m_unhalt;
 	fzn_press_again m_halt_again;
+	class QCheckBox *m_two;
+	QLabel *m_two_note;
 	void read_halt();
 	QPushButton *m_restore;
 	QLabel *m_backed_up;

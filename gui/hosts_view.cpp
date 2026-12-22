@@ -222,6 +222,18 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	more->addLayout(halt_acts);
 	connect(m_halt, &QPushButton::clicked, [this]() { halt(); });
 	connect(m_unhalt, &QPushButton::clicked, [this]() { unhalt(); });
+	/* TWO TO CHANGE WHO IS IN CHARGE, sec 1937: shown with three or more in charge, as with two a
+	 * lost one would leave nobody able to change anything. */
+	m_two_note = fzn_plain_label(tr("A change to who is in charge can take two of your devices, so that a device in other "
+	                                "hands cannot put anybody in charge, or take anybody out, by itself."),
+	                             this);
+	m_two_note->setWordWrap(true);
+	m_two_note->hide();
+	more->addWidget(m_two_note);
+	m_two = new QCheckBox(tr("Take two devices"), this);
+	m_two->hide();
+	more->addWidget(m_two);
+	connect(m_two, &QCheckBox::clicked, [this](bool on) { (void)set_two(on); });
 	/* OR ONE THAT STAYS, and is said to be nobody's device (sec 1900). */
 	auto *own_note = fzn_plain_label(tr("A server's host is no device of yours, though it is among your hosts. Say so of the host "
 	                                    "chosen, and it is let nothing for being yours, only what the rules give its machine, "
@@ -900,7 +912,36 @@ void fzn_hosts_view::read_halt()
 	m_halted->setVisible(halted);
 	m_unhalt->setVisible(halted);
 	m_halt->setVisible(!halted);
+	{
+		unsigned k = 0, offered = 0;
+		size_t members = 0;
+		const QSignalBlocker quiet(m_two);
+		const bool known = fzn_rpc_trusted_k(&m_rpc->c, &k, &members, &offered) == FZN_RPC_OK;
+
+		m_two->setVisible(known && (members >= 3u || k >= 2u));
+		m_two_note->setVisible(known && (members >= 3u || k >= 2u));
+		m_two->setChecked(known && k >= 2u);
+	}
 }
+
+bool fzn_hosts_view::set_two(bool two)
+{
+	unsigned now = 0;
+
+	if (fzn_rpc_trusted_k_set(&m_rpc->c, two ? 2u : 1u, &now) != FZN_RPC_OK) {
+		say(tr("Not changed: %1").arg(QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : fzn_gui_rpc_silent(m_rpc))));
+		read_halt();
+		return false;
+	}
+	say((two ? now >= 2u : now == 1u) ? (two ? tr("Changes to who is in charge take two of your devices now.")
+	                                         : tr("One device is enough to change who is in charge now."))
+	                                  : tr("Asked: it holds once another device of yours in charge asks it too."));
+	read_halt();
+	return true;
+}
+
+bool fzn_hosts_view::two_shown() const { return !m_two->isHidden(); }
+bool fzn_hosts_view::two_checked() const { return m_two->isChecked(); }
 
 bool fzn_hosts_view::halt()
 {

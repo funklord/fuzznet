@@ -334,9 +334,11 @@ static void test_the_envelope_binds_the_parts(void)
 	                && fzn_provision_open(forged.card, forged.card_len, &card)
 	                           == FZN_PROVISION_OK,
 	        "the foreign-root card did not pack or open");
-	CHECK(fzn_provision_verify(card, &OPS, 0) == FZN_PROVISION_ERR_SIGNATURE,
-	      "a card naming a root its genuine chain does not start at was accepted, and "
-	      "the device would pin a root nobody granted it under");
+	/* WITH NO PROOF, its first grantor is in charge on the sponsor's word, sec 1937: the card
+	 * is whole, and the device holds that key to the estate's set when it hears it. */
+	CHECK(fzn_provision_verify(card, &OPS, 0) == FZN_PROVISION_OK,
+	      "a card with no proof whose chain starts at a key other than the root it names was refused, "
+	      "and a device let in by a second device in charge could not be");
 }
 
 /* A CARD FROM A MEMBER, which is what sec 391 is for: the root granted the
@@ -908,8 +910,8 @@ static void test_a_proof_reaches_another_root(void)
 	CHECK(proof_card((const uint8_t (*)[FZN_PROVISION_PROOF_ITEM_LEN])proof, 1)
 	              == FZN_PROVISION_OK,
 	      "a chain from an added root, with the add that made it one, did not verify");
-	CHECK(proof_card(NULL, 0) == FZN_PROVISION_ERR_SIGNATURE,
-	      "the control: a chain from another root verified with no proof");
+	/* NO PROOF AT ALL is the sponsor's word since sec 1937, held to the set by the device. */
+	CHECK(proof_card(NULL, 0) == FZN_PROVISION_OK, "a chain from another root, with no proof, was refused");
 	make_add(proof[0], 0x51, 0x51, 0x41);
 	CHECK(proof_card((const uint8_t (*)[FZN_PROVISION_PROOF_ITEM_LEN])proof, 1)
 	              == FZN_PROVISION_ERR_SIGNATURE,

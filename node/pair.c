@@ -71,7 +71,7 @@ fzn_node_pair_err_t fzn_node_pair_at(const fzn_node_identity_t *id,
 	if (!id || !root || !cap || !store || !store->save || !device.bytes || !card
 	    || !card_len
 	    || (authority && authority->hop_count && !authority->hops)
-	    || (authority && authority->hop_count == 0u && authority->proof_count == 0u))
+	    || (authority && authority->hop_count == 0u && authority->proof_count == 0u && !authority->by_set))
 		return FZN_NODE_PAIR_MALFORMED;
 	if (authority && authority->proof_count && !authority->proof)
 		return FZN_NODE_PAIR_MALFORMED;
@@ -90,10 +90,11 @@ fzn_node_pair_err_t fzn_node_pair_at(const fzn_node_identity_t *id,
 		 * the proof must end at it. */
 		const uint8_t *from = NULL;
 
-		if (fzn_provision_proof_end(root, (const uint8_t *)authority->proof,
-		                            authority->proof_count, id->sign, &from)
-		            != FZN_PROVISION_OK
-		    || memcmp(from, id->pubkey, FZN_PUBKEY_LEN) != 0)
+		/* BY THE SET, sec 1937: this node's own key, as the device's set will say. */
+		if (!authority->by_set
+		    && (fzn_provision_proof_end(root, (const uint8_t *)authority->proof, authority->proof_count, id->sign, &from)
+		                != FZN_PROVISION_OK
+		        || memcmp(from, id->pubkey, FZN_PUBKEY_LEN) != 0))
 			return FZN_NODE_PAIR_NOT_ROOT;
 	} else {
 		fzn_chain_hop_t views[FZN_CHAIN_MAX_HOPS];
@@ -105,13 +106,16 @@ fzn_node_pair_err_t fzn_node_pair_at(const fzn_node_identity_t *id,
 		/* THE ROOT THE CHAIN STARTS AT: the estate's, or the one the proof
 		 * reaches from it -- walked as the device will walk it, so no
 		 * card is made that the device would refuse. */
-		if (fzn_provision_proof_end(root, (const uint8_t *)authority->proof,
-		                            authority->proof_count, id->sign, &from)
-		    != FZN_PROVISION_OK)
+		if (!authority->by_set
+		    && fzn_provision_proof_end(root, (const uint8_t *)authority->proof, authority->proof_count, id->sign, &from)
+		               != FZN_PROVISION_OK)
 			return FZN_NODE_PAIR_NOT_ROOT;
 		for (i = 0; i < own; i++)
 			if (fzn_hop_open(authority->hops[i], FZN_HOP_LEN, &views[i]) != FZN_CHAIN_OK)
 				return FZN_NODE_PAIR_NOT_ROOT;
+		/* BY THE SET, sec 1937: from the key its first hop's grantor holds. */
+		if (authority->by_set)
+			from = fzn_hop_grantor(views[0]);
 		if (fzn_chain_verify(views, own, from, cap, now, id->sign, NULL, NULL, &verdict)
 		            != FZN_CHAIN_OK
 		    || memcmp(verdict.grantee, id->pubkey, FZN_PUBKEY_LEN) != 0

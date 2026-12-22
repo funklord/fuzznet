@@ -886,6 +886,7 @@ static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, ch
 /* PAST THE COUNT OF CHANGES IN WHO HAS A SAY the estate set, and that count: sec 1932. */
 static size_t power_over, power_over_at;
 static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -1064,6 +1065,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `add halt`, `remove halt`, `get halt`, sec 1931. */
 	if (!n)
 		n = halt_local(origin, request, reply, reply_cap);
+	/* `get trusted-k`, `set trusted-k K`, sec 1937. */
+	if (!n)
+		n = trusted_k_local(origin, request, reply, reply_cap);
 	/* `add rule`, `list rule`, `remove rule`, sec 1871. */
 	if (!n)
 		n = rule_local(origin, request, reply, reply_cap);
@@ -4066,6 +4070,8 @@ static int journal_room(size_t want)
 
 /* The journal applied to the node's subsystems, sec 503. */
 static fzn_node_apply_t node_apply;
+static const uint8_t *estate_owner(void);
+static int sponsor_not_in_charge(void);
 
 /* FOLLOW THE ESTATE: this node's own keys, the roots that stand, the peers
  * paired to it that are no contact, and the members the last round proved.
@@ -9898,6 +9904,13 @@ static void wave1_alarms(uint64_t now)
 		                         "%zu changes in who has a say in a day, past the %zu the estate set: halting by count "
 		                         "would have halted everything. If they were all yours, raise the count or clear it",
 		                         power_over, power_over_at);
+	/* LET IN BY A KEY THE ESTATE'S SET NEVER HAD IN CHARGE, sec 1937: a card makes no proof since
+	 * the root log was retired, and this host took its sponsor's word for it. */
+	if (sponsor_not_in_charge())
+		fzn_node_alarms_pass_say("fzn.trust.sponsor", FZN_NODE_ALARM_CRITICAL,
+		                         "this device was let in from a key the estate has never had in charge: whoever "
+		                         "handed it the code is not who they said. Take it out of the estate, and let it "
+		                         "in again from a device of yours");
 	/* HALTED BY A PERSON'S BUTTON, sec 1931; else TWO IN CHARGE EACH PUT THE OTHER OUT, sec 1868: a
 	 * theft, as a rule. */
 	if (running_admin && running_admin->roots && fzn_node_roots_halted(running_admin->roots, NULL))
@@ -10024,6 +10037,31 @@ static void disk_alarms(void)
 }
 
 /* EVERY TEN SECONDS: each check says what it finds; what none says is cleared. */
+/* WHETHER THIS HOST'S OWN CHAIN STARTS AT A KEY the estate's trusted set has never had in charge,
+ * where the set is held and the chain does not start at the estate's first key. Said once. */
+static int sponsor_not_in_charge(void)
+{
+	static int said;
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	fzn_chain_hop_t first;
+	size_t n = 0;
+	int out;
+
+	if (!running_admin || !running_admin->roots || !running_admin->roots->trusted.now || !contact_id || !node_apply.capability
+	    || !estate_owner() || !fzn_node_apply_chain(&node_apply, contact_id->pubkey, node_apply.capability, hops, &n) || n == 0u
+	    || fzn_hop_open(hops[0], FZN_HOP_LEN, &first) != FZN_CHAIN_OK)
+		return 0;
+	out = memcmp(fzn_hop_grantor(first), estate_owner(), FZN_PUBKEY_LEN) != 0
+	      && !fzn_node_roots_member(running_admin->roots, fzn_hop_grantor(first));
+	if (out && !said)
+		say(FZN_ENTRY_ERROR, "node/roots",
+		    "this host's chain starts at %02x%02x%02x%02x, whom the estate's trusted set has never had in charge: "
+		    "let in on a sponsor's word that the set does not bear out",
+		    fzn_hop_grantor(first)[0], fzn_hop_grantor(first)[1], fzn_hop_grantor(first)[2], fzn_hop_grantor(first)[3]);
+	said = out;
+	return out;
+}
+
 static void alarms_pass(void)
 {
 	static uint64_t last;
@@ -18747,6 +18785,53 @@ static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char
 	say(FZN_ENTRY_NOTE, "node/roots", request->parsed == FZN_VERB_ADD ? "halted on this device's word: who is in charge is silent"
 	                                                                  : "the halt this device pressed is taken back");
 	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
+/* `get trusted-k`: `ok K N OFFERED`, how many of the N in charge a change takes, and the lower one
+ * offered with a change that would leave a person one loss from being locked out (sec 1863).
+ * `set trusted-k K`: signed by this host's key in charge, beside another asking the same, `ok K`
+ * as it stands then -- the old k until enough have signed (sec 1937). */
+static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, i;
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	unsigned long k = 0;
+	fzn_node_roots_err_t err;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 9u || memcmp(w, "trusted-k", 9u) != 0)
+		return 0;
+	if (request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET)
+		return 0;
+	if (!roots || !running_admin->store || !contact_id || !roots->trusted.now)
+		return (size_t)snprintf(reply, cap, "error this node keeps no estate with a trusted set\n");
+	if (request->parsed == FZN_VERB_GET) {
+		if (left)
+			return (size_t)snprintf(reply, cap, "malformed get trusted-k\n");
+		return (size_t)snprintf(reply, cap, "ok %u %zu %u\n", (unsigned)roots->trusted.now->k, roots->trusted.now->member_count,
+		                        (unsigned)fzn_trusted_set_k_offered(roots->trusted.now->k, roots->trusted.now->member_count));
+	}
+	if (!next_word(&at, &left, &w, &n) || left || n > 3u)
+		return (size_t)snprintf(reply, cap, "malformed set trusted-k K\n");
+	for (i = 0; i < n; i++) {
+		if (w[i] < '0' || w[i] > '9')
+			return (size_t)snprintf(reply, cap, "malformed set trusted-k K\n");
+		k = k * 10u + (unsigned long)(w[i] - '0');
+	}
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied who is in charge is this node's own user's\n");
+	if (!k || k > roots->trusted.now->member_count)
+		return (size_t)snprintf(reply, cap, "malformed k is 1 to %zu, as many as are in charge\n", roots->trusted.now->member_count);
+	err = fzn_node_roots_trusted_k(roots, running_admin->store, (uint8_t)k, contact_id->pubkey, running_admin->id->sign);
+	if (err != FZN_NODE_ROOTS_OK)
+		return (size_t)snprintf(reply, cap, "error %s\n",
+		                        err == FZN_NODE_ROOTS_NOT_ROOT ? "this device is not in charge, so it cannot change k"
+		                                                       : fzn_node_roots_err_str(err));
+	journal_pushed = 1;
+	news_round_due = 1;
+	say(FZN_ENTRY_NOTE, "node/roots", "k asked to be %lu on this device's word; it is %u until enough have signed", k,
+	    (unsigned)roots->trusted.now->k);
+	return (size_t)snprintf(reply, cap, "ok %u\n", (unsigned)roots->trusted.now->k);
 }
 
 /* ---- the address this host is seen at, sec 621 ---------------------------- */
@@ -34009,6 +34094,34 @@ static void settled_taken(void)
 
 static void rules_founded(void);
 
+/* THE KEY THIS HOST'S OWN CHAIN STARTS AT, where it is not the estate's first: counted in charge
+ * here until the set is, as its card carries no proof of it since the root log was retired (sec
+ * 1937). Said once as it is pinned. */
+static void sponsor_pinned(void)
+{
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	const uint8_t *by = NULL;
+	size_t n = 0, i;
+
+	/* WITH THE SET, or a whole chain from the first key, there is nothing to pin. */
+	if (!roots || roots->trusted.now || !contact_id || !node_apply.capability || !estate_owner()
+	    || fzn_node_apply_chain(&node_apply, contact_id->pubkey, node_apply.capability, hops, &n))
+		return;
+	/* WHO GRANTED THIS HOST ITS PLACE, by a grant that may be passed on: its sponsor. */
+	for (i = 0; i < node_apply.grants_used && !by; i++)
+		if (!memcmp(node_apply.grants[i].grantee, contact_id->pubkey, FZN_PUBKEY_LEN)
+		    && !memcmp(node_apply.grants[i].capability.b, node_apply.capability->b, FZN_CAP_ID_LEN)
+		    && node_apply.grants[i].hop[FZN_HOP_OFF_DELEGABLE] == 1u)
+			by = node_apply.grants[i].grantor;
+	if (!by || !memcmp(by, estate_owner(), FZN_PUBKEY_LEN) || (roots->pinned_set && !memcmp(roots->pinned, by, FZN_PUBKEY_LEN)))
+		return;
+	memcpy(roots->pinned, by, FZN_PUBKEY_LEN);
+	roots->pinned_set = 1;
+	say(FZN_ENTRY_NOTE, "node/roots", "let in by %02x%02x%02x%02x, in charge on its own word until the estate's set is heard here",
+	    roots->pinned[0], roots->pinned[1], roots->pinned[2], roots->pinned[3]);
+}
+
 static void roots_tended(void)
 {
 	const int unfounded = running_admin && running_admin->roots && !running_admin->roots->trusted.now;
@@ -34027,6 +34140,7 @@ static void roots_tended(void)
 	}
 	settled_taken();
 	settled_said();
+	sponsor_pinned();
 	/* FOUNDED THIS ROUND, here: the estate's first setting up, sec 1935. */
 	if (unfounded && running_admin->roots->trusted.now)
 		rules_founded();

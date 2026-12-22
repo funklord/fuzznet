@@ -174,6 +174,21 @@ typedef struct fzn_node_roots {
 	fzn_root_hand_t *hands;
 	uint64_t *hands_at_us;
 	size_t hands_used, hands_capacity;
+	/* THE SPONSOR'S KEY, PINNED (sec 1937): the key this host's own chain starts at, where it is
+	 * not the estate's first, counted in charge until the set is held here -- as the card's proof
+	 * of it in the root log once was. With the set the set decides, and says if it was wrong. */
+	uint8_t pinned[FZN_PUBKEY_LEN];
+	int pinned_set;
+	/* WHAT THIS HOST ASKED OF THE SET since the root log was retired (sec 1937), to ask again
+	 * where another change made at the same moment went: in memory, on the heap, let go by
+	 * `fzn_node_roots_drop`. A host started again asks again for nothing it asked before. */
+	struct fzn_node_roots_asked {
+		uint8_t subject[FZN_PUBKEY_LEN];
+		uint8_t by[FZN_PUBKEY_LEN]; /* the key that asked, and asks again */
+		uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+		int remove, has_cut;
+	} *asked;
+	size_t asked_used, asked_capacity;
 	/* THE TRUSTED SET, sec 1868: once the estate's founding is here it says who
 	 * stands and which acts count, and the root log above is kept for hosts and
 	 * contacts that read nothing else. `clock_us` says when a record came, or is
@@ -359,6 +374,12 @@ fzn_node_roots_err_t fzn_node_roots_learn_trusted(fzn_node_roots_t *roots, const
  * has a say anywhere the halt reaches; it ends by a change signed by more than one device can
  * give -- a second device or the spare beside this one -- or `fzn_node_roots_unhalt` by who
  * pressed it. OK where it was pressed here already. */
+/* THE TRUSTED SET'S k MADE `k`, sec 1937: how many of those in charge a change takes,
+ * signed by this host's key in charge, or beside one asking it already. MALFORMED for none
+ * or more than are in charge, NOT_ROOT for a host with no say. Raised, a stolen device alone
+ * changes nothing, now that no root log takes one signature beside the set. */
+fzn_node_roots_err_t fzn_node_roots_trusted_k(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, uint8_t k,
+                                              const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign);
 fzn_node_roots_err_t fzn_node_roots_halt(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t identity[FZN_PUBKEY_LEN],
                                          const fzn_sign_ops_t *identity_sign);
 fzn_node_roots_err_t fzn_node_roots_unhalt(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,

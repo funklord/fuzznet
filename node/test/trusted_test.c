@@ -473,7 +473,8 @@ static void test_marked_lost(void)
 	hears(h[0]);
 	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == ONE(D), "%x have a say in a fight", standing(h[0]));
 	/* LOST, THE LINE WHERE IT FIRST TURNED ON THIS HOST: D, let in before that, stays. */
-	CHECK(fzn_node_roots_lost_cut(&h[0]->roots, who[B].pub, who[A].pub, 0u, cut, &dropped, &removals) && dropped == 2u,
+	/* ONE ACT, the set's record, since the root log beside it was retired (sec 1937). */
+	CHECK(fzn_node_roots_lost_cut(&h[0]->roots, who[B].pub, who[A].pub, 0u, cut, &dropped, &removals) && dropped == 1u,
 	      "the line is not drawn at the change that put this host out: %zu dropped", dropped);
 	CHECK(fzn_node_roots_lost(&h[0]->roots, &h[0]->store.ops, who[B].pub, cut, now_us) == FZN_NODE_ROOTS_OK
 	              && !fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == (ONE(A) | ONE(D)),
@@ -657,6 +658,71 @@ static void test_settled_by_sponsor(void)
 	host_free(fresh[0]);
 	host_free(fresh[1]);
 	done(h, 3u);
+}
+
+/* THE ROOT LOG RETIRED, AND k RAISED, sec 1937: once the set is founded nothing more is written in
+ * the log, a device in charge pairs by the set with no proof, and with k raised to 2 one device
+ * alone takes nobody out; two do. */
+static void test_k_raised(void)
+{
+	uint8_t proof[FZN_PROVISION_PROOF_MAX][FZN_PROVISION_PROOF_ITEM_LEN];
+	fzn_node_authority_t authority;
+	struct host *h[2];
+	size_t logged;
+
+	estate(h, 2u);
+	logged = h[0]->roots.set.used;
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && h[0]->roots.set.used == logged
+	              && standing(h[0]) == (ONE(A) | ONE(B) | ONE(C) | ONE(D)),
+	      "a change by the set went into the root log too, or did not stand: %zu of %zu", h[0]->roots.set.used, logged);
+	hears(h[1]);
+	memset(&authority, 0, sizeof(authority));
+	CHECK(fzn_node_roots_identity_root(&h[1]->roots, &h[1]->store.ops, who[B].pub, proof, &authority) == FZN_NODE_ROOTS_OK
+	              && authority.by_set && authority.proof_count == 0u,
+	      "a second device in charge cannot pair by the set with no proof");
+	CHECK(fzn_node_roots_trusted_k(&h[0]->roots, &h[0]->store.ops, 5u, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_MALFORMED
+	              && fzn_node_roots_trusted_k(&h[0]->roots, &h[0]->store.ops, 0u, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_MALFORMED,
+	      "k of none, or past those in charge, was made");
+	CHECK(fzn_node_roots_trusted_k(&h[0]->roots, &h[0]->store.ops, 2u, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && h[0]->roots.trusted.now->k == 2u && h[0]->roots.trusted.now->member_count == 4u,
+	      "k was not raised to 2, or the members changed with it");
+	CHECK(fzn_node_roots_trusted_k(&h[0]->roots, &h[0]->store.ops, 2u, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && h[0]->roots.trusted.count == 3u,
+	      "k raised twice made a second record");
+	hears(h[1]);
+	CHECK(h[1]->roots.trusted.now->k == 2u, "B did not hear k raised");
+	/* ONE ALONE, at k = 2: a stolen device takes nobody out. */
+	CHECK(changes(h[0], A, 1, D) == FZN_NODE_ROOTS_OK && standing(h[0]) == (ONE(A) | ONE(B) | ONE(C) | ONE(D)),
+	      "at k = 2 one device alone took D out: %x", standing(h[0]));
+	hears(h[1]);
+	CHECK(changes(h[1], B, 1, D) == FZN_NODE_ROOTS_OK, "fixture: B signs it too");
+	hears(h[0]);
+	CHECK(standing(h[0]) == (ONE(A) | ONE(B) | ONE(C)) && standing(h[1]) == standing(h[0]),
+	      "two of k = 2 did not take D out: %x and %x", standing(h[0]), standing(h[1]));
+	done(h, 2u);
+}
+
+/* A HOST LET IN BY A SECOND DEVICE IN CHARGE, before the set reaches it (sec 1937): its sponsor
+ * counts in charge on its own word, and nobody else; once the set is here, the set decides. */
+static void test_sponsor_pinned(void)
+{
+	struct host *h[1], *fresh;
+
+	estate(h, 1u);
+	fresh = host_new(A);
+	CHECK(!fzn_node_roots_stands(&fresh->roots, who[B].pub) && !fzn_node_roots_member(&fresh->roots, who[B].pub),
+	      "fixture: with nothing heard, B is in charge");
+	memcpy(fresh->roots.pinned, who[T].pub, FZN_PUBKEY_LEN);
+	fresh->roots.pinned_set = 1;
+	CHECK(fzn_node_roots_stands(&fresh->roots, who[T].pub) && fzn_node_roots_member(&fresh->roots, who[T].pub)
+	              && !fzn_node_roots_stands(&fresh->roots, who[B].pub),
+	      "the sponsor pinned is not in charge before the set is heard, or another is");
+	hears(fresh);
+	CHECK(fresh->roots.trusted.now && !fzn_node_roots_stands(&fresh->roots, who[T].pub)
+	              && fzn_node_roots_stands(&fresh->roots, who[B].pub),
+	      "with the set heard, a sponsor it never had in charge still is, or B is not");
+	host_free(fresh);
+	done(h, 1u);
 }
 
 /* WHAT GIVES POWER WAITS, sec 1936: A puts D in charge with B and C there to object, and D has
@@ -972,6 +1038,8 @@ int main(void)
 	test_settled_by_sponsor();
 	test_a_halt();
 	test_power_waits();
+	test_k_raised();
+	test_sponsor_pinned();
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();

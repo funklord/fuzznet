@@ -93193,6 +93193,7 @@ ten entries.
 Done in secs 1868 and 1870 but for raising k, **left on purpose, 2026-12-17:** by the table
 above k = 1 is kept as well as a majority from three up, and the root log written beside the
 set (sec 1868) goes on taking one signature, so a higher k would hold only once that is gone.
+*Gone, and k raised, sec 1937.*
 
 ## 1864. A first host taken back is refused by contacts, 2026-12-16 {#first-host-gone}
 
@@ -93340,10 +93341,10 @@ Sec 1862's step 1 in what runs. `node/trusted.{h,c}` is the set as a node keeps 
   signature, so every host and contact has the name it had, and nobody is told a new one.
   *Rejected:* the founding's id as the name (sec 1863's *Next*): it would have to reach
   every contact, card and code there is, and gives nothing the signature does not.
-- **Every change is made in both**, the set and the root log: pairing cards prove a root by
-  the log's adds, and hosts of before this read nothing else. The set decides. *So update
-  every host of an estate:* one left behind goes on by the log, where a thief's removal
-  wins, and what it changes itself the others do not follow.
+- **Every change was made in both**, the set and the root log, until sec 1937 retired the log:
+  pairing cards proved a root by the log's adds, and hosts of before this read nothing else.
+  The set decides. *So update every host of an estate:* one left behind goes on by the log,
+  where a thief's removal wins, and what it changes itself the others do not follow.
 
 **What is different for somebody:**
 
@@ -95486,6 +95487,45 @@ waiting for every act, which the main case would meet each time it lets a laptop
 `FZN_TUNE_POWER_WAITS_S` shortens it on a faults build, 1 to 30.
 
 **Tests:** `trusted_test` (power waits), `tool/live_power.py` f. Sabotage: four entries.
+
+## 1937. The root log retired beside the trusted set, and k raised, 2026-12-22 {#root-log-retired}
+
+Status:  settled 2026-12-22
+Decides: root-log-retired
+
+The holder, of dirigent task 35, "yes, retire the root log". Asked as: cards carry no proof, a
+new device pins the first key and its sponsor and checks it against the set it pulls.
+
+- **Once an estate's set is founded, nothing more is written in its root log.** A change is
+  the set's record alone. The log took one signature, and whatever read it beside the set --
+  a card's proof, a host of before sec 1868 -- gave one key what the set gives only k: a
+  stolen device could add itself there and hand out cards a new device believed.
+- **A card from a device in charge other than the first carries no proof** (`by_set` in
+  `node/pair.h`). Its chain starts at that device's key, and a card with no proof may start at
+  any key (`fzn_provision_verify`): the device takes the key on the word of whoever handed it the
+  code, as it takes the code, and holds it to the set when it is told it. **One let in from a key
+  the set has never had in charge says so** as the alarm `fzn.trust.sponsor`, and what to do. A
+  card with a proof, from a host of before, is read as it was. Until the set reaches it, the key its own
+  grant came from counts in charge there and no other (`pinned` in `node/roots.h`), as the log's
+  entry the card carried once did; with the set, the set decides.
+- **What a host asked of the set and lost to another change made at the same moment** it asks
+  again, as it did by the log's entries: now from a list of its own in memory, of what it asked
+  as which key, asked again only while that key is in charge. *Not kept over a restart.*
+- **k is raised by a record of the set as it is, with the new k** (`fzn_node_trusted_k`), signed
+  by as many as k was: one device raises 1 to 2, and two lower it again. Asking what another has
+  asked signs theirs. `get trusted-k` / `set trusted-k K`, `fuzznet estate-k`, and in the hosts
+  window *Take two devices*, offered with three or more in charge -- with two, one lost would
+  leave nobody able to change anything (sec 1863's offer).
+
+**Measured in the model's terms by `trusted_test`:** at k = 2 one device alone takes nobody out,
+and two do.
+
+**Left:** an estate whose first device went before there was a set has nobody to found one and
+stays with the log, as sec 1868 said; the lower k offered with a change that would risk a
+lock-out is read (`get trusted-k`'s third word) and not yet put to the person beside the change. *The alarm `fzn.trust.sponsor` is run by no test yet*: making a card from a key outside the
+set takes a forged one.
+
+**Tests:** `trusted_test` (k raised), `provision_test`, `hosts_view_test`. Sabotage: four entries.
 ## 1940. A node becoming the face as another does follows it, 2026-12-22 {#face-again}
 
 Status:  settled 2026-12-22

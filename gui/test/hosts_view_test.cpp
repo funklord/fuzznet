@@ -50,7 +50,7 @@ static int granted;
 static char own_name[64];
 static int name_clears;
 
-static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk;
+static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 
@@ -139,6 +139,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get backup"))
 		return backed_up_at ? (size_t)snprintf(reply, cap, "ok %d\n", backed_up_at)
 		                    : (size_t)snprintf(reply, cap, "ok never\n");
+	/* k, sec 1937: four in charge, and k as this device asked it (one asking is enough here). */
+	if (!strcmp(line, "get trusted-k"))
+		return (size_t)snprintf(reply, cap, "ok %d 4 %d\n", trusted_k, trusted_k);
+	if (!strncmp(line, "set trusted-k ", 14)) {
+		trusted_k = atoi(line + 14);
+		return (size_t)snprintf(reply, cap, "ok %d\n", trusted_k);
+	}
 	if (!strcmp(line, "get halt"))
 		return (size_t)snprintf(reply, cap, halted_by_desk ? "ok halted " DESK "\n" : "ok none\n");
 	if (!strcmp(line, "add halt")) {
@@ -388,6 +395,10 @@ int main(int argc, char **argv)
 		CHECK(v.halt() && halted_by_desk && v.halted().startsWith("Everything is halted, by "), "the halt is not said");
 		CHECK(v.unhalt() && !halted_by_desk && v.halted().isEmpty(), "the halt is not taken back");
 		CHECK(!v.unhalt() && v.status().contains("no halt this device pressed"), "why a halt is not taken back is not said");
+		CHECK(v.two_shown() && !v.two_checked(), "with four in charge, two to change it is not offered, or is on");
+		CHECK(v.set_two(true) && trusted_k == 2 && v.two_checked() && v.status().contains("take two"),
+		      "two to change who is in charge was not asked, or not shown");
+		CHECK(v.set_two(false) && trusted_k == 1 && !v.two_checked(), "one again was not asked");
 	}
 
 	/* A SPARE, sec 1870: on the screen in fours until it is written down, and no longer. */

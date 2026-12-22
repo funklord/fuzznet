@@ -485,6 +485,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                              or one and the spare -- take the lost one out)\n"
 	      "  estate-halt-end             (take back a halt this device pressed by mistake)\n"
 	      "  estate-halted               (whether one stands, and which device pressed it)\n"
+	      "  estate-k [--value K]        (how many of your devices in charge a change takes;\n"
+	      "                              with K, ask for it, which holds once as many as it\n"
+	      "                              took before have asked)\n"
 	      "  client-remove --host KEY    (an app let go: it calls nothing here any more)\n"
 	      "  host-found --host KEY       (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
@@ -6242,6 +6245,26 @@ static int do_halted(void) {
 	return 0;
 }
 
+/* HOW MANY IN CHARGE A CHANGE TAKES, sec 1937, asked or set. */
+static int do_trusted_k(const cli_opts_t *o) {
+	unsigned k = 0, offered = 0, now = 0;
+	size_t members = 0;
+	int rc;
+	if (o->value) {
+		char *end = NULL;
+		const unsigned long want = strtoul(o->value, &end, 10);
+		if (!*o->value || *end || !want || want > 255) {
+			say("estate-k takes --value K, 1 to as many as are in charge\n");
+			return 1;
+		}
+		if ((rc = fzn_rpc_trusted_k_set(&g_call, (unsigned)want, &now)) != FZN_RPC_OK) return call_failed(rc);
+		if (now != want) printf("asked for %lu: it holds once as many have asked as it takes now\n", want);
+	}
+	if ((rc = fzn_rpc_trusted_k(&g_call, &k, &members, &offered)) != FZN_RPC_OK) return call_failed(rc);
+	printf("%u of the %zu in charge to change who is in charge\n", k, members);
+	return 0;
+}
+
 /* A SPARE PUT AWAY, sec 1870. */
 static int do_spare_make(void) {
 	char text[FZN_RPC_SPARE_TEXT + 1], key[65];
@@ -7460,6 +7483,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "estate-halt") == 0) return do_halt(1);
 	if (strcmp(cmd, "estate-halt-end") == 0) return do_halt(0);
 	if (strcmp(cmd, "estate-halted") == 0) return do_halted();
+	if (strcmp(cmd, "estate-k") == 0) return do_trusted_k(o);
 	if (strcmp(cmd, "client-add") == 0) return do_client_add(o);
 	if (strcmp(cmd, "client-list") == 0) return do_client_list();
 	if (strcmp(cmd, "client-remove") == 0) return do_client_remove(o);

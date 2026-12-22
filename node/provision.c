@@ -155,6 +155,10 @@ fzn_node_provision_err_t fzn_node_accept_card(const fzn_node_identity_t *device,
 	if (card.proof_count)
 		chain_root = card.proof + (card.proof_count - 1u) * FZN_PROVISION_PROOF_ITEM_LEN
 		             + FZN_ROOT_SET_OFF_SUBJECT;
+	/* WITH NONE, from whoever granted the first hop: a key in charge by the trusted set, on
+	 * the sponsor's word until the set is heard (sec 1937). */
+	else if (card.hop_count)
+		chain_root = fzn_hop_grantor(hops[0]);
 	if (fzn_chain_verify(hops, card.hop_count, chain_root, &granted, now, device->sign, NULL,
 	                     NULL, &chain) != FZN_CHAIN_OK
 	    || memcmp(chain.grantee, device->pubkey, FZN_PUBKEY_LEN) != 0)

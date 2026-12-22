@@ -269,8 +269,10 @@ fzn_provision_err_t fzn_provision_open(const uint8_t *bytes, size_t len,
  * expiry against `now`:
  *
  *   - every hop opens, the first was granted by `root` or by the root the
- *     proof ends at, and each grantee is the next hop's grantor -- the
- *     chain is unbroken from a root;
+ *     proof ends at -- or, with no proof, by any key, a key the estate's
+ *     trusted set has in charge by the sponsor's word, which the device holds
+ *     to the set it is told of (sec 1937) -- and each grantee is the next
+ *     hop's grantor: the chain is unbroken from a root;
  *   - each root-add in the proof is signed by its adder, the first adder is
  *     `root`, and each later adder is the root the one before added;
  *   - the prekey record opens, and its host is the last hop's grantor;

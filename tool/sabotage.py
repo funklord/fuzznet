@@ -8047,9 +8047,9 @@ SABOTAGES = [
 	(
 		"provision-chain-starts-at-root",
 		"provision/provision.c",
-		"\t\t    || memcmp(fzn_hop_grantor(hop), from, FZN_PUBKEY_LEN) != 0)\n",
+		"\t\t    || (card.proof_count && memcmp(fzn_hop_grantor(hop), from, FZN_PUBKEY_LEN) != 0))\n",
 		"\t\t    )\n",
-		"a card naming a root its chain does not start at makes the device pin a root nobody granted it under -- sec 391, and since sec 410 the root its proof reaches",
+		"a card whose proof ends at another key than its chain starts at makes the device pin a root nobody granted it under -- sec 391, since sec 410 the root its proof reaches, and since sec 1937 only where it carries one",
 	),
 	(
 		"cli-node-is-a-key",
@@ -9787,6 +9787,41 @@ SABOTAGES = [
 		"\t\tif (serr == FZN_SOCKET_ERR_IN_USE && face_claim) {\n",
 		"\t\tif (0) {\n",
 		"a node that took the claim as another became the face ends, and a window starting it has none; live_face only -- sec 1940",
+	),
+	(
+		"trusted-k-not-raised",
+		"node/trusted.c",
+		"\td.k = k ? k : t->now->k;\n",
+		"\td.k = t->now->k;\n",
+		"a person who raises k changes nothing, and one stolen device still takes the others out; trusted_test -- sec 1937",
+	),
+	(
+		"root-log-still-written",
+		"node/roots.c",
+		"\t\t\t\tasked_keep(roots, remove, subject, cut, by);\n",
+		"\t\t\t\tasked_keep(roots, remove, subject, cut, by);\n\t\t\t\t(void)log_change(roots, store, identity, identity_sign, remove, subject, cut, 0);\n",
+		"the root log is written beside the set, and takes one signature where the set takes k; trusted_test -- sec 1937",
+	),
+	(
+		"asked-not-asked-again",
+		"node/roots.c",
+		"\t\tn += (size_t)(trusted_change(roots, store, identity, identity_sign, a->remove, a->subject, a->has_cut ? a->cut : NULL)\n",
+		"\t\tn += 0 * (size_t)(trusted_change(roots, store, identity, identity_sign, a->remove, a->subject, a->has_cut ? a->cut : NULL)\n",
+		"a change of this host's that lost to another made at the same moment is never asked again; trusted_test -- sec 1937",
+	),
+	(
+		"asked-again-by-the-thief",
+		"node/roots.c",
+		"\t\t    || !fzn_node_roots_stands(roots, a->by))\n",
+		"\t\t    || 0)\n",
+		"a device taken out goes on asking for what it asked; trusted_test -- sec 1937",
+	),
+	(
+		"sponsor-not-pinned",
+		"node/roots.c",
+		"\t\treturn fzn_root_view_stands(&roots->view, key) || pinned(roots, key);\n",
+		"\t\treturn fzn_root_view_stands(&roots->view, key);\n",
+		"a host let in by a second device in charge has nobody in charge until the set reaches it; trusted_test -- sec 1937",
 	),
 	(
 		"power-rules-never-wait",
@@ -11753,8 +11788,8 @@ SABOTAGES = [
 	(
 		"node-pair-root-by-proof-ends-here",
 		"node/pair.c",
-		"\t\t            != FZN_PROVISION_OK\n\t\t    || memcmp(from, id->pubkey, FZN_PUBKEY_LEN) != 0)\n",
-		"\t\t            != FZN_PROVISION_OK)\n",
+		"\t\t                != FZN_PROVISION_OK\n\t\t        || memcmp(from, id->pubkey, FZN_PUBKEY_LEN) != 0))\n",
+		"\t\t                != FZN_PROVISION_OK))\n",
 		"a proof that some other key is a root lets this node mint a first hop the device will refuse -- sec 419",
 	),
 	(

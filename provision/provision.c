@@ -250,10 +250,12 @@ fzn_provision_err_t fzn_provision_verify(fzn_provision_card_t card,
 	{
 		const uint8_t *from = NULL;
 
+		/* WITH NO PROOF, any first grantor: in charge by the trusted set, on the sponsor's
+		 * word, which the device holds to the set it is told of (sec 1937). */
 		if (fzn_provision_proof_end(card.root, card.proof, card.proof_count, verifier, &from)
 		            != FZN_PROVISION_OK
 		    || fzn_hop_open(card.chain, FZN_HOP_LEN, &hop) != FZN_CHAIN_OK
-		    || memcmp(fzn_hop_grantor(hop), from, FZN_PUBKEY_LEN) != 0)
+		    || (card.proof_count && memcmp(fzn_hop_grantor(hop), from, FZN_PUBKEY_LEN) != 0))
 			return FZN_PROVISION_ERR_SIGNATURE;
 	}
 	for (i = 1; i < card.hop_count; i++) {

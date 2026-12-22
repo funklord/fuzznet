@@ -464,9 +464,39 @@ static int signed_by_key(const fzn_trusted_set_record_t *r, const uint8_t *key)
 	return 0;
 }
 
-/* THE SET IN FORCE AGAIN, as a record of `halt` or none that follows it, signed by `by`. */
+/* THE SET IN FORCE AGAIN, as a record of `halt` or none that follows it, signed by `by`, with
+ * `k` (0: as it is). */
+static fzn_node_trusted_made_t as_it_is_k(const fzn_node_trusted_t *t, int halt, uint8_t k, const uint8_t *by, fzn_trusted_gone_t *gone,
+                                          size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len);
+
 static fzn_node_trusted_made_t as_it_is(const fzn_node_trusted_t *t, int halt, const uint8_t *by, fzn_trusted_gone_t *gone,
                                         size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
+{
+	return as_it_is_k(t, halt, 0u, by, gone, gone_count, sign, out, len);
+}
+
+fzn_node_trusted_made_t fzn_node_trusted_k(const fzn_node_trusted_t *t, uint8_t k, const uint8_t by[FZN_PUBKEY_LEN],
+                                           const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
+{
+	size_t i;
+
+	if (!t || !t->now || !by || !sign || !out || !len || !k || k > t->now->member_count)
+		return FZN_NODE_TRUSTED_FAILED;
+	if (!fzn_trusted_set_member(t->now, by) || fzn_node_trusted_halted(t))
+		return FZN_NODE_TRUSTED_NOT_ONE;
+	if (k == t->now->k)
+		return FZN_NODE_TRUSTED_ALREADY;
+	/* ASKED FOR ALREADY, by another: signed as well, which is how it reaches the k it takes. */
+	for (i = 0; i < t->count; i++)
+		if (!t->records[i].founding && !t->records[i].halt && memcmp(t->records[i].follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) == 0
+		    && t->records[i].k == k && !t->records[i].gone_count
+		    && same_members(&t->records[i], (const uint8_t (*)[FZN_PUBKEY_LEN])t->now->members, t->now->member_count))
+			return sign_beside(t, i, by, sign, out, len);
+	return as_it_is_k(t, 0, k, by, NULL, 0u, sign, out, len);
+}
+
+static fzn_node_trusted_made_t as_it_is_k(const fzn_node_trusted_t *t, int halt, uint8_t k, const uint8_t *by, fzn_trusted_gone_t *gone,
+                                          size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
 {
 	uint8_t members[256][FZN_PUBKEY_LEN];
 	fzn_trusted_set_draft_t d;
@@ -480,7 +510,7 @@ static fzn_node_trusted_made_t as_it_is(const fzn_node_trusted_t *t, int halt, c
 	d.halt = halt;
 	memcpy(d.follows, t->now->id, sizeof(d.follows));
 	d.round = t->now->round;
-	d.k = t->now->k;
+	d.k = k ? k : t->now->k;
 	d.members = members;
 	d.member_count = t->now->member_count;
 	d.gone = gone;

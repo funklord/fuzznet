@@ -12929,6 +12929,32 @@ int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, a = 0, b = 0, d = 0;
+	const int rc = fzn_rpc_node(c, "get", "trusted-k", 9, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, &a) || !node_number(rest, rest_len, &at, &b) || !node_number(rest, rest_len, &at, &d)
+	    || a > 255 || d > 255)
+		return unreadable(c);
+	*k = (unsigned)a;
+	*members = b;
+	*offered = (unsigned)d;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_trusted_k_set(fzn_rpc_t *c, unsigned k, unsigned *now) {
+	char arg[32];
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, got = 0;
+	if (!k || k > 255) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "set", arg, (size_t)snprintf(arg, sizeof arg, "trusted-k %u", k), &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, &got) || got > 255) return unreadable(c);
+	*now = (unsigned)got;
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_client_add(fzn_rpc_t *c, const char *prekey, const char *list, size_t list_len, char *card, size_t cap) {
 	char arg[FZN_REQUEST_MAX - 8], line[FZN_RPC_CLIENT_LIST_MAX + 1];
 	fzn_client_list_t read;

@@ -1774,6 +1774,13 @@ int fzn_rpc_halt(fzn_rpc_t *c);
 int fzn_rpc_unhalt(fzn_rpc_t *c);
 int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]);
 
+/* HOW MANY OF THOSE IN CHARGE A CHANGE TAKES (fuzznet sec 1937): `k` of `members`, and `offered`,
+ * the lower k offered with a change that would leave one loss from being locked out.
+ * `trusted_k_set` asks for `k`, signed by this device: it holds once as many have signed as k
+ * was, `*now` k as it stands after. */
+int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered);
+int fzn_rpc_trusted_k_set(fzn_rpc_t *c, unsigned k, unsigned *now);
+
 /* AN APP THAT USES THIS HOST AND HOLDS NOTHING, a client (fuzznet sec 1928): `client_add`
  * lets the app whose prekey record `prekey` is, in hex, call what `list` names -- the text
  * of the file beside the program, `node/client.h`, put on one line here -- and answers its
