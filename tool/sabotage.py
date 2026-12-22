@@ -9845,6 +9845,13 @@ SABOTAGES = [
 		"a fallback is put in as an ordinary member, or becomes one at the next change; trusted_test -- sec 1939",
 	),
 	(
+		"fallback-untold",
+		"node/daemon.c",
+		"\tif (running_admin && running_admin->roots && fzn_node_trusted_slow_pending(&running_admin->roots->trusted))\n",
+		"\tif (0)\n",
+		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
+	),
+	(
 		"secret-check-letter-unread",
 		"node/secret.c",
 		"\tif (out[FZN_SECRET_TEXT_LEN - 2u] != CONSONANTS[check_of(out)]) {\n",

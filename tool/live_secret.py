@@ -10,7 +10,9 @@ A is somebody's first device and B their second, both in charge.
     b  at B, words with a letter wrong are refused at once; other words, right in shape, are
        worked through and open nothing
     c  at B, the words: worked through, and in hand as a spare is
-    d  the words are in no file of either device, its log included
+    d  a fallback, sec 1939: M, a machine's host, put in charge as one; M alone taking A out
+       changes nothing, and A says so as the alarm fzn.trust.fallback
+    e  the words are in no file of any device, its log included
 
 FZN_TUNE_SECRET_S makes the hour 3 s. Every wait ends: 240 s for the whole. Daemons are ended
 by the script and die with it.
@@ -29,7 +31,7 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 240.0
-WHO = ("a", "b")
+WHO = ("a", "b", "m")
 CONSONANTS, VOWELS = "bdfghjklmnprstvz", "aeiou"
 
 
@@ -53,7 +55,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(28400, 3, 120, 2)
+	base = free_slot(28400, 3, 120, 3)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -140,6 +142,24 @@ def main(argv):
 			      lambda: does("b", "get secret") == "ok opened " + made, 60.0)
 			print("livecheck: c: the words worked through, and in hand")
 
+			# d: A FALLBACK, sec 1939.
+			code = does("a", "add invite delegable").split()[1]
+			until("d: M never joined A", lambda: ask(socks["m"], "add join " + code).startswith("ok"), 20.0)
+			until("d: M never joined A", lambda: key("m", 2) == key("a", 2))
+			until("d: M took no address", lambda: ask(socks["m"], "set setting host net/address 127.0.0.1 " + port["m"]) == "ok", 60.0)
+			m, a = key("m", 1), key("a", 1)
+			does("a", "add fallback " + m)
+			until("d: M is no fallback at A: %r" % ask(socks["a"], "list root"), lambda: m + ",fallback" in does("a", "list root"), 60.0)
+			until("d: M never heard it is in charge", lambda: m in does("m", "list root"), 60.0)
+			got = ask(socks["m"], "remove root " + a + " none")
+			if not got.startswith("ok"):
+				raise failed("d: M could not ask to take A out: %r" % got)
+			until("d: A never said a fallback alone asked: %r" % ask(socks["a"], "list alarm 0"),
+			      lambda: "fzn.trust.fallback" in ask(socks["a"], "list alarm 0"), 90.0)
+			if a not in does("a", "list root"):
+				raise failed("d: a fallback alone took A out at once: %r" % does("a", "list root"))
+			print("livecheck: d: a fallback alone changes nothing at once, and is said")
+
 			for who in WHO:
 				started[who].stop()
 			for root in (scratch,):
@@ -153,8 +173,8 @@ def main(argv):
 							continue
 						for w in (words, words.replace(" ", ""), words.replace(" ", "-")):
 							if w.encode() in data:
-								raise failed("d: the secret's words are in %s" % os.path.relpath(path, root))
-			print("livecheck: d: the words are in no file of either device")
+								raise failed("e: the secret's words are in %s" % os.path.relpath(path, root))
+			print("livecheck: e: the words are in no file of any device")
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

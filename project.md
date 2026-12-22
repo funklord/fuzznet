@@ -95621,11 +95621,14 @@ every record of before reads as it did, and situ calls the change compatible.
   counts one. Every change a host makes carries the fallbacks on, less one taken out.
 - `add fallback KEY`, `fuzznet estate-fallback --host KEY`; `list root` marks one `,fallback`.
 
-**Left:** a window to put one in, on the estate of a person's machines (sec 1883); telling the
-person, beside sec 1874's notice, that a fallback's change is waiting and when it would go.
+- **Told:** while what a fallback alone signed waits, every host says so as the alarm
+  `fzn.trust.fallback`, and what to do if the person did not lose their devices.
 
-**Tests:** `trusted_set_test` (the cases), `trusted_test` (fallback), `make model`. Sabotage: three
-entries.
+**Left:** a window to put one in, on the estate of a person's machines (sec 1883); the day it would
+go, in that alarm.
+
+**Tests:** `trusted_set_test` (the cases), `trusted_test` (fallback), `make model`,
+`tool/live_secret.py` d. Sabotage: four entries.
 
 ### Open: does a device let in as one's own wait? {#device-wait}
 

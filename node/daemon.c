@@ -9908,6 +9908,13 @@ static void wave1_alarms(uint64_t now)
 		                         "%zu changes in who has a say in a day, past the %zu the estate set: halting by count "
 		                         "would have halted everything. If they were all yours, raise the count or clear it",
 		                         power_over, power_over_at);
+	/* A MACHINE'S OWN KEY ALONE ASKED TO CHANGE WHO IS IN CHARGE, sec 1939: it goes a week after it
+	 * came here unless somebody else in charge answers it, and the week is for being told. */
+	if (running_admin && running_admin->roots && fzn_node_trusted_slow_pending(&running_admin->roots->trusted))
+		fzn_node_alarms_pass_say("fzn.trust.fallback", FZN_NODE_ALARM_WARNING,
+		                         "a machine's own key alone has asked to change who is in charge, as a fallback does "
+		                         "when its people are gone: it takes effect a week after it came, unless one of your "
+		                         "devices in charge answers it. If you did not lose your devices, take that machine out");
 	/* LET IN BY A KEY THE ESTATE'S SET NEVER HAD IN CHARGE, sec 1937: a card makes no proof since
 	 * the root log was retired, and this host took its sponsor's word for it. */
 	if (sponsor_not_in_charge())
