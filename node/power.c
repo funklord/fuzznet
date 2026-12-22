@@ -220,6 +220,15 @@ size_t fzn_node_power_end(fzn_node_power_t *p, const uint8_t self[FZN_PUBKEY_LEN
 	return told;
 }
 
+size_t fzn_node_power_within(const fzn_node_power_t *p, uint64_t now_s, uint64_t span_s)
+{
+	size_t i, n = 0;
+
+	for (i = 0; p && i < p->count; i++)
+		n += p->rows[i].at_s && p->rows[i].at_s <= now_s && now_s - p->rows[i].at_s < span_s;
+	return n;
+}
+
 const fzn_power_t *fzn_node_power_change(const fzn_node_power_t *p, size_t want)
 {
 	const fzn_power_t *last = NULL;

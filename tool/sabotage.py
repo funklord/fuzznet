@@ -21802,6 +21802,20 @@ SABOTAGES = [
 		"one press lets go the first app listed, chosen or not; clients_view_test -- sec 1928",
 	),
 	(
+		"power-counted-for-ever",
+		"node/power.c",
+		"\t\tn += p->rows[i].at_s && p->rows[i].at_s <= now_s && now_s - p->rows[i].at_s < span_s;",
+		"\t\tn += p->rows[i].at_s && p->rows[i].at_s <= now_s;",
+		"every change ever counts towards a day's; power_test -- sec 1932",
+	),
+	(
+		"power-count-unsaid",
+		"node/daemon.c",
+		"\tif (power_over)\n\t\tfzn_node_alarms_pass_say(\"fzn.trust.count\"",
+		"\tif (0 && power_over)\n\t\tfzn_node_alarms_pass_say(\"fzn.trust.count\"",
+		"past the count the estate set, nothing is said; live_power e only -- sec 1932",
+	),
+	(
 		"halt-heard-as-nothing",
 		"chain/trusted_set.c",
 		"\thalted = fzn_trusted_set_halted(records, count, now) ? LIFTS_ONLY : toward_halt(records, count, now, NULL) ? STRONG_ONLY : AS_EVER;",

@@ -883,6 +883,8 @@ static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+/* PAST THE COUNT OF CHANGES IN WHO HAS A SAY the estate set, and that count: sec 1932. */
+static size_t power_over, power_over_at;
 static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -9890,6 +9892,12 @@ static void wave1_alarms(uint64_t now)
 		fzn_node_alarms_pass_say("fzn.contact.revocations.full", FZN_NODE_ALARM_CRITICAL,
 		                         "contacts' revocations are full and could not grow: a device a contact "
 		                         "revokes from now on may still be served");
+	/* PAST THE COUNT THE ESTATE SET, sec 1932: what halting by count would have done. */
+	if (power_over)
+		fzn_node_alarms_pass_say("fzn.trust.count", FZN_NODE_ALARM_WARNING,
+		                         "%zu changes in who has a say in a day, past the %zu the estate set: halting by count "
+		                         "would have halted everything. If they were all yours, raise the count or clear it",
+		                         power_over, power_over_at);
 	/* HALTED BY A PERSON'S BUTTON, sec 1931; else TWO IN CHARGE EACH PUT THE OTHER OUT, sec 1868: a
 	 * theft, as a rule. */
 	if (running_admin && running_admin->roots && fzn_node_roots_halted(running_admin->roots, NULL))
@@ -34809,6 +34817,40 @@ static void power_rule(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ran
 
 /* EVERY DEVICE that stands now, everyone in charge and every rule, held against the last
  * time, and the person here told of what another device changed. */
+/* HALTING BY COUNT, sec 1932: off unless the estate sets `trust/halt-count`, and then, as sec 1862
+ * has step 4 ship, it counts and says what it would have done, and does not do it. Said once a day
+ * in the log; the alarm stands while the count is past. */
+#define HALT_COUNT_KEY "trust/halt-count"
+static void power_counted(void)
+{
+	static uint64_t said_s;
+	uint8_t value[FZN_SETTING_VALUE_MAX + 1u];
+	fzn_setting_rank_t rank;
+	unsigned long most;
+	size_t len = 0, n;
+	const uint64_t now = wall_clock();
+
+	power_over = 0;
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)HALT_COUNT_KEY,
+	                           sizeof(HALT_COUNT_KEY) - 1u, value, &len, &rank)
+	    || !len || len > 6u)
+		return;
+	value[len] = '\0';
+	most = strtoul((const char *)value, NULL, 10);
+	n = fzn_node_power_within(&node_power, now, 24u * 3600u);
+	if (!most || n < most)
+		return;
+	power_over = n;
+	power_over_at = most;
+	if (said_s && now < said_s + 24u * 3600u)
+		return;
+	said_s = now;
+	say(FZN_ENTRY_WARNING, "node/power",
+	    "%zu changes in who has a say in a day, where the estate halts at %lu: halting by count would have halted "
+	    "everything now, and only says so",
+	    n, most);
+}
+
 static void power_pass(void)
 {
 	static uint64_t last;
@@ -34839,6 +34881,7 @@ static void power_pass(void)
 			fzn_node_power_met(&node_power, FZN_POWER_CHARGE, running_admin->roots->trusted.now->members + i * FZN_PUBKEY_LEN, NULL);
 	(void)fzn_node_settings_each(&node_settings, power_rule, NULL);
 	told = fzn_node_power_end(&node_power, routing_self, FZN_TUNE("POWER_SETTLE_S", 600u, 3600u), power_who, NULL);
+	power_counted();
 	if (!told)
 		return;
 	say(FZN_ENTRY_NOTE, "node/power", "%zu change(s) in who has a say, made on another device, for the person here to know of", told);

@@ -72,6 +72,10 @@ typedef int (*fzn_power_who_t)(void *ctx, fzn_power_kind_t kind, const uint8_t k
  * whose own acts they know of. `who` may be NULL. */
 size_t fzn_node_power_end(fzn_node_power_t *p, const uint8_t self[FZN_PUBKEY_LEN], uint64_t settle_s, fzn_power_who_t who, void *ctx);
 
+/* HOW MANY CHANGES in the `span_s` up to `now_s`, this host's own among them: what halting by
+ * count (secs 1859, 1932) would go by. */
+size_t fzn_node_power_within(const fzn_node_power_t *p, uint64_t now_s, uint64_t span_s);
+
 /* THE CHANGES, the last first: the `i`th, NULL past them. */
 const fzn_power_t *fzn_node_power_change(const fzn_node_power_t *p, size_t i);
 size_t fzn_node_power_unseen(const fzn_node_power_t *p);

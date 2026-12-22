@@ -10,6 +10,8 @@ A is somebody's first device, B their second, and C one that B lets in.
     b  B put in charge by A, and a rule B writes: each told to the one that did not
     c  seen at A, it is not at C; C taken out by A is news to B
     d  A started again has forgotten none of it and tells nothing twice
+    e  halting by count set to one a day: past it, A says it would have halted, and halts nothing
+       (sec 1932)
 
 Every wait ends: 300 s for the whole, less for each. Daemons are ended by the script and
 die with it.
@@ -153,6 +155,14 @@ def main(argv):
 			if told("a") != before:
 				raise failed("d: A had %r and has %r" % (before, told("a")))
 			print("livecheck: d: started again, none forgotten and none told twice")
+
+			# e: HALTING BY COUNT, sec 1932: set to one a day, the changes of the day are past it,
+			# and it says what it would have done, and halts nothing.
+			does("a", "set setting estate trust/halt-count 1")
+			until("e: A says nothing of the count", lambda: "fzn.trust.count" in ask(socks["a"], "list alarm 0"), 90.0)
+			if ask(socks["a"], "get halt").startswith("ok halted"):
+				raise failed("e: halting by count halted: %r" % ask(socks["a"], "get halt"))
+			print("livecheck: e: past the count the estate set, it says it would have halted, and halts nothing")
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

@@ -95336,3 +95336,22 @@ written beside the set (sec 1868) has none. Halting by count (sec 1859) stays of
 **Tests:** `trusted_set_test` (the model's cases, and a halt by hand: one device, the presser,
 two devices, a fork, two halted lines), `trusted_test` (a halt among three hosts),
 `rpc_test`, `hosts_view_test`; `tool/live_halt.py`. Sabotage: seven entries.
+
+## 1932. Halting by count says what it would have done, and does nothing, 2026-12-22 {#halt-count}
+
+Status:  settled 2026-12-22
+Decides: halt-count
+
+Sec 1859's count -- too many acts that give power in a day bring silence -- is "for the estate
+that turns it on" (sec 1862, the main case first), and step 4 "ships counting and saying what it
+would have done before it does it": honest days, ten laptops replaced or an office set up, would
+set it off, and nobody knows yet how often.
+
+- **Off unless the estate sets `trust/halt-count` N.** Then each device counts the changes in who
+  has a say it records in a day (sec 1874's, its own among them), and past N says so: once a day
+  in the log, and the alarm `fzn.trust.count` while it is past, with what to do if they were all
+  the person's own.
+- **It halts nothing.** Halting in earnest waits for what this says on real days; the person's
+  button (sec 1931) is the halt meanwhile.
+
+**Tests:** `power_test` (counted), `tool/live_power.py` e. Sabotage: two entries.

@@ -183,6 +183,11 @@ int main(void)
 	      "a rule rewritten is not told");
 	CHECK(pass(2600u, nas, phone, phone, NULL) == 1u && (c = fzn_node_power_change(&p, 0)) && !c->present && !strncmp(c->text, "manage", 6), "a rule ended is not told");
 
+	/* COUNTED for halting by count, sec 1932: every change of the day, this host's own too. */
+	CHECK(fzn_node_power_within(&p, 2600u, 86400u) == 5u && fzn_node_power_within(&p, 2600u, 301u) == 3u
+	              && fzn_node_power_within(&p, 2600u + 86400u, 86400u) == 0u && fzn_node_power_within(&p, 2050u, 86400u) == 0u,
+	      "the changes of a day are not counted, or one after the moment is");
+
 	/* SEEN up to what was on the screen, and no further; and after a restart. */
 	CHECK(fzn_node_power_see(&p, 2100u) == 2u && fzn_node_power_unseen(&p) == 1u, "what came while the person read is seen too");
 	fzn_node_power_free(&p);
