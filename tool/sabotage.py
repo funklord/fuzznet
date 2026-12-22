@@ -21788,6 +21788,13 @@ SABOTAGES = [
 		"a program in the daemon reads nothing of its node while a round waits for hosts that are gone; live_due d only -- sec 1925",
 	),
 	(
+		"spare-notice-for-any-number",
+		"gui/clock_notice.cpp",
+		"\t\tif (fzn_rpc_roots(&rpc.c, roots) == FZN_RPC_OK && roots->count == 2 && !roots->more",
+		"\t\tif (fzn_rpc_roots(&rpc.c, roots) == FZN_RPC_OK && roots->count >= 2 && !roots->more",
+		"three in charge are told to make a spare as two are; clock_notice_test -- sec 1929",
+	),
+	(
 		"clients-view-lets-go-unchosen",
 		"gui/clients_view.cpp",
 		"\tif (i < 0 || i >= m_keys.size() || !m_apps->item(i)->isSelected()) {",

@@ -103,6 +103,12 @@ QString fzn_backup_notice_text(bool before)
 	                    "is gone. Back it up into a file, under More choices where your devices are listed.");
 }
 
+QString fzn_spare_notice_text()
+{
+	return tr_("Two of your devices are in charge. Were one stolen and made to put the other out, nobody could tell which "
+	           "is yours: a spare on paper settles that. Make one under More choices where your devices are listed.");
+}
+
 QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const fzn_rpc_clock_list_t &rows)
 {
 	QStringList parts;
@@ -173,6 +179,21 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 			*text = text->isEmpty() ? said : *text + QLatin1Char('\n') + said;
 			*signature += when ? QStringLiteral("|b90") : QStringLiteral("|b0");
 		}
+	}
+	/* TWO IN CHARGE AND NO SPARE, said once and dismissed for good: the main case meets it as
+	 * one line, and never again once it is put away (sec 1862). */
+	{
+		auto *roots = new fzn_rpc_roots_t;
+		fzn_rpc_spare_t spares[8];
+		size_t n_spares = 0;
+		if (fzn_rpc_roots(&rpc.c, roots) == FZN_RPC_OK && roots->count == 2 && !roots->more
+		    && fzn_rpc_spare_list(&rpc.c, spares, sizeof spares / sizeof spares[0], &n_spares) == FZN_RPC_OK && !n_spares) {
+			const QString said = fzn_spare_notice_text();
+			*which |= (unsigned)FZN_NOTICE_SPARE;
+			*text = text->isEmpty() ? said : *text + QLatin1Char('\n') + said;
+			*signature += QStringLiteral("|s2");
+		}
+		delete roots;
 	}
 	{
 		fzn_rpc_version_row_t ages[16];

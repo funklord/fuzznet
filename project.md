@@ -93421,8 +93421,8 @@ letters in fours, and written down.
   command reads it from its input.
 - **Nobody is told to make one.** Sec 1862 has it asked for at the start; the main case comes
   first there, and somebody who never loses a device should not be asked. It stands beside
-  the backup. *Open for the holder:* a line on the backup's notice for somebody with exactly
-  two in charge, dismissed for good.
+  the backup. A line on the notice the backup's has, for somebody with exactly two in charge
+  and no spare, dismissed for good: sec 1929.
 
 **Not served by it:** every device lost. A spare is in charge of an estate nobody has the
 records of any more; a new device would have to learn them from a contact. The backup file
@@ -95241,3 +95241,20 @@ refused `object` at look and `jobs` unnamed, let in again with `object:use` and 
 let go and answered nothing; not listed among the person's devices. Sabotage: five entries, two in `client_test`, one in `clients_view_test`.
 A client's frames other than calls are refused with no test that sends one: `device_sim`
 sends nothing else.
+
+## 1929. Two in charge and no spare are told of one, once, 2026-12-22 {#spare-told}
+
+Status:  settled 2026-12-22
+Decides: spare-told
+
+Sec 1862's table has a spare as "one line on the notice a missing backup has, dismissed for
+good", and sec 1870 left that line open. With exactly two devices in charge, one stolen that
+puts the other out is a fight nobody can settle, and a spare is the third voice.
+
+- **Said on the notice line every consumer shows** (`gui/clock_notice`), where the backup's is,
+  when the estate lists exactly two in charge and no spare: make one under More choices.
+- **Dismissed for good**: one signature whatever else changes in it, so put away it does not
+  come back. Somebody with a spare, with one device or with three is not told.
+- Nothing else asks: the main case meets one line, once.
+
+**Tests:** `clock_notice_test` (two in charge, again, with a spare, three). Sabotage: one entry.

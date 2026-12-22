@@ -27,6 +27,8 @@ static int checks, failures;
 
 static const char *backup_said = "never";
 static int only_device;
+/* IN CHARGE, 0 where the node lists nobody, and of them spares. */
+static int in_charge, spares;
 
 /* A NODE whose clock is unsure, one sibling, the laptop, behind by 600 s. */
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -39,6 +41,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list version 0"))
 		return ctx ? (size_t)snprintf(reply, cap, "ok 1 1 0 " LAPTOP ",%s,1000\n", (const char *)ctx)
 		           : (size_t)snprintf(reply, cap, "unsupported no such list\n");
+	if (!strcmp(line, "list root") && in_charge) {
+		size_t n = (size_t)snprintf(reply, cap, "ok 1 %d", in_charge);
+		for (int i = 0; i < in_charge; i++)
+			n += (size_t)snprintf(reply + n, cap - n, " %064d", i + 1);
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (!strcmp(line, "list spare"))
+		return spares ? (size_t)snprintf(reply, cap, "ok 1 %064d,1000\n", 1) : (size_t)snprintf(reply, cap, "ok 0\n");
 	if (!strcmp(line, "get backup"))
 		return (size_t)snprintf(reply, cap, "ok %s\n", backup_said);
 	if (!strcmp(line, "list contact 0") && only_device)
@@ -182,6 +192,28 @@ int main(int argc, char **argv)
 		              && !about,
 		      "a device backed up yesterday asks to be again");
 		only_device = 0;
+	}
+	/* TWO IN CHARGE AND NO SPARE, sec 1870: said, and by one signature, so dismissed for good;
+	 * not with a spare, nor with three. */
+	{
+		QString text, signature, was;
+		unsigned about = 0;
+
+		in_charge = 2;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && text.contains(QStringLiteral("Two of your devices"))
+		              && (about & FZN_NOTICE_SPARE) && signature.endsWith(QStringLiteral("|s2")),
+		      "two in charge and no spare are not told of one");
+		was = signature;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && signature == was, "read again, it would be shown again once dismissed");
+		spares = 1;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && !(about & FZN_NOTICE_SPARE)
+		              && !text.contains(QStringLiteral("Two of your devices")),
+		      "somebody with a spare is told to make one");
+		spares = 0;
+		in_charge = 3;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && !(about & FZN_NOTICE_SPARE),
+		      "three in charge are told to make a spare");
+		in_charge = 0;
 	}
 	CHECK(0, "deliberate");
 	failures--;
