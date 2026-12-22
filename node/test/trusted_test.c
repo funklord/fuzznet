@@ -489,6 +489,26 @@ static void test_marked_lost(void)
 	done(h, 2u);
 }
 
+/* THE FIRST DEVICE MARKED LOST (sec 1937): what it did after the line falls, and the set it
+ * founded stays, with the others in charge. */
+static void test_first_marked_lost(void)
+{
+	struct host *h[2];
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+
+	estate(h, 2u);
+	/* NOTHING OF A's KEPT, its founding among it: the line before every act of its. */
+	memset(cut, 0, sizeof(cut));
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK, "fixture: the theft");
+	hears(h[1]);
+	CHECK(standing(h[1]) == ONE(A), "fixture: A alone at B's host");
+	CHECK(fzn_node_roots_lost(&h[1]->roots, &h[1]->store.ops, who[A].pub, cut, now_us) == FZN_NODE_ROOTS_OK,
+	      "fixture: A marked lost at B's host");
+	CHECK(h[1]->roots.trusted.now && standing(h[1]) == (ONE(B) | ONE(C)),
+	      "with the first device marked lost the set it founded is gone, or %x are in charge", standing(h[1]));
+	done(h, 2u);
+}
+
 /* A AND C ALONE, each having put the other out, and B the spare A wrote down: typed in at A
  * it settles the two, and at D, a device never in charge, it does as much by itself. */
 static void test_a_spare(void)
@@ -1069,6 +1089,7 @@ int main(void)
 	test_one_stolen();
 	test_a_fight();
 	test_marked_lost();
+	test_first_marked_lost();
 	test_what_is_taken();
 	test_settled();
 	test_settled_by_sponsor();

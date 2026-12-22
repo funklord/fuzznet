@@ -149,6 +149,12 @@ static int read_without(fzn_node_trusted_t *t, size_t at, const fzn_root_hand_t 
 		return 0;
 	t->records[at].settled = row->settled;
 	body = t->records[at].body_len;
+	/* A FOUNDING IS THE ESTATE'S NAME, and no mark on its first key takes it back (sec 1937): what
+	 * that key did after the line falls, and the set it began stays. Without this an estate whose
+	 * first device is marked lost had no set at all, and with the root log retired nobody in
+	 * charge. */
+	if (t->records[at].founding)
+		lost_count = 0;
 	for (i = 0; i < lost_count; i++) {
 		if (!fzn_node_trusted_act(t, at, lost[i].key, hash, act)
 		    || (acts && acts->stands && acts->stands(acts->ctx, lost[i].key, lost[i].cut, act)))

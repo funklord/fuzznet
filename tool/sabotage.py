@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"founding-falls-with-its-key",
+		"node/trusted.c",
+		"\tif (t->records[at].founding)\n\t\tlost_count = 0;\n",
+		"\tif (0)\n\t\tlost_count = 0;\n",
+		"an estate whose first device is marked lost has no set, and nobody in charge; trusted_test -- sec 1937",
+	),
+	(
 		"secret-check-letter-unread",
 		"node/secret.c",
 		"\tif (out[FZN_SECRET_TEXT_LEN - 2u] != CONSONANTS[check_of(out)]) {\n",
