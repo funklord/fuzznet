@@ -95355,3 +95355,23 @@ set it off, and nobody knows yet how often.
   button (sec 1931) is the halt meanwhile.
 
 **Tests:** `power_test` (counted), `tool/live_power.py` e. Sabotage: two entries.
+
+## 1933. A phone's own calendars, shown read-only beside fuzznet's, 2026-12-22 {#outside-calendars}
+
+Status:  settled 2026-12-22
+Decides: outside-calendars
+
+The holder, 2026-12-21: "we do read the phone's calendars, shown read-only beside ours", after
+the estate and trust work.
+
+- **Kept where they are.** The program that hosts the views reads them from the platform --
+  Android's calendar provider -- and hands them over for the week or month shown
+  (`set_outside` on `fzn_agenda_view` and `fzn_calendar_view`, `fzn_outside_event`). Nothing of
+  them is written to the notebook, so they go to no other device and never drift from the phone.
+  *Rejected:* copying them in as events: every device would then hold a copy the phone's
+  calendar no longer agrees with, and editing one here would change nothing there.
+- **Among fuzznet's by their times**, each with its calendar's name, its days marked in the
+  month; opened, skipped and changed by nobody here, and said to be changed where it is kept.
+- **The reading is the host's**: fuzzypickles' task 24, its provider beside `FuzznetHere.java`.
+
+**Tests:** `agenda_view_test`, `calendar_view_test`. Sabotage: two entries.

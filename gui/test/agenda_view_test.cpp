@@ -229,6 +229,41 @@ int main(int argc, char **argv)
 	              && !v.findChild<QListWidget *>()->item(0)->font().strikeOut(),
 	      "a cancelled meeting, or whole day, was not listed struck through and said so (sec 1661)");
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
+	/* A PHONE'S OWN CALENDARS, sec 1933: among fuzznet's by their times, named, and neither opened
+	 * nor skipped; one of another week not shown; and the week with nothing of fuzznet's has them. */
+	{
+		qint64 asked_from = 0, asked_to = 0;
+
+		v.set_outside([&asked_from, &asked_to](qint64 from, qint64 to) {
+			asked_from = from;
+			asked_to = to;
+			fzn_outside_event dentist, gym, later;
+			dentist.start = 1893488400; /* Tuesday 1 January 09:00 */
+			dentist.end = 1893492000;
+			dentist.title = QStringLiteral("Dentist");
+			dentist.calendar = QStringLiteral("Personal");
+			gym.start = 1893801600;
+			gym.end = 1893888000;
+			gym.all_day = true;
+			gym.title = QStringLiteral("Gym");
+			gym.calendar = QStringLiteral("Work");
+			later.start = 1900000000;
+			later.end = 1900003600;
+			later.title = QStringLiteral("Not this week");
+			return QList<fzn_outside_event>{ later, gym, dentist };
+		});
+		CHECK(v.show_week(QDate(2030, 1, 3)) && asked_from == 1893369600 && asked_to == 1893974400
+		              && v.rows()
+		                         == QStringList({ "Monday 31 December", "09:00  Early", "Tuesday 1 January",
+		                                          "09:00–10:00  Dentist  (Personal)", "12:15–13:15  Lunch, Anna", "Saturday 5 January",
+		                                          "All day  Rent", "All day  Gym  (Work)" }),
+		      "a phone's own calendar is not among fuzznet's by its times, with its name");
+		opened.clear();
+		CHECK(!v.open_row(3) && opened.isEmpty() && !v.skip_row(3) && !v.change_row(3), "a phone's own event was opened or changed here");
+		CHECK(v.show_week(QDate(2029, 12, 24)) && v.rows().isEmpty() && v.status() == "Nothing this week.", "a week empty is not said");
+		v.set_outside(nullptr);
+		(void)v.show_week(QDate(2030, 1, 3));
+	}
 	fzn_test_shot(&v, "agenda_view");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");

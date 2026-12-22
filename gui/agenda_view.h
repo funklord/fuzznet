@@ -33,6 +33,15 @@ class QListWidget;
 class QPushButton;
 struct fzn_gui_rpc;
 
+/* AN OCCURRENCE FROM A CALENDAR OUTSIDE FUZZNET, sec 1933: a phone's own, read by its host from
+ * the platform, held nowhere here and shown read-only. Seconds since 1970; `calendar` the name
+ * the platform gives it. */
+struct fzn_outside_event {
+	qint64 start = 0, end = 0;
+	bool all_day = false;
+	QString title, calendar;
+};
+
 class fzn_agenda_view : public QWidget {
 public:
 	fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
@@ -40,6 +49,10 @@ public:
 
 	/* The host's: a row opened, by its note's id. */
 	void set_open(std::function<void(const QString &id)> open) { m_open = std::move(open); }
+	/* THE HOST'S TOO, sec 1933: a phone's own calendars, asked for each week shown, from and to
+	 * as the node is; shown among fuzznet's by their times, with their calendar's name, and
+	 * neither opened, skipped nor changed here -- they are changed where they are kept. */
+	void set_outside(std::function<QList<fzn_outside_event>(qint64 from, qint64 to)> read) { m_outside = std::move(read); }
 
 	/* The week holding `day`, from its Monday; whether the node answered. */
 	bool show_week(const QDate &day);
@@ -79,6 +92,7 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_open;
+	std::function<QList<fzn_outside_event>(qint64, qint64)> m_outside;
 	QDate m_monday;
 
 	QLabel *m_week;

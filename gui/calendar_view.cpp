@@ -236,6 +236,27 @@ bool fzn_calendar_view::show_day(const QDate &day)
 				if (!m_marked.contains(d))
 					m_marked << d;
 	}
+	/* AND A PHONE'S OWN, sec 1933, put among them by their times. */
+	if (m_outside) {
+		for (const fzn_outside_event &o : m_outside(from, to)) {
+			item it;
+
+			if (o.end < from || o.start >= to)
+				continue;
+			it.start = o.start;
+			it.end = o.end < o.start ? o.start : o.end;
+			it.all_day = o.all_day;
+			it.cancelled = false;
+			it.type = -1;
+			it.title = o.title.isEmpty() ? QStringLiteral("(untitled)") : o.title;
+			it.calendar = o.calendar;
+			m_items << it;
+			for (const QDate &d : days_of(it))
+				if (!m_marked.contains(d))
+					m_marked << d;
+		}
+		std::stable_sort(m_items.begin(), m_items.end(), [](const item &a, const item &b) { return a.start < b.start; });
+	}
 	std::sort(m_marked.begin(), m_marked.end());
 	for (const QDate &d : m_marked) {
 		QTextCharFormat bold;
@@ -275,6 +296,11 @@ void fzn_calendar_view::fill_day()
 		/* AN ADDRESS-BOOK ENTRY's BIRTHDAY, sec 1648: its name says whose. */
 		auto *row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
 		        when, it.type == 5 ? QStringLiteral("%1's birthday").arg(it.title) : it.title));
+		/* FROM A CALENDAR OUTSIDE, sec 1933: named, and kept where it came from. */
+		if (it.type < 0) {
+			row->setText(QStringLiteral("%1  (%2)").arg(row->text(), it.calendar));
+			row->setToolTip(QStringLiteral("From the phone's calendar %1: change it there.").arg(it.calendar));
+		}
 		if (it.cancelled)
 			strike(row);
 		row->setData(Qt::UserRole, it.id);

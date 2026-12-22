@@ -21802,6 +21802,20 @@ SABOTAGES = [
 		"one press lets go the first app listed, chosen or not; clients_view_test -- sec 1928",
 	),
 	(
+		"agenda-outside-unshown",
+		"gui/agenda_view.cpp",
+		"\tif (m_outside)\n\t\tfor (const fzn_outside_event &o : m_outside(from, to))",
+		"\tif (0 && m_outside)\n\t\tfor (const fzn_outside_event &o : m_outside(from, to))",
+		"a phone's own calendars are not shown beside fuzznet's in the agenda; agenda_view_test -- sec 1933",
+	),
+	(
+		"calendar-outside-out-of-order",
+		"gui/calendar_view.cpp",
+		"\t\tstd::stable_sort(m_items.begin(), m_items.end(), [](const item &a, const item &b) { return a.start < b.start; });",
+		"",
+		"a phone's own events are listed after fuzznet's, not by their times; calendar_view_test -- sec 1933",
+	),
+	(
 		"power-counted-for-ever",
 		"node/power.c",
 		"\t\tn += p->rows[i].at_s && p->rows[i].at_s <= now_s && now_s - p->rows[i].at_s < span_s;",

@@ -6,6 +6,8 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 
+#include <algorithm>
+
 #include <QDateTime>
 #include <QFont>
 #include <QHBoxLayout>
@@ -154,8 +156,31 @@ bool fzn_agenda_view::refresh()
 		fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 		return false;
 	}
+	/* FUZZNET'S AND A PHONE'S OWN, sec 1933, in one order by their times: the node's come in
+	 * order, and the outside ones are put among them. */
+	struct shown {
+		qint64 start, end;
+		bool all_day, cancelled;
+		int type;
+		QString title, id, calendar;
+	};
+	QList<shown> all;
 	for (i = 0; i < count; i++) {
 		const fzn_rpc_agenda_row_t &r = found[i];
+		/* AN ADDRESS-BOOK ENTRY's BIRTHDAY, sec 1648: its name says whose. */
+		const QString title = r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)");
+
+		all.append({ (qint64)r.start, (qint64)r.end, r.all_day != 0, r.cancelled != 0, (int)r.type,
+		             r.type == 5 ? QStringLiteral("%1's birthday").arg(title) : title,
+		             QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()), QString() });
+	}
+	if (m_outside)
+		for (const fzn_outside_event &o : m_outside(from, to))
+			if (o.end >= from && o.start < to)
+				all.append({ o.start, o.end < o.start ? o.start : o.end, o.all_day, false, -1,
+				             o.title.isEmpty() ? QStringLiteral("(untitled)") : o.title, QString(), o.calendar });
+	std::stable_sort(all.begin(), all.end(), [](const shown &a, const shown &b) { return a.start < b.start; });
+	for (const shown &r : all) {
 		const QDateTime start = QDateTime::fromSecsSinceEpoch(r.start).toLocalTime();
 		const QDateTime end = QDateTime::fromSecsSinceEpoch(r.end).toLocalTime();
 		/* BEGUN BEFORE THE WEEK, it is shown on its first day here. */
@@ -180,20 +205,21 @@ bool fzn_agenda_view::refresh()
 		else
 			when = QStringLiteral("%1–%2").arg(start.toString(QStringLiteral("HH:mm")),
 			                                        end.toString(QStringLiteral("HH:mm")));
-		/* AN ADDRESS-BOOK ENTRY's BIRTHDAY, sec 1648: its name says whose. */
-		const QString title = r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)");
-		row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
-		        when, r.type == 5 ? QStringLiteral("%1's birthday").arg(title) : title));
+		row = new QListWidgetItem(r.calendar.isEmpty() ? QStringLiteral("%1  %2").arg(when, r.title)
+		                                               : QStringLiteral("%1  %2  (%3)").arg(when, r.title, r.calendar));
 		/* CALLED OFF, sec 1661: still shown, struck through and said, so a
 		 * screen reader hears it too. */
 		if (r.cancelled)
 			strike(row);
-		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
-		row->setData(ROLE_START, (qlonglong)r.start);
-		row->setData(ROLE_TYPE, (int)r.type);
+		/* FROM A CALENDAR OUTSIDE, sec 1933: read here, and kept where it came from. */
+		if (r.type < 0)
+			row->setToolTip(QStringLiteral("From the phone's calendar %1: change it there.").arg(r.calendar));
+		row->setData(Qt::UserRole, r.id);
+		row->setData(ROLE_START, r.start);
+		row->setData(ROLE_TYPE, r.type);
 		m_list->addItem(row);
 	}
-	m_status->setText(total == 0       ? QStringLiteral("Nothing this week.")
+	m_status->setText(total == 0 && all.isEmpty() ? QStringLiteral("Nothing this week.")
 	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
 	                                  : QString());
 	answer.restore();

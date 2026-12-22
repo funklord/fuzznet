@@ -22,6 +22,7 @@
 #ifndef FZN_GUI_CALENDAR_VIEW_H
 #define FZN_GUI_CALENDAR_VIEW_H
 
+#include "agenda_view.h" /* fzn_outside_event */
 #include "notebook_view.h"
 
 #include <QDate>
@@ -45,6 +46,9 @@ public:
 
 	/* The host's: a row opened, by its note's id. */
 	void set_open(std::function<void(const QString &id)> open) { m_open = std::move(open); }
+	/* A PHONE'S OWN CALENDARS, sec 1933, as the agenda takes them: asked for each month shown,
+	 * its days marked and its rows listed with their calendar's name, opened by nobody here. */
+	void set_outside(std::function<QList<fzn_outside_event>(qint64 from, qint64 to)> read) { m_outside = std::move(read); }
 	/* The host's, sec 1682: "New event on this day" pressed, with the day
 	 * chosen -- the host knows which calendar to make it in, and makes it
 	 * there (`fzn_notebook_view::new_event(summary, day)`). The button is
@@ -83,8 +87,8 @@ private:
 		qint64 start, end;
 		bool all_day;
 		bool cancelled;
-		int type;
-		QString id, title;
+		int type; /* -1 for one of a phone's own, sec 1933 */
+		QString id, title, calendar;
 	};
 
 	void fill_day();
@@ -93,6 +97,7 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_open;
+	std::function<QList<fzn_outside_event>(qint64, qint64)> m_outside;
 	std::function<void(const QDate &)> m_new_event;
 	QDate m_first;
 	QList<item> m_items;

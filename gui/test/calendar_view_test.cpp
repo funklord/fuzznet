@@ -166,6 +166,31 @@ int main(int argc, char **argv)
 		      "the Next month button did not turn to February");
 	}
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
+	/* A PHONE'S OWN CALENDARS, sec 1933: the 15th marked for one, listed by its time with its
+	 * calendar's name, among fuzznet's on the 1st, and opened by nobody here. */
+	{
+		v.set_outside([](qint64 from, qint64 to) {
+			(void)from;
+			(void)to;
+			fzn_outside_event yoga, call;
+			yoga.start = 1894698000; /* Tuesday 15 January 2030, 09:00 */
+			yoga.end = 1894701600;
+			yoga.title = QStringLiteral("Yoga");
+			yoga.calendar = QStringLiteral("Personal");
+			call.start = 1893484800; /* the 1st, 08:00 */
+			call.end = 1893484800;
+			call.title = QStringLiteral("Call home");
+			call.calendar = QStringLiteral("Family");
+			return QList<fzn_outside_event>{ yoga, call };
+		});
+		CHECK(v.show_day(QDate(2030, 1, 15)) && v.marked().contains(QDate(2030, 1, 15)) && v.rows() == QStringList({ "09:00–10:00  Yoga  (Personal)" }),
+		      "a phone's own event is not marked, or not listed with its calendar");
+		opened.clear();
+		CHECK(!v.open_row(0) && opened.isEmpty(), "a phone's own event was opened here");
+		CHECK(v.show_day(QDate(2030, 1, 1)) && v.rows() == QStringList({ "12:00–10:00  Conference", "08:00  Call home  (Family)", "09:00  Early" }),
+		      "a phone's own event is not among fuzznet's by its time");
+		v.set_outside(nullptr);
+	}
 	fzn_test_shot(&v, "calendar_view");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
