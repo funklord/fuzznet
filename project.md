@@ -95375,3 +95375,27 @@ the estate and trust work.
 - **The reading is the host's**: fuzzypickles' task 24, its provider beside `FuzznetHere.java`.
 
 **Tests:** `agenda_view_test`, `calendar_view_test`. Sabotage: two entries.
+
+## 1934. Of two live ways, the one measured much faster is taken, 2026-12-22 {#faster-way}
+
+Status:  settled 2026-12-22
+Decides: faster-way
+
+Sec 1861's first step, "compare the paths that work, and move", built for calls (secs 1875,
+1880) and not for anything else: with two live ways to a host, a cable and a VPN through another
+country, the way in use was kept while it answered (sec 1916), however slow. The holder put
+sec 1861 to be built once the estate's changes were done; they are.
+
+- **The way in use is left for another live one only when that one is measured to answer in
+  under half the time, and at least 20 ms less** (`fzn_reach_faster`), each by its leg's expected
+  time to an answer with losses counted (sec 1210's cost), measured within the last half hour.
+  The margin is what keeps two near ways from being changed for each other as their measures
+  move: sec 1916's flapping does not come back.
+- **Only ways already measured are compared.** One never used is not asked to measure it: that
+  is sec 1861's two paths held at once, and its own step, as asking it moves the traffic.
+
+**Measured,** `tool/live_together.py` d: three hosts all asking each other on a second network,
+the first back up, and the second slowed by 150 ms each way: all six asking on it took the
+first within 11 s and kept to it for 45 s.
+
+**Tests:** `reach_test` (faster), `tool/live_together.py` d. Sabotage: two entries.

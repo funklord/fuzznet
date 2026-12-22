@@ -21802,6 +21802,20 @@ SABOTAGES = [
 		"one press lets go the first app listed, chosen or not; clients_view_test -- sec 1928",
 	),
 	(
+		"faster-by-any-margin",
+		"node/reach.c",
+		"\treturn other_ms < in_use_ms / 2u && in_use_ms - other_ms >= FZN_REACH_FASTER_MS;",
+		"\treturn other_ms < in_use_ms;",
+		"two ways a few milliseconds apart are changed for each other as their measures move; reach_test -- sec 1934",
+	),
+	(
+		"faster-way-not-taken",
+		"node/daemon.c",
+		"\t\t    && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {",
+		"\t\t    && 0 && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {",
+		"a way that answers in a tenth of the time is never taken while the slow one answers; live_together d only -- sec 1934",
+	),
+	(
 		"agenda-outside-unshown",
 		"gui/agenda_view.cpp",
 		"\tif (m_outside)\n\t\tfor (const fzn_outside_event &o : m_outside(from, to))",

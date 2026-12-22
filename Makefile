@@ -9441,7 +9441,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 900 python3 tool/live_friend_relay.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 700 python3 tool/live_home.py $(FUZZNETD)
 	@# THREE HOSTS THAT MOVE AT ONCE, found again, sec 1914.
-	@TMPDIR=/dev/shm timeout 600 python3 tool/live_together.py $(FUZZNETD)
+	@TMPDIR=/dev/shm timeout 880 python3 tool/live_together.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 550 python3 tool/live_between.py $(FUZZNETD)
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 370 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

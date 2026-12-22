@@ -12234,6 +12234,22 @@ static long relayed_of(const struct pull_target *pt, uint64_t now);
  * `asked_at` IS WHERE IT IS ASKED NOW, NULL for nowhere, and `failed` whether the last ask there
  * went unanswered, sec 1916: a way that serves is not left for another each time that one is
  * heard, and one that does not is (`fzn_reach_pick`). */
+/* WHAT A WAY ANSWERS IN, sec 1934: its leg's expected time to an answer, losses counted,
+ * measured within the last half hour. 0 for no measure. */
+static int way_ms(const fzn_udp_addr_t *at, uint32_t *ms)
+{
+	struct leg_fact f;
+	size_t i;
+
+	for (i = 0; i < n_leg_meters; i++)
+		if (same_way(&leg_meters[i].at, at) && leg_fact_of(i, mono_ms(), &f) && f.observed && f.answered && f.cost
+		    && f.age < 1800u) {
+			*ms = f.cost > UINT32_MAX ? UINT32_MAX : (uint32_t)f.cost;
+			return 1;
+		}
+	return 0;
+}
+
 static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at, int failed,
                      char seen[FZN_UDP_HOST_MAX], uint16_t *seen_port)
 {
@@ -12255,8 +12271,25 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *as
 	n = asked_at ? fzn_reach_ways(&reach_table, who, wall_clock(), ways, sizeof(ways) / sizeof(ways[0])) : 0u;
 	for (i = 0; i < n && !same_way(&ways[i], asked_at); i++)
 		;
-	return fzn_reach_pick(&reach_table, who, i < n ? &ways[i] : NULL, failed, wall_clock(), &way)
-	       && (way.source == FZN_REACH_HELLO || way.source == FZN_REACH_INTRODUCED)
+	if (!fzn_reach_pick(&reach_table, who, i < n ? &ways[i] : NULL, failed, wall_clock(), &way))
+		return 0;
+	/* A FASTER WAY, sec 1934: the way in use kept while it answers, but for another live one
+	 * measured to answer in under half its time -- a cable beside a VPN through another country. */
+	if (i < n && !failed && same_way(&way.remote, &ways[i])) {
+		fzn_reach_pair_t alt;
+		uint32_t in_ms = 0, alt_ms = 0;
+		char there[FZN_UDP_HOST_MAX];
+		uint16_t there_port = 0;
+
+		if (fzn_reach_pick(&reach_table, who, &ways[i], 1, wall_clock(), &alt) && alt.source == FZN_REACH_HELLO
+		    && !same_way(&alt.remote, &ways[i]) && way_ms(&ways[i], &in_ms) && way_ms(&alt.remote, &alt_ms)
+		    && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {
+			say(FZN_ENTRY_INFO, "node/reach", "%02x%02x%02x%02x answers in %u ms at %s port %u, where it is asked in %u: that way is taken",
+			    who[0], who[1], who[2], who[3], (unsigned)alt_ms, there, (unsigned)there_port, (unsigned)in_ms);
+			way = alt;
+		}
+	}
+	return (way.source == FZN_REACH_HELLO || way.source == FZN_REACH_INTRODUCED)
 	       && fzn_udp_addr_text(&way.remote, seen, seen_port) == FZN_UDP_OK;
 }
 

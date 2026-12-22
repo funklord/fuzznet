@@ -96,6 +96,13 @@ int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uin
 int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at,
                    int failed, uint64_t now, fzn_reach_pair_t *out);
 
+/* WHETHER ANOTHER WAY IS SO MUCH FASTER that it is worth leaving the one in use for, sec 1934:
+ * both measured, `other_ms` under half of `in_use_ms` and at least FZN_REACH_FASTER_MS less. The
+ * margin is what keeps two ways near each other from being changed for each other as their
+ * measures move; a cable and a VPN through another country are not near. */
+#define FZN_REACH_FASTER_MS 20u
+int fzn_reach_faster(uint32_t in_use_ms, uint32_t other_ms);
+
 /* EVERY WAY STILL HELD for `host` at `now`, each remote once, into `out`, at
  * most `cap` of them: how many were written. A hello said at each, sec 1907,
  * finds a host back where it was before its newest way, which is gone. */

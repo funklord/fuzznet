@@ -148,6 +148,11 @@ int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], con
 	return 1;
 }
 
+int fzn_reach_faster(uint32_t in_use_ms, uint32_t other_ms)
+{
+	return other_ms < in_use_ms / 2u && in_use_ms - other_ms >= FZN_REACH_FASTER_MS;
+}
+
 size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
                       fzn_udp_addr_t *out, size_t cap)
 {

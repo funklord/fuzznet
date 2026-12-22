@@ -202,8 +202,19 @@ static void test_onward(void)
 	      "a server anybody reaches was passed what it is sent");
 }
 
+/* A FASTER WAY, sec 1934: left for only by a wide margin, and never back by the same. */
+static void test_faster(void)
+{
+	CHECK(fzn_reach_faster(200u, 2u) && fzn_reach_faster(60u, 29u), "a way far faster is not worth leaving for");
+	CHECK(!fzn_reach_faster(30u, 14u), "two ways a few milliseconds apart are changed for each other");
+	CHECK(!fzn_reach_faster(100u, 60u) && !fzn_reach_faster(2u, 200u) && !fzn_reach_faster(0u, 0u),
+	      "a way not twice as fast, a slower one, or no measure at all, is left for");
+	CHECK(!(fzn_reach_faster(200u, 2u) && fzn_reach_faster(2u, 200u)), "both ways are faster than each other");
+}
+
 int main(void)
 {
+	test_faster();
 	test_onward();
 	test_in_use();
 	test_contact_order();

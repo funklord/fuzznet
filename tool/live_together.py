@@ -11,6 +11,8 @@ it is now. Then all move again for half a minute and back, as a change undone do
     a  all three renumbered at once: each reaches the other two again
     b  all three away for half a minute and back: each reaches the other two again
     c  a second network beside the first, and hellos heard by both: each keeps to one way
+    d  the second network slowed by 150 ms each way: each host asking another on it takes the
+       first, measured faster, and keeps to it (sec 1934)
 
 a and b were failed before sec 1914: the hosts went on asking each other at the old addresses,
 by a hello heard before the move, for minutes. 0 was failed in seven starts of eight before sec
@@ -21,7 +23,7 @@ machine's network is touched, and all of it goes with the script. Where that can
 says so and passes nothing: exit 0, "skipped". TMPDIR=/dev/shm keeps the stores in memory,
 which is what `make livecheck` runs it with.
 
-Every wait ends: 540 s for the whole, less for each. Daemons are ended by the script and die
+Every wait ends: 820 s for the whole, less for each. Daemons are ended by the script and die
 with it.
 """
 
@@ -38,7 +40,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 540.0
+live_trim.DEADLINE = time.monotonic() + 820.0
 WHO = ("h1", "h2", "h3")
 PORT = 48090
 # HOW LONG ALL OF THEM MAY TAKE to find each other after a move: a timed round, and some. Before
@@ -156,6 +158,16 @@ def main(argv):
 			for i, who in enumerate(WHO):
 				does(who, "set setting host net/address 10.%s.%d %d" % (net, i + 1, PORT))
 
+		def slow_legs():
+			"""The legs on the second network, 10.8., each host asks on now."""
+			out = []
+			for who in WHO:
+				for row in ask(socks[who], "list leg 0").split()[4:]:
+					f = row.split(",")
+					if len(f) > 13 and f[0].startswith("10.8.") and f[13] == "1":
+						out.append("%s at %s" % (who, f[0]))
+			return out
+
 		def turned():
 			"""How many times each host has turned to another way so far."""
 			n = {}
@@ -227,6 +239,49 @@ def main(argv):
 				             % (before, after, KEEPS_S))
 			print("livecheck: c: found by the second network in %.1f s, and with both live each kept to one" % took, flush=True)
 			all_found("c: at the end", MEET_S)
+
+			# d: THE SECOND NETWORK SLOWED, sec 1934, as a VPN through another country is: each host
+			# asking another there takes the first, measured faster, and keeps to it.
+			tc = shutil.which("tc") or ("/usr/sbin/tc" if os.path.exists("/usr/sbin/tc") else None)
+			if not tc:
+				print("livecheck: d: skipped: no tc here to slow a network", flush=True)
+			else:
+				# ALL ON THE SECOND first, by the first cut a while: what is then to move.
+				for n in WHO:
+					sh("ip -n %s link set eth0 down" % n)
+				says_where("8.0")
+				all_found("d: by the second network", FOUND_S)
+				end = time.monotonic() + FOUND_S
+				while len(slow_legs()) < len(WHO) and time.monotonic() < end:
+					all_found("d: by the second network", MEET_S)
+					time.sleep(1.0)
+				if not slow_legs():
+					raise failed("d: no host asks another on the second network, so this looks at nothing")
+				for n in WHO:
+					sh("ip -n %s link set eth0 up" % n)
+				says_where("9.1")
+				time.sleep(10.0)
+				on_second = slow_legs()
+				if not on_second:
+					raise failed("d: the hosts left the second network before it was slowed")
+				for n in WHO:
+					sh("%s -n %s qdisc add dev eth1 root netem delay 150ms" % (tc, n))
+				began = time.monotonic()
+				while True:
+					slow = slow_legs()
+					if not slow:
+						break
+					if time.monotonic() - began > FOUND_S:
+						raise failed("d: after %.0f s hosts still ask each other on the slowed network: %s" % (FOUND_S, slow))
+					all_found("d: on the way to the faster one", MEET_S)
+					time.sleep(2.0)
+				took = time.monotonic() - began
+				before = turned()
+				time.sleep(KEEPS_S)
+				if slow_legs() or turned() != before:
+					raise failed("d: the faster way was not kept: %s, %s then %s" % (slow_legs(), before, turned()))
+				print("livecheck: d: the second network slowed, %d asking on it took the first in %.1f s and kept to it"
+				      % (len(on_second), took), flush=True)
 			print("livecheck: three hosts that meet, move at once and have two ways: passed")
 			return 0
 		except (failed, TimeoutError) as e:
