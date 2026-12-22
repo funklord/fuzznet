@@ -137,6 +137,10 @@ def main(argv):
 				until("%s's request never reached HOME" % name, lambda: root in ask(socks["m1"], "list request"))
 				act("a person known to the machines", "m1", "grant request %s %s" % (root, name))
 			print("livecheck: a: the machines an estate of their own, and each person known to it as a contact")
+			# EACH MACHINE SAYS FOR ITSELF, as this measures: not the estate's start of everything allowed
+			# to its own (sec 1935).
+			does("m1", "set rule default none")
+			until("a: M2 never heard each machine says", lambda: ask(socks["m2"], "get rule default") == "ok none", 60.0)
 
 			act("the first machine's door", "m1", "set setting host visit/audience config")
 			act("the first machine's door", "m1", "set login config fuzznet:" + f1)

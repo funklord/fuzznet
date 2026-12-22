@@ -95437,7 +95437,10 @@ connect to it to configure it initially."
 without `remote/admin` turned on there (sec 1888's `remote_by_rules`), and a machine with no
 `visit/audience` opens its door to the estate's logins (`config`). Contacts' hosts and clients
 are given nothing by it: everything allowed is the estate's own, and a client goes by its list
-(sec 1928). A theft is the trusted set's, the halt's and the wait's to answer (secs 1862, 1931).
+(sec 1928). **Nor is a login made for somebody else**, a guest by password or another person by
+their key: only the estate's own person, `fuzznet:` and its first key. *Found by the gate's
+`live_division` and `live_ext`:* as sec 1888 had it, every login the estate made was given
+everything, and as the default that raised a guest let in to look to manage. A theft is the trusted set's, the halt's and the wait's to answer (secs 1862, 1931).
 
 *Rejected:* writing `allow` into every estate already there, which would pin today's start as
 everybody's choice; the most specific rule winning over a ban (sec 1888 rejected it, and an

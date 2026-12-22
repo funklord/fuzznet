@@ -19,8 +19,9 @@
     h  from either end, sec 1888: denying everything is refused while nobody would manage
        everything; as a person does it, they are given everything first, once. M1 then runs M2's verbs by that
        rule, with no remote/admin at M2; a rule of nothing for every machine takes it away. All
-       allowed, M1 runs them with no rule for it, a person taken away by name may not, and funk,
-       of another estate, gets nothing by it
+       allowed, M1 runs them with no rule for it, the person manages and a stranger's login
+       does nothing, a person taken away by name may not, and funk, of another estate, gets
+       nothing by it
     i  groups, sec 1892: denying again, the person kept by a group alone, which lets M1 run
        M2's verbs; M1 in a group of machines given nothing may not, out of it may again; and
        the member that alone keeps the person is not taken out
@@ -261,9 +262,13 @@ def main(argv):
 			rules("m1", "rule-default", "--value", "allow")
 			rules("m1", "rule-remove", "--id", person)
 			until("h: all allowed, M1 may not run M2's verbs", m1_at_m2)
-			rc, why = cli("m2", "rule-why", "--name", "login:nobody")
+			rc, why = cli("m2", "rule-why", "--name", "fuzznet:" + root)
 			if "manage everything here, as the estate allows" not in why:
-				raise failed("h: all allowed, why is said as %r" % why)
+				raise failed("h: all allowed, why the person may is said as %r" % why)
+			# EVERYTHING ALLOWED IS THE ESTATE'S OWN: a login made for somebody else gets nothing by it.
+			rc, why = cli("m2", "rule-why", "--name", "login:nobody")
+			if rc != 2:
+				raise failed("h: all allowed, a stranger's login may: %r" % why)
 			if at("m2", CHANGE):
 				raise failed("h: all allowed, funk of another estate changes M2")
 			rules("m1", "rule-add", "--name", "fuzznet:" + root, "--value", "nothing")

@@ -257,7 +257,10 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 			raise failed("c2c: a rule opened it and B was answered %r" % got)
 		print("livecheck: c2c: a follower's procedure saying none refused a member, until a rule said")
 
-		# c4: THE ESTATE'S RULES, sec 1899.
+		# c4: THE ESTATE'S RULES, sec 1899, each machine saying for itself: under the start of
+		# everything allowed a rule that gives changes nothing for the estate's own (sec 1935).
+		if ask(socks["a"], "set rule default none") != "ok none":
+			raise failed("c4: the estate would not say each machine says")
 		b_key = ask(socks["b"], "get identity").split()[1]
 		rules = []
 

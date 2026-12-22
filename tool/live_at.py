@@ -93,6 +93,11 @@ def main(argv):
 			def at(who, other, line):
 				return said(who, "rrpc line at %s %s" % (key[other], line))
 
+			# EACH MACHINE SAYS FOR ITSELF, as remote/admin is what this asks: not the estate's start
+			# of everything allowed to its own hosts (sec 1935).
+			expect(socks["r"], "r", "set rule default none", "ok none")
+			until("A never heard each machine says", lambda: said("a", "get rule default") == "ok none", 90.0)
+
 			until("R does not reach A", lambda: at("r", "a", "get identity").startswith("ok denied"))
 			print("livecheck: a: A refuses R's line while remote/admin is off")
 

@@ -34806,10 +34806,27 @@ static fzn_rule_level_t rules_give_from(const char *who, const char *what, int a
 	return most;
 }
 
+/* WHETHER `who` IS THIS ESTATE'S OWN PERSON, as a visit by key names them: `fuzznet:` and the
+ * estate's first key. */
+static int own_person(const char *who)
+{
+	char mine[sizeof("fuzznet:") + 2u * FZN_PUBKEY_LEN];
+
+	if (!who || !estate_owner())
+		return 0;
+	memcpy(mine, "fuzznet:", 8u);
+	hex_of(estate_owner(), FZN_PUBKEY_LEN, mine + 8);
+	return strcmp(who, mine) == 0;
+}
+
 static fzn_rule_level_t rules_give(const char *who, const char *what)
 {
 	rules_read();
-	return rules_give_from(who, what, rules_here.allow);
+	/* EVERYTHING ALLOWED IS THE ESTATE'S OWN (sec 1935): its hosts, judged by `member_rules`,
+	 * and its person. A login made for somebody else -- a guest by password, another person by
+	 * their key -- is given what a rule or this machine's own settings name, and no more: as
+	 * the start of every estate that never chose, allowing it more would raise every guest. */
+	return rules_give_from(who, what, who && rules_here.allow > 0 && !own_person(who) ? 0 : rules_here.allow);
 }
 
 /* WHAT THE ESTATE'S RULES SAY of the member host `sender` and `what`, "" for everything: by
@@ -35565,7 +35582,9 @@ static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u])
 	audience[0] = '\0';
 	/* THIS MACHINE'S OWN WORD, or, where it has none, open to `config` while a rule of the
 	 * estate's lets anybody do anything here: a rule is all it takes. */
-	if (!visit_setting("visit/audience", value, &len) && rules_give(NULL, NULL) != FZN_RULE_NOTHING) {
+	/* A RULE THAT NAMES SOMEBODY opens it, and not the start of everything allowed, which is the
+	 * estate's own hosts' and comes in by no door (sec 1935). */
+	if (!visit_setting("visit/audience", value, &len) && (rules_read(), rules_give_from(NULL, NULL, 0)) != FZN_RULE_NOTHING) {
 		memcpy(value, "config", 6u);
 		len = 6u;
 	}
