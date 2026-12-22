@@ -83,13 +83,26 @@ static int set_rules(const fzn_node_roots_t *roots)
 	return roots->trusted.now != NULL;
 }
 
+/* PUT IN CHARGE, and still waiting for its say, sec 1936. */
+static int roots_waits(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return set_rules(roots) && roots->clock_us
+	       && fzn_node_trusted_waiting(&roots->trusted, key, roots->clock_us(), roots->waits_us, NULL);
+}
+
+int fzn_node_roots_waiting(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN], uint64_t *until_us)
+{
+	return roots && key && set_rules(roots) && roots->clock_us
+	       && fzn_node_trusted_waiting(&roots->trusted, key, roots->clock_us(), roots->waits_us, until_us);
+}
+
 int fzn_node_roots_stands(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN])
 {
 	if (!roots || !key)
 		return 0;
 	if (!set_rules(roots))
 		return fzn_root_view_stands(&roots->view, key);
-	return !fzn_root_view_hand_cut(&roots->view, key) && fzn_node_trusted_stands(&roots->trusted, key);
+	return !fzn_root_view_hand_cut(&roots->view, key) && fzn_node_trusted_stands(&roots->trusted, key) && !roots_waits(roots, key);
 }
 
 int fzn_node_roots_member(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN])
@@ -111,6 +124,9 @@ int fzn_node_roots_counts(const fzn_node_roots_t *roots, const uint8_t key[FZN_P
 	/* MARKED LOST HERE: only under that line, whatever the set says of it. */
 	hand = fzn_root_view_hand_cut(&roots->view, key);
 	if (hand && (!roots->acts.stands || !roots->acts.stands(roots->acts.ctx, key, hand, act)))
+		return 0;
+	/* WAITING FOR ITS SAY, its acts are nobody's yet. */
+	if (roots_waits(roots, key))
 		return 0;
 	return fzn_node_trusted_counts(&roots->trusted, key, act, roots->journal ? &roots->acts : NULL);
 }
@@ -134,7 +150,7 @@ int fzn_node_roots_in_doubt(const fzn_node_roots_t *roots)
 
 static int judge_member(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 {
-	return fzn_node_roots_member(ctx, key);
+	return fzn_node_roots_member(ctx, key) && !roots_waits(ctx, key);
 }
 
 static int ops_counts(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t act[FZN_ROOT_ACT_ID_LEN])

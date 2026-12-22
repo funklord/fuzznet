@@ -12,6 +12,8 @@ A is somebody's first device, B their second, and C one that B lets in.
     d  A started again has forgotten none of it and tells nothing twice
     e  halting by count set to one a day: past it, A says it would have halted, and halts nothing
        (sec 1932)
+    f  what gives power waits, sec 1936: a rule B writes gives nothing at A, where A could
+       object, for 30 s, and then what it says
 
 Every wait ends: 300 s for the whole, less for each. Daemons are ended by the script and
 die with it.
@@ -29,7 +31,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 330.0
+live_trim.DEADLINE = time.monotonic() + 400.0
 WHO = ("a", "b", "c")
 
 
@@ -163,6 +165,24 @@ def main(argv):
 			if ask(socks["a"], "get halt").startswith("ok halted"):
 				raise failed("e: halting by count halted: %r" % ask(socks["a"], "get halt"))
 			print("livecheck: e: past the count the estate set, it says it would have halted, and halts nothing")
+
+			# f: A RULE THAT GIVES WAITS ITS 30 s where another in charge could object (sec 1936).
+			does("a", "set rule default none")
+			until("f: B never heard the estate's rules start from each machine",
+			      lambda: does("b", "get rule default") == "ok none", 60.0)
+			if not does("a", "get rule login:fw").startswith("ok nothing"):
+				raise failed("f: fw may do something already: %r" % does("a", "get rule login:fw"))
+			does("b", "add rule manage everything all login:fw")
+			began = time.monotonic()
+			until("f: A never heard of B's rule", lambda: any(r[0] == "rule" and r[3] == b and r[4] == "new" for r in told("a")), 60.0)
+			heard = time.monotonic() - began
+			if not does("a", "get rule login:fw").startswith("ok nothing"):
+				raise failed("f: B's rule gives at A %.1f s on: %r" % (heard, does("a", "get rule login:fw")))
+			until("f: B's rule never gave at A", lambda: does("a", "get rule login:fw").startswith("ok manage"), 75.0)
+			took = time.monotonic() - began
+			if took < 25.0:
+				raise failed("f: B's rule gave at A %.1f s after it was written" % took)
+			print("livecheck: f: a rule that gives waited %.0f s at the device that could object" % took)
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

@@ -9444,7 +9444,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 880 python3 tool/live_together.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 550 python3 tool/live_between.py $(FUZZNETD)
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
-	@timeout 370 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 440 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 590 python3 tool/live_call_path.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY MACHINE'S LOAD, watched from one, sec 1867.
 	@timeout 320 python3 tool/live_load.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

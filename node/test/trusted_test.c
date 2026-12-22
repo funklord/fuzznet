@@ -188,6 +188,8 @@ static struct host *host_new(int genesis)
 	      "fixture: a host");
 	h->roots.logged = logged;
 	h->roots.clock_us = clock_us;
+	/* WHO IS IN CHARGE, and not yet when: test_power_waits asks that (sec 1936). */
+	h->roots.waits_us = FZN_NODE_TRUSTED_NO_WAIT;
 	return h;
 }
 
@@ -244,7 +246,7 @@ static unsigned standing(const struct host *h)
 #define ONE(x) (1u << (x))
 
 /* OTHER KEYS FOR EACH CASE, so that no act of one lies in another's streams. */
-static uint8_t used[16u * KEYS][FZN_PUBKEY_LEN];
+static uint8_t used[32u * KEYS][FZN_PUBKEY_LEN];
 static size_t n_used;
 
 static void new_keys(void)
@@ -657,6 +659,54 @@ static void test_settled_by_sponsor(void)
 	done(h, 3u);
 }
 
+/* WHAT GIVES POWER WAITS, sec 1936: A puts D in charge with B and C there to object, and D has
+ * no say for 30 s, at A's host and at B's; B and C signing it too, E put in by all three waits
+ * for nothing, and nor does one device making a second. */
+static void test_power_waits(void)
+{
+	struct host *h[3];
+	uint8_t act[FZN_ROOT_ACT_ID_LEN];
+	uint64_t until = 0;
+	int i;
+
+	estate(h, 3u);
+	for (i = 0; i < 3; i++)
+		h[i]->roots.waits_us = 0;
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK, "fixture: A lets D in");
+	hears(h[1]);
+	for (i = 0; i < 2; i++)
+		CHECK(standing(h[i]) == (ONE(A) | ONE(B) | ONE(C)) && fzn_node_roots_waiting(&h[i]->roots, who[D].pub, &until)
+		              && until == now_us + FZN_NODE_TRUSTED_WAITS_US && fzn_node_roots_in_charge(&h[i]->roots, who[D].pub),
+		      "at host %d D has a say at once: %x", i, standing(h[i]));
+	CHECK(!fzn_node_roots_waiting(&h[0]->roots, who[A].pub, NULL), "one founded in charge waits");
+	memset(act, 0x5a, sizeof(act));
+	CHECK(!fzn_node_roots_counts(&h[0]->roots, who[D].pub, act) && fzn_node_roots_counts(&h[0]->roots, who[B].pub, act),
+	      "what D does while it waits counts, or B's does not");
+	now_us += FZN_NODE_TRUSTED_WAITS_US - 1u;
+	CHECK(standing(h[0]) == (ONE(A) | ONE(B) | ONE(C)), "D has a say before its time");
+	now_us += 1u;
+	CHECK(standing(h[0]) == (ONE(A) | ONE(B) | ONE(C) | ONE(D)) && standing(h[1]) == standing(h[0])
+	              && !fzn_node_roots_waiting(&h[0]->roots, who[D].pub, NULL),
+	      "D has no say when its time is over: %x", standing(h[0]));
+	CHECK(fzn_node_roots_counts(&h[0]->roots, who[D].pub, act), "what D does past its wait does not count");
+	/* SIGNED BY ALL THAT HAD A SAY: nobody left to object. */
+	CHECK(changes(h[0], A, 0, E) == FZN_NODE_ROOTS_OK, "fixture: A lets E in");
+	hears(h[1]);
+	hears(h[2]);
+	CHECK(changes(h[1], B, 0, E) == FZN_NODE_ROOTS_OK && changes(h[2], C, 0, E) == FZN_NODE_ROOTS_OK, "fixture: B and C sign it too");
+	hears(h[0]);
+	CHECK(fzn_node_roots_waiting(&h[0]->roots, who[E].pub, NULL), "fixture: D did not sign, and is there to object");
+	done(h, 3u);
+	/* ONE DEVICE MAKING A SECOND: the main case, waiting for nothing. */
+	estate(h, 1u);
+	h[0]->roots.waits_us = 0;
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK && standing(h[0]) == ONE(A),
+	      "fixture: A alone");
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && standing(h[0]) == (ONE(A) | ONE(D)) && !fzn_node_roots_waiting(&h[0]->roots, who[D].pub, NULL),
+	      "a second device made by the only one waits: %x", standing(h[0]));
+	done(h, 1u);
+}
+
 /* A PERSON'S BUTTON, sec 1931: C is stolen and A halts everything. Nothing C does counts, nor A
  * alone; A and B together take C out, at the line the halt drew. And pressed by mistake, A takes
  * it back. */
@@ -921,6 +971,7 @@ int main(void)
 	test_settled();
 	test_settled_by_sponsor();
 	test_a_halt();
+	test_power_waits();
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();

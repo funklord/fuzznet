@@ -180,6 +180,9 @@ typedef struct fzn_node_roots {
 	 * NULL, and then nothing is ever settled. */
 	fzn_node_trusted_t trusted;
 	uint64_t (*clock_us)(void);
+	/* HOW LONG ONE PUT IN CHARGE WAITS for its say where another could object, 0 for
+	 * FZN_NODE_TRUSTED_WAITS_US: a test's, shorter (sec 1936). Never without `clock_us`. */
+	uint64_t waits_us;
 	/* A SPARE IN HAND, sec 1870: a key in charge that no device keeps, typed in by the
 	 * person here, which every removal made here is then signed by as well. `spare_sign`
 	 * NULL for none. The caller's, and theirs to take away again. */
@@ -327,6 +330,9 @@ int fzn_node_roots_head(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUB
  * of its does: by the trusted set once the estate has one, else by the root log. The one
  * place these are asked; `ops` answers the same. sec 1868. */
 int fzn_node_roots_stands(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN]);
+/* PUT IN CHARGE BY A CHANGE ANOTHER WITH A SAY COULD STILL OBJECT TO, and waiting for its
+ * say until `*until_us` (NULL: not wanted), sec 1936: it stands for nothing until then. */
+int fzn_node_roots_waiting(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN], uint64_t *until_us);
 int fzn_node_roots_member(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN]);
 int fzn_node_roots_counts(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
                           const uint8_t act[FZN_ROOT_ACT_ID_LEN]);

@@ -34012,6 +34012,9 @@ static void roots_tended(void)
 	/* SETTLED SOONER ON A FAULTS BUILD, for a test that cannot wait a month (sec 1930). */
 	if (running_admin && running_admin->roots)
 		running_admin->roots->trusted.settles_us = 1000000ull * FZN_TUNE("TRUSTED_SETTLES_S", 0u, 3600u);
+	/* AND WAITING SOONER OVER, for a test that cannot spare 30 s a device (sec 1936). */
+	if (running_admin && running_admin->roots)
+		running_admin->roots->waits_us = 1000000ull * FZN_TUNE("POWER_WAITS_S", 30u, 30u);
 	if (running_admin && running_admin->roots && running_admin->id && contact_rng_ops
 	    && fzn_node_roots_tend(running_admin->roots, running_admin->store, running_admin->id->pubkey,
 	                           running_admin->id->sign, contact_rng_ops)) {
@@ -34457,9 +34460,106 @@ static struct {
 	size_t n, cap;
 	uint64_t read_ms;
 	int short_of; /* memory, so some are missing: said once */
-	int allow;    /* the estate's visit/default, sec 1888: 1 allow, 0 deny, -1 not said */
+	int allow;    /* the estate's visit/default, sec 1888: 1 allow, 0 deny, -1 each machine's */
 	char machine[FZN_RULE_MACHINE_LEN + 1u]; /* this one's, "" where it has none */
 } rules_here;
+
+/* WHAT GIVES POWER WAITS, sec 1936: a rule that gives, a member put in a group, the estate set
+ * to allow everything, each counted here 30 s after this host first held it, where somebody
+ * else in charge could object -- told to all at once (sec 1874), and taken out with its setter
+ * if it was not them. What takes away counts at once. What was held when this host started, or
+ * when it came to the estate, is old. Kept by a digest of setter, version, key and value. */
+static struct {
+	struct heard_cell {
+		uint8_t digest[FZN_SHA256_LEN];
+		uint64_t at_ms; /* 0: old, it counts */
+	} *rows;
+	size_t n, cap;
+	uint8_t estate[FZN_PUBKEY_LEN]; /* what was read is this estate's */
+	int ready;                       /* a whole pass read, so what is new is new */
+	uint64_t next_ms;                /* the soonest a waiting one counts, 0 for none */
+} heard_cells;
+
+static uint64_t power_waits_ms(void)
+{
+	return 1000ull * FZN_TUNE("POWER_WAITS_S", 30u, 30u);
+}
+
+/* SOMEBODY IN CHARGE BESIDES `setter`, who could say it was not them. */
+static int another_could_object(const uint8_t setter[FZN_PUBKEY_LEN])
+{
+	const fzn_trusted_set_record_t *now = running_admin && running_admin->roots ? running_admin->roots->trusted.now : NULL;
+	size_t i;
+
+	for (i = 0; now && i < now->member_count; i++) {
+		const uint8_t *m = now->members + i * FZN_PUBKEY_LEN;
+
+		if ((!setter || memcmp(m, setter, FZN_PUBKEY_LEN) != 0) && set_stands(m))
+			return 1;
+	}
+	return 0;
+}
+
+static int gives_yet(const uint8_t *setter, uint64_t version, const uint8_t *key, size_t key_len, const uint8_t *value,
+                     size_t value_len)
+{
+	uint8_t blob[FZN_PUBKEY_LEN + 8u + FZN_SETTING_KEY_MAX + 1u + FZN_SETTING_VALUE_MAX], digest[FZN_SHA256_LEN];
+	const uint64_t now = mono_ms() ? mono_ms() : 1u;
+	size_t n = 0, i;
+	int k;
+
+	if (key_len > FZN_SETTING_KEY_MAX || value_len > FZN_SETTING_VALUE_MAX)
+		return 1;
+	if (setter)
+		memcpy(blob, setter, FZN_PUBKEY_LEN);
+	else
+		memset(blob, 0, FZN_PUBKEY_LEN);
+	n = FZN_PUBKEY_LEN;
+	for (k = 0; k < 8; k++)
+		blob[n++] = (uint8_t)(version >> (8 * k));
+	memcpy(blob + n, key, key_len);
+	n += key_len;
+	blob[n++] = 0;
+	memcpy(blob + n, value, value_len);
+	n += value_len;
+	fzn_sha256(blob, n, digest);
+	for (i = 0; i < heard_cells.n; i++)
+		if (!memcmp(heard_cells.rows[i].digest, digest, sizeof(digest))) {
+			if (heard_cells.rows[i].at_ms && now >= heard_cells.rows[i].at_ms + power_waits_ms())
+				heard_cells.rows[i].at_ms = 0;
+			if (heard_cells.rows[i].at_ms && (!heard_cells.next_ms || heard_cells.rows[i].at_ms + power_waits_ms() < heard_cells.next_ms))
+				heard_cells.next_ms = heard_cells.rows[i].at_ms + power_waits_ms();
+			return heard_cells.rows[i].at_ms == 0;
+		}
+	if (heard_cells.n == heard_cells.cap) {
+		const size_t cap = heard_cells.cap ? 2u * heard_cells.cap : 32u;
+		struct heard_cell *more = realloc(heard_cells.rows, cap * sizeof(*more));
+
+		/* NO MEMORY TO KEEP IT WAITING: it waits for the next look, and so counts never. */
+		if (!more) {
+			say(FZN_ENTRY_ERROR, "node/visit", "no memory to time the estate's %.*s past %zu: it gives nothing here yet",
+			    (int)key_len, (const char *)key, heard_cells.n);
+			return 0;
+		}
+		heard_cells.rows = more;
+		heard_cells.cap = cap;
+	}
+	memcpy(heard_cells.rows[heard_cells.n].digest, digest, sizeof(digest));
+	heard_cells.rows[heard_cells.n].at_ms = heard_cells.ready && another_could_object(setter) ? now : 0u;
+	if (heard_cells.rows[heard_cells.n].at_ms) {
+		say(FZN_ENTRY_NOTE, "node/visit", "the estate's %.*s counts here in %llu s: somebody else in charge could still say it was "
+		                                  "not them",
+		    (int)key_len, (const char *)key, (unsigned long long)(power_waits_ms() / 1000u));
+		if (!heard_cells.next_ms || now + power_waits_ms() < heard_cells.next_ms)
+			heard_cells.next_ms = now + power_waits_ms();
+	}
+	return heard_cells.rows[heard_cells.n++].at_ms == 0;
+}
+
+static int setting_gives_yet(const fzn_setting_t *s)
+{
+	return gives_yet(s->setter, s->version, s->key, s->key_len, s->value, s->value_len);
+}
 
 static void rule_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 {
@@ -34470,6 +34570,9 @@ static void rule_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank
 	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
 	    || memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) != 0 || fzn_rule_read(s->value, s->value_len, &rule)
 	    || !fzn_rule_here(&rule, machine, wall_clock()))
+		return;
+	/* ONE THAT GIVES waits its time; one that takes away does not. */
+	if (!rule.denies && !setting_gives_yet(s))
 		return;
 	if (rules_here.n == rules_here.cap) {
 		const size_t cap = rules_here.cap ? 2u * rules_here.cap : 8u;
@@ -34510,7 +34613,7 @@ static void member_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ra
 	(void)rank;
 	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
 	    || memcmp(s->key, FZN_RULE_MEMBER_KEY_PREFIX, sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u) != 0
-	    || fzn_rule_member_read(s->value, s->value_len, m.group, m.who))
+	    || fzn_rule_member_read(s->value, s->value_len, m.group, m.who) || !setting_gives_yet(s))
 		return;
 	if (members_here.n == members_here.cap) {
 		const size_t cap = members_here.cap ? 2u * members_here.cap : 16u;
@@ -34635,15 +34738,38 @@ static void rules_read(void)
 
 	if (rules_here.read_ms && now < rules_here.read_ms + 1000u)
 		return;
+	/* A NEW ESTATE: what it holds is old to this host. */
+	if (node_settings.estate && memcmp(heard_cells.estate, node_settings.estate, FZN_PUBKEY_LEN) != 0) {
+		memcpy(heard_cells.estate, node_settings.estate, FZN_PUBKEY_LEN);
+		heard_cells.n = 0;
+		heard_cells.ready = 0;
+	}
+	heard_cells.next_ms = 0;
 	placed = routing_self && machine_of(routing_self, (uint8_t *)machine);
 	machine[MACHINE_LEN] = '\0';
 	(void)snprintf(rules_here.machine, sizeof(rules_here.machine), "%s", placed ? machine : "");
 	rules_here.n = 0;
 	rules_here.read_ms = now ? now : 1u;
-	rules_here.allow = rules_default();
+	{
+		/* EVERYTHING ALLOWED, newly said by somebody, waits as a rule that gives does. */
+		const int allow = rules_default();
+		uint8_t setter[FZN_PUBKEY_LEN];
+		uint64_t version = 0;
+
+		if (allow > 0 && rules_here.read_ms != now && heard_cells.ready && rules_here.allow <= 0
+		    && fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
+		                                     (const uint8_t *)FZN_RULE_DEFAULT_KEY, sizeof(FZN_RULE_DEFAULT_KEY) - 1u, &version,
+		                                     setter)
+		    && !gives_yet(setter, version, (const uint8_t *)FZN_RULE_DEFAULT_KEY, sizeof(FZN_RULE_DEFAULT_KEY) - 1u,
+		                  (const uint8_t *)"allow", 5u))
+			;
+		else
+			rules_here.allow = allow;
+	}
 	(void)fzn_node_settings_each(&node_settings, rule_kept, placed ? machine : NULL);
 	members_here.n = 0;
 	(void)fzn_node_settings_each(&node_settings, member_kept, NULL);
+	heard_cells.ready = node_settings.estate != NULL;
 }
 
 /* THE MOST the estate's rules give `who` here of `what`, "" for everything; with `who`

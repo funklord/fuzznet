@@ -258,6 +258,8 @@ def main(argv):
 			      lambda: was_c in ask(socks["b"], "list vote") and was_c not in ask(socks["b"], "list root"))
 			# ON THE PORT OF THE ONE REMOVED, and answered by its own name there.
 			said("b", "x/soon-again", "1", "c", SOON)
+			# IN CHARGE AFTER ITS WAIT: A, gone but still in the set, could object (sec 1936).
+			until("e: C was never in charge, with the same standing as B", lambda: c in ask(socks["c"], "list root"), 90.0)
 			said("c", "x/soon-back", "1", "b", SOON)
 			if not ask(socks["b"], "add invite here as no/name").startswith("malformed NAME"):
 				raise failed("e: a program's name out of shape was taken")

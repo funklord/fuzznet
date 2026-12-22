@@ -34,6 +34,13 @@
  * say nothing. */
 #define FZN_NODE_TRUSTED_SETTLES_US (30ull * 24u * 3600u * 1000000u)
 
+/* HOW LONG A DEVICE PUT IN CHARGE WAITS for its say, where somebody with a say who did not
+ * sign could still object: sec 1862's step 4, the holder's "not everything can be rolled
+ * back, keep it for now" (2026-12-22, sec 1936). */
+#define FZN_NODE_TRUSTED_WAITS_US (30ull * 1000000u)
+/* NO WAIT AT ALL, for a judge asked who is in charge and not when. */
+#define FZN_NODE_TRUSTED_NO_WAIT UINT64_MAX
+
 typedef struct fzn_node_trusted_row {
 	uint8_t *bytes;
 	size_t len;
@@ -75,6 +82,14 @@ struct fzn_root_hand;
 int fzn_node_trusted_judge(fzn_node_trusted_t *t, const struct fzn_root_hand *lost, size_t lost_count, const fzn_act_log_ops_t *acts,
                            const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash);
 
+/* WHETHER `key` IS IN CHARGE ONLY BY A RECORD FIRST HELD HERE under `waits_us` ago (0 for
+ * FZN_NODE_TRUSTED_WAITS_US), where the set before it had somebody with a say who did not
+ * sign it, and so could object: 1 with the moment it ends in `until_us` (NULL: not wanted).
+ * `waits_us` FZN_NODE_TRUSTED_NO_WAIT: never.
+ * A founding waits for nothing, nor a change all its members signed: one device making a
+ * second, or two of two. */
+int fzn_node_trusted_waiting(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], uint64_t now_us, uint64_t waits_us,
+                             uint64_t *until_us);
 /* A MEMBER NOW, and no fight leaves it without a say. */
 int fzn_node_trusted_stands(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN]);
 /* A MEMBER NOW OR EVER, as the records in force have it. */

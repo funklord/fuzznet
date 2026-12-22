@@ -93583,7 +93583,7 @@ for a program's notice bar.
 notice on a phone that is asleep, which is its program's.
 
 **The 30 s before such an act takes effect (sec 1862), weighed 2026-12-20 and put to the
-holder:** not worth building, by the main case. What it was to buy is bought: a device taken out
+holder** -- *who kept it, 2026-12-22, and it is built: sec 1936* -- as not worth building, by the main case. What it was to buy is bought: a device taken out
 takes with it all it let in, put in charge or ruled, however long ago (sec 1868), so 30 s more
 to press a button changes nothing that pressing it later does not. What cannot be undone is
 what was read meanwhile, and a device let in with no say waits for nothing by sec 1862's own
@@ -95445,3 +95445,41 @@ exception says itself); a per-host setting for the start, which another host cou
 before anybody had connected.
 
 **Tests:** `rule_test`, `rules_view_test`, `rpc_test`, `tool/live_rules.py`.
+
+## 1936. What gives power waits 30 s where somebody else in charge could object, 2026-12-22 {#power-waits}
+
+Status:  settled 2026-12-22
+Decides: power-waits
+
+Sec 1862's step 4, put to the holder as not worth building (sec 1874). The holder: "The 30s wait
+is a difficult thing to bring back if it turns out we need it. Not everything can be rolled back,
+keep it for now." What a device taken out takes with it is its acts; what it read, or what a
+program did on its word meanwhile, is not taken back.
+
+- **Put in charge:** a device is in charge by the trusted set only 30 s after the record that put
+  it there was first held on this host (`fzn_node_trusted_waiting`, the row's `heard_us`, which is
+  kept on disk, so a restart does not cut the wait short). Meanwhile it stands for nothing: not
+  in charge, its acts not counted, and a record it signs refused on arrival as anybody's who
+  never was (sec 700).
+- **The estate's rules:** a rule that gives, a member put in a group, and the estate set to
+  everything allowed each count on a host 30 s after it first held them. What takes away counts at
+  once, and so does an exception's ending. Timed in memory by a digest of setter, version, key and
+  value: what a host held when it started, or when it came to the estate, is old to it.
+- **Only where somebody could object:** another in charge besides whoever did it, who did not
+  sign it. One device making a second, the main case, waits for nothing, nor a change all of
+  those in charge signed; sec 1862's table holds.
+- **Told** as every such act is, at once (sec 1874): it is the telling that the 30 s are for.
+  `list root` names a device waiting only once it is in charge.
+
+**Not yet:** letting a host in as a device of one's own, which gives it a member's rank and so
+writes settings, does not wait; nor a grant at one machine, nor publishing software, which there
+is none of yet. A rule held under 30 s when its host starts again is counted at once: what is
+timed in memory starts again old. A contact judging somebody's set waits for nothing, as it keeps
+no clock for it.
+
+*Rejected:* a time the act states, which whoever holds a stolen key would state as an hour ago;
+waiting for every act, which the main case would meet each time it lets a laptop in.
+
+`FZN_TUNE_POWER_WAITS_S` shortens it on a faults build, 1 to 30.
+
+**Tests:** `trusted_test` (power waits), `tool/live_power.py` f. Sabotage: four entries.

@@ -213,6 +213,49 @@ int fzn_node_trusted_stands(const fzn_node_trusted_t *t, const uint8_t key[FZN_P
 	       && !(t->in_doubt && fzn_trusted_set_suspended(t->records, t->count, t->now, key, &out));
 }
 
+/* WHETHER `key` SIGNED `r`. */
+static int signed_it(const fzn_trusted_set_record_t *r, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < r->signature_count; i++)
+		if (memcmp(r->signatures + i * FZN_TRUSTED_SIGNATURE_LEN, key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+int fzn_node_trusted_waiting(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], uint64_t now_us, uint64_t waits_us,
+                             uint64_t *until_us)
+{
+	const fzn_trusted_set_record_t *r, *before;
+	uint64_t heard;
+	size_t i;
+
+	if (!t || !t->now || !key || waits_us == FZN_NODE_TRUSTED_NO_WAIT || !fzn_trusted_set_member(t->now, key))
+		return 0;
+	/* THE RECORD THAT PUT IT IN: the first of the line it has been in since. */
+	for (r = t->now; (before = fzn_trusted_set_before(t->records, t->count, r)) && fzn_trusted_set_member(before, key); r = before)
+		;
+	if (r->founding || !before)
+		return 0;
+	heard = t->rows[r - t->records].heard_us;
+	if (!waits_us)
+		waits_us = FZN_NODE_TRUSTED_WAITS_US;
+	if (!heard || now_us >= heard + waits_us || heard + waits_us < heard)
+		return 0;
+	/* SOMEBODY THERE TO OBJECT: in the set before, and no signer of this one. */
+	for (i = 0; i < before->member_count; i++) {
+		const uint8_t *m = before->members + i * FZN_PUBKEY_LEN;
+
+		if (memcmp(m, key, FZN_PUBKEY_LEN) != 0 && !signed_it(r, m)) {
+			if (until_us)
+				*until_us = heard + waits_us;
+			return 1;
+		}
+	}
+	return 0;
+}
+
 int fzn_node_trusted_member(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN])
 {
 	const fzn_trusted_set_record_t *r;
