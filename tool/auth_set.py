@@ -83,14 +83,16 @@ def line_of(changes, i):
 	return out
 
 
-def halts_below(members, k, changes, at):
-	"""The records at or after `at` that a halt follows, of the set as it is and signed by its k."""
+def halts_below(members, k, changes, at, fallback=()):
+	"""The records at or after `at` that a halt follows, of the set as it is and signed by its k,
+	and not by its fallbacks alone."""
 	out = set()
 	for c in changes:
 		if not c.halt or at not in line_of(changes, c.parent):
 			continue
-		base, need = (frozenset(members), k) if c.parent < 0 else (changes[c.parent].members, changes[c.parent].k)
-		if c.members == base and c.k == need and len(c.signers & base) >= need:
+		base, need, fb = ((frozenset(members), k, frozenset(fallback) & frozenset(members)) if c.parent < 0
+		                  else (changes[c.parent].members, changes[c.parent].k, changes[c.parent].fallback))
+		if c.members == base and c.k == need and len(c.signers & base) >= need and not (c.signers & base) <= fb:
 			out.add(c.parent)
 	return out
 
@@ -113,7 +115,7 @@ def judge(members, k, changes, fallback=()):
 		# A HALT, of the set as it is: silence but for a lift. One further on freezes the line to it.
 		halts = [x for x in able if x[1].halt and x[1].members == now and x[1].k == need]
 		able = [x for x in able if not x[1].halt]
-		frozen = halts_below(members, k, changes, at) - {at}
+		frozen = halts_below(members, k, changes, at, fallback) - {at}
 		lift = lambda x: x[2] >= max(need, 2) or (halts and x[1].members == now and x[1].k == need
 		                                         and frozenset().union(*(h[1].signers for h in halts)) <= x[1].signers)
 		if halts:
@@ -291,37 +293,46 @@ def fallbacks():
 # ---- cases for the C ---------------------------------------------------------------------
 
 def cases(count=3000, seed=1863):
-	"""FOUNDED MEMBERS K | PARENT MEMBERS K SIGNERS ROUND HALT ... > AT DOUBT, sets as bit
-	masks. Where two go by their id alone the C's ids are hashes, so such a case is left out.
-	One record in five is a halt, of the set it follows as that set is."""
+	"""MEMBERS K FALLBACKS | PARENT MEMBERS K SIGNERS ROUND HALT FALLBACKS AGED ... > AT DOUBT, sets
+	as bit masks. Where two go by their id alone the C's ids are hashes, so such a case is left
+	out. One record in five is a halt, of the set it follows as that set is. One case in three has
+	fallbacks (sec 1939), and then a record is a week old or not by the toss of a coin."""
 	rng = random.Random(seed)
 	mask = lambda s: sum(1 << x for x in s)
 	made = 0
 	while made < count:
 		n = rng.randint(1, 4)
 		members, k = tuple(range(n)), rng.choice((1, n // 2 + 1))
+		with_fb = rng.random() < 0.34
+		pick_fb = lambda among: frozenset(x for x in among if with_fb and rng.random() < 0.4)
+		founded_fb = pick_fb(members)
 		changes = []
 		for i in range(rng.randint(1, 4)):
 			parent = rng.randint(-1, i - 1)
 			base = state(members, changes, parent)
 			base_k = k if parent < 0 else changes[parent].k
+			base_fb = founded_fb if parent < 0 else changes[parent].fallback
+			aged = not with_fb or rng.random() < 0.5
 			signers = tuple(x for x in range(KEYS) if rng.random() < (0.6 if x in base else 0.1)) or (rng.randrange(KEYS),)
 			if rng.random() < 0.2:
-				changes.append(Change(parent, base, base_k, signers, rng.randint(0, 1), i, True))
+				changes.append(Change(parent, base, base_k, signers, rng.randint(0, 1), i, True, base_fb, aged))
 				continue
 			after = tuple(x for x in range(KEYS) if rng.random() < (0.8 if x in base else 0.3)) or (0,)
-			changes.append(Change(parent, after, rng.choice((1, len(after) // 2 + 1)), signers, rng.randint(0, 1), i))
-		one = judge(members, k, changes)
+			changes.append(Change(parent, after, rng.choice((1, len(after) // 2 + 1)), signers, rng.randint(0, 1), i, False,
+			                      pick_fb(after), aged))
+		one = judge(members, k, changes, founded_fb)
 		for c in changes:
 			c.order = -c.order
-		if judge(members, k, changes) != one:
+		if judge(members, k, changes, founded_fb) != one:
 			continue
-		# THE SAME RECORD TWICE is one record in the C.
-		if len({(c.parent, c.members, c.k, c.round, c.halt) for c in changes}) != len(changes):
+		# THE SAME RECORD TWICE is one record in the C, whether it is a week old or not.
+		if len({(c.parent, c.members, c.k, c.round, c.halt, c.fallback) for c in changes}) != len(changes):
 			continue
 		made += 1
-		yield "%d %d | %s > %d %d" % (mask(members), k, " ".join("%d %d %d %d %d %d" % (c.parent, mask(c.members), c.k, mask(c.signers), c.round,
-		                                                                          int(c.halt)) for c in changes), one[0], one[1])
+		yield "%d %d %d | %s > %d %d" % (mask(members), k, mask(founded_fb),
+		                                 " ".join("%d %d %d %d %d %d %d %d" % (c.parent, mask(c.members), c.k, mask(c.signers), c.round,
+		                                                                       int(c.halt), mask(c.fallback), int(c.aged))
+		                                          for c in changes), one[0], one[1])
 
 
 # ---- tables, pinned --------------------------------------------------------------------------

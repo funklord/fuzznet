@@ -348,6 +348,8 @@ static void settle(fzn_node_roots_t *roots)
 	(void)fzn_root_view_init_with(&roots->view, &roots->set,
 	                              roots->journal ? &roots->acts : NULL, roots->view_flags,
 	                              roots->view_capacity);
+	/* A WEEK, for what fallbacks alone sign (sec 1939), by this host's clock. */
+	roots->trusted.clock_us = roots->clock_us;
 	if (!fzn_node_trusted_judge(&roots->trusted, roots->hands, roots->hands_used,
 	                            roots->journal ? &roots->acts : NULL, roots->sign, roots->hash))
 		ROOTS_LOG(roots, "node/roots", FLOG_ERR,
@@ -1520,6 +1522,36 @@ static fzn_node_roots_err_t halt_out(fzn_node_roots_t *roots, const fzn_persist_
 	}
 }
 
+fzn_node_roots_err_t fzn_node_roots_fallback(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t subject[FZN_PUBKEY_LEN],
+                                             const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign)
+{
+	uint8_t record[FZN_NODE_TRUSTED_MAX];
+	const fzn_sign_ops_t *sign = NULL;
+	const uint8_t *by = NULL;
+	size_t len = 0;
+
+	if (!roots || !store || !subject || !roots->trusted.now)
+		return FZN_NODE_ROOTS_MALFORMED;
+	if (!trusted_signer(roots, identity, identity_sign, 0, &by, &sign)) {
+		ROOTS_LOG(roots, "node/roots", FLOG_INFO, "key " KEY_FMT " not put in as a fallback: no key of this host has a say", KEY_ARG(subject));
+		return FZN_NODE_ROOTS_NOT_ROOT;
+	}
+	switch (fzn_node_trusted_make_fallback(&roots->trusted, subject, by, sign, roots->hash, record, &len)) {
+	case FZN_NODE_TRUSTED_MADE:
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE, "key " KEY_FMT " to be a fallback in charge, signed by " KEY_FMT,
+		          KEY_ARG(subject), KEY_ARG(by));
+		return trusted_out(roots, store, by, sign, record, len);
+	case FZN_NODE_TRUSTED_ALREADY:
+		return FZN_NODE_ROOTS_OK;
+	case FZN_NODE_TRUSTED_NOT_ONE:
+		return FZN_NODE_ROOTS_NOT_ROOT;
+	case FZN_NODE_TRUSTED_WAS_ONE:
+		return FZN_NODE_ROOTS_WAS_ONE;
+	default:
+		return FZN_NODE_ROOTS_REFUSED;
+	}
+}
+
 fzn_node_roots_err_t fzn_node_roots_trusted_k(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, uint8_t k,
                                               const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign)
 {
@@ -1632,6 +1664,16 @@ size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *sto
 		ROOTS_LOG(roots, "node/roots", FLOG_NOTE, "key " KEY_FMT " was %s here and the trusted set does not have it: asked again",
 		          KEY_ARG(c.subject), out ? "taken out" : "put in charge");
 		n += (size_t)(trusted_change(roots, store, identity, identity_sign, out, c.subject, out ? c.cut : NULL) == FZN_NODE_ROOTS_OK);
+	}
+	/* WHAT FALLBACKS ALONE SIGNED, judged again as its week passes (sec 1939). */
+	if (fzn_node_trusted_slow_pending(&roots->trusted)) {
+		const fzn_trusted_set_record_t *was = roots->trusted.now;
+
+		settle(roots);
+		if (roots->trusted.now != was)
+			ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+			          "what a fallback alone signed has stood a week unanswered, and %zu key(s) are in charge now",
+			          roots->trusted.now ? roots->trusted.now->member_count : (size_t)0);
 	}
 	/* AND WHAT IT ASKED SINCE THE ROOT LOG WAS RETIRED, in the same way (sec 1937). */
 	for (i = 0; !roots->trusted.in_doubt && i < roots->asked_used; i++) {

@@ -47,3 +47,23 @@ struct fzn_trusted_set {
 	u8  signature_count;
 	fzn_trusted_signature signatures[signature_count] [ascending = (key)];
 }
+
+// THE SECOND VERSION, sec 1939: as the first, and after the members gone the members that are
+// FALLBACKS, a machine's own keys in an estate's set, whose changes alone are slow. Written only
+// where there is one, so every record of before reads as it did; read beside the first.
+// What the schema cannot say: that each fallback is a member.
+struct fzn_trusted_set2 {
+	u8  version [must_eq = 2];
+	u8  object [min = 153, max = 155];
+	u8  follows[32];
+	u8  round;
+	u8  k [min = 1];
+	u8  member_count [min = 1];
+	fzn_trusted_key members[member_count] [ascending = (key)];
+	u8  gone_count;
+	fzn_trusted_gone gone[gone_count] [ascending = (key)];
+	u8  fallback_count [min = 1];
+	fzn_trusted_key fallbacks[fallback_count] [ascending = (key)];
+	u8  signature_count;
+	fzn_trusted_signature signatures[signature_count] [ascending = (key)];
+}

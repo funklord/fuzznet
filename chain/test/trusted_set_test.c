@@ -45,10 +45,12 @@ typedef struct made {
 	fzn_trusted_set_record_t r;
 } made_t;
 
-/* A RECORD after `after` (NULL: a founding), its members and signers as bits. */
-static void make_halt(made_t *m, const made_t *after, unsigned members, unsigned k, unsigned signers, unsigned round, int halt)
+/* A RECORD after `after` (NULL: a founding), its members, signers and fallbacks as bits, and
+ * whether it is a week old (sec 1939). */
+static void make_as(made_t *m, const made_t *after, unsigned members, unsigned k, unsigned signers, unsigned round, int halt,
+                    unsigned fallbacks, int aged)
 {
-	uint8_t list[KEYS][FZN_PUBKEY_LEN];
+	uint8_t list[KEYS][FZN_PUBKEY_LEN], fb[KEYS][FZN_PUBKEY_LEN];
 	fzn_trusted_set_draft_t d;
 	int i;
 
@@ -64,12 +66,23 @@ static void make_halt(made_t *m, const made_t *after, unsigned members, unsigned
 	for (i = KEYS - 1; i >= 0; i--)
 		if (members & (1u << i))
 			memcpy(list[d.member_count++], who[i].pub, FZN_PUBKEY_LEN);
+	d.fallbacks = fb;
+	for (i = KEYS - 1; i >= 0; i--)
+		if (fallbacks & members & (1u << i))
+			memcpy(fb[d.fallback_count++], who[i].pub, FZN_PUBKEY_LEN);
 	CHECK(fzn_trusted_set_write(&d, m->bytes, sizeof(m->bytes), &m->len) == FZN_TRUSTED_SET_OK, "a record could not be written");
 	for (i = 0; i < KEYS; i++)
 		if (signers & (1u << i))
 			CHECK(fzn_trusted_set_sign(m->bytes, sizeof(m->bytes), &m->len, who[i].pub, &who[i].sign) == FZN_TRUSTED_SET_OK,
 			      "a record could not be signed");
 	CHECK(fzn_trusted_set_open(m->bytes, m->len, &who[0].sign, &hash, &m->r) == FZN_TRUSTED_SET_OK, "a record of its own making does not open");
+	CHECK(m->r.fallback_count == 0u || m->bytes[0] == 2u, "a record with fallbacks is of the first version");
+	m->r.aged = aged;
+}
+
+static void make_halt(made_t *m, const made_t *after, unsigned members, unsigned k, unsigned signers, unsigned round, int halt)
+{
+	make_as(m, after, members, k, signers, round, halt, 0u, 1);
 }
 
 static void make(made_t *m, const made_t *after, unsigned members, unsigned k, unsigned signers, unsigned round)
@@ -101,15 +114,17 @@ static int judged(const made_t *m, size_t n, int *doubt)
 static size_t against_the_model(void)
 {
 	static made_t m[RECORDS];
-	unsigned members, k, after, after_k, signers, round, halt;
+	unsigned members, k, after, after_k, signers, round, halt, fb, after_fb, aged;
 	int parent, want, want_doubt, doubt, got;
 	size_t n, cases = 0, apart = 0;
 	char sep[2];
 
-	while (scanf("%u %u |", &members, &k) == 2) {
-		make(&m[0], NULL, members, k, members, 0);
-		for (n = 1; n < RECORDS && scanf("%d %u %u %u %u %u", &parent, &after, &after_k, &signers, &round, &halt) == 6; n++)
-			make_halt(&m[n], &m[parent + 1], after, after_k, signers, round, halt != 0u);
+	while (scanf("%u %u %u |", &members, &k, &fb) == 3) {
+		make_as(&m[0], NULL, members, k, members, 0, 0, fb, 1);
+		for (n = 1; n < RECORDS
+		            && scanf("%d %u %u %u %u %u %u %u", &parent, &after, &after_k, &signers, &round, &halt, &after_fb, &aged) == 8;
+		     n++)
+			make_as(&m[n], &m[parent + 1], after, after_k, signers, round, halt != 0u, after_fb, aged != 0u);
 		if (scanf(" %1[>] %d %d", sep, &want, &want_doubt) != 3)
 			break;
 		got = judged(m, n, &doubt) - 1;

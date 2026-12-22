@@ -374,6 +374,11 @@ fzn_node_roots_err_t fzn_node_roots_learn_trusted(fzn_node_roots_t *roots, const
  * has a say anywhere the halt reaches; it ends by a change signed by more than one device can
  * give -- a second device or the spare beside this one -- or `fzn_node_roots_unhalt` by who
  * pressed it. OK where it was pressed here already. */
+/* `subject` PUT IN CHARGE AS A FALLBACK, sec 1939: a machine's own key in an estate's set, whose
+ * changes by itself count only after a week unanswered. As `fzn_node_roots_change` adds. */
+fzn_node_roots_err_t fzn_node_roots_fallback(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t subject[FZN_PUBKEY_LEN],
+                                             const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign);
+
 /* THE TRUSTED SET'S k MADE `k`, sec 1937: how many of those in charge a change takes,
  * signed by this host's key in charge, or beside one asking it already. MALFORMED for none
  * or more than are in charge, NOT_ROOT for a host with no say. Raised, a stolen device alone

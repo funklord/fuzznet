@@ -1797,6 +1797,9 @@ int fzn_rpc_secret_stop(fzn_rpc_t *c);
  * `trusted_k_set` asks for `k`, signed by this device: it holds once as many have signed as k
  * was, `*now` k as it stands after. */
 int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered);
+/* A MACHINE'S OWN KEY PUT IN CHARGE AS A FALLBACK (fuzznet sec 1939), `host` its 64 hex: what it
+ * alone signs counts a week later, and never where somebody else in charge answered it. */
+int fzn_rpc_fallback_add(fzn_rpc_t *c, const char *host);
 int fzn_rpc_trusted_k_set(fzn_rpc_t *c, unsigned k, unsigned *now);
 
 /* AN APP THAT USES THIS HOST AND HOLDS NOTHING, a client (fuzznet sec 1928): `client_add`

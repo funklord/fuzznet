@@ -1032,6 +1032,11 @@ static size_t list_roots(fzn_node_admin_t *admin, char *reply, size_t cap)
 			memcpy(detail + at, ",acting", 7u);
 			at += 7u;
 		}
+		/* A MACHINE'S OWN KEY, whose changes alone wait a week (sec 1939). */
+		if (admin->roots->trusted.now && fzn_trusted_set_fallback(admin->roots->trusted.now, keys[i]) && at + 9u <= limit) {
+			memcpy(detail + at, ",fallback", 9u);
+			at += 9u;
+		}
 	}
 	return answer(reply, cap, FZN_REPLY_OK, detail, at);
 }

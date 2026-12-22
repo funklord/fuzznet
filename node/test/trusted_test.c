@@ -702,6 +702,42 @@ static void test_k_raised(void)
 	done(h, 2u);
 }
 
+/* A MACHINE'S OWN KEY AS A FALLBACK, sec 1939: A alone in charge puts D in as one. D taking A out
+ * goes only a week on, unanswered; A answering within the week keeps the set; and a set with no
+ * fallback is written as it always was. */
+static void test_fallback(void)
+{
+	struct host *h[2];
+
+	estate(h, 2u);
+	CHECK(h[0]->roots.trusted.rows[0].bytes[0] == 1u, "a set with no fallback is not of the first version");
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK && standing(h[0]) == ONE(A),
+	      "fixture: A alone");
+	CHECK(fzn_node_roots_fallback(&h[0]->roots, &h[0]->store.ops, who[D].pub, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && standing(h[0]) == (ONE(A) | ONE(D)) && fzn_trusted_set_fallback(h[0]->roots.trusted.now, who[D].pub)
+	              && !fzn_trusted_set_fallback(h[0]->roots.trusted.now, who[A].pub),
+	      "D was not put in as a fallback");
+	hears(h[1]);
+	CHECK(fzn_trusted_set_fallback(h[1]->roots.trusted.now, who[D].pub), "another host does not have D as a fallback");
+	/* D, IN OTHER HANDS, takes A out: nothing, for a week. */
+	CHECK(changes(h[1], D, 1, A) == FZN_NODE_ROOTS_OK && standing(h[1]) == (ONE(A) | ONE(D)),
+	      "what a fallback alone signs went at once: %x", standing(h[1]));
+	now_us += FZN_NODE_TRUSTED_FALLBACK_US - 1000000u;
+	(void)tends(h[1], B);
+	CHECK(standing(h[1]) == (ONE(A) | ONE(D)), "a fallback's change went before its week: %x", standing(h[1]));
+	now_us += 2000000u;
+	(void)tends(h[1], B);
+	CHECK(standing(h[1]) == ONE(D), "a fallback's change unanswered for a week did not go: %x", standing(h[1]));
+	/* AT A's OWN HOST, A answers within the week: D's change never goes. */
+	now_us -= FZN_NODE_TRUSTED_FALLBACK_US + 1000000u;
+	hears(h[0]);
+	CHECK(changes(h[0], A, 0, E) == FZN_NODE_ROOTS_OK && standing(h[0]) == (ONE(A) | ONE(D) | ONE(E)), "A's answer did not go");
+	now_us += FZN_NODE_TRUSTED_FALLBACK_US + 2000000u;
+	(void)tends(h[0], A);
+	CHECK(standing(h[0]) == (ONE(A) | ONE(D) | ONE(E)), "a fallback answered within its week went all the same: %x", standing(h[0]));
+	done(h, 2u);
+}
+
 /* A HOST LET IN BY A SECOND DEVICE IN CHARGE, before the set reaches it (sec 1937): its sponsor
  * counts in charge on its own word, and nobody else; once the set is here, the set decides. */
 static void test_sponsor_pinned(void)
@@ -1040,6 +1076,7 @@ int main(void)
 	test_power_waits();
 	test_k_raised();
 	test_sponsor_pinned();
+	test_fallback();
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();

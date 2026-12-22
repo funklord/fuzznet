@@ -39,6 +39,31 @@ struct fzn_trusted_set size=71..48999 mutate=Shifting address=Unstable atomic=No
   fzn_trusted_set.signatures[].key       offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
   fzn_trusted_set.signatures[].signature offset=FrameStatic(0x20) size=Fixed(64) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
 
+struct fzn_trusted_set2 size=104..57160 mutate=Shifting address=Unstable atomic=NonAtomic
+  fzn_trusted_set2.version               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_trusted_set2.object                offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_trusted_set2.follows               offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_trusted_set2.round                 offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_trusted_set2.k                     offset=AbsoluteStatic(0x23) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_trusted_set2.member_count          offset=AbsoluteStatic(0x24) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  fzn_trusted_set2.members               offset=AbsoluteStatic(0x25) size=Bounded(32, 8160) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_trusted_set2.members[]             offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_trusted_set2.members[].key         offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_trusted_set2.gone_count            offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  fzn_trusted_set2.gone                  offset=Dynamic size=Bounded(0, 16320) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  fzn_trusted_set2.gone[]                offset=FrameStatic(0x00) size=Fixed(64) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_trusted_set2.gone[].key            offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_trusted_set2.gone[].cut            offset=FrameStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_trusted_set2.fallback_count        offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  fzn_trusted_set2.fallbacks             offset=Dynamic size=Bounded(32, 8160) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  fzn_trusted_set2.fallbacks[]           offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_trusted_set2.fallbacks[].key       offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_trusted_set2.signature_count       offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  fzn_trusted_set2.signatures            offset=Dynamic size=Bounded(0, 24480) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  fzn_trusted_set2.signatures[]          offset=FrameStatic(0x00) size=Fixed(96) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_trusted_set2.signatures[].key      offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_trusted_set2.signatures[].signature offset=FrameStatic(0x20) size=Fixed(64) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+
 struct fzn_trusted_signature size=96 atomic=NonAtomic
   fzn_trusted_signature.key              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_trusted_signature.signature        offset=AbsoluteStatic(0x20) size=Fixed(64) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

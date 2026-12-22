@@ -13004,6 +13004,12 @@ int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offe
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_fallback_add(fzn_rpc_t *c, const char *host) {
+	char arg[96];
+	if (!host || strlen(host) != 64) return encode_failed(c);
+	return node_ack(c, "add", arg, snprintf(arg, sizeof arg, "fallback %s", host));
+}
+
 int fzn_rpc_trusted_k_set(fzn_rpc_t *c, unsigned k, unsigned *now) {
 	char arg[32];
 	const char *rest = NULL;

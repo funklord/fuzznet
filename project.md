@@ -95580,9 +95580,9 @@ and its terms, or one written here, or the made-up words as they are.
 
 **Tests:** `secret_test`, `hosts_view_test`, `tool/live_secret.py`. Sabotage: four entries.
 
-## 1939. A machine's own key as a fallback in an estate's set, modelled, 2026-12-22 {#fallback-key}
+## 1939. A machine's own key as a fallback in an estate's set, 2026-12-22 {#fallback-key}
 
-Status:  open
+Status:  settled 2026-12-22
 Decides: fallback-key
 
 Sec 1862's question 2, answered yes by the holder (2026-12-16): a machine's own key may be in
@@ -95604,13 +95604,28 @@ take it. Step 1, the model (`tool/auth_set.py`, `make model`):
 The cost is the second column's last two rows: a person who does not look for a week loses the
 estate to whoever holds M, which is what the week is for and why it is told (sec 1874).
 
-**Step 2, the C, and why it is a step of its own:** the record has to say which members are
-fallbacks, and records of the set are on every host now, the holder's among them; since the root
-log was retired (sec 1937) the set's changes are nowhere else. A record of a new shape that a host
-cannot read would leave it with the log's stale view. So the fallbacks go in a **second version of
-the record, read beside the first**, never in place of it, with the model's cases in both. Then a
-week as `heard_us` already keeps it (sec 1936's wait uses the same), and a verb to put a machine's
-key in as a fallback on the estate of its machines (sec 1883).
+**Step 2, the C.** The record has to say which members are fallbacks, and records of the set are on
+every host now, the holder's among them; since the root log was retired (sec 1937) the set's changes
+are nowhere else. A record of a new shape that a host cannot read would leave it with the log's stale
+view. So the fallbacks are in a **second version of the record** (`fzn_trusted_set2` in
+`chain/trusted_set_record.situ`), written only where there is a fallback and read beside the first:
+every record of before reads as it did, and situ calls the change compatible.
+
+- **The judge** (`chain/trusted_set.c`) holds back what the set's fallbacks alone signed -- a halt
+  always, a change until it is a week old where judged and only while nobody else answered it.
+  The model's 3000 cases now have fallbacks in one in three and a week's age by the toss of a coin,
+  and the C judges all as the model does. *Found by the cases, the model mended:* a halt further on
+  signed by a fallback alone froze the line in the model and not in the C; it freezes nothing.
+- **A week** is by when a host first held the record (`heard_us`, kept on disk), and a host judges
+  again each round while something of the kind waits; a contact, keeping no clock for it, never
+  counts one. Every change a host makes carries the fallbacks on, less one taken out.
+- `add fallback KEY`, `fuzznet estate-fallback --host KEY`; `list root` marks one `,fallback`.
+
+**Left:** a window to put one in, on the estate of a person's machines (sec 1883); telling the
+person, beside sec 1874's notice, that a fallback's change is waiting and when it would go.
+
+**Tests:** `trusted_set_test` (the cases), `trusted_test` (fallback), `make model`. Sabotage: three
+entries.
 
 ### Open: does a device let in as one's own wait? {#device-wait}
 

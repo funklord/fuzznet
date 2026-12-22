@@ -38,6 +38,21 @@ struct fzn_trusted_set size=71..48999
   ~         1         u8         signature_count
   ~         0..24480  fzn_trusted_signature signatures  sized-by=signature_count ascending=key
 
+struct fzn_trusted_set2 size=104..57160
+  @0x0000   1         u8         version  must_eq=2
+  @0x0001   1         u8         object  min=153 max=155
+  @0x0002   32        u8         follows  big
+  @0x0022   1         u8         round
+  @0x0023   1         u8         k  min=1
+  @0x0024   1         u8         member_count  min=1
+  @0x0025   32..8160  fzn_trusted_key members  big sized-by=member_count ascending=key
+  ~         1         u8         gone_count
+  ~         0..16320  fzn_trusted_gone gone  sized-by=gone_count ascending=key
+  ~         1         u8         fallback_count  min=1
+  ~         32..8160  fzn_trusted_key fallbacks  big sized-by=fallback_count ascending=key
+  ~         1         u8         signature_count
+  ~         0..24480  fzn_trusted_signature signatures  sized-by=signature_count ascending=key
+
 struct fzn_trusted_signature size=96
   @0x0000   32        u8         key  big
   @0x0020   64        u8         signature  big

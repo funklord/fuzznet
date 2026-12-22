@@ -38,6 +38,9 @@
  * sign could still object: sec 1862's step 4, the holder's "not everything can be rolled
  * back, keep it for now" (2026-12-22, sec 1936). */
 #define FZN_NODE_TRUSTED_WAITS_US (30ull * 1000000u)
+/* HOW LONG WHAT FALLBACKS ALONE SIGN WAITS, sec 1939: a week, for a person to answer it. */
+#define FZN_NODE_TRUSTED_FALLBACK_US (7ull * 24u * 3600u * 1000000u)
+
 /* NO WAIT AT ALL, for a judge asked who is in charge and not when. */
 #define FZN_NODE_TRUSTED_NO_WAIT UINT64_MAX
 
@@ -60,6 +63,8 @@ typedef struct fzn_node_trusted {
 	int in_doubt;
 	/* HOW LONG UNTIL SETTLED here, 0 for FZN_NODE_TRUSTED_SETTLES_US: a test's, shorter. */
 	uint64_t settles_us;
+	/* THE CLOCK a week is measured by, for fallbacks (sec 1939); NULL: none is ever a week old. */
+	uint64_t (*clock_us)(void);
 } fzn_node_trusted_t;
 
 /* WHAT TAKING ONE CAME TO. */
@@ -90,6 +95,10 @@ int fzn_node_trusted_judge(fzn_node_trusted_t *t, const struct fzn_root_hand *lo
  * second, or two of two. */
 int fzn_node_trusted_waiting(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], uint64_t now_us, uint64_t waits_us,
                              uint64_t *until_us);
+/* WHETHER A RECORD AFTER THE ONE IN FORCE may yet stand a week, where the set has fallbacks: judged
+ * again as time passes, sec 1939. */
+int fzn_node_trusted_slow_pending(const fzn_node_trusted_t *t);
+
 /* A MEMBER NOW, and no fight leaves it without a say. */
 int fzn_node_trusted_stands(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN]);
 /* A MEMBER NOW OR EVER, as the records in force have it. */
@@ -116,6 +125,12 @@ typedef enum fzn_node_trusted_made {
 	FZN_NODE_TRUSTED_LAST = 4,	/* it would leave nobody */
 	FZN_NODE_TRUSTED_FAILED = 5	/* no room for it, or the signer would not run */
 } fzn_node_trusted_made_t;
+
+/* `subject` PUT IN AS A FALLBACK, sec 1939: a machine's own key in an estate's set, which by
+ * itself changes the set only a week on and only unanswered. As `fzn_node_trusted_make`. */
+fzn_node_trusted_made_t fzn_node_trusted_make_fallback(const fzn_node_trusted_t *t, const uint8_t subject[FZN_PUBKEY_LEN],
+                                                       const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
+                                                       const fzn_hash_ops_t *hash, uint8_t *out, size_t *len);
 
 /* k MADE `k`, the members as they are, signed by `by` (sec 1937): beside one asked for
  * already. It counts with the signatures of k as it was, so raising it takes no more than

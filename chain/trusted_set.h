@@ -80,10 +80,15 @@ typedef struct fzn_trusted_set_draft {
 	size_t member_count;
 	fzn_trusted_gone_t *gone;		/* likewise */
 	size_t gone_count;
+	/* MEMBERS THAT ARE FALLBACKS, sec 1939: a machine's own keys, whose changes alone are slow.
+	 * None writes the first version, as every record did before. */
+	uint8_t (*fallbacks)[FZN_PUBKEY_LEN];	/* likewise, each a member */
+	size_t fallback_count;
 } fzn_trusted_set_draft_t;
 
-/* The bytes a record of so many takes. */
+/* The bytes a record of so many takes, and one with fallbacks, which is of the second version. */
 size_t fzn_trusted_set_len(size_t members, size_t gone, size_t signatures);
+size_t fzn_trusted_set_len_with(size_t members, size_t gone, size_t fallbacks, size_t signatures);
 
 /* WRITE `draft`, signed by nobody yet, into `out`: `*len` its bytes. */
 fzn_trusted_set_err_t fzn_trusted_set_write(const fzn_trusted_set_draft_t *draft, uint8_t *out, size_t cap, size_t *len);
@@ -113,6 +118,14 @@ typedef struct fzn_trusted_set_record {
 	size_t gone_count;
 	const uint8_t *signatures; /* FZN_TRUSTED_SIGNATURE_LEN each */
 	size_t signature_count;
+	const uint8_t *fallbacks; /* FZN_PUBKEY_LEN each, sec 1939 */
+	size_t fallback_count;
+	/* THE BYTES SIGNED, and the count of signatures after them: what a signature is put in
+	 * after, whichever version. */
+	size_t body_len;
+	/* STOOD A WEEK where it is judged, 1 as read: the judge's caller says otherwise. What
+	 * fallbacks alone signed goes only where this is 1 and nobody else answered it. */
+	int aged;
 } fzn_trusted_set_record_t;
 
 /* Read one and check every signature in it. */
@@ -123,6 +136,8 @@ fzn_trusted_set_err_t fzn_trusted_set_open(const uint8_t *bytes, size_t len, con
 fzn_trusted_set_err_t fzn_trusted_set_read(const uint8_t *bytes, size_t len, fzn_trusted_set_record_t *out);
 
 int fzn_trusted_set_member(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN]);
+/* A MEMBER THAT IS A FALLBACK in it, sec 1939. */
+int fzn_trusted_set_fallback(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN]);
 
 /* THE k TO OFFER somebody whose change leaves `members`, where it has been `k`: the
  * holder's, 2026-12-16. k begins at 1 and goes up by a person's choice alone, so this

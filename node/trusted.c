@@ -108,7 +108,7 @@ static size_t logged_by(const fzn_node_trusted_t *t, size_t at, const uint8_t *s
 {
 	fzn_trusted_set_record_t r = t->records[at];
 	const fzn_node_trusted_row_t *const row = &t->rows[at];
-	const size_t body = fzn_trusted_set_len(r.member_count, r.gone_count, 0u);
+	const size_t body = r.body_len;
 	const size_t n = row->bytes[body - 1u];
 	size_t i;
 
@@ -148,7 +148,7 @@ static int read_without(fzn_node_trusted_t *t, size_t at, const fzn_root_hand_t 
 	if (fzn_trusted_set_open(row->bytes, row->len, sign, hash, &t->records[at]) != FZN_TRUSTED_SET_OK)
 		return 0;
 	t->records[at].settled = row->settled;
-	body = fzn_trusted_set_len(t->records[at].member_count, t->records[at].gone_count, 0u);
+	body = t->records[at].body_len;
 	for (i = 0; i < lost_count; i++) {
 		if (!fzn_node_trusted_act(t, at, lost[i].key, hash, act)
 		    || (acts && acts->stands && acts->stands(acts->ctx, lost[i].key, lost[i].cut, act)))
@@ -198,9 +198,39 @@ int fzn_node_trusted_judge(fzn_node_trusted_t *t, const struct fzn_root_hand *lo
 		if (t->records[i].founding && t->records[i].signature_count >= t->records[i].k
 		    && (!founding || memcmp(t->records[i].id, founding->id, FZN_TRUSTED_SET_ID_LEN) < 0))
 			founding = &t->records[i];
+	/* A WEEK STOOD HERE, for what fallbacks alone signed (sec 1939): by when it was first held, and
+	 * none where no clock said. */
+	for (i = 0; i < t->count; i++)
+		t->records[i].aged = t->clock_us && t->rows[i].heard_us && t->clock_us() >= t->rows[i].heard_us + FZN_NODE_TRUSTED_FALLBACK_US;
 	t->in_doubt = 0;
 	t->now = founding ? fzn_trusted_set_judge(t->records, t->count, founding->id, &t->in_doubt) : NULL;
 	return 1;
+}
+
+int fzn_node_trusted_slow_pending(const fzn_node_trusted_t *t)
+{
+	size_t i, j, by, others;
+
+	for (i = 0; t && t->now && t->now->fallback_count && i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+
+		if (r->aged || r->founding || r->halt || memcmp(r->follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) != 0)
+			continue;
+		/* SIGNED BY FALLBACKS OF THE SET IN FORCE, and by none of its other members. */
+		for (j = 0, by = 0, others = 0; j < r->signature_count; j++) {
+			const uint8_t *const key = r->signatures + j * FZN_TRUSTED_SIGNATURE_LEN;
+
+			if (!fzn_trusted_set_member(t->now, key))
+				continue;
+			if (fzn_trusted_set_fallback(t->now, key))
+				by++;
+			else
+				others++;
+		}
+		if (by && !others)
+			return 1;
+	}
+	return 0;
 }
 
 /* ---- what they come to -------------------------------------------------------- */
@@ -325,7 +355,7 @@ static fzn_node_trusted_made_t sign_beside(const fzn_node_trusted_t *t, size_t a
 	for (s = 0; s < r->signature_count; s++)
 		if (memcmp(r->signatures + s * FZN_TRUSTED_SIGNATURE_LEN, by, FZN_PUBKEY_LEN) == 0)
 			return FZN_NODE_TRUSTED_ALREADY;
-	*len = fzn_trusted_set_len(r->member_count, r->gone_count, 0u);
+	*len = r->body_len;
 	memcpy(out, t->rows[at].bytes, *len);
 	out[*len - 1u] = 0u;
 	return fzn_trusted_set_sign(out, FZN_NODE_TRUSTED_MAX, len, by, sign) == FZN_TRUSTED_SET_OK ? FZN_NODE_TRUSTED_MADE
@@ -350,11 +380,44 @@ static fzn_node_trusted_made_t gone_signed_too(const fzn_node_trusted_t *t, cons
 	return FZN_NODE_TRUSTED_ALREADY;
 }
 
+/* THE FALLBACKS OF `base` into `out`, `skip` left out (NULL: none), `add` put in (NULL: none). */
+static size_t fallbacks_of(const fzn_trusted_set_record_t *base, const uint8_t *skip, const uint8_t *add,
+                           uint8_t (*out)[FZN_PUBKEY_LEN])
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < base->fallback_count; i++)
+		if (!skip || memcmp(base->fallbacks + i * FZN_PUBKEY_LEN, skip, FZN_PUBKEY_LEN) != 0)
+			memcpy(out[n++], base->fallbacks + i * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+	if (add)
+		memcpy(out[n++], add, FZN_PUBKEY_LEN);
+	return n;
+}
+
+static fzn_node_trusted_made_t make_as(const fzn_node_trusted_t *t, int remove, const uint8_t subject[FZN_PUBKEY_LEN],
+                                       const uint8_t *cut, int fallback, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
+                                       const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts, uint8_t *out, size_t *len);
+
 fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int remove, const uint8_t subject[FZN_PUBKEY_LEN],
                                               const uint8_t *cut, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
                                               const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts, uint8_t *out,
                                               size_t *len)
 {
+	return make_as(t, remove, subject, cut, 0, by, sign, hash, acts, out, len);
+}
+
+fzn_node_trusted_made_t fzn_node_trusted_make_fallback(const fzn_node_trusted_t *t, const uint8_t subject[FZN_PUBKEY_LEN],
+                                                       const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
+                                                       const fzn_hash_ops_t *hash, uint8_t *out, size_t *len)
+{
+	return make_as(t, 0, subject, NULL, 1, by, sign, hash, NULL, out, len);
+}
+
+static fzn_node_trusted_made_t make_as(const fzn_node_trusted_t *t, int remove, const uint8_t subject[FZN_PUBKEY_LEN],
+                                       const uint8_t *cut, int fallback, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
+                                       const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts, uint8_t *out, size_t *len)
+{
+	static uint8_t fbs[256][FZN_PUBKEY_LEN];
 	uint8_t members[256][FZN_PUBKEY_LEN];
 	const fzn_trusted_set_record_t *base, *was_out = NULL;
 	fzn_trusted_set_draft_t d;
@@ -394,7 +457,8 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
 		const fzn_trusted_set_record_t *const r = &t->records[i];
 
 		if (!r->founding && !r->halt && memcmp(r->follows, base->id, FZN_TRUSTED_SET_ID_LEN) == 0
-		    && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))
+		    && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n)
+		    && (remove || fzn_trusted_set_fallback(r, subject) == (fallback != 0)))
 			return sign_beside(t, i, by, sign, out, len);
 	}
 
@@ -405,6 +469,9 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
 	d.k = base->k < n ? base->k : (uint8_t)n;
 	d.members = members;
 	d.member_count = n;
+	/* THE FALLBACKS GO ON, less one taken out, and the one put in as such (sec 1939). */
+	d.fallback_count = fallbacks_of(base, remove ? subject : NULL, fallback && !remove ? subject : NULL, fbs);
+	d.fallbacks = fbs;
 	if (remove) {
 		memcpy(gone.key, subject, sizeof(gone.key));
 		if (cut)
@@ -513,6 +580,12 @@ static fzn_node_trusted_made_t as_it_is_k(const fzn_node_trusted_t *t, int halt,
 	d.k = k ? k : t->now->k;
 	d.members = members;
 	d.member_count = t->now->member_count;
+	{
+		static uint8_t fbs[256][FZN_PUBKEY_LEN];
+
+		d.fallback_count = fallbacks_of(t->now, NULL, NULL, fbs);
+		d.fallbacks = fbs;
+	}
 	d.gone = gone;
 	d.gone_count = gone_count;
 	return fzn_trusted_set_write(&d, out, FZN_NODE_TRUSTED_MAX, len) == FZN_TRUSTED_SET_OK

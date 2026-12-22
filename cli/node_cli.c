@@ -491,6 +491,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  secret-use                  (the three words, a line of input: an hour's work,\n"
 	      "                              and then in hand as a typed-in spare is)\n"
 	      "  secret-state | secret-stop  (how far the hour is, or what came of it; stop it)\n"
+	      "  estate-fallback --host KEY  (a machine's own key in charge of the estate of\n"
+	      "                              machines as a fallback: what it signs alone counts a\n"
+	      "                              week later, and never where you answered it)\n"
 	      "  estate-k [--value K]        (how many of your devices in charge a change takes;\n"
 	      "                              with K, ask for it, which holds once as many as it\n"
 	      "                              took before have asked)\n"
@@ -7536,6 +7539,16 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "estate-halt-end") == 0) return do_halt(0);
 	if (strcmp(cmd, "estate-halted") == 0) return do_halted();
 	if (strcmp(cmd, "estate-k") == 0) return do_trusted_k(o);
+	if (strcmp(cmd, "estate-fallback") == 0) {
+		if (!o->host || strlen(o->host) != 64) {
+			say("estate-fallback requires --host KEY (64 hex)\n");
+			return 1;
+		}
+		const int rc = fzn_rpc_fallback_add(&g_call, o->host);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("in charge as a fallback: what it signs alone counts a week later, and never where you answered it\n");
+		return 0;
+	}
 	if (strcmp(cmd, "secret-make") == 0) return do_secret_make();
 	if (strcmp(cmd, "secret-use") == 0) return do_secret_use();
 	if (strcmp(cmd, "secret-state") == 0) return do_secret_state();

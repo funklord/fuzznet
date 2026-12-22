@@ -36,6 +36,11 @@ size_t fzn_trusted_set_len(size_t members, size_t gone, size_t signatures)
 	return FIXED_LEN + members * FZN_PUBKEY_LEN + gone * sizeof(fzn_trusted_gone_t) + signatures * FZN_TRUSTED_SIGNATURE_LEN;
 }
 
+size_t fzn_trusted_set_len_with(size_t members, size_t gone, size_t fallbacks, size_t signatures)
+{
+	return fzn_trusted_set_len(members, gone, signatures) + (fallbacks ? 1u + fallbacks * FZN_PUBKEY_LEN : 0u);
+}
+
 /* ---- writing --------------------------------------------------------------- */
 
 /* IN ORDER by the key each element of `size` opens with. 0 for one key twice. */
@@ -67,11 +72,40 @@ fzn_trusted_set_err_t fzn_trusted_set_write(const fzn_trusted_set_draft_t *draft
 	    || draft->k > draft->member_count)
 		return FZN_TRUSTED_SET_ERR_MALFORMED;
 	if (!put_in_order(draft->members[0], draft->member_count, FZN_PUBKEY_LEN)
-	    || !put_in_order((uint8_t *)draft->gone, draft->gone_count, sizeof(fzn_trusted_gone_t)))
+	    || !put_in_order((uint8_t *)draft->gone, draft->gone_count, sizeof(fzn_trusted_gone_t))
+	    || draft->fallback_count > draft->member_count || (draft->fallback_count && !draft->fallbacks)
+	    || (draft->fallback_count && !put_in_order(draft->fallbacks[0], draft->fallback_count, FZN_PUBKEY_LEN)))
 		return FZN_TRUSTED_SET_ERR_MALFORMED;
-	need = fzn_trusted_set_len(draft->member_count, draft->gone_count, 0u);
+	/* EACH FALLBACK A MEMBER. */
+	{
+		size_t i, j;
+
+		for (i = 0; i < draft->fallback_count; i++) {
+			for (j = 0; j < draft->member_count && memcmp(draft->members[j], draft->fallbacks[i], FZN_PUBKEY_LEN) != 0; j++)
+				;
+			if (j == draft->member_count)
+				return FZN_TRUSTED_SET_ERR_MALFORMED;
+		}
+	}
+	need = fzn_trusted_set_len_with(draft->member_count, draft->gone_count, draft->fallback_count, 0u);
 	if (cap < need)
 		return FZN_TRUSTED_SET_ERR_ROOM;
+	/* THE SECOND VERSION only where there is a fallback, sec 1939. */
+	if (draft->fallback_count) {
+		if (fzn_trusted_set_record_fzn_trusted_set2_build(
+		            out, (uint32_t)need, 2u,
+		            draft->founding ? (uint8_t)FZN_OBJECT_TRUSTED_FOUNDING
+		            : draft->halt   ? (uint8_t)FZN_OBJECT_TRUSTED_HALT
+		                            : (uint8_t)FZN_OBJECT_TRUSTED_CHANGE,
+		            draft->follows, draft->round, draft->k, draft->members[0], (uint32_t)(draft->member_count * FZN_PUBKEY_LEN),
+		            (const uint8_t *)draft->gone, (uint32_t)(draft->gone_count * sizeof(fzn_trusted_gone_t)), draft->fallbacks[0],
+		            (uint32_t)(draft->fallback_count * FZN_PUBKEY_LEN), NULL, 0u, &wrote)
+		            != SITU_OK
+		    || wrote != need)
+			return FZN_TRUSTED_SET_ERR_MALFORMED;
+		*len = need;
+		return FZN_TRUSTED_SET_OK;
+	}
 	if (fzn_trusted_set_record_fzn_trusted_set_build(
 	            out, (uint32_t)need, (uint8_t)FZN_SIGNED_VERSION,
 	            draft->founding ? (uint8_t)FZN_OBJECT_TRUSTED_FOUNDING
@@ -96,9 +130,43 @@ static fzn_trusted_set_err_t parts(const uint8_t *bytes, size_t len, fzn_trusted
 	situ_msg_t m;
 	situ_view_t v;
 
-	if (len > fzn_trusted_set_len(LIST_MAX, LIST_MAX, LIST_MAX))
+	if (len > fzn_trusted_set_len_with(LIST_MAX, LIST_MAX, LIST_MAX, LIST_MAX) || len < 1u)
 		return FZN_TRUSTED_SET_ERR_SHAPE;
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
+	/* THE SECOND VERSION, with fallbacks, sec 1939. */
+	if (bytes[0] == 2u) {
+		if (fzn_trusted_set_record_fzn_trusted_set2_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_trusted_set_record_fzn_trusted_set2_validate(v) != SITU_OK)
+			return FZN_TRUSTED_SET_ERR_SHAPE;
+		memset(out, 0, sizeof(*out));
+		out->founding = fzn_trusted_set_record_fzn_trusted_set2_object_get(v) == (uint8_t)FZN_OBJECT_TRUSTED_FOUNDING;
+		out->halt = fzn_trusted_set_record_fzn_trusted_set2_object_get(v) == (uint8_t)FZN_OBJECT_TRUSTED_HALT;
+		out->round = fzn_trusted_set_record_fzn_trusted_set2_round_get(v);
+		out->k = fzn_trusted_set_record_fzn_trusted_set2_k_get(v);
+		out->follows = fzn_trusted_set_record_fzn_trusted_set2_follows_ptr(v);
+		out->member_count = fzn_trusted_set_record_fzn_trusted_set2_member_count_get(v);
+		out->members = fzn_trusted_set_record_fzn_trusted_set2_member_count_ptr(v) + 1;
+		out->gone_count = fzn_trusted_set_record_fzn_trusted_set2_gone_count_get(v);
+		out->gone = bytes + fzn_trusted_set_record_fzn_trusted_set2_gone_offset(v);
+		out->fallback_count = fzn_trusted_set_record_fzn_trusted_set2_fallback_count_get(v);
+		out->fallbacks = fzn_trusted_set_record_fzn_trusted_set2_fallback_count_ptr(v) + 1;
+		out->signature_count = fzn_trusted_set_record_fzn_trusted_set2_signature_count_get(v);
+		*covered = fzn_trusted_set_record_fzn_trusted_set2_signature_count_offset(v);
+		out->signatures = bytes + *covered + 1u;
+		out->body_len = *covered + 1u;
+		out->aged = 1;
+		{
+			size_t i;
+
+			for (i = 0; i < out->fallback_count; i++)
+				if (!fzn_trusted_set_member(out, out->fallbacks + i * FZN_PUBKEY_LEN))
+					return FZN_TRUSTED_SET_ERR_SHAPE;
+		}
+		if (out->k > out->member_count
+		    || len != fzn_trusted_set_len_with(out->member_count, out->gone_count, out->fallback_count, out->signature_count))
+			return FZN_TRUSTED_SET_ERR_SHAPE;
+		return FZN_TRUSTED_SET_OK;
+	}
 	if (fzn_trusted_set_record_fzn_trusted_set_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_trusted_set_record_fzn_trusted_set_validate(v) != SITU_OK)
 		return FZN_TRUSTED_SET_ERR_SHAPE;
@@ -115,6 +183,8 @@ static fzn_trusted_set_err_t parts(const uint8_t *bytes, size_t len, fzn_trusted
 	out->signature_count = fzn_trusted_set_record_fzn_trusted_set_signature_count_get(v);
 	*covered = fzn_trusted_set_record_fzn_trusted_set_signature_count_offset(v);
 	out->signatures = bytes + *covered + 1u;
+	out->body_len = *covered + 1u;
+	out->aged = 1;
 	if (out->k > out->member_count || len != fzn_trusted_set_len(out->member_count, out->gone_count, out->signature_count))
 		return FZN_TRUSTED_SET_ERR_SHAPE;
 	return FZN_TRUSTED_SET_OK;
@@ -232,6 +302,33 @@ int fzn_trusted_set_member(const fzn_trusted_set_record_t *record, const uint8_t
 	return 0;
 }
 
+int fzn_trusted_set_fallback(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; record && key && i < record->fallback_count; i++)
+		if (memcmp(record->fallbacks + i * FZN_PUBKEY_LEN, key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* WHETHER `c` IS SIGNED, of `now`'s members, by fallbacks alone: slow (sec 1939). */
+static int by_fallbacks_alone(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < c->signature_count; i++) {
+		const uint8_t *const key = c->signatures + i * FZN_TRUSTED_SIGNATURE_LEN;
+
+		if (!fzn_trusted_set_member(now, key))
+			continue;
+		if (!fzn_trusted_set_fallback(now, key))
+			return 0;
+		n++;
+	}
+	return n > 0u;
+}
+
 /* HOW MANY of `now`'s members signed `c`. */
 static size_t signed_by(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
 {
@@ -256,10 +353,33 @@ static int leaves_out(const fzn_trusted_set_record_t *a, const fzn_trusted_set_r
 	return 0;
 }
 
-/* ONE THAT MAY FOLLOW `now`, with `least` signatures at the least. */
-static int follows(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now, size_t least)
+static int follows_by_id(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
 {
-	return !c->founding && memcmp(c->follows, now->id, sizeof(now->id)) == 0 && signed_by(c, now) >= least;
+	return !c->founding && memcmp(c->follows, now->id, sizeof(now->id)) == 0;
+}
+
+/* SLOW AND NOT YET, sec 1939: signed by fallbacks alone, and a halt, or not a week old here, or
+ * answered -- another following `now` signed by one of its members who is no fallback. */
+static int held_back(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
+                     const fzn_trusted_set_record_t *c)
+{
+	size_t i;
+
+	if (!now->fallback_count || !by_fallbacks_alone(c, now))
+		return 0;
+	if (c->halt || !c->aged)
+		return 1;
+	for (i = 0; i < count; i++)
+		if (follows_by_id(&records[i], now) && signed_by(&records[i], now) && !by_fallbacks_alone(&records[i], now))
+			return 1;
+	return 0;
+}
+
+/* ONE THAT MAY FOLLOW `now`, with `least` signatures at the least, and not held back. */
+static int follows(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *c,
+                   const fzn_trusted_set_record_t *now, size_t least)
+{
+	return follows_by_id(c, now) && signed_by(c, now) >= least && !held_back(records, count, now, c);
 }
 
 /* THE SET AS IT IS: `c` has `now`'s members and k. */
@@ -275,9 +395,10 @@ static int same_set(const fzn_trusted_set_record_t *c, const fzn_trusted_set_rec
 	return 1;
 }
 
-static int a_halt(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
+static int a_halt(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *c,
+                  const fzn_trusted_set_record_t *now)
 {
-	return c->halt && follows(c, now, now->k) && same_set(c, now);
+	return c->halt && follows(records, count, c, now, now->k) && same_set(c, now);
 }
 
 const fzn_trusted_set_record_t *fzn_trusted_set_halted(const fzn_trusted_set_record_t *records, size_t count,
@@ -286,7 +407,7 @@ const fzn_trusted_set_record_t *fzn_trusted_set_halted(const fzn_trusted_set_rec
 	size_t i;
 
 	for (i = 0; records && now && i < count; i++)
-		if (a_halt(&records[i], now))
+		if (a_halt(records, count, &records[i], now))
 			return &records[i];
 	return NULL;
 }
@@ -313,7 +434,7 @@ static int lifts(const fzn_trusted_set_record_t *records, size_t count, const fz
 	if (!same_set(c, now))
 		return 0;
 	for (i = 0; i < count; i++)
-		for (j = 0; a_halt(&records[i], now) && j < records[i].signature_count; j++) {
+		for (j = 0; a_halt(records, count, &records[i], now) && j < records[i].signature_count; j++) {
 			const uint8_t *const key = records[i].signatures + j * FZN_TRUSTED_SIGNATURE_LEN;
 
 			if (fzn_trusted_set_member(now, key) && !signed_it(c, key))
@@ -344,7 +465,7 @@ static int toward_halt(const fzn_trusted_set_record_t *records, size_t count, co
 	for (i = 0; i < count; i++) {
 		const fzn_trusted_set_record_t *const p = records[i].halt ? fzn_trusted_set_before(records, count, &records[i]) : NULL;
 
-		if (p && p != now && a_halt(&records[i], p) && on_line(records, count, now, p) && (!c || on_line(records, count, c, p)))
+		if (p && p != now && a_halt(records, count, &records[i], p) && on_line(records, count, now, p) && (!c || on_line(records, count, c, p)))
 			return 1;
 	}
 	return 0;
@@ -358,7 +479,7 @@ enum { AS_EVER, LIFTS_ONLY, STRONG_ONLY, TOWARD_ONLY };
 static int may(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now, size_t least, int mode,
                const fzn_trusted_set_record_t *c)
 {
-	if (c->halt || !follows(c, now, least))
+	if (c->halt || !follows(records, count, c, now, least))
 		return 0;
 	switch (mode) {
 	case LIFTS_ONLY:
@@ -415,7 +536,7 @@ static const fzn_trusted_set_record_t *next_of(const fzn_trusted_set_record_t *r
 	int odds, halted, any = 0;
 
 	for (i = 0; i < count; i++)
-		if (records[i].settled && !records[i].halt && follows(&records[i], now, least))
+		if (records[i].settled && !records[i].halt && follows(records, count, &records[i], now, least))
 			return &records[i];
 	/* HALTED, and nothing lifts it: silence. A HALT FURTHER ON freezes the line to it: off it
 	 * only what a lift wants goes, and two lines each to a halt are silence. */
@@ -492,10 +613,10 @@ int fzn_trusted_set_suspended(const fzn_trusted_set_record_t *records, size_t co
 	if ((*out = fzn_trusted_set_halted(records, count, now)) != NULL)
 		return 1;
 	for (i = 0; i < count; i++)
-		if (!records[i].halt && follows(&records[i], now, now->k) && signed_by(&records[i], now) > most)
+		if (!records[i].halt && follows(records, count, &records[i], now, now->k) && signed_by(&records[i], now) > most)
 			most = signed_by(&records[i], now);
 	for (i = 0; most && i < count; i++)
-		if (!records[i].halt && follows(&records[i], now, most) && !fzn_trusted_set_member(&records[i], key)) {
+		if (!records[i].halt && follows(records, count, &records[i], now, most) && !fzn_trusted_set_member(&records[i], key)) {
 			*out = &records[i];
 			return 1;
 		}

@@ -19162,7 +19162,35 @@ static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request,
 	unsigned long k = 0;
 	fzn_node_roots_err_t err;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 9u || memcmp(w, "trusted-k", 9u) != 0)
+	if (!at || !next_word(&at, &left, &w, &n))
+		return 0;
+	/* `add fallback KEY`, sec 1939: a machine's own key put in charge as a fallback. */
+	if (n == 8u && !memcmp(w, "fallback", 8u) && request->parsed == FZN_VERB_ADD) {
+		uint8_t key[FZN_PUBKEY_LEN];
+		char text[2u * FZN_PUBKEY_LEN + 1u];
+
+		if (!next_word(&at, &left, &w, &n) || left || n != 2u * FZN_PUBKEY_LEN)
+			return (size_t)snprintf(reply, cap, "malformed add fallback KEY\n");
+		memcpy(text, w, n);
+		text[n] = '\0';
+		if (!hex_bytes(text, key, sizeof(key)))
+			return (size_t)snprintf(reply, cap, "malformed add fallback KEY\n");
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, cap, "denied who is in charge is this node's own user's\n");
+		if (!roots || !running_admin->store || !contact_id || !roots->trusted.now)
+			return (size_t)snprintf(reply, cap, "error this node keeps no estate with a trusted set\n");
+		err = fzn_node_roots_fallback(roots, running_admin->store, key, contact_id->pubkey, running_admin->id->sign);
+		if (err != FZN_NODE_ROOTS_OK)
+			return (size_t)snprintf(reply, cap, "error %s\n",
+			                        err == FZN_NODE_ROOTS_NOT_ROOT ? "this device is not in charge, so it cannot put a fallback in"
+			                                                       : fzn_node_roots_err_str(err));
+		journal_pushed = 1;
+		news_round_due = 1;
+		say(FZN_ENTRY_NOTE, "node/roots", "%02x%02x%02x%02x put in charge as a fallback: what it signs alone waits a week",
+		    key[0], key[1], key[2], key[3]);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (n != 9u || memcmp(w, "trusted-k", 9u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET)
 		return 0;

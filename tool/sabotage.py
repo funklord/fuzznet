@@ -9546,8 +9546,8 @@ SABOTAGES = [
 	(
 		"trusted-second-beside",
 		"node/trusted.c",
-		"\t\t    && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))\n",
-		"\t\t    && !same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))\n",
+		"\t\t    && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n)\n",
+		"\t\t    && !same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n)\n",
 		"two who agree make two records and settle nothing; trusted_test -- sec 1868",
 	),
 	(
@@ -9822,6 +9822,27 @@ SABOTAGES = [
 		"\t\treturn fzn_root_view_stands(&roots->view, key) || pinned(roots, key);\n",
 		"\t\treturn fzn_root_view_stands(&roots->view, key);\n",
 		"a host let in by a second device in charge has nobody in charge until the set reaches it; trusted_test -- sec 1937",
+	),
+	(
+		"fallback-at-once",
+		"chain/trusted_set.c",
+		"\tif (c->halt || !c->aged)\n\t\treturn 1;\n",
+		"\tif (c->halt)\n\t\treturn 1;\n",
+		"what a machine's key alone signs changes the set at once; trusted_set_test, trusted_test -- sec 1939",
+	),
+	(
+		"fallback-unanswerable",
+		"chain/trusted_set.c",
+		"\t\tif (follows_by_id(&records[i], now) && signed_by(&records[i], now) && !by_fallbacks_alone(&records[i], now))\n\t\t\treturn 1;\n",
+		"\t\tif (0)\n\t\t\treturn 1;\n",
+		"a person answering a machine's key within its week does not stop it; make model's cases only -- sec 1939",
+	),
+	(
+		"fallback-dropped-by-a-change",
+		"node/trusted.c",
+		"\td.fallback_count = fallbacks_of(base, remove ? subject : NULL, fallback && !remove ? subject : NULL, fbs);\n",
+		"\td.fallback_count = 0;\n",
+		"a fallback is put in as an ordinary member, or becomes one at the next change; trusted_test -- sec 1939",
 	),
 	(
 		"secret-check-letter-unread",
