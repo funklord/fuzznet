@@ -18075,6 +18075,10 @@ static void restart_due(void)
 }
 
 /* Returns -2 where a TERM came first: the caller stops instead. */
+/* HOW MANY TIMES THIS PROCESS STARTED AGAIN TO FOLLOW, the face having changed hands as it
+ * started as the face. */
+#define FZND_FACE_AGAIN "FZND_FACE_AGAIN"
+
 static int start_again(int lfd, const char *sock_path)
 {
 	long fd, max = sysconf(_SC_OPEN_MAX);
@@ -44693,12 +44697,33 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				say(FZN_ENTRY_INFO, "node", "%s is still another's; asked again for five seconds", sock_path);
 			(void)poll(NULL, 0, 100);
 		}
+		/* ANOTHER BECAME THE FACE while this one started again as it, the face changing hands
+		 * (fuzzypickles, 20261222T1452Z): the claim let go and started again, so that it follows
+		 * that one, three times at the most, rather than ending -- a window starting its node
+		 * then had none. */
+#ifdef FZN_CLAIM_FILE_ON
+		if (serr == FZN_SOCKET_ERR_IN_USE && face_claim) {
+			const char *was = getenv(FZND_FACE_AGAIN);
+			const int again = was ? atoi(was) : 0;
+			char word[8];
+
+			if (again < 3 && snprintf(word, sizeof(word), "%d", again + 1) > 0 && setenv(FZND_FACE_AGAIN, word, 1) == 0) {
+				say(FZN_ENTRY_NOTE, "node", "%s is served by another that became the face meanwhile: starting again to follow it (%d of 3)",
+				    sock_path, again + 1);
+				(void)fzn_claim_release(face_claim);
+				face_claim = NULL;
+				return start_again(-1, NULL) == -2 ? 0 : 1;
+			}
+		}
+#endif
 		if (serr != FZN_SOCKET_OK) {
 			say(FZN_ENTRY_ERROR, "node", "could not listen on %s%s", sock_path,
 			    serr == FZN_SOCKET_ERR_IN_USE ? ": another program serves there" : "");
 			return 1;
 		}
 	}
+	/* LISTENING, a face changing hands is over: what counted it is let go. */
+	(void)unsetenv(FZND_FACE_AGAIN);
 	state.listen_fd = lfd;
 	/* AN EXTENSION'S OWN DESCRIPTORS, sec 831, in whatever node this is. */
 	state.own_fds = ext_fds;

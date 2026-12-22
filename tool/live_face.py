@@ -22,6 +22,9 @@ One store, two fuzznetd processes on it, each with a socket of its own.
        readable by others; the face's goes with it (sec 1424)
     d  a node with no service, product or extension answers `rrpc` as a
        call and the rest as unsupported, not with its status line (sec 1421)
+    e  a node that takes the claim and finds its socket served by another --
+       the face changing hands as it starts (fuzzypickles, 2026-12-22) -- starts
+       again to follow it, three times at the most, and then ends saying so
 
 Against a daemon that takes no claim, B boots a second writer on A's store
 and phase b's `status` comes from B itself, not A. Against sec 667's
@@ -331,6 +334,56 @@ def main(argv):
 			stop(n_proc)
 			print("livecheck: d: with no capability and no extension, rrpc answered as a call, "
 			      "the rest unsupported")
+
+			# e: ITS SOCKET ANOTHER'S AS IT STARTS AS THE FACE. A plain listener stands for the face
+			# that took it meanwhile, holding no claim, so each start again finds the same.
+			import socket as socketmod
+			import threading
+			held_sock = os.path.join(sock_dir, "h")
+			held = socketmod.socket(socketmod.AF_UNIX, socketmod.SOCK_STREAM)
+			held.bind(held_sock)
+			held.listen(16)
+			held.settimeout(0.5)
+			ended = []
+
+			# ANSWERING AS A FACE DOES, by taking each connection: one that took none would block
+			# whoever asks once its backlog filled.
+			def takes():
+				while not ended:
+					try:
+						c, _ = held.accept()
+						c.close()
+					except OSError:
+						pass
+
+			threading.Thread(target=takes, daemon=True).start()
+			try:
+				race_store = os.path.join(scratch, "store-race")
+				os.mkdir(race_store)
+				race_log = os.path.join(scratch, "race.err")
+				with open(race_log, "w") as r_log:
+					r_proc = subprocess.Popen([fuzznetd, "--socket=" + held_sock, "--fuzznet-dir=" + race_store,
+					                           "--log-dir=" + os.path.join(scratch, "log-race")],
+					                          stdout=r_log, stderr=subprocess.STDOUT, start_new_session=True)
+					procs.append(r_proc)
+					try:
+						rc = r_proc.wait(timeout=60.0)
+					except subprocess.TimeoutExpired:
+						raise failed("e: a node finding its socket another's never ended")
+				# WHAT IT SAID, on stderr and in its log.
+				said_here = ""
+				for path in [race_log] + [os.path.join(top, n) for top, _, names in os.walk(os.path.join(scratch, "log-race"))
+				                          for n in names]:
+					with open(path, errors="replace") as f:
+						said_here += f.read()
+				tries = sum(("starting again to follow it (%d of 3)" % n) in said_here for n in range(1, 5))
+				if rc == 0 or tries != 3 or "could not listen" not in said_here:
+					raise failed("e: ended %r after %d start(s) again: %r" % (rc, tries, said_here[-400:]))
+			finally:
+				ended.append(1)
+				held.close()
+			print("livecheck: e: its socket served by another as it became the face, it started again to "
+			      "follow three times, and ended")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

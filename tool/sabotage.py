@@ -9782,6 +9782,13 @@ SABOTAGES = [
 		"what one waiting for its say does counts; trusted_test -- sec 1936",
 	),
 	(
+		"face-again-ends",
+		"node/daemon.c",
+		"\t\tif (serr == FZN_SOCKET_ERR_IN_USE && face_claim) {\n",
+		"\t\tif (0) {\n",
+		"a node that took the claim as another became the face ends, and a window starting it has none; live_face only -- sec 1940",
+	),
+	(
 		"power-rules-never-wait",
 		"node/daemon.c",
 		"\tif (!rule.denies && !setting_gives_yet(s))\n\t\treturn;\n",

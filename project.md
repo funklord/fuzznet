@@ -95486,3 +95486,20 @@ waiting for every act, which the main case would meet each time it lets a laptop
 `FZN_TUNE_POWER_WAITS_S` shortens it on a faults build, 1 to 30.
 
 **Tests:** `trusted_test` (power waits), `tool/live_power.py` f. Sabotage: four entries.
+## 1940. A node becoming the face as another does follows it, 2026-12-22 {#face-again}
+
+Status:  settled 2026-12-22
+Decides: face-again
+
+fuzzypickles, 20261222T1452Z, on the ml350: restarting fzpd while netcfgd's host held the face, the
+face went from one program to another twice in 45 s. Two fzpd started meanwhile each said *the
+face is gone; starting again as the face*, found the socket another's, and ended -- and the
+window starts its node the same way, so somebody opening it then had none.
+
+Now one that took the claim and finds its socket served lets the claim go and starts again, and
+so follows whoever is the face, **three times at the most** (`FZND_FACE_AGAIN`, let go once it
+listens), then ends as before, saying why. A plain fuzznetd with nothing to follow for ends at the
+follower's start, as it always did.
+
+**Tests:** `tool/live_face.py` e: a listener that holds no claim stands for the face that came,
+and the node starts again three times and ends. Sabotage: one entry.
