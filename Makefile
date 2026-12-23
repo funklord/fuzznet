@@ -9458,7 +9458,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# EVERY MACHINE'S LOAD, watched from one, sec 1867.
 	@timeout 320 python3 tool/live_load.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.
-	@timeout 580 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 700 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY ALARM CHECK ON AND OFF through its refusal point, sec 1823.

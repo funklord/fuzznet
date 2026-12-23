@@ -95205,6 +95205,13 @@ contact. The holder, 2026-12-21: finish the estate and trust work before anythin
 
 **Left:** a stranger handed a card, and a group's member judging another's act, have no set to
 go by, and still need the first key's chain (`node/contact_card.c`, `node/group_act.c`).
+*Measured 2026-12-23, smaller than it reads:* a device let in by invite, which is how the windows
+let one in, holds a chain delegated from the first key whoever let it in, and keeps it after the
+first is taken back, so a stranger takes its card (`live_first_host` e). What has none is a device
+paired (`--pair`) from a second device in charge, whose chain starts there since sec 1937, and
+one past the chain's 8 hops. *For them, when it is built:* a card holds no set, so the stranger
+would send its request on the card's word and keep the device only once the set it is told of
+vouches for it, as a contact does.
 
 **Tests:** `trusted_test` (far from the first). Sabotage: three entries.
 

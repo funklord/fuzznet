@@ -13,8 +13,11 @@ F2 the next and F3 one let in later.
     c  F1 is stolen: F2 takes it back, and M1 lets it do nothing and lets it in no more,
        while funk goes on from F2 under the name he had
     d  F3, let in by F2 with F1 gone, is funk's at M1 too
+    e  S, a stranger, is handed F3's card: F3's chain runs from F1, taken back, through F2's
+       invite, and S, knowing nothing of that, takes it, asks, and once funk lets S in, has F3
+       as funk's (sec 1927)
 
-Every wait ends: 560 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 680 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -30,8 +33,8 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
-WHO = ("m1", "f1", "f2", "f3")
+live_trim.DEADLINE = time.monotonic() + 680.0
+WHO = ("m1", "f1", "f2", "f3", "s")
 
 
 def main(argv):
@@ -45,7 +48,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(27800, 4, 130, 4)
+	base = free_slot(27800, 5, 104, 5)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -57,7 +60,7 @@ def main(argv):
 		def up(who):
 			os.environ["FZN_MACHINE_ID"] = "first-" + who
 			os.mkdir(dirs[who])
-			if who in ("m1", "f1"):
+			if who in ("m1", "f1", "s"):
 				command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 			started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 
@@ -106,7 +109,7 @@ def main(argv):
 		try:
 			for who in WHO:
 				up(who)
-			for who in ("m1", "f1"):
+			for who in ("m1", "f1", "s"):
 				does(who, "set setting host net/address 127.0.0.1 " + port[who])
 			joins("f2", "f1")
 			m1, f1, f2 = (key(k) for k in ("m1", "f1", "f2"))
@@ -153,6 +156,17 @@ def main(argv):
 			until("d: M1 never learned that F3 is funk's", lambda: f3 in ask(socks["m1"], "list device funk"), 140.0)
 			until("d: funk may not from F3", lambda: visits("f3", code) and at("f3", m1, CHANGE).startswith("ok ok"), 60.0)
 			print("livecheck: d: a host let in after that is his as well")
+
+			# e: A STRANGER HANDED F3's CARD, F3 let in by F2's invite after F1 was taken back.
+			with open(path, "w") as f:
+				f.write(does("f3", "get card funk").split(" ", 1)[1])
+			got = ask(socks["s"], "add contact funk " + path).strip()
+			if not got.startswith("ok"):
+				raise failed("e: the stranger refused F3's card: %r" % got)
+			until("e: S's request never reached F3", lambda: key("s") in ask(socks["f3"], "list request"), 60.0)
+			does("f3", "grant request %s stranger" % key("s"))
+			until("e: S never had F3 as funk's", lambda: f3 in ask(socks["s"], "list device funk"), 140.0)
+			print("livecheck: e: a stranger takes the card of a host let in after the first was taken back")
 			print("livecheck: a first host taken back: passed")
 			return 0
 		finally:
