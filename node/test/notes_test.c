@@ -719,6 +719,16 @@ static void test_writes_in_binary(void)
 	CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && status_at(0, FZN_STATUS_OK)
 	              && ask(line) == FZN_REPLY_OK && has("to%20do") && has("dairy"),
 	      "labels changed in binary, one with a space, were not the note's");
+	/* THE META IN BINARY, sec 1963: the colour and the labels, raw. */
+	msg[0] = FZN_CMD_NOTES;
+	msg[1] = FZN_NOTES_LOCAL_OP_META;
+	memset(msg + 2, 0, 32u);
+	memcpy(msg + 34, id, FZN_TREE_ID_LEN);
+	n_said = 0;
+	CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, 66u, bput, NULL) && n_said == 2u
+	              && status_at(1, FZN_STATUS_OK) && said_len[0] == 2u + 4u + 2u + 11u && said[0][1] == 0x98
+	              && said[0][7] == 11u && memcmp(said[0] + 8, "to do\0dairy", 11u) == 0,
+	      "a note's meta asked in binary was not its labels raw, then ok");
 	/* A CHECKLIST'S ITEM, added then ticked. */
 	CHECK(fzn_notes_local_add_build(row, sizeof(row), top, FZN_NOTE_TYPE_LIST, (const uint8_t *)"shop", 4u, &row_len)
 	              == SITU_OK
@@ -2295,6 +2305,40 @@ static void test_import_vcard(void)
 				      "one VCALENDAR across the pages, as written at once");
 				notes.import_batch = 0u;
 			}
+			/* THE FOLDER WRITTEN OUT IN BINARY, sec 1963: `written`, its
+			 * numbers the verb's, then ok. */
+			{
+				uint8_t wmsg[2u + 32u + 1u + 8u + 2u + 96u] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_WRITE_OUT };
+				const size_t path_len = strlen(cal_path);
+				uint64_t bytes = 0;
+				size_t b;
+
+				for (b = 0; b < FZN_TREE_ID_LEN; b++) {
+					unsigned byte = 0;
+
+					(void)sscanf(folder + 2u * b, "%2x", &byte);
+					wmsg[2 + b] = (uint8_t)byte;
+				}
+				wmsg[34] = 5u;
+				memset(wmsg + 35, 0, 8u);
+				wmsg[43] = (uint8_t)(path_len >> 8);
+				wmsg[44] = (uint8_t)path_len;
+				memcpy(wmsg + 45, cal_path, path_len);
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, wmsg, 45u + path_len, bput, NULL)
+				              && n_said == 2u && status_at(1, FZN_STATUS_OK) && said_len[0] == 34u
+				              && said[0][1] == 0x9a,
+				      "a folder written out in binary was not a row, then ok");
+				for (b = 0; b < 8u; b++)
+					bytes = (bytes << 8) | said[0][2 + b];
+				CHECK(bytes == got && said[0][17] == 2u && said[0][25] == 0u && said[0][33] == 0u,
+				      "and the row did not say the two notes and the bytes the verb wrote");
+				wmsg[34] = 1u;
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, wmsg, 45u + path_len, bput, NULL)
+				              && n_said == 1u && status_at(0, FZN_STATUS_ERROR),
+				      "a folder's part written out was not refused in the verb's words");
+			}
 			CHECK(unlink(cal_path) == 0, "cleanup: the .ics");
 		}
 		CHECK(unlink(cal) == 0, "cleanup: the calendar");
@@ -2652,6 +2696,32 @@ static void test_import_vcard(void)
 		CHECK(ask("list agenda 1893369600 1893888000 3") == FZN_REPLY_OK
 		              && !strncmp(detail_of(), "4 3 1893801600,", 15u),
 		      "a page from the fourth");
+		/* THE AGENDA IN BINARY, sec 1963: the four, whole, in the verb's
+		 * order, then ok; a window ending before it starts refused. */
+		{
+			uint8_t ask_msg[18] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_AGENDA };
+			const uint64_t from = 1893369600u, to = 1893888000u;
+			size_t k;
+
+			for (k = 0; k < 8u; k++) {
+				ask_msg[2 + k] = (uint8_t)(from >> (56u - 8u * k));
+				ask_msg[10 + k] = (uint8_t)(to >> (56u - 8u * k));
+			}
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, sizeof(ask_msg), bput, NULL)
+			              && n_said == 5u && status_at(4, FZN_STATUS_OK) && said[0][1] == 0x94
+			              && said[0][6] == 0x70 && said[0][7] == 0xdb && said[0][8] == 0x05
+			              && said[0][9] == 0x90 && said[0][20] == 6u && said[3][18] == 1u && said[3][20] == 7u,
+			      "the agenda asked in binary was not the four in order, the rent's a whole day, then ok");
+			for (k = 0; k < 8u; k++) {
+				ask_msg[2 + k] = (uint8_t)(to >> (56u - 8u * k));
+				ask_msg[10 + k] = (uint8_t)(from >> (56u - 8u * k));
+			}
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, sizeof(ask_msg), bput, NULL)
+			              && n_said == 1u && status_at(0, FZN_STATUS_ERROR),
+			      "a binary window ending before it starts was not refused");
+		}
 		CHECK(ask("list agenda 1893888000 1893369600") == FZN_REPLY_MALFORMED, "a window ending before it starts refused");
 		CHECK(ask("list agenda 1893369600 1893888000 9") == FZN_REPLY_MALFORMED, "a page past the last refused");
 		/* A BIRTHDAY, sec 1648: an address-book entry's BDAY a whole day
@@ -2896,8 +2966,42 @@ static void test_import_vcard(void)
 			      "a trashed task is on no list");
 			snprintf(tline, sizeof(tline), "set note %s untrash", taxes);
 			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: back from the trash");
-			snprintf(tline, sizeof(tline), "set note %s undone", taxes);
-			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: undone again");
+			/* THE TASKS IN BINARY, sec 1963: with `all` the three, the
+			 * done one last and said done; then undone again in binary,
+			 * as `set note ID undone`. */
+			{
+				uint8_t ask_msg[48] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_TASKS, 1u };
+				size_t k;
+
+				snprintf(tline, sizeof(tline), "set note %s done", taxes);
+				CHECK(ask(tline) == FZN_REPLY_OK, "fixture: done again");
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 3u, bput, NULL) && n_said == 4u
+				              && status_at(3, FZN_STATUS_OK) && said[0][1] == 0x96 && said[0][2] == 1u
+				              && said[0][11] == 0u && said[2][2] == 0u && said[2][11] == 1u
+				              && said_len[2] == 2u + 1u + 8u + 1u + 32u + 2u + 1u + 5u
+				              && memcmp(said[2] + said_len[2] - 5u, "Taxes", 5u) == 0,
+				      "the tasks asked in binary were not the three, the rent due, the taxes done and last");
+				ask_msg[1] = FZN_NOTES_LOCAL_OP_OCCURRENCE;
+				for (k = 0; k < FZN_TREE_ID_LEN; k++) {
+					unsigned byte = 0;
+
+					(void)sscanf(taxes + 2u * k, "%2x", &byte);
+					ask_msg[2 + k] = (uint8_t)byte;
+				}
+				ask_msg[34] = 2u;
+				memset(ask_msg + 35, 0, 8u);
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 43u, bput, NULL) && n_said == 1u
+				              && status_at(0, FZN_STATUS_OK) && ask("list tasks") == FZN_REPLY_OK
+				              && !strncmp(detail_of(), "3 0 ", 4u),
+				      "a task undone in binary was not open again");
+				ask_msg[34] = 3u;
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 43u, bput, NULL) && n_said == 1u
+				              && status_at(0, FZN_STATUS_ERROR),
+				      "a skip of a task with no series was not refused in the verb's words");
+			}
 			/* A REPEATING TASK DONE, sec 1647: moved a week and kept
 			 * open; done on its last, done. */
 			{

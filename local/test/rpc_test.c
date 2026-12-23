@@ -3201,6 +3201,120 @@ static void test_file_status_in_binary(void)
 	}
 }
 
+/* THE CALENDAR AND ITS KIN IN BINARY, sec 1963: each request's bytes, its
+ * rows read, a cut answer refused, and a node reading no binary asked the
+ * verb. */
+static void test_calendar_in_binary(void)
+{
+	static struct bscript agenda, tasks, made, ok, meta, written, folder, cut, old;
+	static fzn_rpc_agenda_row_t rows[4];
+	uint8_t id[32], got[32], row[400], m[420];
+	uint32_t row_len = 0, n = 0;
+	size_t count = 0, total = 0, w = 0, l = 0, next = 0;
+	uint64_t bytes = 0;
+	char labels[16];
+	size_t labels_len = 0;
+	uint32_t colour = 0;
+
+	memset(id, 0x4d, sizeof(id));
+	/* TWO OCCURRENCES, the first before 1970's start of the window. */
+	if (fzn_notes_local_agenda_row_build(row, sizeof(row), -60, 3600, 3u, 6u, id, (const uint8_t *)"Hi", 2u,
+	                                     &row_len) == SITU_OK
+	    && fzn_notes_local_message_build_agenda_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+	               == SITU_OK) {
+		framed(&agenda, 0, m, n);
+		framed(&agenda, 0, m, n);
+		framed(&cut, 0, m, n);
+	}
+	status_onto(&agenda, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &agenda);
+	CHECK(fzn_rpc_agenda(&c, 1000, 2000, rows, 1, &count, &total) == FZN_RPC_OK && count == 1u && total == 2u
+	              && rows[0].start == -60 && rows[0].end == 3600 && rows[0].all_day == 1u && rows[0].cancelled == 1u
+	              && rows[0].type == 6u && rows[0].id[31] == 0x4d && rows[0].title_len == 2u
+	              && strcmp(rows[0].title, "Hi") == 0 && agenda.asked_len[0] == 18u && agenda.asked[0][0] == 0x08
+	              && agenda.asked[0][1] == 0x93 && agenda.asked[0][8] == 0x03 && agenda.asked[0][9] == 0xe8
+	              && agenda.asked[0][16] == 0x07 && agenda.asked[0][17] == 0xd0,
+	      "the agenda was not asked in binary, its window as sent, its rows read to the room given");
+	bon(&c, &cut);
+	CHECK(fzn_rpc_agenda(&c, 1000, 2000, rows, 4, &count, &total) != FZN_RPC_OK,
+	      "an agenda cut before its STATUS was read as whole");
+	if (fzn_notes_local_task_row_build(row, sizeof(row), 1u, 86400, 1u, id, 2u, (const uint8_t *)"Do", 2u,
+	                                   &row_len) == SITU_OK
+	    && fzn_notes_local_message_build_task_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+	               == SITU_OK)
+		framed(&tasks, 0, m, n);
+	status_onto(&tasks, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &tasks);
+	CHECK(fzn_rpc_tasks(&c, 1, rows, 4, &count, &total) == FZN_RPC_OK && count == 1u && total == 1u
+	              && rows[0].type == 7u && rows[0].all_day == 1u && rows[0].start == 86400 && rows[0].end == 1
+	              && rows[0].depth == 2u && strcmp(rows[0].title, "Do") == 0 && tasks.asked_len[0] == 3u
+	              && tasks.asked[0][1] == 0x95 && tasks.asked[0][2] == 1u,
+	      "the tasks were not asked in binary, every field of a row read");
+	if (fzn_notes_local_added_build(row, sizeof(row), id, &row_len) == SITU_OK
+	    && fzn_notes_local_message_build_added(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n) == SITU_OK)
+		framed(&made, 0, m, n);
+	status_onto(&made, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &made);
+	memset(got, 0, sizeof(got));
+	CHECK(fzn_rpc_occurrence_split(&c, id, 0x65000000, got) == FZN_RPC_OK && got[0] == 0x4d
+	              && made.asked[0][1] == 0x92 && made.asked[0][34] == 5u && made.asked[0][39] == 0x65,
+	      "a split was not asked in binary as what 5, its new note read from its row");
+	status_onto(&ok, 0, FZN_STATUS_OK, NULL);
+	status_onto(&ok, 1, FZN_STATUS_ERROR, "not a task");
+	bon(&c, &ok);
+	CHECK(fzn_rpc_task_done(&c, id, 1) == FZN_RPC_OK && ok.asked[0][1] == 0x92 && ok.asked[0][34] == 1u
+	              && fzn_rpc_occurrence_skip(&c, id, 7) == FZN_RPC_ERR_STORAGE_IO && strstr(c.error, "not a task")
+	              && ok.asked[1][34] == 3u && ok.asked[1][42] == 7u,
+	      "a task done or a skip was not asked in binary, or a refusal not said in the node's words");
+	if (fzn_notes_local_meta_row_build(row, sizeof(row), 0xff0000ffu, (const uint8_t *)"a\0b", 3u, &row_len)
+	            == SITU_OK
+	    && fzn_notes_local_message_build_meta_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+	               == SITU_OK)
+		framed(&meta, 0, m, n);
+	status_onto(&meta, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &meta);
+	CHECK(fzn_rpc_note_meta(&c, id, labels, sizeof(labels), &labels_len, &colour) == FZN_RPC_OK
+	              && colour == 0xff0000ffu && labels_len == 3u && memcmp(labels, "a\0b", 3) == 0
+	              && meta.asked_len[0] == 66u && meta.asked[0][1] == 0x97 && meta.asked[0][2] == 0
+	              && meta.asked[0][65] == 0x4d,
+	      "a note's meta was not asked in binary, its colour and labels read");
+	if (fzn_notes_local_written_build(row, sizeof(row), 300u, 0u, 0u, 0u, &row_len) == SITU_OK
+	    && fzn_notes_local_message_build_written(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n) == SITU_OK)
+		framed(&written, 0, m, n);
+	status_onto(&written, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &written);
+	CHECK(fzn_rpc_note_part_write(&c, id, 2u, "/tmp/x", &bytes) == FZN_RPC_OK && bytes == 300u
+	              && written.asked[0][1] == 0x99 && written.asked[0][34] == 1u && written.asked[0][42] == 2u
+	              && written.asked[0][44] == 6u && written.asked[0][45] == '/',
+	      "a part written out was not asked in binary, its size read");
+	if (fzn_notes_local_written_build(row, sizeof(row), 900u, 4u, 1u, 9u, &row_len) == SITU_OK
+	    && fzn_notes_local_message_build_written(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n) == SITU_OK)
+		framed(&folder, 0, m, n);
+	status_onto(&folder, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &folder);
+	CHECK(fzn_rpc_notes_folder_write_page(&c, id, FZN_RPC_FOLDER_ICS, "/tmp/x.ics", 3u, &w, &l, &bytes, &next)
+	                      == FZN_RPC_OK
+	              && w == 4u && l == 1u && bytes == 900u && next == 9u && folder.asked[0][34] == 5u
+	              && folder.asked[0][42] == 3u,
+	      "a folder's page was not asked in binary as ics from 3, every number read");
+	{
+		static const char two[] = "ok 2 0 60,3660,0,6,4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d,a "
+		                          "70,80,0,6,4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d,b";
+		struct script s = { { two, "ok" }, 0, 2, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a notes request");
+		status_onto(&old, 1, FZN_STATUS_MALFORMED, "not a notes request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_agenda(&c, 0, 100, rows, 4, &count, &total) == FZN_RPC_OK && count == 2u && total == 2u
+		              && rows[1].start == 70 && strncmp(s.asked[0], "list agenda 0 100 0", 19) == 0
+		              && fzn_rpc_task_done(&c, id, 0) == FZN_RPC_OK
+		              && strncmp(s.asked[1], "set note 4d4d", 13) == 0 && strstr(s.asked[1], " undone"),
+		      "a node reading no calendar in binary was not asked the verbs");
+	}
+}
+
 /* THE NOTEBOOK'S WRITES IN BINARY, sec 1218: an add's id read from its
  * row, a change's request bytes, a refusal in the node's words, a second
  * row refused, and a node reading no binary asked the verb. */
@@ -4340,6 +4454,7 @@ int main(void)
 	test_library_show_in_binary();
 	test_file_status_in_binary();
 	test_note_writes_in_binary();
+	test_calendar_in_binary();
 	test_notes_in_binary();
 	test_group_notebook_in_binary();
 	test_notes_stamp_in_binary();

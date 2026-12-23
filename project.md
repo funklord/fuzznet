@@ -96156,3 +96156,41 @@ The text read is still checked by the earlier tests, which speak to a node with 
 `tool/rpc_probe.c` (`live_rpc` a) asks eleven of them of a running node: ten answered by the
 binary leg and read, and a host that is none refused in its words. Sabotage: four
 entries (`daemon-machine-*`, `rpc-machine-denied-as-error`, `rpc-hostup-until-as-next`).
+
+## 1963. The local leg in binary: the calendar, a note's meta and what is written out, 2026-12-23 {#local-binary-calendar}
+
+Status:  settled 2026-12-23
+Decides: local-binary-calendar
+
+Sec 1101's step 2 for the notebook's remaining calls (sec 1061's local leg). Nine operations join
+FZN_CMD_NOTES (`node/notes_local.situ`, 146 to 154), each run as its verb runs it:
+
+- **`occurrence`** (146): a task done or undone, an occurrence skipped, detached or split -- `set
+  note ID done|undone|skip|detach|split [START]` through the verb's own handler; a detach or a split
+  answered `added`, the new note's id. A write, published as `note` (sec 1221).
+- **`agenda`** (147) and **`tasks`** (149): every row a message, `agenda_row` and `task_row`, then
+  ok. The rows come from the same gathering the verbs' pages are cut from (`agenda_gather`,
+  `tasks_gather` in `node/notes.c`), so text and binary cannot list two things; in binary there is
+  no paging, a message a row. An occurrence's start is signed, as one may begin before 1970.
+- **`meta`** (151): `get note ID meta` as a `meta_row`, the labels raw, this user's own notes.
+- **`write_out`** (153): a mail's part, a version of the history, or a folder's page as mbox, vcf or
+  ics written to a path on this host, through `get note ID part N PATH`, `get history ID N file
+  PATH` and `get note ID mbox|vcf|ics [FROM] PATH`; the numbers answered as `written`.
+
+The typed client (`local/rpc.c`) asks each in binary and asks the verb of a node of before:
+`fzn_rpc_agenda`, `fzn_rpc_tasks`, `fzn_rpc_task_done`, `fzn_rpc_occurrence_skip`,
+`fzn_rpc_occurrence_detach`, `fzn_rpc_occurrence_split`, `fzn_rpc_note_meta`,
+`fzn_rpc_note_part_write`, `fzn_rpc_note_version_write`, `fzn_rpc_notes_folder_write_page`. Two
+needed no new message: `fzn_rpc_note_labels_set` is `change` field 2 (sec 1218), an empty label
+still refused before asking; `fzn_rpc_notes_attach` is `fzn_rpc_note_attach` (sec 1220), its
+reference built from root, key and length.
+
+**Left in text:** `fzn_rpc_note_parts`, `fzn_rpc_note_versions` and `fzn_rpc_notes_import_page`,
+whose answers are escaped lists paged by the reply's size -- each wants its own gathering split
+from its verb as the agenda's was, not done here.
+
+**Tests:** `rpc_test` (each request's bytes, rows read to the room given and counted past it, a cut
+answer refused, a refusal in the node's words, the verbs asked of a node reading no binary);
+`notes_test` (the agenda and tasks in binary against the text fixtures, a task undone and a skip
+refused in binary, the meta raw, a folder written out and its numbers); the vectors. Sabotage:
+eight entries; three agenda entries repointed at the gathering.

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145
+  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145 occurrence=146 agenda=147 agenda_row=148 tasks=149 task_row=150 meta=151 meta_row=152 write_out=153 written=154
 
 enum field : u8 unknown=error
   title=1 labels=2 colour=3 parent=4 pin=5 unpin=6 trash=7 untrash=8 archive=9 unarchive=10
@@ -32,6 +32,19 @@ struct add size=35..290
 
 struct added size=32
   @0x0000   32        u8         id  big
+
+struct agenda size=16
+  @0x0000   8         u64        from  big max=9223372036854775807
+  @0x0008   8         u64        to  big max=9223372036854775807
+
+struct agenda_row size=52..307
+  @0x0000   8         i64        start  big
+  @0x0008   8         i64        end  big
+  @0x0010   1         u8         day  max=3
+  @0x0011   2         u16        content_type  big
+  @0x0013   32        u8         id  big
+  @0x0033   1         u8         title_len
+  @0x0034   0..255    u8         title  sized-by=title_len
 
 struct attach size=105..360
   @0x0000   32        u8         parent  big
@@ -75,7 +88,21 @@ struct message size=2..8044
   body case 143: trash_empty nothing
   body case 144: trash_emptied trash_emptied
   body case 145: attach attach
+  body case 146: occurrence occurrence
+  body case 147: agenda agenda
+  body case 148: agenda_row agenda_row
+  body case 149: tasks tasks
+  body case 150: task_row task_row
+  body case 151: meta note_ask
+  body case 152: meta_row meta_row
+  body case 153: write_out write_out
+  body case 154: written written
   body case default: error
+
+struct meta_row size=6..1030
+  @0x0000   4         u32        colour  big
+  @0x0004   2         u16        labels_len  big max=1024
+  @0x0006   0..1024   u8         labels  sized-by=labels_len
 
 struct note_ask size=64
   @0x0000   32        u8         sharer  big
@@ -121,6 +148,11 @@ struct notes size=64
 
 struct nothing size=0
 
+struct occurrence size=41
+  @0x0000   32        u8         id  big
+  @0x0020   1         u8         what  min=1 max=5
+  @0x0021   8         u64        start  big max=9223372036854775807
+
 struct share size=36..99
   @0x0000   32        u8         subtree  big
   @0x0020   1         u8         add  max=1
@@ -138,6 +170,18 @@ struct share_row size=35..99
 struct stamp_row size=8
   @0x0000   8         u64        stamp  big
 
+struct task_row size=45..300
+  @0x0000   1         u8         has_due  max=1
+  @0x0001   8         i64        due  big
+  @0x0009   1         u8         done  max=1
+  @0x000a   32        u8         id  big
+  @0x002a   2         u16        depth  big
+  @0x002c   1         u8         title_len
+  @0x002d   0..255    u8         title  sized-by=title_len
+
+struct tasks size=1
+  @0x0000   1         u8         all  max=1
+
 struct text size=42..8042
   @0x0000   32        u8         id  big
   @0x0020   4         u32        total  big max=262144
@@ -148,3 +192,16 @@ struct text size=42..8042
 struct trash_emptied size=16
   @0x0000   8         u64        queued  big
   @0x0008   8         u64        pending  big
+
+struct write_out size=44..554
+  @0x0000   32        u8         id  big
+  @0x0020   1         u8         what  min=1 max=5
+  @0x0021   8         u64        from  big
+  @0x0029   2         u16        path_len  big min=1 max=511
+  @0x002b   1..511    u8         path  sized-by=path_len
+
+struct written size=32
+  @0x0000   8         u64        bytes  big
+  @0x0008   8         u64        written  big
+  @0x0010   8         u64        left  big
+  @0x0018   8         u64        next  big

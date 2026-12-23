@@ -30,6 +30,15 @@ enum op : u8 {
 	trash_empty = 143, // the trash emptied, as `remove note trash` (sec 1220)
 	trash_emptied = 144, // an answer: what was queued, and what waits
 	attach   = 145, // a file attached in a folder, as `add attachment` (sec 1220)
+	occurrence = 146, // a task done or undone, an occurrence skipped, detached or split (sec 1963)
+	agenda   = 147, // the occurrences in a window, as `list agenda` (sec 1963)
+	agenda_row = 148, // an answer: one occurrence
+	tasks    = 149, // the tasks, as `list tasks [all]` (sec 1963)
+	task_row = 150, // an answer: one task
+	meta     = 151, // a note's colour and labels, as `get note ID meta` (sec 1963)
+	meta_row = 152, // an answer: them
+	write_out = 153, // a part, version or folder written to a file here (sec 1963)
+	written  = 154, // an answer: what was written
 	default  = error,
 }
 
@@ -219,6 +228,88 @@ struct note_row {
 	u8   labels[labels_len];
 }
 
+// NOTE ID changed as a calendar item, sec 1963: WHAT 1 its task done, 2
+// not done again, as `set note ID done|undone`; 3 the occurrence at START
+// skipped, 4 detached into a note of its own, 5 the series split there, as
+// `set note ID skip|detach|split START`. START seconds since 1970, 0 for
+// 1 and 2. A detach or a split is answered `added`, the new note's id;
+// then a STATUS.
+struct occurrence {
+	u8   id[32];
+	u8   what [min = 1, max = 5];
+	u64  start [max = 9223372036854775807];
+}
+
+// FROM and TO a window, seconds since 1970 UTC, FROM before TO.
+// Answered an agenda_row each, in order of start, then a STATUS ok.
+struct agenda {
+	u64  from [max = 9223372036854775807];
+	u64  to [max = 9223372036854775807];
+}
+
+// ONE OCCURRENCE, as a `list agenda` row says it: START and END seconds
+// since 1970 UTC, END START for an instant; DAY flags, 1 a whole day, 2
+// called off (sec 1661); CONTENT_TYPE the note's, 5, 6 or 7; TITLE raw.
+struct agenda_row {
+	i64  start;
+	i64  end;
+	u8   day [max = 3];
+	u16  content_type;
+	u8   id[32];
+	u8   title_len;
+	u8   title[title_len];
+}
+
+// ALL 1 for the done tasks too, after the open. Answered a task_row
+// each, in the order `list tasks` lists them, then a STATUS ok.
+struct tasks {
+	u8   all [max = 1];
+}
+
+// ONE TASK: HAS_DUE 1 when DUE is its due instant, seconds since 1970
+// UTC; DONE 1 for a task done; DEPTH how far below its parent task (sec
+// 1669); TITLE raw.
+struct task_row {
+	u8   has_due [max = 1];
+	i64  due;
+	u8   done [max = 1];
+	u8   id[32];
+	u16  depth;
+	u8   title_len;
+	u8   title[title_len];
+}
+
+// COLOUR RRGGBBAA, 0 unset; LABELS raw, NUL between two.
+struct meta_row {
+	u32  colour;
+	u16  labels_len [max = 1024];
+	u8   labels[labels_len];
+}
+
+// NOTE ID written out to PATH, an absolute path on this host's file system
+// (sec 662): WHAT 1 a mail's part, FROM its index, as `get note ID part N
+// PATH`; 2 a version of its history, FROM which, as `get history ID N
+// file PATH`; 3, 4 and 5 the folder as mbox, vcf or ics, FROM the page's
+// first note, as `get note ID mbox|vcf|ics [FROM] PATH`. Answered
+// `written`, then a STATUS.
+struct write_out {
+	u8   id[32];
+	u8   what [min = 1, max = 5];
+	u64  from;
+	u16  path_len [min = 1, max = 511];
+	u8   path[path_len];
+}
+
+// BYTES written; for a folder WRITTEN the notes and LEFT those left out
+// of this page, and NEXT the next page's FROM, 0 when done -- all 0 for a
+// part or a version.
+struct written {
+	u64  bytes;
+	u64  written;
+	u64  left;
+	u64  next;
+}
+
 struct message {
 	u8   cmd [must_eq = 8];
 	op   op;
@@ -242,6 +333,15 @@ struct message {
 		case op.trash_empty: nothing trash_empty;
 		case op.trash_emptied: trash_emptied trash_emptied;
 		case op.attach:   attach   attach;
+		case op.occurrence: occurrence occurrence;
+		case op.agenda:   agenda   agenda;
+		case op.agenda_row: agenda_row agenda_row;
+		case op.tasks:    tasks    tasks;
+		case op.task_row: task_row task_row;
+		case op.meta:     note_ask meta;
+		case op.meta_row: meta_row meta_row;
+		case op.write_out: write_out write_out;
+		case op.written:  written  written;
 		default: error;
 	}
 }

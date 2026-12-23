@@ -4750,6 +4750,9 @@ static fzn_status_t status_of(fzn_notes_err_t err)
  * the daemon writes nothing and a 32 KiB piece was lost. */
 #define FZN_NODE_NOTES_PIECE 8000u
 
+static int binary_calendar(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx,
+                           int *done);
+
 int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t *msg, size_t len,
                           fzn_node_notes_put_t put, void *put_ctx)
 {
@@ -4785,6 +4788,13 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_TRASH_EMPTY
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ATTACH)
 		return binary_write(n, v, put, put_ctx);
+	{
+		int done = 0;
+		const int r = binary_calendar(n, v, put, put_ctx, &done);
+
+		if (done)
+			return r;
+	}
 	/* THE STAMP, sec 1199: `get notes`' number, a row and then ok. */
 	if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_STAMP) {
 		uint32_t row_len = 0, out_len = 0;
@@ -5256,6 +5266,57 @@ static int number_word(const uint8_t **at, size_t *left, int64_t *v)
 	return 1;
 }
 
+/* EVERY OCCURRENCE overlapping [FROM, TO), as `list agenda` lists them,
+ * into `a` in order of start, the view loaded: NULL, or why not -- for the
+ * verb and its binary form alike (sec 1963). */
+static const char *agenda_gather(fzn_node_notes_t *n, int64_t from, int64_t to, struct agenda *a)
+{
+	static fzn_note_t note;
+	size_t i;
+
+	moved_load(n);
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return "no memory for the agenda";
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return "the notes would not read";
+	for (i = 0; i < view->count && !a->full; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		const int task = node->content_type == FZN_NOTE_TYPE_TASK;
+		const int person = node->content_type == FZN_NOTE_TYPE_PERSON;
+		fzn_note_meta_t meta;
+
+		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task && !person) || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			continue;
+		a->at = (uint32_t)i;
+		if (person)
+			(void)fzn_person_birthdays(note.text, note.text_len, host_zone(), from, to, agenda_take, a);
+		else {
+			struct series s;
+			fzn_item_moved_fn moved_fn = series_of(&note, task, &s);
+			const size_t before = a->count;
+			size_t k;
+
+			(void)fzn_item_occurrences_except(note.text, note.text_len, task, host_zone(), from, to, moved_fn,
+			                                  &s, agenda_take, a);
+			/* CALLED OFF, sec 1661: listed, and said to be. */
+			if (fzn_item_cancelled(note.text, note.text_len, task))
+				for (k = before; k < a->count; k++)
+					a->rows[k].day |= 2u;
+		}
+	}
+	if (a->full) {
+		free(a->rows);
+		a->rows = NULL;
+		return "no memory for the agenda";
+	}
+	if (a->count)
+		qsort(a->rows, a->count, sizeof(*a->rows), by_start);
+	return NULL;
+}
+
 /* `list agenda FROM TO [INDEX]`: `ok TOTAL INDEX START,END,DAY,TYPE,ID,TITLE
  * ...`, every occurrence of an event or a task (secs 1626, 1629) that
  * overlaps [FROM, TO) -- seconds since 1970 UTC -- in order of start, a
@@ -5273,54 +5334,19 @@ static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	const size_t limit = fzn_reply_ok_room(cap);
 	int64_t from, to, index = 0;
 	size_t i, used, answered;
+	const char *why;
 	int m;
 
 	if (!number_word(&at, &left, &from) || !number_word(&at, &left, &to)
 	    || (left && !number_word(&at, &left, &index)) || left || to <= from)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "list agenda FROM TO [INDEX], FROM before TO");
-	moved_load(n);
-	if (!view && !(view = calloc(1u, sizeof(*view))))
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the agenda");
-	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
-		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
-	for (i = 0; i < view->count && !a.full; i++) {
-		const fzn_tree_node_t *node = &view->nodes[i];
-		const int task = node->content_type == FZN_NOTE_TYPE_TASK;
-		const int person = node->content_type == FZN_NOTE_TYPE_PERSON;
-		fzn_note_meta_t meta;
-
-		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task && !person) || !view->mark[i]
-		    || fzn_notes_purge_pending(&n->store, node->id)
-		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
-		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
-			continue;
-		a.at = (uint32_t)i;
-		if (person)
-			(void)fzn_person_birthdays(note.text, note.text_len, host_zone(), from, to, agenda_take, &a);
-		else {
-			struct series s;
-			fzn_item_moved_fn moved_fn = series_of(&note, task, &s);
-			const size_t before = a.count;
-			size_t k;
-
-			(void)fzn_item_occurrences_except(note.text, note.text_len, task, host_zone(), from, to, moved_fn,
-			                                  &s, agenda_take, &a);
-			/* CALLED OFF, sec 1661: listed, and said to be. */
-			if (fzn_item_cancelled(note.text, note.text_len, task))
-				for (k = before; k < a.count; k++)
-					a.rows[k].day |= 2u;
-		}
-	}
-	if (a.full) {
-		free(a.rows);
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the agenda");
-	}
+	why = agenda_gather(n, from, to, &a);
+	if (why)
+		return say(reply, cap, FZN_REPLY_ERROR, why);
 	if ((size_t)index > a.count) {
 		free(a.rows);
 		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last occurrence");
 	}
-	if (a.count)
-		qsort(a.rows, a.count, sizeof(*a.rows), by_start);
 	m = snprintf(detail, sizeof(detail), "%zu %lld", a.count, (long long)index);
 	if (m < 0 || (size_t)m >= limit) {
 		free(a.rows);
@@ -5508,42 +5534,24 @@ static int by_due(const void *pa, const void *pb)
 	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
 }
 
-/* `list tasks [all] [INDEX]`: `ok TOTAL INDEX DUE,DONE,ID,DEPTH,TITLE ...`, every
- * task not done -- or with `all`, the done after them -- the dated by their
- * due day (seconds since 1970 UTC, a date its midnight in the host's zone),
- * then the undated, newest first, a page at a time (sec 1642); a subtask
- * after its parent, DEPTH how far below it (sec 1669). DUE is `-` for
- * none, DONE 1 for a task done. Trashed tasks are not listed. */
-static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+/* EVERY TASK not done, or with ALL every one, as `list tasks` lists them:
+ * the rows, and the order and depth to list them in, the view loaded --
+ * NULL, or why not, for the verb and its binary form alike (sec 1963).
+ * The caller frees the three. */
+static const char *tasks_gather(fzn_node_notes_t *n, int all, struct task_row **rows_out, uint32_t **order,
+                                uint32_t **depth, size_t *count_out)
 {
 	static fzn_note_t note;
-	static char detail[FZN_REPLY_MAX];
 	struct task_row *rows = NULL;
-	uint32_t *order = NULL, *depth = NULL;
-	const size_t limit = fzn_reply_ok_room(cap);
-	size_t count = 0, room = 0, i, used, index = 0;
-	const uint8_t *w = NULL;
-	size_t w_len = 0;
-	int all = 0, m;
+	size_t count = 0, room = 0, i;
 
-	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "all")) {
-		all = 1;
-		if (!word(&at, &left, &w, &w_len))
-			w_len = 0;
-	}
-	if (w_len) {
-		for (i = 0; i < w_len; i++) {
-			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
-				return say(reply, cap, FZN_REPLY_MALFORMED, "list tasks [all] [INDEX]");
-			index = (index * 10u) + (size_t)(w[i] - '0');
-		}
-	}
-	if (left)
-		return say(reply, cap, FZN_REPLY_MALFORMED, "list tasks [all] [INDEX]");
+	*rows_out = NULL;
+	*order = *depth = NULL;
+	*count_out = 0;
 	if (!view && !(view = calloc(1u, sizeof(*view))))
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the tasks");
+		return "no memory for the tasks";
 	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
-		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+		return "the notes would not read";
 	for (i = 0; i < view->count; i++) {
 		const fzn_tree_node_t *node = &view->nodes[i];
 		fzn_note_meta_t meta;
@@ -5583,26 +5591,71 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 
 			if (!grown) {
 				free(rows);
-				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the tasks");
+				*rows_out = NULL;
+				return "no memory for the tasks";
 			}
-			rows = grown;
+			rows = *rows_out = grown;
 			room = more;
 		}
 		rows[count++] = r;
 	}
-	if (index > count) {
-		free(rows);
-		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last task");
-	}
 	if (count)
 		qsort(rows, count, sizeof(*rows), by_due);
-	order = malloc((count ? count : 1u) * sizeof(*order));
-	depth = malloc((count ? count : 1u) * sizeof(*depth));
-	if (!order || !depth || !tasks_threaded(rows, count, order, depth)) {
+	*order = malloc((count ? count : 1u) * sizeof(**order));
+	*depth = malloc((count ? count : 1u) * sizeof(**depth));
+	*count_out = count;
+	if (!*order || !*depth || !tasks_threaded(rows, count, *order, *depth)) {
+		free(rows);
+		free(*order);
+		free(*depth);
+		*rows_out = NULL;
+		*order = *depth = NULL;
+		return "no memory for the tasks";
+	}
+	return NULL;
+}
+
+/* `list tasks [all] [INDEX]`: `ok TOTAL INDEX DUE,DONE,ID,DEPTH,TITLE ...`, every
+ * task not done -- or with `all`, the done after them -- the dated by their
+ * due day (seconds since 1970 UTC, a date its midnight in the host's zone),
+ * then the undated, newest first, a page at a time (sec 1642); a subtask
+ * after its parent, DEPTH how far below it (sec 1669). DUE is `-` for
+ * none, DONE 1 for a task done. Trashed tasks are not listed. */
+static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_note_t note;
+	static char detail[FZN_REPLY_MAX];
+	struct task_row *rows = NULL;
+	uint32_t *order = NULL, *depth = NULL;
+	const size_t limit = fzn_reply_ok_room(cap);
+	size_t count = 0, i, used, index = 0;
+	const uint8_t *w = NULL;
+	size_t w_len = 0;
+	const char *why;
+	int all = 0, m;
+
+	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "all")) {
+		all = 1;
+		if (!word(&at, &left, &w, &w_len))
+			w_len = 0;
+	}
+	if (w_len) {
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "list tasks [all] [INDEX]");
+			index = (index * 10u) + (size_t)(w[i] - '0');
+		}
+	}
+	if (left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "list tasks [all] [INDEX]");
+	why = tasks_gather(n, all, &rows, &order, &depth, &count);
+	if (why)
+		return say(reply, cap, FZN_REPLY_ERROR, why);
+	if (index > count) {
 		free(rows);
 		free(order);
 		free(depth);
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the tasks");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last task");
 	}
 	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
 	if (m < 0 || (size_t)m >= limit) {
@@ -5641,6 +5694,225 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 	free(order);
 	free(depth);
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
+/* ---- the calendar, a note's meta, and what is written out, in binary ---- */
+
+/* `ok ID`, a new note's: its id as an `added` row, then ok; else the
+ * verb's answer as a STATUS. */
+static int binary_made(fzn_node_notes_put_t put, void *put_ctx, const char *reply, size_t r)
+{
+	uint8_t id[FZN_TREE_ID_LEN], row[64], out[72];
+	uint32_t row_len = 0, out_len = 0;
+
+	if (r < 3u + 2u * FZN_TREE_ID_LEN || memcmp(reply, "ok ", 3u) != 0)
+		return verb_status(put, put_ctx, reply, r);
+	if (!parse_id((const uint8_t *)reply + 3, 2u * FZN_TREE_ID_LEN, id)
+	    || fzn_notes_local_added_build(row, sizeof(row), id, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_added(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len, &out_len)
+	               != SITU_OK)
+		return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the new note's id would not write");
+	return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+}
+
+/* THE CALENDAR AND ITS KIN ON THE LOCAL LEG, sec 1963: each as its verb
+ * does it -- a write through the verb's own handler, with the argument it
+ * takes; a listing from the same gathering the verb's pages are cut from,
+ * whole, a row each and then ok -- so text and binary cannot say two
+ * things. 0 when `v` is none of these, for the caller to go on. */
+static int binary_calendar(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx, int *done)
+{
+	static const char *const WHAT[] = { "", "done", "undone", "skip", "detach", "split" };
+	static uint8_t row[FZN_NODE_NOTES_BINARY_MAX], out[FZN_NODE_NOTES_BINARY_MAX + 8u];
+	static char reply[FZN_REPLY_MAX];
+	static uint8_t arg[2u * FZN_TREE_ID_LEN + 64u + 512u];
+	static fzn_note_t note;
+	const unsigned op = (unsigned)fzn_notes_local_message_op_get(v);
+	situ_view_t b;
+	size_t used, r, i;
+	uint32_t row_len = 0, out_len = 0;
+	const char *why;
+
+	*done = 1;
+	if (op == FZN_NOTES_LOCAL_OP_OCCURRENCE) {
+		unsigned what;
+
+		if (fzn_notes_local_message_body_occurrence_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not an occurrence");
+		what = fzn_notes_local_occurrence_what_get(b);
+		hex_of(fzn_notes_local_occurrence_id_ptr(b), FZN_TREE_ID_LEN, (char *)arg);
+		used = 2u * FZN_TREE_ID_LEN;
+		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " %s", WHAT[what]);
+		if (what >= 3u)
+			used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " %llu",
+			                         (unsigned long long)fzn_notes_local_occurrence_start_get(b));
+		r = set(n, arg, used, reply, sizeof(reply));
+		return what >= 4u ? binary_made(put, put_ctx, reply, r) : verb_status(put, put_ctx, reply, r);
+	}
+	if (op == FZN_NOTES_LOCAL_OP_AGENDA) {
+		struct agenda a = { NULL, 0, 0, 0, 0 };
+		uint64_t from, to;
+
+		if (fzn_notes_local_message_body_agenda_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not an agenda");
+		from = fzn_notes_local_agenda_from_get(b);
+		to = fzn_notes_local_agenda_to_get(b);
+		if (to <= from)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the window ends before it starts");
+		why = agenda_gather(n, (int64_t)from, (int64_t)to, &a);
+		if (why)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, why);
+		for (i = 0; i < a.count; i++) {
+			const struct occurrence *o = &a.rows[i];
+			const fzn_tree_node_t *node = &view->nodes[o->at];
+			fzn_note_meta_t meta;
+
+			if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+			    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+				note.title_len = 0;
+			if (note.title_len > FZN_NOTE_TITLE_MAX
+			    || fzn_notes_local_agenda_row_build(row, sizeof(row), o->start, o->end, o->day,
+			                                        node->content_type, node->id, note.title,
+			                                        (uint32_t)note.title_len, &row_len)
+			               != SITU_OK
+			    || fzn_notes_local_message_build_agenda_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row,
+			                                                row_len, &out_len)
+			               != SITU_OK) {
+				free(a.rows);
+				return binary_status(put, put_ctx, FZN_STATUS_ERROR, "an occurrence would not list");
+			}
+			if (!put(put_ctx, out, out_len)) {
+				free(a.rows);
+				return 0;
+			}
+		}
+		free(a.rows);
+		return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	if (op == FZN_NOTES_LOCAL_OP_TASKS) {
+		struct task_row *rows = NULL;
+		uint32_t *order = NULL, *depth = NULL;
+		size_t count = 0;
+		int ok = 1;
+
+		if (fzn_notes_local_message_body_tasks_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a tasks request");
+		why = tasks_gather(n, fzn_notes_local_tasks_all_get(b) != 0u, &rows, &order, &depth, &count);
+		if (why)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, why);
+		for (i = 0; ok && i < count; i++) {
+			const struct task_row *t = &rows[order[i]];
+			const fzn_tree_node_t *node = &view->nodes[t->at];
+			fzn_note_meta_t meta;
+
+			if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+			    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+				note.title_len = 0;
+			if (note.title_len > FZN_NOTE_TITLE_MAX || depth[i] > 0xffffu
+			    || fzn_notes_local_task_row_build(row, sizeof(row), t->has_due, t->has_due ? t->due : 0,
+			                                      t->done, node->id, (uint16_t)depth[i], note.title,
+			                                      (uint32_t)note.title_len, &row_len)
+			               != SITU_OK
+			    || fzn_notes_local_message_build_task_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row,
+			                                              row_len, &out_len)
+			               != SITU_OK)
+				ok = -1;
+			else if (!put(put_ctx, out, out_len))
+				ok = 0;
+		}
+		free(rows);
+		free(order);
+		free(depth);
+		if (ok < 0)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a task would not list");
+		return ok && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	if (op == FZN_NOTES_LOCAL_OP_META) {
+		static const uint8_t zero[FZN_PUBKEY_LEN];
+		uint8_t id[FZN_TREE_ID_LEN];
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		fzn_notes_err_t err;
+		size_t idx = 0;
+
+		/* THIS USER'S OWN NOTES, as `get note ID meta` reads them. */
+		if (fzn_notes_local_message_body_meta_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a meta request");
+		if (memcmp(fzn_notes_local_note_ask_sharer_ptr(b), zero, FZN_PUBKEY_LEN) != 0)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a shared note's meta is not asked so");
+		memcpy(id, fzn_notes_local_note_ask_id_ptr(b), FZN_TREE_ID_LEN);
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return binary_status(put, put_ctx, status_of(err), fzn_notes_err_str(err));
+		node = fzn_tree_is_root(id) ? NULL : find(n, id, &idx);
+		if (!node)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, fzn_notes_err_str(FZN_NOTES_ERR_ABSENT));
+		err = read_note(n, &n->store, node, &meta, &note);
+		if (err == FZN_NOTES_ERR_PENDING)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the text is not here yet");
+		if (err != FZN_NOTES_OK)
+			return binary_status(put, put_ctx, status_of(err), fzn_notes_err_str(err));
+		if (note.labels_len > FZN_NOTE_LABELS_MAX
+		    || fzn_notes_local_meta_row_build(row, sizeof(row), meta.colour, note.labels, (uint32_t)note.labels_len,
+		                                      &row_len)
+		               != SITU_OK
+		    || fzn_notes_local_message_build_meta_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
+		                                              &out_len)
+		               != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the meta would not write");
+		return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	if (op == FZN_NOTES_LOCAL_OP_WRITE_OUT) {
+		static const char *const FORMAT[] = { "", "", "", "mbox", "vcf", "ics" };
+		unsigned long long bytes = 0, wrote = 0, left = 0, next = 0;
+		unsigned what;
+		uint64_t from;
+		int k;
+
+		if (fzn_notes_local_message_body_write_out_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a write");
+		what = fzn_notes_local_write_out_what_get(b);
+		from = fzn_notes_local_write_out_from_get(b);
+		if (fzn_notes_local_write_out_path_ptr(b)[0] != '/'
+		    || memchr(fzn_notes_local_write_out_path_ptr(b), '\0', fzn_notes_local_write_out_path_len(b)))
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the path is not absolute");
+		hex_of(fzn_notes_local_write_out_id_ptr(b), FZN_TREE_ID_LEN, (char *)arg);
+		used = 2u * FZN_TREE_ID_LEN;
+		/* THE VERB'S ARGUMENT: `ID part N`, `ID N file` or `ID FORMAT
+		 * [FROM]`, then the path. */
+		if (what == 1u)
+			k = snprintf((char *)arg + used, sizeof(arg) - used, " part %llu ", (unsigned long long)from);
+		else if (what == 2u)
+			k = snprintf((char *)arg + used, sizeof(arg) - used, " %llu file ", (unsigned long long)from);
+		else if (from)
+			k = snprintf((char *)arg + used, sizeof(arg) - used, " %s %llu ", FORMAT[what],
+			             (unsigned long long)from);
+		else
+			k = snprintf((char *)arg + used, sizeof(arg) - used, " %s ", FORMAT[what]);
+		if (k < 0 || used + (size_t)k + fzn_notes_local_write_out_path_len(b) > sizeof(arg))
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the path is too long");
+		used += (size_t)k;
+		memcpy(arg + used, fzn_notes_local_write_out_path_ptr(b), fzn_notes_local_write_out_path_len(b));
+		used += fzn_notes_local_write_out_path_len(b);
+		r = what == 2u ? history_get(n, arg, used, reply, sizeof(reply))
+		               : get(n, &n->store, arg, used, reply, sizeof(reply));
+		/* `ok BYTES` for a part or a version, `ok WRITTEN LEFT BYTES NEXT`
+		 * for a folder's page: the numbers as a row, then ok. */
+		if (r < 3u || memcmp(reply, "ok ", 3u) != 0
+		    || (what <= 2u ? sscanf(reply + 3, "%llu", &bytes) != 1
+		                   : sscanf(reply + 3, "%llu %llu %llu %llu", &wrote, &left, &bytes, &next) != 4))
+			return verb_status(put, put_ctx, reply, r);
+		if (fzn_notes_local_written_build(row, sizeof(row), (uint64_t)bytes, (uint64_t)wrote, (uint64_t)left,
+		                                  (uint64_t)next, &row_len)
+		            != SITU_OK
+		    || fzn_notes_local_message_build_written(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
+		                                             &out_len)
+		               != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "what was written would not say");
+		return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	*done = 0;
+	return 0;
 }
 
 /* ---- the address book as a list, sec 1646 ------------------------------ */

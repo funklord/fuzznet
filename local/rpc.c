@@ -7453,8 +7453,8 @@ static int agenda_row(const char *w, size_t n, fzn_rpc_agenda_row_t *r) {
 	return 1;
 }
 
-int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t *rows, size_t cap,
-                   size_t *count, size_t *total) {
+static int agenda_text(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t *rows, size_t cap,
+                       size_t *count, size_t *total) {
 	char arg[96];
 	size_t index = 0;
 	*count = 0;
@@ -7518,7 +7518,7 @@ static int task_row(const char *w, size_t n, fzn_rpc_agenda_row_t *r) {
 	return 1;
 }
 
-int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap, size_t *count, size_t *total) {
+static int tasks_text(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap, size_t *count, size_t *total) {
 	char arg[48];
 	size_t index = 0;
 	*count = 0;
@@ -7548,7 +7548,7 @@ int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap,
 	return unreadable(c);
 }
 
-int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done) {
+static int task_done_text(fzn_rpc_t *c, const uint8_t id[32], int done) {
 	char arg[96], hex[65];
 	fzn_hex_encode(id, 32, hex);
 	const int arg_len = snprintf(arg, sizeof arg, "note %s %s", hex, done ? "done" : "undone");
@@ -7569,7 +7569,7 @@ static int alarm_put_off_text(fzn_rpc_t *c, const uint8_t id[32], uint32_t secon
 	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
-int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start) {
+static int occurrence_skip_text(fzn_rpc_t *c, const uint8_t id[32], int64_t start) {
 	char arg[112], hex[65];
 	if (start < 0) return encode_failed(c);
 	fzn_hex_encode(id, 32, hex);
@@ -7580,7 +7580,7 @@ int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start) {
 	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
-int fzn_rpc_occurrence_detach(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]) {
+static int occurrence_detach_text(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]) {
 	char arg[112], hex[65];
 	if (start < 0 || !made) return encode_failed(c);
 	fzn_hex_encode(id, 32, hex);
@@ -7593,7 +7593,7 @@ int fzn_rpc_occurrence_detach(fzn_rpc_t *c, const uint8_t id[32], int64_t start,
 	return rest_len == 64 && node_key(rest, 64, made) ? FZN_RPC_OK : unreadable(c);
 }
 
-int fzn_rpc_occurrence_split(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]) {
+static int occurrence_split_text(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]) {
 	char arg[112], hex[65];
 	if (start < 0 || !made) return encode_failed(c);
 	fzn_hex_encode(id, 32, hex);
@@ -7822,7 +7822,7 @@ int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *
 	return unreadable(c);
 }
 
-int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size) {
+static int note_part_write_text(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size) {
 	char arg[96 + 512], hex[65];
 	const size_t path_len = path ? strlen(path) : 0u;
 	/* THE NODE's FILE SYSTEM, sec 662: an absolute path, on one line. */
@@ -7878,7 +7878,7 @@ int fzn_rpc_note_versions(fzn_rpc_t *c, const uint8_t id[32], size_t from, fzn_r
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_note_version_write(fzn_rpc_t *c, const uint8_t id[32], size_t n, const char *path, uint64_t *size) {
+static int note_version_write_text(fzn_rpc_t *c, const uint8_t id[32], size_t n, const char *path, uint64_t *size) {
 	char arg[128 + 512], hex[65];
 	const size_t path_len = path ? strlen(path) : 0u;
 	if (!path_len || path[0] != '/' || path_len >= 512u || memchr(path, '\n', path_len) || memchr(path, '\r', path_len))
@@ -7894,9 +7894,9 @@ int fzn_rpc_note_version_write(fzn_rpc_t *c, const uint8_t id[32], size_t n, con
 
 /* ONE PAGE of a folder written out, sec 1657: `WRITTEN LEFT BYTES NEXT`,
  * NEXT 0 when done -- for a caller saying how far between pages. */
-int fzn_rpc_notes_folder_write_page(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
-                                    const char *path, size_t from, size_t *written, size_t *left_out, uint64_t *bytes,
-                                    size_t *next) {
+static int folder_write_page_text(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
+                                  const char *path, size_t from, size_t *written, size_t *left_out, uint64_t *bytes,
+                                  size_t *next) {
 	static const char *const words[] = { "mbox", "vcf", "ics" };
 	char arg[128 + 512], hex[65];
 	const size_t path_len = path ? strlen(path) : 0u;
@@ -7962,31 +7962,6 @@ int fzn_rpc_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *title,
 	                      content_type, out);
 }
 
-int fzn_rpc_notes_attach(fzn_rpc_t *c, const uint8_t parent[32], const uint8_t root[32],
-                          const uint8_t key[32], uint64_t length, const char *title,
-                          size_t title_len, uint8_t id[32]) {
-	/* The title is the rest of the line, as the node reads it: a newline in
-	 * it would end the request. Empty is refused, as an unnamed file in a
-	 * listing is one nobody can choose. */
-	if (!title_len || title_len > FZN_RPC_NOTES_TITLE_MAX || memchr(title, '\n', title_len) ||
-	    memchr(title, '\r', title_len))
-		return encode_failed(c);
-	char parent_hex[65], root_hex[65], key_hex[65];
-	fzn_hex_encode(parent, 32, parent_hex);
-	fzn_hex_encode(root, 32, root_hex);
-	fzn_hex_encode(key, 32, key_hex);
-	char arg[16 + 64 + 1 + 144 + 1 + FZN_RPC_NOTES_TITLE_MAX + 1];
-	const int arg_len = snprintf(arg, sizeof arg, "attachment %s %s%s%016llx %.*s", parent_hex,
-	                             root_hex, key_hex, (unsigned long long)length, (int)title_len,
-	                             title);
-	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
-	const char *rest = NULL;
-	size_t rest_len = 0;
-	const int rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
-	if (rc != FZN_RPC_OK) return rc;
-	return rest_len == 64 && node_key(rest, 64, id) ? FZN_RPC_OK : unreadable(c);
-}
-
 static int node_note_ref(fzn_rpc_t *c, const char *tree, const uint8_t id[32], uint8_t root[32],
                          uint8_t key[32], uint64_t *length) {
 	char hex[65], arg[80 + 64 + 8];
@@ -8024,8 +7999,8 @@ int fzn_rpc_note_ref(fzn_rpc_t *c, const uint8_t id[32], const uint8_t *from, in
 
 /* `get note ID meta`: `ok COLOUR LABELS` (fuzznet sec 869), LABELS escaped
  * with the NUL between two as `%00`. */
-int fzn_rpc_note_meta(fzn_rpc_t *c, const uint8_t id[32], char *labels, size_t cap, size_t *len,
-                       uint32_t *colour) {
+static int note_meta_text(fzn_rpc_t *c, const uint8_t id[32], char *labels, size_t cap, size_t *len,
+                          uint32_t *colour) {
 	*len = 0;
 	*colour = 0;
 	char arg[8 + 64 + 8], hex[65];
@@ -8057,7 +8032,7 @@ int fzn_rpc_note_meta(fzn_rpc_t *c, const uint8_t id[32], char *labels, size_t c
 /* `set note ID labels [LABEL]...`: `labels` NUL between two, each escaped
  * as one word; none clears them. An empty label, or the lot past what one
  * request carries, is refused here in words. */
-int fzn_rpc_note_labels_set(fzn_rpc_t *c, const uint8_t id[32], const char *labels, size_t len) {
+static int note_labels_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *labels, size_t len) {
 	char arg[FZN_REQUEST_MAX], hex[65];
 	fzn_hex_encode(id, 32, hex);
 	int at = snprintf(arg, sizeof arg, "note %s labels", hex);
@@ -17867,4 +17842,355 @@ int fzn_rpc_setting_votes(fzn_rpc_t *c, fzn_rpc_setting_votes_t *out) {
 		return setting_votes_text(c, out);
 	}
 	return rc;
+}
+
+/* ---- the calendar and its kin in binary, sec 1963 ---- */
+
+/* ROWS OF ONE OP, then a STATUS: `take` reads each row's body; a row of
+ * another op, a second STATUS or a row after it, the answer's fault. */
+struct cal_answer {
+	fzn_rpc_t *c;
+	unsigned op;
+	int (*take)(struct cal_answer *a, situ_view_t v);
+	void *out;
+	size_t cap, count, rows;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void cal_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct cal_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_notes_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_notes_local_message_validate(v) != SITU_OK || fzn_notes_local_message_op_get(v) != a->op
+	    || !a->take(a, v)) {
+		a->bad = 1;
+		return;
+	}
+	a->rows++;
+}
+
+/* Asked in binary: FZN_RPC_OK and `*text` 0 when answered, `*text` 1 when
+ * the node reads none. */
+static int cal_binary(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, struct cal_answer *a, int *text) {
+	a->c = c;
+	const int rc = fzn_rpc_binary(c, ask, ask_len, cal_each, a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a->bad || !a->status_seen) return unreadable(c); /* the answer cut short */
+	if (a->code != FZN_STATUS_OK)
+		return fail(c, a->code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+static void cal_title(fzn_rpc_agenda_row_t *r, const uint8_t *title, size_t len) {
+	int cut = 0;
+	r->title_len = node_keep(title, len, r->title, FZN_RPC_NOTES_TITLE_MAX, &cut);
+	r->title[r->title_len] = '\0';
+}
+
+static int agenda_take(struct cal_answer *a, situ_view_t v) {
+	situ_view_t b;
+	if (fzn_notes_local_message_body_agenda_row_view(v, &b) != SITU_OK) return 0;
+	if (a->count >= a->cap) return 1; /* past `cap`: counted, not kept */
+	fzn_rpc_agenda_row_t *r = (fzn_rpc_agenda_row_t *)a->out + a->count++;
+	const unsigned day = fzn_notes_local_agenda_row_day_get(b);
+	memset(r, 0, sizeof *r);
+	r->start = fzn_notes_local_agenda_row_start_get(b);
+	r->end = fzn_notes_local_agenda_row_end_get(b);
+	r->all_day = (uint8_t)(day & 1u);
+	r->cancelled = (uint8_t)(day >> 1);
+	r->type = fzn_notes_local_agenda_row_content_type_get(b);
+	memcpy(r->id, fzn_notes_local_agenda_row_id_ptr(b), 32);
+	cal_title(r, fzn_notes_local_agenda_row_title_ptr(b), fzn_notes_local_agenda_row_title_len(b));
+	return 1;
+}
+
+int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t *rows, size_t cap,
+                   size_t *count, size_t *total) {
+	uint8_t row[16], msg[24];
+	uint32_t row_len = 0, msg_len = 0;
+	struct cal_answer a;
+	int text = 0;
+	*count = 0;
+	*total = 0;
+	if (from < 0 || to <= from) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the window ends before it starts");
+	if (fzn_notes_local_agenda_build(row, sizeof row, (uint64_t)from, (uint64_t)to, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_agenda(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	a.op = FZN_NOTES_LOCAL_OP_AGENDA_ROW;
+	a.take = agenda_take;
+	a.out = rows;
+	a.cap = cap;
+	const int rc = cal_binary(c, msg, msg_len, &a, &text);
+	if (text) return agenda_text(c, from, to, rows, cap, count, total);
+	if (rc != FZN_RPC_OK) return rc;
+	*count = a.count;
+	*total = a.rows;
+	return FZN_RPC_OK;
+}
+
+static int task_take(struct cal_answer *a, situ_view_t v) {
+	situ_view_t b;
+	if (fzn_notes_local_message_body_task_row_view(v, &b) != SITU_OK) return 0;
+	if (a->count >= a->cap) return 1;
+	fzn_rpc_agenda_row_t *r = (fzn_rpc_agenda_row_t *)a->out + a->count++;
+	memset(r, 0, sizeof *r);
+	r->type = 7;
+	/* AS THE TEXT ROW READS: `start` the due instant, `all_day` 1 where
+	 * there is one, `end` 1 for a task done. */
+	r->all_day = fzn_notes_local_task_row_has_due_get(b);
+	r->start = r->all_day ? fzn_notes_local_task_row_due_get(b) : 0;
+	r->end = fzn_notes_local_task_row_done_get(b);
+	r->depth = fzn_notes_local_task_row_depth_get(b);
+	memcpy(r->id, fzn_notes_local_task_row_id_ptr(b), 32);
+	cal_title(r, fzn_notes_local_task_row_title_ptr(b), fzn_notes_local_task_row_title_len(b));
+	return 1;
+}
+
+int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap, size_t *count, size_t *total) {
+	const uint8_t msg[3] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_TASKS, (uint8_t)(all ? 1 : 0) };
+	struct cal_answer a;
+	int text = 0;
+	*count = 0;
+	*total = 0;
+	memset(&a, 0, sizeof a);
+	a.op = FZN_NOTES_LOCAL_OP_TASK_ROW;
+	a.take = task_take;
+	a.out = rows;
+	a.cap = cap;
+	const int rc = cal_binary(c, msg, sizeof msg, &a, &text);
+	if (text) return tasks_text(c, all, rows, cap, count, total);
+	if (rc != FZN_RPC_OK) return rc;
+	*count = a.count;
+	*total = a.rows;
+	return FZN_RPC_OK;
+}
+
+/* `set note ID done|undone|skip|detach|split [START]` in binary: WHAT 1 to
+ * 5, a detach's or a split's new note read from its `added` row. */
+static int occurrence_binary(fzn_rpc_t *c, const uint8_t id[32], unsigned what, int64_t start, uint8_t *made,
+                             int *text) {
+	uint8_t row[48], msg[56];
+	uint32_t row_len = 0, msg_len = 0;
+	if (fzn_notes_local_occurrence_build(row, sizeof row, id, (uint8_t)what, (uint64_t)start, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_occurrence(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len,
+	                                                &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	return write_binary(c, msg, msg_len, made ? 1 : 0, made, text);
+}
+
+int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done) {
+	int text = 0;
+	if (!id) return encode_failed(c);
+	const int rc = occurrence_binary(c, id, done ? 1u : 2u, 0, NULL, &text);
+	return text ? task_done_text(c, id, done) : rc;
+}
+
+int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start) {
+	int text = 0;
+	if (!id || start < 0) return encode_failed(c);
+	const int rc = occurrence_binary(c, id, 3u, start, NULL, &text);
+	return text ? occurrence_skip_text(c, id, start) : rc;
+}
+
+int fzn_rpc_occurrence_detach(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]) {
+	int text = 0;
+	if (!id || start < 0 || !made) return encode_failed(c);
+	const int rc = occurrence_binary(c, id, 4u, start, made, &text);
+	return text ? occurrence_detach_text(c, id, start, made) : rc;
+}
+
+int fzn_rpc_occurrence_split(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]) {
+	int text = 0;
+	if (!id || start < 0 || !made) return encode_failed(c);
+	const int rc = occurrence_binary(c, id, 5u, start, made, &text);
+	return text ? occurrence_split_text(c, id, start, made) : rc;
+}
+
+/* ONE META ROW: the labels into the caller's room, a cut said. */
+struct meta_out {
+	char *labels;
+	size_t cap, len;
+	uint32_t colour;
+	int cut;
+};
+
+static int meta_take(struct cal_answer *a, situ_view_t v) {
+	struct meta_out *o = a->out;
+	situ_view_t b;
+	if (a->rows || fzn_notes_local_message_body_meta_row_view(v, &b) != SITU_OK) return 0;
+	const size_t n = fzn_notes_local_meta_row_labels_len(b);
+	o->colour = fzn_notes_local_meta_row_colour_get(b);
+	o->cut = n > o->cap;
+	o->len = o->cut ? 0 : n;
+	if (o->len) memcpy(o->labels, fzn_notes_local_meta_row_labels_ptr(b), o->len);
+	return 1;
+}
+
+int fzn_rpc_note_meta(fzn_rpc_t *c, const uint8_t id[32], char *labels, size_t cap, size_t *len,
+                      uint32_t *colour) {
+	uint8_t msg[2 + 64] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_META };
+	struct meta_out o = { labels, cap, 0, 0, 0 };
+	struct cal_answer a;
+	int text = 0;
+	*len = 0;
+	*colour = 0;
+	if (!id) return encode_failed(c);
+	memcpy(msg + 34, id, 32); /* this user's own notes: a zero sharer */
+	memset(&a, 0, sizeof a);
+	a.op = FZN_NOTES_LOCAL_OP_META_ROW;
+	a.take = meta_take;
+	a.out = &o;
+	const int rc = cal_binary(c, msg, sizeof msg, &a, &text);
+	if (text) return note_meta_text(c, id, labels, cap, len, colour);
+	if (rc != FZN_RPC_OK) return rc;
+	if (a.rows != 1u) return unreadable(c);
+	if (o.cut) return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "that note's labels are longer than kept here");
+	*len = o.len;
+	*colour = o.colour;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_note_labels_set(fzn_rpc_t *c, const uint8_t id[32], const char *labels, size_t len) {
+	/* AS THE VERB REFUSES IT: an empty label. Past what one binary change
+	 * carries, the verb, whose own bound is the request's. */
+	for (size_t from = 0; len && from <= len;) {
+		const char *end = memchr(labels + from, 0, len - from);
+		const size_t one = end ? (size_t)(end - (labels + from)) : len - from;
+		if (!one) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a label cannot be empty");
+		from += one + 1;
+	}
+	if (!id || len > 1024) return id ? note_labels_set_text(c, id, labels, len) : encode_failed(c);
+	uint8_t row[32 + 1 + 2 + 1024], msg[sizeof row + 8];
+	uint32_t row_len = 0, msg_len = 0;
+	int text = 0;
+	if (fzn_notes_local_change_build(row, sizeof row, id, (uint8_t)FZN_RPC_NOTE_SET_LABELS, (const uint8_t *)labels,
+	                                 (uint32_t)len, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_change(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = write_binary(c, msg, msg_len, 0, NULL, &text);
+	return text ? note_labels_set_text(c, id, labels, len) : rc;
+}
+
+int fzn_rpc_notes_attach(fzn_rpc_t *c, const uint8_t parent[32], const uint8_t root[32],
+                         const uint8_t key[32], uint64_t length, const char *title,
+                         size_t title_len, uint8_t id[32]) {
+	uint8_t ref[72];
+	/* As before: empty, or a line ending in it, refused here. */
+	if (!title_len || title_len > FZN_RPC_NOTES_TITLE_MAX || memchr(title, '\n', title_len) ||
+	    memchr(title, '\r', title_len))
+		return encode_failed(c);
+	memcpy(ref, root, 32);
+	memcpy(ref + 32, key, 32);
+	for (int i = 0; i < 8; i++) ref[64 + i] = (uint8_t)(length >> (56 - 8 * i));
+	/* THE ATTACH, sec 1220, which asks the verb of a node reading no binary. */
+	return fzn_rpc_note_attach(c, parent, ref, title, title_len, id);
+}
+
+/* ONE `written` ROW. */
+struct written_out {
+	uint64_t bytes, written, left, next;
+};
+
+static int written_take(struct cal_answer *a, situ_view_t v) {
+	struct written_out *o = a->out;
+	situ_view_t b;
+	if (a->rows || fzn_notes_local_message_body_written_view(v, &b) != SITU_OK) return 0;
+	o->bytes = fzn_notes_local_written_bytes_get(b);
+	o->written = fzn_notes_local_written_written_get(b);
+	o->left = fzn_notes_local_written_left_get(b);
+	o->next = fzn_notes_local_written_next_get(b);
+	return 1;
+}
+
+/* A NOTE WRITTEN OUT to PATH on the node, sec 1963: WHAT 1 a part, 2 a
+ * version, 3 to 5 a folder's page. */
+static int write_out_binary(fzn_rpc_t *c, const uint8_t id[32], unsigned what, uint64_t from, const char *path,
+                            struct written_out *o, int *text) {
+	uint8_t row[32 + 1 + 8 + 2 + 512], msg[sizeof row + 8];
+	uint32_t row_len = 0, msg_len = 0;
+	struct cal_answer a;
+	const size_t path_len = strlen(path);
+	if (fzn_notes_local_write_out_build(row, sizeof row, id, (uint8_t)what, from, (const uint8_t *)path,
+	                                    (uint32_t)path_len, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_write_out(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	memset(o, 0, sizeof *o);
+	a.op = FZN_NOTES_LOCAL_OP_WRITTEN;
+	a.take = written_take;
+	a.out = o;
+	const int rc = cal_binary(c, msg, msg_len, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	return a.rows == 1 ? FZN_RPC_OK : unreadable(c);
+}
+
+/* THE NODE's FILE SYSTEM, sec 662: an absolute path, on one line. */
+static int node_path_ok(const char *path) {
+	const size_t n = path ? strlen(path) : 0u;
+	return n && path[0] == '/' && n < 512u && !memchr(path, '\n', n) && !memchr(path, '\r', n);
+}
+
+int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size) {
+	struct written_out o;
+	int text = 0;
+	if (!id || !node_path_ok(path)) return encode_failed(c);
+	const int rc = write_out_binary(c, id, 1u, index, path, &o, &text);
+	if (text) return note_part_write_text(c, id, index, path, size);
+	if (rc == FZN_RPC_OK) *size = o.bytes;
+	return rc;
+}
+
+int fzn_rpc_note_version_write(fzn_rpc_t *c, const uint8_t id[32], size_t n, const char *path, uint64_t *size) {
+	struct written_out o;
+	int text = 0;
+	if (!id || !node_path_ok(path)) return encode_failed(c);
+	const int rc = write_out_binary(c, id, 2u, n, path, &o, &text);
+	if (text) return note_version_write_text(c, id, n, path, size);
+	if (rc == FZN_RPC_OK) *size = o.bytes;
+	return rc;
+}
+
+int fzn_rpc_notes_folder_write_page(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
+                                    const char *path, size_t from, size_t *written, size_t *left_out, uint64_t *bytes,
+                                    size_t *next) {
+	struct written_out o;
+	int text = 0;
+	*written = 0;
+	*left_out = 0;
+	*bytes = 0;
+	*next = 0;
+	if (!folder || !node_path_ok(path) || (unsigned)format > (unsigned)FZN_RPC_FOLDER_ICS) return encode_failed(c);
+	const int rc = write_out_binary(c, folder, 3u + (unsigned)format, from, path, &o, &text);
+	if (text) return folder_write_page_text(c, folder, format, path, from, written, left_out, bytes, next);
+	if (rc != FZN_RPC_OK) return rc;
+	/* A PAGE THAT DID NOT MOVE ON would be asked for ever. */
+	if ((o.next && o.next <= from) || o.next > SIZE_MAX || o.written > SIZE_MAX || o.left > SIZE_MAX)
+		return unreadable(c);
+	*written = (size_t)o.written;
+	*left_out = (size_t)o.left;
+	*bytes = o.bytes;
+	*next = (size_t)o.next;
+	return FZN_RPC_OK;
 }
