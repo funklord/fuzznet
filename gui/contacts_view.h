@@ -105,6 +105,13 @@ public:
 	 * `*stale` is set. Read at each refresh; nullptr for none. */
 	void set_badge(std::function<QString(const QString &name, bool *stale)> badge);
 	bool add_contact(const QString &card, const QString &name);
+	/* A CARD OFFERED BY ANOTHER PROGRAM -- shared to the app as words, or
+	 * handed at launch: the card line shown filled in, whose it is said
+	 * where the card names them, and Ask given the focus. Nothing is sent
+	 * until the person presses Ask, as the words came from elsewhere
+	 * (fuzzypickles' ask, 2026-12-23). `said` is a line of the caller's
+	 * own shown first, as where it came from. Whether it reads as a card. */
+	bool offer_card(const QString &card, const QString &said = {});
 	/* SEVERAL CARDS AT ONCE (sec 1559): pasted together, each asked under
 	 * the name it offers; one alone takes the name box as add_contact
 	 * does. How many were asked. */
@@ -163,6 +170,7 @@ private:
 	QString m_name_for; /* the row the name box was filled for */
 	fzn_press_again m_again; /* Reject and Remove asked again, sec 1515 */
 	QLineEdit *m_card;
+	QPushButton *m_ask_card;
 	QLabel *m_status;
 	std::function<void(const QString &)> m_log;
 	void say(const QString &line);

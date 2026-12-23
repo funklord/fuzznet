@@ -143,7 +143,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_card = new QLineEdit(m_card_row);
 	m_card->setPlaceholderText(tr("Their card, as they sent it (FZC1:...)"));
 	m_card->setAccessibleName(tr("Their card"));
-	auto *ask_card = new QPushButton(tr("Ask"), m_card_row);
+	auto *ask_card = m_ask_card = new QPushButton(tr("Ask"), m_card_row);
 	auto *cancel_card = new QPushButton(tr("Cancel"), m_card_row);
 	/* THEIR CARD SCANNED (sec 1559), as the devices view scans a join
 	 * code: a phone's camera at the card another phone shows. */
@@ -639,6 +639,30 @@ bool fzn_contacts_view::vetoed(const QString &name)
 	if (why.isEmpty())
 		return false;
 	say(why);
+	return true;
+}
+
+bool fzn_contacts_view::offer_card(const QString &card, const QString &said)
+{
+	const QString flat = card.simplified().remove(QLatin1Char(' '));
+	const QByteArray text = flat.toUtf8();
+	char offered[FZN_RPC_PEER_NAME_MAX + 1], where[FZN_RPC_PEER_ADDRESS_MAX + 1];
+	const QString first = said.isEmpty() ? QString() : said + QLatin1Char(' ');
+
+	m_card->setText(flat);
+	m_card_row->show();
+	/* READ HERE, not asked: the card's shape and the name it offers, its
+	 * signature by the node only when Ask sends it. */
+	if (fzn_rpc_node_card_read(text.constData(), (size_t)text.size(), offered, sizeof(offered), where,
+	                           sizeof(where))
+	    != FZN_RPC_OK) {
+		m_card->setFocus();
+		say(first + tr("That is not a fuzznet card: it begins FZC1:."));
+		return false;
+	}
+	m_ask_card->setFocus();
+	say(first + (offered[0] ? tr("%1's card: press Ask to ask them to be a contact.").arg(QString::fromUtf8(offered))
+	                        : tr("A card that offers no name: name them, then press Ask.")));
 	return true;
 }
 

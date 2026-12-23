@@ -418,6 +418,21 @@ int main(int argc, char **argv)
 		v.set_badge(nullptr);
 		v.refresh();
 	}
+	/* A CARD OFFERED by another program: shown, whose said, nothing sent. */
+	{
+		const int before = contact_adds;
+		const bool read = v.offer_card(QString::fromLatin1(ADA_CARD), QStringLiteral("Shared from Mail."));
+		auto *field = v.findChild<QLineEdit *>(QString(), Qt::FindChildrenRecursively);
+		bool shown = false;
+		for (auto *line : v.findChildren<QLineEdit *>())
+			shown |= line->text() == QString::fromLatin1(ADA_CARD) && line->parentWidget()->isVisibleTo(&v);
+		CHECK(read && field && shown && contact_adds == before
+		              && v.status() == "Shared from Mail. ada's card: press Ask to ask them to be a contact.",
+		      "a card offered was not shown filled in and said, or was sent");
+		CHECK(!v.offer_card(QStringLiteral("not a card")) && contact_adds == before
+		              && v.status() == "That is not a fuzznet card: it begins FZC1:.",
+		      "words that are no card were not said so when offered");
+	}
 	/* SEVERAL CARDS AT ONCE (sec 1559), wrapped as a paste may wrap them:
 	 * each asked under the name it offers. */
 	{
