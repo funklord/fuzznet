@@ -96073,3 +96073,42 @@ reported only where a ban reached (`fzn_rule_decide`), so this changes nothing e
 
 **Tests:** `tool/live_ext.py` c4: banned and given `use` back, B calls `jobs` and is refused
 `echo`. Sabotage: one entry.
+
+## 1961. The local leg in binary: the estate's devices and machines, 2026-12-23 {#local-binary-estate}
+
+Status:  settled 2026-12-23
+Decides: local-binary-estate
+
+Sec 1101's step 2 for the estate's devices and machines, the holder's A (sec 1061): each typed call
+asks its message on the local socket first and reads rows, a node of before answering it malformed
+and being asked again in the verb's words. **Every check stays the verb's:** the daemon runs the
+verb's own line through the local dispatch and says its answer as rows and a STATUS, so a change is
+published as its verb publishes it and a refusal comes in its words. They are this node's own
+user's alone, as another local user's line is judged by permit, which the binary path does not run.
+
+**What moved**, `node/members_local.situ` ops 180 to 209 under MEMBERS (9): `offering`, `look`,
+`offers`/`offer_row` (sec 1288); `opens`/`open_row`, every page of `list invite open` in one
+answer, `invite_end`, `invite_for` and `invite_here` answered by a `code_row`; `join`;
+`machines`/`machine_row`, `machine_revoke`/`machine_voted`; `apart`/`apart_row` with an
+`apart_kind_row` per slot (the client still counts one kind under two slots as one), `apart_ask`,
+`apart_leave`/`apart_left`, `apart_back` (`remove apart` and `remove apart old`); `clients`/
+`client_row`, `client_add` answered by a `code_row`, `client_remove`; `machine_own` and `ssh_way`,
+a host's two settings read, set and removed, each with its row. Under TIME (15), `clock`/
+`estate_row` (`get clock`). So `fzn_rpc_device_offer`, `_offer_end`, `_look`, `_found`, `invites`,
+`invite_end`, `invite_for`, `here_invite`, `device_join_begin` (its `get identity` still text),
+`machines`, `machine_revoke`, `apart`, `apart_ask`, `apart_leave`, `apart_back`, `apart_end`,
+`client_add`, `client_list`, `client_remove`, `ssh_way`, `ssh_way_set`, `host_machine_own`,
+`host_machine_own_set` and `clock_get` speak binary first; `apart_tend` does through the calls it
+makes, except what it mends, which is the machine's own lines replayed.
+
+**Left in text, and why:** `fzn_rpc_node` is the verb line itself, the CLI's rendering; `frames`,
+`frame_add` and `quality` are a call's media and belong with the call family (FZN_CMD_CALL), not
+here; `fork_settle` sets an estate setting, which the settings category's `setting` op does not
+yet scope; `peer_rename` asks the contacts category in binary already; `sync_load`,
+`version_list` and `backup_when` have no category here with numbers left (members' 180 to 209 are
+spent) and wait for one.
+
+**Tested:** `rpc_test`'s `test_estate_in_binary` asks each call of a scripted node, the bytes asked
+and the rows read, a node of before asked again in text; `rpc_probe` (`live_rpc` a) reads offers,
+machines, clients, a leaving and the invites of a fresh host, makes an invite for a machine, finds
+it listed and ends it by its code. Sabotage: six in `rpc_test`, two in `live_rpc` only.

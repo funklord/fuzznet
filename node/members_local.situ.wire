@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  siblings=128 sibling_row=129 capabilities=130 capability_row=131 grants=132 grant_row=133 invite=134 invite_row=135 waiting=136 waiting_row=137 answer=138 roots=139 root_row=140 quorum_row=141 votes=142 vote_row=143 successions=144 rekey_row=145 staged=146 staged_row=147 presets=148 preset_row=149 self=150 self_row=151 act=152 revoke=153 revoked=154 unrevoke=155 grant=156 granted=157 unlink=158 relink=159
+  siblings=128 sibling_row=129 capabilities=130 capability_row=131 grants=132 grant_row=133 invite=134 invite_row=135 waiting=136 waiting_row=137 answer=138 roots=139 root_row=140 quorum_row=141 votes=142 vote_row=143 successions=144 rekey_row=145 staged=146 staged_row=147 presets=148 preset_row=149 self=150 self_row=151 act=152 revoke=153 revoked=154 unrevoke=155 grant=156 granted=157 unlink=158 relink=159 offering=180 look=181 offers=182 offer_row=183 opens=184 open_row=185 invite_end=186 invite_for=187 invite_here=188 join=189 machines=190 machine_row=191 machine_revoke=192 machine_voted=193 apart=194 apart_row=195 apart_kind_row=196 apart_ask=197 apart_leave=198 apart_left=199 apart_back=200 clients=201 client_row=202 client_add=203 code_row=204 client_remove=205 machine_own=206 machine_own_row=207 ssh_way=208 ssh_way_row=209
 
 enum act_kind : u8 unknown=error
   root_add=0 root_remove=1 quorum=2 vote_against=3 succession=4 staged_confirm=5 preset=6 vote_setting=7
@@ -33,12 +33,52 @@ struct answer_ask size=33
   @0x0000   32        u8         key  big
   @0x0020   1         u8         let_in  max=1
 
+struct apart_ask size=33
+  @0x0000   1         u8         any  max=1
+  @0x0001   32        u8         key  big
+
+struct apart_back size=1
+  @0x0000   1         u8         old  max=1
+
+struct apart_kind_row size=10..56
+  @0x0000   8         u64        count  big
+  @0x0008   1         u8         what_len  min=1 max=47
+  @0x0009   1..47     u8         what  sized-by=what_len
+
+struct apart_left size=33..252
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         visit_len  max=219
+  @0x0021   0..219    u8         visit  sized-by=visit_len
+
+struct apart_row size=74..273
+  @0x0000   1         u8         state  max=6
+  @0x0001   8         u64        count  big
+  @0x0009   32        u8         was  big
+  @0x0029   32        u8         host  big
+  @0x0049   1         u8         why_len  max=199
+  @0x004a   0..199    u8         why  sized-by=why_len
+
 struct capability_row size=11..27
   @0x0000   1         u8         name_len  max=16
   @0x0001   0..16     u8         name  sized-by=name_len
   ~         1         u8         holds  max=1
   ~         1         u8         hops
   ~         8         u64        expires  big
+
+struct client_add size=6..2052
+  @0x0000   2         u16        prekey_len  big min=1 max=1024
+  @0x0002   1..1024   u8         prekey  sized-by=prekey_len
+  ~         2         u16        list_len  big min=1 max=1024
+  ~         1..1024   u8         list  sized-by=list_len
+
+struct client_row size=34..290
+  @0x0000   32        u8         key  big
+  @0x0020   2         u16        list_len  big max=256
+  @0x0022   0..256    u8         list  sized-by=list_len
+
+struct code_row size=3..1026
+  @0x0000   2         u16        code_len  big min=1 max=1024
+  @0x0002   1..1024   u8         code  sized-by=code_len
 
 struct grant_row size=42..58
   @0x0000   32        u8         grantee  big
@@ -63,10 +103,25 @@ struct invite_row size=1..211
   @0x0000   1         u8         code_len  max=210
   @0x0001   0..210    u8         code  sized-by=code_len
 
-struct message size=2..1436
+struct machine_own_ask size=33
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         what  max=2
+
+struct machine_own_row size=1
+  @0x0000   1         u8         own  max=1
+
+struct machine_row size=48
+  @0x0000   16        u8         machine  big
+  @0x0010   32        u8         host  big
+
+struct machine_voted size=8
+  @0x0000   4         u32        voted  big
+  @0x0004   4         u32        refused  big
+
+struct message size=2..2054
   @0x0000   1         u8         cmd  must_eq=9
   @0x0001   1         op         op
-  @0x0002   0..1434   variant    body
+  @0x0002   0..2052   variant    body
   body switch: op
   body case 128: siblings nothing
   body case 129: sibling_row sibling_row
@@ -100,9 +155,59 @@ struct message size=2..1436
   body case 157: granted granted_row
   body case 158: unlink host_ask
   body case 159: relink host_ask
+  body case 180: offering offer_ask
+  body case 181: look nothing
+  body case 182: offers nothing
+  body case 183: offer_row offer_row
+  body case 184: opens nothing
+  body case 185: open_row open_row
+  body case 186: invite_end word_ask
+  body case 187: invite_for word_ask
+  body case 188: invite_here word_ask
+  body case 189: join word_ask
+  body case 190: machines nothing
+  body case 191: machine_row machine_row
+  body case 192: machine_revoke host_ask
+  body case 193: machine_voted machine_voted
+  body case 194: apart nothing
+  body case 195: apart_row apart_row
+  body case 196: apart_kind_row apart_kind_row
+  body case 197: apart_ask apart_ask
+  body case 198: apart_leave word_ask
+  body case 199: apart_left apart_left
+  body case 200: apart_back apart_back
+  body case 201: clients nothing
+  body case 202: client_row client_row
+  body case 203: client_add client_add
+  body case 204: code_row code_row
+  body case 205: client_remove host_ask
+  body case 206: machine_own machine_own_ask
+  body case 207: machine_own_row machine_own_row
+  body case 208: ssh_way ssh_way_ask
+  body case 209: ssh_way_row ssh_way_row
   body case default: error
 
 struct nothing size=0
+
+struct offer_ask size=2
+  @0x0000   2         u16        seconds  big max=900
+
+struct offer_row size=20..383
+  @0x0000   1         u8         name_len  max=64
+  @0x0001   0..64     u8         name  sized-by=name_len
+  ~         16        u8         fingerprint  big
+  ~         2         u16        code_len  big min=1 max=300
+  ~         1..300    u8         code  sized-by=code_len
+
+struct open_row size=60..124
+  @0x0000   16        u8         id  big
+  @0x0010   8         u64        expires  big
+  @0x0018   1         u8         state  max=2
+  @0x0019   1         u8         kept  max=1
+  @0x001a   1         u8         machine_len  max=64
+  @0x001b   0..64     u8         machine  sized-by=machine_len
+  ~         1         u8         asked  max=1
+  ~         32        u8         device  big
 
 struct preset_row size=3..65
   @0x0000   1         u8         in_force  max=1
@@ -148,6 +253,20 @@ struct sibling_row size=45..336
   ~         1         u8         name_len  max=32
   ~         0..32     u8         name  sized-by=name_len
 
+struct ssh_way_ask size=35..289
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         what  max=2
+  @0x0021   1         u8         jump_len  max=127
+  @0x0022   0..127    u8         jump  sized-by=jump_len
+  ~         1         u8         far_len  max=127
+  ~         0..127    u8         far  sized-by=far_len
+
+struct ssh_way_row size=2..256
+  @0x0000   1         u8         jump_len  max=127
+  @0x0001   0..127    u8         jump  sized-by=jump_len
+  ~         1         u8         far_len  max=127
+  ~         0..127    u8         far  sized-by=far_len
+
 struct staged_row size=5..548
   @0x0000   2         u16        token_len  big max=256
   @0x0002   0..256    u8         token  sized-by=token_len
@@ -163,3 +282,7 @@ struct vote_row size=65
 
 struct waiting_row size=32
   @0x0000   32        u8         key  big
+
+struct word_ask size=2..1026
+  @0x0000   2         u16        word_len  big max=1024
+  @0x0002   0..1024   u8         word  sized-by=word_len

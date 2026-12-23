@@ -5,3 +5,6 @@
 message clocks       0F 80
 message clock_ahead  0F 81 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01 00 00 00 00 00 00 00 2A 00 00 00 00 65 53 F1 00
 message clock_behind 0F 81 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 00 00 00 00 07 00 00 00 00 65 53 F1 3C
+message clock        0F 82
+message estate_row   0F 83 01 00 00 00 00 00 00 05 DC 00 00 00 03 01
+message estate_right 0F 83 00 00 00 00 00 00 00 00 00 00 00 00 00 00

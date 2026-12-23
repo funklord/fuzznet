@@ -2869,11 +2869,121 @@ int fzn_rpc_device_invite(fzn_rpc_t *c, char *code, size_t cap) {
 	return FZN_RPC_OK;
 }
 
+/* ---- the estate's devices and machines in binary, sec 1961 ----
+ *
+ * Each call asks its members_local message first and reads its rows, a node
+ * of before answering it malformed and asked again in the verb's words. */
+typedef int (*estate_row_t)(void *ctx, unsigned op, situ_view_t v);
+
+struct estate_answer {
+	estate_row_t row;
+	void *ctx;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void estate_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct estate_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_members_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_members_local_message_validate(v) != SITU_OK || !a->row
+	    || !a->row(a->ctx, fzn_members_local_message_op_get(v), v))
+		a->bad = 1;
+}
+
+/* REQ asked, each row handed to ROW: FZN_RPC_OK once the node said ok, its
+ * refusal in its words, or *text where it reads no such message. */
+static int estate_ask(fzn_rpc_t *c, const uint8_t *req, size_t len, estate_row_t row, void *ctx, int *text) {
+	struct estate_answer a;
+	memset(&a, 0, sizeof a);
+	a.row = row;
+	a.ctx = ctx;
+	const int rc = fzn_rpc_binary(c, req, len, estate_each, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* the answer cut short */
+	if (a.code != FZN_STATUS_OK)
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+/* OP with no body, or a word_ask: CMD, OP, a two-byte length, the word. */
+static int estate_word(fzn_rpc_t *c, uint8_t op, const char *word, size_t len, estate_row_t row, void *ctx,
+                       int *text) {
+	uint8_t req[4 + 1024];
+	if (len > 1024) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	req[0] = FZN_CMD_MEMBERS;
+	req[1] = op;
+	req[2] = (uint8_t)(len >> 8);
+	req[3] = (uint8_t)len;
+	if (len) memcpy(req + 4, word, len);
+	return estate_ask(c, req, 4 + len, row, ctx, text);
+}
+
+/* A CODE OR CARD the node made, into CODE of CAP, beginning PREFIX. */
+struct estate_code {
+	char *code;
+	size_t cap;
+	const char *prefix;
+	int got;
+};
+
+static int estate_code_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_code *e = ctx;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_CODE_ROW || e->got || fzn_members_local_message_body_code_row_view(v, &b) != SITU_OK)
+		return 0;
+	const size_t n = fzn_members_local_code_row_code_len(b), p = strlen(e->prefix);
+	if (!e->code || n + 1 > e->cap || n < p || memcmp(fzn_members_local_code_row_code_ptr(b), e->prefix, p) != 0) return 0;
+	memcpy(e->code, fzn_members_local_code_row_code_ptr(b), n);
+	e->code[n] = '\0';
+	e->got = 1;
+	return 1;
+}
+
+/* THE CODE ASKED FOR: what estate_ask said, and unreadable where no code came. */
+static int estate_code_said(fzn_rpc_t *c, int rc, const struct estate_code *e) {
+	return rc == FZN_RPC_OK && !e->got ? unreadable(c) : rc;
+}
+
+static void estate_hex_or_none(const uint8_t key[32], char out[65]) {
+	static const uint8_t zero[32];
+	if (memcmp(key, zero, 32) == 0) out[0] = '\0';
+	else fzn_hex_encode(key, 32, out);
+}
+
+/* A WINDOW OPENED FOR SECONDS, or the one open closed at 0. */
+static int estate_offer(fzn_rpc_t *c, unsigned seconds, int *text) {
+	const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_OFFERING, (uint8_t)(seconds >> 8), (uint8_t)seconds };
+	return estate_ask(c, req, sizeof req, NULL, NULL, text);
+}
+
 int fzn_rpc_device_offer(fzn_rpc_t *c, unsigned seconds) {
 	char ask[32];
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	if (!seconds || seconds > 900u) return FZN_RPC_ERR_MALFORMED;
+	int text = 0;
+	const int brc = estate_offer(c, seconds, &text);
+	if (!text) return brc;
 	const int n = snprintf(ask, sizeof ask, "offer %u", seconds);
 	return fzn_rpc_node(c, "add", ask, (size_t)n, &rest, &rest_len);
 }
@@ -2882,6 +2992,9 @@ int fzn_rpc_device_offer_end(fzn_rpc_t *c) {
 	static const char ask[] = "offer";
 	const char *rest = NULL;
 	size_t rest_len = 0;
+	int text = 0;
+	const int brc = estate_offer(c, 0, &text);
+	if (!text) return brc;
 	return fzn_rpc_node(c, "remove", ask, sizeof ask - 1, &rest, &rest_len);
 }
 
@@ -2889,7 +3002,34 @@ int fzn_rpc_device_look(fzn_rpc_t *c) {
 	static const char ask[] = "offer";
 	const char *rest = NULL;
 	size_t rest_len = 0;
+	static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_LOOK };
+	int text = 0;
+	const int brc = estate_ask(c, req, sizeof req, NULL, NULL, &text);
+	if (!text) return brc;
 	return fzn_rpc_node(c, "fetch", ask, sizeof ask - 1, &rest, &rest_len);
+}
+
+struct estate_offers {
+	fzn_rpc_offer_t *out;
+	size_t cap, *count;
+};
+
+static int estate_offer_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_offers *e = ctx;
+	situ_view_t b;
+	fzn_rpc_offer_t one;
+	if (op != FZN_MEMBERS_LOCAL_OP_OFFER_ROW || fzn_members_local_message_body_offer_row_view(v, &b) != SITU_OK) return 0;
+	fzn_rpc_offer_t *const o = *e->count < e->cap ? &e->out[*e->count] : &one;
+	const size_t name_len = fzn_members_local_offer_row_name_len(b), code_len = fzn_members_local_offer_row_code_len(b);
+	if (name_len > FZN_RPC_OFFER_NAME_MAX || code_len > FZN_RPC_OFFER_CODE_MAX) return 0;
+	memcpy(o->name, fzn_members_local_offer_row_name_ptr(b), name_len);
+	o->name[name_len] = '\0';
+	memcpy(o->fingerprint, fzn_members_local_offer_row_fingerprint_ptr(b), 16);
+	o->fingerprint[16] = '\0';
+	memcpy(o->code, fzn_members_local_offer_row_code_ptr(b), code_len);
+	o->code[code_len] = '\0';
+	(*e->count)++;
+	return 1;
 }
 
 /* `COUNT NAME,FINGERPRINT,CODE ...`, the name escaped (sec 668). */
@@ -2898,6 +3038,17 @@ int fzn_rpc_device_found(fzn_rpc_t *c, fzn_rpc_offer_t *out, size_t cap, size_t 
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	*count = 0;
+	{
+		static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_OFFERS };
+		struct estate_offers e = { out, cap, count };
+		int text = 0;
+		const int brc = estate_ask(c, req, sizeof req, estate_offer_row, &e, &text);
+		if (!text)
+			return brc == FZN_RPC_OK && *count > cap
+			               ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more devices offering than room for them")
+			               : brc;
+		*count = 0;
+	}
 	const int rc = fzn_rpc_node(c, "list", ask, sizeof ask - 1, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	const char *at = rest, *end = rest + rest_len;
@@ -3010,7 +3161,40 @@ static int invite_row(const char *p, size_t len, fzn_rpc_invite_t *one) {
 	return !strcmp(device, "-") || node_key(device, strlen(device), one->device);
 }
 
+struct estate_opens {
+	void (*each)(void *ctx, const fzn_rpc_invite_t *one);
+	void *ctx;
+};
+
+static int estate_open_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_opens *e = ctx;
+	situ_view_t b;
+	fzn_rpc_invite_t one;
+	if (op != FZN_MEMBERS_LOCAL_OP_OPEN_ROW || fzn_members_local_message_body_open_row_view(v, &b) != SITU_OK) return 0;
+	const size_t machine_len = fzn_members_local_open_row_machine_len(b);
+	const unsigned state = fzn_members_local_open_row_state_get(b);
+	memset(&one, 0, sizeof one);
+	memcpy(one.id, fzn_members_local_open_row_id_ptr(b), 16);
+	one.id[16] = '\0';
+	if (strspn(one.id, "0123456789abcdef") != 16 || machine_len >= sizeof one.machine) return 0;
+	one.expires_at_s = fzn_members_local_open_row_expires_get(b);
+	one.state = state == 2 ? FZN_RPC_INVITE_GRANTED : state == 1 ? FZN_RPC_INVITE_WAITS : FZN_RPC_INVITE_OPEN;
+	one.kept = fzn_members_local_open_row_kept_get(b);
+	memcpy(one.machine, fzn_members_local_open_row_machine_ptr(b), machine_len);
+	one.machine[machine_len] = '\0';
+	if (fzn_members_local_open_row_asked_get(b)) memcpy(one.device, fzn_members_local_open_row_device_ptr(b), 32);
+	e->each(e->ctx, &one);
+	return 1;
+}
+
 int fzn_rpc_invites(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_invite_t *one), void *ctx) {
+	{
+		static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_OPENS };
+		struct estate_opens e = { each, ctx };
+		int text = 0;
+		const int brc = estate_ask(c, req, sizeof req, estate_open_row, &e, &text);
+		if (!text) return brc;
+	}
 	for (size_t from = 0;;) {
 		char arg[40];
 		const char *rest = NULL;
@@ -3039,6 +3223,9 @@ int fzn_rpc_invite_end(fzn_rpc_t *c, const char *id_or_code) {
 	 * nothing after it every invite ends. */
 	if (!n || n == 64 || n > sizeof arg - 8 || strpbrk(id_or_code, " \r\n"))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that is neither an invite's name nor its code");
+	int text = 0;
+	const int brc = estate_word(c, FZN_MEMBERS_LOCAL_OP_INVITE_END, id_or_code, n, NULL, NULL, &text);
+	if (!text) return brc;
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "invite %s", id_or_code));
 }
 
@@ -3049,6 +3236,13 @@ int fzn_rpc_invite_for(fzn_rpc_t *c, const char *machine, char *code, size_t cap
 	const int n = snprintf(ask, sizeof ask, "invite delegable kept for %s", machine);
 	if (!machine[0] || strchr(machine, ' ') || n < 0 || (size_t)n >= sizeof ask)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a machine's name is 1 to 64 letters, digits, dots and dashes");
+	{
+		struct estate_code e = { code, cap, "FZI1:", 0 };
+		int text = 0;
+		const int brc = estate_word(c, FZN_MEMBERS_LOCAL_OP_INVITE_FOR, machine, strlen(machine), estate_code_row, &e,
+		                            &text);
+		if (!text) return estate_code_said(c, brc, &e);
+	}
 	const int rc = fzn_rpc_node(c, "add", ask, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len + 1 > cap || rest_len < 5 || memcmp(rest, "FZI1:", 5) != 0) return unreadable(c);
@@ -3080,6 +3274,9 @@ int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len,
 	char arg[FZN_REQUEST_MAX];
 	const char *rest = NULL;
 	size_t rest_len = 0;
+	int text = 0;
+	rc = estate_word(c, FZN_MEMBERS_LOCAL_OP_JOIN, code, code_len, NULL, NULL, &text);
+	if (!text) return rc;
 	const int arg_len = snprintf(arg, sizeof arg, "join %.*s", (int)code_len, code);
 	return fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
 }
@@ -10484,10 +10681,32 @@ int fzn_rpc_host_relink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
 	return sibling_link_estate(c, 0, host_pubkey);
 }
 
+static int estate_own_row(void *ctx, unsigned op, situ_view_t v) {
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_MACHINE_OWN_ROW || fzn_members_local_message_body_machine_own_row_view(v, &b) != SITU_OK)
+		return 0;
+	*(int *)ctx = fzn_members_local_machine_own_row_own_get(b) ? 1 : 0;
+	return 1;
+}
+
+/* WHAT 0 asks into *OWN, 1 sets it on, 2 removes it. */
+static int estate_machine_own(fzn_rpc_t *c, const uint8_t host[32], uint8_t what, int *own, int *text) {
+	uint8_t req[2 + 32 + 1];
+	req[0] = FZN_CMD_MEMBERS;
+	req[1] = FZN_MEMBERS_LOCAL_OP_MACHINE_OWN;
+	memcpy(req + 2, host, 32);
+	req[34] = what;
+	return estate_ask(c, req, sizeof req, what ? NULL : estate_own_row, own, text);
+}
+
 int fzn_rpc_host_machine_own(fzn_rpc_t *c, const uint8_t host_pubkey[32], int *own) {
 	char arg[40 + 64 + 1], hex[65];
 	const char *rest = NULL;
 	size_t rest_len = 0;
+	*own = 0;
+	int text = 0;
+	const int brc = estate_machine_own(c, host_pubkey, 0, own, &text);
+	if (!text) return brc;
 	*own = 0;
 	fzn_hex_encode(host_pubkey, 32, hex);
 	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "setting host=%s host/machine-own", hex), &rest, &rest_len);
@@ -10501,6 +10720,9 @@ int fzn_rpc_host_machine_own(fzn_rpc_t *c, const uint8_t host_pubkey[32], int *o
 
 int fzn_rpc_host_machine_own_set(fzn_rpc_t *c, const uint8_t host_pubkey[32], int own) {
 	char arg[48 + 64 + 1], hex[65];
+	int text = 0;
+	const int brc = estate_machine_own(c, host_pubkey, own ? 1 : 2, NULL, &text);
+	if (!text) return brc;
 	fzn_hex_encode(host_pubkey, 32, hex);
 	return node_ack(c, own ? "set" : "remove", arg,
 	                snprintf(arg, sizeof arg, "setting host=%s host/machine-own%s", hex, own ? " on" : ""));
@@ -12784,9 +13006,74 @@ static int clock_list_text(fzn_rpc_t *c, fzn_rpc_clock_list_t *out) {
 	return unreadable(c);
 }
 
+static int clock_estate_row(void *ctx, unsigned op, situ_view_t v) {
+	fzn_rpc_clock_estate_t *out = ctx;
+	situ_view_t b;
+	if (op != FZN_TIME_LOCAL_OP_ESTATE_ROW || fzn_time_local_message_body_estate_row_view(v, &b) != SITU_OK) return 0;
+	const uint64_t off = fzn_time_local_estate_row_offset_ms_get(b);
+	const unsigned st = fzn_time_local_estate_row_state_get(b);
+	if (off > (uint64_t)INT64_MAX) return 0;
+	out->offset_ms = fzn_time_local_estate_row_behind_get(b) ? -(int64_t)off : (int64_t)off;
+	out->devices = fzn_time_local_estate_row_devices_get(b);
+	out->state = st == 0 ? FZN_RPC_CLOCK_RIGHT : st == 1 ? FZN_RPC_CLOCK_WRONG : FZN_RPC_CLOCK_UNSURE;
+	return 1;
+}
+
+struct clock_answer {
+	fzn_rpc_clock_estate_t *out;
+	int got, bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void clock_estate_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct clock_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || a->got || len > UINT32_MAX || fzn_time_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_time_local_message_validate(v) != SITU_OK
+	    || !clock_estate_row(a->out, fzn_time_local_message_op_get(v), v)) {
+		a->bad = 1;
+		return;
+	}
+	a->got = 1;
+}
+
 int fzn_rpc_clock_get(fzn_rpc_t *c, fzn_rpc_clock_estate_t *out) {
 	memset(out, 0, sizeof(*out));
 	out->state = FZN_RPC_CLOCK_UNSURE;
+	/* IN BINARY FIRST, sec 1961. */
+	{
+		static const uint8_t req[] = { FZN_CMD_TIME, FZN_TIME_LOCAL_OP_CLOCK };
+		struct clock_answer a;
+		int text = 0;
+		memset(&a, 0, sizeof a);
+		a.out = out;
+		const int rc = fzn_rpc_binary(c, req, sizeof req, clock_estate_each, &a, &text);
+		if (!text) {
+			if (rc != FZN_RPC_OK) return rc;
+			if (a.bad || !a.status_seen) return unreadable(c); /* the clock cut short */
+			if (a.code != FZN_STATUS_OK)
+				return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+				            a.why[0] ? a.why : "the node refused it");
+			return a.got ? FZN_RPC_OK : unreadable(c);
+		}
+		memset(out, 0, sizeof(*out));
+		out->state = FZN_RPC_CLOCK_UNSURE;
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "get", "clock", 5, &rest, &rest_len);
@@ -13065,6 +13352,24 @@ int fzn_rpc_client_add(fzn_rpc_t *c, const char *prekey, const char *list, size_
 		return encode_failed(c);
 	const int n = snprintf(arg, sizeof arg, "client %s %s", prekey, line);
 	if (n < 0 || (size_t)n >= sizeof arg || strpbrk(prekey, " \t\r\n")) return encode_failed(c);
+	{
+		const size_t pk_len = strlen(prekey), l_len = strlen(line);
+		uint8_t req[2 + 2 + 1024 + 2 + 1024];
+		struct estate_code e = { card, cap, "FZ", 0 };
+		int text = 0;
+		if (pk_len && l_len && pk_len <= 1024 && l_len <= 1024) {
+			req[0] = FZN_CMD_MEMBERS;
+			req[1] = FZN_MEMBERS_LOCAL_OP_CLIENT_ADD;
+			req[2] = (uint8_t)(pk_len >> 8);
+			req[3] = (uint8_t)pk_len;
+			memcpy(req + 4, prekey, pk_len);
+			req[4 + pk_len] = (uint8_t)(l_len >> 8);
+			req[5 + pk_len] = (uint8_t)l_len;
+			memcpy(req + 6 + pk_len, line, l_len);
+			const int brc = estate_ask(c, req, 6 + pk_len + l_len, estate_code_row, &e, &text);
+			if (!text) return estate_code_said(c, brc, &e);
+		}
+	}
 	const int rc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len < 3 || rest_len >= cap || memcmp(rest, "FZ", 2) != 0) return unreadable(c);
@@ -13073,10 +13378,38 @@ int fzn_rpc_client_add(fzn_rpc_t *c, const char *prekey, const char *list, size_
 	return FZN_RPC_OK;
 }
 
+struct estate_clients {
+	fzn_rpc_client_t *rows;
+	size_t cap, *count;
+};
+
+static int estate_client_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_clients *e = ctx;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_CLIENT_ROW || fzn_members_local_message_body_client_row_view(v, &b) != SITU_OK) return 0;
+	const size_t n = fzn_members_local_client_row_list_len(b);
+	if (n > FZN_RPC_CLIENT_LIST_MAX) return 0;
+	if (*e->count < e->cap) {
+		fzn_hex_encode(fzn_members_local_client_row_key_ptr(b), 32, e->rows[*e->count].key);
+		memcpy(e->rows[*e->count].list, fzn_members_local_client_row_list_ptr(b), n);
+		e->rows[*e->count].list[n] = '\0';
+	}
+	(*e->count)++;
+	return 1;
+}
+
 int fzn_rpc_client_list(fzn_rpc_t *c, fzn_rpc_client_t *rows, size_t cap, size_t *count) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, total = 0;
 	*count = 0;
+	{
+		static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_CLIENTS };
+		struct estate_clients e = { rows, cap, count };
+		int text = 0;
+		const int brc = estate_ask(c, req, sizeof req, estate_client_row, &e, &text);
+		if (!text) return brc;
+		*count = 0;
+	}
 	const int rc = fzn_rpc_node(c, "list", "client", 6, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!node_number(rest, rest_len, &at, &total)) return unreadable(c);
@@ -13103,6 +13436,16 @@ int fzn_rpc_client_list(fzn_rpc_t *c, fzn_rpc_client_t *rows, size_t cap, size_t
 int fzn_rpc_client_remove(fzn_rpc_t *c, const char *key) {
 	char arg[80];
 	if (!key || strlen(key) != 64 || strpbrk(key, " \t\r\n")) return encode_failed(c);
+	{
+		uint8_t req[2 + 32];
+		int text = 0;
+		req[0] = FZN_CMD_MEMBERS;
+		req[1] = FZN_MEMBERS_LOCAL_OP_CLIENT_REMOVE;
+		if (fzn_hex_decode(key, req + 2, 32) == 0) {
+			const int brc = estate_ask(c, req, sizeof req, NULL, NULL, &text);
+			if (!text) return brc;
+		}
+	}
 	const int n = snprintf(arg, sizeof arg, "client %s", key);
 	return node_ack(c, "remove", arg, (size_t)n);
 }
@@ -15504,13 +15847,58 @@ static int ssh_word_ok(const char *w) {
 	return 1;
 }
 
+struct estate_ssh {
+	char *jump, *far;
+};
+
+static int estate_ssh_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_ssh *e = ctx;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_SSH_WAY_ROW || fzn_members_local_message_body_ssh_way_row_view(v, &b) != SITU_OK) return 0;
+	snprintf(e->jump, 128, "%.*s", (int)fzn_members_local_ssh_way_row_jump_len(b),
+	         (const char *)fzn_members_local_ssh_way_row_jump_ptr(b));
+	snprintf(e->far, 128, "%.*s", (int)fzn_members_local_ssh_way_row_far_len(b),
+	         (const char *)fzn_members_local_ssh_way_row_far_ptr(b));
+	return 1;
+}
+
+/* WHAT 0 asks into E, 1 sets JUMP and FAR, 2 removes it. */
+static int estate_ssh_way(fzn_rpc_t *c, const uint8_t host[32], uint8_t what, const char *jump, const char *far,
+                          struct estate_ssh *e, int *text) {
+	uint8_t req[2 + 32 + 1 + 1 + 127 + 1 + 127];
+	const size_t jl = jump ? strlen(jump) : 0, fl = far ? strlen(far) : 0;
+	size_t at = 0;
+	if (jl > 127 || fl > 127) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	req[at++] = FZN_CMD_MEMBERS;
+	req[at++] = FZN_MEMBERS_LOCAL_OP_SSH_WAY;
+	memcpy(req + at, host, 32);
+	at += 32;
+	req[at++] = what;
+	req[at++] = (uint8_t)jl;
+	if (jl) memcpy(req + at, jump, jl);
+	at += jl;
+	req[at++] = (uint8_t)fl;
+	if (fl) memcpy(req + at, far, fl);
+	at += fl;
+	return estate_ask(c, req, at, what ? NULL : estate_ssh_row, e, text);
+}
+
 int fzn_rpc_ssh_way_set(fzn_rpc_t *c, const uint8_t host[32], const char *jump, const char *far) {
 	char arg[400], hex[65];
+	int text = 0, brc;
 	if (!host) return encode_failed(c);
 	fzn_hex_encode(host, 32, hex);
-	if (!far || !far[0])
+	if (!far || !far[0]) {
+		brc = estate_ssh_way(c, host, 2, NULL, NULL, NULL, &text);
+		if (!text) return brc;
 		return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting host net/ssh/%.32s", hex));
+	}
 	if (!ssh_word_ok(far) || (jump && jump[0] && !ssh_word_ok(jump))) return encode_failed(c);
+	brc = estate_ssh_way(c, host, 1, jump && jump[0] ? jump : NULL, far, NULL, &text);
+	if (!text) return brc;
 	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "setting host net/ssh/%.32s %s %s", hex, jump && jump[0] ? jump : "-", far));
 }
 
@@ -15519,6 +15907,13 @@ int fzn_rpc_ssh_way(fzn_rpc_t *c, const uint8_t host[32], char jump[128], char f
 	const char *rest = NULL;
 	size_t rest_len = 0, got = 0;
 	jump[0] = far[0] = '\0';
+	{
+		struct estate_ssh e = { jump, far };
+		int in_text = 0;
+		const int brc = estate_ssh_way(c, host, 0, NULL, NULL, &e, &in_text);
+		/* NONE SET, as the verb's refusal of a host it cannot say is read: but a denial stands. */
+		if (!in_text) return brc == FZN_RPC_ERR_STORAGE_IO ? (jump[0] = far[0] = '\0', FZN_RPC_OK) : brc;
+	}
 	fzn_hex_encode(host, 32, hex);
 	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "setting host net/ssh/%.32s", hex), &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc == FZN_RPC_ERR_MALFORMED || rc == FZN_RPC_ERR_NO_PEER ? FZN_RPC_OK : rc;
@@ -15822,6 +16217,13 @@ int fzn_rpc_here_invite(fzn_rpc_t *c, const char *program, char *code, size_t ca
 	if (program && strchr(program, ' ')) return encode_failed(c);
 	const int n = snprintf(arg, sizeof arg, "invite here%s%s", program ? " as " : "", program ? program : "");
 	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	{
+		struct estate_code e = { code, cap, "FZI1:", 0 };
+		int text = 0;
+		const int brc = estate_word(c, FZN_MEMBERS_LOCAL_OP_INVITE_HERE, program ? program : "",
+		                            program ? strlen(program) : 0, estate_code_row, &e, &text);
+		if (!text) return estate_code_said(c, brc, &e);
+	}
 	const int rc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!code || rest_len < 6 || rest_len >= cap || memcmp(rest, "FZI1:", 5) != 0) return unreadable(c);
@@ -15830,10 +16232,40 @@ int fzn_rpc_here_invite(fzn_rpc_t *c, const char *program, char *code, size_t ca
 	return FZN_RPC_OK;
 }
 
+struct estate_machines {
+	fzn_rpc_machine_t *rows;
+	size_t cap, *count;
+};
+
+static int estate_machine_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_machines *e = ctx;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_MACHINE_ROW || fzn_members_local_message_body_machine_row_view(v, &b) != SITU_OK)
+		return 0;
+	/* EVERY ONE COUNTED, the first `cap` written. */
+	if (*e->count < e->cap) {
+		memcpy(e->rows[*e->count].machine, fzn_members_local_machine_row_machine_ptr(b), 16);
+		e->rows[*e->count].machine[16] = '\0';
+		memcpy(e->rows[*e->count].host, fzn_members_local_machine_row_host_ptr(b), 32);
+	}
+	(*e->count)++;
+	return 1;
+}
+
 int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *count) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	*count = 0;
+	{
+		static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_MACHINES };
+		struct estate_machines e = { rows, cap, count };
+		int text = 0;
+		const int brc = estate_ask(c, req, sizeof req, estate_machine_row, &e, &text);
+		if (!text)
+			return brc == FZN_RPC_OK && *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more machines than room for them")
+			                                         : brc;
+		*count = 0;
+	}
 	const int rc = fzn_rpc_node(c, "list", "machine", 7, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	const char *at = memchr(rest, ' ', rest_len), *const end = rest + rest_len;
@@ -15855,12 +16287,39 @@ int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *
 	return *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more machines than room for them") : FZN_RPC_OK;
 }
 
+struct estate_voted {
+	size_t *voted, *refused;
+	int got;
+};
+
+static int estate_voted_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_voted *e = ctx;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_MACHINE_VOTED || e->got
+	    || fzn_members_local_message_body_machine_voted_view(v, &b) != SITU_OK)
+		return 0;
+	*e->voted = fzn_members_local_machine_voted_voted_get(b);
+	*e->refused = fzn_members_local_machine_voted_refused_get(b);
+	e->got = 1;
+	return 1;
+}
+
 int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused) {
 	char arg[8 + 64 + 1], hex[65], counts[32];
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	unsigned long v = 0, r = 0;
 	*voted = *refused = 0;
+	{
+		uint8_t req[2 + 32];
+		struct estate_voted e = { voted, refused, 0 };
+		int text = 0;
+		req[0] = FZN_CMD_MEMBERS;
+		req[1] = FZN_MEMBERS_LOCAL_OP_MACHINE_REVOKE;
+		memcpy(req + 2, host, 32);
+		const int brc = estate_ask(c, req, sizeof req, estate_voted_row, &e, &text);
+		if (!text) return brc == FZN_RPC_OK && !e.got ? unreadable(c) : brc;
+	}
 	fzn_hex_encode(host, 32, hex);
 	const int rc = fzn_rpc_node(c, "revoke", arg, (size_t)snprintf(arg, sizeof arg, "machine %s", hex), &rest,
 	                            &rest_len);
@@ -15897,11 +16356,61 @@ static int apart_hex(const char *w, size_t n, char out[65]) {
 	return strspn(out, "0123456789abcdef") == 64;
 }
 
+struct estate_apart {
+	fzn_rpc_apart_t *out;
+	int got;
+};
+
+static int estate_apart_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_apart *e = ctx;
+	fzn_rpc_apart_t *out = e->out;
+	situ_view_t b;
+	if (op == FZN_MEMBERS_LOCAL_OP_APART_ROW && !e->got && fzn_members_local_message_body_apart_row_view(v, &b) == SITU_OK) {
+		const unsigned st = fzn_members_local_apart_row_state_get(b);
+		const size_t count = (size_t)fzn_members_local_apart_row_count_get(b);
+		static const int STATE[] = { FZN_RPC_APART_NONE,    FZN_RPC_APART_ASKING, FZN_RPC_APART_ALL,
+		                             FZN_RPC_APART_LACKING, FZN_RPC_APART_FAILED, FZN_RPC_APART_IS,
+		                             FZN_RPC_APART_ENDING };
+		out->state = STATE[st];
+		estate_hex_or_none(fzn_members_local_apart_row_was_ptr(b), out->was);
+		estate_hex_or_none(fzn_members_local_apart_row_host_ptr(b), out->host);
+		snprintf(out->why, sizeof out->why, "%.*s", (int)fzn_members_local_apart_row_why_len(b),
+		         (const char *)fzn_members_local_apart_row_why_ptr(b));
+		if (out->state == FZN_RPC_APART_LACKING) out->lacking = count;
+		else if (out->state == FZN_RPC_APART_IS) out->left = count;
+		else if (out->state != FZN_RPC_APART_NONE && out->state != FZN_RPC_APART_FAILED) out->asked = count;
+		e->got = 1;
+		return 1;
+	}
+	if (op == FZN_MEMBERS_LOCAL_OP_APART_KIND_ROW && e->got
+	    && fzn_members_local_message_body_apart_kind_row_view(v, &b) == SITU_OK) {
+		char what[sizeof out->kinds[0].what];
+		size_t k = 0;
+		snprintf(what, sizeof what, "%.*s", (int)fzn_members_local_apart_kind_row_what_len(b),
+		         (const char *)fzn_members_local_apart_kind_row_what_ptr(b));
+		/* ONE KIND said under two slots counted as one. */
+		while (k < out->kind_count && strcmp(out->kinds[k].what, what) != 0) k++;
+		if (k == FZN_RPC_APART_KINDS) return 1;
+		if (k == out->kind_count) snprintf(out->kinds[out->kind_count++].what, sizeof what, "%s", what);
+		out->kinds[k].count += (size_t)fzn_members_local_apart_kind_row_count_get(b);
+		return 1;
+	}
+	return 0;
+}
+
 int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out) {
 	const char *p = NULL, *w;
 	size_t len = 0, n;
 	uint64_t v = 0;
 	memset(out, 0, sizeof *out);
+	{
+		static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_APART };
+		struct estate_apart e = { out, 0 };
+		int text = 0;
+		const int brc = estate_ask(there, req, sizeof req, estate_apart_row, &e, &text);
+		if (!text) return brc == FZN_RPC_OK && !e.got ? unreadable(there) : brc;
+		memset(out, 0, sizeof *out);
+	}
 	const int rc = fzn_rpc_node(there, "get", "apart", 5, &p, &len);
 	if (rc != FZN_RPC_OK) return rc;
 	const char *const end = p + len;
@@ -15961,7 +16470,35 @@ int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out) {
 int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host) {
 	char arg[80], key[65];
 	if (host && !apart_hex(host, strlen(host), key)) return encode_failed(there);
+	{
+		uint8_t req[3 + 32];
+		int text = 0;
+		memset(req, 0, sizeof req);
+		req[0] = FZN_CMD_MEMBERS;
+		req[1] = FZN_MEMBERS_LOCAL_OP_APART_ASK;
+		req[2] = host ? 0 : 1;
+		if (host && fzn_hex_decode(key, req + 3, 32) != 0) return encode_failed(there);
+		const int brc = estate_ask(there, req, sizeof req, NULL, NULL, &text);
+		if (!text) return brc;
+	}
 	return node_ack(there, "fetch", arg, snprintf(arg, sizeof arg, "apart%s%s", host ? " " : "", host ? host : ""));
+}
+
+struct estate_left {
+	char *key, *visit;
+	int got;
+};
+
+static int estate_left_row(void *ctx, unsigned op, situ_view_t v) {
+	struct estate_left *e = ctx;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_APART_LEFT || e->got || fzn_members_local_message_body_apart_left_view(v, &b) != SITU_OK)
+		return 0;
+	fzn_hex_encode(fzn_members_local_apart_left_key_ptr(b), 32, e->key);
+	snprintf(e->visit, FZN_RPC_APART_CODE_MAX + 1, "%.*s", (int)fzn_members_local_apart_left_visit_len(b),
+	         (const char *)fzn_members_local_apart_left_visit_ptr(b));
+	e->got = 1;
+	return 1;
 }
 
 int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char visit[FZN_RPC_APART_CODE_MAX + 1]) {
@@ -15971,6 +16508,13 @@ int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char v
 	key[0] = visit[0] = '\0';
 	const int a = snprintf(arg, sizeof arg, "apart%s%s", code ? " " : "", code ? code : "");
 	if (a < 0 || (size_t)a >= sizeof arg || (code && strchr(code, ' '))) return encode_failed(there);
+	{
+		struct estate_left e = { key, visit, 0 };
+		int text = 0;
+		const int brc = estate_word(there, FZN_MEMBERS_LOCAL_OP_APART_LEAVE, code ? code : "", code ? strlen(code) : 0,
+		                            estate_left_row, &e, &text);
+		if (!text) return brc == FZN_RPC_OK && !e.got ? unreadable(there) : brc;
+	}
 	const int rc = fzn_rpc_node(there, "add", arg, (size_t)a, &p, &len);
 	if (rc != FZN_RPC_OK) return rc;
 	const char *const end = p + len;
@@ -15981,9 +16525,23 @@ int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char v
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_apart_back(fzn_rpc_t *there) { return node_ack(there, "remove", "apart", 5); }
+/* UNDONE, or let go for good where OLD. */
+static int estate_apart_back(fzn_rpc_t *there, int old, int *text) {
+	const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_APART_BACK, (uint8_t)(old ? 1 : 0) };
+	return estate_ask(there, req, sizeof req, NULL, NULL, text);
+}
 
-int fzn_rpc_apart_end(fzn_rpc_t *there) { return node_ack(there, "remove", "apart old", 9); }
+int fzn_rpc_apart_back(fzn_rpc_t *there) {
+	int text = 0;
+	const int brc = estate_apart_back(there, 0, &text);
+	return text ? node_ack(there, "remove", "apart", 5) : brc;
+}
+
+int fzn_rpc_apart_end(fzn_rpc_t *there) {
+	int text = 0;
+	const int brc = estate_apart_back(there, 1, &text);
+	return text ? node_ack(there, "remove", "apart old", 9) : brc;
+}
 
 /* WHETHER `line`, which the machine says would mend something, is one of the few this
  * device does on its word: a file fetched, and a note or a file shared with somebody. What

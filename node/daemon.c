@@ -31612,6 +31612,504 @@ static int local_grant_admin(int fd, fzn_origin_t origin, situ_view_t v)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1961: offering and
+ * looking, the invites nobody has used, a machine's hosts and its leaving,
+ * the clients let in, and two of a host's settings -- each its text verb's
+ * line run through the local dispatch, so every check is that verb's and a
+ * change is published as its verb publishes it, the answer said as rows and
+ * a STATUS in the verb's words. This node's own user's alone, as the text
+ * verbs are where another local user's line is judged by permit. */
+static size_t estate_line(fzn_origin_t origin, fzn_verb_t verb, const char *arg, size_t arg_len, char *reply,
+                          size_t cap)
+{
+	fzn_request_t req;
+	size_t r;
+
+	memset(&req, 0, sizeof(req));
+	req.parsed = verb;
+	req.arg = (const uint8_t *)arg;
+	req.arg_len = arg_len;
+	r = local_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, origin, NULL, &req, reply, cap - 1u);
+	while (r && (reply[r - 1u] == '\n' || reply[r - 1u] == '\r'))
+		r--;
+	reply[r] = '\0';
+	return r;
+}
+
+/* A ROW OF THIS CATEGORY'S, framed and written: 0 when it would not be. */
+#define ESTATE_ROW(fd, kind, row, row_len)                                                                    \
+	do {                                                                                                  \
+		uint8_t out_[1100];                                                                           \
+		uint32_t k_ = 0;                                                                              \
+		if (fzn_members_local_message_build_##kind(out_, sizeof(out_), (uint8_t)FZN_CMD_MEMBERS, row, \
+		                                           row_len, &k_)                                      \
+		            != SITU_OK)                                                                       \
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a row would not write"), 0;          \
+		if (!local_put(&fd, out_, k_))                                                                \
+			return 0;                                                                             \
+	} while (0)
+
+/* A WORD's bytes in `[w, w + n)` unescaped (%XX, and + for a space where
+ * PLUS), into `out` of `cap`: its length, or -1 where it does not read. */
+static long estate_unescape(const char *w, size_t n, int plus, uint8_t *out, size_t cap)
+{
+	char raw[400];
+	size_t got = 0, i;
+
+	if (n >= sizeof(raw))
+		return -1;
+	for (i = 0; i < n; i++)
+		raw[i] = plus && w[i] == '+' ? ' ' : w[i];
+	if (!fzn_unescape((const uint8_t *)raw, n, out, cap, &got))
+		return -1;
+	return (long)got;
+}
+
+/* `list offer`: `ok COUNT NAME,FINGERPRINT,CODE ...`, the name escaped. */
+static int estate_offers(int fd, const char *reply, size_t r)
+{
+	uint8_t row[420], name[64];
+	uint32_t row_len = 0;
+	const char *p = reply + 2, *w, *c1, *c2;
+	size_t n;
+	long name_len;
+
+	(void)r;
+	(void)gov_word(&p, &w); /* the count */
+	while ((n = gov_word(&p, &w)) != 0) {
+		c1 = memchr(w, ',', n);
+		c2 = c1 ? memchr(c1 + 1, ',', (size_t)(w + n - c1 - 1)) : NULL;
+		if (!c2 || c2 - c1 - 1 != 16 || (name_len = estate_unescape(w, (size_t)(c1 - w), 0, name, sizeof(name))) < 0
+		    || fzn_members_local_offer_row_build(row, sizeof(row), name, (uint32_t)name_len, (const uint8_t *)c1 + 1,
+		                                         (const uint8_t *)c2 + 1, (uint32_t)(w + n - c2 - 1), &row_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "an offer did not read"), 0;
+		ESTATE_ROW(fd, offer_row, row, row_len);
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* EVERY PAGE OF `list invite open FROM`: `ok TOTAL ROW...`, a row
+ * `ID,EXPIRES,open|waits|granted,kept|-,MACHINE|-,DEVICE|-`. */
+static int estate_opens(int fd, fzn_origin_t origin)
+{
+	static char reply[FZN_REPLY_MAX + 64u];
+	char arg[40], one[320], state[8], kept[8], machine[65], device[65];
+	uint8_t row[160], key[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0;
+	size_t from = 0, r, n, shown, page;
+	unsigned long long expires;
+	unsigned long total;
+	const char *p, *w;
+
+	for (page = 0; page < 4096u; page++) {
+		r = estate_line(origin, FZN_VERB_LIST, arg, (size_t)snprintf(arg, sizeof(arg), "invite open %zu", from),
+		                reply, sizeof(reply));
+		if (!gov_ok(reply, r))
+			return page ? (local_binary_status(fd, FZN_STATUS_ERROR, "the invites changed while listed"), 0)
+			            : gov_refused(fd, reply, r);
+		p = reply + 2;
+		if (!gov_word(&p, &w) || sscanf(w, "%lu", &total) != 1)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the invites did not read"), 0;
+		for (shown = 0; (n = gov_word(&p, &w)) != 0; shown++) {
+			if (n >= sizeof(one))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "an invite did not read"), 0;
+			memcpy(one, w, n);
+			one[n] = '\0';
+			memset(key, 0, sizeof(key));
+			if (sscanf(one, "%16[0-9a-f],%llu,%7[a-z],%7[a-z-],%64[^,],%64[0-9a-f-]", arg, &expires, state, kept,
+			           machine, device)
+			            != 6
+			    || strlen(arg) != 16u || (strcmp(device, "-") && !gov_key(device, strlen(device), key)))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "an invite did not read"), 0;
+			if (!strcmp(machine, "-"))
+				machine[0] = '\0';
+			if (fzn_members_local_open_row_build(row, sizeof(row), (const uint8_t *)arg, (uint64_t)expires,
+			                                     (uint8_t)(!strcmp(state, "granted") ? 2 : !strcmp(state, "waits")),
+			                                     (uint8_t)!strcmp(kept, "kept"), (const uint8_t *)machine,
+			                                     (uint32_t)strlen(machine), (uint8_t)(strcmp(device, "-") != 0), key,
+			                                     &row_len)
+			    != SITU_OK)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "an invite would not write"), 0;
+			ESTATE_ROW(fd, open_row, row, row_len);
+		}
+		from += shown;
+		if (!shown || from >= total)
+			break;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `ok CODE`, said as a code_row. */
+static int estate_code(int fd, const char *reply, size_t r)
+{
+	uint8_t row[1040];
+	uint32_t row_len = 0;
+
+	if (!gov_ok(reply, r))
+		return gov_refused(fd, reply, r);
+	if (r < 4u
+	    || fzn_members_local_code_row_build(row, sizeof(row), (const uint8_t *)reply + 3, (uint32_t)(r - 3u), &row_len)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the code did not read"), 0;
+	ESTATE_ROW(fd, code_row, row, row_len);
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `list machine`: `ok COUNT MACHINE,HOST ...`. */
+static int estate_machines(int fd, const char *reply, size_t r)
+{
+	uint8_t row[64], host[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0;
+	const char *p = reply + 2, *w;
+	size_t n;
+
+	(void)r;
+	(void)gov_word(&p, &w);
+	while ((n = gov_word(&p, &w)) != 0) {
+		if (n != 16u + 1u + 64u || w[16] != ',' || !gov_key(w + 17, 64u, host)
+		    || fzn_members_local_machine_row_build(row, sizeof(row), (const uint8_t *)w, host, &row_len) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a machine did not read"), 0;
+		ESTATE_ROW(fd, machine_row, row, row_len);
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `get apart`: `none`, `failed WHY`, `asking N`, `ending N WAS`, `apart WAS
+ * HOST LEFT`, or `all|lacking HOST N [SLOT:COUNT:WORDS,...]`. */
+static int estate_apart(int fd, const char *reply, size_t r)
+{
+	static const char *const STATES[] = { "none", "asking", "all", "lacking", "failed", "apart", "ending" };
+	uint8_t row[320], was[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN], what[48];
+	uint32_t row_len = 0;
+	unsigned long long count = 0;
+	const char *p = reply + 2, *w, *why = "";
+	size_t n, st;
+	long what_len;
+
+	(void)r;
+	memset(was, 0, sizeof(was));
+	memset(host, 0, sizeof(host));
+	n = gov_word(&p, &w);
+	for (st = 0; st < 7u && (strlen(STATES[st]) != n || memcmp(w, STATES[st], n)); st++)
+		;
+	if (st == 7u)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
+	if (st == 4u) {
+		while (*p == ' ')
+			p++;
+		why = p;
+	} else if (st == 1u || st == 6u) {
+		if (!gov_word(&p, &w) || sscanf(w, "%llu", &count) != 1 || (st == 6u && (gov_word(&p, &w) != 64u || !gov_key(w, 64u, was))))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
+	} else if (st == 5u) {
+		if (gov_word(&p, &w) != 64u || !gov_key(w, 64u, was) || gov_word(&p, &w) != 64u || !gov_key(w, 64u, host)
+		    || !gov_word(&p, &w) || sscanf(w, "%llu", &count) != 1)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
+	} else if (st == 2u || st == 3u) {
+		if (gov_word(&p, &w) != 64u || !gov_key(w, 64u, host) || !gov_word(&p, &w) || sscanf(w, "%llu", &count) != 1)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
+	}
+	if (fzn_members_local_apart_row_build(row, sizeof(row), (uint8_t)st, count, was,
+	                                      host, (const uint8_t *)why, (uint32_t)(strlen(why) > 199u ? 199u : strlen(why)),
+	                                      &row_len)
+	    != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands would not write"), 0;
+	ESTATE_ROW(fd, apart_row, row, row_len);
+	/* EACH KIND LACKING as its own row: SLOT:COUNT:WORDS, comma-separated. */
+	if ((st == 2u || st == 3u) && (n = gov_word(&p, &w)) != 0) {
+		const char *f = w, *end = w + n, *c, *first, *second;
+
+		for (; f < end; f = c + 1) {
+			c = memchr(f, ',', (size_t)(end - f));
+			if (!c)
+				c = end;
+			first = memchr(f, ':', (size_t)(c - f));
+			second = first ? memchr(first + 1, ':', (size_t)(c - first - 1)) : NULL;
+			if (!second || sscanf(first + 1, "%llu", &count) != 1
+			    || (what_len = estate_unescape(second + 1, (size_t)(c - second - 1), 1, what, 47u)) <= 0
+			    || fzn_members_local_apart_kind_row_build(row, sizeof(row), count, what, (uint32_t)what_len, &row_len)
+			               != SITU_OK)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a kind lacking did not read"), 0;
+			ESTATE_ROW(fd, apart_kind_row, row, row_len);
+		}
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `list client`: `ok COUNT KEY,WORD,WORD ...`, the words said apart by spaces. */
+static int estate_clients(int fd, const char *reply, size_t r)
+{
+	uint8_t row[300], key[FZN_PUBKEY_LEN];
+	char list[257];
+	uint32_t row_len = 0;
+	const char *p = reply + 2, *w;
+	size_t n, i;
+
+	(void)r;
+	(void)gov_word(&p, &w);
+	while ((n = gov_word(&p, &w)) != 0) {
+		if (n < 66u || w[64] != ',' || n - 65u >= sizeof(list) || !gov_key(w, 64u, key))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a client did not read"), 0;
+		for (i = 0; i < n - 65u; i++)
+			list[i] = w[65 + i] == ',' ? ' ' : w[65 + i];
+		if (fzn_members_local_client_row_build(row, sizeof(row), key, (const uint8_t *)list, (uint32_t)(n - 65u),
+		                                       &row_len)
+		    != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a client would not write"), 0;
+		ESTATE_ROW(fd, client_row, row, row_len);
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* A SETTING'S `ok RANK VALUE` (escaped) or `ok absent`: the value, raw, its
+ * length; 0 for absent. */
+static size_t estate_setting_value(const char *reply, size_t r, uint8_t *out, size_t cap)
+{
+	const char *v = r > 3u ? memchr(reply + 3, ' ', r - 3u) : NULL;
+	size_t got = 0;
+
+	if (!v || !fzn_unescape((const uint8_t *)v + 1, (size_t)(reply + r - v - 1), out, cap, &got))
+		return 0;
+	return got;
+}
+
+static int local_estate(int fd, fzn_origin_t origin, situ_view_t v)
+{
+	static char reply[FZN_REPLY_MAX + 64u];
+	char arg[FZN_REQUEST_MAX], hex[2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t row[300], value[300];
+	uint32_t row_len = 0;
+	const unsigned op = fzn_members_local_message_op_get(v);
+	situ_view_t b;
+	size_t r = 0, n;
+
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "this estate's devices and machines are its own user's"), 0;
+#define BODY(name) (fzn_members_local_message_body_##name##_view(v, &b) == SITU_OK)
+#define WORD(name) (BODY(name) && fzn_members_local_word_ask_word_len_get(b) < sizeof(arg) - 64u \
+                    && !memchr(fzn_members_local_word_ask_word_ptr(b), '\n', fzn_members_local_word_ask_word_len_get(b)) \
+                    && !memchr(fzn_members_local_word_ask_word_ptr(b), '\r', fzn_members_local_word_ask_word_len_get(b)))
+#define WORD_ARG(head) \
+	snprintf(arg, sizeof(arg), head "%s%.*s", fzn_members_local_word_ask_word_len_get(b) ? " " : "", \
+	         (int)fzn_members_local_word_ask_word_len_get(b), (const char *)fzn_members_local_word_ask_word_ptr(b))
+	switch (op) {
+	case FZN_MEMBERS_LOCAL_OP_OFFERING:
+		if (!BODY(offering))
+			break;
+		n = fzn_members_local_offer_ask_seconds_get(b);
+		r = n ? estate_line(origin, FZN_VERB_ADD, arg, (size_t)snprintf(arg, sizeof(arg), "offer %zu", n), reply,
+		                    sizeof(reply))
+		      : estate_line(origin, FZN_VERB_REMOVE, "offer", 5u, reply, sizeof(reply));
+		return verb_status(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_LOOK:
+		return verb_status(fd, reply, estate_line(origin, FZN_VERB_FETCH, "offer", 5u, reply, sizeof(reply)));
+	case FZN_MEMBERS_LOCAL_OP_OFFERS:
+		r = estate_line(origin, FZN_VERB_LIST, "offer", 5u, reply, sizeof(reply));
+		return gov_ok(reply, r) ? estate_offers(fd, reply, r) : gov_refused(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_OPENS:
+		return estate_opens(fd, origin);
+	case FZN_MEMBERS_LOCAL_OP_INVITE_END:
+		/* A KEY IS NOT ONE: `remove invite KEY` turns a waiting device away. */
+		if (!WORD(invite_end) || !fzn_members_local_word_ask_word_len_get(b)
+		    || fzn_members_local_word_ask_word_len_get(b) == 64u
+		    || memchr(fzn_members_local_word_ask_word_ptr(b), ' ', fzn_members_local_word_ask_word_len_get(b)))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "that is neither an invite's name nor its code"), 0;
+		n = (size_t)WORD_ARG("invite");
+		return verb_status(fd, reply, estate_line(origin, FZN_VERB_REMOVE, arg, n, reply, sizeof(reply)));
+	case FZN_MEMBERS_LOCAL_OP_INVITE_FOR:
+		if (!WORD(invite_for) || !fzn_members_local_word_ask_word_len_get(b)
+		    || memchr(fzn_members_local_word_ask_word_ptr(b), ' ', fzn_members_local_word_ask_word_len_get(b)))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a machine's name is 1 to 64 letters, digits, dots and dashes"), 0;
+		n = (size_t)WORD_ARG("invite delegable kept for");
+		r = estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply));
+		return estate_code(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_INVITE_HERE:
+		if (!WORD(invite_here)
+		    || memchr(fzn_members_local_word_ask_word_ptr(b), ' ', fzn_members_local_word_ask_word_len_get(b)))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a program's name is one word"), 0;
+		n = (size_t)snprintf(arg, sizeof(arg), "invite here%s%.*s",
+		                     fzn_members_local_word_ask_word_len_get(b) ? " as " : "",
+		                     (int)fzn_members_local_word_ask_word_len_get(b),
+		                     (const char *)fzn_members_local_word_ask_word_ptr(b));
+		r = estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply));
+		return estate_code(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_JOIN:
+		if (!WORD(join) || !fzn_members_local_word_ask_word_len_get(b)
+		    || memchr(fzn_members_local_word_ask_word_ptr(b), ' ', fzn_members_local_word_ask_word_len_get(b)))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "that is not a join code (FZI1:...)"), 0;
+		n = (size_t)WORD_ARG("join");
+		return verb_status(fd, reply, estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply)));
+	case FZN_MEMBERS_LOCAL_OP_MACHINES:
+		r = estate_line(origin, FZN_VERB_LIST, "machine", 7u, reply, sizeof(reply));
+		return gov_ok(reply, r) ? estate_machines(fd, reply, r) : gov_refused(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_MACHINE_REVOKE: {
+		unsigned long voted = 0, refused = 0;
+
+		if (!BODY(machine_revoke))
+			break;
+		hex_of(fzn_members_local_host_ask_key_ptr(b), FZN_PUBKEY_LEN, hex);
+		r = estate_line(origin, FZN_VERB_REVOKE, arg, (size_t)snprintf(arg, sizeof(arg), "machine %s", hex), reply,
+		                sizeof(reply));
+		if (!gov_ok(reply, r))
+			return gov_refused(fd, reply, r);
+		if (sscanf(reply + 2, "%lu %lu", &voted, &refused) != 2 || voted > UINT32_MAX || refused > UINT32_MAX
+		    || fzn_members_local_machine_voted_build(row, sizeof(row), (uint32_t)voted, (uint32_t)refused, &row_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the votes did not read"), 0;
+		ESTATE_ROW(fd, machine_voted, row, row_len);
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_MEMBERS_LOCAL_OP_APART:
+		r = estate_line(origin, FZN_VERB_GET, "apart", 5u, reply, sizeof(reply));
+		return gov_ok(reply, r) ? estate_apart(fd, reply, r) : gov_refused(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_APART_ASK:
+		if (!BODY(apart_ask))
+			break;
+		hex_of(fzn_members_local_apart_ask_key_ptr(b), FZN_PUBKEY_LEN, hex);
+		n = fzn_members_local_apart_ask_any_get(b) ? (size_t)snprintf(arg, sizeof(arg), "apart")
+		                                           : (size_t)snprintf(arg, sizeof(arg), "apart %s", hex);
+		return verb_status(fd, reply, estate_line(origin, FZN_VERB_FETCH, arg, n, reply, sizeof(reply)));
+	case FZN_MEMBERS_LOCAL_OP_APART_LEAVE: {
+		uint8_t key[FZN_PUBKEY_LEN];
+		const char *p, *w;
+		size_t k;
+
+		if (!WORD(apart_leave)
+		    || memchr(fzn_members_local_word_ask_word_ptr(b), ' ', fzn_members_local_word_ask_word_len_get(b)))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a code is one word"), 0;
+		n = (size_t)WORD_ARG("apart");
+		r = estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply));
+		if (!gov_ok(reply, r))
+			return gov_refused(fd, reply, r);
+		p = reply + 2;
+		if (gov_word(&p, &w) != 64u || !gov_key(w, 64u, key) || !(k = gov_word(&p, &w)) || k > 219u
+		    || fzn_members_local_apart_left_build(row, sizeof(row), key, (const uint8_t *)w,
+		                                          (uint32_t)(k == 1u && w[0] == '-' ? 0u : k), &row_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the new host did not read"), 0;
+		ESTATE_ROW(fd, apart_left, row, row_len);
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_MEMBERS_LOCAL_OP_APART_BACK:
+		if (!BODY(apart_back))
+			break;
+		r = fzn_members_local_apart_back_old_get(b)
+		            ? estate_line(origin, FZN_VERB_REMOVE, "apart old", 9u, reply, sizeof(reply))
+		            : estate_line(origin, FZN_VERB_REMOVE, "apart", 5u, reply, sizeof(reply));
+		return verb_status(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_CLIENTS:
+		r = estate_line(origin, FZN_VERB_LIST, "client", 6u, reply, sizeof(reply));
+		return gov_ok(reply, r) ? estate_clients(fd, reply, r) : gov_refused(fd, reply, r);
+	case FZN_MEMBERS_LOCAL_OP_CLIENT_ADD: {
+		const uint8_t *pk, *l;
+		size_t pk_len, l_len;
+
+		if (!BODY(client_add))
+			break;
+		pk = fzn_members_local_client_add_prekey_ptr(b);
+		pk_len = fzn_members_local_client_add_prekey_len_get(b);
+		l = fzn_members_local_client_add_list_ptr(b);
+		l_len = fzn_members_local_client_add_list_len_get(b);
+		if (memchr(pk, ' ', pk_len) || memchr(pk, '\n', pk_len) || memchr(pk, '\r', pk_len) || memchr(l, '\n', l_len)
+		    || memchr(l, '\r', l_len) || pk_len + l_len + 16u >= sizeof(arg))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a client is one prekey and one line"), 0;
+		n = (size_t)snprintf(arg, sizeof(arg), "client %.*s %.*s", (int)pk_len, (const char *)pk, (int)l_len,
+		                     (const char *)l);
+		r = estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply));
+		return estate_code(fd, reply, r);
+	}
+	case FZN_MEMBERS_LOCAL_OP_CLIENT_REMOVE:
+		if (!BODY(client_remove))
+			break;
+		hex_of(fzn_members_local_host_ask_key_ptr(b), FZN_PUBKEY_LEN, hex);
+		n = (size_t)snprintf(arg, sizeof(arg), "client %s", hex);
+		return verb_status(fd, reply, estate_line(origin, FZN_VERB_REMOVE, arg, n, reply, sizeof(reply)));
+	case FZN_MEMBERS_LOCAL_OP_MACHINE_OWN: {
+		const unsigned what = BODY(machine_own) ? fzn_members_local_machine_own_ask_what_get(b) : 3u;
+
+		if (what > 2u)
+			break;
+		hex_of(fzn_members_local_machine_own_ask_key_ptr(b), FZN_PUBKEY_LEN, hex);
+		n = (size_t)snprintf(arg, sizeof(arg), "setting host=%s host/machine-own%s", hex, what == 1u ? " on" : "");
+		r = estate_line(origin, what == 0u ? FZN_VERB_GET : what == 1u ? FZN_VERB_SET : FZN_VERB_REMOVE, arg, n,
+		                reply, sizeof(reply));
+		if (what)
+			return verb_status(fd, reply, r);
+		if (!gov_ok(reply, r))
+			return gov_refused(fd, reply, r);
+		n = estate_setting_value(reply, r, value, sizeof(value));
+		if (fzn_members_local_machine_own_row_build(row, sizeof(row),
+		                                            (uint8_t)((n == 2u && !memcmp(value, "on", 2u))
+		                                                      || (n == 1u && value[0] == '1')),
+		                                            &row_len)
+		    != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the setting would not write"), 0;
+		ESTATE_ROW(fd, machine_own_row, row, row_len);
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_MEMBERS_LOCAL_OP_SSH_WAY: {
+		const unsigned what = BODY(ssh_way) ? fzn_members_local_ssh_way_ask_what_get(b) : 3u;
+		const uint8_t *jump, *far;
+		size_t jump_len, far_len, i;
+		const uint8_t *space;
+		situ_err_t e;
+
+		if (what > 2u)
+			break;
+		hex_of(fzn_members_local_ssh_way_ask_key_ptr(b), FZN_PUBKEY_LEN, hex);
+		jump = fzn_members_local_ssh_way_ask_jump_ptr(b);
+		jump_len = fzn_members_local_ssh_way_ask_jump_len_get(b);
+		far = fzn_members_local_ssh_way_ask_far_ptr(b);
+		far_len = fzn_members_local_ssh_way_ask_far_len_get(b);
+		/* WORDS AS THE CLIENT CHECKS THEM, so nothing else rides on the line. */
+		for (i = 0; i < jump_len + far_len; i++) {
+			const uint8_t ch = i < jump_len ? jump[i] : far[i - jump_len];
+
+			if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.'
+			      || ch == '@' || ch == '_' || ch == ':' || ch == '-'))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "an ssh way is a host or user@host"), 0;
+		}
+		if (what == 1u && !far_len)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "an ssh way names its far end"), 0;
+		n = what == 1u ? (size_t)snprintf(arg, sizeof(arg), "setting host net/ssh/%.32s %.*s %.*s", hex,
+		                                  jump_len ? (int)jump_len : 1, jump_len ? (const char *)jump : "-",
+		                                  (int)far_len, (const char *)far)
+		               : (size_t)snprintf(arg, sizeof(arg), "setting host net/ssh/%.32s", hex);
+		r = estate_line(origin, what == 0u ? FZN_VERB_GET : what == 1u ? FZN_VERB_SET : FZN_VERB_REMOVE, arg, n,
+		                reply, sizeof(reply));
+		if (what)
+			return verb_status(fd, reply, r);
+		if (!gov_ok(reply, r))
+			return gov_refused(fd, reply, r);
+		/* `JUMP FAR`, JUMP `-` for none; absent, or one word, as none set. */
+		n = estate_setting_value(reply, r, value, sizeof(value) - 1u);
+		value[n] = '\0';
+		space = memchr(value, ' ', n);
+		if (space && (size_t)(space - value) <= 127u && n - (size_t)(space + 1 - value) <= 127u) {
+			jump_len = (size_t)(space - value);
+			if (jump_len == 1u && value[0] == '-')
+				jump_len = 0;
+			e = fzn_members_local_ssh_way_row_build(row, sizeof(row), value, (uint32_t)jump_len, space + 1,
+			                                        (uint32_t)(n - (size_t)(space + 1 - value)), &row_len);
+		} else {
+			e = fzn_members_local_ssh_way_row_build(row, sizeof(row), value, 0u, value, 0u, &row_len);
+		}
+		if (e != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the ssh way would not write"), 0;
+		ESTATE_ROW(fd, ssh_way_row, row, row_len);
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	default:
+		break;
+	}
+#undef BODY
+#undef WORD
+#undef WORD_ARG
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a members request"), 0;
+}
+#undef ESTATE_ROW
+
 static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
@@ -31650,6 +32148,9 @@ static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_UNLINK
 	    || fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_RELINK)
 		return local_sibling_link(fd, origin, v);
+	if (fzn_members_local_message_op_get(v) >= FZN_MEMBERS_LOCAL_OP_OFFERING
+	    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_SSH_WAY_ROW)
+		return local_estate(fd, origin, v);
 	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_SELF)
 		return running_admin ? local_self(fd, origin)
 		                     : (local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no estate"), 0);
@@ -32052,10 +32553,48 @@ static int local_loads(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 #include "clocks_binary.h"
 /* THE CLOCKS IN BINARY, sec 1184: `list clock` in one answer, for this
  * node's own user alone, as the verb is. */
+#include "../wire/generated/time_local.h"
+#include "../wire/generated/time_local_build.h"
+/* THIS NODE'S CLOCK AGAINST THE ESTATE'S IN BINARY, sec 1961: `get clock`'s
+ * `ok OFFSET_MS DEVICES right|wrong|unsure`, the offset signed, as a row. */
+static int local_clock_estate(int fd, fzn_origin_t origin)
+{
+	static char reply[256];
+	static const char *const STATES[] = { "right", "wrong", "unsure" };
+	uint8_t row[32], out[48];
+	uint32_t row_len = 0, k = 0;
+	unsigned long long offset = 0;
+	unsigned long devices = 0;
+	char word[8];
+	const char *p;
+	size_t r, st;
+
+	r = estate_line(origin, FZN_VERB_GET, "clock", 5u, reply, sizeof(reply));
+	if (!gov_ok(reply, r))
+		return gov_refused(fd, reply, r);
+	p = reply + 3;
+	if (sscanf(p + (*p == '-'), "%llu %lu %7s", &offset, &devices, word) != 3 || devices > UINT32_MAX)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the clock did not read"), 0;
+	for (st = 0; st < 3u && strcmp(word, STATES[st]); st++)
+		;
+	if (st == 3u
+	    || fzn_time_local_estate_row_build(row, sizeof(row), (uint8_t)(*p == '-'), (uint64_t)offset, (uint32_t)devices,
+	                                       (uint8_t)st, &row_len)
+	               != SITU_OK
+	    || fzn_time_local_message_build_estate_row(out, sizeof(out), (uint8_t)FZN_CMD_TIME, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the clock did not read"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 static int local_clocks(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return local_binary_status(fd, FZN_STATUS_DENIED, "clocks are this node's own user's"), 0;
+	if (len == 2u && msg[1] == FZN_TIME_LOCAL_OP_CLOCK)
+		return local_clock_estate(fd, origin);
 	(void)fzn_node_clocks_binary(&node_clocks, wall_clock(), msg, len, local_put, &fd);
 	return 0;
 }

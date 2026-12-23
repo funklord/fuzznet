@@ -44,6 +44,37 @@ enum op : u8 {
 	granted        = 157, // an answer: the grantee's whole admin chain
 	unlink         = 158, // a sibling this host sends nothing, as `remove sibling KEY` (sec 1595)
 	relink         = 159, // linked again, as `add sibling KEY`
+	// 180 to 209: the estate's devices and machines (sec 1961).
+	offering       = 180, // a window to be found in opened, as `add offer SECONDS`, or closed at 0
+	look           = 181, // the network asked who offers, as `fetch offer`
+	offers         = 182, // what answered, as `list offer`
+	offer_row      = 183, // an answer: one host offering
+	opens          = 184, // the invites nobody has used, every page of `list invite open`
+	open_row       = 185, // an answer: one invite
+	invite_end     = 186, // one ended by its name or its code, as `remove invite WORD`
+	invite_for     = 187, // a kept invite for a machine, as `add invite delegable kept for NAME`
+	invite_here    = 188, // an invite for a program here, as `add invite here [as PROGRAM]`
+	join           = 189, // this device joins by a code, as `add join CODE`
+	machines       = 190, // which host is on which machine, as `list machine`
+	machine_row    = 191, // an answer: one host
+	machine_revoke = 192, // a host voted out with its machine, as `revoke machine KEY`
+	machine_voted  = 193, // an answer: how many were, and how many refused
+	apart          = 194, // how a machine's leaving stands, as `get apart`
+	apart_row      = 195, // an answer: the state
+	apart_kind_row = 196, // an answer: what of one kind is lacking
+	apart_ask      = 197, // whether a device has everything, as `fetch apart [KEY]`
+	apart_leave    = 198, // the machine leaves, as `add apart [CODE]`
+	apart_left     = 199, // an answer: the new host's key and what visits it
+	apart_back     = 200, // undone, `remove apart`, or let go for good, `remove apart old`
+	clients        = 201, // the clients let in, as `list client`
+	client_row     = 202, // an answer: one client
+	client_add     = 203, // a client let in, as `add client PREKEY LIST`
+	code_row       = 204, // an answer: a card or code to hand on
+	client_remove  = 205, // a client let go, as `remove client KEY`
+	machine_own    = 206, // whether a host is its machine's own, `get|set|remove setting host=KEY host/machine-own`
+	machine_own_row = 207, // an answer: whether it is
+	ssh_way        = 208, // how a host is reached by ssh, `get|set|remove setting host net/ssh/KEY`
+	ssh_way_row    = 209, // an answer: the jump and the far end
 	default        = error,
 }
 
@@ -217,6 +248,139 @@ struct self_row {
 	u16  port;
 }
 
+// SECONDS how long a window stays open, 1 to 900; 0 closes the one open.
+struct offer_ask {
+	u16  seconds [max = 900];
+}
+
+// NAME the offering host's, raw; FINGERPRINT its key's first 8 bytes in 16
+// hex digits; CODE what `join` is handed.
+struct offer_row {
+	u8   name_len [max = 64];
+	u8   name[name_len];
+	u8   fingerprint[16];
+	u16  code_len [min = 1, max = 300];
+	u8   code[code_len];
+}
+
+// ID the invite's name, 16 hex digits; EXPIRES when it lapses, seconds;
+// STATE 0 open, 1 a device waits, 2 it is let in and has not come; KEPT 1
+// kept on disk; MACHINE the one it is for, empty for any; ASKED 1 when a
+// device has asked with it, DEVICE then its key.
+struct open_row {
+	u8   id[16];
+	u64  expires;
+	u8   state [max = 2];
+	u8   kept [max = 1];
+	u8   machine_len [max = 64];
+	u8   machine[machine_len];
+	u8   asked [max = 1];
+	u8   device[32];
+}
+
+// A WORD as its verb takes it: an invite's name or code, a join code, a
+// machine's name, a program's -- empty only where the verb takes none.
+struct word_ask {
+	u16  word_len [max = 1024];
+	u8   word[word_len];
+}
+
+// MACHINE its sixteen hex digits; HOST a host on it.
+struct machine_row {
+	u8   machine[16];
+	u8   host[32];
+}
+
+struct machine_voted {
+	u32  voted;
+	u32  refused;
+}
+
+// STATE as `fzn_rpc_apart_t` has it, 0 none to 6 ending; COUNT what was
+// asked so far, or lacking, or still to be told, as the state says; WAS the
+// key it had, HOST the device asked of, zeros for none; WHY why it failed.
+struct apart_row {
+	u8   state [max = 6];
+	u64  count;
+	u8   was[32];
+	u8   host[32];
+	u8   why_len [max = 199];
+	u8   why[why_len];
+}
+
+// COUNT how many of a kind lacking; WHAT the kind, in English.
+struct apart_kind_row {
+	u64  count;
+	u8   what_len [min = 1, max = 47];
+	u8   what[what_len];
+}
+
+// ANY 1 asks of a device by KEY, 0 of whichever is in charge.
+struct apart_ask {
+	u8   any [max = 1];
+	u8   key[32];
+}
+
+// KEY the new host's; VISIT what it is visited by, empty for none.
+struct apart_left {
+	u8   key[32];
+	u8   visit_len [max = 219];
+	u8   visit[visit_len];
+}
+
+// OLD 1 lets go for good, 0 undoes the leaving.
+struct apart_back {
+	u8   old [max = 1];
+}
+
+// KEY the client's; LIST what it may ask, its words space-separated.
+struct client_row {
+	u8   key[32];
+	u16  list_len [max = 256];
+	u8   list[list_len];
+}
+
+// PREKEY the client's card; LIST what it may ask, as the file has it.
+struct client_add {
+	u16  prekey_len [min = 1, max = 1024];
+	u8   prekey[prekey_len];
+	u16  list_len [min = 1, max = 1024];
+	u8   list[list_len];
+}
+
+struct code_row {
+	u16  code_len [min = 1, max = 1024];
+	u8   code[code_len];
+}
+
+// WHAT 0 asks, 1 sets it on, 2 removes it.
+struct machine_own_ask {
+	u8   key[32];
+	u8   what [max = 2];
+}
+
+struct machine_own_row {
+	u8   own [max = 1];
+}
+
+// WHAT 0 asks, 1 sets JUMP and FAR (JUMP empty for none), 2 removes it.
+struct ssh_way_ask {
+	u8   key[32];
+	u8   what [max = 2];
+	u8   jump_len [max = 127];
+	u8   jump[jump_len];
+	u8   far_len [max = 127];
+	u8   far[far_len];
+}
+
+// JUMP empty for none; FAR empty where none is set.
+struct ssh_way_row {
+	u8   jump_len [max = 127];
+	u8   jump[jump_len];
+	u8   far_len [max = 127];
+	u8   far[far_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 9];
 	op   op;
@@ -254,6 +418,36 @@ struct message {
 		case op.granted:        granted_row    granted;
 		case op.unlink:         host_ask       unlink;
 		case op.relink:         host_ask       relink;
+		case op.offering:       offer_ask      offering;
+		case op.look:           nothing        look;
+		case op.offers:         nothing        offers;
+		case op.offer_row:      offer_row      offer_row;
+		case op.opens:          nothing        opens;
+		case op.open_row:       open_row       open_row;
+		case op.invite_end:     word_ask       invite_end;
+		case op.invite_for:     word_ask       invite_for;
+		case op.invite_here:    word_ask       invite_here;
+		case op.join:           word_ask       join;
+		case op.machines:       nothing        machines;
+		case op.machine_row:    machine_row    machine_row;
+		case op.machine_revoke: host_ask       machine_revoke;
+		case op.machine_voted:  machine_voted  machine_voted;
+		case op.apart:          nothing        apart;
+		case op.apart_row:      apart_row      apart_row;
+		case op.apart_kind_row: apart_kind_row apart_kind_row;
+		case op.apart_ask:      apart_ask      apart_ask;
+		case op.apart_leave:    word_ask       apart_leave;
+		case op.apart_left:     apart_left     apart_left;
+		case op.apart_back:     apart_back     apart_back;
+		case op.clients:        nothing        clients;
+		case op.client_row:     client_row     client_row;
+		case op.client_add:     client_add     client_add;
+		case op.code_row:       code_row       code_row;
+		case op.client_remove:  host_ask       client_remove;
+		case op.machine_own:    machine_own_ask machine_own;
+		case op.machine_own_row: machine_own_row machine_own_row;
+		case op.ssh_way:        ssh_way_ask    ssh_way;
+		case op.ssh_way_row:    ssh_way_row    ssh_way_row;
 		default: error;
 	}
 }

@@ -29,6 +29,47 @@ static void said(const char *call, int rc)
 
 #define ASK(call, ...) said(#call, call(&c, __VA_ARGS__))
 
+/* AN INVITE LISTED: the one the probe made counted. */
+static void probe_invite(void *ctx, const fzn_rpc_invite_t *one)
+{
+	if (!strcmp(one->machine, "probe-phone"))
+		++*(size_t *)ctx;
+}
+
+/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1961: what a fresh host
+ * has offering, its invites, machines, leaving and clients, each read; and
+ * an invite made for a machine, listed, and ended by its code. */
+static void probe_estate(void)
+{
+	static fzn_rpc_offer_t offers[4];
+	static fzn_rpc_machine_t machines[8];
+	static fzn_rpc_client_t clients[4];
+	static fzn_rpc_apart_t apart;
+	static char code[512];
+	size_t count = 0, listed = 0;
+
+	ASK(fzn_rpc_device_found, offers, 4u, &count);
+	ASK(fzn_rpc_machines, machines, 8u, &count);
+	ASK(fzn_rpc_client_list, clients, 4u, &count);
+	ASK(fzn_rpc_apart, &apart);
+	/* AN ADDRESS TO INVITE TO, which a fresh host has not. */
+	ASK(fzn_rpc_config_set, "net.address", 11, "127.0.0.1 9", 11, NULL, 0, NULL);
+	ASK(fzn_rpc_invite_for, "probe-phone", code, sizeof code);
+	ASK(fzn_rpc_invites, probe_invite, &listed);
+	if (listed != 1u) {
+		failed++;
+		fprintf(stderr, "rpc_probe: the invite made for a machine was listed %zu times\n", listed);
+	}
+	if (code[0])
+		ASK(fzn_rpc_invite_end, code);
+	listed = 0;
+	ASK(fzn_rpc_invites, probe_invite, &listed);
+	if (listed) {
+		failed++;
+		fprintf(stderr, "rpc_probe: the invite ended by its code was still listed\n");
+	}
+}
+
 int main(int argc, char **argv)
 {
 	static fzn_rpc_status_resp_t status;
@@ -92,6 +133,7 @@ int main(int argc, char **argv)
 	ASK(fzn_rpc_location_status, &location);
 	ASK(fzn_rpc_clock_list, &clocks);
 	ASK(fzn_rpc_clock_get, &clock);
+	probe_estate();
 	ASK(fzn_rpc_sticker_list, &stickers);
 	/* EVERY SETTING THE NODE DECLARES, each row in the schema's words, and
 	 * one read back with where it stands. */

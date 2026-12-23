@@ -19,13 +19,19 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  clocks=128 clock_row=129
+  clocks=128 clock_row=129 clock=130 estate_row=131
 
 struct clock_row size=49
   @0x0000   32        u8         key  big
   @0x0020   1         u8         ahead  max=1
   @0x0021   8         u64        seconds  big
   @0x0029   8         u64        at  big
+
+struct estate_row size=14
+  @0x0000   1         u8         behind  max=1
+  @0x0001   8         u64        offset_ms  big
+  @0x0009   4         u32        devices  big
+  @0x000d   1         u8         state  max=2
 
 struct message size=2..51
   @0x0000   1         u8         cmd  must_eq=15
@@ -34,6 +40,8 @@ struct message size=2..51
   body switch: op
   body case 128: clocks nothing
   body case 129: clock_row clock_row
+  body case 130: clock nothing
+  body case 131: estate_row estate_row
   body case default: error
 
 struct nothing size=0

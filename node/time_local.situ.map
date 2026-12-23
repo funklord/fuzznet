@@ -17,6 +17,12 @@ struct clock_row size=49 repr=ValueConverted atomic=NonAtomic
   clock_row.seconds                      offset=AbsoluteStatic(0x21) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   clock_row.at                           offset=AbsoluteStatic(0x29) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
 
+struct estate_row size=14 repr=ValueConverted atomic=NonAtomic
+  estate_row.behind                      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  estate_row.offset_ms                   offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  estate_row.devices                     offset=AbsoluteStatic(0x09) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  estate_row.state                       offset=AbsoluteStatic(0x0D) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+
 struct message size=2..51 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
@@ -27,5 +33,11 @@ struct message size=2..51 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   message.body.clock_row.ahead           offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.clock_row.seconds         offset=AbsoluteStatic(0x23) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.clock_row.at              offset=AbsoluteStatic(0x2B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.clock                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.estate_row                offset=AbsoluteStatic(0x02) size=Fixed(14) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.estate_row.behind         offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.estate_row.offset_ms      offset=AbsoluteStatic(0x03) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.estate_row.devices        offset=AbsoluteStatic(0x0B) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.estate_row.state          offset=AbsoluteStatic(0x0F) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
 
 struct nothing size=0

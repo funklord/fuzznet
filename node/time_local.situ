@@ -14,6 +14,8 @@ endian big;
 enum op : u8 {
 	clocks    = 128, // every peer whose clock disagrees, as `list clock` lists them
 	clock_row = 129, // an answer: one peer
+	clock     = 130, // this node's clock against the estate's, as `get clock` (sec 1961)
+	estate_row = 131, // an answer: how far off, by how many devices, and whether wrong
 	default   = error,
 }
 
@@ -30,6 +32,16 @@ struct clock_row {
 	u64  at;
 }
 
+// BEHIND 1 where this node's clock is behind the estate's, OFFSET_MS how
+// far either way; DEVICES how many it was judged against; STATE 0 right,
+// 1 wrong, 2 unsure.
+struct estate_row {
+	u8   behind [max = 1];
+	u64  offset_ms;
+	u32  devices;
+	u8   state [max = 2];
+}
+
 struct message {
 	u8   cmd [must_eq = 15];
 	op   op;
@@ -37,6 +49,8 @@ struct message {
 	variant body switch (op) {
 		case op.clocks:    nothing   clocks;
 		case op.clock_row: clock_row clock_row;
+		case op.clock:     nothing   clock;
+		case op.estate_row: estate_row estate_row;
 		default: error;
 	}
 }

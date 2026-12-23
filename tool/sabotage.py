@@ -31182,6 +31182,62 @@ SABOTAGES = [
 		"\t * by this host's claims (sec 1574), which must not outlive its bytes. */\n",
 		"a file the attachment rules removed is still claimed held, so other hosts ask this one for it; live_trim s -- sec 1574",
 	),
+	(
+		"estate-kinds-not-merged",
+		"local/rpc.c",
+		"\t\twhile (k < out->kind_count && strcmp(out->kinds[k].what, what) != 0) k++;\n\t\tif (k == FZN_RPC_APART_KINDS) return 1;\n",
+		"\t\tk = out->kind_count;\n\t\tif (k == FZN_RPC_APART_KINDS) return 1;\n",
+		"one kind lacking said under two slots is listed twice; rpc_test -- sec 1961",
+	),
+	(
+		"estate-offers-cap-unsaid",
+		"local/rpc.c",
+		"\t\t\treturn brc == FZN_RPC_OK && *count > cap\n\t\t\t               ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more devices offering than room for them\")\n\t\t\t               : brc;\n",
+		"\t\t\treturn brc;\n",
+		"more hosts offering than room for them is read as all of them; rpc_test -- sec 1961",
+	),
+	(
+		"estate-open-device-lost",
+		"local/rpc.c",
+		"\tif (fzn_members_local_open_row_asked_get(b)) memcpy(one.device, fzn_members_local_open_row_device_ptr(b), 32);\n",
+		"",
+		"an invite a device asked with is listed with no device's key; rpc_test -- sec 1961",
+	),
+	(
+		"estate-clock-behind-ahead",
+		"local/rpc.c",
+		"\tout->offset_ms = fzn_time_local_estate_row_behind_get(b) ? -(int64_t)off : (int64_t)off;\n",
+		"\tout->offset_ms = (int64_t)off;\n",
+		"a clock behind the estate's is read as ahead of it; rpc_test -- sec 1961",
+	),
+	(
+		"estate-ssh-way-jump-dropped",
+		"local/rpc.c",
+		"\treq[at++] = (uint8_t)jl;\n\tif (jl) memcpy(req + at, jump, jl);\n\tat += jl;\n",
+		"\treq[at++] = 0;\n",
+		"an ssh way is set without the jump it was given; rpc_test -- sec 1961",
+	),
+	(
+		"estate-voted-swapped",
+		"local/rpc.c",
+		"\t*e->voted = fzn_members_local_machine_voted_voted_get(b);\n\t*e->refused = fzn_members_local_machine_voted_refused_get(b);\n",
+		"\t*e->voted = fzn_members_local_machine_voted_refused_get(b);\n\t*e->refused = fzn_members_local_machine_voted_voted_get(b);\n",
+		"a machine's hosts voted out are said as those refused; rpc_test -- sec 1961",
+	),
+	(
+		"estate-opens-no-rows",
+		"node/daemon.c",
+		"\t\t\t\treturn local_binary_status(fd, FZN_STATUS_ERROR, \"an invite would not write\"), 0;\n\t\t\tESTATE_ROW(fd, open_row, row, row_len);\n",
+		"\t\t\t\treturn local_binary_status(fd, FZN_STATUS_ERROR, \"an invite would not write\"), 0;\n",
+		"the invites nobody used are listed in binary as none; make livecheck's live_rpc a only -- sec 1961",
+	),
+	(
+		"estate-invite-end-not-run",
+		"node/daemon.c",
+		"\t\tn = (size_t)WORD_ARG(\"invite\");\n\t\treturn verb_status(fd, reply, estate_line(origin, FZN_VERB_REMOVE, arg, n, reply, sizeof(reply)));\n",
+		"\t\treturn local_binary_status(fd, FZN_STATUS_OK, NULL), 0;\n",
+		"an invite ended in binary is said ended and still stands; make livecheck's live_rpc a only -- sec 1961",
+	),
 ]
 
 # Entries known to survive for a reason rather than through a gap. Listed so

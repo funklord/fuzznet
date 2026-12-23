@@ -2398,6 +2398,225 @@ static void test_calls_in_binary(void)
 	      "hanging up a call nobody holds was not refused in the node's words");
 }
 
+struct invites_seen {
+	fzn_rpc_invite_t one[2];
+	size_t n;
+};
+
+static void invite_seen(void *ctx, const fzn_rpc_invite_t *one)
+{
+	struct invites_seen *s = ctx;
+
+	if (s->n < 2u)
+		s->one[s->n] = *one;
+	s->n++;
+}
+
+/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1961: each call asked in
+ * members_local's bytes, its rows read back -- the offering hosts with room
+ * for one of two, the invites nobody used, a machine's hosts and its votes,
+ * how a leaving stands with one kind said under two slots, the clients, a
+ * host's own and its ssh way -- the clock in time_local's, and a node of
+ * before asked again in the verb's words. */
+static void test_estate_in_binary(void)
+{
+	static struct bscript offer, end, look, found, opens, ended, kept, here, join, machines, voted, apart,
+	        ask, leave, back, clients, added, removed, own, own_set, ssh, ssh_set, clock, old;
+	static const uint8_t offer_30[] = { 0x09, 0xb4, 0x00, 0x1e };
+	static const uint8_t ended_id[] = { 0x09, 0xba, 0x00, 0x10, '0', '1', '2', '3', '4', '5', '6', '7',
+		                            '8', '9', 'a', 'b', 'c', 'd', 'e', 'f' };
+	static fzn_rpc_apart_t a;
+	struct script s = { { "ok 1 desk,0123456789abcdef,FZI1:A" }, 0, 1, 0, { { 0 } } };
+	struct script who = { { "ok " ID_A " " ID_A }, 0, 1, 0, { { 0 } } };
+	struct invites_seen seen;
+	fzn_rpc_offer_t offers[1];
+	fzn_rpc_machine_t m[2];
+	fzn_rpc_client_t rows[2];
+	fzn_rpc_clock_estate_t clk;
+	uint8_t row[400], msg[440], key[32], other[32], before[32];
+	uint32_t row_len = 0, n = 0;
+	char code[64], hex[65], visit[FZN_RPC_APART_CODE_MAX + 1], jump[128], far[128];
+	size_t count = 0, refused = 0;
+	int is_own = 0;
+
+	memset(key, 0x33, sizeof(key));
+	memset(other, 0, sizeof(other));
+#define EROW(script, build, msg_build, ...)                                                              \
+	do {                                                                                             \
+		if (build(row, sizeof(row), __VA_ARGS__, &row_len) == SITU_OK                            \
+		    && msg_build(msg, sizeof(msg), (uint8_t)FZN_CMD_MEMBERS, row, row_len, &n) == SITU_OK) \
+			framed(&script, 0, msg, n);                                                      \
+	} while (0)
+	status_onto(&offer, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &offer);
+	CHECK(fzn_rpc_device_offer(&c, 30u) == FZN_RPC_OK && offer.asked_len[0] == sizeof(offer_30)
+	              && !memcmp(offer.asked[0], offer_30, sizeof(offer_30)),
+	      "an offer was not asked in binary for its seconds");
+	status_onto(&end, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &end);
+	CHECK(fzn_rpc_device_offer_end(&c) == FZN_RPC_OK && end.asked[0][1] == 0xb4 && end.asked[0][3] == 0,
+	      "an offer was not ended in binary as zero seconds");
+	status_onto(&look, 0, FZN_STATUS_ERROR, "LAN discovery is off (net/discovery)");
+	bon(&c, &look);
+	CHECK(fzn_rpc_device_look(&c) != FZN_RPC_OK && strstr(c.error, "LAN discovery is off") && look.asked[0][1] == 0xb5,
+	      "looking was not refused in the node's words");
+
+	EROW(found, fzn_members_local_offer_row_build, fzn_members_local_message_build_offer_row,
+	     (const uint8_t *)"desk", 4u, (const uint8_t *)"0123456789abcdef", (const uint8_t *)"FZI1:A", 6u);
+	EROW(found, fzn_members_local_offer_row_build, fzn_members_local_message_build_offer_row,
+	     (const uint8_t *)"lap top", 7u, (const uint8_t *)"fedcba9876543210", (const uint8_t *)"FZI1:B", 6u);
+	status_onto(&found, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &found);
+	CHECK(fzn_rpc_device_found(&c, offers, 1u, &count) == FZN_RPC_ERR_BUFFER_TOO_SMALL && count == 2u
+	              && !strcmp(offers[0].name, "desk") && !strcmp(offers[0].fingerprint, "0123456789abcdef")
+	              && !strcmp(offers[0].code, "FZI1:A") && found.asked[0][1] == 0xb6,
+	      "the hosts offering were not read in binary, or room for one of two said nothing");
+
+	EROW(opens, fzn_members_local_open_row_build, fzn_members_local_message_build_open_row,
+	     (const uint8_t *)"0123456789abcdef", 1700000000u, 1u, 1u, (const uint8_t *)"phone", 5u, 1u, key);
+	EROW(opens, fzn_members_local_open_row_build, fzn_members_local_message_build_open_row,
+	     (const uint8_t *)"fedcba9876543210", 1700000100u, 0u, 0u, (const uint8_t *)"", 0u, 0u, other);
+	status_onto(&opens, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &opens);
+	memset(&seen, 0, sizeof(seen));
+	CHECK(fzn_rpc_invites(&c, invite_seen, &seen) == FZN_RPC_OK && seen.n == 2u
+	              && seen.one[0].state == FZN_RPC_INVITE_WAITS && seen.one[0].kept && !strcmp(seen.one[0].machine, "phone")
+	              && seen.one[0].device[0] == 0x33 && seen.one[1].state == FZN_RPC_INVITE_OPEN && !seen.one[1].machine[0]
+	              && seen.one[0].expires_at_s == 1700000000u && !strcmp(seen.one[1].id, "fedcba9876543210")
+	              && opens.asked[0][1] == 0xb8,
+	      "the invites nobody used were not read in binary");
+	status_onto(&ended, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &ended);
+	CHECK(fzn_rpc_invite_end(&c, "0123456789abcdef") == FZN_RPC_OK && ended.asked_len[0] == sizeof(ended_id)
+	              && !memcmp(ended.asked[0], ended_id, sizeof(ended_id)),
+	      "an invite was not ended in binary by its name");
+
+	EROW(kept, fzn_members_local_code_row_build, fzn_members_local_message_build_code_row, (const uint8_t *)"FZI1:KEPT",
+	     9u);
+	status_onto(&kept, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &kept);
+	CHECK(fzn_rpc_invite_for(&c, "phone", code, sizeof(code)) == FZN_RPC_OK && !strcmp(code, "FZI1:KEPT")
+	              && kept.asked[0][1] == 0xbb && kept.asked[0][3] == 5u && !memcmp(kept.asked[0] + 4, "phone", 5),
+	      "a kept invite for a machine was not made in binary");
+	status_onto(&here, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &here);
+	CHECK(fzn_rpc_here_invite(&c, NULL, code, sizeof(code)) != FZN_RPC_OK && here.asked[0][1] == 0xbc
+	              && here.asked_len[0] == 4u,
+	      "an ok with no code was read as an invite here");
+
+	status_onto(&join, 0, FZN_STATUS_OK, NULL);
+	on(&c, &who);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &join;
+	CHECK(fzn_rpc_device_join_begin(&c, "FZI1:ABCD", 9, before) == FZN_RPC_OK && join.asked[0][1] == 0xbd
+	              && !memcmp(join.asked[0] + 4, "FZI1:ABCD", 9) && before[0] == 0xaa,
+	      "a join code was not handed over in binary");
+
+	EROW(machines, fzn_members_local_machine_row_build, fzn_members_local_message_build_machine_row,
+	     (const uint8_t *)"00112233aabbccdd", key);
+	status_onto(&machines, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &machines);
+	CHECK(fzn_rpc_machines(&c, m, 2u, &count) == FZN_RPC_OK && count == 1u && !strcmp(m[0].machine, "00112233aabbccdd")
+	              && m[0].host[0] == 0x33 && machines.asked[0][1] == 0xbe,
+	      "a machine's hosts were not read in binary");
+	EROW(voted, fzn_members_local_machine_voted_build, fzn_members_local_message_build_machine_voted, 2u, 1u);
+	status_onto(&voted, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &voted);
+	CHECK(fzn_rpc_machine_revoke(&c, key, &count, &refused) == FZN_RPC_OK && count == 2u && refused == 1u
+	              && voted.asked[0][1] == 0xc0 && voted.asked[0][2] == 0x33,
+	      "a machine's votes were not read in binary");
+
+	EROW(apart, fzn_members_local_apart_row_build, fzn_members_local_message_build_apart_row, 3u, 4u, other, key,
+	     (const uint8_t *)"", 0u);
+	EROW(apart, fzn_members_local_apart_kind_row_build, fzn_members_local_message_build_apart_kind_row, 3u,
+	     (const uint8_t *)"files", 5u);
+	EROW(apart, fzn_members_local_apart_kind_row_build, fzn_members_local_message_build_apart_kind_row, 1u,
+	     (const uint8_t *)"files", 5u);
+	status_onto(&apart, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &apart);
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_LACKING && a.lacking == 4u && !a.was[0]
+	              && a.host[0] == '3' && a.kind_count == 1u && a.kinds[0].count == 4u && !strcmp(a.kinds[0].what, "files"),
+	      "how a leaving stands was not read in binary, one kind under two slots as one");
+	status_onto(&ask, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &ask);
+	CHECK(fzn_rpc_apart_ask(&c, NULL) == FZN_RPC_OK && ask.asked[0][1] == 0xc5 && ask.asked[0][2] == 1u,
+	      "whether any device has everything was not asked in binary");
+	EROW(leave, fzn_members_local_apart_left_build, fzn_members_local_message_build_apart_left, key, (const uint8_t *)"",
+	     0u);
+	status_onto(&leave, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &leave);
+	CHECK(fzn_rpc_apart_leave(&c, NULL, hex, visit) == FZN_RPC_OK && hex[0] == '3' && strlen(hex) == 64u && !visit[0]
+	              && leave.asked[0][1] == 0xc6,
+	      "the new host was not read in binary");
+	status_onto(&back, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &back);
+	CHECK(fzn_rpc_apart_end(&c) == FZN_RPC_OK && back.asked[0][1] == 0xc8 && back.asked[0][2] == 1u,
+	      "letting go for good was not asked in binary");
+
+	EROW(clients, fzn_members_local_client_row_build, fzn_members_local_message_build_client_row, key,
+	     (const uint8_t *)"hydra events:look", 17u);
+	status_onto(&clients, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &clients);
+	CHECK(fzn_rpc_client_list(&c, rows, 2u, &count) == FZN_RPC_OK && count == 1u && rows[0].key[0] == '3'
+	              && !strcmp(rows[0].list, "hydra events:look"),
+	      "the clients were not read in binary");
+	EROW(added, fzn_members_local_code_row_build, fzn_members_local_message_build_code_row, (const uint8_t *)"FZP1:CARD",
+	     9u);
+	status_onto(&added, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &added);
+	CHECK(fzn_rpc_client_add(&c, "ab12", "hydra\n  events:look\n", 20u, code, sizeof(code)) == FZN_RPC_OK
+	              && !strcmp(code, "FZP1:CARD") && added.asked[0][1] == 0xcb && added.asked[0][3] == 4u
+	              && !memcmp(added.asked[0] + 4, "ab12", 4) && !memcmp(added.asked[0] + 10, "hydra events:look", 17),
+	      "a client was not let in in binary, its list one line");
+	status_onto(&removed, 0, FZN_STATUS_DENIED, "clients are this node's own user's");
+	bon(&c, &removed);
+	CHECK(fzn_rpc_client_remove(&c, ID_A) == FZN_RPC_ERR_NOT_AUTHORIZED && removed.asked[0][1] == 0xcd
+	              && removed.asked[0][2] == 0xaa,
+	      "a client let go was not refused as denied");
+
+	EROW(own, fzn_members_local_machine_own_row_build, fzn_members_local_message_build_machine_own_row, 1u);
+	status_onto(&own, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &own);
+	CHECK(fzn_rpc_host_machine_own(&c, key, &is_own) == FZN_RPC_OK && is_own == 1 && own.asked[0][1] == 0xce
+	              && own.asked[0][34] == 0u,
+	      "a host's own was not read in binary");
+	status_onto(&own_set, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &own_set);
+	CHECK(fzn_rpc_host_machine_own_set(&c, key, 0) == FZN_RPC_OK && own_set.asked[0][34] == 2u,
+	      "a host's own was not removed in binary");
+	EROW(ssh, fzn_members_local_ssh_way_row_build, fzn_members_local_message_build_ssh_way_row, (const uint8_t *)"", 0u,
+	     (const uint8_t *)"me@far", 6u);
+	status_onto(&ssh, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &ssh);
+	CHECK(fzn_rpc_ssh_way(&c, key, jump, far) == FZN_RPC_OK && !jump[0] && !strcmp(far, "me@far")
+	              && ssh.asked[0][1] == 0xd0,
+	      "an ssh way was not read in binary");
+	status_onto(&ssh_set, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &ssh_set);
+	CHECK(fzn_rpc_ssh_way_set(&c, key, "j", "me@far") == FZN_RPC_OK && ssh_set.asked[0][34] == 1u
+	              && ssh_set.asked[0][35] == 1u && ssh_set.asked[0][36] == 'j' && ssh_set.asked[0][37] == 6u,
+	      "an ssh way was not set in binary");
+#undef EROW
+
+	if (fzn_time_local_estate_row_build(row, sizeof(row), 1u, 1500u, 3u, 1u, &row_len) == SITU_OK
+	    && fzn_time_local_message_build_estate_row(msg, sizeof(msg), (uint8_t)FZN_CMD_TIME, row, row_len, &n)
+	               == SITU_OK)
+		framed(&clock, 0, msg, n);
+	status_onto(&clock, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &clock);
+	CHECK(fzn_rpc_clock_get(&c, &clk) == FZN_RPC_OK && clk.offset_ms == -1500 && clk.devices == 3u
+	              && clk.state == FZN_RPC_CLOCK_WRONG && clock.asked[0][0] == 0x0f && clock.asked[0][1] == 0x82,
+	      "the clock against the estate's was not read in binary, behind");
+
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a members request");
+	on(&c, &s);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_device_found(&c, offers, 1u, &count) == FZN_RPC_OK && count == 1u && !strcmp(offers[0].code, "FZI1:A")
+	              && !strcmp(s.asked[0], "list offer"),
+	      "a node reading no such message was not asked in text");
+}
+
 /* A DEVICE INVITED, WAITING AND ANSWERED IN BINARY, sec 1250: the code read
  * as sent, asked delegable; two devices waiting where room was for one,
  * the first kept; let in by key; a refusal in the node's words. */
@@ -3946,6 +4165,7 @@ int main(void)
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();
 	test_invites_in_binary();
+	test_estate_in_binary();
 	test_show_in_binary();
 	test_calls_in_binary();
 	test_call_history_in_binary();
