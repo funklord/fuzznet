@@ -213,10 +213,13 @@ int fzn_node_trusted_judge(fzn_node_trusted_t *t, const struct fzn_root_hand *lo
 	return 1;
 }
 
-int fzn_node_trusted_slow_pending(const fzn_node_trusted_t *t)
+int fzn_node_trusted_slow_pending(const fzn_node_trusted_t *t, uint64_t *until_us)
 {
 	size_t i, j, by, others;
+	int pending = 0;
 
+	if (until_us)
+		*until_us = 0;
 	for (i = 0; t && t->now && t->now->fallback_count && i < t->count; i++) {
 		const fzn_trusted_set_record_t *const r = &t->records[i];
 
@@ -233,10 +236,16 @@ int fzn_node_trusted_slow_pending(const fzn_node_trusted_t *t)
 			else
 				others++;
 		}
-		if (by && !others)
-			return 1;
+		if (!by || others)
+			continue;
+		pending = 1;
+		if (!until_us)
+			break;
+		if (t->rows[i].heard_us
+		    && (!*until_us || t->rows[i].heard_us + FZN_NODE_TRUSTED_FALLBACK_US < *until_us))
+			*until_us = t->rows[i].heard_us + FZN_NODE_TRUSTED_FALLBACK_US;
 	}
-	return 0;
+	return pending;
 }
 
 /* ---- what they come to -------------------------------------------------------- */

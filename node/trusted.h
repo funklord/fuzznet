@@ -96,8 +96,9 @@ int fzn_node_trusted_judge(fzn_node_trusted_t *t, const struct fzn_root_hand *lo
 int fzn_node_trusted_waiting(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], uint64_t now_us, uint64_t waits_us,
                              uint64_t *until_us);
 /* WHETHER A RECORD AFTER THE ONE IN FORCE may yet stand a week, where the set has fallbacks: judged
- * again as time passes, sec 1939. */
-int fzn_node_trusted_slow_pending(const fzn_node_trusted_t *t);
+ * again as time passes, sec 1939. With `until_us` (NULL: not wanted) the soonest moment one of
+ * them would stand, by when it was first held here; 0 where no clock said. */
+int fzn_node_trusted_slow_pending(const fzn_node_trusted_t *t, uint64_t *until_us);
 
 /* A MEMBER NOW, and no fight leaves it without a say. */
 int fzn_node_trusted_stands(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN]);

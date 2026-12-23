@@ -1696,7 +1696,7 @@ size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *sto
 	}
 	(void)fzn_node_roots_streams_read(roots);
 	/* WHAT FALLBACKS ALONE SIGNED, judged again as its week passes (sec 1939). */
-	if (fzn_node_trusted_slow_pending(&roots->trusted)) {
+	if (fzn_node_trusted_slow_pending(&roots->trusted, NULL)) {
 		const fzn_trusted_set_record_t *was = roots->trusted.now;
 
 		settle(roots);

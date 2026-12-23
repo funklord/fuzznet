@@ -95634,8 +95634,11 @@ every record of before reads as it did, and situ calls the change compatible.
 - **Told:** while what a fallback alone signed waits, every host says so as the alarm
   `fzn.trust.fallback`, and what to do if the person did not lose their devices.
 
-**Left:** a window to put one in, on the estate of a person's machines (sec 1883); the day it would
-go, in that alarm.
+- **The day it would go** is in that alarm, by the soonest such change was first held here
+  (2026-12-23). The alarm's text had run past what an alarm holds, about 214 characters after its
+  subject, and the advice at its end was cut; it is said shorter now.
+
+**Left:** a window to put one in, on the estate of a person's machines (sec 1883).
 
 **Tests:** `trusted_set_test` (the cases), `trusted_test` (fallback), `make model`,
 `tool/live_secret.py` d. Sabotage: four entries.

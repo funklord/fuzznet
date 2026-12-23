@@ -18,6 +18,8 @@ FZN_TUNE_SECRET_S makes the hour 3 s. Every wait ends: 240 s for the whole. Daem
 by the script and die with it.
 """
 
+import re
+import urllib.parse
 import os
 import subprocess
 import sys
@@ -158,7 +160,11 @@ def main(argv):
 			      lambda: "fzn.trust.fallback" in ask(socks["a"], "list alarm 0"), 90.0)
 			if a not in does("a", "list root"):
 				raise failed("d: a fallback alone took A out at once: %r" % does("a", "list root"))
-			print("livecheck: d: a fallback alone changes nothing at once, and is said")
+			# WHEN, AND WHAT TO DO: the day it would go, and the advice whole within what an alarm holds.
+			said = urllib.parse.unquote(ask(socks["a"], "list alarm 0"))
+			if not re.search(r"takes effect on \d{4}-\d\d-\d\d at \d\d:\d\d UTC", said) or "take that machine out" not in said:
+				raise failed("d: the alarm does not say when, or what to do: %r" % said)
+			print("livecheck: d: a fallback alone changes nothing at once, and is said with its day")
 
 			for who in WHO:
 				started[who].stop()

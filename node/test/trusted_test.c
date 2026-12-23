@@ -728,6 +728,7 @@ static void test_k_raised(void)
 static void test_fallback(void)
 {
 	struct host *h[2];
+	uint64_t until = 0;
 
 	estate(h, 2u);
 	CHECK(h[0]->roots.trusted.rows[0].bytes[0] == 1u, "a set with no fallback is not of the first version");
@@ -742,6 +743,8 @@ static void test_fallback(void)
 	/* D, IN OTHER HANDS, takes A out: nothing, for a week. */
 	CHECK(changes(h[1], D, 1, A) == FZN_NODE_ROOTS_OK && standing(h[1]) == (ONE(A) | ONE(D)),
 	      "what a fallback alone signs went at once: %x", standing(h[1]));
+	CHECK(fzn_node_trusted_slow_pending(&h[1]->roots.trusted, &until) && until == now_us + FZN_NODE_TRUSTED_FALLBACK_US,
+	      "a fallback's change does not say when it would go: %llu", (unsigned long long)until);
 	now_us += FZN_NODE_TRUSTED_FALLBACK_US - 1000000u;
 	(void)tends(h[1], B);
 	CHECK(standing(h[1]) == (ONE(A) | ONE(D)), "a fallback's change went before its week: %x", standing(h[1]));

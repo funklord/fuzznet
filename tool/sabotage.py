@@ -9847,9 +9847,16 @@ SABOTAGES = [
 	(
 		"fallback-untold",
 		"node/daemon.c",
-		"\tif (running_admin && running_admin->roots && fzn_node_trusted_slow_pending(&running_admin->roots->trusted))\n",
-		"\tif (0)\n",
+		"\tif (running_admin && running_admin->roots && fzn_node_trusted_slow_pending(&running_admin->roots->trusted, &until_us)) {\n",
+		"\tif (0) {\n",
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
+	),
+	(
+		"fallback-day-unsaid",
+		"node/daemon.c",
+		"\t\tif (until_us && gmtime_r(&at, &tm))\n",
+		"\t\tif (0 && gmtime_r(&at, &tm))\n",
+		"the fallback's alarm does not say the day its change would go; live_secret only -- sec 1939",
 	),
 	(
 		"lost-streams-not-rejudged",

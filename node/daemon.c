@@ -9841,6 +9841,7 @@ static void wave1_alarms(uint64_t now)
 	static struct key_room room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, value[FZN_SETTING_VALUE_MAX];
 	size_t count = 0, j, value_len;
+	uint64_t until_us = 0;
 	fzn_setting_rank_t rank;
 
 	if (messages_absorb_failed || messages_trim_unfinished || messages_settle_failed)
@@ -9910,11 +9911,20 @@ static void wave1_alarms(uint64_t now)
 		                         power_over, power_over_at);
 	/* A MACHINE'S OWN KEY ALONE ASKED TO CHANGE WHO IS IN CHARGE, sec 1939: it goes a week after it
 	 * came here unless somebody else in charge answers it, and the week is for being told. */
-	if (running_admin && running_admin->roots && fzn_node_trusted_slow_pending(&running_admin->roots->trusted))
+	if (running_admin && running_admin->roots && fzn_node_trusted_slow_pending(&running_admin->roots->trusted, &until_us)) {
+		/* SAID WITHIN WHAT AN ALARM HOLDS, some 214 characters past its subject: longer, the
+		 * advice at its end was cut. */
+		char on[32] = "a week after it came";
+		const time_t at = (time_t)(until_us / 1000000u);
+		struct tm tm;
+
+		if (until_us && gmtime_r(&at, &tm))
+			(void)strftime(on, sizeof(on), "on %Y-%m-%d at %H:%M UTC", &tm);
 		fzn_node_alarms_pass_say("fzn.trust.fallback", FZN_NODE_ALARM_WARNING,
-		                         "a machine's own key alone has asked to change who is in charge, as a fallback does "
-		                         "when its people are gone: it takes effect a week after it came, unless one of your "
-		                         "devices in charge answers it. If you did not lose your devices, take that machine out");
+		                         "a machine's own key alone asked to change who is in charge: it takes effect %s "
+		                         "unless a device of yours in charge answers it. If you did not lose your devices, take "
+		                         "that machine out", on);
+	}
 	/* LET IN BY A KEY THE ESTATE'S SET NEVER HAD IN CHARGE, sec 1937: a card makes no proof since
 	 * the root log was retired, and this host took its sponsor's word for it. */
 	if (sponsor_not_in_charge())
