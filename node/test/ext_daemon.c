@@ -435,7 +435,8 @@ static size_t local_from(void *ctx, fzn_origin_t origin, const fzn_peer_t *peer,
 		if (!(value = strchr(key, ' ')))
 			return 0;
 		*value++ = '\0';
-		got = fzn_daemon_setting_derived(key, value, &why);
+		/* `-` FOR NONE: taken back. */
+		got = fzn_daemon_setting_derived(key, strcmp(value, "-") ? value : "", &why);
 		n = snprintf(reply, cap, "ok %d%s%s\n", got, why ? " " : "", why ? why : "");
 		return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
 	}

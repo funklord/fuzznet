@@ -9852,6 +9852,20 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"derived-never-taken-back",
+		"node/daemon.c",
+		"\t\t(void)snprintf(line, sizeof(line), \"remove setting host %s\", key);\n",
+		"\t\t(void)snprintf(line, sizeof(line), \"get setting host %s\", key);\n",
+		"a derived setting is never taken back, and a deleted wake stays published; live_ext b0h -- sec 1944",
+	),
+	(
+		"idle-deployed-unsaid",
+		"node/daemon.c",
+		"\t\t\tLOOP_TIMED(\"idle_deployed_tick\", idle_deployed_tick());\n",
+		"",
+		"a machine's deployed idle time is never said, and it reads as never sleeping; live_rules 0 -- sec 1944",
+	),
+	(
 		"action-offered-anywhere",
 		"gui/estate_tree.cpp",
 		"\t\t    && r.program == program)\n",

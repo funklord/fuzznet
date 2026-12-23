@@ -95861,6 +95861,11 @@ off, the list's names, line ends, where the idle time and the way off came from)
   `fzn_daemon_setting_derived(KEY, VALUE, &WHY)` writes it where it is unset or still holds what
   the call last wrote, kept as a digest in `derived/KEY`; one a person or another program set
   since is left, and said why. netcfgd's `host/wake` from a device's Wake-on-LAN is the first.
+- **Said to the estate and taken back** (diskcfgd, 20261223T1542Z): a host writes start.conf's
+  idle time as `host/idle-off-deployed`, and the estate's rows read it where `host/idle-off` is
+  unset, so a machine set up so is known to sleep; and an empty value given to
+  `fzn_daemon_setting_derived` takes the program's own value back, as a wake deleted from its
+  configuration must go.
 - *Not taken:* netcfgd's text of the holds for a command line (its `hostup_text.c`), offered as
   optional; fuzznet's own `fuzznet hostup-*` commands say them already.
 

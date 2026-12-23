@@ -779,6 +779,11 @@ def main(argv):
 			got = ask(sock, "set derived host/wake lan aa:bb:cc:dd:ee:03")
 			if not got.startswith("ok 0 another"):
 				raise failed("b0h: a setting a person set since was derived over: %r" % got)
+			if not ask(sock, "set derived host/wake -").startswith("ok 0 another"):
+				raise failed("b0h: a setting a person set was taken back as the program's")
+			if ask(sock, "set derived x/derived-test on") != "ok 1" or ask(sock, "set derived x/derived-test -") != "ok 1" \
+			        or not ask(sock, "get setting host x/derived-test").startswith("ok absent"):
+				raise failed("b0h: a derived setting was not taken back by the program that derived it")
 			print("livecheck: b0h: a user of the machine held, listed, was refused off and let go through "
 			      "fuzznet's own procedure; a derived setting a person set since was left")
 

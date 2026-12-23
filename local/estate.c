@@ -149,6 +149,12 @@ int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, si
 		setting_of(c, r->peer, "host/program", r->program, sizeof r->program);
 		setting_of(c, r->peer, "host/idle-off", value, sizeof value);
 		r->idle_off_s = strtoull(value, NULL, 10);
+		/* OR AS IT WAS DEPLOYED, sec 1944: start.conf's, which the host says beside it (diskcfgd,
+		 * 20261223T1542Z: a backup machine set so read as one that never sleeps). */
+		if (!value[0]) {
+			setting_of(c, r->peer, "host/idle-off-deployed", value, sizeof value);
+			r->idle_off_s = strtoull(value, NULL, 10);
+		}
 		setting_of(c, r->peer, "host/wake", value, sizeof value);
 		r->wakeable = value[0] != '\0';
 		memcpy(k16, r->peer, 16);

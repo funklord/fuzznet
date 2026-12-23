@@ -166,6 +166,8 @@ def main(argv):
 				r = subprocess.run([run.fuzznetd, "--fuzznet-dir=" + bad, "--prekey"], capture_output=True, text=True, timeout=30)
 				if r.returncode != 2 or "start.conf, " + line not in r.stderr:
 					raise failed("0: start.conf %r (mode %o) was taken: %d %r" % (text, mode, r.returncode, r.stderr[-300:]))
+			until("0: D never said its deployed idle time to the estate",
+			      lambda: said("d", "get setting host host/idle-off-deployed").endswith(" 120"), 90.0)
 			until("0: D's deployed idle time, with no way off, was no alarm",
 			      lambda: "fzn.hostup.no-switch-off" in said("d", "list alarm 0") and "120%20s" in said("d", "list alarm 0"), 60.0)
 			rules("m1", "rule-default", "--value", "none")

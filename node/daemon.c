@@ -14253,6 +14253,34 @@ int fzn_daemon_setting_derived(const char *key, const char *value, const char **
 		*why = NULL;
 	if (!key || !value || !*key || strchr(key, ' ') || strchr(value, '\n') || strlen(key) + strlen(value) > 900u)
 		return -1;
+	/* AN EMPTY VALUE TAKES IT BACK, where it is still this program's (diskcfgd, 20261223T1542Z:
+	 * a wake deleted from its configuration stayed published for good). */
+	if (!*value) {
+		char was[17];
+
+		(void)snprintf(line, sizeof(line), "get setting host %s", key);
+		has_cur = derived_read(line, cur, sizeof(cur));
+		(void)snprintf(line, sizeof(line), "get setting host derived/%s", key);
+		has_mark = derived_read(line, mark, sizeof(mark));
+		if (!has_cur)
+			return 0;
+		derived_digest(cur, was);
+		if (!has_mark || strcmp(was, mark) != 0) {
+			if (why)
+				*why = "another set it since, so it is theirs";
+			return 0;
+		}
+		(void)snprintf(line, sizeof(line), "remove setting host %s", key);
+		if (fzn_daemon_local(line, said, sizeof(said)) < 2u || strncmp(said, "ok", 2) != 0) {
+			if (why)
+				*why = "the node would not take it away";
+			return -1;
+		}
+		(void)snprintf(line, sizeof(line), "remove setting host derived/%s", key);
+		(void)fzn_daemon_local(line, said, sizeof(said));
+		say(FZN_ENTRY_INFO, "node/settings", "%s taken back by the program that derived it", key);
+		return 1;
+	}
 	(void)snprintf(line, sizeof(line), "get setting host %s", key);
 	has_cur = derived_read(line, cur, sizeof(cur));
 	(void)snprintf(line, sizeof(line), "get setting host derived/%s", key);
@@ -17256,6 +17284,37 @@ static void acts_as_tick(void)
 	                            sizeof(ACTS_AS_KEY) - 1u, 1, hex, sizeof(hex))
 	    == FZN_NODE_SETTINGS_OK)
 		say(FZN_ENTRY_INFO, "node/roots", "this host acts as %.16s in charge, said to the estate", (const char *)hex);
+}
+
+/* THE IDLE TIME AS DEPLOYED, said to the estate (sec 1944): start.conf's `idle-off` acts where
+ * host/idle-off is unset, and no other host could read it, so a machine set up so read as one
+ * that never sleeps and its nightly switching off as a machine gone silent (diskcfgd,
+ * 20261223T1542Z). `host/idle-off-deployed`, seconds, written when it changes; 0 for none. */
+#define IDLE_DEPLOYED_KEY "host/idle-off-deployed"
+static void idle_deployed_tick(void)
+{
+	static uint64_t next;
+	const uint64_t now = wall_ms();
+	char want[24];
+	uint8_t have[FZN_SETTING_VALUE_MAX];
+	size_t len = 0, n;
+	fzn_setting_rank_t rank;
+	int had;
+
+	if (now < next && next <= now + 60000u)
+		return;
+	next = now + 60000u;
+	if (!contact_id)
+		return;
+	n = (size_t)snprintf(want, sizeof(want), "%llu", (unsigned long long)idle_off_conf);
+	had = fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)IDLE_DEPLOYED_KEY,
+	                            sizeof(IDLE_DEPLOYED_KEY) - 1u, have, &len, &rank);
+	if ((had && len == n && !memcmp(have, want, n)) || (!had && !idle_off_conf))
+		return;
+	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)IDLE_DEPLOYED_KEY,
+	                            sizeof(IDLE_DEPLOYED_KEY) - 1u, 1, (const uint8_t *)want, n)
+	    == FZN_NODE_SETTINGS_OK)
+		say(FZN_ENTRY_INFO, "node/hostup", "this host's deployed idle time, %s s, said to the estate", want);
 }
 
 /* A HOST LET IN HERE: named as this machine's, and a root where this one is.
@@ -47438,6 +47497,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("scratch_tick", scratch_tick());
 			LOOP_TIMED("machine_tick", machine_tick());
 			LOOP_TIMED("acts_as_tick", acts_as_tick());
+			LOOP_TIMED("idle_deployed_tick", idle_deployed_tick());
 			/* A TUNE HEARD in its child, read once that has ended, sec 1457. */
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
