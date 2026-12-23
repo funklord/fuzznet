@@ -9901,6 +9901,20 @@ SABOTAGES = [
 		"a key in charge as a device is answered ok as a fallback, and nothing changes; live_secret d -- sec 1939",
 	),
 	(
+		"off-by-the-holders-clock",
+		"node/daemon.c",
+		"\t            && (off_at >= node_idle.started || (off_caught && off_at > off_at_caught));\n",
+		"\t            && off_at >= node_idle.started;\n",
+		"a machine whose clock runs ahead never counts a turn-off; live_hostup p -- sec 1950",
+	),
+	(
+		"on-by-hand-outlives-the-off",
+		"node/daemon.c",
+		"\tif (on_since && (off_at > on_since || off_asked))\n",
+		"\tif (on_since && off_at > on_since)\n",
+		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
+	),
+	(
 		"named-path-unlocked",
 		"node/daemon.c",
 		"\t\tif ((locked = named_lock(path)) == -1) {\n",

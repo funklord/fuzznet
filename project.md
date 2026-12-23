@@ -95982,3 +95982,37 @@ half-written file, and both renamed.
 
 **Tests:** `tool/live_named.py` e: the path's lock held by the script, A's new version waits;
 let go, it lands. Sabotage: one entry.
+
+## 1950. One program of a machine on the network, and a turn-off whatever the clocks, 2026-12-23 {#one-on-the-network}
+
+Status:  settled 2026-12-23
+Decides: one-on-the-network
+
+The holder, 2026-12-23: "We need to have hostup feature working, and we need to ensure only one
+of the host app daemons talks to clients on the network too (or at least per message
+transaction). Ensure all of this is working well and tested before starting a huge refactor."
+
+**One program on the network is the design, now proved:** netcfgd's and diskcfgd's daemons, and a
+user's apps, keep one store per account (fuzznet's default directory), and of the programs on a
+store the face alone runs the remote hop, the rounds and signing; the others follow, serving their
+own local socket through the face (sec 666, 667, 1886). `live_face_carries` f now reads each
+program's own sockets against the kernel's tables: the face holds UDP sockets, the follower none,
+UDP or TCP. Programs on stores named apart are separate hosts, and what they do outside their
+store is claimed per machine (secs 1943, 1945, 1947, 1948).
+
+**And hostup across a hand-over:** `live_hostup` o runs two programs on R's store, stops the face,
+and the follower that took it over switches R off by the store's start.conf.
+
+**A turn-off counted only by the clocks agreeing**, found looking for why diskcfgd's hull check saw
+a held machine never switch off. A machine took a turn-off as asked since it started only where the
+record's stamp -- its writer's clock -- was no older than its start by its own clock, and ended *on
+by hand* only where the stamp was newer than that start, so one whose clock ran ahead of the
+holder's was never switched off (`live_hostup` p, an hour ahead). Now a turn-off counts too where it
+is newer than every one the machine held when it caught up, the records' own stamps alone, and a
+turn-off so counted ends *on by hand*. *Not diskcfgd's cause:* hull's guests of that image start
+with the host's clock to the second (measured 2026-12-23, both vm profiles); that machine's own
+lines, at debug, are awaited.
+
+**Tests:** `tool/live_face_carries.py` f (the face's sockets and the follower's),
+`tool/live_hostup.py` o (a hand-over) and p (R's clock an hour ahead under faketime). Sabotage: two
+entries.

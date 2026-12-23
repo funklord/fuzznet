@@ -13,7 +13,9 @@ the faults build), F one with all of them.
        the one socket a person's programs use: F is handed the face, listens there and stays,
        L waits to follow it there, and what is asked there is answered
     f  L told a UDP port and F none: F, handed the face, serves where L did (sec 1909); both
-       stopped, L started anew with no port serves none
+       stopped, L started anew with no port serves none; and the face alone holds a socket
+       on the network, the follower none (the holder, 2026-12-23: only one of a machine's
+       host programs talks to the network)
 
 BOUNDED FROM INSIDE: one deadline; each daemon in its own process group, stopped by
 SIGTERM then SIGKILL, and checked gone.
@@ -70,6 +72,29 @@ def main(argv):
 				except subprocess.TimeoutExpired:
 					os.killpg(p.pid, signal.SIGKILL)
 					p.wait(timeout=10)
+
+		def udp_sockets(who, tables=("/proc/net/udp", "/proc/net/udp6")):
+			"""The sockets the program holds in `tables`, by its own descriptors against the kernel's."""
+			inodes = set()
+			fd_dir = "/proc/%d/fd" % procs[who].pid
+			for fd in os.listdir(fd_dir):
+				try:
+					target = os.readlink(os.path.join(fd_dir, fd))
+				except OSError:
+					continue
+				if target.startswith("socket:["):
+					inodes.add(target[8:-1])
+			held = 0
+			for table in tables:
+				try:
+					with open(table) as f:
+						for line in f.readlines()[1:]:
+							fields = line.split()
+							if len(fields) > 9 and fields[9] in inodes:
+								held += 1
+				except OSError:
+					pass
+			return held
 
 		def face():
 			try:
@@ -149,7 +174,14 @@ def main(argv):
 			until(lambda: "f: F was never handed the face: %r" % said("f")[-500:], lambda: face() == socks["f"], 40.0)
 			until(lambda: "f: F, told no port, does not serve where L did: %r" % said("f")[-700:],
 			      lambda: "serving on udp port %s, where this node last served" % udp in said("f"), 20.0)
-			print("livecheck: f: F, told no port, serves where L, told one, did")
+			# ONLY THE FACE ON THE NETWORK: L, following now, holds no UDP socket; F does.
+			until(lambda: "f: L, following, still holds %d UDP socket(s)" % udp_sockets("l"),
+			      lambda: udp_sockets("l") == 0, 20.0)
+			if not udp_sockets("f"):
+				raise failed("f: F, the face, holds no UDP socket")
+			if udp_sockets("l", ("/proc/net/tcp", "/proc/net/tcp6")):
+				raise failed("f: L, following, holds a TCP socket")
+			print("livecheck: f: F, told no port, serves where L, told one, did; L, following, holds no socket on the network")
 
 			# AND NOT AFRESH: stopped, a program told no port and started anew serves none, as
 			# netcfgd starts its node to shut the port (its 20261221T0000Z).

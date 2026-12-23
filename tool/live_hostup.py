@@ -34,6 +34,11 @@
        start.conf, turned off with R holding the claim since it switched off, does nothing and
        says another does; R stopped, A takes the claim and acts on the request still standing. The two share the script's own
        XDG_RUNTIME_DIR, so its claim, as two root daemons of a machine share /run/fuzznet.
+    o  two programs of R's machine on R's one store, as netcfgd's and diskcfgd's on root's
+       (sec 666): the face is stopped, the other takes the face over, and R turned off is
+       switched off by the store's start.conf -- hostup goes on whichever program serves
+    p  R started again with its clock an hour ahead of A's, as a guest keeping local time is,
+       and turned off from A: switched off all the same (sec 1950)
 
 The faults build, so A's silence threshold (3 minutes) can be cut to 5 s:
 `FZN_TUNE_WAKE_SILENT_MS`. Switching off is a file touched, never a machine.
@@ -47,6 +52,7 @@ Exit 0 on a pass, 1 on a failure.
 import os
 import re
 import select
+import shutil
 import socket
 import sys
 import struct
@@ -60,7 +66,7 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 1200.0
+live_trim.DEADLINE = time.monotonic() + 1560.0
 
 MAC = bytes.fromhex("aabbccddeeff")
 IDLE_S = 60
@@ -545,6 +551,65 @@ def main(argv):
 			                      "A saying it acts, by its start.conf", 10.0)
 			print("livecheck: n: turned off beside R, A left it to R; R gone, A acted in %.0f s, by its start.conf"
 			      % (time.monotonic() - began))
+
+			# o: HOSTUP WHICHEVER PROGRAM SERVES R's STORE, sec 666: a face and one following it.
+			r_off = os.path.join(scratch, "r-switched-off")
+			with open(os.path.join(dirs["r"], "start.conf"), "w") as f:
+				f.write("switch-off touch %s\n" % r_off)
+			os.chmod(os.path.join(dirs["r"], "start.conf"), 0o600)
+			# A RUNTIME DIRECTORY OF ITS OWN: A holds this script's claim since n.
+			os.environ["XDG_RUNTIME_DIR"] = os.path.join(scratch, "run-r")
+			os.mkdir(os.environ["XDG_RUNTIME_DIR"], 0o700)
+			up("r", "r5")
+			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			follow_sock = os.path.join(sock_dir, "r-follow")
+			os.environ["FZN_MACHINE_ID"] = "live-hostup-r"
+			started["rf"] = daemon(run, "rf", dirs["r"], follow_sock, extra=[])
+			# ITS OWN WORD, on its standard error: "following the face of ...".
+			until = time.monotonic() + 30.0
+			while True:
+				started["rf"].err.flush()
+				with open(started["rf"].err_path, errors="replace") as f:
+					if "following the face of" in f.read():
+						break
+				if time.monotonic() > until:
+					raise failed("o: the second program of R never followed its face")
+				time.sleep(0.5)
+			started.pop("r").stop()
+			socks["r"] = follow_sock
+			began = time.monotonic()
+			polled("r", "status", lambda g: g.startswith("ok "), "the follower never took the face", 60.0)
+			expect(socks["a"], "a", "set hostup backup off", "ok")
+			while not os.path.exists(r_off):
+				if time.monotonic() - began > 120.0:
+					raise failed("o: R's store served by the program that took the face over, turned off, never "
+					             "switched off by its start.conf")
+				time.sleep(0.5)
+			print("livecheck: o: the face stopped, the program following it took it over and switched R off "
+			      "by the store's start.conf in %.0f s" % (time.monotonic() - began))
+
+			# p: A CLOCK AHEAD, sec 1950: a turn-off stamped by A's clock is older than R's start by
+			# R's, and was never acted on (diskcfgd's hull check). faketime, where there is one.
+			if not shutil.which("faketime"):
+				print("livecheck: p: skipped: no faketime here to put R's clock ahead")
+			else:
+				started.pop("rf").stop()
+				os.unlink(r_off)
+				socks["r"] = os.path.join(sock_dir, "r")
+				os.environ["FZN_MACHINE_ID"] = "live-hostup-r"
+				started["r"] = daemon(run, "r7", dirs["r"], socks["r"], fake="+3600s",
+				                      extra=["--udp-port=" + port["r"]])
+				polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+				# CAUGHT UP FIRST: what it holds by then is what it heard while it was off.
+				time.sleep(20.0)
+				began = time.monotonic()
+				expect(socks["a"], "a", "set hostup backup off", "ok")
+				while not os.path.exists(r_off):
+					if time.monotonic() - began > 120.0:
+						raise failed("p: R, its clock an hour ahead of A's, turned off from A, never switched off")
+					time.sleep(0.5)
+				print("livecheck: p: R's clock an hour ahead of A's, turned off from A, it switched off in %.0f s"
+				      % (time.monotonic() - began))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

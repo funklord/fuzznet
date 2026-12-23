@@ -9420,7 +9420,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_identify.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 600 python3 tool/live_keep.py $(BUILD_DIR)/faults/fuzznetd
 	@# HOLDS, sec 1815: the faults build, so a silent target is found in 5 s.
-	@timeout 1100 python3 tool/live_hostup.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 1620 python3 tool/live_hostup.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# THE ESTATE'S FIRST DEVICE STOLEN, the owner going to the others, sec 1831.
 	@timeout 580 python3 tool/live_lost.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# ONE OF THIS USER'S MACHINES CONFIGURED FROM ANOTHER, sec 1834.

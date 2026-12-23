@@ -9265,7 +9265,8 @@ static void hostup_idle(uint64_t now)
 	fzn_setting_rank_t rank;
 	fzn_node_hostup_state_t st;
 	uint64_t idle_s = 0, off_at = 0, on_at = 0, last_off = 0;
-	static uint64_t off_done_at, off_unable_at, on_since, by_hand;
+	static uint64_t off_done_at, off_unable_at, on_since, by_hand, off_at_caught;
+	static int off_caught;
 	static int on_decided;
 	int status, off_asked, off_now, woken, held;
 	uint64_t woke_at;
@@ -9328,7 +9329,17 @@ static void hostup_idle(uint64_t now)
 			}
 		}
 	last_off = hostup_stopped_ms > off_at ? hostup_stopped_ms : off_at;
-	off_asked = off_at > off_done_at && off_at >= node_idle.started && node_idle.started;
+	/* WHAT WAS ASKED SINCE IT STARTED, sec 1827: written after its start by its own clock, or
+	 * newer than every turn-off it held when it caught up -- the record's own stamps, with no
+	 * clock of this host's in it. A turn-off's stamp is its writer's clock, and a machine whose
+	 * clock ran ahead took every one for older than its start and was never switched off
+	 * (diskcfgd's hull check, 2026-12-23, a guest an hour ahead, sec 1950). */
+	if (node_idle.caught_up && !off_caught) {
+		off_at_caught = off_at;
+		off_caught = 1;
+	}
+	off_asked = off_at > off_done_at && node_idle.started
+	            && (off_at >= node_idle.started || (off_caught && off_at > off_at_caught));
 	/* ONE PROGRAM OF THE MACHINE DECIDES, sec 1943: the claim's, taken by the first with a way
 	 * off and something to act on, and kept; another does nothing, and uses nothing up. */
 	if (switch_off_command && (idle_s || off_asked) && !switch_off_delegated())
@@ -9377,7 +9388,9 @@ static void hostup_idle(uint64_t now)
 	}
 	if (node_idle.caught_up && on_at > last_off && on_at > on_since)
 		on_since = on_at;
-	if (on_since && off_at > on_since)
+	/* AN OFF ENDS IT, one asked since this start by the rule above too: on by hand is dated by
+	 * this host's clock, a turn-off by its writer's (sec 1950). */
+	if (on_since && (off_at > on_since || off_asked))
 		on_since = 0;
 	/* TURNED OFF: once, now, when nothing holds it -- a request, never a
 	 * hold of its own, so it never switches the machine off later at a
