@@ -31238,6 +31238,34 @@ SABOTAGES = [
 		"\t\treturn local_binary_status(fd, FZN_STATUS_OK, NULL), 0;\n",
 		"an invite ended in binary is said ended and still stands; make livecheck's live_rpc a only -- sec 1961",
 	),
+	(
+		"daemon-machine-not-binary",
+		"node/daemon.c",
+		"\t\treturn local_machine(fd, origin, msg, len);\n",
+		"\t\treturn local_siblings(fd, origin, msg, len);\n",
+		"this machine's own calls are answered in binary, not sent back to text; live_rpc a (rpc_probe, asked in binary) -- sec 1962",
+	),
+	(
+		"daemon-machine-halt-none-unread",
+		"node/daemon.c",
+		"\t\t\trc = fzn_members_local_halted_row_build(row, sizeof(row), 0u, key, &row_len) == SITU_OK;\n",
+		"\t\t\trc = 0;\n",
+		"a host not halted is said so in binary rather than refused; live_rpc a (rpc_probe) -- sec 1962",
+	),
+	(
+		"rpc-machine-denied-as-error",
+		"local/rpc.c",
+		"\t\treturn fail(c, a->code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED\n",
+		"\t\treturn fail(c, a->code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_STORAGE_IO\n",
+		"a binary refusal of this machine's calls keeps denied apart; rpc_test -- sec 1962",
+	),
+	(
+		"rpc-hostup-until-as-next",
+		"local/rpc.c",
+		"\tout->until_s = fzn_members_local_hostup_state_row_until_s_get(b);\n",
+		"\tout->until_s = fzn_members_local_hostup_state_row_next_s_get(b);\n",
+		"a held host's end is read from its own field in binary; rpc_test -- sec 1962",
+	),
 ]
 
 # Entries known to survive for a reason rather than through a gap. Listed so

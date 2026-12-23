@@ -61,6 +61,7 @@
 #include "../wire/generated/time_local.h"
 #include "../wire/generated/settings_local.h"
 #include "../wire/generated/members_local.h"
+#include "../wire/generated/members_local_build.h"
 #include "../wire/generated/call.h"
 
 /* A reply from fuzznetd is read into the response buffer, so it must hold
@@ -7557,7 +7558,7 @@ int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done) {
 	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
-int fzn_rpc_alarm_put_off(fzn_rpc_t *c, const uint8_t id[32], uint32_t seconds) {
+static int alarm_put_off_text(fzn_rpc_t *c, const uint8_t id[32], uint32_t seconds) {
 	char arg[112], hex[65];
 	fzn_hex_encode(id, 32, hex);
 	const int arg_len = seconds ? snprintf(arg, sizeof arg, "note %s snooze %u", hex, (unsigned)seconds)
@@ -9611,7 +9612,7 @@ static int gov_votes_text(fzn_rpc_t *c, fzn_rpc_votes_t *out) {
 /* PAGED, `list record under vote/ FROM`: `ok FROM SHOWN MORE HOST,KEY,VERSION,VALUE ...`,
  * at most 16 pages, so a node answering pages that never end cannot hold
  * the caller. */
-int fzn_rpc_setting_votes(fzn_rpc_t *c, fzn_rpc_setting_votes_t *out) {
+static int setting_votes_text(fzn_rpc_t *c, fzn_rpc_setting_votes_t *out) {
 	size_t from = 0;
 	memset(out, 0, sizeof(*out));
 	for (unsigned page = 0; page < 16; page++) {
@@ -13144,7 +13145,7 @@ int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when) {
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_spare_make(fzn_rpc_t *c, char *text, size_t cap, char key[65]) {
+static int spare_make_text(fzn_rpc_t *c, char *text, size_t cap, char key[65]) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	if (cap) text[0] = '\0';
@@ -13161,7 +13162,7 @@ int fzn_rpc_spare_make(fzn_rpc_t *c, char *text, size_t cap, char key[65]) {
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *count) {
+static int spare_list_text(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *count) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, total = 0;
 	*count = 0;
@@ -13184,7 +13185,7 @@ int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds) {
+static int spare_use_text(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds) {
 	char arg[FZN_REQUEST_MAX / 2];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 65, s = 0, n = 6;
@@ -13204,9 +13205,9 @@ int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t 
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_spare_away(fzn_rpc_t *c) { return node_ack(c, "remove", "spare", 5); }
+static int spare_away_text(fzn_rpc_t *c) { return node_ack(c, "remove", "spare", 5); }
 
-int fzn_rpc_spare_held(fzn_rpc_t *c, uint64_t *seconds, int *rc) {
+static int spare_held_text(fzn_rpc_t *c, uint64_t *seconds, int *rc) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, s = 0;
 	*seconds = 0;
@@ -13226,10 +13227,10 @@ int fzn_rpc_spare_held(fzn_rpc_t *c, uint64_t *seconds, int *rc) {
 	return 1;
 }
 
-int fzn_rpc_halt(fzn_rpc_t *c) { return node_ack(c, "add", "halt", 4); }
-int fzn_rpc_unhalt(fzn_rpc_t *c) { return node_ack(c, "remove", "halt", 4); }
+static int halt_text(fzn_rpc_t *c) { return node_ack(c, "add", "halt", 4); }
+static int unhalt_text(fzn_rpc_t *c) { return node_ack(c, "remove", "halt", 4); }
 
-int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]) {
+static int halted_text(fzn_rpc_t *c, int *halted, char by[65]) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	*halted = 0;
@@ -13244,7 +13245,7 @@ int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]) {
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_secret_make(fzn_rpc_t *c, char words[FZN_RPC_SECRET_WORDS], unsigned long *steps) {
+static int secret_make_text(fzn_rpc_t *c, char words[FZN_RPC_SECRET_WORDS], unsigned long *steps) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 18, n = 0;
 	words[0] = '\0';
@@ -13257,7 +13258,7 @@ int fzn_rpc_secret_make(fzn_rpc_t *c, char words[FZN_RPC_SECRET_WORDS], unsigned
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_secret_open(fzn_rpc_t *c, const char *words, size_t len, unsigned long *steps) {
+static int secret_open_text(fzn_rpc_t *c, const char *words, size_t len, unsigned long *steps) {
 	char arg[128];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, n = 7, got = 0;
@@ -13278,7 +13279,7 @@ int fzn_rpc_secret_open(fzn_rpc_t *c, const char *words, size_t len, unsigned lo
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_secret_state(fzn_rpc_t *c, fzn_rpc_secret_t *out) {
+static int secret_state_text(fzn_rpc_t *c, fzn_rpc_secret_t *out) {
 	static const char *const WORDS[] = {"none", "making", "opening", "made", "opened", "wrong", "failed"};
 	const char *rest = NULL;
 	size_t rest_len = 0, at, a = 0, b = 0, w;
@@ -13303,9 +13304,9 @@ int fzn_rpc_secret_state(fzn_rpc_t *c, fzn_rpc_secret_t *out) {
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_secret_stop(fzn_rpc_t *c) { return node_ack(c, "remove", "secret", 6); }
+static int secret_stop_text(fzn_rpc_t *c) { return node_ack(c, "remove", "secret", 6); }
 
-int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered, unsigned *fewer) {
+static int trusted_k_text(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered, unsigned *fewer) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, a = 0, b = 0, d = 0, e = 0;
 	const int rc = fzn_rpc_node(c, "get", "trusted-k", 9, &rest, &rest_len);
@@ -13323,13 +13324,13 @@ int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offe
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_fallback_add(fzn_rpc_t *c, const char *host) {
+static int fallback_add_text(fzn_rpc_t *c, const char *host) {
 	char arg[96];
 	if (!host || strlen(host) != 64) return encode_failed(c);
 	return node_ack(c, "add", arg, snprintf(arg, sizeof arg, "fallback %s", host));
 }
 
-int fzn_rpc_trusted_k_set(fzn_rpc_t *c, unsigned k, unsigned *now) {
+static int trusted_k_set_text(fzn_rpc_t *c, unsigned k, unsigned *now) {
 	char arg[32];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, got = 0;
@@ -15957,7 +15958,7 @@ static int power_row(const char *at, size_t len, fzn_rpc_power_t *p) {
 	return 1;
 }
 
-int fzn_rpc_power(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_power_t *p), void *ctx, size_t *unseen) {
+static int power_text(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_power_t *p), void *ctx, size_t *unseen) {
 	for (size_t from = 0;;) {
 		char arg[40];
 		const char *rest = NULL;
@@ -15983,7 +15984,7 @@ int fzn_rpc_power(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_power_t *p
 	}
 }
 
-int fzn_rpc_power_seen(fzn_rpc_t *c, uint64_t at_s) {
+static int power_seen_text(fzn_rpc_t *c, uint64_t at_s) {
 	char arg[48];
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -16801,7 +16802,7 @@ int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
 
 /* ---- hostup and alarms, fuzznet secs 1815 and 1817 ---------------------- */
 
-int fzn_rpc_hostup_add(fzn_rpc_t *c, const char *target, const char *tag, uint64_t seconds,
+static int hostup_add_text(fzn_rpc_t *c, const char *target, const char *tag, uint64_t seconds,
                        uint64_t at_s, uint64_t every_s) {
 	char arg[FZN_REQUEST_MAX];
 	int n;
@@ -16815,7 +16816,7 @@ int fzn_rpc_hostup_add(fzn_rpc_t *c, const char *target, const char *tag, uint64
 	return node_ack(c, "add", arg, n);
 }
 
-int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, const char *holder) {
+static int hostup_remove_text(fzn_rpc_t *c, const char *target, const char *tag, const char *holder) {
 	char arg[FZN_REQUEST_MAX];
 	const int n = snprintf(arg, sizeof arg, "hostup %s %s%s%s", target ? target : "", tag ? tag : "",
 	                       holder ? " " : "", holder ? holder : "");
@@ -16823,7 +16824,7 @@ int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, con
 	return node_ack(c, "remove", arg, n);
 }
 
-int fzn_rpc_hostup_switch(fzn_rpc_t *c, const char *target, int on, size_t *held) {
+static int hostup_switch_text(fzn_rpc_t *c, const char *target, int on, size_t *held) {
 	char arg[FZN_REQUEST_MAX];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, n_held = 0;
@@ -16842,7 +16843,7 @@ int fzn_rpc_hostup_switch(fzn_rpc_t *c, const char *target, int on, size_t *held
 }
 
 /* `get hostup TARGET`: `held UNTIL COUNT HEARD` or `idle NEXT HEARD`. */
-int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out) {
+static int hostup_get_text(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out) {
 	char arg[FZN_REQUEST_MAX];
 	const char *rest = NULL, *p, *end, *w;
 	size_t rest_len = 0, w_len;
@@ -17096,14 +17097,14 @@ int fzn_rpc_alarm_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_alarm
 	return list_paged(c, "alarm", alarm_row, &e);
 }
 
-int fzn_rpc_alarm_seen(fzn_rpc_t *c, const char *host, const char *subject) {
+static int alarm_seen_text(fzn_rpc_t *c, const char *host, const char *subject) {
 	char arg[FZN_REQUEST_MAX];
 	const int n = snprintf(arg, sizeof arg, "alarm %s %s seen", host ? host : "", subject ? subject : "");
 	if (!host || !subject || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
 	return node_ack(c, "set", arg, n);
 }
 
-int fzn_rpc_alarm_raise(fzn_rpc_t *c, const char *subject, const char *level, const char *text) {
+static int alarm_raise_text(fzn_rpc_t *c, const char *subject, const char *level, const char *text) {
 	char arg[FZN_REQUEST_MAX];
 	const int n = snprintf(arg, sizeof arg, "alarm %s %s %s", subject ? subject : "", level ? level : "",
 	                       text ? text : "");
@@ -17112,7 +17113,7 @@ int fzn_rpc_alarm_raise(fzn_rpc_t *c, const char *subject, const char *level, co
 	return node_ack(c, "add", arg, n);
 }
 
-int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject) {
+static int alarm_clear_text(fzn_rpc_t *c, const char *subject) {
 	char arg[FZN_REQUEST_MAX];
 	const int n = snprintf(arg, sizeof arg, "alarm %s", subject ? subject : "");
 	if (!subject || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
@@ -17121,7 +17122,7 @@ int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject) {
 
 /* ---- named files, fuzznet sec 1821 -------------------------------------- */
 
-int fzn_rpc_named_add(fzn_rpc_t *c, const char *name, const char *path, char sha256[65], uint64_t *length) {
+static int named_add_text(fzn_rpc_t *c, const char *name, const char *path, char sha256[65], uint64_t *length) {
 	char arg[FZN_REQUEST_MAX];
 	const char *rest = NULL, *p, *end, *w;
 	size_t rest_len = 0, w_len;
@@ -17141,7 +17142,7 @@ int fzn_rpc_named_add(fzn_rpc_t *c, const char *name, const char *path, char sha
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_named_remove(fzn_rpc_t *c, const char *name) {
+static int named_remove_text(fzn_rpc_t *c, const char *name) {
 	char arg[FZN_REQUEST_MAX];
 	const int n = snprintf(arg, sizeof arg, "named %s", name ? name : "");
 	if (!name || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
@@ -17174,4 +17175,696 @@ int fzn_rpc_named_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_named
 	struct named_each e = { each, ctx };
 	if (!each) return encode_failed(c);
 	return list_paged(c, "named", named_row, &e);
+}
+
+/* ---- this machine's own in binary, fuzznet sec 1962 ----------------------- */
+
+/* HOSTUP, ALARMS, NAMED FILES, THE SPARE, THE HALT, THE SECRET, WHO IS IN
+ * CHARGE AND WHAT CHANGED IN IT: each call asks in binary first -- the
+ * members category's 210 to 239, node/members_local.situ -- and in its
+ * verb's words where the node reads none (one from before), or where it
+ * asks this user's client to, as it does another user's. Rows, then a
+ * STATUS; the rows each call reads are its own. */
+struct machine_answer {
+	void (*row)(struct machine_answer *a, unsigned op, situ_view_t msg);
+	void *out;
+	size_t got;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void machine_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct machine_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || !a->row || len > UINT32_MAX || fzn_members_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_members_local_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	a->row(a, fzn_members_local_message_op_get(v), v);
+}
+
+/* ASKED IN BINARY: FZN_RPC_OK, or the refusal in the node's words, as the
+ * text reply maps them; `*text` set where the verb is to be asked instead. */
+static int machine_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, struct machine_answer *a, int *text) {
+	*text = 0;
+	if (!req_len) return encode_failed(c);
+	const int rc = fzn_rpc_binary(c, req, req_len, machine_each, a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a->bad || !a->status_seen) return unreadable(c); /* the answer cut short */
+	if (a->code != FZN_STATUS_OK)
+		return fail(c, a->code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+		               : a->code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                   : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+/* A REQUEST: its body built as TYPE, then framed as the op NAME; its length,
+ * 0 where a field would not fit the schema. */
+static uint8_t machine_req_body[FZN_LOCAL_BINARY_MAX];
+#define MACHINE_REQ(req, name, type, ...)                                                                    \
+	machine_frame(req, sizeof(req),                                                                      \
+	              fzn_members_local_##type##_build(machine_req_body, (uint32_t)sizeof(machine_req_body), \
+	                                               __VA_ARGS__, &machine_req_len),                       \
+	              FZN_MEMBERS_LOCAL_OP_##name)
+static uint32_t machine_req_len;
+
+static size_t machine_frame(uint8_t *req, size_t cap, situ_err_t built, unsigned op) {
+	if (built != SITU_OK || cap < 2u + (size_t)machine_req_len) return 0;
+	req[0] = FZN_CMD_MEMBERS;
+	req[1] = (uint8_t)op;
+	memcpy(req + 2, machine_req_body, machine_req_len);
+	fzn_wipe(machine_req_body, machine_req_len);
+	return 2u + (size_t)machine_req_len;
+}
+
+/* AN ACT ANSWERED BY A STATUS ALONE: `FIRST` the binary's rc, the text's otherwise. */
+#define MACHINE_ACT(req_len, req, textcall)                                    \
+	do {                                                                   \
+		struct machine_answer a;                                       \
+		int as_text = 0;                                                  \
+		memset(&a, 0, sizeof a);                                       \
+		const int brc = machine_binary(c, req, req_len, &a, &as_text);    \
+		fzn_wipe(req, sizeof(req));                                    \
+		if (!as_text) return brc;                                         \
+		return textcall;                                               \
+	} while (0)
+
+static size_t machine_str(const char *s) { return s ? strlen(s) : 0; }
+
+int fzn_rpc_hostup_add(fzn_rpc_t *c, const char *target, const char *tag, uint64_t seconds,
+                       uint64_t at_s, uint64_t every_s) {
+	uint8_t req[2 + 1 + 64 + 2 + 256 + 24];
+	if (!target || !tag || !seconds) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, HOSTUP_ADD, hostup_add_ask, (const uint8_t *)target, (uint32_t)strlen(target),
+	                             (const uint8_t *)tag, (uint32_t)strlen(tag), seconds, at_s, every_s);
+	if (!n) return hostup_add_text(c, target, tag, seconds, at_s, every_s);
+	MACHINE_ACT(n, req, hostup_add_text(c, target, tag, seconds, at_s, every_s));
+}
+
+int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, const char *holder) {
+	uint8_t req[2 + 1 + 64 + 2 + 256 + 1 + 16];
+	if (!target || !tag) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, HOSTUP_REMOVE, hostup_remove_ask, (const uint8_t *)target, (uint32_t)strlen(target),
+	                             (const uint8_t *)tag, (uint32_t)strlen(tag), (const uint8_t *)(holder ? holder : ""),
+	                             (uint32_t)machine_str(holder));
+	if (!n) return hostup_remove_text(c, target, tag, holder);
+	MACHINE_ACT(n, req, hostup_remove_text(c, target, tag, holder));
+}
+
+static void hostup_held_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_HOSTUP_HELD_ROW || a->got || fzn_members_local_message_body_hostup_held_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	*(size_t *)a->out = fzn_members_local_hostup_held_row_held_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_hostup_switch(fzn_rpc_t *c, const char *target, int on, size_t *held) {
+	uint8_t req[2 + 1 + 64 + 1];
+	struct machine_answer a;
+	size_t got = 0;
+	int text = 0;
+	if (held) *held = 0;
+	if (!target) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, HOSTUP_SWITCH, hostup_switch_ask, (const uint8_t *)target, (uint32_t)strlen(target),
+	                             (uint8_t)(on ? 1 : 0));
+	if (!n) return hostup_switch_text(c, target, on, held);
+	memset(&a, 0, sizeof a);
+	a.row = hostup_held_of;
+	a.out = &got;
+	const int rc = machine_binary(c, req, n, &a, &text);
+	if (text) return hostup_switch_text(c, target, on, held);
+	if (rc == FZN_RPC_OK && held) *held = got;
+	return rc;
+}
+
+static void hostup_state_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	fzn_rpc_hostup_state_t *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_HOSTUP_STATE_ROW || a->got || fzn_members_local_message_body_hostup_state_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	out->held = fzn_members_local_hostup_state_row_held_get(b);
+	out->until_s = fzn_members_local_hostup_state_row_until_s_get(b);
+	out->count = (size_t)fzn_members_local_hostup_state_row_count_get(b);
+	out->next_s = fzn_members_local_hostup_state_row_next_s_get(b);
+	out->heard_known = fzn_members_local_hostup_state_row_heard_known_get(b);
+	out->heard_s = fzn_members_local_hostup_state_row_heard_s_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out) {
+	uint8_t req[2 + 1 + 64];
+	struct machine_answer a;
+	int text = 0;
+	memset(out, 0, sizeof *out);
+	if (!target) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, HOSTUP_GET, hostup_target_ask, (const uint8_t *)target, (uint32_t)strlen(target));
+	if (!n) return hostup_get_text(c, target, out);
+	memset(&a, 0, sizeof a);
+	a.row = hostup_state_of;
+	a.out = out;
+	const int rc = machine_binary(c, req, n, &a, &text);
+	if (text) {
+		memset(out, 0, sizeof *out);
+		return hostup_get_text(c, target, out);
+	}
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+int fzn_rpc_alarm_seen(fzn_rpc_t *c, const char *host, const char *subject) {
+	uint8_t req[2 + 1 + 64 + 2 + 256];
+	if (!host || !subject) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, ALARM_SEEN, alarm_seen_ask, (const uint8_t *)host, (uint32_t)strlen(host),
+	                             (const uint8_t *)subject, (uint32_t)strlen(subject));
+	if (!n) return alarm_seen_text(c, host, subject);
+	MACHINE_ACT(n, req, alarm_seen_text(c, host, subject));
+}
+
+int fzn_rpc_alarm_raise(fzn_rpc_t *c, const char *subject, const char *level, const char *text) {
+	uint8_t req[2 + 2 + 256 + 1 + 16 + 2 + 256];
+	if (!subject || !level || !text || strchr(text, '\n')) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, ALARM_RAISE, alarm_raise_ask, (const uint8_t *)subject, (uint32_t)strlen(subject),
+	                             (const uint8_t *)level, (uint32_t)strlen(level), (const uint8_t *)text,
+	                             (uint32_t)strlen(text));
+	if (!n) return alarm_raise_text(c, subject, level, text);
+	MACHINE_ACT(n, req, alarm_raise_text(c, subject, level, text));
+}
+
+int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject) {
+	uint8_t req[2 + 2 + 256];
+	if (!subject) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, ALARM_CLEAR, alarm_clear_ask, (const uint8_t *)subject, (uint32_t)strlen(subject));
+	if (!n) return alarm_clear_text(c, subject);
+	MACHINE_ACT(n, req, alarm_clear_text(c, subject));
+}
+
+int fzn_rpc_alarm_put_off(fzn_rpc_t *c, const uint8_t id[32], uint32_t seconds) {
+	uint8_t req[2 + 32 + 4];
+	const size_t n = MACHINE_REQ(req, ALARM_PUT_OFF, alarm_put_off_ask, id, seconds);
+	if (!n) return alarm_put_off_text(c, id, seconds);
+	MACHINE_ACT(n, req, alarm_put_off_text(c, id, seconds));
+}
+
+struct named_made {
+	char *sha256;
+	uint64_t *length;
+};
+
+static void named_made_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct named_made *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_NAMED_ROW || a->got || fzn_members_local_message_body_named_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (out->sha256) fzn_hex_encode(fzn_members_local_named_row_sha256_ptr(b), 32, out->sha256);
+	if (out->length) *out->length = fzn_members_local_named_row_length_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_named_add(fzn_rpc_t *c, const char *name, const char *path, char sha256[65], uint64_t *length) {
+	uint8_t req[2 + 2 + 256 + 2 + 4095];
+	struct named_made made = { sha256, length };
+	struct machine_answer a;
+	int text = 0;
+	if (!name || !path || path[0] != '/') return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, NAMED_ADD, named_add_ask, (const uint8_t *)name, (uint32_t)strlen(name),
+	                             (const uint8_t *)path, (uint32_t)strlen(path));
+	if (!n) return named_add_text(c, name, path, sha256, length);
+	memset(&a, 0, sizeof a);
+	a.row = named_made_of;
+	a.out = &made;
+	const int rc = machine_binary(c, req, n, &a, &text);
+	if (text) return named_add_text(c, name, path, sha256, length);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+int fzn_rpc_named_remove(fzn_rpc_t *c, const char *name) {
+	uint8_t req[2 + 2 + 256];
+	if (!name) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, NAMED_REMOVE, named_remove_ask, (const uint8_t *)name, (uint32_t)strlen(name));
+	if (!n) return named_remove_text(c, name);
+	MACHINE_ACT(n, req, named_remove_text(c, name));
+}
+
+/* A `machine` ASK: WHAT, its rows to `row`. */
+static int machine_what(fzn_rpc_t *c, unsigned what, void (*row)(struct machine_answer *, unsigned, situ_view_t),
+                        void *out, struct machine_answer *a, int *text) {
+	uint8_t req[3] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_MACHINE, (uint8_t)what };
+	memset(a, 0, sizeof *a);
+	a->row = row;
+	a->out = out;
+	return machine_binary(c, req, sizeof req, a, text);
+}
+
+#define MACHINE_WHAT_ACT(WHAT, textcall)                                                           \
+	do {                                                                                       \
+		struct machine_answer a;                                                           \
+		int as_text = 0;                                                                      \
+		const int brc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_##WHAT, NULL, NULL, &a, &as_text); \
+		if (!as_text) return brc;                                                             \
+		return textcall;                                                                   \
+	} while (0)
+
+struct spare_made {
+	char *text, *key;
+};
+
+static void spare_made_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct spare_made *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_SPARE_MADE_ROW || a->got || fzn_members_local_message_body_spare_made_row_view(v, &b) != SITU_OK
+	    || fzn_members_local_spare_made_row_text_len(b) != FZN_RPC_SPARE_TEXT
+	    || memcmp(fzn_members_local_spare_made_row_text_ptr(b), "FZS1:", 5) != 0) {
+		a->bad = 1;
+		return;
+	}
+	memcpy(out->text, fzn_members_local_spare_made_row_text_ptr(b), FZN_RPC_SPARE_TEXT);
+	out->text[FZN_RPC_SPARE_TEXT] = '\0';
+	fzn_hex_encode(fzn_members_local_spare_made_row_key_ptr(b), 32, out->key);
+	a->got = 1;
+}
+
+int fzn_rpc_spare_make(fzn_rpc_t *c, char *text, size_t cap, char key[65]) {
+	struct spare_made made = { text, key };
+	struct machine_answer a;
+	int tx = 0;
+	if (cap) text[0] = '\0';
+	key[0] = '\0';
+	if (cap <= FZN_RPC_SPARE_TEXT) return encode_failed(c);
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_SPARE_MAKE, spare_made_of, &made, &a, &tx);
+	if (tx) return spare_make_text(c, text, cap, key);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	if (rc != FZN_RPC_OK) {
+		text[0] = '\0';
+		key[0] = '\0';
+	}
+	return rc;
+}
+
+struct spare_rows {
+	fzn_rpc_spare_t *rows;
+	size_t cap, count;
+};
+
+static void spare_row_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct spare_rows *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_SPARE_ROW || fzn_members_local_message_body_spare_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (out->count < out->cap) {
+		fzn_hex_encode(fzn_members_local_spare_row_key_ptr(b), 32, out->rows[out->count].key);
+		out->rows[out->count].made_s = fzn_members_local_spare_row_made_s_get(b);
+	}
+	out->count++;
+}
+
+int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *count) {
+	struct spare_rows out = { rows, cap, 0 };
+	struct machine_answer a;
+	int text = 0;
+	*count = 0;
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_SPARE_LIST, spare_row_of, &out, &a, &text);
+	if (text) return spare_list_text(c, rows, cap, count);
+	if (rc == FZN_RPC_OK) *count = out.count;
+	return rc;
+}
+
+static void spare_used_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_SPARE_USED_ROW || a->got || fzn_members_local_message_body_spare_used_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	*(uint64_t *)a->out = fzn_members_local_spare_used_row_seconds_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds) {
+	uint8_t req[2 + 2 + 1024], word[1024];
+	struct machine_answer a;
+	size_t n = 0;
+	int tx = 0;
+	*seconds = 0;
+	/* ITS SPACES LEFT OUT, as the text verb leaves them. */
+	for (size_t i = 0; i < text_len && n < sizeof word; i++)
+		if (text[i] != ' ' && text[i] != '\n' && text[i] != '\r' && text[i] != '\t') word[n++] = (uint8_t)text[i];
+	const size_t r = n ? MACHINE_REQ(req, SPARE_USE, spare_use_ask, word, (uint32_t)n) : 0;
+	fzn_wipe(word, sizeof word);
+	if (!r) return spare_use_text(c, text, text_len, seconds);
+	memset(&a, 0, sizeof a);
+	a.row = spare_used_of;
+	a.out = seconds;
+	const int rc = machine_binary(c, req, r, &a, &tx);
+	fzn_wipe(req, sizeof req);
+	if (tx) return spare_use_text(c, text, text_len, seconds);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+int fzn_rpc_spare_away(fzn_rpc_t *c) { MACHINE_WHAT_ACT(SPARE_AWAY, spare_away_text(c)); }
+
+static void spare_held_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	uint64_t *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_SPARE_HELD_ROW || a->got || fzn_members_local_message_body_spare_held_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	out[0] = fzn_members_local_spare_held_row_held_get(b);
+	out[1] = fzn_members_local_spare_held_row_seconds_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_spare_held(fzn_rpc_t *c, uint64_t *seconds, int *rc) {
+	struct machine_answer a;
+	uint64_t got[2] = { 0, 0 };
+	int text = 0;
+	*seconds = 0;
+	*rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_SPARE_HELD, spare_held_of, got, &a, &text);
+	if (text) return spare_held_text(c, seconds, rc);
+	if (*rc == FZN_RPC_OK && !a.got) *rc = unreadable(c);
+	if (*rc != FZN_RPC_OK) return -1;
+	*seconds = got[1];
+	return got[0] ? 1 : 0;
+}
+
+int fzn_rpc_halt(fzn_rpc_t *c) { MACHINE_WHAT_ACT(HALT, halt_text(c)); }
+int fzn_rpc_unhalt(fzn_rpc_t *c) { MACHINE_WHAT_ACT(UNHALT, unhalt_text(c)); }
+
+struct halted_out {
+	int *halted;
+	char *by;
+};
+
+static void halted_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct halted_out *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_HALTED_ROW || a->got || fzn_members_local_message_body_halted_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	*out->halted = fzn_members_local_halted_row_halted_get(b);
+	if (*out->halted) fzn_hex_encode(fzn_members_local_halted_row_by_ptr(b), 32, out->by);
+	a->got = 1;
+}
+
+int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]) {
+	struct halted_out out = { halted, by };
+	struct machine_answer a;
+	int text = 0;
+	*halted = 0;
+	by[0] = '\0';
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_HALTED, halted_of, &out, &a, &text);
+	if (text) {
+		*halted = 0;
+		by[0] = '\0';
+		return halted_text(c, halted, by);
+	}
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	if (rc != FZN_RPC_OK) {
+		*halted = 0;
+		by[0] = '\0';
+	}
+	return rc;
+}
+
+struct secret_steps {
+	char *words;
+	unsigned long *steps;
+};
+
+static void secret_steps_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct secret_steps *out = a->out;
+	situ_view_t b;
+	size_t n;
+	if (op != FZN_MEMBERS_LOCAL_OP_SECRET_STEPS_ROW || a->got
+	    || fzn_members_local_message_body_secret_steps_row_view(v, &b) != SITU_OK
+	    || (n = fzn_members_local_secret_steps_row_words_len(b), out->words ? n != FZN_RPC_SECRET_WORDS - 1 : n != 0)) {
+		a->bad = 1;
+		return;
+	}
+	if (out->words) {
+		memcpy(out->words, fzn_members_local_secret_steps_row_words_ptr(b), n);
+		out->words[n] = '\0';
+	}
+	*out->steps = (unsigned long)fzn_members_local_secret_steps_row_steps_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_secret_make(fzn_rpc_t *c, char words[FZN_RPC_SECRET_WORDS], unsigned long *steps) {
+	struct secret_steps out = { words, steps };
+	struct machine_answer a;
+	int text = 0;
+	words[0] = '\0';
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_SECRET_MAKE, secret_steps_of, &out, &a, &text);
+	if (text) return secret_make_text(c, words, steps);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	if (rc != FZN_RPC_OK) words[0] = '\0';
+	return rc;
+}
+
+int fzn_rpc_secret_open(fzn_rpc_t *c, const char *words, size_t len, unsigned long *steps) {
+	uint8_t req[2 + 1 + 127], line[127];
+	struct secret_steps out = { NULL, steps };
+	struct machine_answer a;
+	size_t n = 0;
+	int text = 0, over = 0;
+	/* ONE LINE: what parts the words is one space, as the text verb has it. */
+	for (size_t i = 0; i < len; i++) {
+		const char ch = words[i] == '\n' || words[i] == '\r' || words[i] == '\t' ? ' ' : words[i];
+		if (ch == ' ' && (!n || line[n - 1] == ' ')) continue;
+		if (n == sizeof line) {
+			over = 1;
+			break;
+		}
+		line[n++] = (uint8_t)ch;
+	}
+	while (n && line[n - 1] == ' ') n--;
+	const size_t r = !over && n ? MACHINE_REQ(req, SECRET_OPEN, secret_open_ask, line, (uint32_t)n) : 0;
+	fzn_wipe(line, sizeof line);
+	if (!r) return secret_open_text(c, words, len, steps);
+	memset(&a, 0, sizeof a);
+	a.row = secret_steps_of;
+	a.out = &out;
+	const int rc = machine_binary(c, req, r, &a, &text);
+	fzn_wipe(req, sizeof req);
+	if (text) return secret_open_text(c, words, len, steps);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+static void secret_state_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	fzn_rpc_secret_t *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_SECRET_ROW || a->got || fzn_members_local_message_body_secret_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	out->state = fzn_members_local_secret_row_state_get(b);
+	if (out->state == FZN_RPC_SECRET_MAKING || out->state == FZN_RPC_SECRET_OPENING) {
+		out->done = (unsigned long)fzn_members_local_secret_row_done_get(b);
+		out->steps = (unsigned long)fzn_members_local_secret_row_steps_get(b);
+	} else if (out->state == FZN_RPC_SECRET_MADE || out->state == FZN_RPC_SECRET_OPENED) {
+		char hex[65];
+		fzn_hex_encode(fzn_members_local_secret_row_key_ptr(b), 32, hex);
+		memcpy(out->key, hex, 64);
+	}
+	a->got = 1;
+}
+
+int fzn_rpc_secret_state(fzn_rpc_t *c, fzn_rpc_secret_t *out) {
+	struct machine_answer a;
+	int text = 0;
+	memset(out, 0, sizeof *out);
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_SECRET_STATE, secret_state_of, out, &a, &text);
+	if (text) {
+		memset(out, 0, sizeof *out);
+		return secret_state_text(c, out);
+	}
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+int fzn_rpc_secret_stop(fzn_rpc_t *c) { MACHINE_WHAT_ACT(SECRET_STOP, secret_stop_text(c)); }
+
+struct trusted_k_out {
+	unsigned *k, *offered, *fewer;
+	size_t *members;
+};
+
+static void trusted_k_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct trusted_k_out *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_TRUSTED_K_ROW || a->got || fzn_members_local_message_body_trusted_k_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	*out->k = fzn_members_local_trusted_k_row_k_get(b);
+	*out->members = (size_t)fzn_members_local_trusted_k_row_members_get(b);
+	*out->offered = fzn_members_local_trusted_k_row_k_offered_get(b);
+	if (out->fewer) *out->fewer = fzn_members_local_trusted_k_row_k_fewer_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered, unsigned *fewer) {
+	struct trusted_k_out out = { k, offered, fewer, members };
+	struct machine_answer a;
+	int text = 0;
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_TRUSTED_K, trusted_k_of, &out, &a, &text);
+	if (text) return trusted_k_text(c, k, members, offered, fewer);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+int fzn_rpc_fallback_add(fzn_rpc_t *c, const char *host) {
+	uint8_t req[2 + 32], key[32];
+	if (!host || strlen(host) != 64 || fzn_hex_decode(host, key, sizeof key) != 0) return fallback_add_text(c, host);
+	const size_t n = MACHINE_REQ(req, FALLBACK_ADD, host_ask, key);
+	if (!n) return fallback_add_text(c, host);
+	MACHINE_ACT(n, req, fallback_add_text(c, host));
+}
+
+static void trusted_k_now_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_QUORUM_ROW || a->got || fzn_members_local_message_body_quorum_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	*(unsigned *)a->out = fzn_members_local_quorum_row_k_get(b);
+	a->got = 1;
+}
+
+int fzn_rpc_trusted_k_set(fzn_rpc_t *c, unsigned k, unsigned *now) {
+	uint8_t req[2 + 1];
+	struct machine_answer a;
+	int text = 0;
+	if (!k || k > 255) return encode_failed(c);
+	const size_t n = MACHINE_REQ(req, TRUSTED_K_SET, trusted_k_ask, (uint8_t)k);
+	if (!n) return trusted_k_set_text(c, k, now);
+	memset(&a, 0, sizeof a);
+	a.row = trusted_k_now_of;
+	a.out = now;
+	const int rc = machine_binary(c, req, n, &a, &text);
+	if (text) return trusted_k_set_text(c, k, now);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+struct power_out {
+	void (*each)(void *ctx, const fzn_rpc_power_t *p);
+	void *ctx;
+	size_t *unseen;
+};
+
+static void power_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct power_out *out = a->out;
+	situ_view_t b;
+	if (op == FZN_MEMBERS_LOCAL_OP_POWER_UNSEEN_ROW && !a->got
+	    && fzn_members_local_message_body_power_unseen_row_view(v, &b) == SITU_OK) {
+		if (out->unseen) *out->unseen = (size_t)fzn_members_local_power_unseen_row_unseen_get(b);
+		a->got = 1;
+		return;
+	}
+	if (op != FZN_MEMBERS_LOCAL_OP_POWER_ROW || !a->got || fzn_members_local_message_body_power_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	fzn_rpc_power_t p;
+	memset(&p, 0, sizeof p);
+	const unsigned kind = fzn_members_local_power_row_kind_get(b);
+	const size_t key_len = fzn_members_local_power_row_key_len(b), by_len = fzn_members_local_power_row_by_len(b);
+	size_t line_len = fzn_members_local_power_row_line_len(b);
+	if (key_len >= sizeof p.key || by_len >= sizeof p.by) {
+		a->bad = 1;
+		return;
+	}
+	if (line_len >= sizeof p.line) line_len = sizeof p.line - 1;
+	p.kind = kind >= FZN_RPC_POWER_DEVICE && kind <= FZN_RPC_POWER_RULE ? (int)kind : 0;
+	memcpy(p.key, fzn_members_local_power_row_key_ptr(b), key_len);
+	p.present = fzn_members_local_power_row_present_get(b);
+	p.at_s = fzn_members_local_power_row_at_s_get(b);
+	memcpy(p.by, fzn_members_local_power_row_by_ptr(b), by_len);
+	p.seen = fzn_members_local_power_row_seen_get(b);
+	memcpy(p.line, fzn_members_local_power_row_line_ptr(b), line_len);
+	/* A KIND THIS CLIENT DOES NOT KNOW is passed over, as the text read does. */
+	if (p.kind && out->each) out->each(out->ctx, &p);
+}
+
+int fzn_rpc_power(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_power_t *p), void *ctx, size_t *unseen) {
+	struct power_out out = { each, ctx, unseen };
+	struct machine_answer a;
+	int text = 0;
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_POWER, power_of, &out, &a, &text);
+	if (text) return power_text(c, each, ctx, unseen);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+int fzn_rpc_power_seen(fzn_rpc_t *c, uint64_t at_s) {
+	uint8_t req[2 + 8];
+	const size_t n = MACHINE_REQ(req, POWER_SEEN, power_seen_ask, at_s);
+	if (!n) return power_seen_text(c, at_s);
+	MACHINE_ACT(n, req, power_seen_text(c, at_s));
+}
+
+static void setting_vote_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	fzn_rpc_setting_votes_t *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_SETTING_VOTE_ROW || fzn_members_local_message_body_setting_vote_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (out->count >= FZN_RPC_GOVERNANCE_MAX) {
+		out->more = 1;
+		return;
+	}
+	if (!gov_copy(out->vote[out->count].voter, 65, (const char *)fzn_members_local_setting_vote_row_voter_ptr(b),
+	              fzn_members_local_setting_vote_row_voter_len(b))
+	    || !gov_copy(out->vote[out->count].cell, sizeof out->vote[0].cell,
+	                 (const char *)fzn_members_local_setting_vote_row_cell_ptr(b), fzn_members_local_setting_vote_row_cell_len(b))
+	    || !gov_copy(out->vote[out->count].value, sizeof out->vote[0].value,
+	                 (const char *)fzn_members_local_setting_vote_row_value_ptr(b),
+	                 fzn_members_local_setting_vote_row_value_len(b))) {
+		a->bad = 1;
+		return;
+	}
+	out->vote[out->count++].version = fzn_members_local_setting_vote_row_version_get(b);
+}
+
+int fzn_rpc_setting_votes(fzn_rpc_t *c, fzn_rpc_setting_votes_t *out) {
+	struct machine_answer a;
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_SETTING_VOTES, setting_vote_of, out, &a, &text);
+	if (text) {
+		memset(out, 0, sizeof(*out));
+		return setting_votes_text(c, out);
+	}
+	return rc;
 }

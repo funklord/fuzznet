@@ -73,3 +73,38 @@ message machine_own      09 CE AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB A
 message machine_own_row  09 CF 01
 message ssh_way          09 D0 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01 01 6A 06 6D 65 40 66 61 72
 message ssh_way_row      09 D1 00 06 6D 65 40 66 61 72
+message hostup_add            09 D2 03 6E 61 73 00 06 62 61 63 6B 75 70 00 00 00 00 00 00 0E 10 00 00 00 00 00 00 00 00 00 00 00 00 00 01 51 80
+message hostup_remove         09 D3 03 6E 61 73 00 06 62 61 63 6B 75 70 10 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66
+message hostup_remove_own     09 D3 03 6E 61 73 00 06 62 61 63 6B 75 70 00
+message hostup_switch         09 D4 03 6E 61 73 01
+message hostup_held_row       09 D5 00 00 00 02
+message hostup_get            09 D6 03 6E 61 73
+message hostup_state_held     09 D7 01 00 00 00 00 65 53 F1 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 05
+message hostup_state_idle     09 D7 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 65 53 F1 00 00 00 00 00 00 00 00 00 00
+message alarm_seen            09 D8 10 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 00 04 64 69 73 6B
+message alarm_raise           09 D9 00 04 64 69 73 6B 07 77 61 72 6E 69 6E 67 00 10 74 68 65 20 64 69 73 6B 20 69 73 20 66 75 6C 6C
+message alarm_clear           09 DA 00 04 64 69 73 6B
+message alarm_put_off         09 DB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 02 58
+message alarm_dismiss         09 DB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00
+message named_add             09 DC 00 04 6D 6F 74 64 00 09 2F 65 74 63 2F 6D 6F 74 64
+message named_row             09 DD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD 00 00 00 00 00 00 00 2A
+message named_remove          09 DE 00 04 6D 6F 74 64
+message machine_spare_make    09 DF 00
+message machine_setting_votes 09 DF 0C
+message spare_made_row        09 E0 08 46 5A 53 31 3A 41 42 43 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message spare_row             09 E1 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 65 53 F1 00
+message spare_use             09 E2 00 08 46 5A 53 31 3A 41 42 43
+message spare_used_row        09 E3 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 00 00 02 58
+message spare_held_row        09 E4 01 00 00 00 00 00 00 00 1E
+message halted_row            09 E5 01 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message secret_open           09 E6 0D 6F 6E 65 20 74 77 6F 20 74 68 72 65 65
+message secret_steps_made     09 E7 11 61 61 20 62 62 20 63 63 20 64 64 20 65 65 20 66 66 00 00 00 00 00 00 03 E8
+message secret_steps_opened   09 E7 00 00 00 00 00 00 00 03 E8
+message secret_row            09 E8 01 00 00 00 00 00 00 00 0A 00 00 00 00 00 00 03 E8 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+message trusted_k_row         09 E9 02 00 00 00 00 00 00 00 03 01 01
+message trusted_k_set         09 EA 02
+message fallback_add          09 EB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message power_seen            09 EC 00 00 00 00 65 53 F1 00
+message power_row             09 ED 03 08 30 61 31 62 32 63 33 64 01 00 00 00 00 65 53 F1 00 00 00 00 0E 77 61 72 6E 20 2A 20 2A 20 61 6C 69 63 65
+message power_unseen_row      09 EE 00 00 00 00 00 00 00 03
+message setting_vote_row      09 EF 40 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 00 0B 61 62 2F 6E 65 74 2F 70 6F 72 74 00 00 00 00 00 00 00 07 00 04 37 30 30 30

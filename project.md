@@ -96112,3 +96112,47 @@ spent) and wait for one.
 and the rows read, a node of before asked again in text; `rpc_probe` (`live_rpc` a) reads offers,
 machines, clients, a leaving and the invites of a fresh host, makes an invite for a machine, finds
 it listed and ends it by its code. Sabotage: six in `rpc_test`, two in `live_rpc` only.
+
+## 1962. The local leg in binary: this machine's own, 2026-12-23 {#local-binary-machine}
+
+Status:  settled 2026-12-23
+Decides: local-binary-machine
+
+Sec 1101's step 2 for the calls about this machine: hostup (sec 1815), alarms (sec 1817) and a
+note's alarm put off, named files (sec 1821), the spare (sec 1870), the halt (sec 1931), the
+secret (sec 1938), who is in charge -- k, k set, a fallback (secs 1937, 1939) -- what changed in
+who has a say (sec 1874) and the votes on a host's setting (sec 909). Twenty-eight typed calls
+ask in binary first, each keeping its signature in `local/rpc.h`, and in text where the node
+answers that it reads none.
+
+**In the members category, ops 210 to 239** (`node/members_local.situ`): a request each where it
+carries an argument (`hostup_add`, `alarm_raise`, `named_add`, `spare_use`, `secret_open`,
+`trusted_k_set`, `fallback_add`, `power_seen` and the rest), and one op, `machine`, for the
+thirteen asks with none, its `what` byte naming which (`spare_make` ... `setting_votes`) -- thirty
+numbers would not hold a request and an answer each. The answers are rows of their own
+(`hostup_state_row`, `spare_made_row`, `trusted_k_row`, `power_row` ...) and then a STATUS; k as
+it stands after `trusted_k_set` is the quorum's row. No new CMD was taken.
+
+**The daemon runs each request as its verb's line** (`local_machine` in `node/daemon.c`), as the
+governance acts do (sec 1305): every check, the publishing of the change and the log are the
+verb's own, so text and binary cannot drift, and none of these needs a line in the map of
+binary writes (sec 1221) -- the verb publishes. The answer's words become typed rows; a refusal is
+a STATUS in the verb's words, denied and unsupported kept apart and malformed sent as an error,
+since a MALFORMED first would send the client back to text -- so a call the verb finds malformed
+returns FZN_RPC_ERR_STORAGE_IO in binary where the text read returned FZN_RPC_ERR_MALFORMED. `list power` is read from its table
+whole rather than paged, and `list record under vote/` page by page as the client did.
+**Another local user's request is answered MALFORMED**, so its client asks in text, where the
+permits that user holds (sec 852) are judged as before -- the binary leg judges nobody's permits
+by a second rule.
+
+**Secrets stay as short-lived as in text:** a spare's text and a secret's words are wiped from the
+daemon's reply and the request buffers once read; the client wipes what it built.
+
+**Tests:** `local/test/rpc_test.c` `test_machine_in_binary`, twenty-two checks against a
+scripted node: the request bytes of a hold, a put-off, a spare used (its spaces left out), a
+secret opened (one line), a fallback by its key's bytes; each answer's row read; a denial in the
+node's words; a listing with no closing STATUS refused; and a node of before asked in text.
+The text read is still checked by the earlier tests, which speak to a node with no binary.
+`tool/rpc_probe.c` (`live_rpc` a) asks eleven of them of a running node: ten answered by the
+binary leg and read, and a host that is none refused in its words. Sabotage: four
+entries (`daemon-machine-*`, `rpc-machine-denied-as-error`, `rpc-hostup-until-as-next`).

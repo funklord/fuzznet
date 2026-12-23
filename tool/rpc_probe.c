@@ -27,7 +27,18 @@ static void said(const char *call, int rc)
 	fprintf(stderr, "rpc_probe: %s: %s (%d)\n", call, c.error, rc);
 }
 
+static void said_binary(const char *call, int rc)
+{
+	made++;
+	if (strncmp(c.asked, "binary", 6) == 0 && rc == FZN_RPC_OK && !c.unreadable)
+		return;
+	failed++;
+	fprintf(stderr, "rpc_probe: %s: %s (%d, asked %s)\n", call, c.error, rc, c.asked);
+}
+
 #define ASK(call, ...) said(#call, call(&c, __VA_ARGS__))
+/* ASKED AND ANSWERED IN BINARY, and read -- never asked again as a verb. */
+#define BINARY(call, ...) said_binary(#call, call(&c, __VA_ARGS__))
 
 /* AN INVITE LISTED: the one the probe made counted. */
 static void probe_invite(void *ctx, const fzn_rpc_invite_t *one)
@@ -239,6 +250,43 @@ int main(int argc, char **argv)
 	if (recent.count) {
 		failed++;
 		fprintf(stderr, "rpc_probe: a fresh host had sent %zu stickers\n", recent.count);
+	}
+
+	/* THIS MACHINE'S OWN, in binary (sec 1962): each answered by the binary
+	 * leg -- `c.asked` names the bytes, not a verb -- and read; a host that
+	 * is none refused in the node's words. */
+	{
+		static fzn_rpc_setting_votes_t votes;
+		static fzn_rpc_hostup_state_t state;
+		static fzn_rpc_secret_t secret;
+		static fzn_rpc_spare_t spares[4];
+		size_t unseen = 9, n_spares = 0, members = 0;
+		unsigned k = 0, offered = 0, fewer = 0;
+		uint64_t seconds = 0;
+		char by[65];
+		int halted = 0, rc = 0;
+
+		BINARY(fzn_rpc_power, NULL, NULL, &unseen);
+		BINARY(fzn_rpc_power_seen, 1u);
+		BINARY(fzn_rpc_setting_votes, &votes);
+		BINARY(fzn_rpc_alarm_raise, "probe.x", "warning", "a probe's alarm");
+		BINARY(fzn_rpc_alarm_clear, "probe.x");
+		BINARY(fzn_rpc_halted, &halted, by);
+		BINARY(fzn_rpc_secret_state, &secret);
+		BINARY(fzn_rpc_spare_list, spares, 4, &n_spares);
+		BINARY(fzn_rpc_trusted_k, &k, &members, &offered, &fewer);
+		made++;
+		rc = fzn_rpc_hostup_get(&c, "probe-nosuch", &state);
+		if (rc != FZN_RPC_ERR_STORAGE_IO || !strstr(c.error, "no such host") || strncmp(c.asked, "binary", 6) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a host that is none was not refused in binary in the node's words: %s (%d)\n",
+			        c.error, rc);
+		}
+		made++;
+		if (fzn_rpc_spare_held(&c, &seconds, &rc) < 0 || strncmp(c.asked, "binary", 6) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: fzn_rpc_spare_held: %s (%d, asked %s)\n", c.error, rc, c.asked);
+		}
 	}
 
 	if (failed) {

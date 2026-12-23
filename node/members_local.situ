@@ -3,8 +3,8 @@
 // `list sibling` as a row per host.
 //
 // FZN_CMD_MEMBERS (9, wire/cmd.h): siblings are the estate's members, so
-// their local operations are this category's, in the range 128 to 191 kept
-// for the local socket; between hosts the category's SUBCMDs are below it.
+// their local operations are this category's, from 128 up to 239 on the
+// local socket; between hosts the category's SUBCMDs are below 128.
 // A request is one message with no body; the answer is a row per host and
 // then a STATUS ok, or a STATUS refusing it.
 
@@ -75,6 +75,39 @@ enum op : u8 {
 	machine_own_row = 207, // an answer: whether it is
 	ssh_way        = 208, // how a host is reached by ssh, `get|set|remove setting host net/ssh/KEY`
 	ssh_way_row    = 209, // an answer: the jump and the far end
+	// THIS MACHINE'S OWN, 210 to 239 (fuzznet sec 1962): hostup, alarms,
+	// named files, the spare, the halt, the secret, who is in charge and
+	// what changed in it -- each its text verb run, answered in rows.
+	hostup_add       = 210, // a hold, as `add hostup TARGET TAG SECONDS`
+	hostup_remove    = 211, // a hold let go, as `remove hostup TARGET TAG [HOLDER]`
+	hostup_switch    = 212, // the plain switch, as `set hostup TARGET on|off`
+	hostup_held_row  = 213, // an answer: the holds keeping it up
+	hostup_get       = 214, // a target's state, as `get hostup TARGET`
+	hostup_state_row = 215, // an answer: held or idle
+	alarm_seen       = 216, // as `set alarm HOST SUBJECT seen`
+	alarm_raise      = 217, // as `add alarm SUBJECT LEVEL TEXT`
+	alarm_clear      = 218, // as `remove alarm SUBJECT`
+	alarm_put_off    = 219, // a note's alarm snoozed or dismissed, as `set note ID snooze S|dismiss`
+	named_add        = 220, // as `add named NAME PATH`
+	named_row        = 221, // an answer: what was named
+	named_remove     = 222, // as `remove named NAME`
+	machine          = 223, // an ask with no argument, its WHAT saying which
+	spare_made_row   = 224, // an answer: a spare's text, shown once
+	spare_row        = 225, // an answer: one spare
+	spare_use        = 226, // a spare's text put in hand, as `put spare TEXT`
+	spare_used_row   = 227, // an answer: the key in hand and for how long
+	spare_held_row   = 228, // an answer: whether one is in hand
+	halted_row       = 229, // an answer: the halt
+	secret_open      = 230, // the secret's words worked through, as `put secret WORDS`
+	secret_steps_row = 231, // an answer: the words made, if made, and the steps
+	secret_row       = 232, // an answer: how far, or what came of the last
+	trusted_k_row    = 233, // an answer: k of those in charge
+	trusted_k_set    = 234, // as `set trusted-k K`, answered by a quorum_row
+	fallback_add     = 235, // as `add fallback KEY`
+	power_seen       = 236, // as `set power seen AT`
+	power_row        = 237, // an answer: one change in who has a say
+	power_unseen_row = 238, // an answer, first: how many are not yet seen
+	setting_vote_row = 239, // an answer: one vote on a host's setting
 	default        = error,
 }
 
@@ -381,6 +414,246 @@ struct ssh_way_row {
 	u8   far[far_len];
 }
 
+// WHAT A `machine` ASKS (sec 1962), each its text verb's: SPARE_MAKE `add
+// spare`, a spare_made_row; SPARE_LIST `list spare`, a spare_row each;
+// SPARE_HELD `get spare`, a spare_held_row; SPARE_AWAY `remove spare`; HALT
+// and UNHALT `add` and `remove halt`; HALTED `get halt`, a halted_row;
+// SECRET_MAKE `add secret`, a secret_steps_row; SECRET_STATE `get secret`, a
+// secret_row; SECRET_STOP `remove secret`; TRUSTED_K `get trusted-k`, a
+// trusted_k_row; POWER every page of `list power`, a power_unseen_row and a
+// power_row each; SETTING_VOTES every page of `list record under vote/`, a
+// setting_vote_row each. Each answer ends with a STATUS.
+enum machine_what : u8 {
+	spare_make    = 0,
+	spare_list    = 1,
+	spare_held    = 2,
+	spare_away    = 3,
+	halt          = 4,
+	unhalt        = 5,
+	halted        = 6,
+	secret_make   = 7,
+	secret_state  = 8,
+	secret_stop   = 9,
+	trusted_k     = 10,
+	power         = 11,
+	setting_votes = 12,
+	default       = error,
+}
+
+struct machine_ask {
+	machine_what what;
+}
+
+// TARGET a host as `hostup` names one -- its name, or its key's hex.
+// TAG what the hold is for; SECONDS how long, AT when it starts (0 now),
+// EVERY how often it comes again (0 once), as the verb's words say them.
+struct hostup_add_ask {
+	u8   target_len [min = 1, max = 64];
+	u8   target[target_len];
+	u16  tag_len [min = 1, max = 256];
+	u8   tag[tag_len];
+	u64  seconds;
+	u64  at;
+	u64  every;
+}
+
+// HOLDER the 16 hex digits of another host's hold, empty for this host's.
+struct hostup_remove_ask {
+	u8   target_len [min = 1, max = 64];
+	u8   target[target_len];
+	u16  tag_len [min = 1, max = 256];
+	u8   tag[tag_len];
+	u8   holder_len [max = 16];
+	u8   holder[holder_len];
+}
+
+struct hostup_switch_ask {
+	u8   target_len [min = 1, max = 64];
+	u8   target[target_len];
+	u8   on [max = 1];
+}
+
+// HELD how many holds keep the target up, said where any do.
+struct hostup_held_row {
+	u32  held;
+}
+
+struct hostup_target_ask {
+	u8   target_len [min = 1, max = 64];
+	u8   target[target_len];
+}
+
+// HELD 1 while a hold stands, UNTIL_S then until when the last does and
+// COUNT how many; idle, NEXT_S when the next starts, 0 for none. HEARD_KNOWN
+// 1 where its machine was heard, HEARD_S the seconds since.
+struct hostup_state_row {
+	u8   held [max = 1];
+	u64  until_s;
+	u64  count;
+	u64  next_s;
+	u8   heard_known [max = 1];
+	u64  heard_s;
+}
+
+// HOST the 16 hex digits naming whose alarm; SUBJECT its subject.
+struct alarm_seen_ask {
+	u8   host_len [min = 1, max = 64];
+	u8   host[host_len];
+	u16  subject_len [min = 1, max = 256];
+	u8   subject[subject_len];
+}
+
+// LEVEL its word, TEXT its sentence, one line.
+struct alarm_raise_ask {
+	u16  subject_len [min = 1, max = 256];
+	u8   subject[subject_len];
+	u8   level_len [min = 1, max = 16];
+	u8   level[level_len];
+	u16  text_len [min = 1, max = 256];
+	u8   text[text_len];
+}
+
+struct alarm_clear_ask {
+	u16  subject_len [min = 1, max = 256];
+	u8   subject[subject_len];
+}
+
+// ID the note's; SECONDS put off for so long, 0 dismissed.
+struct alarm_put_off_ask {
+	u8   id[32];
+	u32  seconds;
+}
+
+// NAME what the file is called; PATH where it is, absolute.
+struct named_add_ask {
+	u16  name_len [min = 1, max = 256];
+	u8   name[name_len];
+	u16  path_len [min = 2, max = 4095];
+	u8   path[path_len];
+}
+
+struct named_remove_ask {
+	u16  name_len [min = 1, max = 256];
+	u8   name[name_len];
+}
+
+// SHA256 the file's, LENGTH its bytes.
+struct named_row {
+	u8   sha256[32];
+	u64  length;
+}
+
+// TEXT what a person writes down, `FZS1:...`; KEY the spare's.
+struct spare_made_row {
+	u8   text_len [min = 1, max = 63];
+	u8   text[text_len];
+	u8   key[32];
+}
+
+// KEY a spare's; MADE_S when it was made, since 1970.
+struct spare_row {
+	u8   key[32];
+	u64  made_s;
+}
+
+// TEXT the spare's, its spaces left out.
+struct spare_use_ask {
+	u16  text_len [min = 1, max = 1024];
+	u8   text[text_len];
+}
+
+// KEY the spare's now in hand, for SECONDS.
+struct spare_used_row {
+	u8   key[32];
+	u64  seconds;
+}
+
+// HELD 1 while a spare is in hand, SECONDS then for how many more.
+struct spare_held_row {
+	u8   held [max = 1];
+	u64  seconds;
+}
+
+// HALTED 1 when halted, BY then the key that pressed it.
+struct halted_row {
+	u8   halted [max = 1];
+	u8   by[32];
+}
+
+// WORDS the secret's, as typed, one line.
+struct secret_open_ask {
+	u8   words_len [min = 1, max = 127];
+	u8   words[words_len];
+}
+
+// WORDS the secret made, shown once, empty where words were opened; STEPS
+// how many the work takes.
+struct secret_steps_row {
+	u8   words_len [max = 17];
+	u8   words[words_len];
+	u64  steps;
+}
+
+// STATE none 0, making 1, opening 2, made 3, opened 4, wrong 5, failed 6;
+// DONE and STEPS how far, making or opening; KEY made or opened.
+struct secret_row {
+	u8   state [max = 6];
+	u64  done;
+	u64  steps;
+	u8   key[32];
+}
+
+// K of the MEMBERS in charge a change takes; K_OFFERED the lower k offered
+// with a change that would leave a person one loss from locked out, K_FEWER
+// the same with one fewer in charge.
+struct trusted_k_row {
+	u8   k;
+	u64  members;
+	u8   k_offered;
+	u8   k_fewer;
+}
+
+struct trusted_k_ask {
+	u8   k [min = 1];
+}
+
+// AT seconds since 1970: every change up to it seen.
+struct power_seen_ask {
+	u64  at;
+}
+
+// KIND estate 0, device 1, charge 2, rule 3; KEY a device's hex, or a
+// rule's id; PRESENT 1 there now, 0 gone; AT_S when this machine learned
+// it; BY whose doing, empty for not known; SEEN 1 seen here; LINE a rule's.
+struct power_row {
+	u8   kind [max = 3];
+	u8   key_len [min = 1, max = 64];
+	u8   key[key_len];
+	u8   present [max = 1];
+	u64  at_s;
+	u8   by_len [max = 64];
+	u8   by[by_len];
+	u8   seen [max = 1];
+	u16  line_len [max = 600];
+	u8   line[line_len];
+}
+
+struct power_unseen_row {
+	u64  unseen;
+}
+
+// The record `vote/HOST/KEY` = VALUE, by VOTER, at VERSION (sec 909): CELL
+// the record's key after `vote/`, each as the listing words it.
+struct setting_vote_row {
+	u8   voter_len [min = 1, max = 64];
+	u8   voter[voter_len];
+	u16  cell_len [min = 1, max = 256];
+	u8   cell[cell_len];
+	u64  version;
+	u16  value_len [max = 256];
+	u8   value[value_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 9];
 	op   op;
@@ -448,6 +721,36 @@ struct message {
 		case op.machine_own_row: machine_own_row machine_own_row;
 		case op.ssh_way:        ssh_way_ask    ssh_way;
 		case op.ssh_way_row:    ssh_way_row    ssh_way_row;
+		case op.hostup_add:       hostup_add_ask    hostup_add;
+		case op.hostup_remove:    hostup_remove_ask hostup_remove;
+		case op.hostup_switch:    hostup_switch_ask hostup_switch;
+		case op.hostup_held_row:  hostup_held_row   hostup_held_row;
+		case op.hostup_get:       hostup_target_ask hostup_get;
+		case op.hostup_state_row: hostup_state_row  hostup_state_row;
+		case op.alarm_seen:       alarm_seen_ask    alarm_seen;
+		case op.alarm_raise:      alarm_raise_ask   alarm_raise;
+		case op.alarm_clear:      alarm_clear_ask   alarm_clear;
+		case op.alarm_put_off:    alarm_put_off_ask alarm_put_off;
+		case op.named_add:        named_add_ask     named_add;
+		case op.named_row:        named_row         named_row;
+		case op.named_remove:     named_remove_ask  named_remove;
+		case op.machine:          machine_ask       machine;
+		case op.spare_made_row:   spare_made_row    spare_made_row;
+		case op.spare_row:        spare_row         spare_row;
+		case op.spare_use:        spare_use_ask     spare_use;
+		case op.spare_used_row:   spare_used_row    spare_used_row;
+		case op.spare_held_row:   spare_held_row    spare_held_row;
+		case op.halted_row:       halted_row        halted_row;
+		case op.secret_open:      secret_open_ask   secret_open;
+		case op.secret_steps_row: secret_steps_row  secret_steps_row;
+		case op.secret_row:       secret_row        secret_row;
+		case op.trusted_k_row:    trusted_k_row     trusted_k_row;
+		case op.trusted_k_set:    trusted_k_ask     trusted_k_set;
+		case op.fallback_add:     host_ask          fallback_add;
+		case op.power_seen:       power_seen_ask    power_seen;
+		case op.power_row:        power_row         power_row;
+		case op.power_unseen_row: power_unseen_row  power_unseen_row;
+		case op.setting_vote_row: setting_vote_row  setting_vote_row;
 		default: error;
 	}
 }

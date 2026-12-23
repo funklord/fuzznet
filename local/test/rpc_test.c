@@ -2145,6 +2145,190 @@ static void test_governance_in_binary(void)
 #undef ONTO
 }
 
+static size_t power_rows;
+static fzn_rpc_power_t power_last;
+
+static void power_each(void *ctx, const fzn_rpc_power_t *p)
+{
+	(void)ctx;
+	power_last = *p;
+	power_rows++;
+}
+
+/* THIS MACHINE'S OWN IN BINARY, sec 1962: each call asked in the members
+ * category's bytes, 210 on, its rows read back and a STATUS closing them;
+ * a refusal in the node's words; and a node of before asked in text. */
+static void test_machine_in_binary(void)
+{
+	static struct bscript add, sw, get, raise, putoff, named, spare, spares, use, held, halted, secret, opened,
+	        state, tk, tkset, fallback, power, seen, svotes, old, cut;
+	static const uint8_t add_asked[] = { 0x09, 0xd2, 3, 'n', 'a', 's', 0, 6, 'b', 'a', 'c', 'k', 'u', 'p',
+		                             0, 0, 0, 0, 0, 0, 0x0e, 0x10, 0, 0, 0, 0, 0, 0, 0, 0,
+		                             0, 0, 0, 0, 0, 0x01, 0x51, 0x80 };
+	static const uint8_t putoff_asked[] = { 0x09, 0xdb, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab,
+		                                0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab,
+		                                0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0, 0, 0x02, 0x58 };
+	static fzn_rpc_setting_votes_t sv;
+	uint8_t a[32], row[700], m[740];
+	uint32_t row_len = 0, n = 0;
+	fzn_rpc_hostup_state_t st;
+	fzn_rpc_spare_t rows[4];
+	fzn_rpc_secret_t sec;
+	char sha[65], text[FZN_RPC_SPARE_TEXT + 1], key[65], by[65], words[FZN_RPC_SECRET_WORDS];
+	uint64_t length = 0, seconds = 0;
+	unsigned long steps = 0;
+	unsigned k = 0, offered = 0, fewer = 0, now = 0;
+	size_t count = 0, members = 0, many = 0, unseen = 0;
+	int rc = 0, is = 0;
+
+	memset(a, 0xab, sizeof(a));
+#define ONTO(script, build, msg_build, ...)                                                              \
+	do {                                                                                             \
+		if (build(row, sizeof(row), __VA_ARGS__, &row_len) == SITU_OK                            \
+		    && msg_build(m, sizeof(m), (uint8_t)FZN_CMD_MEMBERS, row, row_len, &n) == SITU_OK)  \
+			framed(&script, 0, m, n);                                                        \
+	} while (0)
+	status_onto(&add, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &add);
+	CHECK(fzn_rpc_hostup_add(&c, "nas", "backup", 3600u, 0u, 86400u) == FZN_RPC_OK
+	              && add.asked_len[0] == sizeof(add_asked) && !memcmp(add.asked[0], add_asked, sizeof(add_asked)),
+	      "a hostup hold was not asked in the schema's bytes");
+	ONTO(sw, fzn_members_local_hostup_held_row_build, fzn_members_local_message_build_hostup_held_row, 2u);
+	status_onto(&sw, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &sw);
+	CHECK(fzn_rpc_hostup_switch(&c, "nas", 0, &many) == FZN_RPC_OK && many == 2u && sw.asked[0][1] == 0xd4
+	              && sw.asked[0][6] == 0u,
+	      "the holds keeping a host up were not read from the switch's row");
+	ONTO(get, fzn_members_local_hostup_state_row_build, fzn_members_local_message_build_hostup_state_row, 1u,
+	     1700000000ull, 3ull, 0ull, 1u, 5ull);
+	status_onto(&get, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &get);
+	CHECK(fzn_rpc_hostup_get(&c, "nas", &st) == FZN_RPC_OK && st.held && st.until_s == 1700000000ull && st.count == 3u
+	              && st.heard_known && st.heard_s == 5u && get.asked[0][1] == 0xd6,
+	      "a host's held state was not read in binary");
+	status_onto(&raise, 0, FZN_STATUS_DENIED, "fzn. alarms are fuzznet's own checks'");
+	bon(&c, &raise);
+	CHECK(fzn_rpc_alarm_raise(&c, "fzn.disk", "warning", "full") == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && !strcmp(c.error, "fzn. alarms are fuzznet's own checks'") && raise.asked[0][1] == 0xd9,
+	      "an alarm's refusal was not said in the node's words");
+	status_onto(&putoff, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &putoff);
+	CHECK(fzn_rpc_alarm_put_off(&c, a, 600u) == FZN_RPC_OK && putoff.asked_len[0] == sizeof(putoff_asked)
+	              && !memcmp(putoff.asked[0], putoff_asked, sizeof(putoff_asked)),
+	      "a note's alarm put off was not asked in the schema's bytes");
+	ONTO(named, fzn_members_local_named_row_build, fzn_members_local_message_build_named_row, a, 42ull);
+	status_onto(&named, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &named);
+	CHECK(fzn_rpc_named_add(&c, "motd", "/etc/motd", sha, &length) == FZN_RPC_OK && length == 42u
+	              && !strncmp(sha, "abab", 4) && strlen(sha) == 64 && named.asked[0][1] == 0xdc,
+	      "a named file's hash and length were not read in binary");
+	ONTO(spare, fzn_members_local_spare_made_row_build, fzn_members_local_message_build_spare_made_row,
+	     (const uint8_t *)"FZS1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 63u, a);
+	status_onto(&spare, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &spare);
+	CHECK(fzn_rpc_spare_make(&c, text, sizeof text, key) == FZN_RPC_OK && !strncmp(text, "FZS1:", 5)
+	              && strlen(text) == FZN_RPC_SPARE_TEXT && !strncmp(key, "abab", 4) && spare.asked[0][1] == 0xdf
+	              && spare.asked[0][2] == 0u,
+	      "a spare made was not read in binary");
+	ONTO(spares, fzn_members_local_spare_row_build, fzn_members_local_message_build_spare_row, a, 1700000000ull);
+	ONTO(spares, fzn_members_local_spare_row_build, fzn_members_local_message_build_spare_row, a, 1700000001ull);
+	status_onto(&spares, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &spares);
+	CHECK(fzn_rpc_spare_list(&c, rows, 1, &count) == FZN_RPC_OK && count == 2u && rows[0].made_s == 1700000000ull,
+	      "the spares were not counted whole past the room given");
+	ONTO(use, fzn_members_local_spare_used_row_build, fzn_members_local_message_build_spare_used_row, a, 600ull);
+	status_onto(&use, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &use);
+	CHECK(fzn_rpc_spare_use(&c, "FZS1: AB\nCD", 11u, &seconds) == FZN_RPC_OK && seconds == 600u
+	              && use.asked[0][1] == 0xe2 && use.asked[0][3] == 9u && !memcmp(use.asked[0] + 4, "FZS1:ABCD", 9),
+	      "a spare was not put in hand in binary, its spaces left out");
+	ONTO(held, fzn_members_local_spare_held_row_build, fzn_members_local_message_build_spare_held_row, 1u, 30ull);
+	status_onto(&held, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &held);
+	CHECK(fzn_rpc_spare_held(&c, &seconds, &rc) == 1 && rc == FZN_RPC_OK && seconds == 30u,
+	      "a spare in hand was not read in binary");
+	ONTO(halted, fzn_members_local_halted_row_build, fzn_members_local_message_build_halted_row, 1u, a);
+	status_onto(&halted, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &halted);
+	CHECK(fzn_rpc_halted(&c, &is, by) == FZN_RPC_OK && is && !strncmp(by, "abab", 4) && halted.asked[0][2] == 6u,
+	      "a halt was not read in binary with who pressed it");
+	ONTO(secret, fzn_members_local_secret_steps_row_build, fzn_members_local_message_build_secret_steps_row,
+	     (const uint8_t *)"aaa bbb ccc ddd e", 17u, 1000ull);
+	status_onto(&secret, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &secret);
+	CHECK(fzn_rpc_secret_make(&c, words, &steps) == FZN_RPC_OK && !strcmp(words, "aaa bbb ccc ddd e") && steps == 1000u,
+	      "a secret's words and steps were not read in binary");
+	ONTO(opened, fzn_members_local_secret_steps_row_build, fzn_members_local_message_build_secret_steps_row,
+	     (const uint8_t *)"", 0u, 900ull);
+	status_onto(&opened, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &opened);
+	CHECK(fzn_rpc_secret_open(&c, " one\ttwo  three ", 16u, &steps) == FZN_RPC_OK && steps == 900u
+	              && opened.asked[0][2] == 13u && !memcmp(opened.asked[0] + 3, "one two three", 13),
+	      "a secret was not opened in binary, its words one line");
+	ONTO(state, fzn_members_local_secret_row_build, fzn_members_local_message_build_secret_row, 1u, 10ull, 1000ull, a);
+	status_onto(&state, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &state);
+	CHECK(fzn_rpc_secret_state(&c, &sec) == FZN_RPC_OK && sec.state == FZN_RPC_SECRET_MAKING && sec.done == 10u
+	              && sec.steps == 1000u && !sec.key[0],
+	      "how far a secret is was not read in binary");
+	ONTO(tk, fzn_members_local_trusted_k_row_build, fzn_members_local_message_build_trusted_k_row, 2u, 3ull, 2u, 1u);
+	status_onto(&tk, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &tk);
+	CHECK(fzn_rpc_trusted_k(&c, &k, &members, &offered, &fewer) == FZN_RPC_OK && k == 2u && members == 3u
+	              && offered == 2u && fewer == 1u && tk.asked[0][2] == 10u,
+	      "k of those in charge was not read in binary");
+	ONTO(tkset, fzn_members_local_quorum_row_build, fzn_members_local_message_build_quorum_row, 2u);
+	status_onto(&tkset, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &tkset);
+	CHECK(fzn_rpc_trusted_k_set(&c, 3u, &now) == FZN_RPC_OK && now == 2u && tkset.asked[0][1] == 0xea
+	              && tkset.asked[0][2] == 3u,
+	      "k as it stands after a change was not read in binary");
+	status_onto(&fallback, 0, FZN_STATUS_ERROR, "that key is in charge already, as a device");
+	bon(&c, &fallback);
+	CHECK(fzn_rpc_fallback_add(&c, "abababababababababababababababababababababababababababababababab")
+	                      == FZN_RPC_ERR_STORAGE_IO
+	              && fallback.asked_len[0] == 34u && fallback.asked[0][1] == 0xeb && fallback.asked[0][33] == 0xab,
+	      "a fallback was not asked by its key's bytes, or its refusal lost");
+	ONTO(power, fzn_members_local_power_unseen_row_build, fzn_members_local_message_build_power_unseen_row, 1ull);
+	ONTO(power, fzn_members_local_power_row_build, fzn_members_local_message_build_power_row, 3u,
+	     (const uint8_t *)"0a1b2c3d", 8u, 1u, 1700000000ull, (const uint8_t *)"", 0u, 0u,
+	     (const uint8_t *)"warn * * alice", 14u);
+	status_onto(&power, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &power);
+	power_rows = 0;
+	CHECK(fzn_rpc_power(&c, power_each, NULL, &unseen) == FZN_RPC_OK && unseen == 1u && power_rows == 1u
+	              && power_last.kind == FZN_RPC_POWER_RULE && !strcmp(power_last.line, "warn * * alice")
+	              && !power_last.by[0] && power_last.present,
+	      "a change in who has a say was not read in binary");
+	status_onto(&seen, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &seen);
+	CHECK(fzn_rpc_power_seen(&c, 1700000000ull) == FZN_RPC_OK && seen.asked_len[0] == 10u && seen.asked[0][1] == 0xec,
+	      "the changes seen were not said in binary");
+	ONTO(svotes, fzn_members_local_setting_vote_row_build, fzn_members_local_message_build_setting_vote_row,
+	     (const uint8_t *)ID_A, 64u, (const uint8_t *)"vote/abcd/net/x", 15u, 5ull, (const uint8_t *)"on%20air", 8u);
+	status_onto(&svotes, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &svotes);
+	CHECK(fzn_rpc_setting_votes(&c, &sv) == FZN_RPC_OK && sv.count == 1u && sv.vote[0].version == 5u
+	              && !strcmp(sv.vote[0].cell, "vote/abcd/net/x") && !strcmp(sv.vote[0].voter, ID_A)
+	              && svotes.asked[0][2] == 12u,
+	      "a vote on a host's setting was not read in binary");
+	ONTO(cut, fzn_members_local_halted_row_build, fzn_members_local_message_build_halted_row, 0u, a);
+	bon(&c, &cut);
+	CHECK(fzn_rpc_halted(&c, &is, by) != FZN_RPC_OK, "a halt with no closing STATUS was read as whole");
+	{
+		struct script s = { { "ok idle 1700000100 -" }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a members request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_hostup_get(&c, "nas", &st) == FZN_RPC_OK && !st.held && st.next_s == 1700000100ull
+		              && !st.heard_known && !strcmp(s.asked[0], "get hostup nas"),
+		      "a node of before was not asked a host's state in text");
+	}
+#undef ONTO
+}
+
 /* THE ESTATE'S GOVERNANCE, TYPED, sec 1261: each listing read as the node
  * words it -- roots with the one acted as, votes with who cast them and
  * whether withdrawn, a re-key's two keys, a staged change, a vote on a
@@ -4174,6 +4358,7 @@ int main(void)
 	test_notes_add_person_and_event();
 	test_governance_typed();
 	test_governance_in_binary();
+	test_machine_in_binary();
 	test_self_in_binary();
 	test_stickers_in_binary();
 	test_positions_in_binary();
