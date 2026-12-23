@@ -93438,6 +93438,10 @@ letters in fours, and written down.
   the backup. A line on the notice the backup's has, for somebody with exactly two in charge
   and no spare, dismissed for good: sec 1929.
 
+- **In hand, said, and put away sooner** (fuzzypickles, 20261223T1358Z): `get spare` answers
+  `held SECONDS` or `none`; `fuzznet spare-state` and `spare-away`, and in the hosts window *Put
+  the spare away* while one is in hand. Before, nothing reached `remove spare`.
+
 **Not served by it:** every device lost. A spare is in charge of an estate nobody has the
 records of any more; a new device would have to learn them from a contact. The backup file
 (sec 1761) is for that, and brings back what was written as well.

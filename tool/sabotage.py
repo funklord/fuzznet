@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"spare-held-unsaid",
+		"node/daemon.c",
+		"\t\tif (spare_until && spare_until > now)\n",
+		"\t\tif (0)\n",
+		"a spare in hand is never said to be, so nobody knows to put it away; live_stolen e2 -- sec 1870",
+	),
+	(
 		"acts-as-unsaid",
 		"node/daemon.c",
 		"\t\t\tLOOP_TIMED(\"acts_as_tick\", acts_as_tick());\n",

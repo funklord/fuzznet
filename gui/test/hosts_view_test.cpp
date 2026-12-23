@@ -50,7 +50,7 @@ static int granted;
 static char own_name[64];
 static int name_clears;
 
-static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state;
+static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state, spare_in_hand;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 
@@ -176,6 +176,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		halted_by_desk = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	if (!strcmp(line, "get spare"))
+		return (size_t)snprintf(reply, cap, spare_in_hand ? "ok held 540\n" : "ok none\n");
 	if (!strcmp(line, "list spare"))
 		return (size_t)snprintf(reply, cap, spare_made ? "ok 1 " DESK ",1796774400\n" : "ok 0\n");
 	/* OVER SSH, sec 1893: read as a host is chosen, and not kept as what was last asked. */
@@ -210,9 +212,16 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		spare_made = 1;
 		return (size_t)snprintf(reply, cap, "ok " SPARE " " DESK "\n");
 	}
-	if (!strncmp(line, "put spare ", 10))
+	if (!strncmp(line, "put spare ", 10)) {
+		spare_in_hand = !strcmp(line + 10, SPARE);
 		return (size_t)snprintf(reply, cap, strcmp(line + 10, SPARE) ? "error a letter or digit of that spare's text is wrong: read it again\n"
 		                                                             : "ok " DESK " 600\n");
+	}
+	if (!strcmp(line, "remove spare")) {
+		snprintf(last, sizeof last, "%s", line);
+		spare_in_hand = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	/* ONE FILE, sec 1761: made where the node is told, as the node does, or
 	 * refused; one restored is read there. */
 	if (!strncmp(line, "put backup-file ", 16)) {
@@ -468,6 +477,10 @@ int main(int argc, char **argv)
 		v.spare_written();
 		CHECK(v.spare_shown().isEmpty() && v.status().contains("nowhere else"), "a spare written down stays on the screen");
 		CHECK(v.use_spare(typed) && !strcmp(last, "put spare " SPARE) && v.status().contains("for 10 minute"), "a spare typed as it was written is not used");
+		/* IN HAND, and put away sooner (fuzzypickles, 20261223T1358Z). */
+		CHECK(v.spare_held(), "a spare in hand is not offered to be put away");
+		CHECK(v.put_spare_away() && !strcmp(last, "remove spare") && !v.spare_held() && v.status().contains("no more"),
+		      "the spare in hand was not put away");
 		last[0] = '\0';
 		CHECK(!v.use_spare(typed.replace('Q', 'R')) && v.status().contains("read it again") && !v.use_spare(" ") && v.status().startsWith("Type the spare"),
 		      "a spare typed wrong, or none, is not said to be");

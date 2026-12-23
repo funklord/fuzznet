@@ -19043,7 +19043,7 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	if (!at || !next_word(&at, &left, &w, &n) || n != 5u || memcmp(w, "spare", 5u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_PUT
-	    && request->parsed != FZN_VERB_REMOVE)
+	    && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_GET)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied who is in charge is this node's own user's\n");
@@ -19068,6 +19068,17 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			}
 		free(standing);
 		return out + (size_t)snprintf(reply + out, cap - out, "\n");
+	}
+	/* `get spare`, sec 1870: in hand, and for how many more seconds, or none (fuzzypickles,
+	 * 20261223T1358Z: nothing said it, so no client could and no test could see it end). */
+	if (request->parsed == FZN_VERB_GET) {
+		const uint64_t now = mono_ms();
+
+		if (left)
+			return (size_t)snprintf(reply, cap, "malformed get spare\n");
+		if (spare_until && spare_until > now)
+			return (size_t)snprintf(reply, cap, "ok held %llu\n", (unsigned long long)((spare_until - now + 999u) / 1000u));
+		return (size_t)snprintf(reply, cap, "ok none\n");
 	}
 	if (request->parsed == FZN_VERB_REMOVE) {
 		const int held = spare_until != 0;

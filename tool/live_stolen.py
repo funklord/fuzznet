@@ -160,6 +160,14 @@ def main(argv):
 			for who in "ad":
 				until("e: %s does not have A alone, with the spare" % who, lambda: charge(who) == "a")
 			print("livecheck: e: with the spare beside it A is believed")
+			# e2: IN HAND, SAID, AND PUT AWAY SOONER (fuzzypickles, 20261223T1358Z).
+			got = said("a", "get spare")
+			if not got.startswith("ok held "):
+				raise failed("e2: the spare in hand is not said: %r" % got)
+			r = subprocess.run([fuzznet, "spare-away", "--node-socket", socks["a"]], capture_output=True, text=True, timeout=60)
+			if r.returncode or said("a", "get spare") != "ok none":
+				raise failed("e2: fuzznet spare-away did not put it away: %r, then %r" % (r.stdout + r.stderr, said("a", "get spare")))
+			print("livecheck: e2: the spare in hand was said, and put away")
 			print("livecheck: a device in charge stolen: passed")
 			return 0
 		finally:

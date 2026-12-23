@@ -1766,6 +1766,9 @@ int fzn_rpc_spare_make(fzn_rpc_t *c, char *text, size_t cap, char key[65]);
 int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *count);
 int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds);
 int fzn_rpc_spare_away(fzn_rpc_t *c);
+/* WHETHER A SPARE IS IN HAND HERE: 1 with `*seconds` it still counts, 0 none (both FZN_RPC_OK in
+ * `*rc`), -1 not answered (`*rc` why). */
+int fzn_rpc_spare_held(fzn_rpc_t *c, uint64_t *seconds, int *rc);
 
 /* A PERSON'S BUTTON (fuzznet sec 1931): `halt` silences who is in charge everywhere it reaches,
  * until two devices -- or one and the spare -- take the lost one out; `unhalt` takes back a halt

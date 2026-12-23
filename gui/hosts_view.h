@@ -107,6 +107,9 @@ public:
 	bool make_spare();
 	void spare_written(); /* the text off the screen again */
 	bool use_spare(const QString &text);
+	/* THE ONE IN HAND, sec 1870: whether there is one, and put away before its ten minutes. */
+	bool spare_held() const;
+	bool put_spare_away();
 	QString spare_shown() const;
 	QString spares() const;
 	/* A PERSON'S BUTTON, sec 1931: everything halted, at the second press within a few seconds,
@@ -182,7 +185,7 @@ private:
 	class fzn_clients_view *m_clients;
 	QLabel *m_spares;
 	QLineEdit *m_spare_typed;
-	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written;
+	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written, *m_spare_away;
 	QLabel *m_secret_said;
 	QLineEdit *m_secret_typed;
 	class QPushButton *m_secret_make, *m_secret_use, *m_secret_stop;

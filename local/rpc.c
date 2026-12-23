@@ -12919,6 +12919,26 @@ int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t 
 
 int fzn_rpc_spare_away(fzn_rpc_t *c) { return node_ack(c, "remove", "spare", 5); }
 
+int fzn_rpc_spare_held(fzn_rpc_t *c, uint64_t *seconds, int *rc) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, s = 0;
+	*seconds = 0;
+	*rc = fzn_rpc_node(c, "get", "spare", 5, &rest, &rest_len);
+	if (*rc != FZN_RPC_OK) return -1;
+	if (rest_len >= 4 && !memcmp(rest, "none", 4)) return 0;
+	if (rest_len < 5 || memcmp(rest, "held ", 5) != 0) {
+		*rc = unreadable(c);
+		return -1;
+	}
+	at = 5;
+	if (!node_number(rest, rest_len, &at, &s)) {
+		*rc = unreadable(c);
+		return -1;
+	}
+	*seconds = (uint64_t)s;
+	return 1;
+}
+
 int fzn_rpc_halt(fzn_rpc_t *c) { return node_ack(c, "add", "halt", 4); }
 int fzn_rpc_unhalt(fzn_rpc_t *c) { return node_ack(c, "remove", "halt", 4); }
 

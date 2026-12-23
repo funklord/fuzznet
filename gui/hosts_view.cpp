@@ -104,6 +104,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_spare_typed->setPlaceholderText(QStringLiteral("FZS1:..."));
 	m_spare_typed->setAccessibleName(tr("A spare you wrote down"));
 	m_spare_use = new QPushButton(tr("Use it"), this);
+	/* AND PUT AWAY SOONER, once the device that is not yours is out (fuzzypickles, 20261223T1358Z). */
+	m_spare_away = new QPushButton(tr("Put the spare away"), this);
+	m_spare_away->hide();
 	/* RESET, sec 1215: the button stays off until this host's name is
 	 * typed in full, so no slip of a finger reaches it. */
 	m_reset_note = fzn_plain_label(this);
@@ -202,6 +205,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	spare_use->addWidget(m_spare_typed, 1);
 	spare_use->addWidget(m_spare_use);
 	more->addLayout(spare_use);
+	more->addWidget(m_spare_away, 0, Qt::AlignLeft);
 	/* THE SECRET, sec 1938: a spare in one's head, an hour to open. */
 	auto *secret_note = fzn_plain_label(tr("A secret is a spare you keep in your head: three made-up words. Opening it takes "
 	                                       "an hour of this device's work, so whoever guesses at it guesses slowly."),
@@ -383,6 +387,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		if (use_spare(m_spare_typed->text()))
 			m_spare_typed->clear();
 	});
+	connect(m_spare_away, &QPushButton::clicked, [this]() { (void)put_spare_away(); });
 	connect(m_reset_typed, &QLineEdit::textChanged, [this](const QString &t) {
 		m_reset->setEnabled(!m_reset_phrase.isEmpty() && t == m_reset_phrase);
 	});
@@ -969,6 +974,7 @@ bool fzn_hosts_view::use_spare(const QString &text)
 		say(failed_words(m_rpc));
 		return false;
 	}
+	read_spares();
 	say(tr("The spare counts here for %n minute(s). Take out the device that is not yours any more now, or again if you "
 	       "did already.",
 	       nullptr, (int)((seconds + 59u) / 60u)));
@@ -1069,6 +1075,29 @@ void fzn_hosts_view::read_spares()
 		m_spares->setText(tr("You have %n spare(s), made %1.", nullptr, (int)count).arg(made.join(QStringLiteral(", "))));
 	}
 	m_spares->setVisible(!m_spares->text().isEmpty());
+	/* ONE IN HAND, and for how long: then it can be put away. */
+	{
+		uint64_t seconds = 0;
+		int rc = FZN_RPC_OK;
+		const int held = fzn_rpc_spare_held(&m_rpc->c, &seconds, &rc);
+
+		m_spare_away->setVisible(held > 0);
+		if (held > 0)
+			m_spare_away->setText(tr("Put the spare away (it counts for %n more minute(s))", nullptr, (int)((seconds + 59u) / 60u)));
+	}
+}
+
+bool fzn_hosts_view::spare_held() const { return !m_spare_away->isHidden(); }
+
+bool fzn_hosts_view::put_spare_away()
+{
+	if (fzn_rpc_spare_away(&m_rpc->c) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	read_spares();
+	say(tr("The spare counts here no more."));
+	return true;
 }
 
 void fzn_hosts_view::read_halt()

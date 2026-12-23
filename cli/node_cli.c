@@ -472,7 +472,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  spare-use                   (typed in, a line of input: host-gone here counts\n"
 	      "                              twice for ten minutes, which settles two devices\n"
 	      "                              that each took the other out)\n"
-	      "  spare-list                  (the spares there are, and since when)\n",
+	      "  spare-list                  (the spares there are, and since when)\n"
+	      "  spare-state                 (whether one typed in counts here still, and how long)\n"
+	      "  spare-away                  (the one typed in counts no more: once the device\n"
+	      "                              that is not yours is out)\n",
 	      out);
 	fputs("  client-add --code PREKEY --file LIST\n"
 	      "                              (an app that uses this host and holds nothing: let\n"
@@ -6319,6 +6322,24 @@ static int do_spare_use(void) {
 	return 0;
 }
 
+/* THE SPARE IN HAND PUT AWAY, or how long it counts still (fuzzypickles, 20261223T1358Z). */
+static int do_spare_away(void) {
+	const int rc = fzn_rpc_spare_away(&g_call);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("the spare counts here no more\n");
+	return 0;
+}
+
+static int do_spare_state(void) {
+	uint64_t seconds = 0;
+	int rc = FZN_RPC_OK;
+	const int held = fzn_rpc_spare_held(&g_call, &seconds, &rc);
+	if (held < 0) return call_failed(rc);
+	if (held) printf("a spare is in hand here for %llu s more\n", (unsigned long long)seconds);
+	else printf("no spare is in hand here\n");
+	return 0;
+}
+
 /* THE SECRET, sec 1938. */
 static int do_secret_make(void) {
 	char words[FZN_RPC_SECRET_WORDS];
@@ -7565,6 +7586,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "client-list") == 0) return do_client_list();
 	if (strcmp(cmd, "client-remove") == 0) return do_client_remove(o);
 	if (strcmp(cmd, "spare-use") == 0) return do_spare_use();
+	if (strcmp(cmd, "spare-away") == 0) return do_spare_away();
+	if (strcmp(cmd, "spare-state") == 0) return do_spare_state();
 	if (strcmp(cmd, "host-lost-list") == 0) return do_host_lost_list();
 	if (strcmp(cmd, "host-unrevoke") == 0) return do_host_revoke(o, 1);
 	if (strcmp(cmd, "host-join") == 0) return do_host_join(o);
