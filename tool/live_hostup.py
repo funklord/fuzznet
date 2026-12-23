@@ -231,6 +231,8 @@ def main(argv):
 					continue
 			if packet != b"\xff" * 6 + MAC * 16:
 				raise failed("b: no magic packet for R's MAC in 30 s: %r" % packet[:24])
+			# BY THE MACHINE'S CLAIM, sec 1947: one program of a machine sends them.
+			started["a"].wait_for(re.compile(r"this program wakes the estate's machines"), "A waking by the machine's claim", 10.0)
 			print("livecheck: b: A woke R, silent while held, in %.1f s"
 			      % (time.monotonic() - began))
 			r_key = rows[4].split(",")[0]

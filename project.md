@@ -95912,3 +95912,24 @@ showed a machine's idle time and could set nothing of it.
 
 **Tests:** `estate_tree_test` (the built-in two and a program's in order; read from the
 machine's peer, unescaped; set on it; taken away). Sabotage: one entry.
+
+## 1947. One program of a machine wakes the others, 2026-12-23 {#wake-once}
+
+Status:  settled 2026-12-23
+Decides: wake-once
+
+The holder's rule of sec 1943, as dirigent task 43's audit found it: every member wakes a held,
+silent machine (sec 1815), so that the one beside it does -- and every program of a machine was
+a member, so netcfgd's, diskcfgd's and a user's apps each sent the same magic packet, and each
+set a switch's object `on`, once a minute, signed by different hosts.
+
+- **One program of a machine wakes**, the one holding its claim `wake`; the claims of sec 1943
+  are now one helper, `machine_claimed`, by name: `/run/fuzznet/NAME.claim` for root,
+  `$XDG_RUNTIME_DIR/fuzznet/NAME.claim` or the store's otherwise. Every machine of the estate
+  still wakes the others, as before; only the copies within one machine go.
+- **The alarms of waking** (sec 1815's needed machine nothing here can wake) are that
+  program's too.
+- *Measured only in part:* `live_hostup` b sees A wake R by the claim; two programs of one
+  machine waking at once is not yet run by a test.
+
+**Tests:** `tool/live_hostup.py` b. Sabotage: one entry (caught by b's line).

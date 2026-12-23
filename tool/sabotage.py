@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"wake-undelegated",
+		"node/daemon.c",
+		"\tif (!wake_delegated())\n\t\treturn;\n",
+		"",
+		"every program of a machine sends each wake, not the one holding its claim; live_hostup b -- sec 1947",
+	),
+	(
 		"machine-setting-on-no-peer",
 		"gui/estate_tree.cpp",
 		"\t\t\tout.append(r.peer);\n",

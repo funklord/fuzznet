@@ -8957,6 +8957,8 @@ static struct hostup_woken *woken_of(const uint8_t id[FZN_NODE_HOSTUP_ID_LEN])
 
 /* EVERY HELD TARGET SILENT TOO LONG is sent a wake by this host, as its own
  * `host/wake` says: every member does the same, so one on its segment wakes it. */
+static int wake_delegated(void);
+
 static void hostup_wake(uint64_t now)
 {
 	static struct key_room room;
@@ -8980,6 +8982,9 @@ static void hostup_wake(uint64_t now)
 			held_add(&held, hosts[i], FZN_NODE_HOSTUP_ON_LIST, sizeof(FZN_NODE_HOSTUP_ON_LIST) - 1u);
 	}
 	if (!held.n)
+		return;
+	/* ONE PROGRAM OF THIS MACHINE SENDS THEM (sec 1947), not each. */
+	if (!wake_delegated())
 		return;
 	for (i = 0; i < held.n; i++) {
 		struct hostup_woken *w;
@@ -9138,74 +9143,112 @@ static void hostup_stopped_save(uint64_t now, uint64_t next)
  * off: a local daemon that answers in a millisecond. */
 #define LOGIN1_WAIT_MS 2000
 
-/* ONE PROGRAM OF A MACHINE SWITCHES IT OFF (sec 1943): the one holding a claim of the machine's,
- * `/run/fuzznet/switch-off.claim` for a daemon run as root; one that is not, which only a
- * command of its own can switch anything off, holds `$XDG_RUNTIME_DIR/fuzznet/`'s, or its store's. It is taken
- * by the first that finds the machine due and kept for that program's life: the kernel lets it
- * go only when it ends, so two never decide at once, and another takes it over once it has.
- * Each counts the holds on every peer of the machine, so whichever holds it decides as any
- * would. 1 where this program is the one; one that cannot arbitrate at all goes on alone,
- * said. */
-static int switch_off_delegated(void)
-{
-#ifndef FZN_CLAIM_FILE_ON
-	/* A BUILD WITHOUT THE CLAIM FILE has nothing to agree by: it acts alone, said once. */
-	static int told;
+/* A CLAIM OF THE MACHINE'S, NAMED (sec 1943, 1947): `/run/fuzznet/NAME.claim` for a daemon run as
+ * root, `$XDG_RUNTIME_DIR/fuzznet/NAME.claim` or its store's for one that is not -- so one between
+ * root's daemons, and one between one user's apps. Taken by the first that asks, and kept for that
+ * program's life: the kernel lets it go only when the program ends, so two never act at once, and
+ * another takes it over then. 1 this program's (`*fresh` 1 the first time), 0 another's, -1 not to
+ * be told: the caller goes on alone, said, as a build without the claim file does. */
+struct machine_claim {
+#ifdef FZN_CLAIM_FILE_ON
+	fzn_claim_file_t file;
+	fzn_claim_ops_t ops;
+	fzn_claim_t claim;
+#endif
+	int opened, held, failed;
+};
 
-	if (!told)
-		say(FZN_ENTRY_NOTE, "node/hostup", "built without a claim file: this program switches this machine off with "
-		    "nobody to agree with, by %s", switch_off_from);
-	told = 1;
-	return 1;
-#else
-	static fzn_claim_file_t file;
-	static fzn_claim_ops_t ops;
-	static fzn_claim_t claim;
-	static int opened, held, told;
+static int machine_claimed(struct machine_claim *mc, const char *name, int *fresh)
+{
+#ifdef FZN_CLAIM_FILE_ON
 	char path[4200];
 	fzn_claim_err_t err;
 
-	if (held)
+	*fresh = 0;
+	if (mc->held)
 		return 1;
-	if (!opened) {
+	if (mc->failed)
+		return -1;
+	if (!mc->opened) {
+		path[0] = '\0';
 		if (geteuid() == 0) {
 			(void)mkdir("/run/fuzznet", 0755);
-			(void)snprintf(path, sizeof(path), "/run/fuzznet/switch-off.claim");
+			(void)snprintf(path, sizeof(path), "/run/fuzznet/%s.claim", name);
 		} else if (getenv("XDG_RUNTIME_DIR") && *getenv("XDG_RUNTIME_DIR")
 		           && (size_t)snprintf(path, sizeof(path), "%s/fuzznet", getenv("XDG_RUNTIME_DIR")) < sizeof(path)) {
 			(void)mkdir(path, 0700);
-			(void)strncat(path, "/switch-off.claim", sizeof(path) - strlen(path) - 1u);
-		} else if (!switch_off_dir || (size_t)snprintf(path, sizeof(path), "%s/switch-off.claim", switch_off_dir) >= sizeof(path)) {
-			path[0] = '\0';
+			(void)snprintf(path + strlen(path), sizeof(path) - strlen(path), "/%s.claim", name);
+		} else if (switch_off_dir) {
+			(void)snprintf(path, sizeof(path), "%s/%s.claim", switch_off_dir, name);
 		}
-		if (!path[0] || fzn_claim_file_open(&file, path, &ops) != FZN_CLAIM_OK || fzn_claim_init(&claim, &ops) != FZN_CLAIM_OK) {
-			if (told != 3)
-				say(FZN_ENTRY_WARNING, "node/hostup", "the machine's switch-off claim at %s would not open: this program "
-				    "switches it off with nobody to agree with", path[0] ? path : "(no store)");
-			told = 3;
-			return 1;
+		if (!path[0] || fzn_claim_file_open(&mc->file, path, &mc->ops) != FZN_CLAIM_OK
+		    || fzn_claim_init(&mc->claim, &mc->ops) != FZN_CLAIM_OK) {
+			say(FZN_ENTRY_WARNING, "node", "the machine's claim %s would not open at %s: this program goes on alone", name,
+			    path[0] ? path : "(no store)");
+			mc->failed = 1;
+			return -1;
 		}
-		opened = 1;
+		mc->opened = 1;
 	}
-	err = fzn_claim_take(&claim);
+	err = fzn_claim_take(&mc->claim);
 	if (err == FZN_CLAIM_OK) {
-		held = 1;
-		say(FZN_ENTRY_NOTE, "node/hostup", "this program switches this machine off for every program of it, by %s",
-		    switch_off_from);
+		mc->held = *fresh = 1;
 		return 1;
 	}
-	if (err == FZN_CLAIM_ERR_HELD) {
-		if (told != 1)
-			say(FZN_ENTRY_NOTE, "node/hostup", "another program of this machine switches it off: not this one");
-		told = 1;
+	if (err == FZN_CLAIM_ERR_HELD)
 		return 0;
-	}
-	if (told != 2)
-		say(FZN_ENTRY_WARNING, "node/hostup", "whether another program of this machine switches it off cannot be "
-		    "told: this one does");
-	told = 2;
-	return 1;
+	say(FZN_ENTRY_WARNING, "node", "whether another program of this machine holds its claim %s cannot be told: this one "
+	    "goes on alone", name);
+	mc->failed = 1;
+	return -1;
+#else
+	(void)mc;
+	(void)name;
+	*fresh = 0;
+	return -1;
 #endif
+}
+
+/* ONE PROGRAM OF A MACHINE SWITCHES IT OFF (sec 1943), by the claim `switch-off`. Each counts the
+ * holds on every peer of the machine, so whichever holds it decides as any would. 1 where this
+ * program is the one. */
+static int switch_off_delegated(void)
+{
+	static struct machine_claim mc;
+	static int told;
+	int fresh = 0;
+	const int got = machine_claimed(&mc, "switch-off", &fresh);
+
+	if (got > 0 && fresh)
+		say(FZN_ENTRY_NOTE, "node/hostup", "this program switches this machine off for every program of it, by %s",
+		    switch_off_from);
+	if (got == 0 && !told)
+		say(FZN_ENTRY_NOTE, "node/hostup", "another program of this machine switches it off: not this one");
+	if (got < 0 && !told)
+		say(FZN_ENTRY_NOTE, "node/hostup", "this program switches this machine off with nobody to agree with, by %s",
+		    switch_off_from);
+	if (got <= 0)
+		told = 1;
+	return got != 0;
+}
+
+/* ONE PROGRAM OF A MACHINE WAKES OTHERS (sec 1947), by the claim `wake`: every member wakes a
+ * held, silent machine (sec 1815), so the one beside it does, and a machine's several programs
+ * each sent the same packet, and each set a switch's object `on`, once a minute. */
+static int wake_delegated(void)
+{
+	static struct machine_claim mc;
+	static int told;
+	int fresh = 0;
+	const int got = machine_claimed(&mc, "wake", &fresh);
+
+	if (got > 0 && fresh)
+		say(FZN_ENTRY_NOTE, "node/hostup", "this program wakes the estate's machines for every program of this one");
+	if (got == 0 && !told)
+		say(FZN_ENTRY_NOTE, "node/hostup", "another program of this machine wakes the estate's machines: not this one");
+	if (got == 0)
+		told = 1;
+	return got != 0;
 }
 
 /* THIS HOST, IDLE PAST `host/idle-off` with no hold standing or about to, runs
