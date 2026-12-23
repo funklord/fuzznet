@@ -199,8 +199,16 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	QList<QAction *> theirs;
 	if (m_can_ask && !m_actions.isEmpty())
 		menu.addSeparator();
-	for (const auto &a : m_actions)
-		theirs.append(menu.addAction(a.first));
+	for (int i = 0; i < m_actions.size(); i++) {
+		QAction *a = menu.addAction(m_actions[i].first);
+
+		/* GREYED WHERE ITS PROGRAM DOES NOT RUN, said in its words to a reader. */
+		if (!runs_here(m_action_where.value(i))) {
+			a->setEnabled(false);
+			a->setToolTip(tr("%1 does not run on this machine").arg(m_action_where.value(i)));
+		}
+		theirs.append(a);
+	}
 	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
 	for (const auto &t : set_to)
 		if (picked && picked == t.first) {
@@ -391,6 +399,35 @@ void fzn_estate_tree::on_chosen(std::function<void(const QString &, const QStrin
 void fzn_estate_tree::add_action(const QString &text, std::function<void(const QString &, const QString &)> act)
 {
 	m_actions.append(qMakePair(text, std::move(act)));
+	m_action_where.append(QString());
+}
+
+void fzn_estate_tree::add_action_where(const QString &program, const QString &text,
+                                       std::function<void(const QString &, const QString &)> act)
+{
+	m_actions.append(qMakePair(text, std::move(act)));
+	m_action_where.append(program);
+}
+
+/* WHETHER `program` RUNS ON THE MACHINE CHOSEN: one of its peers says so in host/program. */
+bool fzn_estate_tree::runs_here(const QString &program) const
+{
+	if (program.isEmpty())
+		return true;
+	for (const fzn_estate_row &r : m_rows)
+		if ((m_chosen_peer.isEmpty() ? (!m_chosen_machine.isEmpty() && machine_key(r) == m_chosen_machine)
+		                             : r.peer == m_chosen_peer)
+		    && r.program == program)
+			return true;
+	return false;
+}
+
+bool fzn_estate_tree::action_enabled(const QString &text) const
+{
+	for (int i = 0; i < m_actions.size(); i++)
+		if (m_actions[i].first == text)
+			return runs_here(m_action_where.value(i));
+	return actions().contains(text);
 }
 
 QString fzn_estate_tree::machine_key(const fzn_estate_row &r) const

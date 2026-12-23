@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"action-offered-anywhere",
+		"gui/estate_tree.cpp",
+		"\t\t    && r.program == program)\n",
+		"\t\t    )\n",
+		"a program's action is offered on a machine it does not run on -- sec 1946",
+	),
+	(
 		"spare-held-unsaid",
 		"node/daemon.c",
 		"\t\tif (spare_until && spare_until > now)\n",

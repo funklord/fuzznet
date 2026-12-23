@@ -113,6 +113,12 @@ public:
 	 * machine row itself), both empty for "All machines". */
 	void on_chosen(std::function<void(const QString &machine, const QString &peer)> chosen);
 	void add_action(const QString &text, std::function<void(const QString &machine, const QString &peer)> act);
+	/* AN ACTION ONLY WHERE `program` RUNS on the machine chosen (diskcfgd, 20261223T1345Z): offered
+	 * greyed on another, as "Read its disks now" is nothing on a machine without diskcfgd. And
+	 * whether one of the menu's actions, by its words, is offered for the machine chosen. */
+	void add_action_where(const QString &program, const QString &text,
+	                      std::function<void(const QString &machine, const QString &peer)> act);
+	bool action_enabled(const QString &text) const;
 	/* AND SETTINGS of its own beside the built-in ones, sec 1946, under the menu's Settings. */
 	void add_setting(const fzn_estate_setting &setting);
 	/* EACH SETTING'S LABEL, built in and the program's, in order. */
@@ -179,6 +185,8 @@ private:
 	std::function<void(const QString &, const QString &)> m_on_chosen;
 	QList<QPair<QString, std::function<void(const QString &, const QString &)>>> m_actions;
 	QList<fzn_estate_setting> m_settings;
+	QStringList m_action_where; /* beside m_actions: the program each needs, empty for any */
+	bool runs_here(const QString &program) const;
 	class QLineEdit *m_edit;
 	QString m_edit_key;
 	QStringList chosen_peers() const;

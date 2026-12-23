@@ -95914,6 +95914,8 @@ showed a machine's idle time and could set nothing of it.
   them or taken away (`set_setting`), and said in the status line.
 - **The way off is not shown**: it is the machine's own deployment (sec 1943), which no other
   host reads.
+- **An action only where its program runs** (diskcfgd, 20261223T1345Z): `add_action_where(PROGRAM,
+  ...)` is offered greyed, and said why, on a machine none of whose peers runs PROGRAM.
 - netcfgd and diskcfgd are asked to move their machine lists onto it and to say, in its generic
   form, what it lacks for them.
 

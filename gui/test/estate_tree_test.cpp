@@ -196,6 +196,13 @@ int main(int argc, char **argv)
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
 
+	/* AN ACTION WHERE ITS PROGRAM RUNS (diskcfgd, 20261223T1345Z): snurra runs on the desk, not the backup. */
+	v.add_action_where(QStringLiteral("snurra"), QStringLiteral("Play here"), [](const QString &, const QString &) {});
+	CHECK(!v.action_enabled(QStringLiteral("Play here")), "an action was offered on a machine its program does not run on");
+	v.choose(DESK_M);
+	CHECK(v.action_enabled(QStringLiteral("Play here")), "an action was not offered on a machine its program runs on");
+	v.choose(BACKUP_M);
+
 	/* ITS SETTINGS, sec 1946: the built-in two and a program's, read from its peer and written to it. */
 	v.add_setting({ QStringLiteral("raid/scrub"), QStringLiteral("Scrubs its arrays"), { QString(), QStringLiteral("weekly") },
 	                { QStringLiteral("never"), QStringLiteral("weekly") } });
@@ -369,7 +376,7 @@ int main(int argc, char **argv)
 		fzn_estate_tree fed(nullptr, nullptr);
 
 		fed.add_action("Check the array", [](const QString &, const QString &) {});
-		CHECK(v.actions().size() == 5 && fed.actions() == QStringList(QStringLiteral("Check the array")),
+		CHECK(v.actions().size() == 6 && fed.actions() == QStringList(QStringLiteral("Check the array")),
 		      "a tree with no ask offered keeping up or letting go");
 	}
 
