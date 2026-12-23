@@ -30796,6 +30796,140 @@ static int local_file_acts(int fd, const uint8_t *msg, size_t len)
 	return verb_status(fd, reply, n);
 }
 
+/* A FILES VERB RUN AS THE SOCKET RUNS ITS LINE, sec 1963: its checks,
+ * its record and its answer the verb's. 0 where no verb took it. */
+static size_t files_verb(fzn_origin_t origin, fzn_verb_t verb, const char *arg, size_t arg_len, char *reply,
+                         size_t cap)
+{
+	fzn_request_t req;
+
+	memset(&req, 0, sizeof(req));
+	req.parsed = verb;
+	req.arg = (const uint8_t *)arg;
+	req.arg_len = arg_len;
+	return local_handle(running_admin, FZN_AUTHZ_GRANTED_BY_CHAIN, origin, NULL, &req, reply, cap);
+}
+
+/* A PUT STOPPED, A WORD ON A FILE, A COPY KEPT, THE DUPLICATES' FIGURES AND
+ * A FETCH FROM AN OFFSET, sec 1963: each its verb, as the socket runs it,
+ * so text and binary cannot do two things; the figures a row, then ok. */
+static int local_files_verbs(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char reply[FZN_REPLY_MAX + 1u], arg[64u + 2u * FZN_PUBKEY_LEN + 3u * 2048u + 8u];
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	situ_msg_t m;
+	situ_view_t v, b;
+	size_t n = 0, e = 0;
+	unsigned op;
+
+	if (!running_admin)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node runs no verbs"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_files_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+	op = fzn_files_local_message_op_get(v);
+	switch (op) {
+	case FZN_FILES_LOCAL_OP_PUT_CANCEL:
+		if (fzn_files_local_message_body_put_cancel_view(v, &b) != SITU_OK)
+			break;
+		if (fzn_files_local_put_cancel_now_get(b))
+			n = files_verb(origin, FZN_VERB_REMOVE, "put now", 7u, reply, sizeof(reply) - 1u);
+		else {
+			const uint64_t id = fzn_files_local_put_cancel_id_get(b);
+			const int k = id ? snprintf(arg, sizeof(arg), "put %llu", (unsigned long long)id)
+			                 : snprintf(arg, sizeof(arg), "put");
+
+			n = files_verb(origin, FZN_VERB_REMOVE, arg, (size_t)k, reply, sizeof(reply) - 1u);
+		}
+		break;
+	case FZN_FILES_LOCAL_OP_WORD: {
+		const uint8_t *name;
+		size_t name_len;
+		int set;
+
+		if (fzn_files_local_message_body_word_view(v, &b) != SITU_OK)
+			break;
+		name = fzn_files_local_word_name_ptr(b);
+		name_len = fzn_files_local_word_name_len_get(b);
+		set = fzn_files_local_word_set_get(b) != 0u;
+		if (memchr(name, ' ', name_len) || memchr(name, '\n', name_len) || memchr(name, '\r', name_len))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a name holding a space or a line break"), 0;
+		if (set != (fzn_files_local_word_value_len_get(b) > 0u))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a word set needs a value, one taken off none"), 0;
+		hex_of(fzn_files_local_word_root_ptr(b), FZN_PUBKEY_LEN, hex);
+		n = (size_t)snprintf(arg, sizeof(arg), "tag %s %.*s", hex, (int)name_len, (const char *)name);
+		if (set) {
+			arg[n++] = ' ';
+			(void)fzn_escape(fzn_files_local_word_value_ptr(b), fzn_files_local_word_value_len_get(b), arg + n,
+			                 sizeof(arg) - n - 1u, &e);
+			n += e;
+		}
+		n = files_verb(origin, set ? FZN_VERB_SET : FZN_VERB_REMOVE, arg, n, reply, sizeof(reply) - 1u);
+		break;
+	}
+	case FZN_FILES_LOCAL_OP_KEEP: {
+		unsigned kept;
+
+		if (fzn_files_local_message_body_keep_view(v, &b) != SITU_OK)
+			break;
+		kept = fzn_files_local_keep_kept_get(b);
+		hex_of(fzn_files_local_keep_root_ptr(b), FZN_PUBKEY_LEN, hex);
+		n = kept ? (size_t)snprintf(arg, sizeof(arg), "duplicates kept %s %s", hex, kept == 2u ? "only" : "this")
+		         : (size_t)snprintf(arg, sizeof(arg), "duplicates kept %s", hex);
+		n = files_verb(origin, kept ? FZN_VERB_SET : FZN_VERB_REMOVE, arg, n, reply, sizeof(reply) - 1u);
+		break;
+	}
+	case FZN_FILES_LOCAL_OP_DUPLICATES: {
+		unsigned long long f[6];
+		uint8_t row[48], out[56];
+		uint32_t row_len = 0, out_len = 0;
+
+		n = files_verb(origin, FZN_VERB_GET, "duplicates", 10u, reply, sizeof(reply) - 1u);
+		reply[n] = '\0';
+		if (n < 3u || memcmp(reply, "ok ", 3u) != 0
+		    || sscanf(reply + 3, "%llu %llu %llu %llu %llu %llu", &f[0], &f[1], &f[2], &f[3], &f[4], &f[5]) != 6)
+			break;
+		if (fzn_files_local_duplicates_row_build(row, sizeof(row), f[0], f[1], f[2], f[3], f[4], f[5], &row_len)
+		            != SITU_OK
+		    || fzn_files_local_message_build_duplicates_row(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row, row_len,
+		                                                    &out_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the figures would not write"), 0;
+		if (!local_put(&fd, out, out_len))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_FILES_LOCAL_OP_FETCH_AT: {
+		const char *ref;
+		size_t ref_len;
+
+		if (fzn_files_local_message_body_fetch_at_view(v, &b) != SITU_OK)
+			break;
+		hex_of(fzn_files_local_fetch_at_root_ptr(b), FZN_PUBKEY_LEN, hex);
+		n = (size_t)snprintf(arg, sizeof(arg), "reference %s", hex);
+		n = files_verb(origin, FZN_VERB_GET, arg, n, reply, sizeof(reply) - 1u);
+		reply[n] = '\0';
+		/* `ok REF`, the reference the fetch takes; else the refusal. */
+		if (n < 3u || memcmp(reply, "ok ", 3u) != 0)
+			break;
+		ref = reply + 3;
+		ref_len = strcspn(ref, " \r\n");
+		if (ref_len != 2u * FZN_NODE_FILE_REF_LEN)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the file's reference did not read"), 0;
+		n = (size_t)snprintf(arg, sizeof(arg), "file %.*s at %llu", (int)ref_len, ref,
+		                     (unsigned long long)fzn_files_local_fetch_at_offset_get(b));
+		n = files_verb(origin, FZN_VERB_FETCH, arg, n, reply, sizeof(reply) - 1u);
+		break;
+	}
+	default:
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+	}
+	if (!n)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "no verb took it"), 0;
+	return verb_status(fd, reply, n);
+}
+
 /* `catalog_add` of FZN_CMD_FILES, sec 1309: `add catalog ROOT NAME VALUE`,
  * the value escaped as the verb reads it, run as the socket runs a line --
  * its checks, its record and its publishing the verb's. */
@@ -30953,6 +31087,9 @@ static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return local_binary_status(fd, FZN_STATUS_DENIED, "the library is this node's own user's"), 0;
+	/* A PUT STOPPED, A WORD, A COPY KEPT, THE DUPLICATES, A FETCH, sec 1963. */
+	if (len >= 2u && msg[1] >= FZN_FILES_LOCAL_OP_PUT_CANCEL && msg[1] <= FZN_FILES_LOCAL_OP_FETCH_AT)
+		return local_files_verbs(fd, origin, msg, len);
 	/* A FILE DESCRIBED, sec 1309: the catalogue's verb, as the socket runs it. */
 	if (len >= 2u && msg[1] == FZN_FILES_LOCAL_OP_CATALOG_ADD)
 		return local_catalog_add(fd, origin, msg, len);
@@ -32858,7 +32995,11 @@ static const char *binary_write_subject(const uint8_t *msg, size_t len)
 #ifdef FZND_LIBRARY
 	case FZN_CMD_FILES:
 		/* A FILE LET GO OR SHARED, as its verb's subject (sec 1303). */
-		return msg[1] == FZN_FILES_LOCAL_OP_REMOVE || msg[1] == FZN_FILES_LOCAL_OP_SHARE ? "file" : NULL;
+		return msg[1] == FZN_FILES_LOCAL_OP_REMOVE || msg[1] == FZN_FILES_LOCAL_OP_SHARE ? "file"
+		       : msg[1] == FZN_FILES_LOCAL_OP_WORD ? "tag"
+		       : msg[1] == FZN_FILES_LOCAL_OP_KEEP ? "duplicates"
+		       : msg[1] == FZN_FILES_LOCAL_OP_PUT_CANCEL ? "put"
+		                                                 : NULL;
 #endif
 	case FZN_CMD_GROUPS:
 		/* AS ITS VERB'S SUBJECT: `group`, `member` or `admin` (sec 1222). */

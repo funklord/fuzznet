@@ -3201,6 +3201,64 @@ static void test_file_status_in_binary(void)
 	}
 }
 
+/* THE LIBRARY'S SMALL WRITES IN BINARY, sec 1963: a put stopped, a word, a
+ * copy kept and a fetch from an offset asked in their bytes, the
+ * duplicates' figures read from their row, and a node reading no binary
+ * asked the verbs. */
+static void test_files_verbs_in_binary(void)
+{
+	static struct bscript ok, said, refused, old;
+	fzn_rpc_duplicates_said_t d;
+	uint8_t root[32], row[64], m[80];
+	uint32_t row_len = 0, n = 0;
+
+	memset(root, 0x6d, sizeof(root));
+	status_onto(&ok, 0, FZN_STATUS_OK, NULL);
+	status_onto(&ok, 1, FZN_STATUS_OK, NULL);
+	status_onto(&ok, 2, FZN_STATUS_OK, NULL);
+	status_onto(&ok, 3, FZN_STATUS_OK, NULL);
+	bon(&c, &ok);
+	CHECK(fzn_rpc_blob_add_cancel_now(&c) == FZN_RPC_OK && ok.asked_len[0] == 11u && ok.asked[0][0] == 0x01
+	              && ok.asked[0][1] == 0x95 && ok.asked[0][10] == 1u,
+	      "a put stopped now was not asked in binary");
+	CHECK(fzn_rpc_library_tag(&c, root, "title", "Hi", 2u) == FZN_RPC_OK && ok.asked[1][1] == 0x96
+	              && ok.asked[1][34] == 1u && ok.asked[1][35] == 5u && ok.asked[1][41] == 0u && ok.asked[1][42] == 2u
+	              && ok.asked[1][43] == 'H',
+	      "a word was not asked in binary, its name and value as given");
+	CHECK(fzn_rpc_library_duplicate_keep(&c, root, 2) == FZN_RPC_OK && ok.asked[2][1] == 0x97
+	              && ok.asked[2][34] == 2u,
+	      "a copy kept only was not asked in binary");
+	CHECK(fzn_rpc_blob_fetch_at(&c, root, 65536u) == FZN_RPC_OK && ok.asked[3][1] == 0x9a
+	              && ok.asked[3][39] == 1u && ok.asked[3][41] == 0u,
+	      "a fetch from an offset was not asked in binary");
+	if (fzn_files_local_duplicates_row_build(row, sizeof(row), 5u, 4u, 0u, 2u, 3u, 9000u, &row_len) == SITU_OK
+	    && fzn_files_local_message_build_duplicates_row(m, sizeof(m), (uint8_t)FZN_CMD_FILES, row, row_len, &n)
+	               == SITU_OK)
+		framed(&said, 0, m, n);
+	status_onto(&said, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &said);
+	CHECK(fzn_rpc_library_duplicates_said(&c, &d) == FZN_RPC_OK && d.media == 5u && d.printed == 4u
+	              && d.groups == 2u && d.copies == 3u && d.bytes == 9000u && said.asked_len[0] == 2u,
+	      "the duplicates' figures were not read from their row");
+	status_onto(&refused, 0, FZN_STATUS_ERROR, "no such group");
+	bon(&c, &refused);
+	CHECK(fzn_rpc_library_duplicate_keep(&c, root, 1) == FZN_RPC_ERR_STORAGE_IO && strstr(c.error, "no such group"),
+	      "a copy kept refused was not said in the node's words");
+	{
+		struct script s = { { "ok 1 2 3 4 5 6", "ok" }, 0, 2, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a files request");
+		status_onto(&old, 1, FZN_STATUS_MALFORMED, "not a files request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_library_duplicates_said(&c, &d) == FZN_RPC_OK && d.media == 1u && d.bytes == 6u
+		              && strcmp(s.asked[0], "get duplicates") == 0 && fzn_rpc_blob_add_cancel(&c, 7u) == FZN_RPC_OK
+		              && strcmp(s.asked[1], "remove put 7") == 0,
+		      "a node reading no library writes in binary was not asked the verbs");
+	}
+}
+
 /* THE CALENDAR AND ITS KIN IN BINARY, sec 1963: each request's bytes, its
  * rows read, a cut answer refused, and a node reading no binary asked the
  * verb. */
@@ -4455,6 +4513,7 @@ int main(void)
 	test_file_status_in_binary();
 	test_note_writes_in_binary();
 	test_calendar_in_binary();
+	test_files_verbs_in_binary();
 	test_notes_in_binary();
 	test_group_notebook_in_binary();
 	test_notes_stamp_in_binary();

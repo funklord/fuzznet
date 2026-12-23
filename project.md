@@ -96194,3 +96194,35 @@ answer refused, a refusal in the node's words, the verbs asked of a node reading
 `notes_test` (the agenda and tasks in binary against the text fixtures, a task undone and a skip
 refused in binary, the meta raw, a folder written out and its numbers); the vectors. Sabotage:
 eight entries; three agenda entries repointed at the gathering.
+
+### The library's small writes, 2026-12-23
+
+Sec 1101's step 2 for five of the library's calls, in the same way. Six operations join FZN_CMD_FILES
+(`node/files_local.situ`, 149 to 154), each answered by its verb run as the socket runs a line
+(`local_files_verbs` in `node/daemon.c`, through `local_handle` as `catalog_add` is, sec 1309):
+
+- **`put_cancel`** (149): `remove put [ID]`, or `remove put now`.
+- **`word`** (150): `set tag ROOT NAME VALUE` or `remove tag ROOT NAME`, the value raw and escaped
+  for the verb here; a name with a space refused before it.
+- **`keep`** (151): `set duplicates kept ROOT this|only`, or the word taken back.
+- **`duplicates`** (152): `get duplicates`' six figures as a `duplicates_row`, then ok.
+- **`fetch_at`** (154): `get reference ROOT`, then `fetch file REF at OFFSET`.
+
+The writes are published as their verbs' subjects (`put`, `tag`, `duplicates`, sec 1221); a fetch,
+which changes nothing a window shows, is not. The client asks each in binary and asks the verb of a
+node of before: `fzn_rpc_blob_add_cancel`, `fzn_rpc_blob_add_cancel_now`, `fzn_rpc_library_tag`
+(a value past 2048 bytes goes as the verb), `fzn_rpc_library_duplicate_keep`,
+`fzn_rpc_library_duplicates_said`, `fzn_rpc_blob_fetch_at`. A node of before that keeps no
+catalogue answers these UNSUPPORTED rather than malformed, so its client is refused where the verb
+would have answered; a node of now routes them before the catalogue's checks.
+
+**Left in text:** `fzn_rpc_file_shared_with`, `fzn_rpc_library_holders`,
+`fzn_rpc_library_duplicates` and `fzn_rpc_library_duplicate_copies`, paged lists whose rows want a
+gathering split from the verb; and `fzn_rpc_jobs`, a remote procedure (`rrpc`), whose category is
+not FZN_CMD_FILES.
+
+**Tests:** `rpc_test` (each request's bytes, the figures read, a refusal in the node's words, the
+verbs asked of a node reading no binary); `live_duplicates` 0 (the figures in binary, none) and f2
+(a copy's word kept and taken back in binary, the group turning each time, a file in no group
+refused); `live_catalog` w (a title said in binary taken up at both hosts, a kind refused); the
+vectors. Sabotage: six entries, three caught by the live scripts alone.

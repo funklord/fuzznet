@@ -396,6 +396,19 @@ def main(argv):
 				until(lambda: titled("b", "Fixed at A"), "w-a")
 				expect(socks["b"], "b", "set tag %s title Fixed%%20at%%20B" % clip_root, "ok")
 				until(lambda: titled("a", "Fixed at B") and titled("b", "Fixed at B"), "w-b")
+
+				# THE WORD IN BINARY, sec 1963: as `set tag`, taken up at both;
+				# a word on what a person may not say refused in the verb's.
+				def word(name, value):
+					return bytes([0x01, 0x96]) + bytes.fromhex(clip_root) + bytes([1, len(name)]) + name \
+					       + len(value).to_bytes(2, "big") + value
+				got = binary(socks["a"], word(b"title", b"Said in binary"))
+				if got != [bytes([0x13, 0, 0])]:
+					raise failed("w: a title said in binary answered %r" % got)
+				until(lambda: titled("a", "Said in binary") and titled("b", "Said in binary"), "w-binary")
+				got = binary(socks["a"], word(b"kind", b"video/mp4"))
+				if len(got) != 1 or got[0][:1] != bytes([0x13]) or got[0][1] == 0:
+					raise failed("w: a kind said in binary answered %r" % got)
 				expect(socks["a"], "a", "remove tag %s title" % clip_root, "ok")
 				until(lambda: titled("a", "Original") and titled("b", "Original"), "w-back")
 				for line in ("set tag %s kind video/mp4" % clip_root, "set tag %s title" % clip_root,

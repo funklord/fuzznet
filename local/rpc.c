@@ -5558,7 +5558,7 @@ int fzn_rpc_blob_fetch(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
 	return node_file_fetch(c, root, NULL, 0, out);
 }
 
-int fzn_rpc_blob_fetch_at(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint64_t offset) {
+static int blob_fetch_at_text(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint64_t offset) {
 	char hex[65], arg[16 + 64 + 1];
 	fzn_hex_encode(root, 32, hex);
 	const char *rest = NULL;
@@ -5599,7 +5599,7 @@ int fzn_rpc_blob_add_poll(fzn_rpc_t *c, uint64_t id, fzn_rpc_blob_add_progress_t
 	return node_file_put_poll(c, id, out);
 }
 
-int fzn_rpc_blob_add_cancel(fzn_rpc_t *c, uint64_t id) {
+static int blob_add_cancel_text(fzn_rpc_t *c, uint64_t id) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	char arg[32];
@@ -5608,7 +5608,7 @@ int fzn_rpc_blob_add_cancel(fzn_rpc_t *c, uint64_t id) {
 	return fzn_rpc_node(c, "remove", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
-int fzn_rpc_blob_add_cancel_now(fzn_rpc_t *c) {
+static int blob_add_cancel_now_text(fzn_rpc_t *c) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	return fzn_rpc_node(c, "remove", "put now", 7, &rest, &rest_len);
@@ -6501,7 +6501,7 @@ int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t 
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_library_duplicates_said(fzn_rpc_t *c, fzn_rpc_duplicates_said_t *out) {
+static int library_duplicates_said_text(fzn_rpc_t *c, fzn_rpc_duplicates_said_t *out) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, bytes = 0;
 	if (!out) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the answer");
@@ -6570,7 +6570,7 @@ int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, s
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept) {
+static int library_duplicate_keep_text(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept) {
 	char arg[128], hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -6581,8 +6581,8 @@ int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB
 	return fzn_rpc_node(c, kept ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
-int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const char *name, const char *value,
-                        size_t value_len) {
+static int library_tag_text(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const char *name,
+                            const char *value, size_t value_len) {
 	char arg[FZN_REQUEST_MAX], esc[FZN_REQUEST_MAX], hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
 	const char *rest = NULL;
 	size_t rest_len = 0, esc_len = 0;
@@ -18192,5 +18192,159 @@ int fzn_rpc_notes_folder_write_page(fzn_rpc_t *c, const uint8_t folder[32], enum
 	*left_out = (size_t)o.left;
 	*bytes = o.bytes;
 	*next = (size_t)o.next;
+	return FZN_RPC_OK;
+}
+
+/* ---- a put stopped, a word, a copy kept, the duplicates, a fetch, in binary, sec 1963 ---- */
+
+/* A FILES REQUEST ANSWERED BY A STATUS ALONE: FZN_RPC_OK and `*text` 0
+ * when answered, `*text` 1 when the node reads none. */
+static int files_write(fzn_rpc_t *c, const uint8_t *msg, uint32_t msg_len, int *text) {
+	return write_binary(c, msg, msg_len, 0, NULL, text);
+}
+
+int fzn_rpc_blob_add_cancel(fzn_rpc_t *c, uint64_t id) {
+	uint8_t row[16], msg[24];
+	uint32_t row_len = 0, msg_len = 0;
+	int text = 0;
+	if (fzn_files_local_put_cancel_build(row, sizeof row, id, 0u, &row_len) != SITU_OK
+	    || fzn_files_local_message_build_put_cancel(msg, sizeof msg, (uint8_t)FZN_CMD_FILES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = files_write(c, msg, msg_len, &text);
+	return text ? blob_add_cancel_text(c, id) : rc;
+}
+
+int fzn_rpc_blob_add_cancel_now(fzn_rpc_t *c) {
+	uint8_t row[16], msg[24];
+	uint32_t row_len = 0, msg_len = 0;
+	int text = 0;
+	if (fzn_files_local_put_cancel_build(row, sizeof row, 0u, 1u, &row_len) != SITU_OK
+	    || fzn_files_local_message_build_put_cancel(msg, sizeof msg, (uint8_t)FZN_CMD_FILES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = files_write(c, msg, msg_len, &text);
+	return text ? blob_add_cancel_now_text(c) : rc;
+}
+
+int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const char *name, const char *value,
+                        size_t value_len) {
+	static uint8_t row[32 + 1 + 1 + 16 + 2 + 2048], msg[sizeof row + 8];
+	uint32_t row_len = 0, msg_len = 0;
+	int text = 0;
+	if (!root || !name || !name[0] || strlen(name) > 16 || (value && !value_len))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no file, no name, or an empty word");
+	/* PAST WHAT ONE MESSAGE CARRIES, the verb, whose bound is the request's. */
+	if (value_len > 2048) return library_tag_text(c, root, name, value, value_len);
+	if (fzn_files_local_word_build(row, sizeof row, root, value ? 1u : 0u, (const uint8_t *)name,
+	                               (uint32_t)strlen(name), (const uint8_t *)value, value ? (uint32_t)value_len : 0u,
+	                               &row_len) != SITU_OK
+	    || fzn_files_local_message_build_word(msg, sizeof msg, (uint8_t)FZN_CMD_FILES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = files_write(c, msg, msg_len, &text);
+	return text ? library_tag_text(c, root, name, value, value_len) : rc;
+}
+
+int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept) {
+	uint8_t row[40], msg[48];
+	uint32_t row_len = 0, msg_len = 0;
+	int text = 0;
+	if (!root || kept < 0 || kept > 2) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no copy, or no such word");
+	if (fzn_files_local_keep_build(row, sizeof row, root, (uint8_t)kept, &row_len) != SITU_OK
+	    || fzn_files_local_message_build_keep(msg, sizeof msg, (uint8_t)FZN_CMD_FILES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = files_write(c, msg, msg_len, &text);
+	return text ? library_duplicate_keep_text(c, root, kept) : rc;
+}
+
+int fzn_rpc_blob_fetch_at(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint64_t offset) {
+	uint8_t row[40], msg[48];
+	uint32_t row_len = 0, msg_len = 0;
+	int text = 0;
+	if (!root) return encode_failed(c);
+	if (fzn_files_local_fetch_at_build(row, sizeof row, root, offset, &row_len) != SITU_OK
+	    || fzn_files_local_message_build_fetch_at(msg, sizeof msg, (uint8_t)FZN_CMD_FILES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = files_write(c, msg, msg_len, &text);
+	return text ? blob_fetch_at_text(c, root, offset) : rc;
+}
+
+/* THE DUPLICATES' FIGURES: one row, then a STATUS. */
+struct said_answer {
+	fzn_rpc_duplicates_said_t *out;
+	int bad, rows, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void said_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct said_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->rows || a->status_seen || len > UINT32_MAX
+	    || fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_files_local_message_validate(v) != SITU_OK
+	    || fzn_files_local_message_op_get(v) != FZN_FILES_LOCAL_OP_DUPLICATES_ROW
+	    || fzn_files_local_message_body_duplicates_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	const uint64_t f[5] = { fzn_files_local_duplicates_row_media_get(b), fzn_files_local_duplicates_row_printed_get(b),
+		                fzn_files_local_duplicates_row_waiting_get(b), fzn_files_local_duplicates_row_groups_get(b),
+		                fzn_files_local_duplicates_row_copies_get(b) };
+	for (size_t i = 0; i < 5; i++)
+		if (f[i] > SIZE_MAX) a->bad = 1;
+	a->out->media = (size_t)f[0];
+	a->out->printed = (size_t)f[1];
+	a->out->waiting = (size_t)f[2];
+	a->out->groups = (size_t)f[3];
+	a->out->copies = (size_t)f[4];
+	a->out->bytes = fzn_files_local_duplicates_row_bytes_get(b);
+	a->rows++;
+}
+
+int fzn_rpc_library_duplicates_said(fzn_rpc_t *c, fzn_rpc_duplicates_said_t *out) {
+	static const uint8_t msg[2] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_DUPLICATES };
+	struct said_answer a;
+	int text = 0;
+	if (!out) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the answer");
+	memset(out, 0, sizeof *out);
+	memset(&a, 0, sizeof a);
+	a.out = out;
+	const int rc = fzn_rpc_binary(c, msg, sizeof msg, said_each, &a, &text);
+	if (text) {
+		memset(out, 0, sizeof *out);
+		return library_duplicates_said_text(c, out);
+	}
+	if (rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) {
+		memset(out, 0, sizeof *out);
+		return unreadable(c);
+	}
+	if (a.code != FZN_STATUS_OK) {
+		memset(out, 0, sizeof *out);
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	}
+	if (a.rows != 1) {
+		memset(out, 0, sizeof *out);
+		return unreadable(c);
+	}
 	return FZN_RPC_OK;
 }

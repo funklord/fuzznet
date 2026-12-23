@@ -34,6 +34,12 @@ enum op : u8 {
 	sound_page  = 146, // the held tunes from FROM queued so, as `add sound from N`
 	sound_done  = 147, // an answer: how far the queueing got, and how many wait to be heard
 	music_file  = 148, // one file's music row, by its root, as the music catalogue lists it (sec 1725)
+	put_cancel  = 149, // a put stopped, as `remove put [ID|now]` (sec 1963)
+	word        = 150, // a file's word set or taken off, as `set|remove tag ROOT NAME [VALUE]` (sec 1963)
+	keep        = 151, // a copy kept, as `set|remove duplicates kept ROOT [this|only]` (sec 1963)
+	duplicates  = 152, // what the duplicates come to, as `get duplicates` (sec 1963)
+	duplicates_row = 153, // an answer: them
+	fetch_at    = 154, // a file fetched from an offset, as `fetch file REF at N` (sec 1963)
 	default     = error,
 }
 
@@ -235,6 +241,53 @@ struct library_row {
 	u8   name[name_len];
 }
 
+// A PUT STOPPED, sec 1963: NOW 1 the one running, stopped where it stands,
+// as `remove put now`; else ID the put's, 0 the newest, as `remove put
+// [ID]`. A STATUS answers it.
+struct put_cancel {
+	u64  id;
+	u8   now [max = 1];
+}
+
+// A WORD ON FILE ROOT: SET 1 NAME given VALUE, raw, as `set tag ROOT NAME
+// VALUE`; SET 0 taken off, VALUE empty, as `remove tag ROOT NAME`. A
+// STATUS answers it.
+struct word {
+	u8   root[32];
+	u8   set [max = 1];
+	u8   name_len [min = 1, max = 16];
+	u8   name[name_len];
+	u16  value_len [max = 2048];
+	u8   value[value_len];
+}
+
+// THE COPY ROOT KEPT, sec 1963: KEPT 1 `this`, 2 `only`, 0 the word taken
+// back, as `set|remove duplicates kept ROOT`. A STATUS answers it.
+struct keep {
+	u8   root[32];
+	u8   kept [max = 2];
+}
+
+// WHAT THE DUPLICATES COME TO, as `get duplicates` says it: MEDIA the
+// files a print is wanted of, PRINTED those printed, WAITING the tunes
+// waiting to be heard, GROUPS the sets of copies, COPIES the copies beyond
+// the first of each, BYTES theirs. Then a STATUS ok.
+struct duplicates_row {
+	u64  media;
+	u64  printed;
+	u64  waiting;
+	u64  groups;
+	u64  copies;
+	u64  bytes;
+}
+
+// FILE ROOT fetched from byte OFFSET, its reference this host's, as `get
+// reference ROOT` and then `fetch file REF at OFFSET`. A STATUS answers it.
+struct fetch_at {
+	u8   root[32];
+	u64  offset;
+}
+
 struct message {
 	u8   cmd [must_eq = 1];
 	op   op;
@@ -261,6 +314,12 @@ struct message {
 		case op.sound_page:  tags_page   sound_page;
 		case op.sound_done:  sound_done  sound_done;
 		case op.music_file:  library_file music_file;
+		case op.put_cancel:  put_cancel  put_cancel;
+		case op.word:        word        word;
+		case op.keep:        keep        keep;
+		case op.duplicates:  nothing     duplicates;
+		case op.duplicates_row: duplicates_row duplicates_row;
+		case op.fetch_at:    fetch_at    fetch_at;
 		default: error;
 	}
 }

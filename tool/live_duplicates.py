@@ -63,6 +63,7 @@ from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noq
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 from live_sound import write_tune  # noqa: E402
+from live_rpc import binary  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 260.0
 
@@ -163,6 +164,10 @@ def main(argv):
 				got = ask(sock, line).strip()
 				if got != want:
 					raise failed("0: %s with nothing printed answered %r, not %r" % (line, got, want))
+			# AND IN BINARY, sec 1963: the six figures a row, then ok.
+			got = binary(sock, bytes([0x01, 0x98]))
+			if got != [bytes([0x01, 0x99]) + bytes(48), bytes([0x13, 0, 0])]:
+				raise failed("0: the duplicates' figures asked in binary answered %r" % got)
 			if started[0].proc.poll() is not None:
 				raise failed("0: the host ended answering for duplicates with nothing printed")
 			print("livecheck: 0: nothing printed, none found, and the host lives on")
@@ -280,6 +285,18 @@ def main(argv):
 			reply = ask(sock, "set duplicates kept %s this" % ("ab" * 32))
 			if not reply.startswith("error"):
 				raise failed("f2: a file in no group kept answered %r" % reply)
+			# THE WORD IN BINARY, sec 1963: as the verb, kept and taken back,
+			# and a file in no group refused in the verb's words.
+			for kept, first in ((1, jpg), (0, png)):
+				got = binary(sock, bytes([0x01, 0x97]) + bytes.fromhex(jpg) + bytes([kept]))
+				if got != [bytes([0x13, 0, 0])]:
+					raise failed("f2: the JPEG's word %d in binary answered %r" % (kept, got))
+				_, listed = groups()
+				if ["looks", first, png if first == jpg else jpg] not in listed:
+					raise failed("f2: the word %d said in binary did not turn the group: %r" % (kept, listed))
+			got = binary(sock, bytes([0x01, 0x97]) + bytes.fromhex("ab" * 32) + bytes([1]))
+			if len(got) != 1 or got[0][:2] != bytes([0x13, 3]):
+				raise failed("f2: a file in no group kept in binary answered %r" % got)
 			# HELD UP TO THE WORD, so its going is the word's doing.
 			if not ask(sock, "get file %s %s" % (jpg, made("out-f2j"))).startswith("ok"):
 				raise failed("f2: the JPEG was not held before the PNG was kept only")
