@@ -4619,7 +4619,12 @@ static int object_round_due;
 /* HOLDS, sec 1815: a host kept on by what needs it, woken by any member while
  * held and silent, and switched off by its own command once idle. */
 static fzn_node_hostup_t node_hostup;
-static const char *switch_off_command; /* --switch-off=COMMAND, this host's own */
+static const char *switch_off_command; /* this host's own way off: --switch-off=, start.conf or found */
+/* WHERE IT CAME FROM, said when it is first used; `switch-off none` in start.conf for never. */
+static const char *switch_off_from = "";
+static char switch_off_conf[256];
+static int switch_off_never;
+static const char *switch_off_dir; /* the store, for the claim of a daemon not root */
 static fzn_node_idle_t node_idle;
 static pid_t switch_off_pid;
 static uint64_t switch_off_ran_ms; /* when --switch-off last ran, for its alarm */
@@ -9077,6 +9082,65 @@ static void hostup_stopped_save(uint64_t now, uint64_t next)
  * off: a local daemon that answers in a millisecond. */
 #define LOGIN1_WAIT_MS 2000
 
+/* ONE PROGRAM OF A MACHINE SWITCHES IT OFF (sec 1943): the one holding a claim of the machine's,
+ * `/run/fuzznet/switch-off.claim` for a daemon run as root; one that is not, which only a
+ * command of its own can switch anything off, holds `$XDG_RUNTIME_DIR/fuzznet/`'s, or its store's. It is taken
+ * by the first that finds the machine due and kept for that program's life: the kernel lets it
+ * go only when it ends, so two never decide at once, and another takes it over once it has.
+ * Each counts the holds on every peer of the machine, so whichever holds it decides as any
+ * would. 1 where this program is the one; one that cannot arbitrate at all goes on alone,
+ * said. */
+static int switch_off_delegated(void)
+{
+	static fzn_claim_file_t file;
+	static fzn_claim_ops_t ops;
+	static fzn_claim_t claim;
+	static int opened, held, told;
+	char path[4200];
+	fzn_claim_err_t err;
+
+	if (held)
+		return 1;
+	if (!opened) {
+		if (geteuid() == 0) {
+			(void)mkdir("/run/fuzznet", 0755);
+			(void)snprintf(path, sizeof(path), "/run/fuzznet/switch-off.claim");
+		} else if (getenv("XDG_RUNTIME_DIR") && *getenv("XDG_RUNTIME_DIR")
+		           && (size_t)snprintf(path, sizeof(path), "%s/fuzznet", getenv("XDG_RUNTIME_DIR")) < sizeof(path)) {
+			(void)mkdir(path, 0700);
+			(void)strncat(path, "/switch-off.claim", sizeof(path) - strlen(path) - 1u);
+		} else if (!switch_off_dir || (size_t)snprintf(path, sizeof(path), "%s/switch-off.claim", switch_off_dir) >= sizeof(path)) {
+			path[0] = '\0';
+		}
+		if (!path[0] || fzn_claim_file_open(&file, path, &ops) != FZN_CLAIM_OK || fzn_claim_init(&claim, &ops) != FZN_CLAIM_OK) {
+			if (told != 3)
+				say(FZN_ENTRY_WARNING, "node/hostup", "the machine's switch-off claim at %s would not open: this program "
+				    "switches it off with nobody to agree with", path[0] ? path : "(no store)");
+			told = 3;
+			return 1;
+		}
+		opened = 1;
+	}
+	err = fzn_claim_take(&claim);
+	if (err == FZN_CLAIM_OK) {
+		held = 1;
+		say(FZN_ENTRY_NOTE, "node/hostup", "this program switches this machine off for every program of it, by %s",
+		    switch_off_from);
+		return 1;
+	}
+	if (err == FZN_CLAIM_ERR_HELD) {
+		if (told != 1)
+			say(FZN_ENTRY_NOTE, "node/hostup", "another program of this machine switches it off: not this one");
+		told = 1;
+		return 0;
+	}
+	if (told != 2)
+		say(FZN_ENTRY_WARNING, "node/hostup", "whether another program of this machine switches it off cannot be "
+		    "told: this one does");
+	told = 2;
+	return 1;
+}
+
 /* THIS HOST, IDLE PAST `host/idle-off` with no hold standing or about to, runs
  * its `--switch-off=` command -- once an idle time, and only after it has
  * heard another host since it started, so holds written while it was off have
@@ -9112,8 +9176,6 @@ static void hostup_idle(uint64_t now)
 	/* THE SWITCH (sec 1827): the newest on and off requests for this host. */
 	on_at = fzn_node_hostup_switched(&node_hostup, node_hostup.self, 1);
 	off_at = fzn_node_hostup_switched(&node_hostup, node_hostup.self, 0);
-	last_off = hostup_stopped_ms > off_at ? hostup_stopped_ms : off_at;
-	off_asked = off_at > off_done_at && off_at >= node_idle.started && node_idle.started;
 	if (!fzn_node_hostup_of(&node_hostup, node_hostup.self, now, &st))
 		return;
 	/* A HOLD ON ANY PEER OF THIS MACHINE holds it (sec 1815): a user's peer
@@ -9121,6 +9183,8 @@ static void hostup_idle(uint64_t now)
 	if (siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
 		for (j = 0; j < count; j++) {
 			fzn_node_hostup_state_t other;
+			uint64_t on, off, peer_idle;
+			size_t k;
 
 			if (memcmp(hosts[j], node_hostup.self, FZN_PUBKEY_LEN) == 0
 			    || !same_machine(hosts[j], node_hostup.self)
@@ -9131,7 +9195,30 @@ static void hostup_idle(uint64_t now)
 				st.until = other.until;
 			if (other.next < st.next)
 				st.next = other.next;
+			/* AND ITS SWITCH AND ITS IDLE TIME, sec 1943: one program acts for the whole
+			 * machine, so what was asked of any peer of it is asked of it -- the newest on
+			 * and off, the shortest idle time. */
+			on = fzn_node_hostup_switched(&node_hostup, hosts[j], 1);
+			off = fzn_node_hostup_switched(&node_hostup, hosts[j], 0);
+			if (on > on_at)
+				on_at = on;
+			if (off > off_at)
+				off_at = off;
+			peer_idle = 0;
+			if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j], (const uint8_t *)"host/idle-off", 13u, value,
+			                          &value_len, &rank)) {
+				for (k = 0; k < value_len && value[k] >= '0' && value[k] <= '9' && peer_idle < 1000000000u; k++)
+					peer_idle = peer_idle * 10u + (uint64_t)(value[k] - '0');
+				if (peer_idle && (!idle_s || peer_idle < idle_s))
+					idle_s = peer_idle;
+			}
 		}
+	last_off = hostup_stopped_ms > off_at ? hostup_stopped_ms : off_at;
+	off_asked = off_at > off_done_at && off_at >= node_idle.started && node_idle.started;
+	/* ONE PROGRAM OF THE MACHINE DECIDES, sec 1943: the claim's, taken by the first with a way
+	 * off and something to act on, and kept; another does nothing, and uses nothing up. */
+	if (switch_off_command && (idle_s || off_asked) && !switch_off_delegated())
+		return;
 	/* SWITCHED ON, and so kept on (the holder, 2026-12-13: a machine switched
 	 * on only to have fuzznet switch it off again would be very annoying).
 	 * Decided at the first pull, so holds and requests written while it was
@@ -9197,15 +9284,16 @@ static void hostup_idle(uint64_t now)
 	if (!switch_off_command) {
 		if (off_now && off_at > off_unable_at) {
 			say(FZN_ENTRY_WARNING, "node/hostup",
-			    "turned off, and no --switch-off= was given: this host cannot switch itself off");
+			    "turned off, and no way to switch this host off is known (switch-off in start.conf, or "
+			    "--switch-off=): it cannot switch itself off");
 			off_unable_at = off_at;
 		}
 		if (!idle_s)
 			return;
 		if (!told)
 			say(FZN_ENTRY_NOTE, "node/hostup",
-			    "host/idle-off is %llu s, and no --switch-off= was given: this host is not "
-			    "switched off",
+			    "host/idle-off is %llu s, and no way to switch this host off is known (switch-off in "
+			    "start.conf, or --switch-off=): it is not switched off",
 			    (unsigned long long)idle_s);
 		told = 1;
 		/* AN ALARM, unless another peer of this machine has its own idle
@@ -9817,8 +9905,8 @@ static void hostup_alarms(uint64_t now)
 	 * idle is not left on for good without a word. */
 	if (idle_off_unacted_s)
 		fzn_node_alarms_pass_say("fzn.hostup.no-switch-off", FZN_NODE_ALARM_WARNING,
-		                         "host/idle-off is %llu s here, but this fuzznetd was given no "
-		                         "--switch-off=: the machine is never switched off",
+		                         "host/idle-off is %llu s here, but no way to switch it off is known: "
+		                         "set switch-off in its start.conf, or run it as root",
 		                         (unsigned long long)idle_off_unacted_s);
 	/* STILL UP after switching itself off, and held by nothing since. */
 	if (switch_off_ran_ms && now > switch_off_ran_ms
@@ -35201,9 +35289,11 @@ static int rules_start = FZN_RULE_DEFAULT_BUILT;
 
 /* WHAT A HOST IS DEPLOYED WITH, sec 1935: `DIR/start.conf`, lines of `NAME VALUE`, `#` for a
  * remark, read as it starts and before anybody has connected to it to set it up. It holds
- * only until then: what a person sets is the estate's and stands over it. Today one name,
- * `rules-start allow|deny`. NULL, or why the file is refused; a host with none has nothing
- * to read. */
+ * only until then: what a person sets is the estate's and stands over it. Two names:
+ * `rules-start allow|deny`, and `switch-off COMMAND|none`, how this machine switches itself
+ * off once idle (sec 1943) -- which, since it is run as this daemon's user, the file holds
+ * only where nobody else may write it. NULL, or why the file is refused; a host with none has
+ * nothing to read. */
 #define START_CONF "start.conf"
 static const char *start_conf_read(const char *dir, int rules_given, unsigned *line_at)
 {
@@ -35243,8 +35333,20 @@ static const char *start_conf_read(const char *dir, int rules_given, unsigned *l
 				why = "rules-start takes allow or deny";
 			else if (!rules_given)
 				rules_start = start;
+		} else if (!strcmp(name, "switch-off")) {
+			struct stat st;
+
+			if (!*value)
+				why = "switch-off takes the command that switches this machine off, or none";
+			else if (fstat(fileno(f), &st) != 0 || st.st_uid != geteuid() || (st.st_mode & 022))
+				why = "switch-off is a command run as this daemon: the file must be this user's and "
+				      "nobody else's to write";
+			else if (!strcmp(value, "none"))
+				switch_off_never = 1;
+			else
+				(void)snprintf(switch_off_conf, sizeof(switch_off_conf), "%s", value);
 		} else {
-			why = "no such name here: rules-start is the one there is";
+			why = "no such name here: rules-start and switch-off are the names there are";
 		}
 	}
 	(void)fclose(f);
@@ -41369,7 +41471,9 @@ static void usage(FILE *out, const char *prog)
 	        "rule that its person manages everything. DIR/start.conf, as deployed, may say\n"
 	        "it as `rules-start deny`, until somebody sets the estate's own\n"
 	        "--switch-off=COMMAND switches this host off once nothing has held it as needed\n"
-	        "for its host/idle-off (unset: never); its host/wake says how others wake it\n"
+	        "for its host/idle-off (unset: never); its host/wake says how others wake it.\n"
+	        "Without it, start.conf's `switch-off COMMAND|none`, else as root the machine's\n"
+	        "own (systemctl poweroff, or shutdown); one program of a machine acts\n"
 	        "--check-log[=PROGRAM] walks a packed log's chain and its signatures;\n"
 	        "a host's packed logs travel by the bucket exchange, as its rules hold them\n"
 	        "       %s --fuzznet-dir=DIR --gather=PROGRAM [--since=SECONDS] [--match=TEXT]\n"
@@ -44204,6 +44308,24 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				fprintf(stderr, "fuzznetd: %s/%s: %s\n", cli.dir, START_CONF, why);
 			return 2;
 		}
+	}
+	/* THE WAY THIS MACHINE IS SWITCHED OFF, fuzznet's own (sec 1943): said on the command line,
+	 * in start.conf, or, for a daemon run as root, found -- systemd's where it runs, else
+	 * shutdown -- with the clock's wake alarm set first for the next hold, where rtcwake is.
+	 * Acted on only where `host/idle-off` is set, which nothing sets by itself. */
+	switch_off_dir = cli.dir;
+	if (switch_off_command)
+		switch_off_from = "--switch-off=";
+	else if (switch_off_conf[0]) {
+		switch_off_command = switch_off_conf;
+		switch_off_from = START_CONF;
+	} else if (!switch_off_never && geteuid() == 0) {
+#define SWITCH_OFF_WAKE                                                                            \
+	"if [ -n \"$FZN_HOSTUP_NEXT\" ] && command -v rtcwake >/dev/null 2>&1; then "                  \
+	"rtcwake -m no -t $((FZN_HOSTUP_NEXT - 300)) >/dev/null 2>&1; fi; "
+		switch_off_command = access("/run/systemd/system", F_OK) == 0 ? SWITCH_OFF_WAKE "systemctl poweroff"
+		                                                              : SWITCH_OFF_WAKE "shutdown -h -P now";
+		switch_off_from = "found here";
 	}
 	if (!sock_path && !pair_hex && !show_prekey && !device_image && !new_root && !accept_text
 	    && !ask_line && !gather_program && !gather_ring && !check_log

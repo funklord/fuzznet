@@ -30,6 +30,10 @@
        `--switch-off=` command a file touched: while held it stays; let go on
        A, it runs the command once the idle time has passed and not before,
        told in FZN_HOSTUP_NEXT when a nightly hold next starts
+    n  one program of a machine switches it off (sec 1943): A, its way off now in its own
+       start.conf, turned off with R holding the claim since it switched off, does nothing and
+       says another does; R stopped, A takes the claim and acts on the request still standing. The two share the script's own
+       XDG_RUNTIME_DIR, so its claim, as two root daemons of a machine share /run/fuzznet.
 
 The faults build, so A's silence threshold (3 minutes) can be cut to 5 s:
 `FZN_TUNE_WAKE_SILENT_MS`. Switching off is a file touched, never a machine.
@@ -56,7 +60,7 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 1020.0
+live_trim.DEADLINE = time.monotonic() + 1200.0
 
 MAC = bytes.fromhex("aabbccddeeff")
 IDLE_S = 60
@@ -128,6 +132,9 @@ def main(argv):
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
+		# THE MACHINE'S SWITCH-OFF CLAIM this run's alone, never the user's own (sec 1943).
+		os.environ["XDG_RUNTIME_DIR"] = os.path.join(scratch, "run")
+		os.mkdir(os.environ["XDG_RUNTIME_DIR"], 0o700)
 		dirs = {k: os.path.join(scratch, k) for k in port}
 		socks = {k: os.path.join(sock_dir, k) for k in port}
 		off = os.path.join(scratch, "switched-off")
@@ -505,6 +512,37 @@ def main(argv):
 				time.sleep(0.5)
 			print("livecheck: l: woken by the estate for a hold let go before it read it, R went %.0f s "
 			      "after it started" % (time.monotonic() - freed))
+
+			# n: ONE PROGRAM SWITCHES THE MACHINE OFF, the one holding its claim (sec 1943).
+			a_off = os.path.join(scratch, "a-switched-off")
+			conf = os.path.join(dirs["a"], "start.conf")
+			with open(conf, "w") as f:
+				f.write("# how this machine switches itself off\nswitch-off touch %s\n" % a_off)
+			os.chmod(conf, 0o600)
+			started.pop("a").stop()
+			os.environ.update(tunes)
+			try:
+				up("a", "a2")
+			finally:
+				for k in tunes:
+					del os.environ[k]
+			polled("a", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			# STARTED BY HAND, so kept on (sec 1827) until turned off: turned off now.
+			expect(socks["a"], "a", "set hostup self off", "ok")
+			started["a"].wait_for(re.compile(r"another program of this machine switches it off"),
+			                      "A, turned off with R holding the claim, saying another acts", 30.0)
+			if os.path.exists(a_off):
+				raise failed("n: A switched the machine off while R held its claim")
+			began = time.monotonic()
+			started.pop("r").stop()
+			while not os.path.exists(a_off):
+				if time.monotonic() - began > 40.0:
+					raise failed("n: R gone, A never took the claim and acted")
+				time.sleep(0.5)
+			started["a"].wait_for(re.compile(r"this program switches this machine off .* by start\.conf"),
+			                      "A saying it acts, by its start.conf", 10.0)
+			print("livecheck: n: turned off beside R, A left it to R; R gone, A acted in %.0f s, by its start.conf"
+			      % (time.monotonic() - began))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

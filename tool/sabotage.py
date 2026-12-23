@@ -9852,6 +9852,20 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"switch-off-undelegated",
+		"node/daemon.c",
+		"\tif (switch_off_command && (idle_s || off_asked) && !switch_off_delegated())\n\t\treturn;\n",
+		"",
+		"every program of a machine switches it off, not the one holding its claim; live_hostup n -- sec 1943",
+	),
+	(
+		"switch-off-conf-unread",
+		"node/daemon.c",
+		"\t\tswitch_off_command = switch_off_conf;\n",
+		"\t\tswitch_off_command = NULL;\n",
+		"start.conf's switch-off is read and never used; live_hostup n -- sec 1943",
+	),
+	(
 		"lower-k-never-offered",
 		"gui/estate_tree.cpp",
 		"\treturn in_charge ? fewer : 0;\n",

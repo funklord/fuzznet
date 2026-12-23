@@ -90164,7 +90164,8 @@ holds through its own node, and the hold travels.
 - **Switching off is only ever the target's own act**, by the command its
   own command line names: `--switch-off=COMMAND` (`systemctl poweroff`,
   say), a fuzznet daemon option, so netcfgd and raidcfgd have it with no
-  code of their own. *Rejected:* the command as a setting -- any member
+  code of their own. *Since sec 1943 fuzznet knows the command itself, and
+  one program of a machine acts.* *Rejected:* the command as a setting -- any member
   could then make the machine run anything -- and a member cutting a
   smart plug, which would pull power from a machine still writing.
 - **When:** `host/idle-off` seconds (60 at the least, unset: never) with no
@@ -95773,3 +95774,52 @@ without touching the wire, and the honest form of one is *hold for the week, and
 take out. Nothing of it is built now: the signals past the first are guesses until an estate has
 been stolen from, and the one cost known today -- the rules' timing lost at a restart -- is to be
 paid first when it is.
+
+## 1943. A machine switched off by fuzznet, by one program of it, 2026-12-23 {#switch-off-own}
+
+Status:  settled 2026-12-23
+Decides: switch-off-own
+
+The holder, 2026-12-23: "the idle switch off should be handled by fuzznet, only exposed by the
+other software" (by diskcfgd, inbox 20261223T1033Z); then here: "it should be delegated and never
+race condition if there are multiple root daemons running simultaneously"; "netcfgd and diskcfgd
+both get the feature, so it works regardless of which or both of the daemons they have
+installed. But there may be more root daemons in the future, so don't lock it to two"; and, as a
+rule for all of fuzznet: **"Everything daemons do on disk or outside world needs to be locked
+and delegated so double events never occur when multiple daemons handle the same tasks."**
+
+Sec 1815's switch-off ran the command a host program passed, `--switch-off=`; netcfgd on Devuan
+had no place to pass it, so a machine it served could be woken and never went off by itself.
+
+- **The way off is fuzznet's.** In order: `--switch-off=` (kept, over the rest); `switch-off
+  COMMAND` in the deploy-time `DIR/start.conf` (sec 1935), refused where the file is not this
+  user's or others may write it, as it is run as this daemon; and, for a daemon run as root with
+  neither, found: `systemctl poweroff` where systemd runs, `shutdown -h -P now` elsewhere, the
+  clock's wake alarm set first for the next hold where `rtcwake` is (sec 1815's
+  `FZN_HOSTUP_NEXT`). `switch-off none` in start.conf: never. A program hosting the node passes
+  nothing and shows only holds, the idle time and the wake. *Still not a setting:* any member
+  could then make the machine run anything. Nothing is switched off unless `host/idle-off` is
+  set, which nothing sets by itself.
+- **One program of a machine acts**, however many run: the one holding the machine's claim,
+  `/run/fuzznet/switch-off.claim` for root (`$XDG_RUNTIME_DIR/fuzznet/` or the store for a
+  daemon that is not). The first to find the machine due takes it and keeps it for its life; the
+  kernel lets it go only when that program ends, so two never decide at once, and another takes
+  it over then. Each counts the holds on every peer of the machine (sec 1815), so whichever acts
+  decides as any would. One that finds it held says so once and does nothing, and uses nothing
+  up: a request to turn off still stands when it takes over. **The holder acts for the whole
+  machine**: an `off` or `on` asked of any peer of it is asked of it, and the shortest
+  `host/idle-off` of its peers is its idle time -- else an idle time given to diskcfgd's peer,
+  with netcfgd's holding the claim, would be acted on by nobody. *Rejected:* the
+  face's claim (sec 1886), which is a store's and not a machine's -- netcfgd's and diskcfgd's
+  daemons may keep stores apart; and naming the programs, which the next root daemon would not be.
+- **The rule for the rest**, the holder's above: whatever a daemon does outside its own store or
+  to the world is one program's, by a claim, so it happens once. It holds as much between the
+  programs of one user as between root's: the holder, "otherwise multiple fuzznet clients
+  (daemons) (different apps) on the same user will thrash the data or confuse external hosts".
+  A store is one program's already (sec 132's claim, the face of sec 1886); what each program
+  does beside its store, and what it tells other hosts, is what is audited from here: dirigent
+  task 43.
+
+**Tests:** `tool/live_hostup.py` n: A, its way off in its own start.conf and idle while R holds
+the claim, does nothing and says so; R stopped, A acts. Phases c, h and j as before. Sabotage:
+two entries.
