@@ -46,7 +46,9 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
     c4 the estate's rules hold for procedures, sec 1899: B's machine given nothing calls none of
        A's, fuzznet's own and a follower's among them; let only to look, it calls what asks no
        more, and a program's only where that judges a visitor, which is told who and how much;
-       the rule gone, it calls as before
+       what it says is heard by a program that judges `said`, told the level, and given
+       nothing is not heard (sec 1952); the rule gone, it
+       calls as before
     c5 a host said to be its machine's own, sec 1900: where the estate denies, what its person is
        given is not given to it, whatever it says of itself, but what its machine is given is
     c6 B calls A's procedures in binary, sec 1901: 4000 bytes of every value up and back, 4096
@@ -319,6 +321,27 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 			becomes(name + " @", "ok machine:%s|||010|member%%201" % b_machine, "let to look")
 		for call in ("echo @ x", "fecho @ x", "line @ list hostup", "object @ on lamp"):
 			becomes(call, "denied", "let to look, and what would judge it does not")
+		# WHAT B SAYS, let to look, sec 1952: heard by A's program, which welcomes `said`
+		# and is told the level; given nothing, not heard.
+		def heard(word, want, what):
+			"""B says `word` for 30 s, or until A has heard it, let to look (level 1)."""
+			until = time.monotonic() + 30.0
+			while time.monotonic() < until:
+				ask(socks["b"], "add said %s noecho:%s" % (a_host, word))
+				time.sleep(0.5)
+				got = ask(socks["a"], "get heard"), ask(socks["a"], "get heard-level")
+				if got[0].endswith(" noecho:" + word):
+					if want and got[1] == "ok 1":
+						return
+					raise failed("c4: %s: A heard %r" % (what, got))
+			if want:
+				raise failed("c4: %s: A never heard it: %r" % (what, got))
+		heard("c4-look", True, "let to look, said")
+		rule("nothing everything all machine:" + b_machine)
+		becomes("echo @ x", "denied", "given nothing again")
+		heard("c4-nothing", False, "given nothing, said")
+		rule("look everything all machine:" + b_machine)
+		becomes("jobs @", "ok", "let to look again")
 		rule("manage everything all machine:" + b_machine)
 		becomes("echo @ x", "ok remote%20x", "let to manage")
 		rule("")

@@ -96016,3 +96016,23 @@ lines, at debug, are awaited.
 **Tests:** `tool/live_face_carries.py` f (the face's sockets and the follower's),
 `tool/live_hostup.py` o (a hand-over) and p (R's clock an hour ahead under faketime). Sabotage: two
 entries.
+
+## 1952. What one let to less than manage says, heard where a program judges it, 2026-12-23 {#said-judged}
+
+Status:  settled 2026-12-23
+Decides: said-judged
+
+vscp (20261223T2110Z) found that a member the estate's rules let to `use` -- a wall switch and
+its lamp -- was not heard: `said_remote` dropped what one let to less than manage says, as
+nothing after it judges the bytes, so the switch needed a second rule, `manage said`, for its
+machine. That held, and was easy to miss.
+
+**Now as a procedure is (sec 1899):** a program that welcomes visitors to `said`
+(`fzn_daemon_welcome_visitors`) is handed such words, with `fzn_daemon_visiting()` saying who and
+at what level while its `said` callback runs; one that does not is not, and the drop is logged
+(`node/call`, info). A follower is handed what is said unjudged (sec 1904), so the face's own
+program alone hears these. The host's own `remote/permit/said` still applies after the rule, and
+`nothing` still keeps one out.
+
+**Tests:** `tool/live_ext.py` c4: let to look, B's word is heard by A's program at level 1; given
+nothing, not heard. Sabotage: one entry.

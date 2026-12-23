@@ -253,6 +253,11 @@ typedef struct fzn_daemon_ext {
 	 * what `fzn_daemon_say` sends. Order is the frames' and none is resent: what
 	 * must arrive is the daemon's to ask again for. NULL drops them.
 	 *
+	 * FROM ONE LET TO LESS THAN MANAGE by the estate's rules, sec 1952: heard only
+	 * where the program welcomes visitors to `said` (fzn_daemon_welcome_visitors),
+	 * with fzn_daemon_visiting() saying who and how much while this runs; dropped
+	 * otherwise, as nothing would judge it.
+	 *
 	 * IN A FOLLOWER TOO, sec 1904: where the face's own program hears nothing, the
 	 * last follower to start that does is handed what is said; from its socket, so
 	 * between its other work. One that does not keep up loses some. */

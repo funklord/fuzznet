@@ -42,6 +42,8 @@
  *                     (sec 849)
  *   add said HOST W   W said to host HOST in a session, sec 1018: `ok said`,
  *                     or `ok asked` while one is being asked of it
+ *   get heard-level   `ok L`: the last one's level where the estate let it to
+ *                     less than manage, sec 1952, else `ok -1`
  *   get heard         `ok N HOST WORD`: the words heard, and the last one's
  *                     host and word; `ok 0` for none. One opening `noecho:`
  *                     is kept and not said back
@@ -327,6 +329,9 @@ static int is(const fzn_request_t *request, fzn_verb_t verb, const char *arg)
 static unsigned long n_heard;
 static uint8_t heard_from[FZN_PUBKEY_LEN];
 static char heard_word[64];
+/* HOW MUCH THE ESTATE LET THE LAST ONE HEARD, sec 1952: its level where it was let to
+ * less than manage, -1 where nobody visiting said it. */
+static int heard_level = -1;
 
 static size_t local(void *ctx, fzn_origin_t origin, const fzn_request_t *request, char *reply,
                     size_t cap)
@@ -396,7 +401,9 @@ static size_t local(void *ctx, fzn_origin_t origin, const fzn_request_t *request
 			snprintf(from + 2u * k, 3u, "%02x", heard_from[k]);
 		n = n_heard ? snprintf(reply, cap, "ok %lu %s %s\n", n_heard, from, heard_word)
 		            : snprintf(reply, cap, "ok 0\n");
-	} else if (is(request, FZN_VERB_GET, "garbled"))
+	} else if (is(request, FZN_VERB_GET, "heard-level"))
+		n = snprintf(reply, cap, "ok %d\n", heard_level);
+	else if (is(request, FZN_VERB_GET, "garbled"))
 		n = snprintf(reply, cap, "garbled words\n");
 	else if (request->parsed == FZN_VERB_STATUS || is(request, FZN_VERB_LIST, "contact"))
 		n = snprintf(reply, cap, "ok the extension answered\n");
@@ -555,6 +562,7 @@ static void said_back(void *ctx, const uint8_t host[FZN_PUBKEY_LEN], const uint8
 	memcpy(heard_from, host, FZN_PUBKEY_LEN);
 	memcpy(heard_word, bytes, k);
 	heard_word[k] = '\0';
+	heard_level = fzn_daemon_visiting() ? fzn_daemon_visiting()->level : -1;
 	if (len >= 7u && memcmp(bytes, "noecho:", 7u) == 0)
 		return;
 	(void)fzn_daemon_say(host, bytes, len);
@@ -725,7 +733,8 @@ int main(int argc, char **argv)
 	/* VISITORS TAKEN, sec 1840, in `whovisits` alone; and at 2 in its own verbs
 	 * too. Unset, in nothing, as a program from before visits. */
 	if (getenv("FZN_EXT_VISITORS")) {
-		static const char *const names[] = { whovisits_name, NULL };
+		/* AND WHAT IS SAID, sec 1952, judged by its level in said_back. */
+		static const char *const names[] = { whovisits_name, "said", NULL };
 
 		fzn_daemon_welcome_visitors(names, strcmp(getenv("FZN_EXT_VISITORS"), "2") == 0);
 	}

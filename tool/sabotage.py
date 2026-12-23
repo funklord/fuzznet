@@ -9915,6 +9915,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"said-judged-dropped",
+		"node/daemon.c",
+		"\tif (let == 2 && !(daemon_ext && daemon_ext->said && visitor_welcome(NAME, sizeof(NAME) - 1u))) {\n",
+		"\tif (let == 2) {\n",
+		"what a member let to look says is dropped though the program judges it; live_ext c4 -- sec 1952",
+	),
+	(
 		"named-path-unlocked",
 		"node/daemon.c",
 		"\t\tif ((locked = named_lock(path)) == -1) {\n",

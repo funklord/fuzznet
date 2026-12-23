@@ -29164,6 +29164,7 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 	fzn_node_relay_asker_t asker;
 	char who[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	fzn_daemon_visiting_t about;
+	int let;
 
 	(void)ctx;
 	/* A CALL'S WORD, sec 1020: a contact's host or one of this estate's may
@@ -29179,14 +29180,25 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 		return;
 	}
 	asker_of(said->sender, &asker);
-	/* AS A CALL OF THAT NAME, by the estate's rules too: what is said so is judged by
-	 * nobody after this, so one let to less than manage says nothing. */
-	if (!asker.member || call_by_rules(said->sender, NAME, sizeof(NAME) - 1u, &about, who) != 1
-	    || !call_permitted(said->sender, NAME, sizeof(NAME) - 1u, NULL))
+	/* AS A CALL OF THAT NAME, by the estate's rules too. One let to less than manage is
+	 * heard only by a program that welcomes visitors to `said` and so judges how much
+	 * (sec 1952), with fzn_daemon_visiting() saying it while `said` runs, as a procedure
+	 * is called (sec 1899); a follower is handed what is said unjudged, so not there. */
+	if (!asker.member)
 		return;
-	if (daemon_ext && daemon_ext->said)
+	let = call_by_rules(said->sender, NAME, sizeof(NAME) - 1u, &about, who);
+	if (let == 2 && !(daemon_ext && daemon_ext->said && visitor_welcome(NAME, sizeof(NAME) - 1u))) {
+		say(FZN_ENTRY_INFO, "node/call", "%s is let to less than manage and this program does not judge what is said, so %zu bytes are dropped",
+		    who, said->payload_len);
+		return;
+	}
+	if (!let || !call_permitted(said->sender, NAME, sizeof(NAME) - 1u, NULL))
+		return;
+	if (daemon_ext && daemon_ext->said) {
+		visit_running = let == 2 ? &about : NULL;
 		daemon_ext->said(daemon_ext->ctx, said->sender, said->payload, said->payload_len);
-	else
+		visit_running = NULL;
+	} else
 		said_forward(said->sender, said->payload, said->payload_len);
 }
 
