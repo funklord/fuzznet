@@ -29158,6 +29158,9 @@ static void said_forward(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *byte
 static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
 static void typing_heard_from(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
 
+/* A HOST HEARD IN ITS SESSION, for whether a call is worth asking of it, sec 1953. */
+static void call_said_by(const uint8_t host[FZN_PUBKEY_LEN]);
+
 static void said_remote(void *ctx, const fzn_opened_t *said)
 {
 	static const uint8_t NAME[] = "said";
@@ -29167,6 +29170,7 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 	int let;
 
 	(void)ctx;
+	call_said_by(said->sender);
 	/* A CALL'S WORD, sec 1020: a contact's host or one of this estate's may
 	 * say one, and the extension hears none. */
 	if (fzn_live_is_word(said->payload, said->payload_len)) {
@@ -34802,12 +34806,18 @@ static size_t call_said(const uint8_t *answer, size_t n, char *reply, size_t cap
  * AND NOT GONE, sec 1746: two asks missed in one round of a busy machine
  * called a host silent a moment after it had answered a login, and the next
  * right password was refused. One that answered a call within
- * CALL_HEARD_MS is asked, whatever the rounds say. */
+ * CALL_HEARD_MS is asked, whatever the rounds say.
+ *
+ * AND HEARD IN ITS SESSION, sec 1953: a host whose words arrive is there, though
+ * a call of its went unanswered and its rounds missed -- over a line that loses
+ * some, every call to it was refused for the minute to its next round (vscp).
+ * One that said anything within CALL_SAID_MS is asked. */
 #define CALL_AWAY_MS 30000u
 #define CALL_HEARD_MS 10000u
+#define CALL_SAID_MS 15000u
 static struct {
 	uint8_t host[FZN_PUBKEY_LEN];
-	uint64_t away, answered; /* mono_ms, 0 for never */
+	uint64_t away, answered, said; /* mono_ms, 0 for never */
 	int claims;		 /* it has answered a call that said who asked */
 } call_memory[16];
 
@@ -34818,8 +34828,11 @@ static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
 	size_t i, room = 0;
 
 	for (i = 0; i < n; i++) {
-		const uint64_t last = call_memory[i].away > call_memory[i].answered ? call_memory[i].away
-		                                                                   : call_memory[i].answered;
+		uint64_t last = call_memory[i].away > call_memory[i].answered ? call_memory[i].away
+		                                                             : call_memory[i].answered;
+
+		if (call_memory[i].said > last)
+			last = call_memory[i].said;
 
 		if (last && memcmp(call_memory[i].host, host, FZN_PUBKEY_LEN) == 0)
 			return i;
@@ -34829,19 +34842,32 @@ static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
 		}
 	}
 	memcpy(call_memory[room].host, host, FZN_PUBKEY_LEN);
-	call_memory[room].away = call_memory[room].answered = 0;
+	call_memory[room].away = call_memory[room].answered = call_memory[room].said = 0;
 	call_memory[room].claims = 0;
 	return room;
+}
+
+static void call_said_by(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	call_memory[call_memory_of(host)].said = mono_ms();
 }
 
 /* WHETHER PULL PEER `i` IS NOT WORTH A CALL'S 3 s. */
 static int call_gone(size_t i)
 {
-	uint64_t answered;
+	uint64_t answered, said;
+	size_t m;
 
 	if (!silent_peer(&loop_pulls[i]))
 		return 0;
-	answered = call_memory[call_memory_of(loop_pulls[i].pairing.node)].answered;
+	m = call_memory_of(loop_pulls[i].pairing.node);
+	answered = call_memory[m].answered;
+	said = call_memory[m].said;
+	if (said && mono_ms() - said <= CALL_SAID_MS) {
+		say(FZN_ENTRY_DEBUG, "node/call", "a host the rounds call silent said something %llu ms ago in its session, so it is asked",
+		    (unsigned long long)(mono_ms() - said));
+		return 0;
+	}
 	return !answered || mono_ms() - answered > CALL_HEARD_MS;
 }
 

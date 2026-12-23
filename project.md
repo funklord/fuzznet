@@ -96036,3 +96036,21 @@ program alone hears these. The host's own `remote/permit/said` still applies aft
 
 **Tests:** `tool/live_ext.py` c4: let to look, B's word is heard by A's program at level 1; given
 nothing, not heard. Sabotage: one entry.
+
+## 1953. A host heard in its session is asked a call, 2026-12-23 {#said-is-heard}
+
+Status:  settled 2026-12-23
+Decides: said-is-heard
+
+vscp (20261223T2200Z): two daemons over a router losing 2%, each saying a word every 10 s, and
+now and then every call at one of them answered at once "the host did not answer its last
+rounds" for 58 to 61 s, to its next round -- a lamp nobody can work for a minute. A call is not
+asked of a host the rounds call silent unless it answered a call within `CALL_HEARD_MS` (sec
+1746), and one unanswered call cleared that; that its words arrived counted for nothing.
+
+**Now a host that said anything in its session within `CALL_SAID_MS`, 15 s, is asked**, as one
+that answered a call is: what is said is opened and its sender known, so it is there. The call
+may still go unanswered and is then given up after its wait, as before.
+
+**Tests:** not reproduced here; vscp's `test/test_fuzznet_host.py build --away` showed it in 4
+of 14 setups and is asked to run again. The decision is logged (`node/call`, debug).
