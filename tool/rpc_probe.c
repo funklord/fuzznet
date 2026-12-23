@@ -145,6 +145,14 @@ int main(int argc, char **argv)
 	ASK(fzn_rpc_clock_list, &clocks);
 	ASK(fzn_rpc_clock_get, &clock);
 	probe_estate();
+	/* WHO MAY LOG IN, IN BINARY (sec 1959): a fresh host's logins for the
+	 * network read by the binary leg, never asked again as a verb, so a
+	 * host that routes none of the category is seen here. */
+	{
+		static fzn_rpc_login_t logins[4];
+		size_t login_count = 0;
+		BINARY(fzn_rpc_login_list, "network", logins, 4, &login_count);
+	}
 	ASK(fzn_rpc_sticker_list, &stickers);
 	/* EVERY SETTING THE NODE DECLARES, each row in the schema's words, and
 	 * one read back with where it stands. */

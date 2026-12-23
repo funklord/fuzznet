@@ -10017,7 +10017,7 @@ SABOTAGES = [
 		"node/daemon.c",
 		"\tif (len && msg[0] == FZN_CMD_LOGINS)\n\t\treturn local_logins(fd, origin, peer, msg, len);\n",
 		"",
-		"every login and visit asked in binary is refused malformed, and the client asks its text verb instead; live_auth and live_visit only -- sec 1959",
+		"every login and visit asked in binary is refused malformed, and the client asks its text verb instead; live_rpc a only (rpc_probe) -- sec 1959",
 	),
 	(
 		"logins-binary-row-attributes-lost",

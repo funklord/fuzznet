@@ -96296,4 +96296,6 @@ the same shape, not attempted for time.
 back, a refusal in the node's words, a node of before asked by its verb) and
 `test_retention_list_in_binary`; `wire/test/logins_local_vectors` (26 vectors written by hand); live
 `tool/live_auth.py`, `tool/live_visit.py`, `tool/live_rules.py`, `tool/live_trim.py`; three sabotage
-entries (`logins-binary-*`).
+entries (`logins-binary-*`). Those live scripts speak the text verbs, so a host routing none of the
+category passed every one of them (logins-binary-unrouted, run 2026-12-24); `rpc_probe` in
+`live_rpc` a now reads a fresh host's logins and holds them to the binary leg.
