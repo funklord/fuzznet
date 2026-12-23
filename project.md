@@ -95572,19 +95572,21 @@ some 336,000 sets of words of about 2^46 -- about one chance in 200 million. The
 tell (cryptographic camouflage) wants the public key off every device, and that is what was to
 be reviewed; it is not built.
 
-**Left:** the box that cannot tell; making it on a phone, whose hour is the phone's own; a word
-list of real words in place of made-up ones (open below).
+**Left:** the box that cannot tell; making it on a phone, whose hour is the phone's own; nothing of
+the word list, which stays made up (below).
 
-### Open: real words for the secret {#secret-words}
+### Made-up words for the secret {#secret-words}
 
-Status:  open
+Status:  settled 2026-12-23
 Decides: secret-words
+
+The holder, 2026-12-23: "keep the made-up words".
 
 Sec 1859's table assumed three words of a list of 7776, the size of the Diceware and EFF lists.
 Such a list is somebody else's work under its own terms (the EFF's is CC BY 3.0), which is the
 holder's to take or not; so the words are made up instead, pronounceable and about as strong.
-Real words are easier to keep in one's head. *Whose decision:* the holder's -- a published list
-and its terms, or one written here, or the made-up words as they are.
+Real words are easier to keep in one's head; *rejected* for a list that is somebody else's work
+and its terms, or one written here.
 
 **Tests:** `secret_test`, `hosts_view_test`, `tool/live_secret.py`. Sabotage: four entries.
 
@@ -95638,15 +95640,16 @@ go, in that alarm.
 **Tests:** `trusted_set_test` (the cases), `trusted_test` (fallback), `make model`,
 `tool/live_secret.py` d. Sabotage: four entries.
 
-### Open: does a device let in as one's own wait? {#device-wait}
+### A device let in as one's own does not wait {#device-wait}
 
-Status:  open
+Status:  settled 2026-12-23
 Decides: device-wait
 
 Sec 1862 lists letting a host in among the acts that take effect 30 s later; its table for the main
-case says letting a device in is "the code, as today". Built as the table has it: only putting in
-charge, rules, members and *everything allowed* wait (sec 1936). *Whose decision:* the holder's
-(dirigent task 37). Guess: no.
+case says letting a device in is "the code, as today". The holder, 2026-12-23: "a new device does
+not wait". So only putting in charge, rules, members and *everything allowed* wait (sec 1936), as
+built; sec 1941 weighs what that leaves outside the window.
+
 ## 1940. A node becoming the face as another does follows it, 2026-12-22 {#face-again}
 
 Status:  settled 2026-12-22
@@ -95664,3 +95667,88 @@ follower's start, as it always did.
 
 **Tests:** `tool/live_face.py` e: a listener that holds no claim stands for the face that came,
 and the node starts again three times and ends. Sabotage: one entry.
+
+## 1941. What the 30 s buy, and an automatic refusal within them, 2026-12-23 {#wait-worth}
+
+Status:  settled 2026-12-23
+Decides: wait-worth
+
+The holder, 2026-12-23: weigh the advantages of the 30 s wait (sec 1936), "as in a later realized
+automatic rollback decision being within the realm of possibilities". Read from the code as it
+stands at fd96539e.
+
+**What a key taken out leaves behind.** The cut (sec 496) takes back what the key *did*: its
+settings, rules, members, the devices it let in and what they did after the line. It cannot take
+back what was *done on its word*:
+
+- **What it was told.** A host put in a group (`group/member`, admin rank) is sealed a copy of each
+  of the group's values (`sealable`, sec 880) -- a network's key, a login's secret (the auth group,
+  sec 1752). A visitor a rule lets in reads what the rule gives. None of it is unread when the key is taken out; what was told is changed
+  instead, value by value, by hand.
+- **What happened outside fuzznet.** A door a rule opened (sec 1935 keeps doors out of
+  *everything allowed* for this reason), a program that acted on the answer, a message a contact
+  read.
+- **What other people's hosts did.** A contact judging somebody's set keeps no clock for it
+  (sec 1936), and what it did on the key's word is its own.
+
+**What the 30 s give today**, honestly:
+
+- **Little time for a person.** The telling is at once (sec 1874), but 30 s helps only somebody
+  looking at another device at that moment. The fallback's week (sec 1939) is the wait sized for
+  people; this one is not.
+- **The race between a mark and a use is closed where the hosts are up.** A record of the set
+  moves in the round its change starts (sec 1004; a missed peer is asked again, sec 1149), seconds
+  among live hosts and up to a timed round's minute under loss. A host that holds a change by a
+  key that another host has just marked lost, or that a removal on its way overtakes, counts it
+  for nothing meanwhile: the key in the change's row stands for nothing until its 30 s pass, and
+  its signature is dropped once the mark arrives (`read_without`). Without the wait the same
+  host would have sealed, served and opened in between. This is automatic already, and it
+  covers only what the window covers: being put in charge, a rule that gives, a visiting member,
+  *everything allowed*.
+- **The shape is in every host from the start.** `heard_us` is kept on disk per row, the rules
+  are timed per digest, and every consumer (fuzzypickles, netcfgd, the windows) is written against
+  "power counts a little later" from its first line. Taking the wait out later is a constant set
+  to 0. Putting it in later would meet hosts of before, which give at once, in the same estate,
+  and callers that read their own change back at once: it would arrive as a wire-level change of
+  meaning and the consumers' bugs together. That is the holder's "difficult to bring back".
+
+**An automatic refusal within the window** is a judge a host in charge runs on each change it
+holds and has not yet counted, and that answers by a removal signed by its own key, the way a
+person refuses (what takes away counts at once). It needs no new record, no wire change and no
+migration: the window it needs is there. Signals it could read, each local to a host:
+
+| signal | read from | wrong when |
+|---|---|---|
+| the signer marked lost anywhere | the set (already acts, above) | never |
+| the signer silent for weeks, then giving power | the journal's heads | a laptop back from a drawer |
+| a burst: several in charge or several rules in a minute | the rows' `heard_us` | a person setting up a house |
+| a change while the person's other device is in use elsewhere | sessions, location | two people sharing an estate |
+| a key in charge never seen at any address of the estate | the reach table | a phone on a trip |
+
+The first is built; every other row is wrong some of the time, so it must **hold for a person,
+not take out**: what such a judge decides is "this waits for the week of sec 1939, said as the
+alarm", reusing the fallback's slow path rather than a removal. A judge that removes on a guess
+gives a thief who holds one device in charge nothing new (a removal counts at once already) and
+gives the owner a device taken from them by a misjudgement, so removal stays a person's.
+
+**What the window does not reach**, and any judge with it:
+
+- **The main case.** One device making a second waits for nothing, nor does a change all those in
+  charge signed (sec 1936): there is nobody to judge for. A judge there would be the signer
+  judging itself.
+- **A device let in as one's own** (#device-wait, the holder: it does not wait). It gets a
+  member's rank and writes settings, which the cut takes back; it is told what members are told,
+  which it does not.
+- **A key already in charge.** It needs no window: `group/member` written by a device in charge
+  seals the group's values to the host it names at once. The wait guards against power newly
+  given, not against power held; against that the cut and the alarm are what there is.
+- **A rule held under 30 s when its host starts again** counts at once (timed in memory). For a
+  person this is harmless; for a judge it is a way round it, and the digests would be kept on
+  disk as the rows' `heard_us` are, before one is built.
+
+**Conclusion.** Keep the wait. Its value today is closing the race above and keeping the shape in
+the hosts and the consumers, not a person's reaction. It makes an automatic refusal possible
+without touching the wire, and the honest form of one is *hold for the week, and say so*, never
+take out. Nothing of it is built now: the signals past the first are guesses until an estate has
+been stolen from, and the one cost known today -- the rules' timing lost at a restart -- is to be
+paid first when it is.
