@@ -121,7 +121,7 @@ def main(argv):
 				os.mkdir(dirs[who])
 				if who == "d":
 					with open(os.path.join(dirs[who], "start.conf"), "w") as f:
-						f.write("# as deployed\nrules-start deny\n")
+						f.write("# as deployed\nrules-start deny\nidle-off 120\n")
 				if who not in ("m2", "n2"):
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
@@ -156,6 +156,18 @@ def main(argv):
 			r = subprocess.run([run.fuzznetd, "--fuzznet-dir=" + bad, "--prekey"], capture_output=True, text=True, timeout=30)
 			if r.returncode != 2 or "start.conf, line 2" not in r.stderr:
 				raise failed("0: a start.conf with an unknown name was taken: %d %r" % (r.returncode, r.stderr[-300:]))
+			# AND THE MACHINE'S IDLE TIME AND WAY OFF AS DEPLOYED, sec 1943 and 1944: a value out of
+			# range refused; a way off in a file others may write refused; D's idle time in force,
+			# which with no way off is the alarm saying so.
+			for text, mode, line in (("idle-off 59\n", 0o600, "line 1"), ("idle-off 60\nswitch-off true\n", 0o620, "line 2")):
+				with open(os.path.join(bad, "start.conf"), "w") as f:
+					f.write(text)
+				os.chmod(os.path.join(bad, "start.conf"), mode)
+				r = subprocess.run([run.fuzznetd, "--fuzznet-dir=" + bad, "--prekey"], capture_output=True, text=True, timeout=30)
+				if r.returncode != 2 or "start.conf, " + line not in r.stderr:
+					raise failed("0: start.conf %r (mode %o) was taken: %d %r" % (text, mode, r.returncode, r.stderr[-300:]))
+			until("0: D's deployed idle time, with no way off, was no alarm",
+			      lambda: "fzn.hostup.no-switch-off" in said("d", "list alarm 0") and "120%20s" in said("d", "list alarm 0"), 60.0)
 			rules("m1", "rule-default", "--value", "none")
 			until("0: M2 never heard each machine says", lambda: said("m2", "get rule default") == "ok none")
 			until("0: each machine saying, M1 still runs M2's verbs",

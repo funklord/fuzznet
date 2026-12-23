@@ -753,6 +753,35 @@ def main(argv):
 			      "status and list contact stayed fuzznet's; a garbled answer became error; "
 			      "the rest unsupported")
 
+			# b0h: HOSTUP FOR THE MACHINE'S OWN USERS, AND A SETTING DERIVED, sec 1944: the
+			# program hands fuzznet its user's line and its word on who may; fuzznet does the rest.
+			got = ask(sock, "get hostup-user hold self 60 backup")
+			if got != "ok":
+				raise failed("b0h: a user's hold answered %r" % got)
+			got = ask(sock, "get hostup self")
+			if not got.startswith("ok held "):
+				raise failed("b0h: the user's hold does not stand: %r" % got)
+			got = ask(sock, "get hostup-user list")
+			if ("-%d_backup," % os.getuid()) not in got:
+				raise failed("b0h: the list does not name the user's hold by name and uid: %r" % got)
+			got = ask(sock, "get hostup-user off self")
+			if got != "denied turning off is this test's administrator's":
+				raise failed("b0h: off, refused by the program's word, answered %r" % got)
+			got = ask(sock, "get hostup-user release self backup")
+			if got != "ok" or not ask(sock, "get hostup self").startswith("ok idle"):
+				raise failed("b0h: the user's release did not let the hold go: %r" % got)
+			if ask(sock, "set derived host/wake lan aa:bb:cc:dd:ee:01") != "ok 1":
+				raise failed("b0h: a setting nobody set was not derived")
+			if ask(sock, "set derived host/wake lan aa:bb:cc:dd:ee:02") != "ok 1":
+				raise failed("b0h: a setting this program derived was not derived again")
+			if ask(sock, "set setting host host/wake lan aa:bb:cc:dd:ee:99") != "ok":
+				raise failed("b0h: a person's setting was refused")
+			got = ask(sock, "set derived host/wake lan aa:bb:cc:dd:ee:03")
+			if not got.startswith("ok 0 another"):
+				raise failed("b0h: a setting a person set since was derived over: %r" % got)
+			print("livecheck: b0h: a user of the machine held, listed, was refused off and let go through "
+			      "fuzznet's own procedure; a derived setting a person set since was left")
+
 			# b2: ITS OWN DESCRIPTOR AND TIMER, sec 831: three bytes written to
 			# the FIFO it watches are read when the node's loop says so, and
 			# the loop ticks it.

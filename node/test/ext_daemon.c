@@ -403,10 +403,42 @@ static size_t local(void *ctx, fzn_origin_t origin, const fzn_request_t *request
 	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
 }
 
+/* WHO MAY, for `get hostup-user`: anybody but to turn off (sec 1944). */
+static const char *hostup_may(void *ctx, fzn_hostup_user_kind_t kind, int other)
+{
+	(void)ctx;
+	(void)other;
+	return kind == FZN_HOSTUP_USER_OFF ? "turning off is this test's administrator's" : NULL;
+}
+
 /* `local`, with the caller's credentials: `get caller` answers its uid. */
 static size_t local_from(void *ctx, fzn_origin_t origin, const fzn_peer_t *peer,
                          const fzn_request_t *request, char *reply, size_t cap)
 {
+	/* `get hostup-user LINE`, sec 1944: LINE as this machine's user who asked would type it. */
+	if (request->parsed == FZN_VERB_GET && request->arg && request->arg_len > 12u
+	    && memcmp(request->arg, "hostup-user ", 12u) == 0 && peer && cap > 1u) {
+		size_t n = fzn_daemon_hostup_user((const char *)request->arg + 12u, request->arg_len - 12u, (uid_t)peer->uid,
+		                                  hostup_may, NULL, reply, cap - 1u);
+
+		reply[n++] = '\n';
+		return n;
+	}
+	/* `set derived KEY VALUE`, sec 1944: `ok WRITTEN[ WHY]`. */
+	if (request->parsed == FZN_VERB_SET && request->arg && request->arg_len > 8u && request->arg_len < 512u
+	    && memcmp(request->arg, "derived ", 8u) == 0) {
+		char key[256], *value;
+		const char *why = NULL;
+		int n, got;
+
+		(void)snprintf(key, sizeof(key), "%.*s", (int)(request->arg_len - 8u), (const char *)request->arg + 8u);
+		if (!(value = strchr(key, ' ')))
+			return 0;
+		*value++ = '\0';
+		got = fzn_daemon_setting_derived(key, value, &why);
+		n = snprintf(reply, cap, "ok %d%s%s\n", got, why ? " " : "", why ? why : "");
+		return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
+	}
 	if (is(request, FZN_VERB_GET, "caller")) {
 		int n = peer ? snprintf(reply, cap, "ok %lu\n", (unsigned long)peer->uid)
 		             : snprintf(reply, cap, "error no caller\n");

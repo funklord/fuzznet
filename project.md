@@ -95823,3 +95823,42 @@ had no place to pass it, so a machine it served could be woken and never went of
 **Tests:** `tool/live_hostup.py` n: A, its way off in its own start.conf and idle while R holds
 the claim, does nothing and says so; R stopped, A acts. Phases c, h and j as before. Sabotage:
 two entries.
+
+## 1944. Hostup for a machine's own users, one copy, in fuzznet, 2026-12-23 {#hostup-users}
+
+Status:  settled 2026-12-23
+Decides: hostup-users
+
+The holder, 2026-12-23, here: "fuzznet keeps holds, idle time and wake too. We don't want
+multiple implementations of the same thing"; and in netcfgd (its note 20261223T1129Z): "fuzznet
+should own the hostup feature, so we don't get code duplication. Both netcfgd and diskcfgd need
+this." Each program serving a machine's node offered that machine's ordinary users -- no members
+of its estate, so without the node's verbs -- a `hostup` procedure of its own, and the two copies
+had drifted in seven ways (the holder's tag, the default why, names and key starts, who may turn
+off, the list's names, line ends, where the idle time and the way off came from).
+
+- **The procedure is fuzznet's**, `node/hostup_user.{h,c}`, called by the serving program as
+  `fzn_daemon_hostup_user(LINE, LEN, UID, MAY, CTX, REPLY, CAP)` from wherever it answers its
+  own users: `hold MACHINE SECONDS [WHY]`, `release MACHINE [WHY]`, `on`, `off`, `get`,
+  `list [FROM]`. A hold lasts 1 to 604800 s and is tagged `NAME-UID_WHY` from the caller's uid
+  (WHY `local` unless said), so `a.b` and `a_b`, `Root` and `root`, are not one owner (diskcfgd's
+  review). A start of a key, four hex digits up, is made whole among the estate's hosts, and one
+  two hosts share is refused rather than chosen between. `list`'s rows carry the two hosts'
+  names, this host's too. The answer ends at its last word.
+- **Who may is the serving program's**, its one callback: told the kind -- read, hold (holding,
+  letting go, turning on), off -- and whether the machine is another, it answers NULL or the
+  refusal's sentence. netcfgd's tiers and grants, diskcfgd's gate, each stay theirs.
+- **The machine's idle time as deployed**: `idle-off SECONDS` in start.conf (60 up, 0 never),
+  under `host/idle-off`, which stands over it; beside the way off of sec 1943.
+- **A host setting a program derives, kept unless another wrote it**:
+  `fzn_daemon_setting_derived(KEY, VALUE, &WHY)` writes it where it is unset or still holds what
+  the call last wrote, kept as a digest in `derived/KEY`; one a person or another program set
+  since is left, and said why. netcfgd's `host/wake` from a device's Wake-on-LAN is the first.
+- *Not taken:* netcfgd's text of the holds for a command line (its `hostup_text.c`), offered as
+  optional; fuzznet's own `fuzznet hostup-*` commands say them already.
+
+**Tests:** `hostup_user_test` (the words, the tag, a start made whole and one shared refused,
+the program's word, the named list), `tool/live_ext.py` b0h (through a running node: a hold,
+listed by name and uid, off refused by the program, let go; a derived setting a person set since
+left), `tool/live_rules.py` 0 (idle-off refused out of range, a way off in a file others may
+write refused, D's idle time in force). Sabotage: four entries.

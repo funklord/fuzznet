@@ -4623,6 +4623,7 @@ static const char *switch_off_command; /* this host's own way off: --switch-off=
 /* WHERE IT CAME FROM, said when it is first used; `switch-off none` in start.conf for never. */
 static const char *switch_off_from = "";
 static char switch_off_conf[256];
+static uint64_t idle_off_conf; /* start.conf's `idle-off SECONDS`, under host/idle-off (sec 1944) */
 static int switch_off_never;
 static const char *switch_off_dir; /* the store, for the claim of a daemon not root */
 static fzn_node_idle_t node_idle;
@@ -9170,6 +9171,9 @@ static void hostup_idle(uint64_t now)
 	                          (const uint8_t *)"host/idle-off", 13u, value, &value_len, &rank))
 		for (j = 0; j < value_len && value[j] >= '0' && value[j] <= '9' && idle_s < 1000000000u; j++)
 			idle_s = idle_s * 10u + (uint64_t)(value[j] - '0');
+	/* AS DEPLOYED, sec 1944: start.conf's idle time where the estate set none for this host. */
+	else
+		idle_s = idle_off_conf;
 	idle_off_unacted_s = 0;
 	if (!hostup_stopped_read)
 		hostup_stopped_load();
@@ -14079,6 +14083,100 @@ size_t fzn_daemon_publish(const char *subject, const char *name)
 static int read_in_wait(const char *line)
 {
 	return answering_local && line && (strncmp(line, "list ", 5u) == 0 || strncmp(line, "get ", 4u) == 0);
+}
+
+static size_t hostup_user_ask(void *ctx, const char *line, char *said, size_t cap)
+{
+	(void)ctx;
+	return fzn_daemon_local(line, said, cap);
+}
+
+size_t fzn_daemon_hostup_user(const char *line, size_t len, uid_t uid, fzn_hostup_user_may_t may, void *may_ctx,
+                              char *reply, size_t cap)
+{
+	const size_t n = fzn_hostup_user(line, len, uid, may, may_ctx, hostup_user_ask, NULL, reply, cap);
+
+	say(FZN_ENTRY_INFO, "node/hostup", "a user of this machine, uid %lu, asked `%.*s`: %.*s", (unsigned long)uid,
+	    (int)(len < 80u ? len : 80u), line ? line : "", (int)(n < 120u ? n : 120u), n ? reply : "no answer");
+	return n;
+}
+
+/* `ok host VALUE`'s VALUE, its %XX undone, into `out`; 0 for absent or no answer. */
+static int derived_read(const char *line, char *out, size_t cap)
+{
+	char said[1024];
+	const size_t n = fzn_daemon_local(line, said, sizeof(said) - 1u);
+	const char *v;
+	size_t at = 0;
+
+	said[n] = '\0';
+	if (n < 3u || strncmp(said, "ok ", 3) != 0 || !strncmp(said, "ok absent", 9) || !(v = strchr(said + 3, ' ')))
+		return 0;
+	for (v++; *v && *v != '\n' && *v != '\r' && at + 1u < cap; v++) {
+		unsigned c;
+
+		if (*v == '%' && v[1] && v[2] && sscanf(v + 1, "%2x", &c) == 1) {
+			out[at++] = (char)c;
+			v += 2;
+		} else {
+			out[at++] = *v;
+		}
+	}
+	out[at] = '\0';
+	return 1;
+}
+
+static void derived_digest(const char *value, char hex[17])
+{
+	uint64_t d = 1469598103934665603ull;
+
+	for (; *value; value++)
+		d = (d ^ (uint8_t)*value) * 1099511628211ull;
+	(void)snprintf(hex, 17, "%016llx", (unsigned long long)d);
+}
+
+int fzn_daemon_setting_derived(const char *key, const char *value, const char **why)
+{
+	char line[1200], cur[1024], mark[64], want[17], said[256];
+	int has_cur, has_mark;
+
+	if (why)
+		*why = NULL;
+	if (!key || !value || !*key || strchr(key, ' ') || strchr(value, '\n') || strlen(key) + strlen(value) > 900u)
+		return -1;
+	(void)snprintf(line, sizeof(line), "get setting host %s", key);
+	has_cur = derived_read(line, cur, sizeof(cur));
+	(void)snprintf(line, sizeof(line), "get setting host derived/%s", key);
+	has_mark = derived_read(line, mark, sizeof(mark));
+	derived_digest(value, want);
+	if (has_cur) {
+		char was[17];
+
+		derived_digest(cur, was);
+		if (!strcmp(cur, value)) {
+			if (!has_mark || strcmp(mark, want) != 0) {
+				(void)snprintf(line, sizeof(line), "set setting host derived/%s %s", key, want);
+				(void)fzn_daemon_local(line, said, sizeof(said));
+			}
+			return 0; /* as it should be already */
+		}
+		if (!has_mark || strcmp(mark, was) != 0) {
+			if (why)
+				*why = "another set it since, so it is theirs";
+			say(FZN_ENTRY_INFO, "node/settings", "%s left as somebody set it: this program would derive another value", key);
+			return 0;
+		}
+	}
+	(void)snprintf(line, sizeof(line), "set setting host %s %s", key, value);
+	if (fzn_daemon_local(line, said, sizeof(said)) < 2u || strncmp(said, "ok", 2) != 0) {
+		if (why)
+			*why = "the node would not set it";
+		return -1;
+	}
+	(void)snprintf(line, sizeof(line), "set setting host derived/%s %s", key, want);
+	(void)fzn_daemon_local(line, said, sizeof(said));
+	say(FZN_ENTRY_INFO, "node/settings", "%s derived by this program: %.80s", key, value);
+	return 1;
 }
 
 /* A LOCAL REQUEST IN-PROCESS, sec 835: the line read as the socket reads
@@ -35289,10 +35387,11 @@ static int rules_start = FZN_RULE_DEFAULT_BUILT;
 
 /* WHAT A HOST IS DEPLOYED WITH, sec 1935: `DIR/start.conf`, lines of `NAME VALUE`, `#` for a
  * remark, read as it starts and before anybody has connected to it to set it up. It holds
- * only until then: what a person sets is the estate's and stands over it. Two names:
- * `rules-start allow|deny`, and `switch-off COMMAND|none`, how this machine switches itself
- * off once idle (sec 1943) -- which, since it is run as this daemon's user, the file holds
- * only where nobody else may write it. NULL, or why the file is refused; a host with none has
+ * only until then: what a person sets is the estate's and stands over it. Three names:
+ * `rules-start allow|deny`; `idle-off SECONDS`, this machine's idle time where host/idle-off
+ * says none (sec 1944); and `switch-off COMMAND|none`, how it switches itself off once idle
+ * (sec 1943) -- which, since it is run as this daemon's user, the file holds only where nobody
+ * else may write it. NULL, or why the file is refused; a host with none has
  * nothing to read. */
 #define START_CONF "start.conf"
 static const char *start_conf_read(const char *dir, int rules_given, unsigned *line_at)
@@ -35333,6 +35432,14 @@ static const char *start_conf_read(const char *dir, int rules_given, unsigned *l
 				why = "rules-start takes allow or deny";
 			else if (!rules_given)
 				rules_start = start;
+		} else if (!strcmp(name, "idle-off")) {
+			char *past = NULL;
+			const unsigned long long s = strtoull(value, &past, 10);
+
+			if (!*value || !past || *past || (s && s < 60u) || s > 31536000u)
+				why = "idle-off takes the seconds a machine nothing holds stays on, 60 at the least, or 0 for never";
+			else
+				idle_off_conf = s;
 		} else if (!strcmp(name, "switch-off")) {
 			struct stat st;
 
@@ -35346,7 +35453,7 @@ static const char *start_conf_read(const char *dir, int rules_given, unsigned *l
 			else
 				(void)snprintf(switch_off_conf, sizeof(switch_off_conf), "%s", value);
 		} else {
-			why = "no such name here: rules-start and switch-off are the names there are";
+			why = "no such name here: rules-start, idle-off and switch-off are the names there are";
 		}
 	}
 	(void)fclose(f);

@@ -169,6 +169,7 @@
 #include <fuzznet/node/objects.h>
 #include <fuzznet/node/objects_binary.h>
 #include <fuzznet/node/hostup.h>
+#include <fuzznet/node/hostup_user.h>
 #include <fuzznet/node/load_watch.h>
 #include <fuzznet/node/machine_load.h>
 #include <fuzznet/node/nvidia_load.h>
@@ -509,6 +510,7 @@
 #include "node/objects.h"
 #include "node/objects_binary.h"
 #include "node/hostup.h"
+#include "node/hostup_user.h"
 #include "node/machine_load.h"
 #include "node/wake.h"
 #include "node/alarms.h"

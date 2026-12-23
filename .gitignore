@@ -437,6 +437,7 @@ __pycache__/
 /node/test/drafts_test
 /node/test/visited_test
 /node/test/login1_test
+/node/test/hostup_user_test
 /node/test/backup_file_test
 /node/test/schema_test
 /location/test/location_test

@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "hostup_user.h"
 #include "presets.h"
 #include "../chain/authz.h"
 #include "../chain/chain.h"
@@ -299,6 +300,21 @@ int fzn_daemon_journal_append(const uint8_t *object, size_t len);
  * the face's calls of this daemon's procedures are answered meanwhile (sec
  * 1837): a procedure may run while `tick` waits here, as in a face it may. */
 size_t fzn_daemon_local(const char *line, char *reply, size_t cap);
+
+/* HOSTUP FOR THIS MACHINE'S OWN USERS, sec 1944: `line` from the user `uid` at the serving
+ * program's own socket, `hold|release|on|off|get|list ...` (node/hostup_user.h), answered over
+ * this node's verbs; who may is `may`'s. The length, the line end stripped. So netcfgd,
+ * diskcfgd and any other program serving a machine carry no copy of their own. */
+size_t fzn_daemon_hostup_user(const char *line, size_t len, uid_t uid, fzn_hostup_user_may_t may, void *may_ctx,
+                              char *reply, size_t cap);
+
+/* A HOST SETTING THIS PROGRAM DERIVES, sec 1944, kept unless another wrote it: `key` (this host's
+ * own cell) set to `value` where it is unset, or where it still holds what this call last wrote
+ * -- netcfgd's `host/wake` from a device's Wake-on-LAN, say. One a person or another program set
+ * since is theirs and is left. What was last written is kept beside it as a digest,
+ * `derived/KEY`. 1 written, 0 left as it is (said why in `why`, NULL for none wanted), -1 not
+ * asked. Over `fzn_daemon_local`, so from wherever that answers. */
+int fzn_daemon_setting_derived(const char *key, const char *value, const char **why);
 
 /* TELL THE NODE'S SUBSCRIBERS, sec 843: `event SUBJECT NAME` to every
  * client holding `get events` open (sec 669), as fuzznet's own changes are
