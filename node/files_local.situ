@@ -34,12 +34,12 @@ enum op : u8 {
 	sound_page  = 146, // the held tunes from FROM queued so, as `add sound from N`
 	sound_done  = 147, // an answer: how far the queueing got, and how many wait to be heard
 	music_file  = 148, // one file's music row, by its root, as the music catalogue lists it (sec 1725)
-	put_cancel  = 149, // a put stopped, as `remove put [ID|now]` (sec 1963)
-	word        = 150, // a file's word set or taken off, as `set|remove tag ROOT NAME [VALUE]` (sec 1963)
-	keep        = 151, // a copy kept, as `set|remove duplicates kept ROOT [this|only]` (sec 1963)
-	duplicates  = 152, // what the duplicates come to, as `get duplicates` (sec 1963)
+	put_cancel  = 149, // a put stopped, as `remove put [ID|now]` (sec 1957)
+	word        = 150, // a file's word set or taken off, as `set|remove tag ROOT NAME [VALUE]` (sec 1957)
+	keep        = 151, // a copy kept, as `set|remove duplicates kept ROOT [this|only]` (sec 1957)
+	duplicates  = 152, // what the duplicates come to, as `get duplicates` (sec 1957)
 	duplicates_row = 153, // an answer: them
-	fetch_at    = 154, // a file fetched from an offset, as `fetch file REF at N` (sec 1963)
+	fetch_at    = 154, // a file fetched from an offset, as `fetch file REF at N` (sec 1957)
 	default     = error,
 }
 
@@ -241,7 +241,7 @@ struct library_row {
 	u8   name[name_len];
 }
 
-// A PUT STOPPED, sec 1963: NOW 1 the one running, stopped where it stands,
+// A PUT STOPPED, sec 1957: NOW 1 the one running, stopped where it stands,
 // as `remove put now`; else ID the put's, 0 the newest, as `remove put
 // [ID]`. A STATUS answers it.
 struct put_cancel {
@@ -261,7 +261,7 @@ struct word {
 	u8   value[value_len];
 }
 
-// THE COPY ROOT KEPT, sec 1963: KEPT 1 `this`, 2 `only`, 0 the word taken
+// THE COPY ROOT KEPT, sec 1957: KEPT 1 `this`, 2 `only`, 0 the word taken
 // back, as `set|remove duplicates kept ROOT`. A STATUS answers it.
 struct keep {
 	u8   root[32];

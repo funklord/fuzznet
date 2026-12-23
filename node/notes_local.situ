@@ -30,14 +30,14 @@ enum op : u8 {
 	trash_empty = 143, // the trash emptied, as `remove note trash` (sec 1220)
 	trash_emptied = 144, // an answer: what was queued, and what waits
 	attach   = 145, // a file attached in a folder, as `add attachment` (sec 1220)
-	occurrence = 146, // a task done or undone, an occurrence skipped, detached or split (sec 1963)
-	agenda   = 147, // the occurrences in a window, as `list agenda` (sec 1963)
+	occurrence = 146, // a task done or undone, an occurrence skipped, detached or split (sec 1957)
+	agenda   = 147, // the occurrences in a window, as `list agenda` (sec 1957)
 	agenda_row = 148, // an answer: one occurrence
-	tasks    = 149, // the tasks, as `list tasks [all]` (sec 1963)
+	tasks    = 149, // the tasks, as `list tasks [all]` (sec 1957)
 	task_row = 150, // an answer: one task
-	meta     = 151, // a note's colour and labels, as `get note ID meta` (sec 1963)
+	meta     = 151, // a note's colour and labels, as `get note ID meta` (sec 1957)
 	meta_row = 152, // an answer: them
-	write_out = 153, // a part, version or folder written to a file here (sec 1963)
+	write_out = 153, // a part, version or folder written to a file here (sec 1957)
 	written  = 154, // an answer: what was written
 	default  = error,
 }
@@ -228,7 +228,7 @@ struct note_row {
 	u8   labels[labels_len];
 }
 
-// NOTE ID changed as a calendar item, sec 1963: WHAT 1 its task done, 2
+// NOTE ID changed as a calendar item, sec 1957: WHAT 1 its task done, 2
 // not done again, as `set note ID done|undone`; 3 the occurrence at START
 // skipped, 4 detached into a note of its own, 5 the series split there, as
 // `set note ID skip|detach|split START`. START seconds since 1970, 0 for

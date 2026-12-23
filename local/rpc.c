@@ -1233,7 +1233,7 @@ static int node_line(const char *e, size_t e_len, fzn_rpc_inbox_entry_t *out, ui
 	return kind;
 }
 
-/* THE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1964): each answer's
+/* THE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1958): each answer's
  * rows kept whole, then its STATUS. A page of the address book or of a
  * group's water is a reply line's worth, so fits in the rows held. */
 #define MOVED_ROWS 48
@@ -2984,7 +2984,7 @@ int fzn_rpc_device_invite(fzn_rpc_t *c, char *code, size_t cap) {
 	return FZN_RPC_OK;
 }
 
-/* ---- the estate's devices and machines in binary, sec 1961 ----
+/* ---- the estate's devices and machines in binary, sec 1955 ----
  *
  * Each call asks its members_local message first and reads its rows, a node
  * of before answering it malformed and asked again in the verb's words. */
@@ -13350,7 +13350,7 @@ static void clock_estate_each(void *ctx, const uint8_t *msg, size_t len) {
 int fzn_rpc_clock_get(fzn_rpc_t *c, fzn_rpc_clock_estate_t *out) {
 	memset(out, 0, sizeof(*out));
 	out->state = FZN_RPC_CLOCK_UNSURE;
-	/* IN BINARY FIRST, sec 1961. */
+	/* IN BINARY FIRST, sec 1955. */
 	{
 		static const uint8_t req[] = { FZN_CMD_TIME, FZN_TIME_LOCAL_OP_CLOCK };
 		struct clock_answer a;
@@ -17836,7 +17836,7 @@ int fzn_rpc_named_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_named
 	return list_paged(c, "named", named_row, &e);
 }
 
-/* ---- this machine's own in binary, fuzznet sec 1962 ----------------------- */
+/* ---- this machine's own in binary, fuzznet sec 1956 ----------------------- */
 
 /* HOSTUP, ALARMS, NAMED FILES, THE SPARE, THE HALT, THE SECRET, WHO IS IN
  * CHARGE AND WHAT CHANGED IN IT: each call asks in binary first -- the
@@ -18528,7 +18528,7 @@ int fzn_rpc_setting_votes(fzn_rpc_t *c, fzn_rpc_setting_votes_t *out) {
 	return rc;
 }
 
-/* ---- the calendar and its kin in binary, sec 1963 ---- */
+/* ---- the calendar and its kin in binary, sec 1957 ---- */
 
 /* ROWS OF ONE OP, then a STATUS: `take` reads each row's body; a row of
  * another op, a second STATUS or a row after it, the answer's fault. */
@@ -18807,7 +18807,7 @@ static int written_take(struct cal_answer *a, situ_view_t v) {
 	return 1;
 }
 
-/* A NOTE WRITTEN OUT to PATH on the node, sec 1963: WHAT 1 a part, 2 a
+/* A NOTE WRITTEN OUT to PATH on the node, sec 1957: WHAT 1 a part, 2 a
  * version, 3 to 5 a folder's page. */
 static int write_out_binary(fzn_rpc_t *c, const uint8_t id[32], unsigned what, uint64_t from, const char *path,
                             struct written_out *o, int *text) {
@@ -18879,7 +18879,7 @@ int fzn_rpc_notes_folder_write_page(fzn_rpc_t *c, const uint8_t folder[32], enum
 	return FZN_RPC_OK;
 }
 
-/* ---- a put stopped, a word, a copy kept, the duplicates, a fetch, in binary, sec 1963 ---- */
+/* ---- a put stopped, a word, a copy kept, the duplicates, a fetch, in binary, sec 1957 ---- */
 
 /* A FILES REQUEST ANSWERED BY A STATUS ALONE: FZN_RPC_OK and `*text` 0
  * when answered, `*text` 1 when the node reads none. */

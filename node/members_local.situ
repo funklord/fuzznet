@@ -44,7 +44,7 @@ enum op : u8 {
 	granted        = 157, // an answer: the grantee's whole admin chain
 	unlink         = 158, // a sibling this host sends nothing, as `remove sibling KEY` (sec 1595)
 	relink         = 159, // linked again, as `add sibling KEY`
-	// 180 to 209: the estate's devices and machines (sec 1961).
+	// 180 to 209: the estate's devices and machines (sec 1955).
 	offering       = 180, // a window to be found in opened, as `add offer SECONDS`, or closed at 0
 	look           = 181, // the network asked who offers, as `fetch offer`
 	offers         = 182, // what answered, as `list offer`
@@ -75,7 +75,7 @@ enum op : u8 {
 	machine_own_row = 207, // an answer: whether it is
 	ssh_way        = 208, // how a host is reached by ssh, `get|set|remove setting host net/ssh/KEY`
 	ssh_way_row    = 209, // an answer: the jump and the far end
-	// THIS MACHINE'S OWN, 210 to 239 (fuzznet sec 1962): hostup, alarms,
+	// THIS MACHINE'S OWN, 210 to 239 (fuzznet sec 1956): hostup, alarms,
 	// named files, the spare, the halt, the secret, who is in charge and
 	// what changed in it -- each its text verb run, answered in rows.
 	hostup_add       = 210, // a hold, as `add hostup TARGET TAG SECONDS`
@@ -414,7 +414,7 @@ struct ssh_way_row {
 	u8   far[far_len];
 }
 
-// WHAT A `machine` ASKS (sec 1962), each its text verb's: SPARE_MAKE `add
+// WHAT A `machine` ASKS (sec 1956), each its text verb's: SPARE_MAKE `add
 // spare`, a spare_made_row; SPARE_LIST `list spare`, a spare_row each;
 // SPARE_HELD `get spare`, a spare_held_row; SPARE_AWAY `remove spare`; HALT
 // and UNHALT `add` and `remove halt`; HALTED `get halt`, a halted_row;

@@ -47,7 +47,7 @@ static void probe_invite(void *ctx, const fzn_rpc_invite_t *one)
 		++*(size_t *)ctx;
 }
 
-/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1961: what a fresh host
+/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1955: what a fresh host
  * has offering, its invites, machines, leaving and clients, each read; and
  * an invite made for a machine, listed, and ended by its code. */
 static void probe_estate(void)
@@ -252,7 +252,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "rpc_probe: a fresh host had sent %zu stickers\n", recent.count);
 	}
 
-	/* THIS MACHINE'S OWN, in binary (sec 1962): each answered by the binary
+	/* THIS MACHINE'S OWN, in binary (sec 1956): each answered by the binary
 	 * leg -- `c.asked` names the bytes, not a verb -- and read; a host that
 	 * is none refused in the node's words. */
 	{
@@ -289,7 +289,7 @@ int main(int argc, char **argv)
 		}
 	}
 
-	/* THE VERBS MOVED IN BINARY, 2026-12-23 (sec 1964): each answered in
+	/* THE VERBS MOVED IN BINARY, 2026-12-23 (sec 1958): each answered in
 	 * binary -- the request under way said `binary` -- and read; those a
 	 * fresh host refuses, refused in words. */
 	{

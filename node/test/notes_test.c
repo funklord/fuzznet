@@ -719,7 +719,7 @@ static void test_writes_in_binary(void)
 	CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && status_at(0, FZN_STATUS_OK)
 	              && ask(line) == FZN_REPLY_OK && has("to%20do") && has("dairy"),
 	      "labels changed in binary, one with a space, were not the note's");
-	/* THE META IN BINARY, sec 1963: the colour and the labels, raw. */
+	/* THE META IN BINARY, sec 1957: the colour and the labels, raw. */
 	msg[0] = FZN_CMD_NOTES;
 	msg[1] = FZN_NOTES_LOCAL_OP_META;
 	memset(msg + 2, 0, 32u);
@@ -2305,7 +2305,7 @@ static void test_import_vcard(void)
 				      "one VCALENDAR across the pages, as written at once");
 				notes.import_batch = 0u;
 			}
-			/* THE FOLDER WRITTEN OUT IN BINARY, sec 1963: `written`, its
+			/* THE FOLDER WRITTEN OUT IN BINARY, sec 1957: `written`, its
 			 * numbers the verb's, then ok. */
 			{
 				uint8_t wmsg[2u + 32u + 1u + 8u + 2u + 96u] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_WRITE_OUT };
@@ -2696,7 +2696,7 @@ static void test_import_vcard(void)
 		CHECK(ask("list agenda 1893369600 1893888000 3") == FZN_REPLY_OK
 		              && !strncmp(detail_of(), "4 3 1893801600,", 15u),
 		      "a page from the fourth");
-		/* THE AGENDA IN BINARY, sec 1963: the four, whole, in the verb's
+		/* THE AGENDA IN BINARY, sec 1957: the four, whole, in the verb's
 		 * order, then ok; a window ending before it starts refused. */
 		{
 			uint8_t ask_msg[18] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_AGENDA };
@@ -2966,7 +2966,7 @@ static void test_import_vcard(void)
 			      "a trashed task is on no list");
 			snprintf(tline, sizeof(tline), "set note %s untrash", taxes);
 			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: back from the trash");
-			/* THE TASKS IN BINARY, sec 1963: with `all` the three, the
+			/* THE TASKS IN BINARY, sec 1957: with `all` the three, the
 			 * done one last and said done; then undone again in binary,
 			 * as `set note ID undone`. */
 			{

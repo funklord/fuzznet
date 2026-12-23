@@ -96074,7 +96074,7 @@ reported only where a ban reached (`fzn_rule_decide`), so this changes nothing e
 **Tests:** `tool/live_ext.py` c4: banned and given `use` back, B calls `jobs` and is refused
 `echo`. Sabotage: one entry.
 
-## 1961. The local leg in binary: the estate's devices and machines, 2026-12-23 {#local-binary-estate}
+## 1955. The local leg in binary: the estate's devices and machines, 2026-12-23 {#local-binary-estate}
 
 Status:  settled 2026-12-23
 Decides: local-binary-estate
@@ -96113,7 +96113,7 @@ and the rows read, a node of before asked again in text; `rpc_probe` (`live_rpc`
 machines, clients, a leaving and the invites of a fresh host, makes an invite for a machine, finds
 it listed and ends it by its code. Sabotage: six in `rpc_test`, two in `live_rpc` only.
 
-## 1962. The local leg in binary: this machine's own, 2026-12-23 {#local-binary-machine}
+## 1956. The local leg in binary: this machine's own, 2026-12-23 {#local-binary-machine}
 
 Status:  settled 2026-12-23
 Decides: local-binary-machine
@@ -96157,7 +96157,7 @@ The text read is still checked by the earlier tests, which speak to a node with 
 binary leg and read, and a host that is none refused in its words. Sabotage: four
 entries (`daemon-machine-*`, `rpc-machine-denied-as-error`, `rpc-hostup-until-as-next`).
 
-## 1963. The local leg in binary: the calendar, a note's meta and what is written out, 2026-12-23 {#local-binary-calendar}
+## 1957. The local leg in binary: the calendar, a note's meta and what is written out, 2026-12-23 {#local-binary-calendar}
 
 Status:  settled 2026-12-23
 Decides: local-binary-calendar
@@ -96227,7 +96227,7 @@ verbs asked of a node reading no binary); `live_duplicates` 0 (the figures in bi
 refused); `live_catalog` w (a title said in binary taken up at both hosts, a kind refused); the
 vectors. Sabotage: six entries, three caught by the live scripts alone.
 
-## 1964. The local leg in binary: messages' remaining verbs, the address book and a group's water, 2026-12-23 {#local-binary-w4}
+## 1958. The local leg in binary: messages' remaining verbs, the address book and a group's water, 2026-12-23 {#local-binary-w4}
 
 Status:  settled 2026-12-23
 Decides: local-binary-w4

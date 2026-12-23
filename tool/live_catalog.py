@@ -397,7 +397,7 @@ def main(argv):
 				expect(socks["b"], "b", "set tag %s title Fixed%%20at%%20B" % clip_root, "ok")
 				until(lambda: titled("a", "Fixed at B") and titled("b", "Fixed at B"), "w-b")
 
-				# THE WORD IN BINARY, sec 1963: as `set tag`, taken up at both;
+				# THE WORD IN BINARY, sec 1957: as `set tag`, taken up at both;
 				# a word on what a person may not say refused in the verb's.
 				def word(name, value):
 					return bytes([0x01, 0x96]) + bytes.fromhex(clip_root) + bytes([1, len(name)]) + name \

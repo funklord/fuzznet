@@ -30798,7 +30798,7 @@ static int local_file_acts(int fd, const uint8_t *msg, size_t len)
 	return verb_status(fd, reply, n);
 }
 
-/* A FILES VERB RUN AS THE SOCKET RUNS ITS LINE, sec 1963: its checks,
+/* A FILES VERB RUN AS THE SOCKET RUNS ITS LINE, sec 1957: its checks,
  * its record and its answer the verb's. 0 where no verb took it. */
 static size_t files_verb(fzn_origin_t origin, fzn_verb_t verb, const char *arg, size_t arg_len, char *reply,
                          size_t cap)
@@ -30813,7 +30813,7 @@ static size_t files_verb(fzn_origin_t origin, fzn_verb_t verb, const char *arg, 
 }
 
 /* A PUT STOPPED, A WORD ON A FILE, A COPY KEPT, THE DUPLICATES' FIGURES AND
- * A FETCH FROM AN OFFSET, sec 1963: each its verb, as the socket runs it,
+ * A FETCH FROM AN OFFSET, sec 1957: each its verb, as the socket runs it,
  * so text and binary cannot do two things; the figures a row, then ok. */
 static int local_files_verbs(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
@@ -31089,7 +31089,7 @@ static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return local_binary_status(fd, FZN_STATUS_DENIED, "the library is this node's own user's"), 0;
-	/* A PUT STOPPED, A WORD, A COPY KEPT, THE DUPLICATES, A FETCH, sec 1963. */
+	/* A PUT STOPPED, A WORD, A COPY KEPT, THE DUPLICATES, A FETCH, sec 1957. */
 	if (len >= 2u && msg[1] >= FZN_FILES_LOCAL_OP_PUT_CANCEL && msg[1] <= FZN_FILES_LOCAL_OP_FETCH_AT)
 		return local_files_verbs(fd, origin, msg, len);
 	/* A FILE DESCRIBED, sec 1309: the catalogue's verb, as the socket runs it. */
@@ -31751,7 +31751,7 @@ static int local_grant_admin(int fd, fzn_origin_t origin, situ_view_t v)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
-/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1961: offering and
+/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1955: offering and
  * looking, the invites nobody has used, a machine's hosts and its leaving,
  * the clients let in, and two of a host's settings -- each its text verb's
  * line run through the local dispatch, so every check is that verb's and a
@@ -32694,7 +32694,7 @@ static int local_loads(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
  * node's own user alone, as the verb is. */
 #include "../wire/generated/time_local.h"
 #include "../wire/generated/time_local_build.h"
-/* THIS NODE'S CLOCK AGAINST THE ESTATE'S IN BINARY, sec 1961: `get clock`'s
+/* THIS NODE'S CLOCK AGAINST THE ESTATE'S IN BINARY, sec 1955: `get clock`'s
  * `ok OFFSET_MS DEVICES right|wrong|unsure`, the offset signed, as a row. */
 static int local_clock_estate(int fd, fzn_origin_t origin)
 {
@@ -33153,7 +33153,7 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
-/* THE VERBS MOVED IN BINARY, 2026-12-23 (sec 1964): a line taken back, one
+/* THE VERBS MOVED IN BINARY, 2026-12-23 (sec 1958): a line taken back, one
  * conversation's count, a mail marked and the mails' count, a call rung,
  * this user's typing, a mute, a group's water, the address book and a
  * merge -- each run through its text verb's own handler on the local
@@ -33978,7 +33978,7 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_logins(fd, origin, peer, msg, len);
 	if (len && msg[0] == FZN_CMD_TRANSFER)
 		return local_transfers(fd, origin, msg, len);
-	/* THIS MACHINE'S OWN, sec 1962: the members category's 210 on. */
+	/* THIS MACHINE'S OWN, sec 1956: the members category's 210 on. */
 	if (len >= 2u && msg[0] == FZN_CMD_MEMBERS && msg[1] >= FZN_MEMBERS_LOCAL_OP_HOSTUP_ADD
 	    && msg[1] <= FZN_MEMBERS_LOCAL_OP_SETTING_VOTE_ROW)
 		return local_machine(fd, origin, msg, len);
@@ -37778,7 +37778,7 @@ static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	return n < cap ? n : 0u;
 }
 
-/* ---- this machine's own in binary, sec 1962 -------------------------------- */
+/* ---- this machine's own in binary, sec 1956 -------------------------------- */
 
 /* HOSTUP, ALARMS, NAMED FILES, THE SPARE, THE HALT, THE SECRET, WHO IS IN
  * CHARGE AND WHAT CHANGED IN IT, IN BINARY (node/members_local.situ, ops 210

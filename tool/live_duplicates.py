@@ -164,7 +164,7 @@ def main(argv):
 				got = ask(sock, line).strip()
 				if got != want:
 					raise failed("0: %s with nothing printed answered %r, not %r" % (line, got, want))
-			# AND IN BINARY, sec 1963: the six figures a row, then ok.
+			# AND IN BINARY, sec 1957: the six figures a row, then ok.
 			got = binary(sock, bytes([0x01, 0x98]))
 			if got != [bytes([0x01, 0x99]) + bytes(48), bytes([0x13, 0, 0])]:
 				raise failed("0: the duplicates' figures asked in binary answered %r" % got)
@@ -285,7 +285,7 @@ def main(argv):
 			reply = ask(sock, "set duplicates kept %s this" % ("ab" * 32))
 			if not reply.startswith("error"):
 				raise failed("f2: a file in no group kept answered %r" % reply)
-			# THE WORD IN BINARY, sec 1963: as the verb, kept and taken back,
+			# THE WORD IN BINARY, sec 1957: as the verb, kept and taken back,
 			# and a file in no group refused in the verb's words.
 			for kept, first in ((1, jpg), (0, png)):
 				got = binary(sock, bytes([0x01, 0x97]) + bytes.fromhex(jpg) + bytes([kept]))

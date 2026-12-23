@@ -14,7 +14,7 @@ endian big;
 enum op : u8 {
 	clocks    = 128, // every peer whose clock disagrees, as `list clock` lists them
 	clock_row = 129, // an answer: one peer
-	clock     = 130, // this node's clock against the estate's, as `get clock` (sec 1961)
+	clock     = 130, // this node's clock against the estate's, as `get clock` (sec 1955)
 	estate_row = 131, // an answer: how far off, by how many devices, and whether wrong
 	default   = error,
 }

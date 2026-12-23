@@ -5268,7 +5268,7 @@ static int number_word(const uint8_t **at, size_t *left, int64_t *v)
 
 /* EVERY OCCURRENCE overlapping [FROM, TO), as `list agenda` lists them,
  * into `a` in order of start, the view loaded: NULL, or why not -- for the
- * verb and its binary form alike (sec 1963). */
+ * verb and its binary form alike (sec 1957). */
 static const char *agenda_gather(fzn_node_notes_t *n, int64_t from, int64_t to, struct agenda *a)
 {
 	static fzn_note_t note;
@@ -5536,7 +5536,7 @@ static int by_due(const void *pa, const void *pb)
 
 /* EVERY TASK not done, or with ALL every one, as `list tasks` lists them:
  * the rows, and the order and depth to list them in, the view loaded --
- * NULL, or why not, for the verb and its binary form alike (sec 1963).
+ * NULL, or why not, for the verb and its binary form alike (sec 1957).
  * The caller frees the three. */
 static const char *tasks_gather(fzn_node_notes_t *n, int all, struct task_row **rows_out, uint32_t **order,
                                 uint32_t **depth, size_t *count_out)
@@ -5715,7 +5715,7 @@ static int binary_made(fzn_node_notes_put_t put, void *put_ctx, const char *repl
 	return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
 }
 
-/* THE CALENDAR AND ITS KIN ON THE LOCAL LEG, sec 1963: each as its verb
+/* THE CALENDAR AND ITS KIN ON THE LOCAL LEG, sec 1957: each as its verb
  * does it -- a write through the verb's own handler, with the argument it
  * takes; a listing from the same gathering the verb's pages are cut from,
  * whole, a row each and then ok -- so text and binary cannot say two

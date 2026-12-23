@@ -1505,7 +1505,7 @@ static void test_objects_in_binary(void)
 	l.count = 0;
 }
 
-/* THE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1964): each asked in
+/* THE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1958): each asked in
  * the schema's bytes, its rows and the STATUS's words read back, and a node
  * that reads none of them -- or calls one malformed -- asked again by its
  * verb. */
@@ -2322,7 +2322,7 @@ static void power_each(void *ctx, const fzn_rpc_power_t *p)
 	power_rows++;
 }
 
-/* THIS MACHINE'S OWN IN BINARY, sec 1962: each call asked in the members
+/* THIS MACHINE'S OWN IN BINARY, sec 1956: each call asked in the members
  * category's bytes, 210 on, its rows read back and a STATUS closing them;
  * a refusal in the node's words; and a node of before asked in text. */
 static void test_machine_in_binary(void)
@@ -2938,7 +2938,7 @@ static void invite_seen(void *ctx, const fzn_rpc_invite_t *one)
 	s->n++;
 }
 
-/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1961: each call asked in
+/* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1955: each call asked in
  * members_local's bytes, its rows read back -- the offering hosts with room
  * for one of two, the invites nobody used, a machine's hosts and its votes,
  * how a leaving stands with one kind said under two slots, the clients, a
@@ -3543,7 +3543,7 @@ static void test_file_status_in_binary(void)
 	}
 }
 
-/* THE LIBRARY'S SMALL WRITES IN BINARY, sec 1963: a put stopped, a word, a
+/* THE LIBRARY'S SMALL WRITES IN BINARY, sec 1957: a put stopped, a word, a
  * copy kept and a fetch from an offset asked in their bytes, the
  * duplicates' figures read from their row, and a node reading no binary
  * asked the verbs. */
@@ -3601,7 +3601,7 @@ static void test_files_verbs_in_binary(void)
 	}
 }
 
-/* THE CALENDAR AND ITS KIN IN BINARY, sec 1963: each request's bytes, its
+/* THE CALENDAR AND ITS KIN IN BINARY, sec 1957: each request's bytes, its
  * rows read, a cut answer refused, and a node reading no binary asked the
  * verb. */
 static void test_calendar_in_binary(void)
