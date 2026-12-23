@@ -150,6 +150,10 @@ def main(argv):
 			until("d: M never joined A", lambda: key("m", 2) == key("a", 2))
 			until("d: M took no address", lambda: ask(socks["m"], "set setting host net/address 127.0.0.1 " + port["m"]) == "ok", 60.0)
 			m, a = key("m", 1), key("a", 1)
+			# ONE IN CHARGE AS A DEVICE ALREADY is refused in words (fuzzypickles, 20261223T1338Z).
+			got = ask(socks["a"], "add fallback " + a)
+			if not got.startswith("error that key is in charge already"):
+				raise failed("d: a key in charge as a device was taken as a fallback: %r" % got)
 			does("a", "add fallback " + m)
 			until("d: M is no fallback at A: %r" % ask(socks["a"], "list root"), lambda: m + ",fallback" in does("a", "list root"), 60.0)
 			until("d: M never heard it is in charge", lambda: m in does("m", "list root"), 60.0)

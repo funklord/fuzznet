@@ -19491,6 +19491,16 @@ static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request,
 			return (size_t)snprintf(reply, cap, "denied who is in charge is this node's own user's\n");
 		if (!roots || !running_admin->store || !contact_id || !roots->trusted.now)
 			return (size_t)snprintf(reply, cap, "error this node keeps no estate with a trusted set\n");
+		/* ONE IN CHARGE AS A DEVICE ALREADY, sec 1939: the record would change nothing, and was
+		 * answered ok (fuzzypickles, 20261223T1338Z). */
+		if (fzn_trusted_set_member(roots->trusted.now, key) && !fzn_trusted_set_fallback(roots->trusted.now, key)) {
+			say(FZN_ENTRY_INFO, "node/roots", "%02x%02x%02x%02x not put in as a fallback: it is in charge as a device already",
+			    key[0], key[1], key[2], key[3]);
+			return (size_t)snprintf(reply, cap, "error that key is in charge already, as a device: a fallback is a "
+			                                    "machine's own key, not yet in charge\n");
+		}
+		if (fzn_trusted_set_fallback(roots->trusted.now, key))
+			return (size_t)snprintf(reply, cap, "ok\n");
 		err = fzn_node_roots_fallback(roots, running_admin->store, key, contact_id->pubkey, running_admin->id->sign);
 		if (err != FZN_NODE_ROOTS_OK)
 			return (size_t)snprintf(reply, cap, "error %s\n",

@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"fallback-over-a-device",
+		"node/daemon.c",
+		"\t\tif (fzn_trusted_set_member(roots->trusted.now, key) && !fzn_trusted_set_fallback(roots->trusted.now, key)) {\n",
+		"\t\tif (0) {\n",
+		"a key in charge as a device is answered ok as a fallback, and nothing changes; live_secret d -- sec 1939",
+	),
+	(
 		"wake-undelegated",
 		"node/daemon.c",
 		"\tif (!wake_delegated())\n\t\treturn;\n",

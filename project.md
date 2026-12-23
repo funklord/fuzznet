@@ -95653,6 +95653,9 @@ every record of before reads as it did, and situ calls the change compatible.
   (2026-12-23). The alarm's text had run past what an alarm holds, about 214 characters after its
   subject, and the advice at its end was cut; it is said shorter now.
 
+- **A key in charge as a device is refused as a fallback**, in words: the record would have
+  changed nothing and was answered `ok` (fuzzypickles, 20261223T1338Z). One a fallback already is
+  `ok` and nothing is written.
 - **In the hosts window** (2026-12-23): for the host chosen, where it is its machine's own (sec
   1900), *Let it stand in*, with what that means beside it; ticked from who is in charge, it puts
   the host in as a fallback, and unticked takes it out. A program reads which keys are fallbacks
