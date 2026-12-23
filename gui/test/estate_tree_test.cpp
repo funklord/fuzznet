@@ -14,6 +14,7 @@
 #include "shot.h"
 #include "../menu_exec.h"
 
+#include <QLineEdit>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QPushButton>
@@ -195,6 +196,10 @@ int main(int argc, char **argv)
 	              && !strcmp(last_hold, "set hostup fedcba9876543210 off")
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
+
+	/* EVERY INPUT NAMED, the setting's words too before any is typed (fuzzypickles, 20261223T1420Z). */
+	for (QLineEdit *e : v.findChildren<QLineEdit *>())
+		CHECK(!e->accessibleName().isEmpty() && !e->objectName().isEmpty(), "an input of the machine list has no name");
 
 	/* AN ACTION WHERE ITS PROGRAM RUNS (diskcfgd, 20261223T1345Z): snurra runs on the desk, not the backup. */
 	v.add_action_where(QStringLiteral("snurra"), QStringLiteral("Play here"), [](const QString &, const QString &) {});

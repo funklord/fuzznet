@@ -115,6 +115,10 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	/* WORDS TYPED FOR A SETTING, sec 1946, here and not in a dialog of Qt's: a second window
 	 * aborts an Android app under TalkBack, as the style gate says. Enter sets it. */
 	m_edit = new QLineEdit(this);
+	/* NEVER NAMELESS, though hidden until a setting is typed: TalkBack reads every input by its
+	 * name (fuzzypickles, 20261223T1420Z). The setting's label stands for it once shown. */
+	m_edit->setObjectName(QStringLiteral("estate_setting_words"));
+	m_edit->setAccessibleName(tr("A machine setting's words"));
 	m_edit->hide();
 	col->addWidget(m_edit);
 	connect(m_edit, &QLineEdit::returnPressed, this, [this]() {
