@@ -17331,15 +17331,9 @@ static void acts_as_tick(void)
 	if (now < next && next <= now + 60000u)
 		return;
 	next = now + 60000u;
-	if (!contact_id || !running_admin || !running_admin->roots)
-		return;
-	/* THE KEY IT HOLDS TO ACT AS, whether or not its own view of the set has it standing yet: the
-	 * set the others judge by decides (fuzzypickles, 20261223T1757Z: a joined device said its host
-	 * key, as its view did not show the root key it holds standing, while the desk had it in charge
-	 * by that key). Its host key where it holds none and that stands. */
-	if (running_admin->roots->key_held)
-		root = running_admin->roots->key;
-	else if (!fzn_node_roots_acting(running_admin->roots, contact_id->pubkey, running_admin->id->sign, &root, &signs) || !root)
+	if (!contact_id || !running_admin || !running_admin->roots
+	    || !fzn_node_roots_acting(running_admin->roots, contact_id->pubkey, running_admin->id->sign, &root, &signs)
+	    || !root)
 		return;
 	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
 		hex[2u * i] = (uint8_t)HEX[root[i] >> 4];
