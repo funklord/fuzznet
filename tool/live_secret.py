@@ -153,6 +153,11 @@ def main(argv):
 			does("a", "add fallback " + m)
 			until("d: M is no fallback at A: %r" % ask(socks["a"], "list root"), lambda: m + ",fallback" in does("a", "list root"), 60.0)
 			until("d: M never heard it is in charge", lambda: m in does("m", "list root"), 60.0)
+			# AS A PROGRAM READS IT, in binary (the hosts window's way): M marked a fallback.
+			shown = subprocess.run([fuzznet, "estate-show", "--node-socket", socks["a"]], capture_output=True, text=True,
+			                       timeout=30).stdout
+			if not any(l.strip().startswith(m) and "(a fallback" in l for l in shown.splitlines()):
+				raise failed("d: estate-show does not mark M a fallback: %r" % shown)
 			got = ask(socks["m"], "remove root " + a + " none")
 			if not got.startswith("ok"):
 				raise failed("d: M could not ask to take A out: %r" % got)

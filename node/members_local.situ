@@ -157,10 +157,12 @@ struct answer_ask {
 	u8   let_in [max = 1];
 }
 
-// KEY a root's; ACTING 1 where this host acts as it.
+// KEY a root's; ACTING 1 where this host acts as it; FALLBACK 1 where it is a machine's own key,
+// whose changes alone wait a week (fuzznet sec 1939).
 struct root_row {
 	u8   key[32];
 	u8   acting [max = 1];
+	u8   fallback [max = 1];
 }
 
 struct quorum_row {

@@ -30754,6 +30754,23 @@ static int local_self(int fd, fzn_origin_t origin)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* WHETHER `mark` IS AMONG THE MARKS of a listed key, `,acting,fallback`, from its first comma
+ * `c1` (NULL: none) to `end`. */
+static int word_marked(const char *c1, const char *end, const char *mark)
+{
+	const size_t len = strlen(mark);
+	const char *p = c1, *next;
+
+	while (p && p < end) {
+		p++;
+		next = memchr(p, ',', (size_t)(end - p));
+		if ((size_t)((next ? next : end) - p) == len && memcmp(p, mark, len) == 0)
+			return 1;
+		p = next;
+	}
+	return 0;
+}
+
 static int local_governance(int fd, fzn_origin_t origin, unsigned op)
 {
 	static char reply[FZN_REPLY_MAX + 64u], more[FZN_REPLY_MAX + 64u];
@@ -30786,7 +30803,8 @@ static int local_governance(int fd, fzn_origin_t origin, unsigned op)
 			c1 = memchr(w, ',', n);
 			if (roots) {
 				if (!gov_key(w, c1 ? (size_t)(c1 - w) : n, a)
-				    || fzn_members_local_root_row_build(row, sizeof(row), a, (uint8_t)(c1 && !memcmp(c1 + 1, "acting", 6)), &row_len)
+				    || fzn_members_local_root_row_build(row, sizeof(row), a, (uint8_t)word_marked(c1, w + n, "acting"),
+				                                        (uint8_t)word_marked(c1, w + n, "fallback"), &row_len)
 				               != SITU_OK
 				    || fzn_members_local_message_build_root_row(out, sizeof(out), (uint8_t)FZN_CMD_MEMBERS, row,
 				                                                row_len, &k)

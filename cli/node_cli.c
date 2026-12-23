@@ -5522,7 +5522,8 @@ static int do_estate_show(void) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("roots (%zu), k %u -- votes it takes to revoke a host:\n", roots.count, roots.k);
 	for (size_t i = 0; i < roots.count; i++)
-		printf("  %s%s\n", roots.root[i].key, roots.root[i].acting ? "  (this host acts as it)" : "");
+		printf("  %s%s%s\n", roots.root[i].key, roots.root[i].acting ? "  (this host acts as it)" : "",
+		       roots.root[i].fallback ? "  (a fallback: what it alone asks waits a week)" : "");
 	if (roots.more) printf("  ... and more than %d\n", FZN_RPC_GOVERNANCE_MAX);
 
 	if ((rc = fzn_rpc_votes(&g_call, &votes)) != FZN_RPC_OK) return call_failed(rc);

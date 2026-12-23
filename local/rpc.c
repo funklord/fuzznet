@@ -9377,8 +9377,15 @@ static int gov_roots_text(fzn_rpc_t *c, fzn_rpc_roots_t *out) {
 		}
 		if (!gov_field(w, w_len, 0, 0, &f, &f_len) || f_len != 64 || !gov_copy(out->root[out->count].key, 65, f, f_len))
 			return unreadable(c);
-		out->root[out->count++].acting = w_len > 64 && gov_field(w, w_len, 1, 0, &f, &f_len) && f_len == 6
-		                                 && memcmp(f, "acting", 6) == 0;
+		out->root[out->count].acting = 0;
+		/* `,acting` and `,fallback` after the key, each where it holds (fuzznet sec 1939). */
+		for (unsigned m = 1; gov_field(w, w_len, m, 0, &f, &f_len); m++) {
+			if (f_len == 6 && memcmp(f, "acting", 6) == 0)
+				out->root[out->count].acting = 1;
+			else if (f_len == 8 && memcmp(f, "fallback", 8) == 0)
+				out->root[out->count].fallback = 1;
+		}
+		out->count++;
 	}
 	return FZN_RPC_OK;
 }
@@ -9579,6 +9586,7 @@ static void gov_each(void *ctx, const uint8_t *msg, size_t len) {
 			return;
 		}
 		fzn_hex_encode(fzn_members_local_root_row_key_ptr(b), 32, a->roots->root[a->roots->count].key);
+		a->roots->root[a->roots->count].fallback = fzn_members_local_root_row_fallback_get(b);
 		a->roots->root[a->roots->count++].acting = fzn_members_local_root_row_acting_get(b);
 	} else if (op == FZN_MEMBERS_LOCAL_OP_VOTE_ROW && a->votes
 	           && fzn_members_local_message_body_vote_row_view(v, &b) == SITU_OK) {

@@ -56,6 +56,8 @@ static QByteArray restored_read;
 
 /* THE CHOSEN HOST ITS MACHINE'S OWN, sec 1900: 2 to refuse a change. */
 static int machine_own;
+/* THE PHONE IN CHARGE AS A FALLBACK, sec 1939: 1 so, 2 refusing to be. */
+static int fallback;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -179,6 +181,18 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* OVER SSH, sec 1893: read as a host is chosen, and not kept as what was last asked. */
 	if (!strncmp(line, "get setting host net/ssh/", 25))
 		return (size_t)snprintf(reply, cap, "ok absent\n");
+	if (!strcmp(line, "list root"))
+		return (size_t)snprintf(reply, cap, fallback == 1 ? "ok 1 2 " DESK ",acting " PHONE ",fallback\n" : "ok 1 1 " DESK ",acting\n");
+	if (!strcmp(line, "add fallback " PHONE)) {
+		if (fallback == 2)
+			return (size_t)snprintf(reply, cap, "denied this device is not in charge\n");
+		fallback = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove root " PHONE)) {
+		fallback = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (strstr(line, " host/machine-own") && !strncmp(line, "get ", 4))
 		return (size_t)snprintf(reply, cap, machine_own ? "ok root on\n" : "ok absent\n");
 	if (strcmp(line, "list power 0") != 0)
@@ -349,9 +363,25 @@ int main(int argc, char **argv)
 			box->click();
 		}
 	CHECK(v.machine_own() && v.status() == "only one in charge may", "a refusal left the box as though it were done");
+	/* AND KEPT AS A FALLBACK, sec 1939: offered only while it is its machine's own, read from who
+	 * is in charge, and put back where the node refuses. */
 	machine_own = 1;
+	v.select(0);
+	CHECK(v.fallback_shown() && !v.fallback_checked(), "a machine's own host is not offered as a fallback, or is one");
+	CHECK(v.set_fallback(true) && fallback == 1 && v.fallback_checked() && v.status().contains("stands in"),
+	      "the host chosen was not put in as a fallback");
+	v.select(0);
+	CHECK(v.fallback_checked(), "a fallback was not read from who is in charge");
+	CHECK(v.set_fallback(false) && fallback == 0 && !v.fallback_checked() && v.status().contains("for nobody"),
+	      "a fallback was not taken out");
+	fallback = 2;
+	CHECK(!v.set_fallback(true) && !v.fallback_checked() && v.status() == "this device is not in charge",
+	      "a refusal left the box as though it were done");
+	fallback = 0;
 	CHECK(v.set_machine_own(false) && machine_own == 0 && !v.machine_own() && v.status().contains("device of yours again"),
 	      "it was not taken back");
+	v.select(0);
+	CHECK(!v.fallback_shown(), "a device of one's own is offered as a fallback");
 
 	/* A BACKUP, sec 1133: where said, how much said; a refusal in the node's
 	 * words; no directory, nothing asked. */

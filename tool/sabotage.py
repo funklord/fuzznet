@@ -9852,6 +9852,20 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"fallback-unmarked-in-binary",
+		"node/daemon.c",
+		"(uint8_t)word_marked(c1, w + n, \"fallback\")",
+		"(uint8_t)0",
+		"a program reading who is in charge in binary sees no fallback; live_secret only -- sec 1939",
+	),
+	(
+		"fallback-box-unread",
+		"gui/hosts_view.cpp",
+		"is = roots->root[i].fallback && ",
+		"is = 0 && ",
+		"the hosts window never shows the host chosen as a fallback -- sec 1939",
+	),
+	(
 		"fallback-day-unsaid",
 		"node/daemon.c",
 		"\t\tif (until_us && gmtime_r(&at, &tm))\n",
@@ -27353,8 +27367,8 @@ SABOTAGES = [
 	(
 		"gov-node-acting-dropped",
 		"node/daemon.c",
-		"\t\t\t\t    || fzn_members_local_root_row_build(row, sizeof(row), a, (uint8_t)(c1 && !memcmp(c1 + 1, \"acting\", 6)), &row_len)\n",
-		"\t\t\t\t    || fzn_members_local_root_row_build(row, sizeof(row), a, 0u, &row_len)\n",
+		"(uint8_t)word_marked(c1, w + n, \"acting\")",
+		"(uint8_t)0",
 		"the node never says in binary which root this host acts as; live_location phase t -- sec 1265",
 	),
 	(
@@ -27402,8 +27416,8 @@ SABOTAGES = [
 	(
 		"gov-roots-acting-unread",
 		"local/rpc.c",
-		"\t\tout->root[out->count++].acting = w_len > 64 && gov_field(w, w_len, 1, 0, &f, &f_len) && f_len == 6\n",
-		"\t\tout->root[out->count++].acting = 0 && gov_field(w, w_len, 1, 0, &f, &f_len) && f_len == 6\n",
+		"\t\t\t\tout->root[out->count].acting = 1;\n",
+		"\t\t\t\tout->root[out->count].acting = 0;\n",
 		"the root this host acts as is never said -- sec 1261",
 	),
 	(

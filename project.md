@@ -95638,7 +95638,11 @@ every record of before reads as it did, and situ calls the change compatible.
   (2026-12-23). The alarm's text had run past what an alarm holds, about 214 characters after its
   subject, and the advice at its end was cut; it is said shorter now.
 
-**Left:** a window to put one in, on the estate of a person's machines (sec 1883).
+- **In the hosts window** (2026-12-23): for the host chosen, where it is its machine's own (sec
+  1900), *Let it stand in*, with what that means beside it; ticked from who is in charge, it puts
+  the host in as a fallback, and unticked takes it out. A program reads which keys are fallbacks
+  from `list root`'s `,fallback` and, in binary, a byte added to `members_local.situ`'s
+  `root_row` (situ: compatible); `fuzznet estate-show` says so too.
 
 **Tests:** `trusted_set_test` (the cases), `trusted_test` (fallback), `make model`,
 `tool/live_secret.py` d. Sabotage: four entries.

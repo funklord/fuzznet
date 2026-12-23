@@ -1379,6 +1379,7 @@ typedef struct fzn_rpc_roots {
 	struct {
 		char key[65];
 		int acting; /* this host acts as it */
+		int fallback; /* a machine's own key, whose changes alone wait a week (fuzznet sec 1939) */
 	} root[FZN_RPC_GOVERNANCE_MAX];
 } fzn_rpc_roots_t;
 typedef struct fzn_rpc_votes {

@@ -2105,13 +2105,14 @@ static void test_governance_in_binary(void)
 			framed(&script, 0, m, n);                                                        \
 	} while (0)
 	ONTO(roots, fzn_members_local_quorum_row_build, fzn_members_local_message_build_quorum_row, 2u);
-	ONTO(roots, fzn_members_local_root_row_build, fzn_members_local_message_build_root_row, a, 1u);
-	ONTO(roots, fzn_members_local_root_row_build, fzn_members_local_message_build_root_row, b, 0u);
+	ONTO(roots, fzn_members_local_root_row_build, fzn_members_local_message_build_root_row, a, 1u, 0u);
+	ONTO(roots, fzn_members_local_root_row_build, fzn_members_local_message_build_root_row, b, 0u, 1u);
 	status_onto(&roots, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &roots);
 	CHECK(fzn_rpc_roots(&c, &r) == FZN_RPC_OK && r.k == 2u && r.count == 2u && r.root[0].acting && !r.root[1].acting
-	              && r.root[1].key[0] == '6' && roots.asked[0][0] == 0x09 && roots.asked[0][1] == 0x8b,
-	      "the roots were not read in binary, k and the one acted as");
+	              && r.root[1].key[0] == '6' && roots.asked[0][0] == 0x09 && roots.asked[0][1] == 0x8b
+	              && !r.root[0].fallback && r.root[1].fallback,
+	      "the roots were not read in binary, k, the one acted as and the fallback");
 	ONTO(votes, fzn_members_local_quorum_row_build, fzn_members_local_message_build_quorum_row, 2u);
 	ONTO(votes, fzn_members_local_vote_row_build, fzn_members_local_message_build_vote_row, a, b, 1u);
 	status_onto(&votes, 0, FZN_STATUS_OK, NULL);
@@ -2150,7 +2151,7 @@ static void test_governance_in_binary(void)
  * host's setting, the profiles -- and an act's line as the node reads it. */
 static void test_governance_typed(void)
 {
-	static struct script roots = { { "ok 2 2 " ID_A ",acting " ID_B }, 0, 1, 0, { { 0 } } };
+	static struct script roots = { { "ok 2 2 " ID_A ",acting " ID_B ",fallback" }, 0, 1, 0, { { 0 } } };
 	static struct script votes = { { "ok 2 2 " ID_B "," ID_A ",standing " ID_B "," ID_A ",withdrawn" }, 0, 1, 0,
 		                       { { 0 } } };
 	static struct script rekeys = { { "ok 1 0 " ID_A ">" ID_B ",confirmed" }, 0, 1, 0, { { 0 } } };
@@ -2167,8 +2168,9 @@ static void test_governance_typed(void)
 
 	on(&c, &roots);
 	CHECK(fzn_rpc_roots(&c, &r) == FZN_RPC_OK && r.k == 2u && r.count == 2u && r.root[0].acting && !r.root[1].acting
-	              && strcmp(r.root[1].key, ID_B) == 0 && !strcmp(roots.asked[0], "list root"),
-	      "the roots were not read with k and the one this host acts as");
+	              && strcmp(r.root[1].key, ID_B) == 0 && !strcmp(roots.asked[0], "list root")
+	              && !r.root[0].fallback && r.root[1].fallback,
+	      "the roots were not read with k, the one this host acts as and the fallback");
 	on(&c, &votes);
 	CHECK(fzn_rpc_votes(&c, &v) == FZN_RPC_OK && v.count == 2u && !v.vote[0].withdrawn && v.vote[1].withdrawn
 	              && strcmp(v.vote[0].voter, ID_A) == 0,

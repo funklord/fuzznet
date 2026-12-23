@@ -288,6 +288,19 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	own_note->setWordWrap(true);
 	more->addWidget(own_note);
 	more->addWidget(m_machine_own);
+	/* AND KEPT AS A FALLBACK, sec 1939: so that losing every device does not lose the estate. */
+	m_fallback_note = fzn_plain_label(tr("Such a host can stand in if your devices are ever all lost: what it alone asks about "
+	                                     "who is in charge takes effect a week later, and any device of yours refuses it "
+	                                     "by answering in that week."),
+	                                  this);
+	m_fallback_note->setWordWrap(true);
+	m_fallback_note->hide();
+	more->addWidget(m_fallback_note);
+	m_fallback = new QCheckBox(tr("Let it stand in"), this);
+	m_fallback->setAccessibleName(tr("Let the host chosen stand in if my devices are all lost"));
+	m_fallback->hide();
+	more->addWidget(m_fallback);
+	connect(m_fallback, &QCheckBox::clicked, [this](bool on) { (void)set_fallback(on); });
 	/* A SERVER THAT IS NO DEVICE OF ONE'S OWN, sec 1883: once in its life too. */
 	m_apart = new fzn_apart_view(ask, ask_ctx, this);
 	more->addWidget(m_apart);
@@ -646,6 +659,51 @@ void fzn_hosts_view::select(int row)
 		(void)fzn_rpc_host_machine_own(&m_rpc->c, (const uint8_t *)QByteArray::fromHex(m_row_keys[row].toLatin1()).constData(), &own);
 	m_machine_own->setEnabled(chosen && row < m_row_keys.size());
 	m_machine_own->setChecked(own != 0);
+	read_fallback(chosen ? row : -1, own != 0);
+}
+
+/* WHETHER THE HOST CHOSEN IS IN CHARGE AS A FALLBACK, offered only for a machine's own. */
+void fzn_hosts_view::read_fallback(int row, bool own)
+{
+	const bool offered = own && row >= 0 && row < m_row_keys.size() && !m_row_keys[row].isEmpty();
+	bool is = false;
+
+	if (offered) {
+		auto *roots = new fzn_rpc_roots_t;
+
+		if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK)
+			for (size_t i = 0; i < roots->count && !is; i++)
+				is = roots->root[i].fallback && m_row_keys[row] == QString::fromLatin1(roots->root[i].key);
+		delete roots;
+	}
+	m_fallback->setVisible(offered);
+	m_fallback_note->setVisible(offered);
+	m_fallback->setChecked(is);
+}
+
+bool fzn_hosts_view::fallback_shown() const { return !m_fallback->isHidden(); }
+bool fzn_hosts_view::fallback_checked() const { return m_fallback->isChecked(); }
+
+bool fzn_hosts_view::set_fallback(bool on)
+{
+	const int row = m_table->currentRow();
+
+	if (row < 0 || row >= m_row_keys.size() || m_row_keys[row].size() != 64)
+		return false;
+	const QString name = m_table->item(row, 0)->text();
+	const QByteArray hex = m_row_keys[row].toLatin1();
+	const int rc = on ? fzn_rpc_fallback_add(&m_rpc->c, hex.constData()) : fzn_rpc_root_change(&m_rpc->c, 0, hex.constData(), 64u);
+
+	if (rc != FZN_RPC_OK) {
+		/* PUT BACK as it stands, and why. */
+		m_fallback->setChecked(!on);
+		say(failed_words(m_rpc));
+		return false;
+	}
+	m_fallback->setChecked(on);
+	say(on ? tr("%1 stands in if your devices are all lost: what it alone asks waits a week, and your devices are told.").arg(name)
+	       : tr("%1 stands in for nobody now.").arg(name));
+	return true;
 }
 
 bool fzn_hosts_view::machine_own() const { return m_machine_own->isChecked(); }

@@ -119,6 +119,11 @@ public:
 	bool set_two(bool two);
 	bool two_shown() const;
 	bool two_checked() const;
+	/* A MACHINE'S OWN HOST KEPT AS A FALLBACK (sec 1939), offered for the host chosen where it is its
+	 * machine's own: put in charge so, or taken out again. */
+	bool set_fallback(bool on);
+	bool fallback_shown() const;
+	bool fallback_checked() const;
 	/* WHAT ANOTHER DEVICE CHANGED in who has a say, sec 1874, above the list while there is any. */
 	class fzn_power_view *power() const { return m_power; }
 	/* A MACHINE MOVED OUT of one's own devices, sec 1883, under More choices. */
@@ -190,6 +195,9 @@ private:
 	fzn_press_again m_halt_again;
 	class QCheckBox *m_two;
 	QLabel *m_two_note;
+	class QCheckBox *m_fallback;
+	QLabel *m_fallback_note;
+	void read_fallback(int row, bool own);
 	void read_halt();
 	QPushButton *m_restore;
 	QLabel *m_backed_up;

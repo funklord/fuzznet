@@ -123,9 +123,10 @@ struct revoked_row size=34
   @0x0001   1         u8         keeps_nothing  max=1
   @0x0002   32        u8         cut  big
 
-struct root_row size=33
+struct root_row size=34
   @0x0000   32        u8         key  big
   @0x0020   1         u8         acting  max=1
+  @0x0021   1         u8         fallback  max=1
 
 struct self_row size=84..148
   @0x0000   32        u8         host  big
