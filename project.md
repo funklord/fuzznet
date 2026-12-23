@@ -95884,3 +95884,31 @@ pruned the copies, each over the others. Two estates on one machine pruned each 
 
 **Tests:** `tool/live_archive.py` e: two daemons of two stores on one log directory, one keeps
 it and the other only writes. Sabotage: one entry.
+
+## 1946. A machine's hostup settings in the machine list, for every program to extend, 2026-12-23 {#machine-settings}
+
+Status:  settled 2026-12-23
+Decides: machine-settings
+
+The holder, 2026-12-23: "If fuzznet owns the switch off / hostup, it should probably own the
+machine list widget, with settings and control for them too (extendable by other apps) tell
+netcfgd and diskcfgd to use it or their advice for what it needs to have. (in its generic form)".
+The list is `gui/estate_tree` (sec 1816, 1820): machines and their programs, held up, let go,
+turned on and off, marked lost and taken out, with a program's own columns and actions. It
+showed a machine's idle time and could set nothing of it.
+
+- **Settings, under the menu's Settings**: each a host setting of every peer of the machine,
+  which the machine acts on as one (sec 1943). Built in: *Switches itself off when nothing holds
+  it for* -- never, 10 or 30 minutes, an hour, 4 hours (`host/idle-off`) -- and *Is woken by*,
+  typed (`host/wake`: `lan MAC [ADDRESS]` or `object NAME`). Each shows what stands, ticked or
+  said.
+- **A program adds its own**, `add_setting({KEY, LABEL, VALUES, WORDS})`: values to choose
+  from, or none for words typed; read from the machine's peers (`setting`), set on every one of
+  them or taken away (`set_setting`), and said in the status line.
+- **The way off is not shown**: it is the machine's own deployment (sec 1943), which no other
+  host reads.
+- netcfgd and diskcfgd are asked to move their machine lists onto it and to say, in its generic
+  form, what it lacks for them.
+
+**Tests:** `estate_tree_test` (the built-in two and a program's in order; read from the
+machine's peer, unescaped; set on it; taken away). Sabotage: one entry.

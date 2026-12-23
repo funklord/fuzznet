@@ -76,6 +76,16 @@ struct fzn_estate_row {
 QList<fzn_estate_row> fzn_estate_rows(fzn_rpc_t *c, bool *answered);
 fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &row);
 
+/* A SETTING OF A MACHINE, sec 1946: a host setting of each of its peers, which the machine acts
+ * on as one (sec 1943 -- the shortest idle time, any peer's wake). Built in: how long nothing
+ * holding it switches it off, and how it is woken. A program adds its own with `add_setting`. */
+struct fzn_estate_setting {
+	QString key;        /* the host setting, as `host/idle-off` */
+	QString label;      /* what a person reads, a sentence's start */
+	QStringList values; /* what may be set; empty for words the person types */
+	QStringList words;  /* what each value says, beside `values`; the empty value is "not set" */
+};
+
 class fzn_estate_tree : public QWidget {
 public:
 	fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
@@ -103,6 +113,15 @@ public:
 	 * machine row itself), both empty for "All machines". */
 	void on_chosen(std::function<void(const QString &machine, const QString &peer)> chosen);
 	void add_action(const QString &text, std::function<void(const QString &machine, const QString &peer)> act);
+	/* AND SETTINGS of its own beside the built-in ones, sec 1946, under the menu's Settings. */
+	void add_setting(const fzn_estate_setting &setting);
+	/* EACH SETTING'S LABEL, built in and the program's, in order. */
+	QStringList settings() const;
+	/* ON THE CHOSEN MACHINE: what `key` is, read from its peers (the first that sets it), empty
+	 * for none; and set on every peer of it, the empty value taking it away. Whether every peer
+	 * took it. */
+	QString setting(const QString &key) const;
+	bool set_setting(const QString &key, const QString &value);
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	void choose(const QString &machine_or_peer); /* empty for "All machines", where that row is shown */
@@ -159,6 +178,10 @@ private:
 	QString m_chosen_machine, m_chosen_peer;
 	std::function<void(const QString &, const QString &)> m_on_chosen;
 	QList<QPair<QString, std::function<void(const QString &, const QString &)>>> m_actions;
+	QList<fzn_estate_setting> m_settings;
+	class QLineEdit *m_edit;
+	QString m_edit_key;
+	QStringList chosen_peers() const;
 };
 
 #endif /* FZN_GUI_ESTATE_TREE_H */

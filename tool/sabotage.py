@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"machine-setting-on-no-peer",
+		"gui/estate_tree.cpp",
+		"\t\t\tout.append(r.peer);\n",
+		"\t\t\tout.append(QString());\n",
+		"a machine's settings are read from and written to none of its peers -- sec 1946",
+	),
+	(
 		"log-upkeep-by-all",
 		"node/daemon.c",
 		"\tif (!log_upkeep_ours())\n\t\treturn;\n",

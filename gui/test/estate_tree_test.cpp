@@ -98,6 +98,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok 2 0\n");
 	}
+	/* A MACHINE'S SETTINGS, sec 1946: written to its peer by key. */
+	if (!strncmp(line, "set setting host=", 17) || !strncmp(line, "remove setting host=", 20)) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "set hostup fedcba9876543210 off")) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok held 2\n");
@@ -186,6 +191,20 @@ int main(int argc, char **argv)
 	              && !strcmp(last_hold, "set hostup fedcba9876543210 off")
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
+
+	/* ITS SETTINGS, sec 1946: the built-in two and a program's, read from its peer and written to it. */
+	v.add_setting({ QStringLiteral("raid/scrub"), QStringLiteral("Scrubs its arrays"), { QString(), QStringLiteral("weekly") },
+	                { QStringLiteral("never"), QStringLiteral("weekly") } });
+	CHECK(v.settings().size() == 3 && v.settings().value(0).startsWith("Switches itself off")
+	              && v.settings().value(2) == QStringLiteral("Scrubs its arrays"),
+	      "the built-in settings and a program's are not offered, in order");
+	CHECK(v.setting("host/idle-off") == QStringLiteral("1800"), "the machine's idle time was not read from its peer");
+	CHECK(v.setting("host/wake") == QStringLiteral("lan aa:bb:cc:dd:ee:ff"), "how it is woken was not read, unescaped");
+	CHECK(v.set_setting("host/idle-off", "3600") && !strcmp(last_hold, "set setting host=" BACKUP " host/idle-off 3600")
+	              && v.status() == QStringLiteral("Set on the machine."),
+	      "the idle time was not set on the machine's peer");
+	CHECK(v.set_setting("raid/scrub", "") && !strcmp(last_hold, "remove setting host=" BACKUP " raid/scrub"),
+	      "a program's setting was not taken away");
 
 	/* LOST OR STOLEN (sec 1831): asked since when, and nothing marked until
 	 * that is answered; marked, the row says so, what is left to do is said,

@@ -10,6 +10,8 @@
 #include "rpc_ask.h"
 
 #include <QBrush>
+#include <QUrl>
+#include <QLineEdit>
 #include <QTimer>
 #include <QMouseEvent>
 #include <QApplication>
@@ -78,6 +80,18 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 {
 	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	/* BUILT IN, sec 1946: what hostup acts on, as fuzznet keeps it (sec 1815). */
+	fzn_estate_setting idle, wake;
+
+	idle.key = QStringLiteral("host/idle-off");
+	idle.label = tr("Switches itself off when nothing holds it for");
+	idle.values = QStringList() << QString() << QStringLiteral("600") << QStringLiteral("1800") << QStringLiteral("3600")
+	                            << QStringLiteral("14400");
+	idle.words = QStringList() << tr("never") << tr("10 minutes") << tr("30 minutes") << tr("an hour") << tr("4 hours");
+	m_settings.append(idle);
+	wake.key = QStringLiteral("host/wake");
+	wake.label = tr("Is woken by (lan MAC [ADDRESS], or object NAME)");
+	m_settings.append(wake);
 	m_machines = new QPushButton(tr("Machines"), this);
 	m_peers = new QPushButton(tr("Peers"), this);
 	m_machines->setCheckable(true);
@@ -98,6 +112,15 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addLayout(way);
 	col->addWidget(m_tree, 1);
 	col->addWidget(m_status);
+	/* WORDS TYPED FOR A SETTING, sec 1946, here and not in a dialog of Qt's: a second window
+	 * aborts an Android app under TalkBack, as the style gate says. Enter sets it. */
+	m_edit = new QLineEdit(this);
+	m_edit->hide();
+	col->addWidget(m_edit);
+	connect(m_edit, &QLineEdit::returnPressed, this, [this]() {
+		m_edit->hide();
+		(void)set_setting(m_edit_key, m_edit->text().trimmed());
+	});
 	connect(m_machines, &QPushButton::clicked, [this]() { show_peers(false); });
 	connect(m_peers, &QPushButton::clicked, [this]() { show_peers(true); });
 	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
@@ -147,12 +170,57 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
 	                                  : nullptr;
 	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
+	/* SETTINGS, sec 1946: each with its values, the one standing ticked, or words to type. */
+	QList<QPair<QAction *, QPair<int, QString>>> set_to;
+	if (m_can_ask && !m_settings.isEmpty()) {
+		QMenu *settings = menu.addMenu(tr("Settings"));
+
+		for (int i = 0; i < m_settings.size(); i++) {
+			const fzn_estate_setting &s = m_settings[i];
+			const QString now = setting(s.key);
+			QMenu *one = settings->addMenu(s.label);
+
+			for (int v = 0; v < s.values.size(); v++) {
+				QAction *a = one->addAction(v < s.words.size() ? s.words[v] : s.values[v]);
+
+				a->setCheckable(true);
+				a->setChecked(now == s.values[v]);
+				set_to.append({ a, { i, s.values[v] } });
+			}
+			if (s.values.isEmpty()) {
+				QAction *a = one->addAction(now.isEmpty() ? tr("Set...") : tr("Change (now %1)...").arg(now));
+
+				set_to.append({ a, { i, QString() } });
+				if (!now.isEmpty())
+					set_to.append({ one->addAction(tr("Take it away")), { i, QStringLiteral("\x01") } });
+			}
+		}
+	}
 	QList<QAction *> theirs;
 	if (m_can_ask && !m_actions.isEmpty())
 		menu.addSeparator();
 	for (const auto &a : m_actions)
 		theirs.append(menu.addAction(a.first));
 	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	for (const auto &t : set_to)
+		if (picked && picked == t.first) {
+			const fzn_estate_setting &s = m_settings[t.second.first];
+
+			if (t.second.second == QStringLiteral("\x01")) {
+				(void)set_setting(s.key, QString());
+			} else if (s.values.isEmpty()) {
+				m_edit_key = s.key;
+				m_edit->setAccessibleName(s.label);
+				m_edit->setPlaceholderText(s.label);
+				m_edit->setText(setting(s.key));
+				m_edit->show();
+				m_edit->setFocus();
+				m_status->setText(tr("%1: type it, and press Enter.").arg(s.label));
+			} else {
+				(void)set_setting(s.key, t.second.second);
+			}
+			return;
+		}
 	if (picked && picked == on)
 		turn(true);
 	else if (picked && picked == off)
@@ -746,4 +814,72 @@ QStringList fzn_estate_tree::actions() const
 	for (const auto &a : m_actions)
 		words << a.first;
 	return words;
+}
+
+void fzn_estate_tree::add_setting(const fzn_estate_setting &setting) { m_settings.append(setting); }
+
+QStringList fzn_estate_tree::settings() const
+{
+	QStringList out;
+
+	for (const fzn_estate_setting &s : m_settings)
+		out.append(s.label);
+	return out;
+}
+
+/* THE CHOSEN MACHINE'S PEERS, or the one peer chosen. */
+QStringList fzn_estate_tree::chosen_peers() const
+{
+	QStringList out;
+
+	for (const fzn_estate_row &r : m_rows)
+		if (m_chosen_peer.isEmpty() ? (!m_chosen_machine.isEmpty() && machine_key(r) == m_chosen_machine)
+		                            : r.peer == m_chosen_peer)
+			out.append(r.peer);
+	return out;
+}
+
+QString fzn_estate_tree::setting(const QString &key) const
+{
+	for (const QString &peer : chosen_peers()) {
+		const QByteArray arg = QStringLiteral("setting host=%1 %2").arg(peer, key).toUtf8();
+		const char *rest = nullptr;
+		size_t rest_len = 0;
+
+		if (fzn_rpc_node(&m_rpc->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) != FZN_RPC_OK || !rest)
+			continue;
+		const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed();
+		/* `host VALUE`, escaped as a line is; `absent` for none. */
+		if (said.startsWith(QStringLiteral("absent")) || !said.contains(QLatin1Char(' ')))
+			continue;
+		return QUrl::fromPercentEncoding(said.section(QLatin1Char(' '), 1).toUtf8());
+	}
+	return QString();
+}
+
+bool fzn_estate_tree::set_setting(const QString &key, const QString &value)
+{
+	const QStringList peers = chosen_peers();
+	int refused = 0;
+	QString why;
+
+	if (peers.isEmpty() || key.contains(QLatin1Char(' ')) || value.contains(QLatin1Char('\n')))
+		return false;
+	for (const QString &peer : peers) {
+		const QByteArray arg = (value.isEmpty() ? QStringLiteral("setting host=%1 %2").arg(peer, key)
+		                                        : QStringLiteral("setting host=%1 %2 %3").arg(peer, key, value))
+		                               .toUtf8();
+		const char *rest = nullptr;
+		size_t rest_len = 0;
+
+		if (fzn_rpc_node(&m_rpc->c, value.isEmpty() ? "remove" : "set", arg.constData(), (size_t)arg.size(), &rest, &rest_len)
+		    != FZN_RPC_OK) {
+			refused++;
+			why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+		}
+	}
+	refresh();
+	m_status->setText(refused ? tr("Not set on %n of its programs: %1", nullptr, refused).arg(why)
+	                          : value.isEmpty() ? tr("Taken away on the machine.") : tr("Set on the machine."));
+	return refused == 0;
 }
