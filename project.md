@@ -95862,3 +95862,25 @@ the program's word, the named list), `tool/live_ext.py` b0h (through a running n
 listed by name and uid, off refused by the program, let go; a derived setting a person set since
 left), `tool/live_rules.py` 0 (idle-off refused out of range, a way off in a file others may
 write refused, D's idle time in force). Sabotage: four entries.
+
+## 1945. One program keeps a log directory, 2026-12-23 {#log-upkeep}
+
+Status:  settled 2026-12-23
+Decides: log-upkeep
+
+The holder's rule of sec 1943, as dirigent task 43's audit found it first: the default log
+directory is the machine's for root (`/var/log/fuzznet`) and the user's otherwise, by design one
+place for every program's segments -- and every daemon writing there packed and signed every
+program's closed segments, applied its own estate's retention rules to all of them, archived and
+pruned the copies, each over the others. Two estates on one machine pruned each other's logs.
+
+- **The one holding `.upkeep.claim` in the directory keeps it**, while it runs: packing, the
+  rules over segments and entries, the flight recorders of processes gone, the archive, the
+  copies' rules. Every daemon still writes its own lines, and says once that another keeps it.
+  Without the claim file built, each keeps it as before.
+- *Not yet:* the bucket layer still offers the directory's segments to the estate from every
+  daemon in it, under each host's name, and lands a peer's copies through one temporary name
+  (`node/log_buckets.c`); the next step of the same task.
+
+**Tests:** `tool/live_archive.py` e: two daemons of two stores on one log directory, one keeps
+it and the other only writes. Sabotage: one entry.

@@ -1537,6 +1537,59 @@ static void archive_round(const fzn_retain_rule_t *rules, size_t n_rules,
 #endif
 
 
+#ifdef FZN_LOG_FILE_ON
+/* ONE PROGRAM KEEPS A LOG DIRECTORY (sec 1945): the default directory is the machine's for root
+ * (/var/log/fuzznet) and the user's otherwise, so every daemon there -- netcfgd's, diskcfgd's, a
+ * user's several apps -- packed, signed, pruned and archived every program's segments by its own
+ * estate's rules, each over the others. The one holding `.upkeep.claim` in the directory does it,
+ * until it ends; every daemon still writes its own lines. 1 where this program is the one. */
+static int log_upkeep_ours(void)
+{
+#ifdef FZN_CLAIM_FILE_ON
+	static fzn_claim_file_t file;
+	static fzn_claim_ops_t ops;
+	static fzn_claim_t claim;
+	static int opened, held, told;
+	char path[FZN_LOGGER_PATH_MAX + 32u];
+	fzn_claim_err_t err;
+
+	if (held)
+		return 1;
+	if (!opened) {
+		if ((size_t)snprintf(path, sizeof(path), "%s/.upkeep.claim", dlog.logger.dir) >= sizeof(path)
+		    || fzn_claim_file_open(&file, path, &ops) != FZN_CLAIM_OK || fzn_claim_init(&claim, &ops) != FZN_CLAIM_OK) {
+			if (told != 3)
+				say(FZN_ENTRY_WARNING, "log", "the log directory's upkeep claim would not open: this program keeps the "
+				    "directory with nobody to agree with");
+			told = 3;
+			return 1;
+		}
+		opened = 1;
+	}
+	err = fzn_claim_take(&claim);
+	if (err == FZN_CLAIM_OK) {
+		held = 1;
+		say(FZN_ENTRY_NOTE, "log", "this program keeps the log directory %s for every program writing there",
+		    dlog.logger.dir);
+		return 1;
+	}
+	if (err == FZN_CLAIM_ERR_HELD) {
+		if (told != 1)
+			say(FZN_ENTRY_NOTE, "log", "another program keeps the log directory %s: this one only writes its lines",
+			    dlog.logger.dir);
+		told = 1;
+		return 0;
+	}
+	if (told != 2)
+		say(FZN_ENTRY_WARNING, "log", "whether another program keeps the log directory cannot be told: this one does");
+	told = 2;
+	return 1;
+#else
+	return 1;
+#endif
+}
+#endif
+
 static void log_round(void)
 {
 #ifdef FZN_LOG_FILE_ON
@@ -1549,6 +1602,8 @@ static void log_round(void)
 	/* THE LAST ROUND'S, now whole. */
 	log_failures_last = log_failures_now;
 	log_failures_now = 0;
+	if (!log_upkeep_ours())
+		return;
 	n_programs = log_programs(programs);
 #ifdef FZN_LOG_PACK_ON
 	for (pi = 0; pi < n_programs && dlog.hash; pi++) {

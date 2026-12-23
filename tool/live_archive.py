@@ -15,6 +15,8 @@ One store, its log directory kept across runs, its segments small:
        run with `prune * archived count 0` and `keep * archived count 1`:
        the archive's own rules (sec 589) prune all but its newest fossil,
        which still verifies alone
+    e  a second store's daemon on the same log directory, beside the first (sec 1945): one
+       keeps the directory, packing and pruning it, and the other only writes its lines
 
 Against a daemon that does not archive, phase b fails at its line; against
 one whose archive breaks the chain, phase c does.
@@ -160,6 +162,26 @@ def main(argv):
 			if r.returncode != 0 or not m or m.group(1) != "1":
 				raise failed("d: --check-log on the pruned archive answered %d" % r.returncode)
 			print("livecheck: d: the archive's rules kept its newest fossil, which verifies")
+
+			# e: ONE PROGRAM KEEPS A LOG DIRECTORY, sec 1945.
+			other = os.path.join(scratch, "m")
+			os.mkdir(other)
+			command(run, ["--fuzznet-dir=" + other, "--new-root"], None)
+			first = daemon(run, "ne", store, sock, extra=small, log_dir=logs)
+			try:
+				first.wait_for(re.compile(r"this program keeps the log directory"), "the first keeping the directory", 60.0)
+				second = daemon(run, "me", other, os.path.join(sock_dir, "m"), extra=small, log_dir=logs)
+				try:
+					second.wait_for(re.compile(r"another program keeps the log directory"),
+					                "the second leaving the directory to the first", 60.0)
+					second.err.flush()
+					if re.search(r"this program keeps the log directory", open(second.err_path, errors="replace").read()):
+						raise failed("e: both programs kept the log directory")
+				finally:
+					second.stop()
+			finally:
+				first.stop()
+			print("livecheck: e: of two daemons on one log directory, one kept it and the other only wrote")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

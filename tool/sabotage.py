@@ -9852,6 +9852,13 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"log-upkeep-by-all",
+		"node/daemon.c",
+		"\tif (!log_upkeep_ours())\n\t\treturn;\n",
+		"",
+		"every daemon on a log directory packs, prunes and archives it by its own rules; live_archive e -- sec 1945",
+	),
+	(
 		"hostup-user-tag-without-uid",
 		"node/hostup_user.c",
 		"\t\t(void)snprintf(who + at, cap - at, \"-%lu\", (unsigned long)uid);\n",
