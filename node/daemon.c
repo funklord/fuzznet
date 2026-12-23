@@ -33541,6 +33541,403 @@ static int local_moved(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	return moved_people(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
 }
 
+/* WHO MAY LOG IN, AND THE VISITS MADE, IN BINARY, sec 1959: each op is its
+ * text verb's line, run as the socket runs one, so every check that verb
+ * makes -- whose the request is, what may change, what is told the
+ * subscribers -- is made for the binary request too, and the two cannot
+ * drift. A change is answered by a STATUS in the verb's words; a reading by
+ * its rows, typed, and then a STATUS ok. */
+#include "../wire/generated/logins_local.h"
+#include "../wire/generated/logins_local_build.h"
+
+/* THE VERB'S ANSWER to `verb arg`, its line break gone; `*rest` past `ok `
+ * where it is ok, NULL where it is not. */
+static size_t logins_run(fzn_origin_t origin, const fzn_peer_t *peer, fzn_verb_t verb, const char *arg, size_t n,
+                         char *reply, size_t cap, const char **rest, size_t *rest_len)
+{
+	fzn_request_t req;
+	size_t r;
+
+	memset(&req, 0, sizeof(req));
+	req.parsed = verb;
+	req.arg = (const uint8_t *)arg;
+	req.arg_len = n;
+	r = local_handle(running_admin, FZN_AUTHZ_GRANTED_BY_CHAIN, origin, peer, &req, reply, cap - 1u);
+	while (r && (reply[r - 1u] == '\n' || reply[r - 1u] == '\r'))
+		r--;
+	reply[r] = '\0';
+	*rest = NULL;
+	*rest_len = 0;
+	if (r >= 2u && memcmp(reply, "ok", 2u) == 0 && (r == 2u || reply[2] == ' ')) {
+		*rest = reply + (r > 2u ? 3u : 2u);
+		*rest_len = r > 2u ? r - 3u : 0u;
+	}
+	return r;
+}
+
+/* A FIELD AS ONE WORD of the verb's line, %XX where a byte would break it;
+ * 0 where it will not fit. */
+static size_t logins_word(const uint8_t *in, size_t n, char *out, size_t cap)
+{
+	size_t e = 0;
+
+	if (!n || cap < 2u || fzn_escape(in, n, out, cap - 1u, &e) != n)
+		return 0;
+	out[e] = '\0';
+	return e;
+}
+
+/* A ROW, framed and sent: 0 where it would not write or the asker went. */
+static int logins_put(int fd, const uint8_t *row, uint32_t row_len,
+                      situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t out[FZN_LOCAL_BINARY_MAX];
+	uint32_t n = 0;
+
+	return build(out, sizeof(out), (uint8_t)FZN_CMD_LOGINS, row, row_len, &n) == SITU_OK && local_put(&fd, out, n);
+}
+
+/* EVERY LOGIN OF AN AUDIENCE, page after page of `list login AUDIENCE
+ * after PRINCIPAL`: each row `PRINCIPAL,ATTRIBUTES` undone, `-` for none. */
+static int logins_list(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const uint8_t *audience, size_t audience_len)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	char arg[64u + 3u * FZN_AUTH_PRINCIPAL_MAX], after[3u * FZN_AUTH_PRINCIPAL_MAX + 1u] = "";
+	uint8_t principal[FZN_AUTH_PRINCIPAL_MAX], attributes[FZN_AUTH_ATTRIBUTES_MAX], row[8u + sizeof(principal) + sizeof(attributes)];
+	unsigned pages = 0;
+
+	for (;;) {
+		const char *rest, *at, *end;
+		size_t rest_len, r, shown = 0, more = 0, i;
+		unsigned long long from = 0;
+		int used = 0;
+		const int n = snprintf(arg, sizeof(arg), "login %.*s%s%s", (int)audience_len, (const char *)audience,
+		                       after[0] ? " after " : "", after);
+
+		if (n < 0 || (size_t)n >= sizeof(arg))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the next page would not be asked"), 0;
+		r = logins_run(origin, peer, FZN_VERB_LIST, arg, (size_t)n, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		if (sscanf(rest, "%llu %zu %zu%n", &from, &shown, &more, &used) != 3)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the logins would not read"), 0;
+		at = rest + used;
+		end = rest + rest_len;
+		for (i = 0; i < shown; i++) {
+			const char *word, *comma, *stop;
+			size_t p_len = 0, a_len = 0;
+			uint32_t row_len = 0;
+
+			while (at < end && *at == ' ')
+				at++;
+			word = at;
+			stop = memchr(at, ' ', (size_t)(end - at));
+			stop = stop ? stop : end;
+			comma = memchr(word, ',', (size_t)(stop - word));
+			at = stop;
+			if (!comma || (size_t)(comma - word) >= sizeof(after)
+			    || !fzn_unescape((const uint8_t *)word, (size_t)(comma - word), principal, sizeof(principal), &p_len)
+			    || !p_len
+			    || (!(stop - comma == 2 && comma[1] == '-')
+			        && !fzn_unescape((const uint8_t *)comma + 1, (size_t)(stop - comma - 1), attributes,
+			                         sizeof(attributes), &a_len)))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a login would not read"), 0;
+			if (fzn_logins_local_login_row_build(row, sizeof(row), principal, (uint32_t)p_len, attributes,
+			                                     (uint32_t)a_len, &row_len)
+			            != SITU_OK
+			    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_login_row))
+				return 0;
+			/* THE NEXT PAGE AFTER THIS ROW'S NAME, as the typed client asks it. */
+			memcpy(after, word, (size_t)(comma - word));
+			after[comma - word] = '\0';
+		}
+		/* A PAGE THAT SHOWED NOTHING ends it, as do pages past any audience's. */
+		if (!more || !shown || ++pages > 100000u)
+			break;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+static int local_logins(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const uint8_t *msg, size_t len)
+{
+	static const char *const FROM[] = { "default", "none", "deny", "allow" };
+	static char reply[FZN_REPLY_MAX + 1u];
+	char arg[FZN_REQUEST_MAX], a[3u * FZN_AUTH_PRINCIPAL_MAX + 1u], b[3u * 220u + 1u], host[2u * FZN_PUBKEY_LEN + 1u];
+	const char *rest = NULL;
+	size_t rest_len = 0, r = 0, n = 0, al, bl;
+	uint8_t row[300];
+	uint32_t row_len = 0;
+	situ_msg_t m;
+	situ_view_t v, f;
+	fzn_verb_t verb = FZN_VERB_NONE;
+	unsigned op;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_logins_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_logins_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a logins request"), 0;
+	if (!running_admin)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no logins"), 0;
+	op = fzn_logins_local_message_op_get(v);
+#define LOGINS_BODY(name) (fzn_logins_local_message_body_##name##_view(v, &f) == SITU_OK)
+#define LOGINS_LINE(...) (n = (size_t)snprintf(arg, sizeof(arg), __VA_ARGS__), n < sizeof(arg))
+	switch (op) {
+	case FZN_LOGINS_LOCAL_OP_LOGINS:
+		if (!LOGINS_BODY(logins))
+			break;
+		return logins_list(fd, origin, peer, fzn_logins_local_logins_ask_audience_ptr(f),
+		                   fzn_logins_local_logins_ask_audience_len(f));
+	case FZN_LOGINS_LOCAL_OP_LOGIN_SET: {
+		/* THE ATTRIBUTES ARE THE REST OF THE LINE, escaped only where a byte
+		 * would break it, so a space stays a space -- as the text client
+		 * writes them. */
+		const uint8_t *q;
+		size_t i, qn;
+
+		if (!LOGINS_BODY(login_set))
+			break;
+		q = fzn_logins_local_login_set_attributes_ptr(f);
+		qn = fzn_logins_local_login_set_attributes_len(f);
+		al = logins_word(fzn_logins_local_login_set_principal_ptr(f), fzn_logins_local_login_set_principal_len(f), a,
+		                 sizeof(a));
+		for (i = 0, bl = 0; i < qn && bl + 4u < sizeof(b); i++) {
+			if (q[i] == '%' || q[i] < 0x20u || q[i] == 0x7fu)
+				bl += (size_t)snprintf(b + bl, sizeof(b) - bl, "%%%02x", q[i]);
+			else
+				b[bl++] = (char)q[i];
+		}
+		b[bl] = '\0';
+		if (!al || i < qn
+		    || !LOGINS_LINE("login %.*s %s%s%s", (int)fzn_logins_local_login_set_audience_len(f),
+		                    (const char *)fzn_logins_local_login_set_audience_ptr(f), a, bl ? " " : "", b))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the login would not fit a line"), 0;
+		verb = FZN_VERB_SET;
+		break;
+	}
+	case FZN_LOGINS_LOCAL_OP_LOGIN_REMOVE:
+		if (!LOGINS_BODY(login_remove))
+			break;
+		al = logins_word(fzn_logins_local_login_remove_principal_ptr(f), fzn_logins_local_login_remove_principal_len(f),
+		                 a, sizeof(a));
+		if (!al
+		    || !LOGINS_LINE("login %.*s %s", (int)fzn_logins_local_login_remove_audience_len(f),
+		                    (const char *)fzn_logins_local_login_remove_audience_ptr(f), a))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the login would not fit a line"), 0;
+		verb = FZN_VERB_REMOVE;
+		break;
+	case FZN_LOGINS_LOCAL_OP_PASSWORD: {
+		int clear;
+
+		if (!LOGINS_BODY(password))
+			break;
+		clear = fzn_logins_local_password_ask_clear_get(f);
+		al = logins_word(fzn_logins_local_password_ask_principal_ptr(f), fzn_logins_local_password_ask_principal_len(f),
+		                 a, sizeof(a));
+		bl = clear ? 0u
+		           : logins_word(fzn_logins_local_password_ask_password_ptr(f),
+		                         fzn_logins_local_password_ask_password_len(f), b, sizeof(b));
+		if (!al || (!clear && !bl)
+		    || !(clear ? LOGINS_LINE("login-password %s", a) : LOGINS_LINE("login-password %s %s", a, b))) {
+			memset(b, 0, sizeof(b));
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the password would not fit a line"), 0;
+		}
+		memset(b, 0, sizeof(b));
+		r = logins_run(origin, peer, clear ? FZN_VERB_REMOVE : FZN_VERB_SET, arg, n, reply, sizeof(reply), &rest,
+		               &rest_len);
+		memset(arg, 0, sizeof(arg));
+		return verb_status(fd, reply, r);
+	}
+	case FZN_LOGINS_LOCAL_OP_PASSWORD_STATE: {
+		static const char *const WORDS[] = { "none", "kept", "short", "managed" };
+		uint8_t state = 0;
+
+		if (!LOGINS_BODY(password_state))
+			break;
+		al = logins_word(fzn_logins_local_principal_ask_principal_ptr(f), fzn_logins_local_principal_ask_principal_len(f),
+		                 a, sizeof(a));
+		if (!al || !LOGINS_LINE("login-password %s", a))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the name would not fit a line"), 0;
+		r = logins_run(origin, peer, FZN_VERB_GET, arg, n, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		while (state < 4u && (strlen(WORDS[state]) != rest_len || memcmp(WORDS[state], rest, rest_len) != 0))
+			state++;
+		if (state == 4u)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the password's state would not read"), 0;
+		if (fzn_logins_local_password_row_build(row, sizeof(row), state, &row_len) != SITU_OK
+		    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_password_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_LOGINS_LOCAL_OP_VISIT: {
+		uint8_t key[FZN_PUBKEY_LEN];
+
+		if (!LOGINS_BODY(visit))
+			break;
+		{
+			const uint8_t *code = fzn_logins_local_visit_ask_code_ptr(f);
+			const size_t cn = fzn_logins_local_visit_ask_code_len(f), pn = fzn_logins_local_visit_ask_principal_len(f);
+
+			if (memchr(code, ' ', cn) || memchr(code, '\n', cn) || memchr(code, '\r', cn) || memchr(code, '\t', cn))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a code is one word"), 0;
+			al = pn ? logins_word(fzn_logins_local_visit_ask_principal_ptr(f), pn, a, sizeof(a)) : 0u;
+			bl = pn ? logins_word(fzn_logins_local_visit_ask_password_ptr(f), fzn_logins_local_visit_ask_password_len(f), b,
+			                      sizeof(b))
+			        : 0u;
+			if ((pn && (!al || !bl))
+			    || !(pn ? LOGINS_LINE("visit %.*s %s %s", (int)cn, (const char *)code, a, b)
+			            : LOGINS_LINE("visit %.*s key", (int)cn, (const char *)code))) {
+				memset(b, 0, sizeof(b));
+				return local_binary_status(fd, FZN_STATUS_ERROR, "the visit would not fit a line"), 0;
+			}
+		}
+		memset(b, 0, sizeof(b));
+		r = logins_run(origin, peer, FZN_VERB_ADD, arg, n, reply, sizeof(reply), &rest, &rest_len);
+		memset(arg, 0, sizeof(arg));
+		if (!rest)
+			return verb_status(fd, reply, r);
+		if (rest_len < 2u * FZN_PUBKEY_LEN || !unhex32((const uint8_t *)rest, 2u * FZN_PUBKEY_LEN, key))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the machine visited would not read"), 0;
+		if (fzn_logins_local_visit_row_build(row, sizeof(row), key, &row_len) != SITU_OK
+		    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_visit_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_LOGINS_LOCAL_OP_VISIT_LEAVE:
+	case FZN_LOGINS_LOCAL_OP_VISITED_FORGET:
+		if (!(op == FZN_LOGINS_LOCAL_OP_VISIT_LEAVE ? LOGINS_BODY(visit_leave) : LOGINS_BODY(visited_forget)))
+			break;
+		hex_of(fzn_logins_local_host_ask_host_ptr(f), FZN_PUBKEY_LEN, host);
+		(void)LOGINS_LINE("%s %s", op == FZN_LOGINS_LOCAL_OP_VISIT_LEAVE ? "visit" : "visited",
+		                  fzn_logins_local_host_ask_all_get(f) ? "all" : host);
+		verb = FZN_VERB_REMOVE;
+		break;
+	case FZN_LOGINS_LOCAL_OP_VISITOR_OUT:
+		if (!LOGINS_BODY(visitor_out))
+			break;
+		al = logins_word(fzn_logins_local_principal_ask_principal_ptr(f), fzn_logins_local_principal_ask_principal_len(f),
+		                 a, sizeof(a));
+		if (!al || !LOGINS_LINE("visitor %s", a))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the name would not fit a line"), 0;
+		verb = FZN_VERB_REMOVE;
+		break;
+	case FZN_LOGINS_LOCAL_OP_VISITED_NAME: {
+		if (!LOGINS_BODY(visited_name))
+			break;
+		hex_of(fzn_logins_local_visited_name_host_ptr(f), FZN_PUBKEY_LEN, host);
+		bl = fzn_logins_local_visited_name_name_len(f)
+		             ? logins_word(fzn_logins_local_visited_name_name_ptr(f), fzn_logins_local_visited_name_name_len(f), b,
+		                           sizeof(b))
+		             : 0u;
+		if ((fzn_logins_local_visited_name_name_len(f) && !bl)
+		    || !LOGINS_LINE("visited %s%s%s", host, bl ? " " : "", bl ? b : ""))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the name would not fit a line"), 0;
+		verb = FZN_VERB_SET;
+		break;
+	}
+	case FZN_LOGINS_LOCAL_OP_WHERE: {
+		char where[FZN_PROVISION_HOST_MAX + 1u], side[16];
+		unsigned port = 0;
+		int used = 0;
+
+		r = logins_run(origin, peer, FZN_VERB_GET, "visit-where", 11u, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		/* `WHERE PORT inside|outside`, WHERE one word. */
+		if (sscanf(rest, "%*s%n %u %15s", &used, &port, side) != 2 || !used || (size_t)used >= sizeof(where)
+		    || port > 65535u)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "where this machine is would not read"), 0;
+		memcpy(where, rest, (size_t)used);
+		where[used] = '\0';
+		if (fzn_logins_local_where_row_build(row, sizeof(row), (uint8_t)(strcmp(side, "inside") == 0), (uint16_t)port,
+		                                     (const uint8_t *)where, (uint32_t)used, &row_len)
+		            != SITU_OK
+		    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_where_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_LOGINS_LOCAL_OP_RULE_DEFAULT: {
+		uint8_t from = 1u;
+		int chosen;
+
+		r = logins_run(origin, peer, FZN_VERB_GET, "rule default", 12u, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		/* ` default` after it: never chosen, the build's. */
+		chosen = !(rest_len > 8u && memcmp(rest + rest_len - 8u, " default", 8u) == 0);
+		if (!chosen)
+			rest_len -= 8u;
+		while (from < 4u && (strlen(FROM[from]) != rest_len || memcmp(FROM[from], rest, rest_len) != 0))
+			from++;
+		if (from == 4u)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the default would not read"), 0;
+		if (fzn_logins_local_rule_default_row_build(row, sizeof(row), from, (uint8_t)chosen, &row_len) != SITU_OK
+		    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_rule_default_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_LOGINS_LOCAL_OP_RULE_DEFAULT_SET:
+		if (!LOGINS_BODY(rule_default_set))
+			break;
+		(void)LOGINS_LINE("rule default %s", FROM[fzn_logins_local_rule_default_set_from_get(f)]);
+		verb = FZN_VERB_SET;
+		break;
+	case FZN_LOGINS_LOCAL_OP_RULE_REMOVE:
+	case FZN_LOGINS_LOCAL_OP_MEMBER_REMOVE: {
+		const uint8_t *id;
+		size_t idn, i;
+
+		if (!(op == FZN_LOGINS_LOCAL_OP_RULE_REMOVE ? LOGINS_BODY(rule_remove) : LOGINS_BODY(member_remove)))
+			break;
+		id = fzn_logins_local_id_ask_id_ptr(f);
+		idn = fzn_logins_local_id_ask_id_len(f);
+		for (i = 0; i < idn; i++)
+			if (id[i] <= ' ' || id[i] >= 0x7fu)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "an id is one word"), 0;
+		(void)LOGINS_LINE("rule %s%.*s", op == FZN_LOGINS_LOCAL_OP_MEMBER_REMOVE ? "member " : "", (int)idn,
+		                  (const char *)id);
+		verb = FZN_VERB_REMOVE;
+		break;
+	}
+	case FZN_LOGINS_LOCAL_OP_MEMBER_ADD: {
+		const uint8_t *group;
+		size_t gn, i;
+
+		if (!LOGINS_BODY(member_add))
+			break;
+		group = fzn_logins_local_member_add_group_ptr(f);
+		gn = fzn_logins_local_member_add_group_len(f);
+		for (i = 0; i < gn; i++)
+			if (group[i] <= ' ' || group[i] >= 0x7fu)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a group is one word"), 0;
+		al = logins_word(fzn_logins_local_member_add_who_ptr(f), fzn_logins_local_member_add_who_len(f), a, sizeof(a));
+		if (!al || !LOGINS_LINE("rule member %.*s %s", (int)gn, (const char *)group, a))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the member would not fit a line"), 0;
+		r = logins_run(origin, peer, FZN_VERB_ADD, arg, n, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		if (rest_len != 8u)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the member's id would not read"), 0;
+		if (fzn_logins_local_id_row_build(row, sizeof(row), (const uint8_t *)rest, &row_len) != SITU_OK
+		    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_id_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	default:
+		break;
+	}
+#undef LOGINS_LINE
+#undef LOGINS_BODY
+	if (verb == FZN_VERB_NONE)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a logins request"), 0;
+	if (n >= sizeof(arg))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the request would not fit a line"), 0;
+	r = logins_run(origin, peer, verb, arg, n, reply, sizeof(reply), &rest, &rest_len);
+	if (!r)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "no verb took the request"), 0;
+	return verb_status(fd, reply, r);
+}
+
 static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer,
                                const uint8_t *msg, size_t len)
 {
@@ -33577,6 +33974,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_clocks(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_SETTINGS)
 		return local_settings(fd, origin, msg, len);
+	if (len && msg[0] == FZN_CMD_LOGINS)
+		return local_logins(fd, origin, peer, msg, len);
 	if (len && msg[0] == FZN_CMD_TRANSFER)
 		return local_transfers(fd, origin, msg, len);
 	/* THIS MACHINE'S OWN, sec 1962: the members category's 210 on. */

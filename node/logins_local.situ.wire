@@ -1,0 +1,137 @@
+# situ wire signature v4
+# schema: logins_local.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum op : u8 unknown=error
+  logins=128 login_row=129 login_set=130 login_remove=131 password=132 password_state=133 password_row=134 visit=135 visit_row=136 visit_leave=137 visitor_out=138 visited_name=139 visited_forget=140 where=141 where_row=142 rule_default=143 rule_default_row=144 rule_default_set=145 rule_remove=146 member_add=147 id_row=148 member_remove=149
+
+struct host_ask size=33
+  @0x0000   1         u8         all  max=1
+  @0x0001   32        u8         host  big
+
+struct id_ask size=2..17
+  @0x0000   1         u8         id_len  min=1 max=16
+  @0x0001   1..16     u8         id  sized-by=id_len
+
+struct id_row size=8
+  @0x0000   8         u8         id  big
+
+struct login_remove size=4..131
+  @0x0000   1         u8         audience_len  min=1 max=16
+  @0x0001   1..16     u8         audience  sized-by=audience_len
+  ~         1         u8         principal_len  min=1 max=113
+  ~         1..113    u8         principal  sized-by=principal_len
+
+struct login_row size=3..275
+  @0x0000   1         u8         principal_len  min=1 max=113
+  @0x0001   1..113    u8         principal  sized-by=principal_len
+  ~         1         u8         attributes_len  max=160
+  ~         0..160    u8         attributes  sized-by=attributes_len
+
+struct login_set size=5..292
+  @0x0000   1         u8         audience_len  min=1 max=16
+  @0x0001   1..16     u8         audience  sized-by=audience_len
+  ~         1         u8         principal_len  min=1 max=113
+  ~         1..113    u8         principal  sized-by=principal_len
+  ~         1         u8         attributes_len  max=160
+  ~         0..160    u8         attributes  sized-by=attributes_len
+
+struct logins_ask size=2..17
+  @0x0000   1         u8         audience_len  min=1 max=16
+  @0x0001   1..16     u8         audience  sized-by=audience_len
+
+struct member_add size=4..147
+  @0x0000   1         u8         group_len  min=1 max=32
+  @0x0001   1..32     u8         group  sized-by=group_len
+  ~         1         u8         who_len  min=1 max=113
+  ~         1..113    u8         who  sized-by=who_len
+
+struct message size=2..465
+  @0x0000   1         u8         cmd  must_eq=30
+  @0x0001   1         op         op
+  @0x0002   0..463    variant    body
+  body switch: op
+  body case 128: logins logins_ask
+  body case 129: login_row login_row
+  body case 130: login_set login_set
+  body case 131: login_remove login_remove
+  body case 132: password password_ask
+  body case 133: password_state principal_ask
+  body case 134: password_row password_row
+  body case 135: visit visit_ask
+  body case 136: visit_row visit_row
+  body case 137: visit_leave host_ask
+  body case 138: visitor_out principal_ask
+  body case 139: visited_name visited_name
+  body case 140: visited_forget host_ask
+  body case 141: where nothing
+  body case 142: where_row where_row
+  body case 143: rule_default nothing
+  body case 144: rule_default_row rule_default_row
+  body case 145: rule_default_set rule_default_set
+  body case 146: rule_remove id_ask
+  body case 147: member_add member_add
+  body case 148: id_row id_row
+  body case 149: member_remove id_ask
+  body case default: error
+
+struct nothing size=0
+
+struct password_ask size=4..244
+  @0x0000   1         u8         clear  max=1
+  @0x0001   1         u8         principal_len  min=1 max=113
+  @0x0002   1..113    u8         principal  sized-by=principal_len
+  ~         1         u8         password_len  max=128
+  ~         0..128    u8         password  sized-by=password_len
+
+struct password_row size=1
+  @0x0000   1         u8         state  max=3
+
+struct principal_ask size=2..114
+  @0x0000   1         u8         principal_len  min=1 max=113
+  @0x0001   1..113    u8         principal  sized-by=principal_len
+
+struct rule_default_row size=2
+  @0x0000   1         u8         from  max=3
+  @0x0001   1         u8         chosen  max=1
+
+struct rule_default_set size=1
+  @0x0000   1         u8         from  max=3
+
+struct visit_ask size=9..463
+  @0x0000   1         u8         code_len  min=6 max=219
+  @0x0001   6..219    u8         code  big sized-by=code_len
+  ~         1         u8         principal_len  max=113
+  ~         0..113    u8         principal  sized-by=principal_len
+  ~         1         u8         password_len  max=128
+  ~         0..128    u8         password  sized-by=password_len
+
+struct visit_row size=32
+  @0x0000   32        u8         host  big
+
+struct visited_name size=33..97
+  @0x0000   32        u8         host  big
+  @0x0020   1         u8         name_len  max=64
+  @0x0021   0..64     u8         name  sized-by=name_len
+
+struct where_row size=5..259
+  @0x0000   1         u8         inside  max=1
+  @0x0001   2         u16        port  big
+  @0x0003   1         u8         where_len  min=1 max=255
+  @0x0004   1..255    u8         where  sized-by=where_len

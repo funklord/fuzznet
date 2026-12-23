@@ -96259,3 +96259,41 @@ binary operations are.
 read, a refusal's words kept, a host that said nothing left unheard, and four calls asked again by
 the verb on a node reading none); `rpc_probe` in `live_rpc` a (seven calls answered in binary on a
 running node, `c.asked` saying so, and four refusals said in words). Nine sabotage entries.
+
+## 1959. The local leg in binary: logins and visits, 2026-12-23 {#local-binary-logins}
+
+Status:  settled 2026-12-23
+Decides: local-binary-logins
+
+Sec 1101's step 2 for who may log in here (sec 1737) and the visits made with a login elsewhere
+(secs 1835, 1935): a category of its own, **FZN_CMD_LOGINS (30)**, the local leg's alone as the
+settings' 24 is, its messages `node/logins_local.situ` (ops 128 to 149). The typed client asks each
+call in binary first and by its verb where the node is one of before (a STATUS malformed first);
+every public signature in `local/rpc.h` is as it was.
+
+**Each op runs its text verb's own handler** (`local_logins`, `node/daemon.c`): the daemon writes the
+verb's line from the typed fields and runs it through `local_handle`, as `local_calls` and the
+members' acts do, so whose the request is, what it may change and what the subscribers are told
+are the verb's own and the two cannot drift. A change answers a STATUS in the verb's words (never
+malformed, which a client takes for a node of before); a reading its typed rows, then ok. So the
+client no longer parses text for these, though the daemon still reads its own verbs' answers: rows
+written from the state itself are the next step, call by call.
+
+**Moved:** `login_list` (every page in one answer), `login_set` (attributes raw), `login_remove`,
+`login_password` (kept or forgotten), `login_password_state`, `visit`, `visit_leave`,
+`visitor_out`, `visited_name`, `visited_forget`, `visit_where` (address and port typed),
+`visit_rule_default_chosen`, `visit_rule_default_set`, `visit_rule_remove`, `visit_member_add`,
+`visit_member_remove`; and `retention_list`, the client alone, now read through `fzn_rpc_rules`
+(sec 1258's binary) and its verb only past the 64 rules that holds.
+
+**Left in text, and why:** `login_form_set` and the door's values are `setting host|estate` reads
+and writes, the settings category's (a SETTING op exists, sec 1306); `login_certificates`,
+`login_certificate_set|remove`, `login_authorities`, `login_grant`, `login_ask`, `visit_who`,
+`visit_why`, `visit_rules`, `visit_rule_add` and `visit_members` wait for their rows here -- each
+the same shape, not attempted for time.
+
+**Tests:** `local/test/rpc_test.c` `test_logins_in_binary` (each call's request bytes, its rows read
+back, a refusal in the node's words, a node of before asked by its verb) and
+`test_retention_list_in_binary`; `wire/test/logins_local_vectors` (26 vectors written by hand); live
+`tool/live_auth.py`, `tool/live_visit.py`, `tool/live_rules.py`, `tool/live_trim.py`; three sabotage
+entries (`logins-binary-*`).

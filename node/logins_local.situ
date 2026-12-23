@@ -1,0 +1,189 @@
+// Who may log in here, and the visits made with a login elsewhere, asked in
+// binary on the local leg: project.md sec 1737 (logins), sec 1835 (visits)
+// and sec 1935 (the rules a visitor is let by).
+//
+// FZN_CMD_LOGINS (30, wire/cmd.h), the local leg's alone as the settings'
+// 24 is: a login is asked between hosts by its own exchange (node/auth.h),
+// never as one of these. Every op runs its text verb's own handler, so a
+// check made there -- whose the request is, what it may change -- is made
+// for the binary request too; a change is answered by a STATUS, a reading
+// by its rows and then a STATUS ok, and a refusal by a STATUS in the verb's
+// words.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	logins           = 128, // every login of one audience, as `list login AUDIENCE`, every page
+	login_row        = 129, // an answer: one login
+	login_set        = 130, // a login added or changed, as `set login`
+	login_remove     = 131, // a login taken away, as `remove login`
+	password         = 132, // a login's password kept or forgotten, as `set|remove login-password`
+	password_state   = 133, // whether one has a password here, as `get login-password`
+	password_row     = 134, // an answer: the password's state
+	visit            = 135, // a machine visited by its code, as `add visit`
+	visit_row        = 136, // an answer: the machine visited
+	visit_leave      = 137, // a visit left, as `remove visit HOST|all`
+	visitor_out      = 138, // a visitor put out, as `remove visitor PRINCIPAL|all`
+	visited_name     = 139, // a machine visited before named or unnamed, as `set visited`
+	visited_forget   = 140, // a machine visited before forgotten, as `remove visited HOST|all`
+	where            = 141, // where this machine's code says it is, as `get visit-where`
+	where_row        = 142, // an answer: the address, and whether it is inside
+	rule_default     = 143, // what a visitor is let without a rule, as `get rule default`
+	rule_default_row = 144, // an answer: the default, and whether it was chosen
+	rule_default_set = 145, // the default chosen, or followed again, as `set rule default`
+	rule_remove      = 146, // a rule taken away, as `remove rule ID`
+	member_add       = 147, // somebody put in a rule's group, as `add rule member`
+	id_row           = 148, // an answer: the id of what was made
+	member_remove    = 149, // a group's member taken out, as `remove rule member ID`
+	default  = error,
+}
+
+struct nothing {
+}
+
+// AN AUDIENCE, what a login is for: 1 to 16 of a-z, 0-9 and `-`.
+struct logins_ask {
+	u8   audience_len [min = 1, max = 16];
+	u8   audience[audience_len];
+}
+
+// PRINCIPAL whose login; ATTRIBUTES what it carries, raw, empty for none.
+struct login_row {
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   attributes_len [max = 160];
+	u8   attributes[attributes_len];
+}
+
+struct login_set {
+	u8   audience_len [min = 1, max = 16];
+	u8   audience[audience_len];
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   attributes_len [max = 160];
+	u8   attributes[attributes_len];
+}
+
+struct login_remove {
+	u8   audience_len [min = 1, max = 16];
+	u8   audience[audience_len];
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+}
+
+// CLEAR 1 forgets the password, PASSWORD then empty.
+struct password_ask {
+	u8   clear [max = 1];
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   password_len [max = 128];
+	u8   password[password_len];
+}
+
+struct principal_ask {
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+}
+
+// STATE 0 none, 1 kept, 2 too short, 3 managed elsewhere (FZN_RPC_PASSWORD_*).
+struct password_row {
+	u8   state [max = 3];
+}
+
+// CODE the machine's, `FZL1:...`; PRINCIPAL and PASSWORD the login used
+// there, or PRINCIPAL empty for this user's own key, PASSWORD then empty.
+struct visit_ask {
+	u8   code_len [min = 6, max = 219];
+	u8   code[code_len];
+	u8   principal_len [max = 113];
+	u8   principal[principal_len];
+	u8   password_len [max = 128];
+	u8   password[password_len];
+}
+
+struct visit_row {
+	u8   host[32];
+}
+
+// ALL 1 for every one, HOST then ignored.
+struct host_ask {
+	u8   all [max = 1];
+	u8   host[32];
+}
+
+// NAME empty for none.
+struct visited_name {
+	u8   host[32];
+	u8   name_len [max = 64];
+	u8   name[name_len];
+}
+
+// WHERE the address the code carries, PORT its port; INSIDE 1 where it
+// cannot be reached from beyond this machine's own network.
+struct where_row {
+	u8   inside [max = 1];
+	u16  port;
+	u8   where_len [min = 1, max = 255];
+	u8   where[where_len];
+}
+
+// FROM 0 the build's, 1 none, 2 deny, 3 allow; CHOSEN 0 where it follows the
+// build's (FZN_RPC_RULE_FROM_* plus 2).
+struct rule_default_row {
+	u8   from [max = 3];
+	u8   chosen [max = 1];
+}
+
+// FROM as the row's, 0 to follow the build's again.
+struct rule_default_set {
+	u8   from [max = 3];
+}
+
+struct id_ask {
+	u8   id_len [min = 1, max = 16];
+	u8   id[id_len];
+}
+
+// GROUP a word of 1 to 32 bytes; WHO a principal.
+struct member_add {
+	u8   group_len [min = 1, max = 32];
+	u8   group[group_len];
+	u8   who_len [min = 1, max = 113];
+	u8   who[who_len];
+}
+
+struct id_row {
+	u8   id[8];
+}
+
+struct message {
+	u8   cmd [must_eq = 30];
+	op   op;
+
+	variant body switch (op) {
+		case op.logins:           logins_ask       logins;
+		case op.login_row:        login_row        login_row;
+		case op.login_set:        login_set        login_set;
+		case op.login_remove:     login_remove     login_remove;
+		case op.password:         password_ask     password;
+		case op.password_state:   principal_ask    password_state;
+		case op.password_row:     password_row     password_row;
+		case op.visit:            visit_ask        visit;
+		case op.visit_row:        visit_row        visit_row;
+		case op.visit_leave:      host_ask         visit_leave;
+		case op.visitor_out:      principal_ask    visitor_out;
+		case op.visited_name:     visited_name     visited_name;
+		case op.visited_forget:   host_ask         visited_forget;
+		case op.where:            nothing          where;
+		case op.where_row:        where_row        where_row;
+		case op.rule_default:     nothing          rule_default;
+		case op.rule_default_row: rule_default_row rule_default_row;
+		case op.rule_default_set: rule_default_set rule_default_set;
+		case op.rule_remove:      id_ask           rule_remove;
+		case op.member_add:       member_add       member_add;
+		case op.id_row:           id_row           id_row;
+		case op.member_remove:    id_ask           member_remove;
+		default: error;
+	}
+}

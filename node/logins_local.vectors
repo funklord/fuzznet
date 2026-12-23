@@ -1,0 +1,30 @@
+# Golden vectors for node/logins_local.situ, written by hand from the layout
+# in its header comment, so the description is held to a writer other than its
+# compiler. 0x1E is FZN_CMD_LOGINS (30); the op is the SUBCMD, 128 (0x80) on.
+
+message logins           1E 80 03 73 73 68
+message login_row        1E 81 09 6C 6F 63 61 6C 3A 61 6E 6E 08 75 69 64 3D 31 30 30 30
+message login_bare       1E 81 09 6C 6F 63 61 6C 3A 61 6E 6E 00
+message login_set        1E 82 03 73 73 68 09 6C 6F 63 61 6C 3A 61 6E 6E 08 75 69 64 3D 31 30 30 30
+message login_remove     1E 83 03 73 73 68 09 6C 6F 63 61 6C 3A 61 6E 6E
+message password_set     1E 84 00 09 6C 6F 63 61 6C 3A 61 6E 6E 02 70 77
+message password_clr     1E 84 01 09 6C 6F 63 61 6C 3A 61 6E 6E 00
+message password_state   1E 85 09 6C 6F 63 61 6C 3A 61 6E 6E
+message password_row     1E 86 01
+message visit            1E 87 08 46 5A 4C 31 3A 61 62 63 09 6C 6F 63 61 6C 3A 61 6E 6E 02 70 77
+message visit_key        1E 87 08 46 5A 4C 31 3A 61 62 63 00 00
+message visit_row        1E 88 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message visit_leave      1E 89 00 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message visit_leave_all  1E 89 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+message visitor_out      1E 8A 09 6C 6F 63 61 6C 3A 61 6E 6E
+message visited_name     1E 8B AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 03 6C 61 62
+message visited_forget   1E 8C 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+message where            1E 8D
+message where_row        1E 8E 01 1F 90 08 31 30 2E 30 2E 30 2E 32
+message rule_default     1E 8F
+message rule_default_row 1E 90 03 01
+message rule_default_set 1E 91 00
+message rule_remove      1E 92 08 30 61 31 62 32 63 33 64
+message member_add       1E 93 04 6B 69 64 73 09 6C 6F 63 61 6C 3A 61 6E 6E
+message id_row           1E 94 30 61 31 62 32 63 33 64
+message member_remove    1E 95 08 30 61 31 62 32 63 33 64

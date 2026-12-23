@@ -30,6 +30,7 @@
 #include "../../wire/generated/notes_local_build.h"
 #include "../../wire/generated/time_local_build.h"
 #include "../../wire/generated/settings_local_build.h"
+#include "../../wire/generated/logins_local_build.h"
 #include "../../node/rrpc_binary.h"
 #include "../../local/vocabulary.h"
 
@@ -2495,6 +2496,181 @@ static void test_machine_in_binary(void)
 #undef ONTO
 }
 
+/* WHO MAY LOG IN, AND THE VISITS MADE, IN BINARY, sec 1959: each call asked
+ * in node/logins_local.situ's bytes, its rows read back, a refusal kept in
+ * the node's words, and a node of before -- a STATUS malformed first --
+ * asked again by its verb. */
+static void lrow(struct bscript *s, uint8_t *row, uint32_t row_len,
+                 situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t m[600];
+	uint32_t n = 0;
+
+	if (build(m, sizeof(m), (uint8_t)FZN_CMD_LOGINS, row, row_len, &n) == SITU_OK)
+		framed(s, 0, m, n);
+}
+
+static void test_logins_in_binary(void)
+{
+	static struct bscript list, set, refused, before, state, visit, leave, forget, named, out, where, dflt, dset;
+	static struct bscript rremove, madd, mremove, pw;
+	static struct script before_text = { { "ok" }, 0, 1, 0, { { 0 } } };
+	static const uint8_t ask_list[] = { 0x1e, 0x80, 3, 's', 's', 'h' };
+	static const uint8_t ask_set[] = { 0x1e, 0x82, 3, 's', 's', 'h', 9, 'l', 'o', 'c', 'a', 'l', ':', 'a', 'n', 'n',
+		                           6, 'u', 'i', 'd', '=', '1', '0' };
+	static const uint8_t ask_where[] = { 0x1e, 0x8d };
+	static const uint8_t ask_default[] = { 0x1e, 0x8f };
+	static const uint8_t ask_dset[] = { 0x1e, 0x91, 3 };
+	static const uint8_t ask_rremove[] = { 0x1e, 0x92, 8, '0', 'a', '1', 'b', '2', 'c', '3', 'd' };
+	static const uint8_t ask_mremove[] = { 0x1e, 0x95, 8, '0', 'a', '1', 'b', '2', 'c', '3', 'd' };
+	fzn_rpc_login_t rows[4];
+	uint8_t row[300], key[32];
+	uint32_t row_len = 0;
+	size_t count = 0;
+	char host[65], where_[FZN_RPC_VISIT_WHERE_MAX + 1], id[9];
+	int st = -1, inside = 0, from = 9, chosen = 9;
+
+	memset(key, 0xab, sizeof(key));
+	if (fzn_logins_local_login_row_build(row, sizeof(row), (const uint8_t *)"local:ann", 9u, (const uint8_t *)"uid=1000", 8u,
+	                                     &row_len)
+	    == SITU_OK)
+		lrow(&list, row, row_len, fzn_logins_local_message_build_login_row);
+	if (fzn_logins_local_login_row_build(row, sizeof(row), (const uint8_t *)"local:a,b c", 11u, NULL, 0u, &row_len) == SITU_OK)
+		lrow(&list, row, row_len, fzn_logins_local_message_build_login_row);
+	status_onto(&list, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &list);
+	CHECK(fzn_rpc_login_list(&c, "ssh", rows, 4, &count) == FZN_RPC_OK && count == 2u
+	              && !strcmp(rows[0].principal, "local:ann") && !strcmp(rows[0].attributes, "uid=1000")
+	              && !strcmp(rows[1].principal, "local:a,b c") && !rows[1].attributes[0]
+	              && list.asked_len[0] == sizeof(ask_list) && !memcmp(list.asked[0], ask_list, sizeof(ask_list)),
+	      "the logins were not read in binary, a comma and a space in a name and no attributes");
+
+	status_onto(&set, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &set);
+	CHECK(fzn_rpc_login_set(&c, "ssh", "local:ann", "uid=10") == FZN_RPC_OK && set.asked_len[0] == sizeof(ask_set)
+	              && !memcmp(set.asked[0], ask_set, sizeof(ask_set)),
+	      "a login was not set in binary, its attributes raw");
+	status_onto(&refused, 0, FZN_STATUS_DENIED, "the logins are this host's user's");
+	bon(&c, &refused);
+	CHECK(fzn_rpc_login_remove(&c, "ssh", "local:ann") == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && strstr(c.error, "this host's user's") && refused.asked[0][1] == 0x83,
+	      "a login's removal refused in binary did not keep the node's words");
+	status_onto(&pw, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &pw);
+	CHECK(fzn_rpc_login_password(&c, "local:ann", NULL) == FZN_RPC_OK && pw.asked[0][1] == 0x84 && pw.asked[0][2] == 1,
+	      "a password was not forgotten in binary");
+
+	/* A NODE OF BEFORE: malformed first, and the verb asked. */
+	status_onto(&before, 0, FZN_STATUS_MALFORMED, "not a media channel's asking");
+	fzn_rpc_init(&c);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &before;
+	c.answer = scripted;
+	c.answer_ctx = &before_text;
+	CHECK(fzn_rpc_login_set(&c, "ssh", "local:ann", "uid=10") == FZN_RPC_OK
+	              && !strcmp(before_text.asked[0], "set login ssh local:ann uid=10"),
+	      "a node of before was not asked to set a login by its verb");
+
+	if (fzn_logins_local_password_row_build(row, sizeof(row), 3u, &row_len) == SITU_OK)
+		lrow(&state, row, row_len, fzn_logins_local_message_build_password_row);
+	status_onto(&state, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &state);
+	CHECK(fzn_rpc_login_password_state(&c, "local:ann", &st) == FZN_RPC_OK && st == FZN_RPC_PASSWORD_MANAGED
+	              && state.asked[0][1] == 0x85,
+	      "a password's state was not read in binary");
+
+	if (fzn_logins_local_visit_row_build(row, sizeof(row), key, &row_len) == SITU_OK)
+		lrow(&visit, row, row_len, fzn_logins_local_message_build_visit_row);
+	status_onto(&visit, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &visit);
+	CHECK(fzn_rpc_visit(&c, "FZL1:abc", NULL, NULL, host) == FZN_RPC_OK && !strncmp(host, "abab", 4) && strlen(host) == 64u
+	              && visit.asked[0][1] == 0x87 && visit.asked[0][2] == 8 && visit.asked[0][11] == 0
+	              && visit.asked[0][12] == 0,
+	      "a visit by this user's key was not asked in binary, the machine read back");
+
+	status_onto(&leave, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &leave);
+	CHECK(fzn_rpc_visit_leave(&c, NULL) == FZN_RPC_OK && leave.asked[0][1] == 0x89 && leave.asked[0][2] == 1
+	              && leave.asked_len[0] == 35u,
+	      "every visit was not left in binary");
+	status_onto(&forget, 0, FZN_STATUS_ERROR, "no such visited");
+	bon(&c, &forget);
+	memset(host, 'c', 64);
+	host[64] = '\0';
+	CHECK(fzn_rpc_visited_forget(&c, host) == FZN_RPC_ERR_STORAGE_IO && forget.asked[0][1] == 0x8c
+	              && forget.asked[0][2] == 0 && forget.asked[0][3] == 0xcc && strstr(c.error, "no such"),
+	      "a machine visited was not forgotten in binary by its key");
+	status_onto(&named, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &named);
+	CHECK(fzn_rpc_visited_name(&c, host, "lab") == FZN_RPC_OK && named.asked[0][1] == 0x8b && named.asked[0][34] == 3
+	              && !memcmp(named.asked[0] + 35, "lab", 3),
+	      "a machine visited was not named in binary");
+	status_onto(&out, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &out);
+	CHECK(fzn_rpc_visitor_out(&c, "local:ann") == FZN_RPC_OK && out.asked[0][1] == 0x8a && out.asked[0][2] == 9,
+	      "a visitor was not put out in binary");
+
+	if (fzn_logins_local_where_row_build(row, sizeof(row), 1u, 8080u, (const uint8_t *)"10.0.0.2", 8u, &row_len) == SITU_OK)
+		lrow(&where, row, row_len, fzn_logins_local_message_build_where_row);
+	status_onto(&where, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &where);
+	CHECK(fzn_rpc_visit_where(&c, where_, &inside) == FZN_RPC_OK && !strcmp(where_, "10.0.0.2 8080") && inside
+	              && where.asked_len[0] == 2u && !memcmp(where.asked[0], ask_where, 2),
+	      "where this machine is was not read in binary as the verb words it");
+
+	if (fzn_logins_local_rule_default_row_build(row, sizeof(row), 2u, 0u, &row_len) == SITU_OK)
+		lrow(&dflt, row, row_len, fzn_logins_local_message_build_rule_default_row);
+	status_onto(&dflt, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &dflt);
+	CHECK(fzn_rpc_visit_rule_default_chosen(&c, &from, &chosen) == FZN_RPC_OK && from == FZN_RPC_RULE_FROM_DENY && !chosen
+	              && !memcmp(dflt.asked[0], ask_default, 2),
+	      "the rules' default was not read in binary, followed and not chosen");
+	status_onto(&dset, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &dset);
+	CHECK(fzn_rpc_visit_rule_default_set(&c, FZN_RPC_RULE_FROM_ALLOW) == FZN_RPC_OK && dset.asked_len[0] == 3u
+	              && !memcmp(dset.asked[0], ask_dset, 3),
+	      "the rules' default was not chosen in binary");
+	status_onto(&rremove, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &rremove);
+	CHECK(fzn_rpc_visit_rule_remove(&c, "0a1b2c3d") == FZN_RPC_OK && !memcmp(rremove.asked[0], ask_rremove, sizeof(ask_rremove)),
+	      "a rule was not removed in binary");
+	status_onto(&mremove, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &mremove);
+	CHECK(fzn_rpc_visit_member_remove(&c, "0a1b2c3d") == FZN_RPC_OK
+	              && !memcmp(mremove.asked[0], ask_mremove, sizeof(ask_mremove)),
+	      "a group's member was not removed in binary");
+	if (fzn_logins_local_id_row_build(row, sizeof(row), (const uint8_t *)"0a1b2c3d", &row_len) == SITU_OK)
+		lrow(&madd, row, row_len, fzn_logins_local_message_build_id_row);
+	status_onto(&madd, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &madd);
+	CHECK(fzn_rpc_visit_member_add(&c, "kids", "local:ann", id) == FZN_RPC_OK && !strcmp(id, "0a1b2c3d")
+	              && madd.asked[0][1] == 0x93 && madd.asked[0][2] == 4,
+	      "a member was not put in a group in binary, its id read back");
+}
+
+/* THE RULES AS TEXT, sec 1959: read in binary as fzn_rpc_rules reads them,
+ * a line each. */
+static void test_retention_list_in_binary(void)
+{
+	static struct bscript rules;
+	uint8_t row[300], m[320];
+	uint32_t row_len = 0, n = 0;
+	char text[128];
+	size_t len = 0;
+
+	if (fzn_settings_local_rule_row_build(row, sizeof(row), (const uint8_t *)"prune * age 30d", 15u, &row_len) == SITU_OK
+	    && fzn_settings_local_message_build_rule_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n) == SITU_OK) {
+		framed(&rules, 0, m, n);
+		framed(&rules, 0, m, n);
+	}
+	status_onto(&rules, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &rules);
+	CHECK(fzn_rpc_retention_list(&c, text, sizeof(text), &len) == FZN_RPC_OK
+	              && !strcmp(text, "prune * age 30d\nprune * age 30d\n") && len == 32u && rules.asked[0][0] == 0x18
+	              && rules.asked[0][1] == 0x82 && rules.asked[0][2] == 0,
+	      "this host's retention rules were not read in binary, a line each");
+}
+
 /* THE ESTATE'S GOVERNANCE, TYPED, sec 1261: each listing read as the node
  * words it -- roots with the one acted as, votes with who cast them and
  * whether withdrawn, a re-key's two keys, a staged change, a vote on a
@@ -4700,6 +4876,8 @@ int main(void)
 	test_governance_typed();
 	test_governance_in_binary();
 	test_machine_in_binary();
+	test_logins_in_binary();
+	test_retention_list_in_binary();
 	test_self_in_binary();
 	test_stickers_in_binary();
 	test_positions_in_binary();

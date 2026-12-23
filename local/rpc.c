@@ -62,6 +62,8 @@
 #include "../wire/generated/settings_local.h"
 #include "../wire/generated/members_local.h"
 #include "../wire/generated/members_local_build.h"
+#include "../wire/generated/logins_local.h"
+#include "../wire/generated/logins_local_build.h"
 #include "../wire/generated/call.h"
 
 /* A reply from fuzznetd is read into the response buffer, so it must hold
@@ -10210,6 +10212,33 @@ int fzn_rpc_retention_list(fzn_rpc_t *c, char *text, size_t cap, size_t *text_le
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, count = 0, used = 0;
 	*text_len = 0;
+	/* THE RULES AS fzn_rpc_rules READS THEM, in binary where the node can (sec
+	 * 1258), a line each; the verb's own words where there are more than it
+	 * holds. */
+	{
+		fzn_rpc_rules_t *rules = malloc(sizeof *rules);
+		if (!rules) return encode_failed(c);
+		const int rc = fzn_rpc_rules(c, 0, rules);
+		if (rc != FZN_RPC_OK || !rules->overflow) {
+			if (rc == FZN_RPC_OK && !cap) {
+				free(rules);
+				return unreadable(c);
+			}
+			for (size_t i = 0; rc == FZN_RPC_OK && i < rules->count; i++)
+				for (const char *q = rules->rule[i]; used + 2u < cap; q++) {
+					if (!*q) {
+						text[used++] = '\n';
+						break;
+					}
+					text[used++] = *q;
+				}
+			if (cap) text[used] = '\0';
+			*text_len = used;
+			free(rules);
+			return rc;
+		}
+		free(rules);
+	}
 	const int rc = fzn_rpc_node(c, "list", "retention", 9, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!cap || !node_number(rest, rest_len, &at, &count)) return unreadable(c);
@@ -15382,6 +15411,152 @@ int fzn_rpc_procedure_at(fzn_rpc_t *c, const uint8_t host[32], const char *name,
 	return procedure_called(c, host, name, args, args_len, out, cap, out_len);
 }
 
+/* WHO MAY LOG IN, AND THE VISITS MADE, IN BINARY, sec 1959
+ * (node/logins_local.situ): each call asked so first, and by its verb where
+ * the node is one of before, which answers a STATUS malformed. A reading's
+ * rows come as one op, each handed to `row` with its body; then a STATUS. */
+struct logins_answer {
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+	situ_err_t (*body)(situ_view_t message, situ_view_t *out); /* the rows' op, NULL for none */
+	int (*row)(void *ctx, situ_view_t body);                    /* 0 where the row will not read */
+	void *ctx;
+};
+
+static void logins_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct logins_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (!a->body || a->status_seen || len > UINT32_MAX || fzn_logins_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_logins_local_message_validate(v) != SITU_OK || a->body(v, &b) != SITU_OK || !a->row(a->ctx, b))
+		a->bad = 1;
+}
+
+/* THE REQUEST, BUILD's body under MSG_BUILD's message, into `req`: its length in
+ * `n`, 0 where it will not build. */
+#define LOGINS_REQUEST(req, n, msg_build, build, ...)                                                          \
+	do {                                                                                                   \
+		uint8_t body_[FZN_LOCAL_BINARY_MAX - 2u];                                                      \
+		uint32_t body_len_ = 0, n_ = 0;                                                                \
+		(n) = build(body_, sizeof body_, __VA_ARGS__, &body_len_) == SITU_OK                           \
+		              && msg_build(req, sizeof req, (uint8_t)FZN_CMD_LOGINS, body_, body_len_, &n_) == SITU_OK \
+		          ? (size_t)n_                                                                         \
+		          : (size_t)0;                                                                         \
+	} while (0)
+
+/* ASKED IN BINARY: FZN_RPC_OK with *text 0 once answered, the rows handed on;
+ * *text 1 for a node of before, whose verb is to be asked instead. */
+static int logins_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, struct logins_answer *a, int *text) {
+	*text = 0;
+	if (!req_len) return encode_failed(c);
+	const int rc = fzn_rpc_binary(c, req, req_len, logins_each, a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a->bad || !a->status_seen) return unreadable(c); /* an answer cut short */
+	if (a->code != FZN_STATUS_OK)
+		return fail(c,
+		            a->code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a->code == FZN_STATUS_MALFORMED   ? FZN_RPC_ERR_MALFORMED
+		            : a->code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+/* A NAME OR WORD THAT FITS ITS FIELD: 1 to `max` bytes. */
+static int str_len_ok(const char *s, size_t max) { return s && *s && strlen(s) <= max; }
+
+/* A MESSAGE WITH NO BODY: its two bytes. */
+#define LOGINS_BARE(req, n, op) ((req)[0] = (uint8_t)FZN_CMD_LOGINS, (req)[1] = (uint8_t)(op), (n) = 2u)
+
+/* ASKED IN BINARY FIRST: returned where the node read it, else on to the verb. */
+#define LOGINS_FIRST(req, n, a)                                                    \
+	do {                                                                       \
+		int text_ = 0;                                                     \
+		if (n) {                                                           \
+			const int brc_ = logins_binary(c, req, n, &(a), &text_);    \
+			if (!text_) return brc_;                                   \
+		}                                                                  \
+	} while (0)
+
+struct login_rows {
+	fzn_rpc_login_t *rows;
+	size_t cap, *count;
+};
+
+static int login_row_read(void *ctx, situ_view_t b) {
+	struct login_rows *l = ctx;
+	const uint32_t p = fzn_logins_local_login_row_principal_len(b), a = fzn_logins_local_login_row_attributes_len(b);
+	if (*l->count >= l->cap) return 1; /* as the verb's pages: what has room */
+	if (p > FZN_RPC_LOGIN_PRINCIPAL_MAX || a > FZN_RPC_LOGIN_ATTRIBUTES_MAX) return 0;
+	fzn_rpc_login_t *r = &l->rows[(*l->count)++];
+	memcpy(r->principal, fzn_logins_local_login_row_principal_ptr(b), p);
+	r->principal[p] = '\0';
+	memcpy(r->attributes, fzn_logins_local_login_row_attributes_ptr(b), a);
+	r->attributes[a] = '\0';
+	return 1;
+}
+
+static int password_row_read(void *ctx, situ_view_t b) {
+	*(int *)ctx = fzn_logins_local_password_row_state_get(b);
+	return 1;
+}
+
+static int visit_row_read(void *ctx, situ_view_t b) {
+	fzn_hex_encode(fzn_logins_local_visit_row_host_ptr(b), 32, (char *)ctx);
+	return 1;
+}
+
+static int id_row_read(void *ctx, situ_view_t b) {
+	memcpy(ctx, fzn_logins_local_id_row_id_ptr(b), 8);
+	((char *)ctx)[8] = '\0';
+	return 1;
+}
+
+struct where_read {
+	char *where;
+	int *inside;
+};
+
+static int where_row_read(void *ctx, situ_view_t b) {
+	struct where_read *w = ctx;
+	const int n = snprintf(w->where, FZN_RPC_VISIT_WHERE_MAX + 1, "%.*s %u", (int)fzn_logins_local_where_row_where_len(b),
+	                       (const char *)fzn_logins_local_where_row_where_ptr(b), (unsigned)fzn_logins_local_where_row_port_get(b));
+	*w->inside = fzn_logins_local_where_row_inside_get(b);
+	return n > 0 && n <= FZN_RPC_VISIT_WHERE_MAX;
+}
+
+struct default_read {
+	int *from, *chosen;
+};
+
+static int default_row_read(void *ctx, situ_view_t b) {
+	struct default_read *d = ctx;
+	*d->from = (int)fzn_logins_local_rule_default_row_from_get(b) - 2;
+	*d->chosen = fzn_logins_local_rule_default_row_chosen_get(b);
+	return *d->from != FZN_RPC_RULE_FROM_BUILT; /* the row says what is followed, never "the build's" */
+}
+
+/* A MACHINE'S KEY from its hex, or NULL for every one: 0 where it is neither. */
+static int logins_host(const char *host, uint8_t key[32], uint8_t *all) {
+	*all = !host;
+	memset(key, 0, 32);
+	return !host || (strlen(host) == 64 && node_key(host, 64, key));
+}
+
 /* WHO MAY LOG IN, fuzznet sec 1737: `list login`, `set login`, `remove
  * login`, `set login-password`, `grant login|auth` and `ask login`. */
 
@@ -15404,6 +15579,18 @@ int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows
 	char after[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1] = "";
 	*count = 0;
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	{
+		uint8_t req[32];
+		size_t n;
+		struct login_rows l = { rows, cap, count };
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_login_row_view;
+		a.row = login_row_read;
+		a.ctx = &l;
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_logins, fzn_logins_local_logins_ask_build,
+		               (const uint8_t *)audience, (uint32_t)strlen(audience));
+		LOGINS_FIRST(req, n, a);
+	}
 	for (;;) {
 		char arg[sizeof after + 64];
 		const char *rest = NULL;
@@ -15451,6 +15638,16 @@ int fzn_rpc_login_set(fzn_rpc_t *c, const char *audience, const char *principal,
                       const char *attributes) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[FZN_REQUEST_MAX];
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	if (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX) && strlen(attributes ? attributes : "") <= FZN_RPC_LOGIN_ATTRIBUTES_MAX) {
+		uint8_t req[2 + 3 + 16 + FZN_RPC_LOGIN_PRINCIPAL_MAX + FZN_RPC_LOGIN_ATTRIBUTES_MAX];
+		size_t n;
+		struct logins_answer a = { 0 };
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_login_set, fzn_logins_local_login_set_build,
+		               (const uint8_t *)audience, (uint32_t)strlen(audience), (const uint8_t *)principal,
+		               (uint32_t)strlen(principal), (const uint8_t *)(attributes ? attributes : ""),
+		               (uint32_t)strlen(attributes ? attributes : ""));
+		LOGINS_FIRST(req, n, a);
+	}
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
 	/* THE ATTRIBUTES ARE THE REST OF THE LINE, %XX undone: escaped only
@@ -15473,6 +15670,15 @@ int fzn_rpc_login_set(fzn_rpc_t *c, const char *audience, const char *principal,
 int fzn_rpc_login_remove(fzn_rpc_t *c, const char *audience, const char *principal) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[FZN_REQUEST_MAX];
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	if (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX)) {
+		uint8_t req[2 + 2 + 16 + FZN_RPC_LOGIN_PRINCIPAL_MAX];
+		size_t n;
+		struct logins_answer a = { 0 };
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_login_remove, fzn_logins_local_login_remove_build,
+		               (const uint8_t *)audience, (uint32_t)strlen(audience), (const uint8_t *)principal,
+		               (uint32_t)strlen(principal));
+		LOGINS_FIRST(req, n, a);
+	}
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
 	return node_ack(c, "remove", arg,
@@ -15536,6 +15742,18 @@ int fzn_rpc_login_form_set(fzn_rpc_t *c, const char *audience, const char *form,
 
 int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *password) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], w[3 * 128 + 1], arg[FZN_REQUEST_MAX];
+	if (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX) && (!password || strlen(password) <= 128)) {
+		uint8_t req[2 + 3 + FZN_RPC_LOGIN_PRINCIPAL_MAX + 128];
+		size_t n;
+		int text = 0;
+		struct logins_answer a = { 0 };
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_password, fzn_logins_local_password_ask_build,
+		               (uint8_t)(password ? 0 : 1), (const uint8_t *)principal, (uint32_t)strlen(principal),
+		               (const uint8_t *)(password ? password : ""), (uint32_t)strlen(password ? password : ""));
+		const int brc = n ? logins_binary(c, req, n, &a, &text) : (text = 1, 0);
+		memset(req, 0, sizeof req);
+		if (!text) return brc;
+	}
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
 	if (!password)
@@ -15573,6 +15791,24 @@ int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const c
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	uint8_t key[32];
+	if (code && *code && strlen(code) <= FZN_RPC_VISIT_CODE_MAX
+	    && (!principal || (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX) && password && strlen(password) <= 128))) {
+		uint8_t req[2 + 3 + FZN_RPC_VISIT_CODE_MAX + FZN_RPC_LOGIN_PRINCIPAL_MAX + 128];
+		size_t n;
+		int text = 0;
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_visit_row_view;
+		a.row = visit_row_read;
+		a.ctx = host;
+		host[0] = '\0';
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_visit, fzn_logins_local_visit_ask_build,
+		               (const uint8_t *)code, (uint32_t)strlen(code), (const uint8_t *)(principal ? principal : ""),
+		               (uint32_t)(principal ? strlen(principal) : 0), (const uint8_t *)(principal ? password : ""),
+		               (uint32_t)(principal ? strlen(password) : 0));
+		const int brc = n ? logins_binary(c, req, n, &a, &text) : (text = 1, 0);
+		memset(req, 0, sizeof req);
+		if (!text) return brc == FZN_RPC_OK && !host[0] ? unreadable(c) : brc;
+	}
 	const size_t p_len = principal ? node_escape(principal, strlen(principal), p, sizeof p) : 0;
 	const size_t w_len = principal && password ? node_escape(password, strlen(password), w, sizeof w) : 0;
 	if (!code || !*code || strpbrk(code, " \t\r\n") || (principal && (!p_len || !w_len))) return encode_failed(c);
@@ -15712,6 +15948,15 @@ int fzn_rpc_visited(fzn_rpc_t *c, fzn_rpc_visited_t *rows, size_t cap, size_t *c
 }
 
 int fzn_rpc_visited_name(fzn_rpc_t *c, const char *host, const char *name) {
+	{
+		uint8_t req[2 + 33 + 1 + 64], key[32], all;
+		size_t n = 0;
+		struct logins_answer a = { 0 };
+		if (host && logins_host(host, key, &all) && strlen(name ? name : "") <= 64)
+			LOGINS_REQUEST(req, n, fzn_logins_local_message_build_visited_name, fzn_logins_local_visited_name_build, key,
+			               (const uint8_t *)(name ? name : ""), (uint32_t)strlen(name ? name : ""));
+		LOGINS_FIRST(req, n, a);
+	}
 	char w[3 * 64 + 1], arg[sizeof w + 80];
 	const size_t w_len = name && *name ? node_escape(name, strlen(name), w, sizeof w) : 0;
 	if (name && *name && !w_len) return encode_failed(c);
@@ -15720,16 +15965,40 @@ int fzn_rpc_visited_name(fzn_rpc_t *c, const char *host, const char *name) {
 
 int fzn_rpc_visited_forget(fzn_rpc_t *c, const char *host) {
 	char arg[80];
+	{
+		uint8_t req[2 + 33], key[32], all;
+		size_t n = 0;
+		struct logins_answer a = { 0 };
+		if (logins_host(host, key, &all))
+			LOGINS_REQUEST(req, n, fzn_logins_local_message_build_visited_forget, fzn_logins_local_host_ask_build, all, key);
+		LOGINS_FIRST(req, n, a);
+	}
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "visited %s", host ? host : "all"));
 }
 
 int fzn_rpc_visit_leave(fzn_rpc_t *c, const char *host) {
 	char arg[80];
+	{
+		uint8_t req[2 + 33], key[32], all;
+		size_t n = 0;
+		struct logins_answer a = { 0 };
+		if (logins_host(host, key, &all))
+			LOGINS_REQUEST(req, n, fzn_logins_local_message_build_visit_leave, fzn_logins_local_host_ask_build, all, key);
+		LOGINS_FIRST(req, n, a);
+	}
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "visit %s", host ? host : "all"));
 }
 
 int fzn_rpc_visitor_out(fzn_rpc_t *c, const char *principal) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[sizeof p + 16];
+	if (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX)) {
+		uint8_t req[2 + 1 + FZN_RPC_LOGIN_PRINCIPAL_MAX];
+		size_t n;
+		struct logins_answer a = { 0 };
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_visitor_out, fzn_logins_local_principal_ask_build,
+		               (const uint8_t *)principal, (uint32_t)strlen(principal));
+		LOGINS_FIRST(req, n, a);
+	}
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "visitor %.*s", (int)p_len, p));
@@ -15776,6 +16045,22 @@ static int door_value_set(fzn_rpc_t *c, const char *key, const char *value) {
 }
 
 int fzn_rpc_visit_where(fzn_rpc_t *c, char where[FZN_RPC_VISIT_WHERE_MAX + 1], int *inside) {
+	{
+		uint8_t req[2];
+		size_t n;
+		struct where_read w = { where, inside };
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_where_row_view;
+		a.row = where_row_read;
+		a.ctx = &w;
+		where[0] = '\0';
+		LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_WHERE);
+		{
+			int text = 0;
+			const int brc = logins_binary(c, req, n, &a, &text);
+			if (!text) return brc == FZN_RPC_OK && !where[0] ? unreadable(c) : brc;
+		}
+	}
 	const char *rest = NULL, *last = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "get", "visit-where", 11, &rest, &rest_len);
@@ -15940,6 +16225,24 @@ int fzn_rpc_login_password_state(fzn_rpc_t *c, const char *principal, int *state
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[sizeof p + 20];
 	const char *rest = NULL;
 	size_t rest_len = 0;
+	if (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX)) {
+		uint8_t req[2 + 1 + FZN_RPC_LOGIN_PRINCIPAL_MAX];
+		size_t n;
+		int got = -1, text = 0;
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_password_row_view;
+		a.row = password_row_read;
+		a.ctx = &got;
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_password_state, fzn_logins_local_principal_ask_build,
+		               (const uint8_t *)principal, (uint32_t)strlen(principal));
+		const int brc = n ? logins_binary(c, req, n, &a, &text) : (text = 1, 0);
+		if (!text) {
+			if (brc != FZN_RPC_OK) return brc;
+			if (got < 0) return unreadable(c);
+			*state = got;
+			return FZN_RPC_OK;
+		}
+	}
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
 	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "login-password %.*s", (int)p_len, p),
@@ -16027,6 +16330,24 @@ int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[
 }
 
 int fzn_rpc_visit_rule_default_chosen(fzn_rpc_t *c, int *from, int *chosen) {
+	{
+		uint8_t req[2];
+		size_t n;
+		int text = 0, got = FZN_RPC_RULE_FROM_BUILT;
+		struct default_read d = { &got, chosen };
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_rule_default_row_view;
+		a.row = default_row_read;
+		a.ctx = &d;
+		LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_RULE_DEFAULT);
+		const int brc = logins_binary(c, req, n, &a, &text);
+		if (!text) {
+			if (brc != FZN_RPC_OK) return brc;
+			if (got == FZN_RPC_RULE_FROM_BUILT) return unreadable(c);
+			*from = got;
+			return FZN_RPC_OK;
+		}
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "get", "rule default", 12, &rest, &rest_len);
@@ -16050,6 +16371,14 @@ int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from) {
 	static const char *const WORDS[] = {"default", "none", "deny", "allow"};
 	char arg[32];
 	if (from < FZN_RPC_RULE_FROM_BUILT || from > FZN_RPC_RULE_FROM_ALLOW) return encode_failed(c);
+	{
+		uint8_t req[3];
+		size_t n;
+		struct logins_answer a = { 0 };
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_rule_default_set, fzn_logins_local_rule_default_set_build,
+		               (uint8_t)(from + 2));
+		LOGINS_FIRST(req, n, a);
+	}
 	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "rule default %s", WORDS[from + 2]));
 }
 
@@ -16090,6 +16419,21 @@ int fzn_rpc_visit_member_add(fzn_rpc_t *c, const char *group, const char *who, c
 	size_t rest_len = 0;
 	id[0] = '\0';
 	if (!group || !who || !group[0] || strlen(group) > 32 || strchr(group, ' ')) return encode_failed(c);
+	if (str_len_ok(who, FZN_RPC_LOGIN_PRINCIPAL_MAX)) {
+		uint8_t req[2 + 2 + 32 + FZN_RPC_LOGIN_PRINCIPAL_MAX];
+		size_t m;
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_id_row_view;
+		a.row = id_row_read;
+		a.ctx = id;
+		LOGINS_REQUEST(req, m, fzn_logins_local_message_build_member_add, fzn_logins_local_member_add_build,
+		               (const uint8_t *)group, (uint32_t)strlen(group), (const uint8_t *)who, (uint32_t)strlen(who));
+		{
+			int text = 0;
+			const int brc = m ? logins_binary(c, req, m, &a, &text) : (text = 1, 0);
+			if (!text) return brc == FZN_RPC_OK && !id[0] ? unreadable(c) : brc;
+		}
+	}
 	const int n = snprintf(arg, sizeof arg, "rule member %s ", group);
 	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
 	const size_t e = node_escape(who, strlen(who), arg + n, sizeof arg - (size_t)n);
@@ -16104,6 +16448,14 @@ int fzn_rpc_visit_member_add(fzn_rpc_t *c, const char *group, const char *who, c
 
 int fzn_rpc_visit_member_remove(fzn_rpc_t *c, const char *id) {
 	char arg[40];
+	if (str_len_ok(id, 16)) {
+		uint8_t req[2 + 1 + 16];
+		size_t n;
+		struct logins_answer a = { 0 };
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_member_remove, fzn_logins_local_id_ask_build, (const uint8_t *)id,
+		               (uint32_t)strlen(id));
+		LOGINS_FIRST(req, n, a);
+	}
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule member %.16s", id ? id : ""));
 }
 
@@ -16230,6 +16582,14 @@ int fzn_rpc_ssh_way(fzn_rpc_t *c, const uint8_t host[32], char jump[128], char f
 
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id) {
 	char arg[32];
+	if (str_len_ok(id, 16)) {
+		uint8_t req[2 + 1 + 16];
+		size_t n;
+		struct logins_answer a = { 0 };
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_rule_remove, fzn_logins_local_id_ask_build, (const uint8_t *)id,
+		               (uint32_t)strlen(id));
+		LOGINS_FIRST(req, n, a);
+	}
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule %.16s", id ? id : ""));
 }
 

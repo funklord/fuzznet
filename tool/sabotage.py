@@ -10013,6 +10013,27 @@ SABOTAGES = [
 		"the k to offer beside a removal reads as the one offered now -- sec 1937",
 	),
 	(
+		"logins-binary-unrouted",
+		"node/daemon.c",
+		"\tif (len && msg[0] == FZN_CMD_LOGINS)\n\t\treturn local_logins(fd, origin, peer, msg, len);\n",
+		"",
+		"every login and visit asked in binary is refused malformed, and the client asks its text verb instead; live_auth and live_visit only -- sec 1959",
+	),
+	(
+		"logins-binary-row-attributes-lost",
+		"local/rpc.c",
+		"\tmemcpy(r->attributes, fzn_logins_local_login_row_attributes_ptr(b), a);\n\tr->attributes[a] = '\\0';\n",
+		"\tr->attributes[0] = '\\0';\n",
+		"a login read in binary loses what it carries -- sec 1959",
+	),
+	(
+		"logins-binary-where-port-lost",
+		"local/rpc.c",
+		"(unsigned)fzn_logins_local_where_row_port_get(b));",
+		"0u);",
+		"where this machine is, read in binary, loses its port -- sec 1959",
+	),
+	(
 		"fallback-unmarked-in-binary",
 		"node/daemon.c",
 		"(uint8_t)word_marked(c1, w + n, \"fallback\")",
