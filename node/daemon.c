@@ -236,6 +236,7 @@
 #include <sys/prctl.h>
 #endif
 #include <sys/socket.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
@@ -9740,8 +9741,12 @@ static size_t named_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		if (fzn_sha256_file(path, x.sha256, &x.length) != 0)
 			return (size_t)snprintf(reply, cap, "error %s could not be read\n", path);
 		c = snprintf(line, sizeof(line), "put file %s", path);
-		if (c <= 0 || (size_t)c >= sizeof(line) || !(n = fzn_daemon_local(line, answer, sizeof(answer)))
-		    || strncmp(answer, "ok ", 3u) != 0)
+		/* ASKED WHILE A ROUND WAITS, sec 1925, the node writes nothing in-process, and said so
+		 * with nothing: said in words now, for the caller to ask again (the NAS gate's live_named,
+		 * 2026-12-23). */
+		if (c > 0 && (size_t)c < sizeof(line) && !(n = fzn_daemon_local(line, answer, sizeof(answer))))
+			return (size_t)snprintf(reply, cap, "error the file was not sealed: the node is waiting on a peer; ask again\n");
+		if (c <= 0 || (size_t)c >= sizeof(line) || strncmp(answer, "ok ", 3u) != 0)
 			return (size_t)snprintf(reply, cap, "error the file was not sealed: %.*s", (int)n, answer);
 		ref = answer + 3;
 		if (strcspn(ref, " \n") != 2u * FZN_NODE_FILE_REF_LEN)
@@ -9852,10 +9857,44 @@ static void named_alarms(uint64_t now)
 /* EVERY TEN SECONDS, each name this host subscribes to, not yet landed at its
  * current version: fetched once, written beside its path when held, checked
  * and renamed in, and said. */
+/* ONE PROGRAM LANDS A PATH AT A TIME (sec 1948): two daemons of a machine subscribing a name to
+ * one path both wrote `PATH.fzn-new`, each unlinking the other's half, and both renamed. A lock of
+ * the machine's for that path, held only while landing, in the claims' directory (sec 1947) under
+ * a digest of the path, so nothing is left beside the person's file: the fd, -1 where another
+ * holds it, -2 where none can be had (landed as before). */
+static int named_lock(const char *path)
+{
+	char dir[4200], lock[4300];
+	uint64_t d = 1469598103934665603ull;
+	const char *p;
+	int fd;
+
+	for (p = path; *p; p++)
+		d = (d ^ (uint8_t)*p) * 1099511628211ull;
+	if (geteuid() == 0) {
+		(void)snprintf(dir, sizeof(dir), "/run/fuzznet");
+		(void)mkdir(dir, 0755);
+	} else if (getenv("XDG_RUNTIME_DIR") && *getenv("XDG_RUNTIME_DIR")) {
+		(void)snprintf(dir, sizeof(dir), "%s/fuzznet", getenv("XDG_RUNTIME_DIR"));
+		(void)mkdir(dir, 0700);
+	} else {
+		return -2;
+	}
+	if ((size_t)snprintf(lock, sizeof(lock), "%s/named-%016llx.lock", dir, (unsigned long long)d) >= sizeof(lock)
+	    || (fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600)) < 0)
+		return -2;
+	if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+		close(fd);
+		return errno == EWOULDBLOCK ? -1 : -2;
+	}
+	return fd;
+}
+
 static void named_pass(void)
 {
 #ifdef FZN_SPOOL_FILE_ON
 	static uint64_t last;
+	int locked = -2;
 	struct named_rows rows = { NULL, 0, 0 };
 	uint64_t now;
 	size_t i;
@@ -9872,6 +9911,10 @@ static void named_pass(void)
 	for (i = 0; i < rows.n; i++) {
 		const struct named_row *r = &rows.rows[i];
 		char path[4096], fresh[4200], line[4400], answer[256], root_hex[2u * FZN_BLOB_HASH_LEN + 1u];
+		/* THE LAST PATH'S LOCK let go, whichever way its landing ended. */
+		if (locked >= 0)
+			close(locked);
+		locked = -2;
 		uint8_t landed[FZN_SHA256_LEN], root[FZN_BLOB_HASH_LEN];
 		uint64_t length = 0;
 		struct named_asked *asked;
@@ -9902,6 +9945,11 @@ static void named_pass(void)
 		}
 		if (snprintf(fresh, sizeof(fresh), "%s.fzn-new", path) >= (int)sizeof(fresh))
 			continue;
+		if ((locked = named_lock(path)) == -1) {
+			say(FZN_ENTRY_DEBUG, "node/named", "%s: another program of this machine lands %s now; looked at again next pass",
+			    r->name, path);
+			continue;
+		}
 		(void)unlink(fresh);
 		/* A PATH PAST ONE REQUEST'S LENGTH cannot be asked for: said, not cut. */
 		if (strlen(fresh) + 2u * FZN_NODE_FILE_REF_LEN + 16u >= FZN_REQUEST_MAX) {
@@ -9943,6 +9991,8 @@ static void named_pass(void)
 			                                         : "not written in place of its path");
 		}
 	}
+	if (locked >= 0)
+		close(locked);
 	free(rows.rows);
 #endif
 }

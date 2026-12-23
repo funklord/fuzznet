@@ -13,6 +13,8 @@
        an alarm, `fzn.named.allow-list`, until the directory is made and the
        file lands, when its check says nothing and the alarm is cleared
        (secs 1817, 1821). The faults build, for its tunes.
+    e  another program of A's machine lands block-ads at that path now (sec 1948): this script
+       holds the path's lock, and A's next version waits; let go, it lands
 
 BOUNDED FROM INSIDE as live_objects.py is: one deadline, each daemon in its
 own process group, and every daemon checked gone.
@@ -20,6 +22,7 @@ own process group, and every daemon checked gone.
 Exit 0 on a pass, 1 on a failure.
 """
 
+import fcntl
 import hashlib
 import os
 import sys
@@ -58,6 +61,9 @@ def main(argv):
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
+		# THE MACHINE'S LOCKS this run's alone, never the user's own (sec 1948).
+		os.environ["XDG_RUNTIME_DIR"] = os.path.join(scratch, "run")
+		os.mkdir(os.environ["XDG_RUNTIME_DIR"], 0o700)
 		dirs = {k: os.path.join(scratch, k) for k in port}
 		socks = {k: os.path.join(sock_dir, k) for k in port}
 		started = {}
@@ -69,6 +75,15 @@ def main(argv):
 
 		def said(who, line):
 			return ask(socks[who], line).strip()
+
+		def published(who, line):
+			"""`add named ...`, asked again while the node waits on a peer, as a client does."""
+			until = time.monotonic() + 30.0
+			while True:
+				got = said(who, line)
+				if got.startswith("ok") or "ask again" not in got or time.monotonic() > until:
+					return got
+				time.sleep(0.5)
 
 		def polled(who, line, test, what, wait=15.0):
 			until = time.monotonic() + wait
@@ -123,7 +138,7 @@ def main(argv):
 
 			# a: published on R, landed on A where A asked for it.
 			v1, d1 = version(1)
-			got = said("r", "add named block-ads " + v1).split()
+			got = published("r", "add named block-ads " + v1).split()
 			if got[:1] != ["ok"] or got[1] != hashlib.sha256(d1).hexdigest() or got[2] != str(len(d1)):
 				raise failed("a: add named answered %r" % got)
 			land = os.path.join(scratch, "landed", "block-ads")
@@ -153,7 +168,7 @@ def main(argv):
 
 			# b: a second version, and no read ever half of one.
 			v2, d2 = version(2)
-			got = said("r", "add named block-ads " + v2).split()
+			got = published("r", "add named block-ads " + v2).split()
 			if got[:1] != ["ok"]:
 				raise failed("b: the second publish answered %r" % got)
 			until = time.monotonic() + 150.0
@@ -190,7 +205,7 @@ def main(argv):
 			# d: a name that cannot land is an alarm, cleared by its landing
 			# (secs 1817, 1821): A wants it in a directory not there yet.
 			v3, d3 = version(3)
-			if said("a", "add named allow-list " + v3).split()[:1] != ["ok"]:
+			if published("a", "add named allow-list " + v3).split()[:1] != ["ok"]:
 				raise failed("d: A could not publish allow-list")
 			nowhere = os.path.join(scratch, "not-yet", "allow-list")
 			expect(socks["a"], "a", "set setting host named/allow-list " + nowhere, "ok")
@@ -206,6 +221,37 @@ def main(argv):
 			polled("a", "list alarm 0", lambda g: "fzn.named.allow-list" not in g,
 			       "the alarm stood after the file landed", 60.0)
 			print("livecheck: d: a name that could not land was an alarm, cleared when it landed")
+
+			# e: ONE PROGRAM LANDS A PATH AT A TIME, sec 1948: the path's lock held here, as
+			# another program of A's machine would while it lands there.
+			digest = 1469598103934665603
+			for byte in land.encode():
+				digest = ((digest ^ byte) * 1099511628211) % (1 << 64)
+			# WHERE THE DAEMON TAKES IT: the machine's for root, this run's runtime directory else.
+			lock_dir = "/run/fuzznet" if os.geteuid() == 0 else os.path.join(os.environ["XDG_RUNTIME_DIR"], "fuzznet")
+			os.makedirs(lock_dir, exist_ok=True)
+			lock = open(os.path.join(lock_dir, "named-%016x.lock" % digest), "w")
+			fcntl.flock(lock, fcntl.LOCK_EX)
+			try:
+				v3, d3 = version(3)
+				got = published("a", "add named block-ads " + v3)
+				if not got.startswith("ok"):
+					raise failed("e: the third publish answered %r" % got)
+				time.sleep(15.0)
+				with open(land, "rb") as f:
+					if f.read() == d3:
+						raise failed("e: A landed at a path another program of its machine was landing at")
+			finally:
+				lock.close()
+			until = time.monotonic() + 60.0
+			while True:
+				with open(land, "rb") as f:
+					if f.read() == d3:
+						break
+				if time.monotonic() > until:
+					raise failed("e: the lock let go, the third version never landed")
+				time.sleep(0.5)
+			print("livecheck: e: with the path's lock held elsewhere A waited, and landed once it was let go")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):
@@ -215,6 +261,9 @@ def main(argv):
 					print("livecheck: --- %s" % name)
 					for line in tail:
 						print("livecheck:     %s" % line)
+			# AND THE REASON AGAIN, last: live_all shows a failure's last lines, and the daemons'
+			# tails hid it (the NAS gate of 2026-12-23 said only what A logged).
+			print("livecheck: FAILED -- %s" % e)
 			return 1
 		finally:
 			for d in started.values():

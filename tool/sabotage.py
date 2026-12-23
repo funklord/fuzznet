@@ -9901,6 +9901,13 @@ SABOTAGES = [
 		"a key in charge as a device is answered ok as a fallback, and nothing changes; live_secret d -- sec 1939",
 	),
 	(
+		"named-path-unlocked",
+		"node/daemon.c",
+		"\t\tif ((locked = named_lock(path)) == -1) {\n",
+		"\t\tif (0) {\n",
+		"a named file is landed at a path another program of the machine is landing at; live_named e -- sec 1948",
+	),
+	(
 		"wake-undelegated",
 		"node/daemon.c",
 		"\tif (!wake_delegated())\n\t\treturn;\n",

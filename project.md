@@ -95964,3 +95964,21 @@ and a device that joined acts as a root key of its own, which only it knew.
 **Tests:** `estate_tree_test` (the lower k offered for a machine in charge by a key of its own),
 `tool/live_secret.py` c2 (A reads the key B marks acting in B's `host/acts-as`). Sabotage: two
 entries.
+
+## 1948. One program lands a named file's path at a time, 2026-12-23 {#named-lock}
+
+Status:  settled 2026-12-23
+Decides: named-lock
+
+The holder's rule of sec 1943, as dirigent task 43's audit found it: two daemons of a machine
+subscribing a name to one path (sec 1821) both wrote `PATH.fzn-new`, each unlinking the other's
+half-written file, and both renamed.
+
+- **A lock of the machine's for the path, held only while landing**, in the claims' directory
+  (sec 1947) under a digest of the path, so nothing is left beside the person's file. One that
+  finds it held looks again at its next pass, and by then finds the file landed. Not one program
+  for every name, as each daemon subscribes names of its own and the others' would then never
+  land.
+
+**Tests:** `tool/live_named.py` e: the path's lock held by the script, A's new version waits;
+let go, it lands. Sabotage: one entry.
