@@ -47,7 +47,8 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        A's, fuzznet's own and a follower's among them; let only to look, it calls what asks no
        more, and a program's only where that judges a visitor, which is told who and how much;
        what it says is heard by a program that judges `said`, told the level, and given
-       nothing is not heard (sec 1952); the rule gone, it
+       nothing is not heard (sec 1952); banned and given `use` back by a `still` rule, it
+       may use and no more, the default counting for nobody (sec 1954); the rule gone, it
        calls as before
     c5 a host said to be its machine's own, sec 1900: where the estate denies, what its person is
        given is not given to it, whatever it says of itself, but what its machine is given is
@@ -342,6 +343,23 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 		heard("c4-nothing", False, "given nothing, said")
 		rule("look everything all machine:" + b_machine)
 		becomes("jobs @", "ok", "let to look again")
+		# A BAN AND ITS EXCEPTION, sec 1954 (vscp): `still use` gives use back, and B's person,
+		# whom no rule names, lifts nothing by the estate's default.
+		rule("nothing everything all machine:" + b_machine)
+		got = ask(socks["a"], "add rule still use everything all machine:" + b_machine)
+		if not got.startswith("ok "):
+			raise failed("c4: the exception was answered %r" % got)
+		rules.append(got.split()[1])
+		becomes("jobs @", "ok", "banned, and given use back")
+		becomes("echo @ x", "denied", "banned, given use back, and the default lifting nothing")
+		# UNDER EVERYTHING ALLOWED too, where the person took the default and so managed.
+		if ask(socks["a"], "set rule default allow") != "ok allow":
+			raise failed("c4: the estate would not allow everything")
+		time.sleep(2.0)
+		becomes("echo @ x", "denied", "banned, given use back, everything allowed")
+		becomes("jobs @", "ok", "banned, given use back, everything allowed")
+		if ask(socks["a"], "set rule default none") != "ok none":
+			raise failed("c4: the estate would not say each machine says, again")
 		rule("manage everything all machine:" + b_machine)
 		becomes("echo @ x", "ok remote%20x", "let to manage")
 		rule("")

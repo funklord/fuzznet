@@ -96054,3 +96054,22 @@ may still go unanswered and is then given up after its wait, as before.
 
 **Tests:** not reproduced here; vscp's `test/test_fuzznet_host.py build --away` showed it in 4
 of 14 setups and is asked to run again. The decision is logged (`node/call`, debug).
+
+## 1954. An exception to a ban gives what it names, and no more, 2026-12-23 {#ban-exception}
+
+Status:  settled 2026-12-23
+Decides: ban-exception
+
+vscp (20261223T2223Z), in an estate that allows everything: `nothing everything all machine:M`
+kept host S off L, and adding `still use everything all machine:M` let S *manage* there. A
+member host is judged as two principals, its machine and its person (`fuzznet:ROOT`), and given
+the more (sec 1899). The ban for M returned at once; with the exception it no longer did, and the
+person, whom no rule names, took the estate's `allow`.
+
+**Now where a `still` rule decided for either, the default counts for neither**, and what is
+given is the most the rules alone give either -- the exception's `use`, or more where another
+rule names the person. A ban without an exception still ends it at once, and a `still` rule is
+reported only where a ban reached (`fzn_rule_decide`), so this changes nothing else.
+
+**Tests:** `tool/live_ext.py` c4: banned and given `use` back, B calls `jobs` and is refused
+`echo`. Sabotage: one entry.

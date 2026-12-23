@@ -9915,6 +9915,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"ban-lifted-by-its-exception",
+		"node/daemon.c",
+		"\t\texcepted |= rules_excepted;\n",
+		"\t\t(void)rules_excepted;\n",
+		"a machine banned and given use back by a still rule manages by its person's default; live_ext c4 -- sec 1954",
+	),
+	(
 		"said-judged-dropped",
 		"node/daemon.c",
 		"\tif (let == 2 && !(daemon_ext && daemon_ext->said && visitor_welcome(NAME, sizeof(NAME) - 1u))) {\n",

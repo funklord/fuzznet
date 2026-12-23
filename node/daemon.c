@@ -35863,6 +35863,7 @@ static void rules_read(void)
 static const char *rules_said; /* which rule gave what `rules_give` last answered */
 
 static int rules_denied; /* and whether a `nothing` rule was what said it */
+static int rules_excepted; /* or a `still` one, the exception to a ban (sec 1954) */
 
 /* `allow` the estate's default, or 0 where it is not to count, as for one not of the estate. */
 static fzn_rule_level_t rules_give_from(const char *who, const char *what, int allow)
@@ -35871,7 +35872,7 @@ static fzn_rule_level_t rules_give_from(const char *who, const char *what, int a
 	size_t i, which = SIZE_MAX;
 
 	rules_said = NULL;
-	rules_denied = 0;
+	rules_denied = rules_excepted = 0;
 	if (!who) {
 		/* THE MOST ANYBODY IS GIVEN: everything, where everything is let. */
 		if (allow > 0)
@@ -35888,6 +35889,7 @@ static fzn_rule_level_t rules_give_from(const char *who, const char *what, int a
 	if (which != SIZE_MAX) {
 		rules_said = rules_here.rows[which].id;
 		rules_denied = rules_here.rows[which].rule.denies;
+		rules_excepted = rules_here.rows[which].rule.still;
 	}
 	return most;
 }
@@ -35926,7 +35928,7 @@ static int member_rules(const uint8_t sender[FZN_PUBKEY_LEN], const char *what, 
 	char each[2][FZN_AUTH_PRINCIPAL_MAX + 1u];
 	uint8_t machine[MACHINE_LEN], root[FZN_PUBKEY_LEN];
 	fzn_setting_rank_t rank = FZN_SETTING_RANK_HOST;
-	int said = 0, k, asked = 0, allow;
+	int said = 0, k, asked = 0, allow, excepted = 0;
 
 	*level = FZN_RULE_NOTHING;
 	*id = NULL;
@@ -35952,6 +35954,7 @@ static int member_rules(const uint8_t sender[FZN_PUBKEY_LEN], const char *what, 
 		const fzn_rule_level_t gives = rules_give_from(each[k], what, allow);
 
 		said |= rules_said != NULL;
+		excepted |= rules_excepted;
 		if (rules_denied) {
 			memcpy(who, each[k], sizeof(each[0]));
 			*id = rules_said;
@@ -35962,6 +35965,23 @@ static int member_rules(const uint8_t sender[FZN_PUBKEY_LEN], const char *what, 
 			memcpy(who, each[k], sizeof(each[0]));
 			*level = gives;
 		}
+	}
+	/* AN EXCEPTION TO A BAN gives what it names, and the default lifts the ban for neither
+	 * (sec 1954, vscp): `nothing` and `still use` for a machine let it manage where its
+	 * person, whom no rule names, took the estate's `allow`. So the most the rules alone
+	 * give either. */
+	if (excepted) {
+		*level = FZN_RULE_NOTHING;
+		for (k = 0; k < asked; k++) {
+			const fzn_rule_level_t gives = rules_give_from(each[k], what, 0);
+
+			if (gives > *level) {
+				memcpy(who, each[k], sizeof(each[0]));
+				*level = gives;
+			}
+		}
+		say(FZN_ENTRY_DEBUG, "node/visit", "%s is let %s here by an exception to a ban, the default counting for nobody", who,
+		    fzn_rule_level_word(*level));
 	}
 	if (!said && allow < 0)
 		return -1;
