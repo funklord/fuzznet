@@ -40,6 +40,7 @@ static int checks, failures;
 #define SELF "aaaaaaaaaaaaaaaa000000000000000000000000000000000000000000000001"
 #define SNURRA "bbbbbbbbbbbbbbbb000000000000000000000000000000000000000000000002"
 #define BACKUP "fedcba9876543210000000000000000000000000000000000000000000000003"
+#define BACKUP_ROOT "dbdbdbdb00000000000000000000000000000000000000000000000000000004"
 #define DESK_M "1111111111111111"
 #define BACKUP_M "2222222222222222"
 
@@ -70,6 +71,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok host 1800\n");
 	if (!strcmp(line, "get setting host=" BACKUP " host/wake"))
 		return (size_t)snprintf(reply, cap, "ok host lan%%20aa:bb:cc:dd:ee:ff\n");
+	/* BACKUP IN CHARGE AS A KEY OF ITS OWN, which it says (sec 1949). */
+	if (!strcmp(line, "get setting host=" BACKUP " host/acts-as"))
+		return (size_t)snprintf(reply, cap, "ok host " BACKUP_ROOT "\n");
 	if (!strncmp(line, "get setting ", 12))
 		return (size_t)snprintf(reply, cap, "ok absent\n");
 	if (!strcmp(line, "get hostup fedcba9876543210"))
@@ -88,7 +92,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get trusted-k"))
 		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 2 1\n" : "ok 1 2 1 1\n");
 	if (!strcmp(line, "list root"))
-		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 " SELF ",acting " BACKUP " " SNURRA "\n"
+		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 " SELF ",acting " BACKUP_ROOT " " SNURRA "\n"
 		                                                     : "ok 1 2 " SELF ",acting " SNURRA "\n");
 	if (!strncmp(line, "set trusted-k ", 14)) {
 		snprintf(k_asked, sizeof k_asked, "%s", line + 14);

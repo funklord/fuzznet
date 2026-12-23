@@ -14,7 +14,7 @@ A is somebody's first device and B their second, both in charge.
        changes nothing, and A says so as the alarm fzn.trust.fallback
     e  the words are in no file of any device, its log included
 
-FZN_TUNE_SECRET_S makes the hour 3 s. Every wait ends: 240 s for the whole. Daemons are ended
+FZN_TUNE_SECRET_S makes the hour 3 s. Every wait ends: 360 s for the whole. Daemons are ended
 by the script and die with it.
 """
 
@@ -32,7 +32,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 240.0
+live_trim.DEADLINE = time.monotonic() + 360.0
 WHO = ("a", "b", "m")
 CONSONANTS, VOWELS = "bdfghjklmnprstvz", "aeiou"
 
@@ -143,6 +143,15 @@ def main(argv):
 			until("c: the words never opened the secret: %r" % ask(socks["b"], "get secret"),
 			      lambda: does("b", "get secret") == "ok opened " + made, 60.0)
 			print("livecheck: c: the words worked through, and in hand")
+
+			# c2: THE KEY B IS IN CHARGE AS, said to the estate (sec 1949): A reads it in B's
+			# host/acts-as, as the window offering a lower k must.
+			acting = [r.split(",")[0] for r in does("b", "list root").split()[3:] if r.endswith(",acting")]
+			if len(acting) != 1:
+				raise failed("c2: B says it acts as %r" % acting)
+			until("c2: A never read the key B is in charge as",
+			      lambda: does("a", "get setting host=%s host/acts-as" % key("b", 1)).endswith(" " + acting[0]), 150.0)
+			print("livecheck: c2: B said the key it is in charge as, and A read it")
 
 			# d: A FALLBACK, sec 1939.
 			code = does("a", "add invite delegable").split()[1]

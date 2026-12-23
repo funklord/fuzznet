@@ -679,10 +679,25 @@ unsigned fzn_estate_tree::lower_offered() const
 
 	if (!row || row->self || fzn_rpc_trusted_k(&m_rpc->c, &k, &members, &offered, &fewer) != FZN_RPC_OK || !fewer || fewer >= k)
 		return 0;
+	/* AS THE KEY IT IS IN CHARGE AS (sec 1949): a device that joined acts as a root key of its
+	 * own, which it says in `host/acts-as`; its host key, for one that does not say. */
+	QString acts_as = row->peer;
+	{
+		const QByteArray arg = QStringLiteral("setting host=%1 host/acts-as").arg(row->peer).toUtf8();
+		const char *rest = nullptr;
+		size_t rest_len = 0;
+
+		if (fzn_rpc_node(&m_rpc->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) == FZN_RPC_OK && rest) {
+			const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed().section(QLatin1Char(' '), 1);
+
+			if (said.size() == 64)
+				acts_as = said;
+		}
+	}
 	auto *roots = new fzn_rpc_roots_t;
 	if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK)
 		for (size_t i = 0; i < roots->count && !in_charge; i++)
-			in_charge = row->peer.compare(QString::fromLatin1(roots->root[i].key), Qt::CaseInsensitive) == 0;
+			in_charge = acts_as.compare(QString::fromLatin1(roots->root[i].key), Qt::CaseInsensitive) == 0;
 	delete roots;
 	return in_charge ? fewer : 0;
 }

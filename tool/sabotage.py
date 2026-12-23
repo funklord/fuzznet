@@ -9852,6 +9852,20 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"acts-as-unsaid",
+		"node/daemon.c",
+		"\t\t\tLOOP_TIMED(\"acts_as_tick\", acts_as_tick());\n",
+		"",
+		"no host says the key it is in charge as, so the lower k beside a take-out never shows; live_secret c2 -- sec 1949",
+	),
+	(
+		"acts-as-read-not",
+		"gui/estate_tree.cpp",
+		"\t\t\tif (said.size() == 64)\n\t\t\t\tacts_as = said;\n",
+		"",
+		"the window compares a device's host key with those in charge, never the key it acts as -- sec 1949",
+	),
+	(
 		"fallback-over-a-device",
 		"node/daemon.c",
 		"\t\tif (fzn_trusted_set_member(roots->trusted.now, key) && !fzn_trusted_set_fallback(roots->trusted.now, key)) {\n",

@@ -95936,3 +95936,20 @@ set a switch's object `on`, once a minute, signed by different hosts.
   machine waking at once is not yet run by a test.
 
 **Tests:** `tool/live_hostup.py` b. Sabotage: one entry (caught by b's line).
+## 1949. The key a host is in charge as, said to the estate, 2026-12-23 {#acts-as}
+
+Status:  settled 2026-12-23
+Decides: acts-as
+
+fuzzypickles, 20261223T1351Z: sec 1937's *Take it out, and let N device(s) be enough* never
+showed for a device that joined. The window compared the device's host key with those in charge,
+and a device that joined acts as a root key of its own, which only it knew.
+
+- **Each host says the key it is in charge as**, `host/acts-as`, 64 hex digits, a host setting of
+  its own written when it changes (checked a minute), so every host of the estate reads it.
+- **The window compares that key**, and the host key for one that does not say: a host of before
+  this, or one in charge by its host key.
+
+**Tests:** `estate_tree_test` (the lower k offered for a machine in charge by a key of its own),
+`tool/live_secret.py` c2 (A reads the key B marks acting in B's `host/acts-as`). Sabotage: two
+entries.

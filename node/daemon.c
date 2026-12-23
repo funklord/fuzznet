@@ -17221,6 +17221,43 @@ static void machine_tick(void)
 		    (const char *)machine);
 }
 
+/* THE KEY THIS HOST IS IN CHARGE AS, said to the estate (sec 1949): a device that joined acts as
+ * a root key of its own, not its host key, and only it knew which, so the window offering a
+ * lower k beside taking one out never found the device among those in charge (fuzzypickles,
+ * 20261223T1351Z). `host/acts-as`, 64 hex digits, written when it changes; checked a minute. */
+#define ACTS_AS_KEY "host/acts-as"
+static void acts_as_tick(void)
+{
+	static const char HEX[] = "0123456789abcdef";
+	static uint64_t next;
+	const uint64_t now = wall_ms();
+	const uint8_t *root = NULL;
+	const fzn_sign_ops_t *signs = NULL;
+	uint8_t hex[2u * FZN_PUBKEY_LEN], have[FZN_SETTING_VALUE_MAX];
+	size_t i, len = 0;
+	fzn_setting_rank_t rank;
+
+	if (now < next && next <= now + 60000u)
+		return;
+	next = now + 60000u;
+	if (!contact_id || !running_admin || !running_admin->roots
+	    || !fzn_node_roots_acting(running_admin->roots, contact_id->pubkey, running_admin->id->sign, &root, &signs)
+	    || !root)
+		return;
+	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+		hex[2u * i] = (uint8_t)HEX[root[i] >> 4];
+		hex[2u * i + 1u] = (uint8_t)HEX[root[i] & 15u];
+	}
+	if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)ACTS_AS_KEY,
+	                          sizeof(ACTS_AS_KEY) - 1u, have, &len, &rank)
+	    && len == sizeof(hex) && !memcmp(have, hex, sizeof(hex)))
+		return;
+	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)ACTS_AS_KEY,
+	                            sizeof(ACTS_AS_KEY) - 1u, 1, hex, sizeof(hex))
+	    == FZN_NODE_SETTINGS_OK)
+		say(FZN_ENTRY_INFO, "node/roots", "this host acts as %.16s in charge, said to the estate", (const char *)hex);
+}
+
 /* A HOST LET IN HERE: named as this machine's, and a root where this one is.
  * Neither failing undoes the joining: it is a member, and the log says what
  * it was not made. */
@@ -47389,6 +47426,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("alarm_tick", alarm_tick());
 			LOOP_TIMED("scratch_tick", scratch_tick());
 			LOOP_TIMED("machine_tick", machine_tick());
+			LOOP_TIMED("acts_as_tick", acts_as_tick());
 			/* A TUNE HEARD in its child, read once that has ended, sec 1457. */
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
