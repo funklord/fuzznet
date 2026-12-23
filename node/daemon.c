@@ -9093,6 +9093,16 @@ static void hostup_stopped_save(uint64_t now, uint64_t next)
  * said. */
 static int switch_off_delegated(void)
 {
+#ifndef FZN_CLAIM_FILE_ON
+	/* A BUILD WITHOUT THE CLAIM FILE has nothing to agree by: it acts alone, said once. */
+	static int told;
+
+	if (!told)
+		say(FZN_ENTRY_NOTE, "node/hostup", "built without a claim file: this program switches this machine off with "
+		    "nobody to agree with, by %s", switch_off_from);
+	told = 1;
+	return 1;
+#else
 	static fzn_claim_file_t file;
 	static fzn_claim_ops_t ops;
 	static fzn_claim_t claim;
@@ -9140,6 +9150,7 @@ static int switch_off_delegated(void)
 		    "told: this one does");
 	told = 2;
 	return 1;
+#endif
 }
 
 /* THIS HOST, IDLE PAST `host/idle-off` with no hold standing or about to, runs
