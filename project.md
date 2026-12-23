@@ -95529,8 +95529,15 @@ estate's name**: no mark takes its signature away, so marking the first device l
 the founding takes what it did after the line and leaves the set it began.
 
 **Left:** an estate whose first device went before there was a set has nobody to found one and
-stays with the log, as sec 1868 said; the lower k offered with a change that would risk a
-lock-out is read (`get trusted-k`'s third word) and not yet put to the person beside the change. *The alarm `fzn.trust.sponsor` is run by no test yet*: making a card from a key outside the
+stays with the log, as sec 1868 said.
+
+**The lower k is put to the person beside the change** (2026-12-23): `get trusted-k` says, as
+its fourth word, the k to offer with one fewer in charge, and taking out a device that will not
+turn up (sec 1869), where it is in charge and that k is lower, is offered in the estate window as
+*Take it out, and let N device(s) be enough from then on*, with why. It is a record of the set
+like any lowering, signed by as many as k was, asked with the removal and never after it; on its
+own word `fuzznet estate-k` says it too. A program of before reads three words and takes the
+third for the fourth. *The alarm `fzn.trust.sponsor` is run by no test yet*: making a card from a key outside the
 set takes a forged one.
 
 **Tests:** `trusted_test` (k raised), `provision_test`, `hosts_view_test`. Sabotage: four entries.

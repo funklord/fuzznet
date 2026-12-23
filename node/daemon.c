@@ -19216,8 +19216,14 @@ static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request,
 	if (request->parsed == FZN_VERB_GET) {
 		if (left)
 			return (size_t)snprintf(reply, cap, "malformed get trusted-k\n");
-		return (size_t)snprintf(reply, cap, "ok %u %zu %u\n", (unsigned)roots->trusted.now->k, roots->trusted.now->member_count,
-		                        (unsigned)fzn_trusted_set_k_offered(roots->trusted.now->k, roots->trusted.now->member_count));
+		/* AND WITH ONE FEWER IN CHARGE, for a device about to be taken out (sec 1937): offered
+		 * with the change, as nothing can be offered once the change has locked somebody out. */
+		return (size_t)snprintf(reply, cap, "ok %u %zu %u %u\n", (unsigned)roots->trusted.now->k, roots->trusted.now->member_count,
+		                        (unsigned)fzn_trusted_set_k_offered(roots->trusted.now->k, roots->trusted.now->member_count),
+		                        (unsigned)fzn_trusted_set_k_offered(roots->trusted.now->k,
+		                                                            roots->trusted.now->member_count
+		                                                                    ? roots->trusted.now->member_count - 1u
+		                                                                    : 0u));
 	}
 	if (!next_word(&at, &left, &w, &n) || left || n > 3u)
 		return (size_t)snprintf(reply, cap, "malformed set trusted-k K\n");

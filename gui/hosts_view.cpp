@@ -1096,7 +1096,7 @@ void fzn_hosts_view::read_halt()
 		unsigned k = 0, offered = 0;
 		size_t members = 0;
 		const QSignalBlocker quiet(m_two);
-		const bool known = fzn_rpc_trusted_k(&m_rpc->c, &k, &members, &offered) == FZN_RPC_OK;
+		const bool known = fzn_rpc_trusted_k(&m_rpc->c, &k, &members, &offered, NULL) == FZN_RPC_OK;
 
 		m_two->setVisible(known && (members >= 3u || k >= 2u));
 		m_two_note->setVisible(known && (members >= 3u || k >= 2u));

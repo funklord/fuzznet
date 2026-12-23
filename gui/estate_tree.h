@@ -115,8 +115,13 @@ public:
 	bool mark_lost(qint64 ago_s, bool keep_nothing = false);
 	bool mark_found();
 	/* AND ONE THAT WILL NOT TURN UP, marked already: taken out for every device of this
-	 * user's, its standing with it, at the line it was marked at (sec 1869). For good. */
-	bool take_out();
+	 * user's, its standing with it, at the line it was marked at (sec 1869). For good.
+	 * `lower_to`, where not 0, asked beside it as how many of those in charge a change takes
+	 * from then on (sec 1937's offer). */
+	bool take_out(unsigned lower_to = 0);
+	/* THE LOWER k TO OFFER beside taking the chosen out, where it is in charge and losing one
+	 * more after it would leave nobody able to change who is: 0 for none. */
+	unsigned lower_offered() const;
 
 	/* WHAT IS ON SCREEN: each top row, and its children indented by two
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */

@@ -9852,6 +9852,20 @@ SABOTAGES = [
 		"a machine's key asking alone to change who is in charge waits its week unsaid; live_secret only -- sec 1939",
 	),
 	(
+		"lower-k-never-offered",
+		"gui/estate_tree.cpp",
+		"\treturn in_charge ? fewer : 0;\n",
+		"\treturn 0;\n",
+		"taking out a device in charge never offers the lower k beside it -- sec 1937",
+	),
+	(
+		"lower-k-fewer-unread",
+		"local/rpc.c",
+		"\t\t*fewer = (unsigned)e;\n",
+		"\t\t*fewer = (unsigned)d;\n",
+		"the k to offer beside a removal reads as the one offered now -- sec 1937",
+	),
+	(
 		"fallback-unmarked-in-binary",
 		"node/daemon.c",
 		"(uint8_t)word_marked(c1, w + n, \"fallback\")",

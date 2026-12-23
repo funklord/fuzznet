@@ -6257,7 +6257,7 @@ static int do_halted(void) {
 
 /* HOW MANY IN CHARGE A CHANGE TAKES, sec 1937, asked or set. */
 static int do_trusted_k(const cli_opts_t *o) {
-	unsigned k = 0, offered = 0, now = 0;
+	unsigned k = 0, offered = 0, fewer = 0, now = 0;
 	size_t members = 0;
 	int rc;
 	if (o->value) {
@@ -6270,8 +6270,12 @@ static int do_trusted_k(const cli_opts_t *o) {
 		if ((rc = fzn_rpc_trusted_k_set(&g_call, (unsigned)want, &now)) != FZN_RPC_OK) return call_failed(rc);
 		if (now != want) printf("asked for %lu: it holds once as many have asked as it takes now\n", want);
 	}
-	if ((rc = fzn_rpc_trusted_k(&g_call, &k, &members, &offered)) != FZN_RPC_OK) return call_failed(rc);
+	if ((rc = fzn_rpc_trusted_k(&g_call, &k, &members, &offered, &fewer)) != FZN_RPC_OK) return call_failed(rc);
 	printf("%u of the %zu in charge to change who is in charge\n", k, members);
+	/* TAKING ONE OUT would leave one more loss from being locked out: offered now, beside it. */
+	if (fewer < k)
+		printf("taking one of them out, ask for %u with it (--value %u), or losing one more would leave nobody able to change it\n",
+		       fewer, fewer);
 	return 0;
 }
 

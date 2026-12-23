@@ -153,6 +153,10 @@ def main(argv):
 			does("a", "add fallback " + m)
 			until("d: M is no fallback at A: %r" % ask(socks["a"], "list root"), lambda: m + ",fallback" in does("a", "list root"), 60.0)
 			until("d: M never heard it is in charge", lambda: m in does("m", "list root"), 60.0)
+			# k, and what would be offered beside taking one out (sec 1937): never above k.
+			got = does("a", "get trusted-k").split()
+			if len(got) != 5 or got[1] != "1" or got[3] != "1" or got[4] != "1":
+				raise failed("d: get trusted-k answered %r, not k 1 with 1 offered either way" % got)
 			# AS A PROGRAM READS IT, in binary (the hosts window's way): M marked a fallback.
 			shown = subprocess.run([fuzznet, "estate-show", "--node-socket", socks["a"]], capture_output=True, text=True,
 			                       timeout=30).stdout

@@ -2171,6 +2171,20 @@ static void test_governance_typed(void)
 	              && strcmp(r.root[1].key, ID_B) == 0 && !strcmp(roots.asked[0], "list root")
 	              && !r.root[0].fallback && r.root[1].fallback,
 	      "the roots were not read with k, the one this host acts as and the fallback");
+	{
+		/* k AND WHAT TO OFFER, sec 1937: with one fewer in charge too, and from a node of
+		 * before that does not say it, what it offers now. */
+		static struct script tk = { { "ok 2 3 2 1", "ok 2 3 2" }, 0, 2, 0, { { 0 } } };
+		unsigned k = 0, offered = 0, fewer = 9;
+		size_t members = 0;
+
+		on(&c, &tk);
+		CHECK(fzn_rpc_trusted_k(&c, &k, &members, &offered, &fewer) == FZN_RPC_OK && k == 2u && members == 3u && offered == 2u
+		              && fewer == 1u && !strcmp(tk.asked[0], "get trusted-k"),
+		      "k and the lower one to offer beside a removal were not read");
+		CHECK(fzn_rpc_trusted_k(&c, &k, &members, &offered, &fewer) == FZN_RPC_OK && fewer == 2u,
+		      "a node of before was not read as offering what it offers now");
+	}
 	on(&c, &votes);
 	CHECK(fzn_rpc_votes(&c, &v) == FZN_RPC_OK && v.count == 2u && !v.vote[0].withdrawn && v.vote[1].withdrawn
 	              && strcmp(v.vote[0].voter, ID_A) == 0,

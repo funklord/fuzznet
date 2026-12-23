@@ -1794,10 +1794,12 @@ int fzn_rpc_secret_state(fzn_rpc_t *c, fzn_rpc_secret_t *out);
 int fzn_rpc_secret_stop(fzn_rpc_t *c);
 
 /* HOW MANY OF THOSE IN CHARGE A CHANGE TAKES (fuzznet sec 1937): `k` of `members`, and `offered`,
- * the lower k offered with a change that would leave one loss from being locked out.
+ * the lower k offered with a change that would leave one loss from being locked out; `fewer`
+ * (NULL: not wanted) the one to offer beside taking one of them out, `offered` from a node of
+ * before that does not say.
  * `trusted_k_set` asks for `k`, signed by this device: it holds once as many have signed as k
  * was, `*now` k as it stands after. */
-int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered);
+int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered, unsigned *fewer);
 /* A MACHINE'S OWN KEY PUT IN CHARGE AS A FALLBACK (fuzznet sec 1939), `host` its 64 hex: what it
  * alone signs counts a week later, and never where somebody else in charge answered it. */
 int fzn_rpc_fallback_add(fzn_rpc_t *c, const char *host);

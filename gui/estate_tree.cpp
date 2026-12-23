@@ -218,9 +218,21 @@ void fzn_estate_tree::ask_out(const QPoint &at)
 	m_status->setText(tr("Take it out for all your devices? None of them lets it in again, and what it did since it was lost "
 	                     "is undone on each. If it turns up after all, it joins as a new device."));
 	QAction *yes = menu.addAction(tr("Take it out for good"));
+	/* AND WHERE IT WAS IN CHARGE, with one more loss from being locked out: the lower k
+	 * offered with the change, never after it (sec 1937). */
+	const unsigned lower = lower_offered();
+	QAction *and_lower = lower ? menu.addAction(tr("Take it out, and let %n device(s) be enough from then on", nullptr, (int)lower))
+	                           : nullptr;
+	if (lower)
+		m_status->setText(m_status->text() + QLatin1Char(' ')
+		                  + tr("It is in charge: without it, losing one more of your devices would leave none able to "
+		                       "change who is, unless fewer are enough."));
 	(void)menu.addAction(tr("Not now"));
-	if (fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at)) == yes)
+	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	if (picked && picked == yes)
 		(void)take_out();
+	else if (picked && picked == and_lower)
+		(void)take_out(lower);
 	else
 		m_status->setText(tr("Not taken out: it is refused on this device and no other."));
 }
@@ -590,10 +602,28 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 	return true;
 }
 
-bool fzn_estate_tree::take_out()
+unsigned fzn_estate_tree::lower_offered() const
+{
+	const fzn_estate_row *row = chosen_row();
+	unsigned k = 0, offered = 0, fewer = 0;
+	size_t members = 0;
+	bool in_charge = false;
+
+	if (!row || row->self || fzn_rpc_trusted_k(&m_rpc->c, &k, &members, &offered, &fewer) != FZN_RPC_OK || !fewer || fewer >= k)
+		return 0;
+	auto *roots = new fzn_rpc_roots_t;
+	if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK)
+		for (size_t i = 0; i < roots->count && !in_charge; i++)
+			in_charge = row->peer.compare(QString::fromLatin1(roots->root[i].key), Qt::CaseInsensitive) == 0;
+	delete roots;
+	return in_charge ? fewer : 0;
+}
+
+bool fzn_estate_tree::take_out(unsigned lower_to)
 {
 	const fzn_estate_row *row = chosen_row();
 	size_t voted = 0, refused = 0;
+	unsigned now = 0;
 
 	if (!row || row->self || !row->lost)
 		return false;
@@ -605,8 +635,18 @@ bool fzn_estate_tree::take_out()
 		return false;
 	}
 	refresh();
-	m_status->setText(refused ? tr("Taken out but for %n program(s) of it: try those again.", nullptr, (int)refused)
-	                          : tr("Taken out: your other devices hear of it at once, or as each is next on."));
+	QStringList said{ refused ? tr("Taken out but for %n program(s) of it: try those again.", nullptr, (int)refused)
+	                          : tr("Taken out: your other devices hear of it at once, or as each is next on.") };
+	if (lower_to) {
+		if (fzn_rpc_trusted_k_set(&m_rpc->c, lower_to, &now) != FZN_RPC_OK)
+			said.append(tr("Fewer devices were not made enough: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		else if (now == lower_to)
+			said.append(tr("From now on %n of your devices in charge are enough to change who is.", nullptr, (int)lower_to));
+		else
+			said.append(tr("That %n device(s) be enough is asked: it holds once your other devices in charge ask it too.",
+			               nullptr, (int)lower_to));
+	}
+	m_status->setText(said.join(QLatin1Char(' ')));
 	return true;
 }
 

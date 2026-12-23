@@ -12998,17 +12998,21 @@ int fzn_rpc_secret_state(fzn_rpc_t *c, fzn_rpc_secret_t *out) {
 
 int fzn_rpc_secret_stop(fzn_rpc_t *c) { return node_ack(c, "remove", "secret", 6); }
 
-int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered) {
+int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offered, unsigned *fewer) {
 	const char *rest = NULL;
-	size_t rest_len = 0, at = 0, a = 0, b = 0, d = 0;
+	size_t rest_len = 0, at = 0, a = 0, b = 0, d = 0, e = 0;
 	const int rc = fzn_rpc_node(c, "get", "trusted-k", 9, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!node_number(rest, rest_len, &at, &a) || !node_number(rest, rest_len, &at, &b) || !node_number(rest, rest_len, &at, &d)
 	    || a > 255 || d > 255)
 		return unreadable(c);
+	if (!node_number(rest, rest_len, &at, &e) || e > 255)
+		e = d;
 	*k = (unsigned)a;
 	*members = b;
 	*offered = (unsigned)d;
+	if (fewer)
+		*fewer = (unsigned)e;
 	return FZN_RPC_OK;
 }
 

@@ -45,6 +45,9 @@ static int checks, failures;
 
 static int silent, marked_lost;
 static char last_hold[128];
+/* BACKUP IN CHARGE, two of three needed (sec 1937): taking it out offers a lower k. */
+static int backup_in_charge;
+static char k_asked[32];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -81,6 +84,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		marked_lost = line[0] == 'a';
 		return (size_t)snprintf(reply, cap, marked_lost ? "ok 1 0 2 3 acting\n" : "ok 1 0 0 4 -\n");
+	}
+	if (!strcmp(line, "get trusted-k"))
+		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 2 1\n" : "ok 1 2 1 1\n");
+	if (!strcmp(line, "list root"))
+		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 " SELF ",acting " BACKUP " " SNURRA "\n"
+		                                                     : "ok 1 2 " SELF ",acting " SNURRA "\n");
+	if (!strncmp(line, "set trusted-k ", 14)) {
+		snprintf(k_asked, sizeof k_asked, "%s", line + 14);
+		return (size_t)snprintf(reply, cap, "ok 2\n");
 	}
 	if (!strncmp(line, "revoke machine ", 15)) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
@@ -210,6 +222,13 @@ int main(int argc, char **argv)
 		      "a machine was taken out for good by one press");
 		CHECK(v.take_out() && !strcmp(last_hold, "revoke machine " BACKUP) && v.status().startsWith("Taken out:"),
 		      "a machine that will not turn up is not taken out for every device");
+		/* IN CHARGE, two of three needed: the lower k offered beside it, and asked with it. */
+		CHECK(!v.lower_offered() && !k_asked[0], "a lower k is offered for a machine nobody put in charge");
+		backup_in_charge = 1;
+		CHECK(v.lower_offered() == 1u, "no lower k is offered beside taking out one in charge");
+		CHECK(v.take_out(v.lower_offered()) && !strcmp(k_asked, "1") && v.status().contains("asked: it holds once"),
+		      "the lower k was not asked beside taking it out, or not said");
+		backup_in_charge = 0;
 		want = QStringLiteral("It was found");
 		tree->customContextMenuRequested(at);
 		CHECK(!strcmp(last_hold, "remove lost machine " BACKUP) && !v.lines().value(3).contains("lost"),
