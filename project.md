@@ -96226,3 +96226,36 @@ verbs asked of a node reading no binary); `live_duplicates` 0 (the figures in bi
 (a copy's word kept and taken back in binary, the group turning each time, a file in no group
 refused); `live_catalog` w (a title said in binary taken up at both hosts, a kind refused); the
 vectors. Sabotage: six entries, three caught by the live scripts alone.
+
+## 1964. The local leg in binary: messages' remaining verbs, the address book and a group's water, 2026-12-23 {#local-binary-w4}
+
+Status:  settled 2026-12-23
+Decides: local-binary-w4
+
+Sec 1101's step 2, category by category, for eleven typed calls that spoke text alone: each asks
+in binary first and falls back to its verb where the node answers malformed -- a node of before,
+which refuses an op it does not know, or a refusal the verb itself calls malformed, so a name the
+node cannot place is still explained as the text path explains it (`node_explain_who`).
+
+- **MESSAGES (10), ops 136-144** (`node/messages_local.situ`): `unsend` (a line taken back,
+  `fzn_rpc_message_unsend`), `unread_one` answered by `count_row` (`fzn_rpc_message_unread`),
+  `mail_read` (`fzn_rpc_mail_read_set`, `unchanged` kept as the STATUS's words), `mail_unread`
+  answered by `count_row`, `ring` answered by `ring_row` (`fzn_rpc_ring`, its 8-byte id), `typing`
+  (`fzn_rpc_typing` and `fzn_rpc_typing_group`, a GROUP byte; `off` and `said` kept as the
+  STATUS's words) and `mute` (`fzn_rpc_mute`, the 24-byte key, ON 0 lifting it).
+- **GROUPS (13), ops 137-139**: `water` answered by a `water_page` and a `water_row` a host
+  (`fzn_rpc_group_water`), page after page as the verb's.
+- **CONTACTS (11), ops 150-153**: `people` answered by a `people_page` and a `person_row` an
+  entry (`fzn_rpc_people`, the three fields unescaped by the node and cut to what the client
+  keeps), and `person_merge` (`fzn_rpc_person_merge`).
+
+**The node runs each through the text verb's own handler** (`local_moved` in node/daemon.c,
+reached before the categories' own routing, through `local_handle`), so every check, refusal and
+publication is the verb's, and what the verb answers is turned into rows; nothing is decided
+twice. They are this node's own user's: another origin is refused, as the categories' other
+binary operations are.
+
+**Tested:** `rpc_test`'s `test_moved_verbs_in_binary` (each request's bytes, rows and STATUS words
+read, a refusal's words kept, a host that said nothing left unheard, and four calls asked again by
+the verb on a node reading none); `rpc_probe` in `live_rpc` a (seven calls answered in binary on a
+running node, `c.asked` saying so, and four refusals said in words). Nine sabotage entries.

@@ -152,12 +152,14 @@
 #include "../wire/generated/contacts_local_build.h"
 #include "../wire/generated/notes_local.h"
 #include "../wire/generated/groups_local.h"
+#include "../wire/generated/groups_local_build.h"
 #include "../wire/generated/stickers_local.h"
 #include "../wire/generated/call.h"
 #include "../wire/generated/call_build.h"
 #include "../wire/generated/settings_local.h"
 #include "../wire/generated/settings_local_build.h"
 #include "../wire/generated/messages_local.h"
+#include "../wire/generated/messages_local_build.h"
 #include "decisions.h"
 #include "responsible.h"
 #include "siblings.h"
@@ -33151,6 +33153,394 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* THE VERBS MOVED IN BINARY, 2026-12-23 (sec 1964): a line taken back, one
+ * conversation's count, a mail marked and the mails' count, a call rung,
+ * this user's typing, a mute, a group's water, the address book and a
+ * merge -- each run through its text verb's own handler on the local
+ * dispatch, so every check, refusal and publication is that verb's, and
+ * answered as a STATUS in its words, a row before it where the verb answers
+ * a value. A refusal the verb calls malformed is said malformed, which the
+ * client asks again by the verb, so a name it cannot place is said as the
+ * text path says it. */
+static int moved_op(const uint8_t *msg, size_t len)
+{
+	if (len < 2u)
+		return 0;
+	switch (msg[0]) {
+	case FZN_CMD_MESSAGES:
+		return msg[1] >= FZN_MESSAGES_LOCAL_OP_UNSEND && msg[1] <= FZN_MESSAGES_LOCAL_OP_MUTE;
+	case FZN_CMD_GROUPS:
+		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER;
+	case FZN_CMD_CONTACTS:
+		return msg[1] == FZN_CONTACTS_LOCAL_OP_PEOPLE || msg[1] == FZN_CONTACTS_LOCAL_OP_PERSON_MERGE;
+	default:
+		return 0;
+	}
+}
+
+/* THE VERB RUN as the socket runs it: its answer, its line break gone and
+ * ended, in `reply`. */
+static size_t moved_ask(fzn_origin_t origin, fzn_verb_t verb, const char *arg, size_t n, char *reply, size_t cap)
+{
+	fzn_request_t req;
+	size_t r;
+
+	memset(&req, 0, sizeof(req));
+	req.parsed = verb;
+	req.arg = (const uint8_t *)arg;
+	req.arg_len = n;
+	r = local_handle(running_admin, FZN_AUTHZ_GRANTED_BY_CHAIN, origin, NULL, &req, reply, cap - 1u);
+	while (r && (reply[r - 1u] == '\n' || reply[r - 1u] == '\r'))
+		r--;
+	reply[r] = '\0';
+	return r;
+}
+
+/* 1 with ok's words through `detail`, ended as `reply` is; else the verb's
+ * refusal written as a STATUS, and 0. */
+static int moved_ok(int fd, const char *reply, size_t r, const char **detail)
+{
+	static char why[FZN_STATUS_WHY_MAX + 1u];
+	const uint8_t *d = NULL;
+	size_t dn = 0;
+	fzn_reply_t w;
+
+	if (!r) {
+		say(FZN_ENTRY_NOTE, "node/local", "a verb asked in binary found no handler here");
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "no verb here answers it"), 0;
+	}
+	w = fzn_reply_of((const uint8_t *)reply, r, &d, &dn);
+	if (w == FZN_REPLY_OK) {
+		*detail = d ? (const char *)d : "";
+		return 1;
+	}
+	say(FZN_ENTRY_DEBUG, "node/local", "a verb asked in binary was refused: %.*s", (int)r, reply);
+	if (dn > FZN_STATUS_WHY_MAX)
+		dn = FZN_STATUS_WHY_MAX;
+	memcpy(why, d ? (const char *)d : "", dn);
+	why[dn] = '\0';
+	return local_binary_status(fd,
+	                           w == FZN_REPLY_DENIED        ? FZN_STATUS_DENIED
+	                           : w == FZN_REPLY_MALFORMED   ? FZN_STATUS_MALFORMED
+	                           : w == FZN_REPLY_UNSUPPORTED ? FZN_STATUS_UNSUPPORTED
+	                                                        : FZN_STATUS_ERROR,
+	                           dn ? why : "the node refused it"),
+	       0;
+}
+
+/* A WORD AS A VERB TAKES ONE: nothing that would end it or the line. */
+static int moved_word(const uint8_t *w, size_t n)
+{
+	return n && !memchr(w, ' ', n) && !memchr(w, '\n', n) && !memchr(w, '\r', n);
+}
+
+static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                          size_t reply_cap)
+{
+	static const char *const KINDS[] = { "", "audio", "video", "both" };
+	char hex[2u * FZN_PUBKEY_LEN + 1u], id[2u * 16u + 1u];
+	uint8_t row[64], out[80];
+	uint32_t row_len = 0, k = 0;
+	const char *d = NULL;
+	situ_view_t b;
+	unsigned long a = 0, m = 0;
+	size_t n = 0, r;
+	fzn_verb_t verb;
+	const uint8_t *who;
+	size_t who_len;
+
+	switch (fzn_messages_local_message_op_get(v)) {
+	case FZN_MESSAGES_LOCAL_OP_UNSEND:
+		if (fzn_messages_local_message_body_unsend_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_unsend_who_ptr(b);
+		who_len = fzn_messages_local_unsend_who_len(b);
+		if (!moved_word(who, who_len))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "remove message WHO ID"), 0;
+		hex_of(fzn_messages_local_unsend_id_ptr(b), 16u, id);
+		id[32] = '\0';
+		r = moved_ask(origin, FZN_VERB_REMOVE, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s %s", (int)who_len, (const char *)who, id), reply,
+		              reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	case FZN_MESSAGES_LOCAL_OP_UNREAD_ONE:
+		if (fzn_messages_local_message_body_unread_one_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_unread_one_who_ptr(b);
+		who_len = fzn_messages_local_unread_one_who_len(b);
+		if (!moved_word(who, who_len))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "get message WHO unread"), 0;
+		r = moved_ask(origin, FZN_VERB_GET, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s unread", (int)who_len, (const char *)who), reply,
+		              reply_cap);
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (sscanf(d, "%lu %lu", &a, &m) != 2 || m > 1u)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the count did not read"), 0;
+		break;
+	case FZN_MESSAGES_LOCAL_OP_MAIL_READ:
+		if (fzn_messages_local_message_body_mail_read_view(v, &b) != SITU_OK)
+			break;
+		hex_of(fzn_messages_local_mail_read_id_ptr(b), FZN_PUBKEY_LEN, hex);
+		hex[2u * FZN_PUBKEY_LEN] = '\0';
+		r = moved_ask(origin, FZN_VERB_SET, arg,
+		              (size_t)snprintf(arg, arg_cap, "mail %s %s", hex,
+		                               fzn_messages_local_mail_read_read_get(b) ? "read" : "unread"),
+		              reply, reply_cap);
+		/* `unchanged` KEPT as the STATUS's words, as the verb says it. */
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, *d ? d : NULL), 0 : 0;
+	case FZN_MESSAGES_LOCAL_OP_MAIL_UNREAD:
+		r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, arg_cap, "mail unread"), reply, reply_cap);
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (sscanf(d, "%lu", &a) != 1)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the count did not read"), 0;
+		break;
+	case FZN_MESSAGES_LOCAL_OP_RING: {
+		uint8_t call[8];
+
+		if (fzn_messages_local_message_body_ring_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_ring_who_ptr(b);
+		who_len = fzn_messages_local_ring_who_len(b);
+		if (!moved_word(who, who_len) || !fzn_messages_local_ring_kinds_get(b))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "add call WHO audio|video|both"), 0;
+		r = moved_ask(origin, FZN_VERB_ADD, arg,
+		              (size_t)snprintf(arg, arg_cap, "call %.*s %s", (int)who_len, (const char *)who,
+		                               KINDS[fzn_messages_local_ring_kinds_get(b)]),
+		              reply, reply_cap);
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (!hex_bytes(d, call, sizeof(call))
+		    || fzn_messages_local_ring_row_build(row, sizeof(row), call, &row_len) != SITU_OK
+		    || fzn_messages_local_message_build_ring_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len,
+		                                                 &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the call's id did not read"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_MESSAGES_LOCAL_OP_TYPING:
+		if (fzn_messages_local_message_body_typing_view(v, &b) != SITU_OK)
+			break;
+		hex_of(fzn_messages_local_typing_key_ptr(b), FZN_PUBKEY_LEN, hex);
+		hex[2u * FZN_PUBKEY_LEN] = '\0';
+		r = moved_ask(origin, FZN_VERB_ADD, arg,
+		              (size_t)snprintf(arg, arg_cap, "typing %s%s%s", fzn_messages_local_typing_group_get(b) ? "@" : "",
+		                               hex, fzn_messages_local_typing_typing_get(b) ? "" : " stopped"),
+		              reply, reply_cap);
+		/* `off` OR `said` KEPT, as the verb says whether it was told. */
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, *d ? d : NULL), 0 : 0;
+	case FZN_MESSAGES_LOCAL_OP_MUTE:
+		if (fzn_messages_local_message_body_mute_view(v, &b) != SITU_OK)
+			break;
+		hex_of(fzn_messages_local_mute_key_ptr(b), 24u, hex);
+		hex[48] = '\0';
+		verb = fzn_messages_local_mute_on_get(b) ? FZN_VERB_SET : FZN_VERB_REMOVE;
+		r = moved_ask(origin, verb, arg,
+		              (size_t)snprintf(arg, arg_cap, "setting host message/mute/%s%s", hex,
+		                               verb == FZN_VERB_SET ? " on" : ""),
+		              reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	default:
+		break;
+	}
+	if (!d)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a messages request"), 0;
+	/* A COUNT, then ok. */
+	n = a > UINT32_MAX ? UINT32_MAX : a;
+	if (fzn_messages_local_count_row_build(row, sizeof(row), (uint32_t)n, (uint8_t)m, &row_len) != SITU_OK
+	    || fzn_messages_local_message_build_count_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &k)
+	               != SITU_OK
+	    || !local_put(&fd, out, k))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `get group NAME water FROM`: its page as a row, each host as a row, then
+ * ok. A row's NAME,HOST,HAVE,AT, the last two `-` for a host that has said
+ * nothing yet. */
+static int moved_water(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                       size_t reply_cap)
+{
+	uint8_t row[160], out[180], host[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0, k = 0;
+	unsigned long total = 0, first = 0;
+	unsigned long long mine = 0;
+	const char *d = NULL, *p;
+	situ_view_t b;
+	size_t r;
+	int used = 0;
+
+	if (fzn_groups_local_message_body_water_view(v, &b) != SITU_OK
+	    || !moved_word(fzn_groups_local_water_ask_name_ptr(b), fzn_groups_local_water_ask_name_len(b)))
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "get group NAME water FROM"), 0;
+	r = moved_ask(origin, FZN_VERB_GET, arg,
+	              (size_t)snprintf(arg, arg_cap, "group %.*s water %lu", (int)fzn_groups_local_water_ask_name_len(b),
+	                               (const char *)fzn_groups_local_water_ask_name_ptr(b),
+	                               (unsigned long)fzn_groups_local_water_ask_from_get(b)),
+	              reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (sscanf(d, "%lu %lu %llu%n", &total, &first, &mine, &used) != 3
+	    || fzn_groups_local_water_page_build(row, sizeof(row), (uint32_t)total, (uint32_t)first, (uint64_t)mine,
+	                                         &row_len)
+	               != SITU_OK
+	    || fzn_groups_local_message_build_water_page(out, sizeof(out), (uint8_t)FZN_CMD_GROUPS, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the water did not read"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	for (p = d + used; *p == ' '; p++)
+		;
+	while (*p) {
+		const char *end = strchr(p, ' '), *c1, *c2, *c3;
+		char hexkey[2u * FZN_PUBKEY_LEN + 1u];
+		unsigned long long have = 0, at = 0;
+		int said;
+
+		if (!end)
+			end = p + strlen(p);
+		c1 = memchr(p, ',', (size_t)(end - p));
+		c2 = c1 ? memchr(c1 + 1, ',', (size_t)(end - c1 - 1)) : NULL;
+		c3 = c2 ? memchr(c2 + 1, ',', (size_t)(end - c2 - 1)) : NULL;
+		if (!c3 || c2 - c1 - 1 != (ptrdiff_t)(2u * FZN_PUBKEY_LEN) || c1 - p > 64)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a host's water did not read"), 0;
+		memcpy(hexkey, c1 + 1, 2u * FZN_PUBKEY_LEN);
+		hexkey[2u * FZN_PUBKEY_LEN] = '\0';
+		said = c2[1] != '-';
+		if (!hex_bytes(hexkey, host, sizeof(host))
+		    || (said && sscanf(c2 + 1, "%llu,%llu", &have, &at) != 2)
+		    || fzn_groups_local_water_row_build(row, sizeof(row), (const uint8_t *)p, (uint32_t)(c1 - p), host,
+		                                        (uint8_t)said, (uint64_t)have, (uint64_t)at, &row_len)
+		               != SITU_OK
+		    || fzn_groups_local_message_build_water_row(out, sizeof(out), (uint8_t)FZN_CMD_GROUPS, row, row_len, &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a host's water did not read"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+		for (p = end; *p == ' '; p++)
+			;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* ONE FIELD of a person's row unescaped, cut to `cap` as a client keeps it. */
+static int moved_field(const char *from, const char *to, uint8_t *out, size_t cap, size_t *len)
+{
+	static uint8_t whole[FZN_REPLY_MAX];
+
+	if (!fzn_unescape((const uint8_t *)from, (size_t)(to - from), whole, sizeof(whole), len))
+		return 0;
+	if (*len > cap)
+		*len = cap;
+	memcpy(out, whole, *len);
+	return 1;
+}
+
+/* `list people FROM`: its page as a row, each entry a row, then ok; and
+ * `set note KEEP merge OTHER`, answered ok. */
+static int moved_people(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                        size_t reply_cap)
+{
+	char a[2u * FZN_PUBKEY_LEN + 1u], o[2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t row[560], out[580], id[FZN_PUBKEY_LEN], name[100], email[255], phone[127];
+	uint32_t row_len = 0, k = 0;
+	unsigned long total = 0, from = 0;
+	const char *d = NULL, *p;
+	situ_view_t b;
+	size_t r;
+	int used = 0;
+
+	if (fzn_contacts_local_message_op_get(v) == FZN_CONTACTS_LOCAL_OP_PERSON_MERGE) {
+		if (fzn_contacts_local_message_body_person_merge_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+		hex_of(fzn_contacts_local_person_merge_keep_ptr(b), FZN_PUBKEY_LEN, a);
+		hex_of(fzn_contacts_local_person_merge_other_ptr(b), FZN_PUBKEY_LEN, o);
+		a[2u * FZN_PUBKEY_LEN] = o[2u * FZN_PUBKEY_LEN] = '\0';
+		r = moved_ask(origin, FZN_VERB_SET, arg, (size_t)snprintf(arg, arg_cap, "note %s merge %s", a, o), reply,
+		              reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	}
+	if (fzn_contacts_local_message_body_people_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+	r = moved_ask(origin, FZN_VERB_LIST, arg,
+	              (size_t)snprintf(arg, arg_cap, "people %lu", (unsigned long)fzn_contacts_local_people_ask_from_get(b)),
+	              reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (sscanf(d, "%lu %lu%n", &total, &from, &used) != 2
+	    || fzn_contacts_local_people_page_build(row, sizeof(row), (uint32_t)total, (uint32_t)from, &row_len)
+	               != SITU_OK
+	    || fzn_contacts_local_message_build_people_page(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the address book did not read"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	for (p = d + used; *p == ' '; p++)
+		;
+	while (*p) {
+		const char *end = strchr(p, ' '), *c1, *c2, *c3;
+		char hexkey[2u * FZN_PUBKEY_LEN + 1u];
+		size_t name_len = 0, email_len = 0, phone_len = 0;
+
+		if (!end)
+			end = p + strlen(p);
+		c1 = memchr(p, ',', (size_t)(end - p));
+		c2 = c1 ? memchr(c1 + 1, ',', (size_t)(end - c1 - 1)) : NULL;
+		c3 = c2 ? memchr(c2 + 1, ',', (size_t)(end - c2 - 1)) : NULL;
+		if (!c3 || c1 - p != (ptrdiff_t)(2u * FZN_PUBKEY_LEN))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "an entry did not read"), 0;
+		memcpy(hexkey, p, 2u * FZN_PUBKEY_LEN);
+		hexkey[2u * FZN_PUBKEY_LEN] = '\0';
+		if (!hex_bytes(hexkey, id, sizeof(id)) || !moved_field(c1 + 1, c2, email, sizeof(email), &email_len)
+		    || !moved_field(c2 + 1, c3, phone, sizeof(phone), &phone_len)
+		    || !moved_field(c3 + 1, end, name, sizeof(name), &name_len)
+		    || fzn_contacts_local_person_row_build(row, sizeof(row), id, name, (uint32_t)name_len, email,
+		                                           (uint32_t)email_len, phone, (uint32_t)phone_len, &row_len)
+		               != SITU_OK
+		    || fzn_contacts_local_message_build_person_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len,
+		                                                   &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "an entry did not read"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+		for (p = end; *p == ' '; p++)
+			;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+static int local_moved(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char arg[1200], reply[FZN_REPLY_MAX + 1u];
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "these are this node's own user's"), 0;
+	if (!running_admin)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node runs no verbs"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (msg[0] == FZN_CMD_MESSAGES) {
+		if (len > UINT32_MAX || fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_messages_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a messages request"), 0;
+		return moved_messages(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
+	}
+	if (msg[0] == FZN_CMD_GROUPS) {
+		if (len > UINT32_MAX || fzn_groups_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_groups_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a groups request"), 0;
+		return moved_water(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
+	}
+	if (len > UINT32_MAX || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+	return moved_people(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
+}
+
 static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer,
                                const uint8_t *msg, size_t len)
 {
@@ -33159,6 +33549,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 	int big = 1 << 20, flags;
 
 	(void)ctx;
+	if (moved_op(msg, len))
+		return local_moved(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_OBJECTS)
 		return local_objects(fd, origin, peer, msg, len);
 	if (len && msg[0] == FZN_CMD_RRPC)

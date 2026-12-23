@@ -19,10 +19,14 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6
+
+struct count_row size=5
+  @0x0000   4         u32        count  big
+  @0x0004   1         u8         more  max=1
 
 struct line_row size=74..714
   @0x0000   32        u8         key  big
@@ -47,6 +51,10 @@ struct lines_ask size=39
   @0x0021   4         u32        from  big
   @0x0025   2         u16        max  big
 
+struct mail_read size=33
+  @0x0000   32        u8         id  big
+  @0x0020   1         u8         read  max=1
+
 struct message size=2..1141
   @0x0000   1         u8         cmd  must_eq=10
   @0x0001   1         op         op
@@ -60,7 +68,20 @@ struct message size=2..1141
   body case 133: line_row line_row
   body case 134: send send
   body case 135: read read
+  body case 136: unsend unsend
+  body case 137: unread_one unread_one
+  body case 138: count_row count_row
+  body case 139: mail_read mail_read
+  body case 140: mail_unread nothing
+  body case 141: ring ring
+  body case 142: ring_row ring_row
+  body case 143: typing typing
+  body case 144: mute mute
   body case default: error
+
+struct mute size=25
+  @0x0000   24        u8         key  big
+  @0x0018   1         u8         on  max=1
 
 struct newest_row size=51..1139
   @0x0000   32        u8         key  big
@@ -81,6 +102,14 @@ struct read size=48
   @0x0000   32        u8         key  big
   @0x0020   16        u8         id  big
 
+struct ring size=3..1043
+  @0x0000   2         u16        who_len  big max=1040
+  @0x0002   0..1040   u8         who  sized-by=who_len
+  ~         1         u8         kinds  max=3
+
+struct ring_row size=8
+  @0x0000   8         u8         id  big
+
 struct send size=83..595
   @0x0000   32        u8         key  big
   @0x0020   16        u8         id  big
@@ -89,7 +118,21 @@ struct send size=83..595
   @0x0051   2         u16        text_len  big max=512
   @0x0053   0..512    u8         text  sized-by=text_len
 
+struct typing size=34
+  @0x0000   1         u8         group  max=1
+  @0x0001   32        u8         key  big
+  @0x0021   1         u8         typing  max=1
+
+struct unread_one size=1..66
+  @0x0000   1         u8         who_len  max=65
+  @0x0001   0..65     u8         who  sized-by=who_len
+
 struct unread_row size=37
   @0x0000   32        u8         key  big
   @0x0020   4         u32        count  big
   @0x0024   1         u8         more  max=1
+
+struct unsend size=17..82
+  @0x0000   1         u8         who_len  max=65
+  @0x0001   0..65     u8         who  sized-by=who_len
+  ~         16        u8         id  big

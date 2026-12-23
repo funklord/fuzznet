@@ -289,6 +289,67 @@ int main(int argc, char **argv)
 		}
 	}
 
+	/* THE VERBS MOVED IN BINARY, 2026-12-23 (sec 1964): each answered in
+	 * binary -- the request under way said `binary` -- and read; those a
+	 * fresh host refuses, refused in words. */
+	{
+		static fzn_rpc_person_row_t people[4];
+		static fzn_rpc_group_show_resp_t water;
+		static const char *const bins[] = { "fzn_rpc_people", "fzn_rpc_mail_unread", "fzn_rpc_message_unread",
+			                            "fzn_rpc_mute", "fzn_rpc_mute off", "fzn_rpc_group_water" };
+		uint8_t key[32], none[32];
+		char id[FZN_RPC_ID_HEX + 1];
+		int more = 0, sent = 0, rc, k = 0;
+
+		memset(key, 0x5a, sizeof key);
+		memset(none, 0x3c, sizeof none);
+#define BIN(call, ...)                                                                                   \
+	do {                                                                                             \
+		said(#call, call(&c, __VA_ARGS__));                                                      \
+		if (strncmp(c.asked, "binary ", 7) != 0) {                                               \
+			failed++;                                                                        \
+			fprintf(stderr, "rpc_probe: %s was not answered in binary: %s\n", bins[k], c.asked); \
+		}                                                                                        \
+		k++;                                                                                     \
+	} while (0)
+		BIN(fzn_rpc_people, people, 4, &count, &total);
+		BIN(fzn_rpc_mail_unread, &count);
+		BIN(fzn_rpc_message_unread, "@probe_crew", 11, &count, &more);
+		BIN(fzn_rpc_mute, key, 1);
+		BIN(fzn_rpc_mute, key, 0);
+		BIN(fzn_rpc_group_water, "probe_crew", 10, &water);
+#undef BIN
+		/* A FRESH GROUP'S TYPING: refused in words while its secret is not
+		 * yet held, and in binary either way. */
+		made++;
+		rc = fzn_rpc_typing_group(&c, made_group.chat_id, 1, &sent);
+		if ((rc != FZN_RPC_OK && (c.unreadable || !c.error[0])) || strncmp(c.asked, "binary ", 7) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a group's typing was not answered in binary: %d %s %s\n", rc, c.error,
+			        c.asked);
+		}
+		/* REFUSED, said in words and not read as an answer. */
+		made += 4;
+		if ((rc = fzn_rpc_person_merge(&c, key, none)) == FZN_RPC_OK || c.unreadable || !c.error[0]) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a merge of entries that are none was not refused: %d %s\n", rc, c.error);
+		}
+		if ((rc = fzn_rpc_mail_read_set(&c, none, 1, &sent)) == FZN_RPC_OK || c.unreadable || !c.error[0]) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a mail that is none was marked: %d %s\n", rc, c.error);
+		}
+		if ((rc = fzn_rpc_message_unsend(&c, "@probe_crew", 11, none)) == FZN_RPC_OK || c.unreadable
+		    || !c.error[0]) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a line that is none was taken back: %d %s\n", rc, c.error);
+		}
+		if ((rc = fzn_rpc_ring(&c, "nobody_here", 11, FZN_RPC_AUDIO, id)) == FZN_RPC_OK || c.unreadable
+		    || !c.error[0]) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a call to nobody was rung: %d %s\n", rc, c.error);
+		}
+	}
+
 	if (failed) {
 		fprintf(stderr, "rpc_probe: %d of %d calls did not read\n", failed, made);
 		return 1;

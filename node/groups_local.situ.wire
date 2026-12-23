@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  list=128 row=129 members=130 member_row=131 change=132 created=133 proposed=134 backfill=135 backfill_row=136
+  list=128 row=129 members=130 member_row=131 change=132 created=133 proposed=134 backfill=135 backfill_row=136 water=137 water_page=138 water_row=139
 
 enum what : u8 unknown=error
   create=1 leave=2 member_add=3 member_remove=4 admin_add=5 admin_remove=6 backfill_on=7 backfill_off=8
@@ -64,6 +64,9 @@ struct message size=2..133
   body case 134: proposed proposed
   body case 135: backfill backfill_ask
   body case 136: backfill_row backfill_row
+  body case 137: water water_ask
+  body case 138: water_page water_page
+  body case 139: water_row water_row
   body case default: error
 
 struct nothing size=0
@@ -79,3 +82,21 @@ struct row size=46..78
   @0x0025   8         u64        lines  big
   @0x002d   1         u8         name_len  max=32
   @0x002e   0..32     u8         name  sized-by=name_len
+
+struct water_ask size=5..69
+  @0x0000   1         u8         name_len  max=64
+  @0x0001   0..64     u8         name  sized-by=name_len
+  ~         4         u32        from  big
+
+struct water_page size=16
+  @0x0000   4         u32        total  big
+  @0x0004   4         u32        first  big
+  @0x0008   8         u64        mine  big
+
+struct water_row size=50..114
+  @0x0000   1         u8         name_len  max=64
+  @0x0001   0..64     u8         name  sized-by=name_len
+  ~         32        u8         host  big
+  ~         1         u8         said  max=1
+  ~         8         u64        have  big
+  ~         8         u64        at  big

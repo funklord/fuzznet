@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136
+  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153
 
 enum standing : u8 unknown=error
   active=0 suspended=1 retired=2 absent=3
@@ -32,10 +32,10 @@ struct add size=33..65
 struct keyed size=32
   @0x0000   32        u8         key  big
 
-struct message size=2..140
+struct message size=2..519
   @0x0000   1         u8         cmd  must_eq=11
   @0x0001   1         op         op
-  @0x0002   0..138    variant    body
+  @0x0002   0..517    variant    body
   body switch: op
   body case 128: list nothing
   body case 129: row row
@@ -46,9 +46,33 @@ struct message size=2..140
   body case 134: request_row request_row
   body case 135: grant add
   body case 136: refuse keyed
+  body case 150: people people_ask
+  body case 151: people_page people_page
+  body case 152: person_row person_row
+  body case 153: person_merge person_merge
   body case default: error
 
 struct nothing size=0
+
+struct people_ask size=4
+  @0x0000   4         u32        from  big
+
+struct people_page size=8
+  @0x0000   4         u32        total  big
+  @0x0004   4         u32        from  big
+
+struct person_merge size=64
+  @0x0000   32        u8         keep  big
+  @0x0020   32        u8         other  big
+
+struct person_row size=35..517
+  @0x0000   32        u8         id  big
+  @0x0020   1         u8         name_len  max=100
+  @0x0021   0..100    u8         name  sized-by=name_len
+  ~         1         u8         email_len  max=255
+  ~         0..255    u8         email  sized-by=email_len
+  ~         1         u8         phone_len  max=127
+  ~         0..127    u8         phone  sized-by=phone_len
 
 struct request_row size=42..138
   @0x0000   32        u8         key  big

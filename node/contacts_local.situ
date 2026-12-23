@@ -22,6 +22,10 @@ enum op : u8 {
 	request_row = 134, // an answer: one request
 	grant   = 135, // a request let in, under a name
 	refuse  = 136, // a request turned away, and remembered
+	people      = 150, // a page of the address book (sec 1646)
+	people_page = 151, // an answer: the page's place
+	person_row  = 152, // an answer: one entry
+	person_merge = 153, // two entries made one (sec 1646)
 	default = error,
 }
 
@@ -72,6 +76,34 @@ struct request_row {
 	u8   where[where_len];
 }
 
+// The address book in binary, 2026-12-23, through `list people FROM` and
+// `set note KEEP merge OTHER`'s own handler.
+struct people_ask {
+	u32  from;
+}
+
+struct people_page {
+	u32  total;
+	u32  from;
+}
+
+// ID the entry's note; EMAIL and PHONE the preferred or else the first,
+// empty for none, each cut to what a client keeps.
+struct person_row {
+	u8   id[32];
+	u8   name_len [max = 100];
+	u8   name[name_len];
+	u8   email_len [max = 255];
+	u8   email[email_len];
+	u8   phone_len [max = 127];
+	u8   phone[phone_len];
+}
+
+struct person_merge {
+	u8   keep[32];
+	u8   other[32];
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -86,6 +118,10 @@ struct message {
 		case op.request_row: request_row request_row;
 		case op.grant:  add     grant;
 		case op.refuse: keyed   refuse;
+		case op.people: people_ask people;
+		case op.people_page: people_page people_page;
+		case op.person_row: person_row person_row;
+		case op.person_merge: person_merge person_merge;
 		default: error;
 	}
 }

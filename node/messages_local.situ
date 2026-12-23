@@ -22,6 +22,15 @@ enum op : u8 {
 	line_row    = 133, // an answer: one line
 	send        = 134, // write this user's line to a contact or a group (sec 1161)
 	read        = 135, // a conversation read up to a line (sec 1223)
+	unsend      = 136, // this user's line taken back (sec 1284)
+	unread_one  = 137, // one conversation's unread count, by name or key
+	count_row   = 138, // an answer: a count
+	mail_read   = 139, // a mail marked read or unread (sec 1693)
+	mail_unread = 140, // how many mails are unread
+	ring        = 141, // a call rung (sec 1061)
+	ring_row    = 142, // an answer: the call's id
+	typing      = 143, // this user typing, or stopped, to a contact or a group (sec 1785)
+	mute        = 144, // a conversation muted, or no longer
 	default     = error,
 }
 
@@ -126,6 +135,66 @@ struct send {
 	u8   text[text_len];
 }
 
+// The local leg's verbs moved in binary, 2026-12-23: each runs through
+// the text verb's own handler on the node, so a check or a refusal is that
+// verb's, and the answer is a STATUS in its words -- ok's words kept as its
+// why, `unchanged`, `off` or `said` -- with a row before it where the verb
+// answers a value. A refusal the verb calls malformed is STATUS malformed,
+// which the client asks again by its verb, so a name it cannot place is
+// said as the text path says it.
+
+// WHO a contact's or a group's name, `@NAME` for a group, or a key in hex,
+// as the verb takes it; ID the line.
+struct unsend {
+	u8   who_len [max = 65];
+	u8   who[who_len];
+	u8   id[16];
+}
+
+struct unread_one {
+	u8   who_len [max = 65];
+	u8   who[who_len];
+}
+
+// MORE 1 when the count is a floor.
+struct count_row {
+	u32  count;
+	u8   more [max = 1];
+}
+
+// ID the mail's; READ 1 marks it read, 0 unread.
+struct mail_read {
+	u8   id[32];
+	u8   read [max = 1];
+}
+
+// WHO the callees, by name or key, comma-separated as the verb takes them;
+// KINDS audio 1, video 2, both 3.
+struct ring {
+	u16  who_len [max = 1040];
+	u8   who[who_len];
+	u8   kinds [max = 3];
+}
+
+struct ring_row {
+	u8   id[8];
+}
+
+// KEY a contact's root key, or with GROUP 1 a group's id; TYPING 0 says
+// this user stopped.
+struct typing {
+	u8   group [max = 1];
+	u8   key[32];
+	u8   typing [max = 1];
+}
+
+// KEY the conversation's 24-byte mute name, as `message/mute/KEY` holds it;
+// ON 0 lifts it.
+struct mute {
+	u8   key[24];
+	u8   on [max = 1];
+}
+
 struct message {
 	u8   cmd [must_eq = 10];
 	op   op;
@@ -139,6 +208,15 @@ struct message {
 		case op.line_row:   line_row   line_row;
 		case op.send:       send       send;
 		case op.read:       read       read;
+		case op.unsend:     unsend     unsend;
+		case op.unread_one: unread_one unread_one;
+		case op.count_row:  count_row  count_row;
+		case op.mail_read:  mail_read  mail_read;
+		case op.mail_unread: nothing   mail_unread;
+		case op.ring:       ring       ring;
+		case op.ring_row:   ring_row   ring_row;
+		case op.typing:     typing     typing;
+		case op.mute:       mute       mute;
 		default: error;
 	}
 }

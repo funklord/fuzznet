@@ -11,6 +11,10 @@
 # A struct's size is a bare number where it is fixed, `min..max` where
 # it is bounded, and `min..` where nothing bounds it.
 
+struct count_row size=5 repr=ValueConverted
+  count_row.count                        offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  count_row.more                         offset=AbsoluteStatic(0x04) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+
 struct line_row size=74..714 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   line_row.key                           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   line_row.id                            offset=AbsoluteStatic(0x20) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -33,6 +37,10 @@ struct lines_ask size=39 repr=ValueConverted atomic=NonAtomic
   lines_ask.key                          offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   lines_ask.from                         offset=AbsoluteStatic(0x21) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   lines_ask.max                          offset=AbsoluteStatic(0x25) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
+struct mail_read size=33 atomic=NonAtomic
+  mail_read.id                           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  mail_read.read                         offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
 
 struct message size=2..1141 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -87,6 +95,37 @@ struct message size=2..1141 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.read                      offset=AbsoluteStatic(0x02) size=Fixed(48) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.read.key                  offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.read.id                   offset=AbsoluteStatic(0x22) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.unsend                    offset=AbsoluteStatic(0x02) size=Bounded(17, 82) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.unsend.who_len            offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.unsend.who                offset=AbsoluteStatic(0x03) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.unsend.id                 offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  message.body.unread_one                offset=AbsoluteStatic(0x02) size=Bounded(1, 66) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.unread_one.who_len        offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.unread_one.who            offset=AbsoluteStatic(0x03) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.count_row                 offset=AbsoluteStatic(0x02) size=Fixed(5) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.count_row.count           offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.count_row.more            offset=AbsoluteStatic(0x06) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.mail_read                 offset=AbsoluteStatic(0x02) size=Fixed(33) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mail_read.id              offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mail_read.read            offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.mail_unread               offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.ring                      offset=AbsoluteStatic(0x02) size=Bounded(3, 1043) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.ring.who_len              offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.ring.who                  offset=AbsoluteStatic(0x04) size=Bounded(0, 1040) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.ring.kinds                offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.ring_row                  offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.ring_row.id               offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.typing                    offset=AbsoluteStatic(0x02) size=Fixed(34) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.typing.group              offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.typing.key                offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.typing.typing             offset=AbsoluteStatic(0x23) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.mute                      offset=AbsoluteStatic(0x02) size=Fixed(25) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mute.key                  offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mute.on                   offset=AbsoluteStatic(0x1A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+
+struct mute size=25 atomic=NonAtomic
+  mute.key                               offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  mute.on                                offset=AbsoluteStatic(0x18) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
 
 struct newest_row size=51..1139 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   newest_row.key                         offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -107,6 +146,14 @@ struct read size=48 atomic=NonAtomic
   read.key                               offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   read.id                                offset=AbsoluteStatic(0x20) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
+struct ring size=3..1043 mutate=Shifting address=Unstable repr=ValueConverted
+  ring.who_len                           offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  ring.who                               offset=AbsoluteStatic(0x02) size=Bounded(0, 1040) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  ring.kinds                             offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+
+struct ring_row size=8 atomic=NonAtomic
+  ring_row.id                            offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
 struct send size=83..595 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   send.key                               offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   send.id                                offset=AbsoluteStatic(0x20) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -115,7 +162,21 @@ struct send size=83..595 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   send.text_len                          offset=AbsoluteStatic(0x51) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   send.text                              offset=AbsoluteStatic(0x53) size=Bounded(0, 512) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
+struct typing size=34 atomic=NonAtomic
+  typing.group                           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  typing.key                             offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  typing.typing                          offset=AbsoluteStatic(0x21) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+
+struct unread_one size=1..66 mutate=Shifting
+  unread_one.who_len                     offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  unread_one.who                         offset=AbsoluteStatic(0x01) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
 struct unread_row size=37 repr=ValueConverted atomic=NonAtomic
   unread_row.key                         offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   unread_row.count                       offset=AbsoluteStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   unread_row.more                        offset=AbsoluteStatic(0x24) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+
+struct unsend size=17..82 mutate=Shifting address=Unstable atomic=NonAtomic
+  unsend.who_len                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  unsend.who                             offset=AbsoluteStatic(0x01) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  unsend.id                              offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable

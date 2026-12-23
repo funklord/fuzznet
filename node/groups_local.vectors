@@ -14,3 +14,8 @@ message created        0D 85 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 
 message proposed       0D 86 00 01 00 02
 message backfill       0D 87 04 63 72 65 77
 message backfill_row   0D 88 01
+
+# A group's water, 2026-12-23: op 137 (0x89) asks, 138 and 139 answer.
+message water        0D 89 04 74 65 61 6D 00 00 00 02
+message water_page   0D 8A 00 00 00 03 00 00 00 02 00 00 00 00 00 00 00 07
+message water_row    0D 8B 05 61 6C 69 63 65 CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD 01 00 00 00 00 00 00 00 05 00 00 01 8B CF E5 68 00

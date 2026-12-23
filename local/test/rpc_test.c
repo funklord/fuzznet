@@ -1504,6 +1504,172 @@ static void test_objects_in_binary(void)
 	l.count = 0;
 }
 
+/* THE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1964): each asked in
+ * the schema's bytes, its rows and the STATUS's words read back, and a node
+ * that reads none of them -- or calls one malformed -- asked again by its
+ * verb. */
+static void test_moved_verbs_in_binary(void)
+{
+	static struct bscript ack, counts, ring, typing, people, water, old;
+	static fzn_rpc_person_row_t rows[4];
+	static fzn_rpc_group_member_entry_t members[2];
+	static fzn_rpc_group_show_resp_t show;
+	uint8_t id16[16], id32[32], key24[32], other[32], row[300], m[340];
+	uint32_t row_len = 0, n = 0;
+	char call[FZN_RPC_ID_HEX + 1];
+	size_t count = 0, total = 0;
+	int more = 0, changed = 1, sent = 1;
+
+	memset(id16, 0x0c, sizeof(id16));
+	memset(id32, 0xab, sizeof(id32));
+	memset(key24, 0x24, sizeof(key24));
+	memset(other, 0xcd, sizeof(other));
+	/* A LINE TAKEN BACK, A MAIL MARKED, A MUTE, A MERGE: a STATUS each. */
+	status_onto(&ack, 0, FZN_STATUS_OK, NULL);
+	status_onto(&ack, 1, FZN_STATUS_OK, "unchanged");
+	status_onto(&ack, 2, FZN_STATUS_OK, NULL);
+	status_onto(&ack, 3, FZN_STATUS_OK, NULL);
+	bon(&c, &ack);
+	CHECK(fzn_rpc_message_unsend(&c, "alice", 5, id16) == FZN_RPC_OK && ack.asked_len[0] == 2u + 1u + 5u + 16u
+	              && ack.asked[0][0] == 0x0a && ack.asked[0][1] == 0x88 && ack.asked[0][2] == 5u
+	              && memcmp(ack.asked[0] + 3, "alice", 5) == 0 && ack.asked[0][8] == 0x0c,
+	      "a line taken back was not asked in the schema's bytes");
+	CHECK(fzn_rpc_mail_read_set(&c, id32, 1, &changed) == FZN_RPC_OK && !changed && ack.asked[1][1] == 0x8b
+	              && ack.asked[1][2] == 0xab && ack.asked[1][34] == 1u,
+	      "a mail marked read at its mark was not read as unchanged");
+	CHECK(fzn_rpc_mute(&c, key24, 1) == FZN_RPC_OK && ack.asked[2][1] == 0x90 && ack.asked[2][2] == 0x24
+	              && ack.asked[2][26] == 1u,
+	      "a mute was not asked in the schema's bytes");
+	CHECK(fzn_rpc_person_merge(&c, id32, other) == FZN_RPC_OK && ack.asked[3][0] == 0x0b && ack.asked[3][1] == 0x99
+	              && ack.asked[3][2] == 0xab && ack.asked[3][34] == 0xcd,
+	      "a merge was not asked in the schema's bytes");
+	/* A CONVERSATION'S COUNT AND THE MAILS': a count row, then ok. */
+	if (fzn_messages_local_count_row_build(row, sizeof(row), 3u, 1u, &row_len) == SITU_OK
+	    && fzn_messages_local_message_build_count_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               == SITU_OK)
+		framed(&counts, 0, m, n);
+	status_onto(&counts, 0, FZN_STATUS_OK, NULL);
+	if (fzn_messages_local_count_row_build(row, sizeof(row), 7u, 0u, &row_len) == SITU_OK
+	    && fzn_messages_local_message_build_count_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               == SITU_OK)
+		framed(&counts, 1, m, n);
+	status_onto(&counts, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &counts);
+	CHECK(fzn_rpc_message_unread(&c, "@team", 5, &count, &more) == FZN_RPC_OK && count == 3u && more
+	              && counts.asked[0][1] == 0x89 && counts.asked[0][3] == '@',
+	      "a conversation's count was not read in binary");
+	CHECK(fzn_rpc_mail_unread(&c, &count) == FZN_RPC_OK && count == 7u && counts.asked_len[1] == 2u
+	              && counts.asked[1][1] == 0x8c,
+	      "the mails' count was not read in binary");
+	/* A CALL RUNG: its id from the row. */
+	memset(row, 0xcd, 8);
+	if (fzn_messages_local_ring_row_build(m + 100, 64, row, &row_len) == SITU_OK
+	    && fzn_messages_local_message_build_ring_row(m, 100, (uint8_t)FZN_CMD_MESSAGES, m + 100, row_len, &n)
+	               == SITU_OK)
+		framed(&ring, 0, m, n);
+	status_onto(&ring, 0, FZN_STATUS_OK, NULL);
+	status_onto(&ring, 1, FZN_STATUS_DENIED, "calls are this user's");
+	bon(&c, &ring);
+	CHECK(fzn_rpc_ring(&c, "alice,bob", 9, FZN_RPC_AUDIO | FZN_RPC_VIDEO, call) == FZN_RPC_OK
+	              && strcmp(call, "cdcdcdcdcdcdcdcd") == 0 && ring.asked[0][1] == 0x8d && ring.asked[0][3] == 9u
+	              && ring.asked[0][13] == 3u,
+	      "a call rung was not read in binary, its id whole");
+	CHECK(fzn_rpc_ring(&c, "alice", 5, FZN_RPC_AUDIO, call) == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && strcmp(c.error, "calls are this user's") == 0,
+	      "a ring refused in binary was not mapped, or its words were lost");
+	/* TYPING: whether it was told, from the STATUS's words. */
+	status_onto(&typing, 0, FZN_STATUS_OK, "off");
+	status_onto(&typing, 1, FZN_STATUS_OK, "said 2");
+	bon(&c, &typing);
+	CHECK(fzn_rpc_typing(&c, id32, 1, &sent) == FZN_RPC_OK && !sent && typing.asked[0][1] == 0x8f
+	              && typing.asked[0][2] == 0u && typing.asked[0][35] == 1u,
+	      "typing with the setting off was read as told");
+	CHECK(fzn_rpc_typing_group(&c, other, 0, &sent) == FZN_RPC_OK && sent && typing.asked[1][2] == 1u
+	              && typing.asked[1][3] == 0xcd && typing.asked[1][35] == 0u,
+	      "a group's typing said was not read as told");
+	/* THE ADDRESS BOOK: a page row, an entry a row. */
+	if (fzn_contacts_local_people_page_build(row, sizeof(row), 2u, 0u, &row_len) == SITU_OK
+	    && fzn_contacts_local_message_build_people_page(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&people, 0, m, n);
+	if (fzn_contacts_local_person_row_build(row, sizeof(row), id32, (const uint8_t *)"Ann", 3u,
+	                                        (const uint8_t *)"a@b.org", 7u, NULL, 0u, &row_len)
+	            == SITU_OK
+	    && fzn_contacts_local_message_build_person_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&people, 0, m, n);
+	if (fzn_contacts_local_person_row_build(row, sizeof(row), other, (const uint8_t *)"Bob, Jr", 7u, NULL, 0u,
+	                                        (const uint8_t *)"+46 1", 5u, &row_len)
+	            == SITU_OK
+	    && fzn_contacts_local_message_build_person_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&people, 0, m, n);
+	status_onto(&people, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &people);
+	CHECK(fzn_rpc_people(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 2u && total == 2u
+	              && !strcmp(rows[0].name, "Ann") && !strcmp(rows[0].email, "a@b.org") && !rows[0].phone_len
+	              && !strcmp(rows[1].name, "Bob, Jr") && !strcmp(rows[1].phone, "+46 1") && rows[1].id[0] == 0xcd
+	              && people.asked[0][0] == 0x0b && people.asked[0][1] == 0x96,
+	      "the address book was not read in binary, a comma in a name whole");
+	/* A GROUP'S WATER: the member a host names credited. */
+	memset(members, 0, sizeof(members));
+	memcpy(members[0].name, "alice", 5);
+	members[0].name_len = 5;
+	memset(members[0].root_pubkey, 0x11, 32);
+	memcpy(members[1].name, "bob", 3);
+	members[1].name_len = 3;
+	memset(members[1].root_pubkey, 0x22, 32);
+	memset(&show, 0, sizeof(show));
+	show.members = members;
+	show.member_count = 2;
+	if (fzn_groups_local_water_page_build(row, sizeof(row), 2u, 0u, 9u, &row_len) == SITU_OK
+	    && fzn_groups_local_message_build_water_page(m, sizeof(m), (uint8_t)FZN_CMD_GROUPS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&water, 0, m, n);
+	if (fzn_groups_local_water_row_build(row, sizeof(row), (const uint8_t *)"alice", 5u, other, 1u, 5u,
+	                                     1700000000ull, &row_len)
+	            == SITU_OK
+	    && fzn_groups_local_message_build_water_row(m, sizeof(m), (uint8_t)FZN_CMD_GROUPS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&water, 0, m, n);
+	if (fzn_groups_local_water_row_build(row, sizeof(row), (const uint8_t *)"bob", 3u, id32, 0u, 0u, 0u,
+	                                     &row_len)
+	            == SITU_OK
+	    && fzn_groups_local_message_build_water_row(m, sizeof(m), (uint8_t)FZN_CMD_GROUPS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&water, 0, m, n);
+	status_onto(&water, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &water);
+	CHECK(fzn_rpc_group_water(&c, "team", 4, &show) == FZN_RPC_OK && show.own_high_seq == 9u && members[0].heard
+	              && members[0].acked_seq == 5u && !members[1].heard && water.asked[0][0] == 0x0d
+	              && water.asked[0][1] == 0x89 && water.asked[0][2] == 4u,
+	      "a group's water was not read in binary, a host that said nothing left unheard");
+	/* A NODE OF BEFORE, OR A NAME IT CALLS MALFORMED: asked by the verb. */
+	{
+		struct script s = { { "ok", "ok 4 0", "ok 1 0 " ID_A ",,,Cy", "ok 0" }, 0, 4, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a messages request");
+		status_onto(&old, 1, FZN_STATUS_MALFORMED, "not a messages request");
+		status_onto(&old, 2, FZN_STATUS_MALFORMED, "not a contacts request");
+		status_onto(&old, 3, FZN_STATUS_MALFORMED, "not a messages request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_message_unsend(&c, "alice", 5, id16) == FZN_RPC_OK
+		              && strcmp(s.asked[0], "remove message alice 0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c") == 0,
+		      "a line taken back of a node reading no binary was not asked by the verb");
+		CHECK(fzn_rpc_message_unread(&c, "alice", 5, &count, &more) == FZN_RPC_OK && count == 4u && !more
+		              && strcmp(s.asked[1], "get message alice unread") == 0,
+		      "a count of a node reading no binary was not asked by the verb");
+		CHECK(fzn_rpc_people(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 1u
+		              && !strcmp(rows[0].name, "Cy") && strcmp(s.asked[2], "list people 0") == 0,
+		      "the address book of a node reading no binary was not asked by the verb");
+		CHECK(fzn_rpc_typing(&c, id32, 1, &sent) == FZN_RPC_OK && sent
+		              && strncmp(s.asked[3], "add typing abab", 15) == 0,
+		      "typing to a node reading no binary was not asked by the verb");
+	}
+}
+
 /* A NODE FROM BEFORE THE CATEGORY answers any binary request but a channel's
  * with a STATUS malformed: the call is asked again in text. */
 static void test_a_node_that_reads_no_binary_is_asked_in_text(void)
@@ -4495,6 +4661,7 @@ static void test_failures_are_logged(void)
 
 int main(void)
 {
+	test_moved_verbs_in_binary();
 #ifndef FZN_RPC_LOG_OFF
 	test_failures_are_logged();
 #endif

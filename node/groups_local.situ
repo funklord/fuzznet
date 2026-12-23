@@ -22,6 +22,9 @@ enum op : u8 {
 	proposed   = 134, // an answer: an admin's change waiting on the others
 	backfill   = 135, // whether a later member gets what came before, asked
 	backfill_row = 136, // an answer: it, 0 or 1
+	water      = 137, // a page of a group's other hosts and what each holds of this host's lines (sec 911)
+	water_page = 138, // an answer: the page's place
+	water_row  = 139, // an answer: one host
 	default    = error,
 }
 
@@ -101,6 +104,34 @@ struct member_row {
 	u8   name[name_len];
 }
 
+// `get group NAME water FROM` in binary, 2026-12-23, through the verb's
+// own handler: NAME the group's name or 64-hex id, FROM hosts skipped.
+struct water_ask {
+	u8   name_len [max = 64];
+	u8   name[name_len];
+	u32  from;
+}
+
+// TOTAL the group's other hosts, FIRST where this page starts, MINE the
+// newest of this host's own lines.
+struct water_page {
+	u32  total;
+	u32  first;
+	u64  mine;
+}
+
+// NAME the host's member by this user's contact name, else its key in hex;
+// HOST the host's key. SAID 0 when it has said nothing yet, HAVE and AT
+// then 0: else the newest line it holds and when it said so.
+struct water_row {
+	u8   name_len [max = 64];
+	u8   name[name_len];
+	u8   host[32];
+	u8   said [max = 1];
+	u64  have;
+	u64  at;
+}
+
 struct message {
 	u8   cmd [must_eq = 13];
 	op   op;
@@ -115,6 +146,9 @@ struct message {
 		case op.proposed:   proposed     proposed;
 		case op.backfill:   backfill_ask backfill;
 		case op.backfill_row: backfill_row backfill_row;
+		case op.water:      water_ask   water;
+		case op.water_page: water_page  water_page;
+		case op.water_row:  water_row   water_row;
 		default: error;
 	}
 }
