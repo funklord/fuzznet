@@ -2424,7 +2424,10 @@ bool fzn_conversation_view::save_file(const QByteArray &ref, const QString &wher
 	return true;
 }
 
-bool fzn_conversation_view::send_file_to(const QString &conversation, const QString &path)
+/* THE CONVERSATION TAKEN BY VALUE, copied as the call is made: a reference to m_contact followed the
+ * view, and a notification clicked while the file dialog was open sent the file to the conversation
+ * it opened (fuzzypickles, 20261223T2027Z). */
+bool fzn_conversation_view::send_file_to(QString conversation, const QString &path)
 {
 	QString from = path.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Send a file")) : path;
 	if (from.isEmpty() || conversation.isEmpty())

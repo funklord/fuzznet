@@ -90,7 +90,7 @@ public:
 	 * a file the view did not draw, by its whole reference, saved to
 	 * `where` now or when it lands; and which conversation is open. */
 	bool send_text_to(const QString &conversation, const QString &text);
-	bool send_file_to(const QString &conversation, const QString &path);
+	bool send_file_to(QString conversation, const QString &path);
 	bool save_file(const QByteArray &ref, const QString &where);
 	/* LONG WORK RUNNING here (sec 1710) -- a save, a part at a time -- and
 	 * stopping it. A save is begun and said when it ends. */
