@@ -27,6 +27,8 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
     k  `message-edit` of a line sent, by the id `inbox --ids` prints, sends
        `fzn:edit/ID WORDS` after it; one with no words, or no id, refused
        (sec 1783)
+    m  `group-send --group ID` sends to a group by its id, as `--to` takes a
+       key (fuzzypickles' ask, 2026-12-23)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -222,6 +224,16 @@ def main(argv):
 				if cli(prog, ["message-muted"] + at).stdout.split() != ["carol", "key=" + other[:48]]:
 					raise failed("i: the one of two named by its key was not the one muted")
 			print("livecheck: i: muted and unmuted by name and by key, a shared name refused")
+
+			# m: A GROUP SENT TO BY ITS ID (fzp's ask, 20261223T2145Z), as --to takes a key.
+			# `ok TOTAL FROM NAME,COUNT,ID,ADMIN,LINES ...`: the id third.
+			gid = [w.split(",")[2] for w in ask(sock, "list group").split() if w.startswith("family,")]
+			if len(gid) != 1 or len(gid[0]) != 64:
+				raise failed("m: fixture: the group's id was %r" % gid)
+			cli(prog, ["group-send", "--group", gid[0], "--text", "by-id"] + at)
+			if "by-id" not in cli(prog, ["group-lines", "--group", gid[0]] + at).stdout:
+				raise failed("m: the line sent by the group's id is not among its lines")
+			print("livecheck: m: a group sent to by its id")
 
 			# j: A PHOTOGRAPH SENT FROM THE COMMAND LINE SAYS NOTHING OF WHERE (sec
 			# 1779, as the window since sec 1773): the copy the node keeps for the

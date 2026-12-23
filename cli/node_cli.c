@@ -681,9 +681,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  fork-settle --subject S --value V           (decide it again, which closes it)\n"
 	      "  group-delete --group NAME                   (leave the group: its name and shares\n"
 	      "                                                are forgotten here)\n"
-	      "  group-send --group NAME --text TEXT         (live message, delivered to every\n"
-	      "                                                current member)\n"
-	      "  group-lines --group NAME                    (the group's lines, each with its id)\n"
+	      "  group-send --group NAME|ID --text TEXT      (live message, delivered to every\n"
+	      "                                                current member; ID 64 hex)\n"
+	      "  group-lines --group NAME|ID                 (the group's lines, each with its id)\n"
 	      "  group-history-show --group NAME --peer PEER_NAME\n"
 	      "                                               (this host's local view of one\n"
 	      "                                                member's messages, most-recent-first)\n",
@@ -4005,8 +4005,9 @@ static int do_message_typing_list(const cli_opts_t *o) {
  * group-history-show reads one member's stream by sequence and carries no
  * id. */
 static int do_group_lines(const cli_opts_t *o) {
-	if (!o->group || !length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
-		say("group-lines requires --group NAME\n");
+	/* BY ITS ID TOO, as group-send is: the call asks in binary by one. */
+	if (!o->group || (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) && strlen(o->group) != 64u)) {
+		say("group-lines requires --group NAME|ID\n");
 		return 1;
 	}
 	static fzn_rpc_group_line_t lines[FZN_RPC_INBOX_MAX_ENTRIES];
@@ -5387,11 +5388,14 @@ static int do_group_list(void) {
 
 static int do_group_send(const cli_opts_t *o) {
 	if (!o->group || !o->text) {
-		say("group-send requires --group NAME --text TEXT\n");
+		say("group-send requires --group NAME|ID --text TEXT\n");
 		return 1;
 	}
-	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) || !length_in(o->text, 1, FZN_RPC_PEER_TEXT_MAX)) {
-		say("invalid group name or text\n");
+	/* A GROUP BY ITS ID, 64 hex, as --to takes a key: a name two groups share
+	 * names neither (fuzzypickles, 20261223T2145Z); the call sends by id. */
+	if ((!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) && strlen(o->group) != 64u)
+	    || !length_in(o->text, 1, FZN_RPC_PEER_TEXT_MAX)) {
+		say("invalid group name or id, or text\n");
 		return 1;
 	}
 	const int rc = fzn_rpc_group_send(&g_call, o->group, strlen(o->group), o->text, strlen(o->text));
