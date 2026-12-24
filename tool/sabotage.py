@@ -29154,8 +29154,8 @@ SABOTAGES = [
 	(
 		"call-bar-carries-nothing",
 		"gui/call_bar.cpp",
-		"\tcarry(m_id, m_state == FZN_RPC_UP);\n",
-		"\tcarry(m_id, false);\n",
+		"\tcarry(m_up_id, up != nullptr);\n",
+		"\tcarry(m_up_id, false);\n",
 		"a call answered carries no sound -- sec 1238",
 	),
 	(
