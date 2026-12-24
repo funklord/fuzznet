@@ -99013,3 +99013,72 @@ the live script alone.
 holds about 15 of them at 3000 held, so the import takes more requests, not
 less work. The mbox read whole each page is what a page costs before its
 first entry, and grows with the export.
+
+## 2011. A note's versions named wherever they stand, trashed by the one meant, kept while somebody types, 2026-12-24 {#versions-named}
+
+Status:  settled 2026-12-24
+Decides: versions-named
+
+fuzzypickles, inbox 20261224T1743Z, items 3 to 5, each tried on two nodes; sec 1987's conflict
+carried further.
+
+- **A version alone in its folder was taken for a note of one.** `gui/notebook_view.cpp`
+  counted a note's rows per folder, so a note edited on two devices and moved by one -- a
+  version under each folder -- listed one row in each: shown by its id alone, "(in two
+  folders)", editable, and its save, naming the other as written over, ended it unsaid. **Now a
+  listing's row says which of the note's versions it is, and of how many**, across every
+  folder: `list note` gives an eighth and ninth field, VERSION from 0 (what `row N` names) and
+  VERSIONS, after the labels and only for a note of more than one, so a reader of seven reads as
+  before; binary `note_row` gains `version` and `versions` (`node/notes_local.situ`). The window
+  takes the count from them -- by its own rows only where the node says neither -- so the one
+  version in a folder is a version: "(changed on two devices; 1 other version(s) in another
+  folder)", opened by its row, read-only, kept or trashed.
+- **Trash and restore took no row.** `set note ID trash` binned the version the node chose
+  (this host's own, else the first), naming the other as written over, and an untrash of it put
+  it back over the other device's edit. **Now a trash or untrash of a note of more than one
+  version that names none is refused**, "this note has 2 versions: name the one meant, set note
+  ID row N trash"; named, it is the note trashed (or restored) as that version, the other going
+  to its history as `keep` sends it -- the window says so. The binary `change` and `text` carry
+  ROW (from 1, 0 for none) and SEEN; `fzn_rpc_note_set_at` and `fzn_rpc_note_set_text_at` take a
+  `fzn_rpc_note_at_t` (`row`, `seen`), and the window's Trash and Restore pass the open row.
+- **An edit did not say what it was over.** sec 1987's write names every other writer's claim
+  held, so a version that came from another device while somebody typed was written over by the
+  save. **Now an edit may name the version it saw**: `get note ID [row N] version` (binary:
+  `note_fields`' `version`) is the first 16 bytes of the version's record hash, what a later
+  version names it by, and `set note ID [row N] [seen HASH] FIELD ...` says it. Said, the write
+  (`bases_of`, `notes/author.c`) names of the versions the view shows only the one edited, and
+  with a row those beside it the person was shown; where the version edited is another
+  writer's and not the one seen, it names none of them, so the one that came stays beside the
+  edit, a conflict, both listed. Versions already written over are named whatever was seen. The
+  window keeps the version from when an edit began across refreshes and every step of its save
+  says it; a save that made a conflict says "Saved. This note was changed on another device
+  while you edited it: both versions are listed, for you to keep one."
+
+**What stays.** Said nothing of what was seen, a write names every version held, as sec 1987
+settled. One claim a writer: where the version edited is this host's own -- a save's second
+step, or another program on this host -- it is replaced whatever was seen. A trash of one of
+two is the note's, as that version; trashing only one version, the other left as the note, is
+`keep` of the other, which sends the first to its history rather than the trash. *Rejected:*
+refusing every edit naming no row on a note of two -- the command line's edit of its own version
+(sec 1987) settles the conflict, and the window never edits one; a stateful "next write is over
+this" message in binary, which a client's lost reply would leave standing.
+
+Decided 2026-12-24 from the aims (nothing is lost): trashing one of two versions trashes the
+note as that version, and the other goes to its history, from where `keep` brings it back.
+
+**Tests:** `tool/live_note_versions.py` (N and L, one person's two devices): a, a note edited on
+both apart and moved by L lists one row in each folder, both contested, each naming which of two
+it is, the rows differing; b, `set note ID trash` is refused, `row R trash` trashes it as L's
+version, and untrash then needs no row; c, a save at N over the version it read, after L's edit
+came, keeps both, contested, and a save over the version held after a keep is the note once. At
+ba77ce7e it fails at a, each row `1,0,1,1,Plans,` with no version said. `notes_store_test`'s two
+devices (a save over the version read, its second step, a row settled as seen, and the next
+save once), `notes_test`'s version fields, `version`, the refused and named trash, a seen save
+kept beside and a binary row carried, `rpc_test`'s fields both ways and a change with its row and
+seen, `notebook_view_test`'s version alone in its folder (said, opened, trashed by its row) and a
+save saying what it saw. Sabotage: nine new entries (`note-versions-named-across-folders`,
+`notebook-view-versions-by-folder`, `rpc-versions-unread`, `notes-trash-names-no-version`,
+`notes-binary-row-dropped`, `notebook-view-trash-without-row`, `notes-seen-ignored`,
+`notes-seen-not-taken`, `notebook-view-save-says-nothing-seen`); three repointed at the code that
+replaced their sites (`notebook-view-two-versions-unsaid`, `notes-author-own-claim-first`,
+`notebook-save-unsaid`).

@@ -30,7 +30,9 @@
  * was written over (`notes/note.h`, version 4, sec 1987). So a person's
  * devices editing in turn converge on one note; two edits made apart are both
  * shown, a conflict, until the next edit -- which names both -- settles it.
- * `tree/` still refuses to pick a winner: the writer picks, by having seen.
+ * `tree/` still refuses to pick a winner: the writer picks, by having seen --
+ * and where a client says what it saw (`seen` below, sec 2011), by that: a
+ * version that came while somebody typed is kept beside the edit.
  *
  * A MOVE is an edit of placement only: a new parent, at the end of its
  * children. It can make a cycle, which `tree/` reports rather than forbids;
@@ -111,6 +113,14 @@ typedef struct fzn_notes_author {
 	 * more than one (sec 1987): 0 for this host's own where it is one, else
 	 * the first; N for the Nth, from 1, in the view's order. */
 	size_t row;
+	/* THE VERSION THE PERSON SAW, sec 2011: NULL for unsaid, else the
+	 * FZN_NOTE_BASE_LEN bytes naming it (`fzn_notes_version_of`). Said, an
+	 * edit names no version the view shows but that one -- and, where `row`
+	 * is set, those beside it, which the person was shown -- and where the
+	 * version edited is another writer's and not that one, it names none:
+	 * a version that came while somebody typed stays beside the edit, a
+	 * conflict, rather than being written over unseen. */
+	const uint8_t *seen;
 } fzn_notes_author_t;
 
 /* A NOTE'S CONTENT, READ: `node`'s meta into `meta`, and its payload, opened
@@ -127,6 +137,13 @@ fzn_notes_err_t fzn_notes_read(const fzn_notes_store_t *store, fzn_notes_open_fn
 /* The blob reference in `node`'s meta: nonzero for a version-2 note. What
  * every scan for the texts a tree names reads, sec 514. */
 int fzn_notes_ref_of(const fzn_tree_node_t *node, fzn_note_blob_ref_t *ref);
+
+/* WHAT NAMES A VERSION, sec 2011: the first FZN_NOTE_BASE_LEN bytes of the
+ * hash of the claim `id` by `writer` as `store` holds it -- what a later
+ * version names it by among its bases (`notes/note.h`). 0 when the store
+ * holds no such claim. */
+int fzn_notes_version_of(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN],
+                         const uint8_t writer[FZN_PUBKEY_LEN], uint8_t out[FZN_NOTE_BASE_LEN]);
 
 /* Which fields an edit replaces. A field not named keeps what it said. */
 #define FZN_NOTES_EDIT_TITLE  0x01u

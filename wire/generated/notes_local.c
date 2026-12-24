@@ -8,6 +8,8 @@
 
 #include "notes_local.h"
 
+static situ_err_t fzn_notes_local_note_fields_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+
 situ_err_t fzn_notes_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -97,6 +99,14 @@ situ_err_t fzn_notes_local_note_fields_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[2];
+
+		if (fzn_notes_local_note_fields_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -164,6 +174,13 @@ situ_err_t fzn_notes_local_note_fields_check(situ_view_t view, uint32_t *which)
 	 * message that does not fit is called malformed. */
 	if (situ_remaining_u32(view.limit, fzn_notes_local_note_fields_ref_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get(view))))) {
 		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_REF_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.version: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_note_fields_version_offset(view), 16u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_VERSION_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	return SITU_OK;
@@ -285,6 +302,20 @@ situ_err_t fzn_notes_local_change_check(situ_view_t view, uint32_t *which)
 		*which = FZN_NOTES_LOCAL_CHANGE_VALUE_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* change.row: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_change_row_offset(view), 2u)) {
+		*which = FZN_NOTES_LOCAL_CHANGE_ROW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* change.seen: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_change_seen_offset(view), 16u)) {
+		*which = FZN_NOTES_LOCAL_CHANGE_SEEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
 	return SITU_OK;
 }
 
@@ -378,6 +409,20 @@ situ_err_t fzn_notes_local_text_check(situ_view_t view, uint32_t *which)
 	 * message that does not fit is called malformed. */
 	if (situ_remaining_u32(view.limit, 42u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 40u))))) {
 		*which = FZN_NOTES_LOCAL_TEXT_PIECE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* text.row: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_text_row_offset(view), 2u)) {
+		*which = FZN_NOTES_LOCAL_TEXT_ROW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* text.seen: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_text_seen_offset(view), 16u)) {
+		*which = FZN_NOTES_LOCAL_TEXT_SEEN_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	return SITU_OK;
@@ -680,6 +725,20 @@ situ_err_t fzn_notes_local_note_row_check(situ_view_t view, uint32_t *which)
 	 * message that does not fit is called malformed. */
 	if (situ_remaining_u32(view.limit, fzn_notes_local_note_row_labels_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_row_labels_len_get(view))))) {
 		*which = FZN_NOTES_LOCAL_NOTE_ROW_LABELS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_row.version: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_note_row_version_offset(view), 2u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_ROW_VERSION_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_row.versions: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_note_row_versions_offset(view), 2u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_ROW_VERSIONS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	return SITU_OK;
@@ -2600,3 +2659,150 @@ situ_err_t fzn_notes_local_message_validate(situ_view_t view)
 	return fzn_notes_local_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_notes_local_note_fields_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_labels_len = 0u;
+	uint32_t o_labels = 0u;
+	uint32_t o_ref_len = 0u;
+	uint32_t o_ref = 0u;
+	uint32_t o_version = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	if (63u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 63u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[62u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_labels_len = at;
+	marks[0] = o_labels_len;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_labels = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_labels_len_get_from(view, marks[0])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_ref_len = at;
+	marks[1] = o_ref_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_ref = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_version = at;
+	if (16u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 16u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.pending [max = 1] */
+	if (fzn_notes_local_note_fields_pending_get(view) > 1) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_PENDING_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* note_fields.reachable [max = 1] */
+	if (fzn_notes_local_note_fields_reachable_get(view) > 1) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_REACHABLE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* note_fields.contested [max = 1] */
+	if (fzn_notes_local_note_fields_contested_get(view) > 1) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_CONTESTED_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* note_fields.title: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 63u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[62u])))) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_TITLE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.labels_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_labels_len, 2u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_LABELS_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.labels_len [max = 1024] */
+	if (fzn_notes_local_note_fields_labels_len_get_from(view, o_labels_len) > 1024) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_LABELS_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* note_fields.labels: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_labels) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_labels_len_get_from(view, o_labels_len))))) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_LABELS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.ref_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_ref_len, 1u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_REF_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.ref_len [max = 128] */
+	if (fzn_notes_local_note_fields_ref_len_get_from(view, o_ref_len) > 128) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_REF_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* note_fields.ref: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_ref) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get_from(view, o_ref_len))))) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_REF_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.version: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_version, 16u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_VERSION_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}

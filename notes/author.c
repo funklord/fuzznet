@@ -144,31 +144,74 @@ static fzn_notes_err_t take(const fzn_tree_node_t *node, held_t *h)
  * shows, else the first. Before, this host's own claim came first even when
  * another device's edit had been written over it, so the next edit here
  * undid that one. */
+/* WHOSE VERSION THE WRITE UNDER WAY IS OF, sec 2011: set by `held_note`,
+ * read by `bases_of`, and cleared by every write, so a create -- which has
+ * no version before it -- names none. */
+static struct {
+	int set;
+	uint8_t writer[FZN_PUBKEY_LEN];
+} edited;
+
 static fzn_notes_err_t held_note(const fzn_notes_author_t *a, const uint8_t id[FZN_TREE_ID_LEN],
                                  held_t *h)
 {
-	const fzn_tree_node_t *first = NULL, *own = NULL, *nth = NULL;
+	const fzn_tree_node_t *first = NULL, *own = NULL, *nth = NULL, *chosen;
+	const uint8_t *first_by = NULL, *nth_by = NULL;
 	size_t i, seen = 0;
 	fzn_notes_err_t err;
 
+	edited.set = 0;
 	err = fzn_notes_view_load(a->store, a->view);
 	if (err != FZN_NOTES_OK)
 		return err;
 	for (i = 0; i < a->view->count; i++) {
 		if (memcmp(a->view->nodes[i].id, id, FZN_TREE_ID_LEN) != 0)
 			continue;
-		if (!first)
+		if (!first) {
 			first = &a->view->nodes[i];
+			first_by = a->view->writers[i];
+		}
 		if (!own && memcmp(a->view->writers[i], a->issuer, FZN_PUBKEY_LEN) == 0)
 			own = &a->view->nodes[i];
-		if (++seen == a->row)
+		if (++seen == a->row) {
 			nth = &a->view->nodes[i];
+			nth_by = a->view->writers[i];
+		}
 	}
-	if (a->row)
-		return nth ? take(nth, h) : FZN_NOTES_ERR_ABSENT;
-	if (own)
-		return take(own, h);
-	return first ? take(first, h) : FZN_NOTES_ERR_ABSENT;
+	chosen = a->row ? nth : own ? own : first;
+	if (!chosen)
+		return FZN_NOTES_ERR_ABSENT;
+	edited.set = 1;
+	memcpy(edited.writer, a->row ? nth_by : own ? a->issuer : first_by, FZN_PUBKEY_LEN);
+	return take(chosen, h);
+}
+
+int fzn_notes_version_of(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN],
+                         const uint8_t writer[FZN_PUBKEY_LEN], uint8_t out[FZN_NOTE_BASE_LEN])
+{
+	static uint8_t record[FZN_RECORD_MAX_LEN];
+	uint8_t h[FZN_PUBKEY_LEN];
+	size_t len = 0;
+
+	if (!store || !id || !writer || !out
+	    || fzn_notes_get(store, id, writer, record, sizeof(record), &len) != FZN_NOTES_OK
+	    || !store->hash->hash(store->hash->ctx, h, sizeof(h), record, len))
+		return 0;
+	memcpy(out, h, FZN_NOTE_BASE_LEN);
+	return 1;
+}
+
+/* Whether the view shows `writer`'s claim on `id`: one no other names. */
+static int shown_in(const fzn_notes_view_t *view, const uint8_t id[FZN_TREE_ID_LEN],
+                    const uint8_t writer[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < view->count; i++)
+		if (memcmp(view->nodes[i].id, id, FZN_TREE_ID_LEN) == 0
+		    && memcmp(view->writers[i], writer, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
 }
 
 /* WHAT THIS WRITE IS WRITTEN OVER, sec 1987: every claim on `id` another
@@ -181,20 +224,37 @@ static fzn_notes_err_t held_note(const fzn_notes_author_t *a, const uint8_t id[F
 static void bases_of(const fzn_notes_author_t *a, const uint8_t id[FZN_TREE_ID_LEN],
                      fzn_note_meta_t *meta)
 {
-	static uint8_t record[FZN_RECORD_MAX_LEN];
-	size_t i, len;
+	uint8_t was[FZN_NOTE_BASE_LEN];
+	size_t i;
+	/* THE VERSION SEEN, sec 2011: where a client said which it saw, and the
+	 * version edited is another writer's that is not it, that one came
+	 * while the person typed. This host's own is a version this host wrote
+	 * since -- the save's own first step, or another program here -- and
+	 * is replaced whatever is named, one claim a writer. */
+	const int seen_is_edited = !a->seen || !edited.set
+	                           || memcmp(edited.writer, a->issuer, FZN_PUBKEY_LEN) == 0
+	                           || (fzn_notes_version_of(a->store, id, edited.writer, was)
+	                               && memcmp(was, a->seen, FZN_NOTE_BASE_LEN) == 0);
 
 	meta->base_count = 0;
 	for (i = 0; a->policy.spelled && a->policy.admitted && i < a->policy.admitted_count; i++) {
-		uint8_t h[FZN_PUBKEY_LEN];
+		const uint8_t *by = a->policy.admitted[i].key;
+		uint8_t h[FZN_NOTE_BASE_LEN];
 
-		if (memcmp(a->policy.admitted[i].key, a->issuer, FZN_PUBKEY_LEN) == 0)
+		if (memcmp(by, a->issuer, FZN_PUBKEY_LEN) == 0 || !fzn_notes_version_of(a->store, id, by, h))
 			continue;
-		len = 0;
-		if (fzn_notes_get(a->store, id, a->policy.admitted[i].key, record, sizeof(record), &len)
-		            != FZN_NOTES_OK
-		    || !a->store->hash->hash(a->store->hash->ctx, h, sizeof(h), record, len))
-			continue;
+		/* A VERSION THE VIEW SHOWS, named only where it was seen: the one
+		 * edited, and with a row named those beside it, which the person
+		 * was shown as a conflict. Said nothing of what was seen, every
+		 * one, as sec 1987 has it. Where the version edited came while
+		 * somebody typed, none. A version already written over is named
+		 * whatever was seen, so it stays so. */
+		if (a->seen && shown_in(a->view, id, by)) {
+			const int is_edited = edited.set && memcmp(edited.writer, by, FZN_PUBKEY_LEN) == 0;
+
+			if (!seen_is_edited || (!is_edited && !a->row))
+				continue;
+		}
 		if (meta->base_count >= FZN_NOTE_BASES_MAX)
 			break;
 		memcpy(meta->bases[meta->base_count++], h, FZN_NOTE_BASE_LEN);
@@ -252,6 +312,7 @@ static fzn_notes_err_t write_note(const fzn_notes_author_t *a,
 	 * given named: that was what the version edited was written over. */
 	over = *meta;
 	bases_of(a, id, &over);
+	edited.set = 0;
 	if (fzn_note_meta_write_len(&over, content, sizeof(content), &content_len) != FZN_NOTE_OK
 	    || fzn_tree_body(parent, order, content_type, content, content_len, body,
 	                     sizeof(body), &body_len)

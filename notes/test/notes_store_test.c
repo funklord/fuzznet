@@ -2271,6 +2271,46 @@ static void test_two_devices(void)
 	a.row = 9u;
 	CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1600u) == FZN_NOTES_ERR_ABSENT,
 	      "a version past those shown is not there");
+	a.row = 0;
+
+	/* WHAT WAS SEEN, sec 2011: A reads its version; B's edit comes, written
+	 * over it; A's save over the version it read keeps B's beside it. */
+	{
+		uint8_t seen[FZN_NOTE_BASE_LEN], now_seen[FZN_NOTE_BASE_LEN];
+
+		CHECK(fzn_notes_version_of(&store, id, KEY_A, seen), "A's version is named");
+		with = titled("", "B typed this");
+		CHECK(fzn_notes_edit(&b, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1700u) == FZN_NOTES_OK
+		              && shown_of(id, KEY_B, NULL, &note) == 1u,
+		      "fixture: B's edit over A's version is the note");
+		a.seen = seen;
+		with = titled("", "A typed this");
+		CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1710u) == FZN_NOTES_OK
+		              && shown_of(id, KEY_A, NULL, &note) == 2u && says(&note, "Packing list, settled", "A typed this")
+		              && fzn_notes_contested(&author_view, NULL, 0u) == 1u,
+		      "a save over the version read keeps the one that came since beside it");
+		with = titled("Still A", "");
+		CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1720u) == FZN_NOTES_OK
+		              && shown_of(id, KEY_A, NULL, &note) == 2u && says(&note, "Still A", "A typed this"),
+		      "and the save's next step, over this host's own, keeps it too");
+		a.seen = NULL;
+		CHECK(shown_of(id, KEY_B, &row, NULL) == 2u, "fixture: B's row");
+		a.row = row;
+		CHECK(fzn_notes_version_of(&store, id, KEY_B, now_seen), "B's version is named");
+		a.seen = now_seen;
+		with = titled("B's, kept", "");
+		CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1730u) == FZN_NOTES_OK
+		              && shown_of(id, KEY_A, NULL, &note) == 1u && says(&note, "B's, kept", "B typed this"),
+		      "a save of a row over the version read, seen as it is, settles the conflict");
+		CHECK(fzn_notes_version_of(&store, id, KEY_A, seen), "fixture: A's version");
+		a.row = 0;
+		a.seen = seen;
+		with = titled("", "A again");
+		CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1740u) == FZN_NOTES_OK
+		              && shown_of(id, KEY_A, NULL, &note) == 1u && says(&note, "B's, kept", "A again"),
+		      "and a save over the version it holds now is the note's next version, once");
+		a.seen = NULL;
+	}
 	store.history = 0;
 	wipe();
 }

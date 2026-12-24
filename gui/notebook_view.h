@@ -59,6 +59,7 @@
 
 class QCheckBox;
 struct fzn_gui_rpc;
+struct fzn_rpc_note_at;
 class QComboBox;
 class QVBoxLayout;
 class QLabel;
@@ -231,6 +232,8 @@ public:
 	bool open_version(const QString &id, int row);
 	bool keep_version();
 	int open_row() const { return m_open_row; }
+	/* The version a save says it saw, sec 2011, in hex; empty for none. */
+	QString seen_version() const { return QString::fromLatin1(m_seen.toHex()); }
 	/* The open note's earlier versions, each by its date and time, oldest
 	 * first; and which is shown, -1 for the current. The choosers group
 	 * them by day, newest first (sec 605). */
@@ -270,9 +273,10 @@ private:
 	/* THE WRITES THROUGH THE TYPED CLIENT, sec 1218: in binary on a host's
 	 * socket. 1 done; 0 refused, the node's words in `*why`. */
 	int note_add(uint16_t type, const QString &title, QString *id_or_why);
-	int note_set(const QString &id, int field, const QByteArray &value, QString *why);
+	int note_set(const QString &id, int field, const QByteArray &value, QString *why,
+	             const fzn_rpc_note_at *at = nullptr);
 	int note_item(int what, int index, const QString &text, QString *why);
-	int note_text(const QByteArray &text, QString *why);
+	int note_text(const QByteArray &text, QString *why, const fzn_rpc_note_at *at = nullptr);
 	int note_share(const QString &to, int add, int catch_up, QString *why);
 	void say(const QString &line);
 	void fail(const QString &line);
@@ -319,6 +323,12 @@ private:
 	/* WHICH OF ITS VERSIONS, where it has two in the list (sec 1987); -1 for
 	 * the note as it stands. */
 	int m_open_row = -1;
+	/* WHAT NAMES THE VERSION READ, sec 2011, kept from when an edit began
+	 * however often the note is read again under it, so a save says what
+	 * the person saw; empty where the node said none. */
+	QByteArray m_seen;
+	/* HOW MANY VERSIONS THE OPEN NOTE HAS, as the list last said. */
+	int m_open_versions = 0;
 	/* The note cut for a move, and its title for saying so. */
 	QString m_cut;
 	QString m_cut_title;

@@ -82,7 +82,9 @@ struct note_ask {
 // pieces follow as note_text rows. REACHABLE and CONTESTED where it stands
 // (sec 828). COLOUR RRGGBBAA, 0 unset. TITLE and LABELS raw, LABELS
 // NUL-separated, both empty while pending. REF an attachment's file
-// reference, empty for any other note.
+// reference, empty for any other note. VERSION what names the version read
+// (sec 2011), for an edit to say it saw, as `get note ID version`; zeros
+// where it does not read.
 struct note_fields {
 	u16  content_type;
 	u8   flags;
@@ -100,6 +102,7 @@ struct note_fields {
 	u8   labels[labels_len];
 	u8   ref_len [max = 128];
 	u8   ref[ref_len];
+	u8   version[16];
 }
 
 // A NOTE MADE under PARENT, zero for the top: CONTENT_TYPE the note's
@@ -123,8 +126,12 @@ struct added {
 // ONE FIELD of note ID: 1 its title, VALUE raw; 2 its labels, VALUE
 // NUL-separated, empty for none; 3 its colour, VALUE four bytes RRGGBBAA;
 // 4 its folder, VALUE the parent's 32-byte id, zero for the top; 5..10
-// pin, unpin, trash, untrash, archive, unarchive, VALUE empty. A STATUS
-// answers it.
+// pin, unpin, trash, untrash, archive, unarchive, VALUE empty. ROW the
+// version of a note with more than one it is of, from 1, 0 for none named,
+// as `set note ID row N` (from 0) names it; a trash or untrash of such a
+// note names one or is refused (sec 2011). SEEN the version the person saw,
+// as note_fields' VERSION gave it, zeros unsaid: a version that came since
+// is kept beside the change. A STATUS answers it.
 enum field : u8 {
 	title     = 1,
 	labels    = 2,
@@ -144,6 +151,8 @@ struct change {
 	field field;
 	u16   value_len [max = 1024];
 	u8    value[value_len];
+	u16   row;
+	u8    seen[16];
 }
 
 // A CHECKLIST'S ITEM: WHAT 1 adds TEXT at its end, 2 ticks item INDEX, 3
@@ -160,13 +169,16 @@ struct item {
 // pieces in order from OFFSET 0 and without a gap, at most 8000 bytes each
 // so a message stays under the local leg's 0x1fff. A STATUS ok answers
 // each; the last, at which the text is whole, saves it as `set note ID
-// text` would, and its STATUS is the save's.
+// text` would, and its STATUS is the save's. ROW and SEEN as a change's,
+// read from the last piece.
 struct text {
 	u8   id[32];
 	u32  total [max = 262144];
 	u32  offset;
 	u16  piece_len [max = 8000];
 	u8   piece[piece_len];
+	u16  row;
+	u8   seen[16];
 }
 
 // SUBTREE shared with NAME -- a contact's name, or a group's as `@NAME` --
@@ -229,9 +241,12 @@ struct notes {
 
 // ID the note's. CONTENT_TYPE its kind. FLAGS its meta's, with 0x80 set
 // when its text has not arrived here, so it lists by its meta alone.
-// REACHABLE 1 when the tree's root reaches it; CONTESTED 1 when two claims
-// put it under two parents. TITLE and LABELS raw, empty while the text has
-// not arrived; LABELS NUL-separated.
+// REACHABLE 1 when the tree's root reaches it; CONTESTED 1 when it has more
+// than one version, under one parent or two (sec 1987). TITLE and LABELS
+// raw, empty while the text has not arrived; LABELS NUL-separated. VERSION
+// which of the note's versions this row is, from 0, as `row N` names it,
+// and VERSIONS how many there are, wherever they stand: 0 and 1 for a
+// note of one (sec 2011).
 struct note_row {
 	u8   id[32];
 	u16  content_type;
@@ -242,6 +257,8 @@ struct note_row {
 	u8   title[title_len];
 	u16  labels_len [max = 1024];
 	u8   labels[labels_len];
+	u16  version;
+	u16  versions;
 }
 
 // NOTE ID changed as a calendar item, sec 1957: WHAT 1 its task done, 2

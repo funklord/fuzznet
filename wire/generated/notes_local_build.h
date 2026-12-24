@@ -179,6 +179,7 @@ static inline situ_err_t fzn_notes_local_note_fields_build(
 		uint32_t labels__len,
 		const uint8_t *ref_,
 		uint32_t ref__len,
+		const uint8_t *version,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -321,6 +322,15 @@ static inline situ_err_t fzn_notes_local_note_fields_build(
 		situ_put(situ_out + situ_at, ref_, ref__len);
 	}
 	situ_at += ref__len;
+
+	if (version == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, version, 16u);
+	situ_at += 16u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
@@ -495,6 +505,8 @@ static inline situ_err_t fzn_notes_local_change_build(
 		fzn_notes_local_field_t field,
 		const uint8_t *value_,
 		uint32_t value__len,
+		uint16_t row,
+		const uint8_t *seen,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -542,6 +554,22 @@ static inline situ_err_t fzn_notes_local_change_build(
 		situ_put(situ_out + situ_at, value_, value__len);
 	}
 	situ_at += value__len;
+
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)row);
+	situ_at += 2u;
+
+	if (seen == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, seen, 16u);
+	situ_at += 16u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
@@ -672,6 +700,8 @@ static inline situ_err_t fzn_notes_local_text_build(
 		uint32_t offset,
 		const uint8_t *piece_,
 		uint32_t piece__len,
+		uint16_t row,
+		const uint8_t *seen,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -727,6 +757,22 @@ static inline situ_err_t fzn_notes_local_text_build(
 		situ_put(situ_out + situ_at, piece_, piece__len);
 	}
 	situ_at += piece__len;
+
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)row);
+	situ_at += 2u;
+
+	if (seen == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, seen, 16u);
+	situ_at += 16u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
@@ -1232,6 +1278,8 @@ static inline situ_err_t fzn_notes_local_note_row_build(
 		uint32_t title__len,
 		const uint8_t *labels_,
 		uint32_t labels__len,
+		uint16_t version,
+		uint16_t versions,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -1319,6 +1367,20 @@ static inline situ_err_t fzn_notes_local_note_row_build(
 		situ_put(situ_out + situ_at, labels_, labels__len);
 	}
 	situ_at += labels__len;
+
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)version);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)versions);
+	situ_at += 2u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how

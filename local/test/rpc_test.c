@@ -56,6 +56,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* A NOTE READ WITH NO VERSION SAID, sec 2011. */
+static const uint8_t NO_VERSION[16];
+
 static int failures = 0;
 
 #define CHECK(cond, what)                                                \
@@ -5826,6 +5829,28 @@ static void test_note_writes_in_binary(void)
 		              && strncmp(s.asked[0], "set note 4d4d", 13) == 0 && strstr(s.asked[0], " pin"),
 		      "a node reading no binary was not asked the verb");
 	}
+	/* WHICH VERSION, AND WHAT WAS SEEN, sec 2011: in binary after the value,
+	 * ROW from 1 and SEEN raw; by the verb after the id. */
+	{
+		static const uint8_t seen[16] = { 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab,
+			                          0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab };
+		const fzn_rpc_note_at_t at = { 1, seen };
+		struct script s = { { "ok" }, 0, 1, 0, { { 0 } } };
+
+		ok.at = 0;
+		old.at = 0;
+		bon(&c, &ok);
+		CHECK(fzn_rpc_note_set_at(&c, id, &at, FZN_RPC_NOTE_SET_TRASH, NULL, 0) == FZN_RPC_OK
+		              && ok.asked[0][34] == 7 && ok.asked[0][37] == 0 && ok.asked[0][38] == 2
+		              && ok.asked[0][39] == 0xab && ok.asked[0][54] == 0xab,
+		      "a trash of a version was not asked in binary with its row and what was seen");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_note_set_at(&c, id, &at, FZN_RPC_NOTE_SET_TRASH, NULL, 0) == FZN_RPC_OK
+		              && strstr(s.asked[0], "4d row 1 seen abababababababababababababababab trash"),
+		      "a node reading no binary was not asked the verb with the row and what was seen");
+	}
 }
 
 /* THE NOTES UNDER A PARENT IN BINARY, sec 1191: the request's sharer and
@@ -5846,7 +5871,7 @@ static void test_notes_in_binary(void)
 	memset(title, 'x', sizeof(title));
 	memcpy(title + 98, "\xc3\xa9", 2); /* an e-acute past the write bound of 100, listed */
 	if (fzn_notes_local_note_row_build(row, sizeof(row), id, 2u, 0x81u, 1u, 0u, (const uint8_t *)"milk", 4,
-	                                   (const uint8_t *)"a\0b", 3, &row_len)
+	                                   (const uint8_t *)"a\0b", 3, 0, 1, &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 	               == SITU_OK) {
@@ -5854,7 +5879,7 @@ static void test_notes_in_binary(void)
 		framed(&cut, 0, m, n);
 	}
 	if (fzn_notes_local_note_row_build(row, sizeof(row), parent, 1u, 0u, 0u, 1u, (const uint8_t *)title, 200,
-	                                   NULL, 0, &row_len)
+	                                   NULL, 0, 1, 2, &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 	               == SITU_OK)
@@ -5868,7 +5893,8 @@ static void test_notes_in_binary(void)
 	              && out.entries[0].reachable && !out.entries[0].contested
 	              && out.entries[0].labels_len == 3 && memcmp(out.entries[0].labels, "a\0b", 3) == 0
 	              && out.entries[1].order == 1 && out.entries[1].contested && !out.entries[1].reachable
-	              && out.entries[1].title_len == 200 && held.asked_len[0] == 66u && held.asked[0][0] == 0x08
+	              && out.entries[1].title_len == 200 && out.entries[0].versions == 1 && out.entries[1].version == 1
+	              && out.entries[1].versions == 2 && held.asked_len[0] == 66u && held.asked[0][0] == 0x08
 	              && held.asked[0][1] == 0x80 && held.asked[0][2] == 0xc4 && held.asked[0][34] == 0x3c,
 	      "the notes were not read in binary, every field, a long title whole, pending said");
 	bon(&c, &cut);
@@ -5876,15 +5902,20 @@ static void test_notes_in_binary(void)
 	              && cut.asked[0][2] == 0 && cut.asked[0][33] == 0,
 	      "a notes listing cut before its STATUS was read as whole, or this user's own not asked as zero");
 	{
-		struct script s = { { "ok 0 0" }, 0, 1, 0, { { 0 } } };
+		/* A VERSION OF TWO, sec 2011, said after the labels; a row of one
+		 * says neither. */
+		struct script s = { { "ok 2 0 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a,1,0,1,1,t,,1,2 "
+			              "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c,1,0,1,0,u," },
+			            0, 1, 0, { { 0 } } };
 
 		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a channel's asking");
 		on(&c, &s);
 		c.binary_answer = bscripted;
 		c.binary_ctx = &old;
-		CHECK(fzn_rpc_notes_list(&c, parent, NULL, 0, &out) == FZN_RPC_OK && out.count == 0
+		CHECK(fzn_rpc_notes_list(&c, parent, NULL, 0, &out) == FZN_RPC_OK && out.count == 2
+		              && out.entries[0].version == 1 && out.entries[0].versions == 2 && out.entries[1].versions == 0
 		              && strncmp(s.asked[0], "list note", 9) == 0,
-		      "a node reading no notes in binary was not asked the verbs");
+		      "a node reading no notes in binary was not asked the verbs, or a version not read from them");
 	}
 	fzn_rpc_notes_list_release(&out);
 }
@@ -5922,7 +5953,7 @@ static void test_group_notebook_in_binary(void)
 	}
 	status_onto(&b, 1, FZN_STATUS_OK, NULL);
 	memset(id, 0x5a, sizeof(id));
-	if (fzn_notes_local_note_row_build(row, sizeof(row), id, 1u, 0u, 0u, 0u, (const uint8_t *)"ann's", 5, NULL, 0,
+	if (fzn_notes_local_note_row_build(row, sizeof(row), id, 1u, 0u, 0u, 0u, (const uint8_t *)"ann's", 5, NULL, 0, 0, 1,
 	                                   &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
@@ -6036,7 +6067,7 @@ static void fields_onto(struct bscript *s, size_t i, uint32_t length, const uint
 	memset(parent, 0xcd, sizeof(parent));
 	if (fzn_notes_local_note_fields_build(row, sizeof(row), 1u, 0x01u, 1000u, 2000u, parent, 0u, length, 1u, 0u,
 	                                      0xFF8000C0u, (const uint8_t *)"milk", 4, (const uint8_t *)"a\0b", 3, ref,
-	                                      ref_len, &row_len)
+	                                      ref_len, NO_VERSION, &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_fields(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 	               == SITU_OK)
@@ -6110,7 +6141,7 @@ static void typed_fields_onto(struct bscript *s, size_t i, uint16_t type, uint32
 
 	memset(parent, 0xcd, sizeof(parent));
 	if (fzn_notes_local_note_fields_build(row, sizeof(row), type, 0x01u, 1000u, 2000u, parent, 0u, length, 1u, 0u,
-	                                      0u, (const uint8_t *)"milk", 4, NULL, 0, ref, ref_len, &row_len)
+	                                      0u, (const uint8_t *)"milk", 4, NULL, 0, ref, ref_len, NO_VERSION, &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_fields(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 	               == SITU_OK)
@@ -6205,7 +6236,7 @@ static void test_older_note_calls_in_binary(void)
 	bon(&c, &add);
 	CHECK(fzn_rpc_notes_add(&c, id, "Shop", 4u, "milk", 4u, 0u, 0, 0x0001, &made) == FZN_RPC_OK && made.id[0] == 0x5a
 	              && add.asked[0][1] == 0x89 && add.asked[0][2] == 0x5a && add.asked[1][1] == 0x8d
-	              && add.asked_len[1] == 2u + 32u + 4u + 4u + 2u + 4u && !memcmp(add.asked[1] + 44, "milk", 4),
+	              && add.asked_len[1] == 2u + 32u + 4u + 4u + 2u + 4u + 2u + 16u && !memcmp(add.asked[1] + 44, "milk", 4),
 	      "a note made with its text was not asked in binary, the text a piece after");
 
 	typed_fields_onto(&whole, 0, 1u, 0u, NULL, 0);
@@ -6246,7 +6277,7 @@ static void test_older_note_calls_in_binary(void)
 		uint8_t row[96], m[112];
 		uint32_t row_len = 0, n = 0;
 
-		if (fzn_notes_local_note_row_build(row, sizeof(row), id, 3u, 0u, 1u, 0u, (const uint8_t *)"Trip", 4, NULL, 0,
+		if (fzn_notes_local_note_row_build(row, sizeof(row), id, 3u, 0u, 1u, 0u, (const uint8_t *)"Trip", 4, NULL, 0, 0, 1,
 		                                   &row_len) == SITU_OK
 		    && fzn_notes_local_message_build_note_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 		               == SITU_OK)

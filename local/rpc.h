@@ -994,11 +994,25 @@ enum { FZN_RPC_NOTE_ITEM_ADD = 1, FZN_RPC_NOTE_ITEM_TICK = 2, FZN_RPC_NOTE_ITEM_
 int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const char *title, size_t title_len,
                      uint8_t id[32]);
 int fzn_rpc_note_set(fzn_rpc_t *c, const uint8_t id[32], int field, const uint8_t *value, size_t value_len);
+/* WHICH VERSION A WRITE IS OF, AND WHAT WAS SEEN, fuzznet sec 2011: `row`
+ * the version of a note with more than one, from 0 as a listing's row says
+ * it, -1 for none named -- a trash or untrash of such a note names one or
+ * is refused; `seen` the 16 bytes fzn_rpc_note_open gave as `version`, NULL
+ * unsaid, so a version that came since is kept beside the write rather
+ * than written over. NULL for both unsaid. */
+typedef struct fzn_rpc_note_at {
+	int row;
+	const uint8_t *seen;
+} fzn_rpc_note_at_t;
+int fzn_rpc_note_set_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_at_t *at, int field,
+                        const uint8_t *value, size_t value_len);
 int fzn_rpc_note_item(fzn_rpc_t *c, const uint8_t id[32], int what, unsigned index, const char *text,
                       size_t text_len);
 /* A NOTE'S TEXT, sec 1219: in pieces in binary, saved once the last is in;
  * through a staged file and `set note ID file` where the node reads none. */
 int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, size_t text_len);
+int fzn_rpc_note_set_text_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_at_t *at, const char *text,
+                             size_t text_len);
 /* A NOTE SHARED, sec 1220: with `name`, a contact's or `@` and a group's,
  * or with `add` 0 no longer; `catch_up` 0 or 1 for a group, -1 unsaid.
  * An attachment made under `parent` (NULL the top) from `ref`, the 72

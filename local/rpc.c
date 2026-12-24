@@ -2988,6 +2988,19 @@ static int node_notes_list(fzn_rpc_t *c, const char *tree, const uint8_t parent[
 			if (node_field(&q, stop, &f, &f_len) &&
 			    !node_unescape(f, f_len, n->labels, sizeof n->labels, &n->labels_len, &n->labels_cut))
 				return unreadable(c);
+			/* WHICH VERSION, OF HOW MANY, fuzznet sec 2011: two fields more
+			 * for a note of more than one; a node from before says neither,
+			 * and VERSIONS stays 0, unsaid. */
+			{
+				uint64_t version = 0, versions = 0;
+				if (node_field(&q, stop, &f, &f_len)) {
+					if (!node_u64(f, f_len, &version) || !node_field(&q, stop, &f, &f_len) ||
+					    !node_u64(f, f_len, &versions) || versions > 0xffff || version >= versions)
+						return unreadable(c);
+				}
+				n->version = (int)version;
+				n->versions = (int)versions;
+			}
 			memcpy(n->id, id, 32);
 			memcpy(n->parent, parent, 32);
 			n->order = out->count;
@@ -8624,6 +8637,8 @@ static void notes_each(void *ctx, const uint8_t *msg, size_t len) {
 	n->pending = (fzn_notes_local_note_row_flags_get(b) & 0x80u) != 0;
 	n->reachable = fzn_notes_local_note_row_reachable_get(b) != 0;
 	n->contested = fzn_notes_local_note_row_contested_get(b) != 0;
+	n->version = fzn_notes_local_note_row_version_get(b);
+	n->versions = fzn_notes_local_note_row_versions_get(b);
 	out->count++;
 }
 
@@ -8717,6 +8732,11 @@ static void note_each(void *ctx, const uint8_t *msg, size_t len) {
 		o->labels[o->labels_len] = '\0';
 		o->ref_len = fzn_notes_local_note_fields_ref_len(b);
 		memcpy(o->ref, fzn_notes_local_note_fields_ref_ptr(b), o->ref_len);
+		{
+			static const uint8_t none[16];
+			memcpy(o->version, fzn_notes_local_note_fields_version_ptr(b), 16);
+			o->has_version = memcmp(o->version, none, 16) != 0;
+		}
 		return;
 	}
 	if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_NOTE_TEXT && a->fields_seen && !o->pending
@@ -9028,14 +9048,49 @@ int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const c
 	return rest_len == 64 && node_key(rest, 64, id) ? FZN_RPC_OK : unreadable(c);
 }
 
+/* ` row N seen HASH` for the verbs, from `at` (sec 2011): what follows a
+ * note's id, empty when `at` names nothing. */
+static size_t note_at_words(const fzn_rpc_note_at_t *at, char *out, size_t cap) {
+	size_t used = 0;
+	out[0] = '\0';
+	if (at && at->row >= 0) {
+		const int k = snprintf(out, cap, " row %d", at->row);
+		if (k < 0 || (size_t)k >= cap) return 0;
+		used = (size_t)k;
+	}
+	if (at && at->seen && cap - used > 6 + 32) {
+		memcpy(out + used, " seen ", 6);
+		fzn_hex_encode(at->seen, 16, out + used + 6);
+		used += 6 + 32;
+		out[used] = '\0';
+	}
+	return used;
+}
+
+/* The binary ROW and SEEN of a change or a piece of text: ROW from 1, 0
+ * none named; SEEN zeros unsaid. */
+static uint16_t note_at_row(const fzn_rpc_note_at_t *at) {
+	return at && at->row >= 0 && at->row < 0xffff ? (uint16_t)(at->row + 1) : 0u;
+}
+static const uint8_t *note_at_seen(const fzn_rpc_note_at_t *at) {
+	static const uint8_t unsaid[16];
+	return at && at->seen ? at->seen : unsaid;
+}
+
 int fzn_rpc_note_set(fzn_rpc_t *c, const uint8_t id[32], int field, const uint8_t *value, size_t value_len) {
+	return fzn_rpc_note_set_at(c, id, NULL, field, value, value_len);
+}
+
+int fzn_rpc_note_set_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_at_t *where, int field,
+                        const uint8_t *value, size_t value_len) {
 	static const char *const word[] = { "", "title", "labels", "colour", "parent", "pin", "unpin",
 		                            "trash", "untrash", "archive", "unarchive" };
-	uint8_t row[32 + 1 + 2 + 1024], msg[sizeof row + 8];
+	uint8_t row[32 + 1 + 2 + 1024 + 2 + 16], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	int text = 0;
 	if (!id || field < 1 || field > 10 || value_len > 1024 || (!value && value_len)) return encode_failed(c);
-	if (fzn_notes_local_change_build(row, sizeof row, id, (uint8_t)field, value, (uint32_t)value_len, &row_len)
+	if (fzn_notes_local_change_build(row, sizeof row, id, (uint8_t)field, value, (uint32_t)value_len, note_at_row(where),
+	                                 note_at_seen(where), &row_len)
 	            != SITU_OK
 	    || fzn_notes_local_message_build_change(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
 	               != SITU_OK)
@@ -9043,11 +9098,12 @@ int fzn_rpc_note_set(fzn_rpc_t *c, const uint8_t id[32], int field, const uint8_
 	const int rc = write_binary(c, msg, msg_len, 0, NULL, &text);
 	if (!text) return rc;
 	/* THE VERB, `set note ID FIELD [VALUE]`, the value as the verb takes it. */
-	static char arg[64 + 16 + 3 * 1024 + 8];
-	char hex[65];
+	static char arg[64 + 16 + 64 + 3 * 1024 + 8];
+	char hex[65], after[64];
 	size_t used;
 	fzn_hex_encode(id, 32, hex);
-	used = (size_t)snprintf(arg, sizeof arg, "note %s %s", hex, word[field]);
+	(void)note_at_words(where, after, sizeof after);
+	used = (size_t)snprintf(arg, sizeof arg, "note %s%s %s", hex, after, word[field]);
 	if (field == FZN_RPC_NOTE_SET_TITLE) {
 		if (!node_title_ok((const char *)value, value_len)) return node_title_refused(c);
 		used += (size_t)snprintf(arg + used, sizeof arg - used, " %.*s", (int)value_len, (const char *)value);
@@ -9106,7 +9162,12 @@ int fzn_rpc_note_item(fzn_rpc_t *c, const uint8_t id[32], int what, unsigned ind
 }
 
 int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, size_t text_len) {
-	static uint8_t row[32 + 4 + 4 + 2 + 8000], msg[sizeof row + 8];
+	return fzn_rpc_note_set_text_at(c, id, NULL, text, text_len);
+}
+
+int fzn_rpc_note_set_text_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_at_t *where, const char *text,
+                             size_t text_len) {
+	static uint8_t row[32 + 4 + 4 + 2 + 8000 + 2 + 16], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	size_t at = 0;
 	int tx = 0;
@@ -9116,7 +9177,8 @@ int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, 
 	do {
 		const size_t piece = text_len - at < 8000u ? text_len - at : 8000u;
 		if (fzn_notes_local_text_build(row, sizeof row, id, (uint32_t)text_len, (uint32_t)at,
-		                               (const uint8_t *)text + at, (uint32_t)piece, &row_len) != SITU_OK
+		                               (const uint8_t *)text + at, (uint32_t)piece, note_at_row(where),
+		                               note_at_seen(where), &row_len) != SITU_OK
 		    || fzn_notes_local_message_build_text(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
 		               != SITU_OK)
 			return encode_failed(c);
@@ -9126,8 +9188,11 @@ int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, 
 		at += piece;
 	} while (at < text_len);
 	if (!tx) return FZN_RPC_OK;
-	char hex[65];
+	/* THE VERB, the row and seen after the id as `set note ID [row N] [seen
+	 * HASH] file PATH` takes them. */
+	char hex[65 + 64];
 	fzn_hex_encode(id, 32, hex);
+	(void)note_at_words(where, hex + 64, sizeof hex - 64);
 	return node_note_text(c, hex, NULL, 0, text, text_len);
 }
 
@@ -22245,11 +22310,12 @@ int fzn_rpc_note_labels_set(fzn_rpc_t *c, const uint8_t id[32], const char *labe
 		from += one + 1;
 	}
 	if (!id || len > 1024) return id ? note_labels_set_text(c, id, labels, len) : encode_failed(c);
-	uint8_t row[32 + 1 + 2 + 1024], msg[sizeof row + 8];
+	static const uint8_t unsaid[16];
+	uint8_t row[32 + 1 + 2 + 1024 + 2 + 16], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	int text = 0;
 	if (fzn_notes_local_change_build(row, sizeof row, id, (uint8_t)FZN_RPC_NOTE_SET_LABELS, (const uint8_t *)labels,
-	                                 (uint32_t)len, &row_len) != SITU_OK
+	                                 (uint32_t)len, 0u, unsaid, &row_len) != SITU_OK
 	    || fzn_notes_local_message_build_change(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
 	               != SITU_OK)
 		return encode_failed(c);

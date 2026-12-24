@@ -48,6 +48,7 @@ typedef struct {
 	uint8_t ref_len;
 	const uint8_t *ref;	/* into your backing */
 	uint32_t ref_span;
+	uint8_t version[16u];
 } fzn_notes_local_note_fields_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -127,6 +128,13 @@ static inline situ_err_t fzn_notes_local_note_fields_edit_decode(const situ_msg_
 		backing[at + i] = fzn_notes_local_note_fields_ref_ptr(view)[i];
 	}
 	at += out->ref_span;
+	{
+		const uint8_t *from = fzn_notes_local_note_fields_version_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->version[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
 	(void)at;
 	return SITU_OK;
 }
@@ -218,6 +226,8 @@ typedef struct {
 	uint16_t value_len;
 	const uint8_t *value;	/* into your backing */
 	uint32_t value_span;
+	uint16_t row;
+	uint8_t seen[16u];
 } fzn_notes_local_change_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -273,6 +283,14 @@ static inline situ_err_t fzn_notes_local_change_edit_decode(const situ_msg_t *ms
 		backing[at + i] = fzn_notes_local_change_value_ptr(view)[i];
 	}
 	at += out->value_span;
+	out->row = (uint16_t)fzn_notes_local_change_row_get(view);
+	{
+		const uint8_t *from = fzn_notes_local_change_seen_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->seen[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
 	(void)at;
 	return SITU_OK;
 }
@@ -367,6 +385,8 @@ typedef struct {
 	uint16_t piece_len;
 	const uint8_t *piece;	/* into your backing */
 	uint32_t piece_span;
+	uint16_t row;
+	uint8_t seen[16u];
 } fzn_notes_local_text_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -423,6 +443,14 @@ static inline situ_err_t fzn_notes_local_text_edit_decode(const situ_msg_t *msg,
 		backing[at + i] = fzn_notes_local_text_piece_ptr(view)[i];
 	}
 	at += out->piece_span;
+	out->row = (uint16_t)fzn_notes_local_text_row_get(view);
+	{
+		const uint8_t *from = fzn_notes_local_text_seen_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->seen[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
 	(void)at;
 	return SITU_OK;
 }
@@ -741,6 +769,8 @@ typedef struct {
 	uint16_t labels_len;
 	const uint8_t *labels;	/* into your backing */
 	uint32_t labels_span;
+	uint16_t version;
+	uint16_t versions;
 } fzn_notes_local_note_row_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -807,6 +837,8 @@ static inline situ_err_t fzn_notes_local_note_row_edit_decode(const situ_msg_t *
 		backing[at + i] = fzn_notes_local_note_row_labels_ptr(view)[i];
 	}
 	at += out->labels_span;
+	out->version = (uint16_t)fzn_notes_local_note_row_version_get(view);
+	out->versions = (uint16_t)fzn_notes_local_note_row_versions_get(view);
 	(void)at;
 	return SITU_OK;
 }

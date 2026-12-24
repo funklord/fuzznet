@@ -52,11 +52,13 @@ struct attach size=105..360
   @0x0068   1         u8         title_len
   @0x0069   0..255    u8         title  sized-by=title_len
 
-struct change size=35..1059
+struct change size=53..1077
   @0x0000   32        u8         id  big
   @0x0020   1         field      field
   @0x0021   2         u16        value_len  big max=1024
   @0x0023   0..1024   u8         value  sized-by=value_len
+  ~         2         u16        row  big
+  ~         16        u8         seen  big
 
 struct import size=39..549
   @0x0000   32        u8         parent  big
@@ -171,7 +173,7 @@ struct note_ask size=64
   @0x0000   32        u8         sharer  big
   @0x0020   32        u8         id  big
 
-struct note_fields size=66..1473
+struct note_fields size=82..1489
   @0x0000   2         u16        content_type  big
   @0x0002   1         u8         flags
   @0x0003   8         u64        created_ms  big
@@ -188,11 +190,12 @@ struct note_fields size=66..1473
   ~         0..1024   u8         labels  sized-by=labels_len
   ~         1         u8         ref_len  max=128
   ~         0..128    u8         ref  sized-by=ref_len
+  ~         16        u8         version  big
 
 struct note_id size=32
   @0x0000   32        u8         id  big
 
-struct note_row size=40..1319
+struct note_row size=44..1323
   @0x0000   32        u8         id  big
   @0x0020   2         u16        content_type  big
   @0x0022   1         u8         flags
@@ -202,6 +205,8 @@ struct note_row size=40..1319
   @0x0026   0..255    u8         title  sized-by=title_len
   ~         2         u16        labels_len  big max=1024
   ~         0..1024   u8         labels  sized-by=labels_len
+  ~         2         u16        version  big
+  ~         2         u16        versions  big
 
 struct note_text size=6..8006
   @0x0000   4         u32        offset  big
@@ -278,12 +283,14 @@ struct task_row size=45..300
 struct tasks size=1
   @0x0000   1         u8         all  max=1
 
-struct text size=42..8042
+struct text size=60..8060
   @0x0000   32        u8         id  big
   @0x0020   4         u32        total  big max=262144
   @0x0024   4         u32        offset  big
   @0x0028   2         u16        piece_len  big max=8000
   @0x002a   0..8000   u8         piece  sized-by=piece_len
+  ~         2         u16        row  big
+  ~         16        u8         seen  big
 
 struct trash_emptied size=16
   @0x0000   8         u64        queued  big

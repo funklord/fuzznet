@@ -330,8 +330,8 @@ situ_err_t fzn_notes_local_note_ask_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct note_fields ---- */
 
-#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MIN   66u
-#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MAX   1473u
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MIN   82u
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MAX   1489u
 
 /* INVALIDATION: a note_fields view, and every view derived from
  * it, is invalidated by writing `labels_len`, `ref_len`, `title_len` -- those decide where the
@@ -666,6 +666,36 @@ static inline uint8_t *fzn_notes_local_note_fields_ref_ptr(situ_view_t view)
  *              writing a different length moves every member after this one
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
+
+/** note_fields.version : u8  at Dynamic
+ * size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_note_fields_version_offset(situ_view_t view)
+{
+	uint32_t offset = 63u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[62u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_labels_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_VERSION_COUNT 16u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_notes_local_note_fields_version_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_note_fields_version_offset(view), 16u)
+		? situ_base(view) + fzn_notes_local_note_fields_version_offset(view)
+		: NULL;
+}
 /** Where the fields `note_fields`'s lengths read are, in one pass.
  */
 static inline uint32_t fzn_notes_local_note_fields_walked(situ_view_t view, uint32_t index)
@@ -693,13 +723,13 @@ static inline uint32_t fzn_notes_local_note_fields_walked(situ_view_t view, uint
  */
 static inline uint32_t fzn_notes_local_note_fields_extent(situ_view_t view)
 {
-	uint8_t padded[66];
+	uint8_t padded[82];
 
-	if (!situ_in_bounds(view, 0u, 66u)) {
-		view = situ_view_padded(view, padded, 66u);
+	if (!situ_in_bounds(view, 0u, 82u)) {
+		view = situ_view_padded(view, padded, 82u);
 	}
 
-	uint32_t extent = 66u;
+	uint32_t extent = 82u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[62u]))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_labels_len_get(view)))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get(view)))));
@@ -717,7 +747,7 @@ static inline uint32_t fzn_notes_local_note_fields_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_notes_local_note_fields_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 66u;
+	uint32_t at = 82u;
 	uint32_t pos = 63u;
 	situ_view_t view;
 
@@ -821,6 +851,7 @@ situ_err_t fzn_notes_local_note_fields_check(situ_view_t view, uint32_t *which);
 #define FZN_NOTES_LOCAL_NOTE_FIELDS_LABELS_CHECK 5u
 #define FZN_NOTES_LOCAL_NOTE_FIELDS_REF_LEN_CHECK 6u
 #define FZN_NOTES_LOCAL_NOTE_FIELDS_REF_CHECK 7u
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_VERSION_CHECK 8u
 
 /* ---- struct add ---- */
 
@@ -1051,8 +1082,8 @@ situ_err_t fzn_notes_local_added_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct change ---- */
 
-#define FZN_NOTES_LOCAL_CHANGE_SIZE_MIN   35u
-#define FZN_NOTES_LOCAL_CHANGE_SIZE_MAX   1059u
+#define FZN_NOTES_LOCAL_CHANGE_SIZE_MIN   53u
+#define FZN_NOTES_LOCAL_CHANGE_SIZE_MAX   1077u
 
 /* INVALIDATION: a change view, and every view derived from
  * it, is invalidated by writing `value_len` -- those decide where the
@@ -1132,6 +1163,63 @@ static inline uint8_t *fzn_notes_local_change_value_ptr(situ_view_t view)
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+/** change.row : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_change_row_offset(situ_view_t view)
+{
+	uint32_t offset = 35u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 33u)))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_notes_local_change_row_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_change_row_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_notes_local_change_row_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_notes_local_change_row_set(situ_view_t view, uint16_t value)
+{
+	if (situ_in_bounds(view, fzn_notes_local_change_row_offset(view), 2u)) {
+		situ_put_be16((situ_base(view) + fzn_notes_local_change_row_offset(view)) + 0u, (uint16_t)value);
+	}
+}
+
+/** change.seen : u8  at Dynamic
+ * size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_change_seen_offset(situ_view_t view)
+{
+	uint32_t offset = 35u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 33u)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+#define FZN_NOTES_LOCAL_CHANGE_SEEN_COUNT 16u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_notes_local_change_seen_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_change_seen_offset(view), 16u)
+		? situ_base(view) + fzn_notes_local_change_seen_offset(view)
+		: NULL;
+}
+
 /** How many bytes one `change` occupies at this view's base.
  *
  * A run of these is walked rather than indexed, and the walk needs
@@ -1140,13 +1228,13 @@ static inline uint8_t *fzn_notes_local_change_value_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_change_extent(situ_view_t view)
 {
-	uint8_t padded[36];
+	uint8_t padded[53];
 
-	if (!situ_in_bounds(view, 0u, 36u)) {
-		view = situ_view_padded(view, padded, 36u);
+	if (!situ_in_bounds(view, 0u, 53u)) {
+		view = situ_view_padded(view, padded, 53u);
 	}
 
-	uint32_t extent = 35u;
+	uint32_t extent = 53u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 33u)))));
 	return extent;
 }
@@ -1162,7 +1250,7 @@ static inline uint32_t fzn_notes_local_change_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_notes_local_change_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 35u;
+	uint32_t at = 53u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -1216,6 +1304,8 @@ situ_err_t fzn_notes_local_change_check(situ_view_t view, uint32_t *which);
 #define FZN_NOTES_LOCAL_CHANGE_FIELD_CHECK 0u
 #define FZN_NOTES_LOCAL_CHANGE_VALUE_LEN_CHECK 1u
 #define FZN_NOTES_LOCAL_CHANGE_VALUE_CHECK 2u
+#define FZN_NOTES_LOCAL_CHANGE_ROW_CHECK 3u
+#define FZN_NOTES_LOCAL_CHANGE_SEEN_CHECK 4u
 
 /* ---- struct item ---- */
 
@@ -1406,8 +1496,8 @@ situ_err_t fzn_notes_local_item_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct text ---- */
 
-#define FZN_NOTES_LOCAL_TEXT_SIZE_MIN   42u
-#define FZN_NOTES_LOCAL_TEXT_SIZE_MAX   8042u
+#define FZN_NOTES_LOCAL_TEXT_SIZE_MIN   60u
+#define FZN_NOTES_LOCAL_TEXT_SIZE_MAX   8060u
 
 /* INVALIDATION: a text view, and every view derived from
  * it, is invalidated by writing `piece_len` -- those decide where the
@@ -1501,6 +1591,63 @@ static inline uint8_t *fzn_notes_local_text_piece_ptr(situ_view_t view)
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+/** text.row : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_text_row_offset(situ_view_t view)
+{
+	uint32_t offset = 42u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 40u)))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_notes_local_text_row_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_text_row_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_notes_local_text_row_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_notes_local_text_row_set(situ_view_t view, uint16_t value)
+{
+	if (situ_in_bounds(view, fzn_notes_local_text_row_offset(view), 2u)) {
+		situ_put_be16((situ_base(view) + fzn_notes_local_text_row_offset(view)) + 0u, (uint16_t)value);
+	}
+}
+
+/** text.seen : u8  at Dynamic
+ * size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_text_seen_offset(situ_view_t view)
+{
+	uint32_t offset = 42u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 40u)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+#define FZN_NOTES_LOCAL_TEXT_SEEN_COUNT 16u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_notes_local_text_seen_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_text_seen_offset(view), 16u)
+		? situ_base(view) + fzn_notes_local_text_seen_offset(view)
+		: NULL;
+}
+
 /** How many bytes one `text` occupies at this view's base.
  *
  * A run of these is walked rather than indexed, and the walk needs
@@ -1509,13 +1656,13 @@ static inline uint8_t *fzn_notes_local_text_piece_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_text_extent(situ_view_t view)
 {
-	uint8_t padded[43];
+	uint8_t padded[60];
 
-	if (!situ_in_bounds(view, 0u, 43u)) {
-		view = situ_view_padded(view, padded, 43u);
+	if (!situ_in_bounds(view, 0u, 60u)) {
+		view = situ_view_padded(view, padded, 60u);
 	}
 
-	uint32_t extent = 42u;
+	uint32_t extent = 60u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 40u)))));
 	return extent;
 }
@@ -1531,7 +1678,7 @@ static inline uint32_t fzn_notes_local_text_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_notes_local_text_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 42u;
+	uint32_t at = 60u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -1585,6 +1732,8 @@ situ_err_t fzn_notes_local_text_check(situ_view_t view, uint32_t *which);
 #define FZN_NOTES_LOCAL_TEXT_TOTAL_CHECK 0u
 #define FZN_NOTES_LOCAL_TEXT_PIECE_LEN_CHECK 1u
 #define FZN_NOTES_LOCAL_TEXT_PIECE_CHECK 2u
+#define FZN_NOTES_LOCAL_TEXT_ROW_CHECK 3u
+#define FZN_NOTES_LOCAL_TEXT_SEEN_CHECK 4u
 
 /* ---- struct share ---- */
 
@@ -2440,8 +2589,8 @@ situ_err_t fzn_notes_local_notes_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct note_row ---- */
 
-#define FZN_NOTES_LOCAL_NOTE_ROW_SIZE_MIN   40u
-#define FZN_NOTES_LOCAL_NOTE_ROW_SIZE_MAX   1319u
+#define FZN_NOTES_LOCAL_NOTE_ROW_SIZE_MIN   44u
+#define FZN_NOTES_LOCAL_NOTE_ROW_SIZE_MAX   1323u
 
 /* INVALIDATION: a note_row view, and every view derived from
  * it, is invalidated by writing `labels_len`, `title_len` -- those decide where the
@@ -2633,6 +2782,74 @@ static inline uint8_t *fzn_notes_local_note_row_labels_ptr(situ_view_t view)
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+/** note_row.version : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_note_row_version_offset(situ_view_t view)
+{
+	uint32_t offset = 38u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[37u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_row_labels_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_notes_local_note_row_version_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_note_row_version_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_notes_local_note_row_version_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_notes_local_note_row_version_set(situ_view_t view, uint16_t value)
+{
+	if (situ_in_bounds(view, fzn_notes_local_note_row_version_offset(view), 2u)) {
+		situ_put_be16((situ_base(view) + fzn_notes_local_note_row_version_offset(view)) + 0u, (uint16_t)value);
+	}
+}
+
+/** note_row.versions : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_note_row_versions_offset(situ_view_t view)
+{
+	uint32_t offset = 38u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[37u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_row_labels_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_notes_local_note_row_versions_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_note_row_versions_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_notes_local_note_row_versions_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_notes_local_note_row_versions_set(situ_view_t view, uint16_t value)
+{
+	if (situ_in_bounds(view, fzn_notes_local_note_row_versions_offset(view), 2u)) {
+		situ_put_be16((situ_base(view) + fzn_notes_local_note_row_versions_offset(view)) + 0u, (uint16_t)value);
+	}
+}
+
 /** How many bytes one `note_row` occupies at this view's base.
  *
  * A run of these is walked rather than indexed, and the walk needs
@@ -2641,13 +2858,13 @@ static inline uint8_t *fzn_notes_local_note_row_labels_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_note_row_extent(situ_view_t view)
 {
-	uint8_t padded[40];
+	uint8_t padded[44];
 
-	if (!situ_in_bounds(view, 0u, 40u)) {
-		view = situ_view_padded(view, padded, 40u);
+	if (!situ_in_bounds(view, 0u, 44u)) {
+		view = situ_view_padded(view, padded, 44u);
 	}
 
-	uint32_t extent = 40u;
+	uint32_t extent = 44u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[37u]))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_row_labels_len_get(view)))));
 	return extent;
@@ -2664,7 +2881,7 @@ static inline uint32_t fzn_notes_local_note_row_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_notes_local_note_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 40u;
+	uint32_t at = 44u;
 	uint32_t pos = 38u;
 	situ_view_t view;
 
@@ -2743,6 +2960,8 @@ situ_err_t fzn_notes_local_note_row_check(situ_view_t view, uint32_t *which);
 #define FZN_NOTES_LOCAL_NOTE_ROW_TITLE_CHECK 2u
 #define FZN_NOTES_LOCAL_NOTE_ROW_LABELS_LEN_CHECK 3u
 #define FZN_NOTES_LOCAL_NOTE_ROW_LABELS_CHECK 4u
+#define FZN_NOTES_LOCAL_NOTE_ROW_VERSION_CHECK 5u
+#define FZN_NOTES_LOCAL_NOTE_ROW_VERSIONS_CHECK 6u
 
 /* ---- struct occurrence ---- */
 
@@ -6768,7 +6987,7 @@ static inline situ_err_t fzn_notes_local_message_body_note_row_view(situ_view_t 
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_notes_local_note_row_extent(whole);
-	if (size < 40u) {
+	if (size < 44u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -6910,7 +7129,7 @@ static inline situ_err_t fzn_notes_local_message_body_note_fields_view(situ_view
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_notes_local_note_fields_extent(whole);
-	if (size < 66u) {
+	if (size < 82u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -7045,7 +7264,7 @@ static inline situ_err_t fzn_notes_local_message_body_change_view(situ_view_t vi
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_notes_local_change_extent(whole);
-	if (size < 35u) {
+	if (size < 53u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -7122,7 +7341,7 @@ static inline situ_err_t fzn_notes_local_message_body_text_view(situ_view_t view
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_notes_local_text_extent(whole);
-	if (size < 42u) {
+	if (size < 60u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);

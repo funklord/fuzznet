@@ -265,16 +265,49 @@ static const fzn_tree_node_t *find(const fzn_node_notes_t *n, const uint8_t id[F
 	return &view->nodes[first];
 }
 
+/* THE VERSION A CLIENT SAW, sec 2011: `seen HASH` after a note's id (and
+ * its row), the 32 hex `get note ID version` gave; the author's `seen`
+ * with it, for this request alone. */
+static uint8_t seen_version[FZN_NOTE_BASE_LEN];
+
+/* `seen HASH` next: 1 when it was there and read, -1 when it was there and
+ * is no version, 0 when absent. */
+static int take_seen(fzn_node_notes_t *n, const uint8_t **at, size_t *left)
+{
+	const uint8_t *a = *at, *w;
+	size_t l = *left, w_len, i;
+
+	if (!word(&a, &l, &w, &w_len) || !is_word(w, w_len, "seen"))
+		return 0;
+	if (!word(&a, &l, &w, &w_len) || w_len != 2u * FZN_NOTE_BASE_LEN)
+		return -1;
+	for (i = 0; i < w_len; i++) {
+		const int h = fzn_hex_digit_lower(w[i]);
+
+		if (h < 0)
+			return -1;
+		if (i % 2u == 0u)
+			seen_version[i / 2u] = (uint8_t)(h << 4);
+		else
+			seen_version[i / 2u] |= (uint8_t)h;
+	}
+	n->author.seen = seen_version;
+	*at = a;
+	*left = l;
+	return 1;
+}
+
 /* `row N` after a note's id, sec 1987: the version it names chosen for this
- * request. 1 when it was there and read, -1 when it was there and is no
- * index, 0 when absent. */
+ * request, and then `seen HASH`, sec 2011, the version the client saw. 1
+ * when either was there and read, -1 when one was there and does not read,
+ * 0 when both are absent. */
 static int take_row(fzn_node_notes_t *n, const uint8_t **at, size_t *left)
 {
 	const uint8_t *a = *at, *w;
 	size_t l = *left, w_len, row = 0, i;
 
 	if (!word(&a, &l, &w, &w_len) || !is_word(w, w_len, "row"))
-		return 0;
+		return take_seen(n, at, left);
 	if (!word(&a, &l, &w, &w_len) || w_len == 0u || w_len > 6u)
 		return -1;
 	for (i = 0; i < w_len; i++) {
@@ -286,7 +319,25 @@ static int take_row(fzn_node_notes_t *n, const uint8_t **at, size_t *left)
 	n->author.row = row + 1u;
 	*at = a;
 	*left = l;
-	return 1;
+	return take_seen(n, at, left) < 0 ? -1 : 1;
+}
+
+/* HOW MANY VERSIONS OF `id` the view shows, and which of them, from 0 in the
+ * view's order -- what `row N` names -- the claim at `at` is, sec 2011: a
+ * listing's row says both, so a client knows a version from a note however
+ * its versions are spread over folders. */
+static size_t versions_of(const uint8_t id[FZN_TREE_ID_LEN], size_t at, size_t *row)
+{
+	size_t i, count = 0;
+
+	*row = 0;
+	for (i = 0; i < view->count; i++)
+		if (memcmp(view->nodes[i].id, id, FZN_TREE_ID_LEN) == 0) {
+			if (i < at)
+				(*row)++;
+			count++;
+		}
+	return count;
 }
 
 /* A NOTE MARKED PURGED HERE, sec 519: said in this node's notes stream, so
@@ -818,7 +869,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 
 	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || take_row(n, &at, &left) < 0
 	    || !word(&at, &left, &field, &field_len))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID [row N] FIELD [VALUE]");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID [row N] [seen HASH] FIELD [VALUE]");
 	/* ONE OF TWO VERSIONS KEPT, sec 1987: `set note ID row N keep` writes
 	 * that version again as it is, naming the other as what it is written
 	 * over, so it is the note on every device and the other its history. */
@@ -844,6 +895,26 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 	}
 	for (i = 0; i < sizeof(FLAGS) / sizeof(FLAGS[0]); i++)
 		if (is_word(field, field_len, FLAGS[i].word)) {
+			/* TRASHED OR RESTORED AS ONE OF TWO VERSIONS, sec 2011: the
+			 * version is named, since the one edited is the note after,
+			 * on every device, and the other its history. Unnamed, the
+			 * node chose this host's own or the first, which was not
+			 * the one the person had open. */
+			if (((FLAGS[i].set | FLAGS[i].clear) & FZN_NOTE_FLAG_TRASHED) && !n->author.row) {
+				size_t count, row;
+
+				err = fzn_notes_view_load(&n->store, view);
+				if (err != FZN_NOTES_OK)
+					return refuse(reply, cap, err);
+				count = versions_of(id, 0u, &row);
+				if (count > 1u) {
+					static char why[96];
+
+					snprintf(why, sizeof(why), "this note has %zu versions: name the one meant, "
+					         "set note ID row N %s", count, FLAGS[i].word);
+					return say(reply, cap, FZN_REPLY_ERROR, why);
+				}
+			}
 			err = fzn_notes_edit(author_of(n), id, 0u, NULL, FLAGS[i].set, FLAGS[i].clear,
 			                     now(n));
 			return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL)
@@ -1475,6 +1546,9 @@ struct row_facts {
 	size_t title_len, labels_len;
 	uint8_t flags;
 	int reachable, contested;
+	/* WHICH OF THE NOTE'S VERSIONS THIS IS, from 0, and how many the view
+	 * shows, wherever they stand (sec 2011). */
+	size_t version, versions;
 };
 
 static void facts_of(const fzn_node_notes_t *n, const fzn_notes_store_t *store,
@@ -1489,6 +1563,10 @@ static void facts_of(const fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	f->flags = 0;
 	f->reachable = fzn_notes_reachable(view, (size_t)(node - view->nodes));
 	f->contested = is_disputed(node->id);
+	f->version = 0;
+	f->versions = 1;
+	if (f->contested)
+		f->versions = versions_of(node->id, (size_t)(node - view->nodes), &f->version);
 	/* THE TITLE IS IN THE BLOB, so a note whose blob is not here lists by
 	 * its meta, marked pending (sec 514). A blob opened once is listed
 	 * from the cache after (sec 522). */
@@ -1596,6 +1674,21 @@ static size_t list(const fzn_node_notes_t *n, const fzn_notes_store_t *store, in
 			if (escape(labels, labels_len, detail + pos + 1u, limit - pos - 1u, &lwrote)
 			    < labels_len)
 				break;
+			/* AND, OF A NOTE WITH MORE THAN ONE VERSION, WHICH THIS IS and
+			 * how many there are, sec 2011: an eighth and ninth field,
+			 * after the labels so a reader of seven reads as before. A
+			 * folder shows only the versions under it, so its own count
+			 * of a note's rows is not the note's. */
+			if (f.versions > 1u) {
+				char more[32];
+				const int k2 = snprintf(more, sizeof(more), ",%zu,%zu", f.version, f.versions);
+
+				pos += 1u + lwrote;
+				if (k2 < 0 || limit - pos < (size_t)k2)
+					break;
+				memcpy(detail + pos, more, (size_t)k2);
+				lwrote += (size_t)k2;
+			}
 		}
 		used += 1u + ID_HEX + (size_t)m + wrote + 1u + lwrote;
 	}
@@ -2110,6 +2203,20 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	}
 	if (is_word(field, field_len, "items"))
 		return get_items(n, store, id, historical ? node : NULL, at, left, reply, cap);
+	/* `get note ID [row N] version`, sec 2011: what names the version read,
+	 * 32 hex, for an edit to say it saw (`set note ID seen HASH ...`). */
+	if (is_word(field, field_len, "version") && !historical) {
+		uint8_t v[FZN_NOTE_BASE_LEN];
+		const size_t at_view = (size_t)(node - view->nodes);
+
+		if (left)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [row N] version");
+		if (at_view >= view->count
+		    || !fzn_notes_version_of(store, id, view->writers[at_view], v))
+			return say(reply, cap, FZN_REPLY_ERROR, "the version does not read");
+		hex_of(v, sizeof(v), detail);
+		return answer(reply, cap, FZN_REPLY_OK, detail, 2u * sizeof(v));
+	}
 	if (pending)
 		return say(reply, cap, FZN_REPLY_ERROR, "the text is not here yet");
 	/* `get note ID meta`, sec 869: `ok COLOUR LABELS`, the colour eight hex
@@ -2341,7 +2448,7 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 		return folder_written(n, store, id, format, at, left, reply, cap);
 	}
 	if (take_row(n, &at, &left) < 0)
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID row N ...");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID row N ... | get note ID [row N] version");
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);
@@ -4697,6 +4804,32 @@ static size_t change_share(fzn_node_notes_t *n, int add, const uint8_t *at, size
 static size_t empty_trash(fzn_node_notes_t *n, char *reply, size_t cap);
 static size_t add_attachment(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap);
 
+/* ROOM BEFORE A STAGED TEXT for its note's id, row, seen and ` text `. */
+#define HEAD_ROOM 128u
+
+/* A BINARY WRITE'S ROW AND SEEN, sec 2011, as the verb's words after the
+ * note's id: ` row N` for a ROW past 0, from 0 as the verb counts, and `
+ * seen HASH` for a SEEN not all zeros. What `arg` holds from `used` on. */
+static size_t version_words(uint16_t row, const uint8_t seen[FZN_NOTE_BASE_LEN], uint8_t *arg, size_t room)
+{
+	static const uint8_t none[FZN_NOTE_BASE_LEN];
+	size_t used = 0;
+	int k;
+
+	if (row) {
+		k = snprintf((char *)arg, room, " row %u", (unsigned)row - 1u);
+		if (k < 0 || (size_t)k >= room)
+			return 0;
+		used = (size_t)k;
+	}
+	if (memcmp(seen, none, FZN_NOTE_BASE_LEN) != 0 && room - used > 6u + 2u * FZN_NOTE_BASE_LEN) {
+		memcpy(arg + used, " seen ", 6u);
+		hex_of(seen, FZN_NOTE_BASE_LEN, (char *)arg + used + 6u);
+		used += 6u + 2u * FZN_NOTE_BASE_LEN;
+	}
+	return used;
+}
+
 static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx)
 {
 	static const char *const FIELD[] = { "", "title", "labels", "colour", "parent", "pin", "unpin",
@@ -4797,10 +4930,11 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 	 * staging dropped. */
 	if (op == FZN_NOTES_LOCAL_OP_TEXT) {
 		static uint8_t staged_id[FZN_TREE_ID_LEN];
-		static uint8_t staged[2u * FZN_TREE_ID_LEN + 6u + FZN_NOTE_TEXT_MAX];
+		/* THE ID, ITS ROW AND SEEN (sec 2011), ` text `, then the text. */
+		static uint8_t staged[HEAD_ROOM + FZN_NOTE_TEXT_MAX];
 		static size_t staged_have, staged_total;
 		static int staging;
-		const size_t head = 2u * FZN_TREE_ID_LEN + 6u;
+		size_t head;
 		uint32_t total, offset, piece_len;
 
 		if (fzn_notes_local_message_body_text_view(v, &b) != SITU_OK)
@@ -4819,13 +4953,24 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 			staging = 0;
 			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a piece of text out of order");
 		}
-		memcpy(staged + head + staged_have, fzn_notes_local_text_piece_ptr(b), piece_len);
+		memcpy(staged + HEAD_ROOM + staged_have, fzn_notes_local_text_piece_ptr(b), piece_len);
 		staged_have += piece_len;
 		if (staged_have < staged_total)
 			return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
 		staging = 0;
-		hex_of(staged_id, FZN_TREE_ID_LEN, (char *)staged);
-		memcpy(staged + 2u * FZN_TREE_ID_LEN, " text ", 6u);
+		{
+			static uint8_t text_was[FZN_NOTE_TEXT_MAX];
+
+			/* THE TEXT MOVED BEHIND ITS HEAD, which is known only now. */
+			memcpy(text_was, staged + HEAD_ROOM, staged_total);
+			hex_of(staged_id, FZN_TREE_ID_LEN, (char *)staged);
+			head = 2u * FZN_TREE_ID_LEN;
+			head += version_words(fzn_notes_local_text_row_get(b), fzn_notes_local_text_seen_ptr(b),
+			                      staged + head, HEAD_ROOM - head - 6u);
+			memcpy(staged + head, " text ", 6u);
+			head += 6u;
+			memmove(staged + head, text_was, staged_total);
+		}
 		r = set(n, staged, head + staged_total, reply, sizeof(reply));
 		return verb_status(put, put_ctx, reply, r);
 	}
@@ -4843,6 +4988,8 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "no such field");
 		hex_of(fzn_notes_local_change_id_ptr(b), FZN_TREE_ID_LEN, (char *)arg);
 		used = 2u * FZN_TREE_ID_LEN;
+		used += version_words(fzn_notes_local_change_row_get(b), fzn_notes_local_change_seen_ptr(b), arg + used,
+		                      sizeof(arg) - used);
 		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " %s", FIELD[field]);
 		if (field == 1u) { /* the title, raw, the rest of the line */
 			arg[used++] = ' ';
@@ -5265,8 +5412,19 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_TEXT
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_SHARE
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_TRASH_EMPTY
-	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ATTACH)
-		return binary_write(n, v, put, put_ctx);
+	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ATTACH) {
+		/* A VERSION NAMED holds for this request alone, as for the verbs. */
+		int r;
+
+		chosen_row = 0;
+		n->author.row = 0;
+		n->author.seen = NULL;
+		r = binary_write(n, v, put, put_ctx);
+		chosen_row = 0;
+		n->author.row = 0;
+		n->author.seen = NULL;
+		return r;
+	}
 	{
 		int done = 0;
 		const int r = binary_notebook(n, v, put, put_ctx, &done);
@@ -5318,6 +5476,7 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 		size_t idx = 0, at;
 		int pending, reachable = 0, contested = 0;
 		uint32_t row_len = 0, out_len = 0;
+		uint8_t version[FZN_NOTE_BASE_LEN];
 
 		if (fzn_notes_local_message_body_note_view(v, &b) != SITU_OK)
 			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a notes request");
@@ -5343,6 +5502,10 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 		pending = err == FZN_NOTES_ERR_PENDING;
 		if (pending)
 			memset(&note, 0, sizeof(note));
+		/* WHAT NAMES THE VERSION READ, sec 2011, before the standing
+		 * reloads nothing: the view is the one `find` read. */
+		memset(version, 0, sizeof(version));
+		(void)fzn_notes_version_of(store, id, view->writers[idx], version);
 		note_standing(store, id, &reachable, &contested);
 		{
 			const int is_ref = !pending && node->content_type == FZN_NOTE_TYPE_ATTACHMENT
@@ -5356,7 +5519,8 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 			               meta.edited_at_ms, node->parent, (uint8_t)(pending ? 1 : 0), (uint32_t)length,
 			               (uint8_t)(reachable ? 1 : 0), (uint8_t)(contested ? 1 : 0), meta.colour, note.title,
 			               (uint32_t)note.title_len, note.labels, (uint32_t)note.labels_len,
-			               is_ref ? note.text : NULL, is_ref ? (uint32_t)FZN_NOTE_BLOB_REF_LEN : 0u, &row_len)
+			               is_ref ? note.text : NULL, is_ref ? (uint32_t)FZN_NOTE_BLOB_REF_LEN : 0u, version,
+			               &row_len)
 			               != SITU_OK
 			    || fzn_notes_local_message_build_note_fields(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row,
 			                                                 row_len, &out_len)
@@ -5437,7 +5601,9 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 		    || fzn_notes_local_note_row_build(row, sizeof(row), node->id, node->content_type, f.flags,
 		                                      (uint8_t)(f.reachable ? 1 : 0), (uint8_t)(f.contested ? 1 : 0),
 		                                      f.title, (uint32_t)f.title_len, f.labels,
-		                                      (uint32_t)f.labels_len, &row_len)
+		                                      (uint32_t)f.labels_len,
+		                                      (uint16_t)(f.version < 0xffffu ? f.version : 0xffffu),
+		                                      (uint16_t)(f.versions < 0xffffu ? f.versions : 0xffffu), &row_len)
 		               != SITU_OK
 		    || fzn_notes_local_message_build_note_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
 		                                              &out_len)
@@ -7524,10 +7690,12 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		/* A VERSION NAMED holds for this request alone, sec 1987. */
 		chosen_row = 0;
 		n->author.row = 0;
+		n->author.seen = NULL;
 		r = request->parsed == FZN_VERB_SET ? set(n, at, left, reply, reply_cap)
 		                                    : get(n, &n->store, at, left, reply, reply_cap);
 		chosen_row = 0;
 		n->author.row = 0;
+		n->author.seen = NULL;
 		return r;
 	}
 	case FZN_VERB_LIST:

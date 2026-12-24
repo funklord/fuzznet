@@ -39,11 +39,13 @@ struct attach size=105..360 mutate=Shifting atomic=NonAtomic
   attach.title_len                       offset=AbsoluteStatic(0x68) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   attach.title                           offset=AbsoluteStatic(0x69) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
-struct change size=35..1059 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+struct change size=53..1077 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   change.id                              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   change.field                           offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   change.value_len                       offset=AbsoluteStatic(0x21) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   change.value                           offset=AbsoluteStatic(0x23) size=Bounded(0, 1024) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  change.row                             offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  change.seen                            offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
 
 struct import size=39..549 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   import.parent                          offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -106,7 +108,7 @@ struct message size=2..8100 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.notes                     offset=AbsoluteStatic(0x02) size=Fixed(64) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.notes.sharer              offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.notes.parent              offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
-  message.body.note_row                  offset=AbsoluteStatic(0x02) size=Bounded(40, 1319) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.note_row                  offset=AbsoluteStatic(0x02) size=Bounded(44, 1323) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.note_row.id               offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.note_row.content_type     offset=AbsoluteStatic(0x22) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   message.body.note_row.flags            offset=AbsoluteStatic(0x24) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
@@ -116,6 +118,8 @@ struct message size=2..8100 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.note_row.title            offset=AbsoluteStatic(0x28) size=Bounded(0, 255) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.note_row.labels_len       offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.note_row.labels           offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.note_row.version          offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.note_row.versions         offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.stamp                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.stamp_row                 offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.stamp_row.stamp           offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
@@ -129,7 +133,7 @@ struct message size=2..8100 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.note                      offset=AbsoluteStatic(0x02) size=Fixed(64) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.note.sharer               offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.note.id                   offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
-  message.body.note_fields               offset=AbsoluteStatic(0x02) size=Bounded(66, 1473) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.note_fields               offset=AbsoluteStatic(0x02) size=Bounded(82, 1489) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.note_fields.content_type  offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   message.body.note_fields.flags         offset=AbsoluteStatic(0x04) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
   message.body.note_fields.created_ms    offset=AbsoluteStatic(0x05) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
@@ -146,6 +150,7 @@ struct message size=2..8100 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.note_fields.labels        offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   message.body.note_fields.ref_len       offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   message.body.note_fields.ref           offset=Dynamic size=Bounded(0, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.note_fields.version       offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
   message.body.note_text                 offset=AbsoluteStatic(0x02) size=Bounded(6, 8006) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.note_text.offset          offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.note_text.piece_len       offset=AbsoluteStatic(0x06) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
@@ -157,23 +162,27 @@ struct message size=2..8100 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.add.title                 offset=AbsoluteStatic(0x25) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.added                     offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.added.id                  offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
-  message.body.change                    offset=AbsoluteStatic(0x02) size=Bounded(35, 1059) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.change                    offset=AbsoluteStatic(0x02) size=Bounded(53, 1077) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.change.id                 offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.change.field              offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.change.value_len          offset=AbsoluteStatic(0x23) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.change.value              offset=AbsoluteStatic(0x25) size=Bounded(0, 1024) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.change.row                offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.change.seen               offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
   message.body.item                      offset=AbsoluteStatic(0x02) size=Bounded(37, 7937) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.item.id                   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.item.what                 offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.item.index                offset=AbsoluteStatic(0x23) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.item.text_len             offset=AbsoluteStatic(0x25) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.item.text                 offset=AbsoluteStatic(0x27) size=Bounded(0, 7900) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
-  message.body.text                      offset=AbsoluteStatic(0x02) size=Bounded(42, 8042) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.text                      offset=AbsoluteStatic(0x02) size=Bounded(60, 8060) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.text.id                   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.text.total                offset=AbsoluteStatic(0x22) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.text.offset               offset=AbsoluteStatic(0x26) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.text.piece_len            offset=AbsoluteStatic(0x2A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   message.body.text.piece                offset=AbsoluteStatic(0x2C) size=Bounded(0, 8000) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.text.row                  offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.text.seen                 offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
   message.body.share                     offset=AbsoluteStatic(0x02) size=Bounded(36, 99) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.share.subtree             offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.share.add                 offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
@@ -326,7 +335,7 @@ struct note_ask size=64 atomic=NonAtomic
   note_ask.sharer                        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   note_ask.id                            offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
-struct note_fields size=66..1473 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+struct note_fields size=82..1489 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   note_fields.content_type               offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   note_fields.flags                      offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   note_fields.created_ms                 offset=AbsoluteStatic(0x03) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
@@ -343,11 +352,12 @@ struct note_fields size=66..1473 mutate=Shifting address=Unstable repr=ValueConv
   note_fields.labels                     offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   note_fields.ref_len                    offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   note_fields.ref                        offset=Dynamic size=Bounded(0, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  note_fields.version                    offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
 
 struct note_id size=32 atomic=NonAtomic
   note_id.id                             offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
-struct note_row size=40..1319 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+struct note_row size=44..1323 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   note_row.id                            offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   note_row.content_type                  offset=AbsoluteStatic(0x20) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   note_row.flags                         offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
@@ -357,6 +367,8 @@ struct note_row size=40..1319 mutate=Shifting address=Unstable repr=ValueConvert
   note_row.title                         offset=AbsoluteStatic(0x26) size=Bounded(0, 255) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   note_row.labels_len                    offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   note_row.labels                        offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  note_row.version                       offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  note_row.versions                      offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
 
 struct note_text size=6..8006 mutate=Shifting repr=ValueConverted
   note_text.offset                       offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
@@ -433,12 +445,14 @@ struct task_row size=45..300 mutate=Shifting repr=ValueConverted atomic=NonAtomi
 struct tasks size=1
   tasks.all                              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
 
-struct text size=42..8042 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+struct text size=60..8060 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   text.id                                offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   text.total                             offset=AbsoluteStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   text.offset                            offset=AbsoluteStatic(0x24) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   text.piece_len                         offset=AbsoluteStatic(0x28) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   text.piece                             offset=AbsoluteStatic(0x2A) size=Bounded(0, 8000) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  text.row                               offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  text.seen                              offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
 
 struct trash_emptied size=16 repr=ValueConverted
   trash_emptied.queued                   offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

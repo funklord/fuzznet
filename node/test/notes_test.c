@@ -31,6 +31,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* A BINARY WRITE THAT SAYS NO VERSION SEEN, sec 2011. */
+static const uint8_t UNSAID[16];
 
 /* Whether `len` bytes at `s` hold `want` anywhere. */
 static int holds(const char *s, size_t len, const char *want, size_t want_len)
@@ -805,7 +807,7 @@ static void test_writes_in_binary(void)
 	snprintf(line, sizeof(line), "get note %s", hex);
 	CHECK(ask(line) == FZN_REPLY_OK && has(" milk"), "the note added was not there by its id");
 	/* A TITLE, LABELS, then read back by the verbs. */
-	CHECK(fzn_notes_local_change_build(row, sizeof(row), id, 1u, (const uint8_t *)"oat milk", 8u, &row_len) == SITU_OK
+	CHECK(fzn_notes_local_change_build(row, sizeof(row), id, 1u, (const uint8_t *)"oat milk", 8u, 0u, UNSAID, &row_len) == SITU_OK
 	              && fzn_notes_local_message_build_change(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
 	                         == SITU_OK,
 	      "fixture: a title");
@@ -813,7 +815,27 @@ static void test_writes_in_binary(void)
 	CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && n_said == 1u
 	              && status_at(0, FZN_STATUS_OK) && ask(line) == FZN_REPLY_OK && has("oat%20milk"),
 	      "a title changed in binary was not the note's");
-	CHECK(fzn_notes_local_change_build(row, sizeof(row), id, 2u, (const uint8_t *)"to do\0dairy", 11u, &row_len)
+	/* ITS ROW CARRIED, sec 2011: a second version of a note of one is not
+	 * there, said as the verb says it; the first is. */
+	CHECK(fzn_notes_local_change_build(row, sizeof(row), id, 1u, (const uint8_t *)"oat milk", 8u, 2u, UNSAID, &row_len)
+	              == SITU_OK
+	              && fzn_notes_local_message_build_change(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
+	                         == SITU_OK,
+	      "fixture: a title of the second version");
+	n_said = 0;
+	CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && n_said == 1u
+	              && status_at(0, FZN_STATUS_ERROR),
+	      "a change in binary naming a version not there was not refused");
+	CHECK(fzn_notes_local_change_build(row, sizeof(row), id, 1u, (const uint8_t *)"oat milk", 8u, 1u, UNSAID, &row_len)
+	              == SITU_OK
+	              && fzn_notes_local_message_build_change(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
+	                         == SITU_OK,
+	      "fixture: a title of the first version");
+	n_said = 0;
+	CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && n_said == 1u
+	              && status_at(0, FZN_STATUS_OK),
+	      "a change in binary naming the version there was refused");
+	CHECK(fzn_notes_local_change_build(row, sizeof(row), id, 2u, (const uint8_t *)"to do\0dairy", 11u, 0u, UNSAID, &row_len)
 	              == SITU_OK
 	              && fzn_notes_local_message_build_change(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
 	                         == SITU_OK,
@@ -866,7 +888,7 @@ static void test_writes_in_binary(void)
 	CHECK(ask(line) == FZN_REPLY_OK && has("1,eggs"), "the item was not added and ticked");
 	/* A NOTE NOBODY HOLDS: an error, never malformed. */
 	memset(nobody, 0x5e, sizeof(nobody));
-	CHECK(fzn_notes_local_change_build(row, sizeof(row), nobody, 7u, NULL, 0u, &row_len) == SITU_OK
+	CHECK(fzn_notes_local_change_build(row, sizeof(row), nobody, 7u, NULL, 0u, 0u, UNSAID, &row_len) == SITU_OK
 	              && fzn_notes_local_message_build_change(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
 	                         == SITU_OK,
 	      "fixture: a change to nobody's note");
@@ -889,7 +911,7 @@ static int text_piece(const uint8_t id[FZN_TREE_ID_LEN], const uint8_t *text, ui
 	uint32_t row_len = 0, msg_len = 0;
 
 	n_said = 0;
-	return fzn_notes_local_text_build(row, sizeof(row), id, total, at, text + at, len, &row_len) == SITU_OK
+	return fzn_notes_local_text_build(row, sizeof(row), id, total, at, text + at, len, 0u, UNSAID, &row_len) == SITU_OK
 	       && fzn_notes_local_message_build_text(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len) == SITU_OK
 	       && fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && n_said == 1u;
 }
@@ -1288,6 +1310,60 @@ static void test_pages_kept(void)
 	CHECK(ask(line) == FZN_REPLY_OK, "one version kept");
 	snprintf(line, sizeof(line), "get note %s", moved);
 	CHECK(ask(line) == FZN_REPLY_OK && has(" 0 moved"), "and the dispute is settled");
+	/* WHICH VERSION A ROW IS, sec 2011: disputed again, each of its rows
+	 * says which of two it is (the live test has them in two folders). */
+	CHECK(fzn_notes_move(&other, id, up, now_ms()) == FZN_NOTES_OK,
+	      "fixture: the other writer moves the note again, apart");
+	{
+		char folder_line[96], first[160], second[160];
+
+		snprintf(folder_line, sizeof(folder_line), "list note %s", folder);
+		snprintf(first, sizeof(first), "%s,1,0,1,1,moved,,0,2", moved);
+		snprintf(second, sizeof(second), "%s,1,0,1,1,moved,,1,2", moved);
+		CHECK(ask(folder_line) == FZN_REPLY_OK && has(first) && has(second),
+		      "a note's two versions do not say which of two each is");
+	}
+	snprintf(line, sizeof(line), "get note %s version", moved);
+	CHECK(ask(line) == FZN_REPLY_OK && strlen(detail_of()) == 32u, "a version is named by 32 hex");
+	snprintf(line, sizeof(line), "get note %s version now", moved);
+	CHECK(ask(line) == FZN_REPLY_MALFORMED, "and `version` takes nothing after it");
+	/* A TRASH OF ONE OF TWO NAMES IT, sec 2011. */
+	snprintf(line, sizeof(line), "set note %s trash", moved);
+	CHECK(ask(line) == FZN_REPLY_ERROR && strstr(detail_of(), "2 versions") && strstr(detail_of(), "row N"),
+	      "a trash of a note of two versions naming neither is refused, saying how");
+	snprintf(line, sizeof(line), "set note %s untrash", moved);
+	CHECK(ask(line) == FZN_REPLY_ERROR, "and so is an untrash");
+	snprintf(line, sizeof(line), "set note %s seen 00 title x", moved);
+	CHECK(ask(line) == FZN_REPLY_MALFORMED, "a seen version that is no hash is refused");
+	snprintf(line, sizeof(line), "set note %s row 1 trash", moved);
+	CHECK(ask(line) == FZN_REPLY_OK, "a trash naming its version");
+	snprintf(line, sizeof(line), "get note %s", moved);
+	CHECK(ask(line) == FZN_REPLY_OK && has(" 0 moved") && !strncmp(detail_of(), "1 4 ", 4u),
+	      "trashes the note as that version, one again");
+	snprintf(line, sizeof(line), "set note %s untrash", moved);
+	CHECK(ask(line) == FZN_REPLY_OK, "and a note of one version is restored naming none");
+	/* WHAT WAS SEEN, sec 2011: this host's version read; the other writer's
+	 * edit, over it, comes; a save over the version read keeps it beside. */
+	{
+		char seen[40];
+
+		snprintf(line, sizeof(line), "get note %s version", moved);
+		CHECK(ask(line) == FZN_REPLY_OK && strlen(detail_of()) == 32u, "fixture: the version read");
+		snprintf(seen, sizeof(seen), "%s", detail_of());
+		other.policy = notes.author.policy;
+		CHECK(fzn_notes_move(&other, id, up, now_ms()) == FZN_NOTES_OK,
+		      "fixture: the other writer moves the note, over this host's version");
+		snprintf(line, sizeof(line), "get note %s", moved);
+		CHECK(ask(line) == FZN_REPLY_OK && has(" 0 moved"), "fixture: one version, the other writer's");
+		snprintf(line, sizeof(line), "set note %s seen %s title typed here", moved, seen);
+		CHECK(ask(line) == FZN_REPLY_OK, "a save over the version read");
+		snprintf(line, sizeof(line), "get note %s", moved);
+		CHECK(ask(line) == FZN_REPLY_OK && has(" 1 typed%20here"),
+		      "keeps the version that came since beside it, a conflict");
+		snprintf(line, sizeof(line), "set note %s row 0 keep", moved);
+		CHECK(ask(line) == FZN_REPLY_OK, "fixture: one kept");
+		other.policy = fzn_notes_policy_writers(&peer_only, 1u);
+	}
 
 	/* A PURGE MOVES NO NOTE, and is still left out. */
 	snprintf(line, sizeof(line), "set note %s trash", bin);

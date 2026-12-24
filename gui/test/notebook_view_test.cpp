@@ -383,6 +383,10 @@ static int node_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply
 }
 
 static int get_note_asked, items_asked, history_asked, writes_asked, marks_asked;
+/* THE LAST `set note` ASKED, as asked (sec 2011). */
+static char last_set[1024];
+/* HOW MANY OF THEM SAID NO VERSION SEEN. */
+static int sets_unseen;
 
 /* What a staged pick held when the node read it (sec 1532). */
 static char staged_read[64];
@@ -442,6 +446,10 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 	    || !strncmp(line, "add share ", 10u) || !strncmp(line, "remove share ", 13u)
 	    || !strncmp(line, "add attachment ", 15u))
 		writes_asked++;
+	if (!strncmp(line, "set note ", 9u)) {
+		snprintf(last_set, sizeof(last_set), "%s", line);
+		sets_unseen += strstr(line, " seen ") == NULL;
+	}
 	if (!strncmp(line, "list note ", 10u))
 		list_asks++;
 	if (quiet)
@@ -2666,6 +2674,77 @@ static void test_two_versions_are_said_and_kept(void)
 	canned_line = canned_reply = canned_line2 = canned_reply2 = NULL;
 }
 
+/* A VERSION ALONE IN ITS FOLDER, sec 2011: the other of two moved to
+ * another folder on another device. The node names which of two it is, so it
+ * is said, opened by its row and read-only -- where before it was taken for
+ * a note of one, editable, and a save ended the other unsaid -- and trashed
+ * by its row. */
+static void test_a_version_alone_in_its_folder(void)
+{
+	static char listing[512], got[256], trash[160];
+	const QString c = QStringLiteral("cc").repeated(32);
+
+	setup();
+	snprintf(listing, sizeof(listing), "ok 1 0 %s,%d,0,1,1,from%%20the%%20laptop,,1,2", c.toLatin1().constData(),
+	         FZN_NOTE_TYPE_FOLDER);
+	canned_line = "list note top 0";
+	canned_reply = listing;
+	snprintf(got, sizeof(got), "ok %d 0 1 1 %s blob 0 1 1 from%%20the%%20laptop", FZN_NOTE_TYPE_FOLDER,
+	         QStringLiteral("00").repeated(32).toLatin1().constData());
+	canned_line2 = "get note cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc row 1";
+	canned_reply2 = got;
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.listed_texts()
+	              == QStringList({ QStringLiteral("from the laptop/ (changed on two devices; 1 other version(s) in "
+	                                              "another folder)") }),
+	      "a version alone in its folder was not said as one of two");
+	w.list()->setCurrentRow(0);
+	CHECK(w.open_row() == 1 && w.title_text() == QStringLiteral("from the laptop")
+	              && w.findChild<QLineEdit *>(QStringLiteral("note_title"))->isReadOnly()
+	              && !w.findChild<QPushButton *>(QStringLiteral("keep_version"))->isHidden()
+	              && w.findChild<QPushButton *>(QStringLiteral("trash_note"))->isEnabled(),
+	      "a version alone in its folder was not opened by its row, read-only, keepable and trashable");
+	snprintf(trash, sizeof(trash), "set note %s row 1 trash", c.toLatin1().constData());
+	canned_line2 = trash;
+	canned_reply2 = "ok";
+	last_set[0] = '\0';
+	CHECK(w.trash() && !strcmp(last_set, trash) && w.open_row() == -1
+	              && w.status().contains(QStringLiteral("trash as this version")),
+	      "a version's trash did not name its row, or did not say what became of the other");
+	canned_line = canned_reply = canned_line2 = canned_reply2 = NULL;
+}
+
+/* A SAVE SAYS WHAT IT WAS OVER, sec 2011: the version read, by `get note ID
+ * version`, named in each of its steps; a node that keeps a version which
+ * came since beside it then has both. */
+static void test_a_save_says_what_it_saw(void)
+{
+	static char reply[FZN_REPLY_MAX];
+	QString id, seen;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_note(QStringLiteral("Memo")), "fixture: a note");
+	id = w.open_id();
+	CHECK(w.open_note(id), "fixture: opened");
+	seen = w.seen_version();
+	CHECK(node_ask(nullptr, ("get note " + id + " version").toLatin1().constData(), reply, sizeof(reply)) > 3
+	              && seen.size() == 32 && QString::fromLatin1(reply).trimmed() == QStringLiteral("ok ") + seen,
+	      "the version read was not the node's");
+	w.findChild<QLineEdit *>(QStringLiteral("note_title"))->setText(QStringLiteral("Memo, read"));
+	last_set[0] = '\0';
+	sets_unseen = 0;
+	{
+		const int writes = writes_asked;
+
+		CHECK(w.save() && writes_asked >= writes + 2 && sets_unseen == 0
+		              && strstr(last_set, (" seen " + seen + " ").toLatin1().constData()),
+		      "a save did not say the version it was over in each of its steps");
+	}
+}
+
 static void test_contested_and_elsewhere_are_said(void)
 {
 	static char listing[512], got[256];
@@ -2998,6 +3077,7 @@ static void test_the_writes_go_in_binary(void)
 	CHECK(w.save() && w.open_note(note) && w.title_text() == QStringLiteral("Rye bread")
 	              && w.labels_text() == QStringLiteral("baking, to do"),
 	      "a title and labels were not saved in binary");
+	CHECK(w.seen_version().size() == 32, "the version read was not taken from the binary note, for a save to say");
 	CHECK(w.pin(true) && w.cut() && w.ascend() && w.move_here()
 	              && w.listed_ids().contains(note),
 	      "a note was not pinned and moved to the top in binary");
@@ -3165,6 +3245,8 @@ int main(int argc, char **argv)
 	test_a_refusal_is_said_inline();
 	test_contested_and_elsewhere_are_said();
 	test_two_versions_are_said_and_kept();
+	test_a_version_alone_in_its_folder();
+	test_a_save_says_what_it_saw();
 	test_a_notes_history_is_read_and_restored();
 	test_a_checklists_history_shows_its_items();
 	test_history_is_grouped_by_day();

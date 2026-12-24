@@ -8803,8 +8803,8 @@ SABOTAGES = [
 	(
 		"notes-author-own-claim-first",
 		"notes/author.c",
-		"\tif (own)\n\t\treturn take(own, h);\n",
-		"",
+		"\tchosen = a->row ? nth : own ? own : first;\n",
+		"\tchosen = a->row ? nth : first;\n",
 		"an edit starts from whichever writer's claim the view meets first, and undoes this host's own last edit -- sec 426",
 	),
 	(
@@ -32054,7 +32054,7 @@ SABOTAGES = [
 	(
 		"notebook-save-unsaid",
 		"gui/notebook_view.cpp",
-		"\tm_status->setText(QStringLiteral(\"Saved.\"));\n\tm_status->setVisible(true);\n",
+		"\tm_status->setText(saved);\n\tm_status->setVisible(true);\n",
 		"",
 		"Save says nothing where the person looks; notebook_view_test",
 	),
@@ -33897,8 +33897,8 @@ SABOTAGES = [
 	(
 		"notebook-view-two-versions-unsaid",
 		"gui/notebook_view.cpp",
-		"\t\tif (e->contested && row >= 0)\n",
-		"\t\tif (0)\n",
+		"\t\telse if (e->contested && row >= 0)\n",
+		"\t\telse if (0)\n",
 		"a note changed on two devices at once is listed as in two folders; notebook_view_test -- sec 1987",
 	),
 	(
@@ -34411,6 +34411,69 @@ SABOTAGES = [
 		'\t\t    || (now > p->learnt && now - p->learnt > FZN_REACH_LIVE_S))\n',
 		'\t\t    || 0)\n',
 		'a ring is said at every way a host ever said hello from, gone or not; reach_test -- sec 2014',
+	),
+	(
+		'note-versions-named-across-folders',
+		'node/notes.c',
+		'\tif (f->contested)\n\t\tf->versions = versions_of(',
+		'\tif (0)\n\t\tf->versions = versions_of(',
+		'a listing\'s row says nothing of which of a note\'s versions it is, so one of two moved apart reads as a note of one; notes_test, live_note_versions a -- sec 2011',
+	),
+	(
+		'notebook-view-versions-by-folder',
+		'gui/notebook_view.cpp',
+		'\t\tconst int versions = e->versions > 0 ? e->versions : rows_of.value(key);\n',
+		'\t\tconst int versions = rows_of.value(key);\n',
+		'a version alone in its folder is taken for a note of one, editable, and a save ends the other unsaid; notebook_view_test -- sec 2011',
+	),
+	(
+		'rpc-versions-unread',
+		'local/rpc.c',
+		'\t\t\t\tn->versions = (int)versions;\n',
+		'\t\t\t\tn->versions = 0;\n',
+		'a listing\'s versions said by the verbs are dropped, and one alone in its folder is taken for a note of one; rpc_test, notebook_view_test -- sec 2011',
+	),
+	(
+		'notes-trash-names-no-version',
+		'node/notes.c',
+		'\t\t\t\tif (count > 1u) {\n',
+		'\t\t\t\tif (0) {\n',
+		'a trash or untrash of a note of two versions naming neither bins the first, the other written over; notes_test -- sec 2011',
+	),
+	(
+		'notes-binary-row-dropped',
+		'node/notes.c',
+		'\tif (row) {\n\t\tk = snprintf((char *)arg, room, " row %u"',
+		'\tif (0) {\n\t\tk = snprintf((char *)arg, room, " row %u"',
+		'a binary change naming a version is made to the version the node chose; notes_test -- sec 2011',
+	),
+	(
+		'notebook-view-trash-without-row',
+		'gui/notebook_view.cpp',
+		'\tif (note_set(m_open, FZN_RPC_NOTE_SET_TRASH, QByteArray(), &why, &which) != 1) {\n',
+		'\tif (note_set(m_open, FZN_RPC_NOTE_SET_TRASH, QByteArray(), &why) != 1) {\n',
+		'the window trashes one of two versions naming no row, which the node refuses; notebook_view_test -- sec 2011',
+	),
+	(
+		'notes-seen-ignored',
+		'notes/author.c',
+		'\t\t\tif (!seen_is_edited || (!is_edited && !a->row))\n',
+		'\t\t\tif (0)\n',
+		'a save over a version since changed elsewhere writes over the one that came while somebody typed; notes_store_test -- sec 2011',
+	),
+	(
+		'notes-seen-not-taken',
+		'node/notes.c',
+		'\tn->author.seen = seen_version;\n',
+		'\t(void)seen_version;\n',
+		'`set note ID seen HASH` is read and not acted on, so the version that came is written over; notes_test, live_note_versions c -- sec 2011',
+	),
+	(
+		'notebook-view-save-says-nothing-seen',
+		'gui/notebook_view.cpp',
+		'\t    && note_set(m_open, FZN_RPC_NOTE_SET_TITLE, title.toUtf8(), &why, &over) != 1) {\n',
+		'\t    && note_set(m_open, FZN_RPC_NOTE_SET_TITLE, title.toUtf8(), &why) != 1) {\n',
+		'the window\'s save says nothing of the version it was over; notebook_view_test -- sec 2011',
 	),
 ]
 

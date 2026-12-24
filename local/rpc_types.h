@@ -1125,6 +1125,10 @@ typedef struct fzn_rpc_note_open {
 	size_t labels_len;
 	uint8_t ref[FZN_RPC_NOTE_REF_MAX]; /* an attachment's file reference, else empty */
 	size_t ref_len;
+	/* WHAT NAMES THE VERSION READ (fuzznet sec 2011), for an edit to say
+	 * it saw it: `has_version` 0 where the node said none. */
+	uint8_t version[16];
+	int has_version;
 	char *text;
 	size_t text_len;
 	size_t text_room;
@@ -1445,6 +1449,12 @@ typedef struct fzn_rpc_notes_list_entry {
 	 * arrived, so it has no title or labels to list -- 1, where `flags`
 	 * keeps only the client's bits. sec 1194. */
 	int pending;
+	/* WHICH OF THE NOTE'S VERSIONS THIS ROW IS, from 0, and how many there
+	 * are wherever they stand (fuzznet sec 2011): `versions` 1 for a note
+	 * of one, 0 where the node said nothing of it. A folder lists only the
+	 * versions under it, so its rows of a note are not its count. */
+	int version;
+	int versions;
 } fzn_rpc_notes_list_entry_t;
 
 /* Matches FZN_RPC_NOTES_MAX; control_codec.c static-asserts they agree. */
