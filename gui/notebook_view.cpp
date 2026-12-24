@@ -60,6 +60,8 @@ extern "C" {
 #include <QTimeZone>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <QTextBlock>
+#include <QTextCursor>
 
 #include <stdlib.h>
 #include <string.h>
@@ -1602,7 +1604,23 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	        });
 	connect(m_restore_version, &QPushButton::clicked, this, [this]() { restore_version(); });
 	connect(m_keep_version, &QPushButton::clicked, this, [this]() { keep_version(); });
+	/* WHOM SHARE GIVES TO, chosen, kept by key across a refill (sec 2029). */
+	connect(m_share_to, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int at) {
+		if (m_share_filling || at < 0)
+			return;
+		m_share_pick = m_share_to->itemData(at).toString();
+		m_share_pick_name = m_share_to->itemText(at);
+	});
 	connect(m_share, &QPushButton::clicked, this, [this]() {
+		/* THE ONE CHOSEN NOT IN THE LIST JUST READ: nobody is chosen, and
+		 * Share says so rather than giving to whoever stands first. */
+		if (m_share_to->currentIndex() < 0) {
+			fail(m_share_pick_name.isEmpty()
+			             ? tr("Choose whom to share with.")
+			             : tr("Not shared: %1 was not in the list just read. Choose again.")
+			                       .arg(m_share_pick_name));
+			return;
+		}
 		share_with(m_share_to->currentText(), m_backfill->currentData().toInt());
 	});
 	connect(m_share_to, &QComboBox::currentTextChanged, this, [this](const QString &to) {
@@ -1621,13 +1639,47 @@ fzn_notebook_view::~fzn_notebook_view()
 	delete m_rpc;
 }
 
-void fzn_notebook_view::save_if_edited()
+bool fzn_notebook_view::edited() const
 {
 	if (m_drafting || m_open.isEmpty() || m_read_note != m_open || shared() || m_title->isReadOnly())
-		return;
-	if (m_title->text() != m_title_read || (!m_labels->isReadOnly() && m_labels->text() != m_labels_read)
-	    || (m_body->isEnabled() && !m_body->isReadOnly() && m_body->toPlainText() != m_body_read))
+		return false;
+	return m_title->text() != m_title_read || (!m_labels->isReadOnly() && m_labels->text() != m_labels_read)
+	       || (m_body->isEnabled() && !m_body->isReadOnly() && m_body->toPlainText() != m_body_read);
+}
+
+void fzn_notebook_view::save_if_edited()
+{
+	if (edited())
 		(void)save();
+}
+
+bool fzn_notebook_view::leave_edit()
+{
+	if (!edited())
+		return true;
+	/* SAVED, as a closed window saves it (sec 1760): the note's history
+	 * keeps what was there before. Refused, the edit stays open, said. */
+	if (save())
+		return true;
+	set_status(tr("%1 Your edit stays open, not yet saved.").arg(m_status->text()));
+	return false;
+}
+
+void fzn_notebook_view::keep_item_at(const QStringList &items, const QString &item, int line, int column)
+{
+	int best = -1;
+
+	if (items.isEmpty() || line < 0)
+		return;
+	for (int k = 0; k < items.size(); k++)
+		if (items[k].mid(4) == item && (best < 0 || qAbs(k - line) < qAbs(best - line)))
+			best = k;
+	if (best < 0)
+		best = qMin(line, (int)items.size() - 1);
+	QTextCursor at(m_body->document()->findBlockByNumber(best));
+
+	at.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, qMin(column, (int)items[best].size()));
+	m_body->setTextCursor(at);
 }
 
 void fzn_notebook_view::answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply,
@@ -2453,37 +2505,26 @@ void fzn_notebook_view::refresh_note()
 	m_viewing = -1;
 	m_restore_version->setEnabled(false);
 
-	if (!keep_title)
-		m_title->clear();
-	m_title_read.clear();
-	m_ref.clear();
-	if (!keep_labels)
-		m_labels->clear();
-	m_labels_read.clear();
-	if (!keep_body)
-		m_body->clear();
-	m_body_read.clear();
-	m_is_list = false;
-	m_is_mail = false;
-	m_ticks.clear();
-	m_flags = 0;
-	m_photo->hide();
+	/* THE NOTE AS READ, by one binary request or by the verbs -- read before
+	 * anything shown is cleared, so a read the node did not answer leaves
+	 * the note as it stands (sec 2029). */
+	QString get;
+	struct {
+		int type = 0;
+		unsigned flags = 0;
+		bool pending = false, reachable = true, contested = false, body_known = false;
+		bool items_known = false;
+		QString title, labels, ref, body, body_why;
+		QByteArray photo, version;
+		QStringList items;
+		QList<bool> ticks;
+	} r;
+	bool read = false, unanswered = false;
+
 	if (have) {
-		QString get = shared()          ? QStringLiteral("get shared %1 %2").arg(m_tree, m_open)
-		              : m_open_row >= 0 ? QStringLiteral("get note %1 row %2").arg(m_open).arg(m_open_row)
-		                                : QStringLiteral("get note %1").arg(m_open);
-		/* THE NOTE AS READ, by one binary request or by the verbs. */
-		struct {
-			int type = 0;
-			unsigned flags = 0;
-			bool pending = false, reachable = true, contested = false, body_known = false;
-			bool items_known = false;
-			QString title, labels, ref, body, body_why;
-			QByteArray photo, version;
-			QStringList items;
-			QList<bool> ticks;
-		} r;
-		bool read = false;
+		get = shared()          ? QStringLiteral("get shared %1 %2").arg(m_tree, m_open)
+		      : m_open_row >= 0 ? QStringLiteral("get note %1 row %2").arg(m_open).arg(m_open_row)
+		                        : QStringLiteral("get note %1").arg(m_open);
 		/* ONE REQUEST, sec 1201: the fields, meta, an attachment's reference
 		 * and the text, where they were three or four asks and a file
 		 * written and read back every refresh. A node reading no binary is
@@ -2600,6 +2641,43 @@ void fzn_notebook_view::refresh_note()
 				}
 			}
 		}
+		/* UNANSWERED, not refused: the node said nothing of the note. */
+		unanswered = !read && (rc == FZN_RPC_ERR_UNKNOWN_MSG_TYPE ? !m_answered : !m_rpc->c.answered);
+	}
+
+	/* ONE UNANSWERED READ CLOSED THE NOTE, sec 2029, and the words typed
+	 * in it went with it -- a poll at a moment the node was slow. The note
+	 * read before stays, as it was shown, an edit of it kept; said. A note
+	 * asked for afresh is not shown yet, and is not opened. */
+	if (have && unanswered && m_read_note == m_open) {
+		set_status(tr("This note could not be read just now: the node did not answer. It is "
+		              "shown as last read, and what you typed is kept."));
+		return;
+	}
+	/* A CHECKLIST SHOWN, sec 2029: rewritten at each poll, its cursor went
+	 * to the first line, so Tick and Remove hit the first item. Its text
+	 * stays until it is read to differ, and the cursor stays on its item. */
+	const bool list_shown = have && m_read_note == m_open && m_is_list;
+	const QTextCursor list_at = m_body->textCursor();
+	const int at_line = list_at.blockNumber(), at_column = list_at.positionInBlock();
+	const QString at_item = list_at.block().text().mid(4);
+
+	if (!keep_title)
+		m_title->clear();
+	m_title_read.clear();
+	m_ref.clear();
+	if (!keep_labels)
+		m_labels->clear();
+	m_labels_read.clear();
+	if (!keep_body && !list_shown)
+		m_body->clear();
+	m_body_read.clear();
+	m_is_list = false;
+	m_is_mail = false;
+	m_ticks.clear();
+	m_flags = 0;
+	m_photo->hide();
+	if (have) {
 		if (read) {
 			const int type = r.type;
 			QImage photo;
@@ -2621,6 +2699,8 @@ void fzn_notebook_view::refresh_note()
 				m_title->setText(m_title_read);
 			m_open_type = type;
 			m_is_list = type == FZN_NOTE_TYPE_LIST;
+			if (list_shown && !m_is_list)
+				m_body->clear();
 			m_is_mail = type == FZN_NOTE_TYPE_MAIL;
 			m_item_type = type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK
 			                      ? type
@@ -2671,9 +2751,15 @@ void fzn_notebook_view::refresh_note()
 			} else if (m_is_list) {
 				if (r.items_known)
 					m_ticks = r.ticks;
-				m_body->setPlainText((r.items_known ? r.items : items_of(get, &m_ticks))
-				                             .join(QLatin1Char('\n')));
-				m_body_read = m_body->toPlainText();
+				const QStringList items = r.items_known ? r.items : items_of(get, &m_ticks);
+				const QString text = items.join(QLatin1Char('\n'));
+
+				if (m_body->toPlainText() != text) {
+					m_body->setPlainText(text);
+					if (list_shown)
+						keep_item_at(items, at_item, at_line, at_column);
+				}
+				m_body_read = text;
 			} else if (type != FZN_NOTE_TYPE_FOLDER) {
 				if (r.body_known) {
 					m_body_read = r.body;
@@ -2685,6 +2771,11 @@ void fzn_notebook_view::refresh_note()
 			}
 			m_body->setEnabled(type != FZN_NOTE_TYPE_FOLDER && type != FZN_NOTE_TYPE_ATTACHMENT);
 		} else {
+			/* GONE, or refused: the node answered and gave no note. */
+			if (unanswered)
+				set_status(tr("The note could not be read just now: the node did not answer."));
+			if (list_shown)
+				m_body->clear();
 			m_open.clear();
 			have = false;
 		}
@@ -3000,14 +3091,13 @@ bool fzn_notebook_view::restore_version()
 
 void fzn_notebook_view::refresh_shares()
 {
-	QString detail;
 	QStringList with;
-	QString keep = m_share_to->currentText();
 	int i;
 
 	m_shared_with->clear();
 	if (shared())
 		return;
+	m_share_filling = true;
 	m_share_to->clear();
 	/* THROUGH THE TYPED CLIENT, sec 1198: in binary on a host's socket, and
 	 * every contact and group -- `list contact` and `list group` asked
@@ -3022,7 +3112,12 @@ void fzn_notebook_view::refresh_shares()
 			for (size_t k = 0; k < peers.count; k++)
 				if (peers.entries[k].state == FZN_RPC_CONTACT_ACTIVE)
 					m_share_to->addItem(
-					        QString::fromUtf8(peers.entries[k].name, (int)peers.entries[k].name_len));
+					        QString::fromUtf8(peers.entries[k].name, (int)peers.entries[k].name_len),
+					        QStringLiteral("contact ")
+					                + QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(
+					                                                         peers.entries[k].host_pubkey),
+					                                                 32)
+					                                              .toHex()));
 		fzn_rpc_peer_list_release(&peers);
 	}
 	/* A group is shared with as `@NAME`, which reaches whoever is in it
@@ -3034,12 +3129,27 @@ void fzn_notebook_view::refresh_shares()
 		if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
 			for (size_t k = 0; k < groups.count; k++)
 				m_share_to->addItem(QLatin1Char('@')
-				                    + QString::fromUtf8(groups.entries[k].name, (int)groups.entries[k].name_len));
+				                            + QString::fromUtf8(groups.entries[k].name,
+				                                                (int)groups.entries[k].name_len),
+				                    QStringLiteral("group ")
+				                            + QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(
+				                                                                     groups.entries[k].chat_id),
+				                                                             32)
+				                                                          .toHex()));
 		fzn_rpc_group_list_release(&groups);
 	}
-	i = m_share_to->findText(keep);
-	if (i >= 0)
+	/* THE ONE CHOSEN, by key, sec 2029: by its name a read that missed it
+	 * left the first one listed chosen, and Share gave the note to them.
+	 * Missing, nobody is chosen; the first listed stands only where
+	 * nobody was chosen yet, and is then the one chosen. */
+	i = m_share_pick.isEmpty() ? -1 : m_share_to->findData(m_share_pick);
+	if (i >= 0 || !m_share_pick.isEmpty())
 		m_share_to->setCurrentIndex(i);
+	if (m_share_pick.isEmpty() && m_share_to->currentIndex() >= 0) {
+		m_share_pick = m_share_to->currentData().toString();
+		m_share_pick_name = m_share_to->currentText();
+	}
+	m_share_filling = false;
 	if (m_open.isEmpty())
 		return;
 	/* WHERE THE OPEN NOTE GOES, through the typed client (sec 1200): in
@@ -3050,19 +3160,30 @@ void fzn_notebook_view::refresh_shares()
 		static fzn_rpc_notes_shares_resp_t shares;
 		const QByteArray open = QByteArray::fromHex(m_open.toLatin1());
 
-		if (open.size() == 32 && fzn_rpc_notes_shares_outgoing(&m_rpc->c, &shares) == FZN_RPC_OK)
-			for (size_t k = 0; k < shares.count; k++) {
-				const fzn_rpc_notes_shares_entry_t *e = &shares.entries[k];
+		if (open.size() != 32)
+			return;
+		/* UNREAD IS NOT UNSHARED, sec 2029: "Not shared." said of a
+		 * note whose shares the node did not give. */
+		if (fzn_rpc_notes_shares_outgoing(&m_rpc->c, &shares) != FZN_RPC_OK) {
+			QString why = refused_words(m_rpc);
 
-				if (memcmp(e->subtree, open.constData(), 32) != 0)
-					continue;
-				QString to = QString::fromUtf8(e->peer, (int)e->peer_len);
-				if (e->to_group)
-					to = QLatin1Char('@') + to
-					     + (e->backfill ? QStringLiteral(" (later members get earlier notes)")
-					                    : QStringLiteral(" (later members get new notes only)"));
-				with << to;
-			}
+			if (why.endsWith(QLatin1Char('.')))
+				why.chop(1);
+			m_shared_with->setText(tr("Who this note is shared with could not be read: %1.").arg(why));
+			return;
+		}
+		for (size_t k = 0; k < shares.count; k++) {
+			const fzn_rpc_notes_shares_entry_t *e = &shares.entries[k];
+
+			if (memcmp(e->subtree, open.constData(), 32) != 0)
+				continue;
+			QString to = QString::fromUtf8(e->peer, (int)e->peer_len);
+			if (e->to_group)
+				to = QLatin1Char('@') + to
+				     + (e->backfill ? QStringLiteral(" (later members get earlier notes)")
+				                    : QStringLiteral(" (later members get new notes only)"));
+			with << to;
+		}
 	}
 	m_shared_with->setText(with.isEmpty() ? QStringLiteral("Not shared.")
 	                                      : QStringLiteral("Shared with %1.")
@@ -3168,6 +3289,10 @@ QListWidgetItem *fzn_notebook_view::row_of(const QString &id) const
 bool fzn_notebook_view::open_note(const QString &id)
 {
 	QStringList path, titles;
+	/* NOT OVER AN EDIT, sec 2029, before the list goes to another folder --
+	 * and before its row is found, a save listing the folder afresh. */
+	if (id != m_open && !leave_edit())
+		return false;
 	QListWidgetItem *here = id.isEmpty() ? nullptr : row_of(id);
 
 	/* OPENED FROM ELSEWHERE -- the agenda, the tasks, the address book,
@@ -3228,6 +3353,18 @@ bool fzn_notebook_view::keep_version()
 
 bool fzn_notebook_view::open_here(const QString &id, int row)
 {
+	/* NOT OVER AN EDIT, sec 2029: another note opened -- an attachment just
+	 * made, a row chosen -- threw away what was typed in this one. Saved
+	 * first; refused, this one stays, its row chosen again. */
+	if ((id != m_open || row != m_open_row) && !leave_edit()) {
+		QListWidgetItem *here = row_of(m_open);
+
+		m_updating = true;
+		if (here)
+			m_list->setCurrentItem(here);
+		m_updating = false;
+		return false;
+	}
 	/* OPENED IS READ AFRESH, the same note too: asked for by name, unlike a
 	 * refresh, which keeps an unsaved edit (sec 1003). */
 	m_read_note.clear();

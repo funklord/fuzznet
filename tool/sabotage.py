@@ -35027,8 +35027,63 @@ SABOTAGES = [
 		'\t\tmemset(told->password, 0, sizeof told->password);\n',
 		'a password made for a visitor is wiped when the node did not answer for it; visitors_view_test -- sec 2028',
 	),
+	(
+		'notebook-share-chooses-first-listed',
+		'gui/notebook_view.cpp',
+		'\tif (i >= 0 || !m_share_pick.isEmpty())\n',
+		'\tif (i >= 0)\n',
+		'the one chosen to share with missing from a read, the chooser stands on the first listed and Share gives the note to them; notebook_view_test -- sec 2029',
+	),
+	(
+		'notebook-unread-shares-said-none',
+		'gui/notebook_view.cpp',
+		'\t\tif (fzn_rpc_notes_shares_outgoing(&m_rpc->c, &shares) != FZN_RPC_OK) {\n',
+		'\t\tif (fzn_rpc_notes_shares_outgoing(&m_rpc->c, &shares) != FZN_RPC_OK && 0) {\n',
+		'shares the node did not give are said as none, or as the last read; notebook_view_test -- sec 2029',
+	),
+	(
+		'notebook-list-rewritten-each-poll',
+		'gui/notebook_view.cpp',
+		'\t\t\t\tif (m_body->toPlainText() != text) {\n',
+		'\t\t\t\tif (1) {\n',
+		'a poll rewrites a checklist that did not change; notebook_view_test -- sec 2029',
+	),
+	(
+		'notebook-list-cursor-to-first-line',
+		'gui/notebook_view.cpp',
+		'\t\t\t\t\t\tkeep_item_at(items, at_item, at_line, at_column);\n',
+		'\t\t\t\t\t\t(void)at_column;\n',
+		'a checklist rewritten puts the cursor on its first line, so Tick and Remove hit the first item; notebook_view_test -- sec 2029',
+	),
+	(
+		'notebook-unanswered-read-closes-note',
+		'gui/notebook_view.cpp',
+		'\tif (have && unanswered && m_read_note == m_open) {\n',
+		'\tif (0) {\n',
+		'one unanswered read closes the note being edited, and the words typed go with it; notebook_view_test -- sec 2029',
+	),
+	(
+		'notebook-open-over-edit-unsaved',
+		'gui/notebook_view.cpp',
+		'\tif (!edited())\n\t\treturn true;\n\t/* SAVED, as a closed window saves it',
+		'\treturn true;\n\t/* SAVED, as a closed window saves it',
+		'another note opened over an edit -- an attachment just made, a row chosen -- throws away what was typed; notebook_view_test -- sec 2029',
+	),
+	(
+		'conversations-unread-choice-said-off',
+		'gui/conversations_view.cpp',
+		'\t                                           : QObject::tr("As everywhere (not read)"))\n',
+		'\t                                           : QObject::tr("As everywhere (off)"))\n',
+		'a read-marks or typing setting that could not be read is said as off; conversations_view_test -- sec 2029',
+	),
+	(
+		'conversations-choice-written-over-unread',
+		'gui/conversations_view.cpp',
+		'\t\tif (!choice_read(rpc, c, key, &why)) {\n',
+		'\t\tif (0) {\n',
+		'a conversation\'s choice is written over a setting nobody could read; conversations_view_test -- sec 2029',
+	),
 ]
-
 
 
 

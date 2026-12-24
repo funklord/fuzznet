@@ -444,6 +444,14 @@ private:
 	 * was there before. */
 	class fzn_draft_keeper *m_drafts = nullptr;
 	void save_if_edited();
+	/* WHETHER THE OPEN NOTE HOLDS WHAT A SAVE WOULD WRITE (sec 2029). */
+	bool edited() const;
+	/* ANOTHER NOTE ABOUT TO BE OPENED OVER AN EDIT, sec 2029: the edit saved
+	 * first; false, saying why, when it would not save. */
+	bool leave_edit();
+	/* THE CURSOR BACK ON ITS ITEM in a checklist rewritten (sec 2029): the
+	 * line holding `item`, the nearest to `line`, else `line` itself. */
+	void keep_item_at(const QStringList &items, const QString &item, int line, int column);
 	/* The title typed for it, or `otherwise`; made, it is no draft's. */
 	QString draft_title_or(const QString &otherwise);
 	/* WHAT THE LISTS WERE LAST READ AT, sec 1006: `get notes`' stamp and the
@@ -483,6 +491,11 @@ private:
 	QPushButton *m_cut_button;
 	QPushButton *m_move_here;
 	QComboBox *m_share_to;
+	/* WHOM SHARE GIVES TO, by key (sec 2029): `contact HEX` or `group HEX`,
+	 * and the name it showed. A refill missing it chooses nobody, so Share
+	 * says so rather than giving the note to the first one listed. */
+	QString m_share_pick, m_share_pick_name;
+	bool m_share_filling = false;
 	QComboBox *m_backfill;
 	QPushButton *m_share;
 	QPushButton *m_unshare;

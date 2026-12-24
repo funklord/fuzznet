@@ -1403,19 +1403,46 @@ static void choice_menu(fzn_gui_rpc *rpc, const conversation_choice &c, const QB
 	const QByteArray k = choice_key(c, key);
 	const QString what = QObject::tr(c.what) + QStringLiteral(": ");
 	const QString mark = QStringLiteral(" *");
-	bool everywhere = false;
-	int chosen = -1; /* -1 follows */
+	bool everywhere = false, everywhere_read = false;
+	int chosen = -1; /* -1 follows, -2 not read */
 
 	memset(&own, 0, sizeof own);
 	memset(&all, 0, sizeof all);
-	if (fzn_rpc_config_get(&rpc->c, c.every, strlen(c.every), &all) == FZN_RPC_OK)
+	/* A READ THAT FAILED IS SAID UNREAD, sec 2029: it read as "off", and as
+	 * this conversation following that, which nobody had chosen. */
+	if (fzn_rpc_config_get(&rpc->c, c.every, strlen(c.every), &all) == FZN_RPC_OK) {
+		everywhere_read = true;
 		everywhere = all.value_len == 2 && !memcmp(all.value, "on", 2);
-	if (fzn_rpc_config_get(&rpc->c, k.constData(), (size_t)k.size(), &own) == FZN_RPC_OK && own.set_at)
+	}
+	if (fzn_rpc_config_get(&rpc->c, k.constData(), (size_t)k.size(), &own) != FZN_RPC_OK)
+		chosen = -2;
+	else if (own.set_at)
 		chosen = own.value_len == 2 && !memcmp(own.value, "on", 2) ? 1 : 0;
-	*out << what + QObject::tr("As everywhere (%1)").arg(everywhere ? QObject::tr("on") : QObject::tr("off"))
-	                + (chosen < 0 ? mark : QString())
+	*out << what
+	                        + (everywhere_read ? QObject::tr("As everywhere (%1)")
+	                                                     .arg(everywhere ? QObject::tr("on") : QObject::tr("off"))
+	                                           : QObject::tr("As everywhere (not read)"))
+	                        + (chosen == -1 ? mark : QString())
 	     << what + QObject::tr(c.tell) + (chosen == 1 ? mark : QString())
 	     << what + QObject::tr(c.dont) + (chosen == 0 ? mark : QString());
+}
+
+/* WHAT A CONVERSATION'S CHOICE STANDS AT, read again before it is written
+ * (sec 2029): 1 read, 0 not -- `*why` then the words. */
+static int choice_read(fzn_gui_rpc *rpc, const conversation_choice &c, const QByteArray &key, QString *why)
+{
+	fzn_rpc_config_get_resp_t own, all;
+	const QByteArray k = choice_key(c, key);
+
+	memset(&own, 0, sizeof own);
+	memset(&all, 0, sizeof all);
+	if (fzn_rpc_config_get(&rpc->c, c.every, strlen(c.every), &all) == FZN_RPC_OK
+	    && fzn_rpc_config_get(&rpc->c, k.constData(), (size_t)k.size(), &own) == FZN_RPC_OK)
+		return 1;
+	*why = failed_words(rpc);
+	if (why->endsWith(QLatin1Char('.')))
+		why->chop(1);
+	return 0;
 }
 
 /* 1 done, 0 failed, -1 not this choice's. */
@@ -1435,6 +1462,18 @@ static int choice_act(fzn_gui_rpc *rpc, const conversation_choice &c, const QByt
 		a.chop(2);
 	a = a.mid(what.size());
 	const bool follow = a.startsWith(QObject::tr("As everywhere")), on = a == QObject::tr(c.tell);
+	/* NOT WRITTEN OVER A VALUE UNREAD, sec 2029: a menu offered over a
+	 * read that failed, chosen, wrote a choice whose standing nobody saw.
+	 * Read again first; still unread, nothing is written, said. */
+	if (follow || on || a == QObject::tr(c.dont)) {
+		QString why;
+
+		if (!choice_read(rpc, c, key, &why)) {
+			*said = QObject::tr("%1 for %2 was not changed: it could not be read (%3).")
+			                .arg(QObject::tr(c.what), name, why);
+			return 0;
+		}
+	}
 	if (follow)
 		rc = fzn_rpc_config_clear(&rpc->c, k.constData(), (size_t)k.size());
 	else if (on || a == QObject::tr(c.dont))

@@ -99557,3 +99557,60 @@ a silent node not counted and taken out, one shown not counted until written dow
 retargeted at the lines that replaced theirs (`conversations-view-location-untold`,
 `gui-rpc-refusal-before-asking-as-silence`, `bar-second-stops-sound`, `call-bar-carries-nothing`),
 caught by hand again.
+
+## 2029. What a poll meets: the one chosen to share with, a checklist's cursor, an unanswered read, an edit opened over, 2026-12-24 {#poll-meets-w2}
+
+Status:  settled 2026-12-24
+Decides: poll-meets-w2
+
+From fuzzypickles' list read at b2a90b8b, items 5, 7, 16 and part of 2, in
+`gui/notebook_view.cpp`, and the read marks and typing of `gui/conversations_view.cpp`. Each
+was reproduced by a test that failed at 872ac59f before it was fixed.
+
+- **Whom Share gives to (5).** `refresh_shares` refills the chooser from two reads, the
+  contacts and the groups, at each poll, and kept the one chosen by its name: a read missing
+  it -- a group read unanswered -- left the chooser on the first contact, and Share gave the
+  note to them. Each row now carries its key (`contact HEX`, the contact's host key, or
+  `group HEX`, the group's id), the one chosen is kept by it (`m_share_pick`), and a refill
+  missing it chooses nobody; Share then says "Not shared: @family was not in the list just
+  read. Choose again." Read again, it is chosen again. The first listed stands only where
+  nobody was chosen yet, and is then the one chosen. Share still names the contact by name,
+  the node's `add share` taking no key; a name two contacts share is refused there (sec 893).
+- **Unread is not unshared (2, its notebook half).** A read of the shares that failed said
+  "Not shared."; now "Who this note is shared with could not be read: WHY."
+- **A checklist's cursor (7).** Each poll cleared the body and set the items again, so the
+  cursor went to the first line, and Tick and Remove -- which act on the cursor's line -- hit
+  the first item. A checklist shown is now left as it is when its text reads the same, and
+  when it changed the cursor goes back to its item (`keep_item_at`: the line with that item's
+  text nearest where it was, else the same line, at most the last), so a tick or a removal
+  elsewhere does not move it to another item.
+- **An unanswered read (16).** `refresh_note` cleared the fields, then read; a read the node
+  did not answer closed the note, and the words typed in it went too. The read now comes
+  first: unanswered (the client's `answered` unset, or the verbs' ask with no reply) for the
+  note already shown, nothing is cleared and the status says "This note could not be read
+  just now: the node did not answer. It is shown as last read, and what you typed is kept."
+  A note asked for afresh, not yet shown, is not opened, said; a note the node answered as
+  gone closes as before.
+- **An edit opened over (16).** Another note opened -- the attachment `attach_file` opens once
+  it is made, a row chosen, a note opened from another view -- threw away an unsaved edit of
+  the note open. `open_note` and `open_here` now save it first (`leave_edit`), as a closed
+  window does (sec 1760), its history keeping what was there; a save refused leaves the edit
+  open, its row chosen again, with the refusal said.
+- **Read marks and typing unread (conversations_view).** A setting whose read failed was
+  offered as "As everywhere (off)", following marked; now "As everywhere (not read)" with no
+  mark, and a choice from the menu reads both settings again before it writes -- still
+  unread, nothing is written: "Read marks for bob was not changed: it could not be read
+  (WHY)."
+
+Not done: the lesser findings in `notebook_view` the request named by an old number, 3013,
+were found under it in neither tree's notes, and are not done here.
+
+**Tested:** `notebook_view_test` (a group chosen and unread at a poll, Share refused saying
+so and the group chosen again once read; shares unread said so; a checklist of three not
+rewritten by a poll, ticked at the cursor's item, the cursor following its item when the
+first is removed elsewhere, Remove at it; a quiet poll keeping the note and the words, saved
+after; an attachment and another note opened over an edit each saving it);
+`conversations_view_test` (both settings unread offered as not read, neither choice
+written, said; read again, as before). Eight sabotage entries (`notebook-share-*`,
+`notebook-unread-shares-*`, `notebook-list-*`, `notebook-unanswered-*`, `notebook-open-*`,
+`conversations-unread-*`, `conversations-choice-*`), each caught by hand.

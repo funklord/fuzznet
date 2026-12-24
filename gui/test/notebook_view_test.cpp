@@ -52,6 +52,7 @@ extern "C" {
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QTextBlock>
 #include <QTextCursor>
 
 #include <stdio.h>
@@ -256,6 +257,7 @@ static fzn_persist_ops_t OPS = { mem_load, mem_save, mem_list, mem_remove, NULL,
 
 static fzn_node_notes_t notes;
 static int quiet;            /* the node does not answer */
+static const char *silent_prefix; /* nor to a line beginning so, or NULL (sec 2029) */
 static const char *received; /* the `list received` reply, or NULL for none */
 static const char *imported;  /* an `add import` reply in place of the node's, or NULL */
 /* And for the page from 256, sec 991, or NULL. */
@@ -454,6 +456,10 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 		list_asks++;
 	if (quiet)
 		return 0;
+	/* ONE READ UNANSWERED, the rest answered (sec 2029): what a poll meets
+	 * when a node is slow to one ask. */
+	if (silent_prefix && !strncmp(line, silent_prefix, strlen(silent_prefix)))
+		return 0;
 	if (imported_next && !strncmp(line, "add import ", 11u) && strstr(line, " 256 /")) {
 		if (importing_view)
 			said_between = static_cast<fzn_notebook_view *>(importing_view)->status();
@@ -518,6 +524,7 @@ static void setup(void)
 	notes.open = blob_stub_open;
 	notes.chain = chain_stub_chain;
 	quiet = 0;
+	silent_prefix = NULL;
 	received = NULL;
 }
 
@@ -3190,6 +3197,200 @@ static void test_history_is_grouped_by_day(void)
 	}
 }
 
+/* ---- what a poll meets, sec 2029 ------------------------------------------ */
+
+static QPushButton *button_saying(QWidget &w, const QString &text)
+{
+	for (QPushButton *b : w.findChildren<QPushButton *>())
+		if (b->text() == text)
+			return b;
+	return nullptr;
+}
+
+/* WHOM SHARE GIVES TO IS THE ONE CHOSEN, by key: a poll whose read of the
+ * groups went unanswered refilled the chooser with the contacts alone, the
+ * group chosen was not among them, and the chooser stood on the first
+ * contact -- Share gave the note to carol. Refused, saying so. */
+static void test_share_gives_to_the_one_chosen(void)
+{
+	uint8_t carol[FZN_PUBKEY_LEN];
+	static fzn_group_t family;
+
+	setup();
+	memset(carol, 0xc4, sizeof(carol));
+	CHECK(fzn_contact_add(&OPS, carol, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && group_make(&OPS, "family", 0x6fu, &family),
+	      "fixture: the contact carol and the group family");
+	fzn_notebook_view w(node_ask, nullptr);
+	QComboBox *chooser = nullptr;
+	QPushButton *share = button_saying(w, QStringLiteral("Share"));
+
+	for (QComboBox *c : w.findChildren<QComboBox *>())
+		if (c->accessibleName() == QStringLiteral("Share with"))
+			chooser = c;
+	CHECK(chooser && share, "fixture: the share chooser and its button");
+	if (!chooser || !share)
+		return;
+	CHECK(w.new_folder(QStringLiteral("trip")) && w.open_note(w.listed_ids().value(0)),
+	      "fixture: a folder open");
+	chooser->setCurrentIndex(chooser->findText(QStringLiteral("@family")));
+	CHECK(chooser->currentText() == QStringLiteral("@family"), "fixture: the group chosen");
+	silent_prefix = "list group";
+	w.refresh();
+	share->click();
+	silent_prefix = NULL;
+	CHECK(w.shared_with() == QStringLiteral("Not shared."),
+	      "Share gave the note to another than the one chosen, the chosen one missing from a read");
+	CHECK(w.status().contains(QStringLiteral("@family")),
+	      "Share with the one chosen missing did not say why nothing was shared");
+	/* AND BACK IN THE LIST, the one chosen is chosen again. */
+	w.refresh();
+	CHECK(chooser->currentText() == QStringLiteral("@family"),
+	      "the one chosen was not chosen again once it was read again");
+	share->click();
+	CHECK(w.shared_with().startsWith(QStringLiteral("Shared with @family")),
+	      "once read again, Share did not give to the one chosen");
+}
+
+/* WHERE THE SHARES COULD NOT BE READ, sec 2029: "Not shared." said a
+ * shared note was not. */
+static void test_unread_shares_are_not_said_unshared(void)
+{
+	uint8_t carol[FZN_PUBKEY_LEN];
+
+	setup();
+	memset(carol, 0xc4, sizeof(carol));
+	CHECK(fzn_contact_add(&OPS, carol, "carol", 5u, 1u) == FZN_CONTACT_OK, "fixture: the contact carol");
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_folder(QStringLiteral("trip")) && w.open_note(w.listed_ids().value(0))
+	              && w.share_with(QStringLiteral("carol")),
+	      "fixture: a folder shared with carol");
+	silent_prefix = "list share";
+	w.refresh();
+	silent_prefix = NULL;
+	CHECK(w.shared_with() != QStringLiteral("Not shared.")
+	              && w.shared_with().contains(QStringLiteral("could not be read")),
+	      "shares that could not be read were said as none");
+	w.refresh();
+	CHECK(w.shared_with() == QStringLiteral("Shared with carol."), "and read again, they are said");
+}
+
+/* A POLL KEEPS THE ITEM AT THE CURSOR, sec 2029: the checklist rewritten
+ * at each poll put the cursor on the first line, so Tick and Remove hit
+ * the first item whatever was chosen. Unchanged, it is not rewritten;
+ * changed, the cursor stays on its item. */
+static void test_a_poll_keeps_the_item_at_the_cursor(void)
+{
+	char reply[4096];
+	QString id;
+	int rewrites = 0;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	auto *body = w.findChild<QPlainTextEdit *>();
+	QPushButton *tick = button_saying(w, QStringLiteral("Tick / untick"));
+	QPushButton *remove = button_saying(w, QStringLiteral("Remove item"));
+	auto put_cursor_on = [body](int line) {
+		QTextCursor at(body->document()->findBlockByNumber(line));
+
+		at.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 2);
+		body->setTextCursor(at);
+	};
+
+	CHECK(body && tick && remove, "fixture: the text, Tick and Remove");
+	if (!body || !tick || !remove)
+		return;
+	CHECK(w.new_list(QStringLiteral("shopping")) && w.add_item(QStringLiteral("milk"))
+	              && w.add_item(QStringLiteral("eggs")) && w.add_item(QStringLiteral("bread")),
+	      "fixture: a checklist of three");
+	id = w.open_id();
+	put_cursor_on(2);
+	QObject::connect(body, &QPlainTextEdit::textChanged, [&rewrites]() { rewrites++; });
+	w.refresh();
+	CHECK(rewrites == 0, "a poll rewrote a checklist that had not changed");
+	CHECK(body->textCursor().blockNumber() == 2, "a poll moved the cursor off its item");
+	tick->click();
+	CHECK(w.body_text() == QStringLiteral("[ ] milk\n[ ] eggs\n[x] bread"),
+	      "Tick after a poll did not tick the item at the cursor");
+	CHECK(body->textCursor().blockNumber() == 2, "the tick moved the cursor off its item");
+	/* CHANGED ELSEWHERE, the first removed: the cursor follows its item up. */
+	node_ask(nullptr, ("remove item " + id + " 0").toUtf8().constData(), reply, sizeof(reply));
+	w.refresh();
+	CHECK(w.body_text() == QStringLiteral("[ ] eggs\n[x] bread") && body->textCursor().blockNumber() == 1,
+	      "changed elsewhere, the cursor did not stay on its item");
+	remove->click();
+	CHECK(w.body_text() == QStringLiteral("[ ] eggs"), "Remove after a poll did not remove the item at the cursor");
+}
+
+/* AN UNANSWERED READ DOES NOT CLOSE THE NOTE, sec 2029: one poll the node
+ * did not answer closed the note being edited, and the words typed went
+ * with it. */
+static void test_an_unanswered_read_keeps_the_note_and_the_words(void)
+{
+	QString id;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	auto *body = w.findChild<QPlainTextEdit *>();
+
+	CHECK(body, "fixture: the text");
+	if (!body)
+		return;
+	CHECK(w.new_note(QStringLiteral("Letter")), "fixture: a note");
+	id = w.open_id();
+	body->setPlainText(QStringLiteral("Dear Ada,"));
+	quiet = 1;
+	w.refresh();
+	quiet = 0;
+	CHECK(w.open_id() == id, "an unanswered read closed the note being edited");
+	CHECK(w.body_text() == QStringLiteral("Dear Ada,") && w.title_text() == QStringLiteral("Letter"),
+	      "an unanswered read lost the words typed");
+	CHECK(w.status().contains(QStringLiteral("could not be read")), "an unanswered read was not said");
+	w.refresh();
+	CHECK(w.open_id() == id && w.body_text() == QStringLiteral("Dear Ada,"),
+	      "answered again, the edit was not kept");
+	CHECK(w.save() && w.open_note(id) && w.body_text() == QStringLiteral("Dear Ada,"),
+	      "the edit kept through an unanswered read did not save");
+}
+
+/* ANOTHER NOTE OPENED OVER AN EDIT SAVES IT FIRST, sec 2029: an
+ * attachment opened over the note being edited, and what was typed was
+ * gone. */
+static void test_another_note_opened_over_an_edit_saves_it(void)
+{
+	static const char REF[] = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+	                          "0102030405060708090a0b0c0d0e0f100102030405060708090a0b0c0d0e0f10"
+	                          "0000000000012345";
+	static char put_reply[200];
+	QString letter, other;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	auto *body = w.findChild<QPlainTextEdit *>();
+
+	CHECK(body, "fixture: the text");
+	if (!body)
+		return;
+	CHECK(w.new_note(QStringLiteral("Other")), "fixture: a note");
+	other = w.open_id();
+	CHECK(w.new_note(QStringLiteral("Letter")), "fixture: a second note");
+	letter = w.open_id();
+	body->setPlainText(QStringLiteral("Dear Ada,"));
+	snprintf(put_reply, sizeof(put_reply), "ok %s private", REF);
+	canned_line = "put file /tmp/film.mkv";
+	canned_reply = put_reply;
+	CHECK(settled(w, w.attach_file(QStringLiteral("/tmp/film.mkv"))) && w.title_text() == QStringLiteral("film.mkv"),
+	      "fixture: a file attached and opened");
+	canned_line = canned_reply = NULL;
+	put_done[0] = '\0';
+	CHECK(w.open_note(letter) && w.body_text() == QStringLiteral("Dear Ada,"),
+	      "an attachment opened over an edit lost what was typed");
+	body->setPlainText(QStringLiteral("Dear Ada, again"));
+	CHECK(w.open_note(other) && w.open_note(letter) && w.body_text() == QStringLiteral("Dear Ada, again"),
+	      "another note opened over an edit lost what was typed");
+}
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -3251,6 +3452,11 @@ int main(int argc, char **argv)
 	test_a_checklists_history_shows_its_items();
 	test_history_is_grouped_by_day();
 	test_every_chooser_is_the_hooked_kind();
+	test_share_gives_to_the_one_chosen();
+	test_unread_shares_are_not_said_unshared();
+	test_a_poll_keeps_the_item_at_the_cursor();
+	test_an_unanswered_read_keeps_the_note_and_the_words();
+	test_another_note_opened_over_an_edit_saves_it();
 	if (failures) {
 		fprintf(stderr, "notebook_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

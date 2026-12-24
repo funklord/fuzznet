@@ -58,6 +58,9 @@ static int silent, members_mode, called;
 static int dan_wrote, grants_unread, family_gone;
 static char read_choice[8]; /* bob's own read-marks choice, "" none (sec 1274) */
 static char typing_choice[8]; /* bob's own typing choice, "" none (sec 1813) */
+/* THE SETTINGS' READS UNANSWERED (sec 2029), their writes still taken. */
+static int settings_unread;
+static int settings_written;
 static char asked[512];
 /* A SHARE HELD ON THIS DEVICE ALONE, `ok host` (sec 2028). */
 static int share_host_only;
@@ -189,6 +192,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* BOB'S LINE AT 23:50, CAROL'S FILE IN THE FAMILY AT 23:48, DAN NOTHING. */
 	/* READ MARKS, sec 1274: the choice everywhere off, and bob's own as
 	 * the menu set it -- "" when it follows. */
+	if (settings_unread && (!strncmp(line, "get setting here message/", 25) || !strncmp(line, "get schema message/", 19)))
+		return 0;
+	if (!strncmp(line, "set setting host message/", 25) || !strncmp(line, "remove setting host message/", 28))
+		settings_written++;
 	if (!strcmp(line, "get schema message/read-marks"))
 		return (size_t)snprintf(reply, cap, "ok message/read-marks,flag,estate+host,0,0,off,,safe-lower,x\n");
 	if (!strncmp(line, "get schema message/read/", 24))
@@ -480,6 +487,24 @@ int main(int argc, char **argv)
 	CHECK(v.act(0, 0, "Typing: As everywhere (on) *") && !typing_choice[0]
 	              && v.status() == "bob follows your choice for every conversation.",
 	      "bob's typing choice was not cleared to follow");
+	/* A SETTING NOT READ IS SAID UNREAD, sec 2029: "As everywhere (off)"
+	 * said of a read that failed, following marked, and a choice made
+	 * from it written over a value nobody saw. */
+	settings_unread = 1;
+	{
+		const QStringList offered = v.actions(0, 0);
+
+		CHECK(!offered.contains("Read marks: As everywhere (off) *") && !offered.contains("Typing: As everywhere (off) *")
+		              && offered.contains("Read marks: As everywhere (not read)")
+		              && offered.contains("Typing: As everywhere (not read)"),
+		      "a read-marks or typing setting that could not be read was offered as off, or following");
+		settings_written = 0;
+		CHECK(!v.act(0, 0, "Read marks: As everywhere (not read)") && !v.act(0, 0, "Typing: Don't show them")
+		              && settings_written == 0 && v.status().contains("could not be read"),
+		      "a choice made over a setting not read was written, or not said");
+	}
+	settings_unread = 0;
+	CHECK(v.actions(0, 0).contains("Read marks: As everywhere (off) *"), "read again, the setting is said");
 	/* WRITTEN OUT AS TEXT FROM A ROW'S MENU, sec 1991: a contact's and a
 	 * group's, by the name the node takes. */
 	{
