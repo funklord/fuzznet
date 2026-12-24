@@ -12,6 +12,7 @@
  */
 
 #include "../music_view.h"
+#include "find_keys.h"
 #include "shot.h"
 
 extern "C" {
@@ -23,6 +24,7 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QTreeWidget>
 #include <QCheckBox>
 
@@ -289,6 +291,29 @@ int main(int argc, char **argv)
 	                                "  Waltz for Debby |  |  |  | 7B F | on 1 host" })
 	              && v.status() == "1 of 4 shown.",
 	      "music was not found by a word of its artist");
+	/* A FINDER'S KEYS, sec 1975: Down in the field goes into the tree, to
+	 * the first found, the album; Return plays it and says no
+	 * returnPressed. */
+	{
+		QLineEdit *find = fzn_test_finder(&v, QStringLiteral("Find music"));
+		QTreeWidget *tree = v.findChild<QTreeWidget *>();
+		int returned = 0;
+
+		if (find)
+			QObject::connect(find, &QLineEdit::returnPressed, [&returned]() { returned++; });
+		if (tree)
+			tree->setCurrentItem(nullptr);
+		fzn_test_press(find, Qt::Key_Down);
+		CHECK(find && tree && tree->currentItem() && tree->currentItem()->text(0).startsWith("Sunday at the Village")
+		              && v.focusWidget() == tree,
+		      "Down in the finder did not go to the first found");
+		if (tree)
+			tree->setCurrentItem(nullptr);
+		album_played.clear();
+		fzn_test_press(find, Qt::Key_Return);
+		CHECK(!album_played.isEmpty() && !returned, "Return in the finder did not play the first found");
+		v.hide();
+	}
 	v.set_find("mira");
 	CHECK(v.rows().size() == 2 && v.rows()[1].startsWith("  1. Aurora"), "a guest's track was not found");
 	v.set_find("nothing like this");

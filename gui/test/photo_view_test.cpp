@@ -16,6 +16,7 @@
  */
 
 #include "../photo_view.h"
+#include "find_keys.h"
 #include "shot.h"
 
 extern "C" {
@@ -27,6 +28,7 @@ extern "C" {
 
 #include <QApplication>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QTreeWidget>
 #include <QFile>
 #include <QLocale>
@@ -378,6 +380,33 @@ int main(int argc, char **argv)
 		CHECK(t && !t->isColumnHidden(3), "back on a wide screen the place stayed hidden");
 	}
 
+	/* A FINDER'S KEYS, sec 1975, last, as the photograph it shows is the
+	 * person's answer kept: Down in the field goes into the tree, to
+	 * the first found, its month; Return shows the month's first found
+	 * photograph and says no returnPressed. */
+	{
+		QLineEdit *find = fzn_test_finder(&v, QStringLiteral("Find a photograph"));
+		QTreeWidget *tree = v.findChild<QTreeWidget *>();
+		int returned = 0;
+
+		if (find)
+			QObject::connect(find, &QLineEdit::returnPressed, [&returned]() { returned++; });
+		v.set_find("oneplus");
+		if (tree)
+			tree->setCurrentItem(nullptr);
+		fzn_test_press(find, Qt::Key_Down);
+		CHECK(find && tree && tree->currentItem() && tree->currentItem()->text(0).startsWith("July 2023")
+		              && v.focusWidget() == tree,
+		      "Down in the finder did not go to the first found");
+		if (tree)
+			tree->setCurrentItem(nullptr);
+		fzn_test_press(find, Qt::Key_Return);
+		CHECK(tree && tree->currentItem() && tree->currentItem()->parent()
+		              && tree->currentItem()->text(1) == "OnePlus" && !returned,
+		      "Return in the finder did not show the first photograph found");
+		v.set_find("");
+		v.hide();
+	}
 	silent = 1;
 	CHECK(!v.refresh() && v.rows().size() == 11, "a node that does not answer cleared the photographs");
 

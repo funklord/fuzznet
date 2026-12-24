@@ -13,6 +13,9 @@
 
 #include "rpc_ask.h"
 
+/* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
+#include <qtkit/qtkit_list.h>
+
 extern "C" {
 #include "../media/tags.h"
 }
@@ -183,6 +186,23 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
 	connect(m_tree, &QTreeWidget::itemActivated, [this](QTreeWidgetItem *, int) { play(); });
+	/* RETURN SHOWS THE FIRST FOUND, and plays it where it is a video; a
+	 * month is no photograph, so its first found is. */
+	qtkit_find_by_keys(m_find, m_tree, [this](const QModelIndex &at) {
+		QTreeWidgetItem *it = m_tree->itemFromIndex(at);
+		int i;
+
+		if (it && !it->parent())
+			for (i = 0; i < it->childCount(); i++)
+				if (!it->child(i)->isHidden()) {
+					it = it->child(i);
+					break;
+				}
+		if (!it)
+			return;
+		m_tree->setCurrentItem(it);
+		(void)play();
+	});
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_adjust, &QPushButton::clicked, [this]() { (void)open_date(); });
 	connect(m_find, &QLineEdit::textChanged, [this](const QString &) { apply_filter(); });

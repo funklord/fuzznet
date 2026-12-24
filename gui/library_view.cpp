@@ -18,6 +18,9 @@
 
 #include "rpc_ask.h"
 
+/* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
+#include <qtkit/qtkit_list.h>
+
 extern "C" {
 #include "../local/rpc_encoding.h"
 }
@@ -239,6 +242,9 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	});
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_find, &QLineEdit::textChanged, [this](const QString &) { apply_filter(); });
+	/* Down only: a row of the library is chosen, not opened, and its acts
+	 * are the buttons under it. */
+	qtkit_find_by_keys(m_find, m_table);
 	connect(m_kind, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) { apply_filter(); });
 	select(-1);
 }

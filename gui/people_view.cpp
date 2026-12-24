@@ -6,6 +6,9 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 
+/* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
+#include <qtkit/qtkit_list.h>
+
 #include <QLabel>
 #include <QHash>
 #include <QLineEdit>
@@ -53,6 +56,10 @@ fzn_people_view::fzn_people_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
+	qtkit_find_by_keys(m_filter, m_list, [this](const QModelIndex &at) {
+		m_list->setCurrentRow(at.row());
+		open_row(at.row());
+	});
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
 }

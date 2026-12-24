@@ -14,6 +14,7 @@
  */
 
 #include "../library_view.h"
+#include "find_keys.h"
 #include "shot.h"
 #include "../duplicates_page.h"
 #include "../menu_exec.h"
@@ -28,6 +29,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTreeWidget>
@@ -333,6 +335,20 @@ int main(int argc, char **argv)
 	v.set_find("SONG");
 	CHECK(v.rows().size() == 1 && v.rows()[0].startsWith("song.ogg") && v.status() == "1 of 3 files shown.",
 	      "a file was not found by a word of its name, in another case");
+	/* A FINDER'S KEYS, sec 1975: Down in the field goes into the table,
+	 * to the first found, past rows the search hid. */
+	{
+		QLineEdit *find = fzn_test_finder(&v, QStringLiteral("Find a file"));
+		QTableWidget *t = v.findChild<QTableWidget *>();
+
+		if (t)
+			t->setCurrentIndex(QModelIndex());
+		fzn_test_press(find, Qt::Key_Down);
+		CHECK(find && t && t->currentRow() >= 0 && t->item(t->currentRow(), 0)
+		              && t->item(t->currentRow(), 0)->text().startsWith("song.ogg") && v.focusWidget() == t,
+		      "Down in the finder did not go to the first found");
+		v.hide();
+	}
 	v.set_find("video");
 	CHECK(v.rows().size() == 1 && v.rows()[0].startsWith("talk.webm"), "a file was not found by its kind");
 	v.set_find("");

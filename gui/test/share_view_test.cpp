@@ -6,6 +6,7 @@
  * told where; a text sent to a group; a refusal said, the words kept.
  */
 #include "../share_view.h"
+#include "find_keys.h"
 #include "shot.h"
 #include "../staged_file.h"
 
@@ -14,6 +15,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QTemporaryFile>
 
 #include <stdio.h>
@@ -154,6 +157,35 @@ int main(int argc, char **argv)
 	last_add[0] = '\0';
 	CHECK(!settled(v, v.send()) && !last_add[0] && v.shared().isEmpty() && v.status().startsWith("Sent to @family"),
 	      "what went was sent again, or the notice of it was lost");
+
+	/* A FINDER'S KEYS, sec 1975: Down in the field goes into the list, to
+	 * the first found; Return sends to it, as activating the row does, and
+	 * says no returnPressed. */
+	{
+		QLineEdit *find = fzn_test_finder(&v, QStringLiteral("Find a person or a group"));
+		QListWidget *list = v.findChild<QListWidget *>();
+		int returned = 0;
+
+		if (find)
+			QObject::connect(find, &QLineEdit::returnPressed, [&returned]() { returned++; });
+		v.set_filter("FAM");
+		if (list)
+			list->setCurrentRow(-1);
+		fzn_test_press(find, Qt::Key_Down);
+		CHECK(find && list && v.chosen() == "@family" && v.focusWidget() == list,
+		      "Down in the finder did not go to the first found");
+		told.clear();
+		last_add[0] = '\0';
+		CHECK(v.set_text("from the finder"), "fixture: words to share");
+		if (list)
+			list->setCurrentRow(-1);
+		fzn_test_press(find, Qt::Key_Return);
+		(void)settled(v, true);
+		CHECK(told == "@family" && strstr(last_add, "finder") && !returned,
+		      "Return in the finder did not send to the first found");
+		v.set_filter("");
+		v.hide();
+	}
 
 	/* REFUSED: said, and the words kept. */
 	refuse_send = 1;

@@ -10,6 +10,9 @@
 #include "rpc_ask.h"
 #include "sticker_render.h"
 
+#include <qtkit/qtkit_activity.h>
+#include <qtkit/qtkit_list.h>
+
 extern "C" {
 #include "../hex/hex.h"
 #include "../local/rpc_encoding.h"
@@ -144,6 +147,8 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_find, &QLineEdit::textChanged, [this](const QString &text) { set_find(text); });
 	connect(m_found, &QListWidget::itemActivated, [this](QListWidgetItem *item) { pick_item(item); });
+	/* A FINDER'S KEYS, sec 1975: Down into what was found, Return picks the first. */
+	qtkit_find_by_keys(m_find, m_found, [this](const QModelIndex &at) { pick_item(m_found->item(at.row())); });
 	/* A SCREEN READER PICKS TOO, sec 1423: its double tap only selects, and
 	 * is the one gesture it has, so it sends as activation does. */
 	fzn_choose_on_accessible_select(m_found, [this](const QModelIndex &at) { pick_item(m_found->item(at.row())); });
@@ -155,7 +160,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 			return;
 		const QString name = m_tabs->tabText(m_tabs->currentIndex());
 		const QString path = QFileDialog::getSaveFileName(this, tr("Save sticker pack"), name + QStringLiteral(".fzs"),
-		                                                  fzn_file_filter(tr("Sticker packs (*.fzs)")));
+		                                                  qtkit_name_filter(tr("Sticker packs (*.fzs)")));
 		if (!path.isEmpty())
 			(void)save_pack(at, path);
 	});
@@ -739,7 +744,7 @@ bool fzn_sticker_picker_view::keep_files(const QStringList &paths)
 {
 	QStringList files = paths.isEmpty()
 	                            ? QFileDialog::getOpenFileNames(this, tr("Add sticker packs"), QString(),
-	                                                            fzn_file_filter(tr("Sticker packs and their specs (*.fzs *.spec)")))
+	                                                            qtkit_name_filter(tr("Sticker packs and their specs (*.fzs *.spec)")))
 	                            : paths;
 	QStringList why;
 	int kept = 0;

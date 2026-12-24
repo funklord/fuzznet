@@ -9,6 +9,7 @@
  */
 
 #include "../sticker_picker_view.h"
+#include "find_keys.h"
 #include "shot.h"
 #include "../staged_file.h"
 
@@ -700,6 +701,34 @@ int main(int argc, char **argv)
 			CHECK(v.pick_found(0) && told == 1, "the host was not told a sticker was picked");
 			v.on_words(nullptr);
 			v.on_picked(nullptr);
+		}
+		/* A FINDER'S KEYS, sec 1975: Down in the field goes into what was
+		 * found, Return picks the first and says no returnPressed. */
+		{
+			QLineEdit *find = fzn_test_finder(&v, QStringLiteral("Find a sticker"));
+			QListWidget *found = nullptr;
+			int returned = 0;
+
+			for (QListWidget *l : v.findChildren<QListWidget *>())
+				if (l->accessibleName() == "Stickers found")
+					found = l;
+			if (find)
+				QObject::connect(find, &QLineEdit::returnPressed, [&returned]() { returned++; });
+			v.set_find(QStringLiteral("thumbs"));
+			if (found)
+				found->setCurrentRow(-1);
+			fzn_test_press(find, Qt::Key_Down);
+			CHECK(find && found && found->currentRow() == 0 && v.focusWidget() == found,
+			      "Down in the finder did not go to the first found");
+			v.on_words([](const QString &, int, QString *words) {
+				*words = QStringLiteral("hi there");
+				return true;
+			});
+			picked.clear();
+			fzn_test_press(find, Qt::Key_Return);
+			CHECK(picked == REF8 ":hi%20there" && !returned, "Return in the finder did not pick the first found");
+			v.on_words(nullptr);
+			v.hide();
 		}
 		v.set_find(QStringLiteral("zebra"));
 		CHECK(v.found().isEmpty() && v.status() == "No sticker kept here fits that.", "finding none was not said");

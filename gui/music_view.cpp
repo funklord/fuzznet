@@ -12,6 +12,9 @@
 
 #include "rpc_ask.h"
 
+/* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
+#include <qtkit/qtkit_list.h>
+
 extern "C" {
 #include "../local/rpc_encoding.h"
 }
@@ -323,6 +326,10 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	fzn_choose_on_accessible_select(m_tree, nullptr);
 	connect(m_tree, &QTreeWidget::itemActivated, [this](QTreeWidgetItem *, int) { play(); });
+	qtkit_find_by_keys(m_find, m_tree, [this](const QModelIndex &at) {
+		m_tree->setCurrentIndex(at);
+		(void)play();
+	});
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_video, &QPushButton::clicked, [this]() { play_video(); });

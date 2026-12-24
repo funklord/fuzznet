@@ -7,6 +7,7 @@
  */
 
 #include "../search_view.h"
+#include "find_keys.h"
 #include "shot.h"
 #include "../combo.h"
 
@@ -161,6 +162,22 @@ int main(int argc, char **argv)
 	view.select(0);
 	CHECK(view.open() && opened_store == QStringLiteral("notes"),
 	      "select(0) then open() did not open the first hit");
+	/* A FINDER'S KEYS, sec 1975: Down in the field goes into what was
+	 * found, to the first hit; Return is still the search's own. */
+	{
+		QLineEdit *find = fzn_test_finder(&view, QStringLiteral("Search everything"));
+		QTableWidget *t = view.findChild<QTableWidget *>();
+
+		if (t)
+			t->setCurrentIndex(QModelIndex());
+		fzn_test_press(find, Qt::Key_Down);
+		CHECK(find && t && t->currentRow() == 0 && view.focusWidget() == t,
+		      "Down in the search field did not go to the first hit");
+		last[0] = '\0';
+		fzn_test_press(find, Qt::Key_Return);
+		CHECK(!strcmp(last, "fetch search heron"), "Return in the search field no longer searched");
+		view.hide();
+	}
 	/* A HOST'S OWN CHOOSER, sec 1357: the view's combos are the hooked kind,
 	 * and opening one goes to the host's hook -- TalkBack opens a combo by
 	 * calling showPopup, and a second window aborts a Widgets app under it. */

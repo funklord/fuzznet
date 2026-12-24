@@ -13,6 +13,9 @@
 
 #include "rpc_ask.h"
 
+/* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
+#include <qtkit/qtkit_list.h>
+
 extern "C" {
 #include "../local/rpc_encoding.h"
 }
@@ -131,6 +134,8 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 
 	connect(m_go, &QPushButton::clicked, [this]() { search(m_find->text(), m_who->currentData().toString()); });
 	fzn_enter_key(m_find, Qt::EnterKeySearch);
+	/* Down into the results; Return stays the search's own. */
+	qtkit_find_by_keys(m_find, m_table);
 	connect(m_find, &QLineEdit::returnPressed,
 	        [this]() { search(m_find->text(), m_who->currentData().toString()); });
 	connect(m_more, &QPushButton::clicked, [this]() { more(); });

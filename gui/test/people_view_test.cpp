@@ -7,9 +7,11 @@
  */
 
 #include "../people_view.h"
+#include "find_keys.h"
 #include "shot.h"
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 
@@ -120,6 +122,30 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.rows().size() == 1, "a refresh dropped the filter");
 	v.filter(QString());
 	CHECK(v.rows().size() == 3, "a cleared filter did not show every entry again");
+	/* A FINDER'S KEYS, sec 1975: Down in the field goes into the list, to
+	 * the first found, past rows the filter hid; Return opens that row and
+	 * says no returnPressed. */
+	{
+		QLineEdit *find = fzn_test_finder(&v, QStringLiteral("Find a name, an address or a number"));
+		QListWidget *list = v.findChild<QListWidget *>();
+		int returned = 0;
+
+		if (find)
+			QObject::connect(find, &QLineEdit::returnPressed, [&returned]() { returned++; });
+		v.filter(QStringLiteral("0199"));
+		if (list)
+			list->setCurrentRow(-1);
+		fzn_test_press(find, Qt::Key_Down);
+		CHECK(find && list && list->currentRow() == 1 && v.focusWidget() == list,
+		      "Down in the finder did not go to the first found");
+		if (list)
+			list->setCurrentRow(-1);
+		opened.clear();
+		fzn_test_press(find, Qt::Key_Return);
+		CHECK(opened == QStringLiteral(ID_B) && !returned, "Return in the finder did not open the first found");
+		v.filter(QString());
+		v.hide();
+	}
 	CHECK(!v.open_row(9), "a row not there opened something");
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long name does not wrap (sec 1650)");
 	/* MERGE DUPLICATES, sec 1687. */

@@ -13,6 +13,9 @@
 #include "size_words.h"
 #include "staged_file.h"
 
+/* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
+#include <qtkit/qtkit_list.h>
+
 #include <QByteArray>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -65,6 +68,10 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	fzn_choose_on_accessible_select(m_list, nullptr);
 	connect(m_list, &QListWidget::itemActivated, [this](QListWidgetItem *) { (void)send(); });
+	qtkit_find_by_keys(m_filter, m_list, [this](const QModelIndex &at) {
+		m_list->setCurrentRow(at.row());
+		(void)send();
+	});
 	connect(m_send, &QPushButton::clicked, [this]() { (void)send(); });
 	connect(m_decline, &QPushButton::clicked, [this]() { decline(); });
 	connect(m_text, &QLineEdit::textChanged, [this]() { choose(m_list->currentRow()); });
