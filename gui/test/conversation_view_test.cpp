@@ -26,6 +26,7 @@
 
 #include <QUrl>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMimeData>
 #include <QImageReader>
 #include <QPainter>
@@ -1005,6 +1006,20 @@ int main(int argc, char **argv)
 	v.set_text("half a thought");
 	v.show_stickers(true);
 	CHECK(v.stickers_shown(), "the sticker picker did not open in the conversation");
+	/* ESCAPE CLOSES IT, from where a person types in it (fuzzypickles'
+	 * a11y walk: only its button did). */
+	{
+		QLineEdit *find = nullptr;
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->accessibleName() == "Find a sticker by its words" && e->isVisibleTo(&v))
+				find = e;
+		QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+
+		if (find)
+			QApplication::sendEvent(find, &escape);
+		CHECK(find && !v.stickers_shown(), "Escape did not close the sticker picker");
+		v.show_stickers(true);
+	}
 	last_add[0] = '\0';
 	CHECK(v.send_sticker("fzn:sticker/1111/2222/1000/7 waving") && strstr(last_add, "message bob")
 	              && strstr(last_add, "fzn:sticker/1111") && !v.stickers_shown() && v.text() == "half a thought",

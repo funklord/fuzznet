@@ -967,6 +967,27 @@ SABOTAGES = [
 		"Tab moves on from the hosts table (fuzzypickles' a11y walk)",
 	),
 	(
+		"keep-place-cell-column-lost",
+		"gui/keep_place.h",
+		"\t\t\t                               ? row.siblingAtColumn(m_at_column)\n",
+		"\t\t\t                               ? row\n",
+		"a refresh keeps the current cell, not only its row (fuzzypickles' a11y walk)",
+	),
+	(
+		"work-view-row-dropped",
+		"gui/work_view.cpp",
+		"\tfzn_keep_place kept(m_tree, 0, ROLE_PLACE);\n",
+		"",
+		"a refresh of the work view keeps the row chosen (fuzzypickles' a11y walk)",
+	),
+	(
+		"conversation-view-escape-picker",
+		"gui/conversation_view.cpp",
+		"\tm_picker->installEventFilter(this);\n",
+		"",
+		"Escape closes the sticker picker (fuzzypickles' a11y walk)",
+	),
+	(
 		"notice-line-silent",
 		"gui/notice_line.h",
 		"\t\tfzn_announce(this);\n",

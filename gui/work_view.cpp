@@ -5,6 +5,7 @@
 #include "work_view.h"
 #include "phone_layout.h"
 #include "plain_label.h"
+#include "keep_place.h"
 #include "rpc_ask.h"
 
 #include <QDateTime>
@@ -21,6 +22,16 @@
 /* WHAT THE BUTTON DOES FOR A ROW, kept in its UserRole; a fetch's root in
  * the next. */
 enum { STOPS_NOTHING = 0, STOPS_ADD = 1, STOPS_FETCH = 2 };
+/* A ROW's PLACE, its device's words and its own: what a refresh keeps
+ * chosen, "Not reached" under one device not being another's. */
+#define ROLE_PLACE (Qt::UserRole + 2)
+
+static void place_of(QTreeWidgetItem *item)
+{
+	QTreeWidgetItem *up = item->parent();
+
+	item->setData(0, ROLE_PLACE, up ? up->text(0) + QLatin1Char('\n') + item->text(0) : item->text(0));
+}
 
 fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
@@ -144,6 +155,7 @@ static int one_job(void *ctx, const fzn_rpc_job_t *j)
 	item->setText(1, how_far(*j));
 	item->setText(2, since_words(j->since));
 	item->setToolTip(0, item->text(0));
+	place_of(item);
 	/* THE ADD RUNNING HERE, in leaves -- not the line counting those
 	 * waiting, which is in files. */
 	item->setData(0, Qt::UserRole, d->here && !strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves") ? STOPS_ADD
@@ -160,6 +172,9 @@ bool fzn_work_view::refresh()
 	auto *siblings = new fzn_gui_siblings;
 	int running = 0, busy = 0;
 	bool answered = true;
+	/* THE ROW CHOSEN KEPT, as every list keeps it (sec 1225): each poll
+	 * dropped it (fuzzypickles' a11y walk). */
+	fzn_keep_place kept(m_tree, 0, ROLE_PLACE);
 
 	m_tree->clear();
 	/* THIS DEVICE FIRST, then each of the estate's others. */
@@ -178,18 +193,21 @@ bool fzn_work_view::refresh()
 		                                     : tr("A device %1").arg(QString::fromLatin1(
 		                                               QByteArray((const char *)host, 4).toHex())));
 		d.device->setFirstColumnSpanned(true);
+		place_of(d.device);
 		if (fzn_rpc_jobs(&m_rpc->c, host, one_job, &d) != FZN_RPC_OK) {
 			/* NOT REACHED is said, not left out. */
 			if (k < 0)
 				answered = m_rpc->c.answered;
 			auto *item = new QTreeWidgetItem(d.device);
 			item->setText(0, k < 0 ? tr("Not answering") : tr("Not reached"));
+			place_of(item);
 			d.device->setExpanded(true);
 			continue;
 		}
 		if (!d.count) {
 			auto *item = new QTreeWidgetItem(d.device);
 			item->setText(0, tr("Nothing running"));
+			place_of(item);
 		}
 		running += d.count;
 		busy += d.count ? 1 : 0;

@@ -589,6 +589,17 @@ int main(int argc, char **argv)
 		CHECK(act && v.fetch() && !strcmp(last, "fetch file " TALK),
 		      "a file toggled as a screen reader toggles it was not the one asked for");
 	}
+	/* A REFRESH KEEPS THE CELL, not only the row: a person moving along a
+	 * row by the keyboard was sent back to its first cell at every poll
+	 * (fuzzypickles' a11y walk). */
+	{
+		QTableWidget *table = v.findChild<QTableWidget *>();
+
+		if (table)
+			table->setCurrentCell(2, 2);
+		CHECK(table && v.refresh() && table->currentRow() == 2 && table->currentColumn() == 2,
+		      "a refresh moved the current cell to the row's first");
+	}
 
 	v.select(0);
 	last[0] = '\0';

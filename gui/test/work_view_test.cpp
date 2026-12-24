@@ -11,6 +11,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QTreeWidget>
 #include <QPushButton>
 
 #include <stdio.h>
@@ -87,6 +88,16 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.rows().value(2) == "laptop" && v.rows().value(3) == "  Not reached"
 	              && v.summary() == "Working: 1 thing",
 	      "a device not reached was left out, or counted as working");
+	/* AND STILL CHOSEN AFTER A REFRESH, as every list keeps its row
+	 * (fuzzypickles' a11y walk). */
+	{
+		QTreeWidget *tree = v.findChild<QTreeWidget *>();
+
+		CHECK(v.choose_row(1, 0) && v.refresh() && tree && tree->currentItem()
+		              && tree->currentItem()->text(0) == "Not reached" && tree->currentItem()->parent()
+		              && tree->currentItem()->parent()->text(0) == "laptop",
+		      "a refresh dropped the row chosen");
+	}
 	laptop_gone = 0;
 	/* ADDING AND CHECKING IN A PERSON'S WORDS (sec 1721), not a bare
 	 * file's name: the file taken in, how many wait, the file checked. */

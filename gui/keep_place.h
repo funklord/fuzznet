@@ -41,8 +41,10 @@ public:
 		const QModelIndex at = m_view->currentIndex();
 		const bool chosen = at.isValid() && m_view->selectionModel()
 		                    && m_view->selectionModel()->isSelected(at);
-		if (chosen)
+		if (chosen) {
 			m_key = m_view->model()->index(at.row(), m_column, at.parent()).data(m_role);
+			m_at_column = at.column();
+		}
 		m_scroll = m_view->verticalScrollBar() ? m_view->verticalScrollBar()->value() : 0;
 	}
 
@@ -60,7 +62,13 @@ public:
 			return m_row;
 		m_done = true;
 		if (m_key.isValid()) {
-			const QModelIndex at = find(QModelIndex());
+			const QModelIndex row = find(QModelIndex());
+			/* IN THE CELL IT WAS IN: put back in the first, a person moving
+			 * along a row by the keyboard was sent to its start at every
+			 * refresh (fuzzypickles' a11y walk). */
+			const QModelIndex at = row.isValid() && m_at_column < m_view->model()->columnCount(row.parent())
+			                               ? row.siblingAtColumn(m_at_column)
+			                               : row;
 			if (at.isValid()) {
 				m_view->setCurrentIndex(at);
 				m_row = at.row();
@@ -97,7 +105,7 @@ private:
 	QAbstractItemView *m_view;
 	int m_column, m_role;
 	QVariant m_key;
-	int m_scroll = 0, m_row = -1;
+	int m_scroll = 0, m_row = -1, m_at_column = 0;
 	bool m_done = false;
 };
 

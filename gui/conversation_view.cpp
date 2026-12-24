@@ -701,6 +701,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_stickers->setAccessibleName(tr("Choose a sticker to send"));
 	m_picker = new fzn_sticker_picker_view(ask, ask_ctx, this);
 	m_picker->hide();
+	/* ESCAPE CLOSES IT, as it closes a menu; its button alone did. */
+	m_picker->installEventFilter(this);
 	m_picker->on_pick([this](const QString &ref) { (void)send_sticker(ref); });
 	m_picker->on_pick_words([this](const QByteArray &pack, quint64 id, int limit, const QString &what) {
 		ask_sticker_words(pack, id, limit, what);
@@ -2844,6 +2846,12 @@ bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 	    && (static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape
 	        || static_cast<QKeyEvent *>(event)->key() == Qt::Key_Back)) {
 		close_picture();
+		return true;
+	}
+	if (watched == m_picker && event->type() == QEvent::KeyPress
+	    && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape && stickers_shown()) {
+		show_stickers(false);
+		m_stickers->setFocus();
 		return true;
 	}
 	if (watched == m_lines->viewport() && m_hold) {
