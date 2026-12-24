@@ -14576,8 +14576,8 @@ SABOTAGES = [
 	(
 		"retention-view-says-no-answer",
 		"gui/retention_view.cpp",
-		"\t\tstatus->setText(why.isEmpty() ? QStringLiteral(\"The node refused the listing.\") : why);\n\t\treturn !silent;\n",
-		"\t\tstatus->setText(QStringLiteral(\"No rules.\"));\n\t\treturn true;\n",
+		"\t\tstatus->setText(why.isEmpty() ? QStringLiteral(\"The node refused the listing.\") : why);\n\t\tfzn_keep_answer::said(status);\n\t\treturn !silent;\n",
+		"\t\tstatus->setText(QStringLiteral(\"No rules.\"));\n\t\tfzn_keep_answer::said(status);\n\t\treturn true;\n",
 		"a node that does not answer is shown as one with no rules -- secs 485, 1258",
 	),
 	(
@@ -28840,6 +28840,13 @@ SABOTAGES = [
 		"\t\tout += (b < 0x21u || b == '%' || b == ',' || b == 0x7fu)\n",
 		"\t\tout += (0)\n",
 		"the retention form writes a space in an entry's text as it is, and the rule reads as two words -- sec 1804",
+	),
+	(
+		"retention-poll-drops-answer",
+		"gui/retention_view.cpp",
+		"\tif (now != before)\n\t\tfzn_keep_answer::said(status);\n\telse\n\t\tanswer.restore();\n",
+		"\tfzn_keep_answer::said(status);\n",
+		"a host's poll writes the count over the node's refusal of a rule, shown for a moment only -- sec 1225",
 	),
 	(
 		"dupin-kept-tie-to-path",

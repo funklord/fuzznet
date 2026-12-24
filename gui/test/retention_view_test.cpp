@@ -330,6 +330,8 @@ int main(int argc, char **argv)
 		w.set_rule(QStringLiteral("prune * ages 1d"));
 		CHECK(!w.add(false) && w.status() == QStringLiteral("not a rule"),
 		      "a line that is no rule is refused");
+		CHECK(w.refresh() && w.refresh() && w.status() == QStringLiteral("not a rule"),
+		      "a host's poll wrote over the answer to Add");
 
 		w.set_rule(QStringLiteral("keep * level=CEW age 90d"));
 		CHECK(w.add(true) && w.estate_rules() == QStringList{ QStringLiteral("keep * level=CEW age 90d") }
@@ -348,6 +350,10 @@ int main(int argc, char **argv)
 		                         == QStringLiteral("this node stands as neither a root nor an admin"),
 		      "a node that is neither root nor admin is told so, in its words");
 		not_root = 0;
+		CHECK(w.refresh()
+		              && w.estate_status()
+		                         == QStringLiteral("this node stands as neither a root nor an admin"),
+		      "a host's poll wrote over the estate's refusal");
 
 		silent = 1;
 		CHECK(!w.refresh() && w.status() == QStringLiteral("The node did not answer.")

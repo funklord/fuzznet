@@ -240,7 +240,14 @@ bool fzn_retention_view::fill(bool estate)
 	size_t i;
 
 	fzn_keep_place kept(list);
+	/* THE ANSWER TO THE PERSON'S LAST ACT -- a refused rule in the node's
+	 * words, "Type a rule first." -- stays over a host's poll until they
+	 * act again or the rules themselves change (sec 1225's shape). */
+	fzn_keep_answer answer(status);
+	QStringList before;
 
+	for (int at = 0; at < list->count(); at++)
+		before << list->item(at)->text();
 	list->clear();
 	if (fzn_rpc_rules(&m_rpc->c, estate ? 1 : 0, rules) != FZN_RPC_OK) {
 		const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
@@ -248,14 +255,22 @@ bool fzn_retention_view::fill(bool estate)
 
 		delete rules;
 		status->setText(why.isEmpty() ? QStringLiteral("The node refused the listing.") : why);
+		fzn_keep_answer::said(status);
 		return !silent;
 	}
-	for (i = 0; i < rules->count; i++)
-		list->addItem(QString::fromUtf8(rules->rule[i]));
+	QStringList now;
+	for (i = 0; i < rules->count; i++) {
+		now << QString::fromUtf8(rules->rule[i]);
+		list->addItem(now.last());
+	}
 	status->setText(rules->overflow ? QStringLiteral("%1, and more than this lists.").arg(fzn_count_words(list->count(), "rule", "rules"))
 	                : list->count() ? fzn_count_words(list->count(), "rule", "rules") + QLatin1Char('.')
 	                                : QStringLiteral("No rules."));
 	delete rules;
+	if (now != before)
+		fzn_keep_answer::said(status);
+	else
+		answer.restore();
 	return true;
 }
 
@@ -292,6 +307,7 @@ bool fzn_retention_view::change(bool estate, bool add, const QString &rule)
 		return false;
 	}
 	m_rule->clear();
+	fzn_keep_answer::drop(status);
 	fill(estate);
 	return true;
 }
