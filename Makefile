@@ -9564,6 +9564,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 320 python3 tool/live_load.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.
 	@timeout 700 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A CARD WITH NO CHAIN FROM THE FIRST KEY, taken by a stranger on its word, sec 1995.
+	@TMPDIR=/dev/shm timeout 600 python3 tool/live_far_card.py $(BUILD_DIR)/faults/fuzznetd
 	@# AND AS THE GROUPS THEY ARE IN SEE IT, sec 1977.
 	@TMPDIR=/dev/shm timeout 660 python3 tool/live_first_host_group.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.

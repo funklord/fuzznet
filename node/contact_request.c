@@ -126,7 +126,11 @@ fzn_contact_request_err_t fzn_contact_request_verify(const fzn_contact_request_t
 		return FZN_CONTACT_REQUEST_ERR_MALFORMED;
 	if (memcmp(r->target, self, FZN_PUBKEY_LEN) != 0)
 		return FZN_CONTACT_REQUEST_ERR_NOT_HERE;
-	if (fzn_contact_card_verify(&r->card, sign, member, now) != FZN_CONTACT_CARD_OK)
+	/* THE ASKER'S CARD ON ITS OWN WORD, sec 1995: from a device paired by one in charge
+	 * other than the first its chain starts there, and this host holds no set of the
+	 * asker's to judge it by. Whether the device is the asker's is the set's to say,
+	 * when this host is told it (`keep_device`). */
+	if (fzn_contact_card_verify_worded(&r->card, sign, member, now) != FZN_CONTACT_CARD_OK)
 		return FZN_CONTACT_REQUEST_ERR_REFUSED;
 	n = body(r, NULL, bytes, sizeof(bytes));
 	if (!n || !sign->verify(sign->ctx, fzn_contact_device_key(&r->card.host), bytes, n, r->sig))

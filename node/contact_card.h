@@ -94,6 +94,15 @@ fzn_contact_card_err_t fzn_contact_card_verify(const fzn_contact_card_t *card,
                                                const fzn_sign_ops_t *sign,
                                                const fzn_cap_id_t *member, uint64_t now);
 
+/* OR ON ITS OWN WORD, sec 1995: its host entry whole by
+ * `fzn_contact_device_verify_worded`, its chain from any key, and the host signed the
+ * card. A card from a device paired by one in charge other than the first starts there
+ * (sec 1937), and a stranger holds no set to judge it by: what it is told of the owner's
+ * set later says whether the device is the owner's. */
+fzn_contact_card_err_t fzn_contact_card_verify_worded(const fzn_contact_card_t *card,
+                                                      const fzn_sign_ops_t *sign,
+                                                      const fzn_cap_id_t *member, uint64_t now);
+
 /* The card as text, NUL ended, in `out` of FZN_CONTACT_CARD_TEXT_MAX. */
 fzn_contact_card_err_t fzn_contact_card_text(const uint8_t *bytes, size_t len, char *out,
                                              size_t cap);

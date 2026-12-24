@@ -95319,15 +95319,15 @@ contact. The holder, 2026-12-21: finish the estate and trust work before anythin
   charge with none only where its estate has a set. A contact's host older than this refuses
   them, as it did.
 
-**Left:** a stranger handed a card, and a group's member judging another's act, have no set to
-go by, and still need the first key's chain (`node/contact_card.c`, `node/group_act.c`).
-*Measured 2026-12-23, smaller than it reads:* a device let in by invite, which is how the windows
-let one in, holds a chain delegated from the first key whoever let it in, and keeps it after the
-first is taken back, so a stranger takes its card (`live_first_host` e). What has none is a device
-paired (`--pair`) from a second device in charge, whose chain starts there since sec 1937, and
-one past the chain's 8 hops. *For them, when it is built:* a card holds no set, so the stranger
-would send its request on the card's word and keep the device only once the set it is told of
-vouches for it, as a contact does.
+**Left:** a group's member judging another's act has no set to go by, and still needs the
+first key's chain (`node/group_act.c`). *A stranger handed a card* was left here too, and is
+built by sec 1995: the request goes on the card's word, and the device is kept once the set the
+stranger is told of vouches for it. *Measured 2026-12-23 and 2026-12-24:* a device let in by
+invite, which is how the windows let one in, holds a chain delegated from the first key whoever
+let it in, and keeps it after the first is taken back, so a stranger takes its card
+(`live_first_host` e); and so does one paired (`--pair`) from a second device in charge, whose
+own chain starts there since sec 1937, as its card carries the first key's chain through that
+device's grant wherever its host can find one. What has none is one past the chain's 8 hops.
 
 **Tests:** `trusted_test` (far from the first). Sabotage: three entries.
 
@@ -97815,3 +97815,56 @@ action asked in under 200 ms, its row asking then done or refused with why, stop
 answer not shown; Turn off greyed with why and refused unasked; the join key shown, a key let in
 with and without an address, a line joined with the card staged and HOST PORT, waited for to
 another machine's answer, and stopped). Sabotage: seven entries.
+
+## 1995. A stranger takes a card on its word, and keeps its device by the set, 2026-12-24 {#card-on-its-word}
+
+Status:  settled 2026-12-24
+Decides: card-on-its-word
+
+Dirigent task 39, the part of sec 1927 left: a stranger handed a card held no set of its
+owner's, so a card whose chain does not start at the first key -- a device past the chain's 8
+hops, whose host finds no chain from the first key to hand out -- was refused at `add contact`
+as "the card does not hold", and a request carrying one was dropped unsaid. Both ends of the
+person's way of meeting somebody new were shut for that device.
+
+- **A card holds on its own word** (`fzn_contact_card_verify_worded`) where its chain from the
+  owner does not: its host entry whole, its chain from whichever key the first hop names to the
+  card's host, and the card signed by that host. It says nothing of whose the device is --
+  anybody can grant their own device a chain and name another's key its owner -- only that the
+  entry is whole. `add contact` takes such a card, and a request carrying one is held and shown
+  as any is.
+- **The device is the owner's only by the set the stranger is told of**, as a contact's host
+  judges any (`fzn_contact_estate_device_verify`, sec 1927): `keep_device` refuses it until then,
+  so nothing is delivered to it, it is no target of a round, and it is listed nowhere.
+- **Until then it is a host taken on its card's word**, one a contact, while the request lasts:
+  the round asks it, in a talk of its own, what any contact's host is asked -- the root's
+  records, the estate's set, k, the hosts -- and offers it nothing of this user's. Once the set
+  is kept, the hosts it names are kept as the set allows, itself among them, and it is asked as
+  such no more. Only for a contact none of whose hosts is kept: one with a host kept learns the
+  set from there.
+- **Not kept over a restart.** A request this user sent names its card again from the store at
+  each round; one sent to this user is sent again by its asker until it is answered.
+
+*Rejected:* keeping the device as the owner's at once, and taking it back if the set does not
+vouch: everything a contact's host is given -- lines, shares, the person's own devices -- would
+reach whoever made the card first. *And* carrying the set on the card: a card is one datagram and
+a QR code, and the set of thirty in charge is several pages.
+
+*For the holder:* a request on its card's word is shown as from the key its card names, which is
+no proof that the key's person sent it; the device is not believed until the set says so, but
+the person granting it sees one list. Whether the requests window should say "not yet shown to
+be theirs" is open (the listing's words are the GUI's, `list request` unchanged).
+
+**The refusal point `card.first-chain`** (fault.h) makes a host hand out its card as one past 8
+hops does, with no chain from the first key, so the live test has three hosts and not nine.
+
+**Tests:** `node contact_card_test` (on its own word: a chain from a second device held, and a
+grantor's forged signature, a chain to another host, a card its host never signed, and a host
+with no chain that is not its owner refused); `tool/live_far_card.py` -- F4 paired from F2's
+store with `fuzznetd --pair`, F2 in charge, and started with `card.first-chain`: a, its card's
+chain from F2 alone, read from the card's bytes; b, a stranger handed it takes it, F4 lets them
+in, and they hold F4 as funk's; c, F4 asks another stranger by their card, is let in, and is held
+as funk's the same way. At b2b8f662 with the refusal point alone b fails, "the card does not
+hold". A host taken on its card's word is offered nothing: no test sends a forged card to see
+it. Sabotage: four entries, `worded-card-chain-unread`, `worded-card-refused-at-add`,
+`worded-request-refused` and `worded-host-never-asked`.

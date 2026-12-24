@@ -109,6 +109,16 @@ fzn_contact_device_err_t fzn_contact_device_verify(const fzn_contact_device_t *d
                                                    const fzn_sign_ops_t *sign,
                                                    const fzn_cap_id_t *member, uint64_t now);
 
+/* WHETHER `d` HOLDS ON ITS OWN WORD, sec 1995: as `fzn_contact_device_verify`, but its
+ * chain may begin at any key, the first hop's grantor, where the owner's will not do. So
+ * says nothing of whether it is the owner's -- anybody can grant their own key's device a
+ * chain and name another as its owner -- only that the entry is whole: what a stranger
+ * handed a card goes by before it knows the owner's set, and keeps the device only once
+ * that set vouches for it (`fzn_contact_estate_device_verify`). */
+fzn_contact_device_err_t fzn_contact_device_verify_worded(const fzn_contact_device_t *d,
+                                                          const fzn_sign_ops_t *sign,
+                                                          const fzn_cap_id_t *member, uint64_t now);
+
 /* KEEP `d`, verified by the caller: STALE when the record kept for that
  * device is newer; otherwise it replaces it, so an address or a chain
  * renewed under the same record is taken. */

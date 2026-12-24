@@ -80,7 +80,9 @@ fzn_contact_request_err_t fzn_contact_request_decode(const uint8_t *bytes, size_
                                                      fzn_contact_request_t *out);
 
 /* WHETHER `r` HOLDS AS A REQUEST TO `self` at `now` (seconds): its card
- * holds (`fzn_contact_card_verify` for `member`), its card's host signed
+ * holds on its own word (`fzn_contact_card_verify_worded` for `member`,
+ * sec 1995: whether its device is the asker's is the asker's set's to say),
+ * its card's host signed
  * it, it names `self`, and it has neither expired nor claims to last past
  * FZN_CONTACT_REQUEST_LIFE_MAX. */
 fzn_contact_request_err_t fzn_contact_request_verify(const fzn_contact_request_t *r,

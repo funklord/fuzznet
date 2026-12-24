@@ -162,6 +162,25 @@ fzn_contact_device_err_t fzn_contact_device_verify(const fzn_contact_device_t *d
 	return FZN_CONTACT_DEVICE_OK;
 }
 
+fzn_contact_device_err_t fzn_contact_device_verify_worded(const fzn_contact_device_t *d,
+                                                          const fzn_sign_ops_t *sign,
+                                                          const fzn_cap_id_t *member, uint64_t now)
+{
+	fzn_chain_hop_t first;
+	fzn_contact_device_t from_its_grantor;
+	const fzn_contact_device_err_t err = fzn_contact_device_verify(d, sign, member, now);
+
+	/* NO CHAIN IS THE OWNER'S OWN KEY, and nothing to take on its word. */
+	if (err != FZN_CONTACT_DEVICE_ERR_REFUSED || d->hop_count == 0u
+	    || fzn_hop_open(d->hops[0], FZN_HOP_LEN, &first) != FZN_CHAIN_OK)
+		return err;
+	/* THE SAME ENTRY WITH ITS FIRST GRANTOR AS OWNER: whole exactly when its chain runs
+	 * from there to its host. */
+	from_its_grantor = *d;
+	memcpy(from_its_grantor.owner, fzn_hop_grantor(first), FZN_PUBKEY_LEN);
+	return fzn_contact_device_verify(&from_its_grantor, sign, member, now);
+}
+
 static uint64_t created_at(const uint8_t record[FZN_PREKEY_LEN_TOTAL])
 {
 	return fzn_get_be64(record + FZN_PREKEY_OFF_CREATED_AT);

@@ -12159,6 +12159,26 @@ static int contact_room(size_t want);
  * room was never free to grow, and past 128 the rest were reached by no round at all. */
 static size_t contact_room_wanted;
 
+/* HOSTS TAKEN ON THEIR CARD'S WORD, sec 1995: a contact's host whose card or request holds
+ * whole (`fzn_contact_card_verify_worded`) and that this host does not yet know to be the
+ * contact's -- one paired by a device in charge other than the first, its chain from there
+ * (sec 1937), past what a stranger can judge without the contact's set. It is asked for
+ * that set, and for the contact's hosts, and offered and told nothing; once the set vouches
+ * for it, it is kept as any of the contact's hosts is (`keep_device`), and asked no more as
+ * this. One a contact, the latest, until its request's life ends. NOT KEPT OVER A RESTART:
+ * a request this user sent names its card again (`worded_from_asked`), and the asker's
+ * host sends its own request again until it is answered. */
+struct worded_host {
+	fzn_contact_device_t d;
+	uint64_t until;
+};
+static struct worded_host *worded;
+static size_t n_worded, worded_cap;
+/* AND AS TARGETS, rebuilt each round beside the kept hosts', only for a contact none of
+ * whose hosts is kept: the round's talk asks them as it asks those. */
+static struct contact_target *worded_targets;
+static size_t n_worded_targets, worded_targets_cap;
+
 /* EVERY ACCEPTED SHARE, and EVERY CONTACT'S HOSTS ASKED for what their user
  * shares with this one, sec 826, as a group member's hosts are (sec 630):
  * a share to a contact needed its card carried by hand (`grant share`,
@@ -12269,9 +12289,13 @@ static size_t estate_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 			continue;
 		/* A CHAIN FROM THE FIRST KEY, or else from one in charge, which a contact takes by the
 		 * estate's set (sec 1927); and one in charge needs none, where there is a set to say so. */
+		/* REFUSAL POINT `card.first-chain` (fault.h): this host has no chain from the first
+		 * key, as one past its 8 hops has none, so a live test reaches what a stranger
+		 * makes of such a card (sec 1995) with three hosts and not nine. */
 		if (memcmp(key, owner, FZN_PUBKEY_LEN) != 0
 		    && (!node_apply.capability
-		        || (!fzn_node_apply_chain_from(&node_apply, key, node_apply.capability, owner, d->hops, &hop_count)
+		        || (((i == 0 && FZN_FAULT_REFUSE("card.first-chain"))
+		             || !fzn_node_apply_chain_from(&node_apply, key, node_apply.capability, owner, d->hops, &hop_count))
 		            && !fzn_node_apply_chain_now(&node_apply, key, node_apply.capability, d->hops, &hop_count))
 		        || (hop_count == 0u && !set_stands(key))))
 			continue;
@@ -12408,6 +12432,50 @@ static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_de
 		return 0;
 	err = fzn_contact_device_keep(node_apply.store, d);
 	return err == FZN_CONTACT_DEVICE_OK || err == FZN_CONTACT_DEVICE_ERR_STALE;
+}
+
+/* `d`, a host of the contact `d->owner` this host does not yet know to be theirs, taken on
+ * its card's word until `until` (seconds): replacing that contact's one before, so a contact
+ * holds one at most. 1 taken; 0 when it does not hold even on its word, is this estate's
+ * own, or no room would be had. */
+static int worded_take(const fzn_contact_device_t *d, uint64_t until)
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t i;
+	int fresh;
+
+	if (!contact_id || !node_apply.capability
+	    || fzn_contact_device_verify_worded(d, contact_id->sign, node_apply.capability, wall_clock())
+	               != FZN_CONTACT_DEVICE_OK
+	    || memcmp(fzn_contact_device_key(d), contact_id->pubkey, FZN_PUBKEY_LEN) == 0)
+		return 0;
+	for (i = 0; i < n_worded && memcmp(worded[i].d.owner, d->owner, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	fresh = i == n_worded;
+	if (fresh) {
+		if (n_worded == worded_cap) {
+			size_t cap = worded_cap ? worded_cap * 2u : 8u;
+			struct worded_host *more = realloc(worded, cap * sizeof(*more));
+
+			if (!more) {
+				say(FZN_ENTRY_WARNING, "contact/devices",
+				    "no memory to ask a contact's host taken on its card's word: it is asked of nothing");
+				return 0;
+			}
+			worded = more;
+			worded_cap = cap;
+		}
+		n_worded++;
+	}
+	if (fresh || memcmp(fzn_contact_device_key(&worded[i].d), fzn_contact_device_key(d), FZN_PUBKEY_LEN) != 0) {
+		hex_of(fzn_contact_device_key(d), FZN_PUBKEY_LEN, hex);
+		say(FZN_ENTRY_INFO, "contact/devices",
+		    "the host %.16s, of a contact whose set this host has not been told, taken on its card's word: "
+		    "asked for that set, and kept once it says the host is theirs", hex);
+	}
+	worded[i].d = *d;
+	worded[i].until = until;
+	return 1;
 }
 
 /* SET WHEN A CONTACT'S DEVICE WAS KEPT while a request was being answered:
@@ -13084,6 +13152,105 @@ static void load_contact_targets(void)
 			a->pt.host = a->host;
 			b->pt.host = b->host;
 		}
+}
+
+/* A REQUEST THIS USER SENT, its card's host not yet known to be the asked's: taken on its
+ * word again, as after a restart, while the request lasts. */
+static int worded_from_asked(void *ctx, const fzn_contact_asked_t *asked)
+{
+	fzn_contact_device_t held;
+	const uint64_t now = *(const uint64_t *)ctx;
+
+	if (asked->request.expires_at > now
+	    && fzn_node_admin_contact_stands(running_admin, asked->card.host.owner)
+	    && fzn_contact_device_get(node_apply.store, fzn_contact_device_key(&asked->card.host), &held)
+	               != FZN_CONTACT_DEVICE_OK)
+		(void)worded_take(&asked->card.host, asked->request.expires_at);
+	return 1;
+}
+
+/* THE HOSTS TAKEN ON THEIR CARD'S WORD AS THIS ROUND'S TARGETS, sec 1995: each whose request
+ * still lasts, of a contact that stands and none of whose hosts is a target already, and
+ * not kept since -- one kept, or past its time, let go here. Built after the kept hosts'. */
+static void load_worded_targets(uint64_t now)
+{
+	size_t i, j, kept_n = 0;
+
+	for (i = 0; i < n_worded_targets; i++) {
+		if (worded_targets[i].pt.fd >= 0)
+			fzn_udp_close(worded_targets[i].pt.fd);
+		worded_targets[i].pt.fd = -1;
+		fzn_wipe(&worded_targets[i].pt.pairing, sizeof(worded_targets[i].pt.pairing));
+	}
+	n_worded_targets = 0;
+	if (!running_admin || !contact_id || !node_apply.store || !running_admin->state->config.has_share)
+		return;
+	if (fzn_contact_asked_each(node_apply.store, worded_from_asked, &now) != FZN_CONTACT_REQUEST_OK)
+		say(FZN_ENTRY_WARNING, "contact/request",
+		    "the requests this user sent would not walk: a host taken on its card's word may go unasked");
+	for (i = 0; i < n_worded; i++) {
+		const fzn_contact_device_t *d = &worded[i].d;
+		fzn_contact_device_t held;
+		struct contact_target *ct;
+
+		if (worded[i].until <= now || !fzn_node_admin_contact_stands(running_admin, d->owner)
+		    || fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK) {
+			say(FZN_ENTRY_DEBUG, "contact/devices", "a host taken on its card's word is %s",
+			    worded[i].until <= now ? "past its request's life, and let go"
+			                           : "kept, or of no contact now, and asked no more as one");
+			continue;
+		}
+		worded[kept_n++] = worded[i];
+		for (j = 0; j < ncontact_targets && memcmp(contact_targets[j].contact, d->owner, FZN_PUBKEY_LEN) != 0; j++)
+			;
+		if (j < ncontact_targets || !d->port)
+			continue;
+		if (n_worded_targets == worded_targets_cap) {
+			size_t cap = worded_targets_cap ? worded_targets_cap * 2u : 8u, k;
+			struct contact_target *more;
+
+			/* NOT GROWN UNDER A TALK IN FLIGHT, which holds a pointer into the table:
+			 * the rest wait for the next round. */
+			if (fzn_node_asks_pending(&round_asks) != 0
+			    || !(more = realloc(worded_targets, cap * sizeof(*more)))) {
+				say(FZN_ENTRY_INFO, "contact/devices",
+				    "%zu host(s) taken on their card's word asked this round: the rest wait for room",
+				    n_worded_targets);
+				continue;
+			}
+			worded_targets = more;
+			for (k = worded_targets_cap; k < cap; k++)
+				worded_targets[k].pt.fd = -1;
+			worded_targets_cap = cap;
+		}
+		ct = &worded_targets[n_worded_targets];
+		memset(ct, 0, sizeof(*ct));
+		ct->pt.fd = -1;
+		memcpy(ct->host, d->address, d->address_len + 1u);
+		memcpy(ct->contact, d->owner, FZN_PUBKEY_LEN);
+		ct->pt.host = ct->host;
+		ct->pt.port = d->port;
+		ct->metric = 255u;
+		if (fzn_node_pairing_derive(contact_id, d->record, &running_admin->state->config.share_capability,
+		                            wall_clock(), &ct->pt.pairing)
+		            != FZN_NODE_PAIR_OK
+		    || !open_target_on(&ct->pt, -1, contact_family, contact_id->pubkey, contact_hash_ops,
+		                       contact_aead_ops, contact_rng_ops))
+			continue;
+		n_worded_targets++;
+	}
+	n_worded = kept_n;
+}
+
+/* WHETHER `pt` IS ONE OF THEM: asked, and offered nothing. */
+static int worded_target(const struct pull_target *pt)
+{
+	size_t i;
+
+	for (i = 0; i < n_worded_targets; i++)
+		if (&worded_targets[i].pt == pt)
+			return 1;
+	return 0;
 }
 
 #define FZND_SETTLE_EVERY 3600u
@@ -13951,6 +14118,10 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 	if (fzn_node_admin_contact_stands(running_admin, r.card.host.owner)) {
 		if (keep_device(r.card.host.owner, &r.card.host))
 			contact_pair_due = 1;
+		/* OR NOT YET KNOWN TO BE THEIRS, sec 1995: asked for their set, as long as the
+		 * request is sent. */
+		else
+			(void)worded_take(&r.card.host, r.expires_at);
 		return;
 	}
 	/* A REQUEST THIS USER REFUSED, sent again by the asker's rounds: not
@@ -14140,8 +14311,12 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
 	            != FZN_CONTACT_CARD_OK
 	    || fzn_contact_card_decode(bytes, len, &card) != FZN_CONTACT_CARD_OK)
 		return (size_t)snprintf(reply, cap, "malformed not a contact card\n");
+	/* ON ITS OWN WORD, sec 1995: a card from a device paired by one in charge other than
+	 * the first holds a chain from that one (sec 1937), which this host, holding no set of
+	 * the card's owner, cannot judge. The request goes on the card's word, and the device
+	 * is the owner's once the set it is told of vouches for it. */
 	if (!contact_id || !node_apply.capability
-	    || fzn_contact_card_verify(&card, contact_id->sign, node_apply.capability, now)
+	    || fzn_contact_card_verify_worded(&card, contact_id->sign, node_apply.capability, now)
 	               != FZN_CONTACT_CARD_OK)
 		return (size_t)snprintf(reply, cap, "error the card does not hold\n");
 	if (ours(card.host.owner) || ours(fzn_contact_device_key(&card.host)))
@@ -14167,7 +14342,10 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
 	default:
 		return (size_t)snprintf(reply, cap, "error %s\n", why ? why : "not added");
 	}
-	(void)keep_device(card.host.owner, &card.host);
+	/* KEPT WHERE IT IS THE OWNER'S, by a chain from the first key or the set already told;
+	 * else asked for the set, while the request lasts. */
+	if (!keep_device(card.host.owner, &card.host))
+		(void)worded_take(&card.host, now + FZND_REQUEST_LIFE_S);
 	/* THE REQUEST, carrying this host's card built above; small enough, with its box,
 	 * for one datagram. */
 	a.card = card;
@@ -14337,7 +14515,9 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
 	default:
 		return -4;
 	}
-	(void)keep_device(root, &one.request.card.host);
+	/* KEPT, or not yet known to be the asker's: asked for their set, sec 1995. */
+	if (!keep_device(root, &one.request.card.host))
+		(void)worded_take(&one.request.card.host, one.request.expires_at);
 	/* ANSWERED, and remembered as a refusal is (sec 1799): the asker's node
 	 * says its request each round until its next round hears this host,
 	 * and a removal before that put the same request before this user
@@ -21080,7 +21260,9 @@ static int contact_talk_begin(struct contact_talk *ct)
 		if (ct->by_relay && relayed_of(pt, ct->now) < 0)
 			continue;
 		ct->phase = CONTACT_OFFER;
-		ct->offered = 0;
+		/* A HOST TAKEN ON ITS CARD'S WORD IS OFFERED NOTHING, sec 1995: this user's devices
+		 * are told only to one known to be the contact's. */
+		ct->offered = worded_target(pt) ? n_contact_own : 0u;
 		ct->ht.contact = ct->contact;
 		ct->ht.asked = pt->pairing.node;
 		ct->ht.host = ct->names[ct->at];
@@ -21259,6 +21441,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 	/* THE HOSTS KEPT SO FAR, so a member's first round asks the contact
 	 * through one it learned last round, or from another member. */
 	load_contact_targets();
+	load_worded_targets(now);
 	answering_local = 1;
 	introduce_contacts(pulls, npulls, now);
 	answering_local = 0;
@@ -21295,6 +21478,18 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 			ct->hosts[ct->n_hosts] = pt;
 			ct->names[ct->n_hosts++] = host;
 		}
+	}
+	/* AND EACH HOST TAKEN ON ITS CARD'S WORD, sec 1995, a talk of its own: its contact has
+	 * no host kept, or it would not be one. */
+	for (i = 0; i < n_worded_targets && n_contact_talks < ct_cap + FZN_NODE_RECEIVED_MAX; i++) {
+		struct contact_talk *ct = &contact_talks[n_contact_talks++];
+
+		memcpy(ct->contact, worded_targets[i].contact, FZN_PUBKEY_LEN);
+		ct->n_hosts = ct->at = 0;
+		ct->ok = ct->by_relay = 0;
+		ct->now = now;
+		ct->hosts[ct->n_hosts] = &worded_targets[i].pt;
+		ct->names[ct->n_hosts++] = worded_targets[i].host;
 	}
 	contact_turn++;
 	for (k = 0; k < n_contact_talks; k++) {

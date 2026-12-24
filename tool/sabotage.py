@@ -9931,7 +9931,7 @@ SABOTAGES = [
 	(
 		"device-of-a-second-root-unknown",
 		"node/daemon.c",
-		"\t\t        || (!fzn_node_apply_chain_from(&node_apply, key, node_apply.capability, owner, d->hops, &hop_count)\n\t\t            && ",
+		"\t\t        || (((i == 0 && FZN_FAULT_REFUSE(\"card.first-chain\"))\n\t\t             || !fzn_node_apply_chain_from(&node_apply, key, node_apply.capability, owner, d->hops, &hop_count))\n\t\t            && ",
 		"\t\t        || (",
 		"a device let in from the second computer is nobody's to any contact; live_first_host only -- sec 1864",
 	),
@@ -21557,7 +21557,7 @@ SABOTAGES = [
 	(
 		"contact-card-host-entry-holds",
 		"node/contact_card.c",
-		"\tif (fzn_contact_device_verify(&card->host, sign, member, now) != FZN_CONTACT_DEVICE_OK)\n\t\treturn FZN_CONTACT_CARD_ERR_REFUSED;\n",
+		"\tif ((worded ? fzn_contact_device_verify_worded(&card->host, sign, member, now)\n\t            : fzn_contact_device_verify(&card->host, sign, member, now))\n\t    != FZN_CONTACT_DEVICE_OK)\n\t\treturn FZN_CONTACT_CARD_ERR_REFUSED;\n",
 		"",
 		"a card naming a host its root never made a member is taken, and a stranger poses as the user -- sec 617",
 	),
@@ -21599,7 +21599,7 @@ SABOTAGES = [
 	(
 		"contact-request-card-holds",
 		"node/contact_request.c",
-		"\tif (fzn_contact_card_verify(&r->card, sign, member, now) != FZN_CONTACT_CARD_OK)\n\t\treturn FZN_CONTACT_REQUEST_ERR_REFUSED;\n",
+		"\tif (fzn_contact_card_verify_worded(&r->card, sign, member, now) != FZN_CONTACT_CARD_OK)\n\t\treturn FZN_CONTACT_REQUEST_ERR_REFUSED;\n",
 		"",
 		"a request whose card does not hold is queued, under a root nobody proved -- sec 619",
 	),
@@ -23006,6 +23006,34 @@ SABOTAGES = [
 		"\treturn fzn_chain_verify(hops, d->hop_count, from, member, now, sign, NULL, NULL, &chain) == FZN_CHAIN_OK\n",
 		"\treturn 1 || fzn_chain_verify(hops, d->hop_count, from, member, now, sign, NULL, NULL, &chain) == FZN_CHAIN_OK\n",
 		"a device's chain from one in charge is taken unread; trusted_test -- sec 1927",
+	),
+	(
+		"worded-card-chain-unread",
+		"node/contact_devices.c",
+		"\treturn fzn_contact_device_verify(&from_its_grantor, sign, member, now);\n",
+		"\t(void)from_its_grantor;\n\treturn FZN_CONTACT_DEVICE_OK;\n",
+		"a card taken on its own word is taken with a chain nobody signed; contact_card_test -- sec 1995",
+	),
+	(
+		"worded-card-refused-at-add",
+		"node/daemon.c",
+		"\t    || fzn_contact_card_verify_worded(&card, contact_id->sign, node_apply.capability, now)\n",
+		"\t    || fzn_contact_card_verify(&card, contact_id->sign, node_apply.capability, now)\n",
+		"a stranger refuses the card of a device paired by a second in charge; live_far_card b only -- sec 1995",
+	),
+	(
+		"worded-request-refused",
+		"node/contact_request.c",
+		"\tif (fzn_contact_card_verify_worded(&r->card, sign, member, now) != FZN_CONTACT_CARD_OK)\n",
+		"\tif (fzn_contact_card_verify(&r->card, sign, member, now) != FZN_CONTACT_CARD_OK)\n",
+		"a stranger refuses the request of a device paired by a second in charge; live_far_card c only -- sec 1995",
+	),
+	(
+		"worded-host-never-asked",
+		"node/daemon.c",
+		"\t\tif (j < ncontact_targets || !d->port)\n\t\t\tcontinue;\n",
+		"\t\tif (1 || j < ncontact_targets || !d->port)\n\t\t\tcontinue;\n",
+		"a host taken on its card's word is never asked for its set, and never the person's; live_far_card b only -- sec 1995",
 	),
 	(
 		"contact-room-grown-in-rounds-only",

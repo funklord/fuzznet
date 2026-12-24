@@ -175,16 +175,17 @@ fzn_contact_card_err_t fzn_contact_card_decode(const uint8_t *bytes, size_t len,
 	return FZN_CONTACT_CARD_OK;
 }
 
-fzn_contact_card_err_t fzn_contact_card_verify(const fzn_contact_card_t *card,
-                                               const fzn_sign_ops_t *sign,
-                                               const fzn_cap_id_t *member, uint64_t now)
+static fzn_contact_card_err_t verify(const fzn_contact_card_t *card, const fzn_sign_ops_t *sign,
+                                     const fzn_cap_id_t *member, uint64_t now, int worded)
 {
 	static uint8_t bytes[FZN_CONTACT_CARD_MAX];
 	size_t n;
 
 	if (!card || !sign || !sign->verify || !member)
 		return FZN_CONTACT_CARD_ERR_MALFORMED;
-	if (fzn_contact_device_verify(&card->host, sign, member, now) != FZN_CONTACT_DEVICE_OK)
+	if ((worded ? fzn_contact_device_verify_worded(&card->host, sign, member, now)
+	            : fzn_contact_device_verify(&card->host, sign, member, now))
+	    != FZN_CONTACT_DEVICE_OK)
 		return FZN_CONTACT_CARD_ERR_REFUSED;
 	n = build(card, card->sig, bytes, sizeof(bytes));
 	if (!n
@@ -193,6 +194,20 @@ fzn_contact_card_err_t fzn_contact_card_verify(const fzn_contact_card_t *card,
 	if (now != 0u && card->expires_at != 0u && card->expires_at < now)
 		return FZN_CONTACT_CARD_ERR_EXPIRED;
 	return FZN_CONTACT_CARD_OK;
+}
+
+fzn_contact_card_err_t fzn_contact_card_verify(const fzn_contact_card_t *card,
+                                               const fzn_sign_ops_t *sign,
+                                               const fzn_cap_id_t *member, uint64_t now)
+{
+	return verify(card, sign, member, now, 0);
+}
+
+fzn_contact_card_err_t fzn_contact_card_verify_worded(const fzn_contact_card_t *card,
+                                                      const fzn_sign_ops_t *sign,
+                                                      const fzn_cap_id_t *member, uint64_t now)
+{
+	return verify(card, sign, member, now, 1);
 }
 
 /* ---- text: RFC 4648 base32, uppercase, unpadded, as provision/ writes ---- */

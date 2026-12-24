@@ -147,6 +147,54 @@ static void test_a_card_round_trips_and_holds(void)
 	      "expiry is not read: past it held, or before it did not");
 }
 
+/* ON ITS OWN WORD, sec 1995: a card from a device paired by one in charge other than the
+ * first, its chain from that one's key, held whole for a stranger to send its request on --
+ * and nothing that is not whole. `other` stands for the second device in charge. */
+static void test_a_card_on_its_own_word(void)
+{
+	static fzn_contact_card_t c;
+
+	card_of(&c);
+	signing_as = other[0];
+	CHECK(fzn_chain_mint(other, host, &member, 100u, FZN_NO_EXPIRY, 0, &SIGN, c.host.hops[0]) == FZN_CHAIN_OK,
+	      "fixture: a chain from another key");
+	signing_as = host[0];
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_verify(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_ERR_REFUSED,
+	      "a card whose chain is from a key other than its owner's held as the owner's");
+	CHECK(fzn_contact_card_verify_worded(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_OK,
+	      "a card whose chain is from a second device in charge is refused on its own word");
+	CHECK(fzn_contact_card_verify_worded(&c, &SIGN, &member, 1400u) == FZN_CONTACT_CARD_OK
+	              && (c.expires_at = 1500u, fzn_contact_card_sign(&c, &SIGN)) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_verify_worded(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_ERR_EXPIRED,
+	      "a card on its own word is held past its expiry");
+	c.expires_at = 0u;
+
+	/* WHOLE OR NOTHING: its grantor's signature, its grantee, and the card's. */
+	c.host.hops[0][FZN_HOP_LEN - 1u] ^= 1u;
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_verify_worded(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_ERR_REFUSED,
+	      "a chain whose grantor never signed it held on its own word");
+	signing_as = other[0];
+	CHECK(fzn_chain_mint(other, owner, &member, 100u, FZN_NO_EXPIRY, 0, &SIGN, c.host.hops[0]) == FZN_CHAIN_OK,
+	      "fixture: a chain to another key");
+	signing_as = host[0];
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_verify_worded(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_ERR_REFUSED,
+	      "a chain to a key other than the card's host held on its own word");
+	signing_as = other[0];
+	(void)fzn_chain_mint(other, host, &member, 100u, FZN_NO_EXPIRY, 0, &SIGN, c.host.hops[0]);
+	signing_as = owner[0];
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_verify_worded(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_ERR_REFUSED,
+	      "a card its host never signed held on its own word");
+	signing_as = host[0];
+	c.host.hop_count = 0u;
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_verify_worded(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_ERR_REFUSED,
+	      "a host with no chain, not its owner, held on its own word");
+}
+
 static void test_what_a_card_may_say(void)
 {
 	static fzn_contact_card_t c;
@@ -276,6 +324,7 @@ int main(void)
 	memset(member.b, 0x44, sizeof(member.b));
 	test_the_suite_can_tell_pass_from_fail();
 	test_a_card_round_trips_and_holds();
+	test_a_card_on_its_own_word();
 	test_what_a_card_may_say();
 	test_a_card_as_text();
 	test_a_character_too_many_at_every_remainder();
