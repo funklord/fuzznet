@@ -96445,3 +96445,17 @@ Sabotage: one entry, the device judgement. **The rest are layers behind it, not 
 with `member_host_owner`'s refusal removed the test passes, F1 being un-paired at B and C
 already; with the device judgement removed and b's check skipped, c and d still pass, by the
 refusals of its asking and its lines.
+
+## 1978. A host with no card of its own is refused a contact whole, 2026-12-24 {#no-card-whole}
+
+Status:  settled 2026-12-24
+Decides: no-card-whole
+
+fuzzypickles' newcomer walk (20261224T0251Z, item 7): a host with no address added the contact
+and then answered "added, and no request sent: this host has no card" -- half done, in words
+nobody could act on. `add contact NAME CARD` now builds this host's own card first and, where
+there is none, refuses before anything is added, in the words `get card` uses ("no card: this
+host has no address and its estate no manifest entry"), which a window already answers by
+offering an address (sec 1561).
+
+**Tests:** `tool/live_no_card.py`. Sabotage: one entry (the words).

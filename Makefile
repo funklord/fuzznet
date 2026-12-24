@@ -9259,6 +9259,7 @@ else
 	@timeout 120 python3 tool/live_events.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 180 python3 tool/live_alarm_clock.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 60 python3 tool/live_log_fallback.py $(FUZZNETD)
+	@TMPDIR=/dev/shm timeout 90 python3 tool/live_no_card.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_deliver.py $(FUZZNETD)
 	@timeout 1080 python3 tool/live_contacts.py $(FUZZNETD)
 	@timeout 1000 python3 tool/live_pairing.py $(FUZZNETD)

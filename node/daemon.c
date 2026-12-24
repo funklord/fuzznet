@@ -13891,6 +13891,16 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
 		return (size_t)snprintf(reply, cap, "error the card does not hold\n");
 	if (ours(card.host.owner) || ours(fzn_contact_device_key(&card.host)))
 		return (size_t)snprintf(reply, cap, "error that card is this estate's own\n");
+	/* THIS HOST'S OWN CARD BUILT FIRST, for the request: a host with no address added the
+	 * contact and then said "no request sent: this host has no card", half done, in words
+	 * the person could do nothing with (fuzzypickles, 2026-12-24). Refused now before
+	 * anything is added, in the words `get card` uses. */
+	memset(&a, 0, sizeof(a));
+	if (!own_card(&a.request.card, self_len ? self : NULL, self_len,
+	              FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - 124u, own_bytes, &own_len))
+		return (size_t)snprintf(reply, cap,
+		                        "error no card: this host has no address and its estate no manifest entry; "
+		                        "nothing was added\n");
 	switch (fzn_node_admin_contact_add(running_admin, card.host.owner, (const char *)name,
 	                                   name_len, &why)) {
 	case 0:
@@ -13903,14 +13913,9 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
 		return (size_t)snprintf(reply, cap, "error %s\n", why ? why : "not added");
 	}
 	(void)keep_device(card.host.owner, &card.host);
-	/* THE REQUEST, carrying this host's card; small enough, with its box,
+	/* THE REQUEST, carrying this host's card built above; small enough, with its box,
 	 * for one datagram. */
-	memset(&a, 0, sizeof(a));
 	a.card = card;
-	if (!own_card(&a.request.card, self_len ? self : NULL, self_len,
-	              FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - 124u, own_bytes, &own_len))
-		return (size_t)snprintf(reply, cap,
-		                        "error added, and no request sent: this host has no card\n");
 	memcpy(a.request.target, fzn_contact_device_key(&card.host), FZN_PUBKEY_LEN);
 	if (!contact_rng_ops->fill(contact_rng_ops->ctx, a.request.nonce, sizeof(a.request.nonce)))
 		return (size_t)snprintf(reply, cap, "error added, and no request sent\n");

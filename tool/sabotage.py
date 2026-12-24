@@ -9922,6 +9922,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"no-card-half-added",
+		"node/daemon.c",
+		"\t\t                        \"error no card: this host has no address and its estate no manifest entry; \"\n",
+		"\t\t                        \"error added, and no request sent: \"\n",
+		"a host with no card of its own says its refusal in words nobody can act on; live_no_card -- sec 1978",
+	),
+	(
 		"settled-back-to-delivered",
 		"node/messages.c",
 		"\t\tif (now == FZN_MESSAGE_SETTLED || now == FZN_MESSAGE_NOT_DELIVERED || now == FZN_MESSAGE_UNSENT)\n",
