@@ -1084,7 +1084,15 @@ bool fzn_conversation_view::refresh()
 		if (choice_key(m_lines->item(i)) == m_chosen)
 			at = i;
 	if (at >= 0) {
+		/* CHOSEN AGAIN WHERE IT IS, NOT SCROLLED TO (fuzzypickles' Android
+		 * walk, item 9): the reader's place is refresh_lines()'s, and a
+		 * list scrolling to its current row took a reader at the newest
+		 * line back to the one picked last -- each time a host opened the
+		 * conversation again, as one does when the phone is turned. */
+		const bool scrolls = m_lines->hasAutoScroll();
+		m_lines->setAutoScroll(false);
 		m_lines->setCurrentRow(at);
+		m_lines->setAutoScroll(scrolls);
 	} else if (!m_chosen.isEmpty()) {
 		m_chosen.clear();
 		/* Not long work's offer, which is its Stop (sec 1710). */

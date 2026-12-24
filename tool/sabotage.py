@@ -1576,6 +1576,13 @@ SABOTAGES = [
 		"a group is listed to share with by its name, not its @ address -- fuzzypickles' Android walk, item 11",
 	),
 	(
+		"conversation-view-rechosen-scrolls",
+		"gui/conversation_view.cpp",
+		"\t\tm_lines->setAutoScroll(false);\n\t\tm_lines->setCurrentRow(at);\n",
+		"\t\tm_lines->setCurrentRow(at);\n",
+		"a conversation opened again keeps a reader at the newest line, not the one chosen -- fuzzypickles' Android walk, item 9",
+	),
+	(
 		"group-view-leave-unasked",
 		"gui/group_view.cpp",
 		"\t\tif (m_again.confirmed(m_group))\n",
@@ -28487,8 +28494,8 @@ SABOTAGES = [
 	(
 		"notice-chosen-line-dropped",
 		"gui/conversation_view.cpp",
-		"\tif (at >= 0) {\n\t\tm_lines->setCurrentRow(at);\n",
-		"\tif (0) {\n",
+		"\tif (at >= 0) {\n\t\t/* CHOSEN AGAIN WHERE IT IS, NOT SCROLLED TO",
+		"\tif (0) {\n\t\t/* CHOSEN AGAIN WHERE IT IS, NOT SCROLLED TO",
 		"a refresh drops the line chosen, and its offer with it -- sec 1253",
 	),
 	(

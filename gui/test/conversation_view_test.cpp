@@ -280,6 +280,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	if (const size_t n = draft_answer(line, reply, cap))
 		return n;
+	/* ROT SAID THIRTY LINES, more than a phone's screen holds (fuzzypickles'
+	 * Android walk, item 9). */
+	if (!strcmp(line, "list message rot 0")) {
+		size_t at = (size_t)snprintf(reply, cap, "ok 0 30 0");
+		for (int i = 30; i >= 1 && at < cap; i--)
+			at += (size_t)snprintf(reply + at, cap - at,
+			                       " " BOB ",rot,%032x,in,read,%llu,%llu,1,line%%20number%%20%d%%20of%%20thirty", i,
+			                       1700000000000ull + (unsigned long long)i * 60000ull,
+			                       1700000000000ull + (unsigned long long)i * 60000ull, i);
+		return at + (size_t)snprintf(reply + at, cap - at, "\n");
+	}
 	/* A NODE BEFORE THE QUEUE (sec 1709): a file put in one request,
 	 * which these checks read. */
 	if (!strncmp(line, "add put ", 8)) {
@@ -2319,6 +2330,30 @@ int main(int argc, char **argv)
 		CHECK(f.open("bob") && f.typing_shown().isEmpty(), "bob typing in the group was shown in his own conversation");
 		group_bob_typing = 0;
 		typing_contacts = 0;
+	}
+
+	/* TURNED AND TURNED BACK (fuzzypickles' Android walk, item 9), the host
+	 * opening the conversation again at each turn: a reader at the newest
+	 * line is at the newest again, not at the line chosen. */
+	{
+		fzn_conversation_view r(node, nullptr);
+		QListWidget *list = r.findChild<QListWidget *>();
+		r.resize(411, 914);
+		r.show();
+		CHECK(r.open("rot") && r.lines().size() == 30, "rot's thirty lines were not shown");
+		app.processEvents();
+		r.select_line(2);
+		list->scrollToBottom();
+		app.processEvents();
+		QScrollBar *bar = list->verticalScrollBar();
+		const bool at_end = bar->maximum() > 0 && bar->value() == bar->maximum();
+		for (const QSize &sz : { QSize(914, 411), QSize(411, 914) }) {
+			r.resize(sz);
+			(void)r.open("rot");
+			app.processEvents();
+		}
+		CHECK(at_end && bar->value() == bar->maximum() && list->currentRow() == 2,
+		      "turned and back, the conversation left its newest line, or the line chosen");
 	}
 
 	CHECK(0, "deliberate");
