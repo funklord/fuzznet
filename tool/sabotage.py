@@ -10419,6 +10419,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"binary-wait-ended-by-a-signal",
+		"local/rpc_binary.c",
+		"\t\tif (r == 0 || errno != EINTR)\n\t\t\treturn 0;\n",
+		"\t\tif (r <= 0)\n\t\t\treturn 0;\n",
+		"a signal to the client ends a binary request as the node not answering; rpc_test",
+	),
+	(
 		"unsent-line-still-owed",
 		"messages/messages.c",
 		"\treturn state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_UNSENT;\n}\n",

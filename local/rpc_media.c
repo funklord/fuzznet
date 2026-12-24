@@ -55,10 +55,11 @@ static int read_within(int fd, uint8_t *out, size_t want, int ms)
 	size_t got = 0;
 
 	while (got < want) {
-		struct pollfd p = { fd, POLLIN, 0 };
 		ssize_t n;
 
-		if (poll(&p, 1, ms) <= 0)
+		/* A SIGNAL to the client goes on waiting with what is left (fzn_rpc_poll_in). The wait
+		 * counts afresh for each piece, as before. */
+		if (!fzn_rpc_poll_in(fd, ms))
 			return 0;
 		n = recv(fd, out + got, want - got, 0);
 		if (n < 0 && errno == EINTR)

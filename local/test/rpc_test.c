@@ -7,6 +7,7 @@
  * named objects' calls in binary (sec 1152) through `binary_answer`, falling
  * back to text where a node answers that it does not read them.
  */
+#define _POSIX_C_SOURCE 200809L /* sigaction, setitimer, clock_gettime */
 #include "../rpc.h"
 #include "../rpc_encoding.h"
 #include "../rpc_err.h"
@@ -36,6 +37,9 @@
 #include "../../node/rrpc_binary.h"
 #include "../../local/vocabulary.h"
 
+#include <signal.h>
+#include <sys/time.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -5911,8 +5915,62 @@ static void test_store_held(void)
 	      "a node that did not answer was read as holding");
 }
 
+/* A SIGNAL WHILE A BINARY ANSWER IS AWAITED is no silence of the node's (fuzzypickles,
+ * 2026-12-24): SIGALRM at 100 ms, with no SA_RESTART, and the answer at 300 ms, is waited
+ * for; with no answer the wait still runs its whole time. */
+static void alarm_rang(int sig)
+{
+	(void)sig;
+}
+
+static void test_poll_in_through_a_signal(void)
+{
+	int sv[2];
+	struct sigaction sa, old;
+	struct itimerval it;
+	struct timespec t0, t1;
+	pid_t pid;
+	long took;
+
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
+		CHECK(0, "fixture: a socket pair");
+		return;
+	}
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = alarm_rang;
+	(void)sigaction(SIGALRM, &sa, &old);
+	memset(&it, 0, sizeof(it));
+	it.it_value.tv_usec = 100000;
+	pid = fork();
+	if (pid == 0) {
+		struct timespec w = { 0, 300000000L };
+
+		(void)nanosleep(&w, NULL);
+		(void)write(sv[1], "x", 1);
+		_exit(0);
+	}
+	(void)setitimer(ITIMER_REAL, &it, NULL);
+	CHECK(fzn_rpc_poll_in(sv[0], 2000) == 1, "a signal while waiting ended the wait for an answer that came");
+	(void)waitpid(pid, NULL, 0);
+	{
+		char got;
+
+		(void)read(sv[0], &got, 1);
+	}
+	(void)setitimer(ITIMER_REAL, &it, NULL);
+	(void)clock_gettime(CLOCK_MONOTONIC, &t0);
+	CHECK(fzn_rpc_poll_in(sv[0], 400) == 0, "a wait with no answer said there was one");
+	(void)clock_gettime(CLOCK_MONOTONIC, &t1);
+	took = (long)(t1.tv_sec - t0.tv_sec) * 1000L + (long)(t1.tv_nsec - t0.tv_nsec) / 1000000L;
+	CHECK(took >= 350, "a signal cut a wait with no answer short");
+	(void)sigaction(SIGALRM, &old, NULL);
+	(void)close(sv[0]);
+	(void)close(sv[1]);
+}
+
 int main(void)
 {
+	test_poll_in_through_a_signal();
 	test_moved_more_in_binary();
 	test_backup_waited_on();
 	test_moved_verbs_in_binary();

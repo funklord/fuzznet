@@ -1,4 +1,5 @@
 /* One request in binary on the local leg: local/rpc_binary.h, sec 1152. */
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
 #include "rpc_binary.h"
 
 #include "client.h"
@@ -13,10 +14,39 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
+#include <time.h>
 #include <unistd.h>
 
-/* HOW LONG A NODE MAY TAKE to answer each message, as the text leg waits. */
-#define BINARY_WAIT_MS 5000
+/* HOW LONG A NODE MAY TAKE to answer each message, as the text leg waits: 10 s. It was
+ * 5 s, and a page of 256 notes taking 1.6 s on a loaded machine ended an import
+ * (fuzzypickles, 2026-12-24). */
+#define BINARY_WAIT_MS 10000
+
+int fzn_rpc_poll_in(int fd, int ms)
+{
+	struct timespec t0, t1;
+	int left = ms;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &t0);
+	for (;;) {
+		struct pollfd p = { fd, POLLIN, 0 };
+		int r = poll(&p, 1, left);
+		long gone;
+
+		if (r > 0)
+			return 1;
+		if (r == 0 || errno != EINTR)
+			return 0;
+		/* A SIGNAL to the client -- a terminal resized -- is no silence of the node's: the
+		 * wait goes on with what is left of it (fuzzypickles, 2026-12-24: an import stopped
+		 * after 256 of 1500 notes, the node having done what was asked). */
+		(void)clock_gettime(CLOCK_MONOTONIC, &t1);
+		gone = (long)(t1.tv_sec - t0.tv_sec) * 1000L + (long)(t1.tv_nsec - t0.tv_nsec) / 1000000L;
+		if (gone >= ms)
+			return 0;
+		left = ms - (int)gone;
+	}
+}
 
 void fzn_rpc_connect_words(const fzn_rpc_t *c, fzn_client_err_t err, char *out, size_t cap)
 {
@@ -170,10 +200,9 @@ int fzn_rpc_binary(fzn_rpc_t *c, const uint8_t *msg, size_t len, fzn_rpc_binary_
 	}
 	/* EVERY ANSWER, handed on as each is whole, until the node closes. */
 	for (;;) {
-		struct pollfd p = { fd, POLLIN, 0 };
 		size_t used = 0;
 
-		if (poll(&p, 1, BINARY_WAIT_MS) <= 0) {
+		if (!fzn_rpc_poll_in(fd, BINARY_WAIT_MS)) {
 			(void)close(fd);
 			return binary_fail(c, FZN_RPC_ERR_SEND_FAILED, "the node did not answer");
 		}

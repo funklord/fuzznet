@@ -66589,6 +66589,13 @@ written by hand and checks the row against the text verb's answer, so
 with fuzzypickles, whose clients switch -- each category its SUBCMDs in
 128-191 under its own CMD.
 
+**A signal is no silence** (fuzzypickles, 20261224T1451Z): the binary wait took any `poll()` of
+zero or less for the node's silence, EINTR with it, and a client with a signal handler -- a terminal
+resized -- lost the request it was at: an import stopped after 256 of 1500 notes while the node had
+done what was asked. `fzn_rpc_poll_in` waits on with what is left after EINTR, for the binary leg and
+the media pieces; and the binary wait is 10 s for each answer, as the text leg's is (it was 5).
+`rpc_test` rings SIGALRM, without SA_RESTART, during a wait; sabotage `binary-wait-ended-by-a-signal`.
+
 ## 1153. The inbox of 2026-11-14, and an empty library's NULL sort
 
 **Seven messages, recorded here before they are deleted from

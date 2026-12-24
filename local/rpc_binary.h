@@ -45,6 +45,10 @@ void fzn_rpc_log(const fzn_rpc_t *c, fzn_entry_level_t level, const char *fmt, .
 #endif
         ;
 void fzn_rpc_log_failure(const fzn_rpc_t *c);
+
+/* WHETHER `fd` HAS SOMETHING TO READ within `ms`: 1, or 0 for a wait run out or a fault. A
+ * signal to the client goes on waiting with what is left of `ms`. */
+int fzn_rpc_poll_in(int fd, int ms);
 #define FZN_RPC_LOG(...) fzn_rpc_log(__VA_ARGS__)
 #define FZN_RPC_LOG_FAILURE(c) fzn_rpc_log_failure(c)
 #else
