@@ -9505,6 +9505,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE REPLACED, taken out with it, sec 1980.
 	@timeout 420 python3 tool/live_replaced.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# THE ONLY ONE IN CHARGE LOST, and the way out that works, sec 1969.
+	@timeout 420 python3 tool/live_alone.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_settled.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 440 python3 tool/live_halt.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# AN ESTATE'S INVITE DEPLOYED OVER SSH, and joined by, sec 1894.

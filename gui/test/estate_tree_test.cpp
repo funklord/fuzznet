@@ -50,6 +50,10 @@ static char last_hold[128];
 /* BACKUP IN CHARGE, two of three needed (sec 1937): taking it out offers a lower k. */
 static int backup_in_charge;
 static char k_asked[32];
+/* THE DAY SOMETHING GOES WRONG (fuzzypickles, item 4): backup03 alone in charge, this device
+ * not; what marking lost answers; a take-out refused. */
+static int only_backup_in_charge, revoke_refused;
+static const char *lost_reply;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -88,10 +92,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "add lost machine ", 17) || !strncmp(line, "remove lost machine ", 20)) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		marked_lost = line[0] == 'a';
+		if (marked_lost && lost_reply)
+			return (size_t)snprintf(reply, cap, "%s", lost_reply);
 		return (size_t)snprintf(reply, cap, marked_lost ? "ok 1 0 2 3 acting\n" : "ok 1 0 0 4 -\n");
 	}
 	if (!strcmp(line, "get trusted-k"))
 		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 2 1\n" : "ok 1 2 1 1\n");
+	if (!strcmp(line, "list root") && only_backup_in_charge)
+		return (size_t)snprintf(reply, cap, only_backup_in_charge == 2 ? "ok 1 0\n" : "ok 1 1 " BACKUP_ROOT "\n");
 	if (!strcmp(line, "list root"))
 		/* AS A NODE LISTS THEM: a key marked lost here is no longer among the roots standing. */
 		return (size_t)snprintf(reply, cap, backup_in_charge && !marked_lost ? "ok 2 3 " SELF ",acting " BACKUP_ROOT " " SNURRA "\n"
@@ -100,6 +108,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(k_asked, sizeof k_asked, "%s", line + 14);
 		return (size_t)snprintf(reply, cap, "ok 2\n");
 	}
+	if (!strncmp(line, "add root ", 9)) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok %s\n", line + 9);
+	}
+	if (!strncmp(line, "revoke machine ", 15) && revoke_refused)
+		return (size_t)snprintf(reply, cap, "error this node holds no key that stands as a root\n");
 	if (!strncmp(line, "revoke machine ", 15)) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok 2 0\n");
@@ -284,6 +298,45 @@ int main(int argc, char **argv)
 		CHECK(v.mark_lost(3600) && qAbs(QString(last_hold).section("since=", 1).toLongLong() - (now - 3600)) < 5
 		              && v.mark_found(),
 		      "an hour out of hand is not a time an hour ago");
+
+		/* THE ONLY ONE IN CHARGE, said beforehand (fuzzypickles, the day something goes wrong,
+		 * item 4): this machine alone, backup03 offered and put in charge by its key. */
+		CHECK(v.refresh() && v.alone_said().startsWith("Only this device is in charge.") && v.alone_said().contains("backup03")
+		              && v.alone_offered() == QStringLiteral(BACKUP),
+		      "one machine alone in charge, with another there, was not said with whom to put in charge");
+		last_hold[0] = '\0';
+		CHECK(v.put_in_charge() && !strcmp(last_hold, "add root " BACKUP) && v.status().startsWith("backup03 is in charge too"),
+		      "the device offered was not put in charge by its key");
+		backup_in_charge = 1;
+		CHECK(v.refresh() && v.alone_said().isEmpty() && v.alone_offered().isEmpty(),
+		      "two machines in charge were said to be one alone");
+		backup_in_charge = 0;
+		/* FROM THE OTHER SIDE: backup03 alone, said, and nothing offered here, where it is done there. */
+		only_backup_in_charge = 1;
+		CHECK(v.refresh() && v.alone_said().startsWith("Only backup03 is in charge.") && v.alone_offered().isEmpty()
+		              && !v.put_in_charge(),
+		      "another machine alone in charge was not said, or offered from here");
+		/* AND LOST: nobody left in charge, the way that works named, nothing that cannot be. */
+		only_backup_in_charge = 2;
+		lost_reply = "ok 1 0 0 0 -\n";
+		v.choose(BACKUP_M);
+		CHECK(v.mark_lost(0) && v.status().contains("only device in charge") && v.status().contains("restore the backup")
+		              && v.status().contains("say it was found") && !v.status().contains("press it again"),
+		      "the only one in charge marked lost did not name the way out, or named one that cannot be");
+		shown.clear();
+		want = QStringLiteral("It will not turn up...");
+		tree->customContextMenuRequested(at);
+		CHECK(!shown.contains("Take it out for good") && v.status().contains("restore the backup"),
+		      "taking out for every device was offered where nobody in charge is left");
+		/* REFUSED ANYWAY: the node's words and the window's, a sentence each. */
+		revoke_refused = 1;
+		CHECK(!v.take_out() && v.status() == QStringLiteral("Not taken out: this node holds no key that stands as a root. "
+		                                                    "It is refused on this device and no other."),
+		      "a refused take-out ran the node's words into the window's");
+		revoke_refused = 0;
+		lost_reply = nullptr;
+		only_backup_in_charge = 0;
+		CHECK(v.mark_found(), "the machine was not found again");
 		fzn_menu_set_exec(nullptr);
 	}
 
@@ -406,7 +459,8 @@ int main(int argc, char **argv)
 		QPushButton *machines = nullptr, *peers = nullptr;
 
 		for (QPushButton *b : w.findChildren<QPushButton *>())
-			(b->text() == QStringLiteral("Machines") ? machines : peers) = b;
+			if (b->text() == QStringLiteral("Machines") || b->text() == QStringLiteral("Peers"))
+				(b->text() == QStringLiteral("Machines") ? machines : peers) = b;
 		w.refresh();
 		w.resize(300, 480);
 		w.show();

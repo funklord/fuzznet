@@ -5953,9 +5953,87 @@ static int do_cap_show(void) {
 	return 0;
 }
 
+/* THOSE IN CHARGE THAT ARE DEVICES: the estate's roots but a spare, which no device keeps
+ * and which only takes out (sec 1870), and a machine's fallback key (sec 1939). How many,
+ * whether this device acts as one, and the one's key where there is exactly one. -1 when
+ * the node would not say. */
+static int devices_in_charge(int *acting, char only[65]) {
+	static fzn_rpc_roots_t roots;
+	fzn_rpc_spare_t spares[32];
+	size_t n_spares = 0, i, j;
+	int count = 0;
+	*acting = 0;
+	only[0] = '\0';
+	if (fzn_rpc_roots(&g_call, &roots) != FZN_RPC_OK || roots.more) return -1;
+	if (fzn_rpc_spare_list(&g_call, spares, sizeof spares / sizeof spares[0], &n_spares) != FZN_RPC_OK) n_spares = 0;
+	for (i = 0; i < roots.count; i++) {
+		int spare = 0;
+		for (j = 0; j < n_spares && j < sizeof spares / sizeof spares[0]; j++)
+			spare = spare || strcasecmp(spares[j].key, roots.root[i].key) == 0;
+		if (spare || roots.root[i].fallback) continue;
+		if (roots.root[i].acting) *acting = 1;
+		if (!count++) snprintf(only, 65, "%s", roots.root[i].key);
+	}
+	if (count != 1) only[0] = '\0';
+	return count;
+}
+
+/* THIS DEVICE'S KEY, as another puts it in charge by: its host key. */
+static int own_key(char hex[65]) {
+	static fzn_rpc_status_resp_t v;
+	if (fzn_rpc_status(&g_call, &v) != FZN_RPC_OK) return 0;
+	fzn_hex_encode(v.has_host ? v.host_pubkey : v.user_pubkey, 32, hex);
+	return 1;
+}
+
+/* THE ONLY ONE IN CHARGE GONE, and no device left that may take it out or let another in
+ * (fuzzypickles' walk of the day something goes wrong, item 4): the way that works, said
+ * where it is met -- tried to its end in live_alone b to d. */
+static void say_way_with_backup(const char *lost) {
+	char mine[65];
+	if (!own_key(mine)) snprintf(mine, sizeof mine, "%s", "THIS_DEVICE_KEY");
+	printf("it was the only device in charge: no device left can take it out for all of them, or put another in charge\n"
+	       "with its backup there is a way: restore it on another device (restore --from FILE, on a node nobody has "
+	       "used), there estate-root-add --key %s, and here host-found --host %s, as a device marked lost is heard "
+	       "in nothing it does; once estate-show here lists this device as one acting, host-lost --host %s and "
+	       "host-gone --host %s here\n"
+	       "without a backup it stays out only where it is marked lost: host-lost on each of your devices\n",
+	       mine, lost, lost, lost);
+}
+
+/* ONE DEVICE IN CHARGE AND OTHERS THERE, said while one of them could still be put in charge. */
+static void say_if_alone_in_charge(const char *other, const char *other_name) {
+	int acting = 0;
+	char only[65];
+	if (!other[0] || devices_in_charge(&acting, only) != 1) return;
+	if (acting)
+		printf("only this device is in charge: were it lost, no other could take it out or let a new one in. "
+		       "Put %s in charge too: estate-root-add --key %s\n",
+		       other_name, other);
+	else {
+		char mine[65];
+		if (!own_key(mine)) return;
+		printf("only %.16s is in charge: were it lost, no other device could take it out or let a new one in. "
+		       "Put this device in charge too, there: estate-root-add --key %s\n",
+		       only, mine);
+	}
+}
+
+/* THE FIRST SIBLING LINKED, for the line above: whom to put in charge. */
+typedef struct {
+	size_t n;
+	char key[65];
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+} host_list_t;
+
 static void host_line(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 	cli_safe_t sn, sa;
-	(*(size_t *)ctx)++;
+	host_list_t *l = ctx;
+	l->n++;
+	if (!l->key[0] && e->valid && !e->unlinked && !e->out) {
+		fzn_hex_encode(e->host_pubkey, sizeof e->host_pubkey, l->key);
+		snprintf(l->name, sizeof l->name, "%s", cli_safe(e->name, &sn));
+	}
 	/* OUT of the estate, sec 1980: taken out, revoked or marked lost, whatever pairing stands. */
 	printf("%-16s %-8s ", cli_safe(e->name, &sn),
 	       e->out ? "out" : e->unlinked ? "unlinked" : e->valid ? "valid" : "INVALID");
@@ -5965,10 +6043,12 @@ static void host_line(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 
 static int do_host_list(void) {
 	/* EVERY SIBLING, however many (sec 1825). */
-	size_t n = 0;
-	const int rc = fzn_rpc_siblings_each(&g_call, host_line, &n);
+	static host_list_t l;
+	memset(&l, 0, sizeof l);
+	const int rc = fzn_rpc_siblings_each(&g_call, host_line, &l);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	if (n == 0) printf("(no siblings registered)\n");
+	if (l.n == 0) printf("(no siblings registered)\n");
+	say_if_alone_in_charge(l.key, l.name);
 	return 0;
 }
 
@@ -6201,9 +6281,18 @@ static int do_host_lost(const cli_opts_t *o, int found) {
 	if (told.left) printf("%zu key(s) of that machine were not marked\n", told.left);
 	if (told.removals)
 		printf("%zu root(s) it removed before that time stay removed: --seconds with more undoes it\n", told.removals);
-	if (!told.roots) printf("no root stands on this device now\n");
-	else printf("%zu root(s) stand here%s\n", told.roots, told.acting ? ", this device one of them" : "");
-	printf("do the same on each of your other devices, or host-gone --host KEY here for all of them\n");
+	if (!told.roots) {
+		/* NOBODY IN CHARGE IS LEFT: host-gone could only be refused here, as anywhere. */
+		printf("no device in charge stands on this device now\n");
+		say_way_with_backup(hex);
+		return 0;
+	}
+	printf("%zu in charge stand here%s\n", told.roots, told.acting ? ", this device one of them" : "");
+	if (told.acting) printf("do the same on each of your other devices, or host-gone --host %s here for all of them\n", hex);
+	else
+		printf("do the same on each of your other devices, or host-gone --host %s on one in charge for all of them: "
+		       "this device is not in charge\n",
+		       hex);
 	return 0;
 }
 
@@ -6216,7 +6305,18 @@ static int do_host_gone(const cli_opts_t *o) {
 		return 1;
 	}
 	const int rc = fzn_rpc_machine_revoke(&g_call, key, &voted, &refused);
-	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (rc != FZN_RPC_OK) {
+		int acting = 0;
+		char only[65], hex[65];
+		(void)call_failed(rc);
+		/* REFUSED FOR WANT OF STANDING: where it can be done instead, or how. */
+		const int in_charge = devices_in_charge(&acting, only);
+		fzn_hex_encode(key, sizeof key, hex);
+		if (in_charge == 0) say_way_with_backup(hex);
+		else if (in_charge > 0 && !acting)
+			printf("this device is not in charge: host-gone --host %s on one that is takes it out for all of them\n", hex);
+		return 1;
+	}
 	printf("taken out for all your devices: %zu key(s) of that machine\n", voted);
 	if (refused) printf("%zu key(s) of it could not be: ask again\n", refused);
 	return refused ? 1 : 0;

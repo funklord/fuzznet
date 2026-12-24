@@ -96791,3 +96791,29 @@ in a form the new one reads; what it runs can be read without asking it.
 **Tests:** `peer_linux_test` (a copy of itself listening, its file deleted, then replaced),
 `tool/live_node_cli.py` n (a fuzznetd copied beside the build and replaced under it; the same
 refusal before that says nothing of it). Sabotage: two entries.
+
+**The only device in charge, lost.** A pair joined by a code is one device in charge and one
+not, and every pair stays so unless somebody puts the second in charge. With the first lost,
+`host-lost` on the second said "or host-gone --host KEY here for all of them", which `host-gone`
+then refused ("this node holds no key that stands as a root"); the window said "press it again"
+beside "No device is left here that may let others in", went on offering *It will not turn
+up...*, and ran the node's refusal into its own sentence with no full stop. No way on was named.
+
+- **Said beforehand**, while a second could still be put in charge: where those in charge (the
+  roots but a spare and a fallback key, sec 1870 and 1939) are all on one machine and another
+  device is there, the estate tree says so under its list, and on the one in charge offers *Put
+  NAME in charge*; on the other, that it is done there. `host-list` says the same with the
+  `estate-root-add --key` to give (it counts keys, not machines).
+- **Said when it happens**, by who stands in charge after the mark: this device (take it out
+  here), another (there: this one is not in charge), or none -- the way out below, and that
+  without a backup it stays out only where it is marked lost. *It will not turn up...* on a
+  device not in charge says that instead of asking, and `host-gone` refused says it too.
+- **The way out that works**, tried to its end (`tool/live_alone.py`): the lost one's backup
+  restored on a device nobody has used; there, `estate-root-add` of the one left; on that one,
+  the lost one said found, as nothing a device marked lost does after the mark is heard (measured:
+  without it, nothing in two minutes); once it acts in charge, the lost one marked lost again and
+  taken out for all devices.
+
+**Tests:** `estate_tree_test` (alone and offered, put in charge, two machines not alone, alone
+elsewhere, lost with nobody left, the refusal's sentences), `tool/live_alone.py` a to d.
+Sabotage: four entries.

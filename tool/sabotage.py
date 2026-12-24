@@ -32057,7 +32057,37 @@ SABOTAGES = [
 		"\tsay(\"error: %s\\n\", g_call.error[0] ? g_call.error : fzn_rpc_err_str(rc));\n",
 		"live_node_cli n only: a refusal from a node from before the upgrade does not say so -- sec 1969",
 	),
+	(
+		"alone-lost-way-named",
+		"gui/estate_tree.cpp",
+		"\tif (!told.roots)\n\t\tsaid.append(no_one_left_words());\n\telse if (told.acting)\n",
+		"\tif (told.acting)\n",
+		"the only one in charge marked lost is answered as if another were left, naming nothing that works; caught by estate_tree_test -- sec 1969",
+	),
+	(
+		"alone-take-out-not-offered-unheld",
+		"gui/estate_tree.cpp",
+		"\tif (known && !acting) {\n",
+		"\tif (0) {\n",
+		"taking out for every device is offered where it can only be refused; caught by estate_tree_test -- sec 1969",
+	),
+	(
+		"alone-one-machine",
+		"gui/estate_tree.cpp",
+		"\tif (known && keys.isEmpty() && machines.size() == 1) {\n",
+		"\tif (known && keys.isEmpty()) {\n",
+		"two machines in charge are said to be one alone; caught by estate_tree_test -- sec 1969",
+	),
+	(
+		"alone-cli-lost-way",
+		"cli/node_cli.c",
+		"\tif (!told.roots) {\n\t\t/* NOBODY IN CHARGE IS LEFT",
+		"\tif (0) {\n\t\t/* NOBODY IN CHARGE IS LEFT",
+		"live_alone b only: host-lost with nobody in charge left names host-gone here, which cannot be -- sec 1969",
+	),
 ]
+
+
 
 
 # Entries known to survive for a reason rather than through a gap. Listed so

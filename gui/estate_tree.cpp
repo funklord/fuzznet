@@ -108,9 +108,17 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	way->addWidget(m_machines);
 	way->addWidget(m_peers);
 	way->addStretch(1);
+	m_alone = fzn_plain_label(this);
+	m_alone->setWordWrap(true);
+	m_alone->hide();
+	m_alone_put = new QPushButton(this);
+	m_alone_put->hide();
+	connect(m_alone_put, &QPushButton::clicked, [this]() { (void)put_in_charge(); });
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(way);
 	col->addWidget(m_tree, 1);
+	col->addWidget(m_alone);
+	col->addWidget(m_alone_put, 0, Qt::AlignLeft);
 	col->addWidget(m_status);
 	/* WORDS TYPED FOR A SETTING, sec 1946, here and not in a dialog of Qt's: a second window
 	 * aborts an Android app under TalkBack, as the style gate says. Enter sets it. */
@@ -295,6 +303,16 @@ void fzn_estate_tree::ask_out(const QPoint &at)
 {
 	QMenu menu(this);
 
+	/* NOT ASKED WHERE IT COULD ONLY BE REFUSED: said instead where it can be done, or how. */
+	bool acting = false, known = false;
+	const QSet<QString> in_charge = device_keys(&acting, &known);
+	if (known && !acting) {
+		m_status->setText(in_charge.isEmpty() ? no_one_left_words()
+		                                 : tr("This device is not in charge: take it out for all your devices on one that "
+		                                      "is. Until then it is refused on this device and no other."));
+		return;
+	}
+
 	m_status->setText(tr("Take it out for all your devices? None of them lets it in again, and what it did since it was lost "
 	                     "is undone on each. If it turns up after all, it joins as a new device."));
 	QAction *yes = menu.addAction(tr("Take it out for good"));
@@ -353,6 +371,144 @@ bool fzn_estate_tree::refresh()
 		return false;
 	}
 	set_rows(rows);
+	read_alone();
+	return true;
+}
+
+/* A MACHINE BY ITS NAME: the name one of its peers gives, its key's start for none. */
+QString fzn_estate_tree::machine_name(const QString &machine) const
+{
+	for (const fzn_estate_row &r : m_rows)
+		if (machine_key(r) == machine && !r.name.isEmpty() && r.program.isEmpty())
+			return r.name;
+	for (const fzn_estate_row &r : m_rows)
+		if (machine_key(r) == machine && !r.name.isEmpty())
+			return r.name;
+	return machine.left(8);
+}
+
+/* THE KEY A PEER IS IN CHARGE AS (sec 1949): its `host/acts-as`, its host key for one that does
+ * not say. */
+QString fzn_estate_tree::acts_as(const fzn_estate_row &r) const
+{
+	const QByteArray arg = QStringLiteral("setting host=%1 host/acts-as").arg(r.peer).toUtf8();
+	const char *rest = nullptr;
+	size_t rest_len = 0;
+
+	if (fzn_rpc_node(&m_rpc->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) == FZN_RPC_OK && rest) {
+		const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed().section(QLatin1Char(' '), 1);
+
+		if (said.size() == 64)
+			return said.toLower();
+	}
+	return r.peer.toLower();
+}
+
+/*
+ * ONE MACHINE IN CHARGE, AND ANOTHER THERE that could be: lost, nobody could take it out for every
+ * device or let a new one in, which is every pair joined by a code and left at that (fuzzypickles,
+ * the day something goes wrong, item 4). Said while it can still be mended. Those in charge are
+ * the estate's roots but a spare, which no device keeps and which only takes out (sec 1870), and
+ * a machine's fallback key (sec 1939); each found by the key its peer acts as, and one that is no
+ * peer listed here is not said of at all, as it cannot be named.
+ */
+void fzn_estate_tree::read_alone()
+{
+	QSet<QString> keys;
+	bool acting = false, known = false;
+
+	m_alone_peer.clear();
+	m_alone->clear();
+	keys = device_keys(&acting, &known);
+	QSet<QString> machines;
+	for (const fzn_estate_row &r : m_rows) {
+		if (keys.isEmpty())
+			break;
+		if (r.lost || r.unlinked)
+			continue;
+		const QString as = keys.contains(r.peer.toLower()) ? r.peer.toLower() : acts_as(r);
+		if (keys.remove(as))
+			machines.insert(machine_key(r));
+	}
+	if (known && keys.isEmpty() && machines.size() == 1) {
+		const QString machine = *machines.begin();
+
+		/* WHOM TO PUT IN CHARGE: from here, a device of another machine, in hand -- a person's,
+		 * which runs no program of its own -- the one chosen where it is one; from there, this
+		 * one, where it is on another machine. */
+		const fzn_estate_row *offer = nullptr;
+		for (const fzn_estate_row &r : m_rows)
+			if (acting ? !r.self && !r.lost && !r.unlinked && r.program.isEmpty() && machine_key(r) != machine
+			                   && (!offer || r.peer == m_chosen_peer)
+			           : r.self && machine_key(r) != machine)
+				offer = &r;
+		if (offer && acting) {
+			m_alone_peer = offer->peer;
+			m_alone->setText(tr("Only this device is in charge. Were it lost, no other could take it out or let a new one in. "
+			                    "Put %1 in charge too, and either can.")
+			                         .arg(machine_name(machine_key(*offer))));
+			m_alone_put->setText(tr("Put %1 in charge").arg(machine_name(machine_key(*offer))));
+		} else if (offer) {
+			m_alone->setText(tr("Only %1 is in charge. Were it lost, no other device could take it out or let a new one in: "
+			                    "put this device in charge too, there.")
+			                         .arg(machine_name(machine)));
+		}
+	}
+	m_alone->setVisible(!m_alone->text().isEmpty());
+	m_alone_put->setVisible(!m_alone_peer.isEmpty());
+}
+
+/* THOSE IN CHARGE THAT ARE DEVICES, as the node lists them -- the lost ones not among them --
+ * but a spare, which no device keeps and which only takes out (sec 1870), and a machine's
+ * fallback key (sec 1939): their keys in lower case, `*known` clear where it would not say. */
+QSet<QString> fzn_estate_tree::device_keys(bool *acting, bool *known) const
+{
+	QSet<QString> keys;
+	auto *roots = new fzn_rpc_roots_t;
+	fzn_rpc_spare_t spares[32];
+	size_t n_spares = 0;
+
+	*acting = *known = false;
+	if (fzn_rpc_spare_list(&m_rpc->c, spares, sizeof spares / sizeof spares[0], &n_spares) != FZN_RPC_OK)
+		n_spares = 0;
+	if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK && !roots->more) {
+		*known = true;
+		for (size_t i = 0; i < roots->count; i++) {
+			bool spare = roots->root[i].fallback;
+
+			for (size_t j = 0; j < n_spares && j < sizeof spares / sizeof spares[0]; j++)
+				spare = spare || qstricmp(spares[j].key, roots->root[i].key) == 0;
+			if (!spare)
+				keys.insert(QString::fromLatin1(roots->root[i].key).toLower());
+			*acting = *acting || roots->root[i].acting;
+		}
+	}
+	delete roots;
+	return keys;
+}
+
+QString fzn_estate_tree::alone_said() const { return m_alone->text(); }
+QString fzn_estate_tree::alone_offered() const { return m_alone_peer; }
+
+bool fzn_estate_tree::put_in_charge()
+{
+	const QString peer = m_alone_peer;
+
+	if (peer.size() != 64)
+		return false;
+	const QByteArray key = peer.toLatin1();
+	if (fzn_rpc_root_change(&m_rpc->c, 1, key.constData(), (size_t)key.size()) != FZN_RPC_OK) {
+		m_status->setText(tr("Not put in charge: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	QString name = peer.left(8);
+	for (const fzn_estate_row &r : m_rows)
+		if (r.peer == peer)
+			name = machine_name(machine_key(r));
+	refresh();
+	m_status->setText(tr("%1 is in charge too, as soon as it hears of it: either of them can take the other out, or let a "
+	                     "new device in.")
+	                          .arg(name));
 	return true;
 }
 
@@ -704,16 +860,34 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 		return false;
 	}
 	refresh();
-	QStringList said{ tr("Marked as lost on this device, which lets it in no more. If it will not turn up, take it out for "
-	                     "all your devices: press it again. Until then, do the same on each of your other devices.") };
+	/* WHAT IS LEFT TO DO, by who is in charge now: taking out for every device is one in
+	 * charge's to do, and where none is left, nobody's but by the way back (fuzzypickles' walk
+	 * of the day something goes wrong, item 4, which found the words naming what could not be). */
+	QStringList said{ tr("Marked as lost on this device, which lets it in no more.") };
+	if (!told.roots)
+		said.append(no_one_left_words());
+	else if (told.acting)
+		said.append(tr("If it will not turn up, take it out for all your devices: press it again. Until then, do the same "
+		               "on each of your other devices."));
+	else
+		said.append(tr("If it will not turn up, take it out for all your devices on one of them that is in charge: this "
+		               "one is not. Until then, do the same on each of your other devices."));
 	if (told.removals)
 		said.append(tr("It took the estate from %1 of yours before that time, which still counts: choose an earlier "
 		               "time to undo it.")
 		                    .arg(fzn_count_words((long long)told.removals, "device", "devices")));
-	if (!told.roots)
-		said.append(tr("No device is left here that may let others in."));
 	m_status->setText(said.join(QLatin1Char(' ')));
 	return true;
+}
+
+/* NOBODY IN CHARGE LEFT, and the way that works, tried to its end (tool/live_alone.py). */
+QString fzn_estate_tree::no_one_left_words() const
+{
+	return tr("It was the only device in charge, so no device left can take it out for all of them, or put another in "
+	          "charge. With its backup there is a way: restore the backup on another device and put this device in charge "
+	          "there; here, say it was found, as nothing a device marked lost does is heard. Once this one says it is in "
+	          "charge, mark the lost one lost again and take it out. Without a backup it stays out only where it is "
+	          "marked lost: mark it so on each of your devices.");
 }
 
 unsigned fzn_estate_tree::lower_offered() const
@@ -766,8 +940,10 @@ bool fzn_estate_tree::take_out(unsigned lower_to)
 	const QByteArray key = QByteArray::fromHex(row->peer.toLatin1());
 	if (key.size() != 32
 	    || fzn_rpc_machine_revoke(&m_rpc->c, reinterpret_cast<const uint8_t *>(key.constData()), &voted, &refused) != FZN_RPC_OK) {
-		m_status->setText(tr("Not taken out: %1 It is refused on this device and no other.")
-		                          .arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)).trimmed();
+		if (!why.isEmpty() && !why.endsWith(QLatin1Char('.')))
+			why.append(QLatin1Char('.'));
+		m_status->setText(tr("Not taken out: %1 It is refused on this device and no other.").arg(why));
 		return false;
 	}
 	refresh();

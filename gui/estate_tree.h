@@ -151,6 +151,14 @@ public:
 	/* WHETHER `row`'s DEVICE IS IN CHARGE, by the key it acts as (sec 1949) among the roots. */
 	bool in_charge(const fzn_estate_row *row) const;
 
+	/* THE ONLY DEVICE IN CHARGE, said under the list while another could still be put in
+	 * charge (fuzzypickles' walk of the day something goes wrong, item 4): its words, empty
+	 * when nothing is said; whom the button beside them would put in charge, empty for none
+	 * (where this device is not the one in charge, it is done there); and that done. */
+	QString alone_said() const;
+	QString alone_offered() const;
+	bool put_in_charge();
+
 	/* WHAT IS ON SCREEN: each top row, and its children indented by two
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
 	QStringList lines() const;
@@ -171,6 +179,11 @@ private:
 	const fzn_estate_row *chosen_row() const;
 	void ask_lost(const QPoint &at);
 	void ask_out(const QPoint &at);
+	void read_alone();
+	QSet<QString> device_keys(bool *acting, bool *known) const;
+	QString no_one_left_words() const;
+	QString machine_name(const QString &machine) const;
+	QString acts_as(const fzn_estate_row &r) const;
 
 	struct fzn_gui_rpc *m_rpc;
 	bool m_can_ask;
@@ -179,6 +192,9 @@ private:
 	QTreeWidget *m_tree;
 	QPushButton *m_machines, *m_peers;
 	QLabel *m_status;
+	QLabel *m_alone;
+	QPushButton *m_alone_put;
+	QString m_alone_peer; /* whom m_alone_put puts in charge */
 	/* DEVICES IN CHARGE WHEN MARKED LOST here: a key marked lost is no longer listed among the
 	 * roots standing, though it is still in the set until it is taken out (fuzzypickles,
 	 * 2026-12-23), so whether to offer the lower k beside taking it out is noted as it is
