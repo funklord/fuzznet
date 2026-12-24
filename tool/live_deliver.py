@@ -13,6 +13,9 @@ delivers under:
        after filing it; restarted with no rule, and R restarted, R offers the
        waiting line again and the first for settlement: one is held, the
        other answered settled (sec 615)
+    d  S down, R's next line goes unanswered; a client subscribed at R, S started
+       again: R delivers it, and the client is told `event message` naming S, with
+       nothing asked (sec 1988)
 
 Against a daemon whose contact branch never reaches the messages, phase a
 is refused in words and nothing is delivered; against one that files
@@ -30,11 +33,16 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
+from live_events import subscriber  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 420.0
 
 OFFERED_RE = re.compile(r"(\d+) line\(s\) offered to 127\.0\.0\.1: (\d+) delivered, "
                         r"(\d+) settled, (\d+) refused, (\d+) unanswered")
@@ -43,6 +51,7 @@ OFFERED_RE = re.compile(r"(\d+) line\(s\) offered to 127\.0\.0\.1: (\d+) deliver
 ROUND_RE = ROUND_DONE_RE
 LINE_1 = "31" * 16
 LINE_2 = "32" * 16
+LINE_3 = "33" * 16
 # A prekey's text: version and object, a byte each, then the host's key.
 PREKEY_HOST = slice(4, 68)
 
@@ -171,6 +180,43 @@ def main(argv):
 				s.stop()
 			print("livecheck: c: the waiting line was offered again and S holds both; the "
 			      "first settled")
+
+			# d: S away, R's line unanswered; S back, and R's client told of the delivery.
+			r = daemon(run, "r4", dirs["r"], socks["r"])
+			try:
+				expect(socks["r"], "r", "add message sam out %s while%%20away" % LINE_3, "ok")
+				got = r.wait_for(OFFERED_RE, "R's offer to S away", 60.0)
+				if tuple(int(g) for g in got.groups()) != (1, 0, 0, 0, 1):
+					raise failed("d: R's offer to S away was %r, not one line unanswered"
+					             % (got.groups(),))
+				sub = subscriber(socks["r"], "d")
+				if sub.first != "ok events":
+					raise failed("d: get events answered %r" % sub.first)
+				s = daemon(run, "s4", dirs["s"], socks["s"], extra=s_args)
+				try:
+					def delivered():
+						return [o for o in offers(r) if o[1]]
+
+					until = time.monotonic() + 120.0
+					while not delivered():
+						if time.monotonic() > until or live_trim.left() < 1.0:
+							raise failed("d: R never delivered its line to S come back: %r"
+							             % (offers(r),))
+						time.sleep(0.2)
+					told = sub.lines_within(3.0)
+					sub.close()
+					if "event message " + s_key not in told:
+						raise failed("d: R delivered %r and its client was told %r, not "
+						             "event message %s" % (delivered(), told, s_key))
+					held = lines(socks["r"], "r", s_key)
+					if held.get(LINE_3, ("", "", ""))[:2] != ("out", "delivered"):
+						raise failed("d: R's line is %r" % (held,))
+				finally:
+					s.stop()
+			finally:
+				r.stop()
+			print("livecheck: d: S came back, R delivered the waiting line, and its client "
+			      "was told event message naming S")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

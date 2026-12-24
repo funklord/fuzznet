@@ -97510,3 +97510,38 @@ open the list, refresh with a contact more, and find the same person under the p
 fails at a997cb61. **Sabotage:** eight entries, each applied by hand and caught. **Left:** on a
 list that changed, the scroll is kept by value, so an idle finger can see a shift of one row;
 qtkit's finger scroller on a phone was not tried (the filter takes touch begin and end too).
+
+## 1988. A delivery is told to clients, and a share to a group starts a round, 2026-12-24 {#deliver-told}
+
+Status:  settled 2026-12-24
+Decides: deliver-told
+
+fuzzypickles, 2026-12-24: a delivery made by this host published nothing -- `message` came only
+for a line filed and for marks absorbed from another of the person's devices -- so a client
+showing a line as not yet delivered, hearing a friend come back, was never told and asked again
+by the clock, with the costly `delivery_list`. And a folder shared with a group
+(`notes-share --to-group`) reached its member at the member's next timed round, up to a minute.
+
+- **A line to a contact marked delivered or settled here raises `event message KEY`**, KEY the
+  contact's, as a line filed from them names their conversation (sec 609): once for each of
+  their hosts whose turn of a delivery round changed a line, directly or through a relay. A
+  turn that changed nothing -- unanswered, refused, nothing owed -- raises nothing.
+- **A share made here is news to whom it was given, whatever the digests say** (sec 1911): a
+  contact's hosts, or every member's but this user's of the group, are sent the two bytes of
+  share news at the next pass, and pull at once. Sec 1911 tells only where a digest moved, and
+  looks at a contact or a member the first time silently, so that a host just started tells
+  nobody of what it held already; a share made before that first look -- the host restarted
+  since it last looked, or the member's host not yet among the group's when it looked -- moved
+  nothing, and nobody was told. A share is the grantee's news by what it is, so telling them
+  says nothing they are not being given.
+
+**Not changed:** a share written on another of this user's devices, arriving here as an estate
+setting (sec 1885), is told by the device that made it, not again by each that serves it. A
+file shared by hand (`file_share_told`) is not told this way: not measured, left open.
+
+**Tests:** `tool/live_deliver.py` d (S away, R's line unanswered, a client subscribed at R; S
+back, R delivers and the client reads `event message` naming S, within 3 s of the delivery);
+`tool/live_share_soon.py` e (T, a contact shared nothing, put in a group of S's; S restarted and
+quiet 10 s; a folder shared with the group is at T within 12 s, 0.3 s measured). At b2b8f662 e
+failed two of two, and d fails with the event switched off. Sabotage: two entries,
+`deliver-event-unsaid` and `share-given-untold`.

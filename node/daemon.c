@@ -16357,9 +16357,13 @@ static int share_say(int file, const uint8_t *what, const uint8_t *whom, int on,
 	return 1;
 }
 
+static void share_given(const uint8_t whom[FZN_PUBKEY_LEN]);
+
 static void note_share_told(const uint8_t *subtree, const uint8_t *whom, int add, uint8_t catch_up)
 {
 	(void)share_say(0, subtree, whom, add, catch_up);
+	if (add)
+		share_given(whom);
 }
 
 static void file_share_told(const uint8_t *root, const uint8_t *whom, int add)
@@ -30806,6 +30810,76 @@ static size_t share_news_to(const uint8_t who[FZN_PUBKEY_LEN])
 	return told;
 }
 
+/* A SHARE MADE HERE, sec 1988: news to whom it was given, whatever the digests say. The digest
+ * looks at a contact or a member first silently, so that a host just started tells nobody of
+ * what it held already; and a share made before that first look -- the host restarted since it
+ * last looked, or the member's host not yet among the group's when it looked -- moved nothing,
+ * and the member had the folder at its own next round, up to a minute. A share is the grantee's
+ * news by what it is, so telling them says nothing they are not being given. */
+static uint8_t (*shares_given)[FZN_PUBKEY_LEN];
+static size_t n_shares_given, shares_given_room;
+
+static void share_given(const uint8_t whom[FZN_PUBKEY_LEN])
+{
+	size_t k;
+
+	for (k = 0; k < n_shares_given; k++)
+		if (!memcmp(shares_given[k], whom, FZN_PUBKEY_LEN))
+			return;
+	if (!heap_room((void **)&shares_given, &shares_given_room, n_shares_given + 1u, sizeof(*shares_given))) {
+		say(FZN_ENTRY_WARNING, "notes/shared", "a share to %02x%02x%02x%02x not told at once: no room; told at its next round",
+		    whom[0], whom[1], whom[2], whom[3]);
+		return;
+	}
+	memcpy(shares_given[n_shares_given++], whom, FZN_PUBKEY_LEN);
+	shares_due = 1;
+}
+
+/* EACH GIVEN A SHARE, told: a contact's hosts, or each member's of a group, but this user's. */
+static void shares_given_told(void)
+{
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t own;
+	fzn_contact_t contact;
+	size_t i, k, told;
+
+	for (i = 0; i < n_shares_given; i++) {
+		const uint8_t *const whom = shares_given[i];
+		fzn_group_t *g;
+
+		if (fzn_contact_get(node_apply.store, whom, &contact) == FZN_CONTACT_OK) {
+			(void)share_digest_moved(whom);
+			say(FZN_ENTRY_DEBUG, "notes/shared", "a share to %02x%02x%02x%02x made here: %zu of its host(s) told", whom[0],
+			    whom[1], whom[2], whom[3], share_news_to(whom));
+			continue;
+		}
+		g = group_room(&g_room);
+		if (!g || fzn_group_log_get(node_apply.store, whom, g) != FZN_GROUP_LOG_OK) {
+			say(FZN_ENTRY_DEBUG, "notes/shared", "a share to %02x%02x%02x%02x made here: neither a contact nor a group held, "
+			    "nobody told", whom[0], whom[1], whom[2], whom[3]);
+			continue;
+		}
+		if (!groups_signer(NULL, &own))
+			memset(&own, 0, sizeof(own));
+		told = 0;
+		for (k = 0; k < g->n_hosts; k++) {
+			const uint8_t *const owner = g->hosts[k].owner;
+			size_t j;
+
+			/* EACH MEMBER ONCE, its hosts all told by `share_news_to`; never this user. */
+			for (j = 0; j < k && memcmp(g->hosts[j].owner, owner, FZN_PUBKEY_LEN) != 0; j++)
+				;
+			if (j < k || !memcmp(owner, own.owner, FZN_PUBKEY_LEN) || !fzn_group_is_member(g, owner))
+				continue;
+			(void)share_digest_moved(owner);
+			told += share_news_to(owner);
+		}
+		say(FZN_ENTRY_DEBUG, "notes/shared", "a share to the group %02x%02x%02x%02x made here: %zu member host(s) told",
+		    whom[0], whom[1], whom[2], whom[3], told);
+	}
+	n_shares_given = 0;
+}
+
 static void shares_told(void)
 {
 	static fzn_notes_share_t *rows;
@@ -30817,6 +30891,7 @@ static void shares_told(void)
 		return;
 	shares_due = 0;
 	told_ms = mono_ms();
+	shares_given_told();
 	if (fzn_notes_share_all(&node_notes.store, &rows, &rows_room, &n) != FZN_NOTES_OK)
 		return;
 	/* EACH CONTACT SHARED SOMETHING, and each member of a group held here, which a share with
@@ -44312,6 +44387,15 @@ static void deliver_host_done(struct deliver_talk *dt)
 {
 	const fzn_node_messages_delivery_t *d = &dt->d.tally;
 
+	/* A LINE TO THEM MARKED DELIVERED OR SETTLED HERE, sec 1988, its conversation named as a
+	 * line filed names it (sec 609): a client showing a line not yet delivered heard nothing,
+	 * and asked again by the clock. Directly or through a relay alike. */
+	if (dt->err == FZN_MESSAGES_OK && (d->delivered || d->settled)) {
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+		hex_of(dt->contact, FZN_PUBKEY_LEN, hex);
+		publish("message", hex);
+	}
 	if (!dt->relaying) {
 		const char *host = dt->hosts[dt->at].name;
 		long ti = dt->hosts[dt->at].target;

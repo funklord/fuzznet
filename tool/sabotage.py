@@ -23064,6 +23064,20 @@ SABOTAGES = [
 		"a shared note's edit waits for its contact's next round, up to a minute; live_share_soon only -- sec 1911",
 	),
 	(
+		"share-given-untold",
+		"node/daemon.c",
+		"\tshares_given_told();\n",
+		"",
+		"a folder shared with a group waits for its member's next round, up to a minute, where the sharer restarted since it looked; live_share_soon e only -- sec 1988",
+	),
+	(
+		"deliver-event-unsaid",
+		"node/daemon.c",
+		"\tif (dt->err == FZN_MESSAGES_OK && (d->delivered || d->settled)) {\n",
+		"\tif (0 && dt->err == FZN_MESSAGES_OK && (d->delivered || d->settled)) {\n",
+		"a line delivered to a friend come back tells no client, which asks again by the clock; live_deliver d only -- sec 1988",
+	),
+	(
 		"setting-said-waits",
 		"node/daemon.c",
 		"\t\treturn;\n\tnews_round_due = 1;\n",
