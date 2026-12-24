@@ -226,6 +226,10 @@ bool fzn_call_view::refresh()
 		                       ? tr("%1 is calling (%2)").arg(who, kinds_words(e->kinds))
 		               : e->state == FZN_RPC_RINGING_OUT ? tr("Calling %1...").arg(who)
 		                                                 : tr("In a call with %1").arg(who);
+		/* A RING NOT YET GOT THERE SAID SO, sec 1997. */
+		if (e->state == FZN_RPC_RINGING_OUT && !e->reached)
+			said = in_group ? tr("Calling everyone in %1: nobody reached yet...").arg(g)
+			                : tr("Calling %1: not reached yet...").arg(who);
 		if (in_group)
 			who = tr("%1 in %2").arg(who, g);
 		auto *item = new QListWidgetItem(said, m_list);

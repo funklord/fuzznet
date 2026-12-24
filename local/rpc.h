@@ -1248,6 +1248,10 @@ typedef struct fzn_rpc_entry {
 	 * has_group 0 for a call of its own, or a node from before it said. */
 	uint8_t has_group;
 	uint8_t group[32];
+	/* 0 for a ring out no end has yet said rings there (fuzznet sec 1997):
+	 * the ring has not got there, whom it rang away or not yet found. 1
+	 * otherwise, and from a node from before it said. */
+	uint8_t reached;
 } fzn_rpc_entry_t;
 /* The contact whose user is USER, by name, into NAME; 0 when none is. */
 int fzn_rpc_user_name(fzn_rpc_t *c, const uint8_t user[32], char *name, size_t cap);

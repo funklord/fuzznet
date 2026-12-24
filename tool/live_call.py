@@ -29,8 +29,13 @@ contact's. Each host's own client is a caller on its socket.
        `list call` (sec 1040), as the ringing end names the user it rang; the
        caller hangs up and the callee holds it no more. A ring said once and lost
        was a call never rung (sec 1039): fuzzypickles saw one in three missed
+    x  A and B ring each other at once; A answers B's: A's own ring ends at both
+       ends as `crossed`, and neither keeps it in its history (sec 1997)
     i  B rings A and is stopped while ringing: A drops the call within seconds, not
-       45; A rings B, gone, and drops it as unreachable (sec 1062)
+       45; A rings B, gone, listed `unreached` while it rings (sec 1997), and
+       drops it as unreachable (sec 1062)
+    i2 A rings B, B answers and is stopped: A ends the call up as `gone`, not
+       `ended` (sec 1997)
     j  B started again and rung, so A holds a session with it; B restarted, and A
        rings it at once: B holds the ring within 12 s. A restarted host keeps none
        of its sessions, and rings said on one it forgot were lost (sec 1072)
@@ -76,7 +81,7 @@ import live_trim  # noqa: E402
 from live_events import subscriber  # noqa: E402
 from live_rpc import binary  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 600.0
+live_trim.DEADLINE = time.monotonic() + 720.0
 
 WAIT = 20.0
 HOSTS_S = 200.0
@@ -466,12 +471,15 @@ def main(argv):
 				            lambda: rows(socks[to]).get(rung[1], [None, None])[1] == "ringing-in"
 				            and rows(socks[to])[rung[1]])
 				# A FIFTH FIELD, the group whose call it is, `-` for one of its
-				# own (sec 1984).
-				if len(row) != 5 or row[3] != keys[frm] or row[4] != "-":
+				# own (sec 1984); a sixth, whether the other end said it rings
+				# there (sec 1997), `reached` at the callee always.
+				if len(row) != 6 or row[3] != keys[frm] or row[4] != "-" or row[5] != "reached":
 					raise failed("g: %s's row for %s's ring names %r, not %s" % (
 					             to.upper(), frm.upper(), row, keys[frm]))
-				mine = rows(socks[frm]).get(rung[1])
-				if not mine or len(mine) != 5 or mine[3] != keys[to] or mine[4] != "-":
+				mine = until("g: %s's ring never said reached" % frm.upper(),
+				             lambda: (rows(socks[frm]).get(rung[1]) or [""] * 6)[5] == "reached"
+				             and rows(socks[frm])[rung[1]], 5.0)
+				if len(mine) != 6 or mine[3] != keys[to] or mine[4] != "-":
 					raise failed("g: %s's row for its ring names %r, not %s" % (
 					             frm.upper(), mine, keys[to]))
 				expect(socks[frm], frm, "set call %s hangup" % rung[1], "ok")
@@ -479,6 +487,33 @@ def main(argv):
 				      lambda: rung[1] not in calls(socks[to]))
 				print("livecheck: g: %s rang %s, heard after %.1f s, named either end, hung up"
 				      % (frm.upper(), to.upper(), time.monotonic() - began))
+
+			# x: RUNG EACH OTHER AT ONCE, sec 1997 (fuzzypickles' media walk): A
+			# and B ring each other; A answers B's ring, and A's own ring to B
+			# ends at both ends as crossed -- not ringing on inside the call they
+			# have -- and neither keeps it in its history, as missed or as
+			# unanswered.
+			ours = ask(socks["a"], "add call bea audio").split()
+			theirs = ask(socks["b"], "add call ada audio").split()
+			if len(ours) != 2 or ours[0] != "ok" or len(theirs) != 2 or theirs[0] != "ok":
+				raise failed("x: the two rings answered %r and %r" % (ours, theirs))
+			until("x: A never held B's ring", lambda: calls(socks["a"]).get(theirs[1]) == "ringing-in")
+			until("x: B never held A's ring", lambda: calls(socks["b"]).get(ours[1]) == "ringing-in")
+			expect(socks["a"], "a", "set call %s answer" % theirs[1], "ok")
+			for who in ("a", "b"):
+				until("x: %s still held more than the call up: %r" % (who.upper(), calls(socks[who])),
+				      lambda: calls(socks[who]) == {theirs[1]: "up"}, 10.0)
+				got = ask(socks[who], "get call %s" % ours[1]).strip()
+				if got != "ok ended crossed":
+					raise failed("x: %s's get call of the crossed ring answered %r" % (who.upper(), got))
+			expect(socks["a"], "a", "set call %s hangup" % theirs[1], "ok")
+			until("x: B still held the call A hung up", lambda: theirs[1] not in calls(socks["b"]))
+			for who, name in (("a", "bea"), ("b", "ada")):
+				got = ask(socks[who], "list call history %s" % name).split()
+				if got[:1] != ["ok"] or any(r.startswith(ours[1] + ",") for r in got[2:]) \
+				   or not any(r.startswith(theirs[1] + ",") and r.split(",")[3] == "answered" for r in got[2:]):
+					raise failed("x: %s's history kept the crossed ring, or not the call: %r" % (who.upper(), got))
+			print("livecheck: x: A and B rang each other; A answered, and its own ring ended crossed at both, in no history")
 
 			# i: RINGING IS A STATE BOTH ENDS CHECK, sec 1062. B rings A and is stopped
 			# while it rings: A, ringing in, drops the call within a few seconds of
@@ -498,6 +533,11 @@ def main(argv):
 			if len(rung) != 2 or rung[0] != "ok":
 				raise failed("i: A's add call answered %r" % rung)
 			began = time.monotonic()
+			# NOT REACHED, said while it rings (sec 1997): no RINGING has come.
+			time.sleep(3.0)
+			row = rows(socks["a"]).get(rung[1])
+			if not row or len(row) != 6 or row[5] != "unreached":
+				raise failed("i: A's ring to B, gone, listed %r, not unreached" % row)
 			until("i: A still rang B, gone, after 50 s",
 			      lambda: rung[1] not in calls(socks["a"]), 50.0)
 			print("livecheck: i: A rang B, gone, and dropped it as unreachable after %.1f s"
@@ -585,6 +625,27 @@ def main(argv):
 					raise failed("k2: %s's history in binary %r against %r" % (who.upper(), listed, h))
 			print("livecheck: k2: each end's history holds f's call answered and k's %s, "
 			      "newest first, each from its own side" % "unanswered")
+
+			# i2: A CALL UP WHOSE OTHER END WENT, sec 1997 (fuzzypickles' media
+			# walk: "ended -- ended"): A rings B, B answers, B is stopped; A
+			# ends the call within 45 s, and says it ended as gone.
+			rung = ask(socks["a"], "add call bea audio").split()
+			if len(rung) != 2 or rung[0] != "ok":
+				raise failed("i2: A's add call answered %r" % rung)
+			until("i2: B never held A's ring", lambda: calls(socks["b"]).get(rung[1]) == "ringing-in")
+			expect(socks["b"], "b", "set call %s answer" % rung[1], "ok")
+			until("i2: A never held the call up", lambda: calls(socks["a"]).get(rung[1]) == "up")
+			started.pop("b").stop()
+			began = time.monotonic()
+			until("i2: A still held the call 45 s after B was stopped",
+			      lambda: rung[1] not in calls(socks["a"]), 45.0)
+			got = ask(socks["a"], "get call %s" % rung[1]).strip()
+			if got != "ok ended gone":
+				raise failed("i2: A's get call answered %r, not gone" % got)
+			print("livecheck: i2: B stopped in a call, A ended it as gone after %.1f s"
+			      % (time.monotonic() - began))
+			started["b"] = daemon(run, "b", dirs["b"], socks["b"],
+			                      extra=["--udp-port=" + port["b"]])
 
 			# l: RINGS GUARDED, sec 1074.
 			expect(socks["b"], "b", "set setting host call/ring-burst 2", "ok")

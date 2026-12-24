@@ -141,6 +141,9 @@ private:
 	 * is shown over it, and its sound, its time and Mute and Hang up go on
 	 * (fuzzypickles' media walk). */
 	QString m_up_id;
+	/* Whether the call shown has got there: a ring out no end said rings
+	 * there is not (sec 1997). */
+	bool m_reached = true;
 	/* Each call seen, by id: who, its state and when it came up. */
 	struct seen {
 		QString who;

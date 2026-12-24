@@ -4803,14 +4803,16 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 			if (v[i].has_user) fzn_rpc_user_name(&g_call, v[i].user, name, sizeof name);
 			/* AND THE GROUP whose call it is, sec 1984. */
 			if (v[i].has_group) fzn_rpc_group_name_of(&g_call, v[i].group, group, sizeof group);
-			printf("%s  %-11s  %s%s%s%s%s\n", v[i].id,
+			/* AND A RING NOT YET GOT THERE, sec 1997. */
+			printf("%s  %-11s  %s%s%s%s%s%s\n", v[i].id,
 			       v[i].state == FZN_RPC_RINGING_IN    ? "ringing-in"
 			       : v[i].state == FZN_RPC_RINGING_OUT ? "ringing-out"
 			                                            : "up",
 			       v[i].kinds == (FZN_RPC_AUDIO | FZN_RPC_VIDEO) ? "audio and video"
 			       : v[i].kinds == FZN_RPC_VIDEO                  ? "video"
 			                                                       : "audio",
-			       name[0] ? "  with " : "", name, group[0] ? "  in " : "", group);
+			       name[0] ? "  with " : "", name, group[0] ? "  in " : "", group,
+			       v[i].reached ? "" : "  not reached yet");
 		}
 		return 0;
 	}

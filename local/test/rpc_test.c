@@ -3761,16 +3761,17 @@ static void test_calls_in_binary(void)
 	memset(user, 0x5a, sizeof(user));
 	memset(group, 0x6b, sizeof(group));
 	for (i = 0; i < 2u; i++)
-		if (fzn_call_call_row_build(row, sizeof(row), i ? 3u : 1u, 3u, 1u, user, 1u, group, &row_len) == SITU_OK
+		if (fzn_call_call_row_build(row, sizeof(row), i ? 3u : 2u, 3u, 1u, user, 1u, group, i ? 1u : 0u, &row_len)
+		            == SITU_OK
 		    && fzn_call_message_build_call_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
 			framed(&list, 0, m, n);
 	status_onto(&list, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &list);
 	CHECK(fzn_rpc_calls(&c, out, 1u, &count) == FZN_RPC_OK && count == 1u && strcmp(out[0].id, "a1a2a3a4a5a6a7a8") == 0
-	              && out[0].state == FZN_RPC_RINGING_IN && out[0].kinds == 3u && out[0].has_user
-	              && out[0].user[0] == 0x5a && out[0].has_group && out[0].group[0] == 0x6b
+	              && out[0].state == FZN_RPC_RINGING_OUT && out[0].kinds == 3u && out[0].has_user
+	              && out[0].user[0] == 0x5a && out[0].has_group && out[0].group[0] == 0x6b && !out[0].reached
 	              && list.asked[0][0] == 0x12 && list.asked[0][1] == 0x82,
-	      "the calls were not read in binary, by id, state, kinds, user and group, one past the room left out");
+	      "the calls were not read in binary, by id, state, kinds, user, group and whether reached, one past the room left out");
 
 	if (fzn_call_ended_row_build(row, sizeof(row), (const uint8_t *)"busy", 4u, &row_len) == SITU_OK
 	    && fzn_call_message_build_ended_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)

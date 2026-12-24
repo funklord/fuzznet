@@ -34650,6 +34650,15 @@ static int call_history_subject(const uint8_t *name, size_t len, uint8_t subject
 	return 0;
 }
 
+/* WHETHER A CALL'S OTHER END IS REACHED, sec 1997, fuzzypickles' media walk: a
+ * ring out no end has answered RINGING (sec 1062) has not got there -- a ring to
+ * somebody away said "Calling bo..." for 45 s, as though it rang. Every other
+ * call is reached. */
+static int call_reached(const fzn_live_call_t *r)
+{
+	return r->state != FZN_LIVE_RINGING_OUT || r->heard_ms != 0;
+}
+
 static int local_call_media(int fd, situ_view_t v, unsigned kind);
 
 /* THIS USER'S CALLS IN BINARY, sec 1251: every live call a row, as `list
@@ -34731,7 +34740,8 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 			if (fzn_call_call_row_build(row, sizeof(row),
 			                            c->state == FZN_LIVE_RINGING_IN ? 1u : c->state == FZN_LIVE_UP ? 3u : 2u,
 			                            c->kinds, (uint8_t)has, who, ck && ck->has_group ? 1u : 0u,
-			                            ck && ck->has_group ? ck->group : no_group, &row_len)
+			                            ck && ck->has_group ? ck->group : no_group, call_reached(c) ? 1u : 0u,
+			                            &row_len)
 			            != SITU_OK
 			    || fzn_call_message_build_call_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, c->call, row, row_len, &k)
 			               != SITU_OK
@@ -36956,7 +36966,10 @@ static void call_ended_note(const fzn_live_call_t *c, const char *why)
 	struct call_ended *e;
 	uint64_t now_ms = wall_ms();
 
-	call_history(c, why);
+	/* A RING CROSSED BY ONE THE OTHER WAY is kept in no history (sec 1997):
+	 * the call they had is, and this one was never missed nor unanswered. */
+	if (strcmp(why, "crossed") != 0)
+		call_history(c, why);
 	calls_ended_prune(now_ms);
 	if (!heap_room((void **)&calls_ended, &calls_ended_cap, n_calls_ended + 1u,
 	               sizeof(*calls_ended)))
@@ -36989,6 +37002,74 @@ static void live_end(fzn_live_call_t *c, const char *why)
 	fzn_live_end(&node_calls, c);
 }
 
+/* THE ONE OTHER USER OF A CALL OF ITS OWN, into `who`: 0 for a group's call,
+ * one of several users, or one whose other end this host cannot say. */
+static int call_one_user(const fzn_live_call_t *r, uint8_t who[FZN_PUBKEY_LEN])
+{
+	const struct live_kept *k = kept_of(r->call, 0);
+	int own = 0;
+	size_t m;
+
+	if (k && k->has_group)
+		return 0;
+	if (k && k->n_participants) {
+		for (m = 1; m < k->n_participants; m++)
+			if (memcmp(k->participants[m].whom, k->participants[0].whom, FZN_PUBKEY_LEN) != 0)
+				return 0;
+		memcpy(who, k->participants[0].whom, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	/* RUNG HERE, ringing or answered: the caller's host's user. */
+	return group_owner_of(r->host, who, &own) && !own;
+}
+
+/* TWO WHO RANG EACH OTHER AT ONCE, sec 1997, fuzzypickles' media walk: each
+ * held a ring in and a ring out, one was answered, and the other rang on
+ * inside the call they had for a minute, then stood in the history as missed
+ * at one end and unanswered at the other. So a call of its own that comes up
+ * ends every other ringing between the same two users, in or out, as
+ * `crossed`, kept in no history: a ring out stops, and the user's other hosts
+ * it rang are told it was answered elsewhere, which it was -- not the host of
+ * the call up, which ends its own crossing ring as this one does. */
+static void live_drop_crossed(const fzn_live_call_t *up)
+{
+	uint8_t who[FZN_PUBKEY_LEN], other[FZN_PUBKEY_LEN];
+	size_t i, m;
+
+	if (!call_one_user(up, who))
+		return;
+	for (i = 0; i < node_calls.cap; i++) {
+		fzn_live_call_t *r = &node_calls.rows[i];
+		struct live_kept *k;
+		uint8_t bye[FZN_LIVE_HEAD_LEN];
+		size_t bn;
+
+		if (!r->used || r == up || (r->state != FZN_LIVE_RINGING_IN && r->state != FZN_LIVE_RINGING_OUT)
+		    || !call_one_user(r, other) || memcmp(other, who, FZN_PUBKEY_LEN) != 0)
+			continue;
+		say(FZN_ENTRY_INFO, "node/session",
+		    "call %02x%02x%02x%02x %s crossed call %02x%02x%02x%02x, up with the same user: ended",
+		    r->call[0], r->call[1], r->call[2], r->call[3],
+		    r->state == FZN_LIVE_RINGING_IN ? "ringing in" : "ringing out", up->call[0], up->call[1],
+		    up->call[2], up->call[3]);
+		bn = live_bare(FZN_LIVE_ANSWERED_ELSEWHERE, r->call, bye);
+		k = kept_of(r->call, 0);
+		for (m = 0; bn && k && m < k->n_participants; m++)
+			if (k->participants[m].ringing && !k->participants[m].joined
+			    && memcmp(k->participants[m].host, up->host, FZN_PUBKEY_LEN) != 0)
+				live_say_ending(k->participants[m].host, bye, bn);
+		/* THIS USER'S SIBLINGS IT RANG IN ON, told it was taken here. */
+		if (bn && r->state == FZN_LIVE_RINGING_IN && !(k && k->has_sibling))
+			say_siblings(NULL, bye, bn);
+		else if (k && k->has_sibling)
+			live_end_siblings(r);
+		call_ended_note(r, "crossed");
+		live_told(r->call, "crossed");
+		kept_drop(r->call);
+		fzn_live_end(&node_calls, r);
+	}
+}
+
 static void live_gone(void *ctx, const fzn_live_call_t *c)
 {
 	(void)ctx;
@@ -37004,8 +37085,14 @@ static void live_gone(void *ctx, const fzn_live_call_t *c)
 		call_ended_note(c, "no-answer");
 		live_told(c->call, "no-answer");
 	} else {
-		call_ended_note(c, "ended");
-		live_told(c->call, "ended");
+		/* NOTHING HEARD OF A CALL UP FOR FZN_LIVE_IDLE_S is its other end gone
+		 * (sec 1997, fuzzypickles' media walk: "ended -- ended" for a node
+		 * killed); a ring out past its time, unanswered where RINGING came,
+		 * unreached where none did. */
+		const char *why = c->state == FZN_LIVE_UP ? "gone" : c->heard_ms ? "no-answer" : "unreachable";
+
+		call_ended_note(c, why);
+		live_told(c->call, why);
 	}
 	kept_drop(c->call);
 }
@@ -37127,6 +37214,7 @@ static void live_from_sibling(const uint8_t sibling[FZN_PUBKEY_LEN], const fzn_l
 		if ((n = live_bare(FZN_LIVE_ANSWERED_ELSEWHERE, w->call, word)) != 0u)
 			say_siblings(sibling, word, n);
 		live_told(w->call, "answered");
+		live_drop_crossed(c);
 		return;
 	case FZN_LIVE_HANGUP:
 	case FZN_LIVE_FRAME:
@@ -37314,6 +37402,7 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 				live_told(w.call, "answered");
 				if (k->has_sibling)
 					(void)fzn_daemon_say(k->sibling, bytes, len);
+				live_drop_crossed(c);
 			}
 			break;
 		case FZN_LIVE_BUSY:
@@ -38435,6 +38524,9 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	 * A fifth, GROUP, the id of the group whose call it is, `-` for a call of
 	 * its own (sec 1984): at a member rung the caller is USER, and the call is
 	 * still the group's, which the caller alone would not say.
+	 * A sixth, `reached` or `unreached`: a ring out no end has yet said rings
+	 * there is `unreached` (sec 1997), so a client says the ring has not got
+	 * there rather than "Calling bo..." as though it rang.
 	 * A call ended is not listed: `get call ID` says why (sec 1082). */
 	/* `list call history NAME|@GROUP`: that contact's calls, or the group's
 	 * (sec 1984), newest first by when
@@ -38483,11 +38575,11 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			call_user_of(r, user);
 			if ((rk = kept_of(r->call, 0)) != NULL && rk->has_group)
 				hex_of(rk->group, FZN_LIVE_GROUP_LEN, group);
-			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%s", id,
+			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%s,%s", id,
 			                      r->state == FZN_LIVE_UP            ? "up"
 			                      : r->state == FZN_LIVE_RINGING_IN ? "ringing-in"
 			                                                         : "ringing-out",
-			                      (unsigned)r->kinds, user, group);
+			                      (unsigned)r->kinds, user, group, call_reached(r) ? "reached" : "unreached");
 		}
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
@@ -38678,6 +38770,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			c->up_s = wall_clock(); /* the call history's SECONDS, sec 1255 */
 			c->heard_s = wall_clock();
 			live_told(call, "answered");
+			live_drop_crossed(c);
 		} else {
 			live_end(c, lw.kind == FZN_LIVE_DECLINE ? "declined" : "hung-up");
 		}

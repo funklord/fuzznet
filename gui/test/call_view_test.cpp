@@ -126,6 +126,10 @@ int main(int argc, char **argv)
 	/* CALLING OUT, then the other end declines. */
 	CHECK(v.call("bob", false) && v.calls() == QStringList({ "Calling bob..." }), "a call to bob was not begun");
 	CHECK(!v.answer() && strncmp(said, "set ", 4), "a call ringing out was answered");
+	/* NOT YET GOT THERE, sec 1997: said so, not as ringing. */
+	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB ",-,unreached");
+	CHECK(v.refresh() && v.calls() == QStringList({ "Calling bob: not reached yet..." }),
+	      "a ring out not yet reached was listed as though it rang there");
 	snprintf(live, sizeof live, "0");
 	snprintf(ended_out, sizeof ended_out, "declined");
 	CHECK(v.refresh() && v.status() == "The call with bob ended: declined.", "a declined call was not said so");

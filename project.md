@@ -97893,3 +97893,42 @@ fuzzypickles' media walk, 2026-12-24 (calls 1-3, smaller 13-14), three friends o
 **Tests:** `gui/test/call_bar_test.cpp`, the block "A SECOND RINGING OVER A CALL UP". Sabotage:
 `bar-second-hides-up`, `bar-second-stops-sound`, `bar-answer-leaves-up`,
 `bar-answer-drops-focus`, each caught; `bar-tick-silent` follows the tick's new condition.
+
+### Sec 1997, two who ring each other at once {#rings-crossed}
+
+Each held a ring in and a ring out; one answered, and the other call rang on inside the call
+they had for a minute, then stood in the history as missed at one end and unanswered at the
+other. **A call of its own that comes up ends every other ringing between the same two users,
+in or out, as `crossed`** (`live_drop_crossed`, node/daemon.c), at three places a call comes
+up: answered here, answered there (the ANSWER at the caller), answered on a sibling. The end
+that answers drops its own ring out; the other end drops its ring in as its own ring out goes
+up -- so neither waits on a word from the other, and a word lost changes nothing. A ring out
+dropped so tells the other user's other hosts it rang that it was answered elsewhere, which it
+was; not the host of the call up, which drops it itself. **`crossed` is kept in no history**;
+`get call ID` says it for 30 s, and the call bar says nothing of it, logging it only. Calls of
+a group, or of several users, are never crossed. Not chosen: joining the two at the second
+ring, before either is answered -- a ring is the other person's to answer, and a tie broken by
+call id would answer one for them.
+
+### Sec 1997, an end gone, and a ring that has not got there {#end-gone}
+
+- **A call up that hears nothing for FZN_LIVE_IDLE_S ends `gone`**, not `ended`: a node killed
+  mid-call read "ended -- ended" after some 33 s. The call bar says "Call with bo lost after
+  0:33: their end went away." A ring out past its ring time ends `no-answer` where RINGING came
+  and `unreachable` where none did, not `ended`.
+- **A ring out no end has answered RINGING (sec 1062) is listed `unreached`**: `list call`'s
+  sixth field, `reached` or `unreached`, and in binary call_row's `reached` byte (node/call.situ,
+  appended, so call_row is 69 bytes); `fzn_rpc_entry_t.reached`, 1 from a node from before. The
+  bar says "Calling bo (audio): not reached yet..." and, should it end so, "bo could not be
+  reached."; the call view and `fuzznet calls` say the same. It was "Calling bo..." for 45 s and
+  then "no answer", as though it rang there.
+
+**Tests:** `tool/live_call.py` x (rung each other, A answers B's: A's own ring `crossed` at
+both, in neither history), i (`unreached` while ringing a host gone), i2 (B stopped in a call:
+A ends it `gone`), g (a sixth field, `reached` once RINGING comes); `call_bar_test` (not
+reached, could not be reached, crossed said nothing, an end gone); `call_view_test`;
+`rpc_test` (call_row's `reached` read in binary). x and i2 cost some 40 s, so live_call's
+deadline is 720 s and its `make livecheck-faults` line's timeout 700. Sabotage:
+`bar-unreached-said-ringing`, `bar-gone-said-ended`, `bar-crossed-said`,
+`rpc-call-unreached-unread`, `rpc-call-reached-unread-binary`, `call-unreached-listed-reached`,
+`call-crossed-rings-on`, `call-crossed-kept-in-history`, `call-up-gone-said-ended`.

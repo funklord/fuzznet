@@ -8939,6 +8939,7 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		if (e.has_user) memcpy(e.user, fzn_call_call_row_user_ptr(b), 32);
 		e.has_group = fzn_call_call_row_has_group_get(b);
 		if (e.has_group) memcpy(e.group, fzn_call_call_row_group_ptr(b), 32);
+		e.reached = fzn_call_call_row_reached_get(b);
 		if (*a->count < a->cap) a->out[(*a->count)++] = e;
 		return;
 	}
@@ -9071,6 +9072,7 @@ const char *fzn_rpc_ended_words(const char *reason) {
 		{"busy", "busy"},
 		{"gone", "the other end went away"},
 		{"unreachable", "could not be reached"},
+		{"crossed", "joined with the call rung the other way at the same moment"},
 		{"ended", "ended"},
 		{"answered-elsewhere", "answered on another of your devices"},
 		{"declined-elsewhere", "turned away on another of your devices"},
@@ -9251,11 +9253,17 @@ int fzn_rpc_calls(fzn_rpc_t *c, fzn_rpc_entry_t *out, size_t cap, size_t *count)
 			e.has_user = fzn_hex_decode(hex, e.user, sizeof e.user) == 0;
 		}
 		/* GROUP, a fifth field since fuzznet sec 1984: 64 hex, or `-`. */
-		if (node_field(&q, stop, &f, &f_len) && f_len == 64) {
-			char hex[65];
-			memcpy(hex, f, 64);
-			hex[64] = '\0';
-			e.has_group = fzn_hex_decode(hex, e.group, sizeof e.group) == 0;
+		e.reached = 1;
+		if (node_field(&q, stop, &f, &f_len)) {
+			if (f_len == 64) {
+				char hex[65];
+				memcpy(hex, f, 64);
+				hex[64] = '\0';
+				e.has_group = fzn_hex_decode(hex, e.group, sizeof e.group) == 0;
+			}
+			/* REACHED, a sixth since fuzznet sec 1997: `unreached` for a
+			 * ring out not yet said to ring there; absent, reached. */
+			if (node_field(&q, stop, &f, &f_len) && f_len == 9 && memcmp(f, "unreached", 9) == 0) e.reached = 0;
 		}
 		if (*count < cap) out[(*count)++] = e;
 	}

@@ -188,13 +188,22 @@ bool fzn_call_bar::refresh()
 			continue;
 		const QString why = QString::fromUtf8(reason);
 		const QString words = QString::fromUtf8(fzn_rpc_ended_words(reason));
+		/* CROSSED BY ONE RUNG THE OTHER WAY, sec 1997: the two who rang each
+		 * other at once are in the call that was answered, and this one is
+		 * nothing to say -- logged only. */
+		if (why == QLatin1String("crossed")) {
+			log(tr("The call with %1 joined the one rung the other way at the same moment.").arg(it->who));
+			continue;
+		}
 		/* A GROUP'S CALL ENDED, said as the group's (sec 1984). */
 		if (!it->group.isEmpty()) {
 			const QString &g = it->group;
 
 			if (it->state == FZN_RPC_UP) {
 				log(tr("The call in %1 ended: %2 (%3).").arg(g, words, elapsed_words(t - it->up_at)));
-				m_ended = tr("Call in %1 ended, %2.").arg(g, elapsed_words(t - it->up_at));
+				m_ended = why == QLatin1String("gone")
+				                  ? tr("Call in %1 lost after %2: the other end went away.").arg(g, elapsed_words(t - it->up_at))
+				                  : tr("Call in %1 ended, %2.").arg(g, elapsed_words(t - it->up_at));
 			} else if (it->state == FZN_RPC_RINGING_IN && fzn_rpc_missed(reason)) {
 				log(tr("Missed call from %1 in %2: %3.").arg(it->who, g, words));
 				m_ended = tr("Missed call from %1 in %2.").arg(it->who, g);
@@ -206,6 +215,8 @@ bool fzn_call_bar::refresh()
 				                  ? tr("Everyone rung in %1 declined.").arg(g)
 				          : it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("no-answer")
 				                  ? tr("Nobody in %1 answered.").arg(g)
+				          : it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("unreachable")
+				                  ? tr("Nobody in %1 could be reached.").arg(g)
 				                  : tr("The call in %1: %2.").arg(g, words);
 			}
 			m_ended_at = t;
@@ -219,7 +230,11 @@ bool fzn_call_bar::refresh()
 			log(tr("Missed call from %1: %2.").arg(it->who, words));
 		else
 			log(tr("The call with %1 ended: %2.").arg(it->who, words));
-		if (it->state == FZN_RPC_UP)
+		/* AN END GONE SAID SO, sec 1997: "ended -- ended" for a node killed
+		 * mid-call told nobody what had happened. */
+		if (it->state == FZN_RPC_UP && why == QLatin1String("gone"))
+			m_ended = tr("Call with %1 lost after %2: their end went away.").arg(it->who, elapsed_words(t - it->up_at));
+		else if (it->state == FZN_RPC_UP)
 			m_ended = tr("Call with %1 ended, %2.").arg(it->who, elapsed_words(t - it->up_at));
 		else if (it->state == FZN_RPC_RINGING_IN && fzn_rpc_missed(reason)) {
 			m_ended = tr("Missed call from %1.").arg(it->who);
@@ -233,6 +248,8 @@ bool fzn_call_bar::refresh()
 			m_ended = tr("%1 is busy.").arg(it->who);
 		else if (it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("no-answer"))
 			m_ended = tr("%1 did not answer.").arg(it->who);
+		else if (it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("unreachable"))
+			m_ended = tr("%1 could not be reached.").arg(it->who);
 		else
 			m_ended = tr("The call with %1: %2.").arg(it->who, QString::fromUtf8(fzn_rpc_ended_words(reason)));
 		m_ended_at = t;
@@ -242,6 +259,7 @@ bool fzn_call_bar::refresh()
 	m_who = chosen ? m_seen.value(m_id).who : QString();
 	m_group = chosen ? m_seen.value(m_id).group : QString();
 	m_kinds = chosen ? chosen->kinds : 0;
+	m_reached = !chosen || chosen->reached;
 	/* THE CALL UP CARRIED, whichever is shown: a second ringing here
 	 * stopped the sound of the one up while it rang (fuzzypickles' media
 	 * walk). */
@@ -330,8 +348,14 @@ void fzn_call_bar::say_shown()
 		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(m_who, m_group, what) + under);
 	else if (m_state == FZN_RPC_RINGING_IN)
 		m_said->setText(tr("%1 is calling you (%2)").arg(m_who, what) + under);
+	/* A RING NOT YET GOT THERE SAID SO, sec 1997: "Calling bo..." until "no
+	 * answer" read as though it rang where bo was away. */
+	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty() && !m_reached)
+		m_said->setText(tr("Calling everyone in %1 (%2): nobody reached yet...").arg(m_group, what));
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty())
 		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(m_group, what));
+	else if (m_state == FZN_RPC_RINGING_OUT && !m_reached)
+		m_said->setText(tr("Calling %1 (%2): not reached yet...").arg(m_who, what));
 	else if (m_state == FZN_RPC_RINGING_OUT)
 		m_said->setText(tr("Calling %1 (%2)...").arg(m_who, what));
 	else

@@ -9496,7 +9496,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 500 python3 tool/live_logs.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CALL WHOSE ANSWER'S FIRST SAYING IS LOST, sec 1498: FZN_TUNE_LOSE_ANSWER,
 	@# which only this build reads.
-	@timeout 560 python3 tool/live_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 700 python3 tool/live_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A FILE STORED SLOWLY, sec 1982: FZN_TUNE_PUT_LEAF_US, a disk slower than
 	@# the ten seconds one request waits, sent by the command line in steps.
 	@TMPDIR=/dev/shm timeout 200 python3 tool/live_file_send.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

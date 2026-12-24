@@ -196,6 +196,40 @@ int main(int argc, char **argv)
 	CHECK(!bar.ring("dave", FZN_RPC_AUDIO) && logged.last().startsWith("dave was not called: "),
 	      "a ring refused was not told the log");
 
+	/* NOT REACHED, sec 1997: a ring out no end has said rings there is said
+	 * so, and ended so, not "Calling bob..." until "did not answer". */
+	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB ",-,unreached");
+	ended_out[0] = '\0';
+	CHECK(bar.refresh() && bar.said() == "Calling bob (audio): not reached yet...",
+	      "a ring out not yet reached was said as though it rang there");
+	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB ",-,reached");
+	CHECK(bar.refresh() && bar.said() == "Calling bob (audio)...", "a ring out reached was not said as ringing");
+	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB ",-,unreached");
+	bar.refresh();
+	snprintf(live, sizeof live, "0");
+	snprintf(ended_out, sizeof ended_out, "unreachable");
+	CHECK(bar.refresh() && bar.said() == "bob could not be reached.", "a ring never reached did not end said so");
+	/* CROSSED, sec 1997: a ring ended for one rung the other way at once is
+	 * nothing to say, the call they have being up -- logged only. */
+	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB);
+	ended_out[0] = '\0';
+	bar.set_now(NOW + 100u);
+	bar.refresh();
+	snprintf(live, sizeof live, "0");
+	snprintf(ended_out, sizeof ended_out, "crossed");
+	CHECK(bar.refresh() && bar.said().isEmpty() && bar.isHidden()
+	              && logged.last() == "The call with bob joined the one rung the other way at the same moment.",
+	      "a ring crossed by one the other way was said as ended, or not logged");
+	/* AN END GONE, sec 1997: "ended -- ended" for a node killed mid-call. */
+	snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
+	ended_in[0] = '\0';
+	bar.refresh();
+	bar.set_now(NOW + 133u);
+	snprintf(live, sizeof live, "0");
+	snprintf(ended_in, sizeof ended_in, "gone");
+	CHECK(bar.refresh() && bar.said() == "Call with bob lost after 0:33: their end went away.",
+	      "a call whose other end went was not said so");
+
 	/* A GROUP'S CALL, sec 1984: said as the group's, ringing, up, ended and
 	 * missed -- rung as bob's alone, each member heard somebody the bar did
 	 * not name. */
