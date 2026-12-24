@@ -98066,3 +98066,46 @@ command's file, a file there kept, a relative path, the verb's same bytes); `con
 `library_view_test` and `conversations_view_test` (Open and Share offered and handed on, now and
 when it lands, a host that took nothing said; the conversation written out, over a file through a
 staged one). Sabotage: eleven entries, `export-*` and `open-*`.
+
+## 2001. The local leg in binary: the door and the visits, 2026-12-23 {#local-binary-door}
+
+Status:  settled 2026-12-23
+Decides: local-binary-door
+
+Sec 1101's step 2 for the typed calls of the visitors' door and the visits that still spoke
+text alone. Each asks in binary first and falls back to its verb where
+the node answers malformed -- a node of before -- and every op runs its verb's own line through
+`local_handle` in the node, so whose the request is, what it may change and what is told the
+subscribers stay the verb's (sec 1959's way); none is added to `binary_write_subject`, which would
+tell them twice.
+
+- **LOGINS (30), ops 180-188** (`node/logins_local.situ`, beside sec 1974's 150-168):
+  `door_value` answered by a `door_value_row` -- one of the door's settings as `get setting host
+  KEY` has it, or a form of proof's as `get setting estate auth/method/AUDIENCE` (ESTATE 1), its
+  value raw where the verb escapes it, or SET 0 for none (`fzn_rpc_door`, `door_admins`,
+  `door_grants`, `visit_outside`, `login_form`, and the reads under `door_admin_set` and
+  `door_grant_set`). The settings category's own `value` op could not serve: the door's
+  settings are declared sensitive, and it answers a sensitive value empty. The node takes only
+  `visit/...` keys, and `auth/method/...` from the estate's. `door_value_set` sets or clears
+  one (`door_set`, `visit_outside_set`, `door_admin_set`, `door_grant_set`); `my_code`
+  answered by a `my_code_row` (`visit_code`, `visit_code_new` with FRESH 1); `visitors` and
+  `visited` answered by a row each, every page of `list visitor|visited` (`fzn_rpc_visitors`,
+  `fzn_rpc_visited`); `subjects` answered by a `subject_row` each, what a grant may name, as
+  `get visit-subjects` (`fzn_rpc_door_subjects`; the same verb asked of one principal stays
+  text, as `fzn_rpc_visitor_narrow` asks it).
+
+**Tested (logins):** `rpc_test`'s `test_door_in_binary` -- each request's bytes, the door's
+audience read and an address set nowhere read as nothing, a value set raw and one cleared, a
+refusal's words, who may do everything read and written back with one more, a form of proof
+read from the estate's, the code and a new one, visitors with a comma and a space in a name,
+a machine visited with its name, the subjects, and the door and the visitors asked again by
+their verbs on a node of before; `tool/rpc_probe.c` (live_rpc) reads each on a fresh host in
+binary, opens the door, reads it back, asks the code and shuts it; `live_visit`, `live_rules`,
+`live_apart` and `live_auth` pass through the CLI. Sabotage: `door-binary-*`,
+`visitors-binary-quiet-lost`, `visited-binary-name-lost`, `visit-code-binary-fresh-lost`.
+
+**Left in text here:** `fzn_rpc_visits` (the visits this user makes, not in this group) and
+`get visit-subjects PRINCIPAL` under `fzn_rpc_visitor_narrow`. `situc wire --check` against the
+schema before these ops calls the eleven new op values breaking -- an old node refuses them,
+its enum written to reject what it does not know -- which is the refusal the typed client takes
+as a node of before and answers by the verb.

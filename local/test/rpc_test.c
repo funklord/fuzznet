@@ -3175,6 +3175,160 @@ static void lrow(struct bscript *s, uint8_t *row, uint32_t row_len,
 		framed(s, 0, m, n);
 }
 
+/* THE DOOR AND THE VISITS IN BINARY, sec 2001: a door setting read raw and
+ * changed, a form of proof read from the estate's, this machine's code, who
+ * visits and where this user was let in -- each in node/logins_local.situ's
+ * bytes, a refusal in the node's words, and a node of before asked by the
+ * verb. */
+static void test_door_in_binary(void)
+{
+	static struct bscript door, unset, set, clear, denied, admin, form, code, fresh, who, where, before, gone, subjects;
+	fzn_rpc_door_subject_t subject[4];
+	static struct script before_text = { { "ok host ssh" }, 0, 1, 0, { { 0 } } };
+	static struct script gone_text = { { "ok 0 1 0 local:ann,kept,5,2" }, 0, 1, 0, { { 0 } } };
+	static const uint8_t ask_door[] = { 0x1e, 0xb4, 0, 14, 'v', 'i', 's', 'i', 't', '/', 'a', 'u', 'd', 'i', 'e', 'n', 'c', 'e' };
+	static const uint8_t ask_set[] = { 0x1e, 0xb6, 0, 14, 'v', 'i', 's', 'i', 't', '/', 'a', 'u', 'd', 'i', 'e', 'n', 'c', 'e',
+		                           0, 3, 's', 's', 'h' };
+	static const uint8_t ask_form[] = { 0x1e, 0xb4, 1, 16, 'a', 'u', 't', 'h', '/', 'm', 'e', 't', 'h', 'o', 'd', '/', 'm', 'a', 'i', 'l' };
+	static const uint8_t ask_code[] = { 0x1e, 0xb7, 0 };
+	static const uint8_t ask_visitors[] = { 0x1e, 0xb9 };
+	static const uint8_t ask_visited[] = { 0x1e, 0xbb };
+	fzn_rpc_door_admin_t admins[4];
+	fzn_rpc_visitor_t visitors[4];
+	fzn_rpc_visited_t visited[4];
+	uint8_t row[300], key[32];
+	uint32_t row_len = 0;
+	size_t count = 9;
+	char audience[17], where_[FZN_RPC_VISIT_WHERE_MAX + 1], code_[FZN_RPC_VISIT_CODE_MAX + 1];
+	int taken = 9;
+
+	memset(key, 0xab, sizeof(key));
+	if (fzn_logins_local_door_value_row_build(row, sizeof(row), 1u, (const uint8_t *)"ssh", 3u, &row_len) == SITU_OK)
+		lrow(&door, row, row_len, fzn_logins_local_message_build_door_value_row);
+	status_onto(&door, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &door);
+	CHECK(fzn_rpc_door(&c, audience) == FZN_RPC_OK && !strcmp(audience, "ssh") && door.asked_len[0] == sizeof(ask_door)
+	              && !memcmp(door.asked[0], ask_door, sizeof(ask_door)),
+	      "the door's audience was not read in binary");
+	if (fzn_logins_local_door_value_row_build(row, sizeof(row), 0u, NULL, 0u, &row_len) == SITU_OK)
+		lrow(&unset, row, row_len, fzn_logins_local_message_build_door_value_row);
+	status_onto(&unset, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &unset);
+	where_[0] = 'x';
+	CHECK(fzn_rpc_visit_outside(&c, where_) == FZN_RPC_OK && !where_[0] && unset.asked[0][1] == 0xb4
+	              && unset.asked[0][3] == 13 && !memcmp(unset.asked[0] + 4, "visit/address", 13),
+	      "an address set nowhere was not read in binary as nothing");
+
+	status_onto(&set, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &set);
+	CHECK(fzn_rpc_door_set(&c, "ssh") == FZN_RPC_OK && set.asked_len[0] == sizeof(ask_set)
+	              && !memcmp(set.asked[0], ask_set, sizeof(ask_set)),
+	      "the door's audience was not set in binary, its value raw");
+	status_onto(&clear, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &clear);
+	CHECK(fzn_rpc_visit_outside_set(&c, "") == FZN_RPC_OK && clear.asked[0][1] == 0xb6 && clear.asked[0][2] == 1
+	              && clear.asked_len[0] == 2u + 1u + 1u + 13u + 2u,
+	      "an address taken away was not asked in binary as cleared");
+	status_onto(&denied, 0, FZN_STATUS_DENIED, "the door is this host's user's");
+	bon(&c, &denied);
+	CHECK(fzn_rpc_door_set(&c, "ssh") == FZN_RPC_ERR_NOT_AUTHORIZED && strstr(c.error, "this host's user's"),
+	      "a door set refused in binary did not keep the node's words");
+
+	/* WHO MAY DO EVERYTHING: read, then written back with one more. */
+	if (fzn_logins_local_door_value_row_build(row, sizeof(row), 1u, (const uint8_t *)"login:ann", 9u, &row_len) == SITU_OK)
+		lrow(&admin, row, row_len, fzn_logins_local_message_build_door_value_row);
+	status_onto(&admin, 0, FZN_STATUS_OK, NULL);
+	status_onto(&admin, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &admin);
+	CHECK(fzn_rpc_door_admins(&c, admins, 4, &count) == FZN_RPC_OK && count == 1u && !strcmp(admins[0], "login:ann"),
+	      "who may do everything was not read in binary");
+	bon(&c, &admin);
+	admin.at = 0;
+	CHECK(fzn_rpc_door_admin_set(&c, "login:bob", 1) == FZN_RPC_OK && admin.asked[1][1] == 0xb6
+	              && admin.asked[1][3] == 11 && admin.asked[1][16] == 19
+	              && !memcmp(admin.asked[1] + 17, "login:ann login:bob", 19),
+	      "one more who may do everything was not written in binary beside the others");
+
+	if (fzn_logins_local_door_value_row_build(row, sizeof(row), 1u, (const uint8_t *)"pap mschap", 10u, &row_len) == SITU_OK)
+		lrow(&form, row, row_len, fzn_logins_local_message_build_door_value_row);
+	status_onto(&form, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &form);
+	CHECK(fzn_rpc_login_form(&c, "mail", "mschap", &taken) == FZN_RPC_OK && taken == 1 && form.asked_len[0] == sizeof(ask_form)
+	              && !memcmp(form.asked[0], ask_form, sizeof(ask_form)),
+	      "a form of proof was not read in binary from the estate's");
+
+	if (fzn_logins_local_visit_code_row_build(row, sizeof(row), (const uint8_t *)"FZL1:xyz", 8u, &row_len) == SITU_OK) {
+		lrow(&code, row, row_len, fzn_logins_local_message_build_my_code_row);
+		lrow(&fresh, row, row_len, fzn_logins_local_message_build_my_code_row);
+	}
+	status_onto(&code, 0, FZN_STATUS_OK, NULL);
+	status_onto(&fresh, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &code);
+	CHECK(fzn_rpc_visit_code(&c, code_, sizeof(code_)) == FZN_RPC_OK && !strcmp(code_, "FZL1:xyz")
+	              && code.asked_len[0] == sizeof(ask_code) && !memcmp(code.asked[0], ask_code, sizeof(ask_code)),
+	      "this machine's code was not read in binary");
+	bon(&c, &fresh);
+	CHECK(fzn_rpc_visit_code_new(&c, code_, sizeof(code_)) == FZN_RPC_OK && fresh.asked[0][2] == 1,
+	      "a new code was not asked for in binary");
+
+	if (fzn_logins_local_visitor_row_build(row, sizeof(row), (const uint8_t *)"local:a,b c", 11u, (const uint8_t *)"kept", 4u,
+	                                       60u, 5u, &row_len)
+	    == SITU_OK)
+		lrow(&who, row, row_len, fzn_logins_local_message_build_visitor_row);
+	if (fzn_logins_local_visitor_row_build(row, sizeof(row), (const uint8_t *)"login:bob", 9u, (const uint8_t *)"outside", 7u,
+	                                       7u, 0u, &row_len)
+	    == SITU_OK)
+		lrow(&who, row, row_len, fzn_logins_local_message_build_visitor_row);
+	status_onto(&who, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &who);
+	CHECK(fzn_rpc_visitors(&c, visitors, 4, &count) == FZN_RPC_OK && count == 2u
+	              && !strcmp(visitors[0].principal, "local:a,b c") && !strcmp(visitors[0].source, "kept")
+	              && visitors[0].in_s == 60u && visitors[0].quiet_s == 5u && !strcmp(visitors[1].source, "outside")
+	              && who.asked_len[0] == sizeof(ask_visitors) && !memcmp(who.asked[0], ask_visitors, 2),
+	      "who visits here was not read in binary, a comma and a space in a name");
+	if (fzn_logins_local_visited_row_build(row, sizeof(row), key, (const uint8_t *)"login:ann", 9u, (const uint8_t *)"h:80", 4u,
+	                                       1700000000u, (const uint8_t *)"lab", 3u, &row_len)
+	    == SITU_OK)
+		lrow(&where, row, row_len, fzn_logins_local_message_build_visited_row);
+	status_onto(&where, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &where);
+	CHECK(fzn_rpc_visited(&c, visited, 4, &count) == FZN_RPC_OK && count == 1u && !strncmp(visited[0].host, "abab", 4)
+	              && strlen(visited[0].host) == 64u && !strcmp(visited[0].principal, "login:ann")
+	              && !strcmp(visited[0].where, "h:80") && visited[0].at_s == 1700000000u && !strcmp(visited[0].name, "lab")
+	              && !memcmp(where.asked[0], ask_visited, 2),
+	      "where this user was let in was not read in binary");
+
+	if (fzn_logins_local_subject_row_build(row, sizeof(row), (const uint8_t *)"note", 4u, &row_len) == SITU_OK)
+		lrow(&subjects, row, row_len, fzn_logins_local_message_build_subject_row);
+	if (fzn_logins_local_subject_row_build(row, sizeof(row), (const uint8_t *)"object", 6u, &row_len) == SITU_OK)
+		lrow(&subjects, row, row_len, fzn_logins_local_message_build_subject_row);
+	status_onto(&subjects, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &subjects);
+	CHECK(fzn_rpc_door_subjects(&c, subject, 4, &count) == FZN_RPC_OK && count == 2u && !strcmp(subject[0].name, "note")
+	              && !strcmp(subject[1].name, "object") && subjects.asked_len[0] == 2u && subjects.asked[0][1] == 0xbd,
+	      "what a grant may name was not read in binary");
+
+	/* A NODE OF BEFORE: malformed first, and the verb asked. */
+	status_onto(&before, 0, FZN_STATUS_MALFORMED, "not a media channel's asking");
+	fzn_rpc_init(&c);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &before;
+	c.answer = scripted;
+	c.answer_ctx = &before_text;
+	CHECK(fzn_rpc_door(&c, audience) == FZN_RPC_OK && !strcmp(audience, "ssh")
+	              && !strcmp(before_text.asked[0], "get setting host visit/audience"),
+	      "a node of before was not asked the door's audience by its verb");
+	status_onto(&gone, 0, FZN_STATUS_MALFORMED, "not a media channel's asking");
+	fzn_rpc_init(&c);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &gone;
+	c.answer = scripted;
+	c.answer_ctx = &gone_text;
+	CHECK(fzn_rpc_visitors(&c, visitors, 4, &count) == FZN_RPC_OK && count == 1u && !strcmp(visitors[0].principal, "local:ann")
+	              && visitors[0].in_s == 5u && !strcmp(gone_text.asked[0], "list visitor 0"),
+	      "a node of before was not asked who visits by its verb");
+}
+
 static void test_logins_in_binary(void)
 {
 	static struct bscript list, set, refused, before, state, visit, leave, forget, named, out, where, dflt, dset;
@@ -3536,6 +3690,7 @@ static void test_logins_more_in_binary(void)
 		              && !strcmp(words, "no way") && !strcmp(t6.asked[0], "ask login mail password local:ann pw"),
 		      "a node of before was not asked a password by the verb");
 		more_before(&b7, &t7);
+		status_onto(&b7, 1, FZN_STATUS_MALFORMED, "not a logins request"); /* the forms read, sec 2001 */
 		CHECK(fzn_rpc_login_form_set(&c, "mail", "mschap", 1) == FZN_RPC_OK
 		              && !strcmp(t7.asked[1], "set setting estate auth/method/mail mschap"),
 		      "a node of before was not asked to take a form by the setting");
@@ -6066,6 +6221,7 @@ int main(void)
 	test_paged_lists_in_binary();
 	test_logins_in_binary();
 	test_logins_more_in_binary();
+	test_door_in_binary();
 	test_retention_list_in_binary();
 	test_self_in_binary();
 	test_stickers_in_binary();

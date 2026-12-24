@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  logins=128 login_row=129 login_set=130 login_remove=131 password=132 password_state=133 password_row=134 visit=135 visit_row=136 visit_leave=137 visitor_out=138 visited_name=139 visited_forget=140 where=141 where_row=142 rule_default=143 rule_default_row=144 rule_default_set=145 rule_remove=146 member_add=147 id_row=148 member_remove=149 certificates=150 certificate_row=151 certificate_set=152 certificate_out=153 authorities=154 authority_row=155 grant=156 login_ask=157 login_answer=158 form_set=159 visit_who=160 visit_who_row=161 visit_why=162 why_row=163 rules=164 rule_row=165 rule_add=166 members=167 member_row=168
+  logins=128 login_row=129 login_set=130 login_remove=131 password=132 password_state=133 password_row=134 visit=135 visit_row=136 visit_leave=137 visitor_out=138 visited_name=139 visited_forget=140 where=141 where_row=142 rule_default=143 rule_default_row=144 rule_default_set=145 rule_remove=146 member_add=147 id_row=148 member_remove=149 certificates=150 certificate_row=151 certificate_set=152 certificate_out=153 authorities=154 authority_row=155 grant=156 login_ask=157 login_answer=158 form_set=159 visit_who=160 visit_who_row=161 visit_why=162 why_row=163 rules=164 rule_row=165 rule_add=166 members=167 member_row=168 door_value=180 door_value_row=181 door_value_set=182 my_code=183 my_code_row=184 visitors=185 visitor_row=186 visited=187 visited_row=188 subjects=189 subject_row=190
 
 struct authority_row size=33
   @0x0000   32        u8         host  big
@@ -34,6 +34,23 @@ struct certificate_row size=35..195
   ~         32        u8         sha256  big
   ~         1         u8         label_len  max=48
   ~         0..48     u8         label  sized-by=label_len
+
+struct door_ask size=3..66
+  @0x0000   1         u8         estate  max=1
+  @0x0001   1         u8         key_len  min=1 max=64
+  @0x0002   1..64     u8         key  sized-by=key_len
+
+struct door_value_row size=3..259
+  @0x0000   1         u8         set  max=1
+  @0x0001   2         u16        value_len  big max=256
+  @0x0003   0..256    u8         value  sized-by=value_len
+
+struct door_value_set size=5..324
+  @0x0000   1         u8         clear  max=1
+  @0x0001   1         u8         key_len  min=1 max=64
+  @0x0002   1..64     u8         key  sized-by=key_len
+  ~         2         u16        value_len  big max=256
+  ~         0..256    u8         value  sized-by=value_len
 
 struct form_set size=5..51
   @0x0000   1         u8         audience_len  min=1 max=16
@@ -156,6 +173,17 @@ struct message size=2..465
   body case 166: rule_add rule_add
   body case 167: members nothing
   body case 168: member_row member_row
+  body case 180: door_value door_ask
+  body case 181: door_value_row door_value_row
+  body case 182: door_value_set door_value_set
+  body case 183: my_code visit_code_ask
+  body case 184: my_code_row visit_code_row
+  body case 185: visitors nothing
+  body case 186: visitor_row visitor_row
+  body case 187: visited nothing
+  body case 188: visited_row visited_row
+  body case 189: subjects nothing
+  body case 190: subject_row subject_row
   body case default: error
 
 struct nothing size=0
@@ -204,6 +232,10 @@ struct rule_row size=22..308
   ~         1         u8         who_len  min=1 max=127
   ~         1..127    u8         who  sized-by=who_len
 
+struct subject_row size=2..33
+  @0x0000   1         u8         name_len  min=1 max=32
+  @0x0001   1..32     u8         name  sized-by=name_len
+
 struct visit_ask size=9..463
   @0x0000   1         u8         code_len  min=6 max=219
   @0x0001   6..219    u8         code  big sized-by=code_len
@@ -211,6 +243,13 @@ struct visit_ask size=9..463
   ~         0..113    u8         principal  sized-by=principal_len
   ~         1         u8         password_len  max=128
   ~         0..128    u8         password  sized-by=password_len
+
+struct visit_code_ask size=1
+  @0x0000   1         u8         fresh  max=1
+
+struct visit_code_row size=7..220
+  @0x0000   1         u8         code_len  min=6 max=219
+  @0x0001   6..219    u8         code  big sized-by=code_len
 
 struct visit_row size=32
   @0x0000   32        u8         host  big
@@ -230,6 +269,24 @@ struct visited_name size=33..97
   @0x0000   32        u8         host  big
   @0x0020   1         u8         name_len  max=64
   @0x0021   0..64     u8         name  sized-by=name_len
+
+struct visited_row size=45..299
+  @0x0000   32        u8         host  big
+  @0x0020   1         u8         principal_len  min=1 max=113
+  @0x0021   1..113    u8         principal  sized-by=principal_len
+  ~         1         u8         where_len  min=1 max=79
+  ~         1..79     u8         where  sized-by=where_len
+  ~         8         u64        at  big
+  ~         1         u8         name_len  max=64
+  ~         0..64     u8         name  sized-by=name_len
+
+struct visitor_row size=20..147
+  @0x0000   1         u8         principal_len  min=1 max=113
+  @0x0001   1..113    u8         principal  sized-by=principal_len
+  ~         1         u8         source_len  min=1 max=16
+  ~         1..16     u8         source  sized-by=source_len
+  ~         8         u64        in  big
+  ~         8         u64        quiet  big
 
 struct where_row size=5..259
   @0x0000   1         u8         inside  max=1

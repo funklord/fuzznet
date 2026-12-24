@@ -55,6 +55,17 @@ enum op : u8 {
 	rule_add         = 166, // a rule made, as `add rule`, answered by its id_row
 	members          = 167, // every group's members, as `list rule member`, every page
 	member_row       = 168, // an answer: one member
+	door_value       = 180, // one door setting as this host has it, as `get setting host|estate KEY` (sec 2001)
+	door_value_row   = 181, // an answer: the value, or that none is set
+	door_value_set   = 182, // a door setting set or cleared, as `set|remove setting host KEY`
+	my_code          = 183, // this machine's code, or a new one, as `get visit-code`, `set visit-code new`
+	my_code_row      = 184, // an answer: the code
+	visitors         = 185, // who is visiting here, as `list visitor`, every page
+	visitor_row      = 186, // an answer: one visitor
+	visited          = 187, // the machines this user was let in before, as `list visited`, every page
+	visited_row      = 188, // an answer: one machine
+	subjects         = 189, // what a grant may name here, as `get visit-subjects`
+	subject_row      = 190, // an answer: one subject
 	default  = error,
 }
 
@@ -296,6 +307,70 @@ struct member_row {
 	u8   who[who_len];
 }
 
+// KEY one of the door's settings, `visit/...`, or a form of proof's,
+// `auth/method/AUDIENCE`, the last read from the estate's (ESTATE 1).
+struct door_ask {
+	u8   estate [max = 1];
+	u8   key_len [min = 1, max = 64];
+	u8   key[key_len];
+}
+
+// SET 0 where nothing is set here, VALUE then empty; VALUE raw.
+struct door_value_row {
+	u8   set [max = 1];
+	u16  value_len [max = 256];
+	u8   value[value_len];
+}
+
+// CLEAR 1 takes the setting away, VALUE then empty; VALUE raw.
+struct door_value_set {
+	u8   clear [max = 1];
+	u8   key_len [min = 1, max = 64];
+	u8   key[key_len];
+	u16  value_len [max = 256];
+	u8   value[value_len];
+}
+
+// FRESH 1 makes a new code, the old one then let in nobody.
+struct visit_code_ask {
+	u8   fresh [max = 1];
+}
+
+struct visit_code_row {
+	u8   code_len [min = 6, max = 219];
+	u8   code[code_len];
+}
+
+// SOURCE what let them in, `kept` or `outside`; IN since they came, QUIET
+// since they last asked anything, both in seconds.
+struct visitor_row {
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   source_len [min = 1, max = 16];
+	u8   source[source_len];
+	u64  in;
+	u64  quiet;
+}
+
+// WHERE `HOST:PORT`; AT when last let in, since 1970; NAME what this user
+// calls it, empty for nothing.
+struct visited_row {
+	u8   host[32];
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   where_len [min = 1, max = 79];
+	u8   where[where_len];
+	u64  at;
+	u8   name_len [max = 64];
+	u8   name[name_len];
+}
+
+// NAME a procedure's subject a visitor may be granted, a-z and 0-9.
+struct subject_row {
+	u8   name_len [min = 1, max = 32];
+	u8   name[name_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 30];
 	op   op;
@@ -342,6 +417,17 @@ struct message {
 		case op.rule_add:         rule_add         rule_add;
 		case op.members:          nothing          members;
 		case op.member_row:       member_row       member_row;
+		case op.door_value:       door_ask         door_value;
+		case op.door_value_row:   door_value_row   door_value_row;
+		case op.door_value_set:   door_value_set   door_value_set;
+		case op.my_code:          visit_code_ask   my_code;
+		case op.my_code_row:      visit_code_row   my_code_row;
+		case op.visitors:         nothing          visitors;
+		case op.visitor_row:      visitor_row      visitor_row;
+		case op.visited:          nothing          visited;
+		case op.visited_row:      visited_row      visited_row;
+		case op.subjects:         nothing          subjects;
+		case op.subject_row:      subject_row      subject_row;
 		default: error;
 	}
 }

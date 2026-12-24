@@ -35848,6 +35848,222 @@ static int logins_more(int fd, fzn_origin_t origin, const fzn_peer_t *peer, situ
 	return verb_status(fd, reply, r);
 }
 
+/* THE DOOR AND THE VISITS IN BINARY, sec 2001: a door setting read or
+ * changed through `get|set|remove setting host KEY` -- its value raw where
+ * the verb escapes it, which the settings category's own op cannot carry,
+ * the door's being sensitive -- this machine's code through `get|set
+ * visit-code`, who visits here and where this user was let in, page after
+ * page of `list visitor|visited FROM`, and what a grant may name, `get
+ * visit-subjects`. Each the verb's own line run as
+ * the socket runs it, so whose the request is and what is told the
+ * subscribers stay the verb's. */
+
+/* `ONE,TWO,...` cut at its commas into `n` fields: 0 where it has another number. */
+static int door_fields(const char *w, size_t len, const char **f, size_t *fl, size_t n)
+{
+	size_t k = 0, from = 0, i;
+
+	for (i = 0; i <= len; i++)
+		if (i == len || w[i] == ',') {
+			if (k == n)
+				return 0;
+			f[k] = w + from;
+			fl[k++] = i - from;
+			from = i + 1u;
+		}
+	return k == n;
+}
+
+static int door_number(const char *f, size_t n, uint64_t *out)
+{
+	size_t i;
+
+	*out = 0;
+	if (!n || n > 20u)
+		return 0;
+	for (i = 0; i < n; i++) {
+		if (f[i] < '0' || f[i] > '9')
+			return 0;
+		*out = *out * 10u + (uint64_t)(f[i] - '0');
+	}
+	return 1;
+}
+
+/* `PRINCIPAL,SOURCE,IN,QUIET`, the first two escaped. */
+static int visitor_row_put(int fd, const char *w, size_t n, char *after, size_t after_cap)
+{
+	uint8_t principal[FZN_AUTH_PRINCIPAL_MAX], source[16], row[200];
+	const char *f[4];
+	size_t fl[4], p_len = 0, s_len = 0;
+	uint64_t in = 0, quiet = 0;
+	uint32_t row_len = 0;
+
+	(void)after;
+	(void)after_cap;
+	if (!door_fields(w, n, f, fl, 4u) || !fzn_unescape((const uint8_t *)f[0], fl[0], principal, sizeof(principal), &p_len)
+	    || !p_len || p_len > 113u || !fzn_unescape((const uint8_t *)f[1], fl[1], source, sizeof(source), &s_len) || !s_len
+	    || !door_number(f[2], fl[2], &in) || !door_number(f[3], fl[3], &quiet)
+	    || fzn_logins_local_visitor_row_build(row, sizeof(row), principal, (uint32_t)p_len, source, (uint32_t)s_len, in,
+	                                          quiet, &row_len)
+	               != SITU_OK)
+		return 0;
+	return logins_put(fd, row, row_len, fzn_logins_local_message_build_visitor_row) ? 1 : -1;
+}
+
+/* `HOST,PRINCIPAL,WHERE,AT,NAME`, NAME `-` for none, the words escaped. */
+static int visited_row_put(int fd, const char *w, size_t n, char *after, size_t after_cap)
+{
+	uint8_t host[FZN_PUBKEY_LEN], principal[FZN_AUTH_PRINCIPAL_MAX], where[79], name[64], row[400];
+	const char *f[5];
+	size_t fl[5], p_len = 0, w_len = 0, n_len = 0;
+	uint64_t at = 0;
+	uint32_t row_len = 0;
+
+	(void)after;
+	(void)after_cap;
+	if (!door_fields(w, n, f, fl, 5u) || fl[0] != 2u * FZN_PUBKEY_LEN || !unhex32((const uint8_t *)f[0], fl[0], host)
+	    || !fzn_unescape((const uint8_t *)f[1], fl[1], principal, sizeof(principal), &p_len) || !p_len || p_len > 113u
+	    || !fzn_unescape((const uint8_t *)f[2], fl[2], where, sizeof(where), &w_len) || !w_len
+	    || !door_number(f[3], fl[3], &at)
+	    || (!(fl[4] == 1u && f[4][0] == '-') && !fzn_unescape((const uint8_t *)f[4], fl[4], name, sizeof(name), &n_len))
+	    || fzn_logins_local_visited_row_build(row, sizeof(row), host, principal, (uint32_t)p_len, where, (uint32_t)w_len,
+	                                          at, name, (uint32_t)n_len, &row_len)
+	               != SITU_OK)
+		return 0;
+	return logins_put(fd, row, row_len, fzn_logins_local_message_build_visited_row) ? 1 : -1;
+}
+
+/* A KEY THE DOOR'S OPS TAKE: one of `visit/...`, or a form of proof's
+ * `auth/method/...` read from the estate's -- never any other setting,
+ * which has its own category. */
+static int door_key_ok(const uint8_t *key, size_t n, int estate)
+{
+	static const char VISIT[] = "visit/", AUTH[] = "auth/method/";
+	const char *prefix = estate ? AUTH : VISIT;
+	const size_t p = strlen(prefix);
+	size_t i;
+
+	if (n <= p || memcmp(key, prefix, p) != 0)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (!((key[i] >= 'a' && key[i] <= 'z') || (key[i] >= '0' && key[i] <= '9') || key[i] == '/' || key[i] == '-'
+		      || key[i] == '_' || key[i] == '.'))
+			return 0;
+	return 1;
+}
+
+static int logins_door(int fd, fzn_origin_t origin, const fzn_peer_t *peer, situ_view_t v, unsigned op)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	char arg[FZN_REQUEST_MAX], w[3u * 256u + 1u];
+	const char *rest = NULL;
+	size_t rest_len = 0, r, n, wl;
+	uint8_t row[400], value[256];
+	uint32_t row_len = 0;
+	situ_view_t f;
+
+	switch (op) {
+	case FZN_LOGINS_LOCAL_OP_DOOR_VALUE: {
+		const char *space;
+		size_t got = 0;
+		int estate;
+
+		if (fzn_logins_local_message_body_door_value_view(v, &f) != SITU_OK)
+			break;
+		estate = fzn_logins_local_door_ask_estate_get(f);
+		if (!door_key_ok(fzn_logins_local_door_ask_key_ptr(f), fzn_logins_local_door_ask_key_len(f), estate))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not one of the door's settings"), 0;
+		n = (size_t)snprintf(arg, sizeof(arg), "setting %s %.*s", estate ? "estate" : "host",
+		                     (int)fzn_logins_local_door_ask_key_len(f), (const char *)fzn_logins_local_door_ask_key_ptr(f));
+		r = logins_run(origin, peer, FZN_VERB_GET, arg, n, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		/* `RANK VALUE`, the value escaped, or `absent`. */
+		space = memchr(rest, ' ', rest_len);
+		if (space
+		    && !fzn_unescape((const uint8_t *)space + 1, rest_len - (size_t)(space + 1 - rest), value, sizeof(value), &got))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the setting's value would not read"), 0;
+		if (fzn_logins_local_door_value_row_build(row, sizeof(row), (uint8_t)(space != NULL), value, (uint32_t)got,
+		                                          &row_len)
+		            != SITU_OK
+		    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_door_value_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_LOGINS_LOCAL_OP_DOOR_VALUE_SET: {
+		int clear;
+
+		if (fzn_logins_local_message_body_door_value_set_view(v, &f) != SITU_OK)
+			break;
+		clear = fzn_logins_local_door_value_set_clear_get(f);
+		if (!door_key_ok(fzn_logins_local_door_value_set_key_ptr(f), fzn_logins_local_door_value_set_key_len(f), 0))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not one of the door's settings"), 0;
+		wl = clear || !fzn_logins_local_door_value_set_value_len(f)
+		             ? 0u
+		             : logins_word(fzn_logins_local_door_value_set_value_ptr(f), fzn_logins_local_door_value_set_value_len(f),
+		                           w, sizeof(w));
+		/* AN EMPTY VALUE TAKES IT AWAY, as the typed client always did. */
+		if (!clear && fzn_logins_local_door_value_set_value_len(f) && !wl)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the value would not fit a line"), 0;
+		n = (size_t)snprintf(arg, sizeof(arg), "setting host %.*s%s%s", (int)fzn_logins_local_door_value_set_key_len(f),
+		                     (const char *)fzn_logins_local_door_value_set_key_ptr(f), wl ? " " : "", wl ? w : "");
+		if (n >= sizeof(arg))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the value would not fit a line"), 0;
+		r = logins_run(origin, peer, wl ? FZN_VERB_SET : FZN_VERB_REMOVE, arg, n, reply, sizeof(reply), &rest, &rest_len);
+		return verb_status(fd, reply, r);
+	}
+	case FZN_LOGINS_LOCAL_OP_MY_CODE: {
+		int fresh;
+
+		if (fzn_logins_local_message_body_my_code_view(v, &f) != SITU_OK)
+			break;
+		fresh = fzn_logins_local_visit_code_ask_fresh_get(f);
+		r = fresh ? logins_run(origin, peer, FZN_VERB_SET, "visit-code new", 14u, reply, sizeof(reply), &rest, &rest_len)
+		          : logins_run(origin, peer, FZN_VERB_GET, "visit-code", 10u, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		if (rest_len < 6u || rest_len > 219u || memcmp(rest, "FZL1:", 5u) != 0)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the code would not read"), 0;
+		if (fzn_logins_local_visit_code_row_build(row, sizeof(row), (const uint8_t *)rest, (uint32_t)rest_len, &row_len)
+		            != SITU_OK
+		    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_my_code_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_LOGINS_LOCAL_OP_VISITORS:
+		return logins_pages(fd, origin, peer, "visitor", 0, visitor_row_put);
+	case FZN_LOGINS_LOCAL_OP_VISITED:
+		return logins_pages(fd, origin, peer, "visited", 0, visited_row_put);
+	case FZN_LOGINS_LOCAL_OP_SUBJECTS: {
+		size_t at = 0;
+
+		r = logins_run(origin, peer, FZN_VERB_GET, "visit-subjects", 14u, reply, sizeof(reply), &rest, &rest_len);
+		if (!rest)
+			return verb_status(fd, reply, r);
+		/* `SUBJECT ...`, each a word of a-z and 0-9, or nothing. */
+		while (at < rest_len) {
+			size_t k = 0;
+
+			while (at < rest_len && rest[at] == ' ')
+				at++;
+			while (at + k < rest_len && rest[at + k] != ' ')
+				k++;
+			if (!k)
+				break;
+			if (fzn_logins_local_subject_row_build(row, sizeof(row), (const uint8_t *)rest + at, (uint32_t)k, &row_len)
+			            != SITU_OK
+			    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_subject_row))
+				return k > 32u ? (local_binary_status(fd, FZN_STATUS_ERROR, "a subject would not read"), 0) : 0;
+			at += k;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a logins request"), 0;
+}
+
 static int local_logins(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const uint8_t *msg, size_t len)
 {
 	static const char *const FROM[] = { "default", "none", "deny", "allow" };
@@ -35872,6 +36088,8 @@ static int local_logins(int fd, fzn_origin_t origin, const fzn_peer_t *peer, con
 	/* THE OPS OF sec 1974, from 150. */
 	if (op >= FZN_LOGINS_LOCAL_OP_CERTIFICATES && op <= FZN_LOGINS_LOCAL_OP_MEMBER_ROW)
 		return logins_more(fd, origin, peer, v, op);
+	if (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_SUBJECT_ROW)
+		return logins_door(fd, origin, peer, v, op);
 #define LOGINS_BODY(name) (fzn_logins_local_message_body_##name##_view(v, &f) == SITU_OK)
 #define LOGINS_LINE(...) (n = (size_t)snprintf(arg, sizeof(arg), __VA_ARGS__), n < sizeof(arg))
 	switch (op) {

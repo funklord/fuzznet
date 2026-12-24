@@ -202,6 +202,39 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_visit_members, NULL, NULL);
 		BINARY(fzn_rpc_visit_why, "login:nobody", "", &why);
 	}
+	/* THE DOOR AND THE VISITS, IN BINARY (sec 2001): a fresh host's door
+	 * settings, a form of proof, who visits and where this user was let in,
+	 * each read by the binary leg. */
+	{
+		static fzn_rpc_door_admin_t admins[4];
+		static fzn_rpc_visitor_t visitors[4];
+		static fzn_rpc_visited_t visited[4];
+		char audience[17], where[FZN_RPC_VISIT_WHERE_MAX + 1];
+		size_t n = 0;
+		int taken = 0;
+		BINARY(fzn_rpc_door, audience);
+		BINARY(fzn_rpc_visit_outside, where);
+		BINARY(fzn_rpc_door_admins, admins, 4, &n);
+		BINARY(fzn_rpc_login_form, "network", "mschap", &taken);
+		BINARY(fzn_rpc_visitors, visitors, 4, &n);
+		BINARY(fzn_rpc_visited, visited, 4, &n);
+		{
+			static fzn_rpc_door_subject_t subjects[8];
+			BINARY(fzn_rpc_door_subjects, subjects, 8, &n);
+		}
+		/* A DOOR OPENED, read back, its code asked, and shut again. */
+		BINARY(fzn_rpc_door_set, "network");
+		BINARY(fzn_rpc_door, audience);
+		if (strcmp(audience, "network") != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: the door opened read back as \"%s\"\n", audience);
+		}
+		{
+			char code[FZN_RPC_VISIT_CODE_MAX + 1];
+			BINARY(fzn_rpc_visit_code, code, sizeof code);
+		}
+		BINARY(fzn_rpc_door_set, "");
+	}
 	ASK(fzn_rpc_sticker_list, &stickers);
 	/* EVERY SETTING THE NODE DECLARES, each row in the schema's words, and
 	 * one read back with where it stands. */

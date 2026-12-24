@@ -50,3 +50,15 @@ message rule_row         1E A5 30 61 31 62 32 63 33 64 02 00 00 10 30 31 32 33 3
 message rule_add         1E A6 00 00 06 6F 62 6A 65 63 74 00 00 00 00 00 00 00 00 00 09 6C 6F 63 61 6C 3A 61 6E 6E
 message members          1E A7
 message member_row       1E A8 30 61 31 62 32 63 33 64 04 6B 69 64 73 09 6C 6F 63 61 6C 3A 61 6E 6E
+message door_value       1E B4 00 0D 76 69 73 69 74 2F 61 64 64 72 65 73 73
+message door_value_row   1E B5 01 00 04 68 20 38 30
+message door_value_none  1E B5 00 00 00
+message door_value_set   1E B6 00 0B 76 69 73 69 74 2F 61 64 6D 69 6E 00 09 6C 6F 67 69 6E 3A 61 6E 6E
+message my_code          1E B7 01
+message my_code_row      1E B8 06 46 5A 4C 31 3A 78
+message visitors         1E B9
+message visitor_row      1E BA 09 6C 6F 63 61 6C 3A 61 6E 6E 04 6B 65 70 74 00 00 00 00 00 00 00 3C 00 00 00 00 00 00 00 05
+message visited          1E BB
+message visited_row      1E BC AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 09 6C 6F 63 61 6C 3A 61 6E 6E 04 68 3A 38 30 00 00 00 00 65 53 F1 00 00
+message subjects         1E BD
+message subject_row      1E BE 04 6E 6F 74 65

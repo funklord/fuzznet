@@ -16957,6 +16957,140 @@ int fzn_rpc_login_remove(fzn_rpc_t *c, const char *audience, const char *princip
 	                snprintf(arg, sizeof arg, "login %s %.*s", audience, (int)p_len, p));
 }
 
+/* THE DOOR AND THE VISITS IN BINARY, sec 2001 (node/logins_local.situ, ops
+ * 180 on): each asked so first, and by its verb where the node is one of
+ * before or the request will not go in its fields. */
+
+struct door_read {
+	char *out;
+	size_t cap;
+	int got, over;
+};
+
+static int door_row_read(void *ctx, situ_view_t b) {
+	struct door_read *d = ctx;
+	const uint32_t n = fzn_logins_local_door_value_row_value_len(b);
+	d->got = 1;
+	d->out[0] = '\0';
+	if (!fzn_logins_local_door_value_row_set_get(b)) return 1; /* nobody set it: "" */
+	if (n >= d->cap) {
+		d->over = 1;
+		return 1;
+	}
+	memcpy(d->out, fzn_logins_local_door_value_row_value_ptr(b), n);
+	d->out[n] = '\0';
+	return 1;
+}
+
+/* `key` AS IT STANDS, raw, "" where none is set: the host's, or the estate's
+ * where `estate`; *text 1 for the verb. */
+static int door_binary(fzn_rpc_t *c, int estate, const char *key, char *out, size_t cap, int *text) {
+	uint8_t req[2 + 2 + 64];
+	size_t n = 0;
+	struct door_read d = { out, cap, 0, 0 };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_door_value_row_view;
+	a.row = door_row_read;
+	a.ctx = &d;
+	out[0] = '\0';
+	if (str_len_ok(key, 64))
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_door_value, fzn_logins_local_door_ask_build,
+		               (uint8_t)(estate ? 1 : 0), (const uint8_t *)key, (uint32_t)strlen(key));
+	const int rc = more_binary(c, req, n, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	return !d.got || d.over ? unreadable(c) : FZN_RPC_OK;
+}
+
+/* THE HOST'S `key` SET TO `value`, or taken away where it is NULL or "". */
+static int door_set_binary(fzn_rpc_t *c, const char *key, const char *value, int *text) {
+	uint8_t req[2 + 2 + 64 + 2 + 256];
+	const size_t len = value ? strlen(value) : 0;
+	size_t n = 0;
+	struct logins_answer a = { 0 };
+	if (str_len_ok(key, 64) && len <= 256)
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_door_value_set, fzn_logins_local_door_value_set_build,
+		               (uint8_t)(len ? 0 : 1), (const uint8_t *)key, (uint32_t)strlen(key),
+		               (const uint8_t *)(len ? value : ""), (uint32_t)len);
+	return more_binary(c, req, n, &a, text);
+}
+
+static int code_row_read(void *ctx, situ_view_t b) {
+	struct door_read *d = ctx;
+	const uint32_t n = fzn_logins_local_visit_code_row_code_len(b);
+	d->got = 1;
+	if (n >= d->cap || memcmp(fzn_logins_local_visit_code_row_code_ptr(b), "FZL1:", 5) != 0) return 0;
+	memcpy(d->out, fzn_logins_local_visit_code_row_code_ptr(b), n);
+	d->out[n] = '\0';
+	return 1;
+}
+
+static int code_binary(fzn_rpc_t *c, int fresh, char *out, size_t cap, int *text) {
+	uint8_t req[3];
+	size_t n = 0;
+	struct door_read d = { out, cap, 0, 0 };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_my_code_row_view;
+	a.row = code_row_read;
+	a.ctx = &d;
+	LOGINS_REQUEST(req, n, fzn_logins_local_message_build_my_code, fzn_logins_local_visit_code_ask_build,
+	               (uint8_t)(fresh ? 1 : 0));
+	const int rc = more_binary(c, req, n, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	return d.got ? FZN_RPC_OK : unreadable(c);
+}
+
+struct visitor_rows {
+	fzn_rpc_visitor_t *visitors;
+	fzn_rpc_visited_t *visited;
+	size_t cap, *count;
+};
+
+static int visitor_row_read(void *ctx, situ_view_t b) {
+	struct visitor_rows *l = ctx;
+	const uint32_t p = fzn_logins_local_visitor_row_principal_len(b), s = fzn_logins_local_visitor_row_source_len(b);
+	if (*l->count >= l->cap) return 1; /* as the verb's pages: what has room */
+	if (p >= sizeof l->visitors->principal || s >= sizeof l->visitors->source) return 0;
+	fzn_rpc_visitor_t *r = &l->visitors[(*l->count)++];
+	memset(r, 0, sizeof *r);
+	memcpy(r->principal, fzn_logins_local_visitor_row_principal_ptr(b), p);
+	memcpy(r->source, fzn_logins_local_visitor_row_source_ptr(b), s);
+	r->in_s = fzn_logins_local_visitor_row_in_get(b);
+	r->quiet_s = fzn_logins_local_visitor_row_quiet_get(b);
+	return 1;
+}
+
+static int visited_row_read(void *ctx, situ_view_t b) {
+	struct visitor_rows *l = ctx;
+	const uint32_t p = fzn_logins_local_visited_row_principal_len(b), w = fzn_logins_local_visited_row_where_len(b),
+	               m = fzn_logins_local_visited_row_name_len(b);
+	if (*l->count >= l->cap) return 1;
+	if (p >= sizeof l->visited->principal || w >= sizeof l->visited->where || m >= sizeof l->visited->name) return 0;
+	fzn_rpc_visited_t *r = &l->visited[(*l->count)++];
+	memset(r, 0, sizeof *r);
+	fzn_hex_encode(fzn_logins_local_visited_row_host_ptr(b), 32, r->host);
+	memcpy(r->principal, fzn_logins_local_visited_row_principal_ptr(b), p);
+	memcpy(r->where, fzn_logins_local_visited_row_where_ptr(b), w);
+	memcpy(r->name, fzn_logins_local_visited_row_name_ptr(b), m);
+	r->at_s = fzn_logins_local_visited_row_at_get(b);
+	return 1;
+}
+
+static int visitors_binary(fzn_rpc_t *c, fzn_rpc_visitor_t *visitors, fzn_rpc_visited_t *visited, size_t cap,
+                           size_t *count, int *text) {
+	uint8_t req[2];
+	size_t n;
+	struct visitor_rows l = { visitors, visited, cap, count };
+	struct logins_answer a = { 0 };
+	*count = 0;
+	a.body = visited ? fzn_logins_local_message_body_visited_row_view : fzn_logins_local_message_body_visitor_row_view;
+	a.row = visited ? visited_row_read : visitor_row_read;
+	a.ctx = &l;
+	LOGINS_BARE(req, n, visited ? FZN_LOGINS_LOCAL_OP_VISITED : FZN_LOGINS_LOCAL_OP_VISITORS);
+	const int rc = more_binary(c, req, n, &a, text);
+	if (*text) *count = 0;
+	return rc;
+}
+
 /* The forms AUDIENCE takes but for `form`, apart by spaces, and whether that
  * is among them. */
 static int login_forms(fzn_rpc_t *c, const char *audience, const char *form, char *others, size_t cap,
@@ -16969,17 +17103,22 @@ static int login_forms(fzn_rpc_t *c, const char *audience, const char *form, cha
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
 	const int n = snprintf(arg, sizeof arg, "setting estate auth/method/%s", audience);
 	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
-	const int rc = fzn_rpc_node(c, "get", arg, (size_t)n, &rest, &rest_len);
-	if (rc != FZN_RPC_OK) return rc;
-	if (rest_len == 6 && !memcmp(rest, "absent", 6)) return FZN_RPC_OK;
-	/* `RANK VALUE`, the value's spaces escaped. */
-	const char *value = memchr(rest, ' ', rest_len);
 	char forms[65];
-	size_t got = 0;
-	if (!value || !fzn_unescape((const uint8_t *)value + 1, rest_len - (size_t)(value + 1 - rest),
-	                            (uint8_t *)forms, sizeof forms - 1, &got))
-		return unreadable(c);
-	forms[got] = '\0';
+	int text = 0;
+	const int brc = door_binary(c, 1, arg + 15, forms, sizeof forms, &text);
+	if (!text && brc != FZN_RPC_OK) return brc;
+	if (text) {
+		const int rc = fzn_rpc_node(c, "get", arg, (size_t)n, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (rest_len == 6 && !memcmp(rest, "absent", 6)) return FZN_RPC_OK;
+		/* `RANK VALUE`, the value's spaces escaped. */
+		const char *value = memchr(rest, ' ', rest_len);
+		size_t got = 0;
+		if (!value || !fzn_unescape((const uint8_t *)value + 1, rest_len - (size_t)(value + 1 - rest),
+		                            (uint8_t *)forms, sizeof forms - 1, &got))
+			return unreadable(c);
+		forms[got] = '\0';
+	}
 	for (char *at = forms, *end; *at; at = end) {
 		while (*at == ' ') at++;
 		for (end = at; *end && *end != ' '; end++);
@@ -17052,6 +17191,11 @@ int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *pass
 static int visit_code(fzn_rpc_t *c, int fresh, char *out, size_t cap) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
+	{
+		int text = 0;
+		const int brc = code_binary(c, fresh, out, cap, &text);
+		if (!text) return brc;
+	}
 	const int rc = fresh ? fzn_rpc_node(c, "set", "visit-code new", 14, &rest, &rest_len)
 	                     : fzn_rpc_node(c, "get", "visit-code", 10, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
@@ -17218,10 +17362,16 @@ int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *coun
 }
 
 int fzn_rpc_visitors(fzn_rpc_t *c, fzn_rpc_visitor_t *rows, size_t cap, size_t *count) {
+	int text = 0;
+	const int brc = visitors_binary(c, rows, NULL, cap, count, &text);
+	if (!text) return brc;
 	return visit_list(c, "visitor", NULL, rows, NULL, cap, count);
 }
 
 int fzn_rpc_visited(fzn_rpc_t *c, fzn_rpc_visited_t *rows, size_t cap, size_t *count) {
+	int text = 0;
+	const int brc = visitors_binary(c, NULL, rows, cap, count, &text);
+	if (!text) return brc;
 	return visit_list(c, "visited", NULL, NULL, rows, cap, count);
 }
 
@@ -17306,6 +17456,11 @@ static int door_value(fzn_rpc_t *c, const char *key, char *out, size_t cap) {
 	size_t rest_len = 0, got = 0;
 	int cut = 0;
 	char arg[64];
+	{
+		int text = 0;
+		const int brc = door_binary(c, 0, key, out, cap, &text);
+		if (!text) return brc;
+	}
 	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "setting host %s", key), &rest,
 	                            &rest_len);
 	out[0] = '\0';
@@ -17320,6 +17475,11 @@ static int door_value(fzn_rpc_t *c, const char *key, char *out, size_t cap) {
 
 static int door_value_set(fzn_rpc_t *c, const char *key, const char *value) {
 	char w[3 * 256 + 1], arg[FZN_REQUEST_MAX];
+	{
+		int text = 0;
+		const int brc = door_set_binary(c, key, value, &text);
+		if (!text) return brc;
+	}
 	if (!value || !*value) return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting host %s", key));
 	const size_t len = node_escape(value, strlen(value), w, sizeof w);
 	const int n = len ? snprintf(arg, sizeof arg, "setting host %s %.*s", key, (int)len, w) : -1;
@@ -17465,6 +17625,21 @@ int fzn_rpc_door_grant_set(fzn_rpc_t *c, const char *subject, const char *princi
 	return door_value_set(c, key, next);
 }
 
+struct subject_rows {
+	fzn_rpc_door_subject_t *rows;
+	size_t cap, *count;
+};
+
+static int subject_row_read(void *ctx, situ_view_t b) {
+	struct subject_rows *l = ctx;
+	const uint32_t n = fzn_logins_local_subject_row_name_len(b);
+	if (*l->count >= l->cap) return 1;
+	if (n >= sizeof l->rows->name) return 0;
+	memcpy(l->rows[*l->count].name, fzn_logins_local_subject_row_name_ptr(b), n);
+	l->rows[(*l->count)++].name[n] = '\0';
+	return 1;
+}
+
 static int door_subjects(fzn_rpc_t *c, const char *arg, size_t arg_len, fzn_rpc_door_subject_t *rows, size_t cap,
                          size_t *count) {
 	const char *rest = NULL;
@@ -17486,6 +17661,21 @@ static int door_subjects(fzn_rpc_t *c, const char *arg, size_t arg_len, fzn_rpc_
 }
 
 int fzn_rpc_door_subjects(fzn_rpc_t *c, fzn_rpc_door_subject_t *rows, size_t cap, size_t *count) {
+	*count = 0;
+	{
+		uint8_t req[2];
+		size_t n;
+		int text = 0;
+		struct subject_rows l = { rows, cap, count };
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_subject_row_view;
+		a.row = subject_row_read;
+		a.ctx = &l;
+		LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_SUBJECTS);
+		const int brc = more_binary(c, req, n, &a, &text);
+		if (!text) return brc;
+		*count = 0;
+	}
 	return door_subjects(c, "visit-subjects", 14, rows, cap, count);
 }
 
