@@ -651,6 +651,22 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_location_share, "probe_pal", 9, 0, 0, &reaches);
 		BINARY(fzn_rpc_contact_hosts, "probe_pal", 9, hosts, 4, &n);
 		BINARY(fzn_rpc_card_show, NULL, 0, &own);
+		{
+			/* THIS HOST'S OWN CARD SENT AS A REQUEST: refused in words --
+			 * the verb calls its own card malformed, so it is asked again by
+			 * the verb, which says so -- or taken in binary, and let go. */
+			fzn_rpc_peer_request_send_resp_t sent;
+
+			made++;
+			rc = fzn_rpc_peer_request_send(&c, own.card_blob, own.card_blob_len, "probe_self", 10, NULL, 0, &sent);
+			if ((rc != FZN_RPC_OK && (c.unreadable || !c.error[0]))
+			    || (rc == FZN_RPC_OK && strncmp(c.asked, "binary", 6) != 0)) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a request was not sent in binary: %d %s %s\n", rc, c.error, c.asked);
+			}
+			if (rc == FZN_RPC_OK)
+				(void)fzn_rpc_peer_remove(&c, "probe_self", 10);
+		}
 		made++;
 		rc = fzn_rpc_location_fetch(&c, "probe_pal", 9);
 		if ((rc != FZN_RPC_OK && (c.unreadable || !c.error[0])) || strncmp(c.asked, "binary", 6) != 0) {

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156 asked=170 asked_row=171 remove_named=172 shares=173 share_row=174 share=175 fetch=176 fix=177 card=178 card_row=179 hosts=180 host_row=181
+  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156 asked=170 asked_row=171 remove_named=172 shares=173 share_row=174 share=175 fetch=176 fix=177 card=178 card_row=179 hosts=180 host_row=181 request_send=182 request_sent=183
 
 enum standing : u8 unknown=error
   active=0 suspended=1 retired=2 absent=3
@@ -71,10 +71,10 @@ struct host_row size=32
 struct keyed size=32
   @0x0000   32        u8         key  big
 
-struct message size=2..4100
+struct message size=2..4166
   @0x0000   1         u8         cmd  must_eq=11
   @0x0001   1         op         op
-  @0x0002   0..4098   variant    body
+  @0x0002   0..4164   variant    body
   body switch: op
   body case 128: list nothing
   body case 129: row row
@@ -104,6 +104,8 @@ struct message size=2..4100
   body case 179: card_row card_row
   body case 180: hosts who
   body case 181: host_row host_row
+  body case 182: request_send request_send
+  body case 183: request_sent keyed
   body case default: error
 
 struct nothing size=0
@@ -135,6 +137,14 @@ struct request_row size=42..138
   @0x0029   0..32     u8         name  sized-by=name_len
   ~         1         u8         where_len  max=64
   ~         0..64     u8         where  sized-by=where_len
+
+struct request_send size=6..4164
+  @0x0000   1         u8         name_len  min=1 max=32
+  @0x0001   1..32     u8         name  sized-by=name_len
+  ~         1         u8         self_len  max=32
+  ~         0..32     u8         self  sized-by=self_len
+  ~         2         u16        card_len  big min=1 max=4096
+  ~         1..4096   u8         card  sized-by=card_len
 
 struct row size=34..66
   @0x0000   32        u8         key  big

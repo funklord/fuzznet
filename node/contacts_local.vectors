@@ -43,3 +43,5 @@ message card         0B B2 00
 message card_row     0B B3 00 03 01 02 03
 message hosts        0B B4 03 61 64 61
 message host_row     0B B5 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message request_send 0B B6 03 61 64 61 02 6D 65 00 05 01 02 03 04 05
+message request_sent 0B B7 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB

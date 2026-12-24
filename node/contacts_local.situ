@@ -42,6 +42,8 @@ enum op : u8 {
 	card_row  = 179, // an answer: the card's bytes
 	hosts     = 180, // a contact's hosts, as `list device WHO`
 	host_row  = 181, // an answer: one host
+	request_send = 182, // a request to become a contact sent by card, as `add contact NAME CARD [as SELF]`
+	request_sent = 183, // an answer: the card's user, as the contact is keyed
 	default = error,
 }
 
@@ -204,6 +206,17 @@ struct host_row {
 	u8   key[32];
 }
 
+// NAME this user's for them; SELF the name this user gives itself, empty
+// for none; CARD the card's bytes, which `FZC1:` and base32 write as text.
+struct request_send {
+	u8   name_len [min = 1, max = 32];
+	u8   name[name_len];
+	u8   self_len [max = 32];
+	u8   self[self_len];
+	u16  card_len [min = 1, max = 4096];
+	u8   card[card_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -237,6 +250,8 @@ struct message {
 		case op.card_row: card_row card_row;
 		case op.hosts: who hosts;
 		case op.host_row: host_row host_row;
+		case op.request_send: request_send request_send;
+		case op.request_sent: keyed request_sent;
 		default: error;
 	}
 }

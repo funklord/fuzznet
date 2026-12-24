@@ -37319,7 +37319,7 @@ static int local_identity(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 
 /* THE REST MOVED IN BINARY, sec 2000: what is muted, who types, where
  * something is typed and not sent, a contact's sharing, card and hosts,
- * a contact removed by name, a file fetched, put, written out a part at a
+ * a contact removed by name, a request sent by card, a file fetched, put, written out a part at a
  * time and referenced -- each through its text verb's own
  * handler (moved_ask), so every check and refusal is that verb's and the
  * two cannot drift. A list is every row of every page the verb answers,
@@ -37333,7 +37333,7 @@ static int moved_rest_op(const uint8_t *msg, size_t len)
 		return msg[1] == FZN_MESSAGES_LOCAL_OP_MUTED || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_LIST
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS || msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFTS;
 	case FZN_CMD_CONTACTS:
-		return msg[1] >= FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED && msg[1] <= FZN_CONTACTS_LOCAL_OP_HOST_ROW;
+		return msg[1] >= FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED && msg[1] <= FZN_CONTACTS_LOCAL_OP_REQUEST_SENT;
 #ifdef FZND_LIBRARY
 	case FZN_CMD_FILES:
 		return msg[1] >= FZN_FILES_LOCAL_OP_FETCH && msg[1] <= FZN_FILES_LOCAL_OP_REFERENCE_ROW;
@@ -37604,6 +37604,44 @@ static int rest_card(int fd, fzn_origin_t origin, situ_view_t b)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* `add contact NAME CARD [as SELF]`, the card's bytes written as its text
+ * inline: the verb takes a card of any length so, where a client staged a
+ * file for one past its request line. */
+static int rest_request_send(int fd, fzn_origin_t origin, situ_view_t b)
+{
+	static char text[FZN_CONTACT_CARD_TEXT_MAX], arg[FZN_CONTACT_CARD_TEXT_MAX + 96u], reply[FZN_REPLY_MAX + 1u];
+	const uint8_t *name = fzn_contacts_local_request_send_name_ptr(b), *self = fzn_contacts_local_request_send_self_ptr(b);
+	const uint32_t name_len = fzn_contacts_local_request_send_name_len(b);
+	const uint32_t self_len = fzn_contacts_local_request_send_self_len(b);
+	uint8_t key[FZN_PUBKEY_LEN], row[40], out[48];
+	uint32_t row_len = 0, k = 0;
+	const char *d = NULL;
+	size_t r;
+	int n;
+
+	if (!moved_word(name, name_len) || (self_len && !moved_word(self, self_len))
+	    || fzn_contact_card_text(fzn_contacts_local_request_send_card_ptr(b), fzn_contacts_local_request_send_card_len(b),
+	                             text, sizeof(text))
+	               != FZN_CONTACT_CARD_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "add contact NAME CARD [as SELF]"), 0;
+	n = snprintf(arg, sizeof(arg), "contact %.*s %s%s%.*s", (int)name_len, (const char *)name, text,
+	             self_len ? " as " : "", (int)self_len, self_len ? (const char *)self : "");
+	if (n < 0 || (size_t)n >= sizeof(arg))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the request would not fit a line"), 0;
+	r = moved_ask(origin, FZN_VERB_ADD, arg, (size_t)n, reply, sizeof(reply));
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	/* `ok ROOT`: the card's user, as the contact is keyed. */
+	if (!rest_key(d, strlen(d), key, sizeof(key))
+	    || fzn_contacts_local_keyed_build(row, sizeof(row), key, &row_len) != SITU_OK
+	    || fzn_contacts_local_message_build_request_sent(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the contact's key did not read"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 static int rest_contacts(int fd, fzn_origin_t origin, situ_view_t v)
 {
 	char arg[160];
@@ -37622,6 +37660,10 @@ static int rest_contacts(int fd, fzn_origin_t origin, situ_view_t v)
 		if (fzn_contacts_local_message_body_card_view(v, &b) != SITU_OK)
 			break;
 		return rest_card(fd, origin, b);
+	case FZN_CONTACTS_LOCAL_OP_REQUEST_SEND:
+		if (fzn_contacts_local_message_body_request_send_view(v, &b) != SITU_OK)
+			break;
+		return rest_request_send(fd, origin, b);
 	case FZN_CONTACTS_LOCAL_OP_SHARE:
 		if (fzn_contacts_local_message_body_share_view(v, &b) != SITU_OK)
 			break;

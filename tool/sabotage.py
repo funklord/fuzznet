@@ -29376,6 +29376,13 @@ SABOTAGES = [
 		"a frame added, by its verb or in binary, is said to nobody at a call of two; live_call phases c and d2 -- sec 1990",
 	),
 	(
+		"rest-contacts-client-request-root-unread",
+		"local/rpc.c",
+		"\tmemcpy(root, fzn_contacts_local_keyed_key_ptr(b), 32);\n\treturn FZN_RPC_OK;\n}\n",
+		"\treturn FZN_RPC_OK;\n}\n",
+		"a contact request sent in binary never reads the card's user back -- sec 2000",
+	),
+	(
 		"rest-files-client-fetch-ref-as-root",
 		"local/rpc.c",
 		"\treturn rest_files_ask(c, fzn_files_local_fetch_build(body, sizeof body, root, key ? 1u : 0u, key ? key : zero,\n",

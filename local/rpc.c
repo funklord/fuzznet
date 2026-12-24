@@ -832,6 +832,9 @@ static int node_name_is_free(fzn_rpc_t *c, const char *name, size_t name_len, co
 	return FZN_RPC_OK;
 }
 
+static int request_send_binary(fzn_rpc_t *c, const uint8_t *card, size_t card_len, const char *name, size_t name_len,
+                               const char *self, size_t self_len, uint8_t root[32], int *text);
+
 /*
  * `add contact NAME CARD|PATH`: the card, inline when it fits the request
  * line and by a file otherwise -- a card is usually longer than the line's
@@ -871,6 +874,13 @@ static int node_peer_request_send(fzn_rpc_t *c, const uint8_t *card, size_t card
 		const int free_rc =
 		    node_name_is_free(c, local_name, local_name_len, read ? parsed.host.owner : NULL);
 		if (free_rc != FZN_RPC_OK) return free_rc;
+		/* IN BINARY, sec 2000: the card's bytes, whatever their length. */
+		if (fzn_contact_card_from_text((const char *)card, card_len, bytes, sizeof bytes, &len) == FZN_CONTACT_CARD_OK) {
+			int text = 0;
+			const int rc = request_send_binary(c, bytes, len, local_name, local_name_len, self, self_len,
+			                                   out->target_host_pubkey, &text);
+			if (!text) return rc;
+		}
 	}
 	char arg[FZN_REQUEST_MAX];
 	char path[NODE_STAGE_MAX] = "";
@@ -2389,6 +2399,37 @@ static int rest_files_ask(fzn_rpc_t *c, situ_err_t built, const uint8_t *body, c
 	const int rc = rest_ask(c, req, n, want ? rest_one_row : NULL, &one, text);
 	if (rc != FZN_RPC_OK || *text || !want) return rc;
 	return one.n == 1 && rest_files_row(one.row, one.len, want, b) ? FZN_RPC_OK : unreadable(c);
+}
+
+/* A CONTACT REQUEST IN BINARY, fuzznet sec 2000: the card's bytes, so one
+ * past the request line needs no file staged; `ok`'s root into `root`. */
+static int request_send_binary(fzn_rpc_t *c, const uint8_t *card, size_t card_len, const char *name, size_t name_len,
+                               const char *self, size_t self_len, uint8_t root[32], int *text) {
+	static uint8_t body[2 + 2 * FZN_RPC_PEER_NAME_MAX + 2 + 4096], req[sizeof body + 8];
+	static struct rest_one one;
+	uint32_t body_len = 0, n = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (fzn_contacts_local_request_send_build(body, sizeof body, (const uint8_t *)name, (uint32_t)name_len,
+	                                          (const uint8_t *)self, (uint32_t)self_len, card, (uint32_t)card_len,
+	                                          &body_len)
+	            != SITU_OK
+	    || fzn_contacts_local_message_build_request_send(req, sizeof req, (uint8_t)FZN_CMD_CONTACTS, body, body_len, &n)
+	               != SITU_OK) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	memset(&one, 0, sizeof one);
+	const int rc = rest_ask(c, req, n, rest_one_row, &one, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	situ_msg_init(&m, one.row, (uint32_t)one.len);
+	if (one.n != 1 || fzn_contacts_local_message_view(&m, 0u, (uint32_t)one.len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK
+	    || fzn_contacts_local_message_op_get(v) != FZN_CONTACTS_LOCAL_OP_REQUEST_SENT
+	    || fzn_contacts_local_message_body_request_sent_view(v, &b) != SITU_OK)
+		return unreadable(c);
+	memcpy(root, fzn_contacts_local_keyed_key_ptr(b), 32);
+	return FZN_RPC_OK;
 }
 
 static int file_fetch_binary(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key, uint64_t size, int *text) {

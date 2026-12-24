@@ -98401,6 +98401,11 @@ answers, then a STATUS ok, where the verb's answer stopped at what one reply lin
   `FZC1:` text (`fzn_rpc_card_show`, `get card [NAME]`); `hosts` answered by a `host_row` each
   (`fzn_rpc_contact_hosts` for a contact, `list device WHO`; this host's own is still its `get
   identity`).
+- **CONTACTS, ops 182-183**: `request_send`, a request to become a contact sent by card -- the
+  card's bytes, this user's name for them and the name it gives itself -- answered by a
+  `request_sent`, the card's user (`fzn_rpc_peer_request_send`, `add contact NAME CARD [as
+  SELF]`). The node writes the card as its text inline, which the verb takes at any length, so a
+  card past the request line needs no file staged as the verb's caller stages one.
 - **FILES (1), ops 170-179** (`node/files_local.situ`), in a build with the library:
   `fetch` by a root or a whole reference (`fzn_rpc_blob_fetch`, `fzn_rpc_blob_fetch_ref`, `fetch
   file ROOT|REF`); `put` answered by a `put_done` (`fzn_rpc_blob_add`, `put file PATH [public]`);
@@ -98422,10 +98427,13 @@ at its level, withdraws it, asks for its position and hosts, shows the card, say
 removes the contact by name, each in binary; `test_rest_files_in_binary` each files op's bytes,
 the put's states, a tier the node did not keep refused, and each by its verb of a node of
 before; `rpc_probe` puts a file of its own whole and a step at a time polled to done, writes it
-out by the node's reference and fetches it, each in binary. Sabotage: `rest-messages-*`,
+out by the node's reference and fetches it, each in binary; `test_rest_request_send_in_binary` a
+request's bytes and the root read back, and by the verb of a node of before. `rpc_probe` sends
+this host's own card, which the verb refuses as malformed and so says again by the verb: a
+running node's binary answer to a card it takes is not yet checked live. `rpc_test` and
+`rpc_probe` link the card's decoder's objects for it (`contact/contact.o`,
+`node/contact_devices.o`, the card and device records, `prekey`). Sabotage: `rest-messages-*`,
 `rest-contacts-*`, `rest-files-*` and `rest-client-cut-read-whole`.
 
-**Left in text:** `fzn_rpc_peer_request_send`: a card longer than a request line goes to the node
-as a file the client stages, and the binary op wants the node's adding by card taken out of its
-verb first -- a change to `request_local`, not a moved verb. This host's own hosts in
-`fzn_rpc_contact_hosts` are its `get identity`, another worker's.
+**Left in text:** this host's own hosts in `fzn_rpc_contact_hosts`, which are its `get
+identity`, another worker's.

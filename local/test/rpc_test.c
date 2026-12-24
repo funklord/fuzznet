@@ -2006,6 +2006,43 @@ static void test_rest_files_in_binary(void)
 	      "a part was not written out by its verbs of a node of before");
 }
 
+/* A CONTACT REQUEST SENT IN BINARY, sec 2000: the card's bytes, the name
+ * and the asker's own, the root read back; and by the verb of a node of
+ * before. */
+static void test_rest_request_send_in_binary(void)
+{
+	static struct bscript8 b, old;
+	static const char card[] = "FZC1:AEBAGBAF";
+	struct script s = { { "ok " ID_A }, 0, 1, 0, { { 0 } } };
+	fzn_rpc_peer_request_send_resp_t sent;
+	uint8_t key[32], row[40];
+	uint32_t row_len = 0;
+
+	memset(&b, 0, sizeof(b));
+	memset(key, 0x5e, sizeof(key));
+	/* THE NAME IS FREE: no contact yet. */
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	if (fzn_contacts_local_keyed_build(row, sizeof(row), key, &row_len) == SITU_OK)
+		rest_contact8(&b, 1, FZN_CONTACTS_LOCAL_OP_REQUEST_SENT, row, row_len);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_peer_request_send(&c, (const uint8_t *)card, sizeof(card) - 1u, "ada", 3, "me", 2, &sent) == FZN_RPC_OK
+	              && sent.target_host_pubkey[0] == 0x5e && b.asked[1][0] == 0x0b && b.asked[1][1] == 0xb6
+	              && b.asked[1][2] == 3u && !memcmp(b.asked[1] + 3, "ada", 3) && b.asked[1][6] == 2u
+	              && !memcmp(b.asked[1] + 7, "me", 2) && b.asked[1][9] == 0u && b.asked[1][10] == 5u
+	              && b.asked[1][11] == 1u && b.asked[1][15] == 5u,
+	      "a contact request was not sent in binary as the card's bytes, or its root not read");
+	memset(&old, 0, sizeof(old));
+	status8(&old, 0, FZN_STATUS_OK, NULL);
+	status8(&old, 1, FZN_STATUS_MALFORMED, "not a contacts request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_peer_request_send(&c, (const uint8_t *)card, sizeof(card) - 1u, "ada", 3, NULL, 0, &sent) == FZN_RPC_OK
+	              && !strcmp(s.asked[0], "add contact ada FZC1:AEBAGBAF") && sent.target_host_pubkey[0] == 0xaa,
+	      "a contact request was not sent by its verb of a node of before");
+}
+
 static void test_moved_more_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -7096,6 +7133,7 @@ int main(void)
 	test_rest_messages_in_binary();
 	test_rest_contacts_in_binary();
 	test_rest_files_in_binary();
+	test_rest_request_send_in_binary();
 	test_backup_waited_on();
 	test_moved_verbs_in_binary();
 	test_a_conversation_written_out();
