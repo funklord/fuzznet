@@ -1247,6 +1247,20 @@ SABOTAGES = [
 		"New group is handed to a host with its own form -- sec 1508",
 	),
 	(
+		"new-group-view-tap-unticked",
+		"gui/new_group_view.cpp",
+		"\t\t\trow->setCheckState(row->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);\n",
+		"",
+		"a tap on a contact's name ticks it in a new group -- sec 1508",
+	),
+	(
+		"new-group-view-none-ticked-unsaid",
+		"gui/new_group_view.cpp",
+		"\t\tif (!any) {\n",
+		"\t\tif (0) {\n",
+		"Add with no one ticked is refused and said -- sec 1508",
+	),
+	(
 		"new-group-view-prekey-ticked",
 		"gui/new_group_view.cpp",
 		"\t\tif (!memcmp(peers.entries[i].root_pubkey, no_root, 32)) {\n",

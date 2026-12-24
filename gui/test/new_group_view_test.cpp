@@ -4,12 +4,15 @@
  * contacts offered -- bob and carol tickable, eve (added from a prekey)
  * shown and refused, dan (suspended) not offered; bob and carol ticked and
  * added, carol refused by the node, both said; ready, opened as @NAME; and
- * skipping members; every line told the host; no wider than 320 px.
+ * skipping members; every line told the host; no wider than 320 px; a tap
+ * on a name ticks it, and Add with none ticked is refused and said.
  */
 #include "../new_group_view.h"
 #include "shot.h"
 
 #include <QApplication>
+#include <QListWidget>
+#include <QMouseEvent>
 
 #include <stdio.h>
 #include <string.h>
@@ -95,6 +98,44 @@ int main(int argc, char **argv)
 		CHECK(v.step() == 3 && v.summary() == "solo is made, with you alone in it for now."
 		              && !strstr(asked, "add member"),
 		      "skipping the members did not make the group with this user alone");
+	}
+	/* A TAP ON A NAME TICKS IT, and Add with none ticked is said
+	 * (fuzzypickles' walk, 20261224T0251Z): a tap chose the row and left
+	 * it unticked, and Add then made the group with nobody, unsaid. */
+	{
+		fzn_new_group_view v(node, nullptr);
+		asked[0] = '\0';
+		CHECK(v.create("tapped"), "fixture: tapped made");
+		v.resize(320, 600);
+		v.show();
+		app.processEvents();
+		CHECK(!v.add_ticked() && v.step() == 2 && !strstr(asked, "add member")
+		              && v.status().startsWith("No one is ticked."),
+		      "Add with no one ticked made the group, or did not say so");
+		auto *list = v.findChild<QListWidget *>();
+		QListWidgetItem *bob = list ? list->item(0) : nullptr;
+		const auto tap = [&]() {
+			const QRect r = list->visualItemRect(bob);
+			const QPoint at(r.right() - 4, r.center().y());
+			QMouseEvent down(QEvent::MouseButtonPress, at, list->viewport()->mapToGlobal(at), Qt::LeftButton,
+			                 Qt::LeftButton, Qt::NoModifier);
+			QMouseEvent up(QEvent::MouseButtonRelease, at, list->viewport()->mapToGlobal(at), Qt::LeftButton,
+			               Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(list->viewport(), &down);
+			QApplication::sendEvent(list->viewport(), &up);
+			app.processEvents();
+		};
+		if (bob)
+			tap();
+		CHECK(bob && bob->text() == "bob" && bob->checkState() == Qt::Checked, "a tap on a name did not tick it");
+		if (bob)
+			tap();
+		CHECK(bob && bob->checkState() == Qt::Unchecked, "a second tap on a name did not untick it");
+		if (bob)
+			tap();
+		CHECK(v.add_ticked() && v.step() == 3 && strstr(asked, "add member tapped bob"),
+		      "the one tapped was not added");
+		v.hide();
 	}
 
 	CHECK(0, "deliberate");

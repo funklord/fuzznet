@@ -78394,6 +78394,17 @@ and opened, skipping, notices, 320 px); `conversations_view_test` (the
 three hooks). `qtty_render_test` renders the new form. Sabotage: five
 entries, each caught.
 
+**A tap on a name ticks it, and Add with none ticked is said**
+(fuzzypickles' newcomer walk, 20261224T0251Z): a tap on a contact's
+name chose the row and left it unticked, and "Add the ones ticked" then
+made the group with its maker alone, said only as Ready's summary. A
+tap on the row now flips its tick -- one on the box itself, which the
+list has already flipped by the release, is left as it is -- and Add
+with nobody ticked is refused on the status line, the step kept, Skip
+being that act. `new_group_view_test`: Add with none refused, a tap
+ticks bob and a second unticks him, the one tapped added. Sabotage: two
+entries, each caught.
+
 ## 1510. A file sent in reply, and what each group member holds
 
 The run's last walk of the goal gap: of the 191 calls in `local/rpc.h`,

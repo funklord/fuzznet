@@ -56,7 +56,8 @@ public:
 	QStringList contacts() const;
 	bool tickable(const QString &contact) const;
 	bool tick(const QString &contact, bool on);
-	/* Every ticked contact added, or none: then ready. */
+	/* Every ticked contact added, or none: then ready; with none ticked,
+	 * refused and said, the step kept. */
 	bool add_ticked();
 	void skip();
 	/* READY: what is said of the group, and opening it. */
@@ -75,6 +76,8 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	QString m_name;
 	QStringList m_added, m_failed;
+	/* A row's tick at the press, -1 where none is held: new_group_view.cpp. */
+	int m_pressed_state = -1;
 	std::function<void(const QString &)> m_open, m_notice_told;
 	QStackedLayout *m_steps;
 	QLineEdit *m_name_edit;

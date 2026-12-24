@@ -63,6 +63,22 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		col->addWidget(say_tick);
 		col->addWidget(m_contacts, 1);
 		col->addLayout(row);
+		/* A TAP ON A NAME TICKS IT, sec 1508: a row only chosen, and Add then
+		 * making the group with nobody, was a newcomer's first try
+		 * (fuzzypickles' walk, 20261224T0251Z). A tap on the box itself
+		 * has ticked it by its release, so the state at the press says
+		 * which: changed, nothing more is done; unchanged, it is flipped.
+		 * A row that cannot be ticked is not enabled, and says why in its
+		 * text. */
+		connect(m_contacts, &QListWidget::itemPressed,
+		        [this](QListWidgetItem *row) { m_pressed_state = (int)row->checkState(); });
+		connect(m_contacts, &QListWidget::itemClicked, [this](QListWidgetItem *row) {
+			const int was = m_pressed_state;
+			m_pressed_state = -1;
+			if (!(row->flags() & Qt::ItemIsUserCheckable) || was != (int)row->checkState())
+				return;
+			row->setCheckState(row->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+		});
 		connect(add, &QPushButton::clicked, [this]() { add_ticked(); });
 		connect(skip_button, &QPushButton::clicked, [this]() { skip(); });
 	}
@@ -216,6 +232,18 @@ bool fzn_new_group_view::add_ticked()
 
 	if (step() != 2)
 		return false;
+	/* NONE TICKED IS SAID, and the step stays: Add with nobody ticked made
+	 * the group with its maker alone, and said so only as a summary a
+	 * person who meant to add someone does not expect. Skip is that act. */
+	{
+		bool any = false;
+		for (int i = 0; i < m_contacts->count() && !any; i++)
+			any = m_contacts->item(i)->checkState() == Qt::Checked;
+		if (!any) {
+			say(tr("No one is ticked. Tick who is in it, or Skip to have it with you alone for now."));
+			return false;
+		}
+	}
 	m_added.clear();
 	m_failed.clear();
 	for (int i = 0; i < m_contacts->count(); i++) {
