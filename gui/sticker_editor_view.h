@@ -133,6 +133,7 @@ protected:
 
 private:
 	void apply_layout();
+	void arrange_layout(bool detail_had_focus);
 	void show_mode_page(QWidget *shown, QWidget *hidden);
 	void arrange_pack_row();
 	void arrange_bottom_row();

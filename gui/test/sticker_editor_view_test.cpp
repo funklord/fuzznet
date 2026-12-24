@@ -6,7 +6,8 @@
  * message sticker's box drawn and dragged on its art, its fill and ink
  * picked from it, all reaching the spec; a kind's fields greyed where it
  * lacks them; the phone's arrangement moving the same widgets -- and the
- * node building and keeping the pack, the host told its root.
+ * node building and keeping the pack, the host told its root; and the
+ * fields keeping the focus while typed into and across a turn.
  */
 #include "../sticker_editor_view.h"
 #include "shot.h"
@@ -17,12 +18,15 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -339,6 +343,77 @@ static void phone_layout_moves_the_same_widgets()
 	ed.hide();
 }
 
+/* Events handled until `done`, or five seconds. */
+template <class F> static bool until(F done)
+{
+	QElapsedTimer t;
+
+	for (t.start(); !done() && t.elapsed() < 5000;)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	return done();
+}
+
+/* Each character pressed into whichever widget has the focus, as a keyboard
+ * -- the one on the screen or a physical one -- delivers it. */
+static void type_into_focus(const QString &text)
+{
+	for (const QChar c : text) {
+		QWidget *to = QApplication::focusWidget();
+		if (!to)
+			return;
+		QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(c));
+		QKeyEvent release(QEvent::KeyRelease, 0, Qt::NoModifier, QString(c));
+		QApplication::sendEvent(to, &press);
+		QApplication::sendEvent(to, &release);
+	}
+}
+
+/* TYPED INTO, THE FIELDS KEEP THE FOCUS: each character rebuilds the list,
+ * which once loaded no sticker and disabled the field typed in ("abc" gave
+ * "a", softkeys' session 2026-12-24); a turn, which moves every widget, keeps
+ * it too, a phone showing the sticker's page it is on; and the id says it
+ * takes digits, so a keyboard on the screen opens on them. */
+static void typing_keeps_the_focus()
+{
+	fzn_sticker_editor_view ed(node, nullptr);
+	auto *desc = ed.findChild<QLineEdit *>(QStringLiteral("sticker_editor_description"));
+	auto *words = ed.findChild<QPlainTextEdit *>(QStringLiteral("sticker_editor_keywords"));
+	auto *id = ed.findChild<QLineEdit *>(QStringLiteral("sticker_editor_id"));
+
+	CHECK(desc && words && id, "fixture: the editor's fields");
+	if (!(desc && words && id))
+		return;
+	CHECK(id->inputMethodHints() & Qt::ImhDigitsOnly, "the id did not say it takes digits only");
+	ed.resize(900, 700);
+	ed.show();
+	ed.activateWindow();
+	CHECK(until([&]() { return ed.isActiveWindow(); }), "fixture: the editor is the active window");
+	ed.add_sticker();
+	desc->setFocus();
+	CHECK(until([&]() { return desc->hasFocus(); }), "fixture: the description has the focus");
+	type_into_focus(QStringLiteral("abc"));
+	CHECK(desc->text() == "abc" && desc->hasFocus() && desc->isEnabled(),
+	      "typing in the description lost the focus after a character");
+	words->setFocus();
+	CHECK(until([&]() { return words->hasFocus(); }), "fixture: the keywords have the focus");
+	type_into_focus(QStringLiteral("cat"));
+	CHECK(words->toPlainText() == "cat" && words->hasFocus(), "typing in the keywords lost the focus");
+	desc->setFocus();
+	CHECK(until([&]() { return desc->hasFocus(); }), "fixture: the description has the focus again");
+	ed.resize(400, 700);
+	QApplication::processEvents();
+	CHECK(ed.current_layout() == fzn_sticker_editor_view::layout_mode::mobile && ed.showing_detail()
+	              && desc->hasFocus(),
+	      "turned to a phone, the description lost the focus or its page");
+	type_into_focus(QStringLiteral("d"));
+	ed.resize(900, 700);
+	QApplication::processEvents();
+	CHECK(ed.current_layout() == fzn_sticker_editor_view::layout_mode::desktop && desc->hasFocus()
+	              && desc->text() == "abcd",
+	      "turned back to a desktop, the description lost the focus or what was typed");
+	ed.hide();
+}
+
 /* THE NODE BUILDS AND KEEPS THE PACK (`put sticker SPEC`), the host told
  * its root and the log the outcome; a refusal said. */
 static void node_builds_and_keeps()
@@ -374,6 +449,7 @@ int main(int argc, char **argv)
 	text_box_drawn_on_the_art();
 	fields_a_kind_lacks_greyed();
 	phone_layout_moves_the_same_widgets();
+	typing_keeps_the_focus();
 	node_builds_and_keeps();
 	CHECK(0, "deliberate");
 	failures--;

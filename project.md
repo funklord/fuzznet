@@ -96629,3 +96629,32 @@ leaves call them). fuzzypickles builds these views against its own qtkit, which 
 **Tests:** each finder's view test presses Down and Return in the field (`gui/test/find_keys.h`):
 people, mail, share, music, photo, library, search, sticker picker. Nine sabotage entries
 (`*-finder-*`). The name filter is the identity off Android, so nothing here can drive it.
+## 1976. softkeys taken, and the sticker editor's focus, 2026-12-24 {#softkeys-taken}
+
+Status:  settled 2026-12-24
+Decides: softkeys-taken
+
+softkeys, the keyboard drawn on the screen, is a submodule at `softkeys/`, pinned to 60c66bb
+(its project.md, plan step 6: fuzznet is its first new consumer). **No view carries it**: by its
+README the window does, with one `sk_form_keyboard` at the bottom of its layout, and fuzznet
+makes no window or dialog -- fuzzypickles, which does, takes it from its own copy (the leaf
+vendors every dependency once). What a view owes it is to say what a field takes, by
+`setInputMethodHints`, so the keyboard opens on the right page; a spin box it reads by itself.
+Here it is built, from `softkeys.mk`, into `softkeys-build/`, for one test only,
+`gui/test/keyboard_test`, which types into the configuration form with it; a bare `make` builds
+none of it. Qt 6 only; an empty `softkeys/` drops that test and `make test` says so.
+
+Three faults in the sticker editor, found by softkeys' session typing into the views by touch:
+
+- **One character, then the focus was gone** from Description and Keywords, with a physical
+  keyboard too ("abc" gave "a"). Each edit rebuilt the list, whose `clear()` moved the row to
+  none, and the row-changed handler loaded none and disabled the field typed in. The handler
+  now does nothing while the list is rebuilt (`m_loading`); every rebuild's caller loads what
+  it means to.
+- **A turn lost the focus**, the widgets changing parent. The focus widget is kept and given
+  back, and on a phone the sticker's page is shown when it was in it, not the pack's.
+- **The id took digits and said nothing**, so a keyboard opened on letters it refused:
+  `Qt::ImhDigitsOnly`.
+
+**Tests:** `sticker_editor_view_test`, typing_keeps_the_focus (keys sent to the focus widget,
+across a turn each way); `keyboard_test`, 7 checks. Sabotage: four entries.

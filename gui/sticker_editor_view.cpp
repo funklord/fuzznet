@@ -14,6 +14,7 @@
 
 #include <qtkit/qtkit_activity.h>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -29,6 +30,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
@@ -174,6 +176,8 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	m_id->setPlaceholderText(tr("from the art"));
 	m_id->setAccessibleName(tr("Sticker id, empty to take it from the art"));
 	m_id->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]{0,20}")), m_id));
+	/* Said to the keyboard too, which otherwise opens on letters it refuses. */
+	m_id->setInputMethodHints(Qt::ImhDigitsOnly);
 	m_form->addRow(tr("Id"), m_id);
 
 	m_kind = new fzn_combo_box(m_detail);
@@ -374,7 +378,14 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	auto *outer = new QVBoxLayout(this);
 	outer->addWidget(m_modes);
 
-	connect(m_stickers, &QListWidget::currentRowChanged, [this](int) { load_selected_into_widgets(); });
+	/* NOT WHILE THE LIST IS REBUILT: its clear() moves the row to none, and
+	 * loading none disabled the field being typed in, so one character went
+	 * in and the focus went away (softkeys' session, 2026-12-24: "abc" gave
+	 * "a"). Whoever rebuilds loads what it means to, if anything. */
+	connect(m_stickers, &QListWidget::currentRowChanged, [this](int) {
+		if (!m_loading)
+			load_selected_into_widgets();
+	});
 	/* DRILLING IN IS BOUND TO THE CLICK, not the selection: the selection
 	 * also moves when the list is rebuilt, and a page that jumped then would
 	 * take the screen from somebody who had not asked to go anywhere. */
@@ -505,7 +516,20 @@ void fzn_sticker_editor_view::show_mode_page(QWidget *shown, QWidget *hidden)
 	m_modes->setCurrentWidget(shown);
 }
 
+/* THE FOCUS STAYS WHERE IT WAS across a turn: the widgets change parent, and
+ * a field moved loses it, so a phone turned while typing took the field away
+ * -- and on a phone the sticker's page is shown again if it was in it. */
 void fzn_sticker_editor_view::apply_layout()
+{
+	QWidget *const had = QApplication::focusWidget();
+	const QPointer<QWidget> focus = had && isAncestorOf(had) ? had : nullptr;
+
+	arrange_layout(focus && m_detail->isAncestorOf(focus));
+	if (focus && focus->isVisible() && !focus->hasFocus())
+		focus->setFocus(Qt::OtherFocusReason);
+}
+
+void fzn_sticker_editor_view::arrange_layout(bool detail_had_focus)
 {
 	if (m_layout == layout_mode::desktop) {
 		/* The pack across the top, the two halves side by side, the acts
@@ -553,6 +577,8 @@ void fzn_sticker_editor_view::apply_layout()
 	arrange_art_buttons();
 	show_mode_page(m_mobile_nav, m_desktop_scroll);
 	show_pack_page();
+	if (detail_had_focus)
+		show_detail_page();
 }
 
 /* THE PACK ROW IN TWO LINES, in both arrangements: four controls on one
