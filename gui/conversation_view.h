@@ -91,6 +91,13 @@ public:
 	 * `where` now or when it lands; and which conversation is open. */
 	bool send_text_to(const QString &conversation, const QString &text);
 	bool send_file_to(QString conversation, const QString &path);
+	/* A PHOTO FROM THE CAMERA, the host's (fuzzypickles' Android walk, item
+	 * 7): a phone's own camera takes one where this view cannot. `take` is
+	 * handed where to give the photo's path, empty for none taken; given,
+	 * File asks whether a photo or a file. take_photo() asks it, and sends
+	 * what comes to the conversation open at the ask. Whether it asked. */
+	void on_take_photo(std::function<void(std::function<void(const QString &path)> taken)> take);
+	bool take_photo();
 	bool save_file(const QByteArray &ref, const QString &where);
 	/* LONG WORK RUNNING here (sec 1710) -- a save, a part at a time -- and
 	 * stopping it. A save is begun and said when it ends. */
@@ -379,6 +386,10 @@ private:
 	std::function<bool(const QString &)> m_open_link;
 	class fzn_voice_message *m_voice = nullptr;
 	void say_voice_trouble();
+	bool voice_here(int row) const;
+	int m_tapped_row = -1;
+	std::function<void(std::function<void(const QString &)>)> m_take_photo;
+	qint64 m_tapped_at = 0;
 	QPushButton *m_record = nullptr;
 	class QTemporaryDir *m_voice_dir = nullptr;
 	QString m_line_hint;

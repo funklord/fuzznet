@@ -13,6 +13,7 @@
 #define FZN_GUI_CONTRAST_H
 
 #include <QColor>
+#include <QFont>
 #include <QPalette>
 
 #include <cmath>
@@ -79,6 +80,21 @@ inline QColor fzn_dim(const QPalette &pal, QPalette::ColorRole ink = QPalette::T
  * much of it as leaves the words well read, so it is a tint of a light log
  * and of a dark one alike. It was the highlight made lighter, which in a dark
  * palette put light words on a light ground. */
+/* A BUBBLE'S TIME AND DELIVERY WORD, smaller than its words. A PIXEL-SIZED
+ * FONT SMALLER BY ITS PIXELS (fuzzypickles' Android walk, item 10): Android
+ * sizes its fonts in pixels, scaled by the person's font scale, and these
+ * were set at 8 points whatever the scale. */
+static inline QFont fzn_bubble_small_font(QFont f)
+{
+	if (f.pointSizeF() > 0)
+		f.setPointSizeF(f.pointSizeF() * 0.85);
+	else if (f.pixelSize() > 0)
+		f.setPixelSize(f.pixelSize() * 85 / 100 > 0 ? f.pixelSize() * 85 / 100 : 1);
+	else
+		f.setPointSizeF(8.0);
+	return f;
+}
+
 struct fzn_bubble_colours {
 	QColor fill, ink, small;
 

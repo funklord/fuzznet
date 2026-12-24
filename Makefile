@@ -4484,7 +4484,7 @@ $(BUILD_DIR)/gui/test/check_view_test: $(BUILD_DIR)/gui/test/check_view_test.o \
 $(BUILD_DIR)/gui/test/contacts_view_test: $(BUILD_DIR)/gui/test/contacts_view_test.o \
                                        $(BUILD_DIR)/gui/contacts_view.o $(BUILD_DIR)/gui/check_view.o $(BUILD_DIR)/gui/qr_view.o \
                                        $(BUILD_DIR)/gui/camera_feed.o $(BUILD_DIR)/net/own_address.o \
-                                       $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 # The devices view draws its code with the QR widget (sec 1122).

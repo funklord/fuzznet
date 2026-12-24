@@ -39,6 +39,7 @@ extern "C" {
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QPointer>
 #include <QTemporaryFile>
 #include <QStandardPaths>
 #include <QFileInfo>
@@ -236,11 +237,7 @@ private:
 			return list->viewport()->width();
 		return option.rect.width();
 	}
-	static QFont small(QFont f)
-	{
-		f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.85 : 8.0);
-		return f;
-	}
+	static QFont small(const QFont &f) { return fzn_bubble_small_font(f); }
 };
 /* The most bytes of a sticker's thumbnail read, as the picker reads. */
 #define ART_MAX (256u * 1024u)
@@ -822,9 +819,24 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	fzn_choose_on_accessible_select(m_lines, nullptr);
 	connect(m_lines, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) {
+		        /* THE ACTIVATION A DOUBLE CLICK BRINGS after its first click
+		         * showed or played the line: one act, not two. */
+		        if (m_lines->row(item) == m_tapped_row
+		            && QDateTime::currentMSecsSinceEpoch() - m_tapped_at <= QApplication::doubleClickInterval())
+			        return;
 		        if (!show_picture(m_lines->row(item)) && !play_voice(m_lines->row(item)) && !play_line(m_lines->row(item)))
 			        (void)open_line(m_lines->row(item));
 	        });
+	/* A TAP SHOWS A PICTURE AND PLAYS A VOICE MESSAGE (fuzzypickles'
+	 * Android walk, item 6), as a phone's messengers do: activation alone
+	 * wanted a double tap, which nobody gives a line. */
+	connect(m_lines, &QListWidget::itemClicked, [this](QListWidgetItem *item) {
+		const int row = m_lines->row(item);
+		if (show_picture(row) || play_voice(row)) {
+			m_tapped_row = row;
+			m_tapped_at = QDateTime::currentMSecsSinceEpoch();
+		}
+	});
 	m_voice = new fzn_voice_message;
 	m_voice->on_change([this]() { voice_changed(); });
 	m_record = new QPushButton(tr("Voice"), this);
@@ -873,7 +885,26 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 				return;
 			}
 	});
-	connect(m_send_file, &QPushButton::clicked, [this]() { send_file(QString()); });
+	/* A PHOTO OR A FILE, where the host can take a photo (fuzzypickles'
+	 * Android walk, item 7): asked through the host's menu hook, as React's
+	 * menu is (sec 1515). */
+	connect(m_send_file, &QPushButton::clicked, [this]() {
+		if (!m_take_photo) {
+			send_file(QString());
+			return;
+		}
+		QMenu menu(m_send_file);
+		QAction *photo = menu.addAction(tr("Take a photo"));
+		menu.addAction(tr("Choose a file"));
+		const QString in = m_contact;
+		QAction *chosen = fzn_menu_exec(&menu, m_send_file, m_send_file->mapToGlobal(QPoint(0, m_send_file->height())));
+		if (!chosen || in != m_contact)
+			return;
+		if (chosen == photo)
+			(void)take_photo();
+		else
+			send_file(QString());
+	});
 	select_line(-1);
 	m_title->setText(tr("No conversation is open."));
 	m_send->setEnabled(false);
@@ -2033,8 +2064,18 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		const QString name = QString::fromUtf8(ref.mid(72));
 
 		memset(&st, 0, sizeof st);
+		const int row = m_lines->row(item);
+		/* WHAT A TAP ON IT WANTS (fuzzypickles' Android walk, item 6): a
+		 * picture shown, a voice message played -- Save the file, offered
+		 * alone, left them to the menu a hold opens. Save stays there. */
 		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known
-		    && st.complete)
+		    && st.complete && pictured(row))
+			m_notice->offer(tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref))), tr("Show the picture"),
+			                [this]() { (void)show_picture(m_lines->currentRow()); });
+		else if (st.known && st.complete && voice_here(row))
+			m_notice->offer(tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref))), tr("Play"),
+			                [this]() { (void)play_voice(m_lines->currentRow()); });
+		else if (st.known && st.complete)
 			m_notice->offer(tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref))), tr("Save the file"),
 			                [this]() { (void)save_to(QString()); });
 		else
@@ -2116,7 +2157,7 @@ QStringList fzn_conversation_view::line_actions(int row)
 	}
 	if (pictured(row))
 		out << tr("Show the picture");
-	if ((m_voice->can_play() && m_pictures->here.contains(item->data(ROLE_FILE).toByteArray().left(32))) || playable(row))
+	if (voice_here(row) || playable(row))
 		out << tr("Play");
 	if (!line_words(row).isEmpty())
 		out << tr("Copy");
@@ -2216,7 +2257,7 @@ bool fzn_conversation_view::forward(int row, const QString &conversation)
 	} else if (!send_line_to(conversation, raw)) {
 		return false;
 	}
-	m_notice->say(tr("Sent on to %1.").arg(fzn_conversation_name(conversation)));
+	m_notice->say_briefly(tr("Sent on to %1.").arg(fzn_conversation_name(conversation)));
 	return true;
 }
 
@@ -2621,7 +2662,7 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 		        if (open_here)
 			        refresh();
 		        const QString made = st->taking->made();
-		        m_notice->say(made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
+		        m_notice->say_briefly(made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
 		                                     : tr("Sent %1, %2, %3.")
 		                                               .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len), made));
 		        return (int)FZN_WORK_DONE;
@@ -3253,6 +3294,36 @@ bool fzn_conversation_view::send_voice()
 	}
 	f.close();
 	return send_file_to(m_contact, path);
+}
+
+/* A VOICE MESSAGE HERE WHOLE, that this device can play. */
+void fzn_conversation_view::on_take_photo(std::function<void(std::function<void(const QString &path)> taken)> take)
+{
+	m_take_photo = std::move(take);
+}
+
+/* THE HOST'S CAMERA, and what it took sent as a file is (sec 1773: smaller,
+ * upright, without where it was taken) to the conversation open when it
+ * was asked -- the person may have gone on to another meanwhile. */
+bool fzn_conversation_view::take_photo()
+{
+	if (!m_take_photo || m_contact.isEmpty())
+		return false;
+	const QString to = m_contact;
+	QPointer<fzn_conversation_view> self(this);
+	m_take_photo([self, to](const QString &path) {
+		if (self && !path.isEmpty())
+			(void)self->send_file_to(to, path);
+	});
+	return true;
+}
+
+bool fzn_conversation_view::voice_here(int row) const
+{
+	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
+
+	return !ref.isEmpty() && m_voice->can_play() && m_pictures->here.contains(ref.left(32));
 }
 
 bool fzn_conversation_view::play_voice(int row)

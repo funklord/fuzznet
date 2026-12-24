@@ -37,6 +37,7 @@
 #include <QPlainTextEdit>
 #include <QThread>
 #include <QApplication>
+#include <QVBoxLayout>
 #include <QMouseEvent>
 #include <QDir>
 #include <QTemporaryDir>
@@ -1955,6 +1956,28 @@ int main(int argc, char **argv)
 		if (large)
 			large->click();
 		CHECK(!f.picture_shown() && !f.show_picture(1) && !f.show_picture(3), "it did not close, or one not here was shown");
+		/* A TAP SHOWS IT, and the line chosen offers it (fuzzypickles'
+		 * Android walk, item 6). */
+		{
+			QListWidget *list = f.findChild<QListWidget *>();
+			f.select_line(1);
+			f.select_line(0);
+			const bool offered = f.offered() == "Show the picture";
+			const QPoint at = list ? list->visualItemRect(list->item(0)).center() : QPoint();
+			if (list) {
+				const QPointF global(list->viewport()->mapToGlobal(at));
+				QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), global, Qt::LeftButton, Qt::LeftButton,
+				                  Qt::NoModifier);
+				QMouseEvent release(QEvent::MouseButtonRelease, QPointF(at), global, Qt::LeftButton, Qt::NoButton,
+				                    Qt::NoModifier);
+				QApplication::sendEvent(list->viewport(), &press);
+				QApplication::sendEvent(list->viewport(), &release);
+			}
+			CHECK(offered && pictures_until([&f]() { return f.picture_shown(); }),
+			      "a picture's line chosen did not offer to show it, or a tap did not show it");
+			if (large)
+				large->click();
+		}
 		CHECK(f.show_picture(0) && pictures_until([&f]() { return f.picture_shown(); }) && f.open("bob") && !f.picture_shown(),
 		      "a picture stayed over another conversation");
 		(void)f.open("pia");
@@ -2075,6 +2098,9 @@ int main(int argc, char **argv)
 			pictures_off = 0;
 			CHECK(f.open("zoe") && voice_fetched == 1 && f.line_actions(0).filter("Play").isEmpty() && !f.play_voice(0),
 			      "a voice message not here was offered to play, or not fetched");
+			/* AND OFFERED TO PLAY when chosen (fuzzypickles' Android walk,
+			 * item 6), not to be saved. */
+			CHECK(f.refresh() && (f.select_line(0), f.offered() == "Play"), "a voice message chosen did not offer to play");
 			CHECK(f.refresh() && f.line_actions(0).contains("Play") && f.line_act(0, "Play")
 			              && pictures_until([&]() { return voice->playing(); }) && f.status().contains(" of 0:02"),
 			      "a voice message that came was not played");
@@ -2139,8 +2165,33 @@ int main(int argc, char **argv)
 		              && says_where(video) && !sent_bytes.contains("+018") && strstr(last_add, " clip.mov"),
 		      "a video says where it was taken, or went otherwise changed");
 		const QString plain = file("list.txt", "Exif is a word, and so is GPS: +59.3293+018.0686/");
+		fzn_notice_line *notice = nullptr;
+		for (QFrame *frame : f.findChildren<QFrame *>())
+			if (auto *line = dynamic_cast<fzn_notice_line *>(frame))
+				notice = line;
+		if (notice)
+			notice->set_brief_ms(100);
 		CHECK(settled(f, f.send_file(plain)) && sent_from == plain && f.status() == "Sent list.txt, 4.0 KB.",
 		      "a file that is no picture was not sent itself");
+		/* AND THAT GOES BY ITSELF (fuzzypickles' Android walk, item 8). */
+		CHECK(notice && pictures_until([&f]() { return f.status().isEmpty(); }),
+		      "what a file sent came to stood over the line until dismissed");
+		if (notice)
+			notice->set_brief_ms(FZN_NOTICE_LINE_BRIEF_MS);
+		/* A PHOTO THE HOST'S CAMERA TOOK (fuzzypickles' Android walk, item
+		 * 7): asked of the host, and sent as a file is; none taken, nothing. */
+		{
+			const QString snap = file("snap.txt", "taken a moment ago");
+			bool give = false;
+			CHECK(!f.take_photo(), "a photo was asked of a host that takes none");
+			f.on_take_photo([&give, snap](std::function<void(const QString &)> taken) { taken(give ? snap : QString()); });
+			last_add[0] = '\0';
+			const bool none = settled(f, f.take_photo()) && !last_add[0];
+			give = true;
+			CHECK(none && settled(f, f.take_photo()) && strstr(last_add, " snap.txt"),
+			      "a photo the host took was not sent, or one not taken was");
+			f.on_take_photo(nullptr);
+		}
 		/* A PHONE'S NAME PAST 64 BYTES (fuzzypickles' walk): sent under its
 		 * stem shortened and its extension kept, said so, not refused. */
 		CHECK(settled(f, f.send_file(file("PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_SEQUENCE_ok.txt",
@@ -2348,6 +2399,51 @@ int main(int argc, char **argv)
 		CHECK(f.open("bob") && f.typing_shown().isEmpty(), "bob typing in the group was shown in his own conversation");
 		group_bob_typing = 0;
 		typing_contacts = 0;
+	}
+
+	/* AT A PHONE'S FONT SCALE 2.0 (fuzzypickles' Android walk, item 10): a
+	 * bubble's time and delivery word grow with a font sized in pixels, as
+	 * Android sizes them; and a notice's button is not cut beside its words. */
+	{
+		fzn_conversation_view b(node, nullptr);
+		b.resize(320, 600);
+		b.show();
+		QFont f16 = b.font(), f32 = b.font();
+		f16.setPixelSize(16);
+		f32.setPixelSize(32);
+		b.setFont(f16);
+		/* BOB'S "ok", which no font here wraps. */
+		CHECK(b.open("bob") && b.lines().size() >= 4, "bob's lines did not open");
+		app.processEvents();
+		const int ok = b.lines().size() - 1;
+		const int small = b.bubble_rect(ok).height();
+		b.setFont(f32);
+		app.processEvents();
+		const int large = b.bubble_rect(ok).height();
+		const int body = QFontMetrics(f32).height() - QFontMetrics(f16).height();
+		CHECK(b.bubbles() && small > 0 && large - small >= body,
+		      "a bubble did not grow with its font");
+		CHECK(fzn_bubble_small_font(f32).pixelSize() == 27 && fzn_bubble_small_font(f16).pixelSize() == 13,
+		      "a bubble's time and delivery word kept their size at a larger font sized in pixels");
+
+		/* IN A PAGE A PHONE'S WIDTH, which gives the line no more. */
+		QWidget page;
+		page.setFixedWidth(320);
+		auto *col = new QVBoxLayout(&page);
+		auto *notice = new fzn_notice_line(&page);
+		fzn_notice_line &n = *notice;
+		col->addWidget(notice);
+		QFont big = n.font();
+		big.setPointSizeF(big.pointSizeF() > 0 ? big.pointSizeF() * 2 : 20.0);
+		n.setFont(big);
+		page.show();
+		n.offer(QStringLiteral("holiday.jpg, 2.4 MB, is here."), QStringLiteral("Save the file"), []() {});
+		app.processEvents();
+		QPushButton *save = nullptr;
+		for (QPushButton *p : n.findChildren<QPushButton *>())
+			if (p->text() == "Save the file")
+				save = p;
+		CHECK(save && save->width() >= save->sizeHint().width(), "a notice's button was cut at a large font");
 	}
 
 	/* TURNED AND TURNED BACK (fuzzypickles' Android walk, item 9), the host

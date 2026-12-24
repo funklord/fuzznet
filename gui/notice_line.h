@@ -29,7 +29,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QString>
+#include <QTimer>
 
 #include <functional>
 #include <utility>
@@ -37,6 +39,9 @@
 /* A FINGER'S TARGET, in logical pixels: Android's 48 dp, which Qt's logical
  * pixel is on a phone. */
 #define FZN_NOTICE_LINE_TOUCH_PX 48
+
+/* HOW LONG WHAT IS SAID BRIEFLY STAYS: long enough to be read twice. */
+#define FZN_NOTICE_LINE_BRIEF_MS 6000
 
 class fzn_notice_line : public QFrame {
 public:
@@ -49,18 +54,47 @@ public:
 		m_action = new QPushButton(this);
 		m_dismiss = new QPushButton(tr("Dismiss"), this);
 		m_dismiss->setAccessibleName(tr("Dismiss this notice"));
-		auto *row = new QHBoxLayout(this);
-		row->addWidget(m_text, 1);
-		row->addWidget(m_action);
-		row->addWidget(m_dismiss);
+		/* THE BUTTONS UNDER THE WORDS where beside them they would be cut
+		 * (fuzzypickles' Android walk, item 10): at a phone's font scale
+		 * 2.0, "Save the file" was clipped beside the words it offers. */
+		m_row = new QBoxLayout(QBoxLayout::LeftToRight, this);
+		m_row->addWidget(m_text, 1);
+		auto *buttons = new QHBoxLayout;
+		buttons->addStretch(1);
+		buttons->addWidget(m_action);
+		buttons->addWidget(m_dismiss);
+		m_row->addLayout(buttons);
 		connect(m_action, &QPushButton::clicked, [this]() { (void)act(); });
 		connect(m_dismiss, &QPushButton::clicked, [this]() { clear(); });
+		/* WHAT IS SAID BRIEFLY GOES BY ITSELF, unless said over. */
+		m_brief = new QTimer(this);
+		m_brief->setSingleShot(true);
+		m_brief->setInterval(FZN_NOTICE_LINE_BRIEF_MS);
+		connect(m_brief, &QTimer::timeout, [this]() {
+			if (!m_act && m_text->text() == m_brief_text)
+				clear();
+		});
 		clear();
 	}
+
+	/* SAID, AND GONE BY ITSELF after FZN_NOTICE_LINE_BRIEF_MS unless said
+	 * over (fuzzypickles' Android walk, item 8): "Sent list.txt, 19 bytes."
+	 * stood over the line being written until it was dismissed, after
+	 * every file. For what an act came to that needs nothing more. */
+	void say_briefly(const QString &text)
+	{
+		say(text);
+		m_brief_text = text;
+		m_brief->start();
+	}
+	/* A TEST'S OWN WAIT, rather than six seconds. */
+	void set_brief_ms(int ms) { m_brief->setInterval(ms); }
 
 	/* SAID, with no action. Empty clears. A refresh passes `from_refresh`. */
 	void say(const QString &text, bool from_refresh = false)
 	{
+		if (m_brief)
+			m_brief->stop();
 		m_act = nullptr;
 		m_refresh = from_refresh;
 		m_text->setText(text);
@@ -80,6 +114,7 @@ public:
 	/* OFFERED: one action, `action` its words. */
 	void offer(const QString &text, const QString &action, std::function<void()> act)
 	{
+		m_brief->stop();
 		m_act = std::move(act);
 		m_refresh = false;
 		m_text->setText(text);
@@ -87,6 +122,7 @@ public:
 		m_action->setVisible(!action.isEmpty() && m_act);
 		setVisible(!text.isEmpty());
 		heard(text, false);
+		lay_buttons();
 	}
 
 	void clear() { say(QString()); }
@@ -119,6 +155,13 @@ public:
 			b->setMinimumHeight(on ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	}
 
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QFrame::resizeEvent(event);
+		lay_buttons();
+	}
+
 private:
 	/* SAID TO A SCREEN READER TOO, as qtkit_notice_bar says it: a notice
 	 * appearing was silent to somebody who cannot see it appear
@@ -137,6 +180,21 @@ private:
 		fzn_announce(this);
 	}
 
+	/* BENEATH where the buttons would take more than half the width, so
+	 * neither they nor the words are cut. */
+	void lay_buttons()
+	{
+		const int buttons = (m_action->isHidden() ? 0 : m_action->sizeHint().width()) + m_dismiss->sizeHint().width()
+		                    + m_row->spacing();
+		const QBoxLayout::Direction want = 2 * buttons > contentsRect().width() ? QBoxLayout::TopToBottom
+		                                                                         : QBoxLayout::LeftToRight;
+		if (m_row->direction() != want)
+			m_row->setDirection(want);
+	}
+
+	QBoxLayout *m_row = nullptr;
+	QTimer *m_brief = nullptr;
+	QString m_brief_text;
 	QLabel *m_text;
 	QPushButton *m_action;
 	QPushButton *m_dismiss;

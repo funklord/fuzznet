@@ -29,6 +29,7 @@ extern "C" {
 #include <QTableWidget>
 #include <QLineEdit>
 
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 
@@ -619,6 +620,38 @@ int main(int argc, char **argv)
 		              && approve_button->mapTo(&v, QPoint(0, 0)).y() > name_box->mapTo(&v, QPoint(0, 0)).y()
 		              && approve_button->mapTo(&v, QPoint(0, 0)).y() - name_box->mapTo(&v, QPoint(0, 0)).y() < 120,
 		      "Approve was not beside the name it approves under");
+	}
+
+	/* AT A PHONE'S FONT SCALE 2.0 (fuzzypickles' Android walk, item 10):
+	 * Copy my card and Add from a card one under the other, not wider than
+	 * the screen. */
+	{
+		QPushButton *copy = nullptr, *add = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Copy my card")
+				copy = b;
+			if (b->text() == "Add from a card")
+				add = b;
+		}
+		const QFont was = v.font();
+		QFont big = was;
+		big.setPointSizeF(was.pointSizeF() > 0 ? was.pointSizeF() * 2 : 20.0);
+		v.setFont(big);
+		QApplication::processEvents();
+		/* THE PAIR ASKS NO MORE WIDTH THAN THE WIDER OF THEM: laid out
+		 * as narrow as that, one stands under the other. */
+		const int wider = copy && add ? std::max(copy->sizeHint().width(), add->sizeHint().width()) : 0;
+		QLayout *pair = nullptr;
+		for (QLayout *l : v.findChildren<QLayout *>())
+			if (copy && l->indexOf(copy) >= 0)
+				pair = l;
+		CHECK(pair && pair->minimumSize().width() <= wider + pair->contentsMargins().left() + pair->contentsMargins().right()
+		              && pair->heightForWidth(wider) > 2 * copy->sizeHint().height(),
+		      "at a large font the card buttons asked for both side by side, past a phone's screen");
+		v.setFont(was);
+		v.resize(800, 600);
+		QApplication::processEvents();
+		CHECK(copy && add && add->y() == copy->y(), "at room for both the card buttons were not side by side");
 	}
 
 	silent = 1;

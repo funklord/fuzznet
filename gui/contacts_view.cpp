@@ -18,6 +18,7 @@ extern "C" {
 #include "../net/own_address.h"
 }
 #include "camera_feed.h"
+#include <qtkit/qtkit_flow_layout.h>
 #include "allow_way.h"
 #include "check_view.h"
 
@@ -140,10 +141,13 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	change->addWidget(m_remove);
 	change->addWidget(m_refresh);
 	change->addStretch(1);
-	auto *cards = new QHBoxLayout;
+	/* ONE UNDER THE OTHER where side by side they would not fit
+	 * (fuzzypickles' Android walk, item 10): at a phone's font scale 2.0
+	 * the two side by side made the page scroll sideways. A flow wraps
+	 * them, and asks no more width than the wider. */
+	auto *cards = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	cards->addWidget(m_my_card);
 	cards->addWidget(m_add);
-	cards->addStretch(1);
 	/* THEIR CARD ASKED INLINE (sec 1515): a line under the list, where a
 	 * dialog was a second window, the abort under TalkBack. */
 	m_card_row = new QWidget(this);
