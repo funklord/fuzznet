@@ -19,3 +19,6 @@
 [submodule "qtkit"]
 	path = qtkit
 	url = https://github.com/funklord/qtkit.git
+[submodule "softkeys"]
+	path = softkeys
+	url = https://github.com/funklord/softkeys.git

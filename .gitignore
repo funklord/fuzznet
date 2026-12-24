@@ -459,6 +459,8 @@ __pycache__/
 /faults/
 /thorvg-build/
 /qtkit-build/
+/softkeys-build/
+/gui/test/keyboard_test
 /quirc-build/
 /miniz-build/
 /lean/

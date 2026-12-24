@@ -1658,6 +1658,25 @@ GUI_TSRC  += gui/test/config_view_test.cpp gui/test/log_view_test.cpp \
              gui/test/persist_view_test.cpp
 endif
 
+# SOFTKEYS, THE KEYBOARD ON THE SCREEN. No view needs it: whoever makes the
+# window adds one widget to it, fuzzypickles from its own copy. Here it is
+# vendored for the one test that types into the views with it. Qt 6 only, so a
+# Qt 5 build, or an unfinished clone, goes without that test, and says so
+# (project.md sec 1976).
+SOFTKEYS_DIR ?= softkeys
+ifdef GUI_ON
+ifeq ($(FZN_PROBE_QT),Qt6Widgets)
+ifneq ($(wildcard $(SOFTKEYS_DIR)/softkeys.mk),)
+include $(SOFTKEYS_DIR)/softkeys.mk
+SOFTKEYS_OBJS := $(SOFTKEYS_SRCS:$(SOFTKEYS_DIR)/src/%.cpp=$(BUILD_DIR)/softkeys-build/%.o) \
+                 $(SOFTKEYS_MOC_HDRS:$(SOFTKEYS_INCLUDE)/softkeys/%.h=$(BUILD_DIR)/softkeys-build/moc_%.o)
+else
+SOFTKEYS_SKIP := the vendored $(SOFTKEYS_DIR)/ is empty, so no test types into the views with the keyboard on the screen. Run 'git submodule update --init $(SOFTKEYS_DIR)'.
+endif
+endif
+endif
+GUI_TSRC += $(if $(CLI_ON),$(if $(SOFTKEYS_OBJS),gui/test/keyboard_test.cpp))
+
 # NAMED OUTSIDE THE CONDITIONAL, and for the third time in this file: the
 # build that made these and the one running `clean` need not agree about
 # whether the GUI was on. GUI_SRCS and GUI_TSRC are already unconditional for
@@ -1768,6 +1787,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/location_view_test \
               $(if $(LOG_FILE_ON),$(BUILD_DIR)/gui/test/entries_view_test)
 ifdef CLI_ON
+TEST_BINS += $(if $(SOFTKEYS_OBJS),$(BUILD_DIR)/gui/test/keyboard_test)
 TEST_BINS += $(BUILD_DIR)/gui/test/config_view_test \
              $(BUILD_DIR)/gui/test/log_view_test \
              $(BUILD_DIR)/gui/test/sync_view_test \
@@ -2614,7 +2634,7 @@ endif
 # list, so a header they include changed and they were linked as they were
 # -- the screenshot program, built 2026-11-26, crashed against the views of
 # 2026-12-12 until removed by hand (sec 1800).
-DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QTKIT_OBJS:.o=.d) \
+DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QTKIT_OBJS:.o=.d) $(SOFTKEYS_OBJS:.o=.d) \
        $(THORVG_OBJS:.o=.d) $(QR_DECODE_OBJS:.o=.d) \
        $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d \
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
@@ -4196,6 +4216,21 @@ $(BUILD_DIR)/qtkit-build/%.o: $(QTKIT_DIR)/src/%.cpp
 $(BUILD_DIR)/qtkit-build/moc_%.o: $(BUILD_DIR)/qtkit-build/moc_%.cpp
 	$(CXX) $(CXXFLAGS_BUILD) -std=c++17 $(QT_CFLAGS) -MMD -MP -c $< -o $@
 
+# softkeys, the same way -- but its moc sources come by a pattern, so make
+# held them intermediate and deleted them, and the next run, reading their
+# names in the objects' .d files, made and compiled all eight again. Named
+# secondary, so a second `make` writes nothing.
+.SECONDARY: $(SOFTKEYS_MOC_HDRS:$(SOFTKEYS_INCLUDE)/softkeys/%.h=$(BUILD_DIR)/softkeys-build/moc_%.cpp)
+$(BUILD_DIR)/softkeys-build/moc_%.cpp: $(SOFTKEYS_DIR)/include/softkeys/%.h
+	@mkdir -p $(dir $@)
+	$(QT_MOC) -p softkeys $< -o $@
+$(BUILD_DIR)/softkeys-build/moc_%.o: $(BUILD_DIR)/softkeys-build/moc_%.cpp
+	$(CXX) $(CXXFLAGS_BUILD) -std=c++17 $(QT_CFLAGS) -I$(SOFTKEYS_INCLUDE) -MMD -MP -c $< -o $@
+$(BUILD_DIR)/softkeys-build/%.o: $(SOFTKEYS_DIR)/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_BUILD) -std=c++17 $(QT_CFLAGS) -I$(SOFTKEYS_INCLUDE) -MMD -MP -c $< -o $@
+$(BUILD_DIR)/gui/test/keyboard_test.o: QT_CFLAGS += -I$(SOFTKEYS_INCLUDE)
+
 # A STICKER'S ART, sec 1151: PNG, APNG and WebP through Qt, Lottie through the
 # vendored thorvg -- the holder's word that stickers are fuzznet's and thorvg
 # comes with them (2026-11-14), at the version fuzzypickles pins. ONLY THE
@@ -4931,6 +4966,11 @@ ifdef CLI_ON
 $(BUILD_DIR)/gui/test/config_view_test: $(BUILD_DIR)/gui/test/config_view_test.o \
                                      $(BUILD_DIR)/gui/config_view.o \
                                      $(BUILD_DIR)/cli/cli.o
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
+$(BUILD_DIR)/gui/test/keyboard_test: $(BUILD_DIR)/gui/test/keyboard_test.o \
+                                     $(BUILD_DIR)/gui/config_view.o \
+                                     $(BUILD_DIR)/cli/cli.o $(SOFTKEYS_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 endif
@@ -7575,6 +7615,9 @@ runtests: $(TEST_BINS)
 	fi
 	@if [ -n "$(QR_DECODE_SKIP)" ] && [ -n "$(GUI_ON)" ]; then \
 		echo "test: $(QR_DECODE_SKIP)"; \
+	fi
+	@if [ -n "$(SOFTKEYS_SKIP)" ]; then \
+		echo "test: $(SOFTKEYS_SKIP)"; \
 	fi
 	@if [ -n "$(PNG_SKIP)" ]; then \
 		echo "test: $(PNG_SKIP)"; \
@@ -10899,7 +10942,7 @@ clean:
 	@# quirc's the devices view links (sec 1158).
 	@for d in "$(BUILD_DIR)/faults" "$(BUILD_DIR)/lean" "$(BUILD_DIR)/embedded" \
 	          "$(BUILD_DIR)/thorvg-build" "$(BUILD_DIR)/quirc-build" "$(BUILD_DIR)/miniz-build" \
-	          "$(BUILD_DIR)/qtkit-build" "$(BOARD_DIR)"; do \
+	          "$(BUILD_DIR)/qtkit-build" "$(BUILD_DIR)/softkeys-build" "$(BOARD_DIR)"; do \
 		if [ -d "$$d" ]; then echo "removing $$d"; rm -rf "$$d"; fi; \
 	done
 	@# AND `arrangements`' trees, one an arrangement, each named from the

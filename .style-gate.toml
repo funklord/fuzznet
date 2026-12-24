@@ -21,7 +21,7 @@ ascii_only = true
 # legitimate addition.
 floor = 0.43
 
-exclude = ["attic", "third_party", "vendor", "build", "target", "monocypher", "quirc", "qtty", "thorvg", "qtkit", "frame.situ.wire", "frame.situ.map", "generated"]
+exclude = ["attic", "third_party", "vendor", "build", "target", "monocypher", "quirc", "qtty", "thorvg", "qtkit", "softkeys", "frame.situ.wire", "frame.situ.map", "generated"]
 
 # What was true once, moved out of project.md (the holder's rule of
 # 2026-11-20): held by the docs mode as project.md is, so a path or a
