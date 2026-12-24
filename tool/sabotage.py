@@ -28830,6 +28830,13 @@ SABOTAGES = [
 		"what the other end reported of this one's frames is read in binary as what this one measured -- sec 1990",
 	),
 	(
+		"jobs-client-binary-unread",
+		"local/rpc.c",
+		"\t\t\treturn jobs_read(c, (char *)text, each, ctx);\n\t\t}\n\t\tlen = 0;\n",
+		"\t\t\treturn FZN_RPC_OK;\n\t\t}\n\t\tlen = 0;\n",
+		"the jobs answered in binary are never read, so the work view shows nothing running -- sec 1990",
+	),
+	(
 		"call-media-node-frames-unlisted",
 		"node/daemon.c",
 		"\t\tfor (; kept && from < total; from++) {\n",

@@ -24,6 +24,8 @@
 #include "../../wire/generated/files_local_build.h"
 #include "../../wire/generated/members_local_build.h"
 #include "../../wire/generated/call_build.h"
+#include "../../wire/generated/rrpc_local.h"
+#include "../../wire/generated/rrpc_local_build.h"
 #include "../../wire/generated/meter_local_build.h"
 #include "../../wire/generated/load_wire_build.h"
 #include "../../wire/generated/reach_local_build.h"
@@ -3910,6 +3912,59 @@ static void test_call_media_in_binary(void)
 	}
 }
 
+static int job_seen(void *ctx, const fzn_rpc_job_t *job)
+{
+	fzn_rpc_job_t *last = ctx;
+
+	*last = *job;
+	return 1;
+}
+
+/* THE JOBS IN BINARY, sec 1990: the `jobs` procedure called by its name, at
+ * another host by its key, its lines read as the text verb's are; and a node
+ * of before asked `rrpc jobs` in text. */
+static void test_jobs_in_binary(void)
+{
+	static struct bscript here, there, old;
+	static const char lines[] = "fetch 10 40 bytes 1700000000 a.ogg\n";
+	uint8_t body[128], m[160], host[32];
+	uint32_t body_len = 0, n = 0;
+	fzn_rpc_job_t job;
+
+	if (fzn_rrpc_local_part_build(body, sizeof(body), (const uint8_t *)lines, sizeof(lines) - 1u, &body_len) == SITU_OK
+	    && fzn_rrpc_local_message_build_part(m, sizeof(m), (uint8_t)FZN_CMD_RRPC, body, body_len, &n) == SITU_OK) {
+		framed(&here, 0, m, n);
+		framed(&there, 0, m, n);
+	}
+	status_onto(&here, 0, FZN_STATUS_OK, NULL);
+	status_onto(&there, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &here);
+	memset(&job, 0, sizeof(job));
+	CHECK(fzn_rpc_jobs(&c, NULL, job_seen, &job) == FZN_RPC_OK && !strcmp(job.kind, "fetch") && job.done == 10u
+	              && job.total == 40u && !strcmp(job.unit, "bytes") && job.since == 1700000000u
+	              && !strcmp(job.what, "a.ogg") && here.asked[0][0] == 0x10 && here.asked[0][1] == 0x80
+	              && here.asked[0][2] == 4u && !memcmp(here.asked[0] + 3, "jobs", 4),
+	      "this host's jobs were not read in binary, the procedure called by its name");
+	memset(host, 0x3c, sizeof(host));
+	bon(&c, &there);
+	memset(&job, 0, sizeof(job));
+	CHECK(fzn_rpc_jobs(&c, host, job_seen, &job) == FZN_RPC_OK && job.done == 10u && there.asked[0][1] == 0x82
+	              && there.asked[0][2] == 0x3c && there.asked[0][34] == 4u,
+	      "another host's jobs were not asked in binary by its key");
+	{
+		struct script s = { { "ok fetch%201%202%20bytes%203%20b.ogg%0a" }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a call");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		memset(&job, 0, sizeof(job));
+		CHECK(fzn_rpc_jobs(&c, NULL, job_seen, &job) == FZN_RPC_OK && job.done == 1u && !strcmp(job.what, "b.ogg")
+		              && !strcmp(s.asked[0], "rrpc jobs"),
+		      "a node of before was not asked the jobs in text");
+	}
+}
+
 struct invites_seen {
 	fzn_rpc_invite_t one[2];
 	size_t n;
@@ -5894,6 +5949,7 @@ int main(void)
 	test_show_in_binary();
 	test_calls_in_binary();
 	test_call_media_in_binary();
+	test_jobs_in_binary();
 	test_call_history_in_binary();
 	test_rules_in_binary();
 	test_location_keep();

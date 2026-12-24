@@ -97554,13 +97554,13 @@ quiet 10 s; a folder shared with the group is at T within 12 s, 0.3 s measured).
 failed two of two, and d fails with the event switched off. Sabotage: two entries,
 `deliver-event-unsaid` and `share-given-untold`.
 
-## 1990. The local leg in binary: a call's media by asking, 2026-12-23 {#local-binary-last}
+## 1990. The local leg in binary: a call's media by asking and the jobs, 2026-12-23 {#local-binary-last}
 
 Status:  settled 2026-12-23
 Decides: local-binary-last
 
-Sec 1101's step 2 for the three typed calls of the call's media that still spoke text alone.
-Each asks in binary first and falls back to its verb where the node answers malformed
+Sec 1101's step 2 for the four typed calls of the call's media and the work view that still spoke
+text alone. Each asks in binary first and falls back to its verb where the node answers malformed
 -- a node of before, or a refusal the verb itself calls malformed, said before anything is sent,
 so a piece is never sent twice.
 
@@ -97571,6 +97571,9 @@ so a piece is never sent twice.
   as the verb's is); `quality` answered by a `quality_row` a stream and way (`fzn_rpc_quality`,
   INDEX 0 the one joined). The binary answer is every frame kept from FROM, where the verb's
   stopped at what one reply line holds.
+- **RRPC (16), the `call`/`call_at` ops of sec 1411**: `fzn_rpc_jobs` calls the `jobs`
+  procedure by name, at another host by its key, and reads the same lines unescaped; `rrpc jobs`
+  for a node of before. No new op: the procedure was already reachable in binary.
 
 **One source for text and binary in the node:** `add frame`, `list frame` and `get call ID
 quality` now run on `call_frame_put`, `call_frames_start`, `call_quality_path` and
@@ -97581,10 +97584,11 @@ verb's is (sec 609). Calls are this node's own user's, as before.
 **Tested:** `rpc_test`'s `test_call_media_in_binary` (the request bytes of each, sent and lost
 read, the frames read from the node's start with one past the room counted in `next`, both ways
 of one stream read and another stream's left out, a refusal's words, and each asked again by its
-verb on a node of before); `tool/live_call.py` d2 (a frame sent in binary is read by B's verb,
+verb on a node of before) and `test_jobs_in_binary` (here and at another host by key, and `rrpc
+jobs` for a node of before); `tool/live_call.py` d2 (a frame sent in binary is read by B's verb,
 and B's frames in binary equal its `list frame`) and e4 (B's measures in binary, 4 received and 1
-lost). Sabotage: six entries, `call-media-client-*` and `call-media-node-*`, each
-caught.
+lost). Sabotage: seven entries, `call-media-client-*`, `call-media-node-*` and
+`jobs-client-binary-unread`, each caught.
 
 **Left in text:** the generic text call (`fzn_rpc_node`) by design. The many typed calls the
 other workers of 2026-12-23 hold (secs 1958-1963 and their siblings) are theirs, not converted

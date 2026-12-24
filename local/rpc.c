@@ -6949,6 +6949,10 @@ static int library_tag_text(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_L
 	return fzn_rpc_node(c, value ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
+static int procedure_asked(fzn_rpc_t *c, const uint8_t *host, const char *name, const uint8_t *args, size_t args_len,
+                           uint8_t *out, size_t cap, size_t *out_len, int *asks_text);
+static int jobs_read(fzn_rpc_t *c, char *text, fzn_rpc_job_fn each, void *ctx);
+
 int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void *ctx) {
 	char arg[96];
 	const char *rest = NULL;
@@ -6956,6 +6960,18 @@ int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void
 	static uint8_t text[8192];
 	int n = snprintf(arg, sizeof arg, "jobs");
 	if (!each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the jobs to");
+	/* THE PROCEDURE CALLED IN BINARY FIRST, sec 1990: its answer the same
+	 * lines, unescaped; by `rrpc jobs` where the node is one of before. */
+	{
+		int asks_text = 0;
+		const int brc = procedure_asked(c, host, "jobs", NULL, 0, text, sizeof text - 1, &len, &asks_text);
+		if (!asks_text) {
+			if (brc != FZN_RPC_OK) return brc;
+			text[len] = '\0';
+			return jobs_read(c, (char *)text, each, ctx);
+		}
+		len = 0;
+	}
 	if (host) {
 		n += snprintf(arg + n, sizeof arg - (size_t)n, " at ");
 		for (size_t i = 0; i < 32; i++) n += snprintf(arg + n, sizeof arg - (size_t)n, "%02x", host[i]);
@@ -6966,7 +6982,12 @@ int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void
 	while (rest_len && (rest[rest_len - 1] == '\n' || rest[rest_len - 1] == ' ')) rest_len--;
 	if (!fzn_unescape((const uint8_t *)rest, rest_len, text, sizeof text - 1, &len)) return unreadable(c);
 	text[len] = '\0';
-	for (char *line = (char *)text, *next; line && *line; line = next) {
+	return jobs_read(c, (char *)text, each, ctx);
+}
+
+/* THE JOBS' LINES, `KIND DONE TOTAL UNIT SINCE WHAT`, each handed on. */
+static int jobs_read(fzn_rpc_t *c, char *text, fzn_rpc_job_fn each, void *ctx) {
+	for (char *line = text, *next; line && *line; line = next) {
 		fzn_rpc_job_t job;
 		unsigned long long done = 0, total = 0, since = 0;
 		int used = 0;
@@ -16187,8 +16208,10 @@ static int procedure_name_ok(const char *name) {
 	return n && n <= FZN_RPC_PROCEDURE_NAME_MAX;
 }
 
-static int procedure_called(fzn_rpc_t *c, const uint8_t *host, const char *name, const uint8_t *args, size_t args_len,
-                            uint8_t *out, size_t cap, size_t *out_len) {
+/* ASKED IN BINARY; `asks_text`, where given, set 1 for a node of before,
+ * whose text verb the caller asks instead, and nothing else said. */
+static int procedure_asked(fzn_rpc_t *c, const uint8_t *host, const char *name, const uint8_t *args, size_t args_len,
+                           uint8_t *out, size_t cap, size_t *out_len, int *asks_text) {
 	static uint8_t body[FZN_LOCAL_BINARY_MAX], req[FZN_LOCAL_BINARY_MAX];
 	uint32_t body_len = 0, n = 0;
 	struct procedure_answer a;
@@ -16211,6 +16234,10 @@ static int procedure_called(fzn_rpc_t *c, const uint8_t *host, const char *name,
 	if (rc != FZN_RPC_OK) return rc;
 	/* A NODE FROM BEFORE THE BINARY CALL: its text `call` escapes the answer
 	 * onto one line, which is the caller's to page if it must. */
+	if (text && asks_text) {
+		*asks_text = 1;
+		return FZN_RPC_OK;
+	}
 	if (text) return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this node takes no binary call; ask `call` in text");
 	if (a.bad || !a.status_seen) return unreadable(c); /* an answer cut short */
 	if (a.code != FZN_STATUS_OK) {
@@ -16223,6 +16250,11 @@ static int procedure_called(fzn_rpc_t *c, const uint8_t *host, const char *name,
 	*out_len = a.len;
 	if (a.over) return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "the answer is longer than the room given; *out_len says how long");
 	return FZN_RPC_OK;
+}
+
+static int procedure_called(fzn_rpc_t *c, const uint8_t *host, const char *name, const uint8_t *args, size_t args_len,
+                            uint8_t *out, size_t cap, size_t *out_len) {
+	return procedure_asked(c, host, name, args, args_len, out, cap, out_len, NULL);
 }
 
 int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_t args_len, uint8_t *out,
