@@ -11,6 +11,8 @@ A, B and C are one estate, C its root and a server anybody reaches. F is a frien
        at the other in seconds, by C, which has it at once and offers it on
     c  F says a line in a group with them: it is at A and at B in seconds, by C
     d  an alarm raised at A is at B in seconds, and B's at A (sec 1924)
+    e  B's loopback taken down, B warns that what it hands back to its own socket is lost;
+       brought up, it says so (diskcfgd, 2026-12-24)
 
 c took a minute one time in three before sec 1918, C asking A and B just before the line came.
 b took up to a minute before sec 1918: C had the note in 0.1 s and offered it on at its next
@@ -19,7 +21,7 @@ timed round.
 The routers and networks are namespaces of its own (`tool/live_home.py`), made by an ordinary
 user; where that cannot be had it says so and passes nothing: exit 0, "skipped".
 
-Every wait ends: 520 s for the whole, less for each. Daemons are ended by the script and die
+Every wait ends: 840 s for the whole, less for each. Daemons are ended by the script and die
 with it.
 """
 
@@ -38,7 +40,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 520.0
+live_trim.DEADLINE = time.monotonic() + 840.0
 WHO = ("a", "b", "c", "f")
 MINE = ("a", "b", "c")
 live_home.WHO = WHO
@@ -207,6 +209,23 @@ def main(argv):
 			if max(took) > SOON_S:
 				raise failed("c: a friend's lines in the group took %s s" % ", ".join("%.1f" % t for t in took))
 			print("livecheck: c: a friend's lines in a group, at both, %s s" % ", ".join("%.1f" % t for t in took))
+
+			# e: B'S LOOPBACK TAKEN DOWN, as an image that brings nothing up leaves it: what B
+			# hands back to its own socket goes by it, so B says so rather than look deaf
+			# (diskcfgd, 2026-12-24); up again, it says that too.
+			if "loopback" in started["b"].log():
+				raise failed("e: B spoke of its loopback while it was up")
+			# AS NEVER BROUGHT UP: no 127.0.0.1 at all. One taken down after it was up keeps its
+			# local routes, and the kernel still carries what goes by them.
+			subprocess.run(["ip", "-n", "b", "addr", "flush", "dev", "lo"], check=True, timeout=20)
+			subprocess.run(["ip", "-n", "b", "link", "set", "lo", "down"], check=True, timeout=20)
+			try:
+				until("e: B never said its loopback was down", lambda: "is the loopback interface up?" in started["b"].log(), 150.0)
+			except failed:
+				raise failed("e: B never said its loopback was down; it said last:\n%s" % "\n".join(started["b"].log().splitlines()[-12:]))
+			subprocess.run(["ip", "-n", "b", "link", "set", "lo", "up"], check=True, timeout=20)
+			until("e: B never said its loopback was back", lambda: "the loopback carries" in started["b"].log(), 150.0)
+			print("livecheck: e: B said its loopback was down, and that it was back")
 			print("livecheck: one person's devices that meet at a server: passed")
 			return 0
 		except (failed, TimeoutError) as e:

@@ -236,6 +236,10 @@
 #include <sys/resource.h>
 #ifdef __linux__
 #include <sys/prctl.h>
+/* THE LOOPBACK'S FLAGS, asked of the interfaces (loopback_check): linux/if.h, as net/if.h
+ * keeps IFF_* from a POSIX build. */
+#include <ifaddrs.h>
+#include <linux/if.h>
 #endif
 #include <sys/socket.h>
 #include <sys/file.h>
@@ -2985,6 +2989,53 @@ static int same_way(const fzn_udp_addr_t *a, const fzn_udp_addr_t *b)
 	return strcmp(xa, xb) == 0;
 }
 
+/* WHETHER THE LOOPBACK CARRIES what is routed back, at most once a minute: with `lo` down,
+ * as a machine whose image brings nothing up has it, every answer handed back over it is lost
+ * and the host looks deaf to every peer, with nothing said (diskcfgd, 2026-12-24). Asked of the
+ * interfaces: one that is a loopback, up, holding `back`'s address. A connect cannot say,
+ * as a default route takes 127.0.0.1 where no loopback does. */
+static void loopback_check(const fzn_udp_addr_t *back)
+{
+	static uint64_t checked_ms;
+	static int said_down;
+	const struct sockaddr *sa = (const struct sockaddr *)back->storage;
+	const uint64_t now = mono_ms();
+	struct ifaddrs *all, *i;
+	int carried = 0;
+
+	if (checked_ms && now - checked_ms < 60000u)
+		return;
+	checked_ms = now;
+#ifndef __linux__
+	(void)all;
+	(void)i;
+	(void)carried;
+	(void)sa;
+	(void)said_down;
+	return;
+#else
+	if (getifaddrs(&all) != 0)
+		return;
+	for (i = all; i && !carried; i = i->ifa_next) {
+		if (!i->ifa_addr || i->ifa_addr->sa_family != sa->sa_family || !(i->ifa_flags & IFF_LOOPBACK)
+		    || !(i->ifa_flags & IFF_UP))
+			continue;
+		carried = sa->sa_family == AF_INET6
+		                  ? !memcmp(&((const struct sockaddr_in6 *)(const void *)i->ifa_addr)->sin6_addr,
+		                            &((const struct sockaddr_in6 *)(const void *)sa)->sin6_addr, 16u)
+		                  : ((const struct sockaddr_in *)(const void *)i->ifa_addr)->sin_addr.s_addr
+		                            == ((const struct sockaddr_in *)(const void *)sa)->sin_addr.s_addr;
+	}
+	freeifaddrs(all);
+	if (!carried && !said_down)
+		say(FZN_ENTRY_WARNING, "node/relay", "answers handed back to this host's own socket go over %s, and no loopback interface is up with it: is the loopback interface up? Every exchange that goes by it is lost",
+		    sa->sa_family == AF_INET6 ? "::1" : "127.0.0.1");
+	else if (carried && said_down)
+		say(FZN_ENTRY_INFO, "node/relay", "the loopback carries answers handed back to this host's own socket again");
+	said_down = !carried;
+#endif
+}
+
 /* `frame` FROM THE SERVING SOCKET to `to`, its answer -- `host`'s, under `msg` --
  * routed back to `caller`'s socket by a route of this host's own. 1 when sent. */
 static int routed_back(const fzn_caller_t *caller, const uint8_t *host, uint32_t msg)
@@ -2999,6 +3050,7 @@ static int routed_back(const fzn_caller_t *caller, const uint8_t *host, uint32_t
 	                       sa->sa_family == AF_INET6 ? "::1" : "127.0.0.1", port, &back)
 	               != FZN_UDP_OK)
 		return 0;
+	loopback_check(&back);
 	fzn_node_relay_route_own(serving_state->relay, host, msg, &back, wall_clock());
 	return 1;
 }
@@ -48996,6 +49048,16 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		for (;;) {
 			uint64_t now = wall_clock();
 
+			/* THE LOOPBACK, at most once a minute (loopback_check): what the serving
+			 * socket hands back goes by it. */
+			if (state.udp_fd >= 0) {
+				fzn_udp_addr_t own;
+				uint16_t port = 0;
+
+				if (fzn_udp_local_port(state.udp_fd, &port) == FZN_UDP_OK
+				    && fzn_udp_resolve(AF_INET, "127.0.0.1", port, &own) == FZN_UDP_OK)
+					loopback_check(&own);
+			}
 			admit_writers(&state, running_roots);
 			/* A LINE A CRASH LEFT OUT OF ITS CONVERSATION, sec 1848, put in
 			 * before anybody is answered: the first round's absorb did, after

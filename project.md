@@ -96299,3 +96299,21 @@ back, a refusal in the node's words, a node of before asked by its verb) and
 entries (`logins-binary-*`). Those live scripts speak the text verbs, so a host routing none of the
 category passed every one of them (logins-binary-unrouted, run 2026-12-24); `rpc_probe` in
 `live_rpc` a now reads a fresh host's logins and holds them to the binary leg.
+
+## 1960. A host says when its loopback is down, 2026-12-24 {#loopback-said}
+
+Status:  settled 2026-12-24
+Decides: loopback-said
+
+diskcfgd's hull check saw a joined pair never answer each other's pulls, with no refusal
+anywhere; the cause was its machines' loopback, never brought up by the image. What a host
+sends from its serving socket has its answer handed back over 127.0.0.1 (routed_back, secs 1038,
+1880), and with no loopback every such exchange was lost while the host looked deaf to its peers.
+
+**Now a host asks its interfaces once a minute** -- a loopback, up, holding 127.0.0.1 -- and
+warns where there is none (`node/relay`), saying so again when it is back. A UDP connect cannot
+tell: a default route takes 127.0.0.1 where no loopback does.
+
+**Tests:** `tool/live_between.py` e flushes and downs B's loopback, as never brought up, and
+reads the warning, then the recovery. One taken down after it was up keeps its local routes and
+still carries what goes by them, so the test flushes first. Sabotage: one entry.

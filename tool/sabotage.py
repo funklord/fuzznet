@@ -9915,6 +9915,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"loopback-down-unsaid",
+		"node/daemon.c",
+		"\tif (!carried && !said_down)\n",
+		"\tif (0 && !said_down)\n",
+		"a host whose loopback is down goes deaf to every peer and says nothing; live_between e -- sec 1960",
+	),
+	(
 		"ban-lifted-by-its-exception",
 		"node/daemon.c",
 		"\t\texcepted |= rules_excepted;\n",
