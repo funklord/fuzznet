@@ -295,17 +295,22 @@ static const char *const usage_pieces[] = {
 	      "  notes-shares                                 (what you publish, and what is\n"
 	      "                 published to you, with the --from key each incoming share is\n"
 	      "                 read with)\n"
-	      "  notes-show --id HEX [--from KEY | --from-group CHAT_ID]\n"
+	      "  notes-show --id HEX [--row N] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                               (one note in full, including the\n"
 	      "                 text, which notes-list does not carry. --from reads a sharer's\n"
-	      "                 tree instead of your own; notes-shares prints the key)\n"
+	      "                 tree instead of your own; notes-shares prints the key. A note\n"
+	      "                 changed on two of your devices apart has a version from each:\n"
+	      "                 --row N shows version N, from 0, as notes-list numbers them)\n"
+	      "  notes-keep --id HEX --row N                  (that version made the note on\n"
+	      "                 every device; the others go to its history)\n"
 	      "  notes-labels --id HEX [--labels A,B]         (a note's labels: set them,\n"
 	      "                 comma-separated, \\, a comma in one, \\\\ a backslash,\n"
 	      "                 \"\" clearing them, then print them)\n"
-	      "  notes-edit --id HEX [--title T] [--text X] [--trash | --untrash]\n"
+	      "  notes-edit --id HEX [--row N] [--title T] [--text X] [--trash | --untrash]\n"
 	      "                                               (rewrite a note; a field you do\n"
 	      "                 not give is KEPT, not cleared, so changing a title cannot lose\n"
-	      "                 the body. The note keeps its place in the tree)\n"
+	      "                 the body. The note keeps its place in the tree. --row N edits\n"
+	      "                 version N of a note with more than one; trashing one names it)\n"
 	      "  notes-attach --file PATH [--parent HEX] [--title T]\n"
 	      "                                               (put a file into a folder, as a\n"
 	      "                 note holding its reference, titled by its name unless --title;\n"
@@ -2402,11 +2407,26 @@ typedef struct cli_opts {
 	size_t import_count;
 	const char *earlier, *rule, *subject;
 	const char *index; /* notes-part: which attachment, as notes-show numbers them */
+	const char *row;   /* notes-show, -keep and -edit: which version, sec 2023 */
 	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach, notes-split */
 	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
 	int help; /* --help after a command: its lines alone, sec 1982 */
 } cli_opts_t;
+
+/* --row N, a note's version from 0 as notes-list numbers them (sec 2023):
+ * -1 where it is not given; said and refused where it is not a number. */
+static int parse_row(const cli_opts_t *o, int *row) {
+	unsigned long long v = 0;
+	*row = -1;
+	if (!o->row) return 0;
+	if (parse_count(o->row, 65533u, &v) != 0) {
+		say("--row takes a version's number, from 0, as notes-list prints it\n");
+		return -1;
+	}
+	*row = (int)v;
+	return 0;
+}
 
 /*
  * sync-load: what waits to cross and whether the rounds clear it (fuzznet sec
@@ -3054,6 +3074,26 @@ static int do_notes_edit(const cli_opts_t *o) {
 		say("failed to build request (is the note too long?)\n");
 		return 1;
 	}
+	int row = -1;
+	if (parse_row(o, &row) != 0) return 2;
+	if (row >= 0) {
+		/* ONE VERSION OF SEVERAL, sec 2023: each field said of it, in turn,
+		 * as the node's writes take a row. */
+		const fzn_rpc_note_at_t at = { row, NULL };
+		int rc = FZN_RPC_OK;
+		if (o->title)
+			rc = fzn_rpc_note_set_at(&g_call, id, &at, FZN_RPC_NOTE_SET_TITLE, (const uint8_t *)title,
+			                         strlen(title));
+		if (rc == FZN_RPC_OK && o->text) rc = fzn_rpc_note_set_text_at(&g_call, id, &at, text, strlen(text));
+		if (rc == FZN_RPC_OK && (o->trash || o->untrash))
+			rc = fzn_rpc_note_set_at(&g_call, id, &at, o->trash ? FZN_RPC_NOTE_SET_TRASH : FZN_RPC_NOTE_SET_UNTRASH,
+			                         NULL, 0);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("id: ");
+		print_hex(id, sizeof(id));
+		printf("\n");
+		return 0;
+	}
 	const int rc = fzn_rpc_notes_edit(&g_call, id, fields, title, strlen(title), text, strlen(text));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("id: ");
@@ -3328,8 +3368,10 @@ static int do_notes_show(const cli_opts_t *o) {
 		say("notes-show requires --id HEX (64 hex characters)\n");
 		return 2;
 	}
+	int row = -1;
+	if (parse_row(o, &row) != 0) return 2;
 	static fzn_rpc_notes_show_resp_t v;
-	const int rc = fzn_rpc_notes_show(&g_call, id, from, o->from_group != NULL, &v);
+	const int rc = fzn_rpc_notes_show_at(&g_call, id, from, o->from_group != NULL, row, &v);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	char tsafe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
 	printf("%s\n",
@@ -3432,7 +3474,39 @@ static int do_notes_show(const cli_opts_t *o) {
 		}
 	}
 	if (!v.reachable) printf("[elsewhere: the root cannot reach this note]\n");
-	if (v.contested) printf("[contested: your hosts disagree about its parent]\n");
+	/* ITS VERSIONS SAID, sec 2023: one from each device that changed it
+	 * apart, each shown and kept by its row. A node that names none says
+	 * only that there are more than one. */
+	if (v.versions > 1) {
+		char hex[65];
+		for (size_t k = 0; k < sizeof(v.id); k++) snprintf(hex + 2 * k, 3, "%02x", v.id[k]);
+		printf("[--row %d of %d versions: your devices changed this note apart.\n"
+		       " notes-show --id %s --row N shows another, from 0;\n"
+		       " notes-keep --id %s --row %d keeps this one, the others going to its history]\n",
+		       v.row, v.versions, hex, hex, v.row);
+	} else if (v.contested) {
+		printf("[more than one version: your devices changed this note apart, and this node\n"
+		       " names no versions to choose from]\n");
+	}
+	return 0;
+}
+
+/* notes-keep, sec 2023: one version of a note made the note on every
+ * device, the others going to its history, as the notebook's Keep this
+ * version does. */
+static int do_notes_keep(const cli_opts_t *o) {
+	uint8_t id[32];
+	int row = -1;
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0 || !o->row) {
+		say("notes-keep requires --id HEX (64 hex characters) and --row N, the version kept, as "
+		    "notes-show and notes-list number them\n");
+		return 2;
+	}
+	if (parse_row(o, &row) != 0) return 2;
+	const fzn_rpc_note_at_t at = { row, NULL };
+	const int rc = fzn_rpc_note_set_at(&g_call, id, &at, FZN_RPC_NOTE_SET_KEEP, NULL, 0);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("kept version %d; the others are in the note's history (notes-history --id %s)\n", row, o->id);
 	return 0;
 }
 
@@ -3472,7 +3546,11 @@ static int do_notes_list(const cli_opts_t *o) {
 		 * reads as a bug in the software.
 		 */
 		if (!v.entries[i].reachable) printf("  [elsewhere]");
-		if (v.entries[i].contested) printf("  [contested]");
+		/* WHICH VERSION THIS ROW IS, sec 2023, as notes-show --row names it. */
+		if (v.entries[i].versions > 1)
+			printf("  [--row %d of %d versions]", v.entries[i].version, v.entries[i].versions);
+		else if (v.entries[i].contested)
+			printf("  [contested]");
 		/* A file is read with notes-file, not notes-show (sec 1000). */
 		if (v.entries[i].content_type == FZN_NOTE_TYPE_ATTACHMENT) printf("  [file]");
 		printf("\n");
@@ -7757,6 +7835,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		{"--size", &o->size},
 		{"--offset", &o->offset},
 		{"--index", &o->index},
+		{"--row", &o->row},
 		{"--seconds", &o->seconds},
 		{"--every", &o->every},
 		{"--start", &o->start},
@@ -8724,6 +8803,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 		return do_notes_share(o, cmd);
 	if (strcmp(cmd, "notes-shares") == 0) return do_notes_shares();
 	if (strcmp(cmd, "notes-show") == 0) return do_notes_show(o);
+	if (strcmp(cmd, "notes-keep") == 0) return do_notes_keep(o);
 	if (strcmp(cmd, "notes-attach") == 0) return do_notes_attach(o);
 	if (strcmp(cmd, "notes-file") == 0) return do_notes_file(o);
 	if (strcmp(cmd, "notes-list") == 0) return do_notes_list(o);

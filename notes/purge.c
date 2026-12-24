@@ -102,6 +102,103 @@ int fzn_notes_purge_pending(const fzn_notes_store_t *store, const uint8_t id[FZN
 	return fzn_notes_purge_get(store, id, &p) != FZN_NOTES_ERR_ABSENT;
 }
 
+/* ONE VERSION OF THE NOTE, as `fzn_notes_purge_outlived` weighs it. */
+struct version {
+	uint8_t hash[FZN_NOTE_BASE_LEN];
+	fzn_note_meta_t meta;
+	int read;
+};
+
+int fzn_notes_purge_outlived(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN])
+{
+	/* GROWN TO THE NOTES THERE ARE (sec 1826), as the erase's. */
+	static uint8_t (*keys)[FZN_PUBKEY_LEN];
+	static size_t keys_room;
+	static uint8_t record[FZN_RECORD_MAX_LEN];
+	/* A ROW A WRITER OF THE NOTE, grown as they are found. */
+	static struct version *held;
+	static size_t held_room;
+	size_t count = 0, i, j, b, n = 0, named = 0;
+	int live = 0;
+
+	if (!store || !store->ops || !store->hash || !id
+	    || fzn_notes_claims_all(store, &keys, &keys_room, &count) != FZN_NOTES_OK)
+		return 0;
+	/* EVERY CLAIM ON THE NOTE, one a writer: its hash, as a base names it,
+	 * and its meta. One that will not read stands for nothing either way. */
+	for (i = 0; i < count; i++) {
+		fzn_record_t rec;
+		fzn_tree_node_t node;
+		uint8_t h[FZN_PUBKEY_LEN];
+		size_t len = 0;
+
+		if (fzn_notes_get_key(store, keys[i], record, sizeof(record), &len) != FZN_NOTES_OK
+		    || fzn_record_open(record, len, &rec) != FZN_RECORD_OK
+		    || memcmp(fzn_record_subject(rec), id, FZN_TREE_ID_LEN) != 0
+		    || fzn_record_kind(rec) != FZN_NOTE_KIND || fzn_tree_open(rec, &node) != FZN_TREE_OK
+		    || !store->hash->hash(store->hash->ctx, h, sizeof(h), record, len))
+			continue;
+		if (n == held_room) {
+			const size_t more = held_room ? held_room * 2u : 4u;
+			void *grown = realloc(held, more * sizeof(*held));
+
+			/* NO MEMORY TO LOOK keeps the note: nothing is erased that
+			 * might be the one change made since. */
+			if (!grown)
+				return 1;
+			held = grown;
+			held_room = more;
+		}
+		memcpy(held[n].hash, h, FZN_NOTE_BASE_LEN);
+		held[n].read = fzn_note_meta_open(node.content_type, node.content, node.content_len, &held[n].meta)
+		               == FZN_NOTE_OK;
+		n++;
+	}
+	/* AS THE VIEW FOLDS, sec 1987: a version another names among its bases
+	 * was written over; where every one is named, none is. What is left
+	 * and not trashed is a change the emptying never saw. */
+	for (i = 0; i < n; i++) {
+		int over = 0;
+
+		for (j = 0; j < n && !over; j++)
+			for (b = 0; j != i && held[j].read && b < held[j].meta.base_count && !over; b++)
+				over = memcmp(held[j].meta.bases[b], held[i].hash, FZN_NOTE_BASE_LEN) == 0;
+		named += over ? 1u : 0u;
+		if (!over && held[i].read && !(held[i].meta.flags & FZN_NOTE_FLAG_TRASHED))
+			live = 1;
+	}
+	if (named == n)
+		for (i = 0, live = 0; i < n; i++)
+			live |= held[i].read && !(held[i].meta.flags & FZN_NOTE_FLAG_TRASHED);
+	return live;
+}
+
+int fzn_notes_record_trashed(fzn_record_t rec)
+{
+	fzn_tree_node_t node;
+	fzn_note_meta_t meta;
+
+	return fzn_record_kind(rec) == FZN_NOTE_KIND && fzn_tree_open(rec, &node) == FZN_TREE_OK
+	       && fzn_note_meta_open(node.content_type, node.content, node.content_len, &meta) == FZN_NOTE_OK
+	       && (meta.flags & FZN_NOTE_FLAG_TRASHED);
+}
+
+int fzn_notes_purge_withdraw(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN])
+{
+	if (!store || !store->ops || !store->ops->remove || !id || !fzn_notes_purge_pending(store, id)
+	    || !fzn_notes_purge_outlived(store, id))
+		return 0;
+	/* THE ENTRY ALONE: nothing was erased here, and the note is listed
+	 * again, as each of its versions stands. */
+	return store->ops->remove(store->ops->ctx, FZN_PERSIST_NOTE_PURGE, id) ? 1 : 0;
+}
+
+void fzn_notes_purge_filed(const fzn_notes_store_t *store, fzn_record_t rec)
+{
+	if (fzn_record_kind(rec) == FZN_NOTE_KIND && !fzn_notes_record_trashed(rec))
+		(void)fzn_notes_purge_withdraw(store, fzn_record_subject(rec));
+}
+
 fzn_notes_err_t fzn_notes_purge_add(const fzn_notes_store_t *store,
                                     const uint8_t id[FZN_TREE_ID_LEN], fzn_notes_asking_t asking,
                                     uint64_t now_ms, int *complete)
@@ -234,8 +331,19 @@ fzn_notes_err_t fzn_notes_erase_note(const fzn_notes_store_t *store,
 fzn_notes_err_t fzn_notes_purge_finish(const fzn_notes_store_t *store,
                                        const uint8_t id[FZN_TREE_ID_LEN])
 {
-	fzn_notes_err_t err = fzn_notes_erase_note(store, id, NULL);
+	fzn_notes_err_t err;
 
+	if (!store || !store->ops || !id)
+		return FZN_NOTES_ERR_MALFORMED;
+	/* A BACKEND THAT CANNOT FORGET finishes nothing, as the erase says. */
+	if (!store->ops->remove)
+		return FZN_NOTES_ERR_UNSUPPORTED;
+	/* A CHANGE IT NEVER SAW, come since it was asked: kept, the purge
+	 * withdrawn rather than finished, sec 2023. */
+	if (fzn_notes_purge_outlived(store, id))
+		return store->ops->remove(store->ops->ctx, FZN_PERSIST_NOTE_PURGE, id) ? FZN_NOTES_OK
+		                                                                       : FZN_NOTES_ERR_BACKEND;
+	err = fzn_notes_erase_note(store, id, NULL);
 	if (err != FZN_NOTES_OK)
 		return err;
 	/* LAST: the entry is what remembers the note is still to go. */
@@ -353,7 +461,7 @@ fzn_notes_err_t fzn_notes_purge_trash(const fzn_notes_store_t *store, fzn_notes_
 	/* GROWN TO THE VIEW'S NOTES (sec 1826): none, nothing. */
 	static uint8_t (*ids)[FZN_TREE_ID_LEN];
 	static size_t ids_cap;
-	size_t i, n = 0, started = 0;
+	size_t i, j, n = 0, started = 0;
 	fzn_notes_err_t err;
 
 	if (queued)
@@ -385,6 +493,27 @@ fzn_notes_err_t fzn_notes_purge_trash(const fzn_notes_store_t *store, fzn_notes_
 			continue;
 		memcpy(ids[n++], view->nodes[i].id, FZN_TREE_ID_LEN);
 	}
+	/* A NOTE ANOTHER DEVICE CHANGED and did not trash is not emptied, sec
+	 * 2023: its version stands in the view beside the trashed one, and is
+	 * the note. The view has folded what was written over, as the store's
+	 * own test (`fzn_notes_purge_outlived`) does. */
+	for (i = 0, j = 0; i < n; i++) {
+		size_t k;
+		int kept = 0;
+
+		for (k = 0; k < view->count && !kept; k++) {
+			fzn_note_meta_t meta;
+
+			kept = memcmp(view->nodes[k].id, ids[i], FZN_TREE_ID_LEN) == 0
+			       && fzn_note_meta_open(view->nodes[k].content_type, view->nodes[k].content,
+			                             view->nodes[k].content_len, &meta)
+			                  == FZN_NOTE_OK
+			       && !(meta.flags & FZN_NOTE_FLAG_TRASHED);
+		}
+		if (!kept)
+			memmove(ids[j++], ids[i], FZN_TREE_ID_LEN);
+	}
+	n = j;
 	for (i = 0; i < n; i++) {
 		int complete = 0;
 

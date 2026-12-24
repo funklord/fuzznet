@@ -100127,3 +100127,71 @@ nine entries (`join-refusal-*`, `restore-unconfirmed`, `hand-over-unwaited`,
 `hosts-restore-unasked`, `hosts-hand-over-*`), each caught by hand; `hand-over-unwaited` only
 once the test read the count the command claims, the helper having had every line by the time
 it was looked at.
+
+## 2023. A note emptied on one device while changed on another comes back, and the command line names a note's versions, 2026-12-24 {#purge-outlived}
+
+Status:  settled 2026-12-24
+Decides: purge-outlived
+
+fuzzypickles, walking an update one phone at a time from their 0.10-014 to a node at b2a90b8b,
+items 3 and 4; both reproduced new to new.
+
+- **A note emptied from the trash on one device while changed on another never came back.**
+  The emptying device queued a purge pinned to the other (sec 427), and a note pending purge is
+  left out of every listing, while `notes-show` (whose binary read asks nothing of purges)
+  and, fuzzypickles found, a search still did. The change
+  made apart arrived and was filed -- or, pulled, refused as "a note this node is purging" --
+  and the purge waited on. Had the other device consented, it would have erased its own change.
+  **Now a version of the note that is not trashed and that no other version was written over
+  (sec 1987's folding) is a change the emptying never saw** (`fzn_notes_purge_outlived`,
+  `notes/purge.c`): a host asked to erase the note answers "not erased" and keeps it, whichever
+  side drives the conversation; the host emptying files the version, pulled or by stream, and
+  withdraws its purge (`fzn_notes_purge_filed`, the store's new `filed` hook, which
+  `fzn_notes_put` tells of each version it writes and the node sets), so the note is
+  listed again -- the trashed version beside the other device's, two versions, for the person to
+  keep one; a purge whose consent completes over such a version erases nothing; and emptying the
+  trash leaves a note whose other version nobody trashed. A version restored on the other device,
+  written over the trash, is the same: a note somebody still wants.
+- **A purge between a person's devices never finished.** The daemon began each purge
+  conversation naming the notes' own list of pull keys at the target's index (`node/daemon.c`),
+  a list empty for an estate joined since, so the sibling read the asker as a writer it does not
+  admit and declined every purge -- "1 declined", each minute. It names the target's host now,
+  as the texts' conversation does.
+- **A sibling asked to erase must hold the trash** to see that its own version was written over,
+  so a note pending purge now gives its trashed versions to a sibling, offered and served (the
+  pusher kept back every record of it, sec 427's third defect, which the purge mark of sec 518
+  closes since). What is not trashed is still kept back.
+- **The command line said "your hosts disagree about its parent"** of a note changed on two
+  devices, and could neither show the other version nor keep one. `notes-show` says "--row 0
+  of 2 versions" with the commands that show another and keep this one; `notes-list` says each
+  row's "[--row R of N versions]", from 0; `notes-show --row N` shows version N;
+  `notes-keep --id ID --row N` keeps it, the others going to its history; `notes-edit --row N`
+  edits that version, a trash of one of two naming it. In binary: `note_at` (op 179) asks one
+  version, its ROW from 1; `note_fields` gains `row` and `versions`; `change`'s field 11 is
+  `keep` (`node/notes_local.situ`); `fzn_rpc_note_open_at`, `fzn_rpc_notes_show_at`,
+  `FZN_RPC_NOTE_SET_KEEP`. A node naming no versions in binary is said so for a row.
+
+**What stays.** A purge pinned to a host silent a month is still released (sec 472), and a
+change made on that host is then lost, as sec 434 accepted. A third device that consented and
+erased before the change came has marked the note purged (sec 518) and refuses it for good,
+its wrap key destroyed: the note lives on the two that kept it. Undoing a purge mark is
+revocation-undo's question (sec 496), and the holder's. *Rejected:* a purge record that names
+the versions the trash was over, which an older node refuses by length; and taking only the
+answering host's own versions as changes, which declines a purge whose trash had not reached it.
+
+**Tests:** `tool/live_note_purged.py` (N and L, one person's two devices): a, with L stopped N
+trashes a note and empties the trash; L, started alone, changes it; then both list it again
+with L's text, past the purge's next rounds, and a second note emptied with L up is gone from
+both; b, a note changed on both apart: `notes-show` names its versions, `notes-list` each row's,
+`--row` shows L's text, `notes-keep` makes it the note on both. At 814b1eb2 with sec 2011's
+change it fails at a, N listing the note no more; with only the purge check, at a's second note,
+L declining. `notes_store_test`'s change the emptying never saw (withdrawn on arrival, a finish
+erasing nothing, a restore, an emptying leaving it), `notes_sync_test`'s purge outlived (the
+trash given, both sides keeping a restored note, the change taken back) and a version not
+trashed taken while purging, `notes_test`'s version asked in binary and keep in binary,
+`rpc_test`'s `note_at`. Sabotage: sixteen entries, `purge-*`, `purges-asked-as-nobody`, `notes-purge-hook-unset`,
+`note-at-row-ignored`, `note-fields-versions-unsaid`, `note-keep-no-such-field`,
+`cli-versions-unsaid`, `cli-row-dropped`, each applied by hand and caught; six repointed at the
+code that replaced their sites (`notes-sync-index-skips-pending`, `notes-sync-pull-asked-only`,
+`notes-sync-pull-refuses-pending`, `notes-sync-purge-erases-for-admitted`,
+`notes-sync-take-only-admitted`, `rpc-notes-show-binary-unread`).

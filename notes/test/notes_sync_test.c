@@ -268,6 +268,20 @@ static int write(fzn_notes_author_t *a, const char *title, uint8_t id[FZN_TREE_I
 	return fzn_notes_create(a, top, FZN_NOTE_TYPE_NOTE, &note, 1u, id) == FZN_NOTES_OK;
 }
 
+/* A NOTE MADE TRASHED, as one a purge empties (sec 2023): a purge of a note
+ * nobody trashed is one a change outlives, and erases nothing. */
+static int write_trashed(fzn_notes_author_t *a, const char *title, uint8_t id[FZN_TREE_ID_LEN])
+{
+	static const uint8_t top[FZN_TREE_ID_LEN];
+	fzn_note_t note;
+
+	memset(&note, 0, sizeof(note));
+	note.title = (const uint8_t *)title;
+	note.title_len = strlen(title);
+	note.flags = FZN_NOTE_FLAG_TRASHED;
+	return fzn_notes_create(a, top, FZN_NOTE_TYPE_NOTE, &note, 1u, id) == FZN_NOTES_OK;
+}
+
 static size_t held(fzn_notes_store_t *store)
 {
 	static uint8_t keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
@@ -451,10 +465,19 @@ static void test_purge_rules(void)
 	with.title_len = 7u;
 	CHECK(fzn_notes_edit(&a, y, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 7u) == FZN_NOTES_OK,
 	      "fixture: A edits y");
+	/* A CHANGE THE EMPTYING NEVER SAW, sec 2023: taken, and the purge
+	 * withdrawn, so the note is listed again rather than lost. */
+	CHECK(fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &from_a, &t) == FZN_NOTES_SYNC_OK
+	              && t.fetched == 1u && t.refused == 0u && t.learned == 1u
+	              && title_is(&store_b, y, KEY_A, "y again") && !fzn_notes_purge_pending(&store_b, y),
+	      "a version not trashed of a note this node is purging is taken, and the purge withdrawn");
+	CHECK(fzn_notes_purge_add(&store_b, y, fzn_notes_asking(&ask_b, 1u), 8u, &complete) == FZN_NOTES_OK
+	              && fzn_notes_edit(&a, y, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, 9u) == FZN_NOTES_OK,
+	      "fixture: B purges y again, and A trashes it");
 	CHECK(fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &from_a, &t) == FZN_NOTES_SYNC_OK
 	              && t.fetched == 1u && t.refused == 1u && t.learned == 0u
-	              && title_is(&store_b, y, KEY_A, "y"),
-	      "a note this node is purging is refused when it arrives");
+	              && title_is(&store_b, y, KEY_A, "y again") && fzn_notes_purge_pending(&store_b, y),
+	      "a trashed version of a note this node is purging is refused when it arrives");
 }
 
 static void test_peers_that_misbehave(void)
@@ -530,6 +553,53 @@ static void test_paging(void)
 	      "a reply holding one record at a time converges over rounds");
 }
 
+/* A CHANGE THE EMPTYING NEVER SAW, sec 2023: a host asked to erase a note it
+ * holds a version of that nothing trashed and nothing wrote over keeps it,
+ * whichever side drives; the purging host is given the trash it holds, and
+ * takes the change back, withdrawing its purge. */
+static void test_purge_outlived(void)
+{
+	fzn_notes_author_t a = author_on(&store_a, KEY_A, &sign_a);
+	fzn_notes_author_t b = author_on(&store_b, KEY_B, &sign_b);
+	peer_t b_for_a = { &store_b, 0, 0, 0, 0, { 0 }, 0, KEY_A };
+	peer_t a_for_b = { &store_a, 0, 0, 0, 0, { 0 }, 0, KEY_B };
+	fzn_notes_sync_tally_t t;
+	fzn_notes_purge_tally_t pt;
+	fzn_notes_writer_t pin;
+	uint8_t x[FZN_TREE_ID_LEN], u[FZN_TREE_ID_LEN], v[FZN_TREE_ID_LEN];
+	int complete = 0;
+
+	reset();
+	memcpy(pin.key, KEY_B, FZN_PUBKEY_LEN);
+	CHECK(write_trashed(&a, "x", x) && write_trashed(&a, "u", u)
+	              && fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &a_for_b, &t) == FZN_NOTES_SYNC_OK
+	              && held(&store_b) == 2u,
+	      "fixture: x and u on A, trashed, and held by B");
+	/* THE TRASH GIVEN while its purge waits: B must hold it to see that
+	 * its own version was written over. */
+	CHECK(write_trashed(&a, "v", v)
+	              && fzn_notes_purge_add(&store_a, v, fzn_notes_asking(&pin, 1u), 9u, &complete) == FZN_NOTES_OK
+	              && fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &a_for_b, &t) == FZN_NOTES_SYNC_OK
+	              && t.learned == 1u && held(&store_b) == 3u,
+	      "a trashed note pending purge is given to a sibling, as the trash it holds");
+	CHECK(fzn_notes_edit(&b, x, 0u, NULL, 0u, FZN_NOTE_FLAG_TRASHED, 10u) == FZN_NOTES_OK
+	              && fzn_notes_edit(&b, u, 0u, NULL, 0u, FZN_NOTE_FLAG_TRASHED, 10u) == FZN_NOTES_OK
+	              && fzn_notes_purge_add(&store_a, x, fzn_notes_asking(&pin, 1u), 11u, &complete) == FZN_NOTES_OK
+	              && fzn_notes_purge_add(&store_a, u, fzn_notes_asking(&pin, 1u), 11u, &complete) == FZN_NOTES_OK,
+	      "fixture: B restores x and u, A empties its trash of them meanwhile");
+	CHECK(fzn_notes_sync_purges(&store_a, both(), KEY_B, ask, &b_for_a, &pt) == FZN_NOTES_SYNC_OK
+	              && pt.asked == 3u && pt.erased == 1u && pt.refused == 2u && pt.finished == 1u
+	              && held(&store_b) == 4u && fzn_notes_purge_pending(&store_a, x),
+	      "asked by A, B erases v and keeps the two it restored, answering not erased");
+	CHECK(fzn_notes_sync_purges(&store_b, both(), KEY_A, ask, &a_for_b, &pt) == FZN_NOTES_SYNC_OK
+	              && pt.taken == 0u && pt.declined == 2u && held(&store_b) == 4u,
+	      "asked by its own pull, B declines the two it restored");
+	CHECK(fzn_notes_sync_pull(&store_a, both(), &sign_a, ask, &b_for_a, &t) == FZN_NOTES_SYNC_OK
+	              && !fzn_notes_purge_pending(&store_a, x) && !fzn_notes_purge_pending(&store_a, u)
+	              && !fzn_notes_purged(&store_a, x),
+	      "A takes B's restored versions, and withdraws both purges");
+}
+
 static void test_purge_conversation(void)
 {
 	fzn_notes_author_t a = author_on(&store_a, KEY_A, &sign_a);
@@ -550,7 +620,7 @@ static void test_purge_conversation(void)
 	reset();
 	memset(stranger_key, 0x77, sizeof(stranger_key));
 	stranger.sender = stranger_key;
-	CHECK(write(&a, "x", x) && write(&b, "y", y), "fixture: x on A, y on B");
+	CHECK(write_trashed(&a, "x", x) && write_trashed(&b, "y", y), "fixture: x on A, y on B, trashed");
 	CHECK(fzn_notes_sync_pull(&store_a, both(), &sign_a, ask, &b_for_a, &t) == FZN_NOTES_SYNC_OK
 	              && fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &a_for_b, &t)
 	                         == FZN_NOTES_SYNC_OK
@@ -589,7 +659,7 @@ static void test_purge_conversation(void)
 		fzn_notes_sync_err_t err;
 
 		memcpy(pin.key, KEY_B, FZN_PUBKEY_LEN);
-		CHECK(write(&a, "z", z)
+		CHECK(write_trashed(&a, "z", z)
 		              && fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &a_for_b, &t)
 		                         == FZN_NOTES_SYNC_OK
 		              && fzn_notes_purge_add(&store_a, z, fzn_notes_asking(&pin, 1u), 9u, &complete)
@@ -635,7 +705,7 @@ static void test_purge_conversation(void)
 		fzn_notes_store_t fixed;
 		peer_t fixed_for_a = { &fixed, 0, 0, 0, 0, { 0 }, 0, KEY_A };
 
-		CHECK(write(&a, "z", x), "fixture: z on A");
+		CHECK(write_trashed(&a, "z", x), "fixture: z on A, trashed");
 		CHECK(fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &a_for_b, &t)
 		              == FZN_NOTES_SYNC_OK,
 		      "fixture: B holds z");
@@ -671,7 +741,7 @@ static void test_purge_conversation(void)
 		              && !fzn_notes_purge_pending(&store_a, x),
 		      "fixture: A's purge of z, which B could not forget, finished with B that can");
 		CHECK(fzn_notes_store_init(&on_a, &flaky, &HASH) == FZN_NOTES_OK
-		              && write(&a, "w", w)
+		              && write_trashed(&a, "w", w)
 		              && fzn_notes_sync_pull(&store_b, both(), &sign_b, ask, &a_for_b, &t)
 		                         == FZN_NOTES_SYNC_OK,
 		      "fixture: w on A and B");
@@ -1549,12 +1619,16 @@ int main(void)
 	CHECK(fzn_notes_store_init(&store_a, &ops_a, &HASH) == FZN_NOTES_OK
 	              && fzn_notes_store_init(&store_b, &ops_b, &HASH) == FZN_NOTES_OK,
 	      "two stores open");
+	/* STORES KEEPING A PURGE QUEUE, as the node's, sec 2023. */
+	store_a.filed = fzn_notes_purge_filed;
+	store_b.filed = fzn_notes_purge_filed;
 
 	test_converge();
 	test_purge_rules();
 	test_peers_that_misbehave();
 	test_paging();
 	test_purge_conversation();
+	test_purge_outlived();
 	test_share_table();
 	test_many_shares();
 	test_share_scope();

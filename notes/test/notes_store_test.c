@@ -1037,6 +1037,70 @@ static int heard_stub(void *ctx, const uint8_t host[FZN_PUBKEY_LEN], uint64_t no
 	return hear_c && memcmp(host, KEY_C, FZN_PUBKEY_LEN) == 0;
 }
 
+/* ---- a change the emptying never saw, sec 2023 -------------------------- */
+
+static void test_purge_outlived(void)
+{
+	static struct row was[MEM_ROWS];
+	static uint8_t later[FZN_RECORD_MAX_LEN];
+	fzn_sign_ops_t ops_a, ops_b;
+	fzn_notes_author_t a = author_as(KEY_A, &ops_a), b = author_as(KEY_B, &ops_b);
+	fzn_notes_writer_t hosts[1];
+	uint8_t root[FZN_TREE_ID_LEN], id[FZN_TREE_ID_LEN];
+	fzn_note_t note;
+	size_t later_len = 0;
+	int complete = -1, wrote = 0;
+
+	wipe();
+	memset(root, 0, sizeof(root));
+	memcpy(hosts[0].key, KEY_B, FZN_PUBKEY_LEN);
+	note = titled("errands", "bread");
+	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 1u, id) == FZN_NOTES_OK
+	              && fzn_notes_edit(&b, id, 0u, NULL, FZN_NOTE_FLAG_PINNED, 0u, 2u) == FZN_NOTES_OK,
+	      "fixture: a note A and B have both written");
+	CHECK(fzn_notes_purge_outlived(&store, id), "a note nobody trashed is one a purge would take a change from");
+	/* B'S CHANGE MADE APART: B writes again on a copy of the store, and
+	 * the store goes back to before it, as a device switched off holds it. */
+	memcpy(was, rows, sizeof(rows));
+	CHECK(fzn_notes_edit(&b, id, 0u, NULL, 0u, FZN_NOTE_FLAG_PINNED, 3u) == FZN_NOTES_OK
+	              && fzn_notes_get(&store, id, KEY_B, later, sizeof(later), &later_len) == FZN_NOTES_OK,
+	      "fixture: B's change, made apart");
+	memcpy(rows, was, sizeof(rows));
+	CHECK(fzn_notes_edit(&a, id, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, 4u) == FZN_NOTES_OK
+	              && !fzn_notes_purge_outlived(&store, id),
+	      "trashed over B's version, the note has nothing the emptying did not see");
+	CHECK(fzn_notes_purge_add(&store, id, fzn_notes_asking(hosts, 1u), 5u, &complete) == FZN_NOTES_OK
+	              && fzn_notes_purge_pending(&store, id),
+	      "fixture: the trash emptied, B asked");
+	CHECK(!fzn_notes_purge_withdraw(&store, id) && fzn_notes_purge_pending(&store, id),
+	      "with nothing outliving it, a purge is not withdrawn");
+	CHECK(fzn_notes_put(&store, later, later_len, own_hosts(), &VERIFY, &wrote, NULL) == FZN_NOTES_OK && wrote
+	              && fzn_notes_purge_outlived(&store, id) && !fzn_notes_purge_pending(&store, id)
+	              && held_claims(id) == 2 && !fzn_notes_purged(&store, id),
+	      "B's change arriving withdraws the purge, and both versions are held");
+	{
+		size_t queued = 9;
+
+		CHECK(fzn_notes_purge_trash(&store, &author_view, KEY_A, fzn_notes_asking(hosts, 1u), 6u, &queued)
+		              == FZN_NOTES_OK
+		              && queued == 0u && !fzn_notes_purge_pending(&store, id),
+		      "emptying the trash leaves a note whose other version nobody trashed");
+	}
+	CHECK(fzn_notes_purge_add(&store, id, fzn_notes_asking(hosts, 1u), 6u, &complete) == FZN_NOTES_OK
+	              && fzn_notes_purge_finish(&store, id) == FZN_NOTES_OK && held_claims(id) == 2
+	              && !fzn_notes_purge_pending(&store, id) && !fzn_notes_purged(&store, id),
+	      "a purge finished over a change it never saw erases nothing, and goes");
+	/* A RESTORE ELSEWHERE is a change too: B untrashes over A's trash. */
+	CHECK(fzn_notes_edit(&a, id, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, 7u) == FZN_NOTES_OK
+	              && fzn_notes_edit(&b, id, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, 8u) == FZN_NOTES_OK
+	              && !fzn_notes_purge_outlived(&store, id),
+	      "fixture: trashed by both, written over in turn");
+	CHECK(fzn_notes_purge_add(&store, id, fzn_notes_asking(hosts, 1u), 9u, &complete) == FZN_NOTES_OK
+	              && fzn_notes_edit(&b, id, 0u, NULL, 0u, FZN_NOTE_FLAG_TRASHED, 10u) == FZN_NOTES_OK
+	              && !fzn_notes_purge_pending(&store, id) && held_claims(id) == 2,
+	      "a version restored over the trash withdraws the purge");
+}
+
 static void test_purge(void)
 {
 	fzn_sign_ops_t ops_a, ops_b;
@@ -1059,10 +1123,12 @@ static void test_purge(void)
 	note = titled("to go", "");
 	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 1u, one) == FZN_NOTES_OK,
 	      "fixture: a note");
-	/* B edits it too, so it carries two claims. */
+	/* B edits it too, so it carries two claims; A trashes it over B's, so
+	 * it is a note emptied as a trash empties one (sec 2023). */
 	CHECK(fzn_notes_edit(&b, one, 0u, NULL, FZN_NOTE_FLAG_PINNED, 0u, 2u) == FZN_NOTES_OK
-	              && held_claims(one) == 2,
-	      "fixture: two writers' claims on it");
+	              && fzn_notes_edit(&a, one, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, 3u) == FZN_NOTES_OK
+	              && held_claims(one) == 2 && !fzn_notes_purge_outlived(&store, one),
+	      "fixture: two writers' claims on it, trashed over both");
 
 	CHECK(fzn_notes_purge_add(&store, one, zeroed, 10u, &complete) == FZN_NOTES_ERR_MALFORMED
 	              && complete == 0 && !fzn_notes_purge_pending(&store, one),
@@ -1130,6 +1196,7 @@ static void test_purge(void)
 
 	/* ---- retry */
 	note = titled("second", "");
+	note.flags = FZN_NOTE_FLAG_TRASHED; /* emptied as a trash is, sec 2023 */
 	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 3u, two) == FZN_NOTES_OK
 	              && fzn_notes_purge_add(&store, two, fzn_notes_asking(hosts, 2u), 100u,
 	                                     &complete)
@@ -1184,6 +1251,7 @@ static void test_purge(void)
 		      "and once every host is answered or silent, the purge finishes");
 
 		note = titled("fourth", "");
+		note.flags = FZN_NOTE_FLAG_TRASHED; /* emptied as a trash is, sec 2023 */
 		CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 5u, four) == FZN_NOTES_OK
 		              && fzn_notes_purge_add(&store, four, fzn_notes_asking(hosts, 2u),
 		                                     1000000u, &complete)
@@ -1210,6 +1278,7 @@ static void test_purge(void)
 			uint8_t five[FZN_TREE_ID_LEN];
 
 			note = titled("fifth", "");
+			note.flags = FZN_NOTE_FLAG_TRASHED; /* emptied as a trash is, sec 2023 */
 			CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 6u, five) == FZN_NOTES_OK
 			              && fzn_notes_purge_add(&store, five, fzn_notes_asking(hosts, 2u), 6001u,
 			                                     &complete) == FZN_NOTES_OK
@@ -2382,6 +2451,8 @@ int main(void)
 	memset(KEY_B, 0xb2, sizeof(KEY_B));
 	memset(KEY_C, 0xc3, sizeof(KEY_C));
 	CHECK(fzn_notes_store_init(&store, &OPS, &HASH) == FZN_NOTES_OK, "the store opens");
+	/* A STORE KEEPING A PURGE QUEUE, as the node's, sec 2023. */
+	store.filed = fzn_notes_purge_filed;
 
 	test_admission();
 	test_supersession();
@@ -2391,6 +2462,7 @@ int main(void)
 	test_authoring();
 	test_a_view_kept_by_its_adds();
 	test_purge();
+	test_purge_outlived();
 	test_history_bound();
 	test_two_devices();
 	test_import_parsing();

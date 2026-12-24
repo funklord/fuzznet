@@ -1129,6 +1129,11 @@ typedef struct fzn_rpc_note_open {
 	 * it saw it: `has_version` 0 where the node said none. */
 	uint8_t version[16];
 	int has_version;
+	/* WHICH OF THE NOTE'S VERSIONS WAS READ, from 0, and how many there
+	 * are wherever they stand (fuzznet sec 2023): `versions` 1 for a note
+	 * of one, 0 where the node said nothing of it. */
+	int row;
+	int versions;
 	char *text;
 	size_t text_len;
 	size_t text_room;
@@ -1147,6 +1152,10 @@ typedef struct fzn_rpc_notes_show_resp {
 	uint8_t flags;
 	int reachable;
 	int contested;
+	/* AS fzn_rpc_note_open_t's `row` and `versions`, fuzznet sec 2023: the
+	 * version shown, from 0, and how many; `versions` 0 unsaid. */
+	int row;
+	int versions;
 } fzn_rpc_notes_show_resp_t;
 
 /*

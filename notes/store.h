@@ -207,6 +207,11 @@ typedef struct fzn_notes_store {
 	/* KEEP WHAT A NEWER RECORD SUPERSEDES, sec 581, as the note's history.
 	 * 0 after `fzn_notes_store_init`, and for a sharer's tree. */
 	int history;
+	/* TOLD OF EACH VERSION FILED, after it is written (sec 2023): a store
+	 * that keeps a purge queue sets `fzn_notes_purge_filed` (`purge.h`),
+	 * which withdraws a purge a change made apart outlived. NULL after
+	 * `fzn_notes_store_init`, and for a sharer's tree, which empties none. */
+	void (*filed)(const struct fzn_notes_store *store, fzn_record_t rec);
 } fzn_notes_store_t;
 
 fzn_notes_err_t fzn_notes_store_init(fzn_notes_store_t *store, const fzn_persist_ops_t *ops,

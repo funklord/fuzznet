@@ -1323,6 +1323,41 @@ static void test_pages_kept(void)
 		CHECK(ask(folder_line) == FZN_REPLY_OK && has(first) && has(second),
 		      "a note's two versions do not say which of two each is");
 	}
+	/* ONE VERSION ASKED IN BINARY, sec 2023: note_at's row from 1 names
+	 * version 1 of 2, and the note's fields say so; a third is refused. */
+	{
+		static const uint8_t own[32];
+		uint8_t ask_row[80], ask_msg[96], copy[FZN_LOCAL_BINARY_MAX];
+		uint32_t row_len = 0, msg_len = 0;
+		situ_msg_t m;
+		situ_view_t v, b;
+
+		CHECK(fzn_notes_local_note_at_ask_build(ask_row, sizeof(ask_row), own, id, 2u, &row_len) == SITU_OK
+		              && fzn_notes_local_message_build_note_at(ask_msg, sizeof(ask_msg), FZN_CMD_NOTES, ask_row,
+		                                                       row_len, &msg_len)
+		                         == SITU_OK,
+		      "fixture: version 1 of the note asked");
+		n_said = 0;
+		memset(&v, 0, sizeof(v));
+		CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, msg_len, bput, NULL) && n_said >= 2u
+		              && status_at(n_said - 1u, FZN_STATUS_OK) && (memcpy(copy, said[0], said_len[0]), 1)
+		              && (situ_msg_init(&m, copy, (uint32_t)said_len[0]), 1)
+		              && fzn_notes_local_message_view(&m, 0u, (uint32_t)said_len[0], &v) == SITU_OK
+		              && fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_NOTE_FIELDS
+		              && fzn_notes_local_message_body_note_fields_view(v, &b) == SITU_OK
+		              && fzn_notes_local_note_fields_row_get(b) == 1u
+		              && fzn_notes_local_note_fields_versions_get(b) == 2u,
+		      "a version asked by its row in binary does not say which of two it is");
+		CHECK(fzn_notes_local_note_at_ask_build(ask_row, sizeof(ask_row), own, id, 3u, &row_len) == SITU_OK
+		              && fzn_notes_local_message_build_note_at(ask_msg, sizeof(ask_msg), FZN_CMD_NOTES, ask_row,
+		                                                       row_len, &msg_len)
+		                         == SITU_OK,
+		      "fixture: a third version asked");
+		n_said = 0;
+		CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, msg_len, bput, NULL) && n_said == 1u
+		              && status_at(0, FZN_STATUS_ERROR),
+		      "a version not there, asked in binary, is not refused");
+	}
 	snprintf(line, sizeof(line), "get note %s version", moved);
 	CHECK(ask(line) == FZN_REPLY_OK && strlen(detail_of()) == 32u, "a version is named by 32 hex");
 	snprintf(line, sizeof(line), "get note %s version now", moved);
@@ -1360,8 +1395,24 @@ static void test_pages_kept(void)
 		snprintf(line, sizeof(line), "get note %s", moved);
 		CHECK(ask(line) == FZN_REPLY_OK && has(" 1 typed%20here"),
 		      "keeps the version that came since beside it, a conflict");
-		snprintf(line, sizeof(line), "set note %s row 0 keep", moved);
-		CHECK(ask(line) == FZN_REPLY_OK, "fixture: one kept");
+		/* KEPT IN BINARY, sec 2023: field 11 with the row from 1. */
+		{
+			uint8_t keep_row[64], keep_msg[80];
+			uint32_t row_len = 0, msg_len = 0;
+
+			CHECK(fzn_notes_local_change_build(keep_row, sizeof(keep_row), id, 11u, NULL, 0u, 1u, UNSAID,
+			                                   &row_len) == SITU_OK
+			              && fzn_notes_local_message_build_change(keep_msg, sizeof(keep_msg), FZN_CMD_NOTES,
+			                                                      keep_row, row_len, &msg_len) == SITU_OK,
+			      "fixture: version 0 kept in binary");
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, keep_msg, msg_len, bput, NULL)
+			              && n_said == 1u && status_at(0, FZN_STATUS_OK),
+			      "a keep in binary was refused");
+		}
+		snprintf(line, sizeof(line), "get note %s", moved);
+		CHECK(ask(line) == FZN_REPLY_OK && (has(" 0 moved") || has(" 0 typed%20here")),
+		      "a keep in binary leaves the note one version");
 		other.policy = fzn_notes_policy_writers(&peer_only, 1u);
 	}
 

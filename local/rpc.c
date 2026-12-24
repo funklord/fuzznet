@@ -3157,8 +3157,8 @@ static void node_items_of(const char *raw, size_t raw_len, node_item_t *items, s
 	}
 }
 
-static int note_open_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], fzn_rpc_note_open_t *open,
-                            int *text);
+static int note_open_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int row,
+                            fzn_rpc_note_open_t *open, int *text);
 static int note_item_words(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *text, size_t len);
 
 /* A CHECKLIST'S ITEMS AS THEY STAND, in binary first (sec 2002): the
@@ -3167,7 +3167,7 @@ static int node_items_have(fzn_rpc_t *c, const uint8_t id[32], const char *hex, 
 	fzn_rpc_note_open_t open;
 	int text = 0;
 	*n_have = 0;
-	int rc = note_open_binary(c, NULL, id, &open, &text);
+	int rc = note_open_binary(c, NULL, id, -1, &open, &text);
 	if (!text && rc == FZN_RPC_OK) {
 		if (open.content_type != 0x0002) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "not a checklist");
 		else if (open.pending) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "the items are not here yet");
@@ -3364,7 +3364,7 @@ static int node_note_type(fzn_rpc_t *c, const uint8_t id[32], const char *hex, s
 	fzn_rpc_note_open_t open;
 	int text = 0;
 	*type = 0;
-	int rc = note_open_binary(c, NULL, id, &open, &text);
+	int rc = note_open_binary(c, NULL, id, -1, &open, &text);
 	if (!text && rc == FZN_RPC_OK) *type = open.content_type;
 	fzn_rpc_note_open_release(&open);
 	if (!text) return rc;
@@ -5568,8 +5568,8 @@ int fzn_rpc_group_notebook_held(fzn_rpc_t *c, const char *group, size_t group_le
 	return FZN_RPC_OK;
 }
 
-static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], fzn_rpc_notes_show_resp_t *out,
-                             int *text);
+static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int row,
+                             fzn_rpc_notes_show_resp_t *out, int *text);
 
 /* A note in the notebook: in whichever sharer's tree holds it. */
 static int node_group_notes_show(fzn_rpc_t *c, const uint8_t chat_id[32], const uint8_t id[32],
@@ -5582,7 +5582,7 @@ static int node_group_notes_show(fzn_rpc_t *c, const uint8_t chat_id[32], const 
 	for (size_t i = 0; i < n; i++) {
 		char tree[80];
 		int text = 0;
-		rc = notes_show_binary(c, keys[i], id, out, &text);
+		rc = notes_show_binary(c, keys[i], id, -1, out, &text);
 		if (text) {
 			node_shared_tree(keys[i], tree);
 			rc = node_notes_show(c, tree, id, out);
@@ -8918,6 +8918,8 @@ static void note_each(void *ctx, const uint8_t *msg, size_t len) {
 			memcpy(o->version, fzn_notes_local_note_fields_version_ptr(b), 16);
 			o->has_version = memcmp(o->version, none, 16) != 0;
 		}
+		o->row = fzn_notes_local_note_fields_row_get(b);
+		o->versions = fzn_notes_local_note_fields_versions_get(b);
 		return;
 	}
 	if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_NOTE_TEXT && a->fields_seen && !o->pending
@@ -8942,22 +8944,41 @@ static void note_each(void *ctx, const uint8_t *msg, size_t len) {
 }
 
 int fzn_rpc_note_open(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], fzn_rpc_note_open_t *out) {
-	uint8_t ask[2 + 64] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_NOTE };
+	return fzn_rpc_note_open_at(c, sharer, id, -1, out);
+}
+
+/* THE ASK FOR A NOTE, or one version of it by note_at (sec 2023): its
+ * length, 66 or 68. */
+static size_t note_ask_put(uint8_t ask[2 + 64 + 2], const uint8_t *sharer, const uint8_t id[32], int row) {
+	ask[0] = FZN_CMD_NOTES;
+	ask[1] = row >= 0 ? FZN_NOTES_LOCAL_OP_NOTE_AT : FZN_NOTES_LOCAL_OP_NOTE;
+	if (sharer) memcpy(ask + 2, sharer, 32);
+	else memset(ask + 2, 0, 32);
+	memcpy(ask + 34, id, 32);
+	if (row < 0) return 2 + 64;
+	ask[66] = (uint8_t)((unsigned)(row + 1) >> 8);
+	ask[67] = (uint8_t)(row + 1);
+	return 2 + 64 + 2;
+}
+
+int fzn_rpc_note_open_at(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int row,
+                         fzn_rpc_note_open_t *out) {
+	uint8_t ask[2 + 64 + 2];
+	size_t ask_len;
 	struct note_answer a;
 	int text = 0;
+	if (row >= 0xffff) return encode_failed(c);
+	ask_len = note_ask_put(ask, sharer, id, row);
 	char *keep = out->text;
 	const size_t keep_room = out->text_room;
 	memset(out, 0, sizeof(*out));
 	out->text = keep;
 	out->text_room = keep_room;
 	if (out->text && out->text_room) out->text[0] = '\0';
-	if (sharer) memcpy(ask + 2, sharer, 32);
-	else memset(ask + 2, 0, 32);
-	memcpy(ask + 34, id, 32);
 	memset(&a, 0, sizeof a);
 	a.c = c;
 	a.out = out;
-	const int rc = fzn_rpc_binary(c, ask, sizeof ask, note_each, &a, &text);
+	const int rc = fzn_rpc_binary(c, ask, ask_len, note_each, &a, &text);
 	if (text) return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this node reads no note in binary");
 	if (rc != FZN_RPC_OK) return rc;
 	if (a.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that note");
@@ -8981,18 +9002,17 @@ void fzn_rpc_note_open_release(fzn_rpc_note_open_t *out) {
  * SHARER's tree or, NULL, this user's own, into `open` with its text
  * allocated -- released by the caller. FZN_RPC_OK and `*text` 0 when
  * answered, `*text` 1 when the node reads none. */
-static int note_open_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], fzn_rpc_note_open_t *open,
-                            int *text) {
-	uint8_t ask[2 + 64] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_NOTE };
+static int note_open_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int row,
+                            fzn_rpc_note_open_t *open, int *text) {
+	uint8_t ask[2 + 64 + 2];
 	struct note_answer a;
 	memset(open, 0, sizeof *open);
-	if (sharer) memcpy(ask + 2, sharer, 32);
-	memcpy(ask + 34, id, 32);
+	const size_t ask_len = note_ask_put(ask, sharer, id, row);
 	memset(&a, 0, sizeof a);
 	a.c = c;
 	a.out = open;
 	*text = 0;
-	const int rc = fzn_rpc_binary(c, ask, sizeof ask, note_each, &a, text);
+	const int rc = fzn_rpc_binary(c, ask, ask_len, note_each, &a, text);
 	if (*text || rc != FZN_RPC_OK) return rc;
 	if (a.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that note");
 	if (a.bad || !a.status_seen) return unreadable(c); /* a note cut short */
@@ -9006,11 +9026,11 @@ static int note_open_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t i
 /* A NOTE SHOWN IN BINARY, sec 2002, as node_notes_show shows it in text:
  * a checklist's items as the clients' text, an attachment's reference as
  * its text, a pending note its title alone. */
-static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], fzn_rpc_notes_show_resp_t *out,
-                             int *text) {
+static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int row,
+                             fzn_rpc_notes_show_resp_t *out, int *text) {
 	fzn_rpc_note_open_t open;
 	memset(out, 0, sizeof(*out));
-	const int rc = note_open_binary(c, sharer, id, &open, text);
+	const int rc = note_open_binary(c, sharer, id, row, &open, text);
 	if (*text || rc != FZN_RPC_OK) {
 		fzn_rpc_note_open_release(&open);
 		return rc;
@@ -9026,6 +9046,8 @@ static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t 
 	out->edited_at_ms = open.edited_ms;
 	out->reachable = open.reachable;
 	out->contested = open.contested;
+	out->row = open.row;
+	out->versions = open.versions;
 	if (!open.pending && open.ref_len) {
 		memcpy(out->text, open.ref, open.ref_len);
 		out->text_len = open.ref_len;
@@ -9058,7 +9080,7 @@ static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t 
 static int note_ref_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], uint8_t root[32],
                            uint8_t key[32], uint64_t *length, int *text) {
 	fzn_rpc_note_open_t open;
-	int rc = note_open_binary(c, sharer, id, &open, text);
+	int rc = note_open_binary(c, sharer, id, -1, &open, text);
 	if (!*text && rc == FZN_RPC_OK) {
 		if (open.content_type != 0x0004 || open.ref_len != 72) {
 			rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "not an attachment");
@@ -9265,11 +9287,12 @@ int fzn_rpc_note_set(fzn_rpc_t *c, const uint8_t id[32], int field, const uint8_
 int fzn_rpc_note_set_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_at_t *where, int field,
                         const uint8_t *value, size_t value_len) {
 	static const char *const word[] = { "", "title", "labels", "colour", "parent", "pin", "unpin",
-		                            "trash", "untrash", "archive", "unarchive" };
+		                            "trash", "untrash", "archive", "unarchive", "keep" };
 	uint8_t row[32 + 1 + 2 + 1024 + 2 + 16], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	int text = 0;
-	if (!id || field < 1 || field > 10 || value_len > 1024 || (!value && value_len)) return encode_failed(c);
+	if (!id || field < 1 || field > FZN_RPC_NOTE_SET_KEEP || value_len > 1024 || (!value && value_len))
+		return encode_failed(c);
 	if (fzn_notes_local_change_build(row, sizeof row, id, (uint8_t)field, value, (uint32_t)value_len, note_at_row(where),
 	                                 note_at_seen(where), &row_len)
 	            != SITU_OK
@@ -9432,12 +9455,23 @@ static int note_whole_binary(fzn_rpc_t *c, const uint8_t id[32], const char *tit
 
 int fzn_rpc_notes_show(fzn_rpc_t *c, const uint8_t id[32], const uint8_t from[32],
                         int from_group, fzn_rpc_notes_show_resp_t *out) {
+	return fzn_rpc_notes_show_at(c, id, from, from_group, -1, out);
+}
+
+int fzn_rpc_notes_show_at(fzn_rpc_t *c, const uint8_t id[32], const uint8_t from[32], int from_group, int row,
+                          fzn_rpc_notes_show_resp_t *out) {
 	if (from_group && !from) return encode_failed(c);
-	if (from_group) return node_group_notes_show(c, from, id, out);
+	if (row >= 0xffff) return encode_failed(c);
+	if (from_group) {
+		if (row >= 0) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a group's notes have no versions to name");
+		return node_group_notes_show(c, from, id, out);
+	}
 	const uint8_t *sharer = from && !node_is_zero(from, 32) ? from : NULL;
 	int text = 0;
-	const int rc = notes_show_binary(c, sharer, id, out, &text);
+	const int rc = notes_show_binary(c, sharer, id, row, out, &text);
 	if (!text) return rc;
+	/* A NODE THAT READS NO NOTE IN BINARY names no version by row either. */
+	if (row >= 0) return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this node names no versions of a note");
 	char tree[80] = "note";
 	if (sharer) node_shared_tree(sharer, tree);
 	return node_notes_show(c, tree, id, out);

@@ -6221,7 +6221,7 @@ static void fields_onto(struct bscript *s, size_t i, uint32_t length, const uint
 	memset(parent, 0xcd, sizeof(parent));
 	if (fzn_notes_local_note_fields_build(row, sizeof(row), 1u, 0x01u, 1000u, 2000u, parent, 0u, length, 1u, 0u,
 	                                      0xFF8000C0u, (const uint8_t *)"milk", 4, (const uint8_t *)"a\0b", 3, ref,
-	                                      ref_len, NO_VERSION, &row_len)
+	                                      ref_len, NO_VERSION, 1u, 2u, &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_fields(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 	               == SITU_OK)
@@ -6264,8 +6264,20 @@ static void test_note_open_in_binary(void)
 	              && !strcmp(out.title, "milk") && out.labels_len == 3 && !memcmp(out.labels, "a\0b", 3)
 	              && out.ref_len == 0 && out.text_len == 11u && !strcmp(out.text, "two pints, ")
 	              && held.asked_len[0] == 66u && held.asked[0][1] == 0x86 && held.asked[0][2] == 0xc4
-	              && held.asked[0][34] == 0x5a,
+	              && held.asked[0][34] == 0x5a && out.row == 1 && out.versions == 2,
 	      "a note was not read whole in binary, its text from its pieces");
+	/* ONE VERSION ASKED, sec 2023: note_at, the row from 1 after the id. */
+	{
+		static struct bscript at;
+
+		fields_onto(&at, 0, 0u, NULL, 0);
+		status_onto(&at, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &at);
+		CHECK(fzn_rpc_note_open_at(&c, NULL, id, 1, &out) == FZN_RPC_OK && out.row == 1 && out.versions == 2
+		              && at.asked_len[0] == 68u && at.asked[0][1] == FZN_NOTES_LOCAL_OP_NOTE_AT
+		              && at.asked[0][66] == 0 && at.asked[0][67] == 2,
+		      "a version asked by its row was not asked as note_at, its row from 1");
+	}
 	fields_onto(&gap, 0, 11u, NULL, 0);
 	/* OVERLAPPING THE LAST, its bytes still adding up to the length: only
 	 * the order says it is no text. */
@@ -6295,7 +6307,8 @@ static void typed_fields_onto(struct bscript *s, size_t i, uint16_t type, uint32
 
 	memset(parent, 0xcd, sizeof(parent));
 	if (fzn_notes_local_note_fields_build(row, sizeof(row), type, 0x01u, 1000u, 2000u, parent, 0u, length, 1u, 0u,
-	                                      0u, (const uint8_t *)"milk", 4, NULL, 0, ref, ref_len, NO_VERSION, &row_len)
+	                                      0u, (const uint8_t *)"milk", 4, NULL, 0, ref, ref_len, NO_VERSION, 0u, 1u,
+	                                      &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_fields(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 	               == SITU_OK)

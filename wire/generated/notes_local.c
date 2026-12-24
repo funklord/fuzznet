@@ -88,6 +88,39 @@ situ_err_t fzn_notes_local_note_ask_validate(situ_view_t view)
 	return fzn_notes_local_note_ask_check(view, NULL);
 }
 
+situ_err_t fzn_notes_local_note_at_ask_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_at_ask.row [min = 1] */
+	if (fzn_notes_local_note_at_ask_row_get(view) < 1) {
+		*which = FZN_NOTES_LOCAL_NOTE_AT_ASK_ROW_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_notes_local_note_at_ask_validate(situ_view_t view)
+{
+	return fzn_notes_local_note_at_ask_check(view, NULL);
+}
+
 situ_err_t fzn_notes_local_note_fields_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -181,6 +214,20 @@ situ_err_t fzn_notes_local_note_fields_check(situ_view_t view, uint32_t *which)
 	 * answers safely; this is where the message is called malformed. */
 	if (!situ_in_bounds(view, fzn_notes_local_note_fields_version_offset(view), 16u)) {
 		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_VERSION_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.row: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_note_fields_row_offset(view), 2u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_ROW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.versions: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_notes_local_note_fields_versions_offset(view), 2u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_VERSIONS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	return SITU_OK;
@@ -1825,12 +1872,12 @@ situ_err_t fzn_notes_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_notes_local_message_op_get(view) == 128u ? 64u : (fzn_notes_local_message_op_get(view) == 129u ? (fzn_notes_local_message_body_note_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 130u ? 0u : (fzn_notes_local_message_op_get(view) == 131u ? 8u : (fzn_notes_local_message_op_get(view) == 132u ? 0u : (fzn_notes_local_message_op_get(view) == 133u ? (fzn_notes_local_message_body_share_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 134u ? 64u : (fzn_notes_local_message_op_get(view) == 135u ? (fzn_notes_local_message_body_note_fields_extent(view)) : (fzn_notes_local_message_op_get(view) == 136u ? (fzn_notes_local_message_body_note_text_extent(view)) : (fzn_notes_local_message_op_get(view) == 137u ? (fzn_notes_local_message_body_add_extent(view)) : (fzn_notes_local_message_op_get(view) == 138u ? 32u : (fzn_notes_local_message_op_get(view) == 139u ? (fzn_notes_local_message_body_change_extent(view)) : (fzn_notes_local_message_op_get(view) == 140u ? (fzn_notes_local_message_body_item_extent(view)) : (fzn_notes_local_message_op_get(view) == 141u ? (fzn_notes_local_message_body_text_extent(view)) : (fzn_notes_local_message_op_get(view) == 142u ? (fzn_notes_local_message_body_share_extent(view)) : (fzn_notes_local_message_op_get(view) == 143u ? 0u : (fzn_notes_local_message_op_get(view) == 144u ? 16u : (fzn_notes_local_message_op_get(view) == 145u ? (fzn_notes_local_message_body_attach_extent(view)) : (fzn_notes_local_message_op_get(view) == 146u ? 41u : (fzn_notes_local_message_op_get(view) == 147u ? 16u : (fzn_notes_local_message_op_get(view) == 148u ? (fzn_notes_local_message_body_agenda_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 149u ? 1u : (fzn_notes_local_message_op_get(view) == 150u ? (fzn_notes_local_message_body_task_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 151u ? 64u : (fzn_notes_local_message_op_get(view) == 152u ? (fzn_notes_local_message_body_meta_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 153u ? (fzn_notes_local_message_body_write_out_extent(view)) : (fzn_notes_local_message_op_get(view) == 154u ? 32u : (fzn_notes_local_message_op_get(view) == 155u ? 32u : (fzn_notes_local_message_op_get(view) == 156u ? (fzn_notes_local_message_body_part_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 157u ? 36u : (fzn_notes_local_message_op_get(view) == 158u ? (fzn_notes_local_message_body_version_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 159u ? (fzn_notes_local_message_body_import_extent(view)) : (fzn_notes_local_message_op_get(view) == 160u ? 32u : (fzn_notes_local_message_op_get(view) == 161u ? (fzn_notes_local_message_body_import_refused_extent(view)) : (fzn_notes_local_message_op_get(view) == 170u ? (fzn_notes_local_message_body_whole_extent(view)) : (fzn_notes_local_message_op_get(view) == 171u ? (fzn_notes_local_message_body_sharers_extent(view)) : (fzn_notes_local_message_op_get(view) == 172u ? (fzn_notes_local_message_body_sharer_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 173u ? (fzn_notes_local_message_body_item_words_extent(view)) : (fzn_notes_local_message_op_get(view) == 174u ? 9u : (fzn_notes_local_message_op_get(view) == 175u ? 4u : (fzn_notes_local_message_op_get(view) == 176u ? (fzn_notes_local_message_body_mail_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 177u ? 4u : (fzn_notes_local_message_op_get(view) == 178u ? (fzn_notes_local_message_body_person_row_extent(view)) : 0u))))))))))))))))))))))))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_notes_local_message_op_get(view) == 128u ? 64u : (fzn_notes_local_message_op_get(view) == 129u ? (fzn_notes_local_message_body_note_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 130u ? 0u : (fzn_notes_local_message_op_get(view) == 131u ? 8u : (fzn_notes_local_message_op_get(view) == 132u ? 0u : (fzn_notes_local_message_op_get(view) == 133u ? (fzn_notes_local_message_body_share_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 134u ? 64u : (fzn_notes_local_message_op_get(view) == 135u ? (fzn_notes_local_message_body_note_fields_extent(view)) : (fzn_notes_local_message_op_get(view) == 136u ? (fzn_notes_local_message_body_note_text_extent(view)) : (fzn_notes_local_message_op_get(view) == 137u ? (fzn_notes_local_message_body_add_extent(view)) : (fzn_notes_local_message_op_get(view) == 138u ? 32u : (fzn_notes_local_message_op_get(view) == 139u ? (fzn_notes_local_message_body_change_extent(view)) : (fzn_notes_local_message_op_get(view) == 140u ? (fzn_notes_local_message_body_item_extent(view)) : (fzn_notes_local_message_op_get(view) == 141u ? (fzn_notes_local_message_body_text_extent(view)) : (fzn_notes_local_message_op_get(view) == 142u ? (fzn_notes_local_message_body_share_extent(view)) : (fzn_notes_local_message_op_get(view) == 143u ? 0u : (fzn_notes_local_message_op_get(view) == 144u ? 16u : (fzn_notes_local_message_op_get(view) == 145u ? (fzn_notes_local_message_body_attach_extent(view)) : (fzn_notes_local_message_op_get(view) == 146u ? 41u : (fzn_notes_local_message_op_get(view) == 147u ? 16u : (fzn_notes_local_message_op_get(view) == 148u ? (fzn_notes_local_message_body_agenda_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 149u ? 1u : (fzn_notes_local_message_op_get(view) == 150u ? (fzn_notes_local_message_body_task_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 151u ? 64u : (fzn_notes_local_message_op_get(view) == 152u ? (fzn_notes_local_message_body_meta_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 153u ? (fzn_notes_local_message_body_write_out_extent(view)) : (fzn_notes_local_message_op_get(view) == 154u ? 32u : (fzn_notes_local_message_op_get(view) == 155u ? 32u : (fzn_notes_local_message_op_get(view) == 156u ? (fzn_notes_local_message_body_part_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 157u ? 36u : (fzn_notes_local_message_op_get(view) == 158u ? (fzn_notes_local_message_body_version_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 159u ? (fzn_notes_local_message_body_import_extent(view)) : (fzn_notes_local_message_op_get(view) == 160u ? 32u : (fzn_notes_local_message_op_get(view) == 161u ? (fzn_notes_local_message_body_import_refused_extent(view)) : (fzn_notes_local_message_op_get(view) == 170u ? (fzn_notes_local_message_body_whole_extent(view)) : (fzn_notes_local_message_op_get(view) == 171u ? (fzn_notes_local_message_body_sharers_extent(view)) : (fzn_notes_local_message_op_get(view) == 172u ? (fzn_notes_local_message_body_sharer_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 173u ? (fzn_notes_local_message_body_item_words_extent(view)) : (fzn_notes_local_message_op_get(view) == 174u ? 9u : (fzn_notes_local_message_op_get(view) == 175u ? 4u : (fzn_notes_local_message_op_get(view) == 176u ? (fzn_notes_local_message_body_mail_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 177u ? 4u : (fzn_notes_local_message_op_get(view) == 178u ? (fzn_notes_local_message_body_person_row_extent(view)) : (fzn_notes_local_message_op_get(view) == 179u ? 66u : 0u)))))))))))))))))))))))))))))))))))))))))))))) {
 		*which = FZN_NOTES_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.notes, op.note_row, op.stamp, op.stamp_row, op.shares, op.share_row, op.note, op.note_fields, op.note_text, op.add, op.added, op.change, op.item, op.text, op.share, op.trash_empty, op.trash_emptied, op.attach, op.occurrence, op.agenda, op.agenda_row, op.tasks, op.task_row, op.meta, op.meta_row, op.write_out, op.written, op.parts, op.part_row, op.versions, op.version_row, op.import, op.import_done, op.import_refused, op.whole, op.sharers, op.sharer_row, op.item_words, op.mail, op.mail_head, op.mail_row, op.people, op.person_row, and `default: error` for the rest. */
-	if (fzn_notes_local_message_op_get(view) != 128u && fzn_notes_local_message_op_get(view) != 129u && fzn_notes_local_message_op_get(view) != 130u && fzn_notes_local_message_op_get(view) != 131u && fzn_notes_local_message_op_get(view) != 132u && fzn_notes_local_message_op_get(view) != 133u && fzn_notes_local_message_op_get(view) != 134u && fzn_notes_local_message_op_get(view) != 135u && fzn_notes_local_message_op_get(view) != 136u && fzn_notes_local_message_op_get(view) != 137u && fzn_notes_local_message_op_get(view) != 138u && fzn_notes_local_message_op_get(view) != 139u && fzn_notes_local_message_op_get(view) != 140u && fzn_notes_local_message_op_get(view) != 141u && fzn_notes_local_message_op_get(view) != 142u && fzn_notes_local_message_op_get(view) != 143u && fzn_notes_local_message_op_get(view) != 144u && fzn_notes_local_message_op_get(view) != 145u && fzn_notes_local_message_op_get(view) != 146u && fzn_notes_local_message_op_get(view) != 147u && fzn_notes_local_message_op_get(view) != 148u && fzn_notes_local_message_op_get(view) != 149u && fzn_notes_local_message_op_get(view) != 150u && fzn_notes_local_message_op_get(view) != 151u && fzn_notes_local_message_op_get(view) != 152u && fzn_notes_local_message_op_get(view) != 153u && fzn_notes_local_message_op_get(view) != 154u && fzn_notes_local_message_op_get(view) != 155u && fzn_notes_local_message_op_get(view) != 156u && fzn_notes_local_message_op_get(view) != 157u && fzn_notes_local_message_op_get(view) != 158u && fzn_notes_local_message_op_get(view) != 159u && fzn_notes_local_message_op_get(view) != 160u && fzn_notes_local_message_op_get(view) != 161u && fzn_notes_local_message_op_get(view) != 170u && fzn_notes_local_message_op_get(view) != 171u && fzn_notes_local_message_op_get(view) != 172u && fzn_notes_local_message_op_get(view) != 173u && fzn_notes_local_message_op_get(view) != 174u && fzn_notes_local_message_op_get(view) != 175u && fzn_notes_local_message_op_get(view) != 176u && fzn_notes_local_message_op_get(view) != 177u && fzn_notes_local_message_op_get(view) != 178u) {
+	/* message.body: an arm for op.notes, op.note_row, op.stamp, op.stamp_row, op.shares, op.share_row, op.note, op.note_fields, op.note_text, op.add, op.added, op.change, op.item, op.text, op.share, op.trash_empty, op.trash_emptied, op.attach, op.occurrence, op.agenda, op.agenda_row, op.tasks, op.task_row, op.meta, op.meta_row, op.write_out, op.written, op.parts, op.part_row, op.versions, op.version_row, op.import, op.import_done, op.import_refused, op.whole, op.sharers, op.sharer_row, op.item_words, op.mail, op.mail_head, op.mail_row, op.people, op.person_row, op.note_at, and `default: error` for the rest. */
+	if (fzn_notes_local_message_op_get(view) != 128u && fzn_notes_local_message_op_get(view) != 129u && fzn_notes_local_message_op_get(view) != 130u && fzn_notes_local_message_op_get(view) != 131u && fzn_notes_local_message_op_get(view) != 132u && fzn_notes_local_message_op_get(view) != 133u && fzn_notes_local_message_op_get(view) != 134u && fzn_notes_local_message_op_get(view) != 135u && fzn_notes_local_message_op_get(view) != 136u && fzn_notes_local_message_op_get(view) != 137u && fzn_notes_local_message_op_get(view) != 138u && fzn_notes_local_message_op_get(view) != 139u && fzn_notes_local_message_op_get(view) != 140u && fzn_notes_local_message_op_get(view) != 141u && fzn_notes_local_message_op_get(view) != 142u && fzn_notes_local_message_op_get(view) != 143u && fzn_notes_local_message_op_get(view) != 144u && fzn_notes_local_message_op_get(view) != 145u && fzn_notes_local_message_op_get(view) != 146u && fzn_notes_local_message_op_get(view) != 147u && fzn_notes_local_message_op_get(view) != 148u && fzn_notes_local_message_op_get(view) != 149u && fzn_notes_local_message_op_get(view) != 150u && fzn_notes_local_message_op_get(view) != 151u && fzn_notes_local_message_op_get(view) != 152u && fzn_notes_local_message_op_get(view) != 153u && fzn_notes_local_message_op_get(view) != 154u && fzn_notes_local_message_op_get(view) != 155u && fzn_notes_local_message_op_get(view) != 156u && fzn_notes_local_message_op_get(view) != 157u && fzn_notes_local_message_op_get(view) != 158u && fzn_notes_local_message_op_get(view) != 159u && fzn_notes_local_message_op_get(view) != 160u && fzn_notes_local_message_op_get(view) != 161u && fzn_notes_local_message_op_get(view) != 170u && fzn_notes_local_message_op_get(view) != 171u && fzn_notes_local_message_op_get(view) != 172u && fzn_notes_local_message_op_get(view) != 173u && fzn_notes_local_message_op_get(view) != 174u && fzn_notes_local_message_op_get(view) != 175u && fzn_notes_local_message_op_get(view) != 176u && fzn_notes_local_message_op_get(view) != 177u && fzn_notes_local_message_op_get(view) != 178u && fzn_notes_local_message_op_get(view) != 179u) {
 		*which = FZN_NOTES_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -2651,6 +2698,25 @@ situ_err_t fzn_notes_local_message_check(situ_view_t view, uint32_t *which)
 			return got;
 		}
 	}
+	/* message.body.note_at: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_notes_local_message_op_get(view) != 179u) ? fzn_notes_local_message_body_note_at_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_notes_local_note_at_ask_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_NOTES_LOCAL_MESSAGE_BODY_NOTE_AT_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
 	return SITU_OK;
 }
 
@@ -2669,6 +2735,8 @@ static situ_err_t fzn_notes_local_note_fields_check_fast(situ_view_t view, uint3
 	uint32_t o_ref_len = 0u;
 	uint32_t o_ref = 0u;
 	uint32_t o_version = 0u;
+	uint32_t o_row = 0u;
+	uint32_t o_versions = 0u;
 	uint32_t term;
 
 	*span = 0u;
@@ -2715,6 +2783,16 @@ static situ_err_t fzn_notes_local_note_fields_check_fast(situ_view_t view, uint3
 		return SITU_ERR_BOUNDS;
 	}
 	at = at + 16u;
+	o_row = at;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_versions = at;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
 	*span = at;
 	if (narrow) {
 		(void)situ_view_sub(view, 0u, at, &view);
@@ -2802,6 +2880,20 @@ static situ_err_t fzn_notes_local_note_fields_check_fast(situ_view_t view, uint3
 	 * answers safely; this is where the message is called malformed. */
 	if (!situ_in_bounds(view, o_version, 16u)) {
 		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_VERSION_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.row: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_row, 2u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_ROW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* note_fields.versions: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_versions, 2u)) {
+		*which = FZN_NOTES_LOCAL_NOTE_FIELDS_VERSIONS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	return SITU_OK;

@@ -55,6 +55,7 @@ enum op : u8 {
 	mail_row = 176, // an answer: one mail
 	people   = 177, // the address book by name, as `list people`, whole (sec 2007)
 	person_row = 178, // an answer: one entry
+	note_at  = 179, // one version of a note, whole, as `get note ID row N` (sec 2023)
 	default  = error,
 }
 
@@ -75,6 +76,15 @@ struct note_ask {
 	u8   id[32];
 }
 
+// SHARER and ID as a note_ask's; ROW the version of the note asked, from 1,
+// as a change's names it -- `get note ID row N` from 0 (sec 2023). Answered
+// as a note_ask is, or with a STATUS where the note has no such version.
+struct note_at_ask {
+	u8   sharer[32];
+	u8   id[32];
+	u16  row [min = 1];
+}
+
 // THE NOTE, as `get note ID` says it, its meta and an attachment's
 // reference, in one row. CONTENT_TYPE, FLAGS, CREATED_MS and EDITED_MS its
 // own; PARENT the folder it is in. PENDING 1 when its text has not arrived
@@ -84,7 +94,9 @@ struct note_ask {
 // NUL-separated, both empty while pending. REF an attachment's file
 // reference, empty for any other note. VERSION what names the version read
 // (sec 2011), for an edit to say it saw, as `get note ID version`; zeros
-// where it does not read.
+// where it does not read. ROW which of the note's versions was read, from
+// 0, and VERSIONS how many there are, wherever they stand, as a listing's
+// row says them: 0 and 1 for a note of one (sec 2023).
 struct note_fields {
 	u16  content_type;
 	u8   flags;
@@ -103,6 +115,8 @@ struct note_fields {
 	u8   ref_len [max = 128];
 	u8   ref[ref_len];
 	u8   version[16];
+	u16  row;
+	u16  versions;
 }
 
 // A NOTE MADE under PARENT, zero for the top: CONTENT_TYPE the note's
@@ -126,7 +140,9 @@ struct added {
 // ONE FIELD of note ID: 1 its title, VALUE raw; 2 its labels, VALUE
 // NUL-separated, empty for none; 3 its colour, VALUE four bytes RRGGBBAA;
 // 4 its folder, VALUE the parent's 32-byte id, zero for the top; 5..10
-// pin, unpin, trash, untrash, archive, unarchive, VALUE empty. ROW the
+// pin, unpin, trash, untrash, archive, unarchive, VALUE empty; 11 keep,
+// VALUE empty, the version ROW names made the note, the others going to
+// its history, as `set note ID row N keep` (sec 2023). ROW the
 // version of a note with more than one it is of, from 1, 0 for none named,
 // as `set note ID row N` (from 0) names it; a trash or untrash of such a
 // note names one or is refused (sec 2011). SEEN the version the person saw,
@@ -143,6 +159,7 @@ enum field : u8 {
 	untrash   = 8,
 	archive   = 9,
 	unarchive = 10,
+	keep      = 11,
 	default   = error,
 }
 
@@ -552,6 +569,7 @@ struct message {
 		case op.mail_row: mail_row mail_row;
 		case op.people:   people_ask people;
 		case op.person_row: person_row person_row;
+		case op.note_at:  note_at_ask note_at;
 		default: error;
 	}
 }

@@ -49,6 +49,8 @@ typedef struct {
 	const uint8_t *ref;	/* into your backing */
 	uint32_t ref_span;
 	uint8_t version[16u];
+	uint16_t row;
+	uint16_t versions;
 } fzn_notes_local_note_fields_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -135,6 +137,8 @@ static inline situ_err_t fzn_notes_local_note_fields_edit_decode(const situ_msg_
 			out->version[i] = (uint8_t)(from == NULL ? 0u : from[i]);
 		}
 	}
+	out->row = (uint16_t)fzn_notes_local_note_fields_row_get(view);
+	out->versions = (uint16_t)fzn_notes_local_note_fields_versions_get(view);
 	(void)at;
 	return SITU_OK;
 }

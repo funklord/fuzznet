@@ -114,6 +114,7 @@ fzn_notes_err_t fzn_notes_store_init(fzn_notes_store_t *store, const fzn_persist
 	store->purging = NULL;
 	store->purging_ctx = NULL;
 	store->history = 0;
+	store->filed = NULL;
 	return FZN_NOTES_OK;
 }
 
@@ -487,6 +488,11 @@ fzn_notes_err_t fzn_notes_put(const fzn_notes_store_t *store, const uint8_t *rec
 		*wrote = 1;
 	if (store->history)
 		history_over(store, policy, rec, record, record_len);
+	/* A VERSION FILED IS TOLD, sec 2023: a version not trashed of a note
+	 * being emptied, changed on another device or restored there, withdraws
+	 * the purge (`fzn_notes_purge_filed`), and the note is listed again. */
+	if (store->filed)
+		store->filed(store, rec);
 	return FZN_NOTES_OK;
 }
 

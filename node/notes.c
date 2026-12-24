@@ -184,6 +184,8 @@ fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_o
 	notes->store.purged_ctx = notes;
 	notes->store.purging = told_purging;
 	notes->store.purging_ctx = notes;
+	/* A CHANGE MADE APART WITHDRAWS A PURGE IT OUTLIVED, sec 2023. */
+	notes->store.filed = fzn_notes_purge_filed;
 	/* THIS NODE'S OWN NOTES KEEP THEIR HISTORY, sec 581; a sharer's tree
 	 * is opened with none. */
 	notes->store.history = 1;
@@ -4832,8 +4834,9 @@ static size_t version_words(uint16_t row, const uint8_t seen[FZN_NOTE_BASE_LEN],
 
 static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx)
 {
+	/* 11, KEEP, sec 2023: the version the row names made the note. */
 	static const char *const FIELD[] = { "", "title", "labels", "colour", "parent", "pin", "unpin",
-		                             "trash", "untrash", "archive", "unarchive" };
+		                             "trash", "untrash", "archive", "unarchive", "keep" };
 	static uint8_t arg[2u * FZN_TREE_ID_LEN + 32u + 3u * FZN_NOTE_LABELS_MAX + 8000u];
 	static char reply[FZN_REPLY_MAX];
 	static uint8_t row[64], out[72];
@@ -5467,21 +5470,32 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	}
 	/* ONE NOTE WHOLE, sec 1201: `get note ID`'s fields, its meta and an
 	 * attachment's reference in one row, then its text in pieces, then ok
-	 * -- what a notebook with a note open asked three or four times. */
-	if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_NOTE) {
+	 * -- what a notebook with a note open asked three or four times. ONE
+	 * VERSION OF IT, sec 2023, `get note ID row N`'s, by note_at. */
+	if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_NOTE
+	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_NOTE_AT) {
 		uint8_t id[FZN_TREE_ID_LEN];
 		const fzn_tree_node_t *node;
 		fzn_note_t note;
 		fzn_note_meta_t meta;
-		size_t idx = 0, at;
+		size_t idx = 0, at, which = 0, versions;
 		int pending, reachable = 0, contested = 0;
 		uint32_t row_len = 0, out_len = 0;
 		uint8_t version[FZN_NOTE_BASE_LEN];
+		size_t asked_row = 0;
 
-		if (fzn_notes_local_message_body_note_view(v, &b) != SITU_OK)
-			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a notes request");
-		memcpy(sharer, fzn_notes_local_note_ask_sharer_ptr(b), FZN_PUBKEY_LEN);
-		memcpy(id, fzn_notes_local_note_ask_id_ptr(b), FZN_TREE_ID_LEN);
+		if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_NOTE_AT) {
+			if (fzn_notes_local_message_body_note_at_view(v, &b) != SITU_OK)
+				return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a notes request");
+			memcpy(sharer, fzn_notes_local_note_at_ask_sharer_ptr(b), FZN_PUBKEY_LEN);
+			memcpy(id, fzn_notes_local_note_at_ask_id_ptr(b), FZN_TREE_ID_LEN);
+			asked_row = fzn_notes_local_note_at_ask_row_get(b);
+		} else {
+			if (fzn_notes_local_message_body_note_view(v, &b) != SITU_OK)
+				return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a notes request");
+			memcpy(sharer, fzn_notes_local_note_ask_sharer_ptr(b), FZN_PUBKEY_LEN);
+			memcpy(id, fzn_notes_local_note_ask_id_ptr(b), FZN_TREE_ID_LEN);
+		}
 		store = &n->store;
 		if (memcmp(sharer, zero, FZN_PUBKEY_LEN) != 0) {
 			if (!open_shared(n, sharer, &shared_store))
@@ -5493,9 +5507,20 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 		err = fzn_notes_view_load(store, view);
 		if (err != FZN_NOTES_OK)
 			return binary_status(put, put_ctx, status_of(err), fzn_notes_err_str(err));
+		/* THE VERSION ASKED for this request alone, as `row N` is. */
+		chosen_row = asked_row;
 		node = find(n, id, &idx);
+		chosen_row = 0;
+		if (!node && asked_row && versions_of(id, 0u, &which)) {
+			static char why[96];
+
+			snprintf(why, sizeof(why), "this note has %zu versions, from 0: there is no version %zu",
+			         versions_of(id, 0u, &which), asked_row - 1u);
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, why);
+		}
 		if (!node)
 			return binary_status(put, put_ctx, FZN_STATUS_ERROR, fzn_notes_err_str(FZN_NOTES_ERR_ABSENT));
+		versions = versions_of(id, idx, &which);
 		err = read_note(n, store, node, &meta, &note);
 		if (err != FZN_NOTES_OK && err != FZN_NOTES_ERR_PENDING)
 			return binary_status(put, put_ctx, status_of(err), fzn_notes_err_str(err));
@@ -5520,7 +5545,8 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 			               (uint8_t)(reachable ? 1 : 0), (uint8_t)(contested ? 1 : 0), meta.colour, note.title,
 			               (uint32_t)note.title_len, note.labels, (uint32_t)note.labels_len,
 			               is_ref ? note.text : NULL, is_ref ? (uint32_t)FZN_NOTE_BLOB_REF_LEN : 0u, version,
-			               &row_len)
+			               (uint16_t)(which > 0xffffu ? 0xffffu : which),
+			               (uint16_t)(versions > 0xffffu ? 0xffffu : versions), &row_len)
 			               != SITU_OK
 			    || fzn_notes_local_message_build_note_fields(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row,
 			                                                 row_len, &out_len)

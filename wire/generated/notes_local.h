@@ -67,6 +67,7 @@ typedef enum fzn_notes_local_op {
 	FZN_NOTES_LOCAL_OP_MAIL_ROW = 176,
 	FZN_NOTES_LOCAL_OP_PEOPLE = 177,
 	FZN_NOTES_LOCAL_OP_PERSON_ROW = 178,
+	FZN_NOTES_LOCAL_OP_NOTE_AT = 179,
 } fzn_notes_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -117,6 +118,7 @@ static inline int fzn_notes_local_op_is_known(fzn_notes_local_op_t value)
 	case FZN_NOTES_LOCAL_OP_MAIL_ROW:
 	case FZN_NOTES_LOCAL_OP_PEOPLE:
 	case FZN_NOTES_LOCAL_OP_PERSON_ROW:
+	case FZN_NOTES_LOCAL_OP_NOTE_AT:
 		return 1;
 	default:
 		return 0;
@@ -136,6 +138,7 @@ typedef enum fzn_notes_local_field {
 	FZN_NOTES_LOCAL_FIELD_UNTRASH = 8,
 	FZN_NOTES_LOCAL_FIELD_ARCHIVE = 9,
 	FZN_NOTES_LOCAL_FIELD_UNARCHIVE = 10,
+	FZN_NOTES_LOCAL_FIELD_KEEP = 11,
 } fzn_notes_local_field_t;
 
 /** Whether a value names a member of field (section 8.7).
@@ -153,6 +156,7 @@ static inline int fzn_notes_local_field_is_known(fzn_notes_local_field_t value)
 	case FZN_NOTES_LOCAL_FIELD_UNTRASH:
 	case FZN_NOTES_LOCAL_FIELD_ARCHIVE:
 	case FZN_NOTES_LOCAL_FIELD_UNARCHIVE:
+	case FZN_NOTES_LOCAL_FIELD_KEEP:
 		return 1;
 	default:
 		return 0;
@@ -328,10 +332,89 @@ situ_err_t fzn_notes_local_note_ask_validate(situ_view_t view);
  */
 situ_err_t fzn_notes_local_note_ask_check(situ_view_t view, uint32_t *which);
 
+/* ---- struct note_at_ask ---- */
+
+#define FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_FIXED 66u
+#define FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_MIN   66u
+#define FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_MAX   66u
+
+/* INVALIDATION: nothing invalidates a note_at_ask view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_notes_local_note_at_ask_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_FIXED, out);
+}
+
+/** note_at_ask.sharer : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_NOTES_LOCAL_NOTE_AT_ASK_SHARER_COUNT 32u
+static inline uint8_t *fzn_notes_local_note_at_ask_sharer_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** note_at_ask.id : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_NOTES_LOCAL_NOTE_AT_ASK_ID_COUNT 32u
+static inline uint8_t *fzn_notes_local_note_at_ask_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 32u;
+}
+
+#define FZN_NOTES_LOCAL_NOTE_AT_ASK_ROW_VALUE_MIN 1u
+
+/** note_at_ask.row : u16  at AbsoluteStatic(0x40)
+ * size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_notes_local_note_at_ask_row_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 64u));
+}
+static inline void fzn_notes_local_note_at_ask_row_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 64u, (uint16_t)value);
+}
+
+/** How many bytes a whole `note_at_ask` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_notes_local_note_at_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_FIXED;
+	return have >= FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_notes_local_note_at_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_notes_local_note_at_ask_check(situ_view_t view, uint32_t *which);
+#define FZN_NOTES_LOCAL_NOTE_AT_ASK_ROW_CHECK 0u
+
 /* ---- struct note_fields ---- */
 
-#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MIN   82u
-#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MAX   1489u
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MIN   86u
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_SIZE_MAX   1493u
 
 /* INVALIDATION: a note_fields view, and every view derived from
  * it, is invalidated by writing `labels_len`, `ref_len`, `title_len` -- those decide where the
@@ -696,6 +779,78 @@ static inline uint8_t *fzn_notes_local_note_fields_version_ptr(situ_view_t view)
 		? situ_base(view) + fzn_notes_local_note_fields_version_offset(view)
 		: NULL;
 }
+
+/** note_fields.row : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_note_fields_row_offset(situ_view_t view)
+{
+	uint32_t offset = 63u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[62u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_labels_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (16u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_notes_local_note_fields_row_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_note_fields_row_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_notes_local_note_fields_row_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_notes_local_note_fields_row_set(situ_view_t view, uint16_t value)
+{
+	if (situ_in_bounds(view, fzn_notes_local_note_fields_row_offset(view), 2u)) {
+		situ_put_be16((situ_base(view) + fzn_notes_local_note_fields_row_offset(view)) + 0u, (uint16_t)value);
+	}
+}
+
+/** note_fields.versions : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_notes_local_note_fields_versions_offset(situ_view_t view)
+{
+	uint32_t offset = 63u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[62u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_labels_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (18u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_notes_local_note_fields_versions_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_notes_local_note_fields_versions_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_notes_local_note_fields_versions_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_notes_local_note_fields_versions_set(situ_view_t view, uint16_t value)
+{
+	if (situ_in_bounds(view, fzn_notes_local_note_fields_versions_offset(view), 2u)) {
+		situ_put_be16((situ_base(view) + fzn_notes_local_note_fields_versions_offset(view)) + 0u, (uint16_t)value);
+	}
+}
 /** Where the fields `note_fields`'s lengths read are, in one pass.
  */
 static inline uint32_t fzn_notes_local_note_fields_walked(situ_view_t view, uint32_t index)
@@ -723,13 +878,13 @@ static inline uint32_t fzn_notes_local_note_fields_walked(situ_view_t view, uint
  */
 static inline uint32_t fzn_notes_local_note_fields_extent(situ_view_t view)
 {
-	uint8_t padded[82];
+	uint8_t padded[86];
 
-	if (!situ_in_bounds(view, 0u, 82u)) {
-		view = situ_view_padded(view, padded, 82u);
+	if (!situ_in_bounds(view, 0u, 86u)) {
+		view = situ_view_padded(view, padded, 86u);
 	}
 
-	uint32_t extent = 82u;
+	uint32_t extent = 86u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[62u]))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_labels_len_get(view)))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_notes_local_note_fields_ref_len_get(view)))));
@@ -747,7 +902,7 @@ static inline uint32_t fzn_notes_local_note_fields_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_notes_local_note_fields_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 82u;
+	uint32_t at = 86u;
 	uint32_t pos = 63u;
 	situ_view_t view;
 
@@ -852,6 +1007,8 @@ situ_err_t fzn_notes_local_note_fields_check(situ_view_t view, uint32_t *which);
 #define FZN_NOTES_LOCAL_NOTE_FIELDS_REF_LEN_CHECK 6u
 #define FZN_NOTES_LOCAL_NOTE_FIELDS_REF_CHECK 7u
 #define FZN_NOTES_LOCAL_NOTE_FIELDS_VERSION_CHECK 8u
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_ROW_CHECK 9u
+#define FZN_NOTES_LOCAL_NOTE_FIELDS_VERSIONS_CHECK 10u
 
 /* ---- struct add ---- */
 
@@ -6938,7 +7095,7 @@ static inline fzn_notes_local_op_t fzn_notes_local_message_op_get(situ_view_t vi
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 8098) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `notes`, `note_row`, `stamp`, `stamp_row`, `shares`, `share_row`, `note`, `note_fields`, `note_text`, `add`, `added`, `change`, `item`, `text`, `share`, `trash_empty`, `trash_emptied`, `attach`, `occurrence`, `agenda`, `agenda_row`, `tasks`, `task_row`, `meta`, `meta_row`, `write_out`, `written`, `parts`, `part_row`, `versions`, `version_row`, `import`, `import_done`, `import_refused`, `whole`, `sharers`, `sharer_row`, `item_words`, `mail`, `mail_head`, `mail_row`, `people`, `person_row` is
+/** `body` is a variant: exactly one of `notes`, `note_row`, `stamp`, `stamp_row`, `shares`, `share_row`, `note`, `note_fields`, `note_text`, `add`, `added`, `change`, `item`, `text`, `share`, `trash_empty`, `trash_emptied`, `attach`, `occurrence`, `agenda`, `agenda_row`, `tasks`, `task_row`, `meta`, `meta_row`, `write_out`, `written`, `parts`, `part_row`, `versions`, `version_row`, `import`, `import_done`, `import_refused`, `whole`, `sharers`, `sharer_row`, `item_words`, `mail`, `mail_head`, `mail_row`, `people`, `person_row`, `note_at` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -7129,7 +7286,7 @@ static inline situ_err_t fzn_notes_local_message_body_note_fields_view(situ_view
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_notes_local_note_fields_extent(whole);
-	if (size < 82u) {
+	if (size < 86u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -8175,6 +8332,23 @@ static inline situ_err_t fzn_notes_local_message_body_person_row_view(situ_view_
 
 #define FZN_NOTES_LOCAL_MESSAGE_BODY_PERSON_ROW_PHONE_LEN_VALUE_MAX 127u
 
+/** message.body.note_at, present when the discriminant selects `op.note_at`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_notes_local_message_body_note_at_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_notes_local_message_op_get(view) != 179u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_NOTES_LOCAL_NOTE_AT_ASK_SIZE_FIXED, out);
+}
+
+#define FZN_NOTES_LOCAL_MESSAGE_BODY_NOTE_AT_ROW_VALUE_MIN 1u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -8513,6 +8687,13 @@ static inline situ_err_t fzn_notes_local_message_required(const uint8_t *data, u
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_notes_local_message_op_get(view) == 179u) {
+			e = fzn_notes_local_note_at_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -8593,6 +8774,7 @@ situ_err_t fzn_notes_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_NOTES_LOCAL_MESSAGE_BODY_MAIL_ROW_CHECK 43u
 #define FZN_NOTES_LOCAL_MESSAGE_BODY_PEOPLE_CHECK 44u
 #define FZN_NOTES_LOCAL_MESSAGE_BODY_PERSON_ROW_CHECK 45u
+#define FZN_NOTES_LOCAL_MESSAGE_BODY_NOTE_AT_CHECK 46u
 
 #ifdef __cplusplus
 }

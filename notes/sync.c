@@ -116,7 +116,7 @@ static size_t offered(const fzn_notes_store_t *store, const fzn_notes_sync_scope
 
 		if (fzn_notes_get_key(store, keys[i], record, sizeof(record), &len) != FZN_NOTES_OK
 		    || fzn_record_open(record, len, &rec) != FZN_RECORD_OK
-		    || fzn_notes_purge_pending(store, fzn_record_subject(rec))
+		    || (fzn_notes_purge_pending(store, fzn_record_subject(rec)) && !fzn_notes_record_trashed(rec))
 		    || !fzn_notes_sync_scope_admits(scope, rec))
 			continue;
 		if (n != i)
@@ -222,10 +222,11 @@ static size_t answer_records(const fzn_notes_store_t *store,
 		size_t len = 0;
 
 		/* Absent, damaged and pending purge are all left out: a peer
-		 * asking for them gets the rest. */
+		 * asking for them gets the rest. A pending note's trash is
+		 * given, so the peer sees what it was written over (sec 2023). */
 		if (fzn_notes_get_key(store, key, record, sizeof(record), &len) != FZN_NOTES_OK
 		    || fzn_record_open(record, len, &rec) != FZN_RECORD_OK
-		    || fzn_notes_purge_pending(store, fzn_record_subject(rec))
+		    || (fzn_notes_purge_pending(store, fzn_record_subject(rec)) && !fzn_notes_record_trashed(rec))
 		    || !fzn_notes_sync_scope_admits(scope, rec))
 			continue;
 		if (cap - used < 2u + len)
@@ -352,8 +353,11 @@ static size_t answer_purge(const fzn_notes_store_t *store, fzn_notes_policy_t po
 		return 0;
 	id = fzn_sync_wire_fzn_notes_sync_purge_id_ptr(v);
 	/* ERASED ONLY FOR A WRITER THIS NODE ADMITS, and only when it really
-	 * is gone: a store that cannot remove must not say erased. */
-	if (admits(policy, sender) && fzn_notes_erase_note(store, id, NULL) == FZN_NOTES_OK)
+	 * is gone: a store that cannot remove must not say erased. NOT A
+	 * CHANGE THE EMPTYING NEVER SAW, sec 2023: that is sent to the asker,
+	 * which withdraws the purge on filing it. */
+	if (admits(policy, sender) && !fzn_notes_purge_outlived(store, id)
+	    && fzn_notes_erase_note(store, id, NULL) == FZN_NOTES_OK)
 		answer = FZN_NOTES_SYNC_ERASED;
 	return purge_build(reply, id, answer);
 }
@@ -871,8 +875,10 @@ static fzn_notes_sync_err_t fetch_take(const fzn_notes_store_t *store, fzn_notes
 		}
 		for (j = 0; j < count && !asked; j++)
 			asked = memcmp(keys[j], key, FZN_PUBKEY_LEN) == 0;
-		/* AND NOTHING THIS NODE IS PURGING: it asked for it to go. */
-		if (!asked || fzn_notes_purge_pending(store, fzn_record_subject(rec))) {
+		/* AND NOTHING THIS NODE IS PURGING: it asked for it to go -- but
+		 * a version not trashed may be a change the emptying never saw,
+		 * which the store takes and withdraws the purge for, sec 2023. */
+		if (!asked || (fzn_notes_purge_pending(store, fzn_record_subject(rec)) && fzn_notes_record_trashed(rec))) {
 			tally->refused++;
 			continue;
 		}
@@ -1150,7 +1156,8 @@ static fzn_notes_sync_err_t purges_next_ack(fzn_notes_purging_t *g, uint8_t *req
 	for (; g->at < g->n_listed; g->at++) {
 		const uint8_t *id = g->listed[g->at];
 
-		if (!admits(g->policy, g->host)
+		/* NOT A CHANGE THE EMPTYING NEVER SAW, sec 2023, as for a PURGE. */
+		if (!admits(g->policy, g->host) || fzn_notes_purge_outlived(g->store, id)
 		    || fzn_notes_erase_note(g->store, id, NULL) != FZN_NOTES_OK) {
 			g->tally.declined++;
 			continue;

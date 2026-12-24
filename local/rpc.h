@@ -964,12 +964,22 @@ int fzn_rpc_notes_list(fzn_rpc_t *c, const uint8_t parent[32], const uint8_t fro
                         int from_group, fzn_rpc_notes_list_resp_t *out);
 int fzn_rpc_notes_show(fzn_rpc_t *c, const uint8_t id[32], const uint8_t from[32],
                         int from_group, fzn_rpc_notes_show_resp_t *out);
+/* `fzn_rpc_notes_show` of one version, `row` from 0, -1 the node's choice
+ * (fuzznet sec 2023). Only this user's own notes have a row to name. */
+int fzn_rpc_notes_show_at(fzn_rpc_t *c, const uint8_t id[32], const uint8_t from[32], int from_group, int row,
+                          fzn_rpc_notes_show_resp_t *out);
 /* ONE NOTE WHOLE IN BINARY, sec 1201: `id` in this user's notes for a NULL
  * or zero `sharer`, else in the tree that key shared. A node that reads no
  * binary answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE, and the caller asks the
  * verbs -- `get note ID` and its fields -- as before. `out->text` is kept
  * across calls; release it with fzn_rpc_note_open_release. */
 int fzn_rpc_note_open(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], fzn_rpc_note_open_t *out);
+/* ONE VERSION OF A NOTE, fuzznet sec 2023: `row` from 0 as a listing's row
+ * names it, -1 for the one the node chooses, as fzn_rpc_note_open. A node
+ * that names no versions in binary answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+ * for a row. */
+int fzn_rpc_note_open_at(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int row,
+                         fzn_rpc_note_open_t *out);
 
 /* THE NOTEBOOK'S WRITES, sec 1218: in binary on a host's socket, the verb
  * where the node reads none -- `add note|list|folder`, `set note ID FIELD`,
@@ -993,7 +1003,10 @@ enum {
 	FZN_RPC_NOTE_SET_TRASH = 7,
 	FZN_RPC_NOTE_SET_UNTRASH = 8,
 	FZN_RPC_NOTE_SET_ARCHIVE = 9,
-	FZN_RPC_NOTE_SET_UNARCHIVE = 10
+	FZN_RPC_NOTE_SET_UNARCHIVE = 10,
+	/* ONE VERSION KEPT, fuzznet sec 2023: the one the row names made the
+	 * note, the others going to its history; takes no value, and a row. */
+	FZN_RPC_NOTE_SET_KEEP = 11
 };
 enum { FZN_RPC_NOTE_ITEM_ADD = 1, FZN_RPC_NOTE_ITEM_TICK = 2, FZN_RPC_NOTE_ITEM_UNTICK = 3, FZN_RPC_NOTE_ITEM_REMOVE = 4 };
 int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const char *title, size_t title_len,

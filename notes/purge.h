@@ -34,7 +34,12 @@
  *   - A sibling briefly behind could be sent the purge, erase, answer, and be
  *     sent the note's record again in the same tick, re-admitting it. That is
  *     carriage's to close, and fuzzypickles closed it there: the pusher skips
- *     a note `fzn_notes_purge_pending` names. Phase 4 must keep that rule.
+ *     a note `fzn_notes_purge_pending` names. The purge mark (sec 518) closes
+ *     it since, a host refusing every record of a note it erased, and the
+ *     pusher now gives a pending note's TRASHED versions (sec 2023): a
+ *     sibling asked to erase must hold the trash to see that its own version
+ *     was written over, and not mistake it for a change the emptying never
+ *     saw. What is not trashed is still kept back.
  *
  * THE ORDER OF THE LAST STEP: every claim on the note is erased, then the
  * queue entry is dropped. The entry is what remembers the note is still to
@@ -105,6 +110,34 @@ fzn_notes_err_t fzn_notes_purge_get(const fzn_notes_store_t *store,
  * is shown, and out of what is pushed to siblings (see the header). */
 int fzn_notes_purge_pending(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN]);
 
+/*
+ * A CHANGE THE EMPTYING NEVER SAW, sec 2023: whether a version of note `id`
+ * held here is not trashed and is written over by no other version -- one
+ * made on another device while this one emptied its trash, or one that
+ * restored it there. Such a note is not erased: a host asked to purge it
+ * answers "not erased", and the host purging it withdraws the purge. A note
+ * trashed everywhere it is held, its other versions written over, is not.
+ * Walks every claim held, as the erase does, so it is asked where a purge
+ * is at stake and not in a listing.
+ */
+int fzn_notes_purge_outlived(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN]);
+
+/* Whether `rec` is a version of a note that says it is trashed -- what a
+ * host emptying its trash still gives its siblings of a note it is purging,
+ * so a sibling asked to erase sees what the trash was written over (sec
+ * 2023). 0 for a record that is not a note's or will not read. */
+int fzn_notes_record_trashed(fzn_record_t rec);
+
+/* The purge queued for `id` withdrawn, nothing erased, where a change it
+ * never saw is held (`fzn_notes_purge_outlived`): 1 when it was. The note is
+ * listed again, each version as it stands. */
+int fzn_notes_purge_withdraw(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN]);
+
+/* THE STORE'S `filed` HOOK for a store that keeps a purge queue: a version
+ * filed that is not trashed withdraws its note's purge where it outlived
+ * it. Set by the node on its own notes, and by a test of the queue. */
+void fzn_notes_purge_filed(const fzn_notes_store_t *store, fzn_record_t rec);
+
 /* `host` answered for `id`, whichever way. A host outside the pinned set is
  * ignored rather than refused: it cannot advance or block consent. `*complete`
  * is 1 once every pinned host has answered. */
@@ -120,7 +153,9 @@ fzn_notes_err_t fzn_notes_purge_answer(const fzn_notes_store_t *store,
 fzn_notes_err_t fzn_notes_erase_note(const fzn_notes_store_t *store,
                                      const uint8_t id[FZN_TREE_ID_LEN], size_t *erased);
 
-/* Consent is complete: erase every claim on `id`, THEN drop the entry. */
+/* Consent is complete: erase every claim on `id`, THEN drop the entry --
+ * unless a change it never saw is held here now, when the entry is dropped
+ * and nothing erased (sec 2023). */
 fzn_notes_err_t fzn_notes_purge_finish(const fzn_notes_store_t *store,
                                        const uint8_t id[FZN_TREE_ID_LEN]);
 
@@ -162,8 +197,9 @@ fzn_notes_err_t fzn_notes_purge_release(const fzn_notes_store_t *store, uint64_t
  * Empty the trash: queue a purge of every note whose claim by `self` is
  * trashed, asking `asking`, and finish at once those nobody need consent to.
  * Only this host's own trashed claims start a purge, as in fuzzypickles: a
- * sibling's trash is the sibling's to empty. `*queued` counts purges started
- * or already pending.
+ * sibling's trash is the sibling's to empty, and a note with a version
+ * another device changed and did not trash is left as it stands (sec
+ * 2023). `*queued` counts purges started or already pending.
  */
 fzn_notes_err_t fzn_notes_purge_trash(const fzn_notes_store_t *store, fzn_notes_view_t *view,
                                       const uint8_t self[FZN_PUBKEY_LEN],

@@ -8652,12 +8652,17 @@ static void notes_start(struct pull_target *pulls, size_t npulls, uint64_t now)
 		    && !talk_start(&nt->texts.talk, &nt->texts.m, &pulls[t], now, texts_talk_step, nt,
 		                   nt->texts.request, sizeof(nt->texts.request), len))
 			nt->texts.ok = 0;
-		/* THE PURGE CONVERSATION, driven from this side. sec 433. */
+		/* THE PURGE CONVERSATION, driven from this side. sec 433. WITH
+		 * THE HOST THIS TARGET IS, as its texts are (sec 2023): the notes'
+		 * own list of hosts it pulls from is another list, empty in an
+		 * estate joined since, and its row `t` named nobody -- so a
+		 * sibling declined every purge it was asked, as from a writer it
+		 * did not admit, and none between a person's devices finished. */
 		len = 0;
 		done = 0;
 		nt->purges.err = fzn_notes_sync_purges_begin(
 		        &nt->purges.state, &node_notes.store, node_notes.author.policy,
-		        node_notes.pulls[t].key, nt->purges.request, sizeof(nt->purges.request), &len,
+		        pulls[t].pairing.node, nt->purges.request, sizeof(nt->purges.request), &len,
 		        &done);
 		if (nt->purges.err == FZN_NOTES_SYNC_OK && !done
 		    && !talk_start(&nt->purges.talk, &nt->purges.m, &pulls[t], now, purges_talk_step,
