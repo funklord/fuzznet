@@ -41,6 +41,22 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 
 	if (!out || !fzn_live_is_word(bytes, len) || len > UINT32_MAX)
 		return 0;
+	/* A RING OF NO GROUP, the short form, sec 2021: every ring a host from
+	 * before sec 1984 says, and every ring of no group said since. The long
+	 * form is the short with HAS_GROUP and GROUP after it, so the short is
+	 * read as the long with both zero -- by the schema's reader, over a copy
+	 * the group's 33 zero bytes long -- and WHOM pointed back into BYTES.
+	 * By its length, the old ring carrying no version to tell it by. */
+	if (len == FZN_LIVE_RING_SHORT_LEN && bytes[1] == (uint8_t)FZN_LIVE_RING) {
+		uint8_t whole[FZN_LIVE_RING_LEN];
+
+		memset(whole, 0, sizeof(whole));
+		memcpy(whole, bytes, len);
+		if (!fzn_live_read(whole, sizeof(whole), out) || out->group)
+			return 0;
+		out->whom = bytes + (out->whom - whole);
+		return 1;
+	}
 	situ_msg_init(&msg, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
 	if (fzn_call_message_view(&msg, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_call_message_validate(v) != SITU_OK)
@@ -202,6 +218,12 @@ size_t fzn_live_write(const fzn_live_word_t *w, uint8_t *out, size_t cap)
 	memcpy(fzn_call_message_call_ptr(v), w->call, FZN_LIVE_CALL_LEN);
 	if (fzn_call_message_validate(v) != SITU_OK)
 		return 0;
+	/* A RING OF NO GROUP SAID SHORT, sec 2021: built and checked whole, then
+	 * cut before HAS_GROUP, the form a host from before sec 1984 reads -- it
+	 * holds a ring's length strictly, and refused every long one unrung. A
+	 * group's ring stays long, which such a host refuses still. */
+	if (w->kind == FZN_LIVE_RING && !w->group)
+		return FZN_LIVE_RING_SHORT_LEN;
 	return at + body;
 }
 

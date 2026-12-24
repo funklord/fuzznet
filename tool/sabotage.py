@@ -34587,6 +34587,41 @@ SABOTAGES = [
 		'\treturn 0;\n',
 		'live_node_cli f only: library-list --kind audio lists no audio/ogg file -- sec 2016',
 	),
+	(
+		"live-ring-written-long",
+		"node/live.c",
+		"\tif (w->kind == FZN_LIVE_RING && !w->group)\n\t\treturn FZN_LIVE_RING_SHORT_LEN;\n",
+		"",
+		"every ring is said long, which a host from before sec 1984 refuses: it never rings, and keeps no missed call; live_test, and make livecheck-versions n -- sec 2021",
+	),
+	(
+		"live-ring-short-unread",
+		"node/live.c",
+		"\tif (len == FZN_LIVE_RING_SHORT_LEN && bytes[1] == (uint8_t)FZN_LIVE_RING) {\n",
+		"\tif (0 && len == FZN_LIVE_RING_SHORT_LEN && bytes[1] == (uint8_t)FZN_LIVE_RING) {\n",
+		"a ring from a host from before sec 1984 is refused for its length: the call never rings here, and its caller reads it did not connect; live_test, and make livecheck-versions o -- sec 2021",
+	),
+	(
+		"live-ring-short-whom-in-copy",
+		"node/live.c",
+		"\t\tout->whom = bytes + (out->whom - whole);\n",
+		"",
+		"a short ring's whom points into the reader's own stack copy, gone when it returns; live_test -- sec 2021",
+	),
+	(
+		"rpc-call-row-old-unread",
+		"local/rpc.c",
+		"\t    && (len == no_group || len == no_reached)) {\n",
+		"\t    && 0 && (len == no_group || len == no_reached)) {\n",
+		"a client reads an older node's calls as unreadable: no ring says it rings, call-list and call-watch fail; rpc_test, and make livecheck-versions n -- sec 2021",
+	),
+	(
+		"rpc-call-row-old-unreached",
+		"local/rpc.c",
+		"\t\twhole[sizeof whole - 1u] = 1u;\n",
+		"",
+		"an older node's call is read as not reached yet, the bar saying so of a call that rings; rpc_test -- sec 2021",
+	),
 ]
 
 

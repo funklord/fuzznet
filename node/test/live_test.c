@@ -33,7 +33,9 @@ static void test_words(void)
 	w.kinds = FZN_LIVE_AUDIO | FZN_LIVE_VIDEO;
 	w.whom = whom;
 	n = fzn_live_write(&w, buf, sizeof(buf));
-	CHECK(n == FZN_LIVE_RING_LEN && fzn_live_is_word(buf, n), "a ring was not written");
+	/* A RING OF NO GROUP SAID SHORT, sec 2021: as a host from before sec 1984
+	 * reads every ring, its length held strictly. */
+	CHECK(n == FZN_LIVE_RING_SHORT_LEN && fzn_live_is_word(buf, n), "a ring of no group was not written short");
 	CHECK(fzn_live_read(buf, n, &r) && r.kind == FZN_LIVE_RING && r.kinds == w.kinds
 	              && memcmp(r.whom, whom, sizeof(whom)) == 0
 	              && memcmp(r.call, w.call, sizeof(w.call)) == 0 && !r.group,
@@ -51,7 +53,19 @@ static void test_words(void)
 		      "a group's ring did not read back with its group");
 		with[FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN] = 2u;
 		CHECK(!fzn_live_read(with, FZN_LIVE_RING_LEN, &r), "a ring with a group flag of 2 was read");
+		/* A LONG RING OF NO GROUP, as hosts between sec 1984 and sec 2021
+		 * wrote: read, of no group. */
+		memset(with + FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN, 0, 1u + FZN_LIVE_GROUP_LEN);
+		CHECK(fzn_live_read(with, FZN_LIVE_RING_LEN, &r) && !r.group && memcmp(r.whom, whom, sizeof(whom)) == 0,
+		      "a long ring of no group was not read");
 	}
+	/* THE SHORT RING READ IN PLACE, sec 2021: WHOM points into the bytes read,
+	 * not a copy gone when the reader returns. */
+	CHECK(fzn_live_read(buf, n, &r) && r.whom == buf + FZN_LIVE_HEAD_LEN + 1u,
+	      "a short ring's whom did not point into its own bytes");
+	buf[FZN_LIVE_HEAD_LEN] = 0u;
+	CHECK(!fzn_live_read(buf, n, &r), "a short ring of no media was read");
+	buf[FZN_LIVE_HEAD_LEN] = w.kinds;
 	CHECK(!fzn_live_read(buf, n - 1u, &r), "a ring cut short was read");
 	buf[FZN_LIVE_HEAD_LEN] = 4u;
 	CHECK(!fzn_live_read(buf, n, &r), "a ring of an unknown kind of media was read");

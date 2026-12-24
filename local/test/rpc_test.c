@@ -4801,6 +4801,30 @@ static void test_calls_in_binary(void)
 	              && out[0].user[0] == 0x5a && out[0].has_group && out[0].group[0] == 0x6b && !out[0].reached
 	              && list.asked[0][0] == 0x12 && list.asked[0][1] == 0x82,
 	      "the calls were not read in binary, by id, state, kinds, user, group and whether reached, one past the room left out");
+	/* A ROW FROM AN OLDER NODE, sec 2021: before the group (35 bytes) and
+	 * before `reached` (68), each read with what it lacks filled in -- no
+	 * group, reached -- not refused with every row beside it. */
+	{
+		static struct bscript older[2];
+		static const uint32_t cut[2] = { 1u + 1u + 32u, 1u };
+		size_t k;
+
+		for (k = 0; k < 2u; k++) {
+			if (fzn_call_call_row_build(row, sizeof(row), 1u, 1u, 1u, user, k ? 1u : 0u, group, 0u, &row_len)
+			            == SITU_OK
+			    && fzn_call_message_build_call_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n)
+			               == SITU_OK)
+				framed(&older[k], 0, m, n - cut[k]);
+			status_onto(&older[k], 0, FZN_STATUS_OK, NULL);
+			bon(&c, &older[k]);
+			count = 0;
+			CHECK(fzn_rpc_calls(&c, out, 1u, &count) == FZN_RPC_OK && count == 1u
+			              && out[0].state == FZN_RPC_RINGING_IN && out[0].kinds == 1u && out[0].has_user
+			              && out[0].user[0] == 0x5a && out[0].has_group == (k ? 1u : 0u) && out[0].reached,
+			      k ? "a call row from before `reached` was not read, reached"
+			        : "a call row from before the group was not read, of no group and reached");
+		}
+	}
 
 	if (fzn_call_ended_row_build(row, sizeof(row), (const uint8_t *)"busy", 4u, &row_len) == SITU_OK
 	    && fzn_call_message_build_ended_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)

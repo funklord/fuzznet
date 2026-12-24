@@ -99140,3 +99140,49 @@ following); `clock_notice_test` (no place with no page, the host's words for eac
 sabotage entries (`mail-view-*`, `rpc-mail-page-*`, `location-*`, `clock-notice-*`,
 `contacts-approve-*`, `cli-library-*`), each caught by hand; three retargeted at the code
 that replaced their lines.
+## 2021. A call between a host from before a ring named its group and one from after, 2026-12-24 {#ring-both-lengths}
+
+Status:  settled 2026-12-24
+Decides: ring-both-lengths
+
+fuzzypickles, walking their 0.10-014 (a node from before sec 1984) against a node at
+b2a90b8b: a call between the two versions never rang, either way. The callee had no missed
+call; a new caller read "it did not connect", an old one left no trace. People update one
+phone at a time, so for a while every pair of hosts can be one of each. Sec 1984 made the ring
+33 bytes longer (HAS_GROUP and GROUP appended), and each side holds a ring's length strictly
+(`fzn_live_read`): the old host refused every long ring, the new every short one.
+
+**A ring of no group is said short now, and both lengths are read.** `fzn_live_write`
+builds the ring whole, has the schema validate it, and cuts it before HAS_GROUP where there
+is no group (`FZN_LIVE_RING_SHORT_LEN`), which is the ring a host from before reads.
+`fzn_live_read` takes a ring of that length as the long one with both zero: it is copied
+into a buffer the group's 33 zero bytes longer, read there by the schema's reader, and WHOM
+pointed back into the bytes read. A long ring of no group, as hosts between sec 1984 and
+this wrote, is still read. **A group's call to an old host stays unrung**: its ring keeps
+the group, which such a host refuses, as before.
+
+**The client reads an older node's call_row.** call_row has grown twice by appending, the
+group (sec 1984, 35 to 68 bytes) and `reached` (sec 1997, 69), and the client's view needs
+the whole row, so `fuzznet call-list` and `call-watch` (and fuzzypickles' call bar, through
+`fzn_rpc_calls`) read an old node's calls as unreadable and said nothing rang. A row of
+either older length is read now as the whole row with no group and reached -- as the
+words' absent sixth field reads. The node goes on writing the whole row: an old client's
+view reads a longer row by its front, and does (below), so writing it short would lose
+`reached` for nothing.
+
+**By length, not version**: situ's `[since]` members (situ sec 19.4) need a version member,
+which neither the old ring nor the old row carries. A tail told by the frame's length would
+be situ's to add; until then the two lengths are read here, beside the schema, through its
+own reader.
+
+**Tests:** `tool/live_call_versions.py`, `make livecheck-versions OLD_BUILD=DIR` -- DIR a
+build of `CALL_OLD_REV`, the commit before sec 1984, the Makefile says how. A runs the old
+host, B the new. o: A rings B twice; B holds each ringing in and the old client's
+`call-list` on B says so; the first A hangs up while it rings, kept missed at B and
+no-answer at A; the second B answers, up at both and kept answered at both. n: the same
+from B to A, the new client's `call-list` reading the old host. At master it fails at o, B
+never holding A's ring. `live_test`: a ring of no group written short and read back, WHOM in
+its own bytes, a long ring of no group read, a short one of no media refused. `rpc_test`: a
+row of each older length read, of no group and reached. Sabotage: five entries,
+`live-ring-written-long`, `live-ring-short-unread`, `live-ring-short-whom-in-copy`,
+`rpc-call-row-old-unread`, `rpc-call-row-old-unreached`.

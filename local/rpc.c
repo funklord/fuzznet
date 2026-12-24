@@ -10622,6 +10622,23 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
 		return;
 	}
+	/* A ROW FROM AN OLDER NODE, fuzznet sec 2021: call_row has grown twice
+	 * by appending -- HAS_GROUP and GROUP (sec 1984), then REACHED (sec 1997)
+	 * -- and a node from before either writes the row it knew. Read as the
+	 * whole row with what it lacks filled in: no group, and reached, as the
+	 * words' absent sixth field reads. By its length, the row carrying no
+	 * version to tell it by. A longer row from a newer node is read by its
+	 * front, as the schema's view already reads one. */
+	uint8_t whole[FZN_CALL_MESSAGE_SIZE_MIN + FZN_CALL_CALL_ROW_SIZE_FIXED];
+	const size_t no_reached = sizeof whole - 1u, no_group = no_reached - 1u - 32u;
+	if (len >= 2 && msg[0] == FZN_CMD_CALL && msg[1] == FZN_CALL_KIND_CALL_ROW
+	    && (len == no_group || len == no_reached)) {
+		memset(whole, 0, sizeof whole);
+		memcpy(whole, msg, len);
+		whole[sizeof whole - 1u] = 1u;
+		msg = whole;
+		len = sizeof whole;
+	}
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	if (a->status_seen || len > UINT32_MAX || fzn_call_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_call_message_validate(v) != SITU_OK) {

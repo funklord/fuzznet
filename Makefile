@@ -2654,7 +2654,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
-.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -9479,6 +9479,21 @@ lean:
 
 livecheck-lean: lean $(FUZZNETD)
 	@timeout 620 python3 tool/live_lean.py $(BUILD_DIR)/lean/fuzznetd $(FUZZNETD)
+
+# A CALL BETWEEN AN OLD HOST AND A NEW, sec 2021: people update one phone at a
+# time, so a host from before a ring named its group (sec 1984) rings this
+# one and is rung by it. OLD_BUILD a directory holding that host's fuzznetd
+# and fuzznet, built from CALL_OLD_REV, the last commit before the group:
+#   git worktree add --detach DIR $(CALL_OLD_REV)
+#   (cd DIR && git submodule update --init monocypher miniz flog quirc &&
+#    fmake --share make -j16 fuzznetd fuzznet)
+#   make livecheck-versions OLD_BUILD=DIR
+CALL_OLD_REV ?= b2b8f66207a6d14037d97bbb34072bf349fb44f0
+livecheck-versions: $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@test -n "$(OLD_BUILD)" && test -x "$(OLD_BUILD)/fuzznetd" && test -x "$(OLD_BUILD)/fuzznet" \
+	 || { echo "livecheck-versions: OLD_BUILD must name a build of $(CALL_OLD_REV) holding fuzznetd and fuzznet; the Makefile says how" >&2; exit 2; }
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_call_versions.py $(FUZZNETD) $(BUILD_DIR)/fuzznet \
+	 $(OLD_BUILD)/fuzznetd $(OLD_BUILD)/fuzznet
 
 # THE EMBEDDED PROFILE, sec 922: nearly everything off, `FZN_NOTES=1` and its like
 # bringing back what a board needs. Held to what the lean build is held to, and to

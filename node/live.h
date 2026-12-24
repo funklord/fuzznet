@@ -60,6 +60,10 @@
 /* A GROUP'S ID, as a ring names the group whose call it is, sec 1984. */
 #define FZN_LIVE_GROUP_LEN 32u
 #define FZN_LIVE_RING_LEN (FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN + 1u + FZN_LIVE_GROUP_LEN)
+/* A RING OF NO GROUP, as a host from before sec 1984 writes and reads every
+ * ring: the long form less its group, which an old host refuses (sec 2021).
+ * Written so wherever there is no group, and read as well as the long. */
+#define FZN_LIVE_RING_SHORT_LEN (FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN)
 #define FZN_LIVE_FRAME_HEAD_LEN (FZN_LIVE_HEAD_LEN + 1u + 2u + 4u + 4u + 2u + 2u)
 #define FZN_LIVE_FRAME_FROM_AT (FZN_LIVE_HEAD_LEN + 1u)
 #define FZN_LIVE_PARTICIPANT_LEN (FZN_LIVE_HEAD_LEN + 2u + FZN_PUBKEY_LEN)
