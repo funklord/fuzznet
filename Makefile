@@ -1670,11 +1670,16 @@ ifdef GUI_ON
 CXX       ?= c++
 QT_CFLAGS := $(shell pkg-config --cflags $(FZN_PROBE_QT))
 QT_LIBS   := $(shell pkg-config --libs $(FZN_PROBE_QT))
-# qtkit's headers for every widget; its layout's moc, the one Q_OBJECT built
-# here -- ours have none (below), qtkit's are its own (sec 1814).
+# qtkit's headers for every widget, and its sources by name: the layout, the
+# lists' keys a finder sends into its list (qtkit_list, which needs the sheet,
+# the style, the wrapping label and the finger), and a file dialog's filter
+# (qtkit_activity) -- sec 1975. Its Q_OBJECTs are moc'd here; ours have none
+# (below), qtkit's are its own (sec 1814).
 QT_CFLAGS += -I$(QTKIT_DIR)/include
 QT_MOC    := $(shell pkg-config --variable=libexecdir $(subst Widgets,Core,$(FZN_PROBE_QT)))/moc
-QTKIT_OBJS := $(BUILD_DIR)/qtkit-build/qtkit_flow_layout.o $(BUILD_DIR)/qtkit-build/moc_qtkit_flow_layout.o
+QTKIT_SRCS := qtkit_flow_layout qtkit_list qtkit_sheet qtkit_style qtkit_wrapping_label qtkit_finger qtkit_activity
+QTKIT_MOCS := qtkit_flow_layout qtkit_sheet qtkit_wrapping_label
+QTKIT_OBJS := $(QTKIT_SRCS:%=$(BUILD_DIR)/qtkit-build/%.o) $(QTKIT_MOCS:%=$(BUILD_DIR)/qtkit-build/moc_%.o)
 # SPLIT THE SAME WAY CFLAGS IS, AND FOR THE REASON THE SANITIZER BUILD
 # TAUGHT. `SANITIZE=1` replaces CFLAGS and left CXXFLAGS alone, so the C
 # objects carried the instrumentation and the C++ link did not carry the
@@ -4180,7 +4185,9 @@ $(BUILD_DIR)/gui/test/%.o: gui/test/%.cpp
 
 # qtkit's, built with its own words: no QT_NO_KEYWORDS, which is our convention
 # and not its. Objects under qtkit-build, never inside the submodule.
-$(BUILD_DIR)/qtkit-build/moc_qtkit_flow_layout.cpp: $(QTKIT_DIR)/include/qtkit/qtkit_flow_layout.h
+# A static pattern, so the moc'd sources are named targets and never
+# intermediates make removes after the build.
+$(QTKIT_MOCS:%=$(BUILD_DIR)/qtkit-build/moc_%.cpp): $(BUILD_DIR)/qtkit-build/moc_%.cpp: $(QTKIT_DIR)/include/qtkit/%.h
 	@mkdir -p $(dir $@)
 	$(QT_MOC) $< -o $@
 $(BUILD_DIR)/qtkit-build/%.o: $(QTKIT_DIR)/src/%.cpp
@@ -4441,7 +4448,7 @@ $(BUILD_DIR)/gui/test/contacts_view_test: $(BUILD_DIR)/gui/test/contacts_view_te
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 # The devices view draws its code with the QR widget (sec 1122).
 $(BUILD_DIR)/gui/test/devices_view_test: $(BUILD_DIR)/gui/test/devices_view_test.o \
-                                      $(BUILD_DIR)/gui/devices_view.o $(BUILD_DIR)/gui/qr_view.o \
+                                      $(BUILD_DIR)/gui/devices_view.o $(QTKIT_OBJS) $(BUILD_DIR)/gui/qr_view.o \
                                       $(BUILD_DIR)/gui/camera_feed.o \
                                       $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
@@ -4467,7 +4474,7 @@ $(BUILD_DIR)/gui/test/hosts_view_test: $(BUILD_DIR)/gui/test/hosts_view_test.o \
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/conversation_view_test: $(BUILD_DIR)/gui/test/conversation_view_test.o \
                                            $(BUILD_DIR)/gui/conversation_view.o \
-                                           $(BUILD_DIR)/gui/sticker_picker_view.o $(VOICE_OBJS) $(SENT_COPY_OBJS) \
+                                           $(BUILD_DIR)/gui/sticker_picker_view.o $(QTKIT_OBJS) $(VOICE_OBJS) $(SENT_COPY_OBJS) \
                                            $(STICKER_RENDER_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(CAMERA_LIBS) $(OPUS_LIBS) $(LDFLAGS_GC) -lpthread -o $@
@@ -4486,14 +4493,14 @@ $(BUILD_DIR)/gui/test/work_view_test: $(BUILD_DIR)/gui/test/work_view_test.o $(B
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/library_view_test: $(BUILD_DIR)/gui/test/library_view_test.o \
-                                      $(BUILD_DIR)/gui/library_view.o $(BUILD_DIR)/gui/duplicates_page.o \
+                                      $(BUILD_DIR)/gui/library_view.o $(QTKIT_OBJS) $(BUILD_DIR)/gui/duplicates_page.o \
                                       $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # THE MUSIC CATALOGUE, sec 1449: answered in binary by the node's own
 # library_binary.c over a catalogue the test fills.
 $(BUILD_DIR)/gui/test/music_view_test: $(BUILD_DIR)/gui/test/music_view_test.o \
-                                    $(BUILD_DIR)/gui/music_view.o $(BUILD_DIR)/node/library_binary.o \
+                                    $(BUILD_DIR)/gui/music_view.o $(QTKIT_OBJS) $(BUILD_DIR)/node/library_binary.o \
                                     $(BUILD_DIR)/node/catalog.o $(BUILD_DIR)/catalog/catalog.o \
                                     $(BUILD_DIR)/wire/generated/attribute_row.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
@@ -4506,7 +4513,7 @@ screenshots: $(BUILD_DIR)/gui/test/screenshot
 	@mkdir -p doc/screenshot
 	QT_QPA_PLATFORM=offscreen $(BUILD_DIR)/gui/test/screenshot doc/screenshot/music.png
 $(BUILD_DIR)/gui/test/screenshot: $(BUILD_DIR)/gui/test/screenshot.o \
-                                  $(BUILD_DIR)/gui/music_view.o $(BUILD_DIR)/node/library_binary.o \
+                                  $(BUILD_DIR)/gui/music_view.o $(QTKIT_OBJS) $(BUILD_DIR)/node/library_binary.o \
                                   $(BUILD_DIR)/node/catalog.o $(BUILD_DIR)/catalog/catalog.o \
                                   $(BUILD_DIR)/wire/generated/attribute_row.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
@@ -4514,14 +4521,14 @@ $(BUILD_DIR)/gui/test/screenshot: $(BUILD_DIR)/gui/test/screenshot.o \
 # THE PHOTO CATALOGUE, sec 1450: the same, and the fixture's photograph read
 # through the play slices.
 $(BUILD_DIR)/gui/test/photo_view_test: $(BUILD_DIR)/gui/test/photo_view_test.o \
-                                    $(BUILD_DIR)/gui/photo_view.o $(BUILD_DIR)/node/library_binary.o \
+                                    $(BUILD_DIR)/gui/photo_view.o $(QTKIT_OBJS) $(BUILD_DIR)/node/library_binary.o \
                                     $(BUILD_DIR)/node/catalog.o $(BUILD_DIR)/catalog/catalog.o \
                                     $(BUILD_DIR)/wire/generated/attribute_row.o $(MEDIA_TAGS_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # THE ONE SEARCH, sec 1293.
 $(BUILD_DIR)/gui/test/search_view_test: $(BUILD_DIR)/gui/test/search_view_test.o \
-                                     $(BUILD_DIR)/gui/search_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/search_view.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # WHAT THIS NODE HAS MOVED, BY FAMILY AND BY HOST, sec 1182.
@@ -4542,11 +4549,11 @@ $(BUILD_DIR)/gui/test/tasks_view_test: $(BUILD_DIR)/gui/test/tasks_view_test.o \
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/people_view_test: $(BUILD_DIR)/gui/test/people_view_test.o \
-                                     $(BUILD_DIR)/gui/people_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/people_view.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/mail_view_test: $(BUILD_DIR)/gui/test/mail_view_test.o \
-                                   $(BUILD_DIR)/gui/mail_view.o $(RPC_LINK_OBJS)
+                                   $(BUILD_DIR)/gui/mail_view.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/calendar_view_test: $(BUILD_DIR)/gui/test/calendar_view_test.o \
@@ -4597,14 +4604,14 @@ $(BUILD_DIR)/gui/test/conversations_view_test: $(BUILD_DIR)/gui/test/conversatio
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/sticker_picker_view_test: $(BUILD_DIR)/gui/test/sticker_picker_view_test.o \
-                                             $(BUILD_DIR)/gui/sticker_picker_view.o \
+                                             $(BUILD_DIR)/gui/sticker_picker_view.o $(QTKIT_OBJS) \
                                              $(STICKER_RENDER_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -lpthread -o $@
 # AUTHORING A PACK, sec 1568: the editor, its canvas, and the inspector in
 # the renderer.
 $(BUILD_DIR)/gui/test/sticker_editor_view_test: $(BUILD_DIR)/gui/test/sticker_editor_view_test.o \
-                                             $(BUILD_DIR)/gui/sticker_editor_view.o \
+                                             $(BUILD_DIR)/gui/sticker_editor_view.o $(QTKIT_OBJS) \
                                              $(BUILD_DIR)/gui/text_box_canvas.o \
                                              $(STICKER_RENDER_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
@@ -4631,7 +4638,7 @@ $(BUILD_DIR)/gui/test/call_bar_test: $(BUILD_DIR)/gui/test/call_bar_test.o $(BUI
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(OPUS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # What another program shares, sent to a conversation (sec 1257).
 $(BUILD_DIR)/gui/test/share_view_test: $(BUILD_DIR)/gui/test/share_view_test.o \
-                                    $(BUILD_DIR)/gui/share_view.o $(SENT_COPY_OBJS) $(BUILD_DIR)/wire/generated/ogg.o \
+                                    $(BUILD_DIR)/gui/share_view.o $(QTKIT_OBJS) $(SENT_COPY_OBJS) $(BUILD_DIR)/wire/generated/ogg.o \
                                     $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
