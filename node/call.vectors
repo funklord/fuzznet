@@ -25,3 +25,10 @@ message ended_row  12 85 A1 A2 A3 A4 A5 A6 A7 A8 04 62 75 73 79
 message respond    12 86 A1 A2 A3 A4 A5 A6 A7 A8 02
 message history    12 87 00 00 00 00 00 00 00 00 03 62 6F 62
 message past_row   12 88 A1 A2 A3 A4 A5 A6 A7 A8 01 03 01 00 00 00 00 6A 00 00 00 00 00 00 FC
+message frame_add  12 89 A1 A2 A3 A4 A5 A6 A7 A8 01 00 00 00 07 00 00 01 F4 00 00 00 01 C0 FF EE
+message frame_said 12 8A A1 A2 A3 A4 A5 A6 A7 A8 01
+message frames     12 8B A1 A2 A3 A4 A5 A6 A7 A8 00 00 00 00 00 00 00 05
+message frames_row 12 8C A1 A2 A3 A4 A5 A6 A7 A8 00 00 00 00 00 00 00 50 00 00 00 00 00 00 00 10
+message frame_row  12 8D A1 A2 A3 A4 A5 A6 A7 A8 01 00 02 00 00 00 07 00 00 01 F4 00 00 00 01 C0 FF EE
+message quality    12 8E A1 A2 A3 A4 A5 A6 A7 A8 00 00
+message quality_row 12 8F A1 A2 A3 A4 A5 A6 A7 A8 00 01 00 00 00 64 00 00 00 02 00 00 00 05 00 00 03 E8 00 00 00 00 00 00 00 2A

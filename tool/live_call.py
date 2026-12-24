@@ -300,6 +300,40 @@ def main(argv):
 				print("livecheck: %s: %s sent a frame, and %s read it back the same"
 				      % ("c" if frm == "a" else "d", frm.upper(), to.upper()))
 
+			# d2: A FRAME BY ASKING, IN BINARY, sec 1990: A sends one as FRAME_ADD
+			# (137), answered FRAME_SAID (138) and ok; B reads the frames kept in
+			# binary (FRAMES 139), FRAMES_ROW then a FRAME_ROW each, and finds it
+			# as its `list frame` does.
+			msg = (bytes([0x12, 0x89]) + bytes.fromhex(call) + bytes([1]) + (11).to_bytes(4, "big")
+			       + (1300).to_bytes(4, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big")
+			       + bytes.fromhex("f00d"))
+			got = binary(socks["a"], msg)
+			if len(got) != 2 or got[0][:2] != bytes([0x12, 0x8a]) or got[0][10] not in (0, 1) \
+			   or got[1] != bytes([0x13, 0, 0]):
+				raise failed("d2: A's frame in binary answered %r" % got)
+			until("d2: B never read A's binary frame by its verb",
+			      lambda: "1,11,1300,0,1,f00d,0" in frames(socks["b"], call))
+
+			def binary_frames(sock):
+				got = binary(sock, bytes([0x12, 0x8b]) + bytes.fromhex(call) + bytes(8))
+				if not got or got[0][:2] != bytes([0x12, 0x8c]) or got[-1] != bytes([0x13, 0, 0]):
+					raise failed("d2: the frames in binary answered %r" % got)
+				out = []
+				for r in got[1:-1]:
+					if r[:2] != bytes([0x12, 0x8d]):
+						raise failed("d2: a frame row in binary was %r" % r)
+					b = r[10:]
+					out.append("%d,%d,%d,%d,%d,%s,%d" % (b[0], int.from_bytes(b[3:7], "big"),
+					                                      int.from_bytes(b[7:11], "big"),
+					                                      int.from_bytes(b[11:13], "big"),
+					                                      int.from_bytes(b[13:15], "big"), b[15:].hex(),
+					                                      int.from_bytes(b[1:3], "big")))
+				return out
+			said, got = frames(socks["b"], call), binary_frames(socks["b"])
+			if "1,11,1300,0,1,f00d,0" not in got or got != said:
+				raise failed("d2: B's frames in binary %r against its verb's %r" % (got, said))
+			print("livecheck: d2: A sent a frame in binary, and B read the frames in binary as its verb does")
+
 			# d1: NUMBERS PAST THEIR FIELDS REFUSED, sec 1444: a stream of 257 was
 			# stream 1 on the wire, a piece of 65536 piece 0, "7x" was 7.
 			for bad in ("257 1 1234 0 1", "1 1 1234 65536 65537", "1 7x 1234 0 1",
@@ -322,6 +356,15 @@ def main(argv):
 			      lambda: any(r.startswith("2,sent,4,1,")
 			                  for r in ask(socks["a"], "get call %s quality" % call).split()[1:]))
 			print("livecheck: e: B measured A's video, 4 received and 1 lost, and A reads it")
+			# e4: THE MEASURES IN BINARY, sec 1990: QUALITY (142), a QUALITY_ROW
+			# (143) a stream and way, as `get call ID quality` says them.
+			got = binary(socks["b"], bytes([0x12, 0x8e]) + bytes.fromhex(call) + bytes(2))
+			if not got or got[-1] != bytes([0x13, 0, 0]) \
+			   or not any(r[:2] == bytes([0x12, 0x8f]) and r[10] == 2 and r[11] == 2
+			              and int.from_bytes(r[12:16], "big") == 4 and int.from_bytes(r[16:20], "big") == 1
+			              for r in got[:-1]):
+				raise failed("e4: B's measures in binary answered %r" % got)
+			print("livecheck: e4: B's measures of A's video read in binary, 4 received and 1 lost")
 
 			# e1: THE MARKS ARRIVED, secs 1111-1112: B received A's audio frame (c)
 			# marked EF and its video frames (e) marked AF41, as B's own socket

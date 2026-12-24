@@ -3791,6 +3791,125 @@ static void test_calls_in_binary(void)
 	      "hanging up a call nobody holds was not refused in the node's words");
 }
 
+/* A CALL'S MEDIA BY ASKING, IN BINARY, sec 1990: a piece sent by its id,
+ * stream, number, time and bytes, and whether it went; the frames kept read
+ * from where the node starts, one past the room counted in `next`; a
+ * stream's measures both ways, another stream's left out; a refusal in the
+ * node's words; and a node of before asked each by its verb. */
+static void test_call_media_in_binary(void)
+{
+	static struct bscript sent, lost, kept, measured, refused, old;
+	static const uint8_t id[8] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8 };
+	static const uint8_t mu[3] = { 0xc0, 0xff, 0xee };
+	uint8_t row[64], m[96];
+	uint32_t row_len = 0, n = 0;
+	fzn_rpc_frame_t frames[1];
+	fzn_rpc_quality_t q;
+	size_t count = 0, i;
+	uint64_t next = 0;
+	int went = 0;
+
+	if (fzn_call_frame_said_build(row, sizeof(row), 1u, &row_len) == SITU_OK
+	    && fzn_call_message_build_frame_said(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&sent, 0, m, n);
+	status_onto(&sent, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &sent);
+	CHECK(fzn_rpc_frame_add(&c, "a1a2a3a4a5a6a7a8", 1u, 7u, 500u, mu, sizeof(mu), &went) == FZN_RPC_OK && went
+	              && sent.asked_len[0] == 26u && sent.asked[0][0] == 0x12 && sent.asked[0][1] == 0x89
+	              && sent.asked[0][2] == 0xa1 && sent.asked[0][10] == 1u && sent.asked[0][14] == 7u
+	              && sent.asked[0][17] == 0x01 && sent.asked[0][18] == 0xf4 && sent.asked[0][20] == 0
+	              && sent.asked[0][22] == 1u && !memcmp(sent.asked[0] + 23, mu, 3),
+	      "a frame was not sent in binary, by its call, stream, number, time and bytes, as one piece");
+	if (fzn_call_frame_said_build(row, sizeof(row), 0u, &row_len) == SITU_OK
+	    && fzn_call_message_build_frame_said(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&lost, 0, m, n);
+	status_onto(&lost, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &lost);
+	went = 1;
+	CHECK(fzn_rpc_frame_add(&c, "a1a2a3a4a5a6a7a8", 1u, 8u, 520u, mu, sizeof(mu), &went) == FZN_RPC_OK && !went,
+	      "a frame lost on the way was read in binary as sent");
+	status_onto(&refused, 0, FZN_STATUS_ERROR, "the call is not up");
+	bon(&c, &refused);
+	CHECK(fzn_rpc_frame_add(&c, "a1a2a3a4a5a6a7a8", 1u, 9u, 540u, mu, sizeof(mu), &went) != FZN_RPC_OK
+	              && strstr(c.error, "the call is not up"),
+	      "a frame to a call not up was not refused in the node's words");
+
+	if (fzn_call_frames_row_build(row, sizeof(row), 80u, 16u, &row_len) == SITU_OK
+	    && fzn_call_message_build_frames_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&kept, 0, m, n);
+	for (i = 0; i < 2u; i++)
+		if (fzn_call_frame_build(row, sizeof(row), 1u, (uint16_t)(i + 2u), (uint32_t)(16u + i), (uint32_t)(320u + 20u * i),
+		                         0u, 1u, mu, sizeof(mu), &row_len)
+		            == SITU_OK
+		    && fzn_call_message_build_frame_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+			framed(&kept, 0, m, n);
+	status_onto(&kept, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &kept);
+	CHECK(fzn_rpc_frames(&c, "a1a2a3a4a5a6a7a8", 5u, frames, 1u, &count, &next) == FZN_RPC_OK && count == 1u
+	              && next == 18u && frames[0].stream == 1u && frames[0].seq == 16u && frames[0].at == 320u
+	              && frames[0].pieces == 1u && frames[0].sender == 2u && frames[0].len == 3u
+	              && !memcmp(frames[0].media, mu, 3) && kept.asked[0][1] == 0x8b && kept.asked_len[0] == 18u
+	              && kept.asked[0][17] == 5u,
+	      "the frames kept were not read in binary from where the node starts, one past the room counted");
+
+	if (fzn_call_quality_row_build(row, sizeof(row), 1u, 1u, 100u, 2u, 5u, 1000u, 42u, &row_len) == SITU_OK
+	    && fzn_call_message_build_quality_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&measured, 0, m, n);
+	if (fzn_call_quality_row_build(row, sizeof(row), 1u, 2u, 90u, 3u, 4u, 0u, 0u, &row_len) == SITU_OK
+	    && fzn_call_message_build_quality_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&measured, 0, m, n);
+	if (fzn_call_quality_row_build(row, sizeof(row), 2u, 2u, 7u, 7u, 7u, 0u, 0u, &row_len) == SITU_OK
+	    && fzn_call_message_build_quality_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&measured, 0, m, n);
+	status_onto(&measured, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &measured);
+	CHECK(fzn_rpc_quality(&c, "a1a2a3a4a5a6a7a8", 1u, &q) == FZN_RPC_OK && q.have_sent && q.sent_received == 100u
+	              && q.sent_lost == 2u && q.sent_jitter == 5u && q.last_at == 1000u && q.held_ms == 42u
+	              && q.have_received && q.received == 90u && q.lost == 3u && q.jitter == 4u
+	              && measured.asked[0][1] == 0x8e && measured.asked_len[0] == 12u,
+	      "a stream's measures were not read in binary both ways, another stream's left out");
+
+	/* A NODE OF BEFORE: a STATUS malformed first, and the verb asked. */
+	{
+		struct script s = { { "ok lost" }, 0, 1, 0, { { 0 } } };
+
+		memset(&old, 0, sizeof(old));
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a calls request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		went = 1;
+		CHECK(fzn_rpc_frame_add(&c, "a1a2a3a4a5a6a7a8", 1u, 7u, 500u, mu, sizeof(mu), &went) == FZN_RPC_OK && !went
+		              && !strcmp(s.asked[0], "add frame a1a2a3a4a5a6a7a8 1 7 500 0 1 c0ffee"),
+		      "a node of before was not sent a frame in text");
+	}
+	{
+		struct script s = { { "ok 80 16 1,16,320,0,1,c0ffee,2" }, 0, 1, 0, { { 0 } } };
+
+		memset(&old, 0, sizeof(old));
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a calls request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_frames(&c, "a1a2a3a4a5a6a7a8", 5u, frames, 1u, &count, &next) == FZN_RPC_OK && count == 1u
+		              && next == 17u && frames[0].sender == 2u && frames[0].len == 3u
+		              && !strcmp(s.asked[0], "list frame a1a2a3a4a5a6a7a8 5"),
+		      "a node of before was not asked the frames in text");
+	}
+	{
+		struct script s = { { "ok 1,sent,100,2,5,1000,42 1,received,90,3,4" }, 0, 1, 0, { { 0 } } };
+
+		memset(&old, 0, sizeof(old));
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a calls request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_quality(&c, "a1a2a3a4a5a6a7a8", 1u, &q) == FZN_RPC_OK && q.have_sent && q.held_ms == 42u
+		              && q.have_received && q.jitter == 4u && !strcmp(s.asked[0], "get call a1a2a3a4a5a6a7a8 quality"),
+		      "a node of before was not asked a stream's measures in text");
+	}
+}
+
 struct invites_seen {
 	fzn_rpc_invite_t one[2];
 	size_t n;
@@ -5774,6 +5893,7 @@ int main(void)
 	test_estate_in_binary();
 	test_show_in_binary();
 	test_calls_in_binary();
+	test_call_media_in_binary();
 	test_call_history_in_binary();
 	test_rules_in_binary();
 	test_location_keep();

@@ -97553,3 +97553,39 @@ back, R delivers and the client reads `event message` naming S, within 3 s of th
 quiet 10 s; a folder shared with the group is at T within 12 s, 0.3 s measured). At b2b8f662 e
 failed two of two, and d fails with the event switched off. Sabotage: two entries,
 `deliver-event-unsaid` and `share-given-untold`.
+
+## 1990. The local leg in binary: a call's media by asking, 2026-12-23 {#local-binary-last}
+
+Status:  settled 2026-12-23
+Decides: local-binary-last
+
+Sec 1101's step 2 for the three typed calls of the call's media that still spoke text alone.
+Each asks in binary first and falls back to its verb where the node answers malformed
+-- a node of before, or a refusal the verb itself calls malformed, said before anything is sent,
+so a piece is never sent twice.
+
+- **CALL (18), kinds 137-143** (`node/call.situ`, beside the call bar's 130-136 of sec 1251):
+  `frame_add` answered by `frame_said` (`fzn_rpc_frame_add`, the piece's bytes as they are, where
+  the verb took them as hex); `frames` answered by a `frames_row` -- the total and where the node
+  starts -- then a `frame_row` a kept frame, FROM its sender (`fzn_rpc_frames`, `next` counted
+  as the verb's is); `quality` answered by a `quality_row` a stream and way (`fzn_rpc_quality`,
+  INDEX 0 the one joined). The binary answer is every frame kept from FROM, where the verb's
+  stopped at what one reply line holds.
+
+**One source for text and binary in the node:** `add frame`, `list frame` and `get call ID
+quality` now run on `call_frame_put`, `call_frames_start`, `call_quality_path` and
+`call_quality_rows`, which the binary handler (`local_call_media`, under `local_calls`) calls
+too; neither can drift from the other. A frame sent in binary is published as `frame ID`, as the
+verb's is (sec 609). Calls are this node's own user's, as before.
+
+**Tested:** `rpc_test`'s `test_call_media_in_binary` (the request bytes of each, sent and lost
+read, the frames read from the node's start with one past the room counted in `next`, both ways
+of one stream read and another stream's left out, a refusal's words, and each asked again by its
+verb on a node of before); `tool/live_call.py` d2 (a frame sent in binary is read by B's verb,
+and B's frames in binary equal its `list frame`) and e4 (B's measures in binary, 4 received and 1
+lost). Sabotage: six entries, `call-media-client-*` and `call-media-node-*`, each
+caught.
+
+**Left in text:** the generic text call (`fzn_rpc_node`) by design. The many typed calls the
+other workers of 2026-12-23 hold (secs 1958-1963 and their siblings) are theirs, not converted
+here, so the branches do not collide.

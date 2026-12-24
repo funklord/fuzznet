@@ -19,13 +19,15 @@ endian big
 target buffer
 
 enum kind : u8 unknown=error
-  ring=1 answer=2 decline=3 hangup=4 frame=5 report=6 participant=7 ringing=8 no_answer=9 busy=10 answered_elsewhere=11 declined_elsewhere=12 media_open=128 media=129 calls=130 call_row=131 ended=132 ended_row=133 respond=134 history=135 past_row=136
+  ring=1 answer=2 decline=3 hangup=4 frame=5 report=6 participant=7 ringing=8 no_answer=9 busy=10 answered_elsewhere=11 declined_elsewhere=12 media_open=128 media=129 calls=130 call_row=131 ended=132 ended_row=133 respond=134 history=135 past_row=136 frame_add=137 frame_said=138 frames=139 frames_row=140 frame_row=141 quality=142 quality_row=143
 
-struct call_row size=35
+struct call_row size=68
   @0x0000   1         u8         state  min=1 max=3
   @0x0001   1         u8         kinds  min=1 max=3
   @0x0002   1         u8         has_user  max=1
   @0x0003   32        u8         user  big
+  @0x0023   1         u8         has_group  max=1
+  @0x0024   32        u8         group  big
 
 struct ended_row size=2..24
   @0x0000   1         u8         why_len  min=1 max=23
@@ -39,6 +41,24 @@ struct frame size=15..
   @0x000b   2         u16        piece  big
   @0x000d   2         u16        pieces  big min=1
   @0x000f   0..       u8         media  sized-by=remaining
+
+struct frame_add size=13..
+  @0x0000   1         u8         stream
+  @0x0001   4         u32        seq  big
+  @0x0005   4         u32        at_ms  big
+  @0x0009   2         u16        piece  big
+  @0x000b   2         u16        pieces  big min=1
+  @0x000d   0..       u8         media  sized-by=remaining
+
+struct frame_said size=1
+  @0x0000   1         u8         sent  max=1
+
+struct frames size=8
+  @0x0000   8         u64        from  big
+
+struct frames_row size=16
+  @0x0000   8         u64        total  big
+  @0x0008   8         u64        start  big
 
 struct history size=2..33
   @0x0000   1         u8         name_len  min=1 max=32
@@ -71,6 +91,13 @@ struct message size=10..
   body case 134: respond respond
   body case 135: history history
   body case 136: past_row past_row
+  body case 137: frame_add frame_add
+  body case 138: frame_said frame_said
+  body case 139: frames frames
+  body case 140: frames_row frames_row
+  body case 141: frame_row frame
+  body case 142: quality quality
+  body case 143: quality_row quality_row
   body case default: error
 
 struct nothing size=0
@@ -86,6 +113,18 @@ struct past_row size=15
   @0x0003   8         u64        started  big
   @0x000b   4         u32        seconds  big
 
+struct quality size=2
+  @0x0000   2         u16        index  big
+
+struct quality_row size=26
+  @0x0000   1         u8         stream
+  @0x0001   1         u8         direction  min=1 max=2
+  @0x0002   4         u32        received  big
+  @0x0006   4         u32        lost  big
+  @0x000a   4         u32        jitter_ms  big
+  @0x000e   4         u32        last_at_ms  big
+  @0x0012   8         u64        held_ms  big
+
 struct report size=19
   @0x0000   1         u8         stream
   @0x0001   4         u32        received  big
@@ -97,9 +136,11 @@ struct report size=19
 struct respond size=1
   @0x0000   1         u8         what  min=2 max=4
 
-struct ring size=33
+struct ring size=66
   @0x0000   1         u8         kinds  min=1 max=3
   @0x0001   32        u8         whom  big
+  @0x0021   1         u8         has_group  max=1
+  @0x0022   32        u8         group  big
 
 struct whole size=11..
   @0x0000   1         u8         stream

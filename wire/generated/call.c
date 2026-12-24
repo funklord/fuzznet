@@ -439,6 +439,197 @@ situ_err_t fzn_call_respond_validate(situ_view_t view)
 	return fzn_call_respond_check(view, NULL);
 }
 
+situ_err_t fzn_call_frame_add_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CALL_FRAME_ADD_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* frame_add.pieces [min = 1] */
+	if (fzn_call_frame_add_pieces_get(view) < 1) {
+		*which = FZN_CALL_FRAME_ADD_PIECES_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_call_frame_add_validate(situ_view_t view)
+{
+	return fzn_call_frame_add_check(view, NULL);
+}
+
+situ_err_t fzn_call_frame_said_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CALL_FRAME_SAID_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* frame_said.sent [max = 1] */
+	if (fzn_call_frame_said_sent_get(view) > 1) {
+		*which = FZN_CALL_FRAME_SAID_SENT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_call_frame_said_validate(situ_view_t view)
+{
+	return fzn_call_frame_said_check(view, NULL);
+}
+
+situ_err_t fzn_call_frames_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CALL_FRAMES_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_call_frames_validate(situ_view_t view)
+{
+	return fzn_call_frames_check(view, NULL);
+}
+
+situ_err_t fzn_call_frames_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CALL_FRAMES_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_call_frames_row_validate(situ_view_t view)
+{
+	return fzn_call_frames_row_check(view, NULL);
+}
+
+situ_err_t fzn_call_quality_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CALL_QUALITY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_call_quality_validate(situ_view_t view)
+{
+	return fzn_call_quality_check(view, NULL);
+}
+
+situ_err_t fzn_call_quality_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CALL_QUALITY_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* quality_row.direction [min = 1] */
+	if (fzn_call_quality_row_direction_get(view) < 1) {
+		*which = FZN_CALL_QUALITY_ROW_DIRECTION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* quality_row.direction [max = 2] */
+	if (fzn_call_quality_row_direction_get(view) > 2) {
+		*which = FZN_CALL_QUALITY_ROW_DIRECTION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_call_quality_row_validate(situ_view_t view)
+{
+	return fzn_call_quality_row_check(view, NULL);
+}
+
 situ_err_t fzn_call_message_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -471,12 +662,12 @@ situ_err_t fzn_call_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 10u) < ((fzn_call_message_kind_get(view) == 1u ? 66u : (fzn_call_message_kind_get(view) == 2u ? 0u : (fzn_call_message_kind_get(view) == 3u ? 0u : (fzn_call_message_kind_get(view) == 4u ? 0u : (fzn_call_message_kind_get(view) == 5u ? (fzn_call_message_body_frame_extent(view)) : (fzn_call_message_kind_get(view) == 6u ? 19u : (fzn_call_message_kind_get(view) == 7u ? 34u : (fzn_call_message_kind_get(view) == 8u ? 0u : (fzn_call_message_kind_get(view) == 9u ? 0u : (fzn_call_message_kind_get(view) == 10u ? 0u : (fzn_call_message_kind_get(view) == 11u ? 0u : (fzn_call_message_kind_get(view) == 12u ? 0u : (fzn_call_message_kind_get(view) == 128u ? 0u : (fzn_call_message_kind_get(view) == 129u ? (fzn_call_message_body_media_extent(view)) : (fzn_call_message_kind_get(view) == 130u ? 0u : (fzn_call_message_kind_get(view) == 131u ? 68u : (fzn_call_message_kind_get(view) == 132u ? 0u : (fzn_call_message_kind_get(view) == 133u ? (fzn_call_message_body_ended_row_extent(view)) : (fzn_call_message_kind_get(view) == 134u ? 1u : (fzn_call_message_kind_get(view) == 135u ? (fzn_call_message_body_history_extent(view)) : (fzn_call_message_kind_get(view) == 136u ? 15u : 0u))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 10u) < ((fzn_call_message_kind_get(view) == 1u ? 66u : (fzn_call_message_kind_get(view) == 2u ? 0u : (fzn_call_message_kind_get(view) == 3u ? 0u : (fzn_call_message_kind_get(view) == 4u ? 0u : (fzn_call_message_kind_get(view) == 5u ? (fzn_call_message_body_frame_extent(view)) : (fzn_call_message_kind_get(view) == 6u ? 19u : (fzn_call_message_kind_get(view) == 7u ? 34u : (fzn_call_message_kind_get(view) == 8u ? 0u : (fzn_call_message_kind_get(view) == 9u ? 0u : (fzn_call_message_kind_get(view) == 10u ? 0u : (fzn_call_message_kind_get(view) == 11u ? 0u : (fzn_call_message_kind_get(view) == 12u ? 0u : (fzn_call_message_kind_get(view) == 128u ? 0u : (fzn_call_message_kind_get(view) == 129u ? (fzn_call_message_body_media_extent(view)) : (fzn_call_message_kind_get(view) == 130u ? 0u : (fzn_call_message_kind_get(view) == 131u ? 68u : (fzn_call_message_kind_get(view) == 132u ? 0u : (fzn_call_message_kind_get(view) == 133u ? (fzn_call_message_body_ended_row_extent(view)) : (fzn_call_message_kind_get(view) == 134u ? 1u : (fzn_call_message_kind_get(view) == 135u ? (fzn_call_message_body_history_extent(view)) : (fzn_call_message_kind_get(view) == 136u ? 15u : (fzn_call_message_kind_get(view) == 137u ? (fzn_call_message_body_frame_add_extent(view)) : (fzn_call_message_kind_get(view) == 138u ? 1u : (fzn_call_message_kind_get(view) == 139u ? 8u : (fzn_call_message_kind_get(view) == 140u ? 16u : (fzn_call_message_kind_get(view) == 141u ? (fzn_call_message_body_frame_row_extent(view)) : (fzn_call_message_kind_get(view) == 142u ? 2u : (fzn_call_message_kind_get(view) == 143u ? 26u : 0u)))))))))))))))))))))))))))))) {
 		*which = FZN_CALL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for kind.ring, kind.answer, kind.decline, kind.hangup, kind.frame, kind.report, kind.participant, kind.ringing, kind.no_answer, kind.busy, kind.answered_elsewhere, kind.declined_elsewhere, kind.media_open, kind.media, kind.calls, kind.call_row, kind.ended, kind.ended_row, kind.respond, kind.history, kind.past_row, and `default: error` for the rest. */
-	if (fzn_call_message_kind_get(view) != 1u && fzn_call_message_kind_get(view) != 2u && fzn_call_message_kind_get(view) != 3u && fzn_call_message_kind_get(view) != 4u && fzn_call_message_kind_get(view) != 5u && fzn_call_message_kind_get(view) != 6u && fzn_call_message_kind_get(view) != 7u && fzn_call_message_kind_get(view) != 8u && fzn_call_message_kind_get(view) != 9u && fzn_call_message_kind_get(view) != 10u && fzn_call_message_kind_get(view) != 11u && fzn_call_message_kind_get(view) != 12u && fzn_call_message_kind_get(view) != 128u && fzn_call_message_kind_get(view) != 129u && fzn_call_message_kind_get(view) != 130u && fzn_call_message_kind_get(view) != 131u && fzn_call_message_kind_get(view) != 132u && fzn_call_message_kind_get(view) != 133u && fzn_call_message_kind_get(view) != 134u && fzn_call_message_kind_get(view) != 135u && fzn_call_message_kind_get(view) != 136u) {
+	/* message.body: an arm for kind.ring, kind.answer, kind.decline, kind.hangup, kind.frame, kind.report, kind.participant, kind.ringing, kind.no_answer, kind.busy, kind.answered_elsewhere, kind.declined_elsewhere, kind.media_open, kind.media, kind.calls, kind.call_row, kind.ended, kind.ended_row, kind.respond, kind.history, kind.past_row, kind.frame_add, kind.frame_said, kind.frames, kind.frames_row, kind.frame_row, kind.quality, kind.quality_row, and `default: error` for the rest. */
+	if (fzn_call_message_kind_get(view) != 1u && fzn_call_message_kind_get(view) != 2u && fzn_call_message_kind_get(view) != 3u && fzn_call_message_kind_get(view) != 4u && fzn_call_message_kind_get(view) != 5u && fzn_call_message_kind_get(view) != 6u && fzn_call_message_kind_get(view) != 7u && fzn_call_message_kind_get(view) != 8u && fzn_call_message_kind_get(view) != 9u && fzn_call_message_kind_get(view) != 10u && fzn_call_message_kind_get(view) != 11u && fzn_call_message_kind_get(view) != 12u && fzn_call_message_kind_get(view) != 128u && fzn_call_message_kind_get(view) != 129u && fzn_call_message_kind_get(view) != 130u && fzn_call_message_kind_get(view) != 131u && fzn_call_message_kind_get(view) != 132u && fzn_call_message_kind_get(view) != 133u && fzn_call_message_kind_get(view) != 134u && fzn_call_message_kind_get(view) != 135u && fzn_call_message_kind_get(view) != 136u && fzn_call_message_kind_get(view) != 137u && fzn_call_message_kind_get(view) != 138u && fzn_call_message_kind_get(view) != 139u && fzn_call_message_kind_get(view) != 140u && fzn_call_message_kind_get(view) != 141u && fzn_call_message_kind_get(view) != 142u && fzn_call_message_kind_get(view) != 143u) {
 		*which = FZN_CALL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -873,6 +1064,139 @@ situ_err_t fzn_call_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_CALL_MESSAGE_BODY_PAST_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.frame_add: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 137u) ? fzn_call_message_body_frame_add_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_frame_add_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_FRAME_ADD_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.frame_said: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 138u) ? fzn_call_message_body_frame_said_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_frame_said_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_FRAME_SAID_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.frames: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 139u) ? fzn_call_message_body_frames_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_frames_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_FRAMES_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.frames_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 140u) ? fzn_call_message_body_frames_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_frames_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_FRAMES_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.frame_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 141u) ? fzn_call_message_body_frame_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_frame_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_FRAME_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.quality: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 142u) ? fzn_call_message_body_quality_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_quality_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_QUALITY_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.quality_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 143u) ? fzn_call_message_body_quality_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_quality_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_QUALITY_ROW_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

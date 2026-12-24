@@ -34,6 +34,16 @@ enum kind : u8 {
 	respond     = 134, // CALL answered, declined or hung up
 	history     = 135, // a contact's past calls, by name, sec 1255; CALL zero
 	past_row    = 136, // an answer: one past call, CALL its id
+	// A CALL'S MEDIA BY ASKING, sec 1990: what `add frame`, `list frame` and
+	// `get call ID quality` do, for a client that polls rather than holds a
+	// media channel open.
+	frame_add   = 137, // a frame's piece sent, as `add frame`
+	frame_said  = 138, // an answer: whether it went to the other end
+	frames      = 139, // the frames kept from FROM on, as `list frame`
+	frames_row  = 140, // an answer, before the frames: how many, from where
+	frame_row   = 141, // an answer: one kept frame, FROM its sender
+	quality     = 142, // a stream's measures, as `get call ID quality`
+	quality_row = 143, // an answer: one stream's measures, one way
 	default     = error,
 }
 
@@ -124,6 +134,52 @@ struct respond {
 	u8  what [min = 2, max = 4];
 }
 
+// A PIECE SENT, as `add frame ID STREAM SEQ AT PIECE PIECES HEX` takes it.
+struct frame_add {
+	u8   stream;
+	u32  seq;
+	u32  at_ms;
+	u16  piece;
+	u16  pieces [min = 1];
+	u8   media[remaining];
+}
+
+// SENT 1 where it went on toward the other end, 0 where it was lost here.
+struct frame_said {
+	u8   sent [max = 1];
+}
+
+// FROM the first frame wanted, counted from the call's first.
+struct frames {
+	u64  from;
+}
+
+// TOTAL the frames this host has had of the call; START the first answered,
+// FROM raised to the oldest still kept.
+struct frames_row {
+	u64  total;
+	u64  start;
+}
+
+// INDEX a participant's number at a call of several's hub, 0 for the one
+// joined.
+struct quality {
+	u16  index;
+}
+
+// DIRECTION 1 `sent`, what the other host reported of this one's frames; 2
+// `received`, what this one measured of the other's. LAST_AT_MS and HELD_MS
+// are the sent direction's only, 0 for received.
+struct quality_row {
+	u8   stream;
+	u8   direction [min = 1, max = 2];
+	u32  received;
+	u32  lost;
+	u32  jitter_ms;
+	u32  last_at_ms;
+	u64  held_ms;
+}
+
 struct message {
 	u8         cmd    [must_eq = 18];
 	kind       kind;
@@ -151,6 +207,13 @@ struct message {
 		case kind.respond:     respond           respond;
 		case kind.history:     history           history;
 		case kind.past_row:    past_row          past_row;
+		case kind.frame_add:   frame_add         frame_add;
+		case kind.frame_said:  frame_said        frame_said;
+		case kind.frames:      frames            frames;
+		case kind.frames_row:  frames_row        frames_row;
+		case kind.frame_row:   frame             frame_row;
+		case kind.quality:     quality           quality;
+		case kind.quality_row: quality_row       quality_row;
 		default: error;
 	}
 }

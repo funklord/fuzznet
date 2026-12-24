@@ -67,6 +67,7 @@
 #include "../wire/generated/logins_local.h"
 #include "../wire/generated/logins_local_build.h"
 #include "../wire/generated/call.h"
+#include "../wire/generated/call_build.h"
 
 /* A reply from fuzznetd is read into the response buffer, so it must hold
  * the longest one fuzznet allows. */
@@ -9203,10 +9204,152 @@ int fzn_rpc_group_name_of(fzn_rpc_t *c, const uint8_t group[32], char *name, siz
 	return 0;
 }
 
+/* A CALL'S MEDIA BY ASKING, IN BINARY, sec 1990 (node/call.situ): a piece
+ * sent, the frames kept from a point, a stream's measures, each asked so
+ * first and by its verb where the node is one of before. The rows come
+ * before a STATUS, each handed to `row` with its kind. */
+struct call_media_answer {
+	int (*row)(void *ctx, unsigned kind, situ_view_t v);
+	void *ctx;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void call_media_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct call_media_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_call_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_call_message_validate(v) != SITU_OK || !a->row(a->ctx, fzn_call_message_kind_get(v), v))
+		a->bad = 1;
+}
+
+/* ASKED IN BINARY: FZN_RPC_OK with *text 0 once answered; *text 1 where the
+ * node is one of before, or the request its verb calls malformed, which the
+ * verb is to say. */
+static int call_media_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, struct call_media_answer *a, int *text) {
+	*text = 0;
+	if (!req_len) return encode_failed(c);
+	const int rc = fzn_rpc_binary(c, req, req_len, call_media_each, a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a->bad || !a->status_seen) return unreadable(c); /* an answer cut short */
+	if (a->code != FZN_STATUS_OK)
+		return fail(c,
+		            a->code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a->code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+static int frame_said_row(void *ctx, unsigned kind, situ_view_t v) {
+	int *sent = ctx;
+	situ_view_t b;
+	if (kind != FZN_CALL_KIND_FRAME_SAID || *sent >= 0 || fzn_call_message_body_frame_said_view(v, &b) != SITU_OK)
+		return 0;
+	*sent = fzn_call_frame_said_sent_get(b);
+	return 1;
+}
+
+struct frames_read {
+	fzn_rpc_frame_t *out;
+	size_t cap, *count;
+	uint64_t pos;
+	int started;
+};
+
+static int frames_row(void *ctx, unsigned kind, situ_view_t v) {
+	struct frames_read *r = ctx;
+	situ_view_t b;
+	if (kind == FZN_CALL_KIND_FRAMES_ROW) {
+		if (r->started || fzn_call_message_body_frames_row_view(v, &b) != SITU_OK) return 0;
+		r->started = 1;
+		r->pos = fzn_call_frames_row_start_get(b);
+		return 1;
+	}
+	if (kind != FZN_CALL_KIND_FRAME_ROW || !r->started || fzn_call_message_body_frame_row_view(v, &b) != SITU_OK)
+		return 0;
+	if (fzn_call_frame_media_len(b) > sizeof r->out->media) return 0;
+	r->pos++;
+	if (*r->count >= r->cap) return 1;
+	fzn_rpc_frame_t *fr = &r->out[(*r->count)++];
+	fr->stream = fzn_call_frame_stream_get(b);
+	fr->seq = fzn_call_frame_seq_get(b);
+	fr->at = fzn_call_frame_at_ms_get(b);
+	fr->piece = fzn_call_frame_piece_get(b);
+	fr->pieces = fzn_call_frame_pieces_get(b);
+	fr->sender = fzn_call_frame_from_get(b);
+	fr->len = fzn_call_frame_media_len(b);
+	memcpy(fr->media, fzn_call_frame_media_ptr(b), fr->len);
+	return 1;
+}
+
+struct quality_read {
+	fzn_rpc_quality_t *out;
+	uint8_t stream;
+};
+
+static int quality_row(void *ctx, unsigned kind, situ_view_t v) {
+	struct quality_read *r = ctx;
+	situ_view_t b;
+	if (kind != FZN_CALL_KIND_QUALITY_ROW || fzn_call_message_body_quality_row_view(v, &b) != SITU_OK) return 0;
+	if (fzn_call_quality_row_stream_get(b) != r->stream) return 1;
+	if (fzn_call_quality_row_direction_get(b) == 1) {
+		r->out->have_sent = 1;
+		r->out->sent_received = fzn_call_quality_row_received_get(b);
+		r->out->sent_lost = fzn_call_quality_row_lost_get(b);
+		r->out->sent_jitter = fzn_call_quality_row_jitter_ms_get(b);
+		r->out->last_at = fzn_call_quality_row_last_at_ms_get(b);
+		r->out->held_ms = fzn_call_quality_row_held_ms_get(b);
+	} else {
+		r->out->have_received = 1;
+		r->out->received = fzn_call_quality_row_received_get(b);
+		r->out->lost = fzn_call_quality_row_lost_get(b);
+		r->out->jitter = fzn_call_quality_row_jitter_ms_get(b);
+	}
+	return 1;
+}
+
 int fzn_rpc_frame_add(fzn_rpc_t *c, const char *id, uint8_t stream, uint32_t seq, uint32_t at,
                        const uint8_t *media, size_t len, int *sent) {
 	*sent = 0;
 	if (!id || strlen(id) != FZN_RPC_ID_HEX || !len || len > FZN_RPC_FRAME_MAX) return encode_failed(c);
+	{
+		uint8_t call[8], body[16 + FZN_RPC_FRAME_MAX], req[32 + FZN_RPC_FRAME_MAX];
+		uint32_t body_len = 0, n = 0;
+		struct call_media_answer a;
+		int said = -1, text = 0;
+		if (call_id_bytes(id, call)
+		    && fzn_call_frame_add_build(body, sizeof body, stream, seq, at, 0, 1, media, (uint32_t)len, &body_len)
+		               == SITU_OK
+		    && fzn_call_message_build_frame_add(req, sizeof req, (uint8_t)FZN_CMD_CALL, call, body, body_len, &n)
+		               == SITU_OK) {
+			memset(&a, 0, sizeof a);
+			a.row = frame_said_row;
+			a.ctx = &said;
+			const int brc = call_media_binary(c, req, n, &a, &text);
+			if (!text) {
+				if (brc != FZN_RPC_OK) return brc;
+				if (said < 0) return unreadable(c);
+				*sent = said;
+				return FZN_RPC_OK;
+			}
+		}
+	}
 	char arg[96 + 2 * FZN_RPC_FRAME_MAX];
 	int n = snprintf(arg, sizeof arg, "frame %s %u %lu %lu 0 1 ", id, (unsigned)stream,
 	                 (unsigned long)seq, (unsigned long)at);
@@ -9228,6 +9371,34 @@ int fzn_rpc_frames(fzn_rpc_t *c, const char *id, uint64_t from, fzn_rpc_frame_t 
 	*count = 0;
 	*next = from;
 	if (!id || strlen(id) != FZN_RPC_ID_HEX) return encode_failed(c);
+	{
+		uint8_t req[2 + 8 + 8];
+		struct frames_read r;
+		struct call_media_answer a;
+		int text = 0;
+		if (call_id_bytes(id, req + 2)) {
+			req[0] = FZN_CMD_CALL;
+			req[1] = FZN_CALL_KIND_FRAMES;
+			for (int i = 0; i < 8; i++) req[10 + i] = (uint8_t)(from >> (56 - 8 * i));
+			memset(&r, 0, sizeof r);
+			r.out = out;
+			r.cap = cap;
+			r.count = count;
+			memset(&a, 0, sizeof a);
+			a.row = frames_row;
+			a.ctx = &r;
+			const int brc = call_media_binary(c, req, sizeof req, &a, &text);
+			if (!text) {
+				if (brc != FZN_RPC_OK || !r.started) {
+					*count = 0;
+					return brc != FZN_RPC_OK ? brc : unreadable(c);
+				}
+				*next = r.pos;
+				return FZN_RPC_OK;
+			}
+			*count = 0;
+		}
+	}
 	char arg[32 + FZN_RPC_ID_HEX];
 	const int arg_len = snprintf(arg, sizeof arg, "frame %s %llu", id, (unsigned long long)from);
 	const char *rest = NULL;
@@ -9277,6 +9448,28 @@ int fzn_rpc_frames(fzn_rpc_t *c, const char *id, uint64_t from, fzn_rpc_frame_t 
 int fzn_rpc_quality(fzn_rpc_t *c, const char *id, uint8_t stream, fzn_rpc_quality_t *out) {
 	memset(out, 0, sizeof *out);
 	if (!id || strlen(id) != FZN_RPC_ID_HEX) return encode_failed(c);
+	{
+		uint8_t req[2 + 8 + 2];
+		struct quality_read r;
+		struct call_media_answer a;
+		int text = 0;
+		if (call_id_bytes(id, req + 2)) {
+			req[0] = FZN_CMD_CALL;
+			req[1] = FZN_CALL_KIND_QUALITY;
+			req[10] = req[11] = 0; /* the one joined */
+			r.out = out;
+			r.stream = stream;
+			memset(&a, 0, sizeof a);
+			a.row = quality_row;
+			a.ctx = &r;
+			const int brc = call_media_binary(c, req, sizeof req, &a, &text);
+			if (!text) {
+				if (brc != FZN_RPC_OK) memset(out, 0, sizeof *out);
+				return brc;
+			}
+			memset(out, 0, sizeof *out);
+		}
+	}
 	char arg[32 + FZN_RPC_ID_HEX];
 	const int arg_len = snprintf(arg, sizeof arg, "call %s quality", id);
 	const char *rest = NULL;

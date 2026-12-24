@@ -34313,7 +34313,7 @@ static const char *binary_write_subject(const uint8_t *msg, size_t len)
 	case FZN_CMD_OBJECTS:
 		return fzn_node_objects_binary_changes(msg, len) ? "object" : NULL;
 	case FZN_CMD_CALL:
-		return msg[1] == FZN_CALL_KIND_RESPOND ? "call" : NULL;
+		return msg[1] == FZN_CALL_KIND_RESPOND ? "call" : msg[1] == FZN_CALL_KIND_FRAME_ADD ? "frame" : NULL;
 	case FZN_CMD_SETTINGS:
 		/* A RULE ADDED OR REMOVED, as its verb's subject (sec 1258). */
 		if ((msg[1] != FZN_SETTINGS_LOCAL_OP_RULE_ADD && msg[1] != FZN_SETTINGS_LOCAL_OP_RULE_REMOVE) || len < 3u)
@@ -34370,7 +34370,13 @@ static int local_binary(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t
 		if (!strcmp(subject, "roster") && fzn_groups_local_message_view(&m, 0u, (uint32_t)len, &v) == SITU_OK
 		    && fzn_groups_local_message_body_change_view(v, &b) == SITU_OK)
 			roster_published(fzn_groups_local_change_group_ptr(b), fzn_groups_local_change_group_len(b));
-		else
+		/* A FRAME SENT NAMES ITS CALL, as `add frame ID ...` does (sec 609). */
+		else if (!strcmp(subject, "frame") && len >= 10u) {
+			char name[2u * FZN_LIVE_CALL_LEN + 1u];
+
+			hex_of(msg + 2, FZN_LIVE_CALL_LEN, name);
+			publish(subject, name);
+		} else
 			publish(subject, NULL);
 	}
 	return r;
@@ -34401,6 +34407,8 @@ static int call_history_subject(const uint8_t *name, size_t len, uint8_t subject
 	return 0;
 }
 
+static int local_call_media(int fd, situ_view_t v, unsigned kind);
+
 /* THIS USER'S CALLS IN BINARY, sec 1251: every live call a row, as `list
  * call` lists them; why one ended, as `get call ID` says; and one answered,
  * declined or hung up through `set call ID WHAT`, so every check is that
@@ -34426,7 +34434,8 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a calls request"), 0;
 	kind = fzn_call_message_kind_get(v);
 	if (kind != FZN_CALL_KIND_CALLS && kind != FZN_CALL_KIND_ENDED && kind != FZN_CALL_KIND_RESPOND
-	    && kind != FZN_CALL_KIND_HISTORY)
+	    && kind != FZN_CALL_KIND_HISTORY && kind != FZN_CALL_KIND_FRAME_ADD && kind != FZN_CALL_KIND_FRAMES
+	    && kind != FZN_CALL_KIND_QUALITY)
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a calls request"), 0;
 	/* A CONTACT'S PAST CALLS, sec 1255: a row each, newest first, as `list
 	 * call history NAME` lists them; kept whether or not this node makes
@@ -34488,6 +34497,9 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 		}
 		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 	}
+	/* A CALL'S MEDIA BY ASKING, sec 1990. */
+	if (kind == FZN_CALL_KIND_FRAME_ADD || kind == FZN_CALL_KIND_FRAMES || kind == FZN_CALL_KIND_QUALITY)
+		return local_call_media(fd, v, kind);
 	hex_of(fzn_call_message_call_ptr(v), FZN_LIVE_CALL_LEN, id);
 	memset(&req, 0, sizeof(req));
 	if (kind == FZN_CALL_KIND_RESPOND) {
@@ -37928,6 +37940,233 @@ static int call_ring_user(struct live_kept *k, const uint8_t whom[FZN_PUBKEY_LEN
 	return 0;
 }
 
+/* ---- a call's media by asking, sec 1990: the text verbs' and the binary's one source ---- */
+
+/* A FRAME'S PIECE SENT ON, as `add frame` sends it: the call up, the piece
+ * written as a FRAME word, and said to every participant joined at a hub,
+ * or to the other end. NULL with *sent 1 where it went, 0 where it was lost
+ * on the way; else the refusal's words, *malformed 1 where the request was
+ * at fault. */
+static const char *call_frame_put(fzn_live_call_t *c, uint8_t stream, uint32_t seq, uint32_t at_ms, uint16_t piece,
+                                  uint16_t pieces, const uint8_t *media, size_t media_len, int *sent, int *malformed)
+{
+	static uint8_t word[FZN_SESSION_FRAME_PAYLOAD_MAX];
+	fzn_live_word_t lw;
+	struct live_kept *k;
+	size_t n;
+
+	*sent = 0;
+	*malformed = 0;
+	if (c->state != FZN_LIVE_UP)
+		return "the call is not up";
+	memset(&lw, 0, sizeof(lw));
+	lw.kind = FZN_LIVE_FRAME;
+	memcpy(lw.call, c->call, FZN_LIVE_CALL_LEN);
+	lw.stream = stream;
+	lw.seq = seq;
+	lw.at_ms = at_ms;
+	lw.piece = piece;
+	lw.pieces = pieces;
+	lw.media = media;
+	lw.media_len = media_len;
+	if (!(n = fzn_live_write(&lw, word, sizeof(word)))) {
+		*malformed = 1;
+		return "a piece past its pieces";
+	}
+	c->heard_s = wall_clock();
+	/* A PLACED CALL'S FRAME to every participant joined (sec 1022). */
+	k = kept_of(c->call, 0);
+	*sent = k && k->n_participants ? say_participants(k, NULL, word, n, lw.stream) != 0
+	                               : say_frame(c->host, word, n, lw.stream) != 0;
+	return NULL;
+}
+
+/* THE FIRST KEPT FRAME ANSWERED for a reader asking from `from`: the oldest
+ * still kept where it asks from before them -- the node keeps the last
+ * FZND_LIVE_KEPT. */
+static uint64_t call_frames_start(const struct live_kept *k, uint64_t from)
+{
+	const uint64_t total = k ? k->total : 0u, first = total > FZND_LIVE_KEPT ? total - FZND_LIVE_KEPT : 0u;
+
+	return from < first ? first : from;
+}
+
+/* THE PATH WHOSE QUALITY IS ASKED, sec 1021 and 1027: a call of two's own;
+ * at a call of several's hub participant INDEX's, or, INDEX 0, the one
+ * joined where there is one. NULL and the path into *out, which may be NULL
+ * for a call nothing has been kept of; else the refusal's words, the
+ * request's fault. */
+static const char *call_quality_path(const uint8_t call[FZN_LIVE_CALL_LEN], unsigned long index,
+                                     const struct live_path **out)
+{
+	struct live_kept *k = kept_of(call, 0);
+
+	*out = k ? &k->path : NULL;
+	if (k && k->n_participants) {
+		/* ONE JOINED, the one meant: a user rung at several hosts is still one
+		 * participant once a host answers, sec 1071. */
+		if (!index) {
+			size_t m, joined = 0;
+
+			for (m = 0; m < k->n_participants; m++)
+				if (k->participants[m].joined || k->n_participants == 1u) {
+					joined++;
+					index = (unsigned long)m + 1u;
+				}
+			if (joined != 1u)
+				index = 0;
+		}
+		if (!index || index > k->n_participants)
+			return "get call ID quality INDEX, a participant's number, in a call of several";
+		*out = &k->participants[index - 1u].path;
+	}
+	return NULL;
+}
+
+/* ONE STREAM'S MEASURES ONE WAY: `sent`, what the other host reported of
+ * this one's frames, and `received`, what this one measured of the other's. */
+struct call_quality {
+	unsigned stream;
+	int sent;
+	uint32_t received, lost, jitter_ms, last_at_ms;
+	uint64_t held_ms;
+};
+
+/* EACH STREAM'S MEASURES over path `g`, a sent and a received each at most,
+ * into `rows`; how many. */
+static size_t call_quality_rows(const struct live_path *g, struct call_quality rows[2u * FZND_LIVE_STREAMS])
+{
+	size_t st, n = 0;
+
+	for (st = 0; g && st < FZND_LIVE_STREAMS; st++) {
+		/* AND THE ROUND TRIP'S TWO TERMS, sec 1026: LAST, and HELD grown by
+		 * the time the report has waited here, so the client's own now
+		 * less both is the round trip to this moment's asking. */
+		if (g->tx[st].kind == FZN_LIVE_REPORT) {
+			rows[n].stream = (unsigned)st;
+			rows[n].sent = 1;
+			rows[n].received = g->tx[st].received;
+			rows[n].lost = g->tx[st].lost;
+			rows[n].jitter_ms = g->tx[st].jitter_ms;
+			rows[n].last_at_ms = g->tx[st].last_at_ms;
+			rows[n].held_ms = (uint64_t)g->tx[st].held_ms + (wall_ms() - g->tx_heard_ms[st]);
+			n++;
+		}
+		if (g->rx[st].started) {
+			rows[n].stream = (unsigned)st;
+			rows[n].sent = 0;
+			rows[n].received = (uint32_t)g->rx[st].received;
+			rows[n].lost = (uint32_t)g->rx[st].lost;
+			rows[n].jitter_ms = (uint32_t)(g->rx[st].jitter16 / 16u);
+			rows[n].last_at_ms = 0;
+			rows[n].held_ms = 0;
+			n++;
+		}
+	}
+	return n;
+}
+
+/* A CALL'S MEDIA ASKED IN BINARY, sec 1990: a piece sent, the frames kept
+ * from a point, a stream's measures -- `add frame`, `list frame` and `get
+ * call ID quality` on the same functions, so neither can drift from the
+ * other. A refusal the verb calls malformed is said malformed, which the
+ * client asks again by the verb; before anything is sent, so a piece is
+ * never sent twice. */
+static int local_call_media(int fd, situ_view_t v, unsigned kind)
+{
+	static uint8_t row[FZN_LOCAL_BINARY_MAX], out[FZN_LOCAL_BINARY_MAX];
+	const uint8_t *call = fzn_call_message_call_ptr(v);
+	fzn_live_call_t *c = fzn_live_find(&node_calls, call);
+	uint32_t row_len = 0, k = 0;
+	situ_view_t b;
+
+	if (!c) {
+		/* ENDED IN THE LAST 30 s, sec 1082: said why, as the verb says it. */
+		const struct call_ended *e = call_ended_of(call);
+		char why[64];
+
+		if (!e)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "no such call"), 0;
+		(void)snprintf(why, sizeof(why), "the call ended: %s", e->why);
+		return local_binary_status(fd, FZN_STATUS_ERROR, why), 0;
+	}
+	if (kind == FZN_CALL_KIND_FRAME_ADD) {
+		const char *refused;
+		int sent = 0, malformed = 0;
+
+		if (fzn_call_message_body_frame_add_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a frame"), 0;
+		if (fzn_call_frame_add_media_len(b) > FZN_SESSION_FRAME_PAYLOAD_MAX - FZN_LIVE_FRAME_HEAD_LEN)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "the media past what a frame holds"), 0;
+		if ((refused = call_frame_put(c, fzn_call_frame_add_stream_get(b), fzn_call_frame_add_seq_get(b),
+		                              fzn_call_frame_add_at_ms_get(b), fzn_call_frame_add_piece_get(b),
+		                              fzn_call_frame_add_pieces_get(b), fzn_call_frame_add_media_ptr(b),
+		                              fzn_call_frame_add_media_len(b), &sent, &malformed))
+		    != NULL)
+			return local_binary_status(fd, malformed ? FZN_STATUS_MALFORMED : FZN_STATUS_ERROR, refused), 0;
+		if (fzn_call_frame_said_build(row, sizeof(row), (uint8_t)sent, &row_len) != SITU_OK
+		    || fzn_call_message_build_frame_said(out, sizeof(out), (uint8_t)FZN_CMD_CALL, call, row, row_len, &k)
+		               != SITU_OK
+		    || !local_put(&fd, out, k))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	if (kind == FZN_CALL_KIND_FRAMES) {
+		struct live_kept *kept = kept_of(call, 0);
+		const uint64_t total = kept ? kept->total : 0u;
+		uint64_t from;
+
+		if (fzn_call_message_body_frames_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a frames request"), 0;
+		from = call_frames_start(kept, fzn_call_frames_from_get(b));
+		if (fzn_call_frames_row_build(row, sizeof(row), total, from, &row_len) != SITU_OK
+		    || fzn_call_message_build_frames_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, call, row, row_len, &k)
+		               != SITU_OK
+		    || !local_put(&fd, out, k))
+			return 0;
+		/* EACH KEPT FRAME A ROW, FROM who sent it (sec 1024); one that will
+		 * not read ends the answer, as it ends the verb's. */
+		for (; kept && from < total; from++) {
+			fzn_live_word_t r;
+
+			if (!fzn_live_read(kept->words[from % FZND_LIVE_KEPT], kept->lens[from % FZND_LIVE_KEPT], &r)
+			    || fzn_call_frame_build(row, sizeof(row), r.stream, r.from, r.seq, r.at_ms, r.piece, r.pieces,
+			                            r.media, (uint32_t)r.media_len, &row_len)
+			               != SITU_OK
+			    || fzn_call_message_build_frame_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, call, row, row_len,
+			                                        &k)
+			               != SITU_OK)
+				break;
+			if (!local_put(&fd, out, k))
+				return 0;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	{
+		struct call_quality rows[2u * FZND_LIVE_STREAMS];
+		const struct live_path *g = NULL;
+		const char *refused;
+		size_t got, i;
+
+		if (fzn_call_message_body_quality_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a quality request"), 0;
+		if ((refused = call_quality_path(call, fzn_call_quality_index_get(b), &g)) != NULL)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, refused), 0;
+		got = call_quality_rows(g, rows);
+		for (i = 0; i < got; i++)
+			if (fzn_call_quality_row_build(row, sizeof(row), (uint8_t)rows[i].stream, rows[i].sent ? 1u : 2u,
+			                               rows[i].received, rows[i].lost, rows[i].jitter_ms, rows[i].last_at_ms,
+			                               rows[i].held_ms, &row_len)
+			            != SITU_OK
+			    || fzn_call_message_build_quality_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, call, row, row_len,
+			                                          &k)
+			               != SITU_OK
+			    || !local_put(&fd, out, k))
+				return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+}
+
 static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                           size_t cap)
 {
@@ -38225,10 +38464,11 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	/* `get call ID quality [INDEX]`: at a call of several's hub, participant INDEX's
 	 * path, sec 1027 -- needed there, and the one participant's where there is one. */
 	if (request->parsed == FZN_VERB_GET && subject_len == 4u) {
-		struct live_kept *k = kept_of(call, 0);
-		const struct live_path *g = k ? &k->path : NULL;
+		struct call_quality rows[2u * FZND_LIVE_STREAMS];
+		const struct live_path *g = NULL;
+		const char *refused;
 		unsigned long index = 0;
-		size_t st;
+		size_t got;
 
 		if (next_word(&at, &left, &w, &w_len)) {
 			for (i = 0; i < w_len && w[i] >= '0' && w[i] <= '9' && index < 100000u; i++)
@@ -38236,44 +38476,19 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			if (i != w_len)
 				return (size_t)snprintf(reply, cap, "malformed get call ID quality [INDEX]\n");
 		}
-		if (k && k->n_participants) {
-			/* ONE JOINED, the one meant: a user rung at several hosts is still one
-			 * participant once a host answers, sec 1071. */
-			if (!index) {
-				size_t m, joined = 0;
-
-				for (m = 0; m < k->n_participants; m++)
-					if (k->participants[m].joined || k->n_participants == 1u) {
-						joined++;
-						index = (unsigned long)m + 1u;
-					}
-				if (joined != 1u)
-					index = 0;
-			}
-			if (!index || index > k->n_participants)
-				return (size_t)snprintf(reply, cap, "malformed get call ID quality INDEX, a "
-				                                    "participant's number, in a call of several\n");
-			g = &k->participants[index - 1u].path;
-		}
+		if ((refused = call_quality_path(call, index, &g)) != NULL)
+			return (size_t)snprintf(reply, cap, "malformed %s\n", refused);
+		got = call_quality_rows(g, rows);
 		n = (size_t)snprintf(reply, cap, "ok");
-		for (st = 0; g && st < FZND_LIVE_STREAMS && n + 64u < cap; st++) {
-			/* AND THE ROUND TRIP'S TWO TERMS, sec 1026: LAST, and HELD grown by
-			 * the time the report has waited here, so the client's own now
-			 * less both is the round trip to this moment's asking. */
-			if (g->tx[st].kind == FZN_LIVE_REPORT)
-				n += (size_t)snprintf(reply + n, cap - n, " %zu,sent,%lu,%lu,%u,%lu,%llu", st,
-				                      (unsigned long)g->tx[st].received,
-				                      (unsigned long)g->tx[st].lost,
-				                      (unsigned)g->tx[st].jitter_ms,
-				                      (unsigned long)g->tx[st].last_at_ms,
-				                      (unsigned long long)g->tx[st].held_ms
-				                              + (wall_ms() - g->tx_heard_ms[st]));
-			if (g->rx[st].started)
-				n += (size_t)snprintf(reply + n, cap - n, " %zu,received,%lu,%lu,%lu", st,
-				                      (unsigned long)g->rx[st].received,
-				                      (unsigned long)g->rx[st].lost,
-				                      (unsigned long)(g->rx[st].jitter16 / 16u));
-		}
+		for (i = 0; i < got && n + 64u < cap; i++)
+			n += rows[i].sent ? (size_t)snprintf(reply + n, cap - n, " %u,sent,%lu,%lu,%lu,%lu,%llu", rows[i].stream,
+			                                     (unsigned long)rows[i].received, (unsigned long)rows[i].lost,
+			                                     (unsigned long)rows[i].jitter_ms,
+			                                     (unsigned long)rows[i].last_at_ms,
+			                                     (unsigned long long)rows[i].held_ms)
+			                  : (size_t)snprintf(reply + n, cap - n, " %u,received,%lu,%lu,%lu", rows[i].stream,
+			                                     (unsigned long)rows[i].received, (unsigned long)rows[i].lost,
+			                                     (unsigned long)rows[i].jitter_ms);
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
 	/* `add frame ID STREAM SEQ AT PIECE PIECES HEX`. */
@@ -38306,36 +38521,22 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		    || !unhex_n(w, w_len, media, w_len / 2u))
 			return (size_t)snprintf(reply, cap, "malformed the media, hex, at most %u bytes\n",
 			                        (unsigned)(sizeof(media) - FZN_LIVE_FRAME_HEAD_LEN));
-		if (c->state != FZN_LIVE_UP)
-			return (size_t)snprintf(reply, cap, "error the call is not up\n");
-		lw.kind = FZN_LIVE_FRAME;
-		memcpy(lw.call, call, sizeof(call));
-		lw.stream = (uint8_t)v[0];
-		lw.seq = (uint32_t)v[1];
-		lw.at_ms = (uint32_t)v[2];
-		lw.piece = (uint16_t)v[3];
-		lw.pieces = (uint16_t)v[4];
-		lw.media = media;
-		lw.media_len = w_len / 2u;
-		if (!(n = fzn_live_write(&lw, word, sizeof(word))))
-			return (size_t)snprintf(reply, cap, "malformed a piece past its pieces\n");
-		c->heard_s = wall_clock();
 		{
-			struct live_kept *k = kept_of(call, 0);
+			const char *refused;
+			int sent = 0, malformed = 0;
 
-			/* A PLACED CALL'S FRAME to every participant joined (sec 1022). */
-			if (k && k->n_participants)
-				return say_participants(k, NULL, word, n, lw.stream) ? (size_t)snprintf(reply, cap, "ok sent\n")
-				                                     : (size_t)snprintf(reply, cap, "ok lost\n");
+			if ((refused = call_frame_put(c, (uint8_t)v[0], (uint32_t)v[1], (uint32_t)v[2], (uint16_t)v[3],
+			                              (uint16_t)v[4], media, w_len / 2u, &sent, &malformed))
+			    != NULL)
+				return (size_t)snprintf(reply, cap, "%s %s\n", malformed ? "malformed" : "error", refused);
+			return (size_t)snprintf(reply, cap, sent ? "ok sent\n" : "ok lost\n");
 		}
-		return say_frame(c->host, word, n, lw.stream) ? (size_t)snprintf(reply, cap, "ok sent\n")
-		                                               : (size_t)snprintf(reply, cap, "ok lost\n");
 	}
 	/* `list frame ID [FROM]`: `ok TOTAL FROM STREAM,SEQ,AT,PIECE,PIECES,HEX ...`, those
 	 * still kept from FROM on, as many as fit. */
 	if (request->parsed == FZN_VERB_LIST && subject_len == 5u) {
 		struct live_kept *k = kept_of(call, 0);
-		uint64_t from = 0, total = k ? k->total : 0u, first;
+		uint64_t from = 0, total = k ? k->total : 0u;
 
 		if (next_word(&at, &left, &w, &w_len)) {
 			for (i = 0; i < w_len && w[i] >= '0' && w[i] <= '9'; i++)
@@ -38343,9 +38544,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			if (i != w_len)
 				return (size_t)snprintf(reply, cap, "malformed list frame ID [FROM]\n");
 		}
-		first = total > FZND_LIVE_KEPT ? total - FZND_LIVE_KEPT : 0u;
-		if (from < first)
-			from = first;
+		from = call_frames_start(k, from);
 		n = (size_t)snprintf(reply, cap, "ok %llu %llu", (unsigned long long)total,
 		                     (unsigned long long)from);
 		for (; k && from < total; from++) {

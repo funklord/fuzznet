@@ -45,6 +45,13 @@ typedef enum fzn_call_kind {
 	FZN_CALL_KIND_RESPOND = 134,
 	FZN_CALL_KIND_HISTORY = 135,
 	FZN_CALL_KIND_PAST_ROW = 136,
+	FZN_CALL_KIND_FRAME_ADD = 137,
+	FZN_CALL_KIND_FRAME_SAID = 138,
+	FZN_CALL_KIND_FRAMES = 139,
+	FZN_CALL_KIND_FRAMES_ROW = 140,
+	FZN_CALL_KIND_FRAME_ROW = 141,
+	FZN_CALL_KIND_QUALITY = 142,
+	FZN_CALL_KIND_QUALITY_ROW = 143,
 } fzn_call_kind_t;
 
 /** Whether a value names a member of kind (section 8.7).
@@ -73,6 +80,13 @@ static inline int fzn_call_kind_is_known(fzn_call_kind_t value)
 	case FZN_CALL_KIND_RESPOND:
 	case FZN_CALL_KIND_HISTORY:
 	case FZN_CALL_KIND_PAST_ROW:
+	case FZN_CALL_KIND_FRAME_ADD:
+	case FZN_CALL_KIND_FRAME_SAID:
+	case FZN_CALL_KIND_FRAMES:
+	case FZN_CALL_KIND_FRAMES_ROW:
+	case FZN_CALL_KIND_FRAME_ROW:
+	case FZN_CALL_KIND_QUALITY:
+	case FZN_CALL_KIND_QUALITY_ROW:
 		return 1;
 	default:
 		return 0;
@@ -1346,6 +1360,543 @@ situ_err_t fzn_call_respond_validate(situ_view_t view);
 situ_err_t fzn_call_respond_check(situ_view_t view, uint32_t *which);
 #define FZN_CALL_RESPOND_WHAT_CHECK 0u
 
+/* ---- struct frame_add ---- */
+
+#define FZN_CALL_FRAME_ADD_SIZE_MIN   13u
+/* No FZN_CALL_FRAME_ADD_SIZE_MAX: nothing in the schema bounds this
+ * struct's length. Give the driving length field a `[max = N]`
+ * to make it statically allocatable. */
+
+/* INVALIDATION: nothing invalidates a frame_add view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_call_frame_add_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CALL_FRAME_ADD_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** frame_add.stream : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_call_frame_add_stream_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_call_frame_add_stream_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_call_frame_add_stream_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** frame_add.seq : u32  at AbsoluteStatic(0x01)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_call_frame_add_seq_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 1u));
+}
+static inline void fzn_call_frame_add_seq_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 1u, (uint32_t)value);
+}
+
+/** frame_add.at_ms : u32  at AbsoluteStatic(0x05)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_call_frame_add_at_ms_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 5u));
+}
+static inline void fzn_call_frame_add_at_ms_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 5u, (uint32_t)value);
+}
+
+/** frame_add.piece : u16  at AbsoluteStatic(0x09)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_call_frame_add_piece_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 9u));
+}
+static inline void fzn_call_frame_add_piece_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 9u, (uint16_t)value);
+}
+
+#define FZN_CALL_FRAME_ADD_PIECES_VALUE_MIN 1u
+
+/** frame_add.pieces : u16  at AbsoluteStatic(0x0B)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_call_frame_add_pieces_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 11u));
+}
+static inline void fzn_call_frame_add_pieces_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 11u, (uint16_t)value);
+}
+
+/** frame_add.media : u8  at AbsoluteStatic(0x0D)
+ * size=Unbounded align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_call_frame_add_media_len(situ_view_t view)
+{
+	return situ_min_u32(situ_remaining_u32(view.limit, 13u),
+		situ_remaining_u32(view.limit, 13u));
+}
+static inline uint8_t *fzn_call_frame_add_media_ptr(situ_view_t view)
+{
+	return situ_base(view) + 13u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member with no upper bound on its length
+ *              changing its length moves everything after it
+ *   remedy:    bound whatever decides the extent: `[max = N]` on a length field, `max N` after `until` for a scan, `max N` on a `while` run. A `[remaining]` member is bounded only by the frame it sits in, and an aggregate by whatever inside it is unbounded
+ */
+
+/** How many bytes one `frame_add` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_call_frame_add_extent(situ_view_t view)
+{
+	uint32_t extent = 0u;
+	extent = situ_add_sat_u32(extent, (view.limit < 13u ? 13u : view.limit));
+	return extent;
+}
+
+/* No `frame_add_required`: it ends where the view ends, so how long one is is the transport's answer rather than the message's.
+ * Framing such a message is the layer below's job -- situ can say what
+ * the bytes mean and not when they have all arrived. */
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_call_frame_add_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_frame_add_check(situ_view_t view, uint32_t *which);
+#define FZN_CALL_FRAME_ADD_PIECES_CHECK 0u
+
+/* ---- struct frame_said ---- */
+
+#define FZN_CALL_FRAME_SAID_SIZE_FIXED 1u
+#define FZN_CALL_FRAME_SAID_SIZE_MIN   1u
+#define FZN_CALL_FRAME_SAID_SIZE_MAX   1u
+
+/* INVALIDATION: nothing invalidates a frame_said view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_call_frame_said_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CALL_FRAME_SAID_SIZE_FIXED, out);
+}
+
+#define FZN_CALL_FRAME_SAID_SENT_VALUE_MAX 1u
+
+/** frame_said.sent : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_call_frame_said_sent_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_call_frame_said_sent_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_call_frame_said_sent_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `frame_said` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_call_frame_said_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CALL_FRAME_SAID_SIZE_FIXED;
+	return have >= FZN_CALL_FRAME_SAID_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_call_frame_said_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_frame_said_check(situ_view_t view, uint32_t *which);
+#define FZN_CALL_FRAME_SAID_SENT_CHECK 0u
+
+/* ---- struct frames ---- */
+
+#define FZN_CALL_FRAMES_SIZE_FIXED 8u
+#define FZN_CALL_FRAMES_SIZE_MIN   8u
+#define FZN_CALL_FRAMES_SIZE_MAX   8u
+
+/* INVALIDATION: nothing invalidates a frames view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_call_frames_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CALL_FRAMES_SIZE_FIXED, out);
+}
+
+/** frames.from : u64  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_call_frames_from_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 0u));
+}
+static inline void fzn_call_frames_from_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 0u, (uint64_t)value);
+}
+
+/** How many bytes a whole `frames` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_call_frames_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CALL_FRAMES_SIZE_FIXED;
+	return have >= FZN_CALL_FRAMES_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_call_frames_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_frames_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct frames_row ---- */
+
+#define FZN_CALL_FRAMES_ROW_SIZE_FIXED 16u
+#define FZN_CALL_FRAMES_ROW_SIZE_MIN   16u
+#define FZN_CALL_FRAMES_ROW_SIZE_MAX   16u
+
+/* INVALIDATION: nothing invalidates a frames_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_call_frames_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CALL_FRAMES_ROW_SIZE_FIXED, out);
+}
+
+/** frames_row.total : u64  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_call_frames_row_total_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 0u));
+}
+static inline void fzn_call_frames_row_total_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 0u, (uint64_t)value);
+}
+
+/** frames_row.start : u64  at AbsoluteStatic(0x08)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_call_frames_row_start_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 8u));
+}
+static inline void fzn_call_frames_row_start_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 8u, (uint64_t)value);
+}
+
+/** How many bytes a whole `frames_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_call_frames_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CALL_FRAMES_ROW_SIZE_FIXED;
+	return have >= FZN_CALL_FRAMES_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_call_frames_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_frames_row_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct quality ---- */
+
+#define FZN_CALL_QUALITY_SIZE_FIXED 2u
+#define FZN_CALL_QUALITY_SIZE_MIN   2u
+#define FZN_CALL_QUALITY_SIZE_MAX   2u
+
+/* INVALIDATION: nothing invalidates a quality view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_call_quality_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CALL_QUALITY_SIZE_FIXED, out);
+}
+
+/** quality.index : u16  at AbsoluteStatic(0x00)
+ * size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_call_quality_index_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 0u));
+}
+static inline void fzn_call_quality_index_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 0u, (uint16_t)value);
+}
+
+/** How many bytes a whole `quality` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_call_quality_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CALL_QUALITY_SIZE_FIXED;
+	return have >= FZN_CALL_QUALITY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_call_quality_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_quality_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct quality_row ---- */
+
+#define FZN_CALL_QUALITY_ROW_SIZE_FIXED 26u
+#define FZN_CALL_QUALITY_ROW_SIZE_MIN   26u
+#define FZN_CALL_QUALITY_ROW_SIZE_MAX   26u
+
+/* INVALIDATION: nothing invalidates a quality_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_call_quality_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CALL_QUALITY_ROW_SIZE_FIXED, out);
+}
+
+/** quality_row.stream : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_call_quality_row_stream_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_call_quality_row_stream_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_call_quality_row_stream_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CALL_QUALITY_ROW_DIRECTION_VALUE_MIN 1u
+#define FZN_CALL_QUALITY_ROW_DIRECTION_VALUE_MAX 2u
+
+/** quality_row.direction : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_call_quality_row_direction_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_call_quality_row_direction_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_call_quality_row_direction_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** quality_row.received : u32  at AbsoluteStatic(0x02)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_call_quality_row_received_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 2u));
+}
+static inline void fzn_call_quality_row_received_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 2u, (uint32_t)value);
+}
+
+/** quality_row.lost : u32  at AbsoluteStatic(0x06)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_call_quality_row_lost_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 6u));
+}
+static inline void fzn_call_quality_row_lost_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 6u, (uint32_t)value);
+}
+
+/** quality_row.jitter_ms : u32  at AbsoluteStatic(0x0A)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_call_quality_row_jitter_ms_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 10u));
+}
+static inline void fzn_call_quality_row_jitter_ms_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 10u, (uint32_t)value);
+}
+
+/** quality_row.last_at_ms : u32  at AbsoluteStatic(0x0E)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_call_quality_row_last_at_ms_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 14u));
+}
+static inline void fzn_call_quality_row_last_at_ms_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 14u, (uint32_t)value);
+}
+
+/** quality_row.held_ms : u64  at AbsoluteStatic(0x12)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_call_quality_row_held_ms_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 18u));
+}
+static inline void fzn_call_quality_row_held_ms_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 18u, (uint64_t)value);
+}
+
+/** How many bytes a whole `quality_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_call_quality_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CALL_QUALITY_ROW_SIZE_FIXED;
+	return have >= FZN_CALL_QUALITY_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_call_quality_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_quality_row_check(situ_view_t view, uint32_t *which);
+#define FZN_CALL_QUALITY_ROW_DIRECTION_CHECK 0u
+
 /* ---- struct message ---- */
 
 #define FZN_CALL_MESSAGE_SIZE_MIN   10u
@@ -1857,6 +2408,160 @@ static inline situ_err_t fzn_call_message_body_past_row_view(situ_view_t view, s
 #define FZN_CALL_MESSAGE_BODY_PAST_ROW_OUTCOME_VALUE_MIN 1u
 #define FZN_CALL_MESSAGE_BODY_PAST_ROW_OUTCOME_VALUE_MAX 7u
 
+/* message.body.frame_add, present when the discriminant selects `kind.frame_add`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `frame_add` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_call_message_body_frame_add_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(10u, view.limit), situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_call_frame_add_extent(whole);
+}
+static inline situ_err_t fzn_call_message_body_frame_add_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_call_message_kind_get(view) != 137u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 10u, situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_call_frame_add_extent(whole);
+	if (size < 13u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 10u, size, out);
+}
+
+#define FZN_CALL_MESSAGE_BODY_FRAME_ADD_PIECES_VALUE_MIN 1u
+
+/** message.body.frame_said, present when the discriminant selects `kind.frame_said`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_call_message_body_frame_said_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_call_message_kind_get(view) != 138u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 10u, FZN_CALL_FRAME_SAID_SIZE_FIXED, out);
+}
+
+#define FZN_CALL_MESSAGE_BODY_FRAME_SAID_SENT_VALUE_MAX 1u
+
+/** message.body.frames, present when the discriminant selects `kind.frames`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_call_message_body_frames_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_call_message_kind_get(view) != 139u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 10u, FZN_CALL_FRAMES_SIZE_FIXED, out);
+}
+
+/** message.body.frames_row, present when the discriminant selects `kind.frames_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_call_message_body_frames_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_call_message_kind_get(view) != 140u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 10u, FZN_CALL_FRAMES_ROW_SIZE_FIXED, out);
+}
+
+/* message.body.frame_row, present when the discriminant selects `kind.frame_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `frame_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_call_message_body_frame_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(10u, view.limit), situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_call_frame_extent(whole);
+}
+static inline situ_err_t fzn_call_message_body_frame_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_call_message_kind_get(view) != 141u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 10u, situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_call_frame_extent(whole);
+	if (size < 15u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 10u, size, out);
+}
+
+#define FZN_CALL_MESSAGE_BODY_FRAME_ROW_PIECES_VALUE_MIN 1u
+
+/** message.body.quality, present when the discriminant selects `kind.quality`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_call_message_body_quality_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_call_message_kind_get(view) != 142u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 10u, FZN_CALL_QUALITY_SIZE_FIXED, out);
+}
+
+/** message.body.quality_row, present when the discriminant selects `kind.quality_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_call_message_body_quality_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_call_message_kind_get(view) != 143u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 10u, FZN_CALL_QUALITY_ROW_SIZE_FIXED, out);
+}
+
+#define FZN_CALL_MESSAGE_BODY_QUALITY_ROW_DIRECTION_VALUE_MIN 1u
+#define FZN_CALL_MESSAGE_BODY_QUALITY_ROW_DIRECTION_VALUE_MAX 2u
+
 /* No `message_required`: one of its members has no length this can compute.
  * Framing such a message is the layer below's job -- situ can say what
  * the bytes mean and not when they have all arrived. */
@@ -1910,6 +2615,13 @@ situ_err_t fzn_call_message_check(situ_view_t view, uint32_t *which);
 #define FZN_CALL_MESSAGE_BODY_RESPOND_CHECK 21u
 #define FZN_CALL_MESSAGE_BODY_HISTORY_CHECK 22u
 #define FZN_CALL_MESSAGE_BODY_PAST_ROW_CHECK 23u
+#define FZN_CALL_MESSAGE_BODY_FRAME_ADD_CHECK 24u
+#define FZN_CALL_MESSAGE_BODY_FRAME_SAID_CHECK 25u
+#define FZN_CALL_MESSAGE_BODY_FRAMES_CHECK 26u
+#define FZN_CALL_MESSAGE_BODY_FRAMES_ROW_CHECK 27u
+#define FZN_CALL_MESSAGE_BODY_FRAME_ROW_CHECK 28u
+#define FZN_CALL_MESSAGE_BODY_QUALITY_CHECK 29u
+#define FZN_CALL_MESSAGE_BODY_QUALITY_ROW_CHECK 30u
 
 #ifdef __cplusplus
 }
