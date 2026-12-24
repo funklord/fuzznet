@@ -99749,6 +99749,11 @@ retargeted at the page's new shape and still caught by `schema_test`.
   asking, in, refused, busy with its wait or silent, the audience, and how long in and quiet
   (`fzn_rpc_visits`, the connect view). Its rows are read by `logins_door`, whose range now
   ends at 192.
+- **A machine let in** (`fzn_rpc_host_join_admit`, the estate tree's): whether this host's own
+  `net/address` is set read by SETTINGS' `value` (its row's AT 1 the host's own, as `get setting
+  host` read it), and the machine approved by IDENTITY's `approve`, as sec 2002 approves a join;
+  this host's address, where one is given, set by SETTINGS' `setting` (`node_set_own_address`,
+  under the join's approval too). No op was added.
 
 **Tested (contacts):** `rpc_test`'s `test_check_in_binary` -- the request's bytes and act, the
 row read, a number of another length and one with no STATUS refused, `get contact-check` asked
@@ -99759,3 +99764,7 @@ the binary leg. Sabotage: `contacts-check-*`.
 and in, and `list visit` asked of a node of before; `rpc_probe` reads the visits held to the
 binary leg, and failed `fzn_rpc_visits: (asked list visit)` before `logins_door`'s range was
 widened. Sabotage: `logins-visits-*`; `door-binary-unrouted` retargeted at the wider range.
+
+**Tested (a machine let in):** `rpc_test`'s `test_admit_in_binary` -- two binary asks, whether
+this host says where read from the value row, the card read from the approval. Not run live: it
+needs a second host's join request. Sabotage: `admit-*`.

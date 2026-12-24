@@ -6797,6 +6797,42 @@ static void test_visits_in_binary(void)
 	}
 }
 
+/* A MACHINE LET IN, IN BINARY, sec 2019: whether this host says where it is
+ * read by SETTINGS' value, and the machine approved by IDENTITY's. */
+static void test_admit_in_binary(void)
+{
+	static struct bscript admit;
+	uint8_t row[400], m[420], record[FZN_RPC_PREKEY_RECORD_LEN];
+	uint32_t row_len = 0, n = 0;
+	char card[256];
+	int says_where = 0;
+
+	{
+		uint8_t value[64];
+		const char where[] = "10.0.0.5 4000";
+		const char given[] = "FZN4:abc";
+
+		if (fzn_settings_local_value_row_build(value, sizeof(value), 1u, 0u, (const uint8_t *)where,
+		                                       (uint32_t)strlen(where), &row_len)
+		            == SITU_OK
+		    && fzn_settings_local_message_build_value_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, value, row_len, &n)
+		               == SITU_OK)
+			framed(&admit, 0, m, n);
+		status_onto(&admit, 0, FZN_STATUS_OK, NULL);
+		if (fzn_identity_local_approve_row_build(row, sizeof(row), (const uint8_t *)given, (uint32_t)strlen(given),
+		                                         &row_len)
+		    == SITU_OK)
+			identity_onto(&admit, 1, row, row_len, fzn_identity_local_message_build_approve_row);
+		memset(record, 0x01, sizeof(record));
+		bon(&c, &admit);
+		CHECK(fzn_rpc_host_join_admit(&c, record, sizeof(record), NULL, 0, card, sizeof card, &says_where)
+		                      == FZN_RPC_OK
+		              && says_where && !strcmp(card, given) && admit.at == 2u && admit.asked[0][0] == FZN_CMD_SETTINGS
+		              && admit.asked[0][1] == 0x86 && !strncmp(c.asked, "binary 20 88", 12),
+		      "a machine was not let in in binary, or whether this host says where it is not read");
+	}
+}
+
 /* ONE SIBLING framed onto answer `i`, sec 1176. */
 static void sibling_onto(struct bscript *s, size_t i, uint8_t first, uint8_t paired, const char *where,
                          const char *name)
@@ -7829,6 +7865,7 @@ int main(void)
 	test_settings_schema_in_binary();
 	test_check_in_binary();
 	test_visits_in_binary();
+	test_admit_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();

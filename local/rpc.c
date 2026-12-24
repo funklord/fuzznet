@@ -3817,10 +3817,25 @@ static int node_split_address(const char *address, size_t address_len, size_t *h
 
 /* This host's own `net/address`, which fuzznet's join card carries for the
  * approver (its sec 671) and an estate reads a member's from. */
+static int setting_binary(fzn_rpc_t *c, uint8_t op, const char *key, size_t key_len, int clear, const char *value,
+                          size_t value_len, fzn_rpc_config_get_resp_t *out, int *text);
+
 static int node_set_own_address(fzn_rpc_t *c, const char *address, size_t address_len) {
 	size_t host_len = 0, port = 0;
 	if (!node_split_address(address, address_len, &host_len, &port))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "an address is HOST:PORT");
+	/* IN BINARY FIRST, sec 2019: `net/address` set where its declaration
+	 * says, this host's, as the verb below sets it. */
+	{
+		char value[FZN_RPC_CONFIG_VALUE_MAX + 1];
+		const int n = snprintf(value, sizeof value, "%.*s %zu", (int)host_len, address, port);
+		int text = 0;
+		if (n > 0 && (size_t)n < sizeof value) {
+			const int rc = setting_binary(c, FZN_SETTINGS_LOCAL_OP_SETTING, "net.address", 11, 0, value, (size_t)n,
+			                              NULL, &text);
+			if (!text) return rc;
+		}
+	}
 	char arg[FZN_REQUEST_MAX];
 	return node_ack(c, "set", arg,
 	                snprintf(arg, sizeof arg, "setting host net/address %.*s %zu", (int)host_len,
@@ -4468,12 +4483,31 @@ int fzn_rpc_host_join_admit(fzn_rpc_t *c, const uint8_t *request, size_t request
 	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	int rc = fzn_rpc_node(c, "get", "setting host net/address", 24, &rest, &rest_len);
-	*says_where = rc == FZN_RPC_OK && rest_len && !(rest_len >= 6 && !memcmp(rest, "absent", 6));
+	int rc, text = 0;
+	/* IN BINARY FIRST, sec 2019: whether this host's own `net/address` is
+	 * set, then the machine let in as `add peer RECORD delegable` lets it
+	 * (IDENTITY 32's approve); each by its verb from a node of before. */
+	{
+		static fzn_rpc_config_get_resp_t own;
+		rc = setting_binary(c, FZN_SETTINGS_LOCAL_OP_VALUE, "net.address", 11, 0, NULL, 0, &own, &text);
+		if (!text) *says_where = rc == FZN_RPC_OK && own.set_at == FZN_SCHEMA_HOST && own.value_len;
+	}
+	if (text) {
+		rc = fzn_rpc_node(c, "get", "setting host net/address", 24, &rest, &rest_len);
+		*says_where = rc == FZN_RPC_OK && rest_len && !(rest_len >= 6 && !memcmp(rest, "absent", 6));
+	}
 	char hex[2 * FZN_RPC_PREKEY_RECORD_LEN + 1], arg[FZN_REQUEST_MAX];
-	fzn_hex_encode(request, request_len, hex);
-	rc = fzn_rpc_node(c, "add", arg, (size_t)snprintf(arg, sizeof arg, "peer %s delegable", hex), &rest, &rest_len);
-	if (rc != FZN_RPC_OK) return rc;
+	static char said[8001];
+	rc = approve_binary(c, request, said, sizeof said, &rest_len, &text);
+	if (!text && rc != FZN_RPC_OK) return rc;
+	if (!text) {
+		rest = said;
+	} else {
+		fzn_hex_encode(request, request_len, hex);
+		rc = fzn_rpc_node(c, "add", arg, (size_t)snprintf(arg, sizeof arg, "peer %s delegable", hex), &rest,
+		                  &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+	}
 	if (rest_len < FZN_PROVISION_TEXT_PREFIX_LEN || memcmp(rest, FZN_PROVISION_TEXT_PREFIX, FZN_PROVISION_TEXT_PREFIX_LEN)
 	    || rest_len >= cap || memchr(rest, ' ', rest_len))
 		return unreadable(c);

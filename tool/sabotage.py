@@ -35272,7 +35272,20 @@ SABOTAGES = [
 		"",
 		"a busy door's wait read in binary is none, so the visit is asked again at once; rpc_test -- sec 2019",
 	),
-
+	(
+		"admit-where-unread",
+		"local/rpc.c",
+		"\t\tif (!text) *says_where = rc == FZN_RPC_OK && own.set_at == FZN_SCHEMA_HOST && own.value_len;\n",
+		"\t\tif (!text) *says_where = 0;\n",
+		"a machine let in is told this host says nowhere it is, though it does; rpc_test -- sec 2019",
+	),
+	(
+		"admit-approve-in-text",
+		"local/rpc.c",
+		"\trc = approve_binary(c, request, said, sizeof said, &rest_len, &text);\n",
+		"\trc = FZN_RPC_OK;\n\ttext = 1;\n",
+		"a machine is let in by `add peer RECORD delegable` in text again, as at master; rpc_test -- sec 2019",
+	),
 ]
 
 
