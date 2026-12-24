@@ -138,6 +138,10 @@ void fzn_group_view::set_group(const QString &name)
 	 * left the old group's members under the new one's title
 	 * (fuzzypickles' test_the_roster_follows_the_selection). */
 	if (name != m_group) {
+		/* AN ARMED PRESS IS THE OLD GROUP's, sec 2025, and goes with it:
+		 * armed for carol in A, one press in B took her out of B, and
+		 * Leave armed in A left A at one press after a look at B. */
+		m_again = fzn_press_again();
 		m_members->clear();
 		m_contacts->clear();
 		m_members->setAccessibleName(tr("Members"));

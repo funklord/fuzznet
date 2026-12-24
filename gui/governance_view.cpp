@@ -208,6 +208,10 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 		connect(no, &QPushButton::clicked, this, [this]() { m_replace_bar->hide(); });
 	}
 	m_replace_bar->hide();
+	connect(m_lost, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+	        [this](int) { replace_choice_moved(); });
+	connect(m_successor, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+	        [this](int) { replace_choice_moved(); });
 	col->addWidget(m_replace_bar);
 	col->addWidget(m_successions_status);
 
@@ -543,6 +547,7 @@ bool fzn_governance_view::refresh()
 	bool a = fill_roots(), b = fill_votes() && fill_setting_votes(), c = fill_successions(),
 	     d = fill_staged(), e = fill_preset();
 
+	replace_asked_gone();
 	return a && b && c && d && e;
 }
 
@@ -851,6 +856,7 @@ bool fzn_governance_view::fill_hosts()
 	const QString lost = m_lost->currentData().toString(), now = m_successor->currentData().toString();
 	bool ok = true;
 
+	m_hosts_filling = true;
 	m_lost->clear();
 	m_successor->clear();
 	m_names.clear();
@@ -884,8 +890,37 @@ bool fzn_governance_view::fill_hosts()
 		m_lost->setCurrentIndex(m_lost->findData(lost));
 	if (m_successor->findData(now) >= 0)
 		m_successor->setCurrentIndex(m_successor->findData(now));
+	m_hosts_filling = false;
 	m_replace->setEnabled(m_lost->count() > 0);
 	return ok;
+}
+
+/* A DEVICE ASKED ABOUT AND GONE, sec 2025: the question is taken back
+ * and said, rather than left to be answered about another. After the
+ * re-keys, whose count would say over it. */
+void fzn_governance_view::replace_asked_gone()
+{
+	if (!replace_asked() || (m_lost->findData(m_asked_lost) >= 0 && m_successor->findData(m_asked_now) >= 0))
+		return;
+	m_replace_bar->hide();
+	m_successions_status->setText(QStringLiteral("%1 is no longer among your devices; nothing was replaced.")
+	                                      .arg(m_lost->findData(m_asked_lost) < 0 ? m_asked_lost_name
+	                                                                               : m_asked_now_name));
+}
+
+/* A CHOOSER MOVED WHILE THE QUESTION STANDS, sec 2025: by the person, or
+ * by anything but a refresh putting the same device back, the question no
+ * longer says what Replace would do, so it is taken back. */
+void fzn_governance_view::replace_choice_moved()
+{
+	if (m_hosts_filling || !replace_asked())
+		return;
+	if (m_lost->currentData().toString() == m_asked_lost && m_successor->currentData().toString() == m_asked_now)
+		return;
+	m_replace_bar->hide();
+	m_successions_status->setText(
+	        QStringLiteral("The choice changed after the question; nothing was replaced. Press Replace... to be "
+	                       "asked about it."));
 }
 
 QStringList fzn_governance_view::replace_choices() const
@@ -924,13 +959,19 @@ void fzn_governance_view::ask_replace()
 	                                           "charge or not, and from now on what named %1 names %2. It is not "
 	                                           "undone here.")
 	                                    .arg(m_lost->currentText(), m_successor->currentText()));
+	m_asked_lost = lost;
+	m_asked_now = now;
+	m_asked_lost_name = m_lost->currentText();
+	m_asked_now_name = m_successor->currentText();
 	m_replace_bar->show();
 }
 
 bool fzn_governance_view::replace()
 {
-	const QString lost = m_lost->currentData().toString(), now = m_successor->currentData().toString();
-	const QString lost_name = m_lost->currentText(), now_name = m_successor->currentText();
+	/* THE DEVICES THE QUESTION NAMED, sec 2025: a chooser moved since,
+	 * or a device gone in a refresh, has taken the question back. */
+	const QString lost = m_asked_lost, now = m_asked_now;
+	const QString lost_name = m_asked_lost_name, now_name = m_asked_now_name;
 
 	if (!replace_asked())
 		return false;

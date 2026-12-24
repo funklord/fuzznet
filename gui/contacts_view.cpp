@@ -354,18 +354,30 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		else if (m_contacts->currentRow() >= 0)
 			(void)rename();
 	});
-	/* ONE-WAY ACTS ASKED BY PRESSING AGAIN (sec 1515). */
+	/* ONE-WAY ACTS ASKED BY PRESSING AGAIN (sec 1515), armed for the row's
+	 * key and said by the row's name (sec 2025): armed by the name typed,
+	 * Remove asked about one name and removed the row's, and two requests
+	 * giving no name shared one arming. */
 	connect(m_reject, &QPushButton::clicked, [this]() {
-		const QString who = m_name->text();
-		if (m_again.confirmed(QStringLiteral("reject ") + who))
+		const int row = m_requests->currentRow();
+		if (row < 0 || row >= m_keys->request.size() || !m_requests->item(row, 0))
+			return;
+		const QString proposed = m_requests->item(row, 0)->text();
+		const QString key = QString::fromLatin1(m_keys->request.at(row).toHex());
+		if (m_again.confirmed(QStringLiteral("reject ") + key))
 			reject();
+		else if (proposed == tr("(no name given)"))
+			say(tr("Press Reject again to turn away the request that gives no name, key %1.").arg(key.left(16)));
 		else
-			say(tr("Press Reject again to turn away %1's request.").arg(who));
+			say(tr("Press Reject again to turn away %1's request.").arg(proposed));
 	});
 	connect(m_rename, &QPushButton::clicked, [this]() { rename(); });
 	connect(m_remove, &QPushButton::clicked, [this]() {
-		const QString who = m_name->text();
-		if (m_again.confirmed(QStringLiteral("remove ") + who))
+		const int row = m_contacts->currentRow();
+		if (row < 0 || row >= m_keys->contact.size() || !m_contacts->item(row, 0))
+			return;
+		const QString who = m_contacts->item(row, 0)->text();
+		if (m_again.confirmed(QStringLiteral("remove ") + QString::fromLatin1(m_keys->contact.at(row).toHex())))
 			remove();
 		else
 			/* AND HOW TO UNDO IT (sec 1555), fuzzypickles' 0955Z item 4. */

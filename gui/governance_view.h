@@ -161,6 +161,13 @@ private:
 	QPushButton *m_replace;
 	QWidget *m_replace_bar;
 	QLabel *m_replace_question;
+	/* WHAT THE QUESTION ASKED, sec 2025: the keys and names the Replace
+	 * question named, acted on by its Replace -- not the choosers as they
+	 * stand when it is pressed, which a refresh or a slip may have moved. */
+	QString m_asked_lost, m_asked_now, m_asked_lost_name, m_asked_now_name;
+	bool m_hosts_filling = false;
+	void replace_choice_moved();
+	void replace_asked_gone();
 	bool fill_hosts();
 	/* A DEVICE BY ITS NAME, sec 1723: this user's devices' keys, in hex,
 	 * each to its name, filled by fill_hosts; a key not among them, or

@@ -47,6 +47,8 @@ static int dan_shares;
 /* A DEVICE THAT MAY NOT WRITE THE ESTATE'S SETTINGS, sec 2028: a share held
  * here alone, `ok host`. */
 static int host_only;
+/* THE CONTACTS UNREADABLE, so dan, who shares nothing, has no row (sec 2025). */
+static int contacts_away;
 static char last[160];
 /* THE RETENTION RULES, sec 1610: this host's, in the node's spelling, the
  * estate's one, and whether an add is refused. */
@@ -142,6 +144,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "c0c0000000000000,4,0,59.3400000,18.0600000,1700003540,-,-,10,10,-,0,bob "
 		                        "e0e0000000000000,2,0,59.3000000,18.1000000,1699996400,-,-,1000,1000,-,1,eve\n");
 	/* BOB IS GRANTED THIS HOST'S POSITION TO ABOUT 1 KM; EVE NOTHING. */
+	if (contacts_away && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "error the store refused\n");
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 4 0 bob,%064d eve,%064d dan,%064d gone,%064d,suspended\n",
 		                        0, 0, 0, 0);
@@ -356,6 +360,19 @@ int main(int argc, char **argv)
 	v.set_precision(1);
 	CHECK(v.share(true) && !strcmp(last, "grant stream location dan 1"),
 	      "dan, who shares nothing back, was not granted this host's position");
+	/* THE ONE CHOSEN UNREAD, sec 2025: the contacts not read, dan has no
+	 * row; the first was chosen for the person, and Share went to bob. */
+	contacts_away = 1;
+	last[0] = '\0';
+	CHECK(v.refresh() && v.chosen().isEmpty()
+	              && v.status() == "dan is not in the list just now, so nothing is chosen; choose a contact again."
+	              && !v.share(true) && !last[0],
+	      "dan unread, another contact was chosen for the person and Share went there");
+	CHECK(v.refresh() && v.chosen().isEmpty() && !v.share(true) && !last[0],
+	      "dan still unread, another contact was chosen for the person at the next refresh");
+	contacts_away = 0;
+	CHECK(v.refresh() && v.chosen() == "dan", "dan back in the list was not chosen again");
+	v.select(2);
 
 	{
 		QTableWidget *t = v.findChild<QTableWidget *>();

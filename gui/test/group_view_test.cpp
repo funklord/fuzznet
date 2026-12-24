@@ -100,6 +100,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		earlier = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* A SECOND GROUP, carol in it too (sec 2025). */
+	if (!strcmp(line, "get group work member 0"))
+		return (size_t)snprintf(reply, cap, "ok 3 0 *" SELF " *bob carol\n");
+	if (!strcmp(line, "get group work backfill"))
+		return (size_t)snprintf(reply, cap, "ok 1\n");
+	if (!strcmp(line, "remove member work carol"))
+		return (size_t)snprintf(reply, cap, "ok\n");
 	if (!strcmp(line, "remove group family"))
 		return (size_t)snprintf(reply, cap, "ok\n");
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
@@ -285,6 +292,52 @@ int main(int argc, char **argv)
 		      "an unreadable earlier-lines setting failed the roster, or was not said");
 	}
 	earlier_away = 0;
+	/* AN ARMED PRESS KNOWS ITS GROUP, sec 2025: Remove pressed once for
+	 * carol in family, then work chosen and carol in it, and one press
+	 * took her out of work. */
+	snprintf(members, sizeof members, "4 0 *" SELF " *bob carol dan");
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *remove_button = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Remove")
+				remove_button = b;
+		CHECK(v.refresh() && list && remove_button && list->count() == 4, "fixture: carol in family");
+		if (list && remove_button) {
+			list->setCurrentRow(2);
+			remove_button->click();
+		}
+		CHECK(v.status() == "Press Remove again to take carol out of family; an admin can add them back.",
+		      "fixture: Remove armed for carol in family");
+		v.set_group("work");
+		CHECK(v.refresh() && list && list->count() == 3 && v.members().filter("carol").size() == 1,
+		      "fixture: carol in work");
+		if (list && remove_button) {
+			list->setCurrentRow(2);
+			remove_button->click();
+		}
+		CHECK(!strstr(asked, "remove member work carol")
+		              && v.status() == "Press Remove again to take carol out of work; an admin can add them back.",
+		      "a press armed for carol in family took her out of work at one press");
+		v.set_group("family");
+		(void)v.refresh();
+		/* Leave armed in family, a look at work and back: one press left. */
+		QPushButton *leave_button = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Leave group")
+				leave_button = b;
+		if (leave_button)
+			leave_button->click();
+		v.set_group("work");
+		(void)v.refresh();
+		v.set_group("family");
+		(void)v.refresh();
+		asked[0] = '\0';
+		if (leave_button)
+			leave_button->click();
+		CHECK(leave_button && !strstr(asked, "remove group family") && v.status().startsWith("Press Leave group again"),
+		      "Leave armed in family before a look at work left family at one press");
+	}
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
 

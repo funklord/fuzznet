@@ -185,6 +185,9 @@ private:
 	std::function<QString()> m_platform_reason;
 	std::function<void(const QString &)> m_on_chosen;
 	QString m_chosen_told;
+	/* THE ONE CHOSEN, NOT IN THE LAST REFILL, sec 2025: chosen again when
+	 * it is back, and nobody chosen for the person meanwhile. */
+	QString m_lost_choice;
 
 	QLabel *m_own;
 	QTableWidget *m_table;

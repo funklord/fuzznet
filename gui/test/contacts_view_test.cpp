@@ -35,6 +35,8 @@ extern "C" {
 #include <string.h>
 
 static int unnamed_request;
+/* TWO REQUESTS, NEITHER NAMED (sec 2025). */
+static int two_unnamed;
 /* The request's device on its card's word (sec 2009), or a node from before that says
  * nothing of it. */
 static int on_word_request, whose_unsaid;
@@ -55,6 +57,7 @@ static int checks, failures;
 #define CAL "ca10000000000000000000000000000000000000000000000000000000000004"
 #define ZED "2ed0000000000000000000000000000000000000000000000000000000000005"
 #define DEE "dee0000000000000000000000000000000000000000000000000000000000006"
+#define FOX "f0c0000000000000000000000000000000000000000000000000000000000007"
 
 /* A REAL CARD, `get card ada` of a fuzznetd of 2026-11-26 (sec 1484): its
  * shape is what the view reads; its signature is the node's to check. */
@@ -177,6 +180,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	 * item 5). */
 	if (!strcmp(line, "list asked 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
+	if (two_unnamed && !strcmp(line, "list request 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 %s,,1700000000,10.0.0.9:48080,theirs %s,,1700000000,10.0.0.8:48080,theirs\n",
+		                        EVE, FOX);
 	if (!strcmp(line, "list request 0"))
 		return nobody_asks ? (size_t)snprintf(reply, cap, "ok 0\n")
 		                   : (size_t)snprintf(reply, cap, "ok 1 %s,%s,1700000000,10.0.0.9:48080%s\n", EVE,
@@ -352,6 +358,45 @@ int main(int argc, char **argv)
 
 	v.select_request(0);
 	CHECK(v.reject() && !strcmp(last, "remove request " EVE), "a request was not rejected by its key");
+
+	/* WHAT A FIRST PRESS ARMS IS THE ROW's, sec 2025: Remove asked about
+	 * the name typed and removed the row's; two requests giving no name
+	 * shared one arming, so Reject pressed on one turned away the other at
+	 * one press. */
+	{
+		QPushButton *remove_button = nullptr, *reject_button = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Remove")
+				remove_button = b;
+			if (b->text() == "Reject")
+				reject_button = b;
+		}
+		v.select_contact(0);
+		v.set_name("robert");
+		last[0] = '\0';
+		if (remove_button)
+			remove_button->click();
+		CHECK(remove_button && !last[0] && v.status().startsWith("Press Remove again to remove bob as a contact"),
+		      "Remove asked about the name typed, not the contact it removes");
+		v.select_contact(1);
+		v.select_contact(0);
+		two_unnamed = 1;
+		CHECK(v.refresh() && v.requests().size() == 2, "fixture: two requests giving no name");
+		v.select_request(0);
+		if (reject_button)
+			reject_button->click();
+		CHECK(reject_button && !last[0], "fixture: the first press on the first request turned it away");
+		v.select_request(1);
+		if (reject_button)
+			reject_button->click();
+		CHECK(!last[0] && v.status().startsWith("Press Reject again"),
+		      "Reject armed on one request with no name turned away another at one press");
+		if (reject_button)
+			reject_button->click();
+		CHECK(!strcmp(last, "remove request " FOX), "the second press did not turn away the request it asked about");
+		two_unnamed = 0;
+		CHECK(v.refresh(), "fixture: the requests as before");
+	}
 
 	/* A FINGER DOWN ON ALICE, and a contact added above her meanwhile:
 	 * the table waits for it to be let go, so the row let go of is the

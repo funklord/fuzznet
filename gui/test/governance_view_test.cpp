@@ -69,6 +69,7 @@ static struct {
 	int x_votes;
 	int shared_machine;
 	int staged_left;
+	int no_phone; /* the phone gone from this user's hosts, sec 2025 */
 	QStringList asked;
 } node;
 
@@ -197,6 +198,8 @@ static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 		return say(reply, cap, QStringLiteral("ok 0 0 0"));
 	if (line == QLatin1String("get node"))
 		return say(reply, cap, QStringLiteral("ok udp 4000 started 1"));
+	if (line == QLatin1String("list sibling 0") && node.no_phone)
+		return say(reply, cap, QStringLiteral("ok 1 0 %1,-,unpaired,-,tablet").arg(QLatin1String(DEV_Y)));
 	if (line == QLatin1String("list sibling 0"))
 		return say(reply, cap,
 		           QStringLiteral("ok 2 0 %1,192.0.2.4:4000,%2,9,phone %3,-,unpaired,-,tablet")
@@ -420,6 +423,30 @@ int main(int argc, char **argv)
 	              && view.successions_status()
 	                         == QLatin1String("phone is replaced by desk (this device), and taken out for all your devices."),
 	      "replacing the phone by this device did not name both full keys, or not say it is taken out");
+	/* ---- WHAT THE QUESTION NAMED, NOT THE CHOOSERS AS THEY STAND (sec
+	 * 2025): "Replace phone by desk?" answered after the tablet was chosen
+	 * replaced the tablet; and a refresh that took the phone away moved
+	 * the chooser to the tablet under the standing question. */
+	{
+		const QString tablet = QStringLiteral("add succession %1 %2").arg(QLatin1String(DEV_Y), QLatin1String(HERE));
+
+		view.choose_replaced(1, 0);
+		view.ask_replace();
+		view.choose_replaced(2, 0);
+		CHECK(!view.replace_asked() && !view.replace() && asked_count(tablet) == 0
+		              && view.successions_status().startsWith(QLatin1String("The choice changed after the question")),
+		      "a chooser moved under the Replace question, and Replace acted on the new choice");
+		view.choose_replaced(1, 0);
+		view.ask_replace();
+		node.no_phone = 1;
+		CHECK(view.refresh() || true, "fixture: the phone gone");
+		CHECK(!view.replace_asked() && !view.replace() && asked_count(tablet) == 0
+		              && view.successions_status()
+		                         == QLatin1String("phone is no longer among your devices; nothing was replaced."),
+		      "the phone asked about went in a refresh, and Replace acted on the device the chooser fell to");
+		node.no_phone = 0;
+		CHECK(view.refresh() || true, "fixture: the phone back");
+	}
 	node.y_in_charge = 1;
 	/* ---- THE ROOTS BY NAME (sec 1980): the tablet as the votes say it, the
 	 * spare as the paper it is, this device's own key as this device's. */

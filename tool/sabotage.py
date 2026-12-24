@@ -35321,6 +35321,62 @@ SABOTAGES = [
 		"\tif (!text) return rc;\n\treturn node_log_show(c, out);\n",
 		"a log answered with no head row is taken as nothing logged; rpc_test -- sec 2019",
 	),
+	(
+		'governance-view-replace-choice-moved',
+		'gui/governance_view.cpp',
+		'\tif (m_hosts_filling || !replace_asked())\n',
+		'\tif (1)\n',
+		'a chooser moved under the Replace question leaves it standing, and Replace acts on the new choice; governance_view_test -- sec 2025',
+	),
+	(
+		'governance-view-replace-asked-gone',
+		'gui/governance_view.cpp',
+		'\treplace_asked_gone();\n',
+		'',
+		'a device asked about and gone in a refresh leaves the question standing over the device the chooser fell to; governance_view_test -- sec 2025',
+	),
+	(
+		'group-view-armed-kept-across-groups',
+		'gui/group_view.cpp',
+		'\t\tm_again = fzn_press_again();\n',
+		'',
+		"a press armed in one group is the next group's second press: carol out of B at one press; group_view_test -- sec 2025",
+	),
+	(
+		'location-view-lost-choice-unsaid',
+		'gui/location_view.cpp',
+		'\t} else if (place.had_choice() && !was_chosen.isEmpty()) {\n',
+		'\t} else if (0) {\n',
+		'the contact chosen and not in a refill leaves the first chosen for the person, and Share mine goes to it; location_view_test -- sec 2025',
+	),
+	(
+		'location-view-lost-choice-first-again',
+		'gui/location_view.cpp',
+		'\tif (chosen < 0 && m_lost_choice.isEmpty() && m_table->rowCount() > 0) {\n',
+		'\tif (chosen < 0 && m_table->rowCount() > 0) {\n',
+		'the next refresh after a choice went chooses the first for the person; location_view_test -- sec 2025',
+	),
+	(
+		'location-view-lost-choice-not-found-again',
+		'gui/location_view.cpp',
+		'\t\t\tif (it->column() == 0 && chosen < 0)\n',
+		'\t\t\tif (0)\n',
+		'the contact chosen, back in a refill, is not chosen again; location_view_test -- sec 2025',
+	),
+	(
+		'contacts-view-reject-armed-by-name',
+		'gui/contacts_view.cpp',
+		'\t\tif (m_again.confirmed(QStringLiteral("reject ") + key))\n',
+		'\t\tif (m_again.confirmed(QStringLiteral("reject ") + m_name->text()))\n',
+		"two requests giving no name share one arming, and Reject on one turns away the other at one press; contacts_view_test -- sec 2025",
+	),
+	(
+		'contacts-view-remove-said-typed',
+		'gui/contacts_view.cpp',
+		'\t\tconst QString who = m_contacts->item(row, 0)->text();\n\t\tif (m_again.confirmed(QStringLiteral("remove ")',
+		'\t\tconst QString who = m_name->text();\n\t\tif (m_again.confirmed(QStringLiteral("remove ")',
+		'Remove asks about the name typed and removes the row\'s; contacts_view_test -- sec 2025',
+	),
 ]
 
 

@@ -433,6 +433,7 @@ bool fzn_location_view::refresh()
 	m_fixes.clear();
 	/* THE ONE CHOSEN, kept by name across the refill (sec 1225): the rose
 	 * keeps its target, and Ask and Show on a map stay pressable. */
+	const QString was_chosen = chosen();
 	fzn_keep_place place(m_table);
 	m_table->setRowCount((int)count);
 	for (size_t i = 0; i < count; i++) {
@@ -524,9 +525,29 @@ bool fzn_location_view::refresh()
 	 * 20261206T1900Z). */
 	m_table->resizeRowsToContents();
 	int chosen = place.restore();
+	bool lost_now = false;
+	/* THE ONE CHOSEN AND NOT IN THIS REFILL, sec 2025: the contacts
+	 * unread, dan had no row, the first was chosen for the person and
+	 * Share mine went to it. Nothing is chosen instead, said, and dan
+	 * chosen again when a refill has him, unless the person chose since. */
+	if (chosen >= 0) {
+		m_lost_choice.clear();
+	} else if (!m_lost_choice.isEmpty()) {
+		const QList<QTableWidgetItem *> back = m_table->findItems(m_lost_choice, Qt::MatchExactly);
+		for (QTableWidgetItem *it : back)
+			if (it->column() == 0 && chosen < 0)
+				chosen = it->row();
+		if (chosen >= 0) {
+			m_table->setCurrentCell(chosen, 0);
+			m_lost_choice.clear();
+		}
+	} else if (place.had_choice() && !was_chosen.isEmpty()) {
+		m_lost_choice = was_chosen;
+		lost_now = true;
+	}
 	/* THE FIRST CONTACT CHOSEN when nobody is, sec 1233: Ask was greyed
 	 * until a person guessed to tap a row. */
-	if (chosen < 0 && m_table->rowCount() > 0) {
+	if (chosen < 0 && m_lost_choice.isEmpty() && m_table->rowCount() > 0) {
 		chosen = 0;
 		m_table->setCurrentCell(0, 0);
 	}
@@ -534,6 +555,11 @@ bool fzn_location_view::refresh()
 	fzn_keep_answer::said(m_status);
 	select(chosen);
 	answer.restore();
+	if (lost_now) {
+		m_status->setText(tr("%1 is not in the list just now, so nothing is chosen; choose a contact again.")
+		                          .arg(was_chosen));
+		fzn_keep_answer::said(m_status);
+	}
 	keep_show();
 	return true;
 }
