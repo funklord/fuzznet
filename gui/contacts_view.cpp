@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -76,6 +77,7 @@ static QString state_words(uint8_t state)
 static QTableWidget *table(QWidget *parent, const QStringList &heads)
 {
 	auto *t = new QTableWidget(0, heads.size(), parent);
+	fzn_tab_leaves(t);
 	t->setHorizontalHeaderLabels(heads);
 	t->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */

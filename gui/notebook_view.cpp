@@ -1,6 +1,7 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "keep_place.h"
 #include "count_words.h"
@@ -1083,6 +1084,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* PLAIN TEXT BY CONSTRUCTION: a note's own text never renders as rich
 	 * text (fuzzypickles' sec 28). */
 	m_body = new QPlainTextEdit(this);
+	fzn_tab_leaves(m_body);
 	/* AN ITEM's FIELDS AS ROWS, sec 1634, in a scroller -- an entry may
 	 * hold many -- with Add field, and the lines a click away. */
 	{

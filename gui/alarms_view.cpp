@@ -1,5 +1,6 @@
 /* What is wrong on the estate's machines: gui/alarms_view.h, sec 1817. */
 #include "alarms_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "answer_near.h"
 #include "choose_accessible.h"
@@ -30,6 +31,7 @@ fzn_alarms_view::fzn_alarms_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_table = new QTableWidget(0, 3, this);
+	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels({ tr("Machine"), tr("What is wrong"), tr("Since") });
 	m_table->verticalHeader()->hide();
 	fzn_compact_rows(m_table);

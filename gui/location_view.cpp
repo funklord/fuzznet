@@ -1,5 +1,6 @@
 /* Positions shared with this user, as a widget: gui/location_view.h, sec 1109. */
 #include "location_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "plain_label.h"
 #include "span_words.h"
@@ -59,6 +60,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_own = fzn_plain_label(this);
 	m_own->setWordWrap(true);
 	m_table = new QTableWidget(0, 5, this);
+	fzn_tab_leaves(m_table);
 	/* AND A SIXTH, FOR A PHONE, sec 1233: who, with how far and how long ago
 	 * under it -- shown alone at a phone's width, where five columns cut
 	 * every one of them. */

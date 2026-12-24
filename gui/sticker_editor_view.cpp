@@ -1,6 +1,7 @@
 /* Authoring a sticker pack: sticker_editor_view.h, sec 1568 -- fuzzypickles'
  * sticker editor, moved here on its author's word. */
 #include "sticker_editor_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "choose_accessible.h"
@@ -210,6 +211,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	m_form->addRow(tr("Description"), m_description);
 
 	m_keywords = new QPlainTextEdit(m_detail);
+	fzn_tab_leaves(m_keywords);
 	m_keywords->setObjectName(QStringLiteral("sticker_editor_keywords"));
 	m_keywords->setAccessibleName(tr("Keywords, one per line"));
 	m_keywords->setPlaceholderText(tr("one per line -- what somebody might be typing"));

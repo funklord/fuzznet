@@ -10,12 +10,14 @@
 #ifndef FZN_GUI_TEST_SHOT_H
 #define FZN_GUI_TEST_SHOT_H
 
+#include <QAbstractItemView>
 #include <QCalendarWidget>
 #include <QCoreApplication>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLayout>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QString>
 #include <QStringList>
@@ -29,7 +31,8 @@
 /* AS COMPACT AS THE DESKTOP'S OWN PROGRAMS, sec 1876, asked of every view shown here, at a
  * desktop's size and with a mouse: no label with nothing to say keeps a line, no table's
  * rows are taller than their text wants, no button is wider than its words, and nothing is
- * a finger's size. What is not so is said, and ends the test. */
+ * a finger's size; and Tab moves on from every table and box to write in. What is not so
+ * is said, and ends the test. */
 static inline void fzn_test_compact(QWidget *view, const char *name)
 {
 	const QSize was = view->size();
@@ -63,6 +66,15 @@ static inline void fzn_test_compact(QWidget *view, const char *name)
 		    && w->layout()->contentsMargins().top() > 0)
 			wrong << QStringLiteral("a box at %1,%2 of %3 by %4 px repeats the margin").arg(w->x()).arg(w->y()).arg(w->width()).arg(w->height());
 	}
+	/* TAB MOVES ON from a table and from a box to write in, so the keyboard
+	 * reaches what comes after them (gui/tab_leaves.h). */
+	for (QAbstractItemView *t : view->findChildren<QAbstractItemView *>())
+		if (t->tabKeyNavigation() && !qobject_cast<QCalendarWidget *>(t->parentWidget()))
+			wrong << QStringLiteral("Tab goes round the cells of a %1 \"%2\"")
+			                 .arg(QLatin1String(t->metaObject()->className()), t->accessibleName());
+	for (QPlainTextEdit *e : view->findChildren<QPlainTextEdit *>())
+		if (!e->isReadOnly() && !e->tabChangesFocus())
+			wrong << QStringLiteral("Tab is typed into \"%1\" and goes no further").arg(e->accessibleName());
 	/* AND ON A FOLD'S COVER SCREEN, 320 px: a view that needs more scrolls sideways there
 	 * (fuzzypickles, 2026-12-20, of a list as wide as its longest entry). */
 	if (view->minimumSizeHint().width() > 320) {

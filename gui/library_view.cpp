@@ -1,5 +1,6 @@
 /* The files the catalogue names, as a widget: gui/library_view.h, sec 1131. */
 #include "library_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "long_work.h"
@@ -82,6 +83,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_table = new QTableWidget(0, 5, this);
+	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels(
 	        { tr("File"), tr("Kind"), tr("Size"), tr("Length"), tr("Where") });
 	m_table->horizontalHeader()->setStretchLastSection(true);

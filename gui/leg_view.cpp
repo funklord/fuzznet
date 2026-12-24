@@ -1,5 +1,6 @@
 /* This host's legs, as a widget: leg_view.h, sec 1210. */
 #include "leg_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "plain_label.h"
 #include "phone_layout.h"
@@ -41,6 +42,7 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	m_summary = fzn_plain_label(this);
 	m_summary->setWordWrap(true);
 	m_table = new QTableWidget(0, COLS, this);
+	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels(
 	        { tr("Address"), tr("Over"), tr("Latency"), tr("Answered"), tr("Cost"), tr("Budget") });
 	m_table->horizontalHeader()->setStretchLastSection(true);

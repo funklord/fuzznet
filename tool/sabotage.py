@@ -946,6 +946,27 @@ SABOTAGES = [
 		"Down in a list whose cells widen to rows opens nothing (fuzzypickles' a11y walk)",
 	),
 	(
+		"tab-leaves-table-cycles",
+		"gui/tab_leaves.h",
+		"\tview->setTabKeyNavigation(false);\n",
+		"\t(void)view;\n",
+		"Tab moves on from a view's table (fuzzypickles' a11y walk)",
+	),
+	(
+		"tab-leaves-text-types-tab",
+		"gui/tab_leaves.h",
+		"\tedit->setTabChangesFocus(true);\n",
+		"\t(void)edit;\n",
+		"Tab moves on from a box to write in (fuzzypickles' a11y walk)",
+	),
+	(
+		"hosts-view-tab-cycles",
+		"gui/hosts_view.cpp",
+		"\tfzn_tab_leaves(m_table);\n",
+		"",
+		"Tab moves on from the hosts table (fuzzypickles' a11y walk)",
+	),
+	(
 		"contacts-view-card-name-ignored",
 		"gui/contacts_view.cpp",
 		"\tconst QByteArray local = (name.trimmed().isEmpty() ? QString::fromUtf8(offered) : name.trimmed()).toUtf8();\n",

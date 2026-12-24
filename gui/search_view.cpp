@@ -1,5 +1,6 @@
 /* The one search, as a widget: gui/search_view.h, sec 1293. */
 #include "search_view.h"
+#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -95,6 +96,7 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_who->addItem(tr("Mine"), QString());
 	m_go = new QPushButton(tr("Search"), this);
 	m_table = new QTableWidget(0, 3, this);
+	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels({ tr("Found"), tr("In"), tr("When") });
 	/* WHAT WAS FOUND TAKES THE ROOM, where and when what they need, and no
 	 * row numbers, which say nothing (sec 1705's pass at 320 px: the found
