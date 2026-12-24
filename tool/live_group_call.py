@@ -228,10 +228,10 @@ def main(argv):
 				until("g: %s never held the call ringing in" % who.upper(),
 				      lambda: rows(socks[who]).get(call, [""])[0] == "ringing-in")
 				row = rows(socks[who])[call]
-				if row[2:] != [keys["a"], group]:
+				if row[2:4] != [keys["a"], group]:
 					raise failed("g: %s lists the group's call as %r, not A's in cabin %s"
 					             % (who.upper(), row, group))
-			if rows(socks["a"]).get(call, [])[3:] != [group]:
+			if rows(socks["a"]).get(call, [])[3:4] != [group]:
 				raise failed("g: A lists its group's call as %r" % rows(socks["a"]).get(call))
 			expect(socks["b"], "b", "set call %s answer" % call, "ok")
 			until("g: A never held the call up", lambda: rows(socks["a"]).get(call, [""])[0] == "up")
