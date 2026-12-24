@@ -124,7 +124,13 @@ def names_phases(prog, at, sock, scratch, other):
 	r = cli(prog, ["notes-list", "--from", "twin"] + at, code=1)
 	if "2 contacts" not in r.stderr:
 		raise failed("n2: a sharer's name two contacts share was answered %r" % r.stderr)
-	print("livecheck: n2: notes --from by a contact's name; none and a shared one refused")
+	# A NAME TWO CONTACTS SHARE, refused at a send in the node's own words:
+	# the contact asked again after the refusal cleared them, and the person
+	# read "storage I/O error" (fuzzypickles 20261224T1934Z).
+	r = cli(prog, ["message-send", "--to", "twin", "--text", "x"] + at, code=1)
+	if "two contacts have that name" not in r.stderr or "storage" in r.stderr:
+		raise failed("n2: a send to a name two contacts share was answered %r" % r.stderr)
+	print("livecheck: n2: notes --from by a contact's name; none and a shared one refused, a send too")
 
 	# n4: A LINE ABOUT A LINE READ AS ONE, and a file saved by what inbox shows.
 	cli(prog, ["message-send", "--to", "dora", "--text", "zebra crossing"] + at)

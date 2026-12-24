@@ -60,6 +60,13 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"who-failed-refusal-lost",
+		"cli/node_cli.c",
+		"\tsnprintf(g_call.error, sizeof g_call.error, \"%s\", refused);\n\treturn call_failed(rc);\n",
+		"\treturn call_failed(rc);\n",
+		"a refusal about a contact is said as the code's own words once the contact is asked again; live_node_cli n2",
+	),
+	(
 		"facet-both-sides-refuses",
 		"facet/facet.c",
 		"\t\t\t\treturn FZN_FACET_ERR_BOTH_SIDES;\n",

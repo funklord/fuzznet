@@ -1431,7 +1431,12 @@ static int blob_add_stepped(const char *path, uint8_t tier, fzn_rpc_blob_add_res
 /* A REFUSAL ABOUT A CONTACT OR GROUP, said as the one that is not there
  * where that is why, the node's own words otherwise (sec 1982). */
 static int who_failed(int rc, const char *contact, const char *group) {
+	/* The node's refusal, kept over the questions below: each asks the
+	 * node again, which clears it, and a refusal such as "two contacts
+	 * have that name" was said as the code's own words (fuzzypickles). */
+	static char refused[sizeof g_call.error];
 	const char *why = NULL;
+	snprintf(refused, sizeof refused, "%s", g_call.error);
 	if (group && group_known(&g_call, group) == 0) {
 		say("no such group: %s (group-list lists them)\n", group);
 		return 1;
@@ -1440,6 +1445,7 @@ static int who_failed(int rc, const char *contact, const char *group) {
 		say("no such contact: %s (peer-list lists them)\n", contact);
 		return 1;
 	}
+	snprintf(g_call.error, sizeof g_call.error, "%s", refused);
 	return call_failed(rc);
 }
 
