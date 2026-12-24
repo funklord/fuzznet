@@ -33831,6 +33831,13 @@ SABOTAGES = [
 		"a device asleep while its user was taken out and put back says they were taken out; make livecheck's live_group_holding b -- sec 2010",
 	),
 	(
+		"lines-taken-not-said-back",
+		"node/daemon.c",
+		"\t\t\tif (taken && lt->again < FZND_LINES_ASK_AGAIN_MAX\n",
+		"\t\t\tif (0 && lt->again < FZND_LINES_ASK_AGAIN_MAX\n",
+		"a member that took a host's group lines says what it holds only at its next asking, a minute on; make livecheck's live_group_holding a -- sec 2018",
+	),
+	(
 		"note-versions-unfolded",
 		"notes/view.c",
 		"\t\tif (fold(store, view, where, gone)) {\n",

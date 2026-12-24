@@ -23540,8 +23540,15 @@ struct lines_talk {
 	int end;     /* whether the page asked was the group's last */
 	int typing;  /* whether `at`'s typing was asked, sec 1796 */
 	int silences;
+	unsigned again; /* `at`'s page asked again after an answer brought lines, sec 2018 */
 	uint8_t request[FZND_LINES_REQUEST_MAX];
 };
+/* WHAT AN ANSWER BROUGHT, SAID BACK AT ONCE, sec 2018: a page whose answer
+ * brought lines is asked again, so the answerer reads in the request what
+ * this host now holds of its lines (sec 2010) -- otherwise said only at this
+ * host's next asking, its timed round a minute on. A second answer that
+ * brings more asks again, this many times a page at most. */
+#define FZND_LINES_ASK_AGAIN_MAX 4u
 /* FZND_ROUND_TARGETS_MAX + ct_cap + FZND_GROUP_SHARES_MAX */
 static struct lines_talk *lines_talks;
 static size_t n_lines_talks;
@@ -23582,6 +23589,29 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 			lines_taken += taken;
 			if (taken && !lines_onward)
 				lines_onward = onward_any(&lt->pt->caller.node);
+			/* THE SAME PAGE ASKED AGAIN, sec 2018: its heads name what this
+			 * host holds now, and the answerer tells its members' holding. */
+			if (taken && lt->again < FZND_LINES_ASK_AGAIN_MAX
+			    && (*request_len = group_lines_request(lines_groups[lt->groups[lt->at]], lt->page, request,
+			                                           &lt->end))
+			               != 0) {
+				const uint8_t *const node = lt->pt->pairing.node;
+
+				lt->again++;
+				say(FZN_ENTRY_DEBUG, "node/groups",
+				    "%zu group line(s) taken from host %02x%02x%02x%02x: its page asked again (%u of %u), "
+				    "so it hears what this host holds",
+				    taken, node[0], node[1], node[2], node[3], lt->again, FZND_LINES_ASK_AGAIN_MAX);
+				meter_asked(&lt->m, *request_len);
+				return 1;
+			}
+			if (taken && lt->again >= FZND_LINES_ASK_AGAIN_MAX)
+				say(FZN_ENTRY_DEBUG, "node/groups",
+				    "%zu more group line(s) from host %02x%02x%02x%02x after %u askings again: the rest "
+				    "wait for a round",
+				    taken, lt->pt->pairing.node[0], lt->pt->pairing.node[1], lt->pt->pairing.node[2],
+				    lt->pt->pairing.node[3], lt->again);
+			lt->again = 0;
 		}
 		/* ITS TYPING ASKED after its last page, when either side holds
 		 * any: the words held here said, the answerer's taken. */
@@ -23625,6 +23655,7 @@ static struct lines_talk *lines_talk_for(struct pull_target *pt, int silences)
 	lines_talks[n_lines_talks].page = 0;
 	lines_talks[n_lines_talks].end = 1;
 	lines_talks[n_lines_talks].typing = 0;
+	lines_talks[n_lines_talks].again = 0;
 	lines_talks[n_lines_talks].silences = silences;
 	return &lines_talks[n_lines_talks++];
 }

@@ -98528,11 +98528,10 @@ fuzzypickles, inbox 20261224T1743Z, items 1 and 2, each seen on two of their hos
   a removal to the answer's end, it is told at once, as before, and a warning says so.
 
 **Limits, said:**
-- **The holding itself lags.** A member's host says what it holds when it next asks this host
-  for lines: measured at load 88 on the ml350, A writing a line into a group of two, D's
-  holding at A moved 5.8 s on once and 62 to 64 s on three times in four -- D's timed round, by
-  the times; why A's news did not start D's asking sooner was not read. The event is told
-  when the holding moves, not sooner.
+- **The holding lagged**, a member's host saying what it holds only when it next asked this
+  host for lines: D's holding at A moved 5.8 s on once and 62 to 64 s on three times in four.
+  D had the line in seconds; what it held waited for its next asking. Sec 2018 asks again at
+  once, and the holding moves within a second of D taking the line.
 - **A removal and an adding back in two answers**, from two hosts or two rounds, are still told
   as a removal and then a roster change, since the first answer's roster does not hold the
   person; the client reads the roster again on the second.
@@ -98861,3 +98860,45 @@ into segments, as the journal's streams were planned to be held (sec 535), would
 the space and most of the write; it is a change of the store's format and of every kind
 that keeps a file each, and the holder's to decide. Also seen while seeding: a page of an
 mbox import held the loop 2 to 4.5 s, in which no request was answered.
+
+## 2018. A member says at once what it took, 2026-12-24 {#lines-said-back}
+
+Status:  settled 2026-12-24
+Decides: lines-said-back
+
+Sec 2010 left a limit: A writes a line into a group of two, and D's holding of it at A
+(`event holding ID`, `get group NAME water`) moved 62 to 64 s later in three runs of four --
+D's timed round. The question put was why A's news (sec 1004) did not make D ask A at once.
+
+**It did.** Read from both hosts' logs at debug, four runs on the ml350 at load 80: A seals
+the line as written and starts a round 3 s later; asked by A, D sees A ahead and starts its
+own; D's lines pass takes and files the line 3.0 to 3.4 s after it was written, in every run,
+slow or fast. What waited was the telling: a member's holding is read from the heads of its
+next lines request (sec 911), and D's request had gone out before the answer that brought the
+line. D said what it held at its next asking -- a second news round 3 s on where A's asking
+had happened to reach D while D still lacked the line (the 6.5 s runs), and otherwise its
+timed round, a minute on.
+
+**Now** a lines talk that took lines from a host asks the same page again at once
+(`FZND_LINES_ASK_AGAIN_MAX`, 4 a page): the request's heads name what this host now holds, so
+the answerer tells its members' holding within the same round, before this host has even
+filed the line, and lines past what one answer carried come in the same talk too. It costs one
+request per answer that brought lines, and no round; an answer that brings nothing ends it.
+*Rejected:* a news round at D for every line it takes, which asks every peer again for every
+line to tell one of them; it is what the fast runs did by accident, and it still waited the
+3 s gap.
+
+**Measured** on the NAS, eight copies of `live_group_holding` against each build at once:
+the new, D filing the line in 2.5 to 3.7 s and A hearing D's holding move in 2.4 to 3.8 s,
+0.2 s before to 0.3 s after D's filing, eight of eight; the old, eight of eight failing --
+five hearing it 2.1 to 3.1 s after D filed, three not in 31 s.
+
+**Tests:** `live_group_holding` phase a holds a subscriber at D as well as at A: D files A's
+line within 30 s, and A hears `event holding ID` within 1 s of D's `event message ID`. At
+`da8dae38` it fails, as above. Sabotage `lines-taken-not-said-back` (the asking again switched
+off) is caught by it, two runs of two, applied by hand and restored. `live_groups` (plain and
+faults build) and `live_group_roster`, four copies of each against each build at once, all
+pass. `live_together` fails under load with or without this: eight copies of each build over
+two runs of several at once, four new and two old passed, and alone on the ml350 at load 80 one of each failed, in its
+reaching (`0: just joined`, `rrpc status` holding a loop 3 s) before any group line -- a
+fault of its own, not read here.

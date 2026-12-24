@@ -5,12 +5,15 @@ livecheck`, sec 2010 (fuzzypickles, 2026-12-24, items 1 and 2).
 Two stores over loopback, A (cy) and D (dan), each the other's contact. A
 makes the group crew and adds D.
 
-    a  A writes a line into crew while both run, a subscriber at A: A hears
-       `event holding ID` naming the group once D's host has said it holds
-       the line, and `get group crew water` then says D's host holds it. On
-       a daemon that tells no event when a member's holding moves, a view
-       going by events says "has not all your lines yet" beside D until its
-       timed look
+    a  A writes a line into crew while both run, a subscriber at each: D
+       files it within 30 s (`event message ID`), A hears `event holding ID`
+       naming the group within a second of that, and `get group crew water`
+       then says D's host holds it. On a daemon that tells no event when a
+       member's holding moves, a view going by events says "has not all your
+       lines yet" beside D until its timed look; on one whose member says
+       what it holds only when it next asks (sec 2018), A hears it a news
+       round later at best, and in most runs a minute later, at D's timed
+       round
     b  D stopped, A takes D out and puts D back. D, started again, takes both
        acts in one answer and must not say `event removed ID`, nor log that
        its user was taken out: its user is in crew, and its next line goes.
@@ -45,12 +48,18 @@ import live_trim  # noqa: E402
 live_trim.DEADLINE = time.monotonic() + 440.0
 
 ROUNDS = 6
-TOLD_WITHIN = 30.0
-# HOW LONG D'S HOLDING MAY TAKE TO MOVE: it moves when D's host next asks A
-# for lines, at its own timed round, a minute, where A's news does not start
-# one -- measured at load 88 on the ml350, 5.8 s once and 62 to 64 s three
-# times in four. The event's lateness is not what is tested; its absence is.
-MOVED_WITHIN = 75.0
+# HOW LONG D MAY TAKE TO FILE A'S LINE: A's line starts a round there, whose
+# asking starts one at D (sec 1004) -- 3 to 4 s at load 80, well inside a
+# timed round.
+FILED_WITHIN = 30.0
+# HOW LONG AFTER D FILED IT A MAY HEAR D'S HOLDING MOVE (sec 2018): D asks
+# A's page again as soon as an answer brought lines, before it files them,
+# so A hears it first or with it. A daemon that waits for D's next asking
+# tells it a news round later at best -- the round gap's 3 s counted in
+# whole seconds, so 2 s at the least -- and at D's timed round, a minute,
+# three runs in four. A second is the poll's slack.
+MOVED_AFTER = 1.0
+MOVED_WITHIN = FILED_WITHIN + MOVED_AFTER
 # WHAT D'S LOG SAYS on taking the two acts: the note of a removal told, or
 # (sec 2010) the line saying its user is in the group again.
 TOLD_OUT_RE = re.compile(r"this user was taken out of group [0-9a-f]{16} by [0-9a-f]{16}, told to clients")
@@ -146,18 +155,37 @@ def main(argv):
 				before = water_of(socks["a"], keys["d"])
 				heard = subscriber(socks["a"], "A")
 				subs.append(heard)
-				expect(socks["a"], "a", "add message @crew out %s holding" % ("a1" * 16), "ok")
+				filed_d = subscriber(socks["d"], "D")
+				subs.append(filed_d)
 				want = "event holding " + gid
-				took = heard.wait(want, MOVED_WITHIN)
+				filed = "event message " + gid
+				began = time.monotonic()
+				expect(socks["a"], "a", "add message @crew out %s holding" % ("a1" * 16), "ok")
+				# BOTH SUBSCRIBERS READ IN ONE LOOP, so each event's moment is
+				# known to the poll's slack.
+				took = took_d = None
+				while time.monotonic() - began < MOVED_WITHIN and (took is None or took_d is None):
+					if took is None and want in heard.lines():
+						took = time.monotonic() - began
+					if took_d is None and filed in filed_d.lines():
+						took_d = time.monotonic() - began
+					time.sleep(0.1)
 				after = water_of(socks["a"], keys["d"])
+				if took_d is None or took_d > FILED_WITHIN:
+					raise failed("a: D filed A's line in %s s, not within %.0f s: D heard %r"
+					             % (took_d and "%.1f" % took_d, FILED_WITHIN, filed_d.lines()[-8:]))
 				if took is None:
-					raise failed("a: D's holding went %r to %r and A heard %r, not %r"
-					             % (before, after, heard.lines()[-8:], want))
+					raise failed("a: D filed A's line in %.1f s, D's holding went %r to %r and A heard %r, "
+					             "not %r" % (took_d, before, after, heard.lines()[-8:], want))
 				# THE EVENT IS THE MOVE: read once it is heard, D holds more.
 				if after is None or after <= before:
 					raise failed("a: A heard %r and D's holding went %r to %r" % (want, before, after))
-				print("livecheck: a: A heard D's holding move in %.1f s, %d to %d"
-				      % (took, before, after))
+				if took > took_d + MOVED_AFTER:
+					raise failed("a: D filed A's line in %.1f s and A heard its holding move only in %.1f s, "
+					             "not within %.0f s of it: D said what it holds at its next asking"
+					             % (took_d, took, MOVED_AFTER))
+				print("livecheck: a: D filed A's line in %.1f s, A heard D's holding move in %.1f s, %d to %d"
+				      % (took_d, took, before, after))
 			except failed as e:
 				faults.append(str(e))
 
