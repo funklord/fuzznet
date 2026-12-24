@@ -1,6 +1,7 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
 #include "announce.h"
+#include "conversation_name.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -923,7 +924,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_voice->stop();
 		if (m_voice->recording()) {
 			discard_voice();
-			m_notice->say(tr("What was being recorded for %1 was let go.").arg(m_contact));
+			m_notice->say(tr("What was being recorded for %1 was let go.").arg(fzn_conversation_name(m_contact)));
 		}
 		m_pictures->drawn.clear();
 		m_pictures->looks = 0;
@@ -931,7 +932,9 @@ bool fzn_conversation_view::open(const QString &contact)
 	}
 	m_contact = contact;
 	reply_to(QByteArray());
-	m_title->setText(tr("With %1").arg(contact));
+	/* A GROUP BY ITS NAME, as the list of conversations says it, not by
+	 * its `@` address (fuzzypickles' Android walk, item 11). */
+	m_title->setText(tr("With %1").arg(fzn_conversation_name(contact)));
 	/* WHETHER THEY ARE TYPING, said as the conversation opens rather than at
 	 * the watch's next look (sec 1785). */
 	(void)look_typing();
@@ -2204,7 +2207,7 @@ bool fzn_conversation_view::forward(int row, const QString &conversation)
 	} else if (!send_line_to(conversation, raw)) {
 		return false;
 	}
-	m_notice->say(tr("Sent on to %1.").arg(conversation));
+	m_notice->say(tr("Sent on to %1.").arg(fzn_conversation_name(conversation)));
 	return true;
 }
 
@@ -2252,7 +2255,7 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 	if (action == tr("Forward")) {
 		QMenu menu(m_lines);
 		for (const QString &to : forward_to())
-			menu.addAction(QString(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
+			menu.addAction(fzn_conversation_name(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
 		if (menu.isEmpty()) {
 			m_notice->say(tr("There is nobody else to send it to."));
 			return false;

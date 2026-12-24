@@ -1,6 +1,7 @@
 /* What another program shares, sent to a conversation: share_view.h,
  * fuzznet sec 1257. */
 #include "share_view.h"
+#include "conversation_name.h"
 #include "file_steps.h"
 #include "line_pieces.h"
 #include "long_work.h"
@@ -205,11 +206,15 @@ void fzn_share_view::fill()
 	const QString was = chosen(), words = m_filter->text().trimmed();
 
 	m_list->clear();
-	for (const QString &name : m_all)
-		if (words.isEmpty() || name.contains(words, Qt::CaseInsensitive))
-			m_list->addItem(name);
+	/* A GROUP BY ITS NAME, said to be one, its `@NAME` kept beneath
+	 * (fuzzypickles' Android walk, item 11). */
+	for (const QString &to : m_all)
+		if (words.isEmpty() || fzn_conversation_name(to).contains(words, Qt::CaseInsensitive)) {
+			auto *item = new QListWidgetItem(fzn_conversation_name(to), m_list);
+			item->setData(Qt::UserRole, to);
+		}
 	for (int i = 0; i < m_list->count(); i++)
-		if (m_list->item(i)->text() == was)
+		if (m_list->item(i)->data(Qt::UserRole).toString() == was)
 			m_list->setCurrentRow(i);
 	choose(m_list->currentRow());
 }
@@ -335,13 +340,13 @@ void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group,
 			kept << tr("the words");
 		m_notice->say(went.isEmpty() ? why
 		                             : tr("Sent %1 to %2; %3 did not go: %4")
-		                                       .arg(went.join(QStringLiteral(", ")), to,
+		                                       .arg(went.join(QStringLiteral(", ")), fzn_conversation_name(to),
 		                                            kept.join(QStringLiteral(", ")), why));
 		return;
 	}
 	let_go();
-	m_notice->say(went.isEmpty() ? tr("Sent to %1.").arg(to)
-	                             : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), to));
+	m_notice->say(went.isEmpty() ? tr("Sent to %1.").arg(fzn_conversation_name(to))
+	                             : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), fzn_conversation_name(to)));
 	if (m_sent)
 		m_sent(to);
 }
@@ -367,7 +372,7 @@ QStringList fzn_share_view::listed() const
 
 QString fzn_share_view::chosen() const
 {
-	return m_list->currentItem() ? m_list->currentItem()->text() : QString();
+	return m_list->currentItem() ? m_list->currentItem()->data(Qt::UserRole).toString() : QString();
 }
 
 QString fzn_share_view::status() const { return m_notice->text(); }

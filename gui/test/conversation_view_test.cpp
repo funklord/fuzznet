@@ -1470,6 +1470,15 @@ int main(int argc, char **argv)
 	              && g.lines() == QStringList({ "23:48 carol: hi all", "23:50 You: dinner? (delivered)",
 	                                            "23:51 c0c0c0c0c0c0c0c0: who is this" }),
 	      "the group's lines were not shown with each member named");
+	/* A GROUP BY ITS NAME OVER ITS LINES, not by its @ address
+	 * (fuzzypickles' Android walk, item 11). */
+	{
+		QStringList titles;
+		for (QLabel *l : g.findChildren<QLabel *>())
+			if (l->text().startsWith("With "))
+				titles << l->text();
+		CHECK(titles == QStringList({ "With family (group)" }), "a group's conversation was titled by its @ address");
+	}
 	CHECK(!strcmp(last_set, "set message @" GROUP_ID " read " ID3),
 	      "the group's read position was not kept by its id");
 	g.set_text("on my way");

@@ -1555,6 +1555,20 @@ SABOTAGES = [
 		"Approve stands beside the name it approves under -- fuzzypickles' Android walk, item 4",
 	),
 	(
+		"conversation-view-group-title-at",
+		"gui/conversation_view.cpp",
+		"m_title->setText(tr(\"With %1\").arg(fzn_conversation_name(contact)));",
+		"m_title->setText(tr(\"With %1\").arg(contact));",
+		"a group's conversation is titled by its name, not its @ address -- fuzzypickles' Android walk, item 11",
+	),
+	(
+		"share-view-group-at",
+		"gui/share_view.cpp",
+		"auto *item = new QListWidgetItem(fzn_conversation_name(to), m_list);",
+		"auto *item = new QListWidgetItem(to, m_list);",
+		"a group is listed to share with by its name, not its @ address -- fuzzypickles' Android walk, item 11",
+	),
+	(
 		"group-view-leave-unasked",
 		"gui/group_view.cpp",
 		"\t\tif (m_again.confirmed(m_group))\n",
@@ -28347,8 +28361,8 @@ SABOTAGES = [
 	(
 		"share-filter-ignored",
 		"gui/share_view.cpp",
-		"\t\tif (words.isEmpty() || name.contains(words, Qt::CaseInsensitive))\n",
-		"\t\tif (1)\n",
+		"\t\tif (words.isEmpty() || fzn_conversation_name(to).contains(words, Qt::CaseInsensitive)) {\n",
+		"\t\tif (1) {\n",
 		"the filter narrows nothing, and a long contact list is searched by eye -- sec 1257",
 	),
 	(

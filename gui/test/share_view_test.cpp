@@ -108,10 +108,10 @@ int main(int argc, char **argv)
 	QTemporaryFile f(QStringLiteral("%1/fzn-share-test-XXXXXX.txt").arg(QDir::tempPath()));
 
 	v.on_sent([&told](const QString &to) { told = to; });
-	CHECK(v.refresh() && v.listed() == QStringList({ "bob", "dan", "@family" }),
-	      "this user's contacts and groups were not listed, groups as @NAME");
+	CHECK(v.refresh() && v.listed() == QStringList({ "bob", "dan", "family (group)" }),
+	      "this user's contacts and groups were not listed, a group by its name, said to be one");
 	v.set_filter("FAM");
-	CHECK(v.listed() == QStringList({ "@family" }), "the filter did not narrow the list, whatever its case");
+	CHECK(v.listed() == QStringList({ "family (group)" }), "the filter did not narrow the list, whatever its case");
 	v.set_filter("");
 	CHECK(v.listed().size() == 3, "an empty filter did not list them all again");
 	CHECK(!v.listed().contains("zed"), "a retired contact was offered to share with");
@@ -155,7 +155,7 @@ int main(int argc, char **argv)
 	/* SENT ONCE (sec 1573): nothing held after, so a second press or an
 	 * activation sends nothing again. */
 	last_add[0] = '\0';
-	CHECK(!settled(v, v.send()) && !last_add[0] && v.shared().isEmpty() && v.status().startsWith("Sent to @family"),
+	CHECK(!settled(v, v.send()) && !last_add[0] && v.shared().isEmpty() && v.status().startsWith("Sent to family (group)"),
 	      "what went was sent again, or the notice of it was lost");
 
 	/* A FINDER'S KEYS, sec 1975: Down in the field goes into the list, to
