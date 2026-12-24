@@ -1138,10 +1138,14 @@ bool fzn_conversation_view::refresh()
  * client library's, so every client says one call alike (sec 1575). */
 static QString call_words(const fzn_rpc_call_past_t &p, const QString &who)
 {
-	const QByteArray name = who.toUtf8();
+	/* A GROUP'S, `@NAME`, said as the group's (sec 1984). */
+	const bool group = who.startsWith(QLatin1Char('@'));
+	const QByteArray name = (group ? who.mid(1) : who).toUtf8();
 	char said[256 + 2 * FZN_RPC_PEER_NAME_MAX];
 
-	if (fzn_rpc_call_past_words(&p, name.constData(), said, sizeof(said)) < 0)
+	if ((group ? fzn_rpc_call_past_group_words(&p, name.constData(), said, sizeof(said))
+	           : fzn_rpc_call_past_words(&p, name.constData(), said, sizeof(said)))
+	    < 0)
 		return QString();
 	return QString::fromUtf8(said);
 }
@@ -1149,7 +1153,8 @@ static QString call_words(const fzn_rpc_call_past_t &p, const QString &who)
 /* THE CALLS AMONG THE LINES, sec 1255: each placed by when it was rung,
  * after the lines before it; past the oldest line shown only where the
  * page holds every line. Never a line: not read, not marked, not
- * offered anything. A node that keeps no history adds none. */
+ * offered anything. A node that keeps no history adds none. A group's
+ * conversation its calls too, asked by `@NAME` (sec 1984). */
 void fzn_conversation_view::merge_calls(bool full, uint32_t now)
 {
 	fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
@@ -1557,7 +1562,10 @@ bool fzn_conversation_view::fill_lines()
 		const uint32_t at = m_now ? m_now : (uint32_t)time(NULL);
 		if (!group_lines(m_rpc, m_contact, m_lines, m_notice, at, m_max, &answered, mark))
 			return answered;
-		m_older->setEnabled((size_t)m_lines->count() >= m_max);
+		const bool full = (size_t)m_lines->count() >= m_max;
+		/* THE GROUP'S CALLS AMONG ITS LINES, sec 1984, as a contact's are. */
+		merge_calls(full, at);
+		m_older->setEnabled(full);
 		draw_stickers();
 		draw_pictures();
 		return true;

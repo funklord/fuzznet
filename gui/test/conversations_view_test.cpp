@@ -542,8 +542,8 @@ int main(int argc, char **argv)
 	      "a file to a group was not handed over as @NAME");
 	CHECK(v.act(1, 0, "Members and admins...") && what == "members" && to == "family",
 	      "a group's members were not handed over by its name");
-	CHECK(v.act(1, 0, "Call everyone") && what == "call" && to == "bob,dan",
-	      "calling a group did not ring every member it can name, this user not among them");
+	CHECK(v.act(1, 0, "Call everyone") && what == "call" && to == "@family",
+	      "calling a group was not handed over as the group's call, @NAME");
 	CHECK(!v.act(1, 0, "Video call") && !v.act(0, 9, "Call"), "a choice not offered was carried out");
 
 	/* A GROUP'S MEMBERS FROM ITS ROW'S MENU, sec 1246: an admin offered each
@@ -623,11 +623,12 @@ int main(int argc, char **argv)
 	(void)v.actions(1, 0);
 	CHECK(v.refused("Call everyone") == "nobody else to call yet",
 	      "a group of this user alone offered a call without saying there is nobody");
+	/* A LARGE GROUP RUNG AS ITS OWN CALL, sec 1984: the node rings its members,
+	 * so no count of names a client could hand over refuses it. */
 	members_mode = 2;
 	(void)v.actions(1, 0);
-	CHECK(v.refused("Call everyone").startsWith("too many to ring at once")
-	              && !v.act(1, 0, "Call everyone") && v.status().startsWith("Too many in family"),
-	      "a group past what is rung at once was offered a call, or rung");
+	CHECK(v.refused("Call everyone").isEmpty() && v.act(1, 0, "Call everyone") && to == "@family",
+	      "a group of many was refused a call, or not handed over as the group's");
 	members_mode = 0;
 
 	/* THE ROW AS A MESSENGER LAYS IT OUT, sec 1232: the unread count its own

@@ -30931,8 +30931,8 @@ SABOTAGES = [
 	(
 		"conversations-call-nobody-offered",
 		"gui/conversations_view.cpp",
-		"\t\t\tif (who.isEmpty())\n\t\t\t\tm_refused.insert(",
-		"\t\t\tif (0)\n\t\t\t\tm_refused.insert(",
+		"&who) && who.isEmpty())\n\t\t\tm_refused.insert(",
+		"&who) && 0)\n\t\t\tm_refused.insert(",
 		"calling a group with nobody else in it is offered, to be refused when chosen -- sec 1232",
 	),
 	(
@@ -32763,6 +32763,27 @@ SABOTAGES = [
 		"\t\te.has_group = fzn_call_call_row_has_group_get(b);\n",
 		"\t\te.has_group = 0;\n",
 		"a client reads a group's call as the caller's alone; caught by rpc_test -- sec 1984",
+	),
+	(
+		"call-bar-group-call-as-callers",
+		"gui/call_bar.cpp",
+		"\tif (m_state == FZN_RPC_RINGING_IN && !m_group.isEmpty())\n",
+		"\tif (0 && m_state == FZN_RPC_RINGING_IN && !m_group.isEmpty())\n",
+		"a group's call ringing here reads \"bob is calling you\", the others in it not named; caught by call_bar_test -- sec 1984",
+	),
+	(
+		"group-calls-not-among-lines",
+		"gui/conversation_view.cpp",
+		"\t\tmerge_calls(full, at);\n",
+		"\t\t(void)full;\n",
+		"a group's conversation shows none of its calls; caught by conversation_view_test -- sec 1984",
+	),
+	(
+		"call-everyone-as-names",
+		"gui/conversations_view.cpp",
+		"\t\tm_act(QStringLiteral(\"call\"), to);\n",
+		"\t\tm_act(QStringLiteral(\"call\"), who.join(QLatin1Char(',')));\n",
+		"Call everyone rings the members' names, not the group's call, and each rung is told it is one person's; caught by conversations_view_test -- sec 1984",
 	),
 	(
 		"call-history-one-user-as-several",

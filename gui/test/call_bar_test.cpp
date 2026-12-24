@@ -41,6 +41,7 @@ static int checks, failures;
 #define IN "1111222233334444"
 #define OUT "aaaabbbbccccdddd"
 #define NOW 1700000000u
+#define CABIN "cab1000000000000000000000000000000000000000000000000000000000001"
 
 static char live[512] = "0";
 static int listed; /* `list call` asked */
@@ -53,6 +54,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok %s\n", live);
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 bob," BOB "\n");
+	if (!strcmp(line, "list group 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 cabin,3," CABIN ",0\n");
 	if (!strcmp(line, "get call " IN))
 		return (size_t)snprintf(reply, cap, ended_in[0] ? "ok ended %s\n" : "ok live\n", ended_in);
 	if (!strcmp(line, "get call " OUT))
@@ -175,6 +178,29 @@ int main(int argc, char **argv)
 	      "a call rung here did not name whom it rang");
 	CHECK(!bar.ring("dave", FZN_RPC_AUDIO) && logged.last().startsWith("dave was not called: "),
 	      "a ring refused was not told the log");
+
+	/* A GROUP'S CALL, sec 1984: said as the group's, ringing, up, ended and
+	 * missed -- rung as bob's alone, each member heard somebody the bar did
+	 * not name. */
+	snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB "," CABIN);
+	ended_in[0] = '\0';
+	CHECK(bar.refresh() && bar.said() == "bob is calling everyone in cabin (audio)" && bar.group() == "cabin",
+	      "a group's call ringing here was not said as the group's");
+	CHECK(bar.answer() && bar.said() == "In a call in cabin (audio), 0:00.", "a group's call up was not said as the group's");
+	CHECK(bar.hang_up() && bar.said() == "Call in cabin ended, 0:00."
+	              && logged.last() == "The call in cabin ended: ended (0:00).",
+	      "a group's call ended was not said as the group's");
+	snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB "," CABIN);
+	ended_in[0] = '\0';
+	bar.refresh();
+	snprintf(live, sizeof live, "0");
+	snprintf(ended_in, sizeof ended_in, "no-answer");
+	CHECK(bar.refresh() && bar.said() == "Missed call from bob in cabin." && missed.last() == "bob in cabin sound",
+	      "a group's call missed was not said, or told the host, as the group's");
+	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB "," CABIN);
+	ended_out[0] = '\0';
+	CHECK(bar.refresh() && bar.said() == "Calling everyone in cabin (audio)...",
+	      "a group's call rung here was not said as calling everyone in it");
 
 	/* OF TWO, THE ONE RINGING HERE. */
 	snprintf(live, sizeof live, "2 " OUT ",up,1," BOB " " IN ",ringing-in,1," BOB);

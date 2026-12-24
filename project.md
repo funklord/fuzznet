@@ -97146,3 +97146,76 @@ a node from before, refusing both, answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE with not
 the verb's two pages, a node from before by either path); `live_pairing` a (A lists B as asked,
 in text and binary alike, the expiry the same) and b (answered, A lists nobody). Sabotage: two
 entries.
+
+## 1984. A group's call is the group's, and a call to one person's devices is kept, 2026-12-24 {#group-call-named}
+
+Status:  settled 2026-12-24
+Decides: group-call-named
+
+fuzzypickles' week of a group of three (20261224, items 3 and 4, and two of its smaller ones),
+each cause found in 2c8ed72c:
+
+- **A call to a contact with two devices left no trace at the caller.** `call_history` kept
+  nothing where a call had more than one participant, meant for a hub of several people; since
+  sec 1071 every host of one user rung is a participant, so cy's five calls to anna's two
+  devices read "no calls with anna" at cy. Now participants of one user are one other end; a
+  call of several users that is no group's is still kept nowhere (logged, at debug).
+- **A group's call was nobody's.** "Call everyone" handed the members' names to `add call
+  a,b`, so each member rung read "cy is calling you", `list call` named cy alone, and the call
+  was kept under cy. Now `add call @GROUP KINDS` (the group by name or id) rings every member
+  who is this user's contact, at every host of theirs that is up, and names the group in each
+  ring: `node/call.situ`'s ring gains `has_group` and the group's 32 bytes. A callee takes the
+  ring as the group's only where it holds the group with the caller and its own user among the
+  members -- a caller cannot file a call under a group it is not in, nor one this user is not
+  -- and otherwise rings it as a call of its own, said in the log. `list call` gains a fifth
+  field, the group's id or `-`; binary `call_row` gains `has_group` and `group`. The history
+  of a group's call is kept under the group's id, at the caller and at every member rung, read
+  by `list call history @GROUP` and binary `history` naming `@GROUP`. A member who is not the
+  caller's contact is not reached from the caller; the call is refused only where no member
+  is ("nobody else in GROUP is a contact whose host is reached").
+- **Declined on one device read "taken on another device" on the other.** A ring turned away
+  on the desktop ended the phone's `declined-elsewhere`, kept as the outcome *elsewhere*; and
+  each device's own record stands over the other's. Turned away on another host of this user is
+  this user's decline: kept as *declined* on every one. *Elsewhere* now means answered there.
+
+**The window:** "Call everyone" hands over `@GROUP`, so no count of names bounds it (the
+sixteen-name refusal is gone). The call bar and the calls view say a group's call as the
+group's: "cy is calling everyone in Cabin (audio)", "Calling everyone in Cabin (audio)...",
+"In a call in Cabin (audio), 0:12.", "Call in Cabin ended, ...", "Missed call from cy in
+Cabin."; the host's missed notice gets "cy in Cabin". A group's conversation merges its calls
+among its lines as a contact's does, in `fzn_rpc_call_past_group_words`' words ("You called
+everyone in Cabin, 2:05", "A call in Cabin, 2:05", "You declined a call in Cabin"); the command
+line's `call --to @GROUP`, `call-history --peer @GROUP` and `call-list`'s "in GROUP" say the
+same. The client library names a group by its id with `fzn_rpc_group_name_of`.
+
+**A wire change** (sec 924): a ring is 33 bytes longer, so a host from before this one refuses
+a ring from one after it, and the reverse. `call_row` likewise between a node and its clients.
+
+**Left, and why:** the history record (`fzn_message_call`, 24 bytes) does not say who rang, so
+a group's call rung here reads "A call in Cabin", not "cy called everyone in Cabin": naming the
+caller is a record change of its own (a version 2 beside the version 1 every device holds). A
+call of several contacts placed as `add call a,b` -- no group -- still tells nobody rung that
+others are in it until each joins (sec 1024's participant words). `call-watch`'s `ring ID
+audio NAME` lines, read by fuzzypickles' phone service, carry no group: a field there is
+theirs to ask for. fuzzypickles' own window, which hosts this view's "Call everyone", now
+receives `@GROUP` for `call` and passes it to `fzn_rpc_ring` unchanged.
+
+**Tests:** `tool/live_chat.py` d3 (A1 rings B's two hosts): A1's `list call history bob` holds
+the call B2 answered, answered, and the one B1 declined, declined; B1's and B2's both hold the
+second declined, not elsewhere. At b2f98b30 it fails at the first: `ok 0`.
+`tool/live_group_call.py` g: A makes cabin of B and C and rings `@cabin`; B and C list it
+ringing in with A's user and cabin's id, A lists it with cabin's id; B answers, C declines;
+A, B and C keep it in cabin's history -- answered, answered, declined -- and B none of it under
+A. At b2f98b30 it fails at once (`@cabin is no contact`). `live_call.py` g and
+`live_sibling_call.py` e follow the fifth field and the longer ring. live_test: a group's ring
+read back, a flag of 2 refused; rpc_test: the group read from a binary row, the group's words;
+call_bar_test: ringing, up, ended, missed and calling out said as the group's;
+conversation_view_test: a group's call among its lines; conversations_view_test: Call everyone
+hands over `@family`, a large group too.
+
+**Sabotage:** ten entries -- five caught by the unit tests (the ring's group unread, the row's
+group unread, the bar's ringing words, a group's calls left out of its conversation, Call
+everyone as names), five by the live scripts (one user counted as several; declined elsewhere
+kept as elsewhere; the callee keeping no group; the history kept under the caller; the ring
+naming no group). `rpc-call-past-no-hours` now names the shared `call_lasted`, and
+`conversations-call-nobody-offered` the refusal's new line.

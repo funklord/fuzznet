@@ -160,8 +160,14 @@ bool fzn_call_bar::refresh()
 		const uint32_t up_at = e->state == FZN_RPC_UP
 		                               ? (before != was.constEnd() && before->state == FZN_RPC_UP ? before->up_at : t)
 		                               : 0u;
+		/* A GROUP'S CALL said as the group's (sec 1984): named once, kept
+		 * while the call lives. */
+		QString group = before != was.constEnd() ? before->group : QString();
+		if (e->has_group && group.isEmpty()
+		    && fzn_rpc_group_name_of(&m_rpc->c, e->group, name, sizeof name))
+			group = QString::fromUtf8(name);
 
-		m_seen.insert(id, { who, e->state, up_at, e->kinds });
+		m_seen.insert(id, { who, e->state, up_at, e->kinds, group });
 		auto rank = [](int state) {
 			return state == FZN_RPC_RINGING_IN ? 3 : state == FZN_RPC_UP ? 2 : 1;
 		};
@@ -179,6 +185,29 @@ bool fzn_call_bar::refresh()
 			continue;
 		const QString why = QString::fromUtf8(reason);
 		const QString words = QString::fromUtf8(fzn_rpc_ended_words(reason));
+		/* A GROUP'S CALL ENDED, said as the group's (sec 1984). */
+		if (!it->group.isEmpty()) {
+			const QString &g = it->group;
+
+			if (it->state == FZN_RPC_UP) {
+				log(tr("The call in %1 ended: %2 (%3).").arg(g, words, elapsed_words(t - it->up_at)));
+				m_ended = tr("Call in %1 ended, %2.").arg(g, elapsed_words(t - it->up_at));
+			} else if (it->state == FZN_RPC_RINGING_IN && fzn_rpc_missed(reason)) {
+				log(tr("Missed call from %1 in %2: %3.").arg(it->who, g, words));
+				m_ended = tr("Missed call from %1 in %2.").arg(it->who, g);
+				if (m_missed_told)
+					m_missed_told(tr("%1 in %2").arg(it->who, g), (it->kinds & 2) != 0);
+			} else {
+				log(tr("The call in %1 ended: %2.").arg(g, words));
+				m_ended = it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("declined")
+				                  ? tr("Everyone rung in %1 declined.").arg(g)
+				          : it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("no-answer")
+				                  ? tr("Nobody in %1 answered.").arg(g)
+				                  : tr("The call in %1: %2.").arg(g, words);
+			}
+			m_ended_at = t;
+			continue;
+		}
 		/* THE REASON TO THE LOG, every ending (sec 1491): the bar says it
 		 * as a person would, the log keeps why. */
 		if (it->state == FZN_RPC_UP)
@@ -208,6 +237,7 @@ bool fzn_call_bar::refresh()
 	m_id = chosen ? QString::fromLatin1(chosen->id) : QString();
 	m_state = chosen ? chosen->state : 0;
 	m_who = chosen ? m_seen.value(m_id).who : QString();
+	m_group = chosen ? m_seen.value(m_id).group : QString();
 	m_kinds = chosen ? chosen->kinds : 0;
 	carry(m_id, m_state == FZN_RPC_UP);
 	/* A VIDEO CALL STARTS WITH THE CAMERA ON, once: turned off, it stays
@@ -256,8 +286,14 @@ void fzn_call_bar::say_shown()
 {
 	const QString what = carries(m_kinds);
 
-	if (m_state == FZN_RPC_RINGING_IN)
+	/* A GROUP'S CALL as the group's, sec 1984: rung as one person's, each
+	 * member heard somebody the bar did not name. */
+	if (m_state == FZN_RPC_RINGING_IN && !m_group.isEmpty())
+		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(m_who, m_group, what));
+	else if (m_state == FZN_RPC_RINGING_IN)
 		m_said->setText(tr("%1 is calling you (%2)").arg(m_who, what));
+	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty())
+		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(m_group, what));
 	else if (m_state == FZN_RPC_RINGING_OUT)
 		m_said->setText(tr("Calling %1 (%2)...").arg(m_who, what));
 	else {
@@ -266,8 +302,11 @@ void fzn_call_bar::say_shown()
 		const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
 		                        : m_video                     ? m_video->trouble()
 		                                                      : QString();
-		QString line = tr("In a call with %1 (%2), %3.")
-		                       .arg(m_who, what, elapsed_words(now() - m_seen.value(m_id).up_at));
+		QString line = m_group.isEmpty()
+		                       ? tr("In a call with %1 (%2), %3.")
+		                                 .arg(m_who, what, elapsed_words(now() - m_seen.value(m_id).up_at))
+		                       : tr("In a call in %1 (%2), %3.")
+		                                 .arg(m_group, what, elapsed_words(now() - m_seen.value(m_id).up_at));
 		if (!m_audio->quality().isEmpty())
 			line += QStringLiteral(" (%1)").arg(m_audio->quality());
 		if (!trouble.isEmpty())

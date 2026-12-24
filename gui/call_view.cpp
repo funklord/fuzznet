@@ -214,10 +214,20 @@ bool fzn_call_view::refresh()
 		QString who = e->has_user && fzn_rpc_user_name(&m_rpc->c, e->user, name, sizeof name)
 		                      ? QString::fromUtf8(name)
 		                      : tr("someone");
-		QString said = e->state == FZN_RPC_RINGING_IN
+		/* A GROUP'S CALL as the group's, sec 1984. */
+		char group[FZN_RPC_PEER_NAME_MAX + 1];
+		const bool in_group = e->has_group && fzn_rpc_group_name_of(&m_rpc->c, e->group, group, sizeof group);
+		const QString g = in_group ? QString::fromUtf8(group) : QString();
+		QString said = in_group ? (e->state == FZN_RPC_RINGING_IN
+		                                   ? tr("%1 is calling everyone in %2 (%3)").arg(who, g, kinds_words(e->kinds))
+		                           : e->state == FZN_RPC_RINGING_OUT ? tr("Calling everyone in %1...").arg(g)
+		                                                             : tr("In a call in %1").arg(g))
+		               : e->state == FZN_RPC_RINGING_IN
 		                       ? tr("%1 is calling (%2)").arg(who, kinds_words(e->kinds))
 		               : e->state == FZN_RPC_RINGING_OUT ? tr("Calling %1...").arg(who)
 		                                                 : tr("In a call with %1").arg(who);
+		if (in_group)
+			who = tr("%1 in %2").arg(who, g);
 		auto *item = new QListWidgetItem(said, m_list);
 		item->setData(ROLE_ID, QByteArray(e->id, FZN_RPC_ID_HEX));
 		item->setData(ROLE_STATE, (int)e->state);

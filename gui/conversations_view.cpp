@@ -1143,16 +1143,11 @@ QStringList fzn_conversations_view::actions(int group, int row)
 	m_refused.clear();
 	if (kind == ROW_GROUP) {
 		/* CALL EVERYONE OFFERED DISABLED, SAYING WHY, sec 1232: nobody to
-		 * call yet, or more than are rung at once -- not offered and then
-		 * refused. */
+		 * call yet -- not offered and then refused. The node rings the
+		 * group's members itself (sec 1984), so no count of names bounds it. */
 		QStringList who;
-		if (callable(item->data(0, ROLE_OPEN).toString().mid(1), &who)) {
-			if (who.isEmpty())
-				m_refused.insert(tr("Call everyone"), tr("nobody else to call yet"));
-			else if (who.size() > FZN_RPC_RING_WHO_MAX)
-				m_refused.insert(tr("Call everyone"),
-				                 tr("too many to ring at once, %1 at most").arg(FZN_RPC_RING_WHO_MAX));
-		}
+		if (callable(item->data(0, ROLE_OPEN).toString().mid(1), &who) && who.isEmpty())
+			m_refused.insert(tr("Call everyone"), tr("nobody else to call yet"));
 		QStringList out({ tr("Send a file..."), tr("Call everyone"), tr("Members and admins...") });
 		members_menu(item->data(0, ROLE_OPEN).toString().mid(1), &out);
 		read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
@@ -1531,7 +1526,11 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		return true;
 	}
 	if (kind == ROW_GROUP && action == tr("Call everyone")) {
-		/* EVERY MEMBER THIS USER CAN NAME, this user not among them. */
+		/* THE GROUP'S CALL, handed over as @NAME, sec 1984: the node rings
+		 * every member who is this user's contact and names the group in each
+		 * ring, so those rung are told it is the group's call, and every end
+		 * keeps it in the group's history. Handed over as the members' names,
+		 * each rung read "bob is calling you" and kept it as bob's. */
 		QStringList who;
 		if (!callable(to.mid(1), &who))
 			return false;
@@ -1539,11 +1538,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 			say(tr("Nobody else in %1 to call.").arg(to.mid(1)));
 			return false;
 		}
-		if (who.size() > FZN_RPC_RING_WHO_MAX) {
-			say(tr("Too many in %1 to ring at once, %2 at most.").arg(to.mid(1)).arg(FZN_RPC_RING_WHO_MAX));
-			return false;
-		}
-		m_act(QStringLiteral("call"), who.join(QLatin1Char(',')));
+		m_act(QStringLiteral("call"), to);
 		return true;
 	}
 	return false;

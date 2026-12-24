@@ -512,6 +512,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list call history bob"))
 		return (size_t)snprintf(reply, cap, "ok 2 b1b2b3b4b5b6b7b8,out,3,answered,1700005990,252 "
 		                                    "a1a2a3a4a5a6a7a8,in,1,missed,1700005850,0\n");
+	/* THE GROUP'S CALL, sec 1984: one rung here at 23:49, 1:05 long. */
+	if (!strcmp(line, "list call history @family"))
+		return (size_t)snprintf(reply, cap, "ok 1 c1c2c3c4c5c6c7c8,in,1,answered,1700005740,65\n");
 	/* FAY READ THIS USER'S LINE (sec 1269). */
 	if (!strcmp(line, "list message fay 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",fay," ID1 ",out,read,1700005800000,1700005800000,1,"
@@ -1480,9 +1483,10 @@ int main(int argc, char **argv)
 	g.set_now(NOW);
 	last_set[0] = '\0';
 	CHECK(g.open("@family")
-	              && g.lines() == QStringList({ "23:48 carol: hi all", "23:50 You: dinner? (delivered)",
+	              && g.lines() == QStringList({ "23:48 carol: hi all", "23:49 A call in family, 1:05",
+	                                            "23:50 You: dinner? (delivered)",
 	                                            "23:51 c0c0c0c0c0c0c0c0: who is this" }),
-	      "the group's lines were not shown with each member named");
+	      "the group's lines were not shown with each member named, and its call among them as the group's");
 	/* A GROUP BY ITS NAME OVER ITS LINES, not by its @ address
 	 * (fuzzypickles' Android walk, item 11). */
 	{

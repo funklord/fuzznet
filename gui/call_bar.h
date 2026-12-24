@@ -99,6 +99,8 @@ public:
 	 * unanswered everywhere, told once as it ends, with who and whether
 	 * it was video. */
 	QString who() const { return m_who; }
+	/* The group whose call is shown, or empty for a call of its own (sec 1984). */
+	QString group() const { return m_group; }
 	bool is_video() const { return (m_kinds & 2) != 0; }
 	void on_missed(std::function<void(const QString &who, bool video)> told) { m_missed_told = told; }
 
@@ -127,7 +129,7 @@ private:
 	fzn_call_audio *m_audio;
 	fzn_call_video *m_video;
 	uint32_t m_now = 0;
-	QString m_id, m_who;
+	QString m_id, m_who, m_group;
 	int m_state = 0;
 	/* Each call seen, by id: who, its state and when it came up. */
 	struct seen {
@@ -135,6 +137,9 @@ private:
 		int state;
 		uint32_t up_at;
 		int kinds;
+		/* THE GROUP WHOSE CALL IT IS, by this user's name for it, or empty
+		 * for a call of its own (sec 1984). */
+		QString group;
 	};
 	QHash<QString, seen> m_seen;
 	/* Whom this window rang, by call; the calls whose camera was turned
