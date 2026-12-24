@@ -11,6 +11,7 @@
  */
 #include "../local/rpc.h"
 #include "../local/rpc_err.h"
+#include "../location/location.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -617,6 +618,58 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_typing_groups_list, typing, 8, &n);
 		BINARY(fzn_rpc_typing_group_list, made_group.chat_id, typing, 8, &n);
 		BINARY(fzn_rpc_draft_list, drafts, 4, &n);
+	}
+
+	/* A CONTACT'S SHARING, CARD AND HOSTS IN BINARY, sec 2000: a contact
+	 * made by key, this host's position granted it and listed so,
+	 * withdrawn, asked for, its hosts listed, and the contact removed by
+	 * name -- each in binary; a fix refused while location is off, in
+	 * binary and in words. */
+	{
+		static fzn_rpc_peer_list_resp_t held;
+		static fzn_rpc_card_show_resp_t own;
+		static char hosts[4][17];
+		fzn_location_fix_t fix;
+		uint8_t key[32];
+		size_t n = 0, j;
+		int reaches = 0, recorded = 0, shared = 0, rc;
+
+		memset(key, 0x4d, sizeof key);
+		ASK(fzn_rpc_peer_rename, key, "probe_pal", 9);
+		BINARY(fzn_rpc_location_share, "probe_pal", 9, 1, 1, &reaches);
+		ASK(fzn_rpc_peer_list, &held);
+		fzn_rpc_peer_shares(&c, &held);
+		for (j = 0; j < held.count; j++)
+			shared |= held.entries[j].name_len == 9 && !memcmp(held.entries[j].name, "probe_pal", 9)
+			          && held.entries[j].share_location && held.entries[j].share_precision == 1;
+		made++;
+		if (!shared || strncmp(c.asked, "binary", 6) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a grant was not listed in binary at its level (asked %s)\n", c.asked);
+		}
+		BINARY(fzn_rpc_location_share, "probe_pal", 9, 0, 0, &reaches);
+		BINARY(fzn_rpc_contact_hosts, "probe_pal", 9, hosts, 4, &n);
+		BINARY(fzn_rpc_card_show, NULL, 0, &own);
+		made++;
+		rc = fzn_rpc_location_fetch(&c, "probe_pal", 9);
+		if ((rc != FZN_RPC_OK && (c.unreadable || !c.error[0])) || strncmp(c.asked, "binary", 6) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a contact's position was not asked in binary: %d %s %s\n", rc, c.error,
+			        c.asked);
+		}
+		memset(&fix, 0, sizeof fix);
+		fix.lat_e7 = 591329280;
+		fix.lon_e7 = 180000000;
+		fix.utc_s = 1765000000u;
+		fix.acc_e = fix.acc_n = fix.acc_v = FZN_LOCATION_ACC_UNKNOWN;
+		made++;
+		rc = fzn_rpc_location_record(&c, &fix, &recorded);
+		if ((rc != FZN_RPC_OK && (c.unreadable || !c.error[0])) || strncmp(c.asked, "binary", 6) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a fix was not said in binary: %d %s %s\n", rc, c.error, c.asked);
+		}
+		BINARY(fzn_rpc_peer_remove, "probe_pal", 9);
+		fzn_rpc_peer_list_release(&held);
 	}
 
 	if (failed) {

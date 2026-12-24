@@ -39,6 +39,8 @@
 #include "../../wire/generated/machines_local_build.h"
 #include "../../node/rrpc_binary.h"
 #include "../../local/vocabulary.h"
+#include "../../location/location.h"
+#include "../../node/contact_card.h"
 
 #include <signal.h>
 #include <sys/time.h>
@@ -1755,6 +1757,139 @@ static void test_rest_messages_in_binary(void)
 	CHECK(fzn_rpc_draft_list(&c, drafts, 2u, &count) == FZN_RPC_OK && count == 1u && !strcmp(drafts[0].place, "chat/ada")
 	              && !strcmp(s.asked[4], "list draft 0"),
 	      "the drafts were not asked by their verb of a node of before");
+}
+
+/* A CONTACTS ROW framed onto answer `i` of `b`. */
+static void rest_contact8(struct bscript8 *b, size_t i, uint8_t op, const uint8_t *body, uint32_t body_len)
+{
+	uint8_t m[300];
+
+	if (body_len + 2u > sizeof(m))
+		return;
+	m[0] = FZN_CMD_CONTACTS;
+	m[1] = op;
+	memcpy(m + 2, body, body_len);
+	framed8(b, i, m, body_len + 2u);
+}
+
+/* A CONTACT'S SHARING, CARD AND HOSTS IN BINARY, sec 2000: each request's
+ * bytes, what is read back, a refusal's words, and each asked again by its
+ * verb on a node of before. */
+static void test_rest_contacts_in_binary(void)
+{
+	static struct bscript8 b, more, old;
+	static fzn_rpc_peer_list_resp_t peers;
+	static fzn_rpc_peer_list_entry_t two[2];
+	static fzn_rpc_card_show_resp_t card;
+	static const uint8_t bytes[] = { 1, 2, 3, 4, 5 };
+	struct script s = { { "ok", "ok 1 0 bob,2", "ok host", "ok", "ok", "ok FZC1:AEBAGBAF", "ok 1 0 " ID_A ",10.0.0.1,4000" },
+		            0, 7, 0, { { 0 } } };
+	fzn_location_fix_t fix;
+	uint8_t row[64], back[16];
+	uint32_t row_len = 0;
+	char hosts[2][17];
+	size_t n = 0, len = 0;
+	int reaches = 7, recorded = 7;
+
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_ERROR, "no such contact");
+	if (fzn_contacts_local_share_row_build(row, sizeof(row), 1u, (const uint8_t *)"bob", 3u, &row_len) == SITU_OK)
+		rest_contact8(&b, 2, FZN_CONTACTS_LOCAL_OP_SHARE_ROW, row, row_len);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	status8(&b, 3, FZN_STATUS_OK, "host");
+	status8(&b, 4, FZN_STATUS_OK, NULL);
+	status8(&b, 5, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_peer_remove(&c, "ada", 3) == FZN_RPC_OK && b.asked_len[0] == 6u && b.asked[0][0] == 0x0b
+	              && b.asked[0][1] == 0xac && b.asked[0][2] == 3u && !memcmp(b.asked[0] + 3, "ada", 3),
+	      "a contact removed by name was not asked in the schema's bytes");
+	CHECK(fzn_rpc_peer_remove(&c, "ada", 3) == FZN_RPC_ERR_STORAGE_IO && !strcmp(c.error, "no such contact"),
+	      "a removal refused in binary lost its words");
+	memset(two, 0, sizeof(two));
+	memcpy(two[0].name, "ada", 3);
+	two[0].name_len = 3;
+	memcpy(two[1].name, "bob", 3);
+	two[1].name_len = 3;
+	two[0].share_location = 1;
+	peers.entries = two;
+	peers.count = 2;
+	fzn_rpc_peer_shares(&c, &peers);
+	CHECK(!two[0].share_location && two[1].share_location && two[1].share_precision == 1u && b.asked[2][1] == 0xad,
+	      "whom this host's position is granted was not read in binary");
+	CHECK(fzn_rpc_location_share(&c, "ada", 3, 1, 2, &reaches) == FZN_RPC_OK && !reaches && b.asked_len[3] == 8u
+	              && b.asked[3][1] == 0xaf && b.asked[3][2] == 1u && b.asked[3][3] == 2u && b.asked[3][4] == 3u,
+	      "a grant for this host alone was not read so in binary");
+	CHECK(fzn_rpc_location_share(&c, "ada", 3, 0, 2, &reaches) == FZN_RPC_OK && reaches && b.asked[4][2] == 0u
+	              && b.asked[4][3] == 0u,
+	      "a withdrawal that is the user's was not read so in binary");
+	CHECK(fzn_rpc_location_fetch(&c, "ada", 3) == FZN_RPC_OK && b.asked[5][1] == 0xb0 && b.asked_len[5] == 6u,
+	      "a contact's position was not asked for in binary");
+	/* A FIX: off, dropped, recorded; a card; a contact's hosts. */
+	memset(&more, 0, sizeof(more));
+	status8(&more, 0, FZN_STATUS_ERROR, "location is off on this host");
+	status8(&more, 1, FZN_STATUS_ERROR, "dropped: rougher than location/accuracy");
+	status8(&more, 2, FZN_STATUS_OK, NULL);
+	if (fzn_contacts_local_card_row_build(row, sizeof(row), bytes, sizeof(bytes), &row_len) == SITU_OK)
+		rest_contact8(&more, 3, FZN_CONTACTS_LOCAL_OP_CARD_ROW, row, row_len);
+	status8(&more, 3, FZN_STATUS_OK, NULL);
+	memset(row, 0xa1, 32u);
+	rest_contact8(&more, 4, FZN_CONTACTS_LOCAL_OP_HOST_ROW, row, 32u);
+	memset(row, 0xa2, 32u);
+	rest_contact8(&more, 4, FZN_CONTACTS_LOCAL_OP_HOST_ROW, row, 32u);
+	status8(&more, 4, FZN_STATUS_OK, NULL);
+	status8(&more, 5, FZN_STATUS_DENIED, "contacts are this node's own user's");
+	bon8(&c, &more);
+	memset(&fix, 0, sizeof(fix));
+	fix.lat_e7 = 591329280;
+	fix.lon_e7 = -180000000;
+	fix.utc_s = 1765000000u;
+	fix.acc_e = fix.acc_n = fix.acc_v = FZN_LOCATION_ACC_UNKNOWN;
+	CHECK(fzn_rpc_location_record(&c, &fix, &recorded) == FZN_RPC_ERR_LOCATION_OFF && !recorded
+	              && more.asked[0][1] == 0xb1 && more.asked[0][2] == 0x23 && more.asked[0][6] == 0xf5,
+	      "a fix refused as off was not read so in binary");
+	CHECK(fzn_rpc_location_record(&c, &fix, &recorded) == FZN_RPC_OK && !recorded,
+	      "a fix dropped as rough was not read as an answer in binary");
+	CHECK(fzn_rpc_location_record(&c, &fix, &recorded) == FZN_RPC_OK && recorded, "a fix recorded was not read");
+	CHECK(fzn_rpc_card_show(&c, "me", 2, &card) == FZN_RPC_OK && card.card_blob_len > 5u
+	              && !memcmp(card.card_blob, "FZC1:", 5)
+	              && fzn_contact_card_from_text((const char *)card.card_blob, card.card_blob_len, back, sizeof(back), &len)
+	                         == FZN_CONTACT_CARD_OK
+	              && len == sizeof(bytes) && !memcmp(back, bytes, len) && more.asked[3][1] == 0xb2
+	              && more.asked[3][2] == 2u,
+	      "the card read in binary is not the card's bytes written as text");
+	CHECK(fzn_rpc_contact_hosts(&c, "bob", 3, hosts, 1, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 2u
+	              && !strcmp(hosts[0], "a1a1a1a1a1a1a1a1") && more.asked[4][1] == 0xb4,
+	      "a contact's hosts were not read in binary, every one counted");
+	CHECK(fzn_rpc_contact_hosts(&c, "bob", 3, hosts, 2, &n) == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && !strcmp(c.error, "contacts are this node's own user's"),
+	      "a contact's hosts refused in binary lost the words");
+	/* A NODE OF BEFORE: each asked again by its verb. */
+	memset(&old, 0, sizeof(old));
+	for (n = 0; n < 8u; n++)
+		status8(&old, n, FZN_STATUS_MALFORMED, "not a contacts request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_peer_remove(&c, "ada", 3) == FZN_RPC_OK && !strcmp(s.asked[0], "remove contact ada"),
+	      "a contact removed was not asked by the verb of a node of before");
+	fzn_rpc_peer_shares(&c, &peers);
+	CHECK(two[1].share_location && two[1].share_precision == 2u && !strncmp(s.asked[1], "list stream location granted", 28),
+	      "the grants were not asked by their verb of a node of before");
+	CHECK(fzn_rpc_location_share(&c, "ada", 3, 1, 0, &reaches) == FZN_RPC_OK && !reaches
+	              && !strcmp(s.asked[2], "grant stream location ada 0"),
+	      "a grant was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_location_fetch(&c, "ada", 3) == FZN_RPC_OK && !strcmp(s.asked[3], "fetch stream location ada"),
+	      "a fetch was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_location_record(&c, &fix, &recorded) == FZN_RPC_OK && recorded
+	              && !strcmp(s.asked[4], "add location 59.1329280 -18.0000000 at 1765000000"),
+	      "a fix was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_card_show(&c, NULL, 0, &card) == FZN_RPC_OK && !strcmp(s.asked[5], "get card")
+	              && card.card_blob_len == 13u,
+	      "the card was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_contact_hosts(&c, "bob", 3, hosts, 2, &n) == FZN_RPC_OK && n == 1u
+	              && !strncmp(s.asked[6], "list device bob", 15),
+	      "a contact's hosts were not asked by their verb of a node of before");
 }
 
 static void test_moved_more_in_binary(void)
@@ -6845,6 +6980,7 @@ int main(void)
 	test_poll_in_through_a_signal();
 	test_moved_more_in_binary();
 	test_rest_messages_in_binary();
+	test_rest_contacts_in_binary();
 	test_backup_waited_on();
 	test_moved_verbs_in_binary();
 	test_a_conversation_written_out();

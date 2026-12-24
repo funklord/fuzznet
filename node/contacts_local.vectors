@@ -31,3 +31,15 @@ message checked_row  0B 9C AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 # The users asked and not yet answered, sec 1986: op 170 (0xAA) on.
 message asked       0B AA
 message asked_row   0B AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 67 6A 2B 00
+# A contact's sharing and hosts, sec 2000: op 172 (0xAC) on.
+message remove_named 0B AC 03 61 64 61
+message shares       0B AD
+message share_row    0B AE 01 03 61 64 61
+message share        0B AF 01 02 03 61 64 61
+message unshare      0B AF 00 00 03 61 64 61
+message fetch        0B B0 03 61 64 61
+message fix          0B B1 1D 2B 2A 80 07 27 0E 00 67 6A 2B 00 01 FF F6 01 00 5A 00 00 00 05 00 00 00 05 00 00 00 00
+message card         0B B2 00
+message card_row     0B B3 00 03 01 02 03
+message hosts        0B B4 03 61 64 61
+message host_row     0B B5 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156 asked=170 asked_row=171
+  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156 asked=170 asked_row=171 remove_named=172 shares=173 share_row=174 share=175 fetch=176 fix=177 card=178 card_row=179 hosts=180 host_row=181
 
 enum standing : u8 unknown=error
   active=0 suspended=1 retired=2 absent=3
@@ -33,6 +33,14 @@ struct asked_row size=40
   @0x0000   32        u8         key  big
   @0x0020   8         u64        expires_at  big
 
+struct card_ask size=1..33
+  @0x0000   1         u8         name_len  max=32
+  @0x0001   0..32     u8         name  sized-by=name_len
+
+struct card_row size=3..4098
+  @0x0000   2         u16        card_len  big min=1 max=4096
+  @0x0002   1..4096   u8         card  sized-by=card_len
+
 struct checked_ask size=4
   @0x0000   4         u32        from  big
 
@@ -45,13 +53,28 @@ struct checked_row size=40
   @0x0000   32        u8         key  big
   @0x0020   8         u64        since  big
 
+struct fix size=30
+  @0x0000   4         i32        lat_e7  big
+  @0x0004   4         i32        lon_e7  big
+  @0x0008   4         u32        utc_s  big
+  @0x000c   1         u8         has_alt  max=1
+  @0x000d   2         i16        alt_m  big
+  @0x000f   1         u8         has_bearing  max=1
+  @0x0010   2         u16        bearing  big max=359
+  @0x0012   4         u32        acc_e_m  big
+  @0x0016   4         u32        acc_n_m  big
+  @0x001a   4         u32        acc_v_m  big
+
+struct host_row size=32
+  @0x0000   32        u8         key  big
+
 struct keyed size=32
   @0x0000   32        u8         key  big
 
-struct message size=2..519
+struct message size=2..4100
   @0x0000   1         u8         cmd  must_eq=11
   @0x0001   1         op         op
-  @0x0002   0..517    variant    body
+  @0x0002   0..4098   variant    body
   body switch: op
   body case 128: list nothing
   body case 129: row row
@@ -71,6 +94,16 @@ struct message size=2..519
   body case 156: checked_row checked_row
   body case 170: asked nothing
   body case 171: asked_row asked_row
+  body case 172: remove_named who
+  body case 173: shares nothing
+  body case 174: share_row share_row
+  body case 175: share share
+  body case 176: fetch who
+  body case 177: fix fix
+  body case 178: card card_ask
+  body case 179: card_row card_row
+  body case 180: hosts who
+  body case 181: host_row host_row
   body case default: error
 
 struct nothing size=0
@@ -108,3 +141,18 @@ struct row size=34..66
   @0x0020   1         standing   standing
   @0x0021   1         u8         name_len  max=32
   @0x0022   0..32     u8         name  sized-by=name_len
+
+struct share size=4..67
+  @0x0000   1         u8         on  max=1
+  @0x0001   1         u8         level  max=2
+  @0x0002   1         u8         who_len  min=1 max=64
+  @0x0003   1..64     u8         who  sized-by=who_len
+
+struct share_row size=3..66
+  @0x0000   1         u8         level  max=2
+  @0x0001   1         u8         name_len  min=1 max=64
+  @0x0002   1..64     u8         name  sized-by=name_len
+
+struct who size=2..65
+  @0x0000   1         u8         who_len  min=1 max=64
+  @0x0001   1..64     u8         who  sized-by=who_len

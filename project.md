@@ -98390,9 +98390,24 @@ answers, then a STATUS ok, where the verb's answer stopped at what one reply lin
   (`fzn_rpc_typing_list`, `fzn_rpc_typing_group_list`, `fzn_rpc_typing_groups_list`, `list typing
   [@GROUP|groups]`); `drafts` answered by a `draft_place` a place and when it was kept
   (`fzn_rpc_draft_list`, `list draft`).
+- **CONTACTS (11), ops 172-181** (`node/contacts_local.situ`): `remove_named`, a contact removed
+  by this user's name for them (`fzn_rpc_peer_remove`, `remove contact WHO`); `shares` answered by
+  a `share_row` a contact and level (`fzn_rpc_peer_shares`, `list stream location granted`, a
+  level no client knows left out as before); `share` (`fzn_rpc_location_share`, `grant|revoke
+  stream location WHO [LEVEL]`, the STATUS's `host` where it holds for this host alone); `fetch`
+  (`fzn_rpc_location_fetch`); `fix` in 1e-7 degrees and metres, an accuracy unknown 0
+  (`fzn_rpc_location_record`, `add location ...`, the refusals' words -- location off, dropped --
+  read as before); `card` answered by a `card_row`, the card's bytes, which the client writes as
+  `FZC1:` text (`fzn_rpc_card_show`, `get card [NAME]`); `hosts` answered by a `host_row` each
+  (`fzn_rpc_contact_hosts` for a contact, `list device WHO`; this host's own is still its `get
+  identity`).
 
 **Tested:** `rpc_test`'s `test_rest_messages_in_binary` (each request's bytes, every row read
 with those past the room counted, a refusal's words, a list cut before its STATUS refused, and
 each asked again by its verb of a node of before); `rpc_probe` (live_rpc phase a) asks each of a
-running node in binary, a conversation muted listed so. Sabotage: `rest-messages-*` and
+running node in binary, a conversation muted listed so; `test_rest_contacts_in_binary` the same
+for the contacts' ops, a fix refused as off and dropped as rough, the card's bytes read back as
+its text; `rpc_probe` makes a contact by key and grants it this host's position, lists the grant
+at its level, withdraws it, asks for its position and hosts, shows the card, says a fix and
+removes the contact by name, each in binary. Sabotage: `rest-messages-*`, `rest-contacts-*` and
 `rest-client-cut-read-whole`.

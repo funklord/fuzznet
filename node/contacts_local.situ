@@ -32,6 +32,16 @@ enum op : u8 {
 	checked_row  = 156, // an answer: one contact checked
 	asked     = 170, // the users this one asked who have not answered (sec 1986)
 	asked_row = 171, // an answer: one of them
+	remove_named = 172, // a contact removed by this user's name for them, as `remove contact WHO` (sec 2000)
+	shares    = 173, // whom this host's position is granted, as `list stream location granted`
+	share_row = 174, // an answer: one contact, and the level
+	share     = 175, // this host's position granted or withdrawn, as `grant|revoke stream location WHO [LEVEL]`
+	fetch     = 176, // a contact's position asked of their hosts now, as `fetch stream location WHO`
+	fix       = 177, // a fix recorded here, as `add location LAT LON ...`
+	card      = 178, // this host's card, as `get card [NAME]`
+	card_row  = 179, // an answer: the card's bytes
+	hosts     = 180, // a contact's hosts, as `list device WHO`
+	host_row  = 181, // an answer: one host
 	default = error,
 }
 
@@ -136,6 +146,64 @@ struct asked_row {
 	u64  expires_at;
 }
 
+// Sec 2000. WHO a contact as a verb names one: this user's name for them,
+// or their key's 64 hex.
+struct who {
+	u8   who_len [min = 1, max = 64];
+	u8   who[who_len];
+}
+
+// NAME the contact granted, as the grant names them; LEVEL 0 exact, 1
+// about a kilometre, 2 about ten.
+struct share_row {
+	u8   level [max = 2];
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+}
+
+// ON 1 granted at LEVEL, 0 withdrawn (LEVEL then 0). Answered by a STATUS
+// ok, its words `host` where the grant holds for this host alone.
+struct share {
+	u8   on [max = 1];
+	u8   level [max = 2];
+	u8   who_len [min = 1, max = 64];
+	u8   who[who_len];
+}
+
+// LAT and LON in 1e-7 degrees, UTC its time in seconds, ALT metres where
+// HAS_ALT, BEARING degrees where HAS_BEARING, the accuracies in metres, 0
+// unknown. Answered by a STATUS: an error's words say location is off, or
+// that the fix was dropped as too rough.
+struct fix {
+	i32  lat_e7;
+	i32  lon_e7;
+	u32  utc_s;
+	u8   has_alt [max = 1];
+	i16  alt_m;
+	u8   has_bearing [max = 1];
+	u16  bearing [max = 359];
+	u32  acc_e_m;
+	u32  acc_n_m;
+	u32  acc_v_m;
+}
+
+// NAME the name the card offers, empty for the node's own.
+struct card_ask {
+	u8   name_len [max = 32];
+	u8   name[name_len];
+}
+
+// CARD the card's bytes, which `FZC1:` and base32 write as text.
+struct card_row {
+	u16  card_len [min = 1, max = 4096];
+	u8   card[card_len];
+}
+
+// KEY one of the contact's hosts.
+struct host_row {
+	u8   key[32];
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -159,6 +227,16 @@ struct message {
 		case op.checked_row: checked_row checked_row;
 		case op.asked: nothing asked;
 		case op.asked_row: asked_row asked_row;
+		case op.remove_named: who remove_named;
+		case op.shares: nothing shares;
+		case op.share_row: share_row share_row;
+		case op.share: share share;
+		case op.fetch: who fetch;
+		case op.fix: fix fix;
+		case op.card: card_ask card;
+		case op.card_row: card_row card_row;
+		case op.hosts: who hosts;
+		case op.host_row: host_row host_row;
 		default: error;
 	}
 }
