@@ -18733,8 +18733,8 @@ SABOTAGES = [
 	(
 		'mail-read-not-listed',
 		'node/notes.c',
-		'\t\t                       read_has(&seen, node->id), flagged);\n',
-		'\t\t                       0, flagged);\n',
+		'\t*read = read_has(&g->seen, node->id);\n',
+		'\t*read = 0;\n',
 		"a mail marked read listed unread all the same; notes_test's read checks -- sec 1693",
 	),
 	(
@@ -18838,8 +18838,8 @@ SABOTAGES = [
 	(
 		'mail-flag-not-listed',
 		'node/notes.c',
-		'\t\tflagged = (meta.flags & FZN_NOTE_FLAG_PINNED) ? 1 : 0;\n',
-		'\t\tflagged = 0;\n',
+		'\t*flagged = (meta.flags & FZN_NOTE_FLAG_PINNED) ? 1 : 0;\n',
+		'\t*flagged = 0;\n',
 		"a pinned mail listed unflagged -- sec 1698",
 	),
 	(
@@ -24725,15 +24725,15 @@ SABOTAGES = [
 	(
 		"sharer-named-by-group",
 		"node/notes.c",
-		"\t\t\tkind = \"group\";\n",
-		"\t\t\tkind = \"gone\";\n",
+		"\t\t\t*who_len = 0;\n\t\treturn 1;\n",
+		"\t\t\t*who_len = 0;\n\t\treturn 2;\n",
 		"a member known by a group lists as gone, and a client cannot say how it knows her -- sec 640",
 	),
 	(
 		"sharer-contact-first",
 		"node/notes.c",
-		"\t\t\tkind = \"contact\";\n",
-		"\t\t\tkind = \"gone\";\n",
+		"\t\t*who_len = contact.name_len;\n\t\treturn 0;\n",
+		"\t\t*who_len = 0;\n\t\treturn 2;\n",
 		"a contact's tree lists as nobody's -- sec 640",
 	),
 	(
@@ -33696,6 +33696,69 @@ SABOTAGES = [
 		"\tout << fzn_export_words();\n\tread_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);\n",
 		"\tread_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);\n",
 		"a contact's row does not offer to write its conversation out; conversations_view_test -- sec 1991",
+	),
+	(
+		'notes-whole-binary-not-saved',
+		'node/notes.c',
+		'\t\tr = set_whole(n, staged_id, staged_title, staged_title_len, staged, staged_total, reply, sizeof(reply));\n',
+		'\t\tr = say(reply, sizeof(reply), FZN_REPLY_OK, NULL);\n',
+		'a title and text sent in binary pieces are said ok and never saved; notes_test -- sec 2002',
+	),
+	(
+		'notes-sharers-binary-one-kind',
+		'node/notes.c',
+		'\t\t\tconst int kind = sharer_fact(n, sharers_held[i], who, &who_len);\n',
+		'\t\t\tconst int kind = 2;\n',
+		'every sharer listed in binary is said to be nobody known here; notes_test -- sec 2002',
+	),
+	(
+		'notes-item-words-binary-ignored',
+		'node/notes.c',
+		'\t\tmemcpy(arg + used, fzn_notes_local_item_words_text_ptr(b), text_len);\n\t\tused += text_len;\n',
+		'\t\tmemcpy(arg + used, "egg", 3u);\n\t\tused += 3u;\n',
+		"an item's new words sent in binary are not the words saved; notes_test -- sec 2002",
+	),
+	(
+		'rpc-notes-show-binary-unread',
+		'local/rpc.c',
+		'\tconst int rc = notes_show_binary(c, sharer, id, out, &text);\n\tif (!text) return rc;\n',
+		'\tconst int rc = notes_show_binary(c, sharer, id, out, &text);\n\tif (0 && !text) return rc;\n',
+		'a note shown in binary is asked again in text, which a node of now need not read; rpc_test -- sec 2002',
+	),
+	(
+		'rpc-shares-group-member-kept',
+		'local/rpc.c',
+		'\t\t\tif (kinds[i] == 1) continue;\n',
+		'',
+		"a group member's tree is listed among a contact's shares; rpc_test -- sec 2002",
+	),
+	(
+		'rpc-notes-edit-whole-split',
+		'local/rpc.c',
+		'\t\t\trc = note_whole_binary(c, id, title, title_len, text, text_len, &tx);\n',
+		'\t\t\trc = fzn_rpc_note_set_text(c, id, text, text_len);\n',
+		'a title and text changed together are saved as the text alone; rpc_test -- sec 2002',
+	),
+	(
+		'rpc-note-ref-length-lost',
+		'local/rpc.c',
+		'\t\t\tfor (size_t i = 64; i < 72; i++) v = v << 8 | open.ref[i];\n',
+		'',
+		"an attachment's length read in binary is said to be nothing; rpc_test -- sec 2002",
+	),
+	(
+		'notes-mail-binary-count-ignored',
+		'node/notes.c',
+		'\tend = g.count - first < fzn_notes_local_mail_count_get(b) ? g.count : first + fzn_notes_local_mail_count_get(b);\n',
+		'\tend = g.count;\n',
+		'the mail asked in binary is every mail, whatever room the client said it had; notes_test -- sec 2002',
+	),
+	(
+		'rpc-mail-binary-unasked',
+		'local/rpc.c',
+		'\t\tconst int rc = mail_binary(c, threads, rows, cap, count, total, &text);\n\t\tif (!text) return rc;\n',
+		'\t\tconst int rc = mail_binary(c, threads, rows, cap, count, total, &text);\n\t\tif (0 && !text) return rc;\n',
+		'the mail answered in binary is asked again page by page in text; rpc_test -- sec 2002',
 	),
 ]
 

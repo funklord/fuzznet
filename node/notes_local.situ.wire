@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145 occurrence=146 agenda=147 agenda_row=148 tasks=149 task_row=150 meta=151 meta_row=152 write_out=153 written=154 parts=155 part_row=156 versions=157 version_row=158 import=159 import_done=160 import_refused=161
+  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145 occurrence=146 agenda=147 agenda_row=148 tasks=149 task_row=150 meta=151 meta_row=152 write_out=153 written=154 parts=155 part_row=156 versions=157 version_row=158 import=159 import_done=160 import_refused=161 whole=170 sharers=171 sharer_row=172 item_words=173 mail=174 mail_head=175 mail_row=176
 
 enum field : u8 unknown=error
   title=1 labels=2 colour=3 parent=4 pin=5 unpin=6 trash=7 untrash=8 archive=9 unarchive=10
@@ -87,10 +87,35 @@ struct item size=37..7937
   @0x0023   2         u16        text_len  big max=7900
   @0x0025   0..7900   u8         text  sized-by=text_len
 
-struct message size=2..8044
+struct item_words size=37..7936
+  @0x0000   32        u8         id  big
+  @0x0020   2         u16        index  big
+  @0x0022   2         u16        text_len  big min=1 max=7900
+  @0x0024   1..7900   u8         text  sized-by=text_len
+
+struct mail size=9
+  @0x0000   1         u8         threads  max=1
+  @0x0001   4         u32        from  big
+  @0x0005   4         u32        count  big
+
+struct mail_head size=4
+  @0x0000   4         u32        total  big
+
+struct mail_row size=46..1324
+  @0x0000   32        u8         id  big
+  @0x0020   8         u64        date  big
+  @0x0028   1         u8         depth
+  @0x0029   1         u8         read  max=1
+  @0x002a   1         u8         flagged  max=1
+  @0x002b   2         u16        sender_len  big max=1023
+  @0x002d   0..1023   u8         sender  sized-by=sender_len
+  ~         1         u8         subject_len
+  ~         0..255    u8         subject  sized-by=subject_len
+
+struct message size=2..8100
   @0x0000   1         u8         cmd  must_eq=8
   @0x0001   1         op         op
-  @0x0002   0..8042   variant    body
+  @0x0002   0..8098   variant    body
   body switch: op
   body case 128: notes notes
   body case 129: note_row note_row
@@ -126,6 +151,13 @@ struct message size=2..8044
   body case 159: import import
   body case 160: import_done import_done
   body case 161: import_refused import_refused
+  body case 170: whole whole
+  body case 171: sharers sharers
+  body case 172: sharer_row sharer_row
+  body case 173: item_words item_words
+  body case 174: mail mail
+  body case 175: mail_head mail_head
+  body case 176: mail_row mail_row
   body case default: error
 
 struct meta_row size=6..1030
@@ -207,6 +239,16 @@ struct share_row size=35..99
   @0x0022   1         u8         name_len  max=64
   @0x0023   0..64     u8         name  sized-by=name_len
 
+struct sharer_row size=34..98
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         kind  max=2
+  @0x0021   1         u8         name_len  max=64
+  @0x0022   0..64     u8         name  sized-by=name_len
+
+struct sharers size=1..65
+  @0x0000   1         u8         group_len  max=64
+  @0x0001   0..64     u8         group  sized-by=group_len
+
 struct stamp_row size=8
   @0x0000   8         u64        stamp  big
 
@@ -243,6 +285,15 @@ struct version_row size=18..273
 struct versions size=36
   @0x0000   32        u8         id  big
   @0x0020   4         u32        from  big
+
+struct whole size=44..8098
+  @0x0000   32        u8         id  big
+  @0x0020   1         u8         title_len  min=1
+  @0x0021   1..255    u8         title  sized-by=title_len
+  ~         4         u32        total  big max=262144
+  ~         4         u32        offset  big
+  ~         2         u16        piece_len  big max=7800
+  ~         0..7800   u8         piece  sized-by=piece_len
 
 struct write_out size=44..554
   @0x0000   32        u8         id  big

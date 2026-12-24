@@ -98128,3 +98128,32 @@ bridge and the device simulator.
 schema before these ops calls the eleven new op values breaking -- an old node refuses them,
 its enum written to reject what it does not know -- which is the refusal the typed client takes
 as a node of before and answers by the verb.
+
+## 2002. The local leg in binary: the older note calls and the mail, 2026-12-23 {#local-binary-b3}
+
+Status:  settled 2026-12-23
+Decides: local-binary-b3
+
+Sec 1101's step 2 for the older typed calls that spoke text alone. Each asks in binary first and
+falls back to its verb where the node answers malformed, as sec 1958's do.
+
+- **NOTES (8), ops 170-176** (`node/notes_local.situ`): `whole`, a note's title and text in pieces
+  saved as one change as `set note ID whole` saves them (sec 1866); `sharers`, answered a
+  `sharer_row` each -- a contact, a group's member or neither -- as `list sharer [@GROUP]`;
+  `item_words`, a checklist item's text as `set note ID item N text`; and `mail`, answered a
+  `mail_head` and a `mail_row` each, `list mail [threads]` from FROM, at most the room the caller
+  has. Each goes through the verb's own function (`set_whole`, `sharers_gather` and `sharer_fact`,
+  `mail_gather` and `mail_fact`, the verb's argument for the item), which the verbs now call too.
+- **The older note calls** compose the binary ones that were there: `fzn_rpc_notes_show` and
+  `fzn_rpc_note_ref` read `note` (sec 1201) -- a checklist's items as the clients' text, the tick
+  alone kept, an attachment's reference from its row; `fzn_rpc_notes_add` is `add`, then `text`'s
+  pieces or each item; `fzn_rpc_notes_edit` is `change`, `whole` or `text`, the checklist's items
+  read through `note` and rewritten by `item` and `item_words`; `fzn_rpc_notes_share` and
+  `_unshare` are `share`; `fzn_rpc_notes_shares` asks `sharers` and each sharer's tree in binary,
+  as a group's notebook now asks its members (`list sharer @GROUP`). `fzn_rpc_mail` and
+  `_mail_threads` ask `mail`.
+- **Tests:** `rpc_test` (`test_older_note_calls_in_binary`, and the group notebook's test now
+  answers its sharers in binary) checks the bytes asked, the answers read and the verbs asked of a
+  node that reads none; `notes_test` checks each handler against the verb's answer
+  (`test_whole_and_item_words_in_binary`, the sharers beside `list sharer`, the mail beside `list
+  mail`). Nine sabotage entries, and four retargeted at the helpers the verbs now share.

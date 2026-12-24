@@ -46,6 +46,13 @@ enum op : u8 {
 	import   = 159, // a page of an import, as `add import PARENT [FROM] PATH` (sec 1973)
 	import_done = 160, // an answer: the page's counts
 	import_refused = 161, // an answer: one note the page refused
+	whole    = 170, // a piece of a note's new title and text at once, as `set note ID whole` (sec 2002)
+	sharers  = 171, // who shared notes with this node, as `list sharer [@GROUP]` (sec 2002)
+	sharer_row = 172, // an answer: one sharer
+	item_words = 173, // a checklist's item's text changed, as `set note ID item N text` (sec 2002)
+	mail     = 174, // the mail, as `list mail [threads]` (sec 2002)
+	mail_head = 175, // an answer: how many mail there are
+	mail_row = 176, // an answer: one mail
 	default  = error,
 }
 
@@ -389,6 +396,76 @@ struct import_refused {
 	u8   title[title_len];
 }
 
+// A PIECE OF NOTE ID's NEW TITLE AND TEXT AT ONCE, sec 2002: as `text`'s
+// pieces, TITLE raw in each, so the last saves both as one change, as `set
+// note ID whole TITLE PATH` does (sec 1866). At most 7800 bytes a piece, so
+// a message with the longest title stays under the local leg's 0x1fff.
+struct whole {
+	u8   id[32];
+	u8   title_len [min = 1];
+	u8   title[title_len];
+	u32  total [max = 262144];
+	u32  offset;
+	u16  piece_len [max = 7800];
+	u8   piece[piece_len];
+}
+
+// THE SHARERS, sec 2002: every user whose shared tree this node holds, or,
+// GROUP naming one -- this host's name for it, or its id in hex -- only
+// that group's members. Answered a sharer_row each, then a STATUS ok.
+struct sharers {
+	u8   group_len [max = 64];
+	u8   group[group_len];
+}
+
+// ONE SHARER: KEY the user's; KIND how this host knows them, 0 a contact,
+// NAME its name; 1 a member of a group held here, NAME the group's without
+// its `@`, empty where it has none; 2 neither, NAME empty.
+struct sharer_row {
+	u8   key[32];
+	u8   kind [max = 2];
+	u8   name_len [max = 64];
+	u8   name[name_len];
+}
+
+// ITEM INDEX of checklist ID given TEXT, raw, its tick kept. A STATUS
+// answers it.
+struct item_words {
+	u8   id[32];
+	u16  index;
+	u16  text_len [min = 1, max = 7900];
+	u8   text[text_len];
+}
+
+// THE MAIL newest first, or THREADS 1 in conversations (sec 1662), from
+// the FROM-th, at most COUNT of them. Answered a mail_head, a mail_row
+// each, then a STATUS ok.
+struct mail {
+	u8   threads [max = 1];
+	u32  from;
+	u32  count;
+}
+
+// TOTAL all the mail there are, whatever FROM and COUNT asked.
+struct mail_head {
+	u32  total;
+}
+
+// ONE MAIL: DATE its seconds since 1970, DEPTH how far down a conversation
+// it answers (0 outside one), READ 1 once this user read it (sec 1693),
+// FLAGGED 1 for its note pinned (sec 1698); SENDER and SUBJECT raw.
+struct mail_row {
+	u8   id[32];
+	u64  date;
+	u8   depth;
+	u8   read [max = 1];
+	u8   flagged [max = 1];
+	u16  sender_len [max = 1023];
+	u8   sender[sender_len];
+	u8   subject_len;
+	u8   subject[subject_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 8];
 	op   op;
@@ -428,6 +505,13 @@ struct message {
 		case op.import:   import   import;
 		case op.import_done: import_done import_done;
 		case op.import_refused: import_refused import_refused;
+		case op.whole:    whole    whole;
+		case op.sharers:  sharers  sharers;
+		case op.sharer_row: sharer_row sharer_row;
+		case op.item_words: item_words item_words;
+		case op.mail:     mail     mail;
+		case op.mail_head: mail_head mail_head;
+		case op.mail_row: mail_row mail_row;
 		default: error;
 	}
 }

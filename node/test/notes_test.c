@@ -560,6 +560,88 @@ static void test_list_in_binary(void)
 	}
 }
 
+/* Whether message `i` is a STATUS whose words hold `want`. */
+static int why_has(size_t i, const char *want)
+{
+	fzn_status_t code;
+	const uint8_t *why;
+	size_t why_len, k, n = strlen(want);
+
+	if (i >= n_said || !fzn_status_read(said[i], said_len[i], &code, &why, &why_len) || !why)
+		return 0;
+	for (k = 0; k + n <= why_len; k++)
+		if (!memcmp(why + k, want, n))
+			return 1;
+	return 0;
+}
+
+/* A PIECE OF A TITLE AND TEXT AT ONCE in binary, sec 2002: the STATUS's
+ * code, or -1 where none came. */
+static int whole_piece(const uint8_t id[FZN_TREE_ID_LEN], const char *title, uint32_t total, uint32_t at,
+                       const char *piece)
+{
+	uint8_t row[512], msg[520];
+	uint32_t row_len = 0, msg_len = 0;
+	fzn_status_t code;
+	const uint8_t *why;
+	size_t why_len;
+
+	if (fzn_notes_local_whole_build(row, sizeof(row), id, (const uint8_t *)title, (uint32_t)strlen(title), total, at,
+	                                (const uint8_t *)piece, (uint32_t)strlen(piece), &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_whole(msg, sizeof(msg), (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return -1;
+	n_said = 0;
+	if (!fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) || n_said != 1u
+	    || !fzn_status_read(said[0], said_len[0], &code, &why, &why_len))
+		return -1;
+	return (int)code;
+}
+
+/* A TITLE AND TEXT AT ONCE, AND AN ITEM'S TEXT, IN BINARY, sec 2002: pieces
+ * staged and saved as one change, a piece out of order refused, a
+ * checklist refused as the verb refuses it; an item's words changed, its
+ * tick kept. */
+static void test_whole_and_item_words_in_binary(void)
+{
+	char note[65], list[65], line[256];
+	uint8_t id[FZN_TREE_ID_LEN], list_id[FZN_TREE_ID_LEN], row[128], msg[140];
+	uint32_t row_len = 0, msg_len = 0;
+
+	setup(0);
+	CHECK(ask("add note top first") == FZN_REPLY_OK, "fixture: a note");
+	take_id(note);
+	hex_id(note, id);
+	CHECK(whole_piece(id, "Second", 5u, 0u, "hel") == (int)FZN_STATUS_OK
+	              && whole_piece(id, "Second", 5u, 3u, "lo") == (int)FZN_STATUS_OK,
+	      "two pieces of a title and text were not each ok");
+	snprintf(line, sizeof(line), "get note %s", note);
+	CHECK(ask(line) == FZN_REPLY_OK && has(" Second"), "the title was not saved with the text");
+	snprintf(line, sizeof(line), "get note %s text", note);
+	CHECK(ask(line) == FZN_REPLY_OK && has("hello"), "the text was not saved whole");
+	CHECK(whole_piece(id, "Third", 5u, 3u, "lo") == (int)FZN_STATUS_ERROR, "a piece with nothing before it was taken");
+	CHECK(ask("add list top Shop") == FZN_REPLY_OK, "fixture: a checklist");
+	take_id(list);
+	hex_id(list, list_id);
+	CHECK(whole_piece(list_id, "Shop", 2u, 0u, "hi") == (int)FZN_STATUS_ERROR
+	              && why_has(0, "a checklist's items"),
+	      "a checklist's text was not refused as the verb refuses it");
+	snprintf(line, sizeof(line), "add item %s egg", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: an item");
+	snprintf(line, sizeof(line), "set note %s item 0 check", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: ticked");
+	n_said = 0;
+	CHECK(fzn_notes_local_item_words_build(row, sizeof(row), list_id, 0u, (const uint8_t *)"eggs", 4u, &row_len)
+	                      == SITU_OK
+	              && fzn_notes_local_message_build_item_words(msg, sizeof(msg), (uint8_t)FZN_CMD_NOTES, row, row_len,
+	                                                          &msg_len) == SITU_OK
+	              && fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && n_said == 1u
+	              && status_at(0, FZN_STATUS_OK),
+	      "an item's words were not changed in binary");
+	snprintf(line, sizeof(line), "get note %s items", list);
+	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 1,eggs"), "the item's words and tick were not kept");
+}
+
 /* ONE NOTE IN BINARY, sec 1201: as `as` asks for `id` in `sharer`'s tree or
  * this user's own; the messages in `said`. */
 static int note_binary_as(fzn_origin_t as, const uint8_t *sharer, const uint8_t id[FZN_TREE_ID_LEN])
@@ -1936,6 +2018,56 @@ static void test_shared_reads(void)
 		CHECK(ask("list sharer 4") == FZN_REPLY_MALFORMED, "and one past it malformed");
 		CHECK(ask_as(FZN_ORIGIN_LOCAL, "list sharer") == FZN_REPLY_DENIED,
 		      "another user lists nobody's trees");
+		/* THE SAME IN BINARY, sec 2002: a row a sharer, its kind and
+		 * name raw, then ok; a group's members alone; a group nobody
+		 * holds refused in the verb's words. */
+		{
+			uint8_t ask_msg[2 + 1 + 8] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_SHARERS, 0 };
+			int kinds = 0;
+
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 3u, bput, NULL) && n_said == 4u
+			              && status_at(3, FZN_STATUS_OK),
+			      "the sharers in binary were not three rows and ok");
+			for (i = 0; i < 3u && i < n_said; i++) {
+				uint8_t copy[FZN_NODE_NOTES_BINARY_MAX];
+				situ_msg_t m;
+				situ_view_t v, b;
+
+				memcpy(copy, said[i], said_len[i]);
+				situ_msg_init(&m, copy, (uint32_t)said_len[i]);
+				if (fzn_notes_local_message_view(&m, 0u, (uint32_t)said_len[i], &v) != SITU_OK
+				    || fzn_notes_local_message_body_sharer_row_view(v, &b) != SITU_OK)
+					continue;
+				if (fzn_notes_local_sharer_row_kind_get(b) == 0u && fzn_notes_local_sharer_row_name_len(b) == 5u
+				    && !memcmp(fzn_notes_local_sharer_row_name_ptr(b), "carol", 5)
+				    && !memcmp(fzn_notes_local_sharer_row_key_ptr(b), carol, 32))
+					kinds |= 1;
+				if (fzn_notes_local_sharer_row_kind_get(b) == 1u && fzn_notes_local_sharer_row_name_len(b) == 4u
+				    && !memcmp(fzn_notes_local_sharer_row_name_ptr(b), "team", 4)
+				    && !memcmp(fzn_notes_local_sharer_row_key_ptr(b), erin, 32))
+					kinds |= 2;
+				if (fzn_notes_local_sharer_row_kind_get(b) == 2u && fzn_notes_local_sharer_row_name_len(b) == 0u
+				    && !memcmp(fzn_notes_local_sharer_row_key_ptr(b), frank, 32))
+					kinds |= 4;
+			}
+			CHECK(kinds == 7, "carol, erin and frank were not each their kind in binary");
+			ask_msg[2] = 4u;
+			memcpy(ask_msg + 3, "team", 4u);
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 7u, bput, NULL) && n_said == 2u
+			              && status_at(1, FZN_STATUS_OK),
+			      "the group's sharers in binary were not erin alone");
+			memcpy(ask_msg + 3, "nobo", 4u);
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 7u, bput, NULL) && n_said == 1u
+			              && status_at(0, FZN_STATUS_ERROR),
+			      "a group nobody holds was not refused");
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_LOCAL, ask_msg, 3u, bput, NULL) && n_said == 1u
+			              && status_at(0, FZN_STATUS_DENIED),
+			      "another user was not denied the sharers");
+		}
 	}
 }
 
@@ -3256,6 +3388,40 @@ static void test_import_vcard(void)
 			      "the two listed newest first, each its date, unread, its sender's name and its subject");
 			CHECK(ask("list mail x") == FZN_REPLY_MALFORMED && ask("list mail 99") == FZN_REPLY_MALFORMED,
 			      "an index past the last refused");
+			/* THE SAME IN BINARY, sec 2002: a head, the rows from FROM at
+			 * most COUNT, then ok; past the last refused. */
+			{
+				uint8_t ask_mail[11] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_MAIL, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+				uint8_t copy[FZN_NODE_NOTES_BINARY_MAX];
+				situ_msg_t m;
+				situ_view_t v, b;
+				int head = 0, row = 0;
+
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_mail, sizeof(ask_mail), bput, NULL)
+				              && n_said == 3u && status_at(2, FZN_STATUS_OK),
+				      "the mail in binary was not a head, one row asked for and ok");
+				memcpy(copy, said[0], said_len[0]);
+				situ_msg_init(&m, copy, (uint32_t)said_len[0]);
+				head = fzn_notes_local_message_view(&m, 0u, (uint32_t)said_len[0], &v) == SITU_OK
+				       && fzn_notes_local_message_body_mail_head_view(v, &b) == SITU_OK
+				       && fzn_notes_local_mail_head_total_get(b) == 2u;
+				memcpy(copy, said[1], said_len[1]);
+				situ_msg_init(&m, copy, (uint32_t)said_len[1]);
+				row = fzn_notes_local_message_view(&m, 0u, (uint32_t)said_len[1], &v) == SITU_OK
+				      && fzn_notes_local_message_body_mail_row_view(v, &b) == SITU_OK
+				      && fzn_notes_local_mail_row_date_get(b) == 1733313600u
+				      && fzn_notes_local_mail_row_read_get(b) == 0u && fzn_notes_local_mail_row_sender_len(b) == 4u
+				      && !memcmp(fzn_notes_local_mail_row_sender_ptr(b), "Anna", 4)
+				      && fzn_notes_local_mail_row_subject_len(b) == 5u
+				      && !memcmp(fzn_notes_local_mail_row_subject_ptr(b), "Lunch", 5);
+				CHECK(head && row, "the binary head was not both mail, or its row not the newest as the verb says it");
+				ask_mail[5] = 3u;
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_mail, sizeof(ask_mail), bput, NULL)
+				              && n_said == 1u && status_at(0, FZN_STATUS_ERROR),
+				      "a FROM past the last mail was not refused");
+			}
 		}
 		/* A PHOTO PAST AN ENTRY's BOUND, sec 1699: the person imported, the
 		 * photo left out and counted as a note's files are. */
@@ -5402,6 +5568,7 @@ int main(void)
 	test_text_in_pieces();
 	test_share_trash_attach_in_binary();
 	test_note_in_binary();
+	test_whole_and_item_words_in_binary();
 	test_the_join_floor_at_its_second();
 	test_import();
 	test_import_vcard();

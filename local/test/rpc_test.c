@@ -5305,8 +5305,9 @@ static void test_notes_in_binary(void)
 }
 
 /* A GROUP'S NOTEBOOK IN BINARY, sec 1192: the group found by its id, its
- * sharers listed, each sharer's tree asked by key in binary, the rows of
- * every tree that answered together and one that holds nothing passed over. */
+ * sharers listed -- in binary too since sec 2002 -- each sharer's tree asked
+ * by key in binary, the rows of every tree that answered together and one
+ * that holds nothing passed over. */
 static void test_group_notebook_in_binary(void)
 {
 	static struct bscript b;
@@ -5322,23 +5323,37 @@ static void test_group_notebook_in_binary(void)
 	    && fzn_groups_local_message_build_row(m, sizeof(m), (uint8_t)FZN_CMD_GROUPS, row, row_len, &n) == SITU_OK)
 		framed(&b, 0, m, n);
 	status_onto(&b, 0, FZN_STATUS_OK, NULL);
+	for (size_t k = 0; k < 2; k++) {
+		uint8_t key[32];
+
+		memset(key, 0, sizeof(key));
+		key[0] = k ? 0xbb : 0xaa;
+		key[31] = k ? 0x02 : 0x01;
+		if (fzn_notes_local_sharer_row_build(row, sizeof(row), key, (uint8_t)k, (const uint8_t *)(k ? "team" : "ann"),
+		                                     k ? 4u : 3u, &row_len) == SITU_OK
+		    && fzn_notes_local_message_build_sharer_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+		               == SITU_OK)
+			framed(&b, 1, m, n);
+	}
+	status_onto(&b, 1, FZN_STATUS_OK, NULL);
 	memset(id, 0x5a, sizeof(id));
 	if (fzn_notes_local_note_row_build(row, sizeof(row), id, 1u, 0u, 0u, 0u, (const uint8_t *)"ann's", 5, NULL, 0,
 	                                   &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
 	               == SITU_OK)
-		framed(&b, 1, m, n);
-	status_onto(&b, 1, FZN_STATUS_OK, NULL);
-	status_onto(&b, 2, FZN_STATUS_ERROR, "no such note");
+		framed(&b, 2, m, n);
+	status_onto(&b, 2, FZN_STATUS_OK, NULL);
+	status_onto(&b, 3, FZN_STATUS_ERROR, "no such note");
 	on(&c, &s);
 	c.binary_answer = bscripted;
 	c.binary_ctx = &b;
 	CHECK(fzn_rpc_notes_list(&c, top, chat, 1, &out) == FZN_RPC_OK && out.count == 1
-	              && strcmp(out.entries[0].title, "ann's") == 0 && strncmp(s.asked[0], "list sharer @team", 17) == 0
-	              && b.asked_len[1] == 66u && b.asked[1][0] == 0x08 && b.asked[1][1] == 0x80
-	              && b.asked[1][2] == 0xaa && b.asked[1][33] == 0x01 && b.asked_len[2] == 66u
-	              && b.asked[2][2] == 0xbb,
+	              && strcmp(out.entries[0].title, "ann's") == 0 && s.at == 0 && b.asked[1][1] == 0xab
+	              && b.asked[1][2] == 4u && !memcmp(b.asked[1] + 3, "team", 4)
+	              && b.asked_len[2] == 66u && b.asked[2][0] == 0x08 && b.asked[2][1] == 0x80
+	              && b.asked[2][2] == 0xaa && b.asked[2][33] == 0x01 && b.asked_len[3] == 66u
+	              && b.asked[3][2] == 0xbb,
 	      "a group's notebook was not each sharer's tree asked in binary, by key");
 	fzn_rpc_notes_list_release(&out);
 }
@@ -5499,6 +5514,208 @@ static void test_note_open_in_binary(void)
 	CHECK(fzn_rpc_note_open(&c, NULL, id, &out) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE,
 	      "a node reading no note in binary was not said so");
 	fzn_rpc_note_open_release(&out);
+}
+
+/* A NOTE'S FIELDS ROW of kind `type`, sec 2002, onto answer `i`. */
+static void typed_fields_onto(struct bscript *s, size_t i, uint16_t type, uint32_t length, const uint8_t *ref,
+                              uint32_t ref_len)
+{
+	uint8_t parent[32], row[400], m[416];
+	uint32_t row_len = 0, n = 0;
+
+	memset(parent, 0xcd, sizeof(parent));
+	if (fzn_notes_local_note_fields_build(row, sizeof(row), type, 0x01u, 1000u, 2000u, parent, 0u, length, 1u, 0u,
+	                                      0u, (const uint8_t *)"milk", 4, NULL, 0, ref, ref_len, &row_len)
+	            == SITU_OK
+	    && fzn_notes_local_message_build_note_fields(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+	               == SITU_OK)
+		framed(s, i, m, n);
+}
+
+static void raw_piece_onto(struct bscript *s, size_t i, const uint8_t *piece, uint32_t len)
+{
+	uint8_t row[64], m[80];
+	uint32_t row_len = 0, n = 0;
+
+	if (fzn_notes_local_note_text_build(row, sizeof(row), 0, piece, len, &row_len) == SITU_OK
+	    && fzn_notes_local_message_build_note_text(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+	               == SITU_OK)
+		framed(s, i, m, n);
+}
+
+static void sharer_onto(struct bscript *s, size_t i, uint8_t first, uint8_t kind, const char *name)
+{
+	uint8_t key[32], row[128], m[140];
+	uint32_t row_len = 0, n = 0;
+
+	memset(key, first, sizeof(key));
+	if (fzn_notes_local_sharer_row_build(row, sizeof(row), key, kind, (const uint8_t *)name, (uint32_t)strlen(name),
+	                                     &row_len) == SITU_OK
+	    && fzn_notes_local_message_build_sharer_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+	               == SITU_OK)
+		framed(s, i, m, n);
+}
+
+/* THE OLDER NOTE CALLS IN BINARY, sec 2002: a note shown, a checklist's
+ * items as the clients' text, an attachment's reference, a note made with
+ * its text, title and text changed as one, a checklist's item rewritten
+ * and ticked, a group share, and the shares both ways -- each asked in the
+ * schema's bytes; and a node that reads none asked by the verbs. */
+static void test_older_note_calls_in_binary(void)
+{
+	static struct bscript show, list, ref, add, whole, items, share, shares;
+	static fzn_rpc_notes_show_resp_t out;
+	static fzn_rpc_notes_add_resp_t made;
+	static fzn_rpc_notes_shares_resp_t both;
+	static const uint8_t raw_items[] = { 0x81, 0x00, 0x03, 'e', 'g', 'g' };
+	static const uint8_t had_items[] = { 0x00, 0x00, 0x03, 'e', 'g', 'g' };
+	static const char want_items[] = { 0x01, 0x00, 0x04, 'e', 'g', 'g', 's' };
+	uint8_t id[32], sharer[32], reference[72], root[32], key[32];
+	uint64_t length = 0;
+
+	memset(id, 0x5a, sizeof(id));
+	memset(sharer, 0xc4, sizeof(sharer));
+	typed_fields_onto(&show, 0, 1u, 5u, NULL, 0);
+	piece_onto(&show, 0, 0, "hello");
+	status_onto(&show, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &show);
+	CHECK(fzn_rpc_notes_show(&c, id, sharer, 0, &out) == FZN_RPC_OK && !strcmp(out.title, "milk")
+	              && out.text_len == 5u && !memcmp(out.text, "hello", 5) && out.parent[0] == 0xcd
+	              && out.created_at_ms == 1000u && out.reachable && show.asked[0][0] == FZN_CMD_NOTES
+	              && show.asked[0][1] == 0x86 && show.asked[0][2] == 0xc4 && show.asked[0][34] == 0x5a,
+	      "a note was not shown in binary, from the sharer's tree");
+
+	typed_fields_onto(&list, 0, 2u, sizeof(raw_items), NULL, 0);
+	raw_piece_onto(&list, 0, raw_items, sizeof(raw_items));
+	status_onto(&list, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &list);
+	CHECK(fzn_rpc_notes_show(&c, id, NULL, 0, &out) == FZN_RPC_OK && out.content_type == 2u && out.text_len == 6u
+	              && out.text[0] == 0x01 && !memcmp(out.text + 1, "\0\3egg", 5) && list.asked[0][2] == 0,
+	      "a checklist's items were not shown as the clients' text, the tick alone kept");
+
+	for (size_t i = 0; i < sizeof(reference); i++)
+		reference[i] = (uint8_t)(i < 32 ? 0x11 : i < 64 ? 0x22 : i == 71 ? 0x2a : 0);
+	typed_fields_onto(&ref, 0, 4u, 72u, reference, sizeof(reference));
+	status_onto(&ref, 0, FZN_STATUS_OK, NULL);
+	typed_fields_onto(&ref, 1, 1u, 0u, NULL, 0);
+	status_onto(&ref, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &ref);
+	CHECK(fzn_rpc_note_ref(&c, id, NULL, 0, root, key, &length) == FZN_RPC_OK && root[0] == 0x11 && root[31] == 0x11
+	              && key[0] == 0x22 && length == 42u && ref.asked[0][1] == 0x86,
+	      "an attachment's reference was not read from its note in binary");
+	CHECK(fzn_rpc_note_ref(&c, id, NULL, 0, root, key, &length) != FZN_RPC_OK && strstr(c.error, "not an attachment"),
+	      "a note that is no attachment gave a reference");
+
+	{
+		uint8_t row[64], m[80];
+		uint32_t row_len = 0, n = 0;
+
+		if (fzn_notes_local_added_build(row, sizeof(row), id, &row_len) == SITU_OK
+		    && fzn_notes_local_message_build_added(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+		               == SITU_OK)
+			framed(&add, 0, m, n);
+	}
+	status_onto(&add, 0, FZN_STATUS_OK, NULL);
+	status_onto(&add, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &add);
+	CHECK(fzn_rpc_notes_add(&c, id, "Shop", 4u, "milk", 4u, 0u, 0, 0x0001, &made) == FZN_RPC_OK && made.id[0] == 0x5a
+	              && add.asked[0][1] == 0x89 && add.asked[0][2] == 0x5a && add.asked[1][1] == 0x8d
+	              && add.asked_len[1] == 2u + 32u + 4u + 4u + 2u + 4u && !memcmp(add.asked[1] + 44, "milk", 4),
+	      "a note made with its text was not asked in binary, the text a piece after");
+
+	typed_fields_onto(&whole, 0, 1u, 0u, NULL, 0);
+	status_onto(&whole, 0, FZN_STATUS_OK, NULL);
+	status_onto(&whole, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &whole);
+	CHECK(fzn_rpc_notes_edit(&c, id, FZN_RPC_NOTES_EDIT_TITLE | FZN_RPC_NOTES_EDIT_TEXT, "New", 3u, "words", 5u)
+	                      == FZN_RPC_OK
+	              && whole.at == 2u && whole.asked[1][1] == 0xaa && whole.asked[1][34] == 3u
+	              && !memcmp(whole.asked[1] + 35, "New", 3) && !memcmp(whole.asked[1] + 35 + 3 + 10, "words", 5),
+	      "a title and text were not changed as one, `whole`, in binary");
+
+	for (size_t i = 0; i < 2; i++) {
+		typed_fields_onto(&items, i, 2u, sizeof(had_items), NULL, 0);
+		raw_piece_onto(&items, i, had_items, sizeof(had_items));
+		status_onto(&items, i, FZN_STATUS_OK, NULL);
+	}
+	status_onto(&items, 2, FZN_STATUS_OK, NULL);
+	status_onto(&items, 3, FZN_STATUS_OK, NULL);
+	bon(&c, &items);
+	CHECK(fzn_rpc_notes_edit(&c, id, FZN_RPC_NOTES_EDIT_TEXT, NULL, 0u, want_items, sizeof(want_items)) == FZN_RPC_OK
+	              && items.at == 4u && items.asked[2][1] == 0xad && items.asked[2][35] == 0
+	              && !memcmp(items.asked[2] + 38, "eggs", 4) && items.asked[3][1] == 0x8c && items.asked[3][34] == 2u,
+	      "a checklist's item was not rewritten and ticked in binary");
+
+	status_onto(&share, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &share);
+	CHECK(fzn_rpc_notes_share(&c, id, "team", 4u, 1, 1, &(fzn_rpc_notes_share_resp_t){ 0 }) == FZN_RPC_OK
+	              && share.asked[0][1] == 0x8e && share.asked[0][34] == 1u && share.asked[0][35] == 1u
+	              && share.asked[0][36] == 5u && !memcmp(share.asked[0] + 37, "@team", 5),
+	      "a group share was not asked in binary with its catch-up");
+
+	status_onto(&shares, 0, FZN_STATUS_OK, NULL);
+	sharer_onto(&shares, 1, 0xb0, 0u, "bob");
+	sharer_onto(&shares, 1, 0xb1, 1u, "team");
+	status_onto(&shares, 1, FZN_STATUS_OK, NULL);
+	{
+		uint8_t row[96], m[112];
+		uint32_t row_len = 0, n = 0;
+
+		if (fzn_notes_local_note_row_build(row, sizeof(row), id, 3u, 0u, 1u, 0u, (const uint8_t *)"Trip", 4, NULL, 0,
+		                                   &row_len) == SITU_OK
+		    && fzn_notes_local_message_build_note_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+		               == SITU_OK)
+			framed(&shares, 2, m, n);
+	}
+	status_onto(&shares, 2, FZN_STATUS_OK, NULL);
+	bon(&c, &shares);
+	CHECK(fzn_rpc_notes_shares(&c, &both) == FZN_RPC_OK && shares.at == 3u && both.count == 1u
+	              && both.entries[0].incoming && both.entries[0].issuer[0] == 0xb0 && both.entries[0].peer_len == 3u
+	              && !memcmp(both.entries[0].peer, "bob", 3) && both.entries[0].subtree[0] == 0x5a
+	              && shares.asked[1][1] == 0xab && shares.asked[1][2] == 0 && shares.asked[2][1] == 0x80
+	              && shares.asked[2][2] == 0xb0,
+	      "the sharers were not asked in binary, a contact's tree read and a group member's left out");
+
+	{
+		static struct bscript mail;
+		fzn_rpc_mail_row_t rows[2];
+		size_t count = 0, total = 0;
+		uint8_t row[96], m[112];
+		uint32_t row_len = 0, n = 0;
+
+		if (fzn_notes_local_mail_head_build(row, sizeof(row), 5u, &row_len) == SITU_OK
+		    && fzn_notes_local_message_build_mail_head(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+		               == SITU_OK)
+			framed(&mail, 0, m, n);
+		if (fzn_notes_local_mail_row_build(row, sizeof(row), id, 1733313600u, 1u, 1u, 0u, (const uint8_t *)"Anna", 4,
+		                                   (const uint8_t *)"Lunch", 5, &row_len) == SITU_OK
+		    && fzn_notes_local_message_build_mail_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+		               == SITU_OK)
+			framed(&mail, 0, m, n);
+		status_onto(&mail, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &mail);
+		CHECK(fzn_rpc_mail_threads(&c, rows, 2, &count, &total) == FZN_RPC_OK && count == 1u && total == 5u
+		              && rows[0].date == 1733313600 && rows[0].depth == 1u && rows[0].read && !rows[0].flagged
+		              && !strcmp(rows[0].from, "Anna") && !strcmp(rows[0].subject, "Lunch") && mail.asked[0][1] == 0xae
+		              && mail.asked[0][2] == 1u && mail.asked_len[0] == 11u && mail.asked[0][10] == 2u,
+		      "the mail in conversations was not asked in binary with the room given, its row read");
+	}
+
+	/* A NODE OF BEFORE, which reads none: the verbs, as they were. */
+	{
+		static struct script old_show = { { "ok 1 1 1000 2000 cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd blob 0 1 0 milk" },
+			                          0, 1, 0, { { 0 } } };
+		static struct script old_share = { { "ok" }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &old_show);
+		CHECK(fzn_rpc_notes_show(&c, id, NULL, 0, &out) == FZN_RPC_OK && !strcmp(out.title, "milk")
+		              && !strncmp(old_show.asked[0], "get note 5a5a", 13),
+		      "a node reading no binary was not asked `get note`");
+		on(&c, &old_share);
+		CHECK(fzn_rpc_notes_share(&c, id, "team", 4u, 1, 0, &(fzn_rpc_notes_share_resp_t){ 0 }) == FZN_RPC_OK
+		              && strstr(old_share.asked[0], "add share 5a5a") && strstr(old_share.asked[0], " @team backfill 0"),
+		      "a node reading no binary was not asked `add share`");
+	}
 }
 
 /* ONE SIBLING framed onto answer `i`, sec 1176. */
@@ -6435,6 +6652,7 @@ int main(void)
 	test_notes_stamp_in_binary();
 	test_shares_in_binary();
 	test_note_open_in_binary();
+	test_older_note_calls_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();

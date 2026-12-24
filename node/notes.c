@@ -779,6 +779,23 @@ static size_t read_file(const uint8_t *path, size_t path_len, uint8_t *out, size
 	return 1;
 }
 
+/* A NOTE'S TITLE AND TEXT AS ONE CHANGE, sec 1866: `set note ID whole`'s,
+ * and the binary `whole`'s (sec 2002), so the two cannot differ. */
+static size_t set_whole(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN], const uint8_t *title,
+                        size_t title_len, const uint8_t *text, size_t len, char *reply, size_t cap)
+{
+	fzn_note_t with;
+	fzn_notes_err_t err;
+
+	memset(&with, 0, sizeof(with));
+	with.title = title;
+	with.title_len = title_len;
+	with.text = text;
+	with.text_len = len;
+	err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_TITLE | FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
+	return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
+}
+
 static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	static uint8_t text[FZN_NOTE_TEXT_MAX + 1u];
@@ -1280,13 +1297,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 			return say(reply, cap, FZN_REPLY_ERROR, "cannot read that file");
 		if (len > FZN_NOTE_TEXT_MAX)
 			return say(reply, cap, FZN_REPLY_ERROR, "past 256 KiB");
-		memset(&with, 0, sizeof(with));
-		with.title = title;
-		with.title_len = title_len;
-		with.text = text;
-		with.text_len = len;
-		err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_TITLE | FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
-		return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
+		return set_whole(n, id, title, title_len, text, len, reply, cap);
 	}
 	/* A NOTE'S LABELS, sec 869: `set note ID labels [LABEL]...`, each
 	 * label one word `%XX`-escaped (so a space is %20), none for no
@@ -4131,30 +4142,91 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
  * are here, so a group's notebook is found whether or not its members are
  * contacts too. A contact is listed as one above, and fuzzypickles' group
  * notebook, looking for `group` rows, found nobody who was both. */
+/* THE SHARERS' KEYS, `list sharer [@GROUP]`'s and the binary `sharers`'
+ * (sec 2002): into `sharers_held`, `*count` of them, GROUP's members alone
+ * where `group` names one. NULL, or the refusal's words, `*malformed` set
+ * for a group that is no name. */
+static uint8_t (*sharers_held)[FZN_PUBKEY_LEN];
+
+static const char *sharers_gather(fzn_node_notes_t *n, const uint8_t *group, size_t group_len, size_t *count,
+                                  int *malformed)
+{
+	uint8_t group_id[FZN_GROUP_ID_LEN];
+	size_t i, kept;
+
+	*count = 0;
+	*malformed = 0;
+	if (!sharers_held && !(sharers_held = malloc(FZN_NOTES_RECEIVED_ROWS * (size_t)FZN_PUBKEY_LEN)))
+		return "no memory to list sharers";
+	if (group_len) {
+		fzn_contact_err_t gerr = fzn_node_group_find(n->store.ops, (const char *)group, group_len, group_id);
+
+		if (gerr == FZN_CONTACT_ERR_ABSENT)
+			return "no such group here";
+		if (gerr != FZN_CONTACT_OK) {
+			*malformed = 1;
+			return "not a group's name";
+		}
+	}
+	if (fzn_notes_received_sharers(n->store.ops, sharers_held, FZN_NOTES_RECEIVED_ROWS, count) != FZN_NOTES_OK)
+		return "the shared trees would not list";
+	/* THE GROUP'S MEMBERS ALONE, where one was named. */
+	for (i = 0, kept = 0; group_len && i < *count; i++) {
+		static fzn_group_held_t in;
+		size_t g;
+
+		if (fzn_node_group_ids_of(n->store.ops, sharers_held[i], &in) != FZN_CONTACT_OK)
+			continue;
+		for (g = 0; g < in.n; g++)
+			if (memcmp(in.ids[g], group_id, FZN_GROUP_ID_LEN) == 0) {
+				memmove(sharers_held[kept++], sharers_held[i], FZN_PUBKEY_LEN);
+				break;
+			}
+	}
+	if (group_len)
+		*count = kept;
+	return NULL;
+}
+
+/* HOW THIS HOST KNOWS SHARER `key`: 0 a contact, `who` its name; 1 a
+ * member of a group held here, `who` the group's name, empty where it has
+ * none; 2 neither, `who` empty. */
+static int sharer_fact(fzn_node_notes_t *n, const uint8_t key[FZN_PUBKEY_LEN], char who[FZN_CONTACT_NAME_MAX + 1u],
+                       size_t *who_len)
+{
+	static fzn_group_held_t in;
+	fzn_contact_t contact;
+
+	*who_len = 0;
+	if (fzn_contact_get(n->store.ops, key, &contact) == FZN_CONTACT_OK) {
+		memcpy(who, contact.name, contact.name_len);
+		*who_len = contact.name_len;
+		return 0;
+	}
+	if (fzn_node_group_ids_of(n->store.ops, key, &in) == FZN_CONTACT_OK && in.n) {
+		if (fzn_node_group_name(n->store.ops, in.ids[0], who, who_len) != FZN_CONTACT_OK)
+			*who_len = 0;
+		return 1;
+	}
+	return 2;
+}
+
 static size_t list_sharers(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
                            size_t cap)
 {
-	static uint8_t (*sharers)[FZN_PUBKEY_LEN];
 	static char detail[FZN_REPLY_MAX];
+	static const char *const KIND[] = { "contact", "group", "gone" };
 	size_t limit = fzn_reply_ok_room(cap);
-	size_t count = 0, from = 0, used, i, kept;
-	const uint8_t *w;
-	size_t w_len;
-	int m, have_word, only = 0;
-	uint8_t group_id[FZN_GROUP_ID_LEN];
+	size_t count = 0, from = 0, used, i;
+	const uint8_t *w, *group = NULL;
+	size_t w_len, group_len = 0;
+	int m, have_word, malformed = 0;
+	const char *refused;
 
-	if (!sharers && !(sharers = malloc(FZN_NOTES_RECEIVED_ROWS * (size_t)FZN_PUBKEY_LEN)))
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory to list sharers");
 	have_word = word(&at, &left, &w, &w_len);
 	if (have_word && w_len > 1u && w[0] == '@') {
-		fzn_contact_err_t gerr =
-		        fzn_node_group_find(n->store.ops, (const char *)w + 1, w_len - 1u, group_id);
-
-		if (gerr == FZN_CONTACT_ERR_ABSENT)
-			return say(reply, cap, FZN_REPLY_ERROR, "no such group here");
-		if (gerr != FZN_CONTACT_OK)
-			return say(reply, cap, FZN_REPLY_MALFORMED, "not a group's name");
-		only = 1;
+		group = w + 1;
+		group_len = w_len - 1u;
 		have_word = word(&at, &left, &w, &w_len);
 	}
 	if (have_word)
@@ -4163,24 +4235,9 @@ static size_t list_sharers(fzn_node_notes_t *n, const uint8_t *at, size_t left, 
 				return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
 			from = (from * 10u) + (size_t)(w[i] - '0');
 		}
-	if (fzn_notes_received_sharers(n->store.ops, sharers, FZN_NOTES_RECEIVED_ROWS, &count)
-	    != FZN_NOTES_OK)
-		return say(reply, cap, FZN_REPLY_ERROR, "the shared trees would not list");
-	/* THE GROUP'S MEMBERS ALONE, where one was named. */
-	for (i = 0, kept = 0; only && i < count; i++) {
-		static fzn_group_held_t in;
-		size_t g;
-
-		if (fzn_node_group_ids_of(n->store.ops, sharers[i], &in) != FZN_CONTACT_OK)
-			continue;
-		for (g = 0; g < in.n; g++)
-			if (memcmp(in.ids[g], group_id, FZN_GROUP_ID_LEN) == 0) {
-				memmove(sharers[kept++], sharers[i], FZN_PUBKEY_LEN);
-				break;
-			}
-	}
-	if (only)
-		count = kept;
+	refused = sharers_gather(n, group, group_len, &count, &malformed);
+	if (refused)
+		return say(reply, cap, malformed ? FZN_REPLY_MALFORMED : FZN_REPLY_ERROR, refused);
 	if (from > count)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last sharer");
 	m = snprintf(detail, sizeof(detail), "%zu %zu", count, from);
@@ -4188,34 +4245,25 @@ static size_t list_sharers(fzn_node_notes_t *n, const uint8_t *at, size_t left, 
 		return 0;
 	used = (size_t)m;
 	for (i = from; i < count; i++) {
-		static fzn_group_held_t in;
-		fzn_contact_t contact;
-		char who[FZN_CONTACT_NAME_MAX + 2u];
-		const char *kind = "gone";
-		size_t who_len = 1u;
+		char name[FZN_CONTACT_NAME_MAX + 1u], who[FZN_CONTACT_NAME_MAX + 2u];
+		size_t name_len = 0, who_len = 1u;
+		const int k = sharer_fact(n, sharers_held[i], name, &name_len);
+		const char *kind = KIND[k];
 
+		/* A CONTACT by its name, a group member as `@GROUP`, else `-`. */
 		who[0] = '-';
-		if (fzn_contact_get(n->store.ops, sharers[i], &contact) == FZN_CONTACT_OK) {
-			kind = "contact";
-			memcpy(who, contact.name, contact.name_len);
-			who_len = contact.name_len;
-		} else if (fzn_node_group_ids_of(n->store.ops, sharers[i], &in) == FZN_CONTACT_OK
-		           && in.n) {
-			char group[FZN_CONTACT_NAME_MAX + 1u];
-			size_t group_len = 0;
-
-			kind = "group";
-			if (fzn_node_group_name(n->store.ops, in.ids[0], group, &group_len)
-			    == FZN_CONTACT_OK) {
-				who[0] = '@';
-				memcpy(who + 1, group, group_len);
-				who_len = 1u + group_len;
-			}
+		if (k == 0) {
+			memcpy(who, name, name_len);
+			who_len = name_len;
+		} else if (k == 1 && name_len) {
+			who[0] = '@';
+			memcpy(who + 1, name, name_len);
+			who_len = 1u + name_len;
 		}
 		if (limit - used < 1u + ID_HEX + 1u + strlen(kind) + 1u + who_len)
 			break;
 		detail[used++] = ' ';
-		hex_of(sharers[i], FZN_PUBKEY_LEN, detail + used);
+		hex_of(sharers_held[i], FZN_PUBKEY_LEN, detail + used);
 		used += ID_HEX;
 		detail[used++] = ',';
 		memcpy(detail + used, kind, strlen(kind));
@@ -5052,6 +5100,121 @@ static int binary_lists(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 	return 0;
 }
 
+static int binary_mail(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx);
+
+/* A NOTE'S TITLE AND TEXT AT ONCE, AND WHO SHARED NOTES HERE, sec 2002:
+ * `set note ID whole` and `list sharer [@GROUP]` in binary, through the
+ * same functions as the verbs, so their checks and their words are the
+ * verbs'. `*done` 0 for any other op. */
+static int binary_notebook(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx, int *done)
+{
+	static uint8_t row[FZN_NODE_NOTES_BINARY_MAX], out[FZN_NODE_NOTES_BINARY_MAX + 8u];
+	const unsigned op = (unsigned)fzn_notes_local_message_op_get(v);
+	situ_view_t b;
+
+	*done = 1;
+	/* THE PIECES STAGED IN ORDER, as `text`'s are (sec 1219): a piece at
+	 * offset 0 begins again, one out of order is refused and the staging
+	 * dropped, and the last saves title and text as one change. */
+	if (op == FZN_NOTES_LOCAL_OP_WHOLE) {
+		static uint8_t staged_id[FZN_TREE_ID_LEN], staged_title[FZN_NOTE_TITLE_MAX];
+		static uint8_t staged[FZN_NOTE_TEXT_MAX];
+		static size_t staged_have, staged_total, staged_title_len;
+		static int staging;
+		static char reply[FZN_REPLY_MAX];
+		uint32_t total, offset, piece_len;
+		const fzn_tree_node_t *node;
+		size_t idx = 0, r;
+
+		if (fzn_notes_local_message_body_whole_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a piece of title and text");
+		total = fzn_notes_local_whole_total_get(b);
+		offset = fzn_notes_local_whole_offset_get(b);
+		piece_len = fzn_notes_local_whole_piece_len(b);
+		if (offset == 0u) {
+			memcpy(staged_id, fzn_notes_local_whole_id_ptr(b), FZN_TREE_ID_LEN);
+			staged_title_len = fzn_notes_local_whole_title_len(b);
+			memcpy(staged_title, fzn_notes_local_whole_title_ptr(b), staged_title_len);
+			staged_have = 0;
+			staged_total = total;
+			staging = 1;
+		}
+		if (!staging || memcmp(staged_id, fzn_notes_local_whole_id_ptr(b), FZN_TREE_ID_LEN) != 0
+		    || fzn_notes_local_whole_title_len(b) != staged_title_len
+		    || memcmp(staged_title, fzn_notes_local_whole_title_ptr(b), staged_title_len) != 0
+		    || offset != staged_have || total != staged_total || piece_len > staged_total - staged_have) {
+			staging = 0;
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a piece of title and text out of order");
+		}
+		memcpy(staged + staged_have, fzn_notes_local_whole_piece_ptr(b), piece_len);
+		staged_have += piece_len;
+		if (staged_have < staged_total)
+			return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+		staging = 0;
+		if ((r = no_content_store(n, reply, sizeof(reply))) != 0)
+			return verb_status(put, put_ctx, reply, r);
+		/* A CHECKLIST'S TEXT IS ITS ITEMS, refused as the verb refuses it. */
+		if (fzn_notes_view_load(&n->store, view) == FZN_NOTES_OK && (node = find(n, staged_id, &idx)) != NULL
+		    && node->content_type == FZN_NOTE_TYPE_LIST)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a checklist's items change through the item verbs");
+		r = set_whole(n, staged_id, staged_title, staged_title_len, staged, staged_total, reply, sizeof(reply));
+		return verb_status(put, put_ctx, reply, r);
+	}
+	/* `set note ID item N text TEXT`, its argument built for the verb. */
+	if (op == FZN_NOTES_LOCAL_OP_ITEM_WORDS) {
+		static uint8_t arg[2u * FZN_TREE_ID_LEN + 32u + 7900u];
+		static char reply[FZN_REPLY_MAX];
+		size_t used, text_len;
+
+		if (fzn_notes_local_message_body_item_words_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not an item's text");
+		text_len = fzn_notes_local_item_words_text_len(b);
+		if (memchr(fzn_notes_local_item_words_text_ptr(b), '\n', text_len)
+		    || memchr(fzn_notes_local_item_words_text_ptr(b), '\r', text_len))
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "an item is one line");
+		hex_of(fzn_notes_local_item_words_id_ptr(b), FZN_TREE_ID_LEN, (char *)arg);
+		used = 2u * FZN_TREE_ID_LEN;
+		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " item %u text ",
+		                         (unsigned)fzn_notes_local_item_words_index_get(b));
+		memcpy(arg + used, fzn_notes_local_item_words_text_ptr(b), text_len);
+		used += text_len;
+		return verb_status(put, put_ctx, reply, set(n, arg, used, reply, sizeof(reply)));
+	}
+	if (op == FZN_NOTES_LOCAL_OP_MAIL)
+		return binary_mail(n, v, put, put_ctx);
+	if (op == FZN_NOTES_LOCAL_OP_SHARERS) {
+		size_t count = 0, i;
+		int malformed = 0;
+		const char *refused;
+
+		if (fzn_notes_local_message_body_sharers_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a sharers request");
+		refused = sharers_gather(n, fzn_notes_local_sharers_group_ptr(b), fzn_notes_local_sharers_group_len(b),
+		                         &count, &malformed);
+		if (refused)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, refused);
+		for (i = 0; i < count; i++) {
+			char who[FZN_CONTACT_NAME_MAX + 1u];
+			size_t who_len = 0;
+			uint32_t row_len = 0, out_len = 0;
+			const int kind = sharer_fact(n, sharers_held[i], who, &who_len);
+
+			if (fzn_notes_local_sharer_row_build(row, sizeof(row), sharers_held[i], (uint8_t)kind,
+			                                     (const uint8_t *)who, (uint32_t)who_len, &row_len)
+			            != SITU_OK
+			    || fzn_notes_local_message_build_sharer_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row,
+			                                                row_len, &out_len)
+			               != SITU_OK)
+				return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a sharer would not list");
+			if (!put(put_ctx, out, out_len))
+				return 0;
+		}
+		return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	*done = 0;
+	return 0;
+}
+
 int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t *msg, size_t len,
                           fzn_node_notes_put_t put, void *put_ctx)
 {
@@ -5087,6 +5250,13 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_TRASH_EMPTY
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ATTACH)
 		return binary_write(n, v, put, put_ctx);
+	{
+		int done = 0;
+		const int r = binary_notebook(n, v, put, put_ctx, &done);
+
+		if (done)
+			return r;
+	}
 	{
 		int done = 0;
 		const int r = binary_calendar(n, v, put, put_ctx, &done);
@@ -6837,18 +7007,112 @@ static size_t mail_unread(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	return say(reply, cap, FZN_REPLY_OK, detail);
 }
 
+/* THE MAIL AS `list mail [threads]` ORDERS IT, sec 1662 -- the verb's and
+ * the binary `mail`'s (sec 2002) alike: `g->rows` newest first, or in
+ * conversations by `g->order` with each one's `g->depth`, and what this
+ * user has read in `g->seen`. NULL, or the refusal's words. Released by
+ * mail_release. */
+struct mail_gathered {
+	struct mail_row *rows;
+	size_t *order;
+	uint8_t *depth;
+	size_t count;
+	int threads;
+	struct read_set seen;
+};
+
+static void mail_release(struct mail_gathered *g)
+{
+	free(g->rows);
+	free(g->seen.ids);
+	free(g->order);
+	free(g->depth);
+	memset(g, 0, sizeof(*g));
+}
+
+static const char *mail_gather(fzn_node_notes_t *n, int threads, struct mail_gathered *g)
+{
+	size_t room = 0, i;
+
+	memset(g, 0, sizeof(*g));
+	g->threads = threads;
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return "no memory for the mail";
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return "the notes would not read";
+	if (!read_load(n, NULL, &g->seen))
+		return "the read state would not read";
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+		struct mail_row r;
+
+		/* THE META ALONE decides and sorts: no blob is opened for a
+		 * row past the page. */
+		if (node->content_type != FZN_NOTE_TYPE_MAIL || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED))
+			continue;
+		r.at_ms = meta.created_at_ms;
+		r.at = (uint32_t)i;
+		if (g->count == room) {
+			size_t more = room ? room * 2u : 64u;
+			struct mail_row *grown = realloc(g->rows, more * sizeof(*grown));
+
+			if (!grown) {
+				mail_release(g);
+				return "no memory for the mail";
+			}
+			g->rows = grown;
+			room = more;
+		}
+		g->rows[g->count++] = r;
+	}
+	if (g->count)
+		qsort(g->rows, g->count, sizeof(*g->rows), mail_by_date);
+	if (threads
+	    && (!(g->order = malloc((g->count ? g->count : 1u) * sizeof(*g->order)))
+	        || !(g->depth = malloc(g->count ? g->count : 1u)) || !mail_threads(n, g->rows, g->count, g->order, g->depth))) {
+		mail_release(g);
+		return "no memory for the conversations";
+	}
+	return NULL;
+}
+
+/* THE `i`th MAIL IN ITS ORDER: its node, its date in seconds, its depth,
+ * whether read and flagged -- the note pinned, sec 1698 -- its sender in
+ * `from` and its subject in `note`'s title. */
+static const fzn_tree_node_t *mail_fact(fzn_node_notes_t *n, const struct mail_gathered *g, size_t i, fzn_note_t *note,
+                                        uint64_t *date_s, unsigned *depth, int *read, int *flagged, char *from,
+                                        size_t from_cap, size_t *from_len)
+{
+	const size_t r = g->threads ? g->order[i] : i;
+	const fzn_tree_node_t *node = &view->nodes[g->rows[r].at];
+	fzn_note_meta_t meta;
+
+	memset(&meta, 0, sizeof(meta));
+	if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+	    || read_note(n, &n->store, node, &meta, note) != FZN_NOTES_OK)
+		memset(note, 0, sizeof(*note));
+	mail_sender(note, from, from_cap, from_len);
+	*date_s = g->rows[r].at_ms / 1000u;
+	*depth = g->threads ? (unsigned)g->depth[i] : 0u;
+	*read = read_has(&g->seen, node->id);
+	*flagged = (meta.flags & FZN_NOTE_FLAG_PINNED) ? 1 : 0;
+	return node;
+}
+
 static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	static fzn_note_t note;
 	static char detail[FZN_REPLY_MAX], from[1024];
-	struct mail_row *rows = NULL;
-	size_t *order = NULL;
-	uint8_t *depth = NULL;
+	struct mail_gathered g;
 	const size_t limit = fzn_reply_ok_room(cap);
-	size_t count = 0, room = 0, i, used, index = 0, w_len = 0;
+	size_t i, used, index = 0, w_len = 0;
 	const uint8_t *w = NULL;
+	const char *refused;
 	int m, threads = 0;
-	struct read_set seen;
 
 	/* IN CONVERSATIONS, sec 1662: `list mail threads [INDEX]`. */
 	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "threads")) {
@@ -6864,75 +7128,27 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		}
 	if (left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "list mail [threads] [INDEX]");
-	if (!view && !(view = calloc(1u, sizeof(*view))))
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
-	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
-		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
-	if (!read_load(n, NULL, &seen))
-		return say(reply, cap, FZN_REPLY_ERROR, "the read state would not read");
-	for (i = 0; i < view->count; i++) {
-		const fzn_tree_node_t *node = &view->nodes[i];
-		fzn_note_meta_t meta;
-		struct mail_row r;
-
-		/* THE META ALONE decides and sorts: no blob is opened for a
-		 * row past the page. */
-		if (node->content_type != FZN_NOTE_TYPE_MAIL || !view->mark[i]
-		    || fzn_notes_purge_pending(&n->store, node->id)
-		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
-		    || (meta.flags & FZN_NOTE_FLAG_TRASHED))
-			continue;
-		r.at_ms = meta.created_at_ms;
-		r.at = (uint32_t)i;
-		if (count == room) {
-			size_t more = room ? room * 2u : 64u;
-			struct mail_row *grown = realloc(rows, more * sizeof(*grown));
-
-			if (!grown) {
-				free(rows);
-				free(seen.ids);
-				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
-			}
-			rows = grown;
-			room = more;
-		}
-		rows[count++] = r;
-	}
-	if (index > count) {
-		free(rows);
-		free(seen.ids);
+	refused = mail_gather(n, threads, &g);
+	if (refused)
+		return say(reply, cap, FZN_REPLY_ERROR, refused);
+	if (index > g.count) {
+		mail_release(&g);
 		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last mail");
 	}
-	if (count)
-		qsort(rows, count, sizeof(*rows), mail_by_date);
-	if (threads
-	    && (!(order = malloc((count ? count : 1u) * sizeof(*order))) || !(depth = malloc(count ? count : 1u))
-	        || !mail_threads(n, rows, count, order, depth))) {
-		free(rows);
-		free(seen.ids);
-		free(order);
-		free(depth);
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the conversations");
-	}
-	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
+	m = snprintf(detail, sizeof(detail), "%zu %zu", g.count, index);
 	if (m < 0 || (size_t)m >= limit) {
-		free(rows);
-		free(seen.ids);
+		mail_release(&g);
 		return 0;
 	}
 	used = (size_t)m;
-	for (i = index; i < count; i++) {
-		const size_t r = threads ? order[i] : i;
-		const fzn_tree_node_t *node = &view->nodes[rows[r].at];
-		fzn_note_meta_t meta;
+	for (i = index; i < g.count; i++) {
+		const fzn_tree_node_t *node;
 		size_t from_len = 0, k, wrote = 0;
-		int flagged;
+		uint64_t date_s = 0;
+		unsigned depth = 0;
+		int read = 0, flagged = 0;
 
-		memset(&meta, 0, sizeof(meta));
-		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
-		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
-			memset(&note, 0, sizeof(note));
-		mail_sender(&note, from, sizeof(from), &from_len);
+		node = mail_fact(n, &g, i, &note, &date_s, &depth, &read, &flagged, from, sizeof(from), &from_len);
 		/* THE ROW WHOLE OR NOT AT ALL: one cut is the next page's. */
 		k = used;
 		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 30u >= limit)
@@ -6940,13 +7156,11 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		detail[k++] = ' ';
 		hex_of(node->id, FZN_TREE_ID_LEN, detail + k);
 		k += FZN_TREE_ID_LEN * 2u;
-		/* READ, sec 1693, and FLAGGED, sec 1698 -- the note pinned: 1 or
-		 * 0 each, before the sender. */
-		flagged = (meta.flags & FZN_NOTE_FLAG_PINNED) ? 1 : 0;
-		m = threads ? snprintf(detail + k, limit - k, ",%llu,%u,%d,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
-		                       (unsigned)depth[i], read_has(&seen, node->id), flagged)
-		            : snprintf(detail + k, limit - k, ",%llu,%d,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
-		                       read_has(&seen, node->id), flagged);
+		/* READ, sec 1693, and FLAGGED, sec 1698: 1 or 0 each, before the
+		 * sender. */
+		m = threads ? snprintf(detail + k, limit - k, ",%llu,%u,%d,%d,", (unsigned long long)date_s, depth, read,
+		                       flagged)
+		            : snprintf(detail + k, limit - k, ",%llu,%d,%d,", (unsigned long long)date_s, read, flagged);
 		if (m < 0 || (size_t)m >= limit - k)
 			break;
 		k += (size_t)m;
@@ -6959,11 +7173,67 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 			break;
 		used = k + wrote;
 	}
-	free(rows);
-	free(seen.ids);
-	free(order);
-	free(depth);
+	mail_release(&g);
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
+/* THE MAIL IN BINARY, sec 2002: `list mail [threads]`'s rows from FROM, at
+ * most COUNT, after a head saying how many there are, then ok. */
+static int binary_mail(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx)
+{
+	static uint8_t row[FZN_NODE_NOTES_BINARY_MAX], out[FZN_NODE_NOTES_BINARY_MAX + 8u];
+	situ_view_t b;
+	static fzn_note_t note;
+	static char from[1024];
+	struct mail_gathered g;
+	const char *refused;
+	size_t first, i, end;
+	uint32_t row_len = 0, out_len = 0;
+
+	if (fzn_notes_local_message_body_mail_view(v, &b) != SITU_OK)
+		return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a mail request");
+	refused = mail_gather(n, fzn_notes_local_mail_threads_get(b) != 0u, &g);
+	if (refused)
+		return binary_status(put, put_ctx, FZN_STATUS_ERROR, refused);
+	first = fzn_notes_local_mail_from_get(b);
+	if (first > g.count) {
+		mail_release(&g);
+		return binary_status(put, put_ctx, FZN_STATUS_ERROR, "past the last mail");
+	}
+	end = g.count - first < fzn_notes_local_mail_count_get(b) ? g.count : first + fzn_notes_local_mail_count_get(b);
+	if (fzn_notes_local_mail_head_build(row, sizeof(row), (uint32_t)g.count, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_mail_head(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len, &out_len)
+	               != SITU_OK
+	    || !put(put_ctx, out, out_len)) {
+		mail_release(&g);
+		return 0;
+	}
+	for (i = first; i < end; i++) {
+		const fzn_tree_node_t *node;
+		size_t from_len = 0;
+		uint64_t date_s = 0;
+		unsigned depth = 0;
+		int read = 0, flagged = 0;
+
+		node = mail_fact(n, &g, i, &note, &date_s, &depth, &read, &flagged, from, sizeof(from), &from_len);
+		if (from_len > 1023u)
+			from_len = 1023u;
+		if (fzn_notes_local_mail_row_build(row, sizeof(row), node->id, date_s, (uint8_t)(depth > 255u ? 255u : depth),
+		                                   (uint8_t)read, (uint8_t)flagged, (const uint8_t *)from, (uint32_t)from_len,
+		                                   note.title, (uint32_t)(note.title_len > 255u ? 255u : note.title_len),
+		                                   &row_len) != SITU_OK
+		    || fzn_notes_local_message_build_mail_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
+		                                              &out_len) != SITU_OK) {
+			mail_release(&g);
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a mail would not list");
+		}
+		if (!put(put_ctx, out, out_len)) {
+			mail_release(&g);
+			return 0;
+		}
+	}
+	mail_release(&g);
+	return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
 }
 
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
