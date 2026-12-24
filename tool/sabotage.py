@@ -9915,6 +9915,20 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"alarm-silent-after-a-step-back",
+		"node/daemon.c",
+		"\tif (now < alarm_said) {\n",
+		"\tif (0) {\n",
+		"every alarm is silent after the clock is set back, until it catches up; live_alarm_clock b -- sec 1964",
+	),
+	(
+		"alarm-flood-after-a-step-forward",
+		"node/daemon.c",
+		"\tif (now - expected > ALARM_STEP_S && now - ALARM_STEP_S > alarm_said) {\n",
+		"\tif (0) {\n",
+		"every alarm a step forward passed over is said at once; live_alarm_clock c -- sec 1964",
+	),
+	(
 		"lower-k-forgets-the-lost",
 		"gui/estate_tree.cpp",
 		"\treturn (row->lost && m_in_charge_when_lost.contains(row->peer)) || in_charge(row) ? fewer : 0;\n",

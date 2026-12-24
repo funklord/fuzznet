@@ -96317,3 +96317,28 @@ tell: a default route takes 127.0.0.1 where no loopback does.
 **Tests:** `tool/live_between.py` e flushes and downs B's loopback, as never brought up, and
 reads the warning, then the recovery. One taken down after it was up keeps its local routes and
 still carries what goes by them, so the test flushes first. Sabotage: one entry.
+
+## 1964. A note's alarm across a clock step, 2026-12-24 {#alarm-clock-step}
+
+Status:  settled 2026-12-24
+Decides: alarm-clock-step
+
+fuzzypickles (20261224T0209Z, by reading): the daemon says an alarm once, as its instant comes
+(sec 1632), walking the notes from the instant it last said one, `alarm_said`, to now.
+
+- **Set back** (an hour put right by NTP, or a person's hand): `now > alarm_said` held no alarm
+  of any note until the clock had caught up, and nothing said so. Now the count starts again
+  from the new now, logged (`notes/alarm`, warning). An alarm already said in the hour the clock
+  runs through again is said again; that is what was asked, and a step back means nothing else.
+- **Set forward** (a board with no battery clock, hearing its time a minute after it starts):
+  every alarm between its image's date and now was said at once. A step is the wall clock moving
+  more than 60 s past what the monotonic clock did; the alarms it passed over before the last
+  60 s are not said, and the step is logged.
+
+Also from the same note: a power record's rule text, cut at 200 bytes, is cut at a character's
+start (by reading: a rule's principal is held escaped, so a live test could not make one).
+
+**Tests:** `tool/live_alarm_clock.py`, one host under libfaketime with its clock in a file the
+script rewrites, the monotonic clock left alone: a, b (set back an hour, an alarm by the new
+clock said), c (set forward, the alarm passed over not said, the next said). Sabotage: two
+entries.

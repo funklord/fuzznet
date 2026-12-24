@@ -14742,13 +14742,42 @@ static void alarm_say(void *ctx, const uint8_t id[FZN_TREE_ID_LEN], int64_t fire
 	publish("alarm", hex);
 }
 
+/* A STEP OF THE WALL CLOCK, sec 1964: what it moved past what the monotonic clock did, beyond
+ * this many seconds, is a clock set, not time passing. */
+#define ALARM_STEP_S 60
+
 static void alarm_tick(void)
 {
-	int64_t now = (int64_t)wall_clock();
+	static int64_t ticked_wall;
+	static uint64_t ticked_mono;
+	int64_t now = (int64_t)wall_clock(), expected;
+	const uint64_t mono = mono_ms();
 
 	if (!alarm_said) {
 		alarm_said = now;
+		ticked_wall = now;
+		ticked_mono = mono;
 		return;
+	}
+	expected = ticked_wall + (int64_t)((mono - ticked_mono) / 1000u);
+	ticked_wall = now;
+	ticked_mono = mono;
+	/* SET BACK (fuzzypickles, 2026-12-24): `now > alarm_said` held no alarm of any note until
+	 * the clock caught up, an hour of silence for an hour put right. The count starts again
+	 * from the new now. */
+	if (now < alarm_said) {
+		say(FZN_ENTRY_WARNING, "notes/alarm", "the clock was set back %lld s; alarms are said again from now",
+		    (long long)(alarm_said - now));
+		alarm_said = now;
+		return;
+	}
+	/* SET FORWARD -- a board with no battery clock that hears its time a minute after it starts:
+	 * every alarm between its image's date and now was said at once. Those that came within
+	 * ALARM_STEP_S of now are said; the rest the step passed over are not. */
+	if (now - expected > ALARM_STEP_S && now - ALARM_STEP_S > alarm_said) {
+		say(FZN_ENTRY_WARNING, "notes/alarm", "the clock was set forward %lld s; alarms it passed over before the last %d s are not said",
+		    (long long)(now - expected), ALARM_STEP_S);
+		alarm_said = now - ALARM_STEP_S;
 	}
 	/* AFTER MOVES ONLY WHEN ONE IS SAID, so the notes' cache answers
 	 * every other turn without a walk. */
@@ -37688,7 +37717,7 @@ static void power_rule(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ran
 {
 	uint8_t key[FZN_PUBKEY_LEN];
 	char line[FZN_POWER_TEXT_MAX + 1u];
-	const size_t n = s->value_len < FZN_POWER_TEXT_MAX ? s->value_len : FZN_POWER_TEXT_MAX;
+	size_t n = s->value_len < FZN_POWER_TEXT_MAX ? s->value_len : FZN_POWER_TEXT_MAX;
 	fzn_rule_t rule;
 
 	(void)ctx;
@@ -37698,6 +37727,11 @@ static void power_rule(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ran
 		return;
 	memset(key, 0, sizeof(key));
 	memcpy(key, s->key + sizeof(FZN_RULE_KEY_PREFIX) - 1u, FZN_RULE_ID_LEN);
+	/* CUT AT A CHARACTER'S START (fuzzypickles, 2026-12-24): a long rule cut inside a UTF-8
+	 * character was shown with a broken last one. */
+	if (n < s->value_len)
+		while (n && (s->value[n] & 0xc0u) == 0x80u)
+			n--;
 	memcpy(line, s->value, n);
 	line[n] = '\0';
 	fzn_node_power_met(&node_power, FZN_POWER_RULE, key, line);
