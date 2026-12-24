@@ -2647,7 +2647,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
-.PHONY: cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -8157,7 +8157,7 @@ reach:
 # project.md sec 53 has the eight-cell matrix.
 #
 # It costs 1.8s here.
-check: style cites model test installcheck device-check ctcheck sancheck arrangements qrcheck qttycheck livecheck \
+check: style cites model test installcheck device-check ctcheck sancheck arrangements qrcheck qttycheck herecheck livecheck \
        livecheck-lean
 
 # THE TRUST RULES' MODEL, variant against variant (sec 1829): today's
@@ -9736,6 +9736,13 @@ androidcheck:
 		exit 1; \
 	fi; \
 	echo "androidcheck: $$n library sources build for aarch64 android-$(ANDROID_API)"
+
+# WHO android/FuzznetHere.java TAKES FOR ONE PERSON'S APPS, sec 2003: the
+# file compiled against android.jar, then run by android/test/here_test.java
+# against stand-ins. tool/here_check.py says why both, and fails without a
+# JDK or an android.jar (ANDROID_JAR=, or ANDROID_SDK_ROOT=).
+herecheck:
+	@python3 tool/here_check.py
 
 qttycheck:
 	@if [ -z "$(GUI_ON)" ] || [ -z "$(CLI_ON)" ]; then \

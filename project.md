@@ -88194,7 +88194,7 @@ Decides: programs-on-one-machine
   with its storage, so the old host is voted out, its acts kept.
 
 **On Android, `android/FuzznetHere.java`**: an exported provider that gives the
-code to an app signed with the same key, `join` for a first start, and `hold`
+code to an app signed with a key it names, or its own (sec 2003), `join` for a first start, and `hold`
 to keep the others awake while this one is on the screen. Measured on API 36
 with apps of different signers: an app never opened is started by being asked;
 joining took 0.5 to 0.9 s; an app left is frozen soon after, its sockets with
@@ -88209,9 +88209,10 @@ it, which `hold` prevents and a loop waking after 10 s answers with a round.
   declaring one permission cannot both be installed, so a stranger's app could
   keep ours off a phone. The caller's signer is compared instead.
 
-**What follows from it:** every app of one person's must be signed with one
-key, a store's own re-signing included, or they will not know each other. An
-app removed and not installed again stays listed until somebody votes it out.
+**What follows from it:** an app knows another of the person's by its key:
+its own, or one its manifest names, since every app has a key of its own (sec
+2003). An app removed and not installed again stays listed until somebody
+votes it out.
 
 ### A root removed was still one {#removed-root-stands}
 
@@ -97599,3 +97600,54 @@ lost). Sabotage: seven entries, `call-media-client-*`, `call-media-node-*` and
 **Left in text:** the generic text call (`fzn_rpc_node`) by design. The many typed calls the
 other workers of 2026-12-23 hold (secs 1958-1963 and their siblings) are theirs, not converted
 here, so the branches do not collide.
+
+## 2003. One person's apps on a phone know each other by a list of keys, 2026-12-24 {#here-signers}
+
+Status:  settled 2026-12-24
+Decides: here-signers
+
+`android/FuzznetHere.java` took another app for the same person's only where
+`checkSignatures` said the two had one key (sec 1758). The holder gives every
+app a signing key of its own (2026-12-19, the `android-build` guidelines), so
+two of their apps never matched, and the second app carrying the file was
+neither joined nor told why: it made an estate of its own, silently. Nothing
+broke yet, as fuzzypickles alone carries it.
+
+- **Each app names the others' certificates** in its manifest, inside
+  `<application>`: `<meta-data android:name="se.vibes.fuzznet.SIGNERS"
+  android:value="AB:CD:... 01:23:..."/>`, each the SHA-256 of a signing
+  certificate as `keytool -list -v` or `apksigner verify --print-certs` prints
+  it, separated by spaces or commas. Both sides must name each other, as each
+  judges the other: the app asking passes over a provider whose signer it does
+  not name, and the provider refuses a caller whose signer it does not.
+- **Asked with `PackageManager.hasSigningCertificate(..., CERT_INPUT_SHA256)`**,
+  by package for a provider found and by uid for a caller; API 28, which is
+  fuzzypickles' minSdk (`ANDROID_API = 28`, Qt 6.12), so no older fallback. The
+  signing history counts, so a key carried by `android-carry-key` is still
+  known by its old certificate.
+- **This app's own key still counts**, with no list: two apps of one key are
+  one person's as before.
+- **A refusal is logged** (tag `fuzznet`), with the package and the digest to
+  name, both for a provider passed over and for a caller refused. A word in
+  the list that is not a SHA-256 is logged and left out; a single digest with
+  no colons that the build reads as a number names nobody, and says so.
+
+**The consumer gives the list, not this file**, so the file is still copied
+unchanged (fuzzypickles pins it by `cmp`) and each app names its own
+siblings. Rejected: a list compiled into the file, which every app's release
+would have to wait for and every copy would carry wrong; a string resource,
+which needs a name looked up by `getIdentifier`, and an array resource, whose
+id the static `join`/`hold` would have to be told.
+
+**Tests:** `make herecheck` (in `check`; `tool/here_check.py`) compiles the
+file against the newest `android.jar` with every warning an error, then runs
+`android/test/here_test.java` on a desktop JVM against the stand-ins under
+`android/test/stub`: two apps of their own keys naming each other, one way
+each spelling; a stranger passed over and refused, both logged with its
+digest; one named by one side only; one key and no list; a list with bad
+words and one read as a number. At master 9 of the 16 fail: the four
+between apps of their own keys, both logs and the three on the list. Sabotage: ten entries, `here-*`, each caught by `make herecheck`.
+
+**Left:** fuzzypickles, and any app taking the file up, copies it and names
+the others' digests; until fuzzypickles does, nothing changes for it, as it
+is alone.
