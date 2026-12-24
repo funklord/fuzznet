@@ -158,6 +158,11 @@ typedef struct fzn_messages {
 	 * keeps every one. */
 	int (*keeps)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *keeps_ctx;
+	/* A CONVERSATION A TRIM LET A MONTH GO FROM, sec 2012: told once a
+	 * conversation per trim, after its months went, so a host can tell its
+	 * clients the lines ended. NULL for none. */
+	void (*on_trimmed)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+	void *on_trimmed_ctx;
 } fzn_messages_t;
 
 /* One line as a listing gives it. */

@@ -20,6 +20,11 @@ Three stores over loopback, A a contact of B and of C, each host running through
        B and C each keep it in cabin's history -- answered at A and B, declined
        at C -- and B none of it under A. Against a daemon whose rings name no
        group, B lists the call as A's alone and keeps it under A
+    w  `fuzznet call-watch` on B and C says the group's ring as `ring ID audio
+       ada in cabin`, then A rings cabin again and hangs up unanswered, and each
+       says `missed ID hung-up ada in cabin` (sec 2012): a phone's service
+       shows the rest of the line as who calls. Against a watch that names no
+       group, `ring ID audio ada`
 
 Against a daemon whose hub passes no participant's frame on to the others, d fails at C
 (run by hand, sec 1022).
@@ -32,8 +37,10 @@ Exit 0 on a pass, 1 on a failure.
 
 import os
 import re
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -87,10 +94,38 @@ def frames(sock, call):
 	return got[3:] if got[:1] == ["ok"] else []
 
 
+class watcher:
+	"""`fuzznet call-watch` on SOCK, its lines read as they come."""
+
+	def __init__(self, cli, sock):
+		self.lines = []
+		self.lock = threading.Lock()
+		self.proc = subprocess.Popen([cli, "call-watch", "--node-socket", sock],
+		                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+		                             preexec_fn=live_trim.goes_with_us)
+		threading.Thread(target=self.read, daemon=True).start()
+
+	def read(self):
+		for line in self.proc.stdout:
+			with self.lock:
+				self.lines.append(line.rstrip("\n"))
+
+	def said(self):
+		with self.lock:
+			return list(self.lines)
+
+	def stop(self):
+		if self.proc.poll() is None:
+			self.proc.kill()
+		self.proc.wait(timeout=10)
+
+
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_group_call.py PATH_TO_FUZZNETD", file=sys.stderr)
+	if len(argv) != 3:
+		print("usage: live_group_call.py PATH_TO_FUZZNETD PATH_TO_FUZZNET", file=sys.stderr)
 		return 2
+	cli = os.path.abspath(argv[2])
+	watches = {}
 
 	class run:
 		pass
@@ -220,6 +255,9 @@ def main(argv):
 			got = ask(socks["a"], "add call @nosuch audio")
 			if got.strip() != "error no such group":
 				raise failed("g: a call of no group answered %r" % got)
+			# w: EACH MEMBER'S WATCH, started before the group's ring.
+			for who in ("b", "c"):
+				watches[who] = watcher(cli, socks[who])
 			rung = ask(socks["a"], "add call @cabin audio").split()
 			if len(rung) != 2 or rung[0] != "ok":
 				raise failed("g: add call @cabin answered %r" % rung)
@@ -233,6 +271,13 @@ def main(argv):
 					             % (who.upper(), row, group))
 			if rows(socks["a"]).get(call, [])[3:4] != [group]:
 				raise failed("g: A lists its group's call as %r" % rows(socks["a"]).get(call))
+			# w: THE WATCH SAYS THE GROUP, sec 2012, read while it still rings: a
+			# watch started at load asked first after C had turned it away.
+			for who in ("b", "c"):
+				w = watches[who]
+				until("w: %s's call-watch never said the group's ring, saying %r"
+				      % (who.upper(), w.said()),
+				      lambda: "ring %s audio ada in cabin" % call in w.said())
 			expect(socks["b"], "b", "set call %s answer" % call, "ok")
 			until("g: A never held the call up", lambda: rows(socks["a"]).get(call, [""])[0] == "up")
 			expect(socks["c"], "c", "set call %s decline" % call, "ok")
@@ -246,10 +291,31 @@ def main(argv):
 				raise failed("g: B kept the group's call under A too")
 			print("livecheck: g: A rang cabin; B and C listed it as cabin's, and each keeps it "
 			      "in cabin's history, not under A")
+
+			# w: AND A RING MISSED, said as the group's.
+			again = ask(socks["a"], "add call @cabin audio").split()
+			if len(again) != 2 or again[0] != "ok":
+				raise failed("w: add call @cabin answered %r" % again)
+			for who in ("b", "c"):
+				until("w: %s never held the second call ringing in" % who.upper(),
+				      lambda: rows(socks[who]).get(again[1], [""])[0] == "ringing-in")
+				until("w: %s's call-watch never said the second ring, saying %r"
+				      % (who.upper(), watches[who].said()),
+				      lambda: "ring %s audio ada in cabin" % again[1] in watches[who].said())
+			expect(socks["a"], "a", "set call %s hangup" % again[1], "ok")
+			for who in ("b", "c"):
+				w = watches[who]
+				until("w: %s's call-watch never said the group's missed call, saying %r"
+				      % (who.upper(), w.said()),
+				      lambda: "missed %s hung-up ada in cabin" % again[1] in w.said())
+			print("livecheck: w: call-watch said the group's ring and its missed call as "
+			      "`ada in cabin` on B and C")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1
 		finally:
+			for w in watches.values():
+				w.stop()
 			for who in ("a", "b", "c"):
 				if who in started:
 					started[who].stop()

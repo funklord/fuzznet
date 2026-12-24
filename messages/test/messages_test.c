@@ -1488,6 +1488,17 @@ static int trim(device_t *d, const fzn_retain_rule_t *rules, size_t n)
 	return fzn_messages_trim(&d->m, rules, n, OCTOBER_2026, &trimmed) == FZN_MESSAGES_OK;
 }
 
+/* THE CONVERSATIONS A TRIM TOLD, sec 2012: how many times, and each one. */
+static size_t told_trimmed, told_x, told_y;
+
+static void count_trimmed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	told_trimmed++;
+	told_x += memcmp(contact, X, FZN_PUBKEY_LEN) == 0;
+	told_y += memcmp(contact, Y, FZN_PUBKEY_LEN) == 0;
+}
+
 static void test_trimming_by_age(void)
 {
 	fzn_retain_rule_t r;
@@ -1495,18 +1506,25 @@ static void test_trimming_by_age(void)
 	uint8_t key[FZN_CONVERSATION_KEY_LEN];
 
 	setup();
+	A.m.on_trimmed = count_trimmed;
+	told_trimmed = told_x = told_y = 0;
 	CHECK(write_in(&A, 678u, X, 1u, "july") && write_in(&A, 679u, X, 2u, "august")
 	              && write_in(&A, 680u, X, 3u, "september") && write_in(&A, 681u, X, 4u, "october")
 	              && write_in(&A, 678u, Y, 5u, "y in july"),
 	      "fixture: x's lines from July to October, and one of y's in July");
 	CHECK(trim(&A, NULL, 0u) && trimmed.months == 0u && readable(&A, X, 1u) == 1,
 	      "no rule trims nothing");
+	CHECK(told_trimmed == 0u, "and tells of none");
 	r = rule_of("prune messages age 60d");
 	CHECK(trim(&A, &r, 1u) && trimmed.months == 2u && trimmed.conversations == 2u,
 	      "older than 60 days by the month: July, of both conversations");
+	CHECK(told_trimmed == 2u && told_x == 1u && told_y == 1u,
+	      "each conversation a month went from told once, x and y (sec 2012)");
 	CHECK(readable(&A, X, 1u) == 0 && readable(&A, X, 2u) == 1 && readable(&A, Y, 5u) == 0,
 	      "July's lines are shells, listed, and August's read: it ended within 60 days");
 	CHECK(trim(&A, &r, 1u) && trimmed.months == 0u, "trimming again finds nothing more");
+	CHECK(told_trimmed == 2u, "and tells of nothing more");
+	A.m.on_trimmed = NULL;
 	memset(key, 0x77, sizeof(key));
 	CHECK(fzn_messages_key_take(&A.m, X, 678u, A.pub, key) == FZN_MESSAGES_ERR_GONE,
 	      "and a trimmed month takes no key back");

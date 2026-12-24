@@ -34131,6 +34131,34 @@ SABOTAGES = [
 		'\tif (fzn_settings_local_host_setting_build(row, sizeof row, host_pubkey, (uint8_t)0, (const uint8_t *)key,\n',
 		'a host linked again everywhere keeps its host/unlinked, set where it was to be cleared; rpc_test -- sec 2002',
 	),
+	(
+		'call-watch-names-no-group',
+		'cli/node_cli.c',
+		'\tif (e->has_group) fzn_rpc_group_name_of(c, e->group, group, sizeof group);\n\tif (group[0]) snprintf(out, cap, " %s in %s", name[0] ? name : "someone", group);\n',
+		'\tif (group[0]) snprintf(out, cap, " %s in %s", name[0] ? name : "someone", group);\n',
+		'call-watch says a group\'s ring and its missed call as the caller\'s alone; make livecheck\'s live_group_call w -- sec 2012',
+	),
+	(
+		'mail-mark-filed-untold',
+		'node/daemon.c',
+		'\t\tpublish("mail", NULL);\n',
+		'',
+		'a mail marked read on another device is told to no client here, and an open list keeps it unread; make livecheck-faults\' live_told m -- sec 2012',
+	),
+	(
+		'messages-trim-untold',
+		'messages/messages.c',
+		'\tif (trimmed && m->on_trimmed)\n',
+		'\tif (0 && trimmed && m->on_trimmed)\n',
+		'a trim tells its host of no conversation it let a month go from; messages_test -- sec 2012',
+	),
+	(
+		'daemon-trim-untold',
+		'node/daemon.c',
+		'\t\t\t\t\tnode_messages.m.on_trimmed = lines_trimmed;\n',
+		'',
+		'lines ended by the rules are told to no client, and an open conversation keeps them; make livecheck-faults\' live_told t -- sec 2012',
+	),
 ]
 
 

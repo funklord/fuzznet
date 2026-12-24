@@ -4975,6 +4975,16 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 			}
 		}
 	}
+	/* A MAIL MARKED READ OR UNREAD ON ANOTHER DEVICE, sec 2012, told as a mark made
+	 * here is, `event mail`: an open list kept the mail as it was until something
+	 * else moved (fuzzypickles, inbox 20261224T1743Z). By `-`, since the member
+	 * is the first 24 bytes of the id (sec 1693) and the list is read again. */
+	if (s->key_len > FZN_NODE_LIST_PREFIX_LEN + sizeof("mail-read/") - 1u
+	    && memcmp(s->key, FZN_NODE_LIST_PREFIX "mail-read/", FZN_NODE_LIST_PREFIX_LEN + sizeof("mail-read/") - 1u)
+	               == 0) {
+		say(FZN_ENTRY_DEBUG, "notes/mail", "a mail's read mark arrived from another host, told as event mail");
+		publish("mail", NULL);
+	}
 	/* A VALUE THIS HOST CANNOT USE, sec 984: written by a host of other
 	 * declarations, it is kept, as sec 686 has it, and its reader falls back
 	 * to the default -- said now, where it was silent. Of the cells this
@@ -7930,6 +7940,21 @@ static void records_trim(uint64_t now)
 		say(FZN_ENTRY_DEBUG, "records", "trim pass: %zu of %zu rule(s) over records", n_mine,
 		    gathered);
 	}
+}
+
+/* A CONVERSATION'S LINES ENDED BY THE RULES, sec 2012: told as a line taken
+ * back or read elsewhere is, `event message` naming the conversation, so an
+ * open conversation and its list show the shells rather than what was there
+ * until something else moves (fuzzypickles, inbox 20261224T1743Z). */
+static void lines_trimmed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	(void)ctx;
+	hex_of(contact, FZN_PUBKEY_LEN, hex);
+	hex[2u * FZN_PUBKEY_LEN] = '\0';
+	say(FZN_ENTRY_DEBUG, "messages", "lines of %.16s trimmed by the rules, told as event message", hex);
+	publish("message", hex);
 }
 
 static void messages_trim(uint64_t now)
@@ -52988,6 +53013,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #endif
 					node_messages.keeps = keeps_here;
 					node_messages.m.keeps = keeps_here;
+					node_messages.m.on_trimmed = lines_trimmed;
 					node_messages.takes_over = takes_over_line;
 					node_messages.tells_read = tells_read;
 					node_messages.unsends = unsends_here;

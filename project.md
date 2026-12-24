@@ -98548,3 +98548,53 @@ removal that stands is told in 3.8 s). Sabotage: `holding-moved-told-nobody` and
 `removed-told-though-back-in`, each caught by `live_group_holding`; `roster-removed-told-nobody`
 now names the publish in `removed_told`, and is still caught by `live_group_roster` d. Each
 applied by hand, seen to fail, and restored.
+## 2012. What changed without a client's asking is told: a group's ring watched, a mark from elsewhere, lines the rules ended, 2026-12-24 {#told-unasked}
+
+Status:  settled 2026-12-24
+Decides: told-unasked
+
+fuzzypickles' items 6 and 7 (inbox 20261224T1743Z, read at b2a90b8b, each seen on two nodes):
+
+- **`call-watch` named no group.** Its `ring ID audio NAME` and `missed ID REASON NAME` lines
+  said the caller alone, where `call-list` has said "in GROUP" since sec 1984, which left the
+  field for fuzzypickles to ask for. For a group's call the line now ends `NAME in GROUP`,
+  this user's name for the group, with `someone` for a caller who is no contact. Both of
+  fuzzypickles' readers -- the phone's `DaemonService` and the desktop watch -- show the rest
+  of the line after the kind or reason as who calls, so they say "Call from cy in Cabin" and
+  "Missed call from cy in Cabin", as the window's call bar does, with no change of theirs. A
+  reader that wants the two apart cannot have them from this line: contact and group names may
+  hold spaces, and `call-list` or the binary `call_row` give the group's id. A call of its own
+  is said as before.
+- **A mail's read mark filed from another device told no client.** A mark made here is told by
+  the verb, `event mail ID` (sec 609); the same mark arriving as a record of `list/mail-read/`
+  (sec 1693) moved `get notes` and nothing else, so a list kept open showed the mail unread
+  until another event or its own clock. Now the record filed is told as `event mail -`: the
+  record names the first 24 bytes of the id only, so the list is read again. Not carried on to
+  a third host sooner, as alarms and holds are (sec 1924): a mark is no news anybody waits on.
+- **Lines ended by the rules told nobody.** A trim (sec 531) leaves a month's lines as shells,
+  and a list or a conversation kept open showed them as they were. `fzn_messages_t` gains
+  `on_trimmed`, called once a trim for each conversation a month went from, and the host
+  publishes `event message CONVERSATION` for it, the event a line taken back or read
+  elsewhere raises, so fuzzypickles' open conversation, which reloads by the event's name
+  (sec 1522), shows the shells at once. A group's conversation is named by its id, as
+  its lines are.
+
+Events are text only (sec 609): what is told is the same whether the mark was made by the text
+verb or in binary (sec 1958), and the live test makes one of each.
+
+**Tests:** `tool/live_told.py`, in `livecheck-faults`: m, R and A of one estate, a mail
+imported on R and A's client subscribed: R marks it read by `set mail`, then unread by
+`fuzznet notes-mail-read` in binary, and A's subscriber reads `event mail -` each time and A
+lists the mark; t, a store with lines written 62 days back under faketime, restarted with
+`FZN_TUNE_TRIM_EVERY` 2 and a rule for x set as its setting: its subscriber reads `event
+message X` within a round, x's line a shell, and no event names y. At ba77ce7e m fails at the
+first mark (no `event mail -` within 150 s, while A lists it read); t, with the host's
+`on_trimmed` taken away as ba77ce7e has none, fails at its event (x's line a shell, nothing
+told). `tool/live_group_call.py` w, `call-watch` on B and C: the group's ring
+`ring ID audio ada in cabin`, then a second ring A hangs up, `missed ID hung-up ada in cabin`;
+at ba77ce7e it fails at the first (`ring ID audio ada`). `messages_test`: a trim tells each
+conversation it trimmed once, none where no rule and nothing when run again.
+
+**Sabotage:** four entries -- `call-watch-names-no-group` (live_group_call w),
+`mail-mark-filed-untold` (live_told m), `messages-trim-untold` (messages_test) and
+`daemon-trim-untold` (live_told t), each applied by hand and seen to fail.

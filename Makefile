@@ -9405,7 +9405,7 @@ endif
 	@timeout 440 python3 tool/live_named.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 170 python3 tool/live_session.py $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM)
 	@timeout 310 python3 tool/live_host_session.py $(EXT_DAEMON)
-	@timeout 720 python3 tool/live_group_call.py $(FUZZNETD)
+	@timeout 720 python3 tool/live_group_call.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 480 python3 tool/live_sibling_call.py $(FUZZNETD) $(DEVICE_SIM)
 	@timeout 660 python3 tool/live_many_notes.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_many_shared.py $(FUZZNETD)
@@ -9571,6 +9571,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE REPLACED, taken out with it, sec 1980.
 	@timeout 420 python3 tool/live_replaced.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A MAIL MARKED ON ANOTHER DEVICE, AND LINES THE RULES ENDED, told, sec 2012:
+	@# FZN_TUNE_TRIM_EVERY, which only this build reads.
+	@TMPDIR=/dev/shm timeout 660 python3 tool/live_told.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# THE ONLY ONE IN CHARGE LOST, and the way out that works, sec 1969.
 	@timeout 420 python3 tool/live_alone.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_settled.py $(BUILD_DIR)/faults/fuzznetd

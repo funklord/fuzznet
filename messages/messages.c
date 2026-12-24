@@ -3445,6 +3445,10 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 		trimmed = 1;
 	}
 	tally->conversations += (size_t)trimmed;
+	/* TOLD, sec 2012: the lines are shells now, and a list kept open shows
+	 * them as they were until something else moves. */
+	if (trimmed && m->on_trimmed)
+		m->on_trimmed(m->on_trimmed_ctx, contact);
 	return FZN_MESSAGES_OK;
 }
 

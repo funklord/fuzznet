@@ -630,7 +630,8 @@ static const char *const usage_pieces[] = {
 	      "  call-watch                                  (prints `ring ID audio|video [NAME]` when a\n"
 	      "                 call starts ringing for this user, `missed ID REASON [NAME]`\n"
 	      "                 when one stopped unanswered, `quiet` when none rings any\n"
-	      "                 more; for a phone's service while its app is gone)\n"
+	      "                 more; a group's call says `NAME in GROUP`; for a phone's\n"
+	      "                 service while its app is gone)\n"
 	      "  group-create --group NAME                   (a group is its own principal --\n"
 	      "                                                you become its creator/admin)\n"
 	      "  group-add-member --group NAME --peer PEER_NAME\n"
@@ -1599,8 +1600,8 @@ static int do_notes_import(const char *path, const char *label) {
 /*
  * call-watch: a line when a call starts ringing for this user -- `ring ID
  * audio` or `ring ID video`, the caller's contact name after it where
- * known -- `missed ID REASON [NAME]` when one stops ringing without being
- * answered or turned away, and `quiet` once none rings any more, until
+ * known and `in GROUP` after that for a group's call -- `missed ID REASON
+ * [NAME]` when one stops ringing without being answered or turned away, and `quiet` once none rings any more, until
  * it is killed. For a phone's daemon service, which turns the first into
  * the incoming-call notification and the second into taking it down.
  *
@@ -1611,20 +1612,32 @@ static int do_notes_import(const char *path, const char *label) {
  * node cannot be asked at the start; afterwards a node that goes away is
  * waited for, since the service restarts it.
  */
-/* `ring ID audio|video [NAME]`: NAME, the caller's contact name, last and
- * only where the node says whose the call is and it is a contact. */
-static void say_ring(fzn_rpc_t *c, const fzn_rpc_entry_t *e) {
-	char name[FZN_RPC_PEER_NAME_MAX + 1] = "";
+/* WHO CALLS, as the line's last words: the caller's contact name, only where
+ * the node says whose the call is and it is a contact; and for a group's call
+ * (sec 1984) ` in GROUP` after it, this user's name for the group -- the
+ * caller `someone` where no contact is -- so a reader that shows the rest of
+ * the line as who calls says "cy in Cabin", as the window's call bar does
+ * (sec 2012). Empty for a call of its own from no contact. */
+static void caller_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char *out, size_t cap) {
+	char name[FZN_RPC_PEER_NAME_MAX + 1] = "", group[FZN_RPC_PEER_NAME_MAX + 1] = "";
 	if (e->has_user) fzn_rpc_user_name(c, e->user, name, sizeof name);
-	printf("ring %s %s%s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", name[0] ? " " : "",
-	       name);
+	if (e->has_group) fzn_rpc_group_name_of(c, e->group, group, sizeof group);
+	if (group[0]) snprintf(out, cap, " %s in %s", name[0] ? name : "someone", group);
+	else snprintf(out, cap, "%s%s", name[0] ? " " : "", name);
 }
 
-/* `missed ID REASON [NAME]`, as `ring` says its caller. */
+/* `ring ID audio|video [WHO]`, WHO as `caller_words` says it. */
+static void say_ring(fzn_rpc_t *c, const fzn_rpc_entry_t *e) {
+	char who[2 * FZN_RPC_PEER_NAME_MAX + 16];
+	caller_words(c, e, who, sizeof who);
+	printf("ring %s %s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", who);
+}
+
+/* `missed ID REASON [WHO]`, as `ring` says its caller. */
 static void say_missed(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *why) {
-	char name[FZN_RPC_PEER_NAME_MAX + 1] = "";
-	if (e->has_user) fzn_rpc_user_name(c, e->user, name, sizeof name);
-	printf("missed %s %s%s%s\n", e->id, why, name[0] ? " " : "", name);
+	char who[2 * FZN_RPC_PEER_NAME_MAX + 16];
+	caller_words(c, e, who, sizeof who);
+	printf("missed %s %s%s\n", e->id, why, who);
 }
 
 static int do_call_watch(void) {
