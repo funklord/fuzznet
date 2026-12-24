@@ -2,6 +2,7 @@
 
 #include "notebook_view.h"
 #include "compact.h"
+#include "keep_place.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "file_steps.h"
@@ -742,6 +743,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 		address->setVisible(is_address);
 		value_edit->setVisible(!shown && (!is_rule || typed) && (!is_alarm || alarm_typed) && band < 0
 		                        && !is_prose && !is_address);
+		return shown;
 	};
 	auto write_when = [this, chooser, value_edit, date_edit, time_edit, all_day, show_when]() {
 		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
@@ -753,17 +755,52 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 		if (!all_day->isChecked())
 			v += time_edit->time().toString(QStringLiteral("'T'HHmmss")) + (utc ? QStringLiteral("Z") : QString());
 		value_edit->setText(v);
+		/* WRITTEN BY A CHOOSER, not typed: a kind changed under it may
+		 * leave it rather than carry it as typed. */
+		value_edit->setProperty("chosen", true);
 		show_when();
 		lines_from_rows();
 	};
-	show_when();
-	connect(chooser, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, show_when]() {
-		show_when();
-		lines_from_rows();
+	/* A DATE SHOWN IS A DATE HELD (fuzzypickles' walk): a row added, or
+	 * one made a start, shows today, and the line says so -- as a new
+	 * event's start is made -- rather than a day no save would keep. */
+	if (show_when() && value_edit->text().isEmpty() && !read_only)
+		write_when();
+	/* A VALUE READ IN, a chooser showing it, is as good as chosen there:
+	 * only one shown to type is the person's own words. */
+	else if (!value_edit->text().isEmpty() && value_edit->isHidden())
+		value_edit->setProperty("chosen", true);
+	connect(chooser, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+	        [this, chooser, value_edit, repeat, show_when, write_when]() {
+		/* A VALUE A CHOOSER WROTE belongs to its kind: a day is no
+		 * reminder, so a start made an alarm asks When? rather than
+		 * showing "20261224" as Other, typed. One the new kind reads
+		 * stays; one typed is the person's and always stays. */
+		const int now = chooser->currentData().toInt();
+		const QString v = value_edit->text();
+		QDate date;
+		QTime time;
+		bool has_time = true, utc = false;
+		const bool fits = day_kind(m_item_type, now) ? day_read(v, &date)
+		                  : time_kind(m_item_type, now) ? time_read(v, &date, &time, &has_time, &utc)
+		                  : rule_kind(m_item_type, now) ? repeat->findData(v.toUpper()) > 0
+		                  : alarm_kind(m_item_type, now) ? !alarm_trigger(v).isEmpty()
+		                  : m_item_type == FZN_NOTE_TYPE_TASK && now == FZN_TASK_PRIORITY ? priority_band(v) >= 0
+		                                                                                    : false;
+
+		if (value_edit->property("chosen").toBool() && !fits) {
+			value_edit->clear();
+			value_edit->setProperty("chosen", false);
+		}
+		if (show_when() && value_edit->text().isEmpty() && !value_edit->isReadOnly())
+			write_when();
+		else
+			lines_from_rows();
 	});
 	connect(type_edit, &QLineEdit::textEdited, this, [this]() { lines_from_rows(); });
 	connect(pref, &QCheckBox::toggled, this, [this]() { lines_from_rows(); });
-	connect(value_edit, &QLineEdit::textEdited, this, [this, show_when]() {
+	connect(value_edit, &QLineEdit::textEdited, this, [this, value_edit, show_when]() {
+		value_edit->setProperty("chosen", false);
 		show_when();
 		lines_from_rows();
 	});
@@ -792,6 +829,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 	 * -- is left as it is until a band is chosen. */
 	connect(priority, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, priority, value_edit]() {
 		value_edit->setText(priority->currentData().toString());
+		value_edit->setProperty("chosen", true);
 		lines_from_rows();
 	});
 	connect(zone, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, zone, type_edit]() {
@@ -807,6 +845,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 			return;
 		}
 		value_edit->setText(trigger.isEmpty() ? QString() : alarm_with(value_edit->text(), trigger));
+		value_edit->setProperty("chosen", true);
 		value_edit->setVisible(false);
 		lines_from_rows();
 	});
@@ -821,6 +860,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 			return;
 		}
 		value_edit->setText(rule);
+		value_edit->setProperty("chosen", true);
 		value_edit->setVisible(false);
 		lines_from_rows();
 	});
@@ -849,6 +889,17 @@ void fzn_notebook_view::rows_from_lines()
 		show_item_form();
 		return;
 	}
+	/* A ROW ADDED AND NOT YET GIVEN A VALUE is no field, so no line holds
+	 * it: kept across a rebuild of the same note -- a host's poll sets the
+	 * lines again -- as the person is filling it in (fuzzypickles' walk:
+	 * gone within 2.5 s). Its kind and type go with it. */
+	QList<QPair<int, QString>> empty;
+
+	if (m_rows_note == m_open && !m_body->isReadOnly())
+		for (QWidget *row : m_fields->findChildren<QWidget *>(QStringLiteral("field_row"), Qt::FindDirectChildrenOnly))
+			if (row->findChild<QLineEdit *>(QStringLiteral("field_value"))->text().isEmpty())
+				empty << qMakePair(row->findChild<QComboBox *>(QStringLiteral("field_kind"))->currentData().toInt(),
+				                   row->findChild<QLineEdit *>(QStringLiteral("field_type"))->text());
 	m_rows_text = m_body->toPlainText();
 	m_rows_note = m_open;
 	m_rows_read_only = m_body->isReadOnly();
@@ -861,6 +912,8 @@ void fzn_notebook_view::rows_from_lines()
 	for (i = 0; fzn_item_field(reinterpret_cast<const uint8_t *>(body.constData()), (size_t)body.size(), i, &f); i++)
 		add_field_row(f.kind, f.pref, QString::fromUtf8(reinterpret_cast<const char *>(f.type), (int)f.type_len),
 		              QString::fromUtf8(reinterpret_cast<const char *>(f.value), (int)f.value_len));
+	for (const auto &row : empty)
+		add_field_row(row.first, 0, row.second, QString());
 	m_syncing = false;
 }
 
@@ -1408,26 +1461,46 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_archive, &QPushButton::clicked, this,
 	        [this]() { archive(!(m_flags & FZN_NOTE_FLAG_ARCHIVED)); });
 	connect(m_save, &QPushButton::clicked, this, [this]() { save(); });
-	connect(m_new_note, &QPushButton::clicked, this,
-	        [this]() { new_note_typed(); });
+	/* THE TITLE TAKES THE FOCUS of a note just made (fuzzypickles' walk:
+	 * left on the button, a keyboard's next keys went nowhere), its
+	 * placeholder chosen so typing replaces it. */
+	auto focus_title = [this](const QString &placeholder) {
+		m_title->setFocus(Qt::OtherFocusReason);
+		if (m_title->text() == placeholder)
+			m_title->selectAll();
+		else
+			m_title->end(false);
+	};
+	connect(m_new_note, &QPushButton::clicked, this, [this, focus_title]() {
+		if (new_note_typed())
+			focus_title(QStringLiteral("Untitled"));
+	});
 	connect(m_new_folder, &QPushButton::clicked, this, [this]() { ask_new_folder(); });
-	connect(m_new_person, &QPushButton::clicked, this, [this]() {
-		if (new_person(draft_title_or(QStringLiteral("Unnamed"))))
+	connect(m_new_person, &QPushButton::clicked, this, [this, focus_title]() {
+		if (new_person(draft_title_or(QStringLiteral("Unnamed")))) {
 			m_draft_title.clear();
+			focus_title(QStringLiteral("Unnamed"));
+		}
 	});
-	connect(m_new_event, &QPushButton::clicked, this, [this]() {
-		if (new_event(draft_title_or(QStringLiteral("Untitled event"))))
+	connect(m_new_event, &QPushButton::clicked, this, [this, focus_title]() {
+		if (new_event(draft_title_or(QStringLiteral("Untitled event")))) {
 			m_draft_title.clear();
+			focus_title(QStringLiteral("Untitled event"));
+		}
 	});
-	connect(m_new_task, &QPushButton::clicked, this, [this]() {
-		if (new_task(draft_title_or(QStringLiteral("Untitled task"))))
+	connect(m_new_task, &QPushButton::clicked, this, [this, focus_title]() {
+		if (new_task(draft_title_or(QStringLiteral("Untitled task")))) {
 			m_draft_title.clear();
+			focus_title(QStringLiteral("Untitled task"));
+		}
 	});
 	connect(m_trash_button, &QPushButton::clicked, this, [this]() { trash(); });
 	connect(m_new_list, &QPushButton::clicked, this,
-	        [this]() {
-		        if (new_list(draft_title_or(QStringLiteral("New list"))))
+	        [this, focus_title]() {
+		        if (new_list(draft_title_or(QStringLiteral("New list")))) {
 			        m_draft_title.clear();
+			        focus_title(QStringLiteral("New list"));
+		        }
 	        });
 	connect(m_add_item, &QPushButton::clicked, this, [this]() {
 		if (add_item(m_item_text->text()))
@@ -1932,6 +2005,7 @@ void fzn_notebook_view::set_status(const QString &text)
 {
 	m_status->setText(text);
 	m_status->setVisible(!text.isEmpty());
+	fzn_keep_answer::said(m_status);
 }
 
 /* THE NODE'S WORDS FOR A REFUSAL, or that it did not answer. */
@@ -2143,6 +2217,9 @@ void fzn_notebook_view::refresh_list()
 	size_t i;
 	bool readable = true;
 
+	/* THE ANSWER TO AN ACT -- Saved. -- kept over a host's poll (sec 1225). */
+	fzn_keep_answer answer(m_status);
+
 	m_updating = true;
 	m_list->clear();
 	/* THROUGH THE TYPED CLIENT, sec 1194: one request where the node reads
@@ -2236,8 +2313,11 @@ void fzn_notebook_view::refresh_list()
 		set_status(m_trash      ? QStringLiteral("The trash is empty.")
 		           : m_archived ? QStringLiteral("Nothing is archived here.")
 		                        : QStringLiteral("Nothing here yet."));
-	else
+	else {
 		set_status(QString());
+		answer.restore();
+		m_status->setVisible(!m_status->text().isEmpty());
+	}
 	m_location->setText(m_path_titles.isEmpty() ? QStringLiteral("/")
 	                                            : m_path_titles.join(QStringLiteral(" / ")));
 	m_up->setEnabled(!m_path.isEmpty());
@@ -3333,6 +3413,10 @@ bool fzn_notebook_view::save()
 		m_title_read = m_title->text();
 	refresh_list();
 	say(QStringLiteral("Saved."));
+	/* SAID WHERE THE PERSON LOOKS, not only logged (fuzzypickles' walk):
+	 * an answer, which a poll leaves standing. */
+	m_status->setText(QStringLiteral("Saved."));
+	m_status->setVisible(true);
 	return true;
 }
 

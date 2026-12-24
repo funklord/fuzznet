@@ -790,6 +790,121 @@ static void test_an_entry_is_edited_as_rows(void)
 	CHECK(w.body_text() == QStringLiteral("#40: kept"), "and an edit of it keeps its kind");
 }
 
+/* AN ENTRY'S FIELDS AS A NEWCOMER MEETS THEM (fuzzypickles' walk): a row
+ * added and still empty kept across a host's polls, once the entry holds
+ * fields and is saved; a date shown is a date held; a value the choosers of
+ * one kind wrote not carried as typed into another; Save said where the
+ * person looks, and kept there over a poll; a new note's title given the
+ * focus, not left on the button. */
+static void test_an_entrys_fields_as_a_newcomer_meets_them(void)
+{
+	QList<QWidget *> rows;
+	QComboBox *kind;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	/* AN ENTRY WITH A FIELD, SAVED, a row added to it and left empty. */
+	CHECK(w.new_person(QStringLiteral("Ada")), "fixture: an entry");
+	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+	rows = field_rows(w);
+	if (rows.size() == 1) {
+		QLineEdit *value = rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"));
+
+		kind = rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind"));
+		kind->setCurrentIndex(kind->findText(QStringLiteral("email")));
+		value->setText(QStringLiteral("ada@example.org"));
+		Q_EMIT value->textEdited(QStringLiteral("ada@example.org"));
+	}
+	CHECK(w.save(), "fixture: saved");
+	CHECK(w.status() == QStringLiteral("Saved."), "Save said nothing where the person looks");
+	w.refresh();
+	w.refresh();
+	CHECK(w.status() == QStringLiteral("Saved."), "a poll wrote over Saved.");
+	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 2 && rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"))->text().isEmpty(),
+	      "fixture: an empty row added");
+	if (rows.size() == 2) {
+		kind = rows[1]->findChild<QComboBox *>(QStringLiteral("field_kind"));
+		kind->setCurrentIndex(kind->findText(QStringLiteral("phone")));
+	}
+	w.refresh();
+	w.refresh();
+	rows = field_rows(w);
+	CHECK(rows.size() == 2
+	              && rows[1]->findChild<QComboBox *>(QStringLiteral("field_kind"))->currentText() == QStringLiteral("phone"),
+	      "a row added and still empty is gone after a poll, or its kind with it");
+	/* A BIRTHDAY CHOSEN for that row: the day shown is the day held. */
+	if (rows.size() == 2) {
+		kind = rows[1]->findChild<QComboBox *>(QStringLiteral("field_kind"));
+		kind->setCurrentIndex(kind->findText(QStringLiteral("birthday")));
+	}
+	CHECK(rows.size() == 2 && w.body_text().contains(QStringLiteral("\nbirthday: ")),
+	      "a birthday chosen shows a day it does not hold");
+
+	CHECK(w.new_event(QStringLiteral("Dentist")) && (rows = field_rows(w)).size() == 1, "fixture: an event, its start");
+	CHECK(w.save(), "fixture: saved");
+	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+	CHECK(field_rows(w).size() == 2, "fixture: a row added");
+	CHECK(w.body_text().count(QStringLiteral("start: ")) == 2,
+	      "a row added as a start shows a date the event does not hold");
+	rows = field_rows(w);
+	kind = rows.size() == 2 ? rows[1]->findChild<QComboBox *>(QStringLiteral("field_kind")) : nullptr;
+	if (kind)
+		kind->setCurrentIndex(kind->findText(QStringLiteral("end")));
+	{
+		QDateEdit *date = rows.size() == 2 ? rows[1]->findChild<QDateEdit *>(QStringLiteral("field_date")) : nullptr;
+
+		CHECK(kind && date && date->isVisibleTo(&w)
+		              && w.body_text().contains(QStringLiteral("\nend: %1").arg(date->date().toString(QStringLiteral("yyyyMMdd")))),
+		      "a new end shows a date it does not hold");
+	}
+	/* AN ALL-DAY START MADE AN ALARM: the day is no reminder. */
+	rows = field_rows(w);
+	kind = rows.size() == 2 ? rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind")) : nullptr;
+	if (kind)
+		kind->setCurrentIndex(kind->findText(QStringLiteral("alarm")));
+	{
+		QComboBox *remind = kind ? rows[0]->findChild<QComboBox *>(QStringLiteral("field_remind")) : nullptr;
+		QLineEdit *value = kind ? rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value")) : nullptr;
+
+		CHECK(remind && value && remind->currentText() == QStringLiteral("When?") && value->text().isEmpty()
+		              && !value->isVisibleTo(&w),
+		      "a day the date chooser wrote was carried into an alarm as Other, typed");
+	}
+	/* A VALUE TYPED is the person's, and moves with the row. */
+	rows = field_rows(w);
+	kind = rows.size() == 2 ? rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind")) : nullptr;
+	if (kind) {
+		QLineEdit *value = rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"));
+
+		kind->setCurrentIndex(kind->findText(QStringLiteral("location")));
+		value->setText(QStringLiteral("Room 4"));
+		Q_EMIT value->textEdited(QStringLiteral("Room 4"));
+		kind->setCurrentIndex(kind->findText(QStringLiteral("url")));
+		CHECK(value->text() == QStringLiteral("Room 4"), "a value typed was lost when its kind changed");
+	}
+	/* NEW NOTE: the title takes the focus, its placeholder chosen to type over. */
+	{
+		QPushButton *made = nullptr;
+
+		for (QPushButton *b : w.findChildren<QPushButton *>())
+			if (b->text() == QStringLiteral("New note"))
+				made = b;
+		w.show();
+		w.activateWindow();
+		if (made) {
+			made->setFocus();
+			made->click();
+		}
+		QLineEdit *title = w.findChild<QLineEdit *>(QStringLiteral("note_title"));
+		CHECK(made && title && w.focusWidget() == title && title->selectedText() == title->text(),
+		      "New note left the focus on the button");
+		w.hide();
+	}
+}
+
 /* A TIME CHOSEN, sec 1671: an event's start row offers a date, a time and
  * All day in place of its value, and writes the value as iCalendar does;
  * a `Z` is kept; a list, a rule and a value that is no time stay typed. */
@@ -2955,6 +3070,7 @@ int main(int argc, char **argv)
 	test_an_address_is_filled_in();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
+	test_an_entrys_fields_as_a_newcomer_meets_them();
 	test_a_persons_photo_is_shown();
 	test_a_mail_is_shown_read();
 	test_a_mails_attachment_is_saved();
