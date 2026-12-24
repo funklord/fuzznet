@@ -78697,6 +78697,17 @@ items 1 and 2) found two faults in ours:
 Test: `conversation_view_test` (scrolled up and kept, at the end and
 kept, marks withheld and then allowed). Sabotage: two, each probed.
 
+**Read only with the end in sight** (fuzzypickles' group week, item 5):
+the predicate alone still let a refill mark lines that came while the
+reader was scrolled up, the window in front, so they were read on every
+device and seen by nobody. Now a refill marks only while the view
+follows the end; scrolled up, it keeps the reader's place, says "N new
+line(s) below" on a button under the lines that takes them there, and
+owes the mark. Back at the end -- by the button, by scrolling, by a line
+shown -- a refresh marks what came, where the host allows. Test:
+`conversation_view_test` (a line from bob below a reader scrolled up:
+unmarked, said once, marked on reaching the end). Sabotage: three.
+
 ## 1519. A line is sealed and opened only under its epoch's committed secret
 
 fuzzypickles caught the cluster again at dc2c3ea0 (inbox 20261127T1213Z)

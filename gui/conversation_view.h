@@ -298,6 +298,9 @@ public:
 	 * a file got or saved, a sticker's pack kept. */
 	QString offered() const;
 	bool take_offer();
+	/* LINES THAT CAME BELOW A READER SCROLLED UP, sec 1518: what the button
+	 * under the lines says of them, empty when it is not shown. */
+	QString below() const;
 
 protected:
 	/* UNDER 400 PIXELS, bubbles; wider, the log (sec 1241). */
@@ -433,6 +436,13 @@ private:
 	/* FOLLOWING THE END until the reader scrolls away from it; the moves a
 	 * refill makes itself are not the reader's. */
 	bool m_follow = true, m_filling = false;
+	/* LINES THAT CAME BELOW A READER SCROLLED UP, sec 1518: how many, said
+	 * on m_below, and whether a read mark waits for the reader to get back
+	 * to the end. */
+	int m_unseen = 0;
+	bool m_mark_owed = false;
+	QPushButton *m_below = nullptr;
+	void back_at_end();
 	bool fill_lines();
 	QTimer *m_play = nullptr;
 	QListWidgetItem *m_playing = nullptr;

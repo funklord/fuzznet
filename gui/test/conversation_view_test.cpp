@@ -783,6 +783,29 @@ int main(int argc, char **argv)
 			v.set_title_shown(true);
 			CHECK(title && !title->isHidden(), "the title was not shown again");
 		}
+		/* LINES THAT COME WHILE ONE READS FURTHER BACK (fuzzypickles' group
+		 * week, item 5): the reader is kept where they are, told that a line
+		 * came, and it is not marked read on every device until they are
+		 * back at the end -- then it is, with nothing else done. */
+		if (bar)
+			bar->setValue(0);
+		app.processEvents();
+		last_set[0] = '\0';
+		bob_more = 1;
+		CHECK(v.refresh() && v.lines().filter("bob: are you there").size() == 1 && !last_set[0],
+		      "a line that came below a reader scrolled up was marked read");
+		CHECK(bar && bar->value() == 0 && v.below() == "1 new line(s) below",
+		      "a line that came below a reader scrolled up was not said, or the reader was moved");
+		CHECK(v.refresh() && !last_set[0] && v.below() == "1 new line(s) below",
+		      "a refresh with nothing new marked the line, or counted it again");
+		if (bar)
+			bar->setValue(bar->maximum());
+		app.processEvents();
+		app.processEvents();
+		CHECK(!strcmp(last_set, "set message bob read " ID5) && v.below().isEmpty(),
+		      "back at the end, the line that came was not marked read, or still said to be below");
+		bob_more = 0;
+		(void)v.refresh();
 		/* AND BY ITSELF, a fresh view shown, nothing set: nobody calls
 		 * anything, and its own two seconds find the line. */
 		{

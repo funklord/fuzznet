@@ -3273,15 +3273,15 @@ SABOTAGES = [
 	(
 		"conversation-view-marks-unasked",
 		"gui/conversation_view.cpp",
-		"\tconst bool mark = !m_may_mark || m_may_mark();\n",
-		"\tconst bool mark = true;\n",
+		"\tconst bool allowed = !m_may_mark || m_may_mark();\n",
+		"\tconst bool allowed = true;\n",
 		"lines are marked read only when the host allows -- sec 1518",
 	),
 	(
 		"conversation-view-place-pulled-down",
 		"gui/conversation_view.cpp",
-		"\t\t\t\tm_follow = v >= bar->maximum();\n",
-		"\t\t\t\tm_follow = true;\n",
+		"\t\t\tm_follow = v >= bar->maximum();\n",
+		"\t\t\tm_follow = true;\n",
 		"a reader scrolled up stays where they are across a refresh -- sec 1518",
 	),
 	(
@@ -28448,6 +28448,27 @@ SABOTAGES = [
 		"\t\tclear();\n\t\trun();\n",
 		"\t\trun();\n",
 		"an action that says what it came to elsewhere leaves its question standing above the answer -- fuzzypickles' group week, item 6",
+	),
+	(
+		"conversation-view-marks-scrolled-up",
+		"gui/conversation_view.cpp",
+		"\tconst bool mark = allowed && m_follow;\n",
+		"\tconst bool mark = allowed;\n",
+		"a line that came below a reader scrolled up is marked read on every device, unseen -- sec 1518",
+	),
+	(
+		"conversation-view-lines-below-unsaid",
+		"gui/conversation_view.cpp",
+		"\t\t\t\tm_unseen++;\n",
+		"\t\t\t\t;\n",
+		"a reader scrolled up is not told that lines came below -- sec 1518",
+	),
+	(
+		"conversation-view-back-at-end-unmarked",
+		"gui/conversation_view.cpp",
+		"\tif (!m_mark_owed)\n\t\treturn;\n",
+		"\treturn;\n",
+		"a reader back at the end never has the lines that came marked read -- sec 1518",
 	),
 	(
 		"notice-no-touch",

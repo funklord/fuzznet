@@ -619,8 +619,12 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	{
 		QScrollBar *bar = m_lines->verticalScrollBar();
 		connect(bar, &QScrollBar::valueChanged, [this, bar](int v) {
-			if (!m_filling)
-				m_follow = v >= bar->maximum();
+			if (m_filling)
+				return;
+			const bool was = m_follow;
+			m_follow = v >= bar->maximum();
+			if (m_follow && !was)
+				back_at_end();
 		});
 		/* A WINDOW GROWN, or lines laid out late, keeps a reader at the end
 		 * there. */
@@ -668,6 +672,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * offer, from a menu -- the notice holds one action, a reply. */
 	m_react = new QPushButton(tr("React"), this);
 	m_react->setAccessibleName(tr("React to the chosen line"));
+	/* LINES THAT CAME BELOW, sec 1518: a reader scrolled up is kept where
+	 * they are, and told that more came, with the way down to them. */
+	m_below = new QPushButton(this);
+	m_below->setAccessibleName(tr("Go to the newest lines"));
+	m_below->hide();
 	/* OPENED THROUGH THE HOST'S HOOK (sec 1515): a button's own menu pops
 	 * itself, past fzn_menu_exec, the abort under TalkBack that
 	 * menu_exec.h exists for (fuzzypickles, inbox 20261127T0950Z). */
@@ -762,6 +771,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_typing = fzn_plain_label(this);
 	m_typing->hide();
 	col->addWidget(m_typing);
+	col->addWidget(m_below);
 	col->addWidget(m_notice);
 	col->addWidget(m_picker);
 	col->addWidget(m_suggest);
@@ -840,6 +850,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_large->installEventFilter(this);
 	connect(m_large, &QPushButton::clicked, [this]() { close_picture(); });
 	connect(m_older, &QPushButton::clicked, [this]() { show_older(); });
+	connect(m_below, &QPushButton::clicked, [this]() { m_lines->scrollToBottom(); });
 	/* A LINE'S MENU, sec 1530: a right-click, or a long press where the
 	 * platform makes one a context-menu request, as the conversations
 	 * list does; through the host's hook, never a second window. */
@@ -1399,9 +1410,24 @@ bool fzn_conversation_view::refresh_lines()
 	const bool same = m_place_for == m_contact && m_lines->count() > 0;
 	for (int i = 0; same && i < m_lines->count(); i++)
 		shown.insert(m_lines->item(i)->data(ROLE_ID).toByteArray());
-	if (m_place_for != m_contact || m_lines->count() == 0)
+	if (m_place_for != m_contact || m_lines->count() == 0) {
 		m_follow = true;
+		m_unseen = 0;
+		m_mark_owed = false;
+	}
 	const bool at_end = m_follow;
+	/* WHAT WAS HERE, so the lines that came are known: their ids, and
+	 * when the newest of them was written -- an older page shown is not
+	 * lines that came. */
+	QSet<QByteArray> had;
+	qulonglong newest_at = 0;
+	for (int i = 0; !at_end && i < m_lines->count(); i++) {
+		const QListWidgetItem *it = m_lines->item(i);
+		if (it->data(ROLE_CALL).toBool())
+			continue;
+		had.insert(it->data(ROLE_ID).toByteArray());
+		newest_at = qMax(newest_at, it->data(ROLE_AT).toULongLong());
+	}
 	if (!at_end) {
 		if (QListWidgetItem *top = m_lines->itemAt(4, 4)) {
 			top_id = top->data(ROLE_ID).toByteArray();
@@ -1425,7 +1451,14 @@ bool fzn_conversation_view::refresh_lines()
 	}
 	if (at_end) {
 		m_lines->scrollToBottom();
+		m_unseen = 0;
 	} else {
+		for (int i = 0; r && i < m_lines->count(); i++) {
+			const QListWidgetItem *it = m_lines->item(i);
+			if (it->data(ROLE_IN).toBool() && !it->data(ROLE_CALL).toBool()
+			    && it->data(ROLE_AT).toULongLong() >= newest_at && !had.contains(it->data(ROLE_ID).toByteArray()))
+				m_unseen++;
+		}
 		int at = -1;
 		for (int i = 0; i < m_lines->count() && at < 0; i++) {
 			QListWidgetItem *it = m_lines->item(i);
@@ -1440,13 +1473,40 @@ bool fzn_conversation_view::refresh_lines()
 			bar->setValue(was);
 	}
 	m_filling = false;
+	m_below->setText(tr("%n new line(s) below", nullptr, m_unseen));
+	m_below->setVisible(m_unseen > 0);
 	return r;
 }
 
+/* BACK AT THE END, sec 1518: the lines that came while the reader was
+ * further back are in sight now, and read as they are -- a refresh marks
+ * them, where the host allows. */
+void fzn_conversation_view::back_at_end()
+{
+	m_unseen = 0;
+	m_below->hide();
+	if (!m_mark_owed)
+		return;
+	m_mark_owed = false;
+	QTimer::singleShot(0, this, [this]() {
+		if (m_follow)
+			(void)refresh();
+	});
+}
+
+QString fzn_conversation_view::below() const { return m_below->isHidden() ? QString() : m_below->text(); }
+
 bool fzn_conversation_view::fill_lines()
 {
-	const bool mark = !m_may_mark || m_may_mark();
+	/* READ ONLY WITH THE END IN SIGHT, sec 1518: lines that come while the
+	 * reader is further back are marked when they get back there, not by
+	 * the refill that brought them -- every device took them as read, and
+	 * nobody had seen them (fuzzypickles' group week, item 5). */
+	const bool allowed = !m_may_mark || m_may_mark();
+	const bool mark = allowed && m_follow;
 
+	if (allowed && !m_follow)
+		m_mark_owed = true;
 	if (m_contact.isEmpty())
 		return false;
 	if (m_contact.startsWith(QLatin1Char('@'))) {
@@ -3483,7 +3543,8 @@ void fzn_conversation_view::apply_touch()
 	/* AND OF A FINGER, sec 1876: a narrow window under a mouse is a layout. */
 	const bool finger = m_touch_pin < 0 ? m_bubbles->narrow && fzn_finger() : m_touch_pin == 1;
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
-	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text })
+	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text,
+	                    (QWidget *)m_below })
 		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
 	 * the phone's keyboard after every message. Tab still reaches it. */
