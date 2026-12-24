@@ -88323,6 +88323,19 @@ another conversation was opened, one Return from going to the wrong person.
 
 The conversations list says where one waits (sec 1766).
 
+**A draft the node did not say is not written over** (fuzzypickles' newcomer
+walk, 2026-12-24). Where the read went unanswered -- a node busy for minutes
+with a backup -- the field was shown empty, and the next key wrote that over a
+line begun on another device or before the window. The place is remembered as
+unread now and read again before the first write there; what was typed since
+goes after what the node had, a space or a line between, and into the field
+too. A refusal is not silence: a node that keeps none is not asked again.
+What the node did not take is tried again every 15 s while anything is held,
+and every place's at a leaving, not only the field's. Each try blocks the
+window as long as the node takes to fail, as every write here did already.
+`conversation_view_test`: a read unanswered, the merge in node and field, a
+place given at the window's closing, the clock. Sabotage: four entries.
+
 **What is left:** drafts do not follow a person to another device; they could, as
 settings do, and nobody has asked.
 

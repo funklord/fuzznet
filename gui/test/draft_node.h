@@ -16,6 +16,25 @@ extern "C" {
 
 static QMap<QByteArray, QByteArray> draft_rows;
 static int draft_refused, draft_sets;
+/* A NODE THAT DOES NOT ANSWER, for a while: the next `draft_silent_gets`
+ * reads, or every draft line while `draft_silent` stands. */
+static int draft_silent_gets, draft_silent;
+
+/* Whether `line` goes unanswered: a host's node answers it with nothing. */
+static inline bool draft_unanswered(const char *line)
+{
+	const QList<QByteArray> w = QByteArray(line).split(' ');
+
+	if (w.size() < 3 || w[1] != "draft")
+		return false;
+	if (draft_silent)
+		return true;
+	if (w[0] == "get" && draft_silent_gets > 0) {
+		draft_silent_gets--;
+		return true;
+	}
+	return false;
+}
 
 static size_t draft_answer(const char *line, char *reply, size_t cap)
 {

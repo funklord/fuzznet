@@ -1136,7 +1136,16 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			return m_draft_title.isEmpty() && m_draft_body.isEmpty()
 			               ? QString()
 			               : m_draft_title + QLatin1Char('\n') + m_draft_body;
-		}, this);
+		}, this, [this](const QString &both) {
+			const int line = both.indexOf(QLatin1Char('\n'));
+
+			m_draft_title = line < 0 ? both : both.left(line);
+			m_draft_body = line < 0 ? QString() : both.mid(line + 1);
+			if (m_drafting) {
+				m_title->setText(m_draft_title);
+				m_body->setPlainText(m_draft_body);
+			}
+		});
 		{
 			const QString was = m_drafts->open(QStringLiteral("note"));
 			const int line = was.indexOf(QLatin1Char('\n'));

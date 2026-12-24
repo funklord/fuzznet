@@ -760,7 +760,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		m_drafts->edited();
 		typing_edited();
 	});
-	m_drafts = new fzn_draft_keeper(&m_rpc->c, [this]() { return m_text->text(); }, this);
+	m_drafts = new fzn_draft_keeper(
+	        &m_rpc->c, [this]() { return m_text->text(); }, this, [this](const QString &both) { m_text->setText(both); });
 	connect(m_suggest, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) { (void)send_suggested(m_suggest->row(item)); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */

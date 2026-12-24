@@ -19,6 +19,8 @@
 #include "../open_way.h"
 #include "../compact.h"
 #include "draft_node.h"
+#include "../draft_keeper.h"
+#include "../rpc_ask.h"
 #include "shot.h"
 #include "../sticker_picker_view.h"
 #include "../staged_file.h"
@@ -358,6 +360,8 @@ static bool pictures_until(const std::function<bool()> &so)
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	if (draft_unanswered(line))
+		return 0;
 	if (const size_t n = draft_answer(line, reply, cap))
 		return n;
 	/* ROT SAID THIRTY LINES, more than a phone's screen holds (fuzzypickles'
@@ -2025,6 +2029,78 @@ int main(int argc, char **argv)
 			CHECK(d.text() == QStringLiteral("older node"), "or loses the first");
 		}
 		draft_refused = 0;
+		draft_rows.clear();
+	}
+
+	/* A DRAFT NOT READ IS NOT WRITTEN OVER (fuzzypickles' newcomer walk):
+	 * a line begun on another device while the node said nothing is read
+	 * again before the first write there, and what was typed since put
+	 * after it; what the node did not take, given it on a clock and at the
+	 * leaving. */
+	{
+		draft_rows.clear();
+		draft_rows["chat/eve"] = "begun elsewhere";
+		draft_rows["chat/fay"] = "from the phone";
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			draft_silent_gets = 1;
+			(void)d.open(QStringLiteral("eve"));
+			CHECK(d.text().isEmpty() && !draft_silent_gets, "fixture: the first read goes unanswered");
+			d.set_text(QStringLiteral("and more"));
+			(void)d.open(QStringLiteral("dan"));
+			CHECK(draft_rows.value("chat/eve") == "begun elsewhere and more",
+			      "a draft the node did not say was written over by what was typed after");
+			(void)d.open(QStringLiteral("eve"));
+			CHECK(d.text() == QStringLiteral("begun elsewhere and more"), "or is not there to go on with");
+
+			/* STILL OPEN: the field is given what the node had. */
+			draft_silent_gets = 1;
+			(void)d.open(QStringLiteral("fay"));
+			d.set_text(QStringLiteral("hi"));
+			for (int i = 0; i < 40 && draft_rows.value("chat/fay") != "from the phone hi"; i++) {
+				QThread::msleep(50);
+				QCoreApplication::processEvents();
+			}
+			CHECK(draft_rows.value("chat/fay") == "from the phone hi"
+			              && d.text() == QStringLiteral("from the phone hi"),
+			      "a draft read late was not put before what was typed, in the node and the field");
+
+			/* GIVEN AT THE LEAVING: one place held while the node is silent. */
+			draft_silent = 1;
+			(void)d.open(QStringLiteral("hal"));
+			d.set_text(QStringLiteral("held for hal"));
+			(void)d.open(QStringLiteral("ivy"));
+			draft_silent = 0;
+		}
+		CHECK(draft_rows.value("chat/hal") == "held for hal", "what the node did not take went with the window");
+		/* ON A CLOCK, with nobody typing or leaving. */
+		{
+			fzn_gui_rpc r;
+			QString field;
+
+			fzn_gui_rpc_init(&r, node, nullptr);
+			fzn_draft_keeper k(&r.c, [&field]() { return field; }, nullptr, [&field](const QString &s) { field = s; });
+
+			k.set_again_ms(100);
+			draft_silent = 1;
+			field = k.open(QStringLiteral("chat/jo"));
+			field = QStringLiteral("typed away");
+			k.keep();
+			CHECK(k.holding() && !draft_rows.contains("chat/jo"), "fixture: a silent node keeps nothing");
+			draft_silent = 0;
+			for (int i = 0; i < 40 && k.holding(); i++) {
+				QThread::msleep(50);
+				QCoreApplication::processEvents();
+			}
+			CHECK(!k.holding() && draft_rows.value("chat/jo") == "typed away",
+			      "what was held was not tried again until somebody typed or left");
+			CHECK(fzn_draft_keeper::after("a", "", "b") == "a b" && fzn_draft_keeper::after("t\nbody", "", "x") == "t\nbody\nx"
+			              && fzn_draft_keeper::after("a ", "", "b") == "a b" && fzn_draft_keeper::after("a", "a", "ab") == "ab"
+			              && fzn_draft_keeper::after("a", "s", "sb") == "a b" && fzn_draft_keeper::after("a", "s", "s") == "a",
+			      "what was typed after a draft not read was put after it wrongly");
+			k.open(QString());
+		}
 		draft_rows.clear();
 	}
 
