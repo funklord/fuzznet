@@ -1653,6 +1653,20 @@ SABOTAGES = [
 		"the card buttons wrap rather than push the page wider -- fuzzypickles' Android walk, item 10",
 	),
 	(
+		"contacts-view-asked-unsaid",
+		"gui/contacts_view.cpp",
+		"\t\t\tif (said.isEmpty() && asked.contains(root))\n",
+		"\t\t\tif (0)\n",
+		"a contact asked and not yet answering says so in State -- fuzzypickles' Android walk, item 5",
+	),
+	(
+		"conversations-view-asked-unsaid",
+		"gui/conversations_view.cpp",
+		"\t\tif (e->kind == FZN_RPC_NEWEST_NONE && !is_group && waiting.contains(key))\n",
+		"\t\tif (0)\n",
+		"a conversation with a contact asked and not yet answering says they are waited for -- fuzzypickles' Android walk, item 5",
+	),
+	(
 		"hosts-view-spare-box-cut",
 		"gui/hosts_view.cpp",
 		"\t\tm_spare_text->setFixedHeight(lines",

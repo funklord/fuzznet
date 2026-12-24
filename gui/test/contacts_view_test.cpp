@@ -164,6 +164,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(last, sizeof last, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok %s\n", ZED);
 	}
+	/* ALICE WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk,
+	 * item 5). */
+	if (!strcmp(line, "list asked 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
 	if (!strcmp(line, "list request 0"))
 		return nobody_asks ? (size_t)snprintf(reply, cap, "ok 0\n")
 		                   : (size_t)snprintf(reply, cap, "ok 1 %s,%s,1700000000,10.0.0.9:48080\n", EVE,
@@ -182,7 +186,7 @@ int main(int argc, char **argv)
 	QApplication app(argc, argv);
 	fzn_contacts_view v(node, nullptr);
 
-	CHECK(v.refresh() && v.contacts() == QStringList({ "bob b0b0000000000000", "alice da40000000000000",
+	CHECK(v.refresh() && v.contacts() == QStringList({ "bob b0b0000000000000", "alice da40000000000000 (Asked; waiting for them to answer)",
 	                                                   "carol ca10000000000000 (Removed on another of your hosts)",
 	                                                   "dee dee0000000000000 (Removed for good)" })
 	              && v.requests() == QStringList({ "eve e7e0000000000000" }),
@@ -441,7 +445,7 @@ int main(int argc, char **argv)
 		CHECK(bob && bob->text() == "near, 2 h ago"
 		              && bob->foreground().color() != v.palette().color(QPalette::Text)
 		              && fzn_contrast(bob->foreground().color(), v.palette().color(QPalette::Base)) >= FZN_CONTRAST_LEAST
-		              && table->item(1, 2)->text().isEmpty(),
+		              && table->item(1, 2)->text() == "Asked; waiting for them to answer",
 		      "a contact's badge was not said on its row, dimmed when stale");
 		v.set_badge(nullptr);
 		v.refresh();

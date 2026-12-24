@@ -926,6 +926,18 @@ bool fzn_conversations_view::refresh()
 	/* WHO IS TYPING TO THIS USER NOW, sec 1785: one ask, as many as there are;
 	 * a node from before it says nothing, and nobody is. A host that refreshes
 	 * on `event typing` shows it at once. */
+	/* WHOM THIS USER ASKED AND WHO HAS NOT ANSWERED (fuzzypickles' Android
+	 * walk, item 5): such a conversation read "nothing said yet", as one
+	 * with a contact who had approved. A node of before it says nothing. */
+	QSet<QByteArray> waiting;
+	{
+		fzn_rpc_contact_asked_list_resp_t asked;
+		memset(&asked, 0, sizeof asked);
+		if (fzn_rpc_contact_asked_list(&m_rpc->c, &asked) == FZN_RPC_OK)
+			for (size_t k = 0; k < asked.count; k++)
+				waiting.insert(QByteArray((const char *)asked.entries[k].root_pubkey, 32));
+		fzn_rpc_contact_asked_list_release(&asked);
+	}
 	QSet<QByteArray> typing;
 	{
 		QVector<std::array<uint8_t, 32>> keys(8);
@@ -970,6 +982,8 @@ bool fzn_conversations_view::refresh()
 		r.name = name;
 		const QString shown_name = said(name.toUtf8().constData(), (size_t)name.toUtf8().size());
 		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e));
+		if (e->kind == FZN_RPC_NEWEST_NONE && !is_group && waiting.contains(key))
+			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("waiting for them to answer"));
 		r.name_len = shown_name.size();
 		r.muted = mutes.contains(key.left(24));
 		r.when = e->stime_ms ? when_words(now, e->stime_ms) : QString();

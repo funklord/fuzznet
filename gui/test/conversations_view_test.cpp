@@ -91,9 +91,15 @@ static size_t big_page(const char *line, char *reply, size_t cap)
  * is, and whether bob and the family are muted. */
 static int drafts_wait, bob_muted, many_muted, bob_typing, family_typing;
 
+/* DAN WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk, item 5). */
+static int dan_asked;
+
 static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 {
 	static const char MUTE_BOB[] = "setting host message/mute/" BOB_24;
+
+	if (dan_asked && !strcmp(line, "list asked 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
 
 	if (!strcmp(line, "list draft 0"))
 		return (size_t)snprintf(reply, cap, drafts_wait ? "ok 3 0 chat/bob,7,12 chat/dan,8,4000 note/x,9,3\n"
@@ -300,6 +306,11 @@ int main(int argc, char **argv)
 	                                          "  dan -- nothing said yet", "Groups",
 	                                          "  family -- carol: a file: photo.jpg -- 23:48" }),
 	      "the conversations were not shown under their headings, newest first, with their lines");
+	dan_asked = 1;
+	CHECK(v.refresh() && v.shown().value(2) == "  dan -- waiting for them to answer",
+	      "a contact asked and not yet answering read as one who had said nothing");
+	dan_asked = 0;
+	(void)v.refresh();
 	called = 1;
 	CHECK(v.refresh() && v.shown().value(2) == "  dan -- Missed call -- 23:30",
 	      "a missed call, a conversation's newest, was not shown as one, by when it rang");

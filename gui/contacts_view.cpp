@@ -812,6 +812,20 @@ bool fzn_contacts_view::refresh()
 	/* AND WHO IS CHECKED; a node of before that is asked in vain and nobody is. */
 	m_keys->checked.clear();
 	(void)fzn_rpc_contacts_checked(&m_rpc->c, checked_kept, &m_keys->checked);
+	/* WHOM THIS USER ASKED AND WHO HAS NOT ANSWERED (fuzzypickles' Android
+	 * walk, item 5): an empty State read as one who had approved, and the
+	 * person waiting could not tell they wait. A node of before it says
+	 * nothing, and nobody waits. */
+	QHash<QByteArray, quint64> asked;
+	{
+		fzn_rpc_contact_asked_list_resp_t waiting;
+		memset(&waiting, 0, sizeof waiting);
+		if (fzn_rpc_contact_asked_list(&m_rpc->c, &waiting) == FZN_RPC_OK)
+			for (size_t i = 0; i < waiting.count; i++)
+				asked.insert(QByteArray((const char *)waiting.entries[i].root_pubkey, 32), waiting.entries[i].expires_at);
+		fzn_rpc_contact_asked_list_release(&waiting);
+	}
+	const quint64 now_s = (quint64)QDateTime::currentSecsSinceEpoch();
 	m_contacts->setRowCount((int)list.count);
 	m_keys->contact.clear();
 	m_keys->state.clear();
@@ -828,6 +842,10 @@ bool fzn_contacts_view::refresh()
 			bool stale = false;
 			const QString badge = m_badge && p->state == FZN_RPC_CONTACT_ACTIVE ? m_badge(name, &stale) : QString();
 			QString said = state_words(p->state);
+			const QByteArray root((const char *)p->root_pubkey, 32);
+			if (said.isEmpty() && asked.contains(root))
+				said = asked.value(root) && asked.value(root) < now_s ? tr("Asked; no answer came")
+				                                                     : tr("Asked; waiting for them to answer");
 			if (!badge.isEmpty())
 				said += (said.isEmpty() ? QString() : QStringLiteral(" -- ")) + badge;
 			auto *cell = new QTableWidgetItem(said);
