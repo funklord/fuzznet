@@ -32,6 +32,23 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
     n  a node whose program was replaced under it, as an upgrade leaves one
        until it starts again: a refusal says the node is from before the
        upgrade, and the same refusal from one not replaced does not (sec 1969)
+    o  a mistake answered with what was wrong and that command's lines, status
+       2: a command nobody has with a near guess, an option it does not take
+       with the nearest it does, one with no value, a stray word; `help`,
+       `help VERB` and `VERB --help` on stdout with status 0, the last two
+       that command's lines alone (sec 1982)
+    p  refusals that say the true reason: no such group, a group's line with
+       message-send, an empty and a too long line, no such contact for inbox,
+       call-history by a contact's key, a missing file and a directory sent,
+       a file saved over one there, alarm-seen by the whole key, a level that
+       is none, a settings prefix that matches nothing, a login removed that
+       is none (sec 1982)
+    q  done and not what was asked, now refused: a contact renamed by a key no
+       contact has, a password made for no login, a rule for a contact's bare
+       name (sec 1982)
+    r  the next step named: no address, with the config-set line that sets
+       it; a setting by its slashes and an address as HOST:PORT taken; unsend
+       off, with how it is turned on (sec 1982)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -66,6 +83,101 @@ def cli(prog, args, env=None, code=0, given=None):
 	return r
 
 
+def said(r, *words):
+	"""Whether every one of WORDS is in what R wrote, out and err."""
+	return all(w in r.stdout + r.stderr for w in words)
+
+
+def mistakes_phases(prog, at, sock, scratch):
+	"""Phases o to r, sec 1982: a mistake said as itself, the true reason,
+	nothing done that was not asked, and the next step named."""
+	# o: A MISTAKE IS ANSWERED WITH WHAT WAS WRONG.
+	r = cli(prog, ["help"])
+	if "commands:" not in r.stdout or r.stderr:
+		raise failed("o: help said %r" % (r.stdout[:200] + r.stderr[:200]))
+	for args in (["help", "message-send"], ["message-send", "--help"] + at):
+		r = cli(prog, args)
+		if not r.stdout.startswith("  message-send ") or "  status" in r.stdout or r.stderr:
+			raise failed("o: %s said %r" % (" ".join(args), r.stdout[:300]))
+	r = cli(prog, ["peer-requests"] + at, code=2)
+	if not said(r, "no command peer-requests", "did you mean", "peer-request-list") or len(r.stderr) > 400:
+		raise failed("o: a command misspelt said %r" % r.stderr[:500])
+	r = cli(prog, ["message-send", "--too", "x", "--text", "hi"] + at, code=2)
+	if not said(r, "message-send does not take --too", "--to?", "  message-send --to") or "  status" in r.stderr:
+		raise failed("o: an option misspelt said %r" % r.stderr[:500])
+	r = cli(prog, ["message-send", "--text", "hi"] + at + ["--to"], code=2)
+	if not said(r, "--to needs a value"):
+		raise failed("o: an option with no value said %r" % r.stderr[:300])
+	r = cli(prog, ["status", "extra"] + at, code=2)
+	if not said(r, "takes no word \"extra\""):
+		raise failed("o: a stray word said %r" % r.stderr[:300])
+	cli(prog, ["help", "peer-requests"], code=2)
+	print("livecheck: o: mistakes said as themselves with their command's lines, help by command")
+
+	# p: THE TRUE REASON.
+	bo = "7c" * 32
+	if not ask(sock, "add contact bo " + bo).startswith("ok"):
+		raise failed("p: fixture: no contact")
+	cli(prog, ["group-create", "--group", "pals"] + at)
+	checks = [
+		(["group-add-member", "--group", "nosuch", "--peer", "bo"], 1, "no such group"),
+		(["message-send", "--to-group", "pals", "--text", "hi"], 2, "group-send"),
+		(["message-send", "--to", "bo", "--text", ""], 1, "empty"),
+		(["message-send", "--to", "bo", "--text", "a" * 70000], 1, "at most"),
+		(["inbox", "--peer", "nosuch"], 1, "no such contact"),
+		(["file-send", "--to", "bo", "--file", os.path.join(scratch, "none")], 1, "No such file"),
+		(["file-send", "--to", "bo", "--file", scratch], 1, "a directory"),
+		(["file-save", "--ref", "x", "--out", scratch], 1, "there already"),
+		(["alarm-raise", "--subject", "s", "--kind", "bad", "--text", "t"], 2, "--kind is critical"),
+		(["config-schema", "--key", "net.zz"], 1, "no setting's key begins with net.zz"),
+		(["login-remove", "--name", "nobody"], 1, "no login"),
+	]
+	for args, code, want in checks:
+		r = cli(prog, args + at, code=code)
+		if want not in r.stderr:
+			raise failed("p: %s said %r, not %r" % (" ".join(args)[:80], r.stderr[:300], want))
+	if "no calls with" not in cli(prog, ["call-history", "--peer", bo] + at).stdout:
+		raise failed("p: call-history by a contact's key was not answered")
+	me = [ln.split()[2] for ln in cli(prog, ["status"] + at).stdout.splitlines() if ln.startswith("host pubkey:")]
+	cli(prog, ["alarm-raise", "--subject", "probe", "--kind", "note", "--text", "t"] + at)
+	cli(prog, ["alarm-seen", "--subject", "probe", "--host", me[0]] + at)
+	if "(seen)" not in cli(prog, ["alarm-list"] + at).stdout:
+		raise failed("p: an alarm seen by the whole key is not seen")
+	cli(prog, ["alarm-clear", "--subject", "probe"] + at)
+	print("livecheck: p: refusals say the true reason, a contact and a machine by the key")
+
+	# q: NOTHING DONE THAT WAS NOT ASKED.
+	nobody = "3d" * 32
+	r = cli(prog, ["peer-rename", "--host", nobody, "--name", "cy"] + at, code=1)
+	if "no contact has the key" not in r.stderr or "cy " in cli(prog, ["peer-list"] + at).stdout:
+		raise failed("q: a key no contact has was renamed: %r" % r.stderr[:300])
+	r = cli(prog, ["login-password", "--name", "nobody", "--value", "new"] + at, code=1)
+	if r.stdout or "no login" not in r.stderr:
+		raise failed("q: a password was made for no login: %r" % (r.stdout + r.stderr))
+	r = cli(prog, ["rule-add", "--name", "bo", "--value", "look"] + at, code=2)
+	if not said(r, "fuzznet:" + bo, "login:bo") or "rule\t" in r.stdout:
+		raise failed("q: a rule for a contact's bare name said %r" % (r.stdout + r.stderr))
+	print("livecheck: q: a rename, a password and a rule nobody asked for refused")
+
+	# r: THE NEXT STEP NAMED.
+	cli(prog, ["config-clear", "--key", "net.address"] + at)
+	r = cli(prog, ["contact-card-show"] + at, code=1)
+	if "config-set --key net.address --value HOST:PORT" not in r.stderr:
+		raise failed("r: no address said %r" % r.stderr[:300])
+	cli(prog, ["config-set", "--key", "net/address", "--value", "127.0.0.1:7999"] + at)
+	if not cli(prog, ["config-get", "--key", "net.address"] + at).stdout.startswith("127.0.0.1 7999 "):
+		raise failed("r: net/address HOST:PORT was not set as net.address HOST PORT")
+	cli(prog, ["config-clear", "--key", "net/address"] + at)
+	if "host.name" not in cli(prog, ["help", "config-set"]).stdout:
+		raise failed("r: config-set's lines say nothing of how a machine is named")
+	cli(prog, ["config-set", "--key", "message.unsend", "--value", "off"] + at)
+	r = cli(prog, ["message-unsend", "--to", "bo", "--id", "0" * 32] + at, code=1)
+	cli(prog, ["config-set", "--key", "message.unsend", "--value", "on"] + at)
+	if "config-set --key message.unsend --value on" not in r.stderr:
+		raise failed("r: unsend off said %r" % r.stderr[:300])
+	print("livecheck: r: an address, a setting and unsend each said with the step that changes them")
+
+
 def main(argv):
 	if len(argv) != 3:
 		print("usage: live_node_cli.py PATH_TO_FUZZNETD PATH_TO_FUZZNET_CLI", file=sys.stderr)
@@ -92,8 +204,8 @@ def main(argv):
 			if "commands:" not in r.stdout or "  status\n" not in r.stdout or r.stderr \
 			   or "FUZZNET_NODE_SOCKET" not in r.stdout:
 				raise failed("a: --help said %r" % r.stdout[:200])
-			r = cli(prog, [], code=1)
-			if "usage:" not in r.stderr:
+			r = cli(prog, [], code=2)
+			if "usage:" not in r.stderr or " help" not in r.stderr or len(r.stderr.splitlines()) > 3:
 				raise failed("a: no command said %r" % r.stderr[:200])
 			print("livecheck: a: --version, --help on stdout, and no command a usage")
 
@@ -238,6 +350,8 @@ def main(argv):
 				raise failed("m: the line sent by the group's id is not among its lines")
 			print("livecheck: m: a group sent to by its id")
 
+			mistakes_phases(prog, at, sock, scratch)
+
 			# j: A PHOTOGRAPH SENT FROM THE COMMAND LINE SAYS NOTHING OF WHERE (sec
 			# 1779, as the window since sec 1773): the copy the node keeps for the
 			# line is the photograph with its place written over, and nothing
@@ -348,13 +462,13 @@ def main(argv):
 					os.unlink(old)
 			print("livecheck: n: a node replaced under itself is said to be from before the upgrade, one not is not")
 
-			r = cli(prog, ["nosuchcommand"] + at, code=1)
-			if "usage:" not in r.stderr:
+			r = cli(prog, ["nosuchcommand"] + at, code=2)
+			if "no command nosuchcommand" not in r.stderr or len(r.stderr.splitlines()) > 3:
 				raise failed("e: an unknown command said %r" % r.stderr[:200])
 			r = cli(prog, ["status", "--node-socket", os.path.join(sock_dir, "none")], code=1)
 			if not r.stderr.startswith("fuzznet: "):
 				raise failed("e: a node not there was said %r" % r.stderr[:200])
-			print("livecheck: e: an unknown command a usage, a missing node said as fuzznet's")
+			print("livecheck: e: an unknown command said as none, a missing node said as fuzznet's")
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

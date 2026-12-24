@@ -144,10 +144,9 @@ static void usage_to(FILE *out, const char *prog) {
 	if (g_face->usage) fputs(g_face->usage, out);
 }
 
-static void usage_list(FILE *out, const char *prog) {
-	(void)prog;
-	/* IN PIECES, each within the 4095 bytes C asks a compiler to take. */
-	fputs("commands:\n"
+/* IN PIECES, each within the 4095 bytes C asks a compiler to take. */
+static const char *const usage_pieces[] = {
+	      "commands:\n"
 	      "  status\n"
 	      "  load-show [--every S]                      (how hard each of your machines\n"
 	      "                 works: its load, processors, memory and graphics, two\n"
@@ -164,8 +163,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 Refused while location is switched off)\n"
 	      "  relay-status                               (what this host is carrying for\n"
 	      "                others, and how close each peer is to its quota)\n",
-	      out);
-	fputs("  machine-apart --at MACHINE [--name NAME] [--to MACHINE] [--value yes]\n"
+	      "  machine-apart --at MACHINE [--name NAME] [--to MACHINE] [--value yes]\n"
 	      "                (from a device of yours in charge: MACHINE out of your own\n"
 	      "                 hosts and into an estate of its own, or beside the one of --to,\n"
 	      "                 which is so already; yours to manage, with none of your notes or\n"
@@ -187,6 +185,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  config-schema [--key PREFIX]               (walk the setting registry)\n"
 	      "  config-get --key KEY\n"
 	      "  config-set --key KEY --value V [--if-current OLD]\n"
+	      "                (KEY as config-schema lists it, net.address; net/address is\n"
+	      "                 taken too. This machine's name is host.name; where it is\n"
+	      "                 reached net.address, HOST:PORT as every --address takes it)\n"
 	      "  config-clear --key KEY                     (follow the default again)\n"
 	      "  prekey-show\n"
 	      "  peer-list\n"
@@ -210,8 +211,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                (react to a line; no --value takes your reaction back)\n"
 	      "  message-unsend (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (take back your own line, within the hour; message.unsend must\n",
-	      out);
-	fputs("                be on here and at their end)\n"
+	      "                be on here and at their end)\n"
 	      "  message-edit (--to NAME | --to-group NAME) --id HEX --text TEXT\n"
 	      "                (say your own line again, within a day; shown changed, marked\n"
 	      "                edited, where its reader knows an edit)\n"
@@ -222,7 +222,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  message-muted                              (what is muted here, with its key)\n"
 	      "  message-typing (--to NAME | --to-group NAME) (tell the contact or the group\n"
 	      "                you are typing; say it again every 10 s while you are, unless\n"
-	      "                message/typing is off for them; a group of at most 50)\n"
+	      "                message.typing is off for them; a group of at most 50)\n"
 	      "  message-typing-stop (--to NAME | --to-group NAME) (stopped short of sending)\n"
 	      "  message-typing-list [--to-group NAME]      (who is typing to you now)\n"
 	      "  inbox [--peer NAME] [--offset N] [--ids]  (newest first; --peer: one\n"
@@ -265,8 +265,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 host holds it, and the key of every host that claims it)\n"
 	      "  music-list [--root HEX]                      (the music your hosts hold, by\n"
 	      "                 album: what each file says of itself, its length, and where\n",
-	      out);
-	fputs("                 it is; one tune alone with --root)\n"
+	      "                 it is; one tune alone with --root)\n"
 	      "  photo-list                                   (the photographs and a phone's\n"
 	      "                 videos, by when taken: size, camera and where, if said)\n"
 	      "  library-read-tags                            (read what each held file says\n"
@@ -310,8 +309,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 shares it; --out writes it out once it is whole)\n"
 	      "  notes-add [--parent HEX] --title T [--text X] [--type note|list|folder]\n"
 	      "            [--item TEXT ...]                  (--item makes it a checklist;\n",
-	      out);
-	fputs("                 prefix one with \"[x] \" for an item already done)\n"
+	      "                 prefix one with \"[x] \" for an item already done)\n"
 	      "                                               (write a note; --parent nests it\n"
 	      "                 under another, and its id is printed so you can)\n"
 	      "  notes-export-vcard --parent HEX            (the address-book entries in a\n"
@@ -319,8 +317,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 address book; an entry not here yet is named on stderr)\n"
 	      "  notes-export-ical --parent HEX             (the events in a folder as one\n"
 	      "                 iCalendar on stdout, for a calendar application)\n",
-	      out);
-	fputs("  login-list [--for AUDIENCE]                (who may log in to your wifi, or to\n"
+	      "  login-list [--for AUDIENCE]                (who may log in to your wifi, or to\n"
 	      "                 what AUDIENCE names, what each login carries, and each\n"
 	      "                 device with a certificate, its fingerprint first)\n"
 	      "  login-add --name WHO [--for AUDIENCE] [--carries WORDS]\n"
@@ -328,16 +325,16 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 vlan=20; it makes nobody a device or a contact of yours)\n"
 	      "  login-remove --name WHO [--for AUDIENCE]   (their last login takes their\n"
 	      "                 password and certificates with it)\n"
-	      "  login-password --name WHO                  (their password, asked for here or\n"
+	      "  login-password --name WHO [--for AUDIENCE] (their password, asked for here or\n"
 	      "                 read as one line from a pipe, never an argument; --value new\n"
-	      "                 makes one nobody guesses, and prints it once)\n"
+	      "                 makes one nobody guesses, and prints it once. Refused for\n"
+	      "                 one with no login for AUDIENCE, network unless --for)\n"
 	      "  login-try --name WHO [--for AUDIENCE]      (whether a password lets them in,\n"
 	      "                 and why not; 0 when it does, 2 when not, 3\n"
 	      "                 when the node is too busy to try)\n"
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
-	      out);
-	fputs("  rule-add --name WHO | --card FZC1:...  --value nothing|look|use|manage|still-LEVEL\n"
+	      "  rule-add --name WHO | --card FZC1:...  --value nothing|look|use|manage|still-LEVEL\n"
 	      "           [--key SUBJECT]\n"
 	      "           [--host MACHINE] [--seconds N]\n"
 	      "                 (by their card, somebody who is no contact yet: whose a new\n"
@@ -365,17 +362,15 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 told yet; with seen, they are now)\n"
 	      "  rule-why --name WHO [--key SUBJECT]        (what they may do here and the one\n"
 	      "                 line that says so; 0 when they may and can come in, else 2)\n",
-	      out);
-	fputs("  visitor-let --name WHO [--value look|change|all]  (somebody who is not one of\n"
+	      "  visitor-let --name WHO [--value look|change|all]  (somebody who is not one of\n"
 	      "                 yours may log in here, to look at what the programs here\n"
 	      "                 configure, change it, or do everything; prints the code,\n"
 	      "                 name and new password to give them, and opens the door)\n"
 	      "  visitor-forbid --name WHO                  (and no longer)\n",
-	      out);
-	fputs("  visit-code                                 (what somebody needs, with a login\n"
+	      "  visit-code                                 (what somebody needs, with a login\n"
 	      "                 of yours, to configure this machine from one that is not\n"
-	      "                 yours; no secret. The setting visit/audience opens the door,\n"
-	      "                 visit/admin and visit/permit/SUBJECT say what they may do;\n"
+	      "                 yours; no secret. The setting visit.audience opens the door,\n"
+	      "                 visit.admin and visit.permit.SUBJECT say what they may do;\n"
 	      "                 --value new makes another, and those given before are nothing)\n"
 	      "  visit-address [--value \"HOST PORT\"|none]   (where that code says this machine\n"
 	      "                 is; for one behind a router, the router's address and the UDP\n"
@@ -393,8 +388,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 password is never kept)\n"
 	      "  visited-name --host KEY [--name TEXT]      (what you call it)\n"
 	      "  visited-forget --host KEY                  (no longer remembered)\n",
-	      out);
-	fputs("  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
+	      "  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
 	      "                 oldest first, for a mail program; written by the host,\n"
 	      "                 PATH on its own disk, as notes-part)\n"
 	      "  notes-agenda [--duration DAYS] [--ids]     (every event and task from today's\n"
@@ -429,8 +423,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  notes-history --id HEX [--index N]   (a note's earlier versions, numbered, or\n"
 	      "                 version N's text)\n"
 	      "  notes-restore --id HEX --index N   (that version made the note again)\n",
-	      out);
-	fputs("  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
+	      "  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                              (notes under one, or the top level.\n"
 	      "                 A note the tree cannot reach from the top is shown there anyway\n"
 	      "                 and marked, and a note two of your hosts disagree about appears\n"
@@ -458,7 +451,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                              your other hosts by itself)\n"
 	      "  host-unrevoke --host KEY    (withdraw it)\n"
 	      "  ANY COMMAND --at MACHINE    (asked of another of your machines, by its name or\n"
-	      "                              key, through this one; it must have remote/admin on)\n"
+	      "                              key, through this one; it must have remote.admin on)\n"
 	      "  host-lost --host KEY [--seconds N | --value none]\n"
 	      "                              (lost or stolen: refused on THIS device with every\n"
 	      "                              program of its machine, whoever holds the estate; do\n"
@@ -479,8 +472,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  spare-state                 (whether one typed in counts here still, and how long)\n"
 	      "  spare-away                  (the one typed in counts no more: once the device\n"
 	      "                              that is not yours is out)\n",
-	      out);
-	fputs("  client-add --code PREKEY --file LIST\n"
+	      "  client-add --code PREKEY --file LIST\n"
 	      "                              (an app that uses this host and holds nothing: let\n"
 	      "                              in to call what the list beside it names, and no\n"
 	      "                              more; prints the card it takes with --accept)\n"
@@ -516,8 +508,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  estate-succession-confirm --key OLD_KEY     (confirm a re-key)\n"
 	      "  estate-root-add --key KEY | estate-root-remove --key KEY  (a root's to do)\n"
 	      "  estate-quorum --value K                     (votes it takes to revoke a host)\n",
-	      out);
-	fputs("  estate-vote --key KEY                       (this host's vote to revoke KEY;\n"
+	      "  estate-vote --key KEY                       (this host's vote to revoke KEY;\n"
 	      "                at k votes the host's grant goes)\n"
 	      "  estate-profile --value NAME                 (switch the profile in force)\n"
 	      "  estate-vote-setting --key vote/HOST/KEY --value VALUE  (this host's vote\n"
@@ -540,7 +531,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                others -- not what they still hold: a grant is handed over\n"
 	      "                and the granter never learns whether it was installed)\n"
 	      "    TYPE is one of: admin, host-manage, store, relay, send, peer-manage\n"
-	      "  host-list                                   (the other hosts of this estate)\n"
+	      "  host-list                                   (the other hosts of this estate, each by\n"
+	      "                the name its own host.name gives it: config-set --key host.name\n"
+	      "                --value laptop there names a machine)\n"
 	      "  host-address --name NAME --address ADDR:PORT (correct where a sibling is\n"
 	      "                reached. The address is local bookkeeping, so this changes no\n"
 	      "                authentication)\n"
@@ -571,8 +564,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  config-status --key KEY                    (which of your hosts have applied\n"
 	      "                a synced setting; \"accepted locally\" is not \"applied there\")\n"
 	      "  lan-discover                               (probe this network for hosts you\n",
-	      out);
-	fputs("                already know, and show which have answered. Link-local only:\n"
+	      "                already know, and show which have answered. Link-local only:\n"
 	      "                it finds nothing beyond your own segment, by design)\n"
 	      "  addr-observe                               (ask every registered peer what\n"
 	      "                address it sees this host at, and show what they have said.\n"
@@ -614,8 +606,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                --key only for a blob someone else shared with you)\n"
 	      "  log-show                                    (this host's own recent operational\n"
 	      "                                                log, most-recent-first)\n",
-	      out);
-	fputs("  call --to NAME[,NAME...] [--kind audio|video|both]\n"
+	      "  call --to NAME[,NAME...] [--kind audio|video|both]\n"
 	      "                                               (ring a contact, or several; prints\n"
 	      "                 the call's id. The media is the client's: this rings, answers\n"
 	      "                 and hangs up, and carries no sound)\n"
@@ -655,8 +646,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                protects what it covers)\n"
 	      "  object-add --name N [--value \"on off\"]    (a named object, an estate's: the\n"
 	      "                words it may hold, or any word)\n",
-	      out);
-	fputs("  hostup-hold --host H --name TAG --seconds S [--start EPOCH] [--every S]\n"
+	      "  hostup-hold --host H --name TAG --seconds S [--start EPOCH] [--every S]\n"
 	      "                (machine H is needed: woken by the estate, kept up for S seconds,\n"
 	      "                again each --every; H is self, a host's name or its key)\n"
 	      "  hostup-release --host H --name TAG [--key HOLDER] | hostup-get --host H\n"
@@ -673,9 +663,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                (a script's own alarm, which its own check clears)\n"
 	      "  named-add --name N --file /PATH | named-remove --name N | named-list\n"
 	      "                (a file published under a name; a host lands it where its\n"
-	      "                setting named/N says, by rename, its sha256 beside it)\n",
-	      out);
-	fputs("  object-set --name N --value V | object-get --name N | object-remove --name N\n"
+	      "                setting named.N says, by rename, its sha256 beside it)\n",
+	      "  object-set --name N --value V | object-get --name N | object-remove --name N\n"
 	      "  object-list                                 (every object, its value and when)\n"
 	      "  object-watch --name N                      (its value now, then a line each\n"
 	      "                                             time it changes, until killed)\n"
@@ -690,10 +679,224 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  group-history-show --group NAME --peer PEER_NAME\n"
 	      "                                               (this host's local view of one\n"
 	      "                                                member's messages, most-recent-first)\n",
-	      out);
+};
+
+static void usage_list(FILE *out, const char *prog) {
+	(void)prog;
+	for (size_t i = 0; i < sizeof usage_pieces / sizeof usage_pieces[0]; i++) fputs(usage_pieces[i], out);
 }
 
-static void usage(const char *prog) { usage_to(stderr, prog); }
+
+/*
+ * ONE COMMAND'S LINES, sec 1982: a mistake is answered with what was wrong
+ * and the lines of the command it was made in, `VERB --help` and `help VERB`
+ * give those lines alone, and only `help` and `--help` the whole list. The
+ * usage above stays the one record of the commands: an ENTRY is a line
+ * opening with two spaces and a command, and the lines under it opening with
+ * more; the commands it is about are its first word and each word after a
+ * " | " on its first line. So a command added with its lines is known here
+ * without a second list to keep.
+ */
+static char *usage_text(void) {
+	static char *text;
+	if (text) return text;
+	size_t n = g_face->usage ? strlen(g_face->usage) : 0;
+	for (size_t i = 0; i < sizeof usage_pieces / sizeof usage_pieces[0]; i++) n += strlen(usage_pieces[i]);
+	if (!(text = malloc(n + 1))) return NULL;
+	text[0] = '\0';
+	for (size_t i = 0; i < sizeof usage_pieces / sizeof usage_pieces[0]; i++) strcat(text, usage_pieces[i]);
+	if (g_face->usage) strcat(text, g_face->usage);
+	return text;
+}
+
+/* The entry from `p`, a line opening "  x": its length, lines under it too. */
+static size_t entry_length(const char *p) {
+	const char *e = p;
+	do {
+		const char *nl = strchr(e, '\n');
+		e = nl ? nl + 1 : e + strlen(e);
+	} while (strncmp(e, "   ", 3) == 0);
+	return (size_t)(e - p);
+}
+
+static int is_word_char(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-'; }
+
+/* Whether the entry at `p` is about `verb`: its first word, or one after a
+ * " | " on its first line. */
+static int entry_names(const char *p, const char *verb) {
+	const size_t n = strlen(verb);
+	const char *eol = strchr(p, '\n');
+	if (!eol) eol = p + strlen(p);
+	for (const char *w = p + 2; w && w < eol;) {
+		if (strncmp(w, verb, n) == 0 && !is_word_char(w[n])) return 1;
+		const char *bar = strstr(w, " | ");
+		w = bar && bar < eol ? bar + 3 : NULL;
+	}
+	return 0;
+}
+
+/* Each entry, as `each(ctx, entry, length)`. */
+static void entries_each(void (*each)(void *ctx, const char *entry, size_t len), void *ctx) {
+	const char *t = usage_text();
+	for (const char *p = t; p && *p;) {
+		if (p[0] == ' ' && p[1] == ' ' && p[2] >= 'a' && p[2] <= 'z') {
+			const size_t len = entry_length(p);
+			each(ctx, p, len);
+			p += len;
+			continue;
+		}
+		const char *nl = strchr(p, '\n');
+		p = nl ? nl + 1 : p + strlen(p);
+	}
+}
+
+struct verb_lines {
+	const char *verb;
+	FILE *out;
+	size_t found;
+};
+
+static void verb_line(void *ctx, const char *entry, size_t len) {
+	struct verb_lines *v = ctx;
+	if (!entry_names(entry, v->verb)) return;
+	if (v->out) fwrite(entry, 1, len, v->out);
+	v->found++;
+}
+
+/* The lines of `verb` to `out` (NULL: none written); how many entries. */
+static size_t verb_help(FILE *out, const char *verb) {
+	struct verb_lines v = { verb, out, 0 };
+	entries_each(verb_line, &v);
+	return v.found;
+}
+
+/* The edits from `a` to `b`, one letter put in, taken out or changed each. */
+static size_t edit_distance(const char *a, const char *b) {
+	size_t row[64], la = strlen(a), lb = strlen(b);
+	if (lb >= sizeof row / sizeof row[0] || la >= 64) return 64;
+	for (size_t j = 0; j <= lb; j++) row[j] = j;
+	for (size_t i = 1; i <= la; i++) {
+		size_t diag = row[0];
+		row[0] = i;
+		for (size_t j = 1; j <= lb; j++) {
+			const size_t up = row[j];
+			size_t best = diag + (a[i - 1] != b[j - 1]);
+			if (up + 1 < best) best = up + 1;
+			if (row[j - 1] + 1 < best) best = row[j - 1] + 1;
+			row[j] = best;
+			diag = up;
+		}
+	}
+	return row[lb];
+}
+
+/* A NEAR GUESS: names close to what was typed, by few edits, or that open
+ * with what was typed less its last letter (peer-requests: peer-request,
+ * peer-request-list ...). Up to four, said as "did you mean A, B?". */
+struct guess {
+	const char *typed;
+	char said[4][48];
+	size_t dist[4], n;
+};
+
+static void guess_offer(struct guess *g, const char *name, size_t len) {
+	char word[48];
+	if (len == 0 || len >= sizeof word) return;
+	memcpy(word, name, len);
+	word[len] = '\0';
+	for (size_t i = 0; i < g->n; i++)
+		if (strcmp(g->said[i], word) == 0) return;
+	const size_t typed = strlen(g->typed);
+	size_t d = edit_distance(g->typed, word);
+	const size_t near = typed > 8 ? 3 : 2;
+	if (d > near) {
+		if (typed < 4 || strncmp(word, g->typed, typed - 1) != 0) return;
+		d = near + 1;
+	}
+	size_t at = g->n;
+	while (at > 0 && g->dist[at - 1] > d) at--;
+	if (at >= 4) return;
+	const size_t last = g->n < 4 ? g->n : 3;
+	for (size_t i = last; i > at; i--) {
+		memcpy(g->said[i], g->said[i - 1], sizeof g->said[i]);
+		g->dist[i] = g->dist[i - 1];
+	}
+	memcpy(g->said[at], word, len + 1);
+	g->dist[at] = d;
+	if (g->n < 4) g->n++;
+}
+
+static void guess_say(const struct guess *g) {
+	if (!g->n) return;
+	fputs("; did you mean ", stderr);
+	for (size_t i = 0; i < g->n; i++) fprintf(stderr, "%s%s", i ? ", " : "", g->said[i]);
+	fputs("?", stderr);
+}
+
+static void verb_guess(void *ctx, const char *entry, size_t len) {
+	(void)len;
+	const char *eol = strchr(entry, '\n');
+	for (const char *w = entry + 2; w && (!eol || w < eol);) {
+		size_t n = 0;
+		while (is_word_char(w[n])) n++;
+		guess_offer(ctx, w, n);
+		const char *bar = strstr(w, " | ");
+		w = bar && (!eol || bar < eol) ? bar + 3 : NULL;
+	}
+}
+
+/* Whether `verb` is a command this program has lines for. */
+static int verb_known(const char *verb) { return verb_help(NULL, verb) > 0; }
+
+/* NO SUCH COMMAND, said with a near guess and where the list is; 2. */
+static int no_command(const char *verb) {
+	struct guess g = { .typed = verb };
+	entries_each(verb_guess, &g);
+	fprintf(stderr, "%s: no command %s", g_face->name, verb);
+	guess_say(&g);
+	fprintf(stderr, "\n`%s help` lists every command\n", g_face->name);
+	return 2;
+}
+
+/* The options `verb`'s lines name, offered to a guess. */
+struct flag_guess {
+	const char *verb;
+	struct guess *g;
+};
+
+static void flag_guess_entry(void *ctx, const char *entry, size_t len) {
+	struct flag_guess *f = ctx;
+	if (f->verb && !entry_names(entry, f->verb)) return;
+	for (const char *p = entry; (p = strstr(p, "--")) != NULL && p < entry + len;) {
+		size_t n = 2;
+		while (is_word_char(p[n])) n++;
+		if (n > 2) guess_offer(f->g, p, n);
+		p += n;
+	}
+}
+
+/* A COMMAND WRITTEN OTHERWISE THAN ITS LINES: what was wrong, said by the
+ * caller, then the command's lines; 2. */
+static int verb_misused(const char *verb) {
+	fputs("usage:\n", stderr);
+	if (!verb_help(stderr, verb)) fprintf(stderr, "`%s help` lists every command\n", g_face->name);
+	return 2;
+}
+
+/* AN OPTION NOT TAKEN, with the nearest the command names, or any other. */
+static int option_unknown(const char *verb, const char *flag) {
+	struct guess g = { .typed = flag };
+	struct flag_guess f = { verb, &g };
+	entries_each(flag_guess_entry, &f);
+	if (!g.n) {
+		f.verb = NULL;
+		entries_each(flag_guess_entry, &f);
+	}
+	fprintf(stderr, "%s: %s does not take %s", g_face->name, verb, flag);
+	guess_say(&g);
+	fputs("\n", stderr);
+	return verb_misused(verb);
+}
 
 static void print_hex(const uint8_t *data, size_t len) {
 	for (size_t i = 0; i < len; i++) printf("%02x", data[i]);
@@ -1009,9 +1212,66 @@ static void say_if_node_replaced(void) {
 		    program);
 }
 
+/*
+ * A SETTING IN A REFUSAL, said as config-set takes it (sec 1982): the node
+ * writes net/address and message/unsend, and config-set wanted dots. A word
+ * with a slash in it is a setting's key where the schema has one by its
+ * dots, and only then rewritten; the step that changes it said after.
+ */
+/* Its type where a setting goes by `dotted` (-1 a type unsaid), else 0. */
+static int setting_named(const char *dotted) {
+	static fzn_rpc_config_schema_resp_t one;
+	if (fzn_rpc_config_schema(&g_call, dotted, strlen(dotted), &one) != FZN_RPC_OK) return 0;
+	for (size_t i = 0; i < one.count; i++)
+		if (one.entries[i].key_len >= strlen(dotted) && !memcmp(one.entries[i].key, dotted, strlen(dotted)))
+			return one.entries[i].type ? (int)one.entries[i].type : -1;
+	return 0;
+}
+
 static int call_failed(int rc) {
-	say("error: %s\n", g_call.error[0] ? g_call.error : fzn_rpc_err_str(rc));
+	char why[sizeof g_call.error], said[sizeof g_call.error], key[sizeof g_call.error] = "";
+	int type = 0;
+	snprintf(why, sizeof why, "%s", g_call.error[0] ? g_call.error : fzn_rpc_err_str(rc));
+	size_t o = 0;
+	for (const char *p = why; *p && o + 1 < sizeof said;) {
+		size_t n = 0;
+		while ((p[n] >= 'a' && p[n] <= 'z') || p[n] == '_' || p[n] == '-' || p[n] == '/' || p[n] == '.') n++;
+		while (n && (p[n - 1] == '.' || p[n - 1] == '/')) n--;
+		const int starts = p == why || !((p[-1] >= 'a' && p[-1] <= 'z') || p[-1] == '/' || p[-1] == '_');
+		if (n && starts && memchr(p, '/', n) && p[0] != '/' && n < sizeof key) {
+			char dotted[sizeof key];
+			memcpy(dotted, p, n);
+			dotted[n] = '\0';
+			for (char *d = dotted; *d; d++)
+				if (*d == '/') *d = '.';
+			const int named = setting_named(dotted);
+			if (named) {
+				if (!key[0]) {
+					memcpy(key, dotted, n + 1);
+					type = named;
+				}
+				o += (size_t)snprintf(said + o, sizeof said - o, "%s", dotted);
+				if (o >= sizeof said) o = sizeof said - 1;
+				p += n;
+				continue;
+			}
+		}
+		const size_t step = n ? n : 1;
+		for (size_t i = 0; i < step && o + 1 < sizeof said; i++) said[o++] = p[i];
+		p += step;
+	}
+	said[o] = '\0';
+	say("error: %s\n", said);
 	say_if_node_replaced();
+	/* THE STEP THAT CHANGES IT, where the refusal is about a setting. */
+	if (!strcmp(key, "net.address"))
+		say("where this host is reached is set by config-set --key net.address --value HOST:PORT\n");
+	else if (key[0] && type == FZN_SCHEMA_FLAG)
+		say("config-set --key %s --value on turns it on\n", key);
+	else if (key[0])
+		say("config-get --key %s says it, and config-set --key %s --value V changes it\n", key, key);
+	else if (strstr(why, "has no address"))
+		say("where this host is reached is set by config-set --key net.address --value HOST:PORT\n");
 	return 1;
 }
 
@@ -1024,6 +1284,63 @@ static int call_failed(int rc) {
 static int length_in(const char *s, size_t least, size_t most) {
 	const size_t n = strlen(s);
 	return n >= least && n <= most;
+}
+
+/* THE CONTACT `who` NAMES, by its name or the key peer-list prints (sec
+ * 1982): its entry, or NULL with `*why` saying why -- nobody, two sharing
+ * the name, or the node not saying. */
+static const fzn_rpc_peer_list_entry_t *contact_named(fzn_rpc_t *c, const char *who, const char **why) {
+	static fzn_rpc_peer_list_resp_t peers;
+	static const uint8_t none[32];
+	const fzn_rpc_peer_list_entry_t *found = NULL;
+	size_t named = 0;
+	uint8_t key[32];
+	const int by_key = strlen(who) == 64u && fzn_hex_decode(who, key, sizeof key) == 0;
+	*why = NULL;
+	if (peer_list_active(c, &peers) != FZN_RPC_OK) {
+		*why = "the node did not list its contacts";
+		return NULL;
+	}
+	for (size_t i = 0; i < peers.count; i++) {
+		const fzn_rpc_peer_list_entry_t *e = &peers.entries[i];
+		if (by_key ? memcmp(e->root_pubkey, key, 32) == 0 ||
+		                     (memcmp(e->host_pubkey, none, 32) != 0 && memcmp(e->host_pubkey, key, 32) == 0)
+		           : strcmp(e->name, who) == 0) {
+			found = e;
+			named++;
+		}
+	}
+	if (named == 1) return found;
+	*why = named ? "two contacts have that name: give the key peer-list prints" : "no such contact";
+	return NULL;
+}
+
+/* WHETHER A GROUP GOES BY `group`, a name or its 64-hex id: 1, 0, -1 the
+ * node could not say. */
+static int group_known(fzn_rpc_t *c, const char *group) {
+	static fzn_rpc_group_list_resp_t groups;
+	char hex[65];
+	if (fzn_rpc_group_list(c, &groups) != FZN_RPC_OK) return -1;
+	for (size_t i = 0; i < groups.count; i++) {
+		fzn_hex_encode(groups.entries[i].chat_id, 32, hex);
+		if (strcmp(groups.entries[i].name, group) == 0 || strcmp(hex, group) == 0) return 1;
+	}
+	return 0;
+}
+
+/* A REFUSAL ABOUT A CONTACT OR GROUP, said as the one that is not there
+ * where that is why, the node's own words otherwise (sec 1982). */
+static int who_failed(int rc, const char *contact, const char *group) {
+	const char *why = NULL;
+	if (group && group_known(&g_call, group) == 0) {
+		say("no such group: %s (group-list lists them)\n", group);
+		return 1;
+	}
+	if (contact && !contact_named(&g_call, contact, &why) && why && strcmp(why, "no such contact") == 0) {
+		say("no such contact: %s (peer-list lists them)\n", contact);
+		return 1;
+	}
+	return call_failed(rc);
 }
 
 static int do_notes_import(const char *path, const char *label) {
@@ -1755,6 +2072,17 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 		say("path is empty or too long\n");
 		return 1;
 	}
+	/* THE FILE ITSELF, said as what is wrong with it before the node is
+	 * asked, whose "could not store" said nothing of why (sec 1982). */
+	struct stat st;
+	if (stat(path, &st) != 0) {
+		say("%s: %s\n", path, strerror(errno));
+		return 1;
+	}
+	if (!S_ISREG(st.st_mode)) {
+		say("%s is %s: one file is sent at a time\n", path, S_ISDIR(st.st_mode) ? "a directory" : "not a file");
+		return 1;
+	}
 	static fzn_rpc_blob_add_resp_t added;
 	/* WHAT IS SENT SAYS NOTHING OF WHERE (secs 1773, 1779), and a photograph
 	 * past a screen is drawn smaller unless --whole (sec 1794), as the window
@@ -1769,7 +2097,7 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 	const int stored = fzn_rpc_blob_add(&g_call, from, strlen(from), FZN_RPC_BLOB_TIER_PRIVATE, &added);
 	fzn_media_placeless_free(clean);
 	if (stored != FZN_RPC_OK) {
-		say("could not store %s\n", path);
+		say("could not store %s: %s\n", path, g_call.error[0] ? g_call.error : fzn_rpc_err_str(stored));
 		return 1;
 	}
 
@@ -1831,6 +2159,13 @@ static int do_file_save(const char *ref_text, const char *out_path) {
 		say("file-save requires --ref TEXT and --out PATH\n");
 		return 1;
 	}
+	/* A FILE ALREADY THERE is kept: said before anything is fetched, where
+	 * the node's refusal to write over it read "could not write" (sec 1982). */
+	struct stat there;
+	if (stat(out_path, &there) == 0) {
+		say("%s is there already: file-save writes a new file, so name another\n", out_path);
+		return 1;
+	}
 	fzn_attachment_t ref;
 	memset(&ref, 0, sizeof(ref));
 	if (!fzn_attachment_parse(ref_text, strlen(ref_text), &ref)) {
@@ -1874,7 +2209,7 @@ static int do_file_save(const char *ref_text, const char *out_path) {
 	static fzn_rpc_blob_export_resp_t written;
 	if (fzn_rpc_blob_export(&g_call, ref.root, ref.key, out_path, strlen(out_path), &written) !=
 	    FZN_RPC_OK) {
-		say("could not write %s\n", out_path);
+		say("could not write %s: %s\n", out_path, g_call.error[0] ? g_call.error : "the node refused");
 		return 1;
 	}
 	cli_safe_t n;
@@ -1910,6 +2245,7 @@ typedef struct cli_opts {
 	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach, notes-split */
 	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
+	int help; /* --help after a command: its lines alone, sec 1982 */
 } cli_opts_t;
 
 /*
@@ -3100,9 +3436,32 @@ static int do_login_list(const cli_opts_t *o) {
 	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
 }
 
+/* WHETHER `who` HAS A LOGIN FOR `audience`: 1, 0 with it said, -1 with the
+ * node's failure said (sec 1982: a password made for nobody, a login removed
+ * that never was, both answered as done). */
+static int login_listed(const char *audience, const char *who) {
+	fzn_rpc_login_t *rows = calloc(CLI_LOGINS_MAX, sizeof *rows);
+	size_t n = 0;
+	const int rc = rows ? fzn_rpc_login_list(&g_call, audience, rows, CLI_LOGINS_MAX, &n) : FZN_RPC_ERR_STORAGE_IO;
+	int found = 0;
+	for (size_t i = 0; rc == FZN_RPC_OK && i < n && !found; i++) found = strcmp(rows[i].principal, who) == 0;
+	free(rows);
+	if (rc != FZN_RPC_OK) {
+		(void)call_failed(rc);
+		return -1;
+	}
+	if (!found) {
+		char safe[2 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+		say("%s has no login for %s: login-list --for %s lists who has, and login-add makes one\n",
+		    fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe), audience, audience);
+	}
+	return found;
+}
+
 static int do_login_change(const cli_opts_t *o, int remove) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who];
 	if (!login_who(o, who, sizeof who)) return 1;
+	if (remove && login_listed(login_audience(o), who) != 1) return 1;
 	const int rc = remove ? fzn_rpc_login_remove(&g_call, login_audience(o), who)
 	                      : fzn_rpc_login_set(&g_call, login_audience(o), who, o->carries ? o->carries : "");
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3116,6 +3475,7 @@ static int do_login_password(const cli_opts_t *o, int try_it) {
 	     why[FZN_RPC_LOGIN_WHY_MAX + 1] = "";
 	int admit = 0;
 	if (!login_who(o, who, sizeof who)) return 1;
+	if (!try_it && login_listed(login_audience(o), who) != 1) return 1;
 	const int make = !try_it && o->value && strcmp(o->value, "new") == 0;
 	if (make && !fzn_rpc_password_make(password)) {
 		say("no randomness to make a password of\n");
@@ -3975,7 +4335,7 @@ static int do_message_typing(const char *cmd, const cli_opts_t *o) {
 	cli_safe_t n;
 	const char *who = cli_safe(o->to_group ? o->to_group : o->to, &n);
 	if (!sent)
-		printf("not told: message/typing is off for %s%s\n", who,
+		printf("not told: message.typing is off for %s%s\n", who,
 		       o->to_group ? ", or the group has more members than are told" : "");
 	else
 		printf("%s told you %s\n", who, typing ? "are typing" : "stopped");
@@ -4062,7 +4422,8 @@ static int do_inbox(const cli_opts_t *o) {
 	static fzn_rpc_inbox_entry_t lines[FZN_RPC_INBOX_MAX_ENTRIES];
 	size_t total = 0;
 	const int rc = fzn_rpc_inbox_lines(&g_call, peer, strlen(peer), lines, FZN_RPC_INBOX_MAX_ENTRIES, &total);
-	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (rc != FZN_RPC_OK) return peer[0] == '@' ? who_failed(rc, NULL, peer + 1) : peer[0] ? who_failed(rc, peer, NULL)
+	                                                                               : call_failed(rc);
 	const size_t first = (size_t)off < total ? (size_t)off : total;
 	const size_t count = total - first < FZN_RPC_INBOX_PAGE_MAX ? total - first : FZN_RPC_INBOX_PAGE_MAX;
 	if (count == 0) {
@@ -4165,7 +4526,20 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 		}
 		fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
 		size_t n = 0;
-		const int rc = fzn_rpc_call_history(&g_call, o->peer, strlen(o->peer), past, FZN_RPC_CALL_HISTORY_MAX, &n);
+		/* A CONTACT BY ITS KEY, as everywhere else, asked of the node by
+		 * the name it goes by, which is all the call takes (sec 1982). */
+		const char *why = NULL, *who = o->peer;
+		const fzn_rpc_peer_list_entry_t *e = contact_named(&g_call, o->peer, &why);
+		if (!e && why && strcmp(why, "no such contact") == 0) {
+			say("no such contact: %s (peer-list lists them)\n", o->peer);
+			return 1;
+		}
+		if (!e && why && strncmp(why, "two", 3) == 0) {
+			say("%s\n", why);
+			return 1;
+		}
+		if (e) who = e->name;
+		const int rc = fzn_rpc_call_history(&g_call, who, strlen(who), past, FZN_RPC_CALL_HISTORY_MAX, &n);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		if (!n) printf("no calls with %s\n", o->peer);
 		for (size_t i = 0; i < n; i++) {
@@ -4458,6 +4832,34 @@ static const char *set_at_words(unsigned set_at) {
 	return set_at == FZN_SCHEMA_HOST ? "this host" : set_at == FZN_SCHEMA_ESTATE ? "every host" : "default";
 }
 
+/*
+ * A SETTING NAMED WITH SLASHES, as messages and older help write them
+ * (net/address, message/unsend), taken as its dots (sec 1982): asked as
+ * typed first, and only where the node says it is no setting's key, again
+ * with each slash a dot. `*key` is then the dotted one.
+ */
+static int key_refused(int rc) { return rc != FZN_RPC_OK && strstr(g_call.error, "not a setting") != NULL; }
+
+static const char *key_dotted(const char *typed) {
+	static char dotted[FZN_RPC_CONFIG_KEY_MAX + 1];
+	snprintf(dotted, sizeof dotted, "%s", typed);
+	for (char *p = dotted; *p; p++)
+		if (*p == '/') *p = '.';
+	return dotted;
+}
+
+/* AN ADDRESS AS EVERY --address TAKES IT, HOST:PORT, written as the setting
+ * keeps it, HOST PORT; anything else as typed. */
+static const char *address_spaced(const char *value) {
+	static char spaced[FZN_RPC_CONFIG_VALUE_MAX + 1];
+	const char *colon = strrchr(value, ':');
+	if (!colon || strchr(value, ' ') || colon == value || strchr(value, ':') != colon || !colon[1]
+	    || strspn(colon + 1, "0123456789") != strlen(colon + 1) || strlen(value) >= sizeof spaced)
+		return value;
+	snprintf(spaced, sizeof spaced, "%.*s %s", (int)(colon - value), value, colon + 1);
+	return spaced;
+}
+
 static int do_config_schema(const cli_opts_t *o) {
 	const char *prefix = o->key ? o->key : "";
 	if (strlen(prefix) > FZN_RPC_CONFIG_KEY_MAX) {
@@ -4465,8 +4867,18 @@ static int do_config_schema(const cli_opts_t *o) {
 		return 1;
 	}
 	static fzn_rpc_config_schema_resp_t v;
-	const int rc = fzn_rpc_config_schema(&g_call, prefix, strlen(prefix), &v);
+	int rc = fzn_rpc_config_schema(&g_call, prefix, strlen(prefix), &v);
+	if ((rc != FZN_RPC_OK || !v.count) && strchr(prefix, '/')) {
+		prefix = key_dotted(prefix);
+		rc = fzn_rpc_config_schema(&g_call, prefix, strlen(prefix), &v);
+	}
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* NOTHING MATCHED is said, and fails, where an empty answer read as done
+	 * (sec 1982). */
+	if (!v.count) {
+		say("no setting's key begins with %s: config-schema with no --key lists them all\n", prefix);
+		return 1;
+	}
 	for (size_t i = 0; i < v.count; i++) {
 		const fzn_rpc_config_schema_entry_t *e = &v.entries[i];
 		printf("%s\n", e->key);
@@ -4503,7 +4915,8 @@ static int do_config_get(const cli_opts_t *o) {
 		return 1;
 	}
 	static fzn_rpc_config_get_resp_t v;
-	const int rc = fzn_rpc_config_get(&g_call, o->key, strlen(o->key), &v);
+	int rc = fzn_rpc_config_get(&g_call, o->key, strlen(o->key), &v);
+	if (key_refused(rc) && strchr(o->key, '/')) rc = fzn_rpc_config_get(&g_call, key_dotted(o->key), strlen(o->key), &v);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* Provenance beside the value: without it a user cannot tell
 	 * an edit that took effect from one that was ignored. */
@@ -4544,12 +4957,19 @@ static int do_config_set(const cli_opts_t *o) {
 		say("failed to build request\n");
 		return 1;
 	}
-	const int rc = fzn_rpc_config_set(&g_call, o->key, strlen(o->key), o->value, strlen(o->value),
-	                                   *expect ? expect : NULL, strlen(expect), NULL);
+	const char *key = o->key;
+	const char *value = !strcmp(key_dotted(key), "net.address") ? address_spaced(o->value) : o->value;
+	int rc = fzn_rpc_config_set(&g_call, key, strlen(key), value, strlen(value), *expect ? expect : NULL,
+	                            strlen(expect), NULL);
+	if (key_refused(rc) && strchr(key, '/')) {
+		key = key_dotted(key);
+		rc = fzn_rpc_config_set(&g_call, key, strlen(key), value, strlen(value), *expect ? expect : NULL,
+		                        strlen(expect), NULL);
+	}
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* Held: taken, written within about a second (sec 1037). */
 	const int held = g_call.held;
-	printf(held ? "ok held (written within a second)\n" : waits_for_restart(o->key) ? "ok (restart required)\n" : "ok\n");
+	printf(held ? "ok held (written within a second)\n" : waits_for_restart(key) ? "ok (restart required)\n" : "ok\n");
 	return 0;
 }
 
@@ -4568,10 +4988,15 @@ static int do_config_clear(const cli_opts_t *o) {
 		say("failed to build request\n");
 		return 1;
 	}
-	const int rc = fzn_rpc_config_clear(&g_call, o->key, strlen(o->key));
+	const char *key = o->key;
+	int rc = fzn_rpc_config_clear(&g_call, key, strlen(key));
+	if (key_refused(rc) && strchr(key, '/')) {
+		key = key_dotted(key);
+		rc = fzn_rpc_config_clear(&g_call, key, strlen(key));
+	}
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	const int held = g_call.held;
-	printf(held ? "ok held (written within a second)\n" : waits_for_restart(o->key) ? "ok (restart required)\n" : "ok\n");
+	printf(held ? "ok held (written within a second)\n" : waits_for_restart(key) ? "ok (restart required)\n" : "ok\n");
 	return 0;
 }
 
@@ -4905,7 +5330,7 @@ static int do_group_member(const cli_opts_t *o, const char *cmd) {
 	                                                    strlen(o->peer))
 	                        : fzn_rpc_group_remove_member(&g_call, o->group, strlen(o->group),
 	                                                       o->peer, strlen(o->peer));
-	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (rc != FZN_RPC_OK) return who_failed(rc, o->peer, o->group);
 	if (needed) {
 		/* A proposal: another admin approves by asking the same. */
 		printf("proposed: %zu of the %zu admins needed agree; each other admin must ask the "
@@ -5162,15 +5587,37 @@ static int do_alarm(const char *cmd, const cli_opts_t *o) {
 	}
 	if (strcmp(cmd, "alarm-seen") == 0) {
 		if (!o->host) {
-			say("alarm-seen requires --host HEX\n");
+			say("alarm-seen requires --host H\n");
 			return 2;
 		}
-		rc = fzn_rpc_alarm_seen(&g_call, o->host, o->subject);
+		/* THE MACHINE AS host-list NAMES IT, by its name or its whole key,
+		 * as well as by the 16 digits alarm-list prints (sec 1982). */
+		char hex[17];
+		const char *host = o->host;
+		if (strlen(host) == 64 && strspn(host, "0123456789abcdef") == 64) {
+			memcpy(hex, host, 16);
+			hex[16] = '\0';
+			host = hex;
+		} else if (strlen(host) != 16 || strspn(host, "0123456789abcdef") != 16) {
+			host = hostup_target(host, hex);
+		}
+		if (strlen(host) != 16 || strspn(host, "0123456789abcdef") != 16) {
+			say("no machine of yours goes by %s: --host is its name as host-list lists it, its key, or the "
+			    "16 digits alarm-list prints\n",
+			    o->host);
+			return 1;
+		}
+		rc = fzn_rpc_alarm_seen(&g_call, host, o->subject);
 	} else if (strcmp(cmd, "alarm-clear") == 0) {
 		rc = fzn_rpc_alarm_clear(&g_call, o->subject);
 	} else if (strcmp(cmd, "alarm-raise") == 0) {
 		if (!o->kind || !o->text) {
 			say("alarm-raise requires --kind LEVEL --text T\n");
+			return 2;
+		}
+		if (strcmp(o->kind, "critical") && strcmp(o->kind, "error") && strcmp(o->kind, "warning")
+		    && strcmp(o->kind, "note")) {
+			say("--kind is critical, error, warning or note, not %s\n", o->kind);
 			return 2;
 		}
 		rc = fzn_rpc_alarm_raise(&g_call, o->subject, o->kind, o->text);
@@ -6549,6 +6996,17 @@ static int do_peer_rename(const cli_opts_t *o) {
 		return 1;
 	}
 	if (name_refused(o->name, 0)) return 1;
+	/* A KEY NO CONTACT HAS is refused: the node's rename is an add, and made
+	 * a contact the other was never asked about (sec 1982). */
+	const char *why = NULL;
+	if (!contact_named(&g_call, o->host, &why)) {
+		if (why && strcmp(why, "no such contact") == 0)
+			say("no contact has the key %.16s...: peer-list lists them, and peer-request asks a new one\n",
+			    o->host);
+		else
+			say("%s\n", why ? why : "no such contact");
+		return 1;
+	}
 	const int rc = fzn_rpc_peer_rename(&g_call, key, o->name, strlen(o->name));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("renamed %s\n", o->name);
@@ -6603,16 +7061,31 @@ static int do_contact_check(const cli_opts_t *o) {
 }
 
 static int do_message_send(const cli_opts_t *o) {
+	/* A GROUP'S LINE HAS ITS OWN VERB, said as such rather than as --to
+	 * missing (sec 1982). */
+	if (o->to_group && !o->to) {
+		say("message-send is to a contact: a group's line is group-send --group NAME --text TEXT\n");
+		return 2;
+	}
 	if (!o->to || !o->text) {
 		say("message-send requires --to NAME --text TEXT\n");
+		return 2;
+	}
+	if (!length_in(o->to, 1, CLI_WHO_MAX)) {
+		say("no contact is called that: a name is 1 to %d bytes, a key 64 hex\n", CLI_WHO_MAX);
 		return 1;
 	}
-	if (!length_in(o->to, 1, CLI_WHO_MAX) || !length_in(o->text, 1, FZN_RPC_PEER_TEXT_MAX)) {
-		say("invalid peer name or message text\n");
+	if (!o->text[0]) {
+		say("--text is empty: a line has something in it\n");
+		return 1;
+	}
+	if (strlen(o->text) > FZN_RPC_PEER_TEXT_MAX) {
+		say("the text is %zu bytes, and a line holds at most %d: send it as a file with file-send\n",
+		    strlen(o->text), FZN_RPC_PEER_TEXT_MAX);
 		return 1;
 	}
 	const int rc = fzn_rpc_message_send(&g_call, o->to, strlen(o->to), o->text, strlen(o->text));
-	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (rc != FZN_RPC_OK) return who_failed(rc, o->to, NULL);
 	printf("sent (no delivery confirmation)\n");
 	return 0;
 }
@@ -6773,7 +7246,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 				o->precision = FZN_RPC_LOCATION_PRECISION_REGION;
 			} else {
 				say("--precision must be exact, coarse, or region\n");
-				return 1;
+				return 2;
 			}
 		} else if (strcmp(argv[i], "--file") == 0 && i + 1 < argc) {
 			o->file = argv[++i];
@@ -6782,9 +7255,19 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			if (importing) o->import_paths[o->import_count++] = o->file;
 		} else if (importing && o->import_count > 0 && argv[i][0] != '-') {
 			o->import_paths[o->import_count++] = argv[i];
+		} else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+			o->help = 1;
 		} else {
-			usage(argv[0]);
-			return 1;
+			/* WHAT WAS WRONG, sec 1982, before the command's lines. */
+			int valued_flag = strcmp(argv[i], "--my-address") == 0 || strcmp(argv[i], "--item") == 0
+			                  || strcmp(argv[i], "--precision") == 0 || strcmp(argv[i], "--file") == 0;
+			for (size_t f = 0; f < sizeof valued / sizeof valued[0]; f++)
+				if (strcmp(argv[i], valued[f].flag) == 0) valued_flag = 1;
+			if (valued_flag) say("%s: %s needs a value after it\n", cmd, argv[i]);
+			else if (strncmp(argv[i], "--", 2) == 0) return option_unknown(cmd, argv[i]);
+			else say("%s takes no word \"%s\": every value follows the option it is for, as --name VALUE\n", cmd,
+			         argv[i]);
+			return verb_misused(cmd);
 		}
 	}
 	return 0;
@@ -6952,6 +7435,21 @@ static int do_rule_add(const cli_opts_t *o) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], code[FZN_RPC_VISIT_CODE_MAX + 1], id[9];
 	uint64_t seconds = 0;
 	if (!o->card && !login_who(o, who, sizeof who)) return 1;
+	/* A CONTACT'S NAME BARE is two people: the contact as themselves, and a
+	 * login of that name, which is what it was taken for without a word
+	 * (sec 1982). Both spellings said, neither guessed. */
+	if (!o->card && !strchr(o->name, ':')) {
+		const char *why = NULL;
+		const fzn_rpc_peer_list_entry_t *e = contact_named(&g_call, o->name, &why);
+		if (e || (why && strncmp(why, "two", 3) == 0)) {
+			char hex[65] = "KEY";
+			if (e) fzn_hex_encode(e->root_pubkey, 32, hex);
+			say("%s is a contact's name: --name fuzznet:%s for them as themselves, or --name login:%s "
+			    "for a login of that name\n",
+			    o->name, hex, o->name);
+			return 2;
+		}
+	}
 	memset(&r, 0, sizeof r);
 	r.level = -1;
 	/* AN EXCEPTION to what a rule of nothing takes away: still- and the level it gives. */
@@ -7236,6 +7734,13 @@ static void load_print(void *ctx, const fzn_rpc_load_t *l) {
 }
 
 static int do_load_show(const cli_opts_t *o) {
+	/* NOT THROUGH ANOTHER MACHINE: its question goes in binary, which --at
+	 * does not carry, and was answered "this fuzznet is too old" (sec 1982);
+	 * it says every machine already. */
+	if (o->at) {
+		say("load-show is not asked through --at: it already says how hard each of your machines works\n");
+		return 2;
+	}
 	const unsigned long every = o->every ? strtoul(o->every, NULL, 10) : 0;
 	if (o->every && (!every || every > 60 || strspn(o->every, "0123456789") != strlen(o->every))) {
 		say("load-show takes --every S, 1 to 60\n");
@@ -7801,9 +8306,11 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 	static const fzn_node_cli_face_t plain = { "fuzznet", NULL, NULL, NULL, NULL, NULL, NULL, 0 };
 	g_face = face && face->name ? face : &plain;
+	/* NO COMMAND: how one is written and where the list is, not the list. */
 	if (argc < 2) {
-		usage(argv[0]);
-		return 1;
+		fprintf(stderr, "usage: %s <command> [--node-socket PATH]\n`%s help` lists every command\n", argv[0],
+		        g_face->name);
+		return 2;
 	}
 	/* The first line is the version alone, which a script may parse; who
 	 * wrote it goes on a line of its own. */
@@ -7812,8 +8319,18 @@ int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 		if (g_face->copyright) printf("%s\n", g_face->copyright);
 		return 0;
 	}
-	if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
+	if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 || (strcmp(argv[1], "help") == 0 && argc == 2)) {
 		usage_to(stdout, argv[0]);
+		return 0;
+	}
+	/* help VERB: that command's lines, as VERB --help gives them. */
+	if (strcmp(argv[1], "help") == 0) {
+		if (argc > 3) {
+			say("help takes one command, or none for them all\n");
+			return 2;
+		}
+		if (!verb_known(argv[2])) return no_command(argv[2]);
+		verb_help(stdout, argv[2]);
 		return 0;
 	}
 	const char *cmd = argv[1];
@@ -7840,6 +8357,7 @@ int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 		const int own = g_face->command(g_face->ctx, &g_call, argc, argv);
 		if (own >= 0) return own;
 	}
+	if (!verb_known(cmd)) return no_command(cmd);
 #ifndef _WIN32
 	/* THE COMMAND hostup-run runs follows `--`, its own words untouched. */
 	if (strcmp(cmd, "hostup-run") == 0) {
@@ -7847,16 +8365,26 @@ int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 		while (dash < argc && strcmp(argv[dash], "--") != 0) dash++;
 		const int run_parsed = parse_options(dash, argv, cmd, &o);
 		if (run_parsed != 0) return run_parsed;
+		if (o.help) {
+			verb_help(stdout, cmd);
+			return 0;
+		}
 		return do_hostup_run(&o, dash < argc ? argv + dash + 1 : NULL);
 	}
 #endif
 	const int parsed = parse_options(argc, argv, cmd, &o);
 	if (parsed != 0) return parsed;
+	if (o.help) {
+		verb_help(stdout, cmd);
+		return 0;
+	}
 	if (o.at && !at_machine(o.at)) return 1;
 	const int rc = run_command(cmd, &o);
+	/* A COMMAND WITH LINES THAT NOTHING HERE RAN: a face's own written
+	 * otherwise than they say, which the face handed on. */
 	if (rc < 0) {
-		usage(argv[0]);
-		return 1;
+		say("%s was not written as its lines say\n", cmd);
+		return verb_misused(cmd);
 	}
 	held_said(chosen);
 	return rc;

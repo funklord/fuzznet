@@ -96938,3 +96938,89 @@ answer to an act is theirs to word from `fzn_rpc_store_held`. `fzn.store.lost` s
 the whole run after the start that found it -- the holder's rule is that alarms clear by
 detection, and nothing detects a person having read it. A disk that will not take even the
 32-byte mark at the first start (full before this host ever ran) keeps no mark, said at debug.
+
+## 1982. A mistake at the command line is said as itself, 2026-12-24 {#cli-mistakes}
+
+Status:  settled 2026-12-24
+Decides: cli-mistakes
+
+fuzzypickles' walk of `fzp` as a person's only client (their pin 2d42842d, 2026-12-24): an
+unknown command, an unknown option, a stray word, an option with no value, `fzp`, `fzp help`
+and `fzp VERB --help` were all answered with the whole usage, 536 lines on stderr, status 1,
+with no word of what was wrong. Several refusals named another reason than the true one, three
+commands did something nobody asked for, and the next step was not said.
+
+**A mistake and its command's lines.** The usage stays the one list of commands: an entry is
+a line opening with two spaces and a command, with the lines under it, and is about its first
+word and each after a ` | ` on its first line -- so a command added with its lines is known
+without a second list, a face's own commands (`fzp`'s) included. Now:
+
+- no command: how one is written and `NAME help`, status 2;
+- a command nobody has: `no command peer-requests; did you mean peer-request,
+  peer-request-list, ...?`, status 2 -- up to four, by edit distance (2, or 3 past eight
+  letters) or opening with what was typed less its last letter;
+- an option no command takes: `message-send does not take --too; did you mean --to?` and the
+  command's lines, the guess from the options its lines name, else from all;
+- an option with no value, and a word with no option before it, each said, with the lines;
+- `help` and `--help`: the whole list on stdout, 0; `help VERB` and `VERB --help`: that
+  command's lines alone, on stdout, 0;
+- a command with lines that nothing ran (a face's own, written otherwise than its lines say
+  and handed on): said, with its lines, 2.
+
+Options are still parsed once for every command (sec 1583): an option some other command
+takes is not refused where it does nothing, as scripts pass options a command ignores
+(`--my-address`). Refusing them per command is open, and would need each command's options
+listed beside its lines.
+
+**Status 2 for a usage mistake, 1 for a failure, everywhere**: a missing or malformed option
+is 2 in every command now (alarm-seen, inbox --offset and hostup-hold were the only ones).
+
+**The true reason** -- each found at fzp's walk, each now said:
+
+| typed | said now |
+|---|---|
+| group-add-member --group nosuch | no such group: nosuch (group-list lists them) |
+| message-send --to-group g | a group's line is group-send --group NAME --text TEXT (2) |
+| message-send, empty or too long | --text is empty / the text is N bytes, and a line holds at most M |
+| inbox --peer nosuch | no such contact: nosuch (peer-list lists them) |
+| call-history --peer KEY | answered: a contact by its key goes as its name |
+| load-show --at web | load-show is not asked through --at: it already says every machine (2) |
+| file-send of a missing file, a directory | the file's own error; a directory is not sent |
+| file-save over a file there | PATH is there already, before anything is fetched |
+| alarm-seen --host KEY (64 hex) | taken: a name as host-list lists it, the key, or 16 digits |
+| alarm-raise --kind bad | --kind is critical, error, warning or note (2) |
+| config-schema --key net.zz | no setting's key begins with net.zz, status 1 |
+| login-remove of no login | refused: no login for network |
+
+A refusal about a contact or a group is asked again of the lists only once the node has
+refused, so what works costs nothing more. `load-show --at` was the binary question `--at`
+does not carry (it goes as lines), answered "too old" by the fallback; every binary call
+through `--at` meets the same, which is left for the calls that have a reason to go through.
+
+**Done, and not what was asked** -- now refused:
+
+- `peer-rename --host KEY` of a key no contact has: the node's rename is an add, and made a
+  contact the other was never asked about; refused, saying peer-request asks a new one;
+- `login-password --name WHO` for WHO with no login for AUDIENCE (network unless `--for`,
+  new in its lines);
+- `rule-add --name bo` where bo is a contact's name: both meanings said, `fuzznet:KEY` for
+  them as themselves and `login:bo` for a login of that name, status 2. Neither is guessed.
+
+**The next step named.** A refusal naming a setting by its slashes (the node's text protocol
+writes `net/address`, `message/unsend`) is said with dots, as config-schema lists and
+config-set takes, once the schema has a key by those dots; after it, what changes it:
+`config-set --key net.address --value HOST:PORT` for an address (also for "has no
+address"), `--value on turns it on` for a flag, config-get and config-set for the rest.
+config-get, -set, -clear and -schema take the slashes too, asked again with dots only where
+the node said it is no setting's key. `net.address` takes HOST:PORT, as every `--address`
+does, written as the HOST PORT it keeps; a value with more than one colon (IPv6) goes as typed.
+config-set's lines say how a machine is named (`host.name`) and where it is reached; host-list
+says its names are each machine's `host.name`. The help's own slashes are dots.
+
+**Tests:** `tool/live_node_cli.py` o to r: o, every kind of mistake above and help by command;
+p, the table but load-show --at (one host has no other machine to go through); q, the three
+refusals, and nothing made; r, no address said with its line, net/address HOST:PORT set and
+read back as net.address HOST PORT, host.name in config-set's lines, unsend off with how it is
+turned on. Each check fails at d5903121's command line (built from it beside this tree's
+library). Phases a and e expect 2 for no command and an unknown one. Sabotage: one entry per
+behaviour fix, 22, each applied by hand and caught by its phase.
