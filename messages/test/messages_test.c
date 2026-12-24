@@ -2093,6 +2093,195 @@ static void test_every_line_order_read_into_lines(void)
 	      "the old shape's rows stay after the upgrade");
 }
 
+/* EVERYONE'S ORDER PUT BACK INTO THE OLD SHAPE, sec 2022: A's lines
+ * `first` to `last` (ids), written to `in[id % 2]` in turn, named by their
+ * conversation and their place there in the old rows, `places` the place in
+ * its conversation of the line `first`'s conversation and the other's. At
+ * layout `layout`; at layout 2 the new rows go, at 3 the new order is cut
+ * back to `keep` lines, as a build from before sec 1987 left a store it
+ * wrote into. */
+static int old_shape(uint8_t first, uint8_t last, const uint8_t *in[2], uint64_t places[2], uint64_t layout,
+                     uint64_t keep)
+{
+	static const uint8_t nobody[FZN_PUBKEY_LEN];
+	uint8_t chunk[FZN_MESSAGES_INDEX_CHUNK * (FZN_PUBKEY_LEN + 8u)], b[8], row[FZN_PUBKEY_LEN];
+	size_t at = 0, len = sizeof(chunk);
+	uint32_t c = 0;
+	unsigned n;
+	int ok = 1;
+
+	for (n = first; n <= last && ok; n++) {
+		memcpy(chunk + at * (FZN_PUBKEY_LEN + 8u), in[n % 2u], FZN_PUBKEY_LEN);
+		fzn_put_be64(chunk + at * (FZN_PUBKEY_LEN + 8u) + FZN_PUBKEY_LEN, places[n % 2u]++);
+		if (++at == FZN_MESSAGES_INDEX_CHUNK || n == last) {
+			len = at * (FZN_PUBKEY_LEN + 8u);
+			ok = derived_save("allchnk", c++, chunk, len);
+			at = 0;
+		}
+	}
+	fzn_put_be64(b, (uint64_t)(last - first + 1u));
+	ok = ok && derived_save("alls", 0u, b, 8u);
+	fzn_put_be64(b, layout);
+	ok = ok && derived_save("layout", 0u, b, 8u);
+	if (layout == 2u)
+		for (c = 0; ok && c * FZN_MESSAGES_INDEX_CHUNK < last; c++)
+			ok = derived_row("allslchk", nobody, c, row) && (mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row), 1);
+	fzn_put_be64(b, layout == 2u ? 0u : keep);
+	return ok && derived_save("allsl", 0u, b, 8u);
+}
+
+/* THE IDS OF A'S LINES LISTED, of `contact`'s or everyone's for NULL, every
+ * page: how many, or -1 when a page was refused. */
+static int ids_listed(const uint8_t *contact, uint8_t ids[64])
+{
+	size_t n = 0, i;
+
+	do {
+		if (!list(&A, contact, n, FZN_MESSAGES_PAGE_MAX))
+			return -1;
+		for (i = 0; i < count && n < 64u; i++)
+			ids[n++] = page[i].id[0];
+	} while (more && count && n < 64u);
+	return (int)n;
+}
+
+/* Whether everyone's listing holds lines `last` down to 1, each once, in
+ * that order. */
+static int all_listed(uint8_t last)
+{
+	uint8_t ids[64];
+	int i;
+
+	if (ids_listed(NULL, ids) != last)
+		return 0;
+	for (i = 0; i < last; i++)
+		if (ids[i] != (uint8_t)(last - i))
+			return 0;
+	return 1;
+}
+
+/* A 22000-LINE STORE'S FIRST START held a phone 1 to 3 minutes, and began
+ * from nothing if ended (fuzzypickles, 2026-12-24): the old order is read
+ * a step at a time now, whole chunks, from the newest down, and a line
+ * written meanwhile, and one put in its written place below, keep their
+ * order and every line once. */
+static void test_every_line_order_read_a_step_at_a_time(void)
+{
+	static const uint8_t nobody[FZN_PUBKEY_LEN];
+	const uint8_t *in[2];
+	uint64_t places[2] = { 0u, 0u }, left = 9, total = 9;
+	uint8_t b[8], row[FZN_PUBKEY_LEN], ids[64], mark_bytes[24];
+	size_t len = 0;
+	int rebuilt = -1, ok = 1;
+	unsigned n;
+
+	in[0] = Y;
+	in[1] = X;
+	setup();
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK, "fixture: a new store");
+	for (n = 1; n <= 36u && ok; n++)
+		ok = write_line(&A, in[n % 2u], FZN_MESSAGE_OUT, (uint8_t)n, "line");
+	CHECK(ok && old_shape(1u, 36u, in, places, 2u, 0u) && ids_listed(NULL, ids) == 0,
+	      "fixture: 36 lines, everyone's order in the old shape");
+	CHECK(fzn_messages_upgrade_step(&A.m, 1u, &left, &total) == FZN_MESSAGES_OK && left == 2u && total == 3u
+	              && ids_listed(NULL, ids) == 4 && ids[0] == 36u && ids[3] == 33u,
+	      "a step reads one chunk, the newest, and everyone's listing holds its four lines meanwhile");
+	clock_ms += 1000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 37u, "meanwhile") && ids_listed(NULL, ids) == 5 && ids[0] == 37u
+	              && ids[1] == 36u,
+	      "a line written meanwhile is listed above what was read");
+	saves_left = 0;
+	CHECK(fzn_messages_upgrade_step(&A.m, 1u, &left, &total) == FZN_MESSAGES_ERR_BACKEND,
+	      "fixture: a step the store refuses, as a start ended there");
+	saves_left = -1;
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK && rebuilt == 0 && all_listed(37u),
+	      "the upgrade goes on from the mark: everyone's 37 lines once each, in the order learned");
+	CHECK(derived_row("alls", nobody, 0u, row)
+	              && !mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
+	              && derived_row("allsup", nobody, 0u, row)
+	              && !mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
+	              && fzn_messages_upgrade_step(&A.m, 4u, &left, &total) == FZN_MESSAGES_OK && left == 0u
+	              && total == 0u,
+	      "done, the old rows and the mark are gone, and a step finds nothing to read");
+
+	/* STEPS THAT READ THE LAST CHUNK AND GO ON TO THE OLD ROWS: the mark
+	 * says the reading is done before any old row goes, or the next step
+	 * reads again what it names and finds it gone. */
+	setup();
+	places[0] = places[1] = 0u;
+	ok = fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK;
+	for (n = 1; n <= 36u && ok; n++)
+		ok = write_line(&A, in[n % 2u], FZN_MESSAGE_OUT, (uint8_t)n, "line");
+	ok = ok && old_shape(1u, 36u, in, places, 2u, 0u);
+	CHECK(ok && fzn_messages_upgrade_step(&A.m, 3u, &left, &total) == FZN_MESSAGES_OK && left == 1u
+	              && derived_row("allsup", nobody, 0u, row)
+	              && mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, mark_bytes, sizeof(mark_bytes), &len)
+	              && len == 24u && fzn_get_be64(mark_bytes + 16u) == 0u,
+	      "a step that reads the last chunk leaves the mark saying none is left to read, the old rows still to go");
+	for (n = 0; ok && left && n < 8u; n++)
+		ok = fzn_messages_upgrade_step(&A.m, 1u, &left, &total) == FZN_MESSAGES_OK;
+	CHECK(ok && left == 0u && all_listed(36u),
+	      "and the old rows gone, every line is listed once, in the order learned");
+
+	/* A LINE PUT IN BELOW, mid-way: the places the rest name move. */
+	setup();
+	places[0] = places[1] = 0u;
+	ok = fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK;
+	clock_ms += 10000u;
+	for (n = 1; n <= 36u && ok; n++)
+		ok = write_line(&A, in[n % 2u], FZN_MESSAGE_OUT, (uint8_t)n, "line");
+	CHECK(ok && old_shape(1u, 36u, in, places, 2u, 0u)
+	              && fzn_messages_upgrade_step(&A.m, 1u, &left, &total) == FZN_MESSAGES_OK && left == 2u,
+	      "fixture: 36 lines in the old shape, a chunk of them read");
+	clock_ms -= 9000000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 37u, "written before them") && ids_listed(X, ids) == 19
+	              && ids[18] == 37u,
+	      "a line of X's stamped before all of them is put in below them, moving every place");
+	CHECK(fzn_messages_upgrade_step(&A.m, 4u, &left, &total) == FZN_MESSAGES_OK && left == 0u && total == 0u,
+	      "and the reading was finished first, in one go");
+	{
+		int i, seen[38] = { 0 };
+
+		ok = ids_listed(NULL, ids) == 37 && ids[0] == 37u;
+		for (i = 0; ok && i < 37; i++)
+			ok = ids[i] >= 1u && ids[i] <= 37u && !seen[ids[i]]++;
+		CHECK(ok, "everyone's listing holds each of the 37 once, none named in another's place");
+	}
+}
+
+/* LINES AN OLDER PROGRAM WROTE INTO A STORE AT THIS LAYOUT, sec 2022: a
+ * build from before sec 1987 keeps everyone's order in the old rows alone,
+ * so a store it had since this build read it -- an update undone, or the
+ * node of an older package left running -- listed those lines in their
+ * conversations and nowhere in everyone's listing (fuzzypickles,
+ * 2026-12-24). Read in at the next upgrade, above what was listed. */
+static void test_lines_an_older_program_wrote(void)
+{
+	const uint8_t *in[2];
+	uint64_t places[2] = { 5u, 5u };
+	uint8_t ids[64];
+	int rebuilt = -1, ok = 1;
+	unsigned n;
+
+	in[0] = Y;
+	in[1] = X;
+	setup();
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK, "fixture: a new store");
+	for (n = 1; n <= 14u && ok; n++)
+		ok = write_line(&A, in[n % 2u], FZN_MESSAGE_OUT, (uint8_t)n, "line");
+	/* 11 TO 14 AS THE OLDER PROGRAM WROTE THEM: in their conversations and
+	 * the old order, not the new. */
+	CHECK(ok && old_shape(11u, 14u, in, places, 3u, 10u) && ids_listed(NULL, ids) == 10 && ids_listed(X, ids) == 7,
+	      "fixture: 14 lines, the last 4 in the old order alone");
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK && all_listed(14u),
+	      "upgraded, everyone's listing does not hold the lines the older program wrote");
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK && all_listed(14u),
+	      "and a second upgrade reads them in no second time");
+	clock_ms += 1000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 15u, "after") && all_listed(15u),
+	      "a line written after goes above them");
+}
+
 static void test_reindex_rebuilds_from_nothing(void)
 {
 	size_t marks = 0, i;
@@ -2833,6 +3022,8 @@ int main(void)
 	test_the_current_month_stays();
 	test_a_trim_reaches_every_device_key();
 	test_every_line_order_read_into_lines();
+	test_every_line_order_read_a_step_at_a_time();
+	test_lines_an_older_program_wrote();
 	test_reindex_rebuilds_from_nothing();
 	test_a_month_forgotten_leaves_shells();
 	test_a_line_taken_back();

@@ -20098,8 +20098,8 @@ SABOTAGES = [
 	(
 		"messages-shift-keeps-clean",
 		'messages/messages.c',
-		'\twas_clean = load_number(m, "clean", contact) != 0u;\n\tif (was_clean && !save_number(m, "clean", contact, 0u))\n\t\treturn 0;\n',
-		'\twas_clean = load_number(m, "clean", contact) != 0u;\n',
+		'\tif (!all_settle(m) || (was_clean && !save_number(m, "clean", contact, 0u)))\n\t\treturn 0;\n',
+		'\tif (!all_settle(m))\n\t\treturn 0;\n',
 		"a line cut part way through a shift is shown on two pages, its doubled entry read as a place -- sec 790",
 	),
 	(
@@ -22105,9 +22105,49 @@ SABOTAGES = [
 	(
 		"messages-alls-read-into-lines",
 		"messages/messages.c",
-		"\t\tif (!all_to_lines(m) || !save_number(m, \"layout\", NOBODY, LAYOUT_LINES)\n",
-		"\t\tif (!save_number(m, \"layout\", NOBODY, LAYOUT_LINES)\n",
-		"a store from before sec 1987 lists nobody's lines together after its upgrade; messages_test -- sec 1987",
+		"\t\t\tif (!all_bytes(m, \"allchnk\", j * FZN_MESSAGES_INDEX_CHUNK + i, contact, &at)\n",
+		"\t\t\tif (1 || !all_bytes(m, \"allchnk\", j * FZN_MESSAGES_INDEX_CHUNK + i, contact, &at)\n",
+		"a store from before sec 1987 lists nobody's lines together after its upgrade; messages_test -- sec 1987, 2022",
+	),
+	(
+		"messages-older-build-read-in",
+		"messages/messages.c",
+		"\tif (layout >= LAYOUT_LINES && old == 0u)\n\t\treturn 1;\n",
+		"\tif (layout >= LAYOUT_LINES)\n\t\treturn 1;\n",
+		"lines a build from before sec 1987 wrote into a store at the new layout are listed in their "
+		"conversations and not in everyone's; messages_test, live_old_order a -- sec 2022",
+	),
+	(
+		"messages-order-done-before-old-rows-go",
+		"messages/messages.c",
+		"\tif (reading && !all_mark_save(m, &k))\n\t\treturn 0;\n",
+		"",
+		"a step that reads the last chunk and removes old rows leaves the mark where it began, and the "
+		"next reads those chunks again from rows gone: 96 of 22000 lines listed nowhere; messages_test -- sec 2022",
+	),
+	(
+		"messages-order-step-marks",
+		"messages/messages.c",
+		"\t\t*left = k.left;\n\t\treturn all_mark_save(m, &k);\n",
+		"\t\t*left = k.left;\n\t\treturn 1;\n",
+		"a start ended part way through reading everyone's old order begins it again from nothing; "
+		"live_old_order b -- sec 2022",
+	),
+	(
+		"messages-insertion-reads-first",
+		"messages/messages.c",
+		"\tif (!all_settle(m) || (was_clean && !save_number(m, \"clean\", contact, 0u)))\n",
+		"\tif ((was_clean && !save_number(m, \"clean\", contact, 0u)))\n",
+		"a line put in its place while everyone's old order is read moves the places the rest of it "
+		"names, and they name its neighbours; messages_test -- sec 2022",
+	),
+	(
+		"daemon-order-stepped",
+		"node/daemon.c",
+		"\t\terr = fzn_messages_upgrade_step(&node_messages.m, chunks, &left, &total);\n",
+		"\t\terr = fzn_messages_upgrade_step(&node_messages.m, (size_t)-1, &left, &total);\n",
+		"everyone's old order read in one go at the first start, answering nobody meanwhile; "
+		"live_old_order b -- sec 2022",
 	),
 	(
 		"messages-order-by-the-writers-stamp",

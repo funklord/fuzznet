@@ -501,6 +501,17 @@ int fzn_messages_behind(const fzn_messages_t *m);
  * held any conversation to rebuild. Call it with every device listed, before anything lists lines. */
 fzn_messages_err_t fzn_messages_upgrade(const fzn_messages_t *m, int *rebuilt);
 
+/* A STEP OF THE UPGRADE, sec 2022: up to `chunks` of every line's order
+ * read from the shape before sec 1987 -- at layout 2, or what a build from
+ * before it wrote into a store at this layout -- a chunk 16 lines. `*left`
+ * says the chunks still to read, 0 once done or when there was nothing to,
+ * and `*total` (may be NULL) the chunks of the reading under way. A store
+ * so read lists everyone's lines meanwhile, the newest of them first, and a
+ * start ended part way goes on from where it got. Then `fzn_messages_upgrade`,
+ * which finishes what is left in one go. */
+fzn_messages_err_t fzn_messages_upgrade_step(const fzn_messages_t *m, size_t chunks, uint64_t *left,
+                                             uint64_t *total);
+
 /* DESTROY `contact`'s keys for `epoch`, this device's and every listed
  * device's, and let go of that month's text in the rows -- each removed and
  * its head saved again -- so that month's lines are shells here. What a

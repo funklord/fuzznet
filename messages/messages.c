@@ -1072,19 +1072,38 @@ static int conversations_clear(const fzn_messages_t *m)
 #define ALL_ENTRY_LEN (FZN_PUBKEY_LEN + 8u)
 #define ALL_CHUNK_BYTES (FZN_MESSAGES_INDEX_CHUNK * ALL_ENTRY_LEN)
 
+/* The store's layout: 1 once lines are kept in rows (sec 536), 2 once those
+ * rows are kept opened (sec 539), 3 once every line's order names lines and
+ * not places (sec 1987). */
+#define LAYOUT_ROWS 2u
+#define LAYOUT_LINES 3u
+
+/* A CHUNK OF EITHER SHAPE held, by its name: the reading below takes the
+ * old shape's chunks while it writes the new's, of the same numbers. */
 static struct {
 	int valid;
+	const char *name;
 	uint32_t chunk;
 	size_t len;
 	uint8_t bytes[ALL_CHUNK_BYTES];
 } all_held;
 
+static int all_begin(const fzn_messages_t *m);
+static int all_settle(const fzn_messages_t *m);
+static int all_mark_clear(const fzn_messages_t *m);
+
 static int all_append(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq)
 {
 	uint8_t row[FZN_PUBKEY_LEN], chunk[ALL_CHUNK_BYTES];
-	uint64_t n = load_number(m, "allsl", NOBODY);
-	size_t in_chunk = (size_t)(n % FZN_MESSAGES_INDEX_CHUNK), len = 0;
+	uint64_t n;
+	size_t in_chunk, len = 0;
 
+	/* A READING OF THE OLD SHAPE BEGUN FIRST, sec 2022, so its place is
+	 * kept below this line and a begin after cannot clear the line out. */
+	if (!all_begin(m))
+		return 0;
+	n = load_number(m, "allsl", NOBODY);
+	in_chunk = (size_t)(n % FZN_MESSAGES_INDEX_CHUNK);
 	all_held.valid = 0;
 	if (n / FZN_MESSAGES_INDEX_CHUNK > UINT32_MAX
 	    || !index_row(m, "allslchk", NOBODY, (uint32_t)(n / FZN_MESSAGES_INDEX_CHUNK), row))
@@ -1110,7 +1129,7 @@ static int all_bytes(const fzn_messages_t *m, const char *chunk_name, uint64_t k
 	uint32_t c = (uint32_t)(k / FZN_MESSAGES_INDEX_CHUNK);
 	size_t at = (size_t)(k % FZN_MESSAGES_INDEX_CHUNK) * ALL_ENTRY_LEN;
 
-	if (!all_held.valid || all_held.chunk != c) {
+	if (!all_held.valid || all_held.chunk != c || strcmp(all_held.name, chunk_name) != 0) {
 		uint8_t row[FZN_PUBKEY_LEN];
 
 		all_held.valid = 0;
@@ -1118,6 +1137,7 @@ static int all_bytes(const fzn_messages_t *m, const char *chunk_name, uint64_t k
 		    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, all_held.bytes,
 		                       sizeof(all_held.bytes), &all_held.len))
 			return 0;
+		all_held.name = chunk_name;
 		all_held.chunk = c;
 		all_held.valid = 1;
 	}
@@ -1459,7 +1479,9 @@ static int index_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	 * place. Said before the first entry moves, and said again once the
 	 * line is in, where it was clean before: a whole shift doubles nothing. */
 	was_clean = load_number(m, "clean", contact) != 0u;
-	if (was_clean && !save_number(m, "clean", contact, 0u))
+	/* A READING OF EVERY LINE'S OLD ORDER finished first, sec 2022: its
+	 * entries name places, which the shift moves. */
+	if (!all_settle(m) || (was_clean && !save_number(m, "clean", contact, 0u)))
 		return 0;
 	if (!shift_up(m, contact, p, n) || !all_append(m, device, seq))
 		return 0;
@@ -3360,7 +3382,13 @@ fzn_messages_err_t fzn_messages_reindex(const fzn_messages_t *m, size_t *marks)
 	for (d = 0; d < m->device_count; d++)
 		if (fzn_node_journal_base(m->journal, m->devices[d], FZN_MESSAGE_STREAM) > 1u)
 			return FZN_MESSAGES_ERR_WINDOW;
+	/* A READING UNDER WAY ENDS WITH THE ORDER IT READ INTO, sec 2022, and
+	 * a store with rows is at the new shape once the absorb rebuilds it:
+	 * left at layout 2, the next begin would clear what it rebuilt. */
 	if (!conversations_clear(m) || !all_clear(m) || !month_totals_clear(m))
+		return FZN_MESSAGES_ERR_BACKEND;
+	if (!all_mark_clear(m)
+	    || (load_number(m, "layout", NOBODY) == LAYOUT_ROWS && !save_number(m, "layout", NOBODY, LAYOUT_LINES)))
 		return FZN_MESSAGES_ERR_BACKEND;
 	for (d = 0; d < m->device_count; d++) {
 		uint64_t seq, held = fzn_node_journal_received(m->journal, m->devices[d],
@@ -3411,34 +3439,191 @@ fzn_messages_err_t fzn_messages_reindex(const fzn_messages_t *m, size_t *marks)
 	return fzn_messages_absorb(m, at, NULL, NULL, marks);
 }
 
-/* The store's layout: 1 once lines are kept in rows (sec 536), 2 once those
- * rows are kept opened (sec 539), 3 once every line's order names lines and
- * not places (sec 1987). */
-#define LAYOUT_ROWS 2u
-#define LAYOUT_LINES 3u
+/* EVERY LINE'S ORDER READ INTO ITS NEW SHAPE A CHUNK AT A TIME, sec 2022:
+ * each entry of the old, a conversation and a place there, as the line that
+ * place holds (sec 1987). Read in one go, an entry a time, each entry saved
+ * its chunk and the count again: 22000 lines held a phone's first start 1
+ * to 3 minutes, answering nobody, and a start ended part way began again
+ * from nothing.
+ *
+ * NOW A PLACE IS KEPT FOR THEM FIRST, the old entries' number rounded up to
+ * whole chunks, and the count of every line's order says so at once; a
+ * line written meanwhile goes in above it. Each step writes whole chunks
+ * from the newest down, so a listing meanwhile reads a beginning of what it
+ * will read once done, and saves the mark once: `allsup`, where the place
+ * begins, how many chunks it has and how many are still to read. A start
+ * ended part way goes on from the mark; a step cut between a chunk and the
+ * mark writes the same chunk again. An entry that names no line -- a crash
+ * of the old shape left it doubled or out of reach -- is kept empty, which
+ * a listing passes over. Done, the old rows go, a step at a time too,
+ * then the layout says so, then the mark.
+ *
+ * A PLACE MOVES ONLY BY A LINE PUT IN BELOW IT (`shift_up`) or a rebuild,
+ * so an insertion reads what is left in one go first; a line appended
+ * moves nothing.
+ *
+ * AND WHAT AN OLDER PROGRAM WROTE INTO THE OLD SHAPE SINCE: a store at this
+ * layout opened again by a build from before it -- an update undone, a node
+ * of an older package left running -- kept its new lines in the old rows
+ * alone, and everyone's listing never had them. Their place is kept after
+ * every line's order as it stands, from the next whole chunk, and read the
+ * same way. */
+#define ALL_MARK_LEN 24u
 
-/* EVERY LINE'S ORDER READ ONCE INTO ITS NEW SHAPE, sec 1987: each entry of
- * the old, a conversation and a place there, as the line that place holds.
- * Written under the new rows' names, cleared first, so a crash part way
- * starts it again; the old rows go only after the layout says it is done.
- * A place a crash left doubled, or out of reach, names a neighbouring line
- * or none, as it did in the old shape; nothing else is lost. */
-static int all_to_lines(const fzn_messages_t *m)
+typedef struct {
+	uint64_t base, chunks, left;
+} all_mark_t;
+
+static int all_mark_row(const fzn_messages_t *m, uint8_t row[FZN_PUBKEY_LEN])
 {
-	uint8_t contact[FZN_PUBKEY_LEN];
-	uint64_t n = load_number(m, "alls", NOBODY), k, i;
-	entry_t e;
+	return index_row(m, "allsup", NOBODY, 0u, row);
+}
 
-	if (!all_clear_named(m, "allsl", "allslchk"))
+static int all_mark_load(const fzn_messages_t *m, all_mark_t *k)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[ALL_MARK_LEN];
+	size_t len = 0;
+
+	if (!all_mark_row(m, row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
+	    || len != sizeof(b))
 		return 0;
-	for (k = 0; k < n; k++) {
-		if (!all_bytes(m, "allchnk", k, contact, &i) || !index_entry(m, contact, i, &e))
-			continue;
-		/* all_append lets the old chunk go, so the next read loads it again. */
-		if (!all_append(m, e.device, e.seq))
+	k->base = fzn_get_be64(b);
+	k->chunks = fzn_get_be64(b + 8u);
+	k->left = fzn_get_be64(b + 16u);
+	return k->left <= k->chunks;
+}
+
+static int all_mark_save(const fzn_messages_t *m, const all_mark_t *k)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[ALL_MARK_LEN];
+
+	fzn_put_be64(b, k->base);
+	fzn_put_be64(b + 8u, k->chunks);
+	fzn_put_be64(b + 16u, k->left);
+	return all_mark_row(m, row)
+	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b));
+}
+
+static int all_mark_clear(const fzn_messages_t *m)
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	return all_mark_row(m, row) && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row);
+}
+
+/* THE LAST CHUNK OF EVERY LINE'S ORDER FILLED OUT with empty entries, so
+ * the place kept begins at a chunk of its own. */
+static int all_pad(const fzn_messages_t *m, uint64_t n)
+{
+	uint8_t row[FZN_PUBKEY_LEN], chunk[ALL_CHUNK_BYTES];
+	size_t in_chunk = (size_t)(n % FZN_MESSAGES_INDEX_CHUNK), len = 0;
+
+	all_held.valid = 0;
+	if (n / FZN_MESSAGES_INDEX_CHUNK > UINT32_MAX
+	    || !index_row(m, "allslchk", NOBODY, (uint32_t)(n / FZN_MESSAGES_INDEX_CHUNK), row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk), &len)
+	    || len < in_chunk * ALL_ENTRY_LEN)
+		return 0;
+	/* PAST THE COUNT, what a crash left of an append the count never
+	 * followed is emptied too, or the place kept would list it. */
+	memset(chunk + in_chunk * ALL_ENTRY_LEN, 0, sizeof(chunk) - in_chunk * ALL_ENTRY_LEN);
+	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk));
+}
+
+/* A READING BEGUN where one is wanted and none is under way: 1 also when
+ * none is wanted, 0 when the store refused. */
+static int all_begin(const fzn_messages_t *m)
+{
+	const uint64_t layout = load_number(m, "layout", NOBODY);
+	uint64_t old, have;
+	all_mark_t k;
+
+	if (layout < LAYOUT_ROWS || all_mark_load(m, &k))
+		return 1;
+	old = load_number(m, "alls", NOBODY);
+	if (layout >= LAYOUT_LINES && old == 0u)
+		return 1;
+	/* AT LAYOUT 2 what the new rows hold is a reading's that a crash cut
+	 * short, from before the mark: cleared. */
+	if (layout == LAYOUT_ROWS && !all_clear_named(m, "allsl", "allslchk"))
+		return 0;
+	have = layout == LAYOUT_ROWS ? 0u : load_number(m, "allsl", NOBODY);
+	if (have % FZN_MESSAGES_INDEX_CHUNK && !all_pad(m, have))
+		return 0;
+	k.base = (have + FZN_MESSAGES_INDEX_CHUNK - 1u) / FZN_MESSAGES_INDEX_CHUNK;
+	k.chunks = k.left = (old + FZN_MESSAGES_INDEX_CHUNK - 1u) / FZN_MESSAGES_INDEX_CHUNK;
+	if (k.base + k.chunks > UINT32_MAX)
+		return 0;
+	/* THE COUNT BEFORE THE MARK: cut between, the next begin keeps a place
+	 * again past this one, which stays empty. */
+	return save_number(m, "allsl", NOBODY, (k.base + k.chunks) * FZN_MESSAGES_INDEX_CHUNK)
+	       && all_mark_save(m, &k);
+}
+
+/* UP TO `chunks` OF THE READING UNDER WAY, and `*left` what is left of it:
+ * the chunks still to read, 1 while only old rows are left to remove, 0
+ * once done and when none was under way. 0 when the store refused. */
+static int all_step(const fzn_messages_t *m, uint64_t chunks, uint64_t *left)
+{
+	uint8_t row[FZN_PUBKEY_LEN], chunk[ALL_CHUNK_BYTES], contact[FZN_PUBKEY_LEN];
+	uint64_t old, j, i, at;
+	all_mark_t k;
+	entry_t e;
+	int reading;
+
+	*left = 0u;
+	if (!all_mark_load(m, &k))
+		return 1;
+	old = load_number(m, "alls", NOBODY);
+	reading = k.left > 0u;
+	for (; k.left > 0u && chunks > 0u; k.left--, chunks--) {
+		j = k.left - 1u;
+		memset(chunk, 0, sizeof(chunk));
+		for (i = 0; i < FZN_MESSAGES_INDEX_CHUNK && j * FZN_MESSAGES_INDEX_CHUNK + i < old; i++) {
+			if (!all_bytes(m, "allchnk", j * FZN_MESSAGES_INDEX_CHUNK + i, contact, &at)
+			    || !index_entry(m, contact, at, &e))
+				continue;
+			memcpy(chunk + i * ALL_ENTRY_LEN, e.device, FZN_PUBKEY_LEN);
+			fzn_put_be64(chunk + i * ALL_ENTRY_LEN + FZN_PUBKEY_LEN, e.seq);
+		}
+		all_held.valid = 0;
+		if (!index_row(m, "allslchk", NOBODY, (uint32_t)(k.base + j), row)
+		    || !m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk)))
 			return 0;
 	}
-	return 1;
+	if (k.left > 0u) {
+		*left = k.left;
+		return all_mark_save(m, &k);
+	}
+	/* THE READING SAID DONE BEFORE AN OLD ROW GOES: with the mark left
+	 * where the step began, the next read those chunks again from rows
+	 * gone, and 96 of 22000 lines were listed nowhere. */
+	if (reading && !all_mark_save(m, &k))
+		return 0;
+	/* THE OLD ROWS GO A STEP AT A TIME TOO, the newest first, the count
+	 * following: 1375 removed in one go held the loop 2 s at load. A
+	 * removal costs no sync, so a step takes 16 for each chunk it reads. */
+	chunks = chunks > UINT64_MAX / 16u ? UINT64_MAX : chunks * 16u;
+	for (old = (old + FZN_MESSAGES_INDEX_CHUNK - 1u) / FZN_MESSAGES_INDEX_CHUNK; old > 0u && chunks > 0u;
+	     old--, chunks--)
+		if (!index_row(m, "allchnk", NOBODY, (uint32_t)(old - 1u), row)
+		    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row))
+			return 0;
+	if (old > 0u) {
+		*left = 1u;
+		return save_number(m, "alls", NOBODY, old * FZN_MESSAGES_INDEX_CHUNK);
+	}
+	return all_clear_named(m, "alls", "allchnk") && save_number(m, "layout", NOBODY, LAYOUT_LINES)
+	       && all_mark_clear(m);
+}
+
+/* WHAT IS LEFT OF A READING, read in one go. */
+static int all_settle(const fzn_messages_t *m)
+{
+	uint64_t left = 0;
+
+	return all_begin(m) && all_step(m, UINT64_MAX, &left);
 }
 
 /* EVERY LINE INDEXED BEFORE MARKS, marked, once, sec 575: a store whose
@@ -3494,6 +3679,25 @@ static fzn_messages_err_t sum_months(const fzn_messages_t *m)
 	return save_number(m, "totals", NOBODY, 1u) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
 }
 
+fzn_messages_err_t fzn_messages_upgrade_step(const fzn_messages_t *m, size_t chunks, uint64_t *left,
+                                             uint64_t *total)
+{
+	all_mark_t k;
+
+	if (!left)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	*left = 0u;
+	if (total)
+		*total = 0u;
+	if (!ready(m))
+		return FZN_MESSAGES_ERR_MALFORMED;
+	if (!all_begin(m))
+		return FZN_MESSAGES_ERR_BACKEND;
+	if (total && all_mark_load(m, &k))
+		*total = k.chunks;
+	return all_step(m, chunks, left) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
+}
+
 /* WHAT AN UPGRADE ENDS WITH, whichever way it came. */
 static fzn_messages_err_t upgrade_done(const fzn_messages_t *m)
 {
@@ -3511,16 +3715,14 @@ fzn_messages_err_t fzn_messages_upgrade(const fzn_messages_t *m, int *rebuilt)
 	*rebuilt = 0;
 	if (!ready(m))
 		return FZN_MESSAGES_ERR_MALFORMED;
+	/* AT THIS LAYOUT, what an older program wrote since read in, sec 2022. */
 	if (load_number(m, "layout", NOBODY) >= LAYOUT_LINES)
-		return upgrade_done(m);
+		return all_settle(m) ? upgrade_done(m) : FZN_MESSAGES_ERR_BACKEND;
 	/* ROWS KEPT, EVERY LINE'S ORDER BY PLACE: read into its new shape, the
-	 * journal not asked, since it may hold a window only. */
-	if (load_number(m, "layout", NOBODY) == LAYOUT_ROWS) {
-		if (!all_to_lines(m) || !save_number(m, "layout", NOBODY, LAYOUT_LINES)
-		    || !all_clear_named(m, "alls", "allchnk"))
-			return FZN_MESSAGES_ERR_BACKEND;
-		return upgrade_done(m);
-	}
+	 * journal not asked, since it may hold a window only -- what is left of
+	 * it, in one go; `fzn_messages_upgrade_step` reads it a step at a time. */
+	if (load_number(m, "layout", NOBODY) == LAYOUT_ROWS)
+		return all_settle(m) ? upgrade_done(m) : FZN_MESSAGES_ERR_BACKEND;
 	err = fzn_messages_reindex(m, NULL);
 	if (err != FZN_MESSAGES_OK)
 		return err;

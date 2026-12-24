@@ -9562,6 +9562,8 @@ livecheck-embedded: embedded $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 # and sync-load saying a queue the rounds do not drain (sec 966).
 livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 2500 python3 tool/live_faults.py $(BUILD_DIR)/faults/fuzznetd
+	@# EVERYONE'S OLD ORDER READ A STEP AT A TIME, from where it got, sec 2022.
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_old_order.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1000 python3 tool/live_estate.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd

@@ -99246,3 +99246,77 @@ host-gone of C at A in binary says it waits for 1 more and exits 1, and `revoke 
 fails at b: CONTROL. `estate_tree_test`, `governance_view_test`, `hosts_view_test`: the words
 for one that waits, and who is named. `live_here` reads the four numbers. Sabotage: seven
 entries (`out-waits-*`, `*-out-waits-unsaid`), each caught by hand.
+
+## 2022. Everyone's old order is read a step at a time, and what an older build wrote with it, 2026-12-24 {#old-order-stepped}
+
+Status:  settled 2026-12-24
+Decides: old-order-stepped
+
+fuzzypickles, walking an update from their 0.10-014 (fuzznet 922cc9ee) to a node at
+b2a90b8b, one phone at a time (items 2 and 5):
+
+- **The first start of a store of 22000 lines answered nobody for 1 to 3 minutes, and
+  began again from nothing if ended.** Sec 1987's upgrade read every line's order from
+  its old shape (a conversation and a place) in one go, from the loop, an entry at a
+  time: each `all_append` saved its chunk and the count, two synced writes, and let go
+  of the old chunk it was reading, which the next entry loaded again. Measured here on
+  a 22000-line, 150-contact store seeded by 922cc9ee's own fuzznetd (seed_lines.py,
+  8000 with one contact), the ml350 at load 70 to 100: master answered first at 1.7 s
+  and then nothing for 61 s, 16 s of processor; a start killed part way cleared what
+  it had written.
+- **Lines written while the old program had the store were missing from everyone's
+  listing; their conversations had them.** Not a catch-up the upgrade missed at layout
+  2 -- there every old entry is read -- but a store at layout 3 opened again by a build
+  from before sec 1987: an update undone, or the node of an older package left running
+  (fuzzypickles' 49e3aa74: a package leaves the running node up). That build keeps
+  everyone's order in `alls` alone, and the upgrade at layout 3 did nothing.
+
+**Now** (`messages/messages.c`, `all_begin`, `all_step`):
+
+- **A place is kept for the old entries first**: their number rounded up to whole
+  chunks, everyone's count saying so at once, and a line written meanwhile goes in
+  above it. The mark `allsup` holds where the place begins, its chunks and how many
+  are still to read. A step reads whole chunks, from the newest down, each one synced
+  save; the mark once a step. So a listing meanwhile reads the beginning of what it
+  will read once done, newest first, and a start ended part way goes on from the mark.
+  An entry naming no line (an old crash's double, or out of reach) is kept empty,
+  which a listing passes over. Then the old rows go, sixteen to a chunk a step, then
+  layout 3, then the mark.
+- **The reading is said done before any old row goes.** Found by the 22000-line store:
+  with the mark left where the step began, the next step read those chunks again from
+  rows already gone, and 96 lines were listed nowhere.
+- **A place moves only by a line put in below it, or a rebuild**: an insertion
+  (`shift_up`) finishes the reading in one go first; a reindex ends it and leaves a
+  store with rows at layout 3. An append moves nothing.
+- **At layout 3, entries in the old rows are read the same way**, into a place after
+  everyone's order as it stands, from the next whole chunk -- above what was listed,
+  below what is written after.
+- **fuzznetd steps it from the loop** (`messages_order_tick`), 50 ms a pass, 8 chunks
+  a call, and does not sleep meanwhile; said at info at the start, every 5 s, and
+  done. Lines from peers wait until it is done, as they waited for the upgrade.
+  `fzn_messages_upgrade` still finishes what is left in one go, for any other caller.
+
+The same store after: first answer at 0.9 to 2.2 s, the longest unanswered 1.3 to 3.1 s
+(the start itself, as at master on a store already read), the newest line listed from
+the first answer, the reading done in 4 to 12 s by the load, 0.6 s of processor, every
+one of the 22000 once. What is left of the hold is the first absorb, 1 s at load, as at
+master.
+
+**Not done:** lines an older build wrote by rebuilding everyone's order (a reindex of
+its own) would be read in again above the new order, each listed twice across pages;
+no such build reindexes but on a store from before sec 536.
+
+**Tests:** `messages_test`: `test_every_line_order_read_a_step_at_a_time` (36 lines in
+the old shape: a step reads the newest chunk and lists its four; a line written
+meanwhile is listed above; a step the store refuses, then the upgrade goes on from the
+mark, 37 once each in order; the mark says none left before an old row goes; a line put
+in below mid-way, every line once); `test_lines_an_older_program_wrote` (14 lines, the
+newest 4 in the old rows at layout 3: at master everyone's listing holds 10).
+`tool/live_old_order.py`, in `livecheck-faults` (640 lines, the order put back into
+the old shape by name): a, the newest 20 in the old rows at layout 3, all 640 listed -- at master 620;
+b, ended by a fault at the 5th step, the mark kept at layout 2; c, started again, it
+goes on from the mark, answers `list message` while reading, the newest first, and lists
+all 640 once. Sabotage: five new entries (`messages-older-build-read-in`,
+`messages-order-done-before-old-rows-go`, `messages-order-step-marks`,
+`messages-insertion-reads-first`, `daemon-order-stepped`); `messages-alls-read-into-lines`
+and `messages-shift-keeps-clean` repointed at the code that replaced theirs.

@@ -4635,6 +4635,13 @@ static fzn_node_apply_outcome_t notes_file(void *ctx, const uint8_t *record, siz
 }
 
 static int messages_upgrade(void);
+#ifdef FZN_RECORD_STORE_FILE_ON
+static void messages_order_tick(void);
+static int messages_order_pending(void);
+#else
+static void messages_order_tick(void) {}
+static int messages_order_pending(void) { return 0; }
+#endif
 
 /* WHAT A CONVERSATIONS ROUND IS ASKED BY: the store, and the message
  * rules and policies that reach this node, gathered once a pass. */
@@ -7742,6 +7749,75 @@ static void journal_settle(struct pull_target *pulls, size_t npulls, uint64_t no
  * records below, and for a store from before rows those records are its
  * lines' only copy -- rebuilt afterwards, from the window, they would be
  * lost. Nonzero once the store is at this layout. */
+/* EVERY LINE'S ORDER READ FROM ITS OLD SHAPE A STEP AT A TIME, sec 2022:
+ * a store of 22000 lines from before sec 1987 held a phone's first start 1
+ * to 3 minutes in one go, answering nobody. Now each pass of the loop reads
+ * for MESSAGES_STEP_MS, MESSAGES_STEP_CHUNKS chunks of 16 lines a call, and
+ * answers between; a listing meanwhile reads the newest lines first, and a
+ * start ended part way goes on from where it got. Lines are not taken in
+ * from peers until it is done (`messages_upgrade`). */
+#define MESSAGES_STEP_MS 50u
+#define MESSAGES_STEP_CHUNKS 8u
+#define MESSAGES_STEP_SAY_MS 5000u
+static struct {
+	int done, failed;
+	uint64_t began, said, steps;
+} order_read;
+
+/* Nonzero once no reading is left. */
+static int messages_order_step(void)
+{
+	const size_t chunks = FZN_TUNE("MESSAGES_STEP_CHUNKS", MESSAGES_STEP_CHUNKS, 4096u);
+	const uint64_t budget = FZN_TUNE("MESSAGES_STEP_MS", MESSAGES_STEP_MS, 1000u);
+	uint64_t left = 0, total = 0, t0, now;
+	fzn_messages_err_t err;
+
+	if (order_read.done)
+		return 1;
+	t0 = mono_ms();
+	do
+		err = fzn_messages_upgrade_step(&node_messages.m, chunks, &left, &total);
+	while (err == FZN_MESSAGES_OK && left && mono_ms() - t0 < budget);
+	/* A START ENDED PART WAY, for live_old_order. */
+	FZN_FAULT_POINT("messages.order.step");
+	now = mono_ms();
+	if (err != FZN_MESSAGES_OK) {
+		/* SAID ONCE, and tried again at the next pass: lines are not taken
+		 * in meanwhile, which `messages absorb` would otherwise do. */
+		if (!order_read.failed)
+			say(FZN_ENTRY_WARNING, "messages",
+			    "reading every line's order from the shape before sec 1987, %llu chunk(s) left: %s; "
+			    "tried again each pass, lines from other hosts waiting",
+			    (unsigned long long)left, fzn_messages_err_str(err));
+		order_read.failed = 1;
+		return 0;
+	}
+	order_read.failed = 0;
+	order_read.steps++;
+	if (total && !order_read.began) {
+		order_read.began = t0 ? t0 : 1u;
+		order_read.said = now;
+		say(FZN_ENTRY_INFO, "messages",
+		    "reading every line's order from the shape before sec 1987: %llu chunk(s) of %u line(s), "
+		    "%llu left, a step at a time; listings answer meanwhile, the newest lines first",
+		    (unsigned long long)total, (unsigned)FZN_MESSAGES_INDEX_CHUNK,
+		    (unsigned long long)left);
+	}
+	if (left) {
+		if (now - order_read.said >= MESSAGES_STEP_SAY_MS) {
+			order_read.said = now;
+			say(FZN_ENTRY_INFO, "messages", "every line's order: %llu chunk(s) still to read, of %llu",
+			    (unsigned long long)left, (unsigned long long)total);
+		}
+		return 0;
+	}
+	if (order_read.began)
+		say(FZN_ENTRY_INFO, "messages", "every line's order read in, in %llu ms over %llu step(s)",
+		    (unsigned long long)(now - order_read.began), (unsigned long long)order_read.steps);
+	order_read.done = 1;
+	return 1;
+}
+
 static int messages_upgrade(void)
 {
 	static int upgraded;
@@ -7752,6 +7828,8 @@ static int messages_upgrade(void)
 		return 0;
 	if (upgraded)
 		return 1;
+	if (!messages_order_step())
+		return 0;
 	err = fzn_messages_upgrade(&node_messages.m, &rebuilt);
 	if (err != FZN_MESSAGES_OK) {
 		say(FZN_ENTRY_WARNING, "messages", "keeping lines in rows: %s",
@@ -7797,6 +7875,28 @@ static int messages_absorb(void)
 	if (t.read || t.marks)
 		publish("message", NULL);
 	return 1;
+}
+
+/* A PASS'S STEP OF THE READING, sec 2022, and once it is done what the
+ * upgrade does after. What came meanwhile is taken in by the next round,
+ * as at any start. */
+static void messages_order_tick(void)
+{
+	/* A GAP BETWEEN STEPS, a test build's knob: live_old_order asks while
+	 * a reading is under way, which a quiet loop ends before it can. */
+	const uint64_t gap = FZN_TUNE("MESSAGES_STEP_GAP_MS", 0u, 10000u);
+	static uint64_t last;
+
+	if (!messages_on || order_read.done || (gap && mono_ms() - last < gap))
+		return;
+	last = mono_ms();
+	(void)messages_upgrade();
+}
+
+/* Nonzero while a reading is under way, so the loop does not sleep. */
+static int messages_order_pending(void)
+{
+	return messages_on && !order_read.done && !order_read.failed && !FZN_TUNE("MESSAGES_STEP_GAP_MS", 0u, 10000u);
 }
 
 /* How often the rules trim conversations, sec 531: they go by the month,
@@ -54623,6 +54723,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("keep_tick", keep_tick());
 			/* A FILE TAKEN IN A STEP AT A TIME, sec 1707. */
 			LOOP_TIMED("put_tick", put_tick());
+			/* EVERY LINE'S OLD ORDER READ A STEP AT A TIME, sec 2022. */
+			LOOP_TIMED("messages_order_tick", messages_order_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
 			if (catalog_untold)
@@ -54670,7 +54772,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("group_tend_slice", group_tend_slice());
 			loop_before_answering();
 			(void)fzn_node_run_once(&state, tick_wait((round_step && !round_pending && !step_held) || logs_verifying()
-			                                                || tending.on || put_running()
+			                                                || tending.on || put_running() || messages_order_pending()
 			                                                || (!round_step && texts_waiting())
 			                                        ? 0
 			                                        : 1000));
