@@ -88926,6 +88926,15 @@ the edit sent naming its line, Cancel ending it). `conversations_view_test`
 `inbox --ids` prints; no words or no id refused). Sabotage: five entries,
 and two re-spelled (`reply-own-text-after-its-head`, `reaction-shown-as-line`).
 
+**An edit found is its line** (fuzzypickles' newcomer walk,
+20261224T0251Z): search keyed an edit's hit by the edit's own id, and an
+edit is never a line of its own, so opening the hit said "That line is
+no longer in this conversation". `node/search.c` keys it by the line it
+names -- the id its conversation lists -- so the line and its edit are
+one item, the better hit kept. `messages_test`: a line and its edit
+found once by the first words and once by the new, each as the line.
+Sabotage: one entry, caught.
+
 ## 1784. A fork met in a push is followed at once, 2026-12-12
 
 **Left open by sec 1780**: a third device followed the line a restored

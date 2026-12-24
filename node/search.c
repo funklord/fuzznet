@@ -156,8 +156,23 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 				for (b = 0; b < FZN_PUBKEY_LEN; b++)
 					h.key[b] ^= user[b];
 			}
-			memcpy(h.key + FZN_PUBKEY_LEN, fzn_node_messages_shared_id(nm, p, is_group, shared),
-			       FZN_MESSAGE_ID_LEN);
+			/* AN EDIT FOUND IS ITS LINE, sec 1783: an edit is never shown as
+			 * a line of its own, so its hit under its own id opened the
+			 * conversation on "That line is no longer in this
+			 * conversation" (fuzzypickles' walk, 20261224T0251Z). Keyed by
+			 * the line it changes -- which names it by the id its
+			 * conversation lists -- it is one item with that line, its
+			 * better hit kept. */
+			{
+				uint8_t edited[FZN_MESSAGE_ID_LEN];
+				size_t edit_at;
+
+				memcpy(h.key + FZN_PUBKEY_LEN,
+				       fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)
+				               ? edited
+				               : fzn_node_messages_shared_id(nm, p, is_group, shared),
+				       FZN_MESSAGE_ID_LEN);
+			}
 			h.key_len = FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN;
 			h.score = s;
 			h.time_ms = p->stime;

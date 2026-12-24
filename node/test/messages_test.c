@@ -2109,6 +2109,34 @@ static void test_the_search_here(void)
 	      "a line and a reply were not found by their own words, or a reaction was");
 	CHECK(SEARCH("list search in contacts carol") && replied("ok 1 0 contacts,") && strstr(reply, ",carol"),
 	      "a contact was not found by name in that store alone");
+	/* AN EDIT FOUND IS ITS LINE, sec 1783: a line of this user's, then
+	 * its edit; found by its first words and its new, each time as the
+	 * line edited, once, and never as the edit. */
+	{
+		uint8_t line_id[FZN_MESSAGE_ID_LEN], edit_id[FZN_MESSAGE_ID_LEN];
+		char line_hex[2u * FZN_MESSAGE_ID_LEN + 1u], edit_hex[2u * FZN_MESSAGE_ID_LEN + 1u];
+		size_t b;
+
+		memset(line_id, 0xe1, sizeof(line_id));
+		memset(edit_id, 0xe2, sizeof(edit_id));
+		for (b = 0; b < FZN_MESSAGE_ID_LEN; b++) {
+			fzn_hex_byte(line_id[b], line_hex + 2u * b);
+			fzn_hex_byte(edit_id[b], edit_hex + 2u * b);
+		}
+		line_hex[2u * FZN_MESSAGE_ID_LEN] = edit_hex[2u * FZN_MESSAGE_ID_LEN] = '\0';
+		CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, line_id, 2500u, "Lunch at noon", 13u)
+		              == FZN_MESSAGES_OK,
+		      "fixture: a line out");
+		n = fzn_message_edit_write(line_id, "Lunch at one", 12u, text, sizeof(text));
+		CHECK(n && fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, edit_id, 2600u, text, n) == FZN_MESSAGES_OK,
+		      "fixture: its edit");
+		CHECK(SEARCH("list search lunch") && replied("ok 1 0 lines,") && strstr(reply, line_hex)
+		              && !strstr(reply, edit_hex),
+		      "a line and its edit were not found once, as the line edited");
+		CHECK(SEARCH("list search one") && replied("ok 1 0 lines,") && strstr(reply, line_hex)
+		              && !strstr(reply, edit_hex) && strstr(reply, ",Lunch%20at%20one"),
+		      "an edit's new words were found as the edit, not the line it changed");
+	}
 	CHECK(SEARCH("list search in contacts dinner") && replied("ok 0 0"), "a store not asked was searched");
 	/* A FILTER, sec 1319: by the facets a line is tagged with -- who wrote
 	 * it (carol, or this user), a contact's, any of two; one that selects

@@ -27085,6 +27085,13 @@ SABOTAGES = [
 		"a text lacking a word asked for is found; search_test -- sec 1287",
 	),
 	(
+		"search-edit-as-its-own-line",
+		"node/search.c",
+		"\t\t\t\t       fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)\n",
+		"\t\t\t\t       0 && fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)\n",
+		"an edit is found as the line it changes, never under its own id -- sec 1783",
+	),
+	(
 		"search-with-group-reads-its-conversation",
 		"node/search.c",
 		"\t\t\tif (q->within && memcmp(p->contact, q->within, FZN_PUBKEY_LEN) != 0)\n",
