@@ -9383,6 +9383,8 @@ else
 	@# A YEAR'S LINES LISTED AND SEARCHED AT ANY DEPTH, sec 2006, AND WHAT A
 	@# YEAR'S STORE COSTS THE CLIENT, sec 2007: 18000 lines, 3000 mails.
 	@TMPDIR=/dev/shm timeout 1800 python3 tool/live_year.py $(FUZZNETD) $(BUILD_DIR)/fuzznet $(YEAR_PROBE)
+	@# A YEAR'S MAIL IMPORTED, EVERY STATUS ANSWERED MEANWHILE, sec 2013.
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_import_step.py $(FUZZNETD)
 	@timeout 1080 python3 tool/live_contacts.py $(FUZZNETD)
 	@timeout 1000 python3 tool/live_pairing.py $(FUZZNETD)
 	@timeout 1330 python3 tool/live_identity.py $(FUZZNETD)

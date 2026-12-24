@@ -504,6 +504,8 @@ static void setup(void)
 	                          now_ms)
 	              == FZN_NOTES_OK,
 	      "fixture: the node's notes open");
+	/* A PAGE ENDS BY ITS COUNT here, not by the suite's load (sec 2013). */
+	notes.import_ms = 600000u;
 	notes.seal = blob_stub_seal;
 	notes.open = blob_stub_open;
 	notes.chain = chain_stub_chain;

@@ -98942,3 +98942,74 @@ before, b failed ("A never rang B at port ... within 4 s"); four copies at once 
 mapping beside the new, neither a told nor an introduced address, none past the window).
 Sabotage: `ring-said-in-session-alone`, `ring-ways-unsent` (live_ring_ways b) and
 `ring-ways-unheard-kept` (reach_test), each caught.
+
+## 2013. An import page bounded by its time, its held keys kept from page to page, 2026-12-24 {#import-page-timed}
+
+Status:  settled 2026-12-24
+Decides: import-page-timed
+
+**Seen while seeding a year's store** (dirigent task 71, `tool/live_year.py` on
+branch year-y2): an mbox of 3000 mails imported a page at a time (sec 991) held
+the daemon's loop 2 to 4.5 s a page once a few thousand were held, and no
+request was answered meanwhile -- against the holder's rule that the loop is
+locked only for short work that cannot fail.
+
+**Measured, by timers in a page and stacks sampled by gdb** (perf is closed to
+users here): a page of 256 cost two things, each growing with what is held. The
+keying of sec 1713 read and opened every held mail once *a page* -- 2999 reads
+on the last one, 0.66 s of its 0.96 at load -- and the writes themselves, a
+note made, sealed, wrapped, signed and journalled, some 1 to 4 ms each, 0.3 to
+1 s a page. Not the view: a note made is taken into it (sec 962).
+
+**Built, both halves:**
+
+- **A page ends by its time too** (`FZN_NODE_NOTES_IMPORT_MS`, 50 ms, counted
+  from the request's start, `import_ms` in `fzn_node_notes_t` for a suite).
+  The clock is read once an entry is taken and the answer latched (`late` in
+  the run), so the question asked before a mail's parts are kept (sec 1711)
+  and the take agree; one entry is taken at least; NEXT names where it
+  stopped, as the count and the bytes already do, so every caller -- the
+  notebook, `fzn_rpc_notes_import_page`, fuzzypickles -- goes on as before,
+  with more, shorter pages. A monotonic clock: a wall clock set back would
+  hold a page open.
+- **Held keys kept between runs.** A key is kept beside a digest of the
+  note's sealed content as the view holds it, which every edit changes, and
+  the digest is compared once a run, when an entry first meets the note: a
+  note edited since is keyed again and never matched by its old key. An
+  unreadable note is passed over only in the run that found it so. Within a
+  run nothing else writes, and an import's own edit keeps the UID its key is
+  made of. Compared for every entry, the digest alone cost a re-import's
+  page against 3000 held more than its 50 ms.
+
+*Rejected:* a page that answers later, stepping its entries from the event
+loop -- the local leg answers each request in the pass that read it, and a
+page bounded by time gives the same answer to every caller without a request
+held across passes; a smaller fixed count, which is short only for a store of
+the size it was measured on.
+
+**Measured on the NAS** with `tool/live_import_step.py`: at master a `status`
+waited 596 ms behind a page (and 618 ms during a re-import, on the ml350).
+Now, three runs: 3000 mails in 101 to 111 pages, the longest 123 to 166 ms,
+the slowest status 105 to 147 ms; the re-import, every mail recognised, in
+about 20 pages, the slowest status 126 ms. A page runs past its 50 ms by
+what comes before its first entry -- the mbox read and split whole and
+the entries before FROM passed over, each page (sec 991).
+
+**Tests:** `notes_store_test` (`test_import_timed_pages`): a clock a tick a
+read and a page three ticks long takes three cards and the pages the book
+whole; 40 cards in pages of four read each held person about once in all;
+a held card with no UID edited into another card's fields is recognised by
+them. `tool/live_import_step.py` (livecheck) a and b, both failing at master.
+`notes_test` and `notebook_view_test` set `import_ms` high, so their pages
+end by their count and not by the load the suite meets. Sabotage:
+`import-page-untimed`, `import-keys-afresh-each-page`,
+`import-key-trusted-past-edit`, caught by `notes_store_test`; sec 1713's
+`import-held-read-every-card` and secs 991 and 1711's `import-page-never-ends`
+and `import-page-ignores-bytes` re-spelled for the shared page test, each
+applied by hand and seen caught. The node's clock left unset is caught by
+the live script alone.
+
+**Left:** each write still costs milliseconds and grows with the store; a page
+holds about 15 of them at 3000 held, so the import takes more requests, not
+less work. The mbox read whole each page is what a page costs before its
+first entry, and grows with the export.

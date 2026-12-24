@@ -1779,6 +1779,134 @@ static void test_import_keyed_once(void)
 	CHECK(run.imported == 0u && run.already == 3u, "a card with no UID, held, was not recognised by its fields");
 }
 
+/* A PAGE BOUNDED BY ITS TIME, sec 2013: a page of 256 mails against 3000
+ * held held a host's loop seconds. With a clock a tick a reading and the
+ * page's end three ticks on, a page takes three cards and says where to
+ * go on, and the pages together take the book whole. */
+static uint64_t ticks;
+static uint64_t tick_clock(void *ctx)
+{
+	(void)ctx;
+	return ++ticks;
+}
+
+/* THE IDS THE IMPORT MADE, in order, for an edit to name one. */
+static uint8_t made_ids[8][FZN_TREE_ID_LEN];
+static size_t made_count;
+static void made_id(void *ctx, const fzn_notes_import_entry_t *e, const uint8_t id[FZN_TREE_ID_LEN])
+{
+	(void)ctx;
+	(void)e;
+	if (made_count < 8u)
+		memcpy(made_ids[made_count++], id, FZN_TREE_ID_LEN);
+}
+
+/* THE ENTRY A CARD IMPORTS AS, copied, so a held note can be edited into it. */
+static uint8_t entry_title[256], entry_text[1024];
+static size_t entry_title_len, entry_text_len;
+static int keep_entry(void *ctx, const fzn_notes_import_entry_t *e)
+{
+	(void)ctx;
+	if (e->title_len <= sizeof(entry_title) && e->text_len <= sizeof(entry_text)) {
+		memcpy(entry_title, e->title, e->title_len);
+		entry_title_len = e->title_len;
+		memcpy(entry_text, e->text, e->text_len);
+		entry_text_len = e->text_len;
+	}
+	return 0;
+}
+
+static void test_import_timed_pages(void)
+{
+	fzn_sign_ops_t ops_a;
+	fzn_notes_author_t a = author_as(KEY_A, &ops_a);
+	fzn_notes_import_run_t run;
+	uint8_t root[FZN_TREE_ID_LEN], folder[FZN_TREE_ID_LEN];
+	static char vcf[40u * 128u];
+	fzn_note_t note;
+	size_t len, from = 0, pages = 0, imported = 0, reads = 0, first = 0;
+
+	wipe();
+	memset(root, 0, sizeof(root));
+	memset(&note, 0, sizeof(note));
+	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_FOLDER, &note, 1u, folder) == FZN_NOTES_OK,
+	      "fixture: a folder for the book");
+	len = book(vcf, sizeof(vcf), 700u, 10u, 1);
+	do {
+		memset(&run, 0, sizeof(run));
+		run.author = &a;
+		memcpy(run.folder, folder, sizeof(folder));
+		run.from = from;
+		run.batch = 256u;
+		run.clock_ms = tick_clock;
+		ticks = 0;
+		run.until_ms = 3u;
+		(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run,
+		                             fzn_notes_import_refuse, &run);
+		if (!pages)
+			first = run.imported;
+		imported += run.imported;
+		from = run.stopped ? run.next : 0u;
+		pages++;
+	} while (from && pages < 20u);
+	CHECK(first == 3u && pages == 4u && imported == 10u,
+	      "a page past its time did not end after the card it was on, or the pages lost a card");
+
+	/* KEYS KEPT FROM PAGE TO PAGE: 40 cards in pages of four read each held
+	 * person about once in all, where keying afresh each page read every
+	 * one held again each page, some 220 reads. */
+	len = book(vcf, sizeof(vcf), 800u, 40u, 1);
+	from = 0;
+	pages = 0;
+	do {
+		memset(&run, 0, sizeof(run));
+		run.author = &a;
+		memcpy(run.folder, folder, sizeof(folder));
+		run.from = from;
+		run.batch = 4u;
+		(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run,
+		                             fzn_notes_import_refuse, &run);
+		reads += run.read;
+		from = run.stopped ? run.next : 0u;
+		pages++;
+	} while (from && pages < 20u);
+	CHECK(pages == 10u && reads <= 60u,
+	      "every page of an import read and keyed every held person again");
+
+	/* AND NEVER TRUSTED PAST AN EDIT: three cards with no UID held and
+	 * keyed, one of them edited into a fourth card's fields; that card
+	 * imported is the held one, not a second copy. */
+	memset(&run, 0, sizeof(run));
+	run.author = &a;
+	memcpy(run.folder, folder, sizeof(folder));
+	made_count = 0;
+	run.made = made_id;
+	len = book(vcf, sizeof(vcf), 900u, 3u, 0);
+	(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
+	memset(&run, 0, sizeof(run));
+	run.author = &a;
+	memcpy(run.folder, folder, sizeof(folder));
+	(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
+	CHECK(made_count == 3u && run.already == 3u, "fixture: three cards with no UID, held and keyed");
+	len = book(vcf, sizeof(vcf), 950u, 1u, 0);
+	entry_title_len = entry_text_len = 0;
+	(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, keep_entry, NULL, NULL, NULL);
+	memset(&note, 0, sizeof(note));
+	note.title = entry_title;
+	note.title_len = entry_title_len;
+	note.text = entry_text;
+	note.text_len = entry_text_len;
+	CHECK(entry_text_len && fzn_notes_edit(&a, made_ids[0], FZN_NOTES_EDIT_TITLE | FZN_NOTES_EDIT_TEXT, &note,
+	                                       0, 0, 5u) == FZN_NOTES_OK,
+	      "fixture: a held card edited into another's fields");
+	memset(&run, 0, sizeof(run));
+	run.author = &a;
+	memcpy(run.folder, folder, sizeof(folder));
+	(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
+	CHECK(run.imported == 0u && run.already == 1u,
+	      "a held card edited since it was keyed was passed over by its old key, and imported twice");
+}
+
 static void test_import_run(void)
 {
 	fzn_sign_ops_t ops_a;
@@ -2228,6 +2356,7 @@ int main(void)
 	test_import_parsing();
 	test_import_run();
 	test_import_keyed_once();
+	test_import_timed_pages();
 
 	if (failures) {
 		fprintf(stderr, "notes_store_test: %d of %d checks failed\n", failures, checks);

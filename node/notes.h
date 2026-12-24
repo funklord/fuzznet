@@ -148,6 +148,13 @@ struct fzn_node_records;
 #ifndef FZN_NODE_NOTES_IMPORT_BATCH
 #define FZN_NODE_NOTES_IMPORT_BATCH 256u
 #endif
+/* AND HOW LONG ONE PAGE WORKS, sec 2013, in milliseconds: a page of 256
+ * mails against 3000 held held the loop 2 to 4.5 s. Past this the page
+ * ends after the entry it is on, and the caller asks again from NEXT,
+ * so a request beside an import waits about this long at most. */
+#ifndef FZN_NODE_NOTES_IMPORT_MS
+#define FZN_NODE_NOTES_IMPORT_MS 50u
+#endif
 
 /* Remove the texts `keep` does not keep -- the node's shelf, in practice
  * (`fzn_node_shelf_collect`); `keep` is handed `keep_ctx`. Nonzero on
@@ -228,6 +235,9 @@ typedef struct fzn_node_notes {
 	/* THE BYTES OF MAIL PARTS a page keeps before it ends, sec 1711; 0 for
 	 * FZN_NODE_NOTES_IMPORT_BYTES, so a suite can make it small. */
 	uint64_t import_budget;
+	/* THE MILLISECONDS a page works, sec 2013; 0 for
+	 * FZN_NODE_NOTES_IMPORT_MS. */
+	uint64_t import_ms;
 	/* A MAIL's PARTS AS FILES, sec 1640: set aside when a message is past
 	 * what a note holds, and fetched back by `get note ID message`. NULL,
 	 * such a message is refused as too long. Each part's name is its

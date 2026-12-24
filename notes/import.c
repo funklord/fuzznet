@@ -695,6 +695,7 @@ fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes
 static int imported_before(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t *e,
                            uint8_t update_id[FZN_TREE_ID_LEN]);
 static int in_page(fzn_notes_import_run_t *run);
+static void page_timed(fzn_notes_import_run_t *run);
 
 /* A MAIL HELD ALREADY, known before its parts are kept, sec 1711: a
  * re-imported export put every attachment again before the take found the
@@ -723,8 +724,10 @@ static int mail_held(fzn_notes_import_run_t *run, const uint8_t *msg, size_t len
 	if (imported_before(run, &e, id) != 1)
 		return -1;
 	page = in_page(run);
-	if (page > 0)
+	if (page > 0) {
 		run->already++;
+		page_timed(run);
+	}
 	return page < 0;
 }
 
@@ -856,14 +859,35 @@ fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes
 
 /* ---- the run ------------------------------------------------------------- */
 
+/* WHETHER THE PAGE ENDS BEFORE ENTRY `at`: past its count, its bytes
+ * (sec 1711) or its time (sec 2013), the last two only past its first
+ * entry. One answer for in_page and the question asked before a mail's
+ * parts are kept, so a mail is never kept and then passed over. */
+static int page_over(const fzn_notes_import_run_t *run, size_t at)
+{
+	if (!run->batch)
+		return 0;
+	if (at - run->from >= run->batch)
+		return 1;
+	return at > run->from && ((run->budget && run->kept >= run->budget) || run->late);
+}
+
 int fzn_notes_import_in_page(const fzn_notes_import_run_t *run)
 {
 	const size_t at = run->seen;
 
 	if (run->stopped || at < run->from)
 		return 0;
-	return !(run->batch
-	         && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from)));
+	return !page_over(run, at);
+}
+
+/* THE PAGE'S TIME, read once an entry has been taken, sec 2013: `late`
+ * is what in_page asks, so the answer cannot change between asking
+ * whether a mail is in the page and taking it. */
+static void page_timed(fzn_notes_import_run_t *run)
+{
+	if (run->clock_ms && run->until_ms && !run->late && run->clock_ms(run->clock_ctx) >= run->until_ms)
+		run->late = 1;
 }
 
 /* WHETHER THIS ENTRY IS IN THE PAGE, sec 991: 1 to take it, 0 to pass it
@@ -877,8 +901,7 @@ static int in_page(fzn_notes_import_run_t *run)
 		return -1;
 	if (at < run->from)
 		return 0;
-	if (run->batch
-	    && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from))) {
+	if (page_over(run, at)) {
 		run->stopped = 1;
 		run->next = at;
 		return -1;
@@ -1058,15 +1081,31 @@ static int later_revision(const struct revision *in, const struct revision *held
  * its UID and occurrence, a mail its subject and Message-ID, any other its
  * title and every byte; only one whose key is the entry's is read again and
  * compared in full. Keyed by the note's id, which an import's edit keeps
- * along with the UID, so a key stays true for the page; begun afresh for
- * each run. Not reentrant, as this file's buffers are not. */
+ * along with the UID.
+ *
+ * KEPT FROM PAGE TO PAGE, sec 2013, and from one import to the next: begun
+ * afresh for each run, every page of a 3000-mail import read and opened
+ * every held mail again, a second's work by the last pages. A key is
+ * kept beside a digest of the note's sealed content as the view holds it,
+ * which any edit of the note changes, so a key whose note has changed
+ * since is made again and never trusted; and an unreadable note is
+ * passed over only in the run that found it so, as its key may yet come.
+ * The digest is compared once a run, the first time an entry meets the
+ * note: within one request nothing but the run writes, and its own edit
+ * keeps the UID its key is made of. Compared for every entry, it cost a
+ * page against 3000 held mails more than its time. Not reentrant, as
+ * this file's buffers are not. */
 struct held_key {
 	uint8_t id[FZN_TREE_ID_LEN];
 	uint64_t key;
-	uint8_t state; /* 0 free, 1 keyed, 2 unreadable: never the same one */
+	uint64_t content; /* the digest of the sealed content keyed */
+	uint32_t run;     /* the run that last found the key true */
+	uint8_t state;    /* 0 free, 1 keyed, 2 unreadable: never the same one */
 };
 static struct held_key *held_keys;
 static size_t held_cap, held_used;
+/* THE RUN NOW KEYING, counted up as each begins. */
+static uint32_t held_run;
 
 static uint64_t key_mix(uint64_t h, const void *p, size_t n)
 {
@@ -1156,25 +1195,38 @@ static int imported_before(fzn_notes_import_run_t *run,
 	if (fzn_notes_view_load(run->author->store, run->author->view) != FZN_NOTES_OK)
 		return 0;
 	if (fields && !run->keyed) {
-		if (held_keys)
-			memset(held_keys, 0, held_cap * sizeof(*held_keys));
-		held_used = 0;
+		held_run++;
 		run->keyed = 1;
 	}
 	for (i = 0; i < view->count; i++) {
 		struct held_key *k = NULL;
+		uint64_t content = 0;
+		int fresh = 0;
 		fzn_note_meta_t meta;
 		fzn_note_t note;
 
 		/* BY FIELDS, only its own type can be the same one, and of those
-		 * only one whose key is the entry's. */
+		 * only one whose key is the entry's -- a key made of the note as it
+		 * is now, and an unreadable one passed over in this run alone. */
 		if (fields) {
 			if (view->nodes[i].content_type != e->content_type)
 				continue;
 			if (held_room()) {
 				k = held_slot(view->nodes[i].id);
-				if (k->state == 2 || (k->state == 1 && k->key != want))
+				if (k->state && k->run != held_run) {
+					content = key_mix(14695981039346656037ull, view->nodes[i].content,
+					                  view->nodes[i].content_len);
+					if (k->content == content && k->state == 1)
+						k->run = held_run;
+					else
+						fresh = 1;
+				}
+				fresh |= !k->state;
+				if (!fresh && (k->state == 2 || k->key != want))
 					continue;
+				if (fresh && !content)
+					content = key_mix(14695981039346656037ull, view->nodes[i].content,
+					                  view->nodes[i].content_len);
 			}
 		}
 		if (fzn_note_meta_open(view->nodes[i].content_type, view->nodes[i].content,
@@ -1186,12 +1238,15 @@ static int imported_before(fzn_notes_import_run_t *run,
 		switch (fzn_notes_read(run->author->store, run->author->open, run->author->text_ctx,
 		                       &view->nodes[i], &meta, payload, sizeof(payload), &note)) {
 		case FZN_NOTES_OK:
-			if (k && !k->state) {
+			if (k && fresh) {
+				if (!k->state)
+					held_used++;
 				memcpy(k->id, view->nodes[i].id, FZN_TREE_ID_LEN);
 				k->key = held_key_of(view->nodes[i].content_type, note.title, note.title_len, note.text,
 				                     note.text_len);
+				k->content = content;
+				k->run = held_run;
 				k->state = 1;
-				held_used++;
 				if (k->key != want)
 					break;
 			}
@@ -1233,10 +1288,13 @@ static int imported_before(fzn_notes_import_run_t *run,
 			unknown = 1; /* not keyed: asked again when it may have come */
 			break;
 		default:
-			if (k && !k->state) {
+			if (k && fresh) {
+				if (!k->state)
+					held_used++;
 				memcpy(k->id, view->nodes[i].id, FZN_TREE_ID_LEN);
+				k->content = content;
+				k->run = held_run;
 				k->state = 2;
-				held_used++;
 			}
 			break;
 		}
@@ -1259,6 +1317,7 @@ int fzn_notes_import_take(void *ctx, const fzn_notes_import_entry_t *e)
 	run->in_take = 1;
 	stop = take_one(run, e);
 	run->in_take = 0;
+	page_timed(run);
 	return stop;
 }
 

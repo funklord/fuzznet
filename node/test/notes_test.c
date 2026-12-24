@@ -328,6 +328,9 @@ static int has(const char *needle)
 /* Every note's content is sealed, sec 514: the node's shelf, stubbed. */
 static void hooks(void)
 {
+	/* A PAGE HERE ENDS BY ITS COUNT, not by the load the suite meets: the
+	 * time bound (sec 2013) is notes_store_test's and the live script's. */
+	notes.import_ms = 600000u;
 	notes.seal = blob_stub_seal;
 	notes.open = blob_stub_open;
 	notes.text_ctx = NULL;

@@ -195,9 +195,20 @@ typedef struct fzn_notes_import_run {
 	uint64_t kept, budget;
 	size_t next;
 	int in_take; /* a refusal from inside a take is that entry's, not another */
-	/* HELD NOTES KEYED once a page, sec 1713: `keyed` once this run has
-	 * begun its index (0 to begin afresh); `read`, the held notes read to
-	 * be compared, for a caller or a test to see the cost. */
+	/* AND BY ITS TIME, sec 2013: a page also ends once `clock_ms` reads
+	 * `until_ms` or later after an entry taken (`late` set then), one entry
+	 * taken at least -- a page of 256 mails against 3000 held held the
+	 * host's loop 2 to 4.5 s, and nobody else was answered. `clock_ms`
+	 * NULL or `until_ms` 0, no bound; a monotonic clock, as a wall clock
+	 * stepped back would hold the page open. */
+	uint64_t (*clock_ms)(void *ctx);
+	void *clock_ctx;
+	uint64_t until_ms;
+	int late;
+	/* HELD NOTES KEYED, sec 1713, and the keys kept between runs (sec
+	 * 2013): `keyed` once this run has begun (0 to begin a run); `read`,
+	 * the held notes read to be compared, for a caller or a test to see
+	 * the cost. */
 	int keyed;
 	size_t read;
 	/* TOLD OF EACH NOTE MADE, by its new id and the entry it was made

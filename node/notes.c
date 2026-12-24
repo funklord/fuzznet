@@ -3930,6 +3930,18 @@ static void mail_made(void *ctx, const fzn_notes_import_entry_t *e, const uint8_
  * note handed to `on_refused` -- the one source of `add import` and its
  * binary twin (sec 1973). 0 when the page ran, else the refusal, written
  * in `reply` in the verb's words. */
+/* THE PAGE'S CLOCK, sec 2013: monotonic, so a wall clock set back holds
+ * no page open. */
+static uint64_t page_clock_ms(void *ctx)
+{
+	struct timespec ts;
+
+	(void)ctx;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0u;
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
 static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, const uint8_t folder[FZN_TREE_ID_LEN],
                           size_t from, const uint8_t *at, size_t left, fzn_notes_import_refused_fn on_refused,
                           void *refused_ctx, char *reply, size_t cap)
@@ -3948,6 +3960,10 @@ static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, cons
 	run->from = from;
 	run->batch = n->import_batch ? n->import_batch : FZN_NODE_NOTES_IMPORT_BATCH;
 	run->budget = n->import_budget ? n->import_budget : FZN_NODE_NOTES_IMPORT_BYTES;
+	/* BOUNDED IN TIME FROM ITS START, sec 2013: the reading and keying
+	 * before the first entry count too. */
+	run->clock_ms = page_clock_ms;
+	run->until_ms = page_clock_ms(NULL) + (n->import_ms ? n->import_ms : FZN_NODE_NOTES_IMPORT_MS);
 	run->made = mail_made;
 	run->made_ctx = n;
 	beside.n = n;

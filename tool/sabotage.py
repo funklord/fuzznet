@@ -25562,8 +25562,8 @@ SABOTAGES = [
 	(
 		"import-page-never-ends",
 		"notes/import.c",
-		"\t    && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from))) {\n",
-		"\t    && (at - run->from >= run->batch + 1000u || (run->budget && run->kept >= run->budget && at > run->from))) {\n",
+		"\tif (at - run->from >= run->batch)\n\t\treturn 1;\n",
+		"\tif (at - run->from >= run->batch + 1000u)\n\t\treturn 1;\n",
 		"an import runs past its page and holds the host to the end of the export -- sec 991",
 	),
 	(
@@ -31072,8 +31072,8 @@ SABOTAGES = [
 	(
 		"import-page-ignores-bytes",
 		"notes/import.c",
-		"\t    && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from))) {\n",
-		"\t    && (at - run->from >= run->batch)) {\n",
+		"((run->budget && run->kept >= run->budget) || run->late)",
+		"(run->late)",
 		"an import page keeps gigabytes of attachments in one request -- sec 1711",
 	),
 	(
@@ -31093,8 +31093,8 @@ SABOTAGES = [
 	(
 		"import-held-read-every-card",
 		"notes/import.c",
-		"\t\t\tif (held_room()) {\n\t\t\t\tk = held_slot(view->nodes[i].id);",
-		"\t\t\tif (0 && held_room()) {\n\t\t\t\tk = held_slot(view->nodes[i].id);",
+		"\t\t\tif (held_room()) {\n\t\t\t\tk = held_slot(view->nodes[i].id);\n\t\t\t\tif (k->state && k->run",
+		"\t\t\tif (0 && held_room()) {\n\t\t\t\tk = held_slot(view->nodes[i].id);\n\t\t\t\tif (k->state && k->run",
 		"every held person read again for each card, a page outlasting its request -- sec 1713",
 	),
 	(
@@ -31103,6 +31103,28 @@ SABOTAGES = [
 		"\t\t\t\tif (k->key != want)\n\t\t\t\t\tbreak;",
 		"\t\t\t\tif (k->key == want)\n\t\t\t\t\tbreak;",
 		"a held card keyed and passed over though it is the same one, imported twice -- sec 1713",
+	),
+	(
+		"import-page-untimed",
+		"notes/import.c",
+		"\t\trun->late = 1;\n",
+		"\t\trun->late = 0;\n",
+		"an import page past its time goes on to its 256th entry, the host's loop held seconds -- sec 2013",
+	),
+	(
+		"import-keys-afresh-each-page",
+		"notes/import.c",
+		"\t\theld_run++;\n\t\trun->keyed = 1;",
+		"\t\theld_run++;\n\t\tif (held_keys)\n\t\t\tmemset(held_keys, 0, held_cap * sizeof(*held_keys));\n"
+		"\t\theld_used = 0;\n\t\trun->keyed = 1;",
+		"every page of an import reads and opens every held mail again, a second's work at 3000 -- sec 2013",
+	),
+	(
+		"import-key-trusted-past-edit",
+		"notes/import.c",
+		"if (k->content == content && k->state == 1)",
+		"if (k->state == 1)",
+		"a held card edited since it was keyed is passed over by its old key, and imported twice -- sec 2013",
 	),
 	(
 		"import-held-mail-rekept",
