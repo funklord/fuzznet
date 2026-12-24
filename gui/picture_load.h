@@ -13,6 +13,7 @@
 
 #include "long_work.h"
 #include "rpc_ask.h"
+#include "staged_file.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -170,7 +171,7 @@ static inline bool fzn_picture_file_damaged(const QString &path)
 {
 	QFile in(path);
 
-	if (!in.open(QIODevice::ReadOnly) || in.size() < 16 || in.size() > (qint64)FZN_PICTURE_BYTES_MAX)
+	if (!fzn_open_picked(in, QIODevice::ReadOnly) || in.size() < 16 || in.size() > (qint64)FZN_PICTURE_BYTES_MAX)
 		return false;
 	const char *format = fzn_picture_format(in.peek(16));
 	if (!format)

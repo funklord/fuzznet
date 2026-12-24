@@ -61,7 +61,7 @@ inline bool fzn_conversation_export(fzn_gui_rpc *rpc, QWidget *parent, const QSt
 	QTemporaryFile staged(fzn_staged_template("export"));
 	const QString node_path = fzn_stage_out(where, staged);
 	if (node_path.isEmpty()) {
-		*said = QObject::tr("%1 could not be written: %2").arg(where, staged.errorString());
+		*said = QObject::tr("%1 could not be written: %2").arg(fzn_picked_shown(where), staged.errorString());
 		return false;
 	}
 	const QByteArray who = conversation.toUtf8(), path = node_path.toUtf8();
@@ -75,11 +75,11 @@ inline bool fzn_conversation_export(fzn_gui_rpc *rpc, QWidget *parent, const QSt
 		return false;
 	}
 	if (!fzn_stage_out_done(where, staged)) {
-		*said = QObject::tr("%1 could not be written.").arg(where);
+		*said = QObject::tr("%1 could not be written.").arg(fzn_picked_shown(where));
 		return false;
 	}
 	*said = QObject::tr("Wrote %n line(s) with %1, %2, to %3.", nullptr, (int)lines)
-	                .arg(fzn_conversation_name(conversation), fzn_size_words(bytes), where);
+	                .arg(fzn_conversation_name(conversation), fzn_size_words(bytes), fzn_picked_shown(where));
 	return true;
 }
 

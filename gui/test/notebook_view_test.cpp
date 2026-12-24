@@ -2841,7 +2841,8 @@ static void test_a_file_is_attached_fetched_and_saved(void)
 	CHECK(w.status().contains(QStringLiteral("not here")),
 	      "an attachment whose file is not here did not say so");
 	/* A PHONE'S PICKED FILE (sec 1532), attached from a staged copy under
-	 * its name; content:... is a plain name here. */
+	 * its name; content:... is a plain file here, named by what follows
+	 * the scheme, as a picked name is (sec 2015). */
 	{
 		QTemporaryDir here, cache;
 		const QString was = QDir::currentPath();
@@ -2855,7 +2856,7 @@ static void test_a_file_is_attached_fetched_and_saved(void)
 			(void)pick.write("clip bytes");
 		}
 		CHECK(settled(w, w.attach_file(QStringLiteral("content:clip.mkv"))) && !strcmp(staged_read, "clip bytes")
-		              && w.listed_texts().contains(QStringLiteral("content:clip.mkv")),
+		              && w.listed_texts().contains(QStringLiteral("clip.mkv")),
 		      "a picked content:// file was not staged for the node and attached under its name");
 		QDir::setCurrent(was);
 		if (cache_was.isNull())

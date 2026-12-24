@@ -55,6 +55,7 @@
 #include <QPushButton>
 #include <QRect>
 
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -529,6 +530,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		fclose(f);
 		return (size_t)snprintf(reply, cap, "ok 2 1 1\n");
 	}
+	/* NED'S LINES ARE REFUSED (sec 2015). */
+	if (!strcmp(line, "list message ned 0"))
+		return (size_t)snprintf(reply, cap, "error ned is not a contact\n");
+	/* OLI WAS SENT A CARD, pasted: one word wider than any phone (sec 2015),
+	 * and a short line after it. */
+	if (!strcmp(line, "list message oli 0")) {
+		size_t at = (size_t)snprintf(reply, cap, "ok 0 2 0 " BOB ",oli," ID2 ",out,delivered,1700005800000,"
+		                                          "1700005800000,1,short " BOB ",oli," ID1 ",out,delivered,"
+		                                          "1700005700000,1700005700000,1,");
+		for (int i = 0; i < 160 && at < cap; i++)
+			reply[at++] = (char)('a' + i % 26);
+		return at + (size_t)snprintf(reply + at, cap - at, "\n");
+	}
 	if (!strcmp(line, "list message kim 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 1 0 " BOB ",kim," ID1 ",in,-,1700005800000,1700005800000,1,"
@@ -830,6 +844,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
+
+/* PAINTS OF A WIDGET COUNTED, to see that a change is drawn (sec 2015). */
+class paint_count : public QObject {
+public:
+	int paints = 0;
+
+protected:
+	bool eventFilter(QObject *, QEvent *event) override
+	{
+		paints += event->type() == QEvent::Paint;
+		return false;
+	}
+};
 
 int main(int argc, char **argv)
 {
@@ -1750,6 +1777,45 @@ int main(int argc, char **argv)
 			CHECK(saved && read && out.readAll() == "exported bytes" && !strstr(last_file, "content:"),
 			      "a save to a content:// target was not exported to a staged file and copied out");
 		}
+		/* A PICKED NAME WITH BRACKETS, sec 2015: one QFile cannot open -- a
+		 * phone's second save of a name, "blue (1).txt" -- and its resolver
+		 * can, the seam standing in for it here. Sent whole, by its name
+		 * and not its escaped document id; a save into it written whole,
+		 * not 0 bytes; and said by its name, not its address. */
+		{
+			const QString uri = QStringLiteral("content://com.android.externalstorage.documents/document/"
+			                                   "primary%3ADownload%2Fblue%20%281%29.txt");
+			const QString real = here.path() + QStringLiteral("/real-blue.txt");
+			{
+				QFile f(real);
+				(void)(f.open(QIODevice::WriteOnly) && f.write("bracketed bytes"));
+			}
+			fzn_picked_opener() = [&uri, &real](QFile &file, QIODevice::OpenMode mode) {
+				if (file.fileName() != uri)
+					return false;
+				const int fd = ::open(real.toUtf8().constData(),
+				                      (mode & QIODevice::WriteOnly) ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0600);
+				return fd >= 0 && file.open(fd, mode, QFileDevice::AutoCloseHandle);
+			};
+			CHECK(fzn_picked_name(uri) == "blue (1).txt" && fzn_picked_shown(uri) == "blue (1).txt"
+			              && fzn_picked_name("/tmp/a%20b.txt") == "a%20b.txt" && fzn_picked_shown("/tmp/x.txt") == "/tmp/x.txt",
+			      "a picked name was not shown decoded, or a path's was changed");
+			staged_read[0] = '\0';
+			last_add[0] = '\0';
+			CHECK(settled(d, d.send_file(uri)) && !strcmp(staged_read, "bracketed bytes")
+			              && d.status().startsWith("Sent blue (1).txt,"),
+			      "a picked file with brackets in its name could not be read, or was not sent by its name");
+			for (int r = 0; r < d.lines().size(); r++)
+				if (d.lines().value(r).contains("holiday"))
+					d.select_line(r);
+			const bool saved = d.save_to(uri);
+			settle(d);
+			QFile out(real);
+			CHECK(saved && out.open(QIODevice::ReadOnly) && out.readAll() == "exported bytes"
+			              && d.status().contains(" to blue (1).txt.") && !d.status().contains("content:"),
+			      "a save into a picked name with brackets was not written whole, or not said by its name");
+			fzn_picked_opener() = nullptr;
+		}
 		QDir::setCurrent(was);
 		if (cache_was.isNull())
 			qunsetenv("XDG_CACHE_HOME");
@@ -2622,6 +2688,38 @@ int main(int argc, char **argv)
 			CHECK(!voice->play(voice_put.left(40)) && !voice->playing() && !voice->trouble().isEmpty()
 			              && voice->play(voice_put) && !voice->play(picture_png) && !voice->playing(),
 			      "what is no voice message was played");
+			/* AND DRAWN AS IT GOES (sec 2015): the hint changed, the box
+			 * not painted again, and "Recording, 0:00" stood still. A view
+			 * of its own, so nothing above is recorded longer. */
+			{
+				fzn_conversation_view shown(node, nullptr);
+				fzn_voice_message *its = shown.voice();
+				QPlainTextEdit *box = shown.findChild<QPlainTextEdit *>();
+				paint_count counted;
+
+				its->set_test_io(
+				        [](int16_t *pcm, size_t cap) {
+					        const size_t n = cap < 960u ? cap : 960u;
+					        memset(pcm, 0, n * sizeof *pcm);
+					        return n;
+				        },
+				        [](const int16_t *, size_t) {});
+				shown.resize(320, 480);
+				shown.show();
+				const bool begun = shown.open("bob") && shown.record_voice();
+				/* SHOWN AND PAINTED, so only what comes after is counted. */
+				pictures_settle(300);
+				const QString was = box->placeholderText();
+				box->viewport()->installEventFilter(&counted);
+				for (int i = 0; i < 60; i++)
+					its->tick();
+				for (int i = 0; i < 5; i++)
+					QCoreApplication::processEvents();
+				CHECK(begun && box->placeholderText() != was && counted.paints > 0,
+				      "how long it has recorded changed and was not drawn");
+				box->viewport()->removeEventFilter(&counted);
+				shown.discard_voice();
+			}
 			voice->stop();
 		} else {
 			fprintf(stderr, "conversation_view_test: voice messages SKIPPED -- this build has no Opus\n");
@@ -2798,6 +2896,22 @@ int main(int argc, char **argv)
 		f.on_play([&played](const QByteArray &root, const QString &name) { played = QString::fromLatin1(root.toHex().left(2)) + name; });
 		CHECK(f.line_actions(0).contains("Play") && f.line_act(0, "Play") && played == "aaholiday.MP4",
 		      "a video here was not played by the host");
+		/* CHOSEN, IT OFFERS PLAY, AND A TAP PLAYS IT (sec 2015): what the
+		 * host plays -- a voice message on a build with no Opus, a phone's
+		 * -- offered Save alone, Play only under a long press. */
+		{
+			QListWidget *list = f.findChild<QListWidget *>();
+
+			played.clear();
+			f.select_line(1);
+			f.select_line(0);
+			const bool offered = f.offered() == "Play" && f.take_offer() && played == "aaholiday.MP4";
+			played.clear();
+			if (list && list->item(0))
+				Q_EMIT list->itemClicked(list->item(0));
+			CHECK(offered && played == "aaholiday.MP4" && f.line_actions(0).contains("Save the file"),
+			      "what the host plays was not offered to play, or a tap did not play it, or Save went");
+		}
 		played.clear();
 		CHECK(!f.play_line(1) && f.line_actions(1).filter("Play").isEmpty() && played.isEmpty(),
 		      "a video not here was played");
@@ -2999,6 +3113,130 @@ int main(int argc, char **argv)
 		}
 		CHECK(at_end && bar->value() == bar->maximum() && list->currentRow() == 2,
 		      "turned and back, the conversation left its newest line, or the line chosen");
+	}
+
+	/* AN EDIT LEFT WITH ITS CONVERSATION (sec 2015, fuzzypickles'
+	 * 20261224T2027Z): the edit's words were kept as ivy's draft, and the
+	 * draft of the one opened next was cleared. */
+	{
+		draft_rows.clear();
+		draft_rows["chat/dan"] = "for dan";
+		fzn_conversation_view d(node, nullptr);
+
+		d.set_now(1700005900u);
+		CHECK(d.open("ivy") && d.line_act(2, "Edit") && d.text() == "at 9 then", "fixture: ivy's line edited");
+		(void)d.open("dan");
+		CHECK(d.editing().isEmpty() && d.text() == "for dan" && d.reply_bar().isEmpty(),
+		      "an edit went on into the next conversation, or took its draft");
+		(void)d.open("ivy");
+		CHECK(d.text().isEmpty() && draft_rows.value("chat/ivy").isEmpty(),
+		      "the words of an edit left were kept as the conversation's draft");
+	}
+
+	/* A PHONE'S CONVERSATION, sec 2015 (fuzzypickles' walk at a997cb61). */
+	{
+		fzn_conversation_view s(node, nullptr);
+		QListWidget *list = s.findChild<QListWidget *>();
+		QScrollBar *bar = list->verticalScrollBar();
+
+		s.resize(320, 420);
+		s.show();
+		s.activateWindow();
+		CHECK(s.open("rot"), "rot's lines were not shown");
+		app.processEvents();
+		list->scrollToBottom();
+		app.processEvents();
+		/* THE STICKER PICKER HIDDEN, THE END KEPT (item 7): the focus in
+		 * it went to the lines, which chose their first row and scrolled
+		 * to the top, the sticker just sent out of sight. */
+		{
+			s.show_stickers(true);
+			app.processEvents();
+			QWidget *in_picker = nullptr;
+			for (QLineEdit *e : s.findChildren<QLineEdit *>())
+				if (e->accessibleName() == "Find a sticker by its words" && e->isVisible())
+					in_picker = e;
+			if (in_picker)
+				in_picker->setFocus(Qt::OtherFocusReason);
+			app.processEvents();
+			const bool focused = in_picker && in_picker->hasFocus();
+			list->setCurrentRow(-1);
+			list->scrollToBottom();
+			app.processEvents();
+			(void)s.send_sticker("fzn:sticker/1111/2222/1000/7 waving");
+			for (int i = 0; i < 5; i++)
+				app.processEvents();
+			CHECK(focused && !s.stickers_shown() && bar->maximum() > 0 && bar->value() == bar->maximum()
+			              && !list->hasFocus(),
+			      "the sticker picker hidden took the lines away from their end");
+		}
+		/* A DRAG DOES NOT CHOOSE (item 9): a line tapped offers, the offer
+		 * dismissed, and a drag of the finger begun on another line
+		 * brings no offer back. */
+		{
+			auto press_at = [list](QEvent::Type type, const QPoint &at, Qt::MouseButtons held) {
+				QMouseEvent e(type, QPointF(at), QPointF(list->viewport()->mapToGlobal(at)), Qt::LeftButton, held,
+				              Qt::NoModifier);
+				QApplication::sendEvent(list->viewport(), &e);
+			};
+			const int last = list->count() - 1;
+			const QPoint a = list->visualItemRect(list->item(last)).center();
+			press_at(QEvent::MouseButtonPress, a, Qt::LeftButton);
+			press_at(QEvent::MouseButtonRelease, a, Qt::NoButton);
+			const bool tapped = list->currentRow() == last && !s.offered().isEmpty();
+			QPushButton *dismiss = nullptr;
+			for (QPushButton *button : s.findChildren<QPushButton *>())
+				if (button->text() == "Dismiss" && button->isVisible())
+					dismiss = button;
+			if (dismiss)
+				dismiss->click();
+			const bool dismissed = s.offered().isEmpty();
+			/* WHERE THE LINE BEFORE IS NOW, the notice gone. */
+			app.processEvents();
+			const QPoint b = list->visualItemRect(list->item(last - 1)).center();
+			const bool on_line = list->itemAt(b) == list->item(last - 1);
+			press_at(QEvent::MouseButtonPress, b, Qt::LeftButton);
+			/* UP, AWAY FROM THE LINE CHOSEN, so a drag taken for a tap
+			 * lands on a line of its own. */
+			press_at(QEvent::MouseMove, b - QPoint(0, 15), Qt::LeftButton);
+			press_at(QEvent::MouseMove, b - QPoint(0, 60), Qt::LeftButton);
+			press_at(QEvent::MouseButtonRelease, b - QPoint(0, 60), Qt::NoButton);
+			app.processEvents();
+			CHECK(tapped && dismissed && on_line && s.offered().isEmpty() && s.status().isEmpty() && list->currentRow() == last,
+			      "a drag of the finger chose a line, and an offer dismissed came back");
+			/* AND A TAP STILL CHOOSES. */
+			press_at(QEvent::MouseButtonPress, b, Qt::LeftButton);
+			press_at(QEvent::MouseButtonRelease, b, Qt::NoButton);
+			CHECK(list->currentRow() == last - 1 && !s.offered().isEmpty(), "a tap after a drag chose nothing");
+		}
+		/* THE LINES OF THE ONE LEFT GO WITH IT (fuzzypickles'
+		 * 20261224T1953Z): a refused read, a silent node and an open of
+		 * nobody left bob's lines under the next title. */
+		{
+			CHECK(s.open("bob") && list->count() > 0, "bob's lines were not shown");
+			const bool refused = (s.open("ned"), list->count() == 0) && s.status().contains("not a contact");
+			(void)s.open("bob");
+			silent = 1;
+			const bool unanswered = (s.open("@family"), list->count() == 0) && s.status() == "The node did not answer.";
+			silent = 0;
+			(void)s.open("bob");
+			(void)s.open(QString());
+			bool titled = false;
+			for (QLabel *l : s.findChildren<QLabel *>())
+				titled = titled || l->text() == "No conversation is open.";
+			CHECK(refused && unanswered && list->count() == 0 && titled && s.offered().isEmpty(),
+			      "the lines of the conversation left stood under the next one's title");
+		}
+		/* A WORD WIDER THAN THE BUBBLE IS BROKEN (item 12): a pasted card
+		 * ran past this user's bubble, its start cut off at the left. */
+		{
+			CHECK(s.open("oli") && list->count() == 2, "oli's lines were not shown");
+			app.processEvents();
+			const int tall = list->visualItemRect(list->item(0)).height(),
+			          one = list->visualItemRect(list->item(1)).height();
+			CHECK(one > 0 && tall >= one + 2 * list->fontMetrics().height(),
+			      "a word wider than the bubble was not broken onto lines of its own");
+		}
 	}
 
 	CHECK(0, "deliberate");

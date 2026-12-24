@@ -461,6 +461,7 @@ private:
 	QString m_to_send_to;
 	void send_next_file();
 	bool playable(int row);
+	bool play_chosen();
 	struct pictures;
 	pictures *m_pictures = nullptr;
 	QWidget *m_large_box = nullptr;
@@ -496,6 +497,11 @@ private:
 	 * offers shrinks the list, and the point no longer lies on it (sec
 	 * 1543, fuzzypickles' 20261128T0031Z). */
 	QString m_hold_line;
+	/* A PRESS ON THE LINES UNDER WAY, and whether it has moved past the
+	 * drag distance: a line is chosen by a press let go where it began, a
+	 * drag of the finger being a scroll (sec 2015). */
+	bool m_pressing = false, m_press_dragged = false;
+	void press_ended(const QPoint &at);
 	/* The sticker waiting for its words, empty pack for none. */
 	QByteArray m_words_pack;
 	quint64 m_words_id = 0;

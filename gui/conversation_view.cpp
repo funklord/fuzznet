@@ -65,6 +65,9 @@ extern "C" {
 #include <QUrl>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QSignalBlocker>
+#include <QTextLayout>
+#include <QtMath>
 #include <QSet>
 #include <QMap>
 #include <QVector>
@@ -156,7 +159,7 @@ public:
 		const QFontMetrics fm(option.font);
 		const QFontMetrics fs(small(option.font));
 		const QString body = index.data(ROLE_BODY).toString(), meta = index.data(ROLE_META).toString();
-		const QRect text = fm.boundingRect(QRect(0, 0, most > 40 ? most : 40, 100000), Qt::TextWordWrap, body);
+		const QSize text = words_size(option.font, most > 40 ? most : 40, body);
 		const bool icon = !index.data(Qt::DecorationRole).isNull();
 		int w = text.width() > fs.horizontalAdvance(meta) ? text.width() : fs.horizontalAdvance(meta);
 
@@ -198,7 +201,11 @@ public:
 			at.setTop(at.top() + art.height() + GAP);
 		}
 		p->setPen(colours.ink);
-		p->drawText(at, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, index.data(ROLE_BODY).toString());
+		{
+			QTextLayout words(index.data(ROLE_BODY).toString(), option.font);
+			(void)lay_out(words, at.width());
+			words.draw(p, at.topLeft());
+		}
 		p->setFont(small(option.font));
 		p->setPen(colours.small);
 		p->drawText(at, Qt::AlignRight | Qt::AlignBottom, index.data(ROLE_META).toString());
@@ -222,6 +229,46 @@ protected:
 	}
 
 private:
+	/* THE WORDS LAID OUT within `width`, at their word boundaries -- and a
+	 * word wider than the bubble broken anywhere (sec 2015): a pasted card
+	 * or a link is one word, Qt::TextWordWrap let it run past the bubble,
+	 * and this user's bubble, placed from the right by its width, began
+	 * left of the screen, the word's start cut off. Measured and drawn by
+	 * the one layout, so the bubble is as tall as what is drawn in it. */
+	static QSizeF lay_out(QTextLayout &layout, int width)
+	{
+		QTextOption how(Qt::AlignLeft | Qt::AlignTop);
+		const qreal leading = QFontMetricsF(layout.font()).leading();
+		qreal y = 0, across = 0;
+
+		how.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+		layout.setText(layout.text().replace(QLatin1Char('\n'), QChar::LineSeparator));
+		layout.setTextOption(how);
+		layout.beginLayout();
+		for (int n = 0;; n++) {
+			QTextLine line = layout.createLine();
+			if (!line.isValid())
+				break;
+			line.setLineWidth(width);
+			if (n)
+				y += leading;
+			line.setPosition(QPointF(0, y));
+			y += line.height();
+			across = qMax(across, line.naturalTextWidth());
+		}
+		layout.endLayout();
+		return QSizeF(across, y);
+	}
+	static QSize words_size(const QFont &font, int width, const QString &body)
+	{
+		/* NO WORDS, A LINE'S HEIGHT, as Qt::TextWordWrap measured them: a
+		 * sticker's bubble keeps its room for the time beneath. */
+		if (body.isEmpty())
+			return QSize(0, QFontMetrics(font).height());
+		QTextLayout words(body, font);
+		const QSizeF is = lay_out(words, width);
+		return QSize(qCeil(is.width()), qCeil(is.height()));
+	}
 	/* WHAT IS DRAWN OVER THE WORDS, as large as it is drawn: a picture within
 	 * the bubble's width, a sticker at its own size. */
 	static QSize drawn(const QModelIndex &index, int most)
@@ -842,7 +889,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * address as words, and one pasted there. */
 	setAcceptDrops(true);
 	m_text->on_other([this](const QMimeData *what) { return offer_dropped(what); });
-	connect(m_lines, &QListWidget::currentRowChanged, [this](int r) { select_line(r); });
+	connect(m_lines, &QListWidget::currentRowChanged, [this](int r) {
+		/* CHOSEN WHEN LET GO, not as pressed (sec 2015): press_ended. */
+		if (!m_pressing)
+			select_line(r);
+	});
 	fzn_choose_on_accessible_select(m_lines, nullptr);
 	connect(m_lines, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) {
@@ -859,7 +910,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * wanted a double tap, which nobody gives a line. */
 	connect(m_lines, &QListWidget::itemClicked, [this](QListWidgetItem *item) {
 		const int row = m_lines->row(item);
-		if (show_picture(row) || play_voice(row)) {
+		/* AND WHAT THE HOST PLAYS, sec 2015: a voice message this view
+		 * cannot play itself -- a build with no Opus, a phone's -- is the
+		 * host's to play, and a tap left it under the menu's Play. */
+		if (show_picture(row) || play_voice(row) || play_line(row)) {
 			m_tapped_row = row;
 			m_tapped_at = QDateTime::currentMSecsSinceEpoch();
 		}
@@ -985,6 +1039,11 @@ bool fzn_conversation_view::open(const QString &contact)
 	/* WHAT WAS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: left in the
 	 * line, it was one Return from going to somebody else. */
 	if (contact != m_contact) {
+		/* AN EDIT ENDS WITH ITS CONVERSATION (sec 2015), as Cancel ends it:
+		 * its words were kept as the draft of the one left, and the edit's
+		 * end, after the next one's draft was put in, cleared that. */
+		if (!m_edit_of.isEmpty())
+			reply_to(QByteArray());
 		/* TYPING TO SOMEBODY ELSE NOW: the one left is told it stopped. */
 		typing_stop();
 		m_typing_key.clear();
@@ -999,6 +1058,15 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_suggest->hide();
 	}
 	if (contact != m_contact) {
+		/* THE LINES OF THE ONE LEFT GO WITH IT (sec 2015): the read of the
+		 * next empties the list only when it is answered, so a refusal or
+		 * silence left ada's lines under "With bob", the line being written
+		 * going to bob -- and an open of nobody left them all. The refusal
+		 * or the silence is said by the read. */
+		m_chosen.clear();
+		m_lines->clear();
+		m_older->setEnabled(false);
+		m_notice->clear();
 		close_picture();
 		m_pictures->reading.cancel();
 		m_pictures->wanted.clear();
@@ -1018,7 +1086,8 @@ bool fzn_conversation_view::open(const QString &contact)
 	reply_to(QByteArray());
 	/* A GROUP BY ITS NAME, as the list of conversations says it, not by
 	 * its `@` address (fuzzypickles' Android walk, item 11). */
-	m_title->setText(tr("With %1").arg(fzn_conversation_name(contact)));
+	m_title->setText(contact.isEmpty() ? tr("No conversation is open.")
+	                                   : tr("With %1").arg(fzn_conversation_name(contact)));
 	/* WHETHER THEY ARE TYPING, said as the conversation opens rather than at
 	 * the watch's next look (sec 1785). */
 	(void)look_typing();
@@ -1866,9 +1935,21 @@ bool fzn_conversation_view::send_as_reply(const QByteArray &text)
 
 void fzn_conversation_view::show_stickers(bool on)
 {
+	/* THE FOCUS TO THE LINE BEING WRITTEN, AND THE END KEPT (sec 2015): the
+	 * picker hidden with the focus in it gave the focus to the next in line,
+	 * the lines, which chose their first row and scrolled to it -- the
+	 * sticker just sent out of sight at the bottom. */
+	const bool at_end = m_follow;
+	if (!on && m_picker->isVisible()) {
+		QWidget *focus = QApplication::focusWidget();
+		if (focus && (focus == m_picker || m_picker->isAncestorOf(focus)))
+			m_text->setFocus(Qt::OtherFocusReason);
+	}
 	if (on)
 		(void)m_picker->refresh();
 	m_picker->setVisible(on);
+	if (!on && at_end)
+		m_lines->scrollToBottom();
 	if (m_stickers->isChecked() != on)
 		m_stickers->setChecked(on);
 }
@@ -2185,8 +2266,8 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known
 		    && st.complete && pictured(row))
 			m_notice->offer(here, tr("Show the picture"), [this]() { (void)show_picture(m_lines->currentRow()); });
-		else if (st.known && st.complete && voice_here(row))
-			m_notice->offer(here, tr("Play"), [this]() { (void)play_voice(m_lines->currentRow()); });
+		else if (st.known && st.complete && (voice_here(row) || playable(row)))
+			m_notice->offer(here, tr("Play"), [this]() { (void)play_chosen(); });
 		else if (st.known && st.complete)
 			m_notice->offer(here, tr("Save the file"), [this]() { (void)save_to(QString()); });
 		/* ON ITS WAY (sec 1998): how much is here, not "Get the file" as
@@ -2519,7 +2600,7 @@ QString fzn_conversation_view::arriving_words(const QByteArray &ref, const fzn_r
 	QString words = where.isEmpty()
 	                        ? tr("%1: %2 of %3 here so far.").arg(name, fzn_size_words(here), fzn_size_words(total))
 	                        : tr("%1: %2 of %3 here so far; it is saved to %4 once whole.")
-	                                  .arg(name, fzn_size_words(here), fzn_size_words(total), where);
+	                                  .arg(name, fzn_size_words(here), fzn_size_words(total), fzn_picked_shown(where));
 	*stuck = false;
 	if (st.why[0]) {
 		words += QLatin1Char(' ') + tr("It stopped here: %1.").arg(QString::fromUtf8(st.why));
@@ -2705,7 +2786,7 @@ int fzn_conversation_view::save_step()
 		s->staged = new QTemporaryFile(fzn_staged_template("save"));
 		const QString node_path = fzn_stage_out(one.where, *s->staged);
 		if (node_path.isEmpty()) {
-			m_notice->say(tr("%1 could not be written: %2").arg(one.where, s->staged->errorString()), true);
+			m_notice->say(tr("%1 could not be written: %2").arg(fzn_picked_shown(one.where), s->staged->errorString()), true);
 			return next_save();
 		}
 		s->at = node_path.toUtf8();
@@ -2727,11 +2808,11 @@ int fzn_conversation_view::save_step()
 		return FZN_WORK_MORE;
 	}
 	if (!fzn_stage_out_done(one.where, *s->staged))
-		m_notice->say(tr("%1 could not be written.").arg(one.where), true);
+		m_notice->say(tr("%1 could not be written.").arg(fzn_picked_shown(one.where)), true);
 	else if (one.how)
 		hand_on(one.how, one.where, QString::fromUtf8(one.ref.mid(72)));
 	else
-		offer_saved(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), one.where), one.where);
+		offer_saved(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), fzn_picked_shown(one.where)), one.where);
 	return next_save();
 }
 
@@ -2768,7 +2849,7 @@ bool fzn_conversation_view::open_saved(const QString &where, bool folder)
 	                                                                                 : where)))
 		return true;
 	m_notice->say(folder ? tr("Nothing here shows the folder %1.").arg(QFileInfo(where).absolutePath())
-	                     : tr("Nothing here opens %1.").arg(where));
+	                     : tr("Nothing here opens %1.").arg(fzn_picked_shown(where)));
 	return false;
 }
 
@@ -2801,8 +2882,8 @@ void fzn_conversation_view::save_stopped()
 	const bool opening = !s->queue.isEmpty() && s->queue.first().how;
 	s->let_go();
 	s->queue.clear();
-	m_notice->say(opening ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(QFileInfo(where).fileName())
-	                      : tr("Stopped saving %1; nothing was kept.").arg(where));
+	m_notice->say(opening ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(fzn_picked_name(where))
+	                      : tr("Stopped saving %1; nothing was kept.").arg(fzn_picked_shown(where)));
 }
 
 bool fzn_conversation_view::working() const { return m_work->running() || m_sending->running(); }
@@ -2956,7 +3037,7 @@ bool fzn_conversation_view::save_file(const QByteArray &ref, const QString &wher
 	if (!held)
 		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch(), 0 });
 	const QString said = tr("Asked for the file, said to be %1. It is saved to %2 when it arrives.")
-	                             .arg(fzn_size_words(file_size(ref)), where);
+	                             .arg(fzn_size_words(file_size(ref)), fzn_picked_shown(where));
 	m_notice->say(said);
 	follow(ref, where, said);
 	return true;
@@ -3397,6 +3478,14 @@ bool fzn_conversation_view::playable(int row)
 	       && st.complete;
 }
 
+/* THE CHOSEN LINE PLAYED, by this view or by the host (sec 2015). */
+bool fzn_conversation_view::play_chosen()
+{
+	const int at = m_lines->currentRow();
+
+	return play_voice(at) || play_line(at);
+}
+
 bool fzn_conversation_view::play_line(int row)
 {
 	if (!playable(row))
@@ -3404,6 +3493,34 @@ bool fzn_conversation_view::play_line(int row)
 	const QByteArray ref = m_lines->item(row)->data(ROLE_FILE).toByteArray();
 	m_play_file(ref.left(32), QString::fromUtf8(ref.mid(72)));
 	return true;
+}
+
+/* A PRESS ON THE LINES LET GO (sec 2015): where it began, the line under it
+ * chosen, and what it offers offered; dragged, it was a scroll, and the line
+ * chosen before is the current one again, offering nothing anew. A drag of
+ * the finger chose each line it began on, and a notice the person had just
+ * dismissed came back with every scroll -- the press made the line current
+ * before anyone could tell a tap from a drag. A phone's scroller lets a
+ * drag go far off the list, which reads as dragged here too. */
+void fzn_conversation_view::press_ended(const QPoint &at)
+{
+	m_pressing = false;
+	if (!m_press_dragged && (at - m_hold_at).manhattanLength() <= QApplication::startDragDistance()) {
+		select_line(m_lines->currentRow());
+		return;
+	}
+	int chosen = -1;
+	for (int i = 0; !m_chosen.isEmpty() && i < m_lines->count() && chosen < 0; i++)
+		if (choice_key(m_lines->item(i)) == m_chosen)
+			chosen = i;
+	const QSignalBlocker quiet(m_lines);
+	const bool scrolls = m_lines->hasAutoScroll();
+	m_lines->setAutoScroll(false);
+	if (chosen >= 0)
+		m_lines->setCurrentRow(chosen);
+	else
+		m_lines->setCurrentRow(-1);
+	m_lines->setAutoScroll(scrolls);
 }
 
 bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
@@ -3428,6 +3545,8 @@ bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 			const auto *press = static_cast<QMouseEvent *>(event);
 			if (press->button() == Qt::LeftButton) {
 				const QListWidgetItem *pressed = m_lines->itemAt(press->pos());
+				m_pressing = true;
+				m_press_dragged = false;
 				m_hold_at = press->pos();
 				m_hold_line = pressed ? pressed->text() : QString();
 				if (pressed)
@@ -3435,10 +3554,14 @@ bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 			}
 		} else if (t == QEvent::MouseMove) {
 			const auto *move = static_cast<QMouseEvent *>(event);
-			if ((move->pos() - m_hold_at).manhattanLength() > QApplication::startDragDistance())
+			if ((move->pos() - m_hold_at).manhattanLength() > QApplication::startDragDistance()) {
 				m_hold->stop();
+				m_press_dragged = m_pressing;
+			}
 		} else if (t == QEvent::MouseButtonRelease || t == QEvent::Leave) {
 			m_hold->stop();
+			if (t == QEvent::MouseButtonRelease && m_pressing)
+				press_ended(static_cast<QMouseEvent *>(event)->pos());
 		}
 	}
 	if (event->type() == QEvent::Paint && watched == m_lines->viewport() && m_art->behind

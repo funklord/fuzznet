@@ -47,6 +47,14 @@ class fzn_line_box : public QPlainTextEdit {
 		m_setting = false;
 	}
 	void setMaxLength(int most) { m_most = most; }
+	/* A HINT CHANGED IS SHOWN (sec 2015): QPlainTextEdit repaints its
+	 * viewport only as a hint appears or goes, so "Recording, 0:00" stood
+	 * still on a phone while the seconds went on under it. */
+	void setPlaceholderText(const QString &hint)
+	{
+		QPlainTextEdit::setPlaceholderText(hint);
+		viewport()->update();
+	}
 	/* A PERSON'S EDIT, and not what was set. */
 	void on_edited(std::function<void()> told) { m_edited = std::move(told); }
 	void on_send(std::function<void()> told) { m_send = std::move(told); }

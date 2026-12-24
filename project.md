@@ -99614,3 +99614,81 @@ after; an attachment and another note opened over an edit each saving it);
 written, said; read again, as before). Eight sabotage entries (`notebook-share-*`,
 `notebook-unread-shares-*`, `notebook-list-*`, `notebook-unanswered-*`, `notebook-open-*`,
 `conversations-unread-*`, `conversations-choice-*`), each caught by hand.
+
+## 2015. A phone's picked files open whatever their name, and its conversation keeps its place, 2026-12-24 {#phone-picked-and-lines}
+
+Status:  settled 2026-12-24
+Decides: phone-picked-and-lines
+
+fuzzypickles' phone walk, read at a997cb61, items 3, 7 and 9 to 12 of its conversation and
+picked files, and its 20261224T1953Z and T2027Z.
+
+**A picked name with brackets did not open (item 3).** Android names the second save of one
+name "blue (1).txt", and a file picked from the Download folder through external storage has a
+document id that is a path. Qt rebuilds a document's URI before it opens it, re-escaping the
+id, the rebuilt URI matches no grant, and `QFile::open` fails: a save into it was 0 bytes, and
+a send "could not be read". fuzzypickles met it in its own editor (its `fzp_open_picked`, in
+`staging.cpp`) and took the way through Android: `fzn_open_picked` (`gui/staged_file.h`) opens
+as QFile does and, where that fails for a `content:` name, by Android's `ContentResolver` at
+the URI Android rebuilds from the document id (`DocumentsContract`), for a read, a write
+("wt") or an append. A first version there guessed Android's escaping with `QUrl` and failed on
+a document named `(invalid)`; not tried again here. Every picked name is opened through it:
+staging a send (`file_steps.h`, `fzn_stage_in`), a save copied out (`fzn_stage_out_done`, now
+flushed too), the hosts view's backup and restore, the library's add and save of the playable
+part, the sticker editor's spec, the share sheet's probe and sizes, the damaged-picture check.
+**The name** is decoded: `fzn_picked_name` gave the escaped end of the id
+(`primary%3ADownload%2Fblue%20%281%29.txt`), sent as the file's name; it undoes the escapes and
+takes what follows the last `/` or `:`. `fzn_picked_shown` says a path as it is and a picked
+address by its name, in what the conversation, the notebook, the library and an export say of
+where a file went: "Saved 2.4 MB to content://..." ran off a phone's screen and named nothing.
+
+**The sticker picker hidden took the lines to the top (item 7).** The focus in the picker went
+to the next widget, the lines, whose focus-in chose their first row and scrolled to it, the
+sticker just sent out of sight. The focus goes to the line being written before the picker is
+hidden, and a reader at the end is kept there.
+
+**A drag brought a dismissed offer back (item 9).** A press made the line under it current,
+and a choice offers, so every scroll began by choosing a line. A line is chosen now when a
+press is let go where it began; a press that moved past the drag distance, or a phone
+scroller's release far off the list, is a scroll, and the line chosen before is current again.
+
+**"Recording, 0:00" never moved (item 10).** QPlainTextEdit repaints its viewport only when its
+hint appears or goes; `fzn_line_box::setPlaceholderText` asks for the repaint.
+
+**A tap on a voice message offered Save only (item 11).** Where this view cannot play one
+itself (no Opus in the build), the host plays it, and the tap and the line's offer knew only
+this view's player. Both now play what the host plays, as the menu's Play did; Save stays in
+the menu.
+
+**A long word was cut off at the left (item 12).** Qt::TextWordWrap does not break a word, so a
+pasted card ran past this user's bubble, placed from the right by its width. The bubble's words
+are laid out with QTextOption::WrapAtWordBoundaryOrAnywhere, measured and drawn by the one
+QTextLayout.
+
+**The lines of the conversation left stood under the next one's title** (fuzzypickles'
+20261224T1953Z). `open()` set the title and the conversation at once, and the read emptied the
+list only once it was answered: where the node refused it or did not answer, "With bob" stood
+over ada's lines and the line written went to bob, and `open(QString())` left them all. The
+list, the line chosen and the notice go as another conversation is opened, the read says the
+refusal or the silence, and an open of nobody is titled "No conversation is open.".
+
+**An edit followed the person into the next conversation** (fuzzypickles' 20261224T2027Z).
+Opened elsewhere mid-edit, the edit's words were kept as the old conversation's draft, and the
+edit's end, which came after the new draft was put in, cleared the new one. An edit now ends
+as the conversation is left, as Cancel ends it, before the drafts move: the old conversation
+keeps no edit's words and the new one its own draft.
+
+**Tests**, each failing before: `conversation_view_test` (a picked `content:` name QFile
+cannot open, read and written through `fzn_picked_opener`, the seam standing in for Android's
+resolver; the picker hidden at the end; a drag after a dismissal; the hint repainted; Play
+offered and played by a tap; oli's long word on lines; ned's refused read, a silent node and
+an open of nobody after bob's lines; ivy's edit left for dan's draft), and `hosts_view_test` (a backup into
+such a name and a restore from it). Sabotage: sixteen entries, `picked-*`, `line-drag-*`,
+`host-played-*`, `sticker-picker-hidden-focus-lost`, `recording-hint-not-drawn`,
+`long-word-not-broken`, `conversation-old-lines-stay` and `conversation-edit-follows-open`,
+each caught (and `conversation-picture-stays-over`, `conversation-view-group-title-at`,
+`conversation-view-tap-does-nothing`, `notebook-part-not-copied-out` and
+`conversation-saved-no-open` re-spelled for the new text).
+
+**Not seen on a phone**: the Android branch compiles in this tree only by fuzzypickles'
+Android build, and runs only there; the desktop runs the seam.

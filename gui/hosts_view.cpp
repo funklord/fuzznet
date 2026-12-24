@@ -925,7 +925,7 @@ bool fzn_hosts_view::back_up_to(const QString &path, const QString &pass, const 
 		return false;
 	}
 	QFile from(staged), to(path);
-	const bool kept = from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly | QIODevice::Truncate)
+	const bool kept = from.open(QIODevice::ReadOnly) && fzn_open_picked(to, QIODevice::WriteOnly | QIODevice::Truncate)
 	                  && fzn_copy_whole(from, to) && to.flush();
 	to.close();
 	from.remove();
@@ -947,7 +947,7 @@ bool fzn_hosts_view::restore_from(const QString &path, const QString &pass)
 
 	if (fzn_picked_uri(path)) {
 		QFile picked(path);
-		if (!picked.open(QIODevice::ReadOnly) || !staged.open() || !fzn_copy_whole(picked, staged)
+		if (!fzn_open_picked(picked, QIODevice::ReadOnly) || !staged.open() || !fzn_copy_whole(picked, staged)
 		    || !staged.flush()) {
 			say(tr("The file could not be read: %1").arg(picked.errorString()));
 			return false;

@@ -1156,7 +1156,7 @@ bool fzn_sticker_editor_view::save_spec(const QString &path, QString *error_out)
 		return false;
 	}
 	QFile f(path);
-	if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(text) != text.size()) {
+	if (!fzn_open_picked(f, QIODevice::WriteOnly | QIODevice::Truncate) || f.write(text) != text.size()) {
 		if (error_out)
 			*error_out = tr("could not write %1").arg(shown_path(path));
 		return false;
@@ -1321,7 +1321,7 @@ bool fzn_sticker_editor_view::open_spec(const QString &path, QString *error_out)
 	fzn_sticker_manifest_t parsed;
 	char err[160] = { 0 };
 
-	if (!f.open(QIODevice::ReadOnly)) {
+	if (!fzn_open_picked(f, QIODevice::ReadOnly)) {
 		if (error_out)
 			*error_out = tr("could not read %1").arg(shown_path(path));
 		return false;

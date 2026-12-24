@@ -362,7 +362,7 @@ int fzn_library_view::add_step()
 		 * once the node has stored it (sec 1493). */
 		const bool picked = path.startsWith(QLatin1String("content:"));
 		QMimeDatabase kinds;
-		j->name = QFileInfo(path).fileName();
+		j->name = fzn_picked_name(path);
 		j->kind = picked ? kinds.mimeTypeForFile(j->name, QMimeDatabase::MatchExtension).name()
 		                 : kinds.mimeTypeForFile(path).name();
 		j->let_go();
@@ -373,7 +373,7 @@ int fzn_library_view::add_step()
 		j->from = new QFile(path);
 		j->staged = new QTemporaryFile(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
 		                               + QStringLiteral("/library-add-XXXXXX"));
-		if (!j->from->open(QIODevice::ReadOnly) || !j->staged->open())
+		if (!fzn_open_picked(*j->from, QIODevice::ReadOnly) || !j->staged->open())
 			return end(tr("it could not be read."));
 		j->phase = 1;
 		return FZN_WORK_MORE;
@@ -1069,8 +1069,8 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 	st->path = path;
 	st->name = chosen_name();
 	st->out.setFileName(path);
-	if (!st->out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-		say(tr("%1 could not be written: %2").arg(path, st->out.errorString()));
+	if (!fzn_open_picked(st->out, QIODevice::WriteOnly | QIODevice::Truncate)) {
+		say(tr("%1 could not be written: %2").arg(fzn_picked_shown(path), st->out.errorString()));
 		return false;
 	}
 	if (!path.startsWith(QLatin1String("content:")))
@@ -1092,7 +1092,7 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 			        return ended(failed_words(m_rpc));
 		        if (slice->data_len
 		            && st->out.write((const char *)slice->data, (qint64)slice->data_len) != (qint64)slice->data_len)
-			        return ended(tr("%1 could not be written: %2").arg(st->path, st->out.errorString()));
+			        return ended(tr("%1 could not be written: %2").arg(fzn_picked_shown(st->path), st->out.errorString()));
 		        st->at += slice->data_len;
 		        if (slice->underrun || !slice->data_len) {
 			        const bool whole = !slice->underrun && slice->complete;

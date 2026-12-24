@@ -97,7 +97,7 @@ bool fzn_share_view::set_files(const QStringList &paths)
 		/* A PHONE'S PICKED FILE (sec 1566), a content:// URI: no QFileInfo
 		 * file, but one this app can open, and staged for the node at send. */
 		QFile probe(path);
-		const bool readable = fzn_picked_uri(path) ? probe.open(QIODevice::ReadOnly) : QFileInfo(path).isFile();
+		const bool readable = fzn_picked_uri(path) ? fzn_open_picked(probe, QIODevice::ReadOnly) : QFileInfo(path).isFile();
 		if (path.isEmpty())
 			continue;
 		if (readable)
@@ -107,7 +107,7 @@ bool fzn_share_view::set_files(const QStringList &paths)
 	}
 	say_shared();
 	if (!refused.isEmpty())
-		m_notice->say(refused.size() == 1 ? tr("%1 is not a file this can send.").arg(refused.first())
+		m_notice->say(refused.size() == 1 ? tr("%1 is not a file this can send.").arg(fzn_picked_shown(refused.first()))
 		                                  : tr("%n of them are not files this can send.", nullptr, (int)refused.size()));
 	else
 		m_notice->clear();
@@ -133,7 +133,7 @@ void fzn_share_view::say_shared()
 
 	for (const QString &path : m_files) {
 		QFile f(path);
-		bytes += (uint64_t)(fzn_picked_uri(path) && f.open(QIODevice::ReadOnly) ? f.size() : QFileInfo(path).size());
+		bytes += (uint64_t)(fzn_picked_uri(path) && fzn_open_picked(f, QIODevice::ReadOnly) ? f.size() : QFileInfo(path).size());
 	}
 	const bool words = !m_text->text().trimmed().isEmpty();
 	if (m_files.isEmpty())

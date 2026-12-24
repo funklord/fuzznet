@@ -56,7 +56,7 @@ public:
 			}
 			m_from.reset(new QFile(m_path));
 			m_staged.reset(new QTemporaryFile(fzn_staged_template(m_what)));
-			if (!m_from->open(QIODevice::ReadOnly) || !m_staged->open())
+			if (!fzn_open_picked(*m_from, QIODevice::ReadOnly) || !m_staged->open())
 				return fail(tr("%1 could not be read.").arg(m_name));
 			m_phase = 1;
 			return FZN_WORK_MORE;

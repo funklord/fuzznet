@@ -1896,10 +1896,10 @@ bool fzn_notebook_view::save_part(int index, const QString &path)
 		return false;
 	}
 	if (!fzn_stage_out_done(where, staged)) {
-		fail(QStringLiteral("The attachment was not saved: %1 could not be written.").arg(where));
+		fail(QStringLiteral("The attachment was not saved: %1 could not be written.").arg(fzn_picked_shown(where)));
 		return false;
 	}
-	say(QStringLiteral("Saved %1 bytes to %2.").arg(size).arg(where));
+	say(QStringLiteral("Saved %1 bytes to %2.").arg(size).arg(fzn_picked_shown(where)));
 	return true;
 }
 
@@ -1997,7 +1997,7 @@ bool fzn_notebook_view::export_folder(const QString &path, int format)
 		         * export says its own, and "Exporting..." would stand. */
 		        set_status(st->before);
 		        if (!fzn_stage_out_done(st->where, *st->staged)) {
-			        fail(QStringLiteral("The folder was not exported: %1 could not be written.").arg(st->where));
+			        fail(QStringLiteral("The folder was not exported: %1 could not be written.").arg(fzn_picked_shown(st->where)));
 			        return (int)FZN_WORK_DONE;
 		        }
 		        say(QStringLiteral("Exported %1 %2, %3, to %4.")
@@ -4065,10 +4065,10 @@ bool fzn_notebook_view::save_attachment(const QString &path)
 		        }
 		        m_stop->hide();
 		        if (!fzn_stage_out_done(st->path, *st->staged)) {
-			        fail(QStringLiteral("The file was not saved: %1 could not be written.").arg(st->path));
+			        fail(QStringLiteral("The file was not saved: %1 could not be written.").arg(fzn_picked_shown(st->path)));
 			        return (int)FZN_WORK_DONE;
 		        }
-		        say(QStringLiteral("Saved %1.").arg(st->path));
+		        say(QStringLiteral("Saved %1.").arg(fzn_picked_shown(st->path)));
 		        return (int)FZN_WORK_DONE;
 	        },
 	        [this, st]() {

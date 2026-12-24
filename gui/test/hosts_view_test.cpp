@@ -28,6 +28,7 @@
 #include <QPushButton>
 #include <QTableWidget>
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -466,6 +467,29 @@ int main(int argc, char **argv)
 		              && !strstr(last, "mine.fzb") && v.status().startsWith("Restored."),
 		      "a picked file was not staged for the node, or not restored");
 		fzn_stage_force(false);
+		/* INTO A PICKED NAME WITH BRACKETS, AND BACK, sec 2015: one QFile
+		 * cannot open, a phone's resolver can -- the seam stands in for
+		 * it. The backup was made and could not be put there. */
+		{
+			const QString uri = QStringLiteral("content://com.android.externalstorage.documents/document/"
+			                                   "primary%3ADownload%2Fmine%20%281%29.fzb");
+			const QString real = dir.filePath("real (1).fzb");
+			fzn_picked_opener() = [&uri, &real](QFile &file, QIODevice::OpenMode mode) {
+				if (file.fileName() != uri)
+					return false;
+				const int fd = ::open(real.toUtf8().constData(),
+				                      (mode & QIODevice::WriteOnly) ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0600);
+				return fd >= 0 && file.open(fd, mode, QFileDevice::AutoCloseHandle);
+			};
+			QFile put(real);
+			CHECK(v.back_up_to(uri, "correct horse", "correct horse") && put.open(QIODevice::ReadOnly)
+			              && put.readAll() == "sealed",
+			      "a backup into a picked name with brackets was not put there");
+			restored_read.clear();
+			CHECK(v.restore_from(uri, "correct horse") && restored_read == "sealed" && v.status().startsWith("Restored."),
+			      "a backup picked by a name with brackets could not be read");
+			fzn_picked_opener() = nullptr;
+		}
 		CHECK(!v.restore_from(dir.filePath("none"), "correct horse") && v.status() == "that is not a backup",
 		      "a refused restore lost the node's words");
 	}
