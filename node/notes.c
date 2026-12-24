@@ -4906,6 +4906,7 @@ static fzn_status_t status_of(fzn_notes_err_t err)
 
 static int binary_calendar(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx,
                            int *done);
+static int binary_book(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx, int *done);
 
 /* ---- a mail's parts, a note's versions, and an import, in binary ---- */
 
@@ -5267,6 +5268,13 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	{
 		int done = 0;
 		const int r = binary_lists(n, v, put, put_ctx, &done);
+
+		if (done)
+			return r;
+	}
+	{
+		int done = 0;
+		const int r = binary_book(n, v, put, put_ctx, &done);
 
 		if (done)
 			return r;
@@ -6429,32 +6437,20 @@ static void person_pick(const fzn_note_t *note, int kind, const uint8_t **value,
 		}
 }
 
-/* `list people [INDEX]`, sec 1646: every address-book entry, by name, a
- * page at a time -- `ok TOTAL INDEX ID,EMAIL,PHONE,NAME ...`, the three
- * escaped, EMAIL and PHONE the preferred one or else the first, empty for
- * none. Trashed entries are not listed. */
-static size_t list_people(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+/* EVERY ENTRY, by name, into `*rows_out` (the caller's to free): NULL, or
+ * why not. The view is loaded here, for the rows to name. */
+static const char *people_gather(fzn_node_notes_t *n, struct person_row **rows_out, size_t *count_out)
 {
 	static fzn_note_t note;
-	static char detail[FZN_REPLY_MAX];
 	struct person_row *rows = NULL;
-	const size_t limit = fzn_reply_ok_room(cap);
-	size_t count = 0, room = 0, i, used, index = 0, w_len = 0;
-	const uint8_t *w = NULL;
-	int m;
+	size_t count = 0, room = 0, i;
 
-	if (word(&at, &left, &w, &w_len))
-		for (i = 0; i < w_len; i++) {
-			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
-				return say(reply, cap, FZN_REPLY_MALFORMED, "list people [INDEX]");
-			index = (index * 10u) + (size_t)(w[i] - '0');
-		}
-	if (left)
-		return say(reply, cap, FZN_REPLY_MALFORMED, "list people [INDEX]");
+	*rows_out = NULL;
+	*count_out = 0;
 	if (!view && !(view = calloc(1u, sizeof(*view))))
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the address book");
+		return "no memory for the address book";
 	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
-		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+		return "the notes would not read";
 	for (i = 0; i < view->count; i++) {
 		const fzn_tree_node_t *node = &view->nodes[i];
 		fzn_note_meta_t meta;
@@ -6476,19 +6472,49 @@ static size_t list_people(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 
 			if (!grown) {
 				free(rows);
-				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the address book");
+				return "no memory for the address book";
 			}
 			rows = grown;
 			room = more;
 		}
 		rows[count++] = r;
 	}
+	if (count)
+		qsort(rows, count, sizeof(*rows), people_by_name);
+	*rows_out = rows;
+	*count_out = count;
+	return NULL;
+}
+
+/* `list people [INDEX]`, sec 1646: every address-book entry, by name, a
+ * page at a time -- `ok TOTAL INDEX ID,EMAIL,PHONE,NAME ...`, the three
+ * escaped, EMAIL and PHONE the preferred one or else the first, empty for
+ * none. Trashed entries are not listed. */
+static size_t list_people(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_note_t note;
+	static char detail[FZN_REPLY_MAX];
+	struct person_row *rows = NULL;
+	const size_t limit = fzn_reply_ok_room(cap);
+	size_t count = 0, i, used, index = 0, w_len = 0;
+	const uint8_t *w = NULL;
+	const char *why;
+	int m;
+
+	if (word(&at, &left, &w, &w_len))
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "list people [INDEX]");
+			index = (index * 10u) + (size_t)(w[i] - '0');
+		}
+	if (left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "list people [INDEX]");
+	if ((why = people_gather(n, &rows, &count)))
+		return say(reply, cap, FZN_REPLY_ERROR, why);
 	if (index > count) {
 		free(rows);
 		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last entry");
 	}
-	if (count)
-		qsort(rows, count, sizeof(*rows), people_by_name);
 	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
 	if (m < 0 || (size_t)m >= limit) {
 		free(rows);
@@ -6528,6 +6554,64 @@ static size_t list_people(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	}
 	free(rows);
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
+/* THE ADDRESS BOOK WHOLE ON THE LOCAL LEG, sec 2007: from the gathering the
+ * verb's pages are cut from, read once, a row each from FROM to the last and
+ * then ok -- where the verb answered a reply line's worth and gathered every
+ * entry again for each, 29 requests and 1.3 s for 300. 0 when `v` is not
+ * it, for the caller to go on. */
+static int binary_book(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx, int *done)
+{
+	static uint8_t row[FZN_NODE_NOTES_BINARY_MAX], out[FZN_NODE_NOTES_BINARY_MAX + 8u];
+	static fzn_note_t note;
+	struct person_row *rows = NULL;
+	uint32_t row_len = 0, out_len = 0;
+	situ_view_t b;
+	const char *why;
+	size_t i, start, count = 0;
+	int ok = 1;
+
+	*done = 0;
+	if ((unsigned)fzn_notes_local_message_op_get(v) != FZN_NOTES_LOCAL_OP_PEOPLE)
+		return 0;
+	*done = 1;
+	if (fzn_notes_local_message_body_people_view(v, &b) != SITU_OK)
+		return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a people request");
+	start = fzn_notes_local_people_ask_from_get(b);
+	if ((why = people_gather(n, &rows, &count)))
+		return binary_status(put, put_ctx, FZN_STATUS_ERROR, why);
+	if (start > count) {
+		free(rows);
+		return binary_status(put, put_ctx, FZN_STATUS_ERROR, "past the last entry");
+	}
+	for (i = start; ok > 0 && i < count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		fzn_note_meta_t meta;
+		const uint8_t *email, *phone;
+		size_t email_len, phone_len;
+
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			memset(&note, 0, sizeof(note));
+		person_pick(&note, FZN_PERSON_EMAIL, &email, &email_len);
+		person_pick(&note, FZN_PERSON_PHONE, &phone, &phone_len);
+		if (fzn_notes_local_person_row_build(row, sizeof(row), node->id, note.title,
+		                                     (uint32_t)(note.title_len > 255u ? 255u : note.title_len), email,
+		                                     (uint32_t)(email_len > 255u ? 255u : email_len), phone,
+		                                     (uint32_t)(phone_len > 127u ? 127u : phone_len), &row_len)
+		            != SITU_OK
+		    || fzn_notes_local_message_build_person_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
+		                                                &out_len)
+		               != SITU_OK)
+			ok = -1;
+		else if (!put(put_ctx, out, out_len))
+			ok = 0;
+	}
+	free(rows);
+	if (ok < 0)
+		return binary_status(put, put_ctx, FZN_STATUS_ERROR, "an entry would not list");
+	return ok && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
 }
 
 /* ---- the mail as a list, sec 1653 -------------------------------------- */

@@ -19,7 +19,9 @@
 
 #include "notebook_view.h"
 
+#include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -54,16 +56,28 @@ public:
 	QString status() const;
 
 private:
+	void said_rows();
 	struct row {
 		QString key, host, subject, level, text; /* key: the raiser's 16 hex digits */
 		qint64 since_s;
 		bool seen;
+		bool operator==(const row &o) const
+		{
+			return key == o.key && host == o.host && subject == o.subject && level == o.level && text == o.text
+			       && since_s == o.since_s && seen == o.seen;
+		}
 	};
 	struct fzn_gui_rpc *m_rpc;
 	QTableWidget *m_table;
 	QPushButton *m_seen, *m_refresh;
 	QLabel *m_status;
 	QList<row> m_rows;
+	/* THE MACHINES' NAMES, asked again only for a machine not asked of
+	 * before or after NAMES_KEPT_S (sec 2007): asked at every refresh, a
+	 * machine nobody here named cost a request a contact each time. */
+	QHash<QString, QString> m_names;
+	QSet<QString> m_named_for;
+	qint64 m_named_at = 0;
 };
 
 #endif /* FZN_GUI_ALARMS_VIEW_H */

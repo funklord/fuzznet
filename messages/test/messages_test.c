@@ -2486,6 +2486,12 @@ static int unsettled_one(void *ctx, const fzn_message_t *line)
 	return 1;
 }
 
+static int settles_not_y(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	return memcmp(contact, Y, FZN_PUBKEY_LEN) != 0;
+}
+
 static int read_unsettled(device_t *d)
 {
 	n_unsettled = unsettled_seen = 0;
@@ -2639,6 +2645,18 @@ static void test_what_is_still_to_settle(void)
 			found += fzn_get_be32(unsettled[i].id) == owed_k[0];
 		CHECK(!found, "the line taken back was among those still to settle");
 	}
+	/* A CONVERSATION WHOSE LINES NEVER SETTLE, a group's (sec 2007): its
+	 * lines are not put in, so no reading of the set lets them go. */
+	A.m.settles = settles_not_y;
+	clock_ms += 1000u;
+	for (k = 100; k < 103; k++) {
+		deep_id(id, (uint32_t)k);
+		ok = fzn_messages_write(&A.m, Y, FZN_MESSAGE_OUT, id, clock_ms + k, "to y", 4u) == FZN_MESSAGES_OK;
+		CHECK(ok, "fixture: a line to a conversation that never settles");
+	}
+	CHECK(read_unsettled(&A) && n_unsettled == 3u && unsettled_seen == 3u,
+	      "a conversation whose lines never settle had them put among those still to settle");
+	A.m.settles = NULL;
 	deep_clear();
 }
 

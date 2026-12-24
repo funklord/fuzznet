@@ -1794,6 +1794,99 @@ static inline situ_err_t fzn_notes_local_mail_row_edit_decode(const situ_msg_t *
 	return SITU_OK;
 }
 
+/* `person_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t id[32u];
+	uint8_t name_len;
+	const uint8_t *name;	/* into your backing */
+	uint32_t name_span;
+	uint8_t email_len;
+	const uint8_t *email;	/* into your backing */
+	uint32_t email_span;
+	uint8_t phone_len;
+	const uint8_t *phone;	/* into your backing */
+	uint32_t phone_span;
+} fzn_notes_local_person_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_notes_local_person_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_notes_local_person_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_notes_local_person_row_name_len(view);
+	*need += fzn_notes_local_person_row_email_len(view);
+	*need += fzn_notes_local_person_row_phone_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_notes_local_person_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_notes_local_person_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_notes_local_person_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_notes_local_person_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_notes_local_person_row_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->name_len = (uint8_t)fzn_notes_local_person_row_name_len_get(view);
+	out->name_span = fzn_notes_local_person_row_name_len(view);
+	out->name     = backing + at;
+	for (uint32_t i = 0u; i < out->name_span; i++) {
+		backing[at + i] = fzn_notes_local_person_row_name_ptr(view)[i];
+	}
+	at += out->name_span;
+	out->email_len = (uint8_t)fzn_notes_local_person_row_email_len_get(view);
+	out->email_span = fzn_notes_local_person_row_email_len(view);
+	out->email     = backing + at;
+	for (uint32_t i = 0u; i < out->email_span; i++) {
+		backing[at + i] = fzn_notes_local_person_row_email_ptr(view)[i];
+	}
+	at += out->email_span;
+	out->phone_len = (uint8_t)fzn_notes_local_person_row_phone_len_get(view);
+	out->phone_span = fzn_notes_local_person_row_phone_len(view);
+	out->phone     = backing + at;
+	for (uint32_t i = 0u; i < out->phone_span; i++) {
+		backing[at + i] = fzn_notes_local_person_row_phone_ptr(view)[i];
+	}
+	at += out->phone_span;
+	(void)at;
+	return SITU_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

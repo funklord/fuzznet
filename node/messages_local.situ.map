@@ -73,6 +73,12 @@ struct lines_ask size=39 repr=ValueConverted atomic=NonAtomic
   lines_ask.from                         offset=AbsoluteStatic(0x21) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   lines_ask.max                          offset=AbsoluteStatic(0x25) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
 
+struct lines_who size=8..72 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  lines_who.who_len                      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  lines_who.who                          offset=AbsoluteStatic(0x01) size=Bounded(1, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  lines_who.from                         offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  lines_who.max                          offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+
 struct mail_read size=33 atomic=NonAtomic
   mail_read.id                           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   mail_read.read                         offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -213,6 +219,11 @@ struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.place_row.place.device    offset=AbsoluteStatic(0x0B) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   message.body.place_row.place.seq       offset=AbsoluteStatic(0x2B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.place_row.more            offset=AbsoluteStatic(0x33) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.lines_who                 offset=AbsoluteStatic(0x02) size=Bounded(8, 72) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.lines_who.who_len         offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.lines_who.who             offset=AbsoluteStatic(0x03) size=Bounded(1, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.lines_who.from            offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.lines_who.max             offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
 
 struct mute size=25 atomic=NonAtomic
   mute.key                               offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

@@ -45,6 +45,7 @@
 /tool/rpc_probe
 /tool/sticker_convert
 /tool/sticker_convert_test
+/tool/year_probe
 /location/test/geo_test
 /media/test/media_test
 /media/test/tags_test

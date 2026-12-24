@@ -103,24 +103,40 @@ bool fzn_alarms_view::refresh()
 		fzn_keep_answer::said(m_status);
 		return m_rpc->c.answered;
 	}
-	QStringList keys;
+	QSet<QString> keys;
 	for (const fzn_rpc_alarm_t &a : got)
-		keys.append(QString::fromLatin1(a.host));
-	const QHash<QString, QString> names = fzn_host_names(&m_rpc->c, keys);
-	m_rows.clear();
+		keys.insert(QString::fromLatin1(a.host));
+	/* NAMES KEPT, sec 2007: asked again for a machine not asked of before,
+	 * or once they are NAMES_KEPT_S old -- a name changes seldom, and asking
+	 * every refresh cost a request a contact where one machine went unnamed. */
+	static const qint64 NAMES_KEPT_S = 300;
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+	if (!m_named_for.contains(keys) || now - m_named_at >= NAMES_KEPT_S || now < m_named_at) {
+		m_names = fzn_host_names(&m_rpc->c, QStringList(keys.begin(), keys.end()));
+		m_named_for = keys;
+		m_named_at = now;
+	}
+	QList<row> rows;
 	for (const fzn_rpc_alarm_t &a : got)
-		m_rows.append({ QString::fromLatin1(a.host), fzn_host_named(names, QString::fromLatin1(a.host)),
-		                QString::fromUtf8(a.subject),
-		                QString::fromUtf8(a.level), QString::fromUtf8(a.text), (qint64)a.since_s,
-		                a.seen != 0 });
+		rows.append({ QString::fromLatin1(a.host), fzn_host_named(m_names, QString::fromLatin1(a.host)),
+		              QString::fromUtf8(a.subject),
+		              QString::fromUtf8(a.level), QString::fromUtf8(a.text), (qint64)a.since_s,
+		              a.seen != 0 });
 	/* UNSEEN FIRST, then the worst, then the oldest: what needs a person on top. */
-	std::stable_sort(m_rows.begin(), m_rows.end(), [](const row &x, const row &y) {
+	std::stable_sort(rows.begin(), rows.end(), [](const row &x, const row &y) {
 		if (x.seen != y.seen)
 			return !x.seen;
 		if (level_rank(x.level) != level_rank(y.level))
 			return level_rank(x.level) < level_rank(y.level);
 		return x.since_s < y.since_s;
 	});
+	/* THE SAME ROWS ARE LEFT AS THEY STAND, sec 2007: made again and
+	 * measured for their heights at every refresh, 200 held the window. */
+	if (rows == m_rows && m_table->rowCount() == (int)m_rows.size()) {
+		said_rows();
+		return true;
+	}
+	m_rows = rows;
 	fzn_keep_place place(m_table);
 	m_table->setRowCount((int)m_rows.size());
 	for (int i = 0; i < m_rows.size(); i++) {
@@ -142,6 +158,14 @@ bool fzn_alarms_view::refresh()
 		m_table->setItem(i, 2, when);
 	}
 	m_table->resizeRowsToContents();
+	said_rows();
+	select(m_table->currentRow());
+	return true;
+}
+
+/* THE STATUS LINE, of the rows on screen. */
+void fzn_alarms_view::said_rows()
+{
 	const int n_unseen = unseen();
 	if (m_rows.isEmpty())
 		m_status->setText(tr("Nothing is wrong."));
@@ -152,8 +176,6 @@ bool fzn_alarms_view::refresh()
 		m_status->setText(tr("%1, all seen. Each goes by itself once its machine finds the problem gone.")
 		                          .arg(fzn_count_words(m_rows.size(), "alarm", "alarms")));
 	fzn_keep_answer::said(m_status);
-	select(m_table->currentRow());
-	return true;
 }
 
 void fzn_alarms_view::select(int row)

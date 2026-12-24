@@ -53,6 +53,8 @@ enum op : u8 {
 	mail     = 174, // the mail, as `list mail [threads]` (sec 2002)
 	mail_head = 175, // an answer: how many mail there are
 	mail_row = 176, // an answer: one mail
+	people   = 177, // the address book by name, as `list people`, whole (sec 2007)
+	person_row = 178, // an answer: one entry
 	default  = error,
 }
 
@@ -466,6 +468,25 @@ struct mail_row {
 	u8   subject[subject_len];
 }
 
+// THE ADDRESS BOOK WHOLE, sec 2007: from entry FROM to the last, a row each
+// and then a STATUS ok, from one reading of the notes -- where the verb
+// answered a reply line's worth and read every entry again for each.
+struct people_ask {
+	u32  from;
+}
+
+// ID the entry's note; EMAIL and PHONE the preferred or else the first,
+// empty for none, each cut to what a client keeps.
+struct person_row {
+	u8   id[32];
+	u8   name_len;
+	u8   name[name_len];
+	u8   email_len;
+	u8   email[email_len];
+	u8   phone_len [max = 127];
+	u8   phone[phone_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 8];
 	op   op;
@@ -512,6 +533,8 @@ struct message {
 		case op.mail:     mail     mail;
 		case op.mail_head: mail_head mail_head;
 		case op.mail_row: mail_row mail_row;
+		case op.people:   people_ask people;
+		case op.person_row: person_row person_row;
 		default: error;
 	}
 }

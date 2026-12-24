@@ -607,6 +607,12 @@ int fzn_node_messages_lines_after_who(fzn_node_messages_t *nm, const uint8_t *wh
                                       fzn_messages_place_t *place, size_t max,
                                       void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx, int *more,
                                       const char **why);
+/* A WHO AS THE VERBS TAKE IT, sec 2007 -- a contact's name, `@NAME` for a
+ * group, or a key in hex -- made the conversation's key: 1, or 0 for a name
+ * shared by two contacts, a group not held here or nobody by it, which the
+ * verb says in its own words. */
+int fzn_node_messages_who(const fzn_node_messages_t *nm, const char *who, size_t who_len,
+                          uint8_t key[FZN_PUBKEY_LEN]);
 /* THIS USER'S LINES TO A CONTACT NOT YET SETTLED, sec 1989: each as
  * `fzn_node_messages_lines_each` lists it, newest written first, read from
  * the lines still to settle (`fzn_messages_unsettled`) and not from every

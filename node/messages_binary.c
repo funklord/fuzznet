@@ -221,6 +221,25 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 			w.ok = 0;
 		break;
 	}
+	/* A CONVERSATION'S LINES BY ITS NAME, sec 2007: the name made its key
+	 * here, as the verb makes it, and answered as `lines` is. One the node
+	 * cannot place is malformed, and the client asks the verb, whose
+	 * refusal says why. */
+	case FZN_MESSAGES_LOCAL_OP_LINES_WHO: {
+		uint8_t key[FZN_PUBKEY_LEN];
+		situ_view_t b;
+
+		if (fzn_messages_local_message_body_lines_who_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		if (!fzn_node_messages_who(nm, (const char *)fzn_messages_local_lines_who_who_ptr(b),
+		                           fzn_messages_local_lines_who_who_len(b), key))
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "no contact or group by that name");
+		listed = fzn_node_messages_lines_each(nm, key, fzn_messages_local_lines_who_from_get(b),
+		                                      fzn_messages_local_lines_who_max_get(b), line_one, &w);
+		if (listed < 0)
+			return status(put, put_ctx, FZN_STATUS_ERROR, "no contact or group by that key");
+		break;
+	}
 	/* THIS USER'S LINES NOT YET SETTLED, sec 1989: a row each, as `lines`
 	 * answers them, from the lines still to settle alone. */
 	case FZN_MESSAGES_LOCAL_OP_UNSETTLED:

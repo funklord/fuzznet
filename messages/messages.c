@@ -1860,7 +1860,7 @@ static int keep_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 		return 0;
 	if (!owed_built(m) && load_number(m, "convs", NOBODY) == 0u && !save_number(m, "owedv", NOBODY, 1u))
 		return 0;
-	if (last->direction == FZN_MESSAGE_OUT
+	if (last->direction == FZN_MESSAGE_OUT && (!m->settles || m->settles(m->settles_ctx, contact))
 	    && !owed_none(fzn_messages_state(m, contact, last->direction, last->id))
 	    && !owed_add(m, contact, device, seq, last->id))
 		return 0;
@@ -2719,25 +2719,61 @@ static struct {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 } seen[FZN_MESSAGES_WALK_MAX];
 
+/* AND A TABLE OF THEM BY HASH, sec 2007: looked for one by one, the walk
+ * cost its square -- 4096 lines unread compared 8 million times, which was
+ * most of a year's unread counts. A slot holds a place in `seen` and the
+ * walk it was put in by; a walk begins where a line is seen at place 0. */
+#define SEEN_SLOTS (2u * FZN_MESSAGES_WALK_MAX)
+static uint32_t seen_place[SEEN_SLOTS], seen_walk_of[SEEN_SLOTS], seen_walk;
+
+static size_t seen_hash(uint8_t direction, const uint8_t contact[FZN_PUBKEY_LEN],
+                        const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint32_t h = 2166136261u ^ direction;
+	size_t i;
+
+	for (i = 0; i < FZN_MESSAGE_ID_LEN; i++)
+		h = (h ^ id[i]) * 16777619u;
+	for (i = 0; i < 4u; i++)
+		h = (h ^ contact[i]) * 16777619u;
+	return h & (SEEN_SLOTS - 1u);
+}
+
 static int seen_before(size_t n, uint8_t direction, const uint8_t contact[FZN_PUBKEY_LEN],
                        const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
-	size_t i;
+	size_t slot, i;
 
-	for (i = 0; i < n; i++)
-		if (seen[i].direction == direction
+	if (!n)
+		return 0;
+	for (slot = seen_hash(direction, contact, id); seen_walk_of[slot] == seen_walk;
+	     slot = (slot + 1u) & (SEEN_SLOTS - 1u)) {
+		i = seen_place[slot];
+		if (i < n && seen[i].direction == direction
 		    && memcmp(seen[i].id, id, FZN_MESSAGE_ID_LEN) == 0
 		    && memcmp(seen[i].contact, contact, FZN_PUBKEY_LEN) == 0)
 			return 1;
+	}
 	return 0;
 }
 
 static void see(size_t *n, uint8_t direction, const uint8_t contact[FZN_PUBKEY_LEN],
                 const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
+	size_t slot;
+
+	if (*n == 0u && ++seen_walk == 0u) {
+		memset(seen_walk_of, 0, sizeof(seen_walk_of));
+		seen_walk = 1u;
+	}
 	seen[*n].direction = direction;
 	memcpy(seen[*n].contact, contact, FZN_PUBKEY_LEN);
 	memcpy(seen[*n].id, id, FZN_MESSAGE_ID_LEN);
+	for (slot = seen_hash(direction, contact, id); seen_walk_of[slot] == seen_walk;
+	     slot = (slot + 1u) & (SEEN_SLOTS - 1u))
+		;
+	seen_walk_of[slot] = seen_walk;
+	seen_place[slot] = (uint32_t)*n;
 	(*n)++;
 }
 

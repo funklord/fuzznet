@@ -626,6 +626,12 @@ int fzn_rpc_inbox_lines_after(fzn_rpc_t *c, const char *peer, size_t peer_len, f
                                fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count, int *more);
 int fzn_rpc_group_lines_after(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_lines_place_t *place,
                                fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more);
+/* A PAGE OF THEM, fuzznet sec 2007: from `from` lines past the newest, at
+ * most `cap`, `*more` 1 when there are older still. GROUP a name or an id
+ * in 64 hex, asked in binary by either, by the verb only where the node
+ * cannot place it -- so its refusal is the verb's -- or reads no binary. */
+int fzn_rpc_group_lines_page(fzn_rpc_t *c, const char *group, size_t group_len, size_t from,
+                             fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more);
 /* `peer` NULL or empty asks for this host's own stream. */
 int fzn_rpc_group_history_show(fzn_rpc_t *c, const char *group, size_t group_len,
                                 const char *peer, size_t peer_len,
@@ -2329,12 +2335,16 @@ int fzn_rpc_message_export(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
                            size_t *lines, uint64_t *bytes);
 /* A CONVERSATION'S LINES, newest first, into `out` up to `cap`; a group's
  * lines are left out, read by their own call. PEER a contact's name, its
- * root key in 64 hex, or empty for everyone's. Asked in binary where PEER
- * is a key or empty (fuzznet sec 1159) -- the request carries a key, never
- * a name -- and by `list message` otherwise, or where the node reads no
- * binary. */
+ * root key in 64 hex, or empty for everyone's. Asked in binary however
+ * PEER is given (fuzznet secs 1159, 2007): a name the node makes its key,
+ * as the verb does; by `list message` where the node cannot place the name
+ * -- so its refusal is the verb's -- or reads no binary. */
 int fzn_rpc_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len, fzn_rpc_inbox_entry_t *out,
                          size_t cap, size_t *count);
+/* A PAGE OF THEM, sec 2007: from `from` lines past the newest, at most
+ * `cap`, `*more` 1 when there are older still. */
+int fzn_rpc_inbox_page(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t from, fzn_rpc_inbox_entry_t *out,
+                       size_t cap, size_t *count, int *more);
 /* EVERY CONVERSATION'S COUNT IN ONE REPLY, `list message unread [FROM]`
  * (fuzznet sec 1084): `key` is a contact's root key, or a group's id; a
  * conversation with nothing unread is listed too, with count 0. Gathered

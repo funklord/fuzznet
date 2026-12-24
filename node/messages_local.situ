@@ -46,6 +46,7 @@ enum op : u8 {
 	draft_place = 166, // an answer: one place, and when it was kept
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
+	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
 	default     = error,
 }
 
@@ -129,6 +130,17 @@ struct lines_after {
 struct place_row {
 	place place;
 	u8   more [max = 1];
+}
+
+// WHO a contact's name, `@NAME` for a group, or a key in hex, as the verb
+// takes it; FROM and MAX as lines_ask's. Answered as lines is, a line_row
+// each and a STATUS; a WHO the node cannot place is STATUS malformed, which
+// the client asks again by the verb, so the refusal is said as it is there.
+struct lines_who {
+	u8   who_len [min = 1, max = 65];
+	u8   who[who_len];
+	u32  from;
+	u16  max;
 }
 
 // KEY the conversation's, GROUP 1 when it is a group's, NAME this user's
@@ -345,6 +357,7 @@ struct message {
 		case op.draft_place: draft_place draft_place;
 		case op.lines_after: lines_after lines_after;
 		case op.place_row:  place_row  place_row;
+		case op.lines_who:  lines_who  lines_who;
 		default: error;
 	}
 }

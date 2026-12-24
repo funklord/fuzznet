@@ -98762,3 +98762,102 @@ check of it gone as the walk reads no other).
 **Left:** the window's watch still asks the newest line by name over the verb every 2 s, and
 the unread counts still hold every line seen to count each once (both in fuzzypickles' list,
 items 7 to 9, not here).
+
+## 2007. What a year's store costs the client: pages, names in binary, the book whole, 2026-12-24 {#year-store-costs}
+
+Status:  settled 2026-12-24
+Decides: year-store-costs
+
+fuzzypickles walked a store a year in (2026-12-24, at 2d42842d): 150 contacts, 18000
+lines, 9000 of them with one contact, 1500 in a group, 3000 mails, 300 address-book
+entries, 200 alarms. Of its eleven findings these are mended here: items 3, 4, 7, 8, 9
+and 10; item 11 is measured and left open below.
+
+**Measured first.** `tool/live_year.py` seeds such a store through the verbs (17950
+lines, half come in and unread, this user's own settled but the newest five; the mails
+and cards imported a page at a time) and times each call a window makes with
+`tool/year_probe`, which counts the requests a call makes from the client's own debug
+entries. On ml350g6-01, the store on `/dev/shm`, master a7cc1753 against this:
+
+| call | master | now |
+|---|---|---|
+| a conversation by name, newest 100 | 13.5 ms, 17 by the verb | 6.5 ms, 1 in binary |
+| a group by name, newest 100 | 13.1 ms, 17 by the verb | 6.9 ms, 1 in binary |
+| the same, 8000 lines down | not reachable | 10.4 ms, 1 |
+| every conversation's unread count | 89.5 ms | 30.7 ms |
+| the mail, 3000 | 20.1 s, 375 by the verb | 654 ms, 1 (sec 2002's; load 80) |
+| the address book | 1.32 s, 29 (256 entries) | 50 ms, 1 (300) |
+| the alarms, 200 | 10.6 ms, 18 by the verb | 20 ms, 1 (sec 2001's; load 80) |
+| status (`get message owed`) | 558 ms | 0.8 ms |
+
+A second run, the machine busier, read up to twice each of the new numbers; the mail's
+and the alarms' are of the requests secs 2002 and 2001 made, measured so. The bounds
+the test holds are three times these and more, for a slower box: the mail 900 ms, the
+unread counts 250, status 120, one request each.
+
+- **`inbox --offset N` and `group-lines --offset N` page however deep** (items 3 and 4).
+  The CLI read the newest 100 and paged inside them, so `--offset 100` was empty in
+  10000 lines and `--offset 80` said nothing of the rest; `group-lines` printed the
+  newest 100 with no word of more. Now `fzn_rpc_inbox_page` and `fzn_rpc_group_lines_page`
+  ask from FROM, one row past the page, and say whether there are older; the CLI prints
+  `(older messages: --offset N)` and `(older lines: --offset N)`.
+- **A conversation by name goes in binary** (item 7): a new request, `lines_who` (0a 99,
+  sec 2006 holding 97 and 98), carries the name as the verbs take it -- a contact's name,
+  `@NAME`, or a key -- and the node makes it the key with the verb's own `who`, so a name
+  two contacts share, or a group not held, is the verb's refusal: the node says such a
+  name malformed and the client asks the verb, which says why in its words, as before.
+- **What is owed is read from the lines still to settle** (item 8). Sec 1989 cured the
+  listing and not the count: `get message owed`, which every status asks, still walked
+  every conversation from its owed floor. It now counts the set of sec 1989. And a
+  group's lines, which never settle, are no longer put in that set: each was let go at
+  the set's next reading, so the first status after 1500 group lines took 0.8 s, in
+  which nothing else was answered. The message store asks the node whether a
+  conversation's lines settle (`settles`), and the node says not a group's.
+- **The unread counts** (item 9): the walk looked each line up among those it had seen one
+  by one, 4096 lines unread costing 8 million comparisons. The seen set is hashed now,
+  for every walk that uses it, the listings' too.
+- **The address book whole** (item 9): a new notes request, `people` (08 b1), answers
+  every entry from FROM in one answer, from one reading of the notes, where the verb
+  answered a reply line's worth and read every entry again for each page. The client
+  asks it first, then the address book's pages in binary, then the verb's, for a node of
+  before; rows past the caller's room are counted in the total. **The mail** went to one
+  request in sec 2002, built beside this, whose `mail` (08 ae) this gave way to.
+- **The alarms page not rebuilt** (item 10). The list itself went to one request in sec
+  2001, built beside this, which this gave way to. The alarms page asked the
+  machines' names at every refresh -- with one machine nobody here names, a request a
+  contact -- and made and measured its 200 rows again each time. It keeps the names for
+  five minutes or until a machine not asked of appears, and leaves rows that have not
+  changed as they stand. Of fuzzypickles' 3.2 s, 0.3 s were requests; the rest is the
+  window's, which this keeps from happening at every refresh, not at the first.
+
+**Tests:** `tool/live_year.py` in `make livecheck` (a: inbox pages to the oldest line; b:
+group-lines says there are older and pages to them; c: each call inside its bounds, every
+conversation and group asked in binary). At master it fails at a, and c's calls are the
+numbers above. `rpc_test`: lines by name in binary, from FROM, older said, a name the
+node calls malformed asked by the verb; one past the cap asked; the book whole, past 48
+rows, those past the room counted, and a node of before asked page by page. Node
+`messages_test`: lines by name, a name nobody has said malformed, a line given up owed
+nothing; the store's `messages_test`: a conversation that never settles is not put in.
+`notes_test`: the book from its second entry, past the last refused.
+`alarms_view_test`: a refresh with nothing new asks the list alone and keeps its rows.
+Sabotage: nine new entries, `lines-by-name-*`, `seen-hash-finds`, `owed-group-kept-out`,
+`book-*` and `alarms-view-*`, each caught; `owed-counts-held` and `owed-counts-delivered`
+aimed at the code that replaced theirs, and `messages-lines-unknown-key-empty` spelt to
+name one site of the two. One more, the alarms of a node of before asked by the verb,
+survived: fzn_rpc_binary reads a first STATUS malformed as the verb's already, so the
+check it broke was dead and went, with the like ones in the lines and the book.
+
+### 2007, a file a record {#record-files}
+
+Status:  open
+Decides: record-files
+
+Item 11, measured and not changed: the store above is 87295 files, 364 MB on a tmpfs of
+4 KiB pages for 39.7 MB of bytes; fuzzypickles counted 121000 files and 515 MB on its
+disk. By name the most are 22021, 18301 and 17950 of three kinds -- the last the lines,
+one a line. Seeding wrote a line in about 17 ms a request on `/dev/shm`, debug log
+included; fuzzypickles measured 20 ms on disk and 0.6 ms in memory. Packing records
+into segments, as the journal's streams were planned to be held (sec 535), would end both
+the space and most of the write; it is a change of the store's format and of every kind
+that keeps a file each, and the holder's to decide. Also seen while seeding: a page of an
+mbox import held the loop 2 to 4.5 s, in which no request was answered.

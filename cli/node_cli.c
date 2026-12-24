@@ -685,7 +685,8 @@ static const char *const usage_pieces[] = {
 	      "                                                are forgotten here)\n"
 	      "  group-send --group NAME|ID --text TEXT      (live message, delivered to every\n"
 	      "                                                current member; ID 64 hex)\n"
-	      "  group-lines --group NAME|ID                 (the group's lines, each with its id)\n"
+	      "  group-lines --group NAME|ID [--offset N]    (the group's lines, each with its id,\n"
+	      "                                                newest 100 first, from N)\n"
 	      "  group-history-show --group NAME --peer PEER_NAME\n"
 	      "                                               (this host's local view of one\n"
 	      "                                                member's messages, most-recent-first)\n",
@@ -4665,9 +4666,18 @@ static int do_group_lines(const cli_opts_t *o) {
 		say("group-lines requires --group NAME|ID\n");
 		return 2;
 	}
+	unsigned long long off = 0;
+	if (o->offset && parse_count(o->offset, 0xFFFFFFFFull, &off) != 0) {
+		say("--offset must be a count of lines\n");
+		return 2;
+	}
+	/* A PAGE FROM --offset, sec 2007: the newest 100 were all it read, and
+	 * it said nothing of the rest. */
 	static fzn_rpc_group_line_t lines[FZN_RPC_INBOX_MAX_ENTRIES];
 	size_t count = 0;
-	const int rc = fzn_rpc_group_lines(&g_call, o->group, strlen(o->group), lines, FZN_RPC_INBOX_MAX_ENTRIES, &count);
+	int more = 0;
+	const int rc = fzn_rpc_group_lines_page(&g_call, o->group, strlen(o->group), (size_t)off, lines,
+	                                        FZN_RPC_INBOX_MAX_ENTRIES, &count, &more);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	if (count == 0) printf("(no lines)\n");
 	for (size_t i = 0; i < count; i++) {
@@ -4678,13 +4688,14 @@ static int do_group_lines(const cli_opts_t *o) {
 		printf(" %s%s: %s\n", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : e->sender_name,
 		       fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe));
 	}
+	if (more) printf("(older lines: --offset %llu)\n", off + (unsigned long long)count);
 	return 0;
 }
 
 static int do_inbox(const cli_opts_t *o) {
 	const char *peer = o->peer ? o->peer : "";
 	unsigned long long off = 0;
-	if (o->offset && parse_count(o->offset, 0xFFFF, &off) != 0) {
+	if (o->offset && parse_count(o->offset, 0xFFFFFFFFull, &off) != 0) {
 		say("--offset must be a count of messages\n");
 		return 2;
 	}
@@ -4692,19 +4703,22 @@ static int do_inbox(const cli_opts_t *o) {
 		say("failed to build request\n");
 		return 1;
 	}
-	static fzn_rpc_inbox_entry_t lines[FZN_RPC_INBOX_MAX_ENTRIES];
-	size_t total = 0;
-	const int rc = fzn_rpc_inbox_lines(&g_call, peer, strlen(peer), lines, FZN_RPC_INBOX_MAX_ENTRIES, &total);
+	/* THE PAGE ASKED FROM --offset, sec 2007: the newest 100 were read and
+	 * paged here, so --offset 100 was empty however many were kept, and
+	 * --offset 80 said nothing of what was older. */
+	static fzn_rpc_inbox_entry_t lines[FZN_RPC_INBOX_PAGE_MAX];
+	size_t count = 0;
+	int more = 0;
+	const int rc = fzn_rpc_inbox_page(&g_call, peer, strlen(peer), (size_t)off, lines, FZN_RPC_INBOX_PAGE_MAX,
+	                                  &count, &more);
 	if (rc != FZN_RPC_OK) return peer[0] == '@' ? who_failed(rc, NULL, peer + 1) : peer[0] ? who_failed(rc, peer, NULL)
 	                                                                               : call_failed(rc);
-	const size_t first = (size_t)off < total ? (size_t)off : total;
-	const size_t count = total - first < FZN_RPC_INBOX_PAGE_MAX ? total - first : FZN_RPC_INBOX_PAGE_MAX;
 	if (count == 0) {
 		printf("(inbox empty)\n");
 	}
 	static const uint8_t no_id[16];
 	for (size_t i = 0; i < count; i++) {
-		const fzn_rpc_inbox_entry_t *e = &lines[first + i];
+		const fzn_rpc_inbox_entry_t *e = &lines[i];
 		/* --ids: each line's id first, what message-reply, -react and
 		 * -unsend name it by. Asked for, so the listing scripts read keeps
 		 * its shape; a line older than the field has none, and says so. */
@@ -4734,8 +4748,8 @@ static int do_inbox(const cli_opts_t *o) {
 			printf(": %s\n", safe);
 		}
 	}
-	if (first + count < total)
-		printf("(older messages: --offset %u)\n", (unsigned)(off + count));
+	if (more)
+		printf("(older messages: --offset %llu)\n", off + (unsigned long long)count);
 	return 0;
 }
 

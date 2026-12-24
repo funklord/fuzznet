@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145 occurrence=146 agenda=147 agenda_row=148 tasks=149 task_row=150 meta=151 meta_row=152 write_out=153 written=154 parts=155 part_row=156 versions=157 version_row=158 import=159 import_done=160 import_refused=161 whole=170 sharers=171 sharer_row=172 item_words=173 mail=174 mail_head=175 mail_row=176
+  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145 occurrence=146 agenda=147 agenda_row=148 tasks=149 task_row=150 meta=151 meta_row=152 write_out=153 written=154 parts=155 part_row=156 versions=157 version_row=158 import=159 import_done=160 import_refused=161 whole=170 sharers=171 sharer_row=172 item_words=173 mail=174 mail_head=175 mail_row=176 people=177 person_row=178
 
 enum field : u8 unknown=error
   title=1 labels=2 colour=3 parent=4 pin=5 unpin=6 trash=7 untrash=8 archive=9 unarchive=10
@@ -158,6 +158,8 @@ struct message size=2..8100
   body case 174: mail mail
   body case 175: mail_head mail_head
   body case 176: mail_row mail_row
+  body case 177: people people_ask
+  body case 178: person_row person_row
   body case default: error
 
 struct meta_row size=6..1030
@@ -224,6 +226,18 @@ struct part_row size=12..1290
   @0x000a   0..255    u8         type  sized-by=type_len
   ~         2         u16        name_len  big max=1023
   ~         0..1023   u8         name  sized-by=name_len
+
+struct people_ask size=4
+  @0x0000   4         u32        from  big
+
+struct person_row size=35..672
+  @0x0000   32        u8         id  big
+  @0x0020   1         u8         name_len
+  @0x0021   0..255    u8         name  sized-by=name_len
+  ~         1         u8         email_len
+  ~         0..255    u8         email  sized-by=email_len
+  ~         1         u8         phone_len  max=127
+  ~         0..127    u8         phone  sized-by=phone_len
 
 struct share size=36..99
   @0x0000   32        u8         subtree  big

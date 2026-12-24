@@ -444,6 +444,14 @@ static void test_the_verbs(void)
 	      "a line set delivered lists so");
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "get message owed") && replied("ok 0 1 0"),
 	      "and is owed as delivered, not held");
+	/* GIVEN UP IS OWED NOTHING, sec 2007: it stays among those still to
+	 * settle, and is counted neither held nor delivered. */
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol out " ID1 " not-delivered") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "get message owed") && replied("ok 0 0 0"),
+	      "a line given up was owed as delivered");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol out " ID1 " delivered") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "get message owed") && replied("ok 0 1 0"),
+	      "fixture: the line delivered again");
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message 1") && replied("ok 1 1 0 ")
 	              && strstr(reply, ID1),
 	      "and a listing from 1 starts at the second");
@@ -929,6 +937,24 @@ static void test_every_conversations_newest_line(void)
 		CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 1u
 		              && bin.m[0][1] == 0 && bin.m[0][2] == 9 && memcmp(bin.m[0] + 3, "unchanged", 9) == 0,
 		      "a read at the line already read was not ok, unchanged");
+	}
+
+	/* A CONVERSATION'S LINES BY ITS NAME, sec 2007: the name made its key
+	 * here, carol's newest line as by her key; a name nobody has is said
+	 * malformed, for the client to ask the verb, whose refusal says why. */
+	{
+		uint8_t named[14] = { 0x0a, 0x99, 5, 'c', 'a', 'r', 'o', 'l', 0, 0, 0, 0, 0, 1 },
+		        nobody[15] = { 0x0a, 0x99, 6, 'n', 'o', 'b', 'o', 'd', 'y', 0, 0, 0, 0, 0, 1 };
+
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, named, sizeof(named), bin_put, NULL) && bin.n == 2u
+		              && bin.m[0][1] == 0x85 && memcmp(bin.m[0] + 2, X, 32) == 0 && bin.m[1][0] == 0x13
+		              && bin.m[1][1] == 0,
+		      "carol's lines asked by her name were not her newest line, then ok");
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, nobody, sizeof(nobody), bin_put, NULL) && bin.n == 1u
+		              && bin.m[0][0] == 0x13 && bin.m[0][1] == 2u /* malformed */,
+		      "a name nobody has was not said malformed, for the verb to explain");
 	}
 
 	/* A LINE SENT IN BINARY, sec 1161: written to carol as the verb writes

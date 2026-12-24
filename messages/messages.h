@@ -163,6 +163,13 @@ typedef struct fzn_messages {
 	 * clients the lines ended. NULL for none. */
 	void (*on_trimmed)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *on_trimmed_ctx;
+	/* WHETHER `contact`'S LINES EVER SETTLE, sec 2007: a group's never do,
+	 * delivered once sealed (sec 629), so they are not put among the lines
+	 * still to settle (sec 1989) -- where 1500 of them were let go at the
+	 * next reading of the set, 0.8 s in which nothing was answered. NULL:
+	 * every conversation's do. */
+	int (*settles)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+	void *settles_ctx;
 } fzn_messages_t;
 
 /* One line as a listing gives it. */

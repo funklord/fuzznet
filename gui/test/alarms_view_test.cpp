@@ -2,7 +2,8 @@
  * alarms_view_test -- what is wrong on the estate's machines, sec 1817,
  * against a scripted node: rows named by the machine as the person knows it,
  * how bad in a word, unseen first; Mark seen asks the node with the raiser's
- * key and nothing clears an alarm; no alarm and no answer said apart.
+ * key and nothing clears an alarm; no alarm and no answer said apart; a
+ * refresh with nothing new asks the list alone and leaves the rows (sec 2007).
  */
 
 #include "../alarms_view.h"
@@ -29,12 +30,13 @@ static int checks, failures;
 #define LAPTOP "0123456789abcdef"
 #define BACKUP "fedcba9876543210"
 
-static int silent, none, wake_seen;
+static int silent, none, wake_seen, asked;
 static char last_seen[128];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	asked++;
 	if (silent)
 		return 0;
 	if (!strcmp(line, "list alarm 0")) {
@@ -106,6 +108,24 @@ int main(int argc, char **argv)
 	      "a node that does not answer read as nothing wrong");
 	silent = none = 0;
 	v.refresh();
+
+	/* A REFRESH WITH NOTHING NEW, sec 2007: the list asked, and no name
+	 * asked again nor a row made again -- every refresh asked the machines'
+	 * names and rebuilt the table, which with 200 held the window. */
+	{
+		fzn_alarms_view w(node, nullptr);
+		auto *t = w.findChild<QTableWidget *>();
+		CHECK(w.refresh() && t && t->rowCount() == 3, "a fresh view did not show the three");
+		QTableWidgetItem *first = t ? t->item(0, 1) : nullptr;
+		const int before = asked;
+		CHECK(w.refresh() && asked - before == 1, "a refresh with nothing new asked more than the list");
+		CHECK(t && t->item(0, 1) == first, "a refresh with nothing new made the rows again");
+		CHECK(w.rows() == v.rows(), "the rows kept were not the rows");
+		wake_seen = 1;
+		CHECK(w.refresh() && w.rows().size() == 3 && w.unseen() == 1 && t->item(0, 1) != first,
+		      "an alarm seen elsewhere was not shown at the next refresh");
+		wake_seen = 0;
+	}
 	fzn_test_shot(&v, "alarms_view");
 
 	if (failures) {

@@ -405,6 +405,25 @@ static int status_at(size_t i, fzn_status_t want)
 	return i < n_said && fzn_status_read(said[i], said_len[i], &code, &why, &why_len) && code == want;
 }
 
+/* ANSWER `i` AS AN ENTRY'S ROW, sec 2007: 1 where it is one named `want`. */
+static int book_row_is(size_t i, unsigned op, const char *want)
+{
+	static uint8_t copy[FZN_LOCAL_BINARY_MAX];
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	if (i >= n_said)
+		return 0;
+	memcpy(copy, said[i], said_len[i]);
+	situ_msg_init(&m, copy, (uint32_t)said_len[i]);
+	if (fzn_notes_local_message_view(&m, 0u, (uint32_t)said_len[i], &v) != SITU_OK
+	    || fzn_notes_local_message_validate(v) != SITU_OK || fzn_notes_local_message_op_get(v) != op)
+		return 0;
+	return fzn_notes_local_message_body_person_row_view(v, &b) == SITU_OK
+	       && fzn_notes_local_person_row_name_len(b) == strlen(want)
+	       && !memcmp(fzn_notes_local_person_row_name_ptr(b), want, strlen(want));
+}
+
 static int title_is(situ_view_t b, const char *want)
 {
 	return fzn_notes_local_note_row_title_len(b) == strlen(want)
@@ -2324,6 +2343,23 @@ static void test_import_vcard(void)
 			      "a page from the fourth");
 			CHECK(ask("list people x") == FZN_REPLY_MALFORMED && ask("list people 5") == FZN_REPLY_MALFORMED,
 			      "an index that is no number, or past the last, refused");
+			/* THE BOOK WHOLE IN BINARY, sec 2007: from the second, every
+			 * entry left in one answer, as the pages list them. */
+			{
+				const uint8_t whole[6] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_PEOPLE, 0, 0, 0, 1 },
+				              past[6] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_PEOPLE, 0, 0, 0, 5 };
+
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, whole, sizeof(whole), bput, NULL)
+				              && n_said == 4u && book_row_is(0, FZN_NOTES_LOCAL_OP_PERSON_ROW, "Erik Berg")
+				              && book_row_is(2, FZN_NOTES_LOCAL_OP_PERSON_ROW, "Old")
+				              && status_at(3, FZN_STATUS_OK),
+				      "the address book from the second was not every entry left, then ok");
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, past, sizeof(past), bput, NULL)
+				              && n_said == 1u && status_at(0, FZN_STATUS_ERROR),
+				      "the address book past its last entry was not refused");
+			}
 			snprintf(vline, sizeof(vline), "set note %s trash", anna);
 			CHECK(ask(vline) == FZN_REPLY_OK && ask("list people") == FZN_REPLY_OK
 			              && !strncmp(detail_of(), "3 0 ", 4u) && !has("Anna"),

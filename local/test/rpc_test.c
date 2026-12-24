@@ -1539,7 +1539,7 @@ static void test_objects_in_binary(void)
  * asked again by its verb. A script of eight answers, of room for a piece of
  * what is typed. */
 struct bscript8 {
-	uint8_t replies[8][2048];
+	uint8_t replies[8][8192];
 	size_t lens[8], n, at;
 	uint8_t asked[8][700];
 	size_t asked_len[8];
@@ -2394,29 +2394,32 @@ static void test_moved_verbs_in_binary(void)
 	CHECK(fzn_rpc_typing_group(&c, other, 0, &sent) == FZN_RPC_OK && sent && typing.asked[1][2] == 1u
 	              && typing.asked[1][3] == 0xcd && typing.asked[1][35] == 0u,
 	      "a group's typing said was not read as told");
-	/* THE ADDRESS BOOK: a page row, an entry a row. */
+	/* THE ADDRESS BOOK: a page row, an entry a row -- of a node before the
+	 * book whole (sec 2007), which calls that request malformed. */
+	status_onto(&people, 0, FZN_STATUS_MALFORMED, "no such notes request");
 	if (fzn_contacts_local_people_page_build(row, sizeof(row), 2u, 0u, &row_len) == SITU_OK
 	    && fzn_contacts_local_message_build_people_page(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
 	               == SITU_OK)
-		framed(&people, 0, m, n);
+		framed(&people, 1, m, n);
 	if (fzn_contacts_local_person_row_build(row, sizeof(row), id32, (const uint8_t *)"Ann", 3u,
 	                                        (const uint8_t *)"a@b.org", 7u, NULL, 0u, &row_len)
 	            == SITU_OK
 	    && fzn_contacts_local_message_build_person_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
 	               == SITU_OK)
-		framed(&people, 0, m, n);
+		framed(&people, 1, m, n);
 	if (fzn_contacts_local_person_row_build(row, sizeof(row), other, (const uint8_t *)"Bob, Jr", 7u, NULL, 0u,
 	                                        (const uint8_t *)"+46 1", 5u, &row_len)
 	            == SITU_OK
 	    && fzn_contacts_local_message_build_person_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
 	               == SITU_OK)
-		framed(&people, 0, m, n);
-	status_onto(&people, 0, FZN_STATUS_OK, NULL);
+		framed(&people, 1, m, n);
+	status_onto(&people, 1, FZN_STATUS_OK, NULL);
 	bon(&c, &people);
 	CHECK(fzn_rpc_people(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 2u && total == 2u
 	              && !strcmp(rows[0].name, "Ann") && !strcmp(rows[0].email, "a@b.org") && !rows[0].phone_len
 	              && !strcmp(rows[1].name, "Bob, Jr") && !strcmp(rows[1].phone, "+46 1") && rows[1].id[0] == 0xcd
-	              && people.asked[0][0] == 0x0b && people.asked[0][1] == 0x96,
+	              && people.asked[0][0] == 0x08 && people.asked[0][1] == 0xb1
+	              && people.asked[1][0] == 0x0b && people.asked[1][1] == 0x96,
 	      "the address book was not read in binary, a comma in a name whole");
 	/* A GROUP'S WATER: the member a host names credited. */
 	memset(members, 0, sizeof(members));
@@ -2453,12 +2456,14 @@ static void test_moved_verbs_in_binary(void)
 	      "a group's water was not read in binary, a host that said nothing left unheard");
 	/* A NODE OF BEFORE, OR A NAME IT CALLS MALFORMED: asked by the verb. */
 	{
+		static struct bscript old_book;
 		struct script s = { { "ok", "ok 4 0", "ok 1 0 " ID_A ",,,Cy", "ok 0" }, 0, 4, 0, { { 0 } } };
 
 		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a messages request");
 		status_onto(&old, 1, FZN_STATUS_MALFORMED, "not a messages request");
-		status_onto(&old, 2, FZN_STATUS_MALFORMED, "not a contacts request");
-		status_onto(&old, 3, FZN_STATUS_MALFORMED, "not a messages request");
+		status_onto(&old, 2, FZN_STATUS_MALFORMED, "not a messages request");
+		status_onto(&old_book, 0, FZN_STATUS_MALFORMED, "no such notes request");
+		status_onto(&old_book, 1, FZN_STATUS_MALFORMED, "not a contacts request");
 		on(&c, &s);
 		c.binary_answer = bscripted;
 		c.binary_ctx = &old;
@@ -2468,9 +2473,11 @@ static void test_moved_verbs_in_binary(void)
 		CHECK(fzn_rpc_message_unread(&c, "alice", 5, &count, &more) == FZN_RPC_OK && count == 4u && !more
 		              && strcmp(s.asked[1], "get message alice unread") == 0,
 		      "a count of a node reading no binary was not asked by the verb");
+		c.binary_ctx = &old_book;
 		CHECK(fzn_rpc_people(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 1u
 		              && !strcmp(rows[0].name, "Cy") && strcmp(s.asked[2], "list people 0") == 0,
 		      "the address book of a node reading no binary was not asked by the verb");
+		c.binary_ctx = &old;
 		CHECK(fzn_rpc_typing(&c, id32, 1, &sent) == FZN_RPC_OK && sent
 		              && strncmp(s.asked[3], "add typing abab", 15) == 0,
 		      "typing to a node reading no binary was not asked by the verb");
@@ -2685,8 +2692,8 @@ static void test_lines_in_binary(void)
 	      "a conversation's lines were not read in binary, or a group's line was taken for one");
 	CHECK(lines.asked_len[0] == 41 && lines.asked[0][0] == 0x0a && lines.asked[0][1] == 0x84
 	              && lines.asked[0][2] == 1 && lines.asked[0][3] == 0xab && lines.asked[0][39] == 0
-	              && lines.asked[0][40] == 4,
-	      "the lines were not asked in the schema's bytes, by key, at most the cap");
+	              && lines.asked[0][40] == 5,
+	      "the lines were not asked in the schema's bytes, by key, one past the cap");
 
 	{
 		struct script s = { { "ok 0 0 0" }, 0, 1, 0, { { 0 } } };
@@ -2694,7 +2701,37 @@ static void test_lines_in_binary(void)
 		on(&c, &s);
 		CHECK(fzn_rpc_inbox_lines(&c, "alice", 5, out, 4, &count) == FZN_RPC_OK && count == 0
 		              && strcmp(s.asked[0], "list message alice 0") == 0,
-		      "a conversation named by a contact's name was not asked by the verb");
+		      "a conversation named by a contact's name of a node reading no binary was not asked by the verb");
+	}
+	/* BY NAME IN BINARY, sec 2007: the name in the request, a page from
+	 * FROM, one more asked than kept to say there are older; a name the
+	 * node calls malformed asked by the verb, whose refusal says why. */
+	{
+		static struct bscript named;
+		static struct script s = { { "ok 7 0 0" }, 0, 1, 0, { { 0 } } };
+		int more = 0;
+
+		line_onto(&named, 0, 0xab, 0, 1, 2, "alice", "", "one");
+		line_onto(&named, 0, 0xab, 0, 0, 0, "alice", "", "two");
+		line_onto(&named, 0, 0xab, 0, 0, 0, "alice", "", "three");
+		status_onto(&named, 0, FZN_STATUS_OK, NULL);
+		line_onto(&named, 1, 0xab, 0, 0, 0, "alice", "", "last");
+		status_onto(&named, 1, FZN_STATUS_OK, NULL);
+		status_onto(&named, 2, FZN_STATUS_MALFORMED, "no contact or group by that name");
+		bon(&c, &named);
+		CHECK(fzn_rpc_inbox_page(&c, "alice", 5, 7, out, 2, &count, &more) == FZN_RPC_OK && count == 2 && more
+		              && !strcmp(out[1].text, "two") && named.asked_len[0] == 2 + 1 + 5 + 4 + 2
+		              && named.asked[0][0] == 0x0a && named.asked[0][1] == 0x99 && named.asked[0][2] == 5
+		              && !memcmp(named.asked[0] + 3, "alice", 5) && named.asked[0][11] == 7
+		              && named.asked[0][13] == 3,
+		      "a conversation by name was not asked in binary from FROM, one past the page, older said");
+		CHECK(fzn_rpc_inbox_page(&c, "alice", 5, 9, out, 2, &count, &more) == FZN_RPC_OK && count == 1 && !more,
+		      "the last page said there were older");
+		c.answer = scripted;
+		c.answer_ctx = &s;
+		CHECK(fzn_rpc_inbox_page(&c, "nobody", 6, 7, out, 2, &count, &more) == FZN_RPC_OK
+		              && !strcmp(s.asked[0], "list message nobody 7"),
+		      "a name the node calls malformed was not asked by the verb, from FROM");
 	}
 }
 
@@ -2725,8 +2762,8 @@ static void test_group_lines_in_binary(void)
 	              && out[1].line.state == FZN_RPC_LINE_DELIVERED,
 	      "a group's lines were not read in binary, the member as sender and the time as seq");
 	CHECK(lines.asked_len[0] == 41 && lines.asked[0][0] == 0x0a && lines.asked[0][1] == 0x84
-	              && lines.asked[0][2] == 1 && lines.asked[0][3] == 0xcd && lines.asked[0][40] == 4,
-	      "a group's lines were not asked by its id, at most the cap");
+	              && lines.asked[0][2] == 1 && lines.asked[0][3] == 0xcd && lines.asked[0][40] == 5,
+	      "a group's lines were not asked by its id, one past the cap");
 	line_onto(&wrong, 0, 0xab, 0, 1, 2, "alice", "", "not a group's");
 	status_onto(&wrong, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &wrong);
@@ -2740,6 +2777,32 @@ static void test_group_lines_in_binary(void)
 		              && strcmp(s.asked[0], "list message @team 0") == 0,
 		      "a group named by its name was not asked by the verb");
 	}
+}
+
+/* THE ADDRESS BOOK WHOLE IN BINARY, sec 2007: one request, every entry
+ * read however many there are -- past the 48 a page of the verb's could
+ * hold -- entries past the cap counted in the total and passed over. */
+static void test_book_whole_in_binary(void)
+{
+	static struct bscript8 people;
+	static fzn_rpc_person_row_t p_rows[4];
+	uint8_t id[32], row[700], msg[720];
+	uint32_t row_len = 0, n = 0;
+	size_t count = 0, total = 0, i;
+
+	memset(id, 0x5a, sizeof id);
+	for (i = 0; i < 3; i++)
+		if (fzn_notes_local_person_row_build(row, sizeof row, id, (const uint8_t *)"Bo", 2u, (const uint8_t *)"b@c",
+		                                     3u, NULL, 0u, &row_len)
+		            == SITU_OK
+		    && fzn_notes_local_message_build_person_row(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+		               == SITU_OK)
+			framed8(&people, 0, msg, n);
+	status8(&people, 0, FZN_STATUS_OK, NULL);
+	bon8(&c, &people);
+	CHECK(fzn_rpc_people(&c, p_rows, 2, &count, &total) == FZN_RPC_OK && count == 2 && total == 3
+	              && !strcmp(p_rows[1].name, "Bo") && !strcmp(p_rows[1].email, "b@c") && people.n == 1,
+	      "the address book was not read whole, rows past the cap counted");
 }
 
 /* A FILE SENT IN REPLY, sec 1395: by the verb, ` reply LINE` after the
@@ -7411,6 +7474,7 @@ int main(void)
 	test_a_line_is_sent_in_binary();
 	test_a_file_is_sent_in_reply();
 	test_lines_in_binary();
+	test_book_whole_in_binary();
 	test_conversations_in_binary();
 	test_a_file_not_fetched_says_so();
 	test_an_empty_library_lists_nothing();

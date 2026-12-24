@@ -1903,10 +1903,11 @@ static int unread_all_text(fzn_rpc_t *c, fzn_rpc_unread_entry_t *out, size_t cap
 static int node_inbox_lines_from(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t *from_at,
                                  fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count, int *more_after);
 
-static int node_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len,
-                            fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count) {
-	size_t from = 0;
-	return node_inbox_lines_from(c, peer, peer_len, &from, out, cap, count, NULL);
+/* FROM `from` LINES PAST THE NEWEST; `*older` 1 where older lines follow
+ * the page (sec 2007). */
+static int node_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t from,
+                            fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count, int *older) {
+	return node_inbox_lines_from(c, peer, peer_len, &from, out, cap, count, older);
 }
 
 /* THE SAME FROM `*from_at` LINES PAST THE NEWEST, as the verb counts them,
@@ -2035,10 +2036,11 @@ static int node_group_history(fzn_rpc_t *c, const char *group, size_t group_len,
 static int group_lines_text_from(fzn_rpc_t *c, const char *group, size_t group_len, size_t *from_at,
                                  fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more_after);
 
-static int group_lines_text(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_line_t *out,
-                            size_t cap, size_t *count) {
-	size_t from = 0;
-	return group_lines_text_from(c, group, group_len, &from, out, cap, count, NULL);
+/* FROM `from` LINES PAST THE NEWEST; `*older` 1 where older lines follow
+ * the page (sec 2007). */
+static int group_lines_text(fzn_rpc_t *c, const char *group, size_t group_len, size_t from,
+                            fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *older) {
+	return group_lines_text_from(c, group, group_len, &from, out, cap, count, older);
 }
 
 /* THE SAME FROM `*from_at` LINES PAST THE NEWEST, left past the last kept;
@@ -9578,11 +9580,100 @@ static int people_binary(fzn_rpc_t *c, fzn_rpc_person_row_t *rows, size_t cap, s
 	return unreadable(c);
 }
 
+/* THE ADDRESS BOOK WHOLE, fuzznet sec 2007: one request the node answers
+ * from one reading of its notes, a row each and then its STATUS, where a
+ * page a reply line long took 29 requests and 1.3 s for 300 entries. Rows
+ * past `cap` are counted and passed over, so `*total` is every row. *text
+ * 1 for the pages to be asked: a node of before. */
+struct book_answer {
+	fzn_rpc_person_row_t *people;
+	size_t cap, *count, *total;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void book_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct book_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0, n;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_notes_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_notes_local_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (a->people && fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_PERSON_ROW
+	           && fzn_notes_local_message_body_person_row_view(v, &b) == SITU_OK) {
+		(*a->total)++;
+		if (*a->count >= a->cap) return;
+		fzn_rpc_person_row_t *r = &a->people[(*a->count)++];
+		memset(r, 0, sizeof *r);
+		memcpy(r->id, fzn_notes_local_person_row_id_ptr(b), 32);
+		n = fzn_notes_local_person_row_name_len(b);
+		r->name_len = n < sizeof r->name - 1 ? n : sizeof r->name - 1;
+		memcpy(r->name, fzn_notes_local_person_row_name_ptr(b), r->name_len);
+		n = fzn_notes_local_person_row_email_len(b);
+		r->email_len = n < sizeof r->email - 1 ? n : sizeof r->email - 1;
+		memcpy(r->email, fzn_notes_local_person_row_email_ptr(b), r->email_len);
+		n = fzn_notes_local_person_row_phone_len(b);
+		r->phone_len = n < sizeof r->phone - 1 ? n : sizeof r->phone - 1;
+		memcpy(r->phone, fzn_notes_local_person_row_phone_ptr(b), r->phone_len);
+	} else
+		a->bad = 1;
+}
+
+static int book_binary(fzn_rpc_t *c, struct book_answer *a, int *text) {
+	uint8_t body[8], req[16];
+	uint32_t body_len = 0, n = 0;
+	*text = 0;
+	if (fzn_notes_local_people_ask_build(body, sizeof body, 0u, &body_len) != SITU_OK
+	    || fzn_notes_local_message_build_people(req, sizeof req, (uint8_t)FZN_CMD_NOTES, body, body_len, &n)
+	           != SITU_OK) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	const int rc = fzn_rpc_binary(c, req, n, book_each, a, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	/* A NODE OF BEFORE calls the request malformed, which fzn_rpc_binary
+	 * reads as `*text`. */
+	if (a->bad || !a->status_seen) return unreadable(c);
+	if (a->code != FZN_STATUS_OK)
+		return fail(c, a->code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_people(fzn_rpc_t *c, fzn_rpc_person_row_t *rows, size_t cap, size_t *count, size_t *total) {
 	char arg[48];
 	size_t index = 0;
 	*count = 0;
 	*total = 0;
+	{
+		struct book_answer a;
+		int text = 0;
+		memset(&a, 0, sizeof a);
+		a.people = rows;
+		a.cap = cap;
+		a.count = count;
+		a.total = total;
+		const int rc = book_binary(c, &a, &text);
+		if (!text) return rc;
+		*count = 0;
+		*total = 0;
+	}
 	{
 		int text = 0;
 		const int rc = people_binary(c, rows, cap, count, total, &text);
@@ -17454,41 +17545,98 @@ static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int att
 	return rc;
 }
 
-int fzn_rpc_group_lines(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_line_t *out,
-                         size_t cap, size_t *count) {
-	/* IN BINARY WHERE THE GROUP IS ITS ID, sec 1175: the lines request of
-	 * sec 1159 already takes a group's id; a group asked for by its name is
-	 * asked by the verb, which names it. */
+/* A CONVERSATION'S LINES ASKED IN BINARY, secs 1159, 1175 and 2007: by its
+ * key where WHO is 64 hex -- everyone's where it is empty -- and by its
+ * name otherwise, which the node makes its key as the verb does. FROM and
+ * at most `cap` rows kept; one more is asked, so `*older` says whether
+ * there are older. `*text` 1 for the verb to be asked: a node of before,
+ * or a name it could not place, which the verb explains. */
+static int lines_binary(fzn_rpc_t *c, const char *who, size_t who_len, size_t from, struct conversations_answer *a,
+                        int *older, int *text) {
+	static uint8_t inner[96], req[112];
+	uint32_t inner_len = 0, req_len = 0;
+	const uint16_t max = (uint16_t)(a->cap >= 0xffffu ? 0xffffu : a->cap + 1u);
 	uint8_t key[32];
 	char hex[65];
-	*count = 0;
-	if (group_len == 64) {
-		memcpy(hex, group, 64);
+	situ_err_t built;
+	*text = 0;
+	*older = 0;
+	if (from > UINT32_MAX) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	if (who_len == 64) {
+		memcpy(hex, who, 64);
 		hex[64] = '\0';
 	}
-	if (group_len == 64 && fzn_hex_decode(hex, key, sizeof key) == 0) {
-		static uint8_t inner[64], req[80];
-		uint32_t inner_len = 0, req_len = 0;
-		struct conversations_answer a;
-		size_t total = 0;
-		int text = 0, rc;
-		memset(&a, 0, sizeof a);
-		a.group_lines = out;
-		a.cap = cap;
-		a.count = count;
-		a.total = &total;
-		if (fzn_messages_local_lines_ask_build(inner, sizeof inner, 1u, key, 0u,
-		                                       (uint16_t)(cap > 0xffffu ? 0xffffu : cap), &inner_len)
-		            == SITU_OK
-		    && fzn_messages_local_message_build_lines(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner, inner_len,
-		                                              &req_len)
-		               == SITU_OK) {
-			rc = conversations_ask(c, FZN_MESSAGES_LOCAL_OP_LINES, &a, &text, req, req_len);
-			if (!text) return rc;
-		}
-		*count = 0;
+	if (!who_len || (who_len == 64 && fzn_hex_decode(hex, key, sizeof key) == 0)) {
+		if (!who_len) memset(key, 0, sizeof key);
+		built = fzn_messages_local_lines_ask_build(inner, sizeof inner, (uint8_t)(who_len ? 1 : 0), key,
+		                                           (uint32_t)from, max, &inner_len);
+		if (built == SITU_OK)
+			built = fzn_messages_local_message_build_lines(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner,
+			                                               inner_len, &req_len);
+	} else if (who_len <= 65) {
+		built = fzn_messages_local_lines_who_build(inner, sizeof inner, (const uint8_t *)who, (uint32_t)who_len,
+		                                           (uint32_t)from, max, &inner_len);
+		if (built == SITU_OK)
+			built = fzn_messages_local_message_build_lines_who(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner,
+			                                                   inner_len, &req_len);
+	} else
+		built = SITU_ERR_BOUNDS;
+	if (built != SITU_OK) {
+		*text = 1;
+		return FZN_RPC_OK;
 	}
-	return group_lines_text(c, group, group_len, out, cap, count);
+	a->row_op = FZN_MESSAGES_LOCAL_OP_LINE_ROW;
+	const int rc = fzn_rpc_binary(c, req, req_len, conversations_each, a, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	/* CUT BEFORE ITS STATUS, it is not whole. A STATUS malformed first is
+	 * `*text` already, from fzn_rpc_binary. */
+	if (a->bad || !a->status_seen) return unreadable(c);
+	if (a->code != FZN_STATUS_OK)
+		return fail(c, a->code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		               : a->code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                   : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	*older = *a->total > a->cap;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_group_lines_page(fzn_rpc_t *c, const char *group, size_t group_len, size_t from,
+                             fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more) {
+	/* BY ITS ID OR ITS NAME, `@NAME` as the verb names a group. */
+	char who[66];
+	struct conversations_answer a;
+	size_t total = 0;
+	int text = 0, older = 0, rc;
+	*count = 0;
+	if (more) *more = 0;
+	if (!group_len || (group_len != 64 && group_len > FZN_RPC_PEER_NAME_MAX)) return encode_failed(c);
+	if (group_len == 64) memcpy(who, group, 64);
+	else {
+		who[0] = '@';
+		memcpy(who + 1, group, group_len);
+	}
+	memset(&a, 0, sizeof a);
+	a.group_lines = out;
+	a.cap = cap;
+	a.count = count;
+	a.total = &total;
+	rc = lines_binary(c, who, group_len == 64 ? 64 : group_len + 1, from, &a, &older, &text);
+	if (!text) {
+		if (more) *more = older;
+		return rc;
+	}
+	*count = 0;
+	rc = group_lines_text(c, group, group_len, from, out, cap, count, &older);
+	if (more) *more = older;
+	return rc;
+}
+
+int fzn_rpc_group_lines(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_line_t *out,
+                         size_t cap, size_t *count) {
+	return fzn_rpc_group_lines_page(c, group, group_len, 0, out, cap, count, NULL);
 }
 
 int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out) {
@@ -17558,42 +17706,32 @@ int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out) {
 	}
 }
 
+int fzn_rpc_inbox_page(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t from, fzn_rpc_inbox_entry_t *out,
+                       size_t cap, size_t *count, int *more) {
+	struct conversations_answer a;
+	size_t total = 0;
+	int text = 0, older = 0, rc;
+	*count = 0;
+	if (more) *more = 0;
+	memset(&a, 0, sizeof a);
+	a.lines = out;
+	a.cap = cap;
+	a.count = count;
+	a.total = &total;
+	rc = lines_binary(c, peer, peer_len, from, &a, &older, &text);
+	if (!text) {
+		if (more) *more = older;
+		return rc;
+	}
+	*count = 0;
+	rc = node_inbox_lines(c, peer, peer_len, from, out, cap, count, &older);
+	if (more) *more = older;
+	return rc;
+}
+
 int fzn_rpc_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len, fzn_rpc_inbox_entry_t *out,
                          size_t cap, size_t *count) {
-	/* IN BINARY WHERE WHO IS A KEY, OR EVERYONE, sec 1159: the request
-	 * carries a key, never a name (the holder's: names are presentation),
-	 * so a contact asked for by name is asked by the verb, which names it. */
-	uint8_t key[32];
-	char hex[65];
-	if (peer_len == 64) {
-		memcpy(hex, peer, 64);
-		hex[64] = '\0';
-	}
-	if (!peer_len || (peer_len == 64 && fzn_hex_decode(hex, key, sizeof key) == 0)) {
-		static uint8_t inner[64], req[80];
-		uint32_t inner_len = 0, req_len = 0;
-		struct conversations_answer a;
-		size_t total = 0;
-		int text = 0, rc;
-		if (!peer_len) memset(key, 0, sizeof key);
-		*count = 0;
-		memset(&a, 0, sizeof a);
-		a.lines = out;
-		a.cap = cap;
-		a.count = count;
-		a.total = &total;
-		if (fzn_messages_local_lines_ask_build(inner, sizeof inner, (uint8_t)(peer_len ? 1 : 0), key, 0u,
-		                                       (uint16_t)(cap > 0xffffu ? 0xffffu : cap), &inner_len)
-		            == SITU_OK
-		    && fzn_messages_local_message_build_lines(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner, inner_len,
-		                                              &req_len)
-		               == SITU_OK) {
-			rc = conversations_ask(c, FZN_MESSAGES_LOCAL_OP_LINES, &a, &text, req, req_len);
-			if (!text) return rc;
-		}
-		*count = 0;
-	}
-	return node_inbox_lines(c, peer, peer_len, out, cap, count);
+	return fzn_rpc_inbox_page(c, peer, peer_len, 0, out, cap, count, NULL);
 }
 
 

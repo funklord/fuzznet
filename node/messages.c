@@ -171,6 +171,19 @@ static int item_drop(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t 
 	       == FZN_BUCKETS_OK;
 }
 
+/* A GROUP'S LINES NEVER SETTLE, sec 2007: delivered once sealed (sec 629).
+ * A conversation that is a contact's, or nobody's here, does. */
+static int settles_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	const fzn_node_messages_t *nm = ctx;
+	char group[FZN_CONTACT_NAME_MAX + 1u];
+	size_t group_len = 0;
+	fzn_contact_t c;
+
+	return fzn_contact_get(nm->m.store, contact, &c) == FZN_CONTACT_OK
+	       || fzn_node_group_name(nm->m.store, contact, group, &group_len) != FZN_CONTACT_OK;
+}
+
 fzn_messages_err_t fzn_node_messages_init(fzn_node_messages_t *nm,
                                           const fzn_persist_ops_t *store,
                                           fzn_node_journal_t *journal, const uint8_t *issuer,
@@ -209,6 +222,8 @@ fzn_messages_err_t fzn_node_messages_init(fzn_node_messages_t *nm,
 	nm->items.drop = item_drop;
 	nm->items.ctx = nm;
 	nm->m.items = &nm->items;
+	nm->m.settles = settles_here;
+	nm->m.settles_ctx = nm;
 	return fzn_node_messages_devices(nm, NULL, 0u) == 1u ? FZN_MESSAGES_OK
 	                                                     : FZN_MESSAGES_ERR_JOURNAL;
 }
@@ -1537,6 +1552,19 @@ static int who(const fzn_node_messages_t *nm, const uint8_t *w, size_t w_len,
 	return 1;
 }
 
+int fzn_node_messages_who(const fzn_node_messages_t *nm, const char *w, size_t w_len,
+                          uint8_t key[FZN_PUBKEY_LEN])
+{
+	int ok;
+
+	if (!nm || !w || !w_len)
+		return 0;
+	ok = who(nm, (const uint8_t *)w, w_len, key);
+	who_ambiguous = 0;
+	who_no_group = 0;
+	return ok;
+}
+
 /* A `who` THAT FAILED, answered: a name two people share is no mistake of the
  * line's, and is said as what it is, sec 893. */
 static size_t who_refused(char *reply, size_t cap, const char *usage)
@@ -1794,48 +1822,50 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 
 /* `get message owed`, sec 661: `ok HELD DELIVERED MORE` -- this host's
  * lines to its contacts still owed, those not yet delivered and those
- * delivered and not settled, every conversation walked here rather than
- * by a client page by page: fuzzypickles' `outbox_held`. A group's lines
+ * delivered and not settled: fuzzypickles' `outbox_held`. A group's lines
  * are left out, delivered once sealed and settled never (sec 629); a line
- * handed over or given up is no longer this host's to owe. MORE is 0
- * since sec 613 walks every conversation whole, from its owed floor; it
- * stays, so a client reading three numbers still reads three. */
+ * handed over or given up is no longer this host's to owe. MORE is 0, as
+ * every line owed is counted; it stays, so a client reading three numbers
+ * still reads three.
+ *
+ * FROM THE LINES STILL TO SETTLE ALONE, sec 2007, as sec 1989 answers the
+ * client's listing of them: it walked every conversation from its owed
+ * floor, which with a year's lines took 1.6 s, and it is what every status
+ * asks, a window's every two seconds (fuzzypickles, 2026-12-24). */
+struct owed_tally {
+	fzn_node_messages_t *nm;
+	size_t held, delivered;
+};
+
+static int owed_counted(void *ctx, const fzn_message_t *p)
+{
+	struct owed_tally *t = ctx;
+	char group[FZN_CONTACT_NAME_MAX + 1u];
+	size_t group_len = 0;
+	fzn_contact_t c;
+
+	/* A GROUP'S LINE never settles, and is let go from the set. */
+	if (fzn_contact_get(t->nm->m.store, p->contact, &c) != FZN_CONTACT_OK
+	    && fzn_node_group_name(t->nm->m.store, p->contact, group, &group_len) == FZN_CONTACT_OK)
+		return 0;
+	if (p->direction == FZN_MESSAGE_OUT && same_key(p->device, t->nm->m.issuer)) {
+		t->held += p->state == 0u;
+		t->delivered += p->state == FZN_MESSAGE_DELIVERED;
+	}
+	return 1;
+}
+
 static size_t get_owed(fzn_node_messages_t *nm, char *reply, size_t cap)
 {
-	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
-	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
-	fzn_group_t *const g = group_room(&g_room);
-	size_t n = 0, b, count, i, held = 0, delivered = 0;
-	uint64_t at;
+	struct owed_tally t = { nm, 0, 0 };
 	char detail[64];
 	fzn_messages_err_t err;
-	int more, k;
-	if (!g)
-		return say(reply, cap, FZN_REPLY_ERROR, "no memory for a group");
+	int k;
 
-	if (!conversations_listed(nm, &n))
-		return say(reply, cap, FZN_REPLY_ERROR, "the conversations did not list");
-	for (b = 0; b < n; b++) {
-		const uint8_t *contact = buckets[b].subject;
-
-		if ((b > 0 && memcmp(buckets[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0)
-		    || fzn_group_log_get(nm->m.store, contact, g) == FZN_GROUP_LOG_OK)
-			continue;
-		for (at = 0, more = 1; more;) {
-			count = 0;
-			err = fzn_messages_owed(&nm->m, contact, &at, page, FZN_MESSAGES_PAGE_MAX, &count,
-			                        &more);
-			if (err != FZN_MESSAGES_OK)
-				return refuse(reply, cap, err);
-			for (i = 0; i < count; i++)
-				if (page[i].direction == FZN_MESSAGE_OUT
-				    && same_key(page[i].device, nm->m.issuer)) {
-					held += page[i].state == 0u;
-					delivered += page[i].state == FZN_MESSAGE_DELIVERED;
-				}
-		}
-	}
-	k = snprintf(detail, sizeof(detail), "%zu %zu 0", held, delivered);
+	err = fzn_messages_unsettled(&nm->m, owed_counted, &t);
+	if (err != FZN_MESSAGES_OK)
+		return refuse(reply, cap, err);
+	k = snprintf(detail, sizeof(detail), "%zu %zu 0", t.held, t.delivered);
 	if (k < 0 || (size_t)k >= sizeof(detail))
 		return 0;
 	return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k);

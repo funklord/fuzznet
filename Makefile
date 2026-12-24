@@ -2650,7 +2650,7 @@ endif
 # 2026-12-12 until removed by hand (sec 1800).
 DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QTKIT_OBJS:.o=.d) $(SOFTKEYS_OBJS:.o=.d) \
        $(THORVG_OBJS:.o=.d) $(QR_DECODE_OBJS:.o=.d) \
-       $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d \
+       $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d $(BUILD_DIR)/tool/year_probe.d \
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
@@ -6998,6 +6998,13 @@ $(BUILD_DIR)/fuzznet: $(BUILD_DIR)/tool/fuzznet_main.o $(BUILD_DIR)/libfuzznet-c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ -o $@ $(if $(PNG_ON),$(JPEG_LIBS)) -lm
 
+# WHAT A YEAR'S STORE COSTS THE CLIENT (sec 2007): each call a window makes,
+# timed and its requests counted, for tool/live_year.py. A measuring tool.
+YEAR_PROBE := $(BUILD_DIR)/tool/year_probe
+$(YEAR_PROBE): $(BUILD_DIR)/tool/year_probe.o $(BUILD_DIR)/libfuzznet-client.a
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ -o $@ $(if $(PNG_ON),$(JPEG_LIBS)) -lm
+
 client-flags:
 	@echo "FZN_CLIENT_CFLAGS=-I$(abspath .) -I$(abspath wire/generated)"
 	@echo "FZN_CLIENT_LIBS=$(abspath $(BUILD_DIR)/libfuzznet-client.a) $(LDFLAGS_GC) -lm"
@@ -8425,12 +8432,14 @@ style: $(OBJS)
 	@# `tool/rpc_probe.c`, the typed client at a running node, built by
 	@# `livecheck`, which starts the node it needs (sec 1098). The sixth:
 	@# `tool/sticker_convert.c`, built by `sticker-convert` and by its test,
-	@# kept apart so it can be retired (sec 1278).
+	@# kept apart so it can be retired (sec 1278). The seventh:
+	@# `tool/year_probe.c`, what a year's store costs the client, built by
+	@# `livecheck` for tool/live_year.py (sec 2007).
 	@# And the log's packing, listed whether or not this machine has zstd to
 	@# build it with: without, style failed on the NAS for no fault of a file's.
 	@known=" $(SRCS) $(PROG_SRCS) $(TEST_SRCS) $(GEN_SRCS) $(GEN_TEST_SRCS) $(MONO_SRCS) $(MONO_TSRC) \
 	         $(FLOG_TSRC) tool/consumer_check.c qr/test/qr_quirc_check.c \
-	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c $(BOARD_SRCS) \
+	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c tool/year_probe.c $(BOARD_SRCS) \
 	         term/png_decode.c term/test/png_decode_test.c term/jpeg_decode.c term/test/jpeg_decode_test.c \
 	         $(LOG_PACK_SRCS) $(LOG_PACK_TSRC) "; \
 	unlisted=; n=0; \
@@ -9343,7 +9352,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
 # logged: a small machine, by default overcommit. What grows goes on the heap.
 FUZZNETD_BSS_MAX := 536870912
 livecheck: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
-           $(BUILD_DIR)/fuzznet-duplicates
+           $(BUILD_DIR)/fuzznet-duplicates $(YEAR_PROBE)
 ifeq ($(and $(FUZZNETD),$(RECORD_STORE_FILE_ON),$(LOG_FILE_ON),$(NOTES_ON),$(GROUPS_ON)),)
 	@echo "livecheck: SKIPPED -- it needs fuzznetd, the record store, log files, notes" \
 	      "and groups (its scripts use both to test others), and this build lacks one"
@@ -9371,8 +9380,9 @@ else
 	@TMPDIR=/dev/shm timeout 240 python3 tool/live_owed.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# A CONVERSATION WRITTEN OUT, by the command, in binary and by the verb, sec 1991.
 	@TMPDIR=/dev/shm timeout 120 python3 tool/live_export.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
-	@# A YEAR'S LINES LISTED AND SEARCHED AT ANY DEPTH, sec 2006.
-	@TMPDIR=/dev/shm timeout 300 python3 tool/live_year.py $(FUZZNETD)
+	@# A YEAR'S LINES LISTED AND SEARCHED AT ANY DEPTH, sec 2006, AND WHAT A
+	@# YEAR'S STORE COSTS THE CLIENT, sec 2007: 18000 lines, 3000 mails.
+	@TMPDIR=/dev/shm timeout 1800 python3 tool/live_year.py $(FUZZNETD) $(BUILD_DIR)/fuzznet $(YEAR_PROBE)
 	@timeout 1080 python3 tool/live_contacts.py $(FUZZNETD)
 	@timeout 1000 python3 tool/live_pairing.py $(FUZZNETD)
 	@timeout 1330 python3 tool/live_identity.py $(FUZZNETD)
@@ -11022,7 +11032,8 @@ PROG_CLEAN := $(PROG_OBJS) $(PROG_OBJS:.o=.d) $(BUILD_DIR)/fuzznetd \
 # EACH WITH ITS OBJECT: its .d went with DEPS and the object stayed, so after a clean
 # nothing said which headers it was of, and one of an older `rpc.h` was linked on.
 PROG_CLEAN += $(BUILD_DIR)/tool/rpc_probe $(BUILD_DIR)/tool/rpc_probe.o \
-              $(BUILD_DIR)/tool/sticker_convert $(BUILD_DIR)/tool/sticker_convert.o
+              $(BUILD_DIR)/tool/sticker_convert $(BUILD_DIR)/tool/sticker_convert.o \
+              $(BUILD_DIR)/tool/year_probe $(BUILD_DIR)/tool/year_probe.o
 
 clean:
 	@# THE SANITIZER TREE, which `sancheck` keeps between runs so that an
