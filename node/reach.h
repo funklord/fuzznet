@@ -116,6 +116,15 @@ int fzn_reach_faster(uint32_t in_use_ms, uint32_t other_ms);
 int fzn_reach_beside(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at,
                      uint64_t now, fzn_reach_pair_t *out);
 
+/* HEARD AGAIN, sec 1994: whether the hello of `host` at `remote` learnt at `now` began that way
+ * again -- the first heard there, or the first after FZN_REACH_LIVE_S unheard -- and into
+ * `silent_s`, where not NULL, how long it was unheard, 0 where it was not held. What was asked
+ * there before went into a way that was gone: a host whose asks there were all lost as a network
+ * went down measured it as losing everything, so it never asked there again, slow as the other
+ * way became. 1 or 0. */
+int fzn_reach_begun(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *remote,
+                    uint64_t now, uint64_t *silent_s);
+
 /* THE FLOOR OF A WAY, sec 1994: the least of the last FZN_REACH_FLOOR_N times to an answer on
  * it. A way's measure, losses counted, is also the host's load -- a reply of fifty pieces, a
  * loop held -- and two ways to one busy host measured at different moments were 6 and 146 ms

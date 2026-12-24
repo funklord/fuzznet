@@ -262,6 +262,34 @@ static void test_beside(void)
 	CHECK(!beside_now(&r, b, &old, 259u), "an introduction was a live way beside the hellos");
 }
 
+/* HEARD AGAIN, sec 1994: a way's first hello, and its first after more than FZN_REACH_LIVE_S
+ * unheard, begin it; the hellos between do not, nor does one learnt at another moment. */
+static void test_begun(void)
+{
+	static fzn_reach_pair_t pairs[8];
+	fzn_reach_t r;
+	uint8_t b[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t one = at(1), other = at(2);
+	uint64_t silent = 99u;
+
+	memset(b, 0xbe, sizeof(b));
+	fzn_reach_init(&r, pairs, 8u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &one, FZN_REACH_HELLO, 100u);
+	CHECK(fzn_reach_begun(&r, b, &one, 100u, &silent) && silent == 0u, "a way's first hello did not begin it");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &one, FZN_REACH_HELLO, 120u);
+	CHECK(!fzn_reach_begun(&r, b, &one, 120u, &silent), "a hello 20 s after the last began its way again");
+	CHECK(!fzn_reach_begun(&r, b, &other, 120u, &silent), "a way never heard began");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &one, FZN_REACH_HELLO, 170u);
+	CHECK(!fzn_reach_begun(&r, b, &one, 170u, &silent), "a hello 50 s after the last began its way again");
+	silent = 99u;
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &one, FZN_REACH_HELLO, 290u);
+	CHECK(fzn_reach_begun(&r, b, &one, 290u, &silent) && silent == 120u,
+	      "a way heard again after two minutes unheard did not begin again, or said another silence");
+	CHECK(!fzn_reach_begun(&r, b, &one, 291u, &silent), "a way began at a moment nothing was heard");
+	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &other, FZN_REACH_INTRODUCED, 300u);
+	CHECK(!fzn_reach_begun(&r, b, &other, 300u, &silent), "an introduction began a way as a hello does");
+}
+
 /* A WAY'S FLOOR, sec 1994: the least of its last answers, so one slow answer of a busy host
  * is not the way's, and a way slow in every one is. */
 static void test_floor(void)
@@ -284,6 +312,7 @@ static void test_floor(void)
 int main(void)
 {
 	test_beside();
+	test_begun();
 	test_floor();
 	test_faster();
 	test_onward();

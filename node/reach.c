@@ -193,6 +193,28 @@ int fzn_reach_beside(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], c
 	return 1;
 }
 
+int fzn_reach_begun(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *remote,
+                    uint64_t now, uint64_t *silent_s)
+{
+	size_t i;
+
+	if (!r || !r->pairs || !host || !remote)
+		return 0;
+	for (i = 0; i < r->cap; i++) {
+		const fzn_reach_pair_t *p = &r->pairs[i];
+
+		if (!held(p, now) || p->source != FZN_REACH_HELLO || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0
+		    || !same_remote(&p->remote, remote) || p->learnt != now)
+			continue;
+		if (p->first != now)
+			return 0;
+		if (silent_s)
+			*silent_s = p->previous && p->previous < now ? now - p->previous : 0u;
+		return 1;
+	}
+	return 0;
+}
+
 void fzn_reach_floor_note(fzn_reach_floor_t *f, uint32_t ms)
 {
 	if (!f)

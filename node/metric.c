@@ -133,6 +133,16 @@ int fzn_metrics_observe(fzn_metrics_t *m, const char *name, uint64_t sample, uin
 	return 1;
 }
 
+int fzn_metrics_forget(fzn_metrics_t *m, const char *name)
+{
+	fzn_metric_t *r = name ? find(m, name) : NULL;
+
+	if (!r)
+		return 0;
+	r->estimate = r->prior;
+	return 1;
+}
+
 int fzn_metrics_count(fzn_metrics_t *m, const char *name, uint64_t amount, uint64_t now_ms)
 {
 	fzn_metric_t *r = name ? find(m, name) : NULL;

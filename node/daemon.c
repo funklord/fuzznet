@@ -49559,16 +49559,47 @@ static int target_heard_way(const struct pull_target *pt, char host[FZN_UDP_HOST
 	return heard_way(pt->pairing.node, &pt->caller.node, silent_peer(pt) || missed_last_ask(pt), host, port);
 }
 
+/* A WAY HEARD AGAIN, sec 1994: where the asks on its leg since its last answer were all lost,
+ * they were lost into a way that was gone, and what they measured is forgotten. Kept, a leg
+ * whose every ask went unanswered as a network went down stood at a loss of 1000 per mille,
+ * which has no cost (sec 1210): never compared, never asked again, and its host was asked by
+ * the other way however slow that became. */
+static void leg_heard_again(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, uint64_t silent_s)
+{
+	const fzn_metric_t *e;
+	char host[FZN_UDP_HOST_MAX], gap[48];
+	uint16_t port = 0;
+	size_t i;
+
+	for (i = 0; i < n_leg_meters && !same_way(&leg_meters[i].at, at); i++)
+		;
+	if (i == n_leg_meters || !leg_meters[i].lost_in_row || !(e = fzn_metrics_get(&leg_metrics, leg_meters[i].loss))
+	    || fzn_udp_addr_text(at, host, &port) != FZN_UDP_OK)
+		return;
+	if (silent_s)
+		(void)snprintf(gap, sizeof(gap), "after %llu s unheard", (unsigned long long)silent_s);
+	else
+		(void)snprintf(gap, sizeof(gap), "where it was no longer held");
+	say(FZN_ENTRY_INFO, "node/reach", "%02x%02x%02x%02x is heard again at %s port %u %s, its last %u asks there "
+	    "unanswered: their loss of %llu per mille is forgotten, and the way measured by what it answers now",
+	    key[0], key[1], key[2], key[3], host, (unsigned)port, gap, (unsigned)leg_meters[i].lost_in_row,
+	    (unsigned long long)e->estimate);
+	(void)fzn_metrics_forget(&leg_metrics, leg_meters[i].loss);
+}
+
 /* A HELLO HEARD, sec 1916: kept with its way, two a host, as they come. Its ways are looked
  * at again where it is not the one its host is asked by. */
 static void hello_noted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, uint64_t now)
 {
+	uint64_t silent_s = 0;
 	size_t i;
 
 	(void)ctx;
 	if (!reach_ready())
 		return;
 	fzn_reach_learn(&reach_table, key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
+	if (fzn_reach_begun(&reach_table, key, at, now, &silent_s))
+		leg_heard_again(key, at, silent_s);
 	relayed_heard(key, at);
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, key, FZN_PUBKEY_LEN) == 0 && !same_way(&loop_pulls[i].caller.node, at))

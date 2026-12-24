@@ -190,6 +190,28 @@ static void test_within(void)
 	      "a bound of none took a row");
 }
 
+/* FORGOTTEN, sec 1994: a leg's loss of a way that was gone goes back to its prior, still
+ * measured, and the next answer moves it from there. */
+static void test_forget(void)
+{
+	static fzn_metrics_t m;
+	const fzn_metric_t *r;
+	unsigned i;
+
+	fzn_metrics_init(&m);
+	(void)fzn_metrics_open(&m, "leg/10.9.1.1:48090/loss", 250u);
+	for (i = 0; i < 80u; i++)
+		(void)fzn_metrics_observe(&m, "leg/10.9.1.1:48090/loss", 1000u, 1000u + i);
+	r = fzn_metrics_get(&m, "leg/10.9.1.1:48090/loss");
+	CHECK(r->estimate == 1000u, "fixture: eighty losses in a row stood at 1000 per mille");
+	CHECK(fzn_metrics_forget(&m, "leg/10.9.1.1:48090/loss") && r->estimate == 250u && r->observations == 80u
+	              && r->last_ms == 1079u,
+	      "a forgotten loss was not back at its prior, or its observations went with it");
+	(void)fzn_metrics_observe(&m, "leg/10.9.1.1:48090/loss", 0u, 2000u);
+	CHECK(r->estimate == 218u, "the answer after a forgetting did not move the loss from its prior");
+	CHECK(!fzn_metrics_forget(&m, "leg/none/loss"), "a row nobody opened was forgotten");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -209,6 +231,7 @@ int main(void)
 	test_pages();
 	test_a_count();
 	test_within();
+	test_forget();
 	if (failures) {
 		fprintf(stderr, "node metric_test: %d of %d checks failed\n", failures, checks);
 		return 1;

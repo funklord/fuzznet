@@ -23092,6 +23092,27 @@ SABOTAGES = [
 		"a sibling found or introduced is said hello from a socket that serves nothing, and turns to it; live_together c only, at load -- sec 1994",
 	),
 	(
+		"begun-every-hello",
+		"node/reach.c",
+		"\t\tif (p->first != now)\n\t\t\treturn 0;\n",
+		"",
+		"every hello begins its way again, and a leg losing while its host is heard has its loss forgotten at each; reach_test -- sec 1994",
+	),
+	(
+		"forget-keeps-loss",
+		"node/metric.c",
+		"\tr->estimate = r->prior;\n\treturn 1;\n",
+		"\treturn 1;\n",
+		"a way heard again keeps the loss of 1000 its asks into a gone network gave it, and is never asked again; metric_test -- sec 1994",
+	),
+	(
+		"loss-not-forgotten",
+		"node/daemon.c",
+		"\t(void)fzn_metrics_forget(&leg_metrics, leg_meters[i].loss);\n",
+		"",
+		"a way heard again after its network was down stays unmeasured, and the slowed way is kept; live_together d only -- sec 1994",
+	),
+	(
 		"agenda-outside-unshown",
 		"gui/agenda_view.cpp",
 		"\tif (m_outside)\n\t\tfor (const fzn_outside_event &o : m_outside(from, to))",

@@ -98232,20 +98232,36 @@ the third; with all three, c held in nineteen of nineteen over two runs, and b t
 Phase 0, two hosts just joined meeting within 30 s, failed two to ten of sixteen in every run,
 at master as with this, by load: the NAS ran other trees' suites beside it, at 15 to 27.
 
+**A way heard again has what its lost asks measured forgotten** (`fzn_reach_begun`,
+`fzn_metrics_forget`). With the three above, d failed three starts of nineteen, none of twelve
+at master. Once a host kept the slowed way for 90 s because the other was unmeasured: its
+leg's asks there were all lost when the first network went down, so its loss stood at 1000
+per mille, which has no cost (sec 1210), and only ways measured are compared (sec 1934), so
+nothing asked there again to measure it; at master c's turning happened to. **At the hello
+that begins a way again** -- its first, or the first after 50 s unheard -- a leg whose last
+asks there all went unanswered has its loss put back at its prior, 250 per mille, and is
+compared by its answers' time and floor as any other way; the host says so at info. Losses
+while the way is heard go on counting: a way whose asks are dropped while its host's hellos
+come through never begins again, so is not forgiven at every hello and taken again each time.
+*Rejected:* forgetting at any hello after a loss, for that reason (`reach_test` pins that a
+hello 20 or 50 s after the last begins nothing); comparing a way with no cost by its floor
+alone, which would take a way that answers nothing for one that answered once.
+
 **Left open, measured:**
 
-- **d failed three of nineteen with this, none of twelve at master.** Once a host kept the
-  slowed way for 90 s because the other was unmeasured: its leg's asks were all lost when the
-  first network went down in c, so its loss stood at 1000 and it has no cost (sec 1210), and
-  nothing asks there again to measure it. At master c's turning asked it there again. Twice the
-  host turned a few seconds after the script's `list leg` stopped showing the slowed leg in use,
-  inside the 45 s it then watches, the other way beside it only from the second hello after the
-  first network came back. Whether a way whose losses all came before it was heard again may be
-  compared by its floor, and how the script should read "asks on it", are the next questions.
+- **Twice in those nineteen a host turned within the 45 s d then watches**, a few seconds
+  after the script's `list leg` stopped showing the slowed leg in use. Not seen in the twenty
+  starts since: the script's reading is kept, and its 45 s is what would show it again.
 - **A local `rrpc status` of a host that does not answer holds the daemon's loop 3 s,** so with
   the asks of a round beside it the script's 5 s ask ends a start at load (`live_trim.ask`), five
   or six times in eight with and without this; that is the loop's, not the way's.
 
-**Tests:** `reach_test` (`test_beside`, `test_floor`), `tool/live_together.py` a, b, c and d.
-Sabotage: six entries, four caught by `reach_test`; `floor-not-asked` and
-`sibling-hello-unserved` by live_together c at load only.
+**Measured with the forgetting,** sixteen at once, 15 s asks, twice: c and d held in all twenty
+starts that reached them (eleven and nine), d's take in 8 to 57 s, the beside rule's cost; a way
+was heard again with its loss forgotten in one of the twenty. Phase 0 failed five and seven of
+sixteen, by load, as before. `tool/live_home.py` and `live_between.py` pass.
+
+**Tests:** `reach_test` (`test_beside`, `test_begun`, `test_floor`), `metric_test`
+(`test_forget`), `tool/live_together.py` a, b, c and d. Sabotage: nine entries, six caught by
+`reach_test` and `metric_test`; `floor-not-asked` and `sibling-hello-unserved` by live_together c
+at load only, `loss-not-forgotten` by its d in about one start of twenty.

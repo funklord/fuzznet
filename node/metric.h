@@ -79,6 +79,12 @@ const fzn_metric_t *fzn_metrics_get(const fzn_metrics_t *m, const char *name);
  * there is no such row. */
 int fzn_metrics_observe(fzn_metrics_t *m, const char *name, uint64_t sample, uint64_t now_ms);
 
+/* WHAT `name` MEASURED NO LONGER STANDS, sec 1994: its estimate back at its prior, its
+ * observations still counted, so it reads as measured and the next sample moves it from there.
+ * A leg's loss once its way is heard again after going unheard: the asks lost meanwhile went
+ * into a way that was gone. 0 when there is no such row. */
+int fzn_metrics_forget(fzn_metrics_t *m, const char *name);
+
 /* AN AMOUNT ADDED to `name`'s count at `now_ms`, sec 1057: its total grown, and
  * its rate a second the last whole FZN_METRIC_WINDOW_MS's once that window ends.
  * 0 when there is no such row. */
