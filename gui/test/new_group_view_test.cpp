@@ -5,12 +5,15 @@
  * shown and refused, dan (suspended) not offered; bob and carol ticked and
  * added, carol refused by the node, both said; ready, opened as @NAME; and
  * skipping members; every line told the host; no wider than 320 px; a tap
- * on a name ticks it, and Add with none ticked is refused and said.
+ * on a name ticks it, and Add with none ticked is refused and said; a name
+ * with a space typed and kept (sec 2017).
  */
 #include "../new_group_view.h"
 #include "shot.h"
 
 #include <QApplication>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
 
@@ -98,6 +101,32 @@ int main(int argc, char **argv)
 		CHECK(v.step() == 3 && v.summary() == "solo is made, with you alone in it for now."
 		              && !strstr(asked, "add member"),
 		      "skipping the members did not make the group with this user alone");
+	}
+	/* A NAME AS A PERSON TYPES IT, sec 2017: "Our family", typed key by
+	 * key into the name and sent by Enter, is made, kept as typed, and
+	 * carried to the node as one escaped word -- where it was refused as
+	 * letters, digits and _ only (fuzzypickles' walk, item 13). */
+	{
+		fzn_new_group_view v(node, nullptr);
+		asked[0] = '\0';
+		v.show();
+		app.processEvents();
+		auto *name = v.findChild<QLineEdit *>();
+		if (name) {
+			name->setFocus();
+			for (const QChar ch : QStringLiteral("Our family")) {
+				QKeyEvent down(QEvent::KeyPress, 0, Qt::NoModifier, QString(ch));
+				QApplication::sendEvent(name, &down);
+			}
+			QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+			QApplication::sendEvent(name, &enter);
+			app.processEvents();
+		}
+		CHECK(name && name->text() == "Our family", "Our family could not be typed into the name");
+		CHECK(strstr(asked, "add group Our%20family\n") && v.step() == 2 && v.title() == "Our family"
+		              && v.status() == "Made the group Our family.",
+		      "a group typed as Our family was not made, kept as typed, or carried as one word");
+		v.hide();
 	}
 	/* A TAP ON A NAME TICKS IT, and Add with none ticked is said
 	 * (fuzzypickles' walk, 20261224T0251Z): a tap chose the row and left

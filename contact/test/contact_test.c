@@ -147,17 +147,64 @@ int main(void)
 		CHECK(named == 32u && memcmp(nth + 29, "_12", 3u) == 0 && fzn_contact_name_ok(nth, named),
 		      "a name at its limit is cut to fit, and is still a name");
 		CHECK(fzn_contact_name_nth("bob", 3u, 0u, nth) == 0u
-		              && fzn_contact_name_nth("b b", 3u, 2u, nth) == 0u,
+		              && fzn_contact_name_nth("b\tb", 3u, 2u, nth) == 0u,
 		      "no nth, or no name, is 0");
+		/* CUT BETWEEN CHARACTERS, sec 2017: 15 two-byte characters and
+		 * `ab`, cut for `_12`, ends on a whole character. */
+		named = fzn_contact_name_nth("\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5"
+		                             "\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5\xc3\xa5" "ab",
+		                             32u, 12u, nth);
+		CHECK(named == 31u && fzn_contact_name_ok(nth, named) && memcmp(nth + 28, "_12", 3u) == 0,
+		      "a name of many-byte characters is cut between them, and is still a name");
+		named = fzn_contact_name_nth("abcdefghijklmnopqrstuvwxyzab cde", 32u, 12u, nth);
+		CHECK(named == 31u && nth[27] == 'b' && fzn_contact_name_ok(nth, named),
+		      "a cut that would end on a space drops it");
 	}
+	/* ---- what a name may hold, sec 2017 */
 	CHECK(fzn_contact_name_ok("alice_2", 7u) && !fzn_contact_name_ok("", 0u)
-	              && !fzn_contact_name_ok("al ice", 6u) && !fzn_contact_name_ok("alice-2", 7u)
+	              && fzn_contact_name_ok("al ice", 6u) && fzn_contact_name_ok("alice-2", 7u)
 	              && !fzn_contact_name_ok("x", 0u)
 	              && fzn_contact_name_ok("abcdefghijklmnopqrstuvwxyz012345", 32u)
 	              && !fzn_contact_name_ok("abcdefghijklmnopqrstuvwxyz0123456", 33u),
-	      "a name is 1 to 32 of [A-Za-z0-9_]");
-	CHECK(fzn_contact_add(&OPS, a, "al ice", 6u, 1u) == FZN_CONTACT_ERR_NAME,
-	      "a name with a space is refused");
+	      "a name is 1 to 32 bytes, spaces and punctuation allowed");
+	CHECK(fzn_contact_name_ok("Our family", 10u) && fzn_contact_name_ok("\xc3\x85sa Berg", 9u)
+	              && fzn_contact_name_ok("O'Brien, Pat", 12u) && fzn_contact_name_ok("\xe5\xae\xb6\xe6\x97\x8f", 6u)
+	              && fzn_contact_name_ok("\xf0\x9f\x8f\xa0 home", 9u),
+	      "a name as people write one: spaces, letters past ASCII, punctuation, an emoji");
+	CHECK(!fzn_contact_name_ok("a\tb", 3u) && !fzn_contact_name_ok("a\nb", 3u)
+	              && !fzn_contact_name_ok("a\rb", 3u) && !fzn_contact_name_ok("a\x7f", 2u)
+	              && !fzn_contact_name_ok("a\xc2\x85", 3u) && !fzn_contact_name_ok("a\0b", 3u)
+	              && !fzn_contact_name_ok("a\xe2\x80\xa8", 4u) && !fzn_contact_name_ok("a\xe2\x80\xae", 4u),
+	      "a control character, a line separator or a direction override is refused");
+	CHECK(!fzn_contact_name_ok("50% off", 7u) && !fzn_contact_name_ok(" lead", 5u)
+	              && !fzn_contact_name_ok("trail ", 6u) && !fzn_contact_name_ok("@crew", 5u)
+	              && fzn_contact_name_ok("me@home", 7u) && !fzn_contact_name_ok("-", 1u)
+	              && fzn_contact_name_ok("--", 2u),
+	      "a %, a space at either end, a leading @ and a lone - are refused");
+	CHECK(!fzn_contact_name_ok("\xff", 1u) && !fzn_contact_name_ok("\xc3", 1u)
+	              && !fzn_contact_name_ok("\xc0\xa0", 2u) && !fzn_contact_name_ok("\xed\xa0\x80", 3u)
+	              && !fzn_contact_name_ok("\xf4\x90\x80\x80", 4u) && !fzn_contact_name_ok("\xe0\x80\xa0", 3u),
+	      "bytes that are not UTF-8 -- stray, cut short, overlong, a surrogate, past U+10FFFF -- are refused");
+	/* ---- a name as a text verb carries it */
+	{
+		char word[FZN_CONTACT_NAME_WORD_MAX + 1u], back[FZN_CONTACT_NAME_MAX];
+		size_t len = 0, w = fzn_contact_name_escape("Our family, too", 15u, word, sizeof(word));
+
+		CHECK(w && !strcmp(word, "Our%20family%2c%20too"), "a name escaped as one word");
+		CHECK(fzn_contact_name_word((const uint8_t *)word, w, back, &len) && len == 15u
+		              && memcmp(back, "Our family, too", 15u) == 0,
+		      "and read back as the name");
+		CHECK(fzn_contact_name_word((const uint8_t *)"alice", 5u, back, &len) && len == 5u,
+		      "a word with no escape is the name as it stands");
+		CHECK(!fzn_contact_name_word((const uint8_t *)"a%09b", 5u, back, &len)
+		              && !fzn_contact_name_word((const uint8_t *)"a%2", 3u, back, &len)
+		              && !fzn_contact_name_word((const uint8_t *)"a%zz", 4u, back, &len)
+		              && !fzn_contact_name_word((const uint8_t *)"50%25", 5u, back, &len),
+		      "an escape of what no name holds, cut short or not hex is refused");
+		CHECK(fzn_contact_name_escape("abc", 3u, word, 3u) == 0u, "an escape past its room is 0");
+	}
+	CHECK(fzn_contact_add(&OPS, a, "al\tice", 6u, 1u) == FZN_CONTACT_ERR_NAME,
+	      "a name with a tab is refused");
 
 	/* ---- add, get, find */
 	CHECK(fzn_contact_add(&OPS, a, "alice", 5u, 100u) == FZN_CONTACT_OK, "alice is added");
@@ -256,6 +303,16 @@ int main(void)
 	      "a contact past 3000 was refused");
 	CHECK(fzn_contact_add(&OPS, a, "aaron_r", 7u, 1u) == FZN_CONTACT_OK,
 	      "though renaming one held still works");
+
+	/* ---- a name with a space, kept and found as typed and as escaped, sec 2017 */
+	CHECK(fzn_contact_add(&OPS, b, "Our family", 10u, 1u) == FZN_CONTACT_OK
+	              && fzn_contact_get(&OPS, b, &got) == FZN_CONTACT_OK && !strcmp(got.name, "Our family"),
+	      "a name with a space is kept as it was given");
+	CHECK(fzn_contact_find(&OPS, "Our family", 10u, &got) == FZN_CONTACT_OK && !memcmp(got.key, b, FZN_PUBKEY_LEN)
+	              && fzn_contact_find(&OPS, "Our%20family", 12u, &got) == FZN_CONTACT_OK
+	              && !memcmp(got.key, b, FZN_PUBKEY_LEN) && fzn_contact_find(&OPS, "Our%20Family", 12u, &got) == FZN_CONTACT_ERR_ABSENT
+	              && fzn_contact_find(&OPS, "Our%2", 5u, &got) == FZN_CONTACT_ERR_NAME,
+	      "and found by it, as typed or escaped; a bad escape is no name");
 
 	/* ---- damage and a store that cannot list */
 	{

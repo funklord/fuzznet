@@ -1993,11 +1993,26 @@ int main(void)
 			      "a second root of the estate was taken as a contact");
 			admin.roots = was;
 		}
-		snprintf(line, sizeof(line), "add contact al-ice %s", key_hex);
+		/* A NAME HOLDS A SPACE OR A DASH, sec 2017, and no control. */
+		snprintf(line, sizeof(line), "add contact al%%09ice %s", key_hex);
 		CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
 		              && fzn_reply_of(reply, reply_len, &detail, &detail_len)
 		                         == FZN_REPLY_MALFORMED,
-		      "a name outside [A-Za-z0-9_] was not malformed");
+		      "a name with a tab in it was not malformed");
+		/* RENAMED "Our family, too" by its escaped word, and listed as one
+		 * word, a space and a comma escaped; then alice again. */
+		snprintf(line, sizeof(line), "add contact Our%%20family%%2c%%20too %s", key_hex);
+		CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+		              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+		              && ask(&admin, &owner, "list contact", reply, sizeof(reply), &reply_len)
+		              && says(reply, reply_len, "1 0 Our%20family%2c%20too,")
+		              && ask(&admin, &owner, "remove contact Our%20family%2C%20too", reply, sizeof(reply), &reply_len)
+		              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+		      "a contact named with a space and a comma was not taken, listed as one word, or found so");
+		snprintf(line, sizeof(line), "add contact alice %s", key_hex);
+		CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+		              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+		      "fixture: alice again");
 		CHECK(ask(&admin, &member, "list contact", reply, sizeof(reply), &reply_len)
 		              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_DENIED,
 		      "another user read the contacts");
@@ -2112,10 +2127,10 @@ int main(void)
 				      "another user was not refused a group verb");
 
 		}
-		CHECK(ask(&admin, &owner, "add group fam-ily", reply, sizeof(reply), &reply_len)
+		CHECK(ask(&admin, &owner, "add group fam%09ily", reply, sizeof(reply), &reply_len)
 		              && fzn_reply_of(reply, reply_len, &detail, &detail_len)
 		                         == FZN_REPLY_MALFORMED,
-		      "a group name outside [A-Za-z0-9_] was not malformed");
+		      "a group name with a tab in it was not malformed");
 		CHECK(ask(&admin, &owner, "add group family", reply, sizeof(reply), &reply_len)
 		              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
 		              && ask(&admin, &owner, "add group family", reply, sizeof(reply), &reply_len)

@@ -26,6 +26,7 @@
 #include "../prekey/prekey.h"
 #include "../provision/provision.h"
 #include "../messages/attachment.h"
+#include "../contact/contact.h"
 #include "../node/contact_card.h"
 #include "../node/client.h"
 #include "../sticker/pack.h"
@@ -671,15 +672,16 @@ static int node_peer_list(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
 				else if (w_len == 6 && !memcmp(w, "absent", 6)) state = FZN_RPC_CONTACT_ABSENT;
 				else continue;
 			}
-			if (!name_len || name_len > FZN_RPC_PEER_NAME_MAX) return unreadable(c);
+			if (!name_len) return unreadable(c);
 			rc = room_for(c, &out->entries, &out->room, out->count + 1, sizeof *out->entries);
 			if (rc != FZN_RPC_OK) return rc;
 			fzn_rpc_peer_list_entry_t *p = &out->entries[out->count];
 			memset(p, 0, sizeof *p);
-			if (!node_key(key, key_len, p->root_pubkey)) return unreadable(c);
-			memcpy(p->name, e, name_len);
-			p->name[name_len] = '\0';
-			p->name_len = name_len;
+			/* THE NAME ONE ESCAPED WORD, sec 2017: read back as written. */
+			if (!node_key(key, key_len, p->root_pubkey)
+			    || !fzn_unescape((const uint8_t *)e, name_len, (uint8_t *)p->name, FZN_RPC_PEER_NAME_MAX, &p->name_len))
+				return unreadable(c);
+			p->name[p->name_len] = '\0';
 			p->state = state;
 			out->count++;
 		}
@@ -743,20 +745,43 @@ static int node_conversation_fits(const char *who, size_t len) {
 }
 
 /*
- * A name a node will hold: fuzznet's rule, and the clients', 1 to 32 of letters,
- * digits and _. Asked here for a name that MAKES something, because a name
- * goes into a request as a word: "book club" was taken as the group "book",
- * with "club" a stray word and nothing said (2026-11-04).
+ * A name a node will hold, a contact's or a group's: contact.h's rule, 1 to
+ * 32 bytes of UTF-8 text with nothing that breaks a line (sec 2017). Asked
+ * here for a name that MAKES something, so a refusal says the rule before
+ * anything is sent.
  */
-static int node_name_ok(const char *name, size_t len) {
-	if (!name || !len || len > FZN_RPC_PEER_NAME_MAX) return 0;
-	for (size_t i = 0; i < len; i++) {
-		const char ch = name[i];
-		if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-		      ch == '_'))
-			return 0;
-	}
-	return 1;
+static int node_name_ok(const char *name, size_t len) { return fzn_contact_name_ok(name, len); }
+
+/* A NAME AS ONE WORD of a text verb, escaped as the node reads it back (sec
+ * 2017): "book club" was taken as the group "book", with "club" a stray word
+ * and nothing said (2026-11-04). Into `out`, FZN_CONTACT_NAME_WORD_MAX + 1;
+ * its length. */
+static int node_name_word(const char *name, size_t len, char *out) {
+	return (int)fzn_contact_name_escape(name, len, out, FZN_CONTACT_NAME_WORD_MAX + 1u);
+}
+
+/* A CONTACT OR A GROUP AS ONE WORD of a verb's line, NUL-ended: a name --
+ * a group's after its `@` -- escaped, and a key, an id or any other word as
+ * it stands (sec 2017). Four buffers in turn, for a line naming several. */
+#define NODE_WORD_MAX (1u + FZN_CONTACT_NAME_WORD_MAX)
+static const char *node_who_word(const char *w, size_t n) {
+	static char room[4][NODE_WORD_MAX + 64u];
+	static unsigned turn;
+	char *out = room[turn++ & 3u];
+	const size_t at = n && w[0] == '@' ? 1u : 0u;
+	out[0] = '@';
+	if (n > at && fzn_contact_name_ok(w + at, n - at)
+	    && fzn_contact_name_escape(w + at, n - at, out + at, sizeof room[0] - at))
+		return out;
+	snprintf(out, sizeof room[0], "%.*s", (int)n, w);
+	return out;
+}
+
+/* A SPACE THAT IS NO NAME'S: one in a word that is not a name, or `@` and
+ * one, would end the word on the line. */
+static int node_stray_space(const char *w, size_t n) {
+	const size_t at = n && w[0] == '@' ? 1u : 0u;
+	return memchr(w, ' ', n) && !(n > at && fzn_contact_name_ok(w + at, n - at));
 }
 
 /* The six pairing calls on fuzznetd (sec 284): its sec 619 verbs, a card
@@ -769,11 +794,10 @@ static int node_name_ok(const char *name, size_t len) {
 static int node_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                           fzn_rpc_card_show_resp_t *out) {
 	memset(out, 0, sizeof(*out));
-	char arg[8 + FZN_RPC_PEER_NAME_MAX + 1];
+	char arg[8 + NODE_WORD_MAX + 1];
 	if (display_name_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
 	const int arg_len = display_name_len
-	                        ? snprintf(arg, sizeof arg, "card %.*s", (int)display_name_len,
-	                                   display_name)
+	                        ? snprintf(arg, sizeof arg, "card %s", node_who_word(display_name, display_name_len))
 	                        : snprintf(arg, sizeof arg, "card");
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -855,15 +879,14 @@ static int node_peer_request_send(fzn_rpc_t *c, const uint8_t *card, size_t card
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that is not a fuzznet card (FZC1:...)");
 	/* WHO IS ASKING, `as SELF` (fuzznet sec 825): the name the asker gives
 	 * itself in its card, so the other side reads more than a key. A node
-	 * takes letters, digits and _ there, so another name is refused here in
-	 * those words rather than sent to be refused. */
-	char as[8 + FZN_RPC_PEER_NAME_MAX + 1] = "";
+	 * takes a name there (sec 2017), so another is refused here in the
+	 * rule's words rather than sent to be refused. */
+	char as[8 + FZN_CONTACT_NAME_WORD_MAX + 1] = "", word[FZN_CONTACT_NAME_WORD_MAX + 1];
 	if (self_len) {
 		if (self_len > FZN_RPC_PEER_NAME_MAX) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that name is too long to give");
 		if (!node_name_ok(self, self_len))
-			return node_unasked(c, FZN_RPC_ERR_MALFORMED,
-			                    "the name a node gives itself is letters, digits and _");
-		snprintf(as, sizeof as, " as %.*s", (int)self_len, self);
+			return node_unasked(c, FZN_RPC_ERR_MALFORMED, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+		snprintf(as, sizeof as, " as %.*s", node_name_word(self, self_len, word), word);
 	}
 	{
 		static uint8_t bytes[FZN_CONTACT_CARD_MAX];
@@ -885,8 +908,8 @@ static int node_peer_request_send(fzn_rpc_t *c, const uint8_t *card, size_t card
 	}
 	char arg[FZN_REQUEST_MAX];
 	char path[NODE_STAGE_MAX] = "";
-	int arg_len = snprintf(arg, sizeof arg, "contact %.*s %.*s%s", (int)local_name_len, local_name,
-	                       (int)card_len, (const char *)card, as);
+	int arg_len = snprintf(arg, sizeof arg, "contact %.*s %.*s%s", node_name_word(local_name, local_name_len, word),
+	                       word, (int)card_len, (const char *)card, as);
 	/* The line is `add SP ARG LF`, at most FZN_REQUEST_MAX. */
 	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) {
 		const int fd = node_stage_file(c, "card", path);
@@ -897,8 +920,7 @@ static int node_peer_request_send(fzn_rpc_t *c, const uint8_t *card, size_t card
 			unlink(path);
 			return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the card for the node");
 		}
-		arg_len = snprintf(arg, sizeof arg, "contact %.*s %s%s", (int)local_name_len, local_name,
-		                   path, as);
+		arg_len = snprintf(arg, sizeof arg, "contact %s %s%s", node_who_word(local_name, local_name_len), path, as);
 	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -913,8 +935,8 @@ static int node_peer_request_send(fzn_rpc_t *c, const uint8_t *card, size_t card
  * FROMth, oldest first. The requester's key is its USER's, as fuzznet keys
  * contacts, and goes where this side keeps the requester's key, so approve
  * and reject hand it back as fuzznetd gave it. A request with no name is
- * listed as `-`, read as no name: a node's names are letters, digits and _
- * (fuzznet sec 825), so `-` is never one, and the clients say "(none)". */
+ * listed as `-`, read as no name: `-` alone is never a name (fuzznet secs
+ * 825, 2017), and the clients say "(none)". */
 static int node_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t *out) {
 	memset(out, 0, sizeof(*out));
 	/*
@@ -990,11 +1012,11 @@ static int node_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t
 /* `grant request ROOT NAME` and `remove request ROOT`. */
 static int node_request_answer(fzn_rpc_t *c, const uint8_t key[32], const char *name,
                                size_t name_len) {
-	char hex[65], arg[16 + 64 + 1 + FZN_RPC_PEER_NAME_MAX + 1];
+	char hex[65], arg[16 + 64 + 1 + FZN_CONTACT_NAME_WORD_MAX + 1], word[FZN_CONTACT_NAME_WORD_MAX + 1];
 	fzn_hex_encode(key, 32, hex);
 	if (name && !node_name_ok(name, name_len))
 		return node_unasked(c, FZN_RPC_ERR_INVALID_PEER_NAME, fzn_rpc_err_str(FZN_RPC_ERR_INVALID_PEER_NAME));
-	const int arg_len = name ? snprintf(arg, sizeof arg, "request %s %.*s", hex, (int)name_len, name)
+	const int arg_len = name ? snprintf(arg, sizeof arg, "request %s %.*s", hex, node_name_word(name, name_len, word), word)
 	                         : snprintf(arg, sizeof arg, "request %s", hex);
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -1009,9 +1031,9 @@ static int node_request_answer(fzn_rpc_t *c, const uint8_t key[32], const char *
 
 /* `remove contact NAME`. */
 static int node_peer_remove(fzn_rpc_t *c, const char *name, size_t name_len) {
-	char arg[8 + NODE_WHO_MAX + 1];
+	char arg[8 + NODE_WORD_MAX + 1];
 	if (!name_len || !node_who_fits(name_len)) return encode_failed(c);
-	const int arg_len = snprintf(arg, sizeof arg, "contact %.*s", (int)name_len, name);
+	const int arg_len = snprintf(arg, sizeof arg, "contact %s", node_who_word(name, name_len));
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	return fzn_rpc_node(c, "remove", arg, (size_t)arg_len, &rest, &rest_len);
@@ -1076,7 +1098,7 @@ static int node_group_rows(fzn_rpc_t *c, fzn_rpc_group_list_resp_t *out) {
 			const char *count_text = comma + 1;
 			const size_t count_len = (size_t)(id - comma - 1);
 			uint8_t chat_id[32];
-			if (!name_len || name_len > FZN_RPC_PEER_NAME_MAX ||
+			if (!name_len ||
 			    !node_number(count_text, count_len, &count_at, &count) || count_at < count_len ||
 			    !node_key(id + 1, (size_t)(admin - id - 1), chat_id))
 				return unreadable(c);
@@ -1084,8 +1106,8 @@ static int node_group_rows(fzn_rpc_t *c, fzn_rpc_group_list_resp_t *out) {
 			if (rc != FZN_RPC_OK) return rc;
 			fzn_rpc_group_list_entry_t *g = &out->entries[out->count++];
 			memset(g, 0, sizeof *g);
-			memcpy(g->name, e, name_len);
-			g->name_len = name_len;
+			if (!fzn_unescape((const uint8_t *)e, name_len, (uint8_t *)g->name, FZN_RPC_PEER_NAME_MAX, &g->name_len))
+				return unreadable(c);
 			g->member_count = count;
 			g->is_admin = admin[1] == '1';
 			if (e + e_len - admin > 3 && !node_u64(admin + 3, (size_t)(e + e_len - admin - 3), &g->lines))
@@ -1158,9 +1180,9 @@ static int node_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 	 * whole contact listing each. */
 	int reread = 0;
 	for (;;) {
-		char arg[24 + FZN_RPC_PEER_NAME_MAX + 24];
+		char arg[24 + NODE_WORD_MAX + 24];
 		const int arg_len =
-		    snprintf(arg, sizeof arg, "group %.*s member %zu", (int)group_len, group, from);
+		    snprintf(arg, sizeof arg, "group %s member %zu", node_who_word(group, group_len), from);
 		const char *rest = NULL;
 		size_t rest_len = 0;
 		int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
@@ -1193,9 +1215,8 @@ static int node_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 				out->member_count++;
 				continue;
 			}
-			if (!e_len || e_len > FZN_RPC_PEER_NAME_MAX) return unreadable(c);
-			memcpy(m->name, e, e_len);
-			m->name_len = e_len;
+			if (!e_len || !fzn_unescape((const uint8_t *)e, e_len, (uint8_t *)m->name, FZN_RPC_PEER_NAME_MAX, &m->name_len))
+				return unreadable(c);
 			const fzn_rpc_peer_list_entry_t *p = member_peer(m->name);
 			if (!p && !reread) {
 				reread = 1;
@@ -1315,17 +1336,16 @@ static int node_group_member(fzn_rpc_t *c, const char *verb, const char *group, 
                              const char *peer, size_t peer_len) {
 	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX || !peer_len || !node_who_fits(peer_len))
 		return encode_failed(c);
-	char arg[8 + FZN_RPC_PEER_NAME_MAX + NODE_WHO_MAX + 2];
+	char arg[8 + 2 * NODE_WORD_MAX + 2];
 	return node_ack(c, verb, arg,
-	                snprintf(arg, sizeof arg, "member %.*s %.*s", (int)group_len, group,
-	                         (int)peer_len, peer));
+	                snprintf(arg, sizeof arg, "member %s %s", node_who_word(group, group_len), node_who_word(peer, peer_len)));
 }
 
 /* `remove group NAME`: left, its name and shares forgotten here. */
 static int node_group_name(fzn_rpc_t *c, const char *verb, const char *group, size_t group_len) {
 	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
-	char arg[8 + FZN_RPC_PEER_NAME_MAX + 1];
-	return node_ack(c, verb, arg, snprintf(arg, sizeof arg, "group %.*s", (int)group_len, group));
+	char arg[8 + NODE_WORD_MAX + 1];
+	return node_ack(c, verb, arg, snprintf(arg, sizeof arg, "group %s", node_who_word(group, group_len)));
 }
 
 /* The message calls on fuzznetd (sec 284): its sec 527 verbs, a line named
@@ -1384,7 +1404,7 @@ static int node_message_add(fzn_rpc_t *c, const char *who_prefix, const char *wh
 	const int id_rc = node_line_id(c, hex);
 	if (id_rc != FZN_RPC_OK) return id_rc;
 	char arg[FZN_REQUEST_MAX];
-	int at = snprintf(arg, sizeof arg, "message %s%.*s out %s ", who_prefix, (int)who_len, who, hex);
+	int at = snprintf(arg, sizeof arg, "message %s%s out %s ", who_prefix, node_who_word(who, who_len), hex);
 	size_t used = (size_t)at;
 	/* The line is `add SP ARG LF`, at most FZN_REQUEST_MAX. One escaped
 	 * word, by fuzznet's own escape (its sec 668): whole when it took every
@@ -1424,8 +1444,8 @@ static int node_message_attach(fzn_rpc_t *c, const char *who_prefix, const char 
 	if (id_rc != FZN_RPC_OK) return id_rc;
 	fzn_hex_encode(root, 32, root_hex);
 	char arg[FZN_REQUEST_MAX];
-	const int at = snprintf(arg, sizeof arg, "message %s%.*s out %s attach %s ", who_prefix,
-	                        (int)who_len, who, hex, root_hex);
+	const int at = snprintf(arg, sizeof arg, "message %s%s out %s attach %s ", who_prefix,
+	                        node_who_word(who, who_len), hex, root_hex);
 	if (at < 0 || (size_t)at >= sizeof arg) return encode_failed(c);
 	size_t wrote = 0;
 	if (fzn_escape((const uint8_t *)name, name_len, arg + at, FZN_REQUEST_MAX - 5u - (size_t)at,
@@ -1493,11 +1513,11 @@ static int node_line(const char *e, size_t e_len, fzn_rpc_inbox_entry_t *out, ui
 		f_len = colon ? (size_t)(f + f_len - colon - 1) : 0;
 		f = colon ? colon + 1 : f;
 	}
-	if (f_len > FZN_RPC_PEER_NAME_MAX) return 0;
-	if (!(f_len == 1 && f[0] == '-')) {
-		memcpy(out->sender_name, f, f_len);
-		out->sender_name_len = f_len;
-	}
+	/* THE NAME ONE ESCAPED WORD, sec 2017: read back as written. */
+	if (!(f_len == 1 && f[0] == '-')
+	    && !fzn_unescape((const uint8_t *)f, f_len, (uint8_t *)out->sender_name, FZN_RPC_PEER_NAME_MAX,
+	                     &out->sender_name_len))
+		return 0;
 	if (!node_field(&p, end, &f, &f_len) || f_len != 32) return 0;
 	for (size_t i = 0; i < 16; i++) {
 		const int hi = hex_nibble(f[2 * i]), lo = hex_nibble(f[2 * i + 1]);
@@ -1659,11 +1679,11 @@ int fzn_rpc_message_read(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
 		const int brc = read_in_binary(c, peer, peer_len, id, &by_verb);
 		if (!by_verb) return brc;
 	}
-	if (!node_conversation_fits(peer, peer_len) || memchr(peer, ' ', peer_len)) return encode_failed(c);
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
 	char hex[33];
 	fzn_hex_encode(id, 16, hex);
-	char arg[16 + NODE_WHO_MAX + 40];
-	const int arg_len = snprintf(arg, sizeof arg, "message %.*s read %s", (int)peer_len, peer, hex);
+	char arg[16 + NODE_WORD_MAX + 40];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s read %s", node_who_word(peer, peer_len), hex);
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
@@ -1673,7 +1693,7 @@ int fzn_rpc_message_read(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
 int fzn_rpc_message_unsend(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]) {
 	/* `remove message WHO ID` (fuzznet sec 1284): the node holds the hour and
 	 * the setting, and says which refused it. In binary first, 2026-12-23. */
-	if (!node_conversation_fits(peer, peer_len) || memchr(peer, ' ', peer_len)) return encode_failed(c);
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
 	{
 		uint8_t body[96];
 		uint32_t body_len = 0;
@@ -1685,8 +1705,8 @@ int fzn_rpc_message_unsend(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
 	}
 	char hex[33];
 	fzn_hex_encode(id, 16, hex);
-	char arg[16 + NODE_WHO_MAX + 40];
-	const int arg_len = snprintf(arg, sizeof arg, "message %.*s %s", (int)peer_len, peer, hex);
+	char arg[16 + NODE_WORD_MAX + 40];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s %s", node_who_word(peer, peer_len), hex);
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "remove", arg, (size_t)arg_len, &rest, &rest_len);
@@ -1697,7 +1717,7 @@ int fzn_rpc_message_unread(fzn_rpc_t *c, const char *peer, size_t peer_len, size
                             int *more) {
 	*count = 0;
 	*more = 0;
-	if (!node_conversation_fits(peer, peer_len) || memchr(peer, ' ', peer_len)) return encode_failed(c);
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
 	{
 		uint8_t body[80], m = 0;
 		uint32_t body_len = 0, n = 0;
@@ -1713,8 +1733,8 @@ int fzn_rpc_message_unread(fzn_rpc_t *c, const char *peer, size_t peer_len, size
 			return FZN_RPC_OK;
 		}
 	}
-	char arg[16 + NODE_WHO_MAX + 16];
-	const int arg_len = snprintf(arg, sizeof arg, "message %.*s unread", (int)peer_len, peer);
+	char arg[16 + NODE_WORD_MAX + 16];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s unread", node_who_word(peer, peer_len));
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, n = 0, m = 0;
 	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
@@ -1732,7 +1752,7 @@ int fzn_rpc_message_export(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
                            size_t *lines, uint64_t *bytes) {
 	*lines = 0;
 	*bytes = 0;
-	if (!node_conversation_fits(peer, peer_len) || memchr(peer, ' ', peer_len) || !path_len || path_len > 1024u
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len) || !path_len || path_len > 1024u
 	    || path[0] != '/' || memchr(path, '\n', path_len) || memchr(path, '\r', path_len) || memchr(path, '\0', path_len))
 		return encode_failed(c);
 	{
@@ -1757,8 +1777,8 @@ int fzn_rpc_message_export(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
 			return FZN_RPC_OK;
 		}
 	}
-	static char arg[16 + NODE_WHO_MAX + 16 + 1024];
-	const int arg_len = snprintf(arg, sizeof arg, "message %.*s export %.*s", (int)peer_len, peer, (int)path_len, path);
+	static char arg[16 + NODE_WORD_MAX + 16 + 1024];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s export %.*s", node_who_word(peer, peer_len), (int)path_len, path);
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, n = 0, b = 0;
 	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
@@ -1925,9 +1945,8 @@ static int node_inbox_lines_from(fzn_rpc_t *c, const char *peer, size_t peer_len
 	 * conversation pages at any depth -- fuzznet sec 790 -- and everyone's
 	 * listing too since sec 2006.) */
 	for (unsigned page = 0; page <= 4096u; page++) {
-		char arg[16 + NODE_WHO_MAX + 1 + 8];
-		const int arg_len = peer_len ? snprintf(arg, sizeof arg, "message %.*s %zu", (int)peer_len,
-		                                        peer, from)
+		char arg[16 + NODE_WORD_MAX + 1 + 8];
+		const int arg_len = peer_len ? snprintf(arg, sizeof arg, "message %s %zu", node_who_word(peer, peer_len), from)
 		                             : snprintf(arg, sizeof arg, "message %zu", from);
 		const char *rest = NULL;
 		size_t rest_len = 0;
@@ -1992,9 +2011,9 @@ static int node_group_history(fzn_rpc_t *c, const char *group, size_t group_len,
 	size_t from = 0;
 	int rc = FZN_RPC_OK;
 	for (unsigned page = 0; page <= 4096u; page++) {
-		char arg[16 + FZN_RPC_PEER_NAME_MAX + 1 + 8];
+		char arg[16 + NODE_WORD_MAX + 1 + 8];
 		const int arg_len =
-		    snprintf(arg, sizeof arg, "message @%.*s %zu", (int)group_len, group, from);
+		    snprintf(arg, sizeof arg, "message @%s %zu", node_who_word(group, group_len), from);
 		const char *rest = NULL;
 		size_t rest_len = 0;
 		rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
@@ -2053,9 +2072,9 @@ static int group_lines_text_from(fzn_rpc_t *c, const char *group, size_t group_l
 	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
 	size_t from = *from_at;
 	while (*count < cap) {
-		char arg[16 + FZN_RPC_PEER_NAME_MAX + 1 + 24];
+		char arg[16 + NODE_WORD_MAX + 1 + 24];
 		const int arg_len =
-		    snprintf(arg, sizeof arg, "message @%.*s %zu", (int)group_len, group, from);
+		    snprintf(arg, sizeof arg, "message @%s %zu", node_who_word(group, group_len), from);
 		const char *rest = NULL;
 		size_t rest_len = 0;
 		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
@@ -3420,7 +3439,7 @@ static void node_shared_tree(const uint8_t key[32], char out[80]) {
  * the group's default never decides for this sharer. */
 static int node_notes_share(fzn_rpc_t *c, int add, const uint8_t subtree[32], const char *peer,
                             size_t peer_len, int to_group, int backfill) {
-	if (!peer_len || peer_len > 64 || memchr(peer, ' ', peer_len) || memchr(peer, '\n', peer_len))
+	if (!peer_len || peer_len > 64 || node_stray_space(peer, peer_len) || memchr(peer, '\n', peer_len))
 		return encode_failed(c);
 	/* IN BINARY FIRST, sec 2002: fzn_rpc_note_share asks `share`, and by
 	 * the verb where the node reads none; a group by `@NAME`. */
@@ -3432,8 +3451,8 @@ static int node_notes_share(fzn_rpc_t *c, int add, const uint8_t subtree[32], co
 	char hex[65], arg[16 + 64 + 2 + 64 + 16];
 	fzn_hex_encode(subtree, 32, hex);
 	return node_ack(c, add ? "add" : "remove", arg,
-	                snprintf(arg, sizeof arg, "share %s %s%.*s%s", hex, to_group ? "@" : "",
-	                         (int)peer_len, peer,
+	                snprintf(arg, sizeof arg, "share %s %s%s%s", hex, to_group ? "@" : "",
+	                         node_who_word(peer, peer_len),
 	                         add && to_group ? (backfill ? " backfill 1" : " backfill 0") : ""));
 }
 
@@ -6045,13 +6064,13 @@ static int node_cap_install(fzn_rpc_t *c, fzn_rpc_capability_type_t type, const 
 static int node_location_share(fzn_rpc_t *c, const char *peer, size_t peer_len, int enable,
                                uint8_t precision, int *reaches_siblings) {
 	if (reaches_siblings) *reaches_siblings = 0;
-	if (!peer_len || !node_who_fits(peer_len) || memchr(peer, ' ', peer_len) ||
+	if (!peer_len || !node_who_fits(peer_len) || node_stray_space(peer, peer_len) ||
 	    precision > FZN_RPC_LOCATION_PRECISION_MAX)
 		return encode_failed(c);
-	char arg[64 + NODE_WHO_MAX];
-	const int arg_len = enable ? snprintf(arg, sizeof arg, "stream location %.*s %u", (int)peer_len,
-	                                      peer, (unsigned)precision)
-	                           : snprintf(arg, sizeof arg, "stream location %.*s", (int)peer_len, peer);
+	char arg[64 + NODE_WORD_MAX];
+	const int arg_len = enable ? snprintf(arg, sizeof arg, "stream location %s %u", node_who_word(peer, peer_len),
+	                                      (unsigned)precision)
+	                           : snprintf(arg, sizeof arg, "stream location %s", node_who_word(peer, peer_len));
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, enable ? "grant" : "revoke", arg, (size_t)arg_len, &rest,
@@ -6068,7 +6087,7 @@ static int node_location_share(fzn_rpc_t *c, const char *peer, size_t peer_len, 
 static int node_location_fetch(fzn_rpc_t *c, const char *target, size_t target_len) {
 	if (!target_len || !node_who_fits(target_len) || memchr(target, ' ', target_len))
 		return encode_failed(c);
-	char arg[64 + NODE_WHO_MAX];
+	char arg[64 + NODE_WORD_MAX];
 	return node_ack(c, "fetch", arg,
 	                snprintf(arg, sizeof arg, "stream location %.*s", (int)target_len, target));
 }
@@ -6542,9 +6561,10 @@ static int contact_check_ask(fzn_rpc_t *c, const char *verb, const char *name, s
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	fzn_rpc_contact_check_t got;
-	if (!name || !name_len || name_len > 64 || memchr(name, ' ', name_len))
+	/* A NAME OR A KEY (64 hex), which no name can be. */
+	if (!name || !(fzn_contact_name_ok(name, name_len) || name_len == 64))
 		return fail(c, FZN_RPC_ERR_INVALID_PEER_NAME, "no contact is named that");
-	const int n = snprintf(arg, sizeof arg, "contact-check %.*s%s%s", (int)name_len, name, word ? " " : "", word ? word : "");
+	const int n = snprintf(arg, sizeof arg, "contact-check %s%s%s", node_who_word(name, name_len), word ? " " : "", word ? word : "");
 	const int rc = fzn_rpc_node(c, verb, arg, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!contact_check_read(rest, rest_len, &got)) return unreadable(c);
@@ -10391,7 +10411,7 @@ int fzn_rpc_note_share(fzn_rpc_t *c, const uint8_t subtree[32], const char *name
 	if (!text) return rc;
 	char hex[65], arg[16 + 65 + 64 + 16];
 	fzn_hex_encode(subtree, 32, hex);
-	int n = snprintf(arg, sizeof arg, "share %s %.*s", hex, (int)name_len, name);
+	int n = snprintf(arg, sizeof arg, "share %s %s", hex, node_who_word(name, name_len));
 	if (add && catch_up >= 0 && n > 0)
 		n += snprintf(arg + n, sizeof arg - (size_t)n, " backfill %d", catch_up);
 	return node_ack(c, add ? "add" : "remove", arg, n);
@@ -10518,8 +10538,8 @@ int fzn_rpc_group_create(fzn_rpc_t *c, const char *group, size_t group_len,
 			return FZN_RPC_OK;
 		}
 	}
-	char arg[8 + FZN_RPC_PEER_NAME_MAX + 1];
-	const int arg_len = snprintf(arg, sizeof arg, "group %.*s", (int)group_len, group);
+	char arg[8 + FZN_CONTACT_NAME_WORD_MAX + 1], word[FZN_CONTACT_NAME_WORD_MAX + 1];
+	const int arg_len = snprintf(arg, sizeof arg, "group %.*s", node_name_word(group, group_len, word), word);
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
@@ -10894,10 +10914,10 @@ int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_
 		*count = 0;
 	}
 	/* `ok N ID,DIRECTION,KINDS,OUTCOME,STARTED,SECONDS ...`. */
-	char arg[16 + FZN_RPC_PEER_NAME_MAX];
+	char arg[16 + NODE_WORD_MAX];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, n = 0;
-	const int rc = fzn_rpc_node(c, "list", arg, (size_t)snprintf(arg, sizeof arg, "call history %.*s", (int)who_len, who),
+	const int rc = fzn_rpc_node(c, "list", arg, (size_t)snprintf(arg, sizeof arg, "call history %s", node_who_word(who, who_len)),
 	                            &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!node_number(rest, rest_len, &at, &n)) return unreadable(c);
@@ -11352,9 +11372,8 @@ int fzn_rpc_group_admin(fzn_rpc_t *c, const char *group, size_t group_len, const
 			return brc;
 		}
 	}
-	char arg[8 + FZN_RPC_PEER_NAME_MAX + NODE_WHO_MAX + 2];
-	const int arg_len = snprintf(arg, sizeof arg, "admin %.*s %.*s", (int)group_len, group,
-	                             (int)peer_len, peer);
+	char arg[8 + 2 * NODE_WORD_MAX + 2];
+	const int arg_len = snprintf(arg, sizeof arg, "admin %s %s", node_who_word(group, group_len), node_who_word(peer, peer_len));
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0;
 	const int rc = fzn_rpc_node(c, make ? "add" : "remove", arg, (size_t)arg_len, &rest, &rest_len);
@@ -11686,12 +11705,11 @@ int fzn_rpc_group_water(fzn_rpc_t *c, const char *group, size_t group_len,
 	}
 	size_t from = 0;
 	for (;;) {
-		char arg[16 + FZN_RPC_PEER_NAME_MAX + 32];
+		char arg[16 + NODE_WORD_MAX + 32];
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, total = 0, first = 0, mine = 0, rows = 0;
 		const int rc = fzn_rpc_node(c, "get", arg,
-		                             (size_t)snprintf(arg, sizeof arg, "group %.*s water %zu",
-		                                              (int)group_len, group, from),
+		                             (size_t)snprintf(arg, sizeof arg, "group %s water %zu", node_who_word(group, group_len), from),
 		                             &rest, &rest_len);
 		if (rc != FZN_RPC_OK) return rc;
 		if (!node_number(rest, rest_len, &at, &total) || !node_number(rest, rest_len, &at, &first) ||
@@ -11905,9 +11923,9 @@ int fzn_rpc_group_earlier(fzn_rpc_t *c, const char *group, size_t group_len, int
 		const int brc = group_change_binary(c, on ? 7 : 8, group, group_len, NULL, 0, &a, &text);
 		if (!text) return brc;
 	}
-	char arg[8 + FZN_RPC_PEER_NAME_MAX + 16];
+	char arg[8 + NODE_WORD_MAX + 16];
 	return node_ack(c, "set", arg,
-	                snprintf(arg, sizeof arg, "group %.*s backfill %d", (int)group_len, group, !!on));
+	                snprintf(arg, sizeof arg, "group %s backfill %d", node_who_word(group, group_len), !!on));
 }
 
 int fzn_rpc_group_earlier_get(fzn_rpc_t *c, const char *group, size_t group_len, int *on) {
@@ -11923,12 +11941,11 @@ int fzn_rpc_group_earlier_get(fzn_rpc_t *c, const char *group, size_t group_len,
 			return FZN_RPC_OK;
 		}
 	}
-	char arg[8 + FZN_RPC_PEER_NAME_MAX + 16];
+	char arg[8 + NODE_WORD_MAX + 16];
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "get", arg,
-	                             (size_t)snprintf(arg, sizeof arg, "group %.*s backfill",
-	                                              (int)group_len, group),
+	                             (size_t)snprintf(arg, sizeof arg, "group %s backfill", node_who_word(group, group_len)),
 	                             &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len != 1 || (rest[0] != '0' && rest[0] != '1')) return unreadable(c);
@@ -12730,9 +12747,9 @@ int fzn_rpc_peer_rename(fzn_rpc_t *c, const uint8_t key[32], const char *name, s
 	int text = 0;
 	const int changed = contact_change(c, FZN_CONTACTS_LOCAL_OP_ADD, key, name, name_len, &text);
 	if (!text) return changed;
-	char hex[65], arg[16 + 64 + FZN_RPC_PEER_NAME_MAX];
+	char hex[65], arg[16 + 64 + FZN_CONTACT_NAME_WORD_MAX], word[FZN_CONTACT_NAME_WORD_MAX + 1];
 	fzn_hex_encode(key, 32, hex);
-	const int arg_len = snprintf(arg, sizeof arg, "contact %.*s %s", (int)name_len, name, hex);
+	const int arg_len = snprintf(arg, sizeof arg, "contact %.*s %s", node_name_word(name, name_len, word), word, hex);
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	return fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
@@ -16908,7 +16925,7 @@ int fzn_rpc_location_share(fzn_rpc_t *c, const char *peer, size_t peer_len, int 
                             uint8_t precision, int *reaches_siblings) {
 	uint8_t req[5 + 64];
 	if (reaches_siblings) *reaches_siblings = 0;
-	if (!peer_len || !node_who_fits(peer_len) || memchr(peer, ' ', peer_len) ||
+	if (!peer_len || !node_who_fits(peer_len) || node_stray_space(peer, peer_len) ||
 	    precision > FZN_RPC_LOCATION_PRECISION_MAX)
 		return encode_failed(c);
 	/* IN BINARY, sec 2000: `host` in the STATUS where it holds for this host alone. */

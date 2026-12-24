@@ -13672,17 +13672,20 @@ static size_t card_local(fzn_origin_t origin, const fzn_request_t *request, char
 	if (fzn_node_relay_refuse_local(origin))
 		return (size_t)snprintf(reply, reply_cap, "denied %s\n",
 		                        fzn_node_relay_refuse_local(origin));
+	static char plain[FZN_CONTACT_NAME_MAX];
+
 	if (request->arg_len > 5u) {
-		n = request->arg_len - 5u;
-		if (n > FZN_CONTACT_CARD_NAME_MAX
-		    || !fzn_contact_name_ok((const char *)request->arg + 5, n))
-			return (size_t)snprintf(reply, reply_cap, "malformed get card [NAME]\n");
+		/* THE NAME ONE ESCAPED WORD, sec 2017. */
+		if (!fzn_contact_name_word(request->arg + 5, request->arg_len - 5u, plain, &n)
+		    || n > FZN_CONTACT_CARD_NAME_MAX)
+			return (size_t)snprintf(reply, reply_cap, "malformed get card [NAME]: %s\n",
+			                        fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
 	}
 	/* `ok `, the prefix, five bits a character, and the newline. */
 	limit = reply_cap > 4u + FZN_CONTACT_CARD_TEXT_PREFIX_LEN
 	                ? (reply_cap - 4u - FZN_CONTACT_CARD_TEXT_PREFIX_LEN - 1u) * 5u / 8u
 	                : 0u;
-	if (!own_card(&card, request->arg + 5, n, limit, bytes, &len)
+	if (!own_card(&card, (const uint8_t *)plain, n, limit, bytes, &len)
 	    || fzn_contact_card_text(bytes, len, text, sizeof(text)) != FZN_CONTACT_CARD_OK)
 		return (size_t)snprintf(reply, reply_cap,
 		                        "error no card: this host has no address and its estate no "
@@ -14492,8 +14495,8 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
 	/* THE NAME THIS HOST GIVES ITSELF, sec 825, checked before anything is
 	 * kept: it is the request's card's name, and the asked host lists it. */
 	if (self_len && !fzn_contact_name_ok((const char *)self, self_len))
-		return (size_t)snprintf(reply, cap,
-		                        "malformed a name given with as is letters, digits and _\n");
+		return (size_t)snprintf(reply, cap, "malformed the name given with as: %s\n",
+		                        fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
 	if (arg_len >= 5u && memcmp(arg, FZN_CONTACT_CARD_TEXT_PREFIX, 5u) == 0) {
 		if (arg_len > FZN_CONTACT_CARD_TEXT_MAX)
 			return (size_t)snprintf(reply, cap, "malformed not a contact card\n");
@@ -14791,7 +14794,18 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 		if (n3 && !(n3 == 2u && memcmp(a3, "as", 2u) == 0 && n4 && left == 0u))
 			return (size_t)snprintf(reply, cap,
 			                        "malformed add contact NAME CARD|PATH [as SELF]\n");
-		return request_contact(a1, n1, a2, n2, n3 ? a4 : NULL, n3 ? n4 : 0u, reply, cap);
+		/* EACH NAME ONE ESCAPED WORD, sec 2017: `Our%20family`. */
+		{
+			static char plain[FZN_CONTACT_NAME_MAX], plain_self[FZN_CONTACT_NAME_MAX];
+
+			if (!fzn_contact_name_word(a1, n1, plain, &n1))
+				return (size_t)snprintf(reply, cap, "malformed %s\n", fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+			if (n3 && !fzn_contact_name_word(a4, n4, plain_self, &n4))
+				return (size_t)snprintf(reply, cap, "malformed the name given with as: %s\n",
+				                        fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+			return request_contact((const uint8_t *)plain, n1, a2, n2, n3 ? (const uint8_t *)plain_self : NULL,
+			                       n3 ? n4 : 0u, reply, cap);
+		}
 	}
 	if (request->parsed == FZN_VERB_LIST && subject_len == 5u) {
 		struct asked_text t = { reply, cap, 0, 0, 0 };
@@ -14830,9 +14844,13 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 			const fzn_contact_card_t *c = &requests_held[i].request.card;
 			size_t where_len = request_address(c, where, sizeof(where));
 
+			char word[FZN_CONTACT_NAME_WORD_MAX + 1u];
+			size_t word_len = c->name_len ? fzn_contact_name_escape(c->name, c->name_len, word, sizeof(word)) : 0u;
+
 			hex_of(c->host.owner, FZN_PUBKEY_LEN, hex);
+			/* THE NAME OFFERED AS ONE WORD, escaped, sec 2017. */
 			k = (size_t)snprintf(reply + at_out, cap - at_out, " %s,%.*s,%llu,%.*s,%s", hex,
-			                     c->name_len ? (int)c->name_len : 1, c->name_len ? c->name : "-",
+			                     word_len ? (int)word_len : 1, word_len ? word : "-",
 			                     (unsigned long long)requests_held[i].received_at,
 			                     where_len ? (int)where_len : 1, where_len ? where : "-",
 			                     request_on_word(c) ? "word" : "theirs");
@@ -14852,9 +14870,14 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 	{
 		const char *why = NULL;
 
+		char plain[FZN_CONTACT_NAME_MAX];
+
 		if (!a2)
 			return (size_t)snprintf(reply, cap, "malformed grant request ROOT NAME\n");
-		switch (request_grant(root, (const char *)a2, n2, &why)) {
+		/* THE NAME ONE ESCAPED WORD, sec 2017. */
+		if (!fzn_contact_name_word(a2, n2, plain, &n2))
+			return (size_t)snprintf(reply, cap, "malformed %s\n", fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+		switch (request_grant(root, plain, n2, &why)) {
 		case 0:
 			return (size_t)snprintf(reply, cap, "ok\n");
 		case -1:
@@ -35384,6 +35407,32 @@ static int moved_word(const uint8_t *w, size_t n)
 	return n && !memchr(w, ' ', n) && !memchr(w, '\n', n) && !memchr(w, '\r', n);
 }
 
+/* A CONTACT OR A GROUP AS ONE WORD of the verb's line, sec 2017: a name --
+ * a group's with its `@` -- escaped as the verb reads it back, so "Our
+ * family" is one word and not the contact `Our` and a stray one; a key or
+ * any other word as it stands. Two buffers in turn, for a verb naming two;
+ * NULL for what no line can carry. */
+static const uint8_t *moved_who(const uint8_t *w, size_t n, size_t *len)
+{
+	static char room[2][1u + FZN_CONTACT_NAME_WORD_MAX + 1u];
+	static unsigned turn;
+	char *out = room[turn++ & 1u];
+	size_t at = n && w[0] == '@' ? 1u : 0u, k;
+
+	if (n > at && fzn_contact_name_ok((const char *)w + at, n - at)) {
+		out[0] = '@';
+		k = fzn_contact_name_escape((const char *)w + at, n - at, out + at, sizeof(room[0]) - at);
+		if (!k)
+			return NULL;
+		*len = at + k;
+		return (const uint8_t *)out;
+	}
+	if (!moved_word(w, n))
+		return NULL;
+	*len = n;
+	return w;
+}
+
 static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
                           size_t reply_cap)
 {
@@ -35405,7 +35454,7 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 			break;
 		who = fzn_messages_local_unsend_who_ptr(b);
 		who_len = fzn_messages_local_unsend_who_len(b);
-		if (!moved_word(who, who_len))
+		if (!(who = moved_who(who, who_len, &who_len)))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "remove message WHO ID"), 0;
 		hex_of(fzn_messages_local_unsend_id_ptr(b), 16u, id);
 		id[32] = '\0';
@@ -35418,7 +35467,7 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 			break;
 		who = fzn_messages_local_unread_one_who_ptr(b);
 		who_len = fzn_messages_local_unread_one_who_len(b);
-		if (!moved_word(who, who_len))
+		if (!(who = moved_who(who, who_len, &who_len)))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "get message WHO unread"), 0;
 		r = moved_ask(origin, FZN_VERB_GET, arg,
 		              (size_t)snprintf(arg, arg_cap, "message %.*s unread", (int)who_len, (const char *)who), reply,
@@ -35453,7 +35502,7 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 			break;
 		who = fzn_messages_local_ring_who_ptr(b);
 		who_len = fzn_messages_local_ring_who_len(b);
-		if (!moved_word(who, who_len) || !fzn_messages_local_ring_kinds_get(b))
+		if (!(who = moved_who(who, who_len, &who_len)) || !fzn_messages_local_ring_kinds_get(b))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "add call WHO audio|video|both"), 0;
 		r = moved_ask(origin, FZN_VERB_ADD, arg,
 		              (size_t)snprintf(arg, arg_cap, "call %.*s %s", (int)who_len, (const char *)who,
@@ -35507,7 +35556,7 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		who_len = fzn_messages_local_write_out_who_len(b);
 		path = fzn_messages_local_write_out_path_ptr(b);
 		path_len = fzn_messages_local_write_out_path_len(b);
-		if (!moved_word(who, who_len) || memchr(path, '\n', path_len) || memchr(path, '\r', path_len)
+		if (!(who = moved_who(who, who_len, &who_len)) || memchr(path, '\n', path_len) || memchr(path, '\r', path_len)
 		    || memchr(path, '\0', path_len))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "get message WHO export PATH"), 0;
 		r = moved_ask(origin, FZN_VERB_GET, arg,
@@ -35558,12 +35607,15 @@ static int moved_water(int fd, fzn_origin_t origin, situ_view_t v, char *arg, si
 	size_t r;
 	int used = 0;
 
+	const uint8_t *group = NULL;
+	size_t group_len = 0;
+
 	if (fzn_groups_local_message_body_water_view(v, &b) != SITU_OK
-	    || !moved_word(fzn_groups_local_water_ask_name_ptr(b), fzn_groups_local_water_ask_name_len(b)))
+	    || !(group = moved_who(fzn_groups_local_water_ask_name_ptr(b), fzn_groups_local_water_ask_name_len(b),
+	                           &group_len)))
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "get group NAME water FROM"), 0;
 	r = moved_ask(origin, FZN_VERB_GET, arg,
-	              (size_t)snprintf(arg, arg_cap, "group %.*s water %lu", (int)fzn_groups_local_water_ask_name_len(b),
-	                               (const char *)fzn_groups_local_water_ask_name_ptr(b),
+	              (size_t)snprintf(arg, arg_cap, "group %.*s water %lu", (int)group_len, (const char *)group,
 	                               (unsigned long)fzn_groups_local_water_ask_from_get(b)),
 	              reply, reply_cap);
 	if (!moved_ok(fd, reply, r, &d))
@@ -38051,14 +38103,14 @@ static int rest_card(int fd, fzn_origin_t origin, situ_view_t b)
 {
 	static char reply[FZN_REPLY_MAX + 1u];
 	static uint8_t card[FZN_CONTACT_CARD_MAX], row[FZN_CONTACT_CARD_MAX + 8u], out[FZN_CONTACT_CARD_MAX + 16u];
-	const uint32_t name_len = fzn_contacts_local_card_ask_name_len(b);
+	size_t name_len = fzn_contacts_local_card_ask_name_len(b);
 	const uint8_t *name = fzn_contacts_local_card_ask_name_ptr(b);
 	uint32_t row_len = 0, k = 0;
 	const char *d = NULL;
-	char arg[48];
+	char arg[8u + FZN_CONTACT_NAME_WORD_MAX];
 	size_t r, len = 0;
 
-	if (name_len && !moved_word(name, name_len))
+	if (name_len && !(name = moved_who(name, name_len, &name_len)))
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "get card [NAME]"), 0;
 	r = moved_ask(origin, FZN_VERB_GET, arg,
 	              (size_t)(name_len ? snprintf(arg, sizeof(arg), "card %.*s", (int)name_len, (const char *)name)
@@ -38084,17 +38136,18 @@ static int rest_card(int fd, fzn_origin_t origin, situ_view_t b)
  * file for one past its request line. */
 static int rest_request_send(int fd, fzn_origin_t origin, situ_view_t b)
 {
-	static char text[FZN_CONTACT_CARD_TEXT_MAX], arg[FZN_CONTACT_CARD_TEXT_MAX + 96u], reply[FZN_REPLY_MAX + 1u];
+	static char text[FZN_CONTACT_CARD_TEXT_MAX], arg[FZN_CONTACT_CARD_TEXT_MAX + 16u + 2u * FZN_CONTACT_NAME_WORD_MAX],
+	        reply[FZN_REPLY_MAX + 1u];
 	const uint8_t *name = fzn_contacts_local_request_send_name_ptr(b), *self = fzn_contacts_local_request_send_self_ptr(b);
-	const uint32_t name_len = fzn_contacts_local_request_send_name_len(b);
-	const uint32_t self_len = fzn_contacts_local_request_send_self_len(b);
+	size_t name_len = fzn_contacts_local_request_send_name_len(b);
+	size_t self_len = fzn_contacts_local_request_send_self_len(b);
 	uint8_t key[FZN_PUBKEY_LEN], row[40], out[48];
 	uint32_t row_len = 0, k = 0;
 	const char *d = NULL;
 	size_t r;
 	int n;
 
-	if (!moved_word(name, name_len) || (self_len && !moved_word(self, self_len))
+	if (!(name = moved_who(name, name_len, &name_len)) || (self_len && !(self = moved_who(self, self_len, &self_len)))
 	    || fzn_contact_card_text(fzn_contacts_local_request_send_card_ptr(b), fzn_contacts_local_request_send_card_len(b),
 	                             text, sizeof(text))
 	               != FZN_CONTACT_CARD_OK)
@@ -38122,7 +38175,7 @@ static int rest_contacts(int fd, fzn_origin_t origin, situ_view_t v)
 	char arg[160];
 	situ_view_t b;
 	const uint8_t *who;
-	uint32_t who_len;
+	size_t who_len;
 
 	switch (fzn_contacts_local_message_op_get(v)) {
 	case FZN_CONTACTS_LOCAL_OP_SHARES:
@@ -38144,7 +38197,7 @@ static int rest_contacts(int fd, fzn_origin_t origin, situ_view_t v)
 			break;
 		who = fzn_contacts_local_share_who_ptr(b);
 		who_len = fzn_contacts_local_share_who_len(b);
-		if (!moved_word(who, who_len))
+		if (!(who = moved_who(who, who_len, &who_len)))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "grant stream location WHO LEVEL"), 0;
 		if (fzn_contacts_local_share_on_get(b))
 			return rest_change(fd, origin, FZN_VERB_GRANT, arg,
@@ -38164,7 +38217,7 @@ static int rest_contacts(int fd, fzn_origin_t origin, situ_view_t v)
 			break;
 		who = fzn_contacts_local_who_who_ptr(b);
 		who_len = fzn_contacts_local_who_who_len(b);
-		if (!moved_word(who, who_len))
+		if (!(who = moved_who(who, who_len, &who_len)))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "a contact is one word"), 0;
 		if (op == FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED)
 			return rest_change(fd, origin, FZN_VERB_REMOVE, arg,

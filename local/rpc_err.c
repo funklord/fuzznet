@@ -23,7 +23,8 @@ const char *fzn_rpc_err_str(int err) {
 		/* The three name refusals say the rule (sec 154): a person told only
 		 * "invalid" tries another spelling of the same name. */
 		case FZN_RPC_ERR_INVALID_PEER_NAME:
-			return "invalid contact name -- use 1 to 32 of A-Z, a-z, 0-9 and _";
+			return "invalid contact name -- 1 to 32 bytes of text, spaces allowed, but no control "
+			       "characters or %, no space at either end, and not beginning @";
 		case FZN_RPC_ERR_INVALID_PEER_ADDRESS:
 			return "that address cannot be right -- --address here is YOUR OWN address, the one "
 			       "the peer should reach you at, not theirs";
@@ -59,7 +60,8 @@ const char *fzn_rpc_err_str(int err) {
 			return "this host has no prekey on file: add it with --prekey-blob (from its prekey-show)";
 		case FZN_RPC_ERR_NO_LOG_RELAY_CACHE: return "no cached log for that origin yet";
 		case FZN_RPC_ERR_INVALID_GROUP_NAME:
-			return "invalid group name -- use 1 to 32 of A-Z, a-z, 0-9 and _";
+			return "invalid group name -- 1 to 32 bytes of text, spaces allowed, but no control "
+			       "characters or %, no space at either end, and not beginning @";
 		case FZN_RPC_ERR_GROUP_EXISTS: return "group already registered under that name";
 		case FZN_RPC_ERR_NO_GROUP: return "no such group";
 		case FZN_RPC_ERR_GROUP_ROSTER_INVALID: return "group roster verification failed";

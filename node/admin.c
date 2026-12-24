@@ -1666,12 +1666,17 @@ static size_t add_contact(fzn_node_admin_t *admin, const uint8_t *rest, size_t r
 	uint8_t key[FZN_PUBKEY_LEN];
 	const uint8_t *name, *hex;
 	size_t name_len, hex_len;
+	char plain[FZN_CONTACT_NAME_MAX];
 	const char *why = NULL;
 	int r;
 
 	if (!next_word(&rest, &rest_len, &name, &name_len)
 	    || !next_word(&rest, &rest_len, &hex, &hex_len) || !unhex(hex, hex_len, key, sizeof(key)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "add contact NAME KEY");
+	/* THE NAME AS ONE ESCAPED WORD, sec 2017: `Our%20family`. */
+	if (!fzn_contact_name_word(name, name_len, plain, &name_len))
+		return answer_text(reply, cap, FZN_REPLY_MALFORMED, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+	name = (const uint8_t *)plain;
 	r = fzn_node_admin_contact_add(admin, key, (const char *)name, name_len, &why);
 	if (r == -2)
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, why);
@@ -1869,13 +1874,19 @@ static size_t list_contacts(fzn_node_admin_t *admin, const uint8_t *rest, size_t
 		return 0;
 	used = (size_t)n;
 	for (i = from; i < count; i++) {
-		size_t need = 1u + all[i].name_len + 1u + (FZN_PUBKEY_LEN * 2u);
+		/* ITS NAME AS ONE WORD, escaped, sec 2017: a space or a comma in it
+		 * would read as the next row or field. */
+		char esc[FZN_CONTACT_NAME_WORD_MAX + 1u];
+		size_t esc_len = fzn_contact_name_escape(all[i].name, all[i].name_len, esc, sizeof(esc));
+		size_t need = 1u + esc_len + 1u + (FZN_PUBKEY_LEN * 2u);
 
+		if (!esc_len)
+			continue;
 		if (limit - used < need)
 			break;
 		detail[used++] = ' ';
-		memcpy(detail + used, all[i].name, all[i].name_len);
-		used += all[i].name_len;
+		memcpy(detail + used, esc, esc_len);
+		used += esc_len;
 		detail[used++] = ',';
 		for (k = 0; k < FZN_PUBKEY_LEN; k++)
 			used += (size_t)snprintf(detail + used, 3u, "%02x", all[i].key[k]);

@@ -2303,9 +2303,9 @@ static size_t list_newest(fzn_node_messages_t *nm, size_t from, char *reply, siz
 		if (k < 0 || (size_t)k >= sizeof(row) - h)
 			return 0;
 		h += (size_t)k;
+		/* THE SENDER ONE ESCAPED WORD, sec 2017. */
 		if (l.sender_len) {
-			memcpy(row + h, l.sender, l.sender_len);
-			h += l.sender_len;
+			h += fzn_contact_name_escape(l.sender, l.sender_len, row + h, sizeof(row) - h);
 		} else {
 			row[h++] = '-';
 		}
@@ -3042,7 +3042,7 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 		return refuse(reply, cap, err);
 	for (i = 0; i < count; i++) {
 		const fzn_message_t *p = &page[i];
-		char head[2u * FZN_PUBKEY_LEN + 3u * FZN_CONTACT_NAME_MAX + 2u * FZN_MESSAGE_ID_LEN + 96u];
+		char head[2u * FZN_PUBKEY_LEN + 2u * FZN_CONTACT_NAME_WORD_MAX + 2u * FZN_MESSAGE_ID_LEN + 96u];
 		char group[FZN_CONTACT_NAME_MAX + 1u];
 		size_t h = 0, wrote = 0, group_len = 0;
 		uint8_t shared[FZN_MESSAGE_ID_LEN];
@@ -3052,9 +3052,10 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 		hex_of(p->contact, FZN_PUBKEY_LEN, head);
 		h = 2u * FZN_PUBKEY_LEN;
 		head[h++] = ',';
+		/* EACH NAME ONE ESCAPED WORD, sec 2017: a space, a comma or a colon
+		 * in it would read as the next row, field or sender. */
 		if (fzn_contact_get(nm->m.store, p->contact, &c) == FZN_CONTACT_OK) {
-			memcpy(head + h, c.name, c.name_len);
-			h += c.name_len;
+			h += fzn_contact_name_escape(c.name, c.name_len, head + h, sizeof(head) - h);
 		} else if (fzn_node_group_name(nm->m.store, p->contact, group, &group_len)
 		           == FZN_CONTACT_OK) {
 			/* A GROUP'S LINE, sec 629: `@NAME`, and an IN line's sender
@@ -3065,15 +3066,13 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 
 			is_group = 1;
 			head[h++] = '@';
-			memcpy(head + h, group, group_len);
-			h += group_len;
+			h += fzn_contact_name_escape(group, group_len, head + h, sizeof(head) - h);
 			if (p->direction == FZN_MESSAGE_IN
 			    && fzn_group_lines_sender(&lines, p->contact, p->id, sender)
 			               == FZN_GROUP_LINES_OK) {
 				head[h++] = ':';
 				if (fzn_contact_get(nm->m.store, sender, &c) == FZN_CONTACT_OK) {
-					memcpy(head + h, c.name, c.name_len);
-					h += c.name_len;
+					h += fzn_contact_name_escape(c.name, c.name_len, head + h, sizeof(head) - h);
 				} else {
 					hex_of(sender, 8u, head + h);
 					h += 16u;

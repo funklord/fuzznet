@@ -18,7 +18,8 @@
 
 #include "groups.h"
 
-/* The most bytes one answer message takes: a row at its widest. */
+/* The most bytes one answer row takes, at its widest; a STATUS takes up to
+ * FZN_STATUS_LEN_MAX with its words. */
 #define FZN_NODE_GROUPS_BINARY_MAX 96u
 
 /* Each answer message, whole, for the caller to frame and write; nonzero

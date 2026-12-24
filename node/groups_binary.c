@@ -1,9 +1,11 @@
 /* This user's groups in binary: groups_binary.h, sec 1170. */
 #include "groups_binary.h"
 
+#include <ctype.h>
 #include <stdint.h>
 #include <string.h>
 
+#include "../contact/contact.h"
 #include "../wire/cmd.h"
 #include "../wire/generated/groups_local.h"
 #include "../wire/generated/groups_local_build.h"
@@ -86,6 +88,25 @@ static int verb_status(fzn_node_groups_put_t put, void *ctx, const char *reply, 
 	              n ? why : "the group would not change");
 }
 
+/* A GROUP OR A CONTACT AS ONE WORD of a verb's line, into `out`: a name
+ * escaped, an id or a key (64 hex) as it is. 0 for neither. */
+static int word_of(const uint8_t *name, size_t len, char out[FZN_CONTACT_NAME_WORD_MAX + 1u])
+{
+	size_t i;
+
+	if (len == 64u) {
+		for (i = 0; i < len && isxdigit(name[i]); i++)
+			;
+		if (i == len) {
+			memcpy(out, name, len);
+			out[len] = '\0';
+			return 1;
+		}
+	}
+	return fzn_contact_name_ok((const char *)name, len)
+	       && fzn_contact_name_escape((const char *)name, len, out, FZN_CONTACT_NAME_WORD_MAX + 1u);
+}
+
 /* THE GROUP WRITES, sec 1222: each as its verb, through the verbs' own
  * handler, the request built as a line would give it -- so every check is
  * the verb's -- and its answer said as rows and a STATUS. */
@@ -94,7 +115,8 @@ static int group_write(const fzn_node_groups_t *g, situ_view_t v, fzn_node_group
 	static const char *const SUBJECT[] = { "", "group", "group", "member", "member", "admin", "admin",
 		                               "group", "group" };
 	static char reply[FZN_REPLY_MAX];
-	uint8_t arg[16 + 64 + 1 + 64 + 16], row[64], out[72];
+	uint8_t arg[16 + FZN_CONTACT_NAME_WORD_MAX + 1 + FZN_CONTACT_NAME_WORD_MAX + 16], row[64], out[72];
+	char group[FZN_CONTACT_NAME_WORD_MAX + 1u], who[FZN_CONTACT_NAME_WORD_MAX + 1u];
 	fzn_request_t req;
 	situ_view_t b;
 	size_t used, r;
@@ -105,9 +127,10 @@ static int group_write(const fzn_node_groups_t *g, situ_view_t v, fzn_node_group
 	if (fzn_groups_local_message_op_get(v) == FZN_GROUPS_LOCAL_OP_BACKFILL) {
 		if (fzn_groups_local_message_body_backfill_view(v, &b) != SITU_OK)
 			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a groups request");
-		used = (size_t)snprintf((char *)arg, sizeof(arg), "group %.*s backfill",
-		                        (int)fzn_groups_local_backfill_ask_group_len(b),
-		                        (const char *)fzn_groups_local_backfill_ask_group_ptr(b));
+		if (!word_of(fzn_groups_local_backfill_ask_group_ptr(b), fzn_groups_local_backfill_ask_group_len(b),
+		             group))
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "no group is named that");
+		used = (size_t)snprintf((char *)arg, sizeof(arg), "group %s backfill", group);
 		req.parsed = FZN_VERB_GET;
 		req.arg = arg;
 		req.arg_len = used;
@@ -126,13 +149,15 @@ static int group_write(const fzn_node_groups_t *g, situ_view_t v, fzn_node_group
 	what = (unsigned)fzn_groups_local_change_what_get(b);
 	if (what < 1u || what > 8u || ((what >= 3u && what <= 6u) != (fzn_groups_local_change_who_len(b) > 0u)))
 		return status(put, put_ctx, FZN_STATUS_ERROR, "a member or an admin names a contact, nothing else");
-	used = (size_t)snprintf((char *)arg, sizeof(arg), "%s %.*s", SUBJECT[what],
-	                        (int)fzn_groups_local_change_group_len(b),
-	                        (const char *)fzn_groups_local_change_group_ptr(b));
+	/* EACH NAME ONE WORD of the line, escaped as the verb reads it (sec
+	 * 2017): "Our family" raw is the group `Our` and a stray word. */
+	if (!word_of(fzn_groups_local_change_group_ptr(b), fzn_groups_local_change_group_len(b), group)
+	    || (what >= 3u && what <= 6u
+	        && !word_of(fzn_groups_local_change_who_ptr(b), fzn_groups_local_change_who_len(b), who)))
+		return status(put, put_ctx, FZN_STATUS_MALFORMED, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+	used = (size_t)snprintf((char *)arg, sizeof(arg), "%s %s", SUBJECT[what], group);
 	if (what >= 3u && what <= 6u)
-		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " %.*s",
-		                         (int)fzn_groups_local_change_who_len(b),
-		                         (const char *)fzn_groups_local_change_who_ptr(b));
+		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " %s", who);
 	if (what >= 7u)
 		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " backfill %c", what == 7u ? '1' : '0');
 	req.parsed = what == 1u || what == 3u || what == 5u ? FZN_VERB_ADD

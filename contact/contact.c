@@ -21,7 +21,7 @@ const char *fzn_contact_err_str(fzn_contact_err_t err)
 	case FZN_CONTACT_ERR_MALFORMED:
 		return "malformed";
 	case FZN_CONTACT_ERR_NAME:
-		return "not a contact name: 1 to 32 of A-Z, a-z, 0-9 and _";
+		return "not a name: 1 to 32 bytes of UTF-8 text, no control characters or %, no space at either end, not beginning @";
 	case FZN_CONTACT_ERR_TAKEN:
 		/* ONLY A GROUP'S NOW, sec 893; said for either since sec 865, when a
 		 * group's name clashing was answered as a contact's alone. */
@@ -42,20 +42,153 @@ const char *fzn_contact_err_str(fzn_contact_err_t err)
 	return "unknown";
 }
 
+/* ONE UTF-8 CHARACTER at `b`, `n` bytes left: its length, 0 for bytes that
+ * are not one -- cut short, overlong, a surrogate, past U+10FFFF -- with
+ * the code point in *cp. */
+static size_t utf8_one(const uint8_t *b, size_t n, uint32_t *cp)
+{
+	size_t k, i;
+	uint32_t c;
+
+	if (b[0] < 0x80u) {
+		*cp = b[0];
+		return 1u;
+	}
+	if (b[0] >= 0xc2u && b[0] <= 0xdfu) {
+		k = 2u;
+		c = b[0] & 0x1fu;
+	} else if (b[0] >= 0xe0u && b[0] <= 0xefu) {
+		k = 3u;
+		c = b[0] & 0x0fu;
+	} else if (b[0] >= 0xf0u && b[0] <= 0xf4u) {
+		k = 4u;
+		c = b[0] & 0x07u;
+	} else {
+		return 0;
+	}
+	if (n < k)
+		return 0;
+	for (i = 1; i < k; i++) {
+		if ((b[i] & 0xc0u) != 0x80u)
+			return 0;
+		c = (c << 6) | (b[i] & 0x3fu);
+	}
+	if ((k == 3u && c < 0x800u) || (k == 4u && (c < 0x10000u || c > 0x10ffffu))
+	    || (c >= 0xd800u && c <= 0xdfffu))
+		return 0;
+	*cp = c;
+	return k;
+}
+
+/* WHAT A NAME MAY NOT HOLD, sec 2017: what breaks a line or a listing --
+ * the controls, C0, DEL and C1, and the line and paragraph separators --
+ * what turns text another way round to show one name as another (the
+ * bidirectional embeddings, overrides and isolates), and `%`, which in a
+ * text verb begins an escape, so a word holding one is always the escaped
+ * form and never a name. */
+static int name_refuses(uint32_t c)
+{
+	return c < 0x20u || c == 0x7fu || (c >= 0x80u && c <= 0x9fu) || c == '%' || c == 0x2028u
+	       || c == 0x2029u || (c >= 0x202au && c <= 0x202eu) || (c >= 0x2066u && c <= 0x2069u);
+}
+
 int fzn_contact_name_ok(const char *name, size_t len)
 {
-	size_t i;
+	const uint8_t *b = (const uint8_t *)name;
+	size_t i, k;
+	uint32_t c = 0;
 
-	if (!name || len == 0u || len > FZN_CONTACT_NAME_MAX)
+	/* 1 TO 32 BYTES, not characters: the bound every record and message
+	 * carrying a name was written to. Not beginning `@`, which names a
+	 * group where a verb takes either, nor beginning or ending with a
+	 * space, which looks like the name without it; and not `-` alone,
+	 * which a listing writes for no name. */
+	if (!name || len == 0u || len > FZN_CONTACT_NAME_MAX || b[0] == '@' || b[0] == ' '
+	    || b[len - 1u] == ' ' || (len == 1u && b[0] == '-'))
 		return 0;
-	for (i = 0; i < len; i++) {
-		char c = name[i];
-
-		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-		      || c == '_'))
+	for (i = 0; i < len; i += k) {
+		k = utf8_one(b + i, len - i, &c);
+		if (!k || name_refuses(c))
 			return 0;
 	}
 	return 1;
+}
+
+static int hex_value(uint8_t c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+/* THE TEXT FORM READ BACK: local/escape.h's %XX, either case. Read here and
+ * not by fzn_unescape, because this module is linked alone into a score of
+ * test programs that link nothing of local/; the shape is the one sec 668
+ * settled. */
+static int unescape(const uint8_t *in, size_t n, char *out, size_t cap, size_t *len)
+{
+	size_t i, o = 0;
+
+	for (i = 0; i < n; i++) {
+		uint8_t c = in[i];
+
+		if (c == '%') {
+			int hi, lo;
+
+			if (i + 2u >= n)
+				return 0;
+			hi = hex_value(in[i + 1u]);
+			lo = hex_value(in[i + 2u]);
+			if (hi < 0 || lo < 0)
+				return 0;
+			c = (uint8_t)((hi << 4) | lo);
+			i += 2u;
+		}
+		if (o >= cap)
+			return 0;
+		out[o++] = (char)c;
+	}
+	*len = o;
+	return 1;
+}
+
+int fzn_contact_name_word(const uint8_t *word, size_t n, char out[FZN_CONTACT_NAME_MAX], size_t *len)
+{
+	size_t got = 0;
+
+	if (!word || !out || !len || !unescape(word, n, out, FZN_CONTACT_NAME_MAX, &got)
+	    || !fzn_contact_name_ok(out, got))
+		return 0;
+	*len = got;
+	return 1;
+}
+
+size_t fzn_contact_name_escape(const char *name, size_t len, char *out, size_t cap)
+{
+	static const char HEX[] = "0123456789abcdef";
+	size_t i, o = 0;
+
+	for (i = 0; i < len; i++) {
+		uint8_t c = (uint8_t)name[i];
+
+		if (c <= ' ' || c == '%' || c == ',' || c == ':' || c == 0x7fu) {
+			if (cap - o < 4u)
+				return 0;
+			out[o++] = '%';
+			out[o++] = HEX[c >> 4];
+			out[o++] = HEX[c & 15u];
+		} else {
+			if (cap - o < 2u)
+				return 0;
+			out[o++] = (char)c;
+		}
+	}
+	if (o >= cap)
+		return 0;
+	out[o] = '\0';
+	return o;
 }
 
 size_t fzn_contact_name_nth(const char *name, size_t len, size_t nth,
@@ -73,8 +206,13 @@ size_t fzn_contact_name_nth(const char *name, size_t len, size_t nth,
 	k = snprintf(tail, sizeof(tail), "_%zu", nth);
 	if (k <= 0 || (size_t)k >= FZN_CONTACT_NAME_MAX)
 		return 0;
-	if (len > FZN_CONTACT_NAME_MAX - (size_t)k)
+	/* CUT BETWEEN CHARACTERS, never inside one, and a space it would end
+	 * on dropped, so the name it makes is one too. */
+	if (len > FZN_CONTACT_NAME_MAX - (size_t)k) {
 		len = FZN_CONTACT_NAME_MAX - (size_t)k;
+		while (len && (((uint8_t)name[len] & 0xc0u) == 0x80u || name[len - 1u] == ' '))
+			len--;
+	}
 	memcpy(out, name, len);
 	memcpy(out + len, tail, (size_t)k);
 	return len + (size_t)k;
@@ -280,10 +418,19 @@ fzn_contact_err_t fzn_contact_find(const fzn_persist_ops_t *store, const char *n
 	size_t n = 0;
 	fzn_contact_err_t err;
 
+	char word[FZN_CONTACT_NAME_MAX];
+
 	if (!store || !name || !out)
 		return FZN_CONTACT_ERR_MALFORMED;
 	if (key_of(name, name_len, key))
 		return fzn_contact_get(store, key, out);
+	/* A NAME AS A TEXT VERB TYPED IT, sec 2017: no name holds a `%`, so one
+	 * there is the escape, and the name it stands for is meant. */
+	if (memchr(name, '%', name_len)) {
+		if (!fzn_contact_name_word((const uint8_t *)name, name_len, word, &name_len))
+			return FZN_CONTACT_ERR_NAME;
+		name = word;
+	}
 	err = fzn_contact_named(store, name, name_len, NULL, keys, 2u, &n);
 	if (err != FZN_CONTACT_OK)
 		return err;

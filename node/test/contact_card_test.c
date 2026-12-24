@@ -222,10 +222,15 @@ static void test_what_a_card_may_say(void)
 	static fzn_contact_card_t c;
 
 	card_of(&c);
-	memcpy(c.name, "al ice", 6u);
+	memcpy(c.name, "al\tice", 6u);
 	c.name_len = 6u;
 	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_ERR_MALFORMED,
 	      "a name that is no contact name was signed");
+	/* A NAME AS A PERSON WRITES IT, sec 2017: a space is a name's. */
+	card_of(&c);
+	memcpy(c.name, "Our family", 10u);
+	c.name_len = 10u;
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK, "a card naming Our family was refused");
 	card_of(&c);
 	c.name_len = 0u;
 	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK, "no name was refused");

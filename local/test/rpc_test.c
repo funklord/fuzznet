@@ -339,7 +339,8 @@ static void test_the_estates_rules(void)
 		CHECK(fzn_rpc_contact_checked_set(&c, "bob", 3, 1, &set) == FZN_RPC_OK && strcmp(chk.asked[1], "set contact-check bob yes") == 0
 		              && set.checked_s == 1797000000u,
 		      "a contact was not said to be checked");
-		CHECK(fzn_rpc_contact_check(&c, "bob", 3, &set) != FZN_RPC_OK && fzn_rpc_contact_check(&c, "b ob", 4, &set) == FZN_RPC_ERR_INVALID_PEER_NAME,
+		CHECK(fzn_rpc_contact_check(&c, "bob", 3, &set) != FZN_RPC_OK && fzn_rpc_contact_check(&c, "b\tob", 4, &set) == FZN_RPC_ERR_INVALID_PEER_NAME
+		              && fzn_rpc_contact_check(&c, " bob", 4, &set) == FZN_RPC_ERR_INVALID_PEER_NAME,
 		      "a number cut short was taken, or a name that is none");
 		CHECK(fzn_rpc_contacts_checked(&c, checked_sum, &sum) == FZN_RPC_OK && strcmp(chk.asked[4], "list contact-check 1") == 0
 		              && sum == 2u * 1797000000u + 1u,
@@ -2909,6 +2910,55 @@ static void test_contacts_in_binary(void)
 	bon(&c, &cut);
 	CHECK(fzn_rpc_peer_list(&c, &out) != FZN_RPC_OK, "a contacts listing cut before its STATUS was read as whole");
 	fzn_rpc_peer_list_release(&out);
+}
+
+/* A NAME AS A PERSON WRITES IT, sec 2017: "Our family" asked in binary as
+ * its bytes, and of a node that reads no binary as one escaped word; what
+ * would break a line refused before anything is asked. */
+static void test_a_name_as_a_person_writes_it(void)
+{
+	static struct bscript renamed;
+#define NAMED_HEX "abababababababababababababababababababababababababababababababab"
+	char want[160];
+	uint8_t key[32];
+
+	memset(key, 0xab, sizeof(key));
+	status_onto(&renamed, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &renamed);
+	CHECK(fzn_rpc_peer_rename(&c, key, "Our family", 10) == FZN_RPC_OK && renamed.asked_len[0] == 2u + 32u + 1u + 10u
+	              && renamed.asked[0][34] == 10 && memcmp(renamed.asked[0] + 35, "Our family", 10) == 0,
+	      "a name with a space was not asked in binary as its bytes");
+	CHECK(fzn_rpc_peer_rename(&c, key, "a\tb", 3) == FZN_RPC_ERR_INVALID_PEER_NAME
+	              && fzn_rpc_peer_rename(&c, key, "50% off", 7) == FZN_RPC_ERR_INVALID_PEER_NAME
+	              && fzn_rpc_peer_rename(&c, key, "trail ", 6) == FZN_RPC_ERR_INVALID_PEER_NAME,
+	      "a tab, a % or a trailing space was taken for a contact's name");
+	{
+		fzn_rpc_group_create_resp_t made;
+
+		CHECK(fzn_rpc_group_create(&c, "@crew", 5, &made) == FZN_RPC_ERR_INVALID_GROUP_NAME
+		              && fzn_rpc_group_create(&c, "a\nb", 3, &made) == FZN_RPC_ERR_INVALID_GROUP_NAME,
+		      "a leading @ or a newline was taken for a group's name");
+	}
+	{
+		struct script s = { { "ok", "ok " NAMED_HEX, "ok 012345678901234567890123456789012345678901234567890123456789 0",
+			              "ok" }, 0, 4, 0, { { 0 } } };
+		fzn_rpc_group_create_resp_t made;
+		fzn_rpc_contact_check_t k;
+
+		on(&c, &s);
+		snprintf(want, sizeof want, "add contact Our%%20family %s", NAMED_HEX);
+		CHECK(fzn_rpc_peer_rename(&c, key, "Our family", 10) == FZN_RPC_OK && strcmp(s.asked[0], want) == 0,
+		      "a rename by the verb did not carry the name as one escaped word");
+		CHECK(fzn_rpc_group_create(&c, "Our family", 10, &made) == FZN_RPC_OK
+		              && strcmp(s.asked[1], "add group Our%20family") == 0,
+		      "a group made by the verb did not carry its name as one escaped word");
+		CHECK(fzn_rpc_contact_check(&c, "Our family", 10, &k) == FZN_RPC_OK
+		              && strcmp(s.asked[2], "get contact-check Our%20family") == 0,
+		      "a contact asked of by name did not carry it as one escaped word");
+		CHECK(fzn_rpc_group_add_member(&c, "Our family", 10, "\xc3\x85sa Berg", 9) == FZN_RPC_OK
+		              && strcmp(s.asked[3], "add member Our%20family \xc3\x85sa%20Berg") == 0,
+		      "a member added by the verb did not carry both names as escaped words");
+	}
 }
 
 /* A CONTACT RENAMED AND REMOVED IN BINARY, sec 1167: the requests' bytes,
@@ -7577,6 +7627,7 @@ int main(void)
 	test_requests_in_binary();
 	test_asked_in_binary();
 	test_contact_changes_in_binary();
+	test_a_name_as_a_person_writes_it();
 	test_contacts_in_binary();
 	test_a_line_is_sent_in_binary();
 	test_a_file_is_sent_in_reply();

@@ -99140,6 +99140,7 @@ following); `clock_notice_test` (no place with no page, the host's words for eac
 sabotage entries (`mail-view-*`, `rpc-mail-page-*`, `location-*`, `clock-notice-*`,
 `contacts-approve-*`, `cli-library-*`), each caught by hand; three retargeted at the code
 that replaced their lines.
+
 ## 2021. A call between a host from before a ring named its group and one from after, 2026-12-24 {#ring-both-lengths}
 
 Status:  settled 2026-12-24
@@ -99377,3 +99378,68 @@ handler's; one not taken is answered as before. Sabotage: five entries, `live-ca
 builds, was a host just joined still answering "that host is not one this node reaches" 30 s
 on: the other member is not among its round's targets yet. That is a second fault of phase
 0, in how a member learns of one that joined after it, and open.
+
+## 2017. A contact's and a group's name as a person writes it: "Our family", 2026-12-24 {#display-names}
+
+Status:  settled 2026-12-24
+Decides: display-names
+
+fuzzypickles' walk (item 13, read at their a997cb61): a contact's and a group's name took only
+A-Z, a-z, 0-9 and `_`, so "Our family" -- the first thing the people this is for type -- was
+refused with a rule to learn. The rule was sec 435's, made when a name was one word on a command
+line and the text verbs split on spaces; sec 516 and sec 893 have since made a name presentation
+alone, every record and grant keyed by a key or an id. Nothing that matters reads a name, so the
+rule was only ever there for the line.
+
+**The rule, `fzn_contact_name_ok`**, one for contacts and groups, here and in fuzzypickles: 1 to
+32 bytes of UTF-8 -- the bound every record, card and binary message was already written to --
+spaces, punctuation, letters past ASCII and emoji allowed. Refused: what breaks a line or a
+listing (C0, DEL, C1, U+2028 and U+2029), what shows one name as another (the bidirectional
+embeddings, overrides and isolates), bytes that are not UTF-8 (stray, cut short, overlong,
+surrogates, past U+10FFFF), a space at either end, `@` first (a group where a verb takes
+either), `-` alone (a listing's word for no name), and `%`. `fzn_contact_name_nth`'s `crew_2`
+cuts between characters and drops a space it would end on.
+
+**Carried in a text verb as one escaped word**, `local/escape.h`'s %XX (sec 668) with the colon
+too -- `Our%20family` -- and in binary as its bytes:
+
+- **Read:** `fzn_contact_name_word` where a verb makes a name (`add contact NAME KEY|CARD [as
+  SELF]`, `grant request ROOT NAME`, `add group NAME`, `get card NAME`), and inside
+  `fzn_contact_find` and `fzn_node_group_find` where a verb names one, so every verb taking a
+  WHO takes the escaped form. A `%` begins the escape because no name holds one; that is the
+  whole reason `%` is refused (a cost: "50% off" is not a name).
+- **Written:** `fzn_contact_name_escape` in `list contact`, `list group`, `get group`'s members,
+  `list request`'s offered name and `list message`'s conversation and sender -- identity for a
+  name of before, so a client of before reads them unchanged.
+- **The binary ops that run through a verb** (`moved_ask`, `groups_binary`'s writes) escape
+  the name they put in its line: `moved_who`, `word_of`. Raw, "Our family" was the group `Our`
+  and a stray word.
+- **`add group` takes one word.** A second was passed over, so `add group book club` made
+  `book` (the client caught this since 2026-11-04; the node now refuses it too).
+- **The client** (`local/rpc.c`) asks with the same rule, escapes every name in the text verbs
+  it still asks (`node_who_word`), and reads escaped names back from the text listings
+  (`fzn_unescape`). The command line needs nothing: a quoted argument is one already.
+
+Not decided here, and nobody's to decide now: a sibling's name (`fzn_rpc_is_valid_peer_name`)
+is still `[A-Za-z0-9_]`, being a storage key's suffix (sec 154); a card naming "Åsa Berg" is
+refused by a node of before, which has the old rule.
+
+**Tested:** `contact_test` (the rule both ways, the escape and its reading, a name kept and found
+as typed and escaped, a cut between characters); `contact_card_test` (a card naming "Our
+family" signed, a tab refused); `admin_test` (`add contact Our%20family%2c%20too KEY` taken,
+listed as one word, removed by it; a tab refused); `node groups_test`'s
+`test_a_name_as_a_person_writes_it` (made by `add group Our%20family` and in binary as `Kin
+folk`, found both ways, listed as one word, `book club` refused and not made, a tab in binary
+malformed); `rpc_test`'s test of the same name (asked in binary as bytes and of a node of
+before as escaped words, refusals before asking); `new_group_view_test` ("Our family" typed key
+by key and Enter: made, kept, carried as one word); `tool/live_display_names.py` in `make
+livecheck` -- the command line makes and shows "Our family", renames a contact "Åsa Berg",
+makes them a member and writes to both by name; a tab, a newline, a `%`, a space either end, a
+leading `@`, 33 bytes and bytes not UTF-8 refused by both ways in. At master it fails at its
+first step. Sabotage: fourteen `names-*` entries, each caught by hand; `contact-name-charset`
+moved to the C1 controls, its old guard -- a space refused -- being what this reverses.
+
+**Left:** the long tail of text replies that print a contact's name and that no client parses as
+a word list (`list share`, `list received`, `list stream location granted`) still write it raw;
+a client reading those by words would misread a spaced name, and each takes the same
+`fzn_contact_name_escape` when it is next touched.

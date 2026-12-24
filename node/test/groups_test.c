@@ -1205,7 +1205,7 @@ static void test_a_member_who_is_no_contact_is_acted_on_by_key(void)
  * arriving later does not name it again here. */
 /* THE ANSWERS A BINARY GROUPS LISTING WROTE, in order (sec 1170). */
 static struct {
-	uint8_t m[4][FZN_NODE_GROUPS_BINARY_MAX];
+	uint8_t m[4][FZN_NODE_GROUPS_BINARY_MAX + FZN_STATUS_LEN_MAX]; /* a row, or a STATUS and its words */
 	size_t len[4], n;
 } gbin;
 
@@ -1367,6 +1367,56 @@ static void test_a_group_once_shared_is_left_alone(void)
 			              && gbin.m[0][0] == 0x13 && gbin.m[0][1] == FZN_STATUS_ERROR,
 			      "a member who is no contact was not refused as an error");
 		}
+	}
+}
+
+/* A GROUP NAMED AS A PERSON NAMES ONE, sec 2017: "Our family", by the text
+ * verb as one escaped word and in binary as its bytes, kept and found as
+ * typed; listed as one word; a raw space a stray word, refused, and a name
+ * that would break a line refused by both ways in. */
+static void test_a_name_as_a_person_writes_it(void)
+{
+	struct user *a = &users[0];
+	uint8_t id[FZN_GROUP_ID_LEN];
+	char reply[1024], name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t len = 0;
+
+	user_up(a, 0x55u);
+	CHECK(verb(a, "add group Our%20family", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0,
+	      "a group named Our%20family was refused");
+	CHECK(fzn_node_group_find(a->groups.log.store, "Our family", 10u, id) == FZN_CONTACT_OK
+	              && fzn_node_group_name(a->groups.log.store, id, name, &len) == FZN_CONTACT_OK && len == 10u
+	              && strcmp(name, "Our family") == 0
+	              && fzn_node_group_find(a->groups.log.store, "Our%20family", 12u, id) == FZN_CONTACT_OK,
+	      "the group was not kept as Our family, found as typed and as escaped");
+	CHECK(verb(a, "list group", reply, sizeof(reply)) && strstr(reply, " Our%20family,") != NULL,
+	      "list group did not write the name as one escaped word");
+	CHECK(verb(a, "add group book club", reply, sizeof(reply)) && strncmp(reply, "malformed ", 10) == 0
+	              && fzn_node_group_find(a->groups.log.store, "book", 4u, id) == FZN_CONTACT_ERR_ABSENT,
+	      "a raw space made the group book, the word after it passed over");
+	CHECK(verb(a, "add group tab%09x", reply, sizeof(reply)) && strncmp(reply, "malformed ", 10) == 0
+	              && verb(a, "add group %20lead", reply, sizeof(reply)) && strncmp(reply, "malformed ", 10) == 0
+	              && verb(a, "add group 50%25", reply, sizeof(reply)) && strncmp(reply, "malformed ", 10) == 0,
+	      "a tab, a leading space or a % was taken in a group's name");
+	{
+		static const uint8_t make[] = { 0x0d, 0x84, 1, 8, 'K', 'i', 'n', ' ', 'f', 'o', 'l', 'k', 0 };
+		static const uint8_t tab[] = { 0x0d, 0x84, 1, 3, 'a', '\t', 'b', 0 };
+		static const uint8_t ask[] = { 0x0d, 0x87, 8, 'K', 'i', 'n', ' ', 'f', 'o', 'l', 'k' };
+
+		memset(&gbin, 0, sizeof(gbin));
+		CHECK(fzn_node_groups_binary(&a->groups, make, sizeof(make), gbin_put, NULL) && gbin.n == 2u
+		              && gbin.m[0][1] == 0x85 && gbin.m[1][1] == FZN_STATUS_OK
+		              && fzn_node_group_find(a->groups.log.store, "Kin folk", 8u, id) == FZN_CONTACT_OK,
+		      "a group named Kin folk in binary was not made and found so");
+		memset(&gbin, 0, sizeof(gbin));
+		CHECK(fzn_node_groups_binary(&a->groups, ask, sizeof(ask), gbin_put, NULL) && gbin.n == 2u
+		              && gbin.m[0][1] == 0x88 && gbin.m[1][1] == FZN_STATUS_OK,
+		      "Kin folk's backfill was not read in binary by its name");
+		memset(&gbin, 0, sizeof(gbin));
+		CHECK(fzn_node_groups_binary(&a->groups, tab, sizeof(tab), gbin_put, NULL) && gbin.n == 1u
+		              && gbin.m[0][1] == FZN_STATUS_MALFORMED
+		              && fzn_node_group_find(a->groups.log.store, "a", 1u, id) == FZN_CONTACT_ERR_ABSENT,
+		      "a group named with a tab in binary was not refused as malformed");
 	}
 }
 
@@ -1624,6 +1674,7 @@ int main(void)
 	test_a_member_who_is_no_contact_is_acted_on_by_key();
 	test_a_group_once_shared_is_left_alone();
 	test_a_host_whose_prekey_rotated();
+	test_a_name_as_a_person_writes_it();
 	if (failures) {
 		fprintf(stderr, "node groups_test: %d of %d checks failed\n", failures, checks);
 		return 1;

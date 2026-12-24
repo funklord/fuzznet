@@ -62,7 +62,7 @@ fzn_contact_err_t fzn_node_group_find(const fzn_persist_ops_t *store, const char
 {
 	static fzn_group_held_t named;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN];
-	char held[FZN_CONTACT_NAME_MAX + 1u];
+	char held[FZN_CONTACT_NAME_MAX + 1u], word[FZN_CONTACT_NAME_MAX];
 	size_t n = 0, i, held_len = 0;
 
 	uint8_t want[FZN_GROUP_ID_LEN];
@@ -82,6 +82,13 @@ fzn_contact_err_t fzn_node_group_find(const fzn_persist_ops_t *store, const char
 			want[i] = (uint8_t)(hi * 16 + lo);
 		}
 		by_id = i == FZN_GROUP_ID_LEN;
+	}
+	/* A NAME AS A TEXT VERB TYPED IT, sec 2017: a `%` is the escape, no
+	 * name holding one. */
+	if (!by_id && memchr(name, '%', len)) {
+		if (!fzn_contact_name_word((const uint8_t *)name, len, word, &len))
+			return FZN_CONTACT_ERR_NAME;
+		name = word;
 	}
 	if (!by_id && !fzn_contact_name_ok(name, len))
 		return FZN_CONTACT_ERR_NAME;
@@ -977,11 +984,14 @@ static size_t make_group(const fzn_node_groups_t *g, const uint8_t *name, size_t
                          char *reply, size_t cap)
 {
 	uint8_t id[FZN_GROUP_ID_LEN];
+	char plain[FZN_CONTACT_NAME_MAX];
 	fzn_contact_err_t cerr;
 	fzn_group_log_err_t err;
 
-	if (!fzn_contact_name_ok((const char *)name, name_len))
+	/* THE NAME AS A TEXT VERB CARRIES IT, one escaped word, sec 2017. */
+	if (!fzn_contact_name_word(name, name_len, plain, &name_len))
 		return contact_refusal(reply, cap, FZN_CONTACT_ERR_NAME);
+	name = (const uint8_t *)plain;
 	cerr = fzn_node_group_find(g->log.store, (const char *)name, name_len, id);
 	if (cerr == FZN_CONTACT_OK)
 		return contact_refusal(reply, cap, FZN_CONTACT_ERR_TAKEN);
@@ -1212,7 +1222,8 @@ static size_t list_groups(const fzn_node_groups_t *g, const uint8_t *rest, size_
 		return 0;
 	used = (size_t)n;
 	for (i = from; i < count; i++) {
-		char item[FZN_CONTACT_NAME_MAX + 16u + 65u + 2u + 21u];
+		char item[FZN_CONTACT_NAME_WORD_MAX + 16u + 65u + 2u + 21u];
+		char word[FZN_CONTACT_NAME_WORD_MAX + 1u];
 		char id_hex[FZN_GROUP_ID_LEN * 2u + 1u];
 		fzn_node_group_row_t row;
 		int k;
@@ -1223,7 +1234,11 @@ static size_t list_groups(const fzn_node_groups_t *g, const uint8_t *rest, size_
 		 * host's alone. */
 		hex_of(ids[i], FZN_GROUP_ID_LEN, id_hex);
 		id_hex[FZN_GROUP_ID_LEN * 2u] = '\0';
-		k = snprintf(item, sizeof(item), " %s,%zu,%s,%d,%lu", row.name, row.members, id_hex, row.admin ? 1 : 0,
+		/* ITS NAME AS ONE WORD, escaped, sec 2017: a space or a comma in it
+		 * would read as the next row or field. */
+		if (!fzn_contact_name_escape(row.name, strlen(row.name), word, sizeof(word)))
+			continue;
+		k = snprintf(item, sizeof(item), " %s,%zu,%s,%d,%lu", word, row.members, id_hex, row.admin ? 1 : 0,
 		             (unsigned long)row.lines);
 		if (k < 0 || limit - used < (size_t)k)
 			break;
@@ -1377,14 +1392,14 @@ static size_t get_group(const fzn_node_groups_t *g, const uint8_t *id, char *rep
 	used = (size_t)n;
 	for (i = 0; i < held->n_members; i++) {
 		fzn_contact_t c;
-		char who[1u + (FZN_PUBKEY_LEN * 2u)];
+		char who[1u + FZN_CONTACT_NAME_WORD_MAX + 1u];
 		size_t who_len = 0;
 
 		if (fzn_group_is_admin(held, held->members[i]))
 			who[who_len++] = '*';
+		/* A CONTACT'S NAME AS ONE WORD, escaped, sec 2017. */
 		if (fzn_contact_get(g->log.store, held->members[i], &c) == FZN_CONTACT_OK) {
-			memcpy(who + who_len, c.name, c.name_len);
-			who_len += c.name_len;
+			who_len += fzn_contact_name_escape(c.name, c.name_len, who + who_len, sizeof(who) - who_len);
 		} else {
 			hex_of(held->members[i], FZN_PUBKEY_LEN, who + who_len);
 			who_len += FZN_PUBKEY_LEN * 2u;
@@ -1427,14 +1442,14 @@ static size_t get_group_members(const fzn_node_groups_t *g, const uint8_t *id, c
 	used = (size_t)n;
 	for (i = from; i < held->n_members; i++) {
 		fzn_contact_t c;
-		char who[1u + (FZN_PUBKEY_LEN * 2u)];
+		char who[1u + FZN_CONTACT_NAME_WORD_MAX + 1u];
 		size_t who_len = 0;
 
 		if (fzn_group_is_admin(held, held->members[i]))
 			who[who_len++] = '*';
+		/* A CONTACT'S NAME AS ONE WORD, escaped, sec 2017. */
 		if (fzn_contact_get(g->log.store, held->members[i], &c) == FZN_CONTACT_OK) {
-			memcpy(who + who_len, c.name, c.name_len);
-			who_len += c.name_len;
+			who_len += fzn_contact_name_escape(c.name, c.name_len, who + who_len, sizeof(who) - who_len);
 		} else {
 			hex_of(held->members[i], FZN_PUBKEY_LEN, who + who_len);
 			who_len += FZN_PUBKEY_LEN * 2u;
@@ -1487,8 +1502,12 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 	(void)next_word(&rest, &rest_len, &value, &value_len);
 	if (!name)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "name the group");
+	/* A WORD MORE IS REFUSED, not passed over: `add group book club` made
+	 * the group `book` (sec 2017); a space in a name is written %20. */
 	if (is_word(subject, subject_len, "group") && add)
-		return make_group(g, name, name_len, reply, cap);
+		return other ? say(reply, cap, FZN_REPLY_MALFORMED,
+		                   "add group NAME, one word: a space in a name is written %20")
+		             : make_group(g, name, name_len, reply, cap);
 	cerr = fzn_node_group_find(g->log.store, (const char *)name, name_len, id);
 	if (cerr != FZN_CONTACT_OK)
 		return contact_refusal(reply, cap, cerr);

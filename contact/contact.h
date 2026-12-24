@@ -19,9 +19,13 @@
  * it is used, and refused there rather than guessed, and every verb taking a
  * name takes the key too.
  *
- * NAMES ARE fuzzypickles' PEER NAMES: 1 to 32 characters of [A-Za-z0-9_].
- * The same rule in both trees, so a contact moves between them unchanged and
- * a name is one word on a command line.
+ * A NAME IS TEXT AS A PERSON WRITES IT, sec 2017: 1 to 32 bytes of UTF-8,
+ * spaces and all -- "Our family" -- with nothing that breaks a line or a
+ * listing, shows as another name, or begins an escape: no control character,
+ * line separator or bidirectional control, no `%`, no space at either end,
+ * and no `@` first. In a text verb a name is one word, %XX-escaped as
+ * local/escape.h escapes (a space `%20`); in binary it is its bytes. The same
+ * rule in fuzzypickles, which takes it from here.
  */
 
 #ifndef FZN_CONTACT_H
@@ -41,7 +45,7 @@
 typedef enum fzn_contact_err {
 	FZN_CONTACT_OK = 0,
 	FZN_CONTACT_ERR_MALFORMED = -1, /* a null */
-	FZN_CONTACT_ERR_NAME = -2,      /* a name not of [A-Za-z0-9_], or not 1 to 32 */
+	FZN_CONTACT_ERR_NAME = -2,      /* not a name, fzn_contact_name_ok */
 	FZN_CONTACT_ERR_TAKEN = -3,     /* a group's name is another group's */
 	FZN_CONTACT_ERR_ABSENT = -4,    /* no such contact */
 	FZN_CONTACT_ERR_FULL = -5,      /* no longer answered, sec 704; kept for its value */
@@ -60,8 +64,21 @@ typedef struct fzn_contact {
 	uint64_t added_at_ms;
 } fzn_contact_t;
 
-/* Whether `name` is a contact name. */
+/* Whether `name` is a contact name, or a group's: the rule above. */
 int fzn_contact_name_ok(const char *name, size_t len);
+
+/* A NAME AS A TEXT VERB CARRIES IT, one %XX-escaped word: read into `out`,
+ * `*len` its length, 1 where it is a name. A word with no `%` is the name
+ * as it stands. */
+int fzn_contact_name_word(const uint8_t *word, size_t n, char out[FZN_CONTACT_NAME_MAX], size_t *len);
+
+/* `name` WRITTEN AS ONE WORD of a text verb or a listing: a byte up to a
+ * space, `%`, a comma, a colon or DEL as %XX -- local/escape.h's set and
+ * the colon a group's line puts before its sender -- into `out`, `cap`
+ * bytes with its NUL.
+ * Its length, or 0 where it did not fit. At most FZN_CONTACT_NAME_WORD_MAX. */
+size_t fzn_contact_name_escape(const char *name, size_t len, char *out, size_t cap);
+#define FZN_CONTACT_NAME_WORD_MAX (3u * FZN_CONTACT_NAME_MAX)
 
 /* THE NAME THE `nth` (from 1) OF SEVERAL GROUPS CALLED `name` GOES BY, sec 890:
  * `name` itself for the first, `name_N` for the rest, `name` cut to fit, into
@@ -85,7 +102,8 @@ fzn_contact_err_t fzn_contact_get(const fzn_persist_ops_t *store,
 void fzn_contact_stands_by(int (*stands)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]), void *ctx);
 
 /* THE CONTACT `name` MEANS: one so named, or one whose key `name` is, as 64
- * hex, which no name can be. AMBIGUOUS when two are so named, sec 893, and
+ * hex, which no name can be. A name escaped as a text verb carries it is
+ * read back first (sec 2017). AMBIGUOUS when two are so named, sec 893, and
  * `out` is then not filled. */
 fzn_contact_err_t fzn_contact_find(const fzn_persist_ops_t *store, const char *name,
                                    size_t name_len, fzn_contact_t *out);
