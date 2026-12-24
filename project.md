@@ -96768,3 +96768,26 @@ put in charge and `host-revoke`d at A: in charge nowhere, what it sets after not
 a control of what it set before, host-list `out`. At d5903121 it fails at b, B in charge on
 every device. `governance_view_test` (44): the question, the answer, the roots by name.
 Sabotage: five entries.
+
+## 1969. The day something goes wrong: the only one in charge, a spare, an old node, 2026-12-24 {#wrong-day}
+
+Status:  settled 2026-12-24
+Decides: wrong-day
+
+fuzzypickles walked a backup, a lost device, a spare and an upgrade on scratch nodes (their
+"the day something goes wrong", items 4, 5 and 7 here; 1 to 3 and 6 are elsewhere).
+
+**A node from before the upgrade.** A new `fuzznet` asking a node still running the last
+release's said "the daemon's answer did not parse", or "unsupported", which names nothing to
+do; an upgrade leaves exactly that until the node is started again. A refusal now asks the
+socket's other end once more: its process (`SO_PEERCRED`) runs a program whose file is gone
+(`/proc/PID/exe` ending " (deleted)") with another at that name, and then says "the node
+running is from before the upgrade: PATH was replaced since it started, so start the node
+again" (`fzn_peer_program_replaced`, `local/peer_linux.c`, for any consumer). A program removed
+and not put back is not said to be upgraded. Another user's node, whose `/proc` entry is not
+ours, is not told. *Rejected:* asking the node its version, which needs the old node to answer
+in a form the new one reads; what it runs can be read without asking it.
+
+**Tests:** `peer_linux_test` (a copy of itself listening, its file deleted, then replaced),
+`tool/live_node_cli.py` n (a fuzznetd copied beside the build and replaced under it; the same
+refusal before that says nothing of it). Sabotage: two entries.

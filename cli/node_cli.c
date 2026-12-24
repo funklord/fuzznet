@@ -42,6 +42,8 @@
 #include "../local/rpc_encoding.h"
 #include "../hex/hex.h"
 #include "../local/rpc_err.h"
+#include "../local/client.h" /* the node asked once more, for what runs it */
+#include "../local/peer.h"
 #include "../location/location.h" /* location-record builds a fix */
 #include "../media/placeless.h"    /* a file sent without where it was taken */
 #include "../term/sent_smaller.h"   /* and a photograph past a screen drawn smaller */
@@ -987,8 +989,28 @@ static fzn_rpc_t g_call;
 
 /* The last call's failure, as a person reads it: the node's own words where
  * it gave some, otherwise what went wrong getting an answer at all. */
+/* A NODE FROM BEFORE THE UPGRADE (fuzzypickles, "the day something goes
+ * wrong" item 7): a new program asking a node still running the last
+ * release's reads its answers as unparsable or its verbs as unknown, which
+ * says nothing a person can act on. The node's program file deleted, and
+ * another at its name, is what an upgrade leaves until it starts again. */
+static void say_if_node_replaced(void) {
+	char program[4096];
+	int fd = -1;
+	const fzn_client_err_t c = g_call.node_socket[0] ? fzn_client_connect(g_call.node_socket, &fd)
+	                                                 : fzn_client_connect_default(&fd);
+	if (c != FZN_CLIENT_OK) return;
+	const int replaced = fzn_peer_program_replaced(fd, program, sizeof program);
+	fzn_client_close(fd);
+	if (replaced)
+		say("the node running is from before the upgrade: %s was replaced since it started, so start the node "
+		    "again\n",
+		    program);
+}
+
 static int call_failed(int rc) {
 	say("error: %s\n", g_call.error[0] ? g_call.error : fzn_rpc_err_str(rc));
+	say_if_node_replaced();
 	return 1;
 }
 

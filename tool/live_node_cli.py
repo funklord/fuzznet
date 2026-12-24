@@ -29,6 +29,9 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
        (sec 1783)
     m  `group-send --group ID` sends to a group by its id, as `--to` takes a
        key (fuzzypickles' ask, 2026-12-23)
+    n  a node whose program was replaced under it, as an upgrade leaves one
+       until it starts again: a refusal says the node is from before the
+       upgrade, and the same refusal from one not replaced does not (sec 1969)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -313,6 +316,37 @@ def main(argv):
 			if len(under(note[0][0])) != 1:
 				raise failed("l: imported again, the picture is there twice")
 			print("livecheck: l: a Keep Takeout imported from its top, its picture under its note, whole, and once")
+
+			# n: THE NODE FROM BEFORE THE UPGRADE, sec 1969: a copy of fuzznetd
+			# beside it, where programs run (/dev/shm is noexec), replaced
+			# under its process as a package upgrade does.
+			old = "%s.upgraded-%d" % (run.fuzznetd, os.getpid())
+			up_store, up_sock = os.path.join(scratch, "up"), os.path.join(sock_dir, "up")
+			os.mkdir(up_store)
+			was = run.fuzznetd
+			subprocess.run(["cp", was, old], check=True)
+			run.fuzznetd = old
+			u = None
+			try:
+				command(run, ["--fuzznet-dir=" + up_store, "--new-root"], None)
+				u = daemon(run, "up", up_store, up_sock)
+				refused = ["estate-root-add", "--key", "zz", "--node-socket", up_sock]
+				r = cli(prog, refused, code=1)
+				if "before the upgrade" in r.stderr:
+					raise failed("n: a node not replaced was said to be from before the upgrade: %r" % r.stderr)
+				os.unlink(old)
+				with open(old, "w") as f:
+					f.write("the next release\n")
+				r = cli(prog, refused, code=1)
+				if "from before the upgrade: %s was replaced" % old not in r.stderr or "error: " not in r.stderr:
+					raise failed("n: a node whose program was replaced said %r" % r.stderr)
+			finally:
+				run.fuzznetd = was
+				if u:
+					u.stop()
+				if os.path.exists(old):
+					os.unlink(old)
+			print("livecheck: n: a node replaced under itself is said to be from before the upgrade, one not is not")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:

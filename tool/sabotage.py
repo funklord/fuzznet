@@ -32043,7 +32043,22 @@ SABOTAGES = [
 		"\tqtkit_find_by_keys(m_find, m_table, [](const QModelIndex &) {});\n",
 		"Return in the search field stays the search's own, not the first hit's; caught by search_view_test -- sec 1975",
 	),
+	(
+		"replaced-program-not-only-deleted",
+		"local/peer_linux.c",
+		"\tif (stat(exe, &st) != 0 || !S_ISREG(st.st_mode))\n\t\treturn 0;\n",
+		"",
+		"a node's program removed and not put back is said to be replaced by an upgrade; caught by peer_linux_test -- sec 1969",
+	),
+	(
+		"replaced-program-said-by-the-cli",
+		"cli/node_cli.c",
+		"\tsay(\"error: %s\\n\", g_call.error[0] ? g_call.error : fzn_rpc_err_str(rc));\n\tsay_if_node_replaced();\n",
+		"\tsay(\"error: %s\\n\", g_call.error[0] ? g_call.error : fzn_rpc_err_str(rc));\n",
+		"live_node_cli n only: a refusal from a node from before the upgrade does not say so -- sec 1969",
+	),
 ]
+
 
 # Entries known to survive for a reason rather than through a gap. Listed so
 # that a clean run reads as clean: an expected survivor reported as a finding

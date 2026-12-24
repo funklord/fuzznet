@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -127,6 +128,41 @@ int fzn_peer_from_fd(int fd, fzn_peer_t *peer)
 	return 0;
 }
 
+int fzn_peer_program_replaced(int fd, char *path, size_t cap)
+{
+	static const char deleted[] = " (deleted)";
+	struct ucred cred;
+	socklen_t len = sizeof(cred);
+	char link[64], exe[4096];
+	struct stat st;
+	ssize_t got;
+	size_t n;
+
+	if (fd < 0 || !path || !cap)
+		return 0;
+	path[0] = '\0';
+	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || len != sizeof(cred) || cred.pid <= 0)
+		return 0;
+	if (snprintf(link, sizeof link, "/proc/%lld/exe", (long long)cred.pid) < 0)
+		return 0;
+	got = readlink(link, exe, sizeof exe - 1);
+	if (got <= 0)
+		return 0;
+	exe[got] = '\0';
+	n = (size_t)got;
+	/* THE KERNEL'S OWN MARK of a file unlinked under its process, after the name it had. */
+	if (n <= sizeof deleted - 1 || strcmp(exe + n - (sizeof deleted - 1), deleted) != 0)
+		return 0;
+	exe[n - (sizeof deleted - 1)] = '\0';
+	if (stat(exe, &st) != 0 || !S_ISREG(st.st_mode))
+		return 0;
+	if (snprintf(path, cap, "%s", exe) >= (int)cap) {
+		path[0] = '\0';
+		return 0;
+	}
+	return 1;
+}
+
 #else
 
 int fzn_peer_from_fd(int fd, fzn_peer_t *peer)
@@ -137,6 +173,14 @@ int fzn_peer_from_fd(int fd, fzn_peer_t *peer)
 	if (peer)
 		memset(peer, 0, sizeof(*peer));
 	return -1;
+}
+
+int fzn_peer_program_replaced(int fd, char *path, size_t cap)
+{
+	(void)fd;
+	if (path && cap)
+		path[0] = '\0';
+	return 0;
 }
 
 #endif

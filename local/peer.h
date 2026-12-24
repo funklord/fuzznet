@@ -182,6 +182,17 @@ int fzn_peer_is_member(const fzn_peer_t *peer, uint32_t gid);
  * last; a port is somebody's later problem and is not pretended at here. */
 int fzn_peer_from_fd(int fd, fzn_peer_t *peer);
 
+/* A PROGRAM REPLACED UNDER ITS PROCESS: whether the process at the other end
+ * of the connected `AF_UNIX` socket `fd` runs a program whose file has been
+ * deleted since it started, and another file stands at that name now -- what
+ * an upgrade leaves while the daemon it upgraded has not been started again.
+ * 1 when so, with the name in `path` (at most `cap` bytes, terminated); 0
+ * when not, or when it cannot be told: no credentials, another user's
+ * process whose /proc entry is not ours to read, or a platform without
+ * `/proc/<pid>/exe`. A file deleted and not put back is 0: that is a
+ * program removed, not one upgraded. Decides nothing; a client says it. */
+int fzn_peer_program_replaced(int fd, char *path, size_t cap);
+
 /* A short name for `fzn_peer_verdict_t`, for a log line or a message to a user.
  *
  * NEVER NULL, including for a value that is not one of the enumerators, so

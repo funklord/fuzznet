@@ -19,6 +19,9 @@
  * that is what sec 14 said about this one until now.
  */
 
+/* usleep and readlink are past C11, which the build asks for. */
+#define _DEFAULT_SOURCE
+
 #include "../peer.h"
 
 #include <grp.h>
@@ -27,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -55,13 +59,123 @@ static int holds(const fzn_peer_t *p, uint32_t gid)
 	return 0;
 }
 
-int main(void)
+/* THE OTHER END OF THE UPGRADE TEST: this same program, copied, listening
+ * until it is killed. `alarm` ends it if the test that started it does not. */
+static int listen_until_killed(const char *path)
+{
+	struct sockaddr_un addr;
+	int srv = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	alarm(30);
+	memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	(void)snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
+	if (srv < 0 || bind(srv, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(srv, 4) != 0)
+		return 1;
+	for (;;) {
+		int c = accept(srv, NULL, NULL);
+
+		if (c >= 0)
+			close(c);
+	}
+}
+
+static int copy_file(const char *from, const char *to)
+{
+	char buf[65536];
+	FILE *in = fopen(from, "rb"), *out = in ? fopen(to, "wb") : NULL;
+	size_t n;
+	int ok = in && out;
+
+	while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+		ok = fwrite(buf, 1, n, out) == n;
+	if (in)
+		fclose(in);
+	if (out && fclose(out) != 0)
+		ok = 0;
+	return ok && chmod(to, 0700) == 0;
+}
+
+/* A DAEMON UPGRADED UNDER ITSELF (fuzzypickles' "the day something goes
+ * wrong", item 7): a copy of this program listens; its file is deleted and
+ * another put at its name, as a package upgrade does. Beside the test's own
+ * binary, whose directory is one programs run from, and not /tmp, which
+ * may be mounted noexec. It ends: the copy is killed and reaped, and its
+ * own alarm ends it otherwise. */
+static void upgrade_under(void)
+{
+	char self[4096], prog[4200], sock[108], seen[4200];
+	ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	const char *tmp = getenv("TMPDIR");
+	pid_t kid;
+	int fd = -1;
+
+	if (n <= 0) {
+		check(0, "/proc/self/exe would not read");
+		return;
+	}
+	self[n] = '\0';
+	(void)snprintf(prog, sizeof(prog), "%s.upgraded-%ld", self, (long)getpid());
+	(void)snprintf(sock, sizeof(sock), "%s/fzn-peer-up-%ld.sock", tmp && *tmp ? tmp : "/tmp", (long)getpid());
+	(void)unlink(sock);
+	if (!copy_file(self, prog)) {
+		check(0, "the program would not copy beside itself");
+		(void)unlink(prog);
+		return;
+	}
+	kid = fork();
+	if (kid == 0) {
+		execl(prog, prog, "--listen", sock, (char *)NULL);
+		_exit(127);
+	}
+	if (kid > 0) {
+		struct sockaddr_un addr;
+
+		memset(&addr, 0, sizeof(addr));
+		addr.sun_family = AF_UNIX;
+		(void)snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+		/* CONNECTED ONCE IT LISTENS: five seconds at most. */
+		for (int i = 0; i < 500 && fd < 0; i++) {
+			fd = socket(AF_UNIX, SOCK_STREAM, 0);
+			if (fd >= 0 && connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+				close(fd);
+				fd = -1;
+				usleep(10000);
+			}
+		}
+		check(fd >= 0, "the copied program never listened");
+		if (fd >= 0) {
+			FILE *f;
+
+			check(!fzn_peer_program_replaced(fd, seen, sizeof(seen)) && !seen[0],
+			      "a program still in place was said to be replaced");
+			(void)unlink(prog);
+			check(!fzn_peer_program_replaced(fd, seen, sizeof(seen)),
+			      "a program removed and not put back was said to be replaced");
+			f = fopen(prog, "wb");
+			check(f && fputs("the next release\n", f) >= 0 && fclose(f) == 0, "the new program would not write");
+			check(fzn_peer_program_replaced(fd, seen, sizeof(seen)) && !strcmp(seen, prog),
+			      "a program replaced under its process was not said to be, by its name");
+			check(!fzn_peer_program_replaced(fd, seen, 4) && !seen[0],
+			      "a name longer than the room was cut and said");
+			close(fd);
+		}
+		kill(kid, SIGKILL);
+		(void)waitpid(kid, NULL, 0);
+	}
+	(void)unlink(prog);
+	(void)unlink(sock);
+}
+
+int main(int argc, char **argv)
 {
 	int sv[2];
 	fzn_peer_t p;
 	gid_t mine[256];
 	int n;
 
+	if (argc == 3 && !strcmp(argv[1], "--listen"))
+		return listen_until_killed(argv[2]);
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
 		fprintf(stderr, "  FAIL peer_linux_test.c: socketpair\n");
 		return 1;
@@ -260,6 +374,9 @@ int main(void)
 			close(srv);
 		(void)unlink(path);
 	}
+
+	upgrade_under();
+	check(!fzn_peer_program_replaced(sv[0], NULL, 0), "no room was taken for a name");
 
 	close(sv[0]);
 	close(sv[1]);
