@@ -16,6 +16,10 @@ struct add size=33..65 mutate=Shifting atomic=NonAtomic
   add.name_len                           offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   add.name                               offset=AbsoluteStatic(0x21) size=Bounded(0, 32) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
+struct asked_row size=40 repr=ValueConverted atomic=NonAtomic
+  asked_row.key                          offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  asked_row.expires_at                   offset=AbsoluteStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+
 struct checked_ask size=4 repr=ValueConverted
   checked_ask.from                       offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
 
@@ -88,6 +92,10 @@ struct message size=2..519 mutate=Shifting address=Unstable repr=ValueConverted 
   message.body.checked_row               offset=AbsoluteStatic(0x02) size=Fixed(40) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.checked_row.key           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.checked_row.since         offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.asked                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.asked_row                 offset=AbsoluteStatic(0x02) size=Fixed(40) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.asked_row.key             offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.asked_row.expires_at      offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
 
 struct nothing size=0
 

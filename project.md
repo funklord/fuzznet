@@ -97122,3 +97122,27 @@ n4 a reaction, a reply and a file read in words, the file saved by the reference
 group-show's name and a hit's conversation; n1 two hosts joined, the second marked lost and
 found by the name host-list prints, a name nobody has refused by name. At d5903121 it fails at
 n6. Sabotage: seven entries, one for each fix but the wording.
+
+## 1986. Whom this user asked, and who has not answered, 2026-12-24 {#asked-listed}
+
+Status:  settled 2026-12-24
+Decides: asked-listed
+
+A card added (`add contact NAME CARD`, sec 619) sends a request and keeps it as asked until an
+offer from that user answers it, and nothing told a client so: a person who asked could not see
+that they wait. `list asked [FROM]` beside `list request` answers `ok COUNT ROOT,EXPIRES_AT ...`,
+a page from the FROMth -- each request sent and not answered, ROOT the card's root (the key `add
+contact` answered and `list contact` lists), EXPIRES_AT the request's expiry in seconds as
+signed. A lapsed one is listed too, the client saying it. This node's own user only, as the other
+request verbs.
+
+In binary, CONTACTS (11) ops 170 `asked` and 171 `asked_row` (KEY 32 bytes, EXPIRES_AT u64), a
+row each and then a STATUS, in `node/contacts_local.situ`. The typed call is
+`fzn_rpc_contact_asked_list`, its list grown as the contacts' is and let go by
+`fzn_rpc_contact_asked_list_release`; asked in binary, by the verb where the node reads none, and
+a node from before, refusing both, answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE with nothing listed.
+
+**Tests:** `rpc_test`'s `test_asked_in_binary` (two rows and the request's bytes, a cut listing,
+the verb's two pages, a node from before by either path); `live_pairing` a (A lists B as asked,
+in text and binary alike, the expiry the same) and b (answered, A lists nobody). Sabotage: two
+entries.

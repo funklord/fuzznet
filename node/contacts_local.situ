@@ -1,5 +1,6 @@
 // This user's contacts, listed (sec 1162), added, renamed and removed (sec
-// 1167), and the requests to become one (sec 1169), asked in binary on the local leg: the category fuzzypickles named
+// 1167), the requests to become one (sec 1169) and those this user sent (sec
+// 1986), asked in binary on the local leg: the category fuzzypickles named
 // after messages (its inbox 20261114T1030Z), in the holder's A (sec 1152).
 //
 // FZN_CMD_CONTACTS (11, wire/cmd.h), its operation the SUBCMD, in the range
@@ -29,6 +30,8 @@ enum op : u8 {
 	checked      = 154, // the contacts checked in person, as `list contact-check FROM` (sec 1873)
 	checked_page = 155, // an answer: the page's place
 	checked_row  = 156, // an answer: one contact checked
+	asked     = 170, // the users this one asked who have not answered (sec 1986)
+	asked_row = 171, // an answer: one of them
 	default = error,
 }
 
@@ -125,6 +128,14 @@ struct checked_row {
 	u64  since;
 }
 
+// KEY the asked user's root, from the card the request was sent by;
+// EXPIRES_AT when the request lapses, seconds, as it was signed: a past one
+// is still listed, the client saying it (sec 1986).
+struct asked_row {
+	u8   key[32];
+	u64  expires_at;
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -146,6 +157,8 @@ struct message {
 		case op.checked: checked_ask checked;
 		case op.checked_page: checked_page checked_page;
 		case op.checked_row: checked_row checked_row;
+		case op.asked: nothing asked;
+		case op.asked_row: asked_row asked_row;
 		default: error;
 	}
 }

@@ -543,6 +543,54 @@ static void test_message_checked_row(void **state)
 	situ_check_bytes(buf, vector_message_checked_row, sizeof(buf));
 }
 
+/* message / asked */
+static const uint8_t vector_message_asked[2u] = {
+	0x0B, 0xAA,
+};
+
+static void test_message_asked(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_asked, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_asked, sizeof(buf));
+}
+
+/* message / asked_row */
+static const uint8_t vector_message_asked_row[42u] = {
+	0x0B, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0x00, 0x00, 0x00, 0x00, 0x67, 0x6A, 0x2B, 0x00,
+};
+
+static void test_message_asked_row(void **state)
+{
+	uint8_t     buf[42u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_asked_row, sizeof(buf));
+	situ_msg_init(&msg, buf, 42u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 42u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_asked_row, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -564,6 +612,8 @@ int main(void)
 		situ_check_case(test_message_checked),
 		situ_check_case(test_message_checked_page),
 		situ_check_case(test_message_checked_row),
+		situ_check_case(test_message_asked),
+		situ_check_case(test_message_asked_row),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

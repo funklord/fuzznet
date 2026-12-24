@@ -2465,6 +2465,79 @@ static void test_requests_in_binary(void)
 	      "a request turned away in binary was not asked by key, or the refusal's code or words lost");
 }
 
+/* THE USERS THIS ONE ASKED, sec 1986: two rows read in binary with their
+ * roots and expiries, the request's bytes; a node calling the op malformed
+ * is one from before; the verb's pages read where the node reads no
+ * binary, and its refusal of `list asked` taken as a node from before. */
+static void test_asked_in_binary(void)
+{
+	static struct bscript listed, unknown, cut;
+	static fzn_rpc_contact_asked_list_resp_t out;
+	uint8_t key[32], row[40], m[48];
+	uint32_t row_len = 0, n = 0;
+
+	memset(key, 0xab, sizeof(key));
+	if (fzn_contacts_local_asked_row_build(row, sizeof(row), key, 1700000000ull, &row_len) == SITU_OK
+	    && fzn_contacts_local_message_build_asked_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK) {
+		framed(&listed, 0, m, n);
+		framed(&cut, 0, m, n);
+	}
+	key[0] = 0xcd;
+	if (fzn_contacts_local_asked_row_build(row, sizeof(row), key, 1600000000ull, &row_len) == SITU_OK
+	    && fzn_contacts_local_message_build_asked_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&listed, 0, m, n);
+	status_onto(&listed, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &listed);
+	CHECK(fzn_rpc_contact_asked_list(&c, &out) == FZN_RPC_OK && out.count == 2
+	              && out.entries[0].root_pubkey[0] == 0xab && out.entries[0].root_pubkey[31] == 0xab
+	              && out.entries[0].expires_at == 1700000000ull && out.entries[1].root_pubkey[0] == 0xcd
+	              && out.entries[1].expires_at == 1600000000ull && listed.asked_len[0] == 2
+	              && listed.asked[0][0] == 0x0b && listed.asked[0][1] == 0xaa,
+	      "the users asked were not read in binary, each with its root and expiry");
+
+	/* CUT before its STATUS: not a whole list. */
+	bon(&c, &cut);
+	CHECK(fzn_rpc_contact_asked_list(&c, &out) == FZN_RPC_ERR_MALFORMED && out.count == 0,
+	      "a listing of the users asked that ended before its STATUS was taken as whole");
+
+	/* A NODE OF BEFORE THAT READS BINARY: the op malformed, then the verb. */
+	{
+		struct script s = { { "malformed list SUBJECT [FROM]" }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&unknown, 0, FZN_STATUS_MALFORMED, "not a contacts request");
+		bon(&c, &unknown);
+		c.answer = scripted;
+		c.answer_ctx = &s;
+		CHECK(fzn_rpc_contact_asked_list(&c, &out) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && out.count == 0
+		              && strstr(c.error, "too old") != NULL && strcmp(s.asked[0], "list asked 0") == 0,
+		      "a node not knowing the asked op was not asked the verb and said to be one from before");
+	}
+	{
+		static const char PAGE1[] = "ok 3 " ID_A ",1700000000 " ID_B ",1700000100";
+		static const char PAGE2[] = "ok 3 " ID_A ",42";
+		struct script s = { { PAGE1, PAGE2 }, 0, 2, 0, { { 0 } } };
+
+		on(&c, &s);
+		CHECK(fzn_rpc_contact_asked_list(&c, &out) == FZN_RPC_OK && out.count == 3
+		              && strcmp(s.asked[0], "list asked 0") == 0 && strcmp(s.asked[1], "list asked 2") == 0
+		              && out.entries[0].root_pubkey[0] == 0xaa && out.entries[0].expires_at == 1700000000ull
+		              && out.entries[1].root_pubkey[31] == 0x02 && out.entries[1].expires_at == 1700000100ull
+		              && out.entries[2].expires_at == 42u,
+		      "a node reading no binary was not asked `list asked` page by page");
+	}
+	{
+		struct script s = { { "malformed list SUBJECT [FROM]" }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &s);
+		CHECK(fzn_rpc_contact_asked_list(&c, &out) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && out.count == 0,
+		      "a node from before refusing `list asked` was not said to be one");
+	}
+	fzn_rpc_contact_asked_list_release(&out);
+	CHECK(out.entries == NULL && out.count == 0 && out.room == 0, "the users asked were not let go");
+}
+
 /* THIS USER'S GROUPS IN BINARY, sec 1170: a row read into the list with its
  * id, members, admin and lines, the request's bytes, a cut listing refused. */
 static void test_groups_in_binary(void)
@@ -5689,6 +5762,7 @@ int main(void)
 	test_positions_in_binary();
 	test_groups_in_binary();
 	test_requests_in_binary();
+	test_asked_in_binary();
 	test_contact_changes_in_binary();
 	test_contacts_in_binary();
 	test_a_line_is_sent_in_binary();

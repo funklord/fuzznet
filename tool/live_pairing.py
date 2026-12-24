@@ -6,13 +6,14 @@ A asks, B is asked, C asks and is turned away.
 
     a  B shows its card (`get card bob`); A adds B by it (`add contact bob
        FZC1:...`), which sends B a request in a sealed box; B lists one
-       request, from A's root, with A's card's name
+       request, from A's root, with A's card's name; A lists B as asked,
+       in text and binary (sec 1986)
     b2 read marks (sec 1269): off by default, B's reading tells A nothing;
        on, A's line lists `read`, a fresh read within seconds; one
        conversation's own choice, off, holds over the default
     b  B approves it (`grant request ROOT alice`); B's round pairs A's host
        and offers B's, which is A's answer; A writes a line to B and it is
-       delivered, and B files it under A's root
+       delivered, and B files it under A's root; A lists nobody as asked
     b3 unsend (sec 1284): with it on at both ends, A's line taken back is
        let go at A and at B, and the unsend is listed at neither
     c  C asks too; said again, it keeps the time it was first received (sec
@@ -205,8 +206,19 @@ def main(argv):
 			if len(got) != 2 or got[0][:2] != bytes([0x0B, 0x86]) or got[0][2:34].hex() != keys["a"] \
 			   or got[0][42] != 0 or got[1][:2] != bytes([0x13, 0]):
 				raise failed("a: B's requests in binary were %r" % got)
+			# AND A SAYS IT WAITS ON B, sec 1986: `list asked` names B's root
+			# and the request's expiry, ahead of now; the same in binary.
+			got = ask(socks["a"], "list asked").split()
+			if len(got) != 3 or got[:2] != ["ok", "1"] or got[2].split(",")[0] != keys["b"] \
+			   or not got[2].split(",")[1].isdigit() or int(got[2].split(",")[1]) <= time.time() - skew:
+				raise failed("a: A's list asked answered %r" % (got,))
+			expires = int(got[2].split(",")[1])
+			got = binary(socks["a"], bytes([0x0B, 0xAA]))
+			if len(got) != 2 or got[0][:2] != bytes([0x0B, 0xAB]) or got[0][2:34].hex() != keys["b"] \
+			   or int.from_bytes(got[0][34:42], "big") != expires or got[1][:2] != bytes([0x13, 0]):
+				raise failed("a: A's users asked in binary were %r" % got)
 			print("livecheck: a: A asked B by B's card, and B holds A's request, in text and"
-			      " binary alike")
+			      " binary alike; A lists B as asked, in both")
 
 			# b: B approves; the round pairs them; a line goes.
 			# A ROOT THAT ASKED NOTHING is an error, a word the reply
@@ -243,8 +255,12 @@ def main(argv):
 			reply = ask(socks["b"], "list message " + keys["a"])
 			if LINE not in reply or "hello%20bob" not in reply:
 				raise failed("b: B holds %r under A's root" % reply)
+			# ANSWERED, sec 1986: B's offer was A's answer, so A waits on nobody.
+			got = ask(socks["a"], "list asked").split()
+			if got != ["ok", "0"]:
+				raise failed("b: A's list asked once B answered is %r" % (got,))
 			print("livecheck: b: approved, the two paired by the round, and A's line "
-			      "delivered to B under A's root")
+			      "delivered to B under A's root; A no longer lists B as asked")
 
 			# b2: READ MARKS, sec 1269: off by default -- B reads A's line and A
 			# is told nothing; turned on, A's line reads `read`; and a

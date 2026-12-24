@@ -745,6 +745,14 @@ typedef struct fzn_rpc_load {
 } fzn_rpc_load_t;
 int fzn_rpc_loads(fzn_rpc_t *c, unsigned every_s, void (*each)(void *ctx, const fzn_rpc_load_t *l), void *ctx);
 int fzn_rpc_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t *out);
+/* THE USERS THIS ONE ASKED, sec 1986: each sent a request by a card
+ * (fzn_rpc_peer_request_send) and not yet answered, into `out` -- which
+ * starts zeroed, as a static is, is grown by the call and kept for the
+ * next, and is released by the matching _release. Expired
+ * ones are listed too. A node from before answers
+ * FZN_RPC_ERR_UNKNOWN_MSG_TYPE, count 0: it cannot say who waits. */
+int fzn_rpc_contact_asked_list(fzn_rpc_t *c, fzn_rpc_contact_asked_list_resp_t *out);
+void fzn_rpc_contact_asked_list_release(fzn_rpc_contact_asked_list_resp_t *out);
 int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                        fzn_rpc_card_show_resp_t *out);
 /* An empty acknowledgement: FZN_RPC_OK means the daemon took it. `via` NULL or

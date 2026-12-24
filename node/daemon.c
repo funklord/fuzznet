@@ -14155,6 +14155,9 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
  *                                naming this host SELF to the one asked
  *   list request                 `ok COUNT ROOT,NAME,RECEIVED,ADDRESS ...`,
  *                                oldest first
+ *   list asked [FROM]            `ok COUNT ROOT,EXPIRES_AT ...`: the users
+ *                                this one asked and who have not answered,
+ *                                expired ones too (sec 1986)
  *   grant request ROOT NAME      approve: ROOT added as NAME, its host kept
  *   remove request ROOT          reject
  *
@@ -14202,6 +14205,69 @@ static size_t request_address(const fzn_contact_card_t *c, char *out, size_t cap
 		return 0;
 	k = snprintf(out, cap, "%s%.*s%s:%u", six ? "[" : "", (int)addr_len, addr, six ? "]" : "", port);
 	return k < 0 || (size_t)k >= cap ? 0 : (size_t)k;
+}
+
+/* THE ASKED STILL WAITING, sec 1986: each request this user sent by a card
+ * and no offer has answered, walked to FN with the card's root and the
+ * request's expiry in seconds -- expired ones too, the client saying them.
+ * How many into *N; 0, or -1 when they would not walk. */
+struct asked_walk {
+	void (*fn)(void *ctx, size_t i, const uint8_t root[FZN_PUBKEY_LEN], uint64_t expires_at);
+	void *ctx;
+	size_t n;
+};
+
+static int asked_waiting_one(void *ctx, const fzn_contact_asked_t *asked)
+{
+	struct asked_walk *w = ctx;
+
+	if (asked->answered)
+		return 1;
+	if (w->fn)
+		w->fn(w->ctx, w->n, asked->card.host.owner, asked->request.expires_at);
+	w->n++;
+	return 1;
+}
+
+static int asked_waiting(void (*fn)(void *ctx, size_t i, const uint8_t root[FZN_PUBKEY_LEN],
+                                    uint64_t expires_at),
+                         void *ctx, size_t *n)
+{
+	struct asked_walk w = { fn, ctx, 0 };
+
+	*n = 0;
+	if (fzn_contact_asked_each(node_apply.store, asked_waiting_one, &w) != FZN_CONTACT_REQUEST_OK) {
+		say(FZN_ENTRY_WARNING, "contact/request", "the requests this user sent would not walk");
+		return -1;
+	}
+	*n = w.n;
+	return 0;
+}
+
+/* `list asked [FROM]`'s rows, from the FROMth, into the reply while a
+ * whole row fits; COUNT, written before, says how many there are. */
+struct asked_text {
+	char *reply;
+	size_t cap, at, from;
+	int full;
+};
+
+static void asked_text_row(void *ctx, size_t i, const uint8_t root[FZN_PUBKEY_LEN], uint64_t expires_at)
+{
+	struct asked_text *t = ctx;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	int k;
+
+	if (i < t->from || t->full)
+		return;
+	hex_of(root, FZN_PUBKEY_LEN, hex);
+	k = snprintf(t->reply + t->at, t->cap - t->at, " %s,%llu", hex, (unsigned long long)expires_at);
+	if (k < 0 || t->at + (size_t)k >= t->cap) {
+		t->reply[t->at] = '\0';
+		t->full = 1;
+		return;
+	}
+	t->at += (size_t)k;
 }
 
 /* REFUSED, and remembered: the asker's node sends the request again each
@@ -14266,7 +14332,8 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 	if (!card
 	    && !(subject_len == 7u && memcmp(subject, "request", 7u) == 0
 	         && (request->parsed == FZN_VERB_LIST || request->parsed == FZN_VERB_GRANT
-	             || request->parsed == FZN_VERB_REMOVE)))
+	             || request->parsed == FZN_VERB_REMOVE))
+	    && !(subject_len == 5u && memcmp(subject, "asked", 5u) == 0 && request->parsed == FZN_VERB_LIST))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied contact requests need this node's own "
@@ -14278,6 +14345,26 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 			return (size_t)snprintf(reply, cap,
 			                        "malformed add contact NAME CARD|PATH [as SELF]\n");
 		return request_contact(a1, n1, a2, n2, n3 ? a4 : NULL, n3 ? n4 : 0u, reply, cap);
+	}
+	if (request->parsed == FZN_VERB_LIST && subject_len == 5u) {
+		struct asked_text t = { reply, cap, 0, 0, 0 };
+
+		/* `list asked [FROM]`: a page from the FROMth, sec 1986, counted
+		 * first and then walked again for the rows that fit. */
+		for (k = 0; k < n1; k++) {
+			if (a1[k] < '0' || a1[k] > '9' || t.from > (1u << 30))
+				return (size_t)snprintf(reply, cap, "malformed list asked [FROM]\n");
+			t.from = (t.from * 10u) + (size_t)(a1[k] - '0');
+		}
+		if (cap < 3u || asked_waiting(NULL, NULL, &n) != 0)
+			return (size_t)snprintf(reply, cap, "error the requests sent would not list\n");
+		t.cap = cap - 2u;
+		t.at = (size_t)snprintf(reply, t.cap, "ok %zu", n);
+		if (t.at >= t.cap || asked_waiting(asked_text_row, &t, &n) != 0)
+			return (size_t)snprintf(reply, cap, "error the requests sent would not list\n");
+		reply[t.at++] = '\n';
+		reply[t.at] = '\0';
+		return t.at;
 	}
 	if (request->parsed == FZN_VERB_LIST) {
 		size_t at_out, from = 0;
@@ -31127,6 +31214,28 @@ static int local_messages(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	return 0;
 }
 
+/* AN ASKED ROW IN BINARY, sec 1986: put while the client takes them; the
+ * first that will not go stops the rest. */
+struct asked_binary {
+	int fd, cut;
+};
+
+static void asked_binary_row(void *ctx, size_t i, const uint8_t root[FZN_PUBKEY_LEN], uint64_t expires_at)
+{
+	struct asked_binary *b = ctx;
+	uint8_t row[40], out[48];
+	uint32_t row_len = 0, k = 0;
+
+	(void)i;
+	if (b->cut)
+		return;
+	if (fzn_contacts_local_asked_row_build(row, sizeof(row), root, expires_at, &row_len) != SITU_OK
+	    || fzn_contacts_local_message_build_asked_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k)
+	               != SITU_OK
+	    || !local_put(&b->fd, out, k))
+		b->cut = 1;
+}
+
 /* THE CONTACT REQUESTS IN BINARY, sec 1169: listed as a row each then a
  * STATUS ok, let in or turned away by the same functions as the verbs. */
 static int local_requests(int fd, const uint8_t *msg, size_t len)
@@ -31168,6 +31277,17 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 				return 0;
 		}
 		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	case FZN_CONTACTS_LOCAL_OP_ASKED: {
+		/* THE USERS THIS ONE ASKED, sec 1986: `list asked`'s rows, all of
+		 * them, a row each and then the STATUS. */
+		struct asked_binary sent = { fd, 0 };
+
+		if (asked_waiting(asked_binary_row, &sent, &n) != 0)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the requests sent would not list"), 0;
+		if (sent.cut)
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
 	case FZN_CONTACTS_LOCAL_OP_REFUSE:
 		if (fzn_contacts_local_message_body_refuse_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
@@ -31205,7 +31325,7 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	 * contacts. */
 	if (len >= 2u
 	    && (msg[1] == FZN_CONTACTS_LOCAL_OP_REQUESTS || msg[1] == FZN_CONTACTS_LOCAL_OP_GRANT
-	        || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE))
+	        || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE || msg[1] == FZN_CONTACTS_LOCAL_OP_ASKED))
 		return local_requests(fd, msg, len);
 	(void)fzn_node_contacts_binary(running_admin, msg, len, local_put, &fd);
 	return 0;

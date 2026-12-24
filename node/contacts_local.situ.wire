@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156
+  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156 asked=170 asked_row=171
 
 enum standing : u8 unknown=error
   active=0 suspended=1 retired=2 absent=3
@@ -28,6 +28,10 @@ struct add size=33..65
   @0x0000   32        u8         key  big
   @0x0020   1         u8         name_len  max=32
   @0x0021   0..32     u8         name  sized-by=name_len
+
+struct asked_row size=40
+  @0x0000   32        u8         key  big
+  @0x0020   8         u64        expires_at  big
 
 struct checked_ask size=4
   @0x0000   4         u32        from  big
@@ -65,6 +69,8 @@ struct message size=2..519
   body case 154: checked checked_ask
   body case 155: checked_page checked_page
   body case 156: checked_row checked_row
+  body case 170: asked nothing
+  body case 171: asked_row asked_row
   body case default: error
 
 struct nothing size=0

@@ -28,3 +28,6 @@ message person_merge 0B 99 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message checked      0B 9A 00 00 00 00
 message checked_page 0B 9B 00 00 00 00 00 00 00 02 01
 message checked_row  0B 9C AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 69 33 C3 40
+# The users asked and not yet answered, sec 1986: op 170 (0xAA) on.
+message asked       0B AA
+message asked_row   0B AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 67 6A 2B 00

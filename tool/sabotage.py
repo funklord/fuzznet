@@ -26497,6 +26497,20 @@ SABOTAGES = [
 		"a request's address, signed by the asker, is lost when read in binary -- sec 1169",
 	),
 	(
+		"rpc-asked-binary-expiry-dropped",
+		"local/rpc.c",
+		"\tr->expires_at = fzn_contacts_local_asked_row_expires_at_get(b);\n",
+		"\tr->expires_at = 0;\n",
+		"a user asked is read in binary with no expiry, so every request reads lapsed -- sec 1986",
+	),
+	(
+		"daemon-asked-answered-listed",
+		"node/daemon.c",
+		"\tif (asked->answered)\n\t\treturn 1;\n\tif (w->fn)\n",
+		"\tif (w->fn)\n",
+		"live_pairing b only: a user who answered is still listed as asked, waited on for ever -- sec 1986",
+	),
+	(
 		"groups-binary-unended",
 		"node/groups_binary.c",
 		"\treturn w.ok && status(put, put_ctx, FZN_STATUS_OK, NULL);\n}\n",

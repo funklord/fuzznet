@@ -115,6 +115,10 @@ void fzn_rpc_peer_list_release(fzn_rpc_peer_list_resp_t *v) {
 	free(v->entries);
 	memset(v, 0, sizeof *v);
 }
+void fzn_rpc_contact_asked_list_release(fzn_rpc_contact_asked_list_resp_t *out) {
+	free(out->entries);
+	memset(out, 0, sizeof *out);
+}
 void fzn_rpc_group_list_release(fzn_rpc_group_list_resp_t *v) {
 	free(v->entries);
 	memset(v, 0, sizeof *v);
@@ -6107,6 +6111,127 @@ int fzn_rpc_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t *ou
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+/* THE USERS THIS ONE ASKED, sec 1986. A node from before knows neither
+ * the op nor `list asked`, and cannot say who waits. */
+static int asked_too_old(fzn_rpc_t *c, fzn_rpc_contact_asked_list_resp_t *out) {
+	out->count = 0;
+	return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to say whom this user asked");
+}
+
+/* `list asked FROM`: `ok COUNT ROOT,EXPIRES_AT ...`, a page from the FROMth,
+ * asked again from where it stopped until COUNT is read. */
+static int node_contact_asked_list(fzn_rpc_t *c, fzn_rpc_contact_asked_list_resp_t *out) {
+	size_t from = 0, count = 0;
+	out->count = 0;
+	for (unsigned page = 0; page < 4096; page++) {
+		char arg[32];
+		const int arg_len = snprintf(arg, sizeof arg, "asked %zu", from);
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, rows = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc == FZN_RPC_ERR_MALFORMED || rc == FZN_RPC_ERR_UNKNOWN_MSG_TYPE) return asked_too_old(c, out);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &count)) return unreadable(c);
+		while (at < rest_len) {
+			size_t end = at;
+			while (end < rest_len && rest[end] != ' ') end++;
+			const char *e = rest + at;
+			const size_t e_len = end - at;
+			at = end < rest_len ? end + 1 : end;
+			const char *comma = memchr(e, ',', e_len);
+			uint64_t when = 0;
+			size_t digits = 0;
+			if (!comma) return unreadable(c);
+			for (const char *d = comma + 1; d < e + e_len; d++, digits++) {
+				if (*d < '0' || *d > '9' || digits == 19) return unreadable(c);
+				when = when * 10u + (uint64_t)(*d - '0');
+			}
+			const int room = room_for(c, &out->entries, &out->room, out->count + 1, sizeof *out->entries);
+			if (room != FZN_RPC_OK) return room;
+			fzn_rpc_contact_asked_entry_t *r = &out->entries[out->count];
+			if (!digits || !node_key(e, (size_t)(comma - e), r->root_pubkey)) return unreadable(c);
+			r->expires_at = when;
+			out->count++;
+			rows++;
+		}
+		from += rows;
+		/* A PAGE THAT MOVED NOTHING ends it: COUNT may have fallen between pages. */
+		if (!rows || from >= count) return FZN_RPC_OK;
+	}
+	return unreadable(c);
+}
+
+/* A ROW IN BINARY, sec 1986, then a STATUS. */
+struct asked_answer {
+	fzn_rpc_t *c;
+	fzn_rpc_contact_asked_list_resp_t *out;
+	int bad, no_room, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void asked_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct asked_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad || a->no_room) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK
+	    || fzn_contacts_local_message_op_get(v) != FZN_CONTACTS_LOCAL_OP_ASKED_ROW
+	    || fzn_contacts_local_message_body_asked_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (room_for(a->c, &a->out->entries, &a->out->room, a->out->count + 1, sizeof *a->out->entries) != FZN_RPC_OK) {
+		a->no_room = 1;
+		return;
+	}
+	fzn_rpc_contact_asked_entry_t *r = &a->out->entries[a->out->count++];
+	memcpy(r->root_pubkey, fzn_contacts_local_asked_row_key_ptr(b), 32);
+	r->expires_at = fzn_contacts_local_asked_row_expires_at_get(b);
+}
+
+int fzn_rpc_contact_asked_list(fzn_rpc_t *c, fzn_rpc_contact_asked_list_resp_t *out) {
+	static const uint8_t ask[] = { FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_ASKED };
+	struct asked_answer a;
+	int text = 0;
+	memset(&a, 0, sizeof a);
+	a.c = c;
+	a.out = out;
+	out->count = 0;
+	const int rc = fzn_rpc_binary(c, ask, sizeof ask, asked_each, &a, &text);
+	/* A NODE THAT DOES NOT KNOW THE OP calls it malformed first, and is
+	 * asked the verb, which one from before refuses too. */
+	if (text) return node_contact_asked_list(c, out);
+	if (rc != FZN_RPC_OK) return rc;
+	if (a.no_room) return c->error_code ? c->error_code : FZN_RPC_ERR_STORAGE_IO;
+	/* A LISTING ENDS WITH ITS STATUS: one that stopped before it is not whole. */
+	if (a.bad || !a.status_seen) {
+		out->count = 0;
+		return unreadable(c);
+	}
+	if (a.code != FZN_STATUS_OK) {
+		out->count = 0;
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		               : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                   : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	}
 	return FZN_RPC_OK;
 }
 

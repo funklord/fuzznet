@@ -849,6 +849,24 @@ typedef struct fzn_rpc_peer_request_list_resp {
 	size_t count;
 } fzn_rpc_peer_request_list_resp_t;
 
+/* ONE USER THIS ONE ASKED, sec 1986, who has not answered: the root key of
+ * the card the request went by -- the contact's key, as `list contact` and
+ * fzn_rpc_peer_request_send give it -- and when the request lapses, seconds
+ * since 1970 as it was signed. A past one is listed too: the caller says
+ * it. */
+typedef struct fzn_rpc_contact_asked_entry {
+	uint8_t root_pubkey[32];
+	uint64_t expires_at;
+} fzn_rpc_contact_asked_entry_t;
+
+typedef struct fzn_rpc_contact_asked_list_resp {
+	/* Sized as fzn_rpc_peer_list_resp_t's are: grown by the call, kept for the
+	 * next into the same struct, released by fzn_rpc_contact_asked_list_release. */
+	fzn_rpc_contact_asked_entry_t *entries;
+	size_t count;
+	size_t room;
+} fzn_rpc_contact_asked_list_resp_t;
+
 typedef struct fzn_rpc_peer_request_approve_resp {
 	uint8_t host_pubkey[32]; /* echoed, matches fzn_rpc_peer_add_resp_t/fzn_rpc_sibling_add_resp_t */
 } fzn_rpc_peer_request_approve_resp_t;
