@@ -14,6 +14,8 @@
 #include <QApplication>
 #include <QListWidget>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QAbstractItemView>
 #include <QPushButton>
 
 #include <stdio.h>
@@ -49,6 +51,8 @@ static int silent;
 static int watered;
 /* THE EARLIER-LINES SETTING UNREADABLE (sec 1540). */
 static int earlier_away;
+/* CONTACTS BEFORE AND AFTER THE FOUR, each " NAME,KEY" or empty (sec 1989). */
+static char first[128], last[128];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -70,8 +74,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list group 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," FAMILY ",1\n");
 	if (!strcmp(line, "list contact 0"))
-		return (size_t)snprintf(reply, cap, "ok 4 0 bob," BOB " carol," CAROL " dan," DAN " eve," EVE
-		                                    ",suspended\n");
+		return (size_t)snprintf(reply, cap, "ok %d 0%s bob," BOB " carol," CAROL " dan," DAN " eve," EVE
+		                                    ",suspended%s\n",
+		                        4 + (first[0] ? 1 : 0) + (last[0] ? 1 : 0), first, last);
 	if (earlier_away && !strcmp(line, "get group family backfill"))
 		return (size_t)snprintf(reply, cap, "error the store refused\n");
 	if (!strcmp(line, "get group family backfill"))
@@ -149,6 +154,36 @@ int main(int argc, char **argv)
 	      "an admin was not told it may change the group");
 	CHECK(v.addable() == QStringList({ "dan" }),
 	      "the contacts offered were not the active ones outside the group");
+	/* THE CONTACT TO ADD, ITS LIST OPEN, sec 1989: a host's poll finding a
+	 * contact more leaves the list open and pointing where it pointed,
+	 * and fills it once closed. */
+	{
+		QComboBox *combo = nullptr;
+
+		for (QComboBox *c : v.findChildren<QComboBox *>())
+			if (c->accessibleName() == "Contact to add")
+				combo = c;
+		snprintf(last, sizeof last, " fay,%064d", 6);
+		v.show();
+		CHECK(v.refresh() && v.addable() == QStringList({ "dan", "fay" }) && combo, "fixture: dan and fay to add");
+		if (combo) {
+			combo->showPopup();
+			app.processEvents();
+			combo->view()->setCurrentIndex(combo->model()->index(1, 0));
+		}
+		snprintf(first, sizeof first, " ann,%064d", 7);
+		const bool open = combo && combo->view()->isVisible();
+		CHECK(open && v.refresh() && combo->view()->isVisible()
+		              && combo->view()->currentIndex().data().toString() == "fay",
+		      "a refresh closed the contacts' open list, or moved what it pointed at");
+		if (combo)
+			combo->hidePopup();
+		CHECK(v.refresh() && v.addable() == QStringList({ "ann", "dan", "fay" }),
+		      "once closed, the contacts to add were not read again");
+		first[0] = last[0] = '\0';
+		(void)v.refresh();
+		v.hide();
+	}
 	CHECK(v.earlier(), "the earlier-lines setting was not read");
 	CHECK(v.add_member("dan") && v.members().contains("dan") && v.status() == "Added dan.",
 	      "a contact was not added");

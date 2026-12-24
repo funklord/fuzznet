@@ -17,6 +17,8 @@
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
+#include <QScrollBar>
 #include <QTemporaryFile>
 
 #include <stdio.h>
@@ -47,6 +49,23 @@ static int refuse_send;
 /* THE NODE'S QUEUE (sec 1709): on, an add held running, and whether its
  * put was cancelled. */
 static int queued, polls, held_running, cancelled_put;
+
+/* MANY CONTACTS, for a list that scrolls (sec 1989): the listing as the
+ * node says it, or empty for the three above. */
+static char many[8192];
+
+/* `n` contacts p00..p(n-1), and `first` before them when not NULL, but
+ * not `left_out`. */
+static void many_contacts(int n, const char *first, int left_out)
+{
+	int at = snprintf(many, sizeof many, "ok %d 0", n + (first ? 1 : 0) - (left_out >= 0 ? 1 : 0));
+
+	if (first)
+		at += snprintf(many + at, sizeof many - (size_t)at, " %s,%064d", first, 99);
+	for (int i = 0; i < n; i++)
+		if (i != left_out)
+			at += snprintf(many + at, sizeof many - (size_t)at, " p%02d,%064d", i, i + 1);
+}
 
 /* LONG WORK'S END, waited for (sec 1710): the event loop spun until the
  * view is idle, 30 s at most; what began it passed through. */
@@ -82,6 +101,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	(void)ctx;
+	if (!strcmp(line, "list contact 0") && many[0])
+		return (size_t)snprintf(reply, cap, "%s\n", many);
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " dan," DAN " zed," ZED ",retired\n");
 	if (!strcmp(line, "list group 0"))
@@ -262,6 +283,64 @@ int main(int argc, char **argv)
 		v.decline();
 		CHECK(declined && v.shared().isEmpty() && !settled(v, v.send()) && v.status() == "Not sent.",
 		      "a share declined was kept, or the host not told");
+	}
+
+	/* THE NAME UNDER THE FINGER STAYS ITS OWN, sec 1989: a host's poll
+	 * that finds nothing new leaves the list as it was, scrolled where the
+	 * person scrolled it; one that finds a change keeps the choice and the
+	 * scroll; and one while a finger is down on the list waits for it to
+	 * be let go -- fuzzypickles' "Send to", filled anew under a finger,
+	 * let go on another's name. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+
+		many_contacts(40, nullptr, -1);
+		v.set_filter("");
+		v.resize(300, 300);
+		v.show();
+		app.processEvents();
+		CHECK(v.refresh() && v.listed().size() == 41, "fixture: forty contacts and a group");
+		v.choose(30);
+		app.processEvents();
+		list->scrollToItem(list->item(30));
+		app.processEvents();
+		const int scrolled = list->verticalScrollBar()->value();
+		const QPoint at = list->visualItemRect(list->item(30)).center();
+		QListWidgetItem *was = list->item(30);
+		CHECK(scrolled > 0 && list->itemAt(at) && list->itemAt(at)->text() == "p30", "fixture: p30 scrolled to");
+		CHECK(v.refresh() && list->item(30) == was && list->verticalScrollBar()->value() == scrolled
+		              && list->itemAt(at) && list->itemAt(at)->text() == "p30" && v.chosen() == "p30",
+		      "a refresh that found nothing new filled the list again, moving it under the person");
+		many_contacts(40, "aaron", -1);
+		app.processEvents();
+		CHECK(v.refresh() && v.listed().size() == 42 && v.chosen() == "p30" && list->currentRow() == 31
+		              && list->verticalScrollBar()->value() == scrolled,
+		      "a refresh that found a new contact lost the one chosen, or the scroll");
+		/* A FINGER DOWN on p30, and p05 gone meanwhile: nothing moves
+		 * until it is let go. */
+		const QPoint on = list->visualItemRect(list->item(31)).center();
+		{
+			QMouseEvent press(QEvent::MouseButtonPress, on, list->viewport()->mapToGlobal(on), Qt::LeftButton,
+			                  Qt::LeftButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(list->viewport(), &press);
+		}
+		many_contacts(40, "aaron", 5);
+		(void)v.refresh();
+		CHECK(list->itemAt(on) && list->itemAt(on)->text() == "p30" && v.listed().contains("p05"),
+		      "a refresh under a finger held on the list moved another name under it");
+		{
+			QMouseEvent release(QEvent::MouseButtonRelease, on, list->viewport()->mapToGlobal(on), Qt::LeftButton,
+			                    Qt::NoButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(list->viewport(), &release);
+		}
+		app.processEvents();
+		app.processEvents();
+		CHECK(!v.listed().contains("p05") && v.chosen() == "p30",
+		      "once the finger was let go, the list held for it was not filled, or lost the choice");
+		many[0] = '\0';
+		(void)v.refresh();
+		v.choose(0);
+		v.hide();
 	}
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */

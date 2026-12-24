@@ -12,6 +12,7 @@
 #include "../combo.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QLineEdit>
@@ -55,6 +56,8 @@ static int checks, failures;
 
 static int silent, answered, stopped_short;
 static char last[400];
+/* CONTACTS BEFORE AND AFTER BOB, each " NAME,KEY" or empty (sec 1989). */
+static char first[128], after[128];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -65,7 +68,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	 * client finds the contact before asking). */
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 1 0 bob,b0b0000000000000000000000000000000000000000000000000000000000001\n");
+		                        "ok %d 0%s bob,b0b0000000000000000000000000000000000000000000000000000000000001%s\n",
+		                        1 + (first[0] ? 1 : 0) + (after[0] ? 1 : 0), first, after);
 	if (!strncmp(line, "fetch search", 12)) {
 		snprintf(last, sizeof last, "%s", line);
 		answered = 0;
@@ -195,6 +199,36 @@ int main(int argc, char **argv)
 		}
 		fzn_combo_box::set_popup({});
 		CHECK(combos > 0 && hooked == combos, "opening a combo did not go to the host's hook");
+	}
+	/* WHOM WITH, ITS LIST OPEN, sec 1989: a host's poll finding a contact
+	 * more leaves the list open and pointing where it pointed, and fills
+	 * it once closed. */
+	{
+		QComboBox *who = nullptr;
+
+		for (QComboBox *c : view.findChildren<QComboBox *>())
+			if (c->accessibleName().startsWith("Search what you share"))
+				who = c;
+		snprintf(after, sizeof after, " cy,%064d", 3);
+		view.show();
+		CHECK(view.refresh() && who && who->count() == 3, "fixture: mine, bob and cy");
+		if (who) {
+			who->showPopup();
+			app.processEvents();
+			who->view()->setCurrentIndex(who->model()->index(2, 0));
+		}
+		snprintf(first, sizeof first, " al,%064d", 4);
+		const bool open = who && who->view()->isVisible();
+		CHECK(open && view.refresh() && who->view()->isVisible()
+		              && who->view()->currentIndex().data(Qt::UserRole).toString() == "cy",
+		      "a refresh closed the open list of whom with, or moved what it pointed at");
+		if (who)
+			who->hidePopup();
+		CHECK(view.refresh() && who && who->count() == 4 && who->itemData(1).toString() == "al",
+		      "once closed, whom with was not read again");
+		first[0] = after[0] = '\0';
+		(void)view.refresh();
+		view.hide();
 	}
 	silent = 1;
 	CHECK(!view.search(QStringLiteral("heron")) && view.status() == QStringLiteral("The node did not answer."),

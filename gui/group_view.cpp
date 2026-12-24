@@ -217,13 +217,25 @@ bool fzn_group_view::refresh()
 		if (!name.isEmpty())
 			in.insert(name);
 	}
-	m_contacts->clear();
-	for (i = 0; i < peers.count; i++) {
-		QString name = QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len);
-		/* ONLY AN ACTIVE CONTACT JOINS: a suspended or retired one is
-		 * listed with its state (sec 1118), and the node would refuse it. */
-		if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE && !in.contains(name))
-			m_contacts->addItem(name);
+	/* THE CONTACTS TO ADD, PUT BACK ONLY WHEN THEY DIFFER and never while
+	 * their list is open (sec 1989, as sec 1735's choosers): a host's poll
+	 * that cleared and filled them closed the list a person had open, or
+	 * moved the name they pointed at. The one chosen is kept by name. */
+	{
+		QVector<QPair<QString, QVariant>> items;
+		int at = -1;
+
+		for (i = 0; i < peers.count; i++) {
+			QString name = QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len);
+			/* ONLY AN ACTIVE CONTACT JOINS: a suspended or retired one is
+			 * listed with its state (sec 1118), and the node would refuse it. */
+			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE && !in.contains(name)) {
+				if (name == contact_chosen)
+					at = items.size();
+				items.append({ name, QVariant() });
+			}
+		}
+		(void)fzn_combo_fill(m_contacts, items, at < 0 && !items.isEmpty() ? 0 : at);
 	}
 	/* HOW MANY, sec 1548: in the heading and to a screen reader, as
 	 * fuzzypickles' roster says "Members (n)". */
@@ -245,8 +257,6 @@ bool fzn_group_view::refresh()
 	free(show.members);
 	free(peers.entries);
 	member_place.restore();
-	if (m_contacts->findText(contact_chosen) >= 0)
-		m_contacts->setCurrentIndex(m_contacts->findText(contact_chosen));
 	enable();
 	answer.restore();
 	/* SAID OVER A KEPT ANSWER: it is this refresh's own news. */

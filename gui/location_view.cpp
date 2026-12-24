@@ -62,6 +62,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_own->setWordWrap(true);
 	m_table = new QTableWidget(0, 5, this);
 	fzn_tab_leaves(m_table);
+	m_hold = new fzn_press_hold(m_table, [this]() { (void)refresh(); });
 	/* AND A SIXTH, FOR A PHONE, sec 1233: who, with how far and how long ago
 	 * under it -- shown alone at a phone's width, where five columns cut
 	 * every one of them. */
@@ -356,6 +357,13 @@ bool fzn_location_view::refresh()
 	 * what the view said itself is said again. */
 	fzn_keep_answer answer(m_status);
 
+	/* NOTHING MOVES UNDER A FINGER, sec 1989: a newer fix reorders the
+	 * table, so a refill between a press and its release let go on
+	 * another person. It waits for the release, and is done then. */
+	if (m_hold && m_hold->hold()) {
+		answer.restore();
+		return true;
+	}
 	if (fzn_rpc_location_status(&m_rpc->c, &st) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);

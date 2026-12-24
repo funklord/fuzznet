@@ -108,6 +108,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_contacts = table(this, { tr("Contact"), tr("Key"), tr("State") });
+	m_hold = new fzn_press_hold(m_contacts, [this]() { (void)refresh(); });
 	m_requests = table(this, { tr("Asks to be called"), tr("Their host's key"), tr("From") });
 	m_name = new QLineEdit(this);
 	m_name->setPlaceholderText(tr("Name"));
@@ -794,6 +795,15 @@ bool fzn_contacts_view::refresh()
 	auto *pending = new fzn_rpc_peer_request_list_resp_t;
 	fzn_keep_answer answer(m_status);
 
+	/* NOTHING MOVES UNDER A FINGER, sec 1989: the rows are filled in
+	 * place, so a contact added above the one pressed put another under
+	 * the finger before it was let go. The refill waits for the release,
+	 * and is done then. */
+	if (m_hold && m_hold->hold()) {
+		delete pending;
+		answer.restore();
+		return true;
+	}
 	memset(&list, 0, sizeof list);
 	if (fzn_rpc_peer_list(&m_rpc->c, &list) != FZN_RPC_OK
 	    || fzn_rpc_peer_request_list(&m_rpc->c, pending) != FZN_RPC_OK) {

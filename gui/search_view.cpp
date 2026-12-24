@@ -182,16 +182,25 @@ bool fzn_search_view::refresh()
 		free(peers.entries);
 		return m_rpc->c.answered;
 	}
-	m_who->blockSignals(true);
-	m_who->clear();
-	m_who->addItem(tr("Mine"), QString());
-	for (i = 0; i < peers.count; i++)
-		if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE) {
-			const QString name = QString::fromUtf8(peers.entries[i].name);
-			m_who->addItem(tr("With %1").arg(name), name);
-		}
-	m_who->setCurrentIndex(qMax(0, m_who->findData(chosen)));
-	m_who->blockSignals(false);
+	/* PUT BACK ONLY WHEN IT DIFFERS and never while its list is open (sec
+	 * 1989, as sec 1735's choosers): a host's poll that cleared and filled
+	 * it closed the list a person had open, or moved the contact they
+	 * pointed at. The one chosen is kept by name, Mine where it has gone. */
+	{
+		QVector<QPair<QString, QVariant>> items;
+		int at = 0;
+
+		items.append({ tr("Mine"), QString() });
+		for (i = 0; i < peers.count; i++)
+			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE) {
+				const QString name = QString::fromUtf8(peers.entries[i].name);
+				if (!chosen.isEmpty() && name == chosen)
+					at = items.size();
+				items.append({ tr("With %1").arg(name), name });
+			}
+		const QSignalBlocker quiet(m_who);
+		(void)fzn_combo_fill(m_who, items, at);
+	}
 	free(peers.entries);
 	return true;
 }

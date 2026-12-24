@@ -19,6 +19,7 @@
 #include <QCheckBox>
 #include <QHash>
 #include <QHeaderView>
+#include <QMouseEvent>
 #include <QTableWidget>
 
 #include <stdio.h>
@@ -42,6 +43,7 @@ static int checks, failures;
 static int silent, no_self, never_fixed;
 /* THE PHONE'S POSITION REFUSED: no fix handed over, the link down. */
 static int platform_off;
+static int dan_shares;
 static char last[160];
 /* THE RETENTION RULES, sec 1610: this host's, in the node's spelling, the
  * estate's one, and whether an add is refused. */
@@ -124,6 +126,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list location 0") && no_self)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 1 0 c0c0000000000000,4,0,59.3400000,18.0600000,1700003540,-,-,10,10,-,0,bob\n");
+	/* DAN'S FIRST FIX, which puts him between bob and eve (sec 1989). */
+	if (!strcmp(line, "list location 0") && dan_shares)
+		return (size_t)snprintf(reply, cap,
+		                        "ok 4 0 aaaa000000000000,9,0,59.3300000,18.0600000,1700003590,-,-,5,5,-,0,- "
+		                        "c0c0000000000000,4,0,59.3400000,18.0600000,1700003540,-,-,10,10,-,0,bob "
+		                        "d0d0000000000000,3,0,59.3500000,18.0600000,1700003580,-,-,10,10,-,0,dan "
+		                        "e0e0000000000000,2,0,59.3000000,18.1000000,1699996400,-,-,1000,1000,-,1,eve\n");
 	if (!strcmp(line, "list location 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 aaaa000000000000,9,0,59.3300000,18.0600000,1700003590,-,-,5,5,-,0,- "
@@ -264,6 +273,42 @@ int main(int argc, char **argv)
 		v.select(1);
 		CHECK(v.refresh() && t->item(t->currentRow(), 0)->text() == "eve" && v.status().contains("do not share"),
 		      "a refresh after choosing eve did not keep her, with her grant said");
+		/* A FINGER DOWN ON EVE, and dan's first fix moving her down meanwhile:
+		 * the table waits for it to be let go, so the row let go of is
+		 * the one pressed (sec 1989). */
+		v.show();
+		app.processEvents();
+		int shown = 0;
+		while (shown < t->columnCount() - 1 && t->isColumnHidden(shown))
+			shown++;
+		const QPoint on = t->visualItemRect(t->item(1, shown)).center();
+		/* WHO IS UNDER THE FINGER: the row's name, whichever column shows. */
+		const auto under = [t, &on]() {
+			QTableWidgetItem *at = t->itemAt(on);
+			return at && t->item(at->row(), 0) ? t->item(at->row(), 0)->text() : QString();
+		};
+		const QString pressed = under();
+		{
+			QMouseEvent press(QEvent::MouseButtonPress, on, t->viewport()->mapToGlobal(on), Qt::LeftButton,
+			                  Qt::LeftButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(t->viewport(), &press);
+		}
+		dan_shares = 1;
+		(void)v.refresh();
+		CHECK(pressed == "eve" && under() == "eve",
+		      "a refresh under a finger held on the table moved another person under it");
+		{
+			QMouseEvent release(QEvent::MouseButtonRelease, on, t->viewport()->mapToGlobal(on), Qt::LeftButton,
+			                    Qt::NoButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(t->viewport(), &release);
+		}
+		app.processEvents();
+		app.processEvents();
+		CHECK(t->item(1, 0) && t->item(1, 0)->text() == "dan" && t->item(t->currentRow(), 0)->text() == "eve",
+		      "once the finger was let go, the table held for it was not filled, or lost eve");
+		dan_shares = 0;
+		(void)v.refresh();
+		v.hide();
 		v.select(0);
 	}
 	v.set_now(NOW);

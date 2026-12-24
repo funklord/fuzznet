@@ -95,6 +95,8 @@ private:
 	QLineEdit *m_text;
 	QLineEdit *m_filter;
 	QListWidget *m_list;
+	/* A refill waits while a finger is down on the list (sec 1989). */
+	class fzn_press_hold *m_hold = nullptr;
 	QPushButton *m_send;
 	QPushButton *m_decline;
 	fzn_notice_line *m_notice;

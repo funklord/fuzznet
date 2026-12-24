@@ -97436,7 +97436,7 @@ Sabotage: four new entries (`messages-alls-name-the-line`, `messages-placed-howe
 `messages-page-shows-a-line-once`, `messages-page-reads-rows`, `messages-shift-keeps-clean`); one
 retired with the code it guarded (`messages-alls-follow-insert`).
 
-## 1989. What is owed is read from the lines owed alone, 2026-12-24 {#owed-apart}
+## 1989. What is owed is read from the lines owed alone; choosers keep their person, 2026-12-24 {#owed-apart}
 
 Status:  settled 2026-12-24
 Decides: owed-apart
@@ -97485,3 +97485,28 @@ asked everyone's). Sabotage: eight entries, each applied by hand and caught -- t
 a settled line, a line not put in, a settled line owed again not put back, a slot let go
 cutting its chunk, a store from before not walked, a group's line kept, the client asking
 everyone's, and read said not delivered.
+
+### 1989, the choosers of people
+
+fuzzypickles' "Send to" was filled anew with its list open, and the name under the finger became
+another's. fuzznet's own choosers of people had the same shape, each cleared and filled at every
+host poll. The share view puts its rows back only when they differ, keeping the choice and the
+scroll by name. `fzn_press_hold` (`gui/keep_place.h`) holds a refill while a press is down on a
+list and does it on the release (a hidden viewport ends the press, so a lost release holds
+nothing for ever): the share list, the positions table and the contacts table use it, the two
+tables being filled in place, so a row added above put another person under the finger. The
+contact to add to a group, whom a search is with, and the contact to let in use `fzn_combo_fill`
+(sec 1735), so an open list is not refilled; the last lets in whom it is chosen and listed
+contacts in hash order, now by name, then key. Not at risk: retention (rules, not people), the
+new group's contacts (filled once), menus built when opened; the group roster drops the press on
+a refresh, so a tap is lost rather than landing on another. The conversations tree already held
+its refill under a press (fuzzypickles' Android walk, item 3) with a helper of the same name;
+the two are one (`hold()` with the refill given at construction, or `hold(fill)` the latest
+kept; a press ends at the last button's release, a touch's end, the viewport hidden or 3 s
+without a release, and the refill runs from the event loop after the view has taken it).
+
+**Tests:** the share, location, contacts, group, search and visitors view tests each press or
+open the list, refresh with a contact more, and find the same person under the pointer; each
+fails at a997cb61. **Sabotage:** eight entries, each applied by hand and caught. **Left:** on a
+list that changed, the scroll is kept by value, so an idle finger can see a shift of one row;
+qtkit's finger scroller on a phone was not tried (the filter takes touch begin and end too).

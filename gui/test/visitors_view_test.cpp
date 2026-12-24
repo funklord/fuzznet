@@ -6,7 +6,9 @@
 #include "font_scale.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QListWidget>
 
 #include <stdio.h>
@@ -33,6 +35,8 @@ static bool dan_in;
 static char outside[80];
 static const char *rules = "unsupported\n";
 static bool bob_in = true, off, no_address, cara_in, another;
+/* CONTACTS BESIDE CARA, each " NAME,KEY" or empty (sec 1989). */
+static char abe[96], zed[96];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -118,7 +122,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)(cara_in ? snprintf(reply, cap, "ok 0 3 0 fuzznet:" CARA ",- login:alice,- login:bob,-\n")
 		                        : snprintf(reply, cap, "ok 0 2 0 login:alice,- login:bob,-\n"));
 	if (!strcmp(line, "list contact 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 0 cara," CARA "\n");
+		return (size_t)snprintf(reply, cap, "ok %d 0 cara," CARA "%s%s\n", 1 + (abe[0] ? 1 : 0) + (zed[0] ? 1 : 0), abe,
+		                        zed);
 	if (!strcmp(line, "set login config fuzznet:" CARA)) {
 		cara_in = true;
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -194,6 +199,42 @@ int main(int argc, char **argv)
 	      "where people outside find this machine was not kept");
 	CHECK(v.reached_at("") && !outside[0] && v.where().startsWith("It says 192.168.1.7"), "nor taken away again");
 	CHECK(v.contacts() == QStringList{ "cara" }, "the contact without a login is not offered");
+	/* THE CONTACT TO LET IN, ITS LIST OPEN, sec 1989: choosing from it
+	 * lets that person in, so a host's poll finding a contact more leaves
+	 * the list open and pointing where it pointed -- refilled, the row
+	 * under the pointer was another's, and would have been let in. Listed
+	 * by name: in the order of a hash of their keys, which differed from
+	 * one run to the next, the rows moved whenever a contact came. */
+	{
+		QComboBox *combo = nullptr;
+
+		for (QComboBox *c : v.findChildren<QComboBox *>())
+			if (c->accessibleName() == "Let a contact in, with no password")
+				combo = c;
+		snprintf(abe, sizeof abe, " abe,%064d", 1111);
+		v.show();
+		(void)v.refresh();
+		CHECK(v.contacts() == QStringList({ "abe", "cara" }) && combo, "fixture: abe and cara to let in");
+		if (combo) {
+			combo->showPopup();
+			app.processEvents();
+			combo->view()->setCurrentIndex(combo->model()->index(2, 0));
+		}
+		snprintf(zed, sizeof zed, " bea,%064d", 0);
+		const bool open = combo && combo->view()->isVisible();
+		(void)v.refresh();
+		CHECK(open && combo->view()->isVisible() && combo->view()->currentIndex().data().toString() == "cara",
+		      "a refresh closed the open list of contacts to let in, or moved another under the pointer");
+		if (combo)
+			combo->hidePopup();
+		(void)v.refresh();
+		CHECK(v.contacts() == QStringList({ "abe", "bea", "cara" }),
+		      "once closed, the contacts to let in were not read again");
+		abe[0] = zed[0] = '\0';
+		(void)v.refresh();
+		CHECK(v.contacts() == QStringList{ "cara" }, "fixture: cara alone again");
+		v.hide();
+	}
 	CHECK(v.let_contact(0) && !strcmp(last, "set login config fuzznet:" CARA) && v.contacts().isEmpty()
 	              && v.logins()[0] == "[ ] cara" && v.status().startsWith("cara may log in from any device of theirs"),
 	      "a contact was not let in by their key, or is not called by their name");

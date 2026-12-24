@@ -10,6 +10,8 @@
 #include "rpc_ask.h"
 #include "rules_view.h"
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -335,19 +337,31 @@ bool fzn_visitors_view::refresh()
 			item->setText(QStringLiteral("%1 -- %2").arg(item->text(), m_level->itemText(level)));
 		}
 	}
+	/* THE CONTACTS TO LET IN, PUT BACK ONLY WHEN THEY DIFFER and never
+	 * while their list is open (sec 1989, as sec 1735's choosers): a
+	 * choice from it lets that person in, and a host's poll that cleared
+	 * and filled it under an open list put another contact under the
+	 * pointer. */
 	{
 		const QSignalBlocker quiet(m_contacts);
+		QVector<QPair<QString, QVariant>> items;
 
-		m_contacts->clear();
-		m_contacts->addItem(tr("Let a contact in..."));
+		items.append({ tr("Let a contact in..."), QVariant() });
 		for (auto it = m_names.constBegin(); it != m_names.constEnd(); ++it) {
 			bool has = false;
 
 			for (size_t i = 0; i < n_logins; i++)
 				has = has || it.key() == QLatin1String(logins[i].principal);
 			if (!has)
-				m_contacts->addItem(it.value(), it.key());
+				items.append({ it.value(), it.key() });
 		}
+		/* BY NAME, then key: the names are held in a hash, whose order
+		 * is a run's own and moves when a contact is added. */
+		std::sort(items.begin() + 1, items.end(), [](const QPair<QString, QVariant> &a, const QPair<QString, QVariant> &b) {
+			const int c = QString::localeAwareCompare(a.first, b.first);
+			return c ? c < 0 : a.second.toString() < b.second.toString();
+		});
+		(void)fzn_combo_fill(m_contacts, items, 0);
 	}
 	m_contacts->setVisible(m_contacts->count() > 1);
 	m_logins->updateGeometry();

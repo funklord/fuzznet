@@ -22,6 +22,7 @@ extern "C" {
 }
 
 #include <QLabel>
+#include <QMouseEvent>
 #include <QHeaderView>
 #include <QApplication>
 #include <QImage>
@@ -96,6 +97,9 @@ static const char *write_reply = "ok";
 #define PHOTO "5150000000000000000000000000000000000000000000000000000000000001"
 #define UNNAMED "7777aaaa00000000000000000000000000000000000000000000000000000002"
 
+/* A CONTACT LISTED BEFORE THE FIVE, " NAME,KEY" or empty (sec 1989). */
+static char aaron[96];
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -129,8 +133,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        strncmp(line + 18, "da40", 4) ? "89 0" : "11 1797000000");
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 5 0 bob,%s alice,%s carol,%s,suspended zed,%s,later dee,%s,retired\n",
-		                        BOB, DAN, CAL, ZED, DEE);
+		                        "ok %d 0%s bob,%s alice,%s carol,%s,suspended zed,%s,later dee,%s,retired\n",
+		                        aaron[0] ? 6 : 5, aaron, BOB, DAN, CAL, ZED, DEE);
 	if (!strcmp(line, "get card"))
 		return no_address ? (size_t)snprintf(reply, cap,
 		                                     "error no card: this host has no address and its estate no manifest entry\n")
@@ -294,6 +298,45 @@ int main(int argc, char **argv)
 
 	v.select_request(0);
 	CHECK(v.reject() && !strcmp(last, "remove request " EVE), "a request was not rejected by its key");
+
+	/* A FINGER DOWN ON ALICE, and a contact added above her meanwhile:
+	 * the table waits for it to be let go, so the row let go of is the
+	 * one pressed (sec 1989). */
+	{
+		QTableWidget *t = nullptr;
+
+		for (QTableWidget *w : v.findChildren<QTableWidget *>())
+			if (w->horizontalHeaderItem(0) && w->horizontalHeaderItem(0)->text() == "Contact")
+				t = w;
+		const int rows = t ? t->rowCount() : 0;
+		v.show();
+		app.processEvents();
+		CHECK(t && t->item(1, 0) && t->item(1, 0)->text() == "alice", "fixture: alice second");
+		if (t) {
+			const QPoint on = t->visualItemRect(t->item(1, 0)).center();
+			const auto under = [t, &on]() {
+				QTableWidgetItem *at = t->itemAt(on);
+				return at && t->item(at->row(), 0) ? t->item(at->row(), 0)->text() : QString();
+			};
+			QMouseEvent press(QEvent::MouseButtonPress, on, t->viewport()->mapToGlobal(on), Qt::LeftButton,
+			                  Qt::LeftButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(t->viewport(), &press);
+			snprintf(aaron, sizeof aaron, " aaron,%064d", 9);
+			(void)v.refresh();
+			CHECK(under() == "alice" && t->rowCount() == rows,
+			      "a refresh under a finger held on the contacts moved another contact under it");
+			QMouseEvent release(QEvent::MouseButtonRelease, on, t->viewport()->mapToGlobal(on), Qt::LeftButton,
+			                    Qt::NoButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(t->viewport(), &release);
+			app.processEvents();
+			app.processEvents();
+			CHECK(t->rowCount() == rows + 1 && t->currentRow() == 2 && v.name() == "alice",
+			      "once the finger was let go, the contacts held for it were not read, or alice was lost");
+		}
+		aaron[0] = '\0';
+		(void)v.refresh();
+		v.hide();
+	}
 
 	/* A CONTACT: renamed by key, removed by name. */
 	v.select_contact(0);

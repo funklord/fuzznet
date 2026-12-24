@@ -3,6 +3,7 @@
 #include "share_view.h"
 #include "conversation_name.h"
 #include "file_steps.h"
+#include "keep_place.h"
 #include "line_pieces.h"
 #include "long_work.h"
 
@@ -46,6 +47,7 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_filter->setAccessibleName(tr("Find a conversation"));
 	m_list = new QListWidget(this);
 	m_list->setAccessibleName(tr("Send to"));
+	m_hold = new fzn_press_hold(m_list, [this]() { fill(); });
 	m_send = new QPushButton(tr("Send"), this);
 	/* DON'T SEND, sec 1573: the host told, to drop its copies. */
 	m_decline = new QPushButton(tr("Don't send"), this);
@@ -200,22 +202,42 @@ bool fzn_share_view::refresh()
 	return ok;
 }
 
-/* THE LIST AGAIN, narrowed by the filter, the conversation chosen kept. */
+/* THE LIST AGAIN, narrowed by the filter, the conversation chosen kept.
+ *
+ * UNDER THE FINGER, sec 1989: a host refreshes on its own clock, and a
+ * list cleared and filled at each poll was scrolled back and its rows
+ * made anew under a person about to choose. So the rows are put back only
+ * when they differ, the choice and the scroll kept by name when they do,
+ * and nothing while a finger is down on the list: the refill waits for
+ * it to be let go (fuzzypickles' "Send to", filled anew under a finger,
+ * let go on another's name). */
 void fzn_share_view::fill()
 {
 	const QString was = chosen(), words = m_filter->text().trimmed();
+	QStringList rows, now;
 
-	m_list->clear();
 	/* A GROUP BY ITS NAME, said to be one, its `@NAME` kept beneath
 	 * (fuzzypickles' Android walk, item 11). */
 	for (const QString &to : m_all)
 		if (words.isEmpty() || fzn_conversation_name(to).contains(words, Qt::CaseInsensitive)) {
+			rows << to;
+		}
+	for (int i = 0; i < m_list->count(); i++)
+		now << m_list->item(i)->data(Qt::UserRole).toString();
+	if (rows != now) {
+		if (m_hold && m_hold->hold())
+			return;
+		fzn_keep_place place(m_list, 0, Qt::UserRole);
+		m_list->clear();
+		for (const QString &to : rows) {
 			auto *item = new QListWidgetItem(fzn_conversation_name(to), m_list);
 			item->setData(Qt::UserRole, to);
 		}
-	for (int i = 0; i < m_list->count(); i++)
-		if (m_list->item(i)->data(Qt::UserRole).toString() == was)
-			m_list->setCurrentRow(i);
+		for (int i = 0; i < m_list->count(); i++)
+			if (m_list->item(i)->data(Qt::UserRole).toString() == was)
+				m_list->setCurrentRow(i);
+		place.restore();
+	}
 	choose(m_list->currentRow());
 }
 

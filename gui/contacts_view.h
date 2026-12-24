@@ -153,6 +153,8 @@ private:
 	keys *m_keys; /* each row's full key, contacts' and requests' */
 
 	QTableWidget *m_contacts;
+	/* A refresh waits while a finger is down on the contacts (sec 1989). */
+	class fzn_press_hold *m_hold = nullptr;
 	QTableWidget *m_requests;
 	QLineEdit *m_name;
 	QPushButton *m_approve;
