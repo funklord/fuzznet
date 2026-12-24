@@ -1,13 +1,12 @@
 /* Adding a device to this user's hosts, as a widget: gui/devices_view.h, sec 1122. */
 #include "devices_view.h"
-#include "enter_key.h"
 #include "answer_near.h"
 #include "compact.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
 
-#include "camera_feed.h"
+#include "pair_view.h"
 #include "qr_view.h"
 #include "rpc_ask.h"
 
@@ -15,7 +14,6 @@
 
 #include <QByteArray>
 #include <QDateTime>
-#include <QFileDialog>
 #include <QImage>
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -39,26 +37,21 @@
 
 #include <string.h>
 
-#include "qr_frame.h"
 extern "C" {
 #include "../local/deploy.h"
 #include "../node/invite.h"
 }
 
-/* A LOOK A SECOND for the five minutes the node goes on asking. */
-#define JOIN_LOOK_MS 1000
 /* HOW LONG A LOOK WAITS for hosts to answer before listing them, sec 1288:
  * an answer on one network comes back in milliseconds. */
 #define FOUND_WAIT_MS 1500
 /* An offer's window, fuzznet's default. */
 #define OFFER_S 300u
-#define JOIN_LOOKS 300
 /* One command over ssh, sec 1897: the login is given 15 s of it. */
 #define DEPLOY_STEP_MS 60000
 
 struct fzn_devices_view::keys {
 	QVector<QByteArray> waiting; /* each waiting device's key, 32 bytes */
-	uint8_t before[32];          /* whom this host served as when it joined */
 };
 
 /* AS TALL AS WHAT IT HOLDS: three lists that each took a share of the window were mostly
@@ -76,8 +69,7 @@ static QString failed_words(const fzn_gui_rpc *r)
 }
 
 fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_keys(new keys), m_reader(new fzn_qr_frame_reader),
-      m_join_looks(0)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_keys(new keys)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
@@ -120,30 +112,12 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_let_in = new QPushButton(tr("Let in"), this);
 	m_turn_away = new QPushButton(tr("Turn away"), this);
 	m_refresh = new QPushButton(tr("Refresh"), this);
-	m_join_code = new QLineEdit(this);
-	m_join_code->setPlaceholderText(QStringLiteral("FZI1:..."));
-	m_join_code->setAccessibleName(tr("A code from another of your hosts"));
-	fzn_enter_key(m_join_code, Qt::EnterKeyGo);
-	m_join = new QPushButton(tr("Join"), this);
-	m_join->setAccessibleName(tr("Join with that code"));
-	m_scan_file = new QPushButton(tr("Scan a picture..."), this);
-	m_scan_file->setAccessibleName(tr("Join with the code in a picture"));
-	m_scan_file->setEnabled(can_scan());
-	m_scan_camera = new QPushButton(tr("Scan with the camera"), this);
-	m_scan_camera->setAccessibleName(tr("Join with a code the camera sees"));
-	m_scan_camera->setEnabled(can_scan() && fzn_camera_feed::built());
-	m_camera = new fzn_camera_feed(
-	        this,
-	        [this](const QImage &frame) {
-		        if (scan_frame(frame))
-			        stop_camera();
-	        },
-	        [this]() {
-		        m_scan_camera->setText(tr("Scan with the camera"));
-		        m_status->setText(m_camera->why());
-	        });
-	/* A CODE TO READ, not a face to show: the luma plane is enough. */
-	m_camera->set_gray(true);
+	/* THE JOINING HALF, sec 2004: the same widget an app whose node has not
+	 * joined shows alone, said here as the other way round from the code. */
+	m_pair = new fzn_pair_view(ask, ask_ctx, this);
+	m_pair->set_intro(tr("Or join this device to your other hosts with their code:"));
+	/* IN LINE WITH THE PAGE, whose own margin it sits inside. */
+	fzn_no_margins(m_pair->layout());
 	m_offer = new QPushButton(tr("Let a device on this network find this host"), this);
 	m_look = new QPushButton(tr("Look for my hosts on this network"), this);
 	m_found = new QListWidget(this);
@@ -154,8 +128,6 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_look_timer = new QTimer(this);
 	m_look_timer->setSingleShot(true);
 	m_look_timer->setInterval(FOUND_WAIT_MS);
-	m_join_timer = new QTimer(this);
-	m_join_timer->setInterval(JOIN_LOOK_MS);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
@@ -221,20 +193,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(m_waiting);
 	col->addLayout(answer_row);
 	show_waiting(false);
-	auto *joining = fzn_plain_label(tr("Or join this device to your other hosts with their code:"), this);
-	joining->setWordWrap(true);
-	col->addWidget(joining);
-	auto *join_row = new QHBoxLayout;
-	join_row->addWidget(m_join_code, 1);
-	join_row->addWidget(m_join);
-	/* A ROW OF ITS OWN: beside the code and Join, they made the view wider
-	 * than a phone. */
-	auto *scan_row = new QHBoxLayout;
-	scan_row->addWidget(m_scan_camera);
-	scan_row->addWidget(m_scan_file);
-	scan_row->addStretch(1);
-	col->addLayout(join_row);
-	col->addLayout(scan_row);
+	col->addWidget(m_pair);
 	col->addWidget(m_look, 0, Qt::AlignLeft);
 	col->addWidget(m_found);
 	col->addWidget(m_join_found, 0, Qt::AlignLeft);
@@ -268,14 +227,6 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_let_in, &QPushButton::clicked, [this]() { answer(true); });
 	connect(m_turn_away, &QPushButton::clicked, [this]() { answer(false); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
-	connect(m_join, &QPushButton::clicked, [this]() { join(m_join_code->text()); });
-	/* ENTER IN THE CODE'S FIELD JOINS, as Join does -- not while a join is
-	 * already asking, which Join being off says. */
-	connect(m_join_code, &QLineEdit::returnPressed, [this]() {
-		if (m_join->isEnabled())
-			join(m_join_code->text());
-	});
-	connect(m_join_timer, &QTimer::timeout, [this]() { poll_join(); });
 	connect(m_offer, &QPushButton::clicked, [this]() { m_offering ? end_offer() : offer(); });
 	/* THE WINDOW CLOSES OF ITSELF on the node's side; the button follows. */
 	m_offer_timer = new QTimer(this);
@@ -288,18 +239,6 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_look, &QPushButton::clicked, [this]() { look(); });
 	connect(m_look_timer, &QTimer::timeout, [this]() { show_found(); });
 	connect(m_join_found, &QPushButton::clicked, [this]() { join_found(m_found->currentRow()); });
-	connect(m_scan_camera, &QPushButton::clicked, [this]() {
-		if (camera_running())
-			stop_camera();
-		else
-			scan_camera();
-	});
-	connect(m_scan_file, &QPushButton::clicked, [this]() {
-		QString path = QFileDialog::getOpenFileName(this, tr("A picture of the code"), QString(),
-		                                            qtkit_name_filter(tr("Pictures (*.png *.jpg *.jpeg *.bmp *.webp)")));
-		if (!path.isEmpty())
-			scan_file(path);
-	});
 	m_qr->hide();
 	select_waiting(-1);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
@@ -310,8 +249,6 @@ fzn_devices_view::~fzn_devices_view()
 {
 	if (m_deploy)
 		stop_deploy();
-	delete m_camera;
-	delete m_reader;
 	delete m_keys;
 	delete m_rpc;
 }
@@ -800,119 +737,23 @@ bool fzn_devices_view::answer(bool let_in)
 	return true;
 }
 
-bool fzn_devices_view::join(const QString &code)
-{
-	QByteArray text = code.trimmed().toLatin1();
+bool fzn_devices_view::join(const QString &code) { return m_pair->join(code); }
 
-	if (fzn_rpc_device_join_begin(&m_rpc->c, text.constData(), (size_t)text.size(), m_keys->before)
-	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
-		return false;
-	}
-	m_join->setEnabled(false);
-	m_join_looks = JOIN_LOOKS;
-	m_join_timer->start();
-	m_status->setText(tr("Asking the code's host. This can take a few minutes."));
-	return true;
-}
+int fzn_devices_view::poll_join() { return m_pair->poll_join(); }
 
-int fzn_devices_view::poll_join()
-{
-	int joined = 0;
+bool fzn_devices_view::can_scan() { return fzn_pair_view::can_scan(); }
 
-	if (!m_join_looks)
-		return 0;
-	(void)fzn_rpc_device_joined(&m_rpc->c, m_keys->before, &joined);
-	if (joined) {
-		m_join_looks = 0;
-		m_join_timer->stop();
-		m_join->setEnabled(true);
-		m_join_code->clear();
-		m_status->setText(tr("This device is one of your hosts now."));
-		return 1;
-	}
-	if (--m_join_looks == 0) {
-		m_join_timer->stop();
-		m_join->setEnabled(true);
-		m_status->setText(tr("The code's host did not answer. Make a new code there and try again."));
-	}
-	return 0;
-}
+bool fzn_devices_view::scan_frame(const QImage &frame) { return m_pair->scan_frame(frame); }
 
-bool fzn_devices_view::can_scan()
-{
-#ifdef FZN_QR_DECODE_ON
-	return true;
-#else
-	return false;
-#endif
-}
+bool fzn_devices_view::scan_camera() { return m_pair->scan_camera(); }
 
-bool fzn_devices_view::scan_frame(const QImage &frame)
-{
-#ifdef FZN_QR_DECODE_ON
-	/* A JOIN UNDER WAY takes no second code: the frames that follow the one
-	 * read are the same code, again and again. */
-	if (m_join_looks || frame.isNull())
-		return false;
-	const QByteArray text = m_reader->read(frame, FZN_INVITE_TEXT_MAX + 64u);
-	if (text.isEmpty())
-		return false;
-	if (!text.startsWith(FZN_INVITE_TEXT_PREFIX)) {
-		m_status->setText(tr("That code is not a join code. Scan the code shown under \"Make a code\" on your other host."));
-		return false;
-	}
-	m_join_code->setText(QString::fromLatin1(text));
-	return join(m_join_code->text());
-#else
-	(void)frame;
-	m_status->setText(tr("This build cannot read a code from a picture. Type the code instead."));
-	return false;
-#endif
-}
+void fzn_devices_view::stop_camera() { m_pair->stop_camera(); }
 
-bool fzn_devices_view::scan_camera()
-{
-	if (!can_scan()) {
-		m_status->setText(tr("This build cannot read a code from a picture. Type the code instead."));
-		return false;
-	}
-	if (!m_camera->start()) {
-		m_status->setText(m_camera->why());
-		return false;
-	}
-	m_scan_camera->setText(tr("Stop the camera"));
-	m_status->setText(tr("Point the camera at the code on your other host."));
-	return true;
-}
+bool fzn_devices_view::camera_running() const { return m_pair->camera_running(); }
 
-void fzn_devices_view::stop_camera()
-{
-	m_camera->stop();
-	m_scan_camera->setText(tr("Scan with the camera"));
-}
+bool fzn_devices_view::scan_file(const QString &path) { return m_pair->scan_file(path); }
 
-bool fzn_devices_view::camera_running() const { return m_camera->running(); }
-
-bool fzn_devices_view::scan_file(const QString &path)
-{
-	QImage picture(path);
-
-	if (picture.isNull()) {
-		m_status->setText(tr("That file is not a picture this program can read."));
-		return false;
-	}
-	if (m_join_looks)
-		return false;
-	/* CLEARED FIRST, so a scan that found nothing is told from one that
-	 * said why. */
-	m_status->clear();
-	if (scan_frame(picture))
-		return true;
-	if (m_status->text().isEmpty())
-		m_status->setText(tr("No code was found in that picture."));
-	return false;
-}
+fzn_pair_view *fzn_devices_view::pair() const { return m_pair; }
 
 QString fzn_devices_view::code() const { return m_code->toPlainText(); }
 

@@ -98437,3 +98437,57 @@ running node's binary answer to a card it takes is not yet checked live. `rpc_te
 
 **Left in text:** this host's own hosts in `fzn_rpc_contact_hosts`, which are its `get
 identity`, another worker's.
+
+## 2004. Joining on its own: a pairing widget for a node that has not joined, 2026-12-24 {#pair-view}
+
+Status:  settled 2026-12-24
+Decides: pair-view
+
+diskcfgd asked (fuzznet inbox, 2026-12-24) for the page its phone app and netcfgd's open on:
+a phone that is no member of an estate has nothing else to show, so it joins first, by a
+fuzznet invite (`FZI1:...`) typed or read by the camera. Both apps carried a copy -- netcfgd's
+`pair_view` and `code_reader`, diskcfgd's `pair_page`, typed only -- and the joining half was
+already here inside `fzn_devices_view` (secs 1122, 1123, 1158), beside the inviting side, the
+ssh deploy and the offers, which a phone in an estate of one has no use for.
+
+**`gui/pair_view.{h,cpp}`, `fzn_pair_view`**, takes the ask callback as every view does and
+holds the joining half alone: the code typed or pasted (Join, or Enter in the field; a phone's
+input method committed first, and hinted to neither guess nor capitalise), a frame or a
+picture scanned (`gui/qr_frame`, FZN_QR_DECODE_ON), and the camera (`gui/camera_feed`). The
+widget compiles against neither quirc nor Multimedia: an app built without Multimedia links a
+feed that has no camera, asks no CAMERA permission, and the button says why it is off in its
+tooltip. `on_joined(user, host)` is told once, 64 hex each, and `set_intro` puts the app's own
+sentence above the code. `fzn_devices_view` holds one, so there is one copy; its `join`,
+`poll_join`, `scan_*` and camera calls hand on to it, and `pair()` gives it, whose status line
+says what a join came to.
+
+**From netcfgd's page**, taken as its words had earned them: after twenty looks (twenty seconds)
+the view asks whether the device is on a network that reaches the code's host, rather than
+only "a few minutes"; and with no preview, the camera's pictures are counted once a second, so
+a camera not aimed is told from one not working. Not taken: its login at somebody else's
+machine (netcfgd's 10.1049), which is netcfgd's own, and its early give-up by `get join`.
+
+**A join is seen once its keys are read**: `fzn_rpc_device_joined` says the user changed, and
+the same look reads `fzn_rpc_identity`; a node starting again under its new user may answer one
+and not the other, which is still asking.
+
+**`fzn_rpc_identity(c, host, user)`** (local/rpc.h), the typed call diskcfgd lacked: this host's
+key and its user's. In binary first -- this host's row, `FZN_MEMBERS_LOCAL_OP_SELF` (sec 1266),
+no new op -- and `get identity` in text for a node of before or one that keeps no estate (the
+row answers unsupported there, the verb still answers). An answer of the wrong shape leaves no
+key standing. `fzn_rpc_device_join_begin` and `joined` still read `get identity` in text, as
+their tests pin.
+
+**Tested:** `gui/test/pair_view_test` against a scripted node (a typed code joined, trimmed;
+not joined at the first look; the keys told once; a code of the wrong shape and one the node
+refused said in its words; Join and Enter, not again while asking; a join whose keys did not
+read yet still asking; twenty looks said, three hundred given up; where quirc is, a frame
+handed to the feed joined with and the next code not taken, pictures counted; a refused camera
+said; the button following the build; 412 px at font scale 1.5). `devices_view_test` reads the
+join's words from `pair()`. `rpc_test`'s `test_identity_read` (the row in binary, the verb for a
+node of before and one keeping no estate, half a key and one key refused). `qtty_render_test`
+renders it. Sabotage: five `devices-*` entries moved to `gui/pair_view.cpp`, and seven new,
+`pair-view-*` and `identity-*`, each caught.
+
+**Left:** diskcfgd's `pair_page` and netcfgd's `pair_view` to be replaced by this widget, in
+their trees, by their sessions.

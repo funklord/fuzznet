@@ -95,6 +95,7 @@
 /gui/test/check_view_test
 /gui/test/power_view_test
 /gui/test/devices_view_test
+/gui/test/pair_view_test
 /gui/test/hosts_view_test
 /gui/test/conversation_view_test
 /gui/test/forks_view_test

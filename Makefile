@@ -1557,7 +1557,7 @@ endif
 # reports it against somewhere else entirely.
 GUI_SRCS := gui/trust_view.cpp gui/qr_view.cpp gui/notebook_view.cpp \
             gui/retention_view.cpp gui/governance_view.cpp gui/objects_view.cpp \
-            gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp gui/location_view.cpp gui/devices_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp \
+            gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp gui/location_view.cpp gui/devices_view.cpp gui/pair_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp \
             gui/forks_view.cpp gui/logins_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
             gui/traffic_view.cpp gui/search_view.cpp \
             gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
@@ -1604,12 +1604,12 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/tab_leaves.h gui/announce.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/tab_leaves.h gui/announce.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/notebook_view_test.cpp gui/test/retention_view_test.cpp \
             gui/test/governance_view_test.cpp gui/test/objects_view_test.cpp \
-            gui/test/settings_view_test.cpp gui/test/contacts_view_test.cpp gui/test/check_view_test.cpp gui/test/devices_view_test.cpp gui/test/hosts_view_test.cpp gui/test/power_view_test.cpp \
+            gui/test/settings_view_test.cpp gui/test/contacts_view_test.cpp gui/test/check_view_test.cpp gui/test/devices_view_test.cpp gui/test/pair_view_test.cpp gui/test/hosts_view_test.cpp gui/test/power_view_test.cpp \
             gui/test/conversation_view_test.cpp gui/test/forks_view_test.cpp gui/test/logins_view_test.cpp \
             gui/test/library_view_test.cpp gui/test/work_view_test.cpp gui/test/music_view_test.cpp gui/test/photo_view_test.cpp gui/test/reach_view_test.cpp gui/test/load_view_test.cpp gui/test/alarms_view_test.cpp gui/test/connect_view_test.cpp gui/test/visitors_view_test.cpp gui/test/rules_view_test.cpp gui/test/apart_view_test.cpp gui/test/clients_view_test.cpp gui/test/estate_tree_test.cpp gui/test/agenda_view_test.cpp gui/test/tasks_view_test.cpp gui/test/people_view_test.cpp gui/test/mail_view_test.cpp gui/test/calendar_view_test.cpp gui/test/rpc_ask_test.cpp \
             gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp \
@@ -1760,6 +1760,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/power_view_test \
               $(BUILD_DIR)/gui/test/check_view_test \
               $(BUILD_DIR)/gui/test/devices_view_test \
+              $(BUILD_DIR)/gui/test/pair_view_test \
               $(BUILD_DIR)/gui/test/hosts_view_test \
               $(BUILD_DIR)/gui/test/conversation_view_test \
               $(BUILD_DIR)/gui/test/forks_view_test \
@@ -4370,6 +4371,7 @@ $(QUIRC_OBJS): $(BUILD_DIR)/quirc-build/%.o: $(QUIRC_DIR)/lib/%.c
 	$(CC) $(GEN_CFLAGS) $(QUIRC_SAN_EXCEPT) -w -DQUIRC_MAX_REGIONS=65534 -I$(QUIRC_DIR)/lib -MMD -MP -c $< -o $@
 $(BUILD_DIR)/qr/decode.o: CFLAGS += -DQUIRC_MAX_REGIONS=65534 -I$(QUIRC_DIR)/lib
 $(BUILD_DIR)/gui/devices_view.o $(BUILD_DIR)/gui/test/devices_view_test.o \
+$(BUILD_DIR)/gui/pair_view.o $(BUILD_DIR)/gui/test/pair_view_test.o \
 $(BUILD_DIR)/gui/contacts_view.o $(BUILD_DIR)/gui/test/contacts_view_test.o \
 $(BUILD_DIR)/gui/check_view.o $(BUILD_DIR)/gui/test/check_view_test.o: \
 	CXXFLAGS += $(if $(QR_DECODE_ON),-DFZN_QR_DECODE_ON)
@@ -4424,6 +4426,7 @@ CAMERA_LIBS    := $(if $(CAMERA_ON),$(shell pkg-config --libs Qt6Multimedia))
 $(BUILD_DIR)/gui/camera_feed.o: CXXFLAGS += $(CAMERA_CFLAGS)
 # AND ITS TEST, sec 1409, which hands the feed a phone camera's frame.
 $(BUILD_DIR)/gui/test/devices_view_test.o: CXXFLAGS += $(CAMERA_CFLAGS)
+$(BUILD_DIR)/gui/test/pair_view_test.o: CXXFLAGS += $(CAMERA_CFLAGS)
 # AND A CALL'S SOUND, sec 1236: the microphone and the speaker are Qt 6
 # Multimedia too, so the same switch, on its own object alone.
 $(BUILD_DIR)/gui/call_audio.o: CXXFLAGS += $(CAMERA_CFLAGS)
@@ -4506,9 +4509,16 @@ $(BUILD_DIR)/gui/test/contacts_view_test: $(BUILD_DIR)/gui/test/contacts_view_te
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 # The devices view draws its code with the QR widget (sec 1122).
 $(BUILD_DIR)/gui/test/devices_view_test: $(BUILD_DIR)/gui/test/devices_view_test.o \
-                                      $(BUILD_DIR)/gui/devices_view.o $(QTKIT_OBJS) $(BUILD_DIR)/gui/qr_view.o \
+                                      $(BUILD_DIR)/gui/devices_view.o $(BUILD_DIR)/gui/pair_view.o $(QTKIT_OBJS) $(BUILD_DIR)/gui/qr_view.o \
                                       $(BUILD_DIR)/gui/camera_feed.o \
                                       $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
+# THE JOINING HALF ON ITS OWN, sec 2004: a code typed, scanned and joined with,
+# against a scripted node, and the keys handed on.
+$(BUILD_DIR)/gui/test/pair_view_test: $(BUILD_DIR)/gui/test/pair_view_test.o \
+                                    $(BUILD_DIR)/gui/pair_view.o $(QTKIT_OBJS) $(BUILD_DIR)/gui/camera_feed.o \
+                                    $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 # A NEW GROUP WITH ITS MEMBERS, sec 1508.
@@ -9958,7 +9968,7 @@ qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(TH
 	       gui/manifest_view.cpp gui/ledger_view.cpp gui/sched_view.cpp \
 	       gui/persist_view.cpp gui/notebook_view.cpp gui/retention_view.cpp \
 	       gui/governance_view.cpp gui/objects_view.cpp gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp \
-	       gui/devices_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp gui/forks_view.cpp gui/logins_view.cpp \
+	       gui/devices_view.cpp gui/pair_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp gui/forks_view.cpp gui/logins_view.cpp \
 	       gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
 	       gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
 	       gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \

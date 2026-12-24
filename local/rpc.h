@@ -1689,6 +1689,13 @@ int fzn_rpc_device_join(fzn_rpc_t *c, const char *code, size_t code_len, int *jo
 int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len,
                               uint8_t before[32]);
 int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined);
+/* WHO THIS HOST SERVES AS (fuzznet sec 2004): its own key in `host` and
+ * its user's in `user`, the one the estate serves under -- the same where the
+ * host is its own root, another once it has joined. What a program shows or
+ * keeps once a join is seen, so it need not read `get identity` itself.
+ * Asked in binary first, this host's row (sec 1266); by `get identity` for a
+ * node of before or one that keeps no estate. */
+int fzn_rpc_identity(fzn_rpc_t *c, uint8_t host[32], uint8_t user[32]);
 
 /* What was decided apart (fuzznet sec 895): each side of a subject whose hosts
  * disagree, one row a side, a subject's rows together. What stands is the

@@ -4425,6 +4425,42 @@ static int node_user_key(fzn_rpc_t *c, uint8_t user[32]) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_identity(fzn_rpc_t *c, uint8_t host[32], uint8_t user[32]) {
+	static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_SELF };
+	fzn_rpc_status_resp_t row;
+	struct self_answer a;
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int text = 0, rc;
+	memset(host, 0, 32);
+	memset(user, 0, 32);
+	memset(&row, 0, sizeof row);
+	memset(&a, 0, sizeof a);
+	a.out = &row;
+	rc = fzn_rpc_binary(c, req, sizeof req, self_each, &a, &text);
+	/* THE ROW, where the node keeps an estate; a node that keeps none says
+	 * so in binary and still answers the verb. */
+	if (!text && rc == FZN_RPC_OK && !a.bad && a.status_seen && a.code == FZN_STATUS_UNSUPPORTED) text = 1;
+	if (!text) {
+		if (rc != FZN_RPC_OK) return rc;
+		if (a.bad || !a.status_seen || !a.rows) return unreadable(c); /* the host cut short */
+		if (a.code != FZN_STATUS_OK)
+			return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+			            a.why[0] ? a.why : "the node refused it");
+		memcpy(host, row.host_pubkey, 32);
+		memcpy(user, row.user_pubkey, 32);
+		return FZN_RPC_OK;
+	}
+	rc = fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len != 129 || rest[64] != ' ' || !node_key(rest, 64, host) || !node_key(rest + 65, 64, user)) {
+		memset(host, 0, 32);
+		memset(user, 0, 32);
+		return unreadable(c);
+	}
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len,
                               uint8_t before[32]) {
 	if (code_len < 5 || memcmp(code, "FZI1:", 5) != 0 || code_len > FZN_REQUEST_MAX - 16u ||

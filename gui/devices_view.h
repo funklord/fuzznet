@@ -10,17 +10,10 @@
  * code is let in, which the view says beside the switch.
  *
  * AND THE JOINING SIDE, sec 1123: a code from another of this user's hosts
- * typed or pasted here is handed to this node, which goes on asking that
- * host for five minutes. The view asks once a second whether this host now
- * serves under that user (`fzn_rpc_device_joined`), never waiting on the
- * node in between, and says when it has or when five minutes have passed.
- *
- * A CODE MAY BE SCANNED rather than typed, sec 1158: a picture of the other
- * host's QR -- a frame from a camera, or a file -- is read through
- * qr/decode.h and joined with as though typed. Built only where the vendored
- * quirc is (FZN_QR_DECODE_ON); without it the view says it cannot scan.
- * The camera's frames come from gui/camera_feed (sec 1158), stopped once a
- * code is read.
+ * typed, pasted or scanned (sec 1158) is handed to this node, which goes on
+ * asking that host for five minutes. That half is gui/pair_view (sec 2004),
+ * held here and offered on its own to an app whose node has not joined; the
+ * calls below that join hand on to it, and say on its status line.
  *
  * OR PUT THERE OVER SSH, sec 1897, where this user has keys to the machine: an invite for
  * each user named there, joined by at a fuzznet program's first start, with nobody to carry
@@ -50,7 +43,7 @@ class QPushButton;
 class QTimer;
 class QProcess;
 class fzn_qr_view;
-class fzn_camera_feed;
+class fzn_pair_view;
 struct fzn_gui_rpc;
 
 class fzn_devices_view : public QWidget {
@@ -67,25 +60,18 @@ public:
 	bool set_confirm(bool on);
 	void select_waiting(int row);
 	bool answer(bool let_in);
-	/* JOIN with a code, and the once-a-second look a timer makes, public so
-	 * a test can make it without a clock: 1 joined, 0 still asking. */
+	/* JOIN with a code, the once-a-second look, a frame or a file scanned,
+	 * and the camera: the joining half's own (gui/pair_view.h), handed on. */
 	bool join(const QString &code);
 	int poll_join();
-	/* SCAN a frame for a code and join with it: whether a join code was
-	 * found and handed over. A frame with no code says nothing, as a camera
-	 * hands over many of those; one with another kind of code says so. */
 	bool scan_frame(const QImage &frame);
-	/* A picture from a file, scanned the same way; one with no code in it
-	 * says so, being one picture rather than a stream. */
 	bool scan_file(const QString &path);
-	/* Whether this build reads codes at all. */
 	static bool can_scan();
-	/* THE CAMERA started, each frame scanned until a code is joined with
-	 * or the person stops it: whether it started, the words why not in the
-	 * status line. */
 	bool scan_camera();
 	void stop_camera();
 	bool camera_running() const;
+	/* THE JOINING HALF itself, whose status line says what a join came to. */
+	fzn_pair_view *pair() const;
 
 	/* WHAT IS ON SCREEN: the code made, whether a QR of it is drawn, the
 	 * switch, each waiting device's key (16 hex), and the status line. */
@@ -159,10 +145,7 @@ private:
 	QPushButton *m_let_in;
 	QPushButton *m_turn_away;
 	QPushButton *m_refresh;
-	QLineEdit *m_join_code;
-	QPushButton *m_join;
-	QPushButton *m_scan_file;
-	QPushButton *m_scan_camera;
+	fzn_pair_view *m_pair;
 	QPushButton *m_offer;
 	bool m_offering = false;
 	class QTimer *m_offer_timer;
@@ -171,10 +154,6 @@ private:
 	QStringList m_found_codes;
 	QPushButton *m_join_found;
 	QTimer *m_look_timer;
-	fzn_camera_feed *m_camera;
-	class fzn_qr_frame_reader *m_reader; /* kept across frames (sec 1559) */
-	QTimer *m_join_timer;
-	int m_join_looks; /* looks left before the node's five minutes are up */
 	QLabel *m_status;
 };
 

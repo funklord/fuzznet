@@ -54,6 +54,7 @@
 #include "../settings_view.h"
 #include "../contacts_view.h"
 #include "../devices_view.h"
+#include "../pair_view.h"
 #include "../hosts_view.h"
 #include "../conversation_view.h"
 #include "../forks_view.h"
@@ -476,6 +477,7 @@ static void test_every_widget_survives_a_terminal(void)
 	(void)contacts_v.refresh();
 	fzn_devices_view devices_v(empty_node, nullptr);
 	(void)devices_v.refresh();
+	fzn_pair_view pair_v(empty_node, nullptr);
 	fzn_hosts_view hosts_v(empty_node, nullptr);
 	(void)hosts_v.refresh();
 	fzn_conversation_view conversation_v(empty_node, nullptr);
@@ -839,6 +841,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "contacts_view", &contacts_v, "No contacts yet." },
 			/* WHAT THE CODE IS FOR, said before one is made, sec 1122. */
 			{ "devices_view", &devices_v, "good for ten minutes" },
+			/* WHAT JOINING IS FOR, said before a code is typed (sec 2004). */
+			{ "pair_view", &pair_v, "made on one of them" },
 			/* WHERE A LOST DEVICE IS DEALT WITH, before anyone looks
 			 * for a Remove here (sec 1124). */
 			{ "hosts_view", &hosts_v, "Lost a device?" },

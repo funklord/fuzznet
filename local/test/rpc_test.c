@@ -3128,6 +3128,71 @@ static void test_self_in_binary(void)
 	      "an unnamed root was not named by its key's first sixteen hex");
 }
 
+/* WHO THIS HOST SERVES AS, sec 2004: its key and its user's from this host's
+ * row in binary; by `get identity` from a node of before and from one that
+ * keeps no estate; and an answer of the wrong shape refused, no key left
+ * standing. */
+static void test_identity_read(void)
+{
+	static struct bscript row_script, old, no_estate, cut;
+	uint8_t host[32], user[32], row[200], m[220];
+	uint32_t row_len = 0, n = 0;
+
+	memset(host, 0xab, sizeof(host));
+	memset(user, 0xcd, sizeof(user));
+	if (fzn_members_local_self_row_build(row, sizeof(row), host, user, (const uint8_t *)"phone", 5u, 1u, 0u, 0u, 0u,
+	                                     &row_len)
+	            == SITU_OK
+	    && fzn_members_local_message_build_self_row(m, sizeof(m), (uint8_t)FZN_CMD_MEMBERS, row, row_len, &n) == SITU_OK)
+		framed(&row_script, 0, m, n);
+	status_onto(&row_script, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &row_script);
+	memset(host, 0, sizeof(host));
+	memset(user, 0, sizeof(user));
+	CHECK(fzn_rpc_identity(&c, host, user) == FZN_RPC_OK && host[0] == 0xab && host[31] == 0xab && user[0] == 0xcd
+	              && user[31] == 0xcd && row_script.asked[0][0] == 0x09 && row_script.asked[0][1] == 0x96,
+	      "this host's key and its user's were not read from its row in binary");
+	{
+		struct script s = { { "ok " ID_A " " ID_B }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a members request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_identity(&c, host, user) == FZN_RPC_OK && host[0] == 0xaa && host[31] == 0x01
+		              && user[0] == 0xbb && user[31] == 0x02 && !strcmp(s.asked[0], "get identity"),
+		      "a node of before was not asked `get identity` in text");
+	}
+	{
+		struct script s = { { "ok " ID_B " " ID_A }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&no_estate, 0, FZN_STATUS_UNSUPPORTED, "this node keeps no estate");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &no_estate;
+		CHECK(fzn_rpc_identity(&c, host, user) == FZN_RPC_OK && host[0] == 0xbb && user[0] == 0xaa
+		              && !strcmp(s.asked[0], "get identity"),
+		      "a node keeping no estate was not asked `get identity` in text");
+	}
+	{
+		struct script s = { { "ok " ID_A, "ok " ID_A " " ID_A }, 0, 2, 0, { { 0 } } };
+		char half[3 + 64 + 1 + 64 + 1];
+
+		on(&c, &s);
+		CHECK(fzn_rpc_identity(&c, host, user) != FZN_RPC_OK && host[0] == 0 && user[0] == 0,
+		      "an identity of one key was read, or a key left from before");
+		/* THE HOST'S KEY READ AND THE USER'S NOT: neither handed on. */
+		snprintf(half, sizeof(half), "ok %s %064d", ID_A, 0);
+		half[3 + 64 + 1] = 'z';
+		s.replies[1] = half;
+		CHECK(fzn_rpc_identity(&c, host, user) != FZN_RPC_OK && host[0] == 0 && user[0] == 0,
+		      "an identity whose user's key would not read left the host's standing");
+	}
+	status_onto(&cut, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &cut);
+	CHECK(fzn_rpc_identity(&c, host, user) != FZN_RPC_OK, "an ok with no row was read as an identity");
+}
+
 /* THE GOVERNANCE IN BINARY, sec 1265: k from its row, roots with the one
  * acted as, a vote withdrawn, a staged change's three words, a re-key's
  * state, and the profile in force among the choices. */
@@ -7187,6 +7252,7 @@ int main(void)
 	test_door_in_binary();
 	test_retention_list_in_binary();
 	test_self_in_binary();
+	test_identity_read();
 	test_stickers_in_binary();
 	test_positions_in_binary();
 	test_groups_in_binary();

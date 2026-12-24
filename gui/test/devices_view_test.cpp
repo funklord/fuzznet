@@ -11,6 +11,7 @@
 
 #include "../camera_feed.h"
 #include "../devices_view.h"
+#include "../pair_view.h"
 #include "shot.h"
 #include "font_scale.h"
 extern "C" {
@@ -208,14 +209,14 @@ int main(int argc, char **argv)
 	 * the second; a code of the wrong shape asks nothing (sec 1123). */
 	joined_after = 2;
 	CHECK(v.join("  FZI1:WXYZ  ") && !strcmp(last, "add join FZI1:WXYZ")
-	              && v.status().contains("few minutes"),
+	              && v.pair()->status().contains("few minutes"),
 	      "the code was not handed to the node");
 	CHECK(v.poll_join() == 0, "this host was read as joined while serving as before");
-	CHECK(v.poll_join() == 1 && v.status() == "This device is one of your hosts now.",
+	CHECK(v.poll_join() == 1 && v.pair()->status() == "This device is one of your hosts now.",
 	      "the join was not seen once this host served under the user");
 	CHECK(v.poll_join() == 0, "a join already seen was looked at again");
 	last[0] = '\0';
-	CHECK(!v.join("ABCD") && !last[0] && v.status().contains("not a join code"),
+	CHECK(!v.join("ABCD") && !last[0] && v.pair()->status().contains("not a join code"),
 	      "a code of the wrong shape was handed over");
 	/* ENTER IN THE CODE'S FIELD joins as Join does (fuzzypickles' walk). */
 	{
@@ -230,7 +231,7 @@ int main(int argc, char **argv)
 			field->setText("FZI1:ENTERED");
 			Q_EMIT field->returnPressed();
 		}
-		CHECK(field && !strcmp(last, "add join FZI1:ENTERED") && v.status().contains("few minutes"),
+		CHECK(field && !strcmp(last, "add join FZI1:ENTERED") && v.pair()->status().contains("few minutes"),
 		      "Enter in the code's field did nothing");
 		last[0] = '\0';
 		if (field)
@@ -273,14 +274,14 @@ int main(int argc, char **argv)
 	CHECK(!v.scan_frame(drawn("FZI1:ANOTHERCODE", 4)) && !last[0],
 	      "a second code was taken while a join was under way");
 	CHECK(v.poll_join() == 0 && v.poll_join() == 1, "the scanned join was not seen");
-	CHECK(!v.scan_frame(drawn("HELLO", 4)) && !last[0] && v.status().contains("not a join code"),
+	CHECK(!v.scan_frame(drawn("HELLO", 4)) && !last[0] && v.pair()->status().contains("not a join code"),
 	      "another kind of code was handed over, or not said to be one");
 	{
 		QImage blank(240, 240, QImage::Format_RGB32);
-		QString before = v.status();
+		QString before = v.pair()->status();
 
 		blank.fill(Qt::white);
-		CHECK(!v.scan_frame(blank) && !last[0] && v.status() == before,
+		CHECK(!v.scan_frame(blank) && !last[0] && v.pair()->status() == before,
 		      "a frame with no code said something");
 	}
 	{
@@ -296,14 +297,14 @@ int main(int argc, char **argv)
 		      "the code in a picture file was not joined with");
 		CHECK(v.poll_join() == 0 && v.poll_join() == 1, "the file's join was not seen");
 		last[0] = '\0';
-		CHECK(!v.scan_file(without) && !last[0] && v.status() == "No code was found in that picture.",
+		CHECK(!v.scan_file(without) && !last[0] && v.pair()->status() == "No code was found in that picture.",
 		      "a picture with no code was not said to have none");
-		CHECK(!v.scan_file(dir.filePath("absent.png")) && v.status().contains("not a picture"),
+		CHECK(!v.scan_file(dir.filePath("absent.png")) && v.pair()->status().contains("not a picture"),
 		      "a missing file was not said to be no picture");
 	}
 #else
 	CHECK(!v.can_scan() && !v.scan_frame(drawn("FZI1:SCANNEDCODE234", 4))
-	              && v.status().contains("cannot read a code"),
+	              && v.pair()->status().contains("cannot read a code"),
 	      "a build without quirc did not say it cannot scan");
 #endif
 
