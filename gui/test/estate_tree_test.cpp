@@ -23,6 +23,10 @@
 #include <QTreeWidget>
 #include <QMouseEvent>
 #include <QElapsedTimer>
+#include <QHeaderView>
+#include <QThread>
+
+#include <atomic>
 
 #include <stdio.h>
 #include <vector>
@@ -57,6 +61,11 @@ static int only_backup_in_charge, revoke_refused;
 static const char *lost_reply;
 /* WHAT A LOST DEVICE SET AFTER ITS LINE, undone here: its name among it. */
 static int name_undone;
+/* JOINING (sec 1992): this host's own address, set or not; joined, it serves as ROOT and backup03
+ * answers; the card the node was handed in its staged file. */
+#define ROOT "cccccccc00000000000000000000000000000000000000000000000000000005"
+static int own_address, joined;
+static char join_asked[256], join_card[256];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -64,7 +73,38 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (silent)
 		return 0;
 	if (!strcmp(line, "get identity"))
-		return (size_t)snprintf(reply, cap, "ok " SELF " " SELF "\n");
+		return (size_t)snprintf(reply, cap, joined ? "ok " SELF " " ROOT "\n" : "ok " SELF " " SELF "\n");
+	if (!strcmp(line, "get prekey")) {
+		size_t at = (size_t)snprintf(reply, cap, "ok ");
+		for (int i = 0; i < 138 && at + 3 < cap; i++)
+			at += (size_t)snprintf(reply + at, cap - at, "ab");
+		return at + (size_t)snprintf(reply + at, cap - at, "\n");
+	}
+	if (!strncmp(line, "add peer ", 9)) {
+		snprintf(last_hold, sizeof last_hold, "%.40s", line);
+		return (size_t)snprintf(reply, cap, "ok FZN4:TESTCARD\n");
+	}
+	if (!strcmp(line, "get setting host net/address"))
+		return (size_t)snprintf(reply, cap, own_address ? "ok host 192.0.2.1%%204000\n" : "ok absent\n");
+	if (!strncmp(line, "set setting host net/address ", 29)) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		own_address = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "add join ", 9)) {
+		char path[160];
+		FILE *f;
+
+		snprintf(join_asked, sizeof join_asked, "%s", line);
+		if (sscanf(line + 9, "%159s", path) == 1 && (f = fopen(path, "r"))) {
+			join_card[fread(join_card, 1, sizeof join_card - 1, f)] = '\0';
+			fclose(f);
+		}
+		joined = 1;
+		return (size_t)snprintf(reply, cap, "ok " ROOT "\n");
+	}
+	if (!strcmp(line, "get hostup fedcba9876543210") && joined)
+		return (size_t)snprintf(reply, cap, "ok idle - 3\n");
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 " SNURRA ",-,paired,9,- " BACKUP ",192.0.2.3:4000,paired,9,backup03\n");
 	if (!strcmp(line, "list machine"))
@@ -401,6 +441,232 @@ int main(int argc, char **argv)
 		CHECK(opened == 1 && !strcmp(last_hold, "set hostup fedcba9876543210 on"),
 		      "a held press did not open the menu on the row pressed");
 		fzn_menu_set_exec(nullptr);
+	}
+
+	/* SEC 1992: WHAT A PROGRAM NEEDS OF THE LIST (diskcfgd, 20261223T1345Z). */
+	{
+		auto spin = [&](std::function<bool()> until, int ms) {
+			QElapsedTimer t;
+			t.start();
+			while (!until() && t.elapsed() < ms)
+				app.processEvents(QEventLoop::AllEvents, 20);
+		};
+		/* (1) A STATE CELL, drawn in its word and colour, a machine showing its worst peer's,
+		 * and sorted by, worst first; "All machines" kept first. */
+		const int disks = v.add_column("Disks");
+		v.set_state(DESK_M, disks, FZN_ESTATE_OK, "2 arrays");
+		v.set_state(BACKUP, disks, FZN_ESTATE_CRITICAL, "a disk failed");
+		CHECK(tree && tree->topLevelItem(0)->text(4) == QStringLiteral("OK: 2 arrays")
+		              && tree->topLevelItem(1)->text(4) == QStringLiteral("Critical: a disk failed")
+		              && tree->topLevelItem(1)->child(0)->text(4) == QStringLiteral("Critical: a disk failed"),
+		      "a state was not drawn in its word, or a machine did not show its worst peer's");
+		CHECK(tree && tree->topLevelItem(0)->foreground(4).color() != tree->topLevelItem(1)->foreground(4).color()
+		              && fzn_contrast(tree->topLevelItem(1)->foreground(4).color(), v.palette().color(QPalette::Base))
+		                         >= FZN_CONTRAST_LEAST,
+		      "a critical state was not coloured apart from a fine one, readably");
+		v.sort_by(disks);
+		CHECK(v.lines().value(0).startsWith("backup03 |"), "the worst state did not sort first");
+		v.set_state(BACKUP, disks, FZN_ESTATE_UNKNOWN);
+		v.set_state(DESK_M, disks, FZN_ESTATE_WARNING, "a scrub is due");
+		CHECK(v.lines().value(0).startsWith("desk |") && tree->topLevelItem(1)->text(4) == QStringLiteral("Unknown"),
+		      "a warning did not sort above unknown");
+		v.set_allow_all(true);
+		v.sort_by(-1);
+		tree->header()->sectionClicked(4);
+		CHECK(v.lines().value(0).startsWith("All machines") && v.lines().value(1).startsWith("desk |"),
+		      "pressing a state's title did not sort it worst first, or moved All machines");
+		tree->header()->sectionClicked(4);
+		CHECK(v.lines().value(0).startsWith("All machines") && v.lines().value(1).startsWith("backup03 |"),
+		      "pressing the title again did not sort the other way");
+		v.set_allow_all(false);
+		v.sort_by(-1);
+		CHECK(v.lines().value(0).startsWith("desk |"), "the node's order did not come back");
+
+		/* (2) A PROGRAM'S OWN CHOICE, three ways, the default derived and said, kept by it. */
+		QHash<QString, QString> kept;
+		bool refuse_write = false;
+		fzn_estate_choice watched;
+		watched.key = QStringLiteral("watched");
+		watched.label = QStringLiteral("Watched");
+		watched.derived = [](const QString &, const QList<fzn_estate_row> &peers, QString *why) {
+			for (const fzn_estate_row &r : peers)
+				if (r.idle_off_s) {
+					*why = QStringLiteral("it may switch itself off");
+					return false;
+				}
+			return true;
+		};
+		watched.read = [&kept](const QString &m) { return kept.value(m); };
+		watched.write = [&kept, &refuse_write](const QString &m, const QString &value, QString *why) {
+			if (refuse_write) {
+				*why = QStringLiteral("its file is read-only");
+				return false;
+			}
+			if (value.isEmpty())
+				kept.remove(m);
+			else
+				kept.insert(m, value);
+			return true;
+		};
+		v.add_choice(watched);
+		v.choose(BACKUP_M);
+		CHECK(v.choice_words("watched")
+		              == QStringList({ "Default (no: it may switch itself off)", "Yes", "No" }),
+		      "the default was not derived for the machine and said why");
+		CHECK(v.choice("watched").isEmpty() && v.set_choice("watched", "yes") && kept.value(BACKUP_M) == QStringLiteral("yes")
+		              && v.choice("watched") == QStringLiteral("yes") && v.status().contains("yes, whatever the default"),
+		      "a choice was not kept by the program for the machine");
+		CHECK(v.set_choice("watched", "") && !kept.contains(BACKUP_M) && v.status().contains("following the default"),
+		      "following the default was not kept as the choice's absence");
+		CHECK(!v.set_choice("watched", "maybe") && !kept.contains(BACKUP_M), "a fourth way was kept");
+		refuse_write = true;
+		CHECK(!v.set_choice("watched", "no") && v.status() == QStringLiteral("Watched not changed on backup03: its file is read-only"),
+		      "a choice the program would not keep was not said so, with why");
+		refuse_write = false;
+		v.choose(QStringLiteral(BACKUP));
+		CHECK(v.choice_words("watched").value(0) == QStringLiteral("Default (no: it may switch itself off)"),
+		      "a peer chosen did not stand for its machine");
+		v.choose(DESK_M);
+		CHECK(v.choice_words("watched").value(0) == QStringLiteral("Default (yes)"), "the default was not the machine's own");
+		{
+			QString offered;
+			fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					if (a->menu() && a->text() == QStringLiteral("Settings"))
+						for (QAction *b : a->menu()->actions())
+							if (b->menu() && b->text() == QStringLiteral("Watched")) {
+								for (QAction *c : b->menu()->actions())
+									offered += c->text() + (c->isChecked() ? "*" : "") + ";";
+								return b->menu()->actions().value(2);
+							}
+				return nullptr;
+			});
+			v.show();
+			app.processEvents();
+			tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(0)).center());
+			CHECK(offered == QStringLiteral("Default (yes)*;Yes;No;") && kept.value(DESK_M) == QStringLiteral("no"),
+			      "the choice's three ways were not offered under Settings, the standing one ticked, or not kept");
+			fzn_menu_set_exec(nullptr);
+			kept.clear();
+		}
+
+		/* (3) AN ACTION ASKED OFF THE WINDOW'S THREAD, where its program runs: asking..., then
+		 * done or refused with why; stopped waiting. */
+		std::atomic<int> answer_with{ 0 };
+		std::atomic<bool> saw_stop{ false };
+		v.add_asked_action(QStringLiteral("snurra"), QStringLiteral("Read it now"),
+		                   [&](const QString &m, const QString &, const std::atomic<bool> &stop) {
+			                   fzn_estate_answer a;
+			                   QElapsedTimer t;
+			                   t.start();
+			                   while (t.elapsed() < (answer_with == 2 ? 5000 : 300) && !stop)
+				                   QThread::msleep(10);
+			                   saw_stop = stop.load();
+			                   a.done = answer_with == 0;
+			                   a.words = answer_with == 0 ? QStringLiteral("3 disks on %1").arg(m)
+			                                              : QStringLiteral("the daemon is not running");
+			                   return a;
+		                   });
+		v.choose(BACKUP_M);
+		CHECK(!v.action_enabled("Read it now") && v.why_not("Read it now") == QStringLiteral("snurra does not run on this machine")
+		              && !v.ask_action("Read it now"),
+		      "an asked action was offered, or asked, where its program does not run");
+		v.choose(DESK_M);
+		QElapsedTimer quick;
+		quick.start();
+		CHECK(v.ask_action("Read it now") && quick.elapsed() < 200 && v.asking()
+		              && v.asked(DESK_M) == QStringLiteral("Read it now: asking...")
+		              && tree->topLevelItem(0)->text(5) == QStringLiteral("Read it now: asking..."),
+		      "an action was not asked off the window's thread, or the row did not say asking");
+		CHECK(!v.action_enabled("Read it now") && v.actions().contains("Stop waiting for its answer"),
+		      "an action being asked was offered again, or no way to stop waiting");
+		spin([&]() { return !v.asking(); }, 5000);
+		CHECK(v.asked(DESK_M) == QStringLiteral("Read it now: done: 3 disks on " DESK_M) && v.status() == v.asked(DESK_M),
+		      "the answer was not shown in the tree and said");
+		answer_with = 1;
+		CHECK(v.ask_action("Read it now"), "an action was not asked again");
+		spin([&]() { return !v.asking(); }, 5000);
+		CHECK(v.asked(DESK_M) == QStringLiteral("Read it now: refused: the daemon is not running"),
+		      "a refusal was not shown with why");
+		answer_with = 2;
+		CHECK(v.ask_action("Read it now"), "a long action was not asked");
+		v.stop_asking();
+		CHECK(!v.asking() && v.asked(DESK_M).startsWith("Read it now: stopped waiting"), "stopping did not stop waiting");
+		spin([&]() { return saw_stop.load(); }, 3000);
+		app.processEvents();
+		CHECK(saw_stop && v.asked(DESK_M).startsWith("Read it now: stopped waiting"),
+		      "the thread was not told to stop, or its late answer was shown");
+
+		/* (4) TURN OFF GREYED WITH WHY for a person who may not, and refused unasked. */
+		v.set_turn_off_why_not([](const QString &m) {
+			return m == QStringLiteral(BACKUP_M) ? QStringLiteral("only root turns this machine off") : QString();
+		});
+		v.choose(BACKUP_M);
+		last_hold[0] = '\0';
+		CHECK(!v.action_enabled("Turn off") && v.why_not("Turn off") == QStringLiteral("only root turns this machine off")
+		              && !v.turn(false) && !last_hold[0] && v.status() == QStringLiteral("Not turned off: only root turns this machine off"),
+		      "turning off was offered, or asked, for one who may not");
+		{
+			QString greyed;
+			fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					if (a->text() == QStringLiteral("Turn off") && !a->isEnabled())
+						greyed = a->statusTip();
+				return nullptr;
+			});
+			tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+			CHECK(greyed == QStringLiteral("only root turns this machine off"), "Turn off was not greyed in the menu with why");
+			fzn_menu_set_exec(nullptr);
+		}
+		v.choose(DESK_M);
+		CHECK(v.action_enabled("Turn off") && v.why_not("Turn off").isEmpty(), "turning off was greyed where it may be done");
+		v.set_turn_off_why_not(nullptr);
+
+		/* (5) JOINING IN THE LIST: the key given, let in, and joined, waited for. */
+		v.show_join(true);
+		QLineEdit *key_field = v.findChild<QLineEdit *>(QStringLiteral("estate_join_key"));
+		QLineEdit *paste = v.findChild<QLineEdit *>(QStringLiteral("estate_join_paste"));
+		QPushButton *go = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == QStringLiteral("Let it in"))
+				go = b;
+		const QString key = QString(QStringLiteral("ab")).repeated(138);
+		CHECK(key_field && key_field->text() == key && paste && go && !go->isEnabled(),
+		      "the join panel did not show this machine's key, or offered to go on nothing");
+		paste->setText(key);
+		CHECK(go->isEnabled() && go->text() == QStringLiteral("Let it in"), "a key pasted was not offered to be let in");
+		paste->setText("FZN4:TESTCARD 192.0.2.9 4000");
+		CHECK(go->isEnabled() && go->text() == QStringLiteral("Join"), "a line pasted was not offered to be joined");
+		CHECK(v.admit("not a key").isEmpty() && v.status().startsWith("Not let in: that is not a machine's key"),
+		      "something not a key was let in");
+		own_address = 0;
+		CHECK(v.admit(key) == QStringLiteral("FZN4:TESTCARD") && !strncmp(last_hold, "add peer abab", 13)
+		              && v.status().contains("says nowhere it is reached"),
+		      "a key was not let in, or a card saying nowhere not said so");
+		CHECK(v.admit("ok " + key + " 192.0.2.1:4000") == QStringLiteral("FZN4:TESTCARD") && own_address
+		              && v.status().startsWith("Let in. On the new machine"),
+		      "this machine's address was not set before letting one in");
+		QLineEdit *answer = v.findChild<QLineEdit *>(QStringLiteral("estate_join_answer"));
+		CHECK(answer && !answer->isHidden() && answer->text() == QStringLiteral("FZN4:TESTCARD"),
+		      "the line to give back was not shown");
+		CHECK(!v.join("FZN4:TESTCARD 192.0.2.9") && !join_asked[0], "a join with half an address was asked");
+		quick.restart();
+		CHECK(v.join("FZN4:TESTCARD 192.0.2.9 4000") && quick.elapsed() < 500 && v.joining()
+		              && !strncmp(join_asked, "add join /", 10) && QString(join_asked).endsWith(" 192.0.2.9 4000")
+		              && !strcmp(join_card, "FZN4:TESTCARD") && v.status().startsWith("Joining: waiting"),
+		      "the join was not handed to the node with the card staged and where it is reached, or waited on");
+		spin([&]() { return !v.joining(); }, 10000);
+		CHECK(v.status() == QStringLiteral("Joined: this machine and backup03 read each other."),
+		      "the join's end was not said once the other machine answered");
+		joined = 0;
+		CHECK(v.join("FZN4:TESTCARD") && v.joining(), "a join with the card's own place was not begun");
+		v.stop_joining();
+		CHECK(!v.joining() && v.status().startsWith("Stopped waiting."), "stopping a join did not stop waiting");
+		joined = 0;
+		own_address = 0;
+		join_asked[0] = '\0';
+		v.show_join(false);
+		v.refresh();
 	}
 
 	/* THE ROWS IN C: short room told, then all three; each a line and back. */

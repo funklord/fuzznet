@@ -3397,6 +3397,69 @@ int fzn_rpc_invite_for(fzn_rpc_t *c, const char *machine, char *code, size_t cap
 	return FZN_RPC_OK;
 }
 
+/* THE APPROVAL WITHOUT OPENING THE CARD, sec 1992: what `node_join_approve` does, the card's
+ * text answered as the node gave it, and whether it says where this host is judged by this host's
+ * own `net/address`, which the card takes it from (fuzznet sec 671) -- so a window linking the
+ * client needs nothing of the card's layout. */
+int fzn_rpc_host_join_admit(fzn_rpc_t *c, const uint8_t *request, size_t request_len, const char *own_address,
+                            size_t own_address_len, char *card, size_t cap, int *says_where) {
+	if (!card || !cap || !says_where) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no room for the card");
+	card[0] = '\0';
+	*says_where = 0;
+	if (!request || request_len != FZN_RPC_PREKEY_RECORD_LEN)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that is not a machine's key (a prekey record)");
+	if (own_address_len) {
+		const int rc = node_set_own_address(c, own_address, own_address_len);
+		if (rc != FZN_RPC_OK) return rc;
+	}
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int rc = fzn_rpc_node(c, "get", "setting host net/address", 24, &rest, &rest_len);
+	*says_where = rc == FZN_RPC_OK && rest_len && !(rest_len >= 6 && !memcmp(rest, "absent", 6));
+	char hex[2 * FZN_RPC_PREKEY_RECORD_LEN + 1], arg[FZN_REQUEST_MAX];
+	fzn_hex_encode(request, request_len, hex);
+	rc = fzn_rpc_node(c, "add", arg, (size_t)snprintf(arg, sizeof arg, "peer %s delegable", hex), &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len < FZN_PROVISION_TEXT_PREFIX_LEN || memcmp(rest, FZN_PROVISION_TEXT_PREFIX, FZN_PROVISION_TEXT_PREFIX_LEN)
+	    || rest_len >= cap || memchr(rest, ' ', rest_len))
+		return unreadable(c);
+	memcpy(card, rest, rest_len);
+	card[rest_len] = '\0';
+	return FZN_RPC_OK;
+}
+
+/* THE INSTALL BEGUN, sec 1992: the approval staged and handed to the node, which answers and
+ * starts again in place; `fzn_rpc_device_joined` then says when it serves under the estate's
+ * user. Where the approver is reached, HOST PORT, beside it where given. */
+static int node_user_key(fzn_rpc_t *c, uint8_t user[32]);
+int fzn_rpc_host_join_install_begin(fzn_rpc_t *c, const uint8_t *approval, size_t approval_len,
+                                    const char *host, size_t host_len, unsigned port, uint8_t before[32]) {
+	if (approval_len < FZN_PROVISION_TEXT_PREFIX_LEN ||
+	    memcmp(approval, FZN_PROVISION_TEXT_PREFIX, FZN_PROVISION_TEXT_PREFIX_LEN) != 0)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED,
+		                    "that is not an approval from a node (" FZN_PROVISION_TEXT_PREFIX "...)");
+	if (host_len && (host_len >= 256 || !port || port > 65535 || memchr(host, ' ', host_len)))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "where it is reached is HOST PORT, the port 1 to 65535");
+	int rc = node_user_key(c, before);
+	if (rc != FZN_RPC_OK) return rc;
+	char path[NODE_STAGE_MAX], arg[FZN_REQUEST_MAX];
+	const int fd = node_stage_file(c, "join", path);
+	if (fd < 0) return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the approval for the node");
+	const int wrote = write(fd, approval, approval_len) == (ssize_t)approval_len;
+	close(fd);
+	if (!wrote) {
+		unlink(path);
+		return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the approval for the node");
+	}
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int arg_len = host_len ? snprintf(arg, sizeof arg, "join %s %.*s %u", path, (int)host_len, host, port)
+	                             : snprintf(arg, sizeof arg, "join %s", path);
+	rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+	unlink(path);
+	return rc;
+}
+
 /* `add join FZI1:...`: the node asks the host until it answers, then starts
  * again as a device of that estate, so this waits for it to serve under the
  * host's root, or says it is still asking. */

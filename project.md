@@ -97745,3 +97745,66 @@ longer than the link takes to carry it; on a fast link spans of 64 still);
 `tool/live_yield.py` a and b in `make livecheck` (nine asks in ten within a second, the file at
 350 kbit/s or more, half that at 2 per cent loss). Sabotage: four entries, `fetch-unpaced`,
 `fetch-span-whole`, `fetch-span-not-halved` and `fetch-rate-unkept`.
+
+## 1992. The machine list as every program's: a state, a person's choice, an action asked, who may not, joining, 2026-12-24 {#machine-list-programs}
+
+Status:  settled 2026-12-24
+Decides: machine-list-programs
+
+The holder, 2026-12-23 (sec 1946): fuzznet owns the machine list, `gui/estate_tree`, with settings
+and controls, for every program to extend, and netcfgd and diskcfgd drop their own. diskcfgd's
+list of what it lacks (20261223T1345Z, dirigent task 51), in its generic form, beside the
+settings sec 1946 built:
+
+- **A state cell** (`set_state(KEY, COLUMN, STATE, TEXT)`): OK, unknown, warning or critical,
+  drawn as its word before the text and in a colour made to read on the list's ground. Unknown is
+  a state of its own, for a machine not heard from, which is neither fine nor failing. A machine
+  with none of its own shows its worst peer's. **Sorted by**: `sort_by(COLUMN)` worst first, or
+  by a column's title pressed -- a state column worst first, words in order, again the other way;
+  "All machines" stays first, and rows alike keep the node's order (Qt's sort is stable).
+- **A program's own choice of a machine, per person** (`add_choice`): three ways, as a choice is stored here
+  (a configuration records choices, not values) -- the default, which the program derives for each machine and
+  the menu says beside it ("Default (no: it may switch itself off)", diskcfgd's watched from the
+  idle time), or yes or no pinned. **The program keeps it**, by its `read` and `write`, where it
+  keeps the person's own; following the default is its absence. Not kept by fuzznet: a setting of
+  the estate is one cell for every machine, and a value holding a map of them would lose one
+  device's change to another's. Under Settings, beside the settings, the standing way ticked.
+- **An action asked off the window's thread** (`add_asked_action(PROGRAM, TEXT, ASK)`), offered
+  greyed where PROGRAM does not run as sec 1946's: ASK runs on a thread of its own, touching no
+  widget, and a step from the event loop (`long_work.h`) looks for its answer, so the window is
+  never held for work that may wait on another machine -- the holder's rule of 2026-12-06. The
+  row says it in an Asked column, "TEXT: asking...", then "done" or "refused: WHY", and the status
+  line with it; the menu offers *Stop waiting for its answer*, which tells the thread (`stop`) and
+  shows nothing it answers late. A thread, rather than steps of the program's own: what diskcfgd
+  asks is one call to its daemon on another machine, which no step can split.
+- **Turn off greyed with why** (`set_turn_off_why_not`): a program says, per machine, why this
+  person may not -- diskcfgd's daemon is root's -- and Turn off is shown greyed, its why in the
+  tip and said in the status line as the row is reached (a phone shows no tips), and `turn(false)`
+  says it and asks nothing. The rule of sec 1811: a single action waiting on a state is disabled,
+  not hidden.
+- **Joining in the list**, diskcfgd's `--join-key`, `--admit KEY` and `--join CARD ADDRESS PORT`
+  as one panel under it, *Add a machine...*, and not a dialog (a second window aborts an Android
+  app under TalkBack). It shows this machine's key with a Copy; a pasted key is offered *Let it
+  in* and answers the line to give back, with a Copy; a pasted line is offered *Join*. Letting in
+  sets this machine's address first where given after the key (`KEY HOST:PORT`), and says so
+  where the card says nowhere. A join is handed to the node at once and waited for from the event
+  loop: the node starting again under the estate's user, then another machine -- not a program of
+  this one -- answering, a minute at most, and *Stop waiting* stops it; the node goes on either way.
+  Two calls of the client's for it: `fzn_rpc_host_join_admit`, the approval without opening the
+  card -- `fzn_rpc_host_join_approve` opens it, which brings the card's whole layout into every
+  program linking the list -- and `fzn_rpc_host_join_install_begin`, the install not waited for,
+  with where the approver is reached.
+
+**Not here:** diskcfgd's hold, let go, on and off words and its held and may-switch-off lines are
+the list's already (secs 1815, 1827). The choice's yes and no are words, not a check box: a menu's
+check holds two ways, and the third is the one a person most needs to see. *Measured only in the
+test's node:* a join between two real hosts through the panel has not been run; diskcfgd's own
+`--join` path, which the panel follows verb for verb, has (its README's walk, 2026-12-11).
+
+**Tests:** `estate_tree_test` (the five: a state drawn, a machine showing its worst peer's,
+sorted worst first by call and by the title pressed twice, All machines kept first; a choice's
+three ways with the default derived per machine, kept by the program and through the menu; an
+action asked in under 200 ms, its row asking then done or refused with why, stopped and its late
+answer not shown; Turn off greyed with why and refused unasked; the join key shown, a key let in
+with and without an address, a line joined with the card staged and HOST PORT, waited for to
+another machine's answer, and stopped). Sabotage: seven entries.

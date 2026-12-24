@@ -40,7 +40,9 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 struct fzn_gui_rpc;
 class QLabel;
@@ -87,6 +89,36 @@ struct fzn_estate_setting {
 	QStringList words;  /* what each value says, beside `values`; the empty value is "not set" */
 };
 
+/* A MACHINE'S STATE IN A PROGRAM'S EYES, sec 1992 (diskcfgd, 20261223T1345Z): a cell the tree
+ * draws in a word and a colour, and sorts by, worst first. UNKNOWN is its own: a machine not
+ * heard from is neither fine nor failing. */
+enum fzn_estate_state { FZN_ESTATE_OK = 0, FZN_ESTATE_UNKNOWN = 1, FZN_ESTATE_WARNING = 2, FZN_ESTATE_CRITICAL = 3 };
+
+/* A PROGRAM'S OWN CHOICE OF A MACHINE, per person, sec 1992: three ways, as a choice is kept
+ * (fuzznet's working practice, a config file records choices): following the default, which is
+ * DERIVED for each machine and said beside it -- diskcfgd's "may be off" from its idle time --
+ * or yes, or no, pinned. The program keeps it, where it keeps the person's own: `read` answers
+ * "", "yes" or "no" for a machine (16 hex digits), and `write` keeps one, "" for following,
+ * saying why where it would not. All three are called on the window's thread. */
+struct fzn_estate_choice {
+	QString key;   /* the program's name for it, as `watched` */
+	QString label; /* what a person reads, as "Watched" */
+	std::function<bool(const QString &machine, const QList<fzn_estate_row> &peers, QString *why)> derived;
+	std::function<QString(const QString &machine)> read;
+	std::function<bool(const QString &machine, const QString &value, QString *why)> write;
+};
+
+/* WHAT A PROGRAM'S ACTION ANSWERED, sec 1992: done, or refused with why, in its words. */
+struct fzn_estate_answer {
+	bool done = false;
+	QString words;
+};
+/* AN ACTION ASKED OFF THE WINDOW'S THREAD: run on a thread of its own, which touches no widget,
+ * and answered in the tree. `stop` is set when the person stops waiting, for a program that can
+ * stop early; its answer is then not shown. */
+typedef std::function<fzn_estate_answer(const QString &machine, const QString &peer, const std::atomic<bool> &stop)>
+        fzn_estate_ask_fn;
+
 class fzn_estate_tree : public QWidget {
 public:
 	fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
@@ -122,6 +154,47 @@ public:
 	bool action_enabled(const QString &text) const;
 	/* AND SETTINGS of its own beside the built-in ones, sec 1946, under the menu's Settings. */
 	void add_setting(const fzn_estate_setting &setting);
+	/* A STATE CELL of a program's column (sec 1992), drawn as its word and colour before `text`
+	 * and sorted by its rank; a machine with none of its own shows its worst peer's. */
+	void set_state(const QString &machine_or_peer, int column, fzn_estate_state state, const QString &text = QString());
+	/* ROWS SORTED by a program's column, worst state first or the words in order; -1 for the
+	 * node's order. A person sorts by pressing a column's title, again for the other way. */
+	void sort_by(int column, bool worst_first = true);
+	/* A PROGRAM'S CHOICES, under Settings beside its settings (sec 1992); and on the chosen
+	 * machine what one stands at ("", "yes", "no"), the three ways offered in words, and one
+	 * kept. */
+	void add_choice(const fzn_estate_choice &choice);
+	QString choice(const QString &key) const;
+	QStringList choice_words(const QString &key) const;
+	bool set_choice(const QString &key, const QString &value);
+	/* AN ACTION ASKED OFF THE WINDOW'S THREAD, offered where `program` runs (empty for any),
+	 * sec 1992: while it is asked the row says "asking...", then done or refused with why; the
+	 * menu offers to stop waiting. `ask_action` asks it of the chosen, as the menu does; what
+	 * the row says of it, by the machine's or the peer's key; and whether one is being asked. */
+	void add_asked_action(const QString &program, const QString &text, fzn_estate_ask_fn ask);
+	bool ask_action(const QString &text);
+	QString asked(const QString &machine_or_peer) const;
+	bool asking() const;
+	void stop_asking();
+	/* WHO MAY NOT TURN A MACHINE OFF (sec 1992, diskcfgd: a person who is not root, on a
+	 * machine whose program is root's): the words why for a machine, empty where they may.
+	 * Turn off is then shown greyed, the why read as it is pointed at, and refused unasked. */
+	void set_turn_off_why_not(std::function<QString(const QString &machine)> why_not);
+	/* WHY AN ACTION OF THE MENU IS GREYED on the chosen machine, by its words; empty for none. */
+	QString why_not(const QString &text) const;
+
+	/* JOINING, in the list (sec 1992): "Add a machine..." opens it under the list. On the new
+	 * machine, its key to give (`join_key`); on one the others know, that key let in
+	 * (`admit`, "KEY [HOST:PORT]"), answered with the line to give back; on the new one again,
+	 * that line joined (`join`, "CARD [HOST PORT]"), waited for from the event loop, and
+	 * `stop_joining` stops waiting. */
+	void show_join(bool shown);
+	QString join_key();
+	QString admit(const QString &key);
+	bool join(const QString &line);
+	bool joining() const;
+	void stop_joining();
+
 	/* EACH SETTING'S LABEL, built in and the program's, in order. */
 	QStringList settings() const;
 	/* ON THE CHOSEN MACHINE: what `key` is, read from its peers (the first that sets it), empty
@@ -219,6 +292,33 @@ private:
 	class QLineEdit *m_edit;
 	QString m_edit_key;
 	QStringList chosen_peers() const;
+	QString chosen_machine() const;
+	QString chosen_target_key() const;
+	void apply_sort();
+	void grey(class QMenu *menu, QAction *action, const QString &why);
+	void join_pasted();
+	void join_step_done(const QString &words);
+
+	/* SEC 1992: states, sorting, choices, asked actions, who may not turn off, joining. */
+	QHash<QString, QHash<int, int>> m_states;
+	int m_sort_column = -1; /* the header's section, -1 the node's order */
+	bool m_sort_own = false; /* m_sort_column a program's column, counted from its first */
+	Qt::SortOrder m_sort_order = Qt::AscendingOrder;
+	QList<fzn_estate_choice> m_choices;
+	struct asked_action {
+		QString program, text;
+		fzn_estate_ask_fn ask;
+	};
+	QList<asked_action> m_asked_actions;
+	struct job;
+	QHash<QString, std::shared_ptr<job>> m_jobs; /* by the key asked of, peer or machine */
+	QHash<QString, QString> m_answers;           /* what the row says, by the same key */
+	std::function<QString(const QString &)> m_turn_off_why_not;
+	QWidget *m_join = nullptr;
+	QPushButton *m_add_machine = nullptr, *m_join_go = nullptr;
+	QLabel *m_join_said = nullptr;
+	class QLineEdit *m_join_key = nullptr, *m_join_paste = nullptr, *m_join_answer = nullptr;
+	class fzn_long_work *m_join_work = nullptr;
 };
 
 #endif /* FZN_GUI_ESTATE_TREE_H */

@@ -1865,6 +1865,20 @@ int fzn_rpc_host_join_approve(fzn_rpc_t *c, const uint8_t *request_blob, size_t 
                            fzn_rpc_host_join_approve_resp_t *out);
 int fzn_rpc_host_join_install(fzn_rpc_t *c, const uint8_t *approval_blob, size_t approval_blob_len,
                            fzn_rpc_host_join_install_resp_t *out);
+/* A NEW MACHINE LET IN, for a window (fuzznet sec 1992): `fzn_rpc_host_join_approve` with the
+ * card answered as its text, `FZN4:...`, NUL-ended in `card`, and `*says_where` whether this host
+ * has an address of its own for the card to say -- without opening the card, which would bring
+ * its whole layout into every program linking the client. `own_address` HOST:PORT is set as
+ * this host's first where given. */
+int fzn_rpc_host_join_admit(fzn_rpc_t *c, const uint8_t *request, size_t request_len, const char *own_address,
+                            size_t own_address_len, char *card, size_t cap, int *says_where);
+/* THE INSTALL BEGUN AND NOT WAITED FOR (fuzznet sec 1992), for a window that goes on answering:
+ * the approval -- a card's text, `FZN4:...` -- handed to the node, with where its approver is
+ * reached (`host`, `port`) where the card's own place is not the one to use, `host_len` 0 for
+ * the card's. `*before` keeps whom this host serves as now; `fzn_rpc_device_joined` asked every
+ * second or so says when that has changed, the node having started again in place. */
+int fzn_rpc_host_join_install_begin(fzn_rpc_t *c, const uint8_t *approval, size_t approval_len,
+                                    const char *host, size_t host_len, unsigned port, uint8_t before[32]);
 int fzn_rpc_prekey_show(fzn_rpc_t *c, fzn_rpc_prekey_show_resp_t *out);
 
 /* ---- step 8 (sec 281): the rest ---- */
