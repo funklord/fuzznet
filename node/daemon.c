@@ -21927,12 +21927,21 @@ static size_t group_sync_request(const uint8_t (*ids)[FZN_GROUP_ID_LEN], size_t 
  * the group or runs it is `event roster ID` at once -- clients read the roster
  * every ten seconds for it, and the member taken out heard nothing at all --
  * and this user's own taking out is `event removed ID` too, what the client
- * says to the person. Once a group an answer, however many of its acts came. */
+ * says to the person. Once a group an answer, however many of its acts came.
+ * The removal is only noted here, in `removed`, and told by `removed_told`
+ * once the whole answer is taken (sec 2010). */
+struct removed_seen {
+	uint8_t (*ids)[FZN_GROUP_ID_LEN];
+	uint8_t (*by)[FZN_PUBKEY_LEN];
+	size_t n, cap;
+};
+
 static void roster_told(const fzn_group_act_t *a, const uint8_t id[FZN_GROUP_ID_LEN], uint8_t told[FZN_GROUP_ID_LEN],
-                        int *told_any)
+                        int *told_any, struct removed_seen *removed)
 {
 	static fzn_contact_device_t own;
-	char hex[2u * FZN_GROUP_ID_LEN + 1u], by[17];
+	char hex[2u * FZN_GROUP_ID_LEN + 1u];
+	size_t i;
 
 	if (a->kind != FZN_GROUP_ACT_CREATE && a->kind != FZN_GROUP_ACT_ADD && a->kind != FZN_GROUP_ACT_REMOVE
 	    && a->kind != FZN_GROUP_ACT_LEAVE && a->kind != FZN_GROUP_ACT_ADMIN_ADD && a->kind != FZN_GROUP_ACT_ADMIN_REMOVE)
@@ -21940,9 +21949,32 @@ static void roster_told(const fzn_group_act_t *a, const uint8_t id[FZN_GROUP_ID_
 	hex_of(id, FZN_GROUP_ID_LEN, hex);
 	if (a->kind == FZN_GROUP_ACT_REMOVE && groups_signer(NULL, &own)
 	    && memcmp(a->subject, own.owner, FZN_PUBKEY_LEN) == 0) {
-		hex_of(a->signer.owner, 8u, by);
-		say(FZN_ENTRY_NOTE, "node/groups", "this user was taken out of group %.16s by %s, told to clients", hex, by);
-		publish("removed", hex);
+		for (i = 0; i < removed->n && memcmp(removed->ids[i], id, FZN_GROUP_ID_LEN) != 0; i++)
+			;
+		if (i == removed->n && removed->n == removed->cap) {
+			size_t cap = removed->cap ? 2u * removed->cap : 4u;
+			uint8_t (*ids)[FZN_GROUP_ID_LEN] = realloc(removed->ids, cap * sizeof(*ids));
+			uint8_t (*by)[FZN_PUBKEY_LEN];
+
+			if (ids)
+				removed->ids = ids;
+			by = ids ? realloc(removed->by, cap * sizeof(*by)) : NULL;
+			if (by) {
+				removed->by = by;
+				removed->cap = cap;
+			}
+		}
+		if (i < removed->cap) {
+			memcpy(removed->ids[i], id, FZN_GROUP_ID_LEN);
+			memcpy(removed->by[i], a->signer.owner, FZN_PUBKEY_LEN);
+			if (i == removed->n)
+				removed->n++;
+		} else {
+			/* NO MEMORY TO HOLD IT TO THE ANSWER'S END: told now, as before. */
+			say(FZN_ENTRY_WARNING, "node/groups",
+			    "this user's removal from group %.16s told before the answer was read through: no memory", hex);
+			publish("removed", hex);
+		}
 	}
 	if (*told_any && memcmp(told, id, FZN_GROUP_ID_LEN) == 0)
 		return;
@@ -22002,8 +22034,42 @@ static const char *group_refuses(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN
 	return why;
 }
 
+/* THIS USER'S REMOVAL, TOLD BY WHAT STANDS, sec 2010: `event removed ID` only
+ * where the roster, the answer taken, does not hold this user. A device asleep
+ * while somebody took its user out and put them back took both acts in one
+ * answer, and said "you were taken out" of a group its user was in. */
+static void removed_told(struct removed_seen *removed)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t own;
+	fzn_group_t *g;
+	char hex[2u * FZN_GROUP_ID_LEN + 1u], by[17];
+	size_t i;
+
+	if (!removed->n)
+		return;
+	g = group_room(&g_room);
+	for (i = 0; i < removed->n; i++) {
+		hex_of(removed->ids[i], FZN_GROUP_ID_LEN, hex);
+		hex_of(removed->by[i], 8u, by);
+		if (g && groups_signer(NULL, &own)
+		    && fzn_group_log_get(node_apply.store, removed->ids[i], g) == FZN_GROUP_LOG_OK
+		    && fzn_group_is_member(g, own.owner)) {
+			say(FZN_ENTRY_INFO, "node/groups",
+			    "this user was taken out of group %.16s by %s and is in it again, the answer taken: "
+			    "not told as removed", hex, by);
+			continue;
+		}
+		say(FZN_ENTRY_NOTE, "node/groups", "this user was taken out of group %.16s by %s, told to clients", hex, by);
+		publish("removed", hex);
+	}
+	removed->n = 0;
+}
+
 static long group_acts_take(const uint8_t *reply, size_t len)
 {
+	static struct removed_seen removed;
 	size_t count, k, at;
 	long taken = 0;
 	uint8_t told[FZN_GROUP_ID_LEN];
@@ -22031,7 +22097,7 @@ static long group_acts_take(const uint8_t *reply, size_t len)
 				else
 					memcpy(id, a.group, FZN_GROUP_ID_LEN);
 				group_named(id);
-				roster_told(&a, id, told, &told_any);
+				roster_told(&a, id, told, &told_any, &removed);
 			}
 			if (did == FZN_GROUP_OFFER_REPLACED)
 				say(FZN_ENTRY_INFO, "node/groups",
@@ -22039,6 +22105,7 @@ static long group_acts_take(const uint8_t *reply, size_t len)
 		}
 		at += 2u + act_len;
 	}
+	removed_told(&removed);
 	return taken;
 }
 
@@ -22114,16 +22181,94 @@ static void group_sync_start(struct pull_target *pt, const uint8_t *owner, int o
 
 static fzn_group_lines_t group_lines;
 
+/* A MEMBER'S HOLDING MOVED, told as `event holding ID`, sec 2010: what a
+ * member's host holds of this host's lines changed with no event, so a view
+ * that read it by `event roster` said "has not all your lines yet" beside
+ * somebody who had them, until its timed look ten seconds on. Through its own
+ * gate (`node/rate.h`), each group a name: a few at once, then the newest a
+ * window, so a busy group's every sync is not an event, and the last move is
+ * still told. Its own table, so it spends nothing of the settings' burst. */
+#define FZND_HOLDING_SLOTS 256u
+#define FZND_HOLDING_WINDOW_MS 2000u
+#define FZND_HOLDING_PREFIX "holding/"
+static fzn_rate_t holding_rate;
+static int holding_rate_tried;
+
+static void holding_publish(const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	char hex[2u * FZN_GROUP_ID_LEN + 1u];
+
+	hex_of(id, FZN_GROUP_ID_LEN, hex);
+	hex[2u * FZN_GROUP_ID_LEN] = '\0';
+	publish("holding", hex);
+}
+
+static void holding_due(void *ctx, const uint8_t *key, size_t key_len, const uint8_t *value,
+                        size_t value_len, unsigned long held)
+{
+	(void)ctx;
+	(void)key;
+	(void)key_len;
+	if (value_len != FZN_GROUP_ID_LEN)
+		return;
+	say(FZN_ENTRY_DEBUG, "node/groups", "a group's holding told after %lu move(s) held in its window", held);
+	holding_publish(value);
+}
+
+static void holding_moved(const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	uint8_t key[sizeof(FZND_HOLDING_PREFIX) - 1u + FZN_GROUP_ID_LEN];
+	int first = 0;
+
+	if (!holding_rate_tried) {
+		fzn_rate_slot_t *slots = calloc(FZND_HOLDING_SLOTS, sizeof(*slots));
+
+		holding_rate_tried = 1;
+		fzn_rate_init_zeroed(&holding_rate, slots, slots ? FZND_HOLDING_SLOTS : 0u);
+	}
+	memcpy(key, FZND_HOLDING_PREFIX, sizeof(FZND_HOLDING_PREFIX) - 1u);
+	memcpy(key + sizeof(FZND_HOLDING_PREFIX) - 1u, id, FZN_GROUP_ID_LEN);
+	/* REFUSED -- no table, or every slot holding a move -- tells it now, as
+	 * before the gate. */
+	if (fzn_rate_offer(&holding_rate, key, sizeof(key), id, FZN_GROUP_ID_LEN, FZND_HOLDING_WINDOW_MS, mono_ms(),
+	                   &first) == FZN_RATE_HELD) {
+		if (first)
+			say(FZN_ENTRY_DEBUG, "node/groups",
+			    "a group's holding moves faster than once in %u ms; its newest is told each window",
+			    FZND_HOLDING_WINDOW_MS);
+		return;
+	}
+	holding_publish(id);
+}
+
+/* THE MOVES HELD whose window has passed, told: from the loop. */
+static void holding_tick(void)
+{
+	if (holding_rate.rows)
+		(void)fzn_rate_due(&holding_rate, mono_ms(), (const uint8_t *)FZND_HOLDING_PREFIX,
+		                   sizeof(FZND_HOLDING_PREFIX) - 1u, holding_due, NULL);
+}
+
 /* WHAT `sender` JUST SAID IT HOLDS of this host's lines, sec 911: said only
- * by the page whose range holds this host. */
+ * by the page whose range holds this host. A change told, sec 2010 -- the
+ * first word heard from a host too, which a view showed as nothing held. */
 static void group_water_note(const fzn_group_t *g, const uint8_t *sender, const uint8_t *named,
                              size_t entries, const fzn_group_lines_range_t *range)
 {
+	fzn_group_line_water_t was;
 	uint32_t have = 0;
 
-	if (contact_id && fzn_group_host(g, sender)
-	    && fzn_group_lines_water_said(named, entries, range, contact_id->pubkey, &have))
-		(void)fzn_group_lines_water_keep(&group_lines, g->id, sender, have, wall_ms());
+	if (!contact_id || !fzn_group_host(g, sender)
+	    || !fzn_group_lines_water_said(named, entries, range, contact_id->pubkey, &have))
+		return;
+	if (fzn_group_lines_water(&group_lines, g->id, sender, &was) == FZN_GROUP_LINES_OK && was.have == have)
+		return;
+	if (fzn_group_lines_water_keep(&group_lines, g->id, sender, have, wall_ms()) != FZN_GROUP_LINES_OK) {
+		say(FZN_ENTRY_WARNING, "node/groups", "a member host's holding of %lu line(s) was not kept",
+		    (unsigned long)have);
+		return;
+	}
+	holding_moved(g->id);
 }
 
 /* WHAT THIS HOST HOLDS of `host`'s lines, its heads sorted: the last held, 0
@@ -54262,6 +54407,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
 			if (catalog_untold)
 				publish("catalog", NULL);
+			/* A MEMBER'S HOLDING MOVED, its window passed, sec 2010. */
+			LOOP_TIMED("holding_tick", holding_tick());
 			auth_refused_tick();
 #ifdef FZN_LOG_FILE_ON
 			LOOP_TIMED("log_settings_tick", log_settings_tick());

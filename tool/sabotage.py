@@ -33728,8 +33728,8 @@ SABOTAGES = [
 	(
 		"roster-removed-told-nobody",
 		"node/daemon.c",
-		"\t\tpublish(\"removed\", hex);\n",
-		"",
+		"told to clients\", hex, by);\n\t\tpublish(\"removed\", hex);\n",
+		"told to clients\", hex, by);\n",
 		"the member taken out hears nothing of it; make livecheck's live_group_roster d -- sec 1985",
 	),
 	(
@@ -33745,6 +33745,20 @@ SABOTAGES = [
 		"\t\t\t\t\tnode_messages.refuses = group_refuses;\n",
 		"",
 		"a line into a group this user was taken out of is taken and goes nowhere; make livecheck's live_group_roster d -- sec 1985",
+	),
+	(
+		"holding-moved-told-nobody",
+		"node/daemon.c",
+		"\tholding_moved(g->id);\n",
+		"",
+		"a member's holding of this host's lines moves with no event, and a view says they lack lines they hold; make livecheck's live_group_holding a -- sec 2010",
+	),
+	(
+		"removed-told-though-back-in",
+		"node/daemon.c",
+		"\t\t    && fzn_group_is_member(g, own.owner)) {\n\t\t\tsay(FZN_ENTRY_INFO,",
+		"\t\t    && 0) {\n\t\t\tsay(FZN_ENTRY_INFO,",
+		"a device asleep while its user was taken out and put back says they were taken out; make livecheck's live_group_holding b -- sec 2010",
 	),
 	(
 		"note-versions-unfolded",

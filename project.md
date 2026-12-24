@@ -98494,3 +98494,57 @@ renders it. Sabotage: five `devices-*` entries moved to `gui/pair_view.cpp`, and
 
 **Left:** diskcfgd's `pair_page` and netcfgd's `pair_view` to be replaced by this widget, in
 their trees, by their sessions.
+## 2010. A member's holding told as it moves, and a removal undone not told, 2026-12-24 {#holding-told}
+
+Status:  settled 2026-12-24
+Decides: holding-told
+
+fuzzypickles, inbox 20261224T1743Z, items 1 and 2, each seen on two of their hosts:
+
+- **A member's holding moved with no event.** What a member's host holds of this host's lines
+  (sec 911, `get group NAME water`) is kept when its sync names it, and nothing was told: a
+  view that read it on `event roster` said "has not all your lines yet" beside somebody who had
+  them, until its own look every ten seconds.
+- **`event removed ID` was said where the person was in the group again.** It was raised as
+  each act was taken (sec 1985), so a device asleep while somebody took its user out and put
+  them back took both acts in one answer and said "you were taken out" of a group its user is
+  in.
+
+**Built:**
+
+- **`event holding ID`**, the group's id, where a member's host says it holds a different count
+  of this host's lines than it last did, or says one for the first time. Its own word, not
+  `event roster`: who is in the group did not change, and a view reads only the water again.
+  Through its own gate (`node/rate.h`, 256 names, a 2 s window): four moves of a group at once,
+  then the newest each window, told by the loop when its window passes, so a busy group's every
+  sync is not an event and its last move is still told; a gate that has no room tells at once,
+  as before it. Like every event, a text line on `get events` (`node/events.h`); there is no
+  binary stream of events, and the moves come from the wire whichever leg the client uses.
+- **`event removed ID` by what stands**: an answer's acts are all taken first, and a removal
+  of this user is told -- the note logged, `event removed` raised -- only where the roster then
+  does not hold them. Taken out and in again in one answer is logged at info ("is in it
+  again ... not told as removed"); `event roster ID` is raised as before. With no memory to hold
+  a removal to the answer's end, it is told at once, as before, and a warning says so.
+
+**Limits, said:**
+- **The holding itself lags.** A member's host says what it holds when it next asks this host
+  for lines: measured at load 88 on the ml350, A writing a line into a group of two, D's
+  holding at A moved 5.8 s on once and 62 to 64 s on three times in four -- D's timed round, by
+  the times; why A's news did not start D's asking sooner was not read. The event is told
+  when the holding moves, not sooner.
+- **A removal and an adding back in two answers**, from two hosts or two rounds, are still told
+  as a removal and then a roster change, since the first answer's roster does not hold the
+  person; the client reads the roster again on the second.
+
+**Other trees:** fuzzypickles' view that shows a member's holding takes `event holding ID` to
+read `get group NAME water` again, in place of its ten-second look.
+
+**Tests:** `tool/live_group_holding.py` (A cy, D dan, contacts; crew made at A with D in it):
+a, A writes a line and hears `event holding ID` within 75 s, D's water then higher; b, D
+stopped, A takes D out and puts D back, D started again takes both acts and says no `event
+removed` nor logs a removal, and its next line goes. At ba77ce7e both fail: a heard only
+`event message -`, b raised `event removed ID`. `live_group_roster.py` still passes (d, a
+removal that stands is told in 3.8 s). Sabotage: `holding-moved-told-nobody` and
+`removed-told-though-back-in`, each caught by `live_group_holding`; `roster-removed-told-nobody`
+now names the publish in `removed_told`, and is still caught by `live_group_roster` d. Each
+applied by hand, seen to fail, and restored.

@@ -9423,6 +9423,8 @@ endif
 	@timeout 1160 python3 tool/live_group_backfill.py $(FUZZNETD)
 	@# A ROSTER CHANGED ELSEWHERE, TOLD AS IT HAPPENS (sec 1985).
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_group_roster.py $(FUZZNETD)
+	@# A MEMBER'S HOLDING TOLD AS IT MOVES, A REMOVAL UNDONE NOT TOLD (sec 2010).
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_group_holding.py $(FUZZNETD)
 	@timeout 90 python3 tool/live_socket.py $(FUZZNETD)
 	@timeout 60 python3 tool/live_help.py $(FUZZNETD) $(BRIDGE)
 	@timeout 150 python3 tool/live_tags.py $(FUZZNETD)
