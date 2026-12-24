@@ -191,8 +191,11 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	backup_acts->addWidget(m_restore);
 	backup_acts->addStretch(1);
 	more->addLayout(backup_acts);
+	/* IT ONLY TAKES OUT (sec 1870), said where it is made: fuzzypickles met it with every device
+	 * in charge lost and the spare in hand, and nothing had said so. */
 	auto *spare_note = fzn_plain_label(tr("A spare is one more say in your devices, on paper. If one of them is stolen and "
-	                                      "takes the others out, the spare counts with the device in your hand. Keep it "
+	                                      "takes the others out, the spare counts with the device in your hand. It takes "
+	                                      "devices out and puts none in charge: a backup is what brings one back. Keep it "
 	                                      "away from them all: whoever reads it has that say."),
 	                                   this);
 	spare_note->setWordWrap(true);
@@ -948,7 +951,8 @@ bool fzn_hosts_view::make_spare()
 	m_spare_make->setEnabled(false);
 	read_spares();
 	say(tr("Write this down, every letter, and put it somewhere your devices are not. It is not shown again and no "
-	       "device keeps it."));
+	       "device keeps it. It takes devices out and puts none in charge: with every device in charge lost, only a "
+	       "backup of one of them, restored, puts a device in charge again."));
 	return true;
 }
 

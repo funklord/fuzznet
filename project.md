@@ -96817,3 +96817,12 @@ up...*, and ran the node's refusal into its own sentence with no full stop. No w
 **Tests:** `estate_tree_test` (alone and offered, put in charge, two machines not alone, alone
 elsewhere, lost with nobody left, the refusal's sentences), `tool/live_alone.py` a to d.
 Sabotage: four entries.
+
+**A spare takes out and puts nobody in charge.** With both in charge lost and the spare in hand,
+a third device takes them out and then cannot put itself in charge. Sec 1870 settles it -- "It
+only takes out", so that whoever finds the paper cannot quietly add a device of their own -- and
+nothing said so where it is made or met. Now the hosts window says it beside the spare and on
+making one, `spare-make` and its help say it, and `estate-root-add` refused with a spare in hand
+says the spare does not do that and a backup restored does (sec 1761, and the way above).
+
+**Tests:** `hosts_view_test`, `tool/live_stolen.py` e3. Sabotage: two entries.

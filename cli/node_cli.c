@@ -470,7 +470,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                              on each; asked on any one device in charge)\n"
 	      "  spare-make                  (one more say in your devices, on paper: printed once\n"
 	      "                              and kept on none of them; estate-root-remove takes\n"
-	      "                              it back)\n"
+	      "                              it back. It takes devices out and puts none in\n"
+	      "                              charge: only a backup does that)\n"
 	      "  spare-use                   (typed in, a line of input: host-gone here counts\n"
 	      "                              twice for ten minutes, which settles two devices\n"
 	      "                              that each took the other out)\n"
@@ -5656,6 +5657,17 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 		}
 		rc = fzn_rpc_preset_choose(&g_call, o->value, strlen(o->value));
 	}
+	if (rc != FZN_RPC_OK && strcmp(cmd, "estate-root-add") == 0) {
+		uint64_t seconds = 0;
+		int held_rc = 0;
+		(void)call_failed(rc);
+		/* A SPARE IN HAND, and refused all the same: it only takes out (sec 1870), which
+		 * fuzzypickles met with every device in charge lost and the spare in hand. */
+		if (fzn_rpc_spare_held(&g_call, &seconds, &held_rc) == 1)
+			printf("the spare in hand takes devices out and puts none in charge: a backup of a device that was in "
+			       "charge, restored, is what can\n");
+		return 1;
+	}
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("done: %s\n", cmd);
 	return 0;
@@ -6417,7 +6429,9 @@ static int do_spare_make(void) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("%s\n", text);
 	memset(text, 0, sizeof text);
-	fprintf(stderr, "write it down and put it where your devices are not: it is kept on none and not shown again\n");
+	fprintf(stderr, "write it down and put it where your devices are not: it is kept on none and not shown again\n"
+	                "it takes devices out and puts none in charge: with every device in charge lost it takes them out, "
+	                "and only a backup of one of them, restored, puts a device in charge again\n");
 	return 0;
 }
 

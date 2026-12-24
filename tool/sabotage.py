@@ -32085,6 +32085,20 @@ SABOTAGES = [
 		"\tif (0) {\n\t\t/* NOBODY IN CHARGE IS LEFT",
 		"live_alone b only: host-lost with nobody in charge left names host-gone here, which cannot be -- sec 1969",
 	),
+	(
+		"spare-made-says-only-out",
+		"gui/hosts_view.cpp",
+		"\"device keeps it. It takes devices out and puts none in charge: with every device in charge lost, only a \"\n\t       \"backup of one of them, restored, puts a device in charge again.\"",
+		"\"device keeps it.\"",
+		"a spare made is not said to put nobody in charge; caught by hosts_view_test -- sec 1969",
+	),
+	(
+		"spare-held-root-add-said",
+		"cli/node_cli.c",
+		"\t\tif (fzn_rpc_spare_held(&g_call, &seconds, &held_rc) == 1)\n",
+		"\t\tif (0)\n",
+		"live_stolen e3 only: a device put in charge with the spare in hand is refused without saying the spare cannot -- sec 1969",
+	),
 ]
 
 

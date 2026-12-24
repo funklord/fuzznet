@@ -10,6 +10,8 @@
     d  A and B each put the other out: neither has a say, and the alarm says what to do
     e  the spare A wrote down before, typed in at A as it was spaced on the paper: A is in
        charge again on every device, and B is not
+    e3 the spare in hand at D, which is in charge of nothing: D putting itself in charge is
+       refused, and said to be a thing the spare does not do (sec 1969)
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -168,6 +170,16 @@ def main(argv):
 			if r.returncode or said("a", "get spare") != "ok none":
 				raise failed("e2: fuzznet spare-away did not put it away: %r, then %r" % (r.stdout + r.stderr, said("a", "get spare")))
 			print("livecheck: e2: the spare in hand was said, and put away")
+			# e3: THE SPARE ONLY TAKES OUT (sec 1870), said where it is met (fuzzypickles, item 5).
+			r = subprocess.run([fuzznet, "spare-use", "--node-socket", socks["d"]], capture_output=True, text=True,
+			                   timeout=60, input=spare + "\n")
+			if r.returncode:
+				raise failed("e3: the spare was not taken at D: %r" % (r.stdout + r.stderr))
+			r = subprocess.run([fuzznet, "estate-root-add", "--key", key["d"], "--node-socket", socks["d"]],
+			                   capture_output=True, text=True, timeout=60)
+			if r.returncode != 1 or "puts none in charge" not in r.stdout + r.stderr:
+				raise failed("e3: D putting itself in charge with the spare answered %d: %r" % (r.returncode, r.stdout + r.stderr))
+			print("livecheck: e3: with the spare in hand, putting a device in charge is refused and said not to be its")
 			print("livecheck: a device in charge stolen: passed")
 			return 0
 		finally:

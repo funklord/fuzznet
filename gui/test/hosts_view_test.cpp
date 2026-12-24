@@ -472,6 +472,14 @@ int main(int argc, char **argv)
 		CHECK(!v.make_spare() && v.spare_shown().isEmpty() && v.status().contains("not in charge"), "a spare refused is shown, or why is not");
 		spare_refused = 0;
 		CHECK(v.spares() == "You have no spare." && v.make_spare() && v.spares().contains("made 2026-12-09"), "that there is a spare is not said");
+		/* IT ONLY TAKES OUT, said where it is made (fuzzypickles, the day something goes wrong, item 5). */
+		CHECK(v.status().contains("puts none in charge"), "making a spare did not say it puts nobody in charge");
+		{
+			bool said = false;
+			for (QLabel *l : v.findChildren<QLabel *>())
+				said = said || (l->text().startsWith("A spare is") && l->text().contains("puts none in charge"));
+			CHECK(said, "beside the spare, nothing says it puts nobody in charge");
+		}
 		CHECK(v.spare_shown().startsWith("FZS1:\nABCD EFGH IJKL MNOP\n") && QString(v.spare_shown()).remove(' ').remove('\n') == SPARE,
 		      "a spare is not shown whole, in fours");
 		QString typed = v.spare_shown();
