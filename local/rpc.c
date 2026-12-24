@@ -318,33 +318,6 @@ static int machines_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len,
 	return FZN_RPC_OK;
 }
 
-struct identity_read {
-	uint8_t *host, *user;
-	int got;
-};
-
-static int identity_row_read(void *ctx, unsigned op, situ_view_t v) {
-	struct identity_read *r = ctx;
-	situ_view_t b;
-	if (op != FZN_MACHINES_LOCAL_OP_IDENTITY_ROW || r->got
-	    || fzn_machines_local_message_body_identity_row_view(v, &b) != SITU_OK)
-		return 0;
-	if (r->host) memcpy(r->host, fzn_machines_local_identity_row_host_ptr(b), 32);
-	if (r->user) memcpy(r->user, fzn_machines_local_identity_row_user_ptr(b), 32);
-	r->got = 1;
-	return 1;
-}
-
-/* WHO THIS HOST AND ITS USER ARE, as `get identity` says: either key NULL
- * where not wanted. */
-static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t user[32], int *text) {
-	static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_IDENTITY };
-	struct identity_read r = { host, user, 0 };
-	const int rc = machines_binary(c, req, sizeof req, identity_row_read, &r, text);
-	if (*text || rc != FZN_RPC_OK) return rc;
-	return r.got ? FZN_RPC_OK : unreadable(c);
-}
-
 /* A FIELD OF FIXED WIDTH, ended. */
 static void machines_copy(char *out, size_t cap, const uint8_t *f, size_t n) {
 	if (n >= cap) n = cap - 1;
@@ -5060,7 +5033,8 @@ static int identity_ask(fzn_rpc_t *c, const uint8_t *req, size_t req_len, unsign
 	return FZN_RPC_OK;
 }
 
-/* `get identity` in binary: this host's key and its user's. */
+/* `get identity` in binary: this host's key and its user's, either NULL
+ * where not wanted -- the one way any call here asks it (secs 2001, 2002). */
 static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t root[32], int *text) {
 	static const uint8_t ask[] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_IDENTITY };
 	static struct identity_answer a;
@@ -5068,8 +5042,8 @@ static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t root[32], int
 	const int rc = identity_ask(c, ask, sizeof ask, FZN_IDENTITY_LOCAL_OP_IDENTITY_ROW, &a, &v, text);
 	if (*text || rc != FZN_RPC_OK) return rc;
 	if (fzn_identity_local_message_body_identity_row_view(v, &b) != SITU_OK) return unreadable(c);
-	memcpy(host, fzn_identity_local_identity_row_host_ptr(b), 32);
-	memcpy(root, fzn_identity_local_identity_row_root_ptr(b), 32);
+	if (host) memcpy(host, fzn_identity_local_identity_row_host_ptr(b), 32);
+	if (root) memcpy(root, fzn_identity_local_identity_row_root_ptr(b), 32);
 	return FZN_RPC_OK;
 }
 

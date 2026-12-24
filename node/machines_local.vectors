@@ -2,8 +2,6 @@
 # in its header comment, so the description is held to a writer other than its
 # compiler. 0x1F is FZN_CMD_MACHINES (31); the op is the SUBCMD, 128 (0x80) on.
 
-message identity         1F 80
-message identity_row     1F 81 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message hostups          1F 82
 message hostup_row       1F 83 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 03 6E 61 73 00 00 00 00 00 00 00 64 00 00 00 00 00 00 00 3C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 A0
 message losts            1F 84

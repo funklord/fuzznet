@@ -1,9 +1,11 @@
-// This user's machines as the local leg asks of them in binary: who this host
-// and its user are, the holds keeping a machine up (sec 1815), the devices
-// marked lost (sec 1831), the alarms raised (sec 1817), what this host relays
-// for others (sec 596), the addresses others see it at (sec 653), the hosts
-// heard on its own network (sec 624), and a sibling's address (sec 638):
-// project.md sec 2001.
+// This user's machines as the local leg asks of them in binary: the holds
+// keeping a machine up (sec 1815), the devices marked lost (sec 1831), the
+// alarms raised (sec 1817), what this host relays for others (sec 596), the
+// addresses others see it at (sec 653), the hosts heard on its own network
+// (sec 624), and a sibling's address (sec 638): project.md sec 2001. Who
+// this host and its user are is the identity category's (identity_local.situ,
+// sec 2002), asked there alone; its two ops here, 128 and 129, were taken
+// out and nothing renumbered.
 //
 // FZN_CMD_MACHINES (31, wire/cmd.h), the local leg's alone as the logins'
 // 30 is: none of these is asked between hosts. Every op runs its text verb's
@@ -16,8 +18,6 @@ target buffer;
 endian big;
 
 enum op : u8 {
-	identity         = 128, // who this host and its user are, as `get identity`
-	identity_row     = 129, // an answer: the two keys
 	hostups          = 130, // every hold, as `list hostup`, every page
 	hostup_row       = 131, // an answer: one hold
 	losts            = 132, // every key marked lost here, as `list lost`, every page
@@ -41,11 +41,6 @@ enum op : u8 {
 }
 
 struct nothing {
-}
-
-struct identity_row {
-	u8   host[32];
-	u8   user[32];
 }
 
 // TARGET and HOLDER the first sixteen hex digits of each key; TAG as the
@@ -161,8 +156,6 @@ struct message {
 	op   op;
 
 	variant body switch (op) {
-		case op.identity:         nothing          identity;
-		case op.identity_row:     identity_row     identity_row;
 		case op.hostups:          nothing          hostups;
 		case op.hostup_row:       hostup_row       hostup_row;
 		case op.losts:            nothing          losts;

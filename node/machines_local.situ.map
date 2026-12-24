@@ -44,10 +44,6 @@ struct hostup_row size=65..320 mutate=Shifting address=Unstable repr=ValueConver
   hostup_row.every                       offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   hostup_row.until                       offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
 
-struct identity_row size=64 atomic=NonAtomic
-  identity_row.host                      offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
-  identity_row.user                      offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
-
 struct lan_head_row size=1
   lan_head_row.probed                    offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
 
@@ -82,10 +78,6 @@ struct message size=2..555 mutate=Shifting address=Unstable repr=ValueConverted 
   message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 553) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
-  message.body.identity                  offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
-  message.body.identity_row              offset=AbsoluteStatic(0x02) size=Fixed(64) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
-  message.body.identity_row.host         offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
-  message.body.identity_row.user         offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.hostups                   offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.hostup_row                offset=AbsoluteStatic(0x02) size=Bounded(65, 320) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.hostup_row.target         offset=AbsoluteStatic(0x02) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic

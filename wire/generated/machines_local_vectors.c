@@ -111,54 +111,6 @@ static inline int situ_check_run(const struct situ_check_case *cases,
 
 #include "machines_local.h"
 
-/* message / identity */
-static const uint8_t vector_message_identity[2u] = {
-	0x1F, 0x80,
-};
-
-static void test_message_identity(void **state)
-{
-	uint8_t     buf[2u];
-	situ_msg_t  msg;
-	situ_view_t view;
-
-	(void)state;
-	memcpy(buf, vector_message_identity, sizeof(buf));
-	situ_msg_init(&msg, buf, 2u);
-	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 2u, &view), SITU_OK);
-	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
-
-	/* Every value written back through its own setter must reproduce the
-	 * bytes it came from. This is what catches a layout change. */
-	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
-	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
-	situ_check_bytes(buf, vector_message_identity, sizeof(buf));
-}
-
-/* message / identity_row */
-static const uint8_t vector_message_identity_row[66u] = {
-	0x1F, 0x81, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
-};
-
-static void test_message_identity_row(void **state)
-{
-	uint8_t     buf[66u];
-	situ_msg_t  msg;
-	situ_view_t view;
-
-	(void)state;
-	memcpy(buf, vector_message_identity_row, sizeof(buf));
-	situ_msg_init(&msg, buf, 66u);
-	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 66u, &view), SITU_OK);
-	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
-
-	/* Every value written back through its own setter must reproduce the
-	 * bytes it came from. This is what catches a layout change. */
-	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
-	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
-	situ_check_bytes(buf, vector_message_identity_row, sizeof(buf));
-}
-
 /* message / hostups */
 static const uint8_t vector_message_hostups[2u] = {
 	0x1F, 0x82,
@@ -618,8 +570,6 @@ static void test_message_sibling_address(void **state)
 int main(void)
 {
 	const struct situ_check_case tests[] = {
-		situ_check_case(test_message_identity),
-		situ_check_case(test_message_identity_row),
 		situ_check_case(test_message_hostups),
 		situ_check_case(test_message_hostup_row),
 		situ_check_case(test_message_losts),

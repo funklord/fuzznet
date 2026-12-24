@@ -24,8 +24,6 @@ extern "C" {
 /** enum op : u8 -- unknown values are error
  */
 typedef enum fzn_machines_local_op {
-	FZN_MACHINES_LOCAL_OP_IDENTITY = 128,
-	FZN_MACHINES_LOCAL_OP_IDENTITY_ROW = 129,
 	FZN_MACHINES_LOCAL_OP_HOSTUPS = 130,
 	FZN_MACHINES_LOCAL_OP_HOSTUP_ROW = 131,
 	FZN_MACHINES_LOCAL_OP_LOSTS = 132,
@@ -52,8 +50,6 @@ typedef enum fzn_machines_local_op {
 static inline int fzn_machines_local_op_is_known(fzn_machines_local_op_t value)
 {
 	switch (value) {
-	case FZN_MACHINES_LOCAL_OP_IDENTITY:
-	case FZN_MACHINES_LOCAL_OP_IDENTITY_ROW:
 	case FZN_MACHINES_LOCAL_OP_HOSTUPS:
 	case FZN_MACHINES_LOCAL_OP_HOSTUP_ROW:
 	case FZN_MACHINES_LOCAL_OP_LOSTS:
@@ -125,70 +121,6 @@ situ_err_t fzn_machines_local_nothing_validate(situ_view_t view);
  * a macro, so nothing here costs a string (0051).
  */
 situ_err_t fzn_machines_local_nothing_check(situ_view_t view, uint32_t *which);
-
-/* ---- struct identity_row ---- */
-
-#define FZN_MACHINES_LOCAL_IDENTITY_ROW_SIZE_FIXED 64u
-#define FZN_MACHINES_LOCAL_IDENTITY_ROW_SIZE_MIN   64u
-#define FZN_MACHINES_LOCAL_IDENTITY_ROW_SIZE_MAX   64u
-
-/* INVALIDATION: nothing invalidates a identity_row view.
- * Every member has a fixed size, so no write can move another.
- */
-/** Acquire a view. This is the one bounds check; the field
- * accessors below are constant offsets from the view base.
- */
-static inline situ_err_t fzn_machines_local_identity_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
-{
-	return situ_view_at(msg, offset, FZN_MACHINES_LOCAL_IDENTITY_ROW_SIZE_FIXED, out);
-}
-
-/** identity_row.host : u8  at AbsoluteStatic(0x00)
- * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
- */
-#define FZN_MACHINES_LOCAL_IDENTITY_ROW_HOST_COUNT 32u
-static inline uint8_t *fzn_machines_local_identity_row_host_ptr(situ_view_t view)
-{
-	return situ_base(view) + 0u;
-}
-
-/** identity_row.user : u8  at AbsoluteStatic(0x20)
- * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
- */
-#define FZN_MACHINES_LOCAL_IDENTITY_ROW_USER_COUNT 32u
-static inline uint8_t *fzn_machines_local_identity_row_user_ptr(situ_view_t view)
-{
-	return situ_base(view) + 32u;
-}
-
-/** How many bytes a whole `identity_row` needs, given `have` of them.
- *
- * This one has a single size, so the answer never depends on the bytes.
- * It is generated anyway: a caller framing a stream should not have to
- * write one loop for the fixed messages and another for the rest, and
- * a struct that gains a length field later keeps the same call.
- */
-static inline situ_err_t fzn_machines_local_identity_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
-{
-	(void)data;
-	*need = FZN_MACHINES_LOCAL_IDENTITY_ROW_SIZE_FIXED;
-	return have >= FZN_MACHINES_LOCAL_IDENTITY_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
-}
-
-/** Check every constraint this schema states: [must_eq], [max],
- * [min], and the reserved-bit policy. Called on parse under
- * SITU_CHECKED, and available explicitly in any build.
- */
-situ_err_t fzn_machines_local_identity_row_validate(situ_view_t view);
-
-/** The same walk, naming the member that refused. `*which` is one
- * of the ids below on a refusal and 0xFFFFFFFF when nothing
- * refused -- it is written either way, so a caller must not
- * expect its own value to survive the call. NULL asks for
- * the verdict alone. The id is the contract and the name is
- * a macro, so nothing here costs a string (0051).
- */
-situ_err_t fzn_machines_local_identity_row_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct hostup_row ---- */
 
@@ -2571,42 +2503,12 @@ static inline fzn_machines_local_op_t fzn_machines_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 553) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `identity`, `identity_row`, `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address` is
+/** `body` is a variant: exactly one of `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
  *
- * message.body.identity, present when the discriminant selects `op.identity`.
- *
- * Reading another arm's bytes as this one's stays inside the view
- * and means nothing, so the accessor asks first and refuses. The
- * code is `default: error`'s, being the same mistake from the
- * other end.
- */
-static inline situ_err_t fzn_machines_local_message_body_identity_view(situ_view_t view, situ_view_t *out)
-{
-	if (fzn_machines_local_message_op_get(view) != 128u) {
-		return SITU_ERR_VERSION;
-	}
-	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_NOTHING_SIZE_FIXED, out);
-}
-
-/** message.body.identity_row, present when the discriminant selects `op.identity_row`.
- *
- * Reading another arm's bytes as this one's stays inside the view
- * and means nothing, so the accessor asks first and refuses. The
- * code is `default: error`'s, being the same mistake from the
- * other end.
- */
-static inline situ_err_t fzn_machines_local_message_body_identity_row_view(situ_view_t view, situ_view_t *out)
-{
-	if (fzn_machines_local_message_op_get(view) != 129u) {
-		return SITU_ERR_VERSION;
-	}
-	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_IDENTITY_ROW_SIZE_FIXED, out);
-}
-
-/** message.body.hostups, present when the discriminant selects `op.hostups`.
+ * message.body.hostups, present when the discriminant selects `op.hostups`.
  *
  * Reading another arm's bytes as this one's stays inside the view
  * and means nothing, so the accessor asks first and refuses. The
@@ -3086,21 +2988,7 @@ static inline situ_err_t fzn_machines_local_message_required(const uint8_t *data
 		uint32_t   part = 0u;
 		situ_err_t e = SITU_OK;
 
-		if (fzn_machines_local_message_op_get(view) == 128u) {
-			e = fzn_machines_local_nothing_required(data + pos,
-			                situ_remaining_u32(have, pos), &part);
-			if (e != SITU_OK) {
-				*need = situ_need_u32(at, part);
-				return SITU_ERR_TRUNCATED;
-			}
-		} else if (fzn_machines_local_message_op_get(view) == 129u) {
-			e = fzn_machines_local_identity_row_required(data + pos,
-			                situ_remaining_u32(have, pos), &part);
-			if (e != SITU_OK) {
-				*need = situ_need_u32(at, part);
-				return SITU_ERR_TRUNCATED;
-			}
-		} else if (fzn_machines_local_message_op_get(view) == 130u) {
+		if (fzn_machines_local_message_op_get(view) == 130u) {
 			e = fzn_machines_local_nothing_required(data + pos,
 			                situ_remaining_u32(have, pos), &part);
 			if (e != SITU_OK) {
@@ -3270,27 +3158,25 @@ situ_err_t fzn_machines_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MACHINES_LOCAL_MESSAGE_CMD_CHECK 0u
 #define FZN_MACHINES_LOCAL_MESSAGE_OP_CHECK 1u
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_CHECK 2u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_IDENTITY_CHECK 3u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_IDENTITY_ROW_CHECK 4u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_HOSTUPS_CHECK 5u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_HOSTUP_ROW_CHECK 6u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOSTS_CHECK 7u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_ROW_CHECK 8u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_MARK_CHECK 9u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_FOUND_CHECK 10u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_TOLD_ROW_CHECK 11u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ALARMS_CHECK 12u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ALARM_ROW_CHECK 13u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RELAY_CHECK 14u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RELAY_ROW_CHECK 15u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RELAY_PEER_ROW_CHECK 16u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ADDRESSES_CHECK 17u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ADDRESS_HEAD_ROW_CHECK 18u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ADDRESS_ROW_CHECK 19u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LAN_CHECK 20u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LAN_HEAD_ROW_CHECK 21u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LAN_ROW_CHECK 22u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_SIBLING_ADDRESS_CHECK 23u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_HOSTUPS_CHECK 3u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_HOSTUP_ROW_CHECK 4u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOSTS_CHECK 5u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_ROW_CHECK 6u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_MARK_CHECK 7u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_FOUND_CHECK 8u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOST_TOLD_ROW_CHECK 9u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ALARMS_CHECK 10u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ALARM_ROW_CHECK 11u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RELAY_CHECK 12u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RELAY_ROW_CHECK 13u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RELAY_PEER_ROW_CHECK 14u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ADDRESSES_CHECK 15u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ADDRESS_HEAD_ROW_CHECK 16u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_ADDRESS_ROW_CHECK 17u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LAN_CHECK 18u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LAN_HEAD_ROW_CHECK 19u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_LAN_ROW_CHECK 20u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_SIBLING_ADDRESS_CHECK 21u
 
 #ifdef __cplusplus
 }

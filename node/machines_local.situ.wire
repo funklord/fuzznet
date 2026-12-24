@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  identity=128 identity_row=129 hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148
+  hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148
 
 struct address_head_row size=6
   @0x0000   2         u16        asked  big
@@ -53,10 +53,6 @@ struct hostup_row size=65..320
   ~         8         u64        lasts  big
   ~         8         u64        every  big
   ~         8         u64        until  big
-
-struct identity_row size=64
-  @0x0000   32        u8         host  big
-  @0x0020   32        u8         user  big
 
 struct lan_head_row size=1
   @0x0000   1         u8         probed  max=1
@@ -93,8 +89,6 @@ struct message size=2..555
   @0x0001   1         op         op
   @0x0002   0..553    variant    body
   body switch: op
-  body case 128: identity nothing
-  body case 129: identity_row identity_row
   body case 130: hostups nothing
   body case 131: hostup_row hostup_row
   body case 132: losts nothing

@@ -3484,6 +3484,19 @@ static void mrow(struct bscript *s, size_t i, uint8_t *row, uint32_t row_len,
 		framed(s, i, m, n);
 }
 
+/* WHO THIS IS, as the identity category answers it (sec 2002): the one
+ * identity op every call here asks, the machines' own taken out. */
+static void mident(struct bscript *s, size_t i, const uint8_t host[32], const uint8_t root[32])
+{
+	uint8_t row[96], m[200];
+	uint32_t row_len = 0, n = 0;
+
+	if (fzn_identity_local_identity_row_build(row, sizeof(row), host, root, &row_len) == SITU_OK
+	    && fzn_identity_local_message_build_identity_row(m, sizeof(m), (uint8_t)FZN_CMD_IDENTITY, row, row_len, &n)
+	               == SITU_OK)
+		framed(s, i, m, n);
+}
+
 struct machines_seen {
 	fzn_rpc_alarm_t alarms[2];
 	fzn_rpc_lost_t lost[2];
@@ -3612,12 +3625,11 @@ static void test_machines_in_binary(void)
 	      "the holds were not read in binary");
 
 	/* WHO THIS IS: the user's key, another than before, is joined. */
-	if (fzn_machines_local_identity_row_build(row, sizeof(row), key, user, &row_len) == SITU_OK)
-		mrow(&who, 0, row, row_len, fzn_machines_local_message_build_identity_row);
+	mident(&who, 0, key, user);
 	status_onto(&who, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &who);
 	CHECK(fzn_rpc_device_joined(&c, other, &joined) == FZN_RPC_OK && joined == 1 && who.asked_len[0] == 2u
-	              && who.asked[0][0] == 0x1f && who.asked[0][1] == 0x80,
+	              && who.asked[0][0] == FZN_CMD_IDENTITY && who.asked[0][1] == 0x80,
 	      "who this is was not read in binary for a device joining");
 
 	if (fzn_machines_local_relay_row_build(row, sizeof(row), 1u, 4096u, 3600u, &row_len) == SITU_OK)
@@ -3681,8 +3693,7 @@ static void test_machines_in_binary(void)
 
 		/* A GROUP'S MEMBERS BY ITS NAME: who this is, the group's id by the
 		 * listing, then its roster. */
-		if (fzn_machines_local_identity_row_build(row, sizeof(row), key, user, &row_len) == SITU_OK)
-			mrow(&members, 0, row, row_len, fzn_machines_local_message_build_identity_row);
+		mident(&members, 0, key, user);
 		status_onto(&members, 0, FZN_STATUS_OK, NULL);
 		if (fzn_groups_local_row_build(row, sizeof(row), other, 2u, 1u, 0u, (const uint8_t *)"kids", 4u, &row_len) == SITU_OK
 		    && fzn_groups_local_message_build_row(m, sizeof(m), (uint8_t)FZN_CMD_GROUPS, row, row_len, &n) == SITU_OK)
@@ -3696,7 +3707,7 @@ static void test_machines_in_binary(void)
 		bon(&c, &members);
 		CHECK(fzn_rpc_group_members(&c, "kids", 4, &gm) == FZN_RPC_OK && gm.member_count == 1u && gm.is_admin
 		              && !memcmp(gm.members[0].root_pubkey, user, 32) && gm.group_name_len == 4u
-		              && members.asked[0][0] == 0x1f && members.asked[2][0] == FZN_CMD_GROUPS
+		              && members.asked[0][0] == FZN_CMD_IDENTITY && members.asked[2][0] == FZN_CMD_GROUPS
 		              && !memcmp(members.asked[2] + 2, other, 32),
 		      "a group's members by its name were not read in binary");
 	}

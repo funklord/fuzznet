@@ -37030,8 +37030,6 @@ static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	static char reply[FZN_REPLY_MAX + 1u];
 	char arg[512], hex[2u * FZN_PUBKEY_LEN + 1u];
 	const char *rest = NULL;
-	uint8_t out[96], host[FZN_PUBKEY_LEN], user[FZN_PUBKEY_LEN];
-	uint32_t out_len = 0;
 	situ_msg_t m;
 	situ_view_t v, f;
 	size_t r, n;
@@ -37043,19 +37041,6 @@ static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	if (!running_admin)
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node runs no verbs"), 0;
 	switch (fzn_machines_local_message_op_get(v)) {
-	case FZN_MACHINES_LOCAL_OP_IDENTITY:
-		r = moved_ask(origin, FZN_VERB_GET, "identity", 8u, reply, sizeof(reply));
-		if (!moved_ok(fd, reply, r, &rest))
-			return 0;
-		/* `HOST USER`, each in hex. */
-		if (strlen(rest) != 4u * FZN_PUBKEY_LEN + 1u || rest[2u * FZN_PUBKEY_LEN] != ' '
-		    || !unhex32((const uint8_t *)rest, 2u * FZN_PUBKEY_LEN, host)
-		    || !unhex32((const uint8_t *)rest + 2u * FZN_PUBKEY_LEN + 1u, 2u * FZN_PUBKEY_LEN, user))
-			return local_binary_status(fd, FZN_STATUS_ERROR, "who this is would not read"), 0;
-		if (fzn_machines_local_identity_row_build(out, sizeof(out), host, user, &out_len) != SITU_OK
-		    || !machines_put(fd, out, out_len, fzn_machines_local_message_build_identity_row))
-			return 0;
-		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 	case FZN_MACHINES_LOCAL_OP_HOSTUPS:
 		return machines_pages(fd, origin, "hostup", hostup_row_put);
 	case FZN_MACHINES_LOCAL_OP_LOSTS:

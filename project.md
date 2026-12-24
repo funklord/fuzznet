@@ -98104,10 +98104,12 @@ binary, opens the door, reads it back, asks the code and shuts it; `live_visit`,
 `live_apart` and `live_auth` pass through the CLI. Sabotage: `door-binary-*`,
 `visitors-binary-quiet-lost`, `visited-binary-name-lost`, `visit-code-binary-fresh-lost`.
 
-- **MACHINES (31), a category of its own** (`node/machines_local.situ`, ops 128-148, the local
-  leg's alone as LOGINS 30 is: the members category is full to 239): `identity` answered by an
-  `identity_row` (`fzn_rpc_device_joined`, and the identity step of `fzn_rpc_group_members`
-  and `fzn_rpc_visit_rule_start`); `hostups`, `losts` and `alarms` a row each
+- **MACHINES (31), a category of its own** (`node/machines_local.situ`, ops 130-148, the local
+  leg's alone as LOGINS 30 is: the members category is full to 239). Who this host and its user
+  are -- for `fzn_rpc_device_joined`, and the identity step of `fzn_rpc_group_members` and
+  `fzn_rpc_visit_rule_start` -- is asked of IDENTITY 32's `identity` (sec 2002), the one op for
+  it: this category's own `identity` and `identity_row`, 128 and 129, were taken out when the
+  two were integrated, and nothing was renumbered. `hostups`, `losts` and `alarms` a row each
   (`fzn_rpc_hostup_list`, `lost_list`, `alarm_list`); `lost_mark` and `lost_found` answered by
   a `lost_told_row`; `relay` by a `relay_row` and a `relay_peer_row` each (`relay_status`);
   `addresses` and `lan`, PROBE 1 asking `fetch address|lan` first, by a head row and a row each
@@ -98118,8 +98120,8 @@ binary, opens the door, reads it back, asks the code and shuts it; `live_visit`,
 
 **Tested (machines):** `rpc_test`'s `test_machines_in_binary` (request bytes, rows, a refusal in
 the node's words, a node of before asked `list alarm 0`, a sibling's address by its key, a
-group's members by name); `rpc_probe` holds the alarm, lost, hold, relay, address, lan and
-identity readings to the binary leg; `live_rpc`, `live_node_cli`, `live_lost` and `live_at`
+group's members by name, the identity asked of IDENTITY 32); `rpc_probe` holds the alarm,
+lost, hold, relay, address, lan and identity readings to the binary leg; `live_rpc`, `live_node_cli`, `live_lost` and `live_at`
 pass. Sabotage: seven `machines-binary-*` entries. Not run: `live_device`, which needs the
 bridge and the device simulator.
 
@@ -98164,8 +98166,10 @@ falls back to its verb where the node answers malformed, as sec 1958's do.
   checks -- this user's alone, a reset only of this host's own key -- hold for the binary too.
   `fzn_rpc_prekey_show`, `_identity_reset` (the user's key checked against `identity` first),
   `_identity_backup`, `_identity_generate` and `_host_create` (an identity there said from
-  `identity`), `_host_join_request` (its record) and `_host_join_approve` ask in binary. A CMD
-  past 0x1f is fine on the local leg: the frame's first byte is its length's, not the CMD.
+  `identity`), `_host_join_request` (its record) and `_host_join_approve` ask in binary, and so
+  do sec 2001's `fzn_rpc_device_joined`, `_group_members` and `_visit_rule_start`: `identity`
+  here is the one way the client asks who this is, either key left unasked where not wanted. A
+  CMD past 0x1f is fine on the local leg: the frame's first byte is its length's, not the CMD.
 - **SETTINGS (24), op 150**: `host_setting`, another host's setting set or cleared as `set|remove
   setting host=HOST KEY [VALUE]`; `fzn_rpc_host_unlink_estate` and `_relink_estate` set and clear
   its `host/unlinked` by it.
