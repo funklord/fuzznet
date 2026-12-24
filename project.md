@@ -96524,3 +96524,34 @@ holds certificates, authorities, rules, members and why to the binary leg, and w
 dropped (sabotage `logins-more-unrouted`) fails there; live `tool/live_auth.py`,
 `tool/live_rules.py`, `tool/live_visit.py`, `tool/live_node_cli.py`; four sabotage entries
 (`logins-more-*`).
+## 1975. qtkit moved to its master: a finder's keys, and a file dialog's filter, 2026-12-24 {#qtkit-finder-keys}
+
+Status:  settled 2026-12-24
+Decides: qtkit-finder-keys
+
+The vendored qtkit (sec 1814) moved from `c56e232` to `8668e03`, and fuzznet's views take two
+of its pieces. The Makefile builds qtkit by name (`QTKIT_SRCS`, `QTKIT_MOCS`): the flow layout as
+before, `qtkit_list` with what it needs (the sheet, the style, the wrapping label, the finger),
+and `qtkit_activity`.
+
+**A finder's keys** (`qtkit_find_by_keys`): Down in a search field goes into its list, to the row
+chosen or the first found, past what the search hid; by Qt only Tab led there. Return opens the
+first found and says no `returnPressed`, where the row has one thing to do: the address book and
+the mail open it, the share sends to it, the music plays it, the photographs show it (a month's
+first found, a month being no photograph), the sticker finder picks it. The library takes Down
+alone (a row there is chosen, its acts are buttons), and so does the search, whose Return stays
+the search.
+
+**A file dialog's filter, none on Android** (`qtkit_name_filter`): fuzznet's `fzn_file_filter`
+(`gui/staged_file.h`) was the same two lines and is gone; the devices view's picture and the
+notebook's import now pass through it too. The notebook's export keeps its bare filter: a save
+dialog greys nothing out, and the filter chosen there says which kind is written.
+
+**Not taken:** `qtkit_scroll_by_finger` (fuzznet makes no QScroller of its own), `qtkit_start`
+and `qtkit_commit_by_buttons` (a program's `main()`, which fuzznet's views have none of; the
+leaves call them). fuzzypickles builds these views against its own qtkit, which has
+`qtkit_name_filter` but not yet `qtkit_find_by_keys`: it moves its qtkit before it takes this.
+
+**Tests:** each finder's view test presses Down and Return in the field (`gui/test/find_keys.h`):
+people, mail, share, music, photo, library, search, sticker picker. Nine sabotage entries
+(`*-finder-*`). The name filter is the identity off Android, so nothing here can drive it.

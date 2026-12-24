@@ -12,6 +12,8 @@
 #include "sticker_render.h"
 #include "text_box_canvas.h"
 
+#include <qtkit/qtkit_activity.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -397,7 +399,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	connect(m_add_rendition_button, &QPushButton::clicked, [this]() {
 		const QString file = QFileDialog::getOpenFileName(
 		        this, tr("Art for this sticker"), m_folder,
-		        fzn_file_filter(tr("Sticker art (*.png *.apng *.webp *.json);;Every file (*)")));
+		        qtkit_name_filter(tr("Sticker art (*.png *.apng *.webp *.json);;Every file (*)")));
 		QString error;
 		if (!file.isEmpty() && !add_rendition((uint8_t)m_role->currentData().toInt(), file, &error))
 			set_status(error, true);
@@ -411,7 +413,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	});
 	connect(m_open_button, &QPushButton::clicked, [this]() {
 		const QString path = QFileDialog::getOpenFileName(this, tr("Open a pack spec"), m_folder,
-		                                                  fzn_file_filter(tr("Pack spec (*.spec *.txt);;Every file (*)")));
+		                                                  qtkit_name_filter(tr("Pack spec (*.spec *.txt);;Every file (*)")));
 		QString error;
 		if (!path.isEmpty() && !open_spec(path, &error))
 			set_status(error, true);
@@ -422,7 +424,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 		const QString path = QFileDialog::getSaveFileName(
 		        this, tr("Save this pack's spec"),
 		        m_folder.isEmpty() ? QStringLiteral("pack.spec") : m_folder + QStringLiteral("/pack.spec"),
-		        fzn_file_filter(tr("Pack spec (*.spec *.txt);;Every file (*)")));
+		        qtkit_name_filter(tr("Pack spec (*.spec *.txt);;Every file (*)")));
 		QString error;
 		if (!path.isEmpty() && !save_spec(path, &error))
 			set_status(error, true);

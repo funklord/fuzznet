@@ -16,6 +16,8 @@
 #include "size_words.h"
 /* A ROW THAT WRAPS, sec 989: qtkit's, the third copy gathered there (sec 1814). */
 #include <qtkit/qtkit_flow_layout.h>
+/* A FILE DIALOG'S FILTER, none on Android (sec 1975). */
+#include <qtkit/qtkit_activity.h>
 
 #include "rpc_ask.h"
 
@@ -1457,8 +1459,8 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_import, &QPushButton::clicked, this, [this]() {
 		QString path = QFileDialog::getOpenFileName(
 		        this, QStringLiteral("Import notes"), QString(),
-		        QStringLiteral("Notes, address books, calendars and mail (*.json *.ics *.vcf *.eml *.mbox);;"
-		                       "All files (*)"));
+		        qtkit_name_filter(QStringLiteral("Notes, address books, calendars and mail (*.json *.ics *.vcf *.eml *.mbox);;"
+		                                         "All files (*)")));
 
 		if (!path.isEmpty())
 			import_file(path);

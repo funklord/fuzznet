@@ -101,19 +101,6 @@ inline bool fzn_stage_out_done(const QString &where, const QTemporaryFile &stage
 	       && fzn_copy_whole(in, to);
 }
 
-/* A FILE DIALOG'S FILTER, or none on Android (sec 1569): its picker types
- * files by MIME and greys out what it has no type for -- a .fzs or a
- * .spec -- so a filter there hides the very files it names. */
-inline QString fzn_file_filter(const QString &filter)
-{
-#ifdef Q_OS_ANDROID
-	(void)filter;
-	return QString();
-#else
-	return filter;
-#endif
-}
-
 /* The name a picked file goes under: its provider's, not the URI's last
  * segment; a path's last segment otherwise. */
 inline QString fzn_picked_name(const QString &path)

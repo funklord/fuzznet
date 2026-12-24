@@ -10,6 +10,8 @@
 #include "qr_view.h"
 #include "rpc_ask.h"
 
+#include <qtkit/qtkit_activity.h>
+
 #include <QByteArray>
 #include <QDateTime>
 #include <QFileDialog>
@@ -286,7 +288,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	});
 	connect(m_scan_file, &QPushButton::clicked, [this]() {
 		QString path = QFileDialog::getOpenFileName(this, tr("A picture of the code"), QString(),
-		                                            tr("Pictures (*.png *.jpg *.jpeg *.bmp *.webp)"));
+		                                            qtkit_name_filter(tr("Pictures (*.png *.jpg *.jpeg *.bmp *.webp)")));
 		if (!path.isEmpty())
 			scan_file(path);
 	});
