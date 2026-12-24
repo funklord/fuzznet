@@ -10451,8 +10451,8 @@ SABOTAGES = [
 	(
 		"stolen-out-unasked",
 		"gui/estate_tree.cpp",
-		"\tif (!row || row->self || !row->lost)\n",
-		"\tif (!row || row->self)\n",
+		"\tif (!row || row->self || !row->lost || !m_can_ask)\n",
+		"\tif (!row || row->self || !m_can_ask)\n",
 		"a machine nobody marked lost is taken out for good; estate_tree_test -- sec 1869",
 	),
 	(
@@ -10710,7 +10710,7 @@ SABOTAGES = [
 	(
 		"acts-as-read-not",
 		"gui/estate_tree.cpp",
-		"\t\t\tif (said.size() == 64)\n\t\t\t\tacts_as = said;\n",
+		"\t\tif (said.size() == 64)\n\t\t\treturn said.toLower();\n",
 		"",
 		"the window compares a device's host key with those in charge, never the key it acts as -- sec 1949",
 	),
@@ -10808,8 +10808,8 @@ SABOTAGES = [
 	(
 		"lower-k-forgets-the-lost",
 		"gui/estate_tree.cpp",
-		"\treturn (row->lost && m_in_charge_when_lost.contains(row->peer)) || in_charge(row) ? fewer : 0;\n",
-		"\treturn in_charge(row) ? fewer : 0;\n",
+		"\treturn (row->lost && m_in_charge_when_lost.contains(row->peer)) || in_charge(row) ? m_fewer : 0;\n",
+		"\treturn in_charge(row) ? m_fewer : 0;\n",
 		"no lower k is offered beside taking out a device in charge once it is marked lost; estate_tree_test",
 	),
 	(
@@ -10927,8 +10927,8 @@ SABOTAGES = [
 	(
 		"lower-k-never-offered",
 		"gui/estate_tree.cpp",
-		"\t\tfor (size_t i = 0; i < roots->count && !in; i++)\n",
-		"\t\tfor (size_t i = 0; i < 0; i++)\n",
+		"\t\tfor (size_t i = 0; i < roots->count; i++)\n\t\t\tf->roots.insert(",
+		"\t\tfor (size_t i = 0; i < 0; i++)\n\t\t\tf->roots.insert(",
 		"taking out a device in charge never offers the lower k beside it -- sec 1937",
 	),
 	(
@@ -23787,8 +23787,8 @@ SABOTAGES = [
 	(
 		"asked-thread-not-stopped",
 		"gui/estate_tree.cpp",
-		"\t\t        j->stop = true;\n",
-		"",
+		"\tj->stop = true;\n\tm_jobs.remove(key);\n",
+		"\tm_jobs.remove(key);\n",
 		"stopping waiting for an asked action leaves its thread asking to the end -- sec 1992",
 	),
 	(
@@ -23801,8 +23801,8 @@ SABOTAGES = [
 	(
 		"join-own-machine-answers",
 		"gui/estate_tree.cpp",
-		"\t\t\t\t        if (!r.self && machine_key(r) != own && r.heard_s >= 0 && r.heard_s < 180) {\n",
-		"\t\t\t\t        if (!r.self && r.heard_s >= 0 && r.heard_s < 180) {\n",
+		"\t\t\t\t\t        if (said.isEmpty() && !row.self && fzn_estate_machine_of(row) != own && row.heard_s >= 0\n",
+		"\t\t\t\t\t        if (said.isEmpty() && !row.self && row.heard_s >= 0\n",
 		"a join is said done when a program of this machine answers, not another machine -- sec 1992",
 	),
 	(
@@ -31732,8 +31732,8 @@ SABOTAGES = [
 	(
 		"estate-out-waits-unsaid",
 		"gui/estate_tree.cpp",
-		"\tif (waiting) {\n\t\tconst int more",
-		"\tif (0) {\n\t\tconst int more",
+		"\t\tif (waiting) {\n\t\t\tconst int more",
+		"\t\tif (0) {\n\t\t\tconst int more",
 		"a machine voted out and in charge still is said to be taken out -- estate_tree_test, sec 2026",
 	),
 	(
@@ -33932,8 +33932,8 @@ SABOTAGES = [
 	(
 		"alone-lost-way-named",
 		"gui/estate_tree.cpp",
-		"\tif (!told.roots) {\n\t\tm_way_out.insert(QString::fromLatin1(key)); /* the row itself went with the refresh */\n\t\tsaid.append(no_one_left_words());\n\t} else if (told.acting)\n",
-		"\tif (told.acting)\n",
+		"\t\t        if (!told->roots) {\n\t\t\t        m_way_out.insert(peer);\n\t\t\t        said.append(no_one_left_words());\n\t\t        } else if (told->acting)\n",
+		"\t\t        if (told->acting)\n",
 		"the only one in charge marked lost is answered as if another were left, naming nothing that works; caught by estate_tree_test -- sec 1969",
 	),
 	(
@@ -33974,8 +33974,8 @@ SABOTAGES = [
 	(
 		"estate-tree-answer-kept",
 		"gui/estate_tree.cpp",
-		"\tread_alone();\n\tanswer.restore();\n",
-		"\tread_alone();\n",
+		"\ttake(f);\n\tanswer.restore();\n",
+		"\ttake(f);\n",
 		"a host that polls takes the question asked and the answer given away; caught by estate_tree_test -- sec 1969",
 	),
 	(
@@ -33984,6 +33984,41 @@ SABOTAGES = [
 		"\t\telse if (r.lost)\n\t\t\tr.name = m_names.value(r.peer);\n",
 		"",
 		"a machine marked lost loses the name it had with what it set after the line; caught by estate_tree_test -- sec 1969",
+	),
+	(
+		"estate-tree-asks-on-window",
+		"gui/estate_tree.cpp",
+		"\tif (m_ask && !m_ask_threads && !rpc->c.node_socket[0]) {\n",
+		"\tif (m_ask && !rpc->c.node_socket[0]) {\n",
+		"an ask said safe on threads is still asked on the window's thread, and a node that answers late stalls every tab; caught by estate_tree_test (6) -- sec 2030",
+	),
+	(
+		"estate-tree-own-ask-on-threads",
+		"gui/estate_tree.cpp",
+		"\tif (m_ask && !m_ask_threads && !rpc->c.node_socket[0]) {\n",
+		"\tif (0) {\n",
+		"a program's own ask, which reads its window (diskcfgd's), is called from the tree's threads; caught by estate_tree_test -- sec 2030",
+	),
+	(
+		"estate-tree-stopped-answer-shown",
+		"gui/estate_tree.cpp",
+		"\tif (j->stop || m_jobs.value(j->key) != j)\n\t\treturn;\n",
+		"",
+		"an answer the person stopped waiting for is shown when it comes after all; caught by estate_tree_test (6) -- sec 2030",
+	),
+	(
+		"estate-tree-answer-on-chosen",
+		"gui/estate_tree.cpp",
+		"\t\t\tself->m_answers.insert(key, tr(\"%1: %2\").arg(text, a->words));\n",
+		"\t\t\tself->m_answers.insert(self->chosen_target_key(), tr(\"%1: %2\").arg(text, a->words));\n",
+		"a built-in's answer lands on the row chosen when it comes, not the one asked of; caught by estate_tree_test (6) -- sec 2030",
+	),
+	(
+		"estate-tree-settings-unread-unsaid",
+		"gui/estate_tree.cpp",
+		"\t\t\tsettings->addAction(tr(\"Reading its settings...\"))->setEnabled(false);\n",
+		"",
+		"a machine's settings not read yet are offered unticked as if none were set; caught by estate_tree_test (6) -- sec 2030",
 	),
 	(
 		"cli-host-name-refused",

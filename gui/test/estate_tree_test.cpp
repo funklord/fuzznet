@@ -25,6 +25,10 @@
 #include <QElapsedTimer>
 #include <QHeaderView>
 #include <QThread>
+#include <QTimer>
+#include <QMenu>
+
+#include <functional>
 
 #include <atomic>
 
@@ -69,9 +73,14 @@ static int name_undone;
 static int own_address, joined;
 static char join_asked[256], join_card[256];
 
+/* ASKED OFF THE WINDOW'S THREAD, counted: a program's own ask not said safe there never is. */
+static std::atomic<int> off_window{ 0 };
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	if (QCoreApplication::instance() && QThread::currentThread() != QCoreApplication::instance()->thread())
+		off_window++;
 	if (silent)
 		return 0;
 	if (!strcmp(line, "get identity"))
@@ -187,6 +196,27 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	return (size_t)snprintf(reply, cap, "unsupported\n");
 }
 
+/* A NODE THAT ANSWERS LATE (netcfgd, 20261225T0100Z): each act and each step of joining waits
+ * `late_ms` before the scripted node answers, as a remote one waited on does, and with
+ * `late_settings` each setting of a machine read too. The rows and those in charge are read at
+ * once. */
+static std::atomic<int> late_ms{ 0 };
+static std::atomic<bool> late_settings{ false };
+
+static size_t late_node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	static const char *const slow[] = { "add hostup ", "remove hostup ", "set hostup ", "set setting host=",
+		                            "remove setting host=", "add lost machine ", "remove lost machine ",
+		                            "add root ", "revoke machine ", "get prekey", "add peer ", "add join " };
+	bool late = late_settings && (strstr(line, "host/idle-off") || strstr(line, "host/wake"));
+
+	for (const char *s : slow)
+		late = late || !strncmp(line, s, strlen(s));
+	if (late && late_ms)
+		QThread::msleep((unsigned long)late_ms.load());
+	return node(ctx, line, reply, cap);
+}
+
 /* AN ESTATE OF 41 PEERS: this one and forty siblings, past the 32 the
  * sibling struct keeps (sec 1825). */
 static size_t many(void *ctx, const char *line, char *reply, size_t cap)
@@ -213,6 +243,14 @@ int main(int argc, char **argv)
 	QString told_machine = QStringLiteral("unset");
 
 	v.on_chosen([&](const QString &m, const QString &) { told_machine = m; });
+	/* ASKED OFF THE WINDOW'S THREAD (sec 2030): what a built-in asked, waited for, at most 10 s. */
+	auto settle = [&](bool asked) {
+		QElapsedTimer t;
+		t.start();
+		while (v.busy() && t.elapsed() < 10000)
+			app.processEvents(QEventLoop::AllEvents, 10);
+		return asked;
+	};
 	CHECK(v.refresh(), "the estate was not read");
 	const QStringList l = v.lines();
 	CHECK(l.size() == 5, "not two machines with three peers under them");
@@ -259,11 +297,11 @@ int main(int argc, char **argv)
 	/* KEPT UP AND LET GO, by the peer's key. */
 	v.choose(BACKUP_M);
 	CHECK(told_machine == QStringLiteral(BACKUP_M), "the chosen machine was not told");
-	CHECK(v.keep_up(3600) && !strcmp(last_hold, "add hostup fedcba9876543210 kept-up 3600"),
+	CHECK(settle(v.keep_up(3600)) && !strcmp(last_hold, "add hostup fedcba9876543210 kept-up 3600"),
 	      "keeping a machine up did not hold its peer");
-	CHECK(v.let_go() && !strcmp(last_hold, "remove hostup fedcba9876543210 kept-up"),
+	CHECK(settle(v.let_go()) && !strcmp(last_hold, "remove hostup fedcba9876543210 kept-up"),
 	      "letting it go did not release that hold");
-	CHECK(v.turn(true) && !strcmp(last_hold, "set hostup fedcba9876543210 on") && v.turn(false)
+	CHECK(settle(v.turn(true)) && !strcmp(last_hold, "set hostup fedcba9876543210 on") && settle(v.turn(false))
 	              && !strcmp(last_hold, "set hostup fedcba9876543210 off")
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
@@ -285,12 +323,13 @@ int main(int argc, char **argv)
 	CHECK(v.settings().size() == 3 && v.settings().value(0).startsWith("Switches itself off")
 	              && v.settings().value(2) == QStringLiteral("Scrubs its arrays"),
 	      "the built-in settings and a program's are not offered, in order");
-	CHECK(v.setting("host/idle-off") == QStringLiteral("1800"), "the machine's idle time was not read from its peer");
+	CHECK(settle(true) && v.settings_read() && v.setting("host/idle-off") == QStringLiteral("1800"),
+	      "the machine's idle time was not read from its peer");
 	CHECK(v.setting("host/wake") == QStringLiteral("lan aa:bb:cc:dd:ee:ff"), "how it is woken was not read, unescaped");
-	CHECK(v.set_setting("host/idle-off", "3600") && !strcmp(last_hold, "set setting host=" BACKUP " host/idle-off 3600")
+	CHECK(settle(v.set_setting("host/idle-off", "3600")) && !strcmp(last_hold, "set setting host=" BACKUP " host/idle-off 3600")
 	              && v.status() == QStringLiteral("Set on the machine."),
 	      "the idle time was not set on the machine's peer");
-	CHECK(v.set_setting("raid/scrub", "") && !strcmp(last_hold, "remove setting host=" BACKUP " raid/scrub"),
+	CHECK(settle(v.set_setting("raid/scrub", "")) && !strcmp(last_hold, "remove setting host=" BACKUP " raid/scrub"),
 	      "a program's setting was not taken away");
 	/* CHANGE... IS THE MACHINE's IT WAS OPENED FOR, sec 2025: opened for the
 	 * backup, the desk chosen, and Enter set it on the desk. */
@@ -321,6 +360,7 @@ int main(int argc, char **argv)
 				edit = e;
 		CHECK(backup && edit, "fixture: Change... opened for the backup");
 		v.choose(DESK_M);
+		settle(true);
 		CHECK(edit && edit->isHidden() && v.status().contains("was not set on backup03"),
 		      "Change... opened for the backup stayed open with the desk chosen");
 		last_hold[0] = '\0';
@@ -332,6 +372,7 @@ int main(int argc, char **argv)
 		      "Change... opened for the backup followed the choice to the desk and set it there");
 		/* AND THE BACKUP GONE in a refresh while it is open: nothing set. */
 		v.choose(BACKUP_M);
+		settle(true);
 		fzn_menu_set_exec([&change](QMenu *menu, QWidget *, const QPoint &) -> QAction * { return change(menu); });
 		if (backup)
 			tree->customContextMenuRequested(tree->visualItemRect(backup).center());
@@ -346,6 +387,7 @@ int main(int argc, char **argv)
 		(void)v.refresh();
 		v.hide();
 		v.choose(BACKUP_M);
+		settle(true);
 	}
 
 	/* LOST OR STOLEN (sec 1831): asked since when, and nothing marked until
@@ -375,6 +417,7 @@ int main(int argc, char **argv)
 		CHECK(!last_hold[0] && v.status().startsWith("Not marked"), "a machine was marked lost before it was said since when");
 		want = QStringLiteral("I do not know: keep nothing it did");
 		tree->customContextMenuRequested(at);
+		settle(true);
 		CHECK(!strcmp(last_hold, "add lost machine " BACKUP " none") && v.lines().value(3).contains("marked as lost")
 		              && v.status().contains("each of your other devices") && v.status().contains("from 2 devices"),
 		      "a machine was not marked lost, or what is left to do is not said");
@@ -395,31 +438,34 @@ int main(int argc, char **argv)
 		CHECK(!last_hold[0] && v.status().startsWith("Not taken out") && shown.contains("Take it out for good"),
 		      "a machine was taken out for good by one press");
 		CHECK(in_menu.startsWith("Take it out for all your devices?"), "a refresh took the question away while it was asked");
-		CHECK(v.take_out() && !strcmp(last_hold, "revoke machine " BACKUP) && v.status().startsWith("Taken out:"),
+		CHECK(settle(v.take_out()) && !strcmp(last_hold, "revoke machine " BACKUP) && v.status().startsWith("Taken out:"),
 		      "a machine that will not turn up is not taken out for every device");
 		/* IN CHARGE, two of three needed: the lower k offered beside it, and asked with it. */
 		CHECK(!v.lower_offered() && !k_asked[0], "a lower k is offered for a machine nobody put in charge");
 		/* IN CHARGE WHEN IT WAS MARKED: listed among the roots no more once marked (fuzzypickles). */
 		backup_in_charge = 1;
-		CHECK(!v.lower_offered(), "a lower k is offered for one put in charge only after it was marked");
+		CHECK(v.refresh() && !v.lower_offered(), "a lower k is offered for one put in charge only after it was marked");
 		want = QStringLiteral("It was found");
 		tree->customContextMenuRequested(at);
-		CHECK(!marked_lost && v.mark_lost(0, true) && marked_lost, "the machine was not found and marked lost again");
+		settle(true);
+		CHECK(!marked_lost && settle(v.mark_lost(0, true)) && marked_lost, "the machine was not found and marked lost again");
 		CHECK(v.lower_offered() == 1u, "no lower k is offered beside taking out one in charge when it was marked");
-		CHECK(v.take_out(v.lower_offered()) && !strcmp(k_asked, "1") && v.status().contains("asked: it holds once"),
+		CHECK(settle(v.take_out(v.lower_offered())) && !strcmp(k_asked, "1") && v.status().contains("asked: it holds once"),
 		      "the lower k was not asked beside taking it out, or not said");
 		/* IN CHARGE STILL, k wanting one more of those in charge: said so, and who, not "Taken out" (sec 2026). */
 		out_waits = 1;
 		want = QStringLiteral("It was found");
 		tree->customContextMenuRequested(at);
-		CHECK(!marked_lost && v.mark_lost(0, true) && marked_lost, "the machine was not found and marked lost again");
-		CHECK(v.take_out() && v.status().startsWith("Your vote is in, but backup03 stays in charge until 1 more")
+		settle(true);
+		CHECK(!marked_lost && settle(v.mark_lost(0, true)) && marked_lost, "the machine was not found and marked lost again");
+		CHECK(settle(v.take_out()) && v.status().startsWith("Your vote is in, but backup03 stays in charge until 1 more")
 		              && v.status().contains(QLatin1String(SNURRA).left(8)) && !v.status().contains("Taken out"),
 		      "a machine voted out and in charge still was said to be taken out, or who is to sign was not named");
 		out_waits = 0;
 		backup_in_charge = 0;
 		want = QStringLiteral("It was found");
 		tree->customContextMenuRequested(at);
+		settle(true);
 		CHECK(!strcmp(last_hold, "remove lost machine " BACKUP) && !v.lines().value(3).contains("lost"),
 		      "a machine found is still marked");
 		shown.clear();
@@ -429,8 +475,8 @@ int main(int argc, char **argv)
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
 		last_hold[0] = '\0';
 		CHECK(!v.take_out() && !last_hold[0], "one nobody marked lost is taken out");
-		CHECK(v.mark_lost(3600) && qAbs(QString(last_hold).section("since=", 1).toLongLong() - (now - 3600)) < 5
-		              && v.mark_found(),
+		CHECK(settle(v.mark_lost(3600)) && qAbs(QString(last_hold).section("since=", 1).toLongLong() - (now - 3600)) < 5
+		              && settle(v.mark_found()),
 		      "an hour out of hand is not a time an hour ago");
 
 		/* THE ONLY ONE IN CHARGE, said beforehand (fuzzypickles, the day something goes wrong,
@@ -439,7 +485,7 @@ int main(int argc, char **argv)
 		              && v.alone_offered() == QStringLiteral(BACKUP),
 		      "one machine alone in charge, with another there, was not said with whom to put in charge");
 		last_hold[0] = '\0';
-		CHECK(v.put_in_charge() && !strcmp(last_hold, "add root " BACKUP) && v.status().startsWith("backup03 is in charge too"),
+		CHECK(settle(v.put_in_charge()) && !strcmp(last_hold, "add root " BACKUP) && v.status().startsWith("backup03 is in charge too"),
 		      "the device offered was not put in charge by its key");
 		backup_in_charge = 1;
 		CHECK(v.refresh() && v.alone_said().isEmpty() && v.alone_offered().isEmpty(),
@@ -454,7 +500,7 @@ int main(int argc, char **argv)
 		only_backup_in_charge = 2;
 		lost_reply = "ok 1 0 0 0 -\n";
 		v.choose(BACKUP_M);
-		CHECK(v.mark_lost(0) && v.status().contains("only device in charge") && v.status().contains("restore the backup")
+		CHECK(settle(v.mark_lost(0)) && v.status().contains("only device in charge") && v.status().contains("restore the backup")
 		              && v.status().contains("say it was found") && !v.status().contains("press it again"),
 		      "the only one in charge marked lost did not name the way out, or named one that cannot be");
 		CHECK(v.status().contains("Lost just now") && v.status().contains("back where you started"),
@@ -466,13 +512,13 @@ int main(int argc, char **argv)
 		      "taking out for every device was offered where nobody in charge is left");
 		/* REFUSED ANYWAY: the node's words and the window's, a sentence each. */
 		revoke_refused = 1;
-		CHECK(!v.take_out() && v.status() == QStringLiteral("Not taken out: this node holds no key that stands as a root. "
+		CHECK(settle(v.take_out()) && v.status() == QStringLiteral("Not taken out: this node holds no key that stands as a root. "
 		                                                    "It is refused on this device and no other."),
 		      "a refused take-out ran the node's words into the window's");
 		revoke_refused = 0;
 		lost_reply = nullptr;
 		only_backup_in_charge = 0;
-		CHECK(v.mark_found(), "the machine was not found again");
+		CHECK(settle(v.mark_found()) && !marked_lost, "the machine was not found again");
 		fzn_menu_set_exec(nullptr);
 	}
 
@@ -509,6 +555,7 @@ int main(int argc, char **argv)
 		while (held.elapsed() < 1200 && !opened)
 			app.processEvents(QEventLoop::AllEvents, 50);
 		QApplication::sendEvent(tree->viewport(), &up);
+		settle(true);
 		CHECK(opened == 1 && !strcmp(last_hold, "set hostup fedcba9876543210 on"),
 		      "a held press did not open the menu on the row pressed");
 		fzn_menu_set_exec(nullptr);
@@ -695,7 +742,9 @@ int main(int argc, char **argv)
 
 		/* (5) JOINING IN THE LIST: the key given, let in, and joined, waited for. */
 		v.show_join(true);
+		spin([&]() { return !v.joining(); }, 5000);
 		QLineEdit *key_field = v.findChild<QLineEdit *>(QStringLiteral("estate_join_key"));
+		QLineEdit *answer = v.findChild<QLineEdit *>(QStringLiteral("estate_join_answer"));
 		QLineEdit *paste = v.findChild<QLineEdit *>(QStringLiteral("estate_join_paste"));
 		QPushButton *go = nullptr;
 		for (QPushButton *b : v.findChildren<QPushButton *>())
@@ -708,31 +757,34 @@ int main(int argc, char **argv)
 		CHECK(go->isEnabled() && go->text() == QStringLiteral("Let it in"), "a key pasted was not offered to be let in");
 		paste->setText("FZN4:TESTCARD 192.0.2.9 4000");
 		CHECK(go->isEnabled() && go->text() == QStringLiteral("Join"), "a line pasted was not offered to be joined");
-		CHECK(v.admit("not a key").isEmpty() && v.status().startsWith("Not let in: that is not a machine's key"),
+		CHECK(!v.admit("not a key") && v.status().startsWith("Not let in: that is not a machine's key"),
 		      "something not a key was let in");
 		own_address = 0;
-		CHECK(v.admit(key) == QStringLiteral("FZN4:TESTCARD") && !strncmp(last_hold, "add peer abab", 13)
+		CHECK(settle(v.admit(key)) && answer && answer->text() == QStringLiteral("FZN4:TESTCARD")
+		              && !strncmp(last_hold, "add peer abab", 13)
 		              && v.status().contains("says nowhere it is reached"),
 		      "a key was not let in, or a card saying nowhere not said so");
-		CHECK(v.admit("ok " + key + " 192.0.2.1:4000") == QStringLiteral("FZN4:TESTCARD") && own_address
+		CHECK(settle(v.admit("ok " + key + " 192.0.2.1:4000")) && answer->text() == QStringLiteral("FZN4:TESTCARD") && own_address
 		              && v.status().startsWith("Let in. On the new machine"),
 		      "this machine's address was not set before letting one in");
-		QLineEdit *answer = v.findChild<QLineEdit *>(QStringLiteral("estate_join_answer"));
 		CHECK(answer && !answer->isHidden() && answer->text() == QStringLiteral("FZN4:TESTCARD"),
 		      "the line to give back was not shown");
 		CHECK(!v.join("FZN4:TESTCARD 192.0.2.9") && !join_asked[0], "a join with half an address was asked");
 		quick.restart();
 		CHECK(v.join("FZN4:TESTCARD 192.0.2.9 4000") && quick.elapsed() < 500 && v.joining()
-		              && !strncmp(join_asked, "add join /", 10) && QString(join_asked).endsWith(" 192.0.2.9 4000")
-		              && !strcmp(join_card, "FZN4:TESTCARD") && v.status().startsWith("Joining: waiting"),
-		      "the join was not handed to the node with the card staged and where it is reached, or waited on");
+		              && v.status().startsWith("Joining: waiting"),
+		      "the join was not waited on");
 		spin([&]() { return !v.joining(); }, 10000);
+		CHECK(!strncmp(join_asked, "add join /", 10) && QString(join_asked).endsWith(" 192.0.2.9 4000")
+		              && !strcmp(join_card, "FZN4:TESTCARD"),
+		      "the join was not handed to the node with the card staged and where it is reached");
 		CHECK(v.status() == QStringLiteral("Joined: this machine and backup03 read each other."),
 		      "the join's end was not said once the other machine answered");
 		joined = 0;
 		CHECK(v.join("FZN4:TESTCARD") && v.joining(), "a join with the card's own place was not begun");
 		v.stop_joining();
 		CHECK(!v.joining() && v.status().startsWith("Stopped waiting."), "stopping a join did not stop waiting");
+		spin([]() { return false; }, 300); /* the stopped thread's join, asked as it began */
 		joined = 0;
 		own_address = 0;
 		join_asked[0] = '\0';
@@ -841,6 +893,157 @@ int main(int argc, char **argv)
 		              && !w.status().contains("peer"),
 		      "machines alone, and peers are still spoken of");
 		w.hide();
+	}
+
+	CHECK(off_window == 0, "a program's own ask, not said safe on threads, was called off the window's thread");
+
+	/* (6) A NODE THAT ANSWERS LATE (netcfgd, 20261225T0100Z): each built-in that asks the node
+	 * asks it off the window's thread -- a timer set as it is asked fires on time -- says on the
+	 * row that it is asking, can be stopped, and lands on the row asked of though the rows were
+	 * made anew and another chosen meanwhile. The menu opens at once, its settings not read then. */
+	{
+		fzn_estate_tree w(late_node, nullptr);
+		auto *tree = w.findChild<QTreeWidget *>();
+
+		w.ask_from_threads(true);
+		auto spin = [&](std::function<bool()> until, int ms) {
+			QElapsedTimer t;
+			t.start();
+			while (!until() && t.elapsed() < ms)
+				app.processEvents(QEventLoop::AllEvents, 20);
+		};
+		/* ASKED, AND THE LOOP TURNING while it is: the call back within 300 ms and a 100 ms timer
+		 * fired by 400; then waited for until `waiting` says no more, at most 8 s. */
+		auto on_time = [&](std::function<bool()> ask, std::function<bool()> waiting,
+		                   std::function<void()> meanwhile = nullptr) {
+			QTimer tick;
+			QElapsedTimer t;
+			qint64 fired = -1;
+
+			tick.setSingleShot(true);
+			QObject::connect(&tick, &QTimer::timeout, [&]() { fired = t.elapsed(); });
+			late_ms = 2000;
+			t.start();
+			tick.start(100);
+			const bool asked = ask();
+			const qint64 back = t.elapsed();
+			spin([&]() { return fired >= 0; }, 1000);
+			if (meanwhile)
+				meanwhile();
+			spin([&]() { return !waiting(); }, 8000);
+			late_ms = 0;
+			return asked && back < 300 && fired >= 0 && fired < 400;
+		};
+		auto asking_on = [&](const char *key) { return [&w, key]() { return w.asked(key).endsWith("asking..."); }; };
+
+		CHECK(w.refresh(), "the estate was not read");
+		w.choose(BACKUP_M);
+		spin([&]() { return !w.asked(BACKUP_M).endsWith("asking..."); }, 3000);
+		last_hold[0] = '\0';
+		CHECK(on_time([&]() { return w.keep_up(3600); }, asking_on(BACKUP_M)), "keeping a machine up held the window");
+		CHECK(!strcmp(last_hold, "add hostup fedcba9876543210 kept-up 3600") && w.asked(BACKUP_M).contains("Held up for")
+		              && w.status().startsWith("Held up for"),
+		      "a machine kept up late did not say so on its row");
+		/* THE ROWS MADE ANEW AND ANOTHER CHOSEN while it is asked: the answer lands on the one asked. */
+		CHECK(on_time([&]() { return w.let_go(); }, asking_on(BACKUP_M),
+		              [&]() {
+			              CHECK(w.asked(BACKUP_M).endsWith("asking...") && tree
+			                            && tree->topLevelItem(1)->text(tree->columnCount() - 1).endsWith("asking..."),
+			                    "the row asked of did not say it was asking");
+			              w.refresh();
+			              w.choose(DESK_M);
+		              }),
+		      "letting a machine go held the window");
+		CHECK(!strcmp(last_hold, "remove hostup fedcba9876543210 kept-up") && w.asked(BACKUP_M).contains("Let go")
+		              && !w.asked(DESK_M).contains("Let go"),
+		      "an answer did not land on the row asked of once the rows were made anew");
+		w.choose(BACKUP_M);
+		CHECK(on_time([&]() { return w.turn(true); }, asking_on(BACKUP_M)) && !strcmp(last_hold, "set hostup fedcba9876543210 on"),
+		      "turning a machine on held the window");
+		CHECK(on_time([&]() { return w.set_setting("host/idle-off", "600"); }, asking_on(BACKUP_M))
+		              && !strcmp(last_hold, "set setting host=" BACKUP " host/idle-off 600"),
+		      "setting a machine held the window");
+		CHECK(on_time([&]() { return w.mark_lost(0); }, asking_on(BACKUP_M)) && !strncmp(last_hold, "add lost machine " BACKUP, 81)
+		              && on_time([&]() { return w.mark_found(); }, asking_on(BACKUP_M))
+		              && !strcmp(last_hold, "remove lost machine " BACKUP),
+		      "marking a machine lost or found held the window");
+		CHECK(w.alone_offered() == QStringLiteral(BACKUP)
+		              && on_time([&]() { return w.put_in_charge(); }, asking_on(BACKUP))
+		              && !strcmp(last_hold, "add root " BACKUP),
+		      "putting a device in charge held the window");
+		/* STOPPED: the row says so at once, and the late answer is not shown. */
+		late_ms = 2000;
+		CHECK(w.keep_up(3600) && w.asking(), "a machine was not kept up late");
+		w.stop_asking();
+		CHECK(!w.asking() && w.asked(BACKUP_M).contains("stopped waiting"), "stopping a built-in did not stop waiting");
+		spin([]() { return false; }, 2500);
+		CHECK(w.asked(BACKUP_M).contains("stopped waiting") && !w.status().startsWith("Held up"),
+		      "a built-in's answer was shown after it was stopped");
+		late_ms = 0;
+		/* THE MENU AT ONCE, though reading the machine's settings waits on its peers: on a list
+		 * that has read none yet, they are said to be being read. */
+		{
+			fzn_estate_tree fresh(late_node, nullptr);
+			auto *rows = fresh.findChild<QTreeWidget *>();
+
+			fresh.ask_from_threads(true);
+			qint64 opened = -1;
+			QElapsedTimer t;
+			QString reading;
+			fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				opened = t.elapsed();
+				for (QAction *a : menu->actions())
+					if (a->menu() && a->text() == QStringLiteral("Settings"))
+						reading = a->menu()->actions().value(0)->text();
+				return nullptr;
+			});
+			CHECK(fresh.refresh(), "the estate was not read again");
+			fresh.show();
+			app.processEvents();
+			late_ms = 2000;
+			late_settings = true;
+			fresh.choose(BACKUP_M);
+			t.start();
+			rows->customContextMenuRequested(rows->visualItemRect(rows->topLevelItem(1)).center());
+			CHECK(opened >= 0 && opened < 300 && reading == QStringLiteral("Reading its settings..."),
+			      "the machine menu waited on reading its settings, or did not say they are being read");
+			fzn_menu_set_exec(nullptr);
+			spin([&]() { return !fresh.busy(); }, 9000);
+			CHECK(fresh.settings_read() && fresh.setting("host/idle-off") == QStringLiteral("1800"),
+			      "the machine's settings read late did not land");
+			late_settings = false;
+			late_ms = 0;
+			fresh.hide();
+		}
+		/* JOINING: the key read, a key let in, a card joined, each off the window's thread. */
+		QLineEdit *key_field = w.findChild<QLineEdit *>(QStringLiteral("estate_join_key"));
+		QLineEdit *answer = w.findChild<QLineEdit *>(QStringLiteral("estate_join_answer"));
+		CHECK(on_time([&]() { w.show_join(true); return true; }, [&]() { return key_field->text().isEmpty(); })
+		              && key_field->text() == QString(QStringLiteral("ab")).repeated(138),
+		      "reading this machine's key to give held the window");
+		own_address = 1;
+		CHECK(on_time([&]() { (void)w.admit(key_field->text()); return true; }, [&]() { return answer->text().isEmpty(); })
+		              && answer->text() == QStringLiteral("FZN4:TESTCARD"),
+		      "letting a key in held the window");
+		joined = 0;
+		join_asked[0] = '\0';
+		CHECK(on_time([&]() { return w.join("FZN4:TESTCARD 192.0.2.9 4000"); }, [&]() { return w.joining(); },
+		              [&]() { CHECK(w.joining() && w.status().startsWith("Joining"), "a late join was not said to be waited for"); })
+		              && !strncmp(join_asked, "add join /", 10) && w.status().startsWith("Joined: this machine and backup03"),
+		      "joining held the window");
+		joined = 0;
+		late_ms = 2000;
+		CHECK(w.join("FZN4:TESTCARD") && w.joining(), "a late join was not begun");
+		w.stop_joining();
+		CHECK(!w.joining() && w.status().startsWith("Stopped waiting."), "stopping a late join did not stop waiting");
+		spin([]() { return false; }, 2500);
+		late_ms = 0;
+		CHECK(w.status().startsWith("Stopped waiting."), "a stopped join's late answer was shown");
+		joined = 0;
+		own_address = 0;
+		join_asked[0] = '\0';
+		w.show_join(false);
+		CHECK(off_window > 0, "an ask said safe on threads was never called from one");
 	}
 	if (failures) {
 		fprintf(stderr, "estate_tree_test: %d of %d checks failed\n", failures, checks);

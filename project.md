@@ -100246,3 +100246,74 @@ Sabotage: `conversation-failed-send-let-go`, `conversation-batch-counted-alone`,
 `notebook-folder-not-reached-true` and `notebook-folder-not-reached-silent`, each caught
 (and `conversation-drop-sent-unasked` and `open-note-stays-put` re-spelled for the new text,
 both caught).
+
+## 2030. The machine list asks the node off the window's thread, every built-in, 2026-12-24 {#machine-list-off-thread}
+
+Status:  settled 2026-12-24
+Decides: machine-list-off-thread
+
+netcfgd (inbox 20261225T0100Z) took `fzn_estate_tree` for its fleet tab but not its built-in
+hold, switch, settings, "who may not", per-machine choices or joining: each made the tree call
+the node on the window's thread, the freeze netcfgd had removed -- a remote node answering late
+stalled every tab. The holder's rule (sec 1710): the window is locked only for short work that
+cannot normally fail. Sec 1992's asked actions already ran on a thread of their own; the
+built-ins did not.
+
+**The audit.** Before: 21 `fzn_rpc_` call sites in `gui/estate_tree.cpp`, every one reached on
+the window's thread -- a hold, let go, the switch, lost, found, taken out (with the lower k),
+put in charge, each setting read (one per peer and setting, as the menu opened) and set, the
+key to give, letting one in, joining and each tenth of a second of waiting for it, and the
+refresh after each act (the rows, those in charge, the key each peer acts as). After: 19 sites,
+none reached on the window's thread by any built-in. The one way left there is `refresh()`,
+the program's own call, which reaches the five read sites (rows, spares, roots, acts-as per
+peer, trusted-k); `reload()` is the same read off it. Still on the window's thread, and the
+program's: `set_turn_off_why_not`'s callback, a choice's `derived`, `read` and `write`, and a
+plain `add_action` -- each documented as called there, and each the program's to keep short.
+
+**One shape.** `run(key, text, work)`: `work` runs on a thread of its own with a client of its
+own on the tree's ask, touches no widget, and gives back what the window does with what it
+found, posted to the tree by a queued call. The job is kept by the row's key (a peer's, or the
+machine's 16 digits), so the answer lands on the row asked of though the rows were made anew
+and another chosen meanwhile; the row says "TEXT: asking..." and then "TEXT: WORDS", the
+status line the words. One job per row at a time; the menu greys the built-ins while one waits
+and offers "Stop waiting for its answer", after which nothing the job finds is shown. A tree
+destroyed while a thread asks is set to nothing under a lock the thread posts under, so the
+thread posts nothing; a call already posted goes with the tree's events. Every built-in re-reads
+the rows and who is in charge on its thread after acting, and `lower_offered`, `in_charge` and
+the "only one in charge" line read what the last read found, so opening a menu asks nothing.
+Sec 1992's asked actions use the same runner; their polling every 100 ms is gone.
+
+**The settings** are read off the window's thread when a machine is chosen anew and after each
+one set; the menu ticks what was last read, and on a machine not read yet says "Reading its
+settings..." `setting()` answers from that, `settings_read()` says whether it has.
+
+**Joining**: the key read as the panel opens, a key let in, and a card joined with its whole
+wait (fifteen seconds for the node to start again, a minute for another machine) each run on a
+job; the panel's button stops waiting.
+
+**Where the program's ask is called.** On the node's socket (`fzn_notebook_view_socket_ask`,
+fuzzypickles) a job's client asks the socket itself and the callback is never called. A
+program's own ask is not assumed safe on another thread -- diskcfgd's answers from its own
+rows -- so by default each line a job asks is posted to the window, asked there, and waited for
+on the job's thread (stopped or with the tree gone, the wait ends). `ask_from_threads(true)`
+says it may be called from the tree's threads, more than one at once: netcfgd's, whose ask is
+a socket of its own, then never holds the window.
+
+**What changed for a program.** `keep_up`, `let_go`, `turn`, `mark_lost`, `mark_found`,
+`take_out`, `put_in_charge` and `set_setting` say whether they were asked, not what came of it:
+a test waits on `busy()`. `admit` returns whether it was asked, the line shown under it when
+answered; `join_key()` is the key as read. diskcfgd's `test/gui_machines.cpp` checks status
+right after `keep_up`, and needs the wait.
+
+**Tested:** `estate_tree_test` (6), a scripted node answering each act and each step of joining
+2 s late: for a hold, let go, the switch, a setting, lost and found, put in charge, the key
+read, a key let in and a join, the call is back within 300 ms and a 100 ms timer fires by
+400 ms; the hold's answer is on its row; let go lands on backup03's row though the rows were
+read again and the desk chosen meanwhile; a hold stopped says so at once and its late answer is
+not shown; a stopped join likewise; the menu opens at once on a machine whose settings are
+being read, says so, and they land. At master the same block failed 16 of its checks; every
+earlier check now waits on `busy()` where it asked a built-in, and the scripted node counts
+being called off the window's thread: never without `ask_from_threads`, and with it, yes.
+Sabotage: five new entries (`estate-tree-asks-on-window`, `-own-ask-on-threads`,
+`-stopped-answer-shown`, `-answer-on-chosen`, `-settings-unread-unsaid`) and eight retargeted at
+the code that replaced their lines, each caught by hand.

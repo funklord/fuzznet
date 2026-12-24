@@ -1,7 +1,6 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
 #include "keep_place.h"
-#include "long_work.h"
 #include "announce.h"
 #include "contrast.h"
 #include "choose_accessible.h"
@@ -16,6 +15,7 @@
 #include <QBrush>
 #include <QUrl>
 #include <QLineEdit>
+#include <QMetaObject>
 #include <QTimer>
 #include <QMouseEvent>
 #include <QApplication>
@@ -38,6 +38,9 @@
 #include <string.h>
 
 #include <array>
+#include <chrono>
+#include <condition_variable>
+#include <string>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -61,16 +64,171 @@ public:
 	}
 };
 
-/* AN ACTION ASKED, between its thread and the window: the thread writes the answer once under
- * the lock, and the window reads it from the event loop. */
+/* ONE ASKING OFF THE WINDOW'S THREAD (sec 2030): what it was asked as, of which row, and whether
+ * the person stopped waiting for it -- then nothing it found is shown. */
 struct fzn_estate_tree::job {
-	std::mutex lock;
-	bool finished = false;
-	fzn_estate_answer answer;
 	std::atomic<bool> stop{ false };
-	QString text;
-	fzn_long_work *work = nullptr;
+	QString key, text;
 };
+
+/* THE TREE, AS A THREAD SEES IT: set to nothing under the lock as it goes, so that a thread
+ * ending after it posts nothing to it. A call posted before is dropped with the tree's events. */
+struct fzn_estate_tree::life {
+	std::mutex lock;
+	fzn_estate_tree *tree = nullptr;
+};
+
+/* A JOB'S CLIENT ON A PROGRAM'S ASK NOT SAID SAFE ON THREADS: each line handed to the window. */
+struct fzn_estate_tree::hand {
+	fzn_notebook_view_ask_t ask;
+	void *ctx;
+	std::shared_ptr<life> alive;
+	std::shared_ptr<job> j;
+};
+
+/* THE KEYS A JOB OF NO ROW IS KEPT BY, beside the rows' keys of hex digits. */
+#define FZN_ESTATE_JOB_JOIN QStringLiteral("\x01join")
+#define FZN_ESTATE_JOB_SETTINGS QStringLiteral("\x01settings")
+#define FZN_ESTATE_JOB_RELOAD QStringLiteral("\x01reload")
+
+/* WHAT A READ OF THE NODE FOUND (sec 2030), on whichever thread read it, touching no widget: the
+ * rows, those in charge and the key each peer is in charge as (sec 1949), and how many a change
+ * of who is takes. The window takes it whole. */
+struct fzn_estate_facts {
+	bool answered = false;
+	QString silent;
+	QList<fzn_estate_row> rows;
+	bool roots_known = false, acting = false;
+	QSet<QString> device_keys, roots; /* lower case */
+	QHash<QString, QString> acts_as;  /* each peer's key, lower case, to the key it is in charge as */
+	bool k_known = false;
+	unsigned k = 0, fewer = 0;
+};
+
+/* A MACHINE BY ITS 16 HEX DIGITS: a peer naming none is a machine of its own. */
+static QString fzn_estate_machine_of(const fzn_estate_row &r)
+{
+	return r.machine.isEmpty() ? r.peer.left(16) : r.machine;
+}
+
+/* A MACHINE BY ITS NAME among `rows`: the name one of its peers gives, its key's start for none. */
+static QString fzn_estate_name_in(const QList<fzn_estate_row> &rows, const QString &machine)
+{
+	for (const fzn_estate_row &r : rows)
+		if (fzn_estate_machine_of(r) == machine && !r.name.isEmpty() && r.program.isEmpty())
+			return r.name;
+	for (const fzn_estate_row &r : rows)
+		if (fzn_estate_machine_of(r) == machine && !r.name.isEmpty())
+			return r.name;
+	return machine.left(8);
+}
+
+/* THE KEY A PEER IS IN CHARGE AS (sec 1949): its `host/acts-as`, its host key for one that does
+ * not say; lower case. */
+static QString fzn_estate_acts_as(fzn_gui_rpc *r, const QString &peer)
+{
+	const QByteArray arg = QStringLiteral("setting host=%1 host/acts-as").arg(peer).toUtf8();
+	const char *rest = nullptr;
+	size_t rest_len = 0;
+
+	if (fzn_rpc_node(&r->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) == FZN_RPC_OK && rest) {
+		const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed().section(QLatin1Char(' '), 1);
+
+		if (said.size() == 64)
+			return said.toLower();
+	}
+	return peer.toLower();
+}
+
+/* THOSE IN CHARGE: every root's key, and -- where the node listed them all -- those that are
+ * devices, but a spare, which no device keeps and which only takes out (sec 1870), and a
+ * machine's fallback key (sec 1939). */
+static void fzn_estate_read_roots(fzn_gui_rpc *r, fzn_estate_facts *f)
+{
+	auto *roots = new fzn_rpc_roots_t;
+	fzn_rpc_spare_t spares[32];
+	size_t n_spares = 0;
+
+	if (fzn_rpc_spare_list(&r->c, spares, sizeof spares / sizeof spares[0], &n_spares) != FZN_RPC_OK)
+		n_spares = 0;
+	if (fzn_rpc_roots(&r->c, roots) == FZN_RPC_OK) {
+		for (size_t i = 0; i < roots->count; i++)
+			f->roots.insert(QString::fromLatin1(roots->root[i].key).toLower());
+		f->roots_known = !roots->more;
+		for (size_t i = 0; f->roots_known && i < roots->count; i++) {
+			bool spare = roots->root[i].fallback;
+
+			for (size_t j = 0; j < n_spares && j < sizeof spares / sizeof spares[0]; j++)
+				spare = spare || qstricmp(spares[j].key, roots->root[i].key) == 0;
+			if (!spare)
+				f->device_keys.insert(QString::fromLatin1(roots->root[i].key).toLower());
+			f->acting = f->acting || roots->root[i].acting;
+		}
+	}
+	delete roots;
+}
+
+/* THE ROWS AND WHO IS IN CHARGE, read through `r`: on a job's thread, or the window's for a
+ * program that asks for it there (refresh). */
+static void fzn_estate_fetch(fzn_gui_rpc *r, fzn_estate_facts *f)
+{
+	unsigned offered = 0;
+	size_t members = 0;
+
+	f->rows = fzn_estate_rows(&r->c, &f->answered);
+	if (!f->answered) {
+		f->silent = QString::fromUtf8(fzn_gui_rpc_silent(r));
+		return;
+	}
+	fzn_estate_read_roots(r, f);
+	for (const fzn_estate_row &row : f->rows)
+		if (!f->roots.isEmpty())
+			f->acts_as.insert(row.peer.toLower(), fzn_estate_acts_as(r, row.peer));
+	f->k_known = fzn_rpc_trusted_k(&r->c, &f->k, &members, &offered, &f->fewer) == FZN_RPC_OK;
+}
+
+/* EACH SETTING `keys` NAMES ON EACH OF `peers`, read through `r`: by peer, then key; a key not
+ * set left out, a peer that did not answer left out whole. */
+static QHash<QString, QHash<QString, QString>> fzn_estate_read_settings(fzn_gui_rpc *r, const QStringList &peers,
+                                                                       const QStringList &keys,
+                                                                       const std::atomic<bool> &stop)
+{
+	QHash<QString, QHash<QString, QString>> out;
+
+	for (const QString &peer : peers) {
+		QHash<QString, QString> values;
+		bool answered = true;
+
+		for (const QString &key : keys) {
+			const QByteArray arg = QStringLiteral("setting host=%1 %2").arg(peer, key).toUtf8();
+			const char *rest = nullptr;
+			size_t rest_len = 0;
+
+			if (stop)
+				return out;
+			if (fzn_rpc_node(&r->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) != FZN_RPC_OK || !rest) {
+				answered = false;
+				continue;
+			}
+			const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed();
+			/* `host VALUE`, escaped as a line is; `absent` for none. */
+			if (said.startsWith(QStringLiteral("absent")) || !said.contains(QLatin1Char(' ')))
+				continue;
+			values.insert(key, QUrl::fromPercentEncoding(said.section(QLatin1Char(' '), 1).toUtf8()));
+		}
+		if (answered)
+			out.insert(peer, values);
+	}
+	return out;
+}
+
+/* A WAIT ON A JOB'S THREAD that ends early when the person stops waiting: whether it was not. */
+static bool fzn_estate_wait(int ms, const std::atomic<bool> &stop)
+{
+	for (int waited = 0; waited < ms && !stop; waited += 20)
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	return !stop;
+}
 
 /* ---- the rows, through the node ----------------------------------------- */
 
@@ -117,8 +275,10 @@ fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
 /* ---- the widget -------------------------------------------------------- */
 
 fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_can_ask(ask != nullptr)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_can_ask(ask != nullptr), m_ask(ask), m_ask_ctx(ask_ctx),
+      m_life(std::make_shared<life>())
 {
+	m_life->tree = this;
 	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	/* BUILT IN, sec 1946: what hostup acts on, as fuzznet keeps it (sec 1815). */
@@ -231,13 +391,8 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		copy_answer->setObjectName(QStringLiteral("estate_join_copy_answer"));
 		connect(close, &QPushButton::clicked, [this]() { show_join(false); });
 		connect(m_join_paste, &QLineEdit::textChanged, [this]() {
-			if (m_join_work && m_join_work->running())
-				return;
-			const QString t = m_join_paste->text().trimmed();
-			const bool card = t.contains(QStringLiteral("FZN4:")) /* a card, FZN_PROVISION_TEXT_PREFIX */;
-			const bool key = !card && QRegularExpression(QStringLiteral("^(ok\\s+)?[0-9a-fA-F]{100,2000}(\\s+\\S+)?$")).match(t).hasMatch();
-			m_join_go->setText(card ? tr("Join") : tr("Let it in"));
-			m_join_go->setEnabled(card || key);
+			if (!joining())
+				offer_join();
 		});
 		connect(m_join_paste, &QLineEdit::returnPressed, [this]() {
 			if (m_join_go->isEnabled())
@@ -285,6 +440,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		m_chosen_peer = now ? now->data(0, Qt::UserRole + 1).toString() : QString();
 		if (!m_edit->isHidden() && (m_chosen_machine != m_edit_machine || m_chosen_peer != m_edit_peer))
 			edit_moved();
+		read_settings_later();
 		if (m_on_chosen)
 			m_on_chosen(m_chosen_machine, m_chosen_peer);
 	});
@@ -309,6 +465,10 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 fzn_estate_tree::~fzn_estate_tree()
 {
 	/* A THREAD STILL ASKING keeps its job alive and answers nobody. */
+	{
+		std::lock_guard<std::mutex> hold(m_life->lock);
+		m_life->tree = nullptr;
+	}
 	for (const auto &j : m_jobs)
 		j->stop = true;
 	delete m_rpc;
@@ -343,12 +503,21 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
 	                                  : nullptr;
 	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
+	/* ONE ASKING AT A TIME OF A ROW (sec 2030): the built-ins greyed while it waits, with why. */
+	const QList<QAction *> built_in{ on, off, up, go, lost, out };
+	for (QAction *a : built_in)
+		if (a && asking())
+			grey(&menu, a, why_not(a->text()));
 	/* SETTINGS, sec 1946: each with its values, the one standing ticked, or words to type. */
 	QList<QPair<QAction *, QPair<int, QString>>> set_to, choose_to;
 	const bool choices = !m_choices.isEmpty() && !chosen_machine().isEmpty();
 	if ((m_can_ask && !m_settings.isEmpty()) || choices) {
 		QMenu *settings = menu.addMenu(tr("Settings"));
 
+		/* READ OFF THE WINDOW'S THREAD as the machine is chosen (sec 2030): until then none is
+		 * ticked, and that is said. */
+		if (m_can_ask && !m_settings.isEmpty() && !settings_read())
+			settings->addAction(tr("Reading its settings..."))->setEnabled(false);
 		for (int i = 0; m_can_ask && i < m_settings.size(); i++) {
 			const fzn_estate_setting &s = m_settings[i];
 			const QString now = setting(s.key);
@@ -583,50 +752,64 @@ bool fzn_estate_tree::eventFilter(QObject *watched, QEvent *event)
 
 bool fzn_estate_tree::refresh()
 {
-	bool answered = false;
+	fzn_estate_facts f;
 	/* A HOST THAT POLLS took the question asked and the answer given with the count it wrote
 	 * (fuzzypickles, the day something goes wrong, sec 3): kept as other views keep theirs. */
 	fzn_keep_answer answer(m_status);
-	const QList<fzn_estate_row> rows = fzn_estate_rows(&m_rpc->c, &answered);
-	if (!answered) {
-		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+	fzn_estate_fetch(m_rpc, &f);
+	if (!f.answered) {
+		m_status->setText(f.silent);
 		fzn_keep_answer::said(m_status);
 		return false;
 	}
-	set_rows(rows);
-	read_alone();
+	take(f);
 	answer.restore();
 	return true;
 }
 
-/* A MACHINE BY ITS NAME: the name one of its peers gives, its key's start for none. */
-QString fzn_estate_tree::machine_name(const QString &machine) const
+/* READ AGAIN OFF THE WINDOW'S THREAD (sec 2030): one read at a time, the rows taken as it ends. */
+bool fzn_estate_tree::reload()
 {
-	for (const fzn_estate_row &r : m_rows)
-		if (machine_key(r) == machine && !r.name.isEmpty() && r.program.isEmpty())
-			return r.name;
-	for (const fzn_estate_row &r : m_rows)
-		if (machine_key(r) == machine && !r.name.isEmpty())
-			return r.name;
-	return machine.left(8);
+	if (!m_can_ask)
+		return false;
+	if (m_jobs.contains(FZN_ESTATE_JOB_RELOAD))
+		return true;
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	return run(FZN_ESTATE_JOB_RELOAD, tr("Reading the list"),
+	           [self](fzn_gui_rpc *r, const std::atomic<bool> &) -> std::function<void()> {
+		           auto f = std::make_shared<fzn_estate_facts>();
+
+		           fzn_estate_fetch(r, f.get());
+		           return [self, f]() {
+			           fzn_keep_answer answer(self->m_status);
+
+			           if (!f->answered) {
+				           self->m_status->setText(f->silent);
+				           fzn_keep_answer::said(self->m_status);
+				           return;
+			           }
+			           self->take(*f);
+			           answer.restore();
+		           };
+	           });
 }
 
-/* THE KEY A PEER IS IN CHARGE AS (sec 1949): its `host/acts-as`, its host key for one that does
- * not say. */
-QString fzn_estate_tree::acts_as(const fzn_estate_row &r) const
+/* WHAT A READ FOUND, taken by the window: the rows shown, and who is in charge kept to say. */
+void fzn_estate_tree::take(const fzn_estate_facts &f)
 {
-	const QByteArray arg = QStringLiteral("setting host=%1 host/acts-as").arg(r.peer).toUtf8();
-	const char *rest = nullptr;
-	size_t rest_len = 0;
-
-	if (fzn_rpc_node(&m_rpc->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) == FZN_RPC_OK && rest) {
-		const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed().section(QLatin1Char(' '), 1);
-
-		if (said.size() == 64)
-			return said.toLower();
-	}
-	return r.peer.toLower();
+	m_roots_known = f.roots_known;
+	m_acting = f.acting;
+	m_device_keys = f.device_keys;
+	m_roots = f.roots;
+	m_acts_as = f.acts_as;
+	m_k_known = f.k_known;
+	m_k = f.k;
+	m_fewer = f.fewer;
+	set_rows(f.rows);
+	read_alone();
 }
+
+QString fzn_estate_tree::machine_name(const QString &machine) const { return fzn_estate_name_in(m_rows, machine); }
 
 /*
  * ONE MACHINE IN CHARGE, AND ANOTHER THERE that could be: lost, nobody could take it out for every
@@ -634,7 +817,7 @@ QString fzn_estate_tree::acts_as(const fzn_estate_row &r) const
  * the day something goes wrong, item 4). Said while it can still be mended. Those in charge are
  * the estate's roots but a spare, which no device keeps and which only takes out (sec 1870), and
  * a machine's fallback key (sec 1939); each found by the key its peer acts as, and one that is no
- * peer listed here is not said of at all, as it cannot be named.
+ * peer listed here is not said of at all, as it cannot be named. From what the last read found.
  */
 void fzn_estate_tree::read_alone()
 {
@@ -680,35 +863,22 @@ void fzn_estate_tree::read_alone()
 	}
 	m_alone->setVisible(!m_alone->text().isEmpty());
 	m_alone_put->setVisible(!m_alone_peer.isEmpty());
+	m_alone_put->setEnabled(!m_jobs.contains(m_alone_peer.toLower()));
 }
 
-/* THOSE IN CHARGE THAT ARE DEVICES, as the node lists them -- the lost ones not among them --
- * but a spare, which no device keeps and which only takes out (sec 1870), and a machine's
- * fallback key (sec 1939): their keys in lower case, `*known` clear where it would not say. */
+/* THE KEY A PEER IS IN CHARGE AS, as the last read found it (sec 1949). */
+QString fzn_estate_tree::acts_as(const fzn_estate_row &r) const
+{
+	return m_acts_as.value(r.peer.toLower(), r.peer.toLower());
+}
+
+/* THOSE IN CHARGE THAT ARE DEVICES, as the last read found them -- the lost ones not among
+ * them: their keys in lower case, `*known` clear where the node would not say. */
 QSet<QString> fzn_estate_tree::device_keys(bool *acting, bool *known) const
 {
-	QSet<QString> keys;
-	auto *roots = new fzn_rpc_roots_t;
-	fzn_rpc_spare_t spares[32];
-	size_t n_spares = 0;
-
-	*acting = *known = false;
-	if (fzn_rpc_spare_list(&m_rpc->c, spares, sizeof spares / sizeof spares[0], &n_spares) != FZN_RPC_OK)
-		n_spares = 0;
-	if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK && !roots->more) {
-		*known = true;
-		for (size_t i = 0; i < roots->count; i++) {
-			bool spare = roots->root[i].fallback;
-
-			for (size_t j = 0; j < n_spares && j < sizeof spares / sizeof spares[0]; j++)
-				spare = spare || qstricmp(spares[j].key, roots->root[i].key) == 0;
-			if (!spare)
-				keys.insert(QString::fromLatin1(roots->root[i].key).toLower());
-			*acting = *acting || roots->root[i].acting;
-		}
-	}
-	delete roots;
-	return keys;
+	*acting = m_acting;
+	*known = m_roots_known;
+	return m_device_keys;
 }
 
 QString fzn_estate_tree::alone_said() const { return m_alone->text(); }
@@ -720,29 +890,38 @@ bool fzn_estate_tree::put_in_charge()
 
 	if (peer.size() != 64)
 		return false;
-	const QByteArray key = peer.toLatin1();
-	size_t wants = 0;
-	if (fzn_rpc_root_change_wants(&m_rpc->c, 1, key.constData(), (size_t)key.size(), &wants) != FZN_RPC_OK) {
-		m_status->setText(tr("Not put in charge: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return false;
-	}
 	QString name = peer.left(8);
 	for (const fzn_estate_row &r : m_rows)
 		if (r.peer == peer)
 			name = machine_name(machine_key(r));
-	refresh();
-	/* SIGNED, AND NOT YET IN CHARGE, sec 2034: it was said to be in charge where k wanted more. */
-	if (wants) {
-		m_status->setText(tr("Your vote is in, but %1 is not in charge until %n more of your devices in charge put it in "
-		                     "too: open Estate there and put it in charge as well.",
-		                     nullptr, (int)wants)
-		                          .arg(name));
-		return true;
-	}
-	m_status->setText(tr("%1 is in charge too, as soon as it hears of it: either of them can take the other out, or let a "
-	                     "new device in.")
-	                          .arg(name));
-	return true;
+	const QByteArray key = peer.toLatin1();
+	const bool asked = ask_node(peer.toLower(), tr("Put %1 in charge").arg(name), QStringList(),
+	                            [key, name](fzn_gui_rpc *r) {
+		                            fzn_estate_answer a;
+		                            size_t wants = 0;
+
+		                            if (fzn_rpc_root_change_wants(&r->c, 1, key.constData(), (size_t)key.size(), &wants)
+		                                != FZN_RPC_OK) {
+			                            a.words = tr("Not put in charge: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			                            return a;
+		                            }
+		                            a.done = true;
+		                            /* SIGNED, AND NOT YET IN CHARGE, sec 2034: it was said to be in
+		                             * charge where k wanted more. */
+		                            if (wants)
+			                            a.words = tr("Your vote is in, but %1 is not in charge until %n more of your "
+			                                         "devices in charge put it in too: open Estate there and put it in "
+			                                         "charge as well.",
+			                                         nullptr, (int)wants)
+			                                              .arg(name);
+		                            else
+			                            a.words = tr("%1 is in charge too, as soon as it hears of it: either of them can "
+			                                         "take the other out, or let a new device in.")
+			                                              .arg(name);
+		                            return a;
+	                            });
+	m_alone_put->setEnabled(!asked);
+	return asked;
 }
 
 void fzn_estate_tree::set_rows(const QList<fzn_estate_row> &rows)
@@ -1122,46 +1301,69 @@ const fzn_estate_row *fzn_estate_tree::chosen_row() const
 	return first;
 }
 
+/* IN CHARGE NOW, asked through `r`: the key `peer` is in charge as among the roots (sec 1949). */
+static bool fzn_estate_in_charge_now(fzn_gui_rpc *r, const QString &peer)
+{
+	fzn_estate_facts f;
+
+	fzn_estate_read_roots(r, &f);
+	return f.roots.contains(fzn_estate_acts_as(r, peer));
+}
+
 /* WHAT IS STILL TO DO, said with what was done: the mark binds this device
  * alone, and a thief's removals from before the line are not undone by it. */
 bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 {
 	const fzn_estate_row *row = chosen_row();
-	fzn_rpc_lost_told_t told;
 
-	if (!row || row->self)
+	if (!row || row->self || !m_can_ask)
 		return false;
-	const QByteArray key = row->peer.toLatin1();
+	const QString peer = row->peer;
+	const QByteArray key = peer.toLatin1();
 	const quint64 since = ago_s > 0 ? (quint64)(QDateTime::currentSecsSinceEpoch() - ago_s) : 0;
-	/* IN CHARGE AS IT IS MARKED, for the lower k offered when it is taken out (lower_offered). */
-	if (in_charge(row))
-		m_in_charge_when_lost.insert(row->peer);
-	else
-		m_in_charge_when_lost.remove(row->peer);
-	if (fzn_rpc_lost_mark(&m_rpc->c, key.constData(), since, keep_nothing ? 1 : 0, &told) != FZN_RPC_OK) {
-		m_status->setText(tr("Not marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return false;
-	}
-	refresh();
-	/* WHAT IS LEFT TO DO, by who is in charge now: taking out for every device is one in
-	 * charge's to do, and where none is left, nobody's but by the way back (fuzzypickles' walk
-	 * of the day something goes wrong, item 4, which found the words naming what could not be). */
-	QStringList said{ tr("Marked as lost on this device, which lets it in no more.") };
-	if (!told.roots) {
-		m_way_out.insert(QString::fromLatin1(key)); /* the row itself went with the refresh */
-		said.append(no_one_left_words());
-	} else if (told.acting)
-		said.append(tr("If it will not turn up, take it out for all your devices: press it again. Until then, do the same "
-		               "on each of your other devices."));
-	else
-		said.append(tr("If it will not turn up, take it out for all your devices on one of them that is in charge: this "
-		               "one is not. Until then, do the same on each of your other devices."));
-	if (told.removals)
-		said.append(tr("It took the estate from %1 of yours before that time, which still counts: choose an earlier "
-		               "time to undo it.")
-		                    .arg(fzn_count_words((long long)told.removals, "device", "devices")));
-	m_status->setText(said.join(QLatin1Char(' ')));
-	return true;
+	auto told = std::make_shared<fzn_rpc_lost_told_t>();
+	auto was_in_charge = std::make_shared<bool>(false);
+	return ask_node(
+	        chosen_target_key(), tr("Lost or stolen"), chosen_peers(),
+	        [key, since, keep_nothing, told, was_in_charge, peer](fzn_gui_rpc *r) {
+		        fzn_estate_answer a;
+
+		        /* IN CHARGE AS IT IS MARKED, for the lower k offered when it is taken out (lower_offered). */
+		        *was_in_charge = fzn_estate_in_charge_now(r, peer);
+		        if (fzn_rpc_lost_mark(&r->c, key.constData(), since, keep_nothing ? 1 : 0, told.get()) != FZN_RPC_OK) {
+			        a.words = tr("Not marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			        return a;
+		        }
+		        a.done = true;
+		        return a;
+	        },
+	        [this, told, was_in_charge, peer](fzn_estate_answer *a) {
+		        if (*was_in_charge)
+			        m_in_charge_when_lost.insert(peer);
+		        else
+			        m_in_charge_when_lost.remove(peer);
+		        if (!a->done)
+			        return;
+		        /* WHAT IS LEFT TO DO, by who is in charge now: taking out for every device is one in
+		         * charge's to do, and where none is left, nobody's but by the way back (fuzzypickles'
+		         * walk of the day something goes wrong, item 4, which found the words naming what
+		         * could not be). */
+		        QStringList said{ tr("Marked as lost on this device, which lets it in no more.") };
+		        if (!told->roots) {
+			        m_way_out.insert(peer);
+			        said.append(no_one_left_words());
+		        } else if (told->acting)
+			        said.append(tr("If it will not turn up, take it out for all your devices: press it again. Until "
+			                       "then, do the same on each of your other devices."));
+		        else
+			        said.append(tr("If it will not turn up, take it out for all your devices on one of them that is in "
+			                       "charge: this one is not. Until then, do the same on each of your other devices."));
+		        if (told->removals)
+			        said.append(tr("It took the estate from %1 of yours before that time, which still counts: choose "
+			                       "an earlier time to undo it.")
+			                            .arg(fzn_count_words((long long)told->removals, "device", "devices")));
+		        a->words = said.join(QLatin1Char(' '));
+	        });
 }
 
 /* NOBODY IN CHARGE LEFT, and the way that works, tried to its end (tool/live_alone.py). */
@@ -1175,44 +1377,20 @@ QString fzn_estate_tree::no_one_left_words() const
 	          "marked lost: mark it so on each of your devices.");
 }
 
+/* FROM WHAT THE LAST READ FOUND, as the menu is opened: nothing is asked of the node here. */
 unsigned fzn_estate_tree::lower_offered() const
 {
 	const fzn_estate_row *row = chosen_row();
-	unsigned k = 0, offered = 0, fewer = 0;
-	size_t members = 0;
 
-	if (!row || row->self || fzn_rpc_trusted_k(&m_rpc->c, &k, &members, &offered, &fewer) != FZN_RPC_OK || !fewer || fewer >= k)
+	if (!row || row->self || !m_k_known || !m_fewer || m_fewer >= m_k)
 		return 0;
 	/* MARKED LOST HERE, it is listed among the roots no more: as it was when marked. */
-	return (row->lost && m_in_charge_when_lost.contains(row->peer)) || in_charge(row) ? fewer : 0;
+	return (row->lost && m_in_charge_when_lost.contains(row->peer)) || in_charge(row) ? m_fewer : 0;
 }
 
-bool fzn_estate_tree::in_charge(const fzn_estate_row *row) const
-{
-	bool in = false;
-
-	/* AS THE KEY IT IS IN CHARGE AS (sec 1949): a device that joined acts as a root key of its
-	 * own, which it says in `host/acts-as`; its host key, for one that does not say. */
-	QString acts_as = row->peer;
-	{
-		const QByteArray arg = QStringLiteral("setting host=%1 host/acts-as").arg(row->peer).toUtf8();
-		const char *rest = nullptr;
-		size_t rest_len = 0;
-
-		if (fzn_rpc_node(&m_rpc->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) == FZN_RPC_OK && rest) {
-			const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed().section(QLatin1Char(' '), 1);
-
-			if (said.size() == 64)
-				acts_as = said;
-		}
-	}
-	auto *roots = new fzn_rpc_roots_t;
-	if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK)
-		for (size_t i = 0; i < roots->count && !in; i++)
-			in = acts_as.compare(QString::fromLatin1(roots->root[i].key), Qt::CaseInsensitive) == 0;
-	delete roots;
-	return in;
-}
+/* AS THE KEY IT IS IN CHARGE AS (sec 1949): a device that joined acts as a root key of its own,
+ * which it says in `host/acts-as`; its host key, for one that does not say. */
+bool fzn_estate_tree::in_charge(const fzn_estate_row *row) const { return row && m_roots.contains(acts_as(*row)); }
 
 QStringList fzn_estate_tree::others_in_charge(const fzn_estate_row *out) const
 {
@@ -1227,91 +1405,108 @@ QStringList fzn_estate_tree::others_in_charge(const fzn_estate_row *out) const
 bool fzn_estate_tree::take_out(unsigned lower_to)
 {
 	const fzn_estate_row *row = chosen_row();
-	size_t voted = 0, refused = 0, waiting = 0, wants = 0;
-	unsigned now = 0;
 
-	if (!row || row->self || !row->lost)
+	if (!row || row->self || !row->lost || !m_can_ask)
 		return false;
 	const QByteArray key = QByteArray::fromHex(row->peer.toLatin1());
-	/* THE OTHERS IN CHARGE, before the answer: whom a removal that waits names. */
+	if (key.size() != 32)
+		return false;
+	/* THE OTHERS IN CHARGE, before the answer: whom a removal that waits names (sec 2026), read
+	 * here from the rows shown, as the job's thread touches none. */
 	const QStringList others = others_in_charge(row);
 	const QString name = row->name.isEmpty() ? tr("The device %1").arg(row->peer.left(8)) : row->name;
-	if (key.size() != 32
-	    || fzn_rpc_machine_revoke_waiting(&m_rpc->c, reinterpret_cast<const uint8_t *>(key.constData()), &voted, &refused,
-	                                      &waiting, &wants)
-	               != FZN_RPC_OK) {
-		QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)).trimmed();
-		if (!why.isEmpty() && !why.endsWith(QLatin1Char('.')))
-			why.append(QLatin1Char('.'));
-		m_status->setText(tr("Not taken out: %1 It is refused on this device and no other.").arg(why));
-		return false;
-	}
-	refresh();
-	QStringList said;
-	/* VOTED OUT AND IN CHARGE STILL, sec 2026: it was said to be taken out. */
-	if (waiting) {
-		const int more = (int)(wants ? wants : 1u);
+	return ask_node(chosen_target_key(), tr("It will not turn up"), chosen_peers(), [key, lower_to, others, name](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+		size_t voted = 0, refused = 0, waiting = 0, wants = 0;
+		unsigned now = 0;
 
-		said.append(others.isEmpty()
-		                    ? tr("Your vote is in, but %1 stays in charge until %n more of your devices in charge take "
-		                         "it out too.", nullptr, more).arg(name)
-		                    : tr("Your vote is in, but %1 stays in charge until %n more of your devices in charge take "
-		                         "it out too: %2. Each is told as it hears of this; open Estate there and take it out as well.",
-		                         nullptr, more)
-		                              .arg(name, others.join(tr(" or "))));
-	}
-	if (refused)
-		said.append(tr("Taken out but for %n program(s) of it: try those again.", nullptr, (int)refused));
-	else if (!waiting)
-		said.append(tr("Taken out: your other devices hear of it at once, or as each is next on."));
-	if (lower_to) {
-		if (fzn_rpc_trusted_k_set(&m_rpc->c, lower_to, &now) != FZN_RPC_OK)
-			said.append(tr("Fewer devices were not made enough: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		else if (now == lower_to)
-			said.append(tr("From now on %n of your devices in charge are enough to change who is.", nullptr, (int)lower_to));
-		else
-			said.append(tr("That %n device(s) be enough is asked: it holds once your other devices in charge ask it too.",
-			               nullptr, (int)lower_to));
-	}
-	m_status->setText(said.join(QLatin1Char(' ')));
-	return true;
+		if (fzn_rpc_machine_revoke_waiting(&r->c, reinterpret_cast<const uint8_t *>(key.constData()), &voted, &refused,
+		                                   &waiting, &wants)
+		    != FZN_RPC_OK) {
+			QString why = QString::fromUtf8(fzn_gui_rpc_silent(r)).trimmed();
+			if (!why.isEmpty() && !why.endsWith(QLatin1Char('.')))
+				why.append(QLatin1Char('.'));
+			a.words = tr("Not taken out: %1 It is refused on this device and no other.").arg(why);
+			return a;
+		}
+		QStringList said;
+		/* VOTED OUT AND IN CHARGE STILL, sec 2026: it was said to be taken out. */
+		if (waiting) {
+			const int more = (int)(wants ? wants : 1u);
+
+			said.append(others.isEmpty()
+			                    ? tr("Your vote is in, but %1 stays in charge until %n more of your devices in charge take "
+			                         "it out too.", nullptr, more).arg(name)
+			                    : tr("Your vote is in, but %1 stays in charge until %n more of your devices in charge take "
+			                         "it out too: %2. Each is told as it hears of this; open Estate there and take it out as well.",
+			                         nullptr, more)
+			                              .arg(name, others.join(tr(" or "))));
+		}
+		if (refused)
+			said.append(tr("Taken out but for %n program(s) of it: try those again.", nullptr, (int)refused));
+		else if (!waiting)
+			said.append(tr("Taken out: your other devices hear of it at once, or as each is next on."));
+		if (lower_to) {
+			if (fzn_rpc_trusted_k_set(&r->c, lower_to, &now) != FZN_RPC_OK)
+				said.append(tr("Fewer devices were not made enough: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r))));
+			else if (now == lower_to)
+				said.append(tr("From now on %n of your devices in charge are enough to change who is.", nullptr,
+				               (int)lower_to));
+			else
+				said.append(tr("That %n device(s) be enough is asked: it holds once your other devices in charge ask it "
+				               "too.",
+				               nullptr, (int)lower_to));
+		}
+		a.done = true;
+		a.words = said.join(QLatin1Char(' '));
+		return a;
+	});
 }
 
 bool fzn_estate_tree::mark_found()
 {
 	const fzn_estate_row *row = chosen_row();
-	fzn_rpc_lost_told_t told;
 
-	if (!row || row->self)
+	if (!row || row->self || !m_can_ask)
 		return false;
 	const QByteArray key = row->peer.toLatin1();
-	if (fzn_rpc_lost_found(&m_rpc->c, key.constData(), &told) != FZN_RPC_OK) {
-		m_status->setText(tr("Still marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return false;
-	}
-	refresh();
-	m_status->setText(tr("No longer marked as lost on this device. Do the same on each device you marked it on."));
-	return true;
+	return ask_node(chosen_target_key(), tr("It was found"), chosen_peers(), [key](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+		fzn_rpc_lost_told_t told;
+
+		if (fzn_rpc_lost_found(&r->c, key.constData(), &told) != FZN_RPC_OK) {
+			a.words = tr("Still marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			return a;
+		}
+		a.done = true;
+		a.words = tr("No longer marked as lost on this device. Do the same on each device you marked it on.");
+		return a;
+	});
 }
 
 bool fzn_estate_tree::keep_up(qint64 seconds)
 {
 	const QByteArray target = chosen_target().toLatin1();
-	if (target.isEmpty() || seconds <= 0)
+	if (target.isEmpty() || seconds <= 0 || !m_can_ask)
 		return false;
-	if (fzn_rpc_hostup_add(&m_rpc->c, target.constData(), "kept-up", (uint64_t)seconds, 0, 0) != FZN_RPC_OK) {
-		m_status->setText(tr("Not held: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return false;
-	}
-	refresh();
-	m_status->setText(tr("Held up for %1; it is woken if it is off.").arg(fzn_span_words((uint32_t)seconds)));
-	return true;
+	const QString text = seconds == 3600 ? tr("Keep it up for an hour") : tr("Keep it up for %1").arg(fzn_span_words((uint32_t)seconds));
+	return ask_node(chosen_target_key(), text, chosen_peers(), [target, seconds](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+
+		if (fzn_rpc_hostup_add(&r->c, target.constData(), "kept-up", (uint64_t)seconds, 0, 0) != FZN_RPC_OK) {
+			a.words = tr("Not held: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			return a;
+		}
+		a.done = true;
+		a.words = tr("Held up for %1; it is woken if it is off.").arg(fzn_span_words((uint32_t)seconds));
+		return a;
+	});
 }
 
 bool fzn_estate_tree::turn(bool on)
 {
 	const QByteArray target = chosen_target().toLatin1();
-	if (target.isEmpty())
+	if (target.isEmpty() || !m_can_ask)
 		return false;
 	/* NOT ASKED where it could only be refused (sec 1992): said why instead. */
 	const QString why = on ? QString() : why_not(tr("Turn off"));
@@ -1319,32 +1514,264 @@ bool fzn_estate_tree::turn(bool on)
 		m_status->setText(tr("Not turned off: %1").arg(why));
 		return false;
 	}
-	size_t held = 0;
-	if (fzn_rpc_hostup_switch(&m_rpc->c, target.constData(), on ? 1 : 0, &held) != FZN_RPC_OK) {
-		m_status->setText((on ? tr("Not turned on: %1") : tr("Not turned off: %1"))
-		                          .arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return false;
-	}
-	refresh();
-	m_status->setText(on ? tr("Turned on: woken if it is off, and kept up until turned off.")
-	                  : held ? tr("Not switched off: %1 keep it up, and are followed.")
-	                                   .arg(fzn_count_words((long long)held, "hold", "holds"))
-	                         : tr("Turned off: it switches itself off now."));
-	return true;
+	return ask_node(chosen_target_key(), on ? tr("Turn on") : tr("Turn off"), chosen_peers(), [target, on](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+		size_t held = 0;
+
+		if (fzn_rpc_hostup_switch(&r->c, target.constData(), on ? 1 : 0, &held) != FZN_RPC_OK) {
+			a.words = (on ? tr("Not turned on: %1") : tr("Not turned off: %1")).arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			return a;
+		}
+		a.done = true;
+		a.words = on ? tr("Turned on: woken if it is off, and kept up until turned off.")
+		          : held ? tr("Not switched off: %1 keep it up, and are followed.")
+		                           .arg(fzn_count_words((long long)held, "hold", "holds"))
+		                 : tr("Turned off: it switches itself off now.");
+		return a;
+	});
 }
 
 bool fzn_estate_tree::let_go()
 {
 	const QByteArray target = chosen_target().toLatin1();
-	if (target.isEmpty())
+	if (target.isEmpty() || !m_can_ask)
 		return false;
-	if (fzn_rpc_hostup_remove(&m_rpc->c, target.constData(), "kept-up", nullptr) != FZN_RPC_OK) {
-		m_status->setText(tr("Not let go: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+	return ask_node(chosen_target_key(), tr("Let it go"), chosen_peers(), [target](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+
+		if (fzn_rpc_hostup_remove(&r->c, target.constData(), "kept-up", nullptr) != FZN_RPC_OK) {
+			a.words = tr("Not let go: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			return a;
+		}
+		a.done = true;
+		a.words = tr("Let go. It may switch itself off once nothing holds it.");
+		return a;
+	});
+}
+
+/* ---- asked off the window's thread, sec 2030 ----------------------------- */
+
+/*
+ * ASKED ON A THREAD, ANSWERED BY A QUEUED CALL (the holder, 2026-12-06: lock the window only for
+ * short work that cannot normally fail; netcfgd, 20261225T0100Z): `work` runs on a thread of its
+ * own with a client of its own on the tree's ask, touches no widget, and gives back what the
+ * window does with what it found, which is posted to the tree and run from its event loop. The
+ * job is kept by `key` until then; stopped, or asked again in its place, what it found is not
+ * shown. Whether a thread could be started.
+ */
+bool fzn_estate_tree::run(const QString &key, const QString &text, work_fn work)
+{
+	auto j = std::make_shared<job>();
+	auto rpc = std::make_shared<fzn_gui_rpc>();
+	std::shared_ptr<life> alive = m_life;
+
+	j->key = key;
+	j->text = text;
+	fzn_gui_rpc_init(rpc.get(), m_ask, m_ask_ctx);
+	/* A PROGRAM'S OWN ASK, unless it said it may be called on these threads (ask_from_threads):
+	 * diskcfgd's answers from its own rows, which only its window may read. Each line is handed
+	 * to the window and asked there, the job waiting for it as for the node. On the node's socket
+	 * the client asks it itself, and the callback is not called at all. */
+	std::shared_ptr<hand> handed;
+	if (m_ask && !m_ask_threads && !rpc->c.node_socket[0]) {
+		handed = std::make_shared<hand>();
+		handed->ask = m_ask;
+		handed->ctx = m_ask_ctx;
+		handed->alive = alive;
+		handed->j = j;
+		rpc->c.answer = window_answer;
+		rpc->c.answer_ctx = handed.get();
+	}
+	m_jobs.insert(key, j);
+	try {
+		std::thread([j, rpc, alive, handed, work]() {
+			std::function<void()> land;
+			try {
+				land = work(rpc.get(), j->stop);
+			} catch (...) {
+				land = nullptr; /* said as failed on the way where it lands */
+			}
+			std::lock_guard<std::mutex> hold(alive->lock);
+			if (fzn_estate_tree *t = alive->tree)
+				QMetaObject::invokeMethod(
+				        t, [t, j, land]() { t->landed(j, land); }, Qt::QueuedConnection);
+		}).detach();
+	} catch (...) {
+		m_jobs.remove(key);
 		return false;
 	}
-	refresh();
-	m_status->setText(tr("Let go. It may switch itself off once nothing holds it."));
 	return true;
+}
+
+/* A LINE ASKED ON THE WINDOW'S THREAD for a job (sec 2030): posted there, and waited for here
+ * until it is answered, the person stops waiting, or the tree is gone. */
+int fzn_estate_tree::window_answer(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply,
+                                   size_t reply_cap, size_t *reply_len)
+{
+	struct waited {
+		std::mutex lock;
+		std::condition_variable cv;
+		bool done = false;
+		std::vector<char> out;
+	};
+	auto *h = static_cast<hand *>(ctx);
+	auto w = std::make_shared<waited>();
+	char line[FZN_RPC_REPLY_MAX];
+	const int n = arg_len ? snprintf(line, sizeof line, "%s %.*s", verb, (int)arg_len, arg)
+	                      : snprintf(line, sizeof line, "%s", verb);
+
+	if (n < 0 || (size_t)n >= sizeof line)
+		return FZN_RPC_ERR_MALFORMED;
+	{
+		std::lock_guard<std::mutex> hold(h->alive->lock);
+		fzn_estate_tree *t = h->alive->tree;
+		if (!t)
+			return FZN_RPC_ERR_SEND_FAILED;
+		const std::string asked(line);
+		const std::shared_ptr<job> j = h->j;
+		const fzn_notebook_view_ask_t ask = h->ask;
+		void *const ask_ctx = h->ctx;
+		QMetaObject::invokeMethod(
+		        t,
+		        [w, j, ask, ask_ctx, asked, reply_cap]() {
+			        std::vector<char> got(reply_cap);
+			        /* STOPPED BEFORE IT WAS ASKED: not asked at all. */
+			        const size_t len = j->stop ? 0 : ask(ask_ctx, asked.c_str(), got.data(), reply_cap);
+
+			        got.resize(qMin(len, reply_cap));
+			        std::lock_guard<std::mutex> hold(w->lock);
+			        w->out = std::move(got);
+			        w->done = true;
+			        w->cv.notify_all();
+		        },
+		        Qt::QueuedConnection);
+	}
+	for (;;) {
+		{
+			std::unique_lock<std::mutex> hold(w->lock);
+			if (w->cv.wait_for(hold, std::chrono::milliseconds(50), [&]() { return w->done; }))
+				break;
+		}
+		if (h->j->stop)
+			return FZN_RPC_ERR_SEND_FAILED;
+		std::lock_guard<std::mutex> hold(h->alive->lock);
+		if (!h->alive->tree)
+			return FZN_RPC_ERR_SEND_FAILED;
+	}
+	std::lock_guard<std::mutex> hold(w->lock);
+	size_t got = w->out.size();
+	if (!got)
+		return FZN_RPC_ERR_SEND_FAILED;
+	memcpy(reply, w->out.data(), got);
+	while (got && (reply[got - 1] == '\n' || reply[got - 1] == '\r'))
+		got--;
+	*reply_len = got;
+	return FZN_RPC_OK;
+}
+
+void fzn_estate_tree::ask_from_threads(bool safe) { m_ask_threads = safe; }
+
+void fzn_estate_tree::landed(const std::shared_ptr<job> &j, const std::function<void()> &land)
+{
+	if (j->stop || m_jobs.value(j->key) != j)
+		return;
+	m_jobs.remove(j->key);
+	m_alone_put->setEnabled(!m_jobs.contains(m_alone_peer.toLower()));
+	if (land) {
+		land();
+		return;
+	}
+	m_answers.insert(j->key, tr("%1: it failed on the way").arg(j->text));
+	rebuild();
+	m_status->setText(m_answers.value(j->key));
+}
+
+/* A BUILT-IN ASKED OF THE NODE for a row (sec 2030): `act` runs on the job's thread and says in
+ * the status line's words what came of it; there the rows are read again, and the settings of
+ * `settings_of`, and all of it lands on the row asked of by its key, though the rows were made anew
+ * meanwhile. `then`, where given, runs on the window's thread before the words are said. */
+bool fzn_estate_tree::ask_node(const QString &key, const QString &text, const QStringList &settings_of,
+                               std::function<fzn_estate_answer(fzn_gui_rpc *)> act,
+                               std::function<void(fzn_estate_answer *)> then)
+{
+	if (key.isEmpty() || !m_can_ask)
+		return false;
+	if (m_jobs.contains(key)) {
+		m_status->setText(tr("Still waiting for its answer to %1").arg(m_jobs.value(key)->text));
+		return false;
+	}
+	QStringList keys;
+	for (const fzn_estate_setting &s : m_settings)
+		keys.append(s.key);
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	const bool asked = run(key, text, [self, key, text, act, then, settings_of, keys](fzn_gui_rpc *r, const std::atomic<bool> &stop)
+	                                          -> std::function<void()> {
+		auto a = std::make_shared<fzn_estate_answer>(act(r));
+		auto f = std::make_shared<fzn_estate_facts>();
+		auto values = std::make_shared<QHash<QString, QHash<QString, QString>>>();
+
+		if (!stop) {
+			fzn_estate_fetch(r, f.get());
+			*values = fzn_estate_read_settings(r, settings_of, keys, stop);
+		}
+		return [self, key, text, a, f, values, then]() {
+			if (then)
+				then(a.get());
+			for (auto v = values->constBegin(); v != values->constEnd(); ++v)
+				self->m_setting_values.insert(v.key(), v.value());
+			self->m_answers.insert(key, tr("%1: %2").arg(text, a->words));
+			if (f->answered)
+				self->take(*f);
+			else
+				self->rebuild();
+			self->m_status->setText(a->words);
+		};
+	});
+	if (!asked) {
+		m_status->setText(tr("%1: not asked: no thread could be started").arg(text));
+		return false;
+	}
+	m_answers.insert(key, tr("%1: asking...").arg(text));
+	rebuild();
+	m_status->setText(tr("%1: asked, waiting for its answer.").arg(text));
+	return true;
+}
+
+bool fzn_estate_tree::busy() const { return !m_jobs.isEmpty(); }
+
+/* THE CHOSEN MACHINE'S SETTINGS, read off the window's thread as it is chosen: once for each
+ * machine chosen anew, the menu ticking none until they land. */
+void fzn_estate_tree::read_settings_later()
+{
+	const QString machine = chosen_machine();
+	const QStringList peers = chosen_peers();
+
+	if (!m_can_ask || m_settings.isEmpty() || peers.isEmpty() || machine == m_settings_for)
+		return;
+	m_settings_for = machine;
+	QStringList keys;
+	for (const fzn_estate_setting &s : m_settings)
+		keys.append(s.key);
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	(void)run(FZN_ESTATE_JOB_SETTINGS, tr("Reading its settings"),
+	          [self, peers, keys](fzn_gui_rpc *r, const std::atomic<bool> &stop) -> std::function<void()> {
+		          auto values = std::make_shared<QHash<QString, QHash<QString, QString>>>(
+		                  fzn_estate_read_settings(r, peers, keys, stop));
+		          return [self, values]() {
+			          for (auto v = values->constBegin(); v != values->constEnd(); ++v)
+				          self->m_setting_values.insert(v.key(), v.value());
+		          };
+	          });
+}
+
+bool fzn_estate_tree::settings_read() const
+{
+	const QStringList peers = chosen_peers();
+
+	for (const QString &peer : peers)
+		if (!m_setting_values.contains(peer))
+			return false;
+	return !peers.isEmpty();
 }
 
 QStringList fzn_estate_tree::lines() const
@@ -1408,20 +1835,15 @@ QStringList fzn_estate_tree::chosen_peers() const
 	return out;
 }
 
+/* AS THE LAST READ FOUND IT (sec 2030): read off the window's thread as the machine is chosen and
+ * after each setting set; nothing is asked of the node here. */
 QString fzn_estate_tree::setting(const QString &key) const
 {
 	for (const QString &peer : chosen_peers()) {
-		const QByteArray arg = QStringLiteral("setting host=%1 %2").arg(peer, key).toUtf8();
-		const char *rest = nullptr;
-		size_t rest_len = 0;
+		const QString value = m_setting_values.value(peer).value(key);
 
-		if (fzn_rpc_node(&m_rpc->c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) != FZN_RPC_OK || !rest)
-			continue;
-		const QString said = QString::fromUtf8(rest, (int)rest_len).trimmed();
-		/* `host VALUE`, escaped as a line is; `absent` for none. */
-		if (said.startsWith(QStringLiteral("absent")) || !said.contains(QLatin1Char(' ')))
-			continue;
-		return QUrl::fromPercentEncoding(said.section(QLatin1Char(' '), 1).toUtf8());
+		if (!value.isEmpty())
+			return value;
 	}
 	return QString();
 }
@@ -1429,28 +1851,33 @@ QString fzn_estate_tree::setting(const QString &key) const
 bool fzn_estate_tree::set_setting(const QString &key, const QString &value)
 {
 	const QStringList peers = chosen_peers();
-	int refused = 0;
-	QString why;
 
-	if (peers.isEmpty() || key.contains(QLatin1Char(' ')) || value.contains(QLatin1Char('\n')))
+	if (peers.isEmpty() || key.contains(QLatin1Char(' ')) || value.contains(QLatin1Char('\n')) || !m_can_ask)
 		return false;
-	for (const QString &peer : peers) {
-		const QByteArray arg = (value.isEmpty() ? QStringLiteral("setting host=%1 %2").arg(peer, key)
-		                                        : QStringLiteral("setting host=%1 %2 %3").arg(peer, key, value))
-		                               .toUtf8();
-		const char *rest = nullptr;
-		size_t rest_len = 0;
+	return ask_node(chosen_target_key(), tr("Settings"), peers, [peers, key, value](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+		int refused = 0;
+		QString why;
 
-		if (fzn_rpc_node(&m_rpc->c, value.isEmpty() ? "remove" : "set", arg.constData(), (size_t)arg.size(), &rest, &rest_len)
-		    != FZN_RPC_OK) {
-			refused++;
-			why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+		for (const QString &peer : peers) {
+			const QByteArray arg = (value.isEmpty() ? QStringLiteral("setting host=%1 %2").arg(peer, key)
+			                                        : QStringLiteral("setting host=%1 %2 %3").arg(peer, key, value))
+			                               .toUtf8();
+			const char *rest = nullptr;
+			size_t rest_len = 0;
+
+			if (fzn_rpc_node(&r->c, value.isEmpty() ? "remove" : "set", arg.constData(), (size_t)arg.size(), &rest,
+			                 &rest_len)
+			    != FZN_RPC_OK) {
+				refused++;
+				why = QString::fromUtf8(fzn_gui_rpc_silent(r));
+			}
 		}
-	}
-	refresh();
-	m_status->setText(refused ? tr("Not set on %n of its programs: %1", nullptr, refused).arg(why)
-	                          : value.isEmpty() ? tr("Taken away on the machine.") : tr("Set on the machine."));
-	return refused == 0;
+		a.done = refused == 0;
+		a.words = refused ? tr("Not set on %n of its programs: %1", nullptr, refused).arg(why)
+		                  : value.isEmpty() ? tr("Taken away on the machine.") : tr("Set on the machine.");
+		return a;
+	});
 }
 
 /* ---- sec 1992: what a program needs of the list ------------------------ */
@@ -1479,8 +1906,15 @@ QString fzn_estate_tree::why_not(const QString &text) const
 {
 	if (text == tr("Turn off") && m_can_ask && m_turn_off_why_not) {
 		const QString machine = chosen_machine();
-		return machine.isEmpty() ? QString() : m_turn_off_why_not(machine);
+		const QString why = machine.isEmpty() ? QString() : m_turn_off_why_not(machine);
+		if (!why.isEmpty())
+			return why;
 	}
+	/* A BUILT-IN WAITS while the row is being asked something (sec 2030), as a program's does. */
+	const QStringList built_in{ tr("Turn on"), tr("Turn off"), tr("Keep it up for an hour"), tr("Let it go"),
+		                    tr("Lost or stolen..."), tr("It was found"), tr("It will not turn up...") };
+	if (m_can_ask && built_in.contains(text) && asking())
+		return tr("Still waiting for its answer to %1").arg(m_jobs.value(chosen_target_key())->text);
 	for (int i = 0; i < m_actions.size(); i++)
 		if (m_actions[i].first == text && !runs_here(m_action_where.value(i)))
 			return tr("%1 does not run on this machine").arg(m_action_where.value(i));
@@ -1613,13 +2047,9 @@ bool fzn_estate_tree::asking() const
 
 QString fzn_estate_tree::asked(const QString &machine_or_peer) const { return m_answers.value(machine_or_peer.toLower()); }
 
-/*
- * ASKED ON A THREAD, ANSWERED FROM THE EVENT LOOP (the holder, 2026-12-06: lock the window only
- * for short work that cannot normally fail): the program's ask may wait on another machine for
- * as long as it takes, so it runs on a thread that touches no widget, and a step from the event
- * loop looks for its answer every FZN_WORK_WAIT_MS. Stopped, the thread is told and left to end
- * by itself, its answer not shown.
- */
+/* A PROGRAM'S ACTION, asked off the window's thread as every built-in is (sec 2030): the program's
+ * ask may wait on another machine for as long as it takes; stopped, the thread is told and left
+ * to end by itself, its answer not shown. */
 bool fzn_estate_tree::ask_action(const QString &text)
 {
 	const QString key = chosen_target_key(), machine = chosen_machine(), peer = m_chosen_peer;
@@ -1630,70 +2060,52 @@ bool fzn_estate_tree::ask_action(const QString &text)
 			one = &a;
 	if (!one || key.isEmpty() || !why_not(text).isEmpty() || !one->ask)
 		return false;
-	auto j = std::make_shared<job>();
-	j->text = text;
-	j->work = new fzn_long_work(this);
-	m_jobs.insert(key, j);
-	m_answers.insert(key, tr("%1: asking...").arg(text));
-	try {
-		std::thread([j, ask = one->ask, machine, peer]() {
-			fzn_estate_answer a;
-			try {
-				a = ask(machine, peer, j->stop);
-			} catch (...) {
-				a.done = false;
-				a.words = QStringLiteral("it failed on the way");
-			}
-			std::lock_guard<std::mutex> hold(j->lock);
-			j->answer = a;
-			j->finished = true;
-		}).detach();
-	} catch (...) {
-		m_jobs.remove(key);
-		delete j->work;
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	const fzn_estate_ask_fn ask = one->ask;
+	const bool asked = run(key, text, [self, ask, key, text, machine, peer](fzn_gui_rpc *, const std::atomic<bool> &stop)
+	                                          -> std::function<void()> {
+		fzn_estate_answer a;
+		try {
+			a = ask(machine, peer, stop);
+		} catch (...) {
+			a.done = false;
+			a.words = QStringLiteral("it failed on the way");
+		}
+		return [self, key, text, a]() {
+			const QString said = a.done ? (a.words.isEmpty() ? tr("%1: done").arg(text) : tr("%1: done: %2").arg(text, a.words))
+			                            : tr("%1: refused: %2").arg(text, a.words.isEmpty() ? tr("no reason given") : a.words);
+			self->m_answers.insert(key, said);
+			self->rebuild();
+			self->m_status->setText(said);
+		};
+	});
+	if (!asked) {
 		m_answers.insert(key, tr("%1: not asked: no thread could be started").arg(text));
 		rebuild();
 		m_status->setText(m_answers.value(key));
 		return false;
 	}
-	j->work->start(
-	        [this, j, key]() {
-		        fzn_estate_answer a;
-		        {
-			        std::lock_guard<std::mutex> hold(j->lock);
-			        if (!j->finished)
-				        return (int)FZN_WORK_WAIT;
-			        a = j->answer;
-		        }
-		        const QString said = a.done ? (a.words.isEmpty() ? tr("%1: done").arg(j->text)
-		                                                         : tr("%1: done: %2").arg(j->text, a.words))
-		                                    : tr("%1: refused: %2")
-		                                              .arg(j->text, a.words.isEmpty() ? tr("no reason given") : a.words);
-		        m_jobs.remove(key);
-		        j->work->deleteLater();
-		        m_answers.insert(key, said);
-		        rebuild();
-		        m_status->setText(said);
-		        return (int)FZN_WORK_DONE;
-	        },
-	        [this, j, key]() {
-		        j->stop = true;
-		        m_jobs.remove(key);
-		        j->work->deleteLater();
-		        m_answers.insert(key, tr("%1: stopped waiting; it may still be done there").arg(j->text));
-		        rebuild();
-		        m_status->setText(m_answers.value(key));
-	        });
+	m_answers.insert(key, tr("%1: asking...").arg(text));
 	rebuild();
 	m_status->setText(tr("%1: asked of %2, waiting for its answer.").arg(text, machine_name(machine)));
 	return true;
 }
 
+/* STOPPED WAITING for what the chosen row is asked: said there at once, and its answer, when it
+ * comes, not shown. */
 void fzn_estate_tree::stop_asking()
 {
-	const auto j = m_jobs.value(chosen_target_key());
-	if (j)
-		j->work->cancel();
+	const QString key = chosen_target_key();
+	const auto j = m_jobs.value(key);
+
+	if (!j)
+		return;
+	j->stop = true;
+	m_jobs.remove(key);
+	m_answers.insert(key, tr("%1: stopped waiting; it may still be done there").arg(j->text));
+	rebuild();
+	m_alone_put->setEnabled(!m_jobs.contains(m_alone_peer.toLower()));
+	m_status->setText(m_answers.value(key));
 }
 
 /* ---- joining, sec 1992 -------------------------------------------------- */
@@ -1706,59 +2118,96 @@ void fzn_estate_tree::show_join(bool shown)
 	m_add_machine->setVisible(!shown);
 	if (!shown)
 		return;
-	m_join_key->setText(join_key());
 	m_join_paste->setFocus();
+	if (joining() || !m_join_key->text().isEmpty())
+		return;
+	/* THIS MACHINE'S KEY TO GIVE, its prekey record in hex, read off the window's thread. */
+	m_join_key->setPlaceholderText(tr("Reading this machine's key..."));
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	const bool asked = run(FZN_ESTATE_JOB_JOIN, tr("Reading this machine's key"),
+	         [self](fzn_gui_rpc *r, const std::atomic<bool> &) -> std::function<void()> {
+		         fzn_rpc_host_join_request_resp_t req;
+		         QString key, why;
+
+		         if (fzn_rpc_host_join_request(&r->c, nullptr, 0, nullptr, 0, &req) != FZN_RPC_OK)
+			         why = tr("This machine's key could not be read: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+		         else
+			         key = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(req.blob), (int)req.blob_len).toHex());
+		         return [self, key, why]() {
+			         self->m_join_key->setPlaceholderText(QString());
+			         self->m_join_key->setText(key);
+			         self->join_step_done(why.isEmpty() ? tr("This machine's key is below: copy it, and give it on a "
+			                                                 "machine the others know.")
+			                                              : why);
+		         };
+	         });
+	if (asked)
+		join_waiting(tr("Reading this machine's key..."));
+	else
+		m_join_key->setPlaceholderText(QString());
 }
 
-/* THIS MACHINE'S KEY TO GIVE: its prekey record, in hex. */
-QString fzn_estate_tree::join_key()
-{
-	fzn_rpc_host_join_request_resp_t req;
-
-	if (fzn_rpc_host_join_request(&m_rpc->c, nullptr, 0, nullptr, 0, &req) != FZN_RPC_OK) {
-		m_status->setText(tr("This machine's key could not be read: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return QString();
-	}
-	return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(req.blob), (int)req.blob_len).toHex());
-}
+QString fzn_estate_tree::join_key() const { return m_join_key->text(); }
 
 /* LET IN, on a machine the others know: "KEY [HOST:PORT]", HOST:PORT where this one is reached
- * when it says nowhere yet. The line to give back on the new one, empty where refused. */
-QString fzn_estate_tree::admit(const QString &given)
+ * when it says nowhere yet. Asked off the window's thread; the line to give back on the new one
+ * is shown beside it once it is answered. Whether it was asked. */
+bool fzn_estate_tree::admit(const QString &given)
 {
 	QStringList words = given.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
 	if (!words.isEmpty() && words.first() == QStringLiteral("ok"))
 		words.removeFirst(); /* pasted with the node's answer */
 	const QByteArray record = QByteArray::fromHex(words.value(0).toLatin1());
 	const QByteArray own = words.value(1).toUtf8();
-	std::vector<char> card(FZN_RPC_JOIN_APPROVAL_BLOB_LEN + 1);
-	int says_where = 0;
 
 	if (words.isEmpty() || words.size() > 2 || record.size() * 2 != words.value(0).size()) {
 		m_status->setText(tr("Not let in: that is not a machine's key. Add a machine on the new one shows the key to give "
 		                     "here."));
-		return QString();
+		return false;
 	}
-	if (fzn_rpc_host_join_admit(&m_rpc->c, reinterpret_cast<const uint8_t *>(record.constData()), (size_t)record.size(),
-	                            own.constData(), (size_t)own.size(), card.data(), card.size(), &says_where)
-	    != FZN_RPC_OK) {
-		m_status->setText(tr("Not let in: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return QString();
-	}
-	const QString line = QString::fromLatin1(card.data());
-	m_join_answer->setText(line);
-	m_join_answer->show();
-	if (auto *copy = m_join->findChild<QPushButton *>(QStringLiteral("estate_join_copy_answer")))
-		copy->show();
-	m_status->setText(says_where ? tr("Let in. On the new machine, within a day, paste the line below and join.")
-	                             : tr("Let in, but this machine says nowhere it is reached. On the new machine, paste the "
-	                                  "line below with where this one is reached after it, as HOST PORT, and join."));
-	return line;
+	if (joining() || !m_can_ask)
+		return false;
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	const bool asked = run(FZN_ESTATE_JOB_JOIN, tr("Letting it in"),
+	                       [self, record, own](fzn_gui_rpc *r, const std::atomic<bool> &) -> std::function<void()> {
+		                       std::vector<char> card(FZN_RPC_JOIN_APPROVAL_BLOB_LEN + 1);
+		                       int says_where = 0;
+		                       QString line, why;
+
+		                       if (fzn_rpc_host_join_admit(&r->c, reinterpret_cast<const uint8_t *>(record.constData()),
+		                                                   (size_t)record.size(), own.constData(), (size_t)own.size(),
+		                                                   card.data(), card.size(), &says_where)
+		                           != FZN_RPC_OK)
+			                       why = tr("Not let in: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+		                       else
+			                       line = QString::fromLatin1(card.data());
+		                       return [self, line, why, says_where]() {
+			                       if (line.isEmpty()) {
+				                       self->join_step_done(why);
+				                       return;
+			                       }
+			                       self->m_join_answer->setText(line);
+			                       self->m_join_answer->show();
+			                       if (auto *copy = self->m_join->findChild<QPushButton *>(
+			                                   QStringLiteral("estate_join_copy_answer")))
+				                       copy->show();
+			                       self->join_step_done(
+			                               says_where ? tr("Let in. On the new machine, within a day, paste the line below "
+			                                               "and join.")
+			                                          : tr("Let in, but this machine says nowhere it is reached. On the new "
+			                                               "machine, paste the line below with where this one is reached "
+			                                               "after it, as HOST PORT, and join."));
+		                       };
+	                       });
+	if (asked)
+		join_waiting(tr("Letting it in: waiting for the node's answer..."));
+	return asked;
 }
 
 /* JOINED, on the new machine: the line given there, "CARD [HOST PORT]" or "CARD HOST:PORT".
- * Handed to the node at once; then waited for from the event loop -- the node starting again in
- * place under the estate's user, then another machine answering -- for at most a minute. */
+ * Handed to the node and then waited for, all off the window's thread -- the node starting again
+ * in place under the estate's user, then another machine answering -- for at most a minute and a
+ * quarter; the list read again each second, and taken as it ends. */
 bool fzn_estate_tree::join(const QString &given)
 {
 	QStringList words = given.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -1780,76 +2229,105 @@ bool fzn_estate_tree::join(const QString &given)
 		                     "said to, as HOST PORT."));
 		return false;
 	}
-	if (m_join_work && m_join_work->running())
+	if (joining() || !m_can_ask)
 		return false;
 	const QByteArray card = words[0].toLatin1(), host8 = host.toUtf8();
-	auto before = std::make_shared<std::array<uint8_t, 32>>();
-	if (fzn_rpc_host_join_install_begin(&m_rpc->c, reinterpret_cast<const uint8_t *>(card.constData()), (size_t)card.size(),
-	                                    host8.constData(), (size_t)host8.size(), port_n, before->data())
-	    != FZN_RPC_OK) {
-		m_status->setText(tr("Not joined: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return false;
-	}
-	if (!m_join_work)
-		m_join_work = new fzn_long_work(this);
+	const QString where = host.isEmpty() ? tr("the place the line names") : host;
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	const bool asked = run(
+	        FZN_ESTATE_JOB_JOIN, tr("Joining"),
+	        [self, card, host8, port_n, where](fzn_gui_rpc *r, const std::atomic<bool> &stop) -> std::function<void()> {
+		        std::array<uint8_t, 32> before{};
+		        auto f = std::make_shared<fzn_estate_facts>();
+		        QString said;
+
+		        if (fzn_rpc_host_join_install_begin(&r->c, reinterpret_cast<const uint8_t *>(card.constData()),
+		                                            (size_t)card.size(), host8.constData(), (size_t)host8.size(), port_n,
+		                                            before.data())
+		            != FZN_RPC_OK) {
+			        said = tr("Not joined: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			        return [self, said]() { self->join_step_done(said); };
+		        }
+		        /* STARTED AGAIN under the estate's user: asked each tenth of a second for fifteen seconds. */
+		        for (int waited = 0; waited < 15000 && !stop; waited += 100) {
+			        int joined = 0;
+			        (void)fzn_rpc_device_joined(&r->c, before.data(), &joined);
+			        if (joined || !fzn_estate_wait(100, stop))
+				        break;
+		        }
+		        /* ANOTHER MACHINE HEARD: the list read again each second, for a minute. */
+		        for (int waited = 0; said.isEmpty() && waited < 60000 && !stop; waited += 1000) {
+			        fzn_estate_facts now;
+
+			        fzn_estate_fetch(r, &now);
+			        if (now.answered) {
+				        *f = now;
+				        QString own;
+				        for (const fzn_estate_row &row : f->rows)
+					        if (row.self)
+						        own = fzn_estate_machine_of(row);
+				        for (const fzn_estate_row &row : f->rows)
+					        if (said.isEmpty() && !row.self && fzn_estate_machine_of(row) != own && row.heard_s >= 0
+					            && row.heard_s < 180)
+						        said = tr("Joined: this machine and %1 read each other.")
+						                       .arg(fzn_estate_name_in(f->rows, fzn_estate_machine_of(row)));
+			        }
+			        if (said.isEmpty())
+				        (void)fzn_estate_wait(1000, stop);
+		        }
+		        if (said.isEmpty())
+			        said = tr("Joined, and no other machine has answered in a minute. Is %1 right, and is its UDP port let "
+			                  "through there? The node goes on trying; the list says when one answers.")
+			                       .arg(where);
+		        return [self, f, said]() {
+			        if (f->answered)
+				        self->take(*f);
+			        self->join_step_done(said);
+		        };
+	        });
+	if (asked)
+		join_waiting(tr("Joining: waiting for the other machine to answer..."));
+	return asked;
+}
+
+/* WAITED FOR, in the join panel: its button stops waiting. */
+void fzn_estate_tree::join_waiting(const QString &words)
+{
 	m_join_go->setText(tr("Stop waiting"));
 	m_join_go->setEnabled(true);
-	m_status->setText(tr("Joining: waiting for the other machine to answer..."));
-	auto steps = std::make_shared<int>(0);
-	auto started = std::make_shared<bool>(false);
-	const QString where = host.isEmpty() ? tr("the place the line names") : host;
-	m_join_work->start(
-	        [this, before, steps, started, where]() {
-		        ++*steps;
-		        /* STARTED AGAIN under the estate's user: asked each step for fifteen seconds. */
-		        if (!*started) {
-			        int joined = 0;
-			        (void)fzn_rpc_device_joined(&m_rpc->c, before->data(), &joined);
-			        *started = joined || *steps * FZN_WORK_WAIT_MS >= 15000;
-			        return (int)FZN_WORK_WAIT;
-		        }
-		        /* ANOTHER MACHINE HEARD: the list read again each second. */
-		        if (*steps % (1000 / FZN_WORK_WAIT_MS) == 0 && refresh()) {
-			        QString own;
-			        for (const fzn_estate_row &r : m_rows)
-				        if (r.self)
-					        own = machine_key(r);
-			        for (const fzn_estate_row &r : m_rows)
-				        if (!r.self && machine_key(r) != own && r.heard_s >= 0 && r.heard_s < 180) {
-					        join_step_done(tr("Joined: this machine and %1 read each other.")
-					                               .arg(machine_name(machine_key(r))));
-					        return (int)FZN_WORK_DONE;
-				        }
-		        }
-		        if (*steps * FZN_WORK_WAIT_MS >= 75000) {
-			        join_step_done(tr("Joined, and no other machine has answered in a minute. Is %1 right, and "
-			                          "is its UDP port let through there? The node goes on trying; the list says "
-			                          "when one answers.")
-			                               .arg(where));
-			        return (int)FZN_WORK_DONE;
-		        }
-		        return (int)FZN_WORK_WAIT;
-	        },
-	        [this]() {
-		        join_step_done(tr("Stopped waiting. The node goes on joining; the list says when the other machine "
-		                          "answers."));
-	        });
-	return true;
+	m_status->setText(words);
+}
+
+/* WHAT IS PASTED, OFFERED: a card joined, a key let in, and nothing else. */
+void fzn_estate_tree::offer_join()
+{
+	const QString t = m_join_paste->text().trimmed();
+	const bool card = t.contains(QStringLiteral("FZN4:")) /* a card, FZN_PROVISION_TEXT_PREFIX */;
+	const bool key = !card && QRegularExpression(QStringLiteral("^(ok\\s+)?[0-9a-fA-F]{100,2000}(\\s+\\S+)?$")).match(t).hasMatch();
+	m_join_go->setText(card ? tr("Join") : tr("Let it in"));
+	m_join_go->setEnabled(card || key);
 }
 
 void fzn_estate_tree::join_step_done(const QString &words)
 {
-	m_join_go->setText(tr("Join"));
-	m_join_go->setEnabled(m_join_paste->text().contains(QStringLiteral("FZN4:")));
+	offer_join();
 	m_status->setText(words);
 }
 
-bool fzn_estate_tree::joining() const { return m_join_work && m_join_work->running(); }
+bool fzn_estate_tree::joining() const { return m_jobs.contains(FZN_ESTATE_JOB_JOIN); }
 
 void fzn_estate_tree::stop_joining()
 {
-	if (m_join_work)
-		m_join_work->cancel();
+	const auto j = m_jobs.value(FZN_ESTATE_JOB_JOIN);
+
+	if (!j)
+		return;
+	j->stop = true;
+	m_jobs.remove(FZN_ESTATE_JOB_JOIN);
+	m_join_key->setPlaceholderText(QString());
+	join_step_done(j->text == tr("Joining") ? tr("Stopped waiting. The node goes on joining; the list says when the other "
+	                                             "machine answers.")
+	                                        : tr("Stopped waiting for the node's answer to %1.").arg(j->text.toLower()));
 }
 
 /* WHAT WAS PASTED, done: stopped where it is waited for, a card joined, a key let in. */

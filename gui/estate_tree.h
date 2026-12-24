@@ -26,6 +26,19 @@
  * and let it go (sec 1815) -- where the tree has an ask; a tree fed rows with
  * none (a NULL ask) leaves them out. And what a person does when one is gone:
  * mark it lost or stolen, on this device, and take that back (sec 1831). NO Q_OBJECT AND THEREFORE NO moc.
+ *
+ * NEVER ON THE WINDOW'S THREAD, sec 2030 (netcfgd, 20261225T0100Z: a remote node that answered
+ * late stalled every tab): each built-in that asks the node -- hold, let go, the switch, lost and
+ * found, taken out, put in charge, a machine's settings read and set, and each step of joining --
+ * asks on a thread of its own with a client of its own on the tree's ask, and its answer is posted
+ * to the window. The row asked of says "asking..." until it lands there by its key, though the
+ * rows were made anew meanwhile; the menu offers to stop waiting; one is asked of a row at a time.
+ * THE ASK ITSELF is called where it is safe to: on the node's socket (fzn_notebook_view_socket_ask)
+ * a job's client asks the socket itself; a program's own ask is called on the window's thread,
+ * each line handed there and waited for, unless the program says with `ask_from_threads` that it
+ * may be called from those threads, more than one at once -- then nothing of the window waits on
+ * it. Either way its context outlives the tree's threads. Only `refresh` asks on the window's
+ * thread all through, for a program that wants the rows read then; `reload` reads them off it.
  */
 #ifndef FZN_GUI_ESTATE_TREE_H
 #define FZN_GUI_ESTATE_TREE_H
@@ -124,8 +137,15 @@ public:
 	fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_estate_tree() override;
 
-	/* Fetch the rows through the node and show them: whether it answered. */
+	/* Fetch the rows through the node and show them, ON THE WINDOW'S THREAD: whether it answered.
+	 * And the same off it (sec 2030), the rows shown as they land: whether it was asked. */
 	bool refresh();
+	bool reload();
+	/* WHETHER ANYTHING IS BEING ASKED off the window's thread, of any row or none. */
+	bool busy() const;
+	/* THE PROGRAM'S ASK SAFE TO CALL FROM THE TREE'S THREADS, more than one at once (sec 2030):
+	 * without it, a program's own ask is called on the window's thread. */
+	void ask_from_threads(bool safe);
 	/* Or show rows the program filled itself. */
 	void set_rows(const QList<fzn_estate_row> &rows);
 
@@ -184,26 +204,30 @@ public:
 	QString why_not(const QString &text) const;
 
 	/* JOINING, in the list (sec 1992): "Add a machine..." opens it under the list. On the new
-	 * machine, its key to give (`join_key`); on one the others know, that key let in
-	 * (`admit`, "KEY [HOST:PORT]"), answered with the line to give back; on the new one again,
-	 * that line joined (`join`, "CARD [HOST PORT]"), waited for from the event loop, and
-	 * `stop_joining` stops waiting. */
+	 * machine, its key to give (`join_key`, read as it opens); on one the others know, that key
+	 * let in (`admit`, "KEY [HOST:PORT]"), answered with the line to give back, shown under it;
+	 * on the new one again, that line joined (`join`, "CARD [HOST PORT]"). Each is asked off the
+	 * window's thread (sec 2030): `joining` while one is, and `stop_joining` stops waiting. */
 	void show_join(bool shown);
-	QString join_key();
-	QString admit(const QString &key);
+	QString join_key() const;
+	bool admit(const QString &key);
 	bool join(const QString &line);
 	bool joining() const;
 	void stop_joining();
 
 	/* EACH SETTING'S LABEL, built in and the program's, in order. */
 	QStringList settings() const;
-	/* ON THE CHOSEN MACHINE: what `key` is, read from its peers (the first that sets it), empty
-	 * for none; and set on every peer of it, the empty value taking it away. Whether every peer
-	 * took it. */
+	/* ON THE CHOSEN MACHINE: what `key` is, as read from its peers (the first that sets it) off
+	 * the window's thread as it was chosen (sec 2030), empty for none or not read yet; whether
+	 * they are read; and set on every peer of it, the empty value taking it away, asked off the
+	 * window's thread: whether it was asked. */
 	QString setting(const QString &key) const;
+	bool settings_read() const;
 	bool set_setting(const QString &key, const QString &value);
 
-	/* WHAT A PERSON DOES, public because a headless test cannot click. */
+	/* WHAT A PERSON DOES, public because a headless test cannot click. Each that asks the node
+	 * asks it off the window's thread (sec 2030), and says whether it was asked: what came of
+	 * it lands on the row, and in the status line. */
 	void choose(const QString &machine_or_peer); /* empty for "All machines", where that row is shown */
 	bool keep_up(qint64 seconds); /* hold the chosen machine */
 	bool let_go();                /* let go this peer's hold on it */
@@ -261,8 +285,10 @@ private:
 	QString machine_name(const QString &machine) const;
 	QString acts_as(const fzn_estate_row &r) const;
 
-	struct fzn_gui_rpc *m_rpc;
+	struct fzn_gui_rpc *m_rpc; /* refresh's, on the window's thread */
 	bool m_can_ask;
+	fzn_notebook_view_ask_t m_ask; /* each job's client asks through it */
+	void *m_ask_ctx;
 	QTimer *m_hold = nullptr;
 	QPoint m_hold_at;
 	QTreeWidget *m_tree;
@@ -324,7 +350,32 @@ private:
 	QPushButton *m_add_machine = nullptr, *m_join_go = nullptr;
 	QLabel *m_join_said = nullptr;
 	class QLineEdit *m_join_key = nullptr, *m_join_paste = nullptr, *m_join_answer = nullptr;
-	class fzn_long_work *m_join_work = nullptr;
+
+	/* SEC 2030: ASKED OFF THE WINDOW'S THREAD. A job's work runs on its thread with a client of
+	 * its own and gives back what the window does with what it found. */
+	struct life;
+	struct hand;
+	std::shared_ptr<life> m_life;
+	bool m_ask_threads = false;
+	static int window_answer(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply,
+	                         size_t reply_cap, size_t *reply_len);
+	typedef std::function<std::function<void()>(struct fzn_gui_rpc *rpc, const std::atomic<bool> &stop)> work_fn;
+	bool run(const QString &key, const QString &text, work_fn work);
+	void landed(const std::shared_ptr<job> &j, const std::function<void()> &land);
+	bool ask_node(const QString &key, const QString &text, const QStringList &settings_of,
+	              std::function<fzn_estate_answer(struct fzn_gui_rpc *)> act,
+	              std::function<void(fzn_estate_answer *)> then = nullptr);
+	void take(const struct fzn_estate_facts &facts);
+	void read_settings_later();
+	void join_waiting(const QString &words);
+	void offer_join();
+	/* WHAT THE LAST READ FOUND, so that nothing is asked of the node as a menu opens. */
+	bool m_roots_known = false, m_acting = false, m_k_known = false;
+	unsigned m_k = 0, m_fewer = 0;
+	QSet<QString> m_device_keys, m_roots;
+	QHash<QString, QString> m_acts_as;
+	QHash<QString, QHash<QString, QString>> m_setting_values; /* by peer, then key */
+	QString m_settings_for; /* the machine whose settings were last asked for */
 };
 
 #endif /* FZN_GUI_ESTATE_TREE_H */
