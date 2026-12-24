@@ -96356,3 +96356,21 @@ open, stderr now takes the kept level, and the line saying so names it.
 **Tests:** `tool/live_log_fallback.py`: a log directory that is a file, `--log-level=debug`; the
 host says where its entries go, and its first round's debug entry is on stderr. Sabotage: one
 entry.
+
+## 1970. A dead socket put back over the node's own is listened over, 2026-12-24 {#socket-put-back}
+
+Status:  settled 2026-12-24
+Decides: socket-put-back
+
+fuzzypickles (20261224T0339Z, an Android emulator, then the desktop): `socket_tend` (sec 1887)
+looked for a path gone. Moved aside for longer than its five seconds, the socket was listened on
+anew; moved back, the old file -- nothing listening on it -- stood at the path, was "left alone",
+and every connect was refused until a restart, the node saying nothing.
+
+**Now the node remembers the file it bound.** A socket at the path that is not that one is
+listened over where nothing answers on it (fzn_socket_listen's own test); one that answers is
+another program's and is left alone, said at debug; anything that is not a socket is left
+alone, as before.
+
+**Tests:** `tool/live_socket_gone.py` d: the socket moved aside, listened on anew, moved back,
+answering again within seconds. Sabotage: the two earlier entries repointed, one new.

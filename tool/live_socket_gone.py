@@ -5,6 +5,8 @@
     b  DIR/fuzznet is removed whole: within seconds the node listens there again, answers,
        and its face says so
     c  a file put where the socket was is left alone
+    d  its old socket moved aside and put back over the new one, nothing answering on it: the
+       node listens there again (fuzzypickles, 2026-12-24)
 
 BOUNDED FROM INSIDE: one deadline; the daemon in its own process group, stopped by SIGTERM
 then SIGKILL, and checked gone.
@@ -75,6 +77,18 @@ def main(argv):
 				if f.read() != "somebody else's":
 					raise failed("c: what stood where the socket was is gone")
 			print("livecheck: c: a file in its place is left alone")
+			# d: THE OLD SOCKET PUT BACK OVER THE NEW ONE (fuzzypickles, 2026-12-24): moved aside
+			# for longer than the node's look, it listens anew; moved back, nothing answers on
+			# it, and every connect was refused until a restart.
+			os.unlink(sock)
+			until("d: the node never listened again after the file", lambda: ask(sock, "status").startswith("ok"), 30.0)
+			aside = os.path.join(run_dir, "aside.sock")
+			os.rename(sock, aside)
+			until("d: the node never listened again after its socket was moved", lambda: ask(sock, "status").startswith("ok"), 30.0)
+			os.replace(aside, sock)
+			until("d: the old socket put back over the new one was never listened over",
+			      lambda: ask(sock, "status").startswith("ok"), 30.0)
+			print("livecheck: d: its old socket put back over the new one, it listens there again")
 			print("livecheck: a socket taken away is listened on again: passed")
 			return 0
 		finally:

@@ -9915,6 +9915,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"dead-socket-put-back-kept",
+		"node/daemon.c",
+		"\tif (!gone && ((st.st_dev == bound_dev && st.st_ino == bound_ino) || !S_ISSOCK(st.st_mode)))\n",
+		"\tif (!gone)\n",
+		"a dead socket put back over the node's own is left there, and every connect refused; live_socket_gone d -- sec 1970",
+	),
+	(
 		"no-log-file-keeps-nothing",
 		"node/daemon.c",
 		"\t\t\tif (log_keep > stderr_level)\n",
@@ -21741,15 +21748,15 @@ SABOTAGES = [
 	(
 		"socket-listened-again",
 		"node/daemon.c",
-		"\tif (stat(sock_path, &st) == 0 || errno != ENOENT)\n\t\treturn;\n",
-		"\treturn;\n",
+		"\tif (gone && errno != ENOENT)\n\t\treturn;\n",
+		"\tif (gone)\n\t\treturn;\n",
 		"after a last logout the node serves the estate and its own user finds nothing; live_socket_gone only -- sec 1887",
 	),
 	(
 		"socket-another-left-alone",
 		"node/daemon.c",
-		"\tif (stat(sock_path, &st) == 0 || errno != ENOENT)\n",
-		"\tif (stat(sock_path, &st) != 0 && errno != ENOENT)\n",
+		"\tif (!gone && ((st.st_dev == bound_dev && st.st_ino == bound_ino) || !S_ISSOCK(st.st_mode)))\n",
+		"\tif (!gone && st.st_dev == bound_dev && st.st_ino == bound_ino)\n",
 		"whatever stands at the node's path is taken over; live_socket_gone only -- sec 1887",
 	),
 	(

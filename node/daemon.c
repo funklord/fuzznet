@@ -46093,38 +46093,70 @@ static void tcp_tend(void)
  * user's last logout and makes it again, empty, at the next login, so the node served
  * the estate and its own user's programs found nothing to connect to (dirigent, on
  * funklapthai). Looked for every five seconds: gone, it is listened on again, its
- * directory made where that went with it, and the face said again. A path that is there,
- * whoever's, is left alone. *lfd is the listener, replaced. */
+ * directory made where that went with it, and the face said again.
+ *
+ * AND ONE PUT BACK OVER IT (fuzzypickles, 2026-12-24): the old socket's file moved aside and
+ * back after the node had listened anew -- a directory restored -- stood at the path, and
+ * every connect was refused until a restart. A file at the path that is not the one this
+ * node bound is listened over where nothing answers on it, as fzn_socket_listen asks; one
+ * that answers is another program's and is left alone. *lfd is the listener, replaced. */
 static void socket_tend(int *lfd, const char *sock_path)
 {
 	static uint64_t next_ms;
+	static dev_t bound_dev;
+	static ino_t bound_ino;
+	static int bound_known;
 	struct stat st;
 	char dir[1100], *slash;
-	int fd = -1;
+	int fd = -1, gone;
+	fzn_socket_err_t err;
 
 	if (!sock_path || *lfd < 0 || mono_ms() < next_ms)
 		return;
 	next_ms = mono_ms() + 5000u;
-	if (stat(sock_path, &st) == 0 || errno != ENOENT)
+	gone = stat(sock_path, &st) != 0;
+	if (gone && errno != ENOENT)
 		return;
-	(void)snprintf(dir, sizeof(dir), "%s", sock_path);
-	if ((slash = strrchr(dir, '/')) != NULL && slash != dir) {
-		*slash = '\0';
-		(void)mkdir(dir, 0700);
+	/* THE FILE THIS NODE BOUND, as it first looks: it listened there just before. */
+	if (!bound_known && !gone) {
+		bound_dev = st.st_dev;
+		bound_ino = st.st_ino;
+		bound_known = 1;
+		return;
 	}
-	if (fzn_socket_listen(sock_path, 0777u, SOMAXCONN, &fd) != FZN_SOCKET_OK) {
-		say(FZN_ENTRY_DEBUG, "node", "%s is gone, and could not be listened on again yet", sock_path);
+	/* OURS, or not a socket at all -- somebody's file -- and left alone. */
+	if (!gone && ((st.st_dev == bound_dev && st.st_ino == bound_ino) || !S_ISSOCK(st.st_mode)))
+		return;
+	if (gone) {
+		(void)snprintf(dir, sizeof(dir), "%s", sock_path);
+		if ((slash = strrchr(dir, '/')) != NULL && slash != dir) {
+			*slash = '\0';
+			(void)mkdir(dir, 0700);
+		}
+	}
+	if ((err = fzn_socket_listen(sock_path, 0777u, SOMAXCONN, &fd)) != FZN_SOCKET_OK) {
+		if (!gone && err == FZN_SOCKET_ERR_IN_USE)
+			say(FZN_ENTRY_DEBUG, "node", "%s is another's socket now, answering there; left alone", sock_path);
+		else
+			say(FZN_ENTRY_DEBUG, "node", "%s is %s, and could not be listened on again yet", sock_path,
+			    gone ? "gone" : "not this node's");
 		return;
 	}
 	(void)close(*lfd);
 	*lfd = fd;
 	if (serving_state)
 		serving_state->listen_fd = fd;
+	if (stat(sock_path, &st) == 0) {
+		bound_dev = st.st_dev;
+		bound_ino = st.st_ino;
+		bound_known = 1;
+	}
 	if (face_dir) {
 		face_write(face_dir, sock_path);
 		face_copy(sock_path, sock_path);
 	}
-	say(FZN_ENTRY_NOTE, "node", "%s was gone, its directory with it, and is listened on again", sock_path);
+	say(FZN_ENTRY_NOTE, "node", "%s %s, and is listened on again", sock_path,
+	    gone ? "was gone, its directory with it" : "was a socket nobody answers on, put back over this node's");
 }
 
 /* ---- the face to the program that carries most, sec 1886 -------------------
