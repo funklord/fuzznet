@@ -30,6 +30,11 @@
 #include <functional>
 #include <memory>
 
+/* SET ON A VIEW while fzn_select_rows_through_cells widens a cell to its
+ * row, so that fzn_choose_on_accessible_select can tell the widening from a
+ * choice. */
+#define FZN_WIDENING "fzn_widening"
+
 /* WHAT A SCREEN READER'S ACTIVATE ON A ROW OF `view` DOES: the row becomes
  * the current one -- so a view choosing on its current row, and every button
  * that reads it after, sees what a click would have given it -- and then
@@ -73,6 +78,13 @@ inline void fzn_choose_on_accessible_select(QAbstractItemView *view, std::functi
 			return;
 		}
 		if (QGuiApplication::mouseButtons() != Qt::NoButton)
+			return;
+		/* A CELL WIDENED TO ITS ROW is no choice: a key moving the
+		 * current row has its cell selected again after the move, the
+		 * widening reselects the rest of the row with the current row
+		 * already where the key put it, and every Down opened the
+		 * conversation it reached (fuzzypickles' a11y walk). */
+		if (view->property(FZN_WIDENING).toBool())
 			return;
 		if (view->currentIndex() != QModelIndex(*current))
 			return;
@@ -133,8 +145,11 @@ inline void fzn_select_rows_through_cells(QAbstractItemView *view)
 				rows.select(at.siblingAtColumn(0), at.siblingAtColumn(items->columnCount(at.parent()) - 1));
 		/* SELECTING WHAT IS MISSING SETTLES IT: the next signal finds every
 		 * row whole and selects nothing. */
-		if (!rows.isEmpty())
+		if (!rows.isEmpty()) {
+			view->setProperty(FZN_WIDENING, true);
 			now->select(rows, QItemSelectionModel::Select);
+			view->setProperty(FZN_WIDENING, false);
+		}
 	});
 }
 

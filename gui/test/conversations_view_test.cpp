@@ -15,6 +15,7 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -373,6 +374,26 @@ int main(int argc, char **argv)
 			if (!toggle_row(tree, r))
 				break;
 		CHECK(opened == "bob", "a conversation toggled as a screen reader toggles it was not opened");
+		/* AND NOT BY A KEY MOVING PAST IT: Down walked the list opening
+		 * each row it reached, as if a screen reader had chosen it --
+		 * a cell widened to its row looked like a tap (fuzzypickles'
+		 * a11y walk). */
+		opened.clear();
+		v.resize(1024, 768);
+		v.show();
+		tree->setFocus();
+		tree->setCurrentItem(tree->topLevelItem(0)->child(0));
+		QCoreApplication::processEvents();
+		opened.clear();
+		for (int k = 0; k < 2; k++) {
+			QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+
+			QApplication::sendEvent(tree, &down);
+			QCoreApplication::processEvents();
+		}
+		v.hide();
+		CHECK(opened.isEmpty() && tree->currentItem() && tree->currentItem() != tree->topLevelItem(0)->child(0),
+		      "Down in the list opened the conversation it reached, or did not move");
 	}
 	/* READ MARKS FOR ONE CONVERSATION, sec 1274: three ways, the one
 	 * standing marked; chosen, set or cleared for bob's key alone. */

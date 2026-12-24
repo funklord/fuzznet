@@ -939,6 +939,13 @@ SABOTAGES = [
 		"a group made from the view is asked of the node -- sec 1483",
 	),
 	(
+		"choose-accessible-widening-chosen",
+		"gui/choose_accessible.h",
+		"\t\tif (view->property(FZN_WIDENING).toBool())\n\t\t\treturn;\n",
+		"",
+		"Down in a list whose cells widen to rows opens nothing (fuzzypickles' a11y walk)",
+	),
+	(
 		"contacts-view-card-name-ignored",
 		"gui/contacts_view.cpp",
 		"\tconst QByteArray local = (name.trimmed().isEmpty() ? QString::fromUtf8(offered) : name.trimmed()).toUtf8();\n",
