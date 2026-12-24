@@ -181,6 +181,15 @@ int main(int argc, char **argv)
 		              && text.startsWith(QStringLiteral("This is your only device: lose it")) && !signature.isEmpty()
 		              && (about & FZN_NOTICE_BACKUP),
 		      "an only device never backed up says nothing");
+		CHECK(text.contains(QStringLiteral("where your devices are listed")), "a host naming no page was sent nowhere");
+		{
+			QString named, named_signature;
+			CHECK(fzn_clock_notice_read(node, nullptr, &named, &named_signature, nullptr, QStringLiteral("Hosts"))
+			              && named.contains(QStringLiteral("under More choices on the Hosts page"))
+			              && !named.contains(QStringLiteral("where your devices are listed"))
+			              && named_signature == signature,
+			      "the backup notice sends a person somewhere other than the page the host named");
+		}
 		was = signature;
 		backup_said = "1000";
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
@@ -203,6 +212,12 @@ int main(int argc, char **argv)
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && text.contains(QStringLiteral("Two of your devices"))
 		              && (about & FZN_NOTICE_SPARE) && signature.endsWith(QStringLiteral("|s2")),
 		      "two in charge and no spare are not told of one");
+		{
+			QString named, named_signature;
+			CHECK(fzn_clock_notice_read(node, nullptr, &named, &named_signature, nullptr, QStringLiteral("Hosts"))
+			              && named.contains(QStringLiteral("Make one under More choices on the Hosts page")),
+			      "the spare notice sends a person somewhere other than the page the host named");
+		}
 		was = signature;
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && signature == was, "read again, it would be shown again once dismissed");
 		spares = 1;

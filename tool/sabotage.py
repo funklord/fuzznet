@@ -22292,6 +22292,13 @@ SABOTAGES = [
 		"three in charge are told to make a spare as two are; clock_notice_test -- sec 1929",
 	),
 	(
+		"backup-notice-ignores-page",
+		"gui/clock_notice.cpp",
+		"\t\t\tconst QString said = fzn_backup_notice_text(when != 0, devices_page);\n",
+		"\t\t\tconst QString said = fzn_backup_notice_text(when != 0);\n",
+		"the backup notice sends a person \"where your devices are listed\" beside a host's button that goes elsewhere; clock_notice_test",
+	),
+	(
 		"clients-view-lets-go-unchosen",
 		"gui/clients_view.cpp",
 		"\tif (i < 0 || i >= m_keys.size() || !m_apps->item(i)->isSelected()) {",
