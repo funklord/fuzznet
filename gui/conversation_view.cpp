@@ -70,6 +70,8 @@ extern "C" {
 #include <QImage>
 #include <QPixmap>
 #include <QLabel>
+#include <QMovie>
+#include <QBuffer>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
@@ -114,6 +116,8 @@ extern "C" {
 
 /* A PICTURE'S SIZE AS DRAWN, sec 1767, in the view's own pixels. */
 #define ROLE_PICTURE (Qt::UserRole + 43)
+/* WHAT IS SAID OF IT after its words, sec 1999, once: too large, damaged, moving. */
+#define ROLE_PICTURE_SAID (Qt::UserRole + 44)
 #define PICTURE_PX 240
 /* A picture fetched without being asked for is said to be no larger. */
 #define FZN_PICTURE_FETCH_MAX (8u * 1024u * 1024u)
@@ -278,6 +282,13 @@ struct fzn_conversation_view::pictures {
 	fzn_file_load voice;
 	QImage shown;
 	QString name;
+	QByteArray ref; /* the one shown large */
+	/* WHAT EACH CAME TO, sec 1999, said on its line: by root, empty for none. */
+	QHash<QByteArray, QString> words;
+	/* A MOVING ONE SHOWN LARGE, played from its bytes. */
+	QByteArray moving;
+	QBuffer *moving_from = nullptr;
+	QMovie *movie = nullptr;
 	int looks = 0;
 	int fetches = -1; /* the setting, read once a conversation; -1 not yet */
 };
@@ -855,14 +866,37 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			m_pictures_look->stop();
 		draw_pictures();
 	});
-	/* A BUTTON, so a press, Space and a screen reader's double tap close it. */
-	m_large = new QPushButton(this);
-	m_large->setFlat(true);
-	m_large->setAccessibleName(tr("The picture shown large: press to close"));
-	m_large->setAutoFillBackground(true);
-	m_large->hide();
-	m_large->installEventFilter(this);
+	/* SHOWN LARGE OVER THE VIEW, sec 1999: its name, Save and Back above it, so
+	 * the way out is seen and not only known (fuzzypickles' media walk, item
+	 * 12). The picture is a button, so a press, Space and a screen reader's
+	 * double tap close it too. */
+	m_large_box = new QWidget(this);
+	m_large_box->setAutoFillBackground(true);
+	m_large_box->hide();
+	{
+		auto *column = new QVBoxLayout(m_large_box);
+		auto *bar = new QHBoxLayout;
+		m_large_name = fzn_plain_label(m_large_box);
+		m_large_name->setWordWrap(true);
+		m_large_save = new QPushButton(tr("Save"), m_large_box);
+		m_large_save->setAccessibleName(tr("Save the picture"));
+		m_large_back = new QPushButton(tr("Back"), m_large_box);
+		m_large_back->setAccessibleName(tr("Close the picture"));
+		bar->addWidget(m_large_name, 1);
+		bar->addWidget(m_large_save);
+		bar->addWidget(m_large_back);
+		column->addLayout(bar);
+		m_large = new QPushButton(m_large_box);
+		m_large->setFlat(true);
+		m_large->setAccessibleName(tr("The picture shown large: press to close"));
+		m_large->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+		column->addWidget(m_large, 1);
+	}
+	for (QWidget *w : { (QWidget *)m_large, (QWidget *)m_large_save, (QWidget *)m_large_back })
+		w->installEventFilter(this);
 	connect(m_large, &QPushButton::clicked, [this]() { close_picture(); });
+	connect(m_large_back, &QPushButton::clicked, [this]() { close_picture(); });
+	connect(m_large_save, &QPushButton::clicked, [this]() { (void)save_shown_picture(QString()); });
 	connect(m_older, &QPushButton::clicked, [this]() { show_older(); });
 	connect(m_below, &QPushButton::clicked, [this]() { m_lines->scrollToBottom(); });
 	/* A LINE'S MENU, sec 1530: a right-click, or a long press where the
@@ -2076,16 +2110,18 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		/* WHAT A TAP ON IT WANTS (fuzzypickles' Android walk, item 6): a
 		 * picture shown, a voice message played -- Save the file, offered
 		 * alone, left them to the menu a hold opens. Save stays there. */
+		/* WHAT IT CAME TO AS A PICTURE (sec 1999) after it: too large to
+		 * show here offers Save, not a picture nobody can see. */
+		const QString said = item->data(ROLE_PICTURE_SAID).toString();
+		const QString here = said.isEmpty() ? tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref)))
+		                                    : tr("%1, %2, is here. %3").arg(name, fzn_size_words(file_size(ref)), said);
 		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known
 		    && st.complete && pictured(row))
-			m_notice->offer(tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref))), tr("Show the picture"),
-			                [this]() { (void)show_picture(m_lines->currentRow()); });
+			m_notice->offer(here, tr("Show the picture"), [this]() { (void)show_picture(m_lines->currentRow()); });
 		else if (st.known && st.complete && voice_here(row))
-			m_notice->offer(tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref))), tr("Play"),
-			                [this]() { (void)play_voice(m_lines->currentRow()); });
+			m_notice->offer(here, tr("Play"), [this]() { (void)play_voice(m_lines->currentRow()); });
 		else if (st.known && st.complete)
-			m_notice->offer(tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref))), tr("Save the file"),
-			                [this]() { (void)save_to(QString()); });
+			m_notice->offer(here, tr("Save the file"), [this]() { (void)save_to(QString()); });
 		else
 			m_notice->offer(tr("%1, said to be %2.").arg(name, fzn_size_words(file_size(ref))), tr("Get the file"),
 			                [this]() { (void)fetch(); });
@@ -2617,6 +2653,24 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
 		return false;
 	}
+	/* A DAMAGED PICTURE IS SAID BEFORE IT GOES, sec 1999: a JPEG cut short
+	 * was sent, drawn smaller over its grey, and nobody knew why it was half
+	 * a picture. Sent all the same where the person says so, and the files
+	 * after it then. */
+	if (from != m_damaged_sent && fzn_picture_file_damaged(from)) {
+		const QStringList after = m_to_send;
+		m_to_send.clear();
+		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(fzn_picked_name(from)),
+		                tr("Send it anyway"), [this, conversation, from, after]() {
+			                m_damaged_sent = from;
+			                m_to_send = after;
+			                m_to_send.prepend(from);
+			                m_to_send_to = conversation;
+			                send_next_file();
+		                });
+		return false;
+	}
+	m_damaged_sent.clear();
 	/* SENT WHILE THE PERSON GOES ON, sec 1710: a picked content:// file's
 	 * copy staged a chunk a step (sec 1524), taken into the node's queue
 	 * and asked after (secs 1707, 1709), then the line that carries it.
@@ -2963,7 +3017,7 @@ bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 {
 	/* THE HELD PRESS: begun by a left press, let go by a release, a move
 	 * past the drag distance or the pointer leaving. */
-	if (watched == m_large && event->type() == QEvent::KeyPress
+	if ((watched == m_large || watched == m_large_save || watched == m_large_back) && event->type() == QEvent::KeyPress
 	    && (static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape
 	        || static_cast<QKeyEvent *>(event)->key() == Qt::Key_Back)) {
 		close_picture();
@@ -3370,13 +3424,27 @@ void fzn_conversation_view::draw_pictures()
 		const bool voice = fzn_voice_named(name) >= 0;
 
 		if (ref.size() <= 72 || item->data(ROLE_PICTURE).isValid() || (!voice && !fzn_picture_named(name))
-		    || file_size(ref) > FZN_PICTURE_BYTES_MAX || m_pictures->here.contains(root))
+		    || m_pictures->here.contains(root))
 			continue;
 		auto held = m_pictures->drawn.constFind(root);
 		if (held != m_pictures->drawn.constEnd()) {
 			if (!held.value().isNull()) {
 				item->setData(ROLE_PICTURE, (QSizeF(held.value().size()) / held.value().devicePixelRatio()).toSize());
 				item->setIcon(QIcon(held.value()));
+			}
+			say_picture(item, m_pictures->words.value(root));
+			continue;
+		}
+		/* PAST WHAT IS READ FOR ONE, sec 1999: said too large once it is here,
+		 * rather than left a bare file among pictures drawn. */
+		if (file_size(ref) > FZN_PICTURE_BYTES_MAX) {
+			memset(&st, 0, sizeof st);
+			if (!voice && !m_pictures->words.contains(root)
+			    && fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)root.constData(), &st) == FZN_RPC_OK && st.known
+			    && st.complete) {
+				m_pictures->words.insert(root, fzn_picture_words(FZN_PICTURE_TOO_LARGE, false));
+				m_pictures->drawn.insert(root, QPixmap());
+				say_picture(item, m_pictures->words.value(root));
 			}
 			continue;
 		}
@@ -3421,21 +3489,26 @@ void fzn_conversation_view::next_picture()
 	const QByteArray root = m_pictures->wanted.takeFirst();
 	const qreal dpr = devicePixelRatioF();
 
-	(void)m_pictures->reading.start(m_rpc, root, QSize(PICTURE_PX, PICTURE_PX) * dpr, [this, root, dpr](const QImage &img) {
-		QPixmap pm = img.isNull() ? QPixmap() : QPixmap::fromImage(img);
+	(void)m_pictures->reading.start(m_rpc, root, QSize(PICTURE_PX, PICTURE_PX) * dpr, [this, root, dpr](const fzn_picture_got &got) {
+		QPixmap pm = got.image.isNull() ? QPixmap() : QPixmap::fromImage(got.image);
+		const QString words = fzn_picture_words(got.said, got.moves);
 
 		pm.setDevicePixelRatio(dpr);
 		m_pictures->drawn.insert(root, pm);
+		m_pictures->words.insert(root, words);
 		const bool at_end = m_follow;
-		for (int i = 0; !pm.isNull() && i < m_lines->count(); i++) {
+		for (int i = 0; i < m_lines->count(); i++) {
 			QListWidgetItem *item = m_lines->item(i);
-			if (item->data(ROLE_FILE).toByteArray().left(32) == root) {
+			if (item->data(ROLE_FILE).toByteArray().left(32) != root)
+				continue;
+			if (!pm.isNull()) {
 				item->setData(ROLE_PICTURE, (QSizeF(pm.size()) / dpr).toSize());
 				item->setIcon(QIcon(pm));
 			}
+			say_picture(item, words);
 		}
 		/* THE LINE IS TALLER NOW, and a reader at the end stays there. */
-		if (!pm.isNull()) {
+		if (!pm.isNull() || !words.isEmpty()) {
 			m_lines->doItemsLayout();
 			if (at_end)
 				m_lines->scrollToBottom();
@@ -3456,51 +3529,121 @@ bool fzn_conversation_view::show_picture(int row)
 	if (!pictured(row) || m_pictures->large.running())
 		return false;
 	const QByteArray ref = m_lines->item(row)->data(ROLE_FILE).toByteArray();
-	const QSize room = size() * devicePixelRatioF();
 
 	m_pictures->name = QString::fromUtf8(ref.mid(72));
-	return m_pictures->large.start(m_rpc, ref.left(32), room, [this](const QImage &img) {
-		if (img.isNull()) {
+	m_pictures->ref = ref;
+	return m_pictures->large.start(m_rpc, ref.left(32), large_room(), [this](const fzn_picture_got &got) {
+		if (got.image.isNull()) {
 			m_notice->say(tr("%1 could not be shown.").arg(m_pictures->name));
 			return;
 		}
-		m_pictures->shown = img;
+		m_pictures->shown = got.image;
+		/* WHAT IS WRONG WITH IT is said over it too; that it moves, it does. */
+		const QString words = got.said == FZN_PICTURE_WELL ? QString() : fzn_picture_words(got.said, got.moves);
+		m_large_name->setText(words.isEmpty() ? m_pictures->name : tr("%1. %2").arg(m_pictures->name, words));
 		m_large->setAccessibleName(tr("%1, shown large: press to close").arg(m_pictures->name));
-		m_large->show();
-		m_large->raise();
+		/* A MOVING ONE PLAYS, sec 1999, from its bytes, through the same four
+		 * decoders: QMovie is told the format and guesses nothing. */
+		if (got.moves && !got.bytes.isEmpty()) {
+			m_pictures->moving = got.bytes;
+			m_pictures->moving_from = new QBuffer(&m_pictures->moving);
+			m_pictures->moving_from->open(QIODevice::ReadOnly);
+			m_pictures->movie = new QMovie(m_pictures->moving_from, fzn_picture_format(got.bytes));
+			connect(m_pictures->movie, &QMovie::frameChanged, this, [this]() { place_large(); });
+		}
+		m_large_box->show();
+		m_large_box->raise();
 		m_large->setFocus();
 		place_large();
+		if (m_pictures->movie)
+			m_pictures->movie->start();
 	});
 }
 
-bool fzn_conversation_view::picture_shown() const { return !m_large->isHidden(); }
+bool fzn_conversation_view::picture_shown() const { return !m_large_box->isHidden(); }
+
+bool fzn_conversation_view::picture_moving() const
+{
+	return m_pictures->movie && m_pictures->movie->state() == QMovie::Running;
+}
+
+bool fzn_conversation_view::save_shown_picture(const QString &path)
+{
+	if (!picture_shown() || m_pictures->ref.size() < 72)
+		return false;
+	const QString where = path.isEmpty() ? QFileDialog::getSaveFileName(this, tr("Save the picture"), m_pictures->name) : path;
+	return !where.isEmpty() && save_file(m_pictures->ref, where);
+}
 
 void fzn_conversation_view::close_picture()
 {
 	m_pictures->large.cancel();
-	if (m_large->isHidden())
+	if (m_pictures->movie) {
+		m_pictures->movie->stop();
+		delete m_pictures->movie;
+		m_pictures->movie = nullptr;
+		delete m_pictures->moving_from;
+		m_pictures->moving_from = nullptr;
+		m_pictures->moving.clear();
+	}
+	if (m_large_box->isHidden())
 		return;
-	m_large->hide();
+	m_large_box->hide();
 	m_large->setIcon(QIcon());
 	m_pictures->shown = QImage();
 	m_lines->setFocus();
 }
 
-/* OVER THE WHOLE VIEW, and no larger than it is. */
+/* THE ROOM UNDER ITS BAR, in device pixels. */
+QSize fzn_conversation_view::large_room() const
+{
+	const int bar = m_large_back->sizeHint().height() + 2 * m_large_box->layout()->contentsMargins().top()
+	                + m_large_box->layout()->spacing();
+	return QSize(width(), qMax(1, height() - bar)) * devicePixelRatioF();
+}
+
+/* OVER THE WHOLE VIEW, and no larger than the room under its bar. */
 void fzn_conversation_view::place_large()
 {
-	if (!m_large || m_large->isHidden() || m_pictures->shown.isNull())
+	if (!m_large_box || m_large_box->isHidden() || m_pictures->shown.isNull())
 		return;
 	const qreal dpr = devicePixelRatioF();
-	const QSize room = size() * dpr;
+	const QSize room = large_room();
+	const QSize was = m_pictures->shown.size();
+	const QSize fit = was.width() > room.width() || was.height() > room.height()
+	                          ? was.scaled(room, Qt::KeepAspectRatio).expandedTo(QSize(1, 1))
+	                          : was;
 	QImage img = m_pictures->shown;
 
-	if (img.width() > room.width() || img.height() > room.height())
-		img = img.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	if (m_pictures->movie) {
+		if (m_pictures->movie->scaledSize() != fit)
+			m_pictures->movie->setScaledSize(fit);
+		const QImage frame = m_pictures->movie->currentImage();
+		if (!frame.isNull())
+			img = frame;
+	}
+	if (img.size() != fit)
+		img = img.scaled(fit, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 	img.setDevicePixelRatio(dpr);
-	m_large->setGeometry(rect());
+	m_large_box->setGeometry(rect());
 	m_large->setIconSize((QSizeF(img.size()) / dpr).toSize());
 	m_large->setIcon(QIcon(QPixmap::fromImage(img)));
+}
+
+/* WHAT A PICTURE CAME TO, after its line's words, once (sec 1999). */
+void fzn_conversation_view::say_picture(QListWidgetItem *item, const QString &words)
+{
+	if (words.isEmpty() || item->data(ROLE_PICTURE_SAID).isValid())
+		return;
+	const QString body = item->data(ROLE_BODY).toString();
+	const QString said = tr("%1. %2").arg(body, words);
+	QString text = item->text();
+	const qsizetype at = text.indexOf(body);
+
+	item->setData(ROLE_PICTURE_SAID, words);
+	item->setData(ROLE_BODY, said);
+	if (at >= 0)
+		item->setText(text.replace(at, body.size(), said));
 }
 
 void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id, int limit, const QString &what)
@@ -3646,7 +3789,7 @@ void fzn_conversation_view::apply_touch()
 	const bool finger = m_touch_pin < 0 ? m_bubbles->narrow && fzn_finger() : m_touch_pin == 1;
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
 	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text,
-	                    (QWidget *)m_below })
+	                    (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back })
 		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
 	 * the phone's keyboard after every message. Tab still reaches it. */

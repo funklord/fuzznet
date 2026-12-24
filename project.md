@@ -97938,3 +97938,49 @@ deadline is 720 s and its `make livecheck-faults` line's timeout 700. Sabotage:
 `bar-unreached-said-ringing`, `bar-gone-said-ended`, `bar-crossed-said`,
 `rpc-call-unreached-unread`, `rpc-call-reached-unread-binary`, `call-unreached-listed-reached`,
 `call-crossed-rings-on`, `call-crossed-kept-in-history`, `call-up-gone-said-ended`.
+
+## 1999. A picture says why it is not drawn, moves, and shows its way back, 2026-12-24 {#picture-said}
+
+Status:  settled 2026-12-24
+Decides: picture-said
+
+fuzzypickles' media walk (items 9 to 12 and 15): a 9000x9000 PNG of 252 KB and a 30000x20000
+one were bare `a file:` lines among pictures drawn; a JPEG cut half way was a grey box, at its
+receiver and its sender alike; an animated GIF stood on its first frame, enlarged too; and the
+picture enlarged had no name, no Save and no way back but Escape or a click, which nothing said.
+
+- **What a picture came to is read with it** (`fzn_picture_read`, `gui/picture_load.h`): drawn,
+  too large, damaged, and whether it moves. Its words follow the line's -- "Too large to show
+  here.", "The file is damaged: part of the picture is missing.", "It moves: show it to see it
+  play." -- once, through a refresh, and on the notice line where it is chosen.
+- **Too large is what cannot be drawn smaller as it is read**: past 20000 pixels a side, or more
+  pixels than Qt holds at once (its allocation limit, 256 MB), where the decoder cannot scale as
+  it decodes. A JPEG's can, to an eighth, and is drawn whatever its sides until that eighth is
+  past the limit too. A picture file past the 24 MiB read for one is said too large once it is
+  here, without being read.
+- **Damaged is told by the format's own end**, since Qt draws a JPEG cut short over grey and a
+  GIF cut short as its frames so far, and says nothing: a JPEG's EOI after its last scan, a PNG's
+  IEND after its last IDAT, a GIF's trailer, a WebP's RIFF length. A JPEG is drawn as far as it
+  goes, a PNG or WebP that will not decode is not drawn at all; each says why.
+- **Its sender is told before it goes**: "cut.jpg is damaged: part of the picture is missing."
+  with Send it anyway, after which it and the files queued behind it go. Otherwise a JPEG cut
+  short was drawn smaller over its grey (sec 1773), and arrived whole of form.
+- **Enlarged, its name, Save and Back stand above it**, a finger's height on a phone; the
+  picture is still a button that closes, and Escape closes from any of the three. A damaged one
+  says so there. A moving one plays there, by QMovie told its format, from the bytes read once.
+- **A reader at the end stays at the end as pictures land** (item 15): measured at master, where
+  sec 1767's `m_follow` and the list's range already held it; a reader scrolled up is not moved.
+  The picture's own scroll to the end is a second holder: with it removed the range's handler
+  alone kept the test green, so it has no sabotage entry of its own.
+
+**Rejected:** raising Qt's allocation limit for a large PNG -- 252 KB that ask for 324 MB is the
+shape of a decompression bomb; playing a moving one on its line, where several would play at
+once beside the words being read.
+
+**Tests:** `conversation_view_test` (the six kinds by their bytes alone, quinn's six lines each
+saying what it came to and kept through a refresh, enlarged with name, Save and Back, a GIF
+playing and stopped by Back, Escape from Save, a damaged one said to its sender and sent when
+told, a reader at the end and one scrolled up). Sabotage: eight entries, each caught:
+`picture-too-large-unsaid`, `picture-past-bytes-unsaid`, `picture-damaged-unsaid`,
+`picture-damaged-sent-unsaid`, `picture-moving-stands-still`, `picture-large-no-way-back`,
+`picture-large-escape-from-picture-alone` and `picture-landing-takes-reader-down`.

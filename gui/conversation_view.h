@@ -193,10 +193,16 @@ public:
 	 * picture's is drawn on its line once it is here whole; one a contact sent,
 	 * of at most FZN_PICTURE_FETCH_MAX, is fetched as its conversation is open,
 	 * unless `message/pictures` is off. Tapped, it is shown as large as the
-	 * view, until pressed again, Escape, or `close_picture` -- a phone's
-	 * Back, which is the host's. `pictured` is whether a row's is drawn. */
+	 * view under its name, Save and Back (sec 1999), until pressed again,
+	 * Back, Escape, or `close_picture` -- a phone's Back, which is the host's.
+	 * `pictured` is whether a row's is drawn. One too large to draw, damaged,
+	 * or moving says so after its line's words; a moving one plays shown
+	 * large (`picture_moving`). `save_shown_picture` saves the one shown, at
+	 * `path`, or where the person chooses where it is empty. */
 	bool show_picture(int row);
 	bool picture_shown() const;
+	bool picture_moving() const;
+	bool save_shown_picture(const QString &path);
 	void close_picture();
 	bool pictured(int row) const;
 
@@ -405,7 +411,12 @@ private:
 	bool playable(int row);
 	struct pictures;
 	pictures *m_pictures = nullptr;
-	QPushButton *m_large = nullptr;
+	QWidget *m_large_box = nullptr;
+	QString m_damaged_sent; /* a damaged picture the person said to send */
+	QPushButton *m_large = nullptr, *m_large_save = nullptr, *m_large_back = nullptr;
+	class QLabel *m_large_name = nullptr;
+	QSize large_room() const;
+	void say_picture(class QListWidgetItem *item, const QString &words);
 	QTimer *m_pictures_look = nullptr;
 	void draw_pictures();
 	void next_picture();

@@ -15,12 +15,15 @@
 #include "rpc_ask.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
+#include <QFile>
 #include <QByteArray>
 #include <QImage>
 #include <QImageReader>
 #include <QSize>
 #include <QString>
 
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -50,29 +53,134 @@ static inline bool fzn_picture_named(const QString &name)
 	return false;
 }
 
-/* `bytes` decoded to fit `box`, never enlarged; null where they will not. */
-static inline QImage fzn_picture_decode(QByteArray bytes, const QSize &box)
+/* WHAT A PICTURE CAME TO, sec 1999: drawn, or why not, or drawn with a fault. */
+enum fzn_picture_said {
+	FZN_PICTURE_WELL = 0,
+	FZN_PICTURE_NONE,      /* none of the four by its first bytes */
+	FZN_PICTURE_TOO_LARGE, /* more pixels than are drawn here */
+	FZN_PICTURE_DAMAGED,   /* cut short or broken: drawn as far as it goes, or not */
+};
+
+struct fzn_picture_got {
+	QImage image; /* null where nothing could be drawn */
+	int said = FZN_PICTURE_NONE;
+	bool moves = false; /* more than one frame: a GIF's or a WebP's */
+	QByteArray bytes;   /* a moving one's, to play it */
+};
+
+/* WHETHER THE BYTES END AS THEIR FORMAT ENDS, sec 1999: Qt draws a JPEG cut
+ * half way as its top half over grey, and a GIF cut short as its frames so
+ * far, and says nothing of either. A JPEG's end comes after its last scan
+ * (an EXIF thumbnail ends earlier, inside its header); a PNG's IEND after its
+ * last IDAT; a GIF's trailer is its last byte, but for zeroes after it; a
+ * WebP's RIFF says its own length. */
+static inline bool fzn_picture_ends(const QByteArray &bytes, const char *format)
+{
+	if (!strcmp(format, "jpeg")) {
+		const qsizetype scan = bytes.lastIndexOf(QByteArray("\xff\xda", 2));
+		return scan > 0 && bytes.indexOf(QByteArray("\xff\xd9", 2), scan) > scan;
+	}
+	if (!strcmp(format, "png")) {
+		const qsizetype end = bytes.lastIndexOf("IEND");
+		return end > bytes.lastIndexOf("IDAT") && end + 8 <= bytes.size();
+	}
+	if (!strcmp(format, "gif")) {
+		qsizetype last = bytes.size() - 1;
+		while (last > 0 && bytes.at(last) == '\0')
+			last--;
+		return last > 12 && bytes.at(last) == ';';
+	}
+	if (bytes.size() < 12)
+		return false;
+	const uchar *b = (const uchar *)bytes.constData();
+	const quint64 riff = (quint64)b[4] | (quint64)b[5] << 8 | (quint64)b[6] << 16 | (quint64)b[7] << 24;
+	return riff + 8 <= (quint64)bytes.size();
+}
+
+/* `bytes` decoded to fit `box`, never enlarged, and what they came to.
+ * TOO LARGE is said of one with more than FZN_PICTURE_SIDE_MAX a side, or more
+ * pixels than Qt will hold at once, where its decoder cannot scale as it reads;
+ * a JPEG's can, to an eighth, and is drawn smaller whatever its size until even
+ * that is more than Qt holds. */
+static inline fzn_picture_got fzn_picture_read(QByteArray bytes, const QSize &box)
 {
 	const char *format = fzn_picture_format(bytes);
-	QImage out;
+	fzn_picture_got got;
 
 	if (!format)
-		return out;
+		return got;
 	QBuffer buf(&bytes);
 	buf.open(QIODevice::ReadOnly);
 	QImageReader reader(&buf, format);
 	reader.setAutoDetectImageFormat(false);
 	reader.setAutoTransform(true);
 	const QSize size = reader.size();
-	if (!size.isValid() || size.isEmpty() || size.width() > FZN_PICTURE_SIDE_MAX
-	    || size.height() > FZN_PICTURE_SIDE_MAX)
-		return out;
+	got.said = FZN_PICTURE_DAMAGED;
+	if (!size.isValid() || size.isEmpty())
+		return got;
+	const bool scales = reader.supportsOption(QImageIOHandler::ScaledSize);
+	const quint64 pixels = (quint64)size.width() * (quint64)size.height();
+	const bool huge = size.width() > FZN_PICTURE_SIDE_MAX || size.height() > FZN_PICTURE_SIDE_MAX
+	                  || pixels * 4u > (quint64)QImageReader::allocationLimit() * 1024u * 1024u;
+	if (huge && !scales) {
+		got.said = FZN_PICTURE_TOO_LARGE;
+		return got;
+	}
+	got.moves = reader.supportsAnimation() && reader.imageCount() > 1;
 	/* TURNED AFTER IT IS SCALED, so a quarter turn's box lies on its side. */
 	const bool on_side = reader.transformation() & QImageIOHandler::TransformationRotate90;
 	const QSize within = on_side ? box.transposed() : box;
 	if (size.width() > within.width() || size.height() > within.height())
 		reader.setScaledSize(size.scaled(within, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
-	return reader.read(&out) ? out : QImage();
+	if (!reader.read(&got.image)) {
+		got.image = QImage();
+		got.moves = false;
+		got.said = huge ? FZN_PICTURE_TOO_LARGE : FZN_PICTURE_DAMAGED;
+		return got;
+	}
+	got.said = fzn_picture_ends(bytes, format) ? FZN_PICTURE_WELL : FZN_PICTURE_DAMAGED;
+	if (got.moves)
+		got.bytes = bytes;
+	return got;
+}
+
+/* `bytes` decoded to fit `box`, never enlarged; null where they will not. */
+static inline QImage fzn_picture_decode(QByteArray bytes, const QSize &box) { return fzn_picture_read(bytes, box).image; }
+
+/* WHAT A PICTURE THAT CAME TO `said` IS SAID AS, after its line; empty for one
+ * drawn whole and still. */
+static inline QString fzn_picture_words(int said, bool moves)
+{
+	switch (said) {
+	case FZN_PICTURE_TOO_LARGE:
+		return QCoreApplication::translate("fzn_picture", "Too large to show here.");
+	case FZN_PICTURE_DAMAGED:
+		return QCoreApplication::translate("fzn_picture", "The file is damaged: part of the picture is missing.");
+	case FZN_PICTURE_WELL:
+		return moves ? QCoreApplication::translate("fzn_picture", "It moves: show it to see it play.") : QString();
+	}
+	return QString();
+}
+
+/* WHETHER THE PICTURE AT `path`, here, is cut short or broken by its ends
+ * (`fzn_picture_ends`): what its sender is told before it goes. A file that is
+ * none of the four, cannot be read, or is past FZN_PICTURE_BYTES_MAX is not
+ * looked at. */
+static inline bool fzn_picture_file_damaged(const QString &path)
+{
+	QFile in(path);
+
+	if (!in.open(QIODevice::ReadOnly) || in.size() < 16 || in.size() > (qint64)FZN_PICTURE_BYTES_MAX)
+		return false;
+	const char *format = fzn_picture_format(in.peek(16));
+	if (!format)
+		return false;
+	const uchar *b = in.map(0, in.size());
+	const QByteArray all = b ? QByteArray::fromRawData((const char *)b, (qsizetype)in.size()) : in.readAll();
+	const bool damaged = !fzn_picture_ends(all, format);
+	if (b)
+		in.unmap(const_cast<uchar *>(b));
+	return damaged;
 }
 
 /* A WHOLE FILE'S BYTES, asked for a few slices at a step. */
@@ -120,15 +228,19 @@ private:
 
 class fzn_picture_load {
 public:
-	/* READ the file `root`, then `done` with the picture, or a null one for a
-	 * file that is none, is not whole here or is too large. False while one is
-	 * being read. */
-	bool start(fzn_gui_rpc *rpc, const QByteArray &root, const QSize &box, std::function<void(const QImage &)> done)
+	/* READ the file `root`, then `done` with the picture and what it came to:
+	 * no image for a file that is none, is not whole here or past
+	 * FZN_PICTURE_BYTES_MAX, said FZN_PICTURE_NONE. False while one is being
+	 * read. */
+	bool start(fzn_gui_rpc *rpc, const QByteArray &root, const QSize &box,
+	           std::function<void(const fzn_picture_got &)> done)
 	{
 		return m_file.start(
 		        rpc, root, FZN_PICTURE_BYTES_MAX,
 		        [](const QByteArray &first) { return fzn_picture_format(first) != nullptr; },
-		        [box, done](const QByteArray &bytes) { done(fzn_picture_decode(bytes, box)); });
+		        [box, done](const QByteArray &bytes) {
+			        done(bytes.isEmpty() ? fzn_picture_got() : fzn_picture_read(bytes, box));
+		        });
 	}
 	void cancel() { m_file.cancel(); }
 	bool running() const { return m_file.running(); }

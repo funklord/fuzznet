@@ -32,6 +32,7 @@
 #include <QImageReader>
 #include <QPainter>
 #include <QBuffer>
+#include <QHash>
 #include <QClipboard>
 #include <QInputMethodQueryEvent>
 #include <QPlainTextEdit>
@@ -213,6 +214,82 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 10 10 %zu whole private 0\n", n);
 	}
 	return 0;
+}
+
+/* PICTURES THAT ARE NOT SIMPLY DRAWN, sec 1999 (fuzzypickles' media walk,
+ * items 9 to 11): what quinn sent, oldest first, each here whole -- by its
+ * root's digit, 4 to 9. */
+static QHash<char, QByteArray> pix_bytes;
+static const char *const pix_names[] = { "too.png", "wide.jpg", "cut.jpg", "moving.gif", "half.png", "huge.png" };
+#define PIX_HUGE 30000000ll
+
+static QByteArray pix_root(char c) { return QByteArray(64, c); }
+
+static size_t pix_node(const char *line, char *reply, size_t cap)
+{
+	char root[65], path[512];
+	unsigned long long at, len;
+
+	if (!strcmp(line, "list message quinn 0")) {
+		size_t n = (size_t)snprintf(reply, cap, "ok 0 6 0");
+		for (int i = 5; i >= 0 && n < cap; i--) {
+			const char c = (char)('4' + i);
+			const long long size = c == '9' ? PIX_HUGE : (long long)pix_bytes.value(c).size();
+			n += (size_t)snprintf(reply + n, cap - n, " " BOB ",quinn,%032d,in,-,%lld,%lld,1,fzn:file/%s/%s/%lld%%20%s", i + 1,
+			                      1700005600000ll + i * 1000, 1700005600000ll + i * 1000, pix_root(c).constData(),
+			                      pix_root(c).constData(), size, pix_names[i]);
+		}
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (sscanf(line, "get file %64[4-9] %llu %llu %500s", root, &at, &len, path) == 4 && strlen(root) == 64) {
+		const QByteArray whole = pix_bytes.value(root[0]);
+		FILE *f = fopen(path, "wbx");
+		if (!f)
+			return (size_t)snprintf(reply, cap, "error could not write\n");
+		(void)fwrite(whole.constData() + at, 1, (size_t)len, f);
+		fclose(f);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (sscanf(line, "get file %64[4-9]", root) == 1 && strlen(root) == 64)
+		return (size_t)snprintf(reply, cap, "ok 10 10 %lld whole private 0\n",
+		                        root[0] == '9' ? PIX_HUGE : (long long)pix_bytes.value(root[0]).size());
+	return 0;
+}
+
+/* A GIF OF `frames` FRAMES, 4 by 4, a tenth of a second each: Qt writes none.
+ * Each frame's codes are 3 bits, a clear after every two, so its table never
+ * grows past them. */
+static QByteArray gif_of(int frames)
+{
+	QByteArray g("GIF89a");
+	g += QByteArray::fromHex("04000400800000000000ff0000");
+	g += QByteArray::fromHex("21ff0b") + "NETSCAPE2.0" + QByteArray::fromHex("0301000000");
+	for (int i = 0; i < frames; i++) {
+		QList<int> codes{ 4 };
+		QByteArray data;
+		unsigned acc = 0;
+		int bits = 0;
+
+		g += QByteArray::fromHex("21f904040a000000") + QByteArray::fromHex("2c000000000400040000");
+		for (int p = 0; p < 16; p++) {
+			codes << (i & 1);
+			if (p % 2 == 1 && p < 15)
+				codes << 4;
+		}
+		codes << 5;
+		for (int c : codes) {
+			acc |= (unsigned)c << bits;
+			for (bits += 3; bits >= 8; bits -= 8, acc >>= 8)
+				data += (char)(acc & 0xff);
+		}
+		if (bits)
+			data += (char)(acc & 0xff);
+		g += (char)2;
+		g += (char)data.size();
+		g += data;
+		g += (char)0;
+	}
+	return g + ';';
 }
 
 /* A VOICE MESSAGE, sec 1768: what was put as a file, and zoe's conversation in
@@ -576,6 +653,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "list group", 10) && forwarding)
 		return (size_t)snprintf(reply, cap, "ok 1 0 family," ID1 ID1 ",1,3,9\n");
 	if (const size_t said = pictures_node(line, reply, cap))
+		return said;
+	if (const size_t said = pix_node(line, reply, cap))
 		return said;
 	if (const size_t said = voice_node(line, reply, cap))
 		return said;
@@ -1995,6 +2074,128 @@ int main(int argc, char **argv)
 		      "with the setting off a picture was fetched, or one here not drawn");
 	}
 
+	/* PICTURES THAT ARE NOT SIMPLY DRAWN, sec 1999 (fuzzypickles' media walk,
+	 * items 9 to 12 and 15). */
+	{
+		QImage pixels(800, 600, QImage::Format_RGB32);
+		QPainter p(&pixels);
+		p.fillRect(0, 0, 800, 600, QColor(120, 180, 230));
+		p.fillRect(0, 300, 800, 300, QColor(230, 200, 140));
+		p.end();
+		QByteArray png, jpeg, too, wide;
+		QBuffer to_png(&png), to_jpeg(&jpeg), to_too(&too), to_wide(&wide);
+		to_png.open(QIODevice::WriteOnly);
+		to_jpeg.open(QIODevice::WriteOnly);
+		to_too.open(QIODevice::WriteOnly);
+		to_wide.open(QIODevice::WriteOnly);
+		QImage nine(9000, 9000, QImage::Format_Mono);
+		nine.fill(0);
+		QImage long_one(21000, 900, QImage::Format_Grayscale8);
+		long_one.fill(128);
+		CHECK(pixels.save(&to_png, "PNG") && pixels.save(&to_jpeg, "JPG", 90) && nine.save(&to_too, "PNG")
+		              && too.size() < 4 * 1024 * 1024 && long_one.save(&to_wide, "JPG"),
+		      "no pictures to send");
+		pix_bytes.insert('4', too);
+		pix_bytes.insert('5', wide);
+		pix_bytes.insert('6', jpeg.left(jpeg.size() / 2));
+		pix_bytes.insert('7', gif_of(2));
+		pix_bytes.insert('8', png.left(png.size() / 2));
+		/* WHAT EACH COMES TO, by its bytes alone. */
+		const fzn_picture_got got_too = fzn_picture_read(too, QSize(240, 240)),
+		                      got_wide = fzn_picture_read(wide, QSize(240, 240)),
+		                      got_cut = fzn_picture_read(pix_bytes.value('6'), QSize(240, 240)),
+		                      got_moving = fzn_picture_read(gif_of(2), QSize(240, 240)),
+		                      got_still = fzn_picture_read(gif_of(1), QSize(240, 240)),
+		                      got_half = fzn_picture_read(pix_bytes.value('8'), QSize(240, 240)),
+		                      got_whole = fzn_picture_read(jpeg, QSize(240, 240));
+		CHECK(got_too.said == FZN_PICTURE_TOO_LARGE && got_too.image.isNull(),
+		      "a picture of more pixels than Qt holds was not said too large");
+		CHECK(got_wide.said == FZN_PICTURE_WELL && got_wide.image.width() == 240,
+		      "a JPEG past the longest side was not drawn smaller as it was read");
+		CHECK(got_cut.said == FZN_PICTURE_DAMAGED && !got_cut.image.isNull() && got_half.said == FZN_PICTURE_DAMAGED
+		              && got_half.image.isNull(),
+		      "a picture cut short was not said damaged");
+		CHECK(got_whole.said == FZN_PICTURE_WELL && !got_whole.moves && got_still.said == FZN_PICTURE_WELL
+		              && !got_still.moves,
+		      "a whole picture was said damaged, or a still one moving");
+		CHECK(got_moving.said == FZN_PICTURE_WELL && got_moving.moves && !got_moving.bytes.isEmpty()
+		              && fzn_picture_read(gif_of(2).chopped(1), QSize(240, 240)).said == FZN_PICTURE_DAMAGED,
+		      "a GIF of two frames was not said to move, or one cut short not damaged");
+
+		fzn_conversation_view f(node, nullptr);
+		f.resize(320, 300);
+		f.show();
+		QListWidget *list = f.findChild<QListWidget *>();
+		QScrollBar *bar = list ? list->verticalScrollBar() : nullptr;
+		CHECK(f.open("quinn") && pictures_until([&f]() { return f.pictured(1) && f.pictured(2) && f.pictured(3)
+		                                                          && f.lines().value(4).contains("damaged")
+		                                                          && f.lines().value(0).contains("Too large"); }),
+		      "quinn's pictures were not drawn");
+		const QStringList lines = f.lines();
+		CHECK(!f.pictured(0) && lines.value(0).contains("too.png") && lines.value(0).contains("Too large to show here.")
+		              && !f.pictured(5) && lines.value(5).contains("Too large to show here."),
+		      "a picture too large to draw was a bare file -- media walk item 9");
+		CHECK(!lines.value(1).contains("Too large") && !lines.value(1).contains("damaged"),
+		      "a long JPEG drawn smaller was said to be wrong");
+		CHECK(lines.value(2).contains("The file is damaged") && !f.pictured(4) && lines.value(4).contains("The file is damaged"),
+		      "a picture cut short was not said damaged -- media walk item 10");
+		CHECK(lines.value(3).contains("It moves") && lines.filter("It moves").size() == 1,
+		      "a moving GIF did not say it moves -- media walk item 11");
+		CHECK(f.refresh() && f.lines() == lines, "what a picture came to was said twice, or lost, by a refresh");
+		/* A READER AT THE END STAYS THERE as pictures land (item 15). */
+		CHECK(bar && bar->maximum() > 0 && bar->value() == bar->maximum(),
+		      "pictures that landed pushed the newest line out of sight -- media walk item 15");
+		f.select_line(1);
+		f.select_line(0);
+		CHECK(f.status().contains("Too large to show here.") && f.offered() == "Save the file",
+		      "a picture too large to show offered nothing but to save it, or did not say why");
+
+		/* ENLARGED: its name, Save and Back (item 12), and a moving one plays. */
+		QPushButton *back = nullptr, *save = nullptr;
+		QLabel *named = nullptr;
+		for (QPushButton *b : f.findChildren<QPushButton *>()) {
+			if (b->text() == "Back")
+				back = b;
+			if (b->text() == "Save")
+				save = b;
+		}
+		CHECK(f.show_picture(3) && pictures_until([&f]() { return f.picture_shown() && f.picture_moving(); }),
+		      "a moving picture shown large did not play -- media walk item 11");
+		for (QLabel *l : f.findChildren<QLabel *>())
+			if (l->isVisible() && l->text() == "moving.gif")
+				named = l;
+		CHECK(named && back && back->isVisible() && save && save->isVisible(),
+		      "a picture shown large had no name, Save or Back -- media walk item 12");
+		QTemporaryDir saved;
+		CHECK(f.save_shown_picture(saved.filePath("moving.gif")), "the picture shown large could not be saved");
+		if (back)
+			back->click();
+		CHECK(!f.picture_shown() && !f.picture_moving(), "Back did not close the picture, or it played on");
+		CHECK(f.show_picture(2) && pictures_until([&f]() { return f.picture_shown(); }) && !f.picture_moving(), "a damaged picture was not shown");
+		named = nullptr;
+		for (QLabel *l : f.findChildren<QLabel *>())
+			if (l->isVisible() && l->text().startsWith("cut.jpg") && l->text().contains("damaged"))
+				named = l;
+		CHECK(named, "a damaged picture shown large did not say so");
+		QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+		if (save)
+			QApplication::sendEvent(save, &escape);
+		CHECK(!f.picture_shown(), "Escape on Save did not close the picture");
+
+		/* SCROLLED UP, a reader stays where they are as pictures land. */
+		fzn_conversation_view up(node, nullptr);
+		up.resize(320, 300);
+		up.show();
+		QListWidget *up_list = up.findChild<QListWidget *>();
+		CHECK(up.open("quinn") && up_list, "quinn's conversation did not open again");
+		if (up_list) {
+			QCoreApplication::processEvents();
+			up_list->verticalScrollBar()->setValue(0);
+			CHECK(pictures_until([&up]() { return up.pictured(3); }) && up_list->verticalScrollBar()->value() == 0,
+			      "a reader scrolled up was taken to the end by a picture landing");
+		}
+	}
+
 	/* A VOICE MESSAGE, sec 1768: recorded, sent, and one that came in played --
 	 * a tone of 500 Hz heard as one, for as long as it was. */
 	{
@@ -2182,6 +2383,18 @@ int main(int argc, char **argv)
 		      "what a file sent came to stood over the line until dismissed");
 		if (notice)
 			notice->set_brief_ms(FZN_NOTICE_LINE_BRIEF_MS);
+		/* A DAMAGED ONE IS SAID BEFORE IT GOES, and goes where the person says
+		 * so (sec 1999, fuzzypickles' media walk, item 10). */
+		sent_from.clear();
+		const QString cut = file("cut.jpg", large.left(large.size() / 2));
+		CHECK(!f.send_file(cut) && sent_from.isEmpty() && f.status() == "cut.jpg is damaged: part of the picture is missing."
+		              && f.offered() == "Send it anyway",
+		      "a damaged picture was sent without a word to its sender");
+		CHECK(settled(f, f.take_offer()) && !sent_from.isEmpty() && strstr(last_add, " cut.jpg"),
+		      "a damaged picture the sender said to send was not sent");
+		sent_from.clear();
+		CHECK(!f.send_file(cut) && sent_from.isEmpty() && f.offered() == "Send it anyway",
+		      "a damaged picture sent once went again without a word");
 		/* A PHOTO THE HOST'S CAMERA TOOK (fuzzypickles' Android walk, item
 		 * 7): asked of the host, and sent as a file is; none taken, nothing. */
 		{
