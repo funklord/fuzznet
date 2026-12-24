@@ -9915,6 +9915,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"no-log-file-keeps-nothing",
+		"node/daemon.c",
+		"\t\t\tif (log_keep > stderr_level)\n",
+		"\t\t\tif (0)\n",
+		"a host whose log file will not open keeps its debug lines nowhere; live_log_fallback -- sec 1965",
+	),
+	(
 		"alarm-silent-after-a-step-back",
 		"node/daemon.c",
 		"\tif (now < alarm_said) {\n",

@@ -96342,3 +96342,17 @@ start (by reading: a rule's principal is held escaped, so a live test could not 
 script rewrites, the monotonic clock left alone: a, b (set back an hour, an alarm by the new
 clock said), c (set forward, the alarm passed over not said, the next said). Sabotage: two
 entries.
+
+## 1965. A host with no log file keeps its kept level on stderr, 2026-12-24 {#log-fallback}
+
+Status:  settled 2026-12-24
+Decides: log-fallback
+
+diskcfgd (20261224T0004Z): under hull, `--log-level=debug` gave "no log file: the machine, the
+host or the account would not read", and the debug lines it was run for were kept nowhere --
+stderr says down to information only (sec 929), the file the rest. Where the log file will not
+open, stderr now takes the kept level, and the line saying so names it.
+
+**Tests:** `tool/live_log_fallback.py`: a log directory that is a file, `--log-level=debug`; the
+host says where its entries go, and its first round's debug entry is on stderr. Sabotage: one
+entry.

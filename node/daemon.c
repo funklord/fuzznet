@@ -47955,7 +47955,12 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			lerr = fzn_logger_open(&dlog.logger, &self, host, log_dir, log_keep, &dlog.ring,
 			                       log_segment);
 		if (lerr != FZN_LOGGER_OK) {
-			fprintf(stderr, "fuzznetd: no log file: %s\n", fzn_logger_err_str(lerr));
+			/* KEPT ON STDERR INSTEAD (diskcfgd, 2026-12-24): a machine whose account would
+			 * not read gave no file, and --log-level=debug kept its lines nowhere. */
+			if (log_keep > stderr_level)
+				stderr_level = log_keep;
+			fprintf(stderr, "fuzznetd: no log file: %s; entries down to level %c go to stderr\n",
+			        fzn_logger_err_str(lerr), fzn_entry_level_letter(stderr_level));
 		} else {
 			int sigs[] = { SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
 			size_t k;
