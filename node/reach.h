@@ -60,6 +60,7 @@ typedef struct fzn_reach_pair {
 	fzn_reach_source_t source;
 	uint64_t learnt, until; /* seconds; `until` 0 is held until replaced */
 	uint64_t first;         /* since when it is learnt again and again, no FZN_REACH_LIVE_S between */
+	uint64_t previous;      /* when it was learnt before `learnt`, 0 for never or by another source */
 	int used;
 } fzn_reach_pair_t;
 
@@ -102,6 +103,33 @@ int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], con
  * measures move; a cable and a VPN through another country are not near. */
 #define FZN_REACH_FASTER_MS 20u
 int fzn_reach_faster(uint32_t in_use_ms, uint32_t other_ms);
+
+/* THE OTHER WAY LIVE BESIDE THE ONE IN USE, the one a faster way is looked for among, sec 1994:
+ * a hello of `host` at another remote than `asked_at`, heard within FZN_REACH_LIVE_S of `now`,
+ * and heard both before and since the hello at the way in use before its last -- `first` no
+ * later, `learnt` no earlier. A host says hello at every way at once, so two ways both live are
+ * heard together, however irregular the hellos of a busy host; the way a host moved from was
+ * last heard before it moved, and the one it was at while away began after the way it came back
+ * to was last heard. Taken as a way beside, by a measure from before the move, the host was
+ * asked where nobody was. The newest such, into `out`: 1, or 0 when none, or nothing is in use
+ * at `asked_at`, or it was heard there once. */
+int fzn_reach_beside(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at,
+                     uint64_t now, fzn_reach_pair_t *out);
+
+/* THE FLOOR OF A WAY, sec 1994: the least of the last FZN_REACH_FLOOR_N times to an answer on
+ * it. A way's measure, losses counted, is also the host's load -- a reply of fifty pieces, a
+ * loop held -- and two ways to one busy host measured at different moments were 6 and 146 ms
+ * apart, along two cables alike. The least of a few is the way's own: a VPN through another
+ * country is slow in every answer, and a busy host is fast in some. */
+#define FZN_REACH_FLOOR_N 8u
+typedef struct fzn_reach_floor {
+	uint32_t ms[FZN_REACH_FLOOR_N];
+	unsigned n, next;
+} fzn_reach_floor_t;
+
+void fzn_reach_floor_note(fzn_reach_floor_t *f, uint32_t ms);
+/* The least of what was noted, into `ms`: 1, or 0 where nothing was. */
+int fzn_reach_floor_of(const fzn_reach_floor_t *f, uint32_t *ms);
 
 /* EVERY WAY STILL HELD for `host` at `now`, each remote once, into `out`, at
  * most `cap` of them: how many were written. A hello said at each, sec 1907,

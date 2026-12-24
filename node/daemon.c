@@ -2396,6 +2396,7 @@ static struct leg_meter {
 	 * asks out and unanswered, and the bytes of this budget window. */
 	uint64_t asked_at, answered_at, window_from, window_bytes, said_window;
 	uint32_t lost_in_row, outstanding;
+	fzn_reach_floor_t floor; /* its last answers' times, sec 1994 */
 } *leg_meters;
 static size_t n_leg_meters, leg_meters_cap;
 /* Legs met when no room could be had: not measured, and counted so `list leg`
@@ -2869,6 +2870,8 @@ static void leg_answered(size_t leg, uint64_t began, size_t reply_len, int lost)
 	leg_spend(&leg_meters[leg], reply_len, ended);
 	(void)fzn_metrics_observe(&leg_metrics, leg_meters[leg].latency,
 	                          ended > began ? ended - began : 0u, ended);
+	fzn_reach_floor_note(&leg_meters[leg].floor, ended <= began ? 0u
+	                                             : ended - began < UINT32_MAX ? (uint32_t)(ended - began) : UINT32_MAX);
 	(void)fzn_metrics_observe(&leg_metrics, leg_meters[leg].loss, 0u, ended);
 }
 
@@ -11418,12 +11421,22 @@ static size_t introducer(const struct pull_target *pulls, size_t npulls_base, si
 	return npulls;
 }
 
+/* THE SOCKET A HELLO TO A SIBLING FOUND OR INTRODUCED GOES FROM, sec 1994: the one this host
+ * serves on, as a contact's host is said hello to (sec 1038). Its hello is noted where it lands
+ * as where this host is asked, and a target's own socket serves nothing: said from there, the
+ * sibling turned to a port nobody answered at, left it when its asks went unanswered, and was
+ * turned between two live ways, or relayed to nowhere. The target's own asks open its NAT. */
+static int sibling_hello_fd(const struct pull_target *pt)
+{
+	return serving_state && serving_state->udp_fd >= 0 ? serving_state->udp_fd : pt->fd;
+}
+
 /* INTRODUCE each sibling due one, through the first of those that knows
  * where it is, as many as FZND_INTRODUCERS asked in one round: asked from
  * the sibling's own socket, so the peer sees the mapping the sibling's
  * answer must come back to; the address it says the
  * sibling said hello from used for this round and the next ten minutes,
- * and a hello sent there at once, opening this host's NAT's way to it. */
+ * and a hello sent there at once from the socket this host serves on. */
 static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, size_t npulls,
                                int family, uint64_t now)
 {
@@ -11475,7 +11488,7 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 				               sizeof(sibling_hosts[i - npulls_base]), "%s", seen);
 				pt->port = (long)seen_port;
 				pt->caller.node = at;
-				(void)fzn_caller_hello(&pt->caller, pt->fd, now + 60u);
+				(void)fzn_caller_hello(&pt->caller, sibling_hello_fd(pt), now + 60u);
 				say(FZN_ENTRY_INFO, "node/siblings", "a sibling found where it said hello, %s %u",
 				    seen, (unsigned)seen_port);
 				continue;
@@ -11541,7 +11554,7 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 		               sizeof(sibling_hosts[i - npulls_base]), "%s", host);
 		pt->port = (long)port;
 		if (fzn_udp_resolve(family, host, (uint16_t)port, &pt->caller.node) == FZN_UDP_OK)
-			(void)fzn_caller_hello(&pt->caller, pt->fd, now + 60u);
+			(void)fzn_caller_hello(&pt->caller, sibling_hello_fd(pt), now + 60u);
 		say(FZN_ENTRY_INFO, "node/siblings", "a sibling introduced at %s %u, by %s", host, port, pulls[k].host);
 	}
 }
@@ -12949,15 +12962,16 @@ static long relayed_of(const struct pull_target *pt, uint64_t now);
  * went unanswered, sec 1916: a way that serves is not left for another each time that one is
  * heard, and one that does not is (`fzn_reach_pick`). */
 /* WHAT A WAY ANSWERS IN, sec 1934: its leg's expected time to an answer, losses counted,
- * measured within the last half hour. 0 for no measure. */
-static int way_ms(const fzn_udp_addr_t *at, uint32_t *ms)
+ * measured within the last half hour; and into `floor` the least of its last answers, sec
+ * 1994. 0 for no measure. */
+static int way_ms(const fzn_udp_addr_t *at, uint32_t *ms, uint32_t *floor)
 {
 	struct leg_fact f;
 	size_t i;
 
 	for (i = 0; i < n_leg_meters; i++)
 		if (same_way(&leg_meters[i].at, at) && leg_fact_of(i, mono_ms(), &f) && f.observed && f.answered && f.cost
-		    && f.age < 1800u) {
+		    && f.age < 1800u && fzn_reach_floor_of(&leg_meters[i].floor, floor)) {
 			*ms = f.cost > UINT32_MAX ? UINT32_MAX : (uint32_t)f.cost;
 			return 1;
 		}
@@ -12991,16 +13005,32 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *as
 	 * measured to answer in under half its time -- a cable beside a VPN through another country. */
 	if (i < n && !failed && same_way(&way.remote, &ways[i])) {
 		fzn_reach_pair_t alt;
-		uint32_t in_ms = 0, alt_ms = 0;
+		uint32_t in_ms = 0, alt_ms = 0, in_floor = 0, alt_floor = 0;
 		char there[FZN_UDP_HOST_MAX];
 		uint16_t there_port = 0;
+		int beside, measured;
 
-		if (fzn_reach_pick(&reach_table, who, &ways[i], 1, wall_clock(), &alt) && alt.source == FZN_REACH_HELLO
-		    && !same_way(&alt.remote, &ways[i]) && way_ms(&ways[i], &in_ms) && way_ms(&alt.remote, &alt_ms)
-		    && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {
-			say(FZN_ENTRY_INFO, "node/reach", "%02x%02x%02x%02x answers in %u ms at %s port %u, where it is asked in %u: that way is taken",
-			    who[0], who[1], who[2], who[3], (unsigned)alt_ms, there, (unsigned)there_port, (unsigned)in_ms);
-			way = alt;
+		/* LIVE BESIDE IT, sec 1994: not the way a host that moved left, measured before. */
+		beside = fzn_reach_beside(&reach_table, who, &ways[i], wall_clock(), &alt) && !same_way(&alt.remote, &ways[i]);
+		measured = beside && way_ms(&ways[i], &in_ms, &in_floor) && way_ms(&alt.remote, &alt_ms, &alt_floor);
+
+		if (measured && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {
+			/* AND FASTER AT ITS FLOOR, sec 1994: else what was measured is the host's load. */
+			if (fzn_reach_faster(in_floor, alt_floor)) {
+				say(FZN_ENTRY_INFO, "node/reach", "%02x%02x%02x%02x answers in %u ms at %s port %u, at least %u, where it is "
+				    "asked in %u, at least %u: that way is taken", who[0], who[1], who[2], who[3], (unsigned)alt_ms, there,
+				    (unsigned)there_port, (unsigned)alt_floor, (unsigned)in_ms, (unsigned)in_floor);
+				way = alt;
+			} else {
+				say(FZN_ENTRY_DEBUG, "node/reach", "%02x%02x%02x%02x answers in %u ms at %s port %u, where it is asked in %u, "
+				    "but in at least %u there and %u here: the way in use is kept", who[0], who[1], who[2], who[3],
+				    (unsigned)alt_ms, there, (unsigned)there_port, (unsigned)in_ms, (unsigned)alt_floor, (unsigned)in_floor);
+			}
+		} else if (n > 1u) {
+			say(FZN_ENTRY_DEBUG, "node/reach", "%02x%02x%02x%02x is held at %zu ways: the one in use is kept, %s (%u and %u ms)",
+			    who[0], who[1], who[2], who[3], n,
+			    !beside ? "none heard beside it" : !measured ? "one of them unmeasured" : "the other not much faster",
+			    (unsigned)in_ms, (unsigned)alt_ms);
 		}
 	}
 	return (way.source == FZN_REACH_HELLO || way.source == FZN_REACH_INTRODUCED)

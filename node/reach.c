@@ -65,6 +65,11 @@ void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_rea
 	    || memcmp(r->pairs[pick].host, host, FZN_PUBKEY_LEN) != 0
 	    || !same_remote(&r->pairs[pick].remote, remote) || now > r->pairs[pick].learnt + FZN_REACH_LIVE_S)
 		r->pairs[pick].first = now;
+	if (!r->pairs[pick].used || r->pairs[pick].source != source || r->pairs[pick].local != local
+	    || memcmp(r->pairs[pick].host, host, FZN_PUBKEY_LEN) != 0 || !same_remote(&r->pairs[pick].remote, remote))
+		r->pairs[pick].previous = 0u;
+	else if (now > r->pairs[pick].learnt)
+		r->pairs[pick].previous = r->pairs[pick].learnt;
 	memcpy(r->pairs[pick].host, host, FZN_PUBKEY_LEN);
 	r->pairs[pick].remote = *remote;
 	r->pairs[pick].local = local;
@@ -151,6 +156,67 @@ int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], con
 int fzn_reach_faster(uint32_t in_use_ms, uint32_t other_ms)
 {
 	return other_ms < in_use_ms / 2u && in_use_ms - other_ms >= FZN_REACH_FASTER_MS;
+}
+
+int fzn_reach_beside(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at,
+                     uint64_t now, fzn_reach_pair_t *out)
+{
+	const fzn_reach_pair_t *in_use = NULL, *beside = NULL;
+	size_t i;
+
+	if (!r || !r->pairs || !host || !asked_at)
+		return 0;
+	/* THE WAY IN USE AS HELLOS HAVE IT: of the hellos heard there, the newest. */
+	for (i = 0; i < r->cap; i++) {
+		const fzn_reach_pair_t *p = &r->pairs[i];
+
+		if (held(p, now) && memcmp(p->host, host, FZN_PUBKEY_LEN) == 0 && same_remote(&p->remote, asked_at)
+		    && p->source == FZN_REACH_HELLO && (!in_use || p->learnt > in_use->learnt))
+			in_use = p;
+	}
+	if (!in_use || !in_use->previous)
+		return 0;
+	for (i = 0; i < r->cap; i++) {
+		const fzn_reach_pair_t *p = &r->pairs[i];
+
+		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0 || same_remote(&p->remote, asked_at)
+		    || p->source != FZN_REACH_HELLO || p->learnt + FZN_REACH_LIVE_S < now || p->learnt < in_use->previous
+		    || p->first > in_use->previous)
+			continue;
+		if (!beside || p->learnt > beside->learnt)
+			beside = p;
+	}
+	if (!beside)
+		return 0;
+	if (out)
+		*out = *beside;
+	return 1;
+}
+
+void fzn_reach_floor_note(fzn_reach_floor_t *f, uint32_t ms)
+{
+	if (!f)
+		return;
+	f->ms[f->next % FZN_REACH_FLOOR_N] = ms;
+	f->next = (f->next + 1u) % FZN_REACH_FLOOR_N;
+	if (f->n < FZN_REACH_FLOOR_N)
+		f->n++;
+}
+
+int fzn_reach_floor_of(const fzn_reach_floor_t *f, uint32_t *ms)
+{
+	uint32_t least;
+	unsigned i;
+
+	if (!f || !f->n)
+		return 0;
+	least = f->ms[0];
+	for (i = 1; i < f->n && i < FZN_REACH_FLOOR_N; i++)
+		if (f->ms[i] < least)
+			least = f->ms[i];
+	if (ms)
+		*ms = least;
+	return 1;
 }
 
 size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,

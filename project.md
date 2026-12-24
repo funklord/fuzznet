@@ -95537,6 +95537,10 @@ first within 11 s and kept to it for 45 s.
 
 **Tests:** `reach_test` (faster), `tool/live_together.py` d. Sabotage: two entries.
 
+*Amended by sec 1994:* the other way is one heard beside the way in use, and the margin is met
+at the ways' floors too; measured alone, the way a host had moved from was taken, and two ways
+alike were changed for each other at load.
+
 ## 1935. Everything allowed to start, a ban that can be excepted, and the start written as founded, 2026-12-22 {#rules-start}
 
 Status:  settled 2026-12-22
@@ -98180,3 +98184,68 @@ falls back to its verb where the node answers malformed, as sec 1958's do.
 - **Tests:** `rpc_test` (`test_identity_calls_in_binary`), `rpc_probe` asking the notes' shares,
   the mail and the prekey held to binary, and `live_rpc`'s phases n and o comparing the identity,
   the prekey and a host's setting in binary with the verbs' answers. Five more sabotage entries.
+## 1994. A faster way is a live one beside the way in use, and faster at its floor, 2026-12-24 {#faster-beside}
+
+Status:  settled 2026-12-24
+Decides: faster-beside
+
+`tool/live_together.py` c failed one start in four on the NAS, "a host turned between two live
+ways once in 45 s", at commits before sec 1934 was touched. Sixteen at once at 5698cae8, the
+local ask given 15 s so that a loop held at load ends no start early: c failed two of the
+fourteen that reached it, and b took 44 to 68 s in seven, where the others took 11 to 23. Three
+causes, each read from the logs of a failing start.
+
+- **The way a host moved from was taken as a faster way beside the one it moved to.** Sec 1934
+  asked `fzn_reach_pick` for the other way as for a failed one: any hello heard within 50 s. The
+  address a host has just left is one, and its leg's measure is from before the move, when it
+  answered at once; the new way's first answers are slow, so the host was turned back to where
+  nobody was -- `answers in 24 ms at 10.9.0.2 ... where it is asked in 282: that way is taken`,
+  after all three had moved to 10.9.1 -- and asked there until it failed, again after b's move
+  back. **A way beside the one in use is a hello heard both before and since the hello at the
+  way in use before its last** (`fzn_reach_beside`: its `first` no later, its `learnt` no
+  earlier, the pair's new `previous`). A host says hello at every way at once, so two ways both
+  live are heard together, however irregular a busy host's hellos; the way left was last heard
+  before the move, and the one a host was at while away began after the way it came back to was
+  last heard. *Rejected:* heard since the way in use began (`first`), which a host back within
+  50 s never does again, so the way it was at between stayed beside it; the hello before the
+  last at most 25 s before the last, which a host at load does not keep to. *The cost:* a way
+  heard again after more than 50 s is beside the one in use from the second hello there after
+  it, up to 40 s later.
+- **Two ways alike were measured apart by the host's load.** A leg's measure, losses counted, is
+  also a reply of fifty pieces or a loop held 3 s; the way in use was measured that minute and
+  the other minutes before, at 61 and 6 ms along two bridges alike, and sec 1934's margin was
+  met. **The faster way must be faster at its floor too, the least of its leg's last eight
+  answers** (`fzn_reach_floor_t`). A VPN through another country is slow in every answer, a busy
+  host fast in some. Where the measure says faster and the floor does not, the way is kept, said
+  at debug, as is why none was compared where a host is held at several ways.
+- **A sibling found or introduced was said hello from a socket that serves nothing.** The hello
+  sent at once to a sibling found where it said hello, or introduced (sec 1914), went from the
+  round target's own socket; where it lands it is noted as where this host is asked, so the
+  sibling turned to that port (`says hello from 10.9.1.2 port 42348: asked there from now`),
+  where every ask is dropped as unasked (sec 737), and a relay would forward there too. It goes
+  from the serving socket now, as a contact's host's has since sec 1038; the target's asks still
+  leave from its own socket, which opens its NAT. `tool/live_home.py` and `live_between.py` pass
+  with it.
+
+**Measured,** sixteen at once, 15 s asks: with the first two, c failed two of twelve, both by
+the third; with all three, c held in nineteen of nineteen over two runs, and b took 11 to 30 s.
+Phase 0, two hosts just joined meeting within 30 s, failed two to ten of sixteen in every run,
+at master as with this, by load: the NAS ran other trees' suites beside it, at 15 to 27.
+
+**Left open, measured:**
+
+- **d failed three of nineteen with this, none of twelve at master.** Once a host kept the
+  slowed way for 90 s because the other was unmeasured: its leg's asks were all lost when the
+  first network went down in c, so its loss stood at 1000 and it has no cost (sec 1210), and
+  nothing asks there again to measure it. At master c's turning asked it there again. Twice the
+  host turned a few seconds after the script's `list leg` stopped showing the slowed leg in use,
+  inside the 45 s it then watches, the other way beside it only from the second hello after the
+  first network came back. Whether a way whose losses all came before it was heard again may be
+  compared by its floor, and how the script should read "asks on it", are the next questions.
+- **A local `rrpc status` of a host that does not answer holds the daemon's loop 3 s,** so with
+  the asks of a round beside it the script's 5 s ask ends a start at load (`live_trim.ask`), five
+  or six times in eight with and without this; that is the loop's, not the way's.
+
+**Tests:** `reach_test` (`test_beside`, `test_floor`), `tool/live_together.py` a, b, c and d.
+Sabotage: six entries, four caught by `reach_test`; `floor-not-asked` and
+`sibling-hello-unserved` by live_together c at load only.

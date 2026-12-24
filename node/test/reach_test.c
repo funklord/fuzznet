@@ -212,8 +212,79 @@ static void test_faster(void)
 	CHECK(!(fzn_reach_faster(200u, 2u) && fzn_reach_faster(2u, 200u)), "both ways are faster than each other");
 }
 
+static int beside_now(const fzn_reach_t *r, const uint8_t *host, const fzn_udp_addr_t *using, uint64_t now)
+{
+	fzn_reach_pair_t p;
+
+	return fzn_reach_beside(r, host, using, now, &p) ? p.remote.storage[0] : 0;
+}
+
+/* THE WAY BESIDE THE ONE IN USE, sec 1994: a host that moved left its old way behind, heard
+ * before the new one began; it was taken as a faster way beside it, by a measure from before
+ * the move, and asked where nobody was (tool/live_together.py a, five runs in eight). */
+static void test_beside(void)
+{
+	static fzn_reach_pair_t pairs[8];
+	fzn_reach_t r;
+	uint8_t b[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t old = at(1), moved = at(2), nowhere = at(9);
+	uint64_t t;
+
+	memset(b, 0xbe, sizeof(b));
+	fzn_reach_init(&r, pairs, 8u);
+	for (t = 100u; t <= 200u; t += 20u)
+		fzn_reach_learn(&r, b, FZN_REACH_SERVING, &old, FZN_REACH_HELLO, t);
+	CHECK(!beside_now(&r, b, &old, 200u), "a host heard at one way had another beside it");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &moved, FZN_REACH_HELLO, 210u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &moved, FZN_REACH_HELLO, 230u);
+	CHECK(!beside_now(&r, b, &moved, 230u), "the way a host moved from was live beside the one it moved to");
+	CHECK(!beside_now(&r, b, &nowhere, 230u), "a way beside one not in use");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &old, FZN_REACH_HELLO, 240u);
+	CHECK(beside_now(&r, b, &moved, 241u) == 1 && !beside_now(&r, b, &old, 241u),
+	      "two ways heard at once were not live beside each other, or one heard again after 40 s was");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &moved, FZN_REACH_HELLO, 250u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &old, FZN_REACH_HELLO, 260u);
+	CHECK(beside_now(&r, b, &old, 261u) == 2, "two ways heard at once, again and again, were not live beside each other");
+	CHECK(beside_now(&r, b, &moved, 290u) == 1 && !beside_now(&r, b, &moved, 311u),
+	      "a way unheard for longer than a live one was live beside the one in use");
+	/* AWAY AND BACK within a minute, sec 1914's b: the way it came back to never began again,
+	 * and the one it was at between was heard since. */
+	fzn_reach_init(&r, pairs, 8u);
+	for (t = 100u; t <= 200u; t += 20u)
+		fzn_reach_learn(&r, b, FZN_REACH_SERVING, &old, FZN_REACH_HELLO, t);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &moved, FZN_REACH_HELLO, 205u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &moved, FZN_REACH_HELLO, 225u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &old, FZN_REACH_HELLO, 238u);
+	CHECK(!beside_now(&r, b, &old, 238u), "the way a host was at for 30 s was live beside the one it came back to");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &old, FZN_REACH_HELLO, 258u);
+	CHECK(!beside_now(&r, b, &old, 258u), "a way last heard before the last two hellos was live beside them");
+	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &nowhere, FZN_REACH_INTRODUCED, 259u);
+	CHECK(!beside_now(&r, b, &old, 259u), "an introduction was a live way beside the hellos");
+}
+
+/* A WAY'S FLOOR, sec 1994: the least of its last answers, so one slow answer of a busy host
+ * is not the way's, and a way slow in every one is. */
+static void test_floor(void)
+{
+	fzn_reach_floor_t f;
+	uint32_t ms = 7u;
+	unsigned i;
+
+	memset(&f, 0, sizeof(f));
+	CHECK(!fzn_reach_floor_of(&f, &ms) && ms == 7u, "a way never answered had a floor");
+	fzn_reach_floor_note(&f, 140u);
+	fzn_reach_floor_note(&f, 6u);
+	fzn_reach_floor_note(&f, 500u);
+	CHECK(fzn_reach_floor_of(&f, &ms) && ms == 6u, "the floor was not the least answer");
+	for (i = 0; i < FZN_REACH_FLOOR_N; i++)
+		fzn_reach_floor_note(&f, 300u + i);
+	CHECK(fzn_reach_floor_of(&f, &ms) && ms == 300u, "a way slowed kept the floor of its answers before");
+}
+
 int main(void)
 {
+	test_beside();
+	test_floor();
 	test_faster();
 	test_onward();
 	test_in_use();
