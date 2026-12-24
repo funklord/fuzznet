@@ -72,6 +72,7 @@ public:
 
 private:
 	QString member_name(int row) const;
+	QString member_said(int row) const;
 	void enable();
 
 	struct fzn_gui_rpc *m_rpc;

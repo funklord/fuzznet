@@ -39,32 +39,66 @@ static QString rule_words(const QString &line, const QHash<QString, QString> &co
 	        .arg(who, what, where);
 }
 
-/* ONE CHANGE in words, whose doing first where it is known. */
-static QString change_words(const fzn_rpc_power_t &p, const QHash<QString, QString> &hosts, const QHash<QString, QString> &contacts)
+/* ONE CHANGE in words, whose doing first where it is known. THIS PERSON AS
+ * "you", sec 1985: `self` is their own key, which a device newly joined read
+ * as "0caa3c391b4d40a3 (0caa3c39) put 0caa3c391b4d40a3 (0caa3c39) in charge" --
+ * the person's first device, whose key is theirs, beginning the estate. */
+static QString change_words(const fzn_rpc_power_t &p, const QHash<QString, QString> &hosts, const QHash<QString, QString> &contacts,
+                            const QString &self)
 {
 	const QString what = QString::fromLatin1(p.key), by = p.by[0] ? fzn_host_named(hosts, QString::fromLatin1(p.by)) : QString();
 	const QString at = QDateTime::fromSecsSinceEpoch((qint64)p.at_s).toString(QStringLiteral("yyyy-MM-dd hh:mm"));
+	const bool by_you = !self.isEmpty() && QString::fromLatin1(p.by).compare(self, Qt::CaseInsensitive) == 0;
+	const bool is_you = !self.isEmpty() && p.kind != FZN_RPC_POWER_RULE && what.compare(self, Qt::CaseInsensitive) == 0;
 	QString said;
 
 	if (p.kind == FZN_RPC_POWER_RULE) {
 		const QString rule = rule_words(QString::fromUtf8(p.line), contacts);
 
-		said = p.present ? (by.isEmpty() ? QObject::tr("A rule was made: %1").arg(rule) : QObject::tr("%2 made a rule: %1").arg(rule, by))
+		said = p.present ? (by_you          ? QObject::tr("You made a rule: %1").arg(rule)
+		                    : by.isEmpty() ? QObject::tr("A rule was made: %1").arg(rule)
+		                                   : QObject::tr("%2 made a rule: %1").arg(rule, by))
 		                 : QObject::tr("Not so any more: %1").arg(rule);
+	} else if (p.kind == FZN_RPC_POWER_DEVICE) {
+		const QString device = is_you ? QObject::tr("your first device") : fzn_host_named(hosts, what);
+
+		said = p.present ? (by_you         ? QObject::tr("You let %1 in as a device of yours").arg(device)
+		                    : by.isEmpty() ? QObject::tr("%1 was let in as a device of yours").arg(device)
+		                                   : QObject::tr("%2 let %1 in as a device of yours").arg(device, by))
+		                 : (by_you         ? QObject::tr("You took %1 out of your devices").arg(device)
+		                    : by.isEmpty() ? QObject::tr("%1 was taken out of your devices").arg(device)
+		                                   : QObject::tr("%2 took %1 out of your devices").arg(device, by));
+	} else if (is_you) {
+		/* PUT IN CHARGE BY ITSELF: the first set, which its only member signed. */
+		said = p.present ? (by_you         ? QObject::tr("You have been in charge since your estate began")
+		                    : by.isEmpty() ? QObject::tr("You were put in charge")
+		                                   : QObject::tr("%1 put you in charge").arg(by))
+		                 : (by_you         ? QObject::tr("You gave up the charge")
+		                    : by.isEmpty() ? QObject::tr("You are no longer in charge")
+		                                   : QObject::tr("%1 took the charge from you").arg(by));
 	} else {
 		const QString device = fzn_host_named(hosts, what);
 
-		if (p.kind == FZN_RPC_POWER_DEVICE)
-			said = p.present ? (by.isEmpty() ? QObject::tr("%1 was let in as a device of yours").arg(device)
-			                                 : QObject::tr("%2 let %1 in as a device of yours").arg(device, by))
-			                 : (by.isEmpty() ? QObject::tr("%1 was taken out of your devices").arg(device)
-			                                 : QObject::tr("%2 took %1 out of your devices").arg(device, by));
-		else
-			said = p.present ? (by.isEmpty() ? QObject::tr("%1 was put in charge").arg(device) : QObject::tr("%2 put %1 in charge").arg(device, by))
-			                 : (by.isEmpty() ? QObject::tr("%1 is no longer in charge").arg(device)
-			                                 : QObject::tr("%2 took the charge from %1").arg(device, by));
+		said = p.present ? (by_you         ? QObject::tr("You put %1 in charge").arg(device)
+		                    : by.isEmpty() ? QObject::tr("%1 was put in charge").arg(device)
+		                                   : QObject::tr("%2 put %1 in charge").arg(device, by))
+		                 : (by_you         ? QObject::tr("You took the charge from %1").arg(device)
+		                    : by.isEmpty() ? QObject::tr("%1 is no longer in charge").arg(device)
+		                                   : QObject::tr("%2 took the charge from %1").arg(device, by));
 	}
 	return QObject::tr("%1: %2").arg(at, said);
+}
+
+/* THIS PERSON'S OWN KEY, `get identity`'s second, 64 hex; empty where the node
+ * does not say. */
+static QString own_key(struct fzn_gui_rpc *rpc)
+{
+	const char *rest = nullptr;
+	size_t rest_len = 0;
+
+	if (fzn_rpc_node(&rpc->c, "get", "identity", 8, &rest, &rest_len) != FZN_RPC_OK || rest_len != 129u)
+		return QString();
+	return QString::fromLatin1(rest + 65, 64).toLower();
 }
 
 /* EVERY CHANGE, the last first, and in words: whether the node answered. */
@@ -90,8 +124,10 @@ static bool changes_read(struct fzn_gui_rpc *rpc, QList<fzn_rpc_power_t> *out, Q
 			contacts.insert(QStringLiteral("fuzznet:") + QString::fromLatin1(QByteArray((const char *)list.entries[i].root_pubkey, 32).toHex()),
 			                QString::fromUtf8(list.entries[i].name, (int)list.entries[i].name_len));
 	fzn_rpc_peer_list_release(&list);
+	const QString self = out->isEmpty() ? QString() : own_key(rpc);
+
 	for (const fzn_rpc_power_t &p : std::as_const(*out))
-		*words << change_words(p, hosts, contacts);
+		*words << change_words(p, hosts, contacts, self);
 	return true;
 }
 

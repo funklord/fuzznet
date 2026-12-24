@@ -25,9 +25,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* A member's contact name, empty for one acted on by no name. */
+/* WHAT THE NODE NAMES A MEMBER BY: their contact name, or for one who is no
+ * contact their key, 64 hex, which the node takes too (sec 1985) -- by name
+ * alone the group's maker could not take out somebody another admin added.
+ * Empty for this user. */
 #define ROLE_NAME (Qt::UserRole)
 #define ROLE_ADMIN (Qt::UserRole + 1)
+/* WHAT THE PERSON READS THEM AS: the name, or the key's first 16 digits, as
+ * their lines are signed. */
+#define ROLE_SAID (Qt::UserRole + 2)
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -77,29 +83,29 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	 * (sec 1720), as the conversations list asks the same acts (sec 1501):
 	 * the first press says what the second does, to whom. */
 	connect(m_remove, &QPushButton::clicked, [this]() {
-		const QString chosen = member_name(m_members->currentRow());
+		const QString chosen = member_said(m_members->currentRow());
 		if (!m_admin || chosen.isEmpty())
 			return;
-		if (m_again.confirmed(QStringLiteral("remove ") + chosen))
+		if (m_again.confirmed(QStringLiteral("remove ") + member_name(m_members->currentRow())))
 			remove_member(m_members->currentRow());
 		else
 			m_status->setText(tr("Press Remove again to take %1 out of %2; an admin can add them back.")
 			                          .arg(chosen, m_group));
 	});
 	connect(m_make_admin, &QPushButton::clicked, [this]() {
-		const QString chosen = member_name(m_members->currentRow());
+		const QString chosen = member_said(m_members->currentRow());
 		if (!m_admin || chosen.isEmpty())
 			return;
-		if (m_again.confirmed(QStringLiteral("admin ") + chosen))
+		if (m_again.confirmed(QStringLiteral("admin ") + member_name(m_members->currentRow())))
 			set_admin(m_members->currentRow(), true);
 		else
 			m_status->setText(tr("Press Make admin again to make %1 an admin of %2.").arg(chosen, m_group));
 	});
 	connect(m_unmake_admin, &QPushButton::clicked, [this]() {
-		const QString chosen = member_name(m_members->currentRow());
+		const QString chosen = member_said(m_members->currentRow());
 		if (!m_admin || chosen.isEmpty())
 			return;
-		if (m_again.confirmed(QStringLiteral("unadmin ") + chosen))
+		if (m_again.confirmed(QStringLiteral("unadmin ") + member_name(m_members->currentRow())))
 			set_admin(m_members->currentRow(), false);
 		else
 			m_status->setText(tr("Press No longer admin again to stop %1 being an admin of %2.")
@@ -180,7 +186,12 @@ bool fzn_group_view::refresh()
 		const fzn_rpc_group_member_entry_t *m = &show.members[i];
 		QString name = QString::fromUtf8(m->name, (int)m->name_len);
 		const bool you = !memcmp(m->root_pubkey, show.self_root, 32);
-		QString said = you ? tr("you") : !name.isEmpty() ? name : QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i));
+		const QString key = QString::fromLatin1(QByteArray((const char *)m->root_pubkey, 32).toHex());
+		/* ONE WHO IS NO CONTACT, BY THE KEY'S FIRST DIGITS (sec 1985): two such
+		 * read "(not a contact)" both, and their lines are signed by those digits. */
+		QString said = you ? tr("you")
+		               : !name.isEmpty() ? name
+		                                 : tr("%1 %2").arg(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)), key.left(16));
 		if (m->admin)
 			said += tr(" (admin)");
 		/* THE HOST'S BADGE, sec 1549 -- where a member is, from its own
@@ -198,7 +209,8 @@ bool fzn_group_view::refresh()
 			        : m->acked_seq >= show.own_high_seq ? tr(" -- has all your lines")
 			                                            : tr(" -- has not all your lines yet");
 		auto *item = new QListWidgetItem(said, m_members);
-		item->setData(ROLE_NAME, you ? QString() : name);
+		item->setData(ROLE_NAME, you ? QString() : !name.isEmpty() ? name : key);
+		item->setData(ROLE_SAID, you ? QString() : !name.isEmpty() ? name : tr("the member %1").arg(key.left(16)));
 		item->setData(ROLE_ADMIN, (bool)m->admin);
 		if (!badge.isEmpty() && stale)
 			item->setForeground(fzn_dim(palette()));
@@ -249,12 +261,19 @@ QString fzn_group_view::member_name(int row) const
 	return item ? item->data(ROLE_NAME).toString() : QString();
 }
 
+QString fzn_group_view::member_said(int row) const
+{
+	QListWidgetItem *item = row >= 0 ? m_members->item(row) : nullptr;
+	return item ? item->data(ROLE_SAID).toString() : QString();
+}
+
 void fzn_group_view::enable()
 {
 	QListWidgetItem *item = m_members->currentItem();
 	const bool named = item && !item->data(ROLE_NAME).toString().isEmpty();
 	const bool admin = item && item->data(ROLE_ADMIN).toBool();
-	/* WHO MAY CHANGE THE GROUP: an admin, of a member it can name. */
+	/* WHO MAY CHANGE THE GROUP: an admin, of any member but this user -- a
+	 * contact by name, anybody else by key (sec 1985). */
 	m_add->setEnabled(m_admin && m_contacts->count());
 	m_contacts->setEnabled(m_admin);
 	m_remove->setEnabled(m_admin && named);
@@ -284,7 +303,7 @@ bool fzn_group_view::add_member(const QString &contact)
 
 bool fzn_group_view::remove_member(int row)
 {
-	QString name = member_name(row);
+	QString name = member_name(row), said = member_said(row);
 	QByteArray group = m_group.toUtf8(), who = name.toUtf8();
 	if (!m_admin || name.isEmpty())
 		return false;
@@ -295,7 +314,7 @@ bool fzn_group_view::remove_member(int row)
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("Removed %1.").arg(name));
+	m_status->setText(tr("Removed %1.").arg(said));
 	if (m_members_changed)
 		m_members_changed(m_group);
 	return true;
@@ -303,7 +322,7 @@ bool fzn_group_view::remove_member(int row)
 
 bool fzn_group_view::set_admin(int row, bool make)
 {
-	QString name = member_name(row);
+	QString name = member_name(row), said = member_said(row);
 	QByteArray group = m_group.toUtf8(), who = name.toUtf8();
 	size_t approvals = 0, needed = 0;
 	if (!m_admin || name.isEmpty() || m_members->item(row)->data(ROLE_ADMIN).toBool() == make)
@@ -317,8 +336,8 @@ bool fzn_group_view::set_admin(int row, bool make)
 	refresh();
 	/* A PROPOSAL until a majority of the admins asks the same. */
 	m_status->setText(needed ? tr("Asked: %1 of the %2 admins needed have asked so far.").arg(approvals).arg(needed)
-	                  : make ? tr("%1 is an admin.").arg(name)
-	                         : tr("%1 is no longer an admin.").arg(name));
+	                  : make ? tr("%1 is an admin.").arg(said)
+	                         : tr("%1 is no longer an admin.").arg(said));
 	if (m_members_changed)
 		m_members_changed(m_group);
 	return true;

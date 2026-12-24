@@ -66185,8 +66185,9 @@ else was ever in goes whole. There is no verb that dissolves a group for
 everybody, and the last admin of a group others are in may not leave
 until another admin is made -- the node's refusal is said in its words.
 
-**Not here:** calling everyone, which is the row menu's (sec 1144), and
-a member acted on by root key, since every verb names a contact.
+**Not here:** calling everyone, which is the row menu's (sec 1144). A
+member who is no contact is acted on by root key since sec 1985, and shown
+with its key's first digits.
 
 **Tests:** `group_view_test`, sixteen checks against a scripted node: no
 group chosen; a member who is no admin shown the members, told, and
@@ -97268,6 +97269,12 @@ fuzzypickles' week of groups (sections 7 and 8, and one of its smaller items), c
 - **WHO is a contact's name or a member's root in 64 hex** for `remove member`, `add admin`
   and `remove admin`; a key nobody in the group holds is "no member of the group has that
   key". Adding still takes a contact: a key alone brings no card to reach them by.
+- **The members panel** shows one who is no contact as "(not a contact) 6e1b600cc17f63ba", the
+  digits their lines are signed by, and acts on them by key: "Press Remove again to take the
+  member 6e1b600cc17f63ba out of crew". The CLI's `group-show` printed the whole key already.
+- **Who has a say says "you"** where the actor or the device is this person's own key (`get
+  identity`'s second): "You have been in charge since your estate began", "You let tablet
+  (33333333) in as a device of yours", "%1 put you in charge".
 
 **Limits, said:**
 - A line written before the removal is learned is still taken; the window is now seconds, not
@@ -97283,6 +97290,7 @@ and makes B an admin; b, B adds D, every host running with a subscriber, and A, 
 hear `event roster ID` within 30 s and nobody `event member`; c, A proposes D an admin and takes
 D out, by D's key; d, D hears `event removed ID` within 30 s and its next line is refused,
 naming who. At b2f98b30 it fails at b: A and D heard nothing, B heard `event member -`.
-`groups_test` (by key: admin made, member taken out, a key nobody holds, a key adds nobody).
-Sabotage: six entries, each caught by hand -- the by-key path, and five in the daemon held by
-`live_group_roster`.
+`groups_test` (by key: admin made, member taken out, a key nobody holds, a key adds nobody),
+`group_view_test` (the key shown, the row acted on) and `power_view_test` (this person as you).
+Sabotage: nine entries, each caught by hand -- the by-key path, the panel's key and its
+action, the power view's own key, and five in the daemon held by `live_group_roster`.

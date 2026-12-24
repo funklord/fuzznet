@@ -22,6 +22,8 @@ static int checks, failures;
 #define CARA "4444444444444444444444444444444444444444444444444444444444444444"
 #define NAS "2222222222222222222222222222222222222222222222222222222222222222"
 #define TAB "3333333333333333333333333333333333333333333333333333333333333333"
+/* THIS PERSON, `get identity`'s second key: their first device's too. */
+#define SELF "0caa3c391b4d40a30000000000000000000000000000000000000000000000ff"
 
 static QByteArray rows, last;
 static int unseen, shown;
@@ -43,6 +45,8 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 		unseen = 0;
 		return (size_t)snprintf(reply, cap, "ok 1\n");
 	}
+	if (l == "get identity")
+		return (size_t)snprintf(reply, cap, "ok " TAB " " SELF "\n");
 	if (l == "list contact 0")
 		return (size_t)snprintf(reply, cap, "ok 1 0 cara," CARA "\n");
 	if (l.startsWith("list sibling"))
@@ -83,6 +87,14 @@ int main(int argc, char **argv)
 	refused = false;
 	CHECK(v.known() && last == "set power seen 1797000300" && !v.unseen() && v.rows().isEmpty() && v.count() == 4 && fzn_power_notice(node, nullptr).isEmpty(),
 	      "what a person knows of is news still");
+	/* THIS PERSON AS YOU, sec 1985: a device newly joined read its person, by
+	 * key, putting itself in charge. */
+	rows = " device," TAB ",there,1797000500," SELF ",new,- charge," SELF ",there,1797000400," SELF ",new,-";
+	unseen = 2;
+	shown = 2;
+	CHECK(v.refresh() && v.rows().size() == 2 && v.rows()[0].endsWith(": You let tablet (33333333) in as a device of yours")
+	              && v.rows()[1].endsWith(": You have been in charge since your estate began"),
+	      "this person's own doing was not said as theirs");
 	/* A NODE OF BEFORE THIS. */
 	old = true;
 	CHECK(v.refresh() && !v.count() && v.status().isEmpty() && fzn_power_notice(node, nullptr).isEmpty(), "a node that tells nothing is an error");

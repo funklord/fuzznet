@@ -86,6 +86,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "add admin family dan"))
 		return (size_t)snprintf(reply, cap, "ok proposed 1 2\n");
+	/* ONE WHO IS NO CONTACT, BY KEY (sec 1985). */
+	if (!strcmp(line, "remove member family " STRANGER)) {
+		snprintf(members, sizeof members, "3 0 *" SELF " *bob dan");
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "set group family backfill 0")) {
 		earlier = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -106,8 +111,8 @@ int main(int argc, char **argv)
 
 	/* A MEMBER WHO IS NO ADMIN: shown, and changes nothing. */
 	snprintf(members, sizeof members, "4 0 " SELF " *bob carol " STRANGER);
-	CHECK(v.refresh() && v.members() == QStringList({ "you", "bob (admin)", "carol", "(not a contact)" }),
-	      "the members were not shown with this user as you and the admins marked");
+	CHECK(v.refresh() && v.members() == QStringList({ "you", "bob (admin)", "carol", "(not a contact) 0570000000000000" }),
+	      "the members were not shown with this user as you, the admins marked, and one who is no contact by key");
 	/* THE HOST'S BADGE (sec 1549): a member's place, said on its row,
 	 * dimmed when stale; none on this user's own row. */
 	v.set_badge([](const QString &name, bool *stale) {
@@ -173,6 +178,26 @@ int main(int argc, char **argv)
 		CHECK(!v.members().contains("carol") && v.status() == "Removed carol.",
 		      "a member was not removed on the second press");
 	}
+	/* ONE WHO IS NO CONTACT TAKEN OUT BY KEY, sec 1985: the row acted on, the
+	 * key asked, and said by its first digits. */
+	snprintf(members, sizeof members, "4 0 *" SELF " *bob dan " STRANGER);
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *remove_button = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Remove")
+				remove_button = b;
+		CHECK(v.refresh() && list && remove_button, "the roster with a stranger did not read");
+		list->setCurrentRow(3);
+		CHECK(remove_button->isEnabled(), "a member who is no contact could not be taken out");
+		remove_button->click();
+		CHECK(v.status() == "Press Remove again to take the member 0570000000000000 out of family; an admin can add them back.",
+		      "the first press did not say whom, by key");
+		remove_button->click();
+		CHECK(strstr(asked, "remove member family " STRANGER "\n") && v.status() == "Removed the member 0570000000000000."
+		              && !v.members().filter("0570").size(),
+		      "a member who is no contact was not taken out by key");
+	}
 	CHECK(!v.set_admin(1, true), "an admin was made an admin again");
 	CHECK(v.set_admin(2, true) && v.status() == "Asked: 1 of the 2 admins needed have asked so far.",
 	      "a proposed admin was not said with how many have asked");
@@ -193,7 +218,7 @@ int main(int argc, char **argv)
 	CHECK(v.leave() && v.members().isEmpty() && v.status() == "You left family; it is forgotten here.",
 	      "leaving was not said");
 	CHECK(strstr(asked, "remove group family\n") != nullptr, "leaving did not ask the node");
-	CHECK(told == QStringList({ "members family", "members family", "members family", "left family" }),
+	CHECK(told == QStringList({ "members family", "members family", "members family", "members family", "left family" }),
 	      "the host was not told of the members changed and the group left, once each");
 
 	v.set_group("family");
