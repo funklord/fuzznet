@@ -64,10 +64,14 @@ public:
 	 * node took it; the log is told either way. */
 	bool ring(const QString &who, unsigned kinds);
 
-	/* WHAT A PERSON DOES, public because a headless test cannot click. */
+	/* WHAT A PERSON DOES, public because a headless test cannot click.
+	 * ANSWERED WHILE ANOTHER IS UP, the one up ends, as a phone's "end and
+	 * answer" does, and Answer says so; Hang up ends the one up. */
 	bool answer();
 	bool decline();
 	bool hang_up();
+	/* The call up, by id, or empty: the one shown, or under a call ringing. */
+	QString up_id() const { return m_up_id; }
 	void set_muted(bool muted);
 	void set_camera(bool on);
 
@@ -123,7 +127,9 @@ public:
 private:
 	uint32_t now() const;
 	bool respond(const char *what, int state);
+	bool respond_to(const QString &id, const char *what);
 	void carry(const QString &id, bool up);
+	QString up_words(const QString &id) const;
 
 	struct fzn_gui_rpc *m_rpc;
 	fzn_call_audio *m_audio;
@@ -131,6 +137,10 @@ private:
 	uint32_t m_now = 0;
 	QString m_id, m_who, m_group;
 	int m_state = 0;
+	/* THE CALL UP, where one is, whichever is shown: a second ringing here
+	 * is shown over it, and its sound, its time and Mute and Hang up go on
+	 * (fuzzypickles' media walk). */
+	QString m_up_id;
 	/* Each call seen, by id: who, its state and when it came up. */
 	struct seen {
 		QString who;
@@ -142,6 +152,7 @@ private:
 		QString group;
 	};
 	QHash<QString, seen> m_seen;
+	static QString answer_ending(const seen &up);
 	/* Whom this window rang, by call; the calls whose camera was turned
 	 * on once already, as video calls start with it. */
 	QHash<QString, QString> m_rung;

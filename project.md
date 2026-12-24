@@ -97868,3 +97868,28 @@ as funk's the same way. At b2b8f662 with the refusal point alone b fails, "the c
 hold". A host taken on its card's word is offered nothing: no test sends a forged card to see
 it. Sabotage: four entries, `worded-card-chain-unread`, `worded-card-refused-at-add`,
 `worded-request-refused` and `worded-host-never-asked`.
+
+## 1997. Calls that meet: a second ring over a call, rings crossed, an end gone, 2026-12-24 {#calls-meet}
+
+Status:  settled 2026-12-24
+Decides: calls-meet
+
+fuzzypickles' media walk, 2026-12-24 (calls 1-3, smaller 13-14), three friends on scratch nodes.
+
+- **A second call ringing over one up says both** (`gui/call_bar.cpp`): "cleo is calling you
+  (audio). In a call with bob (audio), 1:23." The bar showed the ringing one alone, so the call
+  up looked gone -- and its sound stopped, since the bar carried only the call shown. The call
+  up is now carried whichever is shown, its time ticks, and Mute and Hang up stay beside Decline
+  and Answer; Hang up ends the call up. **Answer says, and does, that it ends the call up**
+  ("Answer and end the call with bob"), as a phone's "end and answer": both had stood up in
+  `list call`, the bar saying only the new one. Answered first, then the old one hung up, so a
+  ring that went meanwhile ends nothing. The ending is logged ("The call with bob ended to
+  answer cleo."). Done in the bar, as fuzzypickles' terminal does it: the node still allows two
+  calls up, which a call of several may want, and that is not this walk's to decide.
+- **The keyboard is kept:** Answer or Decline pressed hides itself, and Qt moved the focus to
+  the next widget in the window -- a host's "Back Up...", which the next Return asked for. Where
+  the focus was on either, Mute takes it (a Return there harmless), else Hang up.
+
+**Tests:** `gui/test/call_bar_test.cpp`, the block "A SECOND RINGING OVER A CALL UP". Sabotage:
+`bar-second-hides-up`, `bar-second-stops-sound`, `bar-answer-leaves-up`,
+`bar-answer-drops-focus`, each caught; `bar-tick-silent` follows the tick's new condition.

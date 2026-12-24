@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QTimer>
 
+#include <string.h>
 #include <time.h>
 
 static QString elapsed_words(uint32_t s) { return fzn_clock_words(s); }
@@ -146,7 +147,7 @@ bool fzn_call_bar::refresh()
 	if (fzn_rpc_calls(&m_rpc->c, live, FZN_RPC_CALLS_MAX, &n) != FZN_RPC_OK)
 		return false;
 	/* THE ONE THAT MATTERS: ringing here, then up, then ringing out. */
-	const fzn_rpc_entry_t *chosen = nullptr;
+	const fzn_rpc_entry_t *chosen = nullptr, *up = nullptr;
 	m_seen.clear();
 	for (i = 0; i < n; i++) {
 		const fzn_rpc_entry_t *e = &live[i];
@@ -173,6 +174,8 @@ bool fzn_call_bar::refresh()
 		};
 		if (!chosen || rank(e->state) > rank(chosen->state))
 			chosen = e;
+		if (e->state == FZN_RPC_UP && !up)
+			up = e;
 	}
 	/* A CALL GONE FROM THE LIST HAS ENDED: said as a person would (sec
 	 * 1082, 1090), for a few seconds. */
@@ -239,15 +242,19 @@ bool fzn_call_bar::refresh()
 	m_who = chosen ? m_seen.value(m_id).who : QString();
 	m_group = chosen ? m_seen.value(m_id).group : QString();
 	m_kinds = chosen ? chosen->kinds : 0;
-	carry(m_id, m_state == FZN_RPC_UP);
+	/* THE CALL UP CARRIED, whichever is shown: a second ringing here
+	 * stopped the sound of the one up while it rang (fuzzypickles' media
+	 * walk). */
+	m_up_id = up ? QString::fromLatin1(up->id) : QString();
+	carry(m_up_id, up != nullptr);
 	/* A VIDEO CALL STARTS WITH THE CAMERA ON, once: turned off, it stays
 	 * off for the rest of the call (sec 1491). No call up, it goes off. */
-	if (m_video && m_state == FZN_RPC_UP && is_video() && !m_camera_begun.contains(m_id)) {
-		m_camera_begun.insert(m_id, true);
+	if (m_video && up && (up->kinds & 2) && !m_camera_begun.contains(m_up_id)) {
+		m_camera_begun.insert(m_up_id, true);
 		set_camera(true);
-	} else if (m_video && m_state != FZN_RPC_UP && m_camera->isChecked())
+	} else if (m_video && !up && m_camera->isChecked())
 		set_camera(false);
-	if (m_state == FZN_RPC_UP)
+	if (up)
 		m_ticker->start();
 	else
 		m_ticker->stop();
@@ -261,12 +268,14 @@ bool fzn_call_bar::refresh()
 		m_ended.clear();
 		m_said->clear();
 	}
-	/* WHAT EACH STATE OFFERS. */
+	/* WHAT EACH STATE OFFERS: a call up keeps Mute and Hang up under one
+	 * ringing here, and Answer says it ends the one up. */
 	m_answer->setVisible(m_state == FZN_RPC_RINGING_IN);
 	m_decline->setVisible(m_state == FZN_RPC_RINGING_IN);
-	m_mute->setVisible(m_state == FZN_RPC_UP);
-	m_camera->setVisible(m_state == FZN_RPC_UP && m_video);
-	m_hang_up->setVisible(m_state == FZN_RPC_UP || m_state == FZN_RPC_RINGING_OUT);
+	m_answer->setText(m_state == FZN_RPC_RINGING_IN && up ? answer_ending(m_seen.value(m_up_id)) : tr("Answer"));
+	m_mute->setVisible(up != nullptr);
+	m_camera->setVisible(up && m_video);
+	m_hang_up->setVisible(up || m_state == FZN_RPC_RINGING_OUT);
 	/* RINGING HERE: the host told as it starts and stops, and the bar a
 	 * screen while it rings, where allowed (sec 1247). */
 	const bool ringing = m_state == FZN_RPC_RINGING_IN;
@@ -281,43 +290,57 @@ bool fzn_call_bar::refresh()
 	return true;
 }
 
-/* THE LINE FOR THE CALL SHOWN, at the time now. */
+/* ANSWER, WHILE ANOTHER CALL IS UP, says it ends that one. */
+QString fzn_call_bar::answer_ending(const seen &up)
+{
+	return up.group.isEmpty() ? tr("Answer and end the call with %1").arg(up.who)
+	                          : tr("Answer and end the call in %1").arg(up.group);
+}
+
+/* THE CALL UP `id` IN WORDS: how long, and how this end is heard and what
+ * is wrong, where the sound has said (sec 1491). */
+QString fzn_call_bar::up_words(const QString &id) const
+{
+	const seen s = m_seen.value(id);
+	const QString what = carries(s.kinds);
+	const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
+	                        : m_video                     ? m_video->trouble()
+	                                                      : QString();
+	QString line = s.group.isEmpty() ? tr("In a call with %1 (%2), %3.").arg(s.who, what, elapsed_words(now() - s.up_at))
+	                                 : tr("In a call in %1 (%2), %3.").arg(s.group, what, elapsed_words(now() - s.up_at));
+
+	if (!m_audio->quality().isEmpty())
+		line += QStringLiteral(" (%1)").arg(m_audio->quality());
+	if (!trouble.isEmpty())
+		line += QLatin1Char(' ') + trouble;
+	return line;
+}
+
+/* THE LINE FOR THE CALL SHOWN, at the time now; one ringing here over a
+ * call up says both, so the one up is not taken for gone (fuzzypickles'
+ * media walk). */
 void fzn_call_bar::say_shown()
 {
 	const QString what = carries(m_kinds);
+	const QString under = m_up_id.isEmpty() || m_up_id == m_id ? QString() : QStringLiteral(". ") + up_words(m_up_id);
 
 	/* A GROUP'S CALL as the group's, sec 1984: rung as one person's, each
 	 * member heard somebody the bar did not name. */
 	if (m_state == FZN_RPC_RINGING_IN && !m_group.isEmpty())
-		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(m_who, m_group, what));
+		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(m_who, m_group, what) + under);
 	else if (m_state == FZN_RPC_RINGING_IN)
-		m_said->setText(tr("%1 is calling you (%2)").arg(m_who, what));
+		m_said->setText(tr("%1 is calling you (%2)").arg(m_who, what) + under);
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty())
 		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(m_group, what));
 	else if (m_state == FZN_RPC_RINGING_OUT)
 		m_said->setText(tr("Calling %1 (%2)...").arg(m_who, what));
-	else {
-		/* UP: how long, and how this end is heard and what is wrong, where
-		 * the sound has said (sec 1491). */
-		const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
-		                        : m_video                     ? m_video->trouble()
-		                                                      : QString();
-		QString line = m_group.isEmpty()
-		                       ? tr("In a call with %1 (%2), %3.")
-		                                 .arg(m_who, what, elapsed_words(now() - m_seen.value(m_id).up_at))
-		                       : tr("In a call in %1 (%2), %3.")
-		                                 .arg(m_group, what, elapsed_words(now() - m_seen.value(m_id).up_at));
-		if (!m_audio->quality().isEmpty())
-			line += QStringLiteral(" (%1)").arg(m_audio->quality());
-		if (!trouble.isEmpty())
-			line += QLatin1Char(' ') + trouble;
-		m_said->setText(line);
-	}
+	else
+		m_said->setText(up_words(m_id));
 }
 
 void fzn_call_bar::tick()
 {
-	if (m_state == FZN_RPC_UP && !m_id.isEmpty()) {
+	if (!m_up_id.isEmpty() && !m_id.isEmpty()) {
 		say_shown();
 		show_pictures();
 	}
@@ -424,13 +447,38 @@ void fzn_call_bar::as_screen(bool on)
 	m_answer->setStyleSheet(on ? QStringLiteral("QPushButton { background: #188038; color: white; }") : QString());
 }
 
+bool fzn_call_bar::respond_to(const QString &call, const char *what)
+{
+	const QByteArray id = call.toLatin1();
+
+	if (call.isEmpty() || fzn_rpc_respond(&m_rpc->c, id.constData(), what) != FZN_RPC_OK) {
+		log(tr("The call could not be told to %1: %2")
+		            .arg(QString::fromLatin1(what), QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : "no answer")));
+		return false;
+	}
+	return true;
+}
+
+/* THE KEYBOARD KEPT: Answer or Decline pressed hides itself, and the focus
+ * went to the next widget in the window -- a host's "Back Up...", which
+ * the next Return asked for (fuzzypickles' media walk). Mute takes it, a
+ * Return there harmless; else Hang up. */
 bool fzn_call_bar::respond(const char *what, int state)
 {
-	const QByteArray id = m_id.toLatin1();
+	const bool held = m_answer->hasFocus() || m_decline->hasFocus();
+	const QString ending = state == FZN_RPC_RINGING_IN && !strcmp(what, "answer") ? m_up_id : QString();
 
-	if (m_id.isEmpty() || m_state != state || fzn_rpc_respond(&m_rpc->c, id.constData(), what) != FZN_RPC_OK)
+	if (m_id.isEmpty() || m_state != state || !respond_to(m_id, what))
 		return false;
+	/* ANSWERED OVER A CALL UP, the one up ended, as a phone's "end and
+	 * answer": both stood up, the bar saying only the new one. */
+	if (!ending.isEmpty() && ending != m_id && respond_to(ending, "hangup"))
+		log(tr("The call with %1 ended to answer %2.").arg(m_seen.value(ending).who, m_who));
 	refresh();
+	if (held && !m_mute->isHidden())
+		m_mute->setFocus(Qt::OtherFocusReason);
+	else if (held && !m_hang_up->isHidden())
+		m_hang_up->setFocus(Qt::OtherFocusReason);
 	return true;
 }
 
@@ -438,9 +486,16 @@ bool fzn_call_bar::answer() { return respond("answer", FZN_RPC_RINGING_IN); }
 
 bool fzn_call_bar::decline() { return respond("decline", FZN_RPC_RINGING_IN); }
 
+/* HANG UP ENDS THE CALL UP, where one is, under one ringing here too. */
 bool fzn_call_bar::hang_up()
 {
-	return respond("hangup", m_state == FZN_RPC_UP ? FZN_RPC_UP : FZN_RPC_RINGING_OUT);
+	if (!m_up_id.isEmpty()) {
+		if (!respond_to(m_up_id, "hangup"))
+			return false;
+		refresh();
+		return true;
+	}
+	return respond("hangup", FZN_RPC_RINGING_OUT);
 }
 
 /* THE BUTTONS SAY WHAT THEY WILL DO NEXT (sec 1491): Unmute, Stop camera. */

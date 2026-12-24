@@ -28594,7 +28594,7 @@ SABOTAGES = [
 	(
 		"bar-tick-silent",
 		"gui/call_bar.cpp",
-		"\tif (m_state == FZN_RPC_UP && !m_id.isEmpty()) {\n\t\tsay_shown();\n",
+		"\tif (!m_up_id.isEmpty() && !m_id.isEmpty()) {\n\t\tsay_shown();\n",
 		"\tif (0) {\n\t\tsay_shown();\n",
 		"a call's time moves only when the host refreshes, every two seconds -- sec 1262",
 	),
@@ -28604,6 +28604,34 @@ SABOTAGES = [
 		"\tm_picture->setPixmap(QPixmap::fromImage(canvas));\n\tm_picture->show();\n",
 		"\tm_picture->setPixmap(QPixmap::fromImage(canvas));\n\tm_picture->hide();\n",
 		"the other end's picture never shows in the bar -- sec 1262",
+	),
+	(
+		"bar-second-hides-up",
+		"gui/call_bar.cpp",
+		"\tm_mute->setVisible(up != nullptr);\n",
+		"\tm_mute->setVisible(m_state == FZN_RPC_UP);\n",
+		"a second call ringing over one up hides the one up's Mute, as though it had gone (fuzzypickles' media walk) -- sec 1997",
+	),
+	(
+		"bar-second-stops-sound",
+		"gui/call_bar.cpp",
+		"\tcarry(m_up_id, up != nullptr);\n",
+		"\tcarry(m_id, m_state == FZN_RPC_UP);\n",
+		"the call up falls silent while a second rings here -- sec 1997",
+	),
+	(
+		"bar-answer-leaves-up",
+		"gui/call_bar.cpp",
+		"\tif (!ending.isEmpty() && ending != m_id && respond_to(ending, \"hangup\"))\n",
+		"\tif (0)\n",
+		"Answer over a call up leaves both up, the bar saying only the new one (fuzzypickles' media walk) -- sec 1997",
+	),
+	(
+		"bar-answer-drops-focus",
+		"gui/call_bar.cpp",
+		"\tif (held && !m_mute->isHidden())\n\t\tm_mute->setFocus(Qt::OtherFocusReason);\n",
+		"\tif (0)\n\t\tm_mute->setFocus(Qt::OtherFocusReason);\n",
+		"Answer pressed lets the focus go to the next widget in the window, whose Return asks for a backup -- sec 1997",
 	),
 	(
 		"gov-roots-acting-unread",
