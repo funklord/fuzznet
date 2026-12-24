@@ -14429,8 +14429,10 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
  *   add contact NAME CARD|PATH [as SELF]
  *                                ask for contact by a card (`FZC1:...`),
  *                                naming this host SELF to the one asked
- *   list request                 `ok COUNT ROOT,NAME,RECEIVED,ADDRESS ...`,
- *                                oldest first
+ *   list request                 `ok COUNT ROOT,NAME,RECEIVED,ADDRESS,WHOSE ...`,
+ *                                oldest first; WHOSE `theirs`, or `word` where
+ *                                the card's host is not yet shown to be
+ *                                ROOT's (sec 2009)
  *   list asked [FROM]            `ok COUNT ROOT,EXPIRES_AT ...`: the users
  *                                this one asked and who have not answered,
  *                                expired ones too (sec 1986)
@@ -14481,6 +14483,24 @@ static size_t request_address(const fzn_contact_card_t *c, char *out, size_t cap
 		return 0;
 	k = snprintf(out, cap, "%s%.*s%s:%u", six ? "[" : "", (int)addr_len, addr, six ? "]" : "", port);
 	return k < 0 || (size_t)k >= cap ? 0 : (size_t)k;
+}
+
+/* WHETHER A REQUEST'S DEVICE IS TAKEN ON ITS CARD'S WORD, sec 2009: 1 where nothing shows its
+ * host to be the asker's -- not kept as theirs, no chain from their key, no set of theirs
+ * vouching -- so the person granting it is told; 1 too where this host cannot judge. */
+static int request_on_word(const fzn_contact_card_t *c)
+{
+	fzn_contact_device_t held;
+
+	if (!contact_id || !node_apply.capability) {
+		say(FZN_ENTRY_DEBUG, "contact/request", "no identity to judge a request's device by: said to be on its word");
+		return 1;
+	}
+	if (fzn_contact_device_get(node_apply.store, fzn_contact_device_key(&c->host), &held) == FZN_CONTACT_DEVICE_OK
+	    && memcmp(held.owner, c->host.owner, FZN_PUBKEY_LEN) == 0)
+		return 0;
+	return fzn_contact_card_on_word(c, estate_of(c->host.owner), contact_id->sign, node_apply.capability,
+	                                wall_clock());
 }
 
 /* THE ASKED STILL WAITING, sec 1986: each request this user sent by a card
@@ -14662,10 +14682,11 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 			size_t where_len = request_address(c, where, sizeof(where));
 
 			hex_of(c->host.owner, FZN_PUBKEY_LEN, hex);
-			k = (size_t)snprintf(reply + at_out, cap - at_out, " %s,%.*s,%llu,%.*s", hex,
+			k = (size_t)snprintf(reply + at_out, cap - at_out, " %s,%.*s,%llu,%.*s,%s", hex,
 			                     c->name_len ? (int)c->name_len : 1, c->name_len ? c->name : "-",
 			                     (unsigned long long)requests_held[i].received_at,
-			                     where_len ? (int)where_len : 1, where_len ? where : "-");
+			                     where_len ? (int)where_len : 1, where_len ? where : "-",
+			                     request_on_word(c) ? "word" : "theirs");
 			if (at_out + k >= cap)
 				break;
 			at_out += k;
@@ -32058,7 +32079,7 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 			                                            requests_held[i].received_at,
 			                                            (const uint8_t *)c->name, (uint32_t)c->name_len,
 			                                            (const uint8_t *)where, (uint32_t)where_len,
-			                                            &row_len)
+			                                            (uint8_t)request_on_word(c), &row_len)
 			               != SITU_OK
 			    || fzn_contacts_local_message_build_request_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS,
 			                                                    row, row_len, &k)

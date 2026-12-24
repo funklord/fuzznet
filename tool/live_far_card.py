@@ -18,6 +18,10 @@ from the first does, a chain from F2 alone. S and T are strangers, each the firs
     c  F4 asks T by T's card: T takes the request, and once T lets funk in, holds F4 as
        funk's by the same set
 
+`list request` says, beside each, whether its device is shown to be the asker's (sec 2009):
+S's request at F4, its card from S's own first key, `theirs`; F4's at T, on its card's word
+until T is told funk's set, `word` -- in text and in binary, the row's ON_WORD.
+
 A card whose chain starts at a key the set never had in charge is taken on its word and its
 device never kept: `contact_card_test` and `trusted_test` (sec 1927).
 
@@ -34,6 +38,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, free_slot  # noqa: E402
+from live_rpc import binary  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
@@ -101,6 +106,20 @@ def main(argv):
 			raw = base64.b32decode(body + "=" * (-len(body) % 8)).hex()
 			return [k for k in (f1, f2) for _ in range(raw.count(k))]
 
+		def whose(who, root):
+			"""The fifth field of `list request`'s row from ROOT at WHO: `theirs`, `word`,
+			or None where the row has none."""
+			rows = [w.split(",") for w in ask(socks[who], "list request").split()[2:]]
+			row = [r for r in rows if r[0] == root]
+			return row[0][4] if row and len(row[0]) > 4 else None
+
+		def whose_binary(who, root):
+			"""The same in binary (CONTACTS requests, sec 1169): the row's last byte, ON_WORD,
+			as `theirs` or `word`; None where no row is ROOT's."""
+			rows = [m for m in binary(socks[who], bytes([0x0B, 0x85])) if m[:2] == bytes([0x0B, 0x86])]
+			row = [m for m in rows if m[2:34].hex() == root]
+			return None if not row else "word" if row[0][-1] == 1 else "theirs" if row[0][-1] == 0 else repr(row[0])
+
 		def card_of(who, name, path):
 			with open(path, "w") as f:
 				f.write(does(who, "get card " + name).split(" ", 1)[1])
@@ -166,6 +185,10 @@ def main(argv):
 			if not got.startswith("ok"):
 				raise failed("b: the stranger refused F4's card: %r" % got)
 			until("b: S's request never reached F4", lambda: key("s") in ask(socks["f4"], "list request"), 60.0)
+			# S's CARD IS S's OWN KEY'S: shown to be theirs (sec 2009).
+			if whose("f4", key("s")) != "theirs" or whose_binary("f4", key("s")) != "theirs":
+				raise failed("b: S's request, from its own first key, is not said to be theirs: %r, in binary %r"
+				             % (ask(socks["f4"], "list request"), whose_binary("f4", key("s"))))
 			does("f4", "grant request %s stranger" % key("s"))
 			until("b: S never had F4 as funk's", lambda: f4 in ask(socks["s"], "list device funk"), 140.0)
 			print("livecheck: b: a stranger takes the card of a device paired by a second in charge")
@@ -174,6 +197,12 @@ def main(argv):
 			path = card_of("t", "tess", os.path.join(scratch, "t.card"))
 			does("f4", "add contact tess " + path)
 			until("c: F4's request never reached T", lambda: f1 in ask(socks["t"], "list request"), 60.0)
+			# F4 IS ON ITS CARD'S WORD TO T until funk's set says otherwise, and T is told
+			# so before granting (sec 2009).
+			if whose("t", f1) != "word" or whose_binary("t", f1) != "word":
+				raise failed("c: F4's request, its device taken on its card's word, is not said so: %r, in binary %r"
+				             % (ask(socks["t"], "list request"), whose_binary("t", f1)))
+			print("livecheck: c: T is told F4 is not yet shown to be funk's, in text and binary")
 			does("t", "grant request %s funk" % f1)
 			until("c: T never had F4 as funk's", lambda: f4 in ask(socks["t"], "list device funk"), 140.0)
 			print("livecheck: c: and takes such a device's request")

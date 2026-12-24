@@ -181,6 +181,7 @@ typedef struct {
 	uint8_t where_len;
 	const uint8_t *where;	/* into your backing */
 	uint32_t where_span;
+	uint8_t on_word;
 } fzn_contacts_local_request_row_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -244,6 +245,7 @@ static inline situ_err_t fzn_contacts_local_request_row_edit_decode(const situ_m
 		backing[at + i] = fzn_contacts_local_request_row_where_ptr(view)[i];
 	}
 	at += out->where_span;
+	out->on_word = (uint8_t)fzn_contacts_local_request_row_on_word_get(view);
 	(void)at;
 	return SITU_OK;
 }

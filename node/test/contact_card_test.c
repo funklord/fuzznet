@@ -195,6 +195,28 @@ static void test_a_card_on_its_own_word(void)
 	      "a host with no chain, not its owner, held on its own word");
 }
 
+/* WHOSE ITS DEVICE IS, sec 2009: a card from its owner's own chain is the owner's, one on
+ * its word alone is said to be so -- what `list request` and the requests window say. That
+ * a set the stranger was told of vouches for it is contact_devices_test's estate's. */
+static void test_whose_a_card_says_its_device_is(void)
+{
+	static fzn_contact_card_t c;
+
+	card_of(&c);
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_on_word(&c, NULL, &SIGN, &member, 2000u) == 0,
+	      "a card chained from its owner's own key was said to be on its word");
+	signing_as = other[0];
+	CHECK(fzn_chain_mint(other, host, &member, 100u, FZN_NO_EXPIRY, 0, &SIGN, c.host.hops[0]) == FZN_CHAIN_OK,
+	      "fixture: a chain from another key");
+	signing_as = host[0];
+	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_verify_worded(&c, &SIGN, &member, 2000u) == FZN_CONTACT_CARD_OK
+	              && fzn_contact_card_on_word(&c, NULL, &SIGN, &member, 2000u) == 1,
+	      "a card held only on its word, no set vouching, was said to be its owner's");
+	CHECK(fzn_contact_card_on_word(NULL, NULL, &SIGN, &member, 2000u) == 1, "no card was said to be anybody's");
+}
+
 static void test_what_a_card_may_say(void)
 {
 	static fzn_contact_card_t c;
@@ -325,6 +347,7 @@ int main(void)
 	test_the_suite_can_tell_pass_from_fail();
 	test_a_card_round_trips_and_holds();
 	test_a_card_on_its_own_word();
+	test_whose_a_card_says_its_device_is();
 	test_what_a_card_may_say();
 	test_a_card_as_text();
 	test_a_character_too_many_at_every_remainder();

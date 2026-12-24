@@ -35,6 +35,9 @@ extern "C" {
 #include <string.h>
 
 static int unnamed_request;
+/* The request's device on its card's word (sec 2009), or a node from before that says
+ * nothing of it. */
+static int on_word_request, whose_unsaid;
 static int checks, failures;
 
 #define CHECK(cond, what)                                                                       \
@@ -174,8 +177,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
 	if (!strcmp(line, "list request 0"))
 		return nobody_asks ? (size_t)snprintf(reply, cap, "ok 0\n")
-		                   : (size_t)snprintf(reply, cap, "ok 1 %s,%s,1700000000,10.0.0.9:48080\n", EVE,
-		                                      unnamed_request ? "" : "eve");
+		                   : (size_t)snprintf(reply, cap, "ok 1 %s,%s,1700000000,10.0.0.9:48080%s\n", EVE,
+		                                      unnamed_request ? "" : "eve",
+		                                      whose_unsaid ? "" : on_word_request ? ",word" : ",theirs");
 	/* A READ THIS FAKE DOES NOT ANSWER is refused, and not taken for the
 	 * last act the checks look for (sec 1504's reads on choosing). */
 	if (!strncmp(line, "get ", 4) || !strncmp(line, "list ", 5))
@@ -266,6 +270,36 @@ int main(int argc, char **argv)
 		unnamed_request = 0;
 		v.select_contact(1);
 		CHECK(v.refresh(), "fixture: the request named again");
+		v.select_request(0);
+	}
+	/* ITS DEVICE ON ITS CARD'S WORD, sec 2009: said beside the request and on choosing it,
+	 * and nothing said of one shown to be theirs, or by a node that does not say. */
+	{
+		CHECK(!v.requests().join(" ").contains("not yet shown") && !v.request_detail(0).contains("not yet shown"),
+		      "a request whose device is shown to be theirs was said not to be");
+		on_word_request = 1;
+		v.select_contact(1);
+		CHECK(v.refresh() && v.requests() == QStringList({ "eve e7e0000000000000 (not yet shown to be theirs)" }),
+		      "a request on its card's word was not said so beside it");
+		v.select_request(0);
+		CHECK(v.request_detail(0).contains("from 10.0.0.9:48080.")
+		              && v.request_detail(0).contains("not yet shown to be theirs")
+		              && v.status() == v.request_detail(0),
+		      "a request on its card's word chosen did not say so, or lost where it came from");
+		QTableWidget *table = nullptr;
+		for (QTableWidget *t : v.findChildren<QTableWidget *>())
+			if (t->accessibleName() == "Waiting to become contacts")
+				table = t;
+		CHECK(table && table->item(0, 2) && table->item(0, 2)->text() == "10.0.0.9:48080 -- not yet shown to be theirs",
+		      "the requests window did not say beside the request that its device is not yet shown to be theirs");
+		on_word_request = 0;
+		whose_unsaid = 1;
+		v.select_contact(1);
+		CHECK(v.refresh() && v.requests() == QStringList({ "eve e7e0000000000000" }),
+		      "a node from before, saying nothing of it, was read as a device on its word");
+		whose_unsaid = 0;
+		v.select_contact(1);
+		CHECK(v.refresh(), "fixture: the request as before");
 		v.select_request(0);
 	}
 	/* A HOST'S RULE FOR NAMES (sec 1550): refused in the host's words,

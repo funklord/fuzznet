@@ -210,6 +210,13 @@ fzn_contact_card_err_t fzn_contact_card_verify_worded(const fzn_contact_card_t *
 	return verify(card, sign, member, now, 1);
 }
 
+int fzn_contact_card_on_word(const fzn_contact_card_t *card, const fzn_contact_estate_t *e,
+                             const fzn_sign_ops_t *sign, const fzn_cap_id_t *member, uint64_t now)
+{
+	/* THE SET'S WORD, or with none the chain from the owner's key alone. */
+	return !card || fzn_contact_estate_device_verify(e, &card->host, sign, member, now) != FZN_CONTACT_DEVICE_OK;
+}
+
 /* ---- text: RFC 4648 base32, uppercase, unpadded, as provision/ writes ---- */
 
 static const char B32[32] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

@@ -556,8 +556,8 @@ situ_err_t fzn_contacts_local_keyed_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct request_row ---- */
 
-#define FZN_CONTACTS_LOCAL_REQUEST_ROW_SIZE_MIN   42u
-#define FZN_CONTACTS_LOCAL_REQUEST_ROW_SIZE_MAX   138u
+#define FZN_CONTACTS_LOCAL_REQUEST_ROW_SIZE_MIN   43u
+#define FZN_CONTACTS_LOCAL_REQUEST_ROW_SIZE_MAX   139u
 
 /* INVALIDATION: a request_row view, and every view derived from
  * it, is invalidated by writing `name_len`, `where_len` -- those decide where the
@@ -707,6 +707,50 @@ static inline uint8_t *fzn_contacts_local_request_row_where_ptr(situ_view_t view
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+#define FZN_CONTACTS_LOCAL_REQUEST_ROW_ON_WORD_VALUE_MAX 1u
+
+/** request_row.on_word : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_request_row_on_word_offset(situ_view_t view)
+{
+	uint32_t offset = 41u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[40u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_request_row_where_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_contacts_local_request_row_on_word_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_contacts_local_request_row_on_word_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_contacts_local_request_row_on_word_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_contacts_local_request_row_on_word_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_contacts_local_request_row_on_word_offset(view));
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_contacts_local_request_row_on_word_set(situ_view_t view, uint8_t value)
+{
+	if (situ_in_bounds(view, fzn_contacts_local_request_row_on_word_offset(view), 1u)) {
+		((situ_base(view) + fzn_contacts_local_request_row_on_word_offset(view)))[0u] = (uint8_t)value;
+	}
+}
+
 /** How many bytes one `request_row` occupies at this view's base.
  *
  * A run of these is walked rather than indexed, and the walk needs
@@ -715,13 +759,13 @@ static inline uint8_t *fzn_contacts_local_request_row_where_ptr(situ_view_t view
  */
 static inline uint32_t fzn_contacts_local_request_row_extent(situ_view_t view)
 {
-	uint8_t padded[42];
+	uint8_t padded[43];
 
-	if (!situ_in_bounds(view, 0u, 42u)) {
-		view = situ_view_padded(view, padded, 42u);
+	if (!situ_in_bounds(view, 0u, 43u)) {
+		view = situ_view_padded(view, padded, 43u);
 	}
 
-	uint32_t extent = 42u;
+	uint32_t extent = 43u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[40u]))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_request_row_where_len_get(view)))));
 	return extent;
@@ -738,7 +782,7 @@ static inline uint32_t fzn_contacts_local_request_row_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_contacts_local_request_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 42u;
+	uint32_t at = 43u;
 	uint32_t pos = 41u;
 	situ_view_t view;
 
@@ -816,6 +860,7 @@ situ_err_t fzn_contacts_local_request_row_check(situ_view_t view, uint32_t *whic
 #define FZN_CONTACTS_LOCAL_REQUEST_ROW_NAME_CHECK 1u
 #define FZN_CONTACTS_LOCAL_REQUEST_ROW_WHERE_LEN_CHECK 2u
 #define FZN_CONTACTS_LOCAL_REQUEST_ROW_WHERE_CHECK 3u
+#define FZN_CONTACTS_LOCAL_REQUEST_ROW_ON_WORD_CHECK 4u
 
 /* ---- struct people_ask ---- */
 
@@ -3295,7 +3340,7 @@ static inline situ_err_t fzn_contacts_local_message_body_request_row_view(situ_v
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_contacts_local_request_row_extent(whole);
-	if (size < 42u) {
+	if (size < 43u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -3304,6 +3349,8 @@ static inline situ_err_t fzn_contacts_local_message_body_request_row_view(situ_v
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_ROW_NAME_LEN_VALUE_MAX 32u
 
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_ROW_WHERE_LEN_VALUE_MAX 64u
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_ROW_ON_WORD_VALUE_MAX 1u
 
 /* message.body.grant, present when the discriminant selects `op.grant`.
  *

@@ -663,9 +663,16 @@ QString fzn_contacts_view::request_detail(int row) const
 		when = tr("Asked %1 ago").arg(fzn_count_words(waited / 3600, "hour", "hours"));
 	else
 		when = tr("Asked %1 ago").arg(fzn_count_words(waited / 86400, "day", "days"));
-	const QString from = m_requests->item(row, 2) ? m_requests->item(row, 2)->text() : QString();
-	return tr("%1%2. Their key: %3").arg(when, from.isEmpty() ? QString() : tr(" from %1").arg(from),
-	                                      groups.join(QLatin1Char(' ')));
+	const QTableWidgetItem *cell = m_requests->item(row, 2);
+	const QString from = cell ? cell->data(Qt::UserRole).toString() : QString();
+	const QString said = tr("%1%2. Their key: %3").arg(when, from.isEmpty() ? QString() : tr(" from %1").arg(from),
+	                                                    groups.join(QLatin1Char(' ')));
+	/* ON ITS CARD'S WORD, sec 2009: what approving it would and would not do. */
+	if (cell && cell->data(Qt::UserRole + 1).toInt())
+		return said + QLatin1Char(' ')
+		       + tr("The device that asked is not yet shown to be theirs: approving lets the person in, "
+		            "and the device is used only once their other devices vouch for it.");
+	return said;
 }
 
 QStringList fzn_contacts_view::card_addresses() const
@@ -880,8 +887,21 @@ bool fzn_contacts_view::refresh()
 		/* WHEN IT CAME, for what a request's choice says (sec 1546). */
 		m_requests->item((int)i, 0)->setData(Qt::UserRole, (qulonglong)r->received_at);
 		m_requests->setItem((int)i, 1, new QTableWidgetItem(short_key(r->requester_host_pubkey)));
-		m_requests->setItem((int)i, 2,
-		                    new QTableWidgetItem(QString::fromUtf8(r->address, (int)r->address_len)));
+		/* A DEVICE NOT YET SHOWN TO BE THEIRS, sec 2009: its card's word alone says
+		 * whose it is, until the asker's other devices vouch for it -- said beside
+		 * the request, the address kept apart for what is said on choosing it. */
+		{
+			const QString from = QString::fromUtf8(r->address, (int)r->address_len);
+			auto *cell = new QTableWidgetItem(!r->on_word      ? from
+			                                  : from.isEmpty() ? tr("Not yet shown to be theirs")
+			                                                   : tr("%1 -- not yet shown to be theirs").arg(from));
+			cell->setData(Qt::UserRole, from);
+			cell->setData(Qt::UserRole + 1, r->on_word ? 1 : 0);
+			if (r->on_word)
+				cell->setToolTip(tr("Their card says this device is theirs, and none of their other "
+				                    "devices has shown it yet."));
+			m_requests->setItem((int)i, 2, cell);
+		}
 		m_keys->request.append(QByteArray((const char *)r->requester_host_pubkey, 32));
 	}
 	free(list.entries);
@@ -1098,8 +1118,13 @@ QStringList fzn_contacts_view::contacts() const
 QStringList fzn_contacts_view::requests() const
 {
 	QStringList out;
-	for (int i = 0; i < m_requests->rowCount(); i++)
-		out << m_requests->item(i, 0)->text() + QLatin1Char(' ') + m_requests->item(i, 1)->text();
+	for (int i = 0; i < m_requests->rowCount(); i++) {
+		QString row = m_requests->item(i, 0)->text() + QLatin1Char(' ') + m_requests->item(i, 1)->text();
+		/* AND WHERE IT IS ON ITS CARD'S WORD, sec 2009, as the row says it. */
+		if (m_requests->item(i, 2) && m_requests->item(i, 2)->data(Qt::UserRole + 1).toInt())
+			row += QLatin1String(" (") + tr("not yet shown to be theirs") + QLatin1Char(')');
+		out << row;
+	}
 	return out;
 }
 

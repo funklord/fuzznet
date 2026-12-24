@@ -6992,6 +6992,8 @@ static int do_peer_request_list(void) {
 		printf(" proposed-name=%-16s address=%-22s received: ",
 		       cli_safe(e->proposed_display_name, &pn), cli_safe(e->address, &pa));
 		print_timestamp(e->received_at);
+		/* NOT YET SHOWN TO BE THE ASKER'S DEVICE, sec 2009: said, as the GUI says it. */
+		if (e->on_word) printf(" (device not yet shown to be theirs)");
 		printf("\n");
 	}
 	return 0;

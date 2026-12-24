@@ -103,6 +103,14 @@ fzn_contact_card_err_t fzn_contact_card_verify_worded(const fzn_contact_card_t *
                                                       const fzn_sign_ops_t *sign,
                                                       const fzn_cap_id_t *member, uint64_t now);
 
+/* WHETHER A CARD'S HOST IS TAKEN ON ITS WORD ALONE, sec 2009: 1 where nothing yet shows
+ * the device to be its owner's -- no chain from the owner's key, and `e`, the set this host
+ * was told of that owner's (NULL for none), vouching for it neither -- as a request on such
+ * a card is said to be; 0 where either does. Of a card already held at least on its word:
+ * it says whose the device is, not whether the card is whole. */
+int fzn_contact_card_on_word(const fzn_contact_card_t *card, const fzn_contact_estate_t *e,
+                             const fzn_sign_ops_t *sign, const fzn_cap_id_t *member, uint64_t now);
+
 /* The card as text, NUL ended, in `out` of FZN_CONTACT_CARD_TEXT_MAX. */
 fzn_contact_card_err_t fzn_contact_card_text(const uint8_t *bytes, size_t len, char *out,
                                              size_t cap);

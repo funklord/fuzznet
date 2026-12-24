@@ -130,13 +130,14 @@ struct person_row size=35..517
   ~         1         u8         phone_len  max=127
   ~         0..127    u8         phone  sized-by=phone_len
 
-struct request_row size=42..138
+struct request_row size=43..139
   @0x0000   32        u8         key  big
   @0x0020   8         u64        received_ms  big
   @0x0028   1         u8         name_len  max=32
   @0x0029   0..32     u8         name  sized-by=name_len
   ~         1         u8         where_len  max=64
   ~         0..64     u8         where  sized-by=where_len
+  ~         1         u8         on_word  max=1
 
 struct request_send size=6..4164
   @0x0000   1         u8         name_len  min=1 max=32

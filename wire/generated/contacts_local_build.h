@@ -267,6 +267,7 @@ static inline situ_err_t fzn_contacts_local_request_row_build(
 		uint32_t name__len,
 		const uint8_t *where_,
 		uint32_t where__len,
+		uint8_t on_word,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -335,6 +336,12 @@ static inline situ_err_t fzn_contacts_local_request_row_build(
 		situ_put(situ_out + situ_at, where_, where__len);
 	}
 	situ_at += where__len;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)on_word;
+	situ_at += 1u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how

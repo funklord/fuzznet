@@ -97870,8 +97870,8 @@ a QR code, and the set of thirty in charge is several pages.
 
 *For the holder:* a request on its card's word is shown as from the key its card names, which is
 no proof that the key's person sent it; the device is not believed until the set says so, but
-the person granting it sees one list. Whether the requests window should say "not yet shown to
-be theirs" is open (the listing's words are the GUI's, `list request` unchanged).
+the person granting it sees one list. The listing and the requests window now say "not yet shown
+to be theirs" of such a request (sec 2009).
 
 **The refusal point `card.first-chain`** (fault.h) makes a host hand out its card as one past 8
 hops does, with no chain from the first key, so the live test has three hosts and not nine.
@@ -98628,3 +98628,38 @@ every frame of an estate of hundreds would push out what calls have learnt.
 asked for by a call misses it, then started 4 s after that round's end; A's call is answered
 within 3 s (at master it was refused past that, the next round 15 s after the last). Sabotage:
 one entry.
+
+## 2009. A request whose device is taken on its card's word says so, 2026-12-24 {#request-on-word}
+
+Status:  settled 2026-12-24
+Decides: request-on-word
+
+Dirigent task 69, sec 1995's open point: a request on its card's word was listed as any is, so the
+person granting it saw the key its card names and nothing to say that no set of that person's had
+shown the device to be theirs. It is said now, in the listing and in the requests window.
+
+- **Which request is on its word** (`fzn_contact_card_on_word`): its card's host is not kept as
+  the asker's, has no chain from the asker's key, and no set of theirs this host was told of
+  vouches for it (`fzn_contact_estate_device_verify`, sec 1927). A host that cannot judge -- no
+  identity -- says the request is on its word.
+- **`list request`** answers `ROOT,NAME,RECEIVED,ADDRESS,WHOSE`, WHOSE `theirs` or `word`; the
+  binary `request_row` (CONTACTS op 134) gains `on_word`, 0 or 1, at its end. The clients read
+  both into `fzn_rpc_pending_request_entry_t.on_word`; a node from before says nothing, read as 0.
+  An unknown WHOSE is refused as unreadable. A wire change, compatible by situ's word; an old
+  client reading a new node's binary row may refuse it as overlong.
+- **The requests window** says "ADDRESS -- not yet shown to be theirs" in the request's From
+  column, with a tooltip, and on choosing it adds that approving lets the person in while the
+  device is used only once their other devices vouch for it. `fuzznet peer-request-list` prints
+  "(device not yet shown to be theirs)".
+
+*Rejected:* saying it in the key column -- the key is the person's, which the request does not
+misstate; the device is what is unproved, and the From column is the device's address.
+
+**Tests:** `node contact_card_test` (`test_whose_a_card_says_its_device_is`: a card from its
+owner's chain is theirs, one on its word alone is not, no card is nobody's); `rpc_test`
+(`test_requests_in_binary`: ON_WORD read in binary, WHOSE in text, a four-field row from before
+read as shown, the address not taking WHOSE in, an unknown word refused); `contacts_view_test`
+(beside the request, on choosing it, and nothing for a device shown or a node that does not say);
+`tool/live_far_card.py` b and c: S's request at F4, from S's own key, is `theirs`, and F4's at T
+is `word`, in text and binary. At c0da3a7c b fails, the row having no fifth field. Sabotage: eight
+entries, `request-on-word-*`, `rpc-request-*` and `contacts-view-on-word-*`.

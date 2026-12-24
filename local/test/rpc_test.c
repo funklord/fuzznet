@@ -2887,20 +2887,56 @@ static void test_requests_in_binary(void)
 
 	memset(key, 0xab, sizeof(key));
 	if (fzn_contacts_local_request_row_build(row, sizeof(row), key, 1700000000000ull, (const uint8_t *)"bob", 3,
-	                                         (const uint8_t *)"10.0.0.2:40001", 14, &row_len)
+	                                         (const uint8_t *)"10.0.0.2:40001", 14, 0, &row_len)
 	            == SITU_OK
 	    && fzn_contacts_local_message_build_request_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
 	               == SITU_OK)
 		framed(&listed, 0, m, n);
+	/* AND ONE ON ITS CARD'S WORD, sec 2009. */
+	key[0] = 0xcd;
+	if (fzn_contacts_local_request_row_build(row, sizeof(row), key, 1700000001000ull, (const uint8_t *)"eve", 3,
+	                                         (const uint8_t *)"10.0.0.3:40001", 14, 1, &row_len)
+	            == SITU_OK
+	    && fzn_contacts_local_message_build_request_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&listed, 0, m, n);
+	key[0] = 0xab;
 	status_onto(&listed, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &listed);
-	CHECK(fzn_rpc_peer_request_list(&c, &out) == FZN_RPC_OK && out.count == 1
+	CHECK(fzn_rpc_peer_request_list(&c, &out) == FZN_RPC_OK && out.count == 2
 	              && out.entries[0].requester_host_pubkey[0] == 0xab
 	              && strcmp(out.entries[0].proposed_display_name, "bob") == 0
 	              && strcmp(out.entries[0].address, "10.0.0.2:40001") == 0
 	              && out.entries[0].received_at == 1700000000000ull && listed.asked_len[0] == 2
 	              && listed.asked[0][1] == 0x85,
 	      "the requests were not read in binary, with name, time and where");
+	CHECK(out.count == 2 && out.entries[0].on_word == 0 && out.entries[1].on_word == 1
+	              && out.entries[1].requester_host_pubkey[0] == 0xcd,
+	      "whether a request's device is on its card's word was not read in binary (sec 2009)");
+
+	/* AND IN TEXT, sec 2009: WHOSE after the address, `theirs` or `word`; a node from
+	 * before says nothing, read as shown; a word that is neither refused. */
+	{
+		static const char WHOSE[] = "ok 3 abababababababababababababababababababababababababababababababab,bob,"
+		                            "1700000000,10.0.0.2:40001,theirs "
+		                            "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd,-,1700000001,-,word "
+		                            "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef,old,1700000002,"
+		                            "10.0.0.4:40001";
+		static const char ODD[] = "ok 1 abababababababababababababababababababababababababababababababab,bob,"
+		                          "1700000000,10.0.0.2:40001,maybe";
+		struct script s = { { WHOSE }, 0, 1, 0, { { 0 } } };
+		struct script odd = { { ODD }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &s);
+		CHECK(fzn_rpc_peer_request_list(&c, &out) == FZN_RPC_OK && out.count == 3
+		              && strcmp(out.entries[0].address, "10.0.0.2:40001") == 0 && out.entries[0].on_word == 0
+		              && out.entries[1].address_len == 0 && out.entries[1].on_word == 1
+		              && strcmp(out.entries[2].address, "10.0.0.4:40001") == 0 && out.entries[2].on_word == 0,
+		      "a request's WHOSE was not read in text, or the address took it in");
+		on(&c, &odd);
+		CHECK(fzn_rpc_peer_request_list(&c, &out) != FZN_RPC_OK,
+		      "a request's WHOSE that is neither word was read as one");
+	}
 
 	/* LET IN: the name checked free first, by the contact listing -- itself
 	 * in binary now, answered empty -- and then granted. */

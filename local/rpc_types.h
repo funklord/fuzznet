@@ -842,6 +842,10 @@ typedef struct fzn_rpc_pending_request_entry {
 	char address[FZN_RPC_PEER_ADDRESS_MAX + 1];
 	size_t address_len;
 	uint64_t received_at;
+	/* 1 where the request's device is taken on its card's word: not yet shown to be
+	 * the asker's, no set of theirs vouching (fuzznet sec 2009); 0 from a node
+	 * from before, which did not say. */
+	uint8_t on_word;
 } fzn_rpc_pending_request_entry_t;
 
 typedef struct fzn_rpc_peer_request_list_resp {

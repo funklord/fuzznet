@@ -908,7 +908,7 @@ static int node_peer_request_send(fzn_rpc_t *c, const uint8_t *card, size_t card
 	return node_key(rest, rest_len, out->target_host_pubkey) ? FZN_RPC_OK : unreadable(c);
 }
 
-/* `list request FROM`: `ok COUNT ROOT,NAME,RECEIVED[,ADDRESS] ...` from the
+/* `list request FROM`: `ok COUNT ROOT,NAME,RECEIVED[,ADDRESS[,WHOSE]] ...` from the
  * FROMth, oldest first. The requester's key is its USER's, as fuzznet keys
  * contacts, and goes where this side keeps the requester's key, so approve
  * and reject hand it back as fuzznetd gave it. A request with no name is
@@ -961,11 +961,21 @@ static int node_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t
 			}
 			r->received_at = when;
 			if (c3) {
-				const size_t addr_len = (size_t)(e + e_len - (c3 + 1));
+				/* AND SINCE fuzznet sec 2009 ,WHOSE: `word` where the card's host is
+				 * not yet shown to be the asker's, `theirs` where it is. */
+				const char *c4 = memchr(c3 + 1, ',', e_len - (size_t)(c3 + 1 - e));
+				const size_t addr_len = (size_t)((c4 ? c4 : e + e_len) - (c3 + 1));
 				if (addr_len > FZN_RPC_PEER_ADDRESS_MAX) return unreadable(c);
 				if (!(addr_len == 1 && c3[1] == '-')) {
 					memcpy(r->address, c3 + 1, addr_len);
 					r->address_len = addr_len;
+				}
+				if (c4) {
+					const size_t whose_len = (size_t)(e + e_len - (c4 + 1));
+					if (whose_len == 4 && memcmp(c4 + 1, "word", 4) == 0)
+						r->on_word = 1;
+					else if (!(whose_len == 6 && memcmp(c4 + 1, "theirs", 6) == 0))
+						return unreadable(c);
 				}
 			}
 			out->count++;
@@ -7339,6 +7349,7 @@ static void requests_each(void *ctx, const uint8_t *msg, size_t len) {
 	r->address_len = fzn_contacts_local_request_row_where_len(b);
 	if (r->address_len > FZN_RPC_PEER_ADDRESS_MAX) r->address_len = FZN_RPC_PEER_ADDRESS_MAX;
 	memcpy(r->address, fzn_contacts_local_request_row_where_ptr(b), r->address_len);
+	r->on_word = fzn_contacts_local_request_row_on_word_get(b) ? 1 : 0;
 	a->out->count++;
 }
 

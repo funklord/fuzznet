@@ -84,7 +84,10 @@ struct keyed {
 
 // KEY the asker's root; NAME the name their card gives, empty for none;
 // RECEIVED when it arrived, ms; WHERE the host and port their card says,
-// as HOST:PORT or [V6]:PORT, empty for none (sec 825).
+// as HOST:PORT or [V6]:PORT, empty for none (sec 825); ON_WORD 1 where the
+// card's host is not yet shown to be the asker's -- its chain from another
+// key, no set of the asker's vouching -- and taken on the card's word (sec
+// 2009).
 struct request_row {
 	u8   key[32];
 	u64  received_ms;
@@ -92,6 +95,7 @@ struct request_row {
 	u8   name[name_len];
 	u8   where_len [max = 64];
 	u8   where[where_len];
+	u8   on_word [max = 1];
 }
 
 // The address book in binary, 2026-12-23, through `list people FROM` and
