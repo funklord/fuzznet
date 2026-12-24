@@ -32463,6 +32463,55 @@ SABOTAGES = [
 		"",
 		"a machine marked lost loses the name it had with what it set after the line; caught by estate_tree_test -- sec 1969",
 	),
+	(
+		"cli-host-name-refused",
+		"cli/node_cli.c",
+		"\tif (s.found == 1) {\n\t\tmemcpy(key, s.key, 32);\n",
+		"\tif (0) {\n\t\tmemcpy(key, s.key, 32);\n",
+		"live_node_cli n1 only: host-lost by the name host-list prints is refused -- sec 1983",
+	),
+	(
+		"cli-from-name-refused",
+		"cli/node_cli.c",
+		"\t\tif (found != 1) {\n\t\t\tif (found)\n",
+		"\t\tif (1) {\n\t\t\tif (found)\n",
+		"live_node_cli n2 only: notes --from by a contact's name is refused -- sec 1983",
+	),
+	(
+		"cli-from-shared-name-taken",
+		"cli/node_cli.c",
+		"\t\tif (found != 1) {\n\t\t\tif (found)\n",
+		"\t\tif (found == 0) {\n\t\t\tif (found)\n",
+		"live_node_cli n2 only: of two contacts sharing a name, the first is read from unasked -- sec 1983",
+	),
+	(
+		"cli-reaction-shown-raw",
+		"cli/node_cli.c",
+		"\tif (fzn_message_reaction_parse(text, len, id, &at, &mark)) {\n",
+		"\tif (0) {\n",
+		"live_node_cli n4 only: inbox shows a reaction as fzn:react/HEX -- sec 1983",
+	),
+	(
+		"cli-file-save-wants-name",
+		"cli/node_cli.c",
+		"\t\tif (strchr(ref_text, ' ') || n < 0 ",
+		"\t\tif (1 || n < 0 ",
+		"live_node_cli n4 only: file-save refuses the reference inbox shows -- sec 1983",
+	),
+	(
+		"rpc-group-show-unnamed",
+		"local/rpc.c",
+		"\t\tif (rc == FZN_RPC_OK && name_len <= FZN_RPC_PEER_NAME_MAX) {\n",
+		"\t\tif (0) {\n",
+		"live_node_cli n5 only: group-show says `group:` and nothing -- sec 1983",
+	),
+	(
+		"cli-search-conversation-unsaid",
+		"cli/node_cli.c",
+		"\t\tif (strcmp(h->store, \"lines\") == 0 && search_conversation(h, whose, sizeof whose))\n",
+		"\t\tif (0 && search_conversation(h, whose, sizeof whose))\n",
+		"live_node_cli n5 only: a line found does not say whose conversation it is in -- sec 1983",
+	),
 ]
 
 

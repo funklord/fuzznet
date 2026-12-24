@@ -97024,3 +97024,55 @@ read back as net.address HOST PORT, host.name in config-set's lines, unsend off 
 turned on. Each check fails at d5903121's command line (built from it beside this tree's
 library). Phases a and e expect 2 for no command and an unknown one. Sabotage: one entry per
 behaviour fix, 22, each applied by hand and caught by its phase.
+
+## 1983. What the command line prints, it takes back, in one form, 2026-12-24 {#cli-names-units}
+
+Status:  settled 2026-12-24
+Decides: cli-names-units
+
+fuzzypickles (walked at 2d42842d, "fzp: a mistake is answered with 536 lines", its *Names and
+units*): `fzp` listed a machine, a sharer and a file one way and asked for them another, and
+said time three ways. What a listing prints is now what the commands after it take:
+
+- **A machine by its name.** host-lost, host-found, host-gone, host-revoke and -unrevoke take
+  `--host` as host-list prints it, its name or its 64-hex key; estate-root-add, -root-remove
+  and estate-vote their `--key` so too. A name two machines share is refused, saying to give
+  the key, as a contact's is (sec 893); one no machine has is named back with where to look.
+  An estate word that is no machine's name goes to the node as given, as before.
+- **A request by the name it proposes**, for peer-request-approve and -reject, where one
+  request alone proposes it; a stranger wrote that name, so two may, and then the key.
+- **A sharer by its contact name**: notes-list, -show and -file `--from`, as peer-list and
+  notes-shares print it; shared names refused. A note's own `--id` stays an id: no listing
+  names a note other than by it.
+- **One form of time: UTC to the second with its Z**, `2026-12-24T10:15:00Z`, the form inbox
+  and status already gave -- alarm-list, hostup-list and -get, spare-list, notes-history,
+  host-invite-list, rule-list, estate-show's deadlines. Seconds since 1970 read as nothing to
+  a person, and a local time without its zone is another hour where it is read. The agenda
+  and tasks keep the person's own days, which is what a day there means.
+- **A line about a line said as one**, in inbox and group-lines: `reacts +1 to ID`, `takes
+  back a reaction to ID`, `replies to ID: WORDS`, `edits ID: WORDS`, and a file as `file NAME
+  (SIZE): fzn:file/ROOT/KEY/SIZE` -- the whole id, as `inbox --ids` prints it, so a script
+  still finds what it names. file-save `--ref` takes that reference without the name after
+  it (the name is then the file's it is saved as), and the old whole text as before.
+- **group-show names the group**: the binary roster (sec 1179) carries no name, and the
+  answer kept none; a group asked by its id is named by its row in the listing.
+- **search says whose conversation a line is in**, `with NAME` or `in @GROUP`, from the hit's
+  key (sec 1294: a group's id, or a contact's key XOR this user's), the key's head where this
+  host knows neither.
+- **(none)** for an empty alarm-list, hostup-list and named-list, as other lists say.
+
+**For fuzzypickles' scripts:** `test/e2e/cli-reply-react-unsend.sh` and `tui-file-send.sh`
+grep inbox and group-lines for `fzn:react/ID`, `fzn:reply/ID WORDS`; they now read `reacts R
+to ID` and `replies to ID: WORDS`. A `fzn:file/` reference is still printed whole.
+
+**Left:** the help's lines still say `--host KEY (64 hex)` for these verbs; they are written
+with the help's own work (the same section's other half). Approving a request and the estate
+verbs by name are held by no live test: a pending request needs a stranger's host, and a root
+added by name changes the estate the rest of the script stands on.
+
+**Tests:** `tool/live_node_cli.py` n1-n6, run by `make livecheck`: n6 the three lists empty;
+n3 every time in the UTC form; n2 `--from` by a contact's name, none and a shared one refused;
+n4 a reaction, a reply and a file read in words, the file saved by the reference shown; n5
+group-show's name and a hit's conversation; n1 two hosts joined, the second marked lost and
+found by the name host-list prints, a name nobody has refused by name. At d5903121 it fails at
+n6. Sabotage: seven entries, one for each fix but the wording.

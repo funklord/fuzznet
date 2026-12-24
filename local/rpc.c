@@ -5512,7 +5512,27 @@ int fzn_rpc_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
 		out->member_room = room;
 	}
 	rc = roster_in_binary(c, id, self, out, &text);
-	if (!text) return rc;
+	if (!text) {
+		/* ITS NAME, as the verbs' answer carries it (sec 1983): the binary
+		 * roster has none, and a group asked by its id is named by the
+		 * listing's row of that id. */
+		static fzn_rpc_group_list_resp_t named;
+		const char *name = group;
+		size_t name_len = group_len;
+		if (rc == FZN_RPC_OK && group_len == 64 && fzn_rpc_group_list(c, &named) == FZN_RPC_OK)
+			for (size_t i = 0; i < named.count; i++)
+				if (memcmp(named.entries[i].chat_id, id, 32) == 0) {
+					name = named.entries[i].name;
+					name_len = named.entries[i].name_len;
+					break;
+				}
+		if (rc == FZN_RPC_OK && name_len <= FZN_RPC_PEER_NAME_MAX) {
+			memcpy(out->group_name, name, name_len);
+			out->group_name[name_len] = '\0';
+			out->group_name_len = name_len;
+		}
+		return rc;
+	}
 	return node_group_show(c, group, group_len, out);
 }
 

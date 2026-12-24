@@ -1035,6 +1035,20 @@ static int parse_cap_type(const char *s, fzn_rpc_capability_type_t *out) {
 	return 0;
 }
 
+/* ONE FORM OF TIME, sec 1983: UTC to the second with its Z, as inbox and
+ * status give it, wherever a listing says when -- an alarm, a hold, a
+ * spare, a version, an invite, a rule. Seconds since 1970 read as nothing
+ * to a person, and a local time without its zone is a different hour on
+ * the machine that reads it. "unknown" for 0, which a node sends for no
+ * time kept. */
+static const char *utc_words(uint64_t unix_time, char out[24]) {
+	time_t t = (time_t)unix_time;
+	struct tm tm_buf;
+	if (unix_time == 0 || !fzn_rpc_gmtime(&t, &tm_buf) || !strftime(out, 24, "%Y-%m-%dT%H:%M:%SZ", &tm_buf))
+		snprintf(out, 24, "unknown");
+	return out;
+}
+
 static void print_timestamp(uint64_t unix_time) {
 	/* 0 is what a node sends for what it keeps no time of (fuzzypickles sec 284); 1970
 	 * would be a claim. */
@@ -2169,8 +2183,19 @@ static int do_file_save(const char *ref_text, const char *out_path) {
 	fzn_attachment_t ref;
 	memset(&ref, 0, sizeof(ref));
 	if (!fzn_attachment_parse(ref_text, strlen(ref_text), &ref)) {
-		say("that is not a file reference\n");
-		return 1;
+		/* AS inbox SHOWS IT, sec 1983: the reference without the name
+		 * after it, which is then the file's name it is saved as. */
+		char whole[FZN_ATTACHMENT_REF_MAX + 1];
+		const char *base = strrchr(out_path, '/');
+		base = base && base[1] ? base + 1 : out_path;
+		const int n = snprintf(whole, sizeof whole, "%s %s", ref_text, base);
+		if (strchr(ref_text, ' ') || n < 0 || (size_t)n >= sizeof whole
+		    || (!fzn_attachment_parse(whole, (size_t)n, &ref)
+		        && (snprintf(whole, sizeof whole, "%s file", ref_text) < 0
+		            || !fzn_attachment_parse(whole, strlen(whole), &ref)))) {
+			say("that is not a file reference: --ref takes fzn:file/... as inbox shows it\n");
+			return 1;
+		}
 	}
 
 	static fzn_rpc_blob_fetch_resp_t started;
@@ -3037,10 +3062,30 @@ static int parse_from(const cli_opts_t *o, uint8_t from[32]) {
 		                "group-list prints it)\n");
 		return -1;
 	}
-	if (o->from && hex_decode(o->from, from, 32) != 0) {
-		say("--from takes 64 hex characters (a sharer's key, as "
-		                "notes-shares prints it)\n");
-		return -1;
+	/* A SHARER BY THE NAME notes-shares and peer-list print, sec 1983, or
+	 * its key; a name two contacts share refused, as everywhere (sec 893). */
+	if (o->from && !(strlen(o->from) == 64 && hex_decode(o->from, from, 32) == 0)) {
+		static fzn_rpc_peer_list_resp_t peers;
+		cli_safe_t n;
+		size_t found = 0;
+		const int rc = peer_list_active(&g_call, &peers);
+		if (rc != FZN_RPC_OK) {
+			(void)call_failed(rc);
+			return -1;
+		}
+		for (size_t i = 0; i < peers.count; i++)
+			if (peers.entries[i].name_len == strlen(o->from) &&
+			    memcmp(peers.entries[i].name, o->from, peers.entries[i].name_len) == 0 && !found++)
+				memcpy(from, peers.entries[i].root_pubkey, 32);
+		if (found != 1) {
+			if (found)
+				say("%zu contacts are named %s: give the sharer's key, as notes-shares prints it\n", found,
+				    cli_safe(o->from, &n));
+			else
+				say("no contact is named %s: --from takes a sharer's name or key, as notes-shares "
+				    "prints it\n", cli_safe(o->from, &n));
+			return -1;
+		}
 	}
 	return 0;
 }
@@ -3798,12 +3843,9 @@ static int do_notes_history(const cli_opts_t *o, int restore) {
 		do {
 			rc = fzn_rpc_note_versions(&g_call, id, from, rows, 64u, &count, &total);
 			for (i = 0; rc == FZN_RPC_OK && i < count; i++) {
-				const time_t at = (time_t)(rows[i].ms / 1000u);
-				char when[32] = "";
-				struct tm tm;
+				char when[24];
 
-				if (localtime_r(&at, &tm)) strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
-				printf("%zu  %s  by %s  ", from + i, when, rows[i].writer);
+				printf("%zu  %s  by %s  ", from + i, utc_words(rows[i].ms / 1000u, when), rows[i].writer);
 				cli_safe_t safe;
 				printf("%s\n", rows[i].here ? cli_safe(rows[i].title, &safe) : "(not here yet)");
 			}
@@ -4101,6 +4143,40 @@ static const char *search_where(const char *store) {
 	return store;
 }
 
+/* WHOSE CONVERSATION A LINE FOUND IS IN, sec 1983: a hit's key opens with
+ * the conversation as both ends key it (sec 1294) -- a group's id, or a
+ * contact's key XOR this user's. `with NAME`, `in @GROUP`, or the key's
+ * head where this host knows neither. */
+static const char *search_conversation(const fzn_rpc_search_hit_t *h, char *out, size_t cap) {
+	static fzn_rpc_status_resp_t me;
+	static fzn_rpc_peer_list_resp_t peers;
+	static fzn_rpc_group_list_resp_t groups;
+	static int read_once, have_me, have_peers, have_groups;
+	char hex[17];
+	if (!read_once) {
+		read_once = 1;
+		have_me = fzn_rpc_status(&g_call, &me) == FZN_RPC_OK;
+		have_peers = peer_list_active(&g_call, &peers) == FZN_RPC_OK;
+		have_groups = fzn_rpc_group_list(&g_call, &groups) == FZN_RPC_OK;
+	}
+	if (h->key_len < 32) return NULL;
+	for (size_t i = 0; have_groups && i < groups.count; i++)
+		if (memcmp(groups.entries[i].chat_id, h->key, 32) == 0) {
+			snprintf(out, cap, "in @%.*s", (int)groups.entries[i].name_len, groups.entries[i].name);
+			return out;
+		}
+	uint8_t contact[32];
+	for (size_t b = 0; b < 32; b++) contact[b] = (uint8_t)(h->key[b] ^ (have_me ? me.user_pubkey[b] : 0u));
+	for (size_t i = 0; have_peers && i < peers.count; i++)
+		if (memcmp(peers.entries[i].root_pubkey, contact, 32) == 0) {
+			snprintf(out, cap, "with %.*s", (int)peers.entries[i].name_len, peers.entries[i].name);
+			return out;
+		}
+	fzn_hex_encode(contact, 8, hex);
+	snprintf(out, cap, "with %s", hex);
+	return out;
+}
+
 static int do_search(const cli_opts_t *o) {
 	if (!o->text || !*o->text) {
 		say("search needs --text WORDS\n");
@@ -4136,6 +4212,9 @@ static int do_search(const cli_opts_t *o) {
 		printf("%-8s ", search_where(h->store));
 		if (h->time_ms) print_timestamp(h->time_ms / 1000u);
 		else printf("%-10s", "-");
+		char whose[2 * FZN_RPC_PEER_NAME_MAX + 16], whose_safe[4 * FZN_RPC_PEER_NAME_MAX + 32];
+		if (strcmp(h->store, "lines") == 0 && search_conversation(h, whose, sizeof whose))
+			printf("  %s:", fzn_rpc_tty_escape(whose, strlen(whose), whose_safe, sizeof whose_safe));
 		printf("  %s\n", fzn_rpc_tty_escape(h->snippet, h->snippet_len, said, sizeof said));
 	}
 	if (!page.count) printf("nothing found\n");
@@ -4387,6 +4466,45 @@ static int do_message_typing_list(const cli_opts_t *o) {
  * them: what message-reply, -react and -unsend --to-group name a line by.
  * group-history-show reads one member's stream by sequence and carries no
  * id. */
+/* A LINE AS A PERSON READS IT, sec 1983: a reaction, a reply, an edit and
+ * a file said in words -- `reacts +1 to ID`, `replies to ID: WORDS`,
+ * `edits ID: WORDS`, `file NAME (SIZE): REF` -- each with the line's whole
+ * id as `inbox --ids` prints it, and a file with the reference file-save
+ * takes; any other line as it came. Escaped for the terminal after. */
+static const char *line_shown(const char *text, char *out, size_t cap) {
+	const size_t len = strlen(text);
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	char hex[2 * FZN_MESSAGE_ID_LEN + 1];
+	size_t at = 0, mark = 0;
+	char said[FZN_ATTACHMENT_REF_MAX + 64], size[24];
+	fzn_attachment_t a;
+	const char *rest = NULL;
+	const char *head = NULL;
+	if (fzn_message_reaction_parse(text, len, id, &at, &mark)) {
+		fzn_hex_encode(id, sizeof id, hex);
+		if (mark) snprintf(out, cap, "reacts %.*s to %s", (int)mark, text + at, hex);
+		else snprintf(out, cap, "takes back a reaction to %s", hex);
+		return out;
+	}
+	if (fzn_message_reply_parse(text, len, id, &at)) head = "replies to";
+	else if (fzn_message_edit_parse(text, len, id, &at)) head = "edits";
+	rest = head ? text + at : text;
+	memset(&a, 0, sizeof a);
+	if (fzn_attachment_parse(rest, strlen(rest), &a)) {
+		const char *space = strchr(rest, ' ');
+		snprintf(said, sizeof said, "file %s (%s): %.*s", a.name, size_words(a.size, size, sizeof size),
+		         (int)(space ? (size_t)(space - rest) : strlen(rest)), rest);
+		rest = said;
+	}
+	if (!head) {
+		snprintf(out, cap, "%s", rest);
+		return out;
+	}
+	fzn_hex_encode(id, sizeof id, hex);
+	snprintf(out, cap, "%s %s: %s", head, hex, rest);
+	return out;
+}
+
 static int do_group_lines(const cli_opts_t *o) {
 	/* BY ITS ID TOO, as group-send is: the call asks in binary by one. */
 	if (!o->group || (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) && strlen(o->group) != 64u)) {
@@ -4400,10 +4518,11 @@ static int do_group_lines(const cli_opts_t *o) {
 	if (count == 0) printf("(no lines)\n");
 	for (size_t i = 0; i < count; i++) {
 		const fzn_rpc_inbox_entry_t *e = &lines[i].line;
-		char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
+		line_shown(e->text, shown, sizeof shown);
 		print_hex(e->commitment, sizeof e->commitment);
 		printf(" %s%s: %s\n", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : e->sender_name,
-		       fzn_rpc_tty_escape(e->text, strlen(e->text), safe, sizeof safe));
+		       fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe));
 	}
 	return 0;
 }
@@ -4450,8 +4569,9 @@ static int do_inbox(const cli_opts_t *o) {
 		 * so a control character in it would reach this plain terminal
 		 * live (fuzzypickles sec 28's display side); render it caret-safe. The name
 		 * is an allowlist identifier and needs no escaping. */
-		char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
-		fzn_rpc_tty_escape(e->text, strlen(e->text), safe, sizeof safe);
+		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
+		line_shown(e->text, shown, sizeof shown);
+		fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe);
 		if (e->sender_name_len > 0) {
 			printf("%s%s: %s\n", dir, e->sender_name, safe);
 		} else {
@@ -5428,20 +5548,23 @@ static int u64_arg(const char *s, uint64_t *out) {
 	return 1;
 }
 
+/* A ROW EACH, counted: `(none)` where nothing was listed, as other lists say. */
 static void hostup_print(void *ctx, const fzn_rpc_hostup_hold_t *h) {
-	(void)ctx;
-	printf("%s held by %s for %s: %llu s from %llu", h->target, h->holder, h->tag,
-	       (unsigned long long)h->for_s, (unsigned long long)h->from_s);
+	char from[24], until[24];
+	(*(size_t *)ctx)++;
+	printf("%s held by %s for %s: %llu s from %s", h->target, h->holder, h->tag,
+	       (unsigned long long)h->for_s, utc_words(h->from_s, from));
 	if (h->every_s) printf(", every %llu s", (unsigned long long)h->every_s);
-	if (h->until_s) printf(", standing until %llu", (unsigned long long)h->until_s);
+	if (h->until_s) printf(", standing until %s", utc_words(h->until_s, until));
 	printf("\n");
 }
 
 static void alarm_print(void *ctx, const fzn_rpc_alarm_t *a) {
 	cli_safe_t t;
-	(void)ctx;
-	printf("%s %s %s since %llu%s: %s\n", a->host, a->level, a->subject,
-	       (unsigned long long)a->since_s, a->seen ? " (seen)" : "", cli_safe(a->text, &t));
+	char since[24];
+	(*(size_t *)ctx)++;
+	printf("%s %s %s since %s%s: %s\n", a->host, a->level, a->subject, utc_words(a->since_s, since),
+	       a->seen ? " (seen)" : "", cli_safe(a->text, &t));
 }
 
 #ifndef _WIN32
@@ -5517,8 +5640,11 @@ static int do_hostup(const char *cmd, const cli_opts_t *o) {
 	char hex[17];
 	int rc;
 	if (strcmp(cmd, "hostup-list") == 0) {
-		rc = fzn_rpc_hostup_list(&g_call, hostup_print, NULL);
-		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+		size_t listed = 0;
+		rc = fzn_rpc_hostup_list(&g_call, hostup_print, &listed);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!listed) printf("(none)\n");
+		return 0;
 	}
 	if (!o->host) {
 		say("%s requires --host H\n", cmd);
@@ -5529,10 +5655,11 @@ static int do_hostup(const char *cmd, const cli_opts_t *o) {
 		fzn_rpc_hostup_state_t st;
 		rc = fzn_rpc_hostup_get(&g_call, target, &st);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
+		char when[24];
 		if (st.held)
-			printf("held by %zu until %llu", st.count, (unsigned long long)st.until_s);
+			printf("held by %zu until %s", st.count, utc_words(st.until_s, when));
 		else if (st.next_s)
-			printf("idle, next held from %llu", (unsigned long long)st.next_s);
+			printf("idle, next held from %s", utc_words(st.next_s, when));
 		else
 			printf("idle");
 		if (st.heard_known)
@@ -5578,8 +5705,11 @@ static int do_hostup(const char *cmd, const cli_opts_t *o) {
 static int do_alarm(const char *cmd, const cli_opts_t *o) {
 	int rc;
 	if (strcmp(cmd, "alarm-list") == 0) {
-		rc = fzn_rpc_alarm_list(&g_call, alarm_print, NULL);
-		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+		size_t listed = 0;
+		rc = fzn_rpc_alarm_list(&g_call, alarm_print, &listed);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!listed) printf("(none)\n");
+		return 0;
 	}
 	if (!o->subject) {
 		say("%s requires --subject S\n", cmd);
@@ -5632,7 +5762,7 @@ static int do_alarm(const char *cmd, const cli_opts_t *o) {
 
 static void named_print(void *ctx, const fzn_rpc_named_t *n) {
 	cli_safe_t a;
-	(void)ctx;
+	(*(size_t *)ctx)++;
 	printf("%s  %llu bytes  sha256 %s  by %s  %s\n", cli_safe(n->name, &a), (unsigned long long)n->length,
 	       n->sha256, n->by, !strcmp(n->here, "-") ? "not wanted here" : n->here);
 }
@@ -5640,8 +5770,11 @@ static void named_print(void *ctx, const fzn_rpc_named_t *n) {
 static int do_named(const char *cmd, const cli_opts_t *o) {
 	int rc;
 	if (strcmp(cmd, "named-list") == 0) {
-		rc = fzn_rpc_named_list(&g_call, named_print, NULL);
-		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+		size_t listed = 0;
+		rc = fzn_rpc_named_list(&g_call, named_print, &listed);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!listed) printf("(none)\n");
+		return 0;
 	}
 	if (!o->name) {
 		say("%s requires --name N\n", cmd);
@@ -6036,7 +6169,7 @@ static int do_estate_show(void) {
 		time_t secs;
 		const int as_time = parse_count(staged.change[i].deadline, ~0ull, &ms) == 0 &&
 		                    (secs = (time_t)(ms / 1000u)) > 0 && gmtime_r(&secs, &tm) &&
-		                    strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S UTC", &tm) > 0;
+		                    strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tm) > 0;
 		if (!as_time) snprintf(when, sizeof when, "%s", cli_word(staged.change[i].deadline, &c));
 		printf("  %s  token %s  until %s\n", cli_word(staged.change[i].key, &a),
 		       cli_word(staged.change[i].token, &b), when);
@@ -6056,6 +6189,48 @@ static int do_estate_show(void) {
 
 /* One act on the estate, each the node's to allow: it refuses in its own
  * words what this host may not do, and those are printed as they come. */
+/* A MACHINE AS host-list PRINTS IT, sec 1983: its key, 64 hex, or the name
+ * host-list gives it, where one machine alone has that name. 1 with `key`
+ * filled; 0 said, naming what was given -- a name two machines share is
+ * refused, as a contact's is (sec 893), and none is told where to look. */
+struct host_seek {
+	const char *want;
+	uint8_t key[32];
+	size_t found;
+};
+
+static void host_seek_one(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct host_seek *s = ctx;
+	if (e->name_len != strlen(s->want) || memcmp(e->name, s->want, e->name_len) != 0) return;
+	if (!s->found++) memcpy(s->key, e->host_pubkey, 32);
+}
+
+static int host_named(const char *cmd, const char *given, uint8_t key[32]) {
+	cli_safe_t n;
+	if (!given || !*given) {
+		say("%s requires --host MACHINE, its name or key as host-list prints it\n", cmd);
+		return 0;
+	}
+	if (strlen(given) == 64 && hex_decode(given, key, 32) == 0) return 1;
+	struct host_seek s = { given, { 0 }, 0 };
+	const int rc = fzn_rpc_siblings_each(&g_call, host_seek_one, &s);
+	if (rc != FZN_RPC_OK) {
+		(void)call_failed(rc);
+		return 0;
+	}
+	if (s.found == 1) {
+		memcpy(key, s.key, 32);
+		return 1;
+	}
+	if (s.found)
+		say("%s: %zu of your machines are named %s: give its key, as host-list prints it\n", cmd, s.found,
+		    cli_safe(given, &n));
+	else
+		say("%s: no machine of yours is named %s (host-list lists them, each by name and key)\n", cmd,
+		    cli_safe(given, &n));
+	return 0;
+}
+
 static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 	int rc;
 	if (strcmp(cmd, "estate-confirm") == 0 || strcmp(cmd, "estate-succession-confirm") == 0 ||
@@ -6063,15 +6238,30 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 	    strcmp(cmd, "estate-vote") == 0) {
 		if (!o->key || !length_in(o->key, 1, FZN_RPC_GOVERNANCE_WORD)) {
 			say("%s requires --key %s\n", cmd,
-			        strcmp(cmd, "estate-confirm") == 0 ? "TOKEN (as estate-show lists it)" : "KEY (64 hex)");
+			        strcmp(cmd, "estate-confirm") == 0 ? "TOKEN (as estate-show lists it)"
+			                                    : "MACHINE (its name or key, as host-list prints it)");
 			return 1;
 		}
-		const size_t n = strlen(o->key);
+		/* A MACHINE BY ITS NAME where a key is asked (sec 1983): a root added
+		 * or removed, a vote against one. A word that is no machine's name
+		 * goes on as given, which the node reads or refuses. */
+		const char *key_given = o->key;
+		char named_hex[65];
+		uint8_t named_key[32];
+		struct host_seek seek = { o->key, { 0 }, 0 };
+		if ((strcmp(cmd, "estate-root-add") == 0 || strcmp(cmd, "estate-root-remove") == 0 ||
+		     strcmp(cmd, "estate-vote") == 0) && strlen(o->key) != 64 &&
+		    fzn_rpc_siblings_each(&g_call, host_seek_one, &seek) == FZN_RPC_OK && seek.found) {
+			if (!host_named(cmd, o->key, named_key)) return 1;
+			fzn_hex_encode(named_key, 32, named_hex);
+			key_given = named_hex;
+		}
+		const size_t n = strlen(key_given);
 		if (strcmp(cmd, "estate-confirm") == 0) rc = fzn_rpc_staged_confirm(&g_call, o->key, n);
 		else if (strcmp(cmd, "estate-succession-confirm") == 0)
-			rc = fzn_rpc_succession_confirm(&g_call, o->key, n);
-		else if (strcmp(cmd, "estate-vote") == 0) rc = fzn_rpc_vote_against(&g_call, o->key, n);
-		else rc = fzn_rpc_root_change(&g_call, strcmp(cmd, "estate-root-add") == 0, o->key, n);
+			rc = fzn_rpc_succession_confirm(&g_call, key_given, n);
+		else if (strcmp(cmd, "estate-vote") == 0) rc = fzn_rpc_vote_against(&g_call, key_given, n);
+		else rc = fzn_rpc_root_change(&g_call, strcmp(cmd, "estate-root-add") == 0, key_given, n);
 	} else if (strcmp(cmd, "estate-quorum") == 0) {
 		unsigned long long k = 0;
 		if (parse_count(o->value, 255, &k) != 0 || k == 0) {
@@ -6173,11 +6363,9 @@ static int do_host_invite_answer(const cli_opts_t *o, int let_in) {
 }
 
 static void invite_line(void *ctx, const fzn_rpc_invite_t *one) {
-	char until[32] = "?", device[65];
-	const time_t at = (time_t)one->expires_at_s;
-	struct tm tm;
+	char until[24], device[65];
 	size_t *count = ctx;
-	if (localtime_r(&at, &tm)) strftime(until, sizeof until, "%Y-%m-%d %H:%M", &tm);
+	utc_words(one->expires_at_s, until);
 	fzn_hex_encode(one->device, 32, device);
 	printf("%s\tuntil %s\t%s\t%s%s\n", one->id, until, one->machine[0] ? one->machine : "any machine",
 	       one->state == FZN_RPC_INVITE_GRANTED ? "let in, not come yet: "
@@ -6645,6 +6833,33 @@ static int do_peer_request_list(void) {
 	return 0;
 }
 
+/* A PENDING REQUEST BY WHAT peer-request-list PRINTS, sec 1983: the
+ * requester's key, 64 hex, or the name it proposed, where one request alone
+ * proposes it. A stranger wrote that name, so two may; then the key. */
+static int request_named(const char *cmd, const char *given, uint8_t key[32]) {
+	cli_safe_t n;
+	if (strlen(given) == 64 && hex_decode(given, key, 32) == 0) return 1;
+	static fzn_rpc_peer_request_list_resp_t v;
+	const int rc = fzn_rpc_peer_request_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) {
+		(void)call_failed(rc);
+		return 0;
+	}
+	size_t found = 0;
+	for (size_t i = 0; i < v.count; i++)
+		if (v.entries[i].proposed_display_name_len == strlen(given) &&
+		    memcmp(v.entries[i].proposed_display_name, given, strlen(given)) == 0 && !found++)
+			memcpy(key, v.entries[i].requester_host_pubkey, 32);
+	if (found == 1) return 1;
+	if (found)
+		say("%s: %zu requests propose the name %s: give the key peer-request-list prints first\n", cmd, found,
+		    cli_safe(given, &n));
+	else
+		say("%s: no pending request is from %s (peer-request-list lists them, each by key and the name it "
+		    "proposes)\n", cmd, cli_safe(given, &n));
+	return 0;
+}
+
 static int do_peer_request_approve(const cli_opts_t *o) {
 	if (!o->host || !o->name) {
 		say("peer-request-approve requires --host HOST_PUBKEY_HEX --name "
@@ -6652,11 +6867,7 @@ static int do_peer_request_approve(const cli_opts_t *o) {
 		return 1;
 	}
 	uint8_t host_pubkey[32];
-	if (hex_decode(o->host, host_pubkey, sizeof(host_pubkey)) != 0) {
-		say("--host must be exactly %d hex characters\n",
-		        (int)(sizeof(host_pubkey) * 2));
-		return 1;
-	}
+	if (!request_named("peer-request-approve", o->host, host_pubkey)) return 1;
 	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("invalid name\n");
 		return 1;
@@ -6677,11 +6888,7 @@ static int do_peer_request_reject(const cli_opts_t *o) {
 		return 1;
 	}
 	uint8_t host_pubkey[32];
-	if (hex_decode(o->host, host_pubkey, sizeof(host_pubkey)) != 0) {
-		say("--host must be exactly %d hex characters\n",
-		        (int)(sizeof(host_pubkey) * 2));
-		return 1;
-	}
+	if (!request_named("peer-request-reject", o->host, host_pubkey)) return 1;
 	const int rc = fzn_rpc_peer_request_reject(&g_call, host_pubkey);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("rejected\n");
@@ -6692,10 +6899,7 @@ static int do_peer_request_reject(const cli_opts_t *o) {
  * and the vote reaches the user's other hosts by itself. */
 static int do_host_revoke(const cli_opts_t *o, int undo) {
 	uint8_t key[32];
-	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
-		say("%s requires --host KEY (64 hex)\n", undo ? "host-unrevoke" : "host-revoke");
-		return 1;
-	}
+	if (!host_named(undo ? "host-unrevoke" : "host-revoke", o->host, key)) return 1;
 	if (undo) {
 		const int rc = fzn_rpc_host_unrevoke(&g_call, key);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -6718,10 +6922,7 @@ static int do_host_lost(const cli_opts_t *o, int found) {
 	uint64_t ago = 0;
 	fzn_rpc_lost_told_t told;
 	const int nothing = o->value && strcmp(o->value, "none") == 0;
-	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
-		say("%s requires --host KEY (64 hex)\n", found ? "host-found" : "host-lost");
-		return 1;
-	}
+	if (!host_named(found ? "host-found" : "host-lost", o->host, key)) return 1;
 	if ((o->value && !nothing) || (o->value && o->seconds) || (found && (o->value || o->seconds))
 	    || (o->seconds && (!u64_arg(o->seconds, &ago) || !ago || ago >= (uint64_t)time(NULL)))) {
 		say("%s\n", found ? "host-found takes --host KEY alone"
@@ -6759,10 +6960,7 @@ static int do_host_lost(const cli_opts_t *o, int found) {
 static int do_host_gone(const cli_opts_t *o) {
 	uint8_t key[32];
 	size_t voted = 0, refused = 0;
-	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
-		say("host-gone requires --host KEY (64 hex)\n");
-		return 1;
-	}
+	if (!host_named("host-gone", o->host, key)) return 1;
 	const int rc = fzn_rpc_machine_revoke(&g_call, key, &voted, &refused);
 	if (rc != FZN_RPC_OK) {
 		int acting = 0;
@@ -6887,8 +7085,9 @@ static int do_spare_list(void) {
 	size_t n = 0;
 	const int rc = fzn_rpc_spare_list(&g_call, rows, sizeof rows / sizeof rows[0], &n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	char made[24];
 	for (size_t i = 0; i < n && i < sizeof rows / sizeof rows[0]; i++)
-		printf("%s made %llu\n", rows[i].key, (unsigned long long)rows[i].made_s);
+		printf("%s made %s\n", rows[i].key, utc_words(rows[i].made_s, made));
 	if (!n) printf("no spare\n");
 	return 0;
 }
@@ -7514,7 +7713,8 @@ static void rule_line(void *ctx, const fzn_rpc_visit_rule_t *r) {
 	printf("%s\t%s may %s%s %s on ", r->id, who, r->still ? "still " : "", LEVELS[r->level], r->what[0] ? r->what : "everything");
 	if (!r->machine_count) printf("every machine");
 	for (size_t i = 0; i < r->machine_count; i++) printf("%s%s", i ? ", " : "", r->machines[i]);
-	if (r->until_s) printf(" until %llu", (unsigned long long)r->until_s);
+	char until[24];
+	if (r->until_s) printf(" until %s", utc_words(r->until_s, until));
 	printf("\n");
 }
 

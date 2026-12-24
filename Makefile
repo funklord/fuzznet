@@ -9364,7 +9364,7 @@ endif
 	@$(if $(GROUPS_ON),timeout 700 python3 tool/live_many_groups.py $(FUZZNETD),echo \
 	  "livecheck: many groups SKIPPED -- this build has no groups")
 	@timeout 120 python3 tool/live_rpc.py $(FUZZNETD) $(RPC_PROBE)
-	@timeout 120 python3 tool/live_node_cli.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@timeout 200 python3 tool/live_node_cli.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 330 python3 tool/live_typing.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_store_trouble.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_full_disk.py $(FUZZNETD) $(BUILD_DIR)/fuzznet

@@ -60,6 +60,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -67,11 +68,11 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import command, daemon  # noqa: E402
+from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 90.0
+live_trim.DEADLINE = time.monotonic() + 150.0
 
 
 def cli(prog, args, env=None, code=0, given=None):
@@ -81,6 +82,143 @@ def cli(prog, args, env=None, code=0, given=None):
 		raise failed("%s answered %d, not %d:\n%s%s" % (" ".join(args), r.returncode, code, r.stdout,
 		                                                r.stderr))
 	return r
+
+def names_phases(prog, at, sock, scratch, other):
+	"""n1-n7, sec 1983: what a person reads back, they can type in -- a
+	machine and a sharer by the name host-list and peer-list print, one
+	form of time, a line about a line said as one, a file saved by the
+	reference shown, a group's name, a search hit's conversation, and
+	(none) for nothing listed."""
+	# n6 first, on a host that holds none of them yet.
+	for verb in ("alarm-list", "hostup-list", "named-list"):
+		if cli(prog, [verb] + at).stdout.strip() != "(none)":
+			raise failed("n6: an empty %s said %r" % (verb, cli(prog, [verb] + at).stdout))
+	print("livecheck: n6: an empty alarm-list, hostup-list and named-list say (none)")
+
+	# n3: ONE FORM OF TIME, UTC with its Z.
+	stamp = re.compile(r"\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ\b")
+	cli(prog, ["alarm-raise", "--subject", "names", "--kind", "note", "--text", "a test"] + at)
+	cli(prog, ["hostup-hold", "--host", "self", "--name", "names", "--seconds", "60"] + at)
+	note = cli(prog, ["notes-add", "--title", "Timed", "--text", "first"] + at).stdout.split("id: ")[1].split()[0]
+	cli(prog, ["notes-edit", "--id", note, "--text", "second"] + at)
+	until = time.monotonic() + 15
+	while not cli(prog, ["notes-history", "--id", note] + at).stdout.strip() and time.monotonic() < until:
+		time.sleep(0.3)
+	for args in (["alarm-list"], ["hostup-list"], ["notes-history", "--id", note]):
+		said = cli(prog, args + at).stdout
+		if not stamp.search(said) or re.search(r"\b1[6-9]\d{8}\b", said):
+			raise failed("n3: %s said its times as %r" % (args[0], said))
+	print("livecheck: n3: alarm-list, hostup-list and notes-history give times as inbox does, UTC")
+
+	# n2: A SHARER BY ITS NAME, as peer-list prints it; one two share refused.
+	dora = "7c" * 32
+	if not ask(sock, "add contact dora " + dora).startswith("ok"):
+		raise failed("n2: fixture: no contact dora")
+	r = cli(prog, ["notes-list", "--from", "nobody"] + at, code=1)
+	if "nobody" not in r.stderr or "64 hex" in r.stderr:
+		raise failed("n2: a sharer by no contact's name was answered %r" % r.stderr)
+	cli(prog, ["notes-list", "--from", "dora"] + at)
+	if not ask(sock, "add contact twin " + "8d" * 32).startswith("ok") \
+	   or not ask(sock, "add contact twin " + "9e" * 32).startswith("ok"):
+		raise failed("n2: fixture: two contacts named twin")
+	r = cli(prog, ["notes-list", "--from", "twin"] + at, code=1)
+	if "2 contacts" not in r.stderr:
+		raise failed("n2: a sharer's name two contacts share was answered %r" % r.stderr)
+	print("livecheck: n2: notes --from by a contact's name; none and a shared one refused")
+
+	# n4: A LINE ABOUT A LINE READ AS ONE, and a file saved by what inbox shows.
+	cli(prog, ["message-send", "--to", "dora", "--text", "zebra crossing"] + at)
+	line = [ln.split()[0] for ln in cli(prog, ["inbox", "--peer", "dora", "--ids"] + at).stdout.splitlines()
+	        if ln.endswith("zebra crossing")]
+	if len(line) != 1:
+		raise failed("n4: the line sent was listed as %r" % line)
+	cli(prog, ["message-react", "--to", "dora", "--id", line[0], "--value", "+1"] + at)
+	cli(prog, ["message-reply", "--to", "dora", "--id", line[0], "--text", "on my way"] + at)
+	shown = cli(prog, ["inbox", "--peer", "dora"] + at).stdout
+	if "fzn:react/" in shown or "fzn:reply/" in shown \
+	   or "reacts +1 to %s" % line[0] not in shown or "replies to %s: on my way" % line[0] not in shown:
+		raise failed("n4: a reaction and a reply were shown as %r" % shown)
+	photo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "media", "test", "fixture",
+	                     "plain.jpg")
+	cli(prog, ["file-send", "--to", "dora", "--file", photo] + at)
+	files = [ln for ln in cli(prog, ["inbox", "--peer", "dora"] + at).stdout.splitlines() if "plain.jpg" in ln]
+	refs = [w for ln in files for w in ln.split() if w.startswith("fzn:file/")]
+	if len(files) != 1 or len(refs) != 1 or "file plain.jpg" not in files[0]:
+		raise failed("n4: the file was shown as %r" % files)
+	out = os.path.join(scratch, "saved.jpg")
+	cli(prog, ["file-save", "--ref", refs[0], "--out", out] + at)
+	with open(photo, "rb") as f, open(out, "rb") as g:
+		if f.read() != g.read():
+			raise failed("n4: the file saved by the reference shown is another")
+	print("livecheck: n4: a reaction, a reply and a file read as such, saved by the reference shown")
+
+	# n5: A GROUP'S NAME, and a hit's conversation.
+	cli(prog, ["group-create", "--group", "crew"] + at)
+	if "group: crew\n" not in cli(prog, ["group-show", "--group", "crew"] + at).stdout:
+		raise failed("n5: group-show did not name the group")
+	r = cli(prog, ["search", "--text", "zebra"] + at)
+	hits = [ln for ln in r.stdout.splitlines() if ln.startswith("line ")]
+	if not hits or not all("with dora" in ln for ln in hits):
+		raise failed("n5: a line found was not said to be dora's: %r" % r.stdout)
+	print("livecheck: n5: group-show names the group, a line found its conversation")
+
+	# n1: A MACHINE BY A NAME host-list prints: none is refused by its name;
+	# one of two machines joined, R and A, taken by it.
+	r = cli(prog, ["host-lost", "--host", "web"] + at, code=1)
+	if "web" not in r.stderr or "host-list" not in r.stderr:
+		raise failed("n1: a machine by no name was answered %r" % r.stderr)
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.join(os.path.dirname(prog), "fuzznetd")
+	run.started = []
+	run.scratch = scratch
+	base = free_slot(47800, 2, 300, 2)
+	started = []
+	socks = {w: os.path.join(os.path.dirname(sock), "n1" + w) for w in "ra"}
+	was = os.environ.get("FZN_MACHINE_ID")
+	try:
+		for i, who in enumerate("ra"):
+			store = os.path.join(scratch, "n1" + who)
+			os.mkdir(store)
+			os.environ["FZN_MACHINE_ID"] = "names-" + who
+			started.append(daemon(run, "n1" + who, store, socks[who], extra=["--udp-port=%d" % (base + i)]))
+			until = time.monotonic() + 20
+			while not ask(socks[who], "status").startswith("ok ") and time.monotonic() < until:
+				time.sleep(0.2)
+			for line in ("set setting host net/address 127.0.0.1 %d" % (base + i),
+			             "set setting host host/name names_" + who):
+				if not ask(socks[who], line).startswith("ok"):
+					raise failed("n1: fixture: %s refused %r" % (who, line))
+		card = ask(socks["r"], "add peer %s delegable" % ask(socks["a"], "get prekey").split()[1]).split()
+		path = os.path.join(scratch, "n1card")
+		with open(path, "w") as f:
+			f.write(card[-1] + "\n")
+		if card[0] != "ok" or not ask(socks["a"], "add join " + path).startswith("ok"):
+			raise failed("n1: fixture: A did not join by R's card")
+		there = ["--node-socket", socks["r"]]
+		until = time.monotonic() + 30
+		while "valid" not in cli(prog, ["host-list"] + there).stdout and time.monotonic() < until:
+			time.sleep(0.3)
+		listed = cli(prog, ["host-list"] + there).stdout.split()
+		# THE NAME IT PRINTS, whichever: A's own, or its key's head until that comes.
+		if len(listed) < 3 or len(listed[2]) != 64 or listed[0] == listed[2]:
+			raise failed("n1: fixture: R's host-list never listed A: %r" % listed)
+		r = cli(prog, ["host-lost", "--host", listed[0], "--value", "none"] + there)
+		if not r.stdout.startswith("marked lost on this device: "):
+			raise failed("n1: host-lost by the name host-list prints said %r" % r.stdout)
+		r = cli(prog, ["host-found", "--host", listed[0]] + there)
+		if not r.stdout.startswith("found: "):
+			raise failed("n1: host-found by the name host-list prints said %r" % r.stdout)
+	finally:
+		for d in started:
+			d.stop()
+		if was is None:
+			os.environ.pop("FZN_MACHINE_ID", None)
+		else:
+			os.environ["FZN_MACHINE_ID"] = was
+	print("livecheck: n1: a machine by the name host-list prints; a name no machine has refused as such")
 
 
 def said(r, *words):
@@ -396,7 +534,7 @@ def main(argv):
 			cli(prog, ["message-edit", "--to", other, "--id", ids[0]] + at, code=1)
 			cli(prog, ["message-edit", "--to", other, "--text", "at 9 then"] + at, code=1)
 			cli(prog, ["message-edit", "--to", other, "--id", ids[0], "--text", "at 9 then"] + at)
-			if not any(ln.endswith("fzn:edit/%s at 9 then" % ids[0])
+			if not any(ln.endswith("edits %s: at 9 then" % ids[0])
 			           for ln in cli(prog, ["inbox", "--peer", other] + at).stdout.splitlines()):
 				raise failed("k: the edit was not sent after the line it names")
 			print("livecheck: k: a line edited from the command line, by its id; no words or no id refused")
@@ -462,6 +600,7 @@ def main(argv):
 					os.unlink(old)
 			print("livecheck: n: a node replaced under itself is said to be from before the upgrade, one not is not")
 
+			names_phases(prog, at, sock, scratch, other)
 			r = cli(prog, ["nosuchcommand"] + at, code=2)
 			if "no command nosuchcommand" not in r.stderr or len(r.stderr.splitlines()) > 3:
 				raise failed("e: an unknown command said %r" % r.stderr[:200])
