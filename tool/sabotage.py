@@ -29311,6 +29311,20 @@ SABOTAGES = [
 		"a request that gives no name leaves Approve off without a word of why; contacts_view_test",
 	),
 	(
+		"attachment-name-not-shortened",
+		"gui/conversation_view.cpp",
+		"\tst->name = fzn_attachment_name(fzn_picked_name(from), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();\n",
+		"\tst->name = fzn_picked_name(from).toUtf8();\n",
+		"a phone's file name past 64 bytes is refused as a name too long; conversation_view_test",
+	),
+	(
+		"attachment-name-cut-mid-character",
+		"gui/staged_file.h",
+		"\twhile (!stem.isEmpty() && stem.toUtf8().size() > room) {\n",
+		"\twhile (!stem.isEmpty() && stem.size() > room) {\n",
+		"a long name is cut by characters, not bytes, and goes past 64 bytes; conversation_view_test",
+	),
+	(
 		"library-view-long-name-said-whole",
 		"gui/library_view.cpp",
 		".arg(name.size() > 40 ? name.left(24) + QStringLiteral(\"...\") + name.right(12) : name)",

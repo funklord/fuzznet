@@ -2034,6 +2034,19 @@ int main(int argc, char **argv)
 		const QString plain = file("list.txt", "Exif is a word, and so is GPS: +59.3293+018.0686/");
 		CHECK(settled(f, f.send_file(plain)) && sent_from == plain && f.status() == "Sent list.txt, 4.0 KB.",
 		      "a file that is no picture was not sent itself");
+		/* A PHONE'S NAME PAST 64 BYTES (fuzzypickles' walk): sent under its
+		 * stem shortened and its extension kept, said so, not refused. */
+		CHECK(settled(f, f.send_file(file("PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_SEQUENCE_ok.txt",
+		                                  "words")))
+		              && strstr(last_add, " PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_.txt")
+		              && f.status().startsWith("Sent PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_.txt,"),
+		      "a name past 64 bytes was refused, or not shortened to its stem and extension");
+		CHECK(fzn_attachment_name(QString::fromUtf8("Kv\xc3\xa4ll vid sj\xc3\xb6n med familjen och hunden p\xc3\xa5 "
+		                                            "bryggan i solnedg\xc3\xa5ngen 2026.jpg"))
+		                      == QString::fromUtf8("Kv\xc3\xa4ll vid sj\xc3\xb6n med familjen och hunden p\xc3\xa5 "
+		                                           "bryggan i solne.jpg")
+		              && fzn_attachment_name(QStringLiteral("short.jpg")) == QStringLiteral("short.jpg"),
+		      "a name was cut inside a character or past 64 bytes, or one that fit was changed");
 		CHECK(QFile(dir.filePath("beach.jpg")).size() == large.size() && fixture("video.mov") == video,
 		      "what was sent was changed where it lies");
 		sends_to_look_at = 0;

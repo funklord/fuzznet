@@ -2492,7 +2492,7 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	st->conversation = conversation;
 	st->group = conversation.startsWith(QLatin1Char('@'));
 	st->to = (st->group ? conversation.mid(1) : conversation).toUtf8();
-	st->name = fzn_picked_name(from).toUtf8();
+	st->name = fzn_attachment_name(fzn_picked_name(from), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();
 	/* SENT IN REPLY while a reply is under way (sec 1510), as a line is:
 	 * the open conversation's reply alone, as it stood when sent. */
 	if (conversation == m_contact && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)

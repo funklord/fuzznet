@@ -108,4 +108,33 @@ inline QString fzn_picked_name(const QString &path)
 	return fzn_picked_uri(path) ? QFileInfo(path).fileName() : path.section(QLatin1Char('/'), -1);
 }
 
+/* THE NAME A FILE IS SENT UNDER, within the 64 bytes a reference carries
+ * (messages/attachment.h): a phone names a photograph past that, and the
+ * send was refused as "a name too long?" (fuzzypickles' walk). Shortened
+ * here, by the sender's own client and said in what it reports as sent --
+ * not cleaned unseen on the way: the end of the stem goes, whole
+ * characters at a time, and the extension stays, so the receiver still
+ * sees what kind of file it is. A name that fits is as it was. */
+inline QString fzn_attachment_name(const QString &name, int max_bytes = 64)
+{
+	if (name.toUtf8().size() <= max_bytes)
+		return name;
+	const int dot = name.lastIndexOf(QLatin1Char('.'));
+	/* AN EXTENSION is a short last part after a dot, not the whole name. */
+	const QString ext = dot > 0 && name.mid(dot).toUtf8().size() <= 16 ? name.mid(dot) : QString();
+	QString stem = ext.isEmpty() ? name : name.left(dot);
+	const int room = max_bytes - ext.toUtf8().size();
+
+	while (!stem.isEmpty() && stem.toUtf8().size() > room) {
+		stem.chop(1);
+		/* NOT HALF A PAIR: a character past the basic plane is two. */
+		if (!stem.isEmpty() && stem.back().isHighSurrogate())
+			stem.chop(1);
+	}
+	/* A NAME ENDS IN NO SPACE, and its stem in no dot or space. */
+	while (!stem.isEmpty() && (stem.back() == QLatin1Char(' ') || stem.back() == QLatin1Char('.')))
+		stem.chop(1);
+	return stem.isEmpty() ? name.left(1) + ext : stem + ext;
+}
+
 #endif
