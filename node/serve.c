@@ -525,10 +525,18 @@ int fzn_node_serve_say(fzn_node_state_t *state, const uint8_t sender[FZN_PUBKEY_
 int fzn_node_serve_say_marked(fzn_node_state_t *state, const uint8_t sender[FZN_PUBKEY_LEN],
                               const uint8_t *payload, size_t len, uint8_t dscp)
 {
+	return fzn_node_serve_say_ways(state, sender, payload, len, dscp, NULL, 0u, NULL);
+}
+
+int fzn_node_serve_say_ways(fzn_node_state_t *state, const uint8_t sender[FZN_PUBKEY_LEN],
+                            const uint8_t *payload, size_t len, uint8_t dscp,
+                            const fzn_udp_addr_t *ways, size_t n_ways, size_t *also)
+{
 	uint8_t frame[FZN_SESSION_FRAME_MAX];
 	fzn_node_session_t *s;
 	fzn_udp_addr_t to;
-	size_t frame_len = 0;
+	size_t frame_len = 0, i;
+	int sent;
 	uint64_t now = state && state->clock ? state->clock() : 0u, ahead = 30u;
 
 	/* AN EXPIRY A HOST TAKES, sec 1018: 0 was taken by a device, which reads
@@ -543,7 +551,22 @@ int fzn_node_serve_say_marked(fzn_node_state_t *state, const uint8_t sender[FZN_
 		return 0;
 	memcpy(to.storage, s->from, s->from_len);
 	to.len = s->from_len;
-	return fzn_udp_send_marked(state->udp_fd, &to, frame, frame_len, dscp) == FZN_UDP_OK;
+	sent = fzn_udp_send_marked(state->udp_fd, &to, frame, frame_len, dscp) == FZN_UDP_OK;
+	/* THE SAME FRAME AT EACH OTHER WAY, sec 2014: the far end opens whichever comes first and
+	 * takes a second as its counter has it, so where two ways are both live nothing is said
+	 * twice to anybody who reads it. */
+	if (also)
+		*also = 0;
+	for (i = 0; ways && i < n_ways; i++) {
+		if (ways[i].len == to.len && memcmp(ways[i].storage, to.storage, to.len) == 0)
+			continue;
+		if (fzn_udp_send_marked(state->udp_fd, &ways[i], frame, frame_len, dscp) == FZN_UDP_OK) {
+			sent = 1;
+			if (also)
+				(*also)++;
+		}
+	}
+	return sent;
 }
 
 static void serve_ready_datagram(fzn_node_state_t *state)

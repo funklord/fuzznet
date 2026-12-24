@@ -34369,6 +34369,27 @@ SABOTAGES = [
 		'\tif (last->direction == FZN_MESSAGE_OUT\n',
 		"a group's lines are put among those still to settle, and the next status lets them all go, 0.8 s for 1500; messages_test -- sec 2007",
 	),
+	(
+		'ring-said-in-session-alone',
+		'node/daemon.c',
+		'\t\t\t    && ring_say(k->participants[m].host, ring, len)) {\n',
+		'\t\t\t    && fzn_daemon_say(k->participants[m].host, ring, len)) {\n',
+		'a callee whose mapping changed is rung at the port that is gone for as long as it rings; live_ring_ways b only (faults build) -- sec 2014',
+	),
+	(
+		'ring-ways-unsent',
+		'node/serve.c',
+		'\tfor (i = 0; ways && i < n_ways; i++) {\n',
+		'\tfor (i = 0; 0 && ways && i < n_ways; i++) {\n',
+		'a ring is sealed for every way heard and said at the session\'s alone; live_ring_ways b only (faults build) -- sec 2014',
+	),
+	(
+		'ring-ways-unheard-kept',
+		'node/reach.c',
+		'\t\t    || (now > p->learnt && now - p->learnt > FZN_REACH_LIVE_S))\n',
+		'\t\t    || 0)\n',
+		'a ring is said at every way a host ever said hello from, gone or not; reach_test -- sec 2014',
+	),
 ]
 
 

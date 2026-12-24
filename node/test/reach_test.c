@@ -135,6 +135,34 @@ static void test_ways(void)
 	CHECK(n == 1u && out[0].storage[0] == 7u, "a lapsed way was given, or a held one not");
 }
 
+/* EVERY WAY HEARD LATELY, sec 2014: each hello heard within FZN_REACH_LIVE_S, once, the old
+ * mapping beside the new while both are; neither a told address nor an introduction, nor one
+ * last heard longer ago, nor another host's. */
+static void test_live(void)
+{
+	static fzn_reach_pair_t pairs[8];
+	fzn_reach_t r;
+	uint8_t b[FZN_PUBKEY_LEN], c[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t was = at(7), now_at = at(8), told = at(9), other = at(10), out[4];
+	size_t n;
+
+	memset(b, 0xbd, sizeof(b));
+	memset(c, 0xbe, sizeof(c));
+	fzn_reach_init(&r, pairs, 8u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &was, FZN_REACH_HELLO, 100u);
+	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &was, FZN_REACH_INTRODUCED, 100u);
+	fzn_reach_learn(&r, b, FZN_REACH_TARGET, &told, FZN_REACH_ADVERTISED, 100u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &now_at, FZN_REACH_HELLO, 120u);
+	fzn_reach_learn(&r, c, FZN_REACH_SERVING, &other, FZN_REACH_HELLO, 120u);
+	n = fzn_reach_live(&r, b, 121u, out, 4u);
+	CHECK(n == 2u && out[0].storage[0] + out[1].storage[0] == 7u + 8u,
+	      "the ways heard lately were not each given once, the old mapping beside the new");
+	CHECK(fzn_reach_live(&r, b, 121u, out, 1u) == 1u, "more ways were written than there was room for");
+	n = fzn_reach_live(&r, b, 101u + FZN_REACH_LIVE_S, out, 4u);
+	CHECK(n == 1u && out[0].storage[0] == 8u, "a way unheard for longer than a live one was given, or the live one not");
+	CHECK(fzn_reach_live(&r, b, 121u + FZN_REACH_LIVE_S + 1u, out, 4u) == 0u, "a way unheard past its window was given");
+}
+
 static int picks_now(const fzn_reach_t *r, const uint8_t *host, const fzn_udp_addr_t *using, int failed,
                      uint64_t now)
 {
@@ -319,6 +347,7 @@ int main(void)
 	test_in_use();
 	test_contact_order();
 	test_ways();
+	test_live();
 	test_ask_order();
 	test_rules();
 	printf("reach_test: %d checks, %d failure(s)\n", checks, failures);

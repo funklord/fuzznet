@@ -356,6 +356,12 @@ int fzn_node_serve_say(fzn_node_state_t *state, const uint8_t sender[FZN_PUBKEY_
  * the queues it crosses serve it first (sec 1111). 0 is unmarked. */
 int fzn_node_serve_say_marked(fzn_node_state_t *state, const uint8_t sender[FZN_PUBKEY_LEN],
                               const uint8_t *payload, size_t len, uint8_t dscp);
+/* THE SAME, and the one frame sent besides at each of `ways`, `n_ways` of them, that is not
+ * where the last frame came from: a ring, said at every way the host was heard at lately, sec
+ * 2014. How many were so sent besides into `also`, where not NULL. */
+int fzn_node_serve_say_ways(fzn_node_state_t *state, const uint8_t sender[FZN_PUBKEY_LEN],
+                            const uint8_t *payload, size_t len, uint8_t dscp,
+                            const fzn_udp_addr_t *ways, size_t n_ways, size_t *also);
 
 int fzn_node_run_once(fzn_node_state_t *state, int timeout_ms);
 

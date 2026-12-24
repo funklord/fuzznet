@@ -261,6 +261,27 @@ size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], 
 	return n;
 }
 
+size_t fzn_reach_live(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
+                      fzn_udp_addr_t *out, size_t cap)
+{
+	size_t i, j, n = 0;
+
+	if (!r || !r->pairs || !host || !out)
+		return 0;
+	for (i = 0; i < r->cap && n < cap; i++) {
+		const fzn_reach_pair_t *p = &r->pairs[i];
+
+		if (!held(p, now) || p->source != FZN_REACH_HELLO || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0
+		    || (now > p->learnt && now - p->learnt > FZN_REACH_LIVE_S))
+			continue;
+		for (j = 0; j < n && !same_remote(&out[j], &p->remote); j++)
+			;
+		if (j == n)
+			out[n++] = p->remote;
+	}
+	return n;
+}
+
 /* AN ADDRESS NOBODY OUTSIDE REACHES: a home's network's, a link's, this machine's, or one a
  * provider shares out (100.64/10, which some VPNs number their hosts from too). A name is none. */
 static int home_address(const char *text)

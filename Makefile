@@ -9623,6 +9623,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# THE SECRET, three words and an hour's work, sec 1938.
 	@timeout 400 python3 tool/live_secret.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 590 python3 tool/live_call_path.py $(BUILD_DIR)/faults/fuzznetd
+	@# A CALLEE WHOSE MAPPING CHANGES WHILE IT IS RUNG, rung at its new way, sec 2014.
+	@TMPDIR=/dev/shm timeout 430 python3 tool/live_ring_ways.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY MACHINE'S LOAD, watched from one, sec 1867.
 	@timeout 320 python3 tool/live_load.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.

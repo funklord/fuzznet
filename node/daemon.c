@@ -31603,6 +31603,28 @@ int fzn_daemon_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, siz
 	return 0;
 }
 
+/* A RING SAID AT EVERY WAY `host` WAS HEARD AT LATELY, sec 2014, as well as where its session's
+ * last frame came from: a host whose mapping changed is heard at its new way by its next hello,
+ * but nothing of the session comes from there until a ring has reached it, so a ring said in the
+ * session alone went to the port that was gone for as long as it rang. As `fzn_daemon_say`
+ * otherwise. */
+static int ring_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len)
+{
+	fzn_udp_addr_t ways[8];
+	size_t n, also = 0;
+
+	if (following_dir || !serving_state || !reach_ready()
+	    || (n = fzn_reach_live(&reach_table, host, wall_clock(), ways, sizeof(ways) / sizeof(ways[0]))) == 0u)
+		return fzn_daemon_say(host, bytes, len);
+	if (!fzn_node_serve_say_ways(serving_state, host, bytes, len, 0u, ways, n, &also))
+		return fzn_daemon_say(host, bytes, len);
+	session_doubted(host);
+	if (also)
+		say(FZN_ENTRY_DEBUG, "node/session", "a ring to %02x%02x%02x%02x said at %zu way(s) it was heard at besides its "
+		    "session's", host[0], host[1], host[2], host[3], also);
+	return 1;
+}
+
 /* ---- calls, sec 1020: sec 1017's steps 2 and 3 -------------------------------------
  *
  * A CLIENT ON THIS HOST'S SOCKET calls a contact: `add call CONTACT audio|video|both`
@@ -39484,7 +39506,7 @@ static void live_pump(void)
 			w.whom = k->participants[m].whom;
 			w.group = k->has_group ? k->group : NULL;
 			if ((len = fzn_live_write(&w, ring, sizeof(ring))) != 0
-			    && fzn_daemon_say(k->participants[m].host, ring, len)) {
+			    && ring_say(k->participants[m].host, ring, len)) {
 				if (k->participants[m].ringing != 2u)
 					k->participants[m].first_ms = now_ms;
 				k->participants[m].ringing = 2; /* said: rung, waiting for an answer */
@@ -46044,12 +46066,15 @@ static void hello_held_ways(struct pull_target *pt, int serving_fd, uint64_t now
 static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, uint64_t now)
 {
 	static uint64_t next;
+	/* TUNED IN THE FAULT BUILD ALONE, sec 2014: a host whose mapping changed is heard at its new
+	 * way by its next hello, and a test of what follows waits for it no longer than it must. */
+	const uint64_t every = FZN_TUNE("HELLO_EVERY_S", FZND_HELLO_EVERY, 3600u);
 	size_t i;
 
-	if (serving_fd < 0 || (!hello_due && now < next && next <= now + FZND_HELLO_EVERY))
+	if (serving_fd < 0 || (!hello_due && now < next && next <= now + every))
 		return;
 	hello_due = 0;
-	next = now + FZND_HELLO_EVERY;
+	next = now + every;
 	for (i = 0; i < npulls; i++) {
 		if (pulls[i].gone)
 			continue;

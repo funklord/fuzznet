@@ -98495,6 +98495,7 @@ renders it. Sabotage: five `devices-*` entries moved to `gui/pair_view.cpp`, and
 
 **Left:** diskcfgd's `pair_page` and netcfgd's `pair_view` to be replaced by this widget, in
 their trees, by their sessions.
+
 ## 2010. A member's holding told as it moves, and a removal undone not told, 2026-12-24 {#holding-told}
 
 Status:  settled 2026-12-24
@@ -98902,3 +98903,42 @@ pass. `live_together` fails under load with or without this: eight copies of eac
 two runs of several at once, four new and two old passed, and alone on the ml350 at load 80 one of each failed, in its
 reaching (`0: just joined`, `rrpc status` holding a loop 3 s) before any group line -- a
 fault of its own, not read here.
+
+## 2014. A ring is said at every way the callee was heard at lately, 2026-12-24 {#ring-every-way}
+
+Status:  settled 2026-12-24
+Decides: ring-every-way
+
+fuzzypickles (read at a997cb61): a callee whose mapping changed while it was rung was rung at
+the port that was gone for the whole of a 60 s ring, though its new way was heard within a
+second. The way chosen was not the round's (`fzn_reach_pick`, sec 1916) but the session's: a
+ring is a word in a session (sec 1018), and `fzn_node_serve_say` says every word to where the
+session's last frame came from. The callee's hellos move the reach table, not the session, and
+nothing of the session comes from the new way until a ring has reached the callee and it says
+RINGING back -- so nothing moved it. With RINGING heard once, sec 1072's renewal does not come
+either, and the call ends as gone at both ends 5 s on (`FZN_LIVE_RING_SILENT_MS`).
+
+**Each ring is said at every way heard lately, as well as at the session's.** `ring_say`
+(node/daemon.c) asks `fzn_reach_live` (node/reach.h) for each remote the callee said hello from
+within `FZN_REACH_LIVE_S`, and `fzn_node_serve_say_ways` (node/serve.h) sends the one sealed
+frame to the session's remote and to each of those besides. The callee opens whichever comes
+first and refuses the second by its counter (`FZN_SESSION_FRAME_ERR_REPLAY`), so two live ways
+cost a datagram a second while ringing and say nothing twice. Its RINGING back then comes by the
+new way and moves the session there, as any frame does. Rings alone: every other word of a call
+goes where the session is, and a call up has its own way of finding a path gone (sec 1875).
+
+Rejected: re-picking a way at each ring by `fzn_reach_pick`, which keeps the way in use while it
+is live, and the old mapping stays live by its hellos for 50 s after it is gone; and moving the
+session's remote to the newest hello, which a host behind two networks would turn at every hello.
+
+`FZN_TUNE_HELLO_EVERY_S` (the fault build alone) sets how often a host says hello, 20 s
+otherwise, so a test hears a host at its new way within a second.
+
+**Tested:** `tool/live_ring_ways.py`, in `make livecheck-faults`: B behind a NAT the script
+plays, A rings B, the mapping changes, and A rings B at the new way within 2 s of hearing it
+there, the call still ringing at both ends 6 s on and put up by B's answer. Against the daemon
+before, b failed ("A never rang B at port ... within 4 s"); four copies at once all passed, rung
+1.0 s after the hello. `reach_test`'s `test_live` (each way heard within the window once, the old
+mapping beside the new, neither a told nor an introduced address, none past the window).
+Sabotage: `ring-said-in-session-alone`, `ring-ways-unsent` (live_ring_ways b) and
+`ring-ways-unheard-kept` (reach_test), each caught.

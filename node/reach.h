@@ -146,6 +146,13 @@ int fzn_reach_floor_of(const fzn_reach_floor_t *f, uint32_t *ms);
 size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
                       fzn_udp_addr_t *out, size_t cap);
 
+/* EVERY WAY `host` WAS HEARD AT within FZN_REACH_LIVE_S of `now`, by its hellos, each remote
+ * once, into `out`, at most `cap`: how many were written, sec 2014. A ring is said at each: a
+ * host whose mapping changed is heard at its new way at its next hello, and a ring said only
+ * where the session last heard it goes to the port that is gone until something else moves it. */
+size_t fzn_reach_live(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
+                      fzn_udp_addr_t *out, size_t cap);
+
 /* WHETHER WHAT CAME FROM `from` IS TO GO ON, sec 1918, to a host asked at `at`, both address
  * text: whether whoever gave it here may not reach that host itself. `told` is whether `at` is
  * where that host says it is.
