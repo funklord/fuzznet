@@ -485,19 +485,29 @@ bool fzn_location_view::refresh()
 		/* EVERY CONTACT A ROW, sec 1119: one whose position does not reach
 		 * this host can still be granted this host's, which needs a row to
 		 * choose. Only ordinary contacts: one in a state is served nothing. */
+		bool following_read = false;
 		for (size_t k = 0; k < peers.count; k++) {
 			const fzn_rpc_peer_list_entry_t *p = &peers.entries[k];
 			QString name = QString::fromUtf8(p->name, (int)p->name_len);
 			if (p->state != FZN_RPC_CONTACT_ACTIVE
 			    || !m_table->findItems(name, Qt::MatchExactly).isEmpty())
 				continue;
+			/* FOLLOWING, the node asks every contact (sec 2016's words):
+			 * read once, and only where somebody has no position. */
+			if (!following_read) {
+				fzn_rpc_config_get_resp_t got;
+				memset(&got, 0, sizeof got);
+				m_following = fzn_rpc_config_get(&m_rpc->c, "location.follow", 15, &got) == FZN_RPC_OK
+				              && got.value_len == 2 && !memcmp(got.value, "on", 2);
+				following_read = true;
+			}
 			int r = m_table->rowCount();
 			m_table->setRowCount(r + 1);
 			m_table->setItem(r, 0, new QTableWidgetItem(name));
-			m_table->setItem(r, 1, new QTableWidgetItem(tr("not shared with you")));
-			for (int k2 = 2; k2 < 5; k2++)
+			for (int k2 = 1; k2 < 5; k2++)
 				m_table->setItem(r, k2, new QTableWidgetItem(QString()));
-			m_table->setItem(r, COL_PHONE, new QTableWidgetItem(name + QLatin1Char('\n') + tr("not shared with you")));
+			m_table->setItem(r, COL_PHONE, new QTableWidgetItem(QString()));
+			say_no_fix(r);
 			m_table->item(r, 0)->setData(Qt::UserRole,
 			                             p->share_location ? (int)p->share_precision : -1);
 		}
@@ -653,7 +663,37 @@ bool fzn_location_view::fetch()
 	}
 	m_asked.insert(name, at);
 	m_status->setText(tr("Asked %1 where they are.").arg(name));
+	if (!m_fixes.contains(name))
+		say_no_fix(row);
 	return true;
+}
+
+/* A CONTACT WITH NO POSITION HERE, sec 2016: "not shared with you" was
+ * said of everybody with none, also of somebody who shares and was never
+ * asked. Whether they share is known only by asking, so what is said is
+ * what this host has done: not asked, asked a round ago or less, or asked
+ * -- here or by following -- with nothing back. */
+QString fzn_location_view::no_fix_words(const QString &name) const
+{
+	const uint32_t asked = m_asked.value(name, 0);
+
+	if (asked && now() - asked < FZN_LOCATION_VIEW_ANSWER_S)
+		return tr("asked; waiting for their answer");
+	if (asked || m_following)
+		return tr("asked; nothing came: not shared with you, or not reached");
+	return tr("not asked yet: Ask where they are");
+}
+
+void fzn_location_view::say_no_fix(int row)
+{
+	QTableWidgetItem *name = m_table->item(row, 0), *where = m_table->item(row, 1),
+	                 *phone = m_table->item(row, COL_PHONE);
+
+	if (!name || !where || !phone)
+		return;
+	const QString said = no_fix_words(name->text());
+	where->setText(said);
+	phone->setText(name->text() + QLatin1Char('\n') + said);
 }
 
 bool fzn_location_view::share(bool on)

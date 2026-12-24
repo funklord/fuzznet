@@ -95,8 +95,15 @@ QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *ro
 	return text;
 }
 
-QString fzn_backup_notice_text(bool before, const QString &page)
+QString fzn_backup_notice_text(bool before, const QString &page, const QString &where)
 {
+	if (!where.isEmpty())
+		return before ? tr_("This is your only device, and its last backup is more than three months old. Back it up "
+		                    "into a file again, %1.")
+		                        .arg(where)
+		              : tr_("This is your only device: lose it, and everybody you know here and all you have written "
+		                    "is gone. Back it up into a file, %1.")
+		                        .arg(where);
 	if (!page.isEmpty())
 		return before ? tr_("This is your only device, and its last backup is more than three months old. Back it up "
 		                    "into a file again, under More choices on the %1 page.")
@@ -104,20 +111,26 @@ QString fzn_backup_notice_text(bool before, const QString &page)
 		              : tr_("This is your only device: lose it, and everybody you know here and all you have written "
 		                    "is gone. Back it up into a file, under More choices on the %1 page.")
 		                        .arg(page);
+	/* NO PLACE SAID, sec 2016: "under More choices where your devices are
+	 * listed" sent a person to a button the host may not have. */
 	return before ? tr_("This is your only device, and its last backup is more than three months old. Back it up "
-	                    "into a file again, under More choices where your devices are listed.")
+	                    "into a file again.")
 	              : tr_("This is your only device: lose it, and everybody you know here and all you have written "
-	                    "is gone. Back it up into a file, under More choices where your devices are listed.");
+	                    "is gone. Back it up into a file.");
 }
 
-QString fzn_spare_notice_text(const QString &page)
+QString fzn_spare_notice_text(const QString &page, const QString &where)
 {
+	if (!where.isEmpty())
+		return tr_("Two of your devices are in charge. Were one stolen and made to put the other out, nobody could "
+		           "tell which is yours: a spare on paper settles that. Make one %1.")
+		        .arg(where);
 	if (!page.isEmpty())
 		return tr_("Two of your devices are in charge. Were one stolen and made to put the other out, nobody could "
 		           "tell which is yours: a spare on paper settles that. Make one under More choices on the %1 page.")
 		        .arg(page);
 	return tr_("Two of your devices are in charge. Were one stolen and made to put the other out, nobody could tell which "
-	           "is yours: a spare on paper settles that. Make one under More choices where your devices are listed.");
+	           "is yours: a spare on paper settles that. Make one.");
 }
 
 QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const fzn_rpc_clock_list_t &rows)
@@ -132,7 +145,7 @@ QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const f
 }
 
 bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature,
-                           unsigned *about, const QString &devices_page)
+                           unsigned *about, const QString &devices_page, const fzn_notice_where_t &where)
 {
 	fzn_gui_rpc rpc;
 	fzn_rpc_clock_estate_t estate;
@@ -185,7 +198,8 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
 		if (alone && somebody && fzn_rpc_backup_when(&rpc.c, &when) == FZN_RPC_OK
 		    && (!when || now - (qint64)when > 90 * 86400)) {
-			const QString said = fzn_backup_notice_text(when != 0, devices_page);
+			const QString said = fzn_backup_notice_text(when != 0, devices_page,
+			                                            where ? where(FZN_NOTICE_BACKUP) : QString());
 			*which |= (unsigned)FZN_NOTICE_BACKUP;
 			*text = text->isEmpty() ? said : *text + QLatin1Char('\n') + said;
 			*signature += when ? QStringLiteral("|b90") : QStringLiteral("|b0");
@@ -199,7 +213,7 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 		size_t n_spares = 0;
 		if (fzn_rpc_roots(&rpc.c, roots) == FZN_RPC_OK && roots->count == 2 && !roots->more
 		    && fzn_rpc_spare_list(&rpc.c, spares, sizeof spares / sizeof spares[0], &n_spares) == FZN_RPC_OK && !n_spares) {
-			const QString said = fzn_spare_notice_text(devices_page);
+			const QString said = fzn_spare_notice_text(devices_page, where ? where(FZN_NOTICE_SPARE) : QString());
 			*which |= (unsigned)FZN_NOTICE_SPARE;
 			*text = text->isEmpty() ? said : *text + QLatin1Char('\n') + said;
 			*signature += QStringLiteral("|s2");

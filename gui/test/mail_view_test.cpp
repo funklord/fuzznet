@@ -16,6 +16,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollBar>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +61,94 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "ok 3 0 " ID_A ",1733313600,0,0,Anna,Lunch " ID_B
 		                        ",1733213700,1,1,Grace%%20Hopper,R%%c3%%a4kning " ID_C ",0,0,0,,\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
+}
+
+/* MANY MAIL, sec 2016: `many_total` of them, the node's pages of 50 as a
+ * text node's would be, each asked recorded. */
+static size_t many_total;
+static QStringList many_asked;
+
+static size_t many(void *ctx, const char *line, char *reply, size_t cap)
+{
+	unsigned from = 0;
+	QByteArray out;
+
+	(void)ctx;
+	many_asked << QString::fromUtf8(line);
+	if (!strcmp(line, "get mail unread"))
+		return (size_t)snprintf(reply, cap, "ok 7\n");
+	if (sscanf(line, "list mail %u", &from) != 1)
+		return (size_t)snprintf(reply, cap, "error unknown\n");
+	if (from > many_total)
+		return (size_t)snprintf(reply, cap, "malformed past the last mail\n");
+	out = "ok " + QByteArray::number((qulonglong)many_total) + ' ' + QByteArray::number(from);
+	for (size_t i = from; i < many_total && i < from + 50u; i++) {
+		char id[65];
+
+		snprintf(id, sizeof(id), "%064zx", i + 1u);
+		out += ' ' + QByteArray(id) + ',' + QByteArray::number(1733313600LL - (long long)i * 60) + ",1,0,P"
+		       + QByteArray::number((qulonglong)i) + ",S" + QByteArray::number((qulonglong)i);
+	}
+	return (size_t)snprintf(reply, cap, "%s\n", out.constData());
+}
+
+static bool many_asked_from(unsigned from)
+{
+	return many_asked.contains(QStringLiteral("list mail %1").arg(from));
+}
+
+/* A PAGE AT A TIME, sec 2016: 450 mail, the first 200 asked, the rest by
+ * Show more and by scrolling to the end, a refresh asking for as many as
+ * are shown, and a filter said to search only those. */
+static void test_a_page_at_a_time(void)
+{
+	many_total = 450;
+	fzn_mail_view v(many, nullptr);
+	QPushButton *more = nullptr;
+
+	for (QPushButton *b : v.findChildren<QPushButton *>())
+		if (b->text().startsWith(QStringLiteral("Show")))
+			more = b;
+	v.resize(400, 300);
+	v.show();
+	CHECK(v.refresh() && v.rows().size() == (int)FZN_MAIL_VIEW_PAGE && many_asked_from(150) && !many_asked_from(200),
+	      "450 mail were read at once, not a page of them");
+	CHECK(v.status() == QStringLiteral("200 of 450 shown. 7 unread.") && more && more->isVisibleTo(&v)
+	              && more->text() == QStringLiteral("Show 200 more"),
+	      "what is not shown was not said, or Show more not offered");
+	many_asked.clear();
+	if (more)
+		more->click();
+	CHECK(v.rows().size() == 400 && many_asked_from(200) && !many_asked_from(0) && !many_asked_from(400)
+	              && v.rows().value(200) == QStringLiteral("2024-12-04 08:40  P200  S200"),
+	      "Show more did not add the next page, from where the shown end");
+	CHECK(v.status() == QStringLiteral("400 of 450 shown. 7 unread.") && more->text() == QStringLiteral("Show 50 more"),
+	      "the count after a page was not said");
+	/* SCROLLED TO THE END, the rest. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+
+		QApplication::processEvents();
+		if (list)
+			list->verticalScrollBar()->setValue(list->verticalScrollBar()->maximum());
+		CHECK(list && v.rows().size() == 450 && !more->isVisibleTo(&v), "scrolled to the end, the rest did not come");
+	}
+	many_asked.clear();
+	CHECK(v.refresh() && v.rows().size() == 450 && !many_asked_from(450),
+	      "a refresh did not ask again for as many as were shown");
+	/* A FILTER SEARCHES WHAT IS SHOWN, and says so while there is more. */
+	{
+		fzn_mail_view w(many, nullptr);
+
+		CHECK(w.refresh(), "fixture: a second view");
+		w.filter(QStringLiteral("P42"));
+		CHECK(w.rows().size() == 1 && w.status().endsWith(QStringLiteral("Only those shown are searched: Show more for the rest.")),
+		      "a filter over a page did not say it searched only that page");
+		/* FEWER MAIL THAN WERE SHOWN, between two pages: asked again. */
+		many_total = 100;
+		CHECK(w.more() && w.rows().size() == 1 && !w.status().contains(QStringLiteral("Only those")),
+		      "fewer mail between two pages were not asked again");
+	}
 }
 
 int main(int argc, char **argv)
@@ -234,6 +323,7 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("No mail."), "no mail was not said");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
+	test_a_page_at_a_time();
 	if (failures) {
 		fprintf(stderr, "mail_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

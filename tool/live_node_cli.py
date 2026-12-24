@@ -12,7 +12,9 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
        said with the face's name before the words
     f  `search --text kind:audio/ogg` lists a file the library holds by its
        kind alone, and another kind lists nothing (sec 1590); its words
-       with its kind left out find nothing, with another kind's, it (1591)
+       with its kind left out find nothing, with another kind's, it (1591);
+       `library-list --kind` lists that kind alone, `audio` every audio/
+       kind, case aside, and a kind none has said so (sec 2016)
     g  `notes-labels --labels` splits only at a comma not escaped: `Team\,s`
        is one label holding a comma, `a\\b` one holding a backslash (sec 1702)
     h  `backup --out` and `restore --from`, the passphrase piped (sec 1761): one
@@ -406,7 +408,28 @@ def main(argv):
 			r = cli(prog, ["search", "--text", "harbour -kind:image/jpeg"] + at)
 			if "harbour.ogg" not in r.stdout:
 				raise failed("f: harbour -kind:image/jpeg listed %r" % r.stdout)
-			print("livecheck: f: a file listed by its kind alone, and its words with a kind left out")
+			# LIBRARY-LIST --KIND (sec 2016): taken and not used, it listed
+			# every file whatever kind was asked.
+			other = os.path.join(scratch, "pier.jpg")
+			with open(other, "wb") as f:
+				f.write(os.urandom(2000))
+			r = cli(prog, ["blob-add", "--file", other, "--private"] + at)
+			said = dict(ln.split(":", 1) for ln in r.stdout.splitlines()[:2])
+			cli(prog, ["library-add", "--root", said["root"].strip(), "--key", said["key"].strip(), "--name",
+			           "pier.jpg", "--kind", "image/jpeg", "--size", "2000"] + at)
+			r = cli(prog, ["library-list"] + at)
+			if "harbour.ogg" not in r.stdout or "pier.jpg" not in r.stdout:
+				raise failed("f: library-list listed %r" % r.stdout)
+			for kind, want, not_want in (("audio/ogg", "harbour.ogg", "pier.jpg"), ("audio", "harbour.ogg", "pier.jpg"),
+			                             ("IMAGE/JPEG", "pier.jpg", "harbour.ogg")):
+				r = cli(prog, ["library-list", "--kind", kind] + at)
+				if want not in r.stdout or not_want in r.stdout:
+					raise failed("f: library-list --kind %s listed %r" % (kind, r.stdout))
+			r = cli(prog, ["library-list", "--kind", "video"] + at)
+			if "harbour.ogg" in r.stdout or "pier.jpg" in r.stdout or "no file of kind video, of 2 in the library" not in r.stdout:
+				raise failed("f: library-list --kind video listed %r" % r.stdout)
+			print("livecheck: f: a file listed by its kind alone, and its words with a kind left out; "
+			      "library-list by a kind and by its first part")
 
 			# g: LABELS AS THE WINDOW READS THEM (sec 1702).
 			r = cli(prog, ["notes-add", "--title", "Labelled"] + at)

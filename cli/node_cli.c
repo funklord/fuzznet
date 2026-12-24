@@ -262,9 +262,11 @@ static const char *const usage_pieces[] = {
 	      "  library-add --root HEX --key HEX [--name N] [--kind K] [--size N]\n"
 	      "            [--duration MS]                    (say this host holds a file, and\n"
 	      "                 what it is. Calling this IS the claim: nothing verifies it, and\n"
-	      "                 other hosts will come here for the bytes)\n"
-	      "  library-list                                 (every file any of your hosts\n"
-	      "                 holds, with how many hold each and whether this one does)\n"
+	      "                 other hosts will come here for the bytes)\n",
+	      "  library-list [--kind K]                      (every file any of your hosts\n"
+	      "                 holds, with how many hold each and whether this one does;\n"
+	      "                 with --kind those of that kind alone, audio/ogg, or audio\n"
+	      "                 for every audio/ kind)\n"
 	      "  library-show --root HEX                      (one file: what it is, whether this\n"
 	      "                 host holds it, and the key of every host that claims it)\n"
 	      "  music-list [--root HEX]                      (the music your hosts hold, by\n"
@@ -1986,14 +1988,31 @@ static int do_sticker_send(const char *to, const char *to_group, const char *roo
 	return 0;
 }
 
-/* library-list: the whole listing, however many pages it took. */
-static int do_library_list(void) {
+/* WHETHER A FILE's KIND IS THE ONE ASKED, sec 2016: the whole kind, or
+ * where no '/' was given its first part, case aside as MIME types are. */
+static int kind_is(const char *kind, size_t kind_len, const char *asked) {
+	const size_t n = strlen(asked);
+	if (kind_len == n) return strncasecmp(kind, asked, n) == 0;
+	return !strchr(asked, '/') && kind_len > n && kind[n] == '/' && strncasecmp(kind, asked, n) == 0;
+}
+
+/* library-list: the whole listing, however many pages it took; with
+ * --kind, the files of that kind alone. Taken and not used before sec
+ * 2016, so `--kind audio` listed every file. */
+static int do_library_list(const char *kind) {
 	static fzn_rpc_library_list_all_t all;
+	size_t listed = 0;
+	if (kind && !*kind) {
+		say("library-list --kind takes a kind, audio/ogg or audio\n");
+		return 2;
+	}
 	const int rc = fzn_rpc_library_list(&g_call, &all);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* Every row's holders and size come with the listing (2026-11-09). */
 	for (size_t i = 0; i < all.count; i++) {
 		const fzn_rpc_library_list_entry_t *e = &all.entries[i];
+		if (kind && (e->unreadable || !kind_is(e->kind, e->kind_len, kind))) continue;
+		listed++;
 		/*
 		 * HERE OR ELSEWHERE, said plainly, because it is the one thing
 		 * that decides whether playing this costs a transfer. The holder
@@ -2020,7 +2039,13 @@ static int do_library_list(void) {
 		print_hex(e->root, sizeof e->root);
 		printf("\n");
 	}
-	if (all.count == 0) printf("the library is empty\n");
+	if (all.count == 0)
+		printf("the library is empty\n");
+	else if (!listed) {
+		char safe[2 * 64 + 1];
+		printf("no file of kind %s, of %zu in the library\n", fzn_rpc_tty_escape(kind, strlen(kind), safe, sizeof safe),
+		       all.count);
+	}
 	return 0;
 }
 
@@ -8575,7 +8600,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);
-	if (strcmp(cmd, "library-list") == 0) return do_library_list();
+	if (strcmp(cmd, "library-list") == 0) return do_library_list(o->kind);
 	if (strcmp(cmd, "music-list") == 0) return do_music_list(o->root);
 	if (strcmp(cmd, "photo-list") == 0) return do_photo_list();
 	if (strcmp(cmd, "library-read-tags") == 0) return do_library_read_tags();

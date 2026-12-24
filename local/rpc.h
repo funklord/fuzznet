@@ -1150,6 +1150,12 @@ int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *cou
  * by their newest mail, each mail before its replies, the replies oldest
  * first, `depth` how far down it answers. */
 int fzn_rpc_mail_threads(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total);
+/* A PAGE OF EITHER (fuzznet sec 2016): at most `cap` rows from the
+ * `from`th, in one request, `total` how many there are in all -- so a
+ * view asks for what it shows rather than for every mail there is. A
+ * `from` past the last is refused. */
+int fzn_rpc_mail_page(fzn_rpc_t *c, int threads, size_t from, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count,
+                      size_t *total);
 
 /* A MAIL MARKED READ (`read` 1) OR UNREAD (fuzznet sec 1693), for every
  * host of this user's: `*changed` 0 where it was so already, when nothing

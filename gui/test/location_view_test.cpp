@@ -202,8 +202,8 @@ int main(int argc, char **argv)
 	QStringList rows = v.rows();
 	/* DAN SHARES NOTHING BACK and still has a row to be granted from,
 	 * sec 1119; a suspended contact has none. */
-	CHECK(rows.size() == 3 && rows.value(2).startsWith("dan | not shared with you"),
-	      "not one row a contact, or dan, who shares nothing, had none");
+	CHECK(rows.size() == 3 && rows.value(2).startsWith("dan | not asked yet: Ask where they are"),
+	      "not one row a contact, or dan, never asked, had none or was said not to share");
 	CHECK(rows.value(0).startsWith("bob | 59.34000, 18.06000 | within 10 m | 1 min ago")
 	              && rows.value(0).contains("km") && rows.value(0).endsWith(QString::fromUtf8("N 0\xc2\xb0")),
 	      "bob's fix, its age, its distance or its direction north, in degrees too, was not said");
@@ -474,6 +474,36 @@ int main(int argc, char **argv)
 		CHECK(width <= 412, "at font scale 1.5 the view is wider than a 412 px phone");
 		if (width > 412)
 			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
+	}
+	/* NOT ASKED, WAITING, OR NOTHING CAME, sec 2016: "not shared with you"
+	 * was said of dan before anybody had asked him. */
+	{
+		const QHash<QString, QString> cells = loc_cells;
+		const int shared = dan_shares;
+
+		loc_cells.clear();
+		dan_shares = 0;
+		fzn_location_view w(node, nullptr);
+		w.set_now(NOW);
+		CHECK(w.refresh() && w.rows().value(2).startsWith("dan | not asked yet: Ask where they are")
+		              && w.rows().value(2).endsWith("| "),
+		      "dan, never asked, was not said to be not asked yet");
+		w.select(2);
+		last[0] = '\0';
+		CHECK(w.fetch() && !strcmp(last, "fetch stream location dan")
+		              && w.rows().value(2).startsWith("dan | asked; waiting for their answer"),
+		      "dan, just asked, was not said to be waited for");
+		w.set_now(NOW + FZN_LOCATION_VIEW_ANSWER_S);
+		CHECK(w.refresh() && w.rows().value(2).startsWith("dan | asked; nothing came: not shared with you, or not reached"),
+		      "dan, asked a round ago and silent, was not said to share nothing or not be reached");
+		/* FOLLOWING, the node asks everybody: nobody is "not asked". */
+		loc_cells.insert(QStringLiteral("location/follow"), QStringLiteral("on"));
+		fzn_location_view f(node, nullptr);
+		f.set_now(NOW);
+		CHECK(f.refresh() && f.rows().value(2).startsWith("dan | asked; nothing came"),
+		      "while following, dan was said not to be asked");
+		loc_cells = cells;
+		dan_shares = shared;
 	}
 	fzn_test_shot(&v, "location_view");
 	if (failures) {

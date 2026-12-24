@@ -113,6 +113,10 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_name = new QLineEdit(this);
 	m_name->setPlaceholderText(tr("Name"));
 	m_approve = new QPushButton(tr("Approve"), this);
+	m_approve_why = fzn_plain_label(this);
+	m_approve_why->setWordWrap(true);
+	m_approve_why->setAccessibleName(tr("Why Approve waits"));
+	m_approve_why->hide();
 	m_reject = new QPushButton(tr("Reject"), this);
 	m_rename = new QPushButton(tr("Rename"), this);
 	m_remove = new QPushButton(tr("Remove"), this);
@@ -255,6 +259,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 
 		fzn_no_margins(row);
 		row->addLayout(answer);
+		row->addWidget(m_approve_why);
 	}
 	m_answer_row->hide();
 	col->addWidget(m_answer_row);
@@ -334,10 +339,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_approve, &QPushButton::clicked, [this]() { approve(); });
 	/* THE NAME TYPED (sec 1553): Approve follows it, and Enter does what
 	 * the choice offers -- approves a request, renames a contact. */
-	connect(m_name, &QLineEdit::textChanged, [this](const QString &typed) {
-		const int row = m_requests->currentRow();
-		m_approve->setEnabled(row >= 0 && row < m_keys->request.size() && !typed.trimmed().isEmpty());
-	});
+	connect(m_name, &QLineEdit::textChanged, [this](const QString &) { approve_state(); });
 	fzn_enter_key(m_name, Qt::EnterKeyDone);
 	connect(m_name, &QLineEdit::returnPressed, [this]() {
 		const int request = m_requests->currentRow();
@@ -971,8 +973,29 @@ void fzn_contacts_view::select_contact(int row)
 			(void)open_check(true);
 	}
 	m_remove->setEnabled(chosen);
-	m_approve->setEnabled(false);
+	approve_state();
 	m_reject->setEnabled(false);
+}
+
+/* NAMED FIRST (sec 1553): Approve waits for a name, as the node would
+ * refuse none -- and WHY IT WAITS IS SAID BESIDE IT, sec 2016: the reason
+ * was a line at the foot of the view, far below a greyed button, and gone
+ * at the next act's answer. */
+void fzn_contacts_view::approve_state()
+{
+	const int row = m_requests->currentRow();
+	const bool chosen = row >= 0 && row < m_keys->request.size() && m_requests->item(row, 0);
+	const bool named = !m_name->text().trimmed().isEmpty();
+	QString why;
+
+	if (chosen && !named)
+		why = m_requests->item(row, 0)->text() == tr("(no name given)")
+		              ? tr("Their request gives no name: type one in Name to approve them.")
+		              : tr("Type a name in Name to approve them.");
+	m_approve->setEnabled(chosen && named);
+	m_approve->setToolTip(why.isEmpty() ? QString() : fzn_plain_tip(why));
+	m_approve_why->setText(why);
+	m_approve_why->setVisible(!why.isEmpty());
 }
 
 void fzn_contacts_view::select_request(int row)
@@ -1006,9 +1029,7 @@ void fzn_contacts_view::select_request(int row)
 		}
 		m_name_for = key;
 	}
-	/* NAMED FIRST (sec 1553): Approve waits for a name, as the node would
-	 * refuse none. */
-	m_approve->setEnabled(chosen && !m_name->text().trimmed().isEmpty());
+	approve_state();
 	m_reject->setEnabled(chosen);
 	m_rename->setText(tr("Rename"));
 	m_rename->setEnabled(false);

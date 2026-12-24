@@ -56,6 +56,9 @@ class QTableWidget;
 #define FZN_LOCATION_VIEW_FRESH_S 300u
 /* ASKING A CONTACT AGAIN within this is said, with when it was asked. */
 #define FZN_LOCATION_VIEW_ASK_GAP_S 5u
+/* HOW LONG AN ASKED CONTACT's ANSWER IS WAITED FOR before its row says
+ * nothing came, sec 2016: a round. */
+#define FZN_LOCATION_VIEW_ANSWER_S 60u
 
 class fzn_location_view : public QWidget {
 public:
@@ -166,6 +169,12 @@ private:
 	/* When each contact was last asked, for "too soon" (FZN_LOCATION_VIEW_ASK_GAP_S). */
 	QHash<QString, uint32_t> m_asked;
 	uint32_t now() const;
+	/* WHY NO POSITION SHOWS for a contact, sec 2016: not asked yet, asked
+	 * and waiting, or asked and nothing came. */
+	QString no_fix_words(const QString &name) const;
+	void say_no_fix(int row);
+	/* Whether the node asks every contact, as of the last refresh. */
+	bool m_following = false;
 	QPushButton *m_map;
 	fzn_compass_rose *m_rose;
 	fzn_heading_feed *m_feed;

@@ -526,6 +526,16 @@ static void test_the_mail_is_read(void)
 	      "a mail's id, date, sender and subject were not read");
 	CHECK(rows[0].read == 1 && rows[1].read == 0 && rows[2].read == 0, "whether a mail was read was not read");
 	CHECK(!rows[0].flagged && rows[1].flagged && !rows[2].flagged, "whether a mail was flagged was not read");
+	/* A PAGE FROM THE THIRD, sec 2016: asked from there, and no further
+	 * than the room given. */
+	{
+		struct script page = { { "ok 9 2 " ID_A ",0,0,0,Grace%20Hopper,Old " ID_B ",5,1,0,Bo,Hi" }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &page);
+		CHECK(fzn_rpc_mail_page(&c, 0, 2, rows, 2, &count, &total) == FZN_RPC_OK && count == 2 && total == 9
+		              && !strcmp(page.asked[0], "list mail 2") && page.at == 1 && !strcmp(rows[1].from, "Bo"),
+		      "a page of the mail from the third was not asked from there, or read past its room");
+	}
 	on(&c, &bad);
 	CHECK(fzn_rpc_mail(&c, rows, 4, &count, &total) != FZN_RPC_OK, "a date that is none was taken");
 	on(&c, &unread_bad);
@@ -6315,6 +6325,13 @@ static void test_older_note_calls_in_binary(void)
 		              && !strcmp(rows[0].from, "Anna") && !strcmp(rows[0].subject, "Lunch") && mail.asked[0][1] == 0xae
 		              && mail.asked[0][2] == 1u && mail.asked_len[0] == 11u && mail.asked[0][10] == 2u,
 		      "the mail in conversations was not asked in binary with the room given, its row read");
+		/* A PAGE, sec 2016: its FROM in the one request. */
+		mail.at = 0;
+		bon(&c, &mail);
+		CHECK(fzn_rpc_mail_page(&c, 0, 3, rows, 2, &count, &total) == FZN_RPC_OK && count == 1u && total == 5u
+		              && mail.asked[0][1] == 0xae && mail.asked[0][2] == 0u && mail.asked[0][6] == 3u
+		              && mail.asked[0][10] == 2u,
+		      "a page of the mail was not asked in binary from where it starts");
 	}
 
 	/* A NODE OF BEFORE, which reads none: the verbs, as they were. */

@@ -9874,13 +9874,14 @@ static void mail_each(void *ctx, const uint8_t *msg, size_t len) {
 	memcpy(r->subject, fzn_notes_local_mail_row_subject_ptr(b), r->subject_len);
 }
 
-static int mail_binary(fzn_rpc_t *c, int threads, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total,
-                       int *text) {
+static int mail_binary(fzn_rpc_t *c, int threads, size_t from, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count,
+                       size_t *total, int *text) {
 	uint8_t row[16], msg[24];
 	uint32_t row_len = 0, msg_len = 0;
 	struct mail_answer a;
 	const uint32_t want = cap > UINT32_MAX ? UINT32_MAX : (uint32_t)cap;
-	if (fzn_notes_local_mail_build(row, sizeof row, (uint8_t)(threads ? 1 : 0), 0u, want, &row_len) != SITU_OK
+	if (from > UINT32_MAX) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "past the last mail");
+	if (fzn_notes_local_mail_build(row, sizeof row, (uint8_t)(threads ? 1 : 0), (uint32_t)from, want, &row_len) != SITU_OK
 	    || fzn_notes_local_message_build_mail(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len) != SITU_OK)
 		return encode_failed(c);
 	memset(&a, 0, sizeof a);
@@ -9898,16 +9899,17 @@ static int mail_binary(fzn_rpc_t *c, int threads, fzn_rpc_mail_row_t *rows, size
 	return FZN_RPC_OK;
 }
 
-static int mail_list(fzn_rpc_t *c, int threads, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total) {
+static int mail_list(fzn_rpc_t *c, int threads, size_t from, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count,
+                     size_t *total) {
 	char arg[48];
-	size_t index = 0;
+	size_t index = from;
 	*count = 0;
 	*total = 0;
 	{
 		/* IN BINARY FIRST, sec 2002; by the verb, page by page, where the
 		 * node reads none. */
 		int text = 0;
-		const int rc = mail_binary(c, threads, rows, cap, count, total, &text);
+		const int rc = mail_binary(c, threads, from, rows, cap, count, total, &text);
 		if (!text) return rc;
 		*count = 0;
 		*total = 0;
@@ -9938,11 +9940,16 @@ static int mail_list(fzn_rpc_t *c, int threads, fzn_rpc_mail_row_t *rows, size_t
 }
 
 int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total) {
-	return mail_list(c, 0, rows, cap, count, total);
+	return mail_list(c, 0, 0, rows, cap, count, total);
 }
 
 int fzn_rpc_mail_threads(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total) {
-	return mail_list(c, 1, rows, cap, count, total);
+	return mail_list(c, 1, 0, rows, cap, count, total);
+}
+
+int fzn_rpc_mail_page(fzn_rpc_t *c, int threads, size_t from, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count,
+                      size_t *total) {
+	return mail_list(c, threads ? 1 : 0, from, rows, cap, count, total);
 }
 
 int fzn_rpc_mail_read_set(fzn_rpc_t *c, const uint8_t id[32], int read, int *changed) {

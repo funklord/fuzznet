@@ -158,6 +158,10 @@ private:
 	QTableWidget *m_requests;
 	QLineEdit *m_name;
 	QPushButton *m_approve;
+	/* WHY APPROVE WAITS, beside it (sec 2016): greyed, it said nothing. */
+	class QLabel *m_approve_why = nullptr;
+	/* Approve on, or off with its reason beside it and as its tooltip. */
+	void approve_state();
 	QPushButton *m_reject;
 	QPushButton *m_rename;
 	QPushButton *m_remove;

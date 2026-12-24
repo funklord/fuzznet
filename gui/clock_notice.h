@@ -38,6 +38,8 @@
 #include <QHash>
 #include <QString>
 
+#include <functional>
+
 extern "C" {
 #include "../local/rpc.h"
 }
@@ -59,24 +61,33 @@ QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *ro
 
 /* A PERSON'S ONLY DEVICE NOT BACKED UP, sec 1761, or not for three months
  * (`before`): the same line says it, as nobody looks for it until too late.
- * `page`, where given, is the host's own name for the page its devices are
- * listed on (fzn_hosts_view's), so the words send a person where the host's
- * button does; without it, "where your devices are listed". */
-QString fzn_backup_notice_text(bool before, const QString &page = QString());
+ * WHERE IT IS DONE is the host's to say, sec 2016, as only it knows its
+ * pages: `where`, given, is its own words for the place, put after the act
+ * ("Back it up into a file, WHERE."); else `page`, given, is the host's
+ * name for the page fzn_hosts_view is on, and the words send a person
+ * under its More choices there; with neither, the act is said and no place,
+ * rather than a page or a button the host may not have. */
+QString fzn_backup_notice_text(bool before, const QString &page = QString(), const QString &where = QString());
 
 /* EXACTLY TWO IN CHARGE AND NO SPARE, secs 1862 and 1870: were one stolen and made to put the
- * other out, nobody could tell which is the owner's. One line, dismissed for good. */
-QString fzn_spare_notice_text(const QString &page = QString());
+ * other out, nobody could tell which is the owner's. One line, dismissed for good. `page` and
+ * `where` as fzn_backup_notice_text takes them. */
+QString fzn_spare_notice_text(const QString &page = QString(), const QString &where = QString());
 
 /* WHICH OF THEM A NOTICE SAYS, bits, as one may say several: for a host with a
  * page of its own for what to do, which had only the words to go by. */
 enum fzn_notice_about { FZN_NOTICE_CLOCK = 1, FZN_NOTICE_VERSION = 2, FZN_NOTICE_BACKUP = 4, FZN_NOTICE_SPARE = 8 };
 
+/* WHERE A NOTICE's ACT IS DONE, in the host's words (sec 2016): asked with the
+ * one notice's bit, FZN_NOTICE_BACKUP or FZN_NOTICE_SPARE; empty for none. */
+typedef std::function<QString(unsigned about)> fzn_notice_where_t;
+
 /* ALL OF IT FROM THE NODE, a fuzznet of another age said first: the notice's text and its signature, both empty
  * where there is nothing to say; `about`, where given, which it says; `devices_page`, the
- * host's name for the page its devices are listed on, as fzn_backup_notice_text takes it.
- * Whether the node answered. */
+ * host's name for the page its devices are listed on, and `where`, the host's words for where
+ * each act is, as fzn_backup_notice_text takes them. Whether the node answered. */
 bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature,
-                           unsigned *about = nullptr, const QString &devices_page = QString());
+                           unsigned *about = nullptr, const QString &devices_page = QString(),
+                           const fzn_notice_where_t &where = fzn_notice_where_t());
 
 #endif /* FZN_GUI_CLOCK_NOTICE_H */

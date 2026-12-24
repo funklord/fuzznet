@@ -99082,3 +99082,61 @@ save saying what it saw. Sabotage: nine new entries (`note-versions-named-across
 `notes-seen-not-taken`, `notebook-view-save-says-nothing-seen`); three repointed at the code that
 replaced their sites (`notebook-view-two-versions-unsaid`, `notes-author-own-claim-first`,
 `notebook-save-unsaid`).
+
+## 2016. Five of fuzzypickles' findings: the mail a page at a time, library-list by kind, and three views that said too little, 2026-12-24 {#five-findings-w8}
+
+Status:  settled 2026-12-24
+Decides: five-findings-w8
+
+From fuzzypickles' list of findings read at their a997cb61, items 4, 6 (its `--kind` half), 14,
+15 and 16. Each was reproduced by a test that failed at 93be9f96 before it was fixed.
+
+- **The mail a page at a time (4).** `fzn_mail_view::refresh` asked for up to 5000 mail in one
+  go, and the node opens every row's note to answer: 2.3 to 3.6 s for 3000, on the window's
+  thread (fuzzypickles, measured). Now `FZN_MAIL_VIEW_PAGE` (200) are asked, the next page when
+  the list is scrolled to its end or **Show N more** is pressed, and a refresh asks again for as
+  many as are shown, so a person's place is kept. The request stays sec 2002's one binary
+  `mail`; its FROM, there all along and always sent 0, is now the caller's, by
+  `fzn_rpc_mail_page(c, threads, from, rows, cap, ...)` (local/rpc.h), and the text fallback
+  asks `list mail [threads] FROM`. Mail that came or went between two pages -- a total that
+  moved, or conversations, where one new mail reorders a whole thread -- asks the shown count
+  again from the first rather than splicing; a row already shown is not shown twice; a FROM
+  past the last (fewer mail now) asks again from the first. A filter or Unread only searches
+  the rows shown, and while there is more the status says so ("Only those shown are searched:
+  Show more for the rest."). Not done: a refresh after the person scrolled through 3000 asks
+  for 3000 again; the node gathering every mail's meta per page is the node's own cost.
+- **`library-list --kind K` (6).** Taken by the option table and never read, so every file was
+  listed whatever kind was asked. Now the whole kind, or where K has no `/` its first part
+  (`audio` for every `audio/` kind), case aside as MIME types are; a kind nobody has is said,
+  with how many files there are. The listing is filtered here: the library's request has no
+  kind, and a phone's library is the size this costs nothing at.
+- **Nearby's "not shared with you" (14)** was said of every contact with no position, also of
+  one who shares and was never asked. Whether somebody shares is known only by asking, so the
+  row now says what this host has done: "not asked yet: Ask where they are"; "asked; waiting
+  for their answer" for `FZN_LOCATION_VIEW_ANSWER_S` (60 s, a round) after Ask; then "asked;
+  nothing came: not shared with you, or not reached". While `location.follow` is on the node
+  asks everybody, so nobody is "not asked"; the setting is read at a refresh only where some
+  contact has no position.
+- **The notices' "More choices" (15).** With no page named, the backup and spare notices sent
+  a person "under More choices where your devices are listed", a button the host may not have.
+  Now: the host's own words for the place, by `fzn_notice_where_t where` given to
+  `fzn_clock_notice_read` (asked with the notice's bit, `FZN_NOTICE_BACKUP` or `_SPARE`; empty
+  for none), or by `where` to `fzn_backup_notice_text` and `fzn_spare_notice_text`; else a
+  page named, which keeps sec 1761's "under More choices on the PAGE page" for a host showing
+  `fzn_hosts_view` there; else the act alone and no place ("Back it up into a file.").
+- **Approve's reason beside it (16).** A request that gives no name greys Approve, and the
+  reason was the status line at the view's foot, gone at the next answer. Now a line under the
+  Approve row and Approve's tooltip say it ("Their request gives no name: type one in Name to
+  approve them.", or "Type a name in Name to approve them." where the offered name was
+  cleared), both gone once a name is typed.
+
+**Tested:** `mail_view_test` (450 mail: 200 asked and no further, Show more from the 200th,
+the rest by scrolling, a refresh asking for all shown, a filter said to search the page, fewer
+mail between two pages asked again); `rpc_test` (a page from the third in text and in binary,
+its FROM in the request); `location_view_test` (dan not asked, waited for, silent, and while
+following); `clock_notice_test` (no place with no page, the host's words for each notice);
+`contacts_view_test` (the line and the tooltip, gone with a name, back when it is cleared);
+`live_node_cli` f (`--kind audio/ogg`, `audio`, `IMAGE/JPEG`, and `video` none). Sixteen
+sabotage entries (`mail-view-*`, `rpc-mail-page-*`, `location-*`, `clock-notice-*`,
+`contacts-approve-*`, `cli-library-*`), each caught by hand; three retargeted at the code
+that replaced their lines.

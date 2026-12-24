@@ -181,7 +181,24 @@ int main(int argc, char **argv)
 		              && text.startsWith(QStringLiteral("This is your only device: lose it")) && !signature.isEmpty()
 		              && (about & FZN_NOTICE_BACKUP),
 		      "an only device never backed up says nothing");
-		CHECK(text.contains(QStringLiteral("where your devices are listed")), "a host naming no page was sent nowhere");
+		/* NO PLACE, sec 2016, where the host names none: a button it may
+		 * not have was named. */
+		CHECK(text.endsWith(QStringLiteral("Back it up into a file.")) && !text.contains(QStringLiteral("More choices"))
+		              && !text.contains(QStringLiteral("where your devices are listed")),
+		      "a host naming no page was sent to a page or a button it may not have");
+		{
+			QString placed, placed_signature;
+			unsigned asked_about = 0;
+			const fzn_notice_where_t where = [&asked_about](unsigned about) {
+				asked_about |= about;
+				return about == FZN_NOTICE_BACKUP ? QStringLiteral("in Settings, under Backup") : QString();
+			};
+			CHECK(fzn_clock_notice_read(node, nullptr, &placed, &placed_signature, nullptr, QStringLiteral("Hosts"), where)
+			              && placed.endsWith(QStringLiteral("Back it up into a file, in Settings, under Backup."))
+			              && !placed.contains(QStringLiteral("More choices")) && asked_about == FZN_NOTICE_BACKUP
+			              && placed_signature == signature,
+			      "the host's own words for where the backup is made were not the ones said");
+		}
 		{
 			QString named, named_signature;
 			CHECK(fzn_clock_notice_read(node, nullptr, &named, &named_signature, nullptr, QStringLiteral("Hosts"))
@@ -219,7 +236,17 @@ int main(int argc, char **argv)
 			      "the spare notice sends a person somewhere other than the page the host named");
 		}
 		was = signature;
-		CHECK(text.contains(QStringLiteral("where your devices are listed")), "the spare's default words were lost");
+		CHECK(text.endsWith(QStringLiteral("a spare on paper settles that. Make one.")) && !text.contains(QStringLiteral("More choices")),
+		      "with no page named, the spare's words named a place");
+		{
+			QString placed, placed_signature;
+			const fzn_notice_where_t where = [](unsigned about) {
+				return about == FZN_NOTICE_SPARE ? QStringLiteral("on the Spare page") : QString();
+			};
+			CHECK(fzn_clock_notice_read(node, nullptr, &placed, &placed_signature, nullptr, QString(), where)
+			              && placed.endsWith(QStringLiteral("Make one on the Spare page.")),
+			      "the host's own words for where a spare is made were not the ones said");
+		}
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && signature == was, "read again, it would be shown again once dismissed");
 		spares = 1;
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && !(about & FZN_NOTICE_SPARE)

@@ -16,10 +16,11 @@
 #include <QHBoxLayout>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollBar>
+#include <QSet>
 #include <QVBoxLayout>
 
-/* MAIL AT MOST: past it the rest are counted, not shown. */
-#define ROWS_MAX 5000u
+#include <vector>
 
 /* WHETHER A ROW IS READ, beside its id. */
 #define READ_ROLE (Qt::UserRole + 1)
@@ -33,7 +34,7 @@
 #define FLAG_MARK QStringLiteral("\u2691 ")
 
 fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-        : QWidget(parent), m_rpc(new fzn_gui_rpc), m_unread(0), m_shown(0), m_total(0)
+        : QWidget(parent), m_rpc(new fzn_gui_rpc), m_unread(0), m_shown(0), m_total(0), m_want(FZN_MAIL_VIEW_PAGE)
 {
 	auto *outer = new QVBoxLayout(this);
 
@@ -58,6 +59,10 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	/* FLAGGED, sec 1698: the chosen row flagged or not, its note pinned. */
 	m_flag = new QPushButton(QStringLiteral("Flag"), this);
 	m_flag->setEnabled(false);
+	/* THE NEXT PAGE, sec 2016: shown while there is more, for a list a
+	 * filter keeps too short to scroll, and for whoever does not scroll. */
+	m_more = new QPushButton(QStringLiteral("Show more"), this);
+	m_more->hide();
 	/* ONLY WHAT IS UNREAD, sec 1695. */
 	m_unread_only = new QCheckBox(QStringLiteral("Unread only"), this);
 	m_unread_only->setAccessibleName(QStringLiteral("Show only the mail not read"));
@@ -75,6 +80,7 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	outer->addLayout(bar);
 	outer->addLayout(marks);
 	outer->addWidget(m_list, 1);
+	outer->addWidget(m_more, 0, Qt::AlignLeft);
 	outer->addWidget(m_status);
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int) { current_changed(); });
 	connect(m_mark, &QPushButton::clicked, this, [this]() {
@@ -89,9 +95,17 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 		if (row >= 0)
 			(void)flag_row(row, !row_flagged(row));
 	});
+	connect(m_more, &QPushButton::clicked, this, [this]() { (void)more(); });
+	/* SCROLLED TO THE END, the next page (sec 2016). */
+	connect(m_list->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+		if (value > 0 && value == m_list->verticalScrollBar()->maximum() && m_shown < m_total)
+			(void)more();
+	});
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
 	connect(m_threads, &QCheckBox::toggled, this, [this](bool) {
 		fzn_keep_answer::drop(m_status);
+		/* ANOTHER ORDER, so its own first page. */
+		m_want = FZN_MAIL_VIEW_PAGE;
 		refresh();
 	});
 	connect(m_unread_only, &QCheckBox::toggled, this, [this](bool) { filter(m_filter->text()); });
@@ -112,8 +126,10 @@ fzn_mail_view::~fzn_mail_view()
 
 bool fzn_mail_view::refresh()
 {
-	static fzn_rpc_mail_row_t found[ROWS_MAX];
-	size_t count = 0, total = 0, i;
+	/* AS MANY AS WERE SHOWN, sec 2016: a page, and each the person
+	 * scrolled to since -- in one request, as sec 2002 made it. */
+	std::vector<fzn_rpc_mail_row_t> found(m_want);
+	size_t count = 0, total = 0;
 	/* THE ANSWER TO THE PERSON's LAST ACT KEPT across a refresh, sec 1733,
 	 * as sec 1225 keeps it in the other views. */
 	fzn_keep_answer answer(m_status);
@@ -121,21 +137,49 @@ bool fzn_mail_view::refresh()
 	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
 	 * host refreshes the page shown every poll. By the item's id. */
 	fzn_keep_place kept(m_list, 0, Qt::UserRole);
-	m_list->clear();
-	m_unread = 0;
 	const bool threads = m_threads->isChecked();
 
-	if ((threads ? fzn_rpc_mail_threads(&m_rpc->c, found, ROWS_MAX, &count, &total)
-	             : fzn_rpc_mail(&m_rpc->c, found, ROWS_MAX, &count, &total))
-	    != FZN_RPC_OK) {
+	if (fzn_rpc_mail_page(&m_rpc->c, threads ? 1 : 0, 0, found.data(), found.size(), &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 		return false;
 	}
+	/* NOT ONE SIGNAL OF THE SCROLL while the list is filled again: emptied,
+	 * it scrolls to the top, filled, to its end -- which asked a page. */
+	const QSignalBlocker quiet(m_list->verticalScrollBar());
+	m_list->clear();
+	m_unread = 0;
+	add_rows(found.data(), count, threads);
+	m_total = total;
+	/* PAST THE ROWS SHOWN the node counts what is unread. */
+	if (m_shown < total && fzn_rpc_mail_unread(&m_rpc->c, &m_unread) != FZN_RPC_OK)
+		m_unread = 0;
+	say_unread();
+	if (total == 0)
+		m_status->setText(QStringLiteral("No mail."));
+	filter(m_filter->text());
+	current_changed();
+	answer.restore();
+	return true;
+}
+
+void fzn_mail_view::add_rows(const fzn_rpc_mail_row_t *found, size_t count, bool threads)
+{
+	QSet<QString> there;
+	size_t i;
+
+	for (int k = 0; k < m_list->count(); k++)
+		there.insert(m_list->item(k)->data(Qt::UserRole).toString());
 	for (i = 0; i < count; i++) {
 		const fzn_rpc_mail_row_t &r = found[i];
+		const QString id = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex());
 		QStringList parts;
 
+		/* ONE ALREADY SHOWN, where mail came between two pages and moved
+		 * the rest down: shown once. */
+		if (there.contains(id))
+			continue;
+		there.insert(id);
 		parts << (r.date > 0 ? QDateTime::fromSecsSinceEpoch(r.date).toLocalTime().toString(
 		                               QStringLiteral("yyyy-MM-dd HH:mm"))
 		                     : QStringLiteral("(no date)"));
@@ -152,21 +196,51 @@ bool fzn_mail_view::refresh()
 		                                                           .arg(parts.join(QStringLiteral("  ")))
 		                                                 : parts.join(QStringLiteral("  ")));
 		row->setData(FLAG_ROLE, r.flagged != 0);
-		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
+		row->setData(Qt::UserRole, id);
 		m_list->addItem(row);
 		show_row_read(m_list->count() - 1, r.read);
 		row->setData(ASKED_UNREAD_ROLE, !r.read);
 		if (!r.read)
 			m_unread++;
 	}
-	m_shown = count;
-	m_total = total;
-	/* PAST THE ROWS SHOWN the node counts what is unread. */
-	if (count < total && fzn_rpc_mail_unread(&m_rpc->c, &m_unread) != FZN_RPC_OK)
-		m_unread = 0;
+	m_shown = (size_t)m_list->count();
+}
+
+bool fzn_mail_view::more()
+{
+	if (m_shown >= m_total)
+		return true;
+	std::vector<fzn_rpc_mail_row_t> found(FZN_MAIL_VIEW_PAGE);
+	size_t count = 0, total = 0;
+	/* THE NODE's COUNT OF WHAT IS UNREAD, asked while some were not shown,
+	 * and true of the rows this page adds too. */
+	const size_t unread = m_unread;
+	const bool threads = m_threads->isChecked();
+	fzn_keep_answer answer(m_status);
+
+	if (fzn_rpc_mail_page(&m_rpc->c, threads ? 1 : 0, m_shown, found.data(), found.size(), &count, &total)
+	    != FZN_RPC_OK) {
+		/* FEWER THERE NOW than were shown: asked again from the first. */
+		if (m_rpc->c.answered) {
+			m_want = m_shown;
+			return refresh();
+		}
+		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		fzn_keep_answer::said(m_status);
+		return false;
+	}
+	/* THE MAIL CHANGED BETWEEN TWO PAGES, in conversations above all,
+	 * where one new mail moves a whole conversation: asked again whole, as
+	 * many as there are to show now. */
+	m_want = m_shown + FZN_MAIL_VIEW_PAGE;
+	if (total != m_total || threads)
+		return refresh();
+	{
+		const QSignalBlocker quiet(m_list->verticalScrollBar());
+		add_rows(found.data(), count, threads);
+	}
+	m_unread = unread;
 	say_unread();
-	if (total == 0)
-		m_status->setText(QStringLiteral("No mail."));
 	filter(m_filter->text());
 	current_changed();
 	answer.restore();
@@ -247,9 +321,23 @@ void fzn_mail_view::say_unread()
 		line << QStringLiteral("%1 of %2 shown.").arg(m_shown).arg(m_total);
 	if (m_unread)
 		line << QStringLiteral("%1 unread.").arg(m_unread);
+	/* A FILTER FINDS IN WHAT IS SHOWN, said so while there is more. */
+	if (m_shown < m_total && (!m_filter->text().isEmpty() || m_unread_only->isChecked()))
+		line << QStringLiteral("Only those shown are searched: Show more for the rest.");
 	m_status->setText(line.join(QLatin1Char(' ')));
+	say_more();
 	/* THE VIEW's OWN COUNT, not an answer a refresh should keep (sec 1733). */
 	fzn_keep_answer::said(m_status);
+}
+
+void fzn_mail_view::say_more()
+{
+	const size_t left = m_total > m_shown ? m_total - m_shown : 0u;
+	const size_t next = left < FZN_MAIL_VIEW_PAGE ? left : FZN_MAIL_VIEW_PAGE;
+
+	m_more->setText(QStringLiteral("Show %1 more").arg(next));
+	m_more->setAccessibleName(QStringLiteral("Show %1 more mail, of %2 not shown").arg(next).arg(left));
+	m_more->setVisible(left > 0);
 }
 
 void fzn_mail_view::current_changed()
@@ -308,6 +396,9 @@ void fzn_mail_view::filter(const QString &text)
 		item->setHidden((!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive))
 		                || (m_unread_only->isChecked() && !item->data(ASKED_UNREAD_ROLE).toBool()));
 	}
+	/* WHAT A FILTER SEARCHES, said while there is more (sec 2016). */
+	if (m_shown < m_total)
+		say_unread();
 }
 
 void fzn_mail_view::set_unread_only(bool on)

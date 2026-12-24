@@ -265,8 +265,26 @@ int main(int argc, char **argv)
 		CHECK(approve_button && !approve_button->isEnabled() && v.name().isEmpty()
 		              && v.status().endsWith("Their request gives no name: type one in Name, and Approve."),
 		      "a request with no name left Approve off without a word");
-		v.set_name("eve");
-		CHECK(approve_button && approve_button->isEnabled(), "a name typed did not let Approve on");
+		/* AND SAID BESIDE IT, sec 2016: a line under Approve and its
+		 * tooltip, not only the status at the view's foot. */
+		{
+			QLabel *why = nullptr;
+			for (QLabel *l : v.findChildren<QLabel *>())
+				if (l->accessibleName() == "Why Approve waits")
+					why = l;
+			const QString said = "Their request gives no name: type one in Name to approve them.";
+			CHECK(why && approve_button && why->text() == said && why->isVisibleTo(&v)
+			              && approve_button->toolTip() == said
+			              && why->parentWidget() == approve_button->parentWidget(),
+			      "why Approve waits was not said beside it, and as its tooltip");
+			v.set_name("eve");
+			CHECK(approve_button && approve_button->isEnabled() && why && !why->isVisibleTo(&v)
+			              && approve_button->toolTip().isEmpty(),
+			      "a name typed did not let Approve on, or its reason stayed");
+			v.set_name("");
+			CHECK(why && why->isVisibleTo(&v) && why->text() == said, "a name cleared again did not say why Approve waits");
+			v.set_name("eve");
+		}
 		unnamed_request = 0;
 		v.select_contact(1);
 		CHECK(v.refresh(), "fixture: the request named again");

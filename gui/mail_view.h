@@ -16,6 +16,11 @@
  * FLAGGED, sec 1698: a row flagged opens with a flag and is said so; a
  * button flags the chosen row or not. The flag is the note's pin.
  *
+ * A PAGE AT A TIME, sec 2016: the first FZN_MAIL_VIEW_PAGE asked, the
+ * next when the list is scrolled to its end or Show more is pressed, and
+ * a refresh asks again for as many as were shown. Every mail read at once
+ * held the window 2.3 to 3.6 s for 3000 (fuzzypickles, measured).
+ *
  * Through the typed client on the host's ask callback (`rpc_ask.h`).
  * NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -30,12 +35,16 @@
 
 #include <functional>
 
+/* MAIL ASKED AT A TIME, sec 2016. */
+#define FZN_MAIL_VIEW_PAGE 200u
+
 class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
 struct fzn_gui_rpc;
+struct fzn_rpc_mail_row;
 
 class fzn_mail_view : public QWidget {
 public:
@@ -45,8 +54,11 @@ public:
 	/* The host's: a row opened, by its note's id. */
 	void set_open(std::function<void(const QString &id)> open) { m_open = std::move(open); }
 
-	/* Ask again; whether the node answered. */
+	/* Ask again, for as many as are shown; whether the node answered. */
 	bool refresh();
+	/* THE NEXT PAGE, sec 2016, as scrolling to the end or Show more asks
+	 * it; whether the node answered. */
+	bool more();
 	/* Keep only the rows holding `text`; empty keeps every row. */
 	void filter(const QString &text);
 	/* Only the rows unread when last asked, sec 1695: a row read while
@@ -80,9 +92,14 @@ private:
 	QCheckBox *m_threads;
 	QCheckBox *m_unread_only;
 	QListWidget *m_list;
-	QPushButton *m_mark, *m_flag;
+	QPushButton *m_mark, *m_flag, *m_more;
 	QLabel *m_status;
 	size_t m_unread, m_shown, m_total;
+	/* HOW MANY TO ASK FOR at a refresh: a page, and each page shown since. */
+	size_t m_want;
+	/* Add `count` rows to the list, those already there by id left out. */
+	void add_rows(const struct fzn_rpc_mail_row *rows, size_t count, bool threads);
+	void say_more();
 	void show_row_read(int row, bool read);
 	void show_row(int row);
 	void say_unread();
