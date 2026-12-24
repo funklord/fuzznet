@@ -40,10 +40,14 @@ enum kind : u8 {
 struct nothing {
 }
 
-// KINDS a mask of audio 1 and video 2, at least one.
+// KINDS a mask of audio 1 and video 2, at least one. GROUP the group whose
+// call it is, sec 1984, where HAS_GROUP is 1: every member rung is told it is
+// the group's, not the caller's alone; zeros otherwise.
 struct ring {
 	u8  kinds [min = 1, max = 3];
 	u8  whom[32];
+	u8  has_group [max = 1];
+	u8  group[32];
 }
 
 struct frame {
@@ -78,12 +82,16 @@ struct participant {
 }
 
 // STATE 1 ringing here, 2 ringing out, 3 up; KINDS audio 1, video 2; USER
-// the other end's user (sec 1040), HAS_USER 0 where this host cannot say.
+// the other end's user (sec 1040), HAS_USER 0 where this host cannot say;
+// GROUP the group whose call it is, HAS_GROUP 0 for a call of its own (sec
+// 1984).
 struct call_row {
 	u8  state [min = 1, max = 3];
 	u8  kinds [min = 1, max = 3];
 	u8  has_user [max = 1];
 	u8  user[32];
+	u8  has_group [max = 1];
+	u8  group[32];
 }
 
 // WHY, `declined`, `busy`, `no-answer` and the rest (sec 1082).
@@ -92,7 +100,8 @@ struct ended_row {
 	u8  why[why_len];
 }
 
-// WHOSE: the contact's name, as this user named them.
+// WHOSE: the contact's name, as this user named them, or `@` and a group's
+// name or id for the group's calls (sec 1984).
 struct history {
 	u8  name_len [min = 1, max = 32];
 	u8  name[name_len];

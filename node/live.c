@@ -56,6 +56,7 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 			return 0;
 		out->kinds = fzn_call_ring_kinds_get(b);
 		out->whom = fzn_call_ring_whom_ptr(b);
+		out->group = fzn_call_ring_has_group_get(b) ? fzn_call_ring_group_ptr(b) : NULL;
 		return 1;
 	case FZN_LIVE_ANSWER:
 	case FZN_LIVE_DECLINE:
@@ -146,7 +147,12 @@ size_t fzn_live_write(const fzn_live_word_t *w, uint8_t *out, size_t cap)
 	case FZN_LIVE_RING:
 		if (!w->whom)
 			return 0;
-		err = fzn_call_ring_build(out + at, room, w->kinds, w->whom, &body);
+		{
+			static const uint8_t none[FZN_LIVE_GROUP_LEN];
+
+			err = fzn_call_ring_build(out + at, room, w->kinds, w->whom, w->group ? 1u : 0u,
+			                          w->group ? w->group : none, &body);
+		}
 		break;
 	case FZN_LIVE_ANSWER:
 	case FZN_LIVE_DECLINE:

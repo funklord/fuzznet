@@ -218,7 +218,8 @@ def main(argv):
 
 			# e: D PLACES A CALL TO A.
 			mine = secrets.token_bytes(8)
-			placing = device(run, [word(RING, mine, bytes([1]) + bytes.fromhex(keys["a"]))], 14)
+			# KINDS, WHOM, and no group: HAS_GROUP 0 and its 32 bytes (sec 1984).
+			placing = device(run, [word(RING, mine, bytes([1]) + bytes.fromhex(keys["a"]) + bytes(33))], 14)
 			running.append(placing)
 			until("e: A never held D's call ringing in",
 			      lambda: calls(socks["a"]).get(mine.hex()) == "ringing-in")

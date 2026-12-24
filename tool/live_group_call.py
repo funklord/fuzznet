@@ -14,6 +14,12 @@ Three stores over loopback, A a contact of B and of C, each host running through
        quality with no participant's number is refused (sec 1027)
     e  B hangs up; A still holds the call, and C's frame reaches A
     f  C hangs up; A holds the call no more
+    g  a group's call (sec 1984): A makes the group cabin of B and C and rings
+       it (`add call @cabin audio`); B and C list it ringing in as cabin's, its
+       id the fifth field, and so does A; B answers, C declines, B hangs up; A,
+       B and C each keep it in cabin's history -- answered at A and B, declined
+       at C -- and B none of it under A. Against a daemon whose rings name no
+       group, B lists the call as A's alone and keeps it under A
 
 Against a daemon whose hub passes no participant's frame on to the others, d fails at C
 (run by hand, sec 1022).
@@ -37,9 +43,10 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 700.0
 
 WAIT = 20.0
+GROUP_S = 120.0
 HOSTS_S = 200.0
 HOSTS_RE = re.compile(r"contact pass: \d+ contact\(s\) asked, \d+ kept from members, \d+ "
                       r"paired, ([1-9]\d*) host\(s\) to deliver to")
@@ -59,6 +66,20 @@ def until(what, test, wait=WAIT):
 def calls(sock):
 	got = ask(sock, "list call").split()
 	return {r.split(",")[0]: r.split(",")[1] for r in got[2:]} if got[:1] == ["ok"] else {}
+
+
+def rows(sock):
+	"""`list call` as {id: fields}."""
+	got = ask(sock, "list call").split()
+	return {r.split(",")[0]: r.split(",")[1:] for r in got[2:]} if got[:1] == ["ok"] else {}
+
+
+def history(sock, whose):
+	"""`list call history WHOSE` as {id: (direction, outcome)}."""
+	got = ask(sock, "list call history " + whose).split()
+	if got[:1] != ["ok"]:
+		return {}
+	return {r.split(",")[0]: (r.split(",")[1], r.split(",")[3]) for r in got[2:]}
 
 
 def frames(sock, call):
@@ -185,6 +206,46 @@ def main(argv):
 			expect(socks["c"], "c", "set call %s hangup" % call, "ok")
 			until("f: A still held the call", lambda: call not in calls(socks["a"]))
 			print("livecheck: f: C hung up too, and A holds the call no more")
+
+			# g: A GROUP'S CALL, sec 1984.
+			made = ask(socks["a"], "add group cabin").split()
+			if len(made) != 2 or made[0] != "ok":
+				raise failed("g: add group answered %r" % made)
+			group = made[1]
+			for who in ("b", "c"):
+				expect(socks["a"], "a", "add member cabin %s" % names[who], "ok")
+			for who in ("b", "c"):
+				until("g: %s never held the group" % who.upper(),
+				      lambda: "cabin," in ask(socks[who], "list group"), GROUP_S)
+			got = ask(socks["a"], "add call @nosuch audio")
+			if got.strip() != "error no such group":
+				raise failed("g: a call of no group answered %r" % got)
+			rung = ask(socks["a"], "add call @cabin audio").split()
+			if len(rung) != 2 or rung[0] != "ok":
+				raise failed("g: add call @cabin answered %r" % rung)
+			call = rung[1]
+			for who in ("b", "c"):
+				until("g: %s never held the call ringing in" % who.upper(),
+				      lambda: rows(socks[who]).get(call, [""])[0] == "ringing-in")
+				row = rows(socks[who])[call]
+				if row[2:] != [keys["a"], group]:
+					raise failed("g: %s lists the group's call as %r, not A's in cabin %s"
+					             % (who.upper(), row, group))
+			if rows(socks["a"]).get(call, [])[3:] != [group]:
+				raise failed("g: A lists its group's call as %r" % rows(socks["a"]).get(call))
+			expect(socks["b"], "b", "set call %s answer" % call, "ok")
+			until("g: A never held the call up", lambda: rows(socks["a"]).get(call, [""])[0] == "up")
+			expect(socks["c"], "c", "set call %s decline" % call, "ok")
+			expect(socks["b"], "b", "set call %s hangup" % call, "ok")
+			until("g: A still held the call", lambda: call not in rows(socks["a"]))
+			for who, kept in (("a", ("out", "answered")), ("b", ("in", "answered")),
+			                  ("c", ("in", "declined"))):
+				until("g: %s never kept the call in cabin's history as %r" % (who.upper(), kept),
+				      lambda: history(socks[who], "@cabin").get(call) == kept)
+			if call in history(socks["b"], "ada"):
+				raise failed("g: B kept the group's call under A too")
+			print("livecheck: g: A rang cabin; B and C listed it as cabin's, and each keeps it "
+			      "in cabin's history, not under A")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

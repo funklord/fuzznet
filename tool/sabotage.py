@@ -32242,8 +32242,8 @@ SABOTAGES = [
 	(
 		"rpc-call-past-no-hours",
 		"local/rpc.c",
-		"\tif (p->seconds >= 3600u)\n\t\tsnprintf(lasted, sizeof lasted, \"%u:%02u:%02u\"",
-		"\tif (0)\n\t\tsnprintf(lasted, sizeof lasted, \"%u:%02u:%02u\"",
+		"\tif (seconds >= 3600u)\n\t\tsnprintf(out, cap, \"%u:%02u:%02u\"",
+		"\tif (0)\n\t\tsnprintf(out, cap, \"%u:%02u:%02u\"",
 		"a call past an hour is said as sixty-odd minutes; rpc_test -- sec 1575",
 	),
 	(
@@ -32749,6 +32749,55 @@ SABOTAGES = [
 		"\t\tif (strcmp(h->store, \"lines\") == 0 && search_conversation(h, whose, sizeof whose))\n",
 		"\t\tif (0 && search_conversation(h, whose, sizeof whose))\n",
 		"live_node_cli n5 only: a line found does not say whose conversation it is in -- sec 1983",
+	),
+	(
+		"live-ring-group-not-read",
+		"node/live.c",
+		"\t\tout->group = fzn_call_ring_has_group_get(b) ? fzn_call_ring_group_ptr(b) : NULL;\n",
+		"\t\tout->group = NULL;\n",
+		"a ring naming its group is read as a call of its own, each member rung told it is the caller's alone; caught by live_test, and make livecheck's live_group_call g -- sec 1984",
+	),
+	(
+		"rpc-call-row-group-unread",
+		"local/rpc.c",
+		"\t\te.has_group = fzn_call_call_row_has_group_get(b);\n",
+		"\t\te.has_group = 0;\n",
+		"a client reads a group's call as the caller's alone; caught by rpc_test -- sec 1984",
+	),
+	(
+		"call-history-one-user-as-several",
+		"node/daemon.c",
+		"\t\t\tif (memcmp(k->participants[m].whom, k->participants[0].whom, FZN_PUBKEY_LEN) != 0) {\n",
+		"\t\t\tif (1) {\n",
+		"a call to a contact with two devices is kept in no history at the caller; make livecheck-faults' live_chat d3 -- sec 1984",
+	),
+	(
+		"declined-elsewhere-kept-as-elsewhere",
+		"node/daemon.c",
+		"\t} else if (!strcmp(why, \"answered-elsewhere\")) {\n",
+		"\t} else if (!strcmp(why, \"answered-elsewhere\") || !strcmp(why, \"declined-elsewhere\")) {\n",
+		"a call turned away on one device is kept as taken on another on the rest; make livecheck-faults' live_chat d3 -- sec 1984",
+	),
+	(
+		"group-ring-group-not-kept",
+		"node/daemon.c",
+		"\t\t\tif (call_group_holds(w.group, owner) && (gk = kept_of(w.call, 1)) != NULL) {\n",
+		"\t\t\tif (0 && call_group_holds(w.group, owner) && (gk = kept_of(w.call, 1)) != NULL) {\n",
+		"a member rung in a group's call lists it as the caller's alone and keeps it under the caller; make livecheck's live_group_call g -- sec 1984",
+	),
+	(
+		"group-call-kept-under-the-caller",
+		"node/daemon.c",
+		"\tif (k && k->has_group) {\n\t\tmemcpy(who, k->group, FZN_PUBKEY_LEN);\n",
+		"\tif (0 && k && k->has_group) {\n\t\tmemcpy(who, k->group, FZN_PUBKEY_LEN);\n",
+		"a group's call is kept under the caller at a member, and nowhere at the caller; make livecheck's live_group_call g -- sec 1984",
+	),
+	(
+		"group-call-rung-without-group",
+		"node/daemon.c",
+		"\t\t\tw.group = k->has_group ? k->group : NULL;\n",
+		"\t\t\tw.group = NULL;\n",
+		"a group's call rings each member as one from the caller alone; make livecheck's live_group_call g -- sec 1984",
 	),
 ]
 

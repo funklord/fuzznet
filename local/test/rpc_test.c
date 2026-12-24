@@ -825,6 +825,21 @@ static void test_a_past_call_in_words(void)
 	CHECK(fzn_rpc_call_past_words(&p, "bob", out, 4u) == 23 && !strcmp(out, "You"),
 	      "words past the room were not cut, or their whole length not said");
 	CHECK(fzn_rpc_call_past_words(NULL, "bob", out, sizeof(out)) == -1, "a null call was said");
+	/* A GROUP'S CALL, sec 1984: said as the group's, never as from it. */
+	p.out = 1;
+	p.outcome = FZN_RPC_CALL_ANSWERED;
+	p.seconds = 125u;
+	CHECK(fzn_rpc_call_past_group_words(&p, "Cabin", out, sizeof(out)) > 0
+	              && !strcmp(out, "You called everyone in Cabin, 2:05"),
+	      "a group's call placed here was not said as the group's");
+	p.out = 0;
+	CHECK(fzn_rpc_call_past_group_words(&p, "Cabin", out, sizeof(out)) > 0 && !strcmp(out, "A call in Cabin, 2:05"),
+	      "a group's call rung here was not said as the group's");
+	p.outcome = FZN_RPC_CALL_DECLINED;
+	CHECK(fzn_rpc_call_past_group_words(&p, "Cabin", out, sizeof(out)) > 0
+	              && !strcmp(out, "You declined a call in Cabin"),
+	      "a group's call declined here was not said so");
+	CHECK(fzn_rpc_call_past_group_words(NULL, "Cabin", out, sizeof(out)) == -1, "a null group call was said");
 }
 
 static void test_a_missed_call_is_told_from_one_taken_elsewhere(void)
@@ -3731,23 +3746,25 @@ static void test_calls_in_binary(void)
 {
 	static struct bscript list, ended, live, answered, refused;
 	static const uint8_t id[8] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8 };
-	uint8_t row[64], m[96], user[32];
+	uint8_t row[96], m[128], user[32], group[32];
 	uint32_t row_len = 0, n = 0;
 	fzn_rpc_entry_t out[1];
 	size_t count = 0, i;
 	char why[24];
 
 	memset(user, 0x5a, sizeof(user));
+	memset(group, 0x6b, sizeof(group));
 	for (i = 0; i < 2u; i++)
-		if (fzn_call_call_row_build(row, sizeof(row), i ? 3u : 1u, 3u, 1u, user, &row_len) == SITU_OK
+		if (fzn_call_call_row_build(row, sizeof(row), i ? 3u : 1u, 3u, 1u, user, 1u, group, &row_len) == SITU_OK
 		    && fzn_call_message_build_call_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
 			framed(&list, 0, m, n);
 	status_onto(&list, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &list);
 	CHECK(fzn_rpc_calls(&c, out, 1u, &count) == FZN_RPC_OK && count == 1u && strcmp(out[0].id, "a1a2a3a4a5a6a7a8") == 0
 	              && out[0].state == FZN_RPC_RINGING_IN && out[0].kinds == 3u && out[0].has_user
-	              && out[0].user[0] == 0x5a && list.asked[0][0] == 0x12 && list.asked[0][1] == 0x82,
-	      "the calls were not read in binary, by id, state, kinds and user, one past the room left out");
+	              && out[0].user[0] == 0x5a && out[0].has_group && out[0].group[0] == 0x6b
+	              && list.asked[0][0] == 0x12 && list.asked[0][1] == 0x82,
+	      "the calls were not read in binary, by id, state, kinds, user and group, one past the room left out");
 
 	if (fzn_call_ended_row_build(row, sizeof(row), (const uint8_t *)"busy", 4u, &row_len) == SITU_OK
 	    && fzn_call_message_build_ended_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)

@@ -21,7 +21,7 @@ static void check_at(int ok, int line, const char *what)
 
 static void test_words(void)
 {
-	uint8_t whom[FZN_PUBKEY_LEN], buf[64], media[20];
+	uint8_t whom[FZN_PUBKEY_LEN], buf[96], media[20];
 	fzn_live_word_t w, r;
 	size_t n;
 
@@ -36,8 +36,22 @@ static void test_words(void)
 	CHECK(n == FZN_LIVE_RING_LEN && fzn_live_is_word(buf, n), "a ring was not written");
 	CHECK(fzn_live_read(buf, n, &r) && r.kind == FZN_LIVE_RING && r.kinds == w.kinds
 	              && memcmp(r.whom, whom, sizeof(whom)) == 0
-	              && memcmp(r.call, w.call, sizeof(w.call)) == 0,
+	              && memcmp(r.call, w.call, sizeof(w.call)) == 0 && !r.group,
 	      "a ring did not read back");
+	/* A GROUP'S CALL, sec 1984: the group named in the ring, read back. */
+	{
+		uint8_t group[FZN_LIVE_GROUP_LEN], with[FZN_LIVE_RING_LEN];
+		fzn_live_word_t gw = w;
+
+		memset(group, 0x3c, sizeof(group));
+		gw.group = group;
+		CHECK(fzn_live_write(&gw, with, sizeof(with)) == FZN_LIVE_RING_LEN
+		              && fzn_live_read(with, FZN_LIVE_RING_LEN, &r) && r.group
+		              && memcmp(r.group, group, sizeof(group)) == 0,
+		      "a group's ring did not read back with its group");
+		with[FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN] = 2u;
+		CHECK(!fzn_live_read(with, FZN_LIVE_RING_LEN, &r), "a ring with a group flag of 2 was read");
+	}
 	CHECK(!fzn_live_read(buf, n - 1u, &r), "a ring cut short was read");
 	buf[FZN_LIVE_HEAD_LEN] = 4u;
 	CHECK(!fzn_live_read(buf, n, &r), "a ring of an unknown kind of media was read");

@@ -422,11 +422,13 @@ def main(argv):
 				row = until("g: %s never held %s's ring" % (to.upper(), frm.upper()),
 				            lambda: rows(socks[to]).get(rung[1], [None, None])[1] == "ringing-in"
 				            and rows(socks[to])[rung[1]])
-				if len(row) != 4 or row[3] != keys[frm]:
+				# A FIFTH FIELD, the group whose call it is, `-` for one of its
+				# own (sec 1984).
+				if len(row) != 5 or row[3] != keys[frm] or row[4] != "-":
 					raise failed("g: %s's row for %s's ring names %r, not %s" % (
 					             to.upper(), frm.upper(), row, keys[frm]))
 				mine = rows(socks[frm]).get(rung[1])
-				if not mine or len(mine) != 4 or mine[3] != keys[to]:
+				if not mine or len(mine) != 5 or mine[3] != keys[to] or mine[4] != "-":
 					raise failed("g: %s's row for its ring names %r, not %s" % (
 					             frm.upper(), mine, keys[to]))
 				expect(socks[frm], frm, "set call %s hangup" % rung[1], "ok")

@@ -30849,6 +30849,12 @@ static struct live_kept {
 	 * call or answered it. None when a fuzznet client on the local socket has it. */
 	uint8_t sibling[FZN_PUBKEY_LEN];
 	uint8_t has_sibling;
+	/* THE GROUP WHOSE CALL IT IS, sec 1984: rung as `add call @GROUP`, named in
+	 * each ring, and kept at a callee that holds the group with the caller and
+	 * itself among its members -- so it is listed, and kept in the history, as
+	 * the group's call and not the caller's alone. */
+	uint8_t group[FZN_LIVE_GROUP_LEN];
+	uint8_t has_group;
 	int used;
 } *live_kept;
 static size_t live_kept_cap;
@@ -34037,6 +34043,29 @@ static int local_binary(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t
 
 static void call_user_of(const fzn_live_call_t *r, char user[2u * FZN_PUBKEY_LEN + 1u]);
 
+/* WHOSE PAST CALLS `name` NAMES, sec 1255 and 1984: a contact by this user's
+ * name for them, or `@` and a group by name or id -- a group's calls kept as
+ * the group's. Its key or id into `subject`; 0 and the refusal's words where
+ * it names neither. */
+static int call_history_subject(const uint8_t *name, size_t len, uint8_t subject[FZN_PUBKEY_LEN],
+                                const char **refused)
+{
+	fzn_contact_t who;
+
+	if (len > 1u && name[0] == '@') {
+		if (fzn_node_group_find(node_apply.store, (const char *)name + 1, len - 1u, subject) == FZN_CONTACT_OK)
+			return 1;
+		*refused = "no such group";
+		return 0;
+	}
+	if (fzn_contact_find(node_apply.store, (const char *)name, len, &who) == FZN_CONTACT_OK) {
+		memcpy(subject, who.key, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	*refused = "no such contact";
+	return 0;
+}
+
 /* THIS USER'S CALLS IN BINARY, sec 1251: every live call a row, as `list
  * call` lists them; why one ended, as `get call ID` says; and one answered,
  * declined or hung up through `set call ID WHAT`, so every check is that
@@ -34046,7 +34075,7 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	static const char *const WHAT[] = { "", "", "answer", "decline", "hangup" };
 	static char reply[512];
 	char arg[64], id[2u * FZN_LIVE_CALL_LEN + 1u];
-	uint8_t row[64], out[96];
+	uint8_t row[96], out[128];
 	uint32_t row_len = 0, k = 0;
 	fzn_request_t req;
 	situ_msg_t m;
@@ -34074,10 +34103,10 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 
 		if (fzn_call_message_body_history_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a calls request"), 0;
-		if (fzn_contact_find(node_apply.store, (const char *)fzn_call_history_name_ptr(b),
-		                     fzn_call_history_name_len(b), &who)
-		    != FZN_CONTACT_OK)
-			return local_binary_status(fd, FZN_STATUS_ERROR, "no such contact"), 0;
+		const char *refused;
+
+		if (!call_history_subject(fzn_call_history_name_ptr(b), fzn_call_history_name_len(b), who.key, &refused))
+			return local_binary_status(fd, FZN_STATUS_ERROR, refused), 0;
 		if (fzn_messages_calls(&node_messages.m, who.key, got, FZN_MESSAGES_CALLS_MAX, &count) != FZN_MESSAGES_OK)
 			return local_binary_status(fd, FZN_STATUS_ERROR, "this node keeps no messages"), 0;
 		for (i = 0; i < count; i++)
@@ -34096,6 +34125,8 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	if (kind == FZN_CALL_KIND_CALLS) {
 		for (i = 0; i < node_calls.cap; i++) {
 			const fzn_live_call_t *c = &node_calls.rows[i];
+			const struct live_kept *ck = kept_of(c->call, 0);
+			static const uint8_t no_group[FZN_LIVE_GROUP_LEN];
 			char user[2u * FZN_PUBKEY_LEN + 1u];
 			uint8_t who[FZN_PUBKEY_LEN];
 			int has = 0;
@@ -34112,7 +34143,8 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 			}
 			if (fzn_call_call_row_build(row, sizeof(row),
 			                            c->state == FZN_LIVE_RINGING_IN ? 1u : c->state == FZN_LIVE_UP ? 3u : 2u,
-			                            c->kinds, (uint8_t)has, who, &row_len)
+			                            c->kinds, (uint8_t)has, who, ck && ck->has_group ? 1u : 0u,
+			                            ck && ck->has_group ? ck->group : no_group, &row_len)
 			            != SITU_OK
 			    || fzn_call_message_build_call_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, c->call, row, row_len, &k)
 			               != SITU_OK
@@ -36256,10 +36288,30 @@ static void calls_ended_prune(uint64_t now_ms)
 	n_calls_ended = k;
 }
 
-/* THE CALL KEPT IN ITS CONVERSATION'S HISTORY, sec 1255: one with one other
- * user -- a group's hub keeps none -- its outcome said from how it ended,
- * and how long it was up. Where this node keeps no messages the store
- * refuses it, and nothing is kept. */
+/* WHETHER THIS HOST HOLDS `group` WITH ITS OWN USER AND `caller` AMONG ITS
+ * MEMBERS, sec 1984: a ring naming a group is taken as that group's call only
+ * then, so a caller cannot file a call under a group it is not in, nor under
+ * one this user is not. */
+static int call_group_holds(const uint8_t group[FZN_LIVE_GROUP_LEN], const uint8_t caller[FZN_PUBKEY_LEN])
+{
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	fzn_contact_device_t own;
+
+	return g && fzn_group_log_get(node_apply.store, group, g) == FZN_GROUP_LOG_OK && groups_signer(NULL, &own)
+	       && fzn_group_is_member(g, own.owner) && fzn_group_is_member(g, caller);
+}
+
+/* THE CALL KEPT IN ITS CONVERSATION'S HISTORY, sec 1255: its outcome said
+ * from how it ended, and how long it was up. Where this node keeps no
+ * messages the store refuses it, and nothing is kept.
+ *
+ * WHOSE CONVERSATION, sec 1984: a group's call the group's, at the caller
+ * and at every member rung; otherwise the one other user's. A call of
+ * several users that is no group's is kept nowhere. Every host of one user
+ * rung is a participant since sec 1071, so participants of one user are
+ * still one other end -- counted as several, a call to a contact with two
+ * devices left no trace at the caller. */
 static void call_history(const fzn_live_call_t *c, const char *why)
 {
 	const struct live_kept *k = kept_of(c->call, 0);
@@ -36267,12 +36319,23 @@ static void call_history(const fzn_live_call_t *c, const char *why)
 	uint8_t who[FZN_PUBKEY_LEN];
 	fzn_message_call_t h;
 	const uint64_t now = wall_clock();
+	size_t m;
 
-	if (k && k->n_participants > 1u)
-		return;
-	call_user_of(c, user);
-	if (strlen(user) != 2u * FZN_PUBKEY_LEN || !unhex_n((const uint8_t *)user, strlen(user), who, sizeof(who)))
-		return;
+	if (k && k->has_group) {
+		memcpy(who, k->group, FZN_PUBKEY_LEN);
+	} else {
+		for (m = 1; k && m < k->n_participants; m++)
+			if (memcmp(k->participants[m].whom, k->participants[0].whom, FZN_PUBKEY_LEN) != 0) {
+				say(FZN_ENTRY_DEBUG, "node/session",
+				    "call %02x%02x%02x%02x kept in no history: several users rung, no group's",
+				    c->call[0], c->call[1], c->call[2], c->call[3]);
+				return;
+			}
+		call_user_of(c, user);
+		if (strlen(user) != 2u * FZN_PUBKEY_LEN
+		    || !unhex_n((const uint8_t *)user, strlen(user), who, sizeof(who)))
+			return;
+	}
 	memset(&h, 0, sizeof(h));
 	h.direction = c->rang_out ? FZN_MESSAGE_OUT : FZN_MESSAGE_IN;
 	h.kinds = c->kinds ? c->kinds : 1u;
@@ -36281,9 +36344,12 @@ static void call_history(const fzn_live_call_t *c, const char *why)
 	if (c->up_s) {
 		h.outcome = FZN_MESSAGE_CALL_ANSWERED;
 		h.seconds = now > c->up_s ? (uint32_t)(now - c->up_s) : 0u;
-	} else if (!strcmp(why, "answered-elsewhere") || !strcmp(why, "declined-elsewhere")) {
+	} else if (!strcmp(why, "answered-elsewhere")) {
 		h.outcome = FZN_MESSAGE_CALL_ELSEWHERE;
-	} else if (!strcmp(why, "declined")) {
+	} else if (!strcmp(why, "declined") || !strcmp(why, "declined-elsewhere")) {
+		/* TURNED AWAY ON ANOTHER HOST OF THIS USER is this user's decline, sec
+		 * 1984: kept as taken elsewhere, the phone read "taken on another
+		 * device" for a call its user had refused on the desktop. */
 		h.outcome = FZN_MESSAGE_CALL_DECLINED;
 	} else if (!strcmp(why, "busy")) {
 		h.outcome = FZN_MESSAGE_CALL_BUSY;
@@ -36583,6 +36649,23 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 		c->since_s = c->heard_s = wall_clock();
 		c->since_ms = c->heard_ms = wall_ms();
 		c->checked = 1;
+		/* A GROUP'S CALL, sec 1984: kept as the group's where this host holds the
+		 * group with the caller and this user in it; otherwise rung as a call of
+		 * its own, as it was before rings named a group. */
+		if (w.group) {
+			struct live_kept *gk;
+
+			if (call_group_holds(w.group, owner) && (gk = kept_of(w.call, 1)) != NULL) {
+				memcpy(gk->group, w.group, FZN_LIVE_GROUP_LEN);
+				gk->has_group = 1;
+			} else {
+				say(FZN_ENTRY_INFO, "node/session",
+				    "a ring from user %02x%02x%02x%02x named group %02x%02x%02x%02x, not held "
+				    "here with both in it: rung as a call of its own",
+				    owner[0], owner[1], owner[2], owner[3], w.group[0], w.group[1], w.group[2],
+				    w.group[3]);
+			}
+		}
 		live_ringing(host, w.call);
 		live_told(w.call, "ring");
 		/* AND EACH SIBLING ON A SESSION, sec 1025: the first to answer takes it. */
@@ -36997,6 +37080,7 @@ static void live_pump(void)
 			memcpy(w.call, k->call, FZN_LIVE_CALL_LEN);
 			w.kinds = c->kinds;
 			w.whom = k->participants[m].whom;
+			w.group = k->has_group ? k->group : NULL;
 			if ((len = fzn_live_write(&w, ring, sizeof(ring))) != 0
 			    && fzn_daemon_say(k->participants[m].host, ring, len)) {
 				if (k->participants[m].ringing != 2u)
@@ -37472,6 +37556,43 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	}
 }
 
+/* EVERY HOST OF USER `whom` THAT IS UP, a participant of the call `k` places,
+ * sec 1071: each rung at once, a host already a participant not twice. 0 done;
+ * -1 at FZN_LIVE_PARTICIPANTS_MAX; -2 out of memory. */
+static int call_ring_user(struct live_kept *k, const uint8_t whom[FZN_PUBKEY_LEN])
+{
+	uint8_t host[FZN_PUBKEY_LEN];
+	size_t t;
+
+	for (t = 0; t < ncontact_targets; t++) {
+		if (!contact_rung(whom, t))
+			continue;
+		memcpy(host, contact_targets[t].pt.pairing.node, FZN_PUBKEY_LEN);
+		if (participant_at(k, host))
+			continue;
+		/* NOT ASKED DIRECTLY FIRST, where the rounds had no answer. */
+		if (contact_targets[t].down)
+			session_relay_mark(host, wall_clock() + FZN_LIVE_RING_MAX_S);
+		if (k->n_participants == FZN_LIVE_PARTICIPANTS_MAX)
+			return -1;
+		if (k->n_participants == k->participants_cap) {
+			size_t mcap = k->participants_cap ? k->participants_cap * 2u : 4u;
+			struct live_participant *more = realloc(k->participants, mcap * sizeof(*more));
+
+			if (!more)
+				return -2;
+			k->participants = more;
+			k->participants_cap = mcap;
+		}
+		memset(&k->participants[k->n_participants], 0, sizeof(k->participants[0]));
+		memcpy(k->participants[k->n_participants].whom, whom, FZN_PUBKEY_LEN);
+		memcpy(k->participants[k->n_participants].host, host, FZN_PUBKEY_LEN);
+		k->participants[k->n_participants].ringing = 1;
+		k->n_participants++;
+	}
+	return 0;
+}
+
 static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                           size_t cap)
 {
@@ -37494,8 +37615,12 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	 * 1040, so a client can say who is calling before it is answered: at the
 	 * callee the caller's user, at the caller the first user rung; `-` when this
 	 * host cannot say. A fourth field, so a client reading three reads three.
+	 * A fifth, GROUP, the id of the group whose call it is, `-` for a call of
+	 * its own (sec 1984): at a member rung the caller is USER, and the call is
+	 * still the group's, which the caller alone would not say.
 	 * A call ended is not listed: `get call ID` says why (sec 1082). */
-	/* `list call history NAME`: that contact's calls, newest first by when
+	/* `list call history NAME|@GROUP`: that contact's calls, or the group's
+	 * (sec 1984), newest first by when
 	 * each was rung, `ok N ID,DIRECTION,KINDS,OUTCOME,STARTED,SECONDS ...`
 	 * -- DIRECTION `out` or `in`, OUTCOME a word (sec 1255). Kept on every
 	 * device of this user, as lines are; never a line. */
@@ -37506,11 +37631,13 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		fzn_contact_t who;
 		size_t count = 0;
 
+		const char *refused;
+
 		if (!next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "history", 7u) != 0
 		    || !next_word(&at, &left, &w, &w_len) || left)
-			return (size_t)snprintf(reply, cap, "malformed list call [history NAME]\n");
-		if (fzn_contact_find(node_apply.store, (const char *)w, w_len, &who) != FZN_CONTACT_OK)
-			return (size_t)snprintf(reply, cap, "error no such contact\n");
+			return (size_t)snprintf(reply, cap, "malformed list call [history NAME|@GROUP]\n");
+		if (!call_history_subject(w, w_len, who.key, &refused))
+			return (size_t)snprintf(reply, cap, "error %s\n", refused);
 		if (fzn_messages_calls(&node_messages.m, who.key, got, FZN_MESSAGES_CALLS_MAX, &count) != FZN_MESSAGES_OK)
 			return (size_t)snprintf(reply, cap, "error this node keeps no messages\n");
 		n = (size_t)snprintf(reply, cap, "ok %zu", count);
@@ -37527,19 +37654,23 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	}
 	if (request->parsed == FZN_VERB_LIST && subject_len == 4u) {
 		n = (size_t)snprintf(reply, cap, "ok %zu", node_calls.n);
-		for (i = 0; i < node_calls.cap && n + 120u < cap; i++) {
+		for (i = 0; i < node_calls.cap && n + 190u < cap; i++) {
 			const fzn_live_call_t *r = &node_calls.rows[i];
+			const struct live_kept *rk;
 			char id[2u * FZN_LIVE_CALL_LEN + 1u], user[2u * FZN_PUBKEY_LEN + 1u];
+			char group[2u * FZN_LIVE_GROUP_LEN + 1u] = "-";
 
 			if (!r->used)
 				continue;
 			hex_of(r->call, FZN_LIVE_CALL_LEN, id);
 			call_user_of(r, user);
-			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s", id,
+			if ((rk = kept_of(r->call, 0)) != NULL && rk->has_group)
+				hex_of(rk->group, FZN_LIVE_GROUP_LEN, group);
+			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%s", id,
 			                      r->state == FZN_LIVE_UP            ? "up"
 			                      : r->state == FZN_LIVE_RINGING_IN ? "ringing-in"
 			                                                         : "ringing-out",
-			                      (unsigned)r->kinds, user);
+			                      (unsigned)r->kinds, user, group);
 		}
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
@@ -37571,13 +37702,71 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				fzn_live_end(&node_calls, c);
 			return (size_t)snprintf(reply, cap, "error no room for a call\n");
 		}
+		/* A GROUP'S CALL, sec 1984: `add call @GROUP KINDS` rings every member of
+		 * the group who is this user's contact, at every host of theirs that is up,
+		 * and names the group in each ring -- so each member rung is told it is
+		 * the group's call, and every end keeps it in the group's history. A
+		 * member who is not a contact is not reached from here. */
+		if (names_len > 1u && names[0] == '@') {
+			static fzn_group_t *g_room;
+			fzn_group_t *const g = group_room(&g_room);
+			fzn_contact_device_t own;
+			size_t users = 0, others = 0;
+
+			if (!g || fzn_node_group_find(node_apply.store, (const char *)names + 1, names_len - 1u, g->id)
+			                  != FZN_CONTACT_OK
+			    || fzn_group_log_get(node_apply.store, g->id, g) != FZN_GROUP_LOG_OK) {
+				kept_drop(call);
+				fzn_live_end(&node_calls, c);
+				return (size_t)snprintf(reply, cap, "error no such group\n");
+			}
+			if (!groups_signer(NULL, &own) || !fzn_group_is_member(g, own.owner)) {
+				kept_drop(call);
+				fzn_live_end(&node_calls, c);
+				return (size_t)snprintf(reply, cap, "error this user is not in the group\n");
+			}
+			for (i = 0; i < g->n_members; i++) {
+				size_t before = k->n_participants;
+				int r;
+
+				if (memcmp(g->members[i], own.owner, FZN_PUBKEY_LEN) == 0)
+					continue;
+				others++;
+				if (!contact_host(g->members[i], host))
+					continue;
+				if ((r = call_ring_user(k, g->members[i])) != 0) {
+					kept_drop(call);
+					fzn_live_end(&node_calls, c);
+					return r < -1 ? (size_t)snprintf(reply, cap, "error no room for a call\n")
+					              : (size_t)snprintf(reply, cap, "error a call numbers at most %u participants\n",
+					                                 (unsigned)FZN_LIVE_PARTICIPANTS_MAX);
+				}
+				users += k->n_participants > before;
+			}
+			if (!k->n_participants) {
+				kept_drop(call);
+				fzn_live_end(&node_calls, c);
+				say(FZN_ENTRY_INFO, "node/session",
+				    "a call of group %02x%02x%02x%02x refused: none of its %zu other member(s) a contact "
+				    "whose host is reached",
+				    g->id[0], g->id[1], g->id[2], g->id[3], others);
+				return (size_t)snprintf(reply, cap, "error nobody else in %.*s is a contact whose host is "
+				                                    "reached\n",
+				                        (int)(names_len - 1u), (const char *)names + 1);
+			}
+			memcpy(k->group, g->id, FZN_LIVE_GROUP_LEN);
+			k->has_group = 1;
+			say(FZN_ENTRY_INFO, "node/session",
+			    "a call of group %02x%02x%02x%02x rings %zu of its %zu other member(s), at %zu host(s)",
+			    g->id[0], g->id[1], g->id[2], g->id[3], users, others, k->n_participants);
+		}
 		/* EACH CONTACT NAMED, a participant at EVERY HOST OF THAT USER that is up,
 		 * sec 1071: rung at once, the first to answer taking the call and the
 		 * rest told it is over -- every host of a user is that user. Rung at one,
 		 * the first listed, a ring went to a sibling with no window -- a laptop
 		 * joined to the user -- and stopped there. */
-		for (name = names; name < names + names_len; name = end + 1) {
-			size_t t;
+		for (name = names; !k->has_group && name < names + names_len; name = end + 1) {
+			int r;
 
 			for (end = name; end < names + names_len && *end != ','; end++)
 				;
@@ -37590,38 +37779,12 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				                                    "reached\n",
 				                        (int)(end - name), (const char *)name);
 			}
-			for (t = 0; t < ncontact_targets; t++) {
-				if (!contact_rung(who.key, t))
-					continue;
-				memcpy(host, contact_targets[t].pt.pairing.node, FZN_PUBKEY_LEN);
-				if (participant_at(k, host))
-					continue;
-				/* NOT ASKED DIRECTLY FIRST, where the rounds had no answer. */
-				if (contact_targets[t].down)
-					session_relay_mark(host, wall_clock() + FZN_LIVE_RING_MAX_S);
-				if (k->n_participants == FZN_LIVE_PARTICIPANTS_MAX) {
-					kept_drop(call);
-					fzn_live_end(&node_calls, c);
-					return (size_t)snprintf(reply, cap, "error a call numbers at most %u participants\n",
-					                        (unsigned)FZN_LIVE_PARTICIPANTS_MAX);
-				}
-				if (k->n_participants == k->participants_cap) {
-					size_t mcap = k->participants_cap ? k->participants_cap * 2u : 4u;
-					struct live_participant *more = realloc(k->participants, mcap * sizeof(*more));
-
-					if (!more) {
-						kept_drop(call);
-						fzn_live_end(&node_calls, c);
-						return (size_t)snprintf(reply, cap, "error no room for a call\n");
-					}
-					k->participants = more;
-					k->participants_cap = mcap;
-				}
-				memset(&k->participants[k->n_participants], 0, sizeof(k->participants[0]));
-				memcpy(k->participants[k->n_participants].whom, who.key, FZN_PUBKEY_LEN);
-				memcpy(k->participants[k->n_participants].host, host, FZN_PUBKEY_LEN);
-				k->participants[k->n_participants].ringing = 1;
-				k->n_participants++;
+			if ((r = call_ring_user(k, who.key)) != 0) {
+				kept_drop(call);
+				fzn_live_end(&node_calls, c);
+				return r < -1 ? (size_t)snprintf(reply, cap, "error no room for a call\n")
+				              : (size_t)snprintf(reply, cap, "error a call numbers at most %u participants\n",
+				                                 (unsigned)FZN_LIVE_PARTICIPANTS_MAX);
 			}
 		}
 		c->state = FZN_LIVE_RINGING_OUT;

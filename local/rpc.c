@@ -8852,6 +8852,8 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		e.kinds = fzn_call_call_row_kinds_get(b);
 		e.has_user = fzn_call_call_row_has_user_get(b);
 		if (e.has_user) memcpy(e.user, fzn_call_call_row_user_ptr(b), 32);
+		e.has_group = fzn_call_call_row_has_group_get(b);
+		if (e.has_group) memcpy(e.group, fzn_call_call_row_group_ptr(b), 32);
 		if (*a->count < a->cap) a->out[(*a->count)++] = e;
 		return;
 	}
@@ -8993,15 +8995,20 @@ const char *fzn_rpc_ended_words(const char *reason) {
 	return reason;
 }
 
+/* HOW LONG A PAST CALL WAS UP, as a person reads it: 2:05, 1:02:05. */
+static void call_lasted(uint32_t seconds, char *out, size_t cap) {
+	if (seconds >= 3600u)
+		snprintf(out, cap, "%u:%02u:%02u", (unsigned)(seconds / 3600u), (unsigned)(seconds / 60u % 60u),
+		         (unsigned)(seconds % 60u));
+	else
+		snprintf(out, cap, "%u:%02u", (unsigned)(seconds / 60u), (unsigned)(seconds % 60u));
+}
+
 int fzn_rpc_call_past_words(const fzn_rpc_call_past_t *p, const char *who, char *out, size_t cap) {
 	if (!p || !who || (!out && cap)) return -1;
 	const char *video = (p->kinds & 2u) ? " (video)" : "";
 	char lasted[32];
-	if (p->seconds >= 3600u)
-		snprintf(lasted, sizeof lasted, "%u:%02u:%02u", (unsigned)(p->seconds / 3600u),
-		         (unsigned)(p->seconds / 60u % 60u), (unsigned)(p->seconds % 60u));
-	else
-		snprintf(lasted, sizeof lasted, "%u:%02u", (unsigned)(p->seconds / 60u), (unsigned)(p->seconds % 60u));
+	call_lasted(p->seconds, lasted, sizeof lasted);
 	switch (p->outcome) {
 	case FZN_RPC_CALL_ANSWERED:
 		return p->out ? snprintf(out, cap, "You called %s, %s%s", who, lasted, video)
@@ -9020,6 +9027,31 @@ int fzn_rpc_call_past_words(const fzn_rpc_call_past_t *p, const char *who, char 
 	default:
 		return p->out ? snprintf(out, cap, "You called %s, it did not connect%s", who, video)
 		              : snprintf(out, cap, "%s's call did not connect%s", who, video);
+	}
+}
+
+int fzn_rpc_call_past_group_words(const fzn_rpc_call_past_t *p, const char *group, char *out, size_t cap) {
+	if (!p || !group || (!out && cap)) return -1;
+	const char *video = (p->kinds & 2u) ? " (video)" : "";
+	char lasted[32];
+	call_lasted(p->seconds, lasted, sizeof lasted);
+	switch (p->outcome) {
+	case FZN_RPC_CALL_ANSWERED:
+		return p->out ? snprintf(out, cap, "You called everyone in %s, %s%s", group, lasted, video)
+		              : snprintf(out, cap, "A call in %s, %s%s", group, lasted, video);
+	case FZN_RPC_CALL_MISSED:
+		return snprintf(out, cap, "Missed call in %s%s", group, video);
+	case FZN_RPC_CALL_DECLINED:
+		return p->out ? snprintf(out, cap, "You called everyone in %s, declined%s", group, video)
+		              : snprintf(out, cap, "You declined a call in %s%s", group, video);
+	case FZN_RPC_CALL_BUSY:
+	case FZN_RPC_CALL_NO_ANSWER:
+		return snprintf(out, cap, "You called everyone in %s, no answer%s", group, video);
+	case FZN_RPC_CALL_ELSEWHERE:
+		return snprintf(out, cap, "A call in %s, taken on another device%s", group, video);
+	default:
+		return p->out ? snprintf(out, cap, "You called everyone in %s, it did not connect%s", group, video)
+		              : snprintf(out, cap, "A call in %s did not connect%s", group, video);
 	}
 }
 
@@ -9133,6 +9165,13 @@ int fzn_rpc_calls(fzn_rpc_t *c, fzn_rpc_entry_t *out, size_t cap, size_t *count)
 			hex[64] = '\0';
 			e.has_user = fzn_hex_decode(hex, e.user, sizeof e.user) == 0;
 		}
+		/* GROUP, a fifth field since fuzznet sec 1984: 64 hex, or `-`. */
+		if (node_field(&q, stop, &f, &f_len) && f_len == 64) {
+			char hex[65];
+			memcpy(hex, f, 64);
+			hex[64] = '\0';
+			e.has_group = fzn_hex_decode(hex, e.group, sizeof e.group) == 0;
+		}
 		if (*count < cap) out[(*count)++] = e;
 	}
 	return FZN_RPC_OK;
@@ -9146,6 +9185,19 @@ int fzn_rpc_user_name(fzn_rpc_t *c, const uint8_t user[32], char *name, size_t c
 	for (size_t i = 0; i < peers.count; i++)
 		if (memcmp(peers.entries[i].root_pubkey, user, 32) == 0) {
 			snprintf(name, cap, "%s", peers.entries[i].name);
+			return 1;
+		}
+	return 0;
+}
+
+int fzn_rpc_group_name_of(fzn_rpc_t *c, const uint8_t group[32], char *name, size_t cap) {
+	static fzn_rpc_group_list_resp_t groups;
+	if (!cap) return 0;
+	name[0] = '\0';
+	if (fzn_rpc_group_list(c, &groups) != FZN_RPC_OK) return 0;
+	for (size_t i = 0; i < groups.count; i++)
+		if (memcmp(groups.entries[i].chat_id, group, 32) == 0) {
+			snprintf(name, cap, "%s", groups.entries[i].name);
 			return 1;
 		}
 	return 0;

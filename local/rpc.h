@@ -1243,13 +1243,23 @@ typedef struct fzn_rpc_entry {
 	 * cannot say, or a node from before it said. */
 	uint8_t has_user;
 	uint8_t user[32];
+	/* The group whose call it is (fuzznet sec 1984), rung as `@GROUP`: at a
+	 * member rung the caller is `user` and the call is still the group's.
+	 * has_group 0 for a call of its own, or a node from before it said. */
+	uint8_t has_group;
+	uint8_t group[32];
 } fzn_rpc_entry_t;
 /* The contact whose user is USER, by name, into NAME; 0 when none is. */
 int fzn_rpc_user_name(fzn_rpc_t *c, const uint8_t user[32], char *name, size_t cap);
+/* This user's name for the group whose id is GROUP, into NAME; 0 when no
+ * group of this user's has it. */
+int fzn_rpc_group_name_of(fzn_rpc_t *c, const uint8_t group[32], char *name, size_t cap);
 #define FZN_RPC_CALLS_MAX 64
 /* THE MOST RUNG AT ONCE: `who` holds at most this many names. */
 #define FZN_RPC_RING_WHO_MAX 16
-/* `who`: a contact's name, or several joined by commas. */
+/* `who`: a contact's name, or several joined by commas, or `@` and a group's
+ * name -- every member of it who is a contact rung, the call the group's
+ * (fuzznet sec 1984). */
 int fzn_rpc_ring(fzn_rpc_t *c, const char *who, size_t who_len, uint8_t kinds,
                   char id[FZN_RPC_ID_HEX + 1]);
 /* `what`: "answer", "decline" or "hangup". */
@@ -1296,6 +1306,11 @@ const char *fzn_rpc_ended_words(const char *reason);
  * alike. Written into `out` of `cap`, NUL ended and cut to fit; the length
  * the whole words take, as snprintf counts, or -1 for a null. */
 int fzn_rpc_call_past_words(const fzn_rpc_call_past_t *p, const char *who, char *out, size_t cap);
+/* A GROUP'S PAST CALL IN A PERSON'S WORDS (fuzznet sec 1984), its history
+ * read by `@GROUP`: "You called everyone in Cabin, 2:05", "A call in
+ * Cabin, 2:05", "Missed call in Cabin" -- `group` the group as this user
+ * names it. As fzn_rpc_call_past_words otherwise. */
+int fzn_rpc_call_past_group_words(const fzn_rpc_call_past_t *p, const char *group, char *out, size_t cap);
 /* A MISSED CALL: one that rang in here and ended with REASON while still
  * ringing -- the caller gave up (hung-up), nobody answered in time
  * (no-answer) or the caller went (gone). Answered or turned away on another

@@ -57,7 +57,9 @@
 
 #define FZN_LIVE_CALL_LEN 8u
 #define FZN_LIVE_HEAD_LEN (1u + 1u + FZN_LIVE_CALL_LEN)
-#define FZN_LIVE_RING_LEN (FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN)
+/* A GROUP'S ID, as a ring names the group whose call it is, sec 1984. */
+#define FZN_LIVE_GROUP_LEN 32u
+#define FZN_LIVE_RING_LEN (FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN + 1u + FZN_LIVE_GROUP_LEN)
 #define FZN_LIVE_FRAME_HEAD_LEN (FZN_LIVE_HEAD_LEN + 1u + 2u + 4u + 4u + 2u + 2u)
 #define FZN_LIVE_FRAME_FROM_AT (FZN_LIVE_HEAD_LEN + 1u)
 #define FZN_LIVE_PARTICIPANT_LEN (FZN_LIVE_HEAD_LEN + 2u + FZN_PUBKEY_LEN)
@@ -119,6 +121,8 @@ typedef struct fzn_live_word {
 	/* RING; PARTICIPANT's WHOM too */
 	uint8_t kinds;
 	const uint8_t *whom;
+	/* RING: the group whose call it is, sec 1984, where `group` is not NULL */
+	const uint8_t *group;
 	/* FRAME; PARTICIPANT's INDEX is `from` */
 	uint8_t stream;
 	uint16_t from;

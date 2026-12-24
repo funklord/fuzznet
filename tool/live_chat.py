@@ -31,7 +31,9 @@ root, with A2 joined to it; B1, a root, with B2 joined to it.
        holds it; B1 owes nothing once A has it
     d3 a call rings every host of its user: A1 rings B, B1 and B2 both ring; B2
        answers and B1 stops (sec 1071), saying answered elsewhere; declined on one,
-       the other says declined elsewhere (sec 1090)
+       the other says declined elsewhere (sec 1090); A1's history holds both
+       calls, and both of B's hold the second declined, not taken elsewhere
+       (sec 1984)
     d4 typing reaches every host of its user: A1 says it is typing to B, and B1
        and B2 both list A typing (sec 1801)
     e  a contact removed: A1 removes B, and A2 lists B suspended, the
@@ -497,6 +499,13 @@ def main(argv):
 				raise failed("d3: B1's get call answered %r, not answered elsewhere" % got)
 			expect(socks["a1"], "a1", "set call %s hangup" % rung[1], "ok")
 			polled("b2", "list call", lambda g: rung[1] not in g, "holding the call A1 hung up")
+			# KEPT AT THE CALLER, sec 1984: B's two hosts are two participants of
+			# one user, and the call is still one with B -- counted as several,
+			# A1's history held nothing of a call B had answered.
+			answered = rung[1]
+			polled("a1", "list call history " + NAME["b"],
+			       lambda g: "%s,out,1,answered," % answered in g,
+			       "not holding the call to B's two hosts as answered")
 			# AND DECLINED ON ONE, declined on the other, said so, sec 1090.
 			rung = said("a1", "add call %s audio" % NAME["b"]).split()
 			if len(rung) != 2 or rung[0] != "ok":
@@ -509,9 +518,24 @@ def main(argv):
 			got = said("b2", "get call %s" % rung[1]).strip()
 			if got != "ok ended declined-elsewhere":
 				raise failed("d3: B2's get call answered %r, not declined elsewhere" % got)
+			# AND KEPT AS DECLINED ON BOTH, sec 1984: turned away on B1 is B's own
+			# decline; B2 kept it as taken elsewhere, its first record standing
+			# over B1's. Read once B1's own record is held there too.
+			declined = rung[1]
+			polled("a1", "list call history " + NAME["b"], lambda g: "%s,out,1,declined," % declined in g,
+			       "not holding the second call as declined")
+			for who in ("b1", "b2"):
+				polled(who, "list call history " + NAME["a"], lambda g: ("%s,in," % declined) in g,
+				       "not holding the second call")
+			time.sleep(10.0)
+			for who in ("b1", "b2"):
+				got = said(who, "list call history " + NAME["a"])
+				if "%s,in,1,declined," % declined not in got:
+					raise failed("d3: %s's history of the call B1 declined is %r, not declined"
+					             % (who.upper(), got))
 			print("livecheck: d3: A1's call rang both of B's hosts; B2 answered, B1 stopped "
 			      "ringing, answered elsewhere; a second, declined on B1, ended declined "
-			      "elsewhere on B2")
+			      "elsewhere on B2; A1 keeps both, and B's hosts keep the second declined")
 
 			# d4: TYPING REACHES EVERY HOST OF ITS USER, sec 1801: A1 says it is
 			# typing to B, and B1 and B2 both list A typing. Said to one host
