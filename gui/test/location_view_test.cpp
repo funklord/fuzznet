@@ -38,7 +38,7 @@ static int checks, failures;
 #define ROOT "bbbb000000000000000000000000000000000000000000000000000000000002"
 #define NOW 1700003600u
 
-static int silent, no_self;
+static int silent, no_self, never_fixed;
 static char last[160];
 /* THE RETENTION RULES, sec 1610: this host's, in the node's spelling, the
  * estate's one, and whether an add is refused. */
@@ -107,6 +107,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		host_rules.removeAll(QString::fromUtf8(line + 17));
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* ON, AND NOTHING HAS EVER GIVEN A FIX: no gpsd, no platform. */
+	if (!strcmp(line, "get location") && never_fixed)
+		return (size_t)snprintf(reply, cap, "ok 1 off 30 10 5 0 0 -\n");
 	if (!strcmp(line, "get location"))
 		return (size_t)snprintf(reply, cap, "ok 1 off 30 10 5 0 1700003500 platform\n");
 	if (!strcmp(line, "get identity"))
@@ -145,6 +148,12 @@ int main(int argc, char **argv)
 	              && v.own().contains(" ago") && !v.own().contains("59.33000")
 	              && v.own().startsWith("Your position is taken") && !v.own().contains("host"),
 	      "this user's sampling or their own fix was not said, in their words");
+	/* NEVER FIXED IS NOT STOPPED (fuzzypickles' walk, 20261224T0251Z). */
+	never_fixed = 1;
+	CHECK(v.refresh() && v.own().startsWith("Your position is to be taken, and none has come yet."),
+	      "a host that never had a fix was said to have a source that stopped");
+	never_fixed = 0;
+	CHECK(v.refresh(), "fixture: sampling again");
 	{
 		/* THE COORDINATES THE TOOLTIP, sec 1271, not the line. */
 		bool tipped = false;

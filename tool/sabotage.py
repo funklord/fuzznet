@@ -23013,6 +23013,27 @@ SABOTAGES = [
 		"a contact removed for good is added back from the view -- sec 1118",
 	),
 	(
+		"conversation-take-back-unreacted",
+		"gui/conversation_view.cpp",
+		"\t\tif (item->data(ROLE_REACTED).toBool())\n\t\t\tout << tr(\"Take back your reaction\");\n",
+		"\t\tif (1)\n\t\t\tout << tr(\"Take back your reaction\");\n",
+		"a reaction is offered to be taken back only where this user gave one -- sec 1282",
+	),
+	(
+		"conversation-title-unhidden",
+		"gui/conversation_view.cpp",
+		"\tm_title->setVisible(m_title_shown && !m_low);\n\tm_suggest",
+		"\tm_title->setVisible(!m_low);\n\tm_suggest",
+		"a host whose page names the conversation hides its title for good -- sec 1762",
+	),
+	(
+		"contacts-not-a-card-focus-on-ask",
+		"gui/contacts_view.cpp",
+		"\t\t\tm_card->setFocus();\n\t\t\tm_card->selectAll();\n",
+		"",
+		"a card that is none leaves the focus on the card to mend, not Ask -- sec 1515",
+	),
+	(
 		"conversation-watch-blind-to-calls",
 		"gui/conversation_view.cpp",
 		"\treturn mark.isEmpty() ? mark : mark + '|' + calls_now();\n",
@@ -23025,6 +23046,13 @@ SABOTAGES = [
 		"\t} else if (!m_line_hint.isEmpty()) {\n\t\tm_text->setPlaceholderText(m_line_hint);\n",
 		"\t} else {\n\t\tm_text->setPlaceholderText(m_line_hint);\n",
 		"nothing recorded let go leaves the box its hint -- sec 1768",
+	),
+	(
+		"location-never-fixed-said-stopped",
+		"gui/location_view.cpp",
+		"\t              : st.stopped_reason == FZN_RPC_LOCATION_STOPPED_NONE\n",
+		"\t              : 0\n",
+		"a host that never had a fix is not said to have a source that stopped -- sec 1233",
 	),
 	(
 		"location-view-precision-ignored",

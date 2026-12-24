@@ -231,6 +231,10 @@ public:
 	 * 1518). A host subscribed to fuzznetd's events calls `message_event`
 	 * with an event's NAME, and the view looks at once. */
 	void set_watch_ms(int ms);
+	/* THE TITLE, "With NAME", hidden where the host's own page already names
+	 * the conversation -- on a phone it said the page's title again
+	 * (fuzzypickles' walk, 20261224T0251Z). Shown unless set. */
+	void set_title_shown(bool shown);
 	void message_event(const QString &name);
 	/* TYPING, sec 1785: a host subscribed to fuzznetd's events calls this on
 	 * `event typing NAME`, and the view looks at once; the watch looks too.
@@ -368,6 +372,7 @@ private:
 	/* A PHONE HELD SIDEWAYS, sec 1762: so little height that the title and the
 	 * suggested stickers give way to the lines and the one being written. */
 	bool m_low = false;
+	bool m_title_shown = true;
 	std::function<bool(const QString &)> m_open_link;
 	class fzn_voice_message *m_voice = nullptr;
 	QPushButton *m_record = nullptr;

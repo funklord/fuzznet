@@ -482,13 +482,20 @@ int main(int argc, char **argv)
 		if (add)
 			add->click();
 		CHECK(card && ask && card->isVisibleTo(&v), "Add from a card did not ask the card inline");
+		v.show();
 		if (card && ask) {
 			v.set_name(QString());
 			card->setText(QStringLiteral("hello there"));
+			ask->setFocus();
 			ask->click();
 		}
 		CHECK(card && card->isVisibleTo(&v) && v.status() == "That is not a fuzznet card: it begins FZC1:.",
 		      "a card asked inline was not read as add_contact reads one");
+		/* THE FOCUS ON THE CARD TO MEND, not left on Ask (fuzzypickles'
+		 * walk, 20261224T0251Z). */
+		CHECK(card && v.focusWidget() == card && card->selectedText() == "hello there",
+		      "the focus stayed on Ask after a card that is none");
+		v.hide();
 	}
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
 	/* A PHONE'S WIDTH FOLDS THE KEY COLUMN AWAY (sec 1558), and a wide one

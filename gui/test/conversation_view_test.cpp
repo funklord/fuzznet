@@ -40,6 +40,7 @@
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QScrollBar>
+#include <QLabel>
 #include <QListWidget>
 #include <QTimer>
 #include <QFile>
@@ -85,6 +86,8 @@ static int dan_pack_kept;
 static int bob_more;
 /* BOB RANG AGAIN, a third call in his history. */
 static int bob_call_more;
+/* THIS USER HAS REACTED TO GIL'S QUESTION. */
+static int gil_reacted;
 /* THIS USER'S "ok" HAS ARRIVED: its state goes from sending to delivered. */
 static int ok_delivered;
 static char last_set[200], last_add[600], last_file[600];
@@ -500,6 +503,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",fay," ID1 ",out,read,1700005800000,1700005800000,1,"
 		                                    "on%%20my%%20way\n");
 	/* GIL ASKED, THIS USER REPLIED, AND GIL LIKED THE REPLY (sec 1282). */
+	/* AND THIS USER REACTED TO GIL'S QUESTION, newest. */
+	if (!strcmp(line, "list message gil 0") && gil_reacted)
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 4 0 " BOB ",gil," ID4 ",out,delivered,1700005950000,1700005950000,1,"
+		                        "fzn:react/" ID1 "%%20\xf0\x9f\x91\x8d " BOB ",gil," ID3 ",in,-,1700005900000,"
+		                        "1700005900000,1,fzn:react/" ID2 "%%20\xf0\x9f\x91\x8d " BOB ",gil," ID2
+		                        ",out,delivered,1700005800000,1700005800000,1,fzn:reply/" ID1
+		                        "%%20the%%20usual%%20place " BOB ",gil," ID1 ",in,read,1700005700000,"
+		                        "1700005700000,1,where%%20shall%%20we%%20eat\n");
 	if (!strcmp(line, "list message gil 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 3 0 " BOB ",gil," ID3 ",in,-,1700005900000,1700005900000,1,"
@@ -749,6 +761,22 @@ int main(int argc, char **argv)
 			bob_call_more = 0;
 		}
 		(void)v.refresh();
+		/* THE TITLE HIDDEN BY A HOST whose page names the conversation
+		 * (fuzzypickles' walk, 20261224T0251Z), and kept so at a resize. */
+		{
+			QLabel *title = nullptr;
+
+			for (QLabel *l : v.findChildren<QLabel *>())
+				if (l->text() == "With bob")
+					title = l;
+			CHECK(title && !title->isHidden(), "the title was not shown unless hidden");
+			v.set_title_shown(false);
+			v.resize(v.width() + 1, v.height());
+			app.processEvents();
+			CHECK(title && title->isHidden(), "a host could not hide the title, or a resize showed it again");
+			v.set_title_shown(true);
+			CHECK(title && !title->isHidden(), "the title was not shown again");
+		}
 		/* AND BY ITSELF, a fresh view shown, nothing set: nobody calls
 		 * anything, and its own two seconds find the line. */
 		{
@@ -1534,6 +1562,20 @@ int main(int argc, char **argv)
 			              && strstr(last_add, "fzn:react/" ID1),
 			      "a reaction chosen from a line's menu was not sent for that line");
 			CHECK(!e.line_act(0, "Unsend") && !e.line_act(9, "Reply"), "a line's menu did what it does not offer");
+			/* TAKEN BACK ONLY WHERE GIVEN (fuzzypickles' walk,
+			 * 20261224T0251Z): gil's reaction to this user's reply is
+			 * not this user's to take back; this user's to gil's
+			 * question is. */
+			CHECK(!e.line_actions(0).contains("Take back your reaction")
+			              && !e.line_actions(1).contains("Take back your reaction"),
+			      "a reaction never given was offered to be taken back");
+			gil_reacted = 1;
+			(void)e.refresh();
+			CHECK(e.line_actions(0).contains("Take back your reaction")
+			              && !e.line_actions(1).contains("Take back your reaction"),
+			      "this user's reaction was not offered to be taken back, or another's was");
+			gil_reacted = 0;
+			(void)e.refresh();
 			fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
 				for (QAction *a : menu->actions())
 					if (a->text() == "Reply")
@@ -1633,8 +1675,8 @@ int main(int argc, char **argv)
 		 * offers nothing. */
 		CHECK(e.can_unsend_row(1) && !e.can_unsend_row(0) && e.line_actions(1).contains("Unsend")
 		              && e.line_actions(1).contains("Reply")
-		              && e.line_actions(1).contains("Take back your reaction") && e.line_actions(0).isEmpty(),
-		      "a line's menu did not hold all it allows, or a taken-back line offered something");
+		              && !e.line_actions(1).contains("Take back your reaction") && e.line_actions(0).isEmpty(),
+		      "a line's menu did not hold all it allows, or offered what it does not allow");
 		e.select_line(0);
 		CHECK(e.offered() != "Unsend" && e.offered() != "Reply", "a line taken back offered something");
 		last_add[0] = '\0';

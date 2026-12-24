@@ -69313,6 +69313,13 @@ caught (`location-chosen-told-every-time`, `location-nobody-chosen-first`,
 `location-map-opener-ignored`, `location-phone-five-columns`); sec 1211's
 `location-view-rose-points-at-stale` repointed. `make qtty` passes.
 
+**Never fixed is not stopped** (fuzzypickles' newcomer walk,
+20261224T0251Z): a host with location on and no reason for not sampling
+-- no gpsd link, no fix handed over yet -- was said to have "its source
+stopped". With no reason it now says "Your position is to be taken, and
+none has come yet."; a source that went down still says it stopped.
+`location_view_test`: so said. Sabotage: one entry, caught.
+
 ## 1234. A call's media into fuzznet, step 1: the codec and the jitter buffer, 2026-11-17
 
 The holder's of the morning (sec 1208): calls "might be needed by multiple
@@ -71058,6 +71065,14 @@ back is the bare reference, and one to no line is refused. Sabotages
 `reply-without-its-space`, `reply-upper-hex`, `reaction-with-a-space`,
 `reaction-shown-as-line`, `reply-sent-plain`, `reply-never-ends`,
 `reaction-never-sent`, each caught by hand.
+
+**Taken back only where given** (fuzzypickles' newcomer walk,
+20261224T0251Z): "Take back your reaction" was offered on every line,
+and took back nothing where this user had reacted to none. A line's row
+now carries whether this user's reaction stands on it, and the offer
+follows. `conversation_view_test`: gil's reaction not this user's to
+take back, this user's to gil's question offered. Sabotage: one entry,
+caught.
 
 ## 1283. situ's answers, and a qmake that found the sibling checkout, 2026-11-18
 
@@ -78583,6 +78598,12 @@ Tests: `conversation_view_test` (React through the hook),
 `hosts_view_test` (an address kept), `group_view_test` (Leave asked, a
 count said), `traffic_view_test` (a row kept); the style gates, shown
 refusing a planted dialog. Sabotage: eleven, each probed.
+
+**A card that is none leaves the focus on the card** (fuzzypickles'
+newcomer walk, 20261224T0251Z): Ask with words that are no card said so
+and left the focus on Ask; the card's box takes it now, its words
+chosen, to be mended or pasted over. `contacts_view_test`: so. Sabotage:
+one entry, caught.
 
 ## 1516. A group line waiting for its epoch's secret says so
 
@@ -88342,6 +88363,13 @@ shares its row with the buttons. An upright phone with its keyboard up keeps
 both, as that is when stickers are suggested.
 
 **Tests:** `conversation_view_test` (177). Sabotage: two entries.
+
+**A host's page names the conversation itself** (fuzzypickles' newcomer
+walk, 20261224T0251Z): "With NAME" said a phone page's title again.
+`set_title_shown(false)` hides it, and the low layout's own hiding no
+longer shows it again; shown unless set, as `set_controls_shown` is for
+the list (sec 1496). `conversation_view_test`: hidden, kept so across a
+resize, shown again. Sabotage: one entry, caught.
 
 ## 1763. Two hosts that should have spoken and did not, 2026-12-11
 

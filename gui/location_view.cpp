@@ -364,6 +364,12 @@ bool fzn_location_view::refresh()
 	                                      .arg(source_words(QString::fromUtf8(st.source, (int)st.source_len)))
 	              : st.stopped_reason == FZN_RPC_LOCATION_STOPPED_UNREACHABLE
 	                      ? tr("Your position cannot be taken: its source cannot be reached.")
+	              /* NO REASON, NOTHING STOPPED: a host that never had a fix --
+	               * no gpsd, a phone yet to hand one over -- was said to have
+	               * a source that stopped (fuzzypickles' walk,
+	               * 20261224T0251Z). */
+	              : st.stopped_reason == FZN_RPC_LOCATION_STOPPED_NONE
+	                      ? tr("Your position is to be taken, and none has come yet.")
 	                      : tr("Your position is not being taken: its source has stopped.");
 
 	/* THIS HOST'S OWN NEWEST FIX, which every distance is measured from. */

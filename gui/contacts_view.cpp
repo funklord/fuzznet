@@ -677,6 +677,12 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	if (fzn_rpc_node_card_read(text.constData(), (size_t)text.size(), offered, sizeof(offered), where,
 	                           sizeof(where))
 	    != FZN_RPC_OK) {
+		/* THE CARD TO MEND, not Ask: the focus left on Ask after this
+		 * refusal (fuzzypickles' walk, 20261224T0251Z). */
+		if (m_card_row->isVisibleTo(this)) {
+			m_card->setFocus();
+			m_card->selectAll();
+		}
 		say(tr("That is not a fuzznet card: it begins FZC1:."));
 		return false;
 	}

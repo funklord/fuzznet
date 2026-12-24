@@ -100,6 +100,10 @@ extern "C" {
 #define ROLE_UNSENT (Qt::UserRole + 8)
 /* A STICKER'S WORDS, the sender's, for a message or name sticker (sec 1295). */
 #define ROLE_STICKER_TEXT (Qt::UserRole + 9)
+/* THIS USER HAS A REACTION ON IT standing, so one can be taken back: offered
+ * on every line, it took back what was never given (fuzzypickles' walk,
+ * 20261224T0251Z). */
+#define ROLE_REACTED (Qt::UserRole + 10)
 /* WHAT A LINE IS, sec 1765, as it was sent but for what it answers: to copy or
  * send on. Empty for one taken back. */
 #define ROLE_RAW (Qt::UserRole + 42)
@@ -996,6 +1000,7 @@ static bool group_lines(fzn_gui_rpc *rpc, const QString &group, QListWidget *lis
 		item->setData(ROLE_ID, id_of(l));
 		item->setData(ROLE_AT, (qulonglong)l->stime);
 		item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
+		item->setData(ROLE_REACTED, about.reactions.value(id_of(l)).contains(QByteArray("\001")));
 		item->setData(ROLE_FILE, file_of(l->text, l->text_len));
 		item->setData(ROLE_RAW, raw_of(l, about));
 		item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
@@ -1124,6 +1129,12 @@ void fzn_conversation_view::on_log(std::function<void(const QString &line)> log)
 {
 	m_picker->on_log(log);
 	m_notice->on_said(std::move(log));
+}
+
+void fzn_conversation_view::set_title_shown(bool shown)
+{
+	m_title_shown = shown;
+	m_title->setVisible(m_title_shown && !m_low);
 }
 
 void fzn_conversation_view::set_watch_ms(int ms)
@@ -1471,6 +1482,7 @@ bool fzn_conversation_view::fill_lines()
 		item->setData(ROLE_META, when_words(now, l->stime) + state_words(l));
 		item->setData(ROLE_AT, (qulonglong)l->stime);
 		item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
+		item->setData(ROLE_REACTED, about.reactions.value(id_of(l)).contains(QByteArray("\001")));
 		m_lines->addItem(item);
 	}
 	merge_calls(count >= m_max, now);
@@ -2007,7 +2019,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 		out << tr("Reply");
 		for (const QString &r : reactions())
 			out << react_words(r);
-		out << tr("Take back your reaction");
+		if (item->data(ROLE_REACTED).toBool())
+			out << tr("Take back your reaction");
 	}
 	if (pictured(row))
 		out << tr("Show the picture");
@@ -3452,7 +3465,7 @@ void fzn_conversation_view::apply_touch()
 	 * none to spare above it. Upright with its keyboard up a phone is low as
 	 * well, and that is when stickers are suggested. */
 	m_low = m_bubbles->narrow && width() >= 2 * height();
-	m_title->setVisible(!m_low);
+	m_title->setVisible(m_title_shown && !m_low);
 	m_suggest->setVisible(m_suggest->count() > 0 && !m_low);
 	lay_write(m_bubbles->narrow && !m_low);
 	m_lines->doItemsLayout();
