@@ -48,6 +48,16 @@ enum op : u8 {
 	dup_member  = 160, // an answer: one copy in a group
 	dup_copies  = 161, // every copy compared, as `list duplicates copies [FROM]` (sec 1973)
 	dup_copy_row = 162, // an answer: one copy
+	fetch       = 170, // a file fetched, as `fetch file ROOT|REF` (sec 2000)
+	put_begin   = 171, // a put begun a step at a time, as `add put PATH [public]`
+	put_id      = 172, // an answer: the put's id
+	put_poll    = 173, // how far a put is, as `get put [ID]`
+	put_state   = 174, // an answer: where it stands
+	put         = 175, // a file put whole, as `put file PATH [public]`
+	put_done    = 176, // an answer: what was put
+	export_part = 177, // a part of a file written out, as `get file REF OFFSET LENGTH PATH`
+	reference   = 178, // this node's reference for a file, as `get reference ROOT`
+	reference_row = 179, // an answer: the reference
 	default     = error,
 }
 
@@ -353,6 +363,78 @@ struct dup_copy_row {
 	u8   kept [max = 2];
 }
 
+// Sec 2000. ROOT a file's root; WHOLE 1 with its KEY and LENGTH, the whole
+// reference, 0 for the one this node holds for the root (KEY and LENGTH
+// then zero).
+struct fetch {
+	u8   root[32];
+	u8   whole [max = 1];
+	u8   key[32];
+	u64  length;
+}
+
+// PUBLIC_TIER 1 for the public tier; PATH absolute, as the node reads it.
+struct put_ask {
+	u8   public_tier [max = 1];
+	u16  path_len [min = 1, max = 1024];
+	u8   path[path_len];
+}
+
+// ID the put's, 0 from a node before ids.
+struct put_id {
+	u64  id;
+}
+
+// ID 0 for the newest.
+struct put_poll {
+	u64  id;
+}
+
+// STATE 0 none, 1 queued at PLACE, 2 running DONE of TOTAL bytes on WORDS
+// (the file's name), 3 failed for WORDS, 4 done: ROOT, KEY and LENGTH the
+// reference, PUBLIC_TIER its tier.
+struct put_state {
+	u8   state [max = 4];
+	u32  place;
+	u64  done;
+	u64  total;
+	u8   root[32];
+	u8   key[32];
+	u64  length;
+	u8   public_tier [max = 1];
+	u16  words_len [max = 1024];
+	u8   words[words_len];
+}
+
+struct put_done {
+	u8   root[32];
+	u8   key[32];
+	u64  length;
+	u8   public_tier [max = 1];
+}
+
+// The reference ROOT, KEY, LENGTH; the part from OFFSET of PART bytes
+// written to PATH, a new file at OFFSET 0 and continued after.
+struct export_part {
+	u8   root[32];
+	u8   key[32];
+	u64  length;
+	u64  offset;
+	u64  part;
+	u16  path_len [min = 1, max = 1024];
+	u8   path[path_len];
+}
+
+struct reference {
+	u8   root[32];
+}
+
+struct reference_row {
+	u8   root[32];
+	u8   key[32];
+	u64  length;
+}
+
 struct message {
 	u8   cmd [must_eq = 1];
 	op   op;
@@ -393,6 +475,16 @@ struct message {
 		case op.dup_member:  dup_member  dup_member;
 		case op.dup_copies:  dup_from    dup_copies;
 		case op.dup_copy_row: dup_copy_row dup_copy_row;
+		case op.fetch:       fetch         fetch;
+		case op.put_begin:   put_ask       put_begin;
+		case op.put_id:      put_id        put_id;
+		case op.put_poll:    put_poll      put_poll;
+		case op.put_state:   put_state     put_state;
+		case op.put:         put_ask       put;
+		case op.put_done:    put_done      put_done;
+		case op.export_part: export_part   export_part;
+		case op.reference:   reference     reference;
+		case op.reference_row: reference_row reference_row;
 		default: error;
 	}
 }

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  library=128 library_row=129 library_file=130 file=131 file_row=132 remove=133 share=134 shares=135 share_row=136 catalog_add=137 tags=138 tags_page=139 tags_done=140 music=141 music_row=142 photos=143 photo_row=144 sound=145 sound_page=146 sound_done=147 music_file=148 put_cancel=149 word=150 keep=151 duplicates=152 duplicates_row=153 fetch_at=154 shared_with=155 shared_file=156 holders=157 holder_row=158 dup_groups=159 dup_member=160 dup_copies=161 dup_copy_row=162
+  library=128 library_row=129 library_file=130 file=131 file_row=132 remove=133 share=134 shares=135 share_row=136 catalog_add=137 tags=138 tags_page=139 tags_done=140 music=141 music_row=142 photos=143 photo_row=144 sound=145 sound_page=146 sound_done=147 music_file=148 put_cancel=149 word=150 keep=151 duplicates=152 duplicates_row=153 fetch_at=154 shared_with=155 shared_file=156 holders=157 holder_row=158 dup_groups=159 dup_member=160 dup_copies=161 dup_copy_row=162 fetch=170 put_begin=171 put_id=172 put_poll=173 put_state=174 put=175 put_done=176 export_part=177 reference=178 reference_row=179
 
 struct catalog_add size=36..603
   @0x0000   32        u8         root  big
@@ -59,6 +59,21 @@ struct duplicates_row size=48
   @0x0020   8         u64        copies  big
   @0x0028   8         u64        bytes  big
 
+struct export_part size=91..1114
+  @0x0000   32        u8         root  big
+  @0x0020   32        u8         key  big
+  @0x0040   8         u64        length  big
+  @0x0048   8         u64        offset  big
+  @0x0050   8         u64        part  big
+  @0x0058   2         u16        path_len  big min=1 max=1024
+  @0x005a   1..1024   u8         path  sized-by=path_len
+
+struct fetch size=73
+  @0x0000   32        u8         root  big
+  @0x0020   1         u8         whole  max=1
+  @0x0021   32        u8         key  big
+  @0x0041   8         u64        length  big
+
 struct fetch_at size=40
   @0x0000   32        u8         root  big
   @0x0020   8         u64        offset  big
@@ -66,7 +81,7 @@ struct fetch_at size=40
 struct file size=32
   @0x0000   32        u8         root  big
 
-struct file_row size=31
+struct file_row size=32..151
   @0x0000   8         u64        held  big
   @0x0008   8         u64        total  big
   @0x0010   8         u64        length  big
@@ -74,6 +89,8 @@ struct file_row size=31
   @0x0019   1         u8         to_everyone  max=1
   @0x001a   4         u32        shares  big
   @0x001e   1         u8         busy  max=1
+  @0x001f   1         u8         why_len  max=119
+  @0x0020   0..119    u8         why  sized-by=why_len
 
 struct holder_row size=33
   @0x0000   32        u8         key  big
@@ -138,6 +155,16 @@ struct message size=2..2138
   body case 160: dup_member dup_member
   body case 161: dup_copies dup_from
   body case 162: dup_copy_row dup_copy_row
+  body case 170: fetch fetch
+  body case 171: put_begin put_ask
+  body case 172: put_id put_id
+  body case 173: put_poll put_poll
+  body case 174: put_state put_state
+  body case 175: put put_ask
+  body case 176: put_done put_done
+  body case 177: export_part export_part
+  body case 178: reference reference
+  body case 179: reference_row reference_row
   body case default: error
 
 struct music_row size=71..2136
@@ -209,9 +236,46 @@ struct photo_row size=73..602
   ~         1         u8         name_len
   ~         0..255    u8         name  sized-by=name_len
 
+struct put_ask size=4..1027
+  @0x0000   1         u8         public_tier  max=1
+  @0x0001   2         u16        path_len  big min=1 max=1024
+  @0x0003   1..1024   u8         path  sized-by=path_len
+
 struct put_cancel size=9
   @0x0000   8         u64        id  big
   @0x0008   1         u8         now  max=1
+
+struct put_done size=73
+  @0x0000   32        u8         root  big
+  @0x0020   32        u8         key  big
+  @0x0040   8         u64        length  big
+  @0x0048   1         u8         public_tier  max=1
+
+struct put_id size=8
+  @0x0000   8         u64        id  big
+
+struct put_poll size=8
+  @0x0000   8         u64        id  big
+
+struct put_state size=96..1120
+  @0x0000   1         u8         state  max=4
+  @0x0001   4         u32        place  big
+  @0x0005   8         u64        done  big
+  @0x000d   8         u64        total  big
+  @0x0015   32        u8         root  big
+  @0x0035   32        u8         key  big
+  @0x0055   8         u64        length  big
+  @0x005d   1         u8         public_tier  max=1
+  @0x005e   2         u16        words_len  big max=1024
+  @0x0060   0..1024   u8         words  sized-by=words_len
+
+struct reference size=32
+  @0x0000   32        u8         root  big
+
+struct reference_row size=72
+  @0x0000   32        u8         root  big
+  @0x0020   32        u8         key  big
+  @0x0040   8         u64        length  big
 
 struct share size=34..67
   @0x0000   32        u8         root  big

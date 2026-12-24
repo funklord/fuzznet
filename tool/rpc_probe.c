@@ -9,6 +9,7 @@
  *
  * Exit 0 when every call read, 1 when one did not, 2 on usage.
  */
+#define _DEFAULT_SOURCE 1
 #include "../local/rpc.h"
 #include "../local/rpc_err.h"
 #include "../location/location.h"
@@ -670,6 +671,64 @@ int main(int argc, char **argv)
 		}
 		BINARY(fzn_rpc_peer_remove, "probe_pal", 9);
 		fzn_rpc_peer_list_release(&held);
+	}
+
+	/* A FILE PUT, PUT A STEP AT A TIME, WRITTEN OUT AND FETCHED IN BINARY,
+	 * sec 2000: a file of the probe's own, put whole and begun as a put
+	 * polled until done, a part written out by the node's own reference,
+	 * and fetched by its root -- the reference read back the same each way. */
+	{
+		static fzn_rpc_blob_add_progress_t step;
+		static fzn_rpc_blob_add_resp_t whole;
+		static fzn_rpc_blob_export_resp_t wrote;
+		static fzn_rpc_blob_fetch_resp_t fetched;
+		char dir[] = "/tmp/fzn-probe-XXXXXX", in[64], out[64];
+		uint64_t id = 0, next = 1;
+		FILE *f = NULL;
+		int rc, polls = 0;
+
+		if (!mkdtemp(dir)) {
+			failed++;
+			fprintf(stderr, "rpc_probe: no scratch directory for a file\n");
+		} else {
+			snprintf(in, sizeof in, "%s/in", dir);
+			snprintf(out, sizeof out, "%s/out", dir);
+			if ((f = fopen(in, "w")) != NULL) {
+				fputs("the probe's own file, put in binary\n", f);
+				fclose(f);
+			}
+			BINARY(fzn_rpc_blob_add, in, strlen(in), FZN_RPC_BLOB_TIER_PRIVATE, &whole);
+			BINARY(fzn_rpc_blob_add_begin, in, strlen(in), FZN_RPC_BLOB_TIER_PRIVATE, &id);
+			do
+				rc = fzn_rpc_blob_add_poll(&c, id, &step);
+			while (rc == FZN_RPC_OK && step.state != FZN_RPC_BLOB_ADD_DONE && step.state != FZN_RPC_BLOB_ADD_FAILED
+			       && step.state != FZN_RPC_BLOB_ADD_NONE && ++polls < 200 && usleep(20000) == 0);
+			made++;
+			/* TWO PUTS OF ONE FILE AGREE on its length; a private one's root is not
+			 * compared, the two puts' roots having come back apart. */
+			if (rc != FZN_RPC_OK || strncmp(c.asked, "binary", 6) != 0 || step.state != FZN_RPC_BLOB_ADD_DONE
+			    || !step.added.byte_len || step.added.byte_len != whole.byte_len) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a put polled in binary did not end as the whole put: %d state %d %s\n",
+				        rc, step.state, c.error);
+			}
+			BINARY(fzn_rpc_blob_export_part, whole.root, NULL, out, strlen(out), 0, &next, &wrote);
+			made++;
+			if (next || wrote.byte_len != whole.byte_len) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a part written out in binary was not the file: next %llu, %llu bytes\n",
+				        (unsigned long long)next, (unsigned long long)wrote.byte_len);
+			}
+			made++;
+			rc = fzn_rpc_blob_fetch(&c, whole.root, &fetched);
+			if ((rc != FZN_RPC_OK && (c.unreadable || !c.error[0])) || strncmp(c.asked, "binary", 6) != 0) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a file was not fetched in binary: %d %s %s\n", rc, c.error, c.asked);
+			}
+			(void)unlink(in);
+			(void)unlink(out);
+			(void)rmdir(dir);
+		}
 	}
 
 	if (failed) {

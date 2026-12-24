@@ -1892,6 +1892,120 @@ static void test_rest_contacts_in_binary(void)
 	      "a contact's hosts were not asked by their verb of a node of before");
 }
 
+/* A FILES ROW framed onto answer `i` of `b`. */
+static void rest_file8(struct bscript8 *b, size_t i, uint8_t op, const uint8_t *body, uint32_t body_len)
+{
+	uint8_t m[400];
+
+	if (body_len + 2u > sizeof(m))
+		return;
+	m[0] = FZN_CMD_FILES;
+	m[1] = op;
+	memcpy(m + 2, body, body_len);
+	framed8(b, i, m, body_len + 2u);
+}
+
+/* A REFERENCE AS THE VERBS WRITE IT: root, key and length. */
+#define REST_REF                                                                                                 \
+	"ab00000000000000000000000000000000000000000000000000000000000000"                                         \
+	"cd00000000000000000000000000000000000000000000000000000000000000"                                         \
+	"0000000000001388"
+
+/* A FILE FETCHED, PUT, WRITTEN OUT AND REFERENCED IN BINARY, sec 2000:
+ * each request's bytes, the rows read, and each asked again by its verb on
+ * a node of before. */
+static void test_rest_files_in_binary(void)
+{
+	static struct bscript8 b, more, old;
+	static fzn_rpc_blob_add_progress_t p;
+	struct script s = { { "ok", "ok 7", "ok queued 2", "ok " REST_REF, "ok" }, 0, 5, 0, { { 0 } } };
+	fzn_rpc_blob_fetch_resp_t fetched;
+	fzn_rpc_blob_add_resp_t added;
+	fzn_rpc_blob_export_resp_t out;
+	uint8_t root[32], key[32], row[300];
+	uint32_t row_len = 0;
+	uint64_t id = 0, next = 1;
+
+	memset(root, 0xab, sizeof(root));
+	memset(key, 0xcd, sizeof(key));
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	if (fzn_files_local_put_id_build(row, sizeof(row), 7u, &row_len) == SITU_OK)
+		rest_file8(&b, 2, FZN_FILES_LOCAL_OP_PUT_ID, row, row_len);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	if (fzn_files_local_put_state_build(row, sizeof(row), 2u, 0u, 3u, 9u, (const uint8_t[32]){ 0 },
+	                                    (const uint8_t[32]){ 0 }, 0u, 0u, (const uint8_t *)"a.flac", 6u, &row_len)
+	    == SITU_OK)
+		rest_file8(&b, 3, FZN_FILES_LOCAL_OP_PUT_STATE, row, row_len);
+	status8(&b, 3, FZN_STATUS_OK, NULL);
+	if (fzn_files_local_put_state_build(row, sizeof(row), 4u, 0u, 0u, 0u, root, key, 5000u, 1u, NULL, 0u, &row_len)
+	    == SITU_OK)
+		rest_file8(&b, 4, FZN_FILES_LOCAL_OP_PUT_STATE, row, row_len);
+	status8(&b, 4, FZN_STATUS_OK, NULL);
+	if (fzn_files_local_put_done_build(row, sizeof(row), root, key, 5000u, 0u, &row_len) == SITU_OK)
+		rest_file8(&b, 5, FZN_FILES_LOCAL_OP_PUT_DONE, row, row_len);
+	status8(&b, 5, FZN_STATUS_OK, NULL);
+	if (fzn_files_local_put_done_build(row, sizeof(row), root, key, 5000u, 1u, &row_len) == SITU_OK)
+		rest_file8(&b, 6, FZN_FILES_LOCAL_OP_PUT_DONE, row, row_len);
+	status8(&b, 6, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_blob_fetch(&c, root, &fetched) == FZN_RPC_OK && b.asked_len[0] == 2u + 32u + 1u + 32u + 8u
+	              && b.asked[0][0] == 0x01 && b.asked[0][1] == 0xaa && b.asked[0][2] == 0xab && b.asked[0][34] == 0u,
+	      "a file fetched by its root was not asked in the schema's bytes");
+	CHECK(fzn_rpc_blob_fetch_ref(&c, root, key, 4096u, &fetched) == FZN_RPC_OK && b.asked[1][34] == 1u
+	              && b.asked[1][35] == 0xcd && b.asked[1][73] == 0x10,
+	      "a file fetched by its whole reference was not asked so in binary");
+	CHECK(fzn_rpc_blob_add_begin(&c, "/tmp/a", 6, FZN_RPC_BLOB_TIER_PUBLIC, &id) == FZN_RPC_OK && id == 7u
+	              && b.asked[2][1] == 0xab && b.asked[2][2] == 1u && b.asked[2][4] == 6u && !memcmp(b.asked[2] + 5, "/tmp/a", 6),
+	      "a put begun in binary was not asked as it is, or its id not read");
+	CHECK(fzn_rpc_blob_add_poll(&c, 7u, &p) == FZN_RPC_OK && p.state == FZN_RPC_BLOB_ADD_RUNNING && p.done == 3u
+	              && p.total == 9u && !strcmp(p.name, "a.flac") && b.asked[3][1] == 0xad && b.asked[3][9] == 7u,
+	      "a put under way was not read in binary");
+	CHECK(fzn_rpc_blob_add_poll(&c, 7u, &p) == FZN_RPC_OK && p.state == FZN_RPC_BLOB_ADD_DONE && p.added.byte_len == 5000u
+	              && p.added.leaf_count == 5u && p.added.key[0] == 0xcd,
+	      "a put done was not read in binary");
+	CHECK(fzn_rpc_blob_add(&c, "/tmp/a", 6, FZN_RPC_BLOB_TIER_PRIVATE, &added) == FZN_RPC_OK && added.byte_len == 5000u
+	              && added.root[0] == 0xab && b.asked[5][1] == 0xaf && b.asked[5][2] == 0u,
+	      "a file put whole was not read in binary");
+	CHECK(fzn_rpc_blob_add(&c, "/tmp/a", 6, FZN_RPC_BLOB_TIER_PRIVATE, &added) == FZN_RPC_ERR_STORAGE_IO,
+	      "a file put under the other tier was read as asked");
+	/* WRITTEN OUT A PART: the reference asked, then the part. */
+	memset(&more, 0, sizeof(more));
+	if (fzn_files_local_reference_row_build(row, sizeof(row), root, key, 5000u, &row_len) == SITU_OK)
+		rest_file8(&more, 0, FZN_FILES_LOCAL_OP_REFERENCE_ROW, row, row_len);
+	status8(&more, 0, FZN_STATUS_OK, NULL);
+	status8(&more, 1, FZN_STATUS_OK, NULL);
+	status8(&more, 2, FZN_STATUS_DENIED, "files are this node's own user's");
+	bon8(&c, &more);
+	CHECK(fzn_rpc_blob_export_part(&c, root, NULL, "/tmp/b", 6, 0u, &next, &out) == FZN_RPC_OK && next == 0u
+	              && out.byte_len == 5000u && more.asked[0][1] == 0xb2 && more.asked[1][1] == 0xb1
+	              && more.asked[1][2 + 64 + 7] == 0x88 && more.asked[1][2 + 64 + 8 + 8 + 7] == 0x88
+	              && !memcmp(more.asked[1] + 2 + 64 + 24 + 2, "/tmp/b", 6),
+	      "a part written out was not asked in binary with its reference and length");
+	CHECK(fzn_rpc_blob_fetch(&c, root, &fetched) == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && !strcmp(c.error, "files are this node's own user's"),
+	      "a fetch refused in binary lost its words");
+	/* A NODE OF BEFORE: each asked again by its verb. */
+	memset(&old, 0, sizeof(old));
+	for (id = 0; id < 8u; id++)
+		status8(&old, id, FZN_STATUS_MALFORMED, "not a channel's asking");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_blob_fetch(&c, root, &fetched) == FZN_RPC_OK && !strncmp(s.asked[0], "fetch file abab", 15),
+	      "a fetch was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_blob_add_begin(&c, "/tmp/a", 6, FZN_RPC_BLOB_TIER_PUBLIC, &id) == FZN_RPC_OK && id == 7u
+	              && !strcmp(s.asked[1], "add put /tmp/a public"),
+	      "a put was not begun by its verb of a node of before");
+	CHECK(fzn_rpc_blob_add_poll(&c, 7u, &p) == FZN_RPC_OK && p.state == FZN_RPC_BLOB_ADD_QUEUED && p.place == 2u
+	              && !strcmp(s.asked[2], "get put 7"),
+	      "a put was not polled by its verb of a node of before");
+	CHECK(fzn_rpc_blob_export_part(&c, root, NULL, "/tmp/b", 6, 0u, &next, &out) == FZN_RPC_OK
+	              && !strncmp(s.asked[3], "get reference abab", 18) && !strcmp(s.asked[4] + 153, " 0 5000 /tmp/b"),
+	      "a part was not written out by its verbs of a node of before");
+}
+
 static void test_moved_more_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -6981,6 +7095,7 @@ int main(void)
 	test_moved_more_in_binary();
 	test_rest_messages_in_binary();
 	test_rest_contacts_in_binary();
+	test_rest_files_in_binary();
 	test_backup_waited_on();
 	test_moved_verbs_in_binary();
 	test_a_conversation_written_out();

@@ -2131,6 +2131,372 @@ static int node_abs_path(const char *path, size_t path_len, char *out, size_t ca
 	return 1;
 }
 
+/* THE STATUS ok's WORDS of the last rest_ask, for a change that says more
+ * than ok (sec 2000). */
+static char rest_said[FZN_STATUS_WHY_MAX + 1];
+
+/* THE REST MOVED IN BINARY, fuzznet sec 2000: each row of the answer given
+ * to `row`, which answers 0 for one it cannot read, then the STATUS. */
+struct rest_answer {
+	int (*row)(void *ctx, const uint8_t *msg, size_t len);
+	void *ctx;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void rest_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	if (a->status_seen || len > UINT32_MAX || !a->row || !a->row(a->ctx, msg, len)) a->bad = 1;
+}
+
+/* FZN_RPC_OK with every row read; or *text 1 for the verb to be asked -- a
+ * node of before, or a refusal the node calls malformed, which the verb's
+ * path says as it always has. */
+static int rest_ask(fzn_rpc_t *c, const uint8_t *req, size_t n, int (*row)(void *, const uint8_t *, size_t),
+                    void *ctx, int *text) {
+	struct rest_answer a;
+	memset(&a, 0, sizeof a);
+	a.row = row;
+	a.ctx = ctx;
+	*text = 0;
+	rest_said[0] = '\0';
+	const int rc = fzn_rpc_binary(c, req, n, rest_each, &a, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	/* A LISTING ENDS WITH ITS STATUS: one that stopped before it is not whole. */
+	if (!a.status_seen || a.bad) return unreadable(c);
+	if (a.code == FZN_STATUS_MALFORMED) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	if (a.code != FZN_STATUS_OK)
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		               : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                   : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	snprintf(rest_said, sizeof rest_said, "%s", a.why);
+	return FZN_RPC_OK;
+}
+
+/* A MESSAGES ROW of op `op`, its body's view in `b`; 0 for any other. */
+static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_view_t *b) {
+	situ_msg_t m;
+	situ_view_t v;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_messages_local_message_validate(v) != SITU_OK || fzn_messages_local_message_op_get(v) != op)
+		return 0;
+	switch (op) {
+	case FZN_MESSAGES_LOCAL_OP_MUTED_ROW: return fzn_messages_local_message_body_muted_row_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_TYPING_ROW: return fzn_messages_local_message_body_typing_row_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE: return fzn_messages_local_message_body_draft_place_view(v, b) == SITU_OK;
+	default: return 0;
+	}
+}
+
+/* Every row counted, those past `cap` read and not kept, as the verb's pages are. */
+struct rest_keys {
+	uint8_t *keys;
+	size_t width, cap, n;
+};
+
+static int rest_muted_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_keys *k = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, &b)) return 0;
+	if (k->n < k->cap) memcpy(k->keys + k->n * k->width, fzn_messages_local_muted_row_key_ptr(b), k->width);
+	k->n++;
+	return 1;
+}
+
+static int rest_typing_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_keys *k = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_TYPING_ROW, &b)) return 0;
+	if (k->n < k->cap) memcpy(k->keys + k->n * k->width, fzn_messages_local_typing_row_key_ptr(b), k->width);
+	k->n++;
+	return 1;
+}
+
+struct rest_drafts {
+	fzn_rpc_draft_row_t *rows;
+	size_t cap, n;
+};
+
+static int rest_draft_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_drafts *d = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE, &b)) return 0;
+	const size_t place_len = fzn_messages_local_draft_place_place_len(b);
+	if (!place_len || place_len > FZN_RPC_DRAFT_PLACE_MAX) return 0;
+	if (d->n < d->cap) {
+		fzn_rpc_draft_row_t *r = &d->rows[d->n];
+		memset(r, 0, sizeof *r);
+		memcpy(r->place, fzn_messages_local_draft_place_place_ptr(b), place_len);
+		r->place_len = place_len;
+		r->at = fzn_messages_local_draft_place_at_get(b);
+	}
+	d->n++;
+	return 1;
+}
+
+/* A MESSAGES LIST asked in binary, its rows into `keys`: FZN_RPC_OK, or
+ * *text 1 where the verb is to be asked. */
+static int rest_keys_ask(fzn_rpc_t *c, const uint8_t *req, size_t n, int (*row)(void *, const uint8_t *, size_t),
+                         uint8_t *keys, size_t width, size_t cap, size_t *count, int *text) {
+	struct rest_keys k = {keys, width, cap, 0};
+	*count = 0;
+	const int rc = rest_ask(c, req, n, row, &k, text);
+	if (rc == FZN_RPC_OK && !*text) *count = k.n;
+	return rc;
+}
+
+/* A CONTACTS ROW of op `op`, its body's view in `b`; 0 for any other. */
+static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_view_t *b) {
+	situ_msg_t m;
+	situ_view_t v;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK || fzn_contacts_local_message_op_get(v) != op)
+		return 0;
+	switch (op) {
+	case FZN_CONTACTS_LOCAL_OP_SHARE_ROW: return fzn_contacts_local_message_body_share_row_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_CARD_ROW: return fzn_contacts_local_message_body_card_row_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
+	default: return 0;
+	}
+}
+
+/* A REQUEST OF ONE CONTACT, op `op` with WHO: 0 where WHO is no word the
+ * schema carries, and the verb is asked. */
+static size_t rest_who(uint8_t *req, uint8_t op, const char *who, size_t who_len) {
+	if (!who_len || who_len > 64 || memchr(who, ' ', who_len)) return 0;
+	req[0] = FZN_CMD_CONTACTS;
+	req[1] = op;
+	req[2] = (uint8_t)who_len;
+	memcpy(req + 3, who, who_len);
+	return 3 + who_len;
+}
+
+/* A CHANGE answered by a STATUS alone, its ok's words in rest_said. */
+static int rest_change(fzn_rpc_t *c, const uint8_t *req, size_t n, int *text) {
+	return rest_ask(c, req, n, NULL, NULL, text);
+}
+
+static int rest_share_row(void *ctx, const uint8_t *msg, size_t len) {
+	fzn_rpc_peer_list_resp_t *out = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_SHARE_ROW, &b)) return 0;
+	const size_t name_len = fzn_contacts_local_share_row_name_len(b);
+	const uint8_t *name = fzn_contacts_local_share_row_name_ptr(b);
+	for (size_t i = 0; i < out->count; i++) {
+		fzn_rpc_peer_list_entry_t *p = &out->entries[i];
+		if (p->name_len != name_len || memcmp(p->name, name, name_len) != 0) continue;
+		p->share_location = 1;
+		p->share_precision = fzn_contacts_local_share_row_level_get(b);
+		break;
+	}
+	return 1;
+}
+
+struct rest_hosts {
+	char (*hosts)[17];
+	size_t cap, n;
+};
+
+static int rest_host_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_hosts *h = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_HOST_ROW, &b)) return 0;
+	/* EVERY ONE COUNTED, the first `cap` written (sec 1825). */
+	if (h->n < h->cap) fzn_hex_encode(fzn_contacts_local_host_row_key_ptr(b), 8, h->hosts[h->n]);
+	h->n++;
+	return 1;
+}
+
+struct rest_card {
+	uint8_t bytes[4096];
+	size_t len, rows;
+};
+
+static int rest_card_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_card *k = ctx;
+	situ_view_t b;
+	if (k->rows++ || !rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_CARD_ROW, &b)) return 0;
+	k->len = fzn_contacts_local_card_row_card_len(b);
+	if (!k->len || k->len > sizeof k->bytes) return 0;
+	memcpy(k->bytes, fzn_contacts_local_card_row_card_ptr(b), k->len);
+	return 1;
+}
+
+/* THE FILES' REST IN BINARY, fuzznet sec 2000: a FILES row of op `op`, its
+ * body's view in `b`; 0 for any other. */
+static int rest_files_row(const uint8_t *msg, size_t len, uint8_t op, situ_view_t *b) {
+	situ_msg_t m;
+	situ_view_t v;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_files_local_message_validate(v) != SITU_OK || fzn_files_local_message_op_get(v) != op)
+		return 0;
+	switch (op) {
+	case FZN_FILES_LOCAL_OP_PUT_ID: return fzn_files_local_message_body_put_id_view(v, b) == SITU_OK;
+	case FZN_FILES_LOCAL_OP_PUT_STATE: return fzn_files_local_message_body_put_state_view(v, b) == SITU_OK;
+	case FZN_FILES_LOCAL_OP_PUT_DONE: return fzn_files_local_message_body_put_done_view(v, b) == SITU_OK;
+	case FZN_FILES_LOCAL_OP_REFERENCE_ROW: return fzn_files_local_message_body_reference_row_view(v, b) == SITU_OK;
+	default: return 0;
+	}
+}
+
+/* THE ONE ROW an answer of one row carries, whole, its op checked once read. */
+struct rest_one {
+	uint8_t row[1200];
+	size_t len, n;
+};
+
+static int rest_one_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_one *o = ctx;
+	if (o->n++ || len > sizeof o->row) return 0;
+	memcpy(o->row, msg, len);
+	o->len = len;
+	return 1;
+}
+
+/* A FILES REQUEST OF ONE BODY asked, its one row (if `want`) checked as op
+ * `want`'s and its view in `b`: FZN_RPC_OK, or *text 1 for the verb. */
+static int rest_files_ask(fzn_rpc_t *c, situ_err_t built, const uint8_t *body, const uint32_t *body_len,
+                          situ_err_t (*wrap)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *),
+                          uint8_t want, situ_view_t *b, int *text) {
+	static uint8_t req[1200];
+	static struct rest_one one;
+	uint32_t n = 0;
+	if (built != SITU_OK || wrap(req, sizeof req, (uint8_t)FZN_CMD_FILES, body, *body_len, &n) != SITU_OK) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	memset(&one, 0, sizeof one);
+	const int rc = rest_ask(c, req, n, want ? rest_one_row : NULL, &one, text);
+	if (rc != FZN_RPC_OK || *text || !want) return rc;
+	return one.n == 1 && rest_files_row(one.row, one.len, want, b) ? FZN_RPC_OK : unreadable(c);
+}
+
+static int file_fetch_binary(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key, uint64_t size, int *text) {
+	static const uint8_t zero[32];
+	uint8_t body[80];
+	uint32_t body_len = 0;
+	return rest_files_ask(c, fzn_files_local_fetch_build(body, sizeof body, root, key ? 1u : 0u, key ? key : zero,
+	                                                     key ? size : 0u, &body_len),
+	                      body, &body_len, fzn_files_local_message_build_fetch, 0, NULL, text);
+}
+
+/* `get reference ROOT` in binary: the 144 hex the verbs write. */
+static int file_ref_binary(fzn_rpc_t *c, const uint8_t root[32], char ref[145], uint64_t *length, int *text) {
+	uint8_t body[32];
+	uint32_t body_len = 0;
+	situ_view_t b;
+	memcpy(body, root, 32);
+	body_len = 32;
+	const int rc = rest_files_ask(c, SITU_OK, body, &body_len, fzn_files_local_message_build_reference,
+	                              FZN_FILES_LOCAL_OP_REFERENCE_ROW, &b, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	*length = fzn_files_local_reference_row_length_get(b);
+	fzn_hex_encode(fzn_files_local_reference_row_root_ptr(b), 32, ref);
+	fzn_hex_encode(fzn_files_local_reference_row_key_ptr(b), 32, ref + 64);
+	snprintf(ref + 128, 17, "%016llx", (unsigned long long)*length);
+	return FZN_RPC_OK;
+}
+
+/* A REFERENCE'S 144 hex back to its parts. */
+static int ref_parts(const char ref[145], uint8_t root[32], uint8_t key[32], uint64_t *length) {
+	return node_ref(ref, 144, root, key, length);
+}
+
+static int file_part_binary(fzn_rpc_t *c, const char ref[145], uint64_t offset, uint64_t part, const char *full,
+                            int *text) {
+	static uint8_t body[1200];
+	uint8_t root[32], key[32];
+	uint64_t length = 0;
+	uint32_t body_len = 0;
+	if (!ref_parts(ref, root, key, &length)) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	return rest_files_ask(c, fzn_files_local_export_part_build(body, sizeof body, root, key, length, offset, part,
+	                                                           (const uint8_t *)full, (uint32_t)strlen(full), &body_len),
+	                      body, &body_len, fzn_files_local_message_build_export_part, 0, NULL, text);
+}
+
+static int file_put_binary(fzn_rpc_t *c, uint8_t op, const char *full, uint8_t tier, situ_view_t *b, int *text) {
+	static uint8_t body[1200];
+	uint32_t body_len = 0;
+	const situ_err_t built = fzn_files_local_put_ask_build(body, sizeof body, tier == FZN_RPC_BLOB_TIER_PUBLIC ? 1u : 0u,
+	                                                       (const uint8_t *)full, (uint32_t)strlen(full), &body_len);
+	if (op == FZN_FILES_LOCAL_OP_PUT)
+		return rest_files_ask(c, built, body, &body_len, fzn_files_local_message_build_put, FZN_FILES_LOCAL_OP_PUT_DONE,
+		                      b, text);
+	return rest_files_ask(c, built, body, &body_len, fzn_files_local_message_build_put_begin, FZN_FILES_LOCAL_OP_PUT_ID,
+	                      b, text);
+}
+
+/* What a put came to, read from its row as `put file` says it. */
+static int file_put_read(fzn_rpc_t *c, situ_view_t b, uint8_t tier, fzn_rpc_blob_add_resp_t *out) {
+	memcpy(out->root, fzn_files_local_put_done_root_ptr(b), 32);
+	memcpy(out->key, fzn_files_local_put_done_key_ptr(b), 32);
+	out->byte_len = fzn_files_local_put_done_length_get(b);
+	if (fzn_files_local_put_done_public_tier_get(b) != (tier == FZN_RPC_BLOB_TIER_PUBLIC))
+		return fail(c, FZN_RPC_ERR_STORAGE_IO, "the node stored it under the other tier");
+	out->leaf_count = (out->byte_len + 1023u) / 1024u; /* FZN_BLOB_LEAF_SIZE */
+	return FZN_RPC_OK;
+}
+
+static int file_poll_binary(fzn_rpc_t *c, uint64_t id, fzn_rpc_blob_add_progress_t *out, int *text) {
+	uint8_t body[8];
+	uint32_t body_len = 0;
+	situ_view_t b;
+	const int rc = rest_files_ask(c, fzn_files_local_put_poll_build(body, sizeof body, id, &body_len), body, &body_len,
+	                              fzn_files_local_message_build_put_poll, FZN_FILES_LOCAL_OP_PUT_STATE, &b, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	const size_t words_len = fzn_files_local_put_state_words_len(b);
+	const char *words = (const char *)fzn_files_local_put_state_words_ptr(b);
+	/* THE SCHEMA'S ORDER, none to done, as the client's states. */
+	static const int states[] = {FZN_RPC_BLOB_ADD_NONE, FZN_RPC_BLOB_ADD_QUEUED, FZN_RPC_BLOB_ADD_RUNNING,
+	                             FZN_RPC_BLOB_ADD_FAILED, FZN_RPC_BLOB_ADD_DONE};
+	const uint8_t state = fzn_files_local_put_state_state_get(b);
+	out->state = states[state < 5 ? state : 0];
+	switch (state) {
+	case 0: break;
+	case 1:
+		out->place = fzn_files_local_put_state_place_get(b);
+		break;
+	case 2:
+		out->done = fzn_files_local_put_state_done_get(b);
+		out->total = fzn_files_local_put_state_total_get(b);
+		snprintf(out->name, sizeof out->name, "%.*s", (int)words_len, words);
+		break;
+	case 3:
+		snprintf(out->why, sizeof out->why, "%.*s", (int)words_len, words);
+		break;
+	default:
+		memcpy(out->added.root, fzn_files_local_put_state_root_ptr(b), 32);
+		memcpy(out->added.key, fzn_files_local_put_state_key_ptr(b), 32);
+		out->added.byte_len = fzn_files_local_put_state_length_get(b);
+		out->added.leaf_count = (out->added.byte_len + 1023u) / 1024u; /* FZN_BLOB_LEAF_SIZE */
+		break;
+	}
+	return FZN_RPC_OK;
+}
+
 /* `put file PATH [public]`: `ok REF public|private`, the tier read back
  * from the store, which is held to the tier asked for. */
 static int node_file_put(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier,
@@ -2143,6 +2509,13 @@ static int node_file_put(fzn_rpc_t *c, const char *path, size_t path_len, uint8_
 	if (!node_abs_path(path, path_len, full, sizeof full) ||
 	    (path_len >= 7 && memcmp(path + path_len - 7, " public", 7) == 0))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the node cannot take that path");
+	{
+		/* IN BINARY, sec 2000. */
+		situ_view_t b;
+		int text = 0;
+		const int rc = file_put_binary(c, FZN_FILES_LOCAL_OP_PUT, full, tier, &b, &text);
+		if (!text) return rc == FZN_RPC_OK ? file_put_read(c, b, tier, out) : rc;
+	}
 	char arg[FZN_REQUEST_MAX];
 	const int arg_len = snprintf(arg, sizeof arg, "file %s%s", full,
 	                             tier == FZN_RPC_BLOB_TIER_PUBLIC ? " public" : "");
@@ -2172,6 +2545,16 @@ static int node_file_put_begin(fzn_rpc_t *c, const char *path, size_t path_len, 
 	if (!node_abs_path(path, path_len, full, sizeof full) ||
 	    (path_len >= 7 && memcmp(path + path_len - 7, " public", 7) == 0))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the node cannot take that path");
+	{
+		/* IN BINARY, sec 2000. */
+		situ_view_t b;
+		int text = 0;
+		const int rc = file_put_binary(c, FZN_FILES_LOCAL_OP_PUT_BEGIN, full, tier, &b, &text);
+		if (!text) {
+			if (rc == FZN_RPC_OK) *id = fzn_files_local_put_id_id_get(b);
+			return rc;
+		}
+	}
 	char arg[FZN_REQUEST_MAX];
 	const int arg_len = snprintf(arg, sizeof arg, "put %s%s", full,
 	                             tier == FZN_RPC_BLOB_TIER_PUBLIC ? " public" : "");
@@ -2189,6 +2572,13 @@ static int node_file_put_begin(fzn_rpc_t *c, const char *path, size_t path_len, 
 
 static int node_file_put_poll(fzn_rpc_t *c, uint64_t id, fzn_rpc_blob_add_progress_t *out) {
 	memset(out, 0, sizeof(*out));
+	{
+		/* IN BINARY, sec 2000. */
+		int text = 0;
+		const int rc = file_poll_binary(c, id, out, &text);
+		if (!text) return rc;
+		memset(out, 0, sizeof(*out));
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	char arg[32];
@@ -2246,6 +2636,10 @@ static int node_file_ref(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *ke
 	char hex[65];
 	fzn_hex_encode(root, 32, hex);
 	if (!key) {
+		/* IN BINARY, sec 2000, the verb where the node reads none. */
+		int text = 0;
+		const int brc = file_ref_binary(c, root, ref, length_out, &text);
+		if (!text) return brc;
 		char arg[16 + 64 + 1];
 		const int arg_len = snprintf(arg, sizeof arg, "reference %s", hex);
 		int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
@@ -2310,6 +2704,18 @@ static int node_file_export_part(fzn_rpc_t *c, const uint8_t root[32], const uin
 	const uint64_t len = length - offset < FZN_RPC_BLOB_EXPORT_PART ? length - offset : FZN_RPC_BLOB_EXPORT_PART;
 	char arg[FZN_REQUEST_MAX], full[FZN_REQUEST_MAX];
 	if (!node_abs_path(path, path_len, full, sizeof full)) return encode_failed(c);
+	{
+		/* IN BINARY, sec 2000. */
+		int text = 0;
+		rc = file_part_binary(c, ref, offset, len, full, &text);
+		if (!text) {
+			if (rc != FZN_RPC_OK) return rc;
+			const uint64_t after = offset + len;
+			out->byte_len = length;
+			*next = after < length ? after : 0;
+			return FZN_RPC_OK;
+		}
+	}
 	const int arg_len = snprintf(arg, sizeof arg, "file %.144s %llu %llu %s", ref, (unsigned long long)offset,
 	                             (unsigned long long)len, full);
 	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
@@ -5543,9 +5949,18 @@ static int node_location_fetch(fzn_rpc_t *c, const char *target, size_t target_l
  * a sibling handed on), and holding none answers its usage, said here as
  * what is missing. fuzznetd keeps no transfer id; the fetch's progress is
  * `blob_status`'s. */
+static int file_fetch_binary(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key, uint64_t size, int *text);
+
 static int node_file_fetch(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key,
                            uint64_t size, fzn_rpc_blob_fetch_resp_t *out) {
 	memset(out, 0, sizeof(*out));
+	{
+		/* IN BINARY, sec 2000; a root with no reference held is malformed,
+		 * and the verb asked says so in its words. */
+		int text = 0;
+		const int rc = file_fetch_binary(c, root, key, size, &text);
+		if (!text) return rc;
+	}
 	char hex[65], arg[16 + 144 + 1];
 	fzn_hex_encode(root, 32, hex);
 	int arg_len;
@@ -5807,216 +6222,6 @@ int fzn_rpc_store_held(fzn_rpc_t *c, int *in_memory, size_t *held) {
 			*held = (size_t)n;
 	}
 	return FZN_RPC_OK;
-}
-
-/* THE STATUS ok's WORDS of the last rest_ask, for a change that says more
- * than ok (sec 2000). */
-static char rest_said[FZN_STATUS_WHY_MAX + 1];
-
-/* THE REST MOVED IN BINARY, fuzznet sec 2000: each row of the answer given
- * to `row`, which answers 0 for one it cannot read, then the STATUS. */
-struct rest_answer {
-	int (*row)(void *ctx, const uint8_t *msg, size_t len);
-	void *ctx;
-	int bad, status_seen;
-	fzn_status_t code;
-	char why[FZN_STATUS_WHY_MAX + 1];
-};
-
-static void rest_each(void *ctx, const uint8_t *msg, size_t len) {
-	struct rest_answer *a = ctx;
-	const uint8_t *why = NULL;
-	size_t why_len = 0;
-	if (a->bad) return;
-	if (len && msg[0] == FZN_CMD_STATUS) {
-		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
-			a->bad = 1;
-			return;
-		}
-		a->status_seen = 1;
-		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
-		return;
-	}
-	if (a->status_seen || len > UINT32_MAX || !a->row || !a->row(a->ctx, msg, len)) a->bad = 1;
-}
-
-/* FZN_RPC_OK with every row read; or *text 1 for the verb to be asked -- a
- * node of before, or a refusal the node calls malformed, which the verb's
- * path says as it always has. */
-static int rest_ask(fzn_rpc_t *c, const uint8_t *req, size_t n, int (*row)(void *, const uint8_t *, size_t),
-                    void *ctx, int *text) {
-	struct rest_answer a;
-	memset(&a, 0, sizeof a);
-	a.row = row;
-	a.ctx = ctx;
-	*text = 0;
-	rest_said[0] = '\0';
-	const int rc = fzn_rpc_binary(c, req, n, rest_each, &a, text);
-	if (rc != FZN_RPC_OK || *text) return rc;
-	/* A LISTING ENDS WITH ITS STATUS: one that stopped before it is not whole. */
-	if (!a.status_seen || a.bad) return unreadable(c);
-	if (a.code == FZN_STATUS_MALFORMED) {
-		*text = 1;
-		return FZN_RPC_OK;
-	}
-	if (a.code != FZN_STATUS_OK)
-		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
-		               : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
-		                                                   : FZN_RPC_ERR_STORAGE_IO,
-		            a.why[0] ? a.why : "the node refused it");
-	snprintf(rest_said, sizeof rest_said, "%s", a.why);
-	return FZN_RPC_OK;
-}
-
-/* A MESSAGES ROW of op `op`, its body's view in `b`; 0 for any other. */
-static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_view_t *b) {
-	situ_msg_t m;
-	situ_view_t v;
-	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
-	if (fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
-	    || fzn_messages_local_message_validate(v) != SITU_OK || fzn_messages_local_message_op_get(v) != op)
-		return 0;
-	switch (op) {
-	case FZN_MESSAGES_LOCAL_OP_MUTED_ROW: return fzn_messages_local_message_body_muted_row_view(v, b) == SITU_OK;
-	case FZN_MESSAGES_LOCAL_OP_TYPING_ROW: return fzn_messages_local_message_body_typing_row_view(v, b) == SITU_OK;
-	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE: return fzn_messages_local_message_body_draft_place_view(v, b) == SITU_OK;
-	default: return 0;
-	}
-}
-
-/* Every row counted, those past `cap` read and not kept, as the verb's pages are. */
-struct rest_keys {
-	uint8_t *keys;
-	size_t width, cap, n;
-};
-
-static int rest_muted_row(void *ctx, const uint8_t *msg, size_t len) {
-	struct rest_keys *k = ctx;
-	situ_view_t b;
-	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, &b)) return 0;
-	if (k->n < k->cap) memcpy(k->keys + k->n * k->width, fzn_messages_local_muted_row_key_ptr(b), k->width);
-	k->n++;
-	return 1;
-}
-
-static int rest_typing_row(void *ctx, const uint8_t *msg, size_t len) {
-	struct rest_keys *k = ctx;
-	situ_view_t b;
-	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_TYPING_ROW, &b)) return 0;
-	if (k->n < k->cap) memcpy(k->keys + k->n * k->width, fzn_messages_local_typing_row_key_ptr(b), k->width);
-	k->n++;
-	return 1;
-}
-
-struct rest_drafts {
-	fzn_rpc_draft_row_t *rows;
-	size_t cap, n;
-};
-
-static int rest_draft_row(void *ctx, const uint8_t *msg, size_t len) {
-	struct rest_drafts *d = ctx;
-	situ_view_t b;
-	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE, &b)) return 0;
-	const size_t place_len = fzn_messages_local_draft_place_place_len(b);
-	if (!place_len || place_len > FZN_RPC_DRAFT_PLACE_MAX) return 0;
-	if (d->n < d->cap) {
-		fzn_rpc_draft_row_t *r = &d->rows[d->n];
-		memset(r, 0, sizeof *r);
-		memcpy(r->place, fzn_messages_local_draft_place_place_ptr(b), place_len);
-		r->place_len = place_len;
-		r->at = fzn_messages_local_draft_place_at_get(b);
-	}
-	d->n++;
-	return 1;
-}
-
-/* A MESSAGES LIST asked in binary, its rows into `keys`: FZN_RPC_OK, or
- * *text 1 where the verb is to be asked. */
-static int rest_keys_ask(fzn_rpc_t *c, const uint8_t *req, size_t n, int (*row)(void *, const uint8_t *, size_t),
-                         uint8_t *keys, size_t width, size_t cap, size_t *count, int *text) {
-	struct rest_keys k = {keys, width, cap, 0};
-	*count = 0;
-	const int rc = rest_ask(c, req, n, row, &k, text);
-	if (rc == FZN_RPC_OK && !*text) *count = k.n;
-	return rc;
-}
-
-/* A CONTACTS ROW of op `op`, its body's view in `b`; 0 for any other. */
-static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_view_t *b) {
-	situ_msg_t m;
-	situ_view_t v;
-	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
-	if (fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
-	    || fzn_contacts_local_message_validate(v) != SITU_OK || fzn_contacts_local_message_op_get(v) != op)
-		return 0;
-	switch (op) {
-	case FZN_CONTACTS_LOCAL_OP_SHARE_ROW: return fzn_contacts_local_message_body_share_row_view(v, b) == SITU_OK;
-	case FZN_CONTACTS_LOCAL_OP_CARD_ROW: return fzn_contacts_local_message_body_card_row_view(v, b) == SITU_OK;
-	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
-	default: return 0;
-	}
-}
-
-/* A REQUEST OF ONE CONTACT, op `op` with WHO: 0 where WHO is no word the
- * schema carries, and the verb is asked. */
-static size_t rest_who(uint8_t *req, uint8_t op, const char *who, size_t who_len) {
-	if (!who_len || who_len > 64 || memchr(who, ' ', who_len)) return 0;
-	req[0] = FZN_CMD_CONTACTS;
-	req[1] = op;
-	req[2] = (uint8_t)who_len;
-	memcpy(req + 3, who, who_len);
-	return 3 + who_len;
-}
-
-/* A CHANGE answered by a STATUS alone, its ok's words in rest_said. */
-static int rest_change(fzn_rpc_t *c, const uint8_t *req, size_t n, int *text) {
-	return rest_ask(c, req, n, NULL, NULL, text);
-}
-
-static int rest_share_row(void *ctx, const uint8_t *msg, size_t len) {
-	fzn_rpc_peer_list_resp_t *out = ctx;
-	situ_view_t b;
-	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_SHARE_ROW, &b)) return 0;
-	const size_t name_len = fzn_contacts_local_share_row_name_len(b);
-	const uint8_t *name = fzn_contacts_local_share_row_name_ptr(b);
-	for (size_t i = 0; i < out->count; i++) {
-		fzn_rpc_peer_list_entry_t *p = &out->entries[i];
-		if (p->name_len != name_len || memcmp(p->name, name, name_len) != 0) continue;
-		p->share_location = 1;
-		p->share_precision = fzn_contacts_local_share_row_level_get(b);
-		break;
-	}
-	return 1;
-}
-
-struct rest_hosts {
-	char (*hosts)[17];
-	size_t cap, n;
-};
-
-static int rest_host_row(void *ctx, const uint8_t *msg, size_t len) {
-	struct rest_hosts *h = ctx;
-	situ_view_t b;
-	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_HOST_ROW, &b)) return 0;
-	/* EVERY ONE COUNTED, the first `cap` written (sec 1825). */
-	if (h->n < h->cap) fzn_hex_encode(fzn_contacts_local_host_row_key_ptr(b), 8, h->hosts[h->n]);
-	h->n++;
-	return 1;
-}
-
-struct rest_card {
-	uint8_t bytes[4096];
-	size_t len, rows;
-};
-
-static int rest_card_row(void *ctx, const uint8_t *msg, size_t len) {
-	struct rest_card *k = ctx;
-	situ_view_t b;
-	if (k->rows++ || !rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_CARD_ROW, &b)) return 0;
-	k->len = fzn_contacts_local_card_row_card_len(b);
-	if (!k->len || k->len > sizeof k->bytes) return 0;
-	memcpy(k->bytes, fzn_contacts_local_card_row_card_ptr(b), k->len);
-	return 1;
 }
 
 void fzn_rpc_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {

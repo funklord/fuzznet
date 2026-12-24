@@ -98401,6 +98401,16 @@ answers, then a STATUS ok, where the verb's answer stopped at what one reply lin
   `FZC1:` text (`fzn_rpc_card_show`, `get card [NAME]`); `hosts` answered by a `host_row` each
   (`fzn_rpc_contact_hosts` for a contact, `list device WHO`; this host's own is still its `get
   identity`).
+- **FILES (1), ops 170-179** (`node/files_local.situ`), in a build with the library:
+  `fetch` by a root or a whole reference (`fzn_rpc_blob_fetch`, `fzn_rpc_blob_fetch_ref`, `fetch
+  file ROOT|REF`); `put` answered by a `put_done` (`fzn_rpc_blob_add`, `put file PATH [public]`);
+  `put_begin` answered by a `put_id` and `put_poll` by a `put_state` -- none, queued, running,
+  failed, done -- (`fzn_rpc_blob_add_begin`, `fzn_rpc_blob_add_poll`, `add put`, `get put
+  [ID]`); `export_part`, a part of a reference written to a path (`fzn_rpc_blob_export_part`,
+  `get file REF OFFSET LENGTH PATH`), the reference itself by `reference` answered by a
+  `reference_row` where no key is given (`get reference ROOT`; `fzn_rpc_blob_export` reads it so
+  too). A path is the client's absolute one, as before; a path ending ` public` is refused as
+  the verb would misread it.
 
 **Tested:** `rpc_test`'s `test_rest_messages_in_binary` (each request's bytes, every row read
 with those past the room counted, a refusal's words, a list cut before its STATUS refused, and
@@ -98409,5 +98419,13 @@ running node in binary, a conversation muted listed so; `test_rest_contacts_in_b
 for the contacts' ops, a fix refused as off and dropped as rough, the card's bytes read back as
 its text; `rpc_probe` makes a contact by key and grants it this host's position, lists the grant
 at its level, withdraws it, asks for its position and hosts, shows the card, says a fix and
-removes the contact by name, each in binary. Sabotage: `rest-messages-*`, `rest-contacts-*` and
-`rest-client-cut-read-whole`.
+removes the contact by name, each in binary; `test_rest_files_in_binary` each files op's bytes,
+the put's states, a tier the node did not keep refused, and each by its verb of a node of
+before; `rpc_probe` puts a file of its own whole and a step at a time polled to done, writes it
+out by the node's reference and fetches it, each in binary. Sabotage: `rest-messages-*`,
+`rest-contacts-*`, `rest-files-*` and `rest-client-cut-read-whole`.
+
+**Left in text:** `fzn_rpc_peer_request_send`: a card longer than a request line goes to the node
+as a file the client stages, and the binary op wants the node's adding by card taken out of its
+verb first -- a change to `request_local`, not a moved verb. This host's own hosts in
+`fzn_rpc_contact_hosts` are its `get identity`, another worker's.

@@ -1121,6 +1121,247 @@ static inline situ_err_t fzn_files_local_dup_copy_row_edit_decode(const situ_msg
 	return SITU_OK;
 }
 
+/* `put_ask`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t public_tier;
+	uint16_t path_len;
+	const uint8_t *path;	/* into your backing */
+	uint32_t path_span;
+} fzn_files_local_put_ask_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_files_local_put_ask_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_files_local_put_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_files_local_put_ask_path_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_files_local_put_ask_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_files_local_put_ask_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_files_local_put_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_files_local_put_ask_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->public_tier = (uint8_t)fzn_files_local_put_ask_public_tier_get(view);
+	out->path_len = (uint16_t)fzn_files_local_put_ask_path_len_get(view);
+	out->path_span = fzn_files_local_put_ask_path_len(view);
+	out->path     = backing + at;
+	for (uint32_t i = 0u; i < out->path_span; i++) {
+		backing[at + i] = fzn_files_local_put_ask_path_ptr(view)[i];
+	}
+	at += out->path_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `put_state`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t state;
+	uint32_t place;
+	uint64_t done;
+	uint64_t total;
+	uint8_t root[32u];
+	uint8_t key[32u];
+	uint64_t length;
+	uint8_t public_tier;
+	uint16_t words_len;
+	const uint8_t *words;	/* into your backing */
+	uint32_t words_span;
+} fzn_files_local_put_state_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_files_local_put_state_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_files_local_put_state_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_files_local_put_state_words_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_files_local_put_state_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_files_local_put_state_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_files_local_put_state_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_files_local_put_state_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->state = (uint8_t)fzn_files_local_put_state_state_get(view);
+	out->place = (uint32_t)fzn_files_local_put_state_place_get(view);
+	out->done = (uint64_t)fzn_files_local_put_state_done_get(view);
+	out->total = (uint64_t)fzn_files_local_put_state_total_get(view);
+	{
+		const uint8_t *from = fzn_files_local_put_state_root_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->root[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_files_local_put_state_key_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->key[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->length = (uint64_t)fzn_files_local_put_state_length_get(view);
+	out->public_tier = (uint8_t)fzn_files_local_put_state_public_tier_get(view);
+	out->words_len = (uint16_t)fzn_files_local_put_state_words_len_get(view);
+	out->words_span = fzn_files_local_put_state_words_len(view);
+	out->words     = backing + at;
+	for (uint32_t i = 0u; i < out->words_span; i++) {
+		backing[at + i] = fzn_files_local_put_state_words_ptr(view)[i];
+	}
+	at += out->words_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `export_part`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t root[32u];
+	uint8_t key[32u];
+	uint64_t length;
+	uint64_t offset;
+	uint64_t part;
+	uint16_t path_len;
+	const uint8_t *path;	/* into your backing */
+	uint32_t path_span;
+} fzn_files_local_export_part_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_files_local_export_part_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_files_local_export_part_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_files_local_export_part_path_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_files_local_export_part_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_files_local_export_part_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_files_local_export_part_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_files_local_export_part_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_files_local_export_part_root_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->root[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_files_local_export_part_key_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->key[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->length = (uint64_t)fzn_files_local_export_part_length_get(view);
+	out->offset = (uint64_t)fzn_files_local_export_part_offset_get(view);
+	out->part = (uint64_t)fzn_files_local_export_part_part_get(view);
+	out->path_len = (uint16_t)fzn_files_local_export_part_path_len_get(view);
+	out->path_span = fzn_files_local_export_part_path_len(view);
+	out->path     = backing + at;
+	for (uint32_t i = 0u; i < out->path_span; i++) {
+		backing[at + i] = fzn_files_local_export_part_path_ptr(view)[i];
+	}
+	at += out->path_span;
+	(void)at;
+	return SITU_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

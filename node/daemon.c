@@ -37319,7 +37319,8 @@ static int local_identity(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 
 /* THE REST MOVED IN BINARY, sec 2000: what is muted, who types, where
  * something is typed and not sent, a contact's sharing, card and hosts,
- * a contact removed by name -- each through its text verb's own
+ * a contact removed by name, a file fetched, put, written out a part at a
+ * time and referenced -- each through its text verb's own
  * handler (moved_ask), so every check and refusal is that verb's and the
  * two cannot drift. A list is every row of every page the verb answers,
  * then a STATUS ok. */
@@ -37333,6 +37334,10 @@ static int moved_rest_op(const uint8_t *msg, size_t len)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS || msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFTS;
 	case FZN_CMD_CONTACTS:
 		return msg[1] >= FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED && msg[1] <= FZN_CONTACTS_LOCAL_OP_HOST_ROW;
+#ifdef FZND_LIBRARY
+	case FZN_CMD_FILES:
+		return msg[1] >= FZN_FILES_LOCAL_OP_FETCH && msg[1] <= FZN_FILES_LOCAL_OP_REFERENCE_ROW;
+#endif
 	default:
 		return 0;
 	}
@@ -37660,6 +37665,217 @@ static int rest_contacts(int fd, fzn_origin_t origin, situ_view_t v)
 	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
 }
 
+#ifdef FZND_LIBRARY
+/* A FILE'S REFERENCE as the verbs write it, root, key and length in 144 hex. */
+static void rest_ref(char out[145], const uint8_t root[FZN_PUBKEY_LEN], const uint8_t key[FZN_PUBKEY_LEN],
+                     uint64_t length)
+{
+	hex_of(root, FZN_PUBKEY_LEN, out);
+	hex_of(key, FZN_PUBKEY_LEN, out + 64);
+	(void)snprintf(out + 128, 17, "%016llx", (unsigned long long)length);
+}
+
+/* 144 hex read back: 0 where it is not a reference. */
+static int rest_ref_read(const char *w, size_t n, uint8_t root[FZN_PUBKEY_LEN], uint8_t key[FZN_PUBKEY_LEN],
+                         uint64_t *length)
+{
+	size_t i;
+
+	if (n < 144u || !rest_key(w, 64u, root, FZN_PUBKEY_LEN) || !rest_key(w + 64, 64u, key, FZN_PUBKEY_LEN))
+		return 0;
+	*length = 0;
+	for (i = 128u; i < 144u; i++) {
+		const char h = w[i];
+		const unsigned d = h >= '0' && h <= '9' ? (unsigned)(h - '0') : h >= 'a' && h <= 'f' ? (unsigned)(h - 'a' + 10) : 16u;
+
+		if (d == 16u)
+			return 0;
+		*length = *length << 4 | d;
+	}
+	return 1;
+}
+
+/* A PATH as the file verbs take one: absolute, one line, short enough to
+ * leave room for the verb about it. */
+static int rest_path_ok(const uint8_t *p, size_t n)
+{
+	return n && n < FZN_REQUEST_MAX - 200u && p[0] == '/' && !memchr(p, '\n', n) && !memchr(p, '\r', n)
+	       && !memchr(p, '\0', n);
+}
+
+/* A FILES ANSWER ROW put; 0 where it would not build or go. */
+/* `row_len` BY ITS ADDRESS, read once the row is built: an argument
+ * building it beside one reading it is read in no set order. */
+static int rest_files_put(int fd, situ_err_t built, const uint8_t *row, const uint32_t *row_len,
+                          situ_err_t (*wrap)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	static uint8_t out[1200];
+	uint32_t k = 0;
+
+	if (built != SITU_OK || wrap(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row, *row_len, &k) != SITU_OK) {
+		say(FZN_ENTRY_WARNING, "node/local", "a file verb's answer would not build in binary");
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the answer did not read"), 0;
+	}
+	return local_put(&fd, out, k);
+}
+
+/* `get put [ID]`'s answer: none, queued PLACE, running DONE TOTAL NAME,
+ * failed WHY, done REF TIER. */
+static int rest_put_state(int fd, const char *d)
+{
+	static uint8_t row[1200];
+	static const uint8_t zero[FZN_PUBKEY_LEN];
+	uint8_t root[FZN_PUBKEY_LEN], key[FZN_PUBKEY_LEN];
+	unsigned long long a = 0, b = 0;
+	uint64_t length = 0;
+	uint32_t row_len = 0;
+	const char *words = "";
+	int state, used = 0, pub = 0;
+
+	memset(root, 0, sizeof(root));
+	memset(key, 0, sizeof(key));
+	if (!strcmp(d, "none"))
+		state = 0;
+	else if (sscanf(d, "queued %llu%n", &a, &used) == 1 && !d[used] && a && a <= UINT32_MAX)
+		state = 1;
+	else if (sscanf(d, "running %llu %llu %n", &a, &b, &used) == 2 && a <= b) {
+		state = 2;
+		words = d + used;
+	} else if (!strncmp(d, "failed ", 7u)) {
+		state = 3;
+		words = d + 7;
+	} else if (!strncmp(d, "done ", 5u) && rest_ref_read(d + 5, strlen(d + 5), root, key, &length) && d[149] == ' '
+	           && ((pub = !strcmp(d + 150, "public")) || !strcmp(d + 150, "private")))
+		state = 4;
+	else {
+		say(FZN_ENTRY_WARNING, "node/local", "`get put` answered what binary does not carry: %s", d);
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the put's state did not read"), 0;
+	}
+	if (strlen(words) > 1024u)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the put's words are too long"), 0;
+	if (!rest_files_put(fd,
+	                    fzn_files_local_put_state_build(row, sizeof(row), (uint8_t)state, state == 1 ? (uint32_t)a : 0u,
+	                                                    state == 2 ? (uint64_t)a : 0u, state == 2 ? (uint64_t)b : 0u,
+	                                                    state == 4 ? root : zero, state == 4 ? key : zero, length,
+	                                                    (uint8_t)pub, (const uint8_t *)words, (uint32_t)strlen(words),
+	                                                    &row_len),
+	                    row, &row_len, fzn_files_local_message_build_put_state))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+static int rest_files(int fd, fzn_origin_t origin, situ_view_t v)
+{
+	static char arg[FZN_REQUEST_MAX + 256u], reply[FZN_REPLY_MAX + 1u];
+	char ref[145], hex[2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t row[96], root[FZN_PUBKEY_LEN], key[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0;
+	uint64_t length = 0;
+	const char *d = NULL;
+	const uint8_t *path;
+	uint32_t path_len;
+	situ_view_t b;
+	size_t r;
+	int n, pub;
+	const uint8_t op = fzn_files_local_message_op_get(v);
+
+	switch (op) {
+	case FZN_FILES_LOCAL_OP_FETCH:
+		if (fzn_files_local_message_body_fetch_view(v, &b) != SITU_OK)
+			break;
+		if (fzn_files_local_fetch_whole_get(b)) {
+			rest_ref(ref, fzn_files_local_fetch_root_ptr(b), fzn_files_local_fetch_key_ptr(b),
+			         fzn_files_local_fetch_length_get(b));
+			return rest_change(fd, origin, FZN_VERB_FETCH, arg, snprintf(arg, sizeof(arg), "file %s", ref));
+		}
+		hex_of(fzn_files_local_fetch_root_ptr(b), FZN_PUBKEY_LEN, hex);
+		hex[2u * FZN_PUBKEY_LEN] = '\0';
+		return rest_change(fd, origin, FZN_VERB_FETCH, arg, snprintf(arg, sizeof(arg), "file %s", hex));
+	case FZN_FILES_LOCAL_OP_PUT_BEGIN:
+	case FZN_FILES_LOCAL_OP_PUT:
+		if ((op == FZN_FILES_LOCAL_OP_PUT ? fzn_files_local_message_body_put_view(v, &b)
+		                                  : fzn_files_local_message_body_put_begin_view(v, &b))
+		    != SITU_OK)
+			break;
+		path = fzn_files_local_put_ask_path_ptr(b);
+		path_len = fzn_files_local_put_ask_path_len(b);
+		pub = fzn_files_local_put_ask_public_tier_get(b);
+		/* A PATH ENDING ` public` READS AS THE TIER to the verb, so is refused. */
+		if (!rest_path_ok(path, path_len) || (path_len >= 7u && !memcmp(path + path_len - 7u, " public", 7u)))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "the node cannot take that path"), 0;
+		n = snprintf(arg, sizeof(arg), "%s %.*s%s", op == FZN_FILES_LOCAL_OP_PUT ? "file" : "put", (int)path_len,
+		             (const char *)path, pub ? " public" : "");
+		r = moved_ask(origin, op == FZN_FILES_LOCAL_OP_PUT ? FZN_VERB_PUT : FZN_VERB_ADD, arg, (size_t)n, reply,
+		              sizeof(reply));
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (op == FZN_FILES_LOCAL_OP_PUT_BEGIN) {
+			unsigned long long id = 0;
+
+			/* `ok ID`, or `ok` alone from a node before ids (sec 1709). */
+			if (*d && (sscanf(d, "%llu%n", &id, &n) != 1 || d[n] || !id))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "the put's id did not read"), 0;
+			if (!rest_files_put(fd, fzn_files_local_put_id_build(row, sizeof(row), (uint64_t)id, &row_len), row,
+			                    &row_len, fzn_files_local_message_build_put_id))
+				return 0;
+			return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+		}
+		if (!rest_ref_read(d, strlen(d), root, key, &length) || d[144] != ' '
+		    || (!(pub = !strcmp(d + 145, "public")) && strcmp(d + 145, "private")))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "what was put did not read"), 0;
+		if (!rest_files_put(fd, fzn_files_local_put_done_build(row, sizeof(row), root, key, length, (uint8_t)pub,
+		                                                       &row_len),
+		                    row, &row_len, fzn_files_local_message_build_put_done))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	case FZN_FILES_LOCAL_OP_PUT_POLL: {
+		unsigned long long id;
+
+		if (fzn_files_local_message_body_put_poll_view(v, &b) != SITU_OK)
+			break;
+		id = fzn_files_local_put_poll_id_get(b);
+		n = id ? snprintf(arg, sizeof(arg), "put %llu", id) : snprintf(arg, sizeof(arg), "put");
+		r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)n, reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		return rest_put_state(fd, d);
+	}
+	case FZN_FILES_LOCAL_OP_EXPORT_PART:
+		if (fzn_files_local_message_body_export_part_view(v, &b) != SITU_OK)
+			break;
+		path = fzn_files_local_export_part_path_ptr(b);
+		path_len = fzn_files_local_export_part_path_len(b);
+		if (!rest_path_ok(path, path_len))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "the node cannot take that path"), 0;
+		rest_ref(ref, fzn_files_local_export_part_root_ptr(b), fzn_files_local_export_part_key_ptr(b),
+		         fzn_files_local_export_part_length_get(b));
+		return rest_change(fd, origin, FZN_VERB_GET, arg,
+		                   snprintf(arg, sizeof(arg), "file %s %llu %llu %.*s", ref,
+		                            (unsigned long long)fzn_files_local_export_part_offset_get(b),
+		                            (unsigned long long)fzn_files_local_export_part_part_get(b), (int)path_len,
+		                            (const char *)path));
+	case FZN_FILES_LOCAL_OP_REFERENCE:
+		if (fzn_files_local_message_body_reference_view(v, &b) != SITU_OK)
+			break;
+		hex_of(fzn_files_local_reference_root_ptr(b), FZN_PUBKEY_LEN, hex);
+		hex[2u * FZN_PUBKEY_LEN] = '\0';
+		r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, sizeof(arg), "reference %s", hex), reply,
+		              sizeof(reply));
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (!rest_ref_read(d, strlen(d), root, key, &length))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the reference did not read"), 0;
+		if (!rest_files_put(fd, fzn_files_local_reference_row_build(row, sizeof(row), root, key, length, &row_len), row,
+		                    &row_len, fzn_files_local_message_build_reference_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+}
+#endif
+
 static int local_moved_rest(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	situ_msg_t m;
@@ -37676,6 +37892,14 @@ static int local_moved_rest(int fd, fzn_origin_t origin, const uint8_t *msg, siz
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
 		return rest_contacts(fd, origin, v);
 	}
+#ifdef FZND_LIBRARY
+	if (msg[0] == FZN_CMD_FILES) {
+		if (fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_files_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+		return rest_files(fd, origin, v);
+	}
+#endif
 	if (fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_messages_local_message_validate(v) != SITU_OK)
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a messages request"), 0;
