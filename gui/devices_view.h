@@ -133,6 +133,11 @@ private:
 	QLabel *m_open_head = nullptr;
 	QListWidget *m_open = nullptr;
 	QStringList m_open_ids;
+	/* EVERY CODE THE NODE LISTS, waiting ones too, and the one shown here by
+	 * its name where that could be told: a code used, ended or run out is
+	 * taken off the page, not left looking good (fuzzypickles' walk). */
+	QStringList m_listed_ids;
+	QString m_shown_id;
 	QPushButton *m_end_invite = nullptr;
 	QPushButton *m_ssh = nullptr; /* shows the fields below */
 	QWidget *m_ssh_fields = nullptr;

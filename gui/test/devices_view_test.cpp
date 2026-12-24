@@ -17,6 +17,7 @@ extern "C" {
 }
 
 #include <QPushButton>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -52,6 +53,9 @@ static int silent, confirm_on = 1, refuse_set, joined_after, hosts_found, long_c
 static char last[200];
 /* THE CODES NOBODY HAS USED, sec 1897. */
 static int open_rows, for_asked, refuse_for;
+/* THE CODE ON THE PAGE as the node lists it: 0 not at all, 1 open, 2 a device
+ * waits with it. */
+static int shown_state;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -89,6 +93,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return hosts_found ? (size_t)snprintf(reply, cap, "ok 1 the%%20root,aa00000000000001,FZI1:FOUNDCODE\n")
 		                   : (size_t)snprintf(reply, cap, "ok 0\n");
 	if (!strncmp(line, "list invite open ", 17)) {
+		if (!open_rows && shown_state)
+			return (size_t)snprintf(reply, cap, shown_state == 1 ? "ok 1 00000000000000dd,1800000000,open,-,-,-\n"
+			                                                     : "ok 1 00000000000000dd,1800000000,waits,-,-," DEV1 "\n");
 		if (!open_rows)
 			return (size_t)snprintf(reply, cap, "ok 0\n");
 		/* A PAGE OF TWO, then the third. */
@@ -209,6 +216,27 @@ int main(int argc, char **argv)
 	last[0] = '\0';
 	CHECK(!v.join("ABCD") && !last[0] && v.status().contains("not a join code"),
 	      "a code of the wrong shape was handed over");
+	/* ENTER IN THE CODE'S FIELD joins as Join does (fuzzypickles' walk). */
+	{
+		QLineEdit *field = nullptr;
+
+		for (QLineEdit *l : v.findChildren<QLineEdit *>())
+			if (l->accessibleName() == "A code from another of your hosts")
+				field = l;
+		joined_after = 2;
+		last[0] = '\0';
+		if (field) {
+			field->setText("FZI1:ENTERED");
+			Q_EMIT field->returnPressed();
+		}
+		CHECK(field && !strcmp(last, "add join FZI1:ENTERED") && v.status().contains("few minutes"),
+		      "Enter in the code's field did nothing");
+		last[0] = '\0';
+		if (field)
+			Q_EMIT field->returnPressed();
+		CHECK(!last[0], "Enter asked again while a join was already asking");
+		CHECK(v.poll_join() == 0 && v.poll_join() == 1, "the join by Enter was not seen");
+	}
 
 	/* JOIN BY REQUEST, sec 1288: an offer opened for five minutes; a look
 	 * that finds nothing says how to make a host findable; one that finds
@@ -318,6 +346,27 @@ int main(int argc, char **argv)
 		      "a frame wanted in colour was handed on grey");
 	}
 #endif
+
+	/* A CODE ON THE PAGE THAT IS NO LONGER GOOD goes, text and QR, and the line says
+	 * why: used by a device that asks with it, or gone from the node's list
+	 * (fuzzypickles' walk). */
+	{
+		CHECK(v.invite() && v.code_drawn(), "no code was made");
+		shown_state = 1;
+		CHECK(v.invite() && v.code_drawn() && v.refresh() && v.code_drawn() && !v.code().isEmpty(),
+		      "a code nobody has used was taken off the page");
+		shown_state = 2;
+		CHECK(v.refresh() && !v.code_drawn() && v.code().isEmpty() && v.status().contains("has been used"),
+		      "a code a device asked with stayed on the page as if good");
+		CHECK(v.refresh() && v.status().contains("has been used"), "the word that a code was used lasted one poll");
+		shown_state = 0;
+		CHECK(v.refresh(), "the node did not answer");
+		shown_state = 1;
+		CHECK(v.invite() && v.code_drawn(), "no code was made");
+		shown_state = 0;
+		CHECK(v.refresh() && !v.code_drawn() && v.status().contains("lets nobody in now"),
+		      "a code gone from the node's list stayed on the page as if good");
+	}
 
 	/* THE CODES NOBODY HAS USED, sec 1897: the one that waits is in the other list,
 	 * and one is ended by its own name. */

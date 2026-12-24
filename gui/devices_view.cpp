@@ -1,5 +1,6 @@
 /* Adding a device to this user's hosts, as a widget: gui/devices_view.h, sec 1122. */
 #include "devices_view.h"
+#include "enter_key.h"
 #include "answer_near.h"
 #include "compact.h"
 #include "plain_label.h"
@@ -122,6 +123,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_join_code = new QLineEdit(this);
 	m_join_code->setPlaceholderText(QStringLiteral("FZI1:..."));
 	m_join_code->setAccessibleName(tr("A code from another of your hosts"));
+	fzn_enter_key(m_join_code, Qt::EnterKeyGo);
 	m_join = new QPushButton(tr("Join"), this);
 	m_join->setAccessibleName(tr("Join with that code"));
 	m_scan_file = new QPushButton(tr("Scan a picture..."), this);
@@ -267,6 +269,12 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_turn_away, &QPushButton::clicked, [this]() { answer(false); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_join, &QPushButton::clicked, [this]() { join(m_join_code->text()); });
+	/* ENTER IN THE CODE'S FIELD JOINS, as Join does -- not while a join is
+	 * already asking, which Join being off says. */
+	connect(m_join_code, &QLineEdit::returnPressed, [this]() {
+		if (m_join->isEnabled())
+			join(m_join_code->text());
+	});
 	connect(m_join_timer, &QTimer::timeout, [this]() { poll_join(); });
 	connect(m_offer, &QPushButton::clicked, [this]() { m_offering ? end_offer() : offer(); });
 	/* THE WINDOW CLOSES OF ITSELF on the node's side; the button follows. */
@@ -353,8 +361,9 @@ bool fzn_devices_view::refresh()
 	fit_rows(m_waiting);
 	show_waiting(count > 0);
 	select_waiting(place.restore());
-	refresh_invites();
 	answer.restore();
+	/* After the answer is put back: a code on the page gone bad is the newer news. */
+	refresh_invites();
 	return true;
 }
 
@@ -369,6 +378,8 @@ void fzn_devices_view::show_waiting(bool any)
 
 struct invites_shown {
 	QStringList lines, ids;
+	/* All of them, and which nobody has asked with. */
+	QStringList listed, open;
 };
 
 /* ONE THAT WAITS is in the list that answers it, and passed over here. */
@@ -379,6 +390,9 @@ static void invite_shown(void *ctx, const fzn_rpc_invite_t *one)
 	const QString machine = QString::fromLatin1(one->machine);
 	const bool granted = one->state == FZN_RPC_INVITE_GRANTED;
 
+	shown->listed << QString::fromLatin1(one->id);
+	if (one->state == FZN_RPC_INVITE_OPEN)
+		shown->open << QString::fromLatin1(one->id);
 	if (one->state == FZN_RPC_INVITE_WAITS)
 		return;
 	if (machine.isEmpty())
@@ -414,6 +428,24 @@ bool fzn_devices_view::refresh_invites()
 	m_end_invite->setEnabled(m_open->currentRow() >= 0);
 	for (QWidget *w : { (QWidget *)m_open_head, (QWidget *)m_open, (QWidget *)m_end_invite })
 		w->setVisible(!m_open_ids.isEmpty());
+	/* THE CODE ON THE PAGE, NO LONGER GOOD: a device asked with it, or it
+	 * was ended or ran out. Its text and QR go, and the line says why, so
+	 * nobody hands a dead code to the next device. */
+	if (ok && !m_shown_id.isEmpty() && !got.open.contains(m_shown_id)) {
+		const bool used = got.listed.contains(m_shown_id);
+
+		m_shown_id.clear();
+		m_code->clear();
+		m_code->hide();
+		m_qr->show_text(QString(), FZN_QR_LEVEL_M);
+		m_qr->hide();
+		m_status->setText(used ? tr("The code shown has been used: a device has asked to join with it. "
+		                            "Make another for the next device.")
+		                       : tr("The code shown lets nobody in now: it was used, ended, or ran out. "
+		                            "Make another for the next device."));
+	}
+	if (ok)
+		m_listed_ids = got.listed;
 	return ok;
 }
 
@@ -603,17 +635,29 @@ void fzn_devices_view::stop_deploy()
 bool fzn_devices_view::invite()
 {
 	char code[512];
+	const QStringList before = m_listed_ids;
 
 	if (fzn_rpc_device_invite(&m_rpc->c, code, sizeof code) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		return false;
 	}
+	m_shown_id.clear();
 	m_code->setPlainText(QString::fromLatin1(code));
 	m_code->show();
 	/* M: a code photographed off a screen, at arm's length. */
 	m_qr->show_text(QString::fromLatin1(code), FZN_QR_LEVEL_M);
 	m_qr->show();
-	refresh_invites();
+	/* WHICH NAME IS THIS CODE'S: the one new to the list. Two new at once
+	 * (another made one meanwhile) cannot be told apart, and the code is
+	 * then left as it is. */
+	if (refresh_invites()) {
+		QStringList fresh;
+		for (const QString &id : m_listed_ids)
+			if (!before.contains(id))
+				fresh << id;
+		if (fresh.size() == 1)
+			m_shown_id = fresh.first();
+	}
 	m_status->setText(tr("Give this code to the new device within ten minutes."));
 	return true;
 }
