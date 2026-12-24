@@ -6833,6 +6833,91 @@ static void test_admit_in_binary(void)
 	}
 }
 
+/* A NAMED FILE KEPT, for the machines' test of sec 2019. */
+struct named_kept {
+	fzn_rpc_named_t one[2];
+	size_t n;
+};
+
+static void named_kept(void *ctx, const fzn_rpc_named_t *x)
+{
+	struct named_kept *k = ctx;
+
+	if (k->n < 2u)
+		k->one[k->n] = *x;
+	k->n++;
+}
+
+/* THIS HOST'S STORE, ITS NAMED FILES AND ITS LOG IN BINARY, sec 2019: each
+ * request's bytes, every field read as the verbs' are -- a file not wanted
+ * here `-`, a log entry's text raw with a comma and a space, cut -- the log
+ * known whole by its head row, and the verbs asked of a node of before. */
+static void test_store_named_log_in_binary(void)
+{
+	static struct bscript store, named, log, headless;
+	static fzn_rpc_log_show_resp_t shown;
+	static const uint8_t ask_log[] = { 0x1f, 0x99, 0, 0, 0, 0, 'I', 0, FZN_RPC_LOG_SHOW_PAGE_MAX };
+	static const char by[] = "0123456789abcdef";
+	struct named_kept kept;
+	uint8_t row[400], sha[32];
+	uint32_t row_len = 0;
+	size_t held = 0;
+	int in_memory = 0;
+
+	if (fzn_machines_local_store_row_build(row, sizeof(row), 1u, 7u, &row_len) == SITU_OK)
+		mrow(&store, 0, row, row_len, fzn_machines_local_message_build_store_row);
+	status_onto(&store, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &store);
+	CHECK(fzn_rpc_store_held(&c, &in_memory, &held) == FZN_RPC_OK && in_memory && held == 7u
+	              && store.asked_len[0] == 2u && store.asked[0][0] == FZN_CMD_MACHINES && store.asked[0][1] == 0x95,
+	      "where the store is kept was not asked and read in binary");
+
+	memset(sha, 0xab, sizeof(sha));
+	if (fzn_machines_local_named_row_build(row, sizeof(row), (const uint8_t *)"lamp", 4u, sha, 10u, (const uint8_t *)by,
+	                                       1700000000u, (const uint8_t *)"landed", 6u, &row_len)
+	    == SITU_OK)
+		mrow(&named, 0, row, row_len, fzn_machines_local_message_build_named_row);
+	if (fzn_machines_local_named_row_build(row, sizeof(row), (const uint8_t *)"desk", 4u, sha, 3u, (const uint8_t *)by,
+	                                       1700000001u, NULL, 0u, &row_len)
+	    == SITU_OK)
+		mrow(&named, 0, row, row_len, fzn_machines_local_message_build_named_row);
+	status_onto(&named, 0, FZN_STATUS_OK, NULL);
+	memset(&kept, 0, sizeof(kept));
+	bon(&c, &named);
+	CHECK(fzn_rpc_named_list(&c, named_kept, &kept) == FZN_RPC_OK && kept.n == 2u && !strcmp(kept.one[0].name, "lamp")
+	              && !strncmp(kept.one[0].sha256, "abab", 4) && strlen(kept.one[0].sha256) == 64u
+	              && kept.one[0].length == 10u && !strcmp(kept.one[0].by, by) && kept.one[0].at_s == 1700000000u
+	              && !strcmp(kept.one[0].here, "landed") && !strcmp(kept.one[1].here, "-")
+	              && named.asked[0][1] == 0x97,
+	      "the named files were not read in binary, or one not wanted here not said `-`");
+
+	if (fzn_machines_local_log_head_row_build(row, sizeof(row), 9u, 0u, &row_len) == SITU_OK)
+		mrow(&log, 0, row, row_len, fzn_machines_local_message_build_log_head_row);
+	if (fzn_machines_local_log_row_build(row, sizeof(row), 1700000000123456ull, 'W', (const uint8_t *)"node", 4u, 1u,
+	                                     (const uint8_t *)"a, b", 4u, &row_len)
+	    == SITU_OK)
+		mrow(&log, 0, row, row_len, fzn_machines_local_message_build_log_row);
+	status_onto(&log, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &log);
+	CHECK(fzn_rpc_log_show(&c, &shown) == FZN_RPC_OK && shown.count == 1u && shown.entries[0].seq == 9u
+	              && !strcmp(shown.entries[0].text, "[2023-11-14 22:13:20.123456 W node] a, b (cut)")
+	              && log.asked_len[0] == sizeof(ask_log) && !memcmp(log.asked[0], ask_log, sizeof(ask_log)),
+	      "the log was not asked in one request and read in the clients' shape");
+	status_onto(&headless, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &headless);
+	CHECK(fzn_rpc_log_show(&c, &shown) != FZN_RPC_OK && c.unreadable, "a log with no head row was taken as empty");
+	{
+		static struct script old = { { "ok store ram held 3", "ok 0 0 0" }, 0, 2, 0, { { 0 } } };
+
+		on(&c, &old);
+		memset(&kept, 0, sizeof(kept));
+		CHECK(fzn_rpc_store_held(&c, &in_memory, &held) == FZN_RPC_OK && in_memory && held == 3u
+		              && !strcmp(old.asked[0], "get node") && fzn_rpc_named_list(&c, named_kept, &kept) == FZN_RPC_OK
+		              && !kept.n && !strcmp(old.asked[1], "list named 0"),
+		      "a node reading no binary was not asked `get node` and `list named`");
+	}
+}
+
 /* ONE SIBLING framed onto answer `i`, sec 1176. */
 static void sibling_onto(struct bscript *s, size_t i, uint8_t first, uint8_t paired, const char *where,
                          const char *name)
@@ -7866,6 +7951,7 @@ int main(void)
 	test_check_in_binary();
 	test_visits_in_binary();
 	test_admit_in_binary();
+	test_store_named_log_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();

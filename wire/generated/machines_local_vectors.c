@@ -567,6 +567,174 @@ static void test_message_sibling_address(void **state)
 	situ_check_bytes(buf, vector_message_sibling_address, sizeof(buf));
 }
 
+/* message / store */
+static const uint8_t vector_message_store[2u] = {
+	0x1F, 0x95,
+};
+
+static void test_message_store(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_store, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_store, sizeof(buf));
+}
+
+/* message / store_row */
+static const uint8_t vector_message_store_row[11u] = {
+	0x1F, 0x96, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+};
+
+static void test_message_store_row(void **state)
+{
+	uint8_t     buf[11u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_store_row, sizeof(buf));
+	situ_msg_init(&msg, buf, 11u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 11u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_store_row, sizeof(buf));
+}
+
+/* message / nameds */
+static const uint8_t vector_message_nameds[2u] = {
+	0x1F, 0x97,
+};
+
+static void test_message_nameds(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_nameds, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_nameds, sizeof(buf));
+}
+
+/* message / named_row */
+static const uint8_t vector_message_named_row[78u] = {
+	0x1F, 0x98, 0x04, 0x6C, 0x61, 0x6D, 0x70, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x61, 0x62, 0x61, 0x62, 0x61, 0x62, 0x61, 0x62, 0x61, 0x62, 0x61, 0x62, 0x61, 0x62, 0x61, 0x62, 0x00, 0x00, 0x00, 0x00, 0x65, 0x53, 0xF1, 0x00, 0x06, 0x6C, 0x61, 0x6E, 0x64, 0x65, 0x64,
+};
+
+static void test_message_named_row(void **state)
+{
+	uint8_t     buf[78u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_named_row, sizeof(buf));
+	situ_msg_init(&msg, buf, 78u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 78u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_named_row, sizeof(buf));
+}
+
+/* message / log */
+static const uint8_t vector_message_log[9u] = {
+	0x1F, 0x99, 0x00, 0x00, 0x00, 0x00, 0x49, 0x00, 0x32,
+};
+
+static void test_message_log(void **state)
+{
+	uint8_t     buf[9u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_log, sizeof(buf));
+	situ_msg_init(&msg, buf, 9u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 9u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_log, sizeof(buf));
+}
+
+/* message / log_head_row */
+static const uint8_t vector_message_log_head_row[18u] = {
+	0x1F, 0x9A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_message_log_head_row(void **state)
+{
+	uint8_t     buf[18u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_log_head_row, sizeof(buf));
+	situ_msg_init(&msg, buf, 18u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 18u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_log_head_row, sizeof(buf));
+}
+
+/* message / log_row */
+static const uint8_t vector_message_log_row[21u] = {
+	0x1F, 0x9B, 0x00, 0x05, 0xFB, 0x0B, 0x8B, 0x2A, 0x2C, 0x00, 0x49, 0x04, 0x6E, 0x6F, 0x64, 0x65, 0x00, 0x00, 0x02, 0x68, 0x69,
+};
+
+static void test_message_log_row(void **state)
+{
+	uint8_t     buf[21u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_log_row, sizeof(buf));
+	situ_msg_init(&msg, buf, 21u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 21u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_log_row, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -589,6 +757,13 @@ int main(void)
 		situ_check_case(test_message_lan_head_row),
 		situ_check_case(test_message_lan_row),
 		situ_check_case(test_message_sibling_address),
+		situ_check_case(test_message_store),
+		situ_check_case(test_message_store_row),
+		situ_check_case(test_message_nameds),
+		situ_check_case(test_message_named_row),
+		situ_check_case(test_message_log),
+		situ_check_case(test_message_log_head_row),
+		situ_check_case(test_message_log_row),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

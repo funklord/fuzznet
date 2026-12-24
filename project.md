@@ -96229,6 +96229,10 @@ a host's two settings read, set and removed, each with its row. Under TIME (15),
 `host_machine_own_set` and `clock_get` speak binary first; `apart_tend` does through the calls it
 makes, except what it mends, which is the machine's own lines replayed.
 
+**Measured after** by the same call graph: 360 of the 363 ask in binary first or only, and 3
+text alone -- the three below that stage a file. `fzn_rpc_node` is still called at 241 sites,
+each change here having added a binary ask before its verb rather than taken the verb away.
+
 **Left in text, and why:** `fzn_rpc_node` is the verb line itself, the CLI's rendering; `frames`,
 `frame_add` and `quality` are a call's media and belong with the call family (FZN_CMD_CALL), not
 here; `fork_settle` sets an estate setting, which the settings category's `setting` op does not
@@ -99768,3 +99772,29 @@ widened. Sabotage: `logins-visits-*`; `door-binary-unrouted` retargeted at the w
 **Tested (a machine let in):** `rpc_test`'s `test_admit_in_binary` -- two binary asks, whether
 this host says where read from the value row, the card read from the approval. Not run live: it
 needs a second host's join request. Sabotage: `admit-*`.
+
+- **MACHINES (31), ops 149-155** (`node/machines_local.situ`): `store`, where this host keeps
+  its store and how much it holds, answered a `store_row` from `get node` (`fzn_rpc_store_held`);
+  `nameds`, every page of `list named`, a `named_row` each, a file not wanted here with an empty
+  HERE the client says `-` as the verb did (`fzn_rpc_named_list`); `log`, FROM, LEVEL and WANT,
+  page after page of `list log FROM LEVEL` until WANT entries are sent, a `log_head_row` -- the
+  total and where the rows begin -- and a `log_row` each, its text raw (`fzn_rpc_log_show`,
+  the reach view's log). The client asks the clients' page, 50 entries of info and up, in one
+  answer where the verb gave a few to a reply.
+
+**Tested (machines):** `rpc_test`'s `test_store_named_log_in_binary` -- the store read, two
+named files with every field and one not wanted here, a log entry with a comma and a space,
+cut, in the clients' shape and its place from the oldest, the request's bytes, a log with no
+head row refused, and `get node` and `list named` asked of a node of before. `rpc_probe` reads
+the store, the named files and the log, which a fresh host has written to, each held to the
+binary leg. Sabotage: `machines-store-unrouted`, `machines-log-*`, `machines-named-*`.
+
+**Left in text, and why:**
+
+- `fzn_rpc_host_join_install` and `_install_begin` hand the verb a file the client stages
+  (`add join PATH`), and `fzn_rpc_cap_install` stages an admin chain past one request line
+  (`set admin PATH`): a binary message holds 8191 bytes, so each needs a message that carries
+  the file whole, or the node reading it from a path given in binary, which keeps the staging.
+- `fzn_rpc_library_detail` (`node_library_fill`, a file's detail a row at a time), a join
+  request's device name (`set setting host host/name`, which SETTINGS' `setting` could carry)
+  and `fzn_rpc_visitor_narrow`'s `get visit-subjects PRINCIPAL` were not reached.

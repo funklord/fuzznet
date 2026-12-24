@@ -37851,6 +37851,151 @@ static int machines_seen(int fd, fzn_origin_t origin, int lan, int probe)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* ONE NAMED FILE, sec 2019: `NAME,SHA256,LENGTH,BY,AT,HERE` as `list named`
+ * says it, HERE `-` where this host does not want it. */
+static int named_row_put(int fd, const char *row, const char *end)
+{
+	const char *f[6];
+	size_t n[6], i;
+	uint64_t length = 0, at = 0;
+	uint8_t sha[32], out[200];
+	uint32_t out_len = 0;
+
+	for (i = 0; i < 6u; i++)
+		f[i] = machines_field(&row, end, &n[i]);
+	if (!n[0] || n[0] > 53u || n[1] != 64u || !unhex32((const uint8_t *)f[1], n[1], sha) || !machines_u64(f[2], n[2], &length)
+	    || n[3] != 16u || !machines_u64(f[4], n[4], &at) || n[5] > 8u || row != end)
+		return 0;
+	if (n[5] == 1u && f[5][0] == '-')
+		n[5] = 0;
+	return fzn_machines_local_named_row_build(out, sizeof(out), (const uint8_t *)f[0], (uint32_t)n[0], sha, length,
+	                                          (const uint8_t *)f[3], at, (const uint8_t *)f[5], (uint32_t)n[5], &out_len)
+	               == SITU_OK
+	       && machines_put(fd, out, out_len, fzn_machines_local_message_build_named_row);
+}
+
+/* WHERE THIS HOST KEEPS ITS STORE, sec 2019: `get node`'s `store disk|ram`
+ * and `held N`, read by name as the client read them. */
+static int machines_store(int fd, fzn_origin_t origin)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	char arg[8];
+	const char *rest = NULL, *p;
+	uint64_t held = 0;
+	uint8_t row[16];
+	uint32_t row_len = 0;
+	int in_memory = 0;
+	const size_t r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, sizeof(arg), "node"), reply,
+	                           sizeof(reply));
+
+	if (!moved_ok(fd, reply, r, &rest))
+		return 0;
+	/* WORD PAIRS, each name then its value. */
+	for (p = rest; *p;) {
+		const char *name, *value;
+		size_t name_len, value_len;
+
+		while (*p == ' ')
+			p++;
+		name = p;
+		while (*p && *p != ' ')
+			p++;
+		name_len = (size_t)(p - name);
+		while (*p == ' ')
+			p++;
+		value = p;
+		while (*p && *p != ' ')
+			p++;
+		value_len = (size_t)(p - value);
+		if (!name_len || !value_len)
+			break;
+		if (name_len == 5u && !memcmp(name, "store", 5u))
+			in_memory = value_len == 3u && !memcmp(value, "ram", 3u);
+		else if (name_len == 4u && !memcmp(name, "held", 4u) && !machines_u64(value, value_len, &held))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "what the store holds did not read"), 0;
+	}
+	if (fzn_machines_local_store_row_build(row, sizeof(row), (uint8_t)in_memory, held, &row_len) != SITU_OK
+	    || !machines_put(fd, row, row_len, fzn_machines_local_message_build_store_row))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* WHAT THIS DAEMON LOGGED, sec 2019: page after page of `list log FROM
+ * LEVEL` through its handler, a head row and then each entry, its text
+ * unescaped, until WANT are sent or the ring has no more. */
+static int machines_log(int fd, fzn_origin_t origin, uint32_t from, uint8_t level, uint16_t want)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	static uint8_t text[FZN_REPLY_MAX], out[FZN_REPLY_MAX + 128u];
+	char arg[40];
+	size_t sent = 0;
+	int headed = 0;
+	unsigned pages;
+
+	if (level < 'A' || level > 'Z')
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "a level is one letter"), 0;
+	for (pages = 0; sent < want && pages < 1024u; pages++) {
+		const char *rest = NULL, *at, *end;
+		unsigned long long total = 0, start = 0;
+		size_t listed = 0;
+		int used = 0;
+		const size_t r = moved_ask(origin, FZN_VERB_LIST, arg,
+		                           (size_t)snprintf(arg, sizeof(arg), "log %lu %c", (unsigned long)(from + sent),
+		                                            (char)level),
+		                           reply, sizeof(reply));
+
+		if (!moved_ok(fd, reply, r, &rest))
+			return 0;
+		if (sscanf(rest, "%llu %llu%n", &total, &start, &used) != 2 || start != from + sent)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the log's page did not read"), 0;
+		if (!headed) {
+			uint8_t row[16];
+			uint32_t row_len = 0;
+
+			if (fzn_machines_local_log_head_row_build(row, sizeof(row), total, start, &row_len) != SITU_OK
+			    || !machines_put(fd, row, row_len, fzn_machines_local_message_build_log_head_row))
+				return 0;
+			headed = 1;
+		}
+		at = rest + used;
+		end = rest + strlen(rest);
+		while (sent < want) {
+			const char *stop, *f[5], *q;
+			size_t n[5], i, got = 0;
+			uint64_t time_us = 0, cut = 0;
+			uint32_t out_len = 0;
+
+			while (at < end && *at == ' ')
+				at++;
+			if (at == end)
+				break;
+			stop = memchr(at, ' ', (size_t)(end - at));
+			if (!stop)
+				stop = end;
+			/* TIME,L,SUBSYSTEM,CUT,TEXT -- the text last, its commas escaped. */
+			q = at;
+			for (i = 0; i < 4u; i++)
+				f[i] = machines_field(&q, stop, &n[i]);
+			f[4] = q;
+			n[4] = (size_t)(stop - q);
+			if (!machines_u64(f[0], n[0], &time_us) || n[1] != 1u || n[2] > 64u || !machines_u64(f[3], n[3], &cut)
+			    || cut > 1u || !fzn_unescape((const uint8_t *)f[4], n[4], text, sizeof(text), &got)
+			    || fzn_machines_local_log_row_build(out, sizeof(out), time_us, (uint8_t)f[1][0], (const uint8_t *)f[2],
+			                                        (uint32_t)n[2], (uint8_t)cut, text, (uint32_t)got, &out_len)
+			               != SITU_OK)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "an entry of the log did not read"), 0;
+			if (!machines_put(fd, out, out_len, fzn_machines_local_message_build_log_row))
+				return 0;
+			sent++;
+			listed++;
+			at = stop;
+		}
+		if (!listed || from + sent >= total)
+			break;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	static char reply[FZN_REPLY_MAX + 1u];
@@ -37894,6 +38039,15 @@ static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return moved_ok(fd, reply, r, &rest) ? lost_told_put(fd, rest) : 0;
 	case FZN_MACHINES_LOCAL_OP_RELAY:
 		return machines_relay(fd, origin);
+	case FZN_MACHINES_LOCAL_OP_STORE:
+		return machines_store(fd, origin);
+	case FZN_MACHINES_LOCAL_OP_NAMEDS:
+		return machines_pages(fd, origin, "named", named_row_put);
+	case FZN_MACHINES_LOCAL_OP_LOG:
+		if (fzn_machines_local_message_body_log_view(v, &f) != SITU_OK)
+			break;
+		return machines_log(fd, origin, fzn_machines_local_log_ask_from_get(f), fzn_machines_local_log_ask_level_get(f),
+		                    fzn_machines_local_log_ask_want_get(f));
 	case FZN_MACHINES_LOCAL_OP_ADDRESSES:
 	case FZN_MACHINES_LOCAL_OP_LAN: {
 		const int lan = fzn_machines_local_message_op_get(v) == FZN_MACHINES_LOCAL_OP_LAN;

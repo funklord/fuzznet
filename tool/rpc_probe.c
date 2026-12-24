@@ -71,6 +71,13 @@ static void probe_hold(void *ctx, const fzn_rpc_hostup_hold_t *h)
 	(void)h;
 }
 
+/* A NAMED FILE LISTED: nothing to do with it but have read it. */
+static void probe_named(void *ctx, const fzn_rpc_named_t *n)
+{
+	(void)ctx;
+	(void)n;
+}
+
 /* AN INVITE LISTED: the one the probe made counted. */
 static void probe_invite(void *ctx, const fzn_rpc_invite_t *one)
 {
@@ -283,6 +290,21 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_addr_observe, 0, &addresses);
 		BINARY(fzn_rpc_lan_discover, 0, &lan);
 		BINARY(fzn_rpc_device_joined, nobody, &joined);
+		/* ITS STORE, ITS NAMED FILES AND ITS LOG (sec 2019), each held to the
+		 * binary leg; a fresh host has logged its start. */
+		{
+			static fzn_rpc_log_show_resp_t logged;
+			size_t held = 0;
+			int in_memory = 0;
+
+			BINARY(fzn_rpc_store_held, &in_memory, &held);
+			BINARY(fzn_rpc_named_list, probe_named, NULL);
+			BINARY(fzn_rpc_log_show, &logged);
+			if (!logged.count) {
+				failed++;
+				fprintf(stderr, "rpc_probe: the log read in binary held nothing\n");
+			}
+		}
 		if (!joined) {
 			failed++;
 			fprintf(stderr, "rpc_probe: who this host's user is was not read in binary\n");

@@ -37,10 +37,65 @@ enum op : u8 {
 	lan_head_row     = 146, // an answer, first: whether a probe went
 	lan_row          = 147, // an answer: one host heard
 	sibling_address  = 148, // a sibling's address set, as `set setting host=KEY net/address HOST PORT`
+	store            = 149, // where this host keeps its store and how much it holds, as `get node` (sec 2019)
+	store_row        = 150, // an answer: the store
+	nameds           = 151, // every file published under a name, as `list named`, every page
+	named_row        = 152, // an answer: one named file
+	log              = 153, // what this daemon logged, newest first, as `list log FROM LEVEL`, page after page
+	log_head_row     = 154, // an answer, first: how many it holds, and from where
+	log_row          = 155, // an answer: one entry
 	default  = error,
 }
 
 struct nothing {
+}
+
+// IN_MEMORY 1 where the store is kept in memory, 0 on disk; HELD what it
+// holds, as `get node` says them.
+struct store_row {
+	u8   in_memory [max = 1];
+	u64  held;
+}
+
+// ONE NAMED FILE: NAME as published; SHA256 its hash; LENGTH its bytes; BY
+// the first sixteen hex of who published it; AT when, seconds; HERE
+// `landed`, `waiting`, `refused`, or empty where this host does not want it.
+struct named_row {
+	u8   name_len [min = 1, max = 53];
+	u8   name[name_len];
+	u8   sha256[32];
+	u64  length;
+	u8   by[16];
+	u64  at;
+	u8   here_len [max = 8];
+	u8   here[here_len];
+}
+
+// FROM how many of the newest to pass over; LEVEL the least severe letter
+// wanted, as the verb takes it (C E W N I V D T); WANT at most how many.
+struct log_ask {
+	u32  from;
+	u8   level;
+	u16  want [min = 1, max = 1024];
+}
+
+// TOTAL how many entries at LEVEL or more severe the ring holds; FROM where
+// the rows begin.
+struct log_head_row {
+	u64  total;
+	u64  from;
+}
+
+// ONE ENTRY: TIME in microseconds since 1970, UTC; LEVEL its letter;
+// SUBSYSTEM; CUT 1 where its text was cut to one reply; TEXT raw.
+struct log_row {
+	u64  time_us;
+	u8   level;
+	u8   subsystem_len [max = 64];
+	u8   subsystem[subsystem_len];
+	u8   cut [max = 1];
+	u16  text_len [max = 1024];
+	u8   text[text_len];
 }
 
 // TARGET and HOLDER the first sixteen hex digits of each key; TAG as the
@@ -175,6 +230,13 @@ struct message {
 		case op.lan_head_row:     lan_head_row     lan_head_row;
 		case op.lan_row:          lan_row          lan_row;
 		case op.sibling_address:  sibling_address  sibling_address;
+		case op.store:            nothing          store;
+		case op.store_row:        store_row        store_row;
+		case op.nameds:           nothing          nameds;
+		case op.named_row:        named_row        named_row;
+		case op.log:              log_ask          log;
+		case op.log_head_row:     log_head_row     log_head_row;
+		case op.log_row:          log_row          log_row;
 		default: error;
 	}
 }

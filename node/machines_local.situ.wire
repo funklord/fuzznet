@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148
+  hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148 store=149 store_row=150 nameds=151 named_row=152 log=153 log_head_row=154 log_row=155
 
 struct address_head_row size=6
   @0x0000   2         u16        asked  big
@@ -64,6 +64,24 @@ struct lan_row size=44..296
   ~         2         u16        port  big
   ~         8         u64        at  big
 
+struct log_ask size=7
+  @0x0000   4         u32        from  big
+  @0x0004   1         u8         level
+  @0x0005   2         u16        want  big min=1 max=1024
+
+struct log_head_row size=16
+  @0x0000   8         u64        total  big
+  @0x0008   8         u64        from  big
+
+struct log_row size=13..1101
+  @0x0000   8         u64        time_us  big
+  @0x0008   1         u8         level
+  @0x0009   1         u8         subsystem_len  max=64
+  @0x000a   0..64     u8         subsystem  sized-by=subsystem_len
+  ~         1         u8         cut  max=1
+  ~         2         u16        text_len  big max=1024
+  ~         0..1024   u8         text  sized-by=text_len
+
 struct lost_found size=32
   @0x0000   32        u8         key  big
 
@@ -84,10 +102,10 @@ struct lost_told_row size=17
   @0x000c   4         u32        roots  big
   @0x0010   1         u8         acting  max=1
 
-struct message size=2..555
+struct message size=2..1103
   @0x0000   1         u8         cmd  must_eq=31
   @0x0001   1         op         op
-  @0x0002   0..553    variant    body
+  @0x0002   0..1101   variant    body
   body switch: op
   body case 130: hostups nothing
   body case 131: hostup_row hostup_row
@@ -108,7 +126,24 @@ struct message size=2..555
   body case 146: lan_head_row lan_head_row
   body case 147: lan_row lan_row
   body case 148: sibling_address sibling_address
+  body case 149: store nothing
+  body case 150: store_row store_row
+  body case 151: nameds nothing
+  body case 152: named_row named_row
+  body case 153: log log_ask
+  body case 154: log_head_row log_head_row
+  body case 155: log_row log_row
   body case default: error
+
+struct named_row size=67..127
+  @0x0000   1         u8         name_len  min=1 max=53
+  @0x0001   1..53     u8         name  sized-by=name_len
+  ~         32        u8         sha256  big
+  ~         8         u64        length  big
+  ~         16        u8         by  big
+  ~         8         u64        at  big
+  ~         1         u8         here_len  max=8
+  ~         0..8      u8         here  sized-by=here_len
 
 struct nothing size=0
 
@@ -131,3 +166,7 @@ struct sibling_address size=36..288
   @0x0020   1         u8         host_len  min=1 max=253
   @0x0021   1..253    u8         host  sized-by=host_len
   ~         2         u16        port  big
+
+struct store_row size=9
+  @0x0000   1         u8         in_memory  max=1
+  @0x0001   8         u64        held  big

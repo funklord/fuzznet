@@ -6401,11 +6401,35 @@ static int node_status(fzn_rpc_t *c, fzn_rpc_status_resp_t *out) {
 	return FZN_RPC_OK;
 }
 
+/* WHERE THIS HOST KEEPS ITS STORE IN BINARY, sec 2019: a store_row. */
+struct store_read {
+	int *in_memory, rows;
+	size_t *held;
+};
+
+static int store_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct store_read *s = ctx;
+	situ_view_t b;
+	if (s->rows || op != FZN_MACHINES_LOCAL_OP_STORE_ROW || fzn_machines_local_message_body_store_row_view(v, &b) != SITU_OK)
+		return 0;
+	*s->in_memory = fzn_machines_local_store_row_in_memory_get(b);
+	*s->held = (size_t)fzn_machines_local_store_row_held_get(b);
+	s->rows = 1;
+	return 1;
+}
+
 int fzn_rpc_store_held(fzn_rpc_t *c, int *in_memory, size_t *held) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	*in_memory = 0;
 	*held = 0;
+	{
+		static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_STORE };
+		struct store_read s = { in_memory, 0, held };
+		int text = 0;
+		const int brc = machines_binary(c, req, sizeof req, store_row_read, &s, &text);
+		if (!text) return brc != FZN_RPC_OK ? brc : s.rows ? FZN_RPC_OK : unreadable(c);
+	}
 	const int rc = fzn_rpc_node(c, "get", "node", 4, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	/* Word pairs, read by name: `store disk|ram held N`. */
@@ -13723,6 +13747,56 @@ int fzn_rpc_prekey_show(fzn_rpc_t *c, fzn_rpc_prekey_show_resp_t *out) {
  * A daemon without a log file has no recorder and says so; that refusal
  * is passed on as fuzznetd's words.
  */
+/* ONE ENTRY IN THE CLIENTS' SHAPE, `[DATE TIME L SUBSYSTEM] TEXT`, however
+ * it was read; SEQ its place counted from the oldest. */
+static void log_entry_put(fzn_rpc_log_show_resp_t *out, uint64_t time_us, char level, const char *sub, size_t sub_len,
+                          const uint8_t *said, size_t said_len, int cut, uint64_t seq) {
+	const time_t secs = (time_t)(time_us / 1000000u);
+	struct tm tm;
+	char when[32] = "?";
+	if (fzn_rpc_gmtime(&secs, &tm)) {
+		char day[24];
+		strftime(day, sizeof day, "%Y-%m-%d %H:%M:%S", &tm);
+		snprintf(when, sizeof when, "%s.%06u", day, (unsigned)(time_us % 1000000u));
+	}
+	fzn_rpc_log_entry_t *e = &out->entries[out->count];
+	const int n = snprintf(e->text, sizeof e->text, "[%s %c %.*s] %.*s%s", when, level, (int)sub_len, sub,
+	                       (int)said_len, (const char *)said, cut ? " (cut)" : "");
+	e->text_len = n < 0 ? 0 : ((size_t)n < sizeof e->text ? (size_t)n : sizeof e->text - 1);
+	e->seq = seq;
+	out->count++;
+}
+
+/* THE LOG IN BINARY, sec 2019: a head row, then each entry, newest first. */
+struct log_read {
+	fzn_rpc_log_show_resp_t *out;
+	uint64_t total, from;
+	int headed;
+};
+
+static int log_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct log_read *l = ctx;
+	situ_view_t b;
+	if (!l->headed) {
+		if (op != FZN_MACHINES_LOCAL_OP_LOG_HEAD_ROW || fzn_machines_local_message_body_log_head_row_view(v, &b) != SITU_OK)
+			return 0;
+		l->total = fzn_machines_local_log_head_row_total_get(b);
+		l->from = fzn_machines_local_log_head_row_from_get(b);
+		l->headed = 1;
+		return 1;
+	}
+	if (op != FZN_MACHINES_LOCAL_OP_LOG_ROW || fzn_machines_local_message_body_log_row_view(v, &b) != SITU_OK)
+		return 0;
+	/* PAST THE CLIENTS' PAGE, read and left out. */
+	if (l->out->count >= FZN_RPC_LOG_SHOW_PAGE_MAX) return 1;
+	const uint64_t listed = l->out->count;
+	log_entry_put(l->out, fzn_machines_local_log_row_time_us_get(b), (char)fzn_machines_local_log_row_level_get(b),
+	              (const char *)fzn_machines_local_log_row_subsystem_ptr(b), fzn_machines_local_log_row_subsystem_len(b),
+	              fzn_machines_local_log_row_text_ptr(b), fzn_machines_local_log_row_text_len(b),
+	              fzn_machines_local_log_row_cut_get(b), l->total > l->from + listed ? l->total - l->from - listed : 0);
+	return 1;
+}
+
 static int node_log_show(fzn_rpc_t *c, fzn_rpc_log_show_resp_t *out) {
 	memset(out, 0, sizeof(*out));
 	size_t from = 0;
@@ -13755,21 +13829,8 @@ static int node_log_show(fzn_rpc_t *c, fzn_rpc_log_show_resp_t *out) {
 			size_t said_len = 0;
 			if (!fzn_unescape((const uint8_t *)text, text_len, said, sizeof said, &said_len))
 				return unreadable(c);
-			const time_t secs = (time_t)(time_us / 1000000u);
-			struct tm tm;
-			char when[32] = "?";
-			if (fzn_rpc_gmtime(&secs, &tm)) {
-				char day[24];
-				strftime(day, sizeof day, "%Y-%m-%d %H:%M:%S", &tm);
-				snprintf(when, sizeof when, "%s.%06u", day, (unsigned)(time_us % 1000000u));
-			}
-			fzn_rpc_log_entry_t *e = &out->entries[out->count];
-			const int n = snprintf(e->text, sizeof e->text, "[%s %c %.*s] %.*s%s", when, lv[0],
-			                       (int)sub_len, sub, (int)said_len, (const char *)said,
-			                       cut ? " (cut)" : "");
-			e->text_len = n < 0 ? 0 : ((size_t)n < sizeof e->text ? (size_t)n : sizeof e->text - 1);
-			e->seq = total > from + listed ? total - from - listed : 0;
-			out->count++;
+			log_entry_put(out, time_us, lv[0], sub, sub_len, said, said_len, cut != 0,
+			              total > from + listed ? total - from - listed : 0);
 			listed++;
 		}
 		from += listed;
@@ -13779,6 +13840,15 @@ static int node_log_show(fzn_rpc_t *c, fzn_rpc_log_show_resp_t *out) {
 }
 
 int fzn_rpc_log_show(fzn_rpc_t *c, fzn_rpc_log_show_resp_t *out) {
+	/* IN BINARY FIRST, sec 2019: a page of the clients' size in one answer,
+	 * info and up; by the verb a page at a time from a node of before. */
+	static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_LOG, 0, 0, 0, 0, 'I', 0,
+		                       FZN_RPC_LOG_SHOW_PAGE_MAX };
+	struct log_read l = { out, 0, 0, 0 };
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	const int rc = machines_binary(c, req, sizeof req, log_row_read, &l, &text);
+	if (!text) return rc != FZN_RPC_OK ? rc : l.headed ? FZN_RPC_OK : unreadable(c);
 	return node_log_show(c, out);
 }
 
@@ -21918,9 +21988,37 @@ static int named_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
 	return FZN_RPC_OK;
 }
 
+/* ONE NAMED FILE IN BINARY, sec 2019, as named_row reads the verb's. */
+static int named_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct named_each *e = ctx;
+	fzn_rpc_named_t x;
+	situ_view_t b;
+	if (op != FZN_MACHINES_LOCAL_OP_NAMED_ROW || fzn_machines_local_message_body_named_row_view(v, &b) != SITU_OK)
+		return 0;
+	memset(&x, 0, sizeof x);
+	machines_copy(x.name, sizeof x.name, fzn_machines_local_named_row_name_ptr(b), fzn_machines_local_named_row_name_len(b));
+	fzn_hex_encode(fzn_machines_local_named_row_sha256_ptr(b), 32, x.sha256);
+	x.length = fzn_machines_local_named_row_length_get(b);
+	machines_copy(x.by, sizeof x.by, fzn_machines_local_named_row_by_ptr(b), 16);
+	x.at_s = fzn_machines_local_named_row_at_get(b);
+	/* NOT WANTED HERE reads `-`, as the verb's row says it. */
+	if (fzn_machines_local_named_row_here_len(b))
+		machines_copy(x.here, sizeof x.here, fzn_machines_local_named_row_here_ptr(b), fzn_machines_local_named_row_here_len(b));
+	else
+		snprintf(x.here, sizeof x.here, "-");
+	e->each(e->ctx, &x);
+	return 1;
+}
+
 int fzn_rpc_named_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_named_t *n), void *ctx) {
 	struct named_each e = { each, ctx };
 	if (!each) return encode_failed(c);
+	{
+		static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_NAMEDS };
+		int text = 0;
+		const int brc = machines_binary(c, req, sizeof req, named_row_read, &e, &text);
+		if (!text) return brc;
+	}
 	return list_paged(c, "named", named_row, &e);
 }
 

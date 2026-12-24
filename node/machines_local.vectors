@@ -21,3 +21,12 @@ message lan              1F 91 00
 message lan_head_row     1F 92 01
 message lan_row          1F 93 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 08 31 30 2E 30 2E 30 2E 33 1F 90 00 00 00 00 00 00 00 09
 message sibling_address  1F 94 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 08 31 30 2E 30 2E 30 2E 34 0F A0
+
+# This host's store, its named files and its log, sec 2019: op 149 (0x95) on.
+message store            1F 95
+message store_row        1F 96 01 00 00 00 00 00 00 00 07
+message nameds           1F 97
+message named_row        1F 98 04 6C 61 6D 70 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 00 00 00 0A 61 62 61 62 61 62 61 62 61 62 61 62 61 62 61 62 00 00 00 00 65 53 F1 00 06 6C 61 6E 64 65 64
+message log              1F 99 00 00 00 00 49 00 32
+message log_head_row     1F 9A 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00
+message log_row          1F 9B 00 05 FB 0B 8B 2A 2C 00 49 04 6E 6F 64 65 00 00 02 68 69

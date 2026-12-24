@@ -20,6 +20,180 @@
 extern "C" {
 #endif
 
+/* `named_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t name_len;
+	const uint8_t *name;	/* into your backing */
+	uint32_t name_span;
+	uint8_t sha256[32u];
+	uint64_t length;
+	uint8_t by[16u];
+	uint64_t at;
+	uint8_t here_len;
+	const uint8_t *here;	/* into your backing */
+	uint32_t here_span;
+} fzn_machines_local_named_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_machines_local_named_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_machines_local_named_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_machines_local_named_row_name_len(view);
+	*need += fzn_machines_local_named_row_here_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_machines_local_named_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_machines_local_named_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_machines_local_named_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_machines_local_named_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->name_len = (uint8_t)fzn_machines_local_named_row_name_len_get(view);
+	out->name_span = fzn_machines_local_named_row_name_len(view);
+	out->name     = backing + at;
+	for (uint32_t i = 0u; i < out->name_span; i++) {
+		backing[at + i] = fzn_machines_local_named_row_name_ptr(view)[i];
+	}
+	at += out->name_span;
+	{
+		const uint8_t *from = fzn_machines_local_named_row_sha256_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->sha256[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->length = (uint64_t)fzn_machines_local_named_row_length_get(view);
+	{
+		const uint8_t *from = fzn_machines_local_named_row_by_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->by[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->at = (uint64_t)fzn_machines_local_named_row_at_get(view);
+	out->here_len = (uint8_t)fzn_machines_local_named_row_here_len_get(view);
+	out->here_span = fzn_machines_local_named_row_here_len(view);
+	out->here     = backing + at;
+	for (uint32_t i = 0u; i < out->here_span; i++) {
+		backing[at + i] = fzn_machines_local_named_row_here_ptr(view)[i];
+	}
+	at += out->here_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `log_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint64_t time_us;
+	uint8_t level;
+	uint8_t subsystem_len;
+	const uint8_t *subsystem;	/* into your backing */
+	uint32_t subsystem_span;
+	uint8_t cut;
+	uint16_t text_len;
+	const uint8_t *text;	/* into your backing */
+	uint32_t text_span;
+} fzn_machines_local_log_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_machines_local_log_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_machines_local_log_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_machines_local_log_row_subsystem_len(view);
+	*need += fzn_machines_local_log_row_text_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_machines_local_log_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_machines_local_log_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_machines_local_log_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_machines_local_log_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->time_us = (uint64_t)fzn_machines_local_log_row_time_us_get(view);
+	out->level = (uint8_t)fzn_machines_local_log_row_level_get(view);
+	out->subsystem_len = (uint8_t)fzn_machines_local_log_row_subsystem_len_get(view);
+	out->subsystem_span = fzn_machines_local_log_row_subsystem_len(view);
+	out->subsystem     = backing + at;
+	for (uint32_t i = 0u; i < out->subsystem_span; i++) {
+		backing[at + i] = fzn_machines_local_log_row_subsystem_ptr(view)[i];
+	}
+	at += out->subsystem_span;
+	out->cut = (uint8_t)fzn_machines_local_log_row_cut_get(view);
+	out->text_len = (uint16_t)fzn_machines_local_log_row_text_len_get(view);
+	out->text_span = fzn_machines_local_log_row_text_len(view);
+	out->text     = backing + at;
+	for (uint32_t i = 0u; i < out->text_span; i++) {
+		backing[at + i] = fzn_machines_local_log_row_text_ptr(view)[i];
+	}
+	at += out->text_span;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `hostup_row`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

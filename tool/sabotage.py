@@ -35286,6 +35286,41 @@ SABOTAGES = [
 		"\trc = FZN_RPC_OK;\n\ttext = 1;\n",
 		"a machine is let in by `add peer RECORD delegable` in text again, as at master; rpc_test -- sec 2019",
 	),
+	(
+		"machines-store-unrouted",
+		"node/daemon.c",
+		"\tcase FZN_MACHINES_LOCAL_OP_STORE:\n\t\treturn machines_store(fd, origin);\n",
+		"",
+		"where this host keeps its store, asked in binary, is refused malformed and asked again by `get node`; live_rpc only -- sec 2019",
+	),
+	(
+		"machines-log-unrouted",
+		"node/daemon.c",
+		"\tcase FZN_MACHINES_LOCAL_OP_LOG:\n\t\tif (fzn_machines_local_message_body_log_view(v, &f) != SITU_OK)\n\t\t\tbreak;\n\t\treturn machines_log(",
+		"\tcase 0:\n\t\tif (fzn_machines_local_message_body_log_view(v, &f) != SITU_OK)\n\t\t\tbreak;\n\t\treturn machines_log(",
+		"the log asked in binary is refused malformed and asked again a page at a time by `list log`; live_rpc only -- sec 2019",
+	),
+	(
+		"machines-named-not-wanted-unsaid",
+		"local/rpc.c",
+		"\t\tsnprintf(x.here, sizeof x.here, \"-\");\n",
+		"",
+		"a named file this host does not want, read in binary, says nothing where the verb said `-`; rpc_test -- sec 2019",
+	),
+	(
+		"machines-log-seq-lost",
+		"local/rpc.c",
+		"\t              fzn_machines_local_log_row_cut_get(b), l->total > l->from + listed ? l->total - l->from - listed : 0);\n",
+		"\t              fzn_machines_local_log_row_cut_get(b), 0);\n",
+		"a log entry read in binary has no place counted from the oldest; rpc_test -- sec 2019",
+	),
+	(
+		"machines-log-headless-taken",
+		"local/rpc.c",
+		"\tif (!text) return rc != FZN_RPC_OK ? rc : l.headed ? FZN_RPC_OK : unreadable(c);\n\treturn node_log_show(c, out);\n",
+		"\tif (!text) return rc;\n\treturn node_log_show(c, out);\n",
+		"a log answered with no head row is taken as nothing logged; rpc_test -- sec 2019",
+	),
 ]
 
 
