@@ -1590,6 +1590,20 @@ SABOTAGES = [
 		"the platform's reason a position is not taken is said -- fuzzypickles' Android walk, item 13",
 	),
 	(
+		"conversation-view-microphone-no-way-on",
+		"gui/conversation_view.cpp",
+		"\tif (m_voice->refused() && fzn_can_allow())\n",
+		"\tif (0)\n",
+		"a refused microphone offers the host's way to allow it -- fuzzypickles' Android walk, item 12",
+	),
+	(
+		"contacts-view-camera-no-way-on",
+		"gui/contacts_view.cpp",
+		"\tm_allow_camera->setVisible(m_camera->refused() && fzn_can_allow());\n",
+		"\tm_allow_camera->setVisible(false);\n",
+		"a refused camera offers the host's way to allow it -- fuzzypickles' Android walk, item 12",
+	),
+	(
 		"group-view-leave-unasked",
 		"gui/group_view.cpp",
 		"\t\tif (m_again.confirmed(m_group))\n",

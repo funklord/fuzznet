@@ -9,6 +9,8 @@
 
 #include "../contacts_view.h"
 #include "../contrast.h"
+#include "../allow_way.h"
+#include "../camera_feed.h"
 #include "../check_view.h"
 #include "shot.h"
 #include "../qr_frame.h"
@@ -562,6 +564,36 @@ int main(int argc, char **argv)
 		v.hide();
 		CHECK(scan && scan->text() == "Scan" && !v.viewfinder_shown(), "the page put away left the camera running");
 		v.show();
+	}
+	/* THE CAMERA REFUSED (fuzzypickles' Android walk, item 12): said, and
+	 * the host's way on offered where it gives one. */
+	{
+		QPushButton *scan = nullptr, *allow = nullptr;
+		int allowed = 0;
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->accessibleName() == "Scan their card with the camera")
+				scan = b;
+			if (b->text() == "Allow it")
+				allow = b;
+		}
+		v.offer_card(QString::fromLatin1(ADA_CARD));
+		fzn_camera_feed::set_test_refused(true);
+		if (scan && scan->isEnabled())
+			scan->click();
+		const bool unoffered = !v.allow_camera_offered() && v.status().contains("not allowed");
+		fzn_on_allow([&allowed](int what) {
+			allowed = what;
+			return true;
+		});
+		if (scan && scan->isEnabled())
+			scan->click();
+		if (allow && v.allow_camera_offered())
+			allow->click();
+		if (scan && scan->isEnabled())
+			CHECK(unoffered && allow && allowed == FZN_ALLOW_CAMERA && !v.allow_camera_offered(),
+			      "a refused camera was not said, or the host's way to allow it not offered");
+		fzn_on_allow(nullptr);
+		fzn_camera_feed::set_test_refused(false);
 	}
 	/* ENTER IN THE NAME ASKS A CARD WAITING (fuzzypickles' Android walk,
 	 * item 4), though a contact is chosen; Approve stands beside the name. */

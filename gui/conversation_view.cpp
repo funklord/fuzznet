@@ -2,6 +2,7 @@
 #include "conversation_view.h"
 #include "announce.h"
 #include "conversation_name.h"
+#include "allow_way.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -3186,9 +3187,20 @@ void fzn_conversation_view::voice_changed()
 		return;
 	}
 	if (!m_voice->trouble().isEmpty())
-		m_notice->say(m_voice->trouble());
+		say_voice_trouble();
 	else
 		m_notice->clear();
+}
+
+/* WHAT STOPPED A RECORDING, and where the platform refused the microphone
+ * the way on, the host's (fuzzypickles' Android walk, item 12): said in
+ * words alone, the refusal left a phone's person nowhere to go. */
+void fzn_conversation_view::say_voice_trouble()
+{
+	if (m_voice->refused() && fzn_can_allow())
+		m_notice->offer(m_voice->trouble(), fzn_allow_words(), []() { (void)fzn_allow(FZN_ALLOW_MICROPHONE); });
+	else
+		m_notice->say(m_voice->trouble());
 }
 
 bool fzn_conversation_view::record_voice()
@@ -3200,7 +3212,7 @@ bool fzn_conversation_view::record_voice()
 	}
 	if (!m_voice->record()) {
 		if (!m_voice->trouble().isEmpty())
-			m_notice->say(m_voice->trouble());
+			say_voice_trouble();
 		return false;
 	}
 	show_stickers(false);

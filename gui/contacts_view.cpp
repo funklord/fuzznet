@@ -18,6 +18,7 @@ extern "C" {
 #include "../net/own_address.h"
 }
 #include "camera_feed.h"
+#include "allow_way.h"
 #include "check_view.h"
 
 #include "rpc_ask.h"
@@ -161,7 +162,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	        this, [this](const QImage &frame) { camera_frame(frame); },
 	        [this]() {
 		        stop_camera();
-		        say(m_camera->why());
+		        camera_trouble();
 	        });
 	m_camera->set_gray(true);
 	/* WHAT THE CAMERA SEES, shown while it scans (fuzzypickles' Android
@@ -184,6 +185,16 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		row->addWidget(cancel_card);
 		row->addStretch(1);
 		card_col->addLayout(row);
+		/* THE WAY ON FROM A REFUSED CAMERA, the host's (fuzzypickles'
+		 * Android walk, item 12): offered only where it gives one. */
+		m_allow_camera = new QPushButton(fzn_allow_words(), m_card_row);
+		m_allow_camera->setAccessibleName(tr("Allow the camera in the system's settings"));
+		m_allow_camera->hide();
+		connect(m_allow_camera, &QPushButton::clicked, [this]() {
+			if (fzn_allow(FZN_ALLOW_CAMERA))
+				m_allow_camera->hide();
+		});
+		card_col->addWidget(m_allow_camera, 0, Qt::AlignLeft);
 	}
 	m_card_row->hide();
 	connect(m_scan_card, &QPushButton::clicked, [this]() {
@@ -192,7 +203,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			return;
 		}
 		if (!m_camera->start()) {
-			say(m_camera->why());
+			camera_trouble();
 			return;
 		}
 		m_scanned.clear();
@@ -579,6 +590,15 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 	m_card_row->hide();
 	return true;
 }
+
+/* WHY THE CAMERA WILL NOT SCAN, and the way on where it was refused. */
+void fzn_contacts_view::camera_trouble()
+{
+	say(m_camera->why());
+	m_allow_camera->setVisible(m_camera->refused() && fzn_can_allow());
+}
+
+bool fzn_contacts_view::allow_camera_offered() const { return !m_allow_camera->isHidden(); }
 
 void fzn_contacts_view::stop_camera()
 {

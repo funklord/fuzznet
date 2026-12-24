@@ -378,6 +378,7 @@ private:
 	bool m_title_shown = true;
 	std::function<bool(const QString &)> m_open_link;
 	class fzn_voice_message *m_voice = nullptr;
+	void say_voice_trouble();
 	QPushButton *m_record = nullptr;
 	class QTemporaryDir *m_voice_dir = nullptr;
 	QString m_line_hint;

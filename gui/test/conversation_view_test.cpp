@@ -15,6 +15,7 @@
 #include "../voice_words.h"
 #include "../voice_message.h"
 #include "../conversation_view.h"
+#include "../allow_way.h"
 #include "../compact.h"
 #include "draft_node.h"
 #include "shot.h"
@@ -2050,6 +2051,23 @@ int main(int argc, char **argv)
 				(void)f.send_voice();
 				CHECK(box && box->placeholderText() == "Write a line" && box->isEnabled(),
 				      "the box lost its hint when nothing recorded was let go");
+			}
+			/* THE MICROPHONE REFUSED (fuzzypickles' Android walk, item 12):
+			 * said, and the host's way on offered where it gives one. */
+			{
+				int allowed = 0;
+				voice->set_test_refused(true);
+				const bool said = !f.record_voice() && f.status().contains("may not use the microphone")
+				                  && f.offered().isEmpty();
+				fzn_on_allow([&allowed](int what) {
+					allowed = what;
+					return true;
+				});
+				CHECK(said && !f.record_voice() && f.offered() == "Allow it" && f.take_offer()
+				              && allowed == FZN_ALLOW_MICROPHONE,
+				      "a refused microphone was not said, or the host's way to allow it not offered");
+				fzn_on_allow(nullptr);
+				voice->set_test_refused(false);
 			}
 
 			/* ONE THAT CAME IN, fetched as it is looked at, and played. */

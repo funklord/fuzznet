@@ -52,6 +52,13 @@ public:
 	void stop();
 	bool running() const;
 	QString why() const;
+	/* WHETHER `why` IS A REFUSAL: the platform does not let this program
+	 * use the camera, which the person can change where the host offers a
+	 * way (allow_way.h). As of the last start. */
+	bool refused() const;
+	/* A REFUSAL AS THE PLATFORM GIVES ONE, at every start until lifted:
+	 * for a test, as no platform there asks. */
+	static void set_test_refused(bool refused);
 	/* WHETHER IT FACES THE PERSON, as of the last start: a front camera's
 	 * picture is shown to its own person mirrored, as a mirror is (sec
 	 * 1491). False where none opened or the platform does not say. */

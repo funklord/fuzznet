@@ -151,8 +151,14 @@ bool fzn_voice_message::record()
 		return true;
 	stop();
 	m_trouble.clear();
+	m_refused = false;
 	if (!can_record()) {
 		m_trouble = QObject::tr("There is no microphone here to record with.");
+		return false;
+	}
+	if (m_test_refused) {
+		m_refused = true;
+		m_trouble = QObject::tr("This may not use the microphone: allow it in the system's settings.");
 		return false;
 	}
 #if defined(FZN_CAMERA_ON) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
@@ -162,16 +168,19 @@ bool fzn_voice_message::record()
 		if (may == Qt::PermissionStatus::Undetermined) {
 			/* ASKED, and begun when they allow it; `m_timer` goes with this. */
 			qApp->requestPermission(QMicrophonePermission{}, m_timer, [this](const QPermission &said) {
-				if (said.status() == Qt::PermissionStatus::Granted)
+				if (said.status() == Qt::PermissionStatus::Granted) {
 					(void)record();
-				else
+				} else {
+					m_refused = true;
 					m_trouble = QObject::tr("This may not use the microphone.");
+				}
 				if (m_told)
 					m_told();
 			});
 			return false;
 		}
 		if (may == Qt::PermissionStatus::Denied) {
+			m_refused = true;
 			m_trouble = QObject::tr("This may not use the microphone: allow it in the system's settings.");
 			return false;
 		}

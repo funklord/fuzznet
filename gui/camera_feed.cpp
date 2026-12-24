@@ -45,6 +45,7 @@ struct fzn_camera_feed::impl {
 	QElapsedTimer since;
 	QString why;
 	bool asking; /* the person is being asked for the camera */
+	bool refused; /* the platform does not let this program use it */
 	bool gray;   /* the luma plane is enough */
 	bool front;  /* the camera opened faces the person */
 #ifdef FZN_CAMERA_ON
@@ -62,6 +63,7 @@ fzn_camera_feed::fzn_camera_feed(QObject *owner, each_t each, stopped_t stopped)
 	m->each = std::move(each);
 	m->stopped = std::move(stopped);
 	m->asking = false;
+	m->refused = false;
 	m->gray = false;
 	m->front = false;
 #ifdef FZN_CAMERA_ON
@@ -183,11 +185,24 @@ bool fzn_camera_feed::open()
 }
 #endif
 
+/* A REFUSAL AS THE PLATFORM GIVES ONE, for a test: no platform here asks. */
+static bool test_refused;
+
+void fzn_camera_feed::set_test_refused(bool refused) { test_refused = refused; }
+
+bool fzn_camera_feed::refused() const { return m->refused; }
+
 bool fzn_camera_feed::start()
 {
 	m->why.clear();
 	if (running())
 		return true;
+	m->refused = false;
+	if (test_refused) {
+		m->refused = true;
+		m->why = QObject::tr("The camera is not allowed for this program. Allow it in the system's settings.");
+		return false;
+	}
 #ifndef FZN_CAMERA_ON
 	m->why = QObject::tr("This build has no camera. Choose a picture instead.");
 	return false;
@@ -201,13 +216,20 @@ bool fzn_camera_feed::start()
 		m->asking = true;
 		qApp->requestPermission(permission, m->owner, [this](const QPermission &p) {
 			m->asking = false;
-			if (p.status() == Qt::PermissionStatus::Granted)
+			if (p.status() == Qt::PermissionStatus::Granted) {
 				(void)open();
-			else
-				m->why = QObject::tr("The camera was not allowed.");
+				return;
+			}
+			/* TOLD, as a camera failing after it opened is: the widget
+			 * waiting on it said "point the camera" and went on waiting. */
+			m->refused = true;
+			m->why = QObject::tr("The camera was not allowed.");
+			if (m->stopped)
+				m->stopped();
 		});
 		return true;
 	case Qt::PermissionStatus::Denied:
+		m->refused = true;
 		m->why = QObject::tr("The camera is not allowed for this program. Allow it in the system's settings.");
 		return false;
 	case Qt::PermissionStatus::Granted:

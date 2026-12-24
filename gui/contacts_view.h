@@ -126,6 +126,9 @@ public:
 	 * and 2). Whether a picture is shown. */
 	void camera_frame(const QImage &frame);
 	bool viewfinder_shown() const;
+	/* WHETHER THE HOST'S WAY TO ALLOW THE CAMERA is offered, where the
+	 * platform refused it (allow_way.h). */
+	bool allow_camera_offered() const;
 	bool camera_running() const;
 
 	/* WHAT IS ON SCREEN: each contact as NAME KEY16, each request as
@@ -142,6 +145,8 @@ private:
 	void resizeEvent(class QResizeEvent *event) override;
 	void hideEvent(class QHideEvent *event) override;
 	class QLabel *m_viewfinder = nullptr;
+	QPushButton *m_allow_camera = nullptr;
+	void camera_trouble();
 	QWidget *m_answer_row = nullptr;
 	struct fzn_gui_rpc *m_rpc;
 	struct keys;

@@ -60,6 +60,10 @@ public:
 	void stop();
 
 	QString trouble() const { return m_trouble; }
+	/* WHETHER THE TROUBLE IS A REFUSAL: the platform does not let this
+	 * program use the microphone, which the person can change where the
+	 * host offers a way (allow_way.h). */
+	bool refused() const { return m_refused; }
 	/* TOLD when the second shown changes, when a recording is as long as it may
 	 * be, and when what was played ends. */
 	void on_change(std::function<void()> told) { m_told = std::move(told); }
@@ -67,6 +71,8 @@ public:
 	typedef std::function<size_t(int16_t *pcm, size_t cap)> source_fn;
 	typedef std::function<void(const int16_t *pcm, size_t n)> sink_fn;
 	void set_test_io(source_fn source, sink_fn sink);
+	/* A REFUSAL AS THE PLATFORM GIVES ONE, for a test: no platform here asks. */
+	void set_test_refused(bool refused) { m_test_refused = refused; }
 	void tick();
 
 private:
@@ -80,6 +86,7 @@ private:
 	sink_fn m_test_sink;
 	std::function<void()> m_told;
 	QString m_trouble;
+	bool m_refused = false, m_test_refused = false;
 	QTimer *m_timer;
 	fzn_call_opus *m_opus = nullptr;
 	fzn_voice_writer_t *m_writer;
