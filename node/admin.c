@@ -2720,12 +2720,18 @@ static int self_root(const fzn_node_admin_t *admin, uint8_t root[FZN_PUBKEY_LEN]
 	return 1;
 }
 
-/* WHOSE `host` IS as one of this user's groups lists it, sec 630. */
+/* WHOSE `host` IS as one of this user's groups lists it, sec 630. NOBODY'S, as a contact
+ * is, where it is marked lost here or is a contact's own first host their others took back
+ * (sec 1977): refused as the contact, it was served here as the member what was shared with
+ * the group. */
 static int group_host_owner(const fzn_node_admin_t *admin, const uint8_t *host,
                             uint8_t owner[FZN_PUBKEY_LEN])
 {
 	uint8_t self[FZN_PUBKEY_LEN];
 
+	if ((admin->roots && fzn_root_view_hand_cut(&admin->roots->view, host))
+	    || (admin->contact_first_gone && admin->contact_first_gone(admin->contact_first_gone_ctx, host)))
+		return 0;
 	return admin->store && self_root(admin, self)
 	       && memcmp(self, host, FZN_PUBKEY_LEN) != 0
 	       && fzn_node_group_host_owner(admin->store, self, host, owner);

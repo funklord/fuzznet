@@ -96399,3 +96399,49 @@ offer's life is counted on the monotonic clock now; the invite inside it keeps i
 expiry, which other hosts read.
 
 **Tests:** `tool/live_alarm_clock.py` d. Sabotage: one entry.
+
+## 1977. A first host taken back is refused by its person's groups, 2026-12-24 {#first-host-gone-groups}
+
+Status:  settled 2026-12-24
+Decides: first-host-gone-groups
+
+fuzzypickles' FOUND (stolen phone, the user's first host): after `host-lost` and `host-gone`
+from the user's other device, every contact refused it (sec 1864), and every group the user
+was in went on taking its lines, said as the user, and sending it everybody else's. A second
+device taken out was cut off. Sec 1864 judged the first host where a contact is known, and a
+group knows a host by its HOST act: its owner's estate judged every device of the member's but
+the one whose key is the member's own (`contact_device_revoked`, sec 784), and a host refused
+as a contact was answered as a member's host instead (`member_host_owner`).
+
+**What is refused now**, wherever a group's content passes, by `host_gone` -- marked lost
+here, or a contact's own first host their others took back:
+
+- **Its asking.** It is no member's host to the lines, acts, typing and shares it asks for, nor
+  to a file granted to a group.
+- **Being asked.** The groups round neither pairs nor asks it, and un-pairs it (sec 784's
+  judgement now includes it); the contact pass forgets it as a contact's device, so no line,
+  1:1 or a group's, is asked of or sent to it; the lines round passes it over among a
+  contact's hosts.
+- **Its lines**, at three places: not taken from whoever answers with them, not handed on
+  by a host that took them before it knew, and passed over, said, where one waits to be
+  filed. So a member who has not heard yet cannot carry them to one who has. The last also
+  judges another member's host its estate revoked, as the groups round does.
+- **Its typing**, let go and said.
+
+**Left:** a group's log still lists the host, and a new epoch's secret is sealed to it; that
+is the log's to say, by its admins' acts (sec 784). An act it signs as the member -- the
+first host is often the group's admin -- is not refused where it arrives, as a log a member
+joins later needs that key's earlier acts; nobody asks it or answers it, so its acts reach
+nobody this way. Lines it wrote before the theft and nobody had yet filed are passed over
+with the rest. A member who is no contact is judged only by what this host keeps of their
+estate.
+
+**Tests:** `tool/live_first_host_group.py` (F1 funk's first host, F2 his next, contacts B and
+C, a group of the three): a, the group carries lines; b, F1 taken out and refused as a contact;
+c, the thief's line reaches neither B nor C over 130 s while F2's reaches both; d, B's and C's
+lines reach F2 and not F1, and b asks that B and C forget F1 as funk's device, which a, as
+the control, has them hold first. At ac311891 it fails at c: B files the thief's line as funk's.
+Sabotage: one entry, the device judgement. **The rest are layers behind it, not held one by one:**
+with `member_host_owner`'s refusal removed the test passes, F1 being un-paired at B and C
+already; with the device judgement removed and b's check skipped, c and d still pass, by the
+refusals of its asking and its lines.

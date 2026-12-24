@@ -9495,6 +9495,13 @@ SABOTAGES = [
 		"a device let in from the second computer is nobody's to any contact; live_first_host only -- sec 1864",
 	),
 	(
+		"first-gone-group-host-kept",
+		"node/daemon.c",
+		"\tif (memcmp(fzn_contact_device_key(d), d->owner, FZN_PUBKEY_LEN) == 0 && contact_first_gone(NULL, d->owner))\n\t\treturn 1;\n",
+		"",
+		"a contact's first host their others took back stays their device, paired and asked by every group's round; live_first_host_group only -- sec 1977",
+	),
+	(
 		"login-leaves-its-rights",
 		"node/auth.c",
 		"\t\tconst char *why = auth->leaving ? auth->leaving(auth->ctx, audience, principal) : NULL;\n",

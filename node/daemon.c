@@ -11801,6 +11801,11 @@ static int contact_device_revoked(const fzn_contact_device_t *d)
 	/* MARKED LOST HERE, by whoever is at this host, whatever its owner says yet. */
 	if (lost_here(fzn_contact_device_key(d)))
 		return 1;
+	/* THE CONTACT'S OWN FIRST HOST THEIR OTHERS TOOK BACK, sec 1977: their estate's
+	 * revocations judge every device but that one, whose key is the contact's own, and a
+	 * group's round paired and asked it as the member. */
+	if (memcmp(fzn_contact_device_key(d), d->owner, FZN_PUBKEY_LEN) == 0 && contact_first_gone(NULL, d->owner))
+		return 1;
 	if (!node_apply.capability)
 		return 0;
 	estate_judged++;
@@ -11867,6 +11872,15 @@ static int contact_first_gone(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 	return 0;
 }
 
+/* A HOST THAT IS NOBODY'S NOW, by its key alone, sec 1977: marked lost here, or a
+ * contact's own first host their others took back. Asked wherever a group's content
+ * passes -- a line taken, filed or handed on, a word typed, a host answered as a
+ * member's -- since a group knows that host by the member's own key, and a contact
+ * refused it (sec 1864) while every group went on taking it for the member. */
+static int host_gone(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return lost_here(key) || contact_first_gone(NULL, key);
+}
 
 /* A HOST OF A CONTACT this node delivers to: the pairing derived from its
  * prekey, the contact it is a host of, and its metric in that contact's
@@ -21359,6 +21373,8 @@ static int group_typing_hear(const fzn_group_t *g, const uint8_t *word)
 		why = "it does not open under the epoch's secret";
 	else if (fzn_group_line_admit(g, &line) != FZN_GROUP_LINE_OK)
 		why = "its host is not listed for its sender";
+	else if (host_gone(line.host))
+		why = "its host was taken back by its owner's others";
 	memset(secret, 0, sizeof(secret));
 	if (why) {
 		say(FZN_ENTRY_DEBUG, "node/groups",
@@ -21498,8 +21514,9 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	for (i = 0; i < n; i++) {
 		uint32_t from = 0, s;
 
-		/* ANOTHER PAGE'S HOST, sec 1604: answered when that page asks. */
-		if (!fzn_group_lines_in_range(&range, heads[i].host))
+		/* ANOTHER PAGE'S HOST, sec 1604: answered when that page asks. NOR ONE NOBODY'S
+		 * NOW, sec 1977: what it said before this host knew is not handed on. */
+		if (!fzn_group_lines_in_range(&range, heads[i].host) || host_gone(heads[i].host))
 			continue;
 		(void)fzn_group_lines_named(named, entries, heads[i].host, &from);
 		/* FROM THE BASE, sec 664: the lines a rule trimmed here are gone,
@@ -21577,9 +21594,9 @@ static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t pag
 static size_t group_lines_take(const uint8_t *reply, size_t len, int *typing)
 {
 	static fzn_group_line_t peeked;
-	uint8_t last_host[FZN_PUBKEY_LEN];
-	size_t count, k, at, taken = 0;
-	int any = 0;
+	uint8_t last_host[FZN_PUBKEY_LEN], gone_host[FZN_PUBKEY_LEN];
+	size_t count, k, at, taken = 0, refused = 0;
+	int any = 0, peeked_ok;
 
 	if (!reply || len < 4u || reply[0] != FZN_CMD_GROUPS || reply[1] != FZN_SUBCMD_GROUPS_LINES)
 		return 0;
@@ -21593,8 +21610,15 @@ static size_t group_lines_take(const uint8_t *reply, size_t len, int *typing)
 		/* A HOST'S FIRST LINE HERE may start past this head -- its sender
 		 * trimmed the lines before (sec 664) -- and is taken from there;
 		 * every later one in order, as ever. */
-		first = fzn_group_line_peek(reply + at + 6u, line_len, &peeked) == FZN_GROUP_LINE_OK
-		        && (!any || memcmp(last_host, peeked.host, FZN_PUBKEY_LEN) != 0);
+		peeked_ok = fzn_group_line_peek(reply + at + 6u, line_len, &peeked) == FZN_GROUP_LINE_OK;
+		/* A HOST NOBODY'S NOW, sec 1977: its lines are not kept, so not handed on. */
+		if (peeked_ok && host_gone(peeked.host)) {
+			memcpy(gone_host, peeked.host, FZN_PUBKEY_LEN);
+			refused++;
+			at += 6u + line_len;
+			continue;
+		}
+		first = peeked_ok && (!any || memcmp(last_host, peeked.host, FZN_PUBKEY_LEN) != 0);
 		if (first) {
 			memcpy(last_host, peeked.host, FZN_PUBKEY_LEN);
 			any = 1;
@@ -21606,6 +21630,10 @@ static size_t group_lines_take(const uint8_t *reply, size_t len, int *typing)
 	}
 	/* THE ANSWERER HOLDING TYPING for the group, sec 1796. */
 	*typing = k == count && at + 1u == len && reply[at] == 1u;
+	if (refused)
+		say(FZN_ENTRY_INFO, "node/groups",
+		    "%zu group line(s) of a host its owner's others took back refused: %02x%02x%02x%02x", refused,
+		    gone_host[0], gone_host[1], gone_host[2], gone_host[3]);
 	return taken;
 }
 
@@ -21845,6 +21873,23 @@ static void line_wait_said(const fzn_group_t *g, const fzn_group_host_t *me, con
 	    me ? (unsigned)me->keyed_epoch : 0u, me ? (unsigned)me->backfilled_to : 0u);
 }
 
+static int group_host_device(const fzn_group_t *g, const fzn_group_host_t *h, fzn_contact_device_t *out);
+
+/* WHETHER `host`'S LINES IN `g` ARE REFUSED, sec 1977: a host nobody's now, or another
+ * member's host its owner's estate revoked, judged as the groups round judges it (sec
+ * 784). This user's own hosts are judged by this estate's word, which keeps a revoked one
+ * out of its rounds. */
+static int group_host_refused(const fzn_group_t *g, const uint8_t host[FZN_PUBKEY_LEN], const uint8_t own[FZN_PUBKEY_LEN])
+{
+	static fzn_contact_device_t d;
+	const fzn_group_host_t *h;
+
+	if (host_gone(host))
+		return 1;
+	h = fzn_group_host(g, host);
+	return h && memcmp(h->owner, own, FZN_PUBKEY_LEN) != 0 && group_host_device(g, h, &d) && contact_device_revoked(&d);
+}
+
 static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 {
 	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, scratch: given back idle (sec 1828) */
@@ -21867,9 +21912,13 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 	    != FZN_GROUP_LINES_OK)
 		return 0;
 	for (i = 0; i < n; i++) {
+		const uint32_t from = heads[i].filed > heads[i].base ? heads[i].filed : heads[i].base;
+		/* A HOST ITS OWNER'S OTHERS TOOK BACK, sec 1977, asked once a head and only
+		 * where a line waits: one taken before this host knew is passed over. */
+		const int refused = from < heads[i].have && group_host_refused(g, heads[i].host, own->owner);
+
 		/* FROM THE BASE, sec 664: none below it is held. */
-		for (s = (heads[i].filed > heads[i].base ? heads[i].filed : heads[i].base) + 1u;
-		     s <= heads[i].have; s++) {
+		for (s = from + 1u; s <= heads[i].have; s++) {
 			int written = 0;
 
 			if (fzn_group_lines_get(&group_lines, g->id, heads[i].host, s, bytes, sizeof(bytes),
@@ -21877,6 +21926,16 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 			            != FZN_GROUP_LINES_OK
 			    || fzn_group_line_peek(bytes, len, &line) != FZN_GROUP_LINE_OK)
 				break;
+			if (refused) {
+				say(FZN_ENTRY_INFO, "node/groups",
+				    "a line of group %02x%02x%02x%02x from host %02x%02x%02x%02x, its %lu, passed over: "
+				    "the host was taken back by its owner's others",
+				    g->id[0], g->id[1], g->id[2], g->id[3], heads[i].host[0], heads[i].host[1],
+				    heads[i].host[2], heads[i].host[3], (unsigned long)s);
+				if (fzn_group_lines_filed(&group_lines, g->id, heads[i].host, s) != FZN_GROUP_LINES_OK)
+					break;
+				continue;
+			}
 			/* FROM BEFORE THIS HOST JOINED A GROUP THAT DOES NOT BACKFILL, sec
 			 * 905: its secret is not coming, and what follows must not wait. */
 			if (!g->backfill && me && line.epoch < me->joined_epoch) {
@@ -22497,7 +22556,8 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 
 			for (k = 0; k < ndone && memcmp(done[k], ct->contact, FZN_PUBKEY_LEN) != 0; k++)
 				;
-			if (k < ndone || ct->down || ct->pt.fd < 0 || !fzn_group_is_member(g, ct->contact))
+			if (k < ndone || ct->down || ct->pt.fd < 0 || !fzn_group_is_member(g, ct->contact)
+			    || host_gone(ct->pt.pairing.node))
 				continue;
 			if ((lt = lines_talk_for(&ct->pt, 0)) != NULL)
 				(void)lines_add(lt, gi);
@@ -22849,7 +22909,9 @@ static int member_host_owner(const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN])
 {
 	static fzn_contact_device_t own;
 
-	return node_apply.store && groups_signer(NULL, &own)
+	/* NONE FOR A HOST NOBODY'S NOW, sec 1977: a contact's first host their others took
+	 * back was refused as the contact and answered here as the member. */
+	return node_apply.store && !host_gone(host) && groups_signer(NULL, &own)
 	       && fzn_node_group_host_owner(node_apply.store, own.owner, host, owner);
 }
 
