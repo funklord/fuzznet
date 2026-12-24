@@ -98067,13 +98067,13 @@ command's file, a file there kept, a relative path, the verb's same bytes); `con
 when it lands, a host that took nothing said; the conversation written out, over a file through a
 staged one). Sabotage: eleven entries, `export-*` and `open-*`.
 
-## 2001. The local leg in binary: the door and the visits, 2026-12-23 {#local-binary-door}
+## 2001. The local leg in binary: the door, the visits and the machines, 2026-12-23 {#local-binary-door}
 
 Status:  settled 2026-12-23
 Decides: local-binary-door
 
-Sec 1101's step 2 for the typed calls of the visitors' door and the visits that still spoke
-text alone. Each asks in binary first and falls back to its verb where
+Sec 1101's step 2 for the typed calls of the visitors' door, the visits and this user's
+machines that still spoke text alone. Each asks in binary first and falls back to its verb where
 the node answers malformed -- a node of before -- and every op runs its verb's own line through
 `local_handle` in the node, so whose the request is, what it may change and what is told the
 subscribers stay the verb's (sec 1959's way); none is added to `binary_write_subject`, which would
@@ -98103,6 +98103,25 @@ their verbs on a node of before; `tool/rpc_probe.c` (live_rpc) reads each on a f
 binary, opens the door, reads it back, asks the code and shuts it; `live_visit`, `live_rules`,
 `live_apart` and `live_auth` pass through the CLI. Sabotage: `door-binary-*`,
 `visitors-binary-quiet-lost`, `visited-binary-name-lost`, `visit-code-binary-fresh-lost`.
+
+- **MACHINES (31), a category of its own** (`node/machines_local.situ`, ops 128-148, the local
+  leg's alone as LOGINS 30 is: the members category is full to 239): `identity` answered by an
+  `identity_row` (`fzn_rpc_device_joined`, and the identity step of `fzn_rpc_group_members`
+  and `fzn_rpc_visit_rule_start`); `hostups`, `losts` and `alarms` a row each
+  (`fzn_rpc_hostup_list`, `lost_list`, `alarm_list`); `lost_mark` and `lost_found` answered by
+  a `lost_told_row`; `relay` by a `relay_row` and a `relay_peer_row` each (`relay_status`);
+  `addresses` and `lan`, PROBE 1 asking `fetch address|lan` first, by a head row and a row each
+  (`addr_observe`, `lan_discover`); `sibling_address` (`sibling_set_address`). Each op runs its
+  verb through `moved_ask`, so the verb's checks and published change apply here too.
+  `fzn_rpc_group_members` then finds the group's id by name in the binary group list and asks
+  the binary roster, as `fzn_rpc_group_show` does.
+
+**Tested (machines):** `rpc_test`'s `test_machines_in_binary` (request bytes, rows, a refusal in
+the node's words, a node of before asked `list alarm 0`, a sibling's address by its key, a
+group's members by name); `rpc_probe` holds the alarm, lost, hold, relay, address, lan and
+identity readings to the binary leg; `live_rpc`, `live_node_cli`, `live_lost` and `live_at`
+pass. Sabotage: seven `machines-binary-*` entries. Not run: `live_device`, which needs the
+bridge and the device simulator.
 
 **Left in text here:** `fzn_rpc_visits` (the visits this user makes, not in this group) and
 `get visit-subjects PRINCIPAL` under `fzn_rpc_visitor_narrow`. `situc wire --check` against the

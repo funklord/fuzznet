@@ -1,0 +1,187 @@
+// This user's machines as the local leg asks of them in binary: who this host
+// and its user are, the holds keeping a machine up (sec 1815), the devices
+// marked lost (sec 1831), the alarms raised (sec 1817), what this host relays
+// for others (sec 596), the addresses others see it at (sec 653), the hosts
+// heard on its own network (sec 624), and a sibling's address (sec 638):
+// project.md sec 2001.
+//
+// FZN_CMD_MACHINES (31, wire/cmd.h), the local leg's alone as the logins'
+// 30 is: none of these is asked between hosts. Every op runs its text verb's
+// own handler, so a check made there -- whose the request is, what it may
+// change, what the subscribers are told -- is made for the binary request
+// too; a change is answered by a STATUS, a reading by its rows and then a
+// STATUS ok, and a refusal by a STATUS in the verb's words.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	identity         = 128, // who this host and its user are, as `get identity`
+	identity_row     = 129, // an answer: the two keys
+	hostups          = 130, // every hold, as `list hostup`, every page
+	hostup_row       = 131, // an answer: one hold
+	losts            = 132, // every key marked lost here, as `list lost`, every page
+	lost_row         = 133, // an answer: one key marked
+	lost_mark        = 134, // a machine marked lost, as `add lost machine KEY [none|since=S]`
+	lost_found       = 135, // and found again, as `remove lost machine KEY`
+	lost_told_row    = 136, // an answer: what marking or finding did
+	alarms           = 137, // every alarm, as `list alarm`, every page
+	alarm_row        = 138, // an answer: one alarm
+	relay            = 139, // what this host relays, as `get relay`
+	relay_row        = 140, // an answer, first: whether, and how much
+	relay_peer_row   = 141, // an answer: one peer whose window runs
+	addresses        = 142, // the addresses others see, as `get address`, `fetch address` first to ask anew
+	address_head_row = 143, // an answer, first: how many were asked and how many agree
+	address_row      = 144, // an answer: one host's report
+	lan              = 145, // the hosts heard on this network, as `get lan`, `fetch lan` first to probe
+	lan_head_row     = 146, // an answer, first: whether a probe went
+	lan_row          = 147, // an answer: one host heard
+	sibling_address  = 148, // a sibling's address set, as `set setting host=KEY net/address HOST PORT`
+	default  = error,
+}
+
+struct nothing {
+}
+
+struct identity_row {
+	u8   host[32];
+	u8   user[32];
+}
+
+// TARGET and HOLDER the first sixteen hex digits of each key; TAG as the
+// verb's row writes it; times in seconds since 1970, 0 for none.
+struct hostup_row {
+	u8   target[16];
+	u8   holder[16];
+	u8   tag_len [max = 255];
+	u8   tag[tag_len];
+	u64  start;
+	u64  lasts;
+	u64  every;
+	u64  until;
+}
+
+// NOTHING 1 where none of what it did counts here.
+struct lost_row {
+	u8   key[32];
+	u64  at;
+	u8   nothing [max = 1];
+}
+
+// SINCE 0 for no time; NOTHING 1 to keep none of what it did.
+struct lost_mark {
+	u8   key[32];
+	u64  since;
+	u8   nothing [max = 1];
+}
+
+struct lost_found {
+	u8   key[32];
+}
+
+// ACTING 1 where this device is one of the roots that stand on it now.
+struct lost_told_row {
+	u32  marked;
+	u32  left;
+	u32  removals;
+	u32  roots;
+	u8   acting [max = 1];
+}
+
+// HOST the raising host's first sixteen hex digits; SUBJECT and LEVEL as the
+// verb's row writes them; SEEN when it was seen, 0 for not; TEXT raw.
+struct alarm_row {
+	u8   host[16];
+	u8   subject_len [min = 1, max = 255];
+	u8   subject[subject_len];
+	u8   level_len [max = 8];
+	u8   level[level_len];
+	u64  since;
+	u64  seen;
+	u8   text_len [max = 255];
+	u8   text[text_len];
+}
+
+struct relay_row {
+	u8   enabled [max = 1];
+	u64  quota;
+	u64  window;
+}
+
+// PEER the peer's key in hex, as the verb names it.
+struct relay_peer_row {
+	u8   peer_len [min = 1, max = 64];
+	u8   peer[peer_len];
+	u64  used;
+	u64  refused;
+}
+
+// PROBE 1 to ask anew first.
+struct probe_ask {
+	u8   probe [max = 1];
+}
+
+// ASKED the hosts a probe asks, 0 where none was asked or none could be.
+struct address_head_row {
+	u16  asked;
+	u32  agree;
+}
+
+// REPORTER the first sixteen hex digits of its key; AT seconds since 1970.
+struct address_row {
+	u8   reporter_len [min = 1, max = 64];
+	u8   reporter[reporter_len];
+	u8   host_len [min = 1, max = 253];
+	u8   host[host_len];
+	u16  port;
+	u64  at;
+}
+
+struct lan_head_row {
+	u8   probed [max = 1];
+}
+
+struct lan_row {
+	u8   key[32];
+	u8   host_len [min = 1, max = 253];
+	u8   host[host_len];
+	u16  port;
+	u64  at;
+}
+
+struct sibling_address {
+	u8   key[32];
+	u8   host_len [min = 1, max = 253];
+	u8   host[host_len];
+	u16  port;
+}
+
+struct message {
+	u8   cmd [must_eq = 31];
+	op   op;
+
+	variant body switch (op) {
+		case op.identity:         nothing          identity;
+		case op.identity_row:     identity_row     identity_row;
+		case op.hostups:          nothing          hostups;
+		case op.hostup_row:       hostup_row       hostup_row;
+		case op.losts:            nothing          losts;
+		case op.lost_row:         lost_row         lost_row;
+		case op.lost_mark:        lost_mark        lost_mark;
+		case op.lost_found:       lost_found       lost_found;
+		case op.lost_told_row:    lost_told_row    lost_told_row;
+		case op.alarms:           nothing          alarms;
+		case op.alarm_row:        alarm_row        alarm_row;
+		case op.relay:            nothing          relay;
+		case op.relay_row:        relay_row        relay_row;
+		case op.relay_peer_row:   relay_peer_row   relay_peer_row;
+		case op.addresses:        probe_ask        addresses;
+		case op.address_head_row: address_head_row address_head_row;
+		case op.address_row:      address_row      address_row;
+		case op.lan:              probe_ask        lan;
+		case op.lan_head_row:     lan_head_row     lan_head_row;
+		case op.lan_row:          lan_row          lan_row;
+		case op.sibling_address:  sibling_address  sibling_address;
+		default: error;
+	}
+}

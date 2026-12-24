@@ -255,6 +255,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/groups_local.c wire/generated/streams_local.c \
              wire/generated/stickers_local.c wire/generated/files_local.c \
              wire/generated/members_local.c wire/generated/meter_local.c wire/generated/reach_local.c \
+             wire/generated/machines_local.c \
              wire/generated/logins_local.c \
              wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/backup_file.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
@@ -291,6 +292,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/groups_local_vectors.c wire/generated/streams_local_vectors.c \
                  wire/generated/stickers_local_vectors.c wire/generated/files_local_vectors.c \
                  wire/generated/members_local_vectors.c wire/generated/meter_local_vectors.c \
+                 wire/generated/machines_local_vectors.c \
                  wire/generated/logins_local_vectors.c \
                  wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/backup_file_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
@@ -807,6 +809,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/stickers_local_vectors \
              $(BUILD_DIR)/wire/test/files_local_vectors \
              $(BUILD_DIR)/wire/test/members_local_vectors \
+             $(BUILD_DIR)/wire/test/machines_local_vectors \
              $(BUILD_DIR)/wire/test/logins_local_vectors \
              $(BUILD_DIR)/wire/test/meter_local_vectors \
              $(BUILD_DIR)/wire/test/reach_local_vectors \
@@ -4053,6 +4056,7 @@ RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/l
             $(BUILD_DIR)/wire/generated/groups_local.o $(BUILD_DIR)/wire/generated/streams_local.o \
             $(BUILD_DIR)/wire/generated/stickers_local.o $(BUILD_DIR)/wire/generated/files_local.o \
             $(BUILD_DIR)/wire/generated/members_local.o $(BUILD_DIR)/wire/generated/meter_local.o \
+            $(BUILD_DIR)/wire/generated/machines_local.o \
             $(BUILD_DIR)/wire/generated/logins_local.o \
             $(BUILD_DIR)/wire/generated/reach_local.o $(BUILD_DIR)/wire/generated/time_local.o \
             $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/settings_local.o $(BUILD_DIR)/wire/generated/notes_local.o \
@@ -5798,6 +5802,13 @@ $(BUILD_DIR)/wire/test/reach_local_vectors: wire/generated/reach_local_vectors.c
 $(BUILD_DIR)/wire/test/meter_local_vectors: wire/generated/meter_local_vectors.c \
                                            wire/generated/meter_local.c wire/generated/situ.c \
                                            $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
+# THIS USER'S MACHINES ON THE LOCAL LEG, sec 2001.
+$(BUILD_DIR)/wire/test/machines_local_vectors: wire/generated/machines_local_vectors.c \
+                                             wire/generated/machines_local.c wire/generated/situ.c \
+                                             $(wildcard wire/generated/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
@@ -9178,6 +9189,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/messages_local.situ node/contacts_local.situ node/groups_local.situ \
               node/streams_local.situ node/stickers_local.situ node/files_local.situ \
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
+              node/machines_local.situ \
               node/logins_local.situ \
               node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/login1_reply.situ node/lost_row.situ node/backup_file.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
@@ -10373,6 +10385,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/meter_local.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_meter_local \
 	         --out $(BUILD_DIR)/.gen.new node/meter_local.situ node/meter_local.vectors >/dev/null 2>&1
+	@# AND THIS USER'S MACHINES, ON THE LOCAL LEG, sec 2001.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_machines_local --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/machines_local.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_machines_local \
+	         --out $(BUILD_DIR)/.gen.new node/machines_local.situ node/machines_local.vectors >/dev/null 2>&1
 	@# AND WHO MAY LOG IN, AND THE VISITS MADE, ON THE LOCAL LEG, sec 1737 and 1835.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_logins_local --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/logins_local.situ >/dev/null 2>&1
@@ -10419,6 +10436,7 @@ schema:
 	          stickers_local.c stickers_local.h stickers_local_edit.h stickers_local_build.h \
 	          stickers_local_vectors.c files_local.c files_local.h files_local_edit.h \
 	          files_local_build.h files_local_vectors.c members_local.c members_local.h \
+	          machines_local.c machines_local.h machines_local_edit.h machines_local_build.h machines_local_vectors.c \
 	          logins_local.c logins_local.h logins_local_edit.h logins_local_build.h logins_local_vectors.c \
 	          members_local_edit.h members_local_build.h members_local_vectors.c meter_local.c \
 	          meter_local.h meter_local_edit.h meter_local_build.h meter_local_vectors.c reach_local.c \

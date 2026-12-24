@@ -1,0 +1,25 @@
+# Golden vectors for node/machines_local.situ, written by hand from the layout
+# in its header comment, so the description is held to a writer other than its
+# compiler. 0x1F is FZN_CMD_MACHINES (31); the op is the SUBCMD, 128 (0x80) on.
+
+message identity         1F 80
+message identity_row     1F 81 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message hostups          1F 82
+message hostup_row       1F 83 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 03 6E 61 73 00 00 00 00 00 00 00 64 00 00 00 00 00 00 00 3C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 A0
+message losts            1F 84
+message lost_row         1F 85 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 00 00 03 E8 01
+message lost_mark        1F 86 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 00 00 00 00 00
+message lost_found       1F 87 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message lost_told_row    1F 88 00 00 00 02 00 00 00 00 00 00 00 01 00 00 00 03 01
+message alarms           1F 89
+message alarm_row        1F 8A 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 04 64 69 73 6B 05 65 72 72 6F 72 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 00 08 73 64 61 20 66 75 6C 6C
+message relay            1F 8B
+message relay_row        1F 8C 01 00 00 00 00 00 00 10 00 00 00 00 00 00 00 0E 10
+message relay_peer_row   1F 8D 04 61 62 31 32 00 00 00 00 00 00 00 0A 00 00 00 00 00 00 00 02
+message addresses        1F 8E 01
+message address_head_row 1F 8F 00 03 00 00 00 02
+message address_row      1F 90 10 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 08 31 30 2E 30 2E 30 2E 32 1F 90 00 00 00 00 00 00 00 07
+message lan              1F 91 00
+message lan_head_row     1F 92 01
+message lan_row          1F 93 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 08 31 30 2E 30 2E 30 2E 33 1F 90 00 00 00 00 00 00 00 09
+message sibling_address  1F 94 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 08 31 30 2E 30 2E 30 2E 34 0F A0

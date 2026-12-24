@@ -36714,6 +36714,404 @@ static int local_moved_more(int fd, fzn_origin_t origin, const uint8_t *msg, siz
 	}
 }
 
+/* THIS USER'S MACHINES IN BINARY, sec 2001: who this host and its user are,
+ * the holds keeping a machine up, the devices marked lost, the alarms, what
+ * this host relays, the addresses others see, the hosts heard on its own
+ * network, and a sibling's address. Each op is its text verb's line, run as
+ * the socket runs one (moved_ask), so every check that verb makes -- whose
+ * the request is, what may change, what the subscribers are told -- is made
+ * for the binary request too; a reading is answered by its rows, typed, and
+ * a STATUS ok, a change and a refusal by a STATUS in the verb's words. */
+#include "../wire/generated/machines_local.h"
+#include "../wire/generated/machines_local_build.h"
+
+/* A ROW, framed and sent: 0 where it would not write or the asker went. */
+static int machines_put(int fd, const uint8_t *row, uint32_t row_len,
+                        situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t out[FZN_LOCAL_BINARY_MAX];
+	uint32_t n = 0;
+
+	return build(out, sizeof(out), (uint8_t)FZN_CMD_MACHINES, row, row_len, &n) == SITU_OK && local_put(&fd, out, n);
+}
+
+/* THE NEXT COMMA FIELD of a row, to its comma or its end. */
+static const char *machines_field(const char **at, const char *end, size_t *len)
+{
+	const char *f = *at, *comma = f < end ? memchr(f, ',', (size_t)(end - f)) : NULL;
+
+	*len = (size_t)((comma ? comma : end) - f);
+	*at = comma ? comma + 1 : end;
+	return f;
+}
+
+/* A DECIMAL FIELD, whole: 0 where it is not one. */
+static int machines_u64(const char *f, size_t n, uint64_t *out)
+{
+	uint64_t v = 0;
+	size_t i;
+
+	if (!n || n > 20u)
+		return 0;
+	for (i = 0; i < n; i++) {
+		if (f[i] < '0' || f[i] > '9')
+			return 0;
+		v = v * 10u + (uint64_t)(f[i] - '0');
+	}
+	*out = v;
+	return 1;
+}
+
+/* ONE ROW OF A PAGE, its words `row` to `end`: 1 where it was sent. */
+typedef int (*machines_row_fn)(int fd, const char *row, const char *end);
+
+static int hostup_row_put(int fd, const char *row, const char *end)
+{
+	const char *f[7];
+	size_t n[7], i;
+	uint64_t t[4];
+	uint8_t out[400];
+	uint32_t out_len = 0;
+
+	for (i = 0; i < 7u; i++)
+		f[i] = machines_field(&row, end, &n[i]);
+	if (n[0] != 16u || n[1] != 16u || n[2] > 255u)
+		return 0;
+	for (i = 0; i < 4u; i++)
+		if (!machines_u64(f[3u + i], n[3u + i], &t[i]))
+			return 0;
+	return fzn_machines_local_hostup_row_build(out, sizeof(out), (const uint8_t *)f[0], (const uint8_t *)f[1],
+	                                           (const uint8_t *)f[2], (uint32_t)n[2], t[0], t[1], t[2], t[3], &out_len)
+	               == SITU_OK
+	       && machines_put(fd, out, out_len, fzn_machines_local_message_build_hostup_row);
+}
+
+static int lost_row_put(int fd, const char *row, const char *end)
+{
+	uint8_t key[FZN_PUBKEY_LEN], out[64];
+	uint32_t out_len = 0;
+	uint64_t at = 0;
+	size_t n0, n1, n2;
+	const char *f0 = machines_field(&row, end, &n0), *f1 = machines_field(&row, end, &n1);
+
+	(void)machines_field(&row, end, &n2);
+	if (n0 != 2u * FZN_PUBKEY_LEN || !unhex32((const uint8_t *)f0, n0, key) || !machines_u64(f1, n1, &at)
+	    || (n2 != 4u && n2 != 2u * FZN_PUBKEY_LEN))
+		return 0;
+	return fzn_machines_local_lost_row_build(out, sizeof(out), key, at, (uint8_t)(n2 == 4u), &out_len) == SITU_OK
+	       && machines_put(fd, out, out_len, fzn_machines_local_message_build_lost_row);
+}
+
+static int alarm_row_put(int fd, const char *row, const char *end)
+{
+	const char *f[6];
+	size_t n[6], i, got = 0;
+	uint64_t since = 0, seen = 0;
+	uint8_t text[256], out[600];
+	uint32_t out_len = 0;
+
+	for (i = 0; i < 6u; i++)
+		f[i] = machines_field(&row, end, &n[i]);
+	if (n[0] != 16u || !n[1] || n[1] > 255u || n[2] > 8u || !machines_u64(f[3], n[3], &since)
+	    || !machines_u64(f[4], n[4], &seen) || !fzn_unescape((const uint8_t *)f[5], n[5], text, sizeof(text) - 1u, &got))
+		return 0;
+	return fzn_machines_local_alarm_row_build(out, sizeof(out), (const uint8_t *)f[0], (const uint8_t *)f[1],
+	                                          (uint32_t)n[1], (const uint8_t *)f[2], (uint32_t)n[2], since, seen, text,
+	                                          (uint32_t)got, &out_len)
+	               == SITU_OK
+	       && machines_put(fd, out, out_len, fzn_machines_local_message_build_alarm_row);
+}
+
+/* EVERY PAGE of `list SUBJECT FROM`, `ok AT SHOWN MORE ROW ...`, a row each
+ * to `put`, then a STATUS ok. */
+static int machines_pages(int fd, fzn_origin_t origin, const char *subject, machines_row_fn put)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	unsigned long long from = 0;
+	unsigned pages = 0;
+
+	for (;;) {
+		char arg[64];
+		const char *rest = NULL, *at, *end;
+		unsigned long long first = 0, shown = 0, more = 0, i;
+		int used = 0;
+		const int n = snprintf(arg, sizeof(arg), "%s %llu", subject, from);
+		const size_t r = moved_ask(origin, FZN_VERB_LIST, arg, (size_t)n, reply, sizeof(reply));
+
+		if (!moved_ok(fd, reply, r, &rest))
+			return 0;
+		if (sscanf(rest, "%llu %llu %llu%n", &first, &shown, &more, &used) != 3)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the list would not read"), 0;
+		at = rest + used;
+		end = rest + strlen(rest);
+		for (i = 0; i < shown; i++) {
+			const char *stop;
+
+			while (at < end && *at == ' ')
+				at++;
+			stop = memchr(at, ' ', (size_t)(end - at));
+			if (!stop)
+				stop = end;
+			if (at == stop || !put(fd, at, stop))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a row would not read"), 0;
+			at = stop;
+		}
+		if (!more || !shown)
+			break;
+		from = first + shown;
+		/* NEVER WITHOUT END, should a node page forever. */
+		if (++pages > 1000000u)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the list did not end"), 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `ok MARKED LEFT REMOVALS ROOTS acting|-`, as a row. */
+static int lost_told_put(int fd, const char *rest)
+{
+	unsigned long long m = 0, l = 0, rm = 0, ro = 0;
+	char acting[8] = "";
+	uint8_t out[32];
+	uint32_t out_len = 0;
+
+	if (sscanf(rest, "%llu %llu %llu %llu %7s", &m, &l, &rm, &ro, acting) < 4 || m > UINT32_MAX || l > UINT32_MAX
+	    || rm > UINT32_MAX || ro > UINT32_MAX)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "what was done would not read"), 0;
+	if (fzn_machines_local_lost_told_row_build(out, sizeof(out), (uint32_t)m, (uint32_t)l, (uint32_t)rm, (uint32_t)ro,
+	                                           (uint8_t)!strcmp(acting, "acting"), &out_len)
+	            != SITU_OK
+	    || !machines_put(fd, out, out_len, fzn_machines_local_message_build_lost_told_row))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* AN ADDRESS'S HOST AND PORT, from `HOST,PORT`. */
+static int machines_host_port(const char **row, const char *end, const char **host, size_t *host_len, uint16_t *port)
+{
+	size_t n;
+	uint64_t p = 0;
+	const char *f;
+
+	*host = machines_field(row, end, host_len);
+	f = machines_field(row, end, &n);
+	if (!*host_len || *host_len > 253u || !machines_u64(f, n, &p) || p > 65535u)
+		return 0;
+	*port = (uint16_t)p;
+	return 1;
+}
+
+/* `get relay`: `ENABLED QUOTA WINDOW N KEY,USED,REFUSED ...`. */
+static int machines_relay(int fd, fzn_origin_t origin)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	unsigned long long enabled = 0, quota = 0, window = 0, count = 0;
+	const char *rest = NULL, *at, *end;
+	uint8_t out[128];
+	uint32_t out_len = 0;
+	int used = 0;
+	const size_t r = moved_ask(origin, FZN_VERB_GET, "relay", 5u, reply, sizeof(reply));
+
+	if (!moved_ok(fd, reply, r, &rest))
+		return 0;
+	if (sscanf(rest, "%llu %llu %llu %llu%n", &enabled, &quota, &window, &count, &used) != 4)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the relay would not read"), 0;
+	if (fzn_machines_local_relay_row_build(out, sizeof(out), (uint8_t)(enabled != 0), quota, window, &out_len) != SITU_OK
+	    || !machines_put(fd, out, out_len, fzn_machines_local_message_build_relay_row))
+		return 0;
+	at = rest + used;
+	end = rest + strlen(rest);
+	while (at < end) {
+		const char *stop, *row, *key, *f;
+		size_t kn, n;
+		uint64_t u = 0, refused = 0;
+
+		while (at < end && *at == ' ')
+			at++;
+		if (at == end)
+			break;
+		stop = memchr(at, ' ', (size_t)(end - at));
+		if (!stop)
+			stop = end;
+		row = at;
+		at = stop;
+		key = machines_field(&row, stop, &kn);
+		f = machines_field(&row, stop, &n);
+		if (!kn || kn > 64u || !machines_u64(f, n, &u))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a peer would not read"), 0;
+		f = machines_field(&row, stop, &n);
+		if (!machines_u64(f, n, &refused)
+		    || fzn_machines_local_relay_peer_row_build(out, sizeof(out), (const uint8_t *)key, (uint32_t)kn, u, refused,
+		                                               &out_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a peer would not read"), 0;
+		if (!machines_put(fd, out, out_len, fzn_machines_local_message_build_relay_peer_row))
+			return 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `fetch address` where asked anew, then `get address`: `COUNT AGREE
+ * REPORTER,HOST,PORT,AT ...`; and `fetch lan`, then `get lan`: `N
+ * KEY,HOST,PORT,AT ...`. */
+static int machines_seen(int fd, fzn_origin_t origin, int lan, int probe)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	const char *rest = NULL, *at, *end;
+	unsigned long long asked = 0, count = 0, agree = 0;
+	uint8_t out[400];
+	uint32_t out_len = 0;
+	int used = 0;
+	size_t r;
+
+	if (probe) {
+		r = moved_ask(origin, FZN_VERB_FETCH, lan ? "lan" : "address", lan ? 3u : 7u, reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &rest))
+			return 0;
+		if (sscanf(rest, "%llu", &asked) != 1)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the asking would not read"), 0;
+	}
+	r = moved_ask(origin, FZN_VERB_GET, lan ? "lan" : "address", lan ? 3u : 7u, reply, sizeof(reply));
+	if (!moved_ok(fd, reply, r, &rest))
+		return 0;
+	if (lan ? sscanf(rest, "%llu%n", &count, &used) != 1 : sscanf(rest, "%llu %llu%n", &count, &agree, &used) != 2)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "what was seen would not read"), 0;
+	if ((lan ? fzn_machines_local_lan_head_row_build(out, sizeof(out), (uint8_t)(asked > 0), &out_len)
+	         : fzn_machines_local_address_head_row_build(out, sizeof(out), (uint16_t)(asked > 0xffffu ? 0xffffu : asked),
+	                                                     (uint32_t)(agree > UINT32_MAX ? UINT32_MAX : agree), &out_len))
+	            != SITU_OK
+	    || !machines_put(fd, out, out_len,
+	                     lan ? fzn_machines_local_message_build_lan_head_row
+	                         : fzn_machines_local_message_build_address_head_row))
+		return 0;
+	at = rest + used;
+	end = rest + strlen(rest);
+	while (at < end) {
+		const char *stop, *row, *who, *host, *f;
+		size_t wn, hn, n;
+		uint64_t when = 0;
+		uint16_t port = 0;
+		uint8_t key[FZN_PUBKEY_LEN];
+
+		while (at < end && *at == ' ')
+			at++;
+		if (at == end)
+			break;
+		stop = memchr(at, ' ', (size_t)(end - at));
+		if (!stop)
+			stop = end;
+		row = at;
+		at = stop;
+		who = machines_field(&row, stop, &wn);
+		if (!machines_host_port(&row, stop, &host, &hn, &port))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a host would not read"), 0;
+		f = machines_field(&row, stop, &n);
+		if (!machines_u64(f, n, &when) || !wn || wn > 64u
+		    || (lan && (wn != 2u * FZN_PUBKEY_LEN || !unhex32((const uint8_t *)who, wn, key))))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a host would not read"), 0;
+		if ((lan ? fzn_machines_local_lan_row_build(out, sizeof(out), key, (const uint8_t *)host, (uint32_t)hn, port,
+		                                            when, &out_len)
+		         : fzn_machines_local_address_row_build(out, sizeof(out), (const uint8_t *)who, (uint32_t)wn,
+		                                                (const uint8_t *)host, (uint32_t)hn, port, when, &out_len))
+		            != SITU_OK
+		    || !machines_put(fd, out, out_len,
+		                     lan ? fzn_machines_local_message_build_lan_row : fzn_machines_local_message_build_address_row))
+			return 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	char arg[512], hex[2u * FZN_PUBKEY_LEN + 1u];
+	const char *rest = NULL;
+	uint8_t out[96], host[FZN_PUBKEY_LEN], user[FZN_PUBKEY_LEN];
+	uint32_t out_len = 0;
+	situ_msg_t m;
+	situ_view_t v, f;
+	size_t r, n;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_machines_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_machines_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a machines request"), 0;
+	if (!running_admin)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node runs no verbs"), 0;
+	switch (fzn_machines_local_message_op_get(v)) {
+	case FZN_MACHINES_LOCAL_OP_IDENTITY:
+		r = moved_ask(origin, FZN_VERB_GET, "identity", 8u, reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &rest))
+			return 0;
+		/* `HOST USER`, each in hex. */
+		if (strlen(rest) != 4u * FZN_PUBKEY_LEN + 1u || rest[2u * FZN_PUBKEY_LEN] != ' '
+		    || !unhex32((const uint8_t *)rest, 2u * FZN_PUBKEY_LEN, host)
+		    || !unhex32((const uint8_t *)rest + 2u * FZN_PUBKEY_LEN + 1u, 2u * FZN_PUBKEY_LEN, user))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "who this is would not read"), 0;
+		if (fzn_machines_local_identity_row_build(out, sizeof(out), host, user, &out_len) != SITU_OK
+		    || !machines_put(fd, out, out_len, fzn_machines_local_message_build_identity_row))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	case FZN_MACHINES_LOCAL_OP_HOSTUPS:
+		return machines_pages(fd, origin, "hostup", hostup_row_put);
+	case FZN_MACHINES_LOCAL_OP_LOSTS:
+		return machines_pages(fd, origin, "lost", lost_row_put);
+	case FZN_MACHINES_LOCAL_OP_ALARMS:
+		return machines_pages(fd, origin, "alarm", alarm_row_put);
+	case FZN_MACHINES_LOCAL_OP_LOST_MARK:
+		if (fzn_machines_local_message_body_lost_mark_view(v, &f) != SITU_OK)
+			break;
+		hex_of(fzn_machines_local_lost_mark_key_ptr(f), FZN_PUBKEY_LEN, hex);
+		n = fzn_machines_local_lost_mark_nothing_get(f)
+		            ? (size_t)snprintf(arg, sizeof(arg), "lost machine %s none", hex)
+		    : fzn_machines_local_lost_mark_since_get(f)
+		            ? (size_t)snprintf(arg, sizeof(arg), "lost machine %s since=%llu", hex,
+		                               (unsigned long long)fzn_machines_local_lost_mark_since_get(f))
+		            : (size_t)snprintf(arg, sizeof(arg), "lost machine %s", hex);
+		r = moved_ask(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply));
+		return moved_ok(fd, reply, r, &rest) ? lost_told_put(fd, rest) : 0;
+	case FZN_MACHINES_LOCAL_OP_LOST_FOUND:
+		if (fzn_machines_local_message_body_lost_found_view(v, &f) != SITU_OK)
+			break;
+		hex_of(fzn_machines_local_lost_found_key_ptr(f), FZN_PUBKEY_LEN, hex);
+		n = (size_t)snprintf(arg, sizeof(arg), "lost machine %s", hex);
+		r = moved_ask(origin, FZN_VERB_REMOVE, arg, n, reply, sizeof(reply));
+		return moved_ok(fd, reply, r, &rest) ? lost_told_put(fd, rest) : 0;
+	case FZN_MACHINES_LOCAL_OP_RELAY:
+		return machines_relay(fd, origin);
+	case FZN_MACHINES_LOCAL_OP_ADDRESSES:
+	case FZN_MACHINES_LOCAL_OP_LAN: {
+		const int lan = fzn_machines_local_message_op_get(v) == FZN_MACHINES_LOCAL_OP_LAN;
+
+		if ((lan ? fzn_machines_local_message_body_lan_view(v, &f) : fzn_machines_local_message_body_addresses_view(v, &f))
+		    != SITU_OK)
+			break;
+		return machines_seen(fd, origin, lan, fzn_machines_local_probe_ask_probe_get(f));
+	}
+	case FZN_MACHINES_LOCAL_OP_SIBLING_ADDRESS: {
+		const uint8_t *h;
+		size_t hn, i;
+
+		if (fzn_machines_local_message_body_sibling_address_view(v, &f) != SITU_OK)
+			break;
+		h = fzn_machines_local_sibling_address_host_ptr(f);
+		hn = fzn_machines_local_sibling_address_host_len(f);
+		for (i = 0; i < hn; i++)
+			if (h[i] <= ' ' || h[i] >= 0x7fu)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a host is one word"), 0;
+		hex_of(fzn_machines_local_sibling_address_key_ptr(f), FZN_PUBKEY_LEN, hex);
+		n = (size_t)snprintf(arg, sizeof(arg), "setting host=%s net/address %.*s %u", hex, (int)hn, (const char *)h,
+		                     (unsigned)fzn_machines_local_sibling_address_port_get(f));
+		r = moved_ask(origin, FZN_VERB_SET, arg, n, reply, sizeof(reply));
+		if (!r)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "no verb took the address"), 0;
+		return verb_status(fd, reply, r);
+	}
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a machines request"), 0;
+}
+
 static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer,
                                const uint8_t *msg, size_t len)
 {
@@ -36752,6 +37150,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_clocks(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_SETTINGS)
 		return local_settings(fd, origin, msg, len);
+	if (len && msg[0] == FZN_CMD_MACHINES)
+		return local_machines(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_LOGINS)
 		return local_logins(fd, origin, peer, msg, len);
 	if (len && msg[0] == FZN_CMD_TRANSFER)

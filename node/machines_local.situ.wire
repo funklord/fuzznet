@@ -1,0 +1,139 @@
+# situ wire signature v4
+# schema: machines_local.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum op : u8 unknown=error
+  identity=128 identity_row=129 hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148
+
+struct address_head_row size=6
+  @0x0000   2         u16        asked  big
+  @0x0002   4         u32        agree  big
+
+struct address_row size=14..329
+  @0x0000   1         u8         reporter_len  min=1 max=64
+  @0x0001   1..64     u8         reporter  sized-by=reporter_len
+  ~         1         u8         host_len  min=1 max=253
+  ~         1..253    u8         host  sized-by=host_len
+  ~         2         u16        port  big
+  ~         8         u64        at  big
+
+struct alarm_row size=36..553
+  @0x0000   16        u8         host  big
+  @0x0010   1         u8         subject_len  min=1 max=255
+  @0x0011   1..255    u8         subject  sized-by=subject_len
+  ~         1         u8         level_len  max=8
+  ~         0..8      u8         level  sized-by=level_len
+  ~         8         u64        since  big
+  ~         8         u64        seen  big
+  ~         1         u8         text_len  max=255
+  ~         0..255    u8         text  sized-by=text_len
+
+struct hostup_row size=65..320
+  @0x0000   16        u8         target  big
+  @0x0010   16        u8         holder  big
+  @0x0020   1         u8         tag_len  max=255
+  @0x0021   0..255    u8         tag  sized-by=tag_len
+  ~         8         u64        start  big
+  ~         8         u64        lasts  big
+  ~         8         u64        every  big
+  ~         8         u64        until  big
+
+struct identity_row size=64
+  @0x0000   32        u8         host  big
+  @0x0020   32        u8         user  big
+
+struct lan_head_row size=1
+  @0x0000   1         u8         probed  max=1
+
+struct lan_row size=44..296
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         host_len  min=1 max=253
+  @0x0021   1..253    u8         host  sized-by=host_len
+  ~         2         u16        port  big
+  ~         8         u64        at  big
+
+struct lost_found size=32
+  @0x0000   32        u8         key  big
+
+struct lost_mark size=41
+  @0x0000   32        u8         key  big
+  @0x0020   8         u64        since  big
+  @0x0028   1         u8         nothing  max=1
+
+struct lost_row size=41
+  @0x0000   32        u8         key  big
+  @0x0020   8         u64        at  big
+  @0x0028   1         u8         nothing  max=1
+
+struct lost_told_row size=17
+  @0x0000   4         u32        marked  big
+  @0x0004   4         u32        left  big
+  @0x0008   4         u32        removals  big
+  @0x000c   4         u32        roots  big
+  @0x0010   1         u8         acting  max=1
+
+struct message size=2..555
+  @0x0000   1         u8         cmd  must_eq=31
+  @0x0001   1         op         op
+  @0x0002   0..553    variant    body
+  body switch: op
+  body case 128: identity nothing
+  body case 129: identity_row identity_row
+  body case 130: hostups nothing
+  body case 131: hostup_row hostup_row
+  body case 132: losts nothing
+  body case 133: lost_row lost_row
+  body case 134: lost_mark lost_mark
+  body case 135: lost_found lost_found
+  body case 136: lost_told_row lost_told_row
+  body case 137: alarms nothing
+  body case 138: alarm_row alarm_row
+  body case 139: relay nothing
+  body case 140: relay_row relay_row
+  body case 141: relay_peer_row relay_peer_row
+  body case 142: addresses probe_ask
+  body case 143: address_head_row address_head_row
+  body case 144: address_row address_row
+  body case 145: lan probe_ask
+  body case 146: lan_head_row lan_head_row
+  body case 147: lan_row lan_row
+  body case 148: sibling_address sibling_address
+  body case default: error
+
+struct nothing size=0
+
+struct probe_ask size=1
+  @0x0000   1         u8         probe  max=1
+
+struct relay_peer_row size=18..81
+  @0x0000   1         u8         peer_len  min=1 max=64
+  @0x0001   1..64     u8         peer  sized-by=peer_len
+  ~         8         u64        used  big
+  ~         8         u64        refused  big
+
+struct relay_row size=17
+  @0x0000   1         u8         enabled  max=1
+  @0x0001   8         u64        quota  big
+  @0x0009   8         u64        window  big
+
+struct sibling_address size=36..288
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         host_len  min=1 max=253
+  @0x0021   1..253    u8         host  sized-by=host_len
+  ~         2         u16        port  big

@@ -49,6 +49,26 @@ static void probe_rule(void *ctx, const fzn_rpc_visit_rule_t *r)
 	(void)r;
 }
 
+/* AN ALARM, A LOST MACHINE OR A HOLD LISTED: nothing to do with it but have
+ * read it. */
+static void probe_alarm(void *ctx, const fzn_rpc_alarm_t *a)
+{
+	(void)ctx;
+	(void)a;
+}
+
+static void probe_lost(void *ctx, const fzn_rpc_lost_t *l)
+{
+	(void)ctx;
+	(void)l;
+}
+
+static void probe_hold(void *ctx, const fzn_rpc_hostup_hold_t *h)
+{
+	(void)ctx;
+	(void)h;
+}
+
 /* AN INVITE LISTED: the one the probe made counted. */
 static void probe_invite(void *ctx, const fzn_rpc_invite_t *one)
 {
@@ -234,6 +254,27 @@ int main(int argc, char **argv)
 			BINARY(fzn_rpc_visit_code, code, sizeof code);
 		}
 		BINARY(fzn_rpc_door_set, "");
+	}
+	/* THIS USER'S MACHINES, IN BINARY (sec 2001): each reading a fresh host
+	 * answers held to the binary leg -- its alarms, lost machines, holds, who
+	 * it is, what it relays, the addresses others see and the hosts heard. */
+	{
+		static fzn_rpc_relay_status_resp_t relayed;
+		static fzn_rpc_addr_observe_resp_t addresses;
+		static fzn_rpc_lan_discover_resp_t lan;
+		static const uint8_t nobody[32];
+		int joined = 0;
+		BINARY(fzn_rpc_alarm_list, probe_alarm, NULL);
+		BINARY(fzn_rpc_lost_list, probe_lost, NULL);
+		BINARY(fzn_rpc_hostup_list, probe_hold, NULL);
+		BINARY(fzn_rpc_relay_status, &relayed);
+		BINARY(fzn_rpc_addr_observe, 0, &addresses);
+		BINARY(fzn_rpc_lan_discover, 0, &lan);
+		BINARY(fzn_rpc_device_joined, nobody, &joined);
+		if (!joined) {
+			failed++;
+			fprintf(stderr, "rpc_probe: who this host's user is was not read in binary\n");
+		}
 	}
 	ASK(fzn_rpc_sticker_list, &stickers);
 	/* EVERY SETTING THE NODE DECLARES, each row in the schema's words, and

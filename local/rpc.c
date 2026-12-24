@@ -66,6 +66,8 @@
 #include "../wire/generated/members_local_build.h"
 #include "../wire/generated/logins_local.h"
 #include "../wire/generated/logins_local_build.h"
+#include "../wire/generated/machines_local.h"
+#include "../wire/generated/machines_local_build.h"
 #include "../wire/generated/call.h"
 #include "../wire/generated/call_build.h"
 
@@ -254,6 +256,305 @@ int fzn_rpc_status(fzn_rpc_t *c, fzn_rpc_status_resp_t *out) {
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	return FZN_RPC_OK;
+}
+
+/* THIS USER'S MACHINES IN BINARY, sec 2001 (node/machines_local.situ): each
+ * call asked so first, and by its verb where the node is one of before,
+ * which answers a STATUS malformed. Every row of the answer is handed to
+ * `row` with its message, by its op; then a STATUS. */
+struct machines_answer {
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+	int (*row)(void *ctx, unsigned op, situ_view_t message); /* 0 where the row will not read */
+	void *ctx;
+};
+
+static void machines_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct machines_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (!a->row || a->status_seen || len > UINT32_MAX
+	    || fzn_machines_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_machines_local_message_validate(v) != SITU_OK
+	    || !a->row(a->ctx, fzn_machines_local_message_op_get(v), v))
+		a->bad = 1;
+}
+
+/* ASKED IN BINARY: FZN_RPC_OK with *text 0 once answered, the rows handed on;
+ * *text 1 for a node of before, whose verb is to be asked instead. */
+static int machines_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len,
+                           int (*row)(void *ctx, unsigned op, situ_view_t message), void *ctx, int *text) {
+	struct machines_answer a;
+	*text = 0;
+	memset(&a, 0, sizeof a);
+	a.row = row;
+	a.ctx = ctx;
+	const int rc = fzn_rpc_binary(c, req, req_len, machines_each, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* an answer cut short */
+	if (a.code != FZN_STATUS_OK)
+		return fail(c,
+		            a.code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a.code == FZN_STATUS_MALFORMED   ? FZN_RPC_ERR_MALFORMED
+		            : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                               : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+struct identity_read {
+	uint8_t *host, *user;
+	int got;
+};
+
+static int identity_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct identity_read *r = ctx;
+	situ_view_t b;
+	if (op != FZN_MACHINES_LOCAL_OP_IDENTITY_ROW || r->got
+	    || fzn_machines_local_message_body_identity_row_view(v, &b) != SITU_OK)
+		return 0;
+	if (r->host) memcpy(r->host, fzn_machines_local_identity_row_host_ptr(b), 32);
+	if (r->user) memcpy(r->user, fzn_machines_local_identity_row_user_ptr(b), 32);
+	r->got = 1;
+	return 1;
+}
+
+/* WHO THIS HOST AND ITS USER ARE, as `get identity` says: either key NULL
+ * where not wanted. */
+static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t user[32], int *text) {
+	static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_IDENTITY };
+	struct identity_read r = { host, user, 0 };
+	const int rc = machines_binary(c, req, sizeof req, identity_row_read, &r, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	return r.got ? FZN_RPC_OK : unreadable(c);
+}
+
+/* A FIELD OF FIXED WIDTH, ended. */
+static void machines_copy(char *out, size_t cap, const uint8_t *f, size_t n) {
+	if (n >= cap) n = cap - 1;
+	memcpy(out, f, n);
+	out[n] = '\0';
+}
+
+struct hostup_read {
+	void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h);
+	void *ctx;
+};
+
+static int hostup_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct hostup_read *e = ctx;
+	fzn_rpc_hostup_hold_t h;
+	situ_view_t b;
+	if (op != FZN_MACHINES_LOCAL_OP_HOSTUP_ROW || fzn_machines_local_message_body_hostup_row_view(v, &b) != SITU_OK)
+		return 0;
+	memset(&h, 0, sizeof h);
+	machines_copy(h.target, sizeof h.target, fzn_machines_local_hostup_row_target_ptr(b), 16);
+	machines_copy(h.holder, sizeof h.holder, fzn_machines_local_hostup_row_holder_ptr(b), 16);
+	machines_copy(h.tag, sizeof h.tag, fzn_machines_local_hostup_row_tag_ptr(b), fzn_machines_local_hostup_row_tag_len(b));
+	h.from_s = fzn_machines_local_hostup_row_start_get(b);
+	h.for_s = fzn_machines_local_hostup_row_lasts_get(b);
+	h.every_s = fzn_machines_local_hostup_row_every_get(b);
+	h.until_s = fzn_machines_local_hostup_row_until_get(b);
+	e->each(e->ctx, &h);
+	return 1;
+}
+
+struct lost_read {
+	void (*each)(void *ctx, const fzn_rpc_lost_t *l);
+	void *ctx;
+};
+
+static int lost_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct lost_read *e = ctx;
+	fzn_rpc_lost_t l;
+	situ_view_t b;
+	if (op != FZN_MACHINES_LOCAL_OP_LOST_ROW || fzn_machines_local_message_body_lost_row_view(v, &b) != SITU_OK)
+		return 0;
+	memset(&l, 0, sizeof l);
+	fzn_hex_encode(fzn_machines_local_lost_row_key_ptr(b), 32, l.key);
+	l.at_s = fzn_machines_local_lost_row_at_get(b);
+	l.keeps_nothing = fzn_machines_local_lost_row_nothing_get(b);
+	e->each(e->ctx, &l);
+	return 1;
+}
+
+struct alarm_read {
+	void (*each)(void *ctx, const fzn_rpc_alarm_t *a);
+	void *ctx;
+};
+
+static int alarm_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct alarm_read *e = ctx;
+	fzn_rpc_alarm_t a;
+	situ_view_t b;
+	if (op != FZN_MACHINES_LOCAL_OP_ALARM_ROW || fzn_machines_local_message_body_alarm_row_view(v, &b) != SITU_OK)
+		return 0;
+	memset(&a, 0, sizeof a);
+	machines_copy(a.host, sizeof a.host, fzn_machines_local_alarm_row_host_ptr(b), 16);
+	machines_copy(a.subject, sizeof a.subject, fzn_machines_local_alarm_row_subject_ptr(b),
+	              fzn_machines_local_alarm_row_subject_len(b));
+	machines_copy(a.level, sizeof a.level, fzn_machines_local_alarm_row_level_ptr(b),
+	              fzn_machines_local_alarm_row_level_len(b));
+	machines_copy(a.text, sizeof a.text, fzn_machines_local_alarm_row_text_ptr(b), fzn_machines_local_alarm_row_text_len(b));
+	a.since_s = fzn_machines_local_alarm_row_since_get(b);
+	a.seen = fzn_machines_local_alarm_row_seen_get(b) != 0;
+	e->each(e->ctx, &a);
+	return 1;
+}
+
+struct told_read {
+	fzn_rpc_lost_told_t *told;
+	int got;
+};
+
+static int told_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct told_read *t = ctx;
+	situ_view_t b;
+	if (op != FZN_MACHINES_LOCAL_OP_LOST_TOLD_ROW || t->got
+	    || fzn_machines_local_message_body_lost_told_row_view(v, &b) != SITU_OK)
+		return 0;
+	t->got = 1;
+	if (!t->told) return 1;
+	memset(t->told, 0, sizeof *t->told);
+	t->told->marked = fzn_machines_local_lost_told_row_marked_get(b);
+	t->told->left = fzn_machines_local_lost_told_row_left_get(b);
+	t->told->removals = fzn_machines_local_lost_told_row_removals_get(b);
+	t->told->roots = fzn_machines_local_lost_told_row_roots_get(b);
+	t->told->acting = fzn_machines_local_lost_told_row_acting_get(b);
+	return 1;
+}
+
+/* A DEVICE MARKED LOST OR FOUND: `found` 1 for found. */
+static int lost_binary(fzn_rpc_t *c, int found, const char *key, uint64_t since_s, int keep_nothing,
+                       fzn_rpc_lost_told_t *told, int *text) {
+	uint8_t k[32], body[48], req[64];
+	uint32_t body_len = 0, n = 0;
+	struct told_read t = { told, 0 };
+	if (fzn_hex_decode(key, k, sizeof k) != 0
+	    || (found ? fzn_machines_local_lost_found_build(body, sizeof body, k, &body_len)
+	              : fzn_machines_local_lost_mark_build(body, sizeof body, k, since_s, (uint8_t)(keep_nothing ? 1 : 0),
+	                                                   &body_len))
+	           != SITU_OK
+	    || (found ? fzn_machines_local_message_build_lost_found(req, sizeof req, (uint8_t)FZN_CMD_MACHINES, body,
+	                                                            body_len, &n)
+	              : fzn_machines_local_message_build_lost_mark(req, sizeof req, (uint8_t)FZN_CMD_MACHINES, body, body_len,
+	                                                           &n))
+	           != SITU_OK) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	const int rc = machines_binary(c, req, n, told_row_read, &t, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	return t.got ? FZN_RPC_OK : unreadable(c);
+}
+
+struct relay_read {
+	fzn_rpc_relay_status_resp_t *out;
+	int head;
+};
+
+static int relay_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct relay_read *r = ctx;
+	situ_view_t b;
+	if (op == FZN_MACHINES_LOCAL_OP_RELAY_ROW) {
+		if (r->head || fzn_machines_local_message_body_relay_row_view(v, &b) != SITU_OK) return 0;
+		r->head = 1;
+		r->out->enabled = fzn_machines_local_relay_row_enabled_get(b);
+		r->out->quota_bytes = fzn_machines_local_relay_row_quota_get(b);
+		r->out->window_s = fzn_machines_local_relay_row_window_get(b);
+		return 1;
+	}
+	if (op != FZN_MACHINES_LOCAL_OP_RELAY_PEER_ROW || !r->head
+	    || fzn_machines_local_message_body_relay_peer_row_view(v, &b) != SITU_OK)
+		return 0;
+	if (r->out->count >= FZN_RPC_RELAY_STATUS_LIST_MAX) return 1; /* as the verb's: what has room */
+	fzn_rpc_relay_peer_entry_t *e = &r->out->entries[r->out->count++];
+	e->peer_len = fzn_machines_local_relay_peer_row_peer_len(b);
+	memcpy(e->peer, fzn_machines_local_relay_peer_row_peer_ptr(b), e->peer_len);
+	e->bytes_used = fzn_machines_local_relay_peer_row_used_get(b);
+	e->refused = fzn_machines_local_relay_peer_row_refused_get(b);
+	return 1;
+}
+
+struct seen_read {
+	fzn_rpc_addr_observe_resp_t *address;
+	fzn_rpc_lan_discover_resp_t *lan;
+	int probe, head;
+};
+
+static int seen_row_read(void *ctx, unsigned op, situ_view_t v) {
+	struct seen_read *s = ctx;
+	situ_view_t b;
+	int n;
+	if (op == FZN_MACHINES_LOCAL_OP_ADDRESS_HEAD_ROW && s->address && !s->head
+	    && fzn_machines_local_message_body_address_head_row_view(v, &b) == SITU_OK) {
+		s->head = 1;
+		if (s->probe) s->address->probes_sent = fzn_machines_local_address_head_row_asked_get(b);
+		s->address->agree = fzn_machines_local_address_head_row_agree_get(b);
+		return 1;
+	}
+	if (op == FZN_MACHINES_LOCAL_OP_LAN_HEAD_ROW && s->lan && !s->head
+	    && fzn_machines_local_message_body_lan_head_row_view(v, &b) == SITU_OK) {
+		s->head = 1;
+		s->lan->probed = s->probe && fzn_machines_local_lan_head_row_probed_get(b);
+		return 1;
+	}
+	if (op == FZN_MACHINES_LOCAL_OP_ADDRESS_ROW && s->address && s->head
+	    && fzn_machines_local_message_body_address_row_view(v, &b) == SITU_OK) {
+		if (s->address->count >= FZN_RPC_ADDR_OBSERVE_LIST_MAX) return 1;
+		fzn_rpc_addr_observed_entry_t *e = &s->address->entries[s->address->count];
+		n = snprintf(e->address, sizeof e->address, "%.*s:%u", (int)fzn_machines_local_address_row_host_len(b),
+		             (const char *)fzn_machines_local_address_row_host_ptr(b),
+		             (unsigned)fzn_machines_local_address_row_port_get(b));
+		if (n < 0 || (size_t)n >= sizeof e->address || fzn_machines_local_address_row_reporter_len(b) > FZN_RPC_PEER_ADDRESS_MAX)
+			return 0;
+		e->address_len = (size_t)n;
+		e->reporter_len = fzn_machines_local_address_row_reporter_len(b);
+		memcpy(e->reporter, fzn_machines_local_address_row_reporter_ptr(b), e->reporter_len);
+		e->observed_at = fzn_machines_local_address_row_at_get(b);
+		s->address->count++;
+		return 1;
+	}
+	if (op == FZN_MACHINES_LOCAL_OP_LAN_ROW && s->lan && s->head
+	    && fzn_machines_local_message_body_lan_row_view(v, &b) == SITU_OK) {
+		if (s->lan->count >= FZN_RPC_LAN_DISCOVER_LIST_MAX) return 1;
+		fzn_rpc_lan_seen_entry_t *e = &s->lan->entries[s->lan->count];
+		n = snprintf(e->address, sizeof e->address, "%.*s:%u", (int)fzn_machines_local_lan_row_host_len(b),
+		             (const char *)fzn_machines_local_lan_row_host_ptr(b), (unsigned)fzn_machines_local_lan_row_port_get(b));
+		if (n < 0 || (size_t)n >= sizeof e->address) return 0;
+		e->address_len = (size_t)n;
+		memcpy(e->host_pubkey, fzn_machines_local_lan_row_key_ptr(b), 32);
+		e->seen_at = fzn_machines_local_lan_row_at_get(b);
+		s->lan->count++;
+		return 1;
+	}
+	return 0;
+}
+
+/* THE ADDRESSES OTHERS SEE, or the hosts heard on this network: `probe` to
+ * ask anew first. */
+static int seen_binary(fzn_rpc_t *c, int probe, fzn_rpc_addr_observe_resp_t *address, fzn_rpc_lan_discover_resp_t *lan,
+                       int *text) {
+	const uint8_t req[] = { FZN_CMD_MACHINES, lan ? FZN_MACHINES_LOCAL_OP_LAN : FZN_MACHINES_LOCAL_OP_ADDRESSES,
+		                (uint8_t)(probe ? 1 : 0) };
+	struct seen_read s = { address, lan, probe, 0 };
+	const int rc = machines_binary(c, req, sizeof req, seen_row_read, &s, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	return s.head ? FZN_RPC_OK : unreadable(c);
 }
 
 /* ---- fuzznetd's replies, read (sec 284) ---- */
@@ -3537,8 +3838,10 @@ int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined) {
 	uint8_t now[32];
 	*joined = 0;
 	/* A NODE STARTING AGAIN does not answer for a moment: not joined yet,
-	 * rather than a failure. */
-	if (node_user_key(c, now) == FZN_RPC_OK) *joined = memcmp(now, before, 32) != 0;
+	 * rather than a failure. In binary first, sec 2001. */
+	int text = 0;
+	const int rc = identity_binary(c, NULL, now, &text);
+	if (text ? node_user_key(c, now) == FZN_RPC_OK : rc == FZN_RPC_OK) *joined = memcmp(now, before, 32) != 0;
 	c->error[0] = '\0';
 	c->error_code = 0;
 	return FZN_RPC_OK;
@@ -5070,23 +5373,6 @@ static int node_relay_status(fzn_rpc_t *c, fzn_rpc_relay_status_resp_t *out) {
 	return out->count == n || out->count == FZN_RPC_RELAY_STATUS_LIST_MAX ? FZN_RPC_OK : unreadable(c);
 }
 
-/* `sibling_set_address` on fuzznetd: the sibling's own `net/address`, set as
- * this estate's setting for that host, `set setting host=KEY net/address
- * HOST PORT` (fuzznet sec 638), the sibling named as `sibling_list` names
- * it. Who may set another host's setting is fuzznetd's to say. */
-static int node_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
-                                    const char *address, size_t address_len) {
-	size_t host_len = 0, port = 0;
-	if (!node_split_address(address, address_len, &host_len, &port))
-		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "an address is HOST:PORT");
-	char hex[65], arg[FZN_REQUEST_MAX];
-	const int rc = node_sibling_named(c, name, name_len, hex);
-	if (rc != FZN_RPC_OK) return rc;
-	return node_ack(c, "set", arg,
-	                snprintf(arg, sizeof arg, "setting host=%s net/address %.*s %zu", hex,
-	                         (int)host_len, address, port));
-}
-
 /* `status` on fuzznetd (sec 284), from the verbs that say each part:
  * - `get identity`: this host's key and the user's root; a host that is its
  *   estate's own root (HOST is ROOT) holds the root's secret, the clients'
@@ -5499,11 +5785,47 @@ int fzn_rpc_group_list(fzn_rpc_t *c, fzn_rpc_group_list_resp_t *out) {
 	return node_group_list(c, out);
 }
 
+static int roster_in_binary(fzn_rpc_t *c, const uint8_t id[32], const uint8_t self[32],
+                            fzn_rpc_group_show_resp_t *out, int *text);
+
 int fzn_rpc_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
                            fzn_rpc_group_show_resp_t *out) {
 	uint8_t self[32];
-	const int rc = node_identity_root(c, self);
-	return rc == FZN_RPC_OK ? node_group_members(c, group, group_len, self, out) : rc;
+	int text = 0;
+	int rc = identity_binary(c, NULL, self, &text);
+	if (text) rc = node_identity_root(c, self);
+	if (rc != FZN_RPC_OK) return rc;
+	/* IN BINARY, sec 2001: the roster by the group's id, found by its name
+	 * among this user's groups, as fzn_rpc_group_show finds it (sec 1179). A
+	 * group by no such name, or a node reading no binary, goes by the verb. */
+	if (!text && group_len && group_len <= FZN_RPC_PEER_NAME_MAX) {
+		static fzn_rpc_group_list_resp_t all;
+		uint8_t id[32];
+		int found = 0;
+		if (fzn_rpc_group_list(c, &all) == FZN_RPC_OK)
+			for (size_t i = 0; i < all.count && !found; i++)
+				if (all.entries[i].name_len == group_len && memcmp(all.entries[i].name, group, group_len) == 0) {
+					memcpy(id, all.entries[i].chat_id, 32);
+					found = 1;
+				}
+		if (found) {
+			fzn_rpc_group_member_entry_t *members = out->members;
+			const size_t room = out->member_room;
+			int roster_text = 1;
+			memset(out, 0, sizeof(*out));
+			out->members = members;
+			out->member_room = room;
+			rc = roster_in_binary(c, id, self, out, &roster_text);
+			if (!roster_text) {
+				if (rc == FZN_RPC_OK) {
+					memcpy(out->group_name, group, group_len);
+					out->group_name_len = group_len;
+				}
+				return rc;
+			}
+		}
+	}
+	return node_group_members(c, group, group_len, self, out);
 }
 
 /* A GROUP'S ROSTER IN BINARY, sec 1179: a row a member, by its root key,
@@ -7291,14 +7613,30 @@ int fzn_rpc_config_set(fzn_rpc_t *c, const char *key, size_t key_len, const char
 }
 
 int fzn_rpc_lan_discover(fzn_rpc_t *c, int probe, fzn_rpc_lan_discover_resp_t *out) {
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	const int rc = seen_binary(c, probe, NULL, out, &text);
+	if (!text) return rc;
 	return node_lan_discover(c, probe, out);
 }
 
 int fzn_rpc_addr_observe(fzn_rpc_t *c, int probe, fzn_rpc_addr_observe_resp_t *out) {
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	const int rc = seen_binary(c, probe, out, NULL, &text);
+	if (!text) return rc;
 	return node_addr_observe(c, probe, out);
 }
 
 int fzn_rpc_relay_status(fzn_rpc_t *c, fzn_rpc_relay_status_resp_t *out) {
+	{
+		static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_RELAY };
+		struct relay_read r = { out, 0 };
+		int text = 0;
+		memset(out, 0, sizeof(*out));
+		const int rc = machines_binary(c, req, sizeof req, relay_row_read, &r, &text);
+		if (!text) return rc == FZN_RPC_OK && !r.head ? unreadable(c) : rc;
+	}
 	return node_relay_status(c, out);
 }
 
@@ -11018,9 +11356,37 @@ int fzn_rpc_peer_remove(fzn_rpc_t *c, const char *name, size_t name_len) {
 	return node_peer_remove(c, name, name_len);
 }
 
+/* `sibling_set_address`: the sibling's own `net/address`, set as this
+ * estate's setting for that host, `set setting host=KEY net/address HOST
+ * PORT` (fuzznet sec 638), the sibling named as `sibling_list` names it. Who
+ * may set another host's setting is fuzznetd's to say. */
 int fzn_rpc_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
                                  const char *address, size_t address_len) {
-	return node_sibling_set_address(c, name, name_len, address, address_len);
+	/* IN BINARY, sec 2001, once the address reads and the sibling is found:
+	 * a bad address or name is refused here, as the verbs' path refuses it. */
+	size_t host_len = 0, port = 0;
+	char hex[65];
+	uint8_t key[32], body[300], req[310];
+	uint32_t body_len = 0, n = 0;
+	int text = 0;
+	if (!node_split_address(address, address_len, &host_len, &port))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "an address is HOST:PORT");
+	const int rc = node_sibling_named(c, name, name_len, hex);
+	if (rc != FZN_RPC_OK) return rc;
+	if (host_len <= 253 && fzn_hex_decode(hex, key, sizeof key) == 0
+	    && fzn_machines_local_sibling_address_build(body, sizeof body, key, (const uint8_t *)address, (uint32_t)host_len,
+	                                                (uint16_t)port, &body_len)
+	           == SITU_OK
+	    && fzn_machines_local_message_build_sibling_address(req, sizeof req, (uint8_t)FZN_CMD_MACHINES, body, body_len,
+	                                                        &n)
+	           == SITU_OK) {
+		const int brc = machines_binary(c, req, n, NULL, NULL, &text);
+		if (!text) return brc;
+	}
+	/* A NODE OF BEFORE: the verb, the sibling already found. */
+	char arg[FZN_REQUEST_MAX];
+	return node_ack(c, "set", arg,
+	                snprintf(arg, sizeof arg, "setting host=%s net/address %.*s %zu", hex, (int)host_len, address, port));
 }
 
 int fzn_rpc_sibling_remove(fzn_rpc_t *c, const char *name, size_t name_len) {
@@ -17879,7 +18245,10 @@ int fzn_rpc_visit_rule_start(fzn_rpc_t *c, int from, char made[9]) {
 	made[0] = '\0';
 	if (from == FZN_RPC_RULE_FROM_DENY) {
 		/* THE EXCEPTION FIRST: this person manages everything, then nothing else is let. */
-		if ((rc = node_user_key(c, user)) != FZN_RPC_OK) return rc;
+		int text = 0;
+		rc = identity_binary(c, NULL, user, &text);
+		if (text) rc = node_user_key(c, user);
+		if (rc != FZN_RPC_OK) return rc;
 		memset(&r, 0, sizeof r);
 		fzn_hex_encode(user, 32, hex);
 		snprintf(r.who, sizeof r.who, "fuzznet:%s", hex);
@@ -19128,6 +19497,13 @@ static int hostup_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
 int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h), void *ctx) {
 	struct hostup_each e = { each, ctx };
 	if (!each) return encode_failed(c);
+	{
+		static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_HOSTUPS };
+		struct hostup_read r = { each, ctx };
+		int text = 0;
+		const int brc = machines_binary(c, req, sizeof req, hostup_row_read, &r, &text);
+		if (!text) return brc;
+	}
 	return list_paged(c, "hostup", hostup_row, &e);
 }
 
@@ -19213,6 +19589,11 @@ int fzn_rpc_lost_mark(fzn_rpc_t *c, const char *key, uint64_t since_s, int keep_
 	char arg[160];
 	int n;
 	if (!lost_key(key)) return encode_failed(c);
+	{
+		int text = 0;
+		const int brc = lost_binary(c, 0, key, since_s, keep_nothing, told, &text);
+		if (!text) return brc;
+	}
 	if (keep_nothing) n = snprintf(arg, sizeof arg, "lost machine %s none", key);
 	else if (since_s) n = snprintf(arg, sizeof arg, "lost machine %s since=%llu", key, (unsigned long long)since_s);
 	else n = snprintf(arg, sizeof arg, "lost machine %s", key);
@@ -19222,6 +19603,11 @@ int fzn_rpc_lost_mark(fzn_rpc_t *c, const char *key, uint64_t since_s, int keep_
 int fzn_rpc_lost_found(fzn_rpc_t *c, const char *key, fzn_rpc_lost_told_t *told) {
 	char arg[160];
 	if (!lost_key(key)) return encode_failed(c);
+	{
+		int text = 0;
+		const int brc = lost_binary(c, 1, key, 0, 0, told, &text);
+		if (!text) return brc;
+	}
 	return lost_told(c, "remove", arg, snprintf(arg, sizeof arg, "lost machine %s", key), told);
 }
 
@@ -19248,6 +19634,13 @@ static int lost_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
 int fzn_rpc_lost_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_lost_t *l), void *ctx) {
 	struct lost_each e = { each, ctx };
 	if (!each) return encode_failed(c);
+	{
+		static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_LOSTS };
+		struct lost_read r = { each, ctx };
+		int text = 0;
+		const int brc = machines_binary(c, req, sizeof req, lost_row_read, &r, &text);
+		if (!text) return brc;
+	}
 	return list_paged(c, "lost", lost_row, &e);
 }
 
@@ -19279,6 +19672,13 @@ static int alarm_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
 int fzn_rpc_alarm_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_alarm_t *a), void *ctx) {
 	struct alarm_each e = { each, ctx };
 	if (!each) return encode_failed(c);
+	{
+		static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_ALARMS };
+		struct alarm_read r = { each, ctx };
+		int text = 0;
+		const int brc = machines_binary(c, req, sizeof req, alarm_row_read, &r, &text);
+		if (!text) return brc;
+	}
 	return list_paged(c, "alarm", alarm_row, &e);
 }
 

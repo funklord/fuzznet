@@ -34,6 +34,7 @@
 #include "../../wire/generated/time_local_build.h"
 #include "../../wire/generated/settings_local_build.h"
 #include "../../wire/generated/logins_local_build.h"
+#include "../../wire/generated/machines_local_build.h"
 #include "../../node/rrpc_binary.h"
 #include "../../local/vocabulary.h"
 
@@ -3467,6 +3468,238 @@ static void test_logins_in_binary(void)
 	      "a member was not put in a group in binary, its id read back");
 }
 
+/* THIS USER'S MACHINES IN BINARY, sec 2001: each call asked in
+ * node/machines_local.situ's bytes, its rows read back, a refusal kept in
+ * the node's words, and a node of before -- a STATUS malformed first --
+ * asked again by its verb. */
+static void mrow(struct bscript *s, size_t i, uint8_t *row, uint32_t row_len,
+                 situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t m[600];
+	uint32_t n = 0;
+
+	if (build(m, sizeof(m), (uint8_t)FZN_CMD_MACHINES, row, row_len, &n) == SITU_OK)
+		framed(s, i, m, n);
+}
+
+struct machines_seen {
+	fzn_rpc_alarm_t alarms[2];
+	fzn_rpc_lost_t lost[2];
+	fzn_rpc_hostup_hold_t holds[2];
+	size_t alarm_n, lost_n, hold_n;
+};
+
+static void machines_alarm(void *ctx, const fzn_rpc_alarm_t *a)
+{
+	struct machines_seen *s = ctx;
+
+	if (s->alarm_n < 2u)
+		s->alarms[s->alarm_n++] = *a;
+}
+
+static void machines_lost(void *ctx, const fzn_rpc_lost_t *l)
+{
+	struct machines_seen *s = ctx;
+
+	if (s->lost_n < 2u)
+		s->lost[s->lost_n++] = *l;
+}
+
+static void machines_hold(void *ctx, const fzn_rpc_hostup_hold_t *h)
+{
+	struct machines_seen *s = ctx;
+
+	if (s->hold_n < 2u)
+		s->holds[s->hold_n++] = *h;
+}
+
+static void test_machines_in_binary(void)
+{
+	static struct bscript alarms, before, mark, refused, losts, holds, who, relay, address, lan, sibling, members;
+	static struct script before_text = { { "ok 0 0 0" }, 0, 1, 0, { { 0 } } };
+	static const uint8_t ask_alarms[] = { 0x1f, 0x89 };
+	static const uint8_t ask_address[] = { 0x1f, 0x8e, 1 };
+	static const uint8_t ask_lan[] = { 0x1f, 0x91, 0 };
+	static struct machines_seen seen;
+	static fzn_rpc_relay_status_resp_t rs;
+	static fzn_rpc_addr_observe_resp_t ao;
+	static fzn_rpc_lan_discover_resp_t ld;
+	static fzn_rpc_group_show_resp_t gm;
+	static const char h16[] = "0123456789abcdef";
+	uint8_t row[400], key[32], user[32], other[32], ask_mark[2 + 32 + 8 + 1];
+	uint32_t row_len = 0;
+	fzn_rpc_lost_told_t told;
+	char key_hex[65];
+	int joined = 0;
+
+	memset(key, 0xab, sizeof(key));
+	memset(user, 0x22, sizeof(user));
+	memset(other, 0x33, sizeof(other));
+	fzn_hex_encode(key, 32, key_hex);
+
+	/* THE ALARMS: two rows, the text raw, then ok. */
+	if (fzn_machines_local_alarm_row_build(row, sizeof(row), (const uint8_t *)h16, (const uint8_t *)"disk", 4u,
+	                                       (const uint8_t *)"error", 5u, 5u, 9u, (const uint8_t *)"sda, full", 9u, &row_len)
+	    == SITU_OK)
+		mrow(&alarms, 0, row, row_len, fzn_machines_local_message_build_alarm_row);
+	if (fzn_machines_local_alarm_row_build(row, sizeof(row), (const uint8_t *)h16, (const uint8_t *)"mem", 3u,
+	                                       (const uint8_t *)"note", 4u, 6u, 0u, NULL, 0u, &row_len)
+	    == SITU_OK)
+		mrow(&alarms, 0, row, row_len, fzn_machines_local_message_build_alarm_row);
+	status_onto(&alarms, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &alarms);
+	CHECK(fzn_rpc_alarm_list(&c, machines_alarm, &seen) == FZN_RPC_OK && seen.alarm_n == 2u
+	              && !strcmp(seen.alarms[0].host, h16) && !strcmp(seen.alarms[0].subject, "disk")
+	              && !strcmp(seen.alarms[0].level, "error") && seen.alarms[0].since_s == 5u && seen.alarms[0].seen
+	              && !strcmp(seen.alarms[0].text, "sda, full") && !seen.alarms[1].seen && !seen.alarms[1].text[0]
+	              && alarms.asked_len[0] == sizeof(ask_alarms) && !memcmp(alarms.asked[0], ask_alarms, sizeof(ask_alarms)),
+	      "the alarms were not read in binary, a comma and a space in the text");
+
+	/* A NODE OF BEFORE: malformed first, and the verb asked. */
+	status_onto(&before, 0, FZN_STATUS_MALFORMED, "not a media channel's asking");
+	fzn_rpc_init(&c);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &before;
+	c.answer = scripted;
+	c.answer_ctx = &before_text;
+	seen.alarm_n = 0;
+	CHECK(fzn_rpc_alarm_list(&c, machines_alarm, &seen) == FZN_RPC_OK && seen.alarm_n == 0u
+	              && !strcmp(before_text.asked[0], "list alarm 0"),
+	      "a node of before was not asked its alarms by the verb");
+
+	/* A MACHINE MARKED LOST: its key, no time, everything kept; what it did read. */
+	ask_mark[0] = 0x1f;
+	ask_mark[1] = 0x86;
+	memcpy(ask_mark + 2, key, 32);
+	memset(ask_mark + 34, 0, 9);
+	ask_mark[42] = 1;
+	if (fzn_machines_local_lost_told_row_build(row, sizeof(row), 2u, 1u, 3u, 4u, 1u, &row_len) == SITU_OK)
+		mrow(&mark, 0, row, row_len, fzn_machines_local_message_build_lost_told_row);
+	status_onto(&mark, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &mark);
+	memset(&told, 0, sizeof(told));
+	CHECK(fzn_rpc_lost_mark(&c, key_hex, 0, 1, &told) == FZN_RPC_OK && told.marked == 2u && told.left == 1u
+	              && told.removals == 3u && told.roots == 4u && told.acting
+	              && mark.asked_len[0] == sizeof(ask_mark) && !memcmp(mark.asked[0], ask_mark, sizeof(ask_mark)),
+	      "a machine was not marked lost in binary, nothing of it kept");
+	status_onto(&refused, 0, FZN_STATUS_ERROR, "that is this device: mark it on your other ones");
+	bon(&c, &refused);
+	CHECK(fzn_rpc_lost_found(&c, key_hex, &told) == FZN_RPC_ERR_STORAGE_IO && strstr(c.error, "your other ones")
+	              && refused.asked[0][1] == 0x87 && refused.asked_len[0] == 34u,
+	      "a machine found refused in binary did not keep the node's words");
+
+	if (fzn_machines_local_lost_row_build(row, sizeof(row), key, 77u, 1u, &row_len) == SITU_OK)
+		mrow(&losts, 0, row, row_len, fzn_machines_local_message_build_lost_row);
+	status_onto(&losts, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &losts);
+	CHECK(fzn_rpc_lost_list(&c, machines_lost, &seen) == FZN_RPC_OK && seen.lost_n == 1u
+	              && !strcmp(seen.lost[0].key, key_hex) && seen.lost[0].at_s == 77u && seen.lost[0].keeps_nothing
+	              && losts.asked[0][1] == 0x84,
+	      "the machines marked lost were not read in binary");
+
+	if (fzn_machines_local_hostup_row_build(row, sizeof(row), (const uint8_t *)h16, (const uint8_t *)"fedcba9876543210",
+	                                        (const uint8_t *)"backup", 6u, 100u, 60u, 0u, 160u, &row_len)
+	    == SITU_OK)
+		mrow(&holds, 0, row, row_len, fzn_machines_local_message_build_hostup_row);
+	status_onto(&holds, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &holds);
+	CHECK(fzn_rpc_hostup_list(&c, machines_hold, &seen) == FZN_RPC_OK && seen.hold_n == 1u
+	              && !strcmp(seen.holds[0].target, h16) && !strcmp(seen.holds[0].holder, "fedcba9876543210")
+	              && !strcmp(seen.holds[0].tag, "backup") && seen.holds[0].from_s == 100u && seen.holds[0].for_s == 60u
+	              && !seen.holds[0].every_s && seen.holds[0].until_s == 160u && holds.asked[0][1] == 0x82,
+	      "the holds were not read in binary");
+
+	/* WHO THIS IS: the user's key, another than before, is joined. */
+	if (fzn_machines_local_identity_row_build(row, sizeof(row), key, user, &row_len) == SITU_OK)
+		mrow(&who, 0, row, row_len, fzn_machines_local_message_build_identity_row);
+	status_onto(&who, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &who);
+	CHECK(fzn_rpc_device_joined(&c, other, &joined) == FZN_RPC_OK && joined == 1 && who.asked_len[0] == 2u
+	              && who.asked[0][0] == 0x1f && who.asked[0][1] == 0x80,
+	      "who this is was not read in binary for a device joining");
+
+	if (fzn_machines_local_relay_row_build(row, sizeof(row), 1u, 4096u, 3600u, &row_len) == SITU_OK)
+		mrow(&relay, 0, row, row_len, fzn_machines_local_message_build_relay_row);
+	if (fzn_machines_local_relay_peer_row_build(row, sizeof(row), (const uint8_t *)"ab12", 4u, 10u, 2u, &row_len) == SITU_OK)
+		mrow(&relay, 0, row, row_len, fzn_machines_local_message_build_relay_peer_row);
+	status_onto(&relay, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &relay);
+	CHECK(fzn_rpc_relay_status(&c, &rs) == FZN_RPC_OK && rs.enabled && rs.quota_bytes == 4096u && rs.window_s == 3600u
+	              && rs.count == 1u && rs.entries[0].peer_len == 4u && !memcmp(rs.entries[0].peer, "ab12", 4)
+	              && rs.entries[0].bytes_used == 10u && rs.entries[0].refused == 2u && relay.asked[0][1] == 0x8b,
+	      "what this host relays was not read in binary");
+
+	if (fzn_machines_local_address_head_row_build(row, sizeof(row), 3u, 2u, &row_len) == SITU_OK)
+		mrow(&address, 0, row, row_len, fzn_machines_local_message_build_address_head_row);
+	if (fzn_machines_local_address_row_build(row, sizeof(row), (const uint8_t *)h16, 16u, (const uint8_t *)"10.0.0.2", 8u,
+	                                         8080u, 7u, &row_len)
+	    == SITU_OK)
+		mrow(&address, 0, row, row_len, fzn_machines_local_message_build_address_row);
+	status_onto(&address, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &address);
+	CHECK(fzn_rpc_addr_observe(&c, 1, &ao) == FZN_RPC_OK && ao.probes_sent == 3u && ao.agree == 2u && ao.count == 1u
+	              && !strcmp(ao.entries[0].address, "10.0.0.2:8080") && ao.entries[0].reporter_len == 16u
+	              && ao.entries[0].observed_at == 7u && address.asked_len[0] == sizeof(ask_address)
+	              && !memcmp(address.asked[0], ask_address, sizeof(ask_address)),
+	      "the addresses others see were not asked anew and read in binary");
+
+	if (fzn_machines_local_lan_head_row_build(row, sizeof(row), 1u, &row_len) == SITU_OK)
+		mrow(&lan, 0, row, row_len, fzn_machines_local_message_build_lan_head_row);
+	if (fzn_machines_local_lan_row_build(row, sizeof(row), key, (const uint8_t *)"10.0.0.3", 8u, 4000u, 9u, &row_len)
+	    == SITU_OK)
+		mrow(&lan, 0, row, row_len, fzn_machines_local_message_build_lan_row);
+	status_onto(&lan, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &lan);
+	CHECK(fzn_rpc_lan_discover(&c, 0, &ld) == FZN_RPC_OK && !ld.probed && ld.count == 1u
+	              && !strcmp(ld.entries[0].address, "10.0.0.3:4000") && !memcmp(ld.entries[0].host_pubkey, key, 32)
+	              && ld.entries[0].seen_at == 9u && lan.asked_len[0] == sizeof(ask_lan)
+	              && !memcmp(lan.asked[0], ask_lan, sizeof(ask_lan)),
+	      "the hosts heard on this network were not read in binary, a probe not asked said as none");
+
+	/* A SIBLING'S ADDRESS: found among the siblings, then set by its key. */
+	{
+		uint8_t m[300];
+		uint32_t n = 0;
+
+		if (fzn_members_local_sibling_row_build(row, sizeof(row), key, 1u, 0u, 0u, NULL, 0u, (const uint8_t *)"nas", 3u,
+		                                        &row_len)
+		            == SITU_OK
+		    && fzn_members_local_message_build_sibling_row(m, sizeof(m), (uint8_t)FZN_CMD_MEMBERS, row, row_len, &n)
+		               == SITU_OK)
+			framed(&sibling, 0, m, n);
+		status_onto(&sibling, 0, FZN_STATUS_OK, NULL);
+		status_onto(&sibling, 1, FZN_STATUS_OK, NULL);
+		bon(&c, &sibling);
+		CHECK(fzn_rpc_sibling_set_address(&c, "nas", 3, "10.0.0.4:4000", 13) == FZN_RPC_OK
+		              && sibling.asked[1][0] == 0x1f && sibling.asked[1][1] == 0x94
+		              && !memcmp(sibling.asked[1] + 2, key, 32) && sibling.asked[1][34] == 8
+		              && !memcmp(sibling.asked[1] + 35, "10.0.0.4", 8) && sibling.asked[1][43] == 0x0f
+		              && sibling.asked[1][44] == 0xa0 && sibling.asked_len[1] == 45u,
+		      "a sibling's address was not set in binary by its key");
+
+		/* A GROUP'S MEMBERS BY ITS NAME: who this is, the group's id by the
+		 * listing, then its roster. */
+		if (fzn_machines_local_identity_row_build(row, sizeof(row), key, user, &row_len) == SITU_OK)
+			mrow(&members, 0, row, row_len, fzn_machines_local_message_build_identity_row);
+		status_onto(&members, 0, FZN_STATUS_OK, NULL);
+		if (fzn_groups_local_row_build(row, sizeof(row), other, 2u, 1u, 0u, (const uint8_t *)"kids", 4u, &row_len) == SITU_OK
+		    && fzn_groups_local_message_build_row(m, sizeof(m), (uint8_t)FZN_CMD_GROUPS, row, row_len, &n) == SITU_OK)
+			framed(&members, 1, m, n);
+		status_onto(&members, 1, FZN_STATUS_OK, NULL);
+		if (fzn_groups_local_member_row_build(row, sizeof(row), user, 1u, NULL, 0u, &row_len) == SITU_OK
+		    && fzn_groups_local_message_build_member_row(m, sizeof(m), (uint8_t)FZN_CMD_GROUPS, row, row_len, &n)
+		               == SITU_OK)
+			framed(&members, 2, m, n);
+		status_onto(&members, 2, FZN_STATUS_OK, NULL);
+		bon(&c, &members);
+		CHECK(fzn_rpc_group_members(&c, "kids", 4, &gm) == FZN_RPC_OK && gm.member_count == 1u && gm.is_admin
+		              && !memcmp(gm.members[0].root_pubkey, user, 32) && gm.group_name_len == 4u
+		              && members.asked[0][0] == 0x1f && members.asked[2][0] == FZN_CMD_GROUPS
+		              && !memcmp(members.asked[2] + 2, other, 32),
+		      "a group's members by its name were not read in binary");
+	}
+}
+
 /* MORE OF THE LOGINS, AND THE ESTATE'S RULES, IN BINARY, sec 1974: each
  * call asked in node/logins_local.situ's bytes and its rows read back, and
  * a node of before -- a STATUS malformed first -- asked by its verb. */
@@ -6220,6 +6453,7 @@ int main(void)
 	test_machine_in_binary();
 	test_paged_lists_in_binary();
 	test_logins_in_binary();
+	test_machines_in_binary();
 	test_logins_more_in_binary();
 	test_door_in_binary();
 	test_retention_list_in_binary();
