@@ -28622,8 +28622,8 @@ SABOTAGES = [
 	(
 		"bar-answer-leaves-up",
 		"gui/call_bar.cpp",
-		"\tif (!ending.isEmpty() && ending != m_id && respond_to(ending, \"hangup\"))\n",
-		"\tif (0)\n",
+		"\t\tif (respond_to(other, \"hangup\"))\n",
+		"\t\tif (0)\n",
 		"Answer over a call up leaves both up, the bar saying only the new one (fuzzypickles' media walk) -- sec 1997",
 	),
 	(
@@ -28632,6 +28632,13 @@ SABOTAGES = [
 		"\tif (held && !m_mute->isHidden())\n\t\tm_mute->setFocus(Qt::OtherFocusReason);\n",
 		"\tif (0)\n\t\tm_mute->setFocus(Qt::OtherFocusReason);\n",
 		"Answer pressed lets the focus go to the next widget in the window, whose Return asks for a backup -- sec 1997",
+	),
+	(
+		"view-answer-leaves-up",
+		"gui/call_view.cpp",
+		"\t\t\t\t(void)fzn_rpc_respond(&m_rpc->c, o.constData(), \"hangup\");\n",
+		"\t\t\t\t(void)o;\n",
+		"Answer in the call view over a call up leaves both up, the one answered hearing nobody (fuzzypickles) -- sec 1997",
 	),
 	(
 		"bar-unreached-said-ringing",

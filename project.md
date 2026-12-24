@@ -97889,10 +97889,16 @@ fuzzypickles' media walk, 2026-12-24 (calls 1-3, smaller 13-14), three friends o
 - **The keyboard is kept:** Answer or Decline pressed hides itself, and Qt moved the focus to
   the next widget in the window -- a host's "Back Up...", which the next Return asked for. Where
   the focus was on either, Mute takes it (a Return there harmless), else Hang up.
+- **Answer ends every other call up or ringing out, in every way in** (fuzzypickles, who had
+  ended them in their window, `end_calls_but`): one left up beside the one answered is equal in
+  rank, so the bar showed it again and the friend answered heard nobody. The button, a key and
+  a notification all come through `fzn_call_bar::answer()`, so `respond` does it, for every
+  call the node last listed up or ringing out, not the first alone; the call view's Answer does
+  the same. Other rings in are left ringing, to be declined.
 
 **Tests:** `gui/test/call_bar_test.cpp`, the block "A SECOND RINGING OVER A CALL UP". Sabotage:
 `bar-second-hides-up`, `bar-second-stops-sound`, `bar-answer-leaves-up`,
-`bar-answer-drops-focus`, each caught; `bar-tick-silent` follows the tick's new condition.
+`bar-answer-drops-focus`, `view-answer-leaves-up`, each caught; `bar-tick-silent` follows the tick's new condition.
 
 ### Sec 1997, two who ring each other at once {#rings-crossed}
 

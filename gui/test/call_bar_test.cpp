@@ -49,6 +49,7 @@ static char live[512] = "0";
 static int listed; /* `list call` asked */
 static char ended_in[32] = "", ended_out[32] = "", ended_second[32] = "";
 static int second_up; /* cleo's call, answered over bob's */
+static int out_hung; /* the ring out, hung up to answer */
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -79,6 +80,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		second_up = 0;
 		snprintf(live, sizeof live, "0");
 		snprintf(ended_second, sizeof ended_second, "ended");
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "set call " OUT " hangup")) {
+		out_hung++;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "set call " IN " hangup")) {
@@ -265,7 +270,7 @@ int main(int argc, char **argv)
 		bar.set_now(NOW);
 		bar.refresh();
 		bar.set_now(NOW + 10u);
-		snprintf(live, sizeof live, "2 " IN ",up,1," BOB " " SECOND ",ringing-in,1," CLEO);
+		snprintf(live, sizeof live, "3 " IN ",up,1," BOB " " OUT ",ringing-out,1," BOB " " SECOND ",ringing-in,1," CLEO);
 		CHECK(bar.refresh() && bar.shown_id() == SECOND && bar.up_id() == IN
 		              && bar.said() == "cleo is calling you (audio). In a call with bob (audio), 0:10.",
 		      "a second call ringing over one up did not say both");
@@ -289,8 +294,8 @@ int main(int argc, char **argv)
 		              && bar.said() == "In a call with cleo (audio), 0:00." && bar.audio()->id() == SECOND
 		              && !strcmp(live, "1 " SECOND ",up,1," CLEO),
 		      "Answer over a call up did not end the one up and take the new one");
-		CHECK(logged.contains("The call with bob ended to answer cleo."),
-		      "the call ended to answer another was not told the log");
+		CHECK(logged.contains("The call with bob ended to answer cleo.") && out_hung == 1,
+		      "the calls ended to answer another were not ended, or not told the log");
 		CHECK(focused && bar.findChild<QPushButton *>("call_bar_mute")->hasFocus() && !after->hasFocus(),
 		      "Answer pressed let the focus go to the next widget, not Mute");
 		delete after;

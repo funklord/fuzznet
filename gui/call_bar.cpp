@@ -490,14 +490,24 @@ bool fzn_call_bar::respond_to(const QString &call, const char *what)
 bool fzn_call_bar::respond(const char *what, int state)
 {
 	const bool held = m_answer->hasFocus() || m_decline->hasFocus();
-	const QString ending = state == FZN_RPC_RINGING_IN && !strcmp(what, "answer") ? m_up_id : QString();
+	QStringList ending;
 
+	/* EVERY OTHER CALL UP OR RINGING OUT, as the node last listed them:
+	 * one up left standing beside the one answered was the one refresh
+	 * showed again, equal in rank, and the friend answered heard nobody
+	 * (fuzzypickles, who ended them in their window). Every way in -- the
+	 * button, a key, a notification -- comes through answer(), so here. */
+	if (state == FZN_RPC_RINGING_IN && !strcmp(what, "answer"))
+		for (auto it = m_seen.constBegin(); it != m_seen.constEnd(); ++it)
+			if (it.key() != m_id && (it->state == FZN_RPC_UP || it->state == FZN_RPC_RINGING_OUT))
+				ending << it.key();
 	if (m_id.isEmpty() || m_state != state || !respond_to(m_id, what))
 		return false;
 	/* ANSWERED OVER A CALL UP, the one up ended, as a phone's "end and
 	 * answer": both stood up, the bar saying only the new one. */
-	if (!ending.isEmpty() && ending != m_id && respond_to(ending, "hangup"))
-		log(tr("The call with %1 ended to answer %2.").arg(m_seen.value(ending).who, m_who));
+	for (const QString &other : ending)
+		if (respond_to(other, "hangup"))
+			log(tr("The call with %1 ended to answer %2.").arg(m_seen.value(other).who, m_who));
 	refresh();
 	if (held && !m_mute->isHidden())
 		m_mute->setFocus(Qt::OtherFocusReason);

@@ -310,6 +310,17 @@ bool fzn_call_view::respond(const char *what, int state)
 		m_status->setText(failed_words(m_rpc));
 		return false;
 	}
+	/* ANSWERED, EVERY OTHER CALL UP OR RINGING OUT ENDS, as in the call bar
+	 * (sec 1997): left up, the one answered heard nobody. */
+	if (!strcmp(what, "answer"))
+		for (int i = 0; i < m_list->count(); i++) {
+			QListWidgetItem *other = m_list->item(i);
+			const int s = other->data(ROLE_STATE).toInt();
+			const QByteArray o = other->data(ROLE_ID).toByteArray();
+
+			if (other != item && (s == FZN_RPC_UP || s == FZN_RPC_RINGING_OUT))
+				(void)fzn_rpc_respond(&m_rpc->c, o.constData(), "hangup");
+		}
 	refresh();
 	return true;
 }

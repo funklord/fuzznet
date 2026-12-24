@@ -72,6 +72,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, ended_in[0] ? "ok ended %s\n" : "ok live\n", ended_in);
 	if (!strcmp(line, "get call " OUT))
 		return (size_t)snprintf(reply, cap, ended_out[0] ? "ok ended %s\n" : "ok live\n", ended_out);
+	if (!strcmp(line, "set call " OUT " hangup")) {
+		snprintf(live, sizeof live, "1 " IN ",up,3," BOB);
+		snprintf(ended_out, sizeof ended_out, "ended");
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "set call " IN " answer")) {
 		snprintf(live, sizeof live, "1 " IN ",up,3," BOB);
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -118,7 +123,15 @@ int main(int argc, char **argv)
 		      "a call ringing was shown under \"No call.\"");
 	}
 	CHECK(!v.hang_up() && strncmp(said, "set ", 4), "a call ringing in was hung up rather than declined");
-	CHECK(v.answer() && v.calls() == QStringList({ "In a call with bob" }), "answering did not bring the call up");
+	/* ANSWERED OVER A CALL UP, sec 1997: the one up ends, or the one
+	 * answered hears nobody. */
+	snprintf(live, sizeof live, "2 " OUT ",up,1," BOB " " IN ",ringing-in,3," BOB);
+	v.refresh();
+	v.select(1);
+	CHECK(v.answer() && v.calls() == QStringList({ "In a call with bob" })
+	              && !strcmp(ended_out, "ended"),
+	      "answering over a call up left the one up standing");
+	ended_out[0] = '\0';
 	CHECK(!v.answer() && !v.decline(), "a call already up was answered or declined again");
 	CHECK(v.hang_up() && v.calls().isEmpty() && v.status() == "The call with bob ended: ended.",
 	      "hanging up did not end the call, said");
