@@ -97019,6 +97019,22 @@ does, written as the HOST PORT it keeps; a value with more than one colon (IPv6)
 config-set's lines say how a machine is named (`host.name`) and where it is reached; host-list
 says its names are each machine's `host.name`. The help's own slashes are dots.
 
+**A file stored a step at a time.** fuzzypickles' week on one group: `file-send` of 50 MB on a
+loaded machine said "could not store film.mkv" after about 10 s -- one `put file` request,
+its answer waited for ten seconds while the node went on storing. file-send, blob-add and
+notes-attach now begin the add, ask after it every 0.2 s until it is stored, as the window
+does (sec 1707), and say how far on a terminal's stderr; ^C cancels it at the node, and two
+minutes with no step taken cancel it, said. A node without steps is asked the old way.
+`FZN_TUNE_PUT_LEAF_US`, read by the faults build alone, makes each leaf of a put that much
+slower, so a test can hold a put past ten seconds at 8 MB. `tool/live_file_send.py`
+(livecheck-faults): a, 8 MB at 2 ms a leaf is sent in about 17 s while `status` is answered
+within a second throughout -- at d5903121's command line it is "could not store" at 11 s; b,
+blob-add of the same is stored. Sabotage: one entry, the add asked in one request.
+
+An option a face's own command names, which this parse does not know -- `fzp message-read
+--conversation` with no value, handed on -- is said as not written as its lines say, not
+guessed at.
+
 **Tests:** `tool/live_node_cli.py` o to r: o, every kind of mistake above and help by command;
 p, the table but load-show --at (one host has no other machine to go through); q, the three
 refusals, and nothing made; r, no address said with its line, net/address HOST:PORT set and

@@ -29017,6 +29017,13 @@ SABOTAGES = [
 		"live_node_cli r only: unsend off is said without how it is turned on -- sec 1982",
 	),
 	(
+		"cli-file-stored-in-one-request",
+		"cli/node_cli.c",
+		"\tif (fzn_rpc_blob_add_begin(&g_call, path, strlen(path), tier, &id) != FZN_RPC_OK)\n",
+		"\tif (1)\n",
+		"live_file_send a only: a file the node stores past ten seconds is not sent, could not store -- sec 1982",
+	),
+	(
 		"typing-asked-word-lost",
 		"node/daemon.c",
 		"\t\t\t\ttyping_owe(to, word);\n",

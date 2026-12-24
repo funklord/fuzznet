@@ -23,6 +23,7 @@
 #include <sys/wait.h>
 #endif
 #include "../local/rpc_compat.h"
+#include <signal.h> /* an add stopped by ^C is cancelled at the node */
 #include <time.h>
 #include <unistd.h>
 
@@ -895,6 +896,12 @@ static int option_unknown(const char *verb, const char *flag) {
 		f.verb = NULL;
 		entries_each(flag_guess_entry, &f);
 	}
+	/* ONE ITS LINES NAME, which this parse does not know -- a face's own,
+	 * handed on for being written otherwise: said so, not guessed at. */
+	if (g.n && g.dist[0] == 0 && f.verb) {
+		fprintf(stderr, "%s: %s %s was not written as its lines say\n", g_face->name, verb, flag);
+		return verb_misused(verb);
+	}
 	fprintf(stderr, "%s: %s does not take %s", g_face->name, verb, flag);
 	guess_say(&g);
 	fputs("\n", stderr);
@@ -1343,6 +1350,75 @@ static int group_known(fzn_rpc_t *c, const char *group) {
 		if (strcmp(groups.entries[i].name, group) == 0 || strcmp(hex, group) == 0) return 1;
 	}
 	return 0;
+}
+
+/*
+ * A FILE INTO THE NODE A STEP AT A TIME, as the window adds one (sec 1707):
+ * begun, then asked after until it is stored, how far said on a terminal.
+ * In one request the node's answer was waited for ten seconds while it went
+ * on storing, and 50 MB on a loaded machine was "could not store" (sec
+ * 1982). ^C cancels it at the node; two minutes with no step taken ends it,
+ * cancelled, said. A node with no steps is asked the old way.
+ */
+static volatile sig_atomic_t add_stopped;
+static void add_on_signal(int sig) {
+	(void)sig;
+	add_stopped = 1;
+}
+
+static int blob_add_stepped(const char *path, uint8_t tier, fzn_rpc_blob_add_resp_t *out) {
+	uint64_t id = 0;
+	if (fzn_rpc_blob_add_begin(&g_call, path, strlen(path), tier, &id) != FZN_RPC_OK)
+		return fzn_rpc_blob_add(&g_call, path, strlen(path), tier, out);
+	const char *base = strrchr(path, '/');
+	base = base ? base + 1 : path;
+	const int tty = isatty(STDERR_FILENO);
+	void (*was)(int) = signal(SIGINT, add_on_signal);
+	add_stopped = 0;
+	uint64_t last_done = 0;
+	time_t moved = time(NULL);
+	int said = 0, rc = FZN_RPC_OK;
+	for (;;) {
+		fzn_rpc_blob_add_progress_t p;
+		rc = fzn_rpc_blob_add_poll(&g_call, id, &p);
+		if (rc != FZN_RPC_OK) break;
+		if (p.state == FZN_RPC_BLOB_ADD_DONE) {
+			*out = p.added;
+			break;
+		}
+		if (p.state == FZN_RPC_BLOB_ADD_FAILED || p.state == FZN_RPC_BLOB_ADD_NONE) {
+			snprintf(g_call.error, sizeof g_call.error, "%s",
+			         p.state == FZN_RPC_BLOB_ADD_FAILED && p.why[0] ? p.why : "the node let it go before it was stored");
+			rc = FZN_RPC_ERR_STORAGE_IO;
+			break;
+		}
+		if (p.done != last_done || p.state == FZN_RPC_BLOB_ADD_QUEUED) {
+			last_done = p.done;
+			moved = time(NULL);
+		}
+		if (add_stopped || time(NULL) - moved > 120) {
+			(void)fzn_rpc_blob_add_cancel(&g_call, id);
+			snprintf(g_call.error, sizeof g_call.error, "%s",
+			         add_stopped ? "stopped, as asked: nothing of it is kept"
+			                     : "the node took no step storing it for two minutes, so it was cancelled");
+			rc = FZN_RPC_ERR_STORAGE_IO;
+			break;
+		}
+		if (tty) {
+			cli_safe_t n;
+			if (p.state == FZN_RPC_BLOB_ADD_QUEUED)
+				fprintf(stderr, "\rstoring %s: waiting, %llu in line   ", cli_safe(base, &n), (unsigned long long)p.place);
+			else
+				fprintf(stderr, "\rstoring %s: %llu%%   ", cli_safe(base, &n),
+				        (unsigned long long)(p.total ? p.done * 100u / p.total : 0u));
+			said = 1;
+		}
+		const struct timespec nap = { 0, 200L * 1000L * 1000L };
+		(void)nanosleep(&nap, NULL);
+	}
+	if (said) fputs("\r\033[K", stderr);
+	signal(SIGINT, was);
+	return rc;
 }
 
 /* A REFUSAL ABOUT A CONTACT OR GROUP, said as the one that is not there
@@ -2111,7 +2187,7 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 		return 1;
 	}
 	const char *from = clean[0] ? clean : path;
-	const int stored = fzn_rpc_blob_add(&g_call, from, strlen(from), FZN_RPC_BLOB_TIER_PRIVATE, &added);
+	const int stored = blob_add_stepped(from, FZN_RPC_BLOB_TIER_PRIVATE, &added);
 	fzn_media_placeless_free(clean);
 	if (stored != FZN_RPC_OK) {
 		say("could not store %s: %s\n", path, g_call.error[0] ? g_call.error : fzn_rpc_err_str(stored));
@@ -3114,7 +3190,7 @@ static int do_notes_attach(const cli_opts_t *o) {
 		title = title ? title + 1 : o->file;
 	}
 	static fzn_rpc_blob_add_resp_t put;
-	int rc = fzn_rpc_blob_add(&g_call, o->file, strlen(o->file), FZN_RPC_BLOB_TIER_PRIVATE, &put);
+	int rc = blob_add_stepped(o->file, FZN_RPC_BLOB_TIER_PRIVATE, &put);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	uint8_t id[32];
 	rc = fzn_rpc_notes_attach(&g_call, parent, put.root, put.key, put.byte_len, title,
@@ -4617,8 +4693,7 @@ static int do_blob_add(const cli_opts_t *o) {
 		return 1;
 	}
 	static fzn_rpc_blob_add_resp_t v;
-	const int rc = fzn_rpc_blob_add(&g_call, o->file, strlen(o->file),
-	                                 o->private_tier ? FZN_RPC_BLOB_TIER_PRIVATE : FZN_RPC_BLOB_TIER_PUBLIC, &v);
+	const int rc = blob_add_stepped(o->file, o->private_tier ? FZN_RPC_BLOB_TIER_PRIVATE : FZN_RPC_BLOB_TIER_PUBLIC, &v);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* Root and key printed together and labelled as one thing:
 	 * the root alone names the ciphertext and is what a peer is

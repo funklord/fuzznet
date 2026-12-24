@@ -518,6 +518,17 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 		}
 		p->i++;
 		spent++;
+#ifdef FZN_TEST_FAULTS
+		/* A SLOW DISK, for a test only: each leaf this much longer, so a put
+		 * outlasts a one-request answer at a size a test can hold (sec 1982). */
+		{
+			const unsigned long us = FZN_TUNE("PUT_LEAF_US", 0u, 100000u);
+			if (us) {
+				const struct timespec nap = { 0, (long)us * 1000L };
+				(void)nanosleep(&nap, NULL);
+			}
+		}
+#endif
 	}
 	if (!p->placing && p->i == p->leaves) {
 		err = put_turn(files, finished, ref);
