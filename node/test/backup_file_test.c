@@ -63,6 +63,31 @@ static int holds(const char *rel, const void *bytes, size_t n)
 	return same;
 }
 
+/* HOW OFTEN A PASSPHRASE WAS STRETCHED: a taken name is refused before it is. */
+static unsigned stretched;
+
+static int stretch_counting(const uint8_t *password, size_t len, const uint8_t salt[FZN_BACKUP_SALT_LEN], uint32_t kib,
+                            uint32_t passes, uint8_t key[FZN_AEAD_KEY_LEN])
+{
+	stretched++;
+	return fzn_password_monocypher_key(password, len, salt, kib, passes, key);
+}
+
+/* THE NAME TO DROP A FILE AT while a backup is made, as another program might. */
+static const char *late_path;
+
+static int stretch_dropping(const uint8_t *password, size_t len, const uint8_t salt[FZN_BACKUP_SALT_LEN], uint32_t kib,
+                            uint32_t passes, uint8_t key[FZN_AEAD_KEY_LEN])
+{
+	FILE *f = fopen(late_path, "w");
+
+	if (f) {
+		(void)fputs("mine", f);
+		fclose(f);
+	}
+	return fzn_password_monocypher_key(password, len, salt, kib, passes, key);
+}
+
 static int there(const char *rel)
 {
 	struct stat st;
@@ -180,6 +205,32 @@ int main(void)
 	              && strstr(why, "there already") && there("file"),
 	      "a backup went over another, or took it away");
 	CHECK(!there("file.part"), "a backup made left its part-written file beside it");
+	/* A NAME THAT COMES WHILE IT IS MADE, after the look: dropped there by the passphrase's
+	 * stretching, which runs once the name was looked for. Not gone over, nor left beside. */
+	{
+		fzn_backup_t late = b;
+
+		late_path = at("file-late");
+		late.stretch = stretch_dropping;
+		CHECK(!fzn_backup_file_make(&late, late_path, (const uint8_t *)"pass", 4u, &files, &bytes, &why)
+		              && strstr(why, "there already") && !there("file-late.part"),
+		      "a backup went over a file that came to its name while it was made");
+		{
+			char held[16] = { 0 };
+			FILE *f = fopen(late_path, "r");
+
+			CHECK(f && fread(held, 1, sizeof(held) - 1u, f) == 4u && !strcmp(held, "mine"),
+			      "the file that came to the name was not left as it was");
+			if (f)
+				fclose(f);
+		}
+		(void)unlink(late_path);
+		late.stretch = stretch_counting;
+		stretched = 0;
+		CHECK(!fzn_backup_file_make(&late, at("file"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
+		              && strstr(why, "there already") && !stretched,
+		      "a taken name was refused only once the backup was made");
+	}
 	/* ONE CUT SHORT BEFORE: its part is left as it is, and said. */
 	put("file3.part", "half", 4u);
 	CHECK(!fzn_backup_file_make(&b, at("file3"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)

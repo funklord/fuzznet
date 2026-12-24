@@ -279,7 +279,11 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 	m->b = b;
 	m->why = why;
 	m->fd = -1;
-	if (!b->rng->fill(b->rng->ctx, salt, sizeof(salt)))
+	/* A NAME TAKEN IS REFUSED AT ONCE, not when the whole file is written: for a large store
+	 * that was minutes in which the node answered nobody (fuzzypickles, 2026-12-24). */
+	if (lstat(path, &st) == 0)
+		ok = no(why, "a file of that name is there already");
+	else if (!b->rng->fill(b->rng->ctx, salt, sizeof(salt)))
 		ok = no(why, "no randomness");
 	else if (!b->stretch(password, len, salt, kib, passes, m->key)
 	         || fzn_backup_file_head_build(head, sizeof(head), MAGIC, 1u, kib, passes, salt, &wrote) != SITU_OK)
@@ -301,10 +305,17 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 		if (close(m->fd) != 0 && ok)
 			ok = no(why, "the file would not reach the disk");
 		/* NOTHING OF THAT NAME is gone over: the last good backup, or
-		 * anything else put there. */
-		if (ok && lstat(path, &st) == 0)
+		 * anything else put there -- also what comes to it at the last moment,
+		 * which a look before a rename does not see: a link refuses a name that
+		 * is there (fuzzypickles, 2026-12-24). A file system with no links (vfat)
+		 * is put in place by the look and the rename, as before. */
+		if (ok && link(part, path) == 0)
+			(void)unlink(part);
+		else if (ok && errno == EEXIST)
 			ok = no(why, "a file of that name is there already");
-		if (ok && rename(part, path) != 0)
+		else if (ok && lstat(path, &st) == 0)
+			ok = no(why, "a file of that name is there already");
+		else if (ok && rename(part, path) != 0)
 			ok = no(why, "the file would not be put in place");
 		if (ok)
 			dir_synced(path);

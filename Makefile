@@ -9560,7 +9560,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 320 python3 tool/live_load.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.
 	@timeout 700 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
-	@# AND AS THE GROUPS THEY ARE IN SEE IT, sec 1967.
+	@# AND AS THE GROUPS THEY ARE IN SEE IT, sec 1977.
 	@TMPDIR=/dev/shm timeout 660 python3 tool/live_first_host_group.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd

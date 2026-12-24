@@ -96744,6 +96744,15 @@ own answering eleven seconds in is waited for), `live_identity` d (a backup said
 longer counted). Thirteen sabotage entries, and `backup-over-another`,
 `live-backup-said-after` and `live-backup-not-made-counts` moved to the checks that now guard them.
 
+**And a name that comes at the last moment, or is taken from the start** (fuzzypickles,
+20261224T0936Z, by reading): the part was put in place by a look and a rename, which went over
+a file that came to the name between the two, and a name taken was refused only once the whole
+file was written -- minutes in which the node answered nobody. A taken name is now refused before
+anything is written, and the part is put in place by a link, which refuses a name that is there;
+a file system with no links (vfat) keeps the look and the rename. `backup_file_test`: a file
+dropped at the name while the passphrase is stretched is left as it was; a taken name is refused
+before the passphrase is stretched.
+
 ## 1980. A device replaced or revoked is taken out of charge with it, 2026-12-24 {#replaced-out}
 
 Status:  settled 2026-12-24

@@ -2355,9 +2355,9 @@ SABOTAGES = [
 	(
 		"backup-over-another",
 		"node/backup_file.c",
-		"\t\tif (ok && lstat(path, &st) == 0)\n",
-		"\t\tif (0)\n",
-		"a backup goes over the last good one -- sec 1761, put in place whole since sec 1979",
+		"\t\tif (ok && link(part, path) == 0)\n",
+		"\t\tif (ok && rename(part, path) == 0)\n",
+		"a backup goes over a file that came to its name while it was made; backup_file_test -- sec 1761, put in place whole since sec 1979",
 	),
 	(
 		"restore-cut-short-starts-over",
@@ -10361,6 +10361,13 @@ SABOTAGES = [
 		"\tif (on_since && (off_at > on_since || off_asked))\n",
 		"\tif (on_since && off_at > on_since)\n",
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
+	),
+	(
+		"backup-name-taken-found-late",
+		"node/backup_file.c",
+		"\tif (lstat(path, &st) == 0)\n\t\tok = no(why, \"a file of that name is there already\");\n\telse if (!b->rng",
+		"\tif (0)\n\t\tok = no(why, \"a file of that name is there already\");\n\telse if (!b->rng",
+		"a backup to a name taken is refused only once the whole file is written; backup_file_test",
 	),
 	(
 		"no-card-half-added",
@@ -32517,9 +32524,9 @@ SABOTAGES = [
 	(
 		"backup-file-not-put-in-place",
 		"node/backup_file.c",
-		"\t\tif (ok && rename(part, path) != 0)\n",
-		"\t\tif (ok && 0)\n",
-		"a backup made whole is left under its part name and never at its path; caught by backup_file_test -- sec 1979",
+		"\t\tif (ok && link(part, path) == 0)\n\t\t\t(void)unlink(part);\n",
+		"\t\tif (ok && link(part, path) == 0)\n\t\t\t(void)0;\n",
+		"a backup put in place leaves its part-written file beside it; caught by backup_file_test -- sec 1979",
 	),
 	(
 		"moved-verbs-not-routed",
