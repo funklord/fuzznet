@@ -9320,6 +9320,13 @@ SABOTAGES = [
 		"a name typed again takes away what that person could change -- sec 1851",
 	),
 	(
+		"visitors-check-box-sentence",
+		"gui/visitors_view.cpp",
+		"\tm_open = new QCheckBox(tr(\"Let visitors in\"), this);\n",
+		"\tm_open = new QCheckBox(tr(\"People with a login may configure this machine\"), this);\n",
+		"a check box's sentence, which cannot wrap, scrolls a phone's page sideways at font scale 1.5; visitors_view_test",
+	),
+	(
 		"connect-name-of-another",
 		"gui/connect_view.cpp",
 		"\t\tm_name->clear();\n\t\tm_who->clear();\n",

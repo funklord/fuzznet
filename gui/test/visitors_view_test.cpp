@@ -3,6 +3,7 @@
 #include "../visitors_view.h"
 #include "../rules_view.h"
 #include "shot.h"
+#include "font_scale.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -168,6 +169,16 @@ int main(int argc, char **argv)
 	CHECK(v.allow_all(1, true) && !strcmp(last, "set setting host visit/admin login:alice%20login:bob"),
 	      "bob's tick lost alice's");
 	snprintf(admins, sizeof admins, "login:alice%%20login:bob");
+	/* AT A PHONE'S FONT SCALE 1.5, 412 px wide, nothing scrolls sideways
+	 * (fuzzypickles' walk). */
+	{
+		QStringList wide;
+		const int width = fzn_test_width_at_scale(&v, 1.5, 412, &wide);
+
+		CHECK(width <= 412, "at font scale 1.5 the view is wider than a 412 px phone");
+		if (width > 412)
+			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
+	}
 	fzn_test_shot(&v, "visitors_view");
 	CHECK(v.allow_all(0, false) && !strcmp(last, "set setting host visit/admin login:bob"), "alice's was not taken alone");
 	CHECK(v.allow_all(1, false) && !strcmp(last, "remove setting host visit/admin"), "nobody left is a setting of nothing");

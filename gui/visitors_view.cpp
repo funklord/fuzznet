@@ -74,9 +74,15 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 {
 	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
-	m_open = new QCheckBox(tr("People with a login may configure this machine"), this);
-	auto *intro = fzn_plain_label(tr("From a machine that is not one of yours, with a name and a password you gave "
-	                                 "them. It makes nobody a device or a contact of yours."), this);
+	/* SHORT, AND THE SENTENCE BELOW IT: a check box's words do not wrap,
+	 * and "People with a login may configure this machine" scrolled a
+	 * phone's page sideways at font scale 1.5 (fuzzypickles' walk). */
+	m_open = new QCheckBox(tr("Let visitors in"), this);
+	m_open->setAccessibleName(tr("People with a login may configure this machine"));
+	auto *intro = fzn_plain_label(tr("Visitors, with a login, may configure this machine: from a machine that is "
+	                                 "not one of yours, with a name and a password you gave them. It makes nobody "
+	                                 "a device or a contact of yours."),
+	                              this);
 	intro->setWordWrap(true);
 	m_box = new QWidget(this);
 	auto *for_label = fzn_plain_label(tr("Logins for"), m_box);

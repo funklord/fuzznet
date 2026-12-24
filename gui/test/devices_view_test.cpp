@@ -12,6 +12,7 @@
 #include "../camera_feed.h"
 #include "../devices_view.h"
 #include "shot.h"
+#include "font_scale.h"
 extern "C" {
 #include "../../qr/qr.h"
 }
@@ -483,6 +484,16 @@ int main(int argc, char **argv)
 	for (QPushButton *b : v.findChildren<QPushButton *>())
 		if (b->isCheckable())
 			b->setChecked(true);
+	/* AT A PHONE'S FONT SCALE 1.5, 412 px wide, nothing scrolls sideways
+	 * (fuzzypickles' walk). */
+	{
+		QStringList wide;
+		const int width = fzn_test_width_at_scale(&v, 1.5, 412, &wide);
+
+		CHECK(width <= 412, "at font scale 1.5 the view is wider than a 412 px phone");
+		if (width > 412)
+			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
+	}
 	fzn_test_shot(&v, "devices_view");
 	if (failures) {
 		fprintf(stderr, "gui devices_view_test: %d of %d checks failed\n", failures, checks);

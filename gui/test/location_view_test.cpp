@@ -12,6 +12,7 @@
 #include <QLabel>
 #include "../location_view.h"
 #include "shot.h"
+#include "font_scale.h"
 #include "../compass_rose.h"
 
 #include <QApplication>
@@ -395,6 +396,16 @@ int main(int argc, char **argv)
 	silent = 0;
 	CHECK(0, "deliberate");
 	failures--;
+	/* AT A PHONE'S FONT SCALE 1.5, 412 px wide, nothing scrolls sideways
+	 * (fuzzypickles' walk). */
+	{
+		QStringList wide;
+		const int width = fzn_test_width_at_scale(&v, 1.5, 412, &wide);
+
+		CHECK(width <= 412, "at font scale 1.5 the view is wider than a 412 px phone");
+		if (width > 412)
+			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
+	}
 	fzn_test_shot(&v, "location_view");
 	if (failures) {
 		fprintf(stderr, "gui location_view_test: %d of %d checks failed\n", failures, checks);

@@ -11,6 +11,7 @@
 #include "../calendar_view.h"
 #include "../compact.h"
 #include "shot.h"
+#include "font_scale.h"
 
 #include <QApplication>
 #include <QTableView>
@@ -190,6 +191,16 @@ int main(int argc, char **argv)
 		CHECK(v.show_day(QDate(2030, 1, 1)) && v.rows() == QStringList({ "12:00–10:00  Conference", "08:00  Call home  (Family)", "09:00  Early" }),
 		      "a phone's own event is not among fuzznet's by its time");
 		v.set_outside(nullptr);
+	}
+	/* AT A PHONE'S FONT SCALE 1.5, 412 px wide, nothing scrolls sideways
+	 * (fuzzypickles' walk). */
+	{
+		QStringList wide;
+		const int width = fzn_test_width_at_scale(&v, 1.5, 412, &wide);
+
+		CHECK(width <= 412, "at font scale 1.5 the view is wider than a 412 px phone");
+		if (width > 412)
+			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
 	}
 	fzn_test_shot(&v, "calendar_view");
 	silent = 1;

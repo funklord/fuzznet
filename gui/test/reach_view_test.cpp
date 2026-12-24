@@ -12,6 +12,7 @@
 
 #include "../reach_view.h"
 #include "shot.h"
+#include "font_scale.h"
 
 #include <QApplication>
 #include <QAbstractItemView>
@@ -282,6 +283,16 @@ int main(int argc, char **argv)
 			CHECK(said && peers && row && said->y() > row->y() && said->y() < peers->y(),
 			      "the relay's answer was not under its row, above the peers");
 			v.hide();
+		}
+		/* AT A PHONE'S FONT SCALE 1.5, 412 px wide, nothing scrolls sideways
+		 * (fuzzypickles' walk). */
+		{
+			QStringList wide;
+			const int width = fzn_test_width_at_scale(&v, 1.5, 412, &wide);
+
+			CHECK(width <= 412, "at font scale 1.5 the view is wider than a 412 px phone");
+			if (width > 412)
+				fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
 		}
 		fzn_test_shot(&v, "reach_view");
 		CHECK(v.choose_relaying(false) && row && row->isHidden() && v.relay_said().isEmpty(),
