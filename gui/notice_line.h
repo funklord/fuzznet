@@ -23,6 +23,7 @@
 #ifndef FZN_GUI_NOTICE_LINE_H
 #define FZN_GUI_NOTICE_LINE_H
 
+#include "announce.h"
 #include "plain_label.h"
 #include <QFrame>
 #include <QHBoxLayout>
@@ -66,6 +67,7 @@ public:
 		m_action->setText(QString());
 		m_action->hide();
 		setVisible(!text.isEmpty());
+		heard(text, from_refresh);
 		/* TOLD, sec 1533: what an act came to, for a host's log -- not a
 		 * refresh's word, nor an offer. */
 		if (m_said && !text.isEmpty() && !from_refresh)
@@ -84,6 +86,7 @@ public:
 		m_action->setText(action);
 		m_action->setVisible(!action.isEmpty() && m_act);
 		setVisible(!text.isEmpty());
+		heard(text, false);
 	}
 
 	void clear() { say(QString()); }
@@ -112,12 +115,30 @@ public:
 	}
 
 private:
+	/* SAID TO A SCREEN READER TOO, as qtkit_notice_bar says it: a notice
+	 * appearing was silent to somebody who cannot see it appear
+	 * (fuzzypickles' a11y walk). A refresh's words are said when they
+	 * change, not at every poll; an act's every time. */
+	void heard(const QString &text, bool from_refresh)
+	{
+		if (text.isEmpty()) {
+			m_heard.clear();
+			return;
+		}
+		if (from_refresh && text == m_heard)
+			return;
+		m_heard = text;
+		setAccessibleName(text);
+		fzn_announce(this);
+	}
+
 	QLabel *m_text;
 	QPushButton *m_action;
 	QPushButton *m_dismiss;
 	std::function<void()> m_act;
 	std::function<void(const QString &)> m_said;
 	bool m_refresh = false;
+	QString m_heard;
 };
 
 #endif /* FZN_GUI_NOTICE_LINE_H */

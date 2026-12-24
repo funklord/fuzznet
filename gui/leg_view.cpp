@@ -1,5 +1,6 @@
 /* This host's legs, as a widget: leg_view.h, sec 1210. */
 #include "leg_view.h"
+#include "announce.h"
 #include "tab_leaves.h"
 #include "compact.h"
 #include "plain_label.h"
@@ -68,6 +69,7 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	budget_row->addWidget(m_budget_per);
 	budget_row->addStretch(1);
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_summary);

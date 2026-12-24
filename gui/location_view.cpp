@@ -1,5 +1,6 @@
 /* Positions shared with this user, as a widget: gui/location_view.h, sec 1109. */
 #include "location_view.h"
+#include "announce.h"
 #include "tab_leaves.h"
 #include "compact.h"
 #include "plain_label.h"
@@ -102,6 +103,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_map = new QPushButton(tr("Show on a map"), this);
 	m_map->setAccessibleName(tr("Show the chosen contact's position on a map"));
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	/* THREE SHORT ROWS, sec 1120: the four buttons on one made the view 474

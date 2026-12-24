@@ -360,6 +360,24 @@ int main(int argc, char **argv)
 	      "a conversation muted still asked for attention, or lost its count");
 	CHECK(v.actions(0, 0).contains("Unmute") && v.act(0, 0, "Unmute") && !bob_muted && v.unread_total() == 2,
 	      "a conversation was not unmuted");
+	/* THE ANSWER SAID TO A SCREEN READER, once it has settled on the line
+	 * (gui/announce.h; fuzzypickles' a11y walk). */
+	{
+		QElapsedTimer waited;
+
+		v.resize(1024, 768);
+		v.show();
+		QCoreApplication::processEvents();
+		fzn_test_heard().clear();
+		CHECK(v.act(0, 0, "Mute"), "bob was not muted again");
+		waited.start();
+		while (!fzn_test_heard().contains("bob is muted on this device.") && waited.elapsed() < 3000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		CHECK(fzn_test_heard() == QStringList({ "bob is muted on this device." }),
+		      "the answer to muting bob was not said to a screen reader, or said more than once");
+		(void)v.act(0, 0, "Unmute");
+		v.hide();
+	}
 	many_muted = 1;
 	CHECK(v.refresh() && v.muted("bob") && !v.muted("dan"), "the eighteenth conversation muted was not muted");
 	many_muted = 0;

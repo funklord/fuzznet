@@ -1,5 +1,6 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
+#include "announce.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -205,6 +206,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_details = new QPushButton(tr("Details"), this);
 	m_details->setToolTip(tr("See and correct the chosen track's title, artist and album"));
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	auto *row = new QHBoxLayout;

@@ -11,6 +11,7 @@
 #define FZN_GUI_TEST_SHOT_H
 
 #include <QAbstractItemView>
+#include <QAccessible>
 #include <QCalendarWidget>
 #include <QCoreApplication>
 #include <QHeaderView>
@@ -92,6 +93,33 @@ static inline void fzn_test_compact(QWidget *view, const char *name)
 	if (!shown)
 		view->hide();
 	QCoreApplication::processEvents();
+}
+
+/* WHAT A SCREEN READER WAS TOLD TO SAY: the words of each QAccessible::Alert raised since
+ * the first call, which starts listening. */
+static inline QStringList &fzn_test_heard_list()
+{
+	static QStringList heard;
+	return heard;
+}
+
+static inline void fzn_test_hear(QAccessibleEvent *event)
+{
+	QAccessibleInterface *iface = event->type() == QAccessible::Alert ? event->accessibleInterface() : nullptr;
+
+	if (iface)
+		fzn_test_heard_list() << iface->text(QAccessible::Name);
+}
+
+static inline QStringList &fzn_test_heard()
+{
+	static bool listening;
+
+	if (!listening) {
+		listening = true;
+		QAccessible::installUpdateHandler(fzn_test_hear);
+	}
+	return fzn_test_heard_list();
 }
 
 static inline void fzn_test_shot(QWidget *view, const char *name)

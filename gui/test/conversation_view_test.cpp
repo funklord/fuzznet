@@ -741,11 +741,16 @@ int main(int argc, char **argv)
 			bar->setValue(bar->maximum());
 		CHECK(!v.watch_now(), "the watch refreshed with nothing new");
 		bob_more = 1;
+		fzn_test_heard().clear();
 		CHECK(v.watch_now() && v.lines().filter("bob: are you there").size() == 1,
 		      "a line that arrived was not shown by the watch");
+		/* AND SAID TO A SCREEN READER, once (fuzzypickles' a11y walk). */
+		CHECK(fzn_test_heard().size() == 1 && fzn_test_heard().value(0).contains("are you there"),
+		      "a line that arrived in the open conversation was not said to a screen reader");
 		app.processEvents();
 		CHECK(bar && bar->value() == bar->maximum(), "a reader at the end had to scroll to see the new line");
-		CHECK(!v.watch_now(), "the watch refreshed again for a line already shown");
+		CHECK(!v.watch_now() && fzn_test_heard().size() == 1,
+		      "the watch refreshed again for a line already shown, or said it again");
 		bob_more = 0;
 		(void)v.refresh();
 		/* A CALL IS AMONG THE LINES, and the watch sees it (fuzzypickles'
@@ -982,8 +987,11 @@ int main(int argc, char **argv)
 
 	refuse_send = 1;
 	v.set_text("still here");
+	fzn_test_heard().clear();
 	CHECK(!v.send() && v.text() == "still here" && v.status() == "bob is not reachable",
 	      "a refused line lost what was typed, or the node's words");
+	/* A FAILURE SAID TO A SCREEN READER, as the notice shows it. */
+	CHECK(fzn_test_heard().contains("bob is not reachable"), "a refused line was not said to a screen reader");
 	refuse_send = 0;
 
 	v.set_text("   ");

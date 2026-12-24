@@ -1,6 +1,7 @@
 /* See connect_view.h. */
 
 #include "connect_view.h"
+#include "announce.h"
 #include "compact.h"
 #include "combo.h"
 #include "phone_layout.h"
@@ -85,6 +86,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_machines = new fzn_combo_box(this);
 	m_machines->setAccessibleName(tr("The machine this window configures"));
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	m_let = new QPushButton(tr("Let my other devices configure it"), this);
 	m_let->hide();

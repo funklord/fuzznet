@@ -1,5 +1,6 @@
 /* Calls, as a widget: gui/call_view.h, sec 1142. */
 #include "call_view.h"
+#include "announce.h"
 #include "compact.h"
 #include "combo.h"
 #include "plain_label.h"
@@ -51,6 +52,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_decline = new QPushButton(tr("Decline"), this);
 	m_hang_up = new QPushButton(tr("Hang up"), this);
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	/* NOTHING BUT "No call." WHEN THERE IS NONE, sec 1809: the empty list

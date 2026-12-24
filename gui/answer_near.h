@@ -23,9 +23,12 @@
 #ifndef FZN_GUI_ANSWER_NEAR_H
 #define FZN_GUI_ANSWER_NEAR_H
 
+#include "announce.h"
+
 #include <QAbstractButton>
 #include <QBoxLayout>
 #include <QComboBox>
+#include <QLabel>
 #include <QLayout>
 #include <QLayoutItem>
 #include <QLineEdit>
@@ -75,6 +78,10 @@ static inline void fzn_answer_near(QWidget *view, QWidget *line)
 {
 	if (!view || !line)
 		return;
+	/* AND SAID TO A SCREEN READER as it changes (gui/announce.h): the
+	 * answer to an act, and a failure, were silent to one. */
+	if (auto *label = qobject_cast<QLabel *>(line))
+		fzn_announce_changes(label);
 	for (QAbstractButton *b : view->findChildren<QAbstractButton *>())
 		QObject::connect(b, &QAbstractButton::clicked, line, [view, line, b]() { fzn_answer_move(view, line, b); });
 	for (QComboBox *c : view->findChildren<QComboBox *>())

@@ -1,5 +1,6 @@
 /* How this host is reached, as a widget: gui/reach_view.h, sec 1134. */
 #include "reach_view.h"
+#include "announce.h"
 #include "compact.h"
 #include "count_words.h"
 #include "plain_label.h"
@@ -143,6 +144,7 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_load->setWordWrap(true);
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	auto *outside_row = new QHBoxLayout;

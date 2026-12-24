@@ -1,6 +1,7 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include "announce.h"
 #include "tab_leaves.h"
 #include "compact.h"
 #include "keep_place.h"
@@ -1064,6 +1065,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_up = new QPushButton(QStringLiteral("Up"), this);
 	m_location = fzn_plain_label(this);
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the

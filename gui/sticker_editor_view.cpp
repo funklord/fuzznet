@@ -1,6 +1,7 @@
 /* Authoring a sticker pack: sticker_editor_view.h, sec 1568 -- fuzzypickles'
  * sticker editor, moved here on its author's word. */
 #include "sticker_editor_view.h"
+#include "announce.h"
 #include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
@@ -328,6 +329,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	m_build_button->setObjectName(QStringLiteral("sticker_editor_build"));
 	m_build_button->setAccessibleDescription(tr("Builds the pack from these stickers and their art, and keeps it"));
 	m_status = fzn_plain_label(m_bottom_box);
+	fzn_announce_changes(m_status);
 	m_status->setObjectName(QStringLiteral("sticker_editor_status"));
 	m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	m_status->setWordWrap(true);

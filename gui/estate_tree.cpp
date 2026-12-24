@@ -1,6 +1,7 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
 #include "keep_place.h"
+#include "announce.h"
 #include "contrast.h"
 #include "choose_accessible.h"
 #include "count_words.h"
@@ -105,6 +106,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_tree->header()->setStretchLastSection(true);
 	m_status = fzn_plain_label(this);
+	fzn_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	auto *way = new QHBoxLayout;
 	way->addWidget(m_machines);

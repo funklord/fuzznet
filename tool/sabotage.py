@@ -967,6 +967,27 @@ SABOTAGES = [
 		"Tab moves on from the hosts table (fuzzypickles' a11y walk)",
 	),
 	(
+		"notice-line-silent",
+		"gui/notice_line.h",
+		"\t\tfzn_announce(this);\n",
+		"",
+		"what a notice line says is said to a screen reader (fuzzypickles' a11y walk)",
+	),
+	(
+		"conversation-view-arrival-silent",
+		"gui/conversation_view.cpp",
+		"\t\tfzn_announce(m_lines, i);\n",
+		"",
+		"a line arriving in the open conversation is said to a screen reader (fuzzypickles' a11y walk)",
+	),
+	(
+		"answer-near-silent",
+		"gui/answer_near.h",
+		"\t\tfzn_announce_changes(label);\n",
+		"",
+		"a view's answer line is said to a screen reader (fuzzypickles' a11y walk)",
+	),
+	(
 		"contacts-view-badge-faint",
 		"gui/contacts_view.cpp",
 		"cell->setForeground(fzn_dim(palette()));",

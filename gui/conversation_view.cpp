@@ -1,5 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
+#include "announce.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -1390,6 +1391,12 @@ bool fzn_conversation_view::refresh_lines()
 	QByteArray top_id;
 	QString top_text;
 
+	/* THE LINES SHOWN ALREADY, in the conversation still open: one not
+	 * among them that came in has arrived, and is said. */
+	QSet<QByteArray> shown;
+	const bool same = m_place_for == m_contact && m_lines->count() > 0;
+	for (int i = 0; same && i < m_lines->count(); i++)
+		shown.insert(m_lines->item(i)->data(ROLE_ID).toByteArray());
 	if (m_place_for != m_contact || m_lines->count() == 0)
 		m_follow = true;
 	const bool at_end = m_follow;
@@ -1403,6 +1410,17 @@ bool fzn_conversation_view::refresh_lines()
 	const bool r = fill_lines();
 	m_place_for = m_contact;
 	m_newest_seen = r ? newest_now() : QByteArray();
+	/* SAID TO A SCREEN READER, the newest that arrived while it was open:
+	 * a message arriving was silent to one (fuzzypickles' a11y walk). */
+	for (int i = m_lines->count(); same && isVisible() && i-- > 0;) {
+		const QListWidgetItem *it = m_lines->item(i);
+		const QByteArray id = it->data(ROLE_ID).toByteArray();
+
+		if (!it->data(ROLE_IN).toBool() || id.isEmpty() || shown.contains(id))
+			continue;
+		fzn_announce(m_lines, i);
+		break;
+	}
 	if (at_end) {
 		m_lines->scrollToBottom();
 	} else {
