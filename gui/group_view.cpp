@@ -2,6 +2,7 @@
 #include "group_view.h"
 
 #include <qtkit/qtkit_flow_layout.h>
+#include "contrast.h"
 #include "count_words.h"
 #include "answer_near.h"
 #include "plain_label.h"
@@ -200,7 +201,7 @@ bool fzn_group_view::refresh()
 		item->setData(ROLE_NAME, you ? QString() : name);
 		item->setData(ROLE_ADMIN, (bool)m->admin);
 		if (!badge.isEmpty() && stale)
-			item->setForeground(palette().brush(QPalette::Disabled, QPalette::Text));
+			item->setForeground(fzn_dim(palette()));
 		if (!name.isEmpty())
 			in.insert(name);
 	}

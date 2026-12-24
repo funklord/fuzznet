@@ -8,6 +8,7 @@
  */
 
 #include "../contacts_view.h"
+#include "../contrast.h"
 #include "../check_view.h"
 #include "shot.h"
 #include "../qr_frame.h"
@@ -435,7 +436,8 @@ int main(int argc, char **argv)
 		v.refresh();
 		const QTableWidgetItem *bob = table ? table->item(0, 2) : nullptr;
 		CHECK(bob && bob->text() == "near, 2 h ago"
-		              && bob->foreground().color() == v.palette().color(QPalette::Disabled, QPalette::Text)
+		              && bob->foreground().color() != v.palette().color(QPalette::Text)
+		              && fzn_contrast(bob->foreground().color(), v.palette().color(QPalette::Base)) >= FZN_CONTRAST_LEAST
 		              && table->item(1, 2)->text().isEmpty(),
 		      "a contact's badge was not said on its row, dimmed when stale");
 		v.set_badge(nullptr);

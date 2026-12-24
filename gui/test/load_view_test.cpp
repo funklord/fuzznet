@@ -1,5 +1,6 @@
 /* load_view_test -- the hosts' load as drawn, at a desktop's width and a phone's. */
 #include "../load_feed.h"
+#include "../contrast.h"
 #include "shot.h"
 
 extern "C" {
@@ -117,6 +118,22 @@ static void fed(void)
 	CHECK(v->said(1).contains(QStringLiteral("not heard for 100 second")), "a machine silent for long looks as if it were here");
 	CHECK(v->said(2).startsWith(QStringLiteral("laptop, does not say")) && v->said(3) == QStringLiteral("phone, has not answered yet"),
 	      "why a machine has no bars is not said");
+	/* AND SAID IN WORDS THAT READ, dimmed: the palette's disabled colour
+	 * was about 1.9 to 1 (fuzzypickles' a11y walk). Its darkest point is
+	 * where the words are inked. */
+	{
+		QWidget *phone = nullptr;
+		for (QWidget *w : v->findChildren<QWidget *>())
+			if (w->accessibleName() == QStringLiteral("phone, has not answered yet"))
+				phone = w;
+		const QImage shot = phone ? phone->grab().toImage() : QImage();
+		const QColor ground = v->palette().color(QPalette::Window);
+		double most = 1.0;
+		for (int y = 0; y < shot.height(); y++)
+			for (int x = 0; x < shot.width(); x++)
+				most = qMax(most, fzn_contrast(shot.pixelColor(x, y), ground));
+		CHECK(phone && most >= FZN_CONTRAST_LEAST, "a machine that has not answered was said too faint to read");
+	}
 	fzn_test_shot(&window, "load_view_fed");
 	/* THE NODE GONE: its last numbers grey, and why. */
 	gone = 1;

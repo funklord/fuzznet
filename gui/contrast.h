@@ -58,6 +58,22 @@ inline QColor fzn_readable(const QColor &ink, const QColor &ground)
 	return far;
 }
 
+/* WORDS SHOWN DIMMER THAN THE REST that are still to be read -- a member out
+ * of touch, a badge gone stale, how old a position is: the palette's
+ * disabled `ink`, made to read on `ground` and, for an item view's rows, on
+ * its alternate rows too. The disabled colour itself is about 1.9 to 1 on a
+ * light palette, which says "not to be used" and is not meant to be read
+ * (fuzzypickles' a11y walk). */
+inline QColor fzn_dim(const QPalette &pal, QPalette::ColorRole ink = QPalette::Text,
+                      QPalette::ColorRole ground = QPalette::Base)
+{
+	QColor c = fzn_readable(pal.color(QPalette::Disabled, ink), pal.color(QPalette::Active, ground));
+
+	if (ground == QPalette::Base)
+		c = fzn_readable(c, pal.color(QPalette::Active, QPalette::AlternateBase));
+	return c;
+}
+
 /* A BUBBLE'S COLOURS: its fill, its words, and the small line beneath. This
  * user's is the palette's highlight mixed into what the log is drawn on, as
  * much of it as leaves the words well read, so it is a tint of a light log

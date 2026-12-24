@@ -10,6 +10,7 @@
  */
 
 #include "../estate_tree.h"
+#include "../contrast.h"
 #include "../rpc_ask.h"
 #include "shot.h"
 #include "../menu_exec.h"
@@ -188,6 +189,10 @@ int main(int argc, char **argv)
 	CHECK(v.lines().size() == 3 && tree && tree->topLevelItem(0)->child(0)->foreground(0).color()
 	                                                != tree->topLevelItem(0)->child(1)->foreground(0).color(),
 	      "the filter did not hide a machine without the program and grey another program's peer");
+	/* GREY, AND STILL READ (fuzzypickles' a11y walk). */
+	CHECK(tree && fzn_contrast(tree->topLevelItem(0)->child(0)->foreground(0).color(), v.palette().color(QPalette::Base)) >= FZN_CONTRAST_LEAST
+	              && fzn_contrast(tree->topLevelItem(0)->child(1)->foreground(0).color(), v.palette().color(QPalette::Base)) >= FZN_CONTRAST_LEAST,
+	      "another program's peer was greyed past reading");
 	v.show_program(QString());
 	const int raid = v.add_column("Array");
 	v.set_cell(BACKUP_M, raid, "RAID 6 degraded", 2);

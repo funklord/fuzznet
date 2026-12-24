@@ -9,6 +9,7 @@
 #include "../call_bar.h"
 #include "../call_audio.h"
 #include "../call_video.h"
+#include "../contrast.h"
 #include "../rpc_ask.h"
 
 #include <QApplication>
@@ -18,6 +19,7 @@
 #include <QImage>
 #include <QList>
 #include <QPushButton>
+#include <QRegularExpression>
 
 #include <stdio.h>
 #include <string.h>
@@ -78,6 +80,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "add call dave audio"))
 		return (size_t)snprintf(reply, cap, "error no such contact\n");
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
+}
+
+/* THE GROUND A BUTTON'S STYLE SHEET PAINTS, black where it names none. */
+static QColor ground_of(const QPushButton *b)
+{
+	const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("background: (#[0-9a-f]{6})")).match(b->styleSheet());
+
+	return m.hasMatch() ? QColor(m.captured(1)) : QColor(Qt::black);
 }
 
 int main(int argc, char **argv)
@@ -196,8 +206,14 @@ int main(int argc, char **argv)
 			bar.show();
 			app.processEvents();
 			CHECK(answer && decline && decline->geometry().right() < answer->geometry().left()
-			              && decline->styleSheet().contains("#d93025") && answer->styleSheet().contains("#1e8e3e"),
+			              && ground_of(decline).red() > ground_of(decline).green()
+			              && ground_of(answer).green() > ground_of(answer).red(),
 			      "the ringing screen did not put Decline red on the left and Answer green on the right");
+			/* AND THEIR WHITE WORDS READ: white on #1e8e3e was 4.2 to 1
+			 * (fuzzypickles' a11y walk). */
+			CHECK(answer && decline && fzn_contrast(ground_of(answer), Qt::white) >= FZN_CONTRAST_LEAST
+			              && fzn_contrast(ground_of(decline), Qt::white) >= FZN_CONTRAST_LEAST,
+			      "white on the ringing screen's Answer or Decline was too faint to read");
 		}
 		CHECK(bar.refresh() && told.size() == 1, "the host was told again while the same call rang");
 		CHECK(bar.answer() && !bar.screen() && answer->minimumHeight() == 0 && told == QList<bool>({ true, false }),

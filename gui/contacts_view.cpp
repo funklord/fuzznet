@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "contrast.h"
 #include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
@@ -750,7 +751,7 @@ bool fzn_contacts_view::refresh()
 				said += (said.isEmpty() ? QString() : QStringLiteral(" -- ")) + badge;
 			auto *cell = new QTableWidgetItem(said);
 			if (!badge.isEmpty() && stale)
-				cell->setForeground(palette().brush(QPalette::Disabled, QPalette::Text));
+				cell->setForeground(fzn_dim(palette()));
 			m_contacts->setItem((int)i, 2, cell);
 		}
 		m_keys->contact.append(QByteArray((const char *)p->root_pubkey, 32));

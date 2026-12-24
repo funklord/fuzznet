@@ -8,6 +8,7 @@
  */
 
 #include "../group_view.h"
+#include "../contrast.h"
 #include "shot.h"
 
 #include <QApplication>
@@ -117,8 +118,9 @@ int main(int argc, char **argv)
 		QListWidget *list = v.findChild<QListWidget *>();
 		CHECK(v.refresh() && v.members().contains("bob (admin) -- 2 km away") && v.members().contains("carol -- seen 3 h ago")
 		              && v.members().value(0) == "you" && list
-		              && list->item(2)->foreground().color() != list->item(1)->foreground().color(),
-		      "a member's badge was not said on its row, or a stale one not dimmed");
+		              && list->item(2)->foreground().color() != list->item(1)->foreground().color()
+		              && fzn_contrast(list->item(2)->foreground().color(), v.palette().color(QPalette::Base)) >= FZN_CONTRAST_LEAST,
+		      "a member's badge was not said on its row, or a stale one not dimmed, or dimmed past reading");
 	}
 	v.set_badge(nullptr);
 	(void)v.refresh();

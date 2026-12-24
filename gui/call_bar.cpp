@@ -378,9 +378,11 @@ void fzn_call_bar::as_screen(bool on)
 		b->setMinimumHeight(on ? 4 * QFontMetrics(big).height() : 0);
 	}
 	/* RED AND GREEN on the screen, whatever the scheme, as every phone's
-	 * are: the colours are the buttons' meaning before their words. */
+	 * are: the colours are the buttons' meaning before their words. Each
+	 * dark enough that its white words read at 4.5 to 1: #1e8e3e was 4.2
+	 * (fuzzypickles' a11y walk). */
 	m_decline->setStyleSheet(on ? QStringLiteral("QPushButton { background: #d93025; color: white; }") : QString());
-	m_answer->setStyleSheet(on ? QStringLiteral("QPushButton { background: #1e8e3e; color: white; }") : QString());
+	m_answer->setStyleSheet(on ? QStringLiteral("QPushButton { background: #188038; color: white; }") : QString());
 }
 
 bool fzn_call_bar::respond(const char *what, int state)

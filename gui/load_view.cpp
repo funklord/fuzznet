@@ -1,6 +1,7 @@
 /* See load_view.h. */
 
 #include "load_view.h"
+#include "contrast.h"
 
 #include "plain_label.h"
 
@@ -131,7 +132,12 @@ private:
 		return y + line() + 2;
 	}
 
-	QColor words() const { return palette().color(m_row.away_s > 0 || !m_row.instead.isEmpty() ? QPalette::Disabled : QPalette::Active, QPalette::WindowText); }
+	QColor words() const
+	{
+		/* DIMMED, AND STILL READ (fuzzypickles' a11y walk). */
+		return m_row.away_s > 0 || !m_row.instead.isEmpty() ? fzn_dim(palette(), QPalette::WindowText, QPalette::Window)
+		                                                    : palette().color(QPalette::WindowText);
+	}
 
 	void fill(QPainter *p, const QRect &track, int percent, bool up) const
 	{

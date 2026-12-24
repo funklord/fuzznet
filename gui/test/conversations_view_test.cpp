@@ -9,6 +9,7 @@
  */
 
 #include "../conversations_view.h"
+#include "../contrast.h"
 #include "shot.h"
 #include "../menu_exec.h"
 
@@ -587,6 +588,7 @@ int main(int argc, char **argv)
 		      "bob's two unread were not a mark of their own");
 		CHECK(bob && dan && bob->text(1) == "near" && dan->text(1) == "2 h ago"
 		              && dan->foreground(1) != bob->foreground(1)
+		              && fzn_contrast(dan->foreground(1).color(), v.palette().color(QPalette::Base)) >= FZN_CONTRAST_LEAST
 		              && v.shown().at(1) == "  bob -- see you at 8 [near] -- 23:50 (2 unread)",
 		      "the host's badge was not beside each contact, the stale one dimmed");
 	}

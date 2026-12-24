@@ -1,5 +1,6 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "conversations_view.h"
+#include "contrast.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -659,7 +660,7 @@ void fzn_conversations_view::lay_out()
 			QFont bold = item->font(3);
 			bold.setBold(true);
 			item->setFont(3, bold);
-			item->setForeground(3, r.muted ? palette().brush(QPalette::Disabled, QPalette::Text)
+			item->setForeground(3, r.muted ? QBrush(fzn_dim(palette()))
 			                               : palette().brush(QPalette::Highlight));
 			item->setData(3, Qt::AccessibleTextRole, tr("%n unread", nullptr, (int)r.unread));
 		}
@@ -669,7 +670,7 @@ void fzn_conversations_view::lay_out()
 			const QString badge = m_badge(r.name, &stale);
 			item->setText(1, badge);
 			if (stale)
-				item->setForeground(1, palette().brush(QPalette::Disabled, QPalette::Text));
+				item->setForeground(1, fzn_dim(palette()));
 		}
 		for (int c = 1; c < 5; c++)
 			used[c] = used[c] || !item->text(c).isEmpty();

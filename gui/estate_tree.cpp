@@ -1,6 +1,7 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
 #include "keep_place.h"
+#include "contrast.h"
 #include "choose_accessible.h"
 #include "count_words.h"
 #include "menu_exec.h"
@@ -710,7 +711,7 @@ void fzn_estate_tree::rebuild()
 	m_tree->setColumnCount(headers.size());
 	m_tree->setHeaderLabels(headers);
 	m_tree->setRootIsDecorated(!m_peer_view && !m_only);
-	const QBrush grey = palette().brush(QPalette::Disabled, QPalette::Text);
+	const QBrush grey(fzn_dim(palette()));
 	auto own_cells = [&](QTreeWidgetItem *it, const QString &key) {
 		const auto cells = m_cells.value(key.toLower());
 		for (auto c = cells.constBegin(); c != cells.constEnd(); ++c)
