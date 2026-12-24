@@ -69901,6 +69901,15 @@ offer's button stands. qtty renders the view. Five sabotages, each
 caught; sec 1242's `conversation-phone-file-buttons` removed, the
 buttons it hid being gone.
 
+**An offer taken is cleared first**, then its action runs, so what the
+action says stands and an action that says nothing here, or says it
+elsewhere, leaves no question behind (fuzzypickles' group week, item 6):
+the library's "Share stuga.jpg with bo?" stood above "stuga.jpg is
+shared with bo.", and "Answer this line with the next one you send"
+beside "Replying to ..." and after the reply was sent. Tests:
+`library_view_test`, `conversation_view_test`. Sabotage:
+`notice-offer-stands-after-its-act`.
+
 ## 1254. A call's sound as Opus where the build has FFmpeg, 2026-11-18
 
 The last of sec 1234's table: fuzzypickles' `call_opus` (its 9a50512),

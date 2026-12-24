@@ -28443,6 +28443,13 @@ SABOTAGES = [
 		"an offer's action stands once something is said, and pressing it does the act again -- sec 1253",
 	),
 	(
+		"notice-offer-stands-after-its-act",
+		"gui/notice_line.h",
+		"\t\tclear();\n\t\trun();\n",
+		"\t\trun();\n",
+		"an action that says what it came to elsewhere leaves its question standing above the answer -- fuzzypickles' group week, item 6",
+	),
+	(
 		"notice-no-touch",
 		"gui/conversation_view.cpp",
 		"\t\tw->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);\n",

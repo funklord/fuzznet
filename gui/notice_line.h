@@ -92,13 +92,18 @@ public:
 	void clear() { say(QString()); }
 
 	/* THE ACTION PRESSED, as the button does, for a host or a test. Whether
-	 * there was one. The action runs first and says what it came to, so the
-	 * offer is not cleared after it. */
+	 * there was one. The offer is cleared first and the action run after,
+	 * so what the action says stands -- and an action that says what it
+	 * came to elsewhere, or nothing, leaves no question standing: "Share
+	 * stuga.jpg with bo?" stayed above "stuga.jpg is shared with bo.", and
+	 * "Answer this line with the next one you send" beside "Replying to"
+	 * (fuzzypickles' group week, item 6). */
 	bool act()
 	{
 		if (!m_act)
 			return false;
 		const std::function<void()> run = m_act;
+		clear();
 		run();
 		return true;
 	}

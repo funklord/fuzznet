@@ -1478,7 +1478,11 @@ int main(int argc, char **argv)
 		      "a reply did not quote its line, or a reaction was not folded under the line it names");
 		e.select_line(0);
 		CHECK(e.offered() == "Reply", "a line chosen did not offer a reply");
-		e.reply_to(QByteArray::fromHex(ID1));
+		/* THE OFFER TAKEN, ITS QUESTION GONE (fuzzypickles' group week, item
+		 * 6): "Answer this line with the next one you send" stood beside
+		 * "Replying to", and after the reply was sent. */
+		CHECK(e.take_offer() && !e.replying().isEmpty() && e.offered().isEmpty() && e.status().isEmpty(),
+		      "a reply taken from the notice left its offer standing");
 		CHECK(e.suggested() == QStringList({ "eating" }),
 		      "a reply did not offer the stickers that answer its line before a word was typed");
 		e.set_text("ok then");

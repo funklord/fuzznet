@@ -743,6 +743,9 @@ int main(int argc, char **argv)
 	CHECK(v.confirm() && removed == 1 && v.status() == "song.ogg is removed from this device."
 	              && notices.contains("song.ogg is removed from this device."),
 	      "removing this device's copy was not done on confirming, said, and told the host");
+	/* THE QUESTION ANSWERED IS GONE (fuzzypickles' group week, item 6):
+	 * "Share stuga.jpg with bo?" stood above "stuga.jpg is shared with bo." */
+	CHECK(v.offered().isEmpty() && !v.confirm(), "a question answered was left standing above its answer");
 
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
