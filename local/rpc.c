@@ -19781,7 +19781,48 @@ static int visit_list(fzn_rpc_t *c, const char *what, fzn_rpc_visit_t *visits, f
 	}
 }
 
+/* ONE VISIT READ IN BINARY, sec 2019, as visit_row reads the verb's. */
+struct visit_rows {
+	fzn_rpc_visit_t *rows;
+	size_t cap, *count;
+};
+
+static int visit_state_read(void *ctx, situ_view_t b) {
+	struct visit_rows *l = ctx;
+	const uint32_t p = fzn_logins_local_visit_state_row_principal_len(b),
+	               w = fzn_logins_local_visit_state_row_where_len(b),
+	               a = fzn_logins_local_visit_state_row_audience_len(b);
+	if (*l->count >= l->cap) return 1;
+	if (p >= sizeof l->rows->principal || w >= sizeof l->rows->where || a >= sizeof l->rows->audience) return 0;
+	fzn_rpc_visit_t *r = &l->rows[(*l->count)++];
+	memset(r, 0, sizeof *r);
+	fzn_hex_encode(fzn_logins_local_visit_state_row_host_ptr(b), 32, r->host);
+	memcpy(r->principal, fzn_logins_local_visit_state_row_principal_ptr(b), p);
+	memcpy(r->where, fzn_logins_local_visit_state_row_where_ptr(b), w);
+	memcpy(r->audience, fzn_logins_local_visit_state_row_audience_ptr(b), a);
+	r->state = fzn_logins_local_visit_state_row_state_get(b);
+	r->again_s = fzn_logins_local_visit_state_row_again_get(b);
+	r->in_s = fzn_logins_local_visit_state_row_in_get(b);
+	r->quiet_s = fzn_logins_local_visit_state_row_quiet_get(b);
+	return 1;
+}
+
 int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *count) {
+	/* IN BINARY FIRST, sec 2019: every page in one answer; by the verb from
+	 * a node of before. */
+	uint8_t req[2];
+	size_t n;
+	int text = 0;
+	struct visit_rows l = { rows, cap, count };
+	struct logins_answer a = { 0 };
+	*count = 0;
+	a.body = fzn_logins_local_message_body_visit_state_row_view;
+	a.row = visit_state_read;
+	a.ctx = &l;
+	LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_VISITS);
+	const int rc = more_binary(c, req, n, &a, &text);
+	if (!text) return rc;
+	*count = 0;
 	return visit_list(c, "visit", rows, NULL, NULL, cap, count);
 }
 

@@ -8,9 +8,17 @@
 
 #include "logins_local.h"
 
+
+static inline uint8_t fzn_logins_local_visit_state_row_state_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
 static situ_err_t fzn_logins_local_rule_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
 static situ_err_t fzn_logins_local_rule_add_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
 static situ_err_t fzn_logins_local_visited_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+static situ_err_t fzn_logins_local_visit_state_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
 
 situ_err_t fzn_logins_local_nothing_check(situ_view_t view, uint32_t *which)
 {
@@ -2232,6 +2240,140 @@ situ_err_t fzn_logins_local_visited_row_validate(situ_view_t view)
 	return fzn_logins_local_visited_row_check(view, NULL);
 }
 
+situ_err_t fzn_logins_local_visit_state_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[2];
+
+		if (fzn_logins_local_visit_state_row_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
+
+	if (view.limit < FZN_LOGINS_LOCAL_VISIT_STATE_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.principal_len [min = 1] */
+	if (fzn_logins_local_visit_state_row_principal_len_get(view) < 1) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_PRINCIPAL_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.principal_len [max = 113] */
+	if (fzn_logins_local_visit_state_row_principal_len_get(view) > 113) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_PRINCIPAL_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.principal: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 33u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[32u])))) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_PRINCIPAL_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.where_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_logins_local_visit_state_row_where_len_offset(view), 1u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.where_len [min = 1] */
+	if (fzn_logins_local_visit_state_row_where_len_get(view) < 1) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.where_len [max = 79] */
+	if (fzn_logins_local_visit_state_row_where_len_get(view) > 79) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.where: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_logins_local_visit_state_row_where_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_state_row_where_len_get(view))))) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.state: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_logins_local_visit_state_row_state_offset(view), 1u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_STATE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.state [min = 1] */
+	if (fzn_logins_local_visit_state_row_state_get(view) < 1) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.state [max = 5] */
+	if (fzn_logins_local_visit_state_row_state_get(view) > 5) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.again: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_logins_local_visit_state_row_again_offset(view), 4u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AGAIN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.audience_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_logins_local_visit_state_row_audience_len_offset(view), 1u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AUDIENCE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.audience_len [max = 16] */
+	if (fzn_logins_local_visit_state_row_audience_len_get(view) > 16) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AUDIENCE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.audience: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_logins_local_visit_state_row_audience_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_state_row_audience_len_get(view))))) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AUDIENCE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.in: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_logins_local_visit_state_row_in_offset(view), 8u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_IN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.quiet: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_logins_local_visit_state_row_quiet_offset(view), 8u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_QUIET_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_logins_local_visit_state_row_validate(situ_view_t view)
+{
+	return fzn_logins_local_visit_state_row_check(view, NULL);
+}
+
 situ_err_t fzn_logins_local_subject_row_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -2309,12 +2451,12 @@ situ_err_t fzn_logins_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_logins_local_message_op_get(view) == 128u ? (fzn_logins_local_message_body_logins_extent(view)) : (fzn_logins_local_message_op_get(view) == 129u ? (fzn_logins_local_message_body_login_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 130u ? (fzn_logins_local_message_body_login_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 131u ? (fzn_logins_local_message_body_login_remove_extent(view)) : (fzn_logins_local_message_op_get(view) == 132u ? (fzn_logins_local_message_body_password_extent(view)) : (fzn_logins_local_message_op_get(view) == 133u ? (fzn_logins_local_message_body_password_state_extent(view)) : (fzn_logins_local_message_op_get(view) == 134u ? 1u : (fzn_logins_local_message_op_get(view) == 135u ? (fzn_logins_local_message_body_visit_extent(view)) : (fzn_logins_local_message_op_get(view) == 136u ? 32u : (fzn_logins_local_message_op_get(view) == 137u ? 33u : (fzn_logins_local_message_op_get(view) == 138u ? (fzn_logins_local_message_body_visitor_out_extent(view)) : (fzn_logins_local_message_op_get(view) == 139u ? (fzn_logins_local_message_body_visited_name_extent(view)) : (fzn_logins_local_message_op_get(view) == 140u ? 33u : (fzn_logins_local_message_op_get(view) == 141u ? 0u : (fzn_logins_local_message_op_get(view) == 142u ? (fzn_logins_local_message_body_where_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 143u ? 0u : (fzn_logins_local_message_op_get(view) == 144u ? 2u : (fzn_logins_local_message_op_get(view) == 145u ? 1u : (fzn_logins_local_message_op_get(view) == 146u ? (fzn_logins_local_message_body_rule_remove_extent(view)) : (fzn_logins_local_message_op_get(view) == 147u ? (fzn_logins_local_message_body_member_add_extent(view)) : (fzn_logins_local_message_op_get(view) == 148u ? 8u : (fzn_logins_local_message_op_get(view) == 149u ? (fzn_logins_local_message_body_member_remove_extent(view)) : (fzn_logins_local_message_op_get(view) == 150u ? 0u : (fzn_logins_local_message_op_get(view) == 151u ? (fzn_logins_local_message_body_certificate_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 152u ? (fzn_logins_local_message_body_certificate_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 153u ? 32u : (fzn_logins_local_message_op_get(view) == 154u ? (fzn_logins_local_message_body_authorities_extent(view)) : (fzn_logins_local_message_op_get(view) == 155u ? 33u : (fzn_logins_local_message_op_get(view) == 156u ? (fzn_logins_local_message_body_grant_extent(view)) : (fzn_logins_local_message_op_get(view) == 157u ? (fzn_logins_local_message_body_login_ask_extent(view)) : (fzn_logins_local_message_op_get(view) == 158u ? (fzn_logins_local_message_body_login_answer_extent(view)) : (fzn_logins_local_message_op_get(view) == 159u ? (fzn_logins_local_message_body_form_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 160u ? 0u : (fzn_logins_local_message_op_get(view) == 161u ? (fzn_logins_local_message_body_visit_who_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 162u ? (fzn_logins_local_message_body_visit_why_extent(view)) : (fzn_logins_local_message_op_get(view) == 163u ? (fzn_logins_local_message_body_why_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 164u ? 0u : (fzn_logins_local_message_op_get(view) == 165u ? (fzn_logins_local_message_body_rule_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 166u ? (fzn_logins_local_message_body_rule_add_extent(view)) : (fzn_logins_local_message_op_get(view) == 167u ? 0u : (fzn_logins_local_message_op_get(view) == 168u ? (fzn_logins_local_message_body_member_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 180u ? (fzn_logins_local_message_body_door_value_extent(view)) : (fzn_logins_local_message_op_get(view) == 181u ? (fzn_logins_local_message_body_door_value_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 182u ? (fzn_logins_local_message_body_door_value_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 183u ? 1u : (fzn_logins_local_message_op_get(view) == 184u ? (fzn_logins_local_message_body_my_code_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 185u ? 0u : (fzn_logins_local_message_op_get(view) == 186u ? (fzn_logins_local_message_body_visitor_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 187u ? 0u : (fzn_logins_local_message_op_get(view) == 188u ? (fzn_logins_local_message_body_visited_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 189u ? 0u : (fzn_logins_local_message_op_get(view) == 190u ? (fzn_logins_local_message_body_subject_row_extent(view)) : 0u)))))))))))))))))))))))))))))))))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_logins_local_message_op_get(view) == 128u ? (fzn_logins_local_message_body_logins_extent(view)) : (fzn_logins_local_message_op_get(view) == 129u ? (fzn_logins_local_message_body_login_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 130u ? (fzn_logins_local_message_body_login_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 131u ? (fzn_logins_local_message_body_login_remove_extent(view)) : (fzn_logins_local_message_op_get(view) == 132u ? (fzn_logins_local_message_body_password_extent(view)) : (fzn_logins_local_message_op_get(view) == 133u ? (fzn_logins_local_message_body_password_state_extent(view)) : (fzn_logins_local_message_op_get(view) == 134u ? 1u : (fzn_logins_local_message_op_get(view) == 135u ? (fzn_logins_local_message_body_visit_extent(view)) : (fzn_logins_local_message_op_get(view) == 136u ? 32u : (fzn_logins_local_message_op_get(view) == 137u ? 33u : (fzn_logins_local_message_op_get(view) == 138u ? (fzn_logins_local_message_body_visitor_out_extent(view)) : (fzn_logins_local_message_op_get(view) == 139u ? (fzn_logins_local_message_body_visited_name_extent(view)) : (fzn_logins_local_message_op_get(view) == 140u ? 33u : (fzn_logins_local_message_op_get(view) == 141u ? 0u : (fzn_logins_local_message_op_get(view) == 142u ? (fzn_logins_local_message_body_where_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 143u ? 0u : (fzn_logins_local_message_op_get(view) == 144u ? 2u : (fzn_logins_local_message_op_get(view) == 145u ? 1u : (fzn_logins_local_message_op_get(view) == 146u ? (fzn_logins_local_message_body_rule_remove_extent(view)) : (fzn_logins_local_message_op_get(view) == 147u ? (fzn_logins_local_message_body_member_add_extent(view)) : (fzn_logins_local_message_op_get(view) == 148u ? 8u : (fzn_logins_local_message_op_get(view) == 149u ? (fzn_logins_local_message_body_member_remove_extent(view)) : (fzn_logins_local_message_op_get(view) == 150u ? 0u : (fzn_logins_local_message_op_get(view) == 151u ? (fzn_logins_local_message_body_certificate_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 152u ? (fzn_logins_local_message_body_certificate_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 153u ? 32u : (fzn_logins_local_message_op_get(view) == 154u ? (fzn_logins_local_message_body_authorities_extent(view)) : (fzn_logins_local_message_op_get(view) == 155u ? 33u : (fzn_logins_local_message_op_get(view) == 156u ? (fzn_logins_local_message_body_grant_extent(view)) : (fzn_logins_local_message_op_get(view) == 157u ? (fzn_logins_local_message_body_login_ask_extent(view)) : (fzn_logins_local_message_op_get(view) == 158u ? (fzn_logins_local_message_body_login_answer_extent(view)) : (fzn_logins_local_message_op_get(view) == 159u ? (fzn_logins_local_message_body_form_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 160u ? 0u : (fzn_logins_local_message_op_get(view) == 161u ? (fzn_logins_local_message_body_visit_who_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 162u ? (fzn_logins_local_message_body_visit_why_extent(view)) : (fzn_logins_local_message_op_get(view) == 163u ? (fzn_logins_local_message_body_why_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 164u ? 0u : (fzn_logins_local_message_op_get(view) == 165u ? (fzn_logins_local_message_body_rule_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 166u ? (fzn_logins_local_message_body_rule_add_extent(view)) : (fzn_logins_local_message_op_get(view) == 167u ? 0u : (fzn_logins_local_message_op_get(view) == 168u ? (fzn_logins_local_message_body_member_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 180u ? (fzn_logins_local_message_body_door_value_extent(view)) : (fzn_logins_local_message_op_get(view) == 181u ? (fzn_logins_local_message_body_door_value_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 182u ? (fzn_logins_local_message_body_door_value_set_extent(view)) : (fzn_logins_local_message_op_get(view) == 183u ? 1u : (fzn_logins_local_message_op_get(view) == 184u ? (fzn_logins_local_message_body_my_code_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 185u ? 0u : (fzn_logins_local_message_op_get(view) == 186u ? (fzn_logins_local_message_body_visitor_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 187u ? 0u : (fzn_logins_local_message_op_get(view) == 188u ? (fzn_logins_local_message_body_visited_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 189u ? 0u : (fzn_logins_local_message_op_get(view) == 190u ? (fzn_logins_local_message_body_subject_row_extent(view)) : (fzn_logins_local_message_op_get(view) == 191u ? 0u : (fzn_logins_local_message_op_get(view) == 192u ? (fzn_logins_local_message_body_visit_state_row_extent(view)) : 0u)))))))))))))))))))))))))))))))))))))))))))))))))))))))) {
 		*which = FZN_LOGINS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.logins, op.login_row, op.login_set, op.login_remove, op.password, op.password_state, op.password_row, op.visit, op.visit_row, op.visit_leave, op.visitor_out, op.visited_name, op.visited_forget, op.where, op.where_row, op.rule_default, op.rule_default_row, op.rule_default_set, op.rule_remove, op.member_add, op.id_row, op.member_remove, op.certificates, op.certificate_row, op.certificate_set, op.certificate_out, op.authorities, op.authority_row, op.grant, op.login_ask, op.login_answer, op.form_set, op.visit_who, op.visit_who_row, op.visit_why, op.why_row, op.rules, op.rule_row, op.rule_add, op.members, op.member_row, op.door_value, op.door_value_row, op.door_value_set, op.my_code, op.my_code_row, op.visitors, op.visitor_row, op.visited, op.visited_row, op.subjects, op.subject_row, and `default: error` for the rest. */
-	if (fzn_logins_local_message_op_get(view) != 128u && fzn_logins_local_message_op_get(view) != 129u && fzn_logins_local_message_op_get(view) != 130u && fzn_logins_local_message_op_get(view) != 131u && fzn_logins_local_message_op_get(view) != 132u && fzn_logins_local_message_op_get(view) != 133u && fzn_logins_local_message_op_get(view) != 134u && fzn_logins_local_message_op_get(view) != 135u && fzn_logins_local_message_op_get(view) != 136u && fzn_logins_local_message_op_get(view) != 137u && fzn_logins_local_message_op_get(view) != 138u && fzn_logins_local_message_op_get(view) != 139u && fzn_logins_local_message_op_get(view) != 140u && fzn_logins_local_message_op_get(view) != 141u && fzn_logins_local_message_op_get(view) != 142u && fzn_logins_local_message_op_get(view) != 143u && fzn_logins_local_message_op_get(view) != 144u && fzn_logins_local_message_op_get(view) != 145u && fzn_logins_local_message_op_get(view) != 146u && fzn_logins_local_message_op_get(view) != 147u && fzn_logins_local_message_op_get(view) != 148u && fzn_logins_local_message_op_get(view) != 149u && fzn_logins_local_message_op_get(view) != 150u && fzn_logins_local_message_op_get(view) != 151u && fzn_logins_local_message_op_get(view) != 152u && fzn_logins_local_message_op_get(view) != 153u && fzn_logins_local_message_op_get(view) != 154u && fzn_logins_local_message_op_get(view) != 155u && fzn_logins_local_message_op_get(view) != 156u && fzn_logins_local_message_op_get(view) != 157u && fzn_logins_local_message_op_get(view) != 158u && fzn_logins_local_message_op_get(view) != 159u && fzn_logins_local_message_op_get(view) != 160u && fzn_logins_local_message_op_get(view) != 161u && fzn_logins_local_message_op_get(view) != 162u && fzn_logins_local_message_op_get(view) != 163u && fzn_logins_local_message_op_get(view) != 164u && fzn_logins_local_message_op_get(view) != 165u && fzn_logins_local_message_op_get(view) != 166u && fzn_logins_local_message_op_get(view) != 167u && fzn_logins_local_message_op_get(view) != 168u && fzn_logins_local_message_op_get(view) != 180u && fzn_logins_local_message_op_get(view) != 181u && fzn_logins_local_message_op_get(view) != 182u && fzn_logins_local_message_op_get(view) != 183u && fzn_logins_local_message_op_get(view) != 184u && fzn_logins_local_message_op_get(view) != 185u && fzn_logins_local_message_op_get(view) != 186u && fzn_logins_local_message_op_get(view) != 187u && fzn_logins_local_message_op_get(view) != 188u && fzn_logins_local_message_op_get(view) != 189u && fzn_logins_local_message_op_get(view) != 190u) {
+	/* message.body: an arm for op.logins, op.login_row, op.login_set, op.login_remove, op.password, op.password_state, op.password_row, op.visit, op.visit_row, op.visit_leave, op.visitor_out, op.visited_name, op.visited_forget, op.where, op.where_row, op.rule_default, op.rule_default_row, op.rule_default_set, op.rule_remove, op.member_add, op.id_row, op.member_remove, op.certificates, op.certificate_row, op.certificate_set, op.certificate_out, op.authorities, op.authority_row, op.grant, op.login_ask, op.login_answer, op.form_set, op.visit_who, op.visit_who_row, op.visit_why, op.why_row, op.rules, op.rule_row, op.rule_add, op.members, op.member_row, op.door_value, op.door_value_row, op.door_value_set, op.my_code, op.my_code_row, op.visitors, op.visitor_row, op.visited, op.visited_row, op.subjects, op.subject_row, op.visits, op.visit_state_row, and `default: error` for the rest. */
+	if (fzn_logins_local_message_op_get(view) != 128u && fzn_logins_local_message_op_get(view) != 129u && fzn_logins_local_message_op_get(view) != 130u && fzn_logins_local_message_op_get(view) != 131u && fzn_logins_local_message_op_get(view) != 132u && fzn_logins_local_message_op_get(view) != 133u && fzn_logins_local_message_op_get(view) != 134u && fzn_logins_local_message_op_get(view) != 135u && fzn_logins_local_message_op_get(view) != 136u && fzn_logins_local_message_op_get(view) != 137u && fzn_logins_local_message_op_get(view) != 138u && fzn_logins_local_message_op_get(view) != 139u && fzn_logins_local_message_op_get(view) != 140u && fzn_logins_local_message_op_get(view) != 141u && fzn_logins_local_message_op_get(view) != 142u && fzn_logins_local_message_op_get(view) != 143u && fzn_logins_local_message_op_get(view) != 144u && fzn_logins_local_message_op_get(view) != 145u && fzn_logins_local_message_op_get(view) != 146u && fzn_logins_local_message_op_get(view) != 147u && fzn_logins_local_message_op_get(view) != 148u && fzn_logins_local_message_op_get(view) != 149u && fzn_logins_local_message_op_get(view) != 150u && fzn_logins_local_message_op_get(view) != 151u && fzn_logins_local_message_op_get(view) != 152u && fzn_logins_local_message_op_get(view) != 153u && fzn_logins_local_message_op_get(view) != 154u && fzn_logins_local_message_op_get(view) != 155u && fzn_logins_local_message_op_get(view) != 156u && fzn_logins_local_message_op_get(view) != 157u && fzn_logins_local_message_op_get(view) != 158u && fzn_logins_local_message_op_get(view) != 159u && fzn_logins_local_message_op_get(view) != 160u && fzn_logins_local_message_op_get(view) != 161u && fzn_logins_local_message_op_get(view) != 162u && fzn_logins_local_message_op_get(view) != 163u && fzn_logins_local_message_op_get(view) != 164u && fzn_logins_local_message_op_get(view) != 165u && fzn_logins_local_message_op_get(view) != 166u && fzn_logins_local_message_op_get(view) != 167u && fzn_logins_local_message_op_get(view) != 168u && fzn_logins_local_message_op_get(view) != 180u && fzn_logins_local_message_op_get(view) != 181u && fzn_logins_local_message_op_get(view) != 182u && fzn_logins_local_message_op_get(view) != 183u && fzn_logins_local_message_op_get(view) != 184u && fzn_logins_local_message_op_get(view) != 185u && fzn_logins_local_message_op_get(view) != 186u && fzn_logins_local_message_op_get(view) != 187u && fzn_logins_local_message_op_get(view) != 188u && fzn_logins_local_message_op_get(view) != 189u && fzn_logins_local_message_op_get(view) != 190u && fzn_logins_local_message_op_get(view) != 191u && fzn_logins_local_message_op_get(view) != 192u) {
 		*which = FZN_LOGINS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -3306,6 +3448,44 @@ situ_err_t fzn_logins_local_message_check(situ_view_t view, uint32_t *which)
 			return got;
 		}
 	}
+	/* message.body.visits: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_logins_local_message_op_get(view) != 191u) ? fzn_logins_local_message_body_visits_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_logins_local_nothing_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_LOGINS_LOCAL_MESSAGE_BODY_VISITS_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.visit_state_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_logins_local_message_op_get(view) != 192u) ? fzn_logins_local_message_body_visit_state_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_logins_local_visit_state_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_STATE_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
 	return SITU_OK;
 }
 
@@ -3761,6 +3941,202 @@ static situ_err_t fzn_logins_local_visited_row_check_fast(situ_view_t view, uint
 	 * message that does not fit is called malformed. */
 	if (situ_remaining_u32(view.limit, o_name) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visited_row_name_len_get_from(view, o_name_len))))) {
 		*which = FZN_LOGINS_LOCAL_VISITED_ROW_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_logins_local_visit_state_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_where_len = 0u;
+	uint32_t o_where = 0u;
+	uint32_t o_state = 0u;
+	uint32_t o_again = 0u;
+	uint32_t o_audience_len = 0u;
+	uint32_t o_audience = 0u;
+	uint32_t o_in = 0u;
+	uint32_t o_quiet = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_LOGINS_LOCAL_VISIT_STATE_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	if (33u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 33u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[32u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_where_len = at;
+	marks[0] = o_where_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_where = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_state_row_where_len_get_from(view, marks[0])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_state = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_again = at;
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	o_audience_len = at;
+	marks[1] = o_audience_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_audience = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_state_row_audience_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_in = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_quiet = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LOGINS_LOCAL_VISIT_STATE_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.principal_len [min = 1] */
+	if (fzn_logins_local_visit_state_row_principal_len_get(view) < 1) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_PRINCIPAL_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.principal_len [max = 113] */
+	if (fzn_logins_local_visit_state_row_principal_len_get(view) > 113) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_PRINCIPAL_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.principal: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 33u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[32u])))) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_PRINCIPAL_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.where_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_where_len, 1u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.where_len [min = 1] */
+	if (fzn_logins_local_visit_state_row_where_len_get_from(view, o_where_len) < 1) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.where_len [max = 79] */
+	if (fzn_logins_local_visit_state_row_where_len_get_from(view, o_where_len) > 79) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.where: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_where) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_state_row_where_len_get_from(view, o_where_len))))) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_WHERE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.state: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_state, 1u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_STATE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.state [min = 1] */
+	if (fzn_logins_local_visit_state_row_state_get_from(view, o_state) < 1) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.state [max = 5] */
+	if (fzn_logins_local_visit_state_row_state_get_from(view, o_state) > 5) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.again: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_again, 4u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AGAIN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.audience_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_audience_len, 1u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AUDIENCE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.audience_len [max = 16] */
+	if (fzn_logins_local_visit_state_row_audience_len_get_from(view, o_audience_len) > 16) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AUDIENCE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* visit_state_row.audience: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_audience) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_state_row_audience_len_get_from(view, o_audience_len))))) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_AUDIENCE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.in: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_in, 8u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_IN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* visit_state_row.quiet: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_quiet, 8u)) {
+		*which = FZN_LOGINS_LOCAL_VISIT_STATE_ROW_QUIET_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	return SITU_OK;

@@ -62,3 +62,6 @@ message visited          1E BB
 message visited_row      1E BC AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 09 6C 6F 63 61 6C 3A 61 6E 6E 04 68 3A 38 30 00 00 00 00 65 53 F1 00 00
 message subjects         1E BD
 message subject_row      1E BE 04 6E 6F 74 65
+# The visits this user makes, sec 2019: op 191 (0xBF) on.
+message visits           1E BF
+message visit_state_row  1E C0 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 09 6C 6F 63 61 6C 3A 61 6E 6E 04 68 3A 38 30 04 00 00 00 1E 07 6E 65 74 77 6F 72 6B 00 00 00 00 00 00 00 3C 00 00 00 00 00 00 00 05

@@ -36652,6 +36652,48 @@ static int visitor_row_put(int fd, const char *w, size_t n, char *after, size_t 
 }
 
 /* `HOST,PRINCIPAL,WHERE,AT,NAME`, NAME `-` for none, the words escaped. */
+/* ONE VISIT THIS USER MAKES, sec 2019: `HOST,PRINCIPAL,WHERE:PORT,STATE,
+ * AUDIENCE,IN,QUIET` as `list visit` says it, STATE a word -- `busy:SECONDS`
+ * the wait -- and AUDIENCE `-` until told. */
+static int visit_state_row_put(int fd, const char *w, size_t n, char *after, size_t after_cap)
+{
+	static const struct {
+		const char *word;
+		uint8_t state;
+	} STATES[] = { { "asking", 1u }, { "in", 2u }, { "refused", 3u }, { "silent", 5u } };
+	uint8_t host[FZN_PUBKEY_LEN], principal[FZN_AUTH_PRINCIPAL_MAX], row[400];
+	const char *f[7];
+	size_t fl[7], p_len = 0, k;
+	uint64_t again = 0, in = 0, quiet = 0;
+	uint32_t row_len = 0;
+	uint8_t state = 0;
+
+	(void)after;
+	(void)after_cap;
+	if (!door_fields(w, n, f, fl, 7u) || fl[0] != 2u * FZN_PUBKEY_LEN || !unhex32((const uint8_t *)f[0], fl[0], host)
+	    || !fzn_unescape((const uint8_t *)f[1], fl[1], principal, sizeof(principal), &p_len) || !p_len || p_len > 113u
+	    || !fl[2] || fl[2] > 79u || fl[4] > 16u || !door_number(f[5], fl[5], &in) || !door_number(f[6], fl[6], &quiet))
+		return 0;
+	for (k = 0; k < sizeof(STATES) / sizeof(STATES[0]); k++)
+		if (fl[3] == strlen(STATES[k].word) && !memcmp(f[3], STATES[k].word, fl[3]))
+			state = STATES[k].state;
+	if (!state && fl[3] > 5u && !memcmp(f[3], "busy:", 5u) && door_number(f[3] + 5, fl[3] - 5u, &again)
+	    && again <= UINT32_MAX)
+		state = 4u;
+	if (!state) {
+		say(FZN_ENTRY_WARNING, "node/local", "a visit's state is no word a client reads: %.*s", (int)fl[3], f[3]);
+		return 0;
+	}
+	if (fl[4] == 1u && f[4][0] == '-')
+		fl[4] = 0;
+	if (fzn_logins_local_visit_state_row_build(row, sizeof(row), host, principal, (uint32_t)p_len, (const uint8_t *)f[2],
+	                                           (uint32_t)fl[2], state, (uint32_t)again, (const uint8_t *)f[4],
+	                                           (uint32_t)fl[4], in, quiet, &row_len)
+	    != SITU_OK)
+		return 0;
+	return logins_put(fd, row, row_len, fzn_logins_local_message_build_visit_state_row) ? 1 : -1;
+}
+
 static int visited_row_put(int fd, const char *w, size_t n, char *after, size_t after_cap)
 {
 	uint8_t host[FZN_PUBKEY_LEN], principal[FZN_AUTH_PRINCIPAL_MAX], where[79], name[64], row[400];
@@ -36775,6 +36817,8 @@ static int logins_door(int fd, fzn_origin_t origin, const fzn_peer_t *peer, situ
 		return logins_pages(fd, origin, peer, "visitor", 0, visitor_row_put);
 	case FZN_LOGINS_LOCAL_OP_VISITED:
 		return logins_pages(fd, origin, peer, "visited", 0, visited_row_put);
+	case FZN_LOGINS_LOCAL_OP_VISITS:
+		return logins_pages(fd, origin, peer, "visit", 0, visit_state_row_put);
 	case FZN_LOGINS_LOCAL_OP_SUBJECTS: {
 		size_t at = 0;
 
@@ -36829,7 +36873,7 @@ static int local_logins(int fd, fzn_origin_t origin, const fzn_peer_t *peer, con
 	/* THE OPS OF sec 1974, from 150. */
 	if (op >= FZN_LOGINS_LOCAL_OP_CERTIFICATES && op <= FZN_LOGINS_LOCAL_OP_MEMBER_ROW)
 		return logins_more(fd, origin, peer, v, op);
-	if (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_SUBJECT_ROW)
+	if (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_VISIT_STATE_ROW)
 		return logins_door(fd, origin, peer, v, op);
 #define LOGINS_BODY(name) (fzn_logins_local_message_body_##name##_view(v, &f) == SITU_OK)
 #define LOGINS_LINE(...) (n = (size_t)snprintf(arg, sizeof(arg), __VA_ARGS__), n < sizeof(arg))

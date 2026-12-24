@@ -99744,8 +99744,18 @@ retargeted at the page's new shape and still caught by `schema_test`.
   family", or its key (sec 2017): the client asks what `fzn_contact_name_ok` lets or 64 hex,
   and the daemon escapes a name into the verb's one word (`moved_who`), as every binary op
   naming a contact does.
+- **LOGINS (30), ops 191-192** (`node/logins_local.situ`): `visits`, the visits this user makes,
+  every page of `list visit`, answered a `visit_state_row` each -- the machine, as whom, where,
+  asking, in, refused, busy with its wait or silent, the audience, and how long in and quiet
+  (`fzn_rpc_visits`, the connect view). Its rows are read by `logins_door`, whose range now
+  ends at 192.
 
 **Tested (contacts):** `rpc_test`'s `test_check_in_binary` -- the request's bytes and act, the
 row read, a number of another length and one with no STATUS refused, `get contact-check` asked
 of a node of before; `rpc_probe` reads a contact's number, says it checked and no more, held to
 the binary leg. Sabotage: `contacts-check-*`.
+
+**Tested (logins):** `rpc_test`'s `test_visits_in_binary` -- two visits with every field, busy
+and in, and `list visit` asked of a node of before; `rpc_probe` reads the visits held to the
+binary leg, and failed `fzn_rpc_visits: (asked list visit)` before `logins_door`'s range was
+widened. Sabotage: `logins-visits-*`; `door-binary-unrouted` retargeted at the wider range.

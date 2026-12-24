@@ -6755,6 +6755,48 @@ static void test_check_in_binary(void)
 	}
 }
 
+/* THE VISITS THIS USER MAKES IN BINARY, sec 2019: the request, two rows
+ * with every field, busy and in, and `list visit` asked of a node of
+ * before. */
+static void test_visits_in_binary(void)
+{
+	static struct bscript visits;
+	static fzn_rpc_visit_t rows[4];
+	uint8_t row[400], host[32];
+	uint32_t row_len = 0;
+	size_t count = 0;
+
+	memset(host, 0xab, sizeof(host));
+	if (fzn_logins_local_visit_state_row_build(row, sizeof(row), host, (const uint8_t *)"local:ann", 9u,
+	                                           (const uint8_t *)"h:80", 4u, 4u, 30u, (const uint8_t *)"network", 7u, 60u,
+	                                           5u, &row_len)
+	    == SITU_OK)
+		lrow(&visits, row, row_len, fzn_logins_local_message_build_visit_state_row);
+	if (fzn_logins_local_visit_state_row_build(row, sizeof(row), host, (const uint8_t *)"local:bo", 8u,
+	                                           (const uint8_t *)"[::1]:9", 7u, 2u, 0u, (const uint8_t *)"", 0u, 3u, 1u,
+	                                           &row_len)
+	    == SITU_OK)
+		lrow(&visits, row, row_len, fzn_logins_local_message_build_visit_state_row);
+	status_onto(&visits, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &visits);
+	CHECK(fzn_rpc_visits(&c, rows, 4, &count) == FZN_RPC_OK && count == 2u && visits.asked_len[0] == 2u
+	              && visits.asked[0][0] == FZN_CMD_LOGINS && visits.asked[0][1] == 0xbf
+	              && !strncmp(rows[0].host, "abab", 4) && strlen(rows[0].host) == 64u
+	              && !strcmp(rows[0].principal, "local:ann") && !strcmp(rows[0].where, "h:80")
+	              && rows[0].state == FZN_RPC_VISIT_BUSY && rows[0].again_s == 30u && !strcmp(rows[0].audience, "network")
+	              && rows[0].in_s == 60u && rows[0].quiet_s == 5u && rows[1].state == FZN_RPC_VISIT_IN
+	              && !rows[1].audience[0] && !strcmp(rows[1].where, "[::1]:9"),
+	      "the visits made were not asked and read in binary");
+
+	{
+		static struct script old = { { "ok 0 0 0" }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &old);
+		CHECK(fzn_rpc_visits(&c, rows, 4, &count) == FZN_RPC_OK && !count && !strcmp(old.asked[0], "list visit 0"),
+		      "a node reading no binary was not asked `list visit`");
+	}
+}
+
 /* ONE SIBLING framed onto answer `i`, sec 1176. */
 static void sibling_onto(struct bscript *s, size_t i, uint8_t first, uint8_t paired, const char *where,
                          const char *name)
@@ -7786,6 +7828,7 @@ int main(void)
 	test_identity_calls_in_binary();
 	test_settings_schema_in_binary();
 	test_check_in_binary();
+	test_visits_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();

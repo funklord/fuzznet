@@ -10849,7 +10849,7 @@ SABOTAGES = [
 	(
 		"door-binary-unrouted",
 		"node/daemon.c",
-		"\tif (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_SUBJECT_ROW)\n\t\treturn logins_door(fd, origin, peer, v, op);\n",
+		"\tif (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_VISIT_STATE_ROW)\n\t\treturn logins_door(fd, origin, peer, v, op);\n",
 		"",
 		"the door's settings, this machine's code, who visits and where this user was let in, asked in binary, are refused malformed and the client asks the verbs instead; live_rpc a only (rpc_probe) -- sec 2001",
 	),
@@ -35257,6 +35257,20 @@ SABOTAGES = [
 		"\t\tconst uint8_t act = !word ? 0 : !strcmp(word, \"yes\") ? 1 : 2;\n",
 		"\t\tconst uint8_t act = 0;\n",
 		"a contact said checked, or no more, in binary is only read, so the person's check is never kept; rpc_test and live_rpc -- sec 2019",
+	),
+	(
+		"logins-visits-unrouted",
+		"node/daemon.c",
+		"\tif (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_VISIT_STATE_ROW)\n",
+		"\tif (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_SUBJECT_ROW)\n",
+		"the visits made asked in binary find no handler and are asked again by the verb; live_rpc only -- sec 2019",
+	),
+	(
+		"logins-visits-again-lost",
+		"local/rpc.c",
+		"\tr->again_s = fzn_logins_local_visit_state_row_again_get(b);\n",
+		"",
+		"a busy door's wait read in binary is none, so the visit is asked again at once; rpc_test -- sec 2019",
 	),
 
 ]

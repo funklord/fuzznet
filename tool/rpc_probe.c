@@ -699,6 +699,14 @@ int main(int argc, char **argv)
 			}
 			BINARY(fzn_rpc_contact_checked_set, "probe_pal", 9, 0, &number);
 		}
+		/* THE VISITS THIS USER MAKES, in binary (sec 2019): none on a fresh
+		 * host. */
+		{
+			static fzn_rpc_visit_t visits[4];
+			size_t visit_count = 0;
+
+			BINARY(fzn_rpc_visits, visits, 4, &visit_count);
+		}
 		BINARY(fzn_rpc_card_show, NULL, 0, &own);
 		{
 			/* THIS HOST'S OWN CARD SENT AS A REQUEST: refused in words --

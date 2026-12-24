@@ -66,6 +66,8 @@ enum op : u8 {
 	visited_row      = 188, // an answer: one machine
 	subjects         = 189, // what a grant may name here, as `get visit-subjects`
 	subject_row      = 190, // an answer: one subject
+	visits           = 191, // the visits this user makes, as `list visit`, every page (sec 2019)
+	visit_state_row  = 192, // an answer: one visit and how it stands
 	default  = error,
 }
 
@@ -365,6 +367,24 @@ struct visited_row {
 	u8   name[name_len];
 }
 
+// ONE VISIT THIS USER MAKES: HOST the machine; PRINCIPAL whom it is visited
+// as; WHERE `HOST:PORT`; STATE 1 asking, 2 in, 3 refused, 4 busy -- AGAIN
+// then the seconds to wait -- 5 silent; AUDIENCE the login's, empty for
+// none; IN since it was let in and QUIET since it last answered, seconds.
+struct visit_state_row {
+	u8   host[32];
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   where_len [min = 1, max = 79];
+	u8   where[where_len];
+	u8   state [min = 1, max = 5];
+	u32  again;
+	u8   audience_len [max = 16];
+	u8   audience[audience_len];
+	u64  in;
+	u64  quiet;
+}
+
 // NAME a procedure's subject a visitor may be granted, a-z and 0-9.
 struct subject_row {
 	u8   name_len [min = 1, max = 32];
@@ -428,6 +448,8 @@ struct message {
 		case op.visited_row:      visited_row      visited_row;
 		case op.subjects:         nothing          subjects;
 		case op.subject_row:      subject_row      subject_row;
+		case op.visits:           nothing          visits;
+		case op.visit_state_row:  visit_state_row  visit_state_row;
 		default: error;
 	}
 }
