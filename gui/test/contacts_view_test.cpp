@@ -29,6 +29,7 @@ extern "C" {
 #include <stdio.h>
 #include <string.h>
 
+static int unnamed_request;
 static int checks, failures;
 
 #define CHECK(cond, what)                                                                       \
@@ -161,7 +162,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "list request 0"))
 		return nobody_asks ? (size_t)snprintf(reply, cap, "ok 0\n")
-		                   : (size_t)snprintf(reply, cap, "ok 1 %s,eve,1700000000,10.0.0.9:48080\n", EVE);
+		                   : (size_t)snprintf(reply, cap, "ok 1 %s,%s,1700000000,10.0.0.9:48080\n", EVE,
+		                                      unnamed_request ? "" : "eve");
 	/* A READ THIS FAKE DOES NOT ANSWER is refused, and not taken for the
 	 * last act the checks look for (sec 1504's reads on choosing). */
 	if (!strncmp(line, "get ", 4) || !strncmp(line, "list ", 5))
@@ -232,6 +234,27 @@ int main(int argc, char **argv)
 		v.on_log(nullptr);
 		CHECK(name_box && v.status() == "stopped here", "Enter in the name did not approve the request chosen");
 		CHECK(logged == QStringList({ "stopped here" }), "a refusal was not told the host's log (sec 1553)");
+	}
+	/* A REQUEST THAT GIVES NO NAME: Approve waits, and the line says why
+	 * (fuzzypickles' walk: off without a word). */
+	{
+		QPushButton *approve_button = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Approve")
+				approve_button = b;
+		unnamed_request = 1;
+		v.select_contact(1);
+		CHECK(v.refresh(), "fixture: a request with no name");
+		v.select_request(0);
+		CHECK(approve_button && !approve_button->isEnabled() && v.name().isEmpty()
+		              && v.status().endsWith("Their request gives no name: type one in Name, and Approve."),
+		      "a request with no name left Approve off without a word");
+		v.set_name("eve");
+		CHECK(approve_button && approve_button->isEnabled(), "a name typed did not let Approve on");
+		unnamed_request = 0;
+		v.select_contact(1);
+		CHECK(v.refresh(), "fixture: the request named again");
+		v.select_request(0);
 	}
 	/* A HOST'S RULE FOR NAMES (sec 1550): refused in the host's words,
 	 * nothing asked of the node; lifted, the same approve goes ahead. */

@@ -3420,8 +3420,8 @@ SABOTAGES = [
 	(
 		"contacts-view-request-unexplained",
 		"gui/contacts_view.cpp",
-		"\t\t\tsay(request_detail(row));\n",
-		"",
+		"\t\t\t            : request_detail(row));\n",
+		"\t\t\t            : QString());\n",
 		"a request chosen says its age, address and whole key -- sec 1546",
 	),
 	(
@@ -29302,6 +29302,13 @@ SABOTAGES = [
 		"\t\tt->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);\n",
 		"\t\t;\n",
 		"a contact's short key cut to its column's default width -- sec 1705",
+	),
+	(
+		"contacts-unnamed-request-unsaid",
+		"gui/contacts_view.cpp",
+		"\t\t\tsay(proposed == tr(\"(no name given)\")\n",
+		"\t\t\tsay(false\n",
+		"a request that gives no name leaves Approve off without a word of why; contacts_view_test",
 	),
 	(
 		"library-view-long-name-said-whole",

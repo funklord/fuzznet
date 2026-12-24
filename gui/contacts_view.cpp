@@ -864,7 +864,12 @@ void fzn_contacts_view::select_request(int row)
 			/* BEFORE APPROVING, sec 1546: how long it has waited, where it
 			 * came from, and the whole key, in groups to read against
 			 * the card they were given -- fuzzypickles' 0955Z item 5. */
-			say(request_detail(row));
+			/* NO NAME GIVEN: Approve waits for one, and says so here --
+			 * a button greyed says nothing of why (fuzzypickles' walk). */
+			say(proposed == tr("(no name given)")
+			            ? request_detail(row) + QLatin1Char(' ')
+			                      + tr("Their request gives no name: type one in Name, and Approve.")
+			            : request_detail(row));
 		}
 		m_name_for = key;
 	}
