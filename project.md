@@ -96973,7 +96973,9 @@ takes is not refused where it does nothing, as scripts pass options a command ig
 listed beside its lines.
 
 **Status 2 for a usage mistake, 1 for a failure, everywhere**: a missing or malformed option
-is 2 in every command now (alarm-seen, inbox --offset and hostup-hold were the only ones).
+is 2 in every command now (alarm-seen, inbox --offset and hostup-hold were the only ones) --
+151 refusals that say what an option requires, takes or must be, an empty `--text` among them.
+What the node refuses, and a value nobody holds, stay 1.
 
 **The true reason** -- each found at fzp's walk, each now said:
 
@@ -96981,7 +96983,7 @@ is 2 in every command now (alarm-seen, inbox --offset and hostup-hold were the o
 |---|---|
 | group-add-member --group nosuch | no such group: nosuch (group-list lists them) |
 | message-send --to-group g | a group's line is group-send --group NAME --text TEXT (2) |
-| message-send, empty or too long | --text is empty / the text is N bytes, and a line holds at most M |
+| message-send, empty or too long | --text is empty (2) / the text is N bytes, and a line holds at most M |
 | inbox --peer nosuch | no such contact: nosuch (peer-list lists them) |
 | call-history --peer KEY | answered: a contact by its key goes as its name |
 | load-show --at web | load-show is not asked through --at: it already says every machine (2) |

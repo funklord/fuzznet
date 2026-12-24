@@ -447,17 +447,18 @@ static const char *const usage_pieces[] = {
 	      "                    [--address ADDR:PORT]\n"
 	      "                             (run on a host of the estate; --address is\n"
 	      "                              where the new host reaches this one)\n"
-	      "  host-revoke --host KEY      (end a host of this estate, whole; the vote reaches\n"
-	      "                              your other hosts by itself)\n"
-	      "  host-unrevoke --host KEY    (withdraw it)\n"
+	      "  host-revoke --host MACHINE  (end a host of this estate, whole; the vote reaches\n"
+	      "                              your other hosts by itself. MACHINE is a name\n"
+	      "                              host-list prints, or its key)\n"
+	      "  host-unrevoke --host MACHINE (withdraw it)\n"
 	      "  ANY COMMAND --at MACHINE    (asked of another of your machines, by its name or\n"
 	      "                              key, through this one; it must have remote.admin on)\n"
-	      "  host-lost --host KEY [--seconds N | --value none]\n"
+	      "  host-lost --host MACHINE [--seconds N | --value none]\n"
 	      "                              (lost or stolen: refused on THIS device with every\n"
 	      "                              program of its machine, whoever holds the estate; do\n"
 	      "                              the same on each of your others. What it did in the\n"
 	      "                              last N seconds is undone here, or all it did)\n"
-	      "  host-gone --host KEY        (it will not turn up: out for ALL your devices, with\n"
+	      "  host-gone --host MACHINE    (it will not turn up: out for ALL your devices, with\n"
 	      "                              every program of its machine, and for good. Marked\n"
 	      "                              lost here first, what it did since then is undone\n"
 	      "                              on each; asked on any one device in charge)\n"
@@ -496,7 +497,7 @@ static const char *const usage_pieces[] = {
 	      "                              with K, ask for it, which holds once as many as it\n"
 	      "                              took before have asked)\n"
 	      "  client-remove --host KEY    (an app let go: it calls nothing here any more)\n"
-	      "  host-found --host KEY       (it was found: the mark taken back on this device)\n"
+	      "  host-found --host MACHINE   (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
 	      "                              this node needs its address set)\n"
@@ -506,9 +507,10 @@ static const char *const usage_pieces[] = {
 	      "  estate-confirm --key TOKEN                  (keep a staged change before its\n"
 	      "                deadline; estate-show lists the token)\n"
 	      "  estate-succession-confirm --key OLD_KEY     (confirm a re-key)\n"
-	      "  estate-root-add --key KEY | estate-root-remove --key KEY  (a root's to do)\n"
+	      "  estate-root-add --key MACHINE | estate-root-remove --key MACHINE  (a root's\n"
+	      "                to do; MACHINE a name host-list prints, or a key)\n"
 	      "  estate-quorum --value K                     (votes it takes to revoke a host)\n",
-	      "  estate-vote --key KEY                       (this host's vote to revoke KEY;\n"
+	      "  estate-vote --key MACHINE                   (this host's vote to revoke it;\n"
 	      "                at k votes the host's grant goes)\n"
 	      "  estate-profile --value NAME                 (switch the profile in force)\n"
 	      "  estate-vote-setting --key vote/HOST/KEY --value VALUE  (this host's vote\n"
@@ -559,8 +561,9 @@ static const char *const usage_pieces[] = {
 	      "                                                as LOCAL_NAME immediately, and send\n"
 	      "                                                them a pairing request)\n"
 	      "  peer-request-list                           (pending incoming requests)\n"
-	      "  peer-request-approve --host HOST_PUBKEY_HEX --name LOCAL_NAME\n"
-	      "  peer-request-reject --host HOST_PUBKEY_HEX\n"
+	      "  peer-request-approve --host KEY|NAME --name LOCAL_NAME\n"
+	      "  peer-request-reject --host KEY|NAME     (a request by its host's key, or the\n"
+	      "                name it proposes, as peer-request-list prints them)\n"
 	      "  config-status --key KEY                    (which of your hosts have applied\n"
 	      "                a synced setting; \"accepted locally\" is not \"applied there\")\n"
 	      "  lan-discover                               (probe this network for hosts you\n",
@@ -1368,7 +1371,7 @@ static int do_notes_import(const char *path, const char *label) {
 
 	if (!path) {
 		say("notes-import requires --file PATH\n");
-		return 1;
+		return 2;
 	}
 	if (stat(path, &st) != 0) {
 		say("could not read %s\n", path);
@@ -1681,7 +1684,7 @@ static int do_sticker_import_many(const char **args, size_t arg_count, const cha
 static int do_sticker_import(const char *spec_path, const char *out_path) {
 	if (!spec_path) {
 		say("sticker-import requires --file PATH (a pack spec)\n");
-		return 1;
+		return 2;
 	}
 	char full[PATH_MAX];
 	if (!fzn_rpc_realpath(spec_path, full)) {
@@ -1738,7 +1741,7 @@ static int do_sticker_add(const char *path) {
 	char full[PATH_MAX];
 	if (!path || !fzn_rpc_realpath(path, full)) {
 		say("sticker-add requires --file PACK\n");
-		return 1;
+		return 2;
 	}
 	uint8_t root[32];
 	if (fzn_rpc_sticker_file_keep(&g_call, full, strlen(full), root, NULL) != FZN_RPC_OK) {
@@ -1834,7 +1837,7 @@ static int do_sticker_send(const char *to, const char *to_group, const char *roo
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!to == !to_group || !root_hex || hex_decode(root_hex, root, sizeof(root)) != 0) {
 		say("sticker-send requires --to NAME or --to-group NAME, and --root HEX\n");
-		return 1;
+		return 2;
 	}
 
 	/* A sticker with a box will not go without its words: the node lists
@@ -1850,7 +1853,7 @@ static int do_sticker_send(const char *to, const char *to_group, const char *roo
 				        "that sticker takes your words: give --text WORDS (up to %u "
 				        "characters)\n",
 				        (unsigned)items.entries[i].text_limit);
-				return 1;
+				return 2;
 			}
 	char text[FZN_STICKER_REF_MAX + 64];
 	size_t text_len = 0;
@@ -1940,7 +1943,7 @@ static int do_music_list(const char *root_hex) {
 	 * its root rather than found in the whole catalogue. */
 	if (root_hex && hex_decode(root_hex, root, sizeof(root)) != 0) {
 		say("music-list --root takes a file's root, 64 hex chars\n");
-		return 1;
+		return 2;
 	}
 	const int rc = root_hex ? fzn_rpc_music_one(&g_call, root, &list) : fzn_rpc_music_list(&g_call, &list);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -2078,7 +2081,7 @@ static int do_library_duplicates(void) {
 static int do_file_send(const char *to, const char *group, const char *path, int whole) {
 	if (!to == !group || !path) {
 		say("file-send requires --to NAME or --to-group NAME, and --file PATH\n");
-		return 1;
+		return 2;
 	}
 	const int is_group = group != NULL;
 	if (is_group) to = group;
@@ -2171,7 +2174,7 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 static int do_file_save(const char *ref_text, const char *out_path) {
 	if (!ref_text || !out_path) {
 		say("file-save requires --ref TEXT and --out PATH\n");
-		return 1;
+		return 2;
 	}
 	/* A FILE ALREADY THERE is kept: said before anything is fetched, where
 	 * the node's refusal to write over it read "could not write" (sec 1982). */
@@ -2194,7 +2197,7 @@ static int do_file_save(const char *ref_text, const char *out_path) {
 		        && (snprintf(whole, sizeof whole, "%s file", ref_text) < 0
 		            || !fzn_attachment_parse(whole, strlen(whole), &ref)))) {
 			say("that is not a file reference: --ref takes fzn:file/... as inbox shows it\n");
-			return 1;
+			return 2;
 		}
 	}
 
@@ -2640,7 +2643,7 @@ static int do_library_show(const cli_opts_t *o) {
 	uint8_t root[32];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("library-show requires --root HEX (64 hex chars)\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_library_show_resp_t v;
 	const int rc = fzn_rpc_library_show(&g_call, root, &v);
@@ -2678,17 +2681,17 @@ static int do_library_add(const cli_opts_t *o) {
 	memset(&lreq, 0, sizeof lreq);
 	if (!o->root || hex_decode(o->root, lreq.root, sizeof lreq.root) != 0) {
 		say("library-add requires --root HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->key || hex_decode(o->key, lreq.content_key, sizeof lreq.content_key) != 0) {
 		say("library-add requires --key HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (o->name) {
 		lreq.name_len = strlen(o->name);
 		if (lreq.name_len > 255) {
 			say("--name is too long\n");
-			return 1;
+			return 2;
 		}
 		memcpy(lreq.name, o->name, lreq.name_len);
 	}
@@ -2696,7 +2699,7 @@ static int do_library_add(const cli_opts_t *o) {
 		lreq.kind_len = strlen(o->kind);
 		if (lreq.kind_len > 64) {
 			say("--kind is too long\n");
-			return 1;
+			return 2;
 		}
 		memcpy(lreq.kind, o->kind, lreq.kind_len);
 	}
@@ -2704,14 +2707,14 @@ static int do_library_add(const cli_opts_t *o) {
 	if (o->size) {
 		if (parse_count(o->size, ULLONG_MAX, &n) != 0) {
 			say("--size must be a number of bytes\n");
-			return 1;
+			return 2;
 		}
 		lreq.size = n;
 	}
 	if (o->duration) {
 		if (parse_count(o->duration, ULLONG_MAX, &n) != 0) {
 			say("--duration must be a number of milliseconds\n");
-			return 1;
+			return 2;
 		}
 		lreq.duration_ms = n;
 	}
@@ -2725,7 +2728,7 @@ static int do_library_play(const cli_opts_t *o) {
 	uint8_t root[32];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("library-play requires --root HEX (64 hex chars)\n");
-		return 1;
+		return 2;
 	}
 	/*
 	 * THE LOOP LIVES HERE, exactly as blob-scrub's does and for the same
@@ -2833,11 +2836,11 @@ static int do_notes_add(const cli_opts_t *o) {
 	 * node, has no record, and cannot be moved. */
 	if (o->parent && hex_decode(o->parent, parent, sizeof(parent)) != 0) {
 		say("--parent takes 64 hex characters\n");
-		return 1;
+		return 2;
 	}
 	if (!o->title || !*o->title) {
 		say("notes-add requires --title\n");
-		return 1;
+		return 2;
 	}
 	/*
 	 * NAMES RATHER THAN NUMBERS, and only what this build can write: a
@@ -2888,7 +2891,7 @@ static int do_notes_edit(const cli_opts_t *o) {
 	uint8_t fields = 0;
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-edit requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	/*
 	 * ABSENT IS NOT EMPTY. Only the fields actually given are sent, and
@@ -2907,7 +2910,7 @@ static int do_notes_edit(const cli_opts_t *o) {
 	if (fields == 0) {
 		say("notes-edit needs --title, --text, --trash or --untrash; with "
 		                "none of them there is nothing to change\n");
-		return 1;
+		return 2;
 	}
 	const char *title = o->title ? o->title : "", *text = o->text ? o->text : "";
 	if (strlen(title) > FZN_RPC_NOTES_TITLE_MAX || strlen(text) > FZN_RPC_NOTES_TEXT_MAX) {
@@ -2928,15 +2931,15 @@ static int do_notes_share(const cli_opts_t *o, const char *cmd) {
 	uint8_t subtree[32];
 	if (!o->id || hex_decode(o->id, subtree, sizeof(subtree)) != 0) {
 		say("%s requires --id HEX (the note to publish)\n", cmd);
-		return 1;
+		return 2;
 	}
 	if (o->to && o->to_group) {
 		say("%s takes --to OR --to-group, not both\n", cmd);
-		return 1;
+		return 2;
 	}
 	if (!o->to && !o->to_group) {
 		say("%s requires --to NAME (a contact) or --to-group NAME\n", cmd);
-		return 1;
+		return 2;
 	}
 	const char *whom = o->to ? o->to : o->to_group;
 	if (!*whom) {
@@ -3099,11 +3102,11 @@ static int do_notes_attach(const cli_opts_t *o) {
 	uint8_t parent[32] = {0};
 	if (!o->file) {
 		say("notes-attach requires --file PATH\n");
-		return 1;
+		return 2;
 	}
 	if (o->parent && hex_decode(o->parent, parent, sizeof parent) != 0) {
 		say("--parent takes 64 hex characters (a folder's id)\n");
-		return 1;
+		return 2;
 	}
 	const char *title = o->title;
 	if (!title) {
@@ -3133,7 +3136,7 @@ static int do_notes_file(const cli_opts_t *o) {
 	if (parse_from(o, from) != 0) return 1;
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-file requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	const int shared = o->from || o->from_group;
 	int rc = fzn_rpc_note_ref(&g_call, id, shared ? from : NULL, o->from_group != NULL, root, key,
@@ -3186,7 +3189,7 @@ static int do_notes_show(const cli_opts_t *o) {
 	if (parse_from(o, from) != 0) return 1;
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-show requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_notes_show_resp_t v;
 	const int rc = fzn_rpc_notes_show(&g_call, id, from, o->from_group != NULL, &v);
@@ -3303,7 +3306,7 @@ static int do_notes_list(const cli_opts_t *o) {
 	if (parse_from(o, from) != 0) return 1;
 	if (o->parent && hex_decode(o->parent, parent, sizeof(parent)) != 0) {
 		say("--parent takes 64 hex characters\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_notes_list_resp_t v;
 	const int rc = fzn_rpc_notes_list(&g_call, parent, from, o->from_group != NULL, &v);
@@ -3362,7 +3365,7 @@ static int do_notes_agenda(const cli_opts_t *o) {
 
 	if (o->duration && (!end || *end || days < 1 || days > 3660)) {
 		say("notes-agenda --duration takes a number of days, 1 to 3660\n");
-		return 1;
+		return 2;
 	}
 	if (!localtime_r(&now, &day)) return 1;
 	day.tm_hour = day.tm_min = day.tm_sec = 0;
@@ -3551,7 +3554,7 @@ static int do_login_device_remove(const cli_opts_t *o) {
 	uint8_t sha256[32];
 	if (!o->id || strlen(o->id) != 64 || fzn_hex_decode(o->id, sha256, sizeof sha256) != 0) {
 		say("--id is the device's fingerprint, 64 hex digits, as login-list prints it\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_login_certificate_remove(&g_call, sha256);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3565,7 +3568,7 @@ static int do_notes_tasks(const cli_opts_t *o) {
 
 	if (o->kind && !all) {
 		say("notes-tasks --kind takes all\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_tasks(&g_call, all, g_rows, sizeof g_rows / sizeof g_rows[0], &count, &total);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3629,7 +3632,7 @@ static int do_notes_mail(const cli_opts_t *o) {
 
 	if (o->kind && !threads) {
 		say("notes-mail --kind takes threads\n");
-		return 1;
+		return 2;
 	}
 	/* IN CONVERSATIONS, sec 1662: each reply under what it answers. */
 	const int rc = threads ? fzn_rpc_mail_threads(&g_call, mail, sizeof mail / sizeof mail[0], &count, &total)
@@ -3667,11 +3670,11 @@ static int do_notes_mail_read(const cli_opts_t *o) {
 
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-mail-read requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (o->kind && !unread) {
 		say("notes-mail-read --kind takes unread\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_mail_read_set(&g_call, id, unread ? 0 : 1, &changed);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3720,12 +3723,12 @@ static int do_notes_alarm_put_off(const cli_opts_t *o) {
 
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-alarm-put-off requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->seconds == !o->dismiss
 	    || (o->seconds && (parse_count(o->seconds, 99999999u, &seconds) != 0 || seconds == 0))) {
 		say("notes-alarm-put-off takes one of --seconds N (1 to 99999999) and --dismiss\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_alarm_put_off(&g_call, id, (uint32_t)seconds);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3742,11 +3745,11 @@ static int do_notes_skip(const cli_opts_t *o) {
 
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-skip requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->start || parse_count(o->start, 999999999999ull, &start) != 0) {
 		say("notes-skip requires --start SECONDS, the occurrence's start since 1970\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_occurrence_skip(&g_call, id, (int64_t)start);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3763,11 +3766,11 @@ static int do_notes_detach(const cli_opts_t *o) {
 
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-detach requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->start || parse_count(o->start, 999999999999ull, &start) != 0) {
 		say("notes-detach requires --start SECONDS, the occurrence's start since 1970\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_occurrence_detach(&g_call, id, (int64_t)start, made);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3785,11 +3788,11 @@ static int do_notes_split(const cli_opts_t *o) {
 
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-split requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->start || parse_count(o->start, 999999999999ull, &start) != 0) {
 		say("notes-split requires --start SECONDS, the occurrence's start since 1970\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_occurrence_split(&g_call, id, (int64_t)start, made);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3804,7 +3807,7 @@ static int do_notes_merge(const cli_opts_t *o) {
 
 	if (!o->id || hex_decode(o->id, keep, sizeof(keep)) != 0 || !o->from || hex_decode(o->from, other, sizeof(other)) != 0) {
 		say("notes-merge requires --id HEX and --from HEX (64 hex characters each)\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_person_merge(&g_call, keep, other);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -3830,7 +3833,7 @@ static int do_notes_history(const cli_opts_t *o, int restore) {
 	    || (o->index && parse_count(o->index, 1000000u, &index) != 0)) {
 		say("%s requires --id HEX (64 hex characters)%s\n", restore ? "notes-restore" : "notes-history",
 		    restore ? " and --index N, as notes-history numbers them" : "; --index N is a version's number");
-		return 1;
+		return 2;
 	}
 	if (!o->index) {
 		size_t from = 0, i;
@@ -3903,15 +3906,15 @@ static int do_notes_part(const cli_opts_t *o) {
 
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-part requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->index || parse_count(o->index, 1000000u, &index) != 0) {
 		say("notes-part requires --index N, as notes-show numbers the attachments\n");
-		return 1;
+		return 2;
 	}
 	if (!o->out || !o->out[0]) {
 		say("notes-part requires --out PATH\n");
-		return 1;
+		return 2;
 	}
 	/* THE HOST TAKES AN ABSOLUTE PATH: a relative one is made so here,
 	 * from where this was run. */
@@ -3937,11 +3940,11 @@ static int do_notes_export_mbox(const cli_opts_t *o) {
 
 	if (!o->parent || hex_decode(o->parent, parent, sizeof(parent)) != 0) {
 		say("notes-export-mbox requires --parent HEX, the folder (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->out || !o->out[0]) {
 		say("notes-export-mbox requires --out PATH\n");
-		return 1;
+		return 2;
 	}
 	if (o->out[0] == '/') {
 		snprintf(path, sizeof path, "%s", o->out);
@@ -3970,7 +3973,7 @@ static int do_notes_export(const cli_opts_t *o, int ical) {
 	if (!o->parent || hex_decode(o->parent, parent, sizeof(parent)) != 0) {
 		say("%s requires --parent HEX, the folder (64 hex characters)\n",
 		    ical ? "notes-export-ical" : "notes-export-vcard");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_notes_list(&g_call, parent, from, 0, &v);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -4040,7 +4043,7 @@ static int do_notes_labels(const cli_opts_t *o) {
 	uint8_t id[32];
 	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
 		say("notes-labels requires --id HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	if (o->labels) {
 		char wire[FZN_RPC_NOTES_LABELS_MAX], one[FZN_RPC_NOTES_LABELS_MAX];
@@ -4180,7 +4183,7 @@ static const char *search_conversation(const fzn_rpc_search_hit_t *h, char *out,
 static int do_search(const cli_opts_t *o) {
 	if (!o->text || !*o->text) {
 		say("search needs --text WORDS\n");
-		return 1;
+		return 2;
 	}
 	size_t asked = 0;
 	/* AS TYPED, sec 1590: `kind:audio` a filter, `-kind:list` one left
@@ -4254,7 +4257,7 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 		        "%s requires --to NAME or --to-group NAME, and --id HEX (32 hex, as inbox --ids or "
 		        "group-lines prints it)\n",
 		        cmd);
-		return 1;
+		return 2;
 	}
 	if (strcmp(cmd, "message-unsend") == 0) {
 		char who[CLI_WHO_MAX + 2];
@@ -4270,7 +4273,7 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 		/* AN EDIT, sec 1783: one line, written by fuzznet's message code. */
 		if (!o->text || !*o->text) {
 			say("message-edit requires --text TEXT, the line's new words\n");
-			return 1;
+			return 2;
 		}
 		n = fzn_message_edit_write(id, o->text, strlen(o->text), out, sizeof out);
 		if (!n) {
@@ -4280,7 +4283,7 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 	} else if (strcmp(cmd, "message-reply") == 0) {
 		if (!o->text || !*o->text) {
 			say("message-reply requires --text TEXT\n");
-			return 1;
+			return 2;
 		}
 		n = fzn_message_reply_write(id, o->text, strlen(o->text), out, sizeof out);
 		if (!n) {
@@ -4312,7 +4315,7 @@ static int conversation_key(const cli_opts_t *o, const char *cmd, uint8_t key[32
 	const char *name = o->to ? o->to : o->to_group;
 	if (!o->to == !o->to_group || !length_in(name, 1, CLI_WHO_MAX)) {
 		say("%s requires --to NAME or --to-group NAME\n", cmd);
-		return 1;
+		return 2;
 	}
 	const size_t len = strlen(name);
 	size_t found = 0;
@@ -4509,7 +4512,7 @@ static int do_group_lines(const cli_opts_t *o) {
 	/* BY ITS ID TOO, as group-send is: the call asks in binary by one. */
 	if (!o->group || (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) && strlen(o->group) != 64u)) {
 		say("group-lines requires --group NAME|ID\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_group_line_t lines[FZN_RPC_INBOX_MAX_ENTRIES];
 	size_t count = 0;
@@ -4607,7 +4610,7 @@ static int do_log_show(void) {
 static int do_blob_add(const cli_opts_t *o) {
 	if (!o->file) {
 		say("blob-add requires --file PATH\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->file, 1, FZN_RPC_BLOB_PATH_MAX)) {
 		say("path is empty or too long\n");
@@ -4642,7 +4645,7 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "call-history") == 0) {
 		if (!o->peer) {
 			say("call-history requires --peer NAME\n");
-			return 1;
+			return 2;
 		}
 		fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
 		size_t n = 0;
@@ -4704,7 +4707,7 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "call") == 0) {
 		if (!o->to) {
 			say("call requires --to NAME[,NAME...]\n");
-			return 1;
+			return 2;
 		}
 		uint8_t kinds = FZN_RPC_AUDIO;
 		if (o->kind) {
@@ -4713,7 +4716,7 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 			else if (strcmp(o->kind, "both") == 0) kinds = FZN_RPC_AUDIO | FZN_RPC_VIDEO;
 			else {
 				say("--kind is audio, video or both\n");
-				return 1;
+				return 2;
 			}
 		}
 		char id[FZN_RPC_ID_HEX + 1];
@@ -4727,7 +4730,7 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 	                                                      : "hangup";
 	if (!o->id || strlen(o->id) != FZN_RPC_ID_HEX) {
 		say("%s requires --id ID (16 hex, as call and call-list print it)\n", cmd);
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_respond(&g_call, o->id, what);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -4742,11 +4745,11 @@ static int do_blob_share(const cli_opts_t *o, int share) {
 	const char *cmd = share ? "blob-share" : "blob-unshare";
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("%s requires --root HEX (64 hex chars)\n", cmd);
-		return 1;
+		return 2;
 	}
 	if (!!o->to + !!o->to_group + !!o->public_tier != 1) {
 		say("%s takes one of --to NAME, --to-group NAME or --public\n", cmd);
-		return 1;
+		return 2;
 	}
 	char to[2 + CLI_WHO_MAX + 1];
 	if (o->to_group) snprintf(to, sizeof to, "@%s", o->to_group);
@@ -4761,7 +4764,7 @@ static int do_blob_remove(const cli_opts_t *o) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("blob-remove requires --root HEX (64 hex chars)\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_file_remove(&g_call, root);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -4773,7 +4776,7 @@ static int do_blob_status(const cli_opts_t *o) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("blob-status requires --root HEX (64 hex chars)\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_blob_status_resp_t v;
 	const int rc = fzn_rpc_blob_status(&g_call, root, &v);
@@ -4830,11 +4833,11 @@ static int do_blob_export(const cli_opts_t *o) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("blob-export requires --root HEX (64 hex chars)\n");
-		return 1;
+		return 2;
 	}
 	if (!o->out) {
 		say("blob-export requires --out PATH\n");
-		return 1;
+		return 2;
 	}
 	/* The key is optional: a blob this host added has its own on disk.
 	 * One pulled from a peer arrived as a reference, and the key came
@@ -4842,7 +4845,7 @@ static int do_blob_export(const cli_opts_t *o) {
 	uint8_t key[32];
 	if (o->key && hex_decode(o->key, key, sizeof(key)) != 0) {
 		say("--key must be 64 hex chars\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->out, 1, FZN_RPC_BLOB_PATH_MAX)) {
 		say("path is empty or too long\n");
@@ -4859,7 +4862,7 @@ static int do_blob_scrub(const cli_opts_t *o) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("blob-scrub requires --root HEX (64 hex chars)\n");
-		return 1;
+		return 2;
 	}
 	/*
 	 * The loop lives here rather than in the node: each request is bounded
@@ -4896,7 +4899,7 @@ static int do_blob_fetch(const cli_opts_t *o) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("blob-fetch requires --root HEX (64 hex chars)\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_blob_fetch_resp_t v;
 	const int rc = fzn_rpc_blob_fetch(&g_call, root, &v);
@@ -4910,7 +4913,7 @@ static int do_blob_fetch(const cli_opts_t *o) {
 static int do_config_status(const cli_opts_t *o) {
 	if (!o->key) {
 		say("config-status requires --key KEY\n");
-		return 1;
+		return 2;
 	}
 	const char *inst = o->instance ? o->instance : "";
 	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX) || strlen(inst) > FZN_RPC_PEER_NAME_MAX) {
@@ -5028,7 +5031,7 @@ static int do_config_schema(const cli_opts_t *o) {
 static int do_config_get(const cli_opts_t *o) {
 	if (!o->key) {
 		say("config-get requires --key KEY\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX)) {
 		say("failed to build request\n");
@@ -5069,7 +5072,7 @@ static int waits_for_restart(const char *key) {
 static int do_config_set(const cli_opts_t *o) {
 	if (!o->key || !o->value) {
 		say("config-set requires --key KEY --value VALUE\n");
-		return 1;
+		return 2;
 	}
 	const char *expect = o->if_current ? o->if_current : "";
 	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX) || strlen(o->value) > FZN_RPC_CONFIG_VALUE_MAX ||
@@ -5102,7 +5105,7 @@ static int do_config_set(const cli_opts_t *o) {
 static int do_config_clear(const cli_opts_t *o) {
 	if (!o->key) {
 		say("config-clear requires --key KEY\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX)) {
 		say("failed to build request\n");
@@ -5219,11 +5222,11 @@ static int do_location_show(const cli_opts_t *o) {
 static int do_location_share(const cli_opts_t *o) {
 	if (!o->name) {
 		say("location-share requires --name PEER\n");
-		return 1;
+		return 2;
 	}
 	if (!o->share_given) {
 		say("location-share requires --enable or --disable\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->name, 1, CLI_WHO_MAX)) {
 		say("failed to build request\n");
@@ -5247,7 +5250,7 @@ static int do_location_share(const cli_opts_t *o) {
 static int do_location_fetch(const cli_opts_t *o) {
 	if (!o->name) {
 		say("location-fetch requires --name NAME\n");
-		return 1;
+		return 2;
 	}
 	/* No --origin: a peer answers only about itself, so asking one about a
 	 * third party is a request that cannot be honoured rather than one that
@@ -5274,13 +5277,13 @@ static int do_location_record(const cli_opts_t *o) {
 	    parse_degrees_e7(o->lon, 1800000000, &fix.lon_e7) != 0) {
 		say("location-record requires --lat DEGREES --lon DEGREES, "
 		                "at most seven places\n");
-		return 1;
+		return 2;
 	}
 	if (o->accuracy) {
 		unsigned long long acc = 0;
 		if (parse_count(o->accuracy, UINT32_MAX, &acc) != 0) {
 			say("--accuracy is whole metres\n");
-			return 1;
+			return 2;
 		}
 		fix.acc_e = fix.acc_n = fzn_location_acc_encode((uint32_t)acc);
 	}
@@ -5291,7 +5294,7 @@ static int do_location_record(const cli_opts_t *o) {
 		if (errno != 0 || !end || *end != '\0' || end == o->altitude || alt < INT16_MIN ||
 		    alt > INT16_MAX) {
 			say("--altitude is whole metres\n");
-			return 1;
+			return 2;
 		}
 		fix.alt_m = (int16_t)alt;
 		fix.has_alt = 1;
@@ -5312,7 +5315,7 @@ static int do_location_record(const cli_opts_t *o) {
 static int do_identity_backup(const cli_opts_t *o) {
 	if (!o->out) {
 		say("identity-backup needs --out DIR\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->out, 1, FZN_RPC_BLOB_PATH_MAX)) {
 		say("failed to build request\n");
@@ -5341,7 +5344,7 @@ static int do_backup_file(const cli_opts_t *o, int make) {
 	int rc;
 	if (!named || !named[0]) {
 		say(make ? "backup needs --out FILE\n" : "restore needs --from FILE\n");
-		return 1;
+		return 2;
 	}
 	/* THE HOST TAKES AN ABSOLUTE PATH, as notes-part has it. */
 	const int n = named[0] == '/' ? snprintf(path, sizeof path, "%s", named)
@@ -5391,7 +5394,7 @@ static int do_identity_reset(const cli_opts_t *o) {
 	if (!o->identity || hex_decode(o->identity, named, sizeof(named)) != 0) {
 		say("identity-reset needs --identity USER_PUBKEY, the 64 hex "
 		                "characters `status` shows as the user pubkey\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_identity_reset_resp_t v;
 	const int rc = fzn_rpc_identity_reset(&g_call, named, &v);
@@ -5414,7 +5417,7 @@ static int name_refused(const char *name, int for_group) {
 static int do_group_create(const cli_opts_t *o) {
 	if (!o->group) {
 		say("group-create requires --group NAME\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("invalid name\n");
@@ -5437,7 +5440,7 @@ static int do_group_member(const cli_opts_t *o, const char *cmd) {
 	const int admin = strstr(cmd, "-admin") != NULL;
 	if (!o->group || !o->peer) {
 		say("%s requires --group NAME --peer PEER_NAME\n", cmd);
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) || !length_in(o->peer, 1, CLI_WHO_MAX)) {
 		say("invalid name\n");
@@ -5466,7 +5469,7 @@ static int do_group_member(const cli_opts_t *o, const char *cmd) {
 static int do_group_show(const cli_opts_t *o) {
 	if (!o->group) {
 		say("group-show requires --group NAME\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("invalid name\n");
@@ -5821,7 +5824,7 @@ static int do_object(const char *cmd, const cli_opts_t *o) {
 	}
 	if (!o->name) {
 		say("%s requires --name N\n", cmd);
-		return 1;
+		return 2;
 	}
 	if (strcmp(cmd, "object-watch") == 0) return do_object_watch(o->name);
 	int rc;
@@ -5845,7 +5848,7 @@ static int do_object(const char *cmd, const cli_opts_t *o) {
 	} else if (strcmp(cmd, "object-set") == 0) {
 		if (!o->value) {
 			say("object-set requires --value V\n");
-			return 1;
+			return 2;
 		}
 		rc = fzn_rpc_object_set(&g_call, o->name, o->value);
 	} else {
@@ -5927,7 +5930,7 @@ static int do_group_earlier(const cli_opts_t *o) {
 	const int on = o->earlier && strcmp(o->earlier, "on") == 0;
 	if (!o->group || !o->earlier || (!on && strcmp(o->earlier, "off") != 0)) {
 		say("group-earlier requires --group NAME --earlier on|off\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_group_earlier(&g_call, o->group, strlen(o->group), on);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -5947,7 +5950,7 @@ static int do_retention(const char *cmd, const cli_opts_t *o) {
 	}
 	if (!o->rule) {
 		say("%s requires --rule RULE\n", cmd);
-		return 1;
+		return 2;
 	}
 	const int add = strcmp(cmd, "retention-add") == 0;
 	const int rc = add ? fzn_rpc_retention_add(&g_call, o->rule, strlen(o->rule))
@@ -5960,7 +5963,7 @@ static int do_retention(const char *cmd, const cli_opts_t *o) {
 static int do_group_delete(const cli_opts_t *o) {
 	if (!o->group) {
 		say("group-delete requires --group NAME\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("invalid name\n");
@@ -5992,7 +5995,7 @@ static int do_group_list(void) {
 static int do_group_send(const cli_opts_t *o) {
 	if (!o->group || !o->text) {
 		say("group-send requires --group NAME|ID --text TEXT\n");
-		return 1;
+		return 2;
 	}
 	/* A GROUP BY ITS ID, 64 hex, as --to takes a key: a name two groups share
 	 * names neither (fuzzypickles, 20261223T2145Z); the call sends by id. */
@@ -6010,7 +6013,7 @@ static int do_group_send(const cli_opts_t *o) {
 static int do_group_history_show(const cli_opts_t *o) {
 	if (!o->group) {
 		say("group-history-show requires --group NAME\n");
-		return 1;
+		return 2;
 	}
 	/* --peer defaults to empty, meaning "my own sent messages". */
 	const char *peer = o->peer ? o->peer : "";
@@ -6035,13 +6038,13 @@ static int do_group_history_show(const cli_opts_t *o) {
 static int do_host_join_request(const cli_opts_t *o) {
 	if (!o->name) {
 		say("host-join-request requires --name NAME\n");
-		return 1;
+		return 2;
 	}
 	warn_if_unusable_as_sibling(o->name);
 	const char *address = o->address ? o->address : "";
 	if (!length_in(o->name, 1, FZN_RPC_HOST_NAME_MAX) || strlen(address) > FZN_RPC_PEER_ADDRESS_MAX) {
 		say("invalid host name (must be 1-%d bytes)\n", FZN_RPC_HOST_NAME_MAX);
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_host_join_request_resp_t v;
 	const int rc = fzn_rpc_host_join_request(&g_call, o->name, strlen(o->name), address, strlen(address), &v);
@@ -6055,13 +6058,13 @@ static int do_host_join_request(const cli_opts_t *o) {
 static int do_host_join_approve(const cli_opts_t *o) {
 	if (!o->request_blob) {
 		say("host-join-approve requires --request-blob HEX\n");
-		return 1;
+		return 2;
 	}
 	uint8_t blob[FZN_RPC_JOIN_REQUEST_BLOB_LEN];
 	size_t blob_len;
 	if (fzn_hex_decode_var(o->request_blob, blob, sizeof(blob), &blob_len) != 0) {
 		say("--request-blob is not hex, or is too long\n");
-		return 1;
+		return 2;
 	}
 	const char *address = o->address ? o->address : "";
 	if (strlen(address) > FZN_RPC_PEER_ADDRESS_MAX) {
@@ -6240,7 +6243,7 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 			say("%s requires --key %s\n", cmd,
 			        strcmp(cmd, "estate-confirm") == 0 ? "TOKEN (as estate-show lists it)"
 			                                    : "MACHINE (its name or key, as host-list prints it)");
-			return 1;
+			return 2;
 		}
 		/* A MACHINE BY ITS NAME where a key is asked (sec 1983): a root added
 		 * or removed, a vote against one. A word that is no machine's name
@@ -6266,7 +6269,7 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 		unsigned long long k = 0;
 		if (parse_count(o->value, 255, &k) != 0 || k == 0) {
 			say("estate-quorum requires --value K, a whole number of votes from 1\n");
-			return 1;
+			return 2;
 		}
 		rc = fzn_rpc_quorum_set(&g_call, (unsigned)k);
 	} else if (strcmp(cmd, "estate-vote-setting") == 0) {
@@ -6279,7 +6282,7 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 		if (!slash || slash == host || !slash[1] || !length_in(o->key, 1, FZN_RPC_GOVERNANCE_WORD) || !o->value
 		    || !length_in(o->value, 1, FZN_RPC_GOVERNANCE_WORD) || strchr(o->value, ' ')) {
 			say("estate-vote-setting requires --key vote/HOST/KEY and --value VALUE, as estate-show lists them\n");
-			return 1;
+			return 2;
 		}
 		const int n = snprintf(line, sizeof line, "%.*s %s %s", (int)(slash - host), host, slash + 1, o->value);
 		if (n < 0 || (size_t)n >= sizeof line) {
@@ -6290,7 +6293,7 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 	} else { /* estate-profile */
 		if (!o->value || !length_in(o->value, 1, 63)) {
 			say("estate-profile requires --value NAME (estate-show lists the choices)\n");
-			return 1;
+			return 2;
 		}
 		rc = fzn_rpc_preset_choose(&g_call, o->value, strlen(o->value));
 	}
@@ -6314,7 +6317,7 @@ static int do_host_invite_confirm(const cli_opts_t *o) {
 	const int on = o->value && strcmp(o->value, "on") == 0;
 	if (!o->value || (!on && strcmp(o->value, "off") != 0)) {
 		say("host-invite-confirm requires --value on|off\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_device_confirm_set(&g_call, on);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -6354,7 +6357,7 @@ static int do_host_invite_answer(const cli_opts_t *o, int let_in) {
 	uint8_t key[32];
 	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
 		say("that needs --host KEY (64 hex)\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_device_answer(&g_call, key, let_in);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -6385,7 +6388,7 @@ static int do_host_invite_list(void) {
 static int do_host_invite_end(const cli_opts_t *o) {
 	if (!o->id || !o->id[0]) {
 		say("host-invite-end requires --id NAME, as host-invite-list says it\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_invite_end(&g_call, o->id);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -6399,7 +6402,7 @@ static int do_host_machine_own(const cli_opts_t *o) {
 	int own = 0;
 	if (!o->host || hex_decode(o->host, key, sizeof key) != 0 || (o->value && strcmp(o->value, "on") != 0 && strcmp(o->value, "off") != 0)) {
 		say("host-machine-own requires --host KEY (64 hex), and --value on|off to change it\n");
-		return 1;
+		return 2;
 	}
 	if (o->value) {
 		const int rc = fzn_rpc_host_machine_own_set(&g_call, key, strcmp(o->value, "on") == 0);
@@ -6429,7 +6432,7 @@ static int do_fork_list(void) {
 static int do_fork_settle(const cli_opts_t *o) {
 	if (!o->subject || !o->value) {
 		say("fork-settle requires --subject S --value V\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_fork_settle(&g_call, o->subject, o->value);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -6440,7 +6443,7 @@ static int do_fork_settle(const cli_opts_t *o) {
 static int do_host_join(const cli_opts_t *o) {
 	if (!o->code) {
 		say("host-join requires --code FZI1:...\n");
-		return 1;
+		return 2;
 	}
 	int joined = 0;
 	const int rc = fzn_rpc_device_join(&g_call, o->code, strlen(o->code), &joined);
@@ -6452,13 +6455,13 @@ static int do_host_join(const cli_opts_t *o) {
 static int do_host_join_install(const cli_opts_t *o) {
 	if (!o->approval_blob) {
 		say("host-join-install requires --approval-blob HEX\n");
-		return 1;
+		return 2;
 	}
 	uint8_t blob[FZN_RPC_JOIN_APPROVAL_BLOB_LEN];
 	size_t blob_len;
 	if (fzn_hex_decode_var(o->approval_blob, blob, sizeof(blob), &blob_len) != 0) {
 		say("--approval-blob is not hex, or is too long\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_host_join_install_resp_t v;
 	const int rc = fzn_rpc_host_join_install(&g_call, blob, blob_len, &v);
@@ -6486,23 +6489,23 @@ static int do_cap_grant(const cli_opts_t *o) {
 	if (!o->type || !o->to) {
 		say("cap-grant requires --type TYPE --to HOST_PUBKEY_HEX "
 		                 "[--duration SECONDS]\n");
-		return 1;
+		return 2;
 	}
 	fzn_rpc_capability_type_t type;
 	if (parse_cap_type(o->type, &type) != 0) {
 		say("--type must be one of: admin, host-manage, store, relay, send, peer-manage\n");
-		return 1;
+		return 2;
 	}
 	uint8_t grantee_pubkey[32];
 	if (hex_decode(o->to, grantee_pubkey, sizeof(grantee_pubkey)) != 0) {
 		say("--to must be exactly %d hex characters\n",
 		        (int)(sizeof(grantee_pubkey) * 2));
-		return 1;
+		return 2;
 	}
 	unsigned long long duration = 0;
 	if (o->duration && parse_count(o->duration, ULLONG_MAX, &duration) != 0) {
 		say("--duration must be a number of seconds\n");
-		return 1;
+		return 2;
 	}
 	static fzn_rpc_cap_grant_resp_t v;
 	const int rc = fzn_rpc_cap_grant(&g_call, type, grantee_pubkey, duration, &v);
@@ -6516,18 +6519,18 @@ static int do_cap_grant(const cli_opts_t *o) {
 static int do_cap_install(const cli_opts_t *o) {
 	if (!o->type || !o->chain_blob) {
 		say("cap-install requires --type TYPE --chain-blob HEX\n");
-		return 1;
+		return 2;
 	}
 	fzn_rpc_capability_type_t type;
 	if (parse_cap_type(o->type, &type) != 0) {
 		say("--type must be one of: admin, host-manage, store, relay, send, peer-manage\n");
-		return 1;
+		return 2;
 	}
 	static uint8_t blob[FZN_RPC_CAP_CHAIN_BLOB_LEN];
 	size_t blob_len;
 	if (hex_decode_var(o->chain_blob, blob, sizeof(blob), &blob_len) != 0) {
 		say("--chain-blob is not valid hex or is too long\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_cap_install(&g_call, type, blob, blob_len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -6702,7 +6705,7 @@ static int do_host_list(void) {
 static int do_host_address(const cli_opts_t *o) {
 	if (!o->name || !o->address) {
 		say("host-address requires --name NAME and --address ADDR:PORT\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX) || !length_in(o->address, 1, FZN_RPC_PEER_ADDRESS_MAX)) {
 		say("name or address is empty or too long\n");
@@ -6725,7 +6728,7 @@ static int do_host_address(const cli_opts_t *o) {
 static int do_host_unlink(const cli_opts_t *o, const char *cmd, int estate) {
 	if (!o->name) {
 		say("%s requires --name NAME\n", cmd);
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("name is empty or too long\n");
@@ -6749,7 +6752,7 @@ static int do_host_unlink(const cli_opts_t *o, const char *cmd, int estate) {
 static int do_host_link(const cli_opts_t *o, const char *cmd, int estate) {
 	if (!o->name) {
 		say("%s requires --name NAME\n", cmd);
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("name is empty or too long\n");
@@ -6779,11 +6782,11 @@ static int do_contact_card_show(const cli_opts_t *o) {
 static int do_peer_request(const cli_opts_t *o) {
 	if (!o->card) {
 		say("peer-request requires --card FZC1:... or --card HEX\n");
-		return 1;
+		return 2;
 	}
 	if (!o->name) {
 		say("peer-request requires --name LOCAL_NAME\n");
-		return 1;
+		return 2;
 	}
 	uint8_t card[FZN_RPC_CONTACT_CARD_BLOB_LEN];
 	size_t card_len;
@@ -6794,7 +6797,7 @@ static int do_peer_request(const cli_opts_t *o) {
 		memcpy(card, o->card, card_len);
 	} else if (fzn_hex_decode_var(o->card, card, sizeof(card), &card_len) != 0) {
 		say("--card is neither a card's FZC1: text nor its hex, or is too long\n");
-		return 1;
+		return 2;
 	}
 	const char *proposed = o->propose_name ? o->propose_name : "";
 	if (card_len == 0 || !length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX) ||
@@ -6862,9 +6865,8 @@ static int request_named(const char *cmd, const char *given, uint8_t key[32]) {
 
 static int do_peer_request_approve(const cli_opts_t *o) {
 	if (!o->host || !o->name) {
-		say("peer-request-approve requires --host HOST_PUBKEY_HEX --name "
-		                 "LOCAL_NAME\n");
-		return 1;
+		say("peer-request-approve requires --host KEY|NAME --name LOCAL_NAME\n");
+		return 2;
 	}
 	uint8_t host_pubkey[32];
 	if (!request_named("peer-request-approve", o->host, host_pubkey)) return 1;
@@ -6884,8 +6886,8 @@ static int do_peer_request_approve(const cli_opts_t *o) {
 
 static int do_peer_request_reject(const cli_opts_t *o) {
 	if (!o->host) {
-		say("peer-request-reject requires --host HOST_PUBKEY_HEX\n");
-		return 1;
+		say("peer-request-reject requires --host KEY|NAME\n");
+		return 2;
 	}
 	uint8_t host_pubkey[32];
 	if (!request_named("peer-request-reject", o->host, host_pubkey)) return 1;
@@ -6925,9 +6927,9 @@ static int do_host_lost(const cli_opts_t *o, int found) {
 	if (!host_named(found ? "host-found" : "host-lost", o->host, key)) return 1;
 	if ((o->value && !nothing) || (o->value && o->seconds) || (found && (o->value || o->seconds))
 	    || (o->seconds && (!u64_arg(o->seconds, &ago) || !ago || ago >= (uint64_t)time(NULL)))) {
-		say("%s\n", found ? "host-found takes --host KEY alone"
+		say("%s\n", found ? "host-found takes --host MACHINE alone"
 		                  : "host-lost takes --seconds N, how long it has been out of your hands, or --value none");
-		return 1;
+		return 2;
 	}
 	fzn_hex_encode(key, sizeof key, hex);
 	const int rc = found ? fzn_rpc_lost_found(&g_call, hex, &told)
@@ -6986,7 +6988,7 @@ static int do_client_add(const cli_opts_t *o) {
 	FILE *f;
 	if (!o->code || !o->file) {
 		say("client-add requires --code PREKEY (the app's prekey record) and --file LIST (the list beside it)\n");
-		return 1;
+		return 2;
 	}
 	if (!(f = fopen(o->file, "r"))) {
 		say("client-add: %s would not open: %s\n", o->file, strerror(errno));
@@ -7018,7 +7020,7 @@ static int do_client_list(void) {
 static int do_client_remove(const cli_opts_t *o) {
 	if (!o->host || strlen(o->host) != 64) {
 		say("client-remove requires --host KEY (64 hex)\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_client_remove(&g_call, o->host);
 	return rc != FZN_RPC_OK ? call_failed(rc) : 0;
@@ -7053,7 +7055,7 @@ static int do_trusted_k(const cli_opts_t *o) {
 		const unsigned long want = strtoul(o->value, &end, 10);
 		if (!*o->value || *end || !want || want > 255) {
 			say("estate-k takes --value K, 1 to as many as are in charge\n");
-			return 1;
+			return 2;
 		}
 		if ((rc = fzn_rpc_trusted_k_set(&g_call, (unsigned)want, &now)) != FZN_RPC_OK) return call_failed(rc);
 		if (now != want) printf("asked for %lu: it holds once as many have asked as it takes now\n", want);
@@ -7192,7 +7194,7 @@ static int do_peer_rename(const cli_opts_t *o) {
 	uint8_t key[32];
 	if (!o->host || !o->name || hex_decode(o->host, key, sizeof key) != 0) {
 		say("peer-rename requires --host KEY (64 hex) and --name NEW_NAME\n");
-		return 1;
+		return 2;
 	}
 	if (name_refused(o->name, 0)) return 1;
 	/* A KEY NO CONTACT HAS is refused: the node's rename is an add, and made
@@ -7215,7 +7217,7 @@ static int do_peer_rename(const cli_opts_t *o) {
 static int do_peer_remove(const cli_opts_t *o) {
 	if (!o->name) {
 		say("peer-remove requires --name NAME\n");
-		return 1;
+		return 2;
 	}
 	if (!length_in(o->name, 1, CLI_WHO_MAX)) {
 		say("invalid peer name\n");
@@ -7234,11 +7236,11 @@ static int do_contact_check(const cli_opts_t *o) {
 	int rc;
 	if (!o->name) {
 		say("contact-check requires --name NAME, and takes --code THEIRS or --value yes|no\n");
-		return 1;
+		return 2;
 	}
 	if (o->value && strcmp(o->value, "yes") != 0 && strcmp(o->value, "no") != 0) {
 		say("--value is yes or no\n");
-		return 1;
+		return 2;
 	}
 	if (o->value) rc = fzn_rpc_contact_checked_set(&g_call, o->name, strlen(o->name), o->value[0] == 'y', &k);
 	else rc = fzn_rpc_contact_check(&g_call, o->name, strlen(o->name), &k);
@@ -7276,7 +7278,7 @@ static int do_message_send(const cli_opts_t *o) {
 	}
 	if (!o->text[0]) {
 		say("--text is empty: a line has something in it\n");
-		return 1;
+		return 2;
 	}
 	if (strlen(o->text) > FZN_RPC_PEER_TEXT_MAX) {
 		say("the text is %zu bytes, and a line holds at most %d: send it as a file with file-send\n",
@@ -7293,7 +7295,7 @@ static int do_sticker_forget(const cli_opts_t *o) {
 	uint8_t root[32];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
 		say("sticker-forget requires --root HEX (64 hex characters)\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_sticker_forget(&g_call, root);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -7511,7 +7513,7 @@ static int do_visit_code(const cli_opts_t *o) {
 	const int fresh = o->value && strcmp(o->value, "new") == 0;
 	if (o->value && !fresh) {
 		say("visit-code takes --value new, or nothing\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fresh ? fzn_rpc_visit_code_new(&g_call, code, sizeof code)
 	                     : fzn_rpc_visit_code(&g_call, code, sizeof code);
@@ -7570,7 +7572,7 @@ static int do_visitor_let(const cli_opts_t *o) {
 		if (!strcmp(o->value, LEVELS[i])) level = i;
 	if (level < 0) {
 		say("--value is look, change, all or nothing: what they may do with the programs here\n");
-		return 1;
+		return 2;
 	}
 	int rc = fzn_rpc_door_subjects(&g_call, subjects, SUBJECTS_MAX, &n);
 	/* NO MORE THAN WAS SAID, of a follower's either (sec 1850). */
@@ -7661,7 +7663,7 @@ static int do_rule_add(const cli_opts_t *o) {
 		if (!strcmp(level, LEVELS[i])) r.level = i;
 	if (r.level < 0 || (o->key && strlen(o->key) >= sizeof r.what) || (o->seconds && (!u64_arg(o->seconds, &seconds) || !seconds))) {
 		say("rule-add takes --name WHO or --card FZC1:..., --value nothing|look|use|manage|still-LEVEL [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
-		return 1;
+		return 2;
 	}
 	if (o->key) snprintf(r.what, sizeof r.what, "%s", o->key);
 	if (seconds) r.until_s = (uint64_t)time(NULL) + seconds;
@@ -7745,7 +7747,7 @@ static int do_rule_member(const cli_opts_t *o) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], id[9];
 	if (!o->value || !login_who(o, who, sizeof who)) {
 		say("rule-member takes --value GROUP and --name WHO\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_visit_member_add(&g_call, o->value, who, id);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -7756,7 +7758,7 @@ static int do_rule_member(const cli_opts_t *o) {
 static int do_rule_member_remove(const cli_opts_t *o) {
 	if (!o->id || strlen(o->id) != 8) {
 		say("rule-member-remove requires --id, as rule-list prints it\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_visit_member_remove(&g_call, o->id);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -7777,7 +7779,7 @@ static int do_rule_default(const cli_opts_t *o) {
 		                                      : -3;
 		if (from == -3) {
 			say("rule-default takes --value allow|deny|none|default, or nothing to ask\n");
-			return 1;
+			return 2;
 		}
 		char made[9];
 		if ((rc = fzn_rpc_visit_rule_start(&g_call, from, made)) != FZN_RPC_OK) return call_failed(rc);
@@ -7835,7 +7837,7 @@ static int do_power_list(const cli_opts_t *o) {
 static int do_rule_remove(const cli_opts_t *o) {
 	if (!o->id || strlen(o->id) != 8) {
 		say("rule-remove requires --id, as rule-list prints it\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_visit_rule_remove(&g_call, o->id);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -7881,7 +7883,7 @@ static int do_visit_list(void) {
 static int do_visit_leave(const cli_opts_t *o) {
 	if (!o->host || strlen(o->host) != 64) {
 		say("visit-leave requires --host KEY (64 hex), as visit-list prints it\n");
-		return 1;
+		return 2;
 	}
 	const int rc = fzn_rpc_visit_leave(&g_call, o->host);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -7944,7 +7946,7 @@ static int do_load_show(const cli_opts_t *o) {
 	const unsigned long every = o->every ? strtoul(o->every, NULL, 10) : 0;
 	if (o->every && (!every || every > 60 || strspn(o->every, "0123456789") != strlen(o->every))) {
 		say("load-show takes --every S, 1 to 60\n");
-		return 1;
+		return 2;
 	}
 	int rc = fzn_rpc_loads(&g_call, every ? (unsigned)every : 1u, load_nothing, NULL);
 	for (unsigned wait = every ? (unsigned)every + 1u : 3u; rc == FZN_RPC_OK; wait = (unsigned)every) {
@@ -8001,7 +8003,7 @@ static int do_visit(const cli_opts_t *o) {
 	if (!o->code == !o->host) {
 		say("visit requires --code, as the other machine's visit-code prints it, or --host KEY of one\n"
 		    "that let you in before, as visited-list prints it\n");
-		return 1;
+		return 2;
 	}
 	if (named && !login_who(o, who, sizeof who)) return 1;
 	if (o->host && !named) {
@@ -8119,7 +8121,7 @@ static int do_machine_apart(const cli_opts_t *o) {
 	const int go = o->value && strcmp(o->value, "yes") == 0;
 	if (!o->at || (o->value && !go)) {
 		say("machine-apart requires --at MACHINE, and takes --value yes\n");
-		return 1;
+		return 2;
 	}
 	if (o->to) {
 		char key[65];
@@ -8202,7 +8204,7 @@ static int do_machine_apart_back(const cli_opts_t *o) {
 	char key[sizeof g_at.host];
 	if (!o->at) {
 		say("machine-apart-back requires --at MACHINE\n");
-		return 1;
+		return 2;
 	}
 	snprintf(key, sizeof key, "%s", g_at.host);
 	const int rc = fzn_rpc_apart_back(&g_call);
@@ -8221,7 +8223,7 @@ static int do_machine_apart_end(const cli_opts_t *o) {
 	size_t files = 0;
 	if (!o->at || !o->value || strcmp(o->value, "yes") != 0) {
 		say("machine-apart-end requires --at MACHINE and --value yes: there is no way back from it\n");
-		return 1;
+		return 2;
 	}
 	int rc = fzn_rpc_apart(&g_call, &a);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -8315,7 +8317,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 		unsigned long long id = 0;
 		if (o->id && (parse_count(o->id, UINT64_MAX, &id) != 0 || id == 0)) {
 			say("--id must be a sticker number from 1 to 2^64-1\n");
-			return 1;
+			return 2;
 		}
 		return do_sticker_send(o->to, o->to_group, o->root, (uint64_t)id, o->text);
 	}
@@ -8437,7 +8439,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "estate-fallback") == 0) {
 		if (!o->host || strlen(o->host) != 64) {
 			say("estate-fallback requires --host KEY (64 hex)\n");
-			return 1;
+			return 2;
 		}
 		const int rc = fzn_rpc_fallback_add(&g_call, o->host);
 		if (rc != FZN_RPC_OK) return call_failed(rc);

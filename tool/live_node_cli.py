@@ -260,7 +260,7 @@ def mistakes_phases(prog, at, sock, scratch):
 	checks = [
 		(["group-add-member", "--group", "nosuch", "--peer", "bo"], 1, "no such group"),
 		(["message-send", "--to-group", "pals", "--text", "hi"], 2, "group-send"),
-		(["message-send", "--to", "bo", "--text", ""], 1, "empty"),
+		(["message-send", "--to", "bo", "--text", ""], 2, "empty"),
 		(["message-send", "--to", "bo", "--text", "a" * 70000], 1, "at most"),
 		(["inbox", "--peer", "nosuch"], 1, "no such contact"),
 		(["file-send", "--to", "bo", "--file", os.path.join(scratch, "none")], 1, "No such file"),
@@ -531,8 +531,8 @@ def main(argv):
 			       if ln.endswith("see you at 8")]
 			if len(ids) != 1 or len(ids[0]) != 32:
 				raise failed("k: the line sent was listed with ids %r" % ids)
-			cli(prog, ["message-edit", "--to", other, "--id", ids[0]] + at, code=1)
-			cli(prog, ["message-edit", "--to", other, "--text", "at 9 then"] + at, code=1)
+			cli(prog, ["message-edit", "--to", other, "--id", ids[0]] + at, code=2)
+			cli(prog, ["message-edit", "--to", other, "--text", "at 9 then"] + at, code=2)
 			cli(prog, ["message-edit", "--to", other, "--id", ids[0], "--text", "at 9 then"] + at)
 			if not any(ln.endswith("edits %s: at 9 then" % ids[0])
 			           for ln in cli(prog, ["inbox", "--peer", other] + at).stdout.splitlines()):
