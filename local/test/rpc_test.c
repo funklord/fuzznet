@@ -3058,14 +3058,14 @@ static void test_positions_in_binary(void)
 	free(out);
 }
 
-/* THIS HOST'S FIXES IN BINARY, sec 1252: its host named in text, its
- * fixes read from the binary rows, newest first; another host's left out. */
+static void mident(struct bscript *s, size_t i, const uint8_t host[32], const uint8_t root[32]);
+
+/* THIS HOST'S FIXES IN BINARY, sec 1252: its host named by the identity
+ * category (sec 2002), its fixes read from the binary rows, newest first;
+ * another host's left out. */
 static void test_show_in_binary(void)
 {
 	static struct bscript held;
-	static struct script s = { { "ok abababababababababababababababababababababababababababababababab "
-		                     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
-		                   0, 1, 0, { { 0 } } };
 	static fzn_rpc_location_show_resp_t out;
 	static const struct {
 		uint8_t host;
@@ -3076,6 +3076,10 @@ static void test_show_in_binary(void)
 	uint32_t row_len = 0, n = 0;
 	size_t i;
 
+	memset(host, 0xab, sizeof(host));
+	memset(row, 0x5a, 32u);
+	mident(&held, 0, host, row);
+	status_onto(&held, 0, FZN_STATUS_OK, NULL);
 	for (i = 0; i < 3u; i++) {
 		memset(host, FIXES[i].host, sizeof(host));
 		if (fzn_streams_local_location_row_build(row, sizeof(row), host, FIXES[i].seq, 0u, 590000000, 180000000,
@@ -3083,15 +3087,13 @@ static void test_show_in_binary(void)
 		            == SITU_OK
 		    && fzn_streams_local_message_build_location_row(m, sizeof(m), (uint8_t)FZN_CMD_STREAMS, row, row_len, &n)
 		               == SITU_OK)
-			framed(&held, 0, m, n);
+			framed(&held, 1, m, n);
 	}
-	status_onto(&held, 0, FZN_STATUS_OK, NULL);
-	on(&c, &s);
-	c.binary_answer = bscripted;
-	c.binary_ctx = &held;
+	status_onto(&held, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &held);
 	CHECK(fzn_rpc_location_show(&c, "", 0, &out) == FZN_RPC_OK && out.count == 2u && out.entries[0].utc_s == 200u
 	              && out.entries[1].utc_s == 100u && out.entries[0].acc_e_m == 12u && out.high_water_seq == 5u
-	              && held.asked[0][0] == 0x0e && held.asked[0][1] == 0x80,
+	              && held.asked[0][0] == FZN_CMD_IDENTITY && held.asked[1][0] == 0x0e && held.asked[1][1] == 0x80,
 	      "this host's fixes were not read in binary, newest first, another host's left out");
 }
 
@@ -3128,34 +3130,34 @@ static void test_self_in_binary(void)
 	      "an unnamed root was not named by its key's first sixteen hex");
 }
 
-/* WHO THIS HOST SERVES AS, sec 2004: its key and its user's from this host's
- * row in binary; by `get identity` from a node of before and from one that
- * keeps no estate; and an answer of the wrong shape refused, no key left
- * standing. */
+/* WHO THIS HOST SERVES AS, sec 2004: its key and its user's asked by the
+ * identity category, the one way every call asks it (sec 2002); by `get
+ * identity` from a node of before; a refusal said, not read as keys; and an
+ * answer of the wrong shape refused, no key left standing. */
 static void test_identity_read(void)
 {
-	static struct bscript row_script, old, no_estate, cut;
-	uint8_t host[32], user[32], row[200], m[220];
+	static struct bscript row_script, old, refused, cut;
+	uint8_t host[32], user[32], row[96], m[200];
 	uint32_t row_len = 0, n = 0;
 
 	memset(host, 0xab, sizeof(host));
 	memset(user, 0xcd, sizeof(user));
-	if (fzn_members_local_self_row_build(row, sizeof(row), host, user, (const uint8_t *)"phone", 5u, 1u, 0u, 0u, 0u,
-	                                     &row_len)
-	            == SITU_OK
-	    && fzn_members_local_message_build_self_row(m, sizeof(m), (uint8_t)FZN_CMD_MEMBERS, row, row_len, &n) == SITU_OK)
+	if (fzn_identity_local_identity_row_build(row, sizeof(row), host, user, &row_len) == SITU_OK
+	    && fzn_identity_local_message_build_identity_row(m, sizeof(m), (uint8_t)FZN_CMD_IDENTITY, row, row_len, &n)
+	               == SITU_OK)
 		framed(&row_script, 0, m, n);
 	status_onto(&row_script, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &row_script);
 	memset(host, 0, sizeof(host));
 	memset(user, 0, sizeof(user));
 	CHECK(fzn_rpc_identity(&c, host, user) == FZN_RPC_OK && host[0] == 0xab && host[31] == 0xab && user[0] == 0xcd
-	              && user[31] == 0xcd && row_script.asked[0][0] == 0x09 && row_script.asked[0][1] == 0x96,
-	      "this host's key and its user's were not read from its row in binary");
+	              && user[31] == 0xcd && row_script.asked[0][0] == FZN_CMD_IDENTITY
+	              && row_script.asked[0][1] == FZN_IDENTITY_LOCAL_OP_IDENTITY,
+	      "this host's key and its user's were not asked by the identity category");
 	{
 		struct script s = { { "ok " ID_A " " ID_B }, 0, 1, 0, { { 0 } } };
 
-		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a members request");
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not an identity request");
 		on(&c, &s);
 		c.binary_answer = bscripted;
 		c.binary_ctx = &old;
@@ -3166,13 +3168,13 @@ static void test_identity_read(void)
 	{
 		struct script s = { { "ok " ID_B " " ID_A }, 0, 1, 0, { { 0 } } };
 
-		status_onto(&no_estate, 0, FZN_STATUS_UNSUPPORTED, "this node keeps no estate");
+		status_onto(&refused, 0, FZN_STATUS_DENIED, "not this user's");
 		on(&c, &s);
 		c.binary_answer = bscripted;
-		c.binary_ctx = &no_estate;
-		CHECK(fzn_rpc_identity(&c, host, user) == FZN_RPC_OK && host[0] == 0xbb && user[0] == 0xaa
-		              && !strcmp(s.asked[0], "get identity"),
-		      "a node keeping no estate was not asked `get identity` in text");
+		c.binary_ctx = &refused;
+		CHECK(fzn_rpc_identity(&c, host, user) == FZN_RPC_ERR_NOT_AUTHORIZED && host[0] == 0 && user[0] == 0
+		              && !s.asked[0][0],
+		      "an identity refused in binary was read as keys, or asked again in text");
 	}
 	{
 		struct script s = { { "ok " ID_A, "ok " ID_A " " ID_A }, 0, 2, 0, { { 0 } } };
@@ -3943,6 +3945,26 @@ static void mident(struct bscript *s, size_t i, const uint8_t host[32], const ui
 	    && fzn_identity_local_message_build_identity_row(m, sizeof(m), (uint8_t)FZN_CMD_IDENTITY, row, row_len, &n)
 	               == SITU_OK)
 		framed(s, i, m, n);
+}
+
+/* THIS HOST'S OWN HOSTS, as a contact's are asked with no contact named: its
+ * own key's first eight bytes, by the identity category (secs 2000, 2002). */
+static void test_own_hosts_by_identity(void)
+{
+	static struct bscript b;
+	uint8_t host[32], root[32];
+	char hosts[2][17];
+	size_t n = 0;
+
+	memset(host, 0x3c, sizeof(host));
+	memset(root, 0x5a, sizeof(root));
+	mident(&b, 0, host, root);
+	status_onto(&b, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &b);
+	CHECK(fzn_rpc_contact_hosts(&c, "", 0, hosts, 2, &n) == FZN_RPC_OK && n == 1u
+	              && !strcmp(hosts[0], "3c3c3c3c3c3c3c3c") && b.asked[0][0] == FZN_CMD_IDENTITY
+	              && b.asked[0][1] == FZN_IDENTITY_LOCAL_OP_IDENTITY,
+	      "this host's own hosts were not asked by the identity category");
 }
 
 struct machines_seen {
@@ -7253,6 +7275,7 @@ int main(void)
 	test_retention_list_in_binary();
 	test_self_in_binary();
 	test_identity_read();
+	test_own_hosts_by_identity();
 	test_stickers_in_binary();
 	test_positions_in_binary();
 	test_groups_in_binary();

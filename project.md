@@ -98435,8 +98435,9 @@ running node's binary answer to a card it takes is not yet checked live. `rpc_te
 `node/contact_devices.o`, the card and device records, `prekey`). Sabotage: `rest-messages-*`,
 `rest-contacts-*`, `rest-files-*` and `rest-client-cut-read-whole`.
 
-**Left in text:** this host's own hosts in `fzn_rpc_contact_hosts`, which are its `get
-identity`, another worker's.
+**This host's own hosts** in `fzn_rpc_contact_hosts` (and `list location`'s labels for an
+empty origin) ask the identity category since it came (sec 2002), `get identity` in text from a
+node of before.
 
 ## 2004. Joining on its own: a pairing widget for a node that has not joined, 2026-12-24 {#pair-view}
 
@@ -98472,11 +98473,13 @@ the same look reads `fzn_rpc_identity`; a node starting again under its new user
 and not the other, which is still asking.
 
 **`fzn_rpc_identity(c, host, user)`** (local/rpc.h), the typed call diskcfgd lacked: this host's
-key and its user's. In binary first -- this host's row, `FZN_MEMBERS_LOCAL_OP_SELF` (sec 1266),
-no new op -- and `get identity` in text for a node of before or one that keeps no estate (the
-row answers unsupported there, the verb still answers). An answer of the wrong shape leaves no
-key standing. `fzn_rpc_device_join_begin` and `joined` still read `get identity` in text, as
-their tests pin.
+key and its user's. In binary first, by the identity category (`FZN_CMD_IDENTITY`, op
+`identity`, sec 2002) -- the one way every call here asks who this is, `fzn_rpc_device_joined`'s
+too; it answers on a node that keeps no estate, as the verb does -- and `get identity` in text
+for a node of before. A refusal is said, not read as keys; an answer of the wrong shape leaves
+no key standing. (Written first against the members' self row, `FZN_MEMBERS_LOCAL_OP_SELF`,
+which answers unsupported on a node keeping no estate; moved to the identity category when the
+two branches met.)
 
 **Tested:** `gui/test/pair_view_test` against a scripted node (a typed code joined, trimmed;
 not joined at the first look; the keys told once; a code of the wrong shape and one the node
@@ -98484,8 +98487,8 @@ refused said in its words; Join and Enter, not again while asking; a join whose 
 read yet still asking; twenty looks said, three hundred given up; where quirc is, a frame
 handed to the feed joined with and the next code not taken, pictures counted; a refused camera
 said; the button following the build; 412 px at font scale 1.5). `devices_view_test` reads the
-join's words from `pair()`. `rpc_test`'s `test_identity_read` (the row in binary, the verb for a
-node of before and one keeping no estate, half a key and one key refused). `qtty_render_test`
+join's words from `pair()`. `rpc_test`'s `test_identity_read` (the identity row in binary, the
+verb for a node of before, a refusal said, half a key and one key refused). `qtty_render_test`
 renders it. Sabotage: five `devices-*` entries moved to `gui/pair_view.cpp`, and seven new,
 `pair-view-*` and `identity-*`, each caught.
 

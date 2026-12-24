@@ -4426,31 +4426,15 @@ static int node_user_key(fzn_rpc_t *c, uint8_t user[32]) {
 }
 
 int fzn_rpc_identity(fzn_rpc_t *c, uint8_t host[32], uint8_t user[32]) {
-	static const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_SELF };
-	fzn_rpc_status_resp_t row;
-	struct self_answer a;
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	int text = 0, rc;
 	memset(host, 0, 32);
 	memset(user, 0, 32);
-	memset(&row, 0, sizeof row);
-	memset(&a, 0, sizeof a);
-	a.out = &row;
-	rc = fzn_rpc_binary(c, req, sizeof req, self_each, &a, &text);
-	/* THE ROW, where the node keeps an estate; a node that keeps none says
-	 * so in binary and still answers the verb. */
-	if (!text && rc == FZN_RPC_OK && !a.bad && a.status_seen && a.code == FZN_STATUS_UNSUPPORTED) text = 1;
-	if (!text) {
-		if (rc != FZN_RPC_OK) return rc;
-		if (a.bad || !a.status_seen || !a.rows) return unreadable(c); /* the host cut short */
-		if (a.code != FZN_STATUS_OK)
-			return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
-			            a.why[0] ? a.why : "the node refused it");
-		memcpy(host, row.host_pubkey, 32);
-		memcpy(user, row.user_pubkey, 32);
-		return FZN_RPC_OK;
-	}
+	/* BY THE IDENTITY CATEGORY, the one way every call here asks who this
+	 * is (secs 2002, 2004); `get identity` in text from a node of before. */
+	rc = identity_binary(c, host, user, &text);
+	if (!text) return rc;
 	rc = fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len != 129 || rest[64] != ' ' || !node_key(rest, 64, host) || !node_key(rest + 65, 64, user)) {
@@ -12669,6 +12653,18 @@ static int node_location_hosts(fzn_rpc_t *c, const char *origin, size_t origin_l
 	size_t rest_len = 0;
 	*n = 0;
 	if (!origin_len) {
+		/* THIS HOST'S OWN, by the identity category (sec 2002), `get
+		 * identity` from a node of before. */
+		uint8_t host[32];
+		int text = 0;
+		const int brc = identity_binary(c, host, NULL, &text);
+		if (!text) {
+			if (brc != FZN_RPC_OK) return brc;
+			fzn_hex_encode(host, 8, hosts[0]);
+			hosts[0][16] = '\0';
+			*n = 1;
+			return FZN_RPC_OK;
+		}
 		const int rc = fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len);
 		if (rc != FZN_RPC_OK) return rc;
 		if (rest_len != 129) return unreadable(c);
@@ -12715,7 +12711,8 @@ static int node_location_hosts(fzn_rpc_t *c, const char *origin, size_t origin_l
 int fzn_rpc_contact_hosts(fzn_rpc_t *c, const char *who, size_t who_len, char hosts[][17], size_t cap,
                           size_t *n) {
 	if (!cap) return node_unasked(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "no room for a host");
-	/* A CONTACT'S IN BINARY, sec 2000; this host's own is its identity. */
+	/* A CONTACT'S IN BINARY, sec 2000; this host's own is its identity,
+	 * asked by the identity category. */
 	if (who_len && node_who_fits(who_len) && !memchr(who, ' ', who_len)) {
 		uint8_t req[3 + 64];
 		struct rest_hosts h = {hosts, cap, 0};
