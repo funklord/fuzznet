@@ -1604,6 +1604,27 @@ SABOTAGES = [
 		"a refused camera offers the host's way to allow it -- fuzzypickles' Android walk, item 12",
 	),
 	(
+		"hosts-view-spare-box-cut",
+		"gui/hosts_view.cpp",
+		"\t\tm_spare_text->setFixedHeight(lines",
+		"\t\t(void)(lines",
+		"the spare's box is as tall as the spare -- fuzzypickles' window walk",
+	),
+	(
+		"hosts-view-spare-written-unread",
+		"gui/hosts_view.cpp",
+		"\t * line went on saying \"You have no spare.\" until Refresh. */\n\tread_spares();\n",
+		"\t * line went on saying \"You have no spare.\" until Refresh. */\n",
+		"the spares are read again once one is written down -- fuzzypickles' window walk",
+	),
+	(
+		"hosts-view-spare-said-at-foot",
+		"gui/hosts_view.cpp",
+		"\tm_spare_said->setVisible(!line.isEmpty());",
+		"\tm_spare_said->setVisible(false);",
+		"what Use it came to is said under it -- fuzzypickles' window walk",
+	),
+	(
 		"group-view-leave-unasked",
 		"gui/group_view.cpp",
 		"\t\tif (m_again.confirmed(m_group))\n",

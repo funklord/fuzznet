@@ -19,6 +19,9 @@
 #include <QCheckBox>
 #include <QHeaderView>
 #include <QApplication>
+#include <QTextDocument>
+#include <QScrollBar>
+#include <QPlainTextEdit>
 #include <QLineEdit>
 #include <QLabel>
 #include <QMouseEvent>
@@ -51,6 +54,8 @@ static int granted;
 static char own_name[64];
 static int name_clears;
 
+/* A SPARE LISTED ONLY A MOMENT AFTER IT IS MADE, as a node may list it. */
+static int spare_late;
 static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state, spare_in_hand;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
@@ -180,7 +185,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get spare"))
 		return (size_t)snprintf(reply, cap, spare_in_hand ? "ok held 540\n" : "ok none\n");
 	if (!strcmp(line, "list spare"))
-		return (size_t)snprintf(reply, cap, spare_made ? "ok 1 " DESK ",1796774400\n" : "ok 0\n");
+		return (size_t)snprintf(reply, cap, spare_made && !spare_late ? "ok 1 " DESK ",1796774400\n" : "ok 0\n");
 	/* OVER SSH, sec 1893: read as a host is chosen, and not kept as what was last asked. */
 	if (!strncmp(line, "get setting host net/ssh/", 25))
 		return (size_t)snprintf(reply, cap, "ok absent\n");
@@ -489,7 +494,44 @@ int main(int argc, char **argv)
 		QString typed = v.spare_shown();
 		v.spare_written();
 		CHECK(v.spare_shown().isEmpty() && v.status().contains("nowhere else"), "a spare written down stays on the screen");
+		/* SHOWN WHOLE, and the count read again once written down
+		 * (fuzzypickles' window walk). */
+		{
+			QPlainTextEdit *box = nullptr;
+			for (QPlainTextEdit *e : v.findChildren<QPlainTextEdit *>())
+				if (e->accessibleName() == "The spare to write down")
+					box = e;
+			spare_made = 0;
+			spare_late = 1;
+			for (QCheckBox *more : v.findChildren<QCheckBox *>())
+				if (more->text() == "More choices" && !more->isChecked())
+					more->click();
+			v.resize(400, 1600);
+			v.show();
+			const bool made = v.make_spare() && v.spares() == "You have no spare.";
+			QApplication::processEvents();
+			const int lines = box ? box->document()->blockCount() : 0;
+			const bool whole = box && lines >= 5 && box->verticalScrollBar()->maximum() == 0
+			                   && box->viewport()->height() >= lines * box->fontMetrics().lineSpacing();
+			spare_late = 0;
+			v.spare_written();
+			CHECK(made && whole && v.spares().contains("made 2026-12-09"),
+			      "a spare was cut in its box, or the count was not read again once it was written down");
+			for (QCheckBox *more : v.findChildren<QCheckBox *>())
+				if (more->text() == "More choices" && more->isChecked())
+					more->click();
+			v.hide();
+		}
 		CHECK(v.use_spare(typed) && !strcmp(last, "put spare " SPARE) && v.status().contains("for 10 minute"), "a spare typed as it was written is not used");
+		/* THE ANSWER UNDER USE IT (fuzzypickles' window walk), not at the
+		 * page's foot. */
+		{
+			QLabel *said = nullptr;
+			for (QLabel *l : v.findChildren<QLabel *>())
+				if (l->accessibleName() == "What the spare came to")
+					said = l;
+			CHECK(said && said->text() == v.status() && !said->isHidden(), "what Use it came to was not said under it");
+		}
 		/* IN HAND, and put away sooner (fuzzypickles, 20261223T1358Z). */
 		CHECK(v.spare_held(), "a spare in hand is not offered to be put away");
 		CHECK(v.put_spare_away() && !strcmp(last, "remove spare") && !v.spare_held() && v.status().contains("no more"),

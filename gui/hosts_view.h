@@ -196,6 +196,8 @@ private:
 	class QTimer *m_secret_timer;
 	bool m_secret_shown = false; /* the words on screen, as they were made */
 	class QPlainTextEdit *m_spare_text;
+	QLabel *m_spare_said = nullptr;
+	void say_spare(const QString &line);
 	void read_spares();
 	QLabel *m_halted;
 	QPushButton *m_halt, *m_unhalt;

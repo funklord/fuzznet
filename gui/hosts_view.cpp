@@ -29,6 +29,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QTextDocument>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QTableWidget>
@@ -98,7 +99,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_spare_text = new QPlainTextEdit(this);
 	m_spare_text->setReadOnly(true);
 	m_spare_text->setAccessibleName(tr("The spare to write down"));
-	m_spare_text->setMaximumHeight(4 * m_spare_text->fontMetrics().lineSpacing() + 12);
+	/* AS TALL AS THE SPARE, set when one is shown (fuzzypickles' window
+	 * walk): four lines' height showed four of its five, the last cut. */
+	m_spare_text->setLineWrapMode(QPlainTextEdit::NoWrap);
+	m_spare_text->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_spare_text->hide();
 	m_spare_written = new QPushButton(tr("I have written it down"), this);
 	m_spare_written->hide();
@@ -211,6 +215,14 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	spare_use->addWidget(m_spare_typed, 1);
 	spare_use->addWidget(m_spare_use);
 	more->addLayout(spare_use);
+	/* WHAT USE IT CAME TO, UNDER IT (fuzzypickles' window walk): the
+	 * status line stood at the page's foot, below a phone's screen, as the
+	 * acts under More choices are all one row of the view's column. */
+	m_spare_said = fzn_plain_label(this);
+	m_spare_said->setWordWrap(true);
+	m_spare_said->setAccessibleName(tr("What the spare came to"));
+	m_spare_said->hide();
+	more->addWidget(m_spare_said);
 	more->addWidget(m_spare_away, 0, Qt::AlignLeft);
 	/* THE SECRET, sec 1938: a spare in one's head, an hour to open. */
 	auto *secret_note = fzn_plain_label(tr("A secret is a spare you keep in your head: three made-up words. Opening it takes "
@@ -957,6 +969,13 @@ bool fzn_hosts_view::make_spare()
 	}
 	m_spare_text->setPlainText(in_fours(QString::fromLatin1(text)));
 	memset(text, 0, sizeof text);
+	{
+		const int lines = m_spare_text->document()->blockCount();
+		const QMargins in = m_spare_text->contentsMargins();
+		m_spare_text->setFixedHeight(lines * m_spare_text->fontMetrics().lineSpacing()
+		                             + 2 * (int)m_spare_text->document()->documentMargin() + in.top() + in.bottom()
+		                             + 2 * m_spare_text->frameWidth() + 4);
+	}
 	m_spare_text->show();
 	m_spare_written->show();
 	m_spare_make->setEnabled(false);
@@ -973,6 +992,9 @@ void fzn_hosts_view::spare_written()
 	m_spare_text->hide();
 	m_spare_written->hide();
 	m_spare_make->setEnabled(true);
+	/* READ AGAIN (fuzzypickles' window walk): read as it was made, the
+	 * line went on saying "You have no spare." until Refresh. */
+	read_spares();
 	say(tr("The spare is on your paper and nowhere else."));
 }
 
@@ -982,21 +1004,29 @@ bool fzn_hosts_view::use_spare(const QString &text)
 	uint64_t seconds = 0;
 
 	if (text.trimmed().isEmpty()) {
-		say(tr("Type the spare first, as you wrote it down."));
+		say_spare(tr("Type the spare first, as you wrote it down."));
 		return false;
 	}
 	if (fzn_rpc_spare_use(&m_rpc->c, typed.constData(), (size_t)typed.size(), &seconds) != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
+		say_spare(failed_words(m_rpc));
 		return false;
 	}
 	read_spares();
-	say(tr("The spare counts here for %n minute(s). Take out the device that is not yours any more now, or again if you "
-	       "did already.",
-	       nullptr, (int)((seconds + 59u) / 60u)));
+	say_spare(tr("The spare counts here for %n minute(s). Take out the device that is not yours any more now, or again "
+	             "if you did already.",
+	             nullptr, (int)((seconds + 59u) / 60u)));
 	return true;
 }
 
 QString fzn_hosts_view::spare_shown() const { return m_spare_text->toPlainText(); }
+
+/* SAID UNDER USE IT, and on the status line for the host's log. */
+void fzn_hosts_view::say_spare(const QString &line)
+{
+	m_spare_said->setText(line);
+	m_spare_said->setVisible(!line.isEmpty());
+	say(line);
+}
 
 bool fzn_hosts_view::make_secret()
 {
