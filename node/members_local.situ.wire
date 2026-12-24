@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  siblings=128 sibling_row=129 capabilities=130 capability_row=131 grants=132 grant_row=133 invite=134 invite_row=135 waiting=136 waiting_row=137 answer=138 roots=139 root_row=140 quorum_row=141 votes=142 vote_row=143 successions=144 rekey_row=145 staged=146 staged_row=147 presets=148 preset_row=149 self=150 self_row=151 act=152 revoke=153 revoked=154 unrevoke=155 grant=156 granted=157 unlink=158 relink=159 offering=180 look=181 offers=182 offer_row=183 opens=184 open_row=185 invite_end=186 invite_for=187 invite_here=188 join=189 machines=190 machine_row=191 machine_revoke=192 machine_voted=193 apart=194 apart_row=195 apart_kind_row=196 apart_ask=197 apart_leave=198 apart_left=199 apart_back=200 clients=201 client_row=202 client_add=203 code_row=204 client_remove=205 machine_own=206 machine_own_row=207 ssh_way=208 ssh_way_row=209 hostup_add=210 hostup_remove=211 hostup_switch=212 hostup_held_row=213 hostup_get=214 hostup_state_row=215 alarm_seen=216 alarm_raise=217 alarm_clear=218 alarm_put_off=219 named_add=220 named_row=221 named_remove=222 machine=223 spare_made_row=224 spare_row=225 spare_use=226 spare_used_row=227 spare_held_row=228 halted_row=229 secret_open=230 secret_steps_row=231 secret_row=232 trusted_k_row=233 trusted_k_set=234 fallback_add=235 power_seen=236 power_row=237 power_unseen_row=238 setting_vote_row=239
+  siblings=128 sibling_row=129 capabilities=130 capability_row=131 grants=132 grant_row=133 invite=134 invite_row=135 waiting=136 waiting_row=137 answer=138 roots=139 root_row=140 quorum_row=141 votes=142 vote_row=143 successions=144 rekey_row=145 staged=146 staged_row=147 presets=148 preset_row=149 self=150 self_row=151 act=152 revoke=153 revoked=154 unrevoke=155 grant=156 granted=157 unlink=158 relink=159 offering=180 look=181 offers=182 offer_row=183 opens=184 open_row=185 invite_end=186 invite_for=187 invite_here=188 join=189 machines=190 machine_row=191 machine_revoke=192 machine_voted=193 apart=194 apart_row=195 apart_kind_row=196 apart_ask=197 apart_leave=198 apart_left=199 apart_back=200 clients=201 client_row=202 client_add=203 code_row=204 client_remove=205 machine_own=206 machine_own_row=207 ssh_way=208 ssh_way_row=209 hostup_add=210 hostup_remove=211 hostup_switch=212 hostup_held_row=213 hostup_get=214 hostup_state_row=215 alarm_seen=216 alarm_raise=217 alarm_clear=218 alarm_put_off=219 named_add=220 named_row=221 named_remove=222 machine=223 spare_made_row=224 spare_row=225 spare_use=226 spare_used_row=227 spare_held_row=228 halted_row=229 secret_open=230 secret_steps_row=231 secret_row=232 trusted_k_row=233 trusted_k_set=234 fallback_add=235 power_seen=236 power_row=237 power_unseen_row=238 setting_vote_row=239 machine_waiting=240
 
 enum act_kind : u8 unknown=error
   root_add=0 root_remove=1 quorum=2 vote_against=3 succession=4 staged_confirm=5 preset=6 vote_setting=7
@@ -187,6 +187,10 @@ struct machine_voted size=8
   @0x0000   4         u32        voted  big
   @0x0004   4         u32        refused  big
 
+struct machine_waiting size=8
+  @0x0000   4         u32        waiting  big
+  @0x0004   4         u32        wants  big
+
 struct message size=2..4357
   @0x0000   1         u8         cmd  must_eq=9
   @0x0001   1         op         op
@@ -284,6 +288,7 @@ struct message size=2..4357
   body case 237: power_row power_row
   body case 238: power_unseen_row power_unseen_row
   body case 239: setting_vote_row setting_vote_row
+  body case 240: machine_waiting machine_waiting
   body case default: error
 
 struct named_add_ask size=7..4355

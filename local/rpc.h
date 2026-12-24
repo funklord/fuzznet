@@ -1516,6 +1516,10 @@ int fzn_rpc_presets(fzn_rpc_t *c, fzn_rpc_presets_t *out);
  * for a host's setting as `HOST SETTING VALUE`, a re-key confirmed, a
  * staged change confirmed, a profile chosen. */
 int fzn_rpc_root_change(fzn_rpc_t *c, int add, const char *key, size_t key_len);
+/* `remove root KEY`, and `*wants` how many more of those in charge must sign before KEY is out
+ * of charge -- 0 where it is out, or a node from before did not say (sec 2026). It answered ok
+ * either way, and a person was told the device was out. */
+int fzn_rpc_root_remove_wants(fzn_rpc_t *c, const char *key, size_t key_len, size_t *wants);
 int fzn_rpc_quorum_set(fzn_rpc_t *c, unsigned k);
 int fzn_rpc_vote_against(fzn_rpc_t *c, const char *key, size_t key_len);
 int fzn_rpc_vote_setting(fzn_rpc_t *c, const char *line, size_t line_len);
@@ -1681,6 +1685,12 @@ typedef struct fzn_rpc_machine {
  * `cap` written, when that is more than `cap` (sec 1825; it stopped silently). */
 int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *count);
 int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused);
+/* AND THOSE VOTED OUT AND IN CHARGE STILL, sec 2026: `*waiting` hosts the estate's k wants
+ * more of those in charge to take out too, `*wants` how many more the nearest of them wants;
+ * `*voted` those out. `fzn_rpc_machine_revoke` fails where any wait, in words saying so: it
+ * answered such a device as taken out. A node from before says none wait. */
+int fzn_rpc_machine_revoke_waiting(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused, size_t *waiting,
+                                   size_t *wants);
 /* JOIN BY REQUEST (fuzznet sec 1288). On a host, `offer` opens a window of
  * `seconds` (1 to 900) in which a device on the same network that looks
  * finds this host, and `offer_end` closes it; a device that joins so waits

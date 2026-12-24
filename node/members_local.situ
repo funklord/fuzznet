@@ -108,6 +108,7 @@ enum op : u8 {
 	power_row        = 237, // an answer: one change in who has a say
 	power_unseen_row = 238, // an answer, first: how many are not yet seen
 	setting_vote_row = 239, // an answer: one vote on a host's setting
+	machine_waiting  = 240, // an answer, before machine_voted: those voted out and in charge still
 	default        = error,
 }
 
@@ -328,6 +329,15 @@ struct machine_row {
 struct machine_voted {
 	u32  voted;
 	u32  refused;
+}
+
+// WAITING the hosts voted out and in charge still, where the estate's k wants
+// more of those in charge to sign their taking out; WANTS how many more the
+// nearest of them wants (sec 2026). Sent only where some wait, so a client of
+// before reads machine_voted alone.
+struct machine_waiting {
+	u32  waiting;
+	u32  wants;
 }
 
 // STATE as `fzn_rpc_apart_t` has it, 0 none to 6 ending; COUNT what was
@@ -752,6 +762,7 @@ struct message {
 		case op.power_row:        power_row         power_row;
 		case op.power_unseen_row: power_unseen_row  power_unseen_row;
 		case op.setting_vote_row: setting_vote_row  setting_vote_row;
+		case op.machine_waiting:  machine_waiting   machine_waiting;
 		default: error;
 	}
 }

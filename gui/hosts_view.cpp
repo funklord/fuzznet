@@ -723,13 +723,24 @@ bool fzn_hosts_view::set_fallback(bool on)
 		return false;
 	const QString name = m_table->item(row, 0)->text();
 	const QByteArray hex = m_row_keys[row].toLatin1();
-	const int rc = on ? fzn_rpc_fallback_add(&m_rpc->c, hex.constData()) : fzn_rpc_root_change(&m_rpc->c, 0, hex.constData(), 64u);
+	size_t wants = 0;
+	const int rc = on ? fzn_rpc_fallback_add(&m_rpc->c, hex.constData())
+	                  : fzn_rpc_root_remove_wants(&m_rpc->c, hex.constData(), 64u, &wants);
 
 	if (rc != FZN_RPC_OK) {
 		/* PUT BACK as it stands, and why. */
 		m_fallback->setChecked(!on);
 		say(failed_words(m_rpc));
 		return false;
+	}
+	/* SIGNED, AND IN CHARGE STILL, sec 2026: it answered ok, and was said to stand in for nobody. */
+	if (!on && wants) {
+		m_fallback->setChecked(true);
+		say(tr("Your vote is in, but %1 stands in until %n more of your devices in charge take it out too. Each is told "
+		       "as it hears of this; take it out there as well.",
+		       nullptr, (int)wants)
+		            .arg(name));
+		return true;
 	}
 	m_fallback->setChecked(on);
 	say(on ? tr("%1 stands in if your devices are all lost: what it alone asks waits a week, and your devices are told.").arg(name)

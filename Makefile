@@ -9602,6 +9602,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE REPLACED, taken out with it, sec 1980.
 	@timeout 420 python3 tool/live_replaced.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A DEVICE TAKEN OUT WHERE k WANTS MORE, said to wait and the others told, sec 2026.
+	@TMPDIR=/dev/shm timeout 380 python3 tool/live_out_waits.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A MAIL MARKED ON ANOTHER DEVICE, AND LINES THE RULES ENDED, told, sec 2012:
 	@# FZN_TUNE_TRIM_EVERY, which only this build reads.
 	@TMPDIR=/dev/shm timeout 660 python3 tool/live_told.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

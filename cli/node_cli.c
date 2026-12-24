@@ -7169,9 +7169,9 @@ static int do_host_lost(const cli_opts_t *o, int found) {
 /* ONE THAT WILL NOT TURN UP, out for every device of this user's: sec 1869. */
 static int do_host_gone(const cli_opts_t *o) {
 	uint8_t key[32];
-	size_t voted = 0, refused = 0;
+	size_t voted = 0, refused = 0, waiting = 0, wants = 0;
 	if (!host_named("host-gone", o->host, key)) return 1;
-	const int rc = fzn_rpc_machine_revoke(&g_call, key, &voted, &refused);
+	const int rc = fzn_rpc_machine_revoke_waiting(&g_call, key, &voted, &refused, &waiting, &wants);
 	if (rc != FZN_RPC_OK) {
 		int acting = 0;
 		char only[65], hex[65];
@@ -7184,9 +7184,17 @@ static int do_host_gone(const cli_opts_t *o) {
 			printf("this device is not in charge: host-gone --host %s on one that is takes it out for all of them\n", hex);
 		return 1;
 	}
-	printf("taken out for all your devices: %zu key(s) of that machine\n", voted);
+	/* VOTED OUT AND IN CHARGE STILL, sec 2026: out once enough of those in charge say so. */
+	if (waiting) {
+		char hex[65];
+		fzn_hex_encode(key, sizeof key, hex);
+		printf("voted out, and still in charge: %zu key(s) of that machine wait for %zu more of your devices in charge "
+		       "to take it out too -- host-gone --host %s on %s, each of which is told\n",
+		       waiting, wants ? wants : (size_t)1, hex, wants > 1 ? "as many others of them" : "another of them");
+	}
+	if (voted) printf("taken out for all your devices: %zu key(s) of that machine\n", voted);
 	if (refused) printf("%zu key(s) of it could not be: ask again\n", refused);
-	return refused ? 1 : 0;
+	return refused || waiting ? 1 : 0;
 }
 
 /* AN APP THAT USES THIS HOST AND HOLDS NOTHING, sec 1928. */

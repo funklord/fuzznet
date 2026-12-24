@@ -113,6 +113,15 @@ int fzn_node_trusted_counts(const fzn_node_trusted_t *t, const uint8_t key[FZN_P
  * to have signed that. 1 with them, 0 where it is not so. */
 int fzn_node_trusted_by(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], int gone, uint8_t by[FZN_PUBKEY_LEN]);
 
+/* HOW MANY MORE OF THOSE IN CHARGE must sign to take `subject` out, sec 2026: where a record
+ * held here asks it out of the set in force, or of one before it, the k of the set it follows
+ * less those of that set's members, fallbacks aside, who signed it -- the fewest of any such
+ * record, and 1 at least while `subject` is in charge. 0 where `subject` is not in charge, or
+ * no record held asks it out. `*by_signed` (NULL: not wanted) whether `by` (NULL: nobody) signed
+ * one of them. */
+size_t fzn_node_trusted_out_wants(const fzn_node_trusted_t *t, const uint8_t subject[FZN_PUBKEY_LEN], const uint8_t *by,
+                                  int *by_signed);
+
 /* THE ID OF `signer`'s act in signing the record of row `at`. 0 where it did not. */
 int fzn_node_trusted_act(const fzn_node_trusted_t *t, size_t at, const uint8_t signer[FZN_PUBKEY_LEN], const fzn_hash_ops_t *hash,
                          uint8_t act[FZN_TRUSTED_SET_ID_LEN]);

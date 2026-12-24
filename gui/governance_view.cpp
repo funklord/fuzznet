@@ -635,8 +635,35 @@ bool fzn_governance_view::remove_root()
 		return false;
 	}
 	const QByteArray k = key.toUtf8();
-	return acted(fzn_rpc_root_change(&m_rpc->c, 0, k.constData(), (size_t)k.size()), m_roots_status,
-	           QStringLiteral("%1 is a root no more.").arg(short_key(key)));
+	/* THE OTHERS IN CHARGE, before the act: whom a removal that waits names (sec 2026). */
+	QStringList others;
+	{
+		auto *roots = new fzn_rpc_roots_t;
+
+		if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK)
+			for (size_t i = 0; i < roots->count; i++)
+				if (!roots->root[i].acting && !roots->root[i].fallback
+				    && key.compare(QString::fromLatin1(roots->root[i].key), Qt::CaseInsensitive) != 0)
+					others.append(host_words(QString::fromLatin1(roots->root[i].key)));
+		delete roots;
+	}
+	size_t wants = 0;
+	const int rc = fzn_rpc_root_remove_wants(&m_rpc->c, k.constData(), (size_t)k.size(), &wants);
+	/* SIGNED, AND IN CHARGE STILL: it answered ok, and was said to be a root no more. */
+	if (rc == FZN_RPC_OK && wants)
+		return acted(rc, m_roots_status,
+		             others.isEmpty()
+		                     ? QStringLiteral("Your vote is in, but %1 stays a root until %2 more of your devices in "
+		                                      "charge take it out too.")
+		                               .arg(host_words(key))
+		                               .arg(wants)
+		                     : QStringLiteral("Your vote is in, but %1 stays a root until %2 more of your devices in "
+		                                      "charge take it out too: %3. Each is told as it hears of this; remove "
+		                                      "it there as well.")
+		                               .arg(host_words(key))
+		                               .arg(wants)
+		                               .arg(others.join(QStringLiteral(" or "))));
+	return acted(rc, m_roots_status, QStringLiteral("%1 is a root no more.").arg(host_words(key)));
 }
 
 bool fzn_governance_view::set_k(int k)

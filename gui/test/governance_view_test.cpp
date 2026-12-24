@@ -63,6 +63,7 @@ static struct {
 	int silent;
 	int k;
 	int b_is_root;
+	int b_waits;     /* removing B signed here, k wanting one more, sec 2026 */
 	int y_in_charge; /* the tablet in charge too, sec 1980 */
 	int b_spare;     /* B the spare on paper, no device's */
 	int x_votes;
@@ -154,6 +155,8 @@ static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 		node.b_is_root = 1;
 		return say(reply, cap, QStringLiteral("ok"));
 	}
+	if (line == QStringLiteral("remove root ") + QLatin1String(ROOT_B) && node.b_waits)
+		return say(reply, cap, QStringLiteral("ok %1 waiting 1").arg(QLatin1String(ROOT_B)));
 	if (line == QStringLiteral("remove root ") + QLatin1String(ROOT_B)) {
 		node.b_is_root = 0;
 		return say(reply, cap, QStringLiteral("ok"));
@@ -304,8 +307,16 @@ int main(int argc, char **argv)
 	view.set_key(QLatin1String(ROOT_B));
 	CHECK(view.add_root() && view.rows(view.roots_list()).size() == 2,
 	      "a root added was not listed after");
+	/* SIGNED HERE AND A ROOT STILL, k wanting one more: said so, and not "a root no more" (sec 2026). */
+	node.b_waits = 1;
 	view.select(view.roots_list(), 1);
-	CHECK(view.remove_root() && asked_count(QStringLiteral("remove root ") + QLatin1String(ROOT_B)) == 1,
+	CHECK(view.remove_root() && view.roots_status().startsWith(QLatin1String("Your vote is in, but "))
+	              && view.roots_status().contains(QLatin1String("until 1 more"))
+	              && !view.roots_status().contains(QLatin1String("no more")) && view.rows(view.roots_list()).size() == 2,
+	      "a root signed out here and standing still was said to be a root no more");
+	node.b_waits = 0;
+	view.select(view.roots_list(), 1);
+	CHECK(view.remove_root() && asked_count(QStringLiteral("remove root ") + QLatin1String(ROOT_B)) == 2,
 	      "removing a selected root did not name its full key");
 
 	/* ---- A REFUSAL IN THE NODE'S WORDS. */

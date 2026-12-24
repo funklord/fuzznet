@@ -10587,6 +10587,54 @@ static void own_twin_found(void *ctx, const fzn_node_alarm_t *x)
 }
 #endif
 
+/* A DEVICE IN CHARGE ASKED OUT AND IN CHARGE STILL, sec 2026: a record held here takes it out,
+ * and the estate's k wants more of those in charge to sign it. Said on every host that holds the
+ * record, as `fzn.trust.out.` and its key's first 16 hex: the ask to the person's other devices,
+ * which nothing else told. Cleared once it is out, or nothing asks it out. */
+static void out_alarms(void)
+{
+	const fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	const fzn_trusted_set_record_t *now = roots ? roots->trusted.now : NULL;
+	size_t i, j;
+
+	for (i = 0; now && contact_id && i < now->member_count; i++) {
+		const uint8_t *const key = now->members + i * FZN_PUBKEY_LEN;
+		char hex[2u * 8u + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u], who[48];
+		uint8_t name[FZN_SETTING_VALUE_MAX];
+		fzn_setting_rank_t rank;
+		size_t len = 0, wants;
+		int signed_here = 0, mine = 0, here_in_charge;
+
+		wants = fzn_node_trusted_out_wants(&roots->trusted, key, contact_id->pubkey, &signed_here);
+		if (!wants)
+			continue;
+		if (roots->key_held && !signed_here)
+			(void)fzn_node_trusted_out_wants(&roots->trusted, key, roots->key, &mine);
+		signed_here = signed_here || mine;
+		here_in_charge = fzn_node_roots_in_charge(roots, contact_id->pubkey)
+		                 || (roots->key_held && fzn_node_roots_in_charge(roots, roots->key));
+		for (j = 0; j < 8u; j++)
+			(void)snprintf(hex + 2u * j, 3u, "%02x", key[j]);
+		(void)snprintf(subject, sizeof(subject), "fzn.trust.out.%s", hex);
+		if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, key, (const uint8_t *)"host/name", 9u, name, &len, &rank)
+		    && len && len <= 40u)
+			(void)snprintf(who, sizeof(who), "%.*s", (int)len, (const char *)name);
+		else
+			(void)snprintf(who, sizeof(who), "device %s", hex);
+		/* SHORT, as subject and sentence share a record's 256 bytes. */
+		if (here_in_charge && !signed_here)
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_CRITICAL,
+			                         "%s was taken out on another of your devices and stays in charge until %zu more "
+			                         "take it out: if it is lost, take it out here too",
+			                         who, wants);
+		else
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+			                         "%s is voted out and stays in charge until %zu more of your devices in charge "
+			                         "take it out too",
+			                         who, wants);
+	}
+}
+
 static void twin_alarms(void)
 {
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -10714,6 +10762,7 @@ static void alarms_pass(void)
 	named_alarms(now);
 	disk_alarms();
 	twin_alarms();
+	out_alarms();
 	/* NOTHING CLEARED IN THE FIRST MINUTES after a start: every check runs at
 	 * least once before its silence means the problem is gone. */
 	(void)fzn_node_alarms_pass_end(&node_alarms,
@@ -18195,14 +18244,18 @@ static void near_probe(void)
  * `revoke peer` votes one -- a phone lost with three programs on it is one
  * loss, and one left standing is a stolen phone let in. One that is a root is
  * first removed as one, its acts kept to what this node holds of them. Never
- * this host. `ok VOTED LEFT`, LEFT those the vote refused. */
+ * this host. `ok VOTED LEFT WAITING WANTS`: VOTED those out, LEFT those the
+ * vote refused, WAITING those voted out and in charge still, where the
+ * estate's k wants more of those in charge to sign (sec 2026), and WANTS how
+ * many more the nearest of them wants. Counted as out, a stolen phone stood in
+ * charge, answered `ok 1 0` as taken out. */
 static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static struct key_room room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
 	uint8_t machine[MACHINE_LEN], its[MACHINE_LEN], key[FZN_PUBKEY_LEN];
 	const uint8_t *at = request->arg, *w;
-	size_t left = request->arg_len, w_len, n = 0, i, voted = 0, refused = 0, rows = 0, out;
+	size_t left = request->arg_len, w_len, n = 0, i, voted = 0, refused = 0, waiting = 0, wants = 0, rows = 0, out;
 	static char list[FZN_REPLY_MAX];
 	int alone, one_more;
 
@@ -18246,19 +18299,35 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 		    || (memcmp(host, key, FZN_PUBKEY_LEN) != 0
 		        && (alone || !machine_of(host, its) || memcmp(its, machine, MACHINE_LEN) != 0)))
 			continue;
-		if (host_voted_out(host, said, sizeof(said))) {
-			voted++;
-		} else {
+		if (!host_voted_out(host, said, sizeof(said))) {
 			refused++;
 			(void)snprintf(list, sizeof(list), "%s", said);
+		} else if (fzn_node_roots_in_charge(running_admin->roots, host)) {
+			/* VOTED, AND IN CHARGE STILL: the estate's k wants more of those in charge to
+			 * sign its taking out, as revoke_local finds (sec 1980). */
+			const size_t more = fzn_node_trusted_out_wants(&running_admin->roots->trusted, host, NULL, NULL);
+			char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+			hex_of(host, FZN_PUBKEY_LEN, hex);
+			waiting++;
+			if (more && (!wants || more < wants))
+				wants = more;
+			say(FZN_ENTRY_WARNING, "votes",
+			    "%.16s revoked with its machine, and in charge still: it waits for %zu more of your devices in "
+			    "charge to take it out too",
+			    hex, more ? more : 1u);
+		} else {
+			voted++;
 		}
 	}
-	if (!voted && !refused)
+	if (!voted && !refused && !waiting)
 		return (size_t)snprintf(reply, cap, "error no other host of this user's goes by that key\n");
 	/* NONE VOTED: why, as the vote itself says it. */
-	if (!voted && refused)
+	if (!voted && !waiting && refused)
 		return (size_t)snprintf(reply, cap, "%s", list);
-	return (size_t)snprintf(reply, cap, "ok %zu %zu\n", voted, refused);
+	if (waiting)
+		news_round_due = 1;
+	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu\n", voted, refused, waiting, waiting ? (wants ? wants : 1u) : 0u);
 }
 
 /* A DEVICE IN CHARGE REVOKED IS TAKEN OUT OF CHARGE WITH IT, sec 1980: `revoke peer KEY` --
@@ -33483,6 +33552,16 @@ static int local_act(int fd, fzn_origin_t origin, situ_view_t v)
 	n = local_handle(running_admin, FZN_AUTHZ_GRANTED_BY_CHAIN, origin, NULL, &req, reply, sizeof(reply) - 1u);
 	if (!n)
 		return local_binary_status(fd, FZN_STATUS_ERROR, "no verb took the act"), 0;
+	/* SIGNED AND WAITING FOR MORE of those in charge, sec 2026: `ok KEY waiting N` says so in
+	 * its status, where an ok says nothing else. */
+	reply[n] = '\0';
+	if (n > 3u && !memcmp(reply, "ok ", 3u) && strstr(reply, " waiting ")) {
+		static char why[FZN_STATUS_WHY_MAX + 1u];
+
+		(void)snprintf(why, sizeof(why), "%s", strstr(reply, " waiting ") + 1);
+		why[strcspn(why, "\r\n")] = '\0';
+		return local_binary_status(fd, FZN_STATUS_OK, why), 0;
+	}
 	return verb_status(fd, reply, n);
 }
 
@@ -33951,7 +34030,7 @@ static int local_estate(int fd, fzn_origin_t origin, situ_view_t v)
 		r = estate_line(origin, FZN_VERB_LIST, "machine", 7u, reply, sizeof(reply));
 		return gov_ok(reply, r) ? estate_machines(fd, reply, r) : gov_refused(fd, reply, r);
 	case FZN_MEMBERS_LOCAL_OP_MACHINE_REVOKE: {
-		unsigned long voted = 0, refused = 0;
+		unsigned long voted = 0, refused = 0, waiting = 0, wants = 0;
 
 		if (!BODY(machine_revoke))
 			break;
@@ -33960,9 +34039,17 @@ static int local_estate(int fd, fzn_origin_t origin, situ_view_t v)
 		                sizeof(reply));
 		if (!gov_ok(reply, r))
 			return gov_refused(fd, reply, r);
-		if (sscanf(reply + 2, "%lu %lu", &voted, &refused) != 2 || voted > UINT32_MAX || refused > UINT32_MAX
-		    || fzn_members_local_machine_voted_build(row, sizeof(row), (uint32_t)voted, (uint32_t)refused, &row_len)
-		               != SITU_OK)
+		if (sscanf(reply + 2, "%lu %lu %lu %lu", &voted, &refused, &waiting, &wants) != 4 || voted > UINT32_MAX
+		    || refused > UINT32_MAX || waiting > UINT32_MAX || wants > UINT32_MAX)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the votes did not read"), 0;
+		/* THOSE IN CHARGE STILL FIRST, and only where some are, sec 2026. */
+		if (waiting) {
+			if (fzn_members_local_machine_waiting_build(row, sizeof(row), (uint32_t)waiting, (uint32_t)wants, &row_len)
+			    != SITU_OK)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "the votes did not read"), 0;
+			ESTATE_ROW(fd, machine_waiting, row, row_len);
+		}
+		if (fzn_members_local_machine_voted_build(row, sizeof(row), (uint32_t)voted, (uint32_t)refused, &row_len) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_ERROR, "the votes did not read"), 0;
 		ESTATE_ROW(fd, machine_voted, row, row_len);
 		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;

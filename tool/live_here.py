@@ -285,14 +285,14 @@ def main(argv):
 			got = ask(socks["l"], "revoke machine " + b)
 			# A MEMBER'S VOTE may be cast on a member, which the C removed is, a
 			# root no more; on the three that stand as roots, no.
-			if got.startswith("ok") and got != "ok 1 3":
+			if got.startswith("ok") and got != "ok 1 3 0 0":
 				raise failed("f: a laptop with no authority voted a machine out: %r" % got)
 			expect(socks["b"], "b", "add root " + l, "ok " + l)
 			# A AND THE OLD C, GONE, ARE OF IT STILL, voted out with the two left.
 			end = time.monotonic() + 150.0
 			while True:
 				got = ask(socks["l"], "revoke machine " + b)
-				if got == "ok 4 0":
+				if got == "ok 4 0 0 0":
 					break
 				if time.monotonic() > end:
 					raise failed("f: L, made a root, voting the machine out said %r" % got)
@@ -324,7 +324,7 @@ def main(argv):
 				expect(socks["h"], "h", "set setting estate x/kick 1", "ok")
 				until("g: H began no round", lambda: started["h"].log().count("a round with") > rounds, 20.0)
 				time.sleep(0.3)
-				expect(socks["h"], "h", "revoke machine " + g, "ok 1 0")
+				expect(socks["h"], "h", "revoke machine " + g, "ok 1 0 0 0")
 				said("h", "x/after", "1", "")
 			finally:
 				os.kill(started["g"].proc.pid, signal.SIGCONT)

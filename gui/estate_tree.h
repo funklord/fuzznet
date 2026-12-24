@@ -223,6 +223,9 @@ public:
 	unsigned lower_offered() const;
 	/* WHETHER `row`'s DEVICE IS IN CHARGE, by the key it acts as (sec 1949) among the roots. */
 	bool in_charge(const fzn_estate_row *row) const;
+	/* THE NAMES OF THE OTHER DEVICES IN CHARGE than this one and `out`, none marked lost: whom a
+	 * taking out that waits for more of them names (sec 2026). */
+	QStringList others_in_charge(const fzn_estate_row *out) const;
 
 	/* THE ONLY DEVICE IN CHARGE, said under the list while another could still be put in
 	 * charge (fuzzypickles' walk of the day something goes wrong, item 4): its words, empty

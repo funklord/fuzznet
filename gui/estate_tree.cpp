@@ -1180,17 +1180,32 @@ bool fzn_estate_tree::in_charge(const fzn_estate_row *row) const
 	return in;
 }
 
+QStringList fzn_estate_tree::others_in_charge(const fzn_estate_row *out) const
+{
+	QStringList names;
+
+	for (const fzn_estate_row &r : m_rows)
+		if (!r.self && !r.lost && r.peer != out->peer && in_charge(&r))
+			names.append(r.name.isEmpty() ? tr("the device %1").arg(r.peer.left(8)) : r.name);
+	return names;
+}
+
 bool fzn_estate_tree::take_out(unsigned lower_to)
 {
 	const fzn_estate_row *row = chosen_row();
-	size_t voted = 0, refused = 0;
+	size_t voted = 0, refused = 0, waiting = 0, wants = 0;
 	unsigned now = 0;
 
 	if (!row || row->self || !row->lost)
 		return false;
 	const QByteArray key = QByteArray::fromHex(row->peer.toLatin1());
+	/* THE OTHERS IN CHARGE, before the answer: whom a removal that waits names. */
+	const QStringList others = others_in_charge(row);
+	const QString name = row->name.isEmpty() ? tr("The device %1").arg(row->peer.left(8)) : row->name;
 	if (key.size() != 32
-	    || fzn_rpc_machine_revoke(&m_rpc->c, reinterpret_cast<const uint8_t *>(key.constData()), &voted, &refused) != FZN_RPC_OK) {
+	    || fzn_rpc_machine_revoke_waiting(&m_rpc->c, reinterpret_cast<const uint8_t *>(key.constData()), &voted, &refused,
+	                                      &waiting, &wants)
+	               != FZN_RPC_OK) {
 		QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)).trimmed();
 		if (!why.isEmpty() && !why.endsWith(QLatin1Char('.')))
 			why.append(QLatin1Char('.'));
@@ -1198,8 +1213,23 @@ bool fzn_estate_tree::take_out(unsigned lower_to)
 		return false;
 	}
 	refresh();
-	QStringList said{ refused ? tr("Taken out but for %n program(s) of it: try those again.", nullptr, (int)refused)
-	                          : tr("Taken out: your other devices hear of it at once, or as each is next on.") };
+	QStringList said;
+	/* VOTED OUT AND IN CHARGE STILL, sec 2026: it was said to be taken out. */
+	if (waiting) {
+		const int more = (int)(wants ? wants : 1u);
+
+		said.append(others.isEmpty()
+		                    ? tr("Your vote is in, but %1 stays in charge until %n more of your devices in charge take "
+		                         "it out too.", nullptr, more).arg(name)
+		                    : tr("Your vote is in, but %1 stays in charge until %n more of your devices in charge take "
+		                         "it out too: %2. Each is told as it hears of this; open Estate there and take it out as well.",
+		                         nullptr, more)
+		                              .arg(name, others.join(tr(" or "))));
+	}
+	if (refused)
+		said.append(tr("Taken out but for %n program(s) of it: try those again.", nullptr, (int)refused));
+	else if (!waiting)
+		said.append(tr("Taken out: your other devices hear of it at once, or as each is next on."));
 	if (lower_to) {
 		if (fzn_rpc_trusted_k_set(&m_rpc->c, lower_to, &now) != FZN_RPC_OK)
 			said.append(tr("Fewer devices were not made enough: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));

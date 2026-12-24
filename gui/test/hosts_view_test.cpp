@@ -63,7 +63,7 @@ static QByteArray restored_read;
 /* THE CHOSEN HOST ITS MACHINE'S OWN, sec 1900: 2 to refuse a change. */
 static int machine_own;
 /* THE PHONE IN CHARGE AS A FALLBACK, sec 1939: 1 so, 2 refusing to be. */
-static int fallback;
+static int fallback, fallback_waits;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -197,6 +197,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		fallback = 1;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* SIGNED HERE AND IN CHARGE STILL, k wanting one more (sec 2026). */
+	if (!strcmp(line, "remove root " PHONE) && fallback_waits)
+		return (size_t)snprintf(reply, cap, "ok " PHONE " waiting 1\n");
 	if (!strcmp(line, "remove root " PHONE)) {
 		fallback = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -391,6 +394,11 @@ int main(int argc, char **argv)
 	      "the host chosen was not put in as a fallback");
 	v.select(0);
 	CHECK(v.fallback_checked(), "a fallback was not read from who is in charge");
+	fallback_waits = 1;
+	CHECK(v.set_fallback(false) && fallback == 1 && v.fallback_checked() && v.status().startsWith("Your vote is in")
+	              && v.status().contains("1 more") && !v.status().contains("for nobody"),
+	      "a fallback signed out here and standing still was said to stand in for nobody");
+	fallback_waits = 0;
 	CHECK(v.set_fallback(false) && fallback == 0 && !v.fallback_checked() && v.status().contains("for nobody"),
 	      "a fallback was not taken out");
 	fallback = 2;

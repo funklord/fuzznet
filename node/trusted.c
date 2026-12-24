@@ -726,6 +726,47 @@ int fzn_node_trusted_by(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKE
 	return 0;
 }
 
+size_t fzn_node_trusted_out_wants(const fzn_node_trusted_t *t, const uint8_t subject[FZN_PUBKEY_LEN], const uint8_t *by,
+                                  int *by_signed)
+{
+	const fzn_trusted_set_record_t *was;
+	size_t i, j, fewest = 0;
+
+	if (by_signed)
+		*by_signed = 0;
+	if (!t || !t->now || !subject || !fzn_trusted_set_member(t->now, subject))
+		return 0;
+	for (i = 0; i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+		size_t s = 0, wants;
+		int mine = 0;
+
+		if (r->founding || r->halt || fzn_trusted_set_member(r, subject) || !fzn_trusted_set_cut(r, subject))
+			continue;
+		/* FOLLOWING THE SET IN FORCE OR ONE BEFORE IT, which had `subject` in it: a removal
+		 * goes before what it undoes (`fzn_node_trusted_make`). */
+		for (was = t->now; was && memcmp(was->id, r->follows, FZN_TRUSTED_SET_ID_LEN) != 0;
+		     was = fzn_trusted_set_before(t->records, t->count, was))
+			;
+		if (!was || !fzn_trusted_set_member(was, subject))
+			continue;
+		for (j = 0; j < r->signature_count; j++) {
+			const uint8_t *const key = r->signatures + j * FZN_TRUSTED_SIGNATURE_LEN;
+
+			if (fzn_trusted_set_member(was, key) && !fzn_trusted_set_fallback(was, key))
+				s++;
+			if (by && memcmp(key, by, FZN_PUBKEY_LEN) == 0)
+				mine = 1;
+		}
+		wants = was->k > s ? (size_t)was->k - s : 1u;
+		if (!fewest || wants < fewest)
+			fewest = wants;
+		if (by_signed && mine)
+			*by_signed = 1;
+	}
+	return fewest;
+}
+
 void fzn_node_trusted_free(fzn_node_trusted_t *t)
 {
 	size_t i;

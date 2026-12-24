@@ -99186,3 +99186,63 @@ its own bytes, a long ring of no group read, a short one of no media refused. `r
 row of each older length read, of no group and reached. Sabotage: five entries,
 `live-ring-written-long`, `live-ring-short-unread`, `live-ring-short-whom-in-copy`,
 `rpc-call-row-old-unread`, `rpc-call-row-old-unreached`.
+
+## 2026. A device taken out where k wants more says that it waits, and the others are told, 2026-12-24 {#out-waits}
+
+Status:  settled 2026-12-24
+Decides: out-waits
+
+**The fault, before fuzzypickles 0.10-015.** With two or more of one's devices needed to change
+who is in charge (trusted k 2, sec 1937), a stolen phone taken out by its machine -- the estate
+window's *Take it out*, `fuzznet host-gone`, `revoke machine HOST` -- stayed in charge until
+another device signed, and nobody was told to. `machine_local` counted a host as voted out once
+`host_voted_out` said so, and that is so once `remove root` answered ok: ok for a record with
+one signature where k asks for two. `revoke_local` has asked `fzn_node_roots_in_charge` after
+the same call since sec 1980; `machine_local` did not. So the answer was `ok 1 0`, the window
+said "Taken out: your other devices hear of it at once", and the phone went on writing as its
+person. `remove root` alone answered `ok KEY` likewise, and the governance view said "is a root
+no more", the hosts view of a fallback "stands in for nobody now".
+
+**Now:**
+
+- **`revoke machine HOST` answers `ok VOTED LEFT WAITING WANTS`**: VOTED those out, LEFT those
+  the vote refused, WAITING those voted out and in charge still, WANTS how many more of those
+  in charge the nearest of them wants. In binary a `machine_waiting` row (op 240, `waiting`,
+  `wants`) comes before `machine_voted`, and only where some wait. Logged at `votes` as a
+  warning, as `revoke_local` logs it.
+- **`remove root KEY` answers `ok KEY waiting N`** where KEY is in charge still, and the binary
+  act's ok status carries `waiting N`. `fzn_rpc_root_remove_wants` reads it.
+- **How many more is the set's own count** (`fzn_node_trusted_out_wants`): of the records held
+  that take KEY out of the set in force or one before it, the k of the set each follows less
+  the signatures of that set's members, fallbacks aside; the fewest, and 1 at least while KEY
+  is in charge.
+- **The others are told**: every host holding such a record raises `fzn.trust.out.` and KEY's
+  first 16 hex -- critical on one in charge that has not signed ("NAME was taken out on another
+  of your devices and stays in charge until N more take it out: if it is lost, take it out here
+  too"), a warning elsewhere. Cleared once KEY is out, or nothing asks it out. Nothing told
+  them before; the record reached them and sat.
+- **What a person is told**: the estate window, "Your vote is in, but NAME stays in charge until
+  N more of your devices in charge take it out too: A or B. Each is told as it hears of this;
+  open Estate there and take it out as well."; the governance view the same of a root, and the
+  hosts view of a fallback, its box left ticked. `fuzznet host-gone` says it, names the command
+  to run on another, and exits 1.
+- **A client of before**: `fzn_rpc_machine_revoke` fails where any wait, in words saying so,
+  where it would have said taken out; `fzn_rpc_machine_revoke_waiting` has the counts. An older
+  program reading the binary answer refuses op 240 and fails as unreadable (`situc wire --check`
+  calls the new op breaking), which is the right side to fail on; a text client reads its two
+  numbers as before.
+
+*Rejected:* an error, as `revoke_local` answers -- the vote is cast and counted, and the window
+needs the numbers to say whom to ask; naming in the answer which devices have signed, which the
+window cannot act on, any of the others in charge being asked alike.
+
+**Left:** `add root` at k 2 answers ok while it waits for a second signature in the same way, and
+the governance view says "is a root"; not met by a person losing a device, and not done here.
+
+**Tests:** `tool/live_out_waits.py` in livecheck, three machines all in charge, trusted k 2: b,
+host-gone of C at A in binary says it waits for 1 more and exits 1, and `revoke machine` answers
+`ok 0 0 1 1`, C in charge on A and B three seconds on; c, B raises `fzn.trust.out.`; d, at B
+`ok 1 0 0 0`, C out on both; e, `remove root B` at A answers `ok B waiting 1`. At 872ac59f it
+fails at b: CONTROL. `estate_tree_test`, `governance_view_test`, `hosts_view_test`: the words
+for one that waits, and who is named. `live_here` reads the four numbers. Sabotage: seven
+entries (`out-waits-*`, `*-out-waits-unsaid`), each caught by hand.

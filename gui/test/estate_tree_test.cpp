@@ -57,7 +57,7 @@ static int backup_in_charge;
 static char k_asked[32];
 /* THE DAY SOMETHING GOES WRONG (fuzzypickles, item 4): backup03 alone in charge, this device
  * not; what marking lost answers; a take-out refused. */
-static int only_backup_in_charge, revoke_refused;
+static int only_backup_in_charge, revoke_refused, out_waits;
 static const char *lost_reply;
 /* WHAT A LOST DEVICE SET AFTER ITS LINE, undone here: its name among it. */
 static int name_undone;
@@ -161,7 +161,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "error this node holds no key that stands as a root\n");
 	if (!strncmp(line, "revoke machine ", 15)) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
-		return (size_t)snprintf(reply, cap, "ok 2 0\n");
+		/* VOTED OUT AND IN CHARGE STILL, k wanting one more (sec 2026). */
+		return (size_t)snprintf(reply, cap, out_waits ? "ok 0 0 1 1\n" : "ok 2 0\n");
 	}
 	/* A MACHINE'S SETTINGS, sec 1946: written to its peer by key. */
 	if (!strncmp(line, "set setting host=", 17) || !strncmp(line, "remove setting host=", 20)) {
@@ -346,6 +347,15 @@ int main(int argc, char **argv)
 		CHECK(v.lower_offered() == 1u, "no lower k is offered beside taking out one in charge when it was marked");
 		CHECK(v.take_out(v.lower_offered()) && !strcmp(k_asked, "1") && v.status().contains("asked: it holds once"),
 		      "the lower k was not asked beside taking it out, or not said");
+		/* IN CHARGE STILL, k wanting one more of those in charge: said so, and who, not "Taken out" (sec 2026). */
+		out_waits = 1;
+		want = QStringLiteral("It was found");
+		tree->customContextMenuRequested(at);
+		CHECK(!marked_lost && v.mark_lost(0, true) && marked_lost, "the machine was not found and marked lost again");
+		CHECK(v.take_out() && v.status().startsWith("Your vote is in, but backup03 stays in charge until 1 more")
+		              && v.status().contains(QLatin1String(SNURRA).left(8)) && !v.status().contains("Taken out"),
+		      "a machine voted out and in charge still was said to be taken out, or who is to sign was not named");
+		out_waits = 0;
 		backup_in_charge = 0;
 		want = QStringLiteral("It was found");
 		tree->customContextMenuRequested(at);

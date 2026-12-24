@@ -1184,6 +1184,17 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 	                            remove, subject, drawn);
 	if (err != FZN_NODE_ROOTS_OK)
 		return answer_text(reply, cap, FZN_REPLY_ERROR, fzn_node_roots_err_str(err));
+	/* SIGNED, AND IN CHARGE STILL, sec 2026: the estate's k wants more of those in charge to
+	 * sign. `ok KEY waiting N`, N how many more; `ok KEY` was read as out. */
+	if (remove && fzn_node_roots_in_charge(admin->roots, subject)) {
+		char detail[2u * FZN_PUBKEY_LEN + 32u];
+		const size_t wants = fzn_node_trusted_out_wants(&admin->roots->trusted, subject, NULL, NULL);
+		const int w = snprintf(detail, sizeof(detail), "%.*s waiting %zu", (int)key_len, (const char *)key,
+		                       wants ? wants : 1u);
+
+		if (w > 0 && (size_t)w < sizeof(detail))
+			return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)w);
+	}
 	return answer(reply, cap, FZN_REPLY_OK, (const char *)key, key_len);
 }
 

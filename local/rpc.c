@@ -12474,9 +12474,20 @@ int fzn_rpc_presets(fzn_rpc_t *c, fzn_rpc_presets_t *out) { GOV_FIRST(presets, P
 
 /* AN ACT: KIND in binary first (node/members_local.situ's act_kind), else
  * `VERB SUBJECT WORDS`, one line, the node's answer its own. */
+static int gov_act_said(fzn_rpc_t *c, uint8_t kind, const char *verb, const char *subject, const char *words, size_t len,
+                        char *said, size_t said_cap);
+
 static int gov_act(fzn_rpc_t *c, uint8_t kind, const char *verb, const char *subject, const char *words,
                    size_t len) {
+	return gov_act_said(c, kind, verb, subject, words, len, NULL, 0);
+}
+
+/* AND WHAT AN OK SAID BESIDE IT into `said` (NULL: not wanted): the text answer's words after
+ * `ok`, or the binary status's. */
+static int gov_act_said(fzn_rpc_t *c, uint8_t kind, const char *verb, const char *subject, const char *words, size_t len,
+                        char *said, size_t said_cap) {
 	char arg[FZN_REQUEST_MAX];
+	if (said && said_cap) said[0] = '\0';
 	if (!words || !len || len > FZN_REQUEST_MAX - 32u || memchr(words, '\n', len)) return encode_failed(c);
 	if (len <= 1024) {
 		uint8_t req[2 + 1 + 2 + 1024];
@@ -12496,15 +12507,37 @@ static int gov_act(fzn_rpc_t *c, uint8_t kind, const char *verb, const char *sub
 			if (a.code != FZN_STATUS_OK)
 				return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 				            a.why[0] ? a.why : "the node refused it");
+			if (said && said_cap) snprintf(said, said_cap, "%s", a.why);
 			return FZN_RPC_OK;
 		}
 	}
-	return node_ack(c, verb, arg, snprintf(arg, sizeof arg, "%s %.*s", subject, (int)len, words));
+	if (!said) return node_ack(c, verb, arg, snprintf(arg, sizeof arg, "%s %.*s", subject, (int)len, words));
+	{
+		const char *rest = NULL;
+		size_t rest_len = 0;
+		const int n = snprintf(arg, sizeof arg, "%s %.*s", subject, (int)len, words);
+		if (n < 0) return encode_failed(c);
+		const int rc = fzn_rpc_node(c, verb, arg, (size_t)n, &rest, &rest_len);
+		if (rc == FZN_RPC_OK && said_cap) snprintf(said, said_cap, "%.*s", (int)rest_len, rest ? rest : "");
+		return rc;
+	}
 }
 
 int fzn_rpc_root_change(fzn_rpc_t *c, int add, const char *key, size_t key_len) {
 	return gov_act(c, add ? FZN_MEMBERS_LOCAL_ACT_KIND_ROOT_ADD : FZN_MEMBERS_LOCAL_ACT_KIND_ROOT_REMOVE,
 	               add ? "add" : "remove", "root", key, key_len);
+}
+
+int fzn_rpc_root_remove_wants(fzn_rpc_t *c, const char *key, size_t key_len, size_t *wants) {
+	char said[FZN_STATUS_WHY_MAX + 80];
+	*wants = 0;
+	const int rc = gov_act_said(c, FZN_MEMBERS_LOCAL_ACT_KIND_ROOT_REMOVE, "remove", "root", key, key_len, said, sizeof said);
+	if (rc != FZN_RPC_OK) return rc;
+	/* `waiting N` among the words, sec 2026; a node from before says nothing of it. */
+	const char *w = strstr(said, "waiting ");
+	unsigned long n = 0;
+	if (w && sscanf(w + 8, "%lu", &n) == 1) *wants = n ? (size_t)n : 1u;
+	return FZN_RPC_OK;
 }
 
 int fzn_rpc_quorum_set(fzn_rpc_t *c, unsigned k) {
@@ -20470,13 +20503,20 @@ int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *
 }
 
 struct estate_voted {
-	size_t *voted, *refused;
+	size_t *voted, *refused, *waiting, *wants;
 	int got;
 };
 
 static int estate_voted_row(void *ctx, unsigned op, situ_view_t v) {
 	struct estate_voted *e = ctx;
 	situ_view_t b;
+	/* THOSE IN CHARGE STILL, before the count, sec 2026. */
+	if (op == FZN_MEMBERS_LOCAL_OP_MACHINE_WAITING && !e->got
+	    && fzn_members_local_message_body_machine_waiting_view(v, &b) == SITU_OK) {
+		*e->waiting = fzn_members_local_machine_waiting_waiting_get(b);
+		*e->wants = fzn_members_local_machine_waiting_wants_get(b);
+		return 1;
+	}
 	if (op != FZN_MEMBERS_LOCAL_OP_MACHINE_VOTED || e->got
 	    || fzn_members_local_message_body_machine_voted_view(v, &b) != SITU_OK)
 		return 0;
@@ -20487,14 +20527,27 @@ static int estate_voted_row(void *ctx, unsigned op, situ_view_t v) {
 }
 
 int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused) {
-	char arg[8 + 64 + 1], hex[65], counts[32];
+	size_t waiting = 0, wants = 0;
+	const int rc = fzn_rpc_machine_revoke_waiting(c, host, voted, refused, &waiting, &wants);
+	if (rc != FZN_RPC_OK || !waiting) return rc;
+	/* VOTED OUT AND IN CHARGE STILL is not taken out: said as such, sec 2026. */
+	char why[200];
+	snprintf(why, sizeof why,
+	         "it is voted out, and still in charge: it waits for %zu more of your devices in charge to take it out too",
+	         wants ? wants : (size_t)1);
+	return fail(c, FZN_RPC_ERR_STORAGE_IO, why);
+}
+
+int fzn_rpc_machine_revoke_waiting(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused, size_t *waiting,
+                                   size_t *wants) {
+	char arg[8 + 64 + 1], hex[65], counts[64];
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	unsigned long v = 0, r = 0;
-	*voted = *refused = 0;
+	unsigned long v = 0, r = 0, w = 0, m = 0;
+	*voted = *refused = *waiting = *wants = 0;
 	{
 		uint8_t req[2 + 32];
-		struct estate_voted e = { voted, refused, 0 };
+		struct estate_voted e = { voted, refused, waiting, wants, 0 };
 		int text = 0;
 		req[0] = FZN_CMD_MEMBERS;
 		req[1] = FZN_MEMBERS_LOCAL_OP_MACHINE_REVOKE;
@@ -20509,9 +20562,13 @@ int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, 
 	if (rest_len >= sizeof counts) return unreadable(c);
 	memcpy(counts, rest, rest_len);
 	counts[rest_len] = '\0';
-	if (sscanf(counts, "%lu %lu", &v, &r) != 2) return unreadable(c);
+	/* A NODE FROM BEFORE says two. */
+	const int got = sscanf(counts, "%lu %lu %lu %lu", &v, &r, &w, &m);
+	if (got != 2 && got != 4) return unreadable(c);
 	*voted = (size_t)v;
 	*refused = (size_t)r;
+	*waiting = got == 4 ? (size_t)w : 0;
+	*wants = got == 4 ? (size_t)m : 0;
 	return FZN_RPC_OK;
 }
 

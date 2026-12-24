@@ -116,6 +116,7 @@ typedef enum fzn_members_local_op {
 	FZN_MEMBERS_LOCAL_OP_POWER_ROW = 237,
 	FZN_MEMBERS_LOCAL_OP_POWER_UNSEEN_ROW = 238,
 	FZN_MEMBERS_LOCAL_OP_SETTING_VOTE_ROW = 239,
+	FZN_MEMBERS_LOCAL_OP_MACHINE_WAITING = 240,
 } fzn_members_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -215,6 +216,7 @@ static inline int fzn_members_local_op_is_known(fzn_members_local_op_t value)
 	case FZN_MEMBERS_LOCAL_OP_POWER_ROW:
 	case FZN_MEMBERS_LOCAL_OP_POWER_UNSEEN_ROW:
 	case FZN_MEMBERS_LOCAL_OP_SETTING_VOTE_ROW:
+	case FZN_MEMBERS_LOCAL_OP_MACHINE_WAITING:
 		return 1;
 	default:
 		return 0;
@@ -4088,6 +4090,76 @@ situ_err_t fzn_members_local_machine_voted_validate(situ_view_t view);
  * a macro, so nothing here costs a string (0051).
  */
 situ_err_t fzn_members_local_machine_voted_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct machine_waiting ---- */
+
+#define FZN_MEMBERS_LOCAL_MACHINE_WAITING_SIZE_FIXED 8u
+#define FZN_MEMBERS_LOCAL_MACHINE_WAITING_SIZE_MIN   8u
+#define FZN_MEMBERS_LOCAL_MACHINE_WAITING_SIZE_MAX   8u
+
+/* INVALIDATION: nothing invalidates a machine_waiting view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_members_local_machine_waiting_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MEMBERS_LOCAL_MACHINE_WAITING_SIZE_FIXED, out);
+}
+
+/** machine_waiting.waiting : u32  at AbsoluteStatic(0x00)
+ * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_members_local_machine_waiting_waiting_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 0u));
+}
+static inline void fzn_members_local_machine_waiting_waiting_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 0u, (uint32_t)value);
+}
+
+/** machine_waiting.wants : u32  at AbsoluteStatic(0x04)
+ * size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_members_local_machine_waiting_wants_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 4u));
+}
+static inline void fzn_members_local_machine_waiting_wants_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 4u, (uint32_t)value);
+}
+
+/** How many bytes a whole `machine_waiting` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_members_local_machine_waiting_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MEMBERS_LOCAL_MACHINE_WAITING_SIZE_FIXED;
+	return have >= FZN_MEMBERS_LOCAL_MACHINE_WAITING_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_members_local_machine_waiting_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_members_local_machine_waiting_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct apart_row ---- */
 
@@ -10747,7 +10819,7 @@ static inline fzn_members_local_op_t fzn_members_local_message_op_get(situ_view_
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 4355) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `siblings`, `sibling_row`, `capabilities`, `capability_row`, `grants`, `grant_row`, `invite`, `invite_row`, `waiting`, `waiting_row`, `answer`, `roots`, `root_row`, `quorum_row`, `votes`, `vote_row`, `successions`, `rekey_row`, `staged`, `staged_row`, `presets`, `preset_row`, `self`, `self_row`, `act`, `revoke`, `revoked`, `unrevoke`, `grant`, `granted`, `unlink`, `relink`, `offering`, `look`, `offers`, `offer_row`, `opens`, `open_row`, `invite_end`, `invite_for`, `invite_here`, `join`, `machines`, `machine_row`, `machine_revoke`, `machine_voted`, `apart`, `apart_row`, `apart_kind_row`, `apart_ask`, `apart_leave`, `apart_left`, `apart_back`, `clients`, `client_row`, `client_add`, `code_row`, `client_remove`, `machine_own`, `machine_own_row`, `ssh_way`, `ssh_way_row`, `hostup_add`, `hostup_remove`, `hostup_switch`, `hostup_held_row`, `hostup_get`, `hostup_state_row`, `alarm_seen`, `alarm_raise`, `alarm_clear`, `alarm_put_off`, `named_add`, `named_row`, `named_remove`, `machine`, `spare_made_row`, `spare_row`, `spare_use`, `spare_used_row`, `spare_held_row`, `halted_row`, `secret_open`, `secret_steps_row`, `secret_row`, `trusted_k_row`, `trusted_k_set`, `fallback_add`, `power_seen`, `power_row`, `power_unseen_row`, `setting_vote_row` is
+/** `body` is a variant: exactly one of `siblings`, `sibling_row`, `capabilities`, `capability_row`, `grants`, `grant_row`, `invite`, `invite_row`, `waiting`, `waiting_row`, `answer`, `roots`, `root_row`, `quorum_row`, `votes`, `vote_row`, `successions`, `rekey_row`, `staged`, `staged_row`, `presets`, `preset_row`, `self`, `self_row`, `act`, `revoke`, `revoked`, `unrevoke`, `grant`, `granted`, `unlink`, `relink`, `offering`, `look`, `offers`, `offer_row`, `opens`, `open_row`, `invite_end`, `invite_for`, `invite_here`, `join`, `machines`, `machine_row`, `machine_revoke`, `machine_voted`, `apart`, `apart_row`, `apart_kind_row`, `apart_ask`, `apart_leave`, `apart_left`, `apart_back`, `clients`, `client_row`, `client_add`, `code_row`, `client_remove`, `machine_own`, `machine_own_row`, `ssh_way`, `ssh_way_row`, `hostup_add`, `hostup_remove`, `hostup_switch`, `hostup_held_row`, `hostup_get`, `hostup_state_row`, `alarm_seen`, `alarm_raise`, `alarm_clear`, `alarm_put_off`, `named_add`, `named_row`, `named_remove`, `machine`, `spare_made_row`, `spare_row`, `spare_use`, `spare_used_row`, `spare_held_row`, `halted_row`, `secret_open`, `secret_steps_row`, `secret_row`, `trusted_k_row`, `trusted_k_set`, `fallback_add`, `power_seen`, `power_row`, `power_unseen_row`, `setting_vote_row`, `machine_waiting` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -13147,6 +13219,21 @@ static inline situ_err_t fzn_members_local_message_body_setting_vote_row_view(si
 
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SETTING_VOTE_ROW_VALUE_LEN_VALUE_MAX 256u
 
+/** message.body.machine_waiting, present when the discriminant selects `op.machine_waiting`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_members_local_message_body_machine_waiting_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_members_local_message_op_get(view) != 240u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MEMBERS_LOCAL_MACHINE_WAITING_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -13828,6 +13915,13 @@ static inline situ_err_t fzn_members_local_message_required(const uint8_t *data,
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_members_local_message_op_get(view) == 240u) {
+			e = fzn_members_local_machine_waiting_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -13957,6 +14051,7 @@ situ_err_t fzn_members_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_POWER_ROW_CHECK 92u
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_POWER_UNSEEN_ROW_CHECK 93u
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SETTING_VOTE_ROW_CHECK 94u
+#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_MACHINE_WAITING_CHECK 95u
 
 #ifdef __cplusplus
 }
