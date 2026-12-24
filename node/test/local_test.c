@@ -321,6 +321,63 @@ static void test_a_denied_caller_judged(void)
 	   "the node's own user reached the judge of denied callers");
 }
 
+/* A LINE TAKEN TO BE ANSWERED LATER, sec 2020: the handler sets the flag it
+ * was given; nothing is written, and the connection is the handler's still. */
+static int *taking;
+
+static size_t takes(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
+                    const fzn_request_t *request, char *reply, size_t reply_cap)
+{
+	(void)ctx;
+	(void)verdict;
+	(void)origin;
+	(void)peer;
+	if (request->verb_len == 4u && memcmp(request->verb, "take", 4u) == 0)
+		*taking = 1;
+	return (size_t)snprintf(reply, reply_cap, "ok now\n");
+}
+
+static void test_a_line_taken(void)
+{
+	fzn_node_config_t cfg = base_config();
+	fzn_peer_t p;
+	char resp[64];
+	int sv[2], taken = 0;
+	ssize_t n;
+
+	mk_peer(&p, 1000, 0, 0);
+	taking = &taken;
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
+		ok(0, "no socketpair for a line taken");
+		return;
+	}
+	wr(sv[0], "take it\n", 8u);
+	ok(fzn_node_serve_local_taken(&cfg, sv[1], &p, takes, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &taken)
+	           == FZN_NODE_SERVE_OK && taken == 1,
+	   "a line taken was not served as taken");
+	n = recv(sv[0], resp, sizeof(resp), MSG_DONTWAIT);
+	ok(n < 0, "a line taken was answered at once");
+	wr(sv[1], "ok later\n", 9u);
+	n = read(sv[0], resp, sizeof(resp) - 1u);
+	resp[n > 0 ? (size_t)n : 0] = '\0';
+	ok(strcmp(resp, "ok later\n") == 0, "a line taken was not the handler's to answer later");
+	close(sv[0]);
+	close(sv[1]);
+	/* ONE NOT TAKEN is answered as ever. */
+	taken = 0;
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0)
+		return;
+	wr(sv[0], "status\n", 7u);
+	ok(fzn_node_serve_local_taken(&cfg, sv[1], &p, takes, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &taken)
+	           == FZN_NODE_SERVE_OK && taken == 0,
+	   "a line not taken was taken");
+	n = read(sv[0], resp, sizeof(resp) - 1u);
+	resp[n > 0 ? (size_t)n : 0] = '\0';
+	ok(strcmp(resp, "ok now\n") == 0, "a line not taken was not answered");
+	close(sv[0]);
+	close(sv[1]);
+}
+
 int main(void)
 {
 	fzn_node_config_t cfg = base_config();
@@ -528,6 +585,7 @@ int main(void)
 
 	test_a_denied_caller_judged();
 	test_a_caller_held();
+	test_a_line_taken();
 	printf("local_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

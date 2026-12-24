@@ -245,6 +245,16 @@ typedef struct fzn_node_state {
 	 * ask a peer itself, which a wait does not let it. NULL defers none. */
 	int (*defers)(void *ctx, const uint8_t *line, size_t len);
 	void *defers_ctx;
+	/* A LOCAL CONNECTION TAKEN TO BE ANSWERED LATER, sec 2020: while
+	 * `on_local` answers a text line, `local_taking` is 1 and `local_fd` the
+	 * connection's; a handler that sets `local_taken` keeps it -- nothing is
+	 * written to it and it is not closed, the handler's own to answer and
+	 * close when what it waits for comes. A request that must ask another
+	 * host so answers while the loop serves everybody else; answered inside
+	 * the request, it held the loop the whole 3 s a host has to answer.
+	 * 0 outside a local line's handler, and in a wait inside one, so a
+	 * datagram served there takes nothing. */
+	int local_taking, local_fd, local_taken;
 	/* A LOCAL CALLER THIS NODE DENIES, handed here alone to be judged
 	 * (`fzn_node_serve_local_judged`, sec 852), or NULL to deny it. */
 	fzn_node_local_handler_t on_local_denied;

@@ -81,6 +81,41 @@ SABOTAGES = [
 		"a call's frame past a row's room loses the whole answer, and a video call its sound; rpc_test",
 	),
 	(
+		"live-call-waited-in-text",
+		"node/daemon.c",
+		"\tif (serving_state && serving_state->local_taking && !serving_state->local_taken\n",
+		"\tif (0 && serving_state && serving_state->local_taking && !serving_state->local_taken\n",
+		"live_call_waits a only: a text call of a host that does not answer holds A's status 3 s -- sec 2020",
+	),
+	(
+		"live-call-waited-in-binary",
+		"node/daemon.c",
+		"\tif (binary_taking.fd >= 0 && !binary_taking.taken\n",
+		"\tif (0 && binary_taking.fd >= 0 && !binary_taking.taken\n",
+		"live_call_waits b only: a binary call of a host that does not answer holds A's status 3 s -- sec 2020",
+	),
+	(
+		"live-call-taken-answered-now",
+		"node/local.c",
+		"\t\tif (taken && *taken)\n\t\t\treturn FZN_NODE_SERVE_OK;\n",
+		"",
+		"local_test, and live_call_waits at its fixture: a line taken to be answered later is answered at once, and the call's answer lost -- sec 2020",
+	),
+	(
+		"live-call-taken-closed",
+		"node/serve.c",
+		"\tif (taken)\n\t\treturn;\n",
+		"",
+		"live_call_waits only, at its fixture: a line taken to be answered later is closed unanswered -- sec 2020",
+	),
+	(
+		"live-binary-taken-said-now",
+		"node/daemon.c",
+		"\treturn binary_taking.taken ? 1 : local_put(ctx, msg, len);\n",
+		"\treturn local_put(ctx, msg, len);\n",
+		"live_call_waits b only: a binary call taken to be answered later is answered ok at once -- sec 2020",
+	),
+	(
 		"who-failed-refusal-lost",
 		"cli/node_cli.c",
 		"\tsnprintf(g_call.error, sizeof g_call.error, \"%s\", refused);\n\treturn call_failed(rc);\n",
@@ -9812,8 +9847,8 @@ SABOTAGES = [
 	(
 		"call-asked-twice",
 		"node/daemon.c",
-		"else if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims) {",
-		"else if (status == FZND_CALL_SILENT && call_claim[0]) {",
+		"\tif (call_memory[m].claims)\n\t\treturn 0;\n\tif (!answered_lately(pt)) {",
+		"\tif (!answered_lately(pt)) {",
 		"a call of a device switched off takes longer than its caller waits; live_regained only -- sec 1848",
 	),
 	(
@@ -22686,8 +22721,8 @@ SABOTAGES = [
 	(
 		"call-cold-asked-twice",
 		"node/daemon.c",
-		"\tif (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims && !answered_lately(&loop_pulls[i]))\n",
-		"\tif (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims && 0)\n",
+		"\tif (!answered_lately(pt)) {\n",
+		"\tif (0) {\n",
 		"a fresh host's first call to one gone holds its client 6 s, past what netcfgd waits; live_call_cold only -- sec 1890",
 	),
 	(

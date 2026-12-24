@@ -32157,9 +32157,24 @@ static int local_say(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len
 	       0;
 }
 
+/* SET WHILE A BINARY CALL OF ANOTHER HOST IS BEING READ (`local_rrpc`), sec 2020: its
+ * connection and message, which `call_elsewhere` may take to answer later. */
+static struct {
+	int fd, taken;
+	const uint8_t *msg;
+	size_t len;
+} binary_taking = {-1, 0, NULL, 0};
+
+/* AS `local_put`, saying nothing on a connection taken to be answered later. */
+static int local_put_unless_taken(void *ctx, const uint8_t *msg, size_t len)
+{
+	return binary_taking.taken ? 1 : local_put(ctx, msg, len);
+}
+
 static int local_rrpc(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const uint8_t *msg, size_t len)
 {
 	uint8_t *answer;
+	int taken;
 
 	if (len >= 2u && msg[1] == FZN_RRPC_LOCAL_OP_SAY)
 		return local_say(fd, origin, msg, len);
@@ -32196,10 +32211,22 @@ static int local_rrpc(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const
 	answer = malloc(FZND_CALL_LOCAL_ANSWER_MAX);
 	if (!answer)
 		return local_binary_status(fd, FZN_STATUS_ERROR, "no room for the answer"), 0;
+	/* ANOTHER HOST'S, which may be answered when it is (sec 2020): the
+	 * connection kept, and nothing said on it now. */
+	if (origin == FZN_ORIGIN_SAME_USER && fzn_node_rrpc_binary_elsewhere(msg, len)) {
+		binary_taking.fd = fd;
+		binary_taking.taken = 0;
+		binary_taking.msg = msg;
+		binary_taking.len = len;
+	}
 	(void)fzn_node_rrpc_binary(msg, len, rrpc_binary_run, (void *)(uintptr_t)peer, answer,
-	                           FZND_CALL_LOCAL_ANSWER_MAX, local_put, &fd);
+	                           FZND_CALL_LOCAL_ANSWER_MAX, local_put_unless_taken, &fd);
+	taken = binary_taking.taken;
+	binary_taking.fd = -1;
+	binary_taking.taken = 0;
+	binary_taking.msg = NULL;
 	free(answer);
-	return 0;
+	return taken;
 }
 
 /* NAMED OBJECTS IN BINARY, sec 1152: the node's own user, or a caller
@@ -41241,33 +41268,54 @@ static int call_gone(size_t i)
  * in `got` past three of type and status, `*n` long; FZND_CALL_SILENT where
  * the host did not answer or answered no call. */
 #define FZND_CALL_SILENT 9u
-static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
-                          size_t args_len, uint8_t *got, size_t cap, size_t *n)
+#define FZND_CALL_WIRE_MAX (3u + FZN_RRPC_NAME_MAX + 1u + FZND_CLAIM_MAX + FZND_CALL_ANSWER_MAX)
+
+/* THE CALL AS IT CROSSES, into `wire` (FZND_CALL_WIRE_MAX): its length, or 0
+ * where it is longer. `claim` who asked (sec 1824), "" for nobody named. */
+static size_t call_wire(const uint8_t *name, size_t name_len, const uint8_t *args, size_t args_len, const char *claim,
+                        uint8_t *wire)
 {
-	static uint8_t wire[3u + FZN_RRPC_NAME_MAX + 1u + FZND_CLAIM_MAX + FZND_CALL_ANSWER_MAX];
-	fzn_caller_t via = loop_pulls[i].caller;
-	uint64_t now = wall_clock();
-	uint32_t msg = 0;
+	const size_t claim_len = strlen(claim);
 	size_t wire_len = 3u + name_len + args_len;
 
-	const size_t claim_len = strlen(call_claim);
-
-	*n = 0;
 	/* WHO ASKED, CLAIMED (sec 1824), where a local caller is known. */
 	if (claim_len)
 		wire_len += 1u + claim_len;
-	if (wire_len > sizeof(wire))
-		return FZN_RRPC_FAILED;
+	if (wire_len > FZND_CALL_WIRE_MAX)
+		return 0;
 	wire[0] = FZN_CMD_RRPC;
 	wire[1] = claim_len ? FZN_SUBCMD_RRPC_ASK_AS : FZN_SUBCMD_RRPC_ASK;
 	wire[2] = (uint8_t)name_len;
 	memcpy(wire + 3, name, name_len);
 	if (claim_len) {
 		wire[3 + name_len] = (uint8_t)claim_len;
-		memcpy(wire + 4 + name_len, call_claim, claim_len);
+		memcpy(wire + 4 + name_len, claim, claim_len);
 	}
 	if (args_len)
 		memcpy(wire + 3 + name_len + (claim_len ? 1u + claim_len : 0u), args, args_len);
+	return wire_len;
+}
+
+/* AN ANSWER'S STATUS: FZND_CALL_SILENT for anything but a call's result. */
+static unsigned call_status_of(const uint8_t *got, size_t n)
+{
+	if (n < 3u || got[0] != FZN_CMD_RRPC || got[1] != FZN_SUBCMD_RRPC_RESULT || got[2] > FZN_RRPC_FAILED)
+		return FZND_CALL_SILENT;
+	return got[2];
+}
+
+static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
+                          size_t args_len, uint8_t *got, size_t cap, size_t *n)
+{
+	static uint8_t wire[FZND_CALL_WIRE_MAX];
+	fzn_caller_t via = loop_pulls[i].caller;
+	uint64_t now = wall_clock();
+	uint32_t msg = 0;
+	const size_t wire_len = call_wire(name, name_len, args, args_len, call_claim, wire);
+
+	*n = 0;
+	if (!wire_len)
+		return FZN_RRPC_FAILED;
 	{
 		int heard;
 
@@ -41279,15 +41327,45 @@ static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const 
 			return FZND_CALL_SILENT;
 	}
 	loop_pulls[i].caller.next_msg = via.next_msg;
-	if (*n < 3u || got[0] != FZN_CMD_RRPC || got[1] != FZN_SUBCMD_RRPC_RESULT
-	    || got[2] > FZN_RRPC_FAILED)
-		return FZND_CALL_SILENT;
-	return got[2];
+	return call_status_of(got, *n);
 }
 
-/* THE SAME, REMEMBERED (`call_memory`): an answer makes the host one to ask
- * whatever the rounds say, and silence ends that at once, so a host switched
- * off costs one call its 3 s and not each for a minute (sec 1710). */
+/* A CALL UNANSWERED UNDER ITS CLAIM, asked again without it: a host before the
+ * claim answers it nothing, as every call was before (sec 1824). Not one that
+ * has answered a claim: it is gone, and the second 3 s made every call of it
+ * longer than a client waits (sec 1848).
+ *
+ * AND ONLY ONE HEARD FROM LATELY, sec 1890: a host no round has heard since this one
+ * started is as likely gone as before the claim, and the second 3 s held a fresh
+ * host's first call past what its client waited (netcfgd, 20261218T0215Z). */
+static int call_again_unclaimed(const struct pull_target *pt, size_t m)
+{
+	if (call_memory[m].claims)
+		return 0;
+	if (!answered_lately(pt)) {
+		say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x did not answer a call, and no round has heard it yet: not asked "
+		    "again without the claim", pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2],
+		    pt->pairing.node[3]);
+		return 0;
+	}
+	return 1;
+}
+
+/* WHAT A CALL FOUND, remembered: an answer makes the host one to ask whatever
+ * the rounds say, and silence ends that at once, so a host switched off costs
+ * one call its 3 s and not each for a minute (sec 1710). */
+static void call_remember(size_t m, unsigned status)
+{
+	if (status == FZND_CALL_SILENT) {
+		call_memory[m].away = mono_ms();
+		call_memory[m].answered = 0;
+	} else {
+		call_memory[m].away = 0;
+		call_memory[m].answered = mono_ms();
+	}
+}
+
+/* THE SAME, REMEMBERED (`call_memory`). */
 static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
                           size_t args_len, uint8_t *got, size_t cap, size_t *n)
 {
@@ -41297,18 +41375,7 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	/* ANSWERED, and not refused here as too long to send. */
 	if (status != FZND_CALL_SILENT && call_claim[0] && *n >= 3u)
 		call_memory[m].claims = 1;
-	/* A HOST BEFORE THE CLAIM answers it nothing: asked again without it, as
-	 * every call was before (sec 1824). Not one that has answered a claim: it
-	 * is gone, and the second 3 s made every call of it longer than a client
-	 * waits (sec 1848). */
-	/* AND ONLY ONE HEARD FROM LATELY, sec 1890: a host no round has heard since this one
-	 * started is as likely gone as before the claim, and the second 3 s held a fresh
-	 * host's first call past what its client waited (netcfgd, 20261218T0215Z). */
-	if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims && !answered_lately(&loop_pulls[i]))
-		say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x did not answer a call, and no round has heard it yet: not asked "
-		    "again without the claim", loop_pulls[i].pairing.node[0], loop_pulls[i].pairing.node[1],
-		    loop_pulls[i].pairing.node[2], loop_pulls[i].pairing.node[3]);
-	else if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims) {
+	if (status == FZND_CALL_SILENT && call_claim[0] && call_again_unclaimed(&loop_pulls[i], m)) {
 		char kept[sizeof(call_claim)];
 
 		memcpy(kept, call_claim, sizeof(kept));
@@ -41320,15 +41387,263 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 		ask_wait_ms = ASK_WAIT_MS;
 		memcpy(call_claim, kept, sizeof(kept));
 	}
-
-	if (status == FZND_CALL_SILENT) {
-		call_memory[m].away = mono_ms();
-		call_memory[m].answered = 0;
-	} else {
-		call_memory[m].away = 0;
-		call_memory[m].answered = mono_ms();
-	}
+	call_remember(m, status);
 	return status;
+}
+
+/* ---- a call of another host's procedure, answered as it comes, sec 2020 ---- */
+
+/* A LOCAL CLIENT'S CALL OF ANOTHER HOST, WAITING: sent from a socket of its own
+ * (as a search's ask is, sec 1287), the client's connection kept, and the
+ * client answered when the host's answer comes or its time runs out -- the
+ * loop serving everybody else meanwhile. Waited for inside the request, a
+ * call of a host switched off held the loop the whole 3 s it has to answer,
+ * and with a round's asks beside it longer than the 5 s a client waits: a
+ * `status` asked meanwhile went unanswered (live_together's phase 0, at load).
+ *
+ * As many at once as the loop's ask table has room for; past that a call is
+ * waited for inside the request, as every one was before. */
+#define FZND_CALLS_WAITING FZN_NODE_ASKS_MAX
+
+static struct call_waiting {
+	int live, client, sock, binary;
+	/* SENT UNDER A CLAIM (sec 1824), and asked again without it already. */
+	int claimed, again;
+	uint8_t host[FZN_PUBKEY_LEN];
+	char name[FZN_RRPC_NAME_MAX + 1u];
+	/* IN BINARY, the client's message, answered from as it was asked. */
+	uint8_t *msg;
+	size_t msg_len;
+	/* THE CALL WITHOUT ITS CLAIM, for the second asking. */
+	uint8_t *plain;
+	size_t plain_len;
+	uint64_t began;
+	fzn_caller_t caller;
+} calls_waiting[FZND_CALLS_WAITING];
+
+static void call_waiting_close(struct call_waiting *w)
+{
+	w->live = 0;
+	if (w->sock >= 0) {
+		(void)fzn_node_asks_cancel(&round_asks, &w->caller);
+		fzn_udp_close(w->sock);
+	}
+	if (w->client >= 0)
+		(void)close(w->client);
+	free(w->msg);
+	free(w->plain);
+	fzn_wipe(&w->caller, sizeof(w->caller));
+	memset(w, 0, sizeof(*w));
+	w->client = w->sock = -1;
+}
+
+/* A STORED ANSWER, said again through `fzn_node_rrpc_binary` as the call's own
+ * run would have said it. */
+struct call_said_again {
+	const uint8_t *answer;
+	size_t n;
+	fzn_status_t status;
+	const char *why;
+};
+
+static size_t call_said_again_run(void *ctx, const uint8_t *host, const uint8_t *name, size_t name_len,
+                                  const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap,
+                                  fzn_status_t *status, const char **why)
+{
+	const struct call_said_again *a = ctx;
+
+	(void)host;
+	(void)name;
+	(void)name_len;
+	(void)args;
+	(void)args_len;
+	*status = a->status;
+	*why = a->why;
+	if (a->status != FZN_STATUS_OK)
+		return 0;
+	if (a->n > cap) {
+		*status = FZN_STATUS_ERROR;
+		*why = "the answer is longer than this host has room for";
+		return 0;
+	}
+	if (a->n)
+		memcpy(answer, a->answer, a->n);
+	return a->n;
+}
+
+/* THE CLIENT ANSWERED, `said` the host's status and `got` its `n` bytes, three
+ * of type and status first; and the call done with. */
+static void call_waiting_answer(struct call_waiting *w, unsigned said, const uint8_t *got, size_t n)
+{
+	const uint64_t took = mono_ms() - w->began;
+
+	say(FZN_ENTRY_DEBUG, "node/call", "%s of %02x%02x%02x%02x %s after %llu ms; its client answered", w->name,
+	    w->host[0], w->host[1], w->host[2], w->host[3],
+	    said == FZND_CALL_SILENT ? "unanswered" : "answered", (unsigned long long)took);
+	if (w->binary) {
+		struct call_said_again a = {NULL, 0, FZN_STATUS_ERROR, NULL};
+		uint8_t *room = malloc(FZND_CALL_ANSWER_MAX);
+
+		if (said == FZN_RRPC_OK && n >= 3u && n - 3u <= FZND_CALL_ANSWER_MAX) {
+			a.status = FZN_STATUS_OK;
+			a.answer = got + 3;
+			a.n = n - 3u;
+		} else {
+			a.why = said == FZND_CALL_SILENT    ? "the host did not answer"
+			        : said == FZN_RRPC_UNKNOWN  ? "no such procedure there"
+			        : said == FZN_RRPC_DENIED   ? "that host lets this one call no such procedure"
+			                                    : "the procedure failed there";
+			a.status = said == FZN_RRPC_UNKNOWN  ? FZN_STATUS_UNSUPPORTED
+			           : said == FZN_RRPC_DENIED ? FZN_STATUS_DENIED
+			                                     : FZN_STATUS_ERROR;
+		}
+		if (!room)
+			say(FZN_ENTRY_WARNING, "node/call", "no room to answer a binary call of %s: its client is closed unanswered",
+			    w->name);
+		else
+			(void)fzn_node_rrpc_binary(w->msg, w->msg_len, call_said_again_run, &a, room, FZND_CALL_ANSWER_MAX,
+			                           local_put, &w->client);
+		free(room);
+	} else {
+		static char reply[FZN_NODE_LOCAL_REPLY_MAX];
+		size_t len, off = 0;
+		struct timeval tv = {2, 0};
+
+		switch (said) {
+		case FZN_RRPC_OK:
+			len = call_said(got + 3, n - 3u, reply, sizeof(reply));
+			break;
+		case FZND_CALL_SILENT:
+			len = (size_t)snprintf(reply, sizeof(reply), "error the host did not answer\n");
+			break;
+		case FZN_RRPC_UNKNOWN:
+			len = (size_t)snprintf(reply, sizeof(reply), "error no procedure %s there\n", w->name);
+			break;
+		case FZN_RRPC_DENIED:
+			len = (size_t)snprintf(reply, sizeof(reply), "denied that host calls nothing for this one\n");
+			break;
+		default:
+			len = (size_t)snprintf(reply, sizeof(reply), "error the procedure failed there\n");
+		}
+		/* A CLIENT THAT READS NOTHING holds the loop 2 s at the most. */
+		(void)setsockopt(w->client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+		while (off < len && len <= sizeof(reply)) {
+			const ssize_t k = send(w->client, reply + off, len - off, MSG_NOSIGNAL);
+
+			if (k < 0 && errno == EINTR)
+				continue;
+			if (k <= 0) {
+				say(FZN_ENTRY_INFO, "node/call", "the client of a call of %s had gone: %s", w->name,
+				    k < 0 ? strerror(errno) : "nothing written");
+				break;
+			}
+			off += (size_t)k;
+		}
+	}
+	call_waiting_close(w);
+}
+
+static void call_waiting_answered(void *ctx, const uint8_t *reply, size_t len)
+{
+	struct call_waiting *const w = &calls_waiting[(uintptr_t)ctx];
+	struct pull_target *pt = NULL;
+	unsigned said = reply ? call_status_of(reply, len) : FZND_CALL_SILENT;
+	size_t i, m;
+
+	if (!w->live)
+		return;
+	m = call_memory_of(w->host);
+	/* ANSWERED, and not refused here as too long to send. */
+	if (said != FZND_CALL_SILENT && w->claimed && !w->again)
+		call_memory[m].claims = 1;
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, w->host, FZN_PUBKEY_LEN) == 0)
+			pt = &loop_pulls[i];
+	/* ASKED AGAIN WITHOUT THE CLAIM, as `call_pull` asks, within what a
+	 * client waits. */
+	if (said == FZND_CALL_SILENT && w->claimed && !w->again && pt && w->plain && call_again_unclaimed(pt, m)) {
+		w->again = 1;
+		if (fzn_node_asks_send(&round_asks, &w->caller, w->plain, w->plain_len, wall_clock() + 300u, ASK_WAIT_MS / 2u,
+		                       call_waiting_answered, ctx))
+			return;
+		say(FZN_ENTRY_INFO, "node/call", "%s of %02x%02x%02x%02x could not be asked again without its claim", w->name,
+		    w->host[0], w->host[1], w->host[2], w->host[3]);
+	}
+	call_remember(m, said);
+	call_waiting_answer(w, said, reply, len);
+}
+
+/* THE CALL `name` OF PULL PEER `i` SENT, the client's connection `client` kept to
+ * be answered when it is answered (`msg` its binary message, or NULL for a text
+ * line): 1 once sent, and 0 where it is to be waited for in the request as before
+ * -- no room, no socket, no table, nowhere to send it -- with nothing kept. */
+static int call_start(size_t i, int client, const uint8_t *msg, size_t msg_len, const uint8_t *name, size_t name_len,
+                      const uint8_t *args, size_t args_len)
+{
+	static uint8_t wire[FZND_CALL_WIRE_MAX];
+	const struct pull_target *pt = &loop_pulls[i];
+	const struct sockaddr *sa = (const struct sockaddr *)pt->caller.node.storage;
+	fzn_reasm_t *table = contact_table();
+	struct call_waiting *w = NULL;
+	size_t k, wire_len;
+	const char *no = NULL;
+
+	for (k = 0; k < FZND_CALLS_WAITING && !w; k++)
+		if (!calls_waiting[k].live)
+			w = &calls_waiting[k];
+	if (!w)
+		no = "as many calls wait as the loop's asks have room for";
+	else if (!table)
+		no = "no table to gather the answer in";
+	else if (fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX)
+		no = "the loop's asks are full";
+	else if (pt->caller.node.len == 0u)
+		no = "no address for the host";
+	else if (!(wire_len = call_wire(name, name_len, args, args_len, call_claim, wire)))
+		no = "the call is too long";
+	if (no) {
+		say(FZN_ENTRY_INFO, "node/call", "%.*s of %02x%02x%02x%02x waited for in the request, holding the loop: %s",
+		    (int)name_len, (const char *)name, pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2],
+		    pt->pairing.node[3], no);
+		return 0;
+	}
+	memset(w, 0, sizeof(*w));
+	w->client = w->sock = -1;
+	if (fzn_udp_bind(sa->sa_family == AF_INET6 ? AF_INET6 : AF_INET, NULL, 0, &w->sock) != FZN_UDP_OK) {
+		say(FZN_ENTRY_INFO, "node/call", "%.*s waited for in the request, holding the loop: no socket of its own: %s",
+		    (int)name_len, (const char *)name, strerror(errno));
+		w->sock = -1;
+		return 0;
+	}
+	memcpy(w->host, pt->pairing.node, FZN_PUBKEY_LEN);
+	memcpy(w->name, name, name_len);
+	w->name[name_len] = '\0';
+	w->claimed = call_claim[0] != '\0';
+	if (w->claimed && (w->plain = malloc(FZND_CALL_WIRE_MAX)) != NULL)
+		w->plain_len = call_wire(name, name_len, args, args_len, "", w->plain);
+	if (msg) {
+		if (!(w->msg = malloc(msg_len ? msg_len : 1u))) {
+			call_waiting_close(w);
+			return 0;
+		}
+		memcpy(w->msg, msg, msg_len);
+		w->msg_len = msg_len;
+		w->binary = 1;
+	}
+	w->began = mono_ms();
+	fzn_caller_branch(&w->caller, &pt->caller, w->sock, table);
+	if (!fzn_node_asks_send(&round_asks, &w->caller, wire, wire_len, wall_clock() + 300u, ASK_WAIT_MS,
+	                        call_waiting_answered, (void *)(uintptr_t)(w - calls_waiting))) {
+		say(FZN_ENTRY_INFO, "node/call", "%s waited for in the request, holding the loop: it could not be sent from a "
+		    "socket of its own", w->name);
+		call_waiting_close(w);
+		return 0;
+	}
+	w->client = client;
+	w->live = 1;
+	say(FZN_ENTRY_DEBUG, "node/call", "%s of %02x%02x%02x%02x sent; its client answered when it is", w->name, w->host[0],
+	    w->host[1], w->host[2], w->host[3]);
+	return 1;
 }
 
 static uint64_t roots_clock_us(void)
@@ -45360,6 +45675,13 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 		call_gone_looked_for();
 		return (size_t)snprintf(reply, cap, "error the host did not answer its last rounds\n");
 	}
+	/* ANSWERED WHEN IT IS, sec 2020: the line's connection taken, and the loop
+	 * serving everybody else while the host has its 3 s. */
+	if (serving_state && serving_state->local_taking && !serving_state->local_taken
+	    && call_start(i, serving_state->local_fd, NULL, 0u, name, name_len, args, args_len)) {
+		serving_state->local_taken = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n) == FZND_CALL_SILENT)
 		return (size_t)snprintf(reply, cap, "error the host did not answer\n");
 	switch (got[2]) {
@@ -45416,6 +45738,14 @@ static size_t call_elsewhere(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_
 		return 0;
 	}
 	claim_of(peer);
+	/* ANSWERED WHEN IT IS, sec 2020, as the text verb is. */
+	if (binary_taking.fd >= 0 && !binary_taking.taken
+	    && call_start(i, binary_taking.fd, binary_taking.msg, binary_taking.len, name, name_len, args, args_len)) {
+		call_claim[0] = '\0';
+		binary_taking.taken = 1;
+		*status = FZN_STATUS_OK;
+		return 0;
+	}
 	said = call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
 	call_claim[0] = '\0';
 	if (said == FZN_RRPC_OK && n >= 3u && n - 3u <= cap) {

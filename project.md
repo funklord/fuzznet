@@ -99320,3 +99320,60 @@ all 640 once. Sabotage: five new entries (`messages-older-build-read-in`,
 `messages-order-done-before-old-rows-go`, `messages-order-step-marks`,
 `messages-insertion-reads-first`, `daemon-order-stepped`); `messages-alls-read-into-lines`
 and `messages-shift-keeps-clean` repointed at the code that replaced theirs.
+
+## 2020. A call of another host's procedure answered as it comes, the loop serving meanwhile, 2026-12-24 {#call-steps}
+
+Status:  settled 2026-12-24
+Decides: call-steps
+
+Workers w52 and h9 measured it: a local `rrpc NAME at HOST` of a host that does not answer --
+switched off, or not started yet -- held fuzznetd's loop the whole 3 s the host has to answer
+(`ASK_WAIT_MS`), 4.5 s where it is asked again without its claim (secs 1824, 1922). The call was
+waited for inside the request (`call_pull`, through `recv_answering`), and while a client's
+request is answered no other local client is, by sec 727's rule. With a round's asks beside it
+that is past the 5 s a client waits: `tool/live_together.py` phase 0 ("just joined: hN does not
+reach hM", "timed out") and the live_trim-based scripts failed so at load, master included. The
+holder's rule (sec 1710): the loop is locked only for short work that cannot fail; long or
+fallible work steps from the event loop.
+
+**Now the call steps.** Sent from a socket of its own on a branch of the host's caller (as a
+search's ask is, sec 1287), recorded in the loop's asks (sec 636) with the client's connection
+kept, and the client answered when the host's answer comes or its time runs out -- asked again
+without its claim on the same terms as before (`call_again_unclaimed`, which both ways share) --
+the loop serving everything else meanwhile. Both ways in: the text line (`call_local_claimed`)
+and the binary `call_at` (sec 1901), whose answer is said again through `fzn_node_rrpc_binary`
+from the client's own message, so it is word for word what the request would have said. As
+many wait at once as the loop's ask table has room for, 64; past that, or with no socket or
+table to be had, a call is waited for inside the request as before, and the log says so at
+info (`node/call`).
+
+**The seam** is the library's: while `on_local` answers a text line, `fzn_node_state_t` carries
+the connection (`local_taking`, `local_fd`), and a handler that sets `local_taken` keeps it --
+`fzn_node_serve_local_taken` writes nothing and the serve loop does not close it. A wait in turn
+inside a handler clears `local_taking`, so a datagram served there -- a visitor's line among them
+-- takes nothing. A binary message already handed its handler the connection (sec 1113), which
+keeps it by answering 1.
+
+**Not changed:** a call of a host logged in at (`visit_call`, sec 1835), a call of every host of
+an estate or group at once (`call_many`, sec 872) and a login asked of a decider (sec 1737) are
+still waited for in the request; each is a candidate for the same steps. A call asked while a
+round waits in turn still waits for the round's step (sec 1740's `peer_asks_defer`), and is then
+sent and answered as above.
+
+**Rejected:** a shorter wait for a call. It makes a slow host's answer an error and leaves the
+loop held for whatever remains.
+
+**Tests:** `tool/live_call_waits.py` in `make livecheck`: B of A's estate stopped by SIGSTOP,
+its port still bound; (a) two text calls of it at once, A's `status` answered within 200 ms
+three times while they wait, both then answered "the host did not answer"; (b) the same in
+binary; (c) B going on, answered again both ways. At master a's `status` went unanswered past
+the 5 s the script waits. `local_test`: a line taken is answered by nobody and stays the
+handler's; one not taken is answered as before. Sabotage: five entries, `live-call-*` and
+`live-binary-taken-said-now`, each applied by hand and caught; `call-asked-twice` and
+`call-cold-asked-twice` follow their guards into `call_again_unclaimed`.
+
+**live_together phase 0, eight copies of each at once on the NAS, three times:** master 19 of
+24 passed, this 18 of 24 -- the same. No failure was the hold's ("timed out"); every one, both
+builds, was a host just joined still answering "that host is not one this node reaches" 30 s
+on: the other member is not among its round's targets yet. That is a second fault of phase
+0, in how a member learns of one that joined after it, and open.

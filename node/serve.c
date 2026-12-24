@@ -92,12 +92,24 @@ static void waiting_drop(fzn_node_state_t *state, size_t i)
 
 static void serve_connection(fzn_node_state_t *state, int cfd, const fzn_peer_t *peer)
 {
-	int subscribed = 0, held = 0;
+	int subscribed = 0, held = 0, taken;
+	const int was_taking = state->local_taking, was_fd = state->local_fd, was_taken = state->local_taken;
 
-	(void)fzn_node_serve_local_held(&state->config, cfd, peer, state->on_local,
-	                                state->on_local_ctx, state->events ? &subscribed : NULL,
-	                                state->on_local_denied, state->on_local_denied_ctx,
-	                                state->hears, state->hears_ctx, &held);
+	/* ITS HANDLER MAY TAKE IT, sec 2020; and one served in a wait inside
+	 * another's handler leaves the other's as it was. */
+	state->local_taking = 1;
+	state->local_fd = cfd;
+	state->local_taken = 0;
+	(void)fzn_node_serve_local_taken(&state->config, cfd, peer, state->on_local,
+	                                 state->on_local_ctx, state->events ? &subscribed : NULL,
+	                                 state->on_local_denied, state->on_local_denied_ctx,
+	                                 state->hears, state->hears_ctx, &held, &state->local_taken);
+	taken = state->local_taken;
+	state->local_taking = was_taking;
+	state->local_fd = was_fd;
+	state->local_taken = was_taken;
+	if (taken)
+		return;
 	if (subscribed
 	    && (held ? fzn_node_events_add_held(state->events, cfd)
 	             : fzn_node_events_add(state->events, cfd)))
@@ -1023,7 +1035,24 @@ static uint64_t since_boot_ms(void)
 	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
+static int wait_answering(fzn_node_state_t *state, int fd, unsigned timeout_ms, int local);
+
+/* NOTHING TAKEN IN THE WAIT that was the handler's to take, sec 2020: a
+ * datagram served there is no local line. */
 int fzn_node_wait_answering(fzn_node_state_t *state, int fd, unsigned timeout_ms, int local)
+{
+	int taking, heard;
+
+	if (!state)
+		return wait_answering(state, fd, timeout_ms, local);
+	taking = state->local_taking;
+	state->local_taking = 0;
+	heard = wait_answering(state, fd, timeout_ms, local);
+	state->local_taking = taking;
+	return heard;
+}
+
+static int wait_answering(fzn_node_state_t *state, int fd, unsigned timeout_ms, int local)
 {
 	uint64_t until = since_boot_ms() + timeout_ms;
 

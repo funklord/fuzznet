@@ -137,6 +137,17 @@ fzn_node_serve_err_t fzn_node_serve_local_held(const fzn_node_config_t *config, 
                                                void *denied_ctx, fzn_node_local_hears_t hears,
                                                void *hears_ctx, int *held);
 
+/* THE SAME, AND THE LINE TAKEN, sec 2020: where the handler has set `*taken`
+ * by the time it returns, nothing is written and the caller leaves `fd` open,
+ * the handler's to answer and close later. NULL takes none. */
+fzn_node_serve_err_t fzn_node_serve_local_taken(const fzn_node_config_t *config, int fd,
+                                                const fzn_peer_t *peer,
+                                                fzn_node_local_handler_t on_local, void *ctx,
+                                                int *subscribed,
+                                                fzn_node_local_handler_t on_denied,
+                                                void *denied_ctx, fzn_node_local_hears_t hears,
+                                                void *hears_ctx, int *held, int *taken);
+
 fzn_node_serve_err_t fzn_node_serve_local_judged(const fzn_node_config_t *config, int fd,
                                                  const fzn_peer_t *peer,
                                                  fzn_node_local_handler_t on_local, void *ctx,

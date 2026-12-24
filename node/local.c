@@ -138,6 +138,18 @@ fzn_node_serve_err_t fzn_node_serve_local_held(const fzn_node_config_t *config, 
                                                void *denied_ctx, fzn_node_local_hears_t hears,
                                                void *hears_ctx, int *held)
 {
+	return fzn_node_serve_local_taken(config, fd, peer, on_local, ctx, subscribed, on_denied, denied_ctx, hears,
+	                                  hears_ctx, held, NULL);
+}
+
+fzn_node_serve_err_t fzn_node_serve_local_taken(const fzn_node_config_t *config, int fd,
+                                                const fzn_peer_t *peer,
+                                                fzn_node_local_handler_t on_local, void *ctx,
+                                                int *subscribed,
+                                                fzn_node_local_handler_t on_denied,
+                                                void *denied_ctx, fzn_node_local_hears_t hears,
+                                                void *hears_ctx, int *held, int *taken)
+{
 	fzn_origin_t origin;
 	fzn_authz_verdict_t verdict;
 	fzn_line_t reader;
@@ -248,6 +260,10 @@ fzn_node_serve_err_t fzn_node_serve_local_held(const fzn_node_config_t *config, 
 	    fzn_vocabulary_split(line, line_len, &request)) {
 		size_t n = on_local(ctx, verdict, origin, peer, &request,
 		                    resp, sizeof(resp));
+
+		/* TAKEN, sec 2020: the handler answers it later. */
+		if (taken && *taken)
+			return FZN_NODE_SERVE_OK;
 
 		/* A handler claiming more than it was given wrote nothing this
 		 * function may send. Sending `sizeof(resp)` of it instead would
