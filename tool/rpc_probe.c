@@ -530,6 +530,17 @@ int main(int argc, char **argv)
 		free(roots);
 	}
 
+	/* THE OLDER NOTE CALLS, THE MAIL AND THIS HOST'S PREKEY IN BINARY, sec
+	 * 2002: each answered in binary and read, never asked again as a verb. */
+	{
+		static fzn_rpc_mail_row_t mail[4];
+
+		BINARY(fzn_rpc_notes_shares, &shares);
+		BINARY(fzn_rpc_mail, mail, 4, &count, &total);
+		BINARY(fzn_rpc_mail_threads, mail, 4, &count, &total);
+		BINARY(fzn_rpc_prekey_show, &prekey);
+	}
+
 	/* MORE VERBS MOVED IN BINARY, 2026-12-23 (sec 1979): each answered in
 	 * binary and read; what is typed kept past a piece's room, read back
 	 * whole and let go. */

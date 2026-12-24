@@ -257,6 +257,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/members_local.c wire/generated/meter_local.c wire/generated/reach_local.c \
              wire/generated/machines_local.c \
              wire/generated/logins_local.c \
+             wire/generated/identity_local.c \
              wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/backup_file.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
@@ -294,6 +295,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/members_local_vectors.c wire/generated/meter_local_vectors.c \
                  wire/generated/machines_local_vectors.c \
                  wire/generated/logins_local_vectors.c \
+                 wire/generated/identity_local_vectors.c \
                  wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/backup_file_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
@@ -811,6 +813,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/members_local_vectors \
              $(BUILD_DIR)/wire/test/machines_local_vectors \
              $(BUILD_DIR)/wire/test/logins_local_vectors \
+             $(BUILD_DIR)/wire/test/identity_local_vectors \
              $(BUILD_DIR)/wire/test/meter_local_vectors \
              $(BUILD_DIR)/wire/test/reach_local_vectors \
              $(BUILD_DIR)/wire/test/time_local_vectors \
@@ -4058,6 +4061,7 @@ RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/l
             $(BUILD_DIR)/wire/generated/members_local.o $(BUILD_DIR)/wire/generated/meter_local.o \
             $(BUILD_DIR)/wire/generated/machines_local.o \
             $(BUILD_DIR)/wire/generated/logins_local.o \
+            $(BUILD_DIR)/wire/generated/identity_local.o \
             $(BUILD_DIR)/wire/generated/reach_local.o $(BUILD_DIR)/wire/generated/time_local.o \
             $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/settings_local.o $(BUILD_DIR)/wire/generated/notes_local.o \
             $(BUILD_DIR)/wire/generated/search_local.o
@@ -4082,7 +4086,9 @@ $(BUILD_DIR)/local/test/rpc_test: $(BUILD_DIR)/local/test/rpc_test.o $(RPC_OBJS)
                                   $(BUILD_DIR)/constant_time/constant_time.o \
                                   $(BUILD_DIR)/node/contact_card.o $(BUILD_DIR)/provision/provision.o $(BUILD_DIR)/wire/generated/provision_record.o \
                                   $(BUILD_DIR)/sticker/pack.o $(BUILD_DIR)/search/words.o $(BUILD_DIR)/location/location.o \
-                                  $(BUILD_DIR)/hex/hex.o $(BUILD_DIR)/node/rrpc_binary.o
+                                  $(BUILD_DIR)/hex/hex.o $(BUILD_DIR)/node/rrpc_binary.o \
+                                  $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/wire/generated/hop_record.o \
+                                  $(BUILD_DIR)/wire/generated/root_act_record.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS_GC) -o $@
 
@@ -5816,6 +5822,13 @@ $(BUILD_DIR)/wire/test/machines_local_vectors: wire/generated/machines_local_vec
 $(BUILD_DIR)/wire/test/logins_local_vectors: wire/generated/logins_local_vectors.c \
                                            wire/generated/logins_local.c wire/generated/situ.c \
                                            $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
+# THIS HOST'S IDENTITY AND A JOIN'S APPROVAL, ON THE LOCAL LEG, sec 2002.
+$(BUILD_DIR)/wire/test/identity_local_vectors: wire/generated/identity_local_vectors.c \
+                                             wire/generated/identity_local.c wire/generated/situ.c \
+                                             $(wildcard wire/generated/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
@@ -9191,6 +9204,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
               node/machines_local.situ \
               node/logins_local.situ \
+              node/identity_local.situ \
               node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/login1_reply.situ node/lost_row.situ node/backup_file.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
@@ -10395,6 +10409,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/logins_local.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_logins_local \
 	         --out $(BUILD_DIR)/.gen.new node/logins_local.situ node/logins_local.vectors >/dev/null 2>&1
+	@# AND THIS HOST'S IDENTITY AND A JOIN'S APPROVAL, ON THE LOCAL LEG, sec 2002.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_identity_local --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/identity_local.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_identity_local \
+	         --out $(BUILD_DIR)/.gen.new node/identity_local.situ node/identity_local.vectors >/dev/null 2>&1
 	@# AND THIS ESTATE'S OTHER HOSTS, ON THE LOCAL LEG, sec 1176.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_members_local --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/members_local.situ >/dev/null 2>&1
@@ -10438,6 +10457,7 @@ schema:
 	          files_local_build.h files_local_vectors.c members_local.c members_local.h \
 	          machines_local.c machines_local.h machines_local_edit.h machines_local_build.h machines_local_vectors.c \
 	          logins_local.c logins_local.h logins_local_edit.h logins_local_build.h logins_local_vectors.c \
+	          identity_local.c identity_local.h identity_local_edit.h identity_local_build.h identity_local_vectors.c \
 	          members_local_edit.h members_local_build.h members_local_vectors.c meter_local.c \
 	          meter_local.h meter_local_edit.h meter_local_build.h meter_local_vectors.c reach_local.c \
 	          reach_local.h reach_local_edit.h reach_local_build.h reach_local_vectors.c time_local.c \

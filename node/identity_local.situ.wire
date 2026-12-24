@@ -1,0 +1,65 @@
+# situ wire signature v4
+# schema: identity_local.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum op : u8 unknown=error
+  identity=128 identity_row=129 prekey=130 prekey_row=131 reset=132 reset_row=133 backup=134 backup_row=135 approve=136 approve_row=137
+
+struct approve size=138
+  @0x0000   138       u8         record  big
+
+struct approve_row size=3..8002
+  @0x0000   2         u16        card_len  big min=1 max=8000
+  @0x0002   1..8000   u8         card  sized-by=card_len
+
+struct backup size=3..1025
+  @0x0000   2         u16        dir_len  big min=1 max=1023
+  @0x0002   1..1023   u8         dir  sized-by=dir_len
+
+struct files_row size=8
+  @0x0000   8         u64        count  big
+
+struct identity_row size=64
+  @0x0000   32        u8         host  big
+  @0x0020   32        u8         root  big
+
+struct message size=2..8004
+  @0x0000   1         u8         cmd  must_eq=32
+  @0x0001   1         op         op
+  @0x0002   0..8002   variant    body
+  body switch: op
+  body case 128: identity nothing
+  body case 129: identity_row identity_row
+  body case 130: prekey nothing
+  body case 131: prekey_row prekey_row
+  body case 132: reset reset
+  body case 133: reset_row files_row
+  body case 134: backup backup
+  body case 135: backup_row files_row
+  body case 136: approve approve
+  body case 137: approve_row approve_row
+  body case default: error
+
+struct nothing size=0
+
+struct prekey_row size=138
+  @0x0000   138       u8         record  big
+
+struct reset size=32
+  @0x0000   32        u8         host  big

@@ -1,0 +1,64 @@
+# situ capability map v1
+# schema: identity_local.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct approve size=138 atomic=NonAtomic
+  approve.record                         offset=AbsoluteStatic(0x00) size=Fixed(138) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct approve_row size=3..8002 mutate=Shifting repr=ValueConverted
+  approve_row.card_len                   offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  approve_row.card                       offset=AbsoluteStatic(0x02) size=Bounded(1, 8000) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct backup size=3..1025 mutate=Shifting repr=ValueConverted
+  backup.dir_len                         offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  backup.dir                             offset=AbsoluteStatic(0x02) size=Bounded(1, 1023) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct files_row size=8 repr=ValueConverted
+  files_row.count                        offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+
+struct identity_row size=64 atomic=NonAtomic
+  identity_row.host                      offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  identity_row.root                      offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct message size=2..8004 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 8002) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.identity                  offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.identity_row              offset=AbsoluteStatic(0x02) size=Fixed(64) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.identity_row.host         offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.identity_row.root         offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.prekey                    offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.prekey_row                offset=AbsoluteStatic(0x02) size=Fixed(138) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.prekey_row.record         offset=AbsoluteStatic(0x02) size=Fixed(138) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.reset                     offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.reset.host                offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.reset_row                 offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.reset_row.count           offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.backup                    offset=AbsoluteStatic(0x02) size=Bounded(3, 1025) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.backup.dir_len            offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.backup.dir                offset=AbsoluteStatic(0x04) size=Bounded(1, 1023) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.backup_row                offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.backup_row.count          offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.approve                   offset=AbsoluteStatic(0x02) size=Fixed(138) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.approve.record            offset=AbsoluteStatic(0x02) size=Fixed(138) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.approve_row               offset=AbsoluteStatic(0x02) size=Bounded(3, 8002) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.approve_row.card_len      offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.approve_row.card          offset=AbsoluteStatic(0x04) size=Bounded(1, 8000) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct nothing size=0
+
+struct prekey_row size=138 atomic=NonAtomic
+  prekey_row.record                      offset=AbsoluteStatic(0x00) size=Fixed(138) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct reset size=32 atomic=NonAtomic
+  reset.host                             offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

@@ -68,6 +68,8 @@
 #include "../wire/generated/logins_local_build.h"
 #include "../wire/generated/machines_local.h"
 #include "../wire/generated/machines_local_build.h"
+#include "../wire/generated/identity_local.h"
+#include "../wire/generated/identity_local_build.h"
 #include "../wire/generated/call.h"
 #include "../wire/generated/call_build.h"
 
@@ -3233,9 +3235,21 @@ static int node_notes_shares(fzn_rpc_t *c, fzn_rpc_notes_shares_resp_t *out) {
 _Static_assert(FZN_PREKEY_LEN_TOTAL == FZN_RPC_PREKEY_RECORD_LEN,
                "a prekey record fits a show's blob whole");
 
-/* `get prekey`: the signed record, as hex. */
+static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t root[32], int *text);
+static int prekey_binary(fzn_rpc_t *c, uint8_t record[FZN_RPC_PREKEY_RECORD_LEN], int *text);
+static int identity_files_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, unsigned want, uint64_t *files,
+                                 int *text);
+static int approve_binary(fzn_rpc_t *c, const uint8_t record[FZN_RPC_PREKEY_RECORD_LEN], char *card, size_t cap,
+                          size_t *card_len, int *text);
+
+/* `get prekey`: the signed record, as hex -- in binary first, sec 2002. */
 static int node_prekey_show(fzn_rpc_t *c, fzn_rpc_prekey_show_resp_t *out) {
 	memset(out, 0, sizeof(*out));
+	{
+		int text = 0;
+		const int rc = prekey_binary(c, out->blob, &text);
+		if (!text) return rc;
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "get", "prekey", 6, &rest, &rest_len);
@@ -3353,13 +3367,20 @@ static int node_join_approve(fzn_rpc_t *c, const uint8_t *request, size_t reques
 		if (rc != FZN_RPC_OK) return rc;
 	}
 	char hex[2 * FZN_RPC_PREKEY_RECORD_LEN + 1], arg[FZN_REQUEST_MAX];
-	fzn_hex_encode(request, request_len, hex);
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	const int rc = fzn_rpc_node(c, "add", arg,
-	                             (size_t)snprintf(arg, sizeof arg, "peer %s delegable", hex), &rest,
-	                             &rest_len);
-	if (rc != FZN_RPC_OK) return rc;
+	static char said[8001];
+	int in_text = 0;
+	/* IN BINARY FIRST, sec 2002, the card as the verb says it. */
+	int rc = approve_binary(c, request, said, sizeof said, &rest_len, &in_text);
+	if (!in_text && rc != FZN_RPC_OK) return rc;
+	if (!in_text) {
+		rest = said;
+	} else {
+		fzn_hex_encode(request, request_len, hex);
+		rc = fzn_rpc_node(c, "add", arg, (size_t)snprintf(arg, sizeof arg, "peer %s delegable", hex), &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+	}
 	/* The card, opened here only to say whether it says where this host
 	 * is: the text is what travels, unchanged. */
 	static char text[FZN_PROVISION_TEXT_MAX_LEN];
@@ -4044,6 +4065,24 @@ static int node_identity_backup(fzn_rpc_t *c, const char *dir, size_t dir_len,
 	memset(out, 0, sizeof(*out));
 	char full[FZN_REQUEST_MAX], arg[FZN_REQUEST_MAX];
 	if (!node_abs_path(dir, dir_len, full, sizeof full)) return encode_failed(c);
+	{
+		/* IN BINARY FIRST, sec 2002. */
+		uint8_t row[2 + 1023], req[sizeof row + 2];
+		uint32_t row_len = 0, req_len = 0;
+		int text = 0;
+		const size_t full_len = strlen(full);
+		if (full_len > 1023
+		    || fzn_identity_local_backup_build(row, sizeof row, (const uint8_t *)full, (uint32_t)full_len, &row_len) != SITU_OK
+		    || fzn_identity_local_message_build_backup(req, sizeof req, (uint8_t)FZN_CMD_IDENTITY, row, row_len, &req_len)
+		               != SITU_OK)
+			return encode_failed(c);
+		const int rc = identity_files_binary(c, req, req_len, FZN_IDENTITY_LOCAL_OP_BACKUP_ROW, &out->files, &text);
+		if (!text) {
+			if (rc == FZN_RPC_OK) out->bytes = dir_bytes(full, 8);
+			return rc;
+		}
+		out->files = 0;
+	}
 	const int arg_len = snprintf(arg, sizeof arg, "backup %s", full);
 	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
 	const char *rest = NULL;
@@ -4062,6 +4101,19 @@ static int node_identity_backup(fzn_rpc_t *c, const char *dir, size_t dir_len,
  * node wipes its state and stops. */
 static int node_identity_reset(fzn_rpc_t *c, const uint8_t user[32], fzn_rpc_identity_reset_resp_t *out) {
 	memset(out, 0, sizeof(*out));
+	{
+		/* IN BINARY FIRST, sec 2002: the keys, the guard, then the reset. */
+		uint8_t host[32], root[32], req[2 + 32] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_RESET };
+		int text = 0;
+		int rc = identity_binary(c, host, root, &text);
+		if (!text) {
+			if (rc != FZN_RPC_OK) return rc;
+			if (memcmp(root, user, 32) != 0) return fail(c, FZN_RPC_ERR_NOT_AUTHORIZED, "that is not this node's identity");
+			memcpy(req + 2, host, 32);
+			rc = identity_files_binary(c, req, sizeof req, FZN_IDENTITY_LOCAL_OP_RESET_ROW, &out->files, &text);
+			if (!text) return rc;
+		}
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	int rc = fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len);
@@ -4951,12 +5003,136 @@ static int node_group_notes_show(fzn_rpc_t *c, const uint8_t chat_id[32], const 
  * refused as existing -- once `get identity` has shown it there, and says
  * why. (`fuzznetd --new-root` is a separate recovery root, sec 403, and no
  * part of this.) */
+/* THIS HOST'S IDENTITY IN BINARY, sec 2002: one row of the op `want`,
+ * kept whole in `msg`, then a STATUS. */
+struct identity_answer {
+	unsigned want;
+	uint8_t msg[FZN_LOCAL_BINARY_MAX];
+	size_t len;
+	int rows, bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void identity_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct identity_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->rows || a->status_seen || len > sizeof a->msg
+	    || fzn_identity_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_identity_local_message_validate(v) != SITU_OK || (unsigned)fzn_identity_local_message_op_get(v) != a->want) {
+		a->bad = 1;
+		return;
+	}
+	memcpy(a->msg, msg, len);
+	a->len = len;
+	a->rows = 1;
+}
+
+/* ASK `req` and read its one row into `*v` (its bytes `a`'s): FZN_RPC_OK
+ * and `*text` 0 when answered, `*text` 1 when the node reads none. */
+static int identity_ask(fzn_rpc_t *c, const uint8_t *req, size_t req_len, unsigned want, struct identity_answer *a,
+                        situ_view_t *v, int *text) {
+	situ_msg_t m;
+	memset(a, 0, sizeof *a);
+	a->want = want;
+	const int rc = fzn_rpc_binary(c, req, req_len, identity_each, a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a->bad || !a->status_seen) return unreadable(c); /* the answer cut short */
+	if (a->code != FZN_STATUS_OK)
+		return fail(c, a->code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	situ_msg_init(&m, a->msg, (uint32_t)a->len);
+	if (!a->rows || fzn_identity_local_message_view(&m, 0u, (uint32_t)a->len, v) != SITU_OK) return unreadable(c);
+	return FZN_RPC_OK;
+}
+
+/* `get identity` in binary: this host's key and its user's. */
+static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t root[32], int *text) {
+	static const uint8_t ask[] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_IDENTITY };
+	static struct identity_answer a;
+	situ_view_t v, b;
+	const int rc = identity_ask(c, ask, sizeof ask, FZN_IDENTITY_LOCAL_OP_IDENTITY_ROW, &a, &v, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (fzn_identity_local_message_body_identity_row_view(v, &b) != SITU_OK) return unreadable(c);
+	memcpy(host, fzn_identity_local_identity_row_host_ptr(b), 32);
+	memcpy(root, fzn_identity_local_identity_row_root_ptr(b), 32);
+	return FZN_RPC_OK;
+}
+
+/* `get prekey` in binary: the signed record, raw. */
+static int prekey_binary(fzn_rpc_t *c, uint8_t record[FZN_RPC_PREKEY_RECORD_LEN], int *text) {
+	static const uint8_t ask[] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_PREKEY };
+	static struct identity_answer a;
+	situ_view_t v, b;
+	const int rc = identity_ask(c, ask, sizeof ask, FZN_IDENTITY_LOCAL_OP_PREKEY_ROW, &a, &v, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (fzn_identity_local_message_body_prekey_row_view(v, &b) != SITU_OK) return unreadable(c);
+	memcpy(record, fzn_identity_local_prekey_row_record_ptr(b), FZN_RPC_PREKEY_RECORD_LEN);
+	return FZN_RPC_OK;
+}
+
+_Static_assert(FZN_RPC_PREKEY_RECORD_LEN == 138, "a prekey record is the identity schema's 138 bytes");
+
+/* A JOIN APPROVED in binary, `add peer RECORD delegable`: the card's text. */
+static int approve_binary(fzn_rpc_t *c, const uint8_t record[FZN_RPC_PREKEY_RECORD_LEN], char *card, size_t cap,
+                          size_t *card_len, int *text) {
+	static struct identity_answer a;
+	uint8_t req[2 + FZN_RPC_PREKEY_RECORD_LEN] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_APPROVE };
+	situ_view_t v, b;
+	*card_len = 0;
+	memcpy(req + 2, record, FZN_RPC_PREKEY_RECORD_LEN);
+	const int rc = identity_ask(c, req, sizeof req, FZN_IDENTITY_LOCAL_OP_APPROVE_ROW, &a, &v, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (fzn_identity_local_message_body_approve_row_view(v, &b) != SITU_OK
+	    || fzn_identity_local_approve_row_card_len(b) >= cap)
+		return unreadable(c);
+	*card_len = fzn_identity_local_approve_row_card_len(b);
+	memcpy(card, fzn_identity_local_approve_row_card_ptr(b), *card_len);
+	card[*card_len] = '\0';
+	return FZN_RPC_OK;
+}
+
+/* A COUNT OF FILES answered `want`, for a reset or a backup. */
+static int identity_files_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, unsigned want, uint64_t *files,
+                                 int *text) {
+	static struct identity_answer a;
+	situ_view_t v, b;
+	const int rc = identity_ask(c, req, req_len, want, &a, &v, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if ((want == FZN_IDENTITY_LOCAL_OP_RESET_ROW ? fzn_identity_local_message_body_reset_row_view(v, &b)
+	                                             : fzn_identity_local_message_body_backup_row_view(v, &b))
+	    != SITU_OK)
+		return unreadable(c);
+	*files = fzn_identity_local_files_row_count_get(b);
+	return FZN_RPC_OK;
+}
+
 static int node_identity_exists(fzn_rpc_t *c, int code, const char *what) {
-	const char *rest = NULL;
-	size_t rest_len = 0;
-	const int rc = fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len);
-	if (rc != FZN_RPC_OK) return rc;
-	if (rest_len != 129) return unreadable(c);
+	uint8_t host[32], root[32];
+	int text = 0;
+	const int brc = identity_binary(c, host, root, &text);
+	if (!text && brc != FZN_RPC_OK) return brc;
+	if (text) {
+		const char *rest = NULL;
+		size_t rest_len = 0;
+		const int rc = fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (rest_len != 129) return unreadable(c);
+	}
 	char why[160];
 	snprintf(why, sizeof why, "this node's %s was made when the node first started", what);
 	return fail(c, code, why);
@@ -12408,16 +12584,35 @@ int fzn_rpc_host_relink(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
 /* ON EVERY HOST, sec 1606: unlinked here first, which refuses this host and
  * one the node does not know, then the host's `host/unlinked` set for the
  * estate to carry; linked again in the other order. */
-static int sibling_link_estate(fzn_rpc_t *c, int unlink, const uint8_t host_pubkey[32]) {
+/* `host/unlinked` OF HOST set on or cleared, in binary first (sec 2002),
+ * else `set|remove setting host=HOST host/unlinked [on]`. */
+static int host_unlinked_set(fzn_rpc_t *c, const uint8_t host_pubkey[32], int on) {
+	static const char key[] = "host/unlinked";
+	uint8_t row[32 + 1 + 1 + 64 + 2 + 8], req[sizeof row + 2];
+	uint32_t row_len = 0, req_len = 0;
+	int text = 0;
+	if (fzn_settings_local_host_setting_build(row, sizeof row, host_pubkey, (uint8_t)(on ? 0 : 1), (const uint8_t *)key,
+	                                          (uint32_t)strlen(key), (const uint8_t *)(on ? "on" : ""), on ? 2u : 0u,
+	                                          &row_len) != SITU_OK
+	    || fzn_settings_local_message_build_host_setting(req, sizeof req, (uint8_t)FZN_CMD_SETTINGS, row, row_len,
+	                                                     &req_len) != SITU_OK)
+		return encode_failed(c);
+	const int rc = write_binary(c, req, req_len, 0, NULL, &text);
+	if (!text) return rc;
 	char arg[64 + 64 + 1], hex[65];
-	int rc;
 	fzn_hex_encode(host_pubkey, 32, hex);
+	return on ? node_ack(c, "set", arg, snprintf(arg, sizeof arg, "setting host=%s host/unlinked on", hex))
+	          : node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting host=%s host/unlinked", hex));
+}
+
+static int sibling_link_estate(fzn_rpc_t *c, int unlink, const uint8_t host_pubkey[32]) {
+	int rc;
 	if (unlink) {
 		rc = sibling_link(c, 1, host_pubkey);
 		if (rc != FZN_RPC_OK) return rc;
-		return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "setting host=%s host/unlinked on", hex));
+		return host_unlinked_set(c, host_pubkey, 1);
 	}
-	rc = node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting host=%s host/unlinked", hex));
+	rc = host_unlinked_set(c, host_pubkey, 0);
 	if (rc != FZN_RPC_OK) return rc;
 	return sibling_link(c, 0, host_pubkey);
 }

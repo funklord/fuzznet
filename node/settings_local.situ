@@ -28,6 +28,7 @@ enum op : u8 {
 	backup_when = 141, // when this host was last backed up, as `get backup` (sec 1761)
 	backup_row  = 142, // an answer: when
 	backup_not_kept = 143, // the last backup made here was not kept, as `remove backup` (sec 1979)
+	host_setting = 150, // another host's setting set or cleared, as `set|remove setting host=HOST` (sec 2002)
 	default  = error,
 }
 
@@ -54,6 +55,19 @@ struct value_row {
 // the estate, as its declaration says. VALUE as the verb takes it; a flag's
 // `on` and `off`.
 struct setting_ask {
+	u8   clear [max = 1];
+	u8   key_len [min = 1, max = 64];
+	u8   key[key_len];
+	u16  value_len [max = 256];
+	u8   value[value_len];
+}
+
+// A SETTING OF HOST's, another of this estate's or this one, set to VALUE
+// or cleared where CLEAR is 1, as `set|remove setting host=HOST KEY
+// [VALUE]` -- for the estate to carry to it. VALUE raw, a flag's `on` and
+// `off`. A STATUS answers it.
+struct host_setting {
+	u8   host[32];
 	u8   clear [max = 1];
 	u8   key_len [min = 1, max = 64];
 	u8   key[key_len];
@@ -146,6 +160,7 @@ struct message {
 		case op.backup_when: nothing     backup_when;
 		case op.backup_row:  backup_row  backup_row;
 		case op.backup_not_kept: nothing backup_not_kept;
+		case op.host_setting: host_setting host_setting;
 		default: error;
 	}
 }

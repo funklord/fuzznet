@@ -71,6 +71,7 @@ MESSAGES = 0x0A  # FZN_CMD_MESSAGES
 CONTACTS = 0x0B  # FZN_CMD_CONTACTS
 GROUPS = 0x0D    # FZN_CMD_GROUPS
 STATUS = 0x13   # FZN_CMD_STATUS
+IDENTITY = 0x20  # FZN_CMD_IDENTITY, the local leg's alone (sec 2002)
 FILES = 0x01    # FZN_CMD_FILES
 MEMBERS = 0x09  # FZN_CMD_MEMBERS
 SETTINGS = 0x18  # FZN_CMD_SETTINGS
@@ -346,6 +347,41 @@ def main(argv):
 			        or ask(sock, "list muted").split()[:2] != ["ok", "2"]:
 				raise failed("m: one unmuted is still listed: %r" % ask(sock, "list muted"))
 			print("livecheck: m: the conversations muted on this host, listed in one ask")
+
+			# n: this host's identity and its prekey in binary, as the verbs say them
+			# (sec 2002); a reset guarded by a key that is no host's refused, the
+			# host still serving.
+			words = ask(sock, "get identity").split()
+			got = binary(sock, bytes([IDENTITY, 0x80]))
+			if len(words) != 3 or len(got) != 2 or got[0][:2] != bytes([IDENTITY, 0x81]) \
+			        or got[0][2:].hex() != words[1] + words[2] or got[1][:2] != bytes([STATUS, 0]):
+				raise failed("n: the identity in binary answered %r where the verb said %r" % (got, words))
+			words = ask(sock, "get prekey").split()
+			got = binary(sock, bytes([IDENTITY, 0x82]))
+			if len(got) != 2 or got[0][:2] != bytes([IDENTITY, 0x83]) or got[0][2:].hex() != words[1]:
+				raise failed("n: the prekey in binary answered %r where the verb said %r" % (got[:1], words))
+			got = binary(sock, bytes([IDENTITY, 0x84]) + bytes(32))
+			if len(got) != 1 or got[0][0] != STATUS or got[0][1] == 0 \
+			        or not ask(sock, "get identity").startswith("ok"):
+				raise failed("n: a reset with a key that is no host's answered %r" % got)
+			print("livecheck: n: the identity and the prekey read in binary as the verbs say them,"
+			      " and a reset for no host refused")
+
+			# o: another host's setting in binary, answered as the verb answers the
+			# same for a second host (sec 2002), then cleared both ways.
+			one, two = "a5" * 32, "b6" * 32
+			said = ask(sock, "set setting host=%s host/unlinked on" % one)
+			got = binary(sock, bytes([SETTINGS, 0x96]) + bytes.fromhex(two) + bytes([0, 13]) + b"host/unlinked"
+			             + bytes([0, 2]) + b"on")
+			if len(got) != 1 or got[0][0] != STATUS or (got[0][1] == 0) != said.startswith("ok"):
+				raise failed("o: a host's setting in binary answered %r where the verb said %r" % (got, said))
+			gone = binary(sock, bytes([SETTINGS, 0x96]) + bytes.fromhex(two) + bytes([1, 13]) + b"host/unlinked"
+			              + bytes([0, 0]))
+			left = ask(sock, "remove setting host=%s host/unlinked" % one)
+			if len(gone) != 1 or gone[0][0] != STATUS or (gone[0][1] == 0) != left.startswith("ok"):
+				raise failed("o: a host's setting cleared in binary answered %r where the verb said %r" % (gone, left))
+			print("livecheck: o: another host's setting set and cleared in binary as the verb answers it (%s)"
+			      % ("ok" if said.startswith("ok") else "refused"))
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

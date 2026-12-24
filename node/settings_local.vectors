@@ -24,3 +24,4 @@ message backup_when  18 8D
 message backup_row   18 8E 00 00 00 00 69 33 C3 40
 message backup_never 18 8E 00 00 00 00 00 00 00 00
 message backup_not_kept 18 8F
+message host_setting 18 96 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 0D 68 6F 73 74 2F 75 6E 6C 69 6E 6B 65 64 00 02 6F 6E

@@ -1,0 +1,90 @@
+// This host's identity and the keys a device joins by, asked in binary on
+// the local leg: project.md sec 2002, the binary for `get identity` (sec
+// 648), `get prekey` (sec 620), `remove identity` and `put backup`, and a
+// join's approval, `add peer RECORD delegable`.
+//
+// FZN_CMD_IDENTITY (32, wire/cmd.h), the local leg's alone as the logins'
+// 30 is: a join between hosts is its own exchange, never one of these.
+// Every op runs its text verb's own handler, so a check made there --
+// whose the request is, what it may change -- is made for the binary
+// request too; a reading is answered by its row and then a STATUS ok, and
+// a refusal by a STATUS in the verb's words.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	identity     = 128, // this host's key and its user's, as `get identity`
+	identity_row = 129, // an answer: both keys
+	prekey       = 130, // this host's signed prekey record, as `get prekey`
+	prekey_row   = 131, // an answer: the record
+	reset        = 132, // this host's state wiped and the host stopped, as `remove identity HOST`
+	reset_row    = 133, // an answer: the files removed
+	backup       = 134, // this host's state copied into a directory, as `put backup DIR`
+	backup_row   = 135, // an answer: the files copied
+	approve      = 136, // a device's join approved, as `add peer RECORD delegable`
+	approve_row  = 137, // an answer: the card it joins by
+	default  = error,
+}
+
+struct nothing {
+}
+
+// HOST this host's key; ROOT its user's, the root of its estate.
+struct identity_row {
+	u8   host[32];
+	u8   root[32];
+}
+
+// THE RECORD as `get prekey` gives it, its 138 bytes raw: version, tag,
+// host key, prekey and signature.
+struct prekey_row {
+	u8   record[138];
+}
+
+// HOST this host's own key, which the verb takes as its guard: a reset
+// meant for one host wipes no other.
+struct reset {
+	u8   host[32];
+}
+
+// COUNT how many files the verb removed, or for a backup copied.
+struct files_row {
+	u64  count;
+}
+
+// DIR an absolute directory on this host's file system (sec 662).
+struct backup {
+	u16  dir_len [min = 1, max = 1023];
+	u8   dir[dir_len];
+}
+
+// THE DEVICE'S REQUEST, its prekey record raw.
+struct approve {
+	u8   record[138];
+}
+
+// THE CARD as text, `FZP1:...`, what the device joins by.
+struct approve_row {
+	u16  card_len [min = 1, max = 8000];
+	u8   card[card_len];
+}
+
+struct message {
+	u8   cmd [must_eq = 32];
+	op   op;
+
+	variant body switch (op) {
+		case op.identity:     nothing      identity;
+		case op.identity_row: identity_row identity_row;
+		case op.prekey:       nothing      prekey;
+		case op.prekey_row:   prekey_row   prekey_row;
+		case op.reset:        reset        reset;
+		case op.reset_row:    files_row    reset_row;
+		case op.backup:       backup       backup;
+		case op.backup_row:   files_row    backup_row;
+		case op.approve:      approve      approve;
+		case op.approve_row:  approve_row  approve_row;
+		default: error;
+	}
+}

@@ -33760,6 +33760,41 @@ SABOTAGES = [
 		'\t\tconst int rc = mail_binary(c, threads, rows, cap, count, total, &text);\n\t\tif (0 && !text) return rc;\n',
 		'the mail answered in binary is asked again page by page in text; rpc_test -- sec 2002',
 	),
+	(
+		'identity-binary-unrouted',
+		'node/daemon.c',
+		'\tif (len && msg[0] == FZN_CMD_IDENTITY)\n\t\treturn local_identity(fd, origin, msg, len);\n',
+		'',
+		"this host's identity asked in binary finds no handler, and every client asks the verb again; live_rpc -- sec 2002",
+	),
+	(
+		'rpc-identity-reset-unguarded',
+		'local/rpc.c',
+		'\t\t\tif (memcmp(root, user, 32) != 0) return fail(c, FZN_RPC_ERR_NOT_AUTHORIZED, "that is not this node\'s identity");\n',
+		'',
+		"a reset meant for another user's identity wipes this one; rpc_test -- sec 2002",
+	),
+	(
+		'rpc-prekey-binary-unread',
+		'local/rpc.c',
+		'\t\tconst int rc = prekey_binary(c, out->blob, &text);\n\t\tif (!text) return rc;\n',
+		'\t\tconst int rc = prekey_binary(c, out->blob, &text);\n\t\tif (0 && !text) return rc;\n',
+		'the prekey record answered in binary is asked again as `get prekey`; rpc_test, live_rpc -- sec 2002',
+	),
+	(
+		'rpc-identity-files-lost',
+		'local/rpc.c',
+		'\t*files = fzn_identity_local_files_row_count_get(b);\n',
+		'\t*files = 0;\n',
+		'a reset or a backup answered in binary says it touched no file; rpc_test -- sec 2002',
+	),
+	(
+		'rpc-host-unlinked-never-cleared',
+		'local/rpc.c',
+		'\tif (fzn_settings_local_host_setting_build(row, sizeof row, host_pubkey, (uint8_t)(on ? 0 : 1), (const uint8_t *)key,\n',
+		'\tif (fzn_settings_local_host_setting_build(row, sizeof row, host_pubkey, (uint8_t)0, (const uint8_t *)key,\n',
+		'a host linked again everywhere keeps its host/unlinked, set where it was to be cleared; rpc_test -- sec 2002',
+	),
 ]
 
 

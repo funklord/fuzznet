@@ -30,6 +30,8 @@
 #include "../../wire/generated/meter_local_build.h"
 #include "../../wire/generated/load_wire_build.h"
 #include "../../wire/generated/reach_local_build.h"
+#include "../../wire/generated/identity_local.h"
+#include "../../wire/generated/identity_local_build.h"
 #include "../../wire/generated/notes_local_build.h"
 #include "../../wire/generated/time_local_build.h"
 #include "../../wire/generated/settings_local_build.h"
@@ -5718,6 +5720,113 @@ static void test_older_note_calls_in_binary(void)
 	}
 }
 
+/* ONE IDENTITY ANSWER framed onto answer `i`, sec 2002: `build` its
+ * message from `row`. */
+static void identity_onto(struct bscript *s, size_t i, const uint8_t *row, uint32_t row_len,
+                          situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t m[400];
+	uint32_t n = 0;
+
+	if (build(m, sizeof(m), (uint8_t)FZN_CMD_IDENTITY, row, row_len, &n) == SITU_OK)
+		framed(s, i, m, n);
+	status_onto(s, i, FZN_STATUS_OK, NULL);
+}
+
+/* THIS HOST'S IDENTITY IN BINARY, sec 2002: the prekey record read raw, a
+ * reset guarded by the user's key and asked with this host's, a backup's
+ * count, a join's card, `get identity` for an identity that exists; a
+ * reset meant for another user refused before anything is wiped; and a
+ * node that reads none asked by the verbs. */
+static void test_identity_calls_in_binary(void)
+{
+	static struct bscript pre, reset, wrong, backup, approve, exists;
+	static fzn_rpc_prekey_show_resp_t record;
+	static fzn_rpc_host_join_approve_resp_t card;
+	fzn_rpc_identity_reset_resp_t wiped;
+	fzn_rpc_identity_backup_resp_t copied;
+	fzn_rpc_identity_generate_resp_t made;
+	uint8_t raw[138], host[32], root[32], row[400];
+	uint32_t row_len = 0;
+
+	memset(raw, 0x01, sizeof(raw));
+	memset(host, 0x11, sizeof(host));
+	memset(root, 0x22, sizeof(root));
+	if (fzn_identity_local_prekey_row_build(row, sizeof(row), raw, &row_len) == SITU_OK)
+		identity_onto(&pre, 0, row, row_len, fzn_identity_local_message_build_prekey_row);
+	bon(&c, &pre);
+	CHECK(fzn_rpc_prekey_show(&c, &record) == FZN_RPC_OK && record.blob[0] == 0x01 && record.blob[137] == 0x01
+	              && pre.asked_len[0] == 2u && pre.asked[0][0] == FZN_CMD_IDENTITY && pre.asked[0][1] == 0x82,
+	      "the prekey record was not asked and read in binary");
+
+	if (fzn_identity_local_identity_row_build(row, sizeof(row), host, root, &row_len) == SITU_OK) {
+		identity_onto(&reset, 0, row, row_len, fzn_identity_local_message_build_identity_row);
+		identity_onto(&wrong, 0, row, row_len, fzn_identity_local_message_build_identity_row);
+		identity_onto(&exists, 0, row, row_len, fzn_identity_local_message_build_identity_row);
+	}
+	if (fzn_identity_local_files_row_build(row, sizeof(row), 7u, &row_len) == SITU_OK)
+		identity_onto(&reset, 1, row, row_len, fzn_identity_local_message_build_reset_row);
+	bon(&c, &reset);
+	CHECK(fzn_rpc_identity_reset(&c, root, &wiped) == FZN_RPC_OK && wiped.files == 7u && reset.at == 2u
+	              && reset.asked[0][1] == 0x80 && reset.asked[1][1] == 0x84 && reset.asked_len[1] == 34u
+	              && reset.asked[1][2] == 0x11 && reset.asked[1][33] == 0x11,
+	      "a reset was not guarded by the user's key and asked with this host's, in binary");
+	bon(&c, &wrong);
+	CHECK(fzn_rpc_identity_reset(&c, host, &wiped) == FZN_RPC_ERR_NOT_AUTHORIZED && wrong.at == 1u,
+	      "a reset meant for another user was asked of the node");
+
+	if (fzn_identity_local_files_row_build(row, sizeof(row), 3u, &row_len) == SITU_OK)
+		identity_onto(&backup, 0, row, row_len, fzn_identity_local_message_build_backup_row);
+	bon(&c, &backup);
+	CHECK(fzn_rpc_identity_backup(&c, "/nonexistent-b3", 15u, &copied) == FZN_RPC_OK && copied.files == 3u
+	              && backup.asked[0][1] == 0x86 && backup.asked[0][2] == 0 && backup.asked[0][3] == 15u
+	              && !memcmp(backup.asked[0] + 4, "/nonexistent-b3", 15),
+	      "a backup was not asked in binary with its directory");
+
+	if (fzn_identity_local_approve_row_build(row, sizeof(row), (const uint8_t *)"FZP1:X", 6u, &row_len) == SITU_OK)
+		identity_onto(&approve, 0, row, row_len, fzn_identity_local_message_build_approve_row);
+	bon(&c, &approve);
+	CHECK(fzn_rpc_host_join_approve(&c, raw, sizeof(raw), NULL, 0, &card) != FZN_RPC_OK && approve.at == 1u
+	              && !strncmp(c.asked, "binary 20 88", 12),
+	      "a join's approval was not asked in binary, or a card that is none taken");
+
+	bon(&c, &exists);
+	CHECK(fzn_rpc_identity_generate(&c, &made) == FZN_RPC_ERR_IDENTITY_EXISTS && exists.asked[0][1] == 0x80,
+	      "an identity there was not said so from `get identity` in binary");
+
+	{
+		static struct bscript unlink, relink;
+		static const char key[] = "host/unlinked";
+
+		status_onto(&unlink, 0, FZN_STATUS_OK, NULL);
+		status_onto(&unlink, 1, FZN_STATUS_OK, NULL);
+		bon(&c, &unlink);
+		CHECK(fzn_rpc_host_unlink_estate(&c, host) == FZN_RPC_OK && unlink.at == 2u && unlink.asked[1][0] == FZN_CMD_SETTINGS
+		              && unlink.asked[1][1] == 0x96 && unlink.asked[1][2] == 0x11 && unlink.asked[1][34] == 0u
+		              && unlink.asked[1][35] == 13u && !memcmp(unlink.asked[1] + 36, key, 13) && unlink.asked[1][50] == 2u
+		              && !memcmp(unlink.asked[1] + 51, "on", 2),
+		      "a host unlinked everywhere was not its host/unlinked set on in binary");
+		status_onto(&relink, 0, FZN_STATUS_OK, NULL);
+		status_onto(&relink, 1, FZN_STATUS_OK, NULL);
+		bon(&c, &relink);
+		CHECK(fzn_rpc_host_relink_estate(&c, host) == FZN_RPC_OK && relink.at == 2u && relink.asked[0][1] == 0x96
+		              && relink.asked[0][34] == 1u && relink.asked_len[0] == 2u + 32u + 1u + 1u + 13u + 2u,
+		      "a host linked again everywhere was not its host/unlinked cleared first, in binary");
+	}
+	{
+		static struct script old = { { "ok 0101010101010101010101010101010101010101010101010101010101010101"
+			                       "0101010101010101010101010101010101010101010101010101010101010101"
+			                       "0101010101010101010101010101010101010101010101010101010101010101"
+			                       "0101010101010101010101010101010101010101010101010101010101010101"
+			                       "01010101010101010101" },
+			                     0, 1, 0, { { 0 } } };
+
+		on(&c, &old);
+		CHECK(fzn_rpc_prekey_show(&c, &record) == FZN_RPC_OK && !strcmp(old.asked[0], "get prekey"),
+		      "a node reading no binary was not asked `get prekey`");
+	}
+}
+
 /* ONE SIBLING framed onto answer `i`, sec 1176. */
 static void sibling_onto(struct bscript *s, size_t i, uint8_t first, uint8_t paired, const char *where,
                          const char *name)
@@ -6653,6 +6762,7 @@ int main(void)
 	test_shares_in_binary();
 	test_note_open_in_binary();
 	test_older_note_calls_in_binary();
+	test_identity_calls_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();

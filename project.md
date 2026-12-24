@@ -98129,7 +98129,7 @@ schema before these ops calls the eleven new op values breaking -- an old node r
 its enum written to reject what it does not know -- which is the refusal the typed client takes
 as a node of before and answers by the verb.
 
-## 2002. The local leg in binary: the older note calls and the mail, 2026-12-23 {#local-binary-b3}
+## 2002. The local leg in binary: the older note calls, the mail, this host's identity, 2026-12-23 {#local-binary-b3}
 
 Status:  settled 2026-12-23
 Decides: local-binary-b3
@@ -98157,3 +98157,22 @@ falls back to its verb where the node answers malformed, as sec 1958's do.
   node that reads none; `notes_test` checks each handler against the verb's answer
   (`test_whole_and_item_words_in_binary`, the sharers beside `list sharer`, the mail beside `list
   mail`). Nine sabotage entries, and four retargeted at the helpers the verbs now share.
+- **IDENTITY (32), a new CMD, the local leg's alone** (`node/identity_local.situ`, `wire/cmd.h`):
+  `identity` (`get identity`), `prekey` (`get prekey`), `reset` (`remove identity HOST`), `backup`
+  (`put backup DIR`) and `approve` (`add peer RECORD delegable`), each answered its row and a
+  STATUS. The daemon's `local_identity` runs each verb's line as the socket runs it, so the verb's
+  checks -- this user's alone, a reset only of this host's own key -- hold for the binary too.
+  `fzn_rpc_prekey_show`, `_identity_reset` (the user's key checked against `identity` first),
+  `_identity_backup`, `_identity_generate` and `_host_create` (an identity there said from
+  `identity`), `_host_join_request` (its record) and `_host_join_approve` ask in binary. A CMD
+  past 0x1f is fine on the local leg: the frame's first byte is its length's, not the CMD.
+- **SETTINGS (24), op 150**: `host_setting`, another host's setting set or cleared as `set|remove
+  setting host=HOST KEY [VALUE]`; `fzn_rpc_host_unlink_estate` and `_relink_estate` set and clear
+  its `host/unlinked` by it.
+- **Left in text, and why:** `fzn_rpc_host_join_install` hands the verb a file the client stages
+  (`add join PATH`), which a binary message would have to carry whole; a join request's device
+  name stays `set setting host host/name`; `fzn_rpc_log_show`, `_config_status` (with `get
+  schema`), `_store_held` (`get node`), `_cap_install` and `_library_detail` were not reached.
+- **Tests:** `rpc_test` (`test_identity_calls_in_binary`), `rpc_probe` asking the notes' shares,
+  the mail and the prekey held to binary, and `live_rpc`'s phases n and o comparing the identity,
+  the prekey and a host's setting in binary with the verbs' answers. Five more sabotage entries.

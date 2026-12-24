@@ -34507,10 +34507,14 @@ static int local_setting(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+static int local_host_setting(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len);
+
 static int local_settings(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return local_binary_status(fd, FZN_STATUS_DENIED, "decisions are this node's own user's"), 0;
+	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOST_SETTING)
+		return local_host_setting(fd, origin, msg, len);
 	if (len >= 2u && (msg[1] == FZN_SETTINGS_LOCAL_OP_VALUE || msg[1] == FZN_SETTINGS_LOCAL_OP_SETTING))
 		return local_setting(fd, origin, msg, len);
 	if (len >= 2u && msg[1] >= FZN_SETTINGS_LOCAL_OP_RULES && msg[1] <= FZN_SETTINGS_LOCAL_OP_RULE_REMOVE)
@@ -37113,6 +37117,178 @@ static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a machines request"), 0;
 }
 
+/* ANOTHER HOST'S SETTING IN BINARY, sec 2002: `set|remove setting
+ * host=HOST KEY [VALUE]` run as the socket runs it, the value one escaped
+ * word as the verb takes it, its answer a STATUS. */
+static int local_host_setting(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char reply[FZN_REPLY_MAX + 1u], arg[FZN_REQUEST_MAX], value[3u * 256u + 1u];
+	char host[2u * FZN_PUBKEY_LEN + 1u];
+	const char *detail = NULL;
+	const uint8_t *key;
+	size_t key_len, value_len = 0, i, r;
+	situ_msg_t m;
+	situ_view_t v, b;
+	int clear;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK
+	    || fzn_settings_local_message_body_host_setting_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a host's setting"), 0;
+	key = fzn_settings_local_host_setting_key_ptr(b);
+	key_len = fzn_settings_local_host_setting_key_len(b);
+	clear = fzn_settings_local_host_setting_clear_get(b) != 0u;
+	for (i = 0; i < key_len; i++)
+		if (key[i] <= ' ' || key[i] >= 0x7fu)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a setting's key is one word"), 0;
+	if (!clear && fzn_escape(fzn_settings_local_host_setting_value_ptr(b), fzn_settings_local_host_setting_value_len(b),
+	                         value, sizeof(value) - 1u, &value_len)
+	                      != fzn_settings_local_host_setting_value_len(b))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the value would not fit the verb"), 0;
+	value[value_len] = '\0';
+	hex_of(fzn_settings_local_host_setting_host_ptr(b), FZN_PUBKEY_LEN, host);
+	r = moved_ask(origin, clear ? FZN_VERB_REMOVE : FZN_VERB_SET, arg,
+	              (size_t)snprintf(arg, sizeof(arg), "setting host=%s %.*s%s%s", host, (int)key_len, (const char *)key,
+	                               clear ? "" : " ", clear ? "" : value),
+	              reply, sizeof(reply));
+	if (!moved_ok(fd, reply, r, &detail))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* THIS HOST'S IDENTITY AND A JOIN'S APPROVAL IN BINARY, sec 2002: each op
+ * its text verb's line -- `get identity`, `get prekey`, `remove identity
+ * HOST`, `put backup DIR`, `add peer RECORD delegable` -- run as the socket
+ * runs one, so every check the verb makes is made for the binary request
+ * too; its answer typed, then a STATUS ok, or the verb's refusal as a
+ * STATUS. */
+#include "../wire/generated/identity_local.h"
+#include "../wire/generated/identity_local_build.h"
+
+static int identity_put(int fd, const uint8_t *row, uint32_t row_len,
+                        situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t out[FZN_LOCAL_BINARY_MAX];
+	uint32_t n = 0;
+
+	if (build(out, sizeof(out), (uint8_t)FZN_CMD_IDENTITY, row, row_len, &n) != SITU_OK) {
+		say(FZN_ENTRY_ERROR, "node/local", "an identity answer of %u bytes would not write", (unsigned)row_len);
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the answer would not write"), 0;
+	}
+	/* 0 AS EVERY ANSWER IS: the socket closes the connection after it. */
+	(void)(local_put(&fd, out, n) && local_binary_status(fd, FZN_STATUS_OK, NULL));
+	return 0;
+}
+
+/* FILES, the verb's one number. */
+static int identity_files(int fd, const char *detail,
+                          situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t row[8];
+	uint32_t row_len = 0;
+	char *end = NULL;
+	unsigned long long count = strtoull(detail, &end, 10);
+
+	if (!end || end == detail || *end || fzn_identity_local_files_row_build(row, sizeof(row), (uint64_t)count, &row_len) != SITU_OK) {
+		say(FZN_ENTRY_ERROR, "node/local", "an identity verb answered a count that is none: %s", detail);
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the verb's count was unreadable"), 0;
+	}
+	return identity_put(fd, row, row_len, build);
+}
+
+static int local_identity(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char reply[FZN_REPLY_MAX + 1u], arg[FZN_REQUEST_MAX];
+	static uint8_t row[FZN_LOCAL_BINARY_MAX];
+	const char *detail = NULL;
+	situ_msg_t m;
+	situ_view_t v, b;
+	uint32_t row_len = 0;
+	size_t r;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_identity_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_identity_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not an identity request"), 0;
+	switch ((unsigned)fzn_identity_local_message_op_get(v)) {
+	case FZN_IDENTITY_LOCAL_OP_IDENTITY: {
+		uint8_t host[FZN_PUBKEY_LEN], root[FZN_PUBKEY_LEN];
+
+		r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, sizeof(arg), "identity"), reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &detail))
+			return 0;
+		if (strlen(detail) != 2u * FZN_PUBKEY_LEN + 1u + 2u * FZN_PUBKEY_LEN
+		    || !unhex_n((const uint8_t *)detail, 2u * FZN_PUBKEY_LEN, host, FZN_PUBKEY_LEN)
+		    || !unhex_n((const uint8_t *)detail + 2u * FZN_PUBKEY_LEN + 1u, 2u * FZN_PUBKEY_LEN, root, FZN_PUBKEY_LEN)
+		    || fzn_identity_local_identity_row_build(row, sizeof(row), host, root, &row_len) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the identity was unreadable"), 0;
+		return identity_put(fd, row, row_len, fzn_identity_local_message_build_identity_row);
+	}
+	case FZN_IDENTITY_LOCAL_OP_PREKEY: {
+		uint8_t record[138];
+
+		r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, sizeof(arg), "prekey"), reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &detail))
+			return 0;
+		if (!unhex_n((const uint8_t *)detail, strlen(detail), record, sizeof(record))
+		    || fzn_identity_local_prekey_row_build(row, sizeof(row), record, &row_len) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the prekey record was unreadable"), 0;
+		return identity_put(fd, row, row_len, fzn_identity_local_message_build_prekey_row);
+	}
+	case FZN_IDENTITY_LOCAL_OP_RESET: {
+		char host[2u * FZN_PUBKEY_LEN + 1u];
+
+		if (fzn_identity_local_message_body_reset_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a reset"), 0;
+		hex_of(fzn_identity_local_reset_host_ptr(b), FZN_PUBKEY_LEN, host);
+		r = moved_ask(origin, FZN_VERB_REMOVE, arg, (size_t)snprintf(arg, sizeof(arg), "identity %s", host), reply,
+		              sizeof(reply));
+		if (!moved_ok(fd, reply, r, &detail))
+			return 0;
+		return identity_files(fd, detail, fzn_identity_local_message_build_reset_row);
+	}
+	case FZN_IDENTITY_LOCAL_OP_BACKUP: {
+		const uint8_t *dir;
+		size_t dir_len, i;
+
+		if (fzn_identity_local_message_body_backup_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a backup"), 0;
+		dir = fzn_identity_local_backup_dir_ptr(b);
+		dir_len = fzn_identity_local_backup_dir_len(b);
+		/* ONE WORD, as the verb takes it. */
+		for (i = 0; i < dir_len; i++)
+			if (dir[i] <= ' ' || dir[i] == 0x7f)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a backup's directory is one word"), 0;
+		r = moved_ask(origin, FZN_VERB_PUT, arg, (size_t)snprintf(arg, sizeof(arg), "backup %.*s", (int)dir_len, (const char *)dir),
+		              reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &detail))
+			return 0;
+		return identity_files(fd, detail, fzn_identity_local_message_build_backup_row);
+	}
+	case FZN_IDENTITY_LOCAL_OP_APPROVE: {
+		char record[2u * 138u + 1u];
+		size_t card_len;
+
+		if (fzn_identity_local_message_body_approve_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not an approval"), 0;
+		hex_of(fzn_identity_local_approve_record_ptr(b), 138u, record);
+		r = moved_ask(origin, FZN_VERB_ADD, arg, (size_t)snprintf(arg, sizeof(arg), "peer %s delegable", record), reply,
+		              sizeof(reply));
+		if (!moved_ok(fd, reply, r, &detail))
+			return 0;
+		card_len = strlen(detail);
+		if (!card_len || card_len > 8000u
+		    || fzn_identity_local_approve_row_build(row, sizeof(row), (const uint8_t *)detail, (uint32_t)card_len, &row_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the card was unreadable"), 0;
+		return identity_put(fd, row, row_len, fzn_identity_local_message_build_approve_row);
+	}
+	default:
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not an identity request"), 0;
+	}
+}
+
 static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer,
                                const uint8_t *msg, size_t len)
 {
@@ -37155,6 +37331,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_machines(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_LOGINS)
 		return local_logins(fd, origin, peer, msg, len);
+	if (len && msg[0] == FZN_CMD_IDENTITY)
+		return local_identity(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_TRANSFER)
 		return local_transfers(fd, origin, msg, len);
 	/* THIS MACHINE'S OWN, sec 1956: the members category's 210 on. */

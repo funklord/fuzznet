@@ -42,5 +42,6 @@
 #define FZN_CMD_TELEMETRY 27u /* a host's measures while watched (sec 1867) */
 #define FZN_CMD_LOGINS 30u    /* who may log in, and visits made, the local leg's alone (sec 1959) */
 #define FZN_CMD_MACHINES 31u  /* this user's machines: held up, lost, alarms, how reached, the local leg's alone (sec 2001) */
+#define FZN_CMD_IDENTITY 32u  /* this host's identity and a join's approval, the local leg's alone (sec 2002) */
 
 #endif /* FZN_WIRE_CMD_H */
