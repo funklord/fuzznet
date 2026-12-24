@@ -99692,3 +99692,45 @@ each caught (and `conversation-picture-stays-over`, `conversation-view-group-tit
 
 **Not seen on a phone**: the Android branch compiles in this tree only by fuzzypickles'
 Android build, and runs only there; the desktop runs the seam.
+
+## 2019. The local leg in binary: the declarations, a contact's number, the visits made, 2026-12-24 {#local-binary-b4}
+
+Status:  settled 2026-12-24
+Decides: local-binary-b4
+
+Sec 1101's steps 2 and 3 for what still spoke text alone on the local leg. Each call asks in
+binary first and falls back to its verb where the node answers malformed -- a node of before --
+and every op the node answers runs its verb's own handler or the same walk the verb takes, so
+what each refuses and publishes stays the verb's.
+
+**Measured at master (814b1eb2)**, by a call graph over `local/rpc.c` with its macros
+expanded: of the 363 public `fzn_rpc_*` calls that ask a node, 352 ask in binary first or only and 11 asked text
+alone -- `config_schema`, `contact_check`, `contact_checked_set`, `visits`, `log_show`,
+`store_held`, `cap_install`, `named_list`, `host_join_admit`, `host_join_install` and
+`_install_begin`. Four more asked a step in text whatever the node read: `config_status`
+(`list setting-holders`, and `get schema` through every setting call's declaration),
+`library_detail`, a join request's device name, and `fzn_rpc_visitor_narrow`'s `get
+visit-subjects PRINCIPAL`. `fzn_rpc_node`, the text ask, is called at 241 sites, the
+fallbacks among them.
+
+- **SETTINGS (24), ops 151-155** (`node/settings_local.situ`): `schema`, EXACT 0 every
+  declaration a prefix opens as `list schema [PREFIX]`, EXACT 1 the one a key is as `get schema
+  KEY`, answered a `schema_row` each -- type, scopes and flags in `state/schema.h`'s values, the
+  bounds, the default, unit and summary raw -- then a STATUS. The node walks the declarations
+  with `fzn_node_schema_each` (`node/schema.c`), which `list schema` now pages through too, so
+  the two cannot list differently; like the verb it is any local caller's. `holders`, answered
+  a `holders_head` (the version in force here) and a `holder_row` each host, every page of
+  `list setting-holders KEY FROM` run through its handler. `fzn_rpc_config_schema` reads every
+  declaration in one answer where the verb paged them; the declaration under every setting call
+  (`node_schema_of`) and `fzn_rpc_config_status` ask in binary, a type this client does not
+  know read as text as the verb's word is.
+
+**Tested (settings):** `rpc_test`'s `test_settings_schema_in_binary` -- the request's bytes, a
+row's every field, a family and a verb's key left out, a type unknown read as text, a subtree
+by its prefix, a list cut before its STATUS refused, a setting's holders after its declaration
+with the version in force, a host setting refused before its holders are asked, and `list
+schema` asked of a node of before. `rpc_probe` (live_rpc a) holds the whole schema, the `net`
+subtree -- as many rows as the whole schema's under it -- and `message.unsend`'s holders to the
+binary leg; with the client asking the verb, as at master, it fails `fzn_rpc_config_schema:
+(asked list schema)`. Sabotage: `settings-schema-*`, `settings-holders-*`; `schema-page-room`
+retargeted at the page's new shape and still caught by `schema_test`.

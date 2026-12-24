@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142 backup_not_kept=143 host_setting=150
+  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142 backup_not_kept=143 host_setting=150 schema=151 schema_row=152 holders=153 holders_head=154 holder_row=155
 
 struct backup_row size=8
   @0x0000   8         u64        when  big
@@ -40,6 +40,18 @@ struct fork_settle size=4..323
   ~         2         u16        value_len  big max=256
   ~         0..256    u8         value  sized-by=value_len
 
+struct holder_row size=48
+  @0x0000   32        u8         host  big
+  @0x0020   8         u64        held  big
+  @0x0028   8         u64        heard  big
+
+struct holders_ask size=2..65
+  @0x0000   1         u8         key_len  min=1 max=64
+  @0x0001   1..64     u8         key  sized-by=key_len
+
+struct holders_head size=8
+  @0x0000   8         u64        version  big
+
 struct host_setting size=37..356
   @0x0000   32        u8         host  big
   @0x0020   1         u8         clear  max=1
@@ -48,10 +60,10 @@ struct host_setting size=37..356
   ~         2         u16        value_len  big max=256
   ~         0..256    u8         value  sized-by=value_len
 
-struct message size=2..422
+struct message size=2..1404
   @0x0000   1         u8         cmd  must_eq=24
   @0x0001   1         op         op
-  @0x0002   0..420    variant    body
+  @0x0002   0..1402   variant    body
   body switch: op
   body case 128: forks nothing
   body case 129: fork_row fork_row
@@ -70,6 +82,11 @@ struct message size=2..422
   body case 142: backup_row backup_row
   body case 143: backup_not_kept nothing
   body case 150: host_setting host_setting
+  body case 151: schema schema_ask
+  body case 152: schema_row schema_row
+  body case 153: holders holders_ask
+  body case 154: holders_head holders_head
+  body case 155: holder_row holder_row
   body case default: error
 
 struct nothing size=0
@@ -94,6 +111,26 @@ struct rule_row size=3..258
 
 struct rules_ask size=1
   @0x0000   1         u8         estate  max=1
+
+struct schema_ask size=2..66
+  @0x0000   1         u8         exact  max=1
+  @0x0001   1         u8         key_len  max=64
+  @0x0002   0..64     u8         key  sized-by=key_len
+
+struct schema_row size=27..1402
+  @0x0000   1         u8         key_len  min=1 max=64
+  @0x0001   1..64     u8         key  sized-by=key_len
+  ~         1         u8         type
+  ~         1         u8         scopes  max=3
+  ~         2         u16        flags  big
+  ~         8         u64        min  big
+  ~         8         u64        max  big
+  ~         2         u16        default_len  big max=256
+  ~         0..256    u8         default_value  sized-by=default_len
+  ~         1         u8         unit_len  max=32
+  ~         0..32     u8         unit  sized-by=unit_len
+  ~         2         u16        summary_len  big max=1024
+  ~         0..1024   u8         summary  sized-by=summary_len
 
 struct setting_ask size=5..324
   @0x0000   1         u8         clear  max=1

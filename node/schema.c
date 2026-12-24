@@ -537,38 +537,81 @@ static int opens(const fzn_schema_entry_t *e, const uint8_t *prefix, size_t len)
 
 #define REPLY(...) ((size_t)snprintf(reply, cap, __VA_ARGS__))
 
-static size_t list_schema(const fzn_node_schema_t *schema, const uint8_t *prefix, size_t prefix_len,
-                          size_t from, char *reply, size_t cap)
+size_t fzn_node_schema_each(const fzn_node_schema_t *schema, const uint8_t *key, size_t len, int exact,
+                            int (*each)(void *ctx, const fzn_schema_entry_t *e), void *ctx)
 {
 	const fzn_schema_entry_t *tables[2] = { fzn_node_schema_own(), schema ? schema->extra : NULL };
 	size_t sizes[2] = { fzn_node_schema_own_n, schema ? schema->n_extra : 0u };
-	size_t total = 0, index = 0, at, t, i;
-	int full = 0;
+	size_t handed = 0, t, i;
 
+	if (exact) {
+		const fzn_schema_entry_t *e = len ? fzn_node_schema_find(schema, key, len) : NULL;
+
+		if (!e)
+			return 0;
+		(void)each(ctx, e);
+		return 1;
+	}
 	for (t = 0; t < 2u; t++)
-		for (i = 0; i < sizes[t]; i++)
-			total += opens(&tables[t][i], prefix, prefix_len) ? 1u : 0u;
-	at = (size_t)snprintf(reply, cap, "ok %zu %zu", total, from);
-	for (t = 0; t < 2u && !full; t++)
-		for (i = 0; i < sizes[t] && !full; i++) {
-			char row[900];
-			size_t n;
-
-			if (!opens(&tables[t][i], prefix, prefix_len) || index++ < from)
+		for (i = 0; i < sizes[t]; i++) {
+			if (!opens(&tables[t][i], key, len))
 				continue;
-			n = fzn_node_schema_row(&tables[t][i], row, sizeof(row));
-			/* ROOM FOR THE ROW, its space and the newline. */
-			if (!n || at + 1u + n + 1u >= cap) {
-				full = 1;
-				break;
-			}
-			reply[at++] = ' ';
-			memcpy(reply + at, row, n);
-			at += n;
+			handed++;
+			if (!each(ctx, &tables[t][i]))
+				return handed;
 		}
-	reply[at++] = '\n';
-	reply[at] = '\0';
-	return at;
+	return handed;
+}
+
+/* ONE REPLY'S PAGE of the rows from FROM, as `list schema` writes it. */
+struct schema_page {
+	char *reply;
+	size_t cap, at, from, index;
+	int full;
+};
+
+static int counted(void *ctx, const fzn_schema_entry_t *e)
+{
+	(void)ctx;
+	(void)e;
+	return 1;
+}
+
+static int paged(void *ctx, const fzn_schema_entry_t *e)
+{
+	struct schema_page *p = ctx;
+	char row[900];
+	size_t n;
+
+	if (p->index++ < p->from)
+		return 1;
+	n = fzn_node_schema_row(e, row, sizeof(row));
+	/* ROOM FOR THE ROW, its space and the newline. */
+	if (!n || p->at + 1u + n + 1u >= p->cap) {
+		p->full = 1;
+		return 0;
+	}
+	p->reply[p->at++] = ' ';
+	memcpy(p->reply + p->at, row, n);
+	p->at += n;
+	return 1;
+}
+
+static size_t list_schema(const fzn_node_schema_t *schema, const uint8_t *prefix, size_t prefix_len,
+                          size_t from, char *reply, size_t cap)
+{
+	const size_t total = fzn_node_schema_each(schema, prefix, prefix_len, 0, counted, NULL);
+	struct schema_page p;
+
+	memset(&p, 0, sizeof(p));
+	p.reply = reply;
+	p.cap = cap;
+	p.from = from;
+	p.at = (size_t)snprintf(reply, cap, "ok %zu %zu", total, from);
+	(void)fzn_node_schema_each(schema, prefix, prefix_len, 0, paged, &p);
+	reply[p.at++] = '\n';
+	reply[p.at] = '\0';
+	return p.at;
 }
 
 size_t fzn_node_schema_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,

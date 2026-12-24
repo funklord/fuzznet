@@ -48,6 +48,13 @@ typedef struct fzn_node_schema {
 const fzn_schema_entry_t *fzn_node_schema_find(const fzn_node_schema_t *schema, const uint8_t *key,
                                                size_t len);
 
+/* EACH DECLARATION `list schema PREFIX` lists, in its order -- every one
+ * for an empty prefix -- or, `exact`, the one `get schema KEY` answers, as
+ * the binary leg reads them (sec 2019): handed to `each`, which returns 0
+ * to stop. The number handed on. */
+size_t fzn_node_schema_each(const fzn_node_schema_t *schema, const uint8_t *key, size_t len, int exact,
+                            int (*each)(void *ctx, const fzn_schema_entry_t *e), void *ctx);
+
 /* A SETTING THIS HOST CANNOT USE, sec 984: why, when `s` sets a declared
  * cell this host reads -- the estate's, or `own`'s host cell -- to a value
  * its declaration refuses; NULL otherwise. `*entry` gets the declaration,

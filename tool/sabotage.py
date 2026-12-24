@@ -33301,8 +33301,8 @@ SABOTAGES = [
 	(
 		"schema-page-room",
 		"node/schema.c",
-		"\t\t\tif (!n || at + 1u + n + 1u >= cap) {\n",
-		"\t\t\tif (!n || at + 1u + n + 1u >= 2u * cap) {\n",
+		"\tif (!n || p->at + 1u + n + 1u >= p->cap) {\n",
+		"\tif (!n || p->at + 1u + n + 1u >= 2u * p->cap) {\n",
 		"sec 686: a page holds only what fits one reply; schema_test's page checks catch it",
 	),
 	(
@@ -35194,6 +35194,55 @@ SABOTAGES = [
 		'\t\tif (!m_edit_of.isEmpty())\n\t\t\treply_to(QByteArray());\n\t\t/* TYPING TO SOMEBODY ELSE NOW',
 		'\t\t/* TYPING TO SOMEBODY ELSE NOW',
 		'an edit left with its conversation ends there, and the next keeps its own draft; conversation_view_test -- sec 2015',
+	),
+	(
+		"settings-schema-binary-unasked",
+		"local/rpc.c",
+		"\tconst int rc = schema_binary(c, slashed, 0, schema_listed, out, NULL, &text);\n",
+		"\tconst int rc = FZN_RPC_OK;\n\ttext = 1;\n",
+		"the declarations are asked by `list schema` a page at a time again, as at master; rpc_test and live_rpc -- sec 2019",
+	),
+	(
+		"settings-schema-binary-unrouted",
+		"node/daemon.c",
+		"\tif (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_SCHEMA)\n\t\treturn local_schema(fd, msg, len);\n",
+		"",
+		"the declarations asked in binary are refused malformed and asked again by the verb; live_rpc only -- sec 2019",
+	),
+	(
+		"settings-schema-flags-lost",
+		"local/rpc.c",
+		"\tr.flags = fzn_settings_local_schema_row_flags_get(b);\n",
+		"",
+		"a declaration read in binary is never sensitive, advanced or a verb's -- a verb's key offered as a setting; rpc_test -- sec 2019",
+	),
+	(
+		"settings-schema-exact-unsaid",
+		"node/schema.c",
+		"\t\t(void)each(ctx, e);\n",
+		"",
+		"one key's declaration asked in binary is found and never said, so no setting's holders are read; live_rpc only -- sec 2019",
+	),
+	(
+		"settings-holders-version-lost",
+		"local/rpc.c",
+		"\t\ta->out->local_seq = fzn_settings_local_holders_head_version_get(b);\n",
+		"",
+		"the version in force read in binary is none, so every host holds it; rpc_test -- sec 2019",
+	),
+	(
+		"settings-holders-binary-unrouted",
+		"node/daemon.c",
+		"\tif (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOLDERS)\n\t\treturn local_holders(fd, origin, msg, len);\n",
+		"",
+		"a setting's holders asked in binary are refused malformed and asked again by the verb; live_rpc only -- sec 2019",
+	),
+	(
+		"settings-holders-host-setting-asked",
+		"local/rpc.c",
+		"\tif (!r.estate)\n\t\treturn node_unasked(c, FZN_RPC_ERR_MALFORMED, \"a host setting is not shared with other devices\");\n\trc = holders_binary(c, slashed, out, &text);\n",
+		"\trc = holders_binary(c, slashed, out, &text);\n",
+		"a host setting's holders are asked of the node, which carries it to no other; rpc_test -- sec 2019",
 	),
 ]
 

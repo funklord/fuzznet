@@ -14201,15 +14201,6 @@ int fzn_rpc_location_record(fzn_rpc_t *c, const fzn_location_fix_t *fix, int *re
 	return rc;
 }
 
-int fzn_rpc_config_schema(fzn_rpc_t *c, const char *prefix, size_t prefix_len,
-                           fzn_rpc_config_schema_resp_t *out) {
-	return node_config_schema(c, prefix, prefix_len, out);
-}
-
-int fzn_rpc_config_status(fzn_rpc_t *c, const char *key, size_t key_len, const char *instance,
-                           size_t instance_len, fzn_rpc_config_status_resp_t *out) {
-	return node_config_status(c, key, key_len, instance, instance_len, out);
-}
 
 /* Stickers on fuzznetd (sec 284): its secs 679-682. */
 
@@ -14362,10 +14353,18 @@ struct node_schema_ctx {
 	fzn_rpc_config_schema_resp_t *out;
 };
 
+static int node_schema_entry(fzn_rpc_config_schema_resp_t *out, const node_schema_row_t *row);
+
 static int node_schema_take(void *ctx, const char *w, size_t w_len) {
 	fzn_rpc_config_schema_resp_t *out = ((struct node_schema_ctx *)ctx)->out;
 	node_schema_row_t r;
 	if (!node_schema_row(w, w_len, &r)) return 0;
+	return node_schema_entry(out, &r);
+}
+
+/* ONE DECLARATION INTO THE CLIENTS' SCHEMA, however it was read. */
+static int node_schema_entry(fzn_rpc_config_schema_resp_t *out, const node_schema_row_t *row) {
+	const node_schema_row_t r = *row;
 	const size_t key_len = strlen(r.key);
 	if ((r.flags & FZN_SCHEMA_VERB) || r.key[key_len - 1] == '/') return 1;
 	if (out->count >= FZN_RPC_CONFIG_SCHEMA_PAGE_MAX) {
@@ -14391,6 +14390,129 @@ static int node_schema_take(void *ctx, const char *w, size_t w_len) {
 	return 1;
 }
 
+/* THE DECLARATIONS IN BINARY, sec 2019 (node/settings_local.situ): a
+ * schema_row each, as `list schema PREFIX` or, EXACT, `get schema KEY` has
+ * them, then a STATUS. Each row read into the same shape the verbs' rows
+ * are, so both ways go through node_schema_entry. */
+struct schema_answer {
+	int bad, status_seen;
+	size_t rows;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+	int (*row)(void *ctx, const node_schema_row_t *r); /* 0 to call the answer unreadable */
+	void *ctx;
+};
+
+/* A FIELD INTO `out` of `cap`, cut where longer, as the verbs' rows are. */
+static void schema_copy(char *out, size_t cap, const uint8_t *f, size_t n) {
+	if (n >= cap) n = cap - 1;
+	if (n) memcpy(out, f, n);
+	out[n] = '\0';
+}
+
+static void schema_each(void *ctx, const uint8_t *msg, size_t len) {
+	static const char *const TYPES[] = { "", "flag", "count", "duration", "address", "text" };
+	struct schema_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	node_schema_row_t r;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK
+	    || fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_SCHEMA_ROW
+	    || fzn_settings_local_message_body_schema_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	memset(&r, 0, sizeof r);
+	schema_copy(r.key, sizeof r.key, fzn_settings_local_schema_row_key_ptr(b),
+	            fzn_settings_local_schema_row_key_len_get(b));
+	/* A TYPE THIS CLIENT DOES NOT KNOW is text, as the verbs' word is. */
+	{
+		const uint8_t type = fzn_settings_local_schema_row_type_get(b);
+		snprintf(r.type, sizeof r.type, "%s", type >= 1 && type <= 5 ? TYPES[type] : "text");
+	}
+	{
+		const uint8_t scopes = fzn_settings_local_schema_row_scopes_get(b);
+		r.estate = (scopes & FZN_SCHEMA_ESTATE) != 0;
+		r.host = (scopes & FZN_SCHEMA_HOST) != 0;
+	}
+	const uint64_t min = fzn_settings_local_schema_row_min_get(b), max = fzn_settings_local_schema_row_max_get(b);
+	if (max > INT64_MAX || min > INT64_MAX) {
+		a->bad = 1;
+		return;
+	}
+	r.min = (int64_t)min;
+	r.max = (int64_t)max;
+	r.flags = fzn_settings_local_schema_row_flags_get(b);
+	schema_copy(r.default_value, sizeof r.default_value, fzn_settings_local_schema_row_default_value_ptr(b),
+	            fzn_settings_local_schema_row_default_len_get(b));
+	schema_copy(r.unit, sizeof r.unit, fzn_settings_local_schema_row_unit_ptr(b),
+	            fzn_settings_local_schema_row_unit_len_get(b));
+	schema_copy(r.summary, sizeof r.summary, fzn_settings_local_schema_row_summary_ptr(b),
+	            fzn_settings_local_schema_row_summary_len_get(b));
+	a->rows++;
+	if (!a->row(a->ctx, &r)) a->bad = 1;
+}
+
+/* ASKED IN BINARY: FZN_RPC_OK with *text 0 once answered, each row handed
+ * to `row`; *text 1 for a node of before, or a key or prefix the request
+ * cannot carry, which the verb is asked instead. `key` slashed. */
+static int schema_binary(fzn_rpc_t *c, const char *key, int exact, int (*row)(void *ctx, const node_schema_row_t *r),
+                         void *ctx, size_t *rows, int *text) {
+	uint8_t req[2 + 1 + 1 + 64];
+	struct schema_answer a;
+	const size_t k = strlen(key);
+	*text = 0;
+	if (k > 64 || (exact && !k)) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	req[0] = FZN_CMD_SETTINGS;
+	req[1] = FZN_SETTINGS_LOCAL_OP_SCHEMA;
+	req[2] = (uint8_t)(exact ? 1 : 0);
+	req[3] = (uint8_t)k;
+	if (k) memcpy(req + 4, key, k);
+	memset(&a, 0, sizeof a);
+	a.row = row;
+	a.ctx = ctx;
+	const int rc = fzn_rpc_binary(c, req, 4 + k, schema_each, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* the declarations cut short */
+	if (a.code != FZN_STATUS_OK)
+		return fail(c,
+		            a.code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a.code == FZN_STATUS_MALFORMED   ? FZN_RPC_ERR_MALFORMED
+		            : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                               : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	if (rows) *rows = a.rows;
+	return FZN_RPC_OK;
+}
+
+static int schema_listed(void *ctx, const node_schema_row_t *r) {
+	return node_schema_entry(ctx, r);
+}
+
+static int schema_one(void *ctx, const node_schema_row_t *r) {
+	node_schema_row_t *out = ctx;
+	if (out->key[0]) return 0; /* a second row for one key */
+	*out = *r;
+	return 1;
+}
+
 static int node_config_schema(fzn_rpc_t *c, const char *prefix, size_t prefix_len,
                               fzn_rpc_config_schema_resp_t *out) {
 	memset(out, 0, sizeof(*out));
@@ -14410,8 +14532,12 @@ static int node_config_schema(fzn_rpc_t *c, const char *prefix, size_t prefix_le
 static int node_schema_of(fzn_rpc_t *c, const char *key, node_schema_row_t *r) {
 	char arg[8 + FZN_RPC_CONFIG_KEY_MAX + 1];
 	const char *rest = NULL;
-	size_t rest_len = 0;
-	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "schema %s", key),
+	size_t rest_len = 0, rows = 0;
+	int text = 0;
+	memset(r, 0, sizeof *r);
+	int rc = schema_binary(c, key, 1, schema_one, r, &rows, &text);
+	if (!text) return rc != FZN_RPC_OK ? rc : rows == 1 ? FZN_RPC_OK : unreadable(c);
+	rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "schema %s", key),
 	                             &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	return node_schema_row(rest, rest_len, r) ? FZN_RPC_OK : unreadable(c);
@@ -14559,6 +14685,92 @@ static void holder_named(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 	}
 }
 
+/* WHO HOLDS A SETTING'S VERSION IN BINARY, sec 2019: a holders_head, a
+ * holder_row each host, then a STATUS -- each row named by its key's first
+ * sixteen until holder_named gives the device's own name. */
+struct holders_answer {
+	fzn_rpc_config_status_resp_t *out;
+	int bad, status_seen, headed;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void holders_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct holders_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (!a->headed) {
+		if (fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_HOLDERS_HEAD
+		    || fzn_settings_local_message_body_holders_head_view(v, &b) != SITU_OK) {
+			a->bad = 1;
+			return;
+		}
+		a->out->local_seq = fzn_settings_local_holders_head_version_get(b);
+		a->headed = 1;
+		return;
+	}
+	if (fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_HOLDER_ROW
+	    || fzn_settings_local_message_body_holder_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	/* PAST THE CLIENT'S ROOM, read and left out, as the verb's pages are. */
+	if (a->out->count >= FZN_RPC_MANIFEST_FANOUT_MAX) return;
+	fzn_rpc_config_status_row_t *row = &a->out->rows[a->out->count++];
+	char hex[65];
+	fzn_hex_encode(fzn_settings_local_holder_row_host_ptr(b), 32, hex);
+	memcpy(row->name, hex, 16);
+	row->name[16] = '\0';
+	row->name_len = 16;
+	row->acked = fzn_settings_local_holder_row_held_get(b);
+}
+
+static int holders_binary(fzn_rpc_t *c, const char *key, fzn_rpc_config_status_resp_t *out, int *text) {
+	uint8_t req[2 + 1 + 64];
+	struct holders_answer a;
+	const size_t k = strlen(key);
+	*text = 0;
+	if (!k || k > 64) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	req[0] = FZN_CMD_SETTINGS;
+	req[1] = FZN_SETTINGS_LOCAL_OP_HOLDERS;
+	req[2] = (uint8_t)k;
+	memcpy(req + 3, key, k);
+	memset(&a, 0, sizeof a);
+	a.out = out;
+	const int rc = fzn_rpc_binary(c, req, 3 + k, holders_each, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* the holders cut short */
+	if (a.code != FZN_STATUS_OK)
+		return fail(c,
+		            a.code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a.code == FZN_STATUS_MALFORMED   ? FZN_RPC_ERR_MALFORMED
+		            : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                               : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return a.headed ? FZN_RPC_OK : unreadable(c);
+}
+
 static int node_config_status(fzn_rpc_t *c, const char *key, size_t key_len, const char *instance,
                               size_t instance_len, fzn_rpc_config_status_resp_t *out) {
 	memset(out, 0, sizeof(*out));
@@ -14616,6 +14828,45 @@ static int node_config_status(fzn_rpc_t *c, const char *key, size_t key_len, con
 		c->error[0] = '\0';
 	}
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_config_schema(fzn_rpc_t *c, const char *prefix, size_t prefix_len,
+                           fzn_rpc_config_schema_resp_t *out) {
+	/* IN BINARY FIRST, sec 2019: every declaration in one answer, where the
+	 * verb pages them a reply at a time; by the verb from a node of before. */
+	char slashed[FZN_RPC_CONFIG_KEY_MAX + 1] = "";
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	if (prefix_len && !node_key_slashed(prefix, prefix_len, slashed, sizeof slashed))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "not a settings prefix");
+	const int rc = schema_binary(c, slashed, 0, schema_listed, out, NULL, &text);
+	if (!text) return rc;
+	return node_config_schema(c, prefix, prefix_len, out);
+}
+
+int fzn_rpc_config_status(fzn_rpc_t *c, const char *key, size_t key_len, const char *instance,
+                           size_t instance_len, fzn_rpc_config_status_resp_t *out) {
+	/* IN BINARY FIRST, sec 2019: the key's declaration, then its holders,
+	 * each by its verb from a node of before. */
+	char slashed[FZN_RPC_CONFIG_KEY_MAX + 1];
+	node_schema_row_t r;
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	if (!node_key_slashed(key, key_len, slashed, sizeof slashed))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "not a setting's key");
+	if (instance && instance_len)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a node's settings have no instances");
+	int rc = node_schema_of(c, slashed, &r);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!r.estate)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a host setting is not shared with other devices");
+	rc = holders_binary(c, slashed, out, &text);
+	if (text) return node_config_status(c, key, key_len, instance, instance_len, out);
+	if (rc == FZN_RPC_OK && out->count) {
+		(void)fzn_rpc_siblings_each(c, holder_named, out);
+		c->error[0] = '\0';
+	}
+	return rc;
 }
 
 /* The traffic meter on fuzznetd (sec 284), its sec 685. Rows are by family

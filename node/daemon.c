@@ -35040,8 +35040,184 @@ static int local_setting(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 
 static int local_host_setting(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len);
 
+/* THE SETTINGS DECLARED IN BINARY, sec 2019: a row each declaration `list
+ * schema PREFIX` lists, or the one `get schema KEY` answers, from the same
+ * walk the verbs page through (fzn_node_schema_each), then a STATUS. Any
+ * local caller's, as the verbs are: a declaration says nothing of anybody's
+ * configuration. */
+struct schema_rows {
+	int fd, failed;
+};
+
+static int schema_row_put(void *ctx, const fzn_schema_entry_t *e)
+{
+	struct schema_rows *s = ctx;
+	uint8_t row[1500], out[1520];
+	uint32_t row_len = 0, out_len = 0;
+	const size_t key_len = strlen(e->key), def_len = strlen(e->def), unit_len = strlen(e->unit);
+	size_t summary_len = strlen(e->summary);
+
+	/* A SUMMARY PAST THE ROW'S ROOM is cut, as the clients cut it anyway. */
+	if (summary_len > 1024u)
+		summary_len = 1024u;
+	if (fzn_settings_local_schema_row_build(row, sizeof(row), (const uint8_t *)e->key, (uint32_t)key_len,
+	                                        (uint8_t)e->type, (uint8_t)e->scopes, (uint16_t)e->flags, e->min,
+	                                        e->max, (const uint8_t *)e->def, (uint32_t)def_len,
+	                                        (const uint8_t *)e->unit, (uint32_t)unit_len,
+	                                        (const uint8_t *)e->summary, (uint32_t)summary_len, &row_len)
+	            != SITU_OK
+	    || fzn_settings_local_message_build_schema_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len,
+	                                                   &out_len)
+	               != SITU_OK) {
+		say(FZN_ENTRY_WARNING, "node/local", "the declaration of %s would not fit a binary row: left out", e->key);
+		return 1;
+	}
+	if (!local_put(&s->fd, out, out_len)) {
+		s->failed = 1;
+		return 0;
+	}
+	return 1;
+}
+
+static int local_schema(int fd, const uint8_t *msg, size_t len)
+{
+	struct schema_rows s = { fd, 0 };
+	situ_msg_t m;
+	situ_view_t v, b;
+	const uint8_t *key;
+	size_t key_len, n;
+	int exact;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK
+	    || fzn_settings_local_message_body_schema_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a settings request"), 0;
+	key = fzn_settings_local_schema_ask_key_ptr(b);
+	key_len = fzn_settings_local_schema_ask_key_len_get(b);
+	exact = fzn_settings_local_schema_ask_exact_get(b);
+	if (exact && !key_len)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "which setting's declaration?"), 0;
+	n = fzn_node_schema_each(&node_schema, key, key_len, exact, schema_row_put, &s);
+	if (s.failed)
+		return 0;
+	if (exact && !n)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "no such setting is declared"), 0;
+	say(FZN_ENTRY_DEBUG, "node/local", "%zu declarations answered in binary for %s%.*s", n,
+	    exact ? "the key " : "the prefix ", (int)key_len, (const char *)key);
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+static size_t moved_ask(fzn_origin_t origin, fzn_verb_t verb, const char *arg, size_t n, char *reply, size_t cap);
+static int moved_ok(int fd, const char *reply, size_t r, const char **detail);
+static int moved_word(const uint8_t *w, size_t n);
+
+/* WHICH HOSTS HOLD A SETTING'S VERSION, IN BINARY, sec 2019: every page of
+ * `list setting-holders KEY FROM`, run through the verb's own handler, so
+ * whose the question is and what a node without its siblings says stay the
+ * verb's; the version in force as a head row, a row each host, a STATUS. */
+static int local_holders(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	char arg[32u + FZN_SETTING_KEY_MAX + 24u];
+	situ_msg_t m;
+	situ_view_t v, b;
+	const uint8_t *key;
+	size_t key_len, from = 0;
+	int headed = 0;
+	unsigned page;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK
+	    || fzn_settings_local_message_body_holders_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a settings request"), 0;
+	key = fzn_settings_local_holders_ask_key_ptr(b);
+	key_len = fzn_settings_local_holders_ask_key_len_get(b);
+	if (!moved_word(key, key_len))
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a setting's key"), 0;
+	/* A PAGE A REPLY, as many as there are hosts: bounded by the 4096 the
+	 * client reads at most, and by a page that moves nothing. */
+	for (page = 0; page < 4096u; page++) {
+		const char *d = NULL, *p;
+		char *end;
+		unsigned long long version, start, shown, more;
+		size_t r, k, j;
+
+		r = moved_ask(origin, FZN_VERB_LIST, arg,
+		              (size_t)snprintf(arg, sizeof(arg), "setting-holders %.*s %zu", (int)key_len,
+		                               (const char *)key, from),
+		              reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		version = strtoull(d, &end, 10);
+		start = strtoull(end, &end, 10);
+		shown = strtoull(end, &end, 10);
+		more = strtoull(end, &end, 10);
+		if (start != from) {
+			say(FZN_ENTRY_WARNING, "node/local", "setting-holders answered from %llu where %zu was asked", start,
+			    from);
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the holders' pages did not follow"), 0;
+		}
+		if (!headed) {
+			uint8_t row[16], out[24];
+			uint32_t row_len = 0, out_len = 0;
+
+			if (fzn_settings_local_holders_head_build(row, sizeof(row), (uint64_t)version, &row_len) != SITU_OK
+			    || fzn_settings_local_message_build_holders_head(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS,
+			                                                     row, row_len, &out_len)
+			               != SITU_OK
+			    || !local_put(&fd, out, out_len))
+				return 0;
+			headed = 1;
+		}
+		/* EACH `HOST,HELD,HEARD`. */
+		p = end;
+		for (k = 0; k < shown; k++) {
+			uint8_t host[FZN_PUBKEY_LEN], row[64], out[80];
+			uint32_t row_len = 0, out_len = 0;
+			unsigned long long held, heard;
+
+			while (*p == ' ')
+				p++;
+			if (strlen(p) < 2u * FZN_PUBKEY_LEN + 4u || p[2u * FZN_PUBKEY_LEN] != ',')
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a holder's row did not read"), 0;
+			for (j = 0; j < FZN_PUBKEY_LEN; j++) {
+				const int hi = fzn_hex_digit(p[2u * j]), lo = fzn_hex_digit(p[2u * j + 1u]);
+
+				if (hi < 0 || lo < 0)
+					return local_binary_status(fd, FZN_STATUS_ERROR, "a holder's key did not read"), 0;
+				host[j] = (uint8_t)(hi << 4 | lo);
+			}
+			held = strtoull(p + 2u * FZN_PUBKEY_LEN + 1u, &end, 10);
+			if (*end != ',')
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a holder's row did not read"), 0;
+			heard = strtoull(end + 1, &end, 10);
+			p = end;
+			if (fzn_settings_local_holder_row_build(row, sizeof(row), host, (uint64_t)held, (uint64_t)heard,
+			                                        &row_len)
+			            != SITU_OK
+			    || fzn_settings_local_message_build_holder_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row,
+			                                                   row_len, &out_len)
+			               != SITU_OK
+			    || !local_put(&fd, out, out_len))
+				return 0;
+		}
+		from += (size_t)shown;
+		if (!more || !shown)
+			break;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 static int local_settings(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
+	/* THE DECLARATIONS ARE ANY LOCAL CALLER'S, as `list schema` is; who
+	 * holds a setting is the verb's to judge. */
+	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_SCHEMA)
+		return local_schema(fd, msg, len);
+	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOLDERS)
+		return local_holders(fd, origin, msg, len);
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return local_binary_status(fd, FZN_STATUS_DENIED, "decisions are this node's own user's"), 0;
 	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOST_SETTING)

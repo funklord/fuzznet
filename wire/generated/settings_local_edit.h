@@ -310,6 +310,240 @@ static inline situ_err_t fzn_settings_local_host_setting_edit_decode(const situ_
 	return SITU_OK;
 }
 
+/* `schema_ask`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t exact;
+	uint8_t key_len;
+	const uint8_t *key;	/* into your backing */
+	uint32_t key_span;
+} fzn_settings_local_schema_ask_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_settings_local_schema_ask_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_settings_local_schema_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_settings_local_schema_ask_key_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_settings_local_schema_ask_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_settings_local_schema_ask_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_settings_local_schema_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_settings_local_schema_ask_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->exact = (uint8_t)fzn_settings_local_schema_ask_exact_get(view);
+	out->key_len = (uint8_t)fzn_settings_local_schema_ask_key_len_get(view);
+	out->key_span = fzn_settings_local_schema_ask_key_len(view);
+	out->key     = backing + at;
+	for (uint32_t i = 0u; i < out->key_span; i++) {
+		backing[at + i] = fzn_settings_local_schema_ask_key_ptr(view)[i];
+	}
+	at += out->key_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `schema_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t key_len;
+	const uint8_t *key;	/* into your backing */
+	uint32_t key_span;
+	uint8_t type;
+	uint8_t scopes;
+	uint16_t flags;
+	uint64_t min;
+	uint64_t max;
+	uint16_t default_len;
+	const uint8_t *default_value;	/* into your backing */
+	uint32_t default_value_len;
+	uint8_t unit_len;
+	const uint8_t *unit;	/* into your backing */
+	uint32_t unit_span;
+	uint16_t summary_len;
+	const uint8_t *summary;	/* into your backing */
+	uint32_t summary_span;
+} fzn_settings_local_schema_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_settings_local_schema_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_settings_local_schema_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_settings_local_schema_row_key_len(view);
+	*need += fzn_settings_local_schema_row_default_value_len(view);
+	*need += fzn_settings_local_schema_row_unit_len(view);
+	*need += fzn_settings_local_schema_row_summary_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_settings_local_schema_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_settings_local_schema_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_settings_local_schema_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_settings_local_schema_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->key_len = (uint8_t)fzn_settings_local_schema_row_key_len_get(view);
+	out->key_span = fzn_settings_local_schema_row_key_len(view);
+	out->key     = backing + at;
+	for (uint32_t i = 0u; i < out->key_span; i++) {
+		backing[at + i] = fzn_settings_local_schema_row_key_ptr(view)[i];
+	}
+	at += out->key_span;
+	out->type = (uint8_t)fzn_settings_local_schema_row_type_get(view);
+	out->scopes = (uint8_t)fzn_settings_local_schema_row_scopes_get(view);
+	out->flags = (uint16_t)fzn_settings_local_schema_row_flags_get(view);
+	out->min = (uint64_t)fzn_settings_local_schema_row_min_get(view);
+	out->max = (uint64_t)fzn_settings_local_schema_row_max_get(view);
+	out->default_len = (uint16_t)fzn_settings_local_schema_row_default_len_get(view);
+	out->default_value_len = fzn_settings_local_schema_row_default_value_len(view);
+	out->default_value     = backing + at;
+	for (uint32_t i = 0u; i < out->default_value_len; i++) {
+		backing[at + i] = fzn_settings_local_schema_row_default_value_ptr(view)[i];
+	}
+	at += out->default_value_len;
+	out->unit_len = (uint8_t)fzn_settings_local_schema_row_unit_len_get(view);
+	out->unit_span = fzn_settings_local_schema_row_unit_len(view);
+	out->unit     = backing + at;
+	for (uint32_t i = 0u; i < out->unit_span; i++) {
+		backing[at + i] = fzn_settings_local_schema_row_unit_ptr(view)[i];
+	}
+	at += out->unit_span;
+	out->summary_len = (uint16_t)fzn_settings_local_schema_row_summary_len_get(view);
+	out->summary_span = fzn_settings_local_schema_row_summary_len(view);
+	out->summary     = backing + at;
+	for (uint32_t i = 0u; i < out->summary_span; i++) {
+		backing[at + i] = fzn_settings_local_schema_row_summary_ptr(view)[i];
+	}
+	at += out->summary_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `holders_ask`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t key_len;
+	const uint8_t *key;	/* into your backing */
+	uint32_t key_span;
+} fzn_settings_local_holders_ask_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_settings_local_holders_ask_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_settings_local_holders_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_settings_local_holders_ask_key_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_settings_local_holders_ask_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_settings_local_holders_ask_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_settings_local_holders_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_settings_local_holders_ask_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->key_len = (uint8_t)fzn_settings_local_holders_ask_key_len_get(view);
+	out->key_span = fzn_settings_local_holders_ask_key_len(view);
+	out->key     = backing + at;
+	for (uint32_t i = 0u; i < out->key_span; i++) {
+		backing[at + i] = fzn_settings_local_holders_ask_key_ptr(view)[i];
+	}
+	at += out->key_span;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `fork_row`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

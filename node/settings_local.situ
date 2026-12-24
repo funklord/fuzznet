@@ -29,6 +29,11 @@ enum op : u8 {
 	backup_row  = 142, // an answer: when
 	backup_not_kept = 143, // the last backup made here was not kept, as `remove backup` (sec 1979)
 	host_setting = 150, // another host's setting set or cleared, as `set|remove setting host=HOST` (sec 2002)
+	schema       = 151, // the settings declared under a prefix, or one by its key, as `list|get schema` (sec 2019)
+	schema_row   = 152, // an answer: one declaration
+	holders      = 153, // which of this user's hosts hold a setting's version, as `list setting-holders` (sec 2019)
+	holders_head = 154, // an answer: the version in force here
+	holder_row   = 155, // an answer: one host and what it holds
 	default  = error,
 }
 
@@ -73,6 +78,55 @@ struct host_setting {
 	u8   key[key_len];
 	u16  value_len [max = 256];
 	u8   value[value_len];
+}
+
+// THE SETTINGS DECLARED: EXACT 0 every one whose key begins KEY, every one
+// for none, as `list schema [PREFIX]`; EXACT 1 the one KEY is, a family's
+// instance's included, as `get schema KEY`. A schema_row each, then a STATUS.
+struct schema_ask {
+	u8   exact [max = 1];
+	u8   key_len [max = 64];
+	u8   key[key_len];
+}
+
+// ONE DECLARATION in state/schema.h's terms: TYPE its fzn_schema_type_t,
+// SCOPES FZN_SCHEMA_ESTATE and FZN_SCHEMA_HOST, FLAGS its FZN_SCHEMA_ bits
+// whole; MIN and MAX a count's or duration's bounds, a text's length; the
+// default as it would be written, the unit shown, the summary -- raw.
+struct schema_row {
+	u8   key_len [min = 1, max = 64];
+	u8   key[key_len];
+	u8   type;
+	u8   scopes [max = 3];
+	u16  flags;
+	u64  min;
+	u64  max;
+	u16  default_len [max = 256];
+	u8   default_value[default_len];
+	u8   unit_len [max = 32];
+	u8   unit[unit_len];
+	u16  summary_len [max = 1024];
+	u8   summary[summary_len];
+}
+
+// A SETTING'S KEY whose holders are asked: a holders_head, a holder_row each
+// of this user's other hosts, then a STATUS.
+struct holders_ask {
+	u8   key_len [min = 1, max = 64];
+	u8   key[key_len];
+}
+
+// THE VERSION IN FORCE HERE, 0 for none.
+struct holders_head {
+	u64  version;
+}
+
+// ONE HOST: the version it is known to hold, 0 for none or behind; when
+// this host last heard its position, ms, 0 for never.
+struct holder_row {
+	u8   host[32];
+	u64  held;
+	u64  heard;
 }
 
 // SUBJECT what was decided; HOST who decided this side; AT its record's
@@ -161,6 +215,11 @@ struct message {
 		case op.backup_row:  backup_row  backup_row;
 		case op.backup_not_kept: nothing backup_not_kept;
 		case op.host_setting: host_setting host_setting;
+		case op.schema:       schema_ask   schema;
+		case op.schema_row:   schema_row   schema_row;
+		case op.holders:      holders_ask  holders;
+		case op.holders_head: holders_head holders_head;
+		case op.holder_row:   holder_row   holder_row;
 		default: error;
 	}
 }

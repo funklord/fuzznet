@@ -6587,6 +6587,116 @@ static void test_identity_calls_in_binary(void)
 	}
 }
 
+/* A DECLARATION framed onto answer `i`, sec 2019. */
+static void schema_onto(struct bscript *s, size_t i, const char *key, uint8_t type, uint8_t scopes, uint16_t flags,
+                        const char *def, const char *summary)
+{
+	uint8_t row[400], m[420];
+	uint32_t row_len = 0, n = 0;
+
+	if (fzn_settings_local_schema_row_build(row, sizeof(row), (const uint8_t *)key, (uint32_t)strlen(key), type,
+	                                        scopes, flags, 1u, 9u, (const uint8_t *)def, (uint32_t)strlen(def),
+	                                        (const uint8_t *)"s", 1u, (const uint8_t *)summary,
+	                                        (uint32_t)strlen(summary), &row_len)
+	            == SITU_OK
+	    && fzn_settings_local_message_build_schema_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n)
+	               == SITU_OK)
+		framed(s, i, m, n);
+}
+
+static void holder_onto(struct bscript *s, size_t i, uint8_t first, uint64_t held)
+{
+	uint8_t host[32], row[64], m[80];
+	uint32_t row_len = 0, n = 0;
+
+	memset(host, first, sizeof(host));
+	if (fzn_settings_local_holder_row_build(row, sizeof(row), host, held, 1700000000000ull, &row_len) == SITU_OK
+	    && fzn_settings_local_message_build_holder_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n)
+	               == SITU_OK)
+		framed(s, i, m, n);
+}
+
+/* THE DECLARATIONS AND A SETTING'S HOLDERS IN BINARY, sec 2019: each
+ * request's bytes, the rows read in the schema's shape -- a family and a
+ * verb's key left out as the verb's are -- one key read alone, a type this
+ * client does not know read as text, the holders with the version in force,
+ * a host setting refused before its holders are asked, a list cut before
+ * its STATUS refused, and the verbs asked of a node of before. */
+static void test_settings_schema_in_binary(void)
+{
+	static struct bscript all, net, status, host, cut;
+	static fzn_rpc_config_schema_resp_t out;
+	static fzn_rpc_config_status_resp_t held;
+	uint8_t head[16], m[32];
+	uint32_t head_len = 0, n = 0;
+
+	schema_onto(&all, 0, "relay/enabled", 1, FZN_SCHEMA_ESTATE | FZN_SCHEMA_HOST,
+	            FZN_SCHEMA_RESTART | FZN_SCHEMA_ADVERTISED, "off", "relay for others");
+	schema_onto(&all, 0, "retention/", 5, FZN_SCHEMA_ESTATE, 0, "", "a family");
+	schema_onto(&all, 0, "sticker/pack", 5, FZN_SCHEMA_ESTATE, FZN_SCHEMA_VERB, "", "a verb's");
+	schema_onto(&all, 0, "net/address", 9, FZN_SCHEMA_HOST, FZN_SCHEMA_SENSITIVE, "", "where, a type unknown");
+	status_onto(&all, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &all);
+	CHECK(fzn_rpc_config_schema(&c, "", 0, &out) == FZN_RPC_OK && out.count == 2u && all.at == 1u
+	              && all.asked_len[0] == 4u && all.asked[0][0] == FZN_CMD_SETTINGS && all.asked[0][1] == 0x97
+	              && all.asked[0][2] == 0u && all.asked[0][3] == 0u,
+	      "the declarations were not asked in binary in one request, or a family or verb's key was kept");
+	CHECK(!strcmp(out.entries[0].key, "relay.enabled") && out.entries[0].type == FZN_SCHEMA_FLAG
+	              && out.entries[0].scopes == (FZN_SCHEMA_ESTATE | FZN_SCHEMA_HOST)
+	              && out.entries[0].flags == (FZN_SCHEMA_RESTART | FZN_SCHEMA_ADVERTISED)
+	              && !strcmp(out.entries[0].default_value, "off") && !strcmp(out.entries[0].summary, "relay for others")
+	              && !strcmp(out.entries[0].unit, "s") && out.entries[0].min == 1 && out.entries[0].max == 9,
+	      "a declaration read in binary lost its type, scopes, flags, bounds, default, unit or summary");
+	CHECK(!strcmp(out.entries[1].key, "net.address") && out.entries[1].type == FZN_SCHEMA_TEXT
+	              && out.entries[1].scopes == FZN_SCHEMA_HOST && out.entries[1].flags == FZN_SCHEMA_SENSITIVE,
+	      "a type this client does not know was not read as text");
+
+	schema_onto(&net, 0, "net/address", 4, FZN_SCHEMA_HOST, 0, "", "where");
+	status_onto(&net, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &net);
+	CHECK(fzn_rpc_config_schema(&c, "net", 3, &out) == FZN_RPC_OK && out.count == 1u && net.asked_len[0] == 7u
+	              && net.asked[0][2] == 0u && net.asked[0][3] == 3u && !memcmp(net.asked[0] + 4, "net", 3),
+	      "a subtree's declarations were not asked by its prefix in binary");
+
+	schema_onto(&cut, 0, "relay/enabled", 1, FZN_SCHEMA_ESTATE, 0, "off", "relay");
+	bon(&c, &cut);
+	CHECK(fzn_rpc_config_schema(&c, "", 0, &out) != FZN_RPC_OK && c.unreadable,
+	      "declarations cut before their STATUS were taken as all of them");
+
+	/* WHO HOLDS AN ESTATE SETTING: its declaration alone, then its holders. */
+	schema_onto(&status, 0, "message/unsend", 1, FZN_SCHEMA_ESTATE, 0, "off", "unsend");
+	status_onto(&status, 0, FZN_STATUS_OK, NULL);
+	if (fzn_settings_local_holders_head_build(head, sizeof(head), 7u, &head_len) == SITU_OK
+	    && fzn_settings_local_message_build_holders_head(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, head, head_len, &n)
+	               == SITU_OK)
+		framed(&status, 1, m, n);
+	holder_onto(&status, 1, 0xab, 7u);
+	holder_onto(&status, 1, 0xcd, 0u);
+	status_onto(&status, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &status);
+	CHECK(fzn_rpc_config_status(&c, "message.unsend", 14, NULL, 0, &held) == FZN_RPC_OK && held.local_seq == 7u
+	              && held.count == 2u && !strcmp(held.rows[0].name, "abababababababab") && held.rows[0].acked == 7u
+	              && held.rows[1].acked == 0u && status.asked[0][1] == 0x97 && status.asked[0][2] == 1u
+	              && status.asked[0][3] == 14u && !memcmp(status.asked[0] + 4, "message/unsend", 14)
+	              && status.asked[1][1] == 0x99 && status.asked[1][2] == 14u
+	              && !memcmp(status.asked[1] + 3, "message/unsend", 14),
+	      "a setting's holders were not asked and read in binary after its declaration");
+
+	schema_onto(&host, 0, "net/address", 4, FZN_SCHEMA_HOST, 0, "", "where");
+	status_onto(&host, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &host);
+	CHECK(fzn_rpc_config_status(&c, "net.address", 11, NULL, 0, &held) == FZN_RPC_ERR_MALFORMED && host.at == 1u,
+	      "a host setting's holders were asked of the node");
+	{
+		static struct script old = { { "ok 1 0 relay/enabled,flag,estate,0,1,off,-,-,relay" }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &old);
+		CHECK(fzn_rpc_config_schema(&c, "", 0, &out) == FZN_RPC_OK && out.count == 1u
+		              && !strcmp(old.asked[0], "list schema 0"),
+		      "a node reading no binary was not asked `list schema`");
+	}
+}
+
 /* ONE SIBLING framed onto answer `i`, sec 1176. */
 static void sibling_onto(struct bscript *s, size_t i, uint8_t first, uint8_t paired, const char *where,
                          const char *name)
@@ -7616,6 +7726,7 @@ int main(void)
 	test_note_open_in_binary();
 	test_older_note_calls_in_binary();
 	test_identity_calls_in_binary();
+	test_settings_schema_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();

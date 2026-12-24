@@ -291,10 +291,27 @@ int main(int argc, char **argv)
 	ASK(fzn_rpc_sticker_list, &stickers);
 	/* EVERY SETTING THE NODE DECLARES, each row in the schema's words, and
 	 * one read back with where it stands. */
-	ASK(fzn_rpc_config_schema, "", 0, &schema);
+	BINARY(fzn_rpc_config_schema, "", 0, &schema);
 	if (!schema.count) {
 		failed++;
 		fprintf(stderr, "rpc_probe: the node declared no settings\n");
+	}
+	/* THE DECLARATIONS AND WHO HOLDS A SETTING, IN BINARY (sec 2019): one
+	 * subtree read by the binary leg, its rows the whole schema's, and the
+	 * holders of an estate setting a fresh host has none of. */
+	{
+		static fzn_rpc_config_schema_resp_t net;
+		static fzn_rpc_config_status_resp_t holders;
+		size_t k, whole = 0;
+
+		BINARY(fzn_rpc_config_schema, "net", 3, &net);
+		for (k = 0; k < schema.count; k++)
+			whole += !strncmp(schema.entries[k].key, "net", 3);
+		if (!net.count || net.count != whole) {
+			failed++;
+			fprintf(stderr, "rpc_probe: the net subtree read %zu declarations of %zu\n", net.count, whole);
+		}
+		BINARY(fzn_rpc_config_status, "message.unsend", 14, NULL, 0, &holders);
 	}
 	ASK(fzn_rpc_config_get, "net.address", 11, &setting);
 
