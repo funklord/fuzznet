@@ -180,8 +180,10 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addLayout(again);
 	col->addWidget(m_status);
 
-	connect(m_tree, &QTreeWidget::currentItemChanged,
-	        [this](QTreeWidgetItem *, QTreeWidgetItem *) { show_chosen(); });
+	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *, QTreeWidgetItem *) {
+		show_chosen();
+		date_follows_choice();
+	});
 	fzn_choose_on_accessible_select(m_tree, nullptr);
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
@@ -239,11 +241,29 @@ bool fzn_photo_view::open_date()
 	if (!it || !it->parent())
 		return false;
 	m_dating = it->data(0, ROLE_ROOT).toByteArray();
+	m_dating_said = it->text(0);
 	const QDateTime at = QDateTime::fromString(it->data(0, ROLE_TAKEN).toString(), QStringLiteral("yyyy-MM-ddTHH:mm:ss"));
 	m_date->setDateTime(at.isValid() ? at : QDateTime(QDate::currentDate(), QTime(12, 0)));
 	m_date_bar->show();
 	m_date->setFocus();
 	return true;
+}
+
+/* THE DATE IS THE PHOTOGRAPH's IT WAS OPENED ON, sec 2025: open for A
+ * with B chosen, Save wrote A's date while B was shown. Another chosen,
+ * or A gone in a refresh, closes it, said. */
+void fzn_photo_view::date_follows_choice()
+{
+	QTreeWidgetItem *it = chosen();
+
+	if (m_photo_filling || !date_open())
+		return;
+	if (it && it->parent() && it->data(0, ROLE_ROOT).toByteArray() == m_dating)
+		return;
+	m_date_bar->hide();
+	m_status->setText(tr("The date being adjusted for %1 was not saved: another was chosen, or it is no longer "
+	                     "listed.")
+	                          .arg(m_dating_said));
 }
 
 bool fzn_photo_view::save_date()
@@ -343,6 +363,7 @@ bool fzn_photo_view::refresh()
 	for (int i = 0; i < m_tree->topLevelItemCount(); i++)
 		if (!m_tree->topLevelItem(i)->isExpanded())
 			folded.insert(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString());
+	m_photo_filling = true;
 	m_tree->clear();
 	m_thumbs_wanted.clear();
 	QTreeWidgetItem *month = nullptr, *again = nullptr;
@@ -419,7 +440,9 @@ bool fzn_photo_view::refresh()
 	if (again)
 		m_tree->setCurrentItem(again);
 	apply_filter();
+	m_photo_filling = false;
 	answer.restore();
+	date_follows_choice();
 	return true;
 }
 

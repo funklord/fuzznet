@@ -59,6 +59,8 @@ static char k_asked[32];
  * not; what marking lost answers; a take-out refused. */
 static int only_backup_in_charge, revoke_refused, out_waits;
 static const char *lost_reply;
+/* THE BACKUP GONE FROM THE ESTATE, sec 2025. */
+static int backup_gone;
 /* WHAT A LOST DEVICE SET AFTER ITS LINE, undone here: its name among it. */
 static int name_undone;
 /* JOINING (sec 1992): this host's own address, set or not; joined, it serves as ROOT and backup03
@@ -105,6 +107,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "get hostup fedcba9876543210") && joined)
 		return (size_t)snprintf(reply, cap, "ok idle - 3\n");
+	if (backup_gone && !strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 " SNURRA ",-,paired,9,-\n");
+	if (backup_gone && !strcmp(line, "list machine"))
+		return (size_t)snprintf(reply, cap, "ok 2 " DESK_M "," SELF " " DESK_M "," SNURRA "\n");
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 " SNURRA ",-,paired,9,- " BACKUP ",192.0.2.3:4000,paired,9,backup03\n");
 	if (!strcmp(line, "list machine"))
@@ -286,6 +292,61 @@ int main(int argc, char **argv)
 	      "the idle time was not set on the machine's peer");
 	CHECK(v.set_setting("raid/scrub", "") && !strcmp(last_hold, "remove setting host=" BACKUP " raid/scrub"),
 	      "a program's setting was not taken away");
+	/* CHANGE... IS THE MACHINE's IT WAS OPENED FOR, sec 2025: opened for the
+	 * backup, the desk chosen, and Enter set it on the desk. */
+	if (tree) {
+		std::function<QAction *(QMenu *)> change = [&change](QMenu *menu) -> QAction * {
+			for (QAction *a : menu->actions()) {
+				if (a->menu())
+					if (QAction *in = change(a->menu()))
+						return in;
+				if (a->text().startsWith(QStringLiteral("Change (now lan")))
+					return a;
+			}
+			return nullptr;
+		};
+		QTreeWidgetItem *backup = nullptr;
+		for (int i = 0; i < tree->topLevelItemCount(); i++)
+			if (tree->topLevelItem(i)->data(0, Qt::UserRole).toString() == QStringLiteral(BACKUP_M))
+				backup = tree->topLevelItem(i);
+		QLineEdit *edit = nullptr;
+		fzn_menu_set_exec([&change](QMenu *menu, QWidget *, const QPoint &) -> QAction * { return change(menu); });
+		v.show();
+		app.processEvents();
+		if (backup)
+			tree->customContextMenuRequested(tree->visualItemRect(backup).center());
+		fzn_menu_set_exec(nullptr);
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->isVisible() && e->text().startsWith(QStringLiteral("lan ")))
+				edit = e;
+		CHECK(backup && edit, "fixture: Change... opened for the backup");
+		v.choose(DESK_M);
+		CHECK(edit && edit->isHidden() && v.status().contains("was not set on backup03"),
+		      "Change... opened for the backup stayed open with the desk chosen");
+		last_hold[0] = '\0';
+		if (edit) {
+			edit->setText(QStringLiteral("lan 11:22:33:44:55:66"));
+			Q_EMIT edit->returnPressed();
+		}
+		CHECK(!last_hold[0] && edit && edit->isHidden() && v.status().contains("was not set on backup03"),
+		      "Change... opened for the backup followed the choice to the desk and set it there");
+		/* AND THE BACKUP GONE in a refresh while it is open: nothing set. */
+		v.choose(BACKUP_M);
+		fzn_menu_set_exec([&change](QMenu *menu, QWidget *, const QPoint &) -> QAction * { return change(menu); });
+		if (backup)
+			tree->customContextMenuRequested(tree->visualItemRect(backup).center());
+		fzn_menu_set_exec(nullptr);
+		backup_gone = 1;
+		CHECK(edit && edit->isVisible() && v.refresh(), "fixture: Change... open for the backup, and it gone");
+		last_hold[0] = '\0';
+		if (edit)
+			Q_EMIT edit->returnPressed();
+		CHECK(!last_hold[0] && v.status().contains("no longer listed"), "a setting was set for a machine gone");
+		backup_gone = 0;
+		(void)v.refresh();
+		v.hide();
+		v.choose(BACKUP_M);
+	}
 
 	/* LOST OR STOLEN (sec 1831): asked since when, and nothing marked until
 	 * that is answered; marked, the row says so, what is left to do is said,

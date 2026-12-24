@@ -265,6 +265,17 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(m_edit);
 	connect(m_edit, &QLineEdit::returnPressed, this, [this]() {
 		m_edit->hide();
+		/* THE MACHINE IT WAS OPENED FOR, sec 2025: opened for A, it followed
+		 * the choice to B and set B. Another chosen, or A gone, nothing is
+		 * set, said. */
+		if (m_chosen_machine != m_edit_machine || m_chosen_peer != m_edit_peer) {
+			edit_moved();
+			return;
+		}
+		if (chosen_peers().isEmpty()) {
+			m_status->setText(tr("%1 is no longer listed; %2 was not set.").arg(m_edit_said, m_edit->accessibleName()));
+			return;
+		}
 		(void)set_setting(m_edit_key, m_edit->text().trimmed());
 	});
 	connect(m_machines, &QPushButton::clicked, [this]() { show_peers(false); });
@@ -272,6 +283,8 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
 		m_chosen_machine = now ? now->data(0, Qt::UserRole).toString() : QString();
 		m_chosen_peer = now ? now->data(0, Qt::UserRole + 1).toString() : QString();
+		if (!m_edit->isHidden() && (m_chosen_machine != m_edit_machine || m_chosen_peer != m_edit_peer))
+			edit_moved();
 		if (m_on_chosen)
 			m_on_chosen(m_chosen_machine, m_chosen_peer);
 	});
@@ -419,6 +432,9 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 				(void)set_setting(s.key, QString());
 			} else if (s.values.isEmpty()) {
 				m_edit_key = s.key;
+				m_edit_machine = m_chosen_machine;
+				m_edit_peer = m_chosen_peer;
+				m_edit_said = machine_name(chosen_machine());
 				m_edit->setAccessibleName(s.label);
 				m_edit->setPlaceholderText(s.label);
 				m_edit->setText(setting(s.key));
@@ -452,6 +468,15 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	for (int i = 0; i < theirs.size(); i++)
 		if (picked == theirs[i])
 			m_actions[i].second(m_chosen_machine, m_chosen_peer);
+}
+
+/* THE SETTING TYPED FOR ANOTHER MACHINE THAN THE ONE CHOSEN NOW, sec 2025:
+ * put away, and said, rather than set on the one chosen since. */
+void fzn_estate_tree::edit_moved()
+{
+	m_edit->hide();
+	m_status->setText(tr("%1 was not set on %2: another was chosen. Open it again from the machine's menu.")
+	                          .arg(m_edit->accessibleName(), m_edit_said));
 }
 
 /* WHEN IT WAS LAST IN HAND, as a second menu: the answer is the line between

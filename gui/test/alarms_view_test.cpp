@@ -31,6 +31,8 @@ static int checks, failures;
 #define BACKUP "fedcba9876543210"
 
 static int silent, none, wake_seen, asked;
+/* THE RAID UNSEEN AGAIN, or the clock's alarm gone (sec 2025). */
+static int raid_unseen, clock_gone;
 static char last_seen[128];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -42,6 +44,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list alarm 0")) {
 		if (none)
 			return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+		if (clock_gone)
+			return (size_t)snprintf(reply, cap,
+			                        "ok 0 2 0 " BACKUP ",raidcfgd.array,critical,1700000200,1,RAID%%206%%20degraded "
+			                        LAPTOP ",fzn.hostup.wake." BACKUP ",error,1700000100,%d,host%%20" BACKUP "%%20is%%20needed\n",
+			                        wake_seen);
+		if (raid_unseen)
+			return (size_t)snprintf(reply, cap,
+			                        "ok 0 3 0 " LAPTOP ",fzn.clock,warning,1700000000,0,this%%20machine's%%20clock%%20is%%2090%%20s%%20ahead "
+			                        BACKUP ",raidcfgd.array,critical,1700000200,0,RAID%%206%%20degraded "
+			                        LAPTOP ",fzn.hostup.wake." BACKUP ",error,1700000100,%d,host%%20" BACKUP "%%20is%%20needed\n",
+			                        wake_seen);
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 3 0 " LAPTOP ",fzn.clock,warning,1700000000,0,this%%20machine's%%20clock%%20is%%2090%%20s%%20ahead "
 		                        BACKUP ",raidcfgd.array,critical,1700000200,1,RAID%%206%%20degraded "
@@ -125,6 +138,32 @@ int main(int argc, char **argv)
 		CHECK(w.refresh() && w.rows().size() == 3 && w.unseen() == 1 && t->item(0, 1) != first,
 		      "an alarm seen elsewhere was not shown at the next refresh");
 		wake_seen = 0;
+	}
+	/* THE ALARM CHOSEN, NOT ITS MACHINE's FIRST, sec 2025: kept by the
+	 * machine's name, the clock's chosen and a refill that moved the RAID
+	 * above chose the laptop's first, and Mark seen marked the wake. */
+	{
+		fzn_alarms_view w(node, nullptr);
+		auto *t = w.findChild<QTableWidget *>();
+		CHECK(w.refresh() && t && t->rowCount() == 3 && w.rows().value(1).contains("clock"), "fixture: the clock second");
+		w.select(1);
+		raid_unseen = 1;
+		CHECK(w.refresh() && w.rows().value(2).contains("clock") && t && t->currentRow() == 2,
+		      "a refill chose the machine's first alarm, not the one chosen");
+		last_seen[0] = '\0';
+		CHECK(w.mark_seen() && !strcmp(last_seen, LAPTOP " fzn.clock seen"), "Mark seen marked another of the machine's alarms");
+		raid_unseen = 0;
+		CHECK(w.refresh() && w.rows().value(1).contains("clock"), "fixture: the clock second again");
+		w.select(1);
+		clock_gone = 1;
+		QPushButton *mark = nullptr;
+		for (QPushButton *b : w.findChildren<QPushButton *>())
+			if (b->text() == QStringLiteral("Mark seen"))
+				mark = b;
+		last_seen[0] = '\0';
+		CHECK(w.refresh() && t && t->currentRow() < 0 && mark && !mark->isEnabled() && !w.mark_seen() && !last_seen[0],
+		      "the clock's alarm gone left another of the machine's chosen");
+		clock_gone = 0;
 	}
 	fzn_test_shot(&v, "alarms_view");
 

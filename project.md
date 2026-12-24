@@ -99798,3 +99798,79 @@ binary leg. Sabotage: `machines-store-unrouted`, `machines-log-*`, `machines-nam
 - `fzn_rpc_library_detail` (`node_library_fill`, a file's detail a row at a time), a join
   request's device name (`set setting host host/name`, which SETTINGS' `setting` could carry)
   and `fzn_rpc_visitor_narrow`'s `get visit-subjects PRINCIPAL` were not reached.
+
+## 2025. An act goes to the subject it was asked about, 2026-12-24 {#act-on-asked}
+
+Status:  settled 2026-12-24
+Decides: act-on-asked
+
+fuzzypickles swept gui/ for one shape: a refresh, a poll, a dialog's own event loop or a
+failed read leaves a row, a chooser, an armed press or a kept value of the subject before,
+and the person's next act hits another subject. Each place now keeps the subject's identity
+from when the person chose it or the view asked about it -- a key, an id, a root, never a
+row number or a display name -- finds it again after, and refuses with words where it is
+gone; a setting not read is not shown as its default.
+
+- **Governance, Replace** (`gui/governance_view.cpp`): "Replace phone by desk?" acted on
+  the choosers as they stood at the press. The question keeps the keys it named; a chooser
+  moved under it takes it back, said; a refresh that loses either device takes it back,
+  said ("phone is no longer among your devices").
+- **Group, armed presses** (`gui/group_view.cpp`): Remove armed for carol in family was the
+  second press of Remove for carol in work. Choosing another group disarms; so is Leave.
+- **Location, Share mine** (`gui/location_view.cpp`): the contact chosen missing from a
+  refill (the contacts unread) left the first chosen for the person (sec 1233's rule), and
+  Share went there. Nothing is chosen, said, until the person chooses or the contact is
+  back, when it is chosen again.
+- **Contacts, Remove and Reject** (`gui/contacts_view.cpp`): armed by the Name field's
+  text -- Remove asked about the name typed and removed the row's; two requests giving no
+  name shared one arming. Both arm on the row's key and say the row's name, or the
+  nameless request's key.
+- **Tasks, Mark done** (`gui/tasks_view.cpp`): the place was a row number, so a task
+  arriving above put another under Mark done, and a ticked box's queued ask marked the
+  row's new task. The task is kept by id; sec 1732's "the next takes its place" holds for
+  a task this view just marked done, and one gone otherwise leaves none chosen, said under
+  a kept answer.
+- **Photos, Adjust date** (`gui/photo_view.cpp`): opened for A, B chosen, Save wrote A's
+  date while B was shown. Another chosen, or A gone in a refresh, closes it, said; a
+  refresh keeping A leaves it open.
+- **Alarms, Mark seen** (`gui/alarms_view.cpp`): kept by the machine's name, a refill
+  chose that machine's first alarm. Kept by raiser key and subject; one gone leaves none.
+- **Machines, Change...** (`gui/estate_tree.cpp`): the setting editor opened for A
+  followed the choice to B and set B. It belongs to the row it was opened for; another
+  chosen puts it away, said, and a machine gone refuses at Enter.
+- **Library, Save and Share** (`gui/library_view.cpp`): the file was read after the file
+  dialog or the menu, whose event loop let a poll or a host following what plays move the
+  choice. The root is taken at the press and chosen again after; one gone is said.
+- **Objects, the new value** (`gui/objects_view.cpp`): each refresh made the chooser
+  again, its first word back, and Set sent it. Made again only for another object or new
+  words, the word chosen kept where still allowed; a held set's row found by name.
+- **Settings not read** (`gui/library_view.cpp` keeps, `gui/duplicates_page.cpp`'s mode,
+  copy kept and ways): an unreadable setting was shown as its default, and one tick wrote
+  over what was set. The control is greyed with why; a change asked anyway is refused, said.
+- **Search, Open** (`gui/search_view.cpp`): kept by row number, a late host's better hit
+  took the chosen hit's row. Kept by store and key.
+- **Stickers, Let go and Save** (`gui/sticker_picker_view.cpp`): armed by the pack's place,
+  a refresh that put another pack there let that one go at one press; Save after its dialog
+  saved whatever pack had the place. Both by the pack's root.
+
+Checked and left: `gui/logins_view.cpp` arms each act on the audience and the device's or
+principal's key already. Not here: `notebook_view` and `conversation_view` (other work).
+
+*Rejected:* refusing at the press alone where the subject can be found again -- the person
+asked about it and it is still there; and taking a dialog's subject from the row at its
+close with a check that it is the same -- the same answer by more steps.
+
+**Tests:** in each view's test, a check that fails at 814b1eb2: `governance_view_test`
+(a chooser moved, the phone gone), `group_view_test` (Remove and Leave across groups),
+`location_view_test` (dan unread, still unread, back), `contacts_view_test` (Remove's
+name, two nameless requests), `tasks_view_test` (a task above, one gone, a queued tick,
+the next in place), `photo_view_test` (another chosen, the copy gone, a refresh keeping
+it), `alarms_view_test`, `estate_tree_test` (the desk chosen, the backup gone),
+`library_view_test` (Save through the file dialog, Share through the menu, the keep ticks
+and the duplicates' three settings unread), `objects_view_test`, `search_view_test`,
+`sticker_picker_view_test`. Sabotage: 30 entries named for their views, each caught by
+hand; six older entries whose text moved (`tasks-view-refresh-drops-row`,
+`tasks-box-ticks-nothing`, `group-view-stale-roster`, `location-nobody-chosen-first`,
+`sticker-picker-let-go-unasked`, `contacts-view-remove-unasked`) point at the new text,
+each caught again. Not sabotaged: the sticker pack saved after its dialog (no test
+drives that dialog) and the library's file gone while its dialog was open.

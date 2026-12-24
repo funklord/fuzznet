@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QApplication>
+#include <QComboBox>
 #include <QTableWidget>
 
 #include <stdio.h>
@@ -42,6 +43,8 @@ static int siblings_known = 1;
 static char lamp[16] = "off";
 static const char *set_reply = "ok";
 static int silent;
+/* THE LAMP DIMS TOO, a word added to it (sec 2025). */
+static int lamp_dims;
 static char last_set[128];
 static char last_change[128]; /* the last add or remove asked */
 static const char *change_reply = "ok";
@@ -52,8 +55,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (silent)
 		return 0;
 	if (strcmp(line, "list object 0") == 0)
-		return (size_t)snprintf(reply, cap, "ok 0 2 0 lamp,%s,1700000000000,%s,on|off note,-,-,-,*\n", lamp,
-		                        lamp_by);
+		return (size_t)snprintf(reply, cap, "ok 0 2 0 lamp,%s,1700000000000,%s,%s note,-,-,-,*\n", lamp,
+		                        lamp_by, lamp_dims ? "on|dim|off" : "on|off");
 	if (strcmp(line, "get identity") == 0)
 		return (size_t)snprintf(reply, cap, "ok " SELF " " USER "\n");
 	if (strcmp(line, "list sibling 0") == 0)
@@ -110,6 +113,41 @@ int main(int argc, char **argv)
 	CHECK(v.offered().isEmpty(), "an object taking any word offered a list");
 	v.choose("hello");
 	CHECK(v.set() && strcmp(last_set, "note hello") == 0, "a typed value was not sent");
+
+	/* THE VALUE CHOSEN KEPT ACROSS A REFRESH, sec 2025: the chooser made
+	 * again put its first word back, and Set sent "on" for "off"; a word
+	 * half typed went too. */
+	v.select(0);
+	v.choose("off");
+	{
+		int moved = 0;
+		QComboBox *values = nullptr;
+		for (QComboBox *c : v.findChildren<QComboBox *>())
+			if (c->accessibleName() == "The chosen object's new value")
+				values = c;
+		const QMetaObject::Connection watch =
+		        values ? QObject::connect(values, QOverload<int>::of(&QComboBox::currentIndexChanged),
+		                                  [&moved](int) { moved++; })
+		               : QMetaObject::Connection();
+		CHECK(values && v.refresh() && !moved, "a refresh with the same object and words made the value chooser again");
+		QObject::disconnect(watch);
+	}
+	CHECK(v.refresh() && v.set() && strcmp(last_set, "lamp off") == 0,
+	      "a refresh put the lamp's first word back over the one chosen, and Set sent it");
+	/* NEW WORDS FOR IT: the chooser made again, the word chosen kept. */
+	v.choose("off");
+	lamp_dims = 1;
+	last_set[0] = '\0';
+	CHECK(v.refresh() && v.offered() == QStringList({ "on", "dim", "off" }) && v.set() && strcmp(last_set, "lamp off") == 0,
+	      "new words for the lamp put its first word back over the one chosen");
+	lamp_dims = 0;
+	(void)v.refresh();
+	v.select(1);
+	v.choose("draft");
+	CHECK(v.refresh() && v.set() && strcmp(last_set, "note draft") == 0, "a refresh took away the word being typed");
+	v.select(0);
+	v.choose("on");
+	CHECK(v.set() && strcmp(last_set, "lamp on") == 0, "fixture: the lamp on again");
 
 	/* HELD: taken, written a moment later, and said so. */
 	set_reply = "ok held";

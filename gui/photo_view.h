@@ -138,6 +138,9 @@ private:
 	QWidget *m_date_bar;
 	class QDateTimeEdit *m_date;
 	QByteArray m_dating; /* the photograph's root */
+	QString m_dating_said; /* and as its row says it, sec 2025 */
+	bool m_photo_filling = false;
+	void date_follows_choice();
 	QLabel *m_status;
 	QString m_filter_said;
 };

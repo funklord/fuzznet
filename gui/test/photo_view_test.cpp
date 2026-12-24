@@ -18,6 +18,7 @@
 #include "../photo_view.h"
 #include "find_keys.h"
 #include "shot.h"
+#include "../keep_place.h"
 
 extern "C" {
 #include "../../node/library_binary.h"
@@ -27,6 +28,7 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QLabel>
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QTreeWidget>
@@ -313,7 +315,23 @@ int main(int argc, char **argv)
 	say(other, 0x29, "width", "8");
 	say(other, 0x29, "height", "6");
 	CHECK(v.refresh() && v.rows().size() == 11, "fixture: the copy not listed with no duplicates said");
+	/* THE DATE OPEN FOR THE COPY, and the copy gone in the refresh that
+	 * follows (sec 2025): closed and said, not left over another. */
+	{
+		int copy = -1;
+		for (int i = 0; i < v.rows().size(); i++)
+			if (v.rows().at(i).contains(QString::fromUtf8("8 \xc3\x97 6")))
+				copy = i;
+		v.select(copy);
+		CHECK(copy >= 0 && v.open_date(), "fixture: the date open for the copy");
+	}
 	duplicated = 1;
+	CHECK(v.refresh() && !v.date_open() && v.status().startsWith("The date being adjusted for "),
+	      "the date stayed open for a photograph a refresh took away");
+	/* The person reads it and goes on: the answer let go, as another act would. */
+	for (QLabel *l : v.findChildren<QLabel *>())
+		if (l->text() == v.status())
+			fzn_keep_answer::drop(l);
 	CHECK(v.refresh() && v.rows().size() == 10 && v.status().endsWith(". 1 more copy is in the library's duplicates."),
 	      "a copy another trumps was listed again beside the photograph, or not said to be elsewhere");
 	CHECK(v.status().startsWith("6 photographs and 1 video."), "the copy left out was counted among those shown");
@@ -345,6 +363,20 @@ int main(int argc, char **argv)
 	      "the time given was not what the date opened at");
 	CHECK(v.use_files_date() && tag_lines == 2 && v.rows().value(8) == "When unknown (2) | ",
 	      "the file's own time was not taken back to");
+	/* THE DATE IS THE ONE OPENED FOR, sec 2025: adjusted for one, another
+	 * chosen, and Save wrote the first's while the second was shown. */
+	v.select(9);
+	CHECK(v.open_date() && v.date_open(), "fixture: the date opened for the first");
+	v.set_date(QDateTime(QDate(1999, 1, 2), QTime(3, 4, 5)));
+	v.select(10);
+	tag_lines = 0;
+	CHECK(!v.date_open() && !v.save_date() && tag_lines == 0
+	              && v.status().startsWith("The date being adjusted for ") && v.status().contains("was not saved"),
+	      "the date adjusted for one photograph stayed open over another, and Save wrote it");
+	/* OPEN ACROSS A REFRESH that keeps the photograph, it stays open. */
+	v.select(9);
+	CHECK(v.open_date() && v.refresh() && v.date_open(), "a refresh keeping the photograph closed its date");
+	v.select(10);
 
 	/* A GROUP FOLDED STAYS FOLDED across a refresh, sec 1736; the others
 	 * open as before. */

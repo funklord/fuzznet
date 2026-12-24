@@ -67,7 +67,19 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			return;
 		m_ticked_row = row;
 		m_ticked_at = QDateTime::currentMSecsSinceEpoch();
-		QMetaObject::invokeMethod(this, [this, row]() { toggle_row(row); }, Qt::QueuedConnection);
+		/* THE TASK TICKED, BY ITS ID (sec 2025): a refresh before the
+		 * queued ask ran put another task at that row. */
+		const QString id = item->data(Qt::UserRole).toString(), title = item->text().trimmed();
+		QMetaObject::invokeMethod(
+		        this,
+		        [this, id, title]() {
+			        const int at = row_of(id);
+			        if (at < 0)
+				        m_status->setText(QStringLiteral("%1 is no longer listed; nothing was marked.").arg(title));
+			        else
+				        toggle_row(at);
+		        },
+		        Qt::QueuedConnection);
 	});
 	/* THE BOX's FINGER TARGET, sec 1658: Qt's indicator is drawn about
 	 * 11 dp square on a phone, so a finger at its edge opened the row
@@ -142,6 +154,12 @@ bool fzn_tasks_view::refresh()
 	static fzn_rpc_agenda_row_t found[ROWS_MAX];
 	size_t count = 0, total = 0, i;
 	const int keep = m_list->currentRow();
+	/* THE TASK CHOSEN, BY ITS ID (sec 2025): kept by place, a task arriving
+	 * above it put another under Mark done. Its title, to say it went. */
+	const QListWidgetItem *chosen = m_list->item(keep);
+	const QString keep_id = chosen ? chosen->data(Qt::UserRole).toString() : QString();
+	const QString keep_title = chosen ? chosen->text().trimmed() : QString();
+	const bool marked_here = !keep_id.isEmpty() && keep_id == m_marked_id;
 	/* THE ANSWER TO THE PERSON's LAST ACT KEPT across a refresh, sec 1733,
 	 * as sec 1225 keeps it in the other views. */
 	fzn_keep_answer answer(m_status);
@@ -184,16 +202,44 @@ bool fzn_tasks_view::refresh()
 		m_list->addItem(row);
 		m_filling = false;
 	}
-	/* THE PLACE KEPT, as near as the list allows: a row just marked done
-	 * leaves it, and the next takes its place. */
-	if (m_list->count())
-		m_list->setCurrentRow(keep < 0 ? 0 : qMin(keep, m_list->count() - 1));
+	/* THE TASK KEPT BY ITS ID, wherever it now is (sec 2025). One the
+	 * person just marked done leaves the list, and the next takes its
+	 * place, as a person working down it wants (sec 1732); one gone
+	 * otherwise -- done elsewhere, or taken out -- leaves nothing chosen,
+	 * said, rather than the task that moved into its row. */
+	const int found_at = row_of(keep_id);
+	bool gone = false;
+	m_marked_id.clear();
+	if (found_at >= 0)
+		m_list->setCurrentRow(found_at);
+	else if (keep_id.isEmpty() || marked_here)
+		m_list->setCurrentRow(!m_list->count() ? -1 : keep < 0 ? 0 : qMin(keep, m_list->count() - 1));
+	else {
+		m_list->setCurrentRow(-1);
+		gone = true;
+	}
 	m_status->setText(total == 0       ? (m_all->isChecked() ? QStringLiteral("No tasks.")
 	                                                         : QStringLiteral("Nothing to do."))
 	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
 	                                  : QString());
+	/* SAID UNDER A KEPT ANSWER, sec 1733: with nothing chosen no press
+	 * can go astray, so the person's last answer stands over it. */
+	if (gone)
+		m_status->setText(QStringLiteral("%1 is no longer listed, so no task is chosen.").arg(keep_title));
 	answer.restore();
 	return true;
+}
+
+int fzn_tasks_view::row_of(const QString &id) const
+{
+	int i;
+
+	if (id.isEmpty())
+		return -1;
+	for (i = 0; i < m_list->count(); i++)
+		if (m_list->item(i)->data(Qt::UserRole).toString() == id)
+			return i;
+	return -1;
 }
 
 bool fzn_tasks_view::open_row(int row)
@@ -216,6 +262,7 @@ bool fzn_tasks_view::toggle_row(int row)
 
 	if (id.size() != 32)
 		return false;
+	m_marked_id = item->data(Qt::UserRole).toString();
 	if (fzn_rpc_task_done(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()), done ? 1 : 0)
 	    != FZN_RPC_OK) {
 		m_status->setText(QStringLiteral("The task was not marked: %1")

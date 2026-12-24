@@ -79,6 +79,10 @@ private:
 	bool m_filling = false;
 	/* The row a press in the box's target began on, -1 for none. */
 	int m_box_press = -1;
+	/* THE TASK THIS VIEW LAST MARKED, sec 2025: gone from the list after
+	 * it, the next takes its place; gone otherwise, nothing is chosen. */
+	QString m_marked_id;
+	int row_of(const QString &id) const;
 };
 
 #endif /* FZN_GUI_TASKS_VIEW_H */

@@ -108,7 +108,7 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 	connect(m_keep, &QPushButton::clicked, [this]() { (void)keep(); });
 	connect(m_keep_only, &QPushButton::clicked, [this]() { (void)keep_only(); });
 	connect(m_mode, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int i) {
-		if (m_reading)
+		if (m_reading || unread(0))
 			return;
 		if (i == 1) {
 			/* REMOVING IS SAID FIRST, and the chooser stays at what the estate
@@ -133,14 +133,14 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 		refresh();
 	});
 	connect(m_trump, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int i) {
-		if (m_reading || i < 0 || i > 2)
+		if (m_reading || i < 0 || i > 2 || unread(1))
 			return;
 		set_setting("library.trump", QString::fromLatin1(trump_presets[i]));
 		refresh();
 	});
 	for (int k = 0; k < 3; k++) {
 		connect(m_by[k], &QCheckBox::toggled, [this, k](bool) {
-			if (m_reading)
+			if (m_reading || unread(2))
 				return;
 			QStringList words;
 			for (int j = 0; j < 3; j++)
@@ -173,22 +173,37 @@ void fzn_duplicates_page::set_setting(const char *key, const QString &value)
 	                               : tr("Not changed: %1").arg(QString::fromUtf8(m_rpc->c.error)));
 }
 
+/* A SETTING NOT READ, sec 2025: shown as its default, one tick or choice
+ * wrote over what the estate had set. Its control is greyed with why, and
+ * a change asked of it anyway is refused, said, and the setting read again. */
+bool fzn_duplicates_page::unread(int which)
+{
+	if (!m_unread[which])
+		return false;
+	m_notice->say(tr("Not changed: the setting could not be read, so a change would write over it."));
+	read_settings();
+	return true;
+}
+
 /* THE THREE SETTINGS, as the chooser, the presets and the ticks show them. */
 void fzn_duplicates_page::read_settings()
 {
 	fzn_rpc_config_get_resp_t got;
 	QString v;
+	const QString why = tr("Could not be read: %1");
 
 	m_reading = true;
 	memset(&got, 0, sizeof got);
-	v = fzn_rpc_config_get(&m_rpc->c, "library.duplicates", 18, &got) == FZN_RPC_OK
-	            ? QString::fromUtf8(got.value, (int)got.value_len)
-	            : QString();
+	m_unread[0] = fzn_rpc_config_get(&m_rpc->c, "library.duplicates", 18, &got) != FZN_RPC_OK;
+	m_mode->setEnabled(!m_unread[0]);
+	m_mode->setToolTip(m_unread[0] ? why.arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))) : QString());
+	v = !m_unread[0] ? QString::fromUtf8(got.value, (int)got.value_len) : QString();
 	m_mode->setCurrentIndex(v == QLatin1String("remove") ? 1 : v == QLatin1String("off") ? 2 : 0);
 	memset(&got, 0, sizeof got);
-	v = fzn_rpc_config_get(&m_rpc->c, "library.trump", 13, &got) == FZN_RPC_OK
-	            ? QString::fromUtf8(got.value, (int)got.value_len)
-	            : QString();
+	m_unread[1] = fzn_rpc_config_get(&m_rpc->c, "library.trump", 13, &got) != FZN_RPC_OK;
+	m_trump->setEnabled(!m_unread[1]);
+	m_trump->setToolTip(m_unread[1] ? why.arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))) : QString());
+	v = !m_unread[1] ? QString::fromUtf8(got.value, (int)got.value_len) : QString();
 	/* AN ORDER SET BY HAND, one of no preset's, is shown as it is set. */
 	while (m_trump->count() > 3)
 		m_trump->removeItem(3);
@@ -203,12 +218,16 @@ void fzn_duplicates_page::read_settings()
 		m_trump->setCurrentIndex(3);
 	}
 	memset(&got, 0, sizeof got);
-	v = fzn_rpc_config_get(&m_rpc->c, "library.duplicates-by", 21, &got) == FZN_RPC_OK
-	            ? QString::fromUtf8(got.value, (int)got.value_len)
-	            : QString();
+	m_unread[2] = fzn_rpc_config_get(&m_rpc->c, "library.duplicates-by", 21, &got) != FZN_RPC_OK;
+	v = !m_unread[2] ? QString::fromUtf8(got.value, (int)got.value_len) : QString();
 	const QStringList by = v.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-	for (int k = 0; k < 3; k++)
+	for (int k = 0; k < 3; k++) {
 		m_by[k]->setChecked(by.isEmpty() || by.contains(QString::fromLatin1(method_words[k])));
+		m_by[k]->setEnabled(!m_unread[2]);
+		m_by[k]->setToolTip(m_unread[2] ? why.arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)))
+		                    : k == 0    ? tr("The same recording, as AcoustID names it, where an AcoustID key is set")
+		                                : QString());
+	}
 	m_reading = false;
 }
 

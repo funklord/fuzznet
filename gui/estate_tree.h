@@ -294,6 +294,9 @@ private:
 	bool runs_here(const QString &program) const;
 	class QLineEdit *m_edit;
 	QString m_edit_key;
+	/* THE ROW THE EDITOR WAS OPENED FOR, sec 2025, and its name. */
+	QString m_edit_machine, m_edit_peer, m_edit_said;
+	void edit_moved();
 	QStringList chosen_peers() const;
 	QString chosen_machine() const;
 	QString chosen_target_key() const;

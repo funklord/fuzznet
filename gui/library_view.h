@@ -96,6 +96,7 @@ public:
 	 * question shown, `confirm` its button. */
 	void ask_remove();
 	void ask_share(const QString &to);
+	bool chosen_again(const QByteArray &root, const QString &name);
 	QString offered() const;
 	bool confirm();
 	/* FILES ADDED to the library from this machine (sec 1485): each put in
@@ -190,6 +191,7 @@ private:
 	QWidget *m_keep_panel;
 	class QCheckBox *m_keep[4];
 	bool m_keep_reading = false;
+	bool m_keep_unread = false; /* library.keep not read: the ticks wait, sec 2025 */
 	void read_keep();
 	void write_keep();
 

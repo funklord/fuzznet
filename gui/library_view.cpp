@@ -213,9 +213,13 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		if (!paths.isEmpty())
 			add_files(paths);
 	});
+	/* THE FILE CHOSEN WHEN SAVE WAS PRESSED, sec 2025: read after the dialog,
+	 * the choice a poll or a playing album moved meanwhile was saved. */
 	connect(m_save, &QPushButton::clicked, [this]() {
-		const QString path = QFileDialog::getSaveFileName(this, tr("Save the file"), chosen_name());
-		if (!path.isEmpty())
+		const QByteArray root = chosen_root();
+		const QString name = chosen_name();
+		const QString path = QFileDialog::getSaveFileName(this, tr("Save the file"), name);
+		if (!path.isEmpty() && chosen_again(root, name))
 			save_to(path);
 	});
 	/* SHARE: every contact, each contact and group by name, and each share
@@ -225,6 +229,10 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		fzn_rpc_group_list_resp_t groups;
 		QMenu menu(this);
 		size_t i;
+
+		/* THE FILE CHOSEN WHEN SHARE WAS PRESSED, sec 2025, as Save's. */
+		const QByteArray root = chosen_root();
+		const QString name = chosen_name();
 
 		memset(&peers, 0, sizeof peers);
 		memset(&groups, 0, sizeof groups);
@@ -252,7 +260,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 				menu.addAction(tr("No longer with %1").arg(s))->setData(QStringLiteral("-") + s);
 		}
 		QAction *a = fzn_menu_exec(&menu, m_share, m_share->mapToGlobal(QPoint(0, m_share->height())));
-		if (!a)
+		if (!a || !chosen_again(root, name))
 			return;
 		const QString to = a->data().toString();
 		if (to == QLatin1String("!app"))
@@ -777,6 +785,19 @@ void fzn_library_view::on_play(std::function<void(const QByteArray &, const QStr
 	select(m_table->currentRow());
 }
 
+/* THE FILE A DIALOG OR A MENU WAS OPENED FOR, chosen again after it
+ * (sec 2025): a refresh or a host moved the choice while it was open. One
+ * no longer listed is said, and nothing done. */
+bool fzn_library_view::chosen_again(const QByteArray &root, const QString &name)
+{
+	if (root.size() != 32)
+		return false;
+	if (chosen_root() == root || select_root(root))
+		return true;
+	say(tr("%1 is no longer listed; nothing was done with it.").arg(name));
+	return false;
+}
+
 bool fzn_library_view::select_root(const QByteArray &root)
 {
 	for (int r = 0; root.size() == 32 && r < m_table->rowCount(); r++) {
@@ -1239,13 +1260,21 @@ void fzn_library_view::read_keep()
 	QStringList words;
 
 	memset(&got, 0, sizeof got);
-	if (fzn_rpc_config_get(&m_rpc->c, "library.keep", 12, &got) == FZN_RPC_OK)
+	/* UNREAD IS NOT NONE, sec 2025: a setting that could not be read was
+	 * shown as nothing kept, and one tick wrote over what was set. The
+	 * ticks wait, greyed and said, until it is read. */
+	const bool read = fzn_rpc_config_get(&m_rpc->c, "library.keep", 12, &got) == FZN_RPC_OK;
+	if (read)
 		words = QString::fromUtf8(got.value, (int)got.value_len).split(QLatin1Char(' '), Qt::SkipEmptyParts);
 	m_keep_reading = true;
+	m_keep_unread = !read;
 	for (int k = 0; k < 4; k++)
 		m_keep[k]->setChecked(words.contains(QString::fromLatin1(keep_words[k])));
-	for (int k = 0; k < 3; k++)
-		m_keep[k]->setEnabled(!m_keep[3]->isChecked());
+	for (int k = 0; k < 4; k++)
+		m_keep[k]->setEnabled(read && (k == 3 || !m_keep[3]->isChecked()));
+	m_keep_panel->setToolTip(read ? QString()
+	                              : tr("What this device keeps could not be read: %1")
+	                                        .arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 	m_keep_reading = false;
 }
 
@@ -1256,6 +1285,11 @@ void fzn_library_view::write_keep()
 
 	if (m_keep_reading)
 		return;
+	if (m_keep_unread) {
+		m_confirm->say(tr("Not changed: what this device keeps could not be read, so a tick would write over it."));
+		read_keep();
+		return;
+	}
 	for (int k = 0; k < 4; k++)
 		if (m_keep[k]->isChecked())
 			words << QString::fromLatin1(keep_words[k]);

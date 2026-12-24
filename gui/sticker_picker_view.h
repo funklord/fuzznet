@@ -137,6 +137,7 @@ private:
 
 	bool pick_item(QListWidgetItem *item);
 	class QListWidget *pack_list(int pack) const;
+	int pack_of_root(const QByteArray &root) const;
 	int pack_of_tab(int tab) const;
 	void show_recent();
 	bool sound(QListWidgetItem *item);
@@ -163,7 +164,7 @@ private:
 	QPushButton *m_refresh;
 	QPushButton *m_forget;
 	QPushButton *m_save = nullptr;
-	int m_forget_armed = -1;
+	QByteArray m_forget_armed; /* the pack's root, sec 2025 */
 	qint64 m_forget_armed_at = 0;
 	/* THE WORDS ASKED ON A ROW OF THE PICKER (sec 1515), where a dialog
 	 * was a second window: shown, waited for in a loop of its own, as a

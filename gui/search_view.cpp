@@ -1,5 +1,6 @@
 /* The one search, as a widget: gui/search_view.h, sec 1293. */
 #include "search_view.h"
+#include "keep_place.h"
 #include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
@@ -40,6 +41,8 @@ extern "C" {
 /* A ROW'S ITEM carries the hit's store and key. */
 #define ROLE_STORE (Qt::UserRole)
 #define ROLE_KEY (Qt::UserRole + 1)
+/* STORE AND KEY TOGETHER, the hit's identity a refill finds it by (sec 2025). */
+#define ROLE_ID (Qt::UserRole + 2)
 
 /* HOW LONG A PAGE IS READ AGAIN while hosts are still answering: every
  * quarter second, as long as a remote asker's own wait (3 s, sec 1287)
@@ -308,6 +311,10 @@ bool fzn_search_view::settled() const
 void fzn_search_view::show_page()
 {
 	size_t i;
+	/* THE HIT CHOSEN KEPT BY ITS STORE AND KEY, sec 2025: kept by its row
+	 * number, a host answering late with a better hit put it above, and
+	 * Open opened that one. A hit no longer on the page leaves none chosen. */
+	fzn_keep_place place(m_table, 0, ROLE_ID);
 
 	m_table->setRowCount((int)m_page->count);
 	for (i = 0; i < m_page->count; i++) {
@@ -321,6 +328,10 @@ void fzn_search_view::show_page()
 		m_table->setItem((int)i, 2, new QTableWidgetItem(when));
 		m_table->item((int)i, 0)->setData(ROLE_STORE, QString::fromUtf8(h->store));
 		m_table->item((int)i, 0)->setData(ROLE_KEY, QByteArray((const char *)h->key, (int)h->key_len));
+		m_table->item((int)i, 0)->setData(ROLE_ID, QString::fromUtf8(h->store) + QLatin1Char('\n')
+		                                                   + QString::fromLatin1(QByteArray((const char *)h->key,
+		                                                                                    (int)h->key_len)
+		                                                                                 .toHex()));
 	}
 	/* HOW FAR ANSWERED: a page is not called whole while a host asked has
 	 * not answered (sec 1287's fourth rule). */
@@ -337,6 +348,8 @@ void fzn_search_view::show_page()
 		said += tr("; only the newest were searched");
 	m_status->setText(said + QStringLiteral("."));
 	m_more->setEnabled(m_page->more != 0);
+	if (place.restore() < 0 && place.had_choice())
+		m_table->setCurrentCell(-1, -1);
 	select(m_table->currentRow());
 }
 

@@ -55,6 +55,8 @@ static int checks, failures;
              "0000000000000000000000000000000a"
 
 static int silent, answered, stopped_short;
+/* THE LATE HOST's HIT SCORED ABOVE THE FIRST, so it comes first (sec 2025). */
+static int late_first;
 static char last[400];
 /* CONTACTS BEFORE AND AFTER BOB, each " NAME,KEY" or empty (sec 1989). */
 static char first[128], after[128];
@@ -82,6 +84,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			return (size_t)snprintf(reply, cap, "ok 1 2 2 2 0 notes," NOTE ",160,1000,a%%20heron\n");
 		if (answered++ == 0)
 			return (size_t)snprintf(reply, cap, "ok 1 0 2 1 0 notes," NOTE ",160,1000,a%%20heron\n");
+		if (late_first)
+			return (size_t)snprintf(reply, cap,
+			                        "ok 2 1 2 2 0 lines," LINE ",200,2000,heron%%2c%%20flying notes," NOTE
+			                        ",160,1000,a%%20heron\n");
 		return (size_t)snprintf(reply, cap,
 		                        "ok 2 1 2 2 0 notes," NOTE ",160,1000,a%%20heron lines," LINE
 		                        ",100,2000,heron%%2c%%20flying\n");
@@ -129,6 +135,19 @@ int main(int argc, char **argv)
 		             && view.rows()[1].startsWith(QStringLiteral("heron, flying | a conversation"));
 	      }),
 	      "the second host's hit did not join the page, or the hit chosen was dropped by it");
+	/* THE HIT CHOSEN, NOT ITS ROW, sec 2025: the late host's better hit put
+	 * above it, Open opened that one. */
+	{
+		late_first = 1;
+		CHECK(view.search(QStringLiteral("heron")) && view.rows().size() == 1, "fixture: the first host's hit");
+		view.select(0);
+		opened_key.clear();
+		CHECK(view.poll() && view.rows().size() == 2 && view.rows()[0].startsWith(QStringLiteral("heron, flying"))
+		              && view.open() && opened_key == QByteArray::fromHex(NOTE),
+		      "a late hit put above the one chosen took its row, and Open opened it");
+		late_first = 0;
+		CHECK(view.search(QStringLiteral("heron")) && view.poll() && view.rows().size() == 2, "fixture: as before");
+	}
 	CHECK(!view.status().contains(QStringLiteral("answered")), "a page every host answered was said partial");
 	CHECK(!view.status().contains(QStringLiteral("newest")), "a page searched whole was said to be the newest only");
 	CHECK(view.more() && !strcmp(last, "fetch search after lines," LINE ",100,2000 heron"),

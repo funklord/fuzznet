@@ -137,7 +137,10 @@ bool fzn_alarms_view::refresh()
 		return true;
 	}
 	m_rows = rows;
-	fzn_keep_place place(m_table);
+	/* THE ALARM CHOSEN KEPT BY ITS RAISER's KEY AND SUBJECT, sec 2025: kept
+	 * by the machine's name, a refill chose that machine's first alarm,
+	 * and Mark seen marked it. One gone leaves nothing chosen. */
+	fzn_keep_place place(m_table, 0, Qt::UserRole);
 	m_table->setRowCount((int)m_rows.size());
 	for (int i = 0; i < m_rows.size(); i++) {
 		const row &r = m_rows[i];
@@ -153,11 +156,14 @@ bool fzn_alarms_view::refresh()
 			what->setFont(bold);
 			when->setFont(bold);
 		}
+		machine->setData(Qt::UserRole, r.key + QLatin1Char('\n') + r.subject);
 		m_table->setItem(i, 0, machine);
 		m_table->setItem(i, 1, what);
 		m_table->setItem(i, 2, when);
 	}
 	m_table->resizeRowsToContents();
+	if (place.restore() < 0 && place.had_choice())
+		m_table->setCurrentCell(-1, -1);
 	said_rows();
 	select(m_table->currentRow());
 	return true;

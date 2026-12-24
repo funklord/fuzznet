@@ -11,6 +11,7 @@
 
 #include <QApplication>
 #include <QListWidget>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QLocale>
 #include <QMouseEvent>
@@ -32,8 +33,13 @@ static int checks, failures;
 #define ID_A "aa00000000000000000000000000000000000000000000000000000000000001"
 #define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
 #define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
+#define ID_N "dd00000000000000000000000000000000000000000000000000000000000004"
 
 static int silent, empty, long_title;
+/* A TASK ARRIVED ABOVE THE OTHERS, or the gate's gone, sec 2025. */
+static int new_above, gate_gone;
+/* The gate leaves the open tasks once marked done, as a node's list does. */
+static int gate_goes;
 static char asked[200], marked[200];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -44,6 +50,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (!strncmp(line, "set note ", 9u)) {
 		snprintf(marked, sizeof(marked), "%s", line);
+		if (gate_goes && !strcmp(line, "set note " ID_B " done"))
+			gate_gone = 1;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (empty && !strncmp(line, "list tasks ", 11u))
@@ -51,6 +59,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (long_title && !strcmp(line, "list tasks 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 -,0," ID_A
 		                        ",0,Water%%20the%%20plants%%20on%%20the%%20balcony%%20before%%20the%%20weekend%%2c%%20and%%20the%%20kitchen\n");
+	if (new_above && !strcmp(line, "list tasks 0"))
+		return (size_t)snprintf(reply, cap, "ok 3 0 -,0," ID_N ",0,Call%%20mum 1893801600,0," ID_A
+		                        ",0,Rent -,0," ID_B ",0,Fix%%20the%%20gate\n");
+	if (gate_gone && !strcmp(line, "list tasks 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 1893801600,0," ID_A ",0,Rent\n");
 	if (!strcmp(line, "list tasks 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 1893801600,0," ID_A ",0,Rent -,0," ID_B ",0,Fix%%20the%%20gate\n");
 	if (!strcmp(line, "list tasks all 0"))
@@ -144,6 +157,55 @@ int main(int argc, char **argv)
 	CHECK(v.toggle_row(2) && !strcmp(marked, "set note " ID_C " undone"), "a done row was not marked not done");
 	CHECK(!v.toggle_row(7) && !v.open_row(7), "a row not there did something");
 	CHECK(v.show_done(false) && !strcmp(asked, "list tasks 0") && v.rows().size() == 2, "the done were not hidden again");
+	/* THE TASK CHOSEN BY ITS ID, sec 2025: kept by its row number, a task
+	 * arriving above it put another under Mark done; one gone elsewhere
+	 * left the task that moved into its row chosen; a box ticked and a
+	 * refresh before its ask ran marked the row's new task. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *mark = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Mark done")
+				mark = b;
+		if (list)
+			list->setCurrentRow(1);
+		new_above = 1;
+		marked[0] = '\0';
+		CHECK(v.refresh() && list && list->currentRow() == 2, "a task arriving above moved the choice off the gate");
+		if (mark)
+			mark->click();
+		CHECK(mark && !strcmp(marked, "set note " ID_B " done"), "Mark done hit the task that moved into the gate's row");
+		new_above = 0;
+		CHECK(v.show_done(false), "fixture: the two tasks, the answer to Mark done let go");
+		if (list)
+			list->setCurrentRow(1);
+		gate_gone = 1;
+		CHECK(v.refresh() && list && list->currentRow() < 0
+		              && v.status() == QStringLiteral("Fix the gate is no longer listed, so no task is chosen."),
+		      "the gate gone elsewhere left another task chosen, or was not said");
+		gate_gone = 0;
+		CHECK(v.refresh(), "fixture: the two tasks again");
+		marked[0] = '\0';
+		if (list && list->item(1)) {
+			list->item(1)->setCheckState(Qt::Checked);
+			new_above = 1;
+			(void)v.refresh();
+		}
+		QApplication::processEvents();
+		CHECK(!strcmp(marked, "set note " ID_B " done"), "a box ticked marked the task a refresh moved into its row");
+		new_above = 0;
+		CHECK(v.refresh(), "fixture: the two tasks once more");
+		/* MARKED DONE HERE, it leaves, and the next takes its place (sec 1732). */
+		if (list)
+			list->setCurrentRow(1);
+		gate_goes = 1;
+		CHECK(v.toggle_row(1) && list && list->currentRow() == 0 && v.status() == QStringLiteral("Marked done."),
+		      "the gate marked done here left nothing chosen, not the next in its place");
+		gate_goes = gate_gone = 0;
+		CHECK(v.refresh(), "fixture: the two tasks at last");
+		if (list)
+			list->setCurrentRow(-1);
+	}
 	/* A LONG TITLE WRAPS AT A PHONE's WIDTH, sec 1650: no sideways scroll. */
 	long_title = 1;
 	v.resize(300, 400);

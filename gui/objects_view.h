@@ -91,6 +91,8 @@ private:
 	QByteArray m_self; /* this host's key in hex, read once, sec 1722 */
 	fzn_press_again m_again; /* Remove asked again, sec 1720 */
 	QStringList m_allowed; /* each row's allowed words, `*` for any */
+	/* THE OBJECT AND WORDS THE VALUE CHOOSER WAS MADE FOR, sec 2025. */
+	QString m_value_object, m_value_words;
 };
 
 #endif /* FZN_GUI_OBJECTS_VIEW_H */

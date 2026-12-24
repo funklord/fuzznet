@@ -28,6 +28,7 @@
 #include <QTimer>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
@@ -57,6 +58,8 @@ static int checks, failures;
 #define MOVIE "3030000000000000000000000000000000000000000000000000000000000004"
 
 static int silent, broken, duplicated;
+/* THE LIBRARY'S SETTINGS NOT READABLE, sec 2025: refused, not absent. */
+static int settings_away;
 /* THE ESTATE'S DUPLICATES SETTINGS, and the last line that changed one. */
 static char dup_mode[64], dup_trump[64], dup_by[64], keep[64], set_said[200], talk_kept[8], song_kept[8];
 
@@ -248,6 +251,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			return (size_t)snprintf(reply, cap, "ok %s,text,%s,1,64,-,-,-,a%%20setting\n", key,
 			                        !strcmp(key, "library/keep") ? "host" : "estate");
 		if ((sscanf(line, "get setting here %39s", key) == 1 || sscanf(line, "get setting estate %39s", key) == 1)
+		    && !strncmp(key, "library/", 8) && settings_away)
+			return (size_t)snprintf(reply, cap, "error the settings store is busy\n");
+		if ((sscanf(line, "get setting here %39s", key) == 1 || sscanf(line, "get setting estate %39s", key) == 1)
 		    && !strncmp(key, "library/", 8)) {
 			const char *v = dup_cell(key);
 			if (!*v)
@@ -322,6 +328,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
+	/* QT's OWN FILE DIALOG, a widget the test can answer (sec 2025): a
+	 * platform theme's native one -- GTK's on the NAS -- is out of its reach. */
+	QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app(argc, argv);
 	fzn_library_view v(node, nullptr);
 
@@ -452,6 +461,24 @@ int main(int argc, char **argv)
 		p->tick_method(1, true);
 		CHECK(!strcmp(set_said, "remove setting estate library/duplicates-by"),
 		      "every way ticked again did not clear the setting");
+		/* A SETTING NOT READ IS NOT ITS DEFAULT, sec 2025: shown as every
+		 * way, one tick wrote over the estate's "sound". */
+		snprintf(dup_by, sizeof dup_by, "sound");
+		settings_away = 1;
+		(void)p->refresh();
+		set_said[0] = '\0';
+		p->tick_method(0, false);
+		CHECK(!set_said[0] && p->notice().startsWith("Not changed: the setting could not be read"),
+		      "a tick wrote over the ways of finding duplicates, which could not be read");
+		p->choose_trump(1);
+		CHECK(!set_said[0], "a choice wrote over which copy is kept, which could not be read");
+		p->choose_mode(2);
+		CHECK(!set_said[0], "a choice wrote over what is done with duplicates, which could not be read");
+		settings_away = 0;
+		(void)p->refresh();
+		set_said[0] = '\0';
+		dup_by[0] = '\0';
+		(void)p->refresh();
 		/* A PERSON'S WORD, sec 1705: the talk kept whatever the order says,
 		 * said in its row; the word taken back; the song kept only, said
 		 * first and given when confirmed. */
@@ -510,6 +537,18 @@ int main(int argc, char **argv)
 	CHECK(!strcmp(set_said, "remove setting host library/keep") && !v.keeps(1),
 	      "nothing kept did not clear the setting");
 	CHECK(v.refresh() && !v.keeps(0) && !v.keeps(3), "the ticks did not show the setting as read again");
+	/* WHAT THIS DEVICE KEEPS NOT READ IS NOT NOTHING, sec 2025: shown as
+	 * nothing, one tick wrote "music" over "video". */
+	snprintf(keep, sizeof keep, "video");
+	settings_away = 1;
+	(void)v.refresh();
+	set_said[0] = '\0';
+	v.tick_keep(0, true);
+	CHECK(!set_said[0] && !v.keeps(0), "a tick wrote over what this device keeps, which could not be read");
+	settings_away = 0;
+	CHECK(v.refresh() && v.keeps(1) && !v.keeps(0), "fixture: what it keeps read again");
+	keep[0] = '\0';
+	(void)v.refresh();
 	CHECK(v.select_root(QByteArray::fromHex(TALK))
 	              && v.detail().contains("A copy of song.ogg, found by how it sounds; that one is kept"),
 	      "a trumped copy did not say which copy trumps it");
@@ -651,6 +690,74 @@ int main(int argc, char **argv)
 	CHECK(v.save_to("/tmp/fzn-song.ogg") && (settle(v), true) && strstr(last, "get file " SONG) && strstr(last, "/tmp/fzn-song.ogg")
 	              && v.status() == "Saved 4.0 MB to /tmp/fzn-song.ogg.",
 	      "a file was not saved by its reference where asked");
+	/* THE FILE CHOSEN WHEN SAVE OR SHARE WAS PRESSED, sec 2025: read after
+	 * the dialog or the menu, the choice moved meanwhile -- by a poll, or a
+	 * host following what plays -- was the one saved or offered. */
+	{
+		QPushButton *save = nullptr, *share = nullptr;
+		bool dialog = false;
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Save...")
+				save = b;
+			if (b->text() == "Share...")
+				share = b;
+		}
+		QTemporaryDir where;
+		const QString asked = where.filePath(QStringLiteral("song-asked.ogg"));
+		v.select(1);
+		QTimer poll;
+		poll.setInterval(20);
+		QObject::connect(&poll, &QTimer::timeout, [&]() {
+			QWidget *modal = QApplication::activeModalWidget();
+			auto *fd = qobject_cast<QFileDialog *>(modal);
+			if (modal && !fd) { /* anything else asked -- an overwrite -- is a failure, not a wait */
+				poll.stop();
+				modal->close();
+				return;
+			}
+			if (!fd)
+				return;
+			poll.stop();
+			dialog = true;
+			v.select(0); /* the movie, while the dialog is open */
+			fd->selectFile(asked);
+			/* AND ITS NAME TYPED: some Qt builds take the name field's text
+			 * at accept, not the file selected (the NAS's). */
+			if (auto *name = fd->findChild<QLineEdit *>(QStringLiteral("fileNameEdit")))
+				name->setText(QFileInfo(asked).fileName());
+			static_cast<QDialog *>(fd)->accept();
+		});
+		QTimer::singleShot(5000, &poll, [&poll]() {
+			poll.stop();
+			if (QWidget *w = QApplication::activeModalWidget())
+				w->close();
+		});
+		last[0] = '\0';
+		poll.start();
+		if (save)
+			save->click();
+		settle(v);
+		CHECK(dialog, "the file dialog Save opens was not reached");
+		CHECK(strstr(last, "get file " SONG) && v.status() == "Saved 4.0 MB to " + asked + "." && v.chosen_root() == QByteArray::fromHex(SONG),
+		      "the file saved was the one chosen while the dialog was open, not the one Save was pressed for");
+		if (failures)
+			fprintf(stderr, "    dialog %d, folder %d, status: %s\n", dialog, where.isValid(), qPrintable(v.status()));
+		v.select(1);
+		fzn_menu_set_exec([&v](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			v.select(0); /* the movie, while the menu is open */
+			for (QAction *a : menu->actions())
+				if (a->text() == "With every contact")
+					return a;
+			return nullptr;
+		});
+		if (share)
+			share->click();
+		fzn_menu_set_exec(nullptr);
+		CHECK(v.offered() == "Share song.ogg with every contact?",
+		      "the file offered to share was the one chosen while the menu was open");
+		v.select(0);
+		v.select(1);
+	}
 	/* OPENED AND SHARED BY ANOTHER PROGRAM, sec 1991: a copy of a file here
 	 * written in the view's own folder under its name and handed to the
 	 * host; Share among Share's choices only with the host's way; a file

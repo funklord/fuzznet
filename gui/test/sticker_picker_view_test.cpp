@@ -46,10 +46,13 @@ static void emit_return(QLineEdit *e) { e->returnPressed(); }
 	} while (0)
 
 #define PACK "5757000000000000000000000000000000000000000000000000000000000001"
+#define ACORNS "acac000000000000000000000000000000000000000000000000000000000003"
 #define REF "fzn:sticker/" PACK "/0000000000000000000000000000000000000000000000000000000000000002/4096/7"
 #define REF8 "fzn:sticker/" PACK "/0000000000000000000000000000000000000000000000000000000000000002/4096/8"
 
 static int silent, let_go, art_asked, sound_asked, silent_asked;
+/* A SECOND PACK, kept since, listed before the first (sec 2025). */
+static int acorns;
 
 /* A LOTTIE STICKER, the smallest that draws: one red square on a layer. */
 static const char LOTTIE[] =
@@ -84,6 +87,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (acorns && !strcmp(line, "list sticker 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 " ACORNS ",4096,acorns,1,user " PACK ",4096,waves,1,user\n");
+	if (!strcmp(line, "list sticker " ACORNS " 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list sticker 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 " PACK ",4096,waves,1,user\n");
 	/* SENT LATELY, sec 1317: thumbs up, then waving, then one of a pack
@@ -788,6 +795,23 @@ int main(int argc, char **argv)
 			let->click();
 		CHECK(let && !let_go && v.status().startsWith("Press Let go again to let waves go"),
 		      "Let go acted on the first press, or did not say to press again");
+	}
+	/* ARMED FOR WAVES, NOT FOR ITS PLACE, sec 2025: a refresh put acorns
+	 * where waves had been, and one press there let acorns go. */
+	{
+		QPushButton *let = nullptr;
+		QTabWidget *tabs = v.findChild<QTabWidget *>();
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Let go")
+				let = b;
+		acorns = 1;
+		CHECK(tabs && let && v.refresh() && v.show_pack(QStringLiteral(ACORNS)), "fixture: acorns kept, before waves");
+		if (let)
+			let->click();
+		CHECK(!let_go && v.status().startsWith("Press Let go again to let acorns go"),
+		      "Let go armed for waves let acorns go at one press, once a refresh put acorns in its place");
+		acorns = 0;
+		CHECK(v.refresh() && v.show_pack(QStringLiteral(PACK)), "fixture: waves alone again");
 	}
 	CHECK(v.forget(0) && let_go == 1 && v.status() == "Let waves go.", "the pack on show was not let go, and said");
 

@@ -158,11 +158,19 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 
 		if (at < 0)
 			return;
+		/* THE PACK BY ITS ROOT, sec 2025: by its place, a refresh while the
+		 * dialog was open saved whichever pack had come to that place. */
+		const QByteArray root = pack_list(at) ? pack_list(at)->property("pack").toByteArray() : QByteArray();
 		const QString name = m_tabs->tabText(m_tabs->currentIndex());
 		const QString path = QFileDialog::getSaveFileName(this, tr("Save sticker pack"), name + QStringLiteral(".fzs"),
 		                                                  qtkit_name_filter(tr("Sticker packs (*.fzs)")));
-		if (!path.isEmpty())
-			(void)save_pack(at, path);
+		if (path.isEmpty())
+			return;
+		const int now = pack_of_root(root);
+		if (now < 0)
+			say(tr("%1 is no longer among your stickers; it was not saved.").arg(name));
+		else
+			(void)save_pack(now, path);
 	});
 	connect(m_forget, &QPushButton::clicked, [this]() {
 		const int at = pack_of_tab(m_tabs->currentIndex());
@@ -172,16 +180,20 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 		/* ASKED BY PRESSING AGAIN (sec 1515), within ten seconds, as the
 		 * conversations list's deletions are: a message box was a second
 		 * window, the abort under TalkBack. */
+		/* ARMED FOR THE PACK, BY ITS ROOT (sec 2025): by its place, a
+		 * refresh that put another pack there let that one go at one
+		 * press. */
+		const QByteArray root = pack_list(at) ? pack_list(at)->property("pack").toByteArray() : QByteArray();
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
-		if (m_forget_armed != at || now > m_forget_armed_at + 10) {
-			m_forget_armed = at;
+		if (root.isEmpty() || m_forget_armed != root || now > m_forget_armed_at + 10) {
+			m_forget_armed = root;
 			m_forget_armed_at = now;
 			say(tr("Press Let go again to let %1 go from your stickers. You can keep it again "
 			                     "from any message that carries one of its stickers.")
 			                          .arg(m_tabs->tabText(m_tabs->indexOf(pack_list(at)))));
 			return;
 		}
-		m_forget_armed = -1;
+		m_forget_armed.clear();
 		forget(at);
 	});
 	say(tr("No sticker packs kept yet."));
@@ -390,6 +402,14 @@ QListWidget *fzn_sticker_picker_view::pack_list(int pack) const
 			return l;
 	}
 	return nullptr;
+}
+
+int fzn_sticker_picker_view::pack_of_root(const QByteArray &root) const
+{
+	for (int pack = 0; !root.isEmpty() && pack_list(pack); pack++)
+		if (pack_list(pack)->property("pack").toByteArray() == root)
+			return pack;
+	return -1;
 }
 
 int fzn_sticker_picker_view::pack_of_tab(int tab) const

@@ -100,6 +100,9 @@ private:
 	QCheckBox *m_by[3];
 	fzn_notice_line *m_notice;
 	bool m_reading = false;
+	/* THE THREE SETTINGS NOT READ, sec 2025: mode, trump, ways; their controls wait. */
+	bool m_unread[3] = { false, false, false };
+	bool unread(int which);
 	uint64_t m_copies = 0, m_bytes = 0;
 };
 

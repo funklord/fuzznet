@@ -191,8 +191,22 @@ bool fzn_objects_view::refresh()
 
 void fzn_objects_view::select(int row)
 {
-	m_value->clear();
 	bool chosen = row >= 0 && row < m_allowed.size();
+	/* THE VALUE CHOSEN KEPT WHILE THE OBJECT IS, sec 2025: a refresh made
+	 * the chooser again, its first word put back, and Set sent that. Made
+	 * again only for another object, or new words; a word still allowed
+	 * is kept then too, and one no longer allowed leaves none chosen. */
+	const QString object = chosen && m_table->item(row, 0) ? m_table->item(row, 0)->text() : QString();
+	const QString words = chosen ? m_allowed.at(row) : QString();
+	if (chosen && object == m_value_object && words == m_value_words) {
+		if (m_table->currentRow() != row)
+			m_table->setCurrentCell(row, 0);
+		return;
+	}
+	const QString kept = object == m_value_object ? m_value->currentText() : QString();
+	m_value_object = object;
+	m_value_words = words;
+	m_value->clear();
 	/* NOTHING CHOSEN CLEARS THE ROW TOO: an act reads the current row, and a
 	 * refresh no longer clears it (sec 1225). */
 	if (!chosen && m_table->currentRow() >= 0)
@@ -202,8 +216,13 @@ void fzn_objects_view::select(int row)
 		const QString &allowed = m_allowed.at(row);
 		bool any = allowed.isEmpty() || allowed == QStringLiteral("*");
 		m_value->setEditable(any);
-		if (!any)
+		if (!any) {
 			m_value->addItems(allowed.split(QLatin1Char('|'), Qt::SkipEmptyParts));
+			if (!kept.isEmpty())
+				m_value->setCurrentIndex(m_value->findText(kept));
+		} else if (!kept.isEmpty()) {
+			m_value->setEditText(kept);
+		}
 		if (m_table->currentRow() != row)
 			m_table->setCurrentCell(row, 0);
 	}
@@ -240,7 +259,12 @@ bool fzn_objects_view::set()
 	 * still read the old value -- said, and the row shown as chosen. */
 	bool held = m_rpc->c.held;
 	refresh();
-	if (held) {
+	/* ITS ROW FOUND AGAIN BY NAME, sec 2025: the refresh may have moved it. */
+	row = -1;
+	for (int r = 0; r < m_table->rowCount(); r++)
+		if (m_table->item(r, 0) && m_table->item(r, 0)->text() == QString::fromUtf8(name))
+			row = r;
+	if (held && row >= 0) {
 		m_table->setItem(row, 1, new QTableWidgetItem(QString::fromUtf8(value)));
 		m_status->setText(tr("%1 is being set to %2.").arg(QString::fromUtf8(name),
 		                                                     QString::fromUtf8(value)));
