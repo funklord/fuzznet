@@ -686,6 +686,19 @@ int main(int argc, char **argv)
 		}
 		BINARY(fzn_rpc_location_share, "probe_pal", 9, 0, 0, &reaches);
 		BINARY(fzn_rpc_contact_hosts, "probe_pal", 9, hosts, 4, &n);
+		/* ITS NUMBER TO COMPARE, said the same and no more, in binary (sec
+		 * 2019). */
+		{
+			fzn_rpc_contact_check_t number;
+
+			BINARY(fzn_rpc_contact_check, "probe_pal", 9, &number);
+			BINARY(fzn_rpc_contact_checked_set, "probe_pal", 9, 1, &number);
+			if (!number.checked_s) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a contact said checked in binary reads unchecked\n");
+			}
+			BINARY(fzn_rpc_contact_checked_set, "probe_pal", 9, 0, &number);
+		}
 		BINARY(fzn_rpc_card_show, NULL, 0, &own);
 		{
 			/* THIS HOST'S OWN CARD SENT AS A REQUEST: refused in words --

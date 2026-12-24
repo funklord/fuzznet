@@ -45,3 +45,7 @@ message hosts        0B B4 03 61 64 61
 message host_row     0B B5 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message request_send 0B B6 03 61 64 61 02 6D 65 00 05 01 02 03 04 05
 message request_sent 0B B7 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+# A contact's number to compare, sec 2019: op 157 (0x9D) on.
+message check        0B 9D 00 03 61 64 61
+message check_yes    0B 9D 01 03 61 64 61
+message check_row    0B 9E 05 31 32 33 34 35 00 00 00 00 67 6A 2B 00

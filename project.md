@@ -99734,3 +99734,18 @@ subtree -- as many rows as the whole schema's under it -- and `message.unsend`'s
 binary leg; with the client asking the verb, as at master, it fails `fzn_rpc_config_schema:
 (asked list schema)`. Sabotage: `settings-schema-*`, `settings-holders-*`; `schema-page-room`
 retargeted at the page's new shape and still caught by `schema_test`.
+
+- **CONTACTS (11), ops 157-158** (`node/contacts_local.situ`): `check`, ACT 0 a contact's
+  number read as `get contact-check NAME`, 1 and 2 said the same or no more as `set
+  contact-check NAME yes|no`, answered a `check_row` -- the digits and when they were found the
+  same -- through the verb's own handler. The client reads the row as it reads the verb's
+  `DIGITS CHECKED`, so a number of another length is refused alike (`fzn_rpc_contact_check`,
+  `_checked_set`, the check view). NAME is a contact's name as a person writes it, "Our
+  family", or its key (sec 2017): the client asks what `fzn_contact_name_ok` lets or 64 hex,
+  and the daemon escapes a name into the verb's one word (`moved_who`), as every binary op
+  naming a contact does.
+
+**Tested (contacts):** `rpc_test`'s `test_check_in_binary` -- the request's bytes and act, the
+row read, a number of another length and one with no STATUS refused, `get contact-check` asked
+of a node of before; `rpc_probe` reads a contact's number, says it checked and no more, held to
+the binary leg. Sabotage: `contacts-check-*`.

@@ -6697,6 +6697,64 @@ static void test_settings_schema_in_binary(void)
 	}
 }
 
+/* A CONTACT'S NUMBER IN BINARY, sec 2019: the request's bytes and act, the
+ * row read as the verb's is, a number of another length and one with no
+ * STATUS after it refused, and `get contact-check` asked of a node of
+ * before. */
+static void test_check_in_binary(void)
+{
+	static struct bscript check, said, wrong, cut;
+	static const char digits[] = "012345678901234567890123456789012345678901234567890123456789";
+	fzn_rpc_contact_check_t k;
+	uint8_t row[400], m[420];
+	uint32_t row_len = 0, n = 0;
+
+	if (fzn_contacts_local_check_row_build(row, sizeof(row), (const uint8_t *)digits, 60u, 0u, &row_len) == SITU_OK
+	    && fzn_contacts_local_message_build_check_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK) {
+		framed(&check, 0, m, n);
+		framed(&cut, 0, m, n);
+	}
+	status_onto(&check, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &check);
+	CHECK(fzn_rpc_contact_check(&c, "bob", 3, &k) == FZN_RPC_OK && !strcmp(k.digits, digits) && !k.checked_s
+	              && !strcmp(k.code, "FZK1:012345678901234567890123456789012345678901234567890123456789")
+	              && !strncmp(k.spoken, "01234 56789 ", 12) && check.asked_len[0] == 7u
+	              && check.asked[0][0] == FZN_CMD_CONTACTS && check.asked[0][1] == 0x9d && check.asked[0][2] == 0u
+	              && check.asked[0][3] == 3u && !memcmp(check.asked[0] + 4, "bob", 3),
+	      "a contact's number was not asked and read in binary");
+	if (fzn_contacts_local_check_row_build(row, sizeof(row), (const uint8_t *)digits, 60u, 1797000000u, &row_len)
+	            == SITU_OK
+	    && fzn_contacts_local_message_build_check_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&said, 0, m, n);
+	status_onto(&said, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &said);
+	CHECK(fzn_rpc_contact_checked_set(&c, "bob", 3, 0, &k) == FZN_RPC_OK && k.checked_s == 1797000000u
+	              && said.asked[0][2] == 2u,
+	      "a contact said no more checked was not asked so in binary");
+	if (fzn_contacts_local_check_row_build(row, sizeof(row), (const uint8_t *)"12345", 5u, 0u, &row_len) == SITU_OK
+	    && fzn_contacts_local_message_build_check_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&wrong, 0, m, n);
+	status_onto(&wrong, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &wrong);
+	CHECK(fzn_rpc_contact_check(&c, "bob", 3, &k) != FZN_RPC_OK && c.unreadable,
+	      "a number of another length read in binary was taken");
+	bon(&c, &cut);
+	CHECK(fzn_rpc_contact_check(&c, "bob", 3, &k) != FZN_RPC_OK && c.unreadable,
+	      "a number with no STATUS after it was taken");
+
+	{
+		static struct script old = { { "ok 012345678901234567890123456789012345678901234567890123456789 0" },
+			                     0, 1, 0, { { 0 } } };
+
+		on(&c, &old);
+		CHECK(fzn_rpc_contact_check(&c, "bob", 3, &k) == FZN_RPC_OK && !strcmp(old.asked[0], "get contact-check bob"),
+		      "a node reading no binary was not asked `get contact-check`");
+	}
+}
+
 /* ONE SIBLING framed onto answer `i`, sec 1176. */
 static void sibling_onto(struct bscript *s, size_t i, uint8_t first, uint8_t paired, const char *where,
                          const char *name)
@@ -7727,6 +7785,7 @@ int main(void)
 	test_older_note_calls_in_binary();
 	test_identity_calls_in_binary();
 	test_settings_schema_in_binary();
+	test_check_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();
 	test_location_status_in_binary();

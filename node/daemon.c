@@ -37110,7 +37110,7 @@ static int moved_more_op(const uint8_t *msg, size_t len)
 	case FZN_CMD_STICKERS:
 		return msg[1] == FZN_STICKERS_LOCAL_OP_PACK_ID;
 	case FZN_CMD_CONTACTS:
-		return msg[1] == FZN_CONTACTS_LOCAL_OP_CHECKED;
+		return msg[1] == FZN_CONTACTS_LOCAL_OP_CHECKED || msg[1] == FZN_CONTACTS_LOCAL_OP_CHECK;
 	case FZN_CMD_MESSAGES:
 		return msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFT_SET || msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFT_GET;
 	default:
@@ -37338,6 +37338,50 @@ static int moved_checked(int fd, fzn_origin_t origin, situ_view_t v, char *arg, 
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* ONE CONTACT'S NUMBER TO COMPARE, sec 2019: `get contact-check NAME`, or
+ * `set contact-check NAME yes|no`, run through the verb's own handler, its
+ * `DIGITS CHECKED` answered as a row, then ok. A name that is no word is
+ * said malformed, which the client asks again by the verb. */
+static int moved_check(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                       size_t reply_cap)
+{
+	static const char *const ACTS[] = { "", " yes", " no" };
+	uint8_t row[96], out[112];
+	uint32_t row_len = 0, k = 0;
+	unsigned long long checked = 0;
+	const char *d = NULL, *space;
+	const uint8_t *name;
+	situ_view_t b;
+	size_t r, name_len;
+	uint8_t act;
+
+	if (fzn_contacts_local_message_body_check_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "get|set contact-check NAME"), 0;
+	name = fzn_contacts_local_check_ask_name_ptr(b);
+	name_len = fzn_contacts_local_check_ask_name_len_get(b);
+	act = fzn_contacts_local_check_ask_act_get(b);
+	if (!(name = moved_who(name, name_len, &name_len)))
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "a contact's name is a name or a key"), 0;
+	r = moved_ask(origin, act ? FZN_VERB_SET : FZN_VERB_GET, arg,
+	              (size_t)snprintf(arg, arg_cap, "contact-check %.*s%s", (int)name_len, (const char *)name, ACTS[act]),
+	              reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	space = strchr(d, ' ');
+	if (!space || space == d || (size_t)(space - d) > 64u || sscanf(space + 1, "%llu", &checked) != 1
+	    || fzn_contacts_local_check_row_build(row, sizeof(row), (const uint8_t *)d, (uint32_t)(space - d),
+	                                          (uint64_t)checked, &row_len)
+	               != SITU_OK
+	    || fzn_contacts_local_message_build_check_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k)
+	               != SITU_OK) {
+		say(FZN_ENTRY_WARNING, "node/local", "a contact's number did not read: %s", d);
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the contact's number did not read"), 0;
+	}
+	if (!local_put(&fd, out, k))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 /* WHAT IS TYPED AND NOT SENT, sec 1760: a piece kept by `set draft`, `add
  * draft` or let go by `remove draft`; a piece read by `get draft`, as a row,
  * then ok. The reply is held to what a row carries, so a piece read is never
@@ -37446,6 +37490,8 @@ static int local_moved_more(int fd, fzn_origin_t origin, const uint8_t *msg, siz
 		if (fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 		    || fzn_contacts_local_message_validate(v) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+		if (fzn_contacts_local_message_op_get(v) == FZN_CONTACTS_LOCAL_OP_CHECK)
+			return moved_check(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
 		return moved_checked(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
 	default:
 		if (fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK

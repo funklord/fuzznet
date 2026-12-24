@@ -35244,6 +35244,21 @@ SABOTAGES = [
 		"\trc = holders_binary(c, slashed, out, &text);\n",
 		"a host setting's holders are asked of the node, which carries it to no other; rpc_test -- sec 2019",
 	),
+	(
+		"contacts-check-binary-unrouted",
+		"node/daemon.c",
+		"\t\tif (fzn_contacts_local_message_op_get(v) == FZN_CONTACTS_LOCAL_OP_CHECK)\n\t\t\treturn moved_check(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));\n",
+		"",
+		"a contact's number asked in binary is refused malformed and asked again by the verb; live_rpc only -- sec 2019",
+	),
+	(
+		"contacts-check-act-lost",
+		"local/rpc.c",
+		"\t\tconst uint8_t act = !word ? 0 : !strcmp(word, \"yes\") ? 1 : 2;\n",
+		"\t\tconst uint8_t act = 0;\n",
+		"a contact said checked, or no more, in binary is only read, so the person's check is never kept; rpc_test and live_rpc -- sec 2019",
+	),
+
 ]
 
 

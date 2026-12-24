@@ -30,6 +30,8 @@ enum op : u8 {
 	checked      = 154, // the contacts checked in person, as `list contact-check FROM` (sec 1873)
 	checked_page = 155, // an answer: the page's place
 	checked_row  = 156, // an answer: one contact checked
+	check        = 157, // a contact's number to compare, or it said the same or no more, as `get|set contact-check NAME` (sec 2019)
+	check_row    = 158, // an answer: the number, and when the two were found the same
 	asked     = 170, // the users this one asked who have not answered (sec 1986)
 	asked_row = 171, // an answer: one of them
 	remove_named = 172, // a contact removed by this user's name for them, as `remove contact WHO` (sec 2000)
@@ -154,6 +156,23 @@ struct asked_row {
 
 // Sec 2000. WHO a contact as a verb names one: this user's name for them,
 // or their key's 64 hex.
+// ONE CONTACT'S NUMBER, by this user's name for them: ACT 0 read, 1 the two
+// said the same, 2 that said no more -- `get contact-check NAME`, `set
+// contact-check NAME yes|no`. A check_row answers, then a STATUS.
+struct check_ask {
+	u8   act [max = 2];
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+}
+
+// DIGITS the number both sides compute, as decimal digits; CHECKED when the
+// two were said the same, seconds since 1970, 0 for not.
+struct check_row {
+	u8   digits_len [min = 1, max = 64];
+	u8   digits[digits_len];
+	u64  checked;
+}
+
 struct who {
 	u8   who_len [min = 1, max = 64];
 	u8   who[who_len];
@@ -242,6 +261,8 @@ struct message {
 		case op.checked: checked_ask checked;
 		case op.checked_page: checked_page checked_page;
 		case op.checked_row: checked_row checked_row;
+		case op.check: check_ask check;
+		case op.check_row: check_row check_row;
 		case op.asked: nothing asked;
 		case op.asked_row: asked_row asked_row;
 		case op.remove_named: who remove_named;

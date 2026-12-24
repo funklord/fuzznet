@@ -6570,15 +6570,97 @@ static int contact_check_read(const char *rest, size_t len, fzn_rpc_contact_chec
 	return 1;
 }
 
+/* ONE CONTACT'S NUMBER IN BINARY, sec 2019 (node/contacts_local.situ): a
+ * check_row, read as the verb's `DIGITS CHECKED` is, then a STATUS. */
+struct check_answer {
+	int bad, status_seen, rows;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+	fzn_rpc_contact_check_t got;
+};
+
+static void check_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct check_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	char said[96];
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->rows || a->status_seen || len > UINT32_MAX
+	    || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK
+	    || fzn_contacts_local_message_op_get(v) != FZN_CONTACTS_LOCAL_OP_CHECK_ROW
+	    || fzn_contacts_local_message_body_check_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	/* THE SAME READING as the verb's answer, so a number of another length or
+	 * a digit that is none is refused alike. */
+	const int n = snprintf(said, sizeof said, "%.*s %llu", (int)fzn_contacts_local_check_row_digits_len_get(b),
+	                       (const char *)fzn_contacts_local_check_row_digits_ptr(b),
+	                       (unsigned long long)fzn_contacts_local_check_row_checked_get(b));
+	if (n <= 0 || (size_t)n >= sizeof said || !contact_check_read(said, (size_t)n, &a->got)) {
+		a->bad = 1;
+		return;
+	}
+	a->rows = 1;
+}
+
+static int check_binary(fzn_rpc_t *c, uint8_t act, const char *name, size_t name_len, fzn_rpc_contact_check_t *got,
+                        int *text) {
+	uint8_t req[2 + 1 + 1 + 64];
+	struct check_answer a;
+	*text = 0;
+	req[0] = FZN_CMD_CONTACTS;
+	req[1] = FZN_CONTACTS_LOCAL_OP_CHECK;
+	req[2] = act;
+	req[3] = (uint8_t)name_len;
+	memcpy(req + 4, name, name_len);
+	memset(&a, 0, sizeof a);
+	const int rc = fzn_rpc_binary(c, req, 4 + name_len, check_each, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* the number cut short */
+	if (a.code != FZN_STATUS_OK)
+		return fail(c,
+		            a.code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                               : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	if (!a.rows) return unreadable(c);
+	*got = a.got;
+	return FZN_RPC_OK;
+}
+
 static int contact_check_ask(fzn_rpc_t *c, const char *verb, const char *name, size_t name_len, const char *word,
                              fzn_rpc_contact_check_t *out) {
 	char arg[128];
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	fzn_rpc_contact_check_t got;
+	int text = 0;
 	/* A NAME OR A KEY (64 hex), which no name can be. */
 	if (!name || !(fzn_contact_name_ok(name, name_len) || name_len == 64))
 		return fail(c, FZN_RPC_ERR_INVALID_PEER_NAME, "no contact is named that");
+	/* IN BINARY FIRST, sec 2019; by the verb from a node of before. */
+	{
+		const uint8_t act = !word ? 0 : !strcmp(word, "yes") ? 1 : 2;
+		const int brc = check_binary(c, act, name, name_len, &got, &text);
+		if (!text) {
+			if (brc == FZN_RPC_OK && out) *out = got;
+			return brc;
+		}
+	}
 	const int n = snprintf(arg, sizeof arg, "contact-check %s%s%s", node_who_word(name, name_len), word ? " " : "", word ? word : "");
 	const int rc = fzn_rpc_node(c, verb, arg, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
