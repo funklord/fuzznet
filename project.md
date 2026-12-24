@@ -96826,3 +96826,15 @@ making one, `spare-make` and its help say it, and `estate-root-add` refused with
 says the spare does not do that and a backup restored does (sec 1761, and the way above).
 
 **Tests:** `hosts_view_test`, `tool/live_stolen.py` e3. Sabotage: two entries.
+
+**The estate tree's question and answer, and a lost device's name** (fuzzypickles, the same walk,
+the window's views). The tree wrote its question ("Take it out for all your devices? ...") and
+each answer in the line its refresh writes the count in, so a host that polls showed neither;
+they are kept now as other views keep theirs (`fzn_keep_answer`). And a device marked lost has
+what it set after the line undone on this device, its `host/name` among it, so it showed as "no
+name, e9c1d3ec" at the moment it must be told apart: the tree names it by the name it last saw.
+*Left:* a window opened after the mark has seen no name to keep; the node keeping the name a
+lost key had at its line is the fuller answer, and not built.
+
+**Tests:** `estate_tree_test` (a refresh while the question is asked and after the answer, the
+name undone). Sabotage: two entries.

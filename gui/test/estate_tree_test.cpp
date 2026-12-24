@@ -54,6 +54,8 @@ static char k_asked[32];
  * not; what marking lost answers; a take-out refused. */
 static int only_backup_in_charge, revoke_refused;
 static const char *lost_reply;
+/* WHAT A LOST DEVICE SET AFTER ITS LINE, undone here: its name among it. */
+static int name_undone;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -70,6 +72,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok host desk\n");
 	if (!strcmp(line, "get setting host=" SNURRA " host/program"))
 		return (size_t)snprintf(reply, cap, "ok host snurra\n");
+	if (!strcmp(line, "get setting host=" BACKUP " host/name") && name_undone)
+		return (size_t)snprintf(reply, cap, "ok absent\n");
 	if (!strcmp(line, "get setting host=" BACKUP " host/name"))
 		return (size_t)snprintf(reply, cap, "ok host backup03\n");
 	if (!strcmp(line, "get setting host=" BACKUP " host/idle-off"))
@@ -243,7 +247,12 @@ int main(int argc, char **argv)
 	{
 		QString want;
 		QStringList shown;
+		QString in_menu;
 		fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			/* A HOST THAT POLLS while the question is asked (fuzzypickles): it stays. */
+			for (QAction *a : menu->actions())
+				if (a->text() == QStringLiteral("Take it out for good") && v.refresh())
+					in_menu = v.status();
 			for (QAction *a : menu->actions()) {
 				shown.append(a->text());
 				if (a->text().startsWith(QStringLiteral("Lost or stolen")) || a->text() == want)
@@ -264,12 +273,21 @@ int main(int argc, char **argv)
 		      "a machine was not marked lost, or what is left to do is not said");
 		CHECK(v.actions().contains("It was found") && !v.actions().contains("Lost or stolen..."),
 		      "a machine marked lost is not offered to be found");
+		/* THE ANSWER KEPT through a refresh, and THE NAME IT HAD where what it set since is undone. */
+		{
+			const QString answered = v.status();
+			name_undone = 1;
+			CHECK(v.refresh() && v.status() == answered, "a refresh took the answer to marking it lost away");
+			CHECK(v.lines().value(3).startsWith("backup03 |"), "a machine marked lost lost its name with what it set");
+			name_undone = 0;
+		}
 		/* AND ONE THAT WILL NOT TURN UP: asked first, then out for every device. */
 		want = QStringLiteral("It will not turn up...");
 		last_hold[0] = '\0';
 		tree->customContextMenuRequested(at);
 		CHECK(!last_hold[0] && v.status().startsWith("Not taken out") && shown.contains("Take it out for good"),
 		      "a machine was taken out for good by one press");
+		CHECK(in_menu.startsWith("Take it out for all your devices?"), "a refresh took the question away while it was asked");
 		CHECK(v.take_out() && !strcmp(last_hold, "revoke machine " BACKUP) && v.status().startsWith("Taken out:"),
 		      "a machine that will not turn up is not taken out for every device");
 		/* IN CHARGE, two of three needed: the lower k offered beside it, and asked with it. */

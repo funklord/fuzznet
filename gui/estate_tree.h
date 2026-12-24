@@ -195,6 +195,7 @@ private:
 	QLabel *m_alone;
 	QPushButton *m_alone_put;
 	QString m_alone_peer; /* whom m_alone_put puts in charge */
+	QHash<QString, QString> m_names; /* each peer's name as last seen, for one marked lost */
 	/* DEVICES IN CHARGE WHEN MARKED LOST here: a key marked lost is no longer listed among the
 	 * roots standing, though it is still in the set until it is taken out (fuzzypickles,
 	 * 2026-12-23), so whether to offer the lower k beside taking it out is noted as it is

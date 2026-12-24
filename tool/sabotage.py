@@ -32099,7 +32099,22 @@ SABOTAGES = [
 		"\t\tif (0)\n",
 		"live_stolen e3 only: a device put in charge with the spare in hand is refused without saying the spare cannot -- sec 1969",
 	),
+	(
+		"estate-tree-answer-kept",
+		"gui/estate_tree.cpp",
+		"\tread_alone();\n\tanswer.restore();\n",
+		"\tread_alone();\n",
+		"a host that polls takes the question asked and the answer given away; caught by estate_tree_test -- sec 1969",
+	),
+	(
+		"estate-tree-lost-name-kept",
+		"gui/estate_tree.cpp",
+		"\t\telse if (r.lost)\n\t\t\tr.name = m_names.value(r.peer);\n",
+		"",
+		"a machine marked lost loses the name it had with what it set after the line; caught by estate_tree_test -- sec 1969",
+	),
 ]
+
 
 
 

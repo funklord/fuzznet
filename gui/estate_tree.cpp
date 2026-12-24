@@ -1,5 +1,6 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
+#include "keep_place.h"
 #include "choose_accessible.h"
 #include "count_words.h"
 #include "menu_exec.h"
@@ -365,13 +366,18 @@ bool fzn_estate_tree::eventFilter(QObject *watched, QEvent *event)
 bool fzn_estate_tree::refresh()
 {
 	bool answered = false;
+	/* A HOST THAT POLLS took the question asked and the answer given with the count it wrote
+	 * (fuzzypickles, the day something goes wrong, sec 3): kept as other views keep theirs. */
+	fzn_keep_answer answer(m_status);
 	const QList<fzn_estate_row> rows = fzn_estate_rows(&m_rpc->c, &answered);
 	if (!answered) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		fzn_keep_answer::said(m_status);
 		return false;
 	}
 	set_rows(rows);
 	read_alone();
+	answer.restore();
 	return true;
 }
 
@@ -515,6 +521,14 @@ bool fzn_estate_tree::put_in_charge()
 void fzn_estate_tree::set_rows(const QList<fzn_estate_row> &rows)
 {
 	m_rows = rows;
+	/* BY THE NAME IT HAD: marked lost, what it set after the line is undone here, its name among
+	 * it, at the moment it must be told apart (fuzzypickles). The name last seen for it stands. */
+	for (fzn_estate_row &r : m_rows) {
+		if (!r.name.isEmpty())
+			m_names.insert(r.peer, r.name);
+		else if (r.lost)
+			r.name = m_names.value(r.peer);
+	}
 	rebuild();
 }
 
@@ -793,6 +807,7 @@ void fzn_estate_tree::rebuild()
 		                         : tr("%1 with %2.").arg(fzn_count_words(n_machines, "machine", "machines"),
 		                                        fzn_count_words(m_rows.size(), "peer", "peers")));
 	}
+	fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 	if (!m_chosen_machine.isEmpty() || !m_chosen_peer.isEmpty())
 		choose(m_chosen_peer.isEmpty() ? m_chosen_machine : m_chosen_peer);
 }
