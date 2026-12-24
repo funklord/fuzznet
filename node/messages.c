@@ -1716,6 +1716,14 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 			return say(reply, cap, FZN_REPLY_MALFORMED, "a line is taken back by remove message WHO ID");
 		}
 	}
+	if (direction == FZN_MESSAGE_OUT && nm->refuses) {
+		const char *why = nm->refuses(nm->refuses_ctx, contact);
+
+		if (why) {
+			memset(text, 0, sizeof(text));
+			return say(reply, cap, FZN_REPLY_ERROR, why);
+		}
+	}
 	err = fzn_messages_write(&nm->m, contact, direction, id, stime, text, len);
 	memset(text, 0, sizeof(text));
 	if (err != FZN_MESSAGES_OK)
@@ -2493,6 +2501,8 @@ int fzn_node_messages_send(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY
 		*why = "no contact or group by that key";
 		return 0;
 	}
+	if (nm->refuses && (*why = nm->refuses(nm->refuses_ctx, key)) != NULL)
+		return 0;
 	/* A FILE HELD HERE, as `add message ... attach` sends it (sec 794): the
 	 * reference written here, from the key and length held. */
 	if (attach) {

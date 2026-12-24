@@ -15,9 +15,9 @@
  *     add group NAME                   a group made, this user its admin: ok ID
  *     remove group NAME                left; its name and shares forgotten
  *     add member GROUP CONTACT         an admin's
- *     remove member GROUP CONTACT      an admin's
- *     add admin GROUP CONTACT          a proposal, or an approval of one
- *     remove admin GROUP CONTACT       the same
+ *     remove member GROUP WHO          an admin's
+ *     add admin GROUP WHO              a proposal, or an approval of one
+ *     remove admin GROUP WHO           the same
  *     set group GROUP backfill 0|1     an admin's
  *     list group [FROM]                ok TOTAL FROM NAME,COUNT,ID,ADMIN,LINES ..., those this
  *                                      user is in; ID the group's, 64 hex (sec 647); ADMIN 1
@@ -34,6 +34,10 @@
  *                                      changed, ms, `-,-` for one that has said
  *                                      nothing here (sec 911)
  *     get epoch GROUP                  ok EPOCH held|none, this host's secret
+ *
+ * WHO is a contact's name, or a member's root as 64 hex -- the key `get
+ * group` lists a member who is no contact by (sec 1985). Adding takes a
+ * contact.
  *
  * GROUP, and NAME where a group is found, is this host's name for it or
  * its id as 64 hex, as `list group` prints it (sec 647); so is `@GROUP`

@@ -1160,6 +1160,45 @@ static void test_the_last_admin_is_told_the_ways_out(void)
 	      "with another admin, the leave was still refused");
 }
 
+/* A MEMBER WHO IS NO CONTACT, BY KEY, sec 1985: the group's maker takes out,
+ * and proposes an admin, somebody another admin added, by the key `get group`
+ * lists them by; a key nobody in the group holds is refused as that, and a key
+ * adds nobody, adding being a contact's. */
+static void test_a_member_who_is_no_contact_is_acted_on_by_key(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	uint8_t id[FZN_GROUP_ID_LEN];
+	char reply[1024], line[256], b_hex[65], c_hex[65];
+	size_t i;
+	int read = 1;
+
+	user_up(a, 0x61u);
+	user_up(b, 0x62u);
+	user_up(c, 0x63u);
+	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+		(void)snprintf(b_hex + 2u * i, 3u, "%02x", b->device.owner[i]);
+		(void)snprintf(c_hex + 2u * i, 3u, "%02x", c->device.owner[i]);
+	}
+	CHECK(verb(a, "add group kin", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0, "fixture: kin made");
+	for (i = 0; i < FZN_GROUP_ID_LEN; i++) {
+		unsigned v = 0;
+
+		read &= sscanf(reply + 3u + 2u * i, "%2x", &v) == 1;
+		id[i] = (uint8_t)v;
+	}
+	CHECK(read && fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK
+	              && fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK,
+	      "fixture: B and C added, no contacts of A's");
+	(void)snprintf(line, sizeof(line), "add admin kin %s", b_hex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strcmp(reply, "ok\n") == 0, "a member who is no contact was not made an admin by key");
+	(void)snprintf(line, sizeof(line), "remove member kin %s", c_hex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strcmp(reply, "ok\n") == 0, "a member who is no contact was not taken out by key");
+	CHECK(verb(a, line, reply, sizeof(reply)) && strcmp(reply, "error no member of the group has that key\n") == 0,
+	      "a key nobody in the group holds was not refused as that");
+	(void)snprintf(line, sizeof(line), "add member kin %s", c_hex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strncmp(reply, "error ", 6) == 0, "a key that is no contact's added somebody");
+}
+
 /* A GROUP OTHERS WERE IN, DELETED ALONE, sec 1096: fuzzypickles' remade crew.
  * The admin removes the last other member and deletes; the delete is a
  * signed leave, the log is kept to serve it, and an act of the group
@@ -1582,6 +1621,7 @@ int main(void)
 	test_a_members_host_is_its_members();
 	test_two_groups_of_one_name();
 	test_the_last_admin_is_told_the_ways_out();
+	test_a_member_who_is_no_contact_is_acted_on_by_key();
 	test_a_group_once_shared_is_left_alone();
 	test_a_host_whose_prekey_rotated();
 	if (failures) {

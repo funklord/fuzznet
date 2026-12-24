@@ -27171,8 +27171,8 @@ SABOTAGES = [
 	(
 		"daemon-binary-write-untold",
 		"node/daemon.c",
-		"\tif (subject && local_last_status == (int)FZN_STATUS_OK && !local_last_unchanged)\n\t\tpublish(subject, NULL);\n",
-		"\t(void)subject;\n",
+		"\tif (subject && local_last_status == (int)FZN_STATUS_OK && !local_last_unchanged) {\n",
+		"\tif (0 && subject && local_last_status == (int)FZN_STATUS_OK && !local_last_unchanged) {\n",
 		"a write made in binary tells no subscriber, and a second window stays as it was; live_events phase a2 only -- sec 1221",
 	),
 	(
@@ -32819,6 +32819,48 @@ SABOTAGES = [
 		"\t\t\tw.group = k->has_group ? k->group : NULL;\n",
 		"\t\t\tw.group = NULL;\n",
 		"a group's call rings each member as one from the caller alone; make livecheck's live_group_call g -- sec 1984",
+	),
+	(
+		"groups-member-by-key-refused",
+		"node/groups.c",
+		"\t\t\tcerr = FZN_CONTACT_OK;\n",
+		"",
+		"a member who is no contact cannot be taken out or made an admin by key; groups_test, and live_group_roster c -- sec 1985",
+	),
+	(
+		"roster-local-told-as-member",
+		"node/daemon.c",
+		"\t\troster_published(request->arg + at, k);\n\t\treturn;\n",
+		"",
+		"a group's roster changed here is told as `event member`, a device joining; make livecheck's live_group_roster b -- sec 1985",
+	),
+	(
+		"roster-taken-told-nobody",
+		"node/daemon.c",
+		"\t*told_any = 1;\n\tpublish(\"roster\", hex);\n",
+		"\t*told_any = 1;\n",
+		"a roster changed by another member is told to no client here; make livecheck's live_group_roster b -- sec 1985",
+	),
+	(
+		"roster-removed-told-nobody",
+		"node/daemon.c",
+		"\t\tpublish(\"removed\", hex);\n",
+		"",
+		"the member taken out hears nothing of it; make livecheck's live_group_roster d -- sec 1985",
+	),
+	(
+		"roster-removed-asked-by-nobody",
+		"node/daemon.c",
+		"\ttold_out_targets_build(now);\n",
+		"",
+		"the member taken out learns it at its own timed round, a minute on; make livecheck's live_group_roster d -- sec 1985",
+	),
+	(
+		"roster-removed-line-taken",
+		"node/daemon.c",
+		"\t\t\t\t\tnode_messages.refuses = group_refuses;\n",
+		"",
+		"a line into a group this user was taken out of is taken and goes nowhere; make livecheck's live_group_roster d -- sec 1985",
 	),
 ]
 

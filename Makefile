@@ -9372,6 +9372,8 @@ endif
 	@timeout 700 python3 tool/live_votes.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 1100 python3 tool/live_group_hosts.py $(FUZZNETD)
 	@timeout 1160 python3 tool/live_group_backfill.py $(FUZZNETD)
+	@# A ROSTER CHANGED ELSEWHERE, TOLD AS IT HAPPENS (sec 1985).
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_group_roster.py $(FUZZNETD)
 	@timeout 90 python3 tool/live_socket.py $(FUZZNETD)
 	@timeout 60 python3 tool/live_help.py $(FUZZNETD) $(BRIDGE)
 	@timeout 150 python3 tool/live_tags.py $(FUZZNETD)

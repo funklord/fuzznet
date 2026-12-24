@@ -197,6 +197,13 @@ typedef struct fzn_node_messages {
 	 * holds the files; NULL holds none. 1 when held. */
 	int (*file_of)(void *ctx, const uint8_t root[32], uint8_t key[32], uint64_t *length);
 	void *file_of_ctx;
+	/* WHY THIS USER MAY NOT WRITE TO `contact` NOW, sec 1985, or NULL when it
+	 * may: a group this user was taken out of, or left, said so -- the line
+	 * was taken, "sent", and went nowhere. Asked of every line this user
+	 * writes, by `add message` and the binary send; the text the caller's, held
+	 * until the next ask. NULL refuses nothing. */
+	const char *(*refuses)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+	void *refuses_ctx;
 	/* THE OWN ROOM the tables above start on. */
 	uint8_t own_devices[FZN_MESSAGES_DEVICES_MAX][FZN_PUBKEY_LEN];
 	fzn_node_message_cursor_t own_cursors[FZN_MESSAGES_DEVICES_MAX];

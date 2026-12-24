@@ -559,6 +559,8 @@ static void way_said(const fzn_request_t *request);
 static void setting_said(const fzn_request_t *request);
 static void publish_change(const fzn_request_t *request, const char *reply, size_t n,
                            size_t reply_cap);
+/* A GROUP'S ROSTER CHANGED HERE, the group by this host's name for it, sec 1985, below. */
+static void roster_published(const uint8_t *name, size_t len);
 
 /* A LOCAL REQUEST, and its subscribers told when it changed something: a
  * change verb the node answered `ok` publishes its subject -- the first
@@ -1183,6 +1185,18 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
 	if (!strcmp(subject, "setting")) {
 		way_said(request);
 		setting_said(request);
+	}
+	/* WHO IS IN A GROUP, OR RUNS IT, as `roster` naming the group's id, sec
+	 * 1985: the verb's subject, `member` or `admin`, is what `event member`
+	 * is not -- a device joining this person's estate (sec 896). */
+	if ((request->parsed == FZN_VERB_ADD || request->parsed == FZN_VERB_REMOVE)
+	    && (!strcmp(subject, "member") || !strcmp(subject, "admin"))) {
+		while (at < request->arg_len && request->arg[at] == ' ')
+			at++;
+		for (k = 0; at + k < request->arg_len && request->arg[at + k] != ' '; k++)
+			;
+		roster_published(request->arg + at, k);
+		return;
 	}
 	/* A CONTACT ADDED, GRANTED OR TAKEN AWAY HERE, sec 1913: this user's other hosts are told in
 	 * a round begun now, and not at the next timed one. Its server, which carries for the two,
@@ -21361,6 +21375,48 @@ static fzn_node_groups_t node_groups;
 
 static fzn_node_groups_lost_t group_lost;
 
+/* THE MEMBERS THIS USER TOOK OUT LATELY, sec 1985, by group: each removed
+ * member's hosts are asked in the next round as members' are, with the group's
+ * head, so the one taken out sees this host ahead and asks back at once (sec
+ * 1004). Asked by nobody, a member taken out learned it at its own next timed
+ * round, a minute on, and "sent" lines into the group meanwhile that went
+ * nowhere. Ten minutes from the act; rebuilt each round. */
+#define FZND_TOLD_OUT_S 600u
+#define FZND_TOLD_OUT_MAX 16u
+static struct {
+	uint8_t id[FZN_GROUP_ID_LEN];
+	uint8_t owner[FZN_PUBKEY_LEN];
+} told_out[FZND_TOLD_OUT_MAX];
+static size_t n_told_out;
+
+static int told_out_of(const uint8_t *id, const uint8_t *owner)
+{
+	size_t i;
+
+	for (i = 0; i < n_told_out; i++)
+		if (memcmp(told_out[i].id, id, FZN_GROUP_ID_LEN) == 0 && memcmp(told_out[i].owner, owner, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* A ROSTER'S CHANGE TOLD, sec 1985: `event roster ID`, the group by its id, at
+ * every host whose user is in it -- made here, by a verb, or taken from another
+ * host, so a client reads the roster again at once and not at its next timed
+ * look. `-` for a group this host does not name. */
+static void roster_published(const uint8_t *name, size_t len)
+{
+	uint8_t id[FZN_GROUP_ID_LEN];
+	char hex[2u * FZN_GROUP_ID_LEN + 1u];
+
+	if (!node_apply.store || !len || fzn_node_group_find(node_apply.store, (const char *)name, len, id) != FZN_CONTACT_OK) {
+		publish("roster", NULL);
+		return;
+	}
+	hex_of(id, FZN_GROUP_ID_LEN, hex);
+	hex[2u * FZN_GROUP_ID_LEN] = '\0';
+	publish("roster", hex);
+}
+
 /* AN ACT MADE HERE -- a verb's, a duty's, one a fork dropped made again --
  * starts a round soon (sec 1004). */
 static void group_acted(void *ctx, const uint8_t id[FZN_GROUP_ID_LEN])
@@ -21601,7 +21657,7 @@ static size_t group_sync_request(const uint8_t (*ids)[FZN_GROUP_ID_LEN], size_t 
 		uint8_t *e = request + 3u + entries * FZND_GROUP_ENTRY_LEN;
 
 		if (fzn_group_log_get(node_apply.store, ids[*i], g) != FZN_GROUP_LOG_OK
-		    || (!own && !fzn_group_is_member(g, owner)))
+		    || (!own && !fzn_group_is_member(g, owner) && !told_out_of(ids[*i], owner)))
 			continue;
 		memcpy(e, g->id, FZN_GROUP_ID_LEN);
 		fzn_put_be32(e + FZN_GROUP_ID_LEN, g->seq);
@@ -21616,10 +21672,91 @@ static size_t group_sync_request(const uint8_t (*ids)[FZN_GROUP_ID_LEN], size_t 
 
 /* A GROUP_ACTS answer taken into the log: how many acts were; -1 when it is
  * not one. */
+/* WHAT AN ACT TAKEN FROM ANOTHER HOST TELLS, sec 1985: a change of who is in
+ * the group or runs it is `event roster ID` at once -- clients read the roster
+ * every ten seconds for it, and the member taken out heard nothing at all --
+ * and this user's own taking out is `event removed ID` too, what the client
+ * says to the person. Once a group an answer, however many of its acts came. */
+static void roster_told(const fzn_group_act_t *a, const uint8_t id[FZN_GROUP_ID_LEN], uint8_t told[FZN_GROUP_ID_LEN],
+                        int *told_any)
+{
+	static fzn_contact_device_t own;
+	char hex[2u * FZN_GROUP_ID_LEN + 1u], by[17];
+
+	if (a->kind != FZN_GROUP_ACT_CREATE && a->kind != FZN_GROUP_ACT_ADD && a->kind != FZN_GROUP_ACT_REMOVE
+	    && a->kind != FZN_GROUP_ACT_LEAVE && a->kind != FZN_GROUP_ACT_ADMIN_ADD && a->kind != FZN_GROUP_ACT_ADMIN_REMOVE)
+		return;
+	hex_of(id, FZN_GROUP_ID_LEN, hex);
+	if (a->kind == FZN_GROUP_ACT_REMOVE && groups_signer(NULL, &own)
+	    && memcmp(a->subject, own.owner, FZN_PUBKEY_LEN) == 0) {
+		hex_of(a->signer.owner, 8u, by);
+		say(FZN_ENTRY_NOTE, "node/groups", "this user was taken out of group %.16s by %s, told to clients", hex, by);
+		publish("removed", hex);
+	}
+	if (*told_any && memcmp(told, id, FZN_GROUP_ID_LEN) == 0)
+		return;
+	memcpy(told, id, FZN_GROUP_ID_LEN);
+	*told_any = 1;
+	publish("roster", hex);
+}
+
+/* NO LINE INTO A GROUP THIS USER IS NOT IN, sec 1985, and why: whoever took them
+ * out, by this user's name for them or their key's first digits, or their own
+ * leave. NULL for a contact, or a group they are in. The words held until the
+ * next ask. */
+static const char *group_refuses(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	static fzn_contact_device_t own;
+	static fzn_group_act_t a;
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static char why[2u * FZN_CONTACT_NAME_MAX + 128u];
+	char name[FZN_CONTACT_NAME_MAX + 1u], by[FZN_CONTACT_NAME_MAX + 1u];
+	size_t name_len = 0, len = 0;
+	fzn_contact_t c;
+	uint32_t s;
+
+	(void)ctx;
+	if (!g || !node_apply.store || fzn_group_log_get(node_apply.store, contact, g) != FZN_GROUP_LOG_OK
+	    || !groups_signer(NULL, &own) || fzn_group_is_member(g, own.owner))
+		return NULL;
+	if (fzn_node_group_name(node_apply.store, contact, name, &name_len) != FZN_CONTACT_OK) {
+		hex_of(contact, 8u, name);
+		name_len = 16u;
+	}
+	name[name_len] = '\0';
+	for (s = g->seq; s-- > 0u;)
+		if (fzn_group_log_act(&node_groups.log, contact, s, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK
+		    && fzn_group_act_decode(bytes, len, &a) == FZN_GROUP_ACT_OK
+		    && (a.kind == FZN_GROUP_ACT_LEAVE || a.kind == FZN_GROUP_ACT_REMOVE)
+		    && memcmp(a.subject, own.owner, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (s == UINT32_MAX || g->seq == 0u)
+		(void)snprintf(why, sizeof(why), "you are not in %s, so nothing written to it goes anywhere", name);
+	else if (a.kind == FZN_GROUP_ACT_LEAVE)
+		(void)snprintf(why, sizeof(why), "you left %s, so nothing written to it goes anywhere", name);
+	else {
+		if (fzn_contact_get(node_apply.store, a.signer.owner, &c) == FZN_CONTACT_OK && c.name_len < sizeof(by)) {
+			memcpy(by, c.name, c.name_len);
+			by[c.name_len] = '\0';
+		} else {
+			hex_of(a.signer.owner, 8u, by);
+		}
+		(void)snprintf(why, sizeof(why), "you were taken out of %s by %s, so nothing written to it goes anywhere", name,
+		               by);
+	}
+	say(FZN_ENTRY_INFO, "node/groups", "a line to group %s refused: %s", name, why);
+	return why;
+}
+
 static long group_acts_take(const uint8_t *reply, size_t len)
 {
 	size_t count, k, at;
 	long taken = 0;
+	uint8_t told[FZN_GROUP_ID_LEN];
+	int told_any = 0;
 
 	if (!reply || len < 4u || reply[0] != FZN_CMD_GROUPS || reply[1] != FZN_SUBCMD_GROUPS_ACTS)
 		return -1;
@@ -21643,6 +21780,7 @@ static long group_acts_take(const uint8_t *reply, size_t len)
 				else
 					memcpy(id, a.group, FZN_GROUP_ID_LEN);
 				group_named(id);
+				roster_told(&a, id, told, &told_any);
 			}
 			if (did == FZN_GROUP_OFFER_REPLACED)
 				say(FZN_ENTRY_INFO, "node/groups",
@@ -22801,6 +22939,114 @@ static void member_targets_build(uint64_t now)
 		say(FZN_ENTRY_INFO, "node/groups", "%zu member host(s) paired", paired);
 }
 
+/* THE HOSTS OF THOSE THIS USER TOOK OUT LATELY, for the groups round alone (sec
+ * 1985, `told_out` above): each as its HOST acts named it before it went, the
+ * newest of each key, and neither paired nor shared with -- the share pass
+ * builds its own targets again. Past FZND_GROUP_SHARES_MAX targets a round,
+ * the rest wait for their own timed round. */
+static void told_out_targets_build(uint64_t now)
+{
+	static fzn_group_held_t ids_room;
+	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	static fzn_contact_device_t own;
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a, h;
+	uint8_t seen_keys[8][FZN_PUBKEY_LEN];
+	const uint64_t wall = wall_clock();
+	size_t n = 0, i, len = 0, opened = 0, missed = 0, n_seen, k;
+	uint32_t s, t, walked;
+
+	n_told_out = 0;
+	if (!g || !running_admin || !contact_id || !running_admin->state->config.has_share || !groups_signer(NULL, &own)
+	    || !groups_held(&ids_room, &ids, &n))
+		return;
+	for (i = 0; i < n; i++) {
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK || !fzn_group_is_member(g, own.owner))
+			continue;
+		/* THE NEWEST ACTS, back to the first made before the window. */
+		for (s = g->seq, walked = 0; s-- > 0u && walked < 64u; walked++) {
+			if (fzn_group_log_act(&node_groups.log, ids[i], s, bytes, sizeof(bytes), &len) != FZN_GROUP_LOG_OK
+			    || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK)
+				continue;
+			if (a.at + FZND_TOLD_OUT_S < wall)
+				break;
+			if (a.kind != FZN_GROUP_ACT_REMOVE || memcmp(a.signer.owner, own.owner, FZN_PUBKEY_LEN) != 0
+			    || fzn_group_is_member(g, a.subject) || told_out_of(ids[i], a.subject))
+				continue;
+			if (n_told_out == FZND_TOLD_OUT_MAX) {
+				missed++;
+				continue;
+			}
+			memcpy(told_out[n_told_out].id, ids[i], FZN_GROUP_ID_LEN);
+			memcpy(told_out[n_told_out].owner, a.subject, FZN_PUBKEY_LEN);
+			n_told_out++;
+			for (t = s, n_seen = 0; t-- > 0u && n_seen < 8u;) {
+				const uint8_t *key;
+				struct share_target *sh;
+				char seen[FZN_UDP_HOST_MAX];
+				uint16_t seen_port = 0;
+				int heard;
+
+				if (fzn_group_log_act(&node_groups.log, ids[i], t, bytes, sizeof(bytes), &len) != FZN_GROUP_LOG_OK
+				    || fzn_group_act_decode(bytes, len, &h) != FZN_GROUP_ACT_OK || h.kind != FZN_GROUP_ACT_HOST
+				    || memcmp(h.signer.owner, a.subject, FZN_PUBKEY_LEN) != 0)
+					continue;
+				key = fzn_contact_device_key(&h.signer);
+				for (k = 0; k < n_seen && memcmp(seen_keys[k], key, FZN_PUBKEY_LEN) != 0; k++)
+					;
+				if (k < n_seen)
+					continue;
+				memcpy(seen_keys[n_seen++], key, FZN_PUBKEY_LEN);
+				say(FZN_ENTRY_DEBUG, "node/groups", "a host of a member taken out, %02x%02x%02x%02x, found at place %lu",
+				    key[0], key[1], key[2], key[3], (unsigned long)t);
+				heard = heard_way(key, contact_asked_way(key), 0, seen, &seen_port);
+				if (!heard && (!h.signer.port || !h.signer.address_len || h.signer.address_len > FZN_NODE_RECEIVED_HOST_MAX)) {
+					say(FZN_ENTRY_DEBUG, "node/groups", "a host of a member taken out, %02x%02x%02x%02x, not asked: "
+					    "it was heard nowhere and named no address", key[0], key[1], key[2], key[3]);
+					continue;
+				}
+				if (ngroup_shares_in >= FZND_GROUP_SHARES_MAX) {
+					missed++;
+					continue;
+				}
+				sh = &group_shares_in[ngroup_shares_in];
+				memset(sh, 0, sizeof(*sh));
+				sh->pt.fd = -1;
+				if (heard) {
+					(void)snprintf(sh->host, sizeof(sh->host), "%s", seen);
+					sh->pt.port = seen_port;
+				} else {
+					memcpy(sh->host, h.signer.address, h.signer.address_len);
+					sh->host[h.signer.address_len] = '\0';
+					sh->pt.port = h.signer.port;
+				}
+				memcpy(sh->sharer, a.subject, FZN_PUBKEY_LEN);
+				sh->pt.host = sh->host;
+				if (fzn_node_pairing_derive(contact_id, h.signer.record, &running_admin->state->config.share_capability,
+				                            now, &sh->pt.pairing)
+				            != FZN_NODE_PAIR_OK
+				    || !open_target(&sh->pt, contact_family, contact_id->pubkey, contact_hash_ops, contact_aead_ops,
+				                    contact_rng_ops))
+					continue;
+				ngroup_shares_in++;
+				opened++;
+			}
+			/* ONE WHOSE HOST NEVER NAMED ITSELF HERE is told by nobody: it learns at
+			 * its own round, from whoever it asks. */
+			if (!n_seen)
+				say(FZN_ENTRY_DEBUG, "node/groups", "a member taken out, %02x%02x%02x%02x, named no host here to tell",
+				    a.subject[0], a.subject[1], a.subject[2], a.subject[3]);
+		}
+	}
+	if (opened || missed)
+		say(FZN_ENTRY_INFO, "node/groups",
+		    "%zu host(s) of %zu member(s) this user took out lately asked, to be told; %zu left to their own round",
+		    opened, n_told_out, missed);
+}
+
 static void group_shares_round(uint64_t now)
 {
 	size_t i, n = 0;
@@ -23206,6 +23452,7 @@ static void group_round(struct pull_target *pulls, size_t npulls, uint64_t now)
 	 * contact. Every host, not one per member, for that reason. */
 	group_lacked = 0;
 	member_targets_build(now);
+	told_out_targets_build(now);
 	for (i = 0; i < ngroup_shares_in; i++)
 		if (group_shares_in[i].pt.fd >= 0)
 			group_sync_start(&group_shares_in[i].pt, group_shares_in[i].sharer, 0, now);
@@ -34014,10 +34261,13 @@ static const char *binary_write_subject(const uint8_t *msg, size_t len)
 		                                                 : NULL;
 #endif
 	case FZN_CMD_GROUPS:
-		/* AS ITS VERB'S SUBJECT: `group`, `member` or `admin` (sec 1222). */
+		/* AS ITS VERB'S SUBJECT, `group` (sec 1222) -- and a change of who is
+		 * in it or runs it as `roster`, sec 1985: told as `member`, it read
+		 * to fuzzypickles as a device joining this person's estate, which is
+		 * what `event member` says (sec 896). */
 		if (msg[1] != FZN_GROUPS_LOCAL_OP_CHANGE || len < 3u)
 			return NULL;
-		return msg[2] == 3u || msg[2] == 4u ? "member" : msg[2] == 5u || msg[2] == 6u ? "admin" : "group";
+		return msg[2] >= 3u && msg[2] <= 6u ? "roster" : "group";
 	default:
 		return NULL;
 	}
@@ -34036,8 +34286,18 @@ static int local_binary(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t
 	local_last_status = -1;
 	local_last_unchanged = 0;
 	r = local_binary_answer(ctx, fd, origin, peer, msg, len);
-	if (subject && local_last_status == (int)FZN_STATUS_OK && !local_last_unchanged)
-		publish(subject, NULL);
+	if (subject && local_last_status == (int)FZN_STATUS_OK && !local_last_unchanged) {
+		situ_msg_t m;
+		situ_view_t v, b;
+
+		/* A ROSTER'S CHANGE NAMES ITS GROUP, as the text verb's does (sec 1985). */
+		situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+		if (!strcmp(subject, "roster") && fzn_groups_local_message_view(&m, 0u, (uint32_t)len, &v) == SITU_OK
+		    && fzn_groups_local_message_body_change_view(v, &b) == SITU_OK)
+			roster_published(fzn_groups_local_change_group_ptr(b), fzn_groups_local_change_group_len(b));
+		else
+			publish(subject, NULL);
+	}
 	return r;
 }
 
@@ -50431,6 +50691,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_attachments.store = store_ops;
 					node_attachments.hash = &hash_ops;
 #endif
+					node_messages.refuses = group_refuses;
 					admin.messages_local = messages_local_here;
 					admin.messages_remote = fzn_node_messages_remote;
 					admin.messages_ctx = &node_messages;

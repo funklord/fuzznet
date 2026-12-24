@@ -97219,3 +97219,70 @@ everyone as names), five by the live scripts (one user counted as several; decli
 kept as elsewhere; the callee keeping no group; the history kept under the caller; the ring
 naming no group). `rpc-call-past-no-hours` now names the shared `call_lasted`, and
 `conversations-call-nobody-offered` the refusal's new line.
+
+## 1985. A group's roster changed elsewhere is told, and a member who is no contact acted on by key, 2026-12-24 {#roster-told}
+
+Status:  settled 2026-12-24
+Decides: roster-told
+
+fuzzypickles' week of groups (sections 7 and 8, and one of its smaller items), causes read at
+2c8ed72c:
+
+- **Somebody else's change raised nothing.** Another member adding, taking out or making an
+  admin told no client at the other members, nor at the one added or taken out: the only
+  publish was the verb's own, at the host that made it, so clients read the roster every ten
+  seconds. The one taken out learned it at its own timed round, about a minute on, taking
+  lines meanwhile ("message sent") that went nowhere, and then the group was gone from its
+  list with no word why.
+- **`event member` meant two things**: a device joining this person's estate, by key (sec
+  896), and a contact put into or taken out of a group here, by the verb's subject. A window
+  told somebody who had added a friend to a group that a device had joined.
+- **An admin could not take out a member who was not their contact**: `no such contact` by
+  name and by key, the verb finding WHO only among contacts, and the members panel had nothing
+  to act on (sec 1143 left it so). Whoever made a group could not remove somebody another
+  admin had added. Two such members both read "(not a contact)", while their lines are signed
+  by their root's first 16 hex digits.
+- **A device newly joined opened with "0caa3c391b4d40a3 (0caa3c39) put 0caa3c391b4d40a3
+  (0caa3c39) in charge"**: the person's first device, whose key is the person's, beginning the
+  estate (sec 1874's change list), named by key twice.
+
+**Built:**
+
+- **`event member KEY` keeps its meaning**, a device joining (sec 896): netcfgd and
+  fuzzypickles read it so. **`event roster ID`** is a group's roster changed -- a member added,
+  taken out or left, an admin made or proposed or no more -- naming the group's id: from a verb
+  here, text or binary, and from every act taken from another host (`group_acts_take`), once
+  a group an answer. **`event removed ID`** is raised beside it where the act taken out is
+  this user's own removal, logged as a note.
+- **The remover tells the one taken out.** For ten minutes after an act of this user's took a
+  member out, the groups round asks that member's hosts too, as the log named them before
+  they went (newest HOST act of each key), with the group's head in the request
+  (`told_out`). The one taken out sees this host ahead and asks back at once (sec 1004), and
+  takes its removal from whoever it asks. Neither paired nor shared with: the share pass
+  builds its own targets again. Measured: told in 3.7 to 6.7 s over ten runs, where a timed
+  round is a minute.
+- **A line into a group this user is not in is refused, saying why**: "you were taken out of
+  NAME by WHO, so nothing written to it goes anywhere" (WHO this user's contact name for the
+  remover, or their key's first digits), "you left NAME", or "you are not in NAME", at
+  `add message` and the binary send alike (`fzn_node_messages_t.refuses`).
+- **WHO is a contact's name or a member's root in 64 hex** for `remove member`, `add admin`
+  and `remove admin`; a key nobody in the group holds is "no member of the group has that
+  key". Adding still takes a contact: a key alone brings no card to reach them by.
+
+**Limits, said:**
+- A line written before the removal is learned is still taken; the window is now seconds, not
+  a minute.
+- A member whose host never named itself at the remover is told by nobody, and learns at its
+  own round from whoever it asks (logged at debug). Only the remover's own hosts tell.
+- **Other trees:** fuzzypickles' window takes `event member` for "A device joined this
+  identity" and as a page gone stale; a group's change no longer raises it, so the roster wants
+  `event roster`, and the one taken out `event removed`.
+
+**Tests:** `tool/live_group_roster.py` (A cy, B anna, D dan; A and D strangers): a, A makes crew
+and makes B an admin; b, B adds D, every host running with a subscriber, and A, B and D each
+hear `event roster ID` within 30 s and nobody `event member`; c, A proposes D an admin and takes
+D out, by D's key; d, D hears `event removed ID` within 30 s and its next line is refused,
+naming who. At b2f98b30 it fails at b: A and D heard nothing, B heard `event member -`.
+`groups_test` (by key: admin made, member taken out, a key nobody holds, a key adds nobody).
+Sabotage: six entries, each caught by hand -- the by-key path, and five in the daemon held by
+`live_group_roster`.

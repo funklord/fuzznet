@@ -1533,6 +1533,34 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 	if (!other)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "name the contact");
 	cerr = fzn_contact_find(g->log.store, (const char *)other, other_len, &contact);
+	/* A MEMBER WHO IS NO CONTACT, BY THE KEY THE ROSTER GIVES, sec 1985: taken
+	 * out, or made an admin or no more, as a contact is. By name alone, the one
+	 * who made the group could not take out somebody another admin had added. A
+	 * key is not enough to add somebody: that is a contact's. */
+	if (cerr != FZN_CONTACT_OK && other_len == 2u * FZN_PUBKEY_LEN
+	    && !(is_word(subject, subject_len, "member") && add)) {
+		/* 7 MiB: allocated at the first call, not static (sec 1826). */
+		static fzn_group_t *keyed_room;
+		fzn_group_t *const keyed = group_room(&keyed_room);
+		size_t k;
+		int hi, lo;
+
+		memset(&contact, 0, sizeof(contact));
+		for (k = 0; k < FZN_PUBKEY_LEN; k++) {
+			hi = hex_digit(other[2u * k]);
+			lo = hex_digit(other[2u * k + 1u]);
+			if (hi < 0 || lo < 0)
+				break;
+			contact.key[k] = (uint8_t)(hi * 16 + lo);
+		}
+		if (k == FZN_PUBKEY_LEN) {
+			if (!keyed || fzn_group_log_get(g->log.store, id, keyed) != FZN_GROUP_LOG_OK)
+				return say(reply, cap, FZN_REPLY_ERROR, "the group did not read");
+			if (!fzn_group_is_member(keyed, contact.key))
+				return say(reply, cap, FZN_REPLY_ERROR, "no member of the group has that key");
+			cerr = FZN_CONTACT_OK;
+		}
+	}
 	if (cerr != FZN_CONTACT_OK)
 		return contact_refusal(reply, cap, cerr);
 	if (is_word(subject, subject_len, "member"))
