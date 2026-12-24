@@ -2558,6 +2558,18 @@ static int to_a(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
 	return 1;
 }
 
+/* AND THE LINE MARKED SETTLED AT S WHILE THE OFFER IS OUT, as a person's `set message ...
+ * settled` can be while a round offers it (fuzzypickles, 2026-12-24): `settled_meanwhile` is
+ * the line's id. */
+static uint8_t settled_meanwhile[16];
+
+static int to_a_settled_meanwhile(void *ctx, const uint8_t *request, size_t request_len, uint8_t *out,
+                                  size_t out_cap, size_t *out_len)
+{
+	(void)fzn_messages_mark(&S.nm.m, A.pub, FZN_MESSAGE_OUT, settled_meanwhile, FZN_MESSAGE_SETTLED);
+	return to_a(ctx, request, request_len, out, out_cap, out_len);
+}
+
 static int b_keeps;
 
 static int b_keeps_none(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
@@ -2647,6 +2659,15 @@ static void test_a_line_settles_once_every_keeping_device_holds_it(void)
 	CHECK(fzn_node_messages_settle(&B.nm, NULL, 0u, 16u, &st) == FZN_MESSAGES_OK
 	              && st.weighed == 0u,
 	      "a device that filed none of them weighs none");
+
+	/* SETTLED WHILE THE ROUND OFFERED IT: the round's `delivered` does not go over it. */
+	memset(settled_meanwhile, 0xa4, sizeof(settled_meanwhile));
+	CHECK(fzn_messages_write(&S.nm.m, A.pub, FZN_MESSAGE_OUT, settled_meanwhile, 3u, "meanwhile", 9u)
+	                      == FZN_MESSAGES_OK
+	              && fzn_node_messages_deliver(&S.nm, A.pub, 0, to_a_settled_meanwhile, NULL, &d) == FZN_MESSAGES_OK
+	              && state_of_line(&S, A.pub, 0xa4, FZN_MESSAGE_OUT, &found) == FZN_MESSAGE_SETTLED,
+	      "a line marked settled while a round offered it went back to delivered");
+
 }
 
 static void test_a_holds_question_is_exact(void)

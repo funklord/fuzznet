@@ -96374,3 +96374,16 @@ alone, as before.
 
 **Tests:** `tool/live_socket_gone.py` d: the socket moved aside, listened on anew, moved back,
 answering again within seconds. Sabotage: the two earlier entries repointed, one new.
+
+## 1971. A line settled while a round offers it stays settled, 2026-12-24 {#settled-stays}
+
+Status:  settled 2026-12-24
+Decides: settled-stays
+
+fuzzypickles (20261224T0423Z, 1 run in 8 on a loaded machine): `set message ... settled` answered
+ok while a round was offering that line, and the round then wrote `delivered` over it from the
+state it had read as it began, so `delivery_list` owed it again. A round now reads the line's
+state as the answer comes and leaves one settled, given up or unsent as it stands.
+
+**Tests:** node/test/messages_test: the offer's transport marks the line settled while answering;
+it stays settled. Sabotage: one entry.

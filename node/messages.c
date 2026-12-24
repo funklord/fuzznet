@@ -1202,7 +1202,15 @@ fzn_messages_err_t fzn_node_messages_deliver_step(fzn_node_messages_delivering_t
 		d->tally.refused++;
 		return deliver_end(d, done, FZN_MESSAGES_OK);
 	}
-	/* HELD AGAIN of a line delivered already changes nothing. */
+	/* HELD AGAIN of a line delivered already changes nothing. NOR ONE SETTLED, given up or
+	 * unsent WHILE THE ROUND OFFERED IT (fuzzypickles, 2026-12-24): `d->state` is as the round
+	 * began, and `delivered` written over a line marked settled meanwhile owed it again. */
+	if (got != 2) {
+		const uint8_t now = fzn_messages_state(&d->nm->m, d->contact, FZN_MESSAGE_OUT, d->id);
+
+		if (now == FZN_MESSAGE_SETTLED || now == FZN_MESSAGE_NOT_DELIVERED || now == FZN_MESSAGE_UNSENT)
+			return deliver_end(d, done, FZN_MESSAGES_OK);
+	}
 	if (got == 2 || d->state != FZN_MESSAGE_DELIVERED) {
 		err = fzn_messages_mark(&d->nm->m, d->contact, FZN_MESSAGE_OUT, d->id,
 		                        got == 2 ? FZN_MESSAGE_SETTLED : FZN_MESSAGE_DELIVERED);

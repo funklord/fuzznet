@@ -9915,6 +9915,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"settled-back-to-delivered",
+		"node/messages.c",
+		"\t\tif (now == FZN_MESSAGE_SETTLED || now == FZN_MESSAGE_NOT_DELIVERED || now == FZN_MESSAGE_UNSENT)\n",
+		"\t\tif (0)\n",
+		"a line marked settled while a round offered it goes back to delivered and is owed again; messages_test -- sec 1971",
+	),
+	(
 		"dead-socket-put-back-kept",
 		"node/daemon.c",
 		"\tif (!gone && ((st.st_dev == bound_dev && st.st_ino == bound_ino) || !S_ISSOCK(st.st_mode)))\n",
