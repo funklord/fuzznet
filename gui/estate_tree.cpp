@@ -694,6 +694,11 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 		return false;
 	const QByteArray key = row->peer.toLatin1();
 	const quint64 since = ago_s > 0 ? (quint64)(QDateTime::currentSecsSinceEpoch() - ago_s) : 0;
+	/* IN CHARGE AS IT IS MARKED, for the lower k offered when it is taken out (lower_offered). */
+	if (in_charge(row))
+		m_in_charge_when_lost.insert(row->peer);
+	else
+		m_in_charge_when_lost.remove(row->peer);
 	if (fzn_rpc_lost_mark(&m_rpc->c, key.constData(), since, keep_nothing ? 1 : 0, &told) != FZN_RPC_OK) {
 		m_status->setText(tr("Not marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		return false;
@@ -716,10 +721,17 @@ unsigned fzn_estate_tree::lower_offered() const
 	const fzn_estate_row *row = chosen_row();
 	unsigned k = 0, offered = 0, fewer = 0;
 	size_t members = 0;
-	bool in_charge = false;
 
 	if (!row || row->self || fzn_rpc_trusted_k(&m_rpc->c, &k, &members, &offered, &fewer) != FZN_RPC_OK || !fewer || fewer >= k)
 		return 0;
+	/* MARKED LOST HERE, it is listed among the roots no more: as it was when marked. */
+	return (row->lost && m_in_charge_when_lost.contains(row->peer)) || in_charge(row) ? fewer : 0;
+}
+
+bool fzn_estate_tree::in_charge(const fzn_estate_row *row) const
+{
+	bool in = false;
+
 	/* AS THE KEY IT IS IN CHARGE AS (sec 1949): a device that joined acts as a root key of its
 	 * own, which it says in `host/acts-as`; its host key, for one that does not say. */
 	QString acts_as = row->peer;
@@ -737,10 +749,10 @@ unsigned fzn_estate_tree::lower_offered() const
 	}
 	auto *roots = new fzn_rpc_roots_t;
 	if (fzn_rpc_roots(&m_rpc->c, roots) == FZN_RPC_OK)
-		for (size_t i = 0; i < roots->count && !in_charge; i++)
-			in_charge = acts_as.compare(QString::fromLatin1(roots->root[i].key), Qt::CaseInsensitive) == 0;
+		for (size_t i = 0; i < roots->count && !in; i++)
+			in = acts_as.compare(QString::fromLatin1(roots->root[i].key), Qt::CaseInsensitive) == 0;
 	delete roots;
-	return in_charge ? fewer : 0;
+	return in;
 }
 
 bool fzn_estate_tree::take_out(unsigned lower_to)

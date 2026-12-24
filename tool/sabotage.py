@@ -9915,6 +9915,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"lower-k-forgets-the-lost",
+		"gui/estate_tree.cpp",
+		"\treturn (row->lost && m_in_charge_when_lost.contains(row->peer)) || in_charge(row) ? fewer : 0;\n",
+		"\treturn in_charge(row) ? fewer : 0;\n",
+		"no lower k is offered beside taking out a device in charge once it is marked lost; estate_tree_test",
+	),
+	(
 		"loopback-down-unsaid",
 		"node/daemon.c",
 		"\tif (!carried && !said_down)\n",
@@ -10008,8 +10015,8 @@ SABOTAGES = [
 	(
 		"lower-k-never-offered",
 		"gui/estate_tree.cpp",
-		"\treturn in_charge ? fewer : 0;\n",
-		"\treturn 0;\n",
+		"\t\tfor (size_t i = 0; i < roots->count && !in; i++)\n",
+		"\t\tfor (size_t i = 0; i < 0; i++)\n",
 		"taking out a device in charge never offers the lower k beside it -- sec 1937",
 	),
 	(

@@ -35,6 +35,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -147,6 +148,8 @@ public:
 	/* THE LOWER k TO OFFER beside taking the chosen out, where it is in charge and losing one
 	 * more after it would leave nobody able to change who is: 0 for none. */
 	unsigned lower_offered() const;
+	/* WHETHER `row`'s DEVICE IS IN CHARGE, by the key it acts as (sec 1949) among the roots. */
+	bool in_charge(const fzn_estate_row *row) const;
 
 	/* WHAT IS ON SCREEN: each top row, and its children indented by two
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
@@ -176,6 +179,11 @@ private:
 	QTreeWidget *m_tree;
 	QPushButton *m_machines, *m_peers;
 	QLabel *m_status;
+	/* DEVICES IN CHARGE WHEN MARKED LOST here: a key marked lost is no longer listed among the
+	 * roots standing, though it is still in the set until it is taken out (fuzzypickles,
+	 * 2026-12-23), so whether to offer the lower k beside taking it out is noted as it is
+	 * marked. */
+	QSet<QString> m_in_charge_when_lost;
 	QList<fzn_estate_row> m_rows;
 	QStringList m_columns;
 	QHash<QString, QHash<int, QPair<QString, int>>> m_cells;

@@ -93,7 +93,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get trusted-k"))
 		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 2 1\n" : "ok 1 2 1 1\n");
 	if (!strcmp(line, "list root"))
-		return (size_t)snprintf(reply, cap, backup_in_charge ? "ok 2 3 " SELF ",acting " BACKUP_ROOT " " SNURRA "\n"
+		/* AS A NODE LISTS THEM: a key marked lost here is no longer among the roots standing. */
+		return (size_t)snprintf(reply, cap, backup_in_charge && !marked_lost ? "ok 2 3 " SELF ",acting " BACKUP_ROOT " " SNURRA "\n"
 		                                                     : "ok 1 2 " SELF ",acting " SNURRA "\n");
 	if (!strncmp(line, "set trusted-k ", 14)) {
 		snprintf(k_asked, sizeof k_asked, "%s", line + 14);
@@ -259,8 +260,13 @@ int main(int argc, char **argv)
 		      "a machine that will not turn up is not taken out for every device");
 		/* IN CHARGE, two of three needed: the lower k offered beside it, and asked with it. */
 		CHECK(!v.lower_offered() && !k_asked[0], "a lower k is offered for a machine nobody put in charge");
+		/* IN CHARGE WHEN IT WAS MARKED: listed among the roots no more once marked (fuzzypickles). */
 		backup_in_charge = 1;
-		CHECK(v.lower_offered() == 1u, "no lower k is offered beside taking out one in charge");
+		CHECK(!v.lower_offered(), "a lower k is offered for one put in charge only after it was marked");
+		want = QStringLiteral("It was found");
+		tree->customContextMenuRequested(at);
+		CHECK(!marked_lost && v.mark_lost(0, true) && marked_lost, "the machine was not found and marked lost again");
+		CHECK(v.lower_offered() == 1u, "no lower k is offered beside taking out one in charge when it was marked");
 		CHECK(v.take_out(v.lower_offered()) && !strcmp(k_asked, "1") && v.status().contains("asked: it holds once"),
 		      "the lower k was not asked beside taking it out, or not said");
 		backup_in_charge = 0;
