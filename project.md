@@ -53191,7 +53191,8 @@ the fix A listed 1 newest; after, both list 2. Without the store key, B
 listed nothing. Two sabotage entries, one on each guard.
 
 **What stays as it was.** A line written before all of a conversation's
-last `RECENT_ENTRIES` (64) is appended, as sec 725 built. The rebuild
+last `RECENT_ENTRIES` (64) is appended, as sec 725 built -- until sec 1987,
+which places it however far back. The rebuild
 takes the records in in written order and places each line the same
 way, so a rebuilt index agrees. Ordering by a stamp a contact chooses
 means a contact can place its own line anywhere in that window; sec 725
@@ -97295,7 +97296,12 @@ naming who. At b2f98b30 it fails at b: A and D heard nothing, B heard `event mem
 Sabotage: nine entries, each caught by hand -- the by-key path, the panel's key and its
 action, the power view's own key, and five in the daemon held by `live_group_roster`.
 
-## 1987. One person's devices converge on one note, and a conflict is shown, 2026-12-24 {#devices-converge}
+## 1987. One person's devices agree: on a note, and on a conversation's order, 2026-12-24
+
+fuzzypickles' week of a group of three (2026-12-24), items 1 and 2: what a person's second
+device writes, a note's edit or a backlog of lines, stood apart from the first's for good.
+
+### Sec 1987, a note: one person's devices converge on it, and a conflict is shown {#devices-converge}
 
 Status:  settled 2026-12-24
 Decides: devices-converge
@@ -97364,3 +97370,59 @@ and `keep`, and `notebook_view_test`'s two versions said, opened and kept. Sabot
 `note-version-written-over-not-kept`, `note-row-ignored`, `notebook-view-two-versions-unsaid`.
 `notebook-view-contested-needs-two-parents`, which held the old rule, is gone with it;
 `notes-author-own-claim-first` now holds the version shown being this host's own first.
+
+### Sec 1987, a conversation: a late line takes its written place however far back {#late-line-placed}
+
+Status:  settled 2026-12-24
+Decides: late-line-placed
+
+fuzzypickles' week of a group of three (2026-12-24, item 2): bo, back after two days, had every
+line and in this order: all of cy's, then all of anna's. A backlog comes a sender at a time, and
+`index_append` looked for a line's place among the conversation's last 64 only (secs 725, 744);
+a line written before all of those was appended, newest, for good. So every line past a sender's
+64th stood out of place, and a read mark -- which names a line, and counts as read everything at
+or below it in the index -- meant another line on each device. It needed nobody offline: anna's
+own two devices, writing fast at load, held blocks of 75 one after the other.
+
+**Now**, still the order sec 725 decided -- the writer's stamp, ties by direction and id:
+
+- **The place is found by halving over the whole index**, which is in that order: one row loaded
+  a step, and the newest compared first, so a line written last, the usual one, costs one load.
+- **The move is a chunk at a time** (`shift_up`): each of the conversation's index chunks from
+  the place up is saved once, taking its predecessor's last entry in front, where every entry
+  moved cost a load and a save of its chunk. A crash between two saves leaves one entry in two
+  neighbouring places, as before, which a listing shows once.
+- **Every line's order names lines, not places.** An entry of "alls" was a conversation and a
+  place there, so an insertion moved every entry naming a later place, found by walking back over
+  everyone's order -- 4096 entries at most, past which the line was not put in its place at all.
+  An entry is now the line's device and sequence, its row's key, which no insertion changes, and
+  a listing of everyone's reads each line's row. The rows are new names (`allsl`, `allslchk`);
+  `fzn_messages_upgrade` reads a layout-2 store's into them once, the journal not asked
+  (`LAYOUT_LINES`, 3), and removes the old.
+- **Its place in everyone's order before the count**, in an append and an insertion alike: a cut
+  between the two left the line in its conversation and out of everyone's listing until a
+  reindex, since a retry found it among the recent entries and did not take it in again. Now a
+  cut leaves it named twice there, which a listing shows once. Found by the cut test once it read
+  everyone's listing too.
+- **A shift that finishes leaves the index clean** where it was (sec 790): a page reads an offset
+  as a place again, where every insertion made the conversation walk from its newest for good.
+
+Read marks are unchanged: they name a line, and with one order on every device they mean the same
+line on each. What stays: one conversation's offsets move by one for a line put in below them, as
+they did within the old window; and a crash in the middle of a shift can still leave the moved
+newest entry past the count, to be lost to a second shift before a reindex -- as it could before.
+
+**Tests:** `messages_test`: `test_a_backlog_in_its_place` (B files 80 of X's lines, A writes 80
+between them; both list the 160 interleaved as written, everyone's listing holds each once, and a
+read mark through A's 30th leaves 51 unread on both -- at b2f98b30 the two orders and the count
+fail); `test_the_written_order_window` now wants a line written before 64 or 65 held placed
+oldest (at b2f98b30 the 65 case fails); `test_every_line_order_read_into_lines` (a layout-2
+store's old rows read into the new); the cut test reads everyone's listing. `tool/live_late_lines.py`
+(N and L, one person's two devices, each files 80 of a contact's lines stamped between the other's
+and takes the other's in from its stream): a, both list the 160 as written; b, a read through N's
+40th leaves 81 unread on both. At b2f98b30 it fails at a, 146 of 160 out of place on N.
+Sabotage: four new entries (`messages-alls-name-the-line`, `messages-placed-however-far-back`,
+`messages-shift-carries-down`, `messages-alls-read-into-lines`); six repointed at the new code
+(`messages-written-order`, `messages-every-line-order`, `messages-upgrade-once`,
+`messages-page-shows-a-line-once`, `messages-page-reads-rows`, `messages-shift-keeps-clean`); one
+retired with the code it guarded (`messages-alls-follow-insert`).

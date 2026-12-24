@@ -15885,8 +15885,8 @@ SABOTAGES = [
 	(
 		"messages-page-shows-a-line-once",
 		"messages/messages.c",
-		"\tif (!index_entry(m, contact, i, &e) || seen_before(*n_seen, e.direction, contact, e.id)\n\t    || hidden(m, &e))",
-		"\tif (!index_entry(m, contact, i, &e) || 0\n\t    || hidden(m, &e))",
+		"\tif (!stored_load(m, device, seq, buf, &s) || seen_before(*n_seen, s.direction, s.contact, s.id)\n",
+		"\tif (!stored_load(m, device, seq, buf, &s) || 0\n",
 		"a line two devices both wrote is listed twice -- sec 526",
 	),
 	(
@@ -16004,8 +16004,8 @@ SABOTAGES = [
 	(
 		"messages-page-reads-rows",
 		"messages/messages.c",
-		"\tif (!stored_load(m, e.device, e.seq, buf, &s)\n\t    || memcmp(s.contact, contact, FZN_PUBKEY_LEN) != 0)\n\t\treturn 0;\n\tfill(m, &s, &out[(*count)++]);",
-		"\tif (!stored_load(m, e.device, e.seq, buf, &s) || 1)\n\t\treturn 0;\n\tfill(m, &s, &out[(*count)++]);",
+		"\tfill(m, &s, &out[(*count)++]);\n\treturn 1;\n}\n\n/* THE SAME ENTRY TWICE",
+		"\treturn 1;\n}\n\n/* THE SAME ENTRY TWICE",
 		"a page lists no line from the store, only what the journal still holds -- sec 536",
 	),
 	(
@@ -16053,15 +16053,15 @@ SABOTAGES = [
 	(
 		"messages-every-line-order",
 		"messages/messages.c",
-		"\t       && save_number(m, \"count\", contact, n + 1u) && all_append(m, contact, n)\n",
+		"\t       && all_append(m, device, seq) && save_number(m, \"count\", contact, n + 1u)\n",
 		"\t       && save_number(m, \"count\", contact, n + 1u)\n",
 		"everyone's page lists nothing, its order never kept -- sec 536",
 	),
 	(
 		"messages-upgrade-once",
 		"messages/messages.c",
-		"\tif (load_number(m, \"layout\", NOBODY) >= LAYOUT_ROWS)",
-		"\tif (load_number(m, \"layout\", NOBODY) > LAYOUT_ROWS)",
+		"\tif (load_number(m, \"layout\", NOBODY) >= LAYOUT_LINES)",
+		"\tif (load_number(m, \"layout\", NOBODY) > LAYOUT_LINES)",
 		"every start rebuilds the store, which a cut journal would empty -- sec 536",
 	),
 	(
@@ -19769,8 +19769,8 @@ SABOTAGES = [
 	(
 		"messages-shift-keeps-clean",
 		'messages/messages.c',
-		'\tif (load_number(m, "clean", contact) && !save_number(m, "clean", contact, 0u))\n\t\treturn 0;\n',
-		'',
+		'\twas_clean = load_number(m, "clean", contact) != 0u;\n\tif (was_clean && !save_number(m, "clean", contact, 0u))\n\t\treturn 0;\n',
+		'\twas_clean = load_number(m, "clean", contact) != 0u;\n',
 		"a line cut part way through a shift is shown on two pages, its doubled entry read as a place -- sec 790",
 	),
 	(
@@ -21746,16 +21746,39 @@ SABOTAGES = [
 	(
 		"messages-written-order",
 		"messages/messages.c",
-		"\tif (p == n || !placed)\n",
-		"\tif (1 || p == n || !placed)\n",
-		"a conversation is in the order each host learned it, and a read mark means another line on each -- sec 725",
+		"\tif (n == 0u || !after_at(m, contact, n - 1u, stime, direction, id))\n",
+		"\tif (1 || n == 0u || !after_at(m, contact, n - 1u, stime, direction, id))\n",
+		"a conversation is in the order each host learned it, and a read mark means another line on each; "
+		"messages_test, live_late_lines -- secs 725, 1987",
 	),
 	(
-		"messages-alls-follow-insert",
+		"messages-alls-name-the-line",
 		"messages/messages.c",
-		"\t\tif (!all_entry(m, moves[k], c, &i) || !all_place(m, moves[k], i + 1u))\n",
-		"\t\tif (0 && (!all_entry(m, moves[k], c, &i) || !all_place(m, moves[k], i + 1u)))\n",
-		"everyone's listing names the wrong line after an insertion -- sec 725",
+		"\tif (!shift_up(m, contact, p, n) || !all_append(m, device, seq))\n",
+		"\tif (!shift_up(m, contact, p, n) || !all_append(m, contact, p))\n",
+		"everyone's listing names no line, or the wrong one, for a line put in its place; messages_test -- sec 1987",
+	),
+	(
+		"messages-placed-however-far-back",
+		"messages/messages.c",
+		"\tlo = 0u;\n\thi = n - 1u;\n",
+		"\tlo = n > 64u ? n - 64u : 0u;\n\thi = n - 1u;\n",
+		"a line written before a conversation's last 64 is put among them, out of place for good, and a read "
+		"mark means another line on each device; messages_test -- sec 1987",
+	),
+	(
+		"messages-shift-carries-down",
+		"messages/messages.c",
+		"\t\t\tmemcpy(chunk, down + (FZN_MESSAGES_INDEX_CHUNK - 1u) * ENTRY_LEN, ENTRY_LEN);\n",
+		"\t\t\t(void)down;\n",
+		"a shift across a chunk's edge loses the line at the edge and doubles another; messages_test -- sec 1987",
+	),
+	(
+		"messages-alls-read-into-lines",
+		"messages/messages.c",
+		"\t\tif (!all_to_lines(m) || !save_number(m, \"layout\", NOBODY, LAYOUT_LINES)\n",
+		"\t\tif (!save_number(m, \"layout\", NOBODY, LAYOUT_LINES)\n",
+		"a store from before sec 1987 lists nobody's lines together after its upgrade; messages_test -- sec 1987",
 	),
 	(
 		"messages-order-by-the-writers-stamp",

@@ -55,7 +55,7 @@ static uint64_t now_ms(void)
 
 /* ---- a persist store in memory ----------------------------------------------- */
 
-#define ROWS 384u
+#define ROWS 640u
 
 typedef struct row {
 	int used;
@@ -743,45 +743,120 @@ static void test_filed_apart_listed_alike(void)
 	      "B lists X's lines in the order B filed them, not the order X wrote them");
 }
 
-/* THE WINDOW AN INSERTION LOOKS BACK OVER, at and past its edge, sec 725's
- * bound for journey 2's bounds bar: a line written before every one of a
- * conversation's last RECENT_ENTRIES is not placed among them but appended,
- * as before the written order, and still listed once. A line written
- * before exactly RECENT_ENTRIES is placed before them all, the oldest. */
+/* A LINE WRITTEN BEFORE EVERY ONE HELD, however many, sec 1987: placed
+ * oldest, once. Before, an insertion looked back over a conversation's
+ * last 64 (sec 725) and a line written before all of them was appended,
+ * newest, for good. Both at the old edge and past it. */
 static void test_the_written_order_window(void)
 {
-	size_t i, at_newest = 0, at_oldest = 0, seen = 0, total = 0;
-	int placed;
+	size_t i, at_oldest = 0, seen = 0, total = 0;
+	int past;
 	uint8_t n;
 
-	for (placed = 0; placed < 2; placed++) {
+	for (past = 0; past < 2; past++) {
 		setup();
 		/* B's line first, so it is written before everything after. */
 		CHECK(write_line(&B, X, FZN_MESSAGE_IN, 200u, "written first, at b"),
 		      "fixture: B's line");
-		/* Then A's own: the window's 64, or one more. */
-		for (n = 1; n <= (placed ? 64u : 65u); n++)
+		/* Then A's own: the old window's 64, or one more. */
+		for (n = 1; n <= (past ? 65u : 64u); n++)
 			if (!write_line(&A, X, FZN_MESSAGE_OUT, n, "a"))
 				break;
-		CHECK(n == (placed ? 65u : 66u), "fixture: A's lines");
+		CHECK(n == (past ? 66u : 65u), "fixture: A's lines");
 		sync_a();
 		keys_b_to_a();
-		at_newest = 0;
 		seen = 0;
-		if (list(&A, X, 0u, 1u) && count == 1u)
-			at_newest = page[0].id[0] == 200u;
 		for (i = 0; list(&A, X, i, 1u) && count == 1u; i++) {
 			seen += page[0].id[0] == 200u;
 			at_oldest = page[0].id[0] == 200u;
 		}
 		total = i;
-		if (placed)
-			CHECK(at_oldest && seen == 1u && total == 65u,
-			      "a line written before the window's 64 was not placed oldest, once");
-		else
-			CHECK(at_newest && seen == 1u && total == 66u,
-			      "a line written before the whole window was not appended, once");
+		CHECK(at_oldest && seen == 1u && total == (past ? 66u : 65u),
+		      past ? "a line written before more than 64 held was not placed oldest, once"
+		           : "a line written before 64 held was not placed oldest, once");
 	}
+}
+
+/* A BACKLOG A SENDER AT A TIME, sec 1987 (fuzzypickles' week of a group of
+ * three): B files 80 of X's lines, A writes 80 of its own between them, and
+ * each learns the other's whole. Both list the 160 in the order written,
+ * interleaved, however far back each late line goes; everyone's listing
+ * holds each once; and a read mark through one line leaves the same lines
+ * unread on both. Before, each list held the other's block past the last
+ * 64 appended, out of place for good, and the same read mark counted a
+ * different number unread on each. */
+static void test_a_backlog_in_its_place(void)
+{
+	static uint8_t found[256];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t i, k, wrong_a = 160u, wrong_b = 160u, total = 0, unread_a = 999u, unread_b = 998u;
+	int beyond = 1, ok = 1;
+
+	setup();
+	for (k = 1; k <= 80u && ok; k++) {
+		id_of(id, (uint8_t)(100u + k));
+		ok = fzn_messages_write(&B.m, X, FZN_MESSAGE_IN, id, OCTOBER_2026 + 20u * k + 10u,
+		                        "b", 1u)
+		     == FZN_MESSAGES_OK;
+	}
+	for (k = 1; k <= 80u && ok; k++) {
+		id_of(id, (uint8_t)k);
+		ok = fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, OCTOBER_2026 + 20u * k, "a", 1u)
+		     == FZN_MESSAGES_OK;
+	}
+	CHECK(ok, "fixture: B files 80 of X's lines, A writes 80 between them");
+	sync_a();
+	keys_b_to_a();
+	sync_b();
+	/* Newest first: B's 80th, A's 80th, B's 79th, ... A's 1st. */
+	for (wrong_a = wrong_b = 0, i = 0; i < 160u; i += FZN_MESSAGES_PAGE_MAX) {
+		size_t j;
+
+		if (!list(&A, X, i, FZN_MESSAGES_PAGE_MAX) || count != FZN_MESSAGES_PAGE_MAX) {
+			wrong_a = 160u;
+			break;
+		}
+		for (j = 0; j < count; j++) {
+			size_t at = i + j;
+			uint8_t want = (uint8_t)(at % 2u ? 80u - at / 2u : 180u - at / 2u);
+
+			wrong_a += page[j].id[0] != want;
+		}
+	}
+	for (i = 0; i < 160u; i += FZN_MESSAGES_PAGE_MAX) {
+		size_t j;
+
+		if (!list(&B, X, i, FZN_MESSAGES_PAGE_MAX) || count != FZN_MESSAGES_PAGE_MAX) {
+			wrong_b = 160u;
+			break;
+		}
+		for (j = 0; j < count; j++) {
+			size_t at = i + j;
+			uint8_t want = (uint8_t)(at % 2u ? 80u - at / 2u : 180u - at / 2u);
+
+			wrong_b += page[j].id[0] != want;
+		}
+	}
+	CHECK(wrong_a == 0u, "A lists a backlog out of the order it was written");
+	CHECK(wrong_b == 0u, "B lists a backlog out of the order it was written");
+	memset(found, 0, sizeof(found));
+	for (i = 0; list(&A, NULL, i, FZN_MESSAGES_PAGE_MAX) && count; i += count)
+		for (k = 0; k < count; k++)
+			found[page[k].id[0]]++;
+	for (k = 1, ok = 1; k <= 80u; k++)
+		ok &= found[k] == 1u && found[100u + k] == 1u;
+	for (k = 0; k < 256u; k++)
+		total += found[k];
+	CHECK(ok && total == 160u, "everyone's listing lost or doubled a line a backlog moved");
+	/* READ THROUGH A's 30th, at A: B's 30th to 80th are unread, 51, on both. */
+	id_of(id, 30u);
+	CHECK(fzn_messages_read_up_to(&A.m, X, id) == FZN_MESSAGES_OK
+	              && fzn_messages_unread(&A.m, X, &unread_a, &beyond) == FZN_MESSAGES_OK,
+	      "fixture: A reads through its own 30th line");
+	sync_b();
+	CHECK(fzn_messages_unread(&B.m, X, &unread_b, &beyond) == FZN_MESSAGES_OK
+	              && unread_a == 51u && unread_b == 51u,
+	      "a read mark through one line leaves other lines unread on each device");
 }
 
 /* A LINE CUT AT EVERY SAVE, sec 733: a power cut after the line's record and
@@ -871,6 +946,21 @@ static int cut_at(long k, const uint8_t *contact, int earlier, int *cut)
 	}
 	if ((contact == X && n1 != 1) || n2 != (int)recorded || n3 != 1) {
 		fprintf(stderr, "    cut at save %ld: paged %d, %d and %d times\n", k, n1, n2, n3);
+		return 0;
+	}
+	/* AND EVERYONE'S LISTING ONCE EACH, sec 1987: a cut between a line's
+	 * place in every line's order and its mark takes it in again, and every
+	 * line's order then names it twice. */
+	n1 = n2 = n3 = 0;
+	if (!list(&A, NULL, 0u, 8u))
+		return 0;
+	for (i = 0; i < count; i++) {
+		n1 += page[i].id[0] == 1u;
+		n2 += page[i].id[0] == 2u;
+		n3 += page[i].id[0] == 3u;
+	}
+	if (n1 != 1 || n2 != (int)recorded || n3 != 1) {
+		fprintf(stderr, "    cut at save %ld: everyone's listed %d, %d and %d times\n", k, n1, n2, n3);
 		return 0;
 	}
 	return 1;
@@ -1916,6 +2006,73 @@ static void test_an_older_store_is_rebuilt_once(void)
 	      "and a new store, with nothing to rebuild, says it rebuilt nothing");
 }
 
+/* A row of A's derived ones, named as messages.c names them. */
+static int derived_row(const char *what, const uint8_t key[FZN_PUBKEY_LEN], uint32_t n,
+                       uint8_t row[FZN_PUBKEY_LEN])
+{
+	static const char DOMAIN[] = "fuzznet.message.";
+	uint8_t in[sizeof(DOMAIN) - 1u + 8u + FZN_PUBKEY_LEN + 4u];
+	size_t at = sizeof(DOMAIN) - 1u, w = strlen(what);
+
+	memset(in, 0, sizeof(in));
+	memcpy(in, DOMAIN, at);
+	memcpy(in + at, what, w > 8u ? 8u : w);
+	fzn_put_be32(in + at + 8u + FZN_PUBKEY_LEN, n);
+	memcpy(in + at + 8u, key, FZN_PUBKEY_LEN);
+	return HASH.hash(HASH.ctx, row, FZN_PUBKEY_LEN, in, sizeof(in));
+}
+
+static int derived_save(const char *what, uint32_t n, const uint8_t *bytes, size_t len)
+{
+	static const uint8_t nobody[FZN_PUBKEY_LEN];
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	return derived_row(what, nobody, n, row)
+	       && mem_save(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, bytes, len);
+}
+
+/* EVERY LINE'S ORDER IN THE OLD SHAPE, read into the new once, sec 1987: a
+ * store at layout 2 named each line of everyone's listing by its
+ * conversation and its place there. Made here by writing those rows as
+ * they were and taking the new ones out; upgraded, everyone's listing holds
+ * the lines in the order they were learned, each once, and the old rows
+ * are gone. */
+static void test_every_line_order_read_into_lines(void)
+{
+	static const uint8_t nobody[FZN_PUBKEY_LEN];
+	uint8_t chunk[5u * (FZN_PUBKEY_LEN + 8u)], b[8], row[FZN_PUBKEY_LEN];
+	const uint8_t *in[5] = { X, Y, X, Y, X };
+	const uint64_t place[5] = { 0u, 0u, 1u, 1u, 2u };
+	size_t i, len = 0;
+	int rebuilt = -1, ok = 1;
+
+	setup();
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK, "fixture: a new store");
+	for (i = 0; i < 5u && ok; i++)
+		ok = write_line(&A, in[i], FZN_MESSAGE_OUT, (uint8_t)(i + 1u), "line");
+	for (i = 0; i < 5u; i++) {
+		memcpy(chunk + i * (FZN_PUBKEY_LEN + 8u), in[i], FZN_PUBKEY_LEN);
+		fzn_put_be64(chunk + i * (FZN_PUBKEY_LEN + 8u) + FZN_PUBKEY_LEN, place[i]);
+	}
+	fzn_put_be64(b, 5u);
+	ok = ok && derived_save("allchnk", 0u, chunk, sizeof(chunk)) && derived_save("alls", 0u, b, 8u);
+	fzn_put_be64(b, 2u);
+	ok = ok && derived_save("layout", 0u, b, 8u) && derived_row("allsl", nobody, 0u, row)
+	     && mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row)
+	     && derived_row("allslchk", nobody, 0u, row)
+	     && mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row);
+	CHECK(ok && list(&A, NULL, 0u, 10u) && count == 0u,
+	      "fixture: everyone's listing in the old shape, which this build does not read");
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK && rebuilt == 0
+	              && list(&A, NULL, 0u, 10u) && count == 5u && page[0].id[0] == 5u
+	              && page[1].id[0] == 4u && page[2].id[0] == 3u && page[3].id[0] == 2u
+	              && page[4].id[0] == 1u,
+	      "upgraded, everyone's listing does not hold every line once, in the order learned");
+	CHECK(derived_row("alls", nobody, 0u, row)
+	              && !mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len),
+	      "the old shape's rows stay after the upgrade");
+}
+
 static void test_reindex_rebuilds_from_nothing(void)
 {
 	size_t marks = 0, i;
@@ -2307,6 +2464,7 @@ int main(void)
 	test_filed_apart_listed_alike();
 	test_a_line_cut_at_every_save();
 	test_the_written_order_window();
+	test_a_backlog_in_its_place();
 	test_no_reindex_from_a_window();
 	test_the_newest_mark_wins();
 	test_a_mark_after_the_clock_steps_back();
@@ -2337,6 +2495,7 @@ int main(void)
 	test_a_host_that_keeps_none();
 	test_the_current_month_stays();
 	test_a_trim_reaches_every_device_key();
+	test_every_line_order_read_into_lines();
 	test_reindex_rebuilds_from_nothing();
 	test_a_month_forgotten_leaves_shells();
 	test_a_line_taken_back();

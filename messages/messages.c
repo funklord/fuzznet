@@ -1036,8 +1036,18 @@ static int conversations_clear(const fzn_messages_t *m)
 }
 
 /* EVERY LINE IN THE ORDER IT WAS LEARNED, across conversations, sec 536:
- * each entry a conversation and its place in that conversation's index, so
- * a listing of everyone's lines reads the store and not the journal. */
+ * each entry the line itself, the device that wrote it and its sequence
+ * there, which is what its row is kept under, so a listing of everyone's
+ * lines reads the store and not the journal.
+ *
+ * BY THE LINE, NOT BY ITS PLACE, sec 1987. An entry named a conversation and
+ * a place in it until then, so a line put in its written place moved every
+ * entry naming a later place of that conversation, found by walking back
+ * over everyone's order -- 4096 entries at most, past which the line was
+ * not put in its place at all. A line keeps its device and sequence
+ * wherever it goes, so nothing here moves. The rows are new names, `allsl`
+ * and `allslchk`: a store of the old shape is read through once by
+ * `fzn_messages_upgrade` (`LAYOUT_LINES`). */
 #define ALL_ENTRY_LEN (FZN_PUBKEY_LEN + 8u)
 #define ALL_CHUNK_BYTES (FZN_MESSAGES_INDEX_CHUNK * ALL_ENTRY_LEN)
 
@@ -1048,15 +1058,15 @@ static struct {
 	uint8_t bytes[ALL_CHUNK_BYTES];
 } all_held;
 
-static int all_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t i)
+static int all_append(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq)
 {
 	uint8_t row[FZN_PUBKEY_LEN], chunk[ALL_CHUNK_BYTES];
-	uint64_t n = load_number(m, "alls", NOBODY);
+	uint64_t n = load_number(m, "allsl", NOBODY);
 	size_t in_chunk = (size_t)(n % FZN_MESSAGES_INDEX_CHUNK), len = 0;
 
 	all_held.valid = 0;
 	if (n / FZN_MESSAGES_INDEX_CHUNK > UINT32_MAX
-	    || !index_row(m, "allchnk", NOBODY, (uint32_t)(n / FZN_MESSAGES_INDEX_CHUNK), row))
+	    || !index_row(m, "allslchk", NOBODY, (uint32_t)(n / FZN_MESSAGES_INDEX_CHUNK), row))
 		return 0;
 	/* At least the count's entries, as `conversation_add`'s (sec 733). */
 	if (in_chunk
@@ -1064,16 +1074,17 @@ static int all_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 	                        &len)
 	        || len < in_chunk * ALL_ENTRY_LEN))
 		return 0;
-	memcpy(chunk + in_chunk * ALL_ENTRY_LEN, contact, FZN_PUBKEY_LEN);
-	fzn_put_be64(chunk + in_chunk * ALL_ENTRY_LEN + FZN_PUBKEY_LEN, i);
+	memcpy(chunk + in_chunk * ALL_ENTRY_LEN, device, FZN_PUBKEY_LEN);
+	fzn_put_be64(chunk + in_chunk * ALL_ENTRY_LEN + FZN_PUBKEY_LEN, seq);
 	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk,
 	                      (in_chunk + 1u) * ALL_ENTRY_LEN)
-	       && save_number(m, "alls", NOBODY, n + 1u);
+	       && save_number(m, "allsl", NOBODY, n + 1u);
 }
 
-/* Entry `k` of every line's order: its conversation and its place there. */
-static int all_entry(const fzn_messages_t *m, uint64_t k, uint8_t contact[FZN_PUBKEY_LEN],
-                     uint64_t *i)
+/* Entry `k` of every line's order, in the rows named `count` and `chunk`:
+ * 40 bytes, a key and a number, in either shape. */
+static int all_bytes(const fzn_messages_t *m, const char *chunk_name, uint64_t k,
+                     uint8_t key[FZN_PUBKEY_LEN], uint64_t *number)
 {
 	uint32_t c = (uint32_t)(k / FZN_MESSAGES_INDEX_CHUNK);
 	size_t at = (size_t)(k % FZN_MESSAGES_INDEX_CHUNK) * ALL_ENTRY_LEN;
@@ -1082,7 +1093,7 @@ static int all_entry(const fzn_messages_t *m, uint64_t k, uint8_t contact[FZN_PU
 		uint8_t row[FZN_PUBKEY_LEN];
 
 		all_held.valid = 0;
-		if (!index_row(m, "allchnk", NOBODY, c, row)
+		if (!index_row(m, chunk_name, NOBODY, c, row)
 		    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, all_held.bytes,
 		                       sizeof(all_held.bytes), &all_held.len))
 			return 0;
@@ -1091,23 +1102,36 @@ static int all_entry(const fzn_messages_t *m, uint64_t k, uint8_t contact[FZN_PU
 	}
 	if (at + ALL_ENTRY_LEN > all_held.len)
 		return 0;
-	memcpy(contact, all_held.bytes + at, FZN_PUBKEY_LEN);
-	*i = fzn_get_be64(all_held.bytes + at + FZN_PUBKEY_LEN);
+	memcpy(key, all_held.bytes + at, FZN_PUBKEY_LEN);
+	*number = fzn_get_be64(all_held.bytes + at + FZN_PUBKEY_LEN);
 	return 1;
+}
+
+/* Entry `k` of every line's order: the line's device and its sequence. */
+static int all_entry(const fzn_messages_t *m, uint64_t k, uint8_t device[FZN_PUBKEY_LEN],
+                     uint64_t *seq)
+{
+	return all_bytes(m, "allslchk", k, device, seq);
+}
+
+/* Every line's order gone, in the shape named. */
+static int all_clear_named(const fzn_messages_t *m, const char *count_name, const char *chunk_name)
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+	uint64_t n = load_number(m, count_name, NOBODY), c;
+
+	all_held.valid = 0;
+	for (c = 0; c * FZN_MESSAGES_INDEX_CHUNK < n; c++)
+		if (!index_row(m, chunk_name, NOBODY, (uint32_t)c, row)
+		    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row))
+			return 0;
+	return index_row(m, count_name, NOBODY, 0u, row)
+	       && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row);
 }
 
 static int all_clear(const fzn_messages_t *m)
 {
-	uint8_t row[FZN_PUBKEY_LEN];
-	uint64_t n = load_number(m, "alls", NOBODY), c;
-
-	all_held.valid = 0;
-	for (c = 0; c * FZN_MESSAGES_INDEX_CHUNK < n; c++)
-		if (!index_row(m, "allchnk", NOBODY, (uint32_t)c, row)
-		    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row))
-			return 0;
-	return index_row(m, "alls", NOBODY, 0u, row)
-	       && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row);
+	return all_clear_named(m, "allsl", "allslchk") && all_clear_named(m, "alls", "allchnk");
 }
 
 /* A TRIMMED MONTH, sec 531: its keys destroyed, and marked so none is taken
@@ -1233,35 +1257,22 @@ static int index_at_end(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	fzn_put_be32(chunk + in_chunk * ENTRY_LEN + ENTRY_EPOCH, epoch);
 	chunk[in_chunk * ENTRY_LEN + ENTRY_SIZE] = (uint8_t)(size >> 8);
 	chunk[in_chunk * ENTRY_LEN + ENTRY_SIZE + 1u] = (uint8_t)size;
-	/* THE ENTRY, THEN THE COUNT: a crash between leaves an entry the count
-	 * does not reach, which the next append writes over. Then its place in
-	 * every line's order; a crash before that leaves the line out of the
-	 * listing of everyone's until a reindex. */
+	/* THE ENTRY, ITS PLACE IN EVERY LINE'S ORDER, THEN THE COUNT: a crash
+	 * before the count leaves an entry the count does not reach, which the
+	 * line, taken in again, writes over, and every line's order naming it
+	 * twice, which a listing shows once. With the count before every line's
+	 * order, as until sec 1987, a crash between left the line in its
+	 * conversation and out of everyone's listing until a reindex: found
+	 * among the recent entries, it was not taken in again. */
 	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk,
 	                      (in_chunk + 1u) * ENTRY_LEN)
-	       && save_number(m, "count", contact, n + 1u) && all_append(m, contact, n)
+	       && all_append(m, device, seq) && save_number(m, "count", contact, n + 1u)
 	       && line_mark(m, contact, direction, id, 1);
 }
 /* ---- a conversation in the order it was written, sec 725 ----------------- */
 
-/* An entry's bytes as stored, and put back: `i` below the count, or at it
- * for the slot past the end. The chunk cache is let go on a write. */
-static int entry_bytes(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t i,
-                       uint8_t out[ENTRY_LEN])
-{
-	uint8_t row[FZN_PUBKEY_LEN], chunk[CHUNK_BYTES];
-	size_t k = (size_t)(i % FZN_MESSAGES_INDEX_CHUNK), len = 0;
-
-	if (i / FZN_MESSAGES_INDEX_CHUNK > UINT32_MAX
-	    || !index_row(m, "chunk", contact, (uint32_t)(i / FZN_MESSAGES_INDEX_CHUNK), row)
-	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk),
-	                       &len)
-	    || (k + 1u) * ENTRY_LEN > len)
-		return 0;
-	memcpy(out, chunk + k * ENTRY_LEN, ENTRY_LEN);
-	return 1;
-}
-
+/* An entry put at place `i`: below the count, or at it for the slot past
+ * the end. The chunk cache is let go. */
 static int entry_put(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t i,
                      const uint8_t bytes[ENTRY_LEN])
 {
@@ -1280,23 +1291,6 @@ static int entry_put(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	memcpy(chunk + k * ENTRY_LEN, bytes, ENTRY_LEN);
 	if ((k + 1u) * ENTRY_LEN > len)
 		len = (k + 1u) * ENTRY_LEN;
-	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, len);
-}
-
-/* Entry `k` of every line's order given place `i` in its conversation. */
-static int all_place(const fzn_messages_t *m, uint64_t k, uint64_t i)
-{
-	uint8_t row[FZN_PUBKEY_LEN], chunk[ALL_CHUNK_BYTES];
-	size_t at = (size_t)(k % FZN_MESSAGES_INDEX_CHUNK) * ALL_ENTRY_LEN, len = 0;
-
-	all_held.valid = 0;
-	if (k / FZN_MESSAGES_INDEX_CHUNK > UINT32_MAX
-	    || !index_row(m, "allchnk", NOBODY, (uint32_t)(k / FZN_MESSAGES_INDEX_CHUNK), row)
-	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk),
-	                       &len)
-	    || at + ALL_ENTRY_LEN > len)
-		return 0;
-	fzn_put_be64(chunk + at + FZN_PUBKEY_LEN, i);
 	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, len);
 }
 
@@ -1322,9 +1316,71 @@ static int written_before(uint64_t stime, uint8_t direction, const uint8_t id[FZ
 	return c < 0;
 }
 
-/* How far back of every line's order to look for a conversation's entries
- * an insertion moves; past it, the line is appended, as before sec 725. */
-#define ALL_SCAN_MAX 4096u
+/* WHETHER THE LINE AT PLACE `j` WAS WRITTEN AFTER the one being placed. A
+ * place whose row will not read counts as written before, so the line goes
+ * after it: a fault is not a reason to move every line above it. */
+static int after_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t j,
+                    uint64_t stime, uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	static uint8_t buf[STORED_MAX];
+	entry_t e;
+	stored_t s;
+
+	return index_entry(m, contact, j, &e) && stored_load(m, e.device, e.seq, buf, &s)
+	       && written_before(stime, direction, id, &s);
+}
+
+/* EVERY ENTRY FROM `p` ON, ONE PLACE LATER, a chunk at a time from the end
+ * down, each taking its predecessor's last entry in front. Each chunk is
+ * saved once, so a shift costs a save a FZN_MESSAGES_INDEX_CHUNK entries
+ * moved, where it loaded and saved a chunk an entry. A crash between two
+ * saves leaves one entry in two neighbouring places, which a listing shows
+ * once: what a chunk gives up is in the one above it already. */
+static int shift_up(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t p,
+                    uint64_t n)
+{
+	static uint8_t chunk[CHUNK_BYTES], down[CHUNK_BYTES];
+	uint8_t row[FZN_PUBKEY_LEN], below[FZN_PUBKEY_LEN];
+	const uint64_t first = p / FZN_MESSAGES_INDEX_CHUNK, last = n / FZN_MESSAGES_INDEX_CHUNK;
+	uint64_t c;
+	size_t len, down_len, from, end;
+
+	chunk_held.valid = 0;
+	if (last > UINT32_MAX)
+		return 0;
+	for (c = last + 1u; c-- > first;) {
+		/* This chunk's entries below the count, [0, end), and where the
+		 * move starts in it. Every chunk below the last is full. */
+		from = c == first ? (size_t)(p % FZN_MESSAGES_INDEX_CHUNK) : 0u;
+		end = c == last ? (size_t)(n % FZN_MESSAGES_INDEX_CHUNK) : FZN_MESSAGES_INDEX_CHUNK;
+		len = 0;
+		if (!index_row(m, "chunk", contact, (uint32_t)c, row))
+			return 0;
+		if (!m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk),
+		                    &len))
+			len = 0;
+		if (len < end * ENTRY_LEN)
+			return 0;
+		/* Up by one within the chunk; a full chunk's last went up with the
+		 * chunk above, which took it in front. */
+		memmove(chunk + (from + 1u) * ENTRY_LEN, chunk + from * ENTRY_LEN,
+		        (end - from - (end == FZN_MESSAGES_INDEX_CHUNK ? 1u : 0u)) * ENTRY_LEN);
+		if (c == last && len < (end + 1u) * ENTRY_LEN)
+			len = (end + 1u) * ENTRY_LEN;
+		if (c > first) {
+			down_len = 0;
+			if (!index_row(m, "chunk", contact, (uint32_t)(c - 1u), below)
+			    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, below, down,
+			                       sizeof(down), &down_len)
+			    || down_len < CHUNK_BYTES)
+				return 0;
+			memcpy(chunk, down + (FZN_MESSAGES_INDEX_CHUNK - 1u) * ENTRY_LEN, ENTRY_LEN);
+		}
+		if (!m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, len))
+			return 0;
+	}
+	return 1;
+}
 
 /* A LINE PUT IN ITS WRITTEN PLACE, sec 725, the holder's decision: every
  * host orders a conversation by when each line was written, its writer's
@@ -1332,56 +1388,43 @@ static int written_before(uint64_t stime, uint8_t direction, const uint8_t id[FZ
  * -- which names a line -- means the same everywhere. Each store learned lines in its own
  * order, and two lines sent 13 ms apart were filed either way round, so
  * "read through X" read everything on one host and almost nothing on
- * another. Looked for over the conversation's last RECENT_ENTRIES; a line
- * written before all of those, or whose move would reach entries of every
- * line's order past ALL_SCAN_MAX back, is appended, as it was before. */
+ * another.
+ *
+ * HOWEVER FAR BACK, sec 1987. The place was looked for over the
+ * conversation's last 64 only, and a line written before all of those was
+ * appended, newest, for good. A backlog comes a sender at a time, so every
+ * line past a sender's 64th was out of place, and a read mark then meant
+ * another line on each host. Now the place is found by halving, over the
+ * whole index, which is in written order: a row loaded a halving, and the
+ * newest first, so a line written last -- the usual one -- costs one. The
+ * conversation's entries from there move up a chunk at a time
+ * (`shift_up`), and nothing else moves: every line's order names lines,
+ * not places. */
 static int index_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                         const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, uint64_t stime,
                         uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t epoch,
                         size_t size)
 {
-	static uint8_t buf[STORED_MAX];
-	static uint64_t moves[RECENT_ENTRIES];
-	uint64_t n = count_of(m, contact), p, j, total, k, i;
-	uint8_t e_bytes[ENTRY_LEN], c[FZN_PUBKEY_LEN];
-	size_t found = 0;
-	int placed;
-	entry_t e;
-	stored_t s;
+	uint64_t n = count_of(m, contact), p, lo, hi, mid;
+	uint8_t e_bytes[ENTRY_LEN];
+	int was_clean;
 
-	if (n == 0u)
+	if (n == 0u || !after_at(m, contact, n - 1u, stime, direction, id))
 		return index_at_end(m, contact, device, seq, direction, id, epoch, size);
-	/* ITS PLACE, back from the end while the entry there was written after.
-	 * Stopping at an entry written before it places it; reaching the start
-	 * places it first; running out of the window places it nowhere. */
-	p = n;
-	placed = 0;
-	for (j = n; j > 0u; j--) {
-		if (n - j >= RECENT_ENTRIES)
-			break;
-		if (!index_entry(m, contact, j - 1u, &e) || !stored_load(m, e.device, e.seq, buf, &s)
-		    || !written_before(stime, direction, id, &s)) {
-			placed = 1;
-			break;
-		}
-		p = j - 1u;
+	/* ITS PLACE: the first entry written after it, in [lo, hi]. */
+	lo = 0u;
+	hi = n - 1u;
+	while (lo < hi) {
+		mid = lo + (hi - lo) / 2u;
+		if (after_at(m, contact, mid, stime, direction, id))
+			hi = mid;
+		else
+			lo = mid + 1u;
 	}
-	if (j == 0u)
-		placed = 1;
-	if (p == n || !placed)
-		return index_at_end(m, contact, device, seq, direction, id, epoch, size);
-	/* THE ENTRIES OF EVERY LINE'S ORDER IT MOVES, found before anything
-	 * moves: each of this conversation's entries from `p` on is one place
-	 * later after it. */
-	total = load_number(m, "alls", NOBODY);
-	for (k = total; k > 0u && total - k < ALL_SCAN_MAX && found < n - p; k--)
-		if (all_entry(m, k - 1u, c, &i) && memcmp(c, contact, FZN_PUBKEY_LEN) == 0 && i >= p)
-			moves[found++] = k - 1u;
-	if (found < n - p)
-		return index_at_end(m, contact, device, seq, direction, id, epoch, size);
-	/* THE SHIFT, from the end down, then the count, then the line in its
-	 * place. A crash part way leaves an entry twice, which a listing shows
-	 * once and the next reindex sets right, and loses nothing.
+	p = lo;
+	/* THE SHIFT, then the count, then the line in its place. A crash part
+	 * way leaves an entry twice, which a listing shows once and the next
+	 * reindex sets right, and loses nothing.
 	 *
 	 * THE COUNT BEFORE THE LINE, sec 746. With the line put first, a crash
 	 * before the count left the entry at `p` -- moved, but its new place
@@ -1390,14 +1433,15 @@ static int index_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	 * live_faults' phase o once its in line, stamped earlier, was put in
 	 * its place rather than appended (sec 744).
 	 *
-	 * NOT CLEAN FROM HERE, sec 790: a crash part way leaves the doubled
+	 * NOT CLEAN WHILE IT MOVES, sec 790: a crash part way leaves the doubled
 	 * entry until a reindex, so a page no longer reads an offset as a
-	 * place. Said before the first entry moves. */
-	if (load_number(m, "clean", contact) && !save_number(m, "clean", contact, 0u))
+	 * place. Said before the first entry moves, and said again once the
+	 * line is in, where it was clean before: a whole shift doubles nothing. */
+	was_clean = load_number(m, "clean", contact) != 0u;
+	if (was_clean && !save_number(m, "clean", contact, 0u))
 		return 0;
-	for (j = n; j > p; j--)
-		if (!entry_bytes(m, contact, j - 1u, e_bytes) || !entry_put(m, contact, j, e_bytes))
-			return 0;
+	if (!shift_up(m, contact, p, n) || !all_append(m, device, seq))
+		return 0;
 	if (!save_number(m, "count", contact, n + 1u))
 		return 0;
 	/* PUT IN BELOW THE FLOOR, it may be owed: the floor comes down to it. */
@@ -1412,10 +1456,8 @@ static int index_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	e_bytes[ENTRY_SIZE + 1u] = (uint8_t)size;
 	if (!entry_put(m, contact, p, e_bytes))
 		return 0;
-	for (k = 0; k < found; k++)
-		if (!all_entry(m, moves[k], c, &i) || !all_place(m, moves[k], i + 1u))
-			return 0;
-	return all_append(m, contact, p) && line_mark(m, contact, direction, id, 1);
+	return line_mark(m, contact, direction, id, 1)
+	       && (!was_clean || save_number(m, "clean", contact, 1u));
 }
 
 /* OPEN THE ROWS WAITING FOR A KEY: `contact`'s lines of `epoch` that
@@ -2583,32 +2625,30 @@ static void fill(const fzn_messages_t *m, const stored_t *s, fzn_message_t *o)
 	o->text[o->text_len] = '\0';
 }
 
-/* ONE CONVERSATION'S PLACE `i` AS A PAGE'S LINE, unless seen before: 1 shown
- * or skipped, 0 passed over, -1 when the page is full. A line whose row will
- * not read is passed over, as one whose record would not read was. */
-static int page_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t i,
+/* THE LINE `device` WROTE AT `seq` AS A PAGE'S LINE, unless seen before: 1
+ * shown or skipped, 0 passed over, -1 when the page is full. A line whose
+ * row will not read is passed over, as one whose record would not read
+ * was. Every line's order names the line (sec 1987), so its row says what
+ * is skipped or seen before. */
+static int page_line(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
                      size_t offset, fzn_message_t *out, size_t cap, size_t *count,
                      size_t *n_seen, size_t *skipped)
 {
 	static uint8_t buf[STORED_MAX];
+	uint8_t unsent[FZN_MESSAGE_ID_LEN];
 	stored_t s;
-	entry_t e;
 
-	/* THE INDEX DECIDES what is skipped or seen before; a row is read only
-	 * for a line the page shows. */
-	if (!index_entry(m, contact, i, &e) || seen_before(*n_seen, e.direction, contact, e.id)
-	    || hidden(m, &e))
+	if (!stored_load(m, device, seq, buf, &s) || seen_before(*n_seen, s.direction, s.contact, s.id)
+	    || (s.opened && s.text_len == FZN_MESSAGE_UNSEND_LEN
+	        && fzn_message_unsend_parse((const char *)s.text, s.text_len, unsent)))
 		return 0;
 	if (*count == cap)
 		return -1;
-	see(n_seen, e.direction, contact, e.id);
+	see(n_seen, s.direction, s.contact, s.id);
 	if (*skipped < offset) {
 		(*skipped)++;
 		return 1;
 	}
-	if (!stored_load(m, e.device, e.seq, buf, &s)
-	    || memcmp(s.contact, contact, FZN_PUBKEY_LEN) != 0)
-		return 0;
 	fill(m, &s, &out[(*count)++]);
 	return 1;
 }
@@ -2684,7 +2724,7 @@ fzn_messages_err_t fzn_messages_page(const fzn_messages_t *m, const uint8_t *con
 	 * walk: its doubles need not sit side by side. */
 	if (offset > FZN_MESSAGES_WALK_MAX - cap)
 		return FZN_MESSAGES_ERR_DEEP;
-	for (k = load_number(m, "alls", NOBODY); k > 0u; k--)
+	for (k = load_number(m, "allsl", NOBODY); k > 0u; k--)
 		if (all_entry(m, k - 1u, c, &i)
 		    && page_line(m, c, i, offset, out, cap, count, &n_seen, &skipped) < 0) {
 			*more = 1;
@@ -2878,8 +2918,34 @@ fzn_messages_err_t fzn_messages_reindex(const fzn_messages_t *m, size_t *marks)
 }
 
 /* The store's layout: 1 once lines are kept in rows (sec 536), 2 once those
- * rows are kept opened (sec 539). */
+ * rows are kept opened (sec 539), 3 once every line's order names lines and
+ * not places (sec 1987). */
 #define LAYOUT_ROWS 2u
+#define LAYOUT_LINES 3u
+
+/* EVERY LINE'S ORDER READ ONCE INTO ITS NEW SHAPE, sec 1987: each entry of
+ * the old, a conversation and a place there, as the line that place holds.
+ * Written under the new rows' names, cleared first, so a crash part way
+ * starts it again; the old rows go only after the layout says it is done.
+ * A place a crash left doubled, or out of reach, names a neighbouring line
+ * or none, as it did in the old shape; nothing else is lost. */
+static int all_to_lines(const fzn_messages_t *m)
+{
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint64_t n = load_number(m, "alls", NOBODY), k, i;
+	entry_t e;
+
+	if (!all_clear_named(m, "allsl", "allslchk"))
+		return 0;
+	for (k = 0; k < n; k++) {
+		if (!all_bytes(m, "allchnk", k, contact, &i) || !index_entry(m, contact, i, &e))
+			continue;
+		/* all_append lets the old chunk go, so the next read loads it again. */
+		if (!all_append(m, e.device, e.seq))
+			return 0;
+	}
+	return 1;
+}
 
 /* EVERY LINE INDEXED BEFORE MARKS, marked, once, sec 575: a store whose
  * lines came before marks would otherwise find an old line's other copy
@@ -2951,12 +3017,20 @@ fzn_messages_err_t fzn_messages_upgrade(const fzn_messages_t *m, int *rebuilt)
 	*rebuilt = 0;
 	if (!ready(m))
 		return FZN_MESSAGES_ERR_MALFORMED;
-	if (load_number(m, "layout", NOBODY) >= LAYOUT_ROWS)
+	if (load_number(m, "layout", NOBODY) >= LAYOUT_LINES)
 		return upgrade_done(m);
+	/* ROWS KEPT, EVERY LINE'S ORDER BY PLACE: read into its new shape, the
+	 * journal not asked, since it may hold a window only. */
+	if (load_number(m, "layout", NOBODY) == LAYOUT_ROWS) {
+		if (!all_to_lines(m) || !save_number(m, "layout", NOBODY, LAYOUT_LINES)
+		    || !all_clear_named(m, "alls", "allchnk"))
+			return FZN_MESSAGES_ERR_BACKEND;
+		return upgrade_done(m);
+	}
 	err = fzn_messages_reindex(m, NULL);
 	if (err != FZN_MESSAGES_OK)
 		return err;
-	if (!save_number(m, "layout", NOBODY, LAYOUT_ROWS))
+	if (!save_number(m, "layout", NOBODY, LAYOUT_LINES))
 		return FZN_MESSAGES_ERR_BACKEND;
 	/* A NEW STORE has nothing to rebuild, and says so. */
 	*rebuilt = load_number(m, "convs", NOBODY) > 0u;
