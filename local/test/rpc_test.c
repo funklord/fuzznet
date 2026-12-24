@@ -1883,6 +1883,52 @@ static void test_moved_more_in_binary(void)
  * the schema's bytes, its rows and the STATUS's words read back, and a node
  * that reads none of them -- or calls one malformed -- asked again by its
  * verb. */
+/* A CONVERSATION WRITTEN OUT, sec 1991: asked in binary (0a 95, WHO and
+ * PATH), the two numbers read from the `written` row; a refusal in the
+ * node's words; a node reading none asked by the verb; and a path the node
+ * would not take -- relative, or holding a line break -- refused before
+ * anything is asked. */
+static void test_a_conversation_written_out(void)
+{
+	static struct bscript done, old;
+	uint8_t row[32], m[48];
+	uint32_t row_len = 0, n = 0;
+	size_t lines = 0;
+	uint64_t bytes = 0;
+
+	if (fzn_messages_local_written_build(row, sizeof(row), 12u, 4096u, &row_len) == SITU_OK
+	    && fzn_messages_local_message_build_written(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               == SITU_OK)
+		framed(&done, 0, m, n);
+	status_onto(&done, 0, FZN_STATUS_OK, NULL);
+	status_onto(&done, 1, FZN_STATUS_ERROR, "a file is there already");
+	bon(&c, &done);
+	CHECK(fzn_rpc_message_export(&c, "@team", 5, "/tmp/t.txt", 10, &lines, &bytes) == FZN_RPC_OK && lines == 12u
+	              && bytes == 4096u && done.asked_len[0] == 2u + 1u + 5u + 2u + 10u && done.asked[0][0] == 0x0a
+	              && done.asked[0][1] == 0x95 && done.asked[0][2] == 5u && !memcmp(done.asked[0] + 3, "@team", 5)
+	              && done.asked[0][8] == 0 && done.asked[0][9] == 10u && !memcmp(done.asked[0] + 10, "/tmp/t.txt", 10),
+	      "a conversation written out was not asked in the schema's bytes, or its numbers not read");
+	CHECK(fzn_rpc_message_export(&c, "@team", 5, "/tmp/t.txt", 10, &lines, &bytes) != FZN_RPC_OK
+	              && strcmp(c.error, "a file is there already") == 0 && !lines && !bytes,
+	      "a writing out refused in binary lost the node's words");
+	{
+		struct script s = { { "ok 3 120" }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a messages request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_message_export(&c, "alice", 5, "/home/a/b c.txt", 15, &lines, &bytes) == FZN_RPC_OK
+		              && lines == 3u && bytes == 120u
+		              && strcmp(s.asked[0], "get message alice export /home/a/b c.txt") == 0,
+		      "a node reading no binary was not asked to write the conversation out by the verb");
+		CHECK(fzn_rpc_message_export(&c, "alice", 5, "out.txt", 7, &lines, &bytes) != FZN_RPC_OK
+		              && fzn_rpc_message_export(&c, "alice", 5, "/a\nb", 4, &lines, &bytes) != FZN_RPC_OK
+		              && s.at == 1,
+		      "a relative path, or one with a line break, was asked of the node");
+	}
+}
+
 static void test_moved_verbs_in_binary(void)
 {
 	static struct bscript ack, counts, ring, typing, people, water, old;
@@ -5975,6 +6021,7 @@ int main(void)
 	test_moved_more_in_binary();
 	test_backup_waited_on();
 	test_moved_verbs_in_binary();
+	test_a_conversation_written_out();
 	test_store_held();
 #ifndef FZN_RPC_LOG_OFF
 	test_failures_are_logged();

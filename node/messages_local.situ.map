@@ -160,6 +160,14 @@ struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.draft_row.text_len        offset=AbsoluteStatic(0x13) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.draft_row.text            offset=AbsoluteStatic(0x15) size=Bounded(0, 4096) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.unsettled                 offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.write_out                 offset=AbsoluteStatic(0x02) size=Bounded(4, 1092) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.write_out.who_len         offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.write_out.who             offset=AbsoluteStatic(0x03) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.write_out.path_len        offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.write_out.path            offset=Dynamic size=Bounded(1, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.written                   offset=AbsoluteStatic(0x02) size=Fixed(12) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.written.lines             offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.written.bytes             offset=AbsoluteStatic(0x06) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
 
 struct mute size=25 atomic=NonAtomic
   mute.key                               offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -218,3 +226,13 @@ struct unsend size=17..82 mutate=Shifting address=Unstable atomic=NonAtomic
   unsend.who_len                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   unsend.who                             offset=AbsoluteStatic(0x01) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   unsend.id                              offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
+struct write_out size=4..1092 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  write_out.who_len                      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  write_out.who                          offset=AbsoluteStatic(0x01) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  write_out.path_len                     offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  write_out.path                         offset=Dynamic size=Bounded(1, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+
+struct written size=12 repr=ValueConverted atomic=NonAtomic
+  written.lines                          offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  written.bytes                          offset=AbsoluteStatic(0x04) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic

@@ -16,6 +16,7 @@
 #include "../voice_message.h"
 #include "../conversation_view.h"
 #include "../allow_way.h"
+#include "../open_way.h"
 #include "../compact.h"
 #include "draft_node.h"
 #include "shot.h"
@@ -702,7 +703,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		/* A SAVE STAGED for a content:// target (sec 1524): the node's
 		 * export, written where it was told. */
 		const char *to = strrchr(line, ' ');
-		if (to && strstr(to, "/save-")) {
+		if (to && (strstr(to, "/save-") || strstr(line, "/open-"))) {
 			/* A NEW FILE ONLY, as node/files.c opens it (O_EXCL, sec 1570). */
 			FILE *f = fopen(to + 1, "wbx");
 			if (f) {
@@ -711,6 +712,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			}
 		}
 		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	/* DAN'S CONVERSATION WRITTEN OUT, sec 1991: what the node writes, a new
+	 * file only, and its numbers. */
+	if (!strncmp(line, "get message dan export ", 23)) {
+		snprintf(last_file, sizeof last_file, "%s", line);
+		FILE *f = fopen(line + 23, "wbx");
+		if (!f)
+			return (size_t)snprintf(reply, cap, "error a file is there already\n");
+		fputs("Conversation with dan\n", f);
+		fclose(f);
+		return (size_t)snprintf(reply, cap, "ok 2 22\n");
 	}
 	/* A PICKED FILE STAGED (sec 1524): what the node was given to read. */
 	if (sends_to_look_at && !strncmp(line, "put file ", 9)) {
@@ -1234,6 +1246,97 @@ int main(int argc, char **argv)
 	              && strstr(last_file, " /tmp/holiday.jpg"),
 	      "a file here whole was not saved when its line was opened");
 	CHECK(!d.open_line(1, "/tmp/x"), "a sticker's line was opened as a file");
+
+	/* OPENED AND SHARED BY ANOTHER PROGRAM, sec 1991: Open offered on a
+	 * file's line, Share only where the host gave a way; a copy written in
+	 * the view's own folder, under the file's name, and handed to the host
+	 * once whole -- now, or when it lands; and a host that took nothing
+	 * said so. */
+	{
+		int handed = 0, how = 0;
+		QString path, name;
+		bool takes = true;
+
+		fzn_on_open_file(nullptr);
+		CHECK(d.line_actions(0).contains("Open") && !d.line_actions(0).contains("Share with an app...")
+		              && !d.line_actions(1).contains("Open"),
+		      "Open was not offered on a file's line, or Share was offered with no host's way, or a sticker's "
+		      "line offered Open");
+		fzn_on_open_file([&](int h, const QString &p, const QString &n) {
+			handed++;
+			how = h;
+			path = p;
+			name = n;
+			return takes;
+		});
+		CHECK(d.line_actions(0).contains("Share with an app..."), "Share was not offered with the host's way");
+		last_file[0] = '\0';
+		CHECK(d.line_act(0, "Open") && (settle(d), true) && handed == 1 && how == FZN_OPEN_VIEW
+		              && name == "holiday.jpg" && path.endsWith("/holiday.jpg") && path.contains("/open-")
+		              && strstr(last_file, "get file " FILE_ROOT) && strstr(last_file, path.toUtf8().constData())
+		              && d.status() == "Opened holiday.jpg.",
+		      "a file here whole was not written to a copy of its own name and handed to the host to open");
+		{
+			QFile copy(path);
+			CHECK(copy.open(QIODevice::ReadOnly) && copy.readAll() == "exported bytes",
+			      "the copy handed on was not the file's bytes");
+		}
+		/* NOT HERE WHOLE: asked for, and shared once it lands -- written again
+		 * over the copy before, through a staged file the node writes new. */
+		file_partial = 1;
+		last_file[0] = '\0';
+		CHECK(d.line_act(0, "Share with an app...") && !strncmp(last_file, "fetch file " FILE_ROOT, 11 + 64)
+		              && d.pending_saves() == 1 && d.status().contains("It is shared when it arrives") && handed == 1,
+		      "a file not here whole was not asked for to be shared when it lands, or was handed on at once");
+		CHECK(d.land_pending() == 0 && handed == 1, "a file still partial was handed on");
+		file_partial = 0;
+		CHECK(d.land_pending() == 1 && (settle(d), true) && handed == 2 && how == FZN_OPEN_SHARE
+		              && d.status() == "holiday.jpg handed on to share." && d.pending_saves() == 0,
+		      "a file asked for to be shared was not handed on once it landed");
+		/* A SAVE AND AN OPEN OF ONE FILE are two acts: the save does not take
+		 * the open's wait. */
+		file_partial = 1;
+		CHECK(d.line_act(0, "Open") && d.save_to("/tmp/holiday.jpg") && (settle(d), true) && d.pending_saves() == 1,
+		      "a save let go of a wait to open the same file");
+		file_partial = 0;
+		takes = false;
+		CHECK(d.land_pending() == 1 && (settle(d), true) && handed == 3
+		              && d.status() == "Nothing here opens holiday.jpg; save it instead.",
+		      "a host that opened nothing was not said");
+		takes = true;
+		fzn_on_open_file(nullptr);
+	}
+
+	/* THE CONVERSATION WRITTEN OUT, sec 1991: to the place given, the node
+	 * writing it and the view saying how much; over a file there, through
+	 * a staged one the node writes new and copied out. */
+	{
+		QTemporaryDir out;
+		const QString to = out.filePath("dan.txt");
+
+		last_file[0] = '\0';
+		CHECK(d.export_to(to) && !strcmp(last_file, ("get message dan export " + to).toUtf8().constData())
+		              && d.status().startsWith("Wrote 2 line(s) with dan, ") && d.status().endsWith(" to " + to + "."),
+		      "the conversation was not written out where asked, or what was written not said");
+		{
+			QFile f(to);
+			CHECK(f.open(QIODevice::ReadOnly) && f.readAll() == "Conversation with dan\n",
+			      "fixture: the node's text was not where asked");
+		}
+		QFile::remove(to);
+		{
+			QFile f(to);
+			if (f.open(QIODevice::WriteOnly))
+				f.write("old");
+		}
+		CHECK(d.export_to(to) && strstr(last_file, "/export-") && (QFile(to).open(QIODevice::ReadOnly), true),
+		      "a file there already was not written through a staged one");
+		{
+			QFile f(to);
+			CHECK(f.open(QIODevice::ReadOnly) && f.readAll() == "Conversation with dan\n",
+			      "the staged text was not copied over the file that was there");
+		}
+	}
 
 	/* THE STICKER DRAWN, ASKED ONCE, AND ITS PACK KEPT, sec 1145. */
 	CHECK(d.drawn(1) && !d.drawn(0), "a sticker line was not drawn, or a file line was");

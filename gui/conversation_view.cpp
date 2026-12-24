@@ -9,6 +9,8 @@
 #include "contrast.h"
 #include "draft_keeper.h"
 #include "file_steps.h"
+#include "open_way.h"
+#include "conversation_export.h"
 #include "long_work.h"
 #include "picture_load.h"
 #include "line_box.h"
@@ -595,6 +597,7 @@ struct fzn_conversation_view::saving {
 	struct one {
 		QByteArray ref;
 		QString where;
+		int how; /* 0 a save; FZN_OPEN_* a copy handed on once written (sec 1991) */
 	};
 	QVector<one> queue;
 	QTemporaryFile *staged = nullptr;
@@ -957,6 +960,7 @@ fzn_conversation_view::~fzn_conversation_view()
 	delete m_voice;
 	delete m_voice_dir;
 	delete m_pasted;
+	delete m_copies;
 	delete m_rpc;
 }
 
@@ -2186,6 +2190,11 @@ QStringList fzn_conversation_view::line_actions(int row)
 		                        && st.complete
 		                ? tr("Save the file")
 		                : tr("Get the file"));
+		/* OPENED OR SHARED BY ANOTHER PROGRAM, sec 1991: got first where
+		 * it is not here, and a copy handed on once whole. */
+		out << fzn_open_words(FZN_OPEN_VIEW);
+		if (fzn_can_open_file(FZN_OPEN_SHARE))
+			out << fzn_open_words(FZN_OPEN_SHARE);
 	}
 	if (sticker.size() > 145 && item->data(ROLE_IN).toBool())
 		out << tr("Keep this sticker pack");
@@ -2325,6 +2334,9 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return save_to(QString());
 	if (action == tr("Get the file"))
 		return fetch();
+	if (action == fzn_open_words(FZN_OPEN_VIEW) || action == fzn_open_words(FZN_OPEN_SHARE))
+		return open_file(item->data(ROLE_FILE).toByteArray(),
+		                 action == fzn_open_words(FZN_OPEN_SHARE) ? FZN_OPEN_SHARE : FZN_OPEN_VIEW);
 	if (action == tr("Keep this sticker pack"))
 		return keep_pack();
 	if (action == tr("Reply")) {
@@ -2455,7 +2467,7 @@ int fzn_conversation_view::land_pending()
 			continue;
 		}
 		m_pending.removeAt(i);
-		if (save_ref(p.ref, p.where))
+		if (save_ref(p.ref, p.where, p.how))
 			landed++;
 	}
 	return landed;
@@ -2474,9 +2486,10 @@ bool fzn_conversation_view::save_to(const QString &path)
 		                                     QString::fromUtf8(ref.mid(72)));
 	if (where.isEmpty())
 		return false;
-	/* SAVED NOW: a wait for it to land let go, so it is not written twice. */
+	/* SAVED NOW: a wait for it to land let go, so it is not written twice
+	 * -- a wait to open it kept, which is another act. */
 	for (int i = m_pending.size(); i-- > 0;)
-		if (m_pending.value(i).ref == ref)
+		if (m_pending.value(i).ref == ref && !m_pending.value(i).how)
 			m_pending.removeAt(i);
 	return save_ref(ref, where);
 }
@@ -2484,11 +2497,11 @@ bool fzn_conversation_view::save_to(const QString &path)
 /* SAVES WHILE THE PERSON GOES ON, sec 1710: a part a request (sec 1706),
  * a step each from the event loop, one save after another as they are
  * asked for or land; how much is out offered with its Stop. */
-bool fzn_conversation_view::save_ref(const QByteArray &ref, const QString &where)
+bool fzn_conversation_view::save_ref(const QByteArray &ref, const QString &where, int how)
 {
 	if (!m_saving)
 		m_saving = new saving;
-	m_saving->queue.append({ ref, where });
+	m_saving->queue.append({ ref, where, how });
 	if (!m_work->running())
 		m_work->start([this]() { return save_step(); }, [this]() { save_stopped(); });
 	return true;
@@ -2535,6 +2548,8 @@ int fzn_conversation_view::save_step()
 	}
 	if (!fzn_stage_out_done(one.where, *s->staged))
 		m_notice->say(tr("%1 could not be written.").arg(one.where), true);
+	else if (one.how)
+		hand_on(one.how, one.where, QString::fromUtf8(one.ref.mid(72)));
 	else
 		m_notice->say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), one.where));
 	return next_save();
@@ -2548,9 +2563,11 @@ void fzn_conversation_view::save_stopped()
 
 	if (s->begun && s->from)
 		QFile::remove(QString::fromUtf8(s->at));
+	const bool opening = !s->queue.isEmpty() && s->queue.first().how;
 	s->let_go();
 	s->queue.clear();
-	m_notice->say(tr("Stopped saving %1; nothing was kept.").arg(where));
+	m_notice->say(opening ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(QFileInfo(where).fileName())
+	                      : tr("Stopped saving %1; nothing was kept.").arg(where));
 }
 
 bool fzn_conversation_view::working() const { return m_work->running() || m_sending->running(); }
@@ -2633,12 +2650,75 @@ bool fzn_conversation_view::save_file(const QByteArray &ref, const QString &wher
 	}
 	bool held = false;
 	for (const pending_save &p : m_pending)
-		held = held || p.ref == ref;
+		held = held || (p.ref == ref && !p.how);
 	if (!held)
-		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch() });
+		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch(), 0 });
 	m_notice->say(tr("Asked for the file, said to be %1. It is saved to %2 when it arrives.")
 	                      .arg(fzn_size_words(file_size(ref)), where));
 	return true;
+}
+
+/* A FILE OPENED OR SHARED BY ANOTHER PROGRAM, sec 1991: a copy written in
+ * this view's own folder -- now where it is here whole, otherwise asked for
+ * and written when it lands, as a save is -- and handed to the host. */
+bool fzn_conversation_view::open_file(const QByteArray &ref, int how)
+{
+	fzn_rpc_blob_status_resp_t st;
+	fzn_rpc_blob_fetch_resp_t out;
+
+	if (ref.size() < 72 || (how != FZN_OPEN_VIEW && how != FZN_OPEN_SHARE) || !fzn_can_open_file(how))
+		return false;
+	const QString name = QString::fromUtf8(ref.mid(72));
+	if (!m_copies)
+		m_copies = new QTemporaryDir(fzn_staged_template("open"));
+	const QString where = fzn_open_copy_path(*m_copies, ref.left(32), name);
+	if (where.isEmpty()) {
+		m_notice->say(tr("%1 could not be opened: no room for a copy of it here.").arg(name), true);
+		return false;
+	}
+	memset(&st, 0, sizeof st);
+	if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known
+	    && st.complete)
+		return save_ref(ref, where, how);
+	if (fzn_rpc_blob_fetch_ref(&m_rpc->c, (const uint8_t *)ref.constData(), (const uint8_t *)ref.constData() + 32,
+	                           file_size(ref), &out)
+	    != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		return false;
+	}
+	bool held = false;
+	for (pending_save &p : m_pending)
+		if (p.ref == ref && p.how) {
+			p.how = how; /* the newest ask is what is done */
+			held = true;
+		}
+	if (!held)
+		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch(), how });
+	m_notice->say((how == FZN_OPEN_SHARE ? tr("Asked for %1, said to be %2. It is shared when it arrives.")
+	                                     : tr("Asked for %1, said to be %2. It is opened when it arrives."))
+	                      .arg(name, fzn_size_words(file_size(ref))));
+	return true;
+}
+
+bool fzn_conversation_view::export_to(const QString &path)
+{
+	QString said;
+	const bool written = fzn_conversation_export(m_rpc, this, m_contact, path, &said);
+
+	if (!said.isEmpty())
+		m_notice->say(said, !written);
+	return written;
+}
+
+/* THE COPY HANDED ON, and what came of it said. */
+void fzn_conversation_view::hand_on(int how, const QString &path, const QString &name)
+{
+	if (fzn_open_file(how, path, name))
+		m_notice->say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(name) : tr("Opened %1.").arg(name));
+	else
+		m_notice->say(how == FZN_OPEN_SHARE ? tr("Nothing here took %1 to share.").arg(name)
+		                                    : tr("Nothing here opens %1; save it instead.").arg(name),
+		              true);
 }
 
 /* THE CONVERSATION TAKEN BY VALUE, copied as the call is made: a reference to m_contact followed the

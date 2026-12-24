@@ -216,6 +216,9 @@ static const char *const usage_pieces[] = {
 	      "  message-edit (--to NAME | --to-group NAME) --id HEX --text TEXT\n"
 	      "                (say your own line again, within a day; shown changed, marked\n"
 	      "                edited, where its reader knows an edit)\n"
+	      "  message-export (--to NAME | --to-group NAME) --out PATH\n"
+	      "                (the conversation written to a new file as text, oldest line first:\n"
+	      "                who and when, a file by its name and size)\n"
 	      "  message-mute (--to NAME | --to-group NAME)\n"
 	      "  message-unmute (--to NAME | --to-group NAME)\n"
 	      "                (on this device only: its lines come and are counted, and light\n"
@@ -4455,6 +4458,37 @@ static int conversation_key(const cli_opts_t *o, const char *cmd, uint8_t key[32
 
 /* MUTED ON THIS DEVICE, or not (sec 1766): its lines come and are counted as
  * ever, and nothing that notifies is lit by them. */
+/* A CONVERSATION WRITTEN OUT (fuzznet sec 1991): the node writes it, so a
+ * relative --out is made whole against this directory first, and a file
+ * there already is said before anything is asked, as file-save says it. */
+static int do_message_export(const cli_opts_t *o) {
+	const char *to = o->to ? o->to : o->to_group;
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || !o->out || !o->out[0]) {
+		say("message-export requires --to NAME or --to-group NAME, and --out PATH\n");
+		return 2;
+	}
+	struct stat there;
+	if (stat(o->out, &there) == 0) {
+		say("%s is there already: message-export writes a new file, so name another\n", o->out);
+		return 1;
+	}
+	char path[1025], cwd[1025], who[CLI_WHO_MAX + 2];
+	if (o->out[0] == '/')
+		snprintf(path, sizeof path, "%s", o->out);
+	else if (!getcwd(cwd, sizeof cwd) || snprintf(path, sizeof path, "%s/%s", cwd, o->out) >= (int)sizeof path) {
+		say("--out is too long a path\n");
+		return 2;
+	}
+	snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+	size_t lines = 0;
+	uint64_t bytes = 0;
+	const int rc = fzn_rpc_message_export(&g_call, who, strlen(who), path, strlen(path), &lines, &bytes);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%zu line(s), %llu bytes, written to %s\n", lines, (unsigned long long)bytes, cli_safe(path, &n));
+	return 0;
+}
+
 static int do_message_mute(const char *cmd, const cli_opts_t *o) {
 	uint8_t key[32];
 	const int on = strcmp(cmd, "message-mute") == 0;
@@ -8410,6 +8444,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "group-lines") == 0) return do_group_lines(o);
 	if (strcmp(cmd, "message-mute") == 0 || strcmp(cmd, "message-unmute") == 0) return do_message_mute(cmd, o);
 	if (strcmp(cmd, "message-muted") == 0) return do_message_muted();
+	if (strcmp(cmd, "message-export") == 0) return do_message_export(o);
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)
 		return do_message_typing(cmd, o);
 	if (strcmp(cmd, "message-typing-list") == 0) return do_message_typing_list(o);

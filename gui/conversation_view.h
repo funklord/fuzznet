@@ -99,6 +99,17 @@ public:
 	void on_take_photo(std::function<void(std::function<void(const QString &path)> taken)> take);
 	bool take_photo();
 	bool save_file(const QByteArray &ref, const QString &where);
+	/* A FILE OPENED OR SHARED BY ANOTHER PROGRAM, sec 1991 -- "Open" and
+	 * "Share with an app..." in a file line's menu, and a host's Files page
+	 * by the whole reference: got where it is not here whole, a copy written
+	 * private in this view's folder, and handed to the host's way
+	 * (`open_way.h`) -- the desktop's opener for Open where the host gave
+	 * none. `how` FZN_OPEN_VIEW or FZN_OPEN_SHARE. Whether it was begun. */
+	bool open_file(const QByteArray &ref, int how);
+	/* THE CONVERSATION OPEN WRITTEN OUT AS TEXT, sec 1991, for a host's
+	 * window menu: to `path`, or where the person chooses when it is empty.
+	 * Whether it was written; what was, said. */
+	bool export_to(const QString &path);
 	/* LONG WORK RUNNING here (sec 1710) -- a save, a part at a time -- and
 	 * stopping it. A save is begun and said when it ends. */
 	bool working() const;
@@ -374,9 +385,13 @@ private:
 		QByteArray ref;
 		QString where;
 		qint64 asked_at; /* seconds: a wait is let go, said, after a day */
+		int how;         /* 0 a save; FZN_OPEN_* a copy to hand on (sec 1991) */
 	};
 	QVector<pending_save> m_pending;
-	bool save_ref(const QByteArray &ref, const QString &where);
+	bool save_ref(const QByteArray &ref, const QString &where, int how = 0);
+	void hand_on(int how, const QString &path, const QString &name);
+	/* THE COPIES HANDED ON, sec 1991: the view's own, gone with it. */
+	class QTemporaryDir *m_copies = nullptr;
 	/* SAVES WHILE THE PERSON GOES ON, sec 1710. */
 	struct saving;
 	saving *m_saving = nullptr;

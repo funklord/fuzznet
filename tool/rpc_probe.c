@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static fzn_rpc_t c;
 static int failed, made;
@@ -375,6 +376,36 @@ int main(int argc, char **argv)
 		BIN(fzn_rpc_mute, key, 0);
 		BIN(fzn_rpc_group_water, "probe_crew", 10, &water);
 #undef BIN
+		/* A CONVERSATION WRITTEN OUT, sec 1991: the fresh group's, no line,
+		 * in binary, to a new file; and again over it, refused in words. */
+		{
+			const char *dir = getenv("TMPDIR");
+			char path[512];
+			size_t lines = 9;
+			uint64_t bytes = 0;
+			FILE *f;
+
+			snprintf(path, sizeof path, "%s/rpc-probe-export-%ld.txt", dir && dir[0] == '/' ? dir : "/tmp",
+			         (long)getpid());
+			unlink(path);
+			made += 2;
+			rc = fzn_rpc_message_export(&c, "@probe_crew", 11, path, strlen(path), &lines, &bytes);
+			f = fopen(path, "r");
+			if (rc != FZN_RPC_OK || lines || !bytes || !f || strncmp(c.asked, "binary 0a 95", 12) != 0) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a conversation was not written out in binary: %d %s %s %zu\n", rc,
+				        c.error, c.asked, lines);
+			}
+			if (f)
+				fclose(f);
+			rc = fzn_rpc_message_export(&c, "@probe_crew", 11, path, strlen(path), &lines, &bytes);
+			if (rc == FZN_RPC_OK || !strstr(c.error, "there already") || strncmp(c.asked, "binary 0a 95", 12) != 0) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a conversation was written over a file: %d %s %s\n", rc, c.error,
+				        c.asked);
+			}
+			unlink(path);
+		}
 		/* A FRESH GROUP'S TYPING: refused in words while its secret is not
 		 * yet held, and in binary either way. */
 		made++;

@@ -34804,7 +34804,8 @@ static int moved_op(const uint8_t *msg, size_t len)
 		return 0;
 	switch (msg[0]) {
 	case FZN_CMD_MESSAGES:
-		return msg[1] >= FZN_MESSAGES_LOCAL_OP_UNSEND && msg[1] <= FZN_MESSAGES_LOCAL_OP_MUTE;
+		return (msg[1] >= FZN_MESSAGES_LOCAL_OP_UNSEND && msg[1] <= FZN_MESSAGES_LOCAL_OP_MUTE)
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT;
 	case FZN_CMD_GROUPS:
 		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER;
 	case FZN_CMD_CONTACTS:
@@ -34979,6 +34980,41 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		                               verb == FZN_VERB_SET ? " on" : ""),
 		              reply, reply_cap);
 		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	/* A CONVERSATION WRITTEN OUT, sec 1991: `get message WHO export PATH`,
+	 * its two numbers as a `written` row, then ok. */
+	case FZN_MESSAGES_LOCAL_OP_WRITE_OUT: {
+		const uint8_t *path;
+		size_t path_len;
+		unsigned long long bytes = 0;
+		uint8_t done[32], said[48];
+
+		if (fzn_messages_local_message_body_write_out_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_write_out_who_ptr(b);
+		who_len = fzn_messages_local_write_out_who_len(b);
+		path = fzn_messages_local_write_out_path_ptr(b);
+		path_len = fzn_messages_local_write_out_path_len(b);
+		if (!moved_word(who, who_len) || memchr(path, '\n', path_len) || memchr(path, '\r', path_len)
+		    || memchr(path, '\0', path_len))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "get message WHO export PATH"), 0;
+		r = moved_ask(origin, FZN_VERB_GET, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s export %.*s", (int)who_len, (const char *)who,
+		                               (int)path_len, (const char *)path),
+		              reply, reply_cap);
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (sscanf(d, "%lu %llu", &a, &bytes) != 2
+		    || fzn_messages_local_written_build(done, sizeof(done), (uint32_t)(a > UINT32_MAX ? UINT32_MAX : a),
+		                                        (uint64_t)bytes, &row_len)
+		               != SITU_OK
+		    || fzn_messages_local_message_build_written(said, sizeof(said), (uint8_t)FZN_CMD_MESSAGES, done, row_len,
+		                                                &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "what was written did not read"), 0;
+		if (!local_put(&fd, said, k))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
 	default:
 		break;
 	}

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6
@@ -101,6 +101,8 @@ struct message size=2..4117
   body case 146: draft_get draft_get
   body case 147: draft_row draft_row
   body case 148: unsettled nothing
+  body case 149: write_out write_out
+  body case 150: written written
   body case default: error
 
 struct mute size=25
@@ -160,3 +162,13 @@ struct unsend size=17..82
   @0x0000   1         u8         who_len  max=65
   @0x0001   0..65     u8         who  sized-by=who_len
   ~         16        u8         id  big
+
+struct write_out size=4..1092
+  @0x0000   1         u8         who_len  max=65
+  @0x0001   0..65     u8         who  sized-by=who_len
+  ~         2         u16        path_len  big min=1 max=1024
+  ~         1..1024   u8         path  sized-by=path_len
+
+struct written size=12
+  @0x0000   4         u32        lines  big
+  @0x0004   8         u64        bytes  big

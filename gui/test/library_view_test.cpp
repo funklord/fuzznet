@@ -19,6 +19,7 @@
 #include "../duplicates_page.h"
 #include "../menu_exec.h"
 #include "../rpc_ask.h"
+#include "../open_way.h"
 
 #include <QAccessible>
 #include <QApplication>
@@ -91,6 +92,8 @@ static QStringList said_adding;
 /* THE SONG 68 MiB LONG, its export in parts (sec 1706): each part asked,
  * and what the view said as each came. */
 static int song_big;
+/* THE TALK ARRIVED, for an open waiting on it (sec 1991). */
+static int talk_here;
 static QStringList parts_asked, said_parts;
 /* WHAT THE VIEW SAID AS ITS SECOND SLICE WAS ASKED FOR (sec 1705). */
 static fzn_library_view *saving_view;
@@ -149,6 +152,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 0 aaaa%060d,-,1,0,laptop\n", 0);
 	if (!strcmp(line, "get file " MOVIE))
 		return (size_t)snprintf(reply, cap, "ok 400 1000 734003200 partial private 0\n");
+	if (talk_here && !strcmp(line, "get reference " TALK))
+		return (size_t)snprintf(reply, cap, "ok " TALK "%064d0000000000010000\n", 7);
+	if (talk_here && !strcmp(line, "get file " TALK))
+		return (size_t)snprintf(reply, cap, "ok 10 10 40960 whole private 0\n");
 	if (!strcmp(line, "remove file " SONG))
 		removed++;
 	if (!strcmp(line, "remove file " MOVIE))
@@ -644,6 +651,49 @@ int main(int argc, char **argv)
 	CHECK(v.save_to("/tmp/fzn-song.ogg") && (settle(v), true) && strstr(last, "get file " SONG) && strstr(last, "/tmp/fzn-song.ogg")
 	              && v.status() == "Saved 4.0 MB to /tmp/fzn-song.ogg.",
 	      "a file was not saved by its reference where asked");
+	/* OPENED AND SHARED BY ANOTHER PROGRAM, sec 1991: a copy of a file here
+	 * written in the view's own folder under its name and handed to the
+	 * host; Share among Share's choices only with the host's way; a file
+	 * held elsewhere asked for and handed on once it is here. */
+	{
+		int handed = 0, how = 0;
+		QString path, name;
+		QPushButton *open = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Open")
+				open = b;
+		fzn_on_open_file(nullptr);
+		CHECK(open && open->isEnabled() && !v.open_file(FZN_OPEN_SHARE),
+		      "Open was not offered on a file here, or Share was done with no host's way");
+		fzn_on_open_file([&](int h, const QString &p, const QString &n) {
+			handed++;
+			how = h;
+			path = p;
+			name = n;
+			return true;
+		});
+		CHECK(v.open_file(FZN_OPEN_VIEW) && (settle(v), true) && handed == 1 && how == FZN_OPEN_VIEW
+		              && name == "song.ogg" && path.endsWith("/song.ogg") && path.contains("/open-")
+		              && strstr(last, "get file " SONG) && v.status() == "Opened song.ogg.",
+		      "a file here was not written to a copy of its name and handed to the host to open");
+		CHECK(v.open_file(FZN_OPEN_SHARE) && (settle(v), true) && handed == 2 && how == FZN_OPEN_SHARE
+		              && v.status() == "song.ogg handed on to share.",
+		      "a file here, opened before, was not written again and handed on to share");
+		v.select(2);
+		last[0] = '\0';
+		CHECK(v.open_file(FZN_OPEN_VIEW) && !strcmp(last, "fetch file " TALK) && v.open_waiting() && handed == 2
+		              && v.status() == "Asked for talk.webm. It is opened when it arrives.",
+		      "a file held elsewhere was not asked for to be opened when it arrives");
+		CHECK(!v.open_landed() && v.open_waiting() && handed == 2, "a file not here yet was handed on");
+		talk_here = 1;
+		CHECK(v.open_landed() && (settle(v), true) && handed == 3 && name == "talk.webm" && !v.open_waiting()
+		              && v.status() == "Opened talk.webm.",
+		      "a file asked for to be opened was not handed on once it was here");
+		talk_here = 0;
+		fzn_on_open_file(nullptr);
+		v.select(1);
+	}
 	/* A LARGE FILE A PART A REQUEST (sec 1706): 68 MiB as 32, 32 and 4, how
 	 * much is out said between them, and the whole said at the end. */
 	{

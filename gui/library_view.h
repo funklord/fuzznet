@@ -42,6 +42,10 @@ struct fzn_rpc_blob_add_resp;
 struct add_job;
 struct fzn_gui_rpc;
 
+/* How often a file asked for to be opened is looked at, and how long. */
+#define FZN_LIBRARY_OPEN_LOOK_MS 2000
+#define FZN_LIBRARY_OPEN_WAIT_S (24 * 3600)
+
 class fzn_library_view : public QWidget {
 public:
 	fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
@@ -76,6 +80,15 @@ public:
 	 * `content://` target a phone's picker gives, read slice by slice
 	 * through the view (sec 1493). */
 	bool save_to(const QString &path);
+	/* OPENED OR SHARED BY ANOTHER PROGRAM, sec 1991: "Open", and "Share with
+	 * an app..." among Share's choices where the host gave a way
+	 * (`open_way.h`). The chosen file's copy written private in this view's
+	 * folder and handed on; a file not here asked for, and handed on once
+	 * whole -- looked after every FZN_LIBRARY_OPEN_LOOK_MS for a day.
+	 * `open_landed` looks now; `open_waiting` says whether one waits. */
+	bool open_file(int how);
+	bool open_landed();
+	bool open_waiting() const;
 	bool verify();
 	bool remove();
 	/* CONFIRMED INLINE before they act (sec 1493): the question and its
@@ -137,6 +150,16 @@ private:
 	void add_cancelled();
 	void say(const QString &line);
 	bool save_slices(const QByteArray &root, const QString &path);
+	bool save_whole(const QByteArray &root, const QString &path, const QString &name, int how);
+	bool open_copy(const QByteArray &root, const QString &name, int how);
+	void hand_on(int how, const QString &path, const QString &name);
+	class QTemporaryDir *m_copies = nullptr;
+	class QTimer *m_open_look = nullptr;
+	QPushButton *m_open = nullptr;
+	QByteArray m_open_root;
+	QString m_open_name;
+	int m_open_how = 0;
+	qint64 m_open_at = 0;
 	void read_detail();
 	QString chosen_name() const;
 	void read_shares();

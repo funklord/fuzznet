@@ -3,6 +3,8 @@
  * devices, a hub that pulls from nobody among them. Real Ed25519, BLAKE2b
  * and XChaCha20-Poly1305. */
 
+#define _POSIX_C_SOURCE 200809L
+
 #include "../messages.h"
 #include "../../messages/reply.h"
 #include "../../sticker/pack.h"
@@ -21,6 +23,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 static int failures;
@@ -2032,6 +2036,77 @@ static size_t fake_ask_hosts(void *ctx, const uint8_t *ask, size_t len, const ui
 	return 2u;
 }
 
+/* A CONVERSATION WRITTEN OUT, sec 1991: `get message WHO export PATH` writes
+ * it oldest line first, each with when and who -- this user's own as "me" --
+ * a line break going on under the line, a control byte as `?`, a file by
+ * its name and size, a reply and a reaction by the line they name; `ok
+ * LINES BYTES`. A file there already is not written over, a relative path
+ * and a WHO not known are refused, and the file is this user's alone. */
+static void test_a_conversation_written_out(void)
+{
+	static const char want[] =
+	        "Conversation with carol, 5 lines, oldest first.\n"
+	        "\n"
+	        "2023-11-14 22:13 +0000 carol: hello\n"
+	        "    world\n"
+	        "2023-11-14 22:14 +0000 me: (in reply to carol's line of 2023-11-14 22:13 +0000) hi\n"
+	        "2023-11-14 22:15 +0000 carol: (reacted ok to my line of 2023-11-14 22:14 +0000)\n"
+	        "2023-11-14 22:16 +0000 carol: [file] holiday photo.jpg, 4096 bytes\n"
+	        "2023-11-14 22:17 +0000 carol: a ?[2J trick\n";
+	char path[256], line[300], got[1024], detail[64];
+	const char *dir = getenv("TMPDIR");
+	struct stat st;
+	size_t n = 0;
+	FILE *f;
+
+	setup();
+	setenv("TZ", "UTC", 1);
+	tzset();
+	snprintf(path, sizeof(path), "%s/fzn-export-test-%ld.txt", dir && dir[0] == '/' ? dir : "/tmp", (long)getpid());
+	unlink(path);
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK, "fixture: carol is a contact");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "add message carol in " ID1 " at 1700000000000 hello%0aworld") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER,
+	                      "add message carol out " ID2 " at 1700000060000 fzn:reply/" ID1 "%20hi")
+	              && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol in " ID3 " at 1700000120000 fzn:react/" ID2 "%20ok")
+	              && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER,
+	                      "add message carol in " ID4 " at 1700000180000 fzn:file/" FILE_ROOT "/" FILE_KEY
+	                      "/4096%20holiday%20photo.jpg")
+	              && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol in " ID5 " at 1700000240000 a%20%1b[2J%20trick")
+	              && replied("ok"),
+	      "fixture: five lines with carol: words over two lines, a reply, a reaction, a file, an escape");
+	snprintf(line, sizeof(line), "get message carol export %s", path);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok 5 "), "the conversation was not written out");
+	f = fopen(path, "rb");
+	if (f) {
+		n = fread(got, 1, sizeof(got) - 1u, f);
+		fclose(f);
+	}
+	got[n] = '\0';
+	snprintf(detail, sizeof(detail), "ok 5 %zu", strlen(want));
+	CHECK(!strcmp(got, want) && replied(detail),
+	      "the text written was not each line oldest first with when and who, a file by its name and size, a "
+	      "reply and a reaction by the line named, and an escape harmless; or its bytes not said");
+	if (strcmp(got, want))
+		fprintf(stderr, "wrote:\n%s\n", got);
+	CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600, "the file written was not this user's alone");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("error a file is there already"),
+	      "a file there already was written over");
+	unlink(path);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "get message carol export out.txt") && replied("malformed"),
+	      "a relative path was taken");
+	snprintf(line, sizeof(line), "get message nobody export %s", path);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && !replied("ok") && access(path, F_OK) != 0,
+	      "a conversation nobody here has was written out");
+	snprintf(line, sizeof(line), "get message carol export %s", path);
+	CHECK(verb(&A, FZN_ORIGIN_LOCAL, line) && replied("denied") && access(path, F_OK) != 0,
+	      "another user wrote this user's conversation out");
+	unlink(path);
+}
+
 /* THE STICKERS THIS USER SENT LATELY, sec 1317: their own sticker lines,
  * newest first, each sticker once whatever its words; a line in, a
  * line of plain text and a sticker received are none of them. */
@@ -3040,6 +3115,7 @@ int main(void)
 	test_every_conversations_newest_line();
 	test_the_stickers_sent_lately();
 	test_the_lines_still_to_settle_in_binary();
+	test_a_conversation_written_out();
 	test_the_verbs_need_the_user();
 	test_keys_travel();
 	test_keys_through_a_hub();

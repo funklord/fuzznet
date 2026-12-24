@@ -97984,3 +97984,72 @@ told, a reader at the end and one scrolled up). Sabotage: eight entries, each ca
 `picture-too-large-unsaid`, `picture-past-bytes-unsaid`, `picture-damaged-unsaid`,
 `picture-damaged-sent-unsaid`, `picture-moving-stands-still`, `picture-large-no-way-back`,
 `picture-large-escape-from-picture-alone` and `picture-landing-takes-reader-down`.
+
+## 1991. A received file opened or shared by another program, and a conversation written out, 2026-12-24 {#open-and-export}
+
+Status:  settled 2026-12-24
+Decides: open-and-export
+
+fuzzypickles (20261223T2011Z): a file somebody sent could only be saved, so a PDF was read by
+saving it, leaving the conversation and finding it again in a file manager; and a conversation
+could be kept outside the program only by copying it a line at a time.
+
+**Open and Share, through the host** (`gui/open_way.h`, header-only as `allow_way.h` is). A view
+cannot start the program a phone opens a PDF with, nor its share sheet; the host can (Android's
+ACTION_VIEW and ACTION_SEND), so the host gives one way, `fzn_on_open_file(how, path, name)`.
+The view gets the file whole -- now where it is here, otherwise asked for and handed on when it
+lands, as a save waits (sec 1526), for a day -- writes a copy, private, in a folder of the view's
+own (`open-XXXXXX/<root's first bytes>/<name>`, gone with the view), and hands the host the copy
+and the name its sender gave it: the host opens a copy, never the store's own bytes. Without a
+host's way, Open goes to the desktop's opener (QDesktopServices) and Share is not offered, a
+desktop having no share sheet to hand a file to.
+
+- **The conversation view**: "Open" and "Share with an app..." in a file line's menu (sec 1530),
+  and `open_file(ref, how)` by the whole reference for a host's Files page (sec 1529's calls). A
+  save of the same file and a wait to open it are two acts: neither lets the other go.
+- **The library**: an Open button beside Verify, and "Share with an app..." first among Share's
+  choices where the host gave a way; a file held elsewhere is asked for and looked at every 2 s
+  until it is here (`open_landed`), for a day.
+
+Rejected: handing the host the root and name and letting it fetch -- every host would write the
+waiting, the copy and the refusal again; and opening the store's own file, which another program
+may change or keep open.
+
+**A conversation written out** as text: `get message WHO export PATH`, WHO a contact, `@NAME` or
+a key, PATH absolute on the node's host, a new file written 0600 (never over one, never through
+a link, as a save is, sec 1570); `ok LINES BYTES`. In binary as the local leg's other calls are
+(sec 1101): op 149 `write_out` and its answer 150 `written` (`node/messages_local.situ`), run
+through the verb's own handler (`moved_messages` in node/daemon.c); `fzn_rpc_message_export` asks
+in binary and asks the verb of a node of before. The text, oldest line first, in the host's zone
+with its offset:
+
+    Conversation with sam, 5 lines, oldest first.
+
+    2023-11-14 22:13 +0000 sam: hello
+        world
+    2023-11-14 22:14 +0000 me: (in reply to sam's line of 2023-11-14 22:13 +0000) hi
+    2023-11-14 22:15 +0000 sam: (reacted ok to my line of 2023-11-14 22:14 +0000)
+    2023-11-14 22:16 +0000 sam: [file] holiday photo.jpg, 4096 bytes
+
+A group's member by this user's name for them, or their key's first bytes; this user's own lines
+"me"; a sticker by its words, an edit by the line it changes, a line taken back or one whose key
+is gone said as such; a control byte in somebody's words written `?`, so the file cannot act on
+what reads it. The whole conversation is written in one request: the lines are read once, newest
+first, and written oldest first.
+
+- **The command line**: `fuzznet message-export (--to NAME | --to-group NAME) --out PATH`, a
+  relative PATH made whole against the directory it runs in, a file there refused before asking.
+- **The window**: "Save the conversation as text..." in a conversation's row menu
+  (`fzn_conversations_view::export_to`) and `fzn_conversation_view::export_to` for a host's own
+  menu (`gui/conversation_export.h`): asks where, offering "Conversation with NAME.txt", and
+  writes through a staged file where the node cannot write -- a `content://` target, or a file
+  the dialog has just offered to replace.
+
+**Tests:** node `messages_test` (the text written byte for byte, its mode, a file there refused, a
+relative path, nobody, another user); `rpc_test` (the request's bytes, the row read, a refusal's
+words, the verb of a node reading none, a path refused before asking); `rpc_probe` in `live_rpc`
+(in binary on a running node, and over a file refused in words); `tool/live_export.py` a-c (the
+command's file, a file there kept, a relative path, the verb's same bytes); `conversation_view_test`,
+`library_view_test` and `conversations_view_test` (Open and Share offered and handed on, now and
+when it lands, a host that took nothing said; the conversation written out, over a file through a
+staged one). Sabotage: eleven entries, `export-*` and `open-*`.

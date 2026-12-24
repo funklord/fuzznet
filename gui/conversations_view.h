@@ -135,6 +135,10 @@ public:
 	 * headless test cannot open a menu. */
 	QStringList actions(int group, int row);
 	bool act(int group, int row, const QString &action);
+	/* A CONVERSATION WRITTEN OUT AS TEXT, sec 1991 -- "Save the conversation
+	 * as text..." in a row's menu: `conversation` NAME or @GROUP, to `path`,
+	 * or where the person chooses when it is empty. Whether it was written. */
+	bool export_to(const QString &conversation, const QString &path);
 
 	/* The clock, seconds since 1970; 0 reads the system's. */
 	void set_now(uint32_t utc_s);

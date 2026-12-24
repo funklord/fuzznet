@@ -2287,6 +2287,13 @@ int fzn_rpc_message_read(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
 int fzn_rpc_message_unsend(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]);
 int fzn_rpc_message_unread(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t *count,
                             int *more);
+/* A CONVERSATION WRITTEN OUT AS TEXT (fuzznet sec 1991): PEER a contact, `@NAME`
+ * or a key, written oldest line first -- who and when for each, a file by its
+ * name and size, a sticker by its words, a reply or a reaction by the line it
+ * names -- to PATH, absolute on the node's host, a new file it writes 0600
+ * (STORAGE_IO when one is there already). How many lines and bytes. */
+int fzn_rpc_message_export(fzn_rpc_t *c, const char *peer, size_t peer_len, const char *path, size_t path_len,
+                           size_t *lines, uint64_t *bytes);
 /* A CONVERSATION'S LINES, newest first, into `out` up to `cap`; a group's
  * lines are left out, read by their own call. PEER a contact's name, its
  * root key in 64 hex, or empty for everyone's. Asked in binary where PEER

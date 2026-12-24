@@ -18,6 +18,8 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QTimer>
+#include <QTemporaryDir>
+#include <QFile>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QLineEdit>
@@ -136,6 +138,9 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 	return 0;
 }
 
+/* THE LAST CONVERSATION ASKED TO BE WRITTEN OUT (sec 1991). */
+static char exported[600];
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -143,6 +148,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (const size_t said = drafts_and_mutes(line, reply, cap))
 		return said;
+	/* A CONVERSATION WRITTEN OUT, sec 1991: what the node writes, and its
+	 * numbers. */
+	if (!strncmp(line, "get message ", 12) && strstr(line, " export /")) {
+		snprintf(exported, sizeof exported, "%s", line);
+		FILE *f = fopen(strstr(line, " export /") + 8, "wbx");
+		if (!f)
+			return (size_t)snprintf(reply, cap, "error a file is there already\n");
+		fputs("lines\n", f);
+		fclose(f);
+		return (size_t)snprintf(reply, cap, "ok 4 6\n");
+	}
 	if (twin && !strcmp(line, "list message newest"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 3 " DAN ",1700004600000,in,-,text,old " FAMILY
@@ -450,6 +466,23 @@ int main(int argc, char **argv)
 	CHECK(v.act(0, 0, "Typing: As everywhere (on) *") && !typing_choice[0]
 	              && v.status() == "bob follows your choice for every conversation.",
 	      "bob's typing choice was not cleared to follow");
+	/* WRITTEN OUT AS TEXT FROM A ROW'S MENU, sec 1991: a contact's and a
+	 * group's, by the name the node takes. */
+	{
+		QTemporaryDir out;
+		const QString to = out.filePath("bob.txt"), team = out.filePath("family.txt");
+
+		CHECK(v.actions(0, 0).contains("Save the conversation as text...")
+		              && v.actions(1, 0).contains("Save the conversation as text..."),
+		      "a contact's or a group's row did not offer to write the conversation out");
+		CHECK(v.export_to("bob", to) && !strcmp(exported, ("get message bob export " + to).toUtf8().constData())
+		              && v.status().startsWith("Wrote 4 line(s) with bob, ") && QFile::exists(to),
+		      "bob's conversation was not written out where asked, or not said");
+		CHECK(v.export_to("@family", team)
+		              && !strcmp(exported, ("get message @family export " + team).toUtf8().constData())
+		              && v.status().startsWith("Wrote 4 line(s) with family (group), "),
+		      "a group's conversation was not written out by its @NAME");
+	}
 	CHECK(v.open(1, 0) && opened == "@family", "a group's conversation was not opened as @NAME");
 	CHECK(!v.open(1, 5), "a row that is not there was opened");
 	/* A REFRESH KEEPS THE ROW CHOSEN, sec 1225: family's, under Groups. */

@@ -1429,6 +1429,49 @@ int fzn_rpc_message_unread(fzn_rpc_t *c, const char *peer, size_t peer_len, size
 	return FZN_RPC_OK;
 }
 
+/* THE CONVERSATION WRITTEN OUT (fuzznet sec 1991): `get message WHO export
+ * PATH`, in binary first, its two numbers a `written` row. */
+int fzn_rpc_message_export(fzn_rpc_t *c, const char *peer, size_t peer_len, const char *path, size_t path_len,
+                           size_t *lines, uint64_t *bytes) {
+	*lines = 0;
+	*bytes = 0;
+	if (!node_conversation_fits(peer, peer_len) || memchr(peer, ' ', peer_len) || !path_len || path_len > 1024u
+	    || path[0] != '/' || memchr(path, '\n', path_len) || memchr(path, '\r', path_len) || memchr(path, '\0', path_len))
+		return encode_failed(c);
+	{
+		static uint8_t body[1100];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(
+		        c,
+		        fzn_messages_local_write_out_build(body, sizeof body, (const uint8_t *)peer, (uint32_t)peer_len,
+		                                           (const uint8_t *)path, (uint32_t)path_len, &body_len),
+		        body, &body_len, fzn_messages_local_message_build_write_out, &text);
+		if (!text) {
+			situ_msg_t m;
+			situ_view_t v, b;
+			if (rc != FZN_RPC_OK) return rc;
+			if (!moved_row(0, fzn_messages_local_message_view, fzn_messages_local_message_validate, &m, &v) ||
+			    moved.n != 1 || fzn_messages_local_message_op_get(v) != FZN_MESSAGES_LOCAL_OP_WRITTEN ||
+			    fzn_messages_local_message_body_written_view(v, &b) != SITU_OK)
+				return unreadable(c);
+			*lines = fzn_messages_local_written_lines_get(b);
+			*bytes = fzn_messages_local_written_bytes_get(b);
+			return FZN_RPC_OK;
+		}
+	}
+	static char arg[16 + NODE_WHO_MAX + 16 + 1024];
+	const int arg_len = snprintf(arg, sizeof arg, "message %.*s export %.*s", (int)peer_len, peer, (int)path_len, path);
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, n = 0, b = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return node_explain_who(c, rc, "", peer, peer_len);
+	if (!node_number(rest, rest_len, &at, &n) || !node_number(rest, rest_len, &at, &b)) return unreadable(c);
+	*lines = n;
+	*bytes = b;
+	return FZN_RPC_OK;
+}
+
 static int node_unescape(const char *in, size_t n, char *out, size_t cap, size_t *len, int *cut);
 static int newest_all_text(fzn_rpc_t *c, fzn_rpc_newest_entry_t *out, size_t cap, size_t *count,
                            size_t *total) {

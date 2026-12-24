@@ -21,9 +21,13 @@
 #include "../hex/hex.h"
 #include "scratch.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 /* A GROUP'S ROOM, allocated at its function's first call and kept (sec
  * 1826): fzn_group_t is 7 MiB. NULL when there is no memory, which the caller
@@ -1865,6 +1869,9 @@ static size_t get_held_back(fzn_node_messages_t *nm, const uint8_t *contact, cha
 
 /* `get message WHO unread`: `ok COUNT MORE`, MORE 1 when the count is a
  * floor. sec 528. */
+static size_t export_conversation(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t *path,
+                                  size_t path_len, char *reply, size_t cap);
+
 static size_t get(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char *reply,
                   size_t cap)
 {
@@ -1879,14 +1886,18 @@ static size_t get(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 		return get_owed(nm, reply, cap);
 	if (left == 9u && memcmp(at, "held-back", 9u) == 0)
 		return get_held_back(nm, NULL, reply, cap);
-	if (!word(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact)
-	    || !word(&at, &left, &w, &w_len) || left)
-		return who_refused(reply, cap, "get message WHO unread|held-back, owed, or held-back");
+	if (!word(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !word(&at, &left, &w, &w_len))
+		return who_refused(reply, cap, "get message WHO unread|held-back|export PATH, owed, or held-back");
+	/* THE CONVERSATION WRITTEN OUT, sec 1991: PATH the rest of the line. */
+	if (is_word(w, w_len, "export"))
+		return export_conversation(nm, contact, at, left, reply, cap);
+	if (left)
+		return who_refused(reply, cap, "get message WHO unread|held-back|export PATH, owed, or held-back");
 	if (is_word(w, w_len, "held-back"))
 		return get_held_back(nm, contact, reply, cap);
 	if (!is_word(w, w_len, "unread"))
 		return say(reply, cap, FZN_REPLY_MALFORMED,
-		           "get message WHO unread|held-back, owed, or held-back");
+		           "get message WHO unread|held-back|export PATH, owed, or held-back");
 	err = fzn_messages_unread(&nm->m, contact, &count, &more);
 	if (err != FZN_MESSAGES_OK)
 		return refuse(reply, cap, err);
@@ -2525,6 +2536,294 @@ int fzn_node_messages_unsettled_each(fzn_node_messages_t *nm, void (*each)(void 
 	struct unsettled u = { nm, each, ctx };
 
 	return nm && each && fzn_messages_unsettled(&nm->m, unsettled_one, &u) == FZN_MESSAGES_OK;
+}
+
+/* ---- a conversation written out, sec 1991 ------------------------------- */
+
+/* ONE LINE AS GATHERED: what the text needs of it, its text copied, since a
+ * page's lines do not outlive the page. */
+struct export_line {
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t stime_ms;
+	int outgoing, readable;
+	unsigned state;
+	char who[FZN_CONTACT_NAME_MAX + 2u * FZN_PUBKEY_LEN + 1u];
+	size_t who_len;
+	char *text;
+	size_t text_len;
+};
+
+struct export_gather {
+	struct export_line *lines;
+	size_t n, room;
+	int ok;
+};
+
+static void export_one(void *ctx, const fzn_node_line_t *l)
+{
+	struct export_gather *g = ctx;
+	struct export_line *e;
+
+	if (!g->ok)
+		return;
+	if (g->n == g->room) {
+		const size_t more = g->room ? g->room * 2u : 256u;
+		struct export_line *grown = realloc(g->lines, more * sizeof(*grown));
+
+		if (!grown) {
+			g->ok = 0;
+			return;
+		}
+		g->lines = grown;
+		g->room = more;
+	}
+	e = &g->lines[g->n];
+	memset(e, 0, sizeof(*e));
+	memcpy(e->id, l->id, FZN_MESSAGE_ID_LEN);
+	e->stime_ms = l->stime_ms;
+	e->outgoing = l->outgoing;
+	e->readable = l->readable;
+	e->state = l->state;
+	/* WHO WROTE IT: this user's own "me"; a group's member by this user's
+	 * name for them, or their key's first bytes; a contact by name. */
+	if (l->outgoing) {
+		memcpy(e->who, "me", 2u);
+		e->who_len = 2u;
+	} else if (l->group && l->sender_len) {
+		e->who_len = l->sender_len < sizeof(e->who) ? l->sender_len : sizeof(e->who) - 1u;
+		memcpy(e->who, l->sender, e->who_len);
+	} else {
+		e->who_len = l->name_len < sizeof(e->who) ? l->name_len : sizeof(e->who) - 1u;
+		memcpy(e->who, l->name, e->who_len);
+	}
+	if (l->text_len && !(e->text = malloc(l->text_len))) {
+		g->ok = 0;
+		return;
+	}
+	if (l->text_len)
+		memcpy(e->text, l->text, l->text_len);
+	e->text_len = l->text_len;
+	g->n++;
+}
+
+struct export_out {
+	int fd;
+	uint64_t bytes;
+	int ok;
+};
+
+static void export_put(struct export_out *o, const char *b, size_t n)
+{
+	while (o->ok && n) {
+		const ssize_t w = write(o->fd, b, n);
+
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0) {
+			o->ok = 0;
+			return;
+		}
+		b += w;
+		n -= (size_t)w;
+		o->bytes += (uint64_t)w;
+	}
+}
+
+static void export_puts(struct export_out *o, const char *z) { export_put(o, z, strlen(z)); }
+
+/* WHEN, in this host's zone with its offset, so a reader in another zone,
+ * or a summer's time, reads it right: `2026-12-24 10:31 +0100`. */
+static void export_when(struct export_out *o, uint64_t ms)
+{
+	char at[48];
+	const time_t t = (time_t)(ms / 1000u);
+	struct tm tm;
+
+	if (!localtime_r(&t, &tm) || !strftime(at, sizeof(at), "%Y-%m-%d %H:%M %z", &tm))
+		snprintf(at, sizeof(at), "%llu", (unsigned long long)(ms / 1000u));
+	export_puts(o, at);
+}
+
+/* TEXT AS WORDS: somebody else's, so a control byte is written `?` rather
+ * than acting on whatever reads the file, and a line break goes on under
+ * the line's own start. */
+static void export_words(struct export_out *o, const char *b, size_t n)
+{
+	size_t i, from = 0;
+
+	for (i = 0; i <= n; i++) {
+		const unsigned char c = i < n ? (unsigned char)b[i] : 0u;
+
+		if (i < n && (c >= 0x20u || c == '\t') && c != 0x7fu)
+			continue;
+		export_put(o, b + from, i - from);
+		if (i < n && c == '\n')
+			export_puts(o, "\n    ");
+		else if (i < n && c != '\r')
+			export_puts(o, "?");
+		from = i + 1u;
+	}
+}
+
+/* THE LINE AN ANSWER NAMES, among those gathered: "WHO's line of WHEN". */
+static void export_named(struct export_out *o, const struct export_gather *g, const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < g->n; i++)
+		if (!memcmp(g->lines[i].id, id, FZN_MESSAGE_ID_LEN)) {
+			if (g->lines[i].outgoing)
+				export_puts(o, "my line of ");
+			else {
+				export_words(o, g->lines[i].who, g->lines[i].who_len);
+				export_puts(o, "'s line of ");
+			}
+			export_when(o, g->lines[i].stime_ms);
+			return;
+		}
+	export_puts(o, "a line not kept here");
+}
+
+/* WHAT A LINE SAYS, as words: a file by its name and size, a sticker by its
+ * words, an answer by the line it answers. */
+static void export_said(struct export_out *o, const struct export_gather *g, const struct export_line *e)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	fzn_attachment_t file;
+	size_t at = 0, reaction_len = 0, own_len = 0;
+	const char *own;
+#ifdef FZN_STICKERS_ON
+	static fzn_sticker_ref_t sticker;
+#endif
+
+	if (e->state == 6u) {
+		export_puts(o, "(taken back by its sender)");
+		return;
+	}
+	if (!e->readable) {
+		export_puts(o, "(cannot be read here: the key it was sealed with is gone)");
+		return;
+	}
+	if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &reaction_len)) {
+		if (!reaction_len) {
+			export_puts(o, "(took back a reaction to ");
+			export_named(o, g, id);
+			export_puts(o, ")");
+			return;
+		}
+		export_puts(o, "(reacted ");
+		export_words(o, e->text + at, reaction_len);
+		export_puts(o, " to ");
+		export_named(o, g, id);
+		export_puts(o, ")");
+		return;
+	}
+	if (fzn_message_reply_parse(e->text, e->text_len, id, &at)) {
+		export_puts(o, "(in reply to ");
+		export_named(o, g, id);
+		export_puts(o, ") ");
+	} else if (fzn_message_edit_parse(e->text, e->text_len, id, &at)) {
+		export_puts(o, "(changed ");
+		export_named(o, g, id);
+		export_puts(o, " to) ");
+	}
+	own = fzn_message_own_text(e->text, e->text_len, &own_len);
+	if (fzn_attachment_parse(own, own_len, &file)) {
+		char size[32];
+
+		export_puts(o, "[file] ");
+		export_words(o, file.name, file.name_len);
+		snprintf(size, sizeof(size), ", %llu bytes", (unsigned long long)file.size);
+		export_puts(o, size);
+		return;
+	}
+#ifdef FZN_STICKERS_ON
+	if (fzn_sticker_ref_parse(own, own_len, &sticker)) {
+		export_puts(o, "[sticker]");
+		if (sticker.text_len) {
+			export_puts(o, " ");
+			export_words(o, sticker.text, sticker.text_len);
+		}
+		return;
+	}
+#endif
+	export_words(o, own, own_len);
+}
+
+/* `get message WHO export PATH`: the conversation, oldest line first, as
+ * text written to PATH on this host -- a new file, 0600, as private as the
+ * store it came from; `ok LINES BYTES`. */
+static size_t export_conversation(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t *path,
+                                  size_t path_len, char *reply, size_t cap)
+{
+	char at[4096], name[FZN_CONTACT_NAME_MAX + 2u], detail[64];
+	struct export_gather g = { NULL, 0, 0, 1 };
+	struct export_out o = { -1, 0, 1 };
+	size_t name_len = 0, i;
+	fzn_contact_t c;
+	int listed, k;
+
+	/* A PATH ON THIS HOST, whole: absolute, as the node's own directory is
+	 * nobody's idea of where a file went, and one line. */
+	if (!path_len || path_len >= sizeof(at) || path[0] != '/' || memchr(path, '\0', path_len)
+	    || memchr(path, '\n', path_len) || memchr(path, '\r', path_len))
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get message WHO export PATH, PATH absolute");
+	memcpy(at, path, path_len);
+	at[path_len] = '\0';
+	if (fzn_contact_get(nm->m.store, key, &c) == FZN_CONTACT_OK) {
+		memcpy(name, c.name, c.name_len);
+		name_len = c.name_len;
+	} else if (fzn_node_group_name(nm->m.store, key, name + 1, &name_len) == FZN_CONTACT_OK) {
+		name[0] = '@';
+		name_len++;
+	} else
+		return say(reply, cap, FZN_REPLY_ERROR, "no contact or group by that key");
+	listed = fzn_node_messages_lines_each(nm, key, 0, SIZE_MAX, export_one, &g);
+	if (listed <= 0 || !g.ok) {
+		for (i = 0; i < g.n; i++)
+			free(g.lines[i].text);
+		free(g.lines);
+		return say(reply, cap, FZN_REPLY_ERROR, g.ok ? "the conversation did not read" : "no memory for the conversation");
+	}
+	/* A NEW FILE ONLY, as a file saved from the store is (sec 1570): what is
+	 * there already is not written over, and a link is not followed. */
+	o.fd = open(at, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (o.fd < 0) {
+		for (i = 0; i < g.n; i++)
+			free(g.lines[i].text);
+		free(g.lines);
+		return say(reply, cap, FZN_REPLY_ERROR,
+		           errno == EEXIST ? "a file is there already" : "cannot write that file");
+	}
+	export_puts(&o, "Conversation with ");
+	export_words(&o, name, name_len);
+	k = snprintf(detail, sizeof(detail), ", %zu line%s, oldest first.\n\n", g.n, g.n == 1u ? "" : "s");
+	export_put(&o, detail, k > 0 ? (size_t)k : 0u);
+	/* OLDEST FIRST: the lines come newest first, in the order the node
+	 * shows them (sec 728). */
+	for (i = g.n; i-- > 0;) {
+		const struct export_line *e = &g.lines[i];
+
+		export_when(&o, e->stime_ms);
+		export_puts(&o, " ");
+		export_words(&o, e->who, e->who_len);
+		export_puts(&o, ": ");
+		export_said(&o, &g, e);
+		export_puts(&o, "\n");
+	}
+	for (i = 0; i < g.n; i++)
+		free(g.lines[i].text);
+	free(g.lines);
+	if (close(o.fd) != 0)
+		o.ok = 0;
+	if (!o.ok) {
+		(void)unlink(at);
+		return say(reply, cap, FZN_REPLY_ERROR, "the file did not write whole");
+	}
+	k = snprintf(detail, sizeof(detail), "%zu %llu", g.n, (unsigned long long)o.bytes);
+	if (k < 0 || (size_t)k >= sizeof(detail))
+		return 0;
+	return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k);
 }
 
 int fzn_node_messages_send(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN],

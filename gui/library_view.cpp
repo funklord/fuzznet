@@ -16,6 +16,8 @@
 #include "keep_place.h"
 #include "notice_line.h"
 #include "phone_layout.h"
+#include "open_way.h"
+#include "staged_file.h"
 
 #include "rpc_ask.h"
 
@@ -43,6 +45,9 @@ extern "C" {
 #include <QResizeEvent>
 #include <QStandardPaths>
 #include <QTemporaryFile>
+#include <QTemporaryDir>
+#include <QDateTime>
+#include <QTimer>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -113,6 +118,13 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_add = new QPushButton(tr("Add..."), this);
 	m_add->setToolTip(tr("Add files from this machine to the library"));
 	m_verify = new QPushButton(tr("Verify"), this);
+	/* OPENED BY ANOTHER PROGRAM, sec 1991: a copy, got first where it is
+	 * not here. */
+	m_open = new QPushButton(fzn_open_words(FZN_OPEN_VIEW), this);
+	m_open->setToolTip(tr("Open a copy of the file in another program"));
+	m_open_look = new QTimer(this);
+	m_open_look->setInterval(FZN_LIBRARY_OPEN_LOOK_MS);
+	connect(m_open_look, &QTimer::timeout, [this]() { open_landed(); });
 	m_remove = new QPushButton(tr("Remove"), this);
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_status = fzn_plain_label(this);
@@ -159,6 +171,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	more->addWidget(m_save);
 	more->addStretch(1);
 	auto *care = new QHBoxLayout;
+	care->addWidget(m_open);
 	care->addWidget(m_verify);
 	care->addWidget(m_remove);
 	care->addStretch(1);
@@ -193,6 +206,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
 	connect(m_verify, &QPushButton::clicked, [this]() { verify(); });
+	connect(m_open, &QPushButton::clicked, [this]() { open_file(FZN_OPEN_VIEW); });
 	connect(m_remove, &QPushButton::clicked, [this]() { ask_remove(); });
 	connect(m_add, &QPushButton::clicked, [this]() {
 		const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Add to the library"));
@@ -214,6 +228,10 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 
 		memset(&peers, 0, sizeof peers);
 		memset(&groups, 0, sizeof groups);
+		/* ANOTHER PROGRAM, through the host's share sheet (sec 1991), where
+		 * the host gave a way: the person's contacts are below it. */
+		if (fzn_can_open_file(FZN_OPEN_SHARE))
+			menu.addAction(fzn_open_words(FZN_OPEN_SHARE))->setData(QStringLiteral("!app"));
 		menu.addAction(tr("With every contact"))->setData(QString());
 		if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
 			for (i = 0; i < peers.count; i++)
@@ -237,7 +255,9 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		if (!a)
 			return;
 		const QString to = a->data().toString();
-		if (to.startsWith(QLatin1Char('-')))
+		if (to == QLatin1String("!app"))
+			open_file(FZN_OPEN_SHARE);
+		else if (to.startsWith(QLatin1Char('-')))
 			unshare(to.mid(1) == tr("every contact") ? QString() : to.mid(1));
 		else
 			ask_share(to);
@@ -277,6 +297,7 @@ struct add_job {
 fzn_library_view::~fzn_library_view()
 {
 	delete m_adding;
+	delete m_copies;
 	delete m_rpc;
 }
 
@@ -696,6 +717,7 @@ void fzn_library_view::select(int row)
 	m_share->setEnabled(here);
 	m_save->setEnabled(here || arriving);
 	m_verify->setEnabled(here);
+	m_open->setEnabled(chosen);
 	/* A FILE ON ITS WAY, STOPPED WHERE IT WAS ASKED FOR (sec 1812): the
 	 * node ends the fetch and lets what arrived go (sec 1810), so Remove
 	 * is offered for it too, saying which it does. */
@@ -885,18 +907,26 @@ bool fzn_library_view::save_to(const QString &path)
 	 * by slice here. */
 	if (!here || path.startsWith(QLatin1String("content:")))
 		return (here || arriving) && save_slices(root, path);
+	return save_whole(root, path, chosen_name(), 0);
+}
+
+/* THE WHOLE FILE WRITTEN TO `path` a part a step; with `how` FZN_OPEN_*, the
+ * copy handed on when it is written (sec 1991). */
+bool fzn_library_view::save_whole(const QByteArray &root, const QString &path, const QString &name, int how)
+{
 	/* A PART A REQUEST, sec 1706, AND THE PERSON GOES ON, sec 1710: one
 	 * export of a whole file held the node and this window as long as it
 	 * took. Each part continues the file the parts before made, how much is
 	 * out said between them; the file, its name and the place are the ones
 	 * chosen at the start, whatever is chosen meanwhile. */
-	struct save { QByteArray root, where; QString path, name; uint64_t at = 0; };
+	struct save { QByteArray root, where; QString path, name; uint64_t at = 0; int how = 0; };
 	auto st = std::make_shared<save>();
 	st->root = root;
 	st->where = path.toUtf8();
 	st->path = path;
-	st->name = chosen_name();
-	m_stop->setText(tr("Stop saving"));
+	st->name = name;
+	st->how = how;
+	m_stop->setText(how ? tr("Stop") : tr("Stop saving"));
 	m_stop->show();
 	m_work->start(
 	        [this, st]() {
@@ -921,15 +951,105 @@ bool fzn_library_view::save_to(const QString &path)
 		        m_stop->hide();
 		        /* PRIVATE, as everything this host keeps is (sec 1493). */
 		        QFile::setPermissions(st->path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-		        say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), st->path));
+		        if (st->how)
+			        hand_on(st->how, st->path, st->name);
+		        else
+			        say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), st->path));
 		        return (int)FZN_WORK_DONE;
 	        },
 	        [this, st]() {
 		        m_stop->hide();
 		        QFile::remove(st->path);
-		        say(tr("Stopped saving %1; nothing was kept.").arg(st->name));
+		        say(st->how ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(st->name)
+		                    : tr("Stopped saving %1; nothing was kept.").arg(st->name));
 	        });
 	return true;
+}
+
+/* A FILE OPENED OR SHARED BY ANOTHER PROGRAM, sec 1991: here whole, a copy
+ * written in this view's own folder and handed to the host; not here, asked
+ * for, and looked after until it is -- for a day. */
+bool fzn_library_view::open_file(int how)
+{
+	const QByteArray root = chosen_root();
+	const int row = m_table->currentRow();
+
+	if (root.size() != 32 || row < 0 || (how != FZN_OPEN_VIEW && how != FZN_OPEN_SHARE) || !fzn_can_open_file(how))
+		return false;
+	const QString name = chosen_name();
+	if (chosen_here(m_table))
+		return open_copy(root, name, how);
+	if (!m_table->item(row, 0)->data(ROLE_ARRIVING).toBool() && !fetch())
+		return false;
+	m_open_root = root;
+	m_open_name = name;
+	m_open_how = how;
+	m_open_at = QDateTime::currentSecsSinceEpoch();
+	m_open_look->start();
+	say((how == FZN_OPEN_SHARE ? tr("Asked for %1. It is shared when it arrives.")
+	                           : tr("Asked for %1. It is opened when it arrives."))
+	            .arg(name));
+	return true;
+}
+
+bool fzn_library_view::open_copy(const QByteArray &root, const QString &name, int how)
+{
+	if (m_work->running()) {
+		say(tr("Other work runs here; wait for it, or stop it."));
+		return false;
+	}
+	if (!m_copies)
+		m_copies = new QTemporaryDir(fzn_staged_template("open"));
+	const QString path = fzn_open_copy_path(*m_copies, root, name);
+	if (path.isEmpty()) {
+		say(tr("%1 could not be opened: no room for a copy of it here.").arg(name));
+		return false;
+	}
+	/* A COPY HANDED ON BEFORE is written again: the node writes only a new
+	 * file, and the program that had it may have changed it. */
+	QFile::remove(path);
+	return save_whole(root, path, name, how);
+}
+
+/* THE FILE WAITED FOR, looked at on a tick: whole, its copy begun; still on
+ * its way, looked at again; past a day, let go and said. */
+bool fzn_library_view::open_landed()
+{
+	fzn_rpc_blob_status_resp_t st;
+
+	if (m_open_root.isEmpty()) {
+		m_open_look->stop();
+		return false;
+	}
+	memset(&st, 0, sizeof st);
+	if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)m_open_root.constData(), &st) != FZN_RPC_OK || !st.known
+	    || !st.complete) {
+		if (QDateTime::currentSecsSinceEpoch() - m_open_at >= FZN_LIBRARY_OPEN_WAIT_S) {
+			say(tr("%1 did not arrive within a day and is no longer waited for; open it again to ask once more.")
+			            .arg(m_open_name));
+			m_open_root.clear();
+			m_open_look->stop();
+		}
+		return false;
+	}
+	/* OTHER WORK RUNNING: looked at again on the next tick. */
+	if (m_work->running())
+		return false;
+	const QByteArray root = m_open_root;
+	m_open_root.clear();
+	m_open_look->stop();
+	return open_copy(root, m_open_name, m_open_how);
+}
+
+bool fzn_library_view::open_waiting() const { return !m_open_root.isEmpty(); }
+
+void fzn_library_view::hand_on(int how, const QString &path, const QString &name)
+{
+	if (fzn_open_file(how, path, name))
+		say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(name) : tr("Opened %1.").arg(name));
+	else
+		say(how == FZN_OPEN_SHARE ? tr("Nothing here took %1 to share.").arg(name)
+		                          : tr("Nothing here opens %1; save it instead.").arg(name));
 }
 
 /* THE PLAYABLE PART, in order from the start, until the read catches the

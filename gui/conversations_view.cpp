@@ -34,6 +34,7 @@ extern "C" {
 #include <QIcon>
 #include <QLabel>
 #include <QMenu>
+#include "conversation_export.h"
 #include <QPainter>
 #include <QPixmap>
 #include <QLineEdit>
@@ -354,6 +355,17 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 }
 
 fzn_conversations_view::~fzn_conversations_view() { delete m_rpc; }
+
+/* A CONVERSATION WRITTEN OUT AS TEXT, sec 1991: what was written said. */
+bool fzn_conversations_view::export_to(const QString &conversation, const QString &path)
+{
+	QString said;
+	const bool written = fzn_conversation_export(m_rpc, this, conversation, path, &said);
+
+	if (!said.isEmpty())
+		say(said);
+	return written;
+}
 
 /* WHAT AN ACT CAME TO, said and told the host (sec 1508): a host with
  * its own controls hides this status line and still hears it. */
@@ -1149,6 +1161,8 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		if (callable(item->data(0, ROLE_OPEN).toString().mid(1), &who) && who.isEmpty())
 			m_refused.insert(tr("Call everyone"), tr("nobody else to call yet"));
 		QStringList out({ tr("Send a file..."), tr("Call everyone"), tr("Members and admins...") });
+		/* WRITTEN OUT AS TEXT, sec 1991. */
+		out << fzn_export_words();
 		members_menu(item->data(0, ROLE_OPEN).toString().mid(1), &out);
 		read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
 		return out;
@@ -1162,6 +1176,8 @@ QStringList fzn_conversations_view::actions(int group, int row)
 	if (!standing.isEmpty()) {
 		for (const QString &a : out)
 			m_refused.insert(a, standing);
+		/* WHAT WAS SAID IS STILL HERE to write out, whoever they are now. */
+		out << fzn_export_words();
 		read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
 		return out;
 	}
@@ -1173,6 +1189,7 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		out << tr("Stop sharing my location");
 	if (m_check_told)
 		out << tr("Is it really them?");
+	out << fzn_export_words();
 	read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
 	return out;
 }
@@ -1511,6 +1528,8 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 			m_location_told(to, on);
 		return true;
 	}
+	if (action == fzn_export_words())
+		return export_to(to, QString());
 	if (!m_act)
 		return false;
 	if (action == tr("Send a file...")) {
