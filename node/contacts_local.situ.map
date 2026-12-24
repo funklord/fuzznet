@@ -16,6 +16,18 @@ struct add size=33..65 mutate=Shifting atomic=NonAtomic
   add.name_len                           offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   add.name                               offset=AbsoluteStatic(0x21) size=Bounded(0, 32) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
+struct checked_ask size=4 repr=ValueConverted
+  checked_ask.from                       offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+
+struct checked_page size=9 repr=ValueConverted
+  checked_page.first                     offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  checked_page.shown                     offset=AbsoluteStatic(0x04) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  checked_page.more                      offset=AbsoluteStatic(0x08) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
+struct checked_row size=40 repr=ValueConverted atomic=NonAtomic
+  checked_row.key                        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  checked_row.since                      offset=AbsoluteStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+
 struct keyed size=32 atomic=NonAtomic
   keyed.key                              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
@@ -67,6 +79,15 @@ struct message size=2..519 mutate=Shifting address=Unstable repr=ValueConverted 
   message.body.person_merge              offset=AbsoluteStatic(0x02) size=Fixed(64) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.person_merge.keep         offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.person_merge.other        offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.checked                   offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.checked.from              offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.checked_page              offset=AbsoluteStatic(0x02) size=Fixed(9) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.checked_page.first        offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.checked_page.shown        offset=AbsoluteStatic(0x06) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.checked_page.more         offset=AbsoluteStatic(0x0A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.checked_row               offset=AbsoluteStatic(0x02) size=Fixed(40) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.checked_row.key           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.checked_row.since         offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
 
 struct nothing size=0
 

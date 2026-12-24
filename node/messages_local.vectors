@@ -32,3 +32,10 @@ message ring        0A 8D 00 05 61 6C 69 63 65 03
 message ring_row    0A 8E CD CD CD CD CD CD CD CD
 message typing      0A 8F 01 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00
 message mute        0A 90 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01
+
+# What is typed and not sent, sec 1979: op 145 (0x91) on.
+message draft_set    0A 91 08 63 68 61 74 2F 61 64 61 00 00 00 00 00 02 68 69
+message draft_clear  0A 91 08 63 68 61 74 2F 61 64 61 00 00 00 00 00 00
+message draft_get    0A 92 08 63 68 61 74 2F 61 64 61 00 00 00 00
+message draft_row    0A 93 01 00 00 00 00 69 33 C3 40 00 00 00 02 00 00 00 00 00 02 68 69
+message draft_none   0A 93 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

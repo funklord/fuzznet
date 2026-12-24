@@ -68,5 +68,28 @@ struct message size=2..250 mutate=Shifting address=Unstable repr=ValueConverted 
   message.body.leg_row.budget_window_ms  offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.leg_row.way_len           offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   message.body.leg_row.way               offset=Dynamic size=Bounded(0, 72) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.versions                  offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.versions.from             offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.version_page              offset=AbsoluteStatic(0x02) size=Fixed(9) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.version_page.speaks       offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.version_page.total        offset=AbsoluteStatic(0x03) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.version_page.from         offset=AbsoluteStatic(0x07) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.version_row               offset=AbsoluteStatic(0x02) size=Fixed(41) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.version_row.key           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.version_row.speaks        offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.version_row.at            offset=AbsoluteStatic(0x23) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
 
 struct nothing size=0
+
+struct version_page size=9 repr=ValueConverted atomic=NonAtomic
+  version_page.speaks                    offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  version_page.total                     offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  version_page.from                      offset=AbsoluteStatic(0x05) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
+struct version_row size=41 repr=ValueConverted atomic=NonAtomic
+  version_row.key                        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  version_row.speaks                     offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  version_row.at                         offset=AbsoluteStatic(0x21) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
+struct versions_ask size=4 repr=ValueConverted
+  versions_ask.from                      offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

@@ -154,6 +154,7 @@
 #include "../wire/generated/groups_local.h"
 #include "../wire/generated/groups_local_build.h"
 #include "../wire/generated/stickers_local.h"
+#include "../wire/generated/stickers_local_build.h"
 #include "../wire/generated/call.h"
 #include "../wire/generated/call_build.h"
 #include "../wire/generated/settings_local.h"
@@ -34841,6 +34842,367 @@ static int local_logins(int fd, fzn_origin_t origin, const fzn_peer_t *peer, con
 	return verb_status(fd, reply, r);
 }
 
+/* MORE VERBS MOVED IN BINARY, 2026-12-23 (sec 1979): a fork settled, the
+ * sync load, when this host was last backed up, the hosts too old or too new
+ * to talk to, a pack's own id, the contacts checked in person, and what is
+ * typed and not sent. Each but the sync load runs through its text verb's
+ * own handler (moved_ask), so every check, refusal and publication is that
+ * verb's; the sync load is read from the same counts `get sync-load` says,
+ * and like it is any local caller's. */
+static int moved_more_op(const uint8_t *msg, size_t len)
+{
+	if (len < 2u)
+		return 0;
+	switch (msg[0]) {
+	case FZN_CMD_SETTINGS:
+		return msg[1] == FZN_SETTINGS_LOCAL_OP_FORK_SETTLE || msg[1] == FZN_SETTINGS_LOCAL_OP_SYNC_LOAD
+		       || msg[1] == FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN;
+	case FZN_CMD_REACH:
+		return msg[1] == FZN_REACH_LOCAL_OP_VERSIONS;
+	case FZN_CMD_STICKERS:
+		return msg[1] == FZN_STICKERS_LOCAL_OP_PACK_ID;
+	case FZN_CMD_CONTACTS:
+		return msg[1] == FZN_CONTACTS_LOCAL_OP_CHECKED;
+	case FZN_CMD_MESSAGES:
+		return msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFT_SET || msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFT_GET;
+	default:
+		return 0;
+	}
+}
+
+/* `get sync-load`'s counts, a row for the load and one a queue, then ok. */
+static int moved_sync_load(int fd)
+{
+	uint8_t row[96], out[112];
+	uint32_t row_len = 0, k = 0;
+	const char *verdict = fzn_sync_verdict_name(fzn_sync_load_verdict(&sync_load, NULL));
+	size_t q;
+
+	if (fzn_settings_local_sync_row_build(row, sizeof(row), fzn_sync_load_now(&sync_load), (const uint8_t *)verdict,
+	                                      (uint32_t)strlen(verdict), &row_len)
+	            != SITU_OK
+	    || fzn_settings_local_message_build_sync_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the load would not be written"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	for (q = 0; q < FZN_SYNC_QUEUES; q++) {
+		const fzn_sync_stat_t st = fzn_sync_load_stat(&sync_load, (fzn_sync_queue_t)q);
+		const char *name = fzn_sync_queue_name((fzn_sync_queue_t)q), *trend = st.growing ? "growing" : "steady";
+
+		if (fzn_settings_local_queue_row_build(row, sizeof(row), (const uint8_t *)name, (uint32_t)strlen(name), st.now,
+		                                       st.peak, st.mean, (const uint8_t *)trend, (uint32_t)strlen(trend),
+		                                       &row_len)
+		            != SITU_OK
+		    || fzn_settings_local_message_build_queue_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len,
+		                                                  &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a queue would not be written"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* A FORK SETTLED, `set setting estate SUBJECT VALUE`; WHEN BACKED UP, `get
+ * backup`, as a row, 0 for never. */
+static int moved_settings(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                          size_t reply_cap)
+{
+	uint8_t row[16], out[32];
+	uint32_t row_len = 0, k = 0;
+	unsigned long long when = 0;
+	const char *d = NULL;
+	situ_view_t b;
+	size_t r, n, wrote = 0;
+
+	if (fzn_settings_local_message_op_get(v) == FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN) {
+		r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, arg_cap, "backup"), reply, reply_cap);
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (strcmp(d, "never") != 0 && sscanf(d, "%llu", &when) != 1)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "when it was backed up did not read"), 0;
+		if (fzn_settings_local_backup_row_build(row, sizeof(row), (uint64_t)when, &row_len) != SITU_OK
+		    || fzn_settings_local_message_build_backup_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len,
+		                                                   &k)
+		               != SITU_OK
+		    || !local_put(&fd, out, k))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	if (fzn_settings_local_message_body_fork_settle_view(v, &b) != SITU_OK
+	    || !moved_word(fzn_settings_local_fork_settle_subject_ptr(b), fzn_settings_local_fork_settle_subject_len(b))
+	    || !fzn_settings_local_fork_settle_value_len(b))
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "set setting estate SUBJECT VALUE"), 0;
+	n = (size_t)snprintf(arg, arg_cap, "setting estate %.*s ", (int)fzn_settings_local_fork_settle_subject_len(b),
+	                     (const char *)fzn_settings_local_fork_settle_subject_ptr(b));
+	if (n >= arg_cap
+	    || fzn_escape(fzn_settings_local_fork_settle_value_ptr(b), fzn_settings_local_fork_settle_value_len(b), arg + n,
+	                  arg_cap - n - 1u, &wrote)
+	               != fzn_settings_local_fork_settle_value_len(b))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the value would not fit a line"), 0;
+	r = moved_ask(origin, FZN_VERB_SET, arg, n + wrote, reply, reply_cap);
+	return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+}
+
+/* `list version FROM`: its page as a row, each host as a row, then ok. A
+ * row's KEY,SPEAKS,AT. */
+static int moved_versions(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                          size_t reply_cap)
+{
+	uint8_t row[64], out[80], key[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0, k = 0;
+	unsigned long mine = 0, total = 0, start = 0;
+	const char *d = NULL, *p;
+	situ_view_t b;
+	size_t r;
+	int used = 0;
+
+	if (fzn_reach_local_message_body_versions_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "list version FROM"), 0;
+	r = moved_ask(origin, FZN_VERB_LIST, arg,
+	              (size_t)snprintf(arg, arg_cap, "version %lu", (unsigned long)fzn_reach_local_versions_ask_from_get(b)),
+	              reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (sscanf(d, "%lu %lu %lu%n", &mine, &total, &start, &used) != 3 || mine > 255u
+	    || fzn_reach_local_version_page_build(row, sizeof(row), (uint8_t)mine, (uint32_t)total, (uint32_t)start,
+	                                          &row_len)
+	               != SITU_OK
+	    || fzn_reach_local_message_build_version_page(out, sizeof(out), (uint8_t)FZN_CMD_REACH, row, row_len, &k)
+	               != SITU_OK
+	    || !local_put(&fd, out, k))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the versions did not read"), 0;
+	for (p = d + used; *p == ' '; p++)
+		;
+	while (*p) {
+		const char *end = strchr(p, ' ');
+		char hexkey[2u * FZN_PUBKEY_LEN + 1u];
+		unsigned long its = 0;
+		unsigned long long at = 0;
+
+		if (!end)
+			end = p + strlen(p);
+		if (end - p < (ptrdiff_t)(2u * FZN_PUBKEY_LEN + 4u) || p[2u * FZN_PUBKEY_LEN] != ',')
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a host's version did not read"), 0;
+		memcpy(hexkey, p, 2u * FZN_PUBKEY_LEN);
+		hexkey[2u * FZN_PUBKEY_LEN] = '\0';
+		if (!hex_bytes(hexkey, key, sizeof(key)) || sscanf(p + 2u * FZN_PUBKEY_LEN + 1u, "%lu,%llu", &its, &at) != 2
+		    || its > 255u
+		    || fzn_reach_local_version_row_build(row, sizeof(row), key, (uint8_t)its, (uint64_t)at, &row_len) != SITU_OK
+		    || fzn_reach_local_message_build_version_row(out, sizeof(out), (uint8_t)FZN_CMD_REACH, row, row_len, &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a host's version did not read"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+		for (p = end; *p == ' '; p++)
+			;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `get sticker ROOT`: the pack's own id as a row, then ok. */
+static int moved_pack_id(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                         size_t reply_cap)
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t row[16], out[32];
+	uint32_t row_len = 0, k = 0;
+	unsigned long long id = 0;
+	const char *d = NULL;
+	situ_view_t b;
+	size_t r;
+
+	if (fzn_stickers_local_message_body_pack_id_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "get sticker PACK"), 0;
+	hex_of(fzn_stickers_local_pack_ask_root_ptr(b), FZN_PUBKEY_LEN, hex);
+	hex[2u * FZN_PUBKEY_LEN] = '\0';
+	r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, arg_cap, "sticker %s", hex), reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (sscanf(d, "%llu", &id) != 1
+	    || fzn_stickers_local_pack_id_row_build(row, sizeof(row), (uint64_t)id, &row_len) != SITU_OK
+	    || fzn_stickers_local_message_build_pack_id_row(out, sizeof(out), (uint8_t)FZN_CMD_STICKERS, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the pack's id did not read"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `list contact-check FROM`: its page as a row, each contact as a row, then
+ * ok. A row's KEY,SINCE. */
+static int moved_checked(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                         size_t reply_cap)
+{
+	uint8_t row[64], out[80], key[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0, k = 0;
+	unsigned long first = 0, shown = 0, more = 0;
+	const char *d = NULL, *p;
+	situ_view_t b;
+	size_t r;
+	int used = 0;
+
+	if (fzn_contacts_local_message_body_checked_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "list contact-check FROM"), 0;
+	r = moved_ask(origin, FZN_VERB_LIST, arg,
+	              (size_t)snprintf(arg, arg_cap, "contact-check %lu", (unsigned long)fzn_contacts_local_checked_ask_from_get(b)),
+	              reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (sscanf(d, "%lu %lu %lu%n", &first, &shown, &more, &used) != 3 || more > 1u
+	    || fzn_contacts_local_checked_page_build(row, sizeof(row), (uint32_t)first, (uint32_t)shown, (uint8_t)more,
+	                                             &row_len)
+	               != SITU_OK
+	    || fzn_contacts_local_message_build_checked_page(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the contacts checked did not read"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	for (p = d + used; *p == ' '; p++)
+		;
+	while (*p) {
+		const char *end = strchr(p, ' ');
+		char hexkey[2u * FZN_PUBKEY_LEN + 1u];
+		unsigned long long since = 0;
+
+		if (!end)
+			end = p + strlen(p);
+		if (end - p < (ptrdiff_t)(2u * FZN_PUBKEY_LEN + 2u) || p[2u * FZN_PUBKEY_LEN] != ',')
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a contact checked did not read"), 0;
+		memcpy(hexkey, p, 2u * FZN_PUBKEY_LEN);
+		hexkey[2u * FZN_PUBKEY_LEN] = '\0';
+		if (!hex_bytes(hexkey, key, sizeof(key)) || sscanf(p + 2u * FZN_PUBKEY_LEN + 1u, "%llu", &since) != 1
+		    || fzn_contacts_local_checked_row_build(row, sizeof(row), key, (uint64_t)since, &row_len) != SITU_OK
+		    || fzn_contacts_local_message_build_checked_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len,
+		                                                    &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a contact checked did not read"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+		for (p = end; *p == ' '; p++)
+			;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* WHAT IS TYPED AND NOT SENT, sec 1760: a piece kept by `set draft`, `add
+ * draft` or let go by `remove draft`; a piece read by `get draft`, as a row,
+ * then ok. The reply is held to what a row carries, so a piece read is never
+ * more than one. */
+#define MOVED_DRAFT_PIECE 4096u
+static int moved_draft(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap)
+{
+	static char reply[MOVED_DRAFT_PIECE + 8u];
+	static uint8_t text[MOVED_DRAFT_PIECE], row[MOVED_DRAFT_PIECE + 32u], out[MOVED_DRAFT_PIECE + 48u];
+	const int set = fzn_messages_local_message_op_get(v) == FZN_MESSAGES_LOCAL_OP_DRAFT_SET;
+	unsigned long long at = 0;
+	unsigned long total = 0, from = 0;
+	uint32_t row_len = 0, k = 0, asked_from;
+	const uint8_t *place;
+	size_t place_len, n, wrote = 0, r, text_len = 0;
+	const char *d = NULL;
+	fzn_verb_t verb;
+	situ_view_t b;
+	int used = 0;
+
+	if (set ? fzn_messages_local_message_body_draft_set_view(v, &b) != SITU_OK
+	        : fzn_messages_local_message_body_draft_get_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a draft request"), 0;
+	place = set ? fzn_messages_local_draft_set_place_ptr(b) : fzn_messages_local_draft_get_place_ptr(b);
+	place_len = set ? fzn_messages_local_draft_set_place_len(b) : fzn_messages_local_draft_get_place_len(b);
+	asked_from = set ? fzn_messages_local_draft_set_from_get(b) : fzn_messages_local_draft_get_from_get(b);
+	memcpy(arg, "draft ", 6u);
+	if (fzn_escape(place, place_len, arg + 6, arg_cap - 7u, &wrote) != place_len)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the place would not fit a line"), 0;
+	n = 6u + wrote;
+	if (!set) {
+		n += (size_t)snprintf(arg + n, arg_cap - n, " %lu", (unsigned long)asked_from);
+		r = moved_ask(origin, FZN_VERB_GET, arg, n, reply, sizeof(reply));
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (!strcmp(d, "none")) {
+			if (fzn_messages_local_draft_row_build(row, sizeof(row), 0u, 0u, 0u, 0u, NULL, 0u, &row_len) != SITU_OK)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "the draft would not be written"), 0;
+		} else if (sscanf(d, "%llu %lu %lu%n", &at, &total, &from, &used) != 3
+		           || (d[used] == ' ' && d[used + 1] && !fzn_unescape((const uint8_t *)d + used + 1, strlen(d + used + 1),
+		                                                              text, sizeof(text), &text_len))
+		           || fzn_messages_local_draft_row_build(row, sizeof(row), 1u, (uint64_t)at, (uint32_t)total,
+		                                                 (uint32_t)from, text, (uint32_t)text_len, &row_len)
+		                      != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the draft did not read"), 0;
+		if (fzn_messages_local_message_build_draft_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &k)
+		            != SITU_OK
+		    || !local_put(&fd, out, k))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	if (!fzn_messages_local_draft_set_text_len(b)) {
+		/* NO TEXT: from its start, let go; past it, nothing to add. */
+		if (asked_from)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "add draft PLACE FROM TEXT"), 0;
+		verb = FZN_VERB_REMOVE;
+	} else {
+		verb = asked_from ? FZN_VERB_ADD : FZN_VERB_SET;
+		if (asked_from)
+			n += (size_t)snprintf(arg + n, arg_cap - n, " %lu", (unsigned long)asked_from);
+		arg[n++] = ' ';
+		if (n >= arg_cap
+		    || fzn_escape(fzn_messages_local_draft_set_text_ptr(b), fzn_messages_local_draft_set_text_len(b), arg + n,
+		                  arg_cap - n - 1u, &wrote)
+		               != fzn_messages_local_draft_set_text_len(b))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the piece would not fit a line"), 0;
+		n += wrote;
+	}
+	r = moved_ask(origin, verb, arg, n, reply, sizeof(reply));
+	return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+}
+
+static int local_moved_more(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char arg[4096], reply[FZN_REPLY_MAX + 1u];
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (msg[0] == FZN_CMD_SETTINGS && msg[1] == FZN_SETTINGS_LOCAL_OP_SYNC_LOAD)
+		return len == 2u ? moved_sync_load(fd)
+		                 : (local_binary_status(fd, FZN_STATUS_MALFORMED, "not a settings request"), 0);
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "these are this node's own user's"), 0;
+	if (!running_admin)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node runs no verbs"), 0;
+	if (len > UINT32_MAX)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "a request out of size"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	switch (msg[0]) {
+	case FZN_CMD_SETTINGS:
+		if (fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_settings_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a settings request"), 0;
+		return moved_settings(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
+	case FZN_CMD_REACH:
+		if (fzn_reach_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_reach_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a reach request"), 0;
+		return moved_versions(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
+	case FZN_CMD_STICKERS:
+		if (fzn_stickers_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_stickers_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a stickers request"), 0;
+		return moved_pack_id(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
+	case FZN_CMD_CONTACTS:
+		if (fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_contacts_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+		return moved_checked(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
+	default:
+		if (fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_messages_local_message_validate(v) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a messages request"), 0;
+		return moved_draft(fd, origin, v, arg, sizeof(arg));
+	}
+}
+
 static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer,
                                const uint8_t *msg, size_t len)
 {
@@ -34849,6 +35211,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 	int big = 1 << 20, flags;
 
 	(void)ctx;
+	if (moved_more_op(msg, len))
+		return local_moved_more(fd, origin, msg, len);
 	if (moved_op(msg, len))
 		return local_moved(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_OBJECTS)

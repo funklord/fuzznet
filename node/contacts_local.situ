@@ -26,6 +26,9 @@ enum op : u8 {
 	people_page = 151, // an answer: the page's place
 	person_row  = 152, // an answer: one entry
 	person_merge = 153, // two entries made one (sec 1646)
+	checked      = 154, // the contacts checked in person, as `list contact-check FROM` (sec 1873)
+	checked_page = 155, // an answer: the page's place
+	checked_row  = 156, // an answer: one contact checked
 	default = error,
 }
 
@@ -104,6 +107,24 @@ struct person_merge {
 	u8   other[32];
 }
 
+// FROM the first contact of the page.
+struct checked_ask {
+	u32  from;
+}
+
+// FIRST where this page starts; SHOWN its rows; MORE 1 when more follow.
+struct checked_page {
+	u32  first;
+	u32  shown;
+	u8   more [max = 1];
+}
+
+// KEY the contact's root key; SINCE when it was checked, seconds.
+struct checked_row {
+	u8   key[32];
+	u64  since;
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -122,6 +143,9 @@ struct message {
 		case op.people_page: people_page people_page;
 		case op.person_row: person_row person_row;
 		case op.person_merge: person_merge person_merge;
+		case op.checked: checked_ask checked;
+		case op.checked_page: checked_page checked_page;
+		case op.checked_row: checked_row checked_row;
 		default: error;
 	}
 }

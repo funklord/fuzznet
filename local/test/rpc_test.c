@@ -1505,6 +1505,291 @@ static void test_objects_in_binary(void)
 	l.count = 0;
 }
 
+/* MORE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1979): each asked in
+ * the schema's bytes, its rows read back, and a node that reads none of them
+ * asked again by its verb. A script of eight answers, of room for a piece of
+ * what is typed. */
+struct bscript8 {
+	uint8_t replies[8][2048];
+	size_t lens[8], n, at;
+	uint8_t asked[8][700];
+	size_t asked_len[8];
+};
+
+static int bscripted8(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+                      size_t *reply_len)
+{
+	struct bscript8 *s = ctx;
+
+	if (s->at >= s->n || s->lens[s->at] > reply_cap)
+		return FZN_RPC_ERR_SEND_FAILED;
+	if (len <= sizeof(s->asked[0])) {
+		memcpy(s->asked[s->at], msg, len);
+		s->asked_len[s->at] = len;
+	}
+	memcpy(reply, s->replies[s->at], s->lens[s->at]);
+	*reply_len = s->lens[s->at++];
+	return FZN_RPC_OK;
+}
+
+static void framed8(struct bscript8 *s, size_t i, const uint8_t *msg, size_t len)
+{
+	s->replies[i][s->lens[i]] = (uint8_t)(len >> 8);
+	s->replies[i][s->lens[i] + 1u] = (uint8_t)len;
+	memcpy(s->replies[i] + s->lens[i] + 2u, msg, len);
+	s->lens[i] += 2u + len;
+	if (s->n < i + 1u)
+		s->n = i + 1u;
+}
+
+static void status8(struct bscript8 *s, size_t i, fzn_status_t code, const char *why)
+{
+	uint8_t m[FZN_STATUS_LEN_MAX];
+
+	framed8(s, i, m, fzn_status_write(m, sizeof(m), code, why));
+}
+
+static void bon8(fzn_rpc_t *client, struct bscript8 *s)
+{
+	fzn_rpc_init(client);
+	client->binary_answer = bscripted8;
+	client->binary_ctx = s;
+}
+
+struct checked_seen {
+	uint8_t first;
+	uint64_t since[4];
+	size_t n;
+};
+
+static void checked_one(void *ctx, const uint8_t key[32], uint64_t checked_s)
+{
+	struct checked_seen *s = ctx;
+
+	if (s->n < 4u) {
+		if (!s->n)
+			s->first = key[0];
+		s->since[s->n] = checked_s;
+	}
+	s->n++;
+}
+
+static void test_moved_more_in_binary(void)
+{
+	static struct bscript8 b, old;
+	static fzn_rpc_sync_load_t load;
+	static fzn_rpc_version_row_t rows[4];
+	static char typed[1200], back[1200];
+	static const char ref[] = "fzn:sticker/5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+	                          "/6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b/4096/7";
+	uint8_t row[200], m[240], key[32], root[32];
+	uint32_t row_len = 0, n = 0;
+	uint64_t when = 1, pack = 0;
+	unsigned speaks = 0;
+	size_t count = 0, got = 0, i;
+	struct checked_seen seen;
+
+	memset(key, 0xab, sizeof(key));
+	memset(root, 0x5a, sizeof(root));
+	/* A FORK SETTLED; WHEN BACKED UP, and never. */
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	if (fzn_settings_local_backup_row_build(row, sizeof(row), 1765000000u, &row_len) == SITU_OK
+	    && fzn_settings_local_message_build_backup_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 1, m, n);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	if (fzn_settings_local_backup_row_build(row, sizeof(row), 0u, &row_len) == SITU_OK
+	    && fzn_settings_local_message_build_backup_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 2, m, n);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	status8(&b, 3, FZN_STATUS_DENIED, "decisions are this node's own user's");
+	bon8(&c, &b);
+	CHECK(fzn_rpc_fork_settle(&c, "message/unsend", "off") == FZN_RPC_OK && b.asked[0][0] == 0x18
+	              && b.asked[0][1] == 0x89 && b.asked[0][2] == 14u && !memcmp(b.asked[0] + 3, "message/unsend", 14)
+	              && b.asked[0][17] == 0u && b.asked[0][18] == 3u && !memcmp(b.asked[0] + 19, "off", 3),
+	      "a fork settled was not asked in the schema's bytes");
+	CHECK(fzn_rpc_backup_when(&c, &when) == FZN_RPC_OK && when == 1765000000u && b.asked_len[1] == 2u
+	              && b.asked[1][1] == 0x8d,
+	      "when this host was backed up was not read in binary");
+	CHECK(fzn_rpc_backup_when(&c, &when) == FZN_RPC_OK && when == 0u, "a host never backed up was not read so");
+	CHECK(fzn_rpc_fork_settle(&c, "message/unsend", "on") == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && !strcmp(c.error, "decisions are this node's own user's"),
+	      "a fork's settling refused in binary lost its words");
+	/* THE SYNC LOAD: its row, a row a queue. */
+	memset(&b, 0, sizeof(b));
+	if (fzn_settings_local_sync_row_build(row, sizeof(row), 42u, (const uint8_t *)"busy", 4u, &row_len) == SITU_OK
+	    && fzn_settings_local_message_build_sync_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 0, m, n);
+	if (fzn_settings_local_queue_row_build(row, sizeof(row), (const uint8_t *)"files", 5u, 3u, 9u, 4u,
+	                                       (const uint8_t *)"growing", 7u, &row_len)
+	            == SITU_OK
+	    && fzn_settings_local_message_build_queue_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 0, m, n);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_sync_load(&c, &load) == FZN_RPC_OK && load.load_pct == 42u && !strcmp(load.verdict, "busy")
+	              && load.count == 1u && !strcmp(load.queues[0].name, "files") && load.queues[0].now == 3u
+	              && load.queues[0].peak == 9u && load.queues[0].mean == 4u
+	              && !strcmp(load.queues[0].trend, "growing") && b.asked_len[0] == 2u && b.asked[0][1] == 0x8a,
+	      "the sync load was not read in binary, each queue as sent");
+	/* HOSTS TOO OLD OR TOO NEW: a page, then a host a row, over two pages. */
+	memset(&b, 0, sizeof(b));
+	for (i = 0; i < 2u; i++) {
+		if (fzn_reach_local_version_page_build(row, sizeof(row), 7u, 2u, (uint32_t)i, &row_len) == SITU_OK
+		    && fzn_reach_local_message_build_version_page(m, sizeof(m), (uint8_t)FZN_CMD_REACH, row, row_len, &n)
+		               == SITU_OK)
+			framed8(&b, i, m, n);
+		key[0] = (uint8_t)(0xa0u + i);
+		if (fzn_reach_local_version_row_build(row, sizeof(row), key, (uint8_t)(5u + i), 1700000000u + i, &row_len)
+		            == SITU_OK
+		    && fzn_reach_local_message_build_version_row(m, sizeof(m), (uint8_t)FZN_CMD_REACH, row, row_len, &n)
+		               == SITU_OK)
+			framed8(&b, i, m, n);
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	}
+	bon8(&c, &b);
+	CHECK(fzn_rpc_version_list(&c, &speaks, rows, 4, &count) == FZN_RPC_OK && speaks == 7u && count == 2u
+	              && rows[0].key[0] == 0xa0 && rows[1].key[0] == 0xa1 && rows[1].speaks == 6u
+	              && rows[1].at == 1700000001u && b.asked[0][0] == 0x0c && b.asked[0][1] == 0x83
+	              && b.asked[1][5] == 1u,
+	      "the hosts too old or too new were not read in binary, page after page");
+	/* THE CONTACTS CHECKED IN PERSON: a page, then a contact a row. */
+	memset(&b, 0, sizeof(b));
+	if (fzn_contacts_local_checked_page_build(row, sizeof(row), 0u, 2u, 0u, &row_len) == SITU_OK
+	    && fzn_contacts_local_message_build_checked_page(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 0, m, n);
+	for (i = 0; i < 2u; i++) {
+		key[0] = (uint8_t)(0xc0u + i);
+		if (fzn_contacts_local_checked_row_build(row, sizeof(row), key, 1765000000u + i, &row_len) == SITU_OK
+		    && fzn_contacts_local_message_build_checked_row(m, sizeof(m), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &n)
+		               == SITU_OK)
+			framed8(&b, 0, m, n);
+	}
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	memset(&seen, 0, sizeof(seen));
+	CHECK(fzn_rpc_contacts_checked(&c, checked_one, &seen) == FZN_RPC_OK && seen.n == 2u && seen.first == 0xc0
+	              && seen.since[1] == 1765000001u && b.asked[0][0] == 0x0b && b.asked[0][1] == 0x9a,
+	      "the contacts checked in person were not read in binary");
+	/* WHAT IS TYPED: a short piece, one past a piece's room in two, let go,
+	 * and read back a piece at a time. */
+	memset(&b, 0, sizeof(b));
+	for (i = 0; i < 4u; i++)
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	memset(typed, 'x', 600);
+	CHECK(fzn_rpc_draft_set(&c, "chat/ada", 8, "hi", 2) == FZN_RPC_OK && b.asked_len[0] == 2u + 1u + 8u + 4u + 2u + 2u
+	              && b.asked[0][0] == 0x0a && b.asked[0][1] == 0x91 && !memcmp(b.asked[0] + 3, "chat/ada", 8)
+	              && !memcmp(b.asked[0] + 17, "hi", 2),
+	      "a piece of what is typed was not asked in the schema's bytes");
+	CHECK(fzn_rpc_draft_set(&c, "chat/ada", 8, typed, 600) == FZN_RPC_OK && b.at == 3u
+	              && b.asked_len[1] == 2u + 1u + 8u + 4u + 2u + 512u && b.asked[2][13] == 2u && b.asked[2][14] == 0u
+	              && b.asked[2][16] == 88u,
+	      "what is typed past a piece's room was not asked a piece at a time, each from where the last ended");
+	CHECK(fzn_rpc_draft_set(&c, "chat/ada", 8, "", 0) == FZN_RPC_OK && b.asked_len[3] == 2u + 1u + 8u + 4u + 2u,
+	      "what is typed let go was not asked with no text");
+	memset(&b, 0, sizeof(b));
+	if (fzn_messages_local_draft_row_build(row, sizeof(row), 1u, 1765000000u, 7u, 0u, (const uint8_t *)"hell", 4u,
+	                                       &row_len)
+	            == SITU_OK
+	    && fzn_messages_local_message_build_draft_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 0, m, n);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	if (fzn_messages_local_draft_row_build(row, sizeof(row), 1u, 1765000000u, 7u, 4u, (const uint8_t *)"o, x", 3u,
+	                                       &row_len)
+	            == SITU_OK
+	    && fzn_messages_local_message_build_draft_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 1, m, n);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	if (fzn_messages_local_draft_row_build(row, sizeof(row), 0u, 0u, 0u, 0u, NULL, 0u, &row_len) == SITU_OK
+	    && fzn_messages_local_message_build_draft_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               == SITU_OK)
+		framed8(&b, 2, m, n);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_draft_get(&c, "chat/ada", 8, back, sizeof(back), &got) == FZN_RPC_OK && got == 7u
+	              && !memcmp(back, "hello, ", 7) && b.asked[0][1] == 0x92 && b.asked[1][14] == 4u,
+	      "what is typed was not read back in binary, piece after piece");
+	CHECK(fzn_rpc_draft_get(&c, "chat/ada", 8, back, sizeof(back), &got) == FZN_RPC_OK && got == 0u,
+	      "nothing typed there was not read as nothing");
+	/* A PACK AS A FILE: its stickers and a reference in binary, the file
+	 * written by its verb, and its own id from a row. */
+	{
+		struct script s = { { "ok 1 1 4096 whole private 0", "ok" }, 0, 2, 0, { { 0 } } };
+
+		memset(&b, 0, sizeof(b));
+		if (fzn_stickers_local_item_row_build(row, sizeof(row), 7u, 1u, 0u, 16u, 8u, 8u, 112u, 48u, 0u, 0u, 0u, 128u,
+		                                      128u, (const uint8_t *)"waving", 6, &row_len)
+		            == SITU_OK
+		    && fzn_stickers_local_message_build_item_row(m, sizeof(m), (uint8_t)FZN_CMD_STICKERS, row, row_len, &n)
+		               == SITU_OK)
+			framed8(&b, 0, m, n);
+		status8(&b, 0, FZN_STATUS_OK, NULL);
+		if (fzn_stickers_local_referenced_row_build(row, sizeof(row), (const uint8_t *)ref, (uint32_t)strlen(ref),
+		                                            &row_len)
+		            == SITU_OK
+		    && fzn_stickers_local_message_build_referenced(m, sizeof(m), (uint8_t)FZN_CMD_STICKERS, row, row_len, &n)
+		               == SITU_OK)
+			framed8(&b, 1, m, n);
+		status8(&b, 1, FZN_STATUS_OK, NULL);
+		status8(&b, 2, FZN_STATUS_MALFORMED, "not a files request");
+		if (fzn_stickers_local_pack_id_row_build(row, sizeof(row), 12345678901234567890ull, &row_len) == SITU_OK
+		    && fzn_stickers_local_message_build_pack_id_row(m, sizeof(m), (uint8_t)FZN_CMD_STICKERS, row, row_len, &n)
+		               == SITU_OK)
+			framed8(&b, 3, m, n);
+		status8(&b, 3, FZN_STATUS_OK, NULL);
+		on(&c, &s);
+		c.binary_answer = bscripted8;
+		c.binary_ctx = &b;
+		CHECK(fzn_rpc_sticker_file_write(&c, root, "/tmp/pack.fzs", 13, &pack) == FZN_RPC_OK
+		              && pack == 12345678901234567890ull && b.asked[3][0] == 0x16 && b.asked[3][1] == 0x90
+		              && b.asked[3][2] == 0x5a && b.asked_len[3] == 34u && !strncmp(s.asked[1], "get file ", 9),
+		      "a pack written as a file did not read its own id in binary");
+	}
+	/* A NODE OF BEFORE: each asked by its verb. */
+	{
+		static const char *const said_old[] = { "ok", "ok 1765000000", "ok 0 0 0", "ok 0 0 0",
+			                                "ok 12 busy files,1,2,3,steady", "ok 1765000000 2 0 hi", "ok" };
+		struct script s = { { NULL }, 0, 7, 0, { { 0 } } };
+
+		for (i = 0; i < 7u; i++)
+			s.replies[i] = said_old[i];
+		memset(&old, 0, sizeof(old));
+		for (i = 0; i < 7u; i++)
+			status8(&old, i, FZN_STATUS_MALFORMED, "not a request this node reads");
+		on(&c, &s);
+		c.binary_answer = bscripted8;
+		c.binary_ctx = &old;
+		memset(&seen, 0, sizeof(seen));
+		CHECK(fzn_rpc_fork_settle(&c, "message/unsend", "off") == FZN_RPC_OK
+		              && !strcmp(s.asked[0], "set setting estate message/unsend off"),
+		      "a fork settled with a node reading no binary was not asked by the verb");
+		CHECK(fzn_rpc_backup_when(&c, &when) == FZN_RPC_OK && when == 1765000000u && !strcmp(s.asked[1], "get backup"),
+		      "when backed up, of a node reading no binary, was not asked by the verb");
+		CHECK(fzn_rpc_version_list(&c, &speaks, rows, 4, &count) == FZN_RPC_OK && count == 0u
+		              && !strcmp(s.asked[2], "list version 0"),
+		      "the versions of a node reading no binary were not asked by the verb");
+		CHECK(fzn_rpc_contacts_checked(&c, checked_one, &seen) == FZN_RPC_OK && !seen.n
+		              && !strcmp(s.asked[3], "list contact-check 0"),
+		      "the contacts checked of a node reading no binary were not asked by the verb");
+		CHECK(fzn_rpc_sync_load(&c, &load) == FZN_RPC_OK && load.load_pct == 12u && load.count == 1u
+		              && !strcmp(s.asked[4], "get sync-load"),
+		      "the sync load of a node reading no binary was not asked by the verb");
+		CHECK(fzn_rpc_draft_get(&c, "chat/ada", 8, back, sizeof(back), &got) == FZN_RPC_OK && got == 2u
+		              && !strcmp(s.asked[5], "get draft chat/ada 0"),
+		      "what is typed, of a node reading no binary, was not asked by the verb");
+		CHECK(fzn_rpc_draft_set(&c, "chat/ada", 8, "hi", 2) == FZN_RPC_OK && !strcmp(s.asked[6], "set draft chat/ada hi"),
+		      "what is typed, to a node reading no binary, was not kept by the verb");
+	}
+}
+
 /* THE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1958): each asked in
  * the schema's bytes, its rows and the STATUS's words read back, and a node
  * that reads none of them -- or calls one malformed -- asked again by its
@@ -5261,6 +5546,7 @@ static void test_failures_are_logged(void)
 
 int main(void)
 {
+	test_moved_more_in_binary();
 	test_moved_verbs_in_binary();
 #ifndef FZN_RPC_LOG_OFF
 	test_failures_are_logged();

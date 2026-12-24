@@ -21,6 +21,12 @@ enum op : u8 {
 	value       = 134, // one setting's value as it stands here, its default where none is set (sec 1306)
 	value_row   = 135, // an answer: the value
 	setting     = 136, // a setting set or cleared where its declaration says, as `set|remove setting`
+	fork_settle = 137, // a fork closed by deciding its subject again, as `set setting estate` (sec 1979)
+	sync_load   = 138, // what waits to cross and whether the rounds drain it, as `get sync-load` (sec 966)
+	sync_row    = 139, // an answer: the load and its verdict
+	queue_row   = 140, // an answer: one queue
+	backup_when = 141, // when this host was last backed up, as `get backup` (sec 1761)
+	backup_row  = 142, // an answer: when
 	default  = error,
 }
 
@@ -84,6 +90,40 @@ struct rule_change {
 	u8   rule[rule_len];
 }
 
+// A FORK SETTLED: SUBJECT, a setting's key, set again for the estate to
+// VALUE, raw (sec 895). A contact's name is settled by the contact, not here.
+struct fork_settle {
+	u8   subject_len [min = 1, max = 64];
+	u8   subject[subject_len];
+	u16  value_len [max = 256];
+	u8   value[value_len];
+}
+
+// LOAD_PCT the last round's length as a share of its period; VERDICT `ok`,
+// `busy` or `growing`.
+struct sync_row {
+	u32  load_pct;
+	u8   verdict_len [min = 1, max = 15];
+	u8   verdict[verdict_len];
+}
+
+// ONE QUEUE: its value now, its peak and mean over sixteen rounds, its trend
+// word, `steady` or `growing`.
+struct queue_row {
+	u8   name_len [min = 1, max = 23];
+	u8   name[name_len];
+	u64  now;
+	u64  peak;
+	u64  mean;
+	u8   trend_len [min = 1, max = 15];
+	u8   trend[trend_len];
+}
+
+// WHEN, seconds since 1970; 0 for never.
+struct backup_row {
+	u64  when;
+}
+
 struct message {
 	u8   cmd [must_eq = 24];
 	op   op;
@@ -98,6 +138,12 @@ struct message {
 		case op.value:       value_ask   value;
 		case op.value_row:   value_row   value_row;
 		case op.setting:     setting_ask setting;
+		case op.fork_settle: fork_settle fork_settle;
+		case op.sync_load:   nothing     sync_load;
+		case op.sync_row:    sync_row    sync_row;
+		case op.queue_row:   queue_row   queue_row;
+		case op.backup_when: nothing     backup_when;
+		case op.backup_row:  backup_row  backup_row;
 		default: error;
 	}
 }

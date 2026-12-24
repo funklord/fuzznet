@@ -58,8 +58,10 @@
 #include "../wire/generated/load_wire.h"
 #include "../wire/generated/load_wire_build.h"
 #include "../wire/generated/reach_local.h"
+#include "../wire/generated/reach_local_build.h"
 #include "../wire/generated/time_local.h"
 #include "../wire/generated/settings_local.h"
+#include "../wire/generated/settings_local_build.h"
 #include "../wire/generated/members_local.h"
 #include "../wire/generated/members_local_build.h"
 #include "../wire/generated/logins_local.h"
@@ -1319,6 +1321,30 @@ static int moved_count(uint32_t *count, uint8_t *more) {
 	*count = fzn_messages_local_count_row_count_get(b);
 	*more = fzn_messages_local_count_row_more_get(b);
 	return 1;
+}
+
+/* MORE VERBS MOVED IN BINARY, 2026-12-23 (fuzznet sec 1979): a request
+ * of one body asked, its rows in `moved`; *text 1 where the verb is to be. */
+static int moved_more_ask(fzn_rpc_t *c, uint8_t cmd, situ_err_t built, const uint8_t *body, const uint32_t *body_len,
+                          situ_err_t (*wrap)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *),
+                          int *text) {
+	static uint8_t req[1100];
+	uint32_t n = 0;
+	if (built != SITU_OK || wrap(req, sizeof req, cmd, body, *body_len, &n) != SITU_OK) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	return moved_binary(c, req, n, &moved, text);
+}
+
+/* Row `i` of `moved` viewed as a message of `cmd`'s schema, by its view
+ * and validate; 0 when it is not one. */
+typedef situ_err_t (*moved_view_t)(const situ_msg_t *, uint32_t, uint32_t, situ_view_t *);
+typedef situ_err_t (*moved_check_t)(situ_view_t);
+static int moved_row(size_t i, moved_view_t view, moved_check_t check, situ_msg_t *m, situ_view_t *v) {
+	if (i >= moved.n) return 0;
+	situ_msg_init(m, moved.rows[i], (uint32_t)moved.row_len[i]);
+	return view(m, 0u, (uint32_t)moved.row_len[i], v) == SITU_OK && check(*v) == SITU_OK;
 }
 
 static int read_in_binary(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16], int *by_verb);
@@ -5226,7 +5252,50 @@ int fzn_rpc_contact_checked_set(fzn_rpc_t *c, const char *name, size_t name_len,
 	return contact_check_ask(c, "set", name, name_len, on ? "yes" : "no", out);
 }
 
+/* IN BINARY, 2026-12-23 (fuzznet sec 1979): a page row, then a row a
+ * contact, page after page as the verb's are asked. Each is handed on only
+ * once its page has read whole, so a page that does not read hands on none
+ * the text path would hand on again. */
+static int contacts_checked_binary(fzn_rpc_t *c, void (*each)(void *ctx, const uint8_t key[32], uint64_t checked_s),
+                                   void *ctx, int *text) {
+	for (size_t from = 0, page = 0; page < (1u << 20); page++) {
+		uint8_t body[8];
+		uint32_t body_len = 0, shown = 0;
+		uint8_t more = 0;
+		situ_msg_t m;
+		situ_view_t v, b;
+		const int rc = moved_more_ask(c, (uint8_t)FZN_CMD_CONTACTS,
+		                              fzn_contacts_local_checked_ask_build(body, sizeof body, (uint32_t)from, &body_len),
+		                              body, &body_len, fzn_contacts_local_message_build_checked, text);
+		if (rc != FZN_RPC_OK || *text) return rc;
+		if (!moved_row(0, fzn_contacts_local_message_view, fzn_contacts_local_message_validate, &m, &v)
+		    || fzn_contacts_local_message_op_get(v) != FZN_CONTACTS_LOCAL_OP_CHECKED_PAGE
+		    || fzn_contacts_local_message_body_checked_page_view(v, &b) != SITU_OK)
+			return unreadable(c);
+		shown = fzn_contacts_local_checked_page_shown_get(b);
+		more = fzn_contacts_local_checked_page_more_get(b);
+		if (moved.n != (size_t)shown + 1u) return unreadable(c);
+		for (size_t i = 1; i < moved.n; i++)
+			if (!moved_row(i, fzn_contacts_local_message_view, fzn_contacts_local_message_validate, &m, &v)
+			    || fzn_contacts_local_message_op_get(v) != FZN_CONTACTS_LOCAL_OP_CHECKED_ROW)
+				return unreadable(c);
+		for (size_t i = 1; i < moved.n; i++) {
+			(void)moved_row(i, fzn_contacts_local_message_view, fzn_contacts_local_message_validate, &m, &v);
+			if (fzn_contacts_local_message_body_checked_row_view(v, &b) != SITU_OK) return unreadable(c);
+			each(ctx, fzn_contacts_local_checked_row_key_ptr(b), fzn_contacts_local_checked_row_since_get(b));
+		}
+		if (!more || !shown) return FZN_RPC_OK;
+		from += shown;
+	}
+	return unreadable(c);
+}
+
 int fzn_rpc_contacts_checked(fzn_rpc_t *c, void (*each)(void *ctx, const uint8_t key[32], uint64_t checked_s), void *ctx) {
+	{
+		int text = 0;
+		const int rc = contacts_checked_binary(c, each, ctx, &text);
+		if (!text) return rc;
+	}
 	for (size_t from = 0;;) {
 		char arg[40];
 		const char *rest = NULL;
@@ -9200,6 +9269,18 @@ int fzn_rpc_fork_settle(fzn_rpc_t *c, const char *subject, const char *value) {
 		char esc[FZN_REQUEST_MAX], arg[FZN_REQUEST_MAX];
 		const size_t esc_len = node_escape(value, strlen(value), esc, sizeof esc);
 		if (!esc_len) return encode_failed(c);
+		/* IN BINARY FIRST, 2026-12-23 (fuzznet sec 1979). */
+		if (strlen(subject) <= FZN_RPC_FORK_SUBJECT_MAX && strlen(value) <= FZN_RPC_FORK_VALUE_MAX) {
+			uint8_t body[2 + FZN_RPC_FORK_SUBJECT_MAX + 2 + FZN_RPC_FORK_VALUE_MAX];
+			uint32_t body_len = 0;
+			int text = 0;
+			const int rc = moved_more_ask(
+			        c, (uint8_t)FZN_CMD_SETTINGS,
+			        fzn_settings_local_fork_settle_build(body, sizeof body, (const uint8_t *)subject, (uint32_t)strlen(subject),
+			                                             (const uint8_t *)value, (uint32_t)strlen(value), &body_len),
+			        body, &body_len, fzn_settings_local_message_build_fork_settle, &text);
+			if (!text) return rc;
+		}
 		return node_ack(c, "set", arg,
 		                snprintf(arg, sizeof arg, "setting estate %s %.*s", subject, (int)esc_len, esc));
 	}
@@ -9460,8 +9541,45 @@ static int object_get_text(fzn_rpc_t *c, const char *name, fzn_rpc_object_t *out
 
 /* `list object [FROM]`: FROM SHOWN MORE, then `NAME,VALUE,AT,BY,ALLOWED`. */
 /* `get sync-load` -> `ok LOAD VERDICT NAME,NOW,PEAK,MEAN,TREND ...`. */
+/* IN BINARY, 2026-12-23 (fuzznet sec 1979): the load's row, then a row a
+ * queue. */
+static int sync_load_binary(fzn_rpc_t *c, fzn_rpc_sync_load_t *out, int *text) {
+	uint32_t none = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	const int rc = moved_more_ask(c, (uint8_t)FZN_CMD_SETTINGS, SITU_OK, NULL, &none,
+	                              fzn_settings_local_message_build_sync_load, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	if (!moved_row(0, fzn_settings_local_message_view, fzn_settings_local_message_validate, &m, &v)
+	    || fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_SYNC_ROW
+	    || fzn_settings_local_message_body_sync_row_view(v, &b) != SITU_OK)
+		return unreadable(c);
+	out->load_pct = fzn_settings_local_sync_row_load_pct_get(b);
+	memcpy(out->verdict, fzn_settings_local_sync_row_verdict_ptr(b), fzn_settings_local_sync_row_verdict_len(b));
+	for (size_t i = 1; i < moved.n; i++) {
+		if (!moved_row(i, fzn_settings_local_message_view, fzn_settings_local_message_validate, &m, &v)
+		    || fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_QUEUE_ROW
+		    || fzn_settings_local_message_body_queue_row_view(v, &b) != SITU_OK)
+			return unreadable(c);
+		if (out->count >= FZN_RPC_SYNC_QUEUES_MAX) break;
+		fzn_rpc_sync_queue_t *e = &out->queues[out->count++];
+		memcpy(e->name, fzn_settings_local_queue_row_name_ptr(b), fzn_settings_local_queue_row_name_len(b));
+		e->now = fzn_settings_local_queue_row_now_get(b);
+		e->peak = fzn_settings_local_queue_row_peak_get(b);
+		e->mean = fzn_settings_local_queue_row_mean_get(b);
+		memcpy(e->trend, fzn_settings_local_queue_row_trend_ptr(b), fzn_settings_local_queue_row_trend_len(b));
+	}
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_sync_load(fzn_rpc_t *c, fzn_rpc_sync_load_t *out) {
 	memset(out, 0, sizeof(*out));
+	{
+		int text = 0;
+		const int rc = sync_load_binary(c, out, &text);
+		if (!text) return rc;
+		memset(out, 0, sizeof(*out));
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, load = 0;
 	const int rc = fzn_rpc_node(c, "get", "sync-load", 9, &rest, &rest_len);
@@ -12745,12 +12863,14 @@ int fzn_rpc_sticker_file_write(fzn_rpc_t *c, const uint8_t root[32], const char 
 	char hex[65];
 	fzn_hex_encode(root, 32, hex);
 	static fzn_rpc_node_sticker_items_resp_t items;
-	int rc = node_sticker_items(c, hex, 64, &items);
+	/* THE PACK'S STICKERS AND A REFERENCE in binary first, as the typed calls
+	 * ask them (2026-12-23, fuzznet sec 1979). */
+	int rc = fzn_rpc_sticker_items(c, hex, 64, &items);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!items.count) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that pack holds no sticker");
 	char text[FZN_STICKER_REF_MAX + 1];
 	size_t text_len = 0;
-	rc = node_sticker_reference(c, hex, 64, items.entries[0].id, NULL, 0, text, sizeof text, &text_len);
+	rc = fzn_rpc_sticker_reference(c, hex, 64, items.entries[0].id, text, sizeof text, &text_len);
 	if (rc != FZN_RPC_OK) return rc;
 	static const char scheme[] = "fzn:sticker/";
 	const size_t at = sizeof scheme - 1;
@@ -12761,6 +12881,26 @@ int fzn_rpc_sticker_file_write(fzn_rpc_t *c, const uint8_t root[32], const char 
 	static fzn_rpc_blob_export_resp_t written;
 	rc = node_file_export(c, root, key, path, path_len, &written);
 	if (rc != FZN_RPC_OK || !pack_id) return rc;
+	/* ITS OWN ID in binary first, a row. */
+	{
+		uint8_t body[32];
+		uint32_t body_len = 0;
+		int bin_text = 0;
+		situ_msg_t m;
+		situ_view_t v, b;
+		const int brc = moved_more_ask(c, (uint8_t)FZN_CMD_STICKERS,
+		                               fzn_stickers_local_pack_ask_build(body, sizeof body, root, &body_len), body,
+		                               &body_len, fzn_stickers_local_message_build_pack_id, &bin_text);
+		if (!bin_text) {
+			if (brc != FZN_RPC_OK) return brc;
+			if (moved.n != 1 || !moved_row(0, fzn_stickers_local_message_view, fzn_stickers_local_message_validate, &m, &v)
+			    || fzn_stickers_local_message_op_get(v) != FZN_STICKERS_LOCAL_OP_PACK_ID_ROW
+			    || fzn_stickers_local_message_body_pack_id_row_view(v, &b) != SITU_OK)
+				return unreadable(c);
+			*pack_id = fzn_stickers_local_pack_id_row_id_get(b);
+			return FZN_RPC_OK;
+		}
+	}
 	char arg[8 + 64 + 1];
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -13431,6 +13571,24 @@ int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, s = 0;
 	*when = 0;
+	/* IN BINARY FIRST, 2026-12-23 (fuzznet sec 1979): a row, 0 for never. */
+	{
+		uint32_t none = 0;
+		int text = 0;
+		situ_msg_t m;
+		situ_view_t v, b;
+		const int brc = moved_more_ask(c, (uint8_t)FZN_CMD_SETTINGS, SITU_OK, NULL, &none,
+		                               fzn_settings_local_message_build_backup_when, &text);
+		if (!text) {
+			if (brc != FZN_RPC_OK) return brc;
+			if (moved.n != 1 || !moved_row(0, fzn_settings_local_message_view, fzn_settings_local_message_validate, &m, &v)
+			    || fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_BACKUP_ROW
+			    || fzn_settings_local_message_body_backup_row_view(v, &b) != SITU_OK)
+				return unreadable(c);
+			*when = fzn_settings_local_backup_row_when_get(b);
+			return FZN_RPC_OK;
+		}
+	}
 	const int rc = fzn_rpc_node(c, "get", "backup", 6, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len == 5 && !memcmp(rest, "never", 5)) return FZN_RPC_OK;
@@ -13754,8 +13912,140 @@ static size_t draft_head(const char *place, size_t place_len, char *arg, size_t 
 	return 6 + wrote;
 }
 
+/* WHAT IS TYPED, IN BINARY, 2026-12-23 (fuzznet sec 1979): a piece kept a
+ * request, the first replacing what was there; a piece read a request, one
+ * row each, held here whole as it may be past a moved row's room. */
+#define DRAFT_SET_PIECE 512u
+#define DRAFT_ROW_MAX (40u + 4096u)
+struct draft_answer {
+	uint8_t row[DRAFT_ROW_MAX];
+	size_t row_len, rows;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void draft_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct draft_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	if (a->status_seen || a->rows || len > sizeof a->row) {
+		a->bad = 1;
+		return;
+	}
+	memcpy(a->row, msg, len);
+	a->row_len = len;
+	a->rows = 1;
+}
+
+static int draft_binary(fzn_rpc_t *c, const uint8_t *req, uint32_t n, struct draft_answer *a, int *text) {
+	memset(a, 0, sizeof *a);
+	*text = 0;
+	const int rc = fzn_rpc_binary(c, req, n, draft_each, a, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	if (a->bad || !a->status_seen) return unreadable(c);
+	if (a->code == FZN_STATUS_MALFORMED) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	if (a->code != FZN_STATUS_OK)
+		return fail(c, a->code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		               : a->code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                   : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+static struct draft_answer drafted;
+
+static int draft_set_binary(fzn_rpc_t *c, const char *place, size_t place_len, const char *text, size_t text_len,
+                            int *by_verb) {
+	size_t at = 0;
+	*by_verb = 0;
+	do {
+		uint8_t body[2 + FZN_RPC_DRAFT_PLACE_MAX + 4 + 2 + DRAFT_SET_PIECE], req[sizeof body + 2];
+		uint32_t body_len = 0, n = 0;
+		const size_t piece = text_len - at < DRAFT_SET_PIECE ? text_len - at : DRAFT_SET_PIECE;
+		if (fzn_messages_local_draft_set_build(body, sizeof body, (const uint8_t *)place, (uint32_t)place_len,
+		                                       (uint32_t)at, (const uint8_t *)text + at, (uint32_t)piece, &body_len)
+		            != SITU_OK
+		    || fzn_messages_local_message_build_draft_set(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, body, body_len, &n)
+		               != SITU_OK) {
+			*by_verb = !at;
+			return at ? encode_failed(c) : FZN_RPC_OK;
+		}
+		const int rc = draft_binary(c, req, n, &drafted, by_verb);
+		/* A NODE THAT TOOK THE FIRST PIECE took the rest the same way. */
+		if (*by_verb && at) {
+			*by_verb = 0;
+			return unreadable(c);
+		}
+		if (rc != FZN_RPC_OK || *by_verb) return rc;
+		if (drafted.rows) return unreadable(c);
+		at += piece;
+	} while (at < text_len);
+	return FZN_RPC_OK;
+}
+
+static int draft_get_binary(fzn_rpc_t *c, const char *place, size_t place_len, char *text, size_t cap,
+                            size_t *text_len, int *by_verb) {
+	size_t got = 0;
+	*by_verb = 0;
+	for (;;) {
+		uint8_t body[2 + FZN_RPC_DRAFT_PLACE_MAX + 4], req[sizeof body + 2];
+		uint32_t body_len = 0, n = 0;
+		situ_msg_t m;
+		situ_view_t v, b;
+		if (fzn_messages_local_draft_get_build(body, sizeof body, (const uint8_t *)place, (uint32_t)place_len,
+		                                       (uint32_t)got, &body_len)
+		            != SITU_OK
+		    || fzn_messages_local_message_build_draft_get(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, body, body_len, &n)
+		               != SITU_OK) {
+			*by_verb = !got;
+			return got ? encode_failed(c) : FZN_RPC_OK;
+		}
+		const int rc = draft_binary(c, req, n, &drafted, by_verb);
+		if (*by_verb && got) {
+			*by_verb = 0;
+			return unreadable(c);
+		}
+		if (rc != FZN_RPC_OK || *by_verb) return rc;
+		situ_msg_init(&m, drafted.row, (uint32_t)drafted.row_len);
+		if (!drafted.rows || fzn_messages_local_message_view(&m, 0u, (uint32_t)drafted.row_len, &v) != SITU_OK
+		    || fzn_messages_local_message_validate(v) != SITU_OK
+		    || fzn_messages_local_message_op_get(v) != FZN_MESSAGES_LOCAL_OP_DRAFT_ROW
+		    || fzn_messages_local_message_body_draft_row_view(v, &b) != SITU_OK)
+			return unreadable(c);
+		if (!fzn_messages_local_draft_row_held_get(b)) return got ? unreadable(c) : FZN_RPC_OK;
+		const size_t total = fzn_messages_local_draft_row_total_get(b),
+		             piece = fzn_messages_local_draft_row_text_len(b);
+		if (fzn_messages_local_draft_row_from_get(b) != got || total < got || piece > total - got) return unreadable(c);
+		if (total > cap) return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "what was typed is longer than there is room for");
+		memcpy(text + got, fzn_messages_local_draft_row_text_ptr(b), piece);
+		got += piece;
+		*text_len = got;
+		if (got == total) return FZN_RPC_OK;
+		if (!piece) return unreadable(c);
+	}
+}
+
 int fzn_rpc_draft_set(fzn_rpc_t *c, const char *place, size_t place_len, const char *text, size_t text_len) {
 	char arg[FZN_REQUEST_MAX - 8];
+	if (place_len && place_len <= FZN_RPC_DRAFT_PLACE_MAX) {
+		int by_verb = 0;
+		const int rc = draft_set_binary(c, place, place_len, text, text_len, &by_verb);
+		if (!by_verb) return rc;
+	}
 	const size_t head = draft_head(place, place_len, arg, sizeof arg);
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0;
@@ -13780,6 +14070,15 @@ int fzn_rpc_draft_get(fzn_rpc_t *c, const char *place, size_t place_len, char *t
 	size_t got = 0;
 	*text_len = 0;
 	if (!head || head + 24 > sizeof arg) return encode_failed(c);
+	{
+		int by_verb = 0;
+		const int rc = draft_get_binary(c, place, place_len, text, cap, text_len, &by_verb);
+		if (!by_verb) {
+			if (rc != FZN_RPC_OK) *text_len = 0;
+			return rc;
+		}
+		*text_len = 0;
+	}
 	for (;;) {
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, when = 0, total = 0, from = 0, n = 0;
@@ -13980,11 +14279,60 @@ int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on) {
 	return fzn_rpc_node(c, on ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
+/* IN BINARY, 2026-12-23 (fuzznet sec 1979): a page row, then a row a host,
+ * page after page as the verb's are asked. */
+static int version_list_binary(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *rows, size_t cap,
+                               size_t *count, int *text) {
+	size_t n = 0;
+	for (unsigned page = 0; page < 1u << 16; page++) {
+		uint8_t body[8];
+		uint32_t body_len = 0, total = 0;
+		size_t listed = 0;
+		situ_msg_t m;
+		situ_view_t v, b;
+		const int rc = moved_more_ask(c, (uint8_t)FZN_CMD_REACH,
+		                              fzn_reach_local_versions_ask_build(body, sizeof body, (uint32_t)n, &body_len), body,
+		                              &body_len, fzn_reach_local_message_build_versions, text);
+		if (rc != FZN_RPC_OK || *text) return rc;
+		if (!moved_row(0, fzn_reach_local_message_view, fzn_reach_local_message_validate, &m, &v)
+		    || fzn_reach_local_message_op_get(v) != FZN_REACH_LOCAL_OP_VERSION_PAGE
+		    || fzn_reach_local_message_body_version_page_view(v, &b) != SITU_OK
+		    || fzn_reach_local_version_page_from_get(b) != n)
+			return unreadable(c);
+		*speaks = fzn_reach_local_version_page_speaks_get(b);
+		total = fzn_reach_local_version_page_total_get(b);
+		for (size_t i = 1; i < moved.n; i++) {
+			fzn_rpc_version_row_t row;
+			if (!moved_row(i, fzn_reach_local_message_view, fzn_reach_local_message_validate, &m, &v)
+			    || fzn_reach_local_message_op_get(v) != FZN_REACH_LOCAL_OP_VERSION_ROW
+			    || fzn_reach_local_message_body_version_row_view(v, &b) != SITU_OK)
+				return unreadable(c);
+			memset(&row, 0, sizeof row);
+			memcpy(row.key, fzn_reach_local_version_row_key_ptr(b), 32);
+			row.speaks = fzn_reach_local_version_row_speaks_get(b);
+			row.at = fzn_reach_local_version_row_at_get(b);
+			if (n < cap) rows[n] = row;
+			n++;
+			listed++;
+		}
+		*count = n;
+		if (!listed || n >= total) return FZN_RPC_OK;
+	}
+	return unreadable(c);
+}
+
 int fzn_rpc_version_list(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *rows, size_t cap,
                          size_t *count) {
 	size_t n = 0;
 	*speaks = 0;
 	*count = 0;
+	{
+		int text = 0;
+		const int rc = version_list_binary(c, speaks, rows, cap, count, &text);
+		if (!text) return rc;
+		*speaks = 0;
+		*count = 0;
+	}
 	for (unsigned page = 0; page < 1u << 16; page++) {
 		char arg[32];
 		const int arg_len = snprintf(arg, sizeof arg, "version %zu", n);

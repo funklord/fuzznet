@@ -26,6 +26,8 @@ enum op : u8 {
 	recent_row = 141, // an answer: one of them
 	match      = 142, // the stickers fitting a line, as `list sticker match|answer` (sec 1402)
 	match_row  = 143, // an answer: one of them
+	pack_id    = 144, // a pack's own id, from its art, as `get sticker ROOT` (sec 859)
+	pack_id_row = 145, // an answer: the id
 	default  = error,
 }
 
@@ -166,6 +168,11 @@ struct recent_row {
 	u8   description[description_len];
 }
 
+// ID the pack's own, the hash of its art; it names the pack's file.
+struct pack_id_row {
+	u64  id;
+}
+
 struct message {
 	u8   cmd [must_eq = 22];
 	op   op;
@@ -187,6 +194,8 @@ struct message {
 		case op.recent_row: recent_row     recent_row;
 		case op.match:      match_ask      match;
 		case op.match_row:  match_row      match_row;
+		case op.pack_id:    pack_ask       pack_id;
+		case op.pack_id_row: pack_id_row   pack_id_row;
 		default: error;
 	}
 }

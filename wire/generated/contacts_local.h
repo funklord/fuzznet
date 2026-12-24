@@ -37,6 +37,9 @@ typedef enum fzn_contacts_local_op {
 	FZN_CONTACTS_LOCAL_OP_PEOPLE_PAGE = 151,
 	FZN_CONTACTS_LOCAL_OP_PERSON_ROW = 152,
 	FZN_CONTACTS_LOCAL_OP_PERSON_MERGE = 153,
+	FZN_CONTACTS_LOCAL_OP_CHECKED = 154,
+	FZN_CONTACTS_LOCAL_OP_CHECKED_PAGE = 155,
+	FZN_CONTACTS_LOCAL_OP_CHECKED_ROW = 156,
 } fzn_contacts_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -57,6 +60,9 @@ static inline int fzn_contacts_local_op_is_known(fzn_contacts_local_op_t value)
 	case FZN_CONTACTS_LOCAL_OP_PEOPLE_PAGE:
 	case FZN_CONTACTS_LOCAL_OP_PERSON_ROW:
 	case FZN_CONTACTS_LOCAL_OP_PERSON_MERGE:
+	case FZN_CONTACTS_LOCAL_OP_CHECKED:
+	case FZN_CONTACTS_LOCAL_OP_CHECKED_PAGE:
+	case FZN_CONTACTS_LOCAL_OP_CHECKED_ROW:
 		return 1;
 	default:
 		return 0;
@@ -1347,6 +1353,220 @@ situ_err_t fzn_contacts_local_person_merge_validate(situ_view_t view);
  */
 situ_err_t fzn_contacts_local_person_merge_check(situ_view_t view, uint32_t *which);
 
+/* ---- struct checked_ask ---- */
+
+#define FZN_CONTACTS_LOCAL_CHECKED_ASK_SIZE_FIXED 4u
+#define FZN_CONTACTS_LOCAL_CHECKED_ASK_SIZE_MIN   4u
+#define FZN_CONTACTS_LOCAL_CHECKED_ASK_SIZE_MAX   4u
+
+/* INVALIDATION: nothing invalidates a checked_ask view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_contacts_local_checked_ask_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CONTACTS_LOCAL_CHECKED_ASK_SIZE_FIXED, out);
+}
+
+/** checked_ask.from : u32  at AbsoluteStatic(0x00)
+ * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_checked_ask_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 0u));
+}
+static inline void fzn_contacts_local_checked_ask_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 0u, (uint32_t)value);
+}
+
+/** How many bytes a whole `checked_ask` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_contacts_local_checked_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CONTACTS_LOCAL_CHECKED_ASK_SIZE_FIXED;
+	return have >= FZN_CONTACTS_LOCAL_CHECKED_ASK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_checked_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_checked_ask_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct checked_page ---- */
+
+#define FZN_CONTACTS_LOCAL_CHECKED_PAGE_SIZE_FIXED 9u
+#define FZN_CONTACTS_LOCAL_CHECKED_PAGE_SIZE_MIN   9u
+#define FZN_CONTACTS_LOCAL_CHECKED_PAGE_SIZE_MAX   9u
+
+/* INVALIDATION: nothing invalidates a checked_page view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_contacts_local_checked_page_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CONTACTS_LOCAL_CHECKED_PAGE_SIZE_FIXED, out);
+}
+
+/** checked_page.first : u32  at AbsoluteStatic(0x00)
+ * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_checked_page_first_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 0u));
+}
+static inline void fzn_contacts_local_checked_page_first_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 0u, (uint32_t)value);
+}
+
+/** checked_page.shown : u32  at AbsoluteStatic(0x04)
+ * size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_checked_page_shown_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 4u));
+}
+static inline void fzn_contacts_local_checked_page_shown_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 4u, (uint32_t)value);
+}
+
+#define FZN_CONTACTS_LOCAL_CHECKED_PAGE_MORE_VALUE_MAX 1u
+
+/** checked_page.more : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contacts_local_checked_page_more_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[8u]);
+}
+static inline uint8_t *fzn_contacts_local_checked_page_more_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 8u);
+}
+static inline void fzn_contacts_local_checked_page_more_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[8u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `checked_page` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_contacts_local_checked_page_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CONTACTS_LOCAL_CHECKED_PAGE_SIZE_FIXED;
+	return have >= FZN_CONTACTS_LOCAL_CHECKED_PAGE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_checked_page_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_checked_page_check(situ_view_t view, uint32_t *which);
+#define FZN_CONTACTS_LOCAL_CHECKED_PAGE_MORE_CHECK 0u
+
+/* ---- struct checked_row ---- */
+
+#define FZN_CONTACTS_LOCAL_CHECKED_ROW_SIZE_FIXED 40u
+#define FZN_CONTACTS_LOCAL_CHECKED_ROW_SIZE_MIN   40u
+#define FZN_CONTACTS_LOCAL_CHECKED_ROW_SIZE_MAX   40u
+
+/* INVALIDATION: nothing invalidates a checked_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_contacts_local_checked_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CONTACTS_LOCAL_CHECKED_ROW_SIZE_FIXED, out);
+}
+
+/** checked_row.key : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACTS_LOCAL_CHECKED_ROW_KEY_COUNT 32u
+static inline uint8_t *fzn_contacts_local_checked_row_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** checked_row.since : u64  at AbsoluteStatic(0x20)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_contacts_local_checked_row_since_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 32u));
+}
+static inline void fzn_contacts_local_checked_row_since_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 32u, (uint64_t)value);
+}
+
+/** How many bytes a whole `checked_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_contacts_local_checked_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CONTACTS_LOCAL_CHECKED_ROW_SIZE_FIXED;
+	return have >= FZN_CONTACTS_LOCAL_CHECKED_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_checked_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_checked_row_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct message ---- */
 
 #define FZN_CONTACTS_LOCAL_MESSAGE_SIZE_MIN   2u
@@ -1410,7 +1630,7 @@ static inline fzn_contacts_local_op_t fzn_contacts_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 517) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge` is
+/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge`, `checked`, `checked_page`, `checked_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -1726,6 +1946,53 @@ static inline situ_err_t fzn_contacts_local_message_body_person_merge_view(situ_
 	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_PERSON_MERGE_SIZE_FIXED, out);
 }
 
+/** message.body.checked, present when the discriminant selects `op.checked`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_checked_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 154u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_CHECKED_ASK_SIZE_FIXED, out);
+}
+
+/** message.body.checked_page, present when the discriminant selects `op.checked_page`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_checked_page_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 155u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_CHECKED_PAGE_SIZE_FIXED, out);
+}
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CHECKED_PAGE_MORE_VALUE_MAX 1u
+
+/** message.body.checked_row, present when the discriminant selects `op.checked_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_checked_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 156u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_CHECKED_ROW_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -1854,6 +2121,27 @@ static inline situ_err_t fzn_contacts_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_contacts_local_message_op_get(view) == 154u) {
+			e = fzn_contacts_local_checked_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_contacts_local_message_op_get(view) == 155u) {
+			e = fzn_contacts_local_checked_page_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_contacts_local_message_op_get(view) == 156u) {
+			e = fzn_contacts_local_checked_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -1904,6 +2192,9 @@ situ_err_t fzn_contacts_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_PEOPLE_PAGE_CHECK 13u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_PERSON_ROW_CHECK 14u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_PERSON_MERGE_CHECK 15u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CHECKED_CHECK 16u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CHECKED_PAGE_CHECK 17u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CHECKED_ROW_CHECK 18u
 
 #ifdef __cplusplus
 }

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  legs=128 legs_summary=129 leg_row=130
+  legs=128 legs_summary=129 leg_row=130 versions=131 version_page=132 version_row=133
 
 struct leg_row size=124..248
   @0x0000   1         u8         address_len  max=52
@@ -56,6 +56,22 @@ struct message size=2..250
   body case 128: legs nothing
   body case 129: legs_summary legs_summary
   body case 130: leg_row leg_row
+  body case 131: versions versions_ask
+  body case 132: version_page version_page
+  body case 133: version_row version_row
   body case default: error
 
 struct nothing size=0
+
+struct version_page size=9
+  @0x0000   1         u8         speaks
+  @0x0001   4         u32        total  big
+  @0x0005   4         u32        from  big
+
+struct version_row size=41
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         speaks
+  @0x0021   8         u64        at  big
+
+struct versions_ask size=4
+  @0x0000   4         u32        from  big

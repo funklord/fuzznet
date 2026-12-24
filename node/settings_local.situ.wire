@@ -19,7 +19,10 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136
+  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142
+
+struct backup_row size=8
+  @0x0000   8         u64        when  big
 
 struct fork_row size=44..420
   @0x0000   1         u8         subject_len  max=56
@@ -28,6 +31,12 @@ struct fork_row size=44..420
   ~         8         u64        at  big
   ~         1         u8         grounds_len  max=64
   ~         0..64     u8         grounds  sized-by=grounds_len
+  ~         2         u16        value_len  big max=256
+  ~         0..256    u8         value  sized-by=value_len
+
+struct fork_settle size=4..323
+  @0x0000   1         u8         subject_len  min=1 max=64
+  @0x0001   1..64     u8         subject  sized-by=subject_len
   ~         2         u16        value_len  big max=256
   ~         0..256    u8         value  sized-by=value_len
 
@@ -45,9 +54,24 @@ struct message size=2..422
   body case 134: value value_ask
   body case 135: value_row value_row
   body case 136: setting setting_ask
+  body case 137: fork_settle fork_settle
+  body case 138: sync_load nothing
+  body case 139: sync_row sync_row
+  body case 140: queue_row queue_row
+  body case 141: backup_when nothing
+  body case 142: backup_row backup_row
   body case default: error
 
 struct nothing size=0
+
+struct queue_row size=28..64
+  @0x0000   1         u8         name_len  min=1 max=23
+  @0x0001   1..23     u8         name  sized-by=name_len
+  ~         8         u64        now  big
+  ~         8         u64        peak  big
+  ~         8         u64        mean  big
+  ~         1         u8         trend_len  min=1 max=15
+  ~         1..15     u8         trend  sized-by=trend_len
 
 struct rule_change size=4..259
   @0x0000   1         u8         estate  max=1
@@ -67,6 +91,11 @@ struct setting_ask size=5..324
   @0x0002   1..64     u8         key  sized-by=key_len
   ~         2         u16        value_len  big max=256
   ~         0..256    u8         value  sized-by=value_len
+
+struct sync_row size=6..20
+  @0x0000   4         u32        load_pct  big
+  @0x0004   1         u8         verdict_len  min=1 max=15
+  @0x0005   1..15     u8         verdict  sized-by=verdict_len
 
 struct value_ask size=2..65
   @0x0000   1         u8         key_len  min=1 max=64

@@ -23,3 +23,8 @@ message people      0B 96 00 00 00 0A
 message people_page 0B 97 00 00 00 02 00 00 00 00
 message person_row  0B 98 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 03 41 6E 6E 07 61 40 62 2E 6F 72 67 00
 message person_merge 0B 99 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD
+
+# The contacts checked in person, sec 1979: op 154 (0x9A) on.
+message checked      0B 9A 00 00 00 00
+message checked_page 0B 9B 00 00 00 00 00 00 00 02 01
+message checked_row  0B 9C AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 69 33 C3 40

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6
@@ -27,6 +27,26 @@ enum kind : u8 unknown=error
 struct count_row size=5
   @0x0000   4         u32        count  big
   @0x0004   1         u8         more  max=1
+
+struct draft_get size=6..133
+  @0x0000   1         u8         place_len  min=1 max=128
+  @0x0001   1..128    u8         place  sized-by=place_len
+  ~         4         u32        from  big
+
+struct draft_row size=19..4115
+  @0x0000   1         u8         held  max=1
+  @0x0001   8         u64        at  big
+  @0x0009   4         u32        total  big
+  @0x000d   4         u32        from  big
+  @0x0011   2         u16        text_len  big max=4096
+  @0x0013   0..4096   u8         text  sized-by=text_len
+
+struct draft_set size=8..647
+  @0x0000   1         u8         place_len  min=1 max=128
+  @0x0001   1..128    u8         place  sized-by=place_len
+  ~         4         u32        from  big
+  ~         2         u16        text_len  big max=512
+  ~         0..512    u8         text  sized-by=text_len
 
 struct line_row size=74..714
   @0x0000   32        u8         key  big
@@ -55,10 +75,10 @@ struct mail_read size=33
   @0x0000   32        u8         id  big
   @0x0020   1         u8         read  max=1
 
-struct message size=2..1141
+struct message size=2..4117
   @0x0000   1         u8         cmd  must_eq=10
   @0x0001   1         op         op
-  @0x0002   0..1139   variant    body
+  @0x0002   0..4115   variant    body
   body switch: op
   body case 128: newest nothing
   body case 129: unread nothing
@@ -77,6 +97,9 @@ struct message size=2..1141
   body case 142: ring_row ring_row
   body case 143: typing typing
   body case 144: mute mute
+  body case 145: draft_set draft_set
+  body case 146: draft_get draft_get
+  body case 147: draft_row draft_row
   body case default: error
 
 struct mute size=25

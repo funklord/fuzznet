@@ -517,6 +517,218 @@ static inline situ_err_t fzn_messages_local_ring_edit_decode(const situ_msg_t *m
 	return SITU_OK;
 }
 
+/* `draft_set`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t place_len;
+	const uint8_t *place;	/* into your backing */
+	uint32_t place_span;
+	uint32_t from;
+	uint16_t text_len;
+	const uint8_t *text;	/* into your backing */
+	uint32_t text_span;
+} fzn_messages_local_draft_set_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_messages_local_draft_set_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_messages_local_draft_set_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_messages_local_draft_set_place_len(view);
+	*need += fzn_messages_local_draft_set_text_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_messages_local_draft_set_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_messages_local_draft_set_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_messages_local_draft_set_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_messages_local_draft_set_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->place_len = (uint8_t)fzn_messages_local_draft_set_place_len_get(view);
+	out->place_span = fzn_messages_local_draft_set_place_len(view);
+	out->place     = backing + at;
+	for (uint32_t i = 0u; i < out->place_span; i++) {
+		backing[at + i] = fzn_messages_local_draft_set_place_ptr(view)[i];
+	}
+	at += out->place_span;
+	out->from = (uint32_t)fzn_messages_local_draft_set_from_get(view);
+	out->text_len = (uint16_t)fzn_messages_local_draft_set_text_len_get(view);
+	out->text_span = fzn_messages_local_draft_set_text_len(view);
+	out->text     = backing + at;
+	for (uint32_t i = 0u; i < out->text_span; i++) {
+		backing[at + i] = fzn_messages_local_draft_set_text_ptr(view)[i];
+	}
+	at += out->text_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `draft_get`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t place_len;
+	const uint8_t *place;	/* into your backing */
+	uint32_t place_span;
+	uint32_t from;
+} fzn_messages_local_draft_get_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_messages_local_draft_get_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_messages_local_draft_get_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_messages_local_draft_get_place_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_messages_local_draft_get_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_messages_local_draft_get_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_messages_local_draft_get_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_messages_local_draft_get_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->place_len = (uint8_t)fzn_messages_local_draft_get_place_len_get(view);
+	out->place_span = fzn_messages_local_draft_get_place_len(view);
+	out->place     = backing + at;
+	for (uint32_t i = 0u; i < out->place_span; i++) {
+		backing[at + i] = fzn_messages_local_draft_get_place_ptr(view)[i];
+	}
+	at += out->place_span;
+	out->from = (uint32_t)fzn_messages_local_draft_get_from_get(view);
+	(void)at;
+	return SITU_OK;
+}
+
+/* `draft_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t held;
+	uint64_t at;
+	uint32_t total;
+	uint32_t from;
+	uint16_t text_len;
+	const uint8_t *text;	/* into your backing */
+	uint32_t text_span;
+} fzn_messages_local_draft_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_messages_local_draft_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_messages_local_draft_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_messages_local_draft_row_text_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_messages_local_draft_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_messages_local_draft_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_messages_local_draft_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_messages_local_draft_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->held = (uint8_t)fzn_messages_local_draft_row_held_get(view);
+	out->at = (uint64_t)fzn_messages_local_draft_row_at_get(view);
+	out->total = (uint32_t)fzn_messages_local_draft_row_total_get(view);
+	out->from = (uint32_t)fzn_messages_local_draft_row_from_get(view);
+	out->text_len = (uint16_t)fzn_messages_local_draft_row_text_len_get(view);
+	out->text_span = fzn_messages_local_draft_row_text_len(view);
+	out->text     = backing + at;
+	for (uint32_t i = 0u; i < out->text_span; i++) {
+		backing[at + i] = fzn_messages_local_draft_row_text_ptr(view)[i];
+	}
+	at += out->text_span;
+	(void)at;
+	return SITU_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

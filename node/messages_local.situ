@@ -31,6 +31,9 @@ enum op : u8 {
 	ring_row    = 142, // an answer: the call's id
 	typing      = 143, // this user typing, or stopped, to a contact or a group (sec 1785)
 	mute        = 144, // a conversation muted, or no longer
+	draft_set   = 145, // what is typed and not sent kept, a piece at a time (sec 1760)
+	draft_get   = 146, // what is kept, a piece from where asked
+	draft_row   = 147, // an answer: a piece of it
 	default     = error,
 }
 
@@ -195,6 +198,34 @@ struct mute {
 	u8   on [max = 1];
 }
 
+// PLACE the client's own name for where it was typed. TEXT a piece of it
+// FROM bytes in: from 0 it replaces what was kept, past 0 it follows what is
+// held, which must end at FROM. No TEXT at 0 lets it go.
+struct draft_set {
+	u8   place_len [min = 1, max = 128];
+	u8   place[place_len];
+	u32  from;
+	u16  text_len [max = 512];
+	u8   text[text_len];
+}
+
+struct draft_get {
+	u8   place_len [min = 1, max = 128];
+	u8   place[place_len];
+	u32  from;
+}
+
+// HELD 0 for nothing kept there, the rest then 0. AT when it was last
+// changed, seconds; TOTAL its bytes; TEXT the piece FROM bytes in.
+struct draft_row {
+	u8   held [max = 1];
+	u64  at;
+	u32  total;
+	u32  from;
+	u16  text_len [max = 4096];
+	u8   text[text_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 10];
 	op   op;
@@ -217,6 +248,9 @@ struct message {
 		case op.ring_row:   ring_row   ring_row;
 		case op.typing:     typing     typing;
 		case op.mute:       mute       mute;
+		case op.draft_set:  draft_set  draft_set;
+		case op.draft_get:  draft_get  draft_get;
+		case op.draft_row:  draft_row  draft_row;
 		default: error;
 	}
 }

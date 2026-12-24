@@ -16,6 +16,9 @@ enum op : u8 {
 	legs         = 128, // every leg, as `list leg` lists them
 	legs_summary = 129, // an answer: what the table could not hold
 	leg_row      = 130, // an answer: one leg
+	versions     = 131, // hosts too old or too new to talk to, as `list version FROM` (sec 1759)
+	version_page = 132, // an answer: the page's place, and what this host speaks
+	version_row  = 133, // an answer: one host
 	default      = error,
 }
 
@@ -67,6 +70,27 @@ struct leg_row {
 	u8   way[way_len];
 }
 
+// FROM the first host of the page.
+struct versions_ask {
+	u32  from;
+}
+
+// SPEAKS the generation of frames this host speaks; TOTAL the hosts listed;
+// FROM where this page starts.
+struct version_page {
+	u8   speaks;
+	u32  total;
+	u32  from;
+}
+
+// KEY the host's; SPEAKS its generation, 0 for one from before it was told;
+// AT when it was last heard, seconds.
+struct version_row {
+	u8   key[32];
+	u8   speaks;
+	u64  at;
+}
+
 struct message {
 	u8   cmd [must_eq = 12];
 	op   op;
@@ -75,6 +99,9 @@ struct message {
 		case op.legs:         nothing      legs;
 		case op.legs_summary: legs_summary legs_summary;
 		case op.leg_row:      leg_row      leg_row;
+		case op.versions:     versions_ask versions;
+		case op.version_page: version_page version_page;
+		case op.version_row:  version_row  version_row;
 		default: error;
 	}
 }

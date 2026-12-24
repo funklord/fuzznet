@@ -106,6 +106,16 @@ static void probe_estate(void)
 	}
 }
 
+/* NO CONTACT IS CHECKED on a fresh host; any said is counted wrong. */
+static void checked_none(void *ctx, const uint8_t key[32], uint64_t checked_s)
+{
+	(void)ctx;
+	(void)key;
+	(void)checked_s;
+	failed++;
+	fprintf(stderr, "rpc_probe: a fresh host said a contact was checked\n");
+}
+
 int main(int argc, char **argv)
 {
 	static fzn_rpc_status_resp_t status;
@@ -413,6 +423,53 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_library_duplicates, 0, &total, &next, probe_group, NULL);
 		BINARY(fzn_rpc_library_duplicate_copies, 0, &total, &next, probe_copy, NULL);
 		free(roots);
+	}
+
+	/* MORE VERBS MOVED IN BINARY, 2026-12-23 (sec 1979): each answered in
+	 * binary and read; what is typed kept past a piece's room, read back
+	 * whole and let go. */
+	{
+		static fzn_rpc_version_row_t versions[4];
+		static fzn_rpc_sync_load_t binary_load;
+		static char typed[700], back[700];
+		static const char *const bins[] = { "fzn_rpc_sync_load", "fzn_rpc_backup_when", "fzn_rpc_version_list",
+			                            "fzn_rpc_contacts_checked", "fzn_rpc_draft_set", "fzn_rpc_draft_get",
+			                            "fzn_rpc_draft_set none" };
+		uint64_t when = 1;
+		unsigned speaks = 0;
+		size_t got = 0;
+		int k = 0;
+
+		memset(typed, 'q', sizeof typed);
+#define BIN(call, ...)                                                                                   \
+	do {                                                                                             \
+		said(#call, call(&c, __VA_ARGS__));                                                      \
+		if (strncmp(c.asked, "binary ", 7) != 0) {                                               \
+			failed++;                                                                        \
+			fprintf(stderr, "rpc_probe: %s was not answered in binary: %s\n", bins[k], c.asked); \
+		}                                                                                        \
+		k++;                                                                                     \
+	} while (0)
+		BIN(fzn_rpc_sync_load, &binary_load);
+		BIN(fzn_rpc_backup_when, &when);
+		BIN(fzn_rpc_version_list, &speaks, versions, 4, &count);
+		BIN(fzn_rpc_contacts_checked, checked_none, NULL);
+		BIN(fzn_rpc_draft_set, "probe/draft", 11, typed, sizeof typed);
+		BIN(fzn_rpc_draft_get, "probe/draft", 11, back, sizeof back, &got);
+		made++;
+		if (got != sizeof typed || memcmp(back, typed, sizeof typed) != 0 || !binary_load.verdict[0] || !speaks
+		    || when) {
+			failed++;
+			fprintf(stderr, "rpc_probe: what was asked in binary read wrong: typed %zu back, verdict %s, speaks %u, "
+			                "backed up %llu\n", got, binary_load.verdict, speaks, (unsigned long long)when);
+		}
+		BIN(fzn_rpc_draft_set, "probe/draft", 11, "", 0);
+#undef BIN
+		made++;
+		if (fzn_rpc_draft_get(&c, "probe/draft", 11, back, sizeof back, &got) != FZN_RPC_OK || got) {
+			failed++;
+			fprintf(stderr, "rpc_probe: what was typed was let go and is still there: %zu bytes\n", got);
+		}
 	}
 
 	if (failed) {

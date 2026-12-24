@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  packs=128 pack_row=129 items=130 item_row=131 keep=132 kept=133 forget=134 reference=135 referenced=136 art=137 drawn=138 put=139 recent=140 recent_row=141 match=142 match_row=143
+  packs=128 pack_row=129 items=130 item_row=131 keep=132 kept=133 forget=134 reference=135 referenced=136 art=137 drawn=138 put=139 recent=140 recent_row=141 match=142 match_row=143 pack_id=144 pack_id_row=145
 
 struct art_ask size=85..1107
   @0x0000   81        sticker_ask sticker  big
@@ -93,12 +93,17 @@ struct message size=2..1286
   body case 141: recent_row recent_row
   body case 142: match match_ask
   body case 143: match_row match_row
+  body case 144: pack_id pack_ask
+  body case 145: pack_id_row pack_id_row
   body case default: error
 
 struct nothing size=0
 
 struct pack_ask size=32
   @0x0000   32        u8         root  big
+
+struct pack_id_row size=8
+  @0x0000   8         u64        id  big
 
 struct pack_row size=43..298
   @0x0000   32        u8         root  big

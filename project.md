@@ -96658,3 +96658,39 @@ Three faults in the sticker editor, found by softkeys' session typing into the v
 
 **Tests:** `sticker_editor_view_test`, typing_keeps_the_focus (keys sent to the focus widget,
 across a turn each way); `keyboard_test`, 7 checks. Sabotage: four entries.
+## 1979. The local leg in binary: forks, the sync load, versions, checks and drafts, 2026-12-23 {#local-binary-t3}
+
+Status:  settled 2026-12-23
+Decides: local-binary-t3
+
+Sec 1101's step 2 for eight typed calls that spoke text alone. Each asks in binary first and falls
+back to its verb where the node answers malformed, as sec 1958's do; no CMD was taken.
+
+- **SETTINGS (24), ops 137-142** (`node/settings_local.situ`): `fork_settle` (`fzn_rpc_fork_settle`
+  for a setting's subject, `set setting estate`; a contact's name is still settled by renaming the
+  contact), `sync_load` answered by a `sync_row` and a `queue_row` a queue (`fzn_rpc_sync_load`),
+  and `backup_when` answered by a `backup_row`, 0 for never (`fzn_rpc_backup_when`). The telemetry
+  category has no local schema, so the sync load is the settings'.
+- **REACH (12), ops 131-133**: `versions` answered by a `version_page` and a `version_row` a host
+  (`fzn_rpc_version_list`), page after page as the verb's.
+- **STICKERS (22), ops 144-145**: `pack_id` answered by a `pack_id_row`. `fzn_rpc_sticker_file_write`
+  asks it, and asks the pack's stickers and a reference through the typed calls that are binary
+  already; writing the file stays `get file`, the files category's, for whoever moves that.
+- **CONTACTS (11), ops 154-156**: `checked` answered by a `checked_page` and a `checked_row` a
+  contact (`fzn_rpc_contacts_checked`).
+- **MESSAGES (10), ops 145-147**: `draft_set` and `draft_get` answered by a `draft_row`
+  (`fzn_rpc_draft_set`, `fzn_rpc_draft_get`). A piece kept is the node's own (512 bytes, what
+  `node/drafts.c` takes a request), from 0 replacing what was kept and past it following it, no
+  text at 0 letting it go; a piece read is up to 4096 bytes, raw, where a reply line held about a
+  thousand escaped.
+
+**The node runs each but the sync load through its verb's own handler** (`local_moved_more` in
+node/daemon.c, through `moved_ask`), so every check, refusal and publication is the verb's; the
+sync load is read from the counts `get sync-load` says, and like it is any local caller's. The
+rest are this node's own user's.
+
+**Tested:** `rpc_test`'s `test_moved_more_in_binary` (each request's bytes, rows read, a draft
+past a piece's room asked in two from where the first ended, a pack written as a file reading its
+id from a row, and seven calls asked again by the verb on a node reading none); `rpc_probe` in
+`live_rpc` a (six calls answered in binary on a running node, a 700-byte draft read back whole and
+let go). Seven sabotage entries.
