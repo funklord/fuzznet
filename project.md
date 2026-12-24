@@ -95994,9 +95994,7 @@ pruned the copies, each over the others. Two estates on one machine pruned each 
   rules over segments and entries, the flight recorders of processes gone, the archive, the
   copies' rules. Every daemon still writes its own lines, and says once that another keeps it.
   Without the claim file built, each keeps it as before.
-- *Not yet:* the bucket layer still offers the directory's segments to the estate from every
-  daemon in it, under each host's name, and lands a peer's copies through one temporary name
-  (`node/log_buckets.c`); the next step of the same task.
+- **And only the keeper offers it**, and lands the peers' copies there: sec 1993.
 
 **Tests:** `tool/live_archive.py` e: two daemons of two stores on one log directory, one keeps
 it and the other only writes. Sabotage: one entry.
@@ -96049,6 +96047,7 @@ set a switch's object `on`, once a minute, signed by different hosts.
   program's too.
 - *Measured only in part:* `live_hostup` b sees A wake R by the claim; two programs of one
   machine waking at once is not yet run by a test.
+- **AcoustID is asked by one program of a machine too**, by the claim `acoustid`: sec 1993.
 
 **Tests:** `tool/live_hostup.py` b. Sabotage: one entry (caught by b's line).
 ## 1949. The key a host is in charge as, said to the estate, 2026-12-23 {#acts-as}
@@ -97651,3 +97650,40 @@ between apps of their own keys, both logs and the three on the list. Sabotage: t
 **Left:** fuzzypickles, and any app taking the file up, copies it and names
 the others' digests; until fuzzypickles does, nothing changes for it, as it
 is alone.
+
+## 1993. Only a log directory's keeper offers it, and one program of a machine asks AcoustID, 2026-12-24 {#log-offered-once}
+
+Status:  settled 2026-12-24
+Decides: log-offered-once
+
+Dirigent tasks 48 and 50, finishing what sec 1945 and 1947 left. Sec 1945 gave a log directory's
+upkeep to the program holding its `.upkeep.claim`, and said that the bucket layer did not follow
+yet: every daemon on the directory took every program's packed segments as its own host's items,
+offered them to the estate under its name, cut the shared archive's fossils into pieces as its
+own, and landed a peer's copies through one staging name, `copy/HOST/.NAME.new`, over each other.
+And every daemon of a machine holding a tune printed it and asked AcoustID after it (sec 1459,
+1463), under the one key the person set -- each lookup doubled against a service that limits a
+key's rate.
+
+- **Only the keeper of the log directory offers it** (`kept_elsewhere` in `node/log_buckets.h`,
+  set each round from the claim): it takes the directory's and the archive's segments as items,
+  exchanges logs and pieces with its peers, takes pieces pushed to it, and cuts fossils. Another
+  on the directory takes none, lands and wants no copy, and says once that the keeper does; what
+  it held already is still served, and let go as its file goes. The segments are offered under the
+  keeper's host key, which signed them when it packed them.
+- **One program of a machine asks AcoustID**, the one holding the machine's claim `acoustid`, by
+  `machine_claimed` as wake does (sec 1947). The others still hear and print every tune; their
+  child is handed no key, and a tune they hold is not queued again to be named. When the one ends,
+  the next to ask takes the claim and asks after what is still unnamed.
+- *A cost, said:* a tune held only by a program that does not hold the claim -- programs on
+  stores apart, not of one estate -- goes unnamed until one that holds it asks. Programs of one
+  store, or of one estate whose catalogue they share, do not meet it.
+
+**Tests:** `log_buckets_test` (a directory kept elsewhere: no segment taken, no copy landed pulled
+or pushed, no staging file; kept again, both as before); `tool/live_archive.py` e (the second
+daemon says it offers nothing, and a round of its own takes none of the directory's segments);
+`tool/live_identify.py` g (B on A's machine hears its tune and asks AcoustID nothing, and
+nothing is queued again; A stopped, B asks once and names it). Each entry below, applied, fails
+its test: e reads the second offering the directory, g reads B asking beside A. Sabotage: three
+entries, `log-dir-offered-by-all`, `log-copy-landed-by-all` and
+`acoustid-undelegated`.

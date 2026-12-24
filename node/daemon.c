@@ -5605,7 +5605,9 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	srv.takers[FZN_BUCKETS_RECORDS] = node_records.b ? &records_filer : NULL;
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 	srv.takers[FZN_BUCKETS_LOGS] = logs_up() ? &logs_filer : NULL;
-	srv.takers[FZN_BUCKETS_PIECES] = pieces_ready ? &pieces_filer : NULL;
+	/* PIECES PLACED ON THE ARCHIVE'S KEEPER, sec 1993: the pieces' directory
+	 * is the shared archive's. */
+	srv.takers[FZN_BUCKETS_PIECES] = pieces_ready && !node_logs.kept_elsewhere ? &pieces_filer : NULL;
 #endif
 	srv.sender = sender;
 	return fzn_reconcile_serve(&srv, request, request_len, reply, reply_cap);
@@ -6710,9 +6712,25 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 		if (logs_up()) {
 			size_t taken = 0, let_go = 0;
 
+			/* ONLY THE KEEPER OF THE LOG DIRECTORY OFFERS IT, sec 1993: every
+			 * daemon on it took every program's segments as its own host's,
+			 * offered them to the estate under its name, and landed the
+			 * peers' copies through one staging name. */
+			{
+				static int told;
+
+				node_logs.kept_elsewhere = !log_upkeep_ours();
+				if (node_logs.kept_elsewhere && !told)
+					say(FZN_ENTRY_NOTE, "log/copy", "the program keeping the log directory %s offers its "
+					    "segments to the estate, and keeps the copies: this one neither", dlog.logger.dir);
+				told = node_logs.kept_elsewhere;
+			}
 			if (!fzn_log_buckets_scan(&node_logs, &taken, &let_go))
 				say(FZN_ENTRY_WARNING, "log/copy", "taking this host's segments as items "
 				                                   "failed part way");
+			else if (taken)
+				say(FZN_ENTRY_INFO, "log/copy", "%zu segment(s) of the log directory %s offered to the "
+				    "estate", taken, dlog.logger.dir);
 			node_logs.own_rules = logs_own;
 			node_logs.n_own = fzn_retain_select_here(gathered, n, dlog.host, here_machine(),
 			                                         logs_own);
@@ -6720,7 +6738,8 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			node_logs.n_copy = fzn_retain_select_copies(gathered, n, dlog.host,
 			                                             here_machine(), logs_copy);
 			node_logs.now_us = wall_ms() * 1000u;
-			cut_fossils(pulls, npulls);
+			if (!node_logs.kept_elsewhere)
+				cut_fossils(pulls, npulls);
 		}
 #endif
 	}
@@ -6852,7 +6871,9 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 		/* AND LOGS, both ways, sec 571: what this host is served of the
 		 * peer's -- its own, or every source's with the retention
 		 * capability -- and what the peer may hold of this host's. */
-		if (logs_ready) {
+		/* NOT BY ONE THAT LEAVES THE LOG DIRECTORY TO ANOTHER, sec 1993: the
+		 * keeper exchanges its segments and its copies. */
+		if (logs_ready && !node_logs.kept_elsewhere) {
 			struct serving_to to = {
 				pulls[t].is_root_at ? node_apply.root : pulls[t].node, -1
 			};
@@ -6877,8 +6898,9 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 				segments_pushed += lt.sent;
 		}
 		/* AND PIECES, sec 597: those placed on this host fetched, those
-		 * placed on the peer pushed, through the same gate. */
-		if (pieces_ready) {
+		 * placed on the peer pushed, through the same gate -- by the
+		 * archive's keeper, sec 1993. */
+		if (pieces_ready && !node_logs.kept_elsewhere) {
 			struct serving_to to = { pulls[t].pairing.node, -1 };
 			fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
 			fzn_reconcile_bucket_tally_t pt;
@@ -26902,6 +26924,31 @@ static int sound_key_set(void)
 	return 1;
 }
 
+/* ONE PROGRAM OF A MACHINE ASKS ACOUSTID, sec 1993, by the claim `acoustid`, as one wakes
+ * (sec 1947): every daemon of a machine holding a tune printed it and asked after it, under the
+ * one key the person set -- each lookup doubled, against a service that limits a key's rate. The
+ * others still hear and print every tune; they leave its naming to the one. 1 where this program
+ * is the one, or goes on alone. */
+static int acoustid_delegated(void)
+{
+#ifdef FZN_RECORD_STORE_FILE_ON
+	static struct machine_claim mc;
+	static int told;
+	int fresh = 0;
+	const int got = machine_claimed(&mc, "acoustid", &fresh);
+
+	if (got > 0 && fresh)
+		say(FZN_ENTRY_NOTE, "sound", "this program asks AcoustID for every program of this machine");
+	if (got == 0 && !told)
+		say(FZN_ENTRY_NOTE, "sound", "another program of this machine asks AcoustID: not this one");
+	if (got == 0)
+		told = 1;
+	return got != 0;
+#else
+	return 1;
+#endif
+}
+
 /* Where AcoustID is asked: its own address, or in a build with faults on,
  * FZN_TEST_ACOUSTID_URL, a test's own server. */
 static const char *sound_url(void)
@@ -26989,7 +27036,8 @@ static int sound_wanted(const uint8_t root[FZN_PUBKEY_LEN])
 	if (catalog_says(root, "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u)
 	    && (what == SOUND_PICTURE
 	        || (catalog_says(root, "heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u)
-	            && (!sound_key_set() || !sound_identifiable(root) || catalog_says(root, "identified", "1", 1u)))))
+	            && (!sound_key_set() || !sound_identifiable(root) || catalog_says(root, "identified", "1", 1u)
+	                || !acoustid_delegated()))))
 		return 0;
 	if (sound_pid > 0 && memcmp(sound_root, root, FZN_PUBKEY_LEN) == 0)
 		return 0;
@@ -27257,7 +27305,7 @@ static void sound_start(void)
 		ref.length = st.length;
 		/* THE CHILD'S COPY of the key, as the setting stands now -- none for
 		 * a tune that may not be asked after. */
-		if (!sound_key_set() || !sound_identifiable(sound_root))
+		if (!sound_key_set() || !sound_identifiable(sound_root) || !acoustid_delegated())
 			sound_key[0] = '\0';
 		sound_kind = sound_what(sound_root);
 		{

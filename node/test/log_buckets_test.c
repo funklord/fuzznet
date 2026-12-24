@@ -619,6 +619,42 @@ static void test_pushed(void)
 	CHECK(count_in(copies, ".log.zst") == 3u, "B does not hold A's three segments as copies");
 }
 
+/* A LOG DIRECTORY ANOTHER PROGRAM KEEPS, sec 1993: A, leaving it to its
+ * keeper, takes none of its segments as its own; B, so too, lands none of
+ * A's pulled or pushed, and leaves no staging file. Each kept again takes
+ * them as before. */
+static void test_kept_elsewhere(void)
+{
+	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
+	char copies[300];
+	fzn_reconcile_bucket_tally_t t;
+	fzn_bucket_t k[4];
+	size_t taken = 9, n = 9;
+
+	fresh();
+	CHECK(a_logs(), "fixture: A's three packed segments");
+	lb_a.kept_elsewhere = 1;
+	CHECK(fzn_log_buckets_scan(&lb_a, &taken, NULL) && taken == 0u
+	              && fzn_buckets_list(&A, FZN_BUCKETS_LOGS, k, 4u, &n) == FZN_BUCKETS_OK && n == 0u,
+	      "a directory another keeps was taken as this host's");
+	lb_a.kept_elsewhere = 0;
+	CHECK(fzn_log_buckets_scan(&lb_a, &taken, NULL) && taken == 3u,
+	      "kept again, A did not take its three segments");
+	lb_b.kept_elsewhere = 1;
+	copy_dir_of(dir_b, key_a, copies, sizeof(copies));
+	(void)pull_b(&t);
+	CHECK(t.applied == 0u && count_in(copies, ".log.zst") == 0u && count_in(copies, ".new") == 0u,
+	      "a copy was landed by a program that does not keep its directory");
+	CHECK(fzn_reconcile_push(&A, FZN_BUCKETS_LOGS, NULL, &filer_a, NULL, to_b, NULL, reply,
+	                         sizeof(reply), &t)
+	                      == FZN_RECONCILE_OK
+	              && count_in(copies, ".log.zst") == 0u && count_in(copies, ".new") == 0u,
+	      "a pushed copy was landed by a program that does not keep its directory");
+	lb_b.kept_elsewhere = 0;
+	CHECK(pull_b(&t) == FZN_RECONCILE_OK && t.applied == 3u && count_in(copies, ".log.zst") == 3u,
+	      "kept again, B did not pull A's three segments");
+}
+
 /* A SEGMENT IS ITS ID'S, AND ITS MONTH'S: a name changed in flight -- which
  * no signature covers -- is refused by its id, and one offered under
  * another month than it closed in is refused by its name. */
@@ -917,6 +953,7 @@ int main(void)
 	test_a_copy_verified_in_steps();
 	test_wanted_by_the_rules();
 	test_pushed();
+	test_kept_elsewhere();
 	test_its_id_and_its_month();
 	test_removed_and_repacked();
 	test_archived_still_held();

@@ -68,6 +68,13 @@ typedef struct fzn_log_buckets {
 	const fzn_retain_rule_t *copy_rules;
 	size_t n_copy;
 	uint64_t now_us;
+	/* KEPT BY ANOTHER PROGRAM, sec 1945, 1993: 1 where another daemon on the
+	 * same log directory holds its upkeep claim. This one then takes none
+	 * of the directory's segments as its host's -- the keeper offers them,
+	 * under its own key, which signed them -- and lands and wants no copy,
+	 * which the keeper lands. What it holds already is still read and let
+	 * go as its file goes. 0 after init. */
+	int kept_elsewhere;
 	/* HOW FAR A COPY MAY UNPACK, sec 750: a copy of `subject`'s is checked
 	 * within the larger of `segment_of`'s answer -- the size `subject`
 	 * rotates its log at, 0 when not known -- and `copy_floor`, plus a line

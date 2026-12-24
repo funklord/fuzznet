@@ -21,6 +21,11 @@ into the store as a library does:
     f  with the key set, a `video/` is heard and AcoustID is not asked of it
        -- a person's own recording, which a key for their music did not ask
        to have fingerprinted (sec 1464) -- and asking again queues nothing
+    g  a second store's daemon on the same machine (one XDG_RUNTIME_DIR), the
+       key set and a tune of its own put in: A holds the machine's claim
+       `acoustid` (sec 1993), so B hears the tune and asks AcoustID nothing,
+       and asking again queues nothing; A stopped, B takes the claim over and
+       asks after the tune once
 
 Against a daemon that sends with no key, phase a counts a request; against one
 that never asks again once heard, phase b times out.
@@ -96,13 +101,16 @@ def main(argv):
 		run.scratch = scratch
 		store = os.path.join(scratch, "a")
 		sock = os.path.join(sock_dir, "a")
+		# THE MACHINE'S CLAIMS, sec 1993: this run's own, not the account's.
+		os.environ["XDG_RUNTIME_DIR"] = os.path.join(scratch, "run")
+		os.mkdir(os.environ["XDG_RUNTIME_DIR"], 0o700)
 
-		def listed(root):
+		def listed(root, at=None):
 			"""`root`'s catalogue as {name: value}: `ok LIVE FROM ROWS...`, as
 			many rows as a reply holds, so asked again from where it ended."""
 			out, rows = {}, 0
 			while True:
-				reply = ask(sock, "list catalog %s %d" % (root, rows)).split()
+				reply = ask(at or sock, "list catalog %s %d" % (root, rows)).split()
 				if len(reply) < 3 or reply[0] != "ok":
 					raise failed("list catalog answered %r" % reply)
 				for row in reply[3:]:
@@ -112,13 +120,13 @@ def main(argv):
 				if rows >= int(reply[1]) or len(reply) == 3:
 					return out
 
-		def until(root, what, done):
+		def until(root, what, done, at=None):
 			while time.monotonic() < live_trim.DEADLINE:
-				got = listed(root)
+				got = listed(root, at)
 				if done(got):
 					return got
 				time.sleep(0.2)
-			raise failed("%s: never came; the tune lists %r" % (what, listed(root)))
+			raise failed("%s: never came; the tune lists %r" % (what, listed(root, at)))
 
 		try:
 			os.mkdir(store)
@@ -221,6 +229,39 @@ def main(argv):
 				             % (got, len(acoustid.asked) - before, again))
 			print("livecheck: f: a video heard at %s BPM, AcoustID not asked of it, nothing queued again"
 			      % got["bpm"])
+
+			# g: ONE PROGRAM OF A MACHINE ASKS ACOUSTID, sec 1993.
+			store_b = os.path.join(scratch, "b")
+			sock_b = os.path.join(sock_dir, "b")
+			os.mkdir(store_b)
+			command(run, ["--fuzznet-dir=" + store_b, "--new-root"], None)
+			started.append(daemon(run, "b", store_b, sock_b, extra=["--udp-port=%d" % (int(port) + 1)]))
+			started[-1].wait_for(ROUND_DONE_RE, "B's round")
+			expect(sock_b, "g", "set setting estate media/acoustid test-key", "ok")
+			b_path = os.path.join(scratch, "b.wav")
+			with open(tune_path, "rb") as src, open(b_path, "wb") as dst:
+				dst.write(src.read() + b"\0" * 64)
+			reply = ask(sock_b, "put file " + b_path)
+			if not reply.startswith("ok "):
+				raise failed("g: put file on B answered %r" % reply)
+			b_tune = reply.split()[1][:64]
+			expect(sock_b, "g", "add catalog %s kind audio/wav" % b_tune, "ok")
+			before = len(acoustid.asked)
+			ask(sock_b, "add sound " + b_tune)
+			got = until(b_tune, "g: B's hearing", lambda g: g.get("heard") == "1", sock_b)
+			again = ask(sock_b, "add sound " + b_tune).split()
+			if len(acoustid.asked) != before or "identified" in got or again != ["ok", "0", "0"]:
+				raise failed("g: beside A, B lists %r, asked AcoustID %d time(s), asked again: %r"
+				             % (got, len(acoustid.asked) - before, again))
+			started.pop(0).stop()
+			reply = ask(sock_b, "add sound " + b_tune)
+			if reply.split()[:2] != ["ok", "1"]:
+				raise failed("g: A stopped, B's add sound answered %r" % reply)
+			got = until(b_tune, "g: B's identity once A stopped", lambda g: g.get("identified") == "1", sock_b)
+			if len(acoustid.asked) != before + 1 or got.get("acoustid") != ACOUSTID:
+				raise failed("g: A stopped, B asked AcoustID %d time(s) and lists %r"
+				             % (len(acoustid.asked) - before, got))
+			print("livecheck: g: beside A, B heard its tune and left AcoustID to A; A stopped, B asked once")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

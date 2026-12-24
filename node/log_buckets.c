@@ -331,6 +331,10 @@ int fzn_log_buckets_scan(fzn_log_buckets_t *lb, size_t *taken, size_t *let_go)
 		*let_go = 0;
 	if (!lb || !lb->b)
 		return 0;
+	/* THE DIRECTORY ANOTHER KEEPS, sec 1993: its segments are the
+	 * keeper's to offer, so only what is held is swept. */
+	if (lb->kept_elsewhere)
+		return sweep(lb, let_go);
 	ok = scan_dir(lb, lb->dir, taken, let_go);
 	if (lb->archive[0])
 		ok = scan_dir(lb, lb->archive, taken, let_go) && ok;
@@ -568,6 +572,11 @@ static int item_wanted(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_
 
 	if (!lb)
 		return 1;
+	/* NO COPY WANTED IN A DIRECTORY ANOTHER KEEPS, sec 1993, fetched or
+	 * pushed: two programs landing one copy wrote one staging name over
+	 * each other. */
+	if (lb->kept_elsewhere)
+		return 0;
 	if (memcmp(subject, lb->self, 32u) == 0)
 		return month_held(lb->own_rules, lb->own_rules ? lb->n_own : 0u, month, lb->now_us);
 	if (!lb->copy_rules || lb->n_copy > FZN_RETAIN_RULES_MAX)

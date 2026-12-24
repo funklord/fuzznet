@@ -10538,6 +10538,27 @@ SABOTAGES = [
 		"every daemon on a log directory packs, prunes and archives it by its own rules; live_archive e -- sec 1945",
 	),
 	(
+		"log-dir-offered-by-all",
+		"node/log_buckets.c",
+		"\tif (lb->kept_elsewhere)\n\t\treturn sweep(lb, let_go);\n",
+		"",
+		"every daemon on a log directory offers its segments to the estate as its own host's; log_buckets_test, live_archive e -- sec 1993",
+	),
+	(
+		"log-copy-landed-by-all",
+		"node/log_buckets.c",
+		"\tif (lb->kept_elsewhere)\n\t\treturn 0;\n",
+		"",
+		"every daemon on a log directory lands the peers' copies through one staging name; log_buckets_test -- sec 1993",
+	),
+	(
+		"acoustid-undelegated",
+		"node/daemon.c",
+		"\t\tif (!sound_key_set() || !sound_identifiable(sound_root) || !acoustid_delegated())\n",
+		"\t\tif (!sound_key_set() || !sound_identifiable(sound_root))\n",
+		"every program of a machine asks AcoustID after the tunes it holds, not the one holding its claim; live_identify g -- sec 1993",
+	),
+	(
 		"hostup-user-tag-without-uid",
 		"node/hostup_user.c",
 		"\t\t(void)snprintf(who + at, cap - at, \"-%lu\", (unsigned long)uid);\n",

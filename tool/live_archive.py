@@ -16,7 +16,9 @@ One store, its log directory kept across runs, its segments small:
        the archive's own rules (sec 589) prune all but its newest fossil,
        which still verifies alone
     e  a second store's daemon on the same log directory, beside the first (sec 1945): one
-       keeps the directory, packing and pruning it, and the other only writes its lines
+       keeps the directory, packing and pruning it, and the other only writes its lines;
+       nor does the other offer the directory's segments to the estate as its host's, or
+       land copies there (sec 1993): it says so, and a round of its own takes none
 
 Against a daemon that does not archive, phase b fails at its line; against
 one whose archive breaks the chain, phase c does.
@@ -174,9 +176,18 @@ def main(argv):
 				try:
 					second.wait_for(re.compile(r"another program keeps the log directory"),
 					                "the second leaving the directory to the first", 60.0)
+					second.wait_for(re.compile(r"offers its segments to the estate, and keeps the copies: this one neither"),
+					                "the second offering none of the directory's segments", 60.0)
+					second.wait_for(ROUND_END_RE, "the second's round", 60.0)
 					second.err.flush()
-					if re.search(r"this program keeps the log directory", open(second.err_path, errors="replace").read()):
+					said = open(second.err_path, errors="replace").read()
+					if re.search(r"this program keeps the log directory", said):
 						raise failed("e: both programs kept the log directory")
+					# SOMETHING TO TAKE, which a second that offered would have.
+					if not packed_in(logs) + packed_in(archive):
+						raise failed("e: the directory holds no packed segment to offer")
+					if re.search(r"segment\(s\) of the log directory .* offered to the estate", said):
+						raise failed("e: the second offered the directory's segments as its own")
 				finally:
 					second.stop()
 			finally:
