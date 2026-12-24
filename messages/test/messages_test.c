@@ -2605,6 +2605,16 @@ static void test_what_is_still_to_settle(void)
 	loads = index_loads + state_loads + line_loads;
 	CHECK(read_unsettled(&A) && n_unsettled == 4u && index_loads + state_loads + line_loads - loads <= 4u * 8u + 4u,
 	      "a store from before the set was walked for it twice");
+	/* TAKEN BACK, it is owed no more (fuzzypickles, 2026-12-24): nobody waits for the line. */
+	CHECK(deep_mark(&A, X, owed_k[0], FZN_MESSAGE_UNSENT) && read_unsettled(&A) && n_unsettled == 3u,
+	      "a line taken back was still listed as owed");
+	{
+		size_t i, found = 0;
+
+		for (i = 0; i < n_unsettled; i++)
+			found += fzn_get_be32(unsettled[i].id) == owed_k[0];
+		CHECK(!found, "the line taken back was among those still to settle");
+	}
 	deep_clear();
 }
 

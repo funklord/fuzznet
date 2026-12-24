@@ -10419,6 +10419,13 @@ SABOTAGES = [
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
+		"unsent-line-still-owed",
+		"messages/messages.c",
+		"\treturn state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_UNSENT;\n}\n",
+		"\treturn state == FZN_MESSAGE_SETTLED;\n}\n",
+		"a line taken back is listed as owed for good; messages_test -- sec 1989",
+	),
+	(
 		"backup-name-taken-found-late",
 		"node/backup_file.c",
 		"\tif (lstat(path, &st) == 0)\n\t\tok = no(why, \"a file of that name is there already\");\n\telse if (!b->rng",
@@ -31493,8 +31500,8 @@ SABOTAGES = [
 	(
 		"rpc-deliveries-binary-settled-kept",
 		"local/rpc.c",
-		"\t\t    || state == FZN_RPC_LINE_SETTLED || out->count >= FZN_RPC_DELIVERY_LIST_MAX)\n",
-		"\t\t    || out->count >= FZN_RPC_DELIVERY_LIST_MAX)\n",
+		"\t\t    || state == FZN_RPC_LINE_SETTLED || state == FZN_RPC_LINE_UNSENT\n",
+		"\t\t    || state == FZN_RPC_LINE_UNSENT\n",
 		"a line settled is listed as still being delivered -- sec 1180",
 	),
 	(
@@ -33070,8 +33077,8 @@ SABOTAGES = [
 	(
 		"owed-settled-kept",
 		"messages/messages.c",
-		"\tif (state == FZN_MESSAGE_SETTLED)\n\t\treturn owed_take(m, contact, id);\n",
-		"\tif (state == FZN_MESSAGE_SETTLED)\n\t\treturn 1;\n",
+		"\tif (owed_none(state))\n\t\treturn owed_take(m, contact, id);\n",
+		"\tif (owed_none(state))\n\t\treturn 1;\n",
 		"a line that settles stays among those still to settle, so what is owed reads every line sent again; messages_test -- sec 1989",
 	),
 	(
@@ -33084,7 +33091,7 @@ SABOTAGES = [
 	(
 		"owed-again-not-put-back",
 		"messages/messages.c",
-		"\treturn len != STATE_LEN || held[0] != FZN_MESSAGE_SETTLED || owed_again(m, contact, id);\n",
+		"\treturn len != STATE_LEN || !owed_none(held[0]) || owed_again(m, contact, id);\n",
 		"\treturn 1;\n",
 		"a settled line owed again by a later mark is not owed; messages_test -- sec 1989",
 	),

@@ -97519,6 +97519,12 @@ fails at a997cb61. **Sabotage:** eight entries, each applied by hand and caught.
 list that changed, the scroll is kept by value, so an idle finger can see a shift of one row;
 qtkit's finger scroller on a phone was not tried (the filter takes touch begin and end too).
 
+**A line taken back is owed no more** (fuzzypickles, 20261224T1119Z, by reading): the set let go
+of an unsend but kept the line it took back, so a line sent to somebody away and then taken back
+was listed as not delivered for good. A line whose state is unsent now leaves the set as a settled
+one does, and the client leaves it out too; the unsend itself may still be on its way, but nobody
+waits for the line. `messages_test`; sabotage `unsent-line-still-owed`.
+
 ## 1988. A delivery is told to clients, and a share to a group starts a round, 2026-12-24 {#deliver-told}
 
 Status:  settled 2026-12-24

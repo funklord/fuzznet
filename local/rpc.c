@@ -15460,7 +15460,8 @@ static void conversations_each(void *ctx, const uint8_t *msg, size_t len) {
 		fzn_rpc_delivery_list_resp_t *out = a->deliveries;
 		const uint8_t state = fzn_messages_local_line_row_state_get(b);
 		if (fzn_messages_local_line_row_group_get(b) || !fzn_messages_local_line_row_outgoing_get(b)
-		    || state == FZN_RPC_LINE_SETTLED || out->count >= FZN_RPC_DELIVERY_LIST_MAX)
+		    || state == FZN_RPC_LINE_SETTLED || state == FZN_RPC_LINE_UNSENT
+		    || out->count >= FZN_RPC_DELIVERY_LIST_MAX)
 			return;
 		fzn_rpc_delivery_entry_t *d = &out->entries[out->count++];
 		memcpy(d->commitment, fzn_messages_local_line_row_id_ptr(b), 16);

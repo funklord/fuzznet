@@ -137,6 +137,13 @@ static int key_of(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]
 
 static int owed_floor_reset(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]);
 
+/* WHETHER A LINE IS OWED NO MORE to its contact (sec 1989): settled, or taken back -- the
+ * unsend may still be on its way, but nobody waits for the line (fuzzypickles, 2026-12-24). */
+static int owed_none(uint8_t state)
+{
+	return state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_UNSENT;
+}
+
 /* Whether a line's state leaves nothing owed on it: settled, or given up
  * (sec 613). */
 static int state_final(uint8_t state)
@@ -178,9 +185,9 @@ static int set_state(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	 * are: a line is put in as it is kept, before any mark but its own. */
 	if (direction != FZN_MESSAGE_OUT)
 		return 1;
-	if (state == FZN_MESSAGE_SETTLED)
+	if (owed_none(state))
 		return owed_take(m, contact, id);
-	return len != STATE_LEN || held[0] != FZN_MESSAGE_SETTLED || owed_again(m, contact, id);
+	return len != STATE_LEN || !owed_none(held[0]) || owed_again(m, contact, id);
 }
 
 /* THE STAMP A CONVERSATION'S HELD STATE ROW CARRIES for that line, 0 for
@@ -1854,7 +1861,7 @@ static int keep_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	if (!owed_built(m) && load_number(m, "convs", NOBODY) == 0u && !save_number(m, "owedv", NOBODY, 1u))
 		return 0;
 	if (last->direction == FZN_MESSAGE_OUT
-	    && fzn_messages_state(m, contact, last->direction, last->id) != FZN_MESSAGE_SETTLED
+	    && !owed_none(fzn_messages_state(m, contact, last->direction, last->id))
 	    && !owed_add(m, contact, device, seq, last->id))
 		return 0;
 	return index_append(m, contact, device, seq, last->stime, last->direction, last->id,
@@ -3000,7 +3007,7 @@ static int owed_build(const fzn_messages_t *m)
 			return 0;
 		for (i = 0; i < count_of(m, contact); i++)
 			if (index_entry(m, contact, i, &e) && e.direction == FZN_MESSAGE_OUT
-			    && fzn_messages_state(m, contact, e.direction, e.id) != FZN_MESSAGE_SETTLED
+			    && !owed_none(fzn_messages_state(m, contact, e.direction, e.id))
 			    && !owed_add(m, contact, e.device, e.seq, e.id))
 				return 0;
 	}
@@ -3051,7 +3058,7 @@ fzn_messages_err_t fzn_messages_unsettled(const fzn_messages_t *m,
 		 * listed as a line -- let go. */
 		if (memcmp(s.contact, e, FZN_PUBKEY_LEN) != 0 || s.direction != FZN_MESSAGE_OUT
 		    || memcmp(s.id, e + OWED_ID, FZN_MESSAGE_ID_LEN) != 0
-		    || fzn_messages_state(m, s.contact, s.direction, s.id) == FZN_MESSAGE_SETTLED
+		    || owed_none(fzn_messages_state(m, s.contact, s.direction, s.id))
 		    || (s.opened && fzn_message_unsend_parse((const char *)s.text, s.text_len, id))) {
 			if (!owed_take(m, e, e + OWED_ID))
 				goto backend;
