@@ -14486,6 +14486,13 @@ static int media_channel_ready(int fd);
 
 /* ---- join by request, sec 1288 ------------------------------------------ */
 
+/* THE OFFER'S CLOCK, seconds on the monotonic one: a host offered for ten minutes was found
+ * for seventy where its wall clock was set back an hour (fuzzypickles, 2026-12-24). */
+static uint64_t offer_clock_s(void)
+{
+	return mono_ms() / 1000u;
+}
+
 /* THE HOST'S OFFER: the discovery socket while it is open, -1 otherwise,
  * the invite's code it answers with, and how many answers this minute. */
 static struct {
@@ -14539,7 +14546,7 @@ static void offer_heard(void)
 	fzn_udp_addr_t from;
 	fzn_offer_t o;
 	size_t len = 0, n;
-	const uint64_t now = wall_clock();
+	const uint64_t now = offer_clock_s();
 
 	if (fzn_udp_recv_ready(offer.fd, buf, sizeof(buf), &len, &from, NULL) != FZN_UDP_OK
 	    || !fzn_offer_probe_read(buf, len, o.nonce) || now >= offer.until_s)
@@ -14580,7 +14587,7 @@ static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, cha
 {
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len, i;
-	const uint64_t now = wall_clock();
+	const uint64_t now = offer_clock_s();
 
 	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "offer", 5u) != 0)
 		return 0;
@@ -14698,7 +14705,7 @@ static size_t ext_fds(void *ctx, int *fds, size_t cap)
 
 	(void)ctx;
 	/* THE OFFER'S DISCOVERY SOCKET while its window is open, sec 1288. */
-	if (offer.fd >= 0 && wall_clock() >= offer.until_s)
+	if (offer.fd >= 0 && offer_clock_s() >= offer.until_s)
 		offer_close();
 	if (offer.fd >= 0 && n < cap)
 		fds[n++] = offer.fd;

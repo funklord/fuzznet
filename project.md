@@ -96387,3 +96387,15 @@ state as the answer comes and leaves one settled, given up or unsent as it stand
 
 **Tests:** node/test/messages_test: the offer's transport marks the line settled while answering;
 it stays settled. Sabotage: one entry.
+
+## 1972. An offer to be found lasts by the monotonic clock, 2026-12-24 {#offer-monotonic}
+
+Status:  settled 2026-12-24
+Decides: offer-monotonic
+
+fuzzypickles (20261224T0443Z, item 3, by reading): how long a host lets itself be found went by
+the wall clock, so set back an hour a host offered for ten minutes was found for seventy. The
+offer's life is counted on the monotonic clock now; the invite inside it keeps its own signed
+expiry, which other hosts read.
+
+**Tests:** `tool/live_alarm_clock.py` d. Sabotage: one entry.

@@ -11,6 +11,7 @@ while the host runs. Its monotonic clock is left alone, as a real one is.
        before every alarm waited for the clock to catch up, silent
     c  the clock set forward an hour: an alarm that fell inside the hour passed over is not
        said, one a few seconds off is, and the step is in the log
+    d  an offer to be found for ten minutes, the clock set back an hour: ten minutes left
 
 Skipped, exit 0, where libfaketime is not installed. Every wait ends: 150 s for the whole.
 """
@@ -131,6 +132,19 @@ def main(argv):
 				raise failed("c: the step forward is not in the log")
 			print("livecheck: c: the clock set forward an hour, the alarm it passed over was not said, "
 			      "the one after it was")
+			# d: HOW LONG A HOST LETS ITSELF BE FOUND, by the monotonic clock (fuzzypickles,
+			# 2026-12-24): set back an hour, one offered for ten minutes was found for seventy.
+			ask(sock, "set setting host net/address 127.0.0.1 1")
+			got = ask(sock, "add offer 600")
+			if not got.startswith("ok "):
+				raise failed("d: add offer answered %r" % got)
+			set_clock(-3600)
+			time.sleep(2.0)
+			left = ask(sock, "get offer").split()
+			if len(left) != 3 or left[:2] != ["ok", "open"] or not 0 < int(left[2]) <= 600:
+				raise failed("d: the clock set back an hour, the offer of ten minutes has %r left" % left)
+			ask(sock, "remove offer")
+			print("livecheck: d: the clock set back an hour, an offer of ten minutes kept its ten minutes")
 			sub.close()
 			print("livecheck: a note's alarm across a clock step: passed")
 			return 0

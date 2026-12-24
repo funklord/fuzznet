@@ -9922,6 +9922,13 @@ SABOTAGES = [
 		"a line marked settled while a round offered it goes back to delivered and is owed again; messages_test -- sec 1971",
 	),
 	(
+		"offer-by-the-wall-clock",
+		"node/daemon.c",
+		"\treturn mono_ms() / 1000u;\n",
+		"\treturn wall_clock();\n",
+		"a host offered for ten minutes is found for seventy after its clock is set back an hour; live_alarm_clock d -- sec 1972",
+	),
+	(
 		"dead-socket-put-back-kept",
 		"node/daemon.c",
 		"\tif (!gone && ((st.st_dev == bound_dev && st.st_ino == bound_ino) || !S_ISSOCK(st.st_mode)))\n",
