@@ -234,6 +234,14 @@ def main(argv):
 				restored(sock, file, key, "d")
 				if CONTACT not in ask(sock, "list contact"):
 					raise failed("d: the restored node does not know its contact")
+				# ONCE CAUGHT UP, when the restore's mark is spent: asked before,
+				# `get backup` answers from the mark, and a node that never wrote
+				# the time would pass.
+				end = time.monotonic() + 90.0
+				while "restored from a backup made at" not in d.log():
+					if time.monotonic() > end:
+						raise failed("d: the restored node never said when its backup was made")
+					time.sleep(0.2)
 				if not ask(sock, "get backup").startswith("ok 1"):
 					raise failed("d: a node restored from a backup says it was never backed up: %r"
 					             % ask(sock, "get backup"))
