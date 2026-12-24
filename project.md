@@ -96929,6 +96929,14 @@ lost key had at its line is the fuller answer, and not built.
 **Tests:** `estate_tree_test` (a refresh while the question is asked and after the answer, the
 name undone). Sabotage: two entries.
 
+**Marked lost again "just now"** (fuzzypickles, 20261224T1033Z): in the way out, the lost device
+is marked lost a second time once this one is in charge. Marked "since an hour ago" -- the truth
+for a phone stolen yesterday -- the mark undoes what the lost one did since, its putting this
+device in charge among it, and take-out is refused again. The words and the CLI now say to mark it
+as Lost just now, and the tree, which remembers a device marked lost when nobody was left in charge,
+says so again when it asks since when. `estate_tree_test`; the sabotage entry `alone-lost-way-named`
+repointed.
+
 ## 1981. A full disk's acts are said held, and what a stop loses is said, 2026-12-24 {#full-disk-said}
 
 Status:  settled 2026-12-24

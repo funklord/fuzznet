@@ -6755,8 +6755,8 @@ static void say_way_with_backup(const char *lost) {
 	printf("it was the only device in charge: no device left can take it out for all of them, or put another in charge\n"
 	       "with its backup there is a way: restore it on another device (restore --from FILE, on a node nobody has "
 	       "used), there estate-root-add --key %s, and here host-found --host %s, as a device marked lost is heard "
-	       "in nothing it does; once estate-show here lists this device as one acting, host-lost --host %s and "
-	       "host-gone --host %s here\n"
+	       "in nothing it does; once estate-show here lists this device as one acting, host-lost --host %s with no "
+	       "--seconds (an earlier time would undo its putting this device in charge too) and host-gone --host %s here\n"
 	       "without a backup it stays out only where it is marked lost: host-lost on each of your devices\n",
 	       mine, lost, lost, lost);
 }

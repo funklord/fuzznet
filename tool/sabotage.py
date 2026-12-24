@@ -32741,7 +32741,7 @@ SABOTAGES = [
 	(
 		"alone-lost-way-named",
 		"gui/estate_tree.cpp",
-		"\tif (!told.roots)\n\t\tsaid.append(no_one_left_words());\n\telse if (told.acting)\n",
+		"\tif (!told.roots) {\n\t\tm_way_out.insert(QString::fromLatin1(key)); /* the row itself went with the refresh */\n\t\tsaid.append(no_one_left_words());\n\t} else if (told.acting)\n",
 		"\tif (told.acting)\n",
 		"the only one in charge marked lost is answered as if another were left, naming nothing that works; caught by estate_tree_test -- sec 1969",
 	),

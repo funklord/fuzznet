@@ -346,6 +346,8 @@ int main(int argc, char **argv)
 		CHECK(v.mark_lost(0) && v.status().contains("only device in charge") && v.status().contains("restore the backup")
 		              && v.status().contains("say it was found") && !v.status().contains("press it again"),
 		      "the only one in charge marked lost did not name the way out, or named one that cannot be");
+		CHECK(v.status().contains("Lost just now") && v.status().contains("back where you started"),
+		      "the way out did not say to mark it again as lost just now (fuzzypickles, 2026-12-24)");
 		shown.clear();
 		want = QStringLiteral("It will not turn up...");
 		tree->customContextMenuRequested(at);

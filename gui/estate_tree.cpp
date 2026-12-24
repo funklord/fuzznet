@@ -290,7 +290,12 @@ void fzn_estate_tree::ask_lost(const QPoint &at)
 	};
 	QList<QAction *> offered;
 
-	m_status->setText(tr("Since when was it out of your hands? What it did since then is undone on this device."));
+	const fzn_estate_row *row = chosen_row();
+
+	m_status->setText(row && m_way_out.contains(row->peer)
+	                          ? tr("Since when was it out of your hands? Choose Lost just now: it put this device in charge "
+	                               "after it was lost, and an earlier time would undo that too.")
+	                          : tr("Since when was it out of your hands? What it did since then is undone on this device."));
 	for (const auto &c : choices)
 		offered.append(menu.addAction(c.words));
 	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
@@ -882,9 +887,10 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 	 * charge's to do, and where none is left, nobody's but by the way back (fuzzypickles' walk
 	 * of the day something goes wrong, item 4, which found the words naming what could not be). */
 	QStringList said{ tr("Marked as lost on this device, which lets it in no more.") };
-	if (!told.roots)
+	if (!told.roots) {
+		m_way_out.insert(QString::fromLatin1(key)); /* the row itself went with the refresh */
 		said.append(no_one_left_words());
-	else if (told.acting)
+	} else if (told.acting)
 		said.append(tr("If it will not turn up, take it out for all your devices: press it again. Until then, do the same "
 		               "on each of your other devices."));
 	else
@@ -904,7 +910,8 @@ QString fzn_estate_tree::no_one_left_words() const
 	return tr("It was the only device in charge, so no device left can take it out for all of them, or put another in "
 	          "charge. With its backup there is a way: restore the backup on another device and put this device in charge "
 	          "there; here, say it was found, as nothing a device marked lost does is heard. Once this one says it is in "
-	          "charge, mark the lost one lost again and take it out. Without a backup it stays out only where it is "
+	          "charge, mark the lost one lost again choosing Lost just now, and take it out: an earlier time would also undo "
+	          "its putting this device in charge, and you would be back where you started. Without a backup it stays out only where it is "
 	          "marked lost: mark it so on each of your devices.");
 }
 

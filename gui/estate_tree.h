@@ -201,6 +201,10 @@ private:
 	 * 2026-12-23), so whether to offer the lower k beside taking it out is noted as it is
 	 * marked. */
 	QSet<QString> m_in_charge_when_lost;
+	/* DEVICES MARKED LOST WHEN NOBODY WAS LEFT IN CHARGE, for the way out (sec 1969): marked
+	 * again "since" an earlier time, the mark undoes their putting another device in charge
+	 * too, and the person is back where they started (fuzzypickles, 2026-12-24). */
+	QSet<QString> m_way_out;
 	QList<fzn_estate_row> m_rows;
 	QStringList m_columns;
 	QHash<QString, QHash<int, QPair<QString, int>>> m_cells;
