@@ -1295,10 +1295,37 @@ QString fzn_conversation_view::typing_shown() const
 	return m_typing->isVisible() || !m_typing->text().isEmpty() ? m_typing->text() : QString();
 }
 
+/* THE CALLS' MARK, sec 1255: each past call's id and outcome, as
+ * merge_calls asks them. A call is among the lines but never a message, so
+ * a watch of the messages alone showed one only when the conversation was
+ * opened again (fuzzypickles' walk, 20261224T0251Z) -- on every host but
+ * the one that rang off. Empty where the node keeps no history. */
+QByteArray fzn_conversation_view::calls_now()
+{
+	fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
+	const QByteArray who = m_contact.toUtf8();
+	QByteArray mark;
+	size_t n = 0;
+
+	if (fzn_rpc_call_history(&m_rpc->c, who.constData(), (size_t)who.size(), past, FZN_RPC_CALL_HISTORY_MAX, &n)
+	    != FZN_RPC_OK)
+		return mark;
+	for (size_t i = 0; i < n; i++)
+		mark += QByteArray(past[i].id) + (char)past[i].outcome;
+	return mark;
+}
+
 /* THE NEWEST LINE'S MARK: one line asked, newest first -- its id and
- * state, and who read it in a group. Empty when the node did not answer,
- * so a silent node refreshes nothing. */
+ * state, and who read it in a group -- and the calls'. Empty when the node
+ * did not answer, so a silent node refreshes nothing. */
 QByteArray fzn_conversation_view::newest_now()
+{
+	const QByteArray mark = newest_line_now();
+
+	return mark.isEmpty() ? mark : mark + '|' + calls_now();
+}
+
+QByteArray fzn_conversation_view::newest_line_now()
 {
 	QByteArray mark;
 
@@ -3013,9 +3040,17 @@ void fzn_conversation_view::voice_controls()
 	if (on && m_line_hint.isEmpty())
 		m_line_hint = m_text->placeholderText();
 	m_text->setEnabled(!on);
-	m_text->setPlaceholderText(on ? tr("Recording, %1").arg(fzn_voice_clock(m_voice->seconds())) : m_line_hint);
-	if (!on)
+	/* THE HINT PUT BACK ONLY WHERE ONE WAS PUT ASIDE: discard_voice or
+	 * send_voice with nothing recorded -- as a host does to free the
+	 * microphone for a call -- set the box's hint from an empty one, and
+	 * "Write a line" was gone until the program started again
+	 * (fuzzypickles' walk, 20261224T0251Z). */
+	if (on) {
+		m_text->setPlaceholderText(tr("Recording, %1").arg(fzn_voice_clock(m_voice->seconds())));
+	} else if (!m_line_hint.isEmpty()) {
+		m_text->setPlaceholderText(m_line_hint);
 		m_line_hint.clear();
+	}
 	m_stickers->setEnabled(!on);
 	m_send_file->setEnabled(!on && !m_contact.isEmpty());
 	m_record->setText(on ? tr("Discard") : tr("Voice"));

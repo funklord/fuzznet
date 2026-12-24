@@ -224,12 +224,12 @@ public:
 	 * window in front, this view showing. Unset, every refresh marks. */
 	void mark_read_when(std::function<bool()> may);
 	/* NEW LINES SHOWN AS THEY ARRIVE, sec 1522: while the view is shown it
-	 * asks the node for the open conversation's newest line every `ms`
-	 * (2000 unless set; 0 stops it) and refreshes when that line, or its
-	 * state, changed -- so a host that never polls still shows them, and a
-	 * reader at the end sees them without scrolling (sec 1518). A host
-	 * subscribed to fuzznetd's events calls `message_event` with an event's
-	 * NAME, and the view looks at once. */
+	 * asks the node for the open conversation's newest line and its calls
+	 * every `ms` (2000 unless set; 0 stops it) and refreshes when that line,
+	 * or its state, or a call changed -- so a host that never polls still
+	 * shows them, and a reader at the end sees them without scrolling (sec
+	 * 1518). A host subscribed to fuzznetd's events calls `message_event`
+	 * with an event's NAME, and the view looks at once. */
 	void set_watch_ms(int ms);
 	void message_event(const QString &name);
 	/* TYPING, sec 1785: a host subscribed to fuzznetd's events calls this on
@@ -421,6 +421,8 @@ private:
 	void end_sticker_words();
 	void apply_touch();
 	QByteArray newest_now();
+	QByteArray newest_line_now();
+	QByteArray calls_now();
 	/* Whose lines the list holds, so a newly opened one starts at its end. */
 	QString m_place_for;
 	/* FOLLOWING THE END until the reader scrolls away from it; the moves a

@@ -83,6 +83,8 @@ static int art_away;
 static int dan_pack_kept;
 /* Bob has written again (sec 1522). */
 static int bob_more;
+/* BOB RANG AGAIN, a third call in his history. */
+static int bob_call_more;
 /* THIS USER'S "ok" HAS ARRIVED: its state goes from sending to delivered. */
 static int ok_delivered;
 static char last_set[200], last_add[600], last_file[600];
@@ -486,6 +488,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        ok_delivered ? "delivered" : "-");
 	/* BOB'S CALLS, newest first (sec 1255): this user's video call to him
 	 * at 23:53, 4:12 long, and one from him at 23:50 nobody answered. */
+	if (!strcmp(line, "list call history bob") && bob_call_more)
+		return (size_t)snprintf(reply, cap, "ok 3 c1c2c3c4c5c6c7c8,in,1,answered,1700006000,61 "
+		                                    "b1b2b3b4b5b6b7b8,out,3,answered,1700005990,252 "
+		                                    "a1a2a3a4a5a6a7a8,in,1,missed,1700005850,0\n");
 	if (!strcmp(line, "list call history bob"))
 		return (size_t)snprintf(reply, cap, "ok 2 b1b2b3b4b5b6b7b8,out,3,answered,1700005990,252 "
 		                                    "a1a2a3a4a5a6a7a8,in,1,missed,1700005850,0\n");
@@ -729,6 +735,19 @@ int main(int argc, char **argv)
 		CHECK(bar && bar->value() == bar->maximum(), "a reader at the end had to scroll to see the new line");
 		CHECK(!v.watch_now(), "the watch refreshed again for a line already shown");
 		bob_more = 0;
+		(void)v.refresh();
+		/* A CALL IS AMONG THE LINES, and the watch sees it (fuzzypickles'
+		 * walk, 20261224T0251Z): bob rang, from another host's view, and
+		 * no message came with it. */
+		{
+			const int calls_before = v.lines().size();
+
+			bob_call_more = 1;
+			CHECK(v.watch_now() && v.lines().size() == calls_before + 1,
+			      "a call that ended was not shown by the watch");
+			CHECK(!v.watch_now(), "the watch refreshed again for a call already shown");
+			bob_call_more = 0;
+		}
 		(void)v.refresh();
 		/* AND BY ITSELF, a fresh view shown, nothing set: nobody calls
 		 * anything, and its own two seconds find the line. */
@@ -1890,6 +1909,17 @@ int main(int argc, char **argv)
 			CHECK(!f.send() && voice_put.isEmpty() && !voice->recording(), "a fiftieth of a second was sent");
 			CHECK(f.record_voice() && (voice->tick(), f.open("dan")) && !voice->recording() && f.status().contains("let go"),
 			      "what was recorded for one went on in another's conversation");
+			/* NOTHING RECORDED, let go or sent, as a host does to free the
+			 * microphone for a call: the box keeps its hint (fuzzypickles'
+			 * walk, 20261224T0251Z). */
+			{
+				auto *box = f.findChild<QPlainTextEdit *>();
+
+				f.discard_voice();
+				(void)f.send_voice();
+				CHECK(box && box->placeholderText() == "Write a line" && box->isEnabled(),
+				      "the box lost its hint when nothing recorded was let go");
+			}
 
 			/* ONE THAT CAME IN, fetched as it is looked at, and played. */
 			voice_put = sent;

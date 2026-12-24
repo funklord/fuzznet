@@ -70006,6 +70006,14 @@ nothing. Four more sabotages, each caught (`history-client-direction-flipped`,
 `history-equal-second-behind`, `history-direction-swapped`,
 `history-missed-as-no-answer`, the last three by live_call alone).
 
+**The conversation's watch sees a call** (fuzzypickles' newcomer walk,
+20261224T0251Z): its mark (sec 1522) was the newest message alone, and a
+call is never a message, so a call another host took or missed was among
+the lines only when the conversation was opened again. The mark now
+holds each past call's id and outcome as well, asked as `merge_calls`
+asks them. `conversation_view_test`: bob rings, the watch refreshes and
+shows it, and not again. Sabotage: one entry, caught.
+
 ## 1256. Inbound, 2026-11-18 0603Z: fuzzypickles' window suite and a0709a15
 
 fuzzypickles, for the record: its window suite (real fuzznetd and fzpd
@@ -88488,6 +88496,14 @@ reader and a keyboard cannot hold one.
 yet tried on a phone's microphone.
 
 **Tests:** `voice_test` (14), `conversation_view_test` (213). Sabotage: seven entries.
+
+**The box keeps its hint when nothing recorded is let go** (fuzzypickles'
+newcomer walk, 20261224T0251Z): `discard_voice` or `send_voice` with
+nothing being recorded -- as a host calls them to free the microphone
+for a call -- put back a hint never put aside, an empty one, and "Write
+a line" was gone until the program started again. Only a hint put aside
+is put back now. `conversation_view_test`: both with nothing recorded,
+the hint still there. Sabotage: one entry, caught.
 
 ## 1769. A restored device counts as backed up, and the one file from a terminal, 2026-12-11
 

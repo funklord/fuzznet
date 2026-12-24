@@ -23013,6 +23013,20 @@ SABOTAGES = [
 		"a contact removed for good is added back from the view -- sec 1118",
 	),
 	(
+		"conversation-watch-blind-to-calls",
+		"gui/conversation_view.cpp",
+		"\treturn mark.isEmpty() ? mark : mark + '|' + calls_now();\n",
+		"\treturn mark;\n",
+		"the conversation's watch sees a call as well as a line -- sec 1255",
+	),
+	(
+		"conversation-voice-hint-from-nothing",
+		"gui/conversation_view.cpp",
+		"\t} else if (!m_line_hint.isEmpty()) {\n\t\tm_text->setPlaceholderText(m_line_hint);\n",
+		"\t} else {\n\t\tm_text->setPlaceholderText(m_line_hint);\n",
+		"nothing recorded let go leaves the box its hint -- sec 1768",
+	),
+	(
 		"location-view-precision-ignored",
 		"gui/location_view.cpp",
 		"\t                           (uint8_t)m_precision->currentIndex(), &siblings)",
