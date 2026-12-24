@@ -565,6 +565,27 @@ static void test_an_empty_notebook_and_a_silent_node_read_differently(void)
 	}
 }
 
+/* NOTES ONLY GIVEN, NONE OF ONE'S OWN (fuzzypickles' group week): the
+ * empty own tree says where the shared ones are, and the list of trees
+ * says it holds them. */
+static void test_shared_notes_are_said_where_none_are_ones_own(void)
+{
+	setup();
+	received = "ok 1 carol,127.0.0.1,7000";
+	{
+		fzn_notebook_view w(node_ask, nullptr);
+
+		CHECK(w.list()->count() == 0
+		              && w.status().contains(QStringLiteral("shared with you are in the list above"))
+		              && !w.status().contains(QStringLiteral("Nothing here")),
+		      "an own tree empty beside a shared one said nothing of where the shared notes are");
+		CHECK(!w.tree_choices().isEmpty()
+		              && w.tree_choices().first() == QStringLiteral("My notes (and 1 shared with you)"),
+		      "the list of trees did not say it holds more than this user's own");
+	}
+	received = NULL;
+}
+
 static void test_notes_are_made_saved_and_read_back(void)
 {
 	QString folder, note;
@@ -3057,6 +3078,7 @@ int main(int argc, char **argv)
 	memset(SELF, 0x51, sizeof(SELF));
 	test_files_under_a_note();
 	test_an_empty_notebook_and_a_silent_node_read_differently();
+	test_shared_notes_are_said_where_none_are_ones_own();
 	test_notes_are_made_saved_and_read_back();
 	test_an_address_book_entry_is_edited_as_lines();
 	test_an_event_is_made_and_edited_as_lines();

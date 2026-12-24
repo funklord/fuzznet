@@ -2204,6 +2204,12 @@ void fzn_notebook_view::refresh_trees()
 				break;
 		}
 	}
+	/* THE LIST SAYS IT HOLDS MORE: one given notes and with none of their
+	 * own met "My notes" and "Nothing here yet.", the shared ones behind a
+	 * closed list that did not say it had anything else in it
+	 * (fuzzypickles' group week). */
+	if (m_trees->count() > 1)
+		m_trees->setItemText(0, tr("My notes (and %n shared with you)", nullptr, m_trees->count() - 1));
 	for (i = 0; i < m_trees->count(); i++)
 		if (m_trees->itemData(i).toString() == m_tree)
 			at = i;
@@ -2313,6 +2319,12 @@ void fzn_notebook_view::refresh_list()
 	if (!m_answered)
 		set_status(QStringLiteral("The node did not answer; what is shown may be out of "
 		                          "date."));
+	else if (m_list->count() == 0 && !m_trash && !m_archived && !shared() && m_path.isEmpty()
+	         && m_trees->count() > 1)
+		/* NONE OF ONE'S OWN, AND SOME SHARED: where they are, said. */
+		set_status(tr("No notes of your own yet. Notes shared with you are in the list above, "
+		              "from %n sharer(s).",
+		              nullptr, m_trees->count() - 1));
 	else if (m_list->count() == 0)
 		set_status(m_trash      ? QStringLiteral("The trash is empty.")
 		           : m_archived ? QStringLiteral("Nothing is archived here.")

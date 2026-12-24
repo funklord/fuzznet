@@ -61565,6 +61565,12 @@ KEY", the first eight hex digits of the key, each opened by its key, which `list
 once; a canned `list sharer` page offers a group member and a removed contact.
 `notebook-view-group-sharers-not-offered` and `notebook-view-contact-offered-twice` guard it.
 
+**The chooser says it holds more** (fuzzypickles' group week): one only given notes met "My notes"
+and "Nothing here yet.", the shared trees behind a closed list that did not say it held anything
+else. With any other tree held, the first choice reads "My notes (and N shared with you)", and an
+empty own top says the shared notes are in the list above. Test: `notebook_view_test`. Sabotage:
+`notebook-shared-trees-unsaid`, `notebook-shared-notes-unplaced`.
+
 ## 989. notebook_view fits a phone held upright, 2026-11-10
 
 The next of fuzzypickles' notebook_view gaps (inbox T1340Z; sec 978). Each row of buttons was a

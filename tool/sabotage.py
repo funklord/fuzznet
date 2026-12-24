@@ -28471,6 +28471,20 @@ SABOTAGES = [
 		"a reader back at the end never has the lines that came marked read -- sec 1518",
 	),
 	(
+		"notebook-shared-trees-unsaid",
+		"gui/notebook_view.cpp",
+		"\tif (m_trees->count() > 1)\n\t\tm_trees->setItemText(0,",
+		"\tif (0)\n\t\tm_trees->setItemText(0,",
+		"the list of trees does not say it holds notes shared with this user -- fuzzypickles' group week",
+	),
+	(
+		"notebook-shared-notes-unplaced",
+		"gui/notebook_view.cpp",
+		"\t         && m_trees->count() > 1)\n",
+		"\t         && 0)\n",
+		"an empty own tree says nothing here, though notes shared with this user wait in the list -- fuzzypickles' group week",
+	),
+	(
 		"notice-no-touch",
 		"gui/conversation_view.cpp",
 		"\t\tw->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);\n",
