@@ -250,6 +250,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	for (int c = 1; c < 5; c++)
 		m_tree->header()->setSectionResizeMode(c, QHeaderView::Fixed);
 	m_tree->viewport()->installEventFilter(this);
+	m_press = new fzn_press_hold(m_tree);
 	m_tree->setWordWrap(true);
 	/* NO SIDEWAYS SCROLL in a narrow pane, sec 1517: the name column takes
 	 * what is left and its line is cut, never the list widened. */
@@ -621,6 +622,9 @@ static QIcon group_icon(const QPalette &pal)
 
 void fzn_conversations_view::lay_out()
 {
+	/* NOT UNDER A FINGER: laid out once the row pressed is let go. */
+	if (m_press && m_press->hold([this]() { lay_out(); }))
+		return;
 	/* THE ROW CHOSEN, by what it opens, and the scroll, kept across the
 	 * refill (sec 1225): a host refreshing on its clock does not move the
 	 * person off the conversation they were about to open. */

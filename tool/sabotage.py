@@ -1226,6 +1226,13 @@ SABOTAGES = [
 		"newest first by the view's own order -- sec 1496",
 	),
 	(
+		"conversations-view-refill-under-finger",
+		"gui/conversations_view.cpp",
+		"\tif (m_press && m_press->hold([this]() { lay_out(); }))\n\t\treturn;\n",
+		"",
+		"a row pressed while the list is filled again is opened on release -- fuzzypickles' Android walk, item 3",
+	),
+	(
 		"conversations-view-click-inert",
 		"gui/conversations_view.cpp",
 		"\t\tconst QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();\n\t\topened(to);\n",

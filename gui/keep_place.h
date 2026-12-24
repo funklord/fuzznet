@@ -26,10 +26,15 @@
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
+#include <QEvent>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QObject>
 #include <QScrollBar>
+#include <QTimer>
 #include <QVariant>
+
+#include <functional>
 
 class fzn_keep_place {
 public:
@@ -107,6 +112,83 @@ private:
 	QVariant m_key;
 	int m_scroll = 0, m_row = -1, m_at_column = 0;
 	bool m_done = false;
+};
+
+/* NOT REFILLED UNDER A FINGER (fuzzypickles' Android walk, item 3): a
+ * list cleared between a row's press and its release has deleted the row
+ * pressed, and the release then clicks nothing -- one tap in fourteen
+ * lost, on a list its view refills on its own watch as well as when the
+ * host asks. The keeper above puts back the row chosen; it cannot put
+ * back a press.
+ *
+ * Made on a view, it watches the presses on its viewport; hold(fill),
+ * while one is down, keeps `fill` -- the latest only -- to run once the
+ * press has been released and the view has taken the release, and
+ * answers true; with nothing pressed it answers false and the caller
+ * fills now. A press whose release never comes (the pointer grabbed
+ * elsewhere) holds no longer than HOLD_MOST_MS. Parented to the view,
+ * so it goes with it; no Q_OBJECT, as nothing here needs moc. */
+class fzn_press_hold : public QObject {
+public:
+	static constexpr int HOLD_MOST_MS = 3000;
+
+	explicit fzn_press_hold(QAbstractItemView *view) : QObject(view)
+	{
+		m_most.setSingleShot(true);
+		m_most.setInterval(HOLD_MOST_MS);
+		QObject::connect(&m_most, &QTimer::timeout, this, [this]() { let_go(); });
+		view->viewport()->installEventFilter(this);
+	}
+
+	bool held() const { return m_held; }
+
+	bool hold(std::function<void()> fill)
+	{
+		if (!m_held)
+			return false;
+		m_due = std::move(fill);
+		return true;
+	}
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override
+	{
+		switch (event->type()) {
+		case QEvent::MouseButtonPress:
+		case QEvent::MouseButtonDblClick:
+		case QEvent::TouchBegin:
+			m_held = true;
+			m_most.start();
+			break;
+		case QEvent::MouseButtonRelease:
+		case QEvent::TouchEnd:
+		case QEvent::TouchCancel:
+			/* AFTER THE VIEW HAS TAKEN IT: the click it makes is of the
+			 * row still there. */
+			if (m_held)
+				QTimer::singleShot(0, this, [this]() { let_go(); });
+			break;
+		default:
+			break;
+		}
+		return QObject::eventFilter(watched, event);
+	}
+
+private:
+	void let_go()
+	{
+		m_most.stop();
+		m_held = false;
+		if (m_due) {
+			std::function<void()> fill = std::move(m_due);
+			m_due = nullptr;
+			fill();
+		}
+	}
+
+	QTimer m_most;
+	bool m_held = false;
+	std::function<void()> m_due;
 };
 
 /* AND THE ANSWER TO THE PERSON'S LAST ACT, sec 1225. A view's status line

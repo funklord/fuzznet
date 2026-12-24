@@ -22,6 +22,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QMouseEvent>
 #include <QTreeWidget>
 
 #include <math.h>
@@ -454,6 +455,35 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && tree && tree->currentItem() && tree->currentItem()->text(0).startsWith("family")
 		              && tree->currentItem()->isSelected() && opened.isEmpty(),
 		      "a refresh dropped the conversation chosen, or opened it");
+	}
+	/* A ROW PRESSED WHILE THE LIST IS FILLED AGAIN (fuzzypickles' Android
+	 * walk, item 3): the refill waits for the release, and the tap opens
+	 * the row pressed. */
+	{
+		auto *tree = v.findChild<QTreeWidget *>();
+		v.resize(1000, 600);
+		v.show();
+		app.processEvents();
+		QTreeWidgetItem *bob = tree && tree->topLevelItemCount() ? tree->topLevelItem(0)->child(0) : nullptr;
+		const QPoint at = bob ? tree->visualItemRect(bob).center() : QPoint();
+		const bool is_bob = bob && bob->text(0).startsWith("bob");
+		const QPointF global = tree ? QPointF(tree->viewport()->mapToGlobal(at)) : QPointF();
+		bool refreshed = false;
+		opened.clear();
+		if (bob) {
+			QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), global, Qt::LeftButton, Qt::LeftButton,
+			                  Qt::NoModifier);
+			QApplication::sendEvent(tree->viewport(), &press);
+			refreshed = v.refresh();
+			QMouseEvent release(QEvent::MouseButtonRelease, QPointF(at), global, Qt::LeftButton, Qt::NoButton,
+			                    Qt::NoModifier);
+			QApplication::sendEvent(tree->viewport(), &release);
+			app.processEvents();
+		}
+		CHECK(is_bob && refreshed && opened == "bob"
+		              && v.shown().value(1).startsWith("  bob"),
+		      "a row pressed while the list was filled again was not opened, or the list not filled after");
+		v.hide();
 	}
 
 	/* EACH ROW'S MENU. */

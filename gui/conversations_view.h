@@ -221,6 +221,7 @@ private:
 	uint32_t m_now;
 
 	QTreeWidget *m_tree;
+	class fzn_press_hold *m_press = nullptr; /* a row pressed is not refilled under it */
 	QPushButton *m_refresh;
 	QPushButton *m_new_group;
 	QLabel *m_status;
