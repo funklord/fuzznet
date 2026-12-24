@@ -1695,6 +1695,12 @@ QT_LIBS   := $(shell pkg-config --libs $(FZN_PROBE_QT))
 # (qtkit_activity) -- sec 1975. Its Q_OBJECTs are moc'd here; ours have none
 # (below), qtkit's are its own (sec 1814).
 QT_CFLAGS += -I$(QTKIT_DIR)/include
+# softkeys' headers likewise, for every Qt object while it is vendored: given
+# to the one test that includes them as a target-specific flag, the flag
+# reached the compile-flags stamp through that object's prerequisites, so a
+# bare `make` after a test build compiled every object again, and so did the
+# test build after it.
+QT_CFLAGS += $(if $(SOFTKEYS_OBJS),-I$(SOFTKEYS_INCLUDE))
 QT_MOC    := $(shell pkg-config --variable=libexecdir $(subst Widgets,Core,$(FZN_PROBE_QT)))/moc
 QTKIT_SRCS := qtkit_flow_layout qtkit_list qtkit_sheet qtkit_style qtkit_wrapping_label qtkit_finger qtkit_activity
 QTKIT_MOCS := qtkit_flow_layout qtkit_sheet qtkit_wrapping_label
@@ -4229,7 +4235,6 @@ $(BUILD_DIR)/softkeys-build/moc_%.o: $(BUILD_DIR)/softkeys-build/moc_%.cpp
 $(BUILD_DIR)/softkeys-build/%.o: $(SOFTKEYS_DIR)/src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS_BUILD) -std=c++17 $(QT_CFLAGS) -I$(SOFTKEYS_INCLUDE) -MMD -MP -c $< -o $@
-$(BUILD_DIR)/gui/test/keyboard_test.o: QT_CFLAGS += -I$(SOFTKEYS_INCLUDE)
 
 # A STICKER'S ART, sec 1151: PNG, APNG and WebP through Qt, Lottie through the
 # vendored thorvg -- the holder's word that stickers are fuzznet's and thorvg
