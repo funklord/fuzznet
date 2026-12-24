@@ -628,7 +628,16 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_typing_list, typing, 8, &n);
 		BINARY(fzn_rpc_typing_groups_list, typing, 8, &n);
 		BINARY(fzn_rpc_typing_group_list, made_group.chat_id, typing, 8, &n);
+		/* With a draft held: `list draft` writes PLACE,AT,LEN, which the
+		 * binary row once failed to read, refusing the list whole. */
+		ASK(fzn_rpc_draft_set, "chat/probe", 10, "half a thought", 14);
 		BINARY(fzn_rpc_draft_list, drafts, 4, &n);
+		made++;
+		if (n < 1 || n > 4 || strcmp(drafts[0].place, "chat/probe") || !drafts[0].at) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a draft held was not listed in binary: %zu listed\n", n);
+		}
+		ASK(fzn_rpc_draft_set, "chat/probe", 10, "", 0);
 	}
 
 	/* A CONTACT'S SHARING, CARD AND HOSTS IN BINARY, sec 2000: a contact

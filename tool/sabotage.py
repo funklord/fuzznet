@@ -60,6 +60,13 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"draft-row-at-runs-to-end",
+		"node/daemon.c",
+		"\tfor (i = (size_t)(comma - w) + 1u; i < n && w[i] != ','; i++) {\n",
+		"\tfor (i = (size_t)(comma - w) + 1u; i < n; i++) {\n",
+		"a draft's row is read to its end as its time, and the list of drafts refused whole while one is held; live_rpc",
+	),
+	(
 		"call-frame-past-room-loses-answer",
 		"local/rpc.c",
 		"\t\t            (size_t)fzn_call_frame_media_len(b), sizeof r->out->media);\n\t\treturn 1;\n",

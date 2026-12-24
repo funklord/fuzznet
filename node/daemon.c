@@ -37879,11 +37879,21 @@ static int rest_draft_row(int fd, const char *w, size_t n)
 	if (!comma || comma + 1 == w + n
 	    || !fzn_unescape((const uint8_t *)w, (size_t)(comma - w), place, sizeof(place), &place_len) || !place_len)
 		return 0;
-	for (i = (size_t)(comma - w) + 1u; i < n; i++) {
+	/* PLACE,AT,LEN as `list draft` writes it; LEN, the text's length, is
+	 * not in the binary row, and a row of PLACE,AT alone is read too. The
+	 * whole rest was once read as AT, and every list holding a draft was
+	 * refused (fuzzypickles 20261224T2156Z). */
+	for (i = (size_t)(comma - w) + 1u; i < n && w[i] != ','; i++) {
 		if (w[i] < '0' || w[i] > '9' || at > (~0ull - 9u) / 10u)
 			return 0;
 		at = at * 10u + (unsigned)(w[i] - '0');
 	}
+	if (i == (size_t)(comma - w) + 1u)
+		return 0;
+	if (i < n)
+		for (i++; i < n; i++)
+			if (w[i] < '0' || w[i] > '9')
+				return 0;
 	if (fzn_messages_local_draft_place_build(row, sizeof(row), place, (uint32_t)place_len, (uint64_t)at, &row_len)
 	            != SITU_OK
 	    || fzn_messages_local_message_build_draft_place(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &k)
