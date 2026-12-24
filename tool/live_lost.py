@@ -187,7 +187,7 @@ def main(argv):
 			if rc or "2 key(s) no longer marked" not in got or acts("a"):
 				raise failed("f: host-found gave %d: %r" % (rc, got))
 			rc, got = cli("a", "host-lost", "--host", key["r"], "--value", "none")
-			if rc or "marked lost on this device: 2 key(s)" not in got or "no root stands" not in got:
+			if rc or "marked lost on this device: 2 key(s)" not in got or "no device in charge stands" not in got:
 				raise failed("f: host-lost --value none gave %d: %r" % (rc, got))
 			got = said("a", "remove lost machine " + key["r"])
 			if got.split()[:2] != ["ok", "2"] or said("a", "list lost").split()[2] != "0":
