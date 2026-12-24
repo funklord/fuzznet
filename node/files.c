@@ -1186,8 +1186,110 @@ static void asked(fzn_node_files_fetching_t *f, size_t peer, uint64_t count)
 
 static void drop_out(fzn_node_files_fetching_t *f, size_t slot)
 {
+	const size_t k = f->out[slot].peer;
+
+	if (k < FZN_NODE_FILES_PEERS_MAX)
+		f->pace_out[k] = f->pace_out[k] > f->out[slot].range.count
+		                         ? f->pace_out[k] - f->out[slot].range.count
+		                         : 0u;
 	f->out[slot].live = 0;
 	f->n_out--;
+}
+
+/* HOW LONG THE ESTATE'S OTHER TRAFFIC MAY WAIT BEHIND A FETCH, sec 1996:
+ * FZN_NODE_FILES_QUEUE_MS, or in a test build what FZN_TUNE_FETCH_QUEUE_MS
+ * says, read once. */
+static uint64_t queue_ms(void)
+{
+	static unsigned long ms;
+
+	if (!ms)
+		ms = FZN_TUNE("FETCH_QUEUE_MS", FZN_NODE_FILES_QUEUE_MS, 600000u);
+	return ms ? ms : 1u;
+}
+
+/* THE PEER'S RATE, leaves a second: the highest of its last spans', or 0
+ * before one has come. The highest, as a link's rate is what it carries
+ * when nothing waits -- a span that waited behind a loss is slower than the
+ * link, never faster. */
+static uint64_t pace_rate(const fzn_node_files_fetching_t *f, size_t k)
+{
+	unsigned i, n = f->pace_samples[k] < FZN_NODE_FILES_PACE_SAMPLES ? f->pace_samples[k]
+	                                                                 : FZN_NODE_FILES_PACE_SAMPLES;
+	uint64_t most = 0;
+
+	for (i = 0; i < n; i++)
+		if (f->pace_rates[k][i] > most)
+			most = f->pace_rates[k][i];
+	return most;
+}
+
+uint64_t fzn_node_files_pace_rate(const fzn_node_files_fetching_t *f, size_t peer,
+                                  uint64_t *base_ms)
+{
+	if (base_ms)
+		*base_ms = f && peer < FZN_NODE_FILES_PEERS_MAX ? f->pace_base_ms[peer] : 0u;
+	return f && peer < FZN_NODE_FILES_PEERS_MAX ? pace_rate(f, peer) : 0u;
+}
+
+uint64_t fzn_node_files_pace_room(const fzn_node_files_fetching_t *f, size_t peer,
+                                  uint64_t want)
+{
+	uint64_t rate, q, one, most, cap, room;
+
+	if (!f || peer >= FZN_NODE_FILES_PEERS_MAX || !want)
+		return 0;
+	rate = pace_rate(f, peer);
+	/* NOTHING DELIVERED YET: one span, asked whole, and no other until it
+	 * has come and said what the link carries. */
+	if (!rate)
+		return f->pace_out[peer] ? 0u : want;
+	q = queue_ms();
+	/* ONE SPAN NO MORE THAN THE DELAY'S WORTH, a power of two so its proof
+	 * stays a span's: a reply leaves its host at once, every piece of it,
+	 * and whatever follows it on the link waits for the whole. */
+	/* WHAT IS OUT, its round trip's worth and the delay's: the link kept
+	 * busy, and no more than the delay waiting in its queue. */
+	cap = rate * (f->pace_base_ms[peer] + q) / 1000u;
+	if (!cap)
+		cap = 1u;
+	/* AND HALF OF IT AT MOST IN ONE SPAN, so that one is asked while the
+	 * other comes and the link is not left idle between them. */
+	most = rate * q / 1000u < cap / 2u ? rate * q / 1000u : cap / 2u;
+	for (one = 1u; one * 2u <= most && one * 2u <= want; one *= 2u)
+		;
+	if (one > want)
+		one = want;
+	if (cap < one)
+		cap = one;
+	if (f->pace_out[peer] >= cap)
+		return 0;
+	room = cap - f->pace_out[peer];
+	/* A SPAN'S WHOLE ROOM, while others are out: asked a leaf at a time as
+	 * each came, a span's proof would be paid for every leaf. */
+	if (f->pace_out[peer] && room < one)
+		return 0;
+	return room < one ? room : one;
+}
+
+/* A SPAN DELIVERED BY `k`: `n` leaves of it placed at `now_ms`, the rate it
+ * came at kept and the round trip lowered to its time where that is less. */
+static void pace_delivered(fzn_node_files_fetching_t *f, size_t k, size_t slot, uint64_t n,
+                           uint64_t now_ms)
+{
+	uint64_t took, rate;
+
+	f->pace_delivered[k] += n;
+	if (!n || now_ms < f->out[slot].sent_ms)
+		return;
+	took = now_ms - f->out[slot].sent_ms;
+	if (!took)
+		took = 1u;
+	rate = (f->pace_delivered[k] - f->out[slot].delivered_then) * 1000u / took;
+	f->pace_rates[k][f->pace_samples[k]++ % FZN_NODE_FILES_PACE_SAMPLES] =
+	        rate > UINT32_MAX ? UINT32_MAX : (uint32_t)rate;
+	if (!f->pace_base_ms[k] || took < f->pace_base_ms[k])
+		f->pace_base_ms[k] = took;
 }
 
 fzn_node_files_err_t fzn_node_files_fetching_begin(fzn_node_files_fetching_t *f,
@@ -1289,6 +1391,7 @@ int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, 
 				}
 				*peer = k;
 				*tag = FZN_NODE_FILES_TAG_HOLDS | (uint32_t)k;
+				f->pace_asked_ms[k] = now_ms;
 				return 1;
 			}
 		for (k = 0; k < f->n_peers; k++)
@@ -1321,14 +1424,20 @@ int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, 
 	if (f->placed < f->budget)
 		for (j = 0; j < f->n_peers; j++) {
 			fzn_spool_range_t range;
+			uint64_t room;
 
 			k = (j + f->turn) % f->n_peers;
 			if (!f->alive[k])
 				continue;
+			/* WHAT ITS PACE LEAVES ROOM FOR, sec 1996: none while what it
+			 * has out is its link's share. */
+			room = fzn_node_files_pace_room(f, k, f->span[k]);
+			if (!room)
+				continue;
 			/* FROM THE PLAYHEAD, sec 998: the leaves a player needs next
 			 * first, the rest after as the plan wraps; 0 when none is set. */
 			if (fzn_transfer_next_want(&f->transfer, (uint32_t)k,
-			                           fzn_node_files_playhead(f->files, f->root), f->span[k],
+			                           fzn_node_files_playhead(f->files, f->root), room,
 			                           now_ms + fzn_node_files_span_deadline_ms(), &range)
 			    != FZN_TRANSFER_OK)
 				break;
@@ -1347,6 +1456,9 @@ int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, 
 			f->out[slot].gen = f->gen;
 			f->out[slot].transfer = f->next_transfer++;
 			f->out[slot].range = range;
+			f->out[slot].sent_ms = now_ms;
+			f->out[slot].delivered_then = f->pace_delivered[k];
+			f->pace_out[k] += range.count;
 			f->n_out++;
 			f->turn++;
 			*peer = k;
@@ -1365,7 +1477,6 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 {
 	size_t k, slot;
 
-	(void)now_ms;
 	if (!f || f->phase == 2)
 		return;
 	if (tag & FZN_NODE_FILES_TAG_HOLDS) {
@@ -1397,6 +1508,8 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 		f->alive[k] = 1;
 		f->live_peers++;
 		f->holders++;
+		/* ITS ROUND TRIP, with nothing of the fetch's out yet, sec 1996. */
+		f->pace_base_ms[k] = now_ms > f->pace_asked_ms[k] ? now_ms - f->pace_asked_ms[k] : 1u;
 		return;
 	}
 	slot = tag & 0xffu;
@@ -1424,6 +1537,7 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 		                                      &f->placed);
 
 		if (got == FZN_NODE_FILES_OK) {
+			pace_delivered(f, k, slot, f->placed - before, now_ms);
 			/* THE SPAN ASKED, OR A SMALLER ONE THE REPLY HAD ROOM FOR: the
 			 * rest is planned again, the peer not charged. */
 			if (f->placed - before == f->out[slot].range.count)

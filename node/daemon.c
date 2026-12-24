@@ -46369,6 +46369,16 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fzn_node_files_err_t err;
 		const uint8_t *r = fetching.root;
 
+		/* WHAT EACH PEER'S LINK CARRIED, the pace the fetch kept to it, sec 1996. */
+		for (k = 0; k < fetch_n_legs; k++) {
+			uint64_t base = 0, rate = fzn_node_files_pace_rate(&fetching, k, &base);
+
+			if (rate)
+				say(FZN_ENTRY_DEBUG, "files",
+				    "file %02x%02x%02x%02x: paced to peer %zu at %llu leaf(s) a second, a round trip of "
+				    "%llu ms", r[0], r[1], r[2], r[3], k, (unsigned long long)rate,
+				    (unsigned long long)base);
+		}
 		fetch_close_links();
 		err = fzn_node_files_fetching_end(&fetching, &placed, &holders);
 		fetch_active = 0;

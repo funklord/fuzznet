@@ -748,6 +748,111 @@ static void test_a_lossy_peer_is_asked_less(const fzn_node_files_t *A,
 	CHECK(entries(dir_s) == 0u && rmdir(dir_s) == 0, "the lossy fetch's store did not empty");
 }
 
+/* A FETCH OVER A LINK OF `rate` LEAVES A SECOND and `base_ms` of round
+ * trip, simulated: each reply enters the link's one queue when its request
+ * arrives, leaves it at the link's rate, and comes half a round trip later.
+ * `*waited_ms` is the longest anything else entering the queue just after a
+ * span -- a round's ask, a call's word -- waited to leave it, once the
+ * fetch's first span had come; `*took_ms` the fetch's time, `*largest` its
+ * largest span asked. 1 when the file ended whole. */
+static int fetch_over_a_link(const fzn_node_files_t *A, const fzn_node_file_ref_t *ref,
+                             const char *name, uint64_t rate, uint64_t base_ms,
+                             uint64_t *waited_ms, uint64_t *took_ms, uint64_t *largest)
+{
+	static fzn_node_files_t B;
+	static fzn_node_files_fetching_t f;
+	static uint8_t reply[FZN_NODE_FILES_REPLY_MAX];
+	static struct {
+		uint8_t request[FZN_MSG_WANT_LEN];
+		size_t len;
+		uint32_t tag;
+		uint64_t at_us;
+	} out[16];
+	const uint64_t start_us = 1000000u, half_us = base_ms * 500u;
+	uint64_t now_us = start_us, free_us = 0, placed = 0;
+	size_t n_out = 0, peer, i, holders = 0, passes = 0;
+	char dir_s[160];
+	int whole;
+
+	*waited_ms = *took_ms = *largest = 0;
+	(void)snprintf(dir_s, sizeof(dir_s), "%s/%s", top, name);
+	if (fzn_node_files_init(&B, dir_s, &HASH, &AEAD, &RNG) != FZN_NODE_FILES_OK
+	    || fzn_node_files_want(&B, ref->root, ref->length) != FZN_NODE_FILES_OK
+	    || fzn_node_files_fetching_begin(&f, &B, ref->root, 1u, 2u, UINT64_MAX)
+	               != FZN_NODE_FILES_OK)
+		return 0;
+	while (!fzn_node_files_fetching_over(&f) && passes++ < 100000u) {
+		size_t first = 0;
+
+		/* WHAT THE FETCH ASKS NOW, each reply queued on the link. */
+		while (n_out < 16u
+		       && fzn_node_files_fetching_next(&f, now_us / 1000u, &peer, &out[n_out].tag,
+		                                       out[n_out].request, sizeof(out[n_out].request),
+		                                       &out[n_out].len)) {
+			const uint64_t enter_us = now_us + half_us;
+			uint64_t leaves = 1u;
+
+			if (!(out[n_out].tag & FZN_NODE_FILES_TAG_HOLDS)) {
+				leaves = f.out[out[n_out].tag & 0xffu].range.count;
+				if (leaves > *largest)
+					*largest = leaves;
+			}
+			free_us = (free_us > enter_us ? free_us : enter_us) + leaves * 1000000u / rate;
+			if (f.placed && (free_us - enter_us) / 1000u > *waited_ms)
+				*waited_ms = (free_us - enter_us) / 1000u;
+			out[n_out].at_us = free_us + half_us;
+			n_out++;
+		}
+		if (!n_out) {
+			/* NOTHING OUT AND NOTHING ASKED: a span's deadline to wait. */
+			now_us += 100000u;
+			continue;
+		}
+		for (i = 1; i < n_out; i++)
+			if (out[i].at_us < out[first].at_us)
+				first = i;
+		now_us = out[first].at_us;
+		{
+			size_t len = fzn_node_files_answer(A, out[first].request, out[first].len, reply,
+			                                   sizeof(reply));
+
+			fzn_node_files_fetching_take(&f, out[first].tag, len ? reply : NULL, len,
+			                             now_us / 1000u);
+		}
+		out[first] = out[--n_out];
+	}
+	*took_ms = (now_us - start_us) / 1000u;
+	whole = fzn_node_files_fetching_end(&f, &placed, &holders) == FZN_NODE_FILES_OK;
+	(void)fzn_node_files_remove(&B, ref->root);
+	return whole && entries(dir_s) == 0u && rmdir(dir_s) == 0;
+}
+
+/* A FETCH YIELDS TO THE ESTATE ON A SLOW LINK, sec 1996: over a link of 100
+ * leaves a second, about 0.8 Mbit, with 40 ms of round trip, what else
+ * crosses it waits a few hundred milliseconds behind the fetch at the most,
+ * and the link is kept busy -- the file in a fifth longer than the
+ * link takes to carry it. Before, two spans of 64 leaves were kept out
+ * whatever the link: 1.3 s of queue, and each of them burst at once. On a
+ * fast link the spans are asked whole, as they were. */
+static void test_a_fetch_yields_on_a_slow_link(const fzn_node_files_t *A,
+                                               const fzn_node_file_ref_t *ref)
+{
+	uint64_t waited = 0, took = 0, largest = 0, carry_ms = ref->length / 1024u * 10u;
+
+	CHECK(fetch_over_a_link(A, ref, "slow", 100u, 40u, &waited, &took, &largest),
+	      "a fetch over a slow link did not end whole");
+	if (waited > 400u || took > carry_ms + carry_ms / 5u + 200u)
+		fprintf(stderr, "  over 100 leaves/s: waited %llu ms behind the fetch, %llu ms for "
+		        "the file, the link carries it in %llu ms, largest span %llu\n",
+		        (unsigned long long)waited, (unsigned long long)took,
+		        (unsigned long long)carry_ms, (unsigned long long)largest);
+	CHECK(waited <= 400u, "over a slow link the fetch kept everything else waiting");
+	CHECK(took <= carry_ms + carry_ms / 5u + 200u, "over a slow link the fetch left the link idle");
+	CHECK(fetch_over_a_link(A, ref, "fast", 1000000u, 1u, &waited, &took, &largest)
+	              && largest == FZN_NODE_FILES_SPAN,
+	      "over a fast link the fetch did not ask its spans whole");
+}
+
 /* A SHORT FILE FROM A LOSSY PEER, sec 839: a 30-leaf file's first span is
  * its largest canonical one, 16 leaves, and a silence halves what was
  * asked -- 8, then 4, which comes: two silences. Halved from the ceiling
@@ -2095,6 +2200,7 @@ int main(void)
 		test_the_fetch_as_steps(&F, &stepped);
 		test_a_leaf_is_read_as_it_lands(&F, &stepped);
 		test_a_lossy_peer_is_asked_less(&F, &stepped);
+		test_a_fetch_yields_on_a_slow_link(&F, &stepped);
 #ifdef FZN_STICKERS_ON
 		test_the_sticker_verbs_are_this_users(&F);
 		test_a_key_from_the_content(&F);

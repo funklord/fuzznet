@@ -25219,8 +25219,8 @@ SABOTAGES = [
 	(
 		"files-fetch-ignores-the-playhead",
 		"node/files.c",
-		"\t\t\t                           fzn_node_files_playhead(f->files, f->root), f->span[k],\n",
-		"\t\t\t                           0, f->span[k],\n",
+		"\t\t\t                           fzn_node_files_playhead(f->files, f->root), room,\n",
+		"\t\t\t                           0, room,\n",
 		"a file played from its middle is fetched from its start, and a player waits -- sec 998",
 	),
 	(
@@ -33220,6 +33220,33 @@ SABOTAGES = [
 		"\t\tif (given == null) {\n\t\t\tLog.e(TAG,",
 		"\t\tif (given == null) {\n\t\t\tif (false) Log.e(TAG,",
 		'a list the build read as a number names nobody without a word; make herecheck -- sec 2003',
+
+		"fetch-unpaced",
+		"node/files.c",
+		"\tif (!rate)\n\t\treturn f->pace_out[peer] ? 0u : want;\n",
+		"\tif (1)\n\t\treturn want;\n",
+		"a fetch keeps its spans out whatever the link, and a slow link's queue is seconds deep; files_test (live_yield fails at b2a90b8b) -- sec 1996",
+	),
+	(
+		"fetch-span-whole",
+		"node/files.c",
+		"\tfor (one = 1u; one * 2u <= most && one * 2u <= want; one *= 2u)\n",
+		"\tfor (one = want; 0;)\n",
+		"a paced fetch still asks each span whole, a burst a slow link queues the estate behind; files_test -- sec 1996",
+	),
+	(
+		"fetch-span-not-halved",
+		"node/files.c",
+		"\tmost = rate * q / 1000u < cap / 2u ? rate * q / 1000u : cap / 2u;\n",
+		"\tmost = rate * q / 1000u;\n",
+		"a paced fetch asks one span at a time and leaves a slow link idle between them; files_test -- sec 1996",
+	),
+	(
+		"fetch-rate-unkept",
+		"node/files.c",
+		"\t\t\tpace_delivered(f, k, slot, f->placed - before, now_ms);\n",
+		"\t\t\t(void)pace_delivered;\n",
+		"a fetch never learns what its link carries and asks one whole span at a time; files_test -- sec 1996",
 	),
 ]
 

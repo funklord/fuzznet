@@ -9553,6 +9553,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# THREE HOSTS THAT MOVE AT ONCE, found again, sec 1914.
 	@TMPDIR=/dev/shm timeout 880 python3 tool/live_together.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_between.py $(FUZZNETD)
+	@# A FILE FETCHED OVER A SLOW LINK, the estate's asks answered beside it, sec 1996.
+	@TMPDIR=/dev/shm timeout 620 python3 tool/live_yield.py $(FUZZNETD)
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 440 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# THE SECRET, three words and an hour's work, sec 1938.

@@ -97687,3 +97687,61 @@ nothing is queued again; A stopped, B asks once and names it). Each entry below,
 its test: e reads the second offering the directory, g reads B asking beside A. Sabotage: three
 entries, `log-dir-offered-by-all`, `log-copy-landed-by-all` and
 `acoustid-undelegated`.
+
+## 1996. A fetch yields to the estate on a slow link, 2026-12-24 {#fetch-yields}
+
+Status:  settled 2026-12-24
+Decides: fetch-yields
+
+The holder, dirigent task 46: bulk transfer must yield to the estate's control traffic on the
+same port, or features fail on bad links. Measured first, `tool/live_yield.py` at b2a90b8b: two
+hosts of one estate, every leg at 1 Mbit/s, 20 ms each way and a home router's queue of 1000
+packets; H2 fetches 2 MiB from H1 and asks H1 `rrpc status` every half second meanwhile.
+
+- **The fetch kept two spans of 64 leaves out whatever the link** (sec 494's window, its ceiling
+  `FZND_FETCH_WINDOW`), and a peer sends each reply's pieces at once: about 140 KB in the link's
+  queue, 1.1 s at 1 Mbit/s, and with the pieces asked again up to 2.1 s. `ping` beside it read
+  730 ms on average and 2.15 s at the most, against 41 ms quiet.
+- **So the asks waited**: half of them over a second, some never answered -- 31 of 59 within a
+  second; a round's ask, a call's word and an ack cross the same queue.
+- **And the file itself came at 200 kbit/s of the 1000**: H1's meter counted 4.1 MB of files
+  sent for the 2 MB file and H2's 2.2 MB received -- by the times, spans held in the queue past
+  their 3 s deadline and asked again; not traced piece by piece.
+
+**Built: the fetch keeps to a pace of each peer's link** (`node/files.c`,
+`fzn_node_files_pace_room`). Receiver-driven, as the fetch already is, so nothing on the wire
+changed and a peer of any version is paced:
+- **The rate**, leaves a second: of each span delivered, the leaves the peer delivered while it
+  was out over the time it was out; the highest of the last eight
+  (`FZN_NODE_FILES_PACE_SAMPLES`), as a link carries its rate when nothing waits and a span held
+  behind a loss is slower than the link, never faster.
+- **The round trip**: the holds question's, asked before any span, lowered by any span's that
+  came sooner.
+- **What is out** is at most the rate times the round trip and `FZN_NODE_FILES_QUEUE_MS`, 100 ms:
+  the link kept busy, and no more than that left waiting in its queue for the estate's traffic
+  to wait behind. **One span is at most half of that** and the delay's worth, a power of two so
+  its proof stays a span's, so one is asked while the other comes; another is asked only when a
+  whole span's room is free, or a span's proof would be paid for a leaf at a time.
+- **Until a span has come there is no rate**, and one span is asked whole, no other beside it.
+  On a fast link the rate is far past the ceiling and the fetch asks what it did before: spans of
+  64, as many as the window.
+- A faults build reads the delay from `FZN_TUNE_FETCH_QUEUE_MS`. The daemon says, as a fetch
+  ends, each peer's pace: its rate and round trip.
+
+**Measured after**, the same test, two runs: every ask within a second -- 103 of 103, and 123 of
+123 at 2 per cent loss each way -- the slowest 0.58 to 0.65 s (the first span, asked whole before
+the rate is known), the median 0.06 to 0.11 s; `ping` 72 ms on average; the file at 550 to 570
+kbit/s, H1 sending 2.3 MB for it, and 389 to 487 kbit/s at the loss, against 120 to 225 before.
+
+**Not changed, and open:** a round's own reply -- a backfill's, a journal's -- is one reply of up
+to about 69 KB (sec 942), sent at once as the fetch's spans were; one at a time, so it holds the link for at most
+its own length (0.55 s at 1 Mbit/s) and is not paced. Nor is the first span of a fetch. Neither
+is measured beside a call; the call's own frames are marked EF (sec 1111) for a queue that reads
+the mark, which this test's does not.
+
+**Tests:** `files_test` (a simulated link of 100 leaves a second and 40 ms: what else enters its
+queue waits at most 400 ms behind the fetch, 80 ms measured, 1280 at b2a90b8b; the file in a fifth
+longer than the link takes to carry it; on a fast link spans of 64 still);
+`tool/live_yield.py` a and b in `make livecheck` (nine asks in ten within a second, the file at
+350 kbit/s or more, half that at 2 per cent loss). Sabotage: four entries, `fetch-unpaced`,
+`fetch-span-whole`, `fetch-span-not-halved` and `fetch-rate-unkept`.

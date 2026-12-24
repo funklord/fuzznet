@@ -479,6 +479,18 @@ fzn_node_files_err_t fzn_node_files_fetch_many(fzn_node_files_t *files,
  * of the module's, sized for the largest file. */
 #define FZN_NODE_FILES_TAG_HOLDS 0x80000000u
 
+/* A FETCH YIELDS TO THE ESTATE'S OTHER TRAFFIC ON A SLOW LINK, sec 1996.
+ * A peer's spans are asked so that what the fetch has out is about its
+ * delivery rate times the round trip and FZN_NODE_FILES_QUEUE_MS -- the
+ * most a round's ask, a call's word or an ack crossing the same link
+ * waits behind the fetch -- and no one span is more than that delay's
+ * worth. The rate is the highest of the last FZN_NODE_FILES_PACE_SAMPLES
+ * spans', each the leaves delivered while it was out over the time it was
+ * out; until a span has come there is none, and the span is asked whole.
+ * On a fast link the pace asks what the window and the span did before. */
+#define FZN_NODE_FILES_QUEUE_MS 100u
+#define FZN_NODE_FILES_PACE_SAMPLES 8u
+
 typedef struct fzn_node_files_open {
 	fzn_spool_file_t file;
 	fzn_spool_t spool;
@@ -504,6 +516,9 @@ typedef struct fzn_node_files_fetching {
 		uint32_t transfer;
 		uint32_t gen;
 		fzn_spool_range_t range;
+		/* WHEN IT WENT, and what its peer had delivered by then: its
+		 * answer's time and the rate it was delivered at, sec 1996. */
+		uint64_t sent_ms, delivered_then;
 	} out[FZN_TRANSFER_MAX_ASSIGNS];
 	uint8_t cookies[FZN_NODE_FILES_PEERS_MAX][FZN_MSG_COOKIE_LEN];
 	unsigned failures[FZN_NODE_FILES_PEERS_MAX];
@@ -516,7 +531,27 @@ typedef struct fzn_node_files_fetching {
 	size_t live_peers, holders, n_out, turn;
 	uint32_t next_transfer, gen;
 	unsigned since_checkpoint;
+	/* THE PACE OF EACH PEER, sec 1996: the leaves it has out and has
+	 * delivered, the round trip with nothing of the fetch's ahead -- its
+	 * holds question's, or a span's, the shorter -- and the last
+	 * FZN_NODE_FILES_PACE_SAMPLES rates its spans were delivered at, in
+	 * leaves a second. From them, what it is asked and how much at once. */
+	uint64_t pace_out[FZN_NODE_FILES_PEERS_MAX];
+	uint64_t pace_delivered[FZN_NODE_FILES_PEERS_MAX];
+	uint64_t pace_base_ms[FZN_NODE_FILES_PEERS_MAX];
+	uint64_t pace_asked_ms[FZN_NODE_FILES_PEERS_MAX];
+	uint32_t pace_rates[FZN_NODE_FILES_PEERS_MAX][FZN_NODE_FILES_PACE_SAMPLES];
+	unsigned pace_samples[FZN_NODE_FILES_PEERS_MAX];
 } fzn_node_files_fetching_t;
+
+/* What a peer may be asked now: the leaves one span of it may carry, at
+ * most `want`, or 0 while what it has out fills its pace. */
+uint64_t fzn_node_files_pace_room(const fzn_node_files_fetching_t *f, size_t peer,
+                                  uint64_t want);
+/* What `peer`'s spans were last delivered at, leaves a second, 0 before
+ * one came; and its round trip in `*base_ms` (may be NULL), 0 unmeasured. */
+uint64_t fzn_node_files_pace_rate(const fzn_node_files_fetching_t *f, size_t peer,
+                                  uint64_t *base_ms);
 
 fzn_node_files_err_t fzn_node_files_fetching_begin(fzn_node_files_fetching_t *f,
                                                    fzn_node_files_t *files,
