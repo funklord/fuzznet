@@ -5612,11 +5612,36 @@ static void test_failures_are_logged(void)
 }
 #endif
 
+/* A STORE IN MEMORY READ from `get node`, sec 1981: its words by name, a disk
+ * that writes and a node that will not answer each read as nothing held. */
+static void test_store_held(void)
+{
+	static struct script ram = { { "ok udp 4 started 9 pressure tight store ram held 23 dropped 0 identity held" },
+		                     0, 1, 0, { { 0 } } };
+	static struct script disk = { { "ok udp - started 9 pressure calm store disk held 0 dropped 0 identity held" },
+		                      0, 1, 0, { { 0 } } };
+	static struct script none = { { "" }, 1, 0, 0, { { 0 } } };
+	int in_memory = 7;
+	size_t held = 7;
+
+	on(&c, &ram);
+	CHECK(fzn_rpc_store_held(&c, &in_memory, &held) == FZN_RPC_OK && in_memory == 1 && held == 23u
+	              && !strcmp(ram.asked[0], "get node"),
+	      "a store in memory was not read from get node");
+	on(&c, &disk);
+	CHECK(fzn_rpc_store_held(&c, &in_memory, &held) == FZN_RPC_OK && !in_memory && !held,
+	      "a store on disk was read as held");
+	on(&c, &none);
+	CHECK(fzn_rpc_store_held(&c, &in_memory, &held) != FZN_RPC_OK && !in_memory && !held,
+	      "a node that did not answer was read as holding");
+}
+
 int main(void)
 {
 	test_moved_more_in_binary();
 	test_backup_waited_on();
 	test_moved_verbs_in_binary();
+	test_store_held();
 #ifndef FZN_RPC_LOG_OFF
 	test_failures_are_logged();
 #endif

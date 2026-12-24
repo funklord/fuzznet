@@ -59492,7 +59492,7 @@ claimed on a disk that will take no file goes on unclaimed: nothing can be writt
 second daemon to fight over. A directory that is not there stays fatal.
 
 **NOT durable.** A host stopped with rows held loses them, and `get node` says how many
-are at risk.
+are at risk. Said to the person, at the stop and at the next start since sec 1981.
 
 **What it does not do yet:**
 - **The file store takes nothing on a disk that will not write:** what it holds reads, and
@@ -96891,3 +96891,50 @@ lost key had at its line is the fuller answer, and not built.
 
 **Tests:** `estate_tree_test` (a refresh while the question is asked and after the answer, the
 name undone). Sabotage: two entries.
+
+## 1981. A full disk's acts are said held, and what a stop loses is said, 2026-12-24 {#full-disk-said}
+
+Status:  settled 2026-12-24
+Decides: full-disk-said
+
+fuzzypickles, a node on a 6 MiB tmpfs filled: `group-create` printed its id, `notes-add` its
+id and `message-send` "sent", each with status 0; a stop as asked then lost them (23 rows
+held), and a kill the line too, with nothing said at either. The one alarm said "short of
+memory: what it syncs waits in RAM", the ladder having moved for the store and not for memory.
+Sec 917's bargain stands -- the host goes on, and rows held are not durable -- and every word
+the person meets about it is now true:
+
+- **The answer.** The command line, after any command a node answered, asks `get node`
+  (`fzn_rpc_store_held`) and where the store is in RAM says on stderr: "held in memory only:
+  this machine's disk takes none of the node's writes (N row(s) wait for room), and what it
+  holds is lost if the node stops before room is made". Every command, not a list of the
+  writing ones: a read there earns the warning as well, and a list is one more thing to keep
+  right. Stdout is left as it was, for what scripts parse. **Not refused:** sec 917 is the
+  holder's "must remain functional even in the most extreme cases".
+- **The alarms.** `fzn.store.held` (error) while rows are held: how many, and that a stop loses
+  them. `fzn.memory` follows memory alone now, its words what the ladder does. `fzn.disk.store`
+  says what a full store costs (held in memory only) and the bulk store's (files refused),
+  where both said "writes will be refused".
+- **The stop** -- as asked, started again in place, or the face handed on, the three ways
+  through `flush_held` -- writes what is held once more, delta, journal and shelf, and what the
+  disk still refuses is said lost, at error, with how many.
+- **The next start.** `held-at-risk` in the core directory, one line of 32 bytes written over
+  in place, so a disk with no room still takes it: `risk N` while N rows are held, `lost N`
+  from a stop, `none`. A kill leaves `risk N`. The start says it at error and raises
+  `fzn.store.lost` for its run; the next start that finds `none` has none.
+
+**Tests:** `tool/live_full_disk.py` (a mount namespace, a tmpfs of 6 MiB): a, the three acts
+each say held in memory only; b, `fzn.store.held` and no `fzn.memory`; c, a stop on the full
+disk says the loss; d, started with room, its log and `fzn.store.lost` say it, and the note is
+gone as said; e, the same after a kill; f, room made and a stop asked at once, the note stands
+after a start. At d5903121 every phase fails (a with the command line of master, b to f with
+its daemon). Sabotage: five entries, one per guard, each applied by hand and caught: the
+command line's line at a, the alarm by memory at b, the last flush at c, the mark read at d, and
+the mark kept as rows are held also at d, a fresh store having then no mark for the stop to
+write over.
+
+**Left:** the window (fuzzypickles' and fuzznet's widgets) says it by the alarm only; its own
+answer to an act is theirs to word from `fzn_rpc_store_held`. `fzn.store.lost` stands for
+the whole run after the start that found it -- the holder's rule is that alarms clear by
+detection, and nothing detects a person having read it. A disk that will not take even the
+32-byte mark at the first start (full before this host ever ran) keeps no mark, said at debug.

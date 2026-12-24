@@ -5061,6 +5061,26 @@ static int node_status(fzn_rpc_t *c, fzn_rpc_status_resp_t *out) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_store_held(fzn_rpc_t *c, int *in_memory, size_t *held) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	*in_memory = 0;
+	*held = 0;
+	const int rc = fzn_rpc_node(c, "get", "node", 4, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	/* Word pairs, read by name: `store disk|ram held N`. */
+	const char *p = rest, *end = rest + rest_len, *name, *value;
+	size_t name_len, value_len;
+	while (node_word(&p, end, &name, &name_len) && node_word(&p, end, &value, &value_len)) {
+		uint64_t n = 0;
+		if (name_len == 5 && memcmp(name, "store", 5) == 0)
+			*in_memory = value_len == 3 && memcmp(value, "ram", 3) == 0;
+		else if (name_len == 4 && memcmp(name, "held", 4) == 0 && node_u64(value, value_len, &n))
+			*held = (size_t)n;
+	}
+	return FZN_RPC_OK;
+}
+
 void fzn_rpc_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
 	node_peer_shares(c, out);
 }

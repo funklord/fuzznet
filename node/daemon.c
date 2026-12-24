@@ -798,6 +798,17 @@ static fzn_pressure_rules_t host_rules;
 /* RECORDS THE JOURNAL HOLDS IN RAM, as of the last tick. */
 static size_t journal_held_rows;
 static size_t shelf_held_texts; /* a shelf's, sec 919 */
+/* WHAT THE STORE HOLDS IN MEMORY ONLY, sec 1981, as of the last tick: rows of the
+ * delta, the journal's and the shelf's texts, and whether the disk is believed to
+ * refuse. And the ladder as memory alone would set it, so an alarm about memory
+ * is raised for memory and not for a full disk. */
+static size_t store_held_rows;
+static int store_held_stuck;
+static fzn_pressure_state_t memory_state;
+/* WHAT THE LAST RUN LOST, read at the start from `held-at-risk`: 1 a stop that
+ * said it lost `store_lost_rows`, 2 an end with no stop while that many were held. */
+static int store_lost_how;
+static size_t store_lost_rows;
 
 /* `get node`, sec 687: what a client cannot learn otherwise -- the port
  * this node is reached on, which only it knows when the system chose it,
@@ -10410,8 +10421,10 @@ static void disk_alarms(void)
 			(void)snprintf(subject, sizeof(subject), "fzn.disk.%s", what[i]);
 			fzn_node_alarms_pass_say(subject, level,
 			                         "the disk holding this machine's %s has %llu MiB free of %llu MiB "
-			                         "(%llu%%): free some, or writes will be refused",
-			                         i ? "bulk store" : "store", free_bytes >> 20, total >> 20, percent);
+			                         "(%llu%%): free some, or %s",
+			                         i ? "bulk store" : "store", free_bytes >> 20, total >> 20, percent,
+			                         i ? "files will be refused"
+			                           : "what this host writes is held in memory only, and lost at a stop");
 		}
 	}
 }
@@ -10591,11 +10604,26 @@ static void alarms_pass(void)
 		return;
 	last = now;
 	fzn_node_alarms_pass_begin();
-	if (host_pressure.state != FZN_PRESSURE_CALM)
+	/* MEMORY SHORT, by memory alone: a full disk also moves the ladder, and is
+	 * the store's alarm below, not this (sec 1981). */
+	if (memory_state != FZN_PRESSURE_CALM)
 		fzn_node_alarms_pass_say("fzn.memory", FZN_NODE_ALARM_WARNING,
-		                         "this machine is short of memory (%s): what it syncs waits in RAM, "
-		                         "and some is dropped",
-		                         fzn_pressure_state_str(host_pressure.state));
+		                         "this machine is short of memory (%s): this host serves the work it ranks "
+		                         "highest first, and lets the rest wait or go",
+		                         fzn_pressure_state_str(memory_state));
+	if (store_held_rows || store_held_stuck)
+		fzn_node_alarms_pass_say("fzn.store.held", FZN_NODE_ALARM_ERROR,
+		                         "this machine's disk takes none of this host's writes: %zu row(s) are "
+		                         "held in memory only, and are lost if it stops before room is made",
+		                         store_held_rows);
+	if (store_lost_how)
+		fzn_node_alarms_pass_say("fzn.store.lost", FZN_NODE_ALARM_ERROR,
+		                         store_lost_how == 1
+		                                 ? "at this host's last stop %zu row(s) held in memory only were "
+		                                   "lost: the disk would not take them"
+		                                 : "this host last ended without a stop while it held %zu row(s) "
+		                                   "in memory only: up to that many writes are lost",
+		                         store_lost_rows);
 	if (sync_alarm_verdict != FZN_SYNC_LOAD_OK)
 		fzn_node_alarms_pass_say("fzn.sync.overload", FZN_NODE_ALARM_WARNING,
 		                         sync_alarm_verdict == FZN_SYNC_LOAD_BUSY
@@ -24623,11 +24651,133 @@ static void pressure_rules_read(void)
 	}
 }
 
+/* WHAT A STOP OR A CRASH WOULD LOSE, kept where the next start reads it, sec 1981:
+ * `held-at-risk` in the core directory, one line padded to a fixed length and
+ * written over in place, so that a disk with no room left still takes it -- the
+ * blocks are the file's already. `none`, `risk N` while N rows are held in memory
+ * only, `lost N` from a stop that could not write them. A kill leaves `risk N`. */
+#define HELD_MARK_FILE "held-at-risk"
+#define HELD_MARK_LEN 32u
+
+static void held_mark_path(char *out, size_t cap)
+{
+	if (!state_core_dir || snprintf(out, cap, "%s/" HELD_MARK_FILE, state_core_dir) >= (int)cap)
+		out[0] = '\0';
+}
+
+/* THE MARK WRITTEN, `word` and `rows`: 1 where it stands on disk. A file not there
+ * yet is made, which needs room; one there is written over. */
+static int held_mark_write(const char *word, size_t rows, int sync)
+{
+	char path[4200], line[HELD_MARK_LEN + 1u];
+	int fd, n, ok;
+
+	held_mark_path(path, sizeof(path));
+	if (!path[0])
+		return 0;
+	n = rows ? snprintf(line, sizeof(line), "%s %zu", word, rows) : snprintf(line, sizeof(line), "%s", word);
+	if (n < 0 || (size_t)n >= HELD_MARK_LEN)
+		return 0;
+	memset(line + n, ' ', HELD_MARK_LEN - 1u - (size_t)n);
+	line[HELD_MARK_LEN - 1u] = '\n';
+	if ((fd = open(path, O_WRONLY | O_CLOEXEC)) < 0 && (errno != ENOENT
+	    || (fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0600)) < 0)) {
+		say(FZN_ENTRY_DEBUG, "node/store", "what a stop would lose is not kept in %s: %s", path, strerror(errno));
+		return 0;
+	}
+	ok = pwrite(fd, line, HELD_MARK_LEN, 0) == (ssize_t)HELD_MARK_LEN && (!sync || fsync(fd) == 0);
+	if (!ok)
+		say(FZN_ENTRY_WARNING, "node/store", "what a stop would lose could not be kept in %s: %s", path,
+		    strerror(errno));
+	(void)close(fd);
+	return ok;
+}
+
+/* AT THE START: what the last run said it lost, or held when it ended unstopped. */
+static void held_mark_read(void)
+{
+	char path[4200], line[HELD_MARK_LEN + 1u];
+	unsigned long long rows = 0;
+	char word[8];
+	FILE *f;
+
+	held_mark_path(path, sizeof(path));
+	if (!path[0] || !(f = fopen(path, "r")))
+		return;
+	if (fgets(line, sizeof(line), f) && sscanf(line, "%7s %llu", word, &rows) == 2 && rows) {
+		store_lost_how = !strcmp(word, "lost") ? 1 : !strcmp(word, "risk") ? 2 : 0;
+		store_lost_rows = (size_t)rows;
+	}
+	fclose(f);
+}
+
+/* WHAT THE STORE HOLDS IN MEMORY ONLY written once more, now, as it would be in
+ * a tick: the delta, the journal and the shelf. What is left, in rows. */
+static size_t store_flush_now(void)
+{
+	fzn_persist_delta_status_t held;
+	size_t left;
+
+	if (!store_delta_on)
+		return 0;
+	fzn_persist_delta_status(&store_delta, &held);
+	if (held.rows || held.stuck) {
+		(void)fzn_persist_delta_flush(&store_delta);
+		fzn_persist_delta_status(&store_delta, &held);
+	}
+	left = held.rows;
+#ifdef FZN_RECORD_STORE_FILE_ON
+	if (journal_on) {
+		size_t rows = 0, bytes = 0;
+
+		(void)fzn_node_journal_flush(&node_journal, &rows, &bytes);
+		left += rows;
+	}
+#endif
+#ifdef FZN_SPOOL_FILE_ON
+	if (shelf_on) {
+		(void)fzn_node_shelf_flush(&shelf);
+		left += shelf.ram_texts;
+	}
+#endif
+	return left;
+}
+
+/* AS THIS IMAGE STOPS SERVING -- a stop, a start again, the face handed on: what
+ * is held in memory only tried once more, and what the disk still will not take
+ * said lost, here and at the next start (sec 1981). It was answered `ok`, and
+ * goes with this image. */
+static void store_last_flush(void)
+{
+	size_t left;
+
+	/* EVERY TIME, not only where the last tick saw rows held: a write taken
+	 * in the second before the stop has not been counted yet. */
+	if (!store_delta_on)
+		return;
+	left = store_flush_now();
+	if (!left) {
+		if (store_held_rows || store_held_stuck) {
+			say(FZN_ENTRY_NOTE, "node/store", "what was held in memory only is on disk now, at the stop");
+			(void)held_mark_write("none", 0u, 1);
+		}
+		store_held_rows = 0;
+		store_held_stuck = 0;
+		return;
+	}
+	say(FZN_ENTRY_ERROR, "node/store",
+	    "%zu row(s) held in memory only are lost as this host stops: the disk would not take them",
+	    left);
+	if (!held_mark_write("lost", left, 1))
+		say(FZN_ENTRY_ERROR, "node/store", "and the next start cannot be told of it");
+}
+
 /* ONCE A SECOND: what the delta holds written back if the store will take it,
  * and the ladder read afresh, sec 917. A move is said, and told. */
 static void pressure_tick(void)
 {
 	static uint64_t last;
+	static int said_lost, marked;
 	fzn_persist_delta_status_t held;
 	fzn_pressure_input_t in;
 	uint64_t now = wall_clock();
@@ -24670,6 +24820,30 @@ static void pressure_tick(void)
 	in.delta_bytes = held.bytes;
 	in.delta_budget = held.budget;
 	memory_read(&in.mem_available_kb, &in.mem_total_kb);
+	{
+		fzn_pressure_input_t mem;
+
+		memset(&mem, 0, sizeof(mem));
+		mem.mem_available_kb = in.mem_available_kb;
+		mem.mem_total_kb = in.mem_total_kb;
+		memory_state = fzn_pressure_level(&mem);
+	}
+	/* WHAT THE LAST RUN LOST, said once the log is open (sec 1981). */
+	if (store_lost_how && !said_lost) {
+		said_lost = 1;
+		say(FZN_ENTRY_ERROR, "node/store",
+		    store_lost_how == 1 ? "%zu row(s) held in memory only were lost at this host's last stop: "
+		                          "the disk would not take them"
+		                        : "this host last ended without a stop while it held %zu row(s) in memory "
+		                          "only: up to that many writes are lost",
+		    store_lost_rows);
+	}
+	if (held.rows != store_held_rows || !marked) {
+		marked = 1;
+		(void)held_mark_write(held.rows ? "risk" : "none", held.rows, 0);
+	}
+	store_held_rows = held.rows;
+	store_held_stuck = held.stuck;
 	(void)fzn_pressure_step(&host_pressure, fzn_pressure_level(&in), &moved);
 	if (moved) {
 		say(host_pressure.state == FZN_PRESSURE_CALM ? FZN_ENTRY_NOTE : FZN_ENTRY_WARNING, "node",
@@ -45910,6 +46084,8 @@ static void flush_held(void)
 		flushed += fzn_node_records_flush(&node_records, node_records.now_ms());
 	if (flushed)
 		say(FZN_ENTRY_INFO, "node", "%zu held write(s) stored before stopping", flushed);
+	/* AND WHAT THE DISK REFUSED, tried once more and its loss said, sec 1981. */
+	store_last_flush();
 }
 
 static int stop_serving(int lfd, const char *sock_path, int ufd)
@@ -48818,6 +48994,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		store_delta_on = 1;
 		store_ops = &store_delta_ops;
 		dlog.store = store_ops;
+		/* WHAT THE LAST RUN LOST, said at the first tick and alarmed, sec 1981. */
+		held_mark_read();
 	} else if (cli.store) {
 		fprintf(stderr, "fuzznetd: --fuzznet-store needs --fuzznet-dir: the identity "
 		                "and what keeps attackers out live in the core directory\n");

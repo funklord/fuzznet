@@ -101,6 +101,12 @@ void fzn_rpc_log_to(void (*log)(void *ctx, fzn_entry_level_t level, const char *
                     void *ctx);
 
 int fzn_rpc_status(fzn_rpc_t *c, fzn_rpc_status_resp_t *out);
+/* WHETHER THE NODE'S STORE IS IN MEMORY, fuzznet sec 1981: `*in_memory` 1 where
+ * its disk takes none of its writes, and `*held` how many rows wait in RAM for
+ * room -- lost if the node stops before there is some. Read from `get node`'s
+ * `store` and `held`; 0 and 0 where the node does not say. FZN_RPC_OK, or the
+ * call's failure. */
+int fzn_rpc_store_held(fzn_rpc_t *c, int *in_memory, size_t *held);
 /* Named objects (fuzznet sec 948). `values` is the allowed words, space
  * separated, empty for any word. `get` leaves *found 0 for an object not there. */
 int fzn_rpc_object_add(fzn_rpc_t *c, const char *name, const char *values);

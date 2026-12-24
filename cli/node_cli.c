@@ -7548,6 +7548,28 @@ static int do_machine_apart_end(const cli_opts_t *o) {
 	return 0;
 }
 
+/*
+ * A NODE WHOSE DISK TAKES NO WRITES, said after any command it answered (sec
+ * 1981): what it took is held in memory only and goes if it stops before room
+ * is made, where its answer -- an id, "sent" -- reads as if it stood. Every
+ * command, since a read on such a node is as worth the warning, and a list of
+ * the writing ones is one more thing to keep right. On stderr, so what a script
+ * parses from stdout is as it was. Nothing said where the node does not answer.
+ */
+static void held_said(const char *socket) {
+	static fzn_rpc_t asked;
+	int in_memory = 0;
+	size_t held = 0;
+	if (!g_call.answered) return;
+	fzn_rpc_init(&asked);
+	if (fzn_rpc_set_node_socket(&asked, socket) != 0
+	    || fzn_rpc_store_held(&asked, &in_memory, &held) != FZN_RPC_OK || !in_memory)
+		return;
+	say("held in memory only: this machine's disk takes none of the node's writes (%zu row(s) "
+	    "wait for room), and what it holds is lost if the node stops before room is made\n",
+	    held);
+}
+
 static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "status") == 0) return do_status();
 	if (strcmp(cmd, "load-show") == 0) return do_load_show(o);
@@ -7836,5 +7858,6 @@ int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 		usage(argv[0]);
 		return 1;
 	}
+	held_said(chosen);
 	return rc;
 }
