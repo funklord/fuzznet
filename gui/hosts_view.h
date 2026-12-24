@@ -77,6 +77,10 @@ public:
 	 * sec 1748: "Governance" until it says. A person who lost a device is
 	 * sent there by name. */
 	void set_governance_page(const QString &name);
+	/* THE HOST PROGRAM'S NAME for the page whose machines' menu marks one
+	 * lost or stolen (sec 1831): "Machines" until it says. A person who
+	 * lost a device is sent there by name. */
+	void set_lost_page(const QString &name);
 	void set_name_text(const QString &name);
 	bool rename();
 	QString name_text() const;

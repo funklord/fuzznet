@@ -1345,6 +1345,13 @@ SABOTAGES = [
 		"a capability that does not verify is not called usable -- sec 1505",
 	),
 	(
+		"hosts-view-lost-page-unnamed",
+		"gui/hosts_view.cpp",
+		"\tset_lost_page(tr(\"Machines\"));\n",
+		"",
+		"a lost device is sent to the lost mark's page, by the host's name for it -- fuzzypickles' hosts walk, item 1",
+	),
+	(
 		"clock-notice-cut-not-rounded",
 		"gui/clock_notice.cpp",
 		"estate.offset_ms : estate.offset_ms) + 500) / 1000;",
@@ -3161,8 +3168,8 @@ SABOTAGES = [
 	(
 		"hosts-view-page-unnamed",
 		"gui/hosts_view.cpp",
-		"\tm_governance = name;\n\tm_lost->setText(",
-		"\tm_governance = tr(\"Governance\");\n\tm_lost->setText(",
+		"void fzn_hosts_view::set_governance_page(const QString &name) { m_governance = name; }",
+		"void fzn_hosts_view::set_governance_page(const QString &name) { m_governance = tr(\"Governance\"); }",
 		"a person unlinking a lost device is sent to the host program's own page -- sec 1748",
 	),
 	(

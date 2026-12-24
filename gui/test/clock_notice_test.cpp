@@ -219,6 +219,7 @@ int main(int argc, char **argv)
 			      "the spare notice sends a person somewhere other than the page the host named");
 		}
 		was = signature;
+		CHECK(text.contains(QStringLiteral("where your devices are listed")), "the spare's default words were lost");
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && signature == was, "read again, it would be shown again once dismissed");
 		spares = 1;
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && !(about & FZN_NOTICE_SPARE)

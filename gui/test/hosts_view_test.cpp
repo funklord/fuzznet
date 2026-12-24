@@ -315,9 +315,13 @@ int main(int argc, char **argv)
 			return QString();
 		};
 
-		CHECK(lost().contains(QStringLiteral("under Governance;")), "no page was named for a lost device");
+		/* THE LOST MARK'S PAGE, not the vote's (fuzzypickles' hosts walk,
+		 * item 1): the mark works from any device, the vote does not. */
+		CHECK(lost().contains(QStringLiteral("lost or stolen under Machines,")), "no page was named for a lost device");
 		v.set_governance_page(QStringLiteral("Estate"));
-		CHECK(lost().contains(QStringLiteral("under Estate;")), "the host program's own page was not named");
+		v.set_lost_page(QStringLiteral("Devices"));
+		CHECK(lost().contains(QStringLiteral("lost or stolen under Devices,")) && !lost().contains("Estate"),
+		      "the host program's own page for the lost mark was not named, or the vote's was");
 	}
 	CHECK(!v.unlink() && !unlinks && v.status().contains("does not revoke")
 	              && v.status().contains("under Estate.")

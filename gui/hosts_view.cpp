@@ -140,6 +140,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_lost = fzn_plain_label(this);
 	m_lost->setWordWrap(true);
 	set_governance_page(tr("Governance"));
+	set_lost_page(tr("Machines"));
 
 	auto *where = new QHBoxLayout;
 	where->addWidget(m_address, 1);
@@ -519,10 +520,18 @@ bool fzn_hosts_view::reset_host()
 	return true;
 }
 
-void fzn_hosts_view::set_governance_page(const QString &name)
+void fzn_hosts_view::set_governance_page(const QString &name) { m_governance = name; }
+
+/* WHERE A LOST DEVICE IS MARKED (fuzzypickles' hosts walk, item 1): since
+ * secs 1831 and 1868 the estate tree's "Lost or stolen..." works from any
+ * of the person's devices at once, where a vote under governance needs a
+ * device in charge, and more than one where two are -- whoever had just
+ * been robbed was sent to the wrong page. */
+void fzn_hosts_view::set_lost_page(const QString &name)
 {
-	m_governance = name;
-	m_lost->setText(tr("Lost a device? Vote to revoke it under %1; nothing here ends its access.").arg(name));
+	m_lost->setText(tr("Lost a device? Mark it lost or stolen under %1, from any device of yours; nothing here ends "
+	                   "its access.")
+	                        .arg(name));
 }
 
 fzn_hosts_view::~fzn_hosts_view() { delete m_rpc; }
