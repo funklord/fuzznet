@@ -72,7 +72,8 @@ struct file {
 // here of TOTAL, LENGTH its bytes. STATE 0 asked for and nothing in, 1 part
 // here, 2 whole. TO_EVERYONE 1 when every contact may fetch it; SHARES the
 // contacts and groups it is shared with besides; BUSY 1 while a transfer
-// runs on it.
+// runs on it. WHY, where not empty, is why its fetch stopped short here --
+// the disk refused a write, in the write's own words (sec 1998).
 struct file_row {
 	u64  held;
 	u64  total;
@@ -81,6 +82,8 @@ struct file_row {
 	u8   to_everyone [max = 1];
 	u32  shares;
 	u8   busy [max = 1];
+	u8   why_len [max = 119];
+	u8   why[why_len];
 }
 
 // A FILE SHARED, or taken back where ADD is 0: with every contact where

@@ -73,6 +73,9 @@
  * not bounded, sec 1922, but by a `small` build (sec 922), which may set
  * FZN_NODE_FILES_WANTED_MOST. */
 #define FZN_NODE_FILES_WANTS_MAX 64u
+/* The words a fetch stopped short with, sec 1998, its terminator counted:
+ * "the disk refused: " and the system's own words for the write. */
+#define FZN_NODE_FILES_WHY_MAX 120u
 
 typedef enum fzn_node_files_err {
 	FZN_NODE_FILES_OK = 0,
@@ -99,7 +102,10 @@ typedef enum fzn_node_files_err {
 	/* The peer holds none of it, or not all. */
 	FZN_NODE_FILES_ERR_NOT_THERE = -11,
 	/* As many wants, or shares, as this node keeps (sec 846). */
-	FZN_NODE_FILES_ERR_FULL = -12
+	FZN_NODE_FILES_ERR_FULL = -12,
+	/* A file put changed while it was read -- shortened, or written to
+	 * between its two passes (sec 1998): nothing kept. */
+	FZN_NODE_FILES_ERR_CHANGED = -13
 } fzn_node_files_err_t;
 
 const char *fzn_node_files_err_str(fzn_node_files_err_t err);
@@ -164,7 +170,21 @@ typedef struct fzn_node_files {
 	/* SHARED OR UNSHARED BY HAND with `grantee`, sec 1885: told once the row is
 	 * written or gone, for the user's other devices to hear. NULL tells nobody. */
 	void (*share_told)(const uint8_t root[FZN_BLOB_HASH_LEN], const uint8_t grantee[FZN_PUBKEY_LEN], int add);
+	/* WHY A FETCH STOPPED SHORT HERE, sec 1998, by root: a write this host's
+	 * disk refused, in the write's own words, kept until a leaf of it lands
+	 * again or it is whole -- so `get file` says why a file stands still,
+	 * where the log said only that the peer's leaves did not prove. The
+	 * oldest gives way past FZN_NODE_FILES_BUSY_MAX. */
+	struct {
+		uint8_t root[FZN_BLOB_HASH_LEN];
+		char why[FZN_NODE_FILES_WHY_MAX];
+	} stopped[FZN_NODE_FILES_BUSY_MAX];
+	size_t n_stopped;
 } fzn_node_files_t;
+
+/* WHY A FETCH OF `root` STOPPED SHORT HERE, sec 1998, or NULL for nothing
+ * said: the words `get file ROOT` gives after its state. */
+const char *fzn_node_files_stopped(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN]);
 
 /* THE PLAYHEAD OF `root`, sec 998: the leaf its fetch asks from first, 0
  * when none was set. `fzn_node_files_play` sets it, MALFORMED past the
@@ -542,6 +562,11 @@ typedef struct fzn_node_files_fetching {
 	uint64_t pace_asked_ms[FZN_NODE_FILES_PEERS_MAX];
 	uint32_t pace_rates[FZN_NODE_FILES_PEERS_MAX][FZN_NODE_FILES_PACE_SAMPLES];
 	unsigned pace_samples[FZN_NODE_FILES_PEERS_MAX];
+	/* THE WRITE'S OWN ERROR, sec 1998: errno of the write this host's disk
+	 * refused, 0 for none seen; and whether the fetch's end recorded words
+	 * not recorded before, for a caller that warns once and not each turn. */
+	int store_errno;
+	int stopped_anew;
 } fzn_node_files_fetching_t;
 
 /* What a peer may be asked now: the leaves one span of it may carry, at
@@ -591,6 +616,9 @@ typedef struct fzn_node_file_status {
 	int busy;         /* a transfer is running on it now */
 	int public_;      /* served to every contact */
 	size_t shares;    /* contacts and groups it is shared with */
+	/* Why its fetch stopped short here, sec 1998: fzn_node_files_stopped's
+	 * words, empty for none. */
+	char why[FZN_NODE_FILES_WHY_MAX];
 } fzn_node_file_status_t;
 
 /* WHERE A FILE STANDS: held whole, or wanted and how much is here. ABSENT

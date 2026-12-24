@@ -24,7 +24,10 @@
 #include "group_fixture.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -628,6 +631,139 @@ static void test_the_fetch_as_steps(const fzn_node_files_t *A, const fzn_node_fi
 	(void)remove(out_s);
 	(void)fzn_node_files_remove(&B, ref->root);
 	CHECK(entries(dir_s) == 0u && rmdir(dir_s) == 0, "the stepped fetch's store did not empty");
+}
+
+/* A STEPPED FETCH OF `ref` FROM A INTO B driven to its end, every span
+ * answered; its end's error. */
+static fzn_node_files_err_t fetch_through(const fzn_node_files_t *A, fzn_node_files_t *B,
+                                          const fzn_node_file_ref_t *ref, fzn_node_files_fetching_t *f)
+{
+	static uint8_t reply[FZN_NODE_FILES_REPLY_MAX];
+	uint8_t request[FZN_MSG_WANT_LEN];
+	size_t peer, len, passes = 0;
+	uint32_t tag;
+	uint64_t placed = 0;
+
+	if (fzn_node_files_fetching_begin(f, B, ref->root, 1u, 4u, UINT64_MAX) != FZN_NODE_FILES_OK)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	while (!fzn_node_files_fetching_over(f) && passes++ < 10000u)
+		while (fzn_node_files_fetching_next(f, 1000u, &peer, &tag, request, sizeof(request), &len)) {
+			const size_t got = fzn_node_files_answer(A, request, len, reply, sizeof(reply));
+
+			fzn_node_files_fetching_take(f, tag, got ? reply : NULL, got, 1000u);
+		}
+	return fzn_node_files_fetching_end(f, &placed, NULL);
+}
+
+/* A FULL DISK AT THE RECEIVER, sec 1998: a write refused part way is the
+ * write's own error -- not the peer's leaves, which proved -- kept where
+ * `get file` says it, the fetch ended rather than asking again what could
+ * not be kept; with room again it goes on from where it stood, and the
+ * words go. fuzzypickles' walk saw "the peer's leaves do not prove" over and
+ * over, the file at 49% for good, under `ulimit -f`. */
+static void test_a_full_disk_is_said(const fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
+{
+	static fzn_node_files_t B;
+	static fzn_node_files_fetching_t f;
+	fzn_node_file_status_t st;
+	struct rlimit was, small;
+	char dir_s[160], reply[400], line[80];
+	char arg[FZN_BLOB_HASH_LEN * 2u + 1u];
+	const char *why;
+	fzn_node_files_err_t err;
+	uint64_t length = 0;
+	size_t i;
+	void (*xfsz)(int);
+
+	(void)snprintf(dir_s, sizeof(dir_s), "%s/full", top);
+	for (i = 0; i < FZN_BLOB_HASH_LEN; i++)
+		(void)snprintf(arg + (2u * i), 3u, "%02x", ref->root[i]);
+	CHECK(fzn_node_files_init(&B, dir_s, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK
+	              && fzn_node_files_want(&B, ref->root, ref->length) == FZN_NODE_FILES_OK
+	              && getrlimit(RLIMIT_FSIZE, &was) == 0,
+	      "fixture: a store wanting a file A holds");
+	/* ROOM FOR ABOUT A THIRD OF IT, as `ulimit -f` with SIGXFSZ ignored. */
+	small = was;
+	small.rlim_cur = 100u * 1024u;
+	xfsz = signal(SIGXFSZ, SIG_IGN);
+	CHECK(setrlimit(RLIMIT_FSIZE, &small) == 0, "fixture: a file size limit");
+	err = fetch_through(A, &B, ref, &f);
+	(void)setrlimit(RLIMIT_FSIZE, &was);
+	(void)signal(SIGXFSZ, xfsz);
+	why = fzn_node_files_stopped(&B, ref->root);
+	CHECK(err == FZN_NODE_FILES_ERR_STORE && f.store_errno == EFBIG && f.stopped_anew && why
+	              && strstr(why, "the disk refused") && strstr(why, strerror(EFBIG)),
+	      "a write refused at the receiver was not said as the disk's, in the write's own words");
+	CHECK(fzn_node_files_status(&B, ref->root, &st) == FZN_NODE_FILES_OK && !st.whole && st.held > 0u
+	              && st.held < st.total && why && !strcmp(st.why, why),
+	      "the file's state did not say why it stood part way");
+	(void)snprintf(line, sizeof(line), "file %s", arg);
+	CHECK(said(&B, FZN_VERB_GET, line, reply, sizeof(reply)) && strstr(reply, " partial ")
+	              && strstr(reply, " stopped the disk refused: "),
+	      "`get file` did not say why the file stood part way");
+	/* ASKED AGAIN, THE SAME WORDS are not new. */
+	CHECK(setrlimit(RLIMIT_FSIZE, &small) == 0 && (signal(SIGXFSZ, SIG_IGN), 1)
+	              && fetch_through(A, &B, ref, &f) == FZN_NODE_FILES_ERR_STORE && !f.stopped_anew,
+	      "the same refusal asked again was said as new");
+	(void)setrlimit(RLIMIT_FSIZE, &was);
+	(void)signal(SIGXFSZ, xfsz);
+	/* ROOM AGAIN: on from where it stood, whole, nothing standing. */
+	CHECK(fetch_through(A, &B, ref, &f) == FZN_NODE_FILES_OK
+	              && fzn_node_files_held(&B, ref->root, &length) == FZN_NODE_FILES_OK && length == ref->length
+	              && !fzn_node_files_stopped(&B, ref->root)
+	              && fzn_node_files_status(&B, ref->root, &st) == FZN_NODE_FILES_OK && !st.why[0],
+	      "with room again the file did not come whole, or why it had stood was still said");
+	(void)fzn_node_files_remove(&B, ref->root);
+	CHECK(entries(dir_s) == 0u && rmdir(dir_s) == 0, "the full disk's store did not empty");
+}
+
+/* A FILE CHANGED WHILE IT IS PUT, sec 1998: shortened in the first pass, or
+ * written to behind it with its time put back, it is refused as changed --
+ * "the key does not open it" sent the person looking for a key -- and leaves
+ * nothing behind. */
+static void test_a_file_changed_while_put(void)
+{
+	static fzn_node_files_t E;
+	fzn_node_file_ref_t none;
+	char dir_e[160], path[200];
+	fzn_node_files_err_t e;
+	struct stat st;
+	int finished = 0, steps = 0, fd;
+	uint8_t b = 0;
+
+	(void)snprintf(dir_e, sizeof(dir_e), "%s/changed", top);
+	(void)snprintf(path, sizeof(path), "%s/changing", top);
+	CHECK(fzn_node_files_init(&E, dir_e, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK
+	              && make_source(path, 300u * 1024u) && fzn_node_files_put_begin(&E, path, NULL) == FZN_NODE_FILES_OK
+	              && fzn_node_files_put_step(&E, 50u, &finished, &none) == FZN_NODE_FILES_OK && !finished,
+	      "fixture: a put part way through its first pass");
+	e = truncate(path, 100u * 1024u) == 0 ? FZN_NODE_FILES_OK : FZN_NODE_FILES_ERR_MALFORMED;
+	while (e == FZN_NODE_FILES_OK && !finished && steps++ < 100)
+		e = fzn_node_files_put_step(&E, 50u, &finished, &none);
+	CHECK(e == FZN_NODE_FILES_ERR_CHANGED && !strcmp(fzn_node_files_err_str(e), "it changed while it was read"),
+	      "a file shortened while it was put was not said to have changed");
+	/* THE TIME PUT BACK: only the second pass's proof can tell. */
+	finished = 0;
+	steps = 0;
+	CHECK(make_source(path, 300u * 1024u) && stat(path, &st) == 0
+	              && fzn_node_files_put_begin(&E, path, NULL) == FZN_NODE_FILES_OK
+	              && fzn_node_files_put_step(&E, 300u, &finished, &none) == FZN_NODE_FILES_OK && !finished,
+	      "fixture: a put through its first pass");
+	{
+		const struct timespec times[2] = { st.st_atim, st.st_mtim };
+
+		fd = open(path, O_RDWR);
+		CHECK(fd >= 0 && pread(fd, &b, 1u, 10) == 1 && (b ^= 0x5au, 1) && pwrite(fd, &b, 1u, 10) == 1
+		              && futimens(fd, times) == 0 && close(fd) == 0,
+		      "fixture: a byte the first pass read changed, its time put back");
+	}
+	e = FZN_NODE_FILES_OK;
+	while (e == FZN_NODE_FILES_OK && !finished && steps++ < 100)
+		e = fzn_node_files_put_step(&E, 50u, &finished, &none);
+	CHECK(e == FZN_NODE_FILES_ERR_CHANGED, "a file written to between the passes was not said to have changed");
+	(void)remove(path);
+	fzn_node_files_release(&E);
+	CHECK(entries(dir_e) == 0u && rmdir(dir_e) == 0, "a put refused as changed left its working files");
 }
 
 /* READ AS IT LANDS, sec 1601: part way through a fetch's turn, before its
@@ -2201,6 +2337,8 @@ int main(void)
 		test_a_leaf_is_read_as_it_lands(&F, &stepped);
 		test_a_lossy_peer_is_asked_less(&F, &stepped);
 		test_a_fetch_yields_on_a_slow_link(&F, &stepped);
+		test_a_full_disk_is_said(&F, &stepped);
+		test_a_file_changed_while_put();
 #ifdef FZN_STICKERS_ON
 		test_the_sticker_verbs_are_this_users(&F);
 		test_a_key_from_the_content(&F);

@@ -401,6 +401,7 @@ static int state_of(void *ctx, const uint8_t root[32], fzn_node_file_here_t *out
 	out->to_everyone = 1u;
 	out->shares = 4u;
 	out->busy = 1u;
+	(void)snprintf(out->why, sizeof(out->why), "the disk refused: No space left on device");
 	return 1;
 }
 
@@ -431,7 +432,9 @@ static void test_one_files_state(void)
 	              && fzn_files_local_file_row_length_get(b) == 40000u
 	              && fzn_files_local_file_row_state_get(b) == 1u
 	              && fzn_files_local_file_row_to_everyone_get(b) == 1u
-	              && fzn_files_local_file_row_shares_get(b) == 4u && fzn_files_local_file_row_busy_get(b) == 1u,
+	              && fzn_files_local_file_row_shares_get(b) == 4u && fzn_files_local_file_row_busy_get(b) == 1u
+	              && fzn_files_local_file_row_why_len_get(b) == 41u
+	              && !memcmp(fzn_files_local_file_row_why_ptr(b), "the disk refused: No space left on device", 41u),
 	      "the row was not the file's state, every field as read");
 	memset(ask + 2, 0x11, 32u);
 	n_said = 0;

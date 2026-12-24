@@ -42,6 +42,8 @@ static inline fzn_group_t *group_room(fzn_group_t **room)
  * whole, so the proof is read once for each (`spool/spool.h`). */
 #define PUT_SPAN 64u
 
+static void stopped_clear(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN]);
+
 
 const char *fzn_node_files_err_str(fzn_node_files_err_t err)
 {
@@ -72,6 +74,8 @@ const char *fzn_node_files_err_str(fzn_node_files_err_t err)
 		return "the peer does not hold it";
 	case FZN_NODE_FILES_ERR_FULL:
 		return "as many as this node keeps";
+	case FZN_NODE_FILES_ERR_CHANGED:
+		return "it changed while it was read";
 	}
 	return "unknown";
 }
@@ -337,6 +341,10 @@ static int seal_at(const fzn_node_files_t *files, int fd, uint64_t length, const
 struct fzn_node_files_put {
 	int fd, tree_fd, given, placing;
 	uint64_t length, leaves, i;
+	/* THE FILE AS IT STOOD WHEN BEGUN, sec 1998: its time, held against it
+	 * after each pass and at a refusal, so a file shortened or written to
+	 * meanwhile is said to have changed -- the key was not why. */
+	struct timespec mtime;
 	size_t last;
 	uint8_t key[FZN_BLOB_KEY_LEN], root[FZN_BLOB_HASH_LEN];
 	fzn_blob_levels_builder_t builder;
@@ -403,6 +411,7 @@ fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const cha
 		return FZN_NODE_FILES_ERR_ABSENT;
 	}
 	p->length = (uint64_t)st.st_size;
+	p->mtime = st.st_mtim;
 	if (p->length == 0u || p->length > FZN_NODE_FILE_MAX
 	    || fzn_blob_geometry(p->length, &p->leaves, &p->last) != FZN_BLOB_OK || p->leaves == 0u
 	    || p->leaves > FZN_SPOOL_MAX_LEAVES) {
@@ -446,6 +455,19 @@ void fzn_node_files_put_progress(const fzn_node_files_t *files, uint64_t *done, 
 
 	*done = p ? (p->placing ? p->leaves : 0u) + p->i : 0u;
 	*total = p ? 2u * p->leaves : 0u;
+}
+
+/* CHANGED SINCE IT WAS BEGUN, sec 1998: another length or another time. A
+ * rewrite inside one tick of the clock keeps both, which the second pass's
+ * proof catches instead. */
+static int put_changed(const struct fzn_node_files_put *p)
+{
+	struct stat st;
+
+	if (fstat(p->fd, &st) != 0)
+		return 1;
+	return (uint64_t)st.st_size != p->length || st.st_mtim.tv_sec != p->mtime.tv_sec
+	       || st.st_mtim.tv_nsec != p->mtime.tv_nsec;
 }
 
 /* THE ROOT KNOWN: a caller's key meeting a blob held answers it (sec 1278);
@@ -509,7 +531,8 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 		if (!seal_at(files, p->fd, p->length, p->key, p->i, sealed[0], &sealed_len)
 		    || fzn_blob_leaf_hash(files->hash, sealed[0], sealed_len, leaf) != FZN_BLOB_OK
 		    || fzn_blob_tree_push(files->hash, &p->tree, leaf) != FZN_BLOB_OK) {
-			err = FZN_NODE_FILES_ERR_CRYPTO;
+			/* A SHORT READ is a file shortened since it was begun. */
+			err = put_changed(p) ? FZN_NODE_FILES_ERR_CHANGED : FZN_NODE_FILES_ERR_CRYPTO;
 			goto failed;
 		}
 		if (fzn_blob_levels_push(files->hash, &p->builder, &p->io, leaf) != FZN_BLOB_OK) {
@@ -531,6 +554,10 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 #endif
 	}
 	if (!p->placing && p->i == p->leaves) {
+		if (put_changed(p)) {
+			err = FZN_NODE_FILES_ERR_CHANGED;
+			goto failed;
+		}
 		err = put_turn(files, finished, ref);
 		if (err != FZN_NODE_FILES_OK)
 			goto failed;
@@ -551,22 +578,43 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 		}
 		for (k = 0; k < n; k++) {
 			if (!seal_at(files, p->fd, p->length, p->key, p->i + k, sealed[k], &span_len[k])) {
-				err = FZN_NODE_FILES_ERR_CRYPTO;
+				err = put_changed(p) ? FZN_NODE_FILES_ERR_CHANGED : FZN_NODE_FILES_ERR_CRYPTO;
 				goto failed;
 			}
 			spans[k] = sealed[k];
 		}
-		if (fzn_blob_levels_span_proof(&p->levels, p->i, n, proof, sizeof(proof), &siblings) != FZN_BLOB_OK
-		    || fzn_spool_place_span(&p->spool, files->hash, p->i, n, spans, span_len, proof, siblings)
-		               != FZN_SPOOL_OK) {
+		if (fzn_blob_levels_span_proof(&p->levels, p->i, n, proof, sizeof(proof), &siblings) != FZN_BLOB_OK) {
 			err = FZN_NODE_FILES_ERR_CRYPTO;
 			goto failed;
+		}
+		{
+			const fzn_spool_err_t placed = fzn_spool_place_span(&p->spool, files->hash, p->i, n, spans,
+			                                                    span_len, proof, siblings);
+
+			/* NOT PROVED UNDER THE ROOT THE FIRST PASS FOLDED: the same key
+			 * seals the same bytes the same way, so the bytes read now are
+			 * not the bytes read then (sec 1998) -- said as a key that does
+			 * not open it, it sent the person looking for a key. */
+			if (placed == FZN_SPOOL_ERR_UNVERIFIED) {
+				err = FZN_NODE_FILES_ERR_CHANGED;
+				goto failed;
+			}
+			if (placed != FZN_SPOOL_OK) {
+				err = FZN_NODE_FILES_ERR_STORE;
+				goto failed;
+			}
 		}
 		p->i += n;
 		spent += n;
 	}
 	if (!p->placing || p->i < p->leaves)
 		return FZN_NODE_FILES_OK;
+	/* WRITTEN TO WHILE THE SECOND PASS READ IT, behind where it had read:
+	 * both passes agree, but on bytes the file may never have held at once. */
+	if (put_changed(p)) {
+		err = FZN_NODE_FILES_ERR_CHANGED;
+		goto failed;
+	}
 	err = FZN_NODE_FILES_ERR_STORE;
 	if (!fzn_spool_complete(&p->spool) || fzn_spool_file_checkpoint(&p->file, &p->spool) != FZN_SPOOL_OK
 	    || fsync(p->tree_fd) != 0)
@@ -730,6 +778,8 @@ fzn_node_files_err_t fzn_node_files_remove(fzn_node_files_t *files,
 			return FZN_NODE_FILES_ERR_STORE;
 		gone += rows;
 	}
+	/* AND WHY IT STOOD, sec 1998: nothing of it stands now. */
+	stopped_clear(files, root);
 	return gone ? FZN_NODE_FILES_OK : FZN_NODE_FILES_ERR_ABSENT;
 }
 
@@ -1093,12 +1143,67 @@ static fzn_node_files_err_t build_tree(const fzn_node_files_t *files, held_t *h,
 	return FZN_NODE_FILES_OK;
 }
 
-/* One DATA for the span asked, placed. */
+/* ---- why a fetch stopped short, sec 1998 ------------------------------- */
+
+static int stopped_at(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < files->n_stopped; i++)
+		if (memcmp(files->stopped[i].root, root, FZN_BLOB_HASH_LEN) == 0)
+			return (int)i;
+	return -1;
+}
+
+const char *fzn_node_files_stopped(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	const int at = files && root ? stopped_at(files, root) : -1;
+
+	return at < 0 ? NULL : files->stopped[at].why;
+}
+
+/* `why` kept for `root`, the oldest given way for it where all are taken;
+ * whether the words are new for it. */
+static int stopped_set(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], const char *why)
+{
+	int at = stopped_at(files, root);
+
+	if (at >= 0 && strcmp(files->stopped[at].why, why) == 0)
+		return 0;
+	if (at < 0) {
+		if (files->n_stopped == FZN_NODE_FILES_BUSY_MAX) {
+			memmove(&files->stopped[0], &files->stopped[1],
+			        (FZN_NODE_FILES_BUSY_MAX - 1u) * sizeof(files->stopped[0]));
+			files->n_stopped--;
+		}
+		at = (int)files->n_stopped++;
+		memcpy(files->stopped[at].root, root, FZN_BLOB_HASH_LEN);
+	}
+	(void)snprintf(files->stopped[at].why, sizeof(files->stopped[at].why), "%s", why);
+	return 1;
+}
+
+static void stopped_clear(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	const int at = stopped_at(files, root);
+
+	if (at < 0)
+		return;
+	memmove(&files->stopped[at], &files->stopped[at + 1],
+	        (files->n_stopped - (size_t)at - 1u) * sizeof(files->stopped[0]));
+	files->n_stopped--;
+}
+
+/* One DATA for the span asked, placed. A write the disk refused is
+ * FZN_NODE_FILES_ERR_STORE, its errno in `*store_errno` (0 where the write
+ * set none): the peer's leaves proved, and it was this host that could not
+ * keep them (sec 1998). */
 static fzn_node_files_err_t place_data(const fzn_node_files_t *files, held_t *h,
                                        const uint8_t *data, size_t data_len,
                                        const fzn_spool_range_t *asked, uint32_t asked_transfer,
-                                       uint64_t *placed)
+                                       uint64_t *placed, int *store_errno)
 {
+	fzn_spool_err_t put;
 	const uint8_t *proof = NULL, *sealed[FZN_NODE_FILES_SPAN];
 	size_t sealed_len[FZN_NODE_FILES_SPAN];
 	uint64_t first = 0, count = 0, i;
@@ -1117,9 +1222,13 @@ static fzn_node_files_err_t place_data(const fzn_node_files_t *files, held_t *h,
 	for (i = 0; i < count; i++)
 		if (sealed_len[i] != sealed_len_of(h, first + i))
 			return FZN_NODE_FILES_ERR_UNVERIFIED;
-	if (fzn_spool_place_span(&h->spool, files->hash, first, count, sealed, sealed_len, proof,
-	                         siblings)
-	    != FZN_SPOOL_OK)
+	errno = 0;
+	put = fzn_spool_place_span(&h->spool, files->hash, first, count, sealed, sealed_len, proof, siblings);
+	if (put == FZN_SPOOL_ERR_BACKEND) {
+		*store_errno = errno;
+		return FZN_NODE_FILES_ERR_STORE;
+	}
+	if (put != FZN_SPOOL_OK)
 		return FZN_NODE_FILES_ERR_UNVERIFIED;
 	*placed += count;
 	return FZN_NODE_FILES_OK;
@@ -1534,10 +1643,23 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 		uint64_t before = f->placed;
 		fzn_node_files_err_t got = place_data(f->files, &f->h, reply, reply_len,
 		                                      &f->out[slot].range, f->out[slot].transfer,
-		                                      &f->placed);
+		                                      &f->placed, &f->store_errno);
 
+		/* THIS HOST'S DISK REFUSED, sec 1998: no peer is to blame and none
+		 * charged, and nothing more is asked that could not be kept either
+		 * -- the fetch ends, saying the write's own error. */
+		if (got == FZN_NODE_FILES_ERR_STORE) {
+			(void)fzn_transfer_failed(&f->transfer, (uint32_t)k, f->out[slot].range.first,
+			                          f->out[slot].range.count);
+			drop_out(f, slot);
+			f->err = FZN_NODE_FILES_ERR_STORE;
+			f->phase = 2;
+			return;
+		}
 		if (got == FZN_NODE_FILES_OK) {
 			pace_delivered(f, k, slot, f->placed - before, now_ms);
+			/* LANDING AGAIN: what stopped it before no longer stands. */
+			stopped_clear(f->files, f->root);
 			/* THE SPAN ASKED, OR A SMALLER ONE THE REPLY HAD ROOM FOR: the
 			 * rest is planned again, the peer not charged. */
 			if (f->placed - before == f->out[slot].range.count)
@@ -1565,7 +1687,9 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 	/* A CHECKPOINT NOW AND THEN, not each span. */
 	if (++f->since_checkpoint >= 64u) {
 		f->since_checkpoint = 0;
+		errno = 0;
 		if (fzn_spool_file_checkpoint(&f->h.file, &f->h.spool) != FZN_SPOOL_OK) {
+			f->store_errno = errno;
 			f->err = FZN_NODE_FILES_ERR_STORE;
 			f->phase = 2;
 		}
@@ -1588,15 +1712,36 @@ fzn_node_files_err_t fzn_node_files_fetching_end(fzn_node_files_fetching_t *f, u
 	if (f->files && f->files->receiving == &f->h.spool)
 		f->files->receiving = NULL;
 	if (f->opened) {
+		errno = 0;
 		if (fzn_spool_file_checkpoint(&f->h.file, &f->h.spool) != FZN_SPOOL_OK
-		    && err == FZN_NODE_FILES_OK)
+		    && err == FZN_NODE_FILES_OK) {
+			f->store_errno = errno;
 			err = FZN_NODE_FILES_ERR_STORE;
-		if (err == FZN_NODE_FILES_OK) {
-			if (fzn_spool_complete(&f->h.spool))
-				err = build_tree(f->files, &f->h, f->root);
-			else
-				err = f->live_peers ? FZN_NODE_FILES_ERR_ABSENT : f->last;
 		}
+		if (err == FZN_NODE_FILES_OK) {
+			if (fzn_spool_complete(&f->h.spool)) {
+				errno = 0;
+				err = build_tree(f->files, &f->h, f->root);
+				if (err == FZN_NODE_FILES_ERR_STORE)
+					f->store_errno = errno;
+			} else {
+				err = f->live_peers ? FZN_NODE_FILES_ERR_ABSENT : f->last;
+			}
+		}
+	}
+	/* WHY IT STANDS, sec 1998: a disk that refused said in the write's own
+	 * words, kept for `get file`; whole, nothing stands in its way. */
+	f->stopped_anew = 0;
+	if (f->files && err == FZN_NODE_FILES_ERR_STORE) {
+		char why[FZN_NODE_FILES_WHY_MAX];
+
+		if (f->store_errno)
+			(void)snprintf(why, sizeof(why), "%s: %s", fzn_node_files_err_str(err), strerror(f->store_errno));
+		else
+			(void)snprintf(why, sizeof(why), "%s", fzn_node_files_err_str(err));
+		f->stopped_anew = stopped_set(f->files, f->root, why);
+	} else if (f->files && err == FZN_NODE_FILES_OK) {
+		stopped_clear(f->files, f->root);
 	}
 	fzn_spool_file_close(&f->h.file);
 	if (f->busy)
@@ -2552,6 +2697,11 @@ fzn_node_files_err_t fzn_node_files_status(const fzn_node_files_t *files,
 	status->whole = fzn_node_files_held(files, root, &length) == FZN_NODE_FILES_OK;
 	status->wanted = !status->whole;
 	status->busy = is_busy(files, root);
+	{
+		const char *why = status->whole ? NULL : fzn_node_files_stopped(files, root);
+
+		(void)snprintf(status->why, sizeof(status->why), "%s", why ? why : "");
+	}
 	if (files->store
 	    && fzn_node_files_shares_of(files, root, NULL, 0u, &status->shares) == FZN_NODE_FILES_OK
 	    && row_held(files, root, FZN_NODE_FILES_EVERY_CONTACT)) {
@@ -2982,7 +3132,7 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 	/* `get file ROOT [check]`: where it stands, or its check at rest. */
 	if (arg_len == ROOT_HEX || (arg_len == ROOT_HEX + 6u && memcmp(arg + ROOT_HEX, " check", 6u) == 0)) {
 		uint8_t root[FZN_BLOB_HASH_LEN];
-		char line[160];
+		char line[160 + FZN_NODE_FILES_WHY_MAX];
 
 		if (!from_hex(arg, ROOT_HEX, root, sizeof(root)))
 			return answer(reply, reply_cap, FZN_REPLY_MALFORMED, "get file ROOT [check]");
@@ -3026,12 +3176,14 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 			err = fzn_node_files_status(files, root, &st);
 			if (err != FZN_NODE_FILES_OK)
 				return refused(reply, reply_cap, err);
-			(void)snprintf(line, sizeof(line), "%llu %llu %llu %s %s %zu%s",
+			/* WHY IT STANDS STILL, last, after `stopped` (sec 1998): words
+			 * to the line's end, which a reader of the fields before ignores. */
+			(void)snprintf(line, sizeof(line), "%llu %llu %llu %s %s %zu%s%s%s",
 			               (unsigned long long)st.held, (unsigned long long)st.total,
 			               (unsigned long long)st.length,
 			               st.whole ? "whole" : st.held ? "partial" : "fetching",
 			               st.public_ ? "public" : "private", st.shares,
-			               st.busy ? " busy" : "");
+			               st.busy ? " busy" : "", st.why[0] ? " stopped " : "", st.why);
 			return answer(reply, reply_cap, FZN_REPLY_OK, line);
 		}
 	}

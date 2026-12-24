@@ -933,6 +933,10 @@ typedef struct fzn_rpc_blob_status_resp {
 	 * location-share's precision follows.
 	 */
 	uint8_t tier;
+	/* WHY IT STANDS STILL HERE, sec 1998: the words its fetch stopped short
+	 * with -- a write this host's disk refused, in the write's own words --
+	 * or empty. A node from before says none. */
+	char why[120];
 } fzn_rpc_blob_status_resp_t;
 
 typedef struct fzn_rpc_blob_export_resp {

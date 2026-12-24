@@ -584,7 +584,7 @@ int fzn_node_file_binary(fzn_node_file_here_get_t get, void *get_ctx, const uint
 	situ_msg_t m;
 	situ_view_t v, body;
 	fzn_node_file_here_t here;
-	uint8_t row[64], out[64 + 8];
+	uint8_t row[192], out[192 + 8];
 	uint32_t row_len = 0, n = 0;
 	int found;
 
@@ -605,8 +605,10 @@ int fzn_node_file_binary(fzn_node_file_here_get_t get, void *get_ctx, const uint
 	/* NOT HERE IS AN ANSWER, not a failure: no row, then ok. */
 	if (!found)
 		return status(put, put_ctx, FZN_STATUS_OK, NULL);
+	here.why[sizeof(here.why) - 1u] = '\0';
 	if (fzn_files_local_file_row_build(row, sizeof(row), here.held, here.total, here.length, here.state,
-	                                   here.to_everyone, here.shares, here.busy, &row_len)
+	                                   here.to_everyone, here.shares, here.busy, (const uint8_t *)here.why,
+	                                   (uint32_t)strlen(here.why), &row_len)
 	            != SITU_OK
 	    || fzn_files_local_message_build_file_row(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row, row_len, &n)
 	               != SITU_OK)

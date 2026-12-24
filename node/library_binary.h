@@ -94,6 +94,8 @@ typedef struct fzn_node_file_here {
 	uint8_t to_everyone;
 	uint32_t shares;
 	uint8_t busy;
+	/* Why its fetch stopped short here, sec 1998, NUL-ended; empty for none. */
+	char why[120];
 } fzn_node_file_here_t;
 
 /* `root` here: 1 with `out` filled, 0 when this host neither holds it nor

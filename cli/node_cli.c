@@ -4935,6 +4935,8 @@ static int do_blob_status(const cli_opts_t *o) {
 	       (unsigned long long)v.leaf_count);
 	printf("ranges:   %u\n", v.range_count);
 	printf("complete: %s\n", v.complete ? "yes" : "no");
+	/* WHY IT STANDS STILL, where the node says (sec 1998). */
+	if (v.why[0]) printf("stopped:  %s\n", v.why);
 	if (v.complete) printf("bytes:    %llu\n", (unsigned long long)v.byte_len);
 	/*
 	 * Which tier this host stored it under, read back from the key

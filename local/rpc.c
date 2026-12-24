@@ -2090,6 +2090,21 @@ static int node_file_status(fzn_rpc_t *c, const uint8_t root[32], fzn_rpc_blob_s
 		out->tier = FZN_RPC_BLOB_TIER_PRIVATE;
 	else
 		return unreadable(c);
+	/* WHY IT STANDS STILL, the line's end after ` stopped ` (sec 1998). */
+	{
+		const char *end = rest + rest_len, *said = NULL;
+		for (const char *p = w; p + 9 <= end; p++)
+			if (memcmp(p, " stopped ", 9) == 0) {
+				said = p + 9;
+				break;
+			}
+		if (said) {
+			size_t n = (size_t)(end - said);
+			while (n && (said[n - 1] == '\n' || said[n - 1] == '\r'))
+				n--;
+			snprintf(out->why, sizeof out->why, "%.*s", (int)n, said);
+		}
+	}
 	out->known = 1;
 	out->leaf_count = total;
 	out->leaves_held = held;
@@ -7244,6 +7259,8 @@ static void file_state_each(void *ctx, const uint8_t *msg, size_t len) {
 	a->out->complete = fzn_files_local_file_row_state_get(b) == 2u;
 	a->out->tier = fzn_files_local_file_row_to_everyone_get(b) ? FZN_RPC_BLOB_TIER_PUBLIC
 	                                                           : FZN_RPC_BLOB_TIER_PRIVATE;
+	snprintf(a->out->why, sizeof a->out->why, "%.*s", (int)fzn_files_local_file_row_why_len_get(b),
+	         (const char *)fzn_files_local_file_row_why_ptr(b));
 }
 
 static int file_status_binary(fzn_rpc_t *c, const uint8_t root[32], fzn_rpc_blob_status_resp_t *out,

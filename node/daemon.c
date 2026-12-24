@@ -32160,6 +32160,7 @@ static int file_here(void *ctx, const uint8_t root[32], fzn_node_file_here_t *ou
 	out->to_everyone = (uint8_t)(st.public_ ? 1u : 0u);
 	out->shares = st.shares > UINT32_MAX ? UINT32_MAX : (uint32_t)st.shares;
 	out->busy = (uint8_t)(st.busy ? 1u : 0u);
+	(void)snprintf(out->why, sizeof(out->why), "%s", st.why);
 	return 1;
 }
 
@@ -47551,10 +47552,17 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			say(FZN_ENTRY_DEBUG, "files",
 			    "file %02x%02x%02x%02x: nothing placed, %zu holder(s) of %zu peer(s), %s",
 			    r[0], r[1], r[2], r[3], holders, fetch_n_legs, fzn_node_files_err_str(err));
+		/* A DISK THAT REFUSED, IN ITS OWN WORDS, sec 1998, warned when they
+		 * are new for the file and not at each turn it is asked again. */
 		if (err != FZN_NODE_FILES_OK && err != FZN_NODE_FILES_ERR_NOT_THERE
-		    && err != FZN_NODE_FILES_ERR_ABSENT)
-			say(FZN_ENTRY_WARNING, "files", "file %02x%02x%02x%02x: %s", r[0], r[1], r[2], r[3],
-			    fzn_node_files_err_str(err));
+		    && err != FZN_NODE_FILES_ERR_ABSENT) {
+			const char *why = fzn_node_files_stopped(&files, r);
+
+			say(err == FZN_NODE_FILES_ERR_STORE && !fetching.stopped_anew ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING,
+			    "files", "file %02x%02x%02x%02x, %llu of %llu leaves here: %s", r[0], r[1], r[2], r[3],
+			    (unsigned long long)fetching.h.spool.have, (unsigned long long)fetching.h.leaves,
+			    why ? why : fzn_node_files_err_str(err));
+		}
 		/* THE NEXT IN TURN, AT ONCE: a file cut off by its budget resumes
 		 * when its turn comes back, and the rest are not kept waiting for a
 		 * round. */
