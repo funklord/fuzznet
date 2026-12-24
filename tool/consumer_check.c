@@ -147,6 +147,7 @@
 #include <fuzznet/record/store_file.h>
 #include <fuzznet/node/mend.h>
 #include <fuzznet/node/fork_follow.h>
+#include <fuzznet/node/twin.h>
 #endif
 #include <fuzznet/node/journal.h>
 #include <fuzznet/node/opjournal.h>

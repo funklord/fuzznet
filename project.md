@@ -88340,6 +88340,7 @@ has no estate to keep it, and a friend's is not theirs to fill.
 
 - The old device, if it turns up, must not be started: two hosts of one key
   write apart. The view says to restore only when it is gone; nothing enforces it.
+  Started all the same, an alarm says so on both: sec 1967.
 - The node answers nobody while it writes the file. At 64 MiB of Argon2 and tens of
   megabytes of state that is a second or so; a host with gigabytes wants it in
   steps.
@@ -96769,13 +96770,65 @@ a control of what it set before, host-list `out`. At d5903121 it fails at b, B i
 every device. `governance_view_test` (44): the question, the answer, the roots by name.
 Sabotage: five entries.
 
+## 1967. Two devices running as one, said on both, 2026-12-24 {#twin}
+
+Status:  settled 2026-12-24
+Decides: twin
+
+fuzzypickles' walk of the day something goes wrong (item 6): the old device started again
+beside the one restored from its backup. Both went on as one, a friend's lines reached one of
+them, and nothing said there were two; sec 1761 left it.
+
+**Measured first**, two devices of an estate, the first backed up, restored on a fresh store and
+caught up, the old one started again and both written to: the old one's pushes of its own stream
+come back "forked" from the second device each round, and its pull stops that stream at a fork
+once, after which no round meets it again; the second device keeps the restored line and refuses
+the old one's; the restored device meets nothing. So the old device can know, the restored one
+cannot by itself, and the second device knows only while the old one pushes.
+
+- **The old device judges by its own stream held forked** for longer than a restore's mending
+  takes (`FZN_TWIN_APART_MS`, 3 minutes), or by a fork of it that teaches it acts it never wrote,
+  met again minutes later with the other line moved on (`node/twin.h`). A restore mends at once
+  (secs 1764, 1780), so a fork of one's own that stands is another device writing as this one.
+- **A third device judges a key's two lines the same way**: met forked, the other line not
+  followed (sec 1780: it lacks an act held here), and met again minutes later having moved on. A
+  fork followed is over, and forgotten.
+- **Said as an alarm**, `fzn.twin.` and the first 16 hex digits of the key, an error: "another
+  device runs as this one, as a backup restored beside it does: switch one off, and reset it
+  before it is used again", or from a third device "two devices run as NAME". It stands while
+  judged and for `FZN_TWIN_HOLD_MS` (30 minutes) after the last meeting.
+- **The restored device reads it in its own name.** The two sign alike, so the old one's alarm
+  arrives as one of the restored device's own, which its pass would clear as one no check said;
+  the old one raised it again, and on every host it came and went. Now a device that finds
+  `fzn.twin.` of its own key raised, and has not judged it, says it too for the hold from each
+  time it is raised anew, and then lets it go.
+- Logged at `node/identity`: a second line met (debug), its own stream stopped at a fork, and
+  when two running as one begins and ends.
+
+**Which one to keep is not said.** Nothing on either device tells the copy from the original
+once both run: the restored one holds the old one's backup and what the others told it since.
+The person knows which one they restored, and the words ask them to choose.
+
+**Left:** an only device with a friend and no other device of its own, and an estate of the two
+copies alone: no third host holds the line the two fork against, and nothing said here reaches
+the restored one. **Not met live:** a third device's own judging of a key's two lines -- in the
+live test the old device's pushes stopped once its pull met the fork -- held by `twin_test`
+alone.
+
+**Tests:** `twin_test` (a restore's fork met twice while it mends is not judged; two lines both
+written to minutes apart are; the hold; many keys); `tool/live_twin.py`, on the faults build
+with the minutes made seconds: a, restored with the old one off, no alarm in twice the time it
+is judged in; b, the old one on again and both written to, the alarm on the old one, the
+restored one and the second, and standing there for 30 s; c, the old one off, the alarm cleared on both that remain and not
+back. Sabotage: five entries.
+
 ## 1969. The day something goes wrong: the only one in charge, a spare, an old node, 2026-12-24 {#wrong-day}
 
 Status:  settled 2026-12-24
 Decides: wrong-day
 
 fuzzypickles walked a backup, a lost device, a spare and an upgrade on scratch nodes (their
-"the day something goes wrong", items 4, 5 and 7 here; 1 to 3 and 6 are elsewhere).
+"the day something goes wrong", items 4, 5 and 7 here; 6 is sec 1967, 1 to 3 elsewhere).
 
 **A node from before the upgrade.** A new `fuzznet` asking a node still running the last
 release's said "the daemon's answer did not parse", or "unsupported", which names nothing to

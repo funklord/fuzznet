@@ -1886,10 +1886,10 @@ endif
 
 # node/journal's suites keep their streams on disk; the journal itself sits
 # on any record store since sec 504.
-RECORD_STORE_FILE_SRCS := record/store_file.c node/mend.c node/fork_follow.c
-RECORD_STORE_FILE_HDRS := record/store_file.h node/mend.h node/fork_follow.h
+RECORD_STORE_FILE_SRCS := record/store_file.c node/mend.c node/fork_follow.c node/twin.c
+RECORD_STORE_FILE_HDRS := record/store_file.h node/mend.h node/fork_follow.h node/twin.h
 RECORD_STORE_FILE_TSRC := record/test/store_file_test.c node/test/node_journal_test.c node/test/mend_test.c \
-                          node/test/fork_follow_test.c \
+                          node/test/fork_follow_test.c node/test/twin_test.c \
                           node/test/opjournal_test.c node/test/apply_test.c node/test/trusted_test.c node/test/spare_test.c node/test/secret_test.c node/test/client_test.c node/test/rule_test.c node/test/contact_check_test.c node/test/power_test.c node/test/way_test.c \
                           node/test/reconcile_test.c node/test/buckets_test.c \
                           messages/test/messages_test.c node/test/messages_test.c
@@ -1903,6 +1903,7 @@ TEST_BINS += $(BUILD_DIR)/record/test/store_file_test
 TEST_BINS += $(BUILD_DIR)/node/test/node_journal_test
 TEST_BINS += $(BUILD_DIR)/node/test/mend_test
 TEST_BINS += $(BUILD_DIR)/node/test/fork_follow_test
+TEST_BINS += $(BUILD_DIR)/node/test/twin_test
 TEST_BINS += $(BUILD_DIR)/node/test/opjournal_test
 TEST_BINS += $(BUILD_DIR)/node/test/apply_test
 TEST_BINS += $(BUILD_DIR)/node/test/trusted_test
@@ -6338,6 +6339,11 @@ $(BUILD_DIR)/node/test/node_journal_test: $(BUILD_DIR)/node/test/node_journal_te
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# TWO HOSTS RUNNING AS ONE, sec 1967.
+$(BUILD_DIR)/node/test/twin_test: $(BUILD_DIR)/node/test/twin_test.o $(BUILD_DIR)/node/twin.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # A restored host's own streams mended, sec 1764.
 # ANOTHER'S STREAM FOLLOWED PAST A FORK, sec 1780.
 $(BUILD_DIR)/node/test/fork_follow_test: $(BUILD_DIR)/node/test/fork_follow_test.o $(BUILD_DIR)/node/fork_follow.o \
@@ -6755,7 +6761,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o $(BUILD_DIR)/node/twin.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -9475,6 +9481,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
+	@# TWO HOSTS RUNNING AS ONE, sec 1967: a backup restored beside the device it
+	@# came from, said on both; minutes apart made seconds by the knob.
+	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 540 python3 tool/live_twin.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 450 python3 tool/live_stream.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_group_skew.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 500 python3 tool/live_logs.py $(BUILD_DIR)/faults/fuzznetd

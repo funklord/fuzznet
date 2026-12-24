@@ -106,6 +106,7 @@
 #include "backup_file.h"
 #include "mend.h"
 #include "fork_follow.h"
+#include "twin.h"
 #include "drafts.h"
 #include "caller.h"
 #include "identity.h"
@@ -7171,6 +7172,28 @@ static int journal_learn_next(struct journal_talk *jt, uint8_t *request, size_t 
 	return 0;
 }
 
+/* TWO HOSTS RUNNING AS ONE, sec 1967: each key whose stream was met forked with
+ * another line read, and whether that line moves on. `twin_alarms` judges. */
+static fzn_twin_t node_twins;
+
+static void twin_met(const fzn_fork_follow_t *f, const char *host)
+{
+	char who[2u * 8u + 1u];
+	size_t i;
+
+	if (!f->n)
+		return;
+	for (i = 0; i < 8u; i++)
+		(void)snprintf(who + 2u * i, 3u, "%02x", f->issuer[i]);
+	if (!fzn_twin_met(&node_twins, f->issuer, f->chain, mono_ms()))
+		say(FZN_ENTRY_WARNING, "node/identity", "no memory to note a second line of %s...", who);
+	else
+		say(FZN_ENTRY_DEBUG, "node/identity",
+		    "a second line of %s... met at %s, %lu record(s) past where the two part: two hosts as one "
+		    "if it goes on",
+		    who, host, (unsigned long)f->n);
+}
+
 /* ONE FOLLOWED, said: a line followed is pulled in a round at once. */
 static void journal_followed(struct journal_talk *jt)
 {
@@ -7180,6 +7203,11 @@ static void journal_followed(struct journal_talk *jt)
 
 	for (i = 0; i < 8u; i++)
 		(void)snprintf(who + 2u * i, 3u, "%02x", f->issuer[i]);
+	/* A FORK OVER, or one kept: the second for sec 1967 to judge. */
+	if (f->result == FZN_FORK_FOLLOWED)
+		fzn_twin_over(&node_twins, f->issuer);
+	else if (f->result == FZN_FORK_FOLLOW_KEPT)
+		twin_met(f, jt->m.host);
 	if (f->result == FZN_FORK_FOLLOWED) {
 		say(FZN_ENTRY_NOTE, "journal",
 		    "stream %lu of %s... followed past a fork as %s has it: every act of the line held here "
@@ -7213,7 +7241,11 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		 * teaches nothing is given up after three (sec 1776). */
 		if (jt->follow.result != FZN_FORK_FOLLOW_KEPT)
 			jt->teaches = 1;
-		else
+		/* ACTS OF THIS DEVICE'S OWN IT NEVER WROTE: another runs as it, or a
+		 * restore's line not yet mended -- which goes on decides (sec 1967). */
+		if (jt->follow.result == FZN_FORK_TEACHES)
+			twin_met(&jt->follow, jt->m.host);
+		if (jt->follow.result == FZN_FORK_FOLLOW_KEPT)
 			say(FZN_ENTRY_DEBUG, "journal",
 			    "a fork of this device's own stream met at %s teaches it nothing: it holds only "
 			    "what this one wrote alone and wrote again since",
@@ -10410,6 +10442,143 @@ static int sponsor_not_in_charge(void)
 	return out;
 }
 
+#ifdef FZN_RECORD_STORE_FILE_ON
+/* A STREAM OF THIS DEVICE'S OWN HELD FORKED here: stopped, and nothing of it
+ * taken from anybody or given, until a mending or a start. */
+static int own_stream_forked(void)
+{
+	size_t i;
+
+	for (i = 0; contact_id && i < node_journal.journal.used; i++)
+		if (node_journal.journal.entries[i].forked
+		    && !memcmp(node_journal.journal.entries[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN))
+			return 1;
+	return 0;
+}
+
+/* TWO HOSTS RUNNING AS ONE, sec 1967, said: by name where a host of the
+ * estate's says one. */
+static void twin_say(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	char hex[2u * 8u + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+	uint8_t name[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t j, len = 0;
+
+	for (j = 0; j < 8u; j++)
+		(void)snprintf(hex + 2u * j, 3u, "%02x", key[j]);
+	(void)snprintf(subject, sizeof(subject), "fzn.twin.%s", hex);
+	/* SHORT, as subject and sentence share a record's 256 bytes. */
+	if (contact_id && !memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN))
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
+		                         "another device runs as this one, as a backup restored beside it "
+		                         "does: switch one off, and reset it before it is used again");
+	else if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, key, (const uint8_t *)"host/name", 9u,
+	                                name, &len, &rank)
+	         || !len || len > 40u)
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
+		                         "two devices run as host %s, as a backup restored beside it does: "
+		                         "switch one off, and reset it before it is used again",
+		                         hex);
+	else
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
+		                         "two devices run as %.*s, as a backup restored beside it does: "
+		                         "switch one off, and reset it before it is used again",
+		                         (int)len, (const char *)name);
+}
+
+/* THIS DEVICE'S OWN TWIN ALARM, as the records hold it: its SINCE, 0 none. */
+struct own_twin {
+	const char *subject;
+	uint64_t since;
+};
+
+static void own_twin_found(void *ctx, const fzn_node_alarm_t *x)
+{
+	struct own_twin *o = ctx;
+
+	if (contact_id && !memcmp(x->host, contact_id->pubkey, FZN_NODE_ALARM_ID_LEN) && !strcmp(x->subject, o->subject)
+	    && x->level != FZN_NODE_ALARM_CLEAR)
+		o->since = x->since;
+}
+#endif
+
+static void twin_alarms(void)
+{
+#ifdef FZN_RECORD_STORE_FILE_ON
+	static uint64_t own_since, adopted_since, adopted_at;
+	static int judging;
+	char subject[sizeof("fzn.twin.") + 16u];
+	struct own_twin found = { subject, 0 };
+	const uint64_t now = mono_ms(), hold = FZN_TUNE("TWIN_HOLD_MS", FZN_TWIN_HOLD_MS, 86400000u),
+	               apart = FZN_TUNE("TWIN_APART_MS", FZN_TWIN_APART_MS, 86400000u);
+	int self_said = 0;
+	size_t i;
+
+	/* THIS DEVICE'S OWN STREAM STOPPED AT A FORK, and not mended in minutes: a
+	 * restore's mends at once (sec 1764), so another device writes as this one,
+	 * and what this one writes reaches nobody. Met once, a pull stops the
+	 * stream and no later round meets it again: so the standing fork, not the
+	 * meetings, is what this device judges by. */
+	if (!own_stream_forked())
+		own_since = 0;
+	else if (!own_since) {
+		own_since = now;
+		say(FZN_ENTRY_NOTE, "node/identity", "a stream of this device's own stopped at a fork: two devices "
+		                                     "running as one, if it is not mended");
+	}
+	fzn_twin_forget(&node_twins, now, hold);
+	for (i = 0; i < node_twins.used; i++)
+		if (fzn_twin_judged(&node_twins, i, now, apart, hold)) {
+			self_said |= contact_id && !memcmp(node_twins.rows[i].key, contact_id->pubkey, FZN_PUBKEY_LEN);
+			twin_say(node_twins.rows[i].key);
+		}
+	if (own_since && now - own_since >= apart && !self_said && contact_id) {
+		twin_say(contact_id->pubkey);
+		self_said = 1;
+	}
+	/* RAISED AS THIS DEVICE BY THE OTHER: the other copy's alarm comes in this
+	 * one's name, as the two sign alike, and a pass would clear it as one of
+	 * this device's own no check said -- which the other raises again, and
+	 * neither reads it for long. So it is said here too, for the hold from
+	 * each time it is raised anew, and then let go. */
+	if (contact_id && !self_said) {
+		size_t j;
+
+		(void)snprintf(subject, sizeof(subject), "fzn.twin.");
+		for (j = 0; j < 8u; j++)
+			(void)snprintf(subject + 9u + 2u * j, 3u, "%02x", contact_id->pubkey[j]);
+		(void)fzn_node_alarms_each(&node_alarms, own_twin_found, &found);
+		if (found.since && found.since != adopted_since) {
+			adopted_since = found.since;
+			adopted_at = now;
+			say(FZN_ENTRY_NOTE, "node/identity",
+			    "another device raised, as this one, that two devices run as it: said here too");
+		}
+		if (found.since && adopted_at && now - adopted_at < hold) {
+			twin_say(contact_id->pubkey);
+			self_said = 1;
+		}
+	}
+	/* SAID AS IT BEGINS AND ENDS, here as in the alarm. */
+	{
+		size_t k, any = (size_t)self_said;
+
+		for (k = 0; k < node_twins.used; k++)
+			if (!contact_id || memcmp(node_twins.rows[k].key, contact_id->pubkey, FZN_PUBKEY_LEN) != 0)
+				any += (size_t)fzn_twin_judged(&node_twins, k, now, apart, hold);
+		if ((any != 0) != judging) {
+			judging = any != 0;
+			if (judging)
+				say(FZN_ENTRY_WARNING, "node/identity", "two devices run as one: %zu key(s) said in an alarm",
+				    any);
+			else
+				say(FZN_ENTRY_NOTE, "node/identity", "no two devices run as one any more");
+		}
+	}
+#endif
+}
+
 static void alarms_pass(void)
 {
 	static uint64_t last;
@@ -10445,6 +10614,7 @@ static void alarms_pass(void)
 	wave1_alarms(now);
 	named_alarms(now);
 	disk_alarms();
+	twin_alarms();
 	/* NOTHING CLEARED IN THE FIRST MINUTES after a start: every check runs at
 	 * least once before its silence means the problem is gone. */
 	(void)fzn_node_alarms_pass_end(&node_alarms,

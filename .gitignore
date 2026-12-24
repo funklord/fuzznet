@@ -247,6 +247,7 @@
 /node/test/node_journal_test
 /node/test/mend_test
 /node/test/fork_follow_test
+/node/test/twin_test
 /node/test/apply_test
 /node/test/trusted_test
 /node/test/spare_test
