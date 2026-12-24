@@ -37,11 +37,14 @@ static int checks, failures;
 
 static int silent;
 static char asked[160];
+static char changed[160]; /* the last `set note` asked */
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	snprintf(asked, sizeof(asked), "%s", line);
+	if (!strncmp(line, "set note ", 9))
+		snprintf(changed, sizeof(changed), "%s", line);
 	if (silent)
 		return 0;
 	if (!strcmp(line, "list agenda 1893369600 1893974400 0"))
@@ -49,6 +52,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "ok 3 0 1893402000,1893402000,0,6," ID_A ",Early "
 		                        "1893500100,1893503700,0,6," ID_B ",Lunch%%2c%%20Anna "
 		                        "1893801600,1893888000,1,7," ID_A ",Rent\n");
+	/* A LUNCH EVERY MONDAY AND THURSDAY, sec 2024: one note, two rows. */
+	if (!strcmp(line, "list agenda 1894579200 1895184000 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 2 0 1894623300,1894626900,0,6," ID_B ",Lunch "
+		                        "1894882500,1894886100,0,6," ID_B ",Lunch\n");
+	if (!strcmp(line, "set note " ID_B " skip 1894882500") || !strcmp(line, "set note " ID_B " skip 1894623300"))
+		return (size_t)snprintf(reply, cap, "ok\n");
 	/* A BIRTHDAY, sec 1648: an address-book entry, type 5. */
 	if (!strcmp(line, "list agenda 1898208000 1898812800 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 1898640000,1898726400,1,5," ID_A ",Ada\n");
@@ -104,6 +114,13 @@ int main(int argc, char **argv)
 		CHECK(kept && v.refresh() && kept->currentRow() == 3 && kept->currentItem()
 		              && kept->currentItem()->isSelected(),
 		      "a refresh dropped the row chosen");
+		/* THE ONE CHOSEN, NOT ANOTHER OF ITS NOTE'S, sec 2024: Saturday's
+		 * row shares its note's id with Monday's, and a refresh put the
+		 * person on Monday's -- the next act then Monday's. */
+		if (kept)
+			kept->setCurrentRow(5);
+		CHECK(kept && v.refresh() && kept->currentRow() == 5,
+		      "a refresh moved the row chosen to another day of the same note");
 		if (kept)
 			kept->setCurrentRow(-1);
 	}
@@ -219,6 +236,24 @@ int main(int argc, char **argv)
 	              && v.status() == QStringLiteral("Nothing this week."),
 	      "the next week was not its own window, said empty");
 	CHECK(v.previous_week() && v.rows().size() == 6, "back a week was not the first again");
+	/* THURSDAY'S CHOSEN STAYS THURSDAY'S across a refresh, sec 2024: the
+	 * note's id is both days', so the place was kept by it alone and the
+	 * person put on Monday's -- and Skip this one skipped Monday. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *skip = v.findChild<QPushButton *>(QStringLiteral("skip_occurrence"));
+
+		CHECK(v.show_week(QDate(2030, 1, 16)) && v.rows().size() == 4 && v.rows().value(3) == "12:15–13:15  Lunch",
+		      "fixture: a lunch on Monday and Thursday");
+		if (list && skip) {
+			list->setCurrentRow(3);
+			CHECK(v.refresh() && list->currentRow() == 3, "a refresh moved Thursday's lunch chosen to Monday's");
+			skip->click();
+			CHECK(!strcmp(changed, "set note " ID_B " skip 1894882500")
+			              && v.status() == QStringLiteral("Skipped 12:15–13:15  Lunch on Thursday 17 January."),
+			      "Skip this one, Thursday's chosen and the list refreshed, did not skip Thursday's");
+		}
+	}
 	CHECK(v.show_week(QDate(2030, 3, 2)) && v.rows() == QStringList({ "Saturday 2 March", "All day  Ada's birthday" }),
 	      "a birthday was not said as whose");
 	CHECK(v.show_week(QDate(2030, 3, 9))

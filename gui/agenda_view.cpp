@@ -26,6 +26,10 @@
  * node gave it, and its type -- 6 an event, 7 a task, 5 a birthday. */
 #define ROLE_START (Qt::UserRole + 1)
 #define ROLE_TYPE (Qt::UserRole + 2)
+/* WHICH ROW IT IS, for keeping the place (sec 2024): the note's id alone is
+ * every day of a repeating event's, so its start beside it -- and for a
+ * phone's own event, which has no id, its calendar and title. */
+#define ROLE_PLACE (Qt::UserRole + 3)
 #define TYPE_EVENT 6
 
 /* A CANCELLED ROW, sec 1661: struck through, and said in its text, since
@@ -148,8 +152,10 @@ bool fzn_agenda_view::refresh()
 
 	m_week->setText(QStringLiteral("Week of %1").arg(QLocale().toString(m_monday, QLocale::LongFormat)));
 	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
-	 * host refreshes the page shown every poll. By the item's id. */
-	fzn_keep_place kept(m_list, 0, Qt::UserRole);
+	 * host refreshes the page shown every poll. By the row's id and start,
+	 * not the id alone: Thursday's chosen, a refresh put the person on
+	 * Monday's, and Skip this one skipped Monday (sec 2024). */
+	fzn_keep_place kept(m_list, 0, ROLE_PLACE);
 	m_list->clear();
 	if (fzn_rpc_agenda(&m_rpc->c, from, to, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
@@ -217,6 +223,8 @@ bool fzn_agenda_view::refresh()
 		row->setData(Qt::UserRole, r.id);
 		row->setData(ROLE_START, r.start);
 		row->setData(ROLE_TYPE, r.type);
+		row->setData(ROLE_PLACE, r.id.isEmpty() ? QStringLiteral("%1 %2 %3").arg(QString::number(r.start), r.calendar, r.title)
+		                                        : QStringLiteral("%1 %2").arg(r.id, QString::number(r.start)));
 		m_list->addItem(row);
 	}
 	m_status->setText(total == 0 && all.isEmpty() ? QStringLiteral("Nothing this week.")

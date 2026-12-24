@@ -257,6 +257,31 @@ int main(int argc, char **argv)
 	CHECK(!v.findChildren<QLineEdit *>()[0]->isHidden() && v.findChildren<QLineEdit *>()[1]->text().isEmpty()
 	              && v.findChildren<QLineEdit *>()[3]->text().isEmpty(),
 	      "another machine is not asked its code, or is called what the last one is");
+	/* THE ANSWER FOR THE LOGIN ASKED, sec 2024: another machine chosen while
+	 * it waits, the answer landed on what was open then -- let in, the window
+	 * went to that machine, away from the one chosen; refused, the words went
+	 * to a form no longer shown. */
+	allowed = true;
+	visit = "asking";
+	v.call_it(QStringLiteral("first"));
+	CHECK(v.log_in("FZL1:AAAA", "al", "a horse") && v.logging_in(), "fixture: a login under way");
+	Q_EMIT box->activated(box->findData(BACKUP));
+	CHECK(v.chosen() == BACKUP && !v.asks_for_login(), "fixture: backup03 chosen meanwhile");
+	visit = "in";
+	v.look_in();
+	CHECK(!v.logging_in() && v.chosen() == BACKUP && v.status().startsWith("Logged in at ")
+	              && v.status().endsWith(" Choose it to configure it.") && box->findData(SHOP) >= 0,
+	      "let in while another machine was chosen, the window went there, or did not say so");
+	visit = "asking";
+	Q_EMIT box->activated(box->count() - 1);
+	CHECK(v.asks_for_login() && v.log_in("FZL1:AAAA", "al", "a horse"), "fixture: a second login under way");
+	Q_EMIT box->activated(box->findData(BACKUP));
+	visit = "refused";
+	v.look_in();
+	CHECK(!v.logging_in() && v.chosen() == BACKUP
+	              && v.status() == QStringLiteral("At 192.0.2.9:29300: That name and password are not let in there."),
+	      "a refusal for a login left behind was not said, naming where");
+	visit = "";
 	v.choose(BACKUP);
 	fzn_test_shot(&v, "connect_view");
 	if (failures) {

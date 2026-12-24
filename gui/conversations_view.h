@@ -243,6 +243,7 @@ private:
 	void say(const QString &line);
 	void opened(const QString &to);
 	void show_menu(QTreeWidgetItem *item, const QPoint &at);
+	QTreeWidgetItem *item_of(const QString &open, int kind) const;
 };
 
 #endif /* FZN_GUI_CONVERSATIONS_VIEW_H */

@@ -403,9 +403,34 @@ void fzn_conversations_view::show_menu(QTreeWidgetItem *item, const QPoint &at)
 			offered->setText(tr("%1 -- %2").arg(a, refused(a)));
 		}
 	}
+	/* THE ROW THE MENU IS FOR, by what it opens and its kind (sec 2024): the
+	 * menu's loop runs the host's polls, and a line from somebody else
+	 * reorders the list under it -- "Share my location" chosen in bob's
+	 * menu was for whoever stood in his place by then. Found again after,
+	 * and refused, saying so, where it has gone. */
+	const QString opens = item->data(0, ROLE_OPEN).toString();
+	const int kind = item->data(0, ROLE_KIND).toInt();
+	const QString shown = item->text(0).left(item->data(0, ROLE_NAME_LEN).toInt());
 	QAction *chosen = fzn_menu_exec(&menu, m_tree, at);
-	if (chosen)
-		act(group, row, chosen->data().toString());
+	if (!chosen)
+		return;
+	const QString action = chosen->data().toString();
+	/* SAID, and told the host, as every refusal here is. */
+	if (!place_of(m_tree, item_of(opens, kind), m_flat, &group, &row)) {
+		say(tr("%1 is no longer listed.").arg(shown.isEmpty() ? opens : shown));
+		return;
+	}
+	act(group, row, action);
+}
+
+/* THE ROW THAT OPENS `open`, of `kind`: a contact and a group may share a
+ * name (sec 1496), so both. Null where there is none now. */
+QTreeWidgetItem *fzn_conversations_view::item_of(const QString &open, int kind) const
+{
+	for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+		if ((*it)->data(0, ROLE_OPEN).toString() == open && (*it)->data(0, ROLE_KIND).toInt() == kind)
+			return *it;
+	return nullptr;
 }
 
 /* OPENED, once however it was asked -- a click and the activation a
@@ -1118,8 +1143,9 @@ int fzn_conversations_view::sharing(const QString &contact)
 	fzn_rpc_peer_list_resp_t peers;
 	int on = -1;
 	memset(&peers, 0, sizeof peers);
-	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK) {
-		fzn_rpc_peer_shares(&m_rpc->c, &peers);
+	/* THE GRANTS UNREAD ARE NOT NONE (sec 2024): neither share nor stop
+	 * offered, and said why. */
+	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK && fzn_rpc_peer_shares(&m_rpc->c, &peers) == FZN_RPC_OK) {
 		for (size_t i = 0; i < peers.count; i++)
 			if (QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len) == contact)
 				on = peers.entries[i].share_location ? 1 : 0;

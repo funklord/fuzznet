@@ -116,6 +116,11 @@ bool fzn_settings_view::refresh()
 	/* THE ANSWER TO THE LAST ACT KEPT across a refresh, sec 1733. */
 	fzn_keep_answer answer(m_status);
 	if (fzn_rpc_config_schema(&m_rpc->c, "", 0, schema) != FZN_RPC_OK) {
+		/* NOTHING LEFT OF WHAT WAS READ BEFORE, sec 2024: the pages follow
+		 * the machine chosen (sec 1834), so a schema unread may be another
+		 * machine's, and the last one's settings, a value typed over one,
+		 * and Apply wrote to it. */
+		forget();
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
 		delete schema;
@@ -209,6 +214,13 @@ bool fzn_settings_view::fill(const QString &key, bool edited, const QString &typ
 		}
 		return true;
 	}
+	unchosen();
+	return true;
+}
+
+/* NO SETTING CHOSEN: nothing of one shown, nothing to apply. */
+void fzn_settings_view::unchosen()
+{
 	m_value->clear();
 	m_value->setEnabled(false);
 	m_apply->setEnabled(false);
@@ -216,7 +228,17 @@ bool fzn_settings_view::fill(const QString &key, bool edited, const QString &typ
 	m_where->clear();
 	m_notes->clear();
 	m_reached->clear();
-	return true;
+	m_edited = false;
+}
+
+void fzn_settings_view::forget()
+{
+	m_list->blockSignals(true);
+	m_list->clear();
+	m_list->blockSignals(false);
+	m_count = 0;
+	m_shown_count = 0;
+	unchosen();
 }
 
 void fzn_settings_view::show_advanced(bool on)
@@ -306,6 +328,9 @@ bool fzn_settings_view::select(int row)
 	const fzn_rpc_config_schema_entry_t *e = &en->schema;
 	fzn_rpc_config_get_resp_t got;
 	if (fzn_rpc_config_get(&m_rpc->c, e->key, e->key_len, &got) != FZN_RPC_OK) {
+		/* THE LAST ONE'S VALUE NOT LEFT UNDER THIS ONE, sec 2024: shown
+		 * with Apply, which wrote it to this key. */
+		unchosen();
 		m_status->setText(failed_words(m_rpc));
 		return false;
 	}
@@ -380,6 +405,12 @@ bool fzn_settings_view::apply()
 	int at = chosen_entry();
 	if (at < 0)
 		return false;
+	/* NOTHING READ, NOTHING WRITTEN (sec 2024): a row whose value did not
+	 * read holds none, and an empty box read as "Default" was a clear. */
+	if (!m_apply->isEnabled()) {
+		say(tr("%1 was not read; choose it again.").arg(QString::fromUtf8(m_entries[at].schema.key)));
+		return false;
+	}
 	const fzn_rpc_config_schema_entry_t *e = &m_entries[at].schema;
 	const bool follow = m_value->currentText() == m_value->itemText(0);
 	int rc;

@@ -2498,7 +2498,11 @@ static int do_peer_list(void) {
 	static fzn_rpc_peer_list_resp_t v;
 	const int rc = peer_list_active(&g_call, &v);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	fzn_rpc_peer_shares(&g_call, &v);
+	/* THE GRANTS UNREAD ARE SAID, sec 2024: "location:no" for each would be
+	 * the read-back of a grant that was never read. */
+	const int shares = fzn_rpc_peer_shares(&g_call, &v);
+	if (shares != FZN_RPC_OK)
+		fprintf(stderr, "whom location is shared with could not be read: %s\n", g_call.error);
 	if (v.count == 0) {
 		printf("(no peers registered)\n");
 	}
@@ -2522,7 +2526,8 @@ static int do_peer_list(void) {
 		 * read-back distinguishes "sharing exactly" from
 		 * "sharing coarsened". */
 		const char *loc =
-		    !e->share_location ? "no"
+		    shares != FZN_RPC_OK ? "unread"
+		    : !e->share_location ? "no"
 		    : e->share_precision == FZN_RPC_LOCATION_PRECISION_COARSE ? "yes(coarse)"
 		    : e->share_precision == FZN_RPC_LOCATION_PRECISION_REGION ? "yes(region)"
 		                                                          : "yes";

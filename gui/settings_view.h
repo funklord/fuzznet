@@ -68,6 +68,11 @@ public:
 	 * as the contacts and hosts views tell theirs. */
 	void on_log(std::function<void(const QString &line)> log);
 	bool apply();
+	/* ANOTHER MACHINE CHOSEN (fzn_connect_view's on_changed, sec 2024):
+	 * everything of the last one's dropped -- the settings listed, the one
+	 * chosen and a value typed over it -- so the refresh after it carries
+	 * nothing across. A schema that fails to read drops them too. */
+	void forget();
 	/* List the advanced settings too, or hide them again. */
 	void show_advanced(bool on);
 	/* Ask where the chosen setting has reached. Whether the node answered. */
@@ -110,6 +115,7 @@ private:
 	/* Whether the value shown was changed by the person since it was read. */
 	bool m_edited = false;
 	int chosen_entry() const;
+	void unchosen();
 	int current_row() const;
 	QTreeWidgetItem **m_items; /* each listed setting's row in the tree */
 	keep_fn m_keep;

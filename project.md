@@ -99443,3 +99443,57 @@ moved to the C1 controls, its old guard -- a space refused -- being what this re
 a word list (`list share`, `list received`, `list stream location granted`) still write it raw;
 a client reading those by words would misread a spaced name, and each takes the same
 `fzn_contact_name_escape` when it is next touched.
+
+## 2024. An act goes to the subject it was asked about, and a failed read empties the last one's, 2026-12-24 {#act-on-its-subject}
+
+Status:  settled 2026-12-24
+Decides: act-on-its-subject
+
+fuzzypickles' sweep of `gui/` for one shape (read at their b2a90b8b): a refresh, a poll or a
+failed read left a row, a chooser, a press or a value of the subject before, and the person's
+act hit another. **Now an act keeps its subject's identity from when it was chosen -- an id and
+whatever makes it unique -- finds it again after, and refuses in words where it has gone; and
+a read that fails empties what belonged to the subject before.**
+
+- **A conversation's menu** (`conversations_view`): the row was taken as a place, its group and
+  number, before the menu's loop, which runs the host's polls; a line from dan moved him into
+  bob's place, and "Share my location" chosen for bob went to dan. The row is kept by what it
+  opens and its kind -- a contact and a group may share a name (sec 1496) -- and found again;
+  gone, "NAME is no longer listed.".
+- **The agenda's place** was kept by the note's id, every day's of a repeating event: Thursday
+  chosen, a refresh put the person on Monday, and Skip this one skipped Monday. Kept by the id
+  and the start; a phone's own event, which has no id, by its start, calendar and title.
+- **A setting whose value fails to read** left the last one's value and Apply, which wrote it
+  to this key. Now nothing is shown and Apply is off; an `apply()` with nothing read refuses,
+  since an empty box read as the default's and wrote a clear.
+- **Another machine** (sec 1834): its schema unread, the last machine's settings stayed and
+  Apply wrote to the new one; read, a value half typed was carried onto the same key there. A
+  schema that fails to read now drops everything listed, and `fzn_settings_view::forget()`
+  drops the rows, the choice and the typing for a host to call from `fzn_connect_view`'s
+  `on_changed` before it refreshes. **A host that only refreshes still carries a typed value
+  across a change that reads**: the view cannot tell a machine from the one before, the ask
+  callback being opaque. fuzzypickles' page is to call `forget()`.
+- **A login's answer** (`connect_view`) landed on whatever was open when it came: another
+  machine chosen meanwhile, the window went to the one logged in at; another form opened, the
+  refusal read as that one's, and the name typed there was given to the first. The form is
+  counted at each showing; the answer is said there only while it is still the one shown, and
+  otherwise in the line shown, naming the machine ("At WHERE: ...", "Logged in at NAME. Choose
+  it to configure it."), with the name typed where the login was asked.
+- **`fzn_rpc_peer_shares` returns its result** and leaves the node's words in `c->error`: it
+  could not say that it failed, so grants unread read as none -- a contact who sees this host
+  offered "Share my location". The conversations menu offers neither then and says why; the
+  contacts view says it could not be read; the location view leaves each unknown, as for
+  contacts unread; `fuzznet peer list` prints `location:unread` and the words on stderr.
+  *Rejected:* a failed read on the same subject keeping the value typed for the next read --
+  it cannot tell that subject from another, and writing to the wrong machine is the worse loss.
+
+**Tests:** `conversations_view_test` (a poll inside the menu's loop moving dan into bob's
+place; the group gone meanwhile; grants unread), `agenda_view_test` (Saturday's of a note
+that is Monday's too; Thursday's lunch kept and skipped), `settings_view_test` (a value
+unread; another machine, read and unread), `connect_view_test` (let in and refused while
+another machine is chosen), `rpc_test` (the grants unread in binary and by the verb). Each
+fails at master; the settings' `forget()` and the rpc ones do not build there. Sabotage: ten
+entries, `conversations-menu-row-not-found-again`, `conversations-shares-unread-as-none`,
+`peer-shares-*-failure-swallowed`, `agenda-place-by-id-alone`, `settings-*` (four) and
+`connect-answer-on-form-moved-on`, each caught by hand; `contacts-view-shares-unread` and
+`agenda-view-refresh-drops-row` re-aimed at the new lines, the first caught by hand.

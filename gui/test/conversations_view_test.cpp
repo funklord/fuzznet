@@ -54,6 +54,8 @@ static int checks, failures;
 #define NOW 1700005600u
 
 static int silent, members_mode, called;
+/* A LINE FROM DAN THAT MOVES HIS ROW UP, and the grants unread (sec 2024). */
+static int dan_wrote, grants_unread, family_gone;
 static char read_choice[8]; /* bob's own read-marks choice, "" none (sec 1274) */
 static char typing_choice[8]; /* bob's own typing choice, "" none (sec 1813) */
 static char asked[512];
@@ -237,6 +239,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 3 " BOB ",1700005800000,in,-,text,see%%20you%%20at%%208 " FAMILY
 		                        ",1700005700000,in,carol,file,photo.jpg " DAN ",1700004600000,in,-,call,2:1:0\n");
+	/* A LINE FROM DAN, newer than bob's: dan's row above bob's (sec 2024). */
+	if (!strcmp(line, "list message newest") && dan_wrote)
+		return (size_t)snprintf(reply, cap,
+		                        "ok 3 0 3 " BOB ",1700005800000,in,-,text,see%%20you%%20at%%208 " FAMILY
+		                        ",1700005700000,in,carol,file,photo.jpg " DAN ",1700005900000,in,-,text,hi\n");
 	if (!strcmp(line, "list message newest"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 3 " BOB ",1700005800000,in,-,text,see%%20you%%20at%%208 " FAMILY
@@ -250,7 +257,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		strcat(asked, "\n");
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
-	/* DAN SEES THIS USER'S LOCATION; BOB DOES NOT. */
+	/* DAN SEES THIS USER'S LOCATION; BOB DOES NOT -- or the grants unread
+	 * (sec 2024). */
+	if (!strcmp(line, "list stream location granted 0") && grants_unread)
+		return (size_t)snprintf(reply, cap, "error the grants are not to be read now\n");
 	if (!strcmp(line, "list stream location granted 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 dan,0\n");
 	if (!strcmp(line, "get identity"))
@@ -284,6 +294,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		strcat(asked, "\n");
 		return (size_t)snprintf(reply, cap, "ok 6767676767676767676767676767676767676767676767676767676767676767\n");
 	}
+	if (!strcmp(line, "list group 0") && family_gone)
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list group 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," FAMILY ",1\n");
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
@@ -578,6 +590,61 @@ int main(int argc, char **argv)
 	CHECK(v.act(1, 0, "Call everyone") && what == "call" && to == "@family",
 	      "calling a group was not handed over as the group's call, @NAME");
 	CHECK(!v.act(1, 0, "Video call") && !v.act(0, 9, "Call"), "a choice not offered was carried out");
+	/* THE ROW'S MENU ACTS ON THE ROW IT WAS OPENED ON, sec 2024: a line from
+	 * dan while bob's menu is open moves dan up to where bob stood, and
+	 * "Share my location" chosen for bob is for bob still -- not for whoever
+	 * stands there now. And one gone while the menu was open is refused,
+	 * saying so. */
+	{
+		QTreeWidget *rows = v.findChild<QTreeWidget *>();
+		QTreeWidgetItem *bob_row = rows && v.refresh() ? rows->topLevelItem(0)->child(0) : nullptr;
+
+		CHECK(bob_row && bob_row->text(0).startsWith("bob"), "fixture: bob first");
+		if (rows && bob_row) {
+			rows->setCurrentItem(bob_row);
+			fzn_menu_set_exec([&v](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				QAction *pick = nullptr;
+				for (QAction *a : menu->findChildren<QAction *>())
+					if (a->data().toString() == "Share my location: exactly")
+						pick = a;
+				/* THE HOST'S POLL while the menu is open. */
+				dan_wrote = 1;
+				(void)v.refresh();
+				return pick;
+			});
+			asked[0] = '\0';
+			v.show_chosen_menu(QPoint(0, 0));
+			fzn_menu_set_exec(nullptr);
+			CHECK(rows->topLevelItem(0)->child(0) && rows->topLevelItem(0)->child(0)->text(0).startsWith("dan"),
+			      "fixture: dan's line did not move him up");
+			CHECK(!strcmp(asked, "grant stream location bob 0\n") && v.status() == "bob can see your position now.",
+			      "a share chosen in bob's menu went to whoever stood in his row when the list moved");
+			/* GONE while the menu was open: the group left on another device. */
+			rows->setCurrentItem(rows->topLevelItem(1)->child(0));
+			fzn_menu_set_exec([&v](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				QAction *pick = nullptr;
+				for (QAction *a : menu->findChildren<QAction *>())
+					if (a->data().toString() == "Send a file...")
+						pick = a;
+				family_gone = 1;
+				(void)v.refresh();
+				return pick;
+			});
+			what.clear();
+			v.show_chosen_menu(QPoint(0, 0));
+			fzn_menu_set_exec(nullptr);
+			family_gone = 0;
+			CHECK(what.isEmpty() && v.status() == "family is no longer listed.",
+			      "a choice made in the menu of a conversation gone meanwhile was carried out, or not refused aloud");
+			dan_wrote = 0;
+			(void)v.refresh();
+		}
+	}
+	/* THE GRANTS UNREAD, sec 2024: not offered as shared nor as not, and said. */
+	grants_unread = 1;
+	CHECK(!v.actions(0, 0).join(" ").contains("location") && v.status() == "the grants are not to be read now",
+	      "grants unread were offered as none, or not said");
+	grants_unread = 0;
 
 	/* A GROUP'S MEMBERS FROM ITS ROW'S MENU, sec 1246: an admin offered each
 	 * member made an admin or removed, and this device's copy deleted; the
@@ -642,7 +709,7 @@ int main(int argc, char **argv)
 		CHECK(!v.create_group("bob") && !strstr(asked, "add group bob")
 		              && v.status() == "A contact is already called bob; name the group otherwise.",
 		      "a group was made with a contact's name");
-		CHECK(located == QStringList({ "bob on", "bob on", "dan off" }),
+		CHECK(located == QStringList({ "bob on", "bob on", "dan off", "bob on" }),
 		      "the host was not told each share as the node took it");
 		CHECK(v.create_group("gardeners") && strstr(asked, "add group gardeners")
 		              && v.status() == "Made the group gardeners; add its members from its menu.",

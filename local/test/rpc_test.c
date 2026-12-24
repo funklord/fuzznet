@@ -1828,8 +1828,7 @@ static void test_rest_contacts_in_binary(void)
 	two[0].share_location = 1;
 	peers.entries = two;
 	peers.count = 2;
-	fzn_rpc_peer_shares(&c, &peers);
-	CHECK(!two[0].share_location && two[1].share_location && two[1].share_precision == 1u && b.asked[2][1] == 0xad,
+	CHECK(fzn_rpc_peer_shares(&c, &peers) == FZN_RPC_OK && !two[0].share_location && two[1].share_location && two[1].share_precision == 1u && b.asked[2][1] == 0xad,
 	      "whom this host's position is granted was not read in binary");
 	CHECK(fzn_rpc_location_share(&c, "ada", 3, 1, 2, &reaches) == FZN_RPC_OK && !reaches && b.asked_len[3] == 8u
 	              && b.asked[3][1] == 0xaf && b.asked[3][2] == 1u && b.asked[3][3] == 2u && b.asked[3][4] == 3u,
@@ -1887,8 +1886,7 @@ static void test_rest_contacts_in_binary(void)
 	c.binary_ctx = &old;
 	CHECK(fzn_rpc_peer_remove(&c, "ada", 3) == FZN_RPC_OK && !strcmp(s.asked[0], "remove contact ada"),
 	      "a contact removed was not asked by the verb of a node of before");
-	fzn_rpc_peer_shares(&c, &peers);
-	CHECK(two[1].share_location && two[1].share_precision == 2u && !strncmp(s.asked[1], "list stream location granted", 28),
+	CHECK(fzn_rpc_peer_shares(&c, &peers) == FZN_RPC_OK && two[1].share_location && two[1].share_precision == 2u && !strncmp(s.asked[1], "list stream location granted", 28),
 	      "the grants were not asked by their verb of a node of before");
 	CHECK(fzn_rpc_location_share(&c, "ada", 3, 1, 0, &reaches) == FZN_RPC_OK && !reaches
 	              && !strcmp(s.asked[2], "grant stream location ada 0"),
@@ -1904,6 +1902,28 @@ static void test_rest_contacts_in_binary(void)
 	CHECK(fzn_rpc_contact_hosts(&c, "bob", 3, hosts, 2, &n) == FZN_RPC_OK && n == 1u
 	              && !strncmp(s.asked[6], "list device bob", 15),
 	      "a contact's hosts were not asked by their verb of a node of before");
+	/* THE GRANTS UNREAD, sec 2024: said, not read as none -- a contact who
+	 * sees this user's location was shown as one who does not, in binary
+	 * and by the verb alike. */
+	memset(&more, 0, sizeof(more));
+	status8(&more, 0, FZN_STATUS_ERROR, "the grants are not to be read now");
+	bon8(&c, &more);
+	two[1].share_location = 1;
+	CHECK(fzn_rpc_peer_shares(&c, &peers) != FZN_RPC_OK && !strcmp(c.error, "the grants are not to be read now")
+	              && !two[0].share_location && !two[1].share_location,
+	      "grants unread in binary were read as none, or the failure's words lost");
+	{
+		struct script t = { { "error the grants are not to be read now" }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &t);
+		c.binary_answer = bscripted8;
+		c.binary_ctx = &old;
+		old.at = 0;
+		two[1].share_location = 1;
+		CHECK(fzn_rpc_peer_shares(&c, &peers) != FZN_RPC_OK && !strcmp(c.error, "the grants are not to be read now")
+		              && !two[1].share_location,
+		      "grants unread by the verb were read as none, or the failure's words lost");
+	}
 }
 
 /* A FILES ROW framed onto answer `i` of `b`. */

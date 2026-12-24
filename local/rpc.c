@@ -594,18 +594,30 @@ static int node_key(const char *p, size_t len, uint8_t out[32]) {
  * every contact unshared, and a grant just made read as withdrawn. It was one
  * `get stream location NAME` a contact until a0a9542 (2026-11-06).
  */
-static void node_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
+static void no_shares(fzn_rpc_peer_list_resp_t *out) {
 	for (size_t i = 0; i < out->count; i++) out->entries[i].share_location = 0;
+}
+
+static int node_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
+	no_shares(out);
 	size_t from = 0;
 	for (;;) {
 		char arg[48];
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, total = 0, start = 0, rows = 0;
 		const int arg_len = snprintf(arg, sizeof arg, "stream location granted %zu", from);
-		if (fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len) != FZN_RPC_OK) break;
+		/* A PAGE UNREAD IS NO ANSWER, sec 2024: every contact shown as
+		 * unshared was the grants unread said as none. */
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) {
+			no_shares(out);
+			return rc;
+		}
 		if (!node_number(rest, rest_len, &at, &total) || !node_number(rest, rest_len, &at, &start) ||
-		    start != from)
-			break;
+		    start != from) {
+			no_shares(out);
+			return unreadable(c);
+		}
 		while (at < rest_len) {
 			size_t end = at, level_at = 0, level = 0;
 			while (end < rest_len && rest[end] != ' ') end++;
@@ -631,6 +643,7 @@ static void node_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
 	}
 	c->error[0] = '\0';
 	c->error_code = 0;
+	return FZN_RPC_OK;
 }
 
 static int node_peer_list(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
@@ -6374,20 +6387,22 @@ int fzn_rpc_store_held(fzn_rpc_t *c, int *in_memory, size_t *held) {
 	return FZN_RPC_OK;
 }
 
-void fzn_rpc_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
-	/* IN BINARY, sec 2000; a grant that will not read is none, as the verb's is. */
+int fzn_rpc_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
+	/* IN BINARY, sec 2000. The listing unread is said, not read as no grants
+	 * (sec 2024): a caller showed every contact unshared, and offered to share
+	 * with one who already sees this host. */
 	static const uint8_t ask[] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_SHARES};
 	int text = 0;
-	for (size_t i = 0; i < out->count; i++) out->entries[i].share_location = 0;
+	no_shares(out);
 	const int rc = rest_ask(c, ask, sizeof ask, rest_share_row, out, &text);
-	if (text) {
-		node_peer_shares(c, out);
-		return;
+	if (text) return node_peer_shares(c, out);
+	if (rc != FZN_RPC_OK) {
+		no_shares(out);
+		return rc;
 	}
-	if (rc != FZN_RPC_OK)
-		for (size_t i = 0; i < out->count; i++) out->entries[i].share_location = 0;
 	c->error[0] = '\0';
 	c->error_code = 0;
+	return FZN_RPC_OK;
 }
 
 /* THIS USER'S CONTACTS IN BINARY, sec 1162: a row each -- key, standing,

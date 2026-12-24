@@ -472,8 +472,9 @@ bool fzn_location_view::refresh()
 	fzn_rpc_peer_list_resp_t peers;
 	memset(&peers, 0, sizeof peers);
 	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK) {
-		fzn_rpc_peer_shares(&m_rpc->c, &peers);
-		for (int r = 0; r < m_table->rowCount(); r++) {
+		/* THE GRANTS UNREAD, sec 2024: each left unknown, not none. */
+		const bool granted_read = fzn_rpc_peer_shares(&m_rpc->c, &peers) == FZN_RPC_OK;
+		for (int r = 0; granted_read && r < m_table->rowCount(); r++) {
 			QByteArray name = m_table->item(r, 0)->text().toUtf8();
 			int level = -1;
 			for (size_t k = 0; k < peers.count; k++)
@@ -508,8 +509,9 @@ bool fzn_location_view::refresh()
 				m_table->setItem(r, k2, new QTableWidgetItem(QString()));
 			m_table->setItem(r, COL_PHONE, new QTableWidgetItem(QString()));
 			say_no_fix(r);
-			m_table->item(r, 0)->setData(Qt::UserRole,
-			                             p->share_location ? (int)p->share_precision : -1);
+			m_table->item(r, 0)->setData(Qt::UserRole, !granted_read ? -2
+			                                           : p->share_location ? (int)p->share_precision
+			                                                               : -1);
 		}
 	}
 	free(peers.entries);

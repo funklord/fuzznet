@@ -61,6 +61,10 @@ static int checks, failures;
 static char gps[32], ring[32], token[32], lock[32];
 static const char *write_reply = "ok";
 static char last[128];
+/* ONE SETTING'S VALUE UNREAD, and another machine whose schema is unread
+ * (sec 2024). */
+static const char *unread_key = "";
+static bool schema_unread;
 
 static char *cell(const char *key)
 {
@@ -72,6 +76,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	char key[32];
 
 	(void)ctx;
+	if (!strcmp(line, "list schema 0") && schema_unread)
+		return (size_t)snprintf(reply, cap, "error that machine is not reached\n");
+	if (unread_key[0] && !strncmp(line, "get setting ", 12) && strstr(line, unread_key))
+		return (size_t)snprintf(reply, cap, "error the setting is not to be read now\n");
 	if (!strcmp(line, "list schema 0"))
 		return (size_t)snprintf(reply, cap, "ok 5 0 %s %s %s %s %s\n", GPS, RING, TOKEN, DEEP, LOCK);
 	if (!strcmp(line, "list setting-holders call/ring 0"))
@@ -137,6 +145,43 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && v.chosen_setting() == v.keys().value(2) && v.chosen() == "7m",
 		      "a value typed and not applied was lost to a refresh");
 		CHECK(v.select(2) && v.chosen() != "7m", "choosing a setting again did not read it afresh");
+	}
+	/* ANOTHER SETTING CHOSEN AND ITS READ FAILING, sec 2024: the last one's
+	 * value and Apply stayed, and Apply wrote the last one's value to it. */
+	{
+		CHECK(v.select(0), "fixture: the flag chosen");
+		v.choose("on");
+		unread_key = "call/ring";
+		last[0] = '\0';
+		CHECK(!v.select(2) && v.status() == "the setting is not to be read now", "a failed read was not said");
+		CHECK(v.chosen().isEmpty() && v.offered().isEmpty() && !v.apply() && !last[0],
+		      "a setting whose read failed kept the last one's value, or Apply wrote it there");
+		unread_key = "";
+		CHECK(v.select(2) && !v.chosen().isEmpty(), "read again, the setting was not shown");
+	}
+	/* ANOTHER MACHINE CHOSEN, sec 2024: a value half typed on the last was
+	 * carried over onto the same key there; and its schema unread, the
+	 * last one's settings stayed listed and Apply wrote to the new one. */
+	{
+		CHECK(v.select(2), "fixture: a duration chosen");
+		v.choose("9m");
+		/* THE HOST'S ANSWER TO fzn_connect_view's on_changed. */
+		v.forget();
+		CHECK(v.keys().isEmpty() && v.refresh() && v.chosen_setting().isEmpty() && v.chosen() != "9m"
+		              && v.keys().size() == 4,
+		      "a value typed for the last machine was carried over to another");
+		/* A HOST THAT ONLY REFRESHES, as before: a failed read of the schema
+		 * leaves nothing of the machine before it to act on. */
+		CHECK(v.select(2), "fixture: a duration chosen again");
+		v.choose("9m");
+		schema_unread = true;
+		last[0] = '\0';
+		(void)v.refresh();
+		CHECK(v.keys().isEmpty() && v.chosen_setting().isEmpty() && !v.apply() && !last[0]
+		              && v.status() == "that machine is not reached",
+		      "a schema unread kept the last one's settings, or Apply wrote one");
+		schema_unread = false;
+		CHECK(v.refresh() && v.keys().size() == 4 && v.chosen() != "9m", "read again, the settings were not listed afresh");
 	}
 	/* A FLAG: the default first, saying what it is, then on and off. */
 	CHECK(v.select(0) && v.offered() == QStringList({ "Default (off)", "on", "off" })

@@ -658,8 +658,8 @@ int main(int argc, char **argv)
 		ASK(fzn_rpc_peer_rename, key, "probe_pal", 9);
 		BINARY(fzn_rpc_location_share, "probe_pal", 9, 1, 1, &reaches);
 		ASK(fzn_rpc_peer_list, &held);
-		fzn_rpc_peer_shares(&c, &held);
-		for (j = 0; j < held.count; j++)
+		rc = fzn_rpc_peer_shares(&c, &held);
+		for (j = 0; rc == FZN_RPC_OK && j < held.count; j++)
 			shared |= held.entries[j].name_len == 9 && !memcmp(held.entries[j].name, "probe_pal", 9)
 			          && held.entries[j].share_location && held.entries[j].share_precision == 1;
 		made++;

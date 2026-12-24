@@ -62,6 +62,11 @@ public:
 	/* The chosen machine told to take changes from this user's others. */
 	bool let_it();
 
+	/* ANOTHER MACHINE CHOSEN, or the same one logged in at again: the pages
+	 * read again. A page that keeps what it read -- the settings view's rows,
+	 * a value typed over one -- drops it first (`fzn_settings_view::forget`,
+	 * sec 2024): the last machine's is not this one's, and kept, its Apply
+	 * wrote to this one. */
 	void on_changed(std::function<void()> changed);
 
 	/* LOGGING IN at a machine that is none of this user's: begun, and the
@@ -120,6 +125,11 @@ private:
 	QLabel *m_answer;
 	QTimer *m_waits;
 	QString m_entering; /* the machine being logged in at, by its key */
+	/* THE FORM IT WAS ASKED FROM, sec 2024: counted at each showing, and what
+	 * they called the machine there; the answer is said there only while that
+	 * form is the one shown. */
+	unsigned m_form_turn = 0, m_entering_turn = 0;
+	QString m_entering_name, m_entering_again;
 	int m_turns = 0;
 	bool m_visiting = false;
 	QStringList m_visited; /* the machines logged in at, as last listed */

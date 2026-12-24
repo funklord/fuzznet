@@ -487,7 +487,8 @@ QString fzn_contacts_view::contact_detail(int row) const
 		groups << hex.mid(i, 4);
 	const quint64 checked = m_keys->checked.value(m_keys->contact.at(row));
 	const QString where = address.isEmpty() ? tr("No address known") : tr("Reached at %1").arg(address);
-	const QString location = sees == 0 ? tr("does not see your location")
+	const QString location = sees < 0  ? tr("may or may not see your location: that could not be read")
+	                         : sees == 0 ? tr("does not see your location")
 	                         : sees == 1 + FZN_RPC_LOCATION_PRECISION_COARSE ? tr("sees your location to about 1 km")
 	                         : sees == 1 + FZN_RPC_LOCATION_PRECISION_REGION ? tr("sees your location to about 10 km")
 	                                                                         : tr("sees your location exactly");
@@ -826,8 +827,9 @@ bool fzn_contacts_view::refresh()
 	 * (sec 1225). */
 	fzn_keep_place contact_place(m_contacts, 1), request_place(m_requests, 1);
 	/* WHO SEES THIS USER'S LOCATION, read back (sec 1556): a listing of
-	 * its own, which the contacts listing does not carry. */
-	fzn_rpc_peer_shares(&m_rpc->c, &list);
+	 * its own, which the contacts listing does not carry -- and, unread,
+	 * said so rather than as nobody (sec 2024). */
+	const bool granted_read = fzn_rpc_peer_shares(&m_rpc->c, &list) == FZN_RPC_OK;
 	/* AND WHO IS CHECKED; a node of before that is asked in vain and nobody is. */
 	m_keys->checked.clear();
 	(void)fzn_rpc_contacts_checked(&m_rpc->c, checked_kept, &m_keys->checked);
@@ -853,7 +855,9 @@ bool fzn_contacts_view::refresh()
 		m_contacts->setItem((int)i, 0, new QTableWidgetItem(QString::fromUtf8(p->name, (int)p->name_len)));
 		/* FOR WHAT A CONTACT'S CHOICE SAYS (sec 1556). */
 		m_contacts->item((int)i, 0)->setData(Qt::UserRole, QString::fromUtf8(p->address, (int)p->address_len));
-		m_contacts->item((int)i, 0)->setData(Qt::UserRole + 1, p->share_location ? 1 + (int)p->share_precision : 0);
+		m_contacts->item((int)i, 0)->setData(Qt::UserRole + 1, !granted_read ? -1
+		                                                       : p->share_location ? 1 + (int)p->share_precision
+		                                                                           : 0);
 		m_contacts->setItem((int)i, 1, new QTableWidgetItem(short_key(p->root_pubkey)));
 		/* THE HOST'S BADGE beside the standing (sec 1561), dimmed when stale. */
 		{

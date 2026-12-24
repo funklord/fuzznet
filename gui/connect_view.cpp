@@ -436,6 +436,8 @@ void fzn_connect_view::show_form(bool shown, const QString &host)
 		                    "its code, a name and a password."));
 	}
 
+	if (shown)
+		m_form_turn++;
 	m_form->setVisible(shown);
 	m_password->clear();
 	m_answer->clear();
@@ -476,6 +478,9 @@ bool fzn_connect_view::log_in(const QString &code, const QString &who, const QSt
 		return false;
 	}
 	m_entering = QString::fromLatin1(host);
+	m_entering_turn = m_form_turn;
+	m_entering_name = m_name->text();
+	m_entering_again = m_again;
 	m_turns = 0;
 	m_enter->setEnabled(false);
 	m_answer->setText(tr("Logging in..."));
@@ -506,10 +511,40 @@ void fzn_connect_view::look_in()
 	if ((asking || !mine) && ++m_turns < LOOKS_MAX)
 		return;
 	const QString host = m_entering;
+	/* THE FORM IT WAS ASKED FROM, STILL THE ONE SHOWN (sec 2024): else the
+	 * person has moved on -- another machine chosen, another form opened --
+	 * and the answer, said on what was open now, read as that one's; let
+	 * in, the window went to the machine logged in at, away from the one
+	 * chosen meanwhile. */
+	const bool here = !m_form->isHidden() && m_form_turn == m_entering_turn;
+	const QString where = mine && mine->where[0] ? QString::fromUtf8(mine->where)
+	                                             : called(host, tr("a device %1").arg(host.left(8)));
 
 	m_waits->stop();
 	m_entering.clear();
 	m_enter->setEnabled(true);
+	if (!here) {
+		QLabel *line = m_form->isHidden() ? m_status : m_answer;
+		QString name = m_entering_name.trimmed();
+
+		while (name.toUtf8().size() > NAME_BYTES)
+			name.chop(1);
+		if (!asking && mine && mine->state == FZN_RPC_VISIT_IN) {
+			if (!name.isEmpty() || !m_entering_again.isEmpty())
+				(void)fzn_rpc_visited_name(&m_target->here.c, host.toLatin1().constData(), name.toUtf8().constData());
+			refresh();
+			const int row = m_machines->findData(host);
+			line->setText(tr("Logged in at %1. Choose it to configure it.")
+			                      .arg(row >= 0 ? m_machines->itemText(row) : where));
+			return;
+		}
+		line->setText(tr("At %1: %2").arg(where, !asking && mine && mine->state == FZN_RPC_VISIT_REFUSED
+		                                                 ? tr("That name and password are not let in there.")
+		                                         : !asking && mine && mine->state == FZN_RPC_VISIT_BUSY
+		                                                 ? tr("Too many are logging in there. Try again in a moment.")
+		                                                 : tr("it did not answer.")));
+		return;
+	}
 	if (!asking && mine && mine->state == FZN_RPC_VISIT_IN) {
 		QString name = m_name->text().trimmed();
 

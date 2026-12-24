@@ -567,8 +567,10 @@ void fzn_rpc_music_list_release(fzn_rpc_music_list_t *v);
 void fzn_rpc_photo_list_release(fzn_rpc_photo_list_t *v);
 int fzn_rpc_peer_list(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out);
 /* Whether location is shared with each contact, filled into a list read above:
- * one listing, of who holds the stream. */
-void fzn_rpc_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out);
+ * one listing, of who holds the stream. FZN_RPC_OK, or why the grants could
+ * not be read, the node's words in c->error -- every contact then shown as
+ * unshared, which a caller must not say (sec 2024). */
+int fzn_rpc_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out);
 int fzn_rpc_group_list(fzn_rpc_t *c, fzn_rpc_group_list_resp_t *out);
 /* What to call a group member the roster gives no name, member `i` of `v`:
  * a member is named by this user's contact for it, so a nameless row is this
