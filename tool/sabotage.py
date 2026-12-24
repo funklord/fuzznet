@@ -28970,7 +28970,7 @@ SABOTAGES = [
 	(
 		"cli-login-password-none",
 		"cli/node_cli.c",
-		"\tif (!try_it && login_listed(login_audience(o), who) != 1) return 1;\n",
+		"\tif (!try_it && !login_anywhere(o, who)) return 1;\n",
 		"",
 		"live_node_cli q only: a password is made for no login -- sec 1982",
 	),

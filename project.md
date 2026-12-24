@@ -97003,8 +97003,10 @@ through `--at` meets the same, which is left for the calls that have a reason to
 
 - `peer-rename --host KEY` of a key no contact has: the node's rename is an add, and made a
   contact the other was never asked about; refused, saying peer-request asks a new one;
-- `login-password --name WHO` for WHO with no login for AUDIENCE (network unless `--for`,
-  new in its lines);
+- `login-password --name WHO` for WHO with no login for `--for` AUDIENCE (new in its
+  lines), the wifi's (network) or the door's (config, or what visit.audience names): a
+  password is the person's, whichever logins they have -- live_visit makes one for a login
+  of the door's alone;
 - `rule-add --name bo` where bo is a contact's name: both meanings said, `fuzznet:KEY` for
   them as themselves and `login:bo` for a login of that name, status 2. Neither is guessed.
 

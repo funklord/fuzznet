@@ -329,7 +329,7 @@ static const char *const usage_pieces[] = {
 	      "  login-password --name WHO [--for AUDIENCE] (their password, asked for here or\n"
 	      "                 read as one line from a pipe, never an argument; --value new\n"
 	      "                 makes one nobody guesses, and prints it once. Refused for\n"
-	      "                 one with no login for AUDIENCE, network unless --for)\n"
+	      "                 one with no login for AUDIENCE, the wifi or the door)\n"
 	      "  login-try --name WHO [--for AUDIENCE]      (whether a password lets them in,\n"
 	      "                 and why not; 0 when it does, 2 when not, 3\n"
 	      "                 when the node is too busy to try)\n"
@@ -3560,10 +3560,10 @@ static int do_login_list(const cli_opts_t *o) {
 	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
 }
 
-/* WHETHER `who` HAS A LOGIN FOR `audience`: 1, 0 with it said, -1 with the
- * node's failure said (sec 1982: a password made for nobody, a login removed
- * that never was, both answered as done). */
-static int login_listed(const char *audience, const char *who) {
+/* WHETHER `who` HAS A LOGIN FOR `audience`: 1, 0, -1 with the node's
+ * failure said (sec 1982: a password made for nobody, a login removed that
+ * never was, both answered as done). `quiet`: 0 not said. */
+static int login_in(const char *audience, const char *who, int quiet) {
 	fzn_rpc_login_t *rows = calloc(CLI_LOGINS_MAX, sizeof *rows);
 	size_t n = 0;
 	const int rc = rows ? fzn_rpc_login_list(&g_call, audience, rows, CLI_LOGINS_MAX, &n) : FZN_RPC_ERR_STORAGE_IO;
@@ -3574,12 +3574,38 @@ static int login_listed(const char *audience, const char *who) {
 		(void)call_failed(rc);
 		return -1;
 	}
-	if (!found) {
+	if (!found && !quiet) {
 		char safe[2 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
 		say("%s has no login for %s: login-list --for %s lists who has, and login-add makes one\n",
 		    fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe), audience, audience);
 	}
 	return found;
+}
+
+static int login_listed(const char *audience, const char *who) { return login_in(audience, who, 0); }
+
+/* A PASSWORD IS THE PERSON'S, whichever logins they have: one is had where
+ * `who` has a login for --for, the wifi's (network), the door's (config, or
+ * what visit.audience names). 1, or 0 with it said. */
+static int login_anywhere(const cli_opts_t *o, const char *who) {
+	static fzn_rpc_config_get_resp_t door;
+	const char *tried[4];
+	size_t n = 0;
+	if (o->audience && *o->audience) tried[n++] = o->audience;
+	tried[n++] = "network";
+	tried[n++] = "config";
+	if (fzn_rpc_config_get(&g_call, "visit.audience", 14, &door) == FZN_RPC_OK && door.value[0]
+	    && strcmp(door.value, "network") && strcmp(door.value, "config"))
+		tried[n++] = door.value;
+	for (size_t i = 0; i < n; i++) {
+		const int in = login_in(tried[i], who, 1);
+		if (in != 0) return in > 0;
+	}
+	char safe[2 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+	say("%s has no login for %s%sthe wifi or the door: login-add makes one, and --for AUDIENCE names another\n",
+	    fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe), o->audience && *o->audience ? o->audience : "",
+	    o->audience && *o->audience ? ", " : "");
+	return 0;
 }
 
 static int do_login_change(const cli_opts_t *o, int remove) {
@@ -3599,7 +3625,7 @@ static int do_login_password(const cli_opts_t *o, int try_it) {
 	     why[FZN_RPC_LOGIN_WHY_MAX + 1] = "";
 	int admit = 0;
 	if (!login_who(o, who, sizeof who)) return 1;
-	if (!try_it && login_listed(login_audience(o), who) != 1) return 1;
+	if (!try_it && !login_anywhere(o, who)) return 1;
 	const int make = !try_it && o->value && strcmp(o->value, "new") == 0;
 	if (make && !fzn_rpc_password_make(password)) {
 		say("no randomness to make a password of\n");
