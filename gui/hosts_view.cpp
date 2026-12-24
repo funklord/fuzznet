@@ -972,9 +972,12 @@ bool fzn_hosts_view::make_spare()
 	{
 		const int lines = m_spare_text->document()->blockCount();
 		const QMargins in = m_spare_text->contentsMargins();
-		m_spare_text->setFixedHeight(lines * m_spare_text->fontMetrics().lineSpacing()
-		                             + 2 * (int)m_spare_text->document()->documentMargin() + in.top() + in.bottom()
-		                             + 2 * m_spare_text->frameWidth() + 4);
+		/* IN LINES OF ITS FONT, so a character cell holds it too. */
+		const int tall = lines * m_spare_text->fontMetrics().lineSpacing()
+		                 + 2 * (int)m_spare_text->document()->documentMargin() + in.top() + in.bottom()
+		                 + 2 * m_spare_text->frameWidth() + 4;
+		m_spare_text->setMinimumHeight(tall);
+		m_spare_text->setMaximumHeight(tall);
 	}
 	m_spare_text->show();
 	m_spare_written->show();

@@ -1669,8 +1669,8 @@ SABOTAGES = [
 	(
 		"hosts-view-spare-box-cut",
 		"gui/hosts_view.cpp",
-		"\t\tm_spare_text->setFixedHeight(lines",
-		"\t\t(void)(lines",
+		"\t\tm_spare_text->setMinimumHeight(tall);\n\t\tm_spare_text->setMaximumHeight(tall);\n",
+		"\t\t(void)tall;\n",
 		"the spare's box is as tall as the spare -- fuzzypickles' window walk",
 	),
 	(
