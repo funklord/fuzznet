@@ -1513,6 +1513,41 @@ SABOTAGES = [
 		"removing a contact is asked by pressing again -- sec 1515",
 	),
 	(
+		"contacts-view-card-read-camera-on",
+		"gui/contacts_view.cpp",
+		"\t * name, the usual case -- its light lit and nothing to stop it. */\n\tstop_camera();\n",
+		"\t * name, the usual case -- its light lit and nothing to stop it. */\n",
+		"a card read stops the camera though the ask is refused -- fuzzypickles' Android walk, item 1",
+	),
+	(
+		"contacts-view-hidden-camera-on",
+		"gui/contacts_view.cpp",
+		"void fzn_contacts_view::hideEvent(QHideEvent *event)\n{\n\tstop_camera();\n",
+		"void fzn_contacts_view::hideEvent(QHideEvent *event)\n{\n",
+		"the page put away stops the camera -- fuzzypickles' Android walk, item 1",
+	),
+	(
+		"contacts-view-viewfinder-blind",
+		"gui/contacts_view.cpp",
+		"\tm_viewfinder->show();\n\t(void)scan_frame(frame);\n",
+		"\t(void)scan_frame(frame);\n",
+		"what the camera sees is shown while it scans -- fuzzypickles' Android walk, item 2",
+	),
+	(
+		"contacts-view-enter-ignores-card",
+		"gui/contacts_view.cpp",
+		"\t\telse if (!m_card_row->isHidden() && !m_card->text().trimmed().isEmpty())\n\t\t\tm_ask_card->click();\n",
+		"",
+		"Enter in the name asks a card waiting -- fuzzypickles' Android walk, item 4",
+	),
+	(
+		"contacts-view-approve-far",
+		"gui/contacts_view.cpp",
+		"\tcol->addWidget(m_answer_row);\n",
+		"\tcol->insertWidget(0, m_answer_row);\n",
+		"Approve stands beside the name it approves under -- fuzzypickles' Android walk, item 4",
+	),
+	(
 		"group-view-leave-unasked",
 		"gui/group_view.cpp",
 		"\t\tif (m_again.confirmed(m_group))\n",
@@ -3637,8 +3672,8 @@ SABOTAGES = [
 	(
 		"contacts-view-enter-ignored",
 		"gui/contacts_view.cpp",
-		"\t\t\t(void)approve();\n\t\telse if (m_contacts->currentRow() >= 0)\n",
-		"\t\t\t;\n\t\telse if (m_contacts->currentRow() >= 0)\n",
+		"\t\t\t(void)approve();\n\t\t/* A CARD WAITING TO BE ASKED",
+		"\t\t\t;\n\t\t/* A CARD WAITING TO BE ASKED",
 		"Enter in the name approves the request chosen -- sec 1553",
 	),
 	(

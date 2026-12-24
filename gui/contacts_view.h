@@ -120,6 +120,12 @@ public:
 	 * asked as though pasted; the same card seen again is passed over.
 	 * Whether one was asked. */
 	bool scan_frame(const QImage &frame);
+	/* A FRAME AS THE CAMERA HANDS IT: shown, so the person sees what they
+	 * aim at, then scanned. A card read stops the camera, as the page or
+	 * the card line put away does (fuzzypickles' Android walk, items 1
+	 * and 2). Whether a picture is shown. */
+	void camera_frame(const QImage &frame);
+	bool viewfinder_shown() const;
 	bool camera_running() const;
 
 	/* WHAT IS ON SCREEN: each contact as NAME KEY16, each request as
@@ -134,6 +140,9 @@ public:
 
 private:
 	void resizeEvent(class QResizeEvent *event) override;
+	void hideEvent(class QHideEvent *event) override;
+	class QLabel *m_viewfinder = nullptr;
+	QWidget *m_answer_row = nullptr;
 	struct fzn_gui_rpc *m_rpc;
 	struct keys;
 	keys *m_keys; /* each row's full key, contacts' and requests' */

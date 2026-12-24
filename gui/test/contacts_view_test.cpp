@@ -536,6 +536,59 @@ int main(int argc, char **argv)
 		      "a short key was cut to its column's default width");
 	}
 
+	/* THE CAMERA STOPS WHEN A CARD IS READ, refused or not, and when the
+	 * page is put away; what it sees is shown meanwhile (fuzzypickles'
+	 * Android walk, items 1 and 2). No camera here: Scan's words and the
+	 * picture shown say whether the view stopped it. */
+	if (fzn_qr_frame_reader::built()) {
+		QPushButton *scan = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->accessibleName() == "Scan their card with the camera")
+				scan = b;
+		v.offer_card(QString::fromLatin1(ADA_CARD));
+		if (scan)
+			scan->setText("Stop the camera");
+		v.camera_frame(drawn("HELLO", 3));
+		const bool seen = v.viewfinder_shown();
+		v.name_allowed([](const QString &) { return QStringLiteral("not that name"); });
+		v.set_name(QString());
+		v.camera_frame(drawn(ADA_CARD, 3));
+		v.name_allowed(nullptr);
+		CHECK(scan && seen && scan->text() == "Scan" && !v.viewfinder_shown() && v.status() == "not that name",
+		      "a card read and refused left the camera running, or nothing it saw was shown");
+		if (scan)
+			scan->setText("Stop the camera");
+		v.camera_frame(drawn("HELLO", 4));
+		v.hide();
+		CHECK(scan && scan->text() == "Scan" && !v.viewfinder_shown(), "the page put away left the camera running");
+		v.show();
+	}
+	/* ENTER IN THE NAME ASKS A CARD WAITING (fuzzypickles' Android walk,
+	 * item 4), though a contact is chosen; Approve stands beside the name. */
+	{
+		QLineEdit *name_box = nullptr;
+		QPushButton *approve_button = nullptr;
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->accessibleName() == "Name")
+				name_box = e;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Approve")
+				approve_button = b;
+		v.refresh();
+		v.select_contact(0);
+		v.offer_card(QString::fromLatin1(ADA_CARD));
+		v.set_name(QStringLiteral("ada_l"));
+		last[0] = '\0';
+		if (name_box)
+			name_box->returnPressed();
+		CHECK(name_box && !strncmp(last, "add contact ada_l FZC1:", 23),
+		      "Enter in the name did not ask the card waiting");
+		CHECK(name_box && approve_button && approve_button->isVisibleTo(&v)
+		              && approve_button->mapTo(&v, QPoint(0, 0)).y() > name_box->mapTo(&v, QPoint(0, 0)).y()
+		              && approve_button->mapTo(&v, QPoint(0, 0)).y() - name_box->mapTo(&v, QPoint(0, 0)).y() < 120,
+		      "Approve was not beside the name it approves under");
+	}
+
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
 

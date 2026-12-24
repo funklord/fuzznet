@@ -25,6 +25,9 @@ extern "C" {
 #include <QByteArray>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHideEvent>
+#include <QImage>
+#include <QPixmap>
 #include <QClipboard>
 #include <QDateTime>
 #include <QComboBox>
@@ -155,16 +158,19 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_scan_card->setAccessibleName(tr("Scan their card with the camera"));
 	m_scan_card->setEnabled(fzn_qr_frame_reader::built() && fzn_camera_feed::built());
 	m_camera = new fzn_camera_feed(
-	        this,
-	        [this](const QImage &frame) {
-		        if (scan_frame(frame))
-			        stop_camera();
-	        },
+	        this, [this](const QImage &frame) { camera_frame(frame); },
 	        [this]() {
-		        m_scan_card->setText(tr("Scan"));
+		        stop_camera();
 		        say(m_camera->why());
 	        });
 	m_camera->set_gray(true);
+	/* WHAT THE CAMERA SEES, shown while it scans (fuzzypickles' Android
+	 * walk, item 2): "Point the camera at the card" over nothing left the
+	 * person aiming blind. */
+	m_viewfinder = new QLabel(m_card_row);
+	m_viewfinder->setAccessibleName(tr("What the camera sees"));
+	m_viewfinder->setAlignment(Qt::AlignCenter);
+	m_viewfinder->hide();
 	/* THE CARD ON A LINE OF ITS OWN, its acts under it: four in a row were
 	 * wider than a 320 px screen (sec 1559). */
 	{
@@ -172,6 +178,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		fzn_no_margins(card_col);
 		auto *row = new QHBoxLayout;
 		card_col->addWidget(m_card);
+		card_col->addWidget(m_viewfinder);
 		row->addWidget(ask_card);
 		row->addWidget(m_scan_card);
 		row->addWidget(cancel_card);
@@ -194,6 +201,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	});
 	connect(ask_card, &QPushButton::clicked, [this]() {
 		if (add_cards(m_card->text())) {
+			stop_camera();
 			m_card->clear();
 			m_card_row->hide();
 		}
@@ -216,13 +224,24 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		box->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
 		box->addWidget(fzn_plain_label(tr("Waiting to become contacts"), m_requests_box));
 		box->addWidget(m_requests, 1);
-		box->addLayout(answer);
 	}
 	m_requests_box->hide();
 	col->addWidget(m_requests_box, 1);
 	col->addWidget(fzn_plain_label(tr("Contacts"), this));
 	col->addWidget(m_contacts, 2);
 	col->addWidget(m_name);
+	/* APPROVE BESIDE THE NAME IT APPROVES UNDER (fuzzypickles' Android
+	 * walk, item 4): above the contacts, it was off a phone's screen while
+	 * the name below them was typed. Shown with the requests. */
+	m_answer_row = new QWidget(this);
+	{
+		auto *row = new QVBoxLayout(m_answer_row);
+
+		fzn_no_margins(row);
+		row->addLayout(answer);
+	}
+	m_answer_row->hide();
+	col->addWidget(m_answer_row);
 	col->addLayout(change);
 	/* IS IT REALLY THEM, sec 1873: for a contact chosen, and closed until asked for. */
 	m_check_open = new QPushButton(tr("Is it really them?"), this);
@@ -308,6 +327,11 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		const int request = m_requests->currentRow();
 		if (request >= 0 && request < m_keys->request.size())
 			(void)approve();
+		/* A CARD WAITING TO BE ASKED is what the name was typed for
+		 * (fuzzypickles' Android walk, item 4): "name them, then press
+		 * Ask", and Ask under the phone's keyboard. */
+		else if (!m_card_row->isHidden() && !m_card->text().trimmed().isEmpty())
+			m_ask_card->click();
 		else if (m_contacts->currentRow() >= 0)
 			(void)rename();
 	});
@@ -543,6 +567,11 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 		say(tr("That code is not a card. Scan the code under Copy my card on their screen."));
 		return false;
 	}
+	/* THE CARD READ, THE CAMERA DONE (fuzzypickles' Android walk, item
+	 * 1): stopped only when the ask succeeded, it ran on unseen behind
+	 * every other page whenever the card was refused -- for want of a
+	 * name, the usual case -- its light lit and nothing to stop it. */
+	stop_camera();
 	m_card->setText(QString::fromLatin1(text));
 	if (!add_contact(m_card->text(), m_name->text()))
 		return false;
@@ -555,6 +584,34 @@ void fzn_contacts_view::stop_camera()
 {
 	m_camera->stop();
 	m_scan_card->setText(tr("Scan"));
+	m_viewfinder->clear();
+	m_viewfinder->hide();
+}
+
+void fzn_contacts_view::camera_frame(const QImage &frame)
+{
+	if (frame.isNull())
+		return;
+	/* NO TALLER THAN A THIRD OF THE VIEW, as wide as the card line: the
+	 * card's code fills enough of it to aim by. A front camera's picture
+	 * mirrored, as a mirror is (sec 1491). */
+	const int across = m_card->width() > 0 ? m_card->width() : 240;
+	const int down = height() > 0 ? height() / 3 : 240;
+	const QImage seen = m_camera->front() ? frame.mirrored(true, false) : frame;
+	m_viewfinder->setPixmap(QPixmap::fromImage(
+	        seen.scaled(QSize(across, down > 80 ? down : 80), Qt::KeepAspectRatio, Qt::FastTransformation)));
+	m_viewfinder->show();
+	(void)scan_frame(frame);
+}
+
+bool fzn_contacts_view::viewfinder_shown() const { return !m_viewfinder->isHidden(); }
+
+/* THE PAGE PUT AWAY, THE CAMERA WITH IT (fuzzypickles' Android walk, item
+ * 1): nobody scans a card on a page they cannot see. */
+void fzn_contacts_view::hideEvent(QHideEvent *event)
+{
+	stop_camera();
+	QWidget::hideEvent(event);
 }
 
 bool fzn_contacts_view::camera_running() const { return m_camera->running(); }
@@ -759,6 +816,7 @@ bool fzn_contacts_view::refresh()
 	}
 	m_requests->setRowCount((int)pending->count);
 	m_requests_box->setVisible(pending->count > 0);
+	m_answer_row->setVisible(pending->count > 0);
 	m_keys->request.clear();
 	for (size_t i = 0; i < pending->count; i++) {
 		const fzn_rpc_pending_request_entry_t *r = &pending->entries[i];
