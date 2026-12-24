@@ -182,8 +182,9 @@ static struct {
 	uint8_t *bytes;
 } deep_rows[DEEP_SLOTS];
 static int deep;
-/* Index rows read, for a page that must cost its own lines. */
-static size_t index_loads;
+/* Index rows read, for a page that must cost its own lines; and lines'
+ * rows read, for what is still to settle (sec 1989). */
+static size_t index_loads, line_loads;
 
 static size_t deep_find(fzn_persist_slot_t slot, const uint8_t *subject, int *found)
 {
@@ -207,6 +208,7 @@ static int deep_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	(void)ctx;
 	state_loads += slot == FZN_PERSIST_MESSAGE_STATE;
 	index_loads += slot == FZN_PERSIST_MESSAGE_INDEX;
+	line_loads += slot == FZN_PERSIST_MESSAGE_LINE;
 	if (!subject)
 		return 0;
 	h = deep_find(slot, subject, &found);
@@ -268,8 +270,9 @@ static void deep_clear(void)
 
 /* ---- one record store in memory, shared by both devices' journals ---------- */
 
-/* Room for a conversation past FZN_MESSAGES_WALK_MAX, sec 613. */
-#define RECS (FZN_MESSAGES_WALK_MAX + 160u)
+/* Room for a conversation past FZN_MESSAGES_WALK_MAX, sec 613, and for
+ * 5200 lines and a mark of each, sec 1989. */
+#define RECS (2u * 5200u + 160u)
 
 static struct rec {
 	uint8_t issuer[FZN_PUBKEY_LEN];
@@ -2448,6 +2451,163 @@ static void test_owed_past_the_deepest_page(void)
 	deep_clear();
 }
 
+/* ---- the lines still to settle, sec 1989 ------------------------------------- */
+
+static fzn_message_t unsettled[64];
+static size_t n_unsettled, unsettled_seen;
+/* The first byte of a contact whose lines `each` answers are not owed. */
+static uint8_t not_owed_first;
+
+static int unsettled_one(void *ctx, const fzn_message_t *line)
+{
+	(void)ctx;
+	unsettled_seen++;
+	if (line->contact[0] == not_owed_first)
+		return 0;
+	if (n_unsettled < sizeof(unsettled) / sizeof(unsettled[0]))
+		unsettled[n_unsettled++] = *line;
+	return 1;
+}
+
+static int read_unsettled(device_t *d)
+{
+	n_unsettled = unsettled_seen = 0;
+	return fzn_messages_unsettled(&d->m, unsettled_one, NULL) == FZN_MESSAGES_OK;
+}
+
+/* Line number `k`'s id: its number, big-endian, then zeros. */
+static void deep_id(uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t k)
+{
+	memset(id, 0, FZN_MESSAGE_ID_LEN);
+	fzn_put_be32(id, k);
+}
+
+static int deep_mark(device_t *d, const uint8_t *contact, uint32_t k, uint8_t state)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	deep_id(id, k);
+	return fzn_messages_mark(&d->m, contact, FZN_MESSAGE_OUT, id, state) == FZN_MESSAGES_OK;
+}
+
+/* A ROW OF THE SET, as messages.c names it: what, whose, a number. */
+static void owed_row(const char *what, uint8_t row[FZN_PUBKEY_LEN])
+{
+	static const char DOMAIN[] = "fuzznet.message.";
+	static const uint8_t nobody[FZN_PUBKEY_LEN];
+	uint8_t in[sizeof(DOMAIN) - 1u + 8u + FZN_PUBKEY_LEN + 4u];
+
+	memset(in, 0, sizeof(in));
+	memcpy(in, DOMAIN, sizeof(DOMAIN) - 1u);
+	memcpy(in + sizeof(DOMAIN) - 1u, what, strlen(what));
+	memcpy(in + sizeof(DOMAIN) - 1u + 8u, nobody, FZN_PUBKEY_LEN);
+	HASH.hash(HASH.ctx, row, FZN_PUBKEY_LEN, in, sizeof(in));
+}
+
+/* WHAT IS STILL TO SETTLE, OF THOUSANDS KEPT: read from the lines still to
+ * settle alone (fuzzypickles, 2026-12-24: seconds at 5000 lines, in which
+ * no other request was answered). 5200 of this user's lines to x, all but
+ * three settled, and lines from x and to y beside them: the three are
+ * listed newest first, one past the newest 4096 among them, reading a few
+ * rows each, where everyone's listing reads every line and is refused past
+ * the newest 4096. A line settling leaves, one owed again comes back, a
+ * line the caller says is owed nothing is let go, and a store from before
+ * the set is walked for it once. */
+static void test_what_is_still_to_settle(void)
+{
+	enum { LINES = 5200 };
+	static const uint32_t owed_k[3] = { LINES, 1000u, 1u };
+	uint8_t id[FZN_MESSAGE_ID_LEN], row[FZN_PUBKEY_LEN];
+	size_t loads, k, walked, old_loads;
+	int ok = 1, deep_refused = 0;
+
+	setup();
+	A.store_ops.load = deep_load;
+	A.store_ops.save = deep_save;
+	A.store_ops.list = NULL;
+	A.store_ops.remove = deep_remove;
+	A.store_ops.ctx = &deep;
+	deep_clear();
+	for (k = 1; k <= LINES && ok; k++) {
+		deep_id(id, (uint32_t)k);
+		clock_ms = OCTOBER_2026 + k * 10u;
+		ok = fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, clock_ms, "owed", 4u) == FZN_MESSAGES_OK
+		     && (k % 500u
+		         || fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + 1u, "back", 4u) == FZN_MESSAGES_OK);
+	}
+	deep_id(id, 7u);
+	ok = ok && fzn_messages_write(&A.m, Y, FZN_MESSAGE_OUT, id, OCTOBER_2026 + 5u, "to y", 4u) == FZN_MESSAGES_OK;
+	CHECK(ok, "fixture: 5200 lines to x, ten from x, one to y");
+	for (k = 1; k <= LINES && ok; k++)
+		if (k != owed_k[0] && k != owed_k[1] && k != owed_k[2])
+			ok = deep_mark(&A, X, (uint32_t)k, FZN_MESSAGE_SETTLED);
+	ok = ok && deep_mark(&A, X, owed_k[1], FZN_MESSAGE_DELIVERED) && deep_mark(&A, X, owed_k[2], FZN_MESSAGE_NOT_DELIVERED)
+	     && deep_mark(&A, Y, 7u, FZN_MESSAGE_SETTLED);
+	CHECK(ok, "fixture: all but three settled, one of those delivered and one given up, and y's settled");
+	loads = index_loads + state_loads + line_loads;
+	CHECK(read_unsettled(&A) && n_unsettled == 3u && fzn_get_be32(unsettled[0].id) == owed_k[0]
+	              && fzn_get_be32(unsettled[1].id) == owed_k[1] && fzn_get_be32(unsettled[2].id) == owed_k[2]
+	              && unsettled[0].state == 0u && unsettled[1].state == FZN_MESSAGE_DELIVERED
+	              && unsettled[2].state == FZN_MESSAGE_NOT_DELIVERED && unsettled[0].direction == FZN_MESSAGE_OUT
+	              && unsettled[0].readable && unsettled[0].text_len == 4u && unsettled[2].stime == OCTOBER_2026 + 10u,
+	      "the three still to settle were not listed newest first, with their states and text");
+	loads = index_loads + state_loads + line_loads - loads;
+	CHECK(loads <= 3u * 8u + 4u, "the lines still to settle read more than a few rows each");
+	/* EVERYONE'S LISTING, as the node answered before: every line read,
+	 * page by page, until the walk is refused. */
+	old_loads = index_loads + state_loads + line_loads;
+	for (walked = 0;;) {
+		fzn_messages_err_t err = fzn_messages_page(&A.m, NULL, walked, page, FZN_MESSAGES_PAGE_MAX, &count, &more);
+
+		if (err == FZN_MESSAGES_ERR_DEEP)
+			deep_refused = 1;
+		if (err != FZN_MESSAGES_OK || !count)
+			break;
+		walked += count;
+	}
+	old_loads = index_loads + state_loads + line_loads - old_loads;
+	printf("messages_test: what is still to settle, of %u lines: %zu rows read, where everyone's "
+	       "listing read %zu over %zu lines and was refused %s\n",
+	       (unsigned)LINES, loads, old_loads, walked, deep_refused ? "past them" : "nowhere");
+	CHECK(deep_refused && walked < LINES && old_loads > 100u * loads,
+	      "fixture: everyone's listing reads every line and is refused past the newest 4096");
+	/* SETTLED, IT LEAVES; OWED AGAIN, IT COMES BACK. */
+	clock_ms += 1000u;
+	CHECK(deep_mark(&A, X, owed_k[1], FZN_MESSAGE_SETTLED) && read_unsettled(&A) && n_unsettled == 2u
+	              && fzn_get_be32(unsettled[1].id) == owed_k[2],
+	      "a line settling stayed among those still to settle");
+	clock_ms += 1000u;
+	CHECK(deep_mark(&A, X, 42u, FZN_MESSAGE_DELIVERED) && read_unsettled(&A) && n_unsettled == 3u
+	              && fzn_get_be32(unsettled[1].id) == 42u && unsettled[1].state == FZN_MESSAGE_DELIVERED,
+	      "a settled line marked delivered later was not owed again");
+	/* NOT OWED WHERE IT IS: told so once, let go. */
+	not_owed_first = X[0];
+	CHECK(read_unsettled(&A) && n_unsettled == 0u && unsettled_seen == 3u, "fixture: x's lines said not owed");
+	not_owed_first = 0;
+	CHECK(read_unsettled(&A) && n_unsettled == 0u && unsettled_seen == 0u,
+	      "a line said owed nothing was handed again");
+	clock_ms += 1000u;
+	CHECK(deep_mark(&A, X, 43u, FZN_MESSAGE_HANDED_OVER) && deep_mark(&A, X, 44u, FZN_MESSAGE_DELIVERED)
+	              && deep_mark(&A, X, 43u, FZN_MESSAGE_SETTLED),
+	      "fixture: one line owed again and settled, another owed again");
+	/* A STORE FROM BEFORE THE SET: its rows gone, walked for it once. */
+	owed_row("owedv", row);
+	deep_remove(NULL, FZN_PERSIST_MESSAGE_INDEX, row);
+	owed_row("owedn", row);
+	deep_remove(NULL, FZN_PERSIST_MESSAGE_INDEX, row);
+	loads = index_loads + state_loads + line_loads;
+	CHECK(read_unsettled(&A) && n_unsettled == 4u && fzn_get_be32(unsettled[0].id) == owed_k[0]
+	              && fzn_get_be32(unsettled[1].id) == 44u && fzn_get_be32(unsettled[2].id) == 42u
+	              && fzn_get_be32(unsettled[3].id) == owed_k[2],
+	      "a store from before the set did not list what is still to settle, those let go among them");
+	CHECK(index_loads + state_loads + line_loads - loads > (size_t)LINES,
+	      "fixture: a store from before the set is walked for it");
+	loads = index_loads + state_loads + line_loads;
+	CHECK(read_unsettled(&A) && n_unsettled == 4u && index_loads + state_loads + line_loads - loads <= 4u * 8u + 4u,
+	      "a store from before the set was walked for it twice");
+	deep_clear();
+}
+
 int main(void)
 {
 	fzn_aead_monocypher_init(&AEAD);
@@ -2502,6 +2662,7 @@ int main(void)
 	test_forty_one_devices();
 	test_what_is_owed();
 	test_owed_past_the_deepest_page();
+	test_what_is_still_to_settle();
 	test_lines_told_again();
 	if (failures) {
 		fprintf(stderr, "messages_test: %d of %d checks failed\n", failures, checks);

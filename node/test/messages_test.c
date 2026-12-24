@@ -2035,6 +2035,102 @@ static size_t fake_ask_hosts(void *ctx, const uint8_t *ask, size_t len, const ui
 /* THE STICKERS THIS USER SENT LATELY, sec 1317: their own sticker lines,
  * newest first, each sticker once whatever its words; a line in, a
  * line of plain text and a sticker received are none of them. */
+/* THE ANSWERS OF A LONGER BINARY LISTING, in order. */
+static struct {
+	uint8_t m[16][FZN_NODE_MESSAGES_BINARY_MAX];
+	size_t len[16], n;
+} rows;
+
+static int rows_put(void *ctx, const uint8_t *msg, size_t len)
+{
+	(void)ctx;
+	if (rows.n == 16u || len > sizeof(rows.m[0]))
+		return 0;
+	memcpy(rows.m[rows.n], msg, len);
+	rows.len[rows.n++] = len;
+	return 1;
+}
+
+/* THIS USER'S LINES NOT YET SETTLED, IN BINARY, sec 1989: the request
+ * answered from the lines still to settle, a row each and then a STATUS
+ * ok, each row byte for byte the row everyone's lines give it -- newest
+ * written first, this user's own to a contact or to no one known, its
+ * state as listed, read among them -- and nothing else: not a settled
+ * line, read or not, not an incoming one, and not a group's, which is let
+ * go once said owed nothing. */
+static void test_the_lines_still_to_settle_in_binary(void)
+{
+	static const uint8_t lines_req[] = { 0x0a, 0x84, 0 }; /* then the key, from, max */
+	uint8_t ask[2u + 1u + 32u + 4u + 2u], group[FZN_PUBKEY_LEN], nobody[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN];
+	uint8_t want[16][FZN_NODE_MESSAGES_BINARY_MAX];
+	size_t want_len[16], n_want = 0, i;
+	int same;
+
+	setup();
+	memset(group, 0x9c, sizeof(group));
+	memset(nobody, 0x6e, sizeof(nobody));
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_node_group_rename(&A.store_ops, group, "crew", 4u) == FZN_CONTACT_OK,
+	      "fixture: carol a contact, crew a group");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID1 " at 10000 owed") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID2 " at 20000 delivered") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "set message carol out " ID2 " delivered") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID3 " at 30000 settled") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "set message carol out " ID3 " settled") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol in " ID4 " at 40000 in") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID5 " at 50000 given%20up") && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "set message carol out " ID5 " not-delivered") && replied("ok"),
+	      "fixture: carol's lines, one owed, one delivered, one settled, one in, one given up");
+	memset(id, 0x71, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, nobody, FZN_MESSAGE_OUT, id, 60000u, "nobody", 6u) == FZN_MESSAGES_OK,
+	      "fixture: a line to a key no contact or group is");
+	memset(id, 0x72, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, group, FZN_MESSAGE_OUT, id, 70000u, "crew", 4u) == FZN_MESSAGES_OK
+	              && fzn_messages_mark(&A.nm.m, group, FZN_MESSAGE_OUT, id, FZN_MESSAGE_DELIVERED) == FZN_MESSAGES_OK,
+	      "fixture: a line to the group, sealed among its lines and marked delivered");
+	/* CAROL READ UP TO THE SETTLED LINE: it and the two before it list as
+	 * read, and the settled one is owed nothing all the same. */
+	{
+		uint8_t three[FZN_MESSAGE_ID_LEN];
+
+		memset(three, 0x0a, sizeof(three));
+		CHECK(fzn_messages_seen(&A.nm.m, X, three, 30000u) == FZN_MESSAGES_OK, "fixture: carol read through ID3");
+	}
+	/* EVERYONE'S LINES, as the clients' rule keeps them: this user's own,
+	 * not a group's, not listed settled -- and not the settled one carol
+	 * read, which everyone's lines list as read. */
+	memset(ask, 0, sizeof(ask));
+	memcpy(ask, lines_req, sizeof(lines_req));
+	ask[2u + 1u + 32u + 4u] = 0xff;
+	ask[2u + 1u + 32u + 4u + 1u] = 0xff;
+	memset(&rows, 0, sizeof(rows));
+	CHECK(fzn_node_messages_binary(&A.nm, ask, sizeof(ask), rows_put, NULL) && rows.n == 8u,
+	      "fixture: everyone's seven lines, then a STATUS");
+	for (i = 0; i + 1u < rows.n; i++) {
+		const uint8_t *r = rows.m[i] + 2u;
+
+		/* key 32, id 16, group, outgoing, state */
+		if (r[48] || !r[49] || r[50] == 2u || r[32] == 0x0a)
+			continue;
+		memcpy(want[n_want], rows.m[i], rows.len[i]);
+		want_len[n_want++] = rows.len[i];
+	}
+	CHECK(n_want == 4u, "fixture: four of everyone's lines are this user's own, owed something");
+	memset(&rows, 0, sizeof(rows));
+	CHECK(fzn_node_messages_binary(&A.nm, (const uint8_t[]){ 0x0a, 0x94 }, 2u, rows_put, NULL)
+	              && rows.n == n_want + 1u && rows.m[n_want][0] == FZN_CMD_STATUS && rows.m[n_want][1] == 0,
+	      "the lines still to settle were not a row each and a STATUS ok");
+	for (same = 1, i = 0; i < n_want && i + 1u < rows.n; i++)
+		same &= rows.len[i] == want_len[i] && memcmp(rows.m[i], want[i], want_len[i]) == 0;
+	CHECK(same && rows.m[0][2] == 0x6e && rows.m[3][2 + 32] == 0x01 && rows.m[2][2 + 32 + 18] == 5u,
+	      "the lines still to settle were not everyone's rows for them, byte for byte, newest first, "
+	      "the delivered one carol read said read");
+	memset(&rows, 0, sizeof(rows));
+	CHECK(fzn_node_messages_binary(&A.nm, (const uint8_t[]){ 0x0a, 0x94 }, 2u, rows_put, NULL)
+	              && rows.n == n_want + 1u && memcmp(rows.m[0], want[0], want_len[0]) == 0,
+	      "the lines still to settle were not the same when asked again, the group's let go");
+}
+
 static void test_the_stickers_sent_lately(void)
 {
 	static fzn_sticker_ref_t sent[4];
@@ -2943,6 +3039,7 @@ int main(void)
 	test_the_typing_word();
 	test_every_conversations_newest_line();
 	test_the_stickers_sent_lately();
+	test_the_lines_still_to_settle_in_binary();
 	test_the_verbs_need_the_user();
 	test_keys_travel();
 	test_keys_through_a_hub();

@@ -184,6 +184,11 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 			return status(put, put_ctx, FZN_STATUS_ERROR, "no contact or group by that key");
 		break;
 	}
+	/* THIS USER'S LINES NOT YET SETTLED, sec 1989: a row each, as `lines`
+	 * answers them, from the lines still to settle alone. */
+	case FZN_MESSAGES_LOCAL_OP_UNSETTLED:
+		listed = fzn_node_messages_unsettled_each(nm, line_one, &w);
+		break;
 	default:
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "no such messages request");
 	}

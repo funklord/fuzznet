@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6
@@ -100,6 +100,7 @@ struct message size=2..4117
   body case 145: draft_set draft_set
   body case 146: draft_get draft_get
   body case 147: draft_row draft_row
+  body case 148: unsettled nothing
   body case default: error
 
 struct mute size=25

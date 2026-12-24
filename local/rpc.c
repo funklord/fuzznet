@@ -15253,7 +15253,8 @@ static void conversations_each(void *ctx, const uint8_t *msg, size_t len) {
 		d->peer_name_len = fzn_messages_local_line_row_name_len(b);
 		if (d->peer_name_len > FZN_RPC_PEER_NAME_MAX) d->peer_name_len = FZN_RPC_PEER_NAME_MAX;
 		memcpy(d->peer_name, fzn_messages_local_line_row_name_ptr(b), d->peer_name_len);
-		d->delivered = state == FZN_RPC_LINE_DELIVERED;
+		/* READ IS DELIVERED, sec 1989: the contact has it, and told so. */
+		d->delivered = state == FZN_RPC_LINE_DELIVERED || state == FZN_RPC_LINE_READ;
 		d->first_sent = fzn_messages_local_line_row_stime_ms_get(b) / 1000u;
 	} else if (a->group_lines && fzn_messages_local_message_op_get(v) == FZN_MESSAGES_LOCAL_OP_LINE_ROW
 	           && fzn_messages_local_message_body_line_row_view(v, &b) == SITU_OK) {
@@ -15472,10 +15473,44 @@ int fzn_rpc_group_lines(fzn_rpc_t *c, const char *group, size_t group_len, fzn_r
 }
 
 int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out) {
+	/* FROM THE LINES STILL TO SETTLE, sec 1989: one request the node answers
+	 * from those lines alone, kept apart as states change, where reading
+	 * every line kept took seconds at 4000 and was refused past the newest
+	 * 4096, and no other request was answered meanwhile (fuzzypickles,
+	 * 2026-12-24). Its rows are read as everyone's are below. A node from
+	 * before it calls the request malformed -- which reads as `*text` --
+	 * and is asked as before, in binary where it can be. */
+	memset(out, 0, sizeof(*out));
+	{
+		uint8_t req[8];
+		uint32_t req_len = 0;
+		struct conversations_answer a;
+		size_t count = 0, total = 0;
+		int text = 0;
+		memset(&a, 0, sizeof a);
+		a.deliveries = out;
+		a.count = &count;
+		a.total = &total;
+		a.row_op = FZN_MESSAGES_LOCAL_OP_LINE_ROW;
+		if (fzn_messages_local_message_build_unsettled(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, NULL, 0, &req_len)
+		    == SITU_OK) {
+			const int rc = fzn_rpc_binary(c, req, req_len, conversations_each, &a, &text);
+			if (rc != FZN_RPC_OK) return rc;
+			if (!text) {
+				/* CUT BEFORE ITS STATUS, it is not whole. */
+				if (!a.status_seen || a.bad) return unreadable(c);
+				if (a.code == FZN_STATUS_OK) return FZN_RPC_OK;
+				if (a.code != FZN_STATUS_MALFORMED)
+					return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+					                                           : FZN_RPC_ERR_STORAGE_IO,
+					            a.why[0] ? a.why : "the node refused it");
+			}
+			memset(out, 0, sizeof(*out));
+		}
+	}
 	/* IN BINARY, sec 1180: everyone's lines through sec 1159's request, a
 	 * page of 65535 rows at a time where the verb took a reply's worth --
 	 * this user's own lines to a contact, not yet settled, kept. */
-	memset(out, 0, sizeof(*out));
 	for (uint32_t from = 0;; from += 0xffffu) {
 		static uint8_t inner[64], req[80];
 		static const uint8_t everyone[32];

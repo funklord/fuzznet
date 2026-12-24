@@ -34,6 +34,7 @@ enum op : u8 {
 	draft_set   = 145, // what is typed and not sent kept, a piece at a time (sec 1760)
 	draft_get   = 146, // what is kept, a piece from where asked
 	draft_row   = 147, // an answer: a piece of it
+	unsettled   = 148, // this user's own lines not yet settled, newest written first (sec 1989)
 	default     = error,
 }
 
@@ -251,6 +252,7 @@ struct message {
 		case op.draft_set:  draft_set  draft_set;
 		case op.draft_get:  draft_get  draft_get;
 		case op.draft_row:  draft_row  draft_row;
+		case op.unsettled:  nothing    unsettled;
 		default: error;
 	}
 }

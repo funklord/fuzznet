@@ -97435,3 +97435,53 @@ Sabotage: four new entries (`messages-alls-name-the-line`, `messages-placed-howe
 (`messages-written-order`, `messages-every-line-order`, `messages-upgrade-once`,
 `messages-page-shows-a-line-once`, `messages-page-reads-rows`, `messages-shift-keeps-clean`); one
 retired with the code it guarded (`messages-alls-follow-insert`).
+
+## 1989. What is owed is read from the lines owed alone, 2026-12-24 {#owed-apart}
+
+Status:  settled 2026-12-24
+Decides: owed-apart
+
+fuzzypickles (2026-12-24): `fzn_rpc_delivery_list` (0a 84, everyone's lines) had the node read
+every line it keeps to say which of this user's own were not settled -- seconds at 5000 lines on
+a loaded machine, in which no other request was answered. Measured at a997cb61 by
+`tool/live_owed.py`: 6.98 s at 4000 lines (load 50), and at 5200 refused outright, "the
+conversations did not list" -- everyone's walk is refused past the newest 4096
+(`FZN_MESSAGES_WALK_MAX`), and each page walked from the newest again, so the cost grew as the
+square.
+
+- **The lines still to settle**, a set in the message store (`messages/messages.c`): every line
+  this user sent whose state is not SETTLED -- none yet, delivered, handed over, given up, taken
+  back, as `delivery_list` always kept them. An entry names the line and the row that keeps it;
+  chunks of eight (704 bytes, an index's being 1008); each line's place kept beside it, so a line
+  that settles is taken out by moving the last entry into its place. Put in as a line is kept
+  (`keep_line`, every path: written, absorbed, imported, filed, rebuilt); taken out by the mark
+  that settles it (`set_state`); put back by one that owes a settled line again. A read checks
+  each entry (its place, its row, its state, an unsend) and lets go of what no longer belongs.
+  A store from before is walked for it once, at the first ask; a store's first line says it
+  stands from there.
+- **The request**: `unsettled` (0a 94, `node/messages_local.situ`), a `line_row` each, newest
+  written first (ties by id), then a STATUS. A group's line -- never settled, marked delivered
+  once sealed -- is not listed and is let go of at the first read. The client asks it once; a
+  node from before calls it malformed and is asked everyone's lines as before.
+- **What changes in the answer:** nothing for any line but two. A settled line the contact has
+  read was listed as owed and never delivered (its listed state "read" is not "settled"); it is
+  owed nothing now. A line read and not yet settled says delivered, where it said not yet. And a
+  line owed from before the newest 4096 is listed, where it was not.
+- **Sec 1971 holds:** `node/test/messages_test` (a round's answer leaves a line settled while it
+  offered it) passes unchanged.
+
+**Measured after:** `messages/test/messages_test`, 5200 lines to x with three owed among them:
+23 rows read for the answer, where everyone's walk read 62904 over the 4080 lines it reached and
+was refused past them. `live_owed`: 0.015 s at 5200 lines (load 56).
+
+**Tests:** `tool/live_owed.py` (one store, a contact with no address): a, 5200 lines, all but
+three settled -- delivery lists the three, newest first, delivered said of one, within a second;
+b, the three settled -- "everything you have sent has been settled"; c, restarted, the one line
+written since. Phase a fails at a997cb61 (refused). `messages/test/messages_test` (the
+measurement above; settling, owed again, a line let go, a store from before);
+`node/test/messages_test` (the request's rows are byte for byte everyone's rows for those lines,
+the settled read line and the group's left out); `local/test/rpc_test` (asked once; an older node
+asked everyone's). Sabotage: eight entries, each applied by hand and caught -- the set keeping
+a settled line, a line not put in, a settled line owed again not put back, a slot let go
+cutting its chunk, a store from before not walked, a group's line kept, the client asking
+everyone's, and read said not delivered.

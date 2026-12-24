@@ -32948,6 +32948,62 @@ SABOTAGES = [
 		"\t\tif (0)\n",
 		"a note changed on two devices at once is listed as in two folders; notebook_view_test -- sec 1987",
 	),
+	(
+		"owed-settled-kept",
+		"messages/messages.c",
+		"\tif (state == FZN_MESSAGE_SETTLED)\n\t\treturn owed_take(m, contact, id);\n",
+		"\tif (state == FZN_MESSAGE_SETTLED)\n\t\treturn 1;\n",
+		"a line that settles stays among those still to settle, so what is owed reads every line sent again; messages_test -- sec 1989",
+	),
+	(
+		"owed-not-put-in",
+		"messages/messages.c",
+		"\t    && !owed_add(m, contact, device, seq, last->id))\n",
+		"\t    && 0)\n",
+		"a line kept is never put among those still to settle, so nothing sent is owed; messages_test -- sec 1989",
+	),
+	(
+		"owed-again-not-put-back",
+		"messages/messages.c",
+		"\treturn len != STATE_LEN || held[0] != FZN_MESSAGE_SETTLED || owed_again(m, contact, id);\n",
+		"\treturn 1;\n",
+		"a settled line owed again by a later mark is not owed; messages_test -- sec 1989",
+	),
+	(
+		"owed-chunk-cut",
+		"messages/messages.c",
+		"\tif (!m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk), &len))\n\t\tlen = 0;\n\tif (len < k * OWED_ENTRY_LEN)\n",
+		"\tif (k && (!m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk), &len)\n\t          || len < k * OWED_ENTRY_LEN))\n",
+		"a slot let go at a chunk's start cuts the entries after it, and a mark then refuses; messages_test, live_owed -- sec 1989",
+	),
+	(
+		"owed-store-from-before",
+		"messages/messages.c",
+		"\tif (!owed_built(m) && !owed_build(m))\n",
+		"\tif (0)\n",
+		"a store from before the set is never walked for it, so its lines owed are not; messages_test -- sec 1989",
+	),
+	(
+		"owed-group-kept",
+		"node/messages.c",
+		"\tif (line_listed(u->nm, p, &l, name, sender, shared))\n\t\treturn 0;\n",
+		"\t(void)line_listed(u->nm, p, &l, name, sender, shared);\n",
+		"a group's line, never settled, is listed among what is owed; node messages_test -- sec 1989",
+	),
+	(
+		"owed-asked-as-everyone",
+		"local/rpc.c",
+		"\t\tif (fzn_messages_local_message_build_unsettled(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, NULL, 0, &req_len)\n",
+		"\t\tif (0 && fzn_messages_local_message_build_unsettled(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, NULL, 0, &req_len)\n",
+		"the deliveries are asked as everyone's lines, every line read; rpc_test, live_owed -- sec 1989",
+	),
+	(
+		"owed-read-not-delivered",
+		"local/rpc.c",
+		"\t\td->delivered = state == FZN_RPC_LINE_DELIVERED || state == FZN_RPC_LINE_READ;\n",
+		"\t\td->delivered = state == FZN_RPC_LINE_DELIVERED;\n",
+		"a line the contact read is said not yet delivered; rpc_test -- sec 1989",
+	),
 ]
 
 

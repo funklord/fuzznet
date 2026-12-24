@@ -68,6 +68,10 @@ static int item_keep(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
                      uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
                      uint8_t parts);
 static int waits_replay(const fzn_messages_t *m, fzn_messages_seen_fn seen, void *ctx);
+static int owed_take(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                     const uint8_t id[FZN_MESSAGE_ID_LEN]);
+static int owed_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                      const uint8_t id[FZN_MESSAGE_ID_LEN]);
 
 static int ready(const fzn_messages_t *m)
 {
@@ -166,7 +170,17 @@ static int set_state(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 		return 0;
 	bytes[0] = state;
 	fzn_put_be64(bytes + 1u, at);
-	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_STATE, row, bytes, sizeof(bytes));
+	if (!m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_STATE, row, bytes, sizeof(bytes)))
+		return 0;
+	/* THE LINES STILL TO SETTLE, sec 1989: one of this user's settling is
+	 * taken out of them, and one settled and owed again -- a give-up raced,
+	 * a mark made later -- put back. Any other mark leaves them as they
+	 * are: a line is put in as it is kept, before any mark but its own. */
+	if (direction != FZN_MESSAGE_OUT)
+		return 1;
+	if (state == FZN_MESSAGE_SETTLED)
+		return owed_take(m, contact, id);
+	return len != STATE_LEN || held[0] != FZN_MESSAGE_SETTLED || owed_again(m, contact, id);
 }
 
 /* THE STAMP A CONVERSATION'S HELD STATE ROW CARRIES for that line, 0 for
@@ -1614,6 +1628,187 @@ static int let_go_one(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 	return 1;
 }
 
+/* ---- this user's lines still to settle, kept apart, sec 1989 ------------- */
+
+/* THE LINES STILL TO SETTLE: every line this user sent whose state is not
+ * SETTLED -- none yet, delivered, handed over, given up, taken back -- in a
+ * set of their own, so that what is owed is read from them alone. It was
+ * read from every line kept, which took seconds at 4000 lines and was
+ * refused past the newest 4096, no other request answered meanwhile
+ * (fuzzypickles, 2026-12-24). An entry names the line and the row that
+ * keeps it; entries are chunked, and beside each line
+ * its place in the set is kept, so a line that settles is taken out by
+ * moving the last entry into its place. A conversation's lines are not
+ * told apart here: a group's line, which never settles, is taken out by
+ * the caller that knows it for one (`fzn_messages_unsettled`). */
+#define OWED_DEVICE FZN_PUBKEY_LEN
+#define OWED_SEQ (OWED_DEVICE + FZN_PUBKEY_LEN)
+#define OWED_ID (OWED_SEQ + 8u)
+#define OWED_ENTRY_LEN (OWED_ID + FZN_MESSAGE_ID_LEN)
+/* Eight entries a chunk, 704 bytes: an index's chunk is 1008. */
+#define OWED_CHUNK 8u
+#define OWED_CHUNK_BYTES (OWED_CHUNK * OWED_ENTRY_LEN)
+
+/* A line's place in the set: its row, keyed by its conversation and id. */
+static int owed_place_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                          const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t row[FZN_PUBKEY_LEN])
+{
+	static const char DOMAIN[] = "fuzznet.message.owedid";
+	uint8_t in[sizeof(DOMAIN) - 1u + FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN];
+	uint8_t key[FZN_PUBKEY_LEN];
+	size_t at = sizeof(DOMAIN) - 1u;
+
+	memcpy(in, DOMAIN, at);
+	memcpy(in + at, contact, FZN_PUBKEY_LEN);
+	memcpy(in + at + FZN_PUBKEY_LEN, id, FZN_MESSAGE_ID_LEN);
+	return m->hash->hash(m->hash->ctx, key, sizeof(key), in, sizeof(in))
+	       && index_row(m, "owedid", key, 0u, row);
+}
+
+/* Entry `p` of the set, read and put. */
+static int owed_entry(const fzn_messages_t *m, uint64_t p, uint8_t e[OWED_ENTRY_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN], chunk[OWED_CHUNK_BYTES];
+	size_t k = (size_t)(p % OWED_CHUNK), len = 0;
+
+	if (p / OWED_CHUNK > UINT32_MAX
+	    || !index_row(m, "owedchnk", NOBODY, (uint32_t)(p / OWED_CHUNK), row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk), &len)
+	    || (k + 1u) * OWED_ENTRY_LEN > len)
+		return 0;
+	memcpy(e, chunk + k * OWED_ENTRY_LEN, OWED_ENTRY_LEN);
+	return 1;
+}
+
+static int owed_entry_put(const fzn_messages_t *m, uint64_t p, const uint8_t e[OWED_ENTRY_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN], chunk[OWED_CHUNK_BYTES];
+	size_t k = (size_t)(p % OWED_CHUNK), len = 0;
+
+	if (p / OWED_CHUNK > UINT32_MAX
+	    || !index_row(m, "owedchnk", NOBODY, (uint32_t)(p / OWED_CHUNK), row))
+		return 0;
+	/* THE CHUNK AS HELD, the entries past it kept -- a slot let go is
+	 * written over in the middle -- and at least the entries before it, as
+	 * an index's chunk is (sec 733). */
+	if (!m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk), &len))
+		len = 0;
+	if (len < k * OWED_ENTRY_LEN)
+		return 0;
+	memcpy(chunk + k * OWED_ENTRY_LEN, e, OWED_ENTRY_LEN);
+	if ((k + 1u) * OWED_ENTRY_LEN > len)
+		len = (k + 1u) * OWED_ENTRY_LEN;
+	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, len);
+}
+
+/* THE PLACE `contact`'s line `id` HOLDS: 1 with it in `*p` only where the
+ * place is below the count and its entry names that line -- a crash
+ * between an entry and its place leaves a place naming another line,
+ * which is no place. */
+static int owed_place(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                      const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t *p)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[8], e[OWED_ENTRY_LEN];
+	size_t len = 0;
+
+	if (!owed_place_row(m, contact, id, row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
+	    || len != sizeof(b))
+		return 0;
+	*p = fzn_get_be64(b);
+	return *p < load_number(m, "owedn", NOBODY) && owed_entry(m, *p, e)
+	       && memcmp(e, contact, FZN_PUBKEY_LEN) == 0 && memcmp(e + OWED_ID, id, FZN_MESSAGE_ID_LEN) == 0;
+}
+
+static int owed_place_save(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                           const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t p)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[8];
+
+	fzn_put_be64(b, p);
+	return owed_place_row(m, contact, id, row)
+	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b));
+}
+
+/* PUT IN, once: the entry, then the count, then its place. A crash before
+ * the count leaves an entry the next one writes over; before its place, an
+ * entry twice when the line is put in again, which a read of the set
+ * drops, its place naming the other (`fzn_messages_unsettled`). */
+static int owed_add(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                    const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
+                    const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t e[OWED_ENTRY_LEN];
+	uint64_t n, p;
+
+	if (owed_place(m, contact, id, &p))
+		return 1;
+	n = load_number(m, "owedn", NOBODY);
+	memcpy(e, contact, FZN_PUBKEY_LEN);
+	memcpy(e + OWED_DEVICE, device, FZN_PUBKEY_LEN);
+	fzn_put_be64(e + OWED_SEQ, seq);
+	memcpy(e + OWED_ID, id, FZN_MESSAGE_ID_LEN);
+	return owed_entry_put(m, n, e) && save_number(m, "owedn", NOBODY, n + 1u)
+	       && owed_place_save(m, contact, id, n);
+}
+
+/* SLOT `p` LET GO: the last entry moved into it, and the moved line's place
+ * with it where that place was the last. */
+static int owed_drop(const fzn_messages_t *m, uint64_t p)
+{
+	uint8_t e[OWED_ENTRY_LEN], b[8], row[FZN_PUBKEY_LEN];
+	uint64_t n = load_number(m, "owedn", NOBODY), last;
+	size_t len = 0;
+
+	if (p >= n)
+		return 1;
+	last = n - 1u;
+	if (p != last) {
+		if (!owed_entry(m, last, e) || !owed_entry_put(m, p, e) || !owed_place_row(m, e, e + OWED_ID, row))
+			return 0;
+		if (m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
+		    && len == sizeof(b) && fzn_get_be64(b) == last && !owed_place_save(m, e, e + OWED_ID, p))
+			return 0;
+	}
+	return save_number(m, "owedn", NOBODY, last);
+}
+
+/* TAKEN OUT: its slot let go, then its place. */
+static int owed_take(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                     const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+	uint64_t p;
+
+	if (!owed_place(m, contact, id, &p))
+		return 1;
+	return owed_drop(m, p) && owed_place_row(m, contact, id, row)
+	       && (!m->store->remove || m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row));
+}
+
+/* OWED AGAIN after it settled: put back, found in its conversation's index
+ * from the newest, as a line owed again is a line marked lately. A line
+ * not kept yet is put in when it is. */
+static int owed_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                      const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	entry_t e;
+	uint64_t i;
+
+	for (i = count_of(m, contact); i > 0u; i--)
+		if (index_entry(m, contact, i - 1u, &e) && e.direction == FZN_MESSAGE_OUT
+		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0)
+			return owed_add(m, contact, e.device, e.seq, id);
+	return 1;
+}
+
+/* THE SET STANDS FOR EVERY LINE once "owedv" is 1: from a store's first
+ * line, or once a store from before the set has been walked for it. */
+static int owed_built(const fzn_messages_t *m)
+{
+	return load_number(m, "owedv", NOBODY) == 1u;
+}
+
 /* KEEP A LINE: its row, then its index entry, once -- a line another device
  * wrote first is already kept, under that device's place. `held` of its
  * parts are given in `body`, all of them or none; a trimmed month's line
@@ -1651,11 +1846,20 @@ static int keep_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 		s.body_len[i] = body_len[i];
 	}
 	/* THE ROW, OPENED WHEN ITS KEY IS HERE, THEN THE ENTRY: an entry never
-	 * names a line nothing keeps. */
-	return stored_keep(m, &s)
-	       && index_append(m, contact, device, seq, last->stime, last->direction, last->id,
-	                       last->epoch,
-	                       last->text_len + (last->parts == 2u ? FZN_MESSAGE_PART_MAX : 0u))
+	 * names a line nothing keeps. Between them, one of this user's lines
+	 * not settled is put among those still to settle (sec 1989) -- and a
+	 * store's first line says the set stands for every line from here. */
+	if (!stored_keep(m, &s))
+		return 0;
+	if (!owed_built(m) && load_number(m, "convs", NOBODY) == 0u && !save_number(m, "owedv", NOBODY, 1u))
+		return 0;
+	if (last->direction == FZN_MESSAGE_OUT
+	    && fzn_messages_state(m, contact, last->direction, last->id) != FZN_MESSAGE_SETTLED
+	    && !owed_add(m, contact, device, seq, last->id))
+		return 0;
+	return index_append(m, contact, device, seq, last->stime, last->direction, last->id,
+	                    last->epoch,
+	                    last->text_len + (last->parts == 2u ? FZN_MESSAGE_PART_MAX : 0u))
 	       && month_total_add(m, last->epoch,
 	                          last->text_len + (last->parts == 2u ? FZN_MESSAGE_PART_MAX : 0u));
 }
@@ -2781,6 +2985,96 @@ fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m,
 	if (floor > load_number(m, "owed", contact) && !save_number(m, "owed", contact, floor))
 		return FZN_MESSAGES_ERR_BACKEND;
 	return FZN_MESSAGES_OK;
+}
+
+/* THE SET BUILT ONCE for a store from before it, sec 1989: every
+ * conversation's lines walked, this user's not settled put in. */
+static int owed_build(const fzn_messages_t *m)
+{
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint64_t c, n = load_number(m, "convs", NOBODY), i;
+	entry_t e;
+
+	for (c = 0; c < n; c++) {
+		if (!conversation_at(m, c, contact))
+			return 0;
+		for (i = 0; i < count_of(m, contact); i++)
+			if (index_entry(m, contact, i, &e) && e.direction == FZN_MESSAGE_OUT
+			    && fzn_messages_state(m, contact, e.direction, e.id) != FZN_MESSAGE_SETTLED
+			    && !owed_add(m, contact, e.device, e.seq, e.id))
+				return 0;
+	}
+	return save_number(m, "owedv", NOBODY, 1u);
+}
+
+/* Newest written first, ties by id, as `written_before` orders a
+ * conversation. */
+static int owed_newer_first(const void *a, const void *b)
+{
+	const fzn_message_t *x = a, *y = b;
+
+	if (x->stime != y->stime)
+		return x->stime > y->stime ? -1 : 1;
+	return -memcmp(x->id, y->id, FZN_MESSAGE_ID_LEN);
+}
+
+fzn_messages_err_t fzn_messages_unsettled(const fzn_messages_t *m,
+                                          int (*each)(void *ctx, const fzn_message_t *line), void *ctx)
+{
+	static uint8_t buf[STORED_MAX];
+	uint8_t e[OWED_ENTRY_LEN], id[FZN_MESSAGE_ID_LEN];
+	fzn_message_t *held = NULL, *grown;
+	size_t n_held = 0, cap = 0, k;
+	uint64_t p, at;
+	stored_t s;
+
+	if (!ready(m) || !each)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	if (!owed_built(m) && !owed_build(m))
+		return FZN_MESSAGES_ERR_BACKEND;
+	/* FROM THE LAST DOWN, so a slot let go takes an entry already read. */
+	for (p = load_number(m, "owedn", NOBODY); p > 0u; p--) {
+		if (!owed_entry(m, p - 1u, e))
+			continue;
+		/* NOT ITS LINE'S PLACE: an entry twice, from a crash between an
+		 * entry and its place, let go. */
+		if (!owed_place(m, e, e + OWED_ID, &at) || at != p - 1u) {
+			if (!owed_drop(m, p - 1u))
+				goto backend;
+			continue;
+		}
+		/* A ROW THAT WILL NOT READ is passed over and kept, as a listing
+		 * passes it: a fault, and it may read next time. */
+		if (!stored_load(m, e + OWED_DEVICE, fzn_get_be64(e + OWED_SEQ), buf, &s))
+			continue;
+		/* NOT THE LINE IT NAMES, SETTLED after all, or AN UNSEND -- never
+		 * listed as a line -- let go. */
+		if (memcmp(s.contact, e, FZN_PUBKEY_LEN) != 0 || s.direction != FZN_MESSAGE_OUT
+		    || memcmp(s.id, e + OWED_ID, FZN_MESSAGE_ID_LEN) != 0
+		    || fzn_messages_state(m, s.contact, s.direction, s.id) == FZN_MESSAGE_SETTLED
+		    || (s.opened && fzn_message_unsend_parse((const char *)s.text, s.text_len, id))) {
+			if (!owed_take(m, e, e + OWED_ID))
+				goto backend;
+			continue;
+		}
+		if (n_held == cap) {
+			cap = cap ? 2u * cap : 16u;
+			if (!(grown = realloc(held, cap * sizeof(*held))))
+				goto backend;
+			held = grown;
+		}
+		fill(m, &s, &held[n_held++]);
+	}
+	if (n_held)
+		qsort(held, n_held, sizeof(*held), owed_newer_first);
+	for (k = 0; k < n_held; k++)
+		if (!each(ctx, &held[k]) && !owed_take(m, held[k].contact, held[k].id))
+			goto backend;
+	free(held);
+	return FZN_MESSAGES_OK;
+backend:
+	free(held);
+	return FZN_MESSAGES_ERR_BACKEND;
 }
 
 fzn_messages_err_t fzn_messages_retell(const fzn_messages_t *m,

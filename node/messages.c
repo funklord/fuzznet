@@ -2424,6 +2424,43 @@ size_t fzn_node_messages_stickers_sent(fzn_node_messages_t *nm, size_t look, str
 }
 #endif
 
+/* ONE STORED LINE AS LISTED, into `l`: its conversation's name (into
+ * `name`), its state as listed, and its sender (into `sender`) -- a
+ * contact's, or a group's with its shared id (into `shared`); 1 for a
+ * group's. */
+static int line_listed(fzn_node_messages_t *nm, const fzn_message_t *p, fzn_node_line_t *l,
+                       char name[FZN_CONTACT_NAME_MAX + 1u], char *sender, uint8_t shared[FZN_MESSAGE_ID_LEN])
+{
+	char group[FZN_CONTACT_NAME_MAX + 1u];
+	size_t group_len = 0;
+	fzn_contact_t c;
+
+	memset(l, 0, sizeof(*l));
+	l->key = p->contact;
+	l->id = p->id;
+	if (fzn_contact_get(nm->m.store, p->contact, &c) == FZN_CONTACT_OK) {
+		memcpy(name, c.name, c.name_len);
+		l->name_len = c.name_len;
+	} else if (fzn_node_group_name(nm->m.store, p->contact, group, &group_len) == FZN_CONTACT_OK) {
+		l->group = 1;
+		l->id = fzn_node_messages_shared_id(nm, p, 1, shared);
+		memcpy(name, group, group_len);
+		l->name_len = group_len;
+	}
+	l->name = name;
+	l->outgoing = p->direction == FZN_MESSAGE_OUT;
+	l->state = listed_state(nm, p);
+	l->read_by = p->direction == FZN_MESSAGE_OUT ? (unsigned)fzn_messages_read_by(&nm->m, p->contact, p->stime) : 0u;
+	l->readable = p->readable != 0;
+	l->stime_ms = p->stime;
+	l->written_ms = p->written_at;
+	l->sender = sender;
+	l->sender_len = line_sender(nm, p, sender);
+	l->text = p->text;
+	l->text_len = p->text_len;
+	return l->group;
+}
+
 int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, size_t from, size_t max,
                                  void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx)
 {
@@ -2446,35 +2483,10 @@ int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, si
 		if (fzn_messages_page(&nm->m, key, from, page, want, &got, &more) != FZN_MESSAGES_OK)
 			return 0;
 		for (i = 0; i < got; i++) {
-			const fzn_message_t *p = &page[i];
 			uint8_t shared[FZN_MESSAGE_ID_LEN];
 			fzn_node_line_t l;
 
-			memset(&l, 0, sizeof(l));
-			l.key = p->contact;
-			l.id = p->id;
-			if (fzn_contact_get(nm->m.store, p->contact, &c) == FZN_CONTACT_OK) {
-				memcpy(name, c.name, c.name_len);
-				l.name_len = c.name_len;
-			} else if (fzn_node_group_name(nm->m.store, p->contact, group, &group_len)
-			           == FZN_CONTACT_OK) {
-				l.group = 1;
-				l.id = fzn_node_messages_shared_id(nm, p, 1, shared);
-				memcpy(name, group, group_len);
-				l.name_len = group_len;
-			}
-			l.name = name;
-			l.outgoing = p->direction == FZN_MESSAGE_OUT;
-			l.state = listed_state(nm, p);
-			l.read_by = p->direction == FZN_MESSAGE_OUT ? (unsigned)fzn_messages_read_by(&nm->m, p->contact, p->stime)
-			                                           : 0u;
-			l.readable = p->readable != 0;
-			l.stime_ms = p->stime;
-			l.written_ms = p->written_at;
-			l.sender = sender;
-			l.sender_len = line_sender(nm, p, sender);
-			l.text = p->text;
-			l.text_len = p->text_len;
+			(void)line_listed(nm, &page[i], &l, name, sender, shared);
 			each(ctx, &l);
 			given++;
 		}
@@ -2483,6 +2495,36 @@ int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, si
 			break;
 	}
 	return 1;
+}
+
+struct unsettled {
+	fzn_node_messages_t *nm;
+	void (*each)(void *ctx, const fzn_node_line_t *line);
+	void *ctx;
+};
+
+static int unsettled_one(void *ctx, const fzn_message_t *p)
+{
+	static char sender[FZN_CONTACT_NAME_MAX + 2u * FZN_PUBKEY_LEN + 1u];
+	struct unsettled *u = ctx;
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	uint8_t shared[FZN_MESSAGE_ID_LEN];
+	fzn_node_line_t l;
+
+	/* A GROUP'S LINE is never settled -- it is sealed among the group's
+	 * and marked delivered -- so it is owed nothing, and let go. */
+	if (line_listed(u->nm, p, &l, name, sender, shared))
+		return 0;
+	u->each(u->ctx, &l);
+	return 1;
+}
+
+int fzn_node_messages_unsettled_each(fzn_node_messages_t *nm, void (*each)(void *ctx, const fzn_node_line_t *line),
+                                     void *ctx)
+{
+	struct unsettled u = { nm, each, ctx };
+
+	return nm && each && fzn_messages_unsettled(&nm->m, unsettled_one, &u) == FZN_MESSAGES_OK;
 }
 
 int fzn_node_messages_send(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN],

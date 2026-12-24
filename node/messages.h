@@ -592,6 +592,13 @@ const uint8_t *fzn_node_messages_shared_id(const fzn_node_messages_t *nm, const 
                                           uint8_t out[FZN_MESSAGE_ID_LEN]);
 int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, size_t from, size_t max,
                                  void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx);
+/* THIS USER'S LINES TO A CONTACT NOT YET SETTLED, sec 1989: each as
+ * `fzn_node_messages_lines_each` lists it, newest written first, read from
+ * the lines still to settle (`fzn_messages_unsettled`) and not from every
+ * line kept; a group's line, never settled, is left out and let go of
+ * there. 1 when they read, 0 when they did not. */
+int fzn_node_messages_unsettled_each(fzn_node_messages_t *nm, void (*each)(void *ctx, const fzn_node_line_t *line),
+                                     void *ctx);
 struct fzn_sticker_ref; /* sticker/pack.h */
 /* THE STICKERS THIS USER SENT LATELY, sec 1317: of the newest LOOK lines
  * of every conversation, this user's own that are a sticker's reference,

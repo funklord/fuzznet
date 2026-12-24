@@ -331,6 +331,19 @@ fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m,
                                      fzn_message_t *out, size_t cap, size_t *count, int *more);
 
 /*
+ * THIS USER'S LINES NOT YET SETTLED, sec 1989: every line this user sent,
+ * in any conversation, whose state is not SETTLED -- none yet, delivered,
+ * handed over, given up, taken back -- handed to `each`, newest written
+ * first, ties by id. Read from a set of them kept apart as states change,
+ * so the answer costs the lines in it and not the lines kept; a store
+ * from before the set is walked for it once, at the first ask. `each`
+ * answers 0 for a line that is not owed settling where it is -- a group's,
+ * which never settles -- and that line is taken out of the set.
+ */
+fzn_messages_err_t fzn_messages_unsettled(const fzn_messages_t *m,
+                                          int (*each)(void *ctx, const fzn_message_t *line), void *ctx);
+
+/*
  * TELL `contact`'s LINES AGAIN, sec 796: each line kept open, oldest first,
  * handed to `each` as `on_text` is handed it, from place `*at` (0 to
  * begin), at most `budget` places looked at. `*at` is left past the last
