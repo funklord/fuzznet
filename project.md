@@ -96714,3 +96714,57 @@ a restored host's backup time, a part's words); `rpc_test`'s `test_backup_waited
 own answering eleven seconds in is waited for), `live_identity` d (a backup said not kept is no
 longer counted). Thirteen sabotage entries, and `backup-over-another`,
 `live-backup-said-after` and `live-backup-not-made-counts` moved to the checks that now guard them.
+
+## 1980. A device replaced or revoked is taken out of charge with it, 2026-12-24 {#replaced-out}
+
+Status:  settled 2026-12-24
+Decides: replaced-out
+
+fuzzypickles' FOUND, as they corrected it: a device in charge stood whatever votes there
+were. `host-revoke` of it answered "revoked", and it went on sending and receiving as its
+person; the governance view's *Replace* (`add succession OLD NEW`, sec 1716), confirmed on a
+second device in charge at k 2, the same. estate-show listed the votes, and the device among
+those in charge. Only host-gone ended it. A device *not* in charge is out at once by one
+vote, as it should be. The cause: since the trusted set (sec 1868) standing in charge is the
+set's to say, and `remove root` the act that changes it; both verbs cast only the vote of sec
+499.
+
+**Now both take it out of charge as host-gone does** (sec 1869):
+
+- **`revoke peer KEY`** -- `host-revoke`, the vote -- of a device in charge: after the admin's
+  answer, KEY is taken out of charge, its acts kept to the last held here.
+- **`add succession OLD ...`** -- a re-key, the governance view's Replace, or its
+  confirmation: after the admin's answer, OLD is taken out of charge where it is in it.
+  OLD alone, not its machine as host-gone takes: the successor may be a program of that
+  machine set up again, whose machine is not yet said, and taking the machine out took every
+  other daemon of one in `live_estate`.
+
+Where the device stays in charge here -- refused, or the estate's trusted k waiting for
+another device's signature -- the answer is an error saying what stood, and to take it out
+from another device too. A vote withdrawn later does not put it back in charge: that is an
+`add root`. *Rejected:* refusing the vote of one in charge, or saying that host-gone is still
+to do, which leaves a person two acts for one loss.
+
+**What the governance view says:** the question, "Replace phone by desk (this device)? phone
+is taken out for all your devices, in charge or not, and from now on what named phone names
+desk. It is not undone here."; the answer,
+"... and taken out for all your devices"; and the Roots list names each device as the votes
+and re-keys do, the spare as "the spare on paper", this device's own root key as this
+device's, a machine's own key as one, where it gave bare keys.
+
+**host-list said `valid` of a device revoked, replaced or gone alike**: a pairing still held
+is all it read. A sibling is `out` now -- its chain no longer holds, as a round judges one it
+lets go of (`target_left`), or it is marked lost here -- in the text listing as `out` and in
+binary as `paired` 3 (`members_local.situ`, a loosening situc calls compatible);
+`fzn_rpc_sibling_entry_t` gains `out`. A client of before reads a row with 3 as malformed.
+
+**Left:** the hosts view's "Lost a device? Vote to revoke it under Estate" line, another
+pass's; it sends a person to an act that now does end a device in charge.
+
+**Tests:** `tool/live_replaced.py` in livecheck, four machines, k 2: a, three in charge; b, B
+replaced by D at A alone -- in charge nowhere, what it sets taken nowhere, host-list says
+`out`; c, the confirmation at C answers as before; d, host-gone of C: host-list `out`; e, D
+put in charge and `host-revoke`d at A: in charge nowhere, what it sets after not taken, beside
+a control of what it set before, host-list `out`. At d5903121 it fails at b, B in charge on
+every device. `governance_view_test` (44): the question, the answer, the roots by name.
+Sabotage: five entries.

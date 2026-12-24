@@ -299,12 +299,21 @@ bool fzn_governance_view::fill_roots()
 		delete got;
 		return said_failed(m_roots_status);
 	}
+	/* THE SPARES, which no device keeps: said so rather than as a key nobody
+	 * knows. A node that lists none leaves each said by its key. */
+	m_spares.clear();
+	{
+		fzn_rpc_spare_t spares[8];
+		size_t count = 0;
+
+		if (fzn_rpc_spare_list(&m_rpc->c, spares, sizeof spares / sizeof spares[0], &count) == FZN_RPC_OK)
+			for (size_t s = 0; s < count && s < sizeof spares / sizeof spares[0]; s++)
+				m_spares << QString::fromLatin1(spares[s].key).toLower();
+	}
 	for (i = 0; i < got->count; i++) {
 		const QString key = QString::fromLatin1(got->root[i].key);
 
-		add_row(m_roots, got->root[i].acting ? short_key(key) + QStringLiteral("  (this host acts as it)")
-		                                     : short_key(key),
-		        key);
+		add_row(m_roots, root_words(key, got->root[i].acting != 0, got->root[i].fallback != 0), key);
 	}
 	titled(m_tabs, 0, "Roots", m_roots->count());
 	m_k_held = (int)got->k;
@@ -548,6 +557,26 @@ QString fzn_governance_view::host_words(const QString &key) const
 			if (it.key().startsWith(lower))
 				return it.value();
 	return short_key(key);
+}
+
+/* A ROOT BY WHAT IT IS, sec 1980: a device by its name, as the votes and re-keys
+ * say it; the spare as the paper it is; this device's own key as this device's;
+ * a machine's own key as one. Its key's first hex only where nothing else is known. */
+QString fzn_governance_view::root_words(const QString &key, bool acting, bool fallback) const
+{
+	const QString lower = key.toLower();
+	QString words = host_words(key);
+	const bool named = words != short_key(key);
+
+	if (m_spares.contains(lower))
+		words = QStringLiteral("the spare on paper (%1)").arg(short_key(key));
+	else if (acting && !named)
+		words = QStringLiteral("this device (%1)").arg(short_key(key));
+	else if (fallback && !named)
+		words = QStringLiteral("a machine's own key (%1)").arg(short_key(key));
+	else if (fallback)
+		words += QStringLiteral(", its machine's own key");
+	return acting ? words + QStringLiteral("  (this host acts as it)") : words;
 }
 
 void fzn_governance_view::set_key(const QString &key)
@@ -862,8 +891,11 @@ void fzn_governance_view::ask_replace()
 		m_successions_status->setText(QStringLiteral("A device does not take its own place."));
 		return;
 	}
-	m_replace_question->setText(QStringLiteral("Replace %1 by %2? This host votes %1 revoked, and from now "
-	                                           "on what named %1 names %2. It is not undone here.")
+	/* WHAT IT DOES, ALL OF IT, sec 1980: the vote alone left a device in charge
+	 * in, and the question read as the end of the matter. */
+	m_replace_question->setText(QStringLiteral("Replace %1 by %2? %1 is taken out for all your devices, in "
+	                                           "charge or not, and from now on what named %1 names %2. It is not "
+	                                           "undone here.")
 	                                    .arg(m_lost->currentText(), m_successor->currentText()));
 	m_replace_bar->show();
 }
@@ -879,7 +911,8 @@ bool fzn_governance_view::replace()
 	if (lost.size() != 64 || now.size() != 64 || lost == now)
 		return false;
 	return acted(fzn_rpc_succession_name(&m_rpc->c, lost.toLatin1().constData(), now.toLatin1().constData()),
-	             m_successions_status, QStringLiteral("%1 is replaced by %2.").arg(lost_name, now_name));
+	             m_successions_status,
+	             QStringLiteral("%1 is replaced by %2, and taken out for all your devices.").arg(lost_name, now_name));
 }
 
 bool fzn_governance_view::confirm_staged()

@@ -5934,7 +5934,9 @@ static int do_cap_show(void) {
 static void host_line(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 	cli_safe_t sn, sa;
 	(*(size_t *)ctx)++;
-	printf("%-16s %-8s ", cli_safe(e->name, &sn), e->unlinked ? "unlinked" : e->valid ? "valid" : "INVALID");
+	/* OUT of the estate, sec 1980: taken out, revoked or marked lost, whatever pairing stands. */
+	printf("%-16s %-8s ", cli_safe(e->name, &sn),
+	       e->out ? "out" : e->unlinked ? "unlinked" : e->valid ? "valid" : "INVALID");
 	print_hex(e->host_pubkey, sizeof(e->host_pubkey));
 	printf(" %s\n", cli_safe(e->address, &sa));
 }

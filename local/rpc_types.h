@@ -813,6 +813,9 @@ typedef struct fzn_rpc_sibling_entry {
 	              (core/src/sibling_internal.h's fzn_rpc_sibling_channel_info). */
 	int unlinked; /* 1 when the node has unlinked it (sec 1595): it is sent
 	                 nothing from that node, and `valid` is then 0 */
+	int out; /* 1 when it is out of the estate as the node judges it --
+	            taken out, revoked or marked lost (fuzznet sec 1980) --
+	            whatever pairing stands; `valid` and `unlinked` are then 0 */
 } fzn_rpc_sibling_entry_t;
 
 typedef struct fzn_rpc_sibling_list_resp {

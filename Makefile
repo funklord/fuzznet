@@ -9503,6 +9503,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 600 python3 tool/live_division.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE IN CHARGE STOLEN, answered from one other, secs 1868-1869.
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A DEVICE REPLACED, taken out with it, sec 1980.
+	@timeout 420 python3 tool/live_replaced.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_settled.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 440 python3 tool/live_halt.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# AN ESTATE'S INVITE DEPLOYED OVER SSH, and joined by, sec 1894.

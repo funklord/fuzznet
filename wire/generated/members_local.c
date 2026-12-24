@@ -235,8 +235,8 @@ situ_err_t fzn_members_local_sibling_row_check(situ_view_t view, uint32_t *which
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
 	}
-	/* sibling_row.paired [max = 2] */
-	if (fzn_members_local_sibling_row_paired_get(view) > 2) {
+	/* sibling_row.paired [max = 3] */
+	if (fzn_members_local_sibling_row_paired_get(view) > 3) {
 		*which = FZN_MEMBERS_LOCAL_SIBLING_ROW_PAIRED_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

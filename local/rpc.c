@@ -4442,8 +4442,10 @@ static int node_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rp
 			 * pairing either way, `paired`, else `unpaired`. It was read and
 			 * dropped, and every host listed as valid. */
 			e->valid = paired_len == 6 && memcmp(paired, "paired", 6) == 0;
-			/* OR `unlinked`, sec 1595: sent nothing from this node. */
+			/* OR `unlinked`, sec 1595: sent nothing from this node; or `out`
+			 * of the estate, sec 1980. */
 			e->unlinked = paired_len == 8 && memcmp(paired, "unlinked", 8) == 0;
+			e->out = paired_len == 3 && memcmp(paired, "out", 3) == 0;
 			each(ctx, e);
 		}
 		from += listed;
@@ -5963,9 +5965,10 @@ static void siblings_each(void *ctx, const uint8_t *msg, size_t len) {
 		memcpy(e->address, fzn_members_local_sibling_row_where_ptr(b), where_len);
 		e->address_len = where_len;
 	}
-	/* PAIRED 1, or 2 for unlinked here (sec 1595). */
+	/* PAIRED 1, or 2 for unlinked here (sec 1595), or 3 for out of the estate (sec 1980). */
 	e->valid = fzn_members_local_sibling_row_paired_get(b) == 1;
 	e->unlinked = fzn_members_local_sibling_row_paired_get(b) == 2;
+	e->out = fzn_members_local_sibling_row_paired_get(b) == 3;
 	a->each(a->ctx, e);
 }
 

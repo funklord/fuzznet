@@ -158,13 +158,14 @@ struct act {
 }
 
 // KEY the host's. PAIRED 1 when either holds a pairing to the other, 2
-// when this host has unlinked it (sec 1595) and sends it nothing.
+// when this host has unlinked it (sec 1595) and sends it nothing, 3 when it
+// is out of the estate here -- taken out, revoked or marked lost (sec 1980).
 // HEARD 1 when it has answered, HEARD_S then the seconds since it last did.
 // WHERE where a round reaches it, HOST:PORT, empty for nowhere; NAME its own
 // `host/name`, raw, empty for none.
 struct sibling_row {
 	u8   key[32];
-	u8   paired [max = 2];
+	u8   paired [max = 3];
 	u8   heard [max = 1];
 	u64  heard_s;
 	u16  where_len [max = 259];

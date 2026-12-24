@@ -656,6 +656,10 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
                            size_t cap);
 static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t succession_local(fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
+                               const fzn_request_t *request, char *reply, size_t cap);
+static size_t revoke_local(fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
+                           const fzn_request_t *request, char *reply, size_t cap);
 /* JOIN BY REQUEST'S OFFER, sec 1288. */
 static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn_request_t *request, char *reply,
@@ -992,6 +996,10 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = machine_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = lost_machine_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = succession_local(verdict, origin, peer, request, reply, reply_cap);
+	if (!n)
+		n = revoke_local(verdict, origin, peer, request, reply, reply_cap);
 	if (!n)
 		n = join_local(origin, request, reply, reply_cap);
 	if (!n)
@@ -10960,8 +10968,9 @@ static int siblings_gather(uint8_t (**hosts_out)[FZN_PUBKEY_LEN], size_t *n_out)
  * `host/name`, raw, empty for none. */
 struct sibling_fact {
 	char where[FZN_NODE_SETTINGS_HOST_MAX + 8u];
-	/* UNLINKED here, sec 1595: sent nothing, whatever pairings stand. */
-	int paired, heard, unlinked;
+	/* UNLINKED here, sec 1595: sent nothing, whatever pairings stand. OUT of the
+	 * estate here, sec 1980: its chain no longer holds, or it is marked lost. */
+	int paired, heard, unlinked, out;
 	uint64_t heard_s;
 	uint8_t name[32];
 	size_t name_len;
@@ -10988,6 +10997,17 @@ static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
 	} else
 		f->where[0] = '\0';
 	f->unlinked = fzn_node_siblings_unlinked(node_apply.store, host, NULL);
+	/* OUT, as a round judges one it lets go of (`target_left`): a pairing still
+	 * held said `valid` of a device taken out, or replaced. */
+	{
+		uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+		size_t hop_n;
+
+		f->out = lost_here(host)
+		         || (node_apply.capability
+		             && fzn_node_apply_chain(&node_apply, host, node_apply.capability, hops, &hop_n)
+		             && !fzn_node_apply_holds(&node_apply, host, node_apply.capability));
+	}
 	f->paired = fzn_node_pairing_load(node_apply.store, host, &pairing) == FZN_PERSIST_OK;
 	fzn_wipe(&pairing, sizeof(pairing));
 	for (j = 0; !f->paired && running_admin && running_admin->state
@@ -11118,7 +11138,7 @@ static size_t sibling_local(fzn_origin_t origin, const fzn_request_t *request, c
 			(void)snprintf(name, sizeof(name), "-");
 		len += snprintf(entry + len, sizeof(entry) - (size_t)len, ",%s,%s,%s,%s",
 		                f.where[0] ? f.where : "-",
-		                f.unlinked ? "unlinked" : f.paired ? "paired" : "unpaired", heard, name);
+		                f.out ? "out" : f.unlinked ? "unlinked" : f.paired ? "paired" : "unpaired", heard, name);
 		/* A PAGE IS WHAT FITS: the next one starts at the first left out. */
 		if (len <= 0 || at + (size_t)len + 2u > cap)
 			break;
@@ -17651,6 +17671,85 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 	if (!voted && refused)
 		return (size_t)snprintf(reply, cap, "%s", list);
 	return (size_t)snprintf(reply, cap, "ok %zu %zu\n", voted, refused);
+}
+
+/* A DEVICE IN CHARGE REVOKED IS TAKEN OUT OF CHARGE WITH IT, sec 1980: `revoke peer KEY` --
+ * `host-revoke` -- answered by the admin as ever, and then KEY taken out of charge as
+ * `host-gone` takes it (sec 1869). The vote alone answered `revoked` while the device stood
+ * in charge, let in and writing as its person. Where it stays in charge here the answer
+ * says so, and what stood. 0 for anything else, which the admin answers. */
+static size_t revoke_local(fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
+                           const fzn_request_t *request, char *reply, size_t cap)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	const uint8_t *at = request->arg, *w;
+	size_t left = request->arg_len, w_len, n;
+	char said[512] = "", hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (request->parsed != FZN_VERB_REVOKE || !at || !next_word(&at, &left, &w, &w_len) || w_len != 4u
+	    || memcmp(w, "peer", 4u) != 0 || origin != FZN_ORIGIN_SAME_USER || !running_admin
+	    || !running_admin->roots || !contact_id || !next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, key)
+	    || !fzn_node_roots_in_charge(running_admin->roots, key) || !memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN))
+		return 0;
+	n = fzn_node_admin_handle(running_admin, verdict, origin, peer, request, reply, cap);
+	own_acts_applied(running_admin, reply, n);
+	if (n < 2u || memcmp(reply, "ok", 2u) != 0)
+		return n;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	if (host_voted_out(key, said, sizeof(said)) && !fzn_node_roots_in_charge(running_admin->roots, key)) {
+		say(FZN_ENTRY_INFO, "votes", "%.16s revoked, and taken out of charge with it", hex);
+		return n;
+	}
+	if (!said[0] || fzn_node_roots_in_charge(running_admin->roots, key))
+		(void)snprintf(said, sizeof(said), "%s",
+		               said[0] ? said : "it waits for more of your devices in charge to take it out too");
+	say(FZN_ENTRY_WARNING, "votes", "%.16s revoked, and in charge still: %s", hex, said);
+	return (size_t)snprintf(reply, cap,
+	                        "error it is voted revoked, and still in charge: %s; "
+	                        "take it out from another of your devices too\n",
+	                        said);
+}
+
+/* A DEVICE REPLACED IS TAKEN OUT WITH IT, sec 1980: `add succession OLD ...` -- the
+ * governance view's Replace, a re-key or its confirmation -- answered by the admin as
+ * ever, and then OLD taken out of charge as `host-gone` takes it (sec 1869): its vote
+ * alone left a device in charge still in, let in, and writing as its person until
+ * somebody thought of host-gone. Where OLD stays in charge here the answer says so, and
+ * what stood. */
+static size_t succession_local(fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
+                               const fzn_request_t *request, char *reply, size_t cap)
+{
+	uint8_t old[FZN_PUBKEY_LEN];
+	const uint8_t *at = request->arg, *w;
+	size_t left = request->arg_len, w_len, n;
+	char said[512] = "", old_hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (request->parsed != FZN_VERB_ADD || !at || !next_word(&at, &left, &w, &w_len) || w_len != 10u
+	    || memcmp(w, "succession", 10u) != 0 || origin != FZN_ORIGIN_SAME_USER || !running_admin
+	    || !running_admin->roots || !contact_id || !next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, old))
+		return 0;
+	n = fzn_node_admin_handle(running_admin, verdict, origin, peer, request, reply, cap);
+	own_acts_applied(running_admin, reply, n);
+	if (n < 2u || memcmp(reply, "ok", 2u) != 0)
+		return n;
+	/* ONE IN CHARGE ONLY: any other is out by the vote the admin cast. */
+	if (!fzn_node_roots_in_charge(running_admin->roots, old))
+		return n;
+	hex_of(old, FZN_PUBKEY_LEN, old_hex);
+	/* OLD ALONE, not its machine: the successor may be a program of that machine
+	 * set up again, whose machine is not yet said, and the rest would fall with it. */
+	if (host_voted_out(old, said, sizeof(said)) && !fzn_node_roots_in_charge(running_admin->roots, old)) {
+		say(FZN_ENTRY_INFO, "votes", "%.16s replaced, and taken out of charge with it", old_hex);
+		return n;
+	}
+	/* STILL IN CHARGE HERE: refused, or waiting for more of those in charge to sign. */
+	if (!said[0])
+		(void)snprintf(said, sizeof(said), "it waits for more of your devices in charge to take it out too");
+	say(FZN_ENTRY_WARNING, "votes", "%.16s replaced and voted revoked, and in charge still: %s", old_hex, said);
+	return (size_t)snprintf(reply, cap,
+	                        "error it is replaced and voted revoked, and still in charge: %s; "
+	                        "take it out from another of your devices too\n",
+	                        said);
 }
 
 /* `add lost machine HOST [none|since=SECONDS]`: HOST and every other of its
@@ -32746,7 +32845,7 @@ static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 			continue;
 		sibling_fact_of(hosts[i], now, now_us, &f);
 		if (fzn_members_local_sibling_row_build(row, sizeof(row), hosts[i],
-		                                        (uint8_t)(f.unlinked ? 2 : f.paired ? 1 : 0),
+		                                        (uint8_t)(f.out ? 3 : f.unlinked ? 2 : f.paired ? 1 : 0),
 		                                        (uint8_t)(f.heard ? 1 : 0), f.heard_s, (const uint8_t *)f.where,
 		                                        (uint32_t)strlen(f.where), f.name, (uint32_t)f.name_len,
 		                                        &row_len)

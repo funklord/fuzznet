@@ -63,6 +63,8 @@ static struct {
 	int silent;
 	int k;
 	int b_is_root;
+	int y_in_charge; /* the tablet in charge too, sec 1980 */
+	int b_spare;     /* B the spare on paper, no device's */
 	int x_votes;
 	int shared_machine;
 	int staged_left;
@@ -89,12 +91,17 @@ static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 		return 0;
 	if (line == QLatin1String("list root"))
 		return say(reply, cap,
-		           QStringLiteral("ok %1 %2 %3,acting%4")
+		           QStringLiteral("ok %1 %2 %3,acting%4%5")
 		                   .arg(node.k)
-		                   .arg(node.b_is_root ? 2 : 1)
+		                   .arg(1 + node.b_is_root + node.y_in_charge)
 		                   .arg(QLatin1String(ROOT_A))
 		                   .arg(node.b_is_root ? QStringLiteral(" ") + QLatin1String(ROOT_B)
-		                                       : QString()));
+		                                       : QString())
+		                   .arg(node.y_in_charge ? QStringLiteral(" ") + QLatin1String(DEV_Y) : QString()));
+	if (line == QLatin1String("list spare"))
+		return say(reply, cap,
+		           node.b_spare ? QStringLiteral("ok 1 %1,1767000000").arg(QLatin1String(ROOT_B))
+		                        : QStringLiteral("ok 0"));
 	if (line == QLatin1String("list vote")) {
 		QString out = QStringLiteral("ok %1 %2").arg(node.k).arg(node.x_votes + 2);
 		int i;
@@ -386,11 +393,40 @@ int main(int argc, char **argv)
 	                                                                                    QLatin1String(HERE)))
 	                                      == 0,
 	      "asking to replace a device sent it, or showed no question");
+	/* ---- WHAT A REPLACE DOES, ALL OF IT (sec 1980): the question read as the
+	 * end of the matter while a device in charge stood. */
+	{
+		bool said = false;
+
+		for (QLabel *l : view.findChildren<QLabel *>())
+			said = said || (l->text().startsWith(QLatin1String("Replace phone by desk (this device)?"))
+			                && l->text().contains(QLatin1String("phone is taken out for all your devices")));
+		CHECK(said, "the Replace question did not say the lost device is taken out for all your devices");
+	}
 	CHECK(view.replace()
 	              && asked_count(QStringLiteral("add succession %1 %2").arg(QLatin1String(DEV_X), QLatin1String(HERE)))
 	                         == 1
-	              && view.successions_status() == QLatin1String("phone is replaced by desk (this device)."),
-	      "replacing the phone by this device did not name both full keys, or not say so");
+	              && view.successions_status()
+	                         == QLatin1String("phone is replaced by desk (this device), and taken out for all your devices."),
+	      "replacing the phone by this device did not name both full keys, or not say it is taken out");
+	node.y_in_charge = 1;
+	/* ---- THE ROOTS BY NAME (sec 1980): the tablet as the votes say it, the
+	 * spare as the paper it is, this device's own key as this device's. */
+	node.b_is_root = 1;
+	node.b_spare = 1;
+	CHECK(view.refresh(), "fixture: B the spare, in charge");
+	CHECK(view.rows(view.roots_list())
+	              == QStringList({ QStringLiteral("this device (aa00000000000000...)  (this host acts as it)"),
+	                               QStringLiteral("the spare on paper (bb00000000000000...)"),
+	                               QStringLiteral("tablet") }),
+	      "a root was said by its bare key where the device or the spare is known");
+	if (failures)
+		for (const QString &r : view.rows(view.roots_list()))
+			fprintf(stderr, "    %s\n", r.toUtf8().constData());
+	node.b_is_root = 0;
+	node.b_spare = 0;
+	node.y_in_charge = 0;
+	CHECK(view.refresh(), "fixture: as before");
 	view.choose_replaced(1, 1);
 	view.ask_replace();
 	CHECK(!view.replace_asked() && view.successions_status() == QLatin1String("A device does not take its own place."),

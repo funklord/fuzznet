@@ -168,6 +168,10 @@ private:
 	 * setting's vote names its host, is matched too. */
 	QHash<QString, QString> m_names;
 	QString host_words(const QString &key) const;
+	/* THE SPARES IN CHARGE, sec 1980: on paper, no device's, as fill_roots
+	 * read them, so the Roots list can say so. */
+	QStringList m_spares;
+	QString root_words(const QString &key, bool acting, bool fallback) const;
 
 	QListWidget *m_staged;
 	QPushButton *m_confirm_staged;

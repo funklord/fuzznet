@@ -835,7 +835,7 @@ static inline uint8_t *fzn_members_local_sibling_row_key_ptr(situ_view_t view)
 	return situ_base(view) + 0u;
 }
 
-#define FZN_MEMBERS_LOCAL_SIBLING_ROW_PAIRED_VALUE_MAX 2u
+#define FZN_MEMBERS_LOCAL_SIBLING_ROW_PAIRED_VALUE_MAX 3u
 
 /** sibling_row.paired : u8  at AbsoluteStatic(0x20)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -10802,7 +10802,7 @@ static inline situ_err_t fzn_members_local_message_body_sibling_row_view(situ_vi
 	return situ_view_sub(view, 2u, size, out);
 }
 
-#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SIBLING_ROW_PAIRED_VALUE_MAX 2u
+#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SIBLING_ROW_PAIRED_VALUE_MAX 3u
 
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SIBLING_ROW_HEARD_VALUE_MAX 1u
 

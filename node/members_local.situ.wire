@@ -400,7 +400,7 @@ struct setting_vote_row size=15..589
 
 struct sibling_row size=45..336
   @0x0000   32        u8         key  big
-  @0x0020   1         u8         paired  max=2
+  @0x0020   1         u8         paired  max=3
   @0x0021   1         u8         heard  max=1
   @0x0022   8         u64        heard_s  big
   @0x002a   2         u16        where_len  big max=259

@@ -9691,6 +9691,27 @@ SABOTAGES = [
 		"a thief's own stay in charge when the stolen device is taken out; live_stolen only -- sec 1869",
 	),
 	(
+		"replaced-left-in-charge",
+		"node/daemon.c",
+		"\t\tn = succession_local(verdict, origin, peer, request, reply, reply_cap);\n",
+		"\t\tn = 0;\n",
+		"a device replaced stays in charge and is listened to; live_replaced only -- sec 1980",
+	),
+	(
+		"revoked-left-in-charge",
+		"node/daemon.c",
+		"\t\tn = revoke_local(verdict, origin, peer, request, reply, reply_cap);\n",
+		"\t\tn = 0;\n",
+		"a device in charge revoked stays in charge and is listened to; live_replaced only -- sec 1980",
+	),
+	(
+		"replaced-listed-valid",
+		"node/daemon.c",
+		"(uint8_t)(f.out ? 3 : f.unlinked ? 2 : f.paired ? 1 : 0),",
+		"(uint8_t)(f.unlinked ? 2 : f.paired ? 1 : 0),",
+		"host-list says valid of a device replaced or gone; live_replaced only -- sec 1980",
+	),
+	(
 		"stolen-out-unasked",
 		"gui/estate_tree.cpp",
 		"\tif (!row || row->self || !row->lost)\n",
@@ -29933,6 +29954,20 @@ SABOTAGES = [
 		"\t\tm_successor->addItem(QStringLiteral(\"%1 (this device)\").arg(name), key);\n",
 		"\t\t(void)name;\n",
 		"this device is not offered as the one that took a lost device's place -- governance_view_test, sec 1716",
+	),
+	(
+		"governance-replace-question-short",
+		"gui/governance_view.cpp",
+		"%1 is taken out for all your devices, in \"\n",
+		"%1 is voted revoked, in \"\n",
+		"the Replace question does not say the lost device is taken out -- governance_view_test, sec 1980",
+	),
+	(
+		"governance-roots-bare-keys",
+		"gui/governance_view.cpp",
+		"\t\tadd_row(m_roots, root_words(key, got->root[i].acting != 0, got->root[i].fallback != 0), key);\n",
+		"\t\tadd_row(m_roots, short_key(key), key);\n",
+		"the Roots list gives bare keys where the devices are known -- governance_view_test, sec 1980",
 	),
 	(
 		"call-view-ring-default-pinned",
