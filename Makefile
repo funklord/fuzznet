@@ -4647,7 +4647,7 @@ $(BUILD_DIR)/gui/test/call_view_test: $(BUILD_DIR)/gui/test/call_view_test.o \
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/group_view_test: $(BUILD_DIR)/gui/test/group_view_test.o \
-                                       $(BUILD_DIR)/gui/group_view.o $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/gui/group_view.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # The location view measures from here with location/geo.c, so the maths

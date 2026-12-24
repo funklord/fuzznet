@@ -226,6 +226,32 @@ int main(int argc, char **argv)
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
 
+	/* A NARROW PANE CUTS NO BUTTON SHORT (fuzzypickles' walk: "No longer
+	 * admin" given 78 px of the 96 it needs at 900x600): the member's
+	 * three acts wrap rather than squeeze. */
+	{
+		QWidget pane;
+		QStringList cut;
+
+		v.setParent(&pane);
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			b->show();
+		pane.resize(230, 600);
+		pane.show();
+		v.show();
+		QApplication::processEvents();
+		v.setGeometry(0, 0, 230, 600);
+		QApplication::processEvents();
+		CHECK(v.isVisible() && v.width() == 230, "fixture: the view in a pane 230 px wide");
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->isVisible() && b->width() < b->sizeHint().width())
+				cut << b->text();
+		CHECK(cut.isEmpty(), "a button was cut short in a narrow pane");
+		if (!cut.isEmpty())
+			fprintf(stderr, "  cut: %s\n", qPrintable(cut.join(QStringLiteral(", "))));
+		pane.hide();
+		v.setParent(nullptr);
+	}
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
 	fzn_test_shot(&v, "group_view");

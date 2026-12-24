@@ -23426,6 +23426,13 @@ SABOTAGES = [
 		"this user is not shown as you among the members -- sec 1143",
 	),
 	(
+		"group-view-member-row-squeezed",
+		"gui/group_view.cpp",
+		"\tauto *member_row = new qtkit_flow_layout(nullptr, -1, 6, 6);\n",
+		"\tauto *member_row = new QHBoxLayout;\n",
+		"three member buttons in one row cut \"No longer admin\" short in a narrow pane; group_view_test",
+	),
+	(
 		"conversation-view-read-at-own-line",
 		"gui/conversation_view.cpp",
 		"\t\tif (!lines[i].outgoing)\n\t\t\tnewest_in = &lines[i];\n",

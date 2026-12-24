@@ -1,5 +1,7 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+
+#include <qtkit/qtkit_flow_layout.h>
 #include "count_words.h"
 #include "answer_near.h"
 #include "plain_label.h"
@@ -53,11 +55,13 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *add_row = new QHBoxLayout;
 	add_row->addWidget(m_contacts, 1);
 	add_row->addWidget(m_add);
-	auto *member_row = new QHBoxLayout;
+	/* A ROW THAT WRAPS: three buttons side by side cut "No longer admin"
+	 * short in a pane at 900x600 (fuzzypickles' walk), and longer words in
+	 * another language cut more. */
+	auto *member_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
 	member_row->addWidget(m_remove);
 	member_row->addWidget(m_make_admin);
 	member_row->addWidget(m_unmake_admin);
-	member_row->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_title);
 	col->addWidget(m_members, 1);
