@@ -4755,7 +4755,9 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 		/* A CONTACT BY ITS KEY, as everywhere else, asked of the node by
 		 * the name it goes by, which is all the call takes (sec 1982). */
 		const char *why = NULL, *who = o->peer;
-		const fzn_rpc_peer_list_entry_t *e = contact_named(&g_call, o->peer, &why);
+		/* A GROUP'S, by `@GROUP` (sec 1984), goes to the node as it is
+		 * written: it is no contact to look up. */
+		const fzn_rpc_peer_list_entry_t *e = o->peer[0] == '@' ? NULL : contact_named(&g_call, o->peer, &why);
 		if (!e && why && strcmp(why, "no such contact") == 0) {
 			say("no such contact: %s (peer-list lists them)\n", o->peer);
 			return 1;
