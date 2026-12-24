@@ -600,6 +600,32 @@ typedef struct fzn_rpc_group_line {
 } fzn_rpc_group_line_t;
 int fzn_rpc_group_lines(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_line_t *out,
                          size_t cap, size_t *count);
+/*
+ * WHERE A PAGE OF LINES ENDED (fuzznet sec 2006): the last line given, as the
+ * node names it -- the caller's only to keep and hand back. Zeroed asks from
+ * the newest. GIVEN counts the lines given so far, so a node from before the
+ * request is asked by offset.
+ */
+typedef struct fzn_rpc_lines_place {
+	uint8_t begun;
+	uint64_t at;
+	uint8_t device[32];
+	uint64_t seq;
+	size_t given;
+} fzn_rpc_lines_place_t;
+/* A CONVERSATION'S NEXT PAGE (fuzznet sec 2006): at most `cap` lines after
+ * `*place`, newest first, `*place` left at the last given and `*more` 1 where
+ * older ones follow. Asked by the line it ended at rather than an offset, so a
+ * page costs the node its own lines however deep: a reader showing older lines
+ * asks for the next page alone, never everything again. PEER a contact's name
+ * or root key in hex -- everyone's when empty, a group's line then left out
+ * as fzn_rpc_inbox_lines leaves it -- or for the group call a group's name or
+ * id, without its `@`. A node from before the request is asked by offset,
+ * which costs it the lines before. */
+int fzn_rpc_inbox_lines_after(fzn_rpc_t *c, const char *peer, size_t peer_len, fzn_rpc_lines_place_t *place,
+                               fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count, int *more);
+int fzn_rpc_group_lines_after(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_lines_place_t *place,
+                               fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more);
 /* `peer` NULL or empty asks for this host's own stream. */
 int fzn_rpc_group_history_show(fzn_rpc_t *c, const char *group, size_t group_len,
                                 const char *peer, size_t peer_len,

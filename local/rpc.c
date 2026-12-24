@@ -1900,16 +1900,28 @@ static int unread_all_text(fzn_rpc_t *c, fzn_rpc_unread_entry_t *out, size_t cap
 /* `list message [WHO] [FROM]`: `ok FROM SHOWN MORE ITEM ...`, newest first
  * as the clients' inbox is, paged from FROM + SHOWN while MORE and until `cap`
  * are held. */
+static int node_inbox_lines_from(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t *from_at,
+                                 fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count, int *more_after);
+
 static int node_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len,
                             fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count) {
-	*count = 0;
-	if (peer_len && !node_who_fits(peer_len)) return encode_failed(c);
 	size_t from = 0;
+	return node_inbox_lines_from(c, peer, peer_len, &from, out, cap, count, NULL);
+}
+
+/* THE SAME FROM `*from_at` LINES PAST THE NEWEST, as the verb counts them,
+ * left past the last kept; `*more_after` (NULL ok) 1 where lines follow it. */
+static int node_inbox_lines_from(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t *from_at,
+                                 fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count, int *more_after) {
+	*count = 0;
+	if (more_after) *more_after = 0;
+	if (peer_len && !node_who_fits(peer_len)) return encode_failed(c);
+	size_t from = *from_at;
 	int rc = FZN_RPC_OK;
 	/* A page that moves shows at least one line, and `cap` bounds the lines
 	 * kept: this bounds the pages, in case one does not move. (One
-	 * conversation now pages at any depth -- fuzznet sec 790; everyone's
-	 * listing still stops at FZN_MESSAGES_WALK_MAX.) */
+	 * conversation pages at any depth -- fuzznet sec 790 -- and everyone's
+	 * listing too since sec 2006.) */
 	for (unsigned page = 0; page <= 4096u; page++) {
 		char arg[16 + NODE_WHO_MAX + 1 + 8];
 		const int arg_len = peer_len ? snprintf(arg, sizeof arg, "message %.*s %zu", (int)peer_len,
@@ -1936,15 +1948,27 @@ static int node_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len,
 				rc = unreadable(c);
 				break;
 			}
-			if (kind == 2 || *count >= cap) continue;
+			if (kind == 2) {
+				if (*count < cap) *from_at = from + listed;
+				continue;
+			}
+			/* PAST WHAT IS KEPT: more follow. */
+			if (*count >= cap) {
+				if (more_after) *more_after = 1;
+				continue;
+			}
 			out[(*count)++] = line;
+			*from_at = from + listed;
 		}
 		if (rc != FZN_RPC_OK || listed != shown) {
 			if (rc == FZN_RPC_OK) rc = unreadable(c);
 			break;
 		}
 		from += shown;
+		if (more_after && more && shown) *more_after = 1;
 		if (!more || !shown || *count >= cap) break;
+		/* NOT YET THE LAST PAGE: whether more follow is the last one's. */
+		if (more_after) *more_after = 0;
 	}
 	return rc;
 }
@@ -2008,11 +2032,23 @@ static int node_group_history(fzn_rpc_t *c, const char *group, size_t group_len,
 
 /* A group's lines by the verb, `list message @GROUP FROM`, page by page:
  * a group named by its name, or a node that reads no binary. */
+static int group_lines_text_from(fzn_rpc_t *c, const char *group, size_t group_len, size_t *from_at,
+                                 fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more_after);
+
 static int group_lines_text(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_line_t *out,
                             size_t cap, size_t *count) {
-	*count = 0;
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
 	size_t from = 0;
+	return group_lines_text_from(c, group, group_len, &from, out, cap, count, NULL);
+}
+
+/* THE SAME FROM `*from_at` LINES PAST THE NEWEST, left past the last kept;
+ * `*more_after` (NULL ok) 1 where lines follow it. */
+static int group_lines_text_from(fzn_rpc_t *c, const char *group, size_t group_len, size_t *from_at,
+                                 fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more_after) {
+	*count = 0;
+	if (more_after) *more_after = 0;
+	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	size_t from = *from_at;
 	while (*count < cap) {
 		char arg[16 + FZN_RPC_PEER_NAME_MAX + 1 + 24];
 		const int arg_len =
@@ -2034,13 +2070,21 @@ static int group_lines_text(fzn_rpc_t *c, const char *group, size_t group_len, f
 			at = end < rest_len ? end + 1 : end;
 			listed++;
 			if (kind != 2) return unreadable(c);
-			if (*count >= cap) continue;
+			/* PAST WHAT IS KEPT: more follow. */
+			if (*count >= cap) {
+				if (more_after) *more_after = 1;
+				continue;
+			}
 			out[*count].line = line;
 			out[(*count)++].seq = stime_ms;
+			*from_at = from + listed;
 		}
 		if (listed != shown) return unreadable(c);
 		from += shown;
-		if (!more || !shown) break;
+		if (more_after && more && shown) *more_after = 1;
+		if (!more || !shown || *count >= cap) break;
+		/* NOT YET THE LAST PAGE: whether more follow is the last one's. */
+		if (more_after) *more_after = 0;
 	}
 	return FZN_RPC_OK;
 }
@@ -17103,6 +17147,10 @@ int fzn_rpc_object_list(fzn_rpc_t *c, fzn_rpc_object_list_resp_t *out) {
  * kept where the node or this client speaks text alone for it.
  */
 struct conversations_answer {
+	/* WHERE A PAGE ENDED, sec 2006, and whether one follows: the row after a
+	 * page's lines. */
+	fzn_rpc_lines_place_t place;
+	int place_wanted, place_seen, place_more;
 	fzn_rpc_newest_entry_t *newest;
 	fzn_rpc_unread_entry_t *unread;
 	fzn_rpc_inbox_entry_t *lines; /* a conversation's lines, sec 1159 */
@@ -17135,6 +17183,26 @@ static void conversations_each(void *ctx, const uint8_t *msg, size_t len) {
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	if (a->status_seen || len > UINT32_MAX || fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_messages_local_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	/* WHERE THE PAGE ENDED, after its lines and once. */
+	if (a->place_wanted && fzn_messages_local_message_op_get(v) == FZN_MESSAGES_LOCAL_OP_PLACE_ROW) {
+		situ_view_t pv;
+		if (a->place_seen || fzn_messages_local_message_body_place_row_view(v, &b) != SITU_OK
+		    || fzn_messages_local_place_row_place_view(b, &pv) != SITU_OK) {
+			a->bad = 1;
+			return;
+		}
+		a->place_seen = 1;
+		a->place_more = fzn_messages_local_place_row_more_get(b);
+		a->place.begun = fzn_messages_local_place_begun_get(pv);
+		a->place.at = fzn_messages_local_place_at_get(pv);
+		memcpy(a->place.device, fzn_messages_local_place_device_ptr(pv), 32);
+		a->place.seq = fzn_messages_local_place_seq_get(pv);
+		return;
+	}
+	if (a->place_seen) {
 		a->bad = 1;
 		return;
 	}
@@ -17257,7 +17325,7 @@ static int conversations_ask(fzn_rpc_t *c, uint8_t op, struct conversations_answ
 	uint8_t req[8];
 	uint32_t n = 0;
 	const int given = op == FZN_MESSAGES_LOCAL_OP_LINES || op == FZN_MESSAGES_LOCAL_OP_SEND
-	                  || op == FZN_MESSAGES_LOCAL_OP_READ;
+	                  || op == FZN_MESSAGES_LOCAL_OP_READ || op == FZN_MESSAGES_LOCAL_OP_LINES_AFTER;
 	a->row_op = op == FZN_MESSAGES_LOCAL_OP_NEWEST   ? FZN_MESSAGES_LOCAL_OP_NEWEST_ROW
 	            : op == FZN_MESSAGES_LOCAL_OP_UNREAD ? FZN_MESSAGES_LOCAL_OP_UNREAD_ROW
 	                                                 : FZN_MESSAGES_LOCAL_OP_LINE_ROW;
@@ -17528,6 +17596,99 @@ int fzn_rpc_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len, fzn_rpc
 	return node_inbox_lines(c, peer, peer_len, out, cap, count);
 }
 
+
+/* A PAGE AFTER A PLACE, asked in binary, sec 2006: into `a`, which names the
+ * kind of rows wanted. FZN_RPC_OK with `*text` 1 where the node reads no
+ * such request, a node from before it calling it malformed. */
+static int lines_after_ask(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_lines_place_t *place, size_t cap,
+                           struct conversations_answer *a, int *more, int *text) {
+	uint8_t pb[64], inner[160], req[176];
+	uint32_t pb_len = 0, inner_len = 0, req_len = 0;
+	*text = 0;
+	a->place = *place;
+	a->place_wanted = 1;
+	if (who_len > 65 || fzn_messages_local_place_build(pb, sizeof pb, place->begun, place->at, place->device,
+	                                                   place->seq, &pb_len) != SITU_OK
+	    || fzn_messages_local_lines_after_build(inner, sizeof inner, (const uint8_t *)who, (uint32_t)who_len,
+	                                            (uint16_t)(cap > 0xffffu ? 0xffffu : cap), pb, pb_len, &inner_len)
+	               != SITU_OK
+	    || fzn_messages_local_message_build_lines_after(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner, inner_len,
+	                                                    &req_len)
+	               != SITU_OK) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	const int rc = conversations_ask(c, FZN_MESSAGES_LOCAL_OP_LINES_AFTER, a, text, req, req_len);
+	if (*text) return FZN_RPC_OK;
+	if (rc != FZN_RPC_OK) {
+		/* A NODE FROM BEFORE THE REQUEST calls it malformed: asked by offset. */
+		if (a->status_seen && a->code == FZN_STATUS_MALFORMED) {
+			*text = 1;
+			return FZN_RPC_OK;
+		}
+		return rc;
+	}
+	/* NO PLACE SAID, the page is not whole. */
+	if (!a->place_seen) return unreadable(c);
+	a->place.given = place->given + *a->count;
+	*place = a->place;
+	*more = a->place_more;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_inbox_lines_after(fzn_rpc_t *c, const char *peer, size_t peer_len, fzn_rpc_lines_place_t *place,
+                               fzn_rpc_inbox_entry_t *out, size_t cap, size_t *count, int *more) {
+	struct conversations_answer a;
+	size_t total = 0;
+	int text = 0;
+	*count = 0;
+	*more = 0;
+	if (!place || place->begun == 2) return FZN_RPC_OK;
+	memset(&a, 0, sizeof a);
+	a.lines = out;
+	a.cap = cap;
+	a.count = count;
+	a.total = &total;
+	const int rc = lines_after_ask(c, peer, peer_len, place, cap, &a, more, &text);
+	if (!text) return rc;
+	/* BY OFFSET, from a node from before: `list message WHO FROM`, the page
+	 * alone asked, as the verb pages. */
+	*count = 0;
+	const int trc = node_inbox_lines_from(c, peer, peer_len, &place->given, out, cap, count, more);
+	if (trc == FZN_RPC_OK) place->begun = *more ? 1 : 2;
+	return trc;
+}
+
+int fzn_rpc_group_lines_after(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_lines_place_t *place,
+                               fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more) {
+	struct conversations_answer a;
+	char who[66];
+	size_t total = 0;
+	int text = 0;
+	*count = 0;
+	*more = 0;
+	if (!place || place->begun == 2) return FZN_RPC_OK;
+	if (!group_len || group_len > 64) return encode_failed(c);
+	/* `@NAME` OR `@ID`... but a group's id is asked as the key it is. */
+	const size_t who_len = group_len == 64 ? 64 : group_len + 1;
+	if (group_len == 64)
+		memcpy(who, group, 64);
+	else {
+		who[0] = '@';
+		memcpy(who + 1, group, group_len);
+	}
+	memset(&a, 0, sizeof a);
+	a.group_lines = out;
+	a.cap = cap;
+	a.count = count;
+	a.total = &total;
+	const int rc = lines_after_ask(c, who, who_len, place, cap, &a, more, &text);
+	if (!text) return rc;
+	*count = 0;
+	const int trc = group_lines_text_from(c, group, group_len, &place->given, out, cap, count, more);
+	if (trc == FZN_RPC_OK) place->begun = *more ? 1 : 2;
+	return trc;
+}
 
 /* ---- the one search, fuzznet secs 1287-1293 ------------------------------ */
 

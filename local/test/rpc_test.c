@@ -6580,6 +6580,94 @@ static void test_deliveries_in_binary(void)
 	      "a node from before the lines still to settle was not asked everyone's lines, a full page at a time");
 }
 
+/* WHERE A PAGE ENDED framed onto answer `i`, sec 2006. */
+static void place_onto(struct bscript *s, size_t i, uint8_t begun, uint64_t at, uint8_t device, uint64_t seq,
+                       uint8_t more)
+{
+	uint8_t dev[32], pb[64], row[64], m[80];
+	uint32_t pb_len = 0, row_len = 0, n = 0;
+
+	memset(dev, device, sizeof(dev));
+	if (fzn_messages_local_place_build(pb, sizeof(pb), begun, at, dev, seq, &pb_len) != SITU_OK
+	    || fzn_messages_local_place_row_build(row, sizeof(row), pb, pb_len, more, &row_len) != SITU_OK
+	    || fzn_messages_local_message_build_place_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               != SITU_OK)
+		return;
+	framed(s, i, m, n);
+}
+
+/* A CONVERSATION'S PAGE AFTER A PLACE, sec 2006: asked by the contact's
+ * name and the place the last page ended, a row each and then where this
+ * one ended, which the next page is asked from as it was given; a page with
+ * no place after its rows refused; a group's by `@NAME`; and a node from
+ * before the request, calling it malformed, asked by the verb from the
+ * lines given so far -- the page alone. */
+static void test_lines_after_a_place(void)
+{
+	static struct bscript pages, cut, group, older;
+	static fzn_rpc_inbox_entry_t out[4];
+	static fzn_rpc_group_line_t gout[4];
+	fzn_rpc_lines_place_t place;
+	size_t count = 0;
+	int more = 0;
+
+	line_onto(&pages, 0, 0xab, 0, 1, 2, "alice", "", "the newest");
+	line_onto(&pages, 0, 0xab, 0, 0, 0, "alice", "", "before it");
+	place_onto(&pages, 0, 1, 7, 0x77, 9, 1);
+	status_onto(&pages, 0, FZN_STATUS_OK, NULL);
+	line_onto(&pages, 1, 0xab, 0, 0, 0, "alice", "", "the oldest");
+	place_onto(&pages, 1, 1, 6, 0x66, 3, 0);
+	status_onto(&pages, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &pages);
+	memset(&place, 0, sizeof(place));
+	CHECK(fzn_rpc_inbox_lines_after(&c, "alice", 5, &place, out, 2, &count, &more) == FZN_RPC_OK && count == 2
+	              && more && strcmp(out[0].text, "the newest") == 0 && strcmp(out[1].text, "before it") == 0
+	              && place.begun == 1 && place.at == 7 && place.device[0] == 0x77 && place.device[31] == 0x77
+	              && place.seq == 9 && place.given == 2,
+	      "a page after a place was not read with where it ended");
+	CHECK(pages.asked_len[0] == 59 && pages.asked[0][0] == 0x0a && pages.asked[0][1] == 0x97
+	              && pages.asked[0][2] == 5 && memcmp(pages.asked[0] + 3, "alice", 5) == 0
+	              && pages.asked[0][8] == 0 && pages.asked[0][9] == 2 && pages.asked[0][10] == 0,
+	      "the first page was not asked by name, from the newest, at most the cap");
+	CHECK(fzn_rpc_inbox_lines_after(&c, "alice", 5, &place, out, 2, &count, &more) == FZN_RPC_OK && count == 1
+	              && !more && strcmp(out[0].text, "the oldest") == 0 && place.at == 6 && place.given == 3,
+	      "the next page was not read, or where it ended not kept");
+	CHECK(pages.asked[1][10] == 1 && pages.asked[1][18] == 7 && pages.asked[1][19] == 0x77
+	              && pages.asked[1][58] == 9,
+	      "the next page was not asked from where the last ended");
+	line_onto(&cut, 0, 0xab, 0, 1, 2, "alice", "", "the newest");
+	status_onto(&cut, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &cut);
+	memset(&place, 0, sizeof(place));
+	CHECK(fzn_rpc_inbox_lines_after(&c, "alice", 5, &place, out, 2, &count, &more) != FZN_RPC_OK,
+	      "a page that said not where it ended was read as whole");
+	line_onto(&group, 0, 0xcd, 1, 0, 0, "team", "carol", "in the group");
+	place_onto(&group, 0, 2, 0, 0, 0, 0);
+	status_onto(&group, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &group);
+	memset(&place, 0, sizeof(place));
+	CHECK(fzn_rpc_group_lines_after(&c, "team", 4, &place, gout, 4, &count, &more) == FZN_RPC_OK && count == 1
+	              && !more && strcmp(gout[0].line.sender_name, "carol") == 0 && place.begun == 2
+	              && group.asked[0][2] == 5 && memcmp(group.asked[0] + 3, "@team", 5) == 0,
+	      "a group's page after a place was not asked by `@NAME`, or not read as a group's");
+	{
+		struct script s = { { "ok 2 1 0 " ID_A ",alice,11111111111111111111111111111111,in,-,1700000000000,1700000000000,1,third" }, 0, 1,
+		                    0, { { 0 } } };
+
+		status_onto(&older, 0, FZN_STATUS_MALFORMED, "not a messages request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &older;
+		memset(&place, 0, sizeof(place));
+		place.begun = 1;
+		place.given = 2;
+		CHECK(fzn_rpc_inbox_lines_after(&c, "alice", 5, &place, out, 2, &count, &more) == FZN_RPC_OK && count == 1
+		              && !more && strcmp(out[0].text, "third") == 0 && place.given == 3 && place.begun == 2
+		              && strcmp(s.asked[0], "list message alice 2") == 0,
+		      "a node from before the request was not asked by the verb from the lines given, the page alone");
+	}
+}
+
 /* ONE LEG framed onto answer `i`, sec 1183; with sec 1210's figures, a
  * measured one's: asked 1.5 s ago, answered 2.5 s ago, one ask out, in
  * use, costing 43 ms, unlimited -- and an unmeasured one's: asked 2 s ago,
@@ -7270,6 +7358,7 @@ int main(void)
 	test_legs_in_binary();
 	test_loads();
 	test_deliveries_in_binary();
+	test_lines_after_a_place();
 	test_roster_in_binary();
 	test_transfers_in_binary();
 	test_siblings_in_binary();

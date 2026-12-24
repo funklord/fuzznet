@@ -9371,6 +9371,8 @@ else
 	@TMPDIR=/dev/shm timeout 240 python3 tool/live_owed.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# A CONVERSATION WRITTEN OUT, by the command, in binary and by the verb, sec 1991.
 	@TMPDIR=/dev/shm timeout 120 python3 tool/live_export.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@# A YEAR'S LINES LISTED AND SEARCHED AT ANY DEPTH, sec 2006.
+	@TMPDIR=/dev/shm timeout 300 python3 tool/live_year.py $(FUZZNETD)
 	@timeout 1080 python3 tool/live_contacts.py $(FUZZNETD)
 	@timeout 1000 python3 tool/live_pairing.py $(FUZZNETD)
 	@timeout 1330 python3 tool/live_identity.py $(FUZZNETD)

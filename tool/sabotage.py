@@ -24438,8 +24438,8 @@ SABOTAGES = [
 	(
 		"conversation-view-read-at-own-line",
 		"gui/conversation_view.cpp",
-		"\t\tif (!lines[i].outgoing)\n\t\t\tnewest_in = &lines[i];\n",
-		"\t\tnewest_in = &lines[i];\n",
+		"\t\tif (!m_held->lines[i].line.outgoing)\n\t\t\tnewest_in = &m_held->lines[i].line;\n",
+		"\t\tnewest_in = &m_held->lines[i].line;\n",
 		"the read position is set at this user's own line, not the newest that came in -- sec 1126",
 	),
 	(
@@ -24452,8 +24452,8 @@ SABOTAGES = [
 	(
 		"conversation-view-group-read-by-name",
 		"gui/conversation_view.cpp",
-		"\t\t\t\t\tby_id = \"@\" + QByteArray((const char *)groups.entries[i].chat_id, 32).toHex();\n",
-		"\t\t\t\t\tby_id = \"@\" + name;\n",
+		"\t\t\t\t\t\tby = \"@\" + QByteArray((const char *)groups.entries[i].chat_id, 32).toHex();\n",
+		"\t\t\t\t\t\tby = \"@\" + name;\n",
 		"a group's read position is kept by its name, which a rename moves -- sec 1126",
 	),
 	(
@@ -26991,8 +26991,8 @@ SABOTAGES = [
 	(
 		"messages-lines-unknown-key-empty",
 		"node/messages_binary.c",
-		"\t\tif (listed < 0)\n",
-		"\t\tif (0)\n",
+		"\t\tif (listed < 0)\n\t\t\treturn status(put, put_ctx, FZN_STATUS_ERROR, \"no contact or group by that key\");\n",
+		"\t\tif (0)\n\t\t\treturn status(put, put_ctx, FZN_STATUS_ERROR, \"no contact or group by that key\");\n",
 		"lines asked for a key that is no contact or group read as an empty conversation -- sec 1159",
 	),
 	(
@@ -28013,8 +28013,8 @@ SABOTAGES = [
 	(
 		"reaction-shown-as-line",
 		"gui/conversation_view.cpp",
-		"\t\tif (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n\t\tauto *item = new QListWidgetItem(QStringLiteral(\"%1 %2: %3\")\n\t\t                         .arg(",
-		"\t\tif (edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n\t\tauto *item = new QListWidgetItem(QStringLiteral(\"%1 %2: %3\")\n\t\t                         .arg(",
+		"\t\tif (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tm_lines->addItem(line_item(m_held->lines[i], about, now));\n",
+		"\t\tif (edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tm_lines->addItem(line_item(m_held->lines[i], about, now));\n",
 		"a reaction shown as a line of its own; conversation_view_test -- sec 1282",
 	),
 	(
@@ -28160,16 +28160,16 @@ SABOTAGES = [
 	(
 		"search-edit-as-its-own-line",
 		"node/search.c",
-		"\t\t\t\t       fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)\n",
-		"\t\t\t\t       0 && fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)\n",
+		"\t\t       fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)\n",
+		"\t\t       0 && fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)\n",
 		"an edit is found as the line it changes, never under its own id -- sec 1783",
 	),
 	(
 		"search-with-group-reads-its-conversation",
 		"node/search.c",
-		"\t\t\tif (q->within && memcmp(p->contact, q->within, FZN_PUBKEY_LEN) != 0)\n",
-		"\t\t\tif (0)\n",
-		"a search with a group finds every conversation's lines -- secs 1399, 1400",
+		"\tif (q->within)\n\t\tr = walk_lines(&w, q->within);\n",
+		"\tif (q->within)\n\t\tr = walk_lines(&w, NULL);\n",
+		"a search with a group walks every conversation's lines, and finds them -- secs 1399, 1400, 2006",
 	),
 	(
 		"search-with-group-asks-its-members",
@@ -28951,8 +28951,8 @@ SABOTAGES = [
 	(
 		"conversation-empty-unsaid",
 		"gui/conversation_view.cpp",
-		"\trefresh_quiet(m_notice, count ? QString() : tr(\"No messages with %1 yet. Say hello!\").arg(m_contact));\n",
-		"\trefresh_quiet(m_notice, QString());\n",
+		"\trefresh_quiet(m_notice, !m_held->lines.isEmpty() ? QString()\n",
+		"\trefresh_quiet(m_notice, 1 ? QString()\n",
 		"an empty conversation shows a blank page, read as one still loading -- sec 1263",
 	),
 	(
@@ -29182,8 +29182,8 @@ SABOTAGES = [
 	(
 		"history-view-calls-at-end",
 		"gui/conversation_view.cpp",
-		"\t\twhile (at > 0 && m_lines->item(at - 1)->data(ROLE_AT).toULongLong() > past[i].started)\n\t\t\tat--;\n",
-		"",
+		"\t\tif (past[i].started < oldest)\n\t\t\tcontinue;\n\t\twhile (at > 0 && m_lines->item(at - 1)->data(ROLE_AT).toULongLong() > past[i].started)\n\t\t\tat--;\n",
+		"\t\tif (past[i].started < oldest)\n\t\t\tcontinue;\n",
 		"every call is shown after the newest line, not where it happened among them -- sec 1255",
 	),
 	(
@@ -31219,8 +31219,8 @@ SABOTAGES = [
 	(
 		"line-edit-shown-as-line",
 		"gui/conversation_view.cpp",
-		"\t\tif (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n",
-		"\t\tif (reaction_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n",
+		"\t\tif (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tm_lines->addItem(line_item(m_held->lines[i], about, now));\n",
+		"\t\tif (reaction_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tm_lines->addItem(line_item(m_held->lines[i], about, now));\n",
 		"an edit is listed as a line of its own -- conversation_view_test, sec 1783",
 	),
 	(
@@ -33700,9 +33700,9 @@ SABOTAGES = [
 	(
 		"group-calls-not-among-lines",
 		"gui/conversation_view.cpp",
-		"\t\tmerge_calls(full, at);\n",
-		"\t\t(void)full;\n",
-		"a group's conversation shows none of its calls; caught by conversation_view_test -- sec 1984",
+		"\tmerge_calls(m_held->more, now);\n",
+		"\t(void)0;\n",
+		"no conversation shows its calls, a group's among them; caught by conversation_view_test -- secs 1984, 2006",
 	),
 	(
 		"call-everyone-as-names",
@@ -33920,6 +33920,76 @@ SABOTAGES = [
 		"\t\td->delivered = state == FZN_RPC_LINE_DELIVERED || state == FZN_RPC_LINE_READ;\n",
 		"\t\td->delivered = state == FZN_RPC_LINE_DELIVERED;\n",
 		"a line the contact read is said not yet delivered; rpc_test -- sec 1989",
+	),
+	(
+		"pages-place-found-moved-up",
+		"messages/messages.c",
+		"\tfor (j = p->at; j < n; j++)\n\t\tif (place_holds(m, contact, j, p)) {\n",
+		"\tfor (j = p->at; j < n && j == p->at; j++)\n\t\tif (place_holds(m, contact, j, p)) {\n",
+		"a line put in below a page's place moves the place's line up, which is not looked for there, and the next page passes a line; messages_test -- sec 2006",
+	),
+	(
+		"pages-everyone-past-the-walk",
+		"messages/messages.c",
+		"\t\tfzn_messages_err_t err = fzn_messages_place_past(m, NULL, offset, &place);\n",
+		"\t\tfzn_messages_err_t err = offset > FZN_MESSAGES_WALK_MAX - cap ? FZN_MESSAGES_ERR_DEEP\n\t\t                         : fzn_messages_place_past(m, NULL, offset, &place);\n",
+		"everyone's listing refused past its 4096th line again; messages_test, node messages_test, live_year -- sec 2006",
+	),
+	(
+		"pages-place-names-its-line",
+		"messages/messages.c",
+		"\t\tplace->at = i - 1u;\n\t\tmemcpy(place->device, device, FZN_PUBKEY_LEN);\n",
+		"\t\tplace->at = i - 1u;\n\t\tmemset(place->device, 0, FZN_PUBKEY_LEN);\n",
+		"a place that names no line is looked for through every place, each page, and a line moved past it is passed; messages_test -- sec 2006",
+	),
+	(
+		"pages-search-walks-whole",
+		"node/search.c",
+		"\tmemset(&place, 0, sizeof(place));\n\twhile (more) {\n\t\tif (fzn_messages_page_after(&w->ns->messages->m, key, &place, page, FZN_MESSAGES_PAGE_MAX, &got, &more)\n",
+		"\tmemset(&place, 0, sizeof(place));\n\twhile (more && w->looked < FZN_MESSAGES_WALK_MAX) {\n\t\tif (fzn_messages_page_after(&w->ns->messages->m, key, &place, page, FZN_MESSAGES_PAGE_MAX, &got, &more)\n",
+		"a search looks at the newest 4096 lines only, and the oldest is never found, within its conversation or not; live_year -- sec 2006",
+	),
+	(
+		"pages-node-says-more",
+		"node/messages_binary.c",
+		"\t\t        || fzn_messages_local_place_row_build(row, sizeof(row), pb, pb_len, (uint8_t)(more ? 1 : 0), &row_len)\n",
+		"\t\t        || fzn_messages_local_place_row_build(row, sizeof(row), pb, pb_len, (uint8_t)0, &row_len)\n",
+		"a page after a place says nothing follows, and a reader stops at its first page; node messages_test, live_year -- sec 2006",
+	),
+	(
+		"pages-from-an-offset",
+		"node/messages.c",
+		"\tif (fzn_messages_place_past(&nm->m, key, from, &place) != FZN_MESSAGES_OK)\n\t\treturn 0;\n",
+		"\tmemset(&place, 0, sizeof(place));\n",
+		"the lines request's FROM is ignored, every page the newest; node messages_test -- sec 2006",
+	),
+	(
+		"pages-client-keeps-the-place",
+		"local/rpc.c",
+		"\ta->place.given = place->given + *a->count;\n\t*place = a->place;\n",
+		"\ta->place.given = place->given + *a->count;\n",
+		"the client asks every page from the newest, the place it was given dropped; rpc_test -- sec 2006",
+	),
+	(
+		"pages-text-more-is-the-last-pages",
+		"local/rpc.c",
+		"\t\t\tif (rc == FZN_RPC_OK) rc = unreadable(c);\n\t\t\tbreak;\n\t\t}\n\t\tfrom += shown;\n\t\tif (more_after && more && shown) *more_after = 1;\n\t\tif (!more || !shown || *count >= cap) break;\n\t\t/* NOT YET THE LAST PAGE: whether more follow is the last one's. */\n\t\tif (more_after) *more_after = 0;\n",
+		"\t\t\tif (rc == FZN_RPC_OK) rc = unreadable(c);\n\t\t\tbreak;\n\t\t}\n\t\tfrom += shown;\n\t\tif (more_after && more && shown) *more_after = 1;\n\t\tif (!more || !shown || *count >= cap) break;\n",
+		"over the verb, a page whose first part had more says more though its last had none, and older lines are asked again past the end; conversation_view_test -- sec 2006",
+	),
+	(
+		"pages-window-refresh-keeps-older",
+		"gui/conversation_view.cpp",
+		"\tif (m_held->of == m_contact && more && !page.isEmpty()) {\n",
+		"\tif (0) {\n",
+		"a refresh lets the older pages shown go, the reader's place with them; conversation_view_test -- sec 2006",
+	),
+	(
+		"pages-window-older-from-its-place",
+		"gui/conversation_view.cpp",
+		"\tm_held->lines += page;\n\tm_held->place = place;\n",
+		"\tm_held->lines += page;\n",
+		"the window asks the same older page again each time, never further back; conversation_view_test -- sec 2006",
 	),
 	(
 		'here-names-no-signer-found',

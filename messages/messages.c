@@ -2908,9 +2908,7 @@ fzn_messages_err_t fzn_messages_page(const fzn_messages_t *m, const uint8_t *con
                                      size_t offset, fzn_message_t *out, size_t cap,
                                      size_t *count, int *more)
 {
-	uint8_t c[FZN_PUBKEY_LEN];
-	uint64_t i, k, n;
-	size_t n_seen = 0, skipped = 0;
+	uint64_t n;
 
 	if (!ready(m) || !out || !count || !more || !m->devices || m->device_count == 0u
 	    || cap > FZN_MESSAGES_PAGE_MAX)
@@ -2931,17 +2929,176 @@ fzn_messages_err_t fzn_messages_page(const fzn_messages_t *m, const uint8_t *con
 			page_places(m, contact, n - offset, 0u, out, cap, count, more);
 		return FZN_MESSAGES_OK;
 	}
-	/* EVERYONE'S, from every line's order, newest first, as far as the
-	 * walk: its doubles need not sit side by side. */
-	if (offset > FZN_MESSAGES_WALK_MAX - cap)
-		return FZN_MESSAGES_ERR_DEEP;
-	for (k = load_number(m, "allsl", NOBODY); k > 0u; k--)
-		if (all_entry(m, k - 1u, c, &i)
-		    && page_line(m, c, i, offset, out, cap, count, &n_seen, &skipped) < 0) {
-			*more = 1;
-			break;
+	/* EVERYONE'S, AT ANY DEPTH, sec 2006: the lines before `offset` passed a
+	 * page at a time from the place each page ended, then the page. It was
+	 * walked from the newest with every line seen held to show it once, and
+	 * refused past FZN_MESSAGES_WALK_MAX -- so everybody's listing was an
+	 * error past its 4096th line (fuzzypickles' year, 2026-12-24). */
+	{
+		static fzn_message_t one[1];
+		fzn_messages_place_t place;
+		size_t got = 0;
+		fzn_messages_err_t err = fzn_messages_place_past(m, NULL, offset, &place);
+
+		if (err != FZN_MESSAGES_OK)
+			return err;
+		/* A PAGE OF NONE says only whether one follows, as it did. */
+		if (cap == 0u) {
+			err = fzn_messages_page_after(m, NULL, &place, one, 1u, &got, more);
+			*more = err == FZN_MESSAGES_OK && got > 0u;
+			return err;
 		}
+		return fzn_messages_page_after(m, NULL, &place, out, cap, count, more);
+	}
+}
+
+fzn_messages_err_t fzn_messages_place_past(const fzn_messages_t *m, const uint8_t *contact, size_t offset,
+                                           fzn_messages_place_t *place)
+{
+	static fzn_message_t passed[FZN_MESSAGES_PAGE_MAX];
+	size_t gone = 0, got = 0;
+	uint64_t n;
+	entry_t e;
+	int on = 1;
+
+	if (!ready(m) || !place)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	memset(place, 0, sizeof(*place));
+	if (!offset)
+		return FZN_MESSAGES_OK;
+	/* A CLEAN INDEX, an offset a place (sec 790): the line `offset` below
+	 * the newest's end is the last passed. */
+	if (contact && load_number(m, "clean", contact)) {
+		n = count_of(m, contact);
+		place->begun = 2;
+		if (offset < n && index_entry(m, contact, n - offset, &e)) {
+			place->begun = 1;
+			place->at = n - offset;
+			memcpy(place->device, e.device, FZN_PUBKEY_LEN);
+			place->seq = e.seq;
+		}
+		return FZN_MESSAGES_OK;
+	}
+	while (gone < offset) {
+		const size_t want = offset - gone < FZN_MESSAGES_PAGE_MAX ? offset - gone : FZN_MESSAGES_PAGE_MAX;
+		fzn_messages_err_t err = fzn_messages_page_after(m, contact, place, passed, want, &got, &on);
+
+		if (err != FZN_MESSAGES_OK)
+			return err;
+		gone += got;
+		if (gone < offset && (!on || !got)) {
+			place->begun = 2;
+			return FZN_MESSAGES_OK;
+		}
+	}
 	return FZN_MESSAGES_OK;
+}
+
+/* WHETHER PLACE `j` HOLDS THE LINE `p` NAMES: of `contact`'s index, or of
+ * every line's order for NULL. */
+static int place_holds(const fzn_messages_t *m, const uint8_t *contact, uint64_t j,
+                       const fzn_messages_place_t *p)
+{
+	uint8_t device[FZN_PUBKEY_LEN];
+	uint64_t seq = 0;
+	entry_t e;
+
+	if (contact) {
+		if (!index_entry(m, contact, j, &e))
+			return 0;
+		memcpy(device, e.device, FZN_PUBKEY_LEN);
+		seq = e.seq;
+	} else if (!all_entry(m, j, device, &seq)) {
+		return 0;
+	}
+	return seq == p->seq && memcmp(device, p->device, FZN_PUBKEY_LEN) == 0;
+}
+
+/* WHERE THE LINE `p` NAMES IS NOW, among `n` places: where it was; else
+ * higher, as a line put in below it in its written place moves it up (sec
+ * 1987), the nearest first; else lower, for an index rebuilt since. 1 with
+ * `*at`, 0 for a line held nowhere. */
+static int place_find(const fzn_messages_t *m, const uint8_t *contact, const fzn_messages_place_t *p, uint64_t n,
+                      uint64_t *at)
+{
+	uint64_t j;
+
+	for (j = p->at; j < n; j++)
+		if (place_holds(m, contact, j, p)) {
+			*at = j;
+			return 1;
+		}
+	for (j = p->at < n ? p->at : n; j > 0u; j--)
+		if (place_holds(m, contact, j - 1u, p)) {
+			*at = j - 1u;
+			return 1;
+		}
+	return 0;
+}
+
+fzn_messages_err_t fzn_messages_page_after(const fzn_messages_t *m, const uint8_t *contact,
+                                           fzn_messages_place_t *place, fzn_message_t *out, size_t cap,
+                                           size_t *count, int *more)
+{
+	static uint8_t buf[STORED_MAX];
+	uint8_t device[FZN_PUBKEY_LEN];
+	uint64_t n, i, seq;
+	size_t n_seen = 0, skipped = 0;
+	stored_t s;
+	entry_t e;
+	int r;
+
+	if (!ready(m) || !place || !out || !count || !more || !m->devices || m->device_count == 0u || cap == 0u
+	    || cap > FZN_MESSAGES_PAGE_MAX)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	*count = 0;
+	*more = 0;
+	if (place->begun == 2)
+		return FZN_MESSAGES_OK;
+	n = contact ? count_of(m, contact) : load_number(m, "allsl", NOBODY);
+	/* BELOW THE LAST LINE GIVEN, wherever it is now; from the newest for a
+	 * place not begun, and from where it was for a line no longer held. */
+	i = n;
+	if (place->begun && !place_find(m, contact, place, n, &i))
+		i = place->at < n ? place->at : n;
+	for (; i > 0u; i--) {
+		if (contact) {
+			if (!index_entry(m, contact, i - 1u, &e) || entry_repeats(m, contact, i - 1u, &e) || hidden(m, &e))
+				continue;
+			if (*count == cap) {
+				*more = 1;
+				break;
+			}
+			/* A ROW THAT WILL NOT READ is passed over, as ever. */
+			if (!stored_load(m, e.device, e.seq, buf, &s) || memcmp(s.contact, contact, FZN_PUBKEY_LEN) != 0)
+				continue;
+			fill(m, &s, &out[(*count)++]);
+			memcpy(device, e.device, FZN_PUBKEY_LEN);
+			seq = e.seq;
+		} else {
+			if (!all_entry(m, i - 1u, device, &seq))
+				continue;
+			/* EACH LINE ONCE IN THE PAGE: every line's order may name one
+			 * twice, a crash's doing, and not side by side. */
+			r = page_line(m, device, seq, 0u, out, cap, count, &n_seen, &skipped);
+			if (r < 0) {
+				*more = 1;
+				break;
+			}
+			if (r == 0)
+				continue;
+		}
+		place->begun = 1;
+		place->at = i - 1u;
+		memcpy(place->device, device, FZN_PUBKEY_LEN);
+		place->seq = seq;
+	}
+	return FZN_MESSAGES_OK;
+}
+
+int fzn_messages_conversation(const fzn_messages_t *m, uint64_t i, uint8_t contact[FZN_PUBKEY_LEN])
+{
+	return ready(m) && contact && i < load_number(m, "convs", NOBODY) && conversation_at(m, i, contact);
 }
 
 fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m,

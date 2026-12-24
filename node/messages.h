@@ -592,6 +592,21 @@ const uint8_t *fzn_node_messages_shared_id(const fzn_node_messages_t *nm, const 
                                           uint8_t out[FZN_MESSAGE_ID_LEN]);
 int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, size_t from, size_t max,
                                  void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx);
+/* THE SAME FROM A PLACE, sec 2006: at most MAX lines after `*place` --
+ * begun 0 for the newest -- the place left at the last given and `*more` 1
+ * where another follows, so a reader pages on from the line it was last
+ * given and a page costs its own lines at any depth. 1, 0 when a page
+ * would not read, -1 for no such conversation. */
+int fzn_node_messages_lines_after(fzn_node_messages_t *nm, const uint8_t *key, fzn_messages_place_t *place,
+                                  size_t max, void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx,
+                                  int *more);
+/* THE SAME BY A WHO, as `list message` takes one -- a contact's name, `@NAME`
+ * for a group, or a key in hex; none for everyone's -- refused in its words
+ * (`*why`) with -1. */
+int fzn_node_messages_lines_after_who(fzn_node_messages_t *nm, const uint8_t *who, size_t who_len,
+                                      fzn_messages_place_t *place, size_t max,
+                                      void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx, int *more,
+                                      const char **why);
 /* THIS USER'S LINES TO A CONTACT NOT YET SETTLED, sec 1989: each as
  * `fzn_node_messages_lines_each` lists it, newest written first, read from
  * the lines still to settle (`fzn_messages_unsettled`) and not from every

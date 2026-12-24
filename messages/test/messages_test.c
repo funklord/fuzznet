@@ -547,9 +547,8 @@ static void test_lines_list_newest_first(void)
 	      "and the next page, the other conversation among them");
 	CHECK(list(&A, NULL, 4u, 2u) && count == 1u && !more,
 	      "and the last, with nothing after it");
-	CHECK(fzn_messages_page(&A.m, NULL, FZN_MESSAGES_WALK_MAX, page, 1u, &count, &more)
-	              == FZN_MESSAGES_ERR_DEEP,
-	      "a page past the deepest walk is refused, not cut short");
+	CHECK(list(&A, NULL, FZN_MESSAGES_WALK_MAX, 1u) && count == 0u && !more,
+	      "a page past the last line is empty, at any depth (sec 2006)");
 	{
 		char too_long[FZN_MESSAGE_TEXT_MAX + 2u];
 		uint8_t id[FZN_MESSAGE_ID_LEN];
@@ -2572,23 +2571,30 @@ static void test_what_is_still_to_settle(void)
 	loads = index_loads + state_loads + line_loads - loads;
 	CHECK(loads <= 3u * 8u + 4u, "the lines still to settle read more than a few rows each");
 	/* EVERYONE'S LISTING, as the node answered before: every line read,
-	 * page by page, until the walk is refused. */
+	 * page by page -- from where each ended since sec 2006, where every
+	 * page was walked from the newest and refused past the newest 4096. */
 	old_loads = index_loads + state_loads + line_loads;
-	for (walked = 0;;) {
-		fzn_messages_err_t err = fzn_messages_page(&A.m, NULL, walked, page, FZN_MESSAGES_PAGE_MAX, &count, &more);
+	{
+		fzn_messages_place_t from;
 
-		if (err == FZN_MESSAGES_ERR_DEEP)
-			deep_refused = 1;
-		if (err != FZN_MESSAGES_OK || !count)
-			break;
-		walked += count;
+		memset(&from, 0, sizeof(from));
+		for (walked = 0;;) {
+			fzn_messages_err_t err =
+			        fzn_messages_page_after(&A.m, NULL, &from, page, FZN_MESSAGES_PAGE_MAX, &count, &more);
+
+			if (err == FZN_MESSAGES_ERR_DEEP)
+				deep_refused = 1;
+			if (err != FZN_MESSAGES_OK || !count)
+				break;
+			walked += count;
+		}
 	}
 	old_loads = index_loads + state_loads + line_loads - old_loads;
 	printf("messages_test: what is still to settle, of %u lines: %zu rows read, where everyone's "
 	       "listing read %zu over %zu lines and was refused %s\n",
 	       (unsigned)LINES, loads, old_loads, walked, deep_refused ? "past them" : "nowhere");
-	CHECK(deep_refused && walked < LINES && old_loads > 100u * loads,
-	      "fixture: everyone's listing reads every line and is refused past the newest 4096");
+	CHECK(!deep_refused && walked == LINES + LINES / 500u + 1u && old_loads > 100u * loads,
+	      "fixture: everyone's listing reads every line, at any depth since sec 2006");
 	/* SETTLED, IT LEAVES; OWED AGAIN, IT COMES BACK. */
 	clock_ms += 1000u;
 	CHECK(deep_mark(&A, X, owed_k[1], FZN_MESSAGE_SETTLED) && read_unsettled(&A) && n_unsettled == 2u
@@ -2633,6 +2639,131 @@ static void test_what_is_still_to_settle(void)
 			found += fzn_get_be32(unsettled[i].id) == owed_k[0];
 		CHECK(!found, "the line taken back was among those still to settle");
 	}
+	deep_clear();
+}
+
+/* PAGES FROM WHERE THE LAST ENDED, sec 2006, of a year's store
+ * (fuzzypickles, 2026-12-24): everyone's listing was refused past its
+ * 4096th line, and every page of it, and of a conversation whose index is
+ * not clean, was walked again from the newest. 4496 lines, three in four
+ * to x and the rest to y: everyone's at an offset past 4096 answers; paged
+ * from a place, everyone's and x's -- its index made unclean, as a store
+ * from before sec 790 is -- each list every line once, newest first, a
+ * page reading as many rows at the bottom as at the top; and a line put in
+ * below the place between two pages is met in its place, nothing shown
+ * twice or passed. */
+static void test_pages_after_a_place(void)
+{
+	/* 4096 and 400 past it: FZN_MESSAGES_WALK_MAX + 400. */
+	const size_t N = (size_t)FZN_MESSAGES_WALK_MAX + 400u;
+	uint8_t id[FZN_MESSAGE_ID_LEN], row[FZN_PUBKEY_LEN];
+	fzn_messages_place_t place;
+	size_t k, total, first_loads = 0, worst_loads = 0, loads, pages, x_lines = 0;
+	uint32_t last;
+	int ok = 1, ordered, late_seen;
+
+	setup();
+	A.store_ops.load = deep_load;
+	A.store_ops.save = deep_save;
+	A.store_ops.list = NULL;
+	A.store_ops.remove = deep_remove;
+	A.store_ops.ctx = &deep;
+	deep_clear();
+	for (k = 1; k <= N && ok; k++) {
+		deep_id(id, (uint32_t)k);
+		clock_ms = OCTOBER_2026 + k * 10u;
+		ok = fzn_messages_write(&A.m, k % 4u ? X : Y, k % 2u ? FZN_MESSAGE_IN : FZN_MESSAGE_OUT, id, clock_ms,
+		                        "deep", 4u)
+		     == FZN_MESSAGES_OK;
+		x_lines += k % 4u != 0u;
+	}
+	CHECK(ok, "fixture: 4496 lines, to x and y");
+	/* EVERYONE'S PAST THE DEEPEST WALK, by an offset, as `list message 4106`. */
+	CHECK(list(&A, NULL, FZN_MESSAGES_WALK_MAX + 10u, 5u) && count == 5u && more
+	              && fzn_get_be32(page[0].id) == N - FZN_MESSAGES_WALK_MAX - 10u
+	              && fzn_get_be32(page[4].id) == N - FZN_MESSAGES_WALK_MAX - 14u,
+	      "everyone's listing past its 4096th line was refused, or not the lines that far back");
+	/* EVERYONE'S FROM A PLACE: each line once, newest first, every page alike. */
+	memset(&place, 0, sizeof(place));
+	total = pages = 0;
+	last = UINT32_MAX;
+	ordered = 1;
+	do {
+		loads = index_loads + line_loads + state_loads;
+		if (fzn_messages_page_after(&A.m, NULL, &place, page, FZN_MESSAGES_PAGE_MAX, &count, &more)
+		    != FZN_MESSAGES_OK)
+			break;
+		loads = index_loads + line_loads + state_loads - loads;
+		if (!pages)
+			first_loads = loads;
+		if (loads > worst_loads)
+			worst_loads = loads;
+		for (k = 0; k < count; k++) {
+			ordered &= fzn_get_be32(page[k].id) == last - 1u || last == UINT32_MAX;
+			last = fzn_get_be32(page[k].id);
+		}
+		total += count;
+		pages++;
+	} while (more && count);
+	printf("messages_test: everyone's %u lines from a place, %zu pages: %zu rows read by the first, %zu by the "
+	       "dearest\n",
+	       (unsigned)N, pages, first_loads, worst_loads);
+	CHECK(total == N && ordered && last == 1u, "everyone's paged from a place did not list every line once, newest first");
+	CHECK(worst_loads <= first_loads + 8u, "a page of everyone's from a place read more the deeper it was");
+	/* X'S INDEX NOT CLEAN, as a store's from before sec 790: its offset a
+	 * line counted, its place a place still. */
+	CHECK(index_row_of("clean", X, row) && deep_remove(NULL, FZN_PERSIST_MESSAGE_INDEX, row),
+	      "fixture: x's index made unclean");
+	loads = index_loads;
+	CHECK(list(&A, X, x_lines - 2u, 2u) && count == 2u && !more && fzn_get_be32(page[1].id) == 1u,
+	      "fixture: x's oldest two by an offset");
+	loads = index_loads - loads;
+	memset(&place, 0, sizeof(place));
+	total = pages = 0;
+	worst_loads = 0;
+	last = UINT32_MAX;
+	ordered = 1;
+	late_seen = 0;
+	do {
+		size_t before = index_loads + line_loads + state_loads;
+
+		if (fzn_messages_page_after(&A.m, X, &place, page, FZN_MESSAGES_PAGE_MAX, &count, &more)
+		    != FZN_MESSAGES_OK)
+			break;
+		before = index_loads + line_loads + state_loads - before;
+		if (pages && before > worst_loads)
+			worst_loads = before;
+		if (!pages)
+			first_loads = before;
+		for (k = 0; k < count; k++) {
+			const uint32_t n = fzn_get_be32(page[k].id);
+
+			/* THE LATE LINE in its place, between 1001 and 1002 written. */
+			if (n == N + 1u) {
+				late_seen++;
+				ordered &= last == 1002u;
+				continue;
+			}
+			ordered &= n < last && n % 4u != 0u;
+			last = n;
+		}
+		total += count;
+		/* A LINE PUT IN BELOW THE PLACE between two pages, stamped
+		 * between x's 1001st and 1002nd written. */
+		if (pages++ == 3u) {
+			deep_id(id, (uint32_t)N + 1u);
+			ok = fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, OCTOBER_2026 + 1001u * 10u + 5u, "late", 4u)
+			     == FZN_MESSAGES_OK;
+			CHECK(ok, "fixture: a late line put in below the place");
+		}
+	} while (more && count);
+	printf("messages_test: x's %zu lines from a place, its index not clean, %zu pages: %zu rows read by the "
+	       "first, %zu by the dearest; %zu index rows for one page by an offset at the bottom\n",
+	       x_lines + 1u, pages, first_loads, worst_loads, loads);
+	CHECK(total == x_lines + 1u && ordered && late_seen == 1 && last == 1u,
+	      "x's lines from a place, a line put in between pages, were not each listed once in written order");
+	CHECK(worst_loads <= first_loads + 8u, "a page of x's from a place read more the deeper it was");
+	CHECK(loads > 150u, "fixture: x's offset at the bottom walked every place above it");
 	deep_clear();
 }
 
@@ -2691,6 +2822,7 @@ int main(void)
 	test_what_is_owed();
 	test_owed_past_the_deepest_page();
 	test_what_is_still_to_settle();
+	test_pages_after_a_place();
 	test_lines_told_again();
 	if (failures) {
 		fprintf(stderr, "messages_test: %d of %d checks failed\n", failures, checks);

@@ -540,13 +540,12 @@ static void test_the_verbs(void)
 		A.nm.held_back = NULL;
 		A.nm.n_held_back = 0u;
 	}
-	/* SEC 790: one conversation pages at any depth, everyone's as far as
-	 * the walk, and a FROM past a size is not one. */
+	/* SEC 790: one conversation pages at any depth, everyone's too since
+	 * sec 2006, and a FROM past a size is not one. */
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message carol 5000") && replied("ok 5000 0 0"),
 	      "a conversation's page past the deepest walk answers, here empty");
-	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message 5000") && replied("error")
-	              && strstr(reply, fzn_messages_err_str(FZN_MESSAGES_ERR_DEEP)),
-	      "everyone's past the walk is refused as too deep");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message 5000") && replied("ok 5000 0 0"),
+	      "everyone's past the deepest walk was refused, where it answers, here empty");
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message carol 99999999999999999999999")
 	              && replied("malformed"),
 	      "a FROM past what a size holds is refused");
@@ -862,12 +861,51 @@ static void test_every_conversations_newest_line(void)
 		CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 3u
 		              && bin.m[2][0] == 0x13 && bin.m[2][1] == 0,
 		      "everyone's lines in binary were not held to the two asked");
+		/* FROM ONE ON, sec 2006: the second of those, the place found from the
+		 * lines passed. */
+		{
+			uint8_t second[16];
+
+			memcpy(second, bin.m[1] + 34, 16u);
+			req[38] = 1;
+			req[40] = 1;
+			memset(&bin, 0, sizeof(bin));
+			CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 2u
+			              && memcmp(bin.m[0] + 34, second, 16u) == 0 && bin.m[1][0] == 0x13,
+			      "everyone's lines in binary from one on were not the second line alone");
+			req[38] = 0;
+		}
 		req[2] = 1;
 		memset(req + 3, 0x77, 32);
 		memset(&bin, 0, sizeof(bin));
 		CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 1u
 		              && bin.m[0][0] == 0x13 && bin.m[0][1] == 3,
 		      "a key that is no contact or group was listed as an empty conversation");
+	}
+
+	/* A CONVERSATION'S PAGE AFTER A PLACE, sec 2006: carol's by her name, a
+	 * line a page -- her newest, then where the page ended with more to
+	 * come, then an ok; from that place her older one, and nothing after
+	 * it; a name nobody holds refused in words. */
+	{
+		uint8_t req[2u + 1u + 5u + 2u + 49u] = { 0x0a, 0x97, 5, 'c', 'a', 'r', 'o', 'l', 0, 1 };
+
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 3u
+		              && bin.m[0][1] == 0x85 && bin.m[0][34] == 0x01 && bin.m[1][1] == 0x98 && bin.len[1] == 52u
+		              && bin.m[1][2] == 1 && bin.m[1][51] == 1 && bin.m[2][0] == 0x13 && bin.m[2][1] == 0,
+		      "carol's first page after no place was not her newest line, where it ended and an ok");
+		memcpy(req + 10, bin.m[1] + 2, 49u);
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 3u
+		              && bin.m[0][1] == 0x85 && bin.m[0][34] == 0x02 && bin.m[1][1] == 0x98 && bin.m[1][51] == 0
+		              && bin.m[2][1] == 0,
+		      "carol's page after the place given was not her older line alone, with nothing after it");
+		memcpy(req + 3, "nobod", 5u);
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 1u
+		              && bin.m[0][0] == 0x13 && bin.m[0][1] == 3,
+		      "a name nobody holds was listed as an empty conversation");
 	}
 
 	/* A CONVERSATION READ IN BINARY, sec 1223: carol's, to her newest line,

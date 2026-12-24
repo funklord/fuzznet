@@ -1073,8 +1073,11 @@ int fzn_node_messages_read_due(fzn_node_messages_t *nm, const uint8_t contact[FZ
 {
 	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
 	uint8_t told[FZN_MESSAGE_ID_LEN];
+	fzn_messages_place_t place;
 	size_t off = 0, count, i;
 	int more = 1;
+
+	memset(&place, 0, sizeof(place));
 
 	if (!nm || !contact || !id || !stime || !nm->tells_read || !nm->tells_read(nm->tells_read_ctx, contact)
 	    || !fzn_messages_read_position(&nm->m, contact, id)
@@ -1083,7 +1086,7 @@ int fzn_node_messages_read_due(fzn_node_messages_t *nm, const uint8_t contact[FZ
 	/* FOUND WITHIN TEN PAGES: the line read up to is the newest in, as a rule. */
 	for (; more && off < 10u * FZN_MESSAGES_PAGE_MAX; off += count) {
 		count = 0;
-		if (fzn_messages_page(&nm->m, contact, off, page, FZN_MESSAGES_PAGE_MAX, &count, &more)
+		if (fzn_messages_page_after(&nm->m, contact, &place, page, FZN_MESSAGES_PAGE_MAX, &count, &more)
 		            != FZN_MESSAGES_OK
 		    || !count)
 			return 0;
@@ -2372,11 +2375,14 @@ static int find_own(fzn_node_messages_t *nm, const uint8_t group[FZN_PUBKEY_LEN]
 {
 	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
 	uint8_t h[FZN_MESSAGE_ID_LEN];
+	fzn_messages_place_t place;
 	size_t from = 0, got = 0, i;
 	int more = 1;
 
+	memset(&place, 0, sizeof(place));
 	while (more && from < FZN_MESSAGES_WALK_MAX) {
-		if (fzn_messages_page(&nm->m, group, from, page, FZN_MESSAGES_PAGE_MAX, &got, &more) != FZN_MESSAGES_OK)
+		if (fzn_messages_page_after(&nm->m, group, &place, page, FZN_MESSAGES_PAGE_MAX, &got, &more)
+		    != FZN_MESSAGES_OK)
 			return 0;
 		for (i = 0; i < got; i++)
 			if (page[i].direction == FZN_MESSAGE_OUT && fzn_group_lines_filed_id(nm->m.hash, page[i].device, page[i].id, h)
@@ -2472,13 +2478,15 @@ static int line_listed(fzn_node_messages_t *nm, const fzn_message_t *p, fzn_node
 	return l->group;
 }
 
+static int lines_from(fzn_node_messages_t *nm, const uint8_t *key, fzn_messages_place_t *place, size_t max,
+                      void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx, int *more_after);
+
 int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, size_t from, size_t max,
                                  void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx)
 {
-	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
-	static char sender[FZN_CONTACT_NAME_MAX + 2u * FZN_PUBKEY_LEN + 1u];
-	char group[FZN_CONTACT_NAME_MAX + 1u], name[FZN_CONTACT_NAME_MAX + 1u];
-	size_t given = 0, group_len = 0, i;
+	char group[FZN_CONTACT_NAME_MAX + 1u];
+	size_t group_len = 0;
+	fzn_messages_place_t place;
 	fzn_contact_t c;
 
 	/* NO SUCH CONVERSATION is said, as the text verb refuses a WHO it
@@ -2486,12 +2494,31 @@ int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, si
 	if (key && fzn_contact_get(nm->m.store, key, &c) != FZN_CONTACT_OK
 	    && fzn_node_group_name(nm->m.store, key, group, &group_len) != FZN_CONTACT_OK)
 		return -1;
-	while (given < max) {
+	/* FROM THE PLACE EACH PAGE ENDED, sec 2006: a page costs its own lines,
+	 * where each was walked again from FROM lines past the newest -- every
+	 * conversation's lines from the newest at each page. */
+	if (fzn_messages_place_past(&nm->m, key, from, &place) != FZN_MESSAGES_OK)
+		return 0;
+	return lines_from(nm, key, &place, max, each, ctx, NULL);
+}
+
+/* MAX LINES AFTER `place`, each handed to `each`, the place left at the last;
+ * `*more` (NULL ok) 1 where another follows. 1, or 0 when a page would not
+ * read. */
+static int lines_from(fzn_node_messages_t *nm, const uint8_t *key, fzn_messages_place_t *place, size_t max,
+                      void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx, int *more_after)
+{
+	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
+	static char sender[FZN_CONTACT_NAME_MAX + 2u * FZN_PUBKEY_LEN + 1u];
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t given = 0, i;
+	int more = 1;
+
+	while (given < max && more) {
 		size_t want = max - given < FZN_MESSAGES_PAGE_MAX ? max - given : FZN_MESSAGES_PAGE_MAX;
 		size_t got = 0;
-		int more = 0;
 
-		if (fzn_messages_page(&nm->m, key, from, page, want, &got, &more) != FZN_MESSAGES_OK)
+		if (fzn_messages_page_after(&nm->m, key, place, page, want, &got, &more) != FZN_MESSAGES_OK)
 			return 0;
 		for (i = 0; i < got; i++) {
 			uint8_t shared[FZN_MESSAGE_ID_LEN];
@@ -2501,11 +2528,53 @@ int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, si
 			each(ctx, &l);
 			given++;
 		}
-		from += got;
-		if (!more || !got)
-			break;
+		if (!got)
+			more = 0;
 	}
+	if (more_after)
+		*more_after = more;
 	return 1;
+}
+
+int fzn_node_messages_lines_after_who(fzn_node_messages_t *nm, const uint8_t *w, size_t w_len,
+                                      fzn_messages_place_t *place, size_t max,
+                                      void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx, int *more,
+                                      const char **why)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	int r;
+
+	*why = NULL;
+	if (!nm || !place || !each || !more)
+		return 0;
+	/* A WHO AS `list message` TAKES IT, refused in its words. */
+	if (w_len && !who(nm, w, w_len, key)) {
+		*why = who_ambiguous ? fzn_contact_err_str(FZN_CONTACT_ERR_AMBIGUOUS)
+		       : who_no_group ? "no such group here"
+		                      : "no contact or group by that name";
+		who_ambiguous = who_no_group = 0;
+		return -1;
+	}
+	r = fzn_node_messages_lines_after(nm, w_len ? key : NULL, place, max, each, ctx, more);
+	if (r < 0)
+		*why = "no contact or group by that key";
+	return r;
+}
+
+int fzn_node_messages_lines_after(fzn_node_messages_t *nm, const uint8_t *key, fzn_messages_place_t *place,
+                                  size_t max, void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx,
+                                  int *more)
+{
+	char group[FZN_CONTACT_NAME_MAX + 1u];
+	size_t group_len = 0;
+	fzn_contact_t c;
+
+	if (!nm || !place || !each || !more)
+		return 0;
+	if (key && fzn_contact_get(nm->m.store, key, &c) != FZN_CONTACT_OK
+	    && fzn_node_group_name(nm->m.store, key, group, &group_len) != FZN_CONTACT_OK)
+		return -1;
+	return lines_from(nm, key, place, max, each, ctx, more);
 }
 
 struct unsettled {
@@ -2921,8 +2990,9 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 	 * can be all decimal digits, and was read as a page offset, refused as
 	 * past the walk. A FROM is a size, never 64 digits, so the two never
 	 * meet.
-	 * One conversation pages at any depth (sec 790); everyone's together
-	 * as far as FZN_MESSAGES_WALK_MAX. */
+	 * One conversation pages at any depth (sec 790), and everyone's
+	 * together too, a FROM costing the lines before it (sec 2006): a
+	 * reader paging far asks `0a 97` from a place instead. */
 	if (word(&at, &left, &w, &w_len)) {
 		if (!all_digits(w, w_len) || w_len == 2u * FZN_PUBKEY_LEN) {
 			if (!who(nm, w, w_len, contact))

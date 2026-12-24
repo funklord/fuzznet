@@ -98663,3 +98663,102 @@ read as shown, the address not taking WHOSE in, an unknown word refused); `conta
 `tool/live_far_card.py` b and c: S's request at F4, from S's own key, is `theirs`, and F4's at T
 is `word`, in text and binary. At c0da3a7c b fails, the row having no fifth field. Sabotage: eight
 entries, `request-on-word-*`, `rpc-request-*` and `contacts-view-on-word-*`.
+
+## 2006. A page goes on from the line the last ended at, at any depth, 2026-12-24 {#pages-from-a-place}
+
+Status:  settled 2026-12-24
+Decides: pages-from-a-place
+
+fuzzypickles walked a year's store at 2d42842d (2026-12-24: 150 contacts, 18000 lines, 8000 to
+10000 with one contact, 1500 in a group) and found four faults of one shape: a listing paged by
+an offset, each page walked again from the newest. A search read only the newest 4096 lines of
+everyone's together, even within one conversation (2.2 s there); everyone's listing was refused
+past its 4096th line ("deeper than a listing walks"); a conversation was slower the deeper; and
+the window's "Older lines" read and drew every line again at each page (0.3 s at the 5th, 4.1 s
+at the 35th).
+
+- **A place, not an offset** (`fzn_messages_page_after`, `messages/messages.h`): a page ends at
+  the last line it gave, named by its place -- in the conversation's index, or in every line's
+  order -- and by the line itself, its writing device and sequence, which no move changes. The
+  next page starts below it, so a page costs its own lines however deep, everyone's and one
+  conversation's alike, whether or not its index is clean (sec 790). A line put in below the
+  place in its written place (sec 1987) moves the place's line up, and it is looked for there
+  first; a place whose line is held nowhere is read as where it was.
+- **Everyone's at any depth**: `fzn_messages_page` with an offset walks to it a page at a time
+  from each page's place (`fzn_messages_place_past`), so `list message 10000` answers, costing
+  the lines before it; nothing in the store answers `FZN_MESSAGES_ERR_DEEP` any more. Each line
+  is shown once within a page; an entry a crash doubled in every line's order (sec 1987) may
+  show on two, where the old walk held 4096 seen lines to show each once.
+- **The request** (`node/messages_local.situ`): `lines_after` (0a 97) -- a WHO as `list message`
+  takes it, a contact's name, `@NAME` or a key, empty for everyone's; at most MAX rows; the
+  place -- answered by the rows, then a `place_row` (0a 98: the place, and whether more
+  follow), then a STATUS. The client's `fzn_rpc_inbox_lines_after` and
+  `fzn_rpc_group_lines_after` hand the place back as they were given it; a node from before
+  calls it malformed and is asked by the verb from the lines given so far, the page alone. The
+  lines request (0a 84) and `fzn_node_messages_lines_each` go on from each page's place too,
+  their FROM turned into one once.
+- **The search** (`node/search.c`) walks what is asked whole, from page to page: within one
+  conversation, that conversation; a contact asking (`with CONTACT`), each conversation it
+  reads here -- its own and its groups' -- whole; this user, everyone's lines whole. The lines
+  store no longer stops short (sec 1328's partial), so the oldest line is found.
+- **The window** (`gui/conversation_view.cpp`) holds the rows of every page it was given and
+  where the oldest ended. Opened, it asks the newest page; "Older lines" asks the next page
+  alone and puts its rows above those shown, which stay as they were but where an older line
+  now held is one a shown reply quotes; a refresh asks the newest page and draws the older
+  ones from what it holds, letting them go only where more than a page came since. Each asked
+  `m_max` lines from the newest, by name over the verb, and drew them all.
+
+**Measured** at a7cc1753 and after, `tool/seed_lines.py SOCKET 18000 9000 150 1500` (150
+contacts, 18000 lines, 9000 with year0, 1500 in a group; no mails), one host on the ml350's disk,
+warm, the same store copied for each:
+
+| | a7cc1753 | after |
+|---|---|---|
+| `list search word5`, everyone's | 34.1 s, the newest 4096 | 0.85 s, all 18000 |
+| `list search with year0 word5`, as a contact | 26.0 s | 0.23 s |
+| `list search with @year word5`, within the group | 39.6 s | 0.10 s |
+| the oldest line's words | not found | found, 0.97 s |
+| `list message 4100` / `10000`, everyone's | refused | 0.16 s / 0.59 s |
+| year0's 9000 by pages of 200 from a place | -- | 0.69 s, 45 pages, the slowest 0.044 s |
+| the window's 5th and 35th "older" | 0.40-2.0 s, 1.1-1.35 s: every line again | 0.010 s, 0.011 s: the page alone |
+
+The window's figures are the node's reading alone (a client asking as the window asks); the
+drawing came on top. The fourth fault was not reproduced on a clean index -- `list message
+year0 FROM` took 1 to 9 ms at any depth at a7cc1753 -- and reads as an index not clean, which
+fuzzypickles' store, older than sec 790's flag, may well be: `messages_test` measures one page
+by an offset at the bottom of 3373 lines of an unclean index at 213 index rows, and any page
+from a place at 44 rows read, the first as the deepest.
+
+**Rejected:** a budget for the search with a way on by time -- a `to_ms` below what was looked
+at, which the client asks next: lines are walked in the order learned, not written, so the
+window would not be exact, and a partial answer that could not be gone on with was the fault.
+Walking everything costs every line: 0.85 s at 18000 here, so a store ten times that would take
+seconds; a search index is the answer then, not a budget. Open, with no one asking yet.
+
+**Tests:** `tool/live_year.py` (in `livecheck`; one store, 300 lines in a group kept first, 300
+with ann, 4400 with sam, so the group's first and sam's first lie past the newest 4096): a,
+`list message 4600` answers, and everyone's and sam's read whole from a place in binary, each
+line once, sam's newest written first; b, the oldest line found everyone's, as sam, and within
+the group. At a7cc1753 a fails at once (refused), and b, with a skipped, does not answer the
+first search within the ask's 5 s. `messages/test/messages_test`: `test_pages_after_a_place`
+(4496 lines: everyone's past 4096 by an offset; everyone's and x's -- its index made unclean --
+from a place, each line once and as dear at the bottom as at the top; a line put in below the
+place between pages met in its place). `node/test/messages_test`: carol's pages after a place in
+binary, by name, a name nobody holds refused; everyone's from one on. `local/test/rpc_test`
+(`test_lines_after_a_place`: the place handed back as given, a page with no place refused, a
+group by `@NAME`, an older node asked by the verb from the lines given). `conversation_view_test`
+(450 lines with deb: opened, the newest page alone; older, the next page alone, the rows shown
+kept; the last; nothing asked past it; a refresh the newest page, every older line kept;
+opened again, the newest page). `tool/rpc_probe.c` reads everyone's from a place at a fresh host.
+Sabotage: ten entries, `pages-*`, each applied by hand and caught by the test it names; ten
+repointed at the code that moved, each applied by hand and caught again
+(`conversation-view-read-at-own-line`, `conversation-view-group-read-by-name`,
+`reaction-shown-as-line`, `line-edit-shown-as-line`, `conversation-empty-unsaid`,
+`history-view-calls-at-end`, `group-calls-not-among-lines` -- now any conversation's calls --
+`messages-lines-unknown-key-empty`, `search-edit-as-its-own-line`, and
+`search-with-group-reads-its-conversation`, now the walk's choice of conversation, a line's own
+check of it gone as the walk reads no other).
+
+**Left:** the window's watch still asks the newest line by name over the verb every 2 s, and
+the unread counts still hold every line seen to count each once (both in fuzzypickles' list,
+items 7 to 9, not here).

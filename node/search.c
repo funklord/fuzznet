@@ -105,110 +105,173 @@ static void reach_of(fzn_node_messages_t *nm, const uint8_t *asker, const uint8_
 	r->open = r->floor_ms != UINT64_MAX;
 }
 
-/* EVERY LINE HELD, newest first, as far as the store's own walk goes: its
- * budget. A contact asking (`asker` set) is answered only the lines
- * `reach_of` says it reads. */
+/* WHAT A WALK OF LINES CARRIES from line to line: the store, the query, who
+ * asks and what it may read, and the conversation last met, whether a
+ * group's. */
+struct lines_walk {
+	const fzn_node_search_t *ns;
+	const fzn_search_query_t *q;
+	const uint8_t *asker;
+	fzn_search_emit_t emit;
+	void *emit_ctx;
+	struct reach r;
+	uint8_t last[FZN_PUBKEY_LEN];
+	int last_known, last_group;
+	size_t looked;
+};
+
+/* ONE LINE MET: scored, and emitted where the asker reads it. 1 to go on, 0
+ * when the engine wants no more. */
+static int line_hit(struct lines_walk *w, const fzn_message_t *p)
+{
+	fzn_node_messages_t *nm = w->ns->messages;
+	const fzn_search_query_t *q = w->q;
+	const uint8_t *user = w->ns->user ? *w->ns->user : NULL;
+	char group_name[FZN_CONTACT_NAME_MAX + 1u];
+	uint8_t shared[FZN_MESSAGE_ID_LEN];
+	size_t group_len = 0;
+	fzn_search_hit_t h;
+	const char *text;
+	size_t len;
+	unsigned s;
+	int is_group;
+
+	w->looked++;
+	if (!line_words(p, &text, &len) || !(s = fzn_search_score(&q->words, text, len)))
+		return 1;
+	/* WHETHER A GROUP'S, asked once a conversation as a walk meets them. */
+	if (!w->last_known || memcmp(w->last, p->contact, FZN_PUBKEY_LEN) != 0) {
+		memcpy(w->last, p->contact, FZN_PUBKEY_LEN);
+		w->last_known = 1;
+		w->last_group = fzn_node_group_name(nm->m.store, p->contact, group_name, &group_len) == FZN_CONTACT_OK;
+	}
+	is_group = w->last_group;
+	if (w->asker) {
+		reach_of(nm, w->asker, p->contact, is_group, &w->r);
+		if (!w->r.open || p->stime < w->r.floor_ms)
+			return 1;
+	}
+	memset(&h, 0, sizeof(h));
+	memcpy(h.store, "lines", 6u);
+	memcpy(h.key, p->contact, FZN_PUBKEY_LEN);
+	/* A CONTACT'S CONVERSATION BY BOTH ITS ENDS, sec 1294: each user
+	 * keeps it under the other's key, so the line a contact's host
+	 * finds was another item here until keyed alike. */
+	if (!is_group && user) {
+		size_t b;
+
+		for (b = 0; b < FZN_PUBKEY_LEN; b++)
+			h.key[b] ^= user[b];
+	}
+	/* AN EDIT FOUND IS ITS LINE, sec 1783: an edit is never shown as
+	 * a line of its own, so its hit under its own id opened the
+	 * conversation on "That line is no longer in this
+	 * conversation" (fuzzypickles' walk, 20261224T0251Z). Keyed by
+	 * the line it changes -- which names it by the id its
+	 * conversation lists -- it is one item with that line, its
+	 * better hit kept. */
+	{
+		uint8_t edited[FZN_MESSAGE_ID_LEN];
+		size_t edit_at;
+
+		memcpy(h.key + FZN_PUBKEY_LEN,
+		       fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)
+		               ? edited
+		               : fzn_node_messages_shared_id(nm, p, is_group, shared),
+		       FZN_MESSAGE_ID_LEN);
+	}
+	h.key_len = FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN;
+	h.score = s;
+	h.time_ms = p->stime;
+	fzn_search_snippet(q, text, len, &h);
+	/* ITS FACETS, sec 1319, each the same on every host that holds
+	 * the line, as its score is: the conversation as both ends key
+	 * it (the hit key's head), who wrote it -- the writer's root
+	 * key, this user for its own lines, the contact for a contact's;
+	 * a group member's is not known here and left off -- and whether
+	 * a group's or a contact's. Not "in" or "out": that is the
+	 * holder's view, and turns over between the two ends. */
+	{
+		char hex[2u * FZN_PUBKEY_LEN];
+		const uint8_t *writer = p->direction == FZN_MESSAGE_OUT ? user : (is_group ? NULL : p->contact);
+		size_t b;
+
+		for (b = 0; b < FZN_PUBKEY_LEN; b++)
+			fzn_hex_byte(h.key[b], hex + 2u * b);
+		(void)fzn_search_facet_add(&h, "conversation", hex, sizeof(hex));
+		if (writer) {
+			for (b = 0; b < FZN_PUBKEY_LEN; b++)
+				fzn_hex_byte(writer[b], hex + 2u * b);
+			(void)fzn_search_facet_add(&h, "from", hex, sizeof(hex));
+		}
+		(void)fzn_search_facet_add(&h, "with", is_group ? "group" : "contact", is_group ? 5u : 7u);
+	}
+	return w->emit(w->emit_ctx, &h);
+}
+
+/* ONE CONVERSATION'S LINES WHOLE, or everyone's for NULL, newest first, a
+ * page at a time from where the last ended (sec 2006): 1 done, 0 when a
+ * page would not read, -1 when the engine wants no more. */
+static int walk_lines(struct lines_walk *w, const uint8_t *key)
+{
+	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
+	fzn_messages_place_t place;
+	size_t got = 0, i;
+	int more = 1;
+
+	memset(&place, 0, sizeof(place));
+	while (more) {
+		if (fzn_messages_page_after(&w->ns->messages->m, key, &place, page, FZN_MESSAGES_PAGE_MAX, &got, &more)
+		    != FZN_MESSAGES_OK)
+			return 0;
+		for (i = 0; i < got; i++)
+			if (!line_hit(w, &page[i]))
+				return -1;
+		if (!got)
+			break;
+	}
+	return 1;
+}
+
+/* EVERY LINE HELD THAT IS ASKED, sec 2006: within one conversation, that
+ * conversation whole; a contact asking (`asker` set), every conversation
+ * `reach_of` says it reads, each whole -- its own with this user, and its
+ * groups'; this user asking, everyone's lines whole. Each page goes on from
+ * where the last ended, so the walk costs the lines walked: it was the
+ * newest 4096 of everyone's together, each page walked again from the
+ * newest -- 2.2 s, and a line further back never found even within its own
+ * conversation (fuzzypickles' year, 2026-12-24). */
 static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *asker, fzn_search_emit_t emit,
                      void *emit_ctx)
 {
-	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
 	const fzn_node_search_t *ns = ctx;
 	fzn_node_messages_t *nm = ns->messages;
-	const uint8_t *user = ns->user ? *ns->user : NULL;
+	struct lines_walk w;
+	uint8_t key[FZN_PUBKEY_LEN];
 	char group_name[FZN_CONTACT_NAME_MAX + 1u];
-	size_t from = 0, got = 0, i, group_len = 0;
-	struct reach r = { { 0 }, 0, 0, 0 };
-	int more = 1;
+	size_t group_len = 0;
+	uint64_t c;
+	int r = 1;
 
-	while (more && from + FZN_MESSAGES_PAGE_MAX <= FZN_MESSAGES_WALK_MAX) {
-		if (fzn_messages_page(&nm->m, NULL, from, page, FZN_MESSAGES_PAGE_MAX, &got, &more) != FZN_MESSAGES_OK)
-			return 0;
-		for (i = 0; i < got; i++) {
-			const fzn_message_t *p = &page[i];
-			uint8_t shared[FZN_MESSAGE_ID_LEN];
-			fzn_search_hit_t h;
-			const char *text;
-			size_t len;
-			unsigned s;
-
-			int is_group;
-
-			/* WITHIN ONE CONVERSATION, sec 1400: no other is looked at. */
-			if (q->within && memcmp(p->contact, q->within, FZN_PUBKEY_LEN) != 0)
-				continue;
-			if (!line_words(p, &text, &len) || !(s = fzn_search_score(&q->words, text, len)))
-				continue;
-			is_group = fzn_node_group_name(nm->m.store, p->contact, group_name, &group_len) == FZN_CONTACT_OK;
-			if (asker) {
-				reach_of(nm, asker, p->contact, is_group, &r);
-				if (!r.open || p->stime < r.floor_ms)
-					continue;
-			}
-			memset(&h, 0, sizeof(h));
-			memcpy(h.store, "lines", 6u);
-			memcpy(h.key, p->contact, FZN_PUBKEY_LEN);
-			/* A CONTACT'S CONVERSATION BY BOTH ITS ENDS, sec 1294: each user
-			 * keeps it under the other's key, so the line a contact's host
-			 * finds was another item here until keyed alike. */
-			if (!is_group && user) {
-				size_t b;
-
-				for (b = 0; b < FZN_PUBKEY_LEN; b++)
-					h.key[b] ^= user[b];
-			}
-			/* AN EDIT FOUND IS ITS LINE, sec 1783: an edit is never shown as
-			 * a line of its own, so its hit under its own id opened the
-			 * conversation on "That line is no longer in this
-			 * conversation" (fuzzypickles' walk, 20261224T0251Z). Keyed by
-			 * the line it changes -- which names it by the id its
-			 * conversation lists -- it is one item with that line, its
-			 * better hit kept. */
-			{
-				uint8_t edited[FZN_MESSAGE_ID_LEN];
-				size_t edit_at;
-
-				memcpy(h.key + FZN_PUBKEY_LEN,
-				       fzn_message_edit_parse(p->text, p->text_len, edited, &edit_at)
-				               ? edited
-				               : fzn_node_messages_shared_id(nm, p, is_group, shared),
-				       FZN_MESSAGE_ID_LEN);
-			}
-			h.key_len = FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN;
-			h.score = s;
-			h.time_ms = p->stime;
-			fzn_search_snippet(q, text, len, &h);
-			/* ITS FACETS, sec 1319, each the same on every host that holds
-			 * the line, as its score is: the conversation as both ends key
-			 * it (the hit key's head), who wrote it -- the writer's root
-			 * key, this user for its own lines, the contact for a contact's;
-			 * a group member's is not known here and left off -- and whether
-			 * a group's or a contact's. Not "in" or "out": that is the
-			 * holder's view, and turns over between the two ends. */
-			{
-				char hex[2u * FZN_PUBKEY_LEN];
-				const uint8_t *writer = p->direction == FZN_MESSAGE_OUT ? user : (is_group ? NULL : p->contact);
-				size_t b;
-
-				for (b = 0; b < FZN_PUBKEY_LEN; b++)
-					fzn_hex_byte(h.key[b], hex + 2u * b);
-				(void)fzn_search_facet_add(&h, "conversation", hex, sizeof(hex));
-				if (writer) {
-					for (b = 0; b < FZN_PUBKEY_LEN; b++)
-						fzn_hex_byte(writer[b], hex + 2u * b);
-					(void)fzn_search_facet_add(&h, "from", hex, sizeof(hex));
-				}
-				(void)fzn_search_facet_add(&h, "with", is_group ? "group" : "contact", is_group ? 5u : 7u);
-			}
-			if (!emit(emit_ctx, &h))
-				return 1;
+	memset(&w, 0, sizeof(w));
+	w.ns = ns;
+	w.q = q;
+	w.asker = asker;
+	w.emit = emit;
+	w.emit_ctx = emit_ctx;
+	/* WITHIN ONE CONVERSATION, sec 1400: no other is looked at. */
+	if (q->within)
+		r = walk_lines(&w, q->within);
+	else if (!asker)
+		r = walk_lines(&w, NULL);
+	else
+		for (c = 0; r > 0 && fzn_messages_conversation(&nm->m, c, key); c++) {
+			reach_of(nm, asker, key, fzn_node_group_name(nm->m.store, key, group_name, &group_len) == FZN_CONTACT_OK,
+			         &w.r);
+			if (w.r.open)
+				r = walk_lines(&w, key);
 		}
-		if (!got)
-			break;
-		from += got;
-	}
-	/* STOPPED SHORT, sec 1328: lines older than the walk's bound were
-	 * never looked at, and no next page will look at them either. */
-	return more ? 2 : 1;
+	return r != 0;
 }
 
 /* ---- stickers ---------------------------------------------------------------- */

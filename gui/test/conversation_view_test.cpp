@@ -360,11 +360,52 @@ static bool pictures_until(const std::function<bool()> &so)
 	return so();
 }
 
+/* A YEAR'S CONVERSATION, sec 2006: deb said DEB_LINES, listed twenty a
+ * page as the node lists them, newest first, each FROM asked kept. */
+#define DEB_LINES 450
+static QStringList deb_asked;
+
+static size_t deb_node(const char *line, char *reply, size_t cap)
+{
+	unsigned from = 0;
+	int used = 0;
+
+	if (sscanf(line, "list message deb %u%n", &from, &used) != 1 || line[used] != '\0')
+		return 0;
+	deb_asked << QString::number(from);
+	const unsigned shown = from >= DEB_LINES ? 0u : (DEB_LINES - from < 20u ? DEB_LINES - from : 20u);
+	size_t at = (size_t)snprintf(reply, cap, "ok %u %u %d", from, shown, from + shown < DEB_LINES);
+	for (unsigned i = 0; i < shown && at < cap; i++) {
+		const unsigned k = DEB_LINES - 1u - from - i;
+
+		at += (size_t)snprintf(reply + at, cap - at, " " BOB ",deb,%032x,%s,read,%llu,%llu,1,deb%%20line%%20%u", k + 1u,
+		                       k % 2u ? "in" : "out", 1700000000000ull + (unsigned long long)k * 1000ull,
+		                       1700000000000ull + (unsigned long long)k * 1000ull, k);
+	}
+	return at + (size_t)snprintf(reply + at, cap - at, "\n");
+}
+
+/* THE FROMS A PAGE OF 200 ASKS, twenty lines each, from `first` to `end`;
+ * and with the newest line asked after, as a refill's mark of what it
+ * shows, where `newest`. */
+static QStringList deb_pages(unsigned first, unsigned end, bool newest = false)
+{
+	QStringList out;
+
+	for (unsigned f = first; f < end; f += 20u)
+		out << QString::number(f);
+	if (newest)
+		out << QStringLiteral("0");
+	return out;
+}
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	if (draft_unanswered(line))
 		return 0;
 	if (const size_t n = draft_answer(line, reply, cap))
+		return n;
+	if (const size_t n = deb_node(line, reply, cap))
 		return n;
 	/* ROT SAID THIRTY LINES, more than a phone's screen holds (fuzzypickles'
 	 * Android walk, item 9). */
@@ -2426,6 +2467,39 @@ int main(int argc, char **argv)
 			CHECK(pictures_until([&up]() { return up.pictured(3); }) && up_list->verticalScrollBar()->value() == 0,
 			      "a reader scrolled up was taken to the end by a picture landing");
 		}
+	}
+
+	/* A YEAR'S CONVERSATION, sec 2006 (fuzzypickles: the window's "older"
+	 * read and drew every line again at each page, 4.1 s at the 35th):
+	 * 450 lines with deb. Opened, the newest page is asked alone; older,
+	 * the next page alone, put above the rows shown, which stay as they
+	 * were; the last page, and then nothing more asked; a refresh asks the
+	 * newest page and keeps every older line held. */
+	{
+		fzn_conversation_view y(node, nullptr);
+
+		deb_asked.clear();
+		CHECK(y.open("deb") && y.lines().size() == 200 && deb_asked == deb_pages(0u, 200u, true)
+		              && y.lines().last().contains("deb line 449") && y.lines().first().contains("deb line 250"),
+		      "a deep conversation opened asked more than its newest page, or showed other lines");
+		const QStringList first = y.lines();
+		deb_asked.clear();
+		CHECK(y.show_older() && y.lines().size() == 400 && deb_asked == deb_pages(200u, 400u)
+		              && y.lines().mid(200) == first && y.lines().first().contains("deb line 50"),
+		      "older lines asked every line again, or did not put the next page above the ones shown");
+		deb_asked.clear();
+		CHECK(y.show_older() && y.lines().size() == DEB_LINES && deb_asked == deb_pages(400u, DEB_LINES)
+		              && y.lines().first().contains("deb line 0"),
+		      "the oldest page was not asked alone, or not shown");
+		deb_asked.clear();
+		CHECK(y.show_older() && deb_asked.isEmpty() && y.lines().size() == DEB_LINES,
+		      "older lines with none left asked the node again");
+		CHECK(y.refresh() && deb_asked == deb_pages(0u, 200u, true) && y.lines().size() == DEB_LINES
+		              && y.lines().mid(250) == first,
+		      "a refresh asked more than the newest page, or let the older lines held go");
+		deb_asked.clear();
+		CHECK(y.open("deb") && y.lines().size() == 200 && deb_asked == deb_pages(0u, 200u, true),
+		      "a conversation opened again did not start at its newest page");
 	}
 
 	/* A VOICE MESSAGE, sec 1768: recorded, sent, and one that came in played --

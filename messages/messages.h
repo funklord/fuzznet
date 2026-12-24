@@ -78,8 +78,8 @@ typedef struct fzn_messages_work {
 	uint64_t to, done, start, issued;
 	int loaded;
 } fzn_messages_work_t;
-/* The most lines a page holds, and the deepest a listing walks: offset and
- * page together. A deeper page is refused, not cut short. */
+/* The most lines a page holds; and the most lines seen a count holds
+ * (`fzn_messages_unread`), and as far as some callers look back. */
 #define FZN_MESSAGES_PAGE_MAX 20u
 #define FZN_MESSAGES_WALK_MAX 4096u
 /* A conversation's index is kept this many lines to a row. */
@@ -92,7 +92,7 @@ typedef enum fzn_messages_err {
 	FZN_MESSAGES_ERR_JOURNAL = -3,   /* a record would not chain, or will not read */
 	FZN_MESSAGES_ERR_BACKEND = -4,   /* the store refused, or cannot list */
 	FZN_MESSAGES_ERR_SEAL = -5,      /* the randomness or the seal refused */
-	FZN_MESSAGES_ERR_DEEP = -6,      /* past FZN_MESSAGES_WALK_MAX */
+	FZN_MESSAGES_ERR_DEEP = -6,      /* past FZN_MESSAGES_WALK_MAX: answered no more (sec 2006) */
 	FZN_MESSAGES_ERR_EQUIVOCATION = -7, /* another key is held for that row */
 	FZN_MESSAGES_ERR_GONE = -8,     /* that conversation's month was trimmed */
 	FZN_MESSAGES_ERR_WINDOW = -9,   /* a stream is held from part way: no rebuild */
@@ -308,12 +308,55 @@ fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
  * absorb makes the order the devices wrote them in. Past the first
  * `offset`, at most `cap` (FZN_MESSAGES_PAGE_MAX), `*count` of them, `*more`
  * nonzero when another follows. One conversation pages at any depth, a
- * page costing its own lines (sec 790); everyone's is DEEP when `offset`
- * and `cap` together pass FZN_MESSAGES_WALK_MAX.
+ * page costing its own lines where its index is clean (sec 790);
+ * everyone's at any depth too, walked to `offset` a page at a time (sec
+ * 2006), which costs the lines passed: `fzn_messages_page_after` costs a
+ * page's own.
  */
 fzn_messages_err_t fzn_messages_page(const fzn_messages_t *m,
                                      const uint8_t *contact, size_t offset, fzn_message_t *out,
                                      size_t cap, size_t *count, int *more);
+
+/*
+ * WHERE A PAGE ENDED, sec 2006: the last line given, by its place -- in
+ * the conversation's index, or in every line's order -- and by the line
+ * itself, its writing device and sequence, which no move changes. BEGUN 0
+ * asks from the newest, 1 after the line named, 2 past the oldest: nothing
+ * follows. The caller's to keep and hand back; nothing in it is a secret.
+ */
+typedef struct fzn_messages_place {
+	int begun;
+	uint64_t at;
+	uint8_t device[FZN_PUBKEY_LEN];
+	uint64_t seq;
+} fzn_messages_place_t;
+
+/*
+ * THE PAGE AFTER `*place`, sec 2006: as `fzn_messages_page` lists them,
+ * newest first, but from the line a place names rather than an offset, so
+ * a page costs its own lines at any depth -- one conversation's and
+ * everyone's alike -- however many pages came before it. `*place` is left
+ * at the last line given, for the next page; `*more` nonzero when another
+ * follows. A line put in below the place since, in its written place (sec
+ * 1987), moves the place's line up, and the line is found there; a place
+ * whose line is no longer held is read as where it was. Everyone's lines
+ * are each shown once within a page; an entry a crash doubled (sec 1987)
+ * may show on two. `cap` 1 to FZN_MESSAGES_PAGE_MAX.
+ */
+fzn_messages_err_t fzn_messages_page_after(const fzn_messages_t *m, const uint8_t *contact,
+                                           fzn_messages_place_t *place, fzn_message_t *out, size_t cap,
+                                           size_t *count, int *more);
+
+/* THE PLACE `offset` LINES FROM THE NEWEST, as `fzn_messages_page` counts
+ * them, for `fzn_messages_page_after` to go on from: what a caller given an
+ * offset pages on with. Costs the lines passed, but where one
+ * conversation's index is clean (sec 790), where it is a place. */
+fzn_messages_err_t fzn_messages_place_past(const fzn_messages_t *m, const uint8_t *contact, size_t offset,
+                                           fzn_messages_place_t *place);
+
+/* THE CONVERSATION AT `i`, sec 2006, in the order this store first held a
+ * line of each: 1 with its key in `contact`, 0 past the last. */
+int fzn_messages_conversation(const fzn_messages_t *m, uint64_t i, uint8_t contact[FZN_PUBKEY_LEN]);
 
 /*
  * THE LINES STILL OWED SOMETHING, sec 613: `contact`'s lines, oldest first,

@@ -184,6 +184,43 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 			return status(put, put_ctx, FZN_STATUS_ERROR, "no contact or group by that key");
 		break;
 	}
+	/* FROM WHERE THE LAST PAGE ENDED, sec 2006: the rows, then where this
+	 * page ended, then the STATUS. */
+	case FZN_MESSAGES_LOCAL_OP_LINES_AFTER: {
+		situ_view_t b, pv;
+		fzn_messages_place_t place;
+		uint8_t pb[64], row[64], out[80];
+		uint32_t pb_len = 0, row_len = 0, n = 0;
+		const char *why = NULL;
+		int more = 0;
+
+		if (fzn_messages_local_message_body_lines_after_view(v, &b) != SITU_OK
+		    || fzn_messages_local_lines_after_place_view(b, &pv) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		memset(&place, 0, sizeof(place));
+		place.begun = fzn_messages_local_place_begun_get(pv);
+		place.at = fzn_messages_local_place_at_get(pv);
+		memcpy(place.device, fzn_messages_local_place_device_ptr(pv), sizeof(place.device));
+		place.seq = fzn_messages_local_place_seq_get(pv);
+		listed = fzn_node_messages_lines_after_who(nm, fzn_messages_local_lines_after_who_ptr(b),
+		                                           fzn_messages_local_lines_after_who_len(b), &place,
+		                                           fzn_messages_local_lines_after_max_get(b), line_one, &w, &more,
+		                                           &why);
+		if (listed < 0)
+			return status(put, put_ctx, FZN_STATUS_ERROR, why);
+		if (listed && w.ok
+		    && (fzn_messages_local_place_build(pb, sizeof(pb), (uint8_t)place.begun, place.at, place.device, place.seq,
+		                                       &pb_len)
+		                != SITU_OK
+		        || fzn_messages_local_place_row_build(row, sizeof(row), pb, pb_len, (uint8_t)(more ? 1 : 0), &row_len)
+		                   != SITU_OK
+		        || fzn_messages_local_message_build_place_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len,
+		                                                      &n)
+		                   != SITU_OK
+		        || !put(put_ctx, out, n)))
+			w.ok = 0;
+		break;
+	}
 	/* THIS USER'S LINES NOT YET SETTLED, sec 1989: a row each, as `lines`
 	 * answers them, from the lines still to settle alone. */
 	case FZN_MESSAGES_LOCAL_OP_UNSETTLED:

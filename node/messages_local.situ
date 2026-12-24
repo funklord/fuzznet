@@ -44,6 +44,8 @@ enum op : u8 {
 	typing_groups = 164, // each group somebody types in, as `list typing groups`
 	drafts      = 165, // where something is typed and not sent, as `list draft`
 	draft_place = 166, // an answer: one place, and when it was kept
+	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
+	place_row   = 152, // an answer: where the page ended
 	default     = error,
 }
 
@@ -98,6 +100,35 @@ struct lines_ask {
 	u8   key[32];
 	u32  from;
 	u16  max;
+}
+
+// WHERE A PAGE ENDED, sec 2006: the last line given, by its place in the
+// conversation's index or everyone's order, and by the line there, its
+// writing DEVICE and SEQ, which no move changes. BEGUN 0 from the newest, 1
+// after the line named, 2 past the oldest. The client's to hand back as it
+// was given; nothing in it is a secret.
+struct place {
+	u8   begun [max = 2];
+	u64  at;
+	u8   device[32];
+	u64  seq;
+}
+
+// WHO a contact's or a group's name, `@NAME` for a group, or a key in hex,
+// as `list message` takes it; empty for everyone's. At most MAX rows after
+// PLACE, then a place_row, then the STATUS: a reader asks again from the
+// place it was given, and a page costs its own lines however deep.
+struct lines_after {
+	u8   who_len [max = 65];
+	u8   who[who_len];
+	u16  max;
+	place place;
+}
+
+// MORE 1 where another line follows PLACE.
+struct place_row {
+	place place;
+	u8   more [max = 1];
 }
 
 // KEY the conversation's, GROUP 1 when it is a group's, NAME this user's
@@ -312,6 +343,8 @@ struct message {
 		case op.typing_groups: nothing typing_groups;
 		case op.drafts:     nothing    drafts;
 		case op.draft_place: draft_place draft_place;
+		case op.lines_after: lines_after lines_after;
+		case op.place_row:  place_row  place_row;
 		default: error;
 	}
 }

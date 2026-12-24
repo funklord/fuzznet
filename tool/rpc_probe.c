@@ -203,6 +203,16 @@ int main(int argc, char **argv)
 	ASK(fzn_rpc_clock_list, &clocks);
 	ASK(fzn_rpc_clock_get, &clock);
 	probe_estate();
+	/* EVERYONE'S LINES FROM A PLACE, IN BINARY (sec 2006): a fresh host's
+	 * none, read with where the page ended, never asked as a verb. */
+	{
+		static fzn_rpc_inbox_entry_t lines[4];
+		fzn_rpc_lines_place_t place;
+		size_t line_count = 0;
+		int more = 0;
+		memset(&place, 0, sizeof(place));
+		BINARY(fzn_rpc_inbox_lines_after, "", 0, &place, lines, 4, &line_count, &more);
+	}
 	/* WHO MAY LOG IN, IN BINARY (sec 1959): a fresh host's logins for the
 	 * network read by the binary leg, never asked again as a verb, so a
 	 * host that routes none of the category is seen here. */

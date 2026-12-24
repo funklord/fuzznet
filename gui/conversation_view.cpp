@@ -447,6 +447,17 @@ struct about_lines {
 	bool group = false;
 };
 
+/* THE LINES HELD, sec 2006: the node's rows of every page shown, newest
+ * first -- a contact's as a group's, with no readers -- whose they are, and
+ * where the oldest page ended, for the next. */
+struct fzn_conversation_view::held {
+	QString of;
+	QVector<fzn_rpc_group_line_t> lines;
+	fzn_rpc_lines_place_t place;
+	bool more = false;
+	held() { memset(&place, 0, sizeof place); }
+};
+
 static QByteArray id_of(const fzn_rpc_inbox_entry_t *l)
 {
 	return QByteArray((const char *)l->commitment, (int)sizeof l->commitment);
@@ -618,7 +629,7 @@ struct fzn_conversation_view::saving {
 
 fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                              QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0), m_max(LINES_PAGE)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0), m_held(new held)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -958,6 +969,7 @@ fzn_conversation_view::~fzn_conversation_view()
 	delete m_drafts;
 	delete m_saving;
 	delete m_art;
+	delete m_held;
 	delete m_pictures;
 	delete m_voice;
 	delete m_voice_dir;
@@ -1020,7 +1032,8 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_records = !m_records;
 		apply_touch();
 	}
-	m_max = LINES_PAGE;
+	/* OPENED, ITS NEWEST PAGE: the older ones asked again for. */
+	m_held->of.clear();
 	return refresh();
 }
 
@@ -1044,84 +1057,145 @@ static void refresh_quiet(fzn_notice_line *notice, const QString &text)
 		notice->say(text, true);
 }
 
-/* A GROUP'S LINES, newest first as a contact's are, each with who wrote it;
- * the read position at the newest that came in, kept by the group's id. */
-static bool group_lines(fzn_gui_rpc *rpc, const QString &group, QListWidget *list, fzn_notice_line *status,
-                        uint32_t now, size_t max, bool *answered, bool mark)
+/* A PAGE OF THE OPEN CONVERSATION, newest first, after `*place` -- the
+ * newest page from a place zeroed -- asked by the line the last page ended
+ * at (sec 2006), so the node reads the page alone however deep. A group's
+ * by its name, a contact's by theirs. */
+bool fzn_conversation_view::ask_page(fzn_rpc_lines_place_t *place, QVector<fzn_rpc_group_line_t> *rows, int *more)
 {
-	QByteArray name = group.mid(1).toUtf8();
-	auto *lines = (fzn_rpc_group_line_t *)calloc(max, sizeof(fzn_rpc_group_line_t));
+	auto *page = (fzn_rpc_group_line_t *)calloc(LINES_PAGE, sizeof(fzn_rpc_group_line_t));
 	size_t count = 0, i;
-	const fzn_rpc_inbox_entry_t *newest_in = nullptr;
+	int rc;
 
-	*answered = true;
-	if (!lines)
+	rows->clear();
+	*more = 0;
+	if (!page)
 		return false;
-	if (fzn_rpc_group_lines(&rpc->c, name.constData(), (size_t)name.size(), lines, max, &count)
-	    != FZN_RPC_OK) {
-		status->say(failed_words(rpc), true);
-		*answered = rpc->c.answered;
+	if (m_contact.startsWith(QLatin1Char('@'))) {
+		const QByteArray name = m_contact.mid(1).toUtf8();
+
+		rc = fzn_rpc_group_lines_after(&m_rpc->c, name.constData(), (size_t)name.size(), place, page, LINES_PAGE,
+		                               &count, more);
+	} else {
+		auto *lines = (fzn_rpc_inbox_entry_t *)calloc(LINES_PAGE, sizeof(fzn_rpc_inbox_entry_t));
+		const QByteArray who = m_contact.toUtf8();
+
+		rc = lines ? fzn_rpc_inbox_lines_after(&m_rpc->c, who.constData(), (size_t)who.size(), place, lines,
+		                                       LINES_PAGE, &count, more)
+		           : FZN_RPC_ERR_STORAGE_IO;
+		for (i = 0; lines && i < count; i++)
+			page[i].line = lines[i];
 		free(lines);
-		return false;
 	}
-	list->clear();
+	if (rc == FZN_RPC_OK)
+		for (i = 0; i < count; i++)
+			*rows << page[i];
+	free(page);
+	return rc == FZN_RPC_OK;
+}
+
+/* ONE LINE'S ROW: its words, a reply's quote and its reactions from what
+ * is held, who wrote it -- this user, the contact, or a group's member --
+ * and where it has got to. */
+QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h, const about_lines &about,
+                                                  uint32_t now) const
+{
+	const fzn_rpc_inbox_entry_t *l = &h.line;
+	char who[4u * FZN_RPC_PEER_NAME_MAX + 1u];
+	QString writer = m_contact;
+
+	if (about.group) {
+		fzn_rpc_tty_escape(l->sender_name, l->sender_name_len, who, sizeof who);
+		writer = QString::fromUtf8(who);
+	}
+	const QString said = shown_words(l, about);
+	const QString state = state_words(l, about.group ? h.read_by : 0u);
+	auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
+	                                         .arg(when_words(now, l->stime), l->outgoing ? tr("You") : writer, said)
+	                                 + state);
+	item->setData(ROLE_ID, id_of(l));
+	item->setData(ROLE_AT, (qulonglong)l->stime);
+	item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
+	item->setData(ROLE_REACTED, about.reactions.value(id_of(l)).contains(QByteArray("\001")));
+	item->setData(ROLE_FILE, file_of(l->text, l->text_len));
+	item->setData(ROLE_RAW, raw_of(l, about));
+	item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
+	item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
+	item->setData(ROLE_IN, !l->outgoing);
+	item->setData(ROLE_BODY, l->outgoing || !about.group ? said : QStringLiteral("%1\n%2").arg(writer, said));
+	item->setData(ROLE_META, when_words(now, l->stime) + state);
+	return item;
+}
+
+/* WHAT IS HELD, GATHERED: each line's words and what other lines say of it,
+ * oldest first, over every page held. */
+static void gather_held(const QVector<fzn_rpc_group_line_t> &held, bool group, about_lines *about)
+{
 	QVector<const fzn_rpc_inbox_entry_t *> oldest_first;
+
+	about->group = group;
+	for (int i = held.size(); i-- > 0;)
+		oldest_first << &held[i].line;
+	gather(oldest_first, about);
+}
+
+/* EVERY LINE HELD, DRAWN, oldest at the top, with the calls among them;
+ * and the conversation read at the newest that came in, where `mark`. The
+ * node is asked nothing of the lines: they are what the pages gave. */
+void fzn_conversation_view::draw_held(bool mark, uint32_t now)
+{
+	const bool group = m_contact.startsWith(QLatin1Char('@'));
+	const fzn_rpc_inbox_entry_t *newest_in = nullptr;
 	about_lines about;
-	about.group = true;
-	for (i = count; i-- > 0;)
-		oldest_first << &lines[i].line;
-	gather(oldest_first, &about);
-	for (i = count; i-- > 0;) {
-		const fzn_rpc_inbox_entry_t *l = &lines[i].line;
-		char who[4u * FZN_RPC_PEER_NAME_MAX + 1u];
-		QByteArray to, reaction;
+	QByteArray to, reaction;
+
+	gather_held(m_held->lines, group, &about);
+	m_lines->clear();
+	for (int i = m_held->lines.size(); i-- > 0;) {
+		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
 
 		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282), and an
 		 * edit in it (sec 1783). */
 		if (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))
 			continue;
-		fzn_rpc_tty_escape(l->sender_name, l->sender_name_len, who, sizeof who);
-		const QString said = shown_words(l, about);
-		auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
-		                      .arg(when_words(now, l->stime),
-		                           l->outgoing ? QObject::tr("You") : QString::fromUtf8(who), said)
-		                       + state_words(l, lines[i].read_by));
-		item->setData(ROLE_ID, id_of(l));
-		item->setData(ROLE_AT, (qulonglong)l->stime);
-		item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
-		item->setData(ROLE_REACTED, about.reactions.value(id_of(l)).contains(QByteArray("\001")));
-		item->setData(ROLE_FILE, file_of(l->text, l->text_len));
-		item->setData(ROLE_RAW, raw_of(l, about));
-		item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
-		item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
-		item->setData(ROLE_IN, !l->outgoing);
-		item->setData(ROLE_BODY, l->outgoing ? said
-		                                     : QStringLiteral("%1\n%2").arg(QString::fromUtf8(who), said));
-		item->setData(ROLE_META, when_words(now, l->stime) + state_words(l, lines[i].read_by));
-		list->addItem(item);
+		m_lines->addItem(line_item(m_held->lines[i], about, now));
 	}
-	for (i = 0; i < count && !newest_in; i++)
-		if (!lines[i].line.outgoing)
-			newest_in = &lines[i].line;
+	/* THE CALLS AMONG THE LINES, a group's too (sec 1984); past the oldest
+	 * shown only where every line is. */
+	merge_calls(m_held->more, now);
+	m_older->setEnabled(m_held->more);
+	for (int i = 0; i < m_held->lines.size() && !newest_in; i++)
+		if (!m_held->lines[i].line.outgoing)
+			newest_in = &m_held->lines[i].line;
 	/* EMPTY, SAID KINDLY, as fuzzypickles' does (its sec 286): a blank
 	 * page read as one still loading. */
-	refresh_quiet(status, count ? QString() : QObject::tr("No messages in %1 yet.").arg(group.mid(1)));
+	refresh_quiet(m_notice, !m_held->lines.isEmpty() ? QString()
+	                        : group ? tr("No messages in %1 yet.").arg(m_contact.mid(1))
+	                                : tr("No messages with %1 yet. Say hello!").arg(m_contact));
 	if (newest_in && mark) {
-		static fzn_rpc_group_list_resp_t groups;
-		QByteArray by_id;
-		if (fzn_rpc_group_list(&rpc->c, &groups) == FZN_RPC_OK)
-			for (i = 0; i < groups.count && by_id.isEmpty(); i++)
-				if (groups.entries[i].name_len == (size_t)name.size()
-				    && !memcmp(groups.entries[i].name, name.constData(), (size_t)name.size()))
-					by_id = "@" + QByteArray((const char *)groups.entries[i].chat_id, 32).toHex();
-		if (by_id.isEmpty()
-		    || fzn_rpc_message_read(&rpc->c, by_id.constData(), (size_t)by_id.size(),
-		                            newest_in->commitment)
+		/* READ HERE IS READ EVERYWHERE: the node keeps the position and
+		 * syncs it to this user's other devices (sec 528); a group's by its
+		 * id, which no rename moves. Said, not failed, when the node will
+		 * not take it -- the lines are shown either way. */
+		QByteArray by = m_contact.toUtf8();
+		if (group) {
+			static fzn_rpc_group_list_resp_t groups;
+			const QByteArray name = m_contact.mid(1).toUtf8();
+
+			by.clear();
+			if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
+				for (size_t i = 0; i < groups.count && by.isEmpty(); i++)
+					if (groups.entries[i].name_len == (size_t)name.size()
+					    && !memcmp(groups.entries[i].name, name.constData(), (size_t)name.size()))
+						by = "@" + QByteArray((const char *)groups.entries[i].chat_id, 32).toHex();
+		}
+		if (by.isEmpty()
+		    || fzn_rpc_message_read(&m_rpc->c, by.constData(), (size_t)by.size(), newest_in->commitment)
 		               != FZN_RPC_OK)
-			status->say(QObject::tr("Shown, but not marked read: %1").arg(failed_words(rpc)), true);
+			m_notice->say(tr("Shown, but not marked read: %1").arg(failed_words(m_rpc)), true);
 	}
-	free(lines);
-	return true;
+	draw_stickers();
+	draw_pictures();
 }
 
 /* WHAT KEEPS A ROW CHOSEN ACROSS A REFRESH: a line's id, a call's start
@@ -1220,6 +1294,40 @@ void fzn_conversation_view::merge_calls(bool full, uint32_t now)
 		item->setData(ROLE_BODY, said);
 		item->setData(ROLE_META, when_words(now, past[i].started));
 		m_lines->insertItem(at, item);
+	}
+}
+
+/* THE CALLS OF AN OLDER PAGE, sec 2006: rung before the first row shown
+ * until now, at `rows`, and -- where older lines remain -- after the page's
+ * oldest line, each placed among the page's `rows` by when it was rung. */
+void fzn_conversation_view::merge_calls_between(int rows, uint32_t now)
+{
+	fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
+	const QByteArray who = m_contact.toUtf8();
+	size_t n = 0, i;
+
+	if (rows <= 0
+	    || fzn_rpc_call_history(&m_rpc->c, who.constData(), (size_t)who.size(), past, FZN_RPC_CALL_HISTORY_MAX, &n)
+	               != FZN_RPC_OK)
+		return;
+	const qulonglong below = rows < m_lines->count() ? m_lines->item(rows)->data(ROLE_AT).toULongLong() : ~0ull;
+	const qulonglong from = m_held->more ? m_lines->item(0)->data(ROLE_AT).toULongLong() : 0u;
+	for (i = 0; i < n; i++) {
+		int at = rows;
+
+		if (past[i].started < from || past[i].started >= below)
+			continue;
+		while (at > 0 && m_lines->item(at - 1)->data(ROLE_AT).toULongLong() > past[i].started)
+			at--;
+		const QString said = call_words(past[i], m_contact);
+		auto *item = new QListWidgetItem(QStringLiteral("%1 %2").arg(when_words(now, past[i].started), said));
+		item->setData(ROLE_AT, (qulonglong)past[i].started);
+		item->setData(ROLE_CALL, true);
+		item->setData(ROLE_IN, !past[i].out);
+		item->setData(ROLE_BODY, said);
+		item->setData(ROLE_META, when_words(now, past[i].started));
+		m_lines->insertItem(at, item);
+		rows++;
 	}
 }
 
@@ -1597,87 +1705,40 @@ bool fzn_conversation_view::fill_lines()
 		m_mark_owed = true;
 	if (m_contact.isEmpty())
 		return false;
-	if (m_contact.startsWith(QLatin1Char('@'))) {
-		bool answered = true;
-		const uint32_t at = m_now ? m_now : (uint32_t)time(NULL);
-		if (!group_lines(m_rpc, m_contact, m_lines, m_notice, at, m_max, &answered, mark))
-			return answered;
-		const bool full = (size_t)m_lines->count() >= m_max;
-		/* THE GROUP'S CALLS AMONG ITS LINES, sec 1984, as a contact's are. */
-		merge_calls(full, at);
-		m_older->setEnabled(full);
-		draw_stickers();
-		draw_pictures();
-		return true;
-	}
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
-	QByteArray who = m_contact.toUtf8();
-	auto *lines = (fzn_rpc_inbox_entry_t *)calloc(m_max, sizeof(fzn_rpc_inbox_entry_t));
-	size_t count = 0, i;
-	const fzn_rpc_inbox_entry_t *newest_in = nullptr;
+	fzn_rpc_lines_place_t place;
+	QVector<fzn_rpc_group_line_t> page;
+	int more = 0;
 
-	if (!lines)
-		return false;
-	if (fzn_rpc_inbox_lines(&m_rpc->c, who.constData(), (size_t)who.size(), lines, m_max, &count)
-	    != FZN_RPC_OK) {
+	/* THE NEWEST PAGE ALONE, sec 2006. */
+	memset(&place, 0, sizeof place);
+	if (!ask_page(&place, &page, &more)) {
 		m_notice->say(failed_words(m_rpc), true);
-		free(lines);
 		return m_rpc->c.answered;
 	}
-	m_lines->clear();
-	QVector<const fzn_rpc_inbox_entry_t *> oldest_first;
-	about_lines about;
-	for (i = count; i-- > 0;)
-		oldest_first << &lines[i];
-	gather(oldest_first, &about);
-	/* NEWEST FIRST from the node; shown oldest at the top. */
-	for (i = count; i-- > 0;) {
-		const fzn_rpc_inbox_entry_t *l = &lines[i];
-		QByteArray to, reaction;
+	/* WHAT IS HELD OF OLDER PAGES KEPT, from the newest page's oldest line
+	 * down: lines change near the end -- arrive, are delivered, read --
+	 * and a page further back is what it was. Where the newest page does
+	 * not reach what is held, more came than a page, and the older pages
+	 * are let go, to be asked again. */
+	int joined = -1;
+	if (m_held->of == m_contact && more && !page.isEmpty()) {
+		const QByteArray oldest = id_of(&page.last().line);
 
-		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282), and an
-		 * edit in it (sec 1783). */
-		if (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))
-			continue;
-		const QString said = shown_words(l, about);
-		auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
-		                         .arg(when_words(now, l->stime), l->outgoing ? tr("You") : m_contact, said)
-		                 + state_words(l));
-		item->setData(ROLE_ID, id_of(l));
-		item->setData(ROLE_FILE, file_of(l->text, l->text_len));
-		item->setData(ROLE_RAW, raw_of(l, about));
-		item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
-		item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
-		item->setData(ROLE_IN, !l->outgoing);
-		item->setData(ROLE_BODY, said);
-		item->setData(ROLE_META, when_words(now, l->stime) + state_words(l));
-		item->setData(ROLE_AT, (qulonglong)l->stime);
-		item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
-		item->setData(ROLE_REACTED, about.reactions.value(id_of(l)).contains(QByteArray("\001")));
-		m_lines->addItem(item);
+		for (int i = 0; i < m_held->lines.size() && joined < 0; i++)
+			if (id_of(&m_held->lines[i].line) == oldest)
+				joined = i;
 	}
-	merge_calls(count >= m_max, now);
-	for (i = 0; i < count && !newest_in; i++)
-		if (!lines[i].outgoing)
-			newest_in = &lines[i];
-	/* READ HERE IS READ EVERYWHERE: the node keeps the position and syncs
-	 * it to this user's other devices (sec 528). Said, not failed, when the
-	 * node will not take it -- the lines are shown either way. */
-	if (newest_in && mark
-	    && fzn_rpc_message_read(&m_rpc->c, who.constData(), (size_t)who.size(), newest_in->commitment)
-	               != FZN_RPC_OK) {
-		m_notice->say(tr("Shown, but not marked read: %1").arg(failed_words(m_rpc)), true);
-		free(lines);
-		draw_stickers();
-		draw_pictures();
-		return true;
+	if (joined >= 0) {
+		page += m_held->lines.mid(joined + 1);
+		m_held->lines = page;
+	} else {
+		m_held->of = m_contact;
+		m_held->lines = page;
+		m_held->place = place;
+		m_held->more = more != 0;
 	}
-	refresh_quiet(m_notice, count ? QString() : tr("No messages with %1 yet. Say hello!").arg(m_contact));
-	/* A FULL PAGE MAY HAVE MORE BEHIND IT. */
-	m_older->setEnabled(count >= m_max);
-	free(lines);
-	draw_stickers();
-	draw_pictures();
+	draw_held(mark, now);
 	return true;
 }
 
@@ -2776,12 +2837,79 @@ bool fzn_conversation_view::show_line(const QByteArray &id)
 	return false;
 }
 
+/* THE NEXT PAGE BACK, ALONE, sec 2006: asked from where the oldest held
+ * ended and put above the lines shown, each row of these alone made; a row
+ * shown already changes only where an older line now says something of it
+ * -- the line a reply quotes, now held. The reader's place stays where it
+ * was. It asked a page more of every line and drew them all again. */
 bool fzn_conversation_view::show_older()
 {
-	if (m_contact.isEmpty())
+	if (m_contact.isEmpty() || m_held->of != m_contact)
 		return false;
-	m_max += LINES_PAGE;
-	return refresh();
+	if (!m_held->more)
+		return true;
+	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
+	const bool group = m_contact.startsWith(QLatin1Char('@'));
+	fzn_rpc_lines_place_t place = m_held->place;
+	QVector<fzn_rpc_group_line_t> page;
+	int more = 0;
+
+	if (!ask_page(&place, &page, &more)) {
+		m_notice->say(failed_words(m_rpc), true);
+		return false;
+	}
+	QListWidgetItem *top = m_lines->itemAt(4, 4);
+	const int had = m_held->lines.size();
+	QSet<QByteArray> new_ids;
+	for (const fzn_rpc_group_line_t &h : page)
+		new_ids.insert(id_of(&h.line));
+	m_held->lines += page;
+	m_held->place = place;
+	m_held->more = more != 0;
+	about_lines about;
+	QByteArray to, reaction;
+	uint8_t quoted[FZN_MESSAGE_ID_LEN];
+	size_t at = 0;
+
+	gather_held(m_held->lines, group, &about);
+	/* THE ROWS SHOWN ALREADY that quote a line of this page, or name one,
+	 * said again: theirs was "a line not shown". */
+	for (int r = 0; r < m_lines->count(); r++) {
+		QListWidgetItem *item = m_lines->item(r);
+		const QByteArray id = item->data(ROLE_ID).toByteArray();
+
+		for (int i = 0; !id.isEmpty() && i < had; i++) {
+			const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
+
+			if (id_of(l) != id)
+				continue;
+			if (fzn_message_reply_parse(l->text, l->text_len, quoted, &at)
+			    && new_ids.contains(QByteArray((const char *)quoted, (int)sizeof quoted))) {
+				QListWidgetItem *again = line_item(m_held->lines[i], about, now);
+				item->setText(again->text());
+				item->setData(ROLE_BODY, again->data(ROLE_BODY));
+				delete again;
+			}
+			break;
+		}
+	}
+	/* THE PAGE'S ROWS, oldest at the top, above what is shown. */
+	int row = 0;
+	for (int i = m_held->lines.size(); i-- > had;) {
+		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
+
+		if (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))
+			continue;
+		m_lines->insertItem(row++, line_item(m_held->lines[i], about, now));
+	}
+	/* ITS CALLS, rung between its oldest line and the first shown. */
+	merge_calls_between(row, now);
+	m_older->setEnabled(m_held->more);
+	if (top)
+		m_lines->scrollToItem(top, QAbstractItemView::PositionAtTop);
+	draw_stickers();
+	draw_pictures();
+	return true;
 }
 
 bool fzn_conversation_view::send_file(const QString &path) { return send_file_to(m_contact, path); }

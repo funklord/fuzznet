@@ -35,6 +35,7 @@
 #include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 #include <stdint.h>
@@ -356,6 +357,7 @@ private:
 	bool send_line(const QByteArray &text);
 	bool refresh_lines();
 	void merge_calls(bool full, uint32_t now);
+	void merge_calls_between(int rows, uint32_t now);
 	void offer_for(class QListWidgetItem *item);
 	/* THE LINE CHOSEN, by its text, kept across a refresh (sec 1253). */
 	QString m_chosen;
@@ -548,7 +550,18 @@ private:
 	QPushButton *m_older;
 	QPushButton *m_send_file;
 	QPushButton *m_react;
-	size_t m_max; /* the most lines shown, a page more for each "older" */
+	/* THE LINES HELD, sec 2006: every page the node gave, newest first,
+	 * and where the oldest ended -- so "Older lines" asks the next page
+	 * alone and adds it alone, and a refresh asks the newest page and
+	 * draws the rest from what is held, where each asked every line
+	 * shown again and drew them all (fuzzypickles' year: 4.1 s at the
+	 * 35th page). */
+	struct held;
+	held *m_held;
+	bool ask_page(struct fzn_rpc_lines_place *place, QVector<struct fzn_rpc_group_line> *rows, int *more);
+	class QListWidgetItem *line_item(const struct fzn_rpc_group_line &h, const struct about_lines &about,
+	                                 uint32_t now) const;
+	void draw_held(bool mark, uint32_t now);
 	class fzn_notice_line *m_notice;
 };
 
