@@ -24,9 +24,12 @@ static int checks, failures;
 	} while (0)
 
 #define APP "5555555555555555555555555555555555555555555555555555555555555555"
+#define OTHER "6666666666666666666666666666666666666666666666666666666666666666"
 
 static QStringList asked;
 static bool in;
+/* A SECOND APP LET IN, AND NOT ANSWERED FOR (sec 2028). */
+static bool silent_in, other_in;
 
 static size_t node(void *, const char *line, char *reply, size_t cap)
 {
@@ -34,8 +37,18 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 	QByteArray r = "unsupported";
 
 	asked << QString::fromUtf8(l);
-	if (l == "list client")
+	if (l == "list client" && other_in)
+		r = in ? "ok 2 " APP ",hydra,events:look,object:use " OTHER ",netcfgd,events:look"
+		       : "ok 1 " OTHER ",netcfgd,events:look";
+	else if (l == "list client")
 		r = in ? "ok 1 " APP ",hydra,events:look,object:use" : "ok 0";
+	else if (l == "add client ef56 netcfgd events:look" && silent_in) {
+		other_in = true;
+		return 0;
+	} else if (l == "remove client " OTHER) {
+		other_in = false;
+		r = "ok";
+	}
 	else if (l == "add client ab12 hydra events:look object:use") {
 		in = true;
 		r = "ok FZP1:THECARD";
@@ -80,8 +93,22 @@ int main(int argc, char **argv)
 	CHECK(v.let_in() && v.card() == "FZP1:THECARD" && v.status().startsWith("Let in."), "the app is not let in, or its card not shown");
 	CHECK(v.apps() == QStringList{ "hydra, which may look at events, use object" }, "what the app may do is not listed");
 	fzn_test_shot(&v, "clients_view");
+	/* THE CARD KEPT UNTIL IT IS GIVEN, sec 2028: another let in would put it out. */
 	v.set_code(QStringLiteral("cd34"));
+	CHECK(!v.let_in() && v.card() == "FZP1:THECARD" && v.status().contains("not given"),
+	      "a card not yet given was lost to the next app let in");
+	v.card_given();
+	CHECK(v.card().isEmpty(), "a card given stayed on the screen");
 	CHECK(!v.let_in() && v.status().startsWith("Not let in: already paired"), "why it was not let in is not said");
+	/* NOT ANSWERED FOR, sec 2028: the node lets the app in, and nobody saw its card. */
+	silent_in = true;
+	v.set_code(QStringLiteral("ef56"));
+	v.set_list_file(written(dir, "netcfgd.list", "netcfgd\n  events:look\n"));
+	CHECK(!v.let_in() && v.card().isEmpty() && v.status().contains("netcfgd") && v.status().contains("card")
+	              && v.status().contains("Let it go"),
+	      "an app let in whose card nobody saw was not said, nor what to do");
+	silent_in = false;
+	CHECK(v.let_go() && !other_in && v.apps().size() == 1, "the app whose card nobody saw was not the one chosen to let go");
 
 	/* LET GO at one press. */
 	CHECK(!v.let_go(), "an app went with none chosen");

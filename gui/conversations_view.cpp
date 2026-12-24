@@ -35,6 +35,7 @@ extern "C" {
 #include <QLabel>
 #include <QMenu>
 #include "conversation_export.h"
+#include "share_reach.h"
 #include <QPainter>
 #include <QPixmap>
 #include <QLineEdit>
@@ -1545,13 +1546,17 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 			say(failed_words(m_rpc));
 			return false;
 		}
-		say(on ? tr("%1 can see your position now.").arg(to)
-		                     : tr("%1 no longer sees your position.").arg(to));
+		/* HELD HERE ALONE, sec 2028: a device that may not write the estate's
+		 * settings changes only its own share, and the others go on serving it. */
+		if (!siblings)
+			say(fzn_share_here_only_words(to, on));
+		else
+			say(on ? tr("%1 can see your position now.").arg(to) : tr("%1 no longer sees your position.").arg(to));
 		/* THE HOST TOLD (sec 1513), so it can say what is true of this
 		 * device -- location switched off here, a permission not yet
-		 * given -- which a grant alone does not. */
+		 * given -- which a grant alone does not; and how far it reached. */
 		if (m_location_told)
-			m_location_told(to, on);
+			m_location_told(to, on, siblings != 0);
 		return true;
 	}
 	if (action == fzn_export_words())

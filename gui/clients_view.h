@@ -39,6 +39,9 @@ public:
 	void set_code(const QString &code);
 	void set_list_file(const QString &path);
 	bool let_in();
+	/* THE CARD GIVEN, sec 2028: it stays on the screen until the person says so, and
+	 * nothing else let in puts it out. */
+	void card_given();
 	void choose(int app);
 	bool let_go();
 
@@ -53,7 +56,7 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	QListWidget *m_apps;
 	QLineEdit *m_code, *m_list, *m_card;
-	QPushButton *m_choose, *m_let_in, *m_let_go;
+	QPushButton *m_choose, *m_let_in, *m_let_go, *m_card_given;
 	QLabel *m_none, *m_asks, *m_status;
 	QStringList m_keys;
 	QString m_list_text;

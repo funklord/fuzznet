@@ -264,10 +264,17 @@ bool fzn_call_bar::refresh()
 	 * stopped the sound of the one up while it rang (fuzzypickles' media
 	 * walk). */
 	m_up_id = up ? QString::fromLatin1(up->id) : QString();
-	carry(m_up_id, up != nullptr);
+	/* HUNG UP HERE, whatever the node said, sec 2028: a call the node still
+	 * lists after Hang up carries no sound and no picture from this end. */
+	for (auto it = m_hung.begin(); it != m_hung.end();)
+		it = m_seen.contains(it.key()) ? std::next(it) : m_hung.erase(it);
+	const bool hung = up && m_hung.contains(m_up_id);
+	carry(m_up_id, up != nullptr && !hung);
 	/* A VIDEO CALL STARTS WITH THE CAMERA ON, once: turned off, it stays
 	 * off for the rest of the call (sec 1491). No call up, it goes off. */
-	if (m_video && up && (up->kinds & 2) && !m_camera_begun.contains(m_up_id)) {
+	if (hung && m_camera->isChecked())
+		set_camera(false);
+	else if (m_video && up && !hung && (up->kinds & 2) && !m_camera_begun.contains(m_up_id)) {
 		m_camera_begun.insert(m_up_id, true);
 		set_camera(true);
 	} else if (m_video && !up && m_camera->isChecked())
@@ -320,6 +327,15 @@ QString fzn_call_bar::answer_ending(const seen &up)
 QString fzn_call_bar::up_words(const QString &id) const
 {
 	const seen s = m_seen.value(id);
+	/* HUNG UP HERE AND STILL HELD, sec 2028: said, with what is off. */
+	const auto hung = m_hung.constFind(id);
+	if (hung != m_hung.constEnd())
+		return s.group.isEmpty() ? tr("Hung up here, but the node still holds the call with %1: %2. Your microphone and "
+		                              "camera are off; Hang up again to end it.")
+		                                   .arg(s.who, *hung)
+		                         : tr("Hung up here, but the node still holds the call in %1: %2. Your microphone and "
+		                              "camera are off; Hang up again to end it.")
+		                                   .arg(s.group, *hung);
 	const QString what = carries(s.kinds);
 	const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
 	                        : m_video                     ? m_video->trouble()
@@ -360,6 +376,11 @@ void fzn_call_bar::say_shown()
 		m_said->setText(tr("Calling %1 (%2)...").arg(m_who, what));
 	else
 		m_said->setText(up_words(m_id));
+	/* A REFUSAL SAID FOR A FEW SECONDS, sec 2028, before the call it was of. */
+	if (!m_refused.isEmpty() && now() - m_refused_at < FZN_CALL_BAR_ENDED_S)
+		m_said->setText(m_refused + QLatin1Char(' ') + m_said->text());
+	else
+		m_refused.clear();
 }
 
 void fzn_call_bar::tick()
@@ -471,6 +492,20 @@ void fzn_call_bar::as_screen(bool on)
 	m_answer->setStyleSheet(on ? QStringLiteral("QPushButton { background: #188038; color: white; }") : QString());
 }
 
+/* WHY THE NODE DID NOT DO IT, in words for the bar. */
+QString fzn_call_bar::why_not() const
+{
+	return fzn_gui_rpc_unanswered(m_rpc) || !m_rpc->c.error[0] ? tr("the node did not answer") : QString::fromUtf8(m_rpc->c.error);
+}
+
+/* THIS END'S MICROPHONE AND CAMERA OFF, whatever the node answered (sec 2028). */
+void fzn_call_bar::stop_media()
+{
+	carry(QString(), false);
+	if (m_camera->isChecked())
+		set_camera(false);
+}
+
 bool fzn_call_bar::respond_to(const QString &call, const char *what)
 {
 	const QByteArray id = call.toLatin1();
@@ -501,8 +536,22 @@ bool fzn_call_bar::respond(const char *what, int state)
 		for (auto it = m_seen.constBegin(); it != m_seen.constEnd(); ++it)
 			if (it.key() != m_id && (it->state == FZN_RPC_UP || it->state == FZN_RPC_RINGING_OUT))
 				ending << it.key();
-	if (m_id.isEmpty() || m_state != state || !respond_to(m_id, what))
+	if (m_id.isEmpty() || m_state != state)
 		return false;
+	if (!respond_to(m_id, what)) {
+		/* REFUSED, OR NOT ANSWERED, SAID, sec 2028: the press did nothing the
+		 * bar showed, and a ring hung up keeps nothing of this end's on. */
+		const QString why = why_not();
+
+		if (!strcmp(what, "hangup"))
+			stop_media();
+		m_refused = !strcmp(what, "answer")    ? tr("Could not answer the call: %1.").arg(why)
+		            : !strcmp(what, "decline") ? tr("Could not decline the call: %1.").arg(why)
+		                                       : tr("Could not end the call: %1.").arg(why);
+		m_refused_at = now();
+		say_shown();
+		return false;
+	}
 	/* ANSWERED OVER A CALL UP, the one up ended, as a phone's "end and
 	 * answer": both stood up, the bar saying only the new one. */
 	for (const QString &other : ending)
@@ -524,8 +573,15 @@ bool fzn_call_bar::decline() { return respond("decline", FZN_RPC_RINGING_IN); }
 bool fzn_call_bar::hang_up()
 {
 	if (!m_up_id.isEmpty()) {
-		if (!respond_to(m_up_id, "hangup"))
+		/* OFF HERE WHATEVER THE NODE ANSWERS, sec 2028: refused or not answered
+		 * for, the microphone and camera went on with the call still up. */
+		if (!respond_to(m_up_id, "hangup")) {
+			m_hung.insert(m_up_id, why_not());
+			stop_media();
+			if (!m_id.isEmpty())
+				say_shown();
 			return false;
+		}
 		refresh();
 		return true;
 	}

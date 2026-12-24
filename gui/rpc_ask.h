@@ -49,13 +49,17 @@ static inline int fzn_gui_rpc_answer(void *ctx, const char *verb, const char *ar
  * where it refused before asking -- a name already held, a host's own
  * setting -- and "the node did not answer" only when nothing could be asked
  * of it. `answered` alone cannot tell those apart, since a refusal made
- * before asking leaves it 0 as silence does (sec 1107). */
+ * before asking leaves it 0 as silence does (sec 1107). `unanswered` is that
+ * silence alone: an act the node may have done without saying so (sec 2028). */
+static inline bool fzn_gui_rpc_unanswered(const fzn_gui_rpc *r)
+{
+	return !r->c.answered
+	       && (r->c.error_code == FZN_RPC_ERR_SEND_FAILED || r->c.error_code == FZN_RPC_ERR_NO_PEER_TRANSPORT);
+}
+
 static inline const char *fzn_gui_rpc_silent(const fzn_gui_rpc *r)
 {
-	return !r->c.answered && (r->c.error_code == FZN_RPC_ERR_SEND_FAILED
-	                          || r->c.error_code == FZN_RPC_ERR_NO_PEER_TRANSPORT)
-	               ? "The node did not answer."
-	               : r->c.error;
+	return fzn_gui_rpc_unanswered(r) ? "The node did not answer." : r->c.error;
 }
 
 /* WEAK HERE, sec 1181: a program that links no `notebook_view.o` -- a

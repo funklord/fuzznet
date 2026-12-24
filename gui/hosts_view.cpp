@@ -113,6 +113,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* AND PUT AWAY SOONER, once the device that is not yours is out (fuzzypickles, 20261223T1358Z). */
 	m_spare_away = new QPushButton(tr("Put the spare away"), this);
 	m_spare_away->hide();
+	/* A SPARE NOBODY SAW, taken out, sec 2028. */
+	m_spare_drop = new QPushButton(tr("Take out the spare nobody saw"), this);
+	m_spare_drop->hide();
 	/* RESET, sec 1215: the button stays off until this host's name is
 	 * typed in full, so no slip of a finger reaches it. */
 	m_reset_note = fzn_plain_label(this);
@@ -224,6 +227,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_spare_said->hide();
 	more->addWidget(m_spare_said);
 	more->addWidget(m_spare_away, 0, Qt::AlignLeft);
+	more->addWidget(m_spare_drop, 0, Qt::AlignLeft);
 	/* THE SECRET, sec 1938: a spare in one's head, an hour to open. */
 	auto *secret_note = fzn_plain_label(tr("A secret is a spare you keep in your head: three made-up words. Opening it takes "
 	                                       "an hour of this device's work, so whoever guesses at it guesses slowly."),
@@ -406,6 +410,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			m_spare_typed->clear();
 	});
 	connect(m_spare_away, &QPushButton::clicked, [this]() { (void)put_spare_away(); });
+	connect(m_spare_drop, &QPushButton::clicked, [this]() { (void)take_out_unseen_spare(); });
 	connect(m_reset_typed, &QLineEdit::textChanged, [this](const QString &t) {
 		m_reset->setEnabled(!m_reset_phrase.isEmpty() && t == m_reset_phrase);
 	});
@@ -973,11 +978,34 @@ static QString in_fours(const QString &text)
 bool fzn_hosts_view::make_spare()
 {
 	char text[FZN_RPC_SPARE_TEXT + 1], key[65];
+	QStringList before;
 
+	/* THE KEYS THERE BEFORE, sec 2028: a make the node does not answer for may
+	 * have made one, and the next list says which is new. */
+	{
+		fzn_rpc_spare_t rows[32];
+		size_t count = 0;
+
+		if (fzn_rpc_spare_list(&m_rpc->c, rows, sizeof rows / sizeof rows[0], &count) == FZN_RPC_OK)
+			for (size_t i = 0; i < count && i < sizeof rows / sizeof rows[0]; i++)
+				before << QString::fromLatin1(rows[i].key).toLower();
+	}
 	if (fzn_rpc_spare_make(&m_rpc->c, text, sizeof text, key) != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
+		const bool silent = fzn_gui_rpc_unanswered(m_rpc);
+		const QString why = failed_words(m_rpc);
+
+		if (silent) {
+			m_spare_before = before;
+			m_spare_unsure = true;
+		}
+		read_spares();
+		say(silent ? tr("The node did not answer: it may have made a spare that nobody saw, which nobody can use. "
+		                "Where it did, it is said beside the spares, to be taken out; then make another.")
+		           : why);
 		return false;
 	}
+	/* NOT COUNTED UNTIL WRITTEN DOWN, sec 2028. */
+	m_spare_unconfirmed << QString::fromLatin1(key).toLower();
 	m_spare_text->setPlainText(in_fours(QString::fromLatin1(text)));
 	memset(text, 0, sizeof text);
 	{
@@ -1002,6 +1030,7 @@ bool fzn_hosts_view::make_spare()
 
 void fzn_hosts_view::spare_written()
 {
+	m_spare_unconfirmed.clear();
 	m_spare_text->clear();
 	m_spare_text->hide();
 	m_spare_written->hide();
@@ -1123,16 +1152,49 @@ void fzn_hosts_view::read_spares()
 	size_t count = 0;
 
 	if (fzn_rpc_spare_list(&m_rpc->c, rows, sizeof rows / sizeof rows[0], &count) != FZN_RPC_OK) {
-		m_spares->clear();
-	} else if (!count) {
-		m_spares->setText(tr("You have no spare."));
+		m_spares->setText(m_spare_unsure ? tr("A spare may have been made that nobody saw: this is said once the node answers.")
+		                                 : QString());
 	} else {
-		QStringList made;
+		/* COUNTED ONLY WHERE SOMEBODY HAS IT, sec 2028: "You have 1 spare" of
+		 * one never written down, or made unseen, was one nobody had. */
+		QStringList made, keys;
+		int pending = 0;
 
 		for (size_t i = 0; i < count && i < sizeof rows / sizeof rows[0]; i++)
+			keys << QString::fromLatin1(rows[i].key).toLower();
+		if (m_spare_unsure) {
+			for (const QString &k : keys)
+				if (!m_spare_before.contains(k) && !m_spare_unconfirmed.contains(k) && !m_spare_unseen.contains(k))
+					m_spare_unseen << k;
+			m_spare_unsure = false;
+			m_spare_before.clear();
+		}
+		for (int i = m_spare_unseen.size() - 1; i >= 0; i--)
+			if (!keys.contains(m_spare_unseen.at(i)))
+				m_spare_unseen.removeAt(i);
+		for (size_t i = 0; i < count && i < sizeof rows / sizeof rows[0]; i++) {
+			if (m_spare_unseen.contains(keys.at((int)i)))
+				continue;
+			if (m_spare_unconfirmed.contains(keys.at((int)i))) {
+				pending++;
+				continue;
+			}
 			made << QDateTime::fromSecsSinceEpoch((qint64)rows[i].made_s).date().toString(Qt::ISODate);
-		m_spares->setText(tr("You have %n spare(s), made %1.", nullptr, (int)count).arg(made.join(QStringLiteral(", "))));
+		}
+		QString line = made.isEmpty() && pending ? tr("You have no spare written down yet: the one shown counts once you have "
+		                                              "written it down.")
+		               : made.isEmpty()          ? tr("You have no spare.")
+		                                         : tr("You have %n spare(s), made %1.", nullptr, (int)made.size())
+		                                           .arg(made.join(QStringLiteral(", ")));
+		if (!made.isEmpty() && pending)
+			line += QLatin1Char(' ') + tr("The one shown counts once you have written it down.");
+		if (!m_spare_unseen.isEmpty())
+			line += QLatin1Char(' ')
+			        + tr("%n spare(s) made when the node did not answer, which nobody saw and nobody can use: take it out.",
+			             nullptr, (int)m_spare_unseen.size());
+		m_spares->setText(line);
 	}
+	m_spare_drop->setVisible(!m_spare_unseen.isEmpty());
 	m_spares->setVisible(!m_spares->text().isEmpty());
 	/* ONE IN HAND, and for how long: then it can be put away. */
 	{
@@ -1147,6 +1209,24 @@ void fzn_hosts_view::read_spares()
 }
 
 bool fzn_hosts_view::spare_held() const { return !m_spare_away->isHidden(); }
+
+bool fzn_hosts_view::take_out_unseen_spare()
+{
+	if (m_spare_unseen.isEmpty())
+		return false;
+	const QByteArray key = m_spare_unseen.first().toLatin1();
+
+	if (fzn_rpc_root_change(&m_rpc->c, 0, key.constData(), (size_t)key.size()) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	/* READ BACK: gone, or asked of the others in charge too. */
+	read_spares();
+	say(m_spare_unseen.contains(QString::fromLatin1(key))
+	            ? tr("Asked: the spare nobody saw goes once another device of yours in charge asks it too.")
+	            : tr("The spare nobody saw counts no more. Make another to write down."));
+	return true;
+}
 
 bool fzn_hosts_view::put_spare_away()
 {

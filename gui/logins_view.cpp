@@ -436,14 +436,30 @@ bool fzn_logins_view::save()
 		const int rc = fzn_rpc_login_password(&m_rpc->c, p.constData(), pw.constData());
 
 		pw.fill('\0');
-		m_password->clear();
-		m_password->setEchoMode(QLineEdit::Password);
+		/* KEPT UNTIL THE ANSWER IS READ, sec 2028: cleared first, a password the
+		 * node set without answering for it was one nobody had seen, a "Make one"
+		 * gone for good. Refused, it stays to be saved again; not answered for,
+		 * it may be set, so it stays shown to be written down. */
 		if (rc != FZN_RPC_OK) {
+			const QString kept = m_password->text();
+			const QLineEdit::EchoMode echo = m_password->echoMode();
+			const bool silent = fzn_gui_rpc_unanswered(m_rpc);
+			const QString why = failed_words(m_rpc);
+
 			refresh();
-			m_status->setText(tr("%1 may log in, but the password was not kept: %2")
-			                          .arg(shown_name(principal), failed_words(m_rpc)));
+			m_password->setText(kept);
+			m_password->setEchoMode(silent ? QLineEdit::Normal : echo);
+			m_status->setText(silent ? tr("%1 may log in, and the node did not answer for the password: it may be set or "
+			                              "not. It is shown above: write it down and Save again to be sure it is the "
+			                              "one, or Make one for another.")
+			                                   .arg(shown_name(principal))
+			                         : tr("%1 may log in, but the password was not kept: %2. It is still above, to "
+			                              "Save again.")
+			                                   .arg(shown_name(principal), why));
 			return false;
 		}
+		m_password->clear();
+		m_password->setEchoMode(QLineEdit::Password);
 	}
 	/* A PASSWORD THE MACHINE'S DOOR TAKES FROM NOBODY answers there as a wrong one, so
 	 * it is said here, where it was set (fuzzypickles, 2026-12-16). */

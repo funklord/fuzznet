@@ -116,6 +116,10 @@ public:
 	bool put_spare_away();
 	QString spare_shown() const;
 	QString spares() const;
+	/* A SPARE NOBODY SAW, sec 2028: made by a node that did not answer for it, so its text
+	 * reached nobody. Not counted as one the person has; offered to be taken out. */
+	bool spare_unseen() const { return !m_spare_unseen.isEmpty(); }
+	bool take_out_unseen_spare();
 	/* A PERSON'S BUTTON, sec 1931: everything halted, at the second press within a few seconds,
 	 * and taken back on the device that pressed it. `halted` says whether it stands, in words. */
 	bool halt();
@@ -189,7 +193,12 @@ private:
 	class fzn_clients_view *m_clients;
 	QLabel *m_spares;
 	QLineEdit *m_spare_typed;
-	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written, *m_spare_away;
+	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written, *m_spare_away, *m_spare_drop;
+	/* SPARES NOT COUNTED AS HAD, sec 2028, by key: the one shown until it is written down,
+	 * and those a silent node made that nobody saw. `m_spare_before` the keys there were
+	 * when a make went unanswered, until a list says which is new. */
+	QStringList m_spare_unconfirmed, m_spare_unseen, m_spare_before;
+	bool m_spare_unsure = false;
 	QLabel *m_secret_said;
 	QLineEdit *m_secret_typed;
 	class QPushButton *m_secret_make, *m_secret_use, *m_secret_stop;

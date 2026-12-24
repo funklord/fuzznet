@@ -111,7 +111,17 @@ public:
 	/* LOCATION SHARED OR NO LONGER, from a contact's menu, once the node
 	 * took it (sec 1513): the contact and which, so the host says what is
 	 * true of this device -- location off here, a permission to ask. */
-	void on_location_shared(std::function<void(const QString &contact, bool on)> told) { m_location_told = told; }
+	void on_location_shared(std::function<void(const QString &contact, bool on)> told)
+	{
+		m_location_told = [told](const QString &contact, bool on, bool) { told(contact, on); };
+	}
+	/* AND WHETHER IT REACHED EVERY DEVICE of the user's, sec 2028: `everywhere`
+	 * false where this device may not write the estate's settings and the share
+	 * changed here alone, the others serving what they did. */
+	void on_location_shared(std::function<void(const QString &contact, bool on, bool everywhere)> told)
+	{
+		m_location_told = told;
+	}
 	/* IS IT REALLY THEM (sec 1873), from a contact's menu: their key in 64 hex and the name
 	 * they are known by, for the host to show `fzn_check_view` with where it has the room.
 	 * Offered only where a host takes it. */
@@ -238,7 +248,7 @@ private:
 	std::function<void(const QString &, bool)> m_chosen_told;
 	std::function<void(const QString &)> m_notice_told, m_members_told;
 	std::function<void()> m_new_group_told;
-	std::function<void(const QString &, bool)> m_location_told;
+	std::function<void(const QString &, bool, bool)> m_location_told;
 	std::function<void(const QString &, const QString &)> m_check_told;
 	void say(const QString &line);
 	void opened(const QString &to);

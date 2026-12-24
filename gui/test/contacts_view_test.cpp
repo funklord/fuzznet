@@ -95,6 +95,8 @@ static int no_address;
 static char address_set[160];
 static int checks_old;
 static char last[160];
+/* A SHARE HELD ON THIS DEVICE ALONE, `ok host` (sec 2028). */
+static int share_host_only;
 static const char *write_reply = "ok";
 
 #define PHOTO "5150000000000000000000000000000000000000000000000000000000000001"
@@ -122,7 +124,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* A SHARE ASKED OR STOPPED (sec 1557). */
 	if (!strncmp(line, "grant stream location ", 22) || !strncmp(line, "revoke stream location ", 23)) {
 		snprintf(last, sizeof last, "%s", line);
-		return (size_t)snprintf(reply, cap, "ok\n");
+		return (size_t)snprintf(reply, cap, share_host_only ? "ok host\n" : "ok\n");
 	}
 	/* BOB SEES THIS USER'S LOCATION, to about 1 km (sec 1556). */
 	if (!strcmp(line, "list stream location granted 0"))
@@ -470,6 +472,13 @@ int main(int argc, char **argv)
 	CHECK(v.stop_sharing() && !strcmp(last, "revoke stream location alice")
 	              && v.status() == "alice no longer sees your location.",
 	      "stopping a share from the contacts page was not asked of the node and said");
+	/* ON THIS DEVICE ALONE, sec 2028: the others still serve it, and said so. */
+	share_host_only = 1;
+	CHECK(v.stop_sharing() && v.status().startsWith("Stopped on this device only: alice still sees your position"),
+	      "a share stopped on this device alone was said to be stopped everywhere");
+	CHECK(v.share_location(1) && v.status().startsWith("alice sees your position from this device only"),
+	      "a share given on this device alone was said to be given from every device");
+	share_host_only = 0;
 	/* MY CARD AS A CODE (sec 1555): drawn when Copy my card is pressed. */
 	{
 		QPushButton *copy = nullptr;

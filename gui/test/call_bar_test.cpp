@@ -50,6 +50,8 @@ static int listed; /* `list call` asked */
 static char ended_in[32] = "", ended_out[32] = "", ended_second[32] = "";
 static int second_up; /* cleo's call, answered over bob's */
 static int out_hung; /* the ring out, hung up to answer */
+/* EVERY ANSWER, DECLINE AND HANG UP REFUSED, or not answered (sec 2028). */
+static int respond_refused, respond_silent;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -60,6 +62,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " cleo," CLEO "\n");
 	if (!strcmp(line, "list group 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 cabin,3," CABIN ",0\n");
+	if (!strncmp(line, "set call ", 9) && respond_silent)
+		return 0;
+	if (!strncmp(line, "set call ", 9) && respond_refused)
+		return (size_t)snprintf(reply, cap, "error no such call\n");
 	if (!strcmp(line, "get call " IN))
 		return (size_t)snprintf(reply, cap, ended_in[0] ? "ok ended %s\n" : "ok live\n", ended_in);
 	if (!strcmp(line, "get call " OUT))
@@ -173,6 +179,36 @@ int main(int argc, char **argv)
 	      "the call's ending and its reason were not told the host's log");
 	bar.set_now(NOW + 42u + FZN_CALL_BAR_ENDED_S);
 	CHECK(bar.refresh() && bar.isHidden(), "the ending was still said past its few seconds");
+
+	/* REFUSED, OR NOT ANSWERED, sec 2028: Answer, Decline and Hang up said so,
+	 * and a call hung up here carries no sound whatever the node answered --
+	 * nor again at the next refresh, while the node still lists it. */
+	ended_in[0] = '\0';
+	snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB);
+	bar.refresh();
+	respond_refused = 1;
+	CHECK(!bar.answer() && bar.said().startsWith("Could not answer the call: no such call"),
+	      "an answer refused said nothing");
+	CHECK(!bar.decline() && bar.said().startsWith("Could not decline the call: no such call"),
+	      "a decline refused said nothing");
+	CHECK(bar.refresh() && bar.said().startsWith("Could not decline the call") && bar.said().contains("bob is calling you"),
+	      "a refusal was gone at the next refresh, or the ring no longer said");
+	respond_refused = 0;
+	CHECK(bar.answer() && bar.audio()->running(), "fixture: the call answered and its sound carried");
+	respond_refused = 1;
+	CHECK(!bar.hang_up() && !bar.audio()->running() && bar.said().contains("no such call")
+	              && bar.said().contains("microphone"),
+	      "a hang up refused left the microphone on, or said nothing");
+	CHECK(bar.refresh() && !bar.audio()->running() && bar.said().contains("microphone"),
+	      "the sound of a call hung up came back with the next refresh, as the node still listed it");
+	respond_refused = 0;
+	respond_silent = 1;
+	CHECK(!bar.hang_up() && !bar.audio()->running() && bar.said().contains("did not answer"),
+	      "a hang up the node did not answer for was not said");
+	respond_silent = 0;
+	CHECK(bar.hang_up() && !bar.audio()->running(), "a call hung up again when the node took it was not ended");
+	bar.set_now(NOW + 42u + 2u * FZN_CALL_BAR_ENDED_S);
+	CHECK(bar.refresh() && bar.isHidden(), "fixture: the bar hidden again");
 
 	/* MISSED, AND DECLINED, as a person says them -- a missed one told the
 	 * host once, for its notice (sec 1262). */

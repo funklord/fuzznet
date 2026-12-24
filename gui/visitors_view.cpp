@@ -557,7 +557,14 @@ bool fzn_visitors_view::let_in(const QString &name)
 	const QString password = QString::fromLatin1(told.password);
 
 	memset(told.password, 0, sizeof told.password);
-	if (!done)
+	/* MADE AND NOT ANSWERED FOR, sec 2028: it may be set or not, and is shown
+	 * either way, with what to do if it is not the one. */
+	if (!done && !password.isEmpty() && told.password_state == FZN_RPC_PASSWORD_NONE)
+		m_status->setText(tr("The node did not answer for the password made for %1: it may be set or not. It is shown "
+		                     "below: give it to them, and if it does not let them in, make them another among the "
+		                     "logins.")
+		                          .arg(who));
+	else if (!done)
 		; /* what went wrong stands, and the password set is shown all the same */
 	else if (told.password_state == FZN_RPC_PASSWORD_SHORT || told.password_state == FZN_RPC_PASSWORD_MANAGED)
 		m_status->setText(tr("%1 has a password this machine takes from nobody: give them one of 15 characters or more, "

@@ -129,6 +129,14 @@ private:
 	bool respond(const char *what, int state);
 	bool respond_to(const QString &id, const char *what);
 	void carry(const QString &id, bool up);
+	void stop_media();
+	QString why_not() const;
+	/* CALLS HUNG UP HERE that the node still holds, by id, with why it did not
+	 * end them; a refusal of Answer, Decline or Hang up, said a few seconds
+	 * (sec 2028). */
+	QHash<QString, QString> m_hung;
+	QString m_refused;
+	uint32_t m_refused_at = 0;
 	QString up_words(const QString &id) const;
 
 	struct fzn_gui_rpc *m_rpc;

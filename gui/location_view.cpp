@@ -11,6 +11,7 @@
 #include "keep_place.h"
 
 #include "rpc_ask.h"
+#include "share_reach.h"
 #include "compass_rose.h"
 #include "heading_feed.h"
 
@@ -715,10 +716,14 @@ bool fzn_location_view::share(bool on)
 		m_table->item(row, 0)->setData(Qt::UserRole, m_precision->currentIndex());
 	else
 		m_table->item(row, 0)->setData(Qt::UserRole, -1);
-	m_status->setText(on ? tr("%1 can see your position now, %2.")
-	                               .arg(QString::fromUtf8(who),
-	                                    m_precision->currentText().toLower())
-	                     : tr("%1 no longer sees your position.").arg(QString::fromUtf8(who)));
+	/* HELD HERE ALONE, sec 2028: a device that may not write the estate's
+	 * settings changes only its own share, and the others go on serving it. */
+	if (!siblings)
+		m_status->setText(fzn_share_here_only_words(QString::fromUtf8(who), on));
+	else
+		m_status->setText(on ? tr("%1 can see your position now, %2.")
+		                               .arg(QString::fromUtf8(who), m_precision->currentText().toLower())
+		                     : tr("%1 no longer sees your position.").arg(QString::fromUtf8(who)));
 	return true;
 }
 

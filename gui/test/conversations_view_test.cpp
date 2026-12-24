@@ -59,6 +59,8 @@ static int dan_wrote, grants_unread, family_gone;
 static char read_choice[8]; /* bob's own read-marks choice, "" none (sec 1274) */
 static char typing_choice[8]; /* bob's own typing choice, "" none (sec 1813) */
 static char asked[512];
+/* A SHARE HELD ON THIS DEVICE ALONE, `ok host` (sec 2028). */
+static int share_host_only;
 
 /* TWENTY THOUSAND CONTACTS, each with a conversation, sec 1496: every
  * listing paged a hundred at a time, as fuzznetd pages them. */
@@ -255,7 +257,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "grant ", 6) || !strncmp(line, "revoke ", 7)) {
 		strncat(asked, line, sizeof asked - strlen(asked) - 2);
 		strcat(asked, "\n");
-		return (size_t)snprintf(reply, cap, "ok\n");
+		return (size_t)snprintf(reply, cap, share_host_only ? "ok host\n" : "ok\n");
 	}
 	/* DAN SEES THIS USER'S LOCATION; BOB DOES NOT -- or the grants unread
 	 * (sec 2024). */
@@ -711,6 +713,23 @@ int main(int argc, char **argv)
 		      "a group was made with a contact's name");
 		CHECK(located == QStringList({ "bob on", "bob on", "dan off", "bob on" }),
 		      "the host was not told each share as the node took it");
+		/* ON THIS DEVICE ALONE, sec 2028: the others still serve it, said so and the
+		 * host told how far it reached. */
+		{
+			QStringList reached;
+
+			v.on_location_shared([&reached](const QString &who, bool on, bool everywhere) {
+				reached << who + (on ? " on" : " off") + (everywhere ? " everywhere" : " here");
+			});
+			CHECK(v.act(0, 1, "Stop sharing my location") && reached == QStringList({ "dan off everywhere" }),
+			      "a share that reached every device was not told the host so");
+			share_host_only = 1;
+			CHECK(v.act(0, 1, "Stop sharing my location")
+			              && v.status().startsWith("Stopped on this device only: dan still sees your position")
+			              && reached.value(1) == "dan off here",
+			      "a share stopped on this device alone was said to be stopped everywhere, or the host not told");
+			share_host_only = 0;
+		}
 		CHECK(v.create_group("gardeners") && strstr(asked, "add group gardeners")
 		              && v.status() == "Made the group gardeners; add its members from its menu.",
 		      "a new group was not made by its name, or not said");

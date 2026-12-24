@@ -23,6 +23,7 @@ extern "C" {
 #include "check_view.h"
 
 #include "rpc_ask.h"
+#include "share_reach.h"
 
 #include <QByteArray>
 #include <QHBoxLayout>
@@ -533,8 +534,13 @@ bool fzn_contacts_view::set_share(bool on, int precision)
 	/* READ BACK, not assumed (sec 1556's reason): the refresh asks the node
 	 * who sees what, and the detail says it. */
 	refresh();
-	say(on ? tr("%1 sees your location now, %2.").arg(name, m_precision->itemText(precision).toLower())
-	       : tr("%1 no longer sees your location.").arg(name));
+	/* HELD HERE ALONE, sec 2028: a device that may not write the estate's
+	 * settings changes only its own share, and the others go on serving it. */
+	if (!siblings)
+		say(fzn_share_here_only_words(name, on));
+	else
+		say(on ? tr("%1 sees your location now, %2.").arg(name, m_precision->itemText(precision).toLower())
+		       : tr("%1 no longer sees your location.").arg(name));
 	return true;
 }
 

@@ -77,6 +77,8 @@ fzn_clients_view::fzn_clients_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_card->setReadOnly(true);
 	m_card->setAccessibleName(tr("The card to give the app"));
 	m_card->hide();
+	m_card_given = new QPushButton(tr("I have given it the card"), this);
+	m_card_given->hide();
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
@@ -101,6 +103,7 @@ fzn_clients_view::fzn_clients_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(m_asks);
 	col->addLayout(in);
 	col->addWidget(m_card);
+	col->addWidget(m_card_given, 0, Qt::AlignLeft);
 	col->addWidget(m_status);
 
 	connect(m_choose, &QPushButton::clicked, [this]() {
@@ -110,6 +113,7 @@ fzn_clients_view::fzn_clients_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	});
 	connect(m_let_in, &QPushButton::clicked, [this]() { let_in(); });
 	connect(m_let_go, &QPushButton::clicked, [this]() { let_go(); });
+	connect(m_card_given, &QPushButton::clicked, [this]() { card_given(); });
 	connect(m_apps, &QListWidget::itemSelectionChanged, [this]() { m_let_go->setEnabled(!m_apps->selectedItems().isEmpty()); });
 	connect(m_code, &QLineEdit::textChanged, [this]() { m_let_in->setEnabled(!m_code->text().trimmed().isEmpty() && !m_list_text.isEmpty()); });
 	fzn_answer_near(this, m_status);
@@ -184,17 +188,57 @@ bool fzn_clients_view::let_in()
 		m_status->setText(tr("Type the app's code and choose its list first."));
 		return false;
 	}
+	/* THE CARD SHOWN IS KEPT, sec 2028: shown once and kept by nothing, it went
+	 * with the next app let in, given or not. */
+	if (!m_card->isHidden()) {
+		m_status->setText(tr("The card above is not given yet: give it to its app and press \"%1\", then let the next one in.")
+		                          .arg(m_card_given->text()));
+		return false;
+	}
+	const QStringList before = m_keys;
 	if (fzn_rpc_client_add(&m_rpc->c, code.constData(), list.constData(), (size_t)list.size(), card, sizeof card) != FZN_RPC_OK) {
-		m_status->setText(tr("Not let in: %1").arg(QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : fzn_gui_rpc_silent(m_rpc))));
+		const bool silent = fzn_gui_rpc_unanswered(m_rpc);
+		const QString why = QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : fzn_gui_rpc_silent(m_rpc));
+
+		/* NOT ANSWERED FOR, sec 2028: the node may have let it in, and its card,
+		 * which it answers once, reached nobody. Read again to see. */
+		if (silent && refresh()) {
+			for (int i = 0; i < m_keys.size(); i++) {
+				if (before.contains(m_keys.at(i)))
+					continue;
+				m_apps->setCurrentRow(i);
+				m_apps->item(i)->setSelected(true);
+				m_status->setText(tr("The node did not answer, and lets %1 in now: its card reached nobody, so the app "
+				                     "cannot use it. Let it go (it is chosen), then let it in again with a new code from "
+				                     "the app.")
+				                          .arg(m_apps->item(i)->text().section(QLatin1Char(','), 0, 0)));
+				return false;
+			}
+			m_status->setText(tr("Not let in: the node did not answer, and lists no new app. Try again."));
+			return false;
+		}
+		m_status->setText(silent ? tr("Not let in, or not said: the node did not answer. Look again when it does; an app "
+		                              "let in with no card is let go and let in again.")
+		                         : tr("Not let in: %1").arg(why));
 		return false;
 	}
 	m_card->setText(QString::fromLatin1(card));
 	m_card->show();
 	m_card->selectAll();
+	m_card_given->show();
 	m_code->clear();
-	m_status->setText(tr("Let in. Give the app the card above: it takes it once, and is then this device's."));
+	m_status->setText(tr("Let in. Give the app the card above: it takes it once, and is then this device's. It is "
+	                     "shown only now, so it stays until you say it is given."));
 	(void)refresh();
 	return true;
+}
+
+void fzn_clients_view::card_given()
+{
+	m_card->clear();
+	m_card->hide();
+	m_card_given->hide();
+	m_status->setText(tr("The card is the app's now, and nowhere else."));
 }
 
 void fzn_clients_view::choose(int app) { m_apps->setCurrentRow(app); }
@@ -227,5 +271,5 @@ QStringList fzn_clients_view::apps() const
 }
 
 QString fzn_clients_view::asks() const { return m_list_text.isEmpty() ? QString() : m_asks->text(); }
-QString fzn_clients_view::card() const { return m_card->isVisible() || !m_card->text().isEmpty() ? m_card->text() : QString(); }
+QString fzn_clients_view::card() const { return m_card->isHidden() ? QString() : m_card->text(); }
 QString fzn_clients_view::status() const { return m_status->text(); }

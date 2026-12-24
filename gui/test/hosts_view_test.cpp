@@ -56,6 +56,8 @@ static int name_clears;
 
 /* A SPARE LISTED ONLY A MOMENT AFTER IT IS MADE, as a node may list it. */
 static int spare_late;
+/* A SPARE MADE AND NOT ANSWERED FOR (sec 2028). */
+static int spare_silent;
 static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state, spare_in_hand;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
@@ -219,12 +221,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		if (spare_refused)
 			return (size_t)snprintf(reply, cap, "error this device is not in charge, so it can make no spare: make it on one that is\n");
 		spare_made = 1;
+		if (spare_silent)
+			return 0;
 		return (size_t)snprintf(reply, cap, "ok " SPARE " " DESK "\n");
 	}
 	if (!strncmp(line, "put spare ", 10)) {
 		spare_in_hand = !strcmp(line + 10, SPARE);
 		return (size_t)snprintf(reply, cap, strcmp(line + 10, SPARE) ? "error a letter or digit of that spare's text is wrong: read it again\n"
 		                                                             : "ok " DESK " 600\n");
+	}
+	if (!strcmp(line, "remove root " DESK) && spare_made) {
+		snprintf(last, sizeof last, "%s", line);
+		spare_made = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "remove spare")) {
 		snprintf(last, sizeof last, "%s", line);
@@ -485,10 +494,26 @@ int main(int argc, char **argv)
 
 	/* A SPARE, sec 1870: on the screen in fours until it is written down, and no longer. */
 	{
+		/* NOT ANSWERED FOR, sec 2028: the node may have made one nobody saw, which
+		 * is no spare anybody has -- not counted, said, and taken out. */
+		spare_silent = 1;
+		CHECK(!v.make_spare() && v.spare_shown().isEmpty() && v.status().contains("may have made"),
+		      "a spare the node did not answer for was not said to be maybe made");
+		spare_silent = 0;
+		CHECK(!v.spares().startsWith("You have 1") && v.spares().contains("nobody saw") && v.spare_unseen(),
+		      "a spare nobody saw was counted as one the person has, or not offered to be taken out");
+		last[0] = '\0';
+		CHECK(v.take_out_unseen_spare() && !strcmp(last, "remove root " DESK) && v.spares() == "You have no spare."
+		              && !v.spare_unseen() && v.status().contains("counts no more"),
+		      "the spare nobody saw was not taken out");
 		spare_refused = 1;
 		CHECK(!v.make_spare() && v.spare_shown().isEmpty() && v.status().contains("not in charge"), "a spare refused is shown, or why is not");
 		spare_refused = 0;
-		CHECK(v.spares() == "You have no spare." && v.make_spare() && v.spares().contains("made 2026-12-09"), "that there is a spare is not said");
+		/* NOT COUNTED UNTIL WRITTEN DOWN, sec 2028: "You have 1 spare" of one still on
+		 * the screen was one nobody might ever write down. */
+		CHECK(v.spares() == "You have no spare." && v.make_spare() && !v.spares().contains("made 2026-12-09")
+		              && v.spares().contains("once you have written it down"),
+		      "a spare not yet written down was counted as had");
 		/* IT ONLY TAKES OUT, said where it is made (fuzzypickles, the day something goes wrong, item 5). */
 		CHECK(v.status().contains("puts none in charge"), "making a spare did not say it puts nobody in charge");
 		{
@@ -502,6 +527,7 @@ int main(int argc, char **argv)
 		QString typed = v.spare_shown();
 		v.spare_written();
 		CHECK(v.spare_shown().isEmpty() && v.status().contains("nowhere else"), "a spare written down stays on the screen");
+		CHECK(v.spares().contains("made 2026-12-09"), "that there is a spare is not said once it is written down");
 		/* SHOWN WHOLE, and the count read again once written down
 		 * (fuzzypickles' window walk). */
 		{

@@ -35,6 +35,7 @@ static int checks, failures;
 #define LAPTOP "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"
 #define OTHER "ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56"
 static int silent, carol_added, phone_gone, paged, older;
+static int password_silent, password_refused;
 static char said_older[300], said_grant[300];
 static int checkers = 1;
 #define HOST_HERE "1111111111111111111111111111111111111111111111111111111111111111"
@@ -104,6 +105,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strncmp(line, "set login-password ", 19u)) {
 		snprintf(said_password, sizeof(said_password), "%s", line);
+		/* SET, AND NOT ANSWERED FOR; OR REFUSED (sec 2028). */
+		if (password_silent)
+			return 0;
+		if (password_refused)
+			return (size_t)snprintf(reply, cap, "error the password store is full\n");
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strncmp(line, "set login ", 10u)) {
@@ -299,6 +305,24 @@ int main(int argc, char **argv)
 
 		CHECK(one.size() == 23 && one != two && field && field->text() == two && field->echoMode() == QLineEdit::Normal,
 		      "a password made is not shown, or is the last one again");
+		/* KEPT UNTIL THE ANSWER IS READ, sec 2028: a password made and sent, the node
+		 * silent, may be set, so it stays shown and is said to; refused, it stays
+		 * to be saved again; taken, it goes. */
+		silent = 0;
+		v.set_audience(QStringLiteral("network"));
+		v.fill(QStringLiteral("carol"), QString(), QString());
+		const QString made = v.make_password();
+		password_silent = 1;
+		CHECK(!v.save() && field && field->text() == made && field->echoMode() == QLineEdit::Normal
+		              && v.status().contains(QStringLiteral("may be set")),
+		      "a password made was cleared when the node did not answer for it, or not said to be maybe set");
+		password_silent = 0;
+		password_refused = 1;
+		CHECK(!v.save() && field && field->text() == made && v.status().contains(QStringLiteral("the password store is full")),
+		      "a password refused was cleared before it could be saved again");
+		password_refused = 0;
+		CHECK(v.save() && field && field->text().isEmpty() && v.status() == QStringLiteral("carol may log in to network."),
+		      "a password taken was left shown");
 	}
 	if (failures) {
 		fprintf(stderr, "logins_view_test: %d of %d checks failed\n", failures, checks);

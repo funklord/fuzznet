@@ -44,6 +44,9 @@ static int silent, no_self, never_fixed;
 /* THE PHONE'S POSITION REFUSED: no fix handed over, the link down. */
 static int platform_off;
 static int dan_shares;
+/* A DEVICE THAT MAY NOT WRITE THE ESTATE'S SETTINGS, sec 2028: a share held
+ * here alone, `ok host`. */
+static int host_only;
 static char last[160];
 /* THE RETENTION RULES, sec 1610: this host's, in the node's spelling, the
  * estate's one, and whether an add is refused. */
@@ -145,6 +148,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list stream location granted 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 bob,1\n");
 	snprintf(last, sizeof last, "%s", line);
+	if (host_only && (!strncmp(line, "grant stream location ", 22) || !strncmp(line, "revoke stream location ", 23)))
+		return (size_t)snprintf(reply, cap, "ok host\n");
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
 
@@ -320,6 +325,14 @@ int main(int argc, char **argv)
 	      "the precision chosen was not the one granted");
 	CHECK(v.share(false) && !strcmp(last, "revoke stream location bob"),
 	      "this user's position was not taken back from bob");
+	/* ON THIS DEVICE ALONE, sec 2028: the others still serve it, and said so. */
+	host_only = 1;
+	CHECK(v.share(false) && v.status().startsWith("Stopped on this device only: bob still sees your position")
+	              && !v.status().contains("no longer"),
+	      "a share stopped on this device alone was said to be stopped everywhere");
+	CHECK(v.share(true) && v.status().startsWith("bob sees your position from this device only"),
+	      "a share given on this device alone was said to be given from every device");
+	host_only = 0;
 
 	/* THE BEARING AND HOW FAR AS NUMBERS, and the map through the opener
 	 * given, sec 1233. */

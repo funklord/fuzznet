@@ -288,7 +288,10 @@ int fzn_rpc_visitor_allow(fzn_rpc_t *c, const char *principal, int level, const 
  * which `told` holds once and nothing keeps: SO IT IS SHOWN WHATEVER IS ANSWERED, as
  * a failure after it was set leaves it theirs.
  * One whose password the door will not take is told by `password_state` and keeps
- * it: another made here would be the wifi's new one too. */
+ * it: another made here would be the wifi's new one too.
+ * A PASSWORD MADE AND NOT ANSWERED FOR (sec 2028) is kept in `password` with
+ * `password_state` FZN_RPC_PASSWORD_NONE: it may be set or not, and is theirs if
+ * it was. One the node refused is wiped. */
 typedef struct fzn_rpc_let {
 	char audience[17];  /* whose logins the door is for */
 	int opened;	    /* it was shut until now */

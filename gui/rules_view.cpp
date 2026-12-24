@@ -413,8 +413,12 @@ bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 se
 			(void)fail();
 			if (password.isEmpty())
 				return false;
-			/* A PASSWORD SET IS THEIRS whatever came after, so it is shown. */
+			/* A PASSWORD SET IS THEIRS whatever came after, so it is shown; one
+			 * not answered for may be set or not, and is said to be (sec 2028). */
 			failed = m_status->text();
+			if (told.password_state == FZN_RPC_PASSWORD_NONE)
+				failed += QLatin1Char(' ') + tr("The password below may be set or not: if it does not let them in, make "
+				                                "them another among the logins.");
 			break;
 		}
 	}

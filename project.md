@@ -99497,3 +99497,63 @@ entries, `conversations-menu-row-not-found-again`, `conversations-shares-unread-
 `peer-shares-*-failure-swallowed`, `agenda-place-by-id-alone`, `settings-*` (four) and
 `connect-answer-on-form-moved-on`, each caught by hand; `contacts-view-shares-unread` and
 `agenda-view-refresh-drops-row` re-aimed at the new lines, the first caught by hand.
+
+## 2028. Acts said as done that were not: a share here alone, a password, a hang up, a spare and a card, 2026-12-24 {#said-not-done}
+
+Status:  settled 2026-12-24
+Decides: said-not-done
+
+From fuzzypickles' list read at their b2a90b8b, items 1, 4, 5 and 8: each a view that said an
+act was done, or lost what it made, where the node had done less or had not said. Each was
+reproduced by a check that failed at 872ac59f before it was fixed.
+
+- **A location share ended on this device alone (1).** A device that may not write the
+  estate's settings changes only its own share (`ok host`, `reaches_siblings` 0, sec 660),
+  and the conversations, location and contacts views said "no longer sees your position"
+  while the other devices went on serving it. Now `fzn_share_here_only_words`
+  (`gui/share_reach.h`, one sentence for the three) says it stopped on this device only, that
+  the others still serve it, and to stop it on a device in charge or on each of the others;
+  a share given here alone says the others keep what they had. The host's callback has the
+  reach: `on_location_shared` takes `(contact, on, everywhere)` as well as the old
+  `(contact, on)`, which still compiles.
+- **A password made, cleared before its answer was read (4).** `fzn_logins_view::save`
+  emptied the field before looking at the node's answer, so one the node set and did not
+  answer for was a "Make one" nobody had seen. Now it stays until the answer is read: taken,
+  it goes; refused, it stays to be saved again; not answered for, it stays shown and the view
+  says it may be set or not, to write down and Save again, or Make one for another.
+  `fzn_gui_rpc_unanswered` (`gui/rpc_ask.h`) is that silence, apart from a refusal made before
+  asking.
+- **Answer, Decline and Hang up refused said nothing (5)**, and after a Hang up the node
+  refused or did not answer for, the microphone and camera went on. Now this end's sound and
+  camera stop at Hang up whatever the node answers, and stay off while the node still lists
+  the call ("Hung up here, but the node still holds the call with bob: ... Your microphone and
+  camera are off; Hang up again to end it."); a refused Answer or Decline is said before the
+  call's line for `FZN_CALL_BAR_ENDED_S`.
+- **Shown once, lost on silence (8).** A spare the node made and did not answer for reached
+  nobody, and a spare still on the screen counted in "You have 1 spare". Now a spare counts
+  only once "I have written it down" is pressed; one a silent node made (a key in `list spare`
+  that was not there before the unanswered make) is said as made and seen by nobody, not
+  counted, and *Take out the spare nobody saw* removes it as a key in charge
+  (`fzn_rpc_root_change`). A visitor's password made by `fzn_rpc_visitor_let` (and
+  `fzn_rpc_visit_rule_everywhere`) was wiped when the node did not answer for it; it is kept
+  now with `password_state` still `FZN_RPC_PASSWORD_NONE`, and the visitors and rules views
+  show it and say it may be set or not. The clients view's card stays until "I have given it
+  the card", and no app is let in over it; an app a silent node let in is found by reading the
+  list again, chosen, and said to have no card, with "let it go and let it in again".
+
+**Not done:** what is kept is the view's memory, so a spare shown and never confirmed before
+the window closed counts at the next start, as it did before; the node keeps no mark of
+which spares somebody wrote down.
+
+**Tested:** `location_view_test`, `contacts_view_test`, `conversations_view_test` (`ok host`
+said, and the host told `here`); `logins_view_test` (a made password silent, refused, then
+taken); `call_bar_test` (Answer and Decline refused said, the sound off after a refused and a
+silent Hang up and not carried again at the next refresh); `hosts_view_test` (a spare made by
+a silent node not counted and taken out, one shown not counted until written down);
+`clients_view_test` (the card kept until given, a silent let-in found and chosen);
+`visitors_view_test` (a silent password kept and said). Thirteen sabotage entries
+(`location-share-*`, `contacts-share-*`, `conversations-share-*`, `logins-password-*`,
+`call-bar-*`, `hosts-spare-*`, `clients-*`, `rpc-visitor-password-*`), each caught by hand; four
+retargeted at the lines that replaced theirs (`conversations-view-location-untold`,
+`gui-rpc-refusal-before-asking-as-silence`, `bar-second-stops-sound`, `call-bar-carries-nothing`),
+caught by hand again.

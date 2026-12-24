@@ -19859,8 +19859,13 @@ static int login_password_had(fzn_rpc_t *c, const char *principal, fzn_rpc_let_t
 	if (rc != FZN_RPC_OK || told->password_state != FZN_RPC_PASSWORD_NONE) return rc;
 	if (!fzn_rpc_password_make(told->password))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no randomness to make a password of");
+	/* NOT ANSWERED FOR, KEPT (sec 2028): a node that set it and then said nothing
+	 * left it theirs with nobody to tell, so it stays in `told` with the state
+	 * still NONE, which is how the caller knows it may or may not be set. Only
+	 * the node's own refusal wipes it. */
 	if ((rc = fzn_rpc_login_password(c, principal, told->password)) != FZN_RPC_OK) {
-		memset(told->password, 0, sizeof told->password);
+		if (c->answered || (c->error_code != FZN_RPC_ERR_SEND_FAILED && c->error_code != FZN_RPC_ERR_NO_PEER_TRANSPORT))
+			memset(told->password, 0, sizeof told->password);
 		return rc;
 	}
 	told->password_state = FZN_RPC_PASSWORD_KEPT;

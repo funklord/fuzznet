@@ -31,6 +31,7 @@ static char audience[32], admins[128], last[300], grants[128] = "login:bob=rx";
 #define CARA "4444444444444444444444444444444444444444444444444444444444444444"
 
 static char longs[128], dan_given[80], dan_password[16] = "none";
+static int dan_password_silent;
 static bool dan_in;
 static char outside[80];
 static const char *rules = "unsupported\n";
@@ -100,6 +101,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok %s\n", dan_password);
 	if (!strncmp(line, "set login-password login:dan ", 29)) {
 		snprintf(dan_given, sizeof dan_given, "%s", line + 29);
+		/* SET, AND NOT ANSWERED FOR (sec 2028). */
+		if (dan_password_silent)
+			return 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "set login config login:dan")) {
@@ -286,6 +290,16 @@ int main(int argc, char **argv)
 		      "a password no door takes was changed, or not said");
 		snprintf(dan_password, sizeof dan_password, "kept");
 		CHECK(arrays.let_in("dan") && !dan_given[0] && arrays.given().contains("the one you have"), "a good password was changed");
+		/* NOT ANSWERED FOR, sec 2028: the password made and sent may be set, so it is
+		 * shown and said to be, not wiped as one refused is. */
+		snprintf(dan_password, sizeof dan_password, "none");
+		dan_given[0] = '\0';
+		dan_password_silent = 1;
+		CHECK(!arrays.let_in("dan") && strlen(dan_given) == 23 && arrays.given().contains(QString::fromLatin1(dan_given))
+		              && arrays.status().contains("may be set"),
+		      "a password the node did not answer for was lost, or not said to be maybe set");
+		dan_password_silent = 0;
+		snprintf(dan_password, sizeof dan_password, "kept");
 		dan_in = false;
 	}
 	CHECK(!v.open("two words") && v.is_open() && v.status().startsWith("an audience is"), "a word refused was not said to be");
