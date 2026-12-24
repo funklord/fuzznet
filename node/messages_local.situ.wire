@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6
@@ -32,6 +32,11 @@ struct draft_get size=6..133
   @0x0000   1         u8         place_len  min=1 max=128
   @0x0001   1..128    u8         place  sized-by=place_len
   ~         4         u32        from  big
+
+struct draft_place size=10..137
+  @0x0000   1         u8         place_len  min=1 max=128
+  @0x0001   1..128    u8         place  sized-by=place_len
+  ~         8         u64        at  big
 
 struct draft_row size=19..4115
   @0x0000   1         u8         held  max=1
@@ -103,11 +108,21 @@ struct message size=2..4117
   body case 148: unsettled nothing
   body case 149: write_out write_out
   body case 150: written written
+  body case 160: muted nothing
+  body case 161: muted_row muted_row
+  body case 162: typing_list typing_ask
+  body case 163: typing_row typing_row
+  body case 164: typing_groups nothing
+  body case 165: drafts nothing
+  body case 166: draft_place draft_place
   body case default: error
 
 struct mute size=25
   @0x0000   24        u8         key  big
   @0x0018   1         u8         on  max=1
+
+struct muted_row size=24
+  @0x0000   24        u8         key  big
 
 struct newest_row size=51..1139
   @0x0000   32        u8         key  big
@@ -148,6 +163,13 @@ struct typing size=34
   @0x0000   1         u8         group  max=1
   @0x0001   32        u8         key  big
   @0x0021   1         u8         typing  max=1
+
+struct typing_ask size=33
+  @0x0000   1         u8         group  max=1
+  @0x0001   32        u8         key  big
+
+struct typing_row size=32
+  @0x0000   32        u8         key  big
 
 struct unread_one size=1..66
   @0x0000   1         u8         who_len  max=65

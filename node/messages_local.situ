@@ -37,6 +37,13 @@ enum op : u8 {
 	unsettled   = 148, // this user's own lines not yet settled, newest written first (sec 1989)
 	write_out   = 149, // a conversation written out as text to a file on this host (sec 1991)
 	written     = 150, // an answer: the lines and bytes written
+	muted       = 160, // the conversations muted, as `list muted` (sec 2000)
+	muted_row   = 161, // an answer: one, by its key's first 24 bytes
+	typing_list = 162, // who types here, as `list typing`, or in a group, as `list typing @GROUP`
+	typing_row  = 163, // an answer: a user typing, or a group somebody types in
+	typing_groups = 164, // each group somebody types in, as `list typing groups`
+	drafts      = 165, // where something is typed and not sent, as `list draft`
+	draft_place = 166, // an answer: one place, and when it was kept
 	default     = error,
 }
 
@@ -244,6 +251,32 @@ struct written {
 	u64  bytes;
 }
 
+// The lists of sec 2000, every row of every page of their verbs, then a
+// STATUS ok. KEY a muted conversation's key cut to 24 bytes, as its
+// setting names it.
+struct muted_row {
+	u8   key[24];
+}
+
+// GROUP 0 for who types to this user, KEY then all zero; 1 for who types
+// in the group KEY.
+struct typing_ask {
+	u8   group [max = 1];
+	u8   key[32];
+}
+
+// KEY a user typing, or a group's id.
+struct typing_row {
+	u8   key[32];
+}
+
+// PLACE where it is typed, as the window named it; AT when it was kept, s.
+struct draft_place {
+	u8   place_len [min = 1, max = 128];
+	u8   place[place_len];
+	u64  at;
+}
+
 struct message {
 	u8   cmd [must_eq = 10];
 	op   op;
@@ -272,6 +305,13 @@ struct message {
 		case op.unsettled:  nothing    unsettled;
 		case op.write_out:  write_out  write_out;
 		case op.written:    written    written;
+		case op.muted:      nothing    muted;
+		case op.muted_row:  muted_row  muted_row;
+		case op.typing_list: typing_ask typing_list;
+		case op.typing_row: typing_row typing_row;
+		case op.typing_groups: nothing typing_groups;
+		case op.drafts:     nothing    drafts;
+		case op.draft_place: draft_place draft_place;
 		default: error;
 	}
 }

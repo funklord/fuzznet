@@ -37317,6 +37317,176 @@ static int local_identity(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	}
 }
 
+/* THE REST MOVED IN BINARY, sec 2000: what is muted, who types, where
+ * something is typed and not sent -- each through its text verb's own
+ * handler (moved_ask), so every check and refusal is that verb's and the
+ * two cannot drift. A list is every row of every page the verb answers,
+ * then a STATUS ok. */
+static int moved_rest_op(const uint8_t *msg, size_t len)
+{
+	if (len < 2u)
+		return 0;
+	switch (msg[0]) {
+	case FZN_CMD_MESSAGES:
+		return msg[1] == FZN_MESSAGES_LOCAL_OP_MUTED || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_LIST
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS || msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFTS;
+	default:
+		return 0;
+	}
+}
+
+/* A WORD OF A PAGE made a row and put: 1 put, 0 not read (a STATUS said),
+ * -1 the client gone. */
+typedef int (*rest_row_fn)(int fd, const char *w, size_t n);
+
+/* `list WHAT FROM` asked page after page as the socket asks it, each word
+ * given to `row`, until TOTAL is read or a page brings none; then ok. */
+static int rest_pages(int fd, fzn_origin_t origin, const char *what, rest_row_fn row)
+{
+	static char arg[160], reply[FZN_REPLY_MAX + 1u];
+	unsigned long from = 0, total = 0, start = 0;
+	unsigned page;
+
+	for (page = 0; page < 65536u; page++) {
+		const char *d = NULL, *p;
+		size_t r, rows = 0;
+		int used = 0, put;
+
+		r = moved_ask(origin, FZN_VERB_LIST, arg, (size_t)snprintf(arg, sizeof(arg), "%s %lu", what, from), reply,
+		              sizeof(reply));
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (sscanf(d, "%lu %lu%n", &total, &start, &used) != 2 || start != from)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a page of the list did not read"), 0;
+		for (p = d + used; *p == ' '; p++)
+			;
+		while (*p) {
+			const char *end = strchr(p, ' ');
+
+			if (!end)
+				end = p + strlen(p);
+			if ((put = row(fd, p, (size_t)(end - p))) <= 0) {
+				if (!put)
+					say(FZN_ENTRY_WARNING, "node/local", "`list %s` answered a row binary cannot carry: %.*s",
+					    what, (int)(end - p), p);
+				return put ? 0 : (local_binary_status(fd, FZN_STATUS_ERROR, "a row of the list did not read"), 0);
+			}
+			rows++;
+			for (p = end; *p == ' '; p++)
+				;
+		}
+		from += rows;
+		/* A PAGE THAT MOVED NOTHING ends it: TOTAL may have fallen between pages. */
+		if (!rows || from >= total)
+			return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_ERROR, "the list did not end"), 0;
+}
+
+/* A KEY's hex of `len` bytes read from a word of exactly its length. */
+static int rest_key(const char *w, size_t n, uint8_t *key, size_t len)
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (n != 2u * len || len > FZN_PUBKEY_LEN)
+		return 0;
+	memcpy(hex, w, n);
+	hex[n] = '\0';
+	return hex_bytes(hex, key, len);
+}
+
+static int rest_muted_row(int fd, const char *w, size_t n)
+{
+	uint8_t key[24], row[32], out[40];
+	uint32_t row_len = 0, k = 0;
+
+	if (!rest_key(w, n, key, sizeof(key))
+	    || fzn_messages_local_muted_row_build(row, sizeof(row), key, &row_len) != SITU_OK
+	    || fzn_messages_local_message_build_muted_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &k)
+	               != SITU_OK)
+		return 0;
+	return local_put(&fd, out, k) ? 1 : -1;
+}
+
+static int rest_typing_row(int fd, const char *w, size_t n)
+{
+	uint8_t key[FZN_PUBKEY_LEN], row[40], out[48];
+	uint32_t row_len = 0, k = 0;
+
+	if (!rest_key(w, n, key, sizeof(key))
+	    || fzn_messages_local_typing_row_build(row, sizeof(row), key, &row_len) != SITU_OK
+	    || fzn_messages_local_message_build_typing_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &k)
+	               != SITU_OK)
+		return 0;
+	return local_put(&fd, out, k) ? 1 : -1;
+}
+
+/* `PLACE,AT`, the place escaped. */
+static int rest_draft_row(int fd, const char *w, size_t n)
+{
+	const char *comma = memchr(w, ',', n);
+	uint8_t place[128], row[160], out[176];
+	uint32_t row_len = 0, k = 0;
+	unsigned long long at = 0;
+	size_t place_len = 0, i;
+
+	if (!comma || comma + 1 == w + n
+	    || !fzn_unescape((const uint8_t *)w, (size_t)(comma - w), place, sizeof(place), &place_len) || !place_len)
+		return 0;
+	for (i = (size_t)(comma - w) + 1u; i < n; i++) {
+		if (w[i] < '0' || w[i] > '9' || at > (~0ull - 9u) / 10u)
+			return 0;
+		at = at * 10u + (unsigned)(w[i] - '0');
+	}
+	if (fzn_messages_local_draft_place_build(row, sizeof(row), place, (uint32_t)place_len, (uint64_t)at, &row_len)
+	            != SITU_OK
+	    || fzn_messages_local_message_build_draft_place(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &k)
+	               != SITU_OK)
+		return 0;
+	return local_put(&fd, out, k) ? 1 : -1;
+}
+
+static int rest_messages(int fd, fzn_origin_t origin, situ_view_t v)
+{
+	char what[80];
+	situ_view_t b;
+
+	switch (fzn_messages_local_message_op_get(v)) {
+	case FZN_MESSAGES_LOCAL_OP_MUTED:
+		return rest_pages(fd, origin, "muted", rest_muted_row);
+	case FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS:
+		return rest_pages(fd, origin, "typing groups", rest_typing_row);
+	case FZN_MESSAGES_LOCAL_OP_DRAFTS:
+		return rest_pages(fd, origin, "draft", rest_draft_row);
+	case FZN_MESSAGES_LOCAL_OP_TYPING_LIST:
+		if (fzn_messages_local_message_body_typing_list_view(v, &b) != SITU_OK)
+			break;
+		if (!fzn_messages_local_typing_ask_group_get(b))
+			return rest_pages(fd, origin, "typing", rest_typing_row);
+		memcpy(what, "typing @", 8u);
+		hex_of(fzn_messages_local_typing_ask_key_ptr(b), FZN_PUBKEY_LEN, what + 8);
+		what[8u + 2u * FZN_PUBKEY_LEN] = '\0';
+		return rest_pages(fd, origin, what, rest_typing_row);
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a messages request"), 0;
+}
+
+static int local_moved_rest(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!running_admin)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node runs no verbs"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_messages_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a messages request"), 0;
+	return rest_messages(fd, origin, v);
+}
+
 static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer,
                                const uint8_t *msg, size_t len)
 {
@@ -37325,6 +37495,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 	int big = 1 << 20, flags;
 
 	(void)ctx;
+	if (moved_rest_op(msg, len))
+		return local_moved_rest(fd, origin, msg, len);
 	if (moved_more_op(msg, len))
 		return local_moved_more(fd, origin, msg, len);
 	if (moved_op(msg, len))

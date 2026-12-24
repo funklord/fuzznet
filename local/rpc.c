@@ -15675,6 +15675,132 @@ static int paged_words(fzn_rpc_t *c, const char *what, int (*word)(void *ctx, si
 	return unreadable(c);
 }
 
+/* THE REST MOVED IN BINARY, fuzznet sec 2000: each row of the answer given
+ * to `row`, which answers 0 for one it cannot read, then the STATUS. */
+struct rest_answer {
+	int (*row)(void *ctx, const uint8_t *msg, size_t len);
+	void *ctx;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void rest_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	if (a->status_seen || len > UINT32_MAX || !a->row || !a->row(a->ctx, msg, len)) a->bad = 1;
+}
+
+/* FZN_RPC_OK with every row read; or *text 1 for the verb to be asked -- a
+ * node of before, or a refusal the node calls malformed, which the verb's
+ * path says as it always has. */
+static int rest_ask(fzn_rpc_t *c, const uint8_t *req, size_t n, int (*row)(void *, const uint8_t *, size_t),
+                    void *ctx, int *text) {
+	struct rest_answer a;
+	memset(&a, 0, sizeof a);
+	a.row = row;
+	a.ctx = ctx;
+	*text = 0;
+	const int rc = fzn_rpc_binary(c, req, n, rest_each, &a, text);
+	if (rc != FZN_RPC_OK || *text) return rc;
+	/* A LISTING ENDS WITH ITS STATUS: one that stopped before it is not whole. */
+	if (!a.status_seen || a.bad) return unreadable(c);
+	if (a.code == FZN_STATUS_MALFORMED) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	if (a.code != FZN_STATUS_OK)
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		               : a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                   : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+/* A MESSAGES ROW of op `op`, its body's view in `b`; 0 for any other. */
+static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_view_t *b) {
+	situ_msg_t m;
+	situ_view_t v;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_messages_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_messages_local_message_validate(v) != SITU_OK || fzn_messages_local_message_op_get(v) != op)
+		return 0;
+	switch (op) {
+	case FZN_MESSAGES_LOCAL_OP_MUTED_ROW: return fzn_messages_local_message_body_muted_row_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_TYPING_ROW: return fzn_messages_local_message_body_typing_row_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE: return fzn_messages_local_message_body_draft_place_view(v, b) == SITU_OK;
+	default: return 0;
+	}
+}
+
+/* Every row counted, those past `cap` read and not kept, as the verb's pages are. */
+struct rest_keys {
+	uint8_t *keys;
+	size_t width, cap, n;
+};
+
+static int rest_muted_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_keys *k = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, &b)) return 0;
+	if (k->n < k->cap) memcpy(k->keys + k->n * k->width, fzn_messages_local_muted_row_key_ptr(b), k->width);
+	k->n++;
+	return 1;
+}
+
+static int rest_typing_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_keys *k = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_TYPING_ROW, &b)) return 0;
+	if (k->n < k->cap) memcpy(k->keys + k->n * k->width, fzn_messages_local_typing_row_key_ptr(b), k->width);
+	k->n++;
+	return 1;
+}
+
+struct rest_drafts {
+	fzn_rpc_draft_row_t *rows;
+	size_t cap, n;
+};
+
+static int rest_draft_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct rest_drafts *d = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE, &b)) return 0;
+	const size_t place_len = fzn_messages_local_draft_place_place_len(b);
+	if (!place_len || place_len > FZN_RPC_DRAFT_PLACE_MAX) return 0;
+	if (d->n < d->cap) {
+		fzn_rpc_draft_row_t *r = &d->rows[d->n];
+		memset(r, 0, sizeof *r);
+		memcpy(r->place, fzn_messages_local_draft_place_place_ptr(b), place_len);
+		r->place_len = place_len;
+		r->at = fzn_messages_local_draft_place_at_get(b);
+	}
+	d->n++;
+	return 1;
+}
+
+/* A MESSAGES LIST asked in binary, its rows into `keys`: FZN_RPC_OK, or
+ * *text 1 where the verb is to be asked. */
+static int rest_keys_ask(fzn_rpc_t *c, const uint8_t *req, size_t n, int (*row)(void *, const uint8_t *, size_t),
+                         uint8_t *keys, size_t width, size_t cap, size_t *count, int *text) {
+	struct rest_keys k = {keys, width, cap, 0};
+	*count = 0;
+	const int rc = rest_ask(c, req, n, row, &k, text);
+	if (rc == FZN_RPC_OK && !*text) *count = k.n;
+	return rc;
+}
+
 struct draft_rows {
 	fzn_rpc_draft_row_t *rows;
 	size_t cap;
@@ -15696,6 +15822,17 @@ static int draft_word(void *ctx, size_t i, const char *w, size_t n) {
 }
 
 int fzn_rpc_draft_list(fzn_rpc_t *c, fzn_rpc_draft_row_t *rows, size_t cap, size_t *count) {
+	{
+		static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_DRAFTS};
+		struct rest_drafts r = {rows, cap, 0};
+		int text = 0;
+		*count = 0;
+		const int rc = rest_ask(c, ask, sizeof ask, rest_draft_row, &r, &text);
+		if (!text) {
+			if (rc == FZN_RPC_OK) *count = r.n;
+			return rc;
+		}
+	}
 	struct draft_rows d = {rows, cap};
 	return paged_words(c, "draft", draft_word, &d, count);
 }
@@ -15718,6 +15855,12 @@ static int muted_word(void *ctx, size_t i, const char *w, size_t n) {
 }
 
 int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count) {
+	{
+		static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MUTED};
+		int text = 0;
+		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_muted_row, (uint8_t *)keys, 24, cap, count, &text);
+		if (!text) return rc;
+	}
 	struct muted_rows m = {keys, cap};
 	return paged_words(c, "muted", muted_word, &m, count);
 }
@@ -15736,6 +15879,15 @@ static int typing_word(void *ctx, size_t i, const char *w, size_t n) {
 }
 
 int fzn_rpc_typing_list(fzn_rpc_t *c, uint8_t (*keys)[32], size_t cap, size_t *count) {
+	{
+		uint8_t ask[2 + 1 + 32];
+		int text = 0;
+		ask[0] = FZN_CMD_MESSAGES;
+		ask[1] = FZN_MESSAGES_LOCAL_OP_TYPING_LIST;
+		memset(ask + 2, 0, sizeof ask - 2);
+		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_typing_row, (uint8_t *)keys, 32, cap, count, &text);
+		if (!text) return rc;
+	}
 	struct typing_rows t = {keys, cap};
 	return paged_words(c, "typing", typing_word, &t, count);
 }
@@ -15794,6 +15946,16 @@ int fzn_rpc_typing_group(fzn_rpc_t *c, const uint8_t group[32], int typing, int 
 
 int fzn_rpc_typing_group_list(fzn_rpc_t *c, const uint8_t group[32], uint8_t (*keys)[32], size_t cap,
                               size_t *count) {
+	{
+		uint8_t ask[2 + 1 + 32];
+		int text = 0;
+		ask[0] = FZN_CMD_MESSAGES;
+		ask[1] = FZN_MESSAGES_LOCAL_OP_TYPING_LIST;
+		ask[2] = 1;
+		memcpy(ask + 3, group, 32);
+		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_typing_row, (uint8_t *)keys, 32, cap, count, &text);
+		if (!text) return rc;
+	}
 	struct typing_rows t = {keys, cap};
 	char what[80];
 	for (size_t i = 0; i < 32; i++) fzn_hex_byte(group[i], what + 8 + 2 * i);
@@ -15803,6 +15965,12 @@ int fzn_rpc_typing_group_list(fzn_rpc_t *c, const uint8_t group[32], uint8_t (*k
 }
 
 int fzn_rpc_typing_groups_list(fzn_rpc_t *c, uint8_t (*ids)[32], size_t cap, size_t *count) {
+	{
+		static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS};
+		int text = 0;
+		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_typing_row, (uint8_t *)ids, 32, cap, count, &text);
+		if (!text) return rc;
+	}
 	struct typing_rows t = {ids, cap};
 	return paged_words(c, "typing groups", typing_word, &t, count);
 }

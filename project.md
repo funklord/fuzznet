@@ -98371,3 +98371,28 @@ through the hook; two files picked sent). Sabotage: `put-changed-said-as-key`,
 `full-disk-blames-peer`, `file-stopped-unsaid`, `file-row-why-unread`,
 `conversation-arriving-offers-get`, `conversation-arriving-unfollowed`,
 `conversation-saved-no-open`, `conversation-send-picks-one`.
+
+## 2000. The local leg in binary: the rest of the lists, a contact's sharing and the files, 2026-12-23 {#local-binary-rest}
+
+Status:  settled 2026-12-23
+Decides: local-binary-rest
+
+Sec 1101's step 2 for typed calls that still spoke text alone. Each asks in binary first and
+falls back to its verb where the node answers malformed -- a node of before, or a refusal the verb
+itself calls malformed, said before anything is done. In the node every op runs through its text
+verb's own handler (`moved_ask`, under `local_moved_rest`), so each check, refusal and
+publication is the verb's and the two cannot drift; a list is every row of every page the verb
+answers, then a STATUS ok, where the verb's answer stopped at what one reply line holds.
+
+- **MESSAGES (10), ops 160-166** (`node/messages_local.situ`): `muted` answered by a `muted_row`
+  a conversation (`fzn_rpc_muted_list`, `list muted`); `typing_list` -- GROUP 0 who types to this
+  user, 1 who types in the group KEY -- and `typing_groups`, answered by a `typing_row` each
+  (`fzn_rpc_typing_list`, `fzn_rpc_typing_group_list`, `fzn_rpc_typing_groups_list`, `list typing
+  [@GROUP|groups]`); `drafts` answered by a `draft_place` a place and when it was kept
+  (`fzn_rpc_draft_list`, `list draft`).
+
+**Tested:** `rpc_test`'s `test_rest_messages_in_binary` (each request's bytes, every row read
+with those past the room counted, a refusal's words, a list cut before its STATUS refused, and
+each asked again by its verb of a node of before); `rpc_probe` (live_rpc phase a) asks each of a
+running node in binary, a conversation muted listed so. Sabotage: `rest-messages-*` and
+`rest-client-cut-read-whole`.

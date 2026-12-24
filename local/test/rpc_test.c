@@ -1660,6 +1660,103 @@ static void test_backup_waited_on(void)
 	CHECK(rmdir(dir) == 0, "the waiting test left its scratch behind");
 }
 
+/* THE REST IN BINARY, sec 2000: what is muted, who types, where something
+ * is typed -- each list's request bytes, every row read with those past the
+ * room counted, a refusal's words, a list cut before its STATUS refused, and
+ * each asked again by its verb on a node of before. */
+static void rest_row8(struct bscript8 *b, size_t i, uint8_t op, const uint8_t *body, uint32_t body_len)
+{
+	uint8_t m[300];
+
+	if (body_len + 2u > sizeof(m))
+		return;
+	m[0] = FZN_CMD_MESSAGES;
+	m[1] = op;
+	memcpy(m + 2, body, body_len);
+	framed8(b, i, m, body_len + 2u);
+}
+
+static void test_rest_messages_in_binary(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok 1 0 " "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "ok 1 0 " ID_A, "ok 1 0 " ID_B,
+		              "ok 1 0 " ID_A, "ok 1 0 chat%2Fada,1765000000" },
+		            0, 5, 0, { { 0 } } };
+	uint8_t muted[2][24], keys[2][32], group[32], row[200];
+	uint32_t row_len = 0;
+	fzn_rpc_draft_row_t drafts[2];
+	size_t count = 0, i;
+
+	memset(&b, 0, sizeof(b));
+	memset(group, 0x77, sizeof(group));
+	for (i = 0; i < 2u; i++) {
+		memset(row, (int)(0xa0u + i), 24u);
+		rest_row8(&b, 0, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, row, 24u);
+	}
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	memset(row, 0xb1, 32u);
+	rest_row8(&b, 1, FZN_MESSAGES_LOCAL_OP_TYPING_ROW, row, 32u);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	memset(row, 0xb2, 32u);
+	rest_row8(&b, 2, FZN_MESSAGES_LOCAL_OP_TYPING_ROW, row, 32u);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	for (i = 0; i < 2u; i++) {
+		memset(row, (int)(0xc0u + i), 32u);
+		rest_row8(&b, 3, FZN_MESSAGES_LOCAL_OP_TYPING_ROW, row, 32u);
+	}
+	status8(&b, 3, FZN_STATUS_OK, NULL);
+	if (fzn_messages_local_draft_place_build(row, sizeof(row), (const uint8_t *)"chat/ada", 8u, 1765000000u, &row_len)
+	    == SITU_OK)
+		rest_row8(&b, 4, FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE, row, row_len);
+	status8(&b, 4, FZN_STATUS_OK, NULL);
+	status8(&b, 5, FZN_STATUS_DENIED, "denied what is muted is this node's own user's");
+	memset(row, 0xa0, 24u);
+	rest_row8(&b, 6, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, row, 24u);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_muted_list(&c, muted, 1u, &count) == FZN_RPC_OK && count == 2u && muted[0][0] == 0xa0
+	              && muted[0][23] == 0xa0 && b.asked_len[0] == 2u && b.asked[0][0] == 0x0a && b.asked[0][1] == 0xa0,
+	      "what is muted was not read in binary, those past the room counted");
+	CHECK(fzn_rpc_typing_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][31] == 0xb1
+	              && b.asked_len[1] == 35u && b.asked[1][1] == 0xa2 && b.asked[1][2] == 0u && b.asked[1][34] == 0u,
+	      "who types here was not asked and read in binary");
+	CHECK(fzn_rpc_typing_group_list(&c, group, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][0] == 0xb2
+	              && b.asked_len[2] == 35u && b.asked[2][2] == 1u && !memcmp(b.asked[2] + 3, group, 32),
+	      "who types in a group was not asked by its id in binary");
+	CHECK(fzn_rpc_typing_groups_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 2u && keys[1][0] == 0xc1
+	              && b.asked_len[3] == 2u && b.asked[3][1] == 0xa4,
+	      "the groups somebody types in were not read in binary");
+	CHECK(fzn_rpc_draft_list(&c, drafts, 2u, &count) == FZN_RPC_OK && count == 1u && drafts[0].place_len == 8u
+	              && !strcmp(drafts[0].place, "chat/ada") && drafts[0].at == 1765000000u && b.asked[4][1] == 0xa5,
+	      "where something is typed was not read in binary");
+	CHECK(fzn_rpc_muted_list(&c, muted, 2u, &count) == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && strstr(c.error, "own user's") != NULL && count == 0u,
+	      "a refusal in binary lost its words");
+	CHECK(fzn_rpc_muted_list(&c, muted, 2u, &count) != FZN_RPC_OK && count == 0u,
+	      "a list cut before its STATUS was read as whole");
+	/* A NODE OF BEFORE: each asked again by its verb. */
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 5u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_muted_list(&c, muted, 2u, &count) == FZN_RPC_OK && count == 1u && muted[0][0] == 0xcd
+	              && !strcmp(s.asked[0], "list muted 0"),
+	      "what is muted was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_typing_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][0] == 0xaa
+	              && !strcmp(s.asked[1], "list typing 0"),
+	      "who types was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_typing_group_list(&c, group, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][0] == 0xbb
+	              && !strncmp(s.asked[2], "list typing @7777", 17),
+	      "who types in a group was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_typing_groups_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 1u
+	              && !strcmp(s.asked[3], "list typing groups 0"),
+	      "the groups typed in were not asked by their verb of a node of before");
+	CHECK(fzn_rpc_draft_list(&c, drafts, 2u, &count) == FZN_RPC_OK && count == 1u && !strcmp(drafts[0].place, "chat/ada")
+	              && !strcmp(s.asked[4], "list draft 0"),
+	      "the drafts were not asked by their verb of a node of before");
+}
+
 static void test_moved_more_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -6747,6 +6844,7 @@ int main(void)
 {
 	test_poll_in_through_a_signal();
 	test_moved_more_in_binary();
+	test_rest_messages_in_binary();
 	test_backup_waited_on();
 	test_moved_verbs_in_binary();
 	test_a_conversation_written_out();

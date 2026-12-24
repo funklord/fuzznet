@@ -593,6 +593,32 @@ int main(int argc, char **argv)
 		}
 	}
 
+	/* THE REST MOVED IN BINARY, sec 2000: each answered in binary and read;
+	 * a conversation muted is listed in binary as muted, and let go. */
+	{
+		static uint8_t muted[8][24], typing[8][32];
+		static fzn_rpc_draft_row_t drafts[4];
+		uint8_t key[32];
+		size_t n = 0, j;
+		int listed = 0;
+
+		memset(key, 0x6b, sizeof key);
+		ASK(fzn_rpc_mute, key, 1);
+		BINARY(fzn_rpc_muted_list, muted, 8, &n);
+		for (j = 0; j < n && j < 8; j++)
+			listed |= !memcmp(muted[j], key, 24);
+		made++;
+		if (!listed) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a conversation muted was not listed in binary: %zu listed\n", n);
+		}
+		ASK(fzn_rpc_mute, key, 0);
+		BINARY(fzn_rpc_typing_list, typing, 8, &n);
+		BINARY(fzn_rpc_typing_groups_list, typing, 8, &n);
+		BINARY(fzn_rpc_typing_group_list, made_group.chat_id, typing, 8, &n);
+		BINARY(fzn_rpc_draft_list, drafts, 4, &n);
+	}
+
 	if (failed) {
 		fprintf(stderr, "rpc_probe: %d of %d calls did not read\n", failed, made);
 		return 1;

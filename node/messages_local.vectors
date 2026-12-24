@@ -43,3 +43,13 @@ message draft_none   0A 93 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 # A conversation written out, sec 1991: op 149 (0x95) asks, 150 (0x96) answers.
 message write_out    0A 95 05 61 6C 69 63 65 00 0A 2F 74 6D 70 2F 63 2E 74 78 74
 message written      0A 96 00 00 00 03 00 00 00 00 00 00 01 00
+
+# The lists of sec 2000: op 160 (0xA0) on.
+message muted         0A A0
+message muted_row     0A A1 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message typing_list   0A A2 00 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message typing_in     0A A2 01 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message typing_row    0A A3 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message typing_groups 0A A4
+message drafts        0A A5
+message draft_place   0A A6 08 63 68 61 74 2F 61 64 61 00 00 00 00 69 33 C3 40
