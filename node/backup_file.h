@@ -72,4 +72,11 @@ int fzn_backup_file_settle(const char *core, const char *apart, const char **why
 int fzn_backup_file_fresh(const char *core);
 void fzn_backup_file_caught_up(const char *core);
 
+/* WHEN THE BACKUP RESTORED HERE WAS MADE, seconds, from the settling on until
+ * it is said; 0 for none. The time a host was backed up is written once its
+ * file is whole, so the file cannot hold it, and a host restored from one
+ * learns it here. */
+uint64_t fzn_backup_file_made(const char *core);
+void fzn_backup_file_made_said(const char *core);
+
 #endif /* FZN_NODE_BACKUP_FILE_H */

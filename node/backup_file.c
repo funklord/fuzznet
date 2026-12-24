@@ -32,6 +32,11 @@
 #define UNPACKED ".restored"
 #define MOVING ".restoring"
 #define FRESH ".restored-fresh"
+/* A FILE BEING MADE, beside where it goes. */
+#define PART ".part"
+/* WHEN THE BACKUP RESTORED WAS MADE, in the state it was restored into until
+ * the node has said so. */
+#define MADE ".backup-made"
 
 static const uint8_t MAGIC[8] = { 'F', 'Z', 'N', 'B', 'K', 'U', 'P', '\n' };
 
@@ -193,7 +198,7 @@ static int put_tree(struct making *m, const char *dir, int apart, const char *pl
 	while (ok && (e = readdir(d)) != NULL) {
 		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")
 		    || (!depth && (!strcmp(e->d_name, UNPACKING) || !strcmp(e->d_name, UNPACKED)
-		                   || !strcmp(e->d_name, MOVING) || !strcmp(e->d_name, FRESH)
+		                   || !strcmp(e->d_name, MOVING) || !strcmp(e->d_name, FRESH) || !strcmp(e->d_name, MADE)
 		                   || !strncmp(e->d_name, FZN_MEND_NOTES, sizeof(FZN_MEND_NOTES) - 1u))))
 			continue;
 		if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, e->d_name) >= sizeof(path)
@@ -222,12 +227,36 @@ static int inside(const char *path, const char *dir)
 	return n && !strncmp(path, dir, n) && path[n] == '/';
 }
 
+/* THE DIRECTORY HOLDING `path` to the disk, so the name it was just given
+ * stays: as far as it can, as some filesystems take no fsync of one. */
+static void dir_synced(const char *path)
+{
+	char dir[PATH_ROOM];
+	const char *slash = strrchr(path, '/');
+	size_t n = slash ? (size_t)(slash - path) : 0u;
+	int fd;
+
+	if (!n)
+		n = 1u;
+	if (n >= sizeof(dir))
+		return;
+	memcpy(dir, path, n);
+	dir[n] = '\0';
+	fd = open(dir, O_RDONLY | O_DIRECTORY);
+	if (fd < 0)
+		return;
+	(void)fsync(fd);
+	(void)close(fd);
+}
+
 int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t *password, size_t len,
                          size_t *files, uint64_t *bytes, const char **why)
 {
 	struct making *m;
 	uint8_t head[HEAD_LEN], salt[FZN_BACKUP_SALT_LEN];
 	uint32_t wrote = 0, kib, passes;
+	char part[PATH_ROOM];
+	struct stat st;
 	int ok;
 
 	if (!b || !b->core || !b->stretch || !b->aead || !b->rng || !path || !password || !files || !bytes)
@@ -238,6 +267,11 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 		return no(why, "no passphrase: the file holds this device's keys");
 	if (inside(path, b->core) || inside(path, b->apart))
 		return no(why, "that is inside what is backed up");
+	/* WRITTEN BESIDE IT AND PUT IN PLACE ONLY WHOLE: a file at `path` is a
+	 * whole backup, and one cut short -- a full disk, a killed node --
+	 * leaves nothing there that reads as one (fuzzypickles' T2027Z). */
+	if ((size_t)snprintf(part, sizeof(part), "%s" PART, path) >= sizeof(part))
+		return no(why, "the path is too long");
 	if (!(m = calloc(1, sizeof(*m))))
 		return no(why, "no memory");
 	kib = b->kib ? b->kib : FZN_BACKUP_KIB;
@@ -250,8 +284,9 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 	else if (!b->stretch(password, len, salt, kib, passes, m->key)
 	         || fzn_backup_file_head_build(head, sizeof(head), MAGIC, 1u, kib, passes, salt, &wrote) != SITU_OK)
 		ok = no(why, "the passphrase would not be stretched: no memory?");
-	else if ((m->fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)) < 0)
-		ok = no(why, errno == EEXIST ? "a file of that name is there already" : "the file would not be made");
+	else if ((m->fd = open(part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)) < 0)
+		ok = no(why, errno == EEXIST ? "a backup cut short is there by that name and " PART ": remove it first"
+		                             : "the file would not be made");
 	else
 		ok = 1;
 	if (ok) {
@@ -265,8 +300,16 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 	if (m->fd >= 0) {
 		if (close(m->fd) != 0 && ok)
 			ok = no(why, "the file would not reach the disk");
+		/* NOTHING OF THAT NAME is gone over: the last good backup, or
+		 * anything else put there. */
+		if (ok && lstat(path, &st) == 0)
+			ok = no(why, "a file of that name is there already");
+		if (ok && rename(part, path) != 0)
+			ok = no(why, "the file would not be put in place");
+		if (ok)
+			dir_synced(path);
 		if (!ok)
-			(void)unlink(path);
+			(void)unlink(part);
 	}
 	*files = m->files;
 	*bytes = m->bytes;
@@ -284,9 +327,17 @@ struct reading {
 	uint64_t piece;
 	size_t at, have;
 	const char **why;
+	int part; /* a file named as one being made */
 	uint8_t sealed[PIECE_HEAD + TEXT_MAX];
 	uint8_t text[TEXT_MAX];
 };
+
+/* CUT SHORT, said as what it most likely is. */
+static int cut_short(struct reading *r)
+{
+	return no(r->why, r->part ? "the file is cut short: it is a backup that was stopped while it was made"
+	                          : "the file is cut short");
+}
 
 static int piece_in(struct reading *r)
 {
@@ -298,12 +349,12 @@ static int piece_in(struct reading *r)
 	if (r->last)
 		return no(r->why, "the file ends before what it holds does");
 	if (read_up_to(r->fd, r->sealed, PIECE_HEAD) != (ssize_t)PIECE_HEAD)
-		return no(r->why, "the file is cut short");
+		return cut_short(r);
 	situ_msg_init(&msg, r->sealed, PIECE_HEAD);
 	n = ((uint32_t)r->sealed[1] << 24) | ((uint32_t)r->sealed[2] << 16) | ((uint32_t)r->sealed[3] << 8)
 	    | r->sealed[4];
 	if (n > TEXT_MAX || read_up_to(r->fd, r->sealed + PIECE_HEAD, n) != (ssize_t)n)
-		return no(r->why, "the file is cut short");
+		return cut_short(r);
 	situ_msg_init(&msg, r->sealed, PIECE_HEAD + n);
 	if (fzn_backup_file_piece_view(&msg, 0u, PIECE_HEAD + n, &v) != SITU_OK
 	    || fzn_backup_file_piece_validate(v) != SITU_OK)
@@ -462,6 +513,47 @@ static int unpack_all(struct reading *r, const char *core, const char *apart, si
 	}
 }
 
+static int made_marked(int fd, const char *core)
+{
+	char mark[PATH_ROOM], text[24];
+	struct stat st;
+	int out, n, ok;
+
+
+	if (fstat(fd, &st) != 0 || !named(mark, sizeof(mark), core, MADE))
+		return 0;
+	n = snprintf(text, sizeof(text), "%lld", (long long)st.st_mtime);
+	out = open(mark, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+	if (out < 0)
+		return 0;
+	ok = n > 0 && write_all(out, (const uint8_t *)text, (size_t)n);
+	return close(out) == 0 && ok;
+}
+
+uint64_t fzn_backup_file_made(const char *core)
+{
+	char mark[PATH_ROOM], text[24];
+	ssize_t n;
+	int fd;
+
+	if (!core || !named(mark, sizeof(mark), core, MADE) || (fd = open(mark, O_RDONLY | O_NOFOLLOW)) < 0)
+		return 0;
+	n = read_up_to(fd, (uint8_t *)text, sizeof(text) - 1u);
+	(void)close(fd);
+	if (n <= 0)
+		return 0;
+	text[n] = '\0';
+	return strtoull(text, NULL, 10);
+}
+
+void fzn_backup_file_made_said(const char *core)
+{
+	char mark[PATH_ROOM];
+
+	if (core && named(mark, sizeof(mark), core, MADE))
+		(void)unlink(mark);
+}
+
 int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_t *password, size_t len,
                            size_t *files, const char **why)
 {
@@ -485,6 +577,11 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 	r->b = b;
 	r->why = why;
 	r->fd = open(path, O_RDONLY);
+	{
+		const size_t n = strlen(path), k = sizeof(PART) - 1u;
+
+		r->part = n > k && !strcmp(path + n - k, PART);
+	}
 	if (r->fd < 0)
 		ok = no(why, "the file would not open");
 	else if (read_up_to(r->fd, head, sizeof(head)) != (ssize_t)sizeof(head) || memcmp(head, MAGIC, sizeof(MAGIC)))
@@ -509,6 +606,10 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 		ok = unpack_all(r, core, b->apart ? apart : NULL, files);
 		if (ok && read_up_to(r->fd, &over, 1u) != 0)
 			ok = no(why, "the file is damaged");
+		/* WHEN IT WAS MADE, its time put in place: the host restored says it
+		 * was backed up then, which the file itself cannot hold. */
+		if (ok && !made_marked(r->fd, core))
+			ok = no(why, "what was unpacked would not be marked");
 		/* THE STATE DIRECTORY'S LAST, since its name is what says it is whole. */
 		if (ok && b->apart
 		    && (!named(to, sizeof(to), b->apart, UNPACKED) || !cleared(to, NULL, 0u) || rename(apart, to) != 0))

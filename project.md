@@ -96658,7 +96658,7 @@ Three faults in the sticker editor, found by softkeys' session typing into the v
 
 **Tests:** `sticker_editor_view_test`, typing_keeps_the_focus (keys sent to the focus widget,
 across a turn each way); `keyboard_test`, 7 checks. Sabotage: four entries.
-## 1979. The local leg in binary: forks, the sync load, versions, checks and drafts, 2026-12-23 {#local-binary-t3}
+## 1979. The local leg in binary: forks, the sync load, versions, checks and drafts; a backup waited on, 2026-12-23 {#local-binary-t3}
 
 Status:  settled 2026-12-23
 Decides: local-binary-t3
@@ -96666,7 +96666,7 @@ Decides: local-binary-t3
 Sec 1101's step 2 for eight typed calls that spoke text alone. Each asks in binary first and falls
 back to its verb where the node answers malformed, as sec 1958's do; no CMD was taken.
 
-- **SETTINGS (24), ops 137-142** (`node/settings_local.situ`): `fork_settle` (`fzn_rpc_fork_settle`
+- **SETTINGS (24), ops 137-143** (`node/settings_local.situ`): `fork_settle` (`fzn_rpc_fork_settle`
   for a setting's subject, `set setting estate`; a contact's name is still settled by renaming the
   contact), `sync_load` answered by a `sync_row` and a `queue_row` a queue (`fzn_rpc_sync_load`),
   and `backup_when` answered by a `backup_row`, 0 for never (`fzn_rpc_backup_when`). The telemetry
@@ -96689,8 +96689,28 @@ node/daemon.c, through `moved_ask`), so every check, refusal and publication is 
 sync load is read from the counts `get sync-load` says, and like it is any local caller's. The
 rest are this node's own user's.
 
+**A backup waits as long as it takes, and is said made only once it is** (dirigent task 60;
+fuzzypickles T2027Z and their wrong-day note of 2026-12-24, items 1 and 2): a window's or the
+CLI's backup or restore gave up after the ten seconds every verb waits, while the node went on and
+made the file; and a node killed half way through a 100 MB backup left 22 MB at the name asked
+for, with `get backup` already saying it was made, as the time was written before the make so the
+file would hold it. Now `put backup-file` and `put restore` are waited on for up to an hour (the
+window and `fuzznet backup` alike, through `fzn_rpc_backup_make`); the file is written beside
+its path as `PATH.part` and renamed into place only once whole and on the disk, a part left by one
+cut short said and left for the person; the time is recorded after the rename; and a restore
+carries the file's own time (its mtime, the rename's moment) into the restored state as
+`.backup-made`, which `get backup` answers from until the restored host has caught up and may
+write (sec 1761: a write made before is lost), and which it then records and removes. A restore of a `.part` cut short says it is a backup stopped while it was made. And
+**`remove backup`** (SETTINGS op 143, `fzn_rpc_backup_not_kept`) says the last backup made here was
+not kept -- a window that moves the file where the person asked, and cannot, takes its file away --
+so what was said before it stands again, or none where the node no longer knows (after a start).
+
 **Tested:** `rpc_test`'s `test_moved_more_in_binary` (each request's bytes, rows read, a draft
 past a piece's room asked in two from where the first ended, a pack written as a file reading its
 id from a row, and seven calls asked again by the verb on a node reading none); `rpc_probe` in
 `live_rpc` a (six calls answered in binary on a running node, a 700-byte draft read back whole and
-let go). Seven sabotage entries.
+let go); `backup_file_test` (no part left beside a backup, one cut short before refused and left,
+a restored host's backup time, a part's words); `rpc_test`'s `test_backup_waited_on` (a node of its
+own answering eleven seconds in is waited for), `live_identity` d (a backup said not kept is no
+longer counted). Thirteen sabotage entries, and `backup-over-another`,
+`live-backup-said-after` and `live-backup-not-made-counts` moved to the checks that now guard them.

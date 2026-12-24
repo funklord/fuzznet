@@ -701,8 +701,8 @@ situ_err_t fzn_settings_local_message_check(situ_view_t view, uint32_t *which)
 		*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.forks, op.fork_row, op.rules, op.rule_row, op.rule_add, op.rule_remove, op.value, op.value_row, op.setting, op.fork_settle, op.sync_load, op.sync_row, op.queue_row, op.backup_when, op.backup_row, and `default: error` for the rest. */
-	if (fzn_settings_local_message_op_get(view) != 128u && fzn_settings_local_message_op_get(view) != 129u && fzn_settings_local_message_op_get(view) != 130u && fzn_settings_local_message_op_get(view) != 131u && fzn_settings_local_message_op_get(view) != 132u && fzn_settings_local_message_op_get(view) != 133u && fzn_settings_local_message_op_get(view) != 134u && fzn_settings_local_message_op_get(view) != 135u && fzn_settings_local_message_op_get(view) != 136u && fzn_settings_local_message_op_get(view) != 137u && fzn_settings_local_message_op_get(view) != 138u && fzn_settings_local_message_op_get(view) != 139u && fzn_settings_local_message_op_get(view) != 140u && fzn_settings_local_message_op_get(view) != 141u && fzn_settings_local_message_op_get(view) != 142u) {
+	/* message.body: an arm for op.forks, op.fork_row, op.rules, op.rule_row, op.rule_add, op.rule_remove, op.value, op.value_row, op.setting, op.fork_settle, op.sync_load, op.sync_row, op.queue_row, op.backup_when, op.backup_row, op.backup_not_kept, and `default: error` for the rest. */
+	if (fzn_settings_local_message_op_get(view) != 128u && fzn_settings_local_message_op_get(view) != 129u && fzn_settings_local_message_op_get(view) != 130u && fzn_settings_local_message_op_get(view) != 131u && fzn_settings_local_message_op_get(view) != 132u && fzn_settings_local_message_op_get(view) != 133u && fzn_settings_local_message_op_get(view) != 134u && fzn_settings_local_message_op_get(view) != 135u && fzn_settings_local_message_op_get(view) != 136u && fzn_settings_local_message_op_get(view) != 137u && fzn_settings_local_message_op_get(view) != 138u && fzn_settings_local_message_op_get(view) != 139u && fzn_settings_local_message_op_get(view) != 140u && fzn_settings_local_message_op_get(view) != 141u && fzn_settings_local_message_op_get(view) != 142u && fzn_settings_local_message_op_get(view) != 143u) {
 		*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -985,6 +985,25 @@ situ_err_t fzn_settings_local_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_BACKUP_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.backup_not_kept: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_settings_local_message_op_get(view) != 143u) ? fzn_settings_local_message_body_backup_not_kept_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_settings_local_nothing_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_BACKUP_NOT_KEPT_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

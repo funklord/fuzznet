@@ -179,6 +179,13 @@ int main(void)
 	CHECK(!fzn_backup_file_make(&b, at("file"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
 	              && strstr(why, "there already") && there("file"),
 	      "a backup went over another, or took it away");
+	CHECK(!there("file.part"), "a backup made left its part-written file beside it");
+	/* ONE CUT SHORT BEFORE: its part is left as it is, and said. */
+	put("file3.part", "half", 4u);
+	CHECK(!fzn_backup_file_make(&b, at("file3"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
+	              && strstr(why, "cut short") && !there("file3") && there("file3.part"),
+	      "a backup went over one cut short, or was put in place beside it");
+	(void)unlink(at("file3.part"));
 	CHECK(!fzn_backup_file_make(&b, at("file2"), (const uint8_t *)"", 0u, &files, &bytes, &why) && !there("file2"),
 	      "a backup with no passphrase");
 	CHECK(!fzn_backup_file_make(&b, at("old/rows/file"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
@@ -188,6 +195,7 @@ int main(void)
 	              && !fzn_backup_file_make(&b, at("file2"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
 	              && !there("file2"),
 	      "a state with a link in it was backed up as whole, or half a file left");
+	CHECK(!there("file2.part"), "a backup refused left its part-written file");
 	(void)unlink(at("old/link"));
 	{
 		static uint8_t all[400000];
@@ -215,6 +223,11 @@ int main(void)
 	CHECK(i >= 150000u, "a file with a byte changed was taken");
 	bent("file", "bent", (size_t)-1, 65536u + 21u + 33u);
 	CHECK(!unpack(&b, "bent", "pass") && strstr(why, "cut short"), "a file cut at a piece's end was taken for whole");
+	/* ONE CUT SHORT WHILE IT WAS MADE, by its part's name: said so. */
+	bent("file", "bent.part", (size_t)-1, 65536u + 21u + 33u);
+	CHECK(!unpack(&b, "bent.part", "pass") && strstr(why, "stopped while it was made"),
+	      "a part of a backup stopped half way was not said to be one");
+	(void)unlink(at("bent.part"));
 	{
 		FILE *f;
 
@@ -259,6 +272,12 @@ int main(void)
 	CHECK(fzn_backup_file_fresh(other) && !fzn_backup_file_fresh(core), "a restored host is not marked as one");
 	fzn_backup_file_caught_up(other);
 	CHECK(!fzn_backup_file_fresh(other), "or is for ever");
+	/* WHEN ITS BACKUP WAS MADE, the file's own time, until it is said. */
+	CHECK(stat(at("file"), &st) == 0 && fzn_backup_file_made(other) == (uint64_t)st.st_mtime
+	              && fzn_backup_file_made(other) && !fzn_backup_file_made(core),
+	      "a host restored does not know when its backup was made");
+	fzn_backup_file_made_said(other);
+	CHECK(!fzn_backup_file_made(other), "or says it for ever");
 
 	/* A START CUT SHORT, half moved in: gone on with. */
 	CHECK(unpack(&b, "file", "pass") && rename(at("new/.restored"), at("new/.restoring")) == 0
@@ -306,6 +325,7 @@ int main(void)
 		              && there("edge-to/f"),
 		      "a backup that fills its last piece does not open");
 		fzn_backup_file_caught_up(edge_to);
+		fzn_backup_file_made_said(edge_to);
 		(void)unlink(at("edge/f"));
 		(void)unlink(at("edge-to/f"));
 		(void)unlink(at("edge-file"));
@@ -316,7 +336,7 @@ int main(void)
 	{
 		static const char *const GONE[] = {
 			"file", "both", "bent", "old/identity", "old/rows/big", "old/rows/none", "old-store/line",
-			"new/.restored-fresh", "new/identity", "new/rows/big", "new/rows/none", "new-store/line",
+			"new/.restored-fresh", "new/.backup-made", "new/identity", "new/rows/big", "new/rows/none", "new-store/line",
 		};
 		static const char *const DIRS[] = { "old/rows", "old/empty", "old", "old-store", "new/rows",
 			                            "new/empty", "new", "new-store" };

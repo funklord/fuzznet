@@ -35,6 +35,9 @@
 #include "../../local/vocabulary.h"
 
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <stdlib.h>
@@ -1574,6 +1577,65 @@ static void checked_one(void *ctx, const uint8_t key[32], uint64_t checked_s)
 	s->n++;
 }
 
+/* A BACKUP WAITED ON PAST TEN SECONDS (sec 1979): a node of its own that
+ * answers eleven seconds in, as one writing a large store does, is waited
+ * for and read, where every other verb gives up at ten. The node is a child
+ * that answers once and ends, by alarm if nobody asks. */
+static void test_backup_waited_on(void)
+{
+	char dir[64], path[80];
+	struct sockaddr_un a;
+	fzn_rpc_t w;
+	size_t files = 0;
+	uint64_t bytes = 0;
+	pid_t child;
+	int fd, status = 0, rc;
+
+	(void)snprintf(dir, sizeof(dir), "/tmp/fzn-rpc-wait-%ld", (long)getpid());
+	if (mkdir(dir, 0700) != 0) {
+		CHECK(0, "fixture: a scratch directory");
+		return;
+	}
+	(void)snprintf(path, sizeof(path), "%s/s", dir);
+	memset(&a, 0, sizeof(a));
+	a.sun_family = AF_UNIX;
+	memcpy(a.sun_path, path, strlen(path) + 1u);
+	fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0 || bind(fd, (const struct sockaddr *)&a, sizeof(a)) != 0 || listen(fd, 1) != 0) {
+		CHECK(0, "fixture: a socket to answer on");
+		if (fd >= 0)
+			(void)close(fd);
+		(void)unlink(path);
+		(void)rmdir(dir);
+		return;
+	}
+	child = fork();
+	if (child == 0) {
+		char line[512];
+		size_t got = 0;
+		int one;
+
+		alarm(30);
+		one = accept(fd, NULL, NULL);
+		while (one >= 0 && got < sizeof(line) && read(one, line + got, 1) == 1 && line[got] != '\n')
+			got++;
+		sleep(11);
+		if (one >= 0)
+			(void)!write(one, "ok 3 100\n", 9);
+		_exit(0);
+	}
+	(void)close(fd);
+	fzn_rpc_init(&w);
+	(void)snprintf(w.node_socket, sizeof(w.node_socket), "%s", path);
+	rc = fzn_rpc_backup_make(&w, "/nowhere/b.fzb", 14, "pass", 4, &files, &bytes);
+	CHECK(child > 0 && rc == FZN_RPC_OK && files == 3u && bytes == 100u,
+	      "a backup answered past ten seconds was given up on");
+	if (child > 0)
+		(void)waitpid(child, &status, 0);
+	(void)unlink(path);
+	CHECK(rmdir(dir) == 0, "the waiting test left its scratch behind");
+}
+
 static void test_moved_more_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -1604,7 +1666,8 @@ static void test_moved_more_in_binary(void)
 	               == SITU_OK)
 		framed8(&b, 2, m, n);
 	status8(&b, 2, FZN_STATUS_OK, NULL);
-	status8(&b, 3, FZN_STATUS_DENIED, "decisions are this node's own user's");
+	status8(&b, 3, FZN_STATUS_OK, NULL);
+	status8(&b, 4, FZN_STATUS_DENIED, "decisions are this node's own user's");
 	bon8(&c, &b);
 	CHECK(fzn_rpc_fork_settle(&c, "message/unsend", "off") == FZN_RPC_OK && b.asked[0][0] == 0x18
 	              && b.asked[0][1] == 0x89 && b.asked[0][2] == 14u && !memcmp(b.asked[0] + 3, "message/unsend", 14)
@@ -1614,6 +1677,9 @@ static void test_moved_more_in_binary(void)
 	              && b.asked[1][1] == 0x8d,
 	      "when this host was backed up was not read in binary");
 	CHECK(fzn_rpc_backup_when(&c, &when) == FZN_RPC_OK && when == 0u, "a host never backed up was not read so");
+	CHECK(fzn_rpc_backup_not_kept(&c) == FZN_RPC_OK && b.asked_len[3] == 2u && b.asked[3][0] == 0x18
+	              && b.asked[3][1] == 0x8f,
+	      "a backup not kept was not said in the schema's bytes");
 	CHECK(fzn_rpc_fork_settle(&c, "message/unsend", "on") == FZN_RPC_ERR_NOT_AUTHORIZED
 	              && !strcmp(c.error, "decisions are this node's own user's"),
 	      "a fork's settling refused in binary lost its words");
@@ -1756,13 +1822,13 @@ static void test_moved_more_in_binary(void)
 	/* A NODE OF BEFORE: each asked by its verb. */
 	{
 		static const char *const said_old[] = { "ok", "ok 1765000000", "ok 0 0 0", "ok 0 0 0",
-			                                "ok 12 busy files,1,2,3,steady", "ok 1765000000 2 0 hi", "ok" };
-		struct script s = { { NULL }, 0, 7, 0, { { 0 } } };
+			                                "ok 12 busy files,1,2,3,steady", "ok 1765000000 2 0 hi", "ok", "ok" };
+		struct script s = { { NULL }, 0, 8, 0, { { 0 } } };
 
-		for (i = 0; i < 7u; i++)
+		for (i = 0; i < 8u; i++)
 			s.replies[i] = said_old[i];
 		memset(&old, 0, sizeof(old));
-		for (i = 0; i < 7u; i++)
+		for (i = 0; i < 8u; i++)
 			status8(&old, i, FZN_STATUS_MALFORMED, "not a request this node reads");
 		on(&c, &s);
 		c.binary_answer = bscripted8;
@@ -1787,6 +1853,8 @@ static void test_moved_more_in_binary(void)
 		      "what is typed, of a node reading no binary, was not asked by the verb");
 		CHECK(fzn_rpc_draft_set(&c, "chat/ada", 8, "hi", 2) == FZN_RPC_OK && !strcmp(s.asked[6], "set draft chat/ada hi"),
 		      "what is typed, to a node reading no binary, was not kept by the verb");
+		CHECK(fzn_rpc_backup_not_kept(&c) == FZN_RPC_OK && !strcmp(s.asked[7], "remove backup"),
+		      "a backup not kept, to a node reading no binary, was not said by the verb");
 	}
 }
 
@@ -5547,6 +5615,7 @@ static void test_failures_are_logged(void)
 int main(void)
 {
 	test_moved_more_in_binary();
+	test_backup_waited_on();
 	test_moved_verbs_in_binary();
 #ifndef FZN_RPC_LOG_OFF
 	test_failures_are_logged();

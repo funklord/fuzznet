@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142
+  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142 backup_not_kept=143
 
 struct backup_row size=8
   @0x0000   8         u64        when  big
@@ -60,6 +60,7 @@ struct message size=2..422
   body case 140: queue_row queue_row
   body case 141: backup_when nothing
   body case 142: backup_row backup_row
+  body case 143: backup_not_kept nothing
   body case default: error
 
 struct nothing size=0

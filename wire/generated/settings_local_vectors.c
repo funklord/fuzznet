@@ -567,6 +567,30 @@ static void test_message_backup_never(void **state)
 	situ_check_bytes(buf, vector_message_backup_never, sizeof(buf));
 }
 
+/* message / backup_not_kept */
+static const uint8_t vector_message_backup_not_kept[2u] = {
+	0x18, 0x8F,
+};
+
+static void test_message_backup_not_kept(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_backup_not_kept, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_settings_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_settings_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_settings_local_message_cmd_set(view, fzn_settings_local_message_cmd_get(view));
+	fzn_settings_local_message_op_set(&msg, view, fzn_settings_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_backup_not_kept, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -589,6 +613,7 @@ int main(void)
 		situ_check_case(test_message_backup_when),
 		situ_check_case(test_message_backup_row),
 		situ_check_case(test_message_backup_never),
+		situ_check_case(test_message_backup_not_kept),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

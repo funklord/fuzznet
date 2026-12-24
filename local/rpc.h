@@ -1750,6 +1750,11 @@ int fzn_rpc_identity_backup(fzn_rpc_t *c, const char *dir, size_t dir_len,
 int fzn_rpc_backup_make(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len,
                         size_t *files, uint64_t *bytes);
 int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len);
+/* THE LAST BACKUP MADE WAS NOT KEPT (fuzznet sec 1979's `remove backup`): a
+ * client that makes one and moves it where the person said, and cannot, takes
+ * its file away and says so here, so `fzn_rpc_backup_when` says what it said
+ * before -- or never, where the node no longer knows. */
+int fzn_rpc_backup_not_kept(fzn_rpc_t *c);
 int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when);
 /* A SPARE PUT AWAY, sec 1870: a key in charge of the estate that no device keeps. `make`
  * answers it once as the text somebody writes down, `text` at least FZN_RPC_SPARE_TEXT + 1

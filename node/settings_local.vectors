@@ -23,3 +23,4 @@ message queue_row    18 8C 05 66 69 6C 65 73 00 00 00 00 00 00 00 03 00 00 00 00
 message backup_when  18 8D
 message backup_row   18 8E 00 00 00 00 69 33 C3 40
 message backup_never 18 8E 00 00 00 00 00 00 00 00
+message backup_not_kept 18 8F

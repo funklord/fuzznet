@@ -18994,6 +18994,8 @@ static void mend_at_start(const fzn_node_identity_t *id)
 /* GOING ON, as `how` says: what was put aside written again, and where the own
  * streams end now noted, where there are `others` -- whoever answered may lack
  * what one asleep holds (sec 1776). */
+static void backup_made_tick(void);
+
 static void caught_up(const char *how, size_t others)
 {
 	const fzn_mend_t m = mending(contact_id);
@@ -19013,6 +19015,8 @@ static void caught_up(const char *how, size_t others)
 		fzn_mend_over(state_core_dir);
 	fzn_backup_file_caught_up(state_core_dir);
 	say(FZN_ENTRY_NOTE, "node/identity", "restored from a backup, and %s", how);
+	/* ITS BACKUP TIME WRITTEN NOW, the first write it takes. */
+	backup_made_tick();
 	if (n) {
 		journal_arrived = 1;
 		object_round_due = 1;
@@ -19095,6 +19099,36 @@ static void backed_up(int set, const uint8_t *value, size_t len)
 	                              sizeof(BACKED_UP) - 1u, set, value, len);
 }
 
+/* WHAT WAS SAID BEFORE THE LAST BACKUP MADE HERE, for `remove backup`; 0
+ * long for none, or not known. */
+static uint8_t backup_before[FZN_SETTING_VALUE_MAX];
+static size_t backup_before_len;
+
+/* A HOST RESTORED FROM A BACKUP says when that backup was made, once, the
+ * file's own time carried in by the restore (sec 1979). */
+static void backup_made_tick(void)
+{
+	static int said;
+	uint64_t made;
+	uint8_t value[24];
+	size_t n;
+
+	/* NOT WHILE CATCHING UP: a restored host takes no write until then (sec
+	 * 1761), and one made then was lost; `get backup` says the mark's time
+	 * meanwhile. */
+	if (said || !state_core_dir || !contact_id || node_journal.catching_up)
+		return;
+	said = 1;
+	made = fzn_backup_file_made(state_core_dir);
+	if (!made)
+		return;
+	n = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)made);
+	backed_up(1, value, n);
+	fzn_backup_file_made_said(state_core_dir);
+	say(FZN_ENTRY_NOTE, "node/identity", "restored from a backup made at %llu: said backed up then",
+	    (unsigned long long)made);
+}
+
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static const char MAKE[] = "backup-file", RESTORE[] = "restore", WHEN[] = "backup";
@@ -19117,9 +19151,32 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 		    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey,
 		                              (const uint8_t *)BACKED_UP, sizeof(BACKED_UP) - 1u, value, &value_len,
 		                              &rank)
-		    || !value_len)
+		    || !value_len) {
+			const uint64_t made = state_core_dir ? fzn_backup_file_made(state_core_dir) : 0u;
+
+			/* RESTORED, AND NOT YET CAUGHT UP to write it: the backup's own time. */
+			if (made)
+				return (size_t)snprintf(reply, cap, "ok %llu\n", (unsigned long long)made);
 			return (size_t)snprintf(reply, cap, "ok never\n");
+		}
 		return (size_t)snprintf(reply, cap, "ok %.*s\n", (int)value_len, (const char *)value);
+	}
+	/* `remove backup`, sec 1979: the last backup made here was not kept -- a
+	 * client that moves the file where the person said, and could not, took
+	 * it away -- so what was said before it stands again; not known, as after
+	 * a start, none is said. */
+	if (request->parsed == FZN_VERB_REMOVE && n == sizeof(WHEN) - 1u && !memcmp(w, WHEN, n)) {
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, cap, "denied this node's backups are its own user's\n");
+		if (left)
+			return (size_t)snprintf(reply, cap, "malformed remove backup\n");
+		if (!contact_id)
+			return (size_t)snprintf(reply, cap, "error this node has no identity yet\n");
+		backed_up(backup_before_len != 0, backup_before, backup_before_len);
+		say(FZN_ENTRY_NOTE, "node/identity", "the last backup was not kept: %s said again",
+		    backup_before_len ? "the one before it" : "none");
+		backup_before_len = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	make = n == sizeof(MAKE) - 1u && !memcmp(w, MAKE, n);
 	if (request->parsed != FZN_VERB_PUT || (!make && (n != sizeof(RESTORE) - 1u || memcmp(w, RESTORE, n) != 0)))
@@ -19140,23 +19197,24 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 	b.aead = contact_aead_ops;
 	b.rng = contact_rng_ops;
 	if (make) {
-		uint8_t was[FZN_SETTING_VALUE_MAX];
-		size_t was_len = 0;
-		const int had = fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey,
-		                                      (const uint8_t *)BACKED_UP, sizeof(BACKED_UP) - 1u, was, &was_len,
-		                                      &rank)
-		                && was_len;
+		const uint64_t began = wall_clock();
 
-		/* SAID BEFORE IT IS MADE, so the file holds it: a device restored from it
-		 * was told at once that it had never been backed up (fuzzypickles'
-		 * 20261211T0401Z). As it was again where none is made. */
-		value_len = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)wall_clock());
-		backed_up(1, value, value_len);
 		/* WHAT IS HELD BACK FOR ITS WINDOW goes to the disk first. */
 		flush_held();
 		ok = fzn_backup_file_make(&b, (const char *)path, pass, pass_len, &count, &bytes, &why);
-		if (!ok)
-			backed_up(had, was, was_len);
+		/* SAID ONCE THE FILE IS WHOLE AND AT ITS NAME, and not before: one cut
+		 * off half way was said made, a node killed in it leaving a part at the
+		 * name asked (fuzzypickles' wrong-day note, 2026-12-24). A device
+		 * restored from it learns the time from the restore (sec 1979). */
+		if (ok) {
+			/* THE ONE BEFORE KEPT, for `remove backup`. */
+			if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)BACKED_UP,
+			                           sizeof(BACKED_UP) - 1u, backup_before, &backup_before_len, &rank)
+			    || backup_before_len > sizeof(backup_before))
+				backup_before_len = 0;
+			value_len = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)began);
+			backed_up(1, value, value_len);
+		}
 	} else if (host_used()) {
 		fzn_wipe(pass, sizeof(pass));
 		return (size_t)snprintf(reply, cap, "error this device is in use already, and a restore would take "
@@ -34856,7 +34914,7 @@ static int moved_more_op(const uint8_t *msg, size_t len)
 	switch (msg[0]) {
 	case FZN_CMD_SETTINGS:
 		return msg[1] == FZN_SETTINGS_LOCAL_OP_FORK_SETTLE || msg[1] == FZN_SETTINGS_LOCAL_OP_SYNC_LOAD
-		       || msg[1] == FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN;
+		       || msg[1] == FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN || msg[1] == FZN_SETTINGS_LOCAL_OP_BACKUP_NOT_KEPT;
 	case FZN_CMD_REACH:
 		return msg[1] == FZN_REACH_LOCAL_OP_VERSIONS;
 	case FZN_CMD_STICKERS:
@@ -34916,6 +34974,10 @@ static int moved_settings(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 	situ_view_t b;
 	size_t r, n, wrote = 0;
 
+	if (fzn_settings_local_message_op_get(v) == FZN_SETTINGS_LOCAL_OP_BACKUP_NOT_KEPT) {
+		r = moved_ask(origin, FZN_VERB_REMOVE, arg, (size_t)snprintf(arg, arg_cap, "backup"), reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	}
 	if (fzn_settings_local_message_op_get(v) == FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN) {
 		r = moved_ask(origin, FZN_VERB_GET, arg, (size_t)snprintf(arg, arg_cap, "backup"), reply, reply_cap);
 		if (!moved_ok(fd, reply, r, &d))
@@ -50297,6 +50359,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * 720: the node whole by now, as the loop is about to serve it. */
 		answering = &state;
 		serving_state = &state;
+		/* A RESTORED HOST'S BACKUP TIME said before anything is asked of it. */
+		backup_made_tick();
 		say(FZN_ENTRY_NOTE, "node", "serving%s%s%s, pulling from %zu peer(s) every %us",
 		        sock_path ? " on " : "", sock_path ? sock_path : "",
 		        (udp_port >= 0) ? " udp" : "", npulls, FZND_PULL_EVERY);
@@ -51060,6 +51124,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("typing_sweep", typing_sweep());
 			LOOP_TIMED("typing_pay", typing_pay());
 			LOOP_TIMED("spare_tick", spare_tick());
+			LOOP_TIMED("backup_made_tick", backup_made_tick());
 			LOOP_TIMED("secret_tick", secret_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("shares_pass", shares_pass(!npulls));

@@ -27,6 +27,7 @@ enum op : u8 {
 	queue_row   = 140, // an answer: one queue
 	backup_when = 141, // when this host was last backed up, as `get backup` (sec 1761)
 	backup_row  = 142, // an answer: when
+	backup_not_kept = 143, // the last backup made here was not kept, as `remove backup` (sec 1979)
 	default  = error,
 }
 
@@ -144,6 +145,7 @@ struct message {
 		case op.queue_row:   queue_row   queue_row;
 		case op.backup_when: nothing     backup_when;
 		case op.backup_row:  backup_row  backup_row;
+		case op.backup_not_kept: nothing backup_not_kept;
 		default: error;
 	}
 }

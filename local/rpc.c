@@ -13535,6 +13535,12 @@ int fzn_rpc_clock_get(fzn_rpc_t *c, fzn_rpc_clock_estate_t *out) {
 	return FZN_RPC_OK;
 }
 
+/* `wait_ms` the longest the node may take to answer, 0 for as long as it
+ * takes. */
+static int node_ask_waiting(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len, const char **rest,
+                            size_t *rest_len, unsigned wait_ms);
+
+#define FZN_RPC_BACKUP_WAIT_S 3600u
 static int backup_ask(fzn_rpc_t *c, const char *what, const char *path, size_t path_len, const char *pass,
                       size_t pass_len, const char **rest, size_t *rest_len) {
 	char arg[FZN_REQUEST_MAX - 8];
@@ -13545,7 +13551,12 @@ static int backup_ask(fzn_rpc_t *c, const char *what, const char *path, size_t p
 	arg[at++] = ' ';
 	if (!pass_len || fzn_escape((const uint8_t *)pass, pass_len, arg + at, sizeof arg - at, &wrote) != pass_len)
 		return encode_failed(c);
-	return fzn_rpc_node(c, "put", arg, at + wrote, rest, rest_len);
+	/* AS LONG AS IT TAKES, to an hour: a host with gigabytes takes minutes,
+	 * and a call that gave up at ten seconds told a person it had failed
+	 * while the node went on and made it (fuzzypickles' T2027Z). The node
+	 * answers once the file is whole, or why not. */
+	FZN_RPC_LOG(c, FZN_ENTRY_INFO, "a backup's `%s` asked, waiting up to %u s for it", what, FZN_RPC_BACKUP_WAIT_S);
+	return node_ask_waiting(c, "put", arg, at + wrote, rest, rest_len, FZN_RPC_BACKUP_WAIT_S * 1000u);
 }
 
 int fzn_rpc_backup_make(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len,
@@ -13565,6 +13576,19 @@ int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, cons
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	return backup_ask(c, "restore", path, path_len, pass, pass_len, &rest, &rest_len);
+}
+
+int fzn_rpc_backup_not_kept(fzn_rpc_t *c) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	{
+		uint32_t none = 0;
+		int text = 0;
+		const int brc = moved_more_ask(c, (uint8_t)FZN_CMD_SETTINGS, SITU_OK, NULL, &none,
+		                               fzn_settings_local_message_build_backup_not_kept, &text);
+		if (!text) return brc;
+	}
+	return fzn_rpc_node(c, "remove", "backup", 6, &rest, &rest_len);
 }
 
 int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when) {
@@ -14534,6 +14558,11 @@ static void asked_of(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg
 
 int fzn_rpc_node(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len,
                   const char **rest, size_t *rest_len) {
+	return node_ask_waiting(c, verb, arg, arg_len, rest, rest_len, 10000u);
+}
+
+static int node_ask_waiting(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len, const char **rest,
+                            size_t *rest_len, unsigned wait_ms) {
 	c->error[0] = '\0';
 	c->error_code = 0;
 	c->answered = 0;
@@ -14560,7 +14589,7 @@ int fzn_rpc_node(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len
 		                      arg ? arg_len : 0);
 	size_t got = 0;
 	if (err == FZN_CLIENT_OK)
-		err = fzn_client_recv(fd, c->resp, sizeof(c->resp) - 1u, &got, 10000u);
+		err = fzn_client_recv(fd, c->resp, sizeof(c->resp) - 1u, &got, wait_ms);
 	if (fd >= 0) fzn_client_close(fd);
 	if (err != FZN_CLIENT_OK) {
 		/*

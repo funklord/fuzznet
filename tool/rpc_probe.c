@@ -434,7 +434,7 @@ int main(int argc, char **argv)
 		static char typed[700], back[700];
 		static const char *const bins[] = { "fzn_rpc_sync_load", "fzn_rpc_backup_when", "fzn_rpc_version_list",
 			                            "fzn_rpc_contacts_checked", "fzn_rpc_draft_set", "fzn_rpc_draft_get",
-			                            "fzn_rpc_draft_set none" };
+			                            "fzn_rpc_draft_set none", "fzn_rpc_backup_not_kept" };
 		uint64_t when = 1;
 		unsigned speaks = 0;
 		size_t got = 0;
@@ -464,6 +464,11 @@ int main(int argc, char **argv)
 			                "backed up %llu\n", got, binary_load.verdict, speaks, (unsigned long long)when);
 		}
 		BIN(fzn_rpc_draft_set, "probe/draft", 11, "", 0);
+		said("fzn_rpc_backup_not_kept", fzn_rpc_backup_not_kept(&c));
+		if (strncmp(c.asked, "binary ", 7) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: %s was not answered in binary: %s\n", bins[k], c.asked);
+		}
 #undef BIN
 		made++;
 		if (fzn_rpc_draft_get(&c, "probe/draft", 11, back, sizeof back, &got) != FZN_RPC_OK || got) {

@@ -213,6 +213,13 @@ def main(argv):
 					raise failed("d: the backup into a file answered %r" % got)
 				if ask(sock, "get backup") == "ok never":
 					raise failed("d: a host backed up says it never was")
+				# NOT KEPT, as a window says when it could not move the file where
+				# the person asked: what was said before it stands again (sec 1979).
+				if ask(sock, "remove backup") != "ok" or ask(sock, "get backup") != "ok never":
+					raise failed("d: a backup said not kept is still counted: %r" % ask(sock, "get backup"))
+				got = ask(sock, "put backup-file %s.again correct%%20horse" % file)
+				if not got.startswith("ok ") or ask(sock, "get backup") == "ok never":
+					raise failed("d: a backup made again answered %r" % got)
 				got = ask(sock, "put restore %s correct%%20horse" % file)
 				if "in use already" not in got:
 					raise failed("d: a restore over a node in use answered %r" % got)

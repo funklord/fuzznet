@@ -39,6 +39,7 @@ typedef enum fzn_settings_local_op {
 	FZN_SETTINGS_LOCAL_OP_QUEUE_ROW = 140,
 	FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN = 141,
 	FZN_SETTINGS_LOCAL_OP_BACKUP_ROW = 142,
+	FZN_SETTINGS_LOCAL_OP_BACKUP_NOT_KEPT = 143,
 } fzn_settings_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -61,6 +62,7 @@ static inline int fzn_settings_local_op_is_known(fzn_settings_local_op_t value)
 	case FZN_SETTINGS_LOCAL_OP_QUEUE_ROW:
 	case FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN:
 	case FZN_SETTINGS_LOCAL_OP_BACKUP_ROW:
+	case FZN_SETTINGS_LOCAL_OP_BACKUP_NOT_KEPT:
 		return 1;
 	default:
 		return 0;
@@ -2358,7 +2360,7 @@ static inline fzn_settings_local_op_t fzn_settings_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 420) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `forks`, `fork_row`, `rules`, `rule_row`, `rule_add`, `rule_remove`, `value`, `value_row`, `setting`, `fork_settle`, `sync_load`, `sync_row`, `queue_row`, `backup_when`, `backup_row` is
+/** `body` is a variant: exactly one of `forks`, `fork_row`, `rules`, `rule_row`, `rule_add`, `rule_remove`, `value`, `value_row`, `setting`, `fork_settle`, `sync_load`, `sync_row`, `queue_row`, `backup_when`, `backup_row`, `backup_not_kept` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -2839,6 +2841,21 @@ static inline situ_err_t fzn_settings_local_message_body_backup_row_view(situ_vi
 	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_BACKUP_ROW_SIZE_FIXED, out);
 }
 
+/** message.body.backup_not_kept, present when the discriminant selects `op.backup_not_kept`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_settings_local_message_body_backup_not_kept_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 143u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -2981,6 +2998,13 @@ static inline situ_err_t fzn_settings_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_settings_local_message_op_get(view) == 143u) {
+			e = fzn_settings_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -3033,6 +3057,7 @@ situ_err_t fzn_settings_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_QUEUE_ROW_CHECK 15u
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BACKUP_WHEN_CHECK 16u
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BACKUP_ROW_CHECK 17u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BACKUP_NOT_KEPT_CHECK 18u
 
 #ifdef __cplusplus
 }
