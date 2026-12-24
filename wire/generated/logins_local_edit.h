@@ -815,6 +815,880 @@ static inline situ_err_t fzn_logins_local_member_add_edit_decode(const situ_msg_
 	return SITU_OK;
 }
 
+/* `certificate_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t principal_len;
+	const uint8_t *principal;	/* into your backing */
+	uint32_t principal_span;
+	uint8_t sha256[32u];
+	uint8_t label_len;
+	const uint8_t *label;	/* into your backing */
+	uint32_t label_span;
+} fzn_logins_local_certificate_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_certificate_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_certificate_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_certificate_row_principal_len(view);
+	*need += fzn_logins_local_certificate_row_label_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_certificate_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_certificate_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_certificate_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_certificate_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->principal_len = (uint8_t)fzn_logins_local_certificate_row_principal_len_get(view);
+	out->principal_span = fzn_logins_local_certificate_row_principal_len(view);
+	out->principal     = backing + at;
+	for (uint32_t i = 0u; i < out->principal_span; i++) {
+		backing[at + i] = fzn_logins_local_certificate_row_principal_ptr(view)[i];
+	}
+	at += out->principal_span;
+	{
+		const uint8_t *from = fzn_logins_local_certificate_row_sha256_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->sha256[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->label_len = (uint8_t)fzn_logins_local_certificate_row_label_len_get(view);
+	out->label_span = fzn_logins_local_certificate_row_label_len(view);
+	out->label     = backing + at;
+	for (uint32_t i = 0u; i < out->label_span; i++) {
+		backing[at + i] = fzn_logins_local_certificate_row_label_ptr(view)[i];
+	}
+	at += out->label_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `grant`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t audience_len;
+	const uint8_t *audience;	/* into your backing */
+	uint32_t audience_span;
+	uint8_t key[32u];
+	uint8_t may_answer;
+} fzn_logins_local_grant_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_grant_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_grant_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_grant_audience_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_grant_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_grant_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_grant_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_grant_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->audience_len = (uint8_t)fzn_logins_local_grant_audience_len_get(view);
+	out->audience_span = fzn_logins_local_grant_audience_len(view);
+	out->audience     = backing + at;
+	for (uint32_t i = 0u; i < out->audience_span; i++) {
+		backing[at + i] = fzn_logins_local_grant_audience_ptr(view)[i];
+	}
+	at += out->audience_span;
+	{
+		const uint8_t *from = fzn_logins_local_grant_key_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->key[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->may_answer = (uint8_t)fzn_logins_local_grant_may_answer_get(view);
+	(void)at;
+	return SITU_OK;
+}
+
+/* `login_ask`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t audience_len;
+	const uint8_t *audience;	/* into your backing */
+	uint32_t audience_span;
+	uint8_t principal_len;
+	const uint8_t *principal;	/* into your backing */
+	uint32_t principal_span;
+	uint8_t password_len;
+	const uint8_t *password;	/* into your backing */
+	uint32_t password_span;
+} fzn_logins_local_login_ask_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_login_ask_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_login_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_login_ask_audience_len(view);
+	*need += fzn_logins_local_login_ask_principal_len(view);
+	*need += fzn_logins_local_login_ask_password_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_login_ask_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_login_ask_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_login_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_login_ask_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->audience_len = (uint8_t)fzn_logins_local_login_ask_audience_len_get(view);
+	out->audience_span = fzn_logins_local_login_ask_audience_len(view);
+	out->audience     = backing + at;
+	for (uint32_t i = 0u; i < out->audience_span; i++) {
+		backing[at + i] = fzn_logins_local_login_ask_audience_ptr(view)[i];
+	}
+	at += out->audience_span;
+	out->principal_len = (uint8_t)fzn_logins_local_login_ask_principal_len_get(view);
+	out->principal_span = fzn_logins_local_login_ask_principal_len(view);
+	out->principal     = backing + at;
+	for (uint32_t i = 0u; i < out->principal_span; i++) {
+		backing[at + i] = fzn_logins_local_login_ask_principal_ptr(view)[i];
+	}
+	at += out->principal_span;
+	out->password_len = (uint8_t)fzn_logins_local_login_ask_password_len_get(view);
+	out->password_span = fzn_logins_local_login_ask_password_len(view);
+	out->password     = backing + at;
+	for (uint32_t i = 0u; i < out->password_span; i++) {
+		backing[at + i] = fzn_logins_local_login_ask_password_ptr(view)[i];
+	}
+	at += out->password_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `login_answer`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t answer;
+	uint32_t seconds;
+	uint8_t why_len;
+	const uint8_t *why;	/* into your backing */
+	uint32_t why_span;
+} fzn_logins_local_login_answer_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_login_answer_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_login_answer_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_login_answer_why_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_login_answer_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_login_answer_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_login_answer_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_login_answer_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->answer = (uint8_t)fzn_logins_local_login_answer_answer_get(view);
+	out->seconds = (uint32_t)fzn_logins_local_login_answer_seconds_get(view);
+	out->why_len = (uint8_t)fzn_logins_local_login_answer_why_len_get(view);
+	out->why_span = fzn_logins_local_login_answer_why_len(view);
+	out->why     = backing + at;
+	for (uint32_t i = 0u; i < out->why_span; i++) {
+		backing[at + i] = fzn_logins_local_login_answer_why_ptr(view)[i];
+	}
+	at += out->why_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `form_set`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t audience_len;
+	const uint8_t *audience;	/* into your backing */
+	uint32_t audience_span;
+	uint8_t form_len;
+	const uint8_t *form;	/* into your backing */
+	uint32_t form_span;
+	uint8_t take;
+} fzn_logins_local_form_set_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_form_set_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_form_set_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_form_set_audience_len(view);
+	*need += fzn_logins_local_form_set_form_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_form_set_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_form_set_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_form_set_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_form_set_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->audience_len = (uint8_t)fzn_logins_local_form_set_audience_len_get(view);
+	out->audience_span = fzn_logins_local_form_set_audience_len(view);
+	out->audience     = backing + at;
+	for (uint32_t i = 0u; i < out->audience_span; i++) {
+		backing[at + i] = fzn_logins_local_form_set_audience_ptr(view)[i];
+	}
+	at += out->audience_span;
+	out->form_len = (uint8_t)fzn_logins_local_form_set_form_len_get(view);
+	out->form_span = fzn_logins_local_form_set_form_len(view);
+	out->form     = backing + at;
+	for (uint32_t i = 0u; i < out->form_span; i++) {
+		backing[at + i] = fzn_logins_local_form_set_form_ptr(view)[i];
+	}
+	at += out->form_span;
+	out->take = (uint8_t)fzn_logins_local_form_set_take_get(view);
+	(void)at;
+	return SITU_OK;
+}
+
+/* `visit_who_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t principal_len;
+	const uint8_t *principal;	/* into your backing */
+	uint32_t principal_span;
+	uint8_t all;
+} fzn_logins_local_visit_who_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_visit_who_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_visit_who_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_visit_who_row_principal_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_visit_who_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_visit_who_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_visit_who_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_visit_who_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->principal_len = (uint8_t)fzn_logins_local_visit_who_row_principal_len_get(view);
+	out->principal_span = fzn_logins_local_visit_who_row_principal_len(view);
+	out->principal     = backing + at;
+	for (uint32_t i = 0u; i < out->principal_span; i++) {
+		backing[at + i] = fzn_logins_local_visit_who_row_principal_ptr(view)[i];
+	}
+	at += out->principal_span;
+	out->all = (uint8_t)fzn_logins_local_visit_who_row_all_get(view);
+	(void)at;
+	return SITU_OK;
+}
+
+/* `visit_why`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t principal_len;
+	const uint8_t *principal;	/* into your backing */
+	uint32_t principal_span;
+	uint8_t what_len;
+	const uint8_t *what;	/* into your backing */
+	uint32_t what_span;
+} fzn_logins_local_visit_why_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_visit_why_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_visit_why_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_visit_why_principal_len(view);
+	*need += fzn_logins_local_visit_why_what_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_visit_why_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_visit_why_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_visit_why_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_visit_why_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->principal_len = (uint8_t)fzn_logins_local_visit_why_principal_len_get(view);
+	out->principal_span = fzn_logins_local_visit_why_principal_len(view);
+	out->principal     = backing + at;
+	for (uint32_t i = 0u; i < out->principal_span; i++) {
+		backing[at + i] = fzn_logins_local_visit_why_principal_ptr(view)[i];
+	}
+	at += out->principal_span;
+	out->what_len = (uint8_t)fzn_logins_local_visit_why_what_len_get(view);
+	out->what_span = fzn_logins_local_visit_why_what_len(view);
+	out->what     = backing + at;
+	for (uint32_t i = 0u; i < out->what_span; i++) {
+		backing[at + i] = fzn_logins_local_visit_why_what_ptr(view)[i];
+	}
+	at += out->what_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `why_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t level;
+	uint8_t rule_len;
+	const uint8_t *rule;	/* into your backing */
+	uint32_t rule_span;
+	uint8_t by_len;
+	const uint8_t *by;	/* into your backing */
+	uint32_t by_span;
+	uint8_t open;
+	uint8_t login;
+} fzn_logins_local_why_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_why_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_why_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_why_row_rule_len(view);
+	*need += fzn_logins_local_why_row_by_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_why_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_why_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_why_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_why_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->level = (uint8_t)fzn_logins_local_why_row_level_get(view);
+	out->rule_len = (uint8_t)fzn_logins_local_why_row_rule_len_get(view);
+	out->rule_span = fzn_logins_local_why_row_rule_len(view);
+	out->rule     = backing + at;
+	for (uint32_t i = 0u; i < out->rule_span; i++) {
+		backing[at + i] = fzn_logins_local_why_row_rule_ptr(view)[i];
+	}
+	at += out->rule_span;
+	out->by_len = (uint8_t)fzn_logins_local_why_row_by_len_get(view);
+	out->by_span = fzn_logins_local_why_row_by_len(view);
+	out->by     = backing + at;
+	for (uint32_t i = 0u; i < out->by_span; i++) {
+		backing[at + i] = fzn_logins_local_why_row_by_ptr(view)[i];
+	}
+	at += out->by_span;
+	out->open = (uint8_t)fzn_logins_local_why_row_open_get(view);
+	out->login = (uint8_t)fzn_logins_local_why_row_login_get(view);
+	(void)at;
+	return SITU_OK;
+}
+
+/* `rule_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t id[8u];
+	uint8_t level;
+	uint8_t still;
+	uint8_t what_len;
+	const uint8_t *what;	/* into your backing */
+	uint32_t what_span;
+	uint8_t machines_len;
+	const uint8_t *machines;	/* into your backing */
+	uint32_t machines_span;
+	uint64_t until;
+	uint8_t who_len;
+	const uint8_t *who;	/* into your backing */
+	uint32_t who_span;
+} fzn_logins_local_rule_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_rule_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_rule_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_rule_row_what_len(view);
+	*need += fzn_logins_local_rule_row_machines_len(view);
+	*need += fzn_logins_local_rule_row_who_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_rule_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_rule_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_rule_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_rule_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_logins_local_rule_row_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 8u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->level = (uint8_t)fzn_logins_local_rule_row_level_get(view);
+	out->still = (uint8_t)fzn_logins_local_rule_row_still_get(view);
+	out->what_len = (uint8_t)fzn_logins_local_rule_row_what_len_get(view);
+	out->what_span = fzn_logins_local_rule_row_what_len(view);
+	out->what     = backing + at;
+	for (uint32_t i = 0u; i < out->what_span; i++) {
+		backing[at + i] = fzn_logins_local_rule_row_what_ptr(view)[i];
+	}
+	at += out->what_span;
+	out->machines_len = (uint8_t)fzn_logins_local_rule_row_machines_len_get(view);
+	out->machines_span = fzn_logins_local_rule_row_machines_len(view);
+	out->machines     = backing + at;
+	for (uint32_t i = 0u; i < out->machines_span; i++) {
+		backing[at + i] = fzn_logins_local_rule_row_machines_ptr(view)[i];
+	}
+	at += out->machines_span;
+	out->until = (uint64_t)fzn_logins_local_rule_row_until_get(view);
+	out->who_len = (uint8_t)fzn_logins_local_rule_row_who_len_get(view);
+	out->who_span = fzn_logins_local_rule_row_who_len(view);
+	out->who     = backing + at;
+	for (uint32_t i = 0u; i < out->who_span; i++) {
+		backing[at + i] = fzn_logins_local_rule_row_who_ptr(view)[i];
+	}
+	at += out->who_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `rule_add`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t level;
+	uint8_t still;
+	uint8_t what_len;
+	const uint8_t *what;	/* into your backing */
+	uint32_t what_span;
+	uint8_t machines_len;
+	const uint8_t *machines;	/* into your backing */
+	uint32_t machines_span;
+	uint64_t until;
+	uint8_t who_len;
+	const uint8_t *who;	/* into your backing */
+	uint32_t who_span;
+} fzn_logins_local_rule_add_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_rule_add_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_rule_add_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_rule_add_what_len(view);
+	*need += fzn_logins_local_rule_add_machines_len(view);
+	*need += fzn_logins_local_rule_add_who_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_rule_add_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_rule_add_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_rule_add_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_rule_add_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->level = (uint8_t)fzn_logins_local_rule_add_level_get(view);
+	out->still = (uint8_t)fzn_logins_local_rule_add_still_get(view);
+	out->what_len = (uint8_t)fzn_logins_local_rule_add_what_len_get(view);
+	out->what_span = fzn_logins_local_rule_add_what_len(view);
+	out->what     = backing + at;
+	for (uint32_t i = 0u; i < out->what_span; i++) {
+		backing[at + i] = fzn_logins_local_rule_add_what_ptr(view)[i];
+	}
+	at += out->what_span;
+	out->machines_len = (uint8_t)fzn_logins_local_rule_add_machines_len_get(view);
+	out->machines_span = fzn_logins_local_rule_add_machines_len(view);
+	out->machines     = backing + at;
+	for (uint32_t i = 0u; i < out->machines_span; i++) {
+		backing[at + i] = fzn_logins_local_rule_add_machines_ptr(view)[i];
+	}
+	at += out->machines_span;
+	out->until = (uint64_t)fzn_logins_local_rule_add_until_get(view);
+	out->who_len = (uint8_t)fzn_logins_local_rule_add_who_len_get(view);
+	out->who_span = fzn_logins_local_rule_add_who_len(view);
+	out->who     = backing + at;
+	for (uint32_t i = 0u; i < out->who_span; i++) {
+		backing[at + i] = fzn_logins_local_rule_add_who_ptr(view)[i];
+	}
+	at += out->who_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `member_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t id[8u];
+	uint8_t group_len;
+	const uint8_t *group;	/* into your backing */
+	uint32_t group_span;
+	uint8_t who_len;
+	const uint8_t *who;	/* into your backing */
+	uint32_t who_span;
+} fzn_logins_local_member_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_logins_local_member_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_logins_local_member_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_logins_local_member_row_group_len(view);
+	*need += fzn_logins_local_member_row_who_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_logins_local_member_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_logins_local_member_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_logins_local_member_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_logins_local_member_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_logins_local_member_row_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 8u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->group_len = (uint8_t)fzn_logins_local_member_row_group_len_get(view);
+	out->group_span = fzn_logins_local_member_row_group_len(view);
+	out->group     = backing + at;
+	for (uint32_t i = 0u; i < out->group_span; i++) {
+		backing[at + i] = fzn_logins_local_member_row_group_ptr(view)[i];
+	}
+	at += out->group_span;
+	out->who_len = (uint8_t)fzn_logins_local_member_row_who_len_get(view);
+	out->who_span = fzn_logins_local_member_row_who_len(view);
+	out->who     = backing + at;
+	for (uint32_t i = 0u; i < out->who_span; i++) {
+		backing[at + i] = fzn_logins_local_member_row_who_ptr(view)[i];
+	}
+	at += out->who_span;
+	(void)at;
+	return SITU_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

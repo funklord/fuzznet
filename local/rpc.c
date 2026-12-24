@@ -15557,6 +15557,306 @@ static int logins_host(const char *host, uint8_t key[32], uint8_t *all) {
 	return !host || (strlen(host) == 64 && node_key(host, 64, key));
 }
 
+/* MORE OF THE LOGINS, AND THE ESTATE'S RULES, IN BINARY, sec 1974: each
+ * asked so first and *text 1 where the node is one of before, or the
+ * request will not go in its fields, so that its verb is asked instead. */
+
+/* ASKED IN BINARY, or *text 1 where nothing was built. */
+static int more_binary(fzn_rpc_t *c, const uint8_t *req, size_t n, struct logins_answer *a, int *text) {
+	if (!n) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	return logins_binary(c, req, n, a, text);
+}
+
+struct certificate_rows {
+	fzn_rpc_login_certificate_t *rows;
+	size_t cap, *count;
+};
+
+static int certificate_row_read(void *ctx, situ_view_t b) {
+	struct certificate_rows *l = ctx;
+	const uint32_t p = fzn_logins_local_certificate_row_principal_len(b), n = fzn_logins_local_certificate_row_label_len(b);
+	if (*l->count >= l->cap) return 1; /* as the verb's pages: what has room */
+	if (p > FZN_RPC_LOGIN_PRINCIPAL_MAX || n > FZN_RPC_LOGIN_LABEL_MAX) return 0;
+	fzn_rpc_login_certificate_t *r = &l->rows[(*l->count)++];
+	memcpy(r->principal, fzn_logins_local_certificate_row_principal_ptr(b), p);
+	r->principal[p] = '\0';
+	memcpy(r->sha256, fzn_logins_local_certificate_row_sha256_ptr(b), 32);
+	memcpy(r->label, fzn_logins_local_certificate_row_label_ptr(b), n);
+	r->label[n] = '\0';
+	return 1;
+}
+
+static int certificates_binary(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, size_t cap, size_t *count, int *text) {
+	uint8_t req[2];
+	size_t n;
+	struct certificate_rows l = { rows, cap, count };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_certificate_row_view;
+	a.row = certificate_row_read;
+	a.ctx = &l;
+	LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_CERTIFICATES);
+	return more_binary(c, req, n, &a, text);
+}
+
+static int certificate_set_binary(fzn_rpc_t *c, const char *principal, const uint8_t sha256[32], const char *label,
+                                  int *text) {
+	uint8_t req[2 + 2 + FZN_RPC_LOGIN_PRINCIPAL_MAX + 32 + FZN_RPC_LOGIN_LABEL_MAX];
+	size_t n = 0;
+	struct logins_answer a = { 0 };
+	if (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX) && sha256 && strlen(label ? label : "") <= FZN_RPC_LOGIN_LABEL_MAX)
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_certificate_set, fzn_logins_local_certificate_row_build,
+		               (const uint8_t *)principal, (uint32_t)strlen(principal), sha256,
+		               (const uint8_t *)(label ? label : ""), (uint32_t)strlen(label ? label : ""));
+	return more_binary(c, req, n, &a, text);
+}
+
+static int certificate_remove_binary(fzn_rpc_t *c, const uint8_t sha256[32], int *text) {
+	uint8_t req[2 + 32];
+	size_t n = 0;
+	struct logins_answer a = { 0 };
+	if (sha256)
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_certificate_out, fzn_logins_local_certificate_out_build,
+		               sha256);
+	return more_binary(c, req, n, &a, text);
+}
+
+struct authority_rows {
+	fzn_rpc_login_authority_t *rows;
+	size_t cap, *count;
+};
+
+/* EVERY ONE COUNTED, the first `cap` written (sec 1825). */
+static int authority_row_read(void *ctx, situ_view_t b) {
+	struct authority_rows *l = ctx;
+	fzn_rpc_login_authority_t one, *const r = *l->count < l->cap ? &l->rows[*l->count] : &one;
+	memcpy(r->host, fzn_logins_local_authority_row_host_ptr(b), 32);
+	r->how = fzn_logins_local_authority_row_how_get(b);
+	(*l->count)++;
+	return 1;
+}
+
+static int authorities_binary(fzn_rpc_t *c, const char *audience, fzn_rpc_login_authority_t *rows, size_t cap,
+                              size_t *count, int *text) {
+	uint8_t req[2 + 1 + 16];
+	size_t n;
+	struct authority_rows l = { rows, cap, count };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_authority_row_view;
+	a.row = authority_row_read;
+	a.ctx = &l;
+	LOGINS_REQUEST(req, n, fzn_logins_local_message_build_authorities, fzn_logins_local_logins_ask_build,
+	               (const uint8_t *)audience, (uint32_t)strlen(audience));
+	const int rc = more_binary(c, req, n, &a, text);
+	if (*text) *count = 0;
+	return rc;
+}
+
+static int grant_binary(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer, int *text) {
+	uint8_t req[2 + 1 + 16 + 32 + 1];
+	size_t n;
+	struct logins_answer a = { 0 };
+	LOGINS_REQUEST(req, n, fzn_logins_local_message_build_grant, fzn_logins_local_grant_build, (const uint8_t *)audience,
+	               (uint32_t)strlen(audience), key, (uint8_t)(may_answer != 0));
+	return more_binary(c, req, n, &a, text);
+}
+
+struct ask_read {
+	int *admit;
+	char *why;
+	size_t why_cap;
+};
+
+static int login_answer_read(void *ctx, situ_view_t b) {
+	struct ask_read *k = ctx;
+	const unsigned answer = fzn_logins_local_login_answer_answer_get(b);
+	const unsigned long seconds = (unsigned long)fzn_logins_local_login_answer_seconds_get(b);
+	*k->admit = answer == 1u ? 1 : answer == 2u ? -1 : 0;
+	if (answer == 2u && !seconds) return 0;
+	if (!k->why || !k->why_cap) return 1;
+	if (answer == 2u)
+		snprintf(k->why, k->why_cap, "too many logins at once, ask again in %lu s", seconds);
+	else if (!answer)
+		snprintf(k->why, k->why_cap, "%.*s", (int)fzn_logins_local_login_answer_why_len(b),
+		         (const char *)fzn_logins_local_login_answer_why_ptr(b));
+	return 1;
+}
+
+static int login_ask_binary(fzn_rpc_t *c, const char *audience, const char *principal, const char *password,
+                            int *admit, char *why, size_t why_cap, int *text) {
+	uint8_t req[2 + 3 + 16 + FZN_RPC_LOGIN_PRINCIPAL_MAX + 128];
+	size_t n = 0;
+	struct ask_read k = { admit, why, why_cap };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_login_answer_view;
+	a.row = login_answer_read;
+	a.ctx = &k;
+	if (str_len_ok(principal, FZN_RPC_LOGIN_PRINCIPAL_MAX) && str_len_ok(password, 128))
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_login_ask, fzn_logins_local_login_ask_build,
+		               (const uint8_t *)audience, (uint32_t)strlen(audience), (const uint8_t *)principal,
+		               (uint32_t)strlen(principal), (const uint8_t *)password, (uint32_t)strlen(password));
+	const int rc = more_binary(c, req, n, &a, text);
+	memset(req, 0, sizeof req);
+	if (*text) {
+		*admit = 0;
+		if (why && why_cap) why[0] = '\0';
+	}
+	return rc;
+}
+
+static int form_set_binary(fzn_rpc_t *c, const char *audience, const char *form, int take, int *text) {
+	uint8_t req[2 + 2 + 16 + 32 + 1];
+	size_t n = 0;
+	struct logins_answer a = { 0 };
+	if (str_len_ok(form, 32) && !strchr(form, ' '))
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_form_set, fzn_logins_local_form_set_build,
+		               (const uint8_t *)audience, (uint32_t)strlen(audience), (const uint8_t *)form,
+		               (uint32_t)strlen(form), (uint8_t)(take != 0));
+	return more_binary(c, req, n, &a, text);
+}
+
+struct who_read {
+	char *principal;
+	int *all;
+};
+
+static int visit_who_row_read(void *ctx, situ_view_t b) {
+	struct who_read *w = ctx;
+	const uint32_t p = fzn_logins_local_visit_who_row_principal_len(b);
+	memcpy(w->principal, fzn_logins_local_visit_who_row_principal_ptr(b), p);
+	w->principal[p] = '\0';
+	*w->all = fzn_logins_local_visit_who_row_all_get(b);
+	return 1;
+}
+
+static int visit_who_binary(fzn_rpc_t *c, char principal[114], int *all, int *text) {
+	uint8_t req[2];
+	size_t n;
+	struct who_read w = { principal, all };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_visit_who_row_view;
+	a.row = visit_who_row_read;
+	a.ctx = &w;
+	LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_VISIT_WHO);
+	return more_binary(c, req, n, &a, text);
+}
+
+static int why_row_read(void *ctx, situ_view_t b) {
+	fzn_rpc_visit_why_t *out = ctx;
+	out->level = fzn_logins_local_why_row_level_get(b);
+	snprintf(out->rule, sizeof out->rule, "%.*s", (int)fzn_logins_local_why_row_rule_len(b),
+	         (const char *)fzn_logins_local_why_row_rule_ptr(b));
+	snprintf(out->by, sizeof out->by, "%.*s", (int)fzn_logins_local_why_row_by_len(b),
+	         (const char *)fzn_logins_local_why_row_by_ptr(b));
+	out->open = fzn_logins_local_why_row_open_get(b);
+	out->login = fzn_logins_local_why_row_login_get(b);
+	return 1;
+}
+
+static int visit_why_binary(fzn_rpc_t *c, const char *principal, const char *what, fzn_rpc_visit_why_t *out, int *text) {
+	uint8_t req[2 + 2 + 127 + 32];
+	size_t n = 0;
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_why_row_view;
+	a.row = why_row_read;
+	a.ctx = out;
+	if (str_len_ok(principal, 127) && strlen(what ? what : "") <= 32)
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_visit_why, fzn_logins_local_visit_why_build,
+		               (const uint8_t *)principal, (uint32_t)strlen(principal), (const uint8_t *)(what ? what : ""),
+		               (uint32_t)strlen(what ? what : ""));
+	const int rc = more_binary(c, req, n, &a, text);
+	if (*text) memset(out, 0, sizeof *out);
+	return rc;
+}
+
+struct rule_each {
+	void (*each)(void *ctx, const fzn_rpc_visit_rule_t *r);
+	void *ctx;
+};
+
+static int rule_row_read(void *ctx, situ_view_t b) {
+	struct rule_each *e = ctx;
+	fzn_rpc_visit_rule_t r;
+	const uint32_t w = fzn_logins_local_rule_row_what_len(b), m = fzn_logins_local_rule_row_machines_len(b),
+	               who = fzn_logins_local_rule_row_who_len(b);
+	if (m % 16u || m / 16u > FZN_RPC_RULE_MACHINES || who >= sizeof r.who) return 0;
+	memset(&r, 0, sizeof r);
+	memcpy(r.id, fzn_logins_local_rule_row_id_ptr(b), 8);
+	r.level = fzn_logins_local_rule_row_level_get(b);
+	r.still = fzn_logins_local_rule_row_still_get(b);
+	memcpy(r.what, fzn_logins_local_rule_row_what_ptr(b), w);
+	for (uint32_t i = 0; i < m / 16u; i++) memcpy(r.machines[i], fzn_logins_local_rule_row_machines_ptr(b) + 16u * i, 16);
+	r.machine_count = m / 16u;
+	r.until_s = fzn_logins_local_rule_row_until_get(b);
+	memcpy(r.who, fzn_logins_local_rule_row_who_ptr(b), who);
+	e->each(e->ctx, &r);
+	return 1;
+}
+
+static int visit_rules_binary(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_rule_t *r), void *ctx, int *text) {
+	uint8_t req[2];
+	size_t n;
+	struct rule_each e = { each, ctx };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_rule_row_view;
+	a.row = rule_row_read;
+	a.ctx = &e;
+	LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_RULES);
+	return more_binary(c, req, n, &a, text);
+}
+
+static int visit_rule_add_binary(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9], int *text) {
+	uint8_t req[2 + 5 + 32 + 16 * FZN_RPC_RULE_MACHINES + 8 + 127], machines[16 * FZN_RPC_RULE_MACHINES];
+	size_t n = 0, i;
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_id_row_view;
+	a.row = id_row_read;
+	a.ctx = id;
+	/* A MACHINE BY ITS SIXTEEN DIGITS, as the rule names it; any other the verb's. */
+	for (i = 0; i < r->machine_count && strlen(r->machines[i]) == 16; i++) memcpy(machines + 16 * i, r->machines[i], 16);
+	if (i == r->machine_count && str_len_ok(r->who, 127) && strlen(r->what) <= 32)
+		LOGINS_REQUEST(req, n, fzn_logins_local_message_build_rule_add, fzn_logins_local_rule_add_build,
+		               (uint8_t)r->level, (uint8_t)(r->still != 0), (const uint8_t *)r->what, (uint32_t)strlen(r->what),
+		               machines, (uint32_t)(16 * r->machine_count), r->until_s, (const uint8_t *)r->who,
+		               (uint32_t)strlen(r->who));
+	const int rc = more_binary(c, req, n, &a, text);
+	if (*text) id[0] = '\0';
+	return rc;
+}
+
+struct member_each {
+	void (*each)(void *ctx, const fzn_rpc_visit_member_t *m);
+	void *ctx;
+};
+
+static int member_row_read(void *ctx, situ_view_t b) {
+	struct member_each *e = ctx;
+	fzn_rpc_visit_member_t m;
+	const uint32_t g = fzn_logins_local_member_row_group_len(b), who = fzn_logins_local_member_row_who_len(b);
+	if (g >= sizeof m.group || who >= sizeof m.who) return 0;
+	memset(&m, 0, sizeof m);
+	memcpy(m.id, fzn_logins_local_member_row_id_ptr(b), 8);
+	memcpy(m.group, fzn_logins_local_member_row_group_ptr(b), g);
+	memcpy(m.who, fzn_logins_local_member_row_who_ptr(b), who);
+	if (e->each) e->each(e->ctx, &m);
+	return 1;
+}
+
+static int visit_members_binary(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_member_t *m), void *ctx,
+                                int *text) {
+	uint8_t req[2];
+	size_t n;
+	struct member_each e = { each, ctx };
+	struct logins_answer a = { 0 };
+	a.body = fzn_logins_local_message_body_member_row_view;
+	a.row = member_row_read;
+	a.ctx = &e;
+	LOGINS_BARE(req, n, FZN_LOGINS_LOCAL_OP_MEMBERS);
+	return more_binary(c, req, n, &a, text);
+}
+
 /* WHO MAY LOG IN, fuzznet sec 1737: `list login`, `set login`, `remove
  * login`, `set login-password`, `grant login|auth` and `ask login`. */
 
@@ -15731,6 +16031,12 @@ int fzn_rpc_login_form(fzn_rpc_t *c, const char *audience, const char *form, int
 int fzn_rpc_login_form_set(fzn_rpc_t *c, const char *audience, const char *form, int take) {
 	char others[65], arg[200];
 	int taken = 0;
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	{
+		int text = 0;
+		const int brc = form_set_binary(c, audience, form, take, &text);
+		if (!text) return brc;
+	}
 	const int rc = login_forms(c, audience, form, others, sizeof others, &taken);
 	if (rc != FZN_RPC_OK || !taken == !take) return rc;
 	if (!take && !others[0])
@@ -16005,6 +16311,11 @@ int fzn_rpc_visitor_out(fzn_rpc_t *c, const char *principal) {
 }
 
 int fzn_rpc_visit_who(fzn_rpc_t *c, char principal[114], int *all) {
+	{
+		int text = 0;
+		const int brc = visit_who_binary(c, principal, all, &text);
+		if (!text) return brc;
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "get", "visit", 5, &rest, &rest_len);
@@ -16316,6 +16627,11 @@ int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[
 		w += (size_t)snprintf(where + w, sizeof where - w, "%s%.16s", i ? "," : "", r->machines[i]);
 	if (r->until_s) snprintf(until, sizeof until, "until=%llu ", (unsigned long long)r->until_s);
 	if (r->still && r->level == FZN_RPC_RULE_NOTHING) return encode_failed(c);
+	{
+		int text = 0;
+		const int brc = visit_rule_add_binary(c, r, id, &text);
+		if (!text) return brc;
+	}
 	const int n = snprintf(arg, sizeof arg, "rule %s%s %s %s %s", r->still ? "still " : "", RULE_LEVELS[r->level],
 	                       r->what[0] ? r->what : "everything", where, until);
 	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
@@ -16460,6 +16776,11 @@ int fzn_rpc_visit_member_remove(fzn_rpc_t *c, const char *id) {
 }
 
 int fzn_rpc_visit_members(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_member_t *m), void *ctx) {
+	{
+		int text = 0;
+		const int brc = visit_members_binary(c, each, ctx, &text);
+		if (!text) return brc;
+	}
 	for (size_t from = 0;;) {
 		char arg[40];
 		const char *rest = NULL;
@@ -16655,6 +16976,11 @@ int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	memset(out, 0, sizeof *out);
+	{
+		int as_text = 0;
+		const int brc = principal ? visit_why_binary(c, principal, what, out, &as_text) : (as_text = 1, 0);
+		if (!as_text) return brc;
+	}
 	memcpy(arg, "rule ", 5);
 	const size_t e = node_escape(principal, strlen(principal), arg + 5, sizeof arg - 5);
 	if (!e) return encode_failed(c);
@@ -16710,6 +17036,11 @@ static int rule_row(const char *w, size_t len, fzn_rpc_visit_rule_t *r) {
 }
 
 int fzn_rpc_visit_rules(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_rule_t *r), void *ctx) {
+	{
+		int text = 0;
+		const int brc = visit_rules_binary(c, each, ctx, &text);
+		if (!text) return brc;
+	}
 	for (size_t from = 0;;) {
 		char arg[40];
 		const char *rest = NULL;
@@ -16807,6 +17138,12 @@ int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, 
                                size_t *count) {
 	char after[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 66] = "";
 	*count = 0;
+	{
+		int text = 0;
+		const int brc = certificates_binary(c, rows, cap, count, &text);
+		if (!text) return brc;
+		*count = 0;
+	}
 	for (;;) {
 		char arg[sizeof after + 32];
 		const char *rest = NULL;
@@ -16851,6 +17188,11 @@ int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, 
 
 int fzn_rpc_login_certificate_set(fzn_rpc_t *c, const char *principal, const uint8_t sha256[32],
                                   const char *label) {
+	{
+		int text = 0;
+		const int brc = certificate_set_binary(c, principal, sha256, label, &text);
+		if (!text) return brc;
+	}
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], l[3 * FZN_RPC_LOGIN_LABEL_MAX + 1] = "", hex[65],
 	     arg[FZN_REQUEST_MAX];
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
@@ -16864,6 +17206,11 @@ int fzn_rpc_login_certificate_set(fzn_rpc_t *c, const char *principal, const uin
 }
 
 int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]) {
+	{
+		int text = 0;
+		const int brc = certificate_remove_binary(c, sha256, &text);
+		if (!text) return brc;
+	}
 	char hex[65], arg[96];
 	fzn_hex_encode(sha256, 32, hex);
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "login-certificate %s", hex));
@@ -17385,6 +17732,13 @@ int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_
 	size_t rest_len = 0;
 	*count = 0;
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	{
+		int text = 0;
+		const int brc = authorities_binary(c, audience, rows, cap, count, &text);
+		if (!text)
+			return brc != FZN_RPC_OK || *count <= cap ? brc
+			                                          : fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more authorities than room for them");
+	}
 	const int n = snprintf(arg, sizeof arg, "login-authority %s", audience);
 	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
 	const int rc = fzn_rpc_node(c, "list", arg, (size_t)n, &rest, &rest_len);
@@ -17413,6 +17767,11 @@ int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer) {
 	char hex[65], arg[160];
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	{
+		int text = 0;
+		const int brc = grant_binary(c, audience, key, may_answer, &text);
+		if (!text) return brc;
+	}
 	fzn_hex_encode(key, 32, hex);
 	return node_ack(c, "grant", arg,
 	                snprintf(arg, sizeof arg, "%s %s %s", may_answer ? "auth" : "login", audience, hex));
@@ -17426,6 +17785,11 @@ int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
 	*admit = 0;
 	if (why && why_cap) why[0] = '\0';
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	{
+		int text = 0;
+		const int brc = login_ask_binary(c, audience, principal, password, admit, why, why_cap, &text);
+		if (!text) return brc;
+	}
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	const size_t w_len = node_escape(password, strlen(password), w, sizeof w);
 	if (!p_len || !w_len) return encode_failed(c);

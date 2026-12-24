@@ -28,3 +28,25 @@ message rule_remove      1E 92 08 30 61 31 62 32 63 33 64
 message member_add       1E 93 04 6B 69 64 73 09 6C 6F 63 61 6C 3A 61 6E 6E
 message id_row           1E 94 30 61 31 62 32 63 33 64
 message member_remove    1E 95 08 30 61 31 62 32 63 33 64
+message certificates     1E 96
+message certificate_row  1E 97 09 6C 6F 63 61 6C 3A 61 6E 6E AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 05 70 68 6F 6E 65
+message certificate_set  1E 98 09 6C 6F 63 61 6C 3A 61 6E 6E AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00
+message certificate_out  1E 99 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message authorities      1E 9A 04 6D 61 69 6C
+message authority_row    1E 9B AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 03
+message grant            1E 9C 04 6D 61 69 6C AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01
+message login_ask        1E 9D 04 6D 61 69 6C 09 6C 6F 63 61 6C 3A 61 6E 6E 02 70 77
+message login_admit      1E 9E 01 00 00 00 00 00
+message login_busy       1E 9E 02 00 00 00 1E 00
+message login_refused    1E 9E 00 00 00 00 00 03 62 61 64
+message form_set         1E 9F 04 6D 61 69 6C 06 6D 73 63 68 61 70 01
+message visit_who        1E A0
+message visit_who_row    1E A1 09 6C 6F 63 61 6C 3A 61 6E 6E 01
+message visit_why        1E A2 09 6C 6F 63 61 6C 3A 61 6E 6E 06 6F 62 6A 65 63 74
+message why_row          1E A3 02 08 30 61 31 62 32 63 33 64 00 01 00
+message why_by           1E A3 03 00 0B 76 69 73 69 74 2F 61 64 6D 69 6E 01 01
+message rules            1E A4
+message rule_row         1E A5 30 61 31 62 32 63 33 64 02 00 00 10 30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 00 00 00 00 65 53 F1 00 09 6C 6F 63 61 6C 3A 61 6E 6E
+message rule_add         1E A6 00 00 06 6F 62 6A 65 63 74 00 00 00 00 00 00 00 00 00 09 6C 6F 63 61 6C 3A 61 6E 6E
+message members          1E A7
+message member_row       1E A8 30 61 31 62 32 63 33 64 04 6B 69 64 73 09 6C 6F 63 61 6C 3A 61 6E 6E

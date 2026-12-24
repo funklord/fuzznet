@@ -96492,3 +96492,35 @@ binary of the notes the text tests made; `wire/test/notes_local_vectors` and
 `files_local_vectors` (fifteen vectors more, by hand); `rpc_probe` in `live_rpc` a holds a fresh
 host's versions, shares, holders and duplicates to the binary leg; live `live_duplicates` e reads
 the groups through the CLI. Twelve sabotage entries (sec 1973 in `tool/sabotage.py`).
+## 1974. The local leg in binary: the rest of logins and visits, 2026-12-23 {#local-binary-logins-more}
+
+Status:  settled 2026-12-24
+Decides: local-binary-logins-more
+
+What sec 1959 left in text, moved the same way: ops 150 to 168 of `node/logins_local.situ`
+(FZN_CMD_LOGINS, 30; no new CMD), each run by `logins_more` (`node/daemon.c`) as its verb's own
+line through `local_handle`, so every check the verb makes -- this host's own user only, what may
+change, what the subscribers are told -- is made for the binary request too. The typed client asks
+each in binary first and by its verb where the node is one of before, or where a value will not go
+in the fields (a machine not named by its sixteen digits, a form with a space); every signature in
+`local/rpc.h` is as it was.
+
+**Moved:** `login_certificates` (every page in one answer), `login_certificate_set|remove`,
+`login_authorities` (every one counted, the first `cap` written, as sec 1825), `login_grant`,
+`login_ask` (let in, refused with the node's reason, or busy with the seconds to wait),
+`login_form_set`, `visit_who`, `visit_why` (the rule's id and this machine's own setting apart),
+`visit_rules` (every page; machines as their sixteen digits one after another, an exception
+marked), `visit_rule_add` (its id back as `id_row`) and `visit_members` (every page).
+`login_form_set` was the client's read and write of `setting estate auth/method/AUDIENCE`; the
+daemon now does both in one request, `form_set`, through the setting verb's own handler, and
+answers ok without writing where the form already stands so. Of sec 1959's list none is left in
+text; `login_form` (whether a form is taken) still reads the setting by its verb, which is the
+settings category's to move.
+
+**Tests:** `local/test/rpc_test.c` `test_logins_more_in_binary` (each call's request bytes, its rows
+read back, a refusal in the node's words, and each of the twelve asked by its verb of a node of
+before); `wire/test/logins_local_vectors` (22 more vectors, by hand); `rpc_probe` in `live_rpc` a
+holds certificates, authorities, rules, members and why to the binary leg, and with the dispatch
+dropped (sabotage `logins-more-unrouted`) fails there; live `tool/live_auth.py`,
+`tool/live_rules.py`, `tool/live_visit.py`, `tool/live_node_cli.py`; four sabotage entries
+(`logins-more-*`).

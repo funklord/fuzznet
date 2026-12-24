@@ -41,6 +41,13 @@ static void said_binary(const char *call, int rc)
 /* ASKED AND ANSWERED IN BINARY, and read -- never asked again as a verb. */
 #define BINARY(call, ...) said_binary(#call, call(&c, __VA_ARGS__))
 
+/* A RULE LISTED: nothing to do with it but have read it. */
+static void probe_rule(void *ctx, const fzn_rpc_visit_rule_t *r)
+{
+	(void)ctx;
+	(void)r;
+}
+
 /* AN INVITE LISTED: the one the probe made counted. */
 static void probe_invite(void *ctx, const fzn_rpc_invite_t *one)
 {
@@ -170,6 +177,19 @@ int main(int argc, char **argv)
 		static fzn_rpc_login_t logins[4];
 		size_t login_count = 0;
 		BINARY(fzn_rpc_login_list, "network", logins, 4, &login_count);
+	}
+	/* MORE OF THE LOGINS, AND THE ESTATE'S RULES, IN BINARY (sec 1974): each
+	 * reading a fresh host answers held to the binary leg. */
+	{
+		static fzn_rpc_login_certificate_t certificates[4];
+		static fzn_rpc_login_authority_t authorities[4];
+		fzn_rpc_visit_why_t why;
+		size_t n = 0;
+		BINARY(fzn_rpc_login_certificates, certificates, 4, &n);
+		BINARY(fzn_rpc_login_authorities, "network", authorities, 4, &n);
+		BINARY(fzn_rpc_visit_rules, probe_rule, NULL);
+		BINARY(fzn_rpc_visit_members, NULL, NULL);
+		BINARY(fzn_rpc_visit_why, "login:nobody", "", &why);
 	}
 	ASK(fzn_rpc_sticker_list, &stickers);
 	/* EVERY SETTING THE NODE DECLARES, each row in the schema's words, and

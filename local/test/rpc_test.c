@@ -2820,6 +2820,258 @@ static void test_logins_in_binary(void)
 	      "a member was not put in a group in binary, its id read back");
 }
 
+/* MORE OF THE LOGINS, AND THE ESTATE'S RULES, IN BINARY, sec 1974: each
+ * call asked in node/logins_local.situ's bytes and its rows read back, and
+ * a node of before -- a STATUS malformed first -- asked by its verb. */
+static struct rules_read more_rules;
+static int more_members;
+
+static void more_rule_seen(void *ctx, const fzn_rpc_visit_rule_t *r)
+{
+	(void)ctx;
+	if (more_rules.n < sizeof(more_rules.rows) / sizeof(more_rules.rows[0]))
+		more_rules.rows[more_rules.n++] = *r;
+}
+
+static void more_member_seen(void *ctx, const fzn_rpc_visit_member_t *m)
+{
+	(void)ctx;
+	more_members += !strcmp(m->group, "kids") && !strcmp(m->who, "local:a,b c") && !strcmp(m->id, "0a1b2c3d");
+}
+
+/* A NODE OF BEFORE: malformed to the binary request, `reply` to its verb. */
+static void more_before(struct bscript *b, struct script *s)
+{
+	status_onto(b, 0, FZN_STATUS_MALFORMED, "not a logins request");
+	fzn_rpc_init(&c);
+	c.binary_answer = bscripted;
+	c.binary_ctx = b;
+	c.answer = scripted;
+	c.answer_ctx = s;
+}
+
+static void test_logins_more_in_binary(void)
+{
+	static struct bscript certs, cset, cout, auths, grant, ask, busy, form, who, why, rules, radd, members;
+	static struct bscript b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12;
+	static const uint8_t ask_certs[] = { 0x1e, 0x96 };
+	static const uint8_t ask_auths[] = { 0x1e, 0x9a, 4, 'm', 'a', 'i', 'l' };
+	static const uint8_t ask_form[] = { 0x1e, 0x9f, 4, 'm', 'a', 'i', 'l', 6, 'm', 's', 'c', 'h', 'a', 'p', 1 };
+	static const uint8_t ask_why[] = { 0x1e, 0xa2, 12, 'l', 'o', 'g', 'i', 'n', ':', 'a', 'l', ' ', 'i', 'c', 'e',
+		                           6, 'o', 'b', 'j', 'e', 'c', 't' };
+	fzn_rpc_login_certificate_t crow[2];
+	fzn_rpc_login_authority_t arow[2];
+	fzn_rpc_visit_why_t w;
+	fzn_rpc_visit_rule_t r;
+	uint8_t row[400], sha[32], key[32];
+	uint32_t row_len = 0;
+	size_t count = 0;
+	char principal[114], id[9], words[128];
+	int all = 0, admit = 9;
+
+	memset(sha, 0xab, sizeof(sha));
+	memset(key, 0xcd, sizeof(key));
+
+	/* THE CERTIFICATES, a label and none, and room for one of two kept to it. */
+	if (fzn_logins_local_certificate_row_build(row, sizeof(row), (const uint8_t *)"local:ann", 9u, sha,
+	                                           (const uint8_t *)"phone", 5u, &row_len)
+	    == SITU_OK)
+		lrow(&certs, row, row_len, fzn_logins_local_message_build_certificate_row);
+	if (fzn_logins_local_certificate_row_build(row, sizeof(row), (const uint8_t *)"local:a b", 9u, key, NULL, 0u, &row_len)
+	    == SITU_OK)
+		lrow(&certs, row, row_len, fzn_logins_local_message_build_certificate_row);
+	status_onto(&certs, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &certs);
+	CHECK(fzn_rpc_login_certificates(&c, crow, 1, &count) == FZN_RPC_OK && count == 1u
+	              && !strcmp(crow[0].principal, "local:ann") && crow[0].sha256[31] == 0xab && !strcmp(crow[0].label, "phone")
+	              && certs.asked_len[0] == 2u && !memcmp(certs.asked[0], ask_certs, 2),
+	      "the certificates were not read in binary, to the room there was");
+
+	status_onto(&cset, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &cset);
+	CHECK(fzn_rpc_login_certificate_set(&c, "local:ann", sha, "phone") == FZN_RPC_OK && cset.asked[0][1] == 0x98
+	              && cset.asked[0][2] == 9 && cset.asked[0][12] == 0xab && cset.asked[0][44] == 5
+	              && cset.asked_len[0] == 50u,
+	      "whose a certificate is was not set in binary");
+	status_onto(&cout, 0, FZN_STATUS_DENIED, "the logins are this host's user's");
+	bon(&c, &cout);
+	CHECK(fzn_rpc_login_certificate_remove(&c, sha) == FZN_RPC_ERR_NOT_AUTHORIZED && cout.asked[0][1] == 0x99
+	              && cout.asked_len[0] == 34u && strstr(c.error, "this host's user's"),
+	      "a certificate's removal refused in binary did not keep the node's words");
+
+	/* THE AUTHORITIES, every one counted and the first `cap` written. */
+	if (fzn_logins_local_authority_row_build(row, sizeof(row), key, 1u, &row_len) == SITU_OK)
+		lrow(&auths, row, row_len, fzn_logins_local_message_build_authority_row);
+	if (fzn_logins_local_authority_row_build(row, sizeof(row), sha, 3u, &row_len) == SITU_OK)
+		lrow(&auths, row, row_len, fzn_logins_local_message_build_authority_row);
+	status_onto(&auths, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &auths);
+	memset(arow, 0, sizeof(arow));
+	CHECK(fzn_rpc_login_authorities(&c, "mail", arow, 1, &count) == FZN_RPC_ERR_BUFFER_TOO_SMALL && count == 2u
+	              && arow[0].how == FZN_RPC_LOGIN_HERE && arow[0].host[0] == 0xcd && !arow[1].how
+	              && auths.asked_len[0] == sizeof(ask_auths) && !memcmp(auths.asked[0], ask_auths, sizeof(ask_auths)),
+	      "room for one of two authorities in binary said nothing, or wrote past it");
+
+	status_onto(&grant, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &grant);
+	CHECK(fzn_rpc_login_grant(&c, "mail", key, 1) == FZN_RPC_OK && grant.asked[0][1] == 0x9c && grant.asked[0][7] == 0xcd
+	              && grant.asked[0][39] == 1 && grant.asked_len[0] == 40u,
+	      "a host was not made an authority in binary");
+
+	/* A PASSWORD TRIED: refused with the node's reason, and busy. */
+	if (fzn_logins_local_login_answer_build(row, sizeof(row), 0u, 0u, (const uint8_t *)"no such login", 13u, &row_len)
+	    == SITU_OK)
+		lrow(&ask, row, row_len, fzn_logins_local_message_build_login_answer);
+	status_onto(&ask, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &ask);
+	CHECK(fzn_rpc_login_ask(&c, "mail", "local:ann", "pw", &admit, words, sizeof(words)) == FZN_RPC_OK && admit == 0
+	              && !strcmp(words, "no such login") && ask.asked[0][1] == 0x9d && ask.asked[0][17] == 2,
+	      "a password refused in binary was not read with its reason");
+	if (fzn_logins_local_login_answer_build(row, sizeof(row), 2u, 30u, NULL, 0u, &row_len) == SITU_OK)
+		lrow(&busy, row, row_len, fzn_logins_local_message_build_login_answer);
+	status_onto(&busy, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &busy);
+	CHECK(fzn_rpc_login_ask(&c, "mail", "local:ann", "pw", &admit, words, sizeof(words)) == FZN_RPC_OK && admit == -1
+	              && strstr(words, "in 30 s"),
+	      "a busy door in binary was not said with when to ask again");
+
+	status_onto(&form, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &form);
+	CHECK(fzn_rpc_login_form_set(&c, "mail", "mschap", 1) == FZN_RPC_OK && form.asked_len[0] == sizeof(ask_form)
+	              && !memcmp(form.asked[0], ask_form, sizeof(ask_form)),
+	      "a form of proof was not taken in binary, the node left to read and write the setting");
+
+	if (fzn_logins_local_visit_who_row_build(row, sizeof(row), (const uint8_t *)"local:a b", 9u, 1u, &row_len) == SITU_OK)
+		lrow(&who, row, row_len, fzn_logins_local_message_build_visit_who_row);
+	status_onto(&who, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &who);
+	CHECK(fzn_rpc_visit_who(&c, principal, &all) == FZN_RPC_OK && !strcmp(principal, "local:a b") && all == 1
+	              && who.asked_len[0] == 2u && who.asked[0][1] == 0xa0,
+	      "who this client visits as was not read in binary");
+
+	if (fzn_logins_local_why_row_build(row, sizeof(row), 2u, (const uint8_t *)"89abcdef", 8u, NULL, 0u, 0u, 1u, &row_len)
+	    == SITU_OK)
+		lrow(&why, row, row_len, fzn_logins_local_message_build_why_row);
+	status_onto(&why, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &why);
+	CHECK(fzn_rpc_visit_why(&c, "login:al ice", "object", &w) == FZN_RPC_OK && w.level == FZN_RPC_RULE_USE
+	              && !strcmp(w.rule, "89abcdef") && !w.by[0] && !w.open && w.login && why.asked_len[0] == sizeof(ask_why)
+	              && !memcmp(why.asked[0], ask_why, sizeof(ask_why)),
+	      "why somebody may was not read in binary, the name raw");
+
+	/* THE RULES: an exception for two machines until a time, and one for all. */
+	if (fzn_logins_local_rule_row_build(row, sizeof(row), (const uint8_t *)"0a1b2c3d", 2u, 1u, (const uint8_t *)"object", 6u,
+	                                    (const uint8_t *)"0123456789abcdeffedcba9876543210", 32u, 1796774400ull,
+	                                    (const uint8_t *)"login:a,b c", 11u, &row_len)
+	    == SITU_OK)
+		lrow(&rules, row, row_len, fzn_logins_local_message_build_rule_row);
+	if (fzn_logins_local_rule_row_build(row, sizeof(row), (const uint8_t *)"01234567", 3u, 0u, NULL, 0u, NULL, 0u, 0u,
+	                                    (const uint8_t *)"machine:all", 11u, &row_len)
+	    == SITU_OK)
+		lrow(&rules, row, row_len, fzn_logins_local_message_build_rule_row);
+	status_onto(&rules, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &rules);
+	more_rules.n = 0;
+	CHECK(fzn_rpc_visit_rules(&c, more_rule_seen, NULL) == FZN_RPC_OK && more_rules.n == 2u
+	              && rules.asked_len[0] == 2u && rules.asked[0][1] == 0xa4,
+	      "the rules were not read in binary");
+	CHECK(!strcmp(more_rules.rows[0].id, "0a1b2c3d") && more_rules.rows[0].level == FZN_RPC_RULE_USE
+	              && more_rules.rows[0].still && !strcmp(more_rules.rows[0].what, "object")
+	              && more_rules.rows[0].machine_count == 2u && !strcmp(more_rules.rows[0].machines[1], "fedcba9876543210")
+	              && more_rules.rows[0].until_s == 1796774400ull && !strcmp(more_rules.rows[0].who, "login:a,b c")
+	              && more_rules.rows[1].level == FZN_RPC_RULE_MANAGE && !more_rules.rows[1].machine_count
+	              && !more_rules.rows[1].what[0] && !strcmp(more_rules.rows[1].who, "machine:all"),
+	      "a rule read in binary was read as something else");
+
+	if (fzn_logins_local_id_row_build(row, sizeof(row), (const uint8_t *)"0a1b2c3d", &row_len) == SITU_OK)
+		lrow(&radd, row, row_len, fzn_logins_local_message_build_id_row);
+	status_onto(&radd, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &radd);
+	r = more_rules.rows[0];
+	CHECK(fzn_rpc_visit_rule_add(&c, &r, id) == FZN_RPC_OK && !strcmp(id, "0a1b2c3d") && radd.asked[0][1] == 0xa6
+	              && radd.asked[0][2] == 2 && radd.asked[0][3] == 1 && radd.asked[0][4] == 6 && radd.asked[0][11] == 32
+	              && !memcmp(radd.asked[0] + 12, "0123456789abcdef", 16),
+	      "a rule was not made in binary, its id read back");
+
+	if (fzn_logins_local_member_row_build(row, sizeof(row), (const uint8_t *)"0a1b2c3d", (const uint8_t *)"kids", 4u,
+	                                      (const uint8_t *)"local:a,b c", 11u, &row_len)
+	    == SITU_OK)
+		lrow(&members, row, row_len, fzn_logins_local_message_build_member_row);
+	status_onto(&members, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &members);
+	more_members = 0;
+	CHECK(fzn_rpc_visit_members(&c, more_member_seen, NULL) == FZN_RPC_OK && more_members == 1
+	              && members.asked[0][1] == 0xa7,
+	      "the groups' members were not read in binary");
+
+	/* EACH OF A NODE OF BEFORE, asked by its verb and read as before. */
+	{
+		struct script t1 = { { "ok 0 1 0 local:ann," ID_A ",-" }, 0, 1, 0, { { 0 } } };
+		struct script t2 = { { "ok" }, 0, 1, 0, { { 0 } } };
+		struct script t3 = { { "ok" }, 0, 1, 0, { { 0 } } };
+		struct script t4 = { { "ok 1 " ID_A ",answers" }, 0, 1, 0, { { 0 } } };
+		struct script t5 = { { "ok h1" }, 0, 1, 0, { { 0 } } };
+		struct script t6 = { { "ok refuse no%20way" }, 0, 1, 0, { { 0 } } };
+		struct script t7 = { { "ok absent", "ok" }, 0, 2, 0, { { 0 } } };
+		struct script t8 = { { "ok local:a%20b x admin" }, 0, 1, 0, { { 0 } } };
+		struct script t9 = { { "ok look visit/admin open -" }, 0, 1, 0, { { 0 } } };
+		struct script t10 = { { "ok 0 1 0 01234567,still-use,everything,all,0,login:a" }, 0, 1, 0, { { 0 } } };
+		struct script t11 = { { "ok 89abcdef" }, 0, 1, 0, { { 0 } } };
+		struct script t12 = { { "ok 0 1 0 0a1b2c3d,kids,local:a%2Cb%20c" }, 0, 1, 0, { { 0 } } };
+
+		more_before(&b1, &t1);
+		CHECK(fzn_rpc_login_certificates(&c, crow, 2, &count) == FZN_RPC_OK && count == 1u && !crow[0].label[0]
+		              && !strcmp(t1.asked[0], "list login-certificate"),
+		      "a node of before was not asked its certificates by the verb");
+		more_before(&b2, &t2);
+		CHECK(fzn_rpc_login_certificate_set(&c, "local:ann", sha, NULL) == FZN_RPC_OK
+		              && !strncmp(t2.asked[0], "set login-certificate local:ann abab", 36),
+		      "a node of before was not asked to set a certificate by the verb");
+		more_before(&b3, &t3);
+		CHECK(fzn_rpc_login_certificate_remove(&c, sha) == FZN_RPC_OK
+		              && !strncmp(t3.asked[0], "remove login-certificate abab", 29),
+		      "a node of before was not asked to remove a certificate by the verb");
+		more_before(&b4, &t4);
+		CHECK(fzn_rpc_login_authorities(&c, "mail", arow, 2, &count) == FZN_RPC_OK && count == 1u
+		              && arow[0].how == FZN_RPC_LOGIN_ANSWERS && !strcmp(t4.asked[0], "list login-authority mail"),
+		      "a node of before was not asked its authorities by the verb");
+		more_before(&b5, &t5);
+		CHECK(fzn_rpc_login_grant(&c, "mail", key, 0) == FZN_RPC_OK && !strncmp(t5.asked[0], "grant login mail cdcd", 21),
+		      "a node of before was not asked a grant by the verb");
+		more_before(&b6, &t6);
+		CHECK(fzn_rpc_login_ask(&c, "mail", "local:ann", "pw", &admit, words, sizeof(words)) == FZN_RPC_OK && !admit
+		              && !strcmp(words, "no way") && !strcmp(t6.asked[0], "ask login mail password local:ann pw"),
+		      "a node of before was not asked a password by the verb");
+		more_before(&b7, &t7);
+		CHECK(fzn_rpc_login_form_set(&c, "mail", "mschap", 1) == FZN_RPC_OK
+		              && !strcmp(t7.asked[1], "set setting estate auth/method/mail mschap"),
+		      "a node of before was not asked to take a form by the setting");
+		more_before(&b8, &t8);
+		CHECK(fzn_rpc_visit_who(&c, principal, &all) == FZN_RPC_OK && !strcmp(principal, "local:a b") && all
+		              && !strcmp(t8.asked[0], "get visit"),
+		      "a node of before was not asked who visits by the verb");
+		more_before(&b9, &t9);
+		CHECK(fzn_rpc_visit_why(&c, "login:a", NULL, &w) == FZN_RPC_OK && w.level == FZN_RPC_RULE_LOOK
+		              && !strcmp(w.by, "visit/admin") && w.open && !w.login && !strcmp(t9.asked[0], "get rule login:a"),
+		      "a node of before was not asked why by the verb");
+		more_before(&b10, &t10);
+		more_rules.n = 0;
+		CHECK(fzn_rpc_visit_rules(&c, more_rule_seen, NULL) == FZN_RPC_OK && more_rules.n == 1u && more_rules.rows[0].still
+		              && !strcmp(t10.asked[0], "list rule 0"),
+		      "a node of before was not asked its rules by the verb");
+		more_before(&b11, &t11);
+		r = more_rules.rows[0];
+		CHECK(fzn_rpc_visit_rule_add(&c, &r, id) == FZN_RPC_OK && !strcmp(id, "89abcdef")
+		              && !strcmp(t11.asked[0], "add rule still use everything all login:a"),
+		      "a node of before was not asked to make a rule by the verb");
+		more_before(&b12, &t12);
+		more_members = 0;
+		CHECK(fzn_rpc_visit_members(&c, more_member_seen, NULL) == FZN_RPC_OK && more_members == 1
+		              && !strcmp(t12.asked[0], "list rule member 0"),
+		      "a node of before was not asked the groups' members by the verb");
+	}
+}
+
 /* THE RULES AS TEXT, sec 1959: read in binary as fzn_rpc_rules reads them,
  * a line each. */
 static void test_retention_list_in_binary(void)
@@ -5050,6 +5302,7 @@ int main(void)
 	test_machine_in_binary();
 	test_paged_lists_in_binary();
 	test_logins_in_binary();
+	test_logins_more_in_binary();
 	test_retention_list_in_binary();
 	test_self_in_binary();
 	test_stickers_in_binary();

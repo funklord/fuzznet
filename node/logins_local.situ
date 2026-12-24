@@ -36,6 +36,25 @@ enum op : u8 {
 	member_add       = 147, // somebody put in a rule's group, as `add rule member`
 	id_row           = 148, // an answer: the id of what was made
 	member_remove    = 149, // a group's member taken out, as `remove rule member ID`
+	certificates     = 150, // every login's certificate, as `list login-certificate`, every page
+	certificate_row  = 151, // an answer: one certificate
+	certificate_set  = 152, // whose a certificate is, as `set login-certificate`
+	certificate_out  = 153, // a certificate taken away, as `remove login-certificate SHA256`
+	authorities      = 154, // who checks an audience's passwords, as `list login-authority`
+	authority_row    = 155, // an answer: one authority
+	grant            = 156, // a host made an authority, as `grant login|auth AUDIENCE KEY`
+	login_ask        = 157, // a password tried, as `ask login AUDIENCE password`
+	login_answer     = 158, // an answer: let in, refused, or busy
+	form_set         = 159, // a form of proof taken or no more, `setting estate auth/method/AUDIENCE`
+	visit_who        = 160, // who this client visits as, as `get visit`
+	visit_who_row    = 161, // an answer: the principal, and whether as an admin
+	visit_why        = 162, // why somebody may, as `get rule PRINCIPAL [WHAT]`
+	why_row          = 163, // an answer: the level, and the line that gives it
+	rules            = 164, // every rule of the estate's, as `list rule`, every page
+	rule_row         = 165, // an answer: one rule
+	rule_add         = 166, // a rule made, as `add rule`, answered by its id_row
+	members          = 167, // every group's members, as `list rule member`, every page
+	member_row       = 168, // an answer: one member
 	default  = error,
 }
 
@@ -157,6 +176,126 @@ struct id_row {
 	u8   id[8];
 }
 
+// PRINCIPAL whose; SHA256 the certificate's; LABEL the device it is on,
+// empty for none.
+struct certificate_row {
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   sha256[32];
+	u8   label_len [max = 48];
+	u8   label[label_len];
+}
+
+struct certificate_out {
+	u8   sha256[32];
+}
+
+// HOW 1 this host, 2 it answers, 3 away, 4 unmet, 5 waiting
+// (FZN_RPC_LOGIN_*).
+struct authority_row {
+	u8   host[32];
+	u8   how [min = 1, max = 5];
+}
+
+// MAY_ANSWER 1 for `grant auth`, a host that checks passwords too.
+struct grant {
+	u8   audience_len [min = 1, max = 16];
+	u8   audience[audience_len];
+	u8   key[32];
+	u8   may_answer [max = 1];
+}
+
+struct login_ask {
+	u8   audience_len [min = 1, max = 16];
+	u8   audience[audience_len];
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   password_len [min = 1, max = 128];
+	u8   password[password_len];
+}
+
+// ANSWER 0 refused, WHY its reason or empty; 1 let in; 2 busy, SECONDS
+// until it may be asked again.
+struct login_answer {
+	u8   answer [max = 2];
+	u32  seconds;
+	u8   why_len [max = 200];
+	u8   why[why_len];
+}
+
+// FORM one word, `mschap`; TAKE 0 to take it no more.
+struct form_set {
+	u8   audience_len [min = 1, max = 16];
+	u8   audience[audience_len];
+	u8   form_len [min = 1, max = 32];
+	u8   form[form_len];
+	u8   take [max = 1];
+}
+
+// ALL 1 where they visit as an admin, who may everything.
+struct visit_who_row {
+	u8   principal_len [min = 1, max = 113];
+	u8   principal[principal_len];
+	u8   all [max = 1];
+}
+
+// WHAT a subject, empty for everything.
+struct visit_why {
+	u8   principal_len [min = 1, max = 127];
+	u8   principal[principal_len];
+	u8   what_len [max = 32];
+	u8   what[what_len];
+}
+
+// LEVEL 0 nothing to 3 manage (FZN_RPC_RULE_*); RULE the rule's id that
+// gives it, or BY this machine's own setting (`visit/admin`), one of the
+// two or neither; OPEN the door; LOGIN whether they have one.
+struct why_row {
+	u8   level [max = 3];
+	u8   rule_len [max = 8];
+	u8   rule[rule_len];
+	u8   by_len [max = 32];
+	u8   by[by_len];
+	u8   open [max = 1];
+	u8   login [max = 1];
+}
+
+// A RULE, sec 1871: LEVEL 0 nothing to 3 manage, STILL 1 an exception (sec
+// 1935); WHAT empty for everything; MACHINES their sixteen-digit names one
+// after another, none for all; UNTIL since 1970, 0 for no end.
+struct rule_row {
+	u8   id[8];
+	u8   level [max = 3];
+	u8   still [max = 1];
+	u8   what_len [max = 32];
+	u8   what[what_len];
+	u8   machines_len [max = 128];
+	u8   machines[machines_len];
+	u64  until;
+	u8   who_len [min = 1, max = 127];
+	u8   who[who_len];
+}
+
+struct rule_add {
+	u8   level [max = 3];
+	u8   still [max = 1];
+	u8   what_len [max = 32];
+	u8   what[what_len];
+	u8   machines_len [max = 128];
+	u8   machines[machines_len];
+	u64  until;
+	u8   who_len [min = 1, max = 127];
+	u8   who[who_len];
+}
+
+struct member_row {
+	u8   id[8];
+	u8   group_len [min = 1, max = 32];
+	u8   group[group_len];
+	u8   who_len [min = 1, max = 127];
+	u8   who[who_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 30];
 	op   op;
@@ -184,6 +323,25 @@ struct message {
 		case op.member_add:       member_add       member_add;
 		case op.id_row:           id_row           id_row;
 		case op.member_remove:    id_ask           member_remove;
+		case op.certificates:     nothing          certificates;
+		case op.certificate_row:  certificate_row  certificate_row;
+		case op.certificate_set:  certificate_row  certificate_set;
+		case op.certificate_out:  certificate_out  certificate_out;
+		case op.authorities:      logins_ask       authorities;
+		case op.authority_row:    authority_row    authority_row;
+		case op.grant:            grant            grant;
+		case op.login_ask:        login_ask        login_ask;
+		case op.login_answer:     login_answer     login_answer;
+		case op.form_set:         form_set         form_set;
+		case op.visit_who:        nothing          visit_who;
+		case op.visit_who_row:    visit_who_row    visit_who_row;
+		case op.visit_why:        visit_why        visit_why;
+		case op.why_row:          why_row          why_row;
+		case op.rules:            nothing          rules;
+		case op.rule_row:         rule_row         rule_row;
+		case op.rule_add:         rule_add         rule_add;
+		case op.members:          nothing          members;
+		case op.member_row:       member_row       member_row;
 		default: error;
 	}
 }

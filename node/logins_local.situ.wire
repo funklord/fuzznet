@@ -19,7 +19,34 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  logins=128 login_row=129 login_set=130 login_remove=131 password=132 password_state=133 password_row=134 visit=135 visit_row=136 visit_leave=137 visitor_out=138 visited_name=139 visited_forget=140 where=141 where_row=142 rule_default=143 rule_default_row=144 rule_default_set=145 rule_remove=146 member_add=147 id_row=148 member_remove=149
+  logins=128 login_row=129 login_set=130 login_remove=131 password=132 password_state=133 password_row=134 visit=135 visit_row=136 visit_leave=137 visitor_out=138 visited_name=139 visited_forget=140 where=141 where_row=142 rule_default=143 rule_default_row=144 rule_default_set=145 rule_remove=146 member_add=147 id_row=148 member_remove=149 certificates=150 certificate_row=151 certificate_set=152 certificate_out=153 authorities=154 authority_row=155 grant=156 login_ask=157 login_answer=158 form_set=159 visit_who=160 visit_who_row=161 visit_why=162 why_row=163 rules=164 rule_row=165 rule_add=166 members=167 member_row=168
+
+struct authority_row size=33
+  @0x0000   32        u8         host  big
+  @0x0020   1         u8         how  min=1 max=5
+
+struct certificate_out size=32
+  @0x0000   32        u8         sha256  big
+
+struct certificate_row size=35..195
+  @0x0000   1         u8         principal_len  min=1 max=113
+  @0x0001   1..113    u8         principal  sized-by=principal_len
+  ~         32        u8         sha256  big
+  ~         1         u8         label_len  max=48
+  ~         0..48     u8         label  sized-by=label_len
+
+struct form_set size=5..51
+  @0x0000   1         u8         audience_len  min=1 max=16
+  @0x0001   1..16     u8         audience  sized-by=audience_len
+  ~         1         u8         form_len  min=1 max=32
+  ~         1..32     u8         form  sized-by=form_len
+  ~         1         u8         take  max=1
+
+struct grant size=35..50
+  @0x0000   1         u8         audience_len  min=1 max=16
+  @0x0001   1..16     u8         audience  sized-by=audience_len
+  ~         32        u8         key  big
+  ~         1         u8         may_answer  max=1
 
 struct host_ask size=33
   @0x0000   1         u8         all  max=1
@@ -31,6 +58,20 @@ struct id_ask size=2..17
 
 struct id_row size=8
   @0x0000   8         u8         id  big
+
+struct login_answer size=6..206
+  @0x0000   1         u8         answer  max=2
+  @0x0001   4         u32        seconds  big
+  @0x0005   1         u8         why_len  max=200
+  @0x0006   0..200    u8         why  sized-by=why_len
+
+struct login_ask size=6..260
+  @0x0000   1         u8         audience_len  min=1 max=16
+  @0x0001   1..16     u8         audience  sized-by=audience_len
+  ~         1         u8         principal_len  min=1 max=113
+  ~         1..113    u8         principal  sized-by=principal_len
+  ~         1         u8         password_len  min=1 max=128
+  ~         1..128    u8         password  sized-by=password_len
 
 struct login_remove size=4..131
   @0x0000   1         u8         audience_len  min=1 max=16
@@ -62,6 +103,13 @@ struct member_add size=4..147
   ~         1         u8         who_len  min=1 max=113
   ~         1..113    u8         who  sized-by=who_len
 
+struct member_row size=12..169
+  @0x0000   8         u8         id  big
+  @0x0008   1         u8         group_len  min=1 max=32
+  @0x0009   1..32     u8         group  sized-by=group_len
+  ~         1         u8         who_len  min=1 max=127
+  ~         1..127    u8         who  sized-by=who_len
+
 struct message size=2..465
   @0x0000   1         u8         cmd  must_eq=30
   @0x0001   1         op         op
@@ -89,6 +137,25 @@ struct message size=2..465
   body case 147: member_add member_add
   body case 148: id_row id_row
   body case 149: member_remove id_ask
+  body case 150: certificates nothing
+  body case 151: certificate_row certificate_row
+  body case 152: certificate_set certificate_row
+  body case 153: certificate_out certificate_out
+  body case 154: authorities logins_ask
+  body case 155: authority_row authority_row
+  body case 156: grant grant
+  body case 157: login_ask login_ask
+  body case 158: login_answer login_answer
+  body case 159: form_set form_set
+  body case 160: visit_who nothing
+  body case 161: visit_who_row visit_who_row
+  body case 162: visit_why visit_why
+  body case 163: why_row why_row
+  body case 164: rules nothing
+  body case 165: rule_row rule_row
+  body case 166: rule_add rule_add
+  body case 167: members nothing
+  body case 168: member_row member_row
   body case default: error
 
 struct nothing size=0
@@ -107,12 +174,35 @@ struct principal_ask size=2..114
   @0x0000   1         u8         principal_len  min=1 max=113
   @0x0001   1..113    u8         principal  sized-by=principal_len
 
+struct rule_add size=14..300
+  @0x0000   1         u8         level  max=3
+  @0x0001   1         u8         still  max=1
+  @0x0002   1         u8         what_len  max=32
+  @0x0003   0..32     u8         what  sized-by=what_len
+  ~         1         u8         machines_len  max=128
+  ~         0..128    u8         machines  sized-by=machines_len
+  ~         8         u64        until  big
+  ~         1         u8         who_len  min=1 max=127
+  ~         1..127    u8         who  sized-by=who_len
+
 struct rule_default_row size=2
   @0x0000   1         u8         from  max=3
   @0x0001   1         u8         chosen  max=1
 
 struct rule_default_set size=1
   @0x0000   1         u8         from  max=3
+
+struct rule_row size=22..308
+  @0x0000   8         u8         id  big
+  @0x0008   1         u8         level  max=3
+  @0x0009   1         u8         still  max=1
+  @0x000a   1         u8         what_len  max=32
+  @0x000b   0..32     u8         what  sized-by=what_len
+  ~         1         u8         machines_len  max=128
+  ~         0..128    u8         machines  sized-by=machines_len
+  ~         8         u64        until  big
+  ~         1         u8         who_len  min=1 max=127
+  ~         1..127    u8         who  sized-by=who_len
 
 struct visit_ask size=9..463
   @0x0000   1         u8         code_len  min=6 max=219
@@ -125,6 +215,17 @@ struct visit_ask size=9..463
 struct visit_row size=32
   @0x0000   32        u8         host  big
 
+struct visit_who_row size=3..115
+  @0x0000   1         u8         principal_len  min=1 max=113
+  @0x0001   1..113    u8         principal  sized-by=principal_len
+  ~         1         u8         all  max=1
+
+struct visit_why size=3..161
+  @0x0000   1         u8         principal_len  min=1 max=127
+  @0x0001   1..127    u8         principal  sized-by=principal_len
+  ~         1         u8         what_len  max=32
+  ~         0..32     u8         what  sized-by=what_len
+
 struct visited_name size=33..97
   @0x0000   32        u8         host  big
   @0x0020   1         u8         name_len  max=64
@@ -135,3 +236,12 @@ struct where_row size=5..259
   @0x0001   2         u16        port  big
   @0x0003   1         u8         where_len  min=1 max=255
   @0x0004   1..255    u8         where  sized-by=where_len
+
+struct why_row size=5..45
+  @0x0000   1         u8         level  max=3
+  @0x0001   1         u8         rule_len  max=8
+  @0x0002   0..8      u8         rule  sized-by=rule_len
+  ~         1         u8         by_len  max=32
+  ~         0..32     u8         by  sized-by=by_len
+  ~         1         u8         open  max=1
+  ~         1         u8         login  max=1

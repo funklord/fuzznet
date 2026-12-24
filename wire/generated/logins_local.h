@@ -46,6 +46,25 @@ typedef enum fzn_logins_local_op {
 	FZN_LOGINS_LOCAL_OP_MEMBER_ADD = 147,
 	FZN_LOGINS_LOCAL_OP_ID_ROW = 148,
 	FZN_LOGINS_LOCAL_OP_MEMBER_REMOVE = 149,
+	FZN_LOGINS_LOCAL_OP_CERTIFICATES = 150,
+	FZN_LOGINS_LOCAL_OP_CERTIFICATE_ROW = 151,
+	FZN_LOGINS_LOCAL_OP_CERTIFICATE_SET = 152,
+	FZN_LOGINS_LOCAL_OP_CERTIFICATE_OUT = 153,
+	FZN_LOGINS_LOCAL_OP_AUTHORITIES = 154,
+	FZN_LOGINS_LOCAL_OP_AUTHORITY_ROW = 155,
+	FZN_LOGINS_LOCAL_OP_GRANT = 156,
+	FZN_LOGINS_LOCAL_OP_LOGIN_ASK = 157,
+	FZN_LOGINS_LOCAL_OP_LOGIN_ANSWER = 158,
+	FZN_LOGINS_LOCAL_OP_FORM_SET = 159,
+	FZN_LOGINS_LOCAL_OP_VISIT_WHO = 160,
+	FZN_LOGINS_LOCAL_OP_VISIT_WHO_ROW = 161,
+	FZN_LOGINS_LOCAL_OP_VISIT_WHY = 162,
+	FZN_LOGINS_LOCAL_OP_WHY_ROW = 163,
+	FZN_LOGINS_LOCAL_OP_RULES = 164,
+	FZN_LOGINS_LOCAL_OP_RULE_ROW = 165,
+	FZN_LOGINS_LOCAL_OP_RULE_ADD = 166,
+	FZN_LOGINS_LOCAL_OP_MEMBERS = 167,
+	FZN_LOGINS_LOCAL_OP_MEMBER_ROW = 168,
 } fzn_logins_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -75,6 +94,25 @@ static inline int fzn_logins_local_op_is_known(fzn_logins_local_op_t value)
 	case FZN_LOGINS_LOCAL_OP_MEMBER_ADD:
 	case FZN_LOGINS_LOCAL_OP_ID_ROW:
 	case FZN_LOGINS_LOCAL_OP_MEMBER_REMOVE:
+	case FZN_LOGINS_LOCAL_OP_CERTIFICATES:
+	case FZN_LOGINS_LOCAL_OP_CERTIFICATE_ROW:
+	case FZN_LOGINS_LOCAL_OP_CERTIFICATE_SET:
+	case FZN_LOGINS_LOCAL_OP_CERTIFICATE_OUT:
+	case FZN_LOGINS_LOCAL_OP_AUTHORITIES:
+	case FZN_LOGINS_LOCAL_OP_AUTHORITY_ROW:
+	case FZN_LOGINS_LOCAL_OP_GRANT:
+	case FZN_LOGINS_LOCAL_OP_LOGIN_ASK:
+	case FZN_LOGINS_LOCAL_OP_LOGIN_ANSWER:
+	case FZN_LOGINS_LOCAL_OP_FORM_SET:
+	case FZN_LOGINS_LOCAL_OP_VISIT_WHO:
+	case FZN_LOGINS_LOCAL_OP_VISIT_WHO_ROW:
+	case FZN_LOGINS_LOCAL_OP_VISIT_WHY:
+	case FZN_LOGINS_LOCAL_OP_WHY_ROW:
+	case FZN_LOGINS_LOCAL_OP_RULES:
+	case FZN_LOGINS_LOCAL_OP_RULE_ROW:
+	case FZN_LOGINS_LOCAL_OP_RULE_ADD:
+	case FZN_LOGINS_LOCAL_OP_MEMBERS:
+	case FZN_LOGINS_LOCAL_OP_MEMBER_ROW:
 		return 1;
 	default:
 		return 0;
@@ -3042,6 +3080,3387 @@ situ_err_t fzn_logins_local_id_row_validate(situ_view_t view);
  */
 situ_err_t fzn_logins_local_id_row_check(situ_view_t view, uint32_t *which);
 
+/* ---- struct certificate_row ---- */
+
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_SIZE_MIN   35u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_SIZE_MAX   195u
+
+/* INVALIDATION: a certificate_row view, and every view derived from
+ * it, is invalidated by writing `label_len`, `principal_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_certificate_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_CERTIFICATE_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_PRINCIPAL_LEN_VALUE_MAX 113u
+
+/** certificate_row.principal_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_certificate_row_principal_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_certificate_row_principal_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `principal_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_certificate_row_principal_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** certificate_row.principal : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(1, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_certificate_row_principal_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_logins_local_certificate_row_principal_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** certificate_row.sha256 : u8  at Dynamic
+ * size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_certificate_row_sha256_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_SHA256_COUNT 32u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_logins_local_certificate_row_sha256_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_certificate_row_sha256_offset(view), 32u)
+		? situ_base(view) + fzn_logins_local_certificate_row_sha256_offset(view)
+		: NULL;
+}
+
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_LABEL_LEN_VALUE_MAX 48u
+
+/** certificate_row.label_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_certificate_row_label_len_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (32u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_certificate_row_label_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_certificate_row_label_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_certificate_row_label_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_certificate_row_label_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_certificate_row_label_len_offset(view));
+}
+/* No plain setter: `label_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_certificate_row_label_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** certificate_row.label : u8  at Dynamic
+ * size=Bounded(0, 48) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_certificate_row_label_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (33u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_certificate_row_label_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_certificate_row_label_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_certificate_row_label_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_certificate_row_label_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_certificate_row_label_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `certificate_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_certificate_row_extent(situ_view_t view)
+{
+	uint8_t padded[34];
+
+	if (!situ_in_bounds(view, 0u, 34u)) {
+		view = situ_view_padded(view, padded, 34u);
+	}
+
+	uint32_t extent = 34u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_certificate_row_label_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `certificate_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_certificate_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 34u;
+	uint32_t pos = 1u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* certificate_row.principal: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 1u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[0u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 33u);
+
+	/* certificate_row.label: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_certificate_row_label_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_certificate_row_label_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_certificate_row_label_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_certificate_row_label_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_certificate_row_principal_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_certificate_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_certificate_row_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_PRINCIPAL_LEN_CHECK 0u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_PRINCIPAL_CHECK 1u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_SHA256_CHECK 2u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_LABEL_LEN_CHECK 3u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_ROW_LABEL_CHECK 4u
+
+/* ---- struct certificate_out ---- */
+
+#define FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SIZE_FIXED 32u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SIZE_MIN   32u
+#define FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SIZE_MAX   32u
+
+/* INVALIDATION: nothing invalidates a certificate_out view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_logins_local_certificate_out_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SIZE_FIXED, out);
+}
+
+/** certificate_out.sha256 : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SHA256_COUNT 32u
+static inline uint8_t *fzn_logins_local_certificate_out_sha256_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `certificate_out` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_logins_local_certificate_out_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SIZE_FIXED;
+	return have >= FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_certificate_out_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_certificate_out_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct authority_row ---- */
+
+#define FZN_LOGINS_LOCAL_AUTHORITY_ROW_SIZE_FIXED 33u
+#define FZN_LOGINS_LOCAL_AUTHORITY_ROW_SIZE_MIN   33u
+#define FZN_LOGINS_LOCAL_AUTHORITY_ROW_SIZE_MAX   33u
+
+/* INVALIDATION: nothing invalidates a authority_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_logins_local_authority_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_LOGINS_LOCAL_AUTHORITY_ROW_SIZE_FIXED, out);
+}
+
+/** authority_row.host : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LOGINS_LOCAL_AUTHORITY_ROW_HOST_COUNT 32u
+static inline uint8_t *fzn_logins_local_authority_row_host_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_LOGINS_LOCAL_AUTHORITY_ROW_HOW_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_AUTHORITY_ROW_HOW_VALUE_MAX 5u
+
+/** authority_row.how : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_authority_row_how_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[32u]);
+}
+static inline uint8_t *fzn_logins_local_authority_row_how_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 32u);
+}
+static inline void fzn_logins_local_authority_row_how_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[32u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `authority_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_logins_local_authority_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_LOGINS_LOCAL_AUTHORITY_ROW_SIZE_FIXED;
+	return have >= FZN_LOGINS_LOCAL_AUTHORITY_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_authority_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_authority_row_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_AUTHORITY_ROW_HOW_CHECK 0u
+
+/* ---- struct grant ---- */
+
+#define FZN_LOGINS_LOCAL_GRANT_SIZE_MIN   35u
+#define FZN_LOGINS_LOCAL_GRANT_SIZE_MAX   50u
+
+/* INVALIDATION: a grant view, and every view derived from
+ * it, is invalidated by writing `audience_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_grant_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_GRANT_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LOGINS_LOCAL_GRANT_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_GRANT_AUDIENCE_LEN_VALUE_MAX 16u
+
+/** grant.audience_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_grant_audience_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_grant_audience_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `audience_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_grant_audience_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** grant.audience : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_grant_audience_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_logins_local_grant_audience_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** grant.key : u8  at Dynamic
+ * size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_grant_key_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+#define FZN_LOGINS_LOCAL_GRANT_KEY_COUNT 32u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_logins_local_grant_key_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_grant_key_offset(view), 32u)
+		? situ_base(view) + fzn_logins_local_grant_key_offset(view)
+		: NULL;
+}
+
+#define FZN_LOGINS_LOCAL_GRANT_MAY_ANSWER_VALUE_MAX 1u
+
+/** grant.may_answer : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_grant_may_answer_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (32u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_grant_may_answer_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_grant_may_answer_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_grant_may_answer_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_grant_may_answer_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_grant_may_answer_offset(view));
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_logins_local_grant_may_answer_set(situ_view_t view, uint8_t value)
+{
+	if (situ_in_bounds(view, fzn_logins_local_grant_may_answer_offset(view), 1u)) {
+		((situ_base(view) + fzn_logins_local_grant_may_answer_offset(view)))[0u] = (uint8_t)value;
+	}
+}
+
+/** How many bytes one `grant` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_grant_extent(situ_view_t view)
+{
+	uint8_t padded[34];
+
+	if (!situ_in_bounds(view, 0u, 34u)) {
+		view = situ_view_padded(view, padded, 34u);
+	}
+
+	uint32_t extent = 34u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	return extent;
+}
+
+/** How many bytes a whole `grant` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_grant_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 34u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* grant.audience: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 1u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[0u]));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_grant_audience_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_grant_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_grant_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_GRANT_AUDIENCE_LEN_CHECK 0u
+#define FZN_LOGINS_LOCAL_GRANT_AUDIENCE_CHECK 1u
+#define FZN_LOGINS_LOCAL_GRANT_KEY_CHECK 2u
+#define FZN_LOGINS_LOCAL_GRANT_MAY_ANSWER_CHECK 3u
+
+/* ---- struct login_ask ---- */
+
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_SIZE_MIN   6u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_SIZE_MAX   260u
+
+/* INVALIDATION: a login_ask view, and every view derived from
+ * it, is invalidated by writing `audience_len`, `password_len`, `principal_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_login_ask_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_LOGIN_ASK_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+static inline uint32_t fzn_logins_local_login_ask_walked(situ_view_t view, uint32_t index);
+
+
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_AUDIENCE_LEN_VALUE_MAX 16u
+
+/** login_ask.audience_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_login_ask_audience_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_login_ask_audience_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `audience_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_login_ask_audience_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** login_ask.audience : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_login_ask_audience_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_logins_local_login_ask_audience_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PRINCIPAL_LEN_VALUE_MAX 113u
+
+/** login_ask.principal_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_login_ask_principal_len_offset(situ_view_t view)
+{
+	return fzn_logins_local_login_ask_walked(view, 0u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_login_ask_principal_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_login_ask_principal_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_login_ask_principal_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_logins_local_login_ask_principal_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_login_ask_principal_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_login_ask_principal_len_offset(view));
+}
+/* No plain setter: `principal_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_login_ask_principal_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** login_ask.principal : u8  at Dynamic
+ * size=Bounded(1, 113) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_login_ask_principal_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_login_ask_principal_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_login_ask_principal_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_login_ask_principal_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_login_ask_principal_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_login_ask_principal_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PASSWORD_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PASSWORD_LEN_VALUE_MAX 128u
+
+/** login_ask.password_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_login_ask_password_len_offset(situ_view_t view)
+{
+	return fzn_logins_local_login_ask_walked(view, 1u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_login_ask_password_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_login_ask_password_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_login_ask_password_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_logins_local_login_ask_password_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_login_ask_password_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_login_ask_password_len_offset(view));
+}
+/* No plain setter: `password_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_login_ask_password_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** login_ask.password : u8  at Dynamic
+ * size=Bounded(1, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_login_ask_password_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_login_ask_principal_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_login_ask_password_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_login_ask_password_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_login_ask_password_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_login_ask_password_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_login_ask_password_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+/** Where the fields `login_ask`'s lengths read are, in one pass.
+ */
+static inline uint32_t fzn_logins_local_login_ask_walked(situ_view_t view, uint32_t index)
+{
+	uint32_t marks[2];
+	uint32_t at = 0u;
+
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	at = situ_advance_u32(at, 1u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	marks[0] = at;
+	at = situ_advance_u32(at, 1u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_login_ask_principal_len_get_from(view, marks[0])))), view.limit);
+	marks[1] = at;
+	return marks[index];
+}
+
+
+/** How many bytes one `login_ask` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_login_ask_extent(situ_view_t view)
+{
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
+	}
+
+	uint32_t extent = 3u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_login_ask_principal_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_login_ask_password_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `login_ask` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_login_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 3u;
+	uint32_t pos = 1u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* login_ask.audience: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 1u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[0u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* login_ask.principal: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_login_ask_principal_len_get(view)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* login_ask.password: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_login_ask_password_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_login_ask_audience_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_login_ask_password_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_login_ask_password_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_login_ask_password_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_login_ask_principal_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_login_ask_principal_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_login_ask_principal_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_login_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_login_ask_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_AUDIENCE_LEN_CHECK 0u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_AUDIENCE_CHECK 1u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PRINCIPAL_LEN_CHECK 2u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PRINCIPAL_CHECK 3u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PASSWORD_LEN_CHECK 4u
+#define FZN_LOGINS_LOCAL_LOGIN_ASK_PASSWORD_CHECK 5u
+
+/* ---- struct login_answer ---- */
+
+#define FZN_LOGINS_LOCAL_LOGIN_ANSWER_SIZE_MIN   6u
+#define FZN_LOGINS_LOCAL_LOGIN_ANSWER_SIZE_MAX   206u
+
+/* INVALIDATION: a login_answer view, and every view derived from
+ * it, is invalidated by writing `why_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_login_answer_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_LOGIN_ANSWER_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LOGINS_LOCAL_LOGIN_ANSWER_ANSWER_VALUE_MAX 2u
+
+/** login_answer.answer : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_login_answer_answer_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_login_answer_answer_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_logins_local_login_answer_answer_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** login_answer.seconds : u32  at AbsoluteStatic(0x01)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_login_answer_seconds_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 1u));
+}
+static inline void fzn_logins_local_login_answer_seconds_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 1u, (uint32_t)value);
+}
+
+#define FZN_LOGINS_LOCAL_LOGIN_ANSWER_WHY_LEN_VALUE_MAX 200u
+
+/** login_answer.why_len : u8  at AbsoluteStatic(0x05)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_login_answer_why_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[5u]);
+}
+static inline uint8_t *fzn_logins_local_login_answer_why_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 5u);
+}
+/* No plain setter: `why_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_login_answer_why_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** login_answer.why : u8  at AbsoluteStatic(0x06)
+ * size=Bounded(0, 200) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_login_answer_why_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[5u])),
+		situ_remaining_u32(view.limit, 6u));
+}
+static inline uint8_t *fzn_logins_local_login_answer_why_ptr(situ_view_t view)
+{
+	return situ_base(view) + 6u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `login_answer` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_login_answer_extent(situ_view_t view)
+{
+	uint8_t padded[7];
+
+	if (!situ_in_bounds(view, 0u, 7u)) {
+		view = situ_view_padded(view, padded, 7u);
+	}
+
+	uint32_t extent = 6u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[5u]))));
+	return extent;
+}
+
+/** How many bytes a whole `login_answer` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_login_answer_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 6u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* login_answer.why: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 6u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[5u]));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_login_answer_why_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[5u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_login_answer_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_login_answer_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_LOGIN_ANSWER_ANSWER_CHECK 0u
+#define FZN_LOGINS_LOCAL_LOGIN_ANSWER_WHY_LEN_CHECK 1u
+#define FZN_LOGINS_LOCAL_LOGIN_ANSWER_WHY_CHECK 2u
+
+/* ---- struct form_set ---- */
+
+#define FZN_LOGINS_LOCAL_FORM_SET_SIZE_MIN   5u
+#define FZN_LOGINS_LOCAL_FORM_SET_SIZE_MAX   51u
+
+/* INVALIDATION: a form_set view, and every view derived from
+ * it, is invalidated by writing `audience_len`, `form_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_form_set_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_FORM_SET_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LOGINS_LOCAL_FORM_SET_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_FORM_SET_AUDIENCE_LEN_VALUE_MAX 16u
+
+/** form_set.audience_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_form_set_audience_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_form_set_audience_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `audience_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_form_set_audience_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** form_set.audience : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_form_set_audience_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_logins_local_form_set_audience_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_FORM_SET_FORM_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_FORM_SET_FORM_LEN_VALUE_MAX 32u
+
+/** form_set.form_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_form_set_form_len_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_form_set_form_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_form_set_form_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_form_set_form_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_form_set_form_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_form_set_form_len_offset(view));
+}
+/* No plain setter: `form_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_form_set_form_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** form_set.form : u8  at Dynamic
+ * size=Bounded(1, 32) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_form_set_form_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_form_set_form_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_form_set_form_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_form_set_form_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_form_set_form_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_form_set_form_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_FORM_SET_TAKE_VALUE_MAX 1u
+
+/** form_set.take : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_form_set_take_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_form_set_form_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_form_set_take_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_form_set_take_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_form_set_take_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_form_set_take_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_form_set_take_offset(view));
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_logins_local_form_set_take_set(situ_view_t view, uint8_t value)
+{
+	if (situ_in_bounds(view, fzn_logins_local_form_set_take_offset(view), 1u)) {
+		((situ_base(view) + fzn_logins_local_form_set_take_offset(view)))[0u] = (uint8_t)value;
+	}
+}
+
+/** How many bytes one `form_set` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_form_set_extent(situ_view_t view)
+{
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
+	}
+
+	uint32_t extent = 3u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_form_set_form_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `form_set` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_form_set_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 3u;
+	uint32_t pos = 1u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* form_set.audience: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 1u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[0u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* form_set.form: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_form_set_form_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_form_set_audience_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_form_set_form_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_form_set_form_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_form_set_form_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_form_set_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_form_set_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_FORM_SET_AUDIENCE_LEN_CHECK 0u
+#define FZN_LOGINS_LOCAL_FORM_SET_AUDIENCE_CHECK 1u
+#define FZN_LOGINS_LOCAL_FORM_SET_FORM_LEN_CHECK 2u
+#define FZN_LOGINS_LOCAL_FORM_SET_FORM_CHECK 3u
+#define FZN_LOGINS_LOCAL_FORM_SET_TAKE_CHECK 4u
+
+/* ---- struct visit_who_row ---- */
+
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_SIZE_MIN   3u
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_SIZE_MAX   115u
+
+/* INVALIDATION: a visit_who_row view, and every view derived from
+ * it, is invalidated by writing `principal_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_visit_who_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_VISIT_WHO_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_PRINCIPAL_LEN_VALUE_MAX 113u
+
+/** visit_who_row.principal_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_visit_who_row_principal_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_visit_who_row_principal_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `principal_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_visit_who_row_principal_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** visit_who_row.principal : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(1, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_visit_who_row_principal_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_logins_local_visit_who_row_principal_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_ALL_VALUE_MAX 1u
+
+/** visit_who_row.all : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_visit_who_row_all_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_visit_who_row_all_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_visit_who_row_all_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_visit_who_row_all_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_visit_who_row_all_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_visit_who_row_all_offset(view));
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_logins_local_visit_who_row_all_set(situ_view_t view, uint8_t value)
+{
+	if (situ_in_bounds(view, fzn_logins_local_visit_who_row_all_offset(view), 1u)) {
+		((situ_base(view) + fzn_logins_local_visit_who_row_all_offset(view)))[0u] = (uint8_t)value;
+	}
+}
+
+/** How many bytes one `visit_who_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_visit_who_row_extent(situ_view_t view)
+{
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
+	}
+
+	uint32_t extent = 2u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	return extent;
+}
+
+/** How many bytes a whole `visit_who_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_visit_who_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 2u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* visit_who_row.principal: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 1u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[0u]));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_visit_who_row_principal_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_visit_who_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_visit_who_row_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_PRINCIPAL_LEN_CHECK 0u
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_PRINCIPAL_CHECK 1u
+#define FZN_LOGINS_LOCAL_VISIT_WHO_ROW_ALL_CHECK 2u
+
+/* ---- struct visit_why ---- */
+
+#define FZN_LOGINS_LOCAL_VISIT_WHY_SIZE_MIN   3u
+#define FZN_LOGINS_LOCAL_VISIT_WHY_SIZE_MAX   161u
+
+/* INVALIDATION: a visit_why view, and every view derived from
+ * it, is invalidated by writing `principal_len`, `what_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_visit_why_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_VISIT_WHY_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LOGINS_LOCAL_VISIT_WHY_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_VISIT_WHY_PRINCIPAL_LEN_VALUE_MAX 127u
+
+/** visit_why.principal_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_visit_why_principal_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_visit_why_principal_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `principal_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_visit_why_principal_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** visit_why.principal : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(1, 127) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_visit_why_principal_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_logins_local_visit_why_principal_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_VISIT_WHY_WHAT_LEN_VALUE_MAX 32u
+
+/** visit_why.what_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_visit_why_what_len_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_visit_why_what_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_visit_why_what_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_visit_why_what_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_visit_why_what_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_visit_why_what_len_offset(view));
+}
+/* No plain setter: `what_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_visit_why_what_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** visit_why.what : u8  at Dynamic
+ * size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_visit_why_what_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_visit_why_what_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_why_what_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_visit_why_what_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_visit_why_what_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_visit_why_what_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `visit_why` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_visit_why_extent(situ_view_t view)
+{
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
+	}
+
+	uint32_t extent = 2u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_visit_why_what_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `visit_why` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_visit_why_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 2u;
+	uint32_t pos = 1u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* visit_why.principal: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 1u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[0u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* visit_why.what: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_visit_why_what_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_visit_why_principal_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_visit_why_what_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_visit_why_what_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_visit_why_what_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_visit_why_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_visit_why_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_VISIT_WHY_PRINCIPAL_LEN_CHECK 0u
+#define FZN_LOGINS_LOCAL_VISIT_WHY_PRINCIPAL_CHECK 1u
+#define FZN_LOGINS_LOCAL_VISIT_WHY_WHAT_LEN_CHECK 2u
+#define FZN_LOGINS_LOCAL_VISIT_WHY_WHAT_CHECK 3u
+
+/* ---- struct why_row ---- */
+
+#define FZN_LOGINS_LOCAL_WHY_ROW_SIZE_MIN   5u
+#define FZN_LOGINS_LOCAL_WHY_ROW_SIZE_MAX   45u
+
+/* INVALIDATION: a why_row view, and every view derived from
+ * it, is invalidated by writing `by_len`, `rule_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_why_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_WHY_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LOGINS_LOCAL_WHY_ROW_LEVEL_VALUE_MAX 3u
+
+/** why_row.level : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_why_row_level_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_why_row_level_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_logins_local_why_row_level_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_LOGINS_LOCAL_WHY_ROW_RULE_LEN_VALUE_MAX 8u
+
+/** why_row.rule_len : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_why_row_rule_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_logins_local_why_row_rule_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+/* No plain setter: `rule_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_why_row_rule_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** why_row.rule : u8  at AbsoluteStatic(0x02)
+ * size=Bounded(0, 8) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_why_row_rule_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u])),
+		situ_remaining_u32(view.limit, 2u));
+}
+static inline uint8_t *fzn_logins_local_why_row_rule_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_WHY_ROW_BY_LEN_VALUE_MAX 32u
+
+/** why_row.by_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_why_row_by_len_offset(situ_view_t view)
+{
+	uint32_t offset = 2u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_why_row_by_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_why_row_by_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_why_row_by_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_why_row_by_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_why_row_by_len_offset(view));
+}
+/* No plain setter: `by_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_why_row_by_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** why_row.by : u8  at Dynamic
+ * size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_why_row_by_offset(situ_view_t view)
+{
+	uint32_t offset = 2u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_why_row_by_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_why_row_by_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_why_row_by_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_why_row_by_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_why_row_by_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_WHY_ROW_OPEN_VALUE_MAX 1u
+
+/** why_row.open : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_why_row_open_offset(situ_view_t view)
+{
+	uint32_t offset = 2u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_why_row_by_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_why_row_open_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_why_row_open_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_why_row_open_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_why_row_open_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_why_row_open_offset(view));
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_logins_local_why_row_open_set(situ_view_t view, uint8_t value)
+{
+	if (situ_in_bounds(view, fzn_logins_local_why_row_open_offset(view), 1u)) {
+		((situ_base(view) + fzn_logins_local_why_row_open_offset(view)))[0u] = (uint8_t)value;
+	}
+}
+
+#define FZN_LOGINS_LOCAL_WHY_ROW_LOGIN_VALUE_MAX 1u
+
+/** why_row.login : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_why_row_login_offset(situ_view_t view)
+{
+	uint32_t offset = 2u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_why_row_by_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_why_row_login_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_why_row_login_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_why_row_login_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_why_row_login_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_why_row_login_offset(view));
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_logins_local_why_row_login_set(situ_view_t view, uint8_t value)
+{
+	if (situ_in_bounds(view, fzn_logins_local_why_row_login_offset(view), 1u)) {
+		((situ_base(view) + fzn_logins_local_why_row_login_offset(view)))[0u] = (uint8_t)value;
+	}
+}
+
+/** How many bytes one `why_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_why_row_extent(situ_view_t view)
+{
+	uint8_t padded[5];
+
+	if (!situ_in_bounds(view, 0u, 5u)) {
+		view = situ_view_padded(view, padded, 5u);
+	}
+
+	uint32_t extent = 5u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_why_row_by_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `why_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_why_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 5u;
+	uint32_t pos = 2u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* why_row.rule: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 2u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[1u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* why_row.by: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_why_row_by_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_why_row_by_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_why_row_by_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_why_row_by_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_why_row_rule_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_why_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_why_row_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_WHY_ROW_LEVEL_CHECK 0u
+#define FZN_LOGINS_LOCAL_WHY_ROW_RULE_LEN_CHECK 1u
+#define FZN_LOGINS_LOCAL_WHY_ROW_RULE_CHECK 2u
+#define FZN_LOGINS_LOCAL_WHY_ROW_BY_LEN_CHECK 3u
+#define FZN_LOGINS_LOCAL_WHY_ROW_BY_CHECK 4u
+#define FZN_LOGINS_LOCAL_WHY_ROW_OPEN_CHECK 5u
+#define FZN_LOGINS_LOCAL_WHY_ROW_LOGIN_CHECK 6u
+
+/* ---- struct rule_row ---- */
+
+#define FZN_LOGINS_LOCAL_RULE_ROW_SIZE_MIN   22u
+#define FZN_LOGINS_LOCAL_RULE_ROW_SIZE_MAX   308u
+
+/* INVALIDATION: a rule_row view, and every view derived from
+ * it, is invalidated by writing `machines_len`, `what_len`, `who_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_rule_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_RULE_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+static inline uint32_t fzn_logins_local_rule_row_walked(situ_view_t view, uint32_t index);
+
+
+/** rule_row.id : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LOGINS_LOCAL_RULE_ROW_ID_COUNT 8u
+static inline uint8_t *fzn_logins_local_rule_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_LOGINS_LOCAL_RULE_ROW_LEVEL_VALUE_MAX 3u
+
+/** rule_row.level : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_rule_row_level_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[8u]);
+}
+static inline uint8_t *fzn_logins_local_rule_row_level_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 8u);
+}
+static inline void fzn_logins_local_rule_row_level_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[8u] = (uint8_t)value;
+}
+
+#define FZN_LOGINS_LOCAL_RULE_ROW_STILL_VALUE_MAX 1u
+
+/** rule_row.still : u8  at AbsoluteStatic(0x09)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_rule_row_still_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[9u]);
+}
+static inline uint8_t *fzn_logins_local_rule_row_still_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 9u);
+}
+static inline void fzn_logins_local_rule_row_still_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[9u] = (uint8_t)value;
+}
+
+#define FZN_LOGINS_LOCAL_RULE_ROW_WHAT_LEN_VALUE_MAX 32u
+
+/** rule_row.what_len : u8  at AbsoluteStatic(0x0A)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_rule_row_what_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[10u]);
+}
+static inline uint8_t *fzn_logins_local_rule_row_what_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 10u);
+}
+/* No plain setter: `what_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_rule_row_what_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** rule_row.what : u8  at AbsoluteStatic(0x0B)
+ * size=Bounded(0, 32) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_rule_row_what_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u])),
+		situ_remaining_u32(view.limit, 11u));
+}
+static inline uint8_t *fzn_logins_local_rule_row_what_ptr(situ_view_t view)
+{
+	return situ_base(view) + 11u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_RULE_ROW_MACHINES_LEN_VALUE_MAX 128u
+
+/** rule_row.machines_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_rule_row_machines_len_offset(situ_view_t view)
+{
+	return fzn_logins_local_rule_row_walked(view, 0u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_rule_row_machines_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_rule_row_machines_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_rule_row_machines_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_logins_local_rule_row_machines_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_row_machines_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_rule_row_machines_len_offset(view));
+}
+/* No plain setter: `machines_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_rule_row_machines_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** rule_row.machines : u8  at Dynamic
+ * size=Bounded(0, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_rule_row_machines_offset(situ_view_t view)
+{
+	uint32_t offset = 11u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_rule_row_machines_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_row_machines_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_rule_row_machines_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_row_machines_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_rule_row_machines_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** rule_row.until : u64  at Dynamic
+ * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_rule_row_until_offset(situ_view_t view)
+{
+	uint32_t offset = 11u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_row_machines_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint64_t fzn_logins_local_rule_row_until_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_rule_row_until_offset(view), 8u)
+		? (uint64_t)(situ_get_be64((situ_base(view) + fzn_logins_local_rule_row_until_offset(view)) + 0u))
+		: (uint64_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_logins_local_rule_row_until_set(situ_view_t view, uint64_t value)
+{
+	if (situ_in_bounds(view, fzn_logins_local_rule_row_until_offset(view), 8u)) {
+		situ_put_be64((situ_base(view) + fzn_logins_local_rule_row_until_offset(view)) + 0u, (uint64_t)value);
+	}
+}
+
+#define FZN_LOGINS_LOCAL_RULE_ROW_WHO_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_RULE_ROW_WHO_LEN_VALUE_MAX 127u
+
+/** rule_row.who_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_rule_row_who_len_offset(situ_view_t view)
+{
+	return fzn_logins_local_rule_row_walked(view, 1u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_rule_row_who_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_rule_row_who_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_rule_row_who_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_logins_local_rule_row_who_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_row_who_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_rule_row_who_len_offset(view));
+}
+/* No plain setter: `who_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_rule_row_who_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** rule_row.who : u8  at Dynamic
+ * size=Bounded(1, 127) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_rule_row_who_offset(situ_view_t view)
+{
+	uint32_t offset = 11u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_row_machines_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (9u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_rule_row_who_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_row_who_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_rule_row_who_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_row_who_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_rule_row_who_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+/** Where the fields `rule_row`'s lengths read are, in one pass.
+ */
+static inline uint32_t fzn_logins_local_rule_row_walked(situ_view_t view, uint32_t index)
+{
+	uint32_t marks[2];
+	uint32_t at = 0u;
+
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	at = situ_advance_u32(at, 11u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]))), view.limit);
+	marks[0] = at;
+	at = situ_advance_u32(at, 1u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_row_machines_len_get_from(view, marks[0])))), view.limit);
+	at = situ_advance_u32(at, 8u, view.limit);
+	marks[1] = at;
+	return marks[index];
+}
+
+
+/** How many bytes one `rule_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_rule_row_extent(situ_view_t view)
+{
+	uint8_t padded[21];
+
+	if (!situ_in_bounds(view, 0u, 21u)) {
+		view = situ_view_padded(view, padded, 21u);
+	}
+
+	uint32_t extent = 21u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_row_machines_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_row_who_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `rule_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_rule_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 21u;
+	uint32_t pos = 11u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* rule_row.what: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 11u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[10u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* rule_row.machines: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_rule_row_machines_len_get(view)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 9u);
+
+	/* rule_row.who: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_rule_row_who_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_rule_row_machines_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_rule_row_machines_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_rule_row_machines_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_rule_row_what_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[10u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_rule_row_who_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_rule_row_who_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_rule_row_who_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_rule_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_rule_row_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_RULE_ROW_LEVEL_CHECK 0u
+#define FZN_LOGINS_LOCAL_RULE_ROW_STILL_CHECK 1u
+#define FZN_LOGINS_LOCAL_RULE_ROW_WHAT_LEN_CHECK 2u
+#define FZN_LOGINS_LOCAL_RULE_ROW_WHAT_CHECK 3u
+#define FZN_LOGINS_LOCAL_RULE_ROW_MACHINES_LEN_CHECK 4u
+#define FZN_LOGINS_LOCAL_RULE_ROW_MACHINES_CHECK 5u
+#define FZN_LOGINS_LOCAL_RULE_ROW_UNTIL_CHECK 6u
+#define FZN_LOGINS_LOCAL_RULE_ROW_WHO_LEN_CHECK 7u
+#define FZN_LOGINS_LOCAL_RULE_ROW_WHO_CHECK 8u
+
+/* ---- struct rule_add ---- */
+
+#define FZN_LOGINS_LOCAL_RULE_ADD_SIZE_MIN   14u
+#define FZN_LOGINS_LOCAL_RULE_ADD_SIZE_MAX   300u
+
+/* INVALIDATION: a rule_add view, and every view derived from
+ * it, is invalidated by writing `machines_len`, `what_len`, `who_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_rule_add_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_RULE_ADD_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+static inline uint32_t fzn_logins_local_rule_add_walked(situ_view_t view, uint32_t index);
+
+
+#define FZN_LOGINS_LOCAL_RULE_ADD_LEVEL_VALUE_MAX 3u
+
+/** rule_add.level : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_rule_add_level_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_logins_local_rule_add_level_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_logins_local_rule_add_level_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_LOGINS_LOCAL_RULE_ADD_STILL_VALUE_MAX 1u
+
+/** rule_add.still : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_rule_add_still_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_logins_local_rule_add_still_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_logins_local_rule_add_still_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_LOGINS_LOCAL_RULE_ADD_WHAT_LEN_VALUE_MAX 32u
+
+/** rule_add.what_len : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_rule_add_what_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_logins_local_rule_add_what_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+/* No plain setter: `what_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_rule_add_what_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** rule_add.what : u8  at AbsoluteStatic(0x03)
+ * size=Bounded(0, 32) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_rule_add_what_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u])),
+		situ_remaining_u32(view.limit, 3u));
+}
+static inline uint8_t *fzn_logins_local_rule_add_what_ptr(situ_view_t view)
+{
+	return situ_base(view) + 3u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_RULE_ADD_MACHINES_LEN_VALUE_MAX 128u
+
+/** rule_add.machines_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_rule_add_machines_len_offset(situ_view_t view)
+{
+	return fzn_logins_local_rule_add_walked(view, 0u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_rule_add_machines_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_rule_add_machines_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_rule_add_machines_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_logins_local_rule_add_machines_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_add_machines_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_rule_add_machines_len_offset(view));
+}
+/* No plain setter: `machines_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_rule_add_machines_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** rule_add.machines : u8  at Dynamic
+ * size=Bounded(0, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_rule_add_machines_offset(situ_view_t view)
+{
+	uint32_t offset = 3u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_rule_add_machines_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_add_machines_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_rule_add_machines_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_add_machines_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_rule_add_machines_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** rule_add.until : u64  at Dynamic
+ * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_rule_add_until_offset(situ_view_t view)
+{
+	uint32_t offset = 3u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_add_machines_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint64_t fzn_logins_local_rule_add_until_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_rule_add_until_offset(view), 8u)
+		? (uint64_t)(situ_get_be64((situ_base(view) + fzn_logins_local_rule_add_until_offset(view)) + 0u))
+		: (uint64_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_logins_local_rule_add_until_set(situ_view_t view, uint64_t value)
+{
+	if (situ_in_bounds(view, fzn_logins_local_rule_add_until_offset(view), 8u)) {
+		situ_put_be64((situ_base(view) + fzn_logins_local_rule_add_until_offset(view)) + 0u, (uint64_t)value);
+	}
+}
+
+#define FZN_LOGINS_LOCAL_RULE_ADD_WHO_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_RULE_ADD_WHO_LEN_VALUE_MAX 127u
+
+/** rule_add.who_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_rule_add_who_len_offset(situ_view_t view)
+{
+	return fzn_logins_local_rule_add_walked(view, 1u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_rule_add_who_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_rule_add_who_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_rule_add_who_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_logins_local_rule_add_who_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_add_who_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_rule_add_who_len_offset(view));
+}
+/* No plain setter: `who_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_rule_add_who_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** rule_add.who : u8  at Dynamic
+ * size=Bounded(1, 127) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_rule_add_who_offset(situ_view_t view)
+{
+	uint32_t offset = 3u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_add_machines_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (9u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_rule_add_who_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_add_who_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_rule_add_who_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_rule_add_who_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_rule_add_who_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+/** Where the fields `rule_add`'s lengths read are, in one pass.
+ */
+static inline uint32_t fzn_logins_local_rule_add_walked(situ_view_t view, uint32_t index)
+{
+	uint32_t marks[2];
+	uint32_t at = 0u;
+
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	at = situ_advance_u32(at, 3u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]))), view.limit);
+	marks[0] = at;
+	at = situ_advance_u32(at, 1u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_add_machines_len_get_from(view, marks[0])))), view.limit);
+	at = situ_advance_u32(at, 8u, view.limit);
+	marks[1] = at;
+	return marks[index];
+}
+
+
+/** How many bytes one `rule_add` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_rule_add_extent(situ_view_t view)
+{
+	uint8_t padded[13];
+
+	if (!situ_in_bounds(view, 0u, 13u)) {
+		view = situ_view_padded(view, padded, 13u);
+	}
+
+	uint32_t extent = 13u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_add_machines_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_rule_add_who_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `rule_add` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_rule_add_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 13u;
+	uint32_t pos = 3u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* rule_add.what: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 3u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[2u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* rule_add.machines: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_rule_add_machines_len_get(view)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 9u);
+
+	/* rule_add.who: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_rule_add_who_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_rule_add_machines_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_rule_add_machines_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_rule_add_machines_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_rule_add_what_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_rule_add_who_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_rule_add_who_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_rule_add_who_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_rule_add_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_rule_add_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_RULE_ADD_LEVEL_CHECK 0u
+#define FZN_LOGINS_LOCAL_RULE_ADD_STILL_CHECK 1u
+#define FZN_LOGINS_LOCAL_RULE_ADD_WHAT_LEN_CHECK 2u
+#define FZN_LOGINS_LOCAL_RULE_ADD_WHAT_CHECK 3u
+#define FZN_LOGINS_LOCAL_RULE_ADD_MACHINES_LEN_CHECK 4u
+#define FZN_LOGINS_LOCAL_RULE_ADD_MACHINES_CHECK 5u
+#define FZN_LOGINS_LOCAL_RULE_ADD_UNTIL_CHECK 6u
+#define FZN_LOGINS_LOCAL_RULE_ADD_WHO_LEN_CHECK 7u
+#define FZN_LOGINS_LOCAL_RULE_ADD_WHO_CHECK 8u
+
+/* ---- struct member_row ---- */
+
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_SIZE_MIN   12u
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_SIZE_MAX   169u
+
+/* INVALIDATION: a member_row view, and every view derived from
+ * it, is invalidated by writing `group_len`, `who_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_logins_local_member_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGINS_LOCAL_MEMBER_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** member_row.id : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_ID_COUNT 8u
+static inline uint8_t *fzn_logins_local_member_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_GROUP_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_GROUP_LEN_VALUE_MAX 32u
+
+/** member_row.group_len : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_logins_local_member_row_group_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[8u]);
+}
+static inline uint8_t *fzn_logins_local_member_row_group_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 8u);
+}
+/* No plain setter: `group_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_member_row_group_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** member_row.group : u8  at AbsoluteStatic(0x09)
+ * size=Bounded(1, 32) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_member_row_group_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[8u])),
+		situ_remaining_u32(view.limit, 9u));
+}
+static inline uint8_t *fzn_logins_local_member_row_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 9u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_WHO_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_WHO_LEN_VALUE_MAX 127u
+
+/** member_row.who_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_logins_local_member_row_who_len_offset(situ_view_t view)
+{
+	uint32_t offset = 9u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[8u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_logins_local_member_row_who_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_logins_local_member_row_who_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_logins_local_member_row_who_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_member_row_who_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_logins_local_member_row_who_len_offset(view));
+}
+/* No plain setter: `who_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_logins_local_member_row_who_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** member_row.who : u8  at Dynamic
+ * size=Bounded(1, 127) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_logins_local_member_row_who_offset(situ_view_t view)
+{
+	uint32_t offset = 9u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[8u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_logins_local_member_row_who_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_member_row_who_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_logins_local_member_row_who_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_logins_local_member_row_who_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_logins_local_member_row_who_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `member_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_logins_local_member_row_extent(situ_view_t view)
+{
+	uint8_t padded[10];
+
+	if (!situ_in_bounds(view, 0u, 10u)) {
+		view = situ_view_padded(view, padded, 10u);
+	}
+
+	uint32_t extent = 10u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[8u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_logins_local_member_row_who_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `member_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_logins_local_member_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 10u;
+	uint32_t pos = 9u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* member_row.group: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 9u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[8u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* member_row.who: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_logins_local_member_row_who_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_logins_local_member_row_group_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[8u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_logins_local_member_row_who_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_logins_local_member_row_who_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_logins_local_member_row_who_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_logins_local_member_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_logins_local_member_row_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_GROUP_LEN_CHECK 0u
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_GROUP_CHECK 1u
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_WHO_LEN_CHECK 2u
+#define FZN_LOGINS_LOCAL_MEMBER_ROW_WHO_CHECK 3u
+
 /* ---- struct message ---- */
 
 #define FZN_LOGINS_LOCAL_MESSAGE_SIZE_MIN   2u
@@ -3105,7 +6524,7 @@ static inline fzn_logins_local_op_t fzn_logins_local_message_op_get(situ_view_t 
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 463) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/* `body` is a variant: exactly one of `logins`, `login_row`, `login_set`, `login_remove`, `password`, `password_state`, `password_row`, `visit`, `visit_row`, `visit_leave`, `visitor_out`, `visited_name`, `visited_forget`, `where`, `where_row`, `rule_default`, `rule_default_row`, `rule_default_set`, `rule_remove`, `member_add`, `id_row`, `member_remove` is
+/* `body` is a variant: exactly one of `logins`, `login_row`, `login_set`, `login_remove`, `password`, `password_state`, `password_row`, `visit`, `visit_row`, `visit_leave`, `visitor_out`, `visited_name`, `visited_forget`, `where`, `where_row`, `rule_default`, `rule_default_row`, `rule_default_set`, `rule_remove`, `member_add`, `id_row`, `member_remove`, `certificates`, `certificate_row`, `certificate_set`, `certificate_out`, `authorities`, `authority_row`, `grant`, `login_ask`, `login_answer`, `form_set`, `visit_who`, `visit_who_row`, `visit_why`, `why_row`, `rules`, `rule_row`, `rule_add`, `members`, `member_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded. */
@@ -3773,6 +7192,641 @@ static inline situ_err_t fzn_logins_local_message_body_member_remove_view(situ_v
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_REMOVE_ID_LEN_VALUE_MIN 1u
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_REMOVE_ID_LEN_VALUE_MAX 16u
 
+/** message.body.certificates, present when the discriminant selects `op.certificates`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_logins_local_message_body_certificates_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 150u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_LOGINS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.certificate_row, present when the discriminant selects `op.certificate_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `certificate_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_certificate_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_certificate_row_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_certificate_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 151u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_certificate_row_extent(whole);
+	if (size < 35u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_ROW_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_ROW_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_ROW_LABEL_LEN_VALUE_MAX 48u
+
+/* message.body.certificate_set, present when the discriminant selects `op.certificate_set`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `certificate_set` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_certificate_set_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_certificate_row_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_certificate_set_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 152u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_certificate_row_extent(whole);
+	if (size < 35u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_SET_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_SET_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_SET_LABEL_LEN_VALUE_MAX 48u
+
+/** message.body.certificate_out, present when the discriminant selects `op.certificate_out`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_logins_local_message_body_certificate_out_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 153u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_LOGINS_LOCAL_CERTIFICATE_OUT_SIZE_FIXED, out);
+}
+
+/* message.body.authorities, present when the discriminant selects `op.authorities`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `authorities` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_authorities_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_logins_ask_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_authorities_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 154u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_logins_ask_extent(whole);
+	if (size < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_AUTHORITIES_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_AUTHORITIES_AUDIENCE_LEN_VALUE_MAX 16u
+
+/** message.body.authority_row, present when the discriminant selects `op.authority_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_logins_local_message_body_authority_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 155u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_LOGINS_LOCAL_AUTHORITY_ROW_SIZE_FIXED, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_AUTHORITY_ROW_HOW_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_AUTHORITY_ROW_HOW_VALUE_MAX 5u
+
+/* message.body.grant, present when the discriminant selects `op.grant`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `grant` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_grant_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_grant_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_grant_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 156u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_grant_extent(whole);
+	if (size < 35u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_GRANT_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_GRANT_AUDIENCE_LEN_VALUE_MAX 16u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_GRANT_MAY_ANSWER_VALUE_MAX 1u
+
+/* message.body.login_ask, present when the discriminant selects `op.login_ask`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `login_ask` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_login_ask_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_login_ask_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_login_ask_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 157u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_login_ask_extent(whole);
+	if (size < 6u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ASK_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ASK_AUDIENCE_LEN_VALUE_MAX 16u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ASK_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ASK_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ASK_PASSWORD_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ASK_PASSWORD_LEN_VALUE_MAX 128u
+
+/* message.body.login_answer, present when the discriminant selects `op.login_answer`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `login_answer` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_login_answer_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_login_answer_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_login_answer_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 158u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_login_answer_extent(whole);
+	if (size < 6u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ANSWER_ANSWER_VALUE_MAX 2u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ANSWER_WHY_LEN_VALUE_MAX 200u
+
+/* message.body.form_set, present when the discriminant selects `op.form_set`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `form_set` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_form_set_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_form_set_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_form_set_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 159u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_form_set_extent(whole);
+	if (size < 5u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_FORM_SET_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_FORM_SET_AUDIENCE_LEN_VALUE_MAX 16u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_FORM_SET_FORM_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_FORM_SET_FORM_LEN_VALUE_MAX 32u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_FORM_SET_TAKE_VALUE_MAX 1u
+
+/** message.body.visit_who, present when the discriminant selects `op.visit_who`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_logins_local_message_body_visit_who_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 160u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_LOGINS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.visit_who_row, present when the discriminant selects `op.visit_who_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `visit_who_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_visit_who_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_visit_who_row_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_visit_who_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 161u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_visit_who_row_extent(whole);
+	if (size < 3u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHO_ROW_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHO_ROW_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHO_ROW_ALL_VALUE_MAX 1u
+
+/* message.body.visit_why, present when the discriminant selects `op.visit_why`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `visit_why` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_visit_why_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_visit_why_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_visit_why_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 162u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_visit_why_extent(whole);
+	if (size < 3u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHY_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHY_PRINCIPAL_LEN_VALUE_MAX 127u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHY_WHAT_LEN_VALUE_MAX 32u
+
+/* message.body.why_row, present when the discriminant selects `op.why_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `why_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_why_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_why_row_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_why_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 163u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_why_row_extent(whole);
+	if (size < 5u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_WHY_ROW_LEVEL_VALUE_MAX 3u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_WHY_ROW_RULE_LEN_VALUE_MAX 8u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_WHY_ROW_BY_LEN_VALUE_MAX 32u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_WHY_ROW_OPEN_VALUE_MAX 1u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_WHY_ROW_LOGIN_VALUE_MAX 1u
+
+/** message.body.rules, present when the discriminant selects `op.rules`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_logins_local_message_body_rules_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 164u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_LOGINS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.rule_row, present when the discriminant selects `op.rule_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `rule_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_rule_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_rule_row_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_rule_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 165u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_rule_row_extent(whole);
+	if (size < 22u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ROW_LEVEL_VALUE_MAX 3u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ROW_STILL_VALUE_MAX 1u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ROW_WHAT_LEN_VALUE_MAX 32u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ROW_MACHINES_LEN_VALUE_MAX 128u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ROW_WHO_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ROW_WHO_LEN_VALUE_MAX 127u
+
+/* message.body.rule_add, present when the discriminant selects `op.rule_add`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `rule_add` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_rule_add_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_rule_add_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_rule_add_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 166u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_rule_add_extent(whole);
+	if (size < 14u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ADD_LEVEL_VALUE_MAX 3u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ADD_STILL_VALUE_MAX 1u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ADD_WHAT_LEN_VALUE_MAX 32u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ADD_MACHINES_LEN_VALUE_MAX 128u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ADD_WHO_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ADD_WHO_LEN_VALUE_MAX 127u
+
+/** message.body.members, present when the discriminant selects `op.members`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_logins_local_message_body_members_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 167u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_LOGINS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.member_row, present when the discriminant selects `op.member_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `member_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_member_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_member_row_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_member_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 168u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_member_row_extent(whole);
+	if (size < 12u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_ROW_GROUP_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_ROW_GROUP_LEN_VALUE_MAX 32u
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_ROW_WHO_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_ROW_WHO_LEN_VALUE_MAX 127u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -3964,6 +8018,139 @@ static inline situ_err_t fzn_logins_local_message_required(const uint8_t *data, 
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_logins_local_message_op_get(view) == 150u) {
+			e = fzn_logins_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 151u) {
+			e = fzn_logins_local_certificate_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 152u) {
+			e = fzn_logins_local_certificate_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 153u) {
+			e = fzn_logins_local_certificate_out_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 154u) {
+			e = fzn_logins_local_logins_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 155u) {
+			e = fzn_logins_local_authority_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 156u) {
+			e = fzn_logins_local_grant_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 157u) {
+			e = fzn_logins_local_login_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 158u) {
+			e = fzn_logins_local_login_answer_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 159u) {
+			e = fzn_logins_local_form_set_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 160u) {
+			e = fzn_logins_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 161u) {
+			e = fzn_logins_local_visit_who_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 162u) {
+			e = fzn_logins_local_visit_why_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 163u) {
+			e = fzn_logins_local_why_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 164u) {
+			e = fzn_logins_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 165u) {
+			e = fzn_logins_local_rule_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 166u) {
+			e = fzn_logins_local_rule_add_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 167u) {
+			e = fzn_logins_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_logins_local_message_op_get(view) == 168u) {
+			e = fzn_logins_local_member_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -4023,6 +8210,25 @@ situ_err_t fzn_logins_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_ADD_CHECK 22u
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_ID_ROW_CHECK 23u
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_REMOVE_CHECK 24u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATES_CHECK 25u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_ROW_CHECK 26u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_SET_CHECK 27u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_CERTIFICATE_OUT_CHECK 28u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_AUTHORITIES_CHECK 29u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_AUTHORITY_ROW_CHECK 30u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_GRANT_CHECK 31u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ASK_CHECK 32u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_LOGIN_ANSWER_CHECK 33u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_FORM_SET_CHECK 34u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHO_CHECK 35u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHO_ROW_CHECK 36u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_WHY_CHECK 37u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_WHY_ROW_CHECK 38u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULES_CHECK 39u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ROW_CHECK 40u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_RULE_ADD_CHECK 41u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBERS_CHECK 42u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_MEMBER_ROW_CHECK 43u
 
 #ifdef __cplusplus
 }
