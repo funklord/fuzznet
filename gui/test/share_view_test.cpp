@@ -11,6 +11,7 @@
 #include "../staged_file.h"
 
 #include <QApplication>
+#include <QBuffer>
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
@@ -23,7 +24,10 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int checks, failures;
 
@@ -140,6 +144,36 @@ int main(int argc, char **argv)
 	/* NOT A FILE: refused, and nothing to send. */
 	CHECK(!v.set_file("/nonexistent/fzn-share") && v.status().contains("not a file") && !settled(v, v.send()),
 	      "a path that is no file was taken");
+
+	/* A SEQUENTIAL SOURCE whose size nobody says -- a pipe, as a cloud
+	 * provider's picked file may be: copied whole, where atEnd() before the
+	 * first byte once made the copy empty and said whole. */
+	{
+		int ends[2];
+		QFile in;
+		QBuffer out;
+		const QByteArray said = QByteArray("a pipe's words, ").repeated(5000);
+
+		CHECK(pipe(ends) == 0 && write(ends[1], said.constData(), 16 * 1024) == 16 * 1024,
+		      "fixture: a pipe holding words");
+		/* the rest written from a child, so the reader meets a pause */
+		const pid_t child = fork();
+		if (child == 0) {
+			close(ends[0]);
+			signal(SIGPIPE, SIG_DFL);
+			usleep(100000);
+			(void)!write(ends[1], said.constData() + 16 * 1024, (size_t)said.size() - 16 * 1024);
+			_exit(0);
+		}
+		close(ends[1]);
+		CHECK(in.open(ends[0], QIODevice::ReadOnly, QFileDevice::AutoCloseHandle) && in.isSequential()
+		              && out.open(QIODevice::WriteOnly) && fzn_copy_whole(in, out) && out.data() == said,
+		      "a pipe was not copied whole by fzn_copy_whole");
+		/* closed before the wait, so a writer a short copy left blocked
+		 * is ended by the pipe it writes to, not waited for */
+		in.close();
+		waitpid(child, nullptr, 0);
+	}
 
 	/* A FILE, to bob: stored here, private, and sent as a line. */
 	CHECK(f.open() && f.write("hello") == 5, "fixture: a file to share");

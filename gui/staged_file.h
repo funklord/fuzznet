@@ -44,15 +44,22 @@ inline QString fzn_staged_template(const char *what)
 	return dir + QLatin1Char('/') + QLatin1String(what) + QStringLiteral("-XXXXXX");
 }
 
-/* Every byte of `from` into `to`. */
+/* Every byte of `from` into `to`, read until the read says the end (0) or
+ * fails (-1). Not by atEnd(), which is true of a sequential device, or one
+ * whose size nobody says, before its first byte: the copy of a pipe or a
+ * cloud provider's file was then empty and said to be whole
+ * (fuzzypickles 20261224T2216Z). */
 inline bool fzn_copy_whole(QIODevice &from, QIODevice &to)
 {
-	while (!from.atEnd()) {
-		const QByteArray chunk = from.read(1 << 16);
-		if (chunk.isEmpty() || to.write(chunk) != chunk.size())
+	char chunk[1 << 16];
+
+	for (;;) {
+		const qint64 got = from.read(chunk, sizeof chunk);
+		if (got == 0)
+			return true;
+		if (got < 0 || to.write(chunk, got) != got)
 			return false;
 	}
-	return true;
 }
 
 /* THE PATH THE NODE READS for `picked`: itself, or a copy staged in

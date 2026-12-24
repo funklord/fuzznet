@@ -60,6 +60,13 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"copy-whole-by-at-end",
+		"gui/staged_file.h",
+		"\t\tconst qint64 got = from.read(chunk, sizeof chunk);\n\t\tif (got == 0)\n",
+		"\t\tif (from.atEnd())\n\t\t\treturn true;\n\t\tconst qint64 got = from.read(chunk, sizeof chunk);\n\t\tif (got == 0)\n",
+		"a copy asks atEnd() first, and a pipe or a picked file whose size nobody says is copied as nothing and said whole; share_view_test",
+	),
+	(
 		"draft-row-at-runs-to-end",
 		"node/daemon.c",
 		"\tfor (i = (size_t)(comma - w) + 1u; i < n && w[i] != ','; i++) {\n",
