@@ -5630,8 +5630,8 @@ int fzn_rpc_file_shares(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
 	return rc;
 }
 
-int fzn_rpc_file_shared_with(fzn_rpc_t *c, const char *contact, fzn_rpc_root_t **roots, size_t *room,
-                              size_t *count) {
+static int file_shared_with_text(fzn_rpc_t *c, const char *contact, fzn_rpc_root_t **roots, size_t *room,
+                                 size_t *count) {
 	*count = 0;
 	const size_t contact_len = contact ? strlen(contact) : 0;
 	if (!contact_len || !node_who_fits(contact_len) || memchr(contact, ' ', contact_len))
@@ -6053,8 +6053,8 @@ int fzn_rpc_library_show(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN]
 	return text ? node_library_show(c, root, out) : rc;
 }
 
-int fzn_rpc_library_holders(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint8_t (*prefix)[8],
-                             size_t cap, size_t *count, size_t *total, int *claimed_here) {
+static int library_holders_text(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint8_t (*prefix)[8],
+                                size_t cap, size_t *count, size_t *total, int *claimed_here) {
 	*count = 0;
 	*total = 0;
 	*claimed_here = 0;
@@ -6552,8 +6552,8 @@ int fzn_rpc_library_read_tags(fzn_rpc_t *c, uint32_t from, uint32_t *next, uint3
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t *next, fzn_rpc_duplicates_fn each,
-                               void *ctx) {
+static int library_duplicates_text(fzn_rpc_t *c, size_t from, size_t *total, size_t *next,
+                                   fzn_rpc_duplicates_fn each, void *ctx) {
 	char arg[48];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, said_from = 0;
@@ -6630,8 +6630,8 @@ static int library_duplicates_said_text(fzn_rpc_t *c, fzn_rpc_duplicates_said_t 
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, size_t *next,
-                                     fzn_rpc_duplicate_copy_fn each, void *ctx) {
+static int library_duplicate_copies_text(fzn_rpc_t *c, size_t from, size_t *total, size_t *next,
+                                         fzn_rpc_duplicate_copy_fn each, void *ctx) {
 	char arg[48];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, said_from = 0;
@@ -7440,8 +7440,8 @@ int fzn_rpc_notes_show(fzn_rpc_t *c, const uint8_t id[32], const uint8_t from[32
 /* ONE PAGE of an import (fuzznet sec 991), from `from` (0 first): its
  * counts and refused names in `out`, and `*next` to ask with after, 0
  * when done -- for a caller saying how far between pages. */
-int fzn_rpc_notes_import_page(fzn_rpc_t *c, const uint8_t parent[32], const char *path, size_t path_len,
-                               size_t from, fzn_rpc_notes_import_resp_t *out, size_t *next) {
+static int notes_import_page_text(fzn_rpc_t *c, const uint8_t parent[32], const char *path, size_t path_len,
+                                  size_t from, fzn_rpc_notes_import_resp_t *out, size_t *next) {
 	memset(out, 0, sizeof(*out));
 	*next = 0;
 	char full[512], p[65], arg[16 + 64 + 24 + 512];
@@ -8004,8 +8004,8 @@ static int part_row(const char *w, size_t n, fzn_rpc_mail_part_t *r) {
 	return 1;
 }
 
-int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *rows, size_t cap, size_t *count,
-                       size_t *total) {
+static int note_parts_text(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *rows, size_t cap, size_t *count,
+                           size_t *total) {
 	char arg[96], hex[65];
 	size_t index = 0;
 	*count = 0;
@@ -8053,8 +8053,8 @@ static int note_part_write_text(fzn_rpc_t *c, const uint8_t id[32], size_t index
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_note_versions(fzn_rpc_t *c, const uint8_t id[32], size_t from, fzn_rpc_note_version_t *rows, size_t cap,
-                          size_t *count, size_t *total) {
+static int note_versions_text(fzn_rpc_t *c, const uint8_t id[32], size_t from, fzn_rpc_note_version_t *rows,
+                              size_t cap, size_t *count, size_t *total) {
 	char arg[128], hex[65];
 	fzn_hex_encode(id, 32, hex);
 	*count = *total = 0;
@@ -19030,5 +19030,475 @@ int fzn_rpc_library_duplicates_said(fzn_rpc_t *c, fzn_rpc_duplicates_said_t *out
 		memset(out, 0, sizeof *out);
 		return unreadable(c);
 	}
+	return FZN_RPC_OK;
+}
+
+/* ---- paged lists in binary: a mail's parts, a note's versions, an import's
+ * page, what a contact may fetch, who holds a file, the duplicates, sec 1973 ---- */
+
+/* ROWS OF ONE OP, then a STATUS, in either category: `take` reads each
+ * row's body (0 for a row it cannot read); a row of another op, a second
+ * STATUS or a row after it, the answer's fault. */
+struct rows_answer {
+	fzn_rpc_t *c;
+	int files; /* FZN_CMD_FILES's schema, else FZN_CMD_NOTES's */
+	unsigned op, op2;
+	int (*take)(struct rows_answer *a, situ_view_t v, unsigned op);
+	void *out;
+	size_t cap, count, rows;
+	int bad, status_seen, stop, no_room;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void rows_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct rows_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	unsigned op;
+	if (a->bad || a->no_room) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX) {
+		a->bad = 1;
+		return;
+	}
+	if (a->files) {
+		if (fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_files_local_message_validate(v) != SITU_OK) {
+			a->bad = 1;
+			return;
+		}
+		op = fzn_files_local_message_op_get(v);
+	} else {
+		if (fzn_notes_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+		    || fzn_notes_local_message_validate(v) != SITU_OK) {
+			a->bad = 1;
+			return;
+		}
+		op = fzn_notes_local_message_op_get(v);
+	}
+	if ((op != a->op && (!a->op2 || op != a->op2)) || !a->take(a, v, op)) {
+		a->bad = 1;
+		return;
+	}
+	a->rows++;
+}
+
+/* Asked in binary: FZN_RPC_OK and `*text` 0 when answered, `*text` 1 when
+ * the node reads none and the verb is to be asked. */
+static int rows_binary(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, struct rows_answer *a, int *text) {
+	a->c = c;
+	const int rc = fzn_rpc_binary(c, ask, ask_len, rows_each, a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a->no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
+	if (a->bad || !a->status_seen) return unreadable(c); /* the answer cut short */
+	if (a->code != FZN_STATUS_OK)
+		return fail(c, a->code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		               : !strcmp(a->why, "no such contact") ? FZN_RPC_ERR_NO_PEER
+		                                                    : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+static int part_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	situ_view_t b;
+	int cut = 0;
+	(void)op;
+	if (fzn_notes_local_message_body_part_row_view(v, &b) != SITU_OK) return 0;
+	if (a->count >= a->cap) return 1; /* past `cap`: counted, not kept */
+	fzn_rpc_mail_part_t *r = (fzn_rpc_mail_part_t *)a->out + a->count++;
+	memset(r, 0, sizeof *r);
+	r->size = fzn_notes_local_part_row_known_get(b) ? fzn_notes_local_part_row_size_get(b) : FZN_RPC_PART_SIZE_UNKNOWN;
+	(void)node_keep(fzn_notes_local_part_row_type_ptr(b), fzn_notes_local_part_row_type_len(b), r->type,
+	                sizeof r->type - 1, &cut);
+	r->name_len = node_keep(fzn_notes_local_part_row_name_ptr(b), fzn_notes_local_part_row_name_len(b), r->name,
+	                        sizeof r->name - 1, &cut);
+	return 1;
+}
+
+int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *rows, size_t cap, size_t *count,
+                       size_t *total) {
+	uint8_t ask[2 + 32] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_PARTS };
+	struct rows_answer a;
+	int text = 0;
+	*count = 0;
+	*total = 0;
+	if (!id) return encode_failed(c);
+	memcpy(ask + 2, id, 32);
+	memset(&a, 0, sizeof a);
+	a.op = FZN_NOTES_LOCAL_OP_PART_ROW;
+	a.take = part_take;
+	a.out = rows;
+	a.cap = cap;
+	const int rc = rows_binary(c, ask, sizeof ask, &a, &text);
+	if (text) return note_parts_text(c, id, rows, cap, count, total);
+	if (rc != FZN_RPC_OK) return rc;
+	*count = a.count;
+	*total = a.rows;
+	return FZN_RPC_OK;
+}
+
+static int version_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	static const char digits[] = "0123456789abcdef";
+	situ_view_t b;
+	int cut = 0;
+	(void)op;
+	if (fzn_notes_local_message_body_version_row_view(v, &b) != SITU_OK) return 0;
+	if (a->count >= a->cap) return 1;
+	fzn_rpc_note_version_t *r = (fzn_rpc_note_version_t *)a->out + a->count++;
+	const uint8_t *w = fzn_notes_local_version_row_writer_ptr(b);
+	memset(r, 0, sizeof *r);
+	r->ms = fzn_notes_local_version_row_ms_get(b);
+	for (size_t k = 0; k < 8; k++) {
+		r->writer[2 * k] = digits[w[k] >> 4];
+		r->writer[2 * k + 1] = digits[w[k] & 15u];
+	}
+	r->here = fzn_notes_local_version_row_here_get(b) != 0;
+	const size_t n = node_keep(fzn_notes_local_version_row_title_ptr(b), fzn_notes_local_version_row_title_len(b),
+	                           r->title, FZN_RPC_NOTES_TITLE_MAX, &cut);
+	r->title[n] = '\0';
+	return 1;
+}
+
+int fzn_rpc_note_versions(fzn_rpc_t *c, const uint8_t id[32], size_t from, fzn_rpc_note_version_t *rows, size_t cap,
+                          size_t *count, size_t *total) {
+	uint8_t ask[2 + 32 + 4] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_VERSIONS };
+	struct rows_answer a;
+	int text = 0;
+	*count = *total = 0;
+	if (!id || from > UINT32_MAX) return encode_failed(c);
+	memcpy(ask + 2, id, 32);
+	ask[34] = (uint8_t)(from >> 24);
+	ask[35] = (uint8_t)(from >> 16);
+	ask[36] = (uint8_t)(from >> 8);
+	ask[37] = (uint8_t)from;
+	memset(&a, 0, sizeof a);
+	a.op = FZN_NOTES_LOCAL_OP_VERSION_ROW;
+	a.take = version_take;
+	a.out = rows;
+	a.cap = cap;
+	const int rc = rows_binary(c, ask, sizeof ask, &a, &text);
+	if (text) return note_versions_text(c, id, from, rows, cap, count, total);
+	if (rc != FZN_RPC_OK) return rc;
+	*count = a.count;
+	*total = from + a.rows;
+	return FZN_RPC_OK;
+}
+
+/* AN IMPORT'S PAGE: its counts first, then each refused note as `REASON:
+ * TITLE` a line, as the text answer is read. */
+static int import_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	fzn_rpc_notes_import_resp_t *out = a->out;
+	situ_view_t b;
+	if (op == FZN_NOTES_LOCAL_OP_IMPORT_DONE) {
+		if (a->count || fzn_notes_local_message_body_import_done_view(v, &b) != SITU_OK) return 0;
+		out->imported = fzn_notes_local_import_done_imported_get(b);
+		out->already = fzn_notes_local_import_done_already_get(b);
+		out->undated = fzn_notes_local_import_done_undated_get(b);
+		out->refused = fzn_notes_local_import_done_refused_get(b);
+		out->pending = fzn_notes_local_import_done_pending_get(b);
+		out->attached = fzn_notes_local_import_done_attached_get(b);
+		out->updated = fzn_notes_local_import_done_updated_get(b);
+		a->cap = fzn_notes_local_import_done_next_get(b); /* NEXT, kept here */
+		a->count = 1;
+		return 1;
+	}
+	if (!a->count || fzn_notes_local_message_body_import_refused_view(v, &b) != SITU_OK) return 0;
+	const size_t why_len = fzn_notes_local_import_refused_why_len(b), len = fzn_notes_local_import_refused_title_len(b);
+	if (out->refused_titles_len + why_len + 2 + len + 1 >= sizeof out->refused_titles) return 1;
+	memcpy(out->refused_titles + out->refused_titles_len, fzn_notes_local_import_refused_why_ptr(b), why_len);
+	out->refused_titles_len += why_len;
+	memcpy(out->refused_titles + out->refused_titles_len, ": ", 2);
+	out->refused_titles_len += 2;
+	memcpy(out->refused_titles + out->refused_titles_len, fzn_notes_local_import_refused_title_ptr(b), len);
+	out->refused_titles_len += len;
+	out->refused_titles[out->refused_titles_len++] = '\n';
+	out->refused_titles[out->refused_titles_len] = '\0';
+	return 1;
+}
+
+int fzn_rpc_notes_import_page(fzn_rpc_t *c, const uint8_t parent[32], const char *path, size_t path_len,
+                               size_t from, fzn_rpc_notes_import_resp_t *out, size_t *next) {
+	static const uint8_t top[32];
+	uint8_t ask[2 + 32 + 4 + 2 + 512];
+	char full[512];
+	struct rows_answer a;
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	*next = 0;
+	if (!node_abs_path(path, path_len, full, sizeof full))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that path cannot be named to the node");
+	const size_t full_len = strlen(full);
+	if (full_len > 511 || from > UINT32_MAX)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that path is too long to name to the node");
+	ask[0] = FZN_CMD_NOTES;
+	ask[1] = FZN_NOTES_LOCAL_OP_IMPORT;
+	memcpy(ask + 2, parent ? parent : top, 32);
+	ask[34] = (uint8_t)(from >> 24);
+	ask[35] = (uint8_t)(from >> 16);
+	ask[36] = (uint8_t)(from >> 8);
+	ask[37] = (uint8_t)from;
+	ask[38] = (uint8_t)(full_len >> 8);
+	ask[39] = (uint8_t)full_len;
+	memcpy(ask + 40, full, full_len);
+	memset(&a, 0, sizeof a);
+	a.op = FZN_NOTES_LOCAL_OP_IMPORT_DONE;
+	a.op2 = FZN_NOTES_LOCAL_OP_IMPORT_REFUSED;
+	a.take = import_take;
+	a.out = out;
+	const int rc = rows_binary(c, ask, 40 + full_len, &a, &text);
+	if (text) {
+		memset(out, 0, sizeof(*out));
+		return notes_import_page_text(c, parent, path, path_len, from, out, next);
+	}
+	if (rc != FZN_RPC_OK) return rc;
+	/* COUNTS SAID, and a page that moved on. */
+	if (!a.count || (a.cap && a.cap <= from)) return unreadable(c);
+	*next = a.cap;
+	return FZN_RPC_OK;
+}
+
+struct shared_out {
+	fzn_rpc_root_t **roots;
+	size_t *room, *count;
+};
+
+static int shared_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	struct shared_out *o = a->out;
+	situ_view_t b;
+	(void)op;
+	if (fzn_files_local_message_body_shared_file_view(v, &b) != SITU_OK) return 0;
+	if (room_for(a->c, (void **)o->roots, o->room, *o->count + 1, sizeof **o->roots) != FZN_RPC_OK) {
+		a->no_room = 1;
+		return 1;
+	}
+	memcpy((*o->roots)[*o->count], fzn_files_local_shared_file_root_ptr(b), FZN_RPC_BLOB_HASH_LEN);
+	(*o->count)++;
+	return 1;
+}
+
+int fzn_rpc_file_shared_with(fzn_rpc_t *c, const char *contact, fzn_rpc_root_t **roots, size_t *room,
+                              size_t *count) {
+	uint8_t ask[2 + 1 + 64];
+	struct shared_out o = { roots, room, count };
+	struct rows_answer a;
+	int text = 0;
+	*count = 0;
+	const size_t contact_len = contact ? strlen(contact) : 0;
+	if (!contact_len || !node_who_fits(contact_len) || memchr(contact, ' ', contact_len))
+		return encode_failed(c);
+	ask[0] = FZN_CMD_FILES;
+	ask[1] = FZN_FILES_LOCAL_OP_SHARED_WITH;
+	ask[2] = (uint8_t)contact_len;
+	memcpy(ask + 3, contact, contact_len);
+	memset(&a, 0, sizeof a);
+	a.files = 1;
+	a.op = FZN_FILES_LOCAL_OP_SHARED_FILE;
+	a.take = shared_take;
+	a.out = &o;
+	const int rc = rows_binary(c, ask, 3 + contact_len, &a, &text);
+	if (text) {
+		*count = 0;
+		return file_shared_with_text(c, contact, roots, room, count);
+	}
+	return rc;
+}
+
+struct holders_out {
+	uint8_t (*prefix)[8];
+	int *claimed_here;
+};
+
+static int holder_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	struct holders_out *o = a->out;
+	situ_view_t b;
+	(void)op;
+	if (fzn_files_local_message_body_holder_row_view(v, &b) != SITU_OK) return 0;
+	/* THIS HOST said apart, the rest kept by their first eight bytes. */
+	if (fzn_files_local_holder_row_here_get(b))
+		*o->claimed_here = 1;
+	else if (a->count < a->cap)
+		memcpy(o->prefix[a->count++], fzn_files_local_holder_row_key_ptr(b), 8);
+	return 1;
+}
+
+int fzn_rpc_library_holders(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint8_t (*prefix)[8],
+                             size_t cap, size_t *count, size_t *total, int *claimed_here) {
+	uint8_t ask[2 + FZN_RPC_BLOB_HASH_LEN] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_HOLDERS };
+	struct holders_out o = { prefix, claimed_here };
+	struct rows_answer a;
+	int text = 0;
+	*count = 0;
+	*total = 0;
+	*claimed_here = 0;
+	if (!root) return encode_failed(c);
+	memcpy(ask + 2, root, FZN_RPC_BLOB_HASH_LEN);
+	memset(&a, 0, sizeof a);
+	a.files = 1;
+	a.op = FZN_FILES_LOCAL_OP_HOLDER_ROW;
+	a.take = holder_take;
+	a.out = &o;
+	a.cap = cap;
+	const int rc = rows_binary(c, ask, sizeof ask, &a, &text);
+	if (text) {
+		*claimed_here = 0;
+		return library_holders_text(c, root, prefix, cap, count, total, claimed_here);
+	}
+	if (rc != FZN_RPC_OK) {
+		*claimed_here = 0;
+		return rc;
+	}
+	*count = a.count;
+	*total = a.rows;
+	return FZN_RPC_OK;
+}
+
+/* THE GROUPS, each a run of members its first opens: kept whole, then
+ * handed over one group at a time once the answer is read. */
+struct members_out {
+	uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN];
+	char (*how)[16];
+	size_t n, room, groups;
+	size_t *start; /* each group's first member */
+	size_t start_room, how_room;
+};
+
+static int member_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	struct members_out *o = a->out;
+	situ_view_t b;
+	(void)op;
+	if (fzn_files_local_message_body_dup_member_view(v, &b) != SITU_OK) return 0;
+	const int first = fzn_files_local_dup_member_first_get(b) != 0;
+	if (!first && !o->groups) return 0; /* a member before any group */
+	if (room_for(a->c, (void **)&o->roots, &o->room, o->n + 1, sizeof *o->roots) != FZN_RPC_OK) {
+		a->no_room = 1;
+		return 1;
+	}
+	if (first) {
+		if (room_for(a->c, (void **)&o->start, &o->start_room, o->groups + 1, sizeof *o->start) != FZN_RPC_OK
+		    || room_for(a->c, (void **)&o->how, &o->how_room, o->groups + 1, sizeof *o->how) != FZN_RPC_OK) {
+			a->no_room = 1;
+			return 1;
+		}
+		const size_t how_len = fzn_files_local_dup_member_how_len(b);
+		o->start[o->groups] = o->n;
+		memcpy(o->how[o->groups], fzn_files_local_dup_member_how_ptr(b), how_len);
+		o->how[o->groups][how_len] = '\0';
+		o->groups++;
+	}
+	memcpy(o->roots[o->n++], fzn_files_local_dup_member_root_ptr(b), FZN_RPC_BLOB_HASH_LEN);
+	return 1;
+}
+
+int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t *next, fzn_rpc_duplicates_fn each,
+                               void *ctx) {
+	uint8_t ask[2 + 4] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_DUP_GROUPS };
+	struct members_out o;
+	struct rows_answer a;
+	int text = 0, rc;
+	if (!total || !next || !each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the groups to");
+	*total = 0;
+	*next = from;
+	if (from > UINT32_MAX) return encode_failed(c);
+	ask[2] = (uint8_t)(from >> 24);
+	ask[3] = (uint8_t)(from >> 16);
+	ask[4] = (uint8_t)(from >> 8);
+	ask[5] = (uint8_t)from;
+	memset(&o, 0, sizeof o);
+	memset(&a, 0, sizeof a);
+	a.files = 1;
+	a.op = FZN_FILES_LOCAL_OP_DUP_MEMBER;
+	a.take = member_take;
+	a.out = &o;
+	rc = rows_binary(c, ask, sizeof ask, &a, &text);
+	if (text) rc = library_duplicates_text(c, from, total, next, each, ctx);
+	else if (rc == FZN_RPC_OK) {
+		*total = from + o.groups;
+		for (size_t g = 0; g < o.groups; g++) {
+			const size_t end = g + 1 < o.groups ? o.start[g + 1] : o.n;
+			/* A GROUP IS TWO COPIES AT LEAST. */
+			if (end - o.start[g] < 2) {
+				rc = unreadable(c);
+				break;
+			}
+			(*next)++;
+			if (!each(ctx, o.how[g], (const uint8_t (*)[FZN_RPC_BLOB_HASH_LEN])o.roots + o.start[g], end - o.start[g]))
+				break;
+		}
+	}
+	free(o.roots);
+	free(o.how);
+	free(o.start);
+	return rc;
+}
+
+struct copies_out {
+	fzn_rpc_duplicate_copy_fn each;
+	void *ctx;
+	size_t *next;
+};
+
+static int copy_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	struct copies_out *o = a->out;
+	fzn_rpc_duplicate_copy_t copy;
+	situ_view_t b;
+	(void)op;
+	if (fzn_files_local_message_body_dup_copy_row_view(v, &b) != SITU_OK) return 0;
+	if (a->stop) return 1; /* the caller had enough: counted, not handed over */
+	memset(&copy, 0, sizeof copy);
+	memcpy(copy.root, fzn_files_local_dup_copy_row_root_ptr(b), FZN_RPC_BLOB_HASH_LEN);
+	memcpy(copy.trump, fzn_files_local_dup_copy_row_trump_ptr(b), FZN_RPC_BLOB_HASH_LEN);
+	memcpy(copy.how, fzn_files_local_dup_copy_row_how_ptr(b), fzn_files_local_dup_copy_row_how_len(b));
+	copy.bytes = fzn_files_local_dup_copy_row_bytes_get(b);
+	copy.duration_ms = fzn_files_local_dup_copy_row_duration_ms_get(b);
+	copy.width = fzn_files_local_dup_copy_row_width_get(b);
+	copy.height = fzn_files_local_dup_copy_row_height_get(b);
+	const unsigned lossless = fzn_files_local_dup_copy_row_lossless_get(b);
+	copy.lossless = lossless == 2 ? -1 : (int)lossless;
+	copy.here = fzn_files_local_dup_copy_row_here_get(b);
+	copy.holders = fzn_files_local_dup_copy_row_holders_get(b);
+	copy.kept = fzn_files_local_dup_copy_row_kept_get(b);
+	(*o->next)++;
+	if (!o->each(o->ctx, &copy)) a->stop = 1;
+	return 1;
+}
+
+int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, size_t *next,
+                                     fzn_rpc_duplicate_copy_fn each, void *ctx) {
+	uint8_t ask[2 + 4] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_DUP_COPIES };
+	struct copies_out o = { each, ctx, next };
+	struct rows_answer a;
+	int text = 0;
+	if (!total || !next || !each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the copies to");
+	*total = 0;
+	*next = from;
+	if (from > UINT32_MAX) return encode_failed(c);
+	ask[2] = (uint8_t)(from >> 24);
+	ask[3] = (uint8_t)(from >> 16);
+	ask[4] = (uint8_t)(from >> 8);
+	ask[5] = (uint8_t)from;
+	memset(&a, 0, sizeof a);
+	a.files = 1;
+	a.op = FZN_FILES_LOCAL_OP_DUP_COPY_ROW;
+	a.take = copy_take;
+	a.out = &o;
+	const int rc = rows_binary(c, ask, sizeof ask, &a, &text);
+	if (text) {
+		*next = from;
+		return library_duplicate_copies_text(c, from, total, next, each, ctx);
+	}
+	if (rc != FZN_RPC_OK) return rc;
+	*total = from + a.rows;
 	return FZN_RPC_OK;
 }

@@ -2322,6 +2322,178 @@ static void power_each(void *ctx, const fzn_rpc_power_t *p)
 	power_rows++;
 }
 
+/* THE PAGED LISTS IN BINARY, sec 1973: a mail's parts, a note's versions, an
+ * import's page, what a contact may fetch, who holds a file and the
+ * duplicates -- each asked in its schema's bytes, its rows read back whole
+ * to a closing STATUS, and a node of before asked by its verb. */
+static int groups_seen, copies_seen;
+static char group_how[16];
+static size_t group_n;
+
+static int t1_group(void *ctx, const char *how, const uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN], size_t n)
+{
+	(void)ctx;
+	(void)roots;
+	snprintf(group_how, sizeof(group_how), "%s", how);
+	group_n = n;
+	return ++groups_seen < 2;
+}
+
+static fzn_rpc_duplicate_copy_t copy_last;
+
+static int t1_copy(void *ctx, const fzn_rpc_duplicate_copy_t *copy)
+{
+	(void)ctx;
+	copy_last = *copy;
+	copies_seen++;
+	return 1;
+}
+
+static void test_paged_lists_in_binary(void)
+{
+	static struct bscript parts, versions, import, shared, holders, groups, copies, cut, old;
+	static fzn_rpc_mail_part_t prow[2];
+	static fzn_rpc_note_version_t vrow[2];
+	static fzn_rpc_notes_import_resp_t page;
+	fzn_rpc_root_t *roots = NULL;
+	uint8_t a[32], b[32], id[32], row[600], m[640], prefix[2][8];
+	uint32_t row_len = 0, n = 0;
+	size_t count = 0, total = 0, next = 0, room = 0;
+	int here = 0;
+
+	memset(a, 0x5a, sizeof(a));
+	memset(b, 0x6b, sizeof(b));
+	memset(id, 0x77, sizeof(id));
+#define ONTO(script, cmd, build, msg_build, ...)                                                         \
+	do {                                                                                             \
+		if (build(row, sizeof(row), __VA_ARGS__, &row_len) == SITU_OK                            \
+		    && msg_build(m, sizeof(m), (uint8_t)(cmd), row, row_len, &n) == SITU_OK)             \
+			framed(&script, 0, m, n);                                                        \
+	} while (0)
+	/* A MAIL'S PARTS: one measured, one whose size cannot be said. */
+	ONTO(parts, FZN_CMD_NOTES, fzn_notes_local_part_row_build, fzn_notes_local_message_build_part_row, 1u, 300u,
+	     (const uint8_t *)"text/plain", 10u, (const uint8_t *)"a.txt", 5u);
+	ONTO(parts, FZN_CMD_NOTES, fzn_notes_local_part_row_build, fzn_notes_local_message_build_part_row, 0u, 0u,
+	     (const uint8_t *)"image/png", 9u, (const uint8_t *)"", 0u);
+	status_onto(&parts, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &parts);
+	CHECK(fzn_rpc_note_parts(&c, id, prow, 2, &count, &total) == FZN_RPC_OK && count == 2 && total == 2
+	              && prow[0].size == 300u && !strcmp(prow[0].type, "text/plain") && prow[0].name_len == 5u
+	              && !strcmp(prow[0].name, "a.txt") && prow[1].size == FZN_RPC_PART_SIZE_UNKNOWN
+	              && !prow[1].name_len && parts.asked[0][0] == 0x08 && parts.asked[0][1] == 0x9b
+	              && parts.asked[0][2] == 0x77 && parts.asked_len[0] == 34u,
+	      "a mail's parts were not read in binary, one of unknown size");
+	/* A NOTE'S VERSIONS from the second: the total counts the first. */
+	ONTO(versions, FZN_CMD_NOTES, fzn_notes_local_version_row_build, fzn_notes_local_message_build_version_row,
+	     1000u, a, 1u, (const uint8_t *)"Hi", 2u);
+	status_onto(&versions, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &versions);
+	CHECK(fzn_rpc_note_versions(&c, id, 1, vrow, 2, &count, &total) == FZN_RPC_OK && count == 1 && total == 2
+	              && vrow[0].ms == 1000u && !strcmp(vrow[0].writer, "5a5a5a5a5a5a5a5a") && vrow[0].here
+	              && !strcmp(vrow[0].title, "Hi") && versions.asked[0][1] == 0x9d && versions.asked[0][37] == 1u,
+	      "a note's versions were not read in binary from the one asked");
+	/* AN IMPORT'S PAGE: its counts, a refusal, and where to go on from. */
+	ONTO(import, FZN_CMD_NOTES, fzn_notes_local_import_done_build, fzn_notes_local_message_build_import_done, 3u,
+	     1u, 0u, 1u, 0u, 0u, 0u, 256u);
+	ONTO(import, FZN_CMD_NOTES, fzn_notes_local_import_refused_build, fzn_notes_local_message_build_import_refused,
+	     (const uint8_t *)"unparsed", 8u, (const uint8_t *)"a.ics", 5u);
+	status_onto(&import, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &import);
+	CHECK(fzn_rpc_notes_import_page(&c, NULL, "/tmp/x", 6, 0, &page, &next) == FZN_RPC_OK && page.imported == 3u
+	              && page.already == 1u && page.refused == 1u && next == 256u
+	              && !strcmp(page.refused_titles, "unparsed: a.ics\n") && import.asked[0][1] == 0x9f
+	              && import.asked[0][39] == 6u && !memcmp(import.asked[0] + 40, "/tmp/x", 6),
+	      "an import's page was not read in binary, its refusal named");
+	/* WHAT A CONTACT MAY FETCH. */
+	ONTO(shared, FZN_CMD_FILES, fzn_files_local_shared_file_build, fzn_files_local_message_build_shared_file, a);
+	ONTO(shared, FZN_CMD_FILES, fzn_files_local_shared_file_build, fzn_files_local_message_build_shared_file, b);
+	status_onto(&shared, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &shared);
+	CHECK(fzn_rpc_file_shared_with(&c, "bob", &roots, &room, &count) == FZN_RPC_OK && count == 2
+	              && roots[1][0] == 0x6b && shared.asked[0][0] == 0x01 && shared.asked[0][1] == 0x9b
+	              && shared.asked[0][2] == 3u && !memcmp(shared.asked[0] + 3, "bob", 3),
+	      "what a contact may fetch was not read in binary");
+	/* WHO HOLDS A FILE: this host said apart. */
+	ONTO(holders, FZN_CMD_FILES, fzn_files_local_holder_row_build, fzn_files_local_message_build_holder_row, a, 1u);
+	ONTO(holders, FZN_CMD_FILES, fzn_files_local_holder_row_build, fzn_files_local_message_build_holder_row, b, 0u);
+	status_onto(&holders, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &holders);
+	CHECK(fzn_rpc_library_holders(&c, id, prefix, 2, &count, &total, &here) == FZN_RPC_OK && count == 1
+	              && total == 2 && here && prefix[0][7] == 0x6b && holders.asked[0][1] == 0x9d,
+	      "who holds a file was not read in binary, this host apart");
+	/* THE GROUPS, a run of members each; the caller stops after one. */
+	ONTO(groups, FZN_CMD_FILES, fzn_files_local_dup_member_build, fzn_files_local_message_build_dup_member, 1u,
+	     (const uint8_t *)"sound", 5u, a);
+	ONTO(groups, FZN_CMD_FILES, fzn_files_local_dup_member_build, fzn_files_local_message_build_dup_member, 0u,
+	     (const uint8_t *)"sound", 5u, b);
+	ONTO(groups, FZN_CMD_FILES, fzn_files_local_dup_member_build, fzn_files_local_message_build_dup_member, 0u,
+	     (const uint8_t *)"sound", 5u, id);
+	ONTO(groups, FZN_CMD_FILES, fzn_files_local_dup_member_build, fzn_files_local_message_build_dup_member, 1u,
+	     (const uint8_t *)"looks", 5u, b);
+	ONTO(groups, FZN_CMD_FILES, fzn_files_local_dup_member_build, fzn_files_local_message_build_dup_member, 0u,
+	     (const uint8_t *)"looks", 5u, a);
+	status_onto(&groups, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &groups);
+	groups_seen = 0;
+	CHECK(fzn_rpc_library_duplicates(&c, 4, &total, &next, t1_group, NULL) == FZN_RPC_OK && total == 6
+	              && next == 6 && groups_seen == 2 && !strcmp(group_how, "looks") && group_n == 2
+	              && groups.asked[0][1] == 0x9f && groups.asked[0][5] == 4u,
+	      "the groups of duplicates were not read in binary, each whole");
+	/* A LONE MEMBER is no group. */
+	ONTO(cut, FZN_CMD_FILES, fzn_files_local_dup_member_build, fzn_files_local_message_build_dup_member, 1u,
+	     (const uint8_t *)"sound", 5u, a);
+	status_onto(&cut, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &cut);
+	CHECK(fzn_rpc_library_duplicates(&c, 0, &total, &next, t1_group, NULL) != FZN_RPC_OK,
+	      "a group of one copy was read as a group");
+	/* EVERY COPY AS A PERSON COMPARES TWO. */
+	ONTO(copies, FZN_CMD_FILES, fzn_files_local_dup_copy_row_build, fzn_files_local_message_build_dup_copy_row, a, b,
+	     (const uint8_t *)"looks", 5u, 9000u, 0u, 640u, 480u, 2u, 1u, 3u, 2u);
+	status_onto(&copies, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &copies);
+	copies_seen = 0;
+	CHECK(fzn_rpc_library_duplicate_copies(&c, 0, &total, &next, t1_copy, NULL) == FZN_RPC_OK && total == 1
+	              && next == 1 && copies_seen == 1 && copy_last.lossless == -1 && copy_last.here
+	              && copy_last.holders == 3u && copy_last.kept == 2 && copy_last.width == 640u
+	              && !strcmp(copy_last.how, "looks") && copy_last.trump[0] == 0x6b && copies.asked[0][1] == 0xa1,
+	      "a copy was not read in binary, its losslessness unsaid");
+	/* A NODE OF BEFORE: a STATUS malformed first, and the verb asked. */
+	{
+		struct script s = { { "ok 1 0 12,text/plain,a.txt" }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a notes request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_note_parts(&c, id, prow, 2, &count, &total) == FZN_RPC_OK && count == 1 && prow[0].size == 12u
+		              && !strncmp(s.asked[0], "get note 7777", 13),
+		      "a node of before was not asked a mail's parts in text");
+	}
+	{
+		static struct bscript old2;
+		struct script s = { { "ok 1 0 " ID_A }, 0, 1, 0, { { 0 } } };
+
+		status_onto(&old2, 0, FZN_STATUS_MALFORMED, "not a files request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &old2;
+		CHECK(fzn_rpc_file_shared_with(&c, "bob", &roots, &room, &count) == FZN_RPC_OK && count == 1
+		              && roots[0][0] == 0xaa && !strcmp(s.asked[0], "get file shared bob 0"),
+		      "a node of before was not asked what a contact may fetch in text");
+	}
+	{
+		static struct bscript refused;
+
+		status_onto(&refused, 0, FZN_STATUS_ERROR, "no such contact");
+		bon(&c, &refused);
+		CHECK(fzn_rpc_file_shared_with(&c, "eve", &roots, &room, &count) == FZN_RPC_ERR_NO_PEER
+		              && strstr(c.error, "no such contact"),
+		      "a contact the node does not know was not said so");
+	}
+	free(roots);
+#undef ONTO
+}
+
 /* THIS MACHINE'S OWN IN BINARY, sec 1956: each call asked in the members
  * category's bytes, 210 on, its rows read back and a STATUS closing them;
  * a refusal in the node's words; and a node of before asked in text. */
@@ -4876,6 +5048,7 @@ int main(void)
 	test_governance_typed();
 	test_governance_in_binary();
 	test_machine_in_binary();
+	test_paged_lists_in_binary();
 	test_logins_in_binary();
 	test_retention_list_in_binary();
 	test_self_in_binary();

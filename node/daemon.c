@@ -25146,6 +25146,34 @@ static struct {
 	uint64_t changed;
 } catalog_page;
 
+/* WHO CLAIMS A FILE AS ITS HOLDER, sec 1497: at most CATALOG_HOLDERS_MAX
+ * hosts into `who`, `*count` of them, their keys this function's own until
+ * it is called again -- the one source of `get catalog ROOT` and its binary
+ * twin (sec 1973). The catalogue indexed first. NULL, or why not. */
+#define CATALOG_HOLDERS_MAX 64u
+static const char *catalog_holders_of(const uint8_t root[FZN_PUBKEY_LEN], fzn_catalog_issuer_t *who,
+                                      size_t *count)
+{
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), dropped = 0;
+
+	*count = 0;
+	if (n > set_cap) {
+		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+		if (!more)
+			return "no memory";
+		set = more;
+		set_cap = n;
+	}
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	if (fzn_catalog_holders(set, n, root, FZN_PUBKEY_LEN, who, CATALOG_HOLDERS_MAX, count, &dropped)
+	    != FZN_CATALOG_OK)
+		return "the holders did not read";
+	return NULL;
+}
+
 static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                             size_t cap)
 {
@@ -25193,24 +25221,15 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 		return (size_t)snprintf(reply, cap, "malformed a value is one word, a space %%20\n");
 	index_catalog();
 	if (request->parsed == FZN_VERB_GET) {
-		static fzn_catalog_issuer_t who[64];
-		size_t count = 0, dropped = 0;
+		static fzn_catalog_issuer_t who[CATALOG_HOLDERS_MAX];
+		size_t count = 0;
+		const char *why;
 
 		if (!have_root)
 			return (size_t)snprintf(reply, cap, "malformed get catalog ROOT\n");
-		n = fzn_node_catalog_count_of(&node_catalog, root);
-		if (n > set_cap) {
-			fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
-
-			if (!more)
-				return (size_t)snprintf(reply, cap, "error no memory\n");
-			set = more;
-			set_cap = n;
-		}
-		n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
-		if (fzn_catalog_holders(set, n, root, FZN_PUBKEY_LEN, who, 64u, &count, &dropped)
-		    != FZN_CATALOG_OK)
-			return (size_t)snprintf(reply, cap, "error the holders did not read\n");
+		why = catalog_holders_of(root, who, &count);
+		if (why)
+			return (size_t)snprintf(reply, cap, "error %s\n", why);
 		out = (size_t)snprintf(reply, cap, "ok %zu", count);
 		for (i = 0; i < count && out < cap; i++) {
 			char hex[17];
@@ -27244,29 +27263,56 @@ static size_t duplicates_said(char *reply, size_t cap)
  * say, HERE 1 where it is whole on this host, KEPT a person's word (this,
  * only, or -) -- what a person compares two copies by, beside their names
  * and kinds the library lists. */
+/* HOW A ROW'S GROUP WAS FOUND, as both listings say it. */
+static const char *duplicates_how(size_t row)
+{
+	static const char *const how[] = { "", "recording", "sound", "", "looks", "", "", "" };
+
+	return how[dups.how[dups.rows[row]] & 7u];
+}
+
+/* THE ROW-TH COPY, as a person compares two: the one source of `list
+ * duplicates copies` and its binary twin (sec 1973). */
+struct duplicates_copy {
+	const fzn_duplicates_file_t *f, *trump;
+	const char *how;
+	int here;
+	size_t holders;
+};
+
+static void duplicates_copy_of(size_t row, struct duplicates_copy *c)
+{
+	fzn_node_file_status_t st;
+
+	c->f = &dups.files[dups.rows[row]];
+	c->trump = &dups.files[dups.group[dups.rows[row]]];
+	c->how = duplicates_how(row);
+	c->here = fzn_node_files_status(&files, c->f->root, &st) == FZN_NODE_FILES_OK && st.whole;
+	c->holders = duplicates_holders(c->f->root);
+}
+
 static size_t duplicates_copies(size_t from, char *reply, size_t cap)
 {
-	static const char *const how[] = { "", "recording", "sound", "", "looks" };
 	size_t n, i;
 
 	if (from > dups.rows_n)
 		return (size_t)snprintf(reply, cap, "malformed past the last copy\n");
 	n = (size_t)snprintf(reply, cap, "ok %zu %zu", dups.rows_n, from);
 	for (i = from; i < dups.rows_n && i - from < DUPLICATES_PER_CALL; i++) {
-		const fzn_duplicates_file_t *f = &dups.files[dups.rows[i]];
-		const fzn_duplicates_file_t *t = &dups.files[dups.group[dups.rows[i]]];
-		fzn_node_file_status_t st;
+		struct duplicates_copy c;
+		const fzn_duplicates_file_t *f;
 		char hex[2u * FZN_PUBKEY_LEN + 1u], trump[2u * FZN_PUBKEY_LEN + 1u], row[256];
-		const int here = fzn_node_files_status(&files, f->root, &st) == FZN_NODE_FILES_OK && st.whole;
 		size_t len;
 
+		duplicates_copy_of(i, &c);
+		f = c.f;
 		hex_of(f->root, FZN_PUBKEY_LEN, hex);
-		hex_of(t->root, FZN_PUBKEY_LEN, trump);
+		hex_of(c.trump->root, FZN_PUBKEY_LEN, trump);
 		len = (size_t)snprintf(row, sizeof(row), " %s,%s,%s,%llu,%llu,%u,%u,%s,%d,%zu,%s", hex, trump,
-		                       how[dups.how[dups.rows[i]] & 7u], (unsigned long long)f->bytes,
+		                       c.how, (unsigned long long)f->bytes,
 		                       (unsigned long long)f->duration_ms, f->width, f->height,
-		                       f->lossless > 0 ? "1" : f->lossless == 0 ? "0" : "-", here,
-		                       duplicates_holders(f->root), f->kept == 2 ? "only" : f->kept ? "this" : "-");
+		                       f->lossless > 0 ? "1" : f->lossless == 0 ? "0" : "-", c.here,
+		                       c.holders, f->kept == 2 ? "only" : f->kept ? "this" : "-");
 		if (n + len + 2u > cap)
 			break;
 		memcpy(reply + n, row, len);
@@ -27371,7 +27417,6 @@ static size_t duplicates_keep(const uint8_t *at, size_t left, int set, char *rep
 
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
-	static const char *const how[] = { "", "recording", "sound", "", "looks" };
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len, from = 0, n, i, group = 0, shown = 0;
 	int copies = 0;
@@ -27426,11 +27471,10 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 			continue;
 		while (end < dups.rows_n && dups.group[dups.rows[end]] == f)
 			end++;
-		need = 1u + strlen(how[dups.how[dups.rows[i + 1u < end ? i + 1u : i]] & 7u])
-		       + (end - i) * (1u + 2u * FZN_PUBKEY_LEN);
+		need = 1u + strlen(duplicates_how(i + 1u < end ? i + 1u : i)) + (end - i) * (1u + 2u * FZN_PUBKEY_LEN);
 		if (n + need + 2u > cap || shown == DUPLICATES_PER_CALL)
 			break;
-		n += (size_t)snprintf(reply + n, cap - n, " %s", how[dups.how[dups.rows[i + 1u < end ? i + 1u : i]] & 7u]);
+		n += (size_t)snprintf(reply + n, cap - n, " %s", duplicates_how(i + 1u < end ? i + 1u : i));
 		for (k = i; k < end; k++) {
 			hex_of(dups.files[dups.rows[k]].root, FZN_PUBKEY_LEN, hex);
 			n += (size_t)snprintf(reply + n, cap - n, ",%s", hex);
@@ -28441,6 +28485,57 @@ static int share_kind(const uint8_t grantee[FZN_PUBKEY_LEN], char name[FZN_CONTA
 static void fetch_stop_for(const uint8_t root[FZN_BLOB_HASH_LEN]);
 #endif
 
+/* WHO A SHARE ASKS AFTER: WORD a contact's name or its key in hex, as `get
+ * file shared` takes it; 1 and the key, or 0 for no such contact. */
+static int files_shared_who(const uint8_t *word, size_t word_len, uint8_t who[FZN_PUBKEY_LEN])
+{
+	fzn_contact_t c;
+
+	if (unhex_n(word, word_len, who, FZN_PUBKEY_LEN))
+		return 1;
+	if (!node_apply.store
+	    || fzn_contact_find(node_apply.store, (const char *)word, word_len, &c) != FZN_CONTACT_OK)
+		return 0;
+	memcpy(who, c.key, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+/* WHAT A CONTACT MAY FETCH FROM THIS HOST, sec 1028: every file held that
+ * is shared with WHO, with a group it is in, or with everyone, in order of
+ * root, into `*out` (this function's, valid until it is called again) --
+ * the one source of `get file shared` and its binary twin (sec 1973). NULL,
+ * or why not. */
+static const char *files_shared_with(const fzn_node_files_t *f, const uint8_t who[FZN_PUBKEY_LEN],
+                                     uint8_t (**out)[FZN_BLOB_HASH_LEN], size_t *total)
+{
+	static uint8_t (*roots)[FZN_BLOB_HASH_LEN];
+	static size_t roots_cap;
+	size_t held = 0, i;
+
+	*out = NULL;
+	*total = 0;
+	if (fzn_node_files_list(f, NULL, 0u, &held) != FZN_NODE_FILES_OK)
+		return "the files did not read";
+	if (held > roots_cap) {
+		uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(roots, held * sizeof(*more));
+
+		if (!more)
+			return "no memory";
+		roots = more;
+		roots_cap = held;
+	}
+	if (held && fzn_node_files_list(f, roots, roots_cap, &held) != FZN_NODE_FILES_OK)
+		return "the files did not read";
+	if (held > roots_cap)
+		held = roots_cap;
+	/* THE SHARED ONES, in order of root, kept at the front. */
+	for (i = 0; i < held; i++)
+		if (fzn_node_files_shared_with(f, roots[i], who))
+			memmove(roots[(*total)++], roots[i], FZN_BLOB_HASH_LEN);
+	*out = roots;
+	return NULL;
+}
+
 static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
                                char *reply, size_t reply_cap)
 {
@@ -28484,24 +28579,17 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 	 * other way round, which fuzzypickles' Peers page asked for: what has been
 	 * given to one person. CONTACT a name or a key. */
 	if (request->parsed == FZN_VERB_GET && w_len == 6u && memcmp(w, "shared", 6u) == 0) {
-		static uint8_t (*roots)[FZN_BLOB_HASH_LEN];
-		static size_t roots_cap;
+		uint8_t (*roots)[FZN_BLOB_HASH_LEN] = NULL;
 		uint8_t who[FZN_PUBKEY_LEN];
-		fzn_contact_t c;
 		const uint8_t *cw;
-		size_t cw_len, held = 0, total = 0, from = 0, i, used;
+		const char *why;
+		size_t cw_len, total = 0, from = 0, i, used;
 		int r;
 
 		if (!next_word(&at, &left, &cw, &cw_len))
 			return (size_t)snprintf(reply, reply_cap, "malformed get file shared CONTACT [FROM]\n");
-		if (unhex_n(cw, cw_len, who, sizeof(who))) {
-			/* a key as given */
-		} else if (fzn_contact_find(node_apply.store, (const char *)cw, cw_len, &c)
-		           == FZN_CONTACT_OK) {
-			memcpy(who, c.key, FZN_PUBKEY_LEN);
-		} else {
+		if (!files_shared_who(cw, cw_len, who))
 			return (size_t)snprintf(reply, reply_cap, "error no such contact\n");
-		}
 		if (next_word(&at, &left, &cw, &cw_len)) {
 			for (i = 0; i < cw_len; i++) {
 				if (cw[i] < '0' || cw[i] > '9' || from > ((size_t)1 << 30))
@@ -28510,26 +28598,9 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 				from = from * 10u + (size_t)(cw[i] - '0');
 			}
 		}
-		if (fzn_node_files_list((const fzn_node_files_t *)ctx, NULL, 0u, &held)
-		    != FZN_NODE_FILES_OK)
-			return (size_t)snprintf(reply, reply_cap, "error the files did not read\n");
-		if (held > roots_cap) {
-			uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(roots, held * sizeof(*more));
-
-			if (!more)
-				return (size_t)snprintf(reply, reply_cap, "error no memory\n");
-			roots = more;
-			roots_cap = held;
-		}
-		if (held && fzn_node_files_list((const fzn_node_files_t *)ctx, roots, roots_cap, &held)
-		                    != FZN_NODE_FILES_OK)
-			return (size_t)snprintf(reply, reply_cap, "error the files did not read\n");
-		if (held > roots_cap)
-			held = roots_cap;
-		/* THE SHARED ONES, in order of root, kept at the front. */
-		for (i = 0; i < held; i++)
-			if (fzn_node_files_shared_with((const fzn_node_files_t *)ctx, roots[i], who))
-				memmove(roots[total++], roots[i], FZN_BLOB_HASH_LEN);
+		why = files_shared_with((const fzn_node_files_t *)ctx, who, &roots, &total);
+		if (why)
+			return (size_t)snprintf(reply, reply_cap, "error %s\n", why);
 		if (from > total)
 			return (size_t)snprintf(reply, reply_cap, "malformed past the last file\n");
 		r = snprintf(reply, reply_cap, "ok %zu %zu", total, from);
@@ -31238,6 +31309,152 @@ static int local_sound(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* WHAT A CONTACT MAY FETCH, WHO HOLDS A FILE, AND THE DUPLICATES, sec
+ * 1973: each from the same gathering its verb's pages are cut from, whole,
+ * a row each and then ok, so text and binary cannot say two things. */
+static int local_files_lists(int fd, const uint8_t *msg, size_t len)
+{
+	static uint8_t out[FZN_LOCAL_BINARY_MAX];
+	uint8_t row[160];
+	uint32_t row_len = 0, out_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	const char *why;
+	size_t i;
+	unsigned op;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_files_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+	op = fzn_files_local_message_op_get(v);
+	if (op == FZN_FILES_LOCAL_OP_SHARED_WITH) {
+		uint8_t (*roots)[FZN_BLOB_HASH_LEN] = NULL, who[FZN_PUBKEY_LEN];
+		size_t total = 0;
+
+		if (fzn_files_local_message_body_shared_with_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+		if (!node_apply.store)
+			return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no contacts"), 0;
+		if (!files_shared_who(fzn_files_local_shared_with_who_ptr(b), fzn_files_local_shared_with_who_len_get(b),
+		                      who))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "no such contact"), 0;
+		why = files_shared_with(&files, who, &roots, &total);
+		if (why)
+			return local_binary_status(fd, FZN_STATUS_ERROR, why), 0;
+		for (i = 0; i < total; i++)
+			if (fzn_files_local_shared_file_build(row, sizeof(row), roots[i], &row_len) != SITU_OK
+			    || fzn_files_local_message_build_shared_file(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row,
+			                                                 row_len, &out_len)
+			               != SITU_OK
+			    || !local_put(&fd, out, out_len))
+				return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	if (!journal_on || !contact_id)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no catalogue"), 0;
+	if (op == FZN_FILES_LOCAL_OP_HOLDERS) {
+		static fzn_catalog_issuer_t who[CATALOG_HOLDERS_MAX];
+		size_t count = 0;
+
+		if (fzn_files_local_message_body_holders_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+		index_catalog();
+		why = catalog_holders_of(fzn_files_local_file_root_ptr(b), who, &count);
+		if (why)
+			return local_binary_status(fd, FZN_STATUS_ERROR, why), 0;
+		for (i = 0; i < count && i < CATALOG_HOLDERS_MAX; i++) {
+			uint8_t key[FZN_PUBKEY_LEN] = { 0 };
+			const size_t key_len = who[i].issuer_len < FZN_PUBKEY_LEN ? who[i].issuer_len : FZN_PUBKEY_LEN;
+
+			memcpy(key, who[i].issuer, key_len);
+			if (fzn_files_local_holder_row_build(row, sizeof(row), key,
+			                                     (uint8_t)(key_len == FZN_PUBKEY_LEN
+			                                               && !memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN)),
+			                                     &row_len)
+			            != SITU_OK
+			    || fzn_files_local_message_build_holder_row(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row, row_len,
+			                                                &out_len)
+			               != SITU_OK
+			    || !local_put(&fd, out, out_len))
+				return 0;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+#ifdef FZN_FILES_ON
+	if (op == FZN_FILES_LOCAL_OP_DUP_GROUPS || op == FZN_FILES_LOCAL_OP_DUP_COPIES) {
+		const int copies = op == FZN_FILES_LOCAL_OP_DUP_COPIES;
+		size_t from, group = 0;
+
+		if ((copies ? fzn_files_local_message_body_dup_copies_view(v, &b)
+		            : fzn_files_local_message_body_dup_groups_view(v, &b))
+		    != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+		from = fzn_files_local_dup_from_from_get(b);
+		/* OFF: nothing found, nothing shown, as the verb says it. */
+		if (duplicates_mode() == DUPLICATES_OFF)
+			return local_binary_status(fd, from ? FZN_STATUS_ERROR : FZN_STATUS_OK,
+			                           from ? "past the last" : NULL),
+			       0;
+		if (!duplicates_find(1))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "no memory"), 0;
+		if (copies) {
+			if (from > dups.rows_n)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "past the last copy"), 0;
+			for (i = from; i < dups.rows_n; i++) {
+				struct duplicates_copy c;
+				const fzn_duplicates_file_t *f;
+
+				duplicates_copy_of(i, &c);
+				f = c.f;
+				if (fzn_files_local_dup_copy_row_build(row, sizeof(row), f->root, c.trump->root,
+				                                       (const uint8_t *)c.how, (uint32_t)strlen(c.how), f->bytes,
+				                                       f->duration_ms, f->width, f->height,
+				                                       (uint8_t)(f->lossless > 0 ? 1 : f->lossless == 0 ? 0 : 2),
+				                                       (uint8_t)c.here, (uint32_t)c.holders,
+				                                       (uint8_t)(f->kept == 2 ? 2 : f->kept ? 1 : 0), &row_len)
+				            != SITU_OK
+				    || fzn_files_local_message_build_dup_copy_row(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row,
+				                                                  row_len, &out_len)
+				               != SITU_OK)
+					return local_binary_status(fd, FZN_STATUS_ERROR, "a copy would not list"), 0;
+				if (!local_put(&fd, out, out_len))
+					return 0;
+			}
+			return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+		}
+		if (from > dups.groups)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "past the last group"), 0;
+		/* EVERY GROUP FROM THE FROM-TH, a row a copy, its trump first. */
+		for (i = 0; i < dups.rows_n; i++) {
+			const size_t f = dups.rows[i];
+			size_t end = i + 1u, k;
+			const char *how;
+
+			if (dups.group[f] != f || group++ < from)
+				continue;
+			while (end < dups.rows_n && dups.group[dups.rows[end]] == f)
+				end++;
+			how = duplicates_how(i + 1u < end ? i + 1u : i);
+			for (k = i; k < end; k++) {
+				if (fzn_files_local_dup_member_build(row, sizeof(row), (uint8_t)(k == i), (const uint8_t *)how,
+				                                     (uint32_t)strlen(how), dups.files[dups.rows[k]].root,
+				                                     &row_len)
+				            != SITU_OK
+				    || fzn_files_local_message_build_dup_member(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row,
+				                                                row_len, &out_len)
+				               != SITU_OK)
+					return local_binary_status(fd, FZN_STATUS_ERROR, "a group would not list"), 0;
+				if (!local_put(&fd, out, out_len))
+					return 0;
+			}
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+#endif
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+}
+
 static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	static struct library_files lf;
@@ -31264,6 +31481,15 @@ static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 			return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no files"), 0;
 		return local_file_acts(fd, msg, len);
 	}
+	/* WHAT A CONTACT MAY FETCH, sec 1973: files alone. */
+	if (len >= 2u && msg[1] == FZN_FILES_LOCAL_OP_SHARED_WITH) {
+		if (!files_on)
+			return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no files"), 0;
+		return local_files_lists(fd, msg, len);
+	}
+	/* WHO HOLDS A FILE, AND THE DUPLICATES, sec 1973: the catalogue's. */
+	if (len >= 2u && msg[1] >= FZN_FILES_LOCAL_OP_HOLDERS && msg[1] <= FZN_FILES_LOCAL_OP_DUP_COPY_ROW)
+		return local_files_lists(fd, msg, len);
 	/* ONE FILE'S STATE, sec 1203: files alone, a catalogue or not. */
 	if (len >= 2u && msg[1] == FZN_FILES_LOCAL_OP_FILE) {
 		if (!files_on)
@@ -33126,7 +33352,8 @@ static const char *binary_write_subject(const uint8_t *msg, size_t len)
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_SHARE || msg[1] == FZN_NOTES_LOCAL_OP_TRASH_EMPTY
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_ATTACH || msg[1] == FZN_NOTES_LOCAL_OP_OCCURRENCE
 		               ? "note"
-		               : NULL;
+		       : msg[1] == FZN_NOTES_LOCAL_OP_IMPORT ? "import"
+		                                             : NULL;
 	case FZN_CMD_CONTACTS:
 		return msg[1] == FZN_CONTACTS_LOCAL_OP_ADD || msg[1] == FZN_CONTACTS_LOCAL_OP_REMOVE ? "contact"
 		       : msg[1] == FZN_CONTACTS_LOCAL_OP_GRANT || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE ? "request"

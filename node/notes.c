@@ -1602,23 +1602,34 @@ struct parts_list {
 
 /* ` SIZE,TYPE,NAME` for each from `from`, as far as the reply holds; SIZE
  * `-` for a part whose file is not here, or in an encoding not undone. */
+/* A PART'S SIZE, decoded, as both listings say it (sec 1973): a part set
+ * aside measured from its file, FZN_MAIL_SIZE_UNKNOWN where that is not
+ * here, or in an encoding not undone. */
+static size_t part_size(const fzn_node_notes_t *n, const fzn_mail_attachment_t *a)
+{
+	size_t size = a->size;
+
+	if (size == FZN_MAIL_SIZE_UNKNOWN && !a->body) {
+		uint8_t *bytes = NULL;
+
+		if (part_decoded(n, a, &bytes, &size))
+			free(bytes);
+		else
+			size = FZN_MAIL_SIZE_UNKNOWN;
+	}
+	return size;
+}
+
 static int part_row(void *ctx, const fzn_mail_attachment_t *a)
 {
 	struct parts_list *pl = ctx;
-	size_t size = a->size, wrote = 0, wrote_name = 0;
+	size_t size, wrote = 0, wrote_name = 0;
 	char head[32];
 	int m;
 
 	if (a->index < pl->from)
 		return 1;
-	if (size == FZN_MAIL_SIZE_UNKNOWN && !a->body) {
-		uint8_t *bytes = NULL;
-
-		if (part_decoded(pl->n, a, &bytes, &size))
-			free(bytes);
-		else
-			size = FZN_MAIL_SIZE_UNKNOWN;
-	}
+	size = part_size(pl->n, a);
 	if (size == FZN_MAIL_SIZE_UNKNOWN)
 		m = snprintf(head, sizeof(head), " -,");
 	else
@@ -2485,6 +2496,29 @@ static fzn_notes_err_t load_versions(fzn_node_notes_t *n, const uint8_t id[FZN_T
 	return err;
 }
 
+/* THE I-TH EARLIER VERSION as both listings say it (sec 1973): `*issuer`
+ * the key that wrote it, `*here` 1 with its text read into `note` -- both
+ * this function's own until it is called again. 0 where it does not read,
+ * which a listing passes over. */
+static int version_at(fzn_node_notes_t *n, const struct versions *v, size_t i, const uint8_t **issuer, int *here,
+                      fzn_note_t *note)
+{
+	static uint8_t bytes[FZN_RECORD_MAX_LEN];
+	static fzn_tree_node_t node;
+	fzn_record_t rec;
+	fzn_note_meta_t meta;
+	size_t len = 0;
+
+	if (fzn_notes_history_get(&n->store, v->at[i].row, bytes, sizeof(bytes), &len) != FZN_NOTES_OK
+	    || fzn_record_open(bytes, len, &rec) != FZN_RECORD_OK || fzn_tree_open(rec, &node) != FZN_TREE_OK)
+		return 0;
+	*issuer = fzn_record_issuer(rec);
+	*here = read_note(n, &n->store, &node, &meta, note) == FZN_NOTES_OK;
+	if (!*here)
+		memset(note, 0, sizeof(*note));
+	return 1;
+}
+
 /* `list history ID [FROM]`: `ok TOTAL FROM` and the note's earlier versions,
  * oldest first, each `MS,WRITER,here,TITLE` -- WRITER the first eight bytes
  * of its key in hex, the title escaped -- or `MS,WRITER,pending,` for one
@@ -2494,11 +2528,10 @@ static size_t history_list(fzn_node_notes_t *n, const uint8_t *at, size_t left, 
 {
 	static struct versions v;
 	static char detail[FZN_REPLY_MAX];
-	static uint8_t bytes[FZN_RECORD_MAX_LEN];
 	size_t limit = fzn_reply_ok_room(cap);
 	uint8_t id[FZN_TREE_ID_LEN];
 	const uint8_t *w;
-	size_t w_len, from = 0, used, i, len;
+	size_t w_len, from = 0, used, i;
 	fzn_notes_err_t err;
 	int k;
 
@@ -2521,26 +2554,16 @@ static size_t history_list(fzn_node_notes_t *n, const uint8_t *at, size_t left, 
 	used = (size_t)k;
 	for (i = from; i < v.count; i++) {
 		char item[64u + 3u * FZN_NOTE_TITLE_MAX];
-		fzn_record_t rec;
-		fzn_tree_node_t node;
-		fzn_note_meta_t meta;
+		const uint8_t *issuer;
 		fzn_note_t note;
 		size_t wrote = 0;
 		int m, here;
 
-		len = 0;
-		if (fzn_notes_history_get(&n->store, v.at[i].row, bytes, sizeof(bytes), &len)
-		            != FZN_NOTES_OK
-		    || fzn_record_open(bytes, len, &rec) != FZN_RECORD_OK
-		    || fzn_tree_open(rec, &node) != FZN_TREE_OK)
+		if (!version_at(n, &v, i, &issuer, &here, &note))
 			continue;
-		here = read_note(n, &n->store, &node, &meta, &note) == FZN_NOTES_OK;
 		m = snprintf(item, sizeof(item), " %llu,%02x%02x%02x%02x%02x%02x%02x%02x,%s,",
-		             (unsigned long long)v.at[i].ms, fzn_record_issuer(rec)[0],
-		             fzn_record_issuer(rec)[1], fzn_record_issuer(rec)[2],
-		             fzn_record_issuer(rec)[3], fzn_record_issuer(rec)[4],
-		             fzn_record_issuer(rec)[5], fzn_record_issuer(rec)[6],
-		             fzn_record_issuer(rec)[7], here ? "here" : "pending");
+		             (unsigned long long)v.at[i].ms, issuer[0], issuer[1], issuer[2], issuer[3], issuer[4],
+		             issuer[5], issuer[6], issuer[7], here ? "here" : "pending");
 		if (m < 0 || (size_t)m >= sizeof(item))
 			break;
 		if (here && escape(note.title, note.title_len, item + m, sizeof(item) - (size_t)m,
@@ -3828,49 +3851,36 @@ static void mail_made(void *ctx, const fzn_notes_import_entry_t *e, const uint8_
 	                                   (const uint8_t *)member, sizeof(member), 1, NULL, 0u);
 }
 
-static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
-                     size_t cap)
+/* A PAGE OF AN IMPORT, sec 991: into FOLDER from entry FROM, the export at
+ * PATH (AT, LEFT, as the verb takes it); `run` filled and each refused
+ * note handed to `on_refused` -- the one source of `add import` and its
+ * binary twin (sec 1973). 0 when the page ran, else the refusal, written
+ * in `reply` in the verb's words. */
+static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, const uint8_t folder[FZN_TREE_ID_LEN],
+                          size_t from, const uint8_t *at, size_t left, fzn_notes_import_refused_fn on_refused,
+                          void *refused_ctx, char *reply, size_t cap)
 {
-	static struct refused_names names;
-	static char detail[FZN_REPLY_MAX];
-	size_t limit = fzn_reply_ok_room(cap);
-	fzn_notes_import_run_t run;
 	struct beside beside;
 	char path[512], shown[96], within[512];
-	const uint8_t *w;
-	size_t w_len, idx = 0, r = no_content_store(n, reply, cap);
+	size_t idx = 0, r = no_content_store(n, reply, cap);
 	struct stat st;
 	int sniffed;
 	int k;
 
 	if (r)
 		return r;
-
-	memset(&run, 0, sizeof(run));
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, run.folder))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH");
-	/* A PAGE AT A TIME, sec 991: FROM, all digits, where the last answer's
-	 * NEXT said; a path is absolute, so the two are told apart. */
-	if (left && at[0] >= '0' && at[0] <= '9') {
-		size_t i;
-
-		if (!word(&at, &left, &w, &w_len))
-			return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH");
-		for (i = 0; i < w_len; i++) {
-			if (w[i] < '0' || w[i] > '9' || run.from > FZN_NOTES_MAX)
-				return say(reply, cap, FZN_REPLY_MALFORMED, "FROM is a count");
-			run.from = (run.from * 10u) + (size_t)(w[i] - '0');
-		}
-	}
-	run.batch = n->import_batch ? n->import_batch : FZN_NODE_NOTES_IMPORT_BATCH;
-	run.budget = n->import_budget ? n->import_budget : FZN_NODE_NOTES_IMPORT_BYTES;
-	run.made = mail_made;
-	run.made_ctx = n;
+	memset(run, 0, sizeof(*run));
+	memcpy(run->folder, folder, FZN_TREE_ID_LEN);
+	run->from = from;
+	run->batch = n->import_batch ? n->import_batch : FZN_NODE_NOTES_IMPORT_BATCH;
+	run->budget = n->import_budget ? n->import_budget : FZN_NODE_NOTES_IMPORT_BYTES;
+	run->made = mail_made;
+	run->made_ctx = n;
 	beside.n = n;
-	beside.run = &run;
+	beside.run = run;
 	beside.dir = path;
-	run.files = beside_bring;
-	run.files_ctx = &beside;
+	run->files = beside_bring;
+	run->files_ctx = &beside;
 	/* AN ABSOLUTE PATH ONLY, sec 662. */
 	if (left == 0u || left >= sizeof(path) || memchr(at, '\0', left) || at[0] != '/')
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH, PATH absolute");
@@ -3880,18 +3890,17 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	shown_name(path, shown, sizeof(shown));
 	/* INTO A FOLDER THIS NODE HOLDS, or the top: notes under an id nobody
 	 * holds would land where no listing reaches them. */
-	if (!fzn_tree_is_root(run.folder)) {
+	if (!fzn_tree_is_root(run->folder)) {
 		if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK
-		    || !find(n, run.folder, &idx))
+		    || !find(n, run->folder, &idx))
 			return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
 	}
 	if (stat(path, &st) != 0)
 		return say(reply, cap, FZN_REPLY_ERROR, "cannot read that path");
-	run.author = author_of(n);
-	run.now_ms = now(n);
-	memset(&names, 0, sizeof(names));
-	run.on_refused = name_refused;
-	run.refused_ctx = &names;
+	run->author = author_of(n);
+	run->now_ms = now(n);
+	run->on_refused = on_refused;
+	run->refused_ctx = refused_ctx;
 
 	/* A FILE BY WHAT IT HOLDS, and by its name only where that says nothing
 	 * -- a `.json` past the bound or empty is still refused and named as
@@ -3941,28 +3950,28 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 			 * Keep note is one entry whatever it holds, so it is counted
 			 * and not read (sec 991). A calendar is read, its entries
 			 * being its own. */
-			if (run.stopped) {
+			if (run->stopped) {
 				free(entries[i]);
 				continue;
 			}
-			if (run.seen < run.from && !ends_with(name, ".ics") && !ends_with(name, ".vcf")
+			if (run->seen < run->from && !ends_with(name, ".ics") && !ends_with(name, ".vcf")
 			    && !ends_with(name, ".mbox")) {
-				run.seen++;
+				run->seen++;
 				free(entries[i]);
 				continue;
 			}
 			k = snprintf(file, sizeof(file), "%s/%s", path, name);
 			if (k < 0 || (size_t)k >= sizeof(file))
-				fzn_notes_import_refuse(&run, FZN_NOTES_IMPORT_UNPARSED, (const uint8_t *)name,
+				fzn_notes_import_refuse(run, FZN_NOTES_IMPORT_UNPARSED, (const uint8_t *)name,
 				                        strlen(name));
 			else if (ends_with(name, ".ics"))
-				import_ics_file(&run, file, name);
+				import_ics_file(run, file, name);
 			else if (ends_with(name, ".vcf"))
-				import_vcf_file(&run, file, name);
+				import_vcf_file(run, file, name);
 			else if (ends_with(name, ".eml") || ends_with(name, ".mbox"))
-				import_mail_file(n, &run, file, name);
+				import_mail_file(n, run, file, name);
 			else
-				import_keep_file(&run, file, name);
+				import_keep_file(run, file, name);
 			free(entries[i]);
 		}
 		free(entries);
@@ -3974,31 +3983,65 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		if (!ics)
 			return say(reply, cap, FZN_REPLY_ERROR,
 			           too_big ? "past what one import reads" : "cannot read that file");
-		(void)fzn_notes_import_knotes(ics, len, fzn_notes_import_take, &run,
-		                              fzn_notes_import_refuse, &run);
-		(void)fzn_notes_import_events(ics, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
-		(void)fzn_notes_import_tasks(ics, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
+		(void)fzn_notes_import_knotes(ics, len, fzn_notes_import_take, run,
+		                              fzn_notes_import_refuse, run);
+		(void)fzn_notes_import_events(ics, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
+		(void)fzn_notes_import_tasks(ics, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
 		free(ics);
 	} else if (sniffed == 'v' || (!sniffed && ends_with(path, ".vcf"))) {
 		const char *base = strrchr(path, '/');
 
-		import_vcf_file(&run, path, base ? base + 1 : path);
+		import_vcf_file(run, path, base ? base + 1 : path);
 	} else if (sniffed == 'm' || (!sniffed && (ends_with(path, ".eml") || ends_with(path, ".mbox")))) {
 		const char *base = strrchr(path, '/');
 
-		import_mail_file(n, &run, path, base ? base + 1 : path);
+		import_mail_file(n, run, path, base ? base + 1 : path);
 	} else if (sniffed == 'j' || (!sniffed && ends_with(path, ".json"))) {
 		const char *base = strrchr(path, '/');
 
 		/* ITS FILES are beside it. */
 		(void)snprintf(within, sizeof(within), "%.*s", base ? (int)(base - path) : 0, path);
 		beside.dir = within;
-		import_keep_file(&run, path, base ? base + 1 : path);
+		import_keep_file(run, path, base ? base + 1 : path);
 	} else {
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           "a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a Takeout directory");
 	}
-	paging_page(&importing, shown, run.from, run.stopped ? run.next : 0u, 0u, run.now_ms);
+	paging_page(&importing, shown, run->from, run->stopped ? run->next : 0u, 0u, run->now_ms);
+	return 0;
+}
+
+static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
+                     size_t cap)
+{
+	static struct refused_names names;
+	static char detail[FZN_REPLY_MAX];
+	size_t limit = fzn_reply_ok_room(cap);
+	fzn_notes_import_run_t run;
+	uint8_t folder[FZN_TREE_ID_LEN];
+	const uint8_t *w;
+	size_t w_len, from = 0, r;
+	int k;
+
+	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, folder))
+		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH");
+	/* A PAGE AT A TIME, sec 991: FROM, all digits, where the last answer's
+	 * NEXT said; a path is absolute, so the two are told apart. */
+	if (left && at[0] >= '0' && at[0] <= '9') {
+		size_t i;
+
+		if (!word(&at, &left, &w, &w_len))
+			return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH");
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9' || from > FZN_NOTES_MAX)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "FROM is a count");
+			from = (from * 10u) + (size_t)(w[i] - '0');
+		}
+	}
+	memset(&names, 0, sizeof(names));
+	r = import_page(n, &run, folder, from, at, left, name_refused, &names, reply, cap);
+	if (r)
+		return r;
 	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
 	             run.undated, run.refused, run.pending, run.attached, run.updated,
 	             run.stopped ? run.next : (size_t)0);
@@ -4753,6 +4796,199 @@ static fzn_status_t status_of(fzn_notes_err_t err)
 static int binary_calendar(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx,
                            int *done);
 
+/* ---- a mail's parts, a note's versions, and an import, in binary ---- */
+
+/* EACH PART a row, as the walk hands them over. */
+struct parts_put {
+	const fzn_node_notes_t *n;
+	fzn_node_notes_put_t put;
+	void *put_ctx;
+	int ok; /* 1 going, 0 the answer lost, -1 a row that would not write */
+};
+
+static int part_put(void *ctx, const fzn_mail_attachment_t *a)
+{
+	static uint8_t row[FZN_NODE_NOTES_BINARY_MAX], out[FZN_NODE_NOTES_BINARY_MAX + 8u];
+	struct parts_put *pp = ctx;
+	const size_t size = part_size(pp->n, a), type_len = strlen(a->type);
+	uint32_t row_len = 0, out_len = 0;
+
+	/* A TYPE OR A NAME PAST WHAT A ROW HOLDS is cut, as a reader shows it. */
+	if (fzn_notes_local_part_row_build(row, sizeof(row), (uint8_t)(size != FZN_MAIL_SIZE_UNKNOWN),
+	                                   size != FZN_MAIL_SIZE_UNKNOWN ? (uint64_t)size : 0u, (const uint8_t *)a->type,
+	                                   (uint32_t)(type_len > 255u ? 255u : type_len), (const uint8_t *)a->name,
+	                                   (uint32_t)(a->name_len > 1023u ? 1023u : a->name_len), &row_len)
+	            != SITU_OK
+	    || fzn_notes_local_message_build_part_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len, &out_len)
+	               != SITU_OK) {
+		pp->ok = -1;
+		return 0;
+	}
+	if (!pp->put(pp->put_ctx, out, out_len)) {
+		pp->ok = 0;
+		return 0;
+	}
+	return 1;
+}
+
+/* THE REFUSED NOTES OF AN IMPORT'S PAGE, each kept as its row, whole, as
+ * far as the room holds them: the counts are all of them. */
+struct refused_rows {
+	uint8_t bytes[32768];
+	size_t used;
+};
+
+static void refused_row(void *ctx, fzn_notes_import_refusal_t why, const uint8_t *title, size_t title_len)
+{
+	struct refused_rows *rr = (struct refused_rows *)ctx;
+	const char *word = refusal_word(why);
+	uint8_t row[300];
+	uint32_t row_len = 0, out_len = 0;
+
+	if (!title_len) {
+		title = (const uint8_t *)"(untitled)";
+		title_len = 10u;
+	}
+	if (title_len > 255u)
+		title_len = 255u;
+	if (rr->used + 2u >= sizeof(rr->bytes)
+	    || fzn_notes_local_import_refused_build(row, sizeof(row), (const uint8_t *)word, (uint32_t)strlen(word), title,
+	                                            (uint32_t)title_len, &row_len)
+	               != SITU_OK
+	    || fzn_notes_local_message_build_import_refused(rr->bytes + rr->used + 2u,
+	                                                    (uint32_t)(sizeof(rr->bytes) - rr->used - 2u),
+	                                                    (uint8_t)FZN_CMD_NOTES, row, row_len, &out_len)
+	               != SITU_OK)
+		return;
+	rr->bytes[rr->used] = (uint8_t)(out_len >> 8);
+	rr->bytes[rr->used + 1u] = (uint8_t)out_len;
+	rr->used += 2u + out_len;
+}
+
+/* A MAIL'S PARTS, A NOTE'S EARLIER VERSIONS AND A PAGE OF AN IMPORT ON THE
+ * LOCAL LEG, sec 1973: each from the gathering its verb's answer is cut
+ * from -- the parts' sizes, the versions, the import's page -- a row each
+ * and then ok, so text and binary cannot say two things. 0 when `v` is
+ * none of these, for the caller to go on. */
+static int binary_lists(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t put, void *put_ctx, int *done)
+{
+	static uint8_t row[FZN_NODE_NOTES_BINARY_MAX], out[FZN_NODE_NOTES_BINARY_MAX + 8u];
+	static fzn_note_t note;
+	const unsigned op = (unsigned)fzn_notes_local_message_op_get(v);
+	uint32_t row_len = 0, out_len = 0;
+	situ_view_t b;
+	fzn_notes_err_t err;
+	size_t i;
+
+	*done = 1;
+	if (op == FZN_NOTES_LOCAL_OP_PARTS) {
+		struct parts_put pp;
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		size_t idx = 0;
+
+		/* THIS USER'S OWN MAIL, as `get note ID parts` reads it. */
+		if (fzn_notes_local_message_body_parts_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a parts request");
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return binary_status(put, put_ctx, status_of(err), fzn_notes_err_str(err));
+		node = fzn_tree_is_root(fzn_notes_local_note_id_id_ptr(b)) ? NULL
+		                                                           : find(n, fzn_notes_local_note_id_id_ptr(b), &idx);
+		if (!node)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, fzn_notes_err_str(FZN_NOTES_ERR_ABSENT));
+		err = read_note(n, &n->store, node, &meta, &note);
+		if (err == FZN_NOTES_ERR_PENDING)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the text is not here yet");
+		if (err != FZN_NOTES_OK)
+			return binary_status(put, put_ctx, status_of(err), fzn_notes_err_str(err));
+		if (node->content_type != FZN_NOTE_TYPE_MAIL)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "not a mail");
+		pp.n = n;
+		pp.put = put;
+		pp.put_ctx = put_ctx;
+		pp.ok = 1;
+		(void)fzn_mail_attachments_each(note.text, note.text_len, part_put, &pp);
+		if (pp.ok < 0)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a part would not list");
+		return pp.ok && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	if (op == FZN_NOTES_LOCAL_OP_VERSIONS) {
+		static struct versions vs;
+		size_t from;
+
+		if (fzn_notes_local_message_body_versions_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a versions request");
+		from = fzn_notes_local_versions_from_get(b);
+		err = load_versions(n, fzn_notes_local_versions_id_ptr(b), &vs);
+		if (err != FZN_NOTES_OK)
+			return binary_status(put, put_ctx, status_of(err), fzn_notes_err_str(err));
+		if (from > vs.count)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "past the last version");
+		for (i = from; i < vs.count; i++) {
+			static const uint8_t none[8];
+			const uint8_t *issuer;
+			int here;
+
+			/* ONE THAT DOES NOT READ is still a row, unsigned and not here,
+			 * so a row's place stays the number `write_out` takes. */
+			if (!version_at(n, &vs, i, &issuer, &here, &note)) {
+				issuer = none;
+				here = 0;
+				memset(&note, 0, sizeof(note));
+			}
+			if (fzn_notes_local_version_row_build(row, sizeof(row), vs.at[i].ms, issuer, (uint8_t)here,
+			                                      note.title_len ? note.title : none,
+			                                      (uint32_t)(note.title_len > 255u ? 255u : note.title_len),
+			                                      &row_len)
+			            != SITU_OK
+			    || fzn_notes_local_message_build_version_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row,
+			                                                 row_len, &out_len)
+			               != SITU_OK)
+				return binary_status(put, put_ctx, FZN_STATUS_ERROR, "a version would not list");
+			if (!put(put_ctx, out, out_len))
+				return 0;
+		}
+		return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	if (op == FZN_NOTES_LOCAL_OP_IMPORT) {
+		static struct refused_rows rr;
+		static char reply[FZN_REPLY_MAX];
+		fzn_notes_import_run_t run;
+		size_t r;
+
+		if (fzn_notes_local_message_body_import_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not an import");
+		rr.used = 0;
+		r = import_page(n, &run, fzn_notes_local_import_parent_ptr(b), fzn_notes_local_import_from_get(b),
+		                fzn_notes_local_import_path_ptr(b), fzn_notes_local_import_path_len_get(b), refused_row,
+		                &rr, reply, sizeof(reply));
+		if (r)
+			return verb_status(put, put_ctx, reply, r);
+		if (fzn_notes_local_import_done_build(row, sizeof(row), (uint32_t)run.imported, (uint32_t)run.already,
+		                                      (uint32_t)run.undated, (uint32_t)run.refused, (uint32_t)run.pending,
+		                                      (uint32_t)run.attached, (uint32_t)run.updated,
+		                                      (uint32_t)(run.stopped ? run.next : 0u), &row_len)
+		            != SITU_OK
+		    || fzn_notes_local_message_build_import_done(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
+		                                                 &out_len)
+		               != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the page's counts would not write");
+		if (!put(put_ctx, out, out_len))
+			return 0;
+		for (i = 0; i + 2u <= rr.used;) {
+			const size_t one = ((size_t)rr.bytes[i] << 8) | rr.bytes[i + 1u];
+
+			if (!put(put_ctx, rr.bytes + i + 2u, one))
+				return 0;
+			i += 2u + one;
+		}
+		return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	}
+	*done = 0;
+	return 0;
+}
+
 int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t *msg, size_t len,
                           fzn_node_notes_put_t put, void *put_ctx)
 {
@@ -4791,6 +5027,13 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	{
 		int done = 0;
 		const int r = binary_calendar(n, v, put, put_ctx, &done);
+
+		if (done)
+			return r;
+	}
+	{
+		int done = 0;
+		const int r = binary_lists(n, v, put, put_ctx, &done);
 
 		if (done)
 			return r;

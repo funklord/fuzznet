@@ -8,6 +8,28 @@
 
 #include "files_local.h"
 
+
+static inline uint8_t fzn_files_local_dup_copy_row_lossless_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_files_local_dup_copy_row_here_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_files_local_dup_copy_row_kept_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+static situ_err_t fzn_files_local_dup_copy_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_files_local_music_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
 
 situ_err_t fzn_files_local_nothing_check(situ_view_t view, uint32_t *which)
@@ -1078,6 +1100,322 @@ situ_err_t fzn_files_local_fetch_at_validate(situ_view_t view)
 	return fzn_files_local_fetch_at_check(view, NULL);
 }
 
+situ_err_t fzn_files_local_shared_with_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILES_LOCAL_SHARED_WITH_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* shared_with.who_len [min = 1] */
+	if (fzn_files_local_shared_with_who_len_get(view) < 1) {
+		*which = FZN_FILES_LOCAL_SHARED_WITH_WHO_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* shared_with.who_len [max = 64] */
+	if (fzn_files_local_shared_with_who_len_get(view) > 64) {
+		*which = FZN_FILES_LOCAL_SHARED_WITH_WHO_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* shared_with.who: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
+		*which = FZN_FILES_LOCAL_SHARED_WITH_WHO_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_files_local_shared_with_validate(situ_view_t view)
+{
+	return fzn_files_local_shared_with_check(view, NULL);
+}
+
+situ_err_t fzn_files_local_shared_file_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILES_LOCAL_SHARED_FILE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_files_local_shared_file_validate(situ_view_t view)
+{
+	return fzn_files_local_shared_file_check(view, NULL);
+}
+
+situ_err_t fzn_files_local_holder_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILES_LOCAL_HOLDER_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* holder_row.here [max = 1] */
+	if (fzn_files_local_holder_row_here_get(view) > 1) {
+		*which = FZN_FILES_LOCAL_HOLDER_ROW_HERE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_files_local_holder_row_validate(situ_view_t view)
+{
+	return fzn_files_local_holder_row_check(view, NULL);
+}
+
+situ_err_t fzn_files_local_dup_from_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILES_LOCAL_DUP_FROM_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_files_local_dup_from_validate(situ_view_t view)
+{
+	return fzn_files_local_dup_from_check(view, NULL);
+}
+
+situ_err_t fzn_files_local_dup_member_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILES_LOCAL_DUP_MEMBER_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_member.first [max = 1] */
+	if (fzn_files_local_dup_member_first_get(view) > 1) {
+		*which = FZN_FILES_LOCAL_DUP_MEMBER_FIRST_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_member.how_len [min = 1] */
+	if (fzn_files_local_dup_member_how_len_get(view) < 1) {
+		*which = FZN_FILES_LOCAL_DUP_MEMBER_HOW_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_member.how_len [max = 15] */
+	if (fzn_files_local_dup_member_how_len_get(view) > 15) {
+		*which = FZN_FILES_LOCAL_DUP_MEMBER_HOW_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_member.how: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 2u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u])))) {
+		*which = FZN_FILES_LOCAL_DUP_MEMBER_HOW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_member.root: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_member_root_offset(view), 32u)) {
+		*which = FZN_FILES_LOCAL_DUP_MEMBER_ROOT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_files_local_dup_member_validate(situ_view_t view)
+{
+	return fzn_files_local_dup_member_check(view, NULL);
+}
+
+situ_err_t fzn_files_local_dup_copy_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_files_local_dup_copy_row_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
+
+	if (view.limit < FZN_FILES_LOCAL_DUP_COPY_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.how_len [min = 1] */
+	if (fzn_files_local_dup_copy_row_how_len_get(view) < 1) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOW_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.how_len [max = 15] */
+	if (fzn_files_local_dup_copy_row_how_len_get(view) > 15) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOW_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.how: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 65u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[64u])))) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.bytes: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_bytes_offset(view), 8u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_BYTES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.duration_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_duration_ms_offset(view), 8u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_DURATION_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.width: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_width_offset(view), 4u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_WIDTH_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.height: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_height_offset(view), 4u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HEIGHT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.lossless: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_lossless_offset(view), 1u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_LOSSLESS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.lossless [max = 2] */
+	if (fzn_files_local_dup_copy_row_lossless_get(view) > 2) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_LOSSLESS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.here: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_here_offset(view), 1u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HERE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.here [max = 1] */
+	if (fzn_files_local_dup_copy_row_here_get(view) > 1) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HERE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.holders: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_holders_offset(view), 4u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOLDERS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.kept: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_files_local_dup_copy_row_kept_offset(view), 1u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_KEPT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.kept [max = 2] */
+	if (fzn_files_local_dup_copy_row_kept_get(view) > 2) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_KEPT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_files_local_dup_copy_row_validate(situ_view_t view)
+{
+	return fzn_files_local_dup_copy_row_check(view, NULL);
+}
+
 situ_err_t fzn_files_local_message_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -1110,12 +1448,12 @@ situ_err_t fzn_files_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_files_local_message_op_get(view) == 128u ? 0u : (fzn_files_local_message_op_get(view) == 129u ? (fzn_files_local_message_body_library_row_extent(view)) : (fzn_files_local_message_op_get(view) == 130u ? 32u : (fzn_files_local_message_op_get(view) == 131u ? 32u : (fzn_files_local_message_op_get(view) == 132u ? 31u : (fzn_files_local_message_op_get(view) == 133u ? 32u : (fzn_files_local_message_op_get(view) == 134u ? (fzn_files_local_message_body_share_extent(view)) : (fzn_files_local_message_op_get(view) == 135u ? 32u : (fzn_files_local_message_op_get(view) == 136u ? (fzn_files_local_message_body_share_row_extent(view)) : (fzn_files_local_message_op_get(view) == 137u ? (fzn_files_local_message_body_catalog_add_extent(view)) : (fzn_files_local_message_op_get(view) == 138u ? 32u : (fzn_files_local_message_op_get(view) == 139u ? 4u : (fzn_files_local_message_op_get(view) == 140u ? 12u : (fzn_files_local_message_op_get(view) == 141u ? 0u : (fzn_files_local_message_op_get(view) == 142u ? (fzn_files_local_message_body_music_row_extent(view)) : (fzn_files_local_message_op_get(view) == 143u ? 0u : (fzn_files_local_message_op_get(view) == 144u ? (fzn_files_local_message_body_photo_row_extent(view)) : (fzn_files_local_message_op_get(view) == 145u ? 32u : (fzn_files_local_message_op_get(view) == 146u ? 4u : (fzn_files_local_message_op_get(view) == 147u ? 16u : (fzn_files_local_message_op_get(view) == 148u ? 32u : (fzn_files_local_message_op_get(view) == 149u ? 9u : (fzn_files_local_message_op_get(view) == 150u ? (fzn_files_local_message_body_word_extent(view)) : (fzn_files_local_message_op_get(view) == 151u ? 33u : (fzn_files_local_message_op_get(view) == 152u ? 0u : (fzn_files_local_message_op_get(view) == 153u ? 48u : (fzn_files_local_message_op_get(view) == 154u ? 40u : 0u))))))))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_files_local_message_op_get(view) == 128u ? 0u : (fzn_files_local_message_op_get(view) == 129u ? (fzn_files_local_message_body_library_row_extent(view)) : (fzn_files_local_message_op_get(view) == 130u ? 32u : (fzn_files_local_message_op_get(view) == 131u ? 32u : (fzn_files_local_message_op_get(view) == 132u ? 31u : (fzn_files_local_message_op_get(view) == 133u ? 32u : (fzn_files_local_message_op_get(view) == 134u ? (fzn_files_local_message_body_share_extent(view)) : (fzn_files_local_message_op_get(view) == 135u ? 32u : (fzn_files_local_message_op_get(view) == 136u ? (fzn_files_local_message_body_share_row_extent(view)) : (fzn_files_local_message_op_get(view) == 137u ? (fzn_files_local_message_body_catalog_add_extent(view)) : (fzn_files_local_message_op_get(view) == 138u ? 32u : (fzn_files_local_message_op_get(view) == 139u ? 4u : (fzn_files_local_message_op_get(view) == 140u ? 12u : (fzn_files_local_message_op_get(view) == 141u ? 0u : (fzn_files_local_message_op_get(view) == 142u ? (fzn_files_local_message_body_music_row_extent(view)) : (fzn_files_local_message_op_get(view) == 143u ? 0u : (fzn_files_local_message_op_get(view) == 144u ? (fzn_files_local_message_body_photo_row_extent(view)) : (fzn_files_local_message_op_get(view) == 145u ? 32u : (fzn_files_local_message_op_get(view) == 146u ? 4u : (fzn_files_local_message_op_get(view) == 147u ? 16u : (fzn_files_local_message_op_get(view) == 148u ? 32u : (fzn_files_local_message_op_get(view) == 149u ? 9u : (fzn_files_local_message_op_get(view) == 150u ? (fzn_files_local_message_body_word_extent(view)) : (fzn_files_local_message_op_get(view) == 151u ? 33u : (fzn_files_local_message_op_get(view) == 152u ? 0u : (fzn_files_local_message_op_get(view) == 153u ? 48u : (fzn_files_local_message_op_get(view) == 154u ? 40u : (fzn_files_local_message_op_get(view) == 155u ? (fzn_files_local_message_body_shared_with_extent(view)) : (fzn_files_local_message_op_get(view) == 156u ? 32u : (fzn_files_local_message_op_get(view) == 157u ? 32u : (fzn_files_local_message_op_get(view) == 158u ? 33u : (fzn_files_local_message_op_get(view) == 159u ? 4u : (fzn_files_local_message_op_get(view) == 160u ? (fzn_files_local_message_body_dup_member_extent(view)) : (fzn_files_local_message_op_get(view) == 161u ? 4u : (fzn_files_local_message_op_get(view) == 162u ? (fzn_files_local_message_body_dup_copy_row_extent(view)) : 0u))))))))))))))))))))))))))))))))))))) {
 		*which = FZN_FILES_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.library, op.library_row, op.library_file, op.file, op.file_row, op.remove, op.share, op.shares, op.share_row, op.catalog_add, op.tags, op.tags_page, op.tags_done, op.music, op.music_row, op.photos, op.photo_row, op.sound, op.sound_page, op.sound_done, op.music_file, op.put_cancel, op.word, op.keep, op.duplicates, op.duplicates_row, op.fetch_at, and `default: error` for the rest. */
-	if (fzn_files_local_message_op_get(view) != 128u && fzn_files_local_message_op_get(view) != 129u && fzn_files_local_message_op_get(view) != 130u && fzn_files_local_message_op_get(view) != 131u && fzn_files_local_message_op_get(view) != 132u && fzn_files_local_message_op_get(view) != 133u && fzn_files_local_message_op_get(view) != 134u && fzn_files_local_message_op_get(view) != 135u && fzn_files_local_message_op_get(view) != 136u && fzn_files_local_message_op_get(view) != 137u && fzn_files_local_message_op_get(view) != 138u && fzn_files_local_message_op_get(view) != 139u && fzn_files_local_message_op_get(view) != 140u && fzn_files_local_message_op_get(view) != 141u && fzn_files_local_message_op_get(view) != 142u && fzn_files_local_message_op_get(view) != 143u && fzn_files_local_message_op_get(view) != 144u && fzn_files_local_message_op_get(view) != 145u && fzn_files_local_message_op_get(view) != 146u && fzn_files_local_message_op_get(view) != 147u && fzn_files_local_message_op_get(view) != 148u && fzn_files_local_message_op_get(view) != 149u && fzn_files_local_message_op_get(view) != 150u && fzn_files_local_message_op_get(view) != 151u && fzn_files_local_message_op_get(view) != 152u && fzn_files_local_message_op_get(view) != 153u && fzn_files_local_message_op_get(view) != 154u) {
+	/* message.body: an arm for op.library, op.library_row, op.library_file, op.file, op.file_row, op.remove, op.share, op.shares, op.share_row, op.catalog_add, op.tags, op.tags_page, op.tags_done, op.music, op.music_row, op.photos, op.photo_row, op.sound, op.sound_page, op.sound_done, op.music_file, op.put_cancel, op.word, op.keep, op.duplicates, op.duplicates_row, op.fetch_at, op.shared_with, op.shared_file, op.holders, op.holder_row, op.dup_groups, op.dup_member, op.dup_copies, op.dup_copy_row, and `default: error` for the rest. */
+	if (fzn_files_local_message_op_get(view) != 128u && fzn_files_local_message_op_get(view) != 129u && fzn_files_local_message_op_get(view) != 130u && fzn_files_local_message_op_get(view) != 131u && fzn_files_local_message_op_get(view) != 132u && fzn_files_local_message_op_get(view) != 133u && fzn_files_local_message_op_get(view) != 134u && fzn_files_local_message_op_get(view) != 135u && fzn_files_local_message_op_get(view) != 136u && fzn_files_local_message_op_get(view) != 137u && fzn_files_local_message_op_get(view) != 138u && fzn_files_local_message_op_get(view) != 139u && fzn_files_local_message_op_get(view) != 140u && fzn_files_local_message_op_get(view) != 141u && fzn_files_local_message_op_get(view) != 142u && fzn_files_local_message_op_get(view) != 143u && fzn_files_local_message_op_get(view) != 144u && fzn_files_local_message_op_get(view) != 145u && fzn_files_local_message_op_get(view) != 146u && fzn_files_local_message_op_get(view) != 147u && fzn_files_local_message_op_get(view) != 148u && fzn_files_local_message_op_get(view) != 149u && fzn_files_local_message_op_get(view) != 150u && fzn_files_local_message_op_get(view) != 151u && fzn_files_local_message_op_get(view) != 152u && fzn_files_local_message_op_get(view) != 153u && fzn_files_local_message_op_get(view) != 154u && fzn_files_local_message_op_get(view) != 155u && fzn_files_local_message_op_get(view) != 156u && fzn_files_local_message_op_get(view) != 157u && fzn_files_local_message_op_get(view) != 158u && fzn_files_local_message_op_get(view) != 159u && fzn_files_local_message_op_get(view) != 160u && fzn_files_local_message_op_get(view) != 161u && fzn_files_local_message_op_get(view) != 162u) {
 		*which = FZN_FILES_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -1632,6 +1970,158 @@ situ_err_t fzn_files_local_message_check(situ_view_t view, uint32_t *which)
 			return got;
 		}
 	}
+	/* message.body.shared_with: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 155u) ? fzn_files_local_message_body_shared_with_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_shared_with_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_SHARED_WITH_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.shared_file: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 156u) ? fzn_files_local_message_body_shared_file_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_shared_file_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_SHARED_FILE_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.holders: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 157u) ? fzn_files_local_message_body_holders_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_file_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_HOLDERS_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.holder_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 158u) ? fzn_files_local_message_body_holder_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_holder_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_HOLDER_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.dup_groups: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 159u) ? fzn_files_local_message_body_dup_groups_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_dup_from_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_DUP_GROUPS_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.dup_member: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 160u) ? fzn_files_local_message_body_dup_member_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_dup_member_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_DUP_MEMBER_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.dup_copies: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 161u) ? fzn_files_local_message_body_dup_copies_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_dup_from_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_DUP_COPIES_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.dup_copy_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_files_local_message_op_get(view) != 162u) ? fzn_files_local_message_body_dup_copy_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_files_local_dup_copy_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_FILES_LOCAL_MESSAGE_BODY_DUP_COPY_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
 	return SITU_OK;
 }
 
@@ -1640,6 +2130,186 @@ situ_err_t fzn_files_local_message_validate(situ_view_t view)
 	return fzn_files_local_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_files_local_dup_copy_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_bytes = 0u;
+	uint32_t o_duration_ms = 0u;
+	uint32_t o_width = 0u;
+	uint32_t o_height = 0u;
+	uint32_t o_lossless = 0u;
+	uint32_t o_here = 0u;
+	uint32_t o_holders = 0u;
+	uint32_t o_kept = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_FILES_LOCAL_DUP_COPY_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (65u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 65u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[64u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_bytes = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_duration_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_width = at;
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	o_height = at;
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	o_lossless = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_here = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_holders = at;
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	o_kept = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILES_LOCAL_DUP_COPY_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.how_len [min = 1] */
+	if (fzn_files_local_dup_copy_row_how_len_get(view) < 1) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOW_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.how_len [max = 15] */
+	if (fzn_files_local_dup_copy_row_how_len_get(view) > 15) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOW_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.how: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 65u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[64u])))) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.bytes: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_bytes, 8u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_BYTES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.duration_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_duration_ms, 8u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_DURATION_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.width: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_width, 4u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_WIDTH_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.height: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_height, 4u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HEIGHT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.lossless: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_lossless, 1u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_LOSSLESS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.lossless [max = 2] */
+	if (fzn_files_local_dup_copy_row_lossless_get_from(view, o_lossless) > 2) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_LOSSLESS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.here: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_here, 1u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HERE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.here [max = 1] */
+	if (fzn_files_local_dup_copy_row_here_get_from(view, o_here) > 1) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HERE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* dup_copy_row.holders: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_holders, 4u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_HOLDERS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.kept: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_kept, 1u)) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_KEPT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* dup_copy_row.kept [max = 2] */
+	if (fzn_files_local_dup_copy_row_kept_get_from(view, o_kept) > 2) {
+		*which = FZN_FILES_LOCAL_DUP_COPY_ROW_KEPT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
 
 static situ_err_t fzn_files_local_music_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
 {

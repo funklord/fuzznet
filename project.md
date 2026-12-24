@@ -96459,3 +96459,36 @@ host has no address and its estate no manifest entry"), which a window already a
 offering an address (sec 1561).
 
 **Tests:** `tool/live_no_card.py`. Sabotage: one entry (the words).
+## 1973. The local leg in binary: the paged lists, a mail's parts to the duplicates, 2026-12-24 {#local-binary-lists}
+
+Status:  settled 2026-12-24
+Decides: local-binary-lists
+
+Sec 1101's step 2 for seven calls that read a paged list of escaped text: a mail's parts, a
+note's earlier versions, a page of an import, what a contact may fetch from this host, who holds
+a file, and the duplicates' groups and copies. No new category: ops 155 to 161 of
+`node/notes_local.situ` (FZN_CMD_NOTES, 8) and 155 to 162 of `node/files_local.situ`
+(FZN_CMD_FILES, 1). The typed client asks in binary first and by the verb where the node is one of
+before (a STATUS malformed first); every signature in `local/rpc.h` is as it was.
+
+**One gathering, two answers.** Each verb's gathering is split out of its text handler and the
+binary answer cut from the same thing: `part_size`, `version_at` and `import_page` in
+`node/notes.c`; `files_shared_with`, `files_shared_who`, `catalog_holders_of`,
+`duplicates_copy_of` and `duplicates_how` in `node/daemon.c`. A list answers a row each, whole,
+then a STATUS ok -- no pages, as the agenda's (sec 1957) -- so `*next` and `*total` are the
+client's: `from` plus the rows. An import stays a page a request (sec 991, the node answering its
+other callers between pages): its counts a row, each refused note a row, then ok, or a STATUS in
+the verb's words. A binary import tells the subscribers `import`, as the verb does.
+
+**What the rows say that the lines did not:** a holder row carries the host's whole key and
+whether it is this host, where the line gave sixteen hex and the client asked `get identity` to
+tell; a version that does not read is still a row, unsigned and not here, so a row's place stays
+the number `write_out` takes -- the text listing passes over it and shifts the rest.
+
+**Tests:** `local/test/rpc_test.c` `test_paged_lists_in_binary` (each request's bytes, the rows
+read back, a group of one copy refused, a contact the node does not know said so, a node of
+before asked by its verb); `node/test/notes_test.c` asks the parts, versions and an import in
+binary of the notes the text tests made; `wire/test/notes_local_vectors` and
+`files_local_vectors` (fifteen vectors more, by hand); `rpc_probe` in `live_rpc` a holds a fresh
+host's versions, shares, holders and duplicates to the binary leg; live `live_duplicates` e reads
+the groups through the CLI. Twelve sabotage entries (sec 1973 in `tool/sabotage.py`).

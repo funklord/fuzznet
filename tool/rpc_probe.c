@@ -13,6 +13,7 @@
 #include "../local/rpc_err.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static fzn_rpc_t c;
@@ -45,6 +46,23 @@ static void probe_invite(void *ctx, const fzn_rpc_invite_t *one)
 {
 	if (!strcmp(one->machine, "probe-phone"))
 		++*(size_t *)ctx;
+}
+
+/* A GROUP OR A COPY OF THE DUPLICATES: a fresh host has none to hand over. */
+static int probe_group(void *ctx, const char *how, const uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN], size_t n)
+{
+	(void)ctx;
+	(void)how;
+	(void)roots;
+	(void)n;
+	return 1;
+}
+
+static int probe_copy(void *ctx, const fzn_rpc_duplicate_copy_t *copy)
+{
+	(void)ctx;
+	(void)copy;
+	return 1;
 }
 
 /* THE ESTATE'S DEVICES AND MACHINES IN BINARY, sec 1955: what a fresh host
@@ -356,6 +374,25 @@ int main(int argc, char **argv)
 			failed++;
 			fprintf(stderr, "rpc_probe: a call to nobody was rung: %d %s\n", rc, c.error);
 		}
+	}
+
+	/* THE PAGED LISTS IN BINARY, sec 1973: each answered in binary and read
+	 * -- a fresh host's, so each comes back empty, and whole. */
+	{
+		static fzn_rpc_note_version_t versions[4];
+		static fzn_rpc_root_t *roots;
+		uint8_t root[32], prefix[4][8];
+		size_t room = 0, next = 0;
+		int here = 0;
+
+		memset(root, 0x3c, sizeof root);
+		BINARY(fzn_rpc_note_versions, root, 0, versions, 4, &count, &total);
+		BINARY(fzn_rpc_file_shared_with, "0000000000000000000000000000000000000000000000000000000000000000",
+		       &roots, &room, &count);
+		BINARY(fzn_rpc_library_holders, root, prefix, 4, &count, &total, &here);
+		BINARY(fzn_rpc_library_duplicates, 0, &total, &next, probe_group, NULL);
+		BINARY(fzn_rpc_library_duplicate_copies, 0, &total, &next, probe_copy, NULL);
+		free(roots);
 	}
 
 	if (failed) {

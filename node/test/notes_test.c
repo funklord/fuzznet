@@ -2738,6 +2738,27 @@ static void test_import_vcard(void)
 			CHECK(bfd >= 0 && close(bfd) == 0 && put_file(bpath, born, sizeof(born) - 1u), "fixture: two birthdays");
 			snprintf(iline, sizeof(iline), "add import %s %s", folder, bpath);
 			CHECK(ask(iline) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u), "fixture: imported");
+			/* AN IMPORT IN BINARY, sec 1973: the same file again is two
+			 * held already, then ok; a path not there refused in the
+			 * verb's words. */
+			{
+				uint8_t ask_msg[40 + 96] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_IMPORT };
+				const size_t plen = strlen(bpath);
+
+				hex_id(folder, ask_msg + 2);
+				ask_msg[39] = (uint8_t)plen;
+				memcpy(ask_msg + 40, bpath, plen);
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 40u + plen, bput, NULL)
+				              && n_said == 2u && said[0][1] == FZN_NOTES_LOCAL_OP_IMPORT_DONE && said[0][5] == 0u
+				              && said[0][9] == 2u && status_at(1, FZN_STATUS_OK),
+				      "an import asked in binary was not its counts, two held already, then ok");
+				ask_msg[40 + plen - 1u] = '#';
+				n_said = 0;
+				CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, 40u + plen, bput, NULL)
+				              && n_said == 1u && status_at(0, FZN_STATUS_ERROR),
+				      "an import of a path not there asked in binary was not refused");
+			}
 			CHECK(ask("list agenda 1898640000 1898726400") == FZN_REPLY_OK
 			              && !strncmp(detail_of(), "1 0 1898640000,1898726400,1,5,", 30u) && has(",Ada"),
 			      "Ada's birthday, given with no year, a whole day on the 2nd of March 2030");
@@ -3503,6 +3524,19 @@ static void test_import_vcard(void)
 		      "its photo listed: decoded size, type, name");
 		snprintf(bline, sizeof(bline), "get note %s parts 1", bid);
 		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 1"), "a page past the last is empty");
+		/* AND IN BINARY, sec 1973: the one part a row, measured, then ok. */
+		{
+			uint8_t ask_msg[34] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_PARTS };
+
+			hex_id(bid, ask_msg + 2);
+			n_said = 0;
+			CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, sizeof(ask_msg), bput, NULL)
+			              && n_said == 2u && said[0][1] == FZN_NOTES_LOCAL_OP_PART_ROW && said[0][2] == 1u
+			              && said[0][8] == 0x03u && said[0][9] == 0xa0u && said[0][10] == 0x20u
+			              && said[0][11] == 10u && !memcmp(said[0] + 12, "image/jpeg", 10u)
+			              && said[0][23] == 8u && !memcmp(said[0] + 24, "trip.jpg", 8u) && status_at(1, FZN_STATUS_OK),
+			      "a mail's part asked in binary was not its row, measured, then ok");
+		}
 		snprintf(bline, sizeof(bline), "get note %s part 0 %s", bid, out_path);
 		got = 0;
 		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "237600") && (f = fopen(out_path, "rb")) != NULL
@@ -4120,6 +4154,23 @@ static void test_history(void)
 	              && (b = strstr(detail_of(), ",here,second")) != NULL && a < b
 	              && !has(",third"),
 	      "two edits did not leave the two earlier versions, oldest first");
+	/* AND IN BINARY, sec 1973: from the second, its row, then ok. */
+	{
+		uint8_t ask_msg[38] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_VERSIONS };
+
+		hex_id(note, ask_msg + 2);
+		ask_msg[37] = 1u;
+		n_said = 0;
+		CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, sizeof(ask_msg), bput, NULL)
+		              && n_said == 2u && said[0][1] == FZN_NOTES_LOCAL_OP_VERSION_ROW && said[0][18] == 1u
+		              && said[0][19] == 6u && !memcmp(said[0] + 20, "second", 6u) && status_at(1, FZN_STATUS_OK),
+		      "a note's versions asked in binary from the second were not its row, then ok");
+		ask_msg[37] = 3u;
+		n_said = 0;
+		CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_msg, sizeof(ask_msg), bput, NULL)
+		              && n_said == 1u && status_at(0, FZN_STATUS_ERROR),
+		      "versions asked in binary past the last were not refused");
+	}
 
 	/* A TITLE AND A TEXT AT ONCE ARE ONE VERSION, sec 1866, with none between. */
 	{

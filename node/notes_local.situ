@@ -39,6 +39,13 @@ enum op : u8 {
 	meta_row = 152, // an answer: them
 	write_out = 153, // a part, version or folder written to a file here (sec 1957)
 	written  = 154, // an answer: what was written
+	parts    = 155, // a mail's attachments, as `get note ID parts` (sec 1973)
+	part_row = 156, // an answer: one attachment
+	versions = 157, // a note's earlier versions, as `list history ID [FROM]` (sec 1973)
+	version_row = 158, // an answer: one version
+	import   = 159, // a page of an import, as `add import PARENT [FROM] PATH` (sec 1973)
+	import_done = 160, // an answer: the page's counts
+	import_refused = 161, // an answer: one note the page refused
 	default  = error,
 }
 
@@ -310,6 +317,78 @@ struct written {
 	u64  next;
 }
 
+// ID a note of this user's own: for `parts` a mail, whose attachments are
+// answered a part_row each, in the order the message holds them -- a
+// row's place is the index `write_out` takes -- then a STATUS ok.
+struct note_id {
+	u8   id[32];
+}
+
+// ONE ATTACHMENT, sec 1973: KNOWN 0 where its size cannot be said here (a
+// part set aside whose file is not on this host), SIZE then 0, else its
+// bytes decoded. TYPE its media type and NAME the sender's, both raw;
+// NAME is never a path and may be empty.
+struct part_row {
+	u8   known [max = 1];
+	u64  size;
+	u8   type_len;
+	u8   type[type_len];
+	u16  name_len [max = 1023];
+	u8   name[name_len];
+}
+
+// NOTE ID's earlier versions from the FROM-th, oldest first, a
+// version_row each, then a STATUS ok; an error past the last.
+struct versions {
+	u8   id[32];
+	u32  from;
+}
+
+// ONE VERSION, sec 1973: MS when it was written, WRITER the first eight
+// bytes of the key that wrote it, HERE 0 where its text has not come --
+// and TITLE, raw, then empty.
+struct version_row {
+	u64  ms;
+	u8   writer[8];
+	u8   here [max = 1];
+	u8   title_len;
+	u8   title[title_len];
+}
+
+// A PAGE OF AN IMPORT into folder PARENT (zero the top) from PATH, an
+// absolute path on this host's file system (sec 662), from entry FROM, 0
+// first. Answered import_done, an import_refused for each note the page
+// refused as far as the answer holds them, then a STATUS ok -- or a
+// STATUS refusing it, in the verb's words.
+struct import {
+	u8   parent[32];
+	u32  from;
+	u16  path_len [min = 1, max = 511];
+	u8   path[path_len];
+}
+
+// WHAT THE PAGE DID, as the verb's numbers say it: NEXT the FROM to ask
+// again with, 0 when the import is done.
+struct import_done {
+	u32  imported;
+	u32  already;
+	u32  undated;
+	u32  refused;
+	u32  pending;
+	u32  attached;
+	u32  updated;
+	u32  next;
+}
+
+// ONE NOTE REFUSED: WHY the verb's word for it (unparsed, too-long, ...),
+// TITLE raw, `(untitled)` for none.
+struct import_refused {
+	u8   why_len [min = 1, max = 16];
+	u8   why[why_len];
+	u8   title_len;
+	u8   title[title_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 8];
 	op   op;
@@ -342,6 +421,13 @@ struct message {
 		case op.meta_row: meta_row meta_row;
 		case op.write_out: write_out write_out;
 		case op.written:  written  written;
+		case op.parts:    note_id  parts;
+		case op.part_row: part_row part_row;
+		case op.versions: versions versions;
+		case op.version_row: version_row version_row;
+		case op.import:   import   import;
+		case op.import_done: import_done import_done;
+		case op.import_refused: import_refused import_refused;
 		default: error;
 	}
 }

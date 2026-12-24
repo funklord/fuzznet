@@ -40,6 +40,14 @@ enum op : u8 {
 	duplicates  = 152, // what the duplicates come to, as `get duplicates` (sec 1957)
 	duplicates_row = 153, // an answer: them
 	fetch_at    = 154, // a file fetched from an offset, as `fetch file REF at N` (sec 1957)
+	shared_with = 155, // what a contact may fetch from here, as `get file shared WHO` (sec 1973)
+	shared_file = 156, // an answer: one file
+	holders     = 157, // who holds a file, as `get catalog ROOT` (sec 1973)
+	holder_row  = 158, // an answer: one host
+	dup_groups  = 159, // the groups of duplicates, as `list duplicates [FROM]` (sec 1973)
+	dup_member  = 160, // an answer: one copy in a group
+	dup_copies  = 161, // every copy compared, as `list duplicates copies [FROM]` (sec 1973)
+	dup_copy_row = 162, // an answer: one copy
 	default     = error,
 }
 
@@ -288,6 +296,60 @@ struct fetch_at {
 	u64  offset;
 }
 
+// WHAT A CONTACT MAY FETCH FROM HERE, sec 1973: WHO a contact's name or
+// its key in hex, as `get file shared WHO` takes it. Answered by a
+// shared_file row a file held and shared with it, with a group it is in or
+// with everyone, in order of root, then a STATUS ok.
+struct shared_with {
+	u8   who_len [min = 1, max = 64];
+	u8   who[who_len];
+}
+struct shared_file {
+	u8   root[32];
+}
+
+// ONE HOST CLAIMING A FILE, sec 1973, as `get catalog ROOT` names them:
+// KEY the host's, HERE 1 for this host itself. A row each, then ok.
+struct holder_row {
+	u8   key[32];
+	u8   here [max = 1];
+}
+
+// THE DUPLICATES FROM THE FROM-TH, sec 1973: every group from there, or
+// every copy, a row each and then ok; a STATUS ok alone where the
+// library's duplicates are off, and an error past the last.
+struct dup_from {
+	u32  from;
+}
+// ONE COPY IN A GROUP, the groups in turn: FIRST 1 where a group starts
+// with this copy, its trump; HOW the method that found the group --
+// recording, sound or looks.
+struct dup_member {
+	u8   first [max = 1];
+	u8   how_len [min = 1, max = 15];
+	u8   how[how_len];
+	u8   root[32];
+}
+// ONE COPY AS A PERSON COMPARES TWO, sec 1973, as `list duplicates
+// copies` says it: TRUMP its group's first, HOW as above, BYTES,
+// DURATION_MS, WIDTH and HEIGHT 0 where unsaid, LOSSLESS 1, 0, or 2 where
+// its kind does not say, HERE 1 whole on this host, HOLDERS the hosts
+// claiming it, KEPT a person's word, 1 this copy, 2 this copy only.
+struct dup_copy_row {
+	u8   root[32];
+	u8   trump[32];
+	u8   how_len [min = 1, max = 15];
+	u8   how[how_len];
+	u64  bytes;
+	u64  duration_ms;
+	u32  width;
+	u32  height;
+	u8   lossless [max = 2];
+	u8   here [max = 1];
+	u32  holders;
+	u8   kept [max = 2];
+}
+
 struct message {
 	u8   cmd [must_eq = 1];
 	op   op;
@@ -320,6 +382,14 @@ struct message {
 		case op.duplicates:  nothing     duplicates;
 		case op.duplicates_row: duplicates_row duplicates_row;
 		case op.fetch_at:    fetch_at    fetch_at;
+		case op.shared_with: shared_with shared_with;
+		case op.shared_file: shared_file shared_file;
+		case op.holders:     file        holders;
+		case op.holder_row:  holder_row  holder_row;
+		case op.dup_groups:  dup_from    dup_groups;
+		case op.dup_member:  dup_member  dup_member;
+		case op.dup_copies:  dup_from    dup_copies;
+		case op.dup_copy_row: dup_copy_row dup_copy_row;
 		default: error;
 	}
 }
