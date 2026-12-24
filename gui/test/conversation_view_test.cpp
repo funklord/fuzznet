@@ -144,6 +144,8 @@ static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 static QStringList typing_said;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
+/* WHY THE FILE STANDS STILL, as a node says it (sec 1998). */
+static int file_stopped;
 static QByteArray sent_bytes;
 static QString sent_from, sent_names;
 
@@ -700,7 +702,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (file_unknown && !strcmp(line, "get file " FILE_ROOT))
 		return (size_t)snprintf(reply, cap, "error not all here\n");
 	if (!strcmp(line, "get file " FILE_ROOT))
-		return (size_t)snprintf(reply, cap, file_partial ? "ok 10 4 2500000 partial private 0\n"
+		return (size_t)snprintf(reply, cap, file_partial ? (file_stopped ? "ok 4 10 2500000 partial private 0 stopped "
+		                                                                   "the disk refused: File too large\n"
+		                                                                 : "ok 4 10 2500000 partial private 0\n")
 		                                                 : "ok 10 10 2500000 whole private 0\n");
 	if (!strncmp(line, "fetch file ", 11) || !strncmp(line, "get file ", 9)) {
 		snprintf(last_file, sizeof last_file, "%s", line);
@@ -1225,6 +1229,22 @@ int main(int argc, char **argv)
 	              && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 0 2500000 /tmp/holiday.jpg")
 	              && d.status() == "Saved 2.4 MB to /tmp/holiday.jpg.",
 	      "the file was not saved where asked");
+	/* OPENED FROM HERE ONCE SAVED (fuzzypickles' media walk, item 5, sec
+	 * 1998): Open, and Show in folder, through the host's hook. */
+	{
+		QStringList opened;
+		d.on_open_file([&opened](const QString &path, bool folder) {
+			opened << (folder ? QStringLiteral("folder ") : QStringLiteral("open ")) + path;
+			return true;
+		});
+		CHECK(d.offered() == "Open" && d.offered_second() == "Show in folder" && d.take_second_offer()
+		              && opened == QStringList({ "folder /tmp/holiday.jpg" }),
+		      "a file saved did not offer to be opened, or shown in its folder through the host");
+		CHECK(d.save_to("/tmp/holiday.jpg") && (settle(d), true) && d.take_offer()
+		              && opened.value(1) == "open /tmp/holiday.jpg",
+		      "Open did not open the file saved");
+		d.on_open_file(nullptr);
+	}
 
 	/* OPENED WHERE IT IS, sec 1242: not here whole, asked for; whole,
 	 * saved; a sticker's line, nothing. */
@@ -1529,11 +1549,11 @@ int main(int argc, char **argv)
 	 * its pack kept; taking the offer does it; a refresh keeps the line
 	 * chosen, its offer, and the answer to the person's act; and no more
 	 * than one button stands for any of it. */
-	file_partial = 1;
+	file_unknown = 1;
 	d.select_line(-1);
 	d.select_line(0);
 	CHECK(d.offered() == "Get the file" && d.status().contains("holiday.jpg") && d.status().contains("2.4 MB"),
-	      "a file's line not here whole did not offer to get it, named and sized");
+	      "a file's line not here did not offer to get it, named and sized");
 	last_file[0] = '\0';
 	CHECK(d.take_offer() && !strncmp(last_file, "fetch file " FILE_ROOT, 11 + 64)
 	              && d.status().startsWith("Asked for the file") && d.offered().isEmpty(),
@@ -1542,6 +1562,39 @@ int main(int argc, char **argv)
 	CHECK(!d.take_offer() && !last_file[0], "the offer could be taken again once its act was done");
 	CHECK(d.refresh() && d.status().startsWith("Asked for the file"),
 	      "a refresh dropped the answer to the person's act");
+	/* ON ITS WAY, IN THAT NOTICE (fuzzypickles' media walk, item 4, sec
+	 * 1998): how much is here as it comes; chosen again, the same and not
+	 * "Get the file"; "nothing more for N minutes" where it stands still,
+	 * and why where the node says; "X is here" with Save once whole. */
+	file_unknown = 0;
+	file_partial = 1;
+	CHECK(d.follow_arriving() && d.status().startsWith("holiday.jpg: ")
+	              && d.status().endsWith(" of 2.4 MB here so far.") && d.offered().isEmpty(),
+	      "the notice of a file asked for did not say how much of it is here");
+	CHECK(!d.follow_arriving(), "the notice of a file whose share did not move was said again");
+	d.select_line(-1);
+	d.select_line(0);
+	CHECK(d.status().endsWith(" of 2.4 MB here so far.") && d.offered() != "Get the file",
+	      "a file on its way, chosen again, offered to get it as though nothing were under way");
+	d.set_now(NOW + 190);
+	CHECK(d.follow_arriving() && d.status().endsWith("Nothing more of it for 3 minute(s).") && d.offered() == "Ask again",
+	      "a file standing still did not say for how long, or offer to ask again");
+	d.set_now(NOW);
+	file_stopped = 1;
+	CHECK(d.follow_arriving() && d.status().endsWith("It stopped here: the disk refused: File too large.")
+	              && d.offered() == "Ask again",
+	      "a file stopped by the receiver's disk did not say so in the write's words");
+	file_stopped = 0;
+	file_partial = 0;
+	CHECK(d.follow_arriving() && d.status() == "holiday.jpg, 2.4 MB, is here." && d.offered() == "Save the file",
+	      "a file that came whole was not said to be here, with Save");
+	CHECK(!d.follow_arriving(), "a file here whole was still followed");
+	file_partial = 1;
+	d.select_line(-1);
+	d.select_line(0);
+	d.select_line(1);
+	CHECK(!d.follow_arriving() && d.offered() == "Keep this sticker pack",
+	      "the notice of a file on its way took the notice of the line chosen after it");
 	file_partial = 0;
 	d.select_line(1);
 	CHECK(d.offered() == "Keep this sticker pack", "a sticker that came in did not offer its pack");
@@ -2654,6 +2707,14 @@ int main(int argc, char **argv)
 		QKeyEvent again(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
 		QApplication::sendEvent(line, &again);
 		CHECK(f.text() == "words", "words pasted did not go into the line");
+		/* SEVERAL BY THE BUTTON (fuzzypickles' media walk, item 8): the
+		 * picker's every file sent, one after another, as dropped ones go. */
+		sent_names.clear();
+		f.on_pick_files([&dir]() { return QStringList({ dir.filePath("one.txt"), dir.filePath("two.txt") }); });
+		CHECK(f.send_file(QString()) && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
+		              && sent_names == "one.txt two.txt ",
+		      "two files picked by the button were not both sent");
+		f.on_pick_files(nullptr);
 		sends_to_look_at = 0;
 
 		/* PLAYED BY THE HOST, what is here: pia's beach is no video. */

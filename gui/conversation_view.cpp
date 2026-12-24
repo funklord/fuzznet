@@ -745,6 +745,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_watch->setInterval(2000);
 	connect(m_watch, &QTimer::timeout, [this]() {
 		(void)land_pending();
+		(void)follow_arriving();
 		if (isVisible() && !watch_now())
 			(void)redraw_waiting();
 		if (isVisible())
@@ -2127,7 +2128,22 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 			m_notice->offer(here, tr("Play"), [this]() { (void)play_voice(m_lines->currentRow()); });
 		else if (st.known && st.complete)
 			m_notice->offer(here, tr("Save the file"), [this]() { (void)save_to(QString()); });
-		else
+		/* ON ITS WAY (sec 1998): how much is here, not "Get the file" as
+		 * though nothing were under way -- asked again only where it stands
+		 * still. */
+		else if (st.known) {
+			QString where;
+			bool stuck = false;
+			for (const pending_save &p : m_pending)
+				if (p.ref == ref && !p.how)
+					where = p.where;
+			const QString text = arriving_words(ref, st, where, &stuck);
+			if (stuck)
+				m_notice->offer(text, tr("Ask again"), [this]() { (void)fetch(); });
+			else
+				m_notice->offer(text, QString(), nullptr);
+			follow(ref, where, text);
+		} else
 			m_notice->offer(tr("%1, said to be %2.").arg(name, fzn_size_words(file_size(ref))), tr("Get the file"),
 			                [this]() { (void)fetch(); });
 		return;
@@ -2403,8 +2419,110 @@ bool fzn_conversation_view::fetch()
 	}
 	/* THE SIZE IS THE SENDER'S CLAIM, said as one; the fetch checks the
 	 * file's own tree, so a lie fails there (sec 794). */
-	m_notice->say(tr("Asked for the file, said to be %1. It arrives in the background.")
-	                      .arg(fzn_size_words(file_size(ref))));
+	const QString said = tr("Asked for the file, said to be %1. It arrives in the background.")
+	                             .arg(fzn_size_words(file_size(ref)));
+	m_notice->say(said);
+	QString where;
+	for (const pending_save &p : m_pending)
+		if (p.ref == ref && !p.how)
+			where = p.where;
+	follow(ref, where, said);
+	return true;
+}
+
+/* THE NOTICE FOLLOWS THE FILE, sec 1998: its words now, and the file. */
+void fzn_conversation_view::follow(const QByteArray &ref, const QString &where, const QString &said)
+{
+	m_following.ref = ref;
+	m_following.where = where;
+	m_following.said = said;
+}
+
+/* HOW FAR A FILE ON ITS WAY IS, in words: its bytes here of all -- by its
+ * leaves, the last one short -- then why it stopped where the node says, or
+ * how long nothing more has come where that is a minute or more. `*stuck`
+ * where either: then it is worth asking again. */
+QString fzn_conversation_view::arriving_words(const QByteArray &ref, const fzn_rpc_blob_status_resp_t &st,
+                                              const QString &where, bool *stuck)
+{
+	const QString name = QString::fromUtf8(ref.mid(72));
+	const quint64 total = st.byte_len ? st.byte_len : file_size(ref);
+	const quint64 here = st.leaf_count ? (quint64)((double)total * (double)st.leaves_held / (double)st.leaf_count) : 0;
+	const qint64 now = m_now ? (qint64)m_now : QDateTime::currentSecsSinceEpoch();
+	const QByteArray root = ref.left(32);
+	auto at = m_arrival.constFind(root);
+
+	if (at == m_arrival.constEnd() || at.value().first != st.leaves_held)
+		at = m_arrival.insert(root, qMakePair((quint64)st.leaves_held, now));
+	const qint64 still = now - at.value().second;
+	QString words = where.isEmpty()
+	                        ? tr("%1: %2 of %3 here so far.").arg(name, fzn_size_words(here), fzn_size_words(total))
+	                        : tr("%1: %2 of %3 here so far; it is saved to %4 once whole.")
+	                                  .arg(name, fzn_size_words(here), fzn_size_words(total), where);
+	*stuck = false;
+	if (st.why[0]) {
+		words += QLatin1Char(' ') + tr("It stopped here: %1.").arg(QString::fromUtf8(st.why));
+		*stuck = true;
+	} else if (still >= 60) {
+		words += QLatin1Char(' ') + tr("Nothing more of it for %n minute(s).", nullptr, (int)(still / 60));
+		*stuck = true;
+	}
+	return words;
+}
+
+bool fzn_conversation_view::follow_arriving()
+{
+	fzn_rpc_blob_status_resp_t st;
+
+	/* A SAVE OR A SEND HAS THE NOTICE, sec 1710; and other words in it are
+	 * the person's next act, or their Dismiss: the file let go. */
+	if (m_following.ref.isEmpty() || working())
+		return false;
+	if (m_notice->text() != m_following.said) {
+		m_following = following();
+		return false;
+	}
+	const QByteArray ref = m_following.ref;
+	const QString where = m_following.where;
+	memset(&st, 0, sizeof st);
+	if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) != FZN_RPC_OK || !st.known)
+		return false;
+	if (st.complete) {
+		m_following = following();
+		/* TO BE SAVED WHERE ASKED: the save that lands it says so. */
+		if (!where.isEmpty())
+			return false;
+		m_notice->offer(tr("%1, %2, is here.").arg(QString::fromUtf8(ref.mid(72)), fzn_size_words(st.byte_len)),
+		                tr("Save the file"), [this, ref]() {
+			                QListWidgetItem *item = m_lines->currentItem();
+			                if (item && item->data(ROLE_FILE).toByteArray() == ref) {
+				                (void)save_to(QString());
+				                return;
+			                }
+			                const QString to = QFileDialog::getSaveFileName(this, tr("Save the file"),
+			                                                                QString::fromUtf8(ref.mid(72)));
+			                if (!to.isEmpty())
+				                (void)save_ref(ref, to);
+		                });
+		return true;
+	}
+	bool stuck = false;
+	const QString text = arriving_words(ref, st, where, &stuck);
+	if (text == m_following.said)
+		return false;
+	auto again = [this, ref]() {
+		fzn_rpc_blob_fetch_resp_t out;
+		const uint8_t *root = (const uint8_t *)ref.constData();
+		if (fzn_rpc_blob_fetch_ref(&m_rpc->c, root, root + 32, file_size(ref), &out) != FZN_RPC_OK)
+			m_notice->say(failed_words(m_rpc));
+		else
+			follow(ref, m_following.where, QString());
+	};
+	if (stuck)
+		m_notice->offer(text, tr("Ask again"), again);
+	else
+		m_notice->offer(text, QString(), nullptr);
+	m_following.said = text;
 	return true;
 }
 
@@ -2552,8 +2670,63 @@ int fzn_conversation_view::save_step()
 	else if (one.how)
 		hand_on(one.how, one.where, QString::fromUtf8(one.ref.mid(72)));
 	else
-		m_notice->say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), one.where));
+		offer_saved(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), one.where), one.where);
 	return next_save();
+}
+
+/* SAVED, AND OPENED FROM HERE (fuzzypickles' media walk, item 5, sec 1998):
+ * Open, and Show in folder where it is a path on this machine -- a phone's
+ * content:// target has no folder to show. Told the host's log as what the
+ * save came to (sec 1533), then offered. */
+void fzn_conversation_view::offer_saved(const QString &text, const QString &where)
+{
+	const bool here = QFileInfo(where).isAbsolute() && !where.startsWith(QLatin1String("content:"));
+#ifdef Q_OS_ANDROID
+	const bool folder = here && m_open_file;
+#else
+	const bool folder = here;
+#endif
+	m_notice->told(text);
+	m_notice->offer(text, tr("Open"), [this, where]() { (void)open_saved(where, false); },
+	                folder ? tr("Show in folder") : QString(), [this, where]() { (void)open_saved(where, true); });
+}
+
+void fzn_conversation_view::on_open_file(std::function<bool(const QString &path, bool folder)> open)
+{
+	m_open_file = std::move(open);
+}
+
+bool fzn_conversation_view::open_saved(const QString &where, bool folder)
+{
+	if (where.isEmpty())
+		return false;
+	if (m_open_file ? m_open_file(where, folder)
+	                : QDesktopServices::openUrl(where.startsWith(QLatin1String("content:"))
+	                                                    ? QUrl(where)
+	                                                    : QUrl::fromLocalFile(folder ? QFileInfo(where).absolutePath()
+	                                                                                 : where)))
+		return true;
+	m_notice->say(folder ? tr("Nothing here shows the folder %1.").arg(QFileInfo(where).absolutePath())
+	                     : tr("Nothing here opens %1.").arg(where));
+	return false;
+}
+
+void fzn_conversation_view::on_pick_files(std::function<QStringList()> pick) { m_pick_files = std::move(pick); }
+
+/* SEVERAL, ONE AFTER ANOTHER, as files dropped go (sec 1774). */
+bool fzn_conversation_view::send_files_to(const QString &conversation, QStringList paths)
+{
+	paths.removeAll(QString());
+	if (paths.isEmpty() || conversation.isEmpty())
+		return false;
+	if (working()) {
+		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
+		return false;
+	}
+	m_to_send = paths;
+	m_to_send_to = conversation;
+	send_next_file();
+	return true;
 }
 
 /* STOPPED: the save running and every one waiting let go, said. */
@@ -2654,8 +2827,10 @@ bool fzn_conversation_view::save_file(const QByteArray &ref, const QString &wher
 		held = held || (p.ref == ref && !p.how);
 	if (!held)
 		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch(), 0 });
-	m_notice->say(tr("Asked for the file, said to be %1. It is saved to %2 when it arrives.")
-	                      .arg(fzn_size_words(file_size(ref)), where));
+	const QString said = tr("Asked for the file, said to be %1. It is saved to %2 when it arrives.")
+	                             .arg(fzn_size_words(file_size(ref)), where);
+	m_notice->say(said);
+	follow(ref, where, said);
 	return true;
 }
 
@@ -2727,8 +2902,13 @@ void fzn_conversation_view::hand_on(int how, const QString &path, const QString 
  * it opened (fuzzypickles, 20261223T2027Z). */
 bool fzn_conversation_view::send_file_to(QString conversation, const QString &path)
 {
-	QString from = path.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Send a file")) : path;
-	if (from.isEmpty() || conversation.isEmpty())
+	/* SEVERAL AT ONCE where none is named (fuzzypickles' media walk, item 8):
+	 * six pictures by the button were six rounds of the dialog. */
+	if (path.isEmpty())
+		return send_files_to(conversation, m_pick_files ? m_pick_files()
+		                                                : QFileDialog::getOpenFileNames(this, tr("Send files")));
+	const QString from = path;
+	if (conversation.isEmpty())
 		return false;
 	if (m_sending->running()) {
 		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
@@ -2833,6 +3013,10 @@ QString fzn_conversation_view::status() const { return m_notice->text(); }
 QString fzn_conversation_view::offered() const { return m_notice->action(); }
 
 bool fzn_conversation_view::take_offer() { return m_notice->act(); }
+
+QString fzn_conversation_view::offered_second() const { return m_notice->second_action(); }
+
+bool fzn_conversation_view::take_second_offer() { return m_notice->act_second(); }
 
 /* EACH STICKER LINE DRAWN, as the picker draws one: the thumbnail the
  * node renders, where Qt reads it. What the node drew is kept for the

@@ -98314,3 +98314,60 @@ started again speaks first after the grant, and is heard); `sessions_test`'s
 the empty word e passes by the old session heard in, and f fails, R answering
 `ok asked`. Sabotage: six entries, `sessions-replaced-*` caught by
 `sessions_test` and `session-moved-*` by the live test.
+
+## 1998. A file on its way says how far, a saved one opens, and a refusal says its cause, 2026-12-24 {#file-said-plainly}
+
+Status:  settled 2026-12-24
+Decides: file-said-plainly
+
+fuzzypickles' media walk, 2026-12-24, items 4 to 8 of its files: a file asked for said "It
+arrives in the background" and nothing after, chosen again it offered "Get the file" as though
+nothing were under way; a saved one had Dismiss alone; a file changed while it was put was
+refused as "the key does not open it", which sends one looking for a key; a receiver whose disk
+refused a write logged "the peer's leaves do not prove" over and over, the file at 49% for
+good, and neither `status` nor `get file` said why; and Send a file took one where six dropped
+went together.
+
+- **A file on its way is followed in the notice that asked for it.** The view's watch (2 s)
+  reads its state: "NAME: X of Y here so far." as it comes, "Nothing more of it for N
+  minutes." where no leaf has landed for a minute, "It stopped here: WHY." where the node says
+  why, both with Ask again; "NAME, SIZE, is here." with Save the file once whole -- or, asked
+  to be saved somewhere, the save that lands it. The notice taking other words -- the person's
+  next act, or Dismiss -- lets the file go. A line whose file is partly here, chosen again,
+  says the same, never "Get the file".
+- **A saved file offers Open, and Show in folder** where it is a path on this machine (not a
+  phone's `content://` target): the host's `on_open_file(path, folder)`, or the desktop's
+  handler. The notice line takes a second action for it. "Saved ..." is still told the host's
+  log (sec 1533).
+- **A file changed while it is put is FZN_NODE_FILES_ERR_CHANGED, "it changed while it was
+  read"**: a length or a time other than at its begin, after either pass or at a short read,
+  or a leaf of the second pass that does not prove under the root the first folded -- the same
+  key seals the same bytes the same way, so the bytes changed; a rewrite inside one tick of the
+  clock keeps the time, and the proof catches it.
+- **A write the receiver's disk refuses is its own error.** `place_data` said every spool
+  refusal as the peer's; a `FZN_SPOOL_ERR_BACKEND` is now FZN_NODE_FILES_ERR_STORE with the
+  write's errno, the peer not charged, and the fetch ended rather than asking what could not
+  be kept. Its end keeps "the disk refused: File too large" (strerror) for the root, in
+  `fzn_node_files_t.stopped` (the oldest of 16 giving way), until a leaf of it lands again, it
+  is whole, or it is removed. `get file ROOT` says it after its fields as ` stopped WORDS`;
+  the binary `file_row` carries it as `why` (a wire change, sec 924), and
+  `fzn_rpc_blob_status_resp_t.why` gives it to a client. The daemon warns with it, with how
+  many leaves are here, when the words are new for the file, and at debug at each later turn,
+  where the file is asked again -- room again, it goes on from where it stood.
+- **Send a file takes several**: the desktop's `getOpenFileNames`, or the host's
+  `on_pick_files`, sent one after another as dropped files are (sec 1774).
+
+**Not changed:** the library view's save says "Saved ..." without Open; only the
+conversation's was walked. A partial file nobody asked for again still counts as wanted (sec
+491), so "here so far" is said of it too.
+
+**Tests:** `node/test/files_test` (a fetch under `RLIMIT_FSIZE` with SIGXFSZ ignored: STORE,
+EFBIG, the words in the status and `get file`, not new when asked again, gone once whole with
+room again; a put shortened in its first pass, and one written behind its first pass with its
+time put back, both CHANGED, nothing left); `library_binary_test` and `rpc_test` (`why` in the
+row, read in binary and from the text); `gui/test/conversation_view_test` (the notice's progress,
+standing still, the node's why, "is here" with Save, a line chosen after; Open and Show in folder
+through the hook; two files picked sent). Sabotage: `put-changed-said-as-key`,
+`full-disk-blames-peer`, `file-stopped-unsaid`, `file-row-why-unread`,
+`conversation-arriving-offers-get`, `conversation-arriving-unfollowed`,
+`conversation-saved-no-open`, `conversation-send-picks-one`.

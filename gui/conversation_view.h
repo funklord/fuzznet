@@ -177,6 +177,25 @@ public:
 	bool forward(int row, const QString &conversation);
 	QString line_link(int row) const;
 	void on_open_link(std::function<bool(const QString &url)> open);
+	/* A FILE SAVED, OPENED OR SHOWN IN ITS FOLDER (fuzzypickles' media walk,
+	 * item 5, sec 1998): "Saved ..." offers Open, and Show in folder where
+	 * it is a path on this machine; the host's `open` does it (`folder` for
+	 * the folder), or the desktop's handler. Whether it was done. */
+	void on_open_file(std::function<bool(const QString &path, bool folder)> open);
+	bool open_saved(const QString &where, bool folder);
+	/* WHICH FILES TO SEND, the host's own picker where it has one; the
+	 * desktop's dialog otherwise, which takes several at once (item 8). */
+	void on_pick_files(std::function<QStringList()> pick);
+	/* SEVERAL FILES SENT, one after another, to `conversation`. */
+	bool send_files_to(const QString &conversation, QStringList paths);
+	/* A FILE ON ITS WAY, sec 1998 (item 4): the notice it stands in says how
+	 * much is here, "nothing more for N minutes" where it stands still, why
+	 * it stopped where the node says, and "X is here" with Save once whole.
+	 * Looked at on the watch's tick; whether the notice changed. */
+	bool follow_arriving();
+	/* THE NOTICE'S SECOND ACTION, as offered() and take_offer() its first. */
+	QString offered_second() const;
+	bool take_second_offer();
 
 	/* FILES OR A PICTURE DROPPED on the conversation, or pasted into its line,
 	 * sec 1774: offered to be sent, by name and to whom, and sent one after
@@ -405,6 +424,22 @@ private:
 	bool m_low = false;
 	bool m_title_shown = true;
 	std::function<bool(const QString &)> m_open_link;
+	std::function<bool(const QString &, bool)> m_open_file;
+	std::function<QStringList()> m_pick_files;
+	/* THE FILE THE NOTICE FOLLOWS while it arrives, sec 1998: its reference,
+	 * where it is saved once whole (empty: offered then), and the words the
+	 * notice was last given for it -- other words there, and it is let go. */
+	struct following {
+		QByteArray ref;
+		QString where;
+		QString said;
+	} m_following;
+	/* HOW MUCH OF EACH FILE WAS HERE when it last grew, and when (seconds). */
+	QHash<QByteArray, QPair<quint64, qint64>> m_arrival;
+	QString arriving_words(const QByteArray &ref, const struct fzn_rpc_blob_status_resp &st, const QString &where,
+	                       bool *stuck);
+	void follow(const QByteArray &ref, const QString &where, const QString &said);
+	void offer_saved(const QString &text, const QString &where);
 	class fzn_voice_message *m_voice = nullptr;
 	void say_voice_trouble();
 	bool voice_here(int row) const;

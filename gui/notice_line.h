@@ -52,6 +52,8 @@ public:
 		m_text->setWordWrap(true);
 		m_text->setTextInteractionFlags(Qt::TextSelectableByMouse);
 		m_action = new QPushButton(this);
+		m_second = new QPushButton(this);
+		m_second->hide();
 		m_dismiss = new QPushButton(tr("Dismiss"), this);
 		m_dismiss->setAccessibleName(tr("Dismiss this notice"));
 		/* THE BUTTONS UNDER THE WORDS where beside them they would be cut
@@ -62,9 +64,11 @@ public:
 		auto *buttons = new QHBoxLayout;
 		buttons->addStretch(1);
 		buttons->addWidget(m_action);
+		buttons->addWidget(m_second);
 		buttons->addWidget(m_dismiss);
 		m_row->addLayout(buttons);
 		connect(m_action, &QPushButton::clicked, [this]() { (void)act(); });
+		connect(m_second, &QPushButton::clicked, [this]() { (void)act_second(); });
 		connect(m_dismiss, &QPushButton::clicked, [this]() { clear(); });
 		/* WHAT IS SAID BRIEFLY GOES BY ITSELF, unless said over. */
 		m_brief = new QTimer(this);
@@ -97,9 +101,12 @@ public:
 			m_brief->stop();
 		m_act = nullptr;
 		m_refresh = from_refresh;
+		m_act_second = nullptr;
 		m_text->setText(text);
 		m_action->setText(QString());
 		m_action->hide();
+		m_second->setText(QString());
+		m_second->hide();
 		setVisible(!text.isEmpty());
 		heard(text, from_refresh);
 		/* TOLD, sec 1533: what an act came to, for a host's log -- not a
@@ -110,18 +117,41 @@ public:
 
 	/* WHO HEARS what is said: a host's log. */
 	void on_said(std::function<void(const QString &)> said) { m_said = std::move(said); }
+	/* TOLD THE HOST'S LOG as what an act came to, for words then offered
+	 * with what can be done next ("Saved ..." with Open). */
+	void told(const QString &text)
+	{
+		if (m_said && !text.isEmpty())
+			m_said(text);
+	}
 
 	/* OFFERED: one action, `action` its words. */
 	void offer(const QString &text, const QString &action, std::function<void()> act)
 	{
 		m_brief->stop();
 		m_act = std::move(act);
+		m_act_second = nullptr;
 		m_refresh = false;
 		m_text->setText(text);
 		m_action->setText(action);
 		m_action->setVisible(!action.isEmpty() && m_act);
+		m_second->setText(QString());
+		m_second->hide();
 		setVisible(!text.isEmpty());
 		heard(text, false);
+		lay_buttons();
+	}
+
+	/* OFFERED TWO WAYS, for what has two next steps that are equals -- a
+	 * file saved, opened or shown in its folder (fuzzypickles' media walk,
+	 * item 5): `second` beside the first. */
+	void offer(const QString &text, const QString &action, std::function<void()> act, const QString &second,
+	           std::function<void()> act_second)
+	{
+		offer(text, action, std::move(act));
+		m_act_second = std::move(act_second);
+		m_second->setText(second);
+		m_second->setVisible(!second.isEmpty() && m_act_second);
 		lay_buttons();
 	}
 
@@ -144,14 +174,26 @@ public:
 		return true;
 	}
 
+	/* THE SECOND ACTION PRESSED, as act() is. */
+	bool act_second()
+	{
+		if (!m_act_second)
+			return false;
+		const std::function<void()> then = m_act_second;
+		clear();
+		then();
+		return true;
+	}
+
 	QString text() const { return m_text->text(); }
 	QString action() const { return m_act ? m_action->text() : QString(); }
+	QString second_action() const { return m_act_second ? m_second->text() : QString(); }
 	bool from_refresh() const { return m_refresh; }
 	bool offering() const { return static_cast<bool>(m_act); }
 
 	void set_touch(bool on)
 	{
-		for (QPushButton *b : { m_action, m_dismiss })
+		for (QPushButton *b : { m_action, m_second, m_dismiss })
 			b->setMinimumHeight(on ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	}
 
@@ -184,7 +226,8 @@ private:
 	 * neither they nor the words are cut. */
 	void lay_buttons()
 	{
-		const int buttons = (m_action->isHidden() ? 0 : m_action->sizeHint().width()) + m_dismiss->sizeHint().width()
+		const int buttons = (m_action->isHidden() ? 0 : m_action->sizeHint().width())
+		                    + (m_second->isHidden() ? 0 : m_second->sizeHint().width()) + m_dismiss->sizeHint().width()
 		                    + m_row->spacing();
 		const QBoxLayout::Direction want = 2 * buttons > contentsRect().width() ? QBoxLayout::TopToBottom
 		                                                                         : QBoxLayout::LeftToRight;
@@ -197,8 +240,10 @@ private:
 	QString m_brief_text;
 	QLabel *m_text;
 	QPushButton *m_action;
+	QPushButton *m_second;
 	QPushButton *m_dismiss;
 	std::function<void()> m_act;
+	std::function<void()> m_act_second;
 	std::function<void(const QString &)> m_said;
 	bool m_refresh = false;
 	QString m_heard;
