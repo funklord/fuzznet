@@ -172,7 +172,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* WHAT THE CAMERA SEES, shown while it scans (fuzzypickles' Android
 	 * walk, item 2): "Point the camera at the card" over nothing left the
 	 * person aiming blind. */
-	m_viewfinder = new QLabel(m_card_row);
+	m_viewfinder = fzn_plain_label(m_card_row);
 	m_viewfinder->setAccessibleName(tr("What the camera sees"));
 	m_viewfinder->setAlignment(Qt::AlignCenter);
 	m_viewfinder->hide();
