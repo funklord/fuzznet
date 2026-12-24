@@ -1534,6 +1534,13 @@ SABOTAGES = [
 		"an act's answer follows the button pressed -- sec 1731",
 	),
 	(
+		"answer-near-at-press",
+		"gui/answer_near.h",
+		"QObject::connect(b, &QAbstractButton::clicked, line,",
+		"QObject::connect(b, &QAbstractButton::pressed, line,",
+		"an act's answer moves at the click, not under the finger at the press -- sec 1731",
+	),
+	(
 		"answer-near-above-the-act",
 		"gui/answer_near.h",
 		"\tconst int want = at < now ? at + 1 : at;\n",

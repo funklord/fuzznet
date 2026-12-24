@@ -21,6 +21,7 @@
 #include <QApplication>
 #include <QLineEdit>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QTableWidget>
 
@@ -626,6 +627,28 @@ int main(int argc, char **argv)
 			app.processEvents();
 			CHECK(name && said && t && said->y() > rename->y() && said->y() < t->y(),
 			      "Return in the name's box was not answered under its row");
+		}
+		/* A BUTTON STAYS PUT UNDER THE FINGER (fuzzypickles' walk,
+		 * 20261224T0251Z): the line moved at the press, so Refresh rose by
+		 * the line's height before its release, which then fell on
+		 * nothing. It moves once the act is done. */
+		{
+			const QPoint mid = refresh ? refresh->rect().center() : QPoint();
+			const int before = refresh ? refresh->y() : -1;
+			QMouseEvent down(QEvent::MouseButtonPress, mid, refresh ? refresh->mapToGlobal(mid) : mid,
+			                 Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+			QMouseEvent up(QEvent::MouseButtonRelease, mid, refresh ? refresh->mapToGlobal(mid) : mid,
+			               Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+
+			if (refresh)
+				QApplication::sendEvent(refresh, &down);
+			app.processEvents();
+			CHECK(refresh && refresh->y() == before, "Refresh moved under the finger between its press and its release");
+			if (refresh)
+				QApplication::sendEvent(refresh, &up);
+			app.processEvents();
+			CHECK(refresh && said && t && said->y() > refresh->y() && said->y() > t->y(),
+			      "Refresh's answer did not follow it once released");
 		}
 		v.hide();
 	}

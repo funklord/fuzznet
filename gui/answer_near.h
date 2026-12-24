@@ -3,10 +3,16 @@
  * to on one line at its foot said it past every table between -- off a
  * phone's screen when the act was at the top (the hosts view's Rename, the
  * contacts view's Approve). `fzn_answer_near(view, line)` moves the line,
- * as each button or chooser of the view is pressed, or Return is pressed
- * in one of its text boxes -- Rename's name typed -- to just under the row
- * of the view's own column that holds it; nothing else changes, so a view
- * whose acts sit above its foot keeps its line there until one is pressed.
+ * as each button of the view is clicked or chooser chosen from, or Return
+ * is pressed in one of its text boxes -- Rename's name typed -- to just
+ * under the row of the view's own column that holds it; nothing else
+ * changes, so a view whose acts sit above its foot keeps its line there
+ * until one is acted on.
+ *
+ * AT THE CLICK, NOT THE PRESS: moved at a button's press, the line took its
+ * height out from above the button before the release, which then fell on
+ * nothing -- Ask on the contacts view rose 19 px under the finger and was
+ * never clicked (fuzzypickles, 20261224T0251Z).
  *
  * The column is the view's own layout, a QBoxLayout; a line not directly in
  * it, or an act in no row of it, leaves the line where it is. Buttons and
@@ -70,7 +76,7 @@ static inline void fzn_answer_near(QWidget *view, QWidget *line)
 	if (!view || !line)
 		return;
 	for (QAbstractButton *b : view->findChildren<QAbstractButton *>())
-		QObject::connect(b, &QAbstractButton::pressed, line, [view, line, b]() { fzn_answer_move(view, line, b); });
+		QObject::connect(b, &QAbstractButton::clicked, line, [view, line, b]() { fzn_answer_move(view, line, b); });
 	for (QComboBox *c : view->findChildren<QComboBox *>())
 		QObject::connect(c, QOverload<int>::of(&QComboBox::activated), line,
 		                 [view, line, c](int) { fzn_answer_move(view, line, c); });

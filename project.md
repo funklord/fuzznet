@@ -87016,6 +87016,16 @@ Return in the name's box, under Rename's row again. The
 sixteen views' tests pass unchanged. Sabotage: four entries, each
 caught.
 
+**At the click, not the press** (fuzzypickles' newcomer walk,
+20261224T0251Z): the line moved at a button's `pressed`, so a button
+below it rose by the line's height before the release, which then fell
+on nothing -- Ask on the contacts view went from y 511 to 492 and was
+never clicked. It moves at `clicked` now, the act done; a chooser's
+`activated` and Return were never under a finger's press. Rejected:
+keeping the line's height where it left, which leaves a blank row in
+every view. `hosts_view_test`: Refresh, pressed and not yet released,
+does not move. Sabotage: one entry, caught.
+
 ## 1732. The PIM views keep the row chosen across a refresh, 2026-12-08 {#pim-keep-place}
 
 Status:  settled 2026-12-08
