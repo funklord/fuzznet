@@ -8,12 +8,16 @@
 // and the reference to a sealed blob. The blob's plaintext is
 // `fzn_note_payload`: title, text and labels. A purge destroys the blob and
 // its key; the record stays as a shell, and its chain unbroken.
+//
+// VERSION 4 (sec 1987) is version 3 and `fzn_note_bases` after it: the
+// claims, by other writers, this version was written over. A writer names
+// them only when it holds some, so a note one device writes stays version 3.
 
 target buffer;
 endian big;
 
 struct fzn_note_meta {
-	u8   version [must_eq = 3];      // FZN_NOTE_META_OFF_VERSION  0  3 since sec 520
+	u8   version [min = 3, max = 4]; // FZN_NOTE_META_OFF_VERSION  0  3 since sec 520, 4 with bases
 	u8   flags [max = 7];            // FZN_NOTE_META_OFF_FLAGS    1  PINNED | ARCHIVED | TRASHED
 	u32  colour;                     // FZN_NOTE_META_OFF_COLOUR   2  0xRRGGBBAA, all-zero unset
 	u64  created_at;                 // FZN_NOTE_META_OFF_CREATED  6  ms since epoch
@@ -21,6 +25,15 @@ struct fzn_note_meta {
 	u8   root[32];                   // FZN_NOTE_META_OFF_REF      22 the content blob's root
 	u8   key[32];                    //                            54 that key, wrapped (sec 520)
 	u64  length [min = 9];           //                            86 its plaintext's length
+}
+
+// What a version-4 meta carries after the 94 bytes above, sec 1987: each
+// claim on the note, by another writer, that this record was written over --
+// the first 16 bytes of the hash of that record as signed, which is the row
+// a store keeps it under in the note's history. One to sixteen of them.
+struct fzn_note_bases {
+	u8   count [min = 1, max = 16];  // FZN_NOTE_BASES_OFF_COUNT   0
+	u8   bases[count * 16];          // FZN_NOTE_BASE_LEN each, from 1
 }
 
 // The blob's plaintext. The three lengths tile what follows the header: a

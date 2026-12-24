@@ -2625,6 +2625,45 @@ static void test_files_under_a_note()
 	canned_line = nullptr;
 }
 
+/* A NOTE CHANGED ON TWO DEVICES AT ONCE, sec 1987: its two versions are two
+ * rows, each said; one opened is read by its row and read-only, with a way
+ * to keep it, which asks the node to and opens the note as it stands. */
+static void test_two_versions_are_said_and_kept(void)
+{
+	static char listing[512], got[256], keep[160];
+	const QString c = QStringLiteral("cc").repeated(32);
+
+	setup();
+	snprintf(listing, sizeof(listing), "ok 2 0 %s,%d,0,1,1,from%%20the%%20nas, %s,%d,0,1,1,from%%20the%%20laptop,",
+	         c.toLatin1().constData(), FZN_NOTE_TYPE_FOLDER, c.toLatin1().constData(), FZN_NOTE_TYPE_FOLDER);
+	canned_line = "list note top 0";
+	canned_reply = listing;
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.listed_texts()
+	              == QStringList({ QStringLiteral("from the nas/ (changed on two devices)"),
+	                               QStringLiteral("from the laptop/ (changed on two devices)") }),
+	      "a note's two versions were not said as such in their rows");
+	snprintf(got, sizeof(got), "ok %d 0 1 1 %s blob 0 1 1 from%%20the%%20laptop", FZN_NOTE_TYPE_FOLDER,
+	         QStringLiteral("00").repeated(32).toLatin1().constData());
+	canned_line2 = "get note cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc row 1";
+	canned_reply2 = got;
+	CHECK(w.open_version(c, 1) && w.open_row() == 1 && w.title_text() == QStringLiteral("from the laptop")
+	              && w.status().contains(QStringLiteral("changed on two devices"))
+	              && w.findChild<QLineEdit *>(QStringLiteral("note_title"))->isReadOnly()
+	              && !w.findChild<QPushButton *>(QStringLiteral("keep_version"))->isHidden(),
+	      "the second version was not opened by its row, read-only, with a way to keep it");
+	snprintf(keep, sizeof(keep), "set note %s row 1 keep", c.toLatin1().constData());
+	canned_line2 = keep;
+	canned_reply2 = "ok";
+	const int writes = writes_asked;
+
+	CHECK(w.keep_version() && writes_asked == writes + 1 && w.open_row() == -1
+	              && w.status().contains(QStringLiteral("Kept this version")),
+	      "keeping the version did not ask the node, or left it chosen");
+	canned_line = canned_reply = canned_line2 = canned_reply2 = NULL;
+}
+
 static void test_contested_and_elsewhere_are_said(void)
 {
 	static char listing[512], got[256];
@@ -3123,6 +3162,7 @@ int main(int argc, char **argv)
 	test_a_file_is_attached_fetched_and_saved();
 	test_a_refusal_is_said_inline();
 	test_contested_and_elsewhere_are_said();
+	test_two_versions_are_said_and_kept();
 	test_a_notes_history_is_read_and_restored();
 	test_a_checklists_history_shows_its_items();
 	test_history_is_grouped_by_day();

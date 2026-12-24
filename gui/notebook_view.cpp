@@ -70,6 +70,9 @@ extern "C" {
 static const int ROLE_ID = Qt::UserRole;
 static const int ROLE_TYPE = Qt::UserRole + 1;
 static const int ROLE_TITLE = Qt::UserRole + 2;
+/* WHICH VERSION A ROW IS, sec 1987: its place among the note's rows, from 0,
+ * where the note has more than one in the list; -1 otherwise. */
+static const int ROLE_ROW = Qt::UserRole + 3;
 
 size_t fzn_notebook_view_socket_ask(void *ctx, const char *line, char *reply, size_t reply_cap)
 {
@@ -1319,6 +1322,10 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_history = new fzn_combo_box(this);
 	m_history->setObjectName(QStringLiteral("history"));
 	m_restore_version = new QPushButton(QStringLiteral("Restore this version"), this);
+	m_keep_version = new QPushButton(tr("Keep this version"), this);
+	m_keep_version->setObjectName(QStringLiteral("keep_version"));
+	m_keep_version->setToolTip(tr("Make this version the note; the other one goes to its history"));
+	m_keep_version->hide();
 	/* ACCESSIBLE NAMES, sec 983: a screen reader names a button by its
 	 * text, and every field, list and chooser here by nothing at all
 	 * without these. */
@@ -1343,6 +1350,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	history_row->addWidget(m_history_day);
 	history_row->addWidget(m_history);
 	history_row->addWidget(m_restore_version);
+	history_row->addWidget(m_keep_version);
 
 	top->addWidget(m_trees);
 	top->addWidget(m_up);
@@ -1446,7 +1454,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_list, &QListWidget::currentItemChanged, this,
 	        [this](QListWidgetItem *item, QListWidgetItem *) {
 		        if (!m_updating && item)
-			        open_here(item->data(ROLE_ID).toString());
+			        open_version(item->data(ROLE_ID).toString(), item->data(ROLE_ROW).toInt());
 	        });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects --
 	 * the note opens as it becomes current, and a folder is entered, the
@@ -1583,6 +1591,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			        view_version(m_history->itemData(at).toInt());
 	        });
 	connect(m_restore_version, &QPushButton::clicked, this, [this]() { restore_version(); });
+	connect(m_keep_version, &QPushButton::clicked, this, [this]() { keep_version(); });
 	connect(m_share, &QPushButton::clicked, this, [this]() {
 		share_with(m_share_to->currentText(), m_backfill->currentData().toInt());
 	});
@@ -2257,9 +2266,17 @@ void fzn_notebook_view::refresh_list()
 		if (rc != FZN_RPC_OK)
 			notes.count = 0;
 	}
+	/* A NOTE LISTED TWICE HERE is one changed on two devices at once, sec
+	 * 1987: each row a version, counted so each can be opened. */
+	QHash<QByteArray, int> rows_of, row_at;
+
+	for (i = 0; i < notes.count; i++)
+		rows_of[QByteArray(reinterpret_cast<const char *>(notes.entries[i].id), 32)]++;
 	for (i = 0; i < notes.count; i++) {
 		const fzn_rpc_notes_list_entry_t *e = &notes.entries[i];
 		const int type = e->content_type;
+		const QByteArray key(reinterpret_cast<const char *>(e->id), 32);
+		const int row = rows_of.value(key) > 1 ? row_at[key]++ : -1;
 		const bool trashed = (e->flags & FZN_NOTE_FLAG_TRASHED) != 0u;
 		const bool archived = (e->flags & FZN_NOTE_FLAG_ARCHIVED) != 0u;
 		const bool pinned = (e->flags & FZN_NOTE_FLAG_PINNED) != 0u;
@@ -2291,7 +2308,9 @@ void fzn_notebook_view::refresh_list()
 		 * host does not hold is shown at the top -- each said, where
 		 * before it looked like any other row. A shared tree's top is
 		 * every root the sharer sent, none reachable, so not there. */
-		if (e->contested)
+		if (e->contested && row >= 0)
+			shown += tr(" (changed on two devices)");
+		else if (e->contested)
 			shown += QStringLiteral(" (in two folders)");
 		else if (!e->reachable && !shared() && m_path.isEmpty())
 			shown += QStringLiteral(" (its folder is not here)");
@@ -2301,6 +2320,7 @@ void fzn_notebook_view::refresh_list()
 		              QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(e->id), 32).toHex()));
 		item->setData(ROLE_TYPE, type);
 		item->setData(ROLE_TITLE, title);
+		item->setData(ROLE_ROW, row);
 		if (!labels.isEmpty())
 			item->setToolTip(fzn_plain_tip(labels));
 		/* PINNED FIRST, in the order they came; the rest after. */
@@ -2308,9 +2328,13 @@ void fzn_notebook_view::refresh_list()
 			m_list->insertItem(pinned_at++, item);
 		else
 			m_list->addItem(item);
-		if (item->data(ROLE_ID).toString() == m_open)
+		if (item->data(ROLE_ID).toString() == m_open && (m_open_row < 0 || row == m_open_row))
 			m_list->setCurrentItem(item);
 	}
+	/* A VERSION NO LONGER BESIDE ANOTHER, sec 1987: settled, here or on
+	 * another device, so the note is opened as it stands. */
+	if (m_open_row >= 0 && rows_of.value(QByteArray::fromHex(m_open.toLatin1())) < 2)
+		m_open_row = -1;
 	/* THE READER'S PLACE, put back after the selection above scrolled to
 	 * the open note. */
 	if (bar)
@@ -2374,7 +2398,8 @@ QStringList fzn_notebook_view::items_of(const QString &get, QList<bool> *ticks)
 void fzn_notebook_view::refresh_note()
 {
 	QString detail;
-	bool editing = !shared();
+	/* ONE OF TWO VERSIONS, sec 1987, is read, not edited: kept first. */
+	bool editing = !shared() && m_open_row < 0;
 	bool have = !m_open.isEmpty();
 	bool pending = false;
 	/* AN EDIT NOT YET SAVED SURVIVES A REFRESH, sec 1003, as the list keeps
@@ -2416,8 +2441,9 @@ void fzn_notebook_view::refresh_note()
 	m_flags = 0;
 	m_photo->hide();
 	if (have) {
-		QString get = shared() ? QStringLiteral("get shared %1 %2").arg(m_tree, m_open)
-		                       : QStringLiteral("get note %1").arg(m_open);
+		QString get = shared()          ? QStringLiteral("get shared %1 %2").arg(m_tree, m_open)
+		              : m_open_row >= 0 ? QStringLiteral("get note %1 row %2").arg(m_open).arg(m_open_row)
+		                                : QStringLiteral("get note %1").arg(m_open);
 		/* THE NOTE AS READ, by one binary request or by the verbs. */
 		struct {
 			int type = 0;
@@ -2439,7 +2465,8 @@ void fzn_notebook_view::refresh_note()
 		const QByteArray key = QByteArray::fromHex(m_sharer_keys.value(m_tree, m_tree).toLatin1());
 		int rc = FZN_RPC_ERR_UNKNOWN_MSG_TYPE;
 
-		if (idb.size() == 32 && (!shared() || key.size() == 32))
+		/* A VERSION BY ITS ROW is asked by the verbs, which name it. */
+		if (idb.size() == 32 && (!shared() || key.size() == 32) && m_open_row < 0)
 			rc = fzn_rpc_note_open(&m_rpc->c,
 			                       shared() ? reinterpret_cast<const uint8_t *>(key.constData()) : nullptr,
 			                       reinterpret_cast<const uint8_t *>(idb.constData()), &opened);
@@ -2564,8 +2591,12 @@ void fzn_notebook_view::refresh_note()
 				if (!keep_labels)
 					m_labels->setText(m_labels_read);
 			}
-			/* WHERE IT STANDS, sec 828, said, sec 987. */
-			if (r.contested)
+			/* WHERE IT STANDS, sec 828, said, sec 987; two versions, sec 1987. */
+			if (r.contested && m_open_row >= 0)
+				set_status(tr("This note was changed on two devices at once, and each version "
+				              "is listed. Keep this one to go on with it; the other goes to "
+				              "its history."));
+			else if (r.contested)
 				set_status(QStringLiteral("This note was moved to two folders on two devices, "
 				                          "and is shown in both."));
 			else if (!r.reachable && !shared())
@@ -2646,6 +2677,7 @@ void fzn_notebook_view::refresh_note()
 	m_title->setReadOnly(!editing || pending);
 	m_labels->setReadOnly(!editing || pending || !have);
 	m_body->setReadOnly(!editing || m_is_list || m_is_mail || pending);
+	m_keep_version->setVisible(have && m_open_row >= 0);
 	show_parts(have && m_is_mail && !pending && !shared());
 	show_under(have && m_open_type != FZN_NOTE_TYPE_FOLDER && m_open_type != FZN_NOTE_TYPE_ATTACHMENT);
 	/* A MAIL SHOWN IS READ, sec 1697, however it was opened -- the mail
@@ -3115,12 +3147,38 @@ bool fzn_notebook_view::open_note(const QString &id)
 	return opened;
 }
 
-bool fzn_notebook_view::open_here(const QString &id)
+bool fzn_notebook_view::open_version(const QString &id, int row)
+{
+	return open_here(id, row);
+}
+
+bool fzn_notebook_view::keep_version()
+{
+	QString why;
+
+	if (m_open.isEmpty() || m_open_row < 0 || shared())
+		return false;
+	/* THE VERSION KEPT, sec 1987: written again as it is, which names the
+	 * other as what it is written over. */
+	if (ask(QStringLiteral("set note %1 row %2 keep").arg(m_open).arg(m_open_row), &why) != 1) {
+		fail(tr("This version was not kept: %1").arg(why));
+		return false;
+	}
+	m_open_row = -1;
+	refresh_list();
+	open_here(m_open);
+	say(tr("Kept this version; the other one is in the note's history."));
+	set_status(tr("Kept this version; the other one is in the note's history."));
+	return true;
+}
+
+bool fzn_notebook_view::open_here(const QString &id, int row)
 {
 	/* OPENED IS READ AFRESH, the same note too: asked for by name, unlike a
 	 * refresh, which keeps an unsaved edit (sec 1003). */
 	m_read_note.clear();
 	m_open = id;
+	m_open_row = row;
 	m_viewing = -1;
 	refresh_note();
 	refresh_shares();

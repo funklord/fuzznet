@@ -223,6 +223,32 @@ fzn_note_err_t fzn_note_blob_ref_write(const fzn_note_blob_ref_t *ref,
 #define FZN_NOTE_META_FLAGS_KNOWN                                                             \
 	(FZN_NOTE_FLAG_PINNED | FZN_NOTE_FLAG_ARCHIVED | FZN_NOTE_FLAG_TRASHED)
 
+/*
+ * VERSION 4: WHAT A VERSION WAS WRITTEN OVER, sec 1987. A note one writer
+ * holds is one claim; a person's second device editing it writes a claim of
+ * its own, and before this nothing said which of the two was later, so each
+ * device showed its own for good. A version-4 meta is a version-3 one, its
+ * version byte 4, followed by `fzn_note_bases`: a count, one to sixteen, and
+ * that many 16-byte BASES -- each the first bytes of the hash of a claim's
+ * record, by another writer, that this one was written over (the row the
+ * store keeps a version under). A claim another claim names is folded into
+ * it: `notes/view.h`. Order without a clock, as `tree/tree.h` asks: a base
+ * is something the writer held, never a time it believed.
+ *
+ *      off  size  field
+ *        0    94  the version-3 meta, its version 4
+ *       94     1  count            (1 to FZN_NOTE_BASES_MAX)
+ *       95  16*n  bases
+ *
+ * A writer that holds no other writer's claim writes version 3, as before,
+ * so a note on one device stays readable by a build that predates this.
+ */
+#define FZN_NOTE_META_VERSION_BASES 4u
+#define FZN_NOTE_BASE_LEN           16u
+#define FZN_NOTE_BASES_MAX          16u
+#define FZN_NOTE_META_MAX                                                                     \
+	(FZN_NOTE_META_LEN + 1u + FZN_NOTE_BASES_MAX * FZN_NOTE_BASE_LEN)
+
 #define FZN_NOTE_PAYLOAD_VERSION         1u
 #define FZN_NOTE_PAYLOAD_OFF_VERSION     0u
 #define FZN_NOTE_PAYLOAD_OFF_TITLE_LEN   1u
@@ -243,17 +269,27 @@ typedef struct fzn_note_meta {
 	uint32_t colour;
 	uint8_t flags;
 	fzn_note_blob_ref_t content;
+	/* THE CLAIMS THIS VERSION WAS WRITTEN OVER, sec 1987: 0 for version 3. */
+	uint8_t base_count;
+	uint8_t bases[FZN_NOTE_BASES_MAX][FZN_NOTE_BASE_LEN];
 } fzn_note_meta_t;
 
-/* Parse a node's content as a version-2 note: exactly FZN_NOTE_META_LEN
- * bytes, version 2, only known flags, and a reference to a payload at least
- * a header long. The reserved type is refused, an unknown one parses. */
+/* Parse a node's content as a note: exactly FZN_NOTE_META_LEN bytes at
+ * version 3, or those and the bases they name at version 4 (sec 1987), only
+ * known flags, and a reference to a payload at least a header long. The
+ * reserved type is refused, an unknown one parses. */
 fzn_note_err_t fzn_note_meta_open(uint16_t content_type, const uint8_t *content,
                                   size_t content_len, fzn_note_meta_t *out);
 
 /* The counterpart: FZN_NOTE_META_LEN bytes into `out`, refusing what
- * `fzn_note_meta_open` would refuse. */
+ * `fzn_note_meta_open` would refuse, and a meta naming bases, which takes
+ * more room than this has: `fzn_note_meta_write_len`. */
 fzn_note_err_t fzn_note_meta_write(const fzn_note_meta_t *meta, uint8_t out[FZN_NOTE_META_LEN]);
+
+/* The meta into `out`, `cap` bytes, `*len` of them written: version 3 with
+ * no bases, version 4 with them (sec 1987). CAPACITY when `cap` is short. */
+fzn_note_err_t fzn_note_meta_write_len(const fzn_note_meta_t *meta, uint8_t *out, size_t cap,
+                                       size_t *len);
 
 /* Parse a blob's plaintext into `out`'s title, text and labels, every other
  * field zeroed; the pointers aim into `payload`, which must outlive `out`. */

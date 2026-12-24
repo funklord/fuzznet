@@ -225,6 +225,7 @@ fzn_note_err_t fzn_note_blob_ref_write(const fzn_note_blob_ref_t *ref,
 _Static_assert(FZN_NOTE_META_LEN == 94u, "a version-2 note's meta is not 94 bytes");
 _Static_assert(FZN_NOTE_META_OFF_REF == 22u, "the content reference moved");
 _Static_assert(FZN_NOTE_META_LEN <= FZN_TREE_CONTENT_MAX, "the meta does not fit a node's content");
+_Static_assert(FZN_NOTE_META_MAX <= FZN_TREE_CONTENT_MAX, "sixteen bases do not fit a node's content");
 _Static_assert(FZN_NOTE_PAYLOAD_HEADER_LEN == 9u, "a payload's header is not 9 bytes");
 
 fzn_note_err_t fzn_note_meta_open(uint16_t content_type, const uint8_t *content,
@@ -239,6 +240,7 @@ fzn_note_err_t fzn_note_meta_open(uint16_t content_type, const uint8_t *content,
 		return FZN_NOTE_ERR_NULL;
 	if (content_type == FZN_NOTE_TYPE_NONE)
 		return FZN_NOTE_ERR_TYPE;
+	memset(out, 0, sizeof(*out));
 	if (content_len < FZN_NOTE_META_LEN)
 		return FZN_NOTE_ERR_SHORT;
 	/* READ AS THE SCHEMA SAYS, sec 1374: `check` names the member it
@@ -250,9 +252,31 @@ fzn_note_err_t fzn_note_meta_open(uint16_t content_type, const uint8_t *content,
 	checked = fzn_note_row_fzn_note_meta_check(v, &which);
 	if (checked != SITU_OK && which == FZN_NOTE_ROW_FZN_NOTE_META_VERSION_CHECK)
 		return FZN_NOTE_ERR_VERSION;
-	/* EXACTLY THE META: a trailing byte is a second encoding of one note. */
-	if (content_len != FZN_NOTE_META_LEN)
+	/* EXACTLY THE META, and at version 4 its bases (sec 1987): a trailing
+	 * byte is a second encoding of one note. */
+	if (fzn_note_row_fzn_note_meta_version_get(v) == FZN_NOTE_META_VERSION_BASES) {
+		situ_msg_t bmsg;
+		situ_view_t b;
+		uint32_t bwhich = 0;
+		size_t count;
+
+		if (content_len < FZN_NOTE_META_LEN + 1u)
+			return FZN_NOTE_ERR_PARTITION;
+		count = content[FZN_NOTE_META_LEN];
+		if (count == 0u || count > FZN_NOTE_BASES_MAX
+		    || content_len != FZN_NOTE_META_LEN + 1u + count * FZN_NOTE_BASE_LEN)
+			return FZN_NOTE_ERR_PARTITION;
+		situ_msg_init(&bmsg, (uint8_t *)(uintptr_t)content + FZN_NOTE_META_LEN,
+		              (uint32_t)(content_len - FZN_NOTE_META_LEN));
+		if (fzn_note_row_fzn_note_bases_view(&bmsg, 0u, (uint32_t)(content_len - FZN_NOTE_META_LEN), &b)
+		            != SITU_OK
+		    || fzn_note_row_fzn_note_bases_check(b, &bwhich) != SITU_OK)
+			return FZN_NOTE_ERR_PARTITION;
+		out->base_count = (uint8_t)count;
+		memcpy(out->bases, fzn_note_row_fzn_note_bases_bases_ptr(b), count * FZN_NOTE_BASE_LEN);
+	} else if (content_len != FZN_NOTE_META_LEN) {
 		return FZN_NOTE_ERR_PARTITION;
+	}
 	if (checked != SITU_OK)
 		return which == FZN_NOTE_ROW_FZN_NOTE_META_FLAGS_CHECK ? FZN_NOTE_ERR_TYPE
 		                                                       : FZN_NOTE_ERR_BLOB_LEN;
@@ -272,8 +296,27 @@ fzn_note_err_t fzn_note_meta_open(uint16_t content_type, const uint8_t *content,
 
 fzn_note_err_t fzn_note_meta_write(const fzn_note_meta_t *meta, uint8_t out[FZN_NOTE_META_LEN])
 {
-	if (!meta || !out)
+	size_t len = 0;
+
+	if (meta && meta->base_count)
+		return FZN_NOTE_ERR_CAPACITY;
+	return fzn_note_meta_write_len(meta, out, FZN_NOTE_META_LEN, &len);
+}
+
+fzn_note_err_t fzn_note_meta_write_len(const fzn_note_meta_t *meta, uint8_t *out, size_t cap,
+                                       size_t *len)
+{
+	const size_t need = meta && meta->base_count
+	                            ? FZN_NOTE_META_LEN + 1u + (size_t)meta->base_count * FZN_NOTE_BASE_LEN
+	                            : FZN_NOTE_META_LEN;
+
+	if (!meta || !out || !len)
 		return FZN_NOTE_ERR_NULL;
+	*len = 0;
+	if (meta->base_count > FZN_NOTE_BASES_MAX)
+		return FZN_NOTE_ERR_LEN;
+	if (cap < need)
+		return FZN_NOTE_ERR_CAPACITY;
 	if (meta->flags & ~FZN_NOTE_META_FLAGS_KNOWN)
 		return FZN_NOTE_ERR_TYPE;
 	if (meta->content.length < FZN_NOTE_PAYLOAD_HEADER_LEN
@@ -283,7 +326,9 @@ fzn_note_err_t fzn_note_meta_write(const fzn_note_meta_t *meta, uint8_t out[FZN_
 	{
 		uint32_t wrote = 0;
 
-		if (fzn_note_row_fzn_note_meta_build(out, FZN_NOTE_META_LEN, (uint8_t)FZN_NOTE_META_VERSION,
+		if (fzn_note_row_fzn_note_meta_build(out, FZN_NOTE_META_LEN,
+		                                     (uint8_t)(meta->base_count ? FZN_NOTE_META_VERSION_BASES
+		                                                                : FZN_NOTE_META_VERSION),
 		                                     meta->flags, meta->colour, meta->created_at_ms,
 		                                     meta->edited_at_ms, meta->content.root,
 		                                     meta->content.key, meta->content.length, &wrote)
@@ -291,6 +336,12 @@ fzn_note_err_t fzn_note_meta_write(const fzn_note_meta_t *meta, uint8_t out[FZN_
 		    || wrote != FZN_NOTE_META_LEN)
 			return FZN_NOTE_ERR_TYPE;
 	}
+	if (meta->base_count) {
+		out[FZN_NOTE_META_LEN] = meta->base_count;
+		memcpy(out + FZN_NOTE_META_LEN + 1u, meta->bases,
+		       (size_t)meta->base_count * FZN_NOTE_BASE_LEN);
+	}
+	*len = need;
 	return FZN_NOTE_OK;
 }
 

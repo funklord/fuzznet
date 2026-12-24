@@ -1095,6 +1095,7 @@ static void test_pages_kept(void)
 {
 	char line[256], folder[65], bin[65], moved[65];
 	uint8_t id[FZN_TREE_ID_LEN], up[FZN_TREE_ID_LEN];
+	static fzn_notes_writer_t peer_only;
 	fzn_notes_author_t other;
 	unsigned long total = 0, at = 0;
 	size_t i;
@@ -1147,13 +1148,42 @@ static void test_pages_kept(void)
 	other = notes.author;
 	other.issuer = PEER;
 	other.sign = &PEER_SIGN;
+	/* APART, sec 1987: a writer holding this host's version would name it,
+	 * and the move would be the note's next place, no dispute. */
+	memcpy(peer_only.key, PEER, FZN_PUBKEY_LEN);
+	other.policy = fzn_notes_policy_writers(&peer_only, 1u);
 	CHECK(fzn_notes_move(&other, id, up, now_ms()) == FZN_NOTES_OK,
-	      "fixture: another writer moves the note");
+	      "fixture: another writer moves the note, not having this host's version");
 	snprintf(line, sizeof(line), "%s,1,0,1,1,moved", moved);
 	CHECK(ask("list note top 40") == FZN_REPLY_OK && has(line),
 	      "a note under two parents is said to be, on the page");
 	snprintf(line, sizeof(line), "get note %s", moved);
 	CHECK(ask(line) == FZN_REPLY_OK && has(" 1 1 moved"), "and by get note");
+	/* EACH VERSION BY ITS ROW, sec 1987, and an edit of one settles it. */
+	snprintf(line, sizeof(line), "get note %s row 1", moved);
+	CHECK(ask(line) == FZN_REPLY_OK && has(" 1 1 moved"), "the second version, by its row");
+	snprintf(line, sizeof(line), "get note %s row 2", moved);
+	CHECK(ask(line) == FZN_REPLY_ERROR, "a row past the versions is not there");
+	snprintf(line, sizeof(line), "get note %s row x", moved);
+	CHECK(ask(line) == FZN_REPLY_MALFORMED, "a row that is no index is refused");
+	snprintf(line, sizeof(line), "set note %s row 1 title moved", moved);
+	CHECK(ask(line) == FZN_REPLY_OK, "an edit of the second version");
+	snprintf(line, sizeof(line), "get note %s", moved);
+	CHECK(ask(line) == FZN_REPLY_OK && has(" 0 moved"), "settles the dispute");
+	snprintf(line, sizeof(line), "%s,1,0,1,0,moved", moved);
+	CHECK(ask("list note top 40") == FZN_REPLY_OK && !has(line),
+	      "and the note is where that version put it, the folder, and not at the top");
+	/* KEPT AS IT IS, sec 1987: disputed again, and one version kept. */
+	CHECK(fzn_notes_move(&other, id, up, now_ms()) == FZN_NOTES_OK,
+	      "fixture: the other writer moves the note again, apart");
+	snprintf(line, sizeof(line), "get note %s", moved);
+	CHECK(ask(line) == FZN_REPLY_OK && has(" 1 1 moved"), "fixture: disputed again");
+	snprintf(line, sizeof(line), "set note %s row 0 keep now", moved);
+	CHECK(ask(line) == FZN_REPLY_MALFORMED, "keep takes nothing after it");
+	snprintf(line, sizeof(line), "set note %s row 0 keep", moved);
+	CHECK(ask(line) == FZN_REPLY_OK, "one version kept");
+	snprintf(line, sizeof(line), "get note %s", moved);
+	CHECK(ask(line) == FZN_REPLY_OK && has(" 0 moved"), "and the dispute is settled");
 
 	/* A PURGE MOVES NO NOTE, and is still left out. */
 	snprintf(line, sizeof(line), "set note %s trash", bin);

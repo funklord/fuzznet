@@ -25,8 +25,94 @@ static int rows_for(void *table, size_t *cap, size_t need, size_t size)
 	return 1;
 }
 
+/* WHERE EACH LOADED CLAIM'S RECORD IS in the arena, while a load folds. */
+struct held_at {
+	uint32_t at, len;
+};
+
+static const fzn_tree_node_t *by_id_nodes;
+
+static int by_id(const void *a, const void *b)
+{
+	const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+	int cmp = memcmp(by_id_nodes[x].id, by_id_nodes[y].id, FZN_TREE_ID_LEN);
+
+	return cmp ? cmp : (x > y) - (x < y);
+}
+
+/* FOLD what another claim of the same note was written over, sec 1987: the
+ * claims sorted by note, and in each note held more than once, a claim whose
+ * record's hash another names among its bases is marked in `gone`. Where every
+ * claim of a note is named, none is: nobody holding both could write that. 0
+ * when there is no memory to look, and nothing is folded. */
+static int fold(const fzn_notes_store_t *store, fzn_notes_view_t *view,
+                const struct held_at *where, uint8_t *gone)
+{
+	static uint32_t *idx;
+	static size_t idx_cap;
+	static uint8_t (*hashes)[FZN_NOTE_BASE_LEN];
+	static size_t hashes_cap;
+	static fzn_note_meta_t *metas;
+	static size_t metas_cap;
+	size_t i, end, j, k, b;
+
+	if (!rows_for(&idx, &idx_cap, view->count, sizeof(*idx)))
+		return 0;
+	for (i = 0; i < view->count; i++)
+		idx[i] = (uint32_t)i;
+	by_id_nodes = view->nodes;
+	qsort(idx, view->count, sizeof(*idx), by_id);
+	for (i = 0; i < view->count; i = end) {
+		size_t n, folded = 0;
+
+		for (end = i + 1u; end < view->count
+		     && memcmp(view->nodes[idx[end]].id, view->nodes[idx[i]].id, FZN_TREE_ID_LEN) == 0;
+		     end++)
+			;
+		n = end - i;
+		if (n < 2u)
+			continue;
+		if (!rows_for(&hashes, &hashes_cap, n, sizeof(*hashes))
+		    || !rows_for(&metas, &metas_cap, n, sizeof(*metas)))
+			return 0;
+		for (j = 0; j < n; j++) {
+			uint8_t h[FZN_PUBKEY_LEN];
+			const fzn_tree_node_t *node = &view->nodes[idx[i + j]];
+
+			/* THE HASH THE STORE KEEPS A VERSION UNDER, its first bytes. */
+			if (!store->hash->hash(store->hash->ctx, h, sizeof(h), view->arena + where[idx[i + j]].at,
+			                       where[idx[i + j]].len))
+				return 0;
+			memcpy(hashes[j], h, FZN_NOTE_BASE_LEN);
+			if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &metas[j])
+			    != FZN_NOTE_OK)
+				metas[j].base_count = 0;
+		}
+		for (j = 0; j < n; j++)
+			for (k = 0; k < n && !gone[idx[i + j]]; k++) {
+				if (k == j)
+					continue;
+				for (b = 0; b < metas[k].base_count; b++)
+					if (memcmp(metas[k].bases[b], hashes[j], FZN_NOTE_BASE_LEN) == 0) {
+						gone[idx[i + j]] = 1u;
+						folded++;
+						break;
+					}
+			}
+		if (folded == n)
+			for (j = 0; j < n; j++)
+				gone[idx[i + j]] = 0u;
+	}
+	return 1;
+}
+
 fzn_notes_err_t fzn_notes_view_load(const fzn_notes_store_t *store, fzn_notes_view_t *view)
 {
+	/* WHERE EACH RECORD IS, and which fold (sec 1987), grown as the keys are. */
+	static struct held_at *where;
+	static size_t where_cap;
+	static uint8_t *gone;
+	static size_t gone_cap;
 	/* GROWN TO THE NOTES THERE ARE (sec 1826): none held, a few hundred bytes. */
 	static uint8_t (*keys)[FZN_PUBKEY_LEN];
 	static size_t keys_room;
@@ -47,10 +133,13 @@ fzn_notes_err_t fzn_notes_view_load(const fzn_notes_store_t *store, fzn_notes_vi
 	view->arena_used = 0;
 	view->count = 0;
 	view->unreadable = 0;
+	view->folded = 0;
 	memset(view->mark, 0, sizeof(view->mark));
 	err = fzn_notes_claims_all(store, &keys, &keys_room, &count);
 	if (err != FZN_NOTES_OK)
 		return err;
+	if (!rows_for(&where, &where_cap, count, sizeof(*where)) || !rows_for(&gone, &gone_cap, count, 1u))
+		return FZN_NOTES_ERR_BACKEND;
 
 	for (i = 0; i < count; i++) {
 		uint8_t *slot = view->arena + view->arena_used;
@@ -70,10 +159,32 @@ fzn_notes_err_t fzn_notes_view_load(const fzn_notes_store_t *store, fzn_notes_vi
 			view->unreadable++;
 			continue;
 		}
+		where[view->count].at = (uint32_t)view->arena_used;
+		where[view->count].len = (uint32_t)got;
 		view->arena_used += got;
 		view->nodes[view->count] = node;
 		view->writers[view->count] = fzn_record_issuer(rec);
 		view->count++;
+	}
+	/* WHAT ANOTHER CLAIM WAS WRITTEN OVER, LEFT OUT, sec 1987: the claims
+	 * left keep their order, so a note's two versions stand as they were
+	 * read. No memory to look folds nothing, and shows every version. */
+	if (view->count > 1u) {
+		memset(gone, 0, view->count);
+		if (fold(store, view, where, gone)) {
+			size_t kept = 0;
+
+			for (i = 0; i < view->count; i++) {
+				if (gone[i]) {
+					view->folded++;
+					continue;
+				}
+				view->nodes[kept] = view->nodes[i];
+				view->writers[kept] = view->writers[i];
+				kept++;
+			}
+			view->count = kept;
+		}
 	}
 	if (view->count > 0u
 	    && fzn_tree_reachable_ordered(view->nodes, view->count, view->mark, sizeof(view->mark),
@@ -211,9 +322,12 @@ size_t fzn_notes_contested(const fzn_notes_view_t *view, uint8_t (*out)[FZN_TREE
 		for (end = i + 1u;
 		     end < view->count && memcmp(claims[end]->id, id, FZN_TREE_ID_LEN) == 0; end++)
 			;
-		/* Two claims under ONE parent are two writers agreeing on where
-		 * a note is, which is not a contest. */
-		if (memcmp(claims[i]->parent, claims[end - 1u]->parent, FZN_TREE_ID_LEN) == 0)
+		/* ONE CLAIM LEFT is the note as its writers last agreed it; two
+		 * are two versions neither written over the other, wherever they
+		 * put it (sec 1987). Before, two under one parent were "two
+		 * writers agreeing", and a note changed on two devices showed
+		 * twice with nothing said. */
+		if (end - i < 2u)
 			continue;
 		if (out && found < cap)
 			memcpy(out[found], id, FZN_TREE_ID_LEN);

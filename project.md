@@ -32593,11 +32593,11 @@ rather than restarted.
   so two trees cannot collide. Here a store is one slot; a sharer's tree
   needs its own, or the sharer in the claim key, and that is decided with
   sharing in phase 4.
-- **A note edited on two hosts is two claims**, so it appears twice under
-  the same parent. That is fuzzypickles' behaviour, carried unchanged, and
-  `tree/`'s refusal to pick a winner across writers. Whether a view should
-  fold claims that agree on a note's place is a question for whoever owns
-  the notes UI, and nothing here decides it.
+- ~~**A note edited on two hosts is two claims**, so it appears twice under
+  the same parent.~~ **Settled in sec 1987:** an edit names the other
+  writers' claims it was written over, and a claim so named is folded into
+  the one naming it; two versions neither written over the other are a
+  conflict, shown as two rows marked contested, which the next edit settles.
 
 ### Measured for sec 425
 
@@ -39176,9 +39176,9 @@ The chain hook takes the record's kind as a parameter for this.
 
 ### Still open after step 4
 
-- **R listed both writers' titles after M's rename.** Two writers' claims
-  on one note are left unresolved by `tree/`, as before, and the listing
-  shows each. Nothing here changed that.
+- ~~**R listed both writers' titles after M's rename.**~~ Settled in sec
+  1987: M's rename names R's claim as what it was written over, so both list
+  the note once, M's title.
 - **A `history` verb**, now that a member holds its siblings' streams.
   The holder deferred it in sec 522 until retention rules exist; they do
   since sec 566, and the holder decided it 2026-10-10: sec 581.
@@ -97294,3 +97294,73 @@ naming who. At b2f98b30 it fails at b: A and D heard nothing, B heard `event mem
 `group_view_test` (the key shown, the row acted on) and `power_view_test` (this person as you).
 Sabotage: nine entries, each caught by hand -- the by-key path, the panel's key and its
 action, the power view's own key, and five in the daemon held by `live_group_roster`.
+
+## 1987. One person's devices converge on one note, and a conflict is shown, 2026-12-24 {#devices-converge}
+
+Status:  settled 2026-12-24
+Decides: devices-converge
+
+fuzzypickles' week of a group of three (20261224, item 1): a note edited on one's second device
+never reached the first, and both listed it twice, each showing its own text for good; the same
+with a list both devices ticked. Sec 425 and sec 519 had it open. **The cause:** a note's claims
+are keyed by (note, writer), so the second device's edit was a claim of its own beside the
+first's, and nothing said which was later -- `tree/` refuses to order writers by a clock (its
+header: a returning device with a clock behind would lose every race). So the view listed both,
+uncontested (one parent), `get note` and every edit started from this host's own claim, and each
+device's next edit undid the other's.
+
+**Now, by what the writer held, not by a time:**
+
+- **A version names what it was written over.** A note's meta is version 4 where its writer
+  holds another writer's claim on it: the 94 bytes of version 3 and then `fzn_note_bases`, one to
+  sixteen 16-byte hashes, each of a claim's record as signed -- the first bytes of the row the
+  store keeps a version under (`notes/note.h`, `notes/note_row.situ`). A note one device writes
+  is version 3 as before, so a build from before this reads it.
+- **A claim another names is folded** (`notes/view.c`): left out of the view, counted in
+  `folded`, and kept by the store as the note's history (`history_over` in `notes/store.c`, the
+  one named and one come late alike). A note's devices editing in turn show it once, the
+  latest, and `list history` has the other's earlier version.
+- **Every write is over the version shown** (`notes/author.c`): an edit, a move, a tick or a pin
+  starts from the version the view shows -- this host's own where that is one, else the first --
+  and names every other writer's claim on the note held here, folded ones included, so a
+  version written over stays so.
+- **Two versions neither written over the other are a conflict**, written apart (devices out of
+  reach of each other). `fzn_notes_contested` now names a note with more than one claim left in
+  the view, wherever they put it -- before, two under one parent were "two writers agreeing" --
+  so both rows say contested, which is sec 425's design for a contest carried over: every claim
+  left is a row, a contest is marked, nothing is settled by arrival or by time.
+- **An edit settles it**, of whichever version the person chose: `get note ID row N ...` and
+  `set note ID row N ...` name the Nth version (from 0) in the view's order, and `set note ID
+  [row N] keep` writes that version again as it is. In the window (`gui/notebook_view.cpp`) the
+  two rows end "(changed on two devices)", where a note under two folders still says "(in two
+  folders)"; a row opened is read by its row and read-only, saying "This note was changed on two
+  devices at once, and each version is listed. Keep this one to go on with it; the other goes to
+  its history.", with **Keep this version**.
+
+**Rejected:** the newest edit by `edited_at` or `issued_at` wins -- `tree/tree.h`'s refusal, a
+device with a clock behind silently losing; a writer per person rather than per device -- one
+person's devices would sign one stream's sequence from two places, equivocation by design; merging
+a list's ticks item by item -- a conflict of two lists is rare once edits in turn converge, and
+showing it costs nothing the person cannot undo. **A list ticked on both devices apart is a
+conflict**, settled by keeping one; whether lists should merge their items is open, the notes
+model's (this tree's) to decide if it is met.
+
+**Bounds and costs.** Folding hashes only notes held more than once, so a store of one device's
+notes pays nothing. A write looks up the note's claim by each admitted writer, a person's
+devices. Past sixteen other writers' claims on one note the rest are not named and show again,
+beside the new version, said as a conflict rather than lost. A version-4 record reaches a build
+from before this as a note it cannot read (shown, not edited, as `tree/` keeps unknown content);
+a person's devices are expected to upgrade within days, and a note no second device has edited is
+not one.
+
+**Tests:** `tool/live_note_devices.py` (N and L, one person's two devices): a, an edit on L is the
+note on both, listed once, and N's next edit is too, with L's version in N's history; b, a list
+L ticks and then N ticks is one list with both ticked; c, edits made with the two apart are a
+conflict on both, two rows contested, settled by an edit of one row. At b2f98b30 it fails at a:
+two rows on each, each device's own text. `notes_store_test`'s two devices (fold, history, the
+version shown, a conflict, settled by its row), `note_test`'s version-4 meta, `notes_test`'s rows
+and `keep`, and `notebook_view_test`'s two versions said, opened and kept. Sabotage:
+`note-versions-unfolded`, `note-bases-unnamed`, `note-versions-agreeing-uncontested`,
+`note-version-written-over-not-kept`, `note-row-ignored`, `notebook-view-two-versions-unsaid`.
+`notebook-view-contested-needs-two-parents`, which held the old rule, is gone with it;
+`notes-author-own-claim-first` now holds the version shown being this host's own first.

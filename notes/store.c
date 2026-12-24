@@ -5,6 +5,7 @@
 #include "../constant_time/constant_time.h"
 #include "../wire/bytes.h"
 #include "../node/scratch.h"
+#include "../tree/tree.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -337,6 +338,78 @@ static void history_keep(const fzn_notes_store_t *store, const uint8_t *bytes, s
 	                       FZN_PERSIST_HEAD_LEN + len);
 }
 
+/* THE BASES `rec` NAMES, sec 1987: their count, 0 for a record that is no
+ * version-4 note, and where they are. Read by the offsets `notes/note.h`
+ * and `tree/tree.h` state, since the store links neither: the layout is
+ * `notes/note_row.situ`'s and `fzn_note_meta_open` its checked reader, and
+ * this only finds the bases, in a body exactly the length they tile. */
+static size_t record_bases(fzn_record_t rec, const uint8_t **bases)
+{
+	const uint8_t *body = fzn_record_body(rec), *meta = body + FZN_TREE_OFF_CONTENT;
+	const size_t len = fzn_record_body_len(rec);
+	size_t count;
+
+	if (len < FZN_TREE_OFF_CONTENT + FZN_NOTE_META_LEN + 1u
+	    || meta[FZN_NOTE_META_OFF_VERSION] != FZN_NOTE_META_VERSION_BASES)
+		return 0;
+	count = meta[FZN_NOTE_META_LEN];
+	if (count == 0u || count > FZN_NOTE_BASES_MAX
+	    || len != FZN_TREE_OFF_CONTENT + FZN_NOTE_META_LEN + 1u + count * FZN_NOTE_BASE_LEN)
+		return 0;
+	*bases = meta + FZN_NOTE_META_LEN + 1u;
+	return count;
+}
+
+static int names(const uint8_t *bases, size_t count, const uint8_t h[FZN_PUBKEY_LEN])
+{
+	size_t b;
+
+	for (b = 0; b < count; b++)
+		if (memcmp(bases + b * FZN_NOTE_BASE_LEN, h, FZN_NOTE_BASE_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* ANOTHER WRITER'S VERSION THIS ONE WAS WRITTEN OVER IS THE NOTE'S HISTORY, sec
+ * 1987, as one this writer's newer record supersedes is: kept when `rec` names
+ * it, and `rec` itself, come late, when a claim held names it. Each admitted
+ * writer's claim on the note is looked at, which is a person's devices. */
+static void history_over(const fzn_notes_store_t *store, fzn_notes_policy_t policy,
+                         fzn_record_t rec, const uint8_t *record, size_t record_len)
+{
+	static uint8_t other[FZN_RECORD_MAX_LEN];
+	const uint8_t *mine = NULL, *theirs = NULL;
+	uint8_t own[FZN_PUBKEY_LEN], h[FZN_PUBKEY_LEN];
+	size_t i, len, n_mine;
+	int late = 0;
+
+	if (!store->hash->hash(store->hash->ctx, own, sizeof(own), record, record_len))
+		return;
+	n_mine = record_bases(rec, &mine);
+	for (i = 0; policy.admitted && i < policy.admitted_count; i++) {
+		fzn_record_t o;
+
+		if (fzn_ct_memeq(policy.admitted[i].key, fzn_record_issuer(rec), FZN_PUBKEY_LEN))
+			continue;
+		len = 0;
+		if (fzn_notes_get(store, fzn_record_subject(rec), policy.admitted[i].key, other,
+		                  sizeof(other), &len)
+		            != FZN_NOTES_OK
+		    || fzn_record_open(other, len, &o) != FZN_RECORD_OK
+		    || !store->hash->hash(store->hash->ctx, h, sizeof(h), other, len))
+			continue;
+		if (n_mine && names(mine, n_mine, h))
+			history_keep(store, other, len, 0);
+		if (!late) {
+			const size_t n_theirs = record_bases(o, &theirs);
+
+			late = n_theirs && names(theirs, n_theirs, own);
+		}
+	}
+	if (late)
+		history_keep(store, record, record_len, 1);
+}
+
 fzn_notes_err_t fzn_notes_put(const fzn_notes_store_t *store, const uint8_t *record,
                               size_t record_len, fzn_notes_policy_t policy,
                               const fzn_sign_ops_t *sign, int *wrote, fzn_notes_denial_t *why)
@@ -412,6 +485,8 @@ fzn_notes_err_t fzn_notes_put(const fzn_notes_store_t *store, const uint8_t *rec
 		return FZN_NOTES_ERR_BACKEND;
 	if (wrote)
 		*wrote = 1;
+	if (store->history)
+		history_over(store, policy, rec, record, record_len);
 	return FZN_NOTES_OK;
 }
 

@@ -8640,13 +8640,6 @@ SABOTAGES = [
 		"a note in a cycle, or waiting for its parent, is shown nowhere -- sec 425",
 	),
 	(
-		"notebook-view-contested-needs-two-parents",
-		"notes/view.c",
-		"\t\tif (memcmp(claims[i]->parent, claims[end - 1u]->parent, FZN_TREE_ID_LEN) == 0)\n",
-		"\t\tif (end - i == 1u)\n",
-		"two writers agreeing on where a note is are reported as a conflict -- sec 425",
-	),
-	(
 		"notes-author-refuses-unreadable",
 		"notes/author.c",
 		"&h->meta)\n\t    != FZN_NOTE_OK)\n\t\treturn FZN_NOTES_ERR_SHAPE;\n",
@@ -8656,8 +8649,8 @@ SABOTAGES = [
 	(
 		"notes-author-own-claim-first",
 		"notes/author.c",
-		"\tif (fzn_notes_get(a->store, id, a->issuer, record, sizeof(record), &len) == FZN_NOTES_OK\n",
-		"\tif (0 && fzn_notes_get(a->store, id, a->issuer, record, sizeof(record), &len) == FZN_NOTES_OK\n",
+		"\tif (own)\n\t\treturn take(own, h);\n",
+		"",
 		"an edit starts from whichever writer's claim the view meets first, and undoes this host's own last edit -- sec 426",
 	),
 	(
@@ -12530,8 +12523,8 @@ SABOTAGES = [
 	(
 		"note-reserved-type-refused",
 		"notes/note.c",
-		"\tif (content_type == FZN_NOTE_TYPE_NONE)\n\t\treturn FZN_NOTE_ERR_TYPE;\n\tif (content_len < FZN_NOTE_META_LEN)\n",
-		"\tif (content_len < FZN_NOTE_META_LEN)\n",
+		"\tif (content_type == FZN_NOTE_TYPE_NONE)\n\t\treturn FZN_NOTE_ERR_TYPE;\n\tmemset(out, 0, sizeof(*out));\n",
+		"\tmemset(out, 0, sizeof(*out));\n",
 		"an all-zero header decodes as a valid node of a valid type -- sec 422",
 	),
 	(
@@ -20682,8 +20675,8 @@ SABOTAGES = [
 	(
 		"notebook-another-note-shows-its-current",
 		"gui/notebook_view.cpp",
-		"\tm_open = id;\n\tm_viewing = -1;\n\trefresh_note();\n\trefresh_shares();\n\treturn !m_open.isEmpty();\n",
-		"\tm_open = id;\n\trefresh_note();\n\trefresh_shares();\n\treturn !m_open.isEmpty();\n",
+		"\tm_open_row = row;\n\tm_viewing = -1;\n\trefresh_note();\n\trefresh_shares();\n\treturn !m_open.isEmpty();\n",
+		"\tm_open_row = row;\n\trefresh_note();\n\trefresh_shares();\n\treturn !m_open.isEmpty();\n",
 		"opening another note shows the version number read in the last, of this one -- sec 603",
 	),
 	(
@@ -21249,8 +21242,8 @@ SABOTAGES = [
 	(
 		"note-meta-is-exactly-its-length",
 		"notes/note.c",
-		"\tif (content_len != FZN_NOTE_META_LEN)\n\t\treturn FZN_NOTE_ERR_PARTITION;",
-		"",
+		"\t} else if (content_len != FZN_NOTE_META_LEN) {\n\t\treturn FZN_NOTE_ERR_PARTITION;\n",
+		"\t} else if (0) {\n\t\treturn FZN_NOTE_ERR_PARTITION;\n",
 		"a meta with trailing bytes is a second encoding of one record's note -- sec 513",
 	),
 	(
@@ -25021,8 +25014,8 @@ SABOTAGES = [
 	(
 		"notebook-view-contested-unsaid",
 		"gui/notebook_view.cpp",
-		"\t\tif (e->contested)\n",
-		"\t\tif (0)\n",
+		"\t\telse if (e->contested)\n\t\t\tshown += QStringLiteral(\" (in two folders)\");\n",
+		"\t\telse if (0)\n\t\t\tshown += QStringLiteral(\" (in two folders)\");\n",
 		"a note moved apart into two folders lists as any other -- sec 987",
 	),
 	(
@@ -26702,7 +26695,7 @@ SABOTAGES = [
 	(
 		"notebook-view-open-note-in-text",
 		"gui/notebook_view.cpp",
-		"\t\tif (idb.size() == 32 && (!shared() || key.size() == 32))\n",
+		"\t\tif (idb.size() == 32 && (!shared() || key.size() == 32) && m_open_row < 0)\n",
 		"\t\tif (0)\n",
 		"the open note is asked by three or four verbs each refresh although the node reads it in binary -- sec 1201",
 	),
@@ -32882,6 +32875,48 @@ SABOTAGES = [
 		"\t\t\t\t\tnode_messages.refuses = group_refuses;\n",
 		"",
 		"a line into a group this user was taken out of is taken and goes nowhere; make livecheck's live_group_roster d -- sec 1985",
+	),
+	(
+		"note-versions-unfolded",
+		"notes/view.c",
+		"\t\tif (fold(store, view, where, gone)) {\n",
+		"\t\tif (0) {\n",
+		"a note one device edited over another's is listed twice on both; notes_store_test, live_note_devices a -- sec 1987",
+	),
+	(
+		"note-bases-unnamed",
+		"notes/author.c",
+		"\tbases_of(a, id, &over);\n",
+		"\tover.base_count = 0;\n",
+		"an edit names nothing it was written over, so a person's devices never converge; notes_store_test, live_note_devices a -- sec 1987",
+	),
+	(
+		"note-versions-agreeing-uncontested",
+		"notes/view.c",
+		"\t\tif (end - i < 2u)\n",
+		"\t\tif (memcmp(claims[i]->parent, claims[end - 1u]->parent, FZN_TREE_ID_LEN) == 0)\n",
+		"two versions written apart under one folder are listed with nothing said; notes_store_test, live_note_devices c -- sec 1987",
+	),
+	(
+		"note-version-written-over-not-kept",
+		"notes/store.c",
+		"\tif (store->history)\n\t\thistory_over(store, policy, rec, record, record_len);\n",
+		"\tif (0)\n\t\thistory_over(store, policy, rec, record, record_len);\n",
+		"a version another device's edit was written over is not the note's history; notes_store_test -- sec 1987",
+	),
+	(
+		"note-row-ignored",
+		"node/notes.c",
+		"\t\tif (chosen_row) {\n",
+		"\t\tif (0) {\n",
+		"get and set note ID row N read and edit the note's first version whatever row is named; notes_test -- sec 1987",
+	),
+	(
+		"notebook-view-two-versions-unsaid",
+		"gui/notebook_view.cpp",
+		"\t\tif (e->contested && row >= 0)\n",
+		"\t\tif (0)\n",
+		"a note changed on two devices at once is listed as in two folders; notebook_view_test -- sec 1987",
 	),
 ]
 

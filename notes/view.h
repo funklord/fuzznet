@@ -6,11 +6,22 @@
  * and top level from that. It writes nothing, so two hosts holding the same
  * records compute the same view, and a repair cannot replicate or race.
  *
- * EVERY CLAIM IS A NODE IN THE VIEW, so a note two writers hold appears
- * twice -- under two parents when they disagree, which `fzn_notes_contested`
- * names, and under one parent twice when they agree on where it is. That is
- * `tree/`'s refusal to pick a winner carried through, and it is fuzzypickles'
- * behaviour unchanged.
+ * A CLAIM ANOTHER WAS WRITTEN OVER IS FOLDED INTO IT, sec 1987. A version-4
+ * meta names, by a hash of each record, the claims of other writers its
+ * writer held when it wrote (`notes/note.h`); a claim so named is in the
+ * past of the one naming it, and is left out of the view -- counted in
+ * `folded`, and kept by the store in the note's history. So one person's
+ * devices editing in turn show one note, the latest, and no clock decides
+ * it. A claim that is a base of a claim it names itself cannot be written by
+ * anybody who holds both, so where every claim of a note would fold, none
+ * does.
+ *
+ * EVERY CLAIM LEFT IS A NODE IN THE VIEW, so a note two writers changed
+ * without either holding the other's version appears twice -- under two
+ * parents when they disagree on its place, under one twice when they do
+ * not -- and `fzn_notes_contested` names it either way. That is `tree/`'s
+ * refusal to pick a winner carried through: a conflict is shown, never
+ * settled by arrival or by time, and the next edit settles it.
  *
  * WHAT THE ROOT CANNOT REACH IS SHOWN AT TOP LEVEL, whether it sits in a
  * cycle or waits for a parent that has not arrived: a user who caused a cycle
@@ -48,6 +59,8 @@ typedef struct fzn_notes_view {
 	size_t count;
 	/* Claims held that did not read as a note node. */
 	size_t unreadable;
+	/* Claims held that another claim was written over, left out, sec 1987. */
+	size_t folded;
 	/* What this view was loaded from, while the store's stamp stands. */
 	const fzn_persist_ops_t *loaded_from;
 	uint64_t loaded_at;
@@ -57,7 +70,8 @@ typedef struct fzn_notes_view {
 } fzn_notes_view_t;
 
 /* Load every claim the store holds. The store's own put admitted each one;
- * a record this build cannot open as a node is counted in `unreadable`. */
+ * a record this build cannot open as a node is counted in `unreadable`, and
+ * one another claim was written over in `folded`. */
 fzn_notes_err_t fzn_notes_view_load(const fzn_notes_store_t *store, fzn_notes_view_t *view);
 
 /* A NOTE JUST MADE HERE, its claim `record` (`len` bytes) taken into `view`
@@ -84,9 +98,10 @@ fzn_notes_err_t fzn_notes_top_level(const fzn_notes_view_t *view, const fzn_tree
 /* Whether the root can reach nodes[i]. Out of range is 0. */
 int fzn_notes_reachable(const fzn_notes_view_t *view, size_t i);
 
-/* The note ids claimed under more than one parent, each once and in the order of
- * the ids, so a caller may search them; `cap` of them written; returns how many
- * there are. */
+/* The note ids with more than one claim in the view -- two versions neither of
+ * which was written over the other, sec 1987, under one parent or two -- each
+ * once and in the order of the ids, so a caller may search them; `cap` of them
+ * written; returns how many there are. */
 size_t fzn_notes_contested(const fzn_notes_view_t *view, uint8_t (*out)[FZN_TREE_ID_LEN],
                            size_t cap);
 

@@ -649,6 +649,51 @@ static void test_a_meta_refuses(void)
 	CHECK(fzn_note_meta_write(&m, b) == FZN_NOTE_ERR_BLOB_LEN);
 }
 
+/* VERSION 4, sec 1987: a meta naming the claims it was written over is
+ * version 4 and the bases after the 94 bytes, read back as written; none
+ * named is version 3, as before; and what does not tile is refused. */
+static void test_a_meta_with_bases(void)
+{
+	fzn_note_meta_t m = a_meta(), back;
+	uint8_t b[FZN_NOTE_META_MAX + 1u];
+	size_t len = 0, i;
+
+	CHECK(fzn_note_meta_write_len(&m, b, sizeof(b), &len) == FZN_NOTE_OK && len == FZN_NOTE_META_LEN
+	      && b[0] == 3u);
+	m.base_count = 2u;
+	memset(m.bases[0], 0x77, FZN_NOTE_BASE_LEN);
+	memset(m.bases[1], 0x88, FZN_NOTE_BASE_LEN);
+	CHECK(fzn_note_meta_write(&m, b) == FZN_NOTE_ERR_CAPACITY);
+	CHECK(fzn_note_meta_write_len(&m, b, FZN_NOTE_META_LEN + 32u, &len) == FZN_NOTE_ERR_CAPACITY);
+	CHECK(fzn_note_meta_write_len(&m, b, sizeof(b), &len) == FZN_NOTE_OK
+	      && len == FZN_NOTE_META_LEN + 1u + 32u && b[0] == 4u && b[94] == 2u && b[95] == 0x77u
+	      && b[111] == 0x88u);
+	CHECK(fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, len, &back) == FZN_NOTE_OK
+	      && back.base_count == 2u && memcmp(back.bases, m.bases, 2u * FZN_NOTE_BASE_LEN) == 0
+	      && back.flags == m.flags && back.content.length == 14u);
+	CHECK(fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, len - 1u, &back) == FZN_NOTE_ERR_PARTITION);
+	CHECK(fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, len + 1u, &back) == FZN_NOTE_ERR_PARTITION);
+	CHECK(fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, FZN_NOTE_META_LEN, &back)
+	      == FZN_NOTE_ERR_PARTITION);
+	b[94] = 0u;
+	CHECK(fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, FZN_NOTE_META_LEN + 1u, &back)
+	      == FZN_NOTE_ERR_PARTITION);
+	b[0] = 3u;
+	b[94] = 2u;
+	CHECK(fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, len, &back) == FZN_NOTE_ERR_PARTITION);
+	b[0] = 5u;
+	CHECK(fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, FZN_NOTE_META_LEN, &back)
+	      == FZN_NOTE_ERR_VERSION);
+	m.base_count = FZN_NOTE_BASES_MAX;
+	for (i = 0; i < FZN_NOTE_BASES_MAX; i++)
+		memset(m.bases[i], (int)i, FZN_NOTE_BASE_LEN);
+	CHECK(fzn_note_meta_write_len(&m, b, sizeof(b), &len) == FZN_NOTE_OK && len == FZN_NOTE_META_MAX
+	      && fzn_note_meta_open(FZN_NOTE_TYPE_NOTE, b, len, &back) == FZN_NOTE_OK
+	      && back.base_count == FZN_NOTE_BASES_MAX);
+	m.base_count = FZN_NOTE_BASES_MAX + 1u;
+	CHECK(fzn_note_meta_write_len(&m, b, sizeof(b), &len) == FZN_NOTE_ERR_LEN);
+}
+
 /* THE PAYLOAD: title, text and labels round-trip, and the label and item
  * helpers read a payload as they read a version-1 note. */
 static void test_a_payload_round_trips(void)
@@ -796,6 +841,7 @@ int main(void)
 	test_the_suite_can_tell_pass_from_fail();
 	test_a_meta_round_trips();
 	test_a_meta_refuses();
+	test_a_meta_with_bases();
 	test_a_payload_round_trips();
 	test_a_payload_refuses();
 	test_the_wrap();

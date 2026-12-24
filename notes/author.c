@@ -139,27 +139,66 @@ static fzn_notes_err_t take(const fzn_tree_node_t *node, held_t *h)
 	return FZN_NOTES_OK;
 }
 
-/* The note `id` as held: this host's own claim first, else any writer's. */
+/* The note `id` as the view shows it, sec 1987: the version `row` names
+ * where it is set, else this host's own claim where that is one the view
+ * shows, else the first. Before, this host's own claim came first even when
+ * another device's edit had been written over it, so the next edit here
+ * undid that one. */
 static fzn_notes_err_t held_note(const fzn_notes_author_t *a, const uint8_t id[FZN_TREE_ID_LEN],
                                  held_t *h)
 {
-	static uint8_t record[FZN_RECORD_MAX_LEN];
-	fzn_record_t rec;
-	fzn_tree_node_t node;
-	size_t len = 0, i;
+	const fzn_tree_node_t *first = NULL, *own = NULL, *nth = NULL;
+	size_t i, seen = 0;
 	fzn_notes_err_t err;
 
-	if (fzn_notes_get(a->store, id, a->issuer, record, sizeof(record), &len) == FZN_NOTES_OK
-	    && fzn_record_open(record, len, &rec) == FZN_RECORD_OK
-	    && fzn_tree_open(rec, &node) == FZN_TREE_OK)
-		return take(&node, h);
 	err = fzn_notes_view_load(a->store, a->view);
 	if (err != FZN_NOTES_OK)
 		return err;
-	for (i = 0; i < a->view->count; i++)
-		if (memcmp(a->view->nodes[i].id, id, FZN_TREE_ID_LEN) == 0)
-			return take(&a->view->nodes[i], h);
-	return FZN_NOTES_ERR_ABSENT;
+	for (i = 0; i < a->view->count; i++) {
+		if (memcmp(a->view->nodes[i].id, id, FZN_TREE_ID_LEN) != 0)
+			continue;
+		if (!first)
+			first = &a->view->nodes[i];
+		if (!own && memcmp(a->view->writers[i], a->issuer, FZN_PUBKEY_LEN) == 0)
+			own = &a->view->nodes[i];
+		if (++seen == a->row)
+			nth = &a->view->nodes[i];
+	}
+	if (a->row)
+		return nth ? take(nth, h) : FZN_NOTES_ERR_ABSENT;
+	if (own)
+		return take(own, h);
+	return first ? take(first, h) : FZN_NOTES_ERR_ABSENT;
+}
+
+/* WHAT THIS WRITE IS WRITTEN OVER, sec 1987: every claim on `id` another
+ * admitted writer has here, by the first bytes of its record's hash -- the
+ * row the store keeps a version under -- into `meta`'s bases. Folded ones
+ * too, so a version written over stays so; and a version the view shows
+ * beside the one edited, so an edit settles a conflict, as the person
+ * making it was shown. At most FZN_NOTE_BASES_MAX: past that a claim not
+ * named shows again, beside this one, and is said rather than lost. */
+static void bases_of(const fzn_notes_author_t *a, const uint8_t id[FZN_TREE_ID_LEN],
+                     fzn_note_meta_t *meta)
+{
+	static uint8_t record[FZN_RECORD_MAX_LEN];
+	size_t i, len;
+
+	meta->base_count = 0;
+	for (i = 0; a->policy.spelled && a->policy.admitted && i < a->policy.admitted_count; i++) {
+		uint8_t h[FZN_PUBKEY_LEN];
+
+		if (memcmp(a->policy.admitted[i].key, a->issuer, FZN_PUBKEY_LEN) == 0)
+			continue;
+		len = 0;
+		if (fzn_notes_get(a->store, id, a->policy.admitted[i].key, record, sizeof(record), &len)
+		            != FZN_NOTES_OK
+		    || !a->store->hash->hash(a->store->hash->ctx, h, sizeof(h), record, len))
+			continue;
+		if (meta->base_count >= FZN_NOTE_BASES_MAX)
+			break;
+		memcpy(meta->bases[meta->base_count++], h, FZN_NOTE_BASE_LEN);
+	}
 }
 
 /* WHETHER THE INDEX WILL TAKE A RECORD of `id` from this host: its key in
@@ -199,17 +238,22 @@ static fzn_notes_err_t write_note(const fzn_notes_author_t *a,
                                   uint16_t content_type, const fzn_note_meta_t *meta,
                                   uint64_t now_ms)
 {
-	static uint8_t content[FZN_NOTE_META_LEN];
+	static uint8_t content[FZN_NOTE_META_MAX];
 	static uint8_t body[FZN_RECORD_BODY_MAX];
 	static uint8_t record[FZN_RECORD_MAX_LEN];
-	size_t body_len = 0, record_len = 0;
+	static fzn_note_meta_t over;
+	size_t body_len = 0, record_len = 0, content_len = 0;
 	int wrote = 0;
 
 	written_len = 0;
 	fzn_notes_err_t err;
 
-	if (fzn_note_meta_write(meta, content) != FZN_NOTE_OK
-	    || fzn_tree_body(parent, order, content_type, content, sizeof(content), body,
+	/* NAMING WHAT IT IS WRITTEN OVER, sec 1987, whatever the meta it was
+	 * given named: that was what the version edited was written over. */
+	over = *meta;
+	bases_of(a, id, &over);
+	if (fzn_note_meta_write_len(&over, content, sizeof(content), &content_len) != FZN_NOTE_OK
+	    || fzn_tree_body(parent, order, content_type, content, content_len, body,
 	                     sizeof(body), &body_len)
 	               != FZN_TREE_OK)
 		return FZN_NOTES_ERR_MALFORMED;

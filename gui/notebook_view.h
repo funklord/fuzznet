@@ -224,6 +224,13 @@ public:
 	 * current one -- a new version, so the one it replaces is kept too. */
 	bool view_version(int n);
 	bool restore_version();
+	/* A NOTE CHANGED ON TWO DEVICES AT ONCE, sec 1987: each version is a row
+	 * of its own, said, and opened read-only; keeping one makes it the note,
+	 * the other going to its history. `row` counts the note's rows from 0, as
+	 * the list shows them; -1 is no version chosen. */
+	bool open_version(const QString &id, int row);
+	bool keep_version();
+	int open_row() const { return m_open_row; }
 	/* The open note's earlier versions, each by its date and time, oldest
 	 * first; and which is shown, -1 for the current. The choosers group
 	 * them by day, newest first (sec 605). */
@@ -286,7 +293,7 @@ private:
 	void reveal_open();
 	QListWidgetItem *row_of(const QString &id) const;
 	/* A note opened where the list already is: a row chosen. */
-	bool open_here(const QString &id);
+	bool open_here(const QString &id, int row = -1);
 	QString parent_id() const;
 
 	fzn_notebook_view_ask_t m_ask;
@@ -309,6 +316,9 @@ private:
 	QStringList m_path_titles;
 	/* The note in the editor, as hex; empty composing nothing. */
 	QString m_open;
+	/* WHICH OF ITS VERSIONS, where it has two in the list (sec 1987); -1 for
+	 * the note as it stands. */
+	int m_open_row = -1;
 	/* The note cut for a move, and its title for saying so. */
 	QString m_cut;
 	QString m_cut_title;
@@ -471,6 +481,7 @@ private:
 	QComboBox *m_history_day;
 	QComboBox *m_history;
 	QPushButton *m_restore_version;
+	QPushButton *m_keep_version;
 };
 
 #endif /* FZN_GUI_NOTEBOOK_VIEW_H */

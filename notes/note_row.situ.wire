@@ -18,8 +18,12 @@
 endian big
 target buffer
 
+struct fzn_note_bases size=17..257
+  @0x0000   1         u8         count  min=1 max=16
+  @0x0001   16..256   u8         bases  big sized-by=count*16
+
 struct fzn_note_meta size=94
-  @0x0000   1         u8         version  must_eq=3
+  @0x0000   1         u8         version  min=3 max=4
   @0x0001   1         u8         flags  max=7
   @0x0002   4         u32        colour  big
   @0x0006   8         u64        created_at  big

@@ -23,11 +23,14 @@
  *     clear -- renaming a note must not discard its text, unpin it, or bring
  *     it back from the trash.
  *
- * IT WRITES THIS HOST'S OWN CLAIM. Where this host has no record of the note
- * and another writer does -- the ordinary state after a sync -- the placement
- * and fields are taken from what is held, and this host's claim joins the
- * others rather than replacing them: `tree/` refuses to resolve competing
- * claims, and an edit is not the place to start.
+ * IT WRITES THIS HOST'S OWN CLAIM, OVER THE VERSION SHOWN. The placement and
+ * fields are taken from the version the view shows (`row` below), which is
+ * another device's after a sync where that was written over this host's own,
+ * and the record names every other writer's claim this host holds as what it
+ * was written over (`notes/note.h`, version 4, sec 1987). So a person's
+ * devices editing in turn converge on one note; two edits made apart are both
+ * shown, a conflict, until the next edit -- which names both -- settles it.
+ * `tree/` still refuses to pick a winner: the writer picks, by having seen.
  *
  * A MOVE is an edit of placement only: a new parent, at the end of its
  * children. It can make a cycle, which `tree/` reports rather than forbids;
@@ -104,6 +107,10 @@ typedef struct fzn_notes_author {
 	/* Where records are chained, sec 517: required. */
 	fzn_notes_chain_fn chain;
 	void *chain_ctx;
+	/* WHICH VERSION OF A NOTE an edit or a move is of, where the view shows
+	 * more than one (sec 1987): 0 for this host's own where it is one, else
+	 * the first; N for the Nth, from 1, in the view's order. */
+	size_t row;
 } fzn_notes_author_t;
 
 /* A NOTE'S CONTENT, READ: `node`'s meta into `meta`, and its payload, opened

@@ -245,6 +245,7 @@ static fzn_notes_author_t author_on(fzn_notes_store_t *store, uint8_t *key, fzn_
 {
 	fzn_notes_author_t a;
 
+	memset(&a, 0, sizeof(a));
 	a.store = store;
 	a.view = &view;
 	a.issuer = key;

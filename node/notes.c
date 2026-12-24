@@ -229,15 +229,29 @@ size_t fzn_node_notes_admit_members(fzn_node_notes_t *notes, const uint8_t (*key
 	return added;
 }
 
-/* The claim on `id` to show: this node's own, else the first held. */
+/* WHICH OF A NOTE'S VERSIONS a request is of, sec 1987: `get note ID row N
+ * ...` and `set note ID row N ...` name the Nth (from 0) the view shows of a
+ * note changed on two devices apart; 0 here for none named. Set for one
+ * request, and the author's `row` with it. */
+static size_t chosen_row;
+
+/* The claim on `id` to show: the version a request named, else this node's
+ * own where the view shows it, else the first. */
 static const fzn_tree_node_t *find(const fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN],
                                    size_t *at)
 {
-	size_t i, first = view->count;
+	size_t i, first = view->count, seen = 0;
 
 	for (i = 0; i < view->count; i++) {
 		if (memcmp(view->nodes[i].id, id, FZN_TREE_ID_LEN) != 0)
 			continue;
+		if (chosen_row) {
+			if (++seen == chosen_row) {
+				*at = i;
+				return &view->nodes[i];
+			}
+			continue;
+		}
 		if (memcmp(view->writers[i], n->author.issuer, FZN_PUBKEY_LEN) == 0) {
 			*at = i;
 			return &view->nodes[i];
@@ -249,6 +263,30 @@ static const fzn_tree_node_t *find(const fzn_node_notes_t *n, const uint8_t id[F
 		return NULL;
 	*at = first;
 	return &view->nodes[first];
+}
+
+/* `row N` after a note's id, sec 1987: the version it names chosen for this
+ * request. 1 when it was there and read, -1 when it was there and is no
+ * index, 0 when absent. */
+static int take_row(fzn_node_notes_t *n, const uint8_t **at, size_t *left)
+{
+	const uint8_t *a = *at, *w;
+	size_t l = *left, w_len, row = 0, i;
+
+	if (!word(&a, &l, &w, &w_len) || !is_word(w, w_len, "row"))
+		return 0;
+	if (!word(&a, &l, &w, &w_len) || w_len == 0u || w_len > 6u)
+		return -1;
+	for (i = 0; i < w_len; i++) {
+		if (w[i] < '0' || w[i] > '9')
+			return -1;
+		row = row * 10u + (size_t)(w[i] - '0');
+	}
+	chosen_row = row + 1u;
+	n->author.row = row + 1u;
+	*at = a;
+	*left = l;
+	return 1;
 }
 
 /* A NOTE MARKED PURGED HERE, sec 519: said in this node's notes stream, so
@@ -761,9 +799,32 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 	if (r)
 		return r;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id)
+	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || take_row(n, &at, &left) < 0
 	    || !word(&at, &left, &field, &field_len))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID FIELD [VALUE]");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID [row N] FIELD [VALUE]");
+	/* ONE OF TWO VERSIONS KEPT, sec 1987: `set note ID row N keep` writes
+	 * that version again as it is, naming the other as what it is written
+	 * over, so it is the note on every device and the other its history. */
+	if (is_word(field, field_len, "keep")) {
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		size_t idx = 0;
+
+		if (left)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID [row N] keep");
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		node = find(n, id, &idx);
+		if (!node)
+			return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK)
+			return refuse(reply, cap, FZN_NOTES_ERR_SHAPE);
+		memset(&with, 0, sizeof(with));
+		with.colour = meta.colour;
+		err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_COLOUR, &with, 0u, 0u, now(n));
+		return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
+	}
 	for (i = 0; i < sizeof(FLAGS) / sizeof(FLAGS[0]); i++)
 		if (is_word(field, field_len, FLAGS[i].word)) {
 			err = fzn_notes_edit(author_of(n), id, 0u, NULL, FLAGS[i].set, FLAGS[i].clear,
@@ -2268,6 +2329,8 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 			return refuse(reply, cap, err);
 		return folder_written(n, store, id, format, at, left, reply, cap);
 	}
+	if (take_row(n, &at, &left) < 0)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID row N ...");
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);
@@ -7085,11 +7148,20 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		                                                     : FZN_NOTE_TYPE_NOTE,
 		           at, left, reply, reply_cap);
 	case FZN_VERB_SET:
-		return set(n, at, left, reply, reply_cap);
+	case FZN_VERB_GET: {
+		size_t r;
+
+		/* A VERSION NAMED holds for this request alone, sec 1987. */
+		chosen_row = 0;
+		n->author.row = 0;
+		r = request->parsed == FZN_VERB_SET ? set(n, at, left, reply, reply_cap)
+		                                    : get(n, &n->store, at, left, reply, reply_cap);
+		chosen_row = 0;
+		n->author.row = 0;
+		return r;
+	}
 	case FZN_VERB_LIST:
 		return list(n, &n->store, 0, at, left, reply, reply_cap);
-	case FZN_VERB_GET:
-		return get(n, &n->store, at, left, reply, reply_cap);
 	case FZN_VERB_REMOVE:
 		if (is_word(at, left, "trash"))
 			return empty_trash(n, reply, reply_cap);

@@ -9316,6 +9316,7 @@ else
 	@timeout 720 python3 tool/live_share_soon.py $(FUZZNETD)
 	@timeout 660 python3 tool/live_siblings.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_history.py $(FUZZNETD)
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_note_devices.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_archive.py $(FUZZNETD)
 	@timeout 120 python3 tool/live_events.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 180 python3 tool/live_alarm_clock.py $(FUZZNETD)

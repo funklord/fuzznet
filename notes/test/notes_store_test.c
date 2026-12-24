@@ -515,9 +515,13 @@ static void test_the_view(void)
 	/* TWO WRITERS: one agrees on the place, one moves the note. */
 	note_of(1, KEY_B, 2, 1, 1, "B's copy, same place");
 	CHECK(put(1, NULL) == FZN_NOTES_OK, "fixture: B's claim on 2");
+	/* TWO VERSIONS NEITHER WRITTEN OVER THE OTHER, sec 1987: a conflict,
+	 * where both put the note. Before, "two writers agreeing", and a note
+	 * changed on two devices showed twice with nothing said. */
 	CHECK(fzn_notes_view_load(&store, &view) == FZN_NOTES_OK && view.count == 7u
-	              && fzn_notes_contested(&view, contested, 4u) == 0u,
-	      "two writers agreeing on a note's place are not a contest");
+	              && view.folded == 0u && fzn_notes_contested(&view, contested, 4u) == 1u
+	              && contested[0][0] == 2u,
+	      "two writers' versions of a note, neither over the other, are a contest in one place");
 	CHECK(fzn_notes_children(&view, up, out, 16u, &n, &cut) == FZN_NOTES_OK && n == 3u,
 	      "and the note is under the folder twice, once per claim");
 	note_of(1, KEY_B, 2, 0, 2, "B moved it to the root");
@@ -591,6 +595,7 @@ static fzn_notes_author_t author_as(uint8_t *key, fzn_sign_ops_t *ops)
 {
 	fzn_notes_author_t a;
 
+	memset(&a, 0, sizeof(a));
 	ops->verify = toy_verify;
 	ops->sign = toy_sign;
 	ops->ctx = key;
@@ -899,6 +904,41 @@ static void test_authoring(void)
 	              && own(KEY_A, theirs, &rec, &node, &note)
 	              && says(&note, "renamed here", "from the phone"),
 	      "a second edit starts from this host's own claim, not the sibling's");
+	/* WRITTEN OVER, FOLDED, sec 1987: A's edit names B's claim, so the view
+	 * shows the note once, A's; B's edit then starts from A's version, the
+	 * one shown, and names it; a version B writes knowing nothing of A's is
+	 * a conflict beside it, which A's next edit settles. */
+	{
+		size_t shown = 0, k;
+		const fzn_tree_node_t *head = NULL;
+		fzn_note_meta_t meta;
+
+		CHECK(fzn_notes_view_load(&store, &author_view) == FZN_NOTES_OK && author_view.folded == 1u,
+		      "the sibling's version A's edit was written over is folded");
+		for (k = 0; k < author_view.count; k++)
+			if (memcmp(author_view.nodes[k].id, theirs, sizeof(theirs)) == 0) {
+				shown++;
+				head = &author_view.nodes[k];
+			}
+		CHECK(shown == 1u && head
+		              && fzn_note_meta_open(head->content_type, head->content, head->content_len, &meta)
+		                         == FZN_NOTE_OK
+		              && meta.base_count == 1u && (meta.flags & FZN_NOTE_FLAG_PINNED),
+		      "and the note is shown once, A's version, naming the one it was written over");
+		with = titled("renamed on the phone", "");
+		CHECK(fzn_notes_edit(&b, theirs, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 7300u) == FZN_NOTES_OK
+		              && own(KEY_B, theirs, &rec, &node, &note)
+		              && says(&note, "renamed on the phone", "from the phone")
+		              && (note.flags & FZN_NOTE_FLAG_PINNED),
+		      "the sibling's next edit starts from A's version, which it was shown");
+		shown = 0;
+		CHECK(fzn_notes_view_load(&store, &author_view) == FZN_NOTES_OK && author_view.folded == 1u,
+		      "and A's version is folded under it in turn");
+		for (k = 0; k < author_view.count; k++)
+			shown += memcmp(author_view.nodes[k].id, theirs, sizeof(theirs)) == 0;
+		CHECK(shown == 1u && fzn_notes_contested(&author_view, NULL, 0u) == 0u,
+		      "once, and no contest");
+	}
 
 	/* ---- move */
 	CHECK(fzn_notes_move(&a, two, folder, 8000u) == FZN_NOTES_OK
@@ -906,9 +946,10 @@ static void test_authoring(void)
 	              && memcmp(node.parent, folder, sizeof(folder)) == 0
 	              && says(&note, "milk", "two pints") && note.edited_at_ms == 8000u,
 	      "a move changes the parent and keeps the note");
+	/* Two children: the sibling's note, shown once since sec 1987, and this. */
 	CHECK(fzn_notes_view_load(&store, &author_view) == FZN_NOTES_OK
 	              && fzn_notes_children(&author_view, folder, out, 8u, &n, &cut) == FZN_NOTES_OK
-	              && n == 3u && memcmp(out[2]->id, two, sizeof(two)) == 0,
+	              && n == 2u && memcmp(out[1]->id, two, sizeof(two)) == 0,
 	      "and puts it last among the folder's children");
 	CHECK(fzn_notes_move(&a, two, two, 8001u) == FZN_NOTES_ERR_MALFORMED,
 	      "a note is not its own parent");
@@ -1969,6 +2010,143 @@ static void test_history_bound(void)
 	wipe();
 }
 
+/* ONE PERSON'S TWO DEVICES, sec 1987 (fuzzypickles, 2026-12-24: a note
+ * edited on the second device never reached the first, and was listed twice
+ * on both). Each edit starts from the version shown and names the other's
+ * claim, so the note is shown once, the latest; the version written over is
+ * the note's history; two edits made apart are both shown, a contest, and
+ * an edit of either settles it. */
+struct issued_by {
+	const uint8_t *id, *key;
+	size_t count;
+};
+
+static void count_issued(void *ctx, const uint8_t row[FZN_PUBKEY_LEN], fzn_record_t record)
+{
+	struct issued_by *q = ctx;
+
+	(void)row;
+	if (memcmp(fzn_record_subject(record), q->id, FZN_TREE_ID_LEN) == 0
+	    && memcmp(fzn_record_issuer(record), q->key, FZN_PUBKEY_LEN) == 0)
+		q->count++;
+}
+
+/* The versions the view shows of `id`, and the text of the one by `key`. */
+static size_t shown_of(const uint8_t id[FZN_TREE_ID_LEN], const uint8_t *key, size_t *row,
+                       fzn_note_t *note)
+{
+	static uint8_t payload[FZN_NOTE_PAYLOAD_MAX];
+	fzn_note_meta_t meta;
+	size_t i, n = 0;
+
+	if (fzn_notes_view_load(&store, &author_view) != FZN_NOTES_OK)
+		return 0;
+	for (i = 0; i < author_view.count; i++) {
+		if (memcmp(author_view.nodes[i].id, id, FZN_TREE_ID_LEN) != 0)
+			continue;
+		n++;
+		if (memcmp(author_view.writers[i], key, FZN_PUBKEY_LEN) == 0) {
+			if (row)
+				*row = n;
+			if (note
+			    && fzn_notes_read(&store, blob_stub_open, NULL, &author_view.nodes[i], &meta,
+			                      payload, sizeof(payload), note)
+			               != FZN_NOTES_OK)
+				memset(note, 0, sizeof(*note));
+		}
+	}
+	return n;
+}
+
+static void test_two_devices(void)
+{
+	fzn_sign_ops_t ops_a, ops_b;
+	fzn_notes_author_t a = author_as(KEY_A, &ops_a), b = author_as(KEY_B, &ops_b);
+	uint8_t root[FZN_TREE_ID_LEN], id[FZN_TREE_ID_LEN];
+	struct issued_by q;
+	fzn_note_t note, with;
+	size_t row = 0;
+
+	wipe();
+	store.history = 1;
+	memset(root, 0, sizeof(root));
+	note = titled("Second", "one");
+	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 1000u, id) == FZN_NOTES_OK,
+	      "fixture: the first device writes a note");
+	with = titled("", "one two");
+	CHECK(fzn_notes_edit(&b, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1100u) == FZN_NOTES_OK
+	              && shown_of(id, KEY_B, NULL, &note) == 1u && says(&note, "Second", "one two")
+	              && author_view.folded == 1u,
+	      "the second device's edit is the note, shown once, the first's folded under it");
+	memset(&q, 0, sizeof(q));
+	q.id = id;
+	q.key = KEY_A;
+	CHECK(fzn_notes_history_each(&store, count_issued, &q) == FZN_NOTES_OK && q.count == 1u,
+	      "and the first device's version is the note's history");
+	with = titled("", "one two three");
+	CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1200u) == FZN_NOTES_OK
+	              && shown_of(id, KEY_A, NULL, &note) == 1u
+	              && says(&note, "Second", "one two three") && author_view.folded == 1u,
+	      "the first device's next edit is the note, shown once");
+	with = titled("Packing list", "");
+	CHECK(fzn_notes_edit(&b, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1300u) == FZN_NOTES_OK
+	              && shown_of(id, KEY_B, NULL, &note) == 1u
+	              && says(&note, "Packing list", "one two three"),
+	      "a rename on the second keeps the text the first wrote last");
+
+	/* APART: the second device writes not having the first's last version. */
+	b.policy = fzn_notes_policy_writers(&writers[1], 1u);
+	with = titled("", "from the laptop");
+	CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1400u) == FZN_NOTES_OK,
+	      "fixture: the first device edits");
+	with = titled("", "from the phone");
+	CHECK(fzn_notes_edit(&b, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1401u) == FZN_NOTES_OK,
+	      "fixture: the second, not knowing it, edits too");
+	b.policy = own_hosts();
+	CHECK(shown_of(id, KEY_B, &row, &note) == 2u && says(&note, "Packing list", "from the phone")
+	              && fzn_notes_contested(&author_view, NULL, 0u) == 1u,
+	      "two versions written apart are both shown, and the note contested");
+	/* NO ROW NAMED, this host's own version is the one edited, and settles it. */
+	with = titled("Packing list, mine", "");
+	CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1450u) == FZN_NOTES_OK
+	              && shown_of(id, KEY_A, NULL, &note) == 1u
+	              && says(&note, "Packing list, mine", "from the laptop"),
+	      "an edit naming no version starts from this host's own, and settles the contest");
+	b.policy = fzn_notes_policy_writers(&writers[1], 1u);
+	with = titled("", "from the phone again");
+	CHECK(fzn_notes_edit(&b, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1460u) == FZN_NOTES_OK,
+	      "fixture: the second device, apart, edits again");
+	b.policy = own_hosts();
+	CHECK(shown_of(id, KEY_B, &row, &note) == 2u && says(&note, "Packing list, mine", "from the phone again"),
+	      "fixture: contested again");
+	/* AND ON THE OTHER DEVICE ITS OWN, whichever the view meets first. */
+	with = titled("Phone's choice", "");
+	CHECK(fzn_notes_edit(&b, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1470u) == FZN_NOTES_OK
+	              && shown_of(id, KEY_B, NULL, &note) == 1u
+	              && says(&note, "Phone's choice", "from the phone again"),
+	      "the second device's edit naming no version starts from its own");
+	a.policy = fzn_notes_policy_writers(&writers[0], 1u);
+	with = titled("", "from the laptop again");
+	CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, 1480u) == FZN_NOTES_OK,
+	      "fixture: the first device, apart, edits again");
+	a.policy = own_hosts();
+	CHECK(shown_of(id, KEY_B, &row, &note) == 2u && says(&note, "Phone's choice", "from the phone again"),
+	      "fixture: contested a third time");
+	/* AN EDIT OF ONE SETTLES IT, the version named by its row. */
+	a.row = row;
+	with = titled("Packing list, settled", "");
+	CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1500u) == FZN_NOTES_OK
+	              && shown_of(id, KEY_A, NULL, &note) == 1u
+	              && says(&note, "Packing list, settled", "from the phone again")
+	              && fzn_notes_contested(&author_view, NULL, 0u) == 0u,
+	      "an edit of the second device's version settles it, from that version");
+	a.row = 9u;
+	CHECK(fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TITLE, &with, 0u, 0u, 1600u) == FZN_NOTES_ERR_ABSENT,
+	      "a version past those shown is not there");
+	store.history = 0;
+	wipe();
+}
+
 /* A VIEW KEPT CURRENT BY THE ADDS, sec 962, over a store with a stamp: after
  * each of 200 notes made in folders and at the root, it holds what a load of
  * every claim reads -- the same nodes, each reached alike -- and the next add
@@ -2046,6 +2224,7 @@ int main(void)
 	test_a_view_kept_by_its_adds();
 	test_purge();
 	test_history_bound();
+	test_two_devices();
 	test_import_parsing();
 	test_import_run();
 	test_import_keyed_once();
