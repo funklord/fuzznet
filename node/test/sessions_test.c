@@ -1,5 +1,6 @@
 /* sessions_test -- `node/sessions.h`, sec 932: at most two a sender, an ask heard
- * again granted the same, and no replay reaches the session in use. */
+ * again granted the same, and no replay reaches the session in use; sec 2005: one
+ * asked anew, and the one it replaced heard in until the other end has moved. */
 #include "../sessions.h"
 #include "../../session/aead_monocypher.h"
 #include "../../session/hash_monocypher.h"
@@ -132,6 +133,97 @@ static void test_a_host_asks_a_host(void)
 	fzn_node_sessions_release(&b_table);
 }
 
+/* B'S WORD IN `b_end`, opened at A's table by its handle, and the session it opened in. */
+static fzn_node_session_t *heard_at(fzn_node_sessions_t *a_table, fzn_session_end_t *b_end)
+{
+	uint8_t frame[FZN_SESSION_FRAME_MAX];
+	fzn_session_opened_t got;
+	fzn_node_session_t *s;
+	size_t n = 0;
+
+	if (fzn_session_frame_seal(b_end, 0u, 9u, (const uint8_t *)"w", 1u, frame, sizeof(frame), &n,
+	                           &aead)
+	            != FZN_SESSION_FRAME_OK
+	    || !(s = fzn_node_sessions_find(a_table, b_end->speaks_to))
+	    || fzn_session_frame_open(&s->end, frame, n, &aead, &got) != FZN_SESSION_FRAME_OK)
+		return NULL;
+	fzn_node_sessions_confirm(a_table, s);
+	return s;
+}
+
+/* A ASKS ANEW, sec 2005, of a B that was only silent: B speaks in the session it had until A's
+ * first frame in the new one reaches it, so A hears in that one until B has moved, speaks in
+ * the new one alone, and lets the old go at B's first frame in the new. An ask B made of A
+ * meanwhile is left to its own first frame. */
+static void test_asked_anew(void)
+{
+	static fzn_node_sessions_t a_table, b_table;
+	uint8_t a_key[FZN_PUBKEY_LEN], b_key[FZN_PUBKEY_LEN], to[4] = { 1, 2, 3, 4 };
+	uint8_t ask1[FZN_SESSION_ASK_LEN], g1[FZN_SESSION_GRANT_LEN];
+	uint8_t ask2[FZN_SESSION_ASK_LEN], g2[FZN_SESSION_GRANT_LEN];
+	uint8_t ask3[FZN_SESSION_ASK_LEN], g3[FZN_SESSION_GRANT_LEN];
+	uint8_t b_ask[FZN_SESSION_ASK_LEN], b_grant[FZN_SESSION_GRANT_LEN];
+	fzn_session_end_t b_first, b_second;
+	fzn_node_session_t *s, *first;
+	uint32_t first_handle;
+
+	memset(a_key, 0xAA, sizeof(a_key));
+	memset(b_key, 0xBB, sizeof(b_key));
+	CHECK(fzn_node_sessions_ask(&a_table, b_key, capability, root, &rng, ask1)
+	              && fzn_node_sessions_grant(&b_table, a_key, capability, root, ask1, 1000u, &hash,
+	                                         &rng, g1)
+	              && fzn_node_sessions_asked(&a_table, b_key, g1, &hash, to, sizeof(to))
+	              && fzn_session_end_derive(&b_first, &hash, root, ask1, g1, 0),
+	      "fixture: A's first session of B");
+	first = fzn_node_sessions_of(&a_table, b_key);
+	first_handle = first ? first->end.hears_as : 0u;
+	CHECK(heard_at(&a_table, &b_first) == first, "A did not hear B in its first session");
+
+	/* ASKED ANEW and granted: B has not heard of it yet. */
+	CHECK(fzn_node_sessions_ask(&a_table, b_key, capability, root, &rng, ask2)
+	              && fzn_node_sessions_grant(&b_table, a_key, capability, root, ask2, 2000u, &hash,
+	                                         &rng, g2)
+	              && fzn_node_sessions_asked(&a_table, b_key, g2, &hash, to, sizeof(to))
+	              && fzn_session_end_derive(&b_second, &hash, root, ask2, g2, 0),
+	      "fixture: A's session asked anew");
+	s = fzn_node_sessions_of(&a_table, b_key);
+	CHECK(s && s->end.hears_as == fzn_get_be32(ask2 + FZN_SESSION_RANDOM_LEN),
+	      "A does not speak in the session asked anew");
+	CHECK(heard_at(&a_table, &b_first) && heard_at(&a_table, &b_first),
+	      "what B said in the session it had, not yet moved, was lost at A");
+	CHECK(fzn_node_sessions_of(&a_table, b_key) == s, "a word in the old session took it back");
+
+	/* B ASKS A meanwhile, and A grants it: left alone by what B says next. */
+	memset(b_ask, 0x42, sizeof(b_ask));
+	CHECK(fzn_node_sessions_grant(&a_table, b_key, capability, root, b_ask, 3000u, &hash, &rng,
+	                              b_grant),
+	      "fixture: A grants B's own ask");
+
+	/* B HAS MOVED: its first word in the new one, and the old goes. */
+	CHECK(heard_at(&a_table, &b_second) == s, "A did not hear B in the session asked anew");
+	CHECK(!fzn_node_sessions_find(&a_table, first_handle),
+	      "the replaced session outlived B's first word in the new one");
+	CHECK(fzn_node_sessions_find(&a_table, fzn_get_be32(b_grant + FZN_SESSION_RANDOM_LEN)) != NULL,
+	      "B's own ask, granted, was dropped by a word in A's session");
+	CHECK(!heard_at(&a_table, &b_first), "a word in the replaced session opened after B moved");
+
+	/* ASKED ANEW TWICE before B moved: the first replaced goes, one is heard in. */
+	CHECK(fzn_node_sessions_ask(&a_table, b_key, capability, root, &rng, ask3)
+	              && fzn_node_sessions_grant(&b_table, a_key, capability, root, ask3, 4000u, &hash,
+	                                         &rng, g3)
+	              && fzn_node_sessions_asked(&a_table, b_key, g3, &hash, to, sizeof(to)),
+	      "fixture: A asks anew again");
+	CHECK(heard_at(&a_table, &b_second) != NULL, "the second replaced session is not heard in");
+	CHECK(fzn_node_sessions_ask(&a_table, b_key, capability, root, &rng, ask1)
+	              && fzn_node_sessions_grant(&b_table, a_key, capability, root, ask1, 5000u, &hash,
+	                                         &rng, g1)
+	              && fzn_node_sessions_asked(&a_table, b_key, g1, &hash, to, sizeof(to)),
+	      "fixture: A asks anew a third time");
+	CHECK(!heard_at(&a_table, &b_second), "a session replaced twice over is still heard in");
+	fzn_node_sessions_release(&a_table);
+	fzn_node_sessions_release(&b_table);
+}
+
 int main(void)
 {
 	uint8_t alice[FZN_PUBKEY_LEN], bob[FZN_PUBKEY_LEN];
@@ -229,6 +321,7 @@ int main(void)
 	fzn_node_sessions_release(&table);
 	CHECK(!table.table && !table.cap, "a table let go still holds");
 	test_a_host_asks_a_host();
+	test_asked_anew();
 	printf("sessions_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

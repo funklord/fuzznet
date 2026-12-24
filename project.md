@@ -94715,7 +94715,8 @@ face goes on. Its own words go by the face, `say` (131) beside `call` in `node/r
 handle and drops the frame without a word, this one goes on being told its words were sent,
 and vscp's bridge had taken to starting itself again after 35 s of silence. Now a session
 spoken in, with nothing come back for 15 s, is asked anew, and no oftener than that; the one
-granted replaces it, as ever. Words are lost for those seconds and no longer.
+granted replaces it, as ever. Words are lost for those seconds and no longer, to a host
+started again; one only silent lost what it said until the asker's next word, until sec 2005.
 
 - *Rejected:* the other end answering *no such session*. It cannot sign that, having no key to
   the handle, so anybody could end a session by sending it.
@@ -98265,3 +98266,51 @@ sixteen, by load, as before. `tool/live_home.py` and `live_between.py` pass.
 (`test_forget`), `tool/live_together.py` a, b, c and d. Sabotage: nine entries, six caught by
 `reach_test` and `metric_test`; `floor-not-asked` and `sibling-hello-unserved` by live_together c
 at load only, `loss-not-forgotten` by its d in about one start of twenty.
+
+## 2005. A session asked anew is heard in until the other end has moved, 2026-12-24 {#session-moved}
+
+Status:  settled 2026-12-24
+Decides: session-moved
+
+vscp, measured at `54f89dfe`: a lamp that says "I listen" to a switch nobody
+presses is asked anew by sec 1904 after 15 s, and is granted in a millisecond.
+The asker then held the new session alone, while the switch went on speaking
+in the old one until a frame of the asker's in the new one reached it
+(`fzn_node_sessions_confirm`). So what the switch said until the lamp's next
+word was dropped, and `fzn_daemon_say` had answered 1 for it: 4 of 15 presses
+lost, with a word of the lamp's each 10 s. Sec 1904's "lost for those seconds
+and no longer" held for a host started again, and not for one only silent.
+
+Both of the two ways out are built, as each covers what the other cannot:
+
+- **An empty word, at once.** The asker says a session frame with nothing in it
+  as soon as the grant is taken, so the other end moves within one trip and
+  lets the old keys go, and a host started again, which holds the granted
+  session alone, may speak first. Sealed as any word is, so nobody without the
+  keys can move a session; heard by no program (`said_remote`), as its frame
+  has done its work. One word, 33 bytes, each ask.
+- **The replaced session heard in**, `fzn_node_session_t.old`, never spoken in,
+  and gone at the first frame of the other end's in the new one, or at the next
+  ask's grant. So an empty word lost on the way loses nothing either: the other
+  end goes on in the old one until a word of the asker's reaches it. A frame of
+  the old one is held to its own window and confirms nothing. At most three a
+  sender now, one of them this.
+- **An ask the other end made meanwhile is left alone** by its moving, and
+  stands at its own first frame, as before.
+
+*Rejected:* the old session heard in alone. Its keys would live at both ends
+until the asker next speaks, which for a lamp that only answers may be never.
+*Rejected:* the empty word alone. One lost datagram and the fault is back.
+*Rejected:* a time limit on the old one, which loses words again once the
+empty word is lost and the other end is quiet past it. The old one's keys at
+the asker open only frames the other end sealed before moving; a session has
+the pair key's strength and no forward secrecy of its own (sec 932), so
+holding them a while longer exposes nothing the pair key does not.
+
+**Tests:** `tool/live_host_session.py` e (R silent, M asks anew, five words R
+says right after are heard, and R's program hears no empty word) and f (R
+started again speaks first after the grant, and is heard); `sessions_test`'s
+`test_asked_anew`. At master e fails, M hearing none of the five; without
+the empty word e passes by the old session heard in, and f fails, R answering
+`ok asked`. Sabotage: six entries, `sessions-replaced-*` caught by
+`sessions_test` and `session-moved-*` by the live test.

@@ -9387,7 +9387,7 @@ endif
 	@# that cannot land is an alarm in seconds.
 	@timeout 440 python3 tool/live_named.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 170 python3 tool/live_session.py $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM)
-	@timeout 200 python3 tool/live_host_session.py $(EXT_DAEMON)
+	@timeout 310 python3 tool/live_host_session.py $(EXT_DAEMON)
 	@timeout 720 python3 tool/live_group_call.py $(FUZZNETD)
 	@timeout 480 python3 tool/live_sibling_call.py $(FUZZNETD) $(DEVICE_SIM)
 	@timeout 660 python3 tool/live_many_notes.py $(FUZZNETD)

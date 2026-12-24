@@ -30512,6 +30512,9 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 
 	(void)ctx;
 	call_said_by(said->sender);
+	/* AN EMPTY WORD moves a session and says nothing, sec 2005: its frame has done its work. */
+	if (!said->payload_len)
+		return;
 	/* A CALL'S WORD, sec 1020: a contact's host or one of this estate's may
 	 * say one, and the extension hears none. */
 	if (fzn_live_is_word(said->payload, said->payload_len)) {
@@ -30840,9 +30843,16 @@ static void session_granted(void *ctx, const uint8_t *reply, size_t len)
 	    && reply[1] == FZN_SUBCMD_SESSION_GRANT
 	    && fzn_node_sessions_asked(&granted_sessions, a->host, reply + 2, contact_hash_ops,
 	                               a->to, a->to_len)
-	    && (session_relayed_forget(a->host), 1))
-		say(FZN_ENTRY_DEBUG, "node/session", "a session with %02x%02x%02x%02x, asked and granted",
-		    a->host[0], a->host[1], a->host[2], a->host[3]);
+	    && (session_relayed_forget(a->host), 1)) {
+		/* AN EMPTY WORD AT ONCE, sec 2005: the host speaks in the session it had until a
+		 * frame of this one reaches it, and that one is heard in here till then. Sealed as
+		 * any word is, so nobody else can move it, and heard by no program there. */
+		const int moved = serving_state && fzn_node_serve_say(serving_state, a->host, NULL, 0u);
+
+		say(FZN_ENTRY_DEBUG, "node/session", "a session with %02x%02x%02x%02x, asked and granted%s",
+		    a->host[0], a->host[1], a->host[2], a->host[3],
+		    moved ? ", and an empty word said in it" : "; no empty word could be said in it, so it moves at the next word");
+	}
 	session_ask_close(a);
 }
 
@@ -31326,7 +31336,9 @@ static int follower_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes
 
 /* A SESSION SPOKEN IN AND NOT HEARD FROM for so long is asked anew, sec 1904, and no oftener:
  * a host started again holds none of its sessions, and what is said in one it has no key to
- * is heard by nobody, with nothing to say so. */
+ * is heard by nobody, with nothing to say so. What this host says to one started again is lost
+ * for up to that long. One that was only silent loses nothing: its words in the session it had
+ * are heard here until it has moved, which the empty word said at the grant does (sec 2005). */
 #define FZND_SESSION_UNHEARD_MS 15000u
 
 static void session_doubted(const uint8_t host[FZN_PUBKEY_LEN])

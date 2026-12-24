@@ -174,7 +174,7 @@ fzn_node_session_t *fzn_node_sessions_of(fzn_node_sessions_t *t,
 	if (!t || !sender)
 		return NULL;
 	for (i = 0; i < t->cap; i++)
-		if (t->table[i].used && t->table[i].confirmed
+		if (t->table[i].used && t->table[i].confirmed && !t->table[i].old
 		    && memcmp(t->table[i].sender, sender, FZN_PUBKEY_LEN) == 0)
 			return &t->table[i];
 	return NULL;
@@ -183,16 +183,35 @@ fzn_node_session_t *fzn_node_sessions_of(fzn_node_sessions_t *t,
 void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s)
 {
 	size_t i;
+	int keep;
 
-	if (!t || !s || s->confirmed)
+	/* A FRAME OF ONE STANDING with nothing replaced: nothing to do, and each
+	 * frame comes here. A replaced session is one standing, so a frame of it
+	 * moves nothing: the sender has not heard of the new one yet. */
+	if (!t || !s || (s->confirmed && !s->replaced))
 		return;
+	/* A GRANT TO THIS HOST'S ASK, taken: the sender speaks in the session it had
+	 * until a frame of this one reaches it, so that one is heard in yet. */
+	keep = !s->confirmed && s->initiator;
 	for (i = 0; i < t->cap; i++) {
 		fzn_node_session_t *other = &t->table[i];
 
-		if (other != s && other->used
-		    && memcmp(other->sender, s->sender, FZN_PUBKEY_LEN) == 0)
-			fzn_node_sessions_drop(other);
+		if (other == s || !other->used
+		    || memcmp(other->sender, s->sender, FZN_PUBKEY_LEN) != 0)
+			continue;
+		if (keep && other->confirmed && !other->old) {
+			other->old = 1;
+			s->replaced = 1;
+			continue;
+		}
+		/* THE SENDER HAS MOVED: what this one replaced goes, and an ask of its
+		 * own granted meanwhile is left to its own first frame. */
+		if (s->confirmed && !other->old)
+			continue;
+		fzn_node_sessions_drop(other);
 	}
+	if (!keep)
+		s->replaced = 0;
 	s->confirmed = 1;
 }
 

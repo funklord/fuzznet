@@ -7,9 +7,10 @@
  * whether either still stands: that is judged for each frame, from the peer as
  * it now is, as a full frame's is. A session outlives no revocation.
  *
- * AT MOST TWO A SENDER, so a table grows with the peers and no further: one
- * confirmed, and one granted and unused. No stranger can add one, and a caller
- * has no limit to reach but its own peers.
+ * AT MOST THREE A SENDER, so a table grows with the peers and no further: one
+ * confirmed, one granted and unused, and one replaced by an ask of this host's
+ * own and heard in alone until the other end has moved (sec 2005). No stranger
+ * can add one, and a caller has no limit to reach but its own peers.
  *
  * A REPLAY MOVES NOTHING. An ask heard again is answered with the grant it had
  * while that grant stands. An old ask, replayed, gets a grant whose keys its
@@ -55,6 +56,11 @@ typedef struct fzn_node_session {
 	unsigned from_len;
 	uint8_t used;
 	uint8_t confirmed; /* a frame of it has opened */
+	/* REPLACED BY ONE THIS HOST ASKED, sec 2005, while the other end may still
+	 * speak in it, not having heard the new one yet: heard in, never spoken in,
+	 * and gone at the new one's first frame. `replaced` on the new one says
+	 * that such a one waits. */
+	uint8_t old, replaced;
 	/* THIS HOST ASKED IT, sec 1018, of another host: `root` is then the key this
 	 * host sends under, and it stands once the grant is taken. */
 	uint8_t initiator;
@@ -96,13 +102,17 @@ int fzn_node_sessions_ask(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_
                           uint8_t ask_out[FZN_SESSION_ASK_LEN]);
 
 /* `peer`'S GRANT TO THIS HOST'S ASK, taken: both keys derived, and the session
- * standing, said to `to` until a frame of `peer`'s says where it is. 1, or 0
- * when no ask of `peer` waits or the hash refused. */
+ * standing, said to `to` until a frame of `peer`'s says where it is. The one it
+ * replaces is kept to hear in, as `peer` speaks in it until a frame of the new
+ * one reaches it (sec 2005). 1, or 0 when no ask of `peer` waits or the hash
+ * refused. */
 int fzn_node_sessions_asked(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_LEN],
                             const uint8_t grant[FZN_SESSION_GRANT_LEN], const fzn_hash_ops_t *hash,
                             const uint8_t *to, unsigned to_len);
 
-/* `s`'S FIRST FRAME OPENED: it stands, and whatever `sender` held before goes. */
+/* A FRAME OF `s` OPENED. Its first, and it stands, and whatever `sender` held
+ * before goes; one of a session this host asked, and the one it replaced goes,
+ * as `sender` has moved. One of a replaced session confirms nothing. */
 void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s);
 
 /* `s` WIPED AND ITS SLOT FREE. */
