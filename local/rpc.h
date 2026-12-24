@@ -1389,7 +1389,7 @@ typedef struct fzn_rpc_frame {
 	uint32_t seq, at;
 	uint16_t piece, pieces;
 	uint16_t sender; /* 0 the caller; a participant its number */
-	uint8_t media[512]; /* a reply is 1024 bytes, so a piece in it is less */
+	uint8_t media[1024]; /* a piece is at most a session frame's payload */
 	size_t len;
 } fzn_rpc_frame_t;
 int fzn_rpc_frames(fzn_rpc_t *c, const char *id, uint64_t from, fzn_rpc_frame_t *out,

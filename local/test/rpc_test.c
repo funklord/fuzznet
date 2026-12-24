@@ -4912,6 +4912,41 @@ static void test_call_media_in_binary(void)
 	              && kept.asked[0][17] == 5u,
 	      "the frames kept were not read in binary from where the node starts, one past the room counted");
 
+	/* A VIDEO PIECE beside a sound one, as a picture's frame is kept: both
+	 * read, where a piece past 512 bytes lost the whole answer and a video
+	 * call its sound (fuzzypickles 20261224T2156Z). */
+	{
+		static struct bscript8 video;
+		static uint8_t vrow[1300], vm[1400], piece[900], huge[1100];
+		fzn_rpc_frame_t two[2];
+		uint32_t vrow_len = 0, vn = 0;
+
+		memset(&video, 0, sizeof(video));
+		for (i = 0; i < sizeof(piece); i++)
+			piece[i] = (uint8_t)i;
+		if (fzn_call_frames_row_build(vrow, sizeof(vrow), 80u, 30u, &vrow_len) == SITU_OK
+		    && fzn_call_message_build_frames_row(vm, sizeof(vm), (uint8_t)FZN_CMD_CALL, id, vrow, vrow_len, &vn) == SITU_OK)
+			framed8(&video, 0, vm, vn);
+		if (fzn_call_frame_build(vrow, sizeof(vrow), 2u, 0u, 30u, 600u, 0u, 1u, piece, sizeof(piece), &vrow_len) == SITU_OK
+		    && fzn_call_message_build_frame_row(vm, sizeof(vm), (uint8_t)FZN_CMD_CALL, id, vrow, vrow_len, &vn) == SITU_OK)
+			framed8(&video, 0, vm, vn);
+		if (fzn_call_frame_build(vrow, sizeof(vrow), 2u, 0u, 31u, 610u, 0u, 1u, huge, sizeof(huge), &vrow_len) == SITU_OK
+		    && fzn_call_message_build_frame_row(vm, sizeof(vm), (uint8_t)FZN_CMD_CALL, id, vrow, vrow_len, &vn) == SITU_OK)
+			framed8(&video, 0, vm, vn);
+		if (fzn_call_frame_build(vrow, sizeof(vrow), 1u, 0u, 32u, 620u, 0u, 1u, mu, sizeof(mu), &vrow_len) == SITU_OK
+		    && fzn_call_message_build_frame_row(vm, sizeof(vm), (uint8_t)FZN_CMD_CALL, id, vrow, vrow_len, &vn) == SITU_OK)
+			framed8(&video, 0, vm, vn);
+		status8(&video, 0, FZN_STATUS_OK, NULL);
+		bon8(&c, &video);
+		count = 0;
+		CHECK(fzn_rpc_frames(&c, "a1a2a3a4a5a6a7a8", 30u, two, 2u, &count, &next) == FZN_RPC_OK && count == 2u
+		              && two[0].stream == 2u && two[0].len == sizeof(piece) && !memcmp(two[0].media, piece, sizeof(piece))
+		              && two[1].stream == 1u && two[1].seq == 32u && two[1].len == 3u && !memcmp(two[1].media, mu, 3)
+		              && next == 33u,
+		      "a video piece of 900 bytes, or one past any row's room passed over, lost the answer it was in"
+		      " and the sound beside it");
+	}
+
 	if (fzn_call_quality_row_build(row, sizeof(row), 1u, 1u, 100u, 2u, 5u, 1000u, 42u, &row_len) == SITU_OK
 	    && fzn_call_message_build_quality_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
 		framed(&measured, 0, m, n);

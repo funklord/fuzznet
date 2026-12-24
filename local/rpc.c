@@ -37,6 +37,7 @@
 #include "../wire/generated/rrpc_local.h"
 #include "../wire/generated/rrpc_local_build.h"
 #include "../wire/generated/objects_build.h"
+#include "../wire/session_frame.h"
 #include "../wire/generated/messages_local.h"
 #include "../wire/generated/messages_local_build.h"
 #include "../wire/generated/contacts_local.h"
@@ -11076,11 +11077,17 @@ static int frame_said_row(void *ctx, unsigned kind, situ_view_t v) {
 }
 
 struct frames_read {
+	fzn_rpc_t *c;
 	fzn_rpc_frame_t *out;
 	size_t cap, *count;
 	uint64_t pos;
 	int started;
 };
+
+/* Any piece a node keeps fits a row: a piece is a session frame's payload
+ * less the frame's head. */
+_Static_assert(sizeof(((fzn_rpc_frame_t *)0)->media) >= FZN_SESSION_FRAME_PAYLOAD_MAX,
+               "a call's piece fits fzn_rpc_frame_t");
 
 static int frames_row(void *ctx, unsigned kind, situ_view_t v) {
 	struct frames_read *r = ctx;
@@ -11093,8 +11100,16 @@ static int frames_row(void *ctx, unsigned kind, situ_view_t v) {
 	}
 	if (kind != FZN_CALL_KIND_FRAME_ROW || !r->started || fzn_call_message_body_frame_row_view(v, &b) != SITU_OK)
 		return 0;
-	if (fzn_call_frame_media_len(b) > sizeof r->out->media) return 0;
 	r->pos++;
+	if (fzn_call_frame_media_len(b) > sizeof r->out->media) {
+		/* Passed over, and the rest of the answer read, rather than the
+		 * whole read lost with one row: a video piece once took a call's
+		 * sound with it (fuzzypickles). */
+		FZN_RPC_LOG(r->c, FZN_ENTRY_WARNING, "a call's frame %u piece %u of %zu bytes is larger than %zu: passed over",
+		            (unsigned)fzn_call_frame_seq_get(b), (unsigned)fzn_call_frame_piece_get(b),
+		            (size_t)fzn_call_frame_media_len(b), sizeof r->out->media);
+		return 1;
+	}
 	if (*r->count >= r->cap) return 1;
 	fzn_rpc_frame_t *fr = &r->out[(*r->count)++];
 	fr->stream = fzn_call_frame_stream_get(b);
@@ -11191,6 +11206,7 @@ int fzn_rpc_frames(fzn_rpc_t *c, const char *id, uint64_t from, fzn_rpc_frame_t 
 			req[1] = FZN_CALL_KIND_FRAMES;
 			for (int i = 0; i < 8; i++) req[10 + i] = (uint8_t)(from >> (56 - 8 * i));
 			memset(&r, 0, sizeof r);
+			r.c = c;
 			r.out = out;
 			r.cap = cap;
 			r.count = count;

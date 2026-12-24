@@ -60,6 +60,13 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"call-frame-past-room-loses-answer",
+		"local/rpc.c",
+		"\t\t            (size_t)fzn_call_frame_media_len(b), sizeof r->out->media);\n\t\treturn 1;\n",
+		"\t\t            (size_t)fzn_call_frame_media_len(b), sizeof r->out->media);\n\t\treturn 0;\n",
+		"a call's frame past a row's room loses the whole answer, and a video call its sound; rpc_test",
+	),
+	(
 		"who-failed-refusal-lost",
 		"cli/node_cli.c",
 		"\tsnprintf(g_call.error, sizeof g_call.error, \"%s\", refused);\n\treturn call_failed(rc);\n",
