@@ -375,6 +375,13 @@ bool fzn_location_view::refresh()
 	              : st.stopped_reason == FZN_RPC_LOCATION_STOPPED_NONE
 	                      ? tr("Your position is to be taken, and none has come yet.")
 	                      : tr("Your position is not being taken: its source has stopped.");
+	/* THE PLATFORM'S REASON where it has one: "its source has stopped" said
+	 * nothing to a phone whose person had refused it their position. */
+	if (st.configured && !st.sampling && m_platform_reason) {
+		const QString why = m_platform_reason();
+		if (!why.isEmpty())
+			own = tr("Your position is not being taken: %1").arg(why);
+	}
 
 	/* THIS HOST'S OWN NEWEST FIX, which every distance is measured from. */
 	auto *mine = new fzn_rpc_location_show_resp_t;
@@ -814,6 +821,8 @@ void fzn_location_view::resizeEvent(QResizeEvent *event)
 }
 
 QString fzn_location_view::own() const { return m_own->text(); }
+
+void fzn_location_view::set_platform_reason(std::function<QString()> reason) { m_platform_reason = std::move(reason); }
 
 QStringList fzn_location_view::rows() const
 {

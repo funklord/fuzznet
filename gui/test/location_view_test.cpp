@@ -40,6 +40,8 @@ static int checks, failures;
 #define NOW 1700003600u
 
 static int silent, no_self, never_fixed;
+/* THE PHONE'S POSITION REFUSED: no fix handed over, the link down. */
+static int platform_off;
 static char last[160];
 /* THE RETENTION RULES, sec 1610: this host's, in the node's spelling, the
  * estate's one, and whether an add is refused. */
@@ -111,6 +113,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* ON, AND NOTHING HAS EVER GIVEN A FIX: no gpsd, no platform. */
 	if (!strcmp(line, "get location") && never_fixed)
 		return (size_t)snprintf(reply, cap, "ok 1 off 30 10 5 0 0 -\n");
+	if (!strcmp(line, "get location") && platform_off)
+		return (size_t)snprintf(reply, cap, "ok 1 down 30 10 5 0 1700003500 -\n");
 	if (!strcmp(line, "get location"))
 		return (size_t)snprintf(reply, cap, "ok 1 off 30 10 5 0 1700003500 platform\n");
 	if (!strcmp(line, "get identity"))
@@ -155,6 +159,26 @@ int main(int argc, char **argv)
 	      "a host that never had a fix was said to have a source that stopped");
 	never_fixed = 0;
 	CHECK(v.refresh(), "fixture: sampling again");
+	/* THE PLATFORM'S OWN REASON (fuzzypickles' Android walk, item 13):
+	 * asked of the host where the position is not taken, and said. */
+	{
+		int asked = 0;
+		v.set_platform_reason([&asked]() {
+			asked++;
+			return QStringLiteral("this phone does not allow it its location");
+		});
+		const bool sampling_unasked = v.refresh() && !asked;
+		platform_off = 1;
+		CHECK(sampling_unasked && v.refresh() && asked == 1
+		              && v.own().startsWith("Your position is not being taken: this phone does not allow it its location"),
+		      "the platform's reason a position is not taken was not asked, or not said");
+		v.set_platform_reason([]() { return QString(); });
+		CHECK(v.refresh() && v.own().startsWith("Your position is not being taken: its source has stopped."),
+		      "with no reason from the platform the node's words were not said");
+		v.set_platform_reason(nullptr);
+		platform_off = 0;
+		(void)v.refresh();
+	}
 	{
 		/* THE COORDINATES THE TOOLTIP, sec 1271, not the line. */
 		bool tipped = false;

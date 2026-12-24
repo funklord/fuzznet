@@ -1583,6 +1583,13 @@ SABOTAGES = [
 		"a conversation opened again keeps a reader at the newest line, not the one chosen -- fuzzypickles' Android walk, item 9",
 	),
 	(
+		"location-view-platform-reason-unsaid",
+		"gui/location_view.cpp",
+		"\t\t\town = tr(\"Your position is not being taken: %1\").arg(why);\n",
+		"\t\t\t(void)why;\n",
+		"the platform's reason a position is not taken is said -- fuzzypickles' Android walk, item 13",
+	),
+	(
 		"group-view-leave-unasked",
 		"gui/group_view.cpp",
 		"\t\tif (m_again.confirmed(m_group))\n",

@@ -107,6 +107,12 @@ public:
 	/* WHAT OPENS A MAP, sec 1233: QDesktopServices by default; a host or a
 	 * test may give its own, which says whether it opened one. */
 	void set_map_opener(std::function<bool(const QUrl &)> open);
+	/* THE PLATFORM'S OWN REASON its positions are not taken -- the phone
+	 * does not allow it, or its location is off -- asked of the host where
+	 * this user's position is not being taken, as a connection page asks
+	 * (fuzzypickles' Android walk, item 13). Empty, or none set, leaves
+	 * the node's words. */
+	void set_platform_reason(std::function<QString()> reason);
 
 	/* THE CONTACT CHOSEN, by name, or empty, sec 1233 -- and told when it
 	 * changes, not on every refresh, for a host driving something beside
@@ -167,6 +173,7 @@ private:
 	double m_heading = 0.0;
 	void feed_track();
 	std::function<bool(const QUrl &)> m_open_map;
+	std::function<QString()> m_platform_reason;
 	std::function<void(const QString &)> m_on_chosen;
 	QString m_chosen_told;
 
