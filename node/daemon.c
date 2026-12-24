@@ -8901,6 +8901,10 @@ static struct frame_heard {
 } *frames_heard;
 static size_t n_frames_heard, frames_heard_cap;
 
+/* A HOST HEARD AFTER A SILENCE, asked again from now, sec 2008. */
+#define FZND_FIRST_HEARD_MS 10000u
+static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN]);
+
 static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 {
 	const uint64_t now = wall_ms();
@@ -8909,9 +8913,12 @@ static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 	(void)ctx;
 	for (k = 0; k < n_frames_heard; k++)
 		if (memcmp(frames_heard[k].key, sender, FZN_PUBKEY_LEN) == 0) {
+			if (now - frames_heard[k].at_ms >= FZND_FIRST_HEARD_MS)
+				heard_again(sender);
 			frames_heard[k].at_ms = now;
 			return;
 		}
+	heard_again(sender);
 	/* BOUNDED AS THE RELAY'S SEEN TABLE IS, since any sender whose frame
 	 * opens adds a row: past it, the one heard longest ago goes. */
 	if (n_frames_heard >= FZND_RELAY_SEEN) {
@@ -40915,6 +40922,29 @@ static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
 static void call_said_by(const uint8_t host[FZN_PUBKEY_LEN])
 {
 	call_memory[call_memory_of(host)].said = mono_ms();
+}
+
+/* A HOST HEARD AFTER A SILENCE, sec 2008: a frame of its opened here, the first or the first
+ * for FZND_FIRST_HEARD_MS. One the rounds had found silent is there now, and is asked again
+ * from now, by a call and by the rest of a round: a host started after it was asked of was
+ * refused every call, though it had asked this one, until a round of this host's own heard
+ * it, 15 s to a minute on (vscp, 20261224T1330Z). Not at every frame: a host that asks this
+ * one and answers it nothing would hold each of a round's steps the whole of its wait. */
+static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	size_t i, at;
+
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
+		struct pull_target *const pt = &loop_pulls[i];
+
+		if (pt->gone || memcmp(pt->pairing.node, sender, FZN_PUBKEY_LEN) != 0 || !silent_peer(pt))
+			continue;
+		if ((at = silent_find(pt)) < n_silent)
+			silent[at].misses = 0;
+		call_memory[call_memory_of(sender)].away = 0;
+		say(FZN_ENTRY_INFO, "node/round", "%02x%02x%02x%02x, which did not answer, is heard from at %s port %ld: asked "
+		    "again from now", sender[0], sender[1], sender[2], sender[3], pt->host, pt->port);
+	}
 }
 
 /* WHETHER PULL PEER `i` IS NOT WORTH A CALL'S 3 s. */

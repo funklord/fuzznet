@@ -98185,6 +98185,7 @@ falls back to its verb where the node answers malformed, as sec 1958's do.
 - **Tests:** `rpc_test` (`test_identity_calls_in_binary`), `rpc_probe` asking the notes' shares,
   the mail and the prekey held to binary, and `live_rpc`'s phases n and o comparing the identity,
   the prekey and a host's setting in binary with the verbs' answers. Five more sabotage entries.
+
 ## 1994. A faster way is a live one beside the way in use, and faster at its floor, 2026-12-24 {#faster-beside}
 
 Status:  settled 2026-12-24
@@ -98598,3 +98599,32 @@ conversation it trimmed once, none where no rule and nothing when run again.
 **Sabotage:** four entries -- `call-watch-names-no-group` (live_group_call w),
 `mail-mark-filed-untold` (live_told m), `messages-trim-untold` (messages_test) and
 `daemon-trim-untold` (live_told t), each applied by hand and seen to fail.
+
+## 2008. A host heard after a silence is asked again at once, 2026-12-24 {#heard-again}
+
+Status:  settled 2026-12-24
+Decides: heard-again
+
+vscp (20261224T1330Z): a host its peer asked before it had started was left alone after it
+started, "the host did not answer its last rounds", until the peer's next round -- up to a
+minute, though the host had asked the peer meanwhile. A round that misses a host passes it over
+until a round starts again (secs 587, 742), and a call is refused at once for a host so passed
+over (secs 1710, 1746, 1953). Being asked of it starts a round (sec 1763), but 15 s after the
+last such round at the soonest, so a host started a few seconds after one waited out the rest
+of the 15 s, or the timed round. Sec 1953 asked one that *said* something in its session, which
+a host just started need not do.
+
+**Now any frame of a host's that opens here, the first or the first for 10 s
+(`FZND_FIRST_HEARD_MS`), asks it again from now**: if a round had found it silent, its misses
+start again from none and its call memory forgets it went away, so the next call is asked, and
+so is the rest of the round. Logged at info (`node/round`). Not at every frame: a host that asks
+this one and answers it nothing -- a way that goes one way -- would hold each of a round's steps
+its whole wait again, which is what passing it over is for.
+
+**Rejected:** marking the host *said* (sec 1953) at every frame. That memory holds 16 hosts, and
+every frame of an estate of hundreds would push out what calls have learnt.
+
+**Tests:** `tool/live_first_heard.py`: B stopped until A's rounds find it silent and a round
+asked for by a call misses it, then started 4 s after that round's end; A's call is answered
+within 3 s (at master it was refused past that, the next round 15 s after the last). Sabotage:
+one entry.

@@ -2381,6 +2381,13 @@ SABOTAGES = [
 		"live_regained b only: a host switched on is gone for a minute more -- sec 1763",
 	),
 	(
+		"live-heard-again-left-silent",
+		"node/daemon.c",
+		"\t\tif ((at = silent_find(pt)) < n_silent)\n\t\t\tsilent[at].misses = 0;\n\t\tcall_memory[call_memory_of(sender)].away = 0;\n",
+		"\t\tcall_memory[call_memory_of(sender)].away = 0;\n",
+		"live_first_heard only: a host started after it was asked of is refused until a round -- sec 2008",
+	),
+	(
 		"enter-key-moves-on",
 		"gui/enter_key.h",
 		"\t\tquery->setValue(Qt::ImEnterKeyType, QVariant::fromValue(m_key));\n",

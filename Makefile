@@ -9398,6 +9398,7 @@ endif
 	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
 	@timeout 1110 python3 tool/live_here.py $(FUZZNETD)
 	@timeout 450 python3 tool/live_regained.py $(FUZZNETD)
+	@timeout 330 python3 tool/live_first_heard.py $(FUZZNETD)
 	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM) $(BUILD_DIR)/fuzznet
 	@timeout 310 python3 tool/live_objects.py $(FUZZNETD)
 	@# NAMED FILES landed where wanted, sec 1821; the faults build, so one
