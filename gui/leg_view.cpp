@@ -61,6 +61,10 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	fetch->setWordWrap(true);
 	m_budget = new fzn_combo_box(this);
 	m_budget->setObjectName(QStringLiteral("leg_budget"));
+	/* AS WIDE AS ITS WORDS, read again as its items are filled: sized when
+	 * first shown, it showed 72 of the 114 px "Default (no limit)" wants
+	 * (fuzzypickles' a11y walk). */
+	m_budget->setSizeAdjustPolicy(QComboBox::AdjustToContents);
 	m_budget->setAccessibleName(tr("How much a leg may carry before no file is fetched over it"));
 	m_budget_per = fzn_plain_label(this);
 	m_budget_per->setWordWrap(true);

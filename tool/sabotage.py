@@ -1051,6 +1051,20 @@ SABOTAGES = [
 		"white on Answer reads at 4.5 to 1 (fuzzypickles' a11y walk)",
 	),
 	(
+		"leg-view-budget-cut",
+		"gui/leg_view.cpp",
+		"\tm_budget->setSizeAdjustPolicy(QComboBox::AdjustToContents);\n",
+		"",
+		"the leg budget's box shows its words whole (fuzzypickles' a11y walk)",
+	),
+	(
+		"conversation-view-line-crowded",
+		"gui/conversation_view.cpp",
+		"\tlay_write((m_bubbles->narrow && !m_low) || crowded);\n",
+		"\tlay_write((m_bubbles->narrow && !m_low) || (crowded && 0));\n",
+		"the line being written is not squeezed beside its buttons (fuzzypickles' a11y walk)",
+	),
+	(
 		"contacts-view-card-name-ignored",
 		"gui/contacts_view.cpp",
 		"\tconst QByteArray local = (name.trimmed().isEmpty() ? QString::fromUtf8(offered) : name.trimmed()).toUtf8();\n",
@@ -2145,8 +2159,8 @@ SABOTAGES = [
 	(
 		"conversation-sideways-two-rows",
 		"gui/conversation_view.cpp",
-		"\tlay_write(m_bubbles->narrow && !m_low);\n",
-		"\tlay_write(m_bubbles->narrow);\n",
+		"\tlay_write((m_bubbles->narrow && !m_low) || crowded);\n",
+		"\tlay_write(m_bubbles->narrow || crowded);\n",
 		"a phone held sideways squeezes the line being written -- sec 1762",
 	),
 	(
@@ -29488,7 +29502,7 @@ SABOTAGES = [
 	(
 		"conversation-view-phone-write-squeezed",
 		"gui/conversation_view.cpp",
-		"\tlay_write(m_bubbles->narrow && !m_low);\n",
+		"\tlay_write((m_bubbles->narrow && !m_low) || crowded);\n",
 		"",
 		"on a phone the line being written shares its row with three buttons -- sec 1705",
 	),

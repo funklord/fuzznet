@@ -869,8 +869,27 @@ int main(int argc, char **argv)
 		app.processEvents();
 		v.set_touch(0);
 		CHECK(!v.bubbles() && send && send->minimumHeight() == 0, "touch pinned off at a phone's width was not taken");
-		CHECK(!v.write_row_alone(), "on a wide screen the line being written left its buttons' row");
+		/* BUT NOT SQUEEZED BESIDE ITS BUTTONS: at 320 px they left the line
+		 * a few characters (fuzzypickles' a11y walk). */
+		CHECK(v.write_row_alone(), "touch pinned off at a phone's width squeezed the line beside its buttons");
 		CHECK(send && (send->focusPolicy() & Qt::ClickFocus), "on a wide screen Send lost its click focus");
+		v.resize(800, 600);
+		app.processEvents();
+		CHECK(!v.write_row_alone(), "on a wide screen the line being written left its buttons' row");
+		/* NOR WITH ITS FONT TWICE AS LARGE, a screen reader's user's. */
+		{
+			const QFont was = v.font();
+			QFont big = was;
+
+			big.setPointSizeF(was.pointSizeF() > 0 ? was.pointSizeF() * 2 : 20);
+			v.setFont(big);
+			v.resize(360, 600);
+			app.processEvents();
+			CHECK(v.write_row_alone(), "with a large font the line being written was squeezed beside its buttons");
+			v.setFont(was);
+			v.resize(320, 600);
+			app.processEvents();
+		}
 		v.set_touch(-1);
 		CHECK(v.bubbles(), "touch left to the width did not follow it");
 	}

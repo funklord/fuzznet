@@ -10,6 +10,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QComboBox>
 
 #include <stdio.h>
 #include <string.h>
@@ -101,6 +102,24 @@ int main(int argc, char **argv)
 	CHECK(v.choose_budget(2) && !strcmp(budget_said, "set setting host net/budget 209715200") && v.budget_chosen() == 2
 	              && v.status() == "Files are fetched over each leg until it has carried 200 MB a day now.",
 	      "200 MB was not set for this host, chosen and said with its window");
+	/* THE BUDGET'S WORDS WHOLE in its box (fuzzypickles' a11y walk). */
+	{
+		fzn_leg_view fresh(node, nullptr);
+		auto *budget = fresh.findChild<QComboBox *>("leg_budget");
+
+		/* SHOWN BEFORE IT IS FILLED, as a host shows a page and then
+		 * refreshes it. */
+		fresh.resize(900, 600);
+		fresh.show();
+		QApplication::processEvents();
+		(void)fresh.refresh();
+		QApplication::processEvents();
+		int words = 0;
+		for (int i = 0; budget && i < budget->count(); i++)
+			words = qMax(words, budget->fontMetrics().horizontalAdvance(budget->itemText(i)));
+		CHECK(budget && budget->count() > 1 && budget->width() > words,
+		      "the leg budget's box cut its words");
+	}
 	fzn_test_shot(&v, "leg_view");
 	CHECK(v.choose_budget(0) && !strcmp(budget_said, "remove setting host net/budget") && !budget[0]
 	              && v.budget_chosen() == 0 && v.status() == "Files are fetched over each leg without a limit now.",

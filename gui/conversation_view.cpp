@@ -3467,6 +3467,9 @@ void fzn_conversation_view::set_touch(int on)
 	apply_touch();
 }
 
+/* THE LEAST the line being written is given beside its buttons, in characters. */
+#define FZN_LINE_LEAST_CHARS 20
+
 void fzn_conversation_view::apply_touch()
 {
 	m_bubbles->narrow = m_touch_pin < 0 ? fzn_phone_layout(width()) : m_touch_pin == 1;
@@ -3493,7 +3496,16 @@ void fzn_conversation_view::apply_touch()
 	m_low = m_bubbles->narrow && width() >= 2 * height();
 	m_title->setVisible(m_title_shown && !m_low);
 	m_suggest->setVisible(m_suggest->count() > 0 && !m_low);
-	lay_write(m_bubbles->narrow && !m_low);
+	/* AND WHERE ITS BUTTONS WOULD CROWD IT: a host pinning touch off at a
+	 * phone's width, or a font twice as large, left the line 40 to 70 px
+	 * beside Sticker, Send a file and Send (fuzzypickles' a11y walk). */
+	int beside = 0;
+	for (QWidget *b : { (QWidget *)m_stickers, (QWidget *)m_send_file, (QWidget *)m_send })
+		beside += b->sizeHint().width() + m_write->horizontalSpacing();
+	if (m_records)
+		beside += m_record->sizeHint().width() + m_write->horizontalSpacing();
+	const bool crowded = width() - beside < FZN_LINE_LEAST_CHARS * fontMetrics().averageCharWidth();
+	lay_write((m_bubbles->narrow && !m_low) || crowded);
 	m_lines->doItemsLayout();
 }
 
