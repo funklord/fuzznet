@@ -151,3 +151,11 @@ struct fzn_group_act size=188..69819
   ~         2         u16        signer_len  big
   ~         0..65535  u8         signer  sized-by=signer_len holds=fzn_contact_device
   ~         64        u8         sig  big
+
+struct fzn_group_act_host size=2..65537
+  @0x0000   2         u16        len  big
+  @0x0002   0..65535  u8         entry  sized-by=len holds=fzn_contact_device
+
+struct fzn_group_act_hosts size=1..1572889
+  @0x0000   1         u8         count  max=24
+  @0x0001   0..1572888 fzn_group_act_host entries  sized-by=count

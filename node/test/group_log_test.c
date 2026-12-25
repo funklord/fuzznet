@@ -855,6 +855,89 @@ static void test_every_group_held_is_listed(void)
 	fzn_group_held_free(NULL);
 }
 
+/* A DEVICE ENTRY of user `user`, its own host, reached on loopback. */
+static void device_of(fzn_contact_device_t *d, uint8_t user)
+{
+	uint8_t agree[FZN_PREKEY_LEN];
+
+	memset(d, 0, sizeof(*d));
+	root_of(d->owner, user);
+	memset(agree, user ^ 0x5au, sizeof(agree));
+	signing_as = user;
+	(void)fzn_prekey_issue(d->owner, agree, 1000u, &SIGN, d->record);
+	memcpy(d->address, "127.0.0.1", 9u);
+	d->address_len = 9u;
+	d->port = 4000u + user;
+}
+
+/* AN ADD BY `by` of `user` carrying `d`, signed. */
+static void add_carrying(fzn_group_act_t *a, uint8_t by, const fzn_group_t *g, uint8_t user,
+                         const fzn_contact_device_t *d, size_t n)
+{
+	uint8_t subject[32];
+	size_t put = 0;
+
+	root_of(subject, user);
+	act(a, FZN_GROUP_ACT_ADD, by, g->id, g->seq, g->head, subject);
+	(void)fzn_group_act_hosts_put(a, d, n, &put);
+	signing_as = by;
+	(void)fzn_group_act_sign(a, &SIGN);
+}
+
+/* AN ADD NAMES THE MEMBER'S HOSTS IT CARRIES, sec 2040, so none of them has to name
+ * itself in an act of its own: listed at the new epoch, at the ADD's place, and the
+ * entry -- its prekey what a box is sealed to -- read back from the log. One of
+ * another user's, or whose record does not hold, is refused with the act. */
+static void test_an_add_names_the_hosts_it_carries(void)
+{
+	fzn_group_act_t create, a;
+	static fzn_group_t g;
+	fzn_group_offer_t did;
+	fzn_contact_device_t d2, d3, got;
+	const fzn_group_host_t *h;
+	uint8_t nonce[32], id[32];
+	size_t dropped;
+
+	memset(rows, 0, sizeof(rows));
+	memset(nonce, 0x07, sizeof(nonce));
+	act(&create, FZN_GROUP_ACT_CREATE, 0x11u, NULL, 0u, NULL, nonce);
+	(void)offer(&create, &did, &dropped);
+	hash_of(&create, id);
+	(void)fzn_group_log_get(&STORE, id, &g);
+	device_of(&d2, 0x22u);
+	device_of(&d3, 0x33u);
+	/* ANOTHER USER'S HOST under this member: refused. */
+	add_carrying(&a, 0x11u, &g, 0x22u, &d3, 1u);
+	CHECK(fzn_group_act_hosts_count(&a) == 1u && offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_REFUSED,
+	      "an ADD naming another user's host was taken");
+	/* A RECORD THAT DOES NOT HOLD: refused. */
+	got = d2;
+	got.record[FZN_PREKEY_LEN_TOTAL - 1u] ^= 1u;
+	add_carrying(&a, 0x11u, &g, 0x22u, &got, 1u);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_REFUSED,
+	      "an ADD naming a host whose record does not hold was taken");
+	add_carrying(&a, 0x11u, &g, 0x22u, &d2, 1u);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_TAKEN,
+	      "an ADD naming the member's host was not taken");
+	(void)fzn_group_log_get(&STORE, id, &g);
+	h = fzn_group_host(&g, fzn_contact_device_key(&d2));
+	CHECK(g.n_hosts == 2u && h && h->seq == 1u && h->joined_epoch == 2u && h->keyed_epoch == 0u
+	              && memcmp(h->owner, d2.owner, 32u) == 0,
+	      "the host an ADD named was not listed at its place and epoch");
+	CHECK(h && fzn_group_log_host_device(&OPS, &g, h, &got) == FZN_GROUP_LOG_OK
+	              && memcmp(got.record, d2.record, FZN_PREKEY_LEN_TOTAL) == 0,
+	      "the entry an ADD carried did not read back from the log");
+	/* AND THE CREATOR'S, from its own act, as before. */
+	CHECK(fzn_group_log_host_device(&OPS, &g, &g.hosts[0], &got) == FZN_GROUP_LOG_OK
+	              && memcmp(got.record, create.signer.record, FZN_PREKEY_LEN_TOTAL) == 0,
+	      "the maker's entry did not read back from its act");
+	/* AN ADD NAMING NONE reads as one, and its hosts name themselves. */
+	act(&a, FZN_GROUP_ACT_ADD, 0x11u, g.id, g.seq, g.head, d3.owner);
+	CHECK(fzn_group_act_hosts_count(&a) == 0u && offer(&a, &did, &dropped) == FZN_GROUP_LOG_OK
+	              && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.n_hosts == 2u,
+	      "an ADD naming no host named one");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -883,6 +966,7 @@ int main(void)
 	test_an_epoch_is_sealed_to_listed_hosts();
 	test_a_backfill_goes_newest_first_and_not_when_off();
 	test_the_log_reads_back();
+	test_an_add_names_the_hosts_it_carries();
 	test_every_group_held_is_listed();
 	if (failures) {
 		fprintf(stderr, "node group_log_test: %d of %d checks failed\n", failures, checks);

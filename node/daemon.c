@@ -23860,21 +23860,12 @@ static fzn_reasm_t *contact_table(void)
 
 static size_t ngroup_shares_in;
 
-/* `h`'s HOST act's signer: its record, and where it is reached. */
+/* `h`'s entry as the log named it -- its HOST act's signer, or what an ADD carried
+ * for it (sec 2040): its record, and where it is reached. */
 static int group_host_device(const fzn_group_t *g, const fzn_group_host_t *h,
                              fzn_contact_device_t *out)
 {
-	static uint8_t bytes[FZN_GROUP_ACT_MAX];
-	static fzn_group_act_t a;
-	size_t len = 0;
-
-	if (fzn_group_log_act(&node_groups.log, g->id, h->seq, bytes, sizeof(bytes), &len)
-	            != FZN_GROUP_LOG_OK
-	    || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK
-	    || memcmp(fzn_contact_device_key(&a.signer), h->key, FZN_PUBKEY_LEN) != 0)
-		return 0;
-	*out = a.signer;
-	return 1;
+	return fzn_group_log_host_device(&node_groups.log, g, h, out) == FZN_GROUP_LOG_OK;
 }
 
 /* WHERE THE CONTACT ROUND ASKS `host`, NULL where it is no contact's, sec 1916: a member's host
@@ -24079,55 +24070,70 @@ static void told_out_targets_build(uint64_t now)
 			memcpy(told_out[n_told_out].owner, a.subject, FZN_PUBKEY_LEN);
 			n_told_out++;
 			for (t = s, n_seen = 0; t-- > 0u && n_seen < 8u;) {
-				const uint8_t *key;
-				struct share_target *sh;
-				char seen[FZN_UDP_HOST_MAX];
-				uint16_t seen_port = 0;
-				int heard;
+				size_t hosts, j;
 
 				if (fzn_group_log_act(&node_groups.log, ids[i], t, bytes, sizeof(bytes), &len) != FZN_GROUP_LOG_OK
-				    || fzn_group_act_decode(bytes, len, &h) != FZN_GROUP_ACT_OK || h.kind != FZN_GROUP_ACT_HOST
-				    || memcmp(h.signer.owner, a.subject, FZN_PUBKEY_LEN) != 0)
+				    || fzn_group_act_decode(bytes, len, &h) != FZN_GROUP_ACT_OK)
 					continue;
-				key = fzn_contact_device_key(&h.signer);
-				for (k = 0; k < n_seen && memcmp(seen_keys[k], key, FZN_PUBKEY_LEN) != 0; k++)
-					;
-				if (k < n_seen)
+				/* ITS OWN HOST ACT, or the ADD that named its hosts with it (sec 2040). */
+				if (h.kind == FZN_GROUP_ACT_HOST && memcmp(h.signer.owner, a.subject, FZN_PUBKEY_LEN) == 0)
+					hosts = 1u;
+				else if (h.kind == FZN_GROUP_ACT_ADD && memcmp(h.subject, a.subject, FZN_PUBKEY_LEN) == 0)
+					hosts = fzn_group_act_hosts_count(&h);
+				else
 					continue;
-				memcpy(seen_keys[n_seen++], key, FZN_PUBKEY_LEN);
-				say(FZN_ENTRY_DEBUG, "node/groups", "a host of a member taken out, %02x%02x%02x%02x, found at place %lu",
-				    key[0], key[1], key[2], key[3], (unsigned long)t);
-				heard = heard_way(key, contact_asked_way(key), 0, seen, &seen_port);
-				if (!heard && (!h.signer.port || !h.signer.address_len || h.signer.address_len > FZN_NODE_RECEIVED_HOST_MAX)) {
-					say(FZN_ENTRY_DEBUG, "node/groups", "a host of a member taken out, %02x%02x%02x%02x, not asked: "
-					    "it was heard nowhere and named no address", key[0], key[1], key[2], key[3]);
-					continue;
+				for (j = 0; j < hosts && n_seen < 8u; j++) {
+					static fzn_contact_device_t named;
+					const uint8_t *key;
+					struct share_target *sh;
+					char seen[FZN_UDP_HOST_MAX];
+					uint16_t seen_port = 0;
+					int heard;
+
+					if (h.kind == FZN_GROUP_ACT_HOST)
+						named = h.signer;
+					else if (fzn_group_act_host_at(&h, j, &named) != FZN_GROUP_ACT_OK)
+						continue;
+					key = fzn_contact_device_key(&named);
+					for (k = 0; k < n_seen && memcmp(seen_keys[k], key, FZN_PUBKEY_LEN) != 0; k++)
+						;
+					if (k < n_seen)
+						continue;
+					memcpy(seen_keys[n_seen++], key, FZN_PUBKEY_LEN);
+					say(FZN_ENTRY_DEBUG, "node/groups", "a host of a member taken out, %02x%02x%02x%02x, found at place %lu",
+					    key[0], key[1], key[2], key[3], (unsigned long)t);
+					heard = heard_way(key, contact_asked_way(key), 0, seen, &seen_port);
+					if (!heard && (!named.port || !named.address_len || named.address_len > FZN_NODE_RECEIVED_HOST_MAX)) {
+						say(FZN_ENTRY_DEBUG, "node/groups", "a host of a member taken out, %02x%02x%02x%02x, not asked: "
+						    "it was heard nowhere and named no address", key[0], key[1], key[2], key[3]);
+						continue;
+					}
+					if (ngroup_shares_in >= FZND_GROUP_SHARES_MAX) {
+						missed++;
+						continue;
+					}
+					sh = &group_shares_in[ngroup_shares_in];
+					memset(sh, 0, sizeof(*sh));
+					sh->pt.fd = -1;
+					if (heard) {
+						(void)snprintf(sh->host, sizeof(sh->host), "%s", seen);
+						sh->pt.port = seen_port;
+					} else {
+						memcpy(sh->host, named.address, named.address_len);
+						sh->host[named.address_len] = '\0';
+						sh->pt.port = named.port;
+					}
+					memcpy(sh->sharer, a.subject, FZN_PUBKEY_LEN);
+					sh->pt.host = sh->host;
+					if (fzn_node_pairing_derive(contact_id, named.record, &running_admin->state->config.share_capability,
+					                            now, &sh->pt.pairing)
+					            != FZN_NODE_PAIR_OK
+					    || !open_target(&sh->pt, contact_family, contact_id->pubkey, contact_hash_ops, contact_aead_ops,
+					                    contact_rng_ops))
+						continue;
+					ngroup_shares_in++;
+					opened++;
 				}
-				if (ngroup_shares_in >= FZND_GROUP_SHARES_MAX) {
-					missed++;
-					continue;
-				}
-				sh = &group_shares_in[ngroup_shares_in];
-				memset(sh, 0, sizeof(*sh));
-				sh->pt.fd = -1;
-				if (heard) {
-					(void)snprintf(sh->host, sizeof(sh->host), "%s", seen);
-					sh->pt.port = seen_port;
-				} else {
-					memcpy(sh->host, h.signer.address, h.signer.address_len);
-					sh->host[h.signer.address_len] = '\0';
-					sh->pt.port = h.signer.port;
-				}
-				memcpy(sh->sharer, a.subject, FZN_PUBKEY_LEN);
-				sh->pt.host = sh->host;
-				if (fzn_node_pairing_derive(contact_id, h.signer.record, &running_admin->state->config.share_capability,
-				                            now, &sh->pt.pairing)
-				            != FZN_NODE_PAIR_OK
-				    || !open_target(&sh->pt, contact_family, contact_id->pubkey, contact_hash_ops, contact_aead_ops,
-				                    contact_rng_ops))
-					continue;
-				ngroup_shares_in++;
-				opened++;
 			}
 			/* ONE WHOSE HOST NEVER NAMED ITSELF HERE is told by nobody: it learns at
 			 * its own round, from whoever it asks. */

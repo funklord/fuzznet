@@ -32,7 +32,8 @@
 
 #define FZN_GROUP_ACT_VERSION 1u
 #define FZN_GROUP_ID_LEN 32u
-/* AN ACT'S PAYLOAD: a KEYS act's sealed secrets, and nothing else's yet. */
+/* AN ACT'S PAYLOAD: a KEYS act's sealed secrets, an ADD's hosts (sec 2040), a
+ * CREATE's maker's name. */
 #define FZN_GROUP_ACT_PAYLOAD_MAX 4096u
 #define FZN_GROUP_ACT_HEAD_LEN                                                               \
 	(1u + 1u + 1u + 4u + FZN_GROUP_ID_LEN + 32u + FZN_PUBKEY_LEN + 1u + 8u + 8u + 2u + 2u)
@@ -107,9 +108,29 @@ fzn_group_act_err_t fzn_group_act_decode(const uint8_t *bytes, size_t len, fzn_g
 
 /* WHETHER `a` HOLDS AS ITS SIGNER'S: the signer's proof holds for `member`
  * at the act's own time -- an act is judged as of when it was made, so a
- * log replayed a year on still reads -- and the signer's host signed it. */
+ * log replayed a year on still reads -- and the signer's host signed it.
+ * AN ADD'S HOSTS too, sec 2040: each holds for `member` at that time, and is
+ * the member's added. */
 fzn_group_act_err_t fzn_group_act_verify(const fzn_group_act_t *a, const fzn_sign_ops_t *sign,
                                          const fzn_cap_id_t *member);
+
+/* AN ADD'S HOSTS, sec 2040: the member's hosts the adder knows, each the contact
+ * device entry it keeps, named with the member so none of them has to name itself
+ * in an act of its own -- thirty hosts naming themselves at once competed for one
+ * place in the log, one a round. At most this many, and as many as the payload
+ * holds. */
+#define FZN_GROUP_ADD_HOSTS_MAX 24u
+
+/* As many of `d`'s `n` entries as fit put into ADD `a`'s payload, in their order,
+ * how many into `*put`: MALFORMED for an act that is no ADD, or an entry that will
+ * not encode. Signed afterwards, as any act. */
+fzn_group_act_err_t fzn_group_act_hosts_put(fzn_group_act_t *a, const fzn_contact_device_t *d, size_t n,
+                                            size_t *put);
+/* How many hosts an ADD names: 0 for any other act, and for an ADD naming none. */
+size_t fzn_group_act_hosts_count(const fzn_group_act_t *a);
+/* The `i`th host an ADD names, decoded: SHAPE past the last. Its chain is
+ * `fzn_group_act_verify`'s to judge. */
+fzn_group_act_err_t fzn_group_act_host_at(const fzn_group_act_t *a, size_t i, fzn_contact_device_t *out);
 
 /* THE ACT'S HASH, over its whole encoding, signature included: what the
  * next act names, what an approval names, and for CREATE the group's id. */

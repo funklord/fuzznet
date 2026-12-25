@@ -313,6 +313,23 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 			return FZN_GROUP_LOG_ERR_FULL;
 		memcpy(g->members[g->n_members++], a->subject, FZN_PUBKEY_LEN);
 		g->epoch++;
+		/* THE MEMBER'S HOSTS THE ADDER KNEW, named with them at the new epoch
+		 * (sec 2040), each as its own HOST act would have named it; one listed
+		 * already is passed over. */
+		{
+			static fzn_contact_device_t h;
+			size_t hosts = fzn_group_act_hosts_count(a);
+			fzn_group_log_err_t err;
+
+			for (i = 0; i < hosts; i++) {
+				if (fzn_group_act_host_at(a, i, &h) != FZN_GROUP_ACT_OK
+				    || memcmp(h.owner, a->subject, FZN_PUBKEY_LEN) != 0)
+					return FZN_GROUP_LOG_ERR_MALFORMED;
+				err = add_host(g, a->subject, fzn_contact_device_key(&h), a->seq);
+				if (err != FZN_GROUP_LOG_OK && err != FZN_GROUP_LOG_ERR_MOOT)
+					return err;
+			}
+		}
 		return FZN_GROUP_LOG_OK;
 	case FZN_GROUP_ACT_REMOVE:
 	case FZN_GROUP_ACT_LEAVE:
@@ -736,6 +753,35 @@ static int act_subject(const fzn_group_log_ops_t *ops, const uint8_t *id, uint32
 	memcpy(in, id, FZN_GROUP_ID_LEN);
 	fzn_put_be32(in + FZN_GROUP_ID_LEN, seq);
 	return ops->hash->hash(ops->hash->ctx, out, FZN_PUBKEY_LEN, in, sizeof(in));
+}
+
+fzn_group_log_err_t fzn_group_log_host_device(const fzn_group_log_ops_t *ops, const fzn_group_t *g,
+                                              const fzn_group_host_t *h, fzn_contact_device_t *out)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	size_t len = 0, i, hosts;
+	fzn_group_log_err_t err;
+
+	if (!ops || !g || !h || !out)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	err = fzn_group_log_act(ops, g->id, h->seq, bytes, sizeof(bytes), &len);
+	if (err != FZN_GROUP_LOG_OK)
+		return err;
+	if (fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK)
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	/* ITS OWN ACT, or the creator's: the act's signer. */
+	if (memcmp(fzn_contact_device_key(&a.signer), h->key, FZN_PUBKEY_LEN) == 0) {
+		*out = a.signer;
+		return FZN_GROUP_LOG_OK;
+	}
+	/* NAMED BY AN ADD, sec 2040: the entry the adder carried for it. */
+	hosts = fzn_group_act_hosts_count(&a);
+	for (i = 0; i < hosts; i++)
+		if (fzn_group_act_host_at(&a, i, out) == FZN_GROUP_ACT_OK
+		    && memcmp(fzn_contact_device_key(out), h->key, FZN_PUBKEY_LEN) == 0)
+			return FZN_GROUP_LOG_OK;
+	return FZN_GROUP_LOG_ERR_ABSENT;
 }
 
 fzn_group_log_err_t fzn_group_log_act(const fzn_group_log_ops_t *ops,

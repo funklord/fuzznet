@@ -8,6 +8,10 @@
 
 #include "group_act_record.h"
 
+static situ_err_t fzn_group_act_record_fzn_group_act_host_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_group_act_record_fzn_group_act_hosts_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_group_act_record_fzn_group_act_hosts_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
+
 situ_err_t fzn_group_act_record_fzn_group_act_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -104,3 +108,311 @@ situ_err_t fzn_group_act_record_fzn_group_act_validate(situ_view_t view)
 	return fzn_group_act_record_fzn_group_act_check(view, NULL);
 }
 
+situ_err_t fzn_group_act_record_fzn_group_act_host_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_host.entry: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 2u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u))))) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_ENTRY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_host.entry holds a `fzn_contact_device` -- its own constraints */
+	{
+		situ_view_t nested;
+		situ_err_t err = fzn_group_act_record_fzn_group_act_host_entry_view(view, &nested);
+
+		if (err != SITU_OK) {
+			*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_ENTRY_CHECK;
+			return err;
+		}
+		err = fzn_group_act_record_fzn_contact_device_validate(nested);
+		if (err != SITU_OK) {
+			*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_ENTRY_CHECK;
+			return err;
+		}
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_group_act_record_fzn_group_act_host_validate(situ_view_t view)
+{
+	return fzn_group_act_record_fzn_group_act_host_check(view, NULL);
+}
+
+situ_err_t fzn_group_act_record_fzn_group_act_hosts_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_group_act_record_fzn_group_act_hosts_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
+
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_hosts.count [max = 24] */
+	if (fzn_group_act_record_fzn_group_act_hosts_count_get(view) > 24) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_act_hosts.entries: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	if (!fzn_group_act_record_fzn_group_act_hosts_entries_fits(view)) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_hosts.entries: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < (fzn_group_act_record_fzn_group_act_hosts_entries_span(view))) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_hosts.entries: each `fzn_group_act_host` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]));
+		uint32_t run_at = 1u;
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = fzn_group_act_record_fzn_group_act_host_extent(element);
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_group_act_record_fzn_group_act_host_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_ENTRIES_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_group_act_record_fzn_group_act_hosts_validate(situ_view_t view)
+{
+	return fzn_group_act_record_fzn_group_act_hosts_check(view, NULL);
+}
+
+
+static situ_err_t fzn_group_act_record_fzn_group_act_host_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_entry = 0u;
+	uint32_t e_entry = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_entry = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u)));
+	e_entry = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_host.entry: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 2u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u))))) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_ENTRY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_host.entry holds a `fzn_contact_device` -- its own constraints */
+	{
+		situ_view_t nested;
+		situ_err_t err = situ_view_sub(view, o_entry, e_entry, &nested);
+
+		if (err != SITU_OK) {
+			*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_ENTRY_CHECK;
+			return err;
+		}
+		err = fzn_group_act_record_fzn_contact_device_validate(nested);
+		if (err != SITU_OK) {
+			*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOST_ENTRY_CHECK;
+			return err;
+		}
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_group_act_record_fzn_group_act_hosts_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_group_act_record_fzn_group_act_hosts_entries_count(view);
+
+	while (n < total && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		ok = fzn_group_act_record_fzn_group_act_host_check_fast(element, NULL, 1, &size, depth);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		if (ok != SITU_OK) {
+			return ok;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	if (n != total) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	*span = at - start;
+	return SITU_OK;
+}
+
+static situ_err_t fzn_group_act_record_fzn_group_act_hosts_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t e_entries = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	ok = fzn_group_act_record_fzn_group_act_hosts_entries_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_entries = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_hosts.count [max = 24] */
+	if (fzn_group_act_record_fzn_group_act_hosts_count_get(view) > 24) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_act_hosts.entries: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	/* fzn_group_act_hosts.entries: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < (e_entries)) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_act_hosts.entries: each `fzn_group_act_host` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	return SITU_OK;
+}

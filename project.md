@@ -100504,3 +100504,80 @@ Fifteen sabotage entries (`rpc-*-silence-as-send-failed`, `rpc-note-not-held-as-
 `notes-`/`groups-asked-again-made-again`, `rpc-note-asked-as-plain-add`, `node-asked-never-found`,
 `gui-asked-kept-after-answer`, `gui-silent-timeout-unsaid`, and two retargeted at the views' new
 sends), each caught by hand.
+
+## 2040. A group of thirty settles in seconds, and its maker answers meanwhile, 2026-12-25 {#group-settles}
+
+Status:  settled 2026-12-25
+Decides: group-settles
+
+fuzzypickles walked a group of thirty people, 35 nodes, on the NAS (their items 3 and 4):
+settling took 862 s at thirty (6 s at four, 51-168 at ten), 974 acts lost a fork and 468
+were made again, and the maker's node answered nobody for up to 7.2 s at a time meanwhile.
+
+**Why they forked.** Every member's host named itself in the log by a HOST act of its own
+(sec 627), all of them the moment they learned the group, and every host holding an epoch's
+secret drew, sealed and backfilled it to whoever lacked it, all at the same round's end. A
+log is one chain (sec 626): acts made at once on one head are made for one place, the lower
+hash stands and every other is made again on it, to meet the next lot there. One act of N
+won a round, so settling took N rounds and every round's losers multiplied the traffic.
+
+**Why the maker went silent.** A fork is judged against the log replayed from its first
+act, and `fzn_group_apply` copied the group's whole struct -- 7 MiB, room for 65535 members
+and hosts -- twice for every act it applied. Thirty-nine of sixty backtraces of the maker
+of thirty at 6ffdb00e stood there, in `replay`. `fzn_group_copy` copies a group as far as
+its tables are filled, and the apply, the replay, a create and a fork's roll-back use it.
+
+**The acts no longer compete.** Two changes, each removing one kind of contender:
+
+- **A member is added with their hosts.** The ADD carries the contact device entry the
+  adder keeps for each of the member's hosts that is reached somewhere (up to 24, as many as
+  the payload holds) -- the member's root, the host's signed prekey record and the root's
+  chain to it, exactly what a HOST act's signer carries -- and the log lists those hosts at
+  the new epoch, at the ADD's place (`node/group_act_record.situ`, `fzn_group_act_hosts`).
+  Each entry is verified with the act, for the member capability at its time, and must be
+  the added member's; `fzn_group_log_host_device` reads a host's entry from either kind of
+  act. A host the adder did not know -- a stranger added by key, a device joined later --
+  names itself as before, and a host whose prekey rotated since names itself again (sec
+  803). Wire: an ADD's payload was empty. A daemon before this takes one carrying hosts
+  without listing them, and then refuses the KEYS acts sealed to them, so every host of a
+  group needs this build (sec 924: wire changes are free).
+- **The host whose act began an epoch keys it.** The maker, the adder, the remover draws
+  the epoch's secret, seals it and backfills at once; for a leave, whose host keys nothing
+  more, the first host the group lists does. Every other holder waits until the log's
+  newest act is 20 s old, and 6 s more for each place it stands in the host list (in five
+  steps), and only then does what is still owed -- the one that keys gone. So in the
+  ordinary case one host makes every KEYS act, one after another, and none of them can
+  fork. The wait is read from the act's own time, not kept in memory: kept in memory it
+  began again at every start, and `live_groups` c2, whose hosts run a round at a time,
+  never saw a leaver's epoch keyed.
+
+**Measured on the NAS** (`tool/live_group_settle.py`, at load 100-150 of 24 processors):
+
+| | before (6ffdb00e) | after |
+|-|-|-|
+| ten: settled | 81.5 s, 30 lost forks | 3.9 and 4.7 s, none |
+| ten: the maker's longest answer | 5.0 s, 4 of 153 unanswered | 0.20 and 0.16 s |
+| thirty: settled | 909.6 s, 395 lost forks, 340 made again | 9.6 and 10.9 s, none |
+| thirty: the maker's longest answer | 82 of 1354 unanswered in 5 s; it said it held the loop up to 95 s | 0.37 and 0.48 s |
+
+*Rejected:* acts that commute in the log itself -- a HOST or KEYS act signed without its
+place, merged in hash order wherever it lands. Every later act then commits to a set rather
+than a chain, a late arrival reorders the log under acts already built on it, and the sync
+that serves "what lies past your head" would serve whole logs; the two contenders could be
+taken away instead. And one host's HOST acts batched by an admin after the fact: they are
+made, and lose, before anyone can batch them.
+
+*Not here:* a fork between two admins acting at once still costs a round, and is rare;
+items 1, 2 and 5 to 9 of the same walk are other work.
+
+**Tests:** `live_group_settle` (livecheck, ten): a group of ten settled within 30 s with no
+act losing a fork, the maker asked every quarter second answering within 2 s; it failed at
+6ffdb00e (81.5 s, 30 lost forks, 5.0 s unanswered). `group_log_test`: an ADD lists the hosts
+it carries at its place and epoch, reads their entries back, and refuses one of another
+user's or whose record does not hold. `groups_test`: B, known to A, is named by A's add and
+keyed with no act of its own; B, not the adder, keys nothing at once, waits, and keys what
+is still owed after its wait; a leaver's epoch is keyed at once by the first host listed.
+Sabotage: `add-names-no-hosts`, `every-holder-keys-at-once`, `leavers-epoch-waits`,
+`add-hosts-not-listed`, `add-host-record-unchecked`, `host-entry-only-from-host-acts`, each
+caught by hand. Not sabotaged: the copy -- a whole copy is only slower, which no unit test
+can tell, and the live test's answer bound is the machine's.

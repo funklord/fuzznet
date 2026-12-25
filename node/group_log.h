@@ -28,7 +28,8 @@
  * log rolled back is a removed member readmitted.
  *
  * HOSTS AND EPOCHS, sec 627. A member's host names itself in the log (a
- * HOST act), and a member removed or left takes its hosts with it. Every
+ * HOST act) -- or is named with the member, by the entry the adder kept for
+ * it (sec 2040) -- and a member removed or left takes its hosts with it. Every
  * change of membership begins an epoch; the first KEYS act for it fixes
  * the commitment to its secret, and every KEYS act seals that secret to
  * listed hosts, each box to the prekey its HOST act carried. A later host
@@ -110,7 +111,9 @@ typedef struct fzn_group_proposal {
 typedef struct fzn_group_host {
 	uint8_t owner[FZN_PUBKEY_LEN];
 	uint8_t key[FZN_PUBKEY_LEN];
-	uint32_t seq;          /* its HOST act's place, whose signer has its prekey */
+	/* ITS HOST ACT'S PLACE, whose signer has its prekey -- or the ADD's that
+	 * carried its entry, sec 2040: `fzn_group_log_host_device` reads either. */
+	uint32_t seq;
 	uint32_t joined_epoch; /* the epoch it joined in */
 	uint32_t keyed_epoch;  /* the newest epoch sealed to it, 0 for none */
 	/* THE OLDEST EPOCH IT HOLDS, from joined_epoch down: a backfill gives
@@ -208,6 +211,12 @@ fzn_group_log_err_t fzn_group_log_get(const fzn_persist_ops_t *store,
 fzn_group_log_err_t fzn_group_log_act(const fzn_group_log_ops_t *ops,
                                       const uint8_t id[FZN_GROUP_ID_LEN], uint32_t seq,
                                       uint8_t *out, size_t cap, size_t *len);
+
+/* HOST `h`'s ENTRY AS THE LOG NAMED IT, its prekey the one a box is sealed to:
+ * its own HOST act's signer, the creator's, or the entry an ADD carried for it
+ * (sec 2040). ABSENT when the act at its place names no such host. */
+fzn_group_log_err_t fzn_group_log_host_device(const fzn_group_log_ops_t *ops, const fzn_group_t *g,
+                                              const fzn_group_host_t *h, fzn_contact_device_t *out);
 
 /* FILE `g` AS ITS LOG'S DERIVED GROUP, without the acts: what the log does
  * after each act, given to a test or a tool that builds a group by

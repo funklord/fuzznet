@@ -31,8 +31,25 @@ struct fzn_group_act {
 	u64  value;
 	u64  at;                                // seconds, when it was made
 	u16  payload_len [max = 4096];
-	u8   payload[payload_len];              // a keys act's boxes; empty otherwise
+	u8   payload[payload_len];              // a keys act's boxes, an add's hosts; empty otherwise
 	u16  signer_len;
 	u8   signer[signer_len] [holds = fzn_contact_device];   // the signer's entry
 	u8   sig[64];                           // by the signer's host
+}
+
+// AN ADD'S PAYLOAD, sec 2040: the hosts of the member added that the adder
+// knows, each the contact device entry it keeps for them -- the member's root,
+// the host's prekey record and the root's chain to it, as a HOST act's signer
+// carries them -- so the group names them with the member, and no host of
+// theirs has to name itself in an act of its own. Empty: the adder knew none,
+// and each names itself (sec 627). Each entry holds on its own chain; the
+// codec checks its owner is the member added.
+struct fzn_group_act_hosts {
+	u8   count [max = 24];
+	fzn_group_act_host entries[count];
+}
+
+struct fzn_group_act_host {
+	u16  len;
+	u8   entry[len] [holds = fzn_contact_device];   // an fzn_contact_device
 }

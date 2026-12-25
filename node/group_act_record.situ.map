@@ -168,3 +168,14 @@ struct fzn_group_act size=188..69819 mutate=Shifting address=Unstable repr=Value
   fzn_group_act.signer_len               offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   fzn_group_act.signer                   offset=Dynamic size=Bounded(0, 65535) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   fzn_group_act.sig                      offset=Dynamic size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
+struct fzn_group_act_host size=2..65537 mutate=Shifting repr=ValueConverted
+  fzn_group_act_host.len                 offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_group_act_host.entry               offset=AbsoluteStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_group_act_hosts size=1..1572889 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_group_act_hosts.count              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_act_hosts.entries            offset=AbsoluteStatic(0x01) size=Bounded(0, 1572888) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_group_act_hosts.entries[]          offset=FrameStatic(0x00) size=Bounded(2, 65537) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_group_act_hosts.entries[].len      offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_group_act_hosts.entries[].entry    offset=FrameStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting

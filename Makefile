@@ -9450,6 +9450,10 @@ endif
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_group_roster.py $(FUZZNETD)
 	@# A MEMBER'S HOLDING TOLD AS IT MOVES, A REMOVAL UNDONE NOT TOLD (sec 2010).
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_group_holding.py $(FUZZNETD)
+	@# A GROUP OF TEN SETTLED IN SECONDS, NO ACT LOSING A FORK, ITS MAKER
+	@# ANSWERING MEANWHILE (sec 2040).
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_group_settle.py $(FUZZNETD),echo \
+	  "livecheck: group settle SKIPPED -- this build has no groups")
 	@timeout 90 python3 tool/live_socket.py $(FUZZNETD)
 	@timeout 60 python3 tool/live_help.py $(FUZZNETD) $(BRIDGE)
 	@timeout 150 python3 tool/live_tags.py $(FUZZNETD)

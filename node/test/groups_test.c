@@ -1640,6 +1640,112 @@ static void test_a_sync_in_pages(void)
 	      "a page of one did not reach the last head");
 }
 
+/* `u`'s host kept at `at` as a contact's device, reached on loopback: what a
+ * contact pass keeps of a contact's hosts. */
+static void knows(struct user *at, const struct user *u)
+{
+	fzn_contact_device_t d = u->device;
+
+	memcpy(d.address, "127.0.0.1", 9u);
+	d.address_len = 9u;
+	d.port = (uint16_t)(4000u + u->first);
+	CHECK(fzn_contact_device_keep(&at->ops, &d) == FZN_CONTACT_DEVICE_OK, "fixture: a contact's device kept");
+}
+
+/* A MEMBER ADDED WITH THE HOSTS THE ADDER KNOWS, sec 2040: B's host is listed by A's
+ * add, A seals it the epoch at once, and B, learning the group, makes no act -- its
+ * host named, the secret there to open. Thirty hosts naming themselves at once lost
+ * forks to each other one a round. */
+static void test_a_member_is_added_with_its_hosts(void)
+{
+	struct user *a = &users[0], *b = &users[1];
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN];
+
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	knows(a, b);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)tend(a, id);
+	CHECK(fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL)
+	              == FZN_GROUP_LOG_OK
+	              && fzn_group_log_get(&a->ops, id, &g) == FZN_GROUP_LOG_OK
+	              && fzn_group_host(&g, fzn_contact_device_key(&b->device)),
+	      "B's host, known to A, was not named by A's add");
+	CHECK(tend(a, id) == 2u, "A did not draw the new epoch sealed to B's host, and backfill the first");
+	sync(a, b, id);
+	CHECK(tend(b, id) == 0u && same_secret(a, b, id, 2u) && same_secret(a, b, id, 1u),
+	      "B made an act of its own, or did not open the epochs A sealed it");
+}
+
+/* WHO KEYS AN EPOCH, sec 2040: the host whose act began it, at once; every other
+ * holder after a wait, and then only what is still owed. A adds C, whose host A
+ * knows: B, holding the secrets too, makes nothing while A is about. A gone, B
+ * does it after the wait. */
+static void test_the_one_that_began_an_epoch_keys_it(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	uint8_t id[FZN_GROUP_ID_LEN];
+	uint64_t was = test_now;
+
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	user_up(c, 0x33u);
+	knows(a, b);
+	knows(a, c);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	sync(a, b, id);
+	(void)tend(b, id);
+	CHECK(same_secret(a, b, id, 2u), "fixture: B holds epoch 2");
+	/* C ADDED BY A; B learns it first. */
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL);
+	sync(a, b, id);
+	CHECK(tend(b, id) == 0u, "B, which did not add C, drew and sealed the epoch at once");
+	CHECK(tend(a, id) >= 1u, "A, which added C, did not key the epoch at once");
+	/* A GONE before keying the next: B waits, then does it. */
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_REMOVE, id, c->device.owner, 0u, 0u, NULL);
+	sync(a, b, id);
+	CHECK(tend(b, id) == 0u, "B keyed an epoch A began, with no wait");
+	test_now += 15u;
+	CHECK(tend(b, id) == 0u, "B keyed an epoch A began before its wait was out");
+	test_now += 60u;
+	CHECK(tend(b, id) >= 1u && holds(b, id, epoch_of(b, id)),
+	      "B did not key an epoch still owed after its wait");
+	test_now = was;
+}
+
+/* A LEAVER KEYS NOTHING MORE, sec 2040: the epoch its leave began is the first
+ * listed host's to key at once -- the maker's here -- and B still waits. */
+static void test_a_leavers_epoch_is_keyed_by_the_first_host(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	uint8_t id[FZN_GROUP_ID_LEN];
+
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	user_up(c, 0x33u);
+	knows(a, b);
+	knows(a, c);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	sync(a, b, id);
+	sync(a, c, id);
+	(void)tend(b, id);
+	(void)tend(c, id);
+	CHECK(fzn_node_groups_act(&c->groups, FZN_GROUP_ACT_LEAVE, id, c->device.owner, 0u, 0u, NULL)
+	              == FZN_GROUP_LOG_OK,
+	      "fixture: C leaves");
+	sync(c, a, id);
+	sync(c, b, id);
+	CHECK(tend(b, id) == 0u, "B keyed a leaver's epoch at once, not the first host listed");
+	CHECK(tend(a, id) >= 1u && holds(a, id, epoch_of(a, id)),
+	      "the first host listed did not key a leaver's epoch at once");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -1675,6 +1781,9 @@ int main(void)
 	test_a_group_once_shared_is_left_alone();
 	test_a_host_whose_prekey_rotated();
 	test_a_name_as_a_person_writes_it();
+	test_a_member_is_added_with_its_hosts();
+	test_the_one_that_began_an_epoch_keys_it();
+	test_a_leavers_epoch_is_keyed_by_the_first_host();
 	if (failures) {
 		fprintf(stderr, "node groups_test: %d of %d checks failed\n", failures, checks);
 		return 1;

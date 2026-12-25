@@ -22,6 +22,8 @@ const char *fzn_group_act_err_str(fzn_group_act_err_t err)
 	return "unknown";
 }
 
+static int hosts_view(const fzn_group_act_t *a, situ_view_t *v);
+
 static int kind_known(uint8_t kind)
 {
 	return kind >= FZN_GROUP_ACT_CREATE && kind <= FZN_GROUP_ACT_KEYS;
@@ -111,6 +113,89 @@ fzn_group_act_err_t fzn_group_act_decode(const uint8_t *bytes, size_t len, fzn_g
 	    != FZN_CONTACT_DEVICE_OK)
 		return FZN_GROUP_ACT_ERR_SHAPE;
 	memcpy(out->sig, fzn_group_act_record_fzn_group_act_sig_ptr(v), FZN_SIG_LEN);
+	/* AN ADD'S HOSTS READ AS THEIR LAYOUT SAYS, each a contact device entry, or the
+	 * act is not one (sec 2040). */
+	if (out->kind == FZN_GROUP_ACT_ADD && out->payload_len && !hosts_view(out, &v))
+		return FZN_GROUP_ACT_ERR_SHAPE;
+	return FZN_GROUP_ACT_OK;
+}
+
+static int hosts_view(const fzn_group_act_t *a, situ_view_t *v)
+{
+	static situ_msg_t m;
+	uint32_t need = 0;
+
+	if (a->kind != FZN_GROUP_ACT_ADD || !a->payload_len
+	    || fzn_group_act_record_fzn_group_act_hosts_required(a->payload, (uint32_t)a->payload_len, &need)
+	               != SITU_OK
+	    || need != a->payload_len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)a->payload, (uint32_t)a->payload_len);
+	return fzn_group_act_record_fzn_group_act_hosts_view(&m, 0u, (uint32_t)a->payload_len, v) == SITU_OK
+	       && fzn_group_act_record_fzn_group_act_hosts_validate(*v) == SITU_OK
+	       && fzn_group_act_record_fzn_group_act_hosts_count_get(*v) <= FZN_GROUP_ADD_HOSTS_MAX;
+}
+
+size_t fzn_group_act_hosts_count(const fzn_group_act_t *a)
+{
+	situ_view_t v;
+
+	return a && hosts_view(a, &v) ? fzn_group_act_record_fzn_group_act_hosts_count_get(v) : 0u;
+}
+
+fzn_group_act_err_t fzn_group_act_host_at(const fzn_group_act_t *a, size_t i, fzn_contact_device_t *out)
+{
+	situ_view_t v, e;
+	situ_cursor_t c = {0};
+	size_t k;
+
+	if (!a || !out)
+		return FZN_GROUP_ACT_ERR_MALFORMED;
+	if (!hosts_view(a, &v) || i >= fzn_group_act_record_fzn_group_act_hosts_count_get(v))
+		return FZN_GROUP_ACT_ERR_SHAPE;
+	for (k = 0; k <= i; k++)
+		if (fzn_group_act_record_fzn_group_act_hosts_entries_next(v, &c, &e) != SITU_OK)
+			return FZN_GROUP_ACT_ERR_SHAPE;
+	return fzn_contact_device_decode(fzn_group_act_record_fzn_group_act_host_entry_ptr(e),
+	                                 fzn_group_act_record_fzn_group_act_host_entry_len(e), out)
+	               == FZN_CONTACT_DEVICE_OK
+	               ? FZN_GROUP_ACT_OK
+	               : FZN_GROUP_ACT_ERR_SHAPE;
+}
+
+fzn_group_act_err_t fzn_group_act_hosts_put(fzn_group_act_t *a, const fzn_contact_device_t *d, size_t n,
+                                            size_t *put)
+{
+	static uint8_t run[FZN_GROUP_ACT_PAYLOAD_MAX], entry[FZN_CONTACT_DEVICE_MAX];
+	size_t used = 0, i, len = 0;
+	uint32_t wrote = 0;
+
+	if (!a || (!d && n) || !put || a->kind != FZN_GROUP_ACT_ADD)
+		return FZN_GROUP_ACT_ERR_MALFORMED;
+	*put = 0;
+	a->payload_len = 0;
+	/* EACH THAT FITS, the count's byte kept back: a member's hosts past the
+	 * payload name themselves, as every host did before. */
+	for (i = 0; i < n && *put < FZN_GROUP_ADD_HOSTS_MAX; i++) {
+		if (fzn_contact_device_encode(&d[i], entry, sizeof(entry), &len) != FZN_CONTACT_DEVICE_OK)
+			return FZN_GROUP_ACT_ERR_MALFORMED;
+		if (fzn_group_act_record_fzn_group_act_host_build(run + used,
+		                                                  (uint32_t)(FZN_GROUP_ACT_PAYLOAD_MAX - 1u - used),
+		                                                  entry, (uint32_t)len, &wrote)
+		    != SITU_OK)
+			break;
+		used += wrote;
+		(*put)++;
+	}
+	if (!*put)
+		return FZN_GROUP_ACT_OK;
+	if (fzn_group_act_record_fzn_group_act_hosts_build(a->payload, FZN_GROUP_ACT_PAYLOAD_MAX, run,
+	                                                   (uint32_t)used, &wrote)
+	    != SITU_OK) {
+		*put = 0;
+		return FZN_GROUP_ACT_ERR_MALFORMED;
+	}
+	a->payload_len = wrote;
 	return FZN_GROUP_ACT_OK;
 }
 
@@ -124,6 +209,20 @@ fzn_group_act_err_t fzn_group_act_verify(const fzn_group_act_t *a, const fzn_sig
 		return FZN_GROUP_ACT_ERR_MALFORMED;
 	if (fzn_contact_device_verify(&a->signer, sign, member, a->at) != FZN_CONTACT_DEVICE_OK)
 		return FZN_GROUP_ACT_ERR_REFUSED;
+	/* AN ADD'S HOSTS, each the member's own on its own chain (sec 2040): one the
+	 * adder could not prove would be sealed every epoch. */
+	{
+		static fzn_contact_device_t h;
+		size_t i, hosts = fzn_group_act_hosts_count(a);
+
+		if (a->kind == FZN_GROUP_ACT_ADD && a->payload_len && !hosts)
+			return FZN_GROUP_ACT_ERR_REFUSED;
+		for (i = 0; i < hosts; i++)
+			if (fzn_group_act_host_at(a, i, &h) != FZN_GROUP_ACT_OK
+			    || memcmp(h.owner, a->subject, FZN_PUBKEY_LEN) != 0
+			    || fzn_contact_device_verify(&h, sign, member, a->at) != FZN_CONTACT_DEVICE_OK)
+				return FZN_GROUP_ACT_ERR_REFUSED;
+	}
 	n = build(a, a->sig, bytes, sizeof(bytes));
 	if (!n || !sign->verify(sign->ctx, fzn_contact_device_key(&a->signer), bytes, n - FZN_SIG_LEN, a->sig))
 		return FZN_GROUP_ACT_ERR_REFUSED;

@@ -336,11 +336,48 @@ size_t fzn_node_groups_lost_redo(const fzn_node_groups_t *g, fzn_node_groups_los
 }
 
 /* `at` 0 is now. */
+/* THE HOSTS OF `owner` THIS HOST KEEPS, sec 2040: each contact device entry of
+ * theirs that is reached somewhere -- a device that only sends keeps no group's
+ * keys -- as many as `cap`. */
+struct known_hosts {
+	const fzn_persist_ops_t *store;
+	const uint8_t *owner;
+	fzn_contact_device_t *out;
+	size_t n, cap;
+};
+
+static int known_host(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	struct known_hosts *k = arg;
+
+	if (k->n < k->cap && fzn_contact_device_get(k->store, subject, &k->out[k->n]) == FZN_CONTACT_DEVICE_OK
+	    && memcmp(k->out[k->n].owner, k->owner, FZN_PUBKEY_LEN) == 0 && k->out[k->n].port
+	    && k->out[k->n].address_len)
+		k->n++;
+	return 1;
+}
+
+static size_t known_hosts(const fzn_node_groups_t *g, const uint8_t *owner, fzn_contact_device_t *out, size_t cap)
+{
+	struct known_hosts k;
+
+	k.store = g->log.store;
+	k.owner = owner;
+	k.out = out;
+	k.n = 0;
+	k.cap = cap;
+	/* A WALK THAT FAILED names none, and each host names itself as before. */
+	if (!fzn_persist_each(g->log.store, FZN_PERSIST_CONTACT_DEVICE, known_host, &k))
+		return 0;
+	return k.n;
+}
+
 static fzn_group_log_err_t act_with(const fzn_node_groups_t *g, uint8_t kind, const uint8_t *id,
                                     const uint8_t *subject, uint8_t setting, uint64_t value,
                                     const uint8_t *payload, size_t payload_len, uint64_t at,
                                     uint8_t *made)
 {
+	static fzn_contact_device_t hosts[FZN_GROUP_ADD_HOSTS_MAX];
 	static fzn_group_act_t a;
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
 	static fzn_group_t *held_room;
@@ -370,6 +407,18 @@ static fzn_group_log_err_t act_with(const fzn_node_groups_t *g, uint8_t kind, co
 		a.seq = held->seq;
 		if (subject)
 			memcpy(a.subject, subject, FZN_PUBKEY_LEN);
+		/* A MEMBER ADDED WITH THE HOSTS OF THEIRS THIS HOST KNOWS, sec 2040: named
+		 * by this one act, they do not each name themselves at once and compete
+		 * for one place in the log -- thirty did, one a round, and a group of
+		 * thirty took fourteen minutes to settle. */
+		if (kind == FZN_GROUP_ACT_ADD && subject && !payload_len) {
+			size_t put = 0;
+
+			if (fzn_group_act_hosts_put(&a, hosts, known_hosts(g, subject, hosts, FZN_GROUP_ADD_HOSTS_MAX),
+			                            &put)
+			    != FZN_GROUP_ACT_OK)
+				return FZN_GROUP_LOG_ERR_MALFORMED;
+		}
 	} else if (kind != FZN_GROUP_ACT_CREATE
 	           || !g->rng->fill(g->rng->ctx, a.subject, FZN_PUBKEY_LEN)) {
 		return FZN_GROUP_LOG_ERR_MALFORMED;
@@ -743,19 +792,15 @@ static fzn_group_log_err_t seal_keys(const fzn_node_groups_t *g, const fzn_group
                                      const fzn_group_host_t *const *to, size_t n)
 {
 	static uint8_t payload[FZN_GROUP_KEYS_PER_ACT * FZN_GROUP_KEY_ENTRY_LEN];
-	static uint8_t bytes[FZN_GROUP_ACT_MAX];
-	static fzn_group_act_t a;
-	size_t i, len = 0, box_len = 0;
+	static fzn_contact_device_t d;
+	size_t i, box_len = 0;
 
 	for (i = 0; i < n && i < FZN_GROUP_KEYS_PER_ACT; i++) {
 		uint8_t *entry = payload + i * FZN_GROUP_KEY_ENTRY_LEN;
 
-		if (fzn_group_log_act(&g->log, held->id, to[i]->seq, bytes, sizeof(bytes), &len)
-		            != FZN_GROUP_LOG_OK
-		    || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK
-		    || memcmp(fzn_contact_device_key(&a.signer), to[i]->key, FZN_PUBKEY_LEN) != 0
+		if (fzn_group_log_host_device(&g->log, held, to[i], &d) != FZN_GROUP_LOG_OK
 		    || fzn_box_seal(g->agree, g->log.hash, g->aead, g->rng,
-		                    a.signer.record + FZN_PREKEY_OFF_PREKEY, secret, FZN_GROUP_SECRET_LEN,
+		                    d.record + FZN_PREKEY_OFF_PREKEY, secret, FZN_GROUP_SECRET_LEN,
 		                    entry + FZN_PUBKEY_LEN, FZN_GROUP_KEY_BOX_LEN, &box_len)
 		               != FZN_BOX_OK
 		    || box_len != FZN_GROUP_KEY_BOX_LEN)
@@ -772,15 +817,11 @@ static fzn_group_log_err_t seal_keys(const fzn_node_groups_t *g, const fzn_group
 static int rotated(const fzn_node_groups_t *g, const fzn_group_t *held,
                    const fzn_group_host_t *me, const fzn_contact_device_t *own)
 {
-	static uint8_t bytes[FZN_GROUP_ACT_MAX];
-	static fzn_group_act_t a;
-	size_t len = 0;
+	static fzn_contact_device_t d;
 
-	if (fzn_group_log_act(&g->log, held->id, me->seq, bytes, sizeof(bytes), &len)
-	            != FZN_GROUP_LOG_OK
-	    || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK)
+	if (fzn_group_log_host_device(&g->log, held, me, &d) != FZN_GROUP_LOG_OK)
 		return 0;
-	return memcmp(a.signer.record + FZN_PREKEY_OFF_PREKEY, own->record + FZN_PREKEY_OFF_PREKEY,
+	return memcmp(d.record + FZN_PREKEY_OFF_PREKEY, own->record + FZN_PREKEY_OFF_PREKEY,
 	              FZN_PREKEY_LEN)
 	       != 0;
 }
@@ -802,6 +843,69 @@ static int holds_given(const fzn_node_groups_t *g, const fzn_group_t *held,
 
 /* How many backfill acts one tend makes at most: the rest next time. */
 #define BACKFILL_PER_TEND 8u
+
+/* THE NEXT EPOCH A BACKFILL GIVES, to whichever host is furthest from it, while
+ * this host holds it; 0 for none. */
+static uint32_t backfill_epoch(const fzn_node_groups_t *g, const fzn_group_t *held)
+{
+	uint32_t e = 0;
+	size_t i;
+
+	for (i = 0; i < held->n_hosts; i++) {
+		/* THE NEXT WITH A SECRET, an epoch never keyed stepped over (sec 1523). */
+		uint32_t want = fzn_group_backfill_next(held, &held->hosts[i]);
+
+		if (want > e && (held->backfill || want >= held->hosts[i].joined_epoch)
+		    && secret_held(g, held, want))
+			e = want;
+	}
+	return e;
+}
+
+/* WHO KEYS AN EPOCH, sec 2040: the host whose act began it -- the maker, the adder,
+ * the remover -- draws its secret, seals it to every host and gives the newer hosts
+ * the older ones, at once; for a leave, whose host keys nothing more, the first host
+ * the group lists. Every other holder of a secret did the same at the same moment,
+ * and their KEYS acts, made for one place in the log, lost forks to each other one a
+ * round: 395 while a group of thirty settled. They wait instead, and do it only when
+ * it is still owed DUTY_WAIT_S after the log's newest act -- the one that keys gone
+ * -- each a little later than the one listed before it, so that even then they do
+ * not all act together. By the act's own time, which every host reads alike and a
+ * restart does not forget: a wait kept in memory began again at each start, and a
+ * host started for a round at a time never keyed a leaver's epoch. */
+#define DUTY_WAIT_S 20u
+#define DUTY_STAGGER_S 6u
+#define DUTY_STAGGERS 5u
+
+/* WHETHER THIS HOST KEYS NOW, by the rule above. */
+static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const uint8_t *self)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	const uint8_t *keyer = NULL;
+	uint64_t newest = 0;
+	size_t len = 0, rank = 0;
+	uint32_t s;
+
+	for (s = held->seq; s-- > 0u && !keyer;) {
+		if (fzn_group_log_act(&g->log, held->id, s, bytes, sizeof(bytes), &len) != FZN_GROUP_LOG_OK
+		    || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK)
+			return 1;
+		if (s + 1u == held->seq)
+			newest = a.at;
+		if (a.kind == FZN_GROUP_ACT_CREATE || a.kind == FZN_GROUP_ACT_ADD || a.kind == FZN_GROUP_ACT_REMOVE
+		    || a.kind == FZN_GROUP_ACT_LEAVE)
+			keyer = fzn_contact_device_key(&a.signer);
+	}
+	/* ONE NO LONGER LISTED -- a leaver's -- hands it to the first host listed. */
+	if (!keyer || !fzn_group_host(held, keyer))
+		keyer = held->n_hosts ? held->hosts[0].key : self;
+	if (memcmp(keyer, self, FZN_PUBKEY_LEN) == 0 || !g->clock)
+		return 1;
+	while (rank < held->n_hosts && memcmp(held->hosts[rank].key, self, FZN_PUBKEY_LEN) != 0)
+		rank++;
+	return g->clock() >= newest + DUTY_WAIT_S + DUTY_STAGGER_S * (uint64_t)(rank % DUTY_STAGGERS);
+}
 
 fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
                                          const uint8_t id[FZN_GROUP_ID_LEN], size_t *made)
@@ -848,6 +952,15 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 	}
 	(void)take_secrets(g, held, self);
 	cur = held->epoch;
+	/* NOTHING OWED, or this host's to key now (sec 2040). */
+	{
+		int owes = !fzn_group_commit(held, cur) || backfill_epoch(g, held) != 0;
+
+		for (i = 0; !owes && secret_held(g, held, cur) && i < held->n_hosts; i++)
+			owes = held->hosts[i].keyed_epoch != cur;
+		if (!owes || !keys_now(g, held, self))
+			return FZN_GROUP_LOG_OK;
+	}
 	/* THE CURRENT EPOCH: drawn here if nobody has, else sealed to whoever
 	 * lacks it, when this host holds it. */
 	if (!fzn_group_commit(held, cur)) {
@@ -885,17 +998,8 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 	 * before the host joined only while the group backfills, one of its own,
 	 * which a host named again may have lost (sec 803), always. */
 	for (round = 0; round < BACKFILL_PER_TEND; round++) {
-		uint32_t e = 0;
+		uint32_t e = backfill_epoch(g, held);
 
-		for (i = 0; i < held->n_hosts; i++) {
-			/* THE NEXT WITH A SECRET, an epoch never keyed stepped over
-			 * (sec 1523). */
-			uint32_t want = fzn_group_backfill_next(held, &held->hosts[i]);
-
-			if (want > e && (held->backfill || want >= held->hosts[i].joined_epoch)
-			    && secret_held(g, held, want))
-				e = want;
-		}
 		if (!e || !secret_of(g, held, e, secret))
 			break;
 		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
