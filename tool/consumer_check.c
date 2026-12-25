@@ -1435,8 +1435,9 @@ int main(void)
 			    || fzn_log_rules_add(NULL, NULL, &r, 0u) != FZN_LOG_RULES_ERR_MALFORMED)
 				FAIL(479);
 		}
-		/* A contact's name is a peer name (sec 435). */
-		if (!fzn_contact_name_ok("alice", 5u) || fzn_contact_name_ok("a b", 3u))
+		/* A contact's name as a person writes it, spaces and all; a
+		 * control character refused (secs 435, 2017). */
+		if (!fzn_contact_name_ok("alice", 5u) || !fzn_contact_name_ok("a b", 3u) || fzn_contact_name_ok("a\tb", 3u))
 			FAIL(467);
 		/* A tool's output is escaped before it is a log line (sec 441). */
 		{
