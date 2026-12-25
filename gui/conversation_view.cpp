@@ -1026,8 +1026,7 @@ fzn_conversation_view::~fzn_conversation_view()
 	delete m_held;
 	delete m_pictures;
 	delete m_voice;
-	delete m_voice_dir;
-	delete m_pasted;
+	qDeleteAll(m_kept);
 	delete m_copies;
 	delete m_rpc;
 }
@@ -2865,10 +2864,19 @@ bool fzn_conversation_view::send_files_to(const QString &conversation, QStringLi
 		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
 		return false;
 	}
+	begin_batch(conversation, paths);
+	return true;
+}
+
+/* A BATCH BEGUN: what came of the files before is let go of, and these
+ * counted as they go. */
+void fzn_conversation_view::begin_batch(const QString &conversation, const QStringList &paths)
+{
+	m_batch = sending_batch();
+	m_batch.total = (int)paths.size();
 	m_to_send = paths;
 	m_to_send_to = conversation;
 	send_next_file();
-	return true;
 }
 
 /* STOPPED: the save running and every one waiting let go, said. */
@@ -3148,13 +3156,15 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	 * could be taken for a path (sec 794) -- a picked one's as its
 	 * provider names it. */
 	struct send {
-		QString conversation;
+		QString conversation, from;
 		QByteArray to, name, reply_to;
-		bool group = false;
+		bool group = false, batch = false; /* one of several, sec 2036 */
 		std::unique_ptr<fzn_file_add_steps> taking;
 	};
 	auto st = std::make_shared<send>();
 	st->conversation = conversation;
+	st->from = from;
+	st->batch = m_from_batch;
 	st->group = conversation.startsWith(QLatin1Char('@'));
 	st->to = (st->group ? conversation.mid(1) : conversation).toUtf8();
 	st->name = fzn_attachment_name(fzn_picked_name(from), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();
@@ -3167,12 +3177,17 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	        [this, st]() {
 		        const int next = st->taking->step();
 		        if (next != FZN_WORK_DONE) {
+			        /* A FAILURE BEFORE IN THE BATCH STAYS SAID beside the
+			         * next one's progress (sec 2036). */
 			        if (!st->taking->said().isEmpty())
-				        m_notice->offer(st->taking->said(), tr("Stop sending"), [this]() { m_sending->cancel(); });
+				        m_notice->offer(m_batch.failed.isEmpty()
+				                                ? st->taking->said()
+				                                : tr("%1 (%2)").arg(st->taking->said(), m_batch.failed.join(QLatin1String("; "))),
+				                        tr("Stop sending"), [this]() { m_sending->cancel(); });
 			        return next;
 		        }
 		        if (!st->taking->ok()) {
-			        m_notice->say(st->taking->why());
+			        sent_one(st->conversation, st->from, QString::fromUtf8(st->name), st->taking->why(), QString(), st->batch);
 			        return (int)FZN_WORK_DONE;
 		        }
 		        const fzn_rpc_blob_add_resp_t &stored = st->taking->added();
@@ -3185,7 +3200,7 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 		                                               st->group ? 1 : 0, stored.root, st->name.constData(),
 		                                               (size_t)st->name.size()))
 		            != FZN_RPC_OK) {
-			        m_notice->say(failed_words(m_rpc));
+			        sent_one(st->conversation, st->from, QString::fromUtf8(st->name), failed_words(m_rpc), QString(), st->batch);
 			        return (int)FZN_WORK_DONE;
 		        }
 		        const bool open_here = st->conversation == m_contact;
@@ -3194,15 +3209,24 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 		        if (open_here)
 			        refresh();
 		        const QString made = st->taking->made();
-		        m_notice->say_briefly(made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
-		                                     : tr("Sent %1, %2, %3.")
-		                                               .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len), made));
+		        sent_one(st->conversation, st->from, QString::fromUtf8(st->name), QString(),
+		                 made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
+		                                : tr("Sent %1, %2, %3.")
+		                                          .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len), made),
+		                 st->batch);
 		        return (int)FZN_WORK_DONE;
 	        },
 	        [this, st]() {
 		        st->taking->cancel();
 		        m_to_send.clear();
-		        m_notice->say(tr("Stopped sending %1.").arg(QString::fromUtf8(st->name)));
+		        m_batch = sending_batch();
+		        /* WHAT THIS VIEW MADE, stopped, is not lost with the stop
+		         * (sec 2036): offered again, as a failed one is. */
+		        const QString stopped = tr("Stopped sending %1.").arg(QString::fromUtf8(st->name));
+		        if (m_kept.contains(st->from))
+			        offer_again(st->conversation, stopped, { st->from });
+		        else
+			        m_notice->say(stopped);
 	        });
 	return true;
 }
@@ -3402,16 +3426,17 @@ bool fzn_conversation_view::offer_dropped(const QMimeData *what)
 	}
 	if (files.isEmpty()) {
 		const QImage img = qvariant_cast<QImage>(what->imageData());
-		auto *dir = new QTemporaryDir;
-		const QString path = dir->filePath(QStringLiteral("picture-%1.png")
-		                                           .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
-		if (img.isNull() || !dir->isValid() || !img.save(path, "PNG")) {
-			delete dir;
+		/* ONE PASTED AND NEVER SENT -- its offer passed by -- let go as
+		 * the next is pasted, as before; one tried is kept (sec 2036). */
+		let_go(m_paste_offered);
+		const QString path = keep_file(QStringLiteral("picture-%1.png")
+		                                       .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
+		if (img.isNull() || path.isEmpty() || !img.save(path, "PNG")) {
+			let_go(path);
 			m_notice->say(tr("The picture pasted could not be read."));
 			return true;
 		}
-		delete m_pasted;
-		m_pasted = dir;
+		m_paste_offered = path;
 		files << path;
 	}
 	const QString to = m_contact;
@@ -3419,9 +3444,8 @@ bool fzn_conversation_view::offer_dropped(const QMimeData *what)
 	                                                             fzn_size_words((uint64_t)QFileInfo(files[0]).size()))
 	                                          : tr("%n files", nullptr, (int)files.size());
 	m_notice->offer(tr("Send %1 to %2?").arg(what_is, to), tr("Send"), [this, files, to]() {
-		m_to_send = files;
-		m_to_send_to = to;
-		send_next_file();
+		m_paste_offered.clear();
+		begin_batch(to, files);
 	});
 	return true;
 }
@@ -3436,10 +3460,120 @@ void fzn_conversation_view::send_next_file()
 		QTimer::singleShot(100, this, [this]() { send_next_file(); });
 		return;
 	}
-	if (!send_file_to(m_to_send_to, m_to_send.takeFirst()))
+	m_from_batch = true;
+	const bool begun = send_file_to(m_to_send_to, m_to_send.takeFirst());
+	m_from_batch = false;
+	/* REFUSED BEFORE IT BEGAN: the rest not sent, and the batch over --
+	 * unless a damaged picture is held for the person's word, after which
+	 * the rest go on in the same count. */
+	if (!begun) {
 		m_to_send.clear();
+		if (!m_notice->offering())
+			m_batch = sending_batch();
+	}
 	else if (!m_to_send.isEmpty())
 		send_next_file();
+}
+
+/* A FILE THIS VIEW MAKES TO SEND, `name` in a directory of its own, kept by
+ * its path; empty where none could be made. */
+QString fzn_conversation_view::keep_file(const QString &name)
+{
+	auto *made = new QTemporaryDir;
+
+	if (!made->isValid()) {
+		delete made;
+		return QString();
+	}
+	const QString path = made->filePath(name);
+	m_kept.insert(path, made);
+	return path;
+}
+
+/* ONE THIS VIEW MADE, sent or let go: its directory removed. Any other path,
+ * the person's own file, is left where it is. */
+void fzn_conversation_view::let_go(const QString &path)
+{
+	delete m_kept.take(path);
+}
+
+/* WHAT CAME OF ONE FILE SENT (sec 2036). Alone, said, a failure with Send
+ * again where the file is still there. One of several, counted, and what
+ * came of all of them said once the last has gone -- before, each one's
+ * "Sent" was said over the one before, and a failure in the middle was
+ * gone by the time the person looked. A file this view made is let go of
+ * once sent, and kept while it is not. */
+void fzn_conversation_view::sent_one(const QString &conversation, const QString &from, const QString &name,
+                                     const QString &why, const QString &said, bool batch)
+{
+	batch = batch && m_batch.total > 1;
+
+	if (why.isEmpty())
+		let_go(from);
+	if (!batch) {
+		if (why.isEmpty())
+			m_notice->say_briefly(said);
+		else
+			offer_again(conversation, tr("%1 could not be sent: %2").arg(name, why), { from });
+		return;
+	}
+	if (why.isEmpty())
+		m_batch.sent++;
+	else {
+		m_batch.failed << tr("%1 could not be sent: %2").arg(name, why);
+		m_batch.again << from;
+	}
+	if (m_batch.sent + (int)m_batch.failed.size() < m_batch.total) {
+		if (why.isEmpty())
+			m_notice->say_briefly(m_batch.failed.isEmpty()
+			                              ? said
+			                              : tr("%1 (%2)").arg(said, m_batch.failed.join(QLatin1String("; "))));
+		else
+			m_notice->say(m_batch.failed.join(QLatin1String("; ")));
+		return;
+	}
+	const sending_batch done = m_batch;
+	m_batch = sending_batch();
+	if (done.failed.isEmpty()) {
+		m_notice->say_briefly(tr("Sent all %n files.", nullptr, done.total));
+		return;
+	}
+	offer_again(conversation,
+	            tr("%1 of %2 sent; %3.").arg(done.sent).arg(done.total).arg(done.failed.join(QLatin1String("; "))),
+	            done.again);
+}
+
+/* A FAILURE SAID, told the host's log, and Send again offered for what is
+ * still there; Let it go beside it for what this view made, which is kept
+ * until one or the other. */
+void fzn_conversation_view::offer_again(const QString &conversation, const QString &text, const QStringList &paths)
+{
+	QStringList there, made;
+
+	for (const QString &p : paths) {
+		if (!p.isEmpty() && QFileInfo::exists(p))
+			there << p;
+		if (m_kept.contains(p))
+			made << p;
+	}
+	m_notice->told(text);
+	if (there.isEmpty() || conversation.isEmpty()) {
+		m_notice->say(text);
+		return;
+	}
+	m_notice->offer(
+	        text, tr("Send again"),
+	        [this, conversation, there]() {
+		        if (there.size() == 1)
+			        (void)send_file_to(conversation, there.first());
+		        else
+			        (void)send_files_to(conversation, there);
+	        },
+	        made.isEmpty() ? QString() : tr("Let it go"), [this, made]() {
+		        for (const QString &p : made)
+			        let_go(p);
+		        m_notice->say_briefly(tr("Let go; nothing more will be sent."));
+	        });
 }
 
 void fzn_conversation_view::dragEnterEvent(QDragEnterEvent *event)
@@ -3860,14 +3994,15 @@ bool fzn_conversation_view::send_voice()
 		m_notice->say(m_voice->trouble());
 		return false;
 	}
-	/* IN A DIRECTORY OF THE VIEW'S OWN until the next, as it is read from there
-	 * while it is taken in. */
-	delete m_voice_dir;
-	m_voice_dir = new QTemporaryDir;
-	const QString path = m_voice_dir->filePath(fzn_voice_name(qMax(seconds, 1)));
+	/* IN A DIRECTORY OF ITS OWN until it is sent or let go (sec 2036), as it
+	 * is read from there while it is taken in, and offered again from there
+	 * where it was not sent: before, the next recording deleted the last,
+	 * and one that failed was gone with nothing to send it again from. */
+	const QString path = keep_file(fzn_voice_name(qMax(seconds, 1)));
 	QFile f(path);
-	if (!m_voice_dir->isValid() || !f.open(QIODevice::WriteOnly) || f.write(file) != file.size() || !f.flush()) {
-		m_notice->say(tr("The recording could not be kept: %1").arg(f.errorString()));
+	if (path.isEmpty() || !f.open(QIODevice::WriteOnly) || f.write(file) != file.size() || !f.flush()) {
+		m_notice->say(tr("The recording could not be kept: %1").arg(path.isEmpty() ? tr("no room for it") : f.errorString()));
+		let_go(path);
 		return false;
 	}
 	f.close();

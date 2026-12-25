@@ -145,6 +145,8 @@ static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 static QStringList typing_said;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
+/* A FILE WHOSE PATH ENDS SO is refused when put (sec 2036). */
+static QByteArray put_refused;
 /* WHY THE FILE STANDS STILL, as a node says it (sec 1998). */
 static int file_stopped;
 static QByteArray sent_bytes;
@@ -174,6 +176,29 @@ static int picture_arrived, pictures_off, picture_reads, bmp_reads;
 #define PIC_C PIC("cccccccc")
 #define PIC_D PIC("dddddddd")
 
+/* A READ OF A FILE, `get file REF OFFSET LENGTH PATH`, its root of the
+ * characters `set` and the path absolute: REF is the root, the key and the
+ * length run together (sec 2036). Read as `%64[set] %llu %llu %s`, the key
+ * ran into the offset, the length became the path, and a file named `101`
+ * was left in the test's working directory. */
+static bool file_read(const char *line, const char *set, char root[65], unsigned long long *at,
+                      unsigned long long *len, char path[512])
+{
+	char ref[160];
+	int used = 0;
+
+	if (strncmp(line, "get file ", 9))
+		return false;
+	if (sscanf(line + 9, "%159s %llu %llu %511s%n", ref, at, len, path, &used) != 4 || line[9 + used] != '\0' || path[0] != '/')
+		return false;
+	const size_t n = strlen(ref);
+	if ((n != 64 && n != 144) || strspn(ref, set) < 64)
+		return false;
+	memcpy(root, ref, 64);
+	root[64] = '\0';
+	return true;
+}
+
 static size_t pictures_node(const char *line, char *reply, size_t cap)
 {
 	char root[65], path[512];
@@ -202,7 +227,7 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		pictures_fetched += QLatin1Char(line[11]);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
-	if (sscanf(line, "get file %64[a-d] %llu %llu %500s", root, &at, &len, path) == 4 && strlen(root) == 64) {
+	if (file_read(line, "abcd", root, &at, &len, path)) {
 		const QByteArray whole = root[0] == 'b' ? picture_bmp : picture_png;
 		FILE *f = fopen(path, "wbx");
 		picture_reads++;
@@ -247,7 +272,7 @@ static size_t pix_node(const char *line, char *reply, size_t cap)
 		}
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
-	if (sscanf(line, "get file %64[4-9] %llu %llu %500s", root, &at, &len, path) == 4 && strlen(root) == 64) {
+	if (file_read(line, "456789", root, &at, &len, path)) {
 		const QByteArray whole = pix_bytes.value(root[0]);
 		FILE *f = fopen(path, "wbx");
 		if (!f)
@@ -308,7 +333,7 @@ static int voice_fetched;
 static size_t voice_node(const char *line, char *reply, size_t cap)
 {
 	unsigned long long at, len;
-	char path[512];
+	char root[65], path[512];
 
 	if (!strncmp(line, "put file ", 9) && strstr(line, "/voice-")) {
 		QFile f(QString::fromUtf8(line + 9));
@@ -329,7 +354,7 @@ static size_t voice_node(const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get file " PIC_E))
 		return voice_fetched ? (size_t)snprintf(reply, cap, "ok 10 10 %lld whole private 0\n", (long long)voice_put.size())
 		                     : (size_t)snprintf(reply, cap, "error not all here\n");
-	if (sscanf(line, "get file " PIC_E " %llu %llu %500s", &at, &len, path) == 3) {
+	if (file_read(line, "e", root, &at, &len, path)) {
 		FILE *f = fopen(path, "wbx");
 		if (!f)
 			return (size_t)snprintf(reply, cap, "error could not write\n");
@@ -792,6 +817,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		QFile f(QString::fromUtf8(line + 9));
 		sent_from = f.fileName();
 		sent_names += f.fileName().section(QLatin1Char('/'), -1) + QLatin1Char(' ');
+		if (!put_refused.isEmpty() && QByteArray(line).endsWith(put_refused))
+			return (size_t)snprintf(reply, cap, "error the disk is full\n");
 		sent_bytes = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 		return (size_t)snprintf(reply, cap, "ok " FILE_ROOT FILE_KEY "0000000000001000 private\n");
 	}
@@ -865,6 +892,9 @@ int main(int argc, char **argv)
 	setenv("TZ", "UTC", 1);
 	tzset();
 	QApplication app(argc, argv);
+	/* WHAT THE WORKING DIRECTORY HELD, so a file the fixtures leave there is
+	 * seen (sec 2036). */
+	const QStringList here_before = QDir::current().entryList(QDir::Files | QDir::Hidden | QDir::System);
 	fzn_conversation_view v(node, nullptr);
 
 	v.set_now(NOW);
@@ -2631,11 +2661,33 @@ int main(int argc, char **argv)
 			      "what was recorded was not sent as a voice message");
 			CHECK(fzn_voice_samples((const uint8_t *)voice_put.constData(), (size_t)voice_put.size()) >= 2u * 48000u - 312u,
 			      "the file is not as long as what was recorded");
+			const QByteArray sent = voice_put;
+			CHECK(f.kept_files().isEmpty() && !QFile::exists(voice_path), "a voice message sent was kept");
+			/* NOT SENT (sec 2036): kept, offered again and sent from where it
+			 * was kept; let go, gone. Before, it was lost to the next. */
+			for (int round = 0; round < 2; round++) {
+				refuse_send = 1;
+				CHECK(f.record_voice(), "a voice message to fail was not begun");
+				for (int i = 0; i < 100; i++)
+					voice->tick();
+				(void)f.send();
+				settle(f);
+				const QStringList kept = f.kept_files();
+				CHECK(f.status().startsWith("voice-2s.opus could not be sent: ") && f.offered() == "Send again"
+				              && f.offered_second() == "Let it go" && kept.size() == 1 && QFile::exists(kept.value(0)),
+				      "a voice message not sent was not kept and offered again");
+				refuse_send = 0;
+				last_add[0] = '\0';
+				if (round == 0)
+					CHECK(settled(f, f.take_offer()) && strstr(last_add, "attach " FILE_ROOT " voice-2s.opus")
+					              && f.kept_files().isEmpty() && !QFile::exists(kept.value(0)),
+					      "a voice message sent again was not sent, or was kept after");
+				else
+					CHECK(f.take_second_offer() && !last_add[0] && f.kept_files().isEmpty()
+					              && !QFile::exists(kept.value(0)),
+					      "a voice message let go was sent, or kept");
+			}
 			voice_put.clear();
-			const QByteArray sent = [&]() {
-				QFile kept(voice_path);
-				return kept.open(QIODevice::ReadOnly) ? kept.readAll() : QByteArray();
-			}();
 			CHECK(f.record_voice(), "a second was not begun");
 			voice->tick();
 			CHECK(!f.send() && voice_put.isEmpty() && !voice->recording(), "a fiftieth of a second was sent");
@@ -2811,6 +2863,15 @@ int main(int argc, char **argv)
 			give = true;
 			CHECK(none && settled(f, f.take_photo()) && strstr(last_add, " snap.txt"),
 			      "a photo the host took was not sent, or one not taken was");
+			/* NOT SENT (sec 2036): offered again, the host's file left. */
+			refuse_send = 1;
+			CHECK(settled(f, f.take_photo()) && f.status().startsWith("snap.txt could not be sent: ")
+			              && f.offered() == "Send again" && f.offered_second().isEmpty(),
+			      "a photo not sent was not offered again");
+			refuse_send = 0;
+			last_add[0] = '\0';
+			CHECK(settled(f, f.take_offer()) && strstr(last_add, " snap.txt") && QFile::exists(snap),
+			      "a photo offered again was not sent, or the host's file was taken");
 			f.on_take_photo(nullptr);
 		}
 		/* A PHONE'S NAME PAST 64 BYTES (fuzzypickles' walk): sent under its
@@ -2860,6 +2921,30 @@ int main(int argc, char **argv)
 		CHECK(f.take_offer() && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
 		              && sent_names == "one.txt two.txt " && strstr(last_add, " two.txt"),
 		      "the files dropped were not sent one after another");
+		/* ONE OF SEVERAL REFUSED (sec 2036): said once the last has gone,
+		 * not written over by the next one's "Sent", and sent again. */
+		{
+			QFile bad(dir.filePath("bad.txt"));
+			(void)(bad.open(QIODevice::WriteOnly) && bad.write("refused") > 0);
+			bad.close();
+			put_refused = "/bad.txt";
+			sent_names.clear();
+			CHECK(f.send_files_to("bob", { dir.filePath("one.txt"), bad.fileName(), dir.filePath("two.txt") })
+			              && pictures_until([&f]() { return sent_names.count(' ') == 3 && !f.working(); })
+			              && f.status().startsWith("2 of 3 sent; bad.txt could not be sent: ")
+			              && f.offered() == "Send again" && f.offered_second().isEmpty(),
+			      "a file of several not sent was not said once all had gone, or not offered again");
+			put_refused.clear();
+			sent_names.clear();
+			CHECK(f.take_offer() && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); })
+			              && sent_names == "bad.txt " && f.status().startsWith("Sent bad.txt,"),
+			      "Send again did not send the one that was not sent, and it alone");
+			sent_names.clear();
+			CHECK(f.send_files_to("bob", { dir.filePath("one.txt"), dir.filePath("two.txt") })
+			              && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
+			              && f.status() == "Sent all 2 files.",
+			      "several all sent were not said as all sent");
+		}
 		CHECK(!f.offer_dropped(&words) && !f.offer_dropped(&page), "words, or a table copied with its picture, were taken for a file");
 		sent_names.clear();
 		QApplication::clipboard()->setMimeData([&copied]() {
@@ -2875,6 +2960,32 @@ int main(int argc, char **argv)
 		              && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); })
 		              && QImage::fromData(sent_bytes).size() == copied.size(),
 		      "a picture pasted was not sent");
+		/* A PICTURE PASTED AND NOT SENT (sec 2036): kept and offered again,
+		 * gone once sent, and gone when let go. */
+		CHECK(f.kept_files().isEmpty(), "a picture pasted and sent was kept");
+		for (int round = 0; round < 2; round++) {
+			refuse_send = 1;
+			sent_names.clear();
+			QKeyEvent pasted(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+			QApplication::sendEvent(line, &pasted);
+			const bool offered = f.take_offer()
+			                     && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); })
+			                     && f.status().startsWith("picture-") && f.status().contains(" could not be sent: ")
+			                     && f.offered() == "Send again" && f.offered_second() == "Let it go";
+			const QStringList kept = f.kept_files();
+			CHECK(offered && kept.size() == 1 && QFile::exists(kept.value(0)),
+			      "a picture pasted and not sent was not kept and offered again");
+			refuse_send = 0;
+			if (round == 0) {
+				sent_names.clear();
+				CHECK(f.take_offer() && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); })
+				              && f.status().startsWith("Sent picture-") && f.kept_files().isEmpty()
+				              && !QFile::exists(kept.value(0)),
+				      "a picture pasted, sent again, was not sent, or was kept after");
+			} else
+				CHECK(f.take_second_offer() && f.kept_files().isEmpty() && !QFile::exists(kept.value(0)),
+				      "a picture pasted and let go was kept");
+		}
 		QApplication::clipboard()->setText("words");
 		QKeyEvent again(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
 		QApplication::sendEvent(line, &again);
@@ -3239,6 +3350,12 @@ int main(int argc, char **argv)
 		}
 	}
 
+	{
+		QStringList left = QDir::current().entryList(QDir::Files | QDir::Hidden | QDir::System);
+		for (const QString &was : here_before)
+			left.removeAll(was);
+		CHECK(left.isEmpty(), qPrintable("the test left files in its working directory: " + left.join(' ')));
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "conversation_view");

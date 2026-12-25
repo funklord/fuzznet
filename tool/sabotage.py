@@ -3097,8 +3097,8 @@ SABOTAGES = [
 	(
 		"conversation-drop-sent-unasked",
 		"gui/conversation_view.cpp",
-		"\tm_notice->offer(tr(\"Send %1 to %2?\").arg(what_is, to), tr(\"Send\"), [this, files, to]() {\n\t\tm_to_send = files;\n\t\tm_to_send_to = to;\n\t\tsend_next_file();\n\t});\n",
-		"\tm_to_send = files;\n\tm_to_send_to = to;\n\tsend_next_file();\n",
+		"\tm_notice->offer(tr(\"Send %1 to %2?\").arg(what_is, to), tr(\"Send\"), [this, files, to]() {\n\t\tm_paste_offered.clear();\n\t\tbegin_batch(to, files);\n\t});\n",
+		"\tm_paste_offered.clear();\n\tbegin_batch(to, files);\n",
 		"a file let go over the window by mistake is sent -- sec 1774",
 	),
 	(
@@ -35825,6 +35825,34 @@ SABOTAGES = [
 		'fzn_rpc_notes_show_at(&g_call, id, from, o->from_group != NULL, row, &v);',
 		'fzn_rpc_notes_show_at(&g_call, id, from, o->from_group != NULL, -1, &v);',
 		"notes-show --row shows the node's choice, not the version named; live_note_purged b -- sec 2023",
+	),
+	(
+		'conversation-failed-send-let-go',
+		'gui/conversation_view.cpp',
+		'\tif (why.isEmpty())\n\t\tlet_go(from);\n\tif (!batch) {\n',
+		'\tlet_go(from);\n\tif (!batch) {\n',
+		'a voice message or a pasted picture not sent is deleted, with nothing to send again; conversation_view_test -- sec 2036',
+	),
+	(
+		'conversation-batch-counted-alone',
+		'gui/conversation_view.cpp',
+		'\tbatch = batch && m_batch.total > 1;\n',
+		'\tbatch = false;\n',
+		'of several files, a failure is said over by the next one\'s "Sent"; conversation_view_test -- sec 2036',
+	),
+	(
+		'conversation-send-again-not-offered',
+		'gui/conversation_view.cpp',
+		'\tif (there.isEmpty() || conversation.isEmpty()) {\n\t\tm_notice->say(text);\n',
+		'\tif (1) {\n\t\tm_notice->say(text);\n',
+		'a file not sent is said and not offered again, though it is there; conversation_view_test -- sec 2036',
+	),
+	(
+		'conversation-fixture-read-relative',
+		'gui/test/conversation_view_test.cpp',
+		'\tif (file_read(line, "456789", root, &at, &len, path)) {\n',
+		'\tif (sscanf(line, "get file %64[4-9] %llu %llu %500s", root, &at, &len, path) == 4 && strlen(root) == 64) {\n',
+		'a fixture reading a file\'s ref as its root writes a file named by the length into the working directory; conversation_view_test -- sec 2036',
 	),
 ]
 

@@ -187,8 +187,14 @@ public:
 	/* WHICH FILES TO SEND, the host's own picker where it has one; the
 	 * desktop's dialog otherwise, which takes several at once (item 8). */
 	void on_pick_files(std::function<QStringList()> pick);
-	/* SEVERAL FILES SENT, one after another, to `conversation`. */
+	/* SEVERAL FILES SENT, one after another, to `conversation`: what came of
+	 * each said once the last has gone, "2 of 3 sent; x.pdf could not be
+	 * sent: WHY", with Send again for those not sent (sec 2036). */
 	bool send_files_to(const QString &conversation, QStringList paths);
+	/* WHAT THIS VIEW MADE TO SEND AND HAS NOT SENT -- a voice message, a
+	 * picture pasted -- kept, and offered again, until sent or let go
+	 * (sec 2036). For a test. */
+	QStringList kept_files() const { return m_kept.keys(); }
 	/* A FILE ON ITS WAY, sec 1998 (item 4): the notice it stands in says how
 	 * much is here, "nothing more for N minutes" where it stands still, why
 	 * it stopped where the node says, and "X is here" with Save once whole.
@@ -449,17 +455,33 @@ private:
 	std::function<void(std::function<void(const QString &)>)> m_take_photo;
 	qint64 m_tapped_at = 0;
 	QPushButton *m_record = nullptr;
-	class QTemporaryDir *m_voice_dir = nullptr;
 	QString m_line_hint;
 	int m_play_seconds = 0;
 	bool m_records = false; /* this device can record */
 	void voice_changed();
 	void voice_controls();
 	std::function<void(const QByteArray &, const QString &)> m_play_file;
-	class QTemporaryDir *m_pasted = nullptr;
+	/* WHAT THIS VIEW MADE TO SEND -- a voice message recorded, a picture
+	 * pasted -- by its path, each in a directory of its own, kept until it
+	 * is sent or let go (sec 2036). */
+	QHash<QString, class QTemporaryDir *> m_kept;
+	QString keep_file(const QString &name);
+	QString m_paste_offered; /* pasted, its Send not yet pressed */
+	void let_go(const QString &path);
 	QStringList m_to_send;
 	QString m_to_send_to;
+	/* SEVERAL SENT ONE AFTER ANOTHER, and what came of each (sec 2036). */
+	struct sending_batch {
+		int total = 0, sent = 0;
+		QStringList failed;         /* "name could not be sent: why" */
+		QStringList again;          /* the paths of those, to send again */
+	} m_batch;
+	bool m_from_batch = false;
+	void begin_batch(const QString &conversation, const QStringList &paths);
 	void send_next_file();
+	void sent_one(const QString &conversation, const QString &from, const QString &name, const QString &why,
+	              const QString &said, bool batch);
+	void offer_again(const QString &conversation, const QString &text, const QStringList &paths);
 	bool playable(int row);
 	bool play_chosen();
 	struct pictures;
