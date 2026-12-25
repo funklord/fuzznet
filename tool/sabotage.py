@@ -8212,6 +8212,14 @@ SABOTAGES = [
 		"",
 		"the first half of a malformed grant list is taken -- sec 852",
 	),
+	# AN ELEMENT PAST 2^32, sec 2060: the vendored runtime's saturation.
+	(
+		"situ-element-past-2-32-wraps",
+		"wire/generated/situ.h",
+		"? UINT32_MAX : base + index * stride;",
+		"? base + index * stride : base + index * stride;",
+		"element 2^27 of a 32-byte run is element 0 to an unvalidated view -- sec 2060",
+	),
 	(
 		"list-deciding-record-kept",
 		"node/records.c",

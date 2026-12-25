@@ -3,6 +3,7 @@
 /* verify_memo_test -- `node/verify_memo.h`, sec 931: a signature that verified costs a
  * hash after that, and any byte different is checked as though none had been. */
 #include "../verify_memo.h"
+#include "../../wire/generated/verify_memo_record.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -113,6 +114,33 @@ static void test_many_are_all_held(void)
 	CHECK(m.room > FZN_VERIFY_MEMO_SLOTS, "the table grew past its first size");
 	CHECK(m.room <= 4u * MANY, "and no further than the load asks: 4 slots a digest at most");
 	fzn_verify_memo_free(&m);
+}
+
+/* AN ELEMENT PAST 2^32, sec 2060: element 2^27 of 32 bytes starts 2^32 past
+ * the run, and before situc 1.20 the generated accessor's `base + index *
+ * stride` wrapped to element 0 -- a view read without validate, whose count
+ * says 2^32 - 1, was handed the first digest for one it does not hold. */
+static void test_element_past_2_32(void)
+{
+	uint8_t bytes[5u + 32u + 64u];
+	situ_msg_t msg;
+	situ_view_t v, e;
+
+	memset(bytes, 0, sizeof(bytes));
+	bytes[0] = 1u;
+	bytes[1] = bytes[2] = bytes[3] = bytes[4] = 0xffu;
+	memset(bytes + 5u, 0xa5, 32u);
+	situ_msg_init(&msg, bytes, (uint32_t)sizeof(bytes));
+	CHECK(fzn_verify_memo_record_fzn_verify_memo_file_view(&msg, 0u, (uint32_t)sizeof(bytes), &v) == SITU_OK,
+	      "fixture: a view of the file");
+	CHECK(fzn_verify_memo_record_fzn_verify_memo_file_validate(v) != SITU_OK,
+	      "a count past the memo's bound validated");
+	CHECK(fzn_verify_memo_record_fzn_verify_memo_file_digests_at(v, 0u, &e) == SITU_OK,
+	      "the first digest, which the file holds, was not read");
+	CHECK(fzn_verify_memo_record_fzn_verify_memo_file_digests_at(v, 1u << 27, &e) != SITU_OK,
+	      "element 2^27 wrapped to the first digest");
+	CHECK(fzn_verify_memo_record_fzn_verify_memo_file_digests_at(v, (1u << 27) + 1u, &e) != SITU_OK,
+	      "element 2^27 + 1 wrapped to the second");
 }
 
 int main(void)
@@ -256,6 +284,7 @@ int main(void)
 	}
 	fzn_verify_memo_free(&m);
 	test_many_are_all_held();
+	test_element_past_2_32();
 
 	printf("verify_memo_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
