@@ -28,6 +28,7 @@ typedef enum fzn_rrpc_local_op {
 	FZN_RRPC_LOCAL_OP_PART = 129,
 	FZN_RRPC_LOCAL_OP_CALL_AT = 130,
 	FZN_RRPC_LOCAL_OP_SAY = 131,
+	FZN_RRPC_LOCAL_OP_ASK_WIDE = 74,
 } fzn_rrpc_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -39,6 +40,7 @@ static inline int fzn_rrpc_local_op_is_known(fzn_rrpc_local_op_t value)
 	case FZN_RRPC_LOCAL_OP_PART:
 	case FZN_RRPC_LOCAL_OP_CALL_AT:
 	case FZN_RRPC_LOCAL_OP_SAY:
+	case FZN_RRPC_LOCAL_OP_ASK_WIDE:
 		return 1;
 	default:
 		return 0;
@@ -442,6 +444,272 @@ situ_err_t fzn_rrpc_local_say_validate(situ_view_t view);
  */
 situ_err_t fzn_rrpc_local_say_check(situ_view_t view, uint32_t *which);
 
+/* ---- struct ask_wide ---- */
+
+#define FZN_RRPC_LOCAL_ASK_WIDE_SIZE_MIN   7u
+/* No FZN_RRPC_LOCAL_ASK_WIDE_SIZE_MAX: nothing in the schema bounds this
+ * struct's length. Give the driving length field a `[max = N]`
+ * to make it statically allocatable. */
+
+/* INVALIDATION: a ask_wide view, and every view derived from
+ * it, is invalidated by writing `claim_len`, `name_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_rrpc_local_ask_wide_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_RRPC_LOCAL_ASK_WIDE_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_RRPC_LOCAL_ASK_WIDE_NAME_LEN_VALUE_MIN 1u
+#define FZN_RRPC_LOCAL_ASK_WIDE_NAME_LEN_VALUE_MAX 32u
+
+/** ask_wide.name_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_rrpc_local_ask_wide_name_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_rrpc_local_ask_wide_name_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `name_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_rrpc_local_ask_wide_name_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** ask_wide.name : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(1, 32) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_rrpc_local_ask_wide_name_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_rrpc_local_ask_wide_name_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_RRPC_LOCAL_ASK_WIDE_ROOM_VALUE_MIN 1u
+
+/** ask_wide.room : u32  at Dynamic
+ * size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_rrpc_local_ask_wide_room_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint32_t fzn_rrpc_local_ask_wide_room_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_rrpc_local_ask_wide_room_offset(view), 4u)
+		? (uint32_t)(situ_get_be32((situ_base(view) + fzn_rrpc_local_ask_wide_room_offset(view)) + 0u))
+		: (uint32_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_rrpc_local_ask_wide_room_set(situ_view_t view, uint32_t value)
+{
+	if (situ_in_bounds(view, fzn_rrpc_local_ask_wide_room_offset(view), 4u)) {
+		situ_put_be32((situ_base(view) + fzn_rrpc_local_ask_wide_room_offset(view)) + 0u, (uint32_t)value);
+	}
+}
+
+#define FZN_RRPC_LOCAL_ASK_WIDE_CLAIM_LEN_VALUE_MAX 32u
+
+/** ask_wide.claim_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_rrpc_local_ask_wide_claim_len_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (4u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_rrpc_local_ask_wide_claim_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_rrpc_local_ask_wide_claim_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_rrpc_local_ask_wide_claim_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_rrpc_local_ask_wide_claim_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_rrpc_local_ask_wide_claim_len_offset(view));
+}
+/* No plain setter: `claim_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_rrpc_local_ask_wide_claim_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** ask_wide.claim : u8  at Dynamic
+ * size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_rrpc_local_ask_wide_claim_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (5u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_rrpc_local_ask_wide_claim_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_rrpc_local_ask_wide_claim_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_rrpc_local_ask_wide_claim_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_rrpc_local_ask_wide_claim_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_rrpc_local_ask_wide_claim_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** ask_wide.args : u8  at Dynamic
+ * size=Unbounded align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_rrpc_local_ask_wide_args_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (5u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_rrpc_local_ask_wide_claim_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_rrpc_local_ask_wide_args_len(situ_view_t view)
+{
+	return situ_min_u32(situ_remaining_u32(view.limit, fzn_rrpc_local_ask_wide_args_offset(view)),
+		situ_remaining_u32(view.limit, fzn_rrpc_local_ask_wide_args_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_rrpc_local_ask_wide_args_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_rrpc_local_ask_wide_args_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member with no upper bound on its length
+ *              changing its length moves everything after it
+ *   remedy:    bound whatever decides the extent: `[max = N]` on a length field, `max N` after `until` for a scan, `max N` on a `while` run. A `[remaining]` member is bounded only by the frame it sits in, and an aggregate by whatever inside it is unbounded
+ */
+
+/** How many bytes one `ask_wide` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_rrpc_local_ask_wide_extent(situ_view_t view)
+{
+	if (!situ_in_bounds(view, 0u, 6u)) {
+		return view.limit < 7u ? 7u : view.limit;
+	}
+
+	uint32_t extent = 6u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_rrpc_local_ask_wide_claim_len_get(view)))));
+	if (extent < view.limit) {
+		extent = view.limit;
+	}
+	return extent;
+}
+
+/* No `ask_wide_required`: it ends where the view ends, so how long one is is the transport's answer rather than the message's.
+ * Framing such a message is the layer below's job -- situ can say what
+ * the bytes mean and not when they have all arrived. */
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_rrpc_local_ask_wide_claim_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_rrpc_local_ask_wide_claim_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_rrpc_local_ask_wide_claim_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_rrpc_local_ask_wide_name_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_rrpc_local_ask_wide_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_rrpc_local_ask_wide_check(situ_view_t view, uint32_t *which);
+#define FZN_RRPC_LOCAL_ASK_WIDE_NAME_LEN_CHECK 0u
+#define FZN_RRPC_LOCAL_ASK_WIDE_NAME_CHECK 1u
+#define FZN_RRPC_LOCAL_ASK_WIDE_ROOM_CHECK 2u
+#define FZN_RRPC_LOCAL_ASK_WIDE_CLAIM_LEN_CHECK 3u
+#define FZN_RRPC_LOCAL_ASK_WIDE_CLAIM_CHECK 4u
+
 /* ---- struct part ---- */
 
 #define FZN_RRPC_LOCAL_PART_SIZE_MIN   0u
@@ -724,6 +992,48 @@ static inline situ_err_t fzn_rrpc_local_message_body_say_view(situ_view_t view, 
 	return situ_view_sub(view, 2u, size, out);
 }
 
+/* message.body.ask_wide, present when the discriminant selects `op.ask_wide`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `ask_wide` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_rrpc_local_message_body_ask_wide_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_rrpc_local_ask_wide_extent(whole);
+}
+static inline situ_err_t fzn_rrpc_local_message_body_ask_wide_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_rrpc_local_message_op_get(view) != 74u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_rrpc_local_ask_wide_extent(whole);
+	if (size < 7u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_RRPC_LOCAL_MESSAGE_BODY_ASK_WIDE_NAME_LEN_VALUE_MIN 1u
+#define FZN_RRPC_LOCAL_MESSAGE_BODY_ASK_WIDE_NAME_LEN_VALUE_MAX 32u
+
+#define FZN_RRPC_LOCAL_MESSAGE_BODY_ASK_WIDE_ROOM_VALUE_MIN 1u
+
+#define FZN_RRPC_LOCAL_MESSAGE_BODY_ASK_WIDE_CLAIM_LEN_VALUE_MAX 32u
+
 /* No `message_required`: one of its members has no length this can compute.
  * Framing such a message is the layer below's job -- situ can say what
  * the bytes mean and not when they have all arrived. */
@@ -749,6 +1059,7 @@ situ_err_t fzn_rrpc_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_RRPC_LOCAL_MESSAGE_BODY_PART_CHECK 4u
 #define FZN_RRPC_LOCAL_MESSAGE_BODY_CALL_AT_CHECK 5u
 #define FZN_RRPC_LOCAL_MESSAGE_BODY_SAY_CHECK 6u
+#define FZN_RRPC_LOCAL_MESSAGE_BODY_ASK_WIDE_CHECK 7u
 
 #ifdef __cplusplus
 }

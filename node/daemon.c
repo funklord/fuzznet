@@ -591,6 +591,15 @@ static const fzn_daemon_visiting_t *visit_running;
 static const char *const *visit_welcome;
 static int visit_welcome_local;
 
+/* THE ROOM A PROCEDURE'S CALLER READS AS BYTES, sec 2082, while it runs: a wide
+ * ask's room, a local binary call's; 0 for an answer escaped onto a line. */
+static size_t call_room_now;
+
+size_t fzn_daemon_call_room(void)
+{
+	return call_room_now;
+}
+
 const fzn_daemon_visiting_t *fzn_daemon_visiting(void)
 {
 	return visit_running;
@@ -33409,6 +33418,20 @@ static void asker_of(const uint8_t key[FZN_PUBKEY_LEN], fzn_node_relay_asker_t *
  * procedure's own arguments, as every listing here pages. */
 #define FZND_CALL_ANSWER_MAX 4096u
 
+/* AND ONE ASKED WIDE, sec 2082: as much as a reply slot takes, and no more than
+ * FZN_DAEMON_CALL_WIDE_MAX -- in a profile whose slots are smaller, theirs. */
+#define FZND_CALL_WIDE_ROOM                                                                     \
+	(FZND_PULL_REPLY_MAX - 3u < FZN_DAEMON_CALL_WIDE_MAX ? FZND_PULL_REPLY_MAX - 3u : FZN_DAEMON_CALL_WIDE_MAX)
+_Static_assert(FZND_CALL_WIDE_ROOM >= FZND_CALL_ANSWER_MAX, "a wide answer is no narrower than one from before");
+
+/* WHAT THIS HOST ASKS FOR AND ANSWERS WITH, wide: `rrpc/answer-max`, within the room. */
+static size_t call_wide_max(void)
+{
+	const uint64_t set = host_number("rrpc/answer-max", FZND_CALL_WIDE_ROOM);
+
+	return set < FZND_CALL_ANSWER_MAX ? FZND_CALL_ANSWER_MAX : set > FZND_CALL_WIDE_ROOM ? FZND_CALL_WIDE_ROOM : (size_t)set;
+}
+
 static int call_name_ok(const uint8_t *name, size_t len)
 {
 	size_t i;
@@ -34933,7 +34956,10 @@ static size_t rrpc_binary_run(void *ctx, const uint8_t *host, const uint8_t *nam
 		*why = forwarded == FZN_RRPC_UNKNOWN ? "no such procedure here" : "the follower serving it failed";
 		return 0;
 	}
+	/* A BINARY CALLER READS IT WHOLE, sec 2082, so a procedure that pages is told so. */
+	call_room_now = cap;
 	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, NULL, peer, args, args_len, answer, cap);
+	call_room_now = 0;
 	if (!n || n > cap) {
 		*why = "the procedure failed";
 		return 0;
@@ -44787,6 +44813,10 @@ static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	return (size_t)snprintf(reply, cap, "ok %s\n", text);
 }
 
+/* THE ROOM A WIDE ASK BEING ANSWERED GAVE, sec 2082, as this host lets it: 0 for an
+ * ask from before, which takes FZND_CALL_ANSWER_MAX. */
+static size_t call_wide_asked;
+
 /* A CALL FROM ANOTHER HOST: an estate member's alone, and one a rule lets in, answered
  * by the procedure of that name, its bytes carried and read by nothing here. The
  * answer is the type, a status and the procedure's bytes. */
@@ -44854,8 +44884,21 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 		return 3u + n;
 	}
 	visit_running = as ? NULL : &about;
-	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, as, NULL, request + 3 + name_len, len - 3u - name_len,
-	            reply + 3, cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX);
+	{
+		/* AS WIDE AS THE ASKER TAKES, sec 2082, and the procedure told so. */
+		size_t room = call_wide_asked ? call_wide_asked : FZND_CALL_ANSWER_MAX;
+
+		if (room > cap - 3u)
+			room = cap - 3u;
+		call_room_now = call_wide_asked ? room : 0u;
+		n = p->call(daemon_ext ? daemon_ext->ctx : NULL, as, NULL, request + 3 + name_len, len - 3u - name_len,
+		            reply + 3, room);
+		call_room_now = 0;
+		if (call_wide_asked && n > FZND_CALL_ANSWER_MAX)
+			say(FZN_ENTRY_DEBUG, "node/call", "%.*s answered wide: %zu bytes of the %zu the asker takes, in %zu pieces",
+			    (int)name_len, (const char *)(request + 3), n, room,
+			    (n + 3u + FZN_SPLIT_MAX_PAYLOAD - 1u) / FZN_SPLIT_MAX_PAYLOAD);
+	}
 	visit_running = NULL;
 	if (!n || n > cap - 3u) {
 		reply[2] = FZN_RRPC_FAILED;
@@ -44948,7 +44991,16 @@ static struct {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint64_t away, answered, said; /* mono_ms, 0 for never */
 	int claims;		 /* it has answered a call that said who asked */
+	/* IT HAS ANSWERED A WIDE ASK (sec 2082); or, `narrow`, when it last left one
+	 * unanswered and answered the old way at once: asked the old way for
+	 * CALL_NARROW_MS from then, as a host from before. */
+	int wide;
+	uint64_t narrow;
 } call_memory[16];
+
+/* HOW LONG A HOST THAT ANSWERED ONLY THE OLD WAY IS ASKED SO, sec 2082: an hour, so
+ * one updated meanwhile is asked wide again within it. */
+#define CALL_NARROW_MS 3600000u
 
 static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
 {
@@ -44972,7 +45024,8 @@ static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
 	}
 	memcpy(call_memory[room].host, host, FZN_PUBKEY_LEN);
 	call_memory[room].away = call_memory[room].answered = call_memory[room].said = 0;
-	call_memory[room].claims = 0;
+	call_memory[room].claims = call_memory[room].wide = 0;
+	call_memory[room].narrow = 0;
 	return room;
 }
 
@@ -45033,15 +45086,22 @@ static int call_gone(size_t i)
  * in `got` past three of type and status, `*n` long; FZND_CALL_SILENT where
  * the host did not answer or answered no call. */
 #define FZND_CALL_SILENT 9u
-#define FZND_CALL_WIRE_MAX (3u + FZN_RRPC_NAME_MAX + 1u + FZND_CLAIM_MAX + FZND_CALL_ANSWER_MAX)
+#define FZND_CALL_WIRE_MAX (3u + FZN_RRPC_NAME_MAX + 4u + 1u + FZND_CLAIM_MAX + FZND_CALL_ANSWER_MAX)
 
 /* THE CALL AS IT CROSSES, into `wire` (FZND_CALL_WIRE_MAX): its length, or 0
- * where it is longer. `claim` who asked (sec 1824), "" for nobody named. */
+ * where it is longer. `claim` who asked (sec 1824), "" for nobody named; `room`
+ * the most answer bytes asked for, wide (sec 2082), or 0 for an ask from before. */
 static size_t call_wire(const uint8_t *name, size_t name_len, const uint8_t *args, size_t args_len, const char *claim,
-                        uint8_t *wire)
+                        size_t room, uint8_t *wire)
 {
 	const size_t claim_len = strlen(claim);
 	size_t wire_len = 3u + name_len + args_len;
+
+	if (room)
+		return args_len <= FZND_CALL_ANSWER_MAX
+		               ? fzn_node_rrpc_wide_write(name, name_len, (uint32_t)room, claim, args, args_len, wire,
+		                                          FZND_CALL_WIRE_MAX)
+		               : 0u;
 
 	/* WHO ASKED, CLAIMED (sec 1824), where a local caller is known. */
 	if (claim_len)
@@ -45070,13 +45130,13 @@ static unsigned call_status_of(const uint8_t *got, size_t n)
 }
 
 static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
-                          size_t args_len, uint8_t *got, size_t cap, size_t *n)
+                          size_t args_len, size_t room, uint8_t *got, size_t cap, size_t *n)
 {
 	static uint8_t wire[FZND_CALL_WIRE_MAX];
 	fzn_caller_t via = loop_pulls[i].caller;
 	uint64_t now = wall_clock();
 	uint32_t msg = 0;
-	const size_t wire_len = call_wire(name, name_len, args, args_len, call_claim, wire);
+	const size_t wire_len = call_wire(name, name_len, args, args_len, call_claim, room, wire);
 
 	*n = 0;
 	if (!wire_len)
@@ -45130,13 +45190,77 @@ static void call_remember(size_t m, unsigned status)
 	}
 }
 
+/* HOW WIDE TO ASK HOST `m`, sec 2082, for an asker with `cap` bytes of room, three
+ * of them the answer's head: 0, the old way, where that is all the room there is
+ * or the host answered only so lately. */
+static size_t call_room_for(size_t m, size_t cap)
+{
+	const size_t most = call_wide_max();
+
+	if (cap < 3u || cap - 3u <= FZND_CALL_ANSWER_MAX
+	    || (call_memory[m].narrow && mono_ms() - call_memory[m].narrow < CALL_NARROW_MS))
+		return 0;
+	return cap - 3u < most ? cap - 3u : most;
+}
+
+/* A WIDE ASK UNANSWERED, asked again the old way, sec 2082: as a claim is
+ * (`call_again_unclaimed`), never of a host that has answered one wide, which is
+ * gone, nor one no round has heard from lately. */
+static int call_again_narrow(const struct pull_target *pt, size_t m)
+{
+	if (call_memory[m].wide)
+		return 0;
+	if (answered_lately(pt))
+		return 1;
+	say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x did not answer a wide call, and no round has heard it yet: not asked "
+	    "again the old way", pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3]);
+	return 0;
+}
+
+/* WHAT A WIDE ASK, OR ITS ASKING AGAIN THE OLD WAY, FOUND OF HOST `m`. */
+static void call_wide_found(size_t m, int again, unsigned status)
+{
+	if (status == FZND_CALL_SILENT)
+		return;
+	if (!again) {
+		call_memory[m].wide = call_memory[m].claims = 1;
+		call_memory[m].narrow = 0;
+		return;
+	}
+	if (!call_memory[m].narrow)
+		say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x answered the old way what it did not answer wide: a host from "
+		    "before, asked so for the next hour", call_memory[m].host[0], call_memory[m].host[1], call_memory[m].host[2],
+		    call_memory[m].host[3]);
+	call_memory[m].narrow = mono_ms();
+}
+
 /* THE SAME, REMEMBERED (`call_memory`). */
 static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
                           size_t args_len, uint8_t *got, size_t cap, size_t *n)
 {
 	const size_t m = call_memory_of(loop_pulls[i].pairing.node);
-	unsigned status = call_once(i, name, name_len, args, args_len, got, cap, n);
+	const size_t room = call_room_for(m, cap);
+	unsigned status = call_once(i, name, name_len, args, args_len, room, got, cap, n);
 
+	/* ASKED WIDE, sec 2082, and asked again the old way where it went unanswered:
+	 * with the claim where the host is known to take one. */
+	if (room) {
+		call_wide_found(m, 0, status);
+		if (status == FZND_CALL_SILENT && call_again_narrow(&loop_pulls[i], m)) {
+			char kept[sizeof(call_claim)];
+
+			memcpy(kept, call_claim, sizeof(kept));
+			if (!call_memory[m].claims)
+				call_claim[0] = '\0';
+			ask_wait_ms = ASK_WAIT_MS / 2u;
+			status = call_once(i, name, name_len, args, args_len, 0u, got, cap, n);
+			ask_wait_ms = ASK_WAIT_MS;
+			memcpy(call_claim, kept, sizeof(kept));
+			call_wide_found(m, 1, status);
+		}
+		call_remember(m, status);
+		return status;
+	}
 	/* ANSWERED, and not refused here as too long to send. */
 	if (status != FZND_CALL_SILENT && call_claim[0] && *n >= 3u)
 		call_memory[m].claims = 1;
@@ -45148,7 +45272,7 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 		/* WITHIN WHAT A CLIENT WAITS, 5 s: with 3 s each, the client of a host that had
 		 * just joined and just gone was told nothing at all (sec 1922). */
 		ask_wait_ms = ASK_WAIT_MS / 2u;
-		status = call_once(i, name, name_len, args, args_len, got, cap, n);
+		status = call_once(i, name, name_len, args, args_len, 0u, got, cap, n);
 		ask_wait_ms = ASK_WAIT_MS;
 		memcpy(call_claim, kept, sizeof(kept));
 	}
@@ -45172,14 +45296,15 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 
 static struct call_waiting {
 	int live, client, sock, binary;
-	/* SENT UNDER A CLAIM (sec 1824), and asked again without it already. */
-	int claimed, again;
+	/* SENT UNDER A CLAIM (sec 1824), or WIDE (sec 2082), and asked again the old
+	 * way already -- without the claim, or narrow. */
+	int claimed, again, wide;
 	uint8_t host[FZN_PUBKEY_LEN];
 	char name[FZN_RRPC_NAME_MAX + 1u];
 	/* IN BINARY, the client's message, answered from as it was asked. */
 	uint8_t *msg;
 	size_t msg_len;
-	/* THE CALL WITHOUT ITS CLAIM, for the second asking. */
+	/* THE CALL WITHOUT ITS CLAIM, or the old way, for the second asking. */
 	uint8_t *plain;
 	size_t plain_len;
 	uint64_t began;
@@ -45346,9 +45471,9 @@ static void call_waiting_answer(struct call_waiting *w, unsigned said, const uin
 		w->done(w, said, got, n);
 	} else if (w->binary) {
 		struct call_said_again a = {NULL, 0, FZN_STATUS_ERROR, NULL};
-		uint8_t *room = malloc(FZND_CALL_ANSWER_MAX);
+		uint8_t *room = malloc(FZND_CALL_WIDE_ROOM);
 
-		if (said == FZN_RRPC_OK && n >= 3u && n - 3u <= FZND_CALL_ANSWER_MAX) {
+		if (said == FZN_RRPC_OK && n >= 3u && n - 3u <= FZND_CALL_WIDE_ROOM) {
 			a.status = FZN_STATUS_OK;
 			a.answer = got + 3;
 			a.n = n - 3u;
@@ -45365,7 +45490,7 @@ static void call_waiting_answer(struct call_waiting *w, unsigned said, const uin
 			say(FZN_ENTRY_WARNING, "node/call", "no room to answer a binary call of %s: its client is closed unanswered",
 			    w->name);
 		else
-			(void)fzn_node_rrpc_binary(w->msg, w->msg_len, call_said_again_run, &a, room, FZND_CALL_ANSWER_MAX,
+			(void)fzn_node_rrpc_binary(w->msg, w->msg_len, call_said_again_run, &a, room, FZND_CALL_WIDE_ROOM,
 			                           local_put, &w->client);
 		free(room);
 	} else {
@@ -45404,20 +45529,23 @@ static void call_waiting_answered(void *ctx, const uint8_t *reply, size_t len)
 		return;
 	m = call_memory_of(w->host);
 	/* ANSWERED, and not refused here as too long to send. */
-	if (said != FZND_CALL_SILENT && w->claimed && !w->again)
+	if (w->wide)
+		call_wide_found(m, w->again, said);
+	else if (said != FZND_CALL_SILENT && w->claimed && !w->again)
 		call_memory[m].claims = 1;
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, w->host, FZN_PUBKEY_LEN) == 0)
 			pt = &loop_pulls[i];
-	/* ASKED AGAIN WITHOUT THE CLAIM, as `call_pull` asks, within what a
-	 * client waits. */
-	if (said == FZND_CALL_SILENT && w->claimed && !w->again && pt && w->plain && call_again_unclaimed(pt, m)) {
+	/* ASKED AGAIN WITHOUT THE CLAIM, or the old way, as `call_pull` asks, within
+	 * what a client waits. */
+	if (said == FZND_CALL_SILENT && (w->claimed || w->wide) && !w->again && pt && w->plain
+	    && (w->wide ? call_again_narrow(pt, m) : call_again_unclaimed(pt, m))) {
 		w->again = 1;
 		w->due_ms = mono_ms() + ASK_WAIT_MS / 2u;
 		if (fzn_node_asks_send(&round_asks, &w->caller, w->plain, w->plain_len, wall_clock() + 300u, ASK_WAIT_MS / 2u,
 		                       call_waiting_answered, ctx))
 			return;
-		say(FZN_ENTRY_INFO, "node/call", "%s of %02x%02x%02x%02x could not be asked again without its claim", w->name,
+		say(FZN_ENTRY_INFO, "node/call", "%s of %02x%02x%02x%02x could not be asked again the old way", w->name,
 		    w->host[0], w->host[1], w->host[2], w->host[3]);
 	}
 	call_remember(m, said);
@@ -45437,6 +45565,9 @@ static int call_send(size_t i, int client, const uint8_t *msg, size_t msg_len,
 	const struct sockaddr *sa = (const struct sockaddr *)pt->caller.node.storage;
 	fzn_reasm_t *table = contact_table();
 	struct call_waiting *w = NULL;
+	const size_t m = call_memory_of(pt->pairing.node);
+	/* A BINARY CALLER'S ANSWER WIDE, sec 2082: one in text reads a line's worth. */
+	const size_t room = msg && !done ? call_room_for(m, FZND_CALL_WIDE_ROOM + 3u) : 0u;
 	size_t k, wire_len;
 	const char *no = NULL;
 
@@ -45451,7 +45582,7 @@ static int call_send(size_t i, int client, const uint8_t *msg, size_t msg_len,
 		no = "the loop's asks are full";
 	else if (pt->caller.node.len == 0u)
 		no = "no address for the host";
-	else if (!(wire_len = call_wire(name, name_len, args, args_len, call_claim, wire)))
+	else if (!(wire_len = call_wire(name, name_len, args, args_len, call_claim, room, wire)))
 		no = "the call is too long";
 	if (no) {
 		say(FZN_ENTRY_INFO, "node/call", "%.*s of %02x%02x%02x%02x waited for in the request, holding the loop: %s",
@@ -45471,8 +45602,12 @@ static int call_send(size_t i, int client, const uint8_t *msg, size_t msg_len,
 	memcpy(w->name, name, name_len);
 	w->name[name_len] = '\0';
 	w->claimed = call_claim[0] != '\0';
-	if (w->claimed && (w->plain = malloc(FZND_CALL_WIRE_MAX)) != NULL)
-		w->plain_len = call_wire(name, name_len, args, args_len, "", w->plain);
+	w->wide = room != 0u;
+	/* ASKED AGAIN, where this goes unanswered: wide, the old way, with the claim
+	 * where the host takes one; claimed, without it. */
+	if ((w->claimed || w->wide) && (w->plain = malloc(FZND_CALL_WIRE_MAX)) != NULL)
+		w->plain_len = call_wire(name, name_len, args, args_len, w->wide && call_memory[m].claims ? call_claim : "", 0u,
+		                         w->plain);
 	if (msg) {
 		if (!(w->msg = malloc(msg_len ? msg_len : 1u))) {
 			call_waiting_close(w);
@@ -50838,14 +50973,14 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 	}
 }
 
-/* THE SAME IN BINARY, sec 1901: ARGS and the answer as bytes, at most FZND_CALL_ANSWER_MAX
- * each, which is what crosses between hosts; in text the answer was a quarter of it and
- * ARGS what one line holds. */
+/* THE SAME IN BINARY, sec 1901: ARGS as bytes, at most FZND_CALL_ANSWER_MAX, and the
+ * answer as bytes, as wide as the host answers (sec 2082) -- FZND_CALL_ANSWER_MAX from one
+ * before; in text the answer was a quarter of that and ARGS what one line holds. */
 static size_t call_elsewhere(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *peer, const uint8_t *name,
                              size_t name_len, const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap,
                              fzn_status_t *status, const char **why)
 {
-	static uint8_t got[FZND_CALL_ANSWER_MAX + 3u];
+	static uint8_t got[FZND_CALL_WIDE_ROOM + 3u];
 	size_t i, n = 0;
 	unsigned said;
 
@@ -51234,6 +51369,39 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	if (request_len >= 3u && request[0] == FZN_CMD_RRPC
 	    && request[1] == FZN_SUBCMD_RRPC_ASK)
 		return call_remote(sender, request, request_len, reply, reply_cap);
+	/* AND ONE ASKED WIDE, sec 2082: its answer as long as the asker takes and this
+	 * host lets, the claim kept as below, and the call answered as any. */
+	if (request_len >= 2u && request[0] == FZN_CMD_RRPC && request[1] == FZN_SUBCMD_RRPC_ASK_WIDE) {
+		static uint8_t plain[3u + FZN_RRPC_NAME_MAX + FZND_CALL_ANSWER_MAX];
+		fzn_node_rrpc_wide_t wide;
+		size_t out, most;
+
+		/* A HOST FROM BEFORE, AS A TEST MAKES ONE: no RESULT, the refusal below. */
+		if (FZN_FAULT_REFUSE("rrpc.wide"))
+			return 0;
+		if (!fzn_node_rrpc_wide_read(request, request_len, &wide) || wide.args_len > FZND_CALL_ANSWER_MAX) {
+			say(FZN_ENTRY_INFO, "node/call", "a wide call of %02x%02x%02x%02x would not read: %zu bytes, dropped", sender[0],
+			    sender[1], sender[2], sender[3], request_len);
+			return 0;
+		}
+		plain[0] = FZN_CMD_RRPC;
+		plain[1] = FZN_SUBCMD_RRPC_ASK;
+		plain[2] = (uint8_t)wide.name_len;
+		memcpy(plain + 3, wide.name, wide.name_len);
+		if (wide.args_len)
+			memcpy(plain + 3 + wide.name_len, wide.args, wide.args_len);
+		if (wide.claim_len) {
+			memcpy(call_claimed, wide.claim, wide.claim_len);
+			call_claimed[wide.claim_len] = '\0';
+			call_claimed_set = 1;
+		}
+		most = call_wide_max();
+		call_wide_asked = wide.room < most ? wide.room : most;
+		out = call_remote(sender, plain, 3u + wide.name_len + wide.args_len, reply, reply_cap);
+		call_wide_asked = 0;
+		call_claimed_set = 0;
+		return out;
+	}
 	/* AND ONE WITH WHO ASKED CLAIMED, sec 1824: the claim taken out, kept for the
 	 * procedure to read while it runs, and the call answered as any. */
 	if (request_len >= 4u && request[0] == FZN_CMD_RRPC && request[1] == FZN_SUBCMD_RRPC_ASK_AS) {

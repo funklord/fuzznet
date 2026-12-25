@@ -111,6 +111,11 @@
 /* WHAT YOU WERE SHARED CHANGED, sec 1911: two bytes from a sharer's host to its contact's, which
  * pulls what it was given now and not at its next round. Answered `ok`, by a contact alone. */
 #define FZN_SUBCMD_REACH_SHARE_NEWS 73u
+/* A CALL WHOSE ANSWER MAY BE WIDE, sec 2082: as FZN_SUBCMD_RRPC_ASK_AS, with ROOM,
+ * the most answer bytes the asker takes, sent back in pieces at once -- the layout
+ * node/rrpc_local.situ's `ask_wide`. A host that does not know it answers no RESULT,
+ * and the asker asks again the old way, of 4096 bytes at most. */
+#define FZN_SUBCMD_RRPC_ASK_WIDE 74u
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u
 #define FZN_RRPC_DENIED 2u

@@ -8370,6 +8370,58 @@ static int procedure_collect(void *ctx, const uint8_t *msg, size_t len)
 	return 1;
 }
 
+/* A CALL BETWEEN HOSTS ASKED WIDE, sec 2082: written as node/rrpc_local.vectors
+ * says, read back field for field, and nothing the writer would refuse read. */
+static void test_procedure_asked_wide(void)
+{
+	static const uint8_t vector[] = { 0x10, 0x4a, 0x04, 'f', 'i', 'l', 'l', 0x00, 0x01, 0x00, 0x00,
+		                          0x04, 'f', 'u', 'n', 'k', '7', '0', '0', '0' };
+	uint8_t out[128];
+	fzn_node_rrpc_wide_t w;
+	size_t n;
+
+	memset(&w, 0, sizeof w);
+	n = fzn_node_rrpc_wide_write((const uint8_t *)"fill", 4u, 65536u, "funk", (const uint8_t *)"7000", 4u, out, sizeof out);
+	CHECK(n == sizeof vector && !memcmp(out, vector, sizeof vector), "a wide ask was not written as its vector");
+	CHECK(fzn_node_rrpc_wide_read(vector, sizeof vector, &w) && w.name_len == 4u && !memcmp(w.name, "fill", 4u)
+	              && w.room == 65536u && w.claim_len == 4u && !memcmp(w.claim, "funk", 4u) && w.args_len == 4u
+	              && !memcmp(w.args, "7000", 4u),
+	      "a wide ask was not read back field for field");
+	/* NOBODY NAMED, AND NO ARGUMENTS: as an ask with neither. */
+	n = fzn_node_rrpc_wide_write((const uint8_t *)"ask", 3u, 4096u, "", NULL, 0u, out, sizeof out);
+	CHECK(n == 2u + 1u + 3u + 4u + 1u && fzn_node_rrpc_wide_read(out, n, &w) && w.claim_len == 0u && w.args_len == 0u
+	              && w.room == 4096u,
+	      "a wide ask with no claim and no arguments did not read back");
+	/* NOT WRITTEN: no room, a name past a-z and 0-9, a claim with a space or past
+	 * 32 bytes, or too little room to write it in. */
+	CHECK(!fzn_node_rrpc_wide_write((const uint8_t *)"fill", 4u, 0u, "", NULL, 0u, out, sizeof out)
+	              && !fzn_node_rrpc_wide_write((const uint8_t *)"Fill", 4u, 1u, "", NULL, 0u, out, sizeof out)
+	              && !fzn_node_rrpc_wide_write((const uint8_t *)"fill", 4u, 1u, "a b", NULL, 0u, out, sizeof out)
+	              && !fzn_node_rrpc_wide_write((const uint8_t *)"fill", 4u, 1u, "0123456789abcdef0123456789abcdefX", NULL, 0u,
+	                                           out, sizeof out)
+	              && !fzn_node_rrpc_wide_write((const uint8_t *)"fill", 4u, 1u, "", NULL, 0u, out, 8u),
+	      "a wide ask the writer must refuse was written");
+	/* NOT READ: cut short, of no room, another op, or with a name or claim the
+	 * writer refuses. */
+	{
+		uint8_t bad[sizeof vector];
+
+		memcpy(bad, vector, sizeof bad);
+		bad[7] = bad[8] = 0u;
+		CHECK(!fzn_node_rrpc_wide_read(bad, sizeof bad, &w), "a wide ask of no room was read");
+		memcpy(bad, vector, sizeof bad);
+		bad[1] = 0x31u;
+		CHECK(!fzn_node_rrpc_wide_read(bad, sizeof bad, &w), "a plain ask was read as a wide one");
+		memcpy(bad, vector, sizeof bad);
+		bad[3] = 'F';
+		CHECK(!fzn_node_rrpc_wide_read(bad, sizeof bad, &w), "a wide ask of a name past a-z and 0-9 was read");
+		memcpy(bad, vector, sizeof bad);
+		bad[13] = ' ';
+		CHECK(!fzn_node_rrpc_wide_read(bad, sizeof bad, &w), "a wide ask whose claim holds a space was read");
+		CHECK(!fzn_node_rrpc_wide_read(vector, 10u, &w), "a wide ask cut short was read");
+	}
+}
+
 static void test_procedure_in_binary(void)
 {
 	static uint8_t got[16 * 1024];
@@ -8760,6 +8812,7 @@ int main(void)
 	test_an_empty_library_lists_nothing();
 	test_objects_in_binary();
 	test_procedure_in_binary();
+	test_procedure_asked_wide();
 	test_a_node_that_reads_no_binary_is_asked_in_text();
 	test_the_agenda_is_read_across_pages();
 	test_apart();

@@ -241,6 +241,91 @@ static inline situ_err_t fzn_rrpc_local_say_edit_decode(const situ_msg_t *msg,
 	return SITU_OK;
 }
 
+/* `ask_wide`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t name_len;
+	const uint8_t *name;	/* into your backing */
+	uint32_t name_span;
+	uint32_t room;
+	uint8_t claim_len;
+	const uint8_t *claim;	/* into your backing */
+	uint32_t claim_span;
+	const uint8_t *args;	/* into your backing */
+	uint32_t args_len;
+} fzn_rrpc_local_ask_wide_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_rrpc_local_ask_wide_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_rrpc_local_ask_wide_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_rrpc_local_ask_wide_name_len(view);
+	*need += fzn_rrpc_local_ask_wide_claim_len(view);
+	*need += fzn_rrpc_local_ask_wide_args_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_rrpc_local_ask_wide_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_rrpc_local_ask_wide_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_rrpc_local_ask_wide_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_rrpc_local_ask_wide_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->name_len = (uint8_t)fzn_rrpc_local_ask_wide_name_len_get(view);
+	out->name_span = fzn_rrpc_local_ask_wide_name_len(view);
+	out->name     = backing + at;
+	for (uint32_t i = 0u; i < out->name_span; i++) {
+		backing[at + i] = fzn_rrpc_local_ask_wide_name_ptr(view)[i];
+	}
+	at += out->name_span;
+	out->room = (uint32_t)fzn_rrpc_local_ask_wide_room_get(view);
+	out->claim_len = (uint8_t)fzn_rrpc_local_ask_wide_claim_len_get(view);
+	out->claim_span = fzn_rrpc_local_ask_wide_claim_len(view);
+	out->claim     = backing + at;
+	for (uint32_t i = 0u; i < out->claim_span; i++) {
+		backing[at + i] = fzn_rrpc_local_ask_wide_claim_ptr(view)[i];
+	}
+	at += out->claim_span;
+	out->args_len = fzn_rrpc_local_ask_wide_args_len(view);
+	out->args     = backing + at;
+	for (uint32_t i = 0u; i < out->args_len; i++) {
+		backing[at + i] = fzn_rrpc_local_ask_wide_args_ptr(view)[i];
+	}
+	at += out->args_len;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `part`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

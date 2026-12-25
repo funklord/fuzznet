@@ -9729,6 +9729,8 @@ scale-gate: fuzznetd-faults
 # and sync-load saying a queue the rounds do not drain (sec 966).
 livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 2500 python3 tool/live_faults.py $(BUILD_DIR)/faults/fuzznetd
+	@# A CALL OF ANOTHER HOST ANSWERED WIDE, in pieces sent at once; at loss; of a host from before (sec 2082).
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_rrpc_wide.py $(BUILD_DIR)/faults/node/test/ext_daemon
 	@# EVERYONE'S OLD ORDER READ A STEP AT A TIME, from where it got, sec 2022.
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_old_order.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1000 python3 tool/live_estate.py $(BUILD_DIR)/faults/fuzznetd

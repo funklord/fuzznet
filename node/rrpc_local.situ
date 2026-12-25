@@ -9,10 +9,17 @@
 // then a STATUS -- ok once the whole answer is sent, or why not: no such
 // procedure, denied, or it failed. `call_at` asks another host of the estate
 // for its procedure, sec 1901, through the node, and is answered the same;
-// what crosses between the two is at most 4096 bytes each way. Each message is framed by its two-byte
+// what crosses between the two is at most 4096 bytes each way, or what `ask_wide`
+// lets an answer carry. Each message is framed by its two-byte
 // length on the local socket, so a part holds at most what that frame
 // does less its own two bytes of head, and an answer is as many parts as
 // it needs.
+//
+// `ask_wide` (74) is the one message here that crosses BETWEEN HOSTS, sec 2082:
+// RRPC's ask (49) with the claim of who asked (71, sec 1824) and ROOM, the most
+// answer bytes the asker takes, sent back in pieces at once. Its answer is the
+// RESULT (50) every ask has. A host from before it answers no RESULT, and the
+// asker asks again the old way.
 
 target buffer;
 endian big;
@@ -22,6 +29,7 @@ enum op : u8 {
 	part = 129, // the next of its answer's bytes
 	call_at = 130, // the same asked of another host, by its key
 	say = 131, // bytes said to a host in its session, sec 1904: a STATUS, ok once sent
+	ask_wide = 74, // between hosts, sec 2082: a call whose answer may be ROOM bytes
 	default = error,
 }
 
@@ -44,6 +52,16 @@ struct say {
 	u8   bytes[remaining];
 }
 
+// ROOM at least 1; the answering host gives what it has room for, at most this.
+struct ask_wide {
+	u8   name_len [min = 1, max = 32];
+	u8   name[name_len];
+	u32  room [min = 1];
+	u8   claim_len [max = 32];
+	u8   claim[claim_len];
+	u8   args[remaining];
+}
+
 struct part {
 	u8   bytes[remaining];
 }
@@ -56,6 +74,7 @@ struct message {
 		case op.part: part part;
 		case op.call_at: call_at call_at;
 		case op.say: say say;
+		case op.ask_wide: ask_wide ask_wide;
 		default: error;
 	}
 }

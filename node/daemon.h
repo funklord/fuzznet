@@ -60,6 +60,21 @@ typedef struct fzn_daemon_option {
  * FZN_DAEMON_CALL_ESCAPED_MAX. */
 int fzn_daemon_call_fits(const uint8_t *answer, size_t len);
 
+/* THE ROOM THIS CALL'S CALLER READS AS BYTES, sec 2082, while a procedure runs:
+ * the most its answer may be and reach the caller whole, unescaped -- a local
+ * caller in binary, or another host that asked for a wide answer, up to its
+ * setting `rrpc/answer-max` (64 KiB), carried in pieces sent at once. 0 where
+ * the answer is escaped onto one reply line, as FZN_DAEMON_CALL_ESCAPED_MAX
+ * says: a local caller in text, or a host from before sec 2082, which may be
+ * one's go-between. A procedure that pages pages by this when it is not 0,
+ * and a status that took eight calls takes one. Never more than the `cap` the
+ * procedure was given. */
+size_t fzn_daemon_call_room(void);
+
+/* THE MOST AN ANSWER CARRIES BETWEEN HOSTS where both ask and answer wide,
+ * sec 2082: `rrpc/answer-max`'s ceiling. A host from before takes 4096. */
+#define FZN_DAEMON_CALL_WIDE_MAX 65536u
+
 /* WHO ASKED, AS THE CALLING NODE SAYS, sec 1824: during a procedure's call from
  * another host, the local user that host read from its socket -- "funk", or
  * "#1001" where it has no name -- and NULL where it said none (an older host,

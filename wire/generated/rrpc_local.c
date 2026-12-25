@@ -127,6 +127,82 @@ situ_err_t fzn_rrpc_local_say_validate(situ_view_t view)
 	return fzn_rrpc_local_say_check(view, NULL);
 }
 
+situ_err_t fzn_rrpc_local_ask_wide_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RRPC_LOCAL_ASK_WIDE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ask_wide.name_len [min = 1] */
+	if (fzn_rrpc_local_ask_wide_name_len_get(view) < 1) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ask_wide.name_len [max = 32] */
+	if (fzn_rrpc_local_ask_wide_name_len_get(view) > 32) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ask_wide.name: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ask_wide.room: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_rrpc_local_ask_wide_room_offset(view), 4u)) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_ROOM_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ask_wide.room [min = 1] */
+	if (fzn_rrpc_local_ask_wide_room_get(view) < 1) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_ROOM_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ask_wide.claim_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_rrpc_local_ask_wide_claim_len_offset(view), 1u)) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_CLAIM_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ask_wide.claim_len [max = 32] */
+	if (fzn_rrpc_local_ask_wide_claim_len_get(view) > 32) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_CLAIM_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ask_wide.claim: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_rrpc_local_ask_wide_claim_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_rrpc_local_ask_wide_claim_len_get(view))))) {
+		*which = FZN_RRPC_LOCAL_ASK_WIDE_CLAIM_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_rrpc_local_ask_wide_validate(situ_view_t view)
+{
+	return fzn_rrpc_local_ask_wide_check(view, NULL);
+}
+
 situ_err_t fzn_rrpc_local_part_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -179,12 +255,12 @@ situ_err_t fzn_rrpc_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_rrpc_local_message_op_get(view) == 128u ? (fzn_rrpc_local_message_body_call_extent(view)) : (fzn_rrpc_local_message_op_get(view) == 129u ? (fzn_rrpc_local_message_body_part_extent(view)) : (fzn_rrpc_local_message_op_get(view) == 130u ? (fzn_rrpc_local_message_body_call_at_extent(view)) : (fzn_rrpc_local_message_op_get(view) == 131u ? (fzn_rrpc_local_message_body_say_extent(view)) : 0u)))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_rrpc_local_message_op_get(view) == 128u ? (fzn_rrpc_local_message_body_call_extent(view)) : (fzn_rrpc_local_message_op_get(view) == 129u ? (fzn_rrpc_local_message_body_part_extent(view)) : (fzn_rrpc_local_message_op_get(view) == 130u ? (fzn_rrpc_local_message_body_call_at_extent(view)) : (fzn_rrpc_local_message_op_get(view) == 131u ? (fzn_rrpc_local_message_body_say_extent(view)) : (fzn_rrpc_local_message_op_get(view) == 74u ? (fzn_rrpc_local_message_body_ask_wide_extent(view)) : 0u))))))) {
 		*which = FZN_RRPC_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.call, op.part, op.call_at, op.say, and `default: error` for the rest. */
-	if (fzn_rrpc_local_message_op_get(view) != 128u && fzn_rrpc_local_message_op_get(view) != 129u && fzn_rrpc_local_message_op_get(view) != 130u && fzn_rrpc_local_message_op_get(view) != 131u) {
+	/* message.body: an arm for op.call, op.part, op.call_at, op.say, op.ask_wide, and `default: error` for the rest. */
+	if (fzn_rrpc_local_message_op_get(view) != 128u && fzn_rrpc_local_message_op_get(view) != 129u && fzn_rrpc_local_message_op_get(view) != 130u && fzn_rrpc_local_message_op_get(view) != 131u && fzn_rrpc_local_message_op_get(view) != 74u) {
 		*which = FZN_RRPC_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -258,6 +334,25 @@ situ_err_t fzn_rrpc_local_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_RRPC_LOCAL_MESSAGE_BODY_SAY_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.ask_wide: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_rrpc_local_message_op_get(view) != 74u) ? fzn_rrpc_local_message_body_ask_wide_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_rrpc_local_ask_wide_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_RRPC_LOCAL_MESSAGE_BODY_ASK_WIDE_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

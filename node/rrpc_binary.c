@@ -129,3 +129,57 @@ int fzn_node_rrpc_binary(const uint8_t *msg, size_t len, fzn_node_rrpc_run_t run
 	}
 	return status(put, put_ctx, FZN_STATUS_OK, NULL);
 }
+
+/* A CLAIM AS sec 1824 TAKES ONE: at most 32 bytes, each printable and no space. */
+static int claim_ok(const uint8_t *claim, size_t len)
+{
+	size_t i;
+
+	if (len > 32u)
+		return 0;
+	for (i = 0; i < len; i++)
+		if (claim[i] <= 0x20u || claim[i] >= 0x7fu)
+			return 0;
+	return 1;
+}
+
+size_t fzn_node_rrpc_wide_write(const uint8_t *name, size_t name_len, uint32_t room, const char *claim,
+                                const uint8_t *args, size_t args_len, uint8_t *out, size_t cap)
+{
+	const size_t claim_len = claim ? strlen(claim) : 0u;
+	uint32_t wrote = 0;
+
+	/* ROOM 0 THE SCHEMA REFUSES (`room [min = 1]`), as its reader does. */
+	if (!name || !out || cap < 2u || cap - 2u > UINT32_MAX || name_len > 32u || !name_ok(name, name_len)
+	    || !claim_ok((const uint8_t *)claim, claim_len) || (args_len && !args) || args_len > UINT32_MAX)
+		return 0;
+	out[0] = FZN_CMD_RRPC;
+	out[1] = FZN_RRPC_LOCAL_OP_ASK_WIDE;
+	if (fzn_rrpc_local_ask_wide_build(out + 2, (uint32_t)(cap - 2u), name, (uint32_t)name_len, room,
+	                                  (const uint8_t *)claim, (uint32_t)claim_len, args, (uint32_t)args_len, &wrote)
+	    != SITU_OK)
+		return 0;
+	return 2u + wrote;
+}
+
+int fzn_node_rrpc_wide_read(const uint8_t *msg, size_t len, fzn_node_rrpc_wide_t *out)
+{
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	if (!msg || !out || len > UINT32_MAX)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_rrpc_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK || fzn_rrpc_local_message_validate(v) != SITU_OK
+	    || fzn_rrpc_local_message_op_get(v) != FZN_RRPC_LOCAL_OP_ASK_WIDE
+	    || fzn_rrpc_local_message_body_ask_wide_view(v, &b) != SITU_OK)
+		return 0;
+	out->name = fzn_rrpc_local_ask_wide_name_ptr(b);
+	out->name_len = fzn_rrpc_local_ask_wide_name_len(b);
+	out->room = fzn_rrpc_local_ask_wide_room_get(b);
+	out->claim = fzn_rrpc_local_ask_wide_claim_ptr(b);
+	out->claim_len = fzn_rrpc_local_ask_wide_claim_len(b);
+	out->args = fzn_rrpc_local_ask_wide_args_ptr(b);
+	out->args_len = fzn_rrpc_local_ask_wide_args_len(b);
+	return name_ok(out->name, out->name_len) && claim_ok(out->claim, out->claim_len);
+}

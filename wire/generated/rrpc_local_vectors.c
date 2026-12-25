@@ -207,6 +207,30 @@ static void test_message_say(void **state)
 	situ_check_bytes(buf, vector_message_say, sizeof(buf));
 }
 
+/* message / ask_wide */
+static const uint8_t vector_message_ask_wide[20u] = {
+	0x10, 0x4A, 0x04, 0x66, 0x69, 0x6C, 0x6C, 0x00, 0x01, 0x00, 0x00, 0x04, 0x66, 0x75, 0x6E, 0x6B, 0x37, 0x30, 0x30, 0x30,
+};
+
+static void test_message_ask_wide(void **state)
+{
+	uint8_t     buf[20u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_ask_wide, sizeof(buf));
+	situ_msg_init(&msg, buf, 20u);
+	situ_check_eq(fzn_rrpc_local_message_view(&msg, 0, 20u, &view), SITU_OK);
+	situ_check_eq(fzn_rrpc_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_rrpc_local_message_cmd_set(view, fzn_rrpc_local_message_cmd_get(view));
+	fzn_rrpc_local_message_op_set(view, fzn_rrpc_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_ask_wide, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -214,6 +238,7 @@ int main(void)
 		situ_check_case(test_message_part),
 		situ_check_case(test_message_call_at),
 		situ_check_case(test_message_say),
+		situ_check_case(test_message_ask_wide),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

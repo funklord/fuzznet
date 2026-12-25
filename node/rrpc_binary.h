@@ -57,4 +57,25 @@ int fzn_node_rrpc_binary_host(const uint8_t *msg, size_t len, uint8_t host[32]);
 int fzn_node_rrpc_binary(const uint8_t *msg, size_t len, fzn_node_rrpc_run_t run, void *run_ctx, uint8_t *answer,
                          size_t room, fzn_node_rrpc_put_t put, void *put_ctx);
 
+/* A CALL BETWEEN HOSTS WHOSE ANSWER MAY BE WIDE, sec 2082: FZN_CMD_RRPC `ask_wide`
+ * (74, node/rrpc_local.situ) -- the procedure's name, ROOM, the most answer bytes
+ * the asker takes, who asked (sec 1824's claim, "" for nobody named), then the
+ * arguments. The answer is the RESULT every ask has, of up to ROOM bytes, sent
+ * in pieces at once. A host from before answers it no RESULT, a refusal of its own. */
+typedef struct fzn_node_rrpc_wide {
+	const uint8_t *name, *claim, *args; /* borrowed from the message read */
+	size_t name_len, claim_len, args_len;
+	uint32_t room;
+} fzn_node_rrpc_wide_t;
+
+/* The ask written into OUT: its length, or 0 where NAME is not one `call`
+ * takes, the claim is past 32 bytes or not one word of printable ASCII, ROOM
+ * is 0, or it does not fit CAP. */
+size_t fzn_node_rrpc_wide_write(const uint8_t *name, size_t name_len, uint32_t room, const char *claim,
+                                const uint8_t *args, size_t args_len, uint8_t *out, size_t cap);
+
+/* MSG read as one: 1 with its fields in OUT, or 0 where it is not one, or its
+ * name or claim are not what the writer takes. */
+int fzn_node_rrpc_wide_read(const uint8_t *msg, size_t len, fzn_node_rrpc_wide_t *out);
+
 #endif /* FZN_NODE_RRPC_BINARY_H */

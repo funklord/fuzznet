@@ -230,6 +230,8 @@ registry node {
 		"this host's place in the routing manifest, lower first";
 	"net/discovery" : text [min_size = 1, max_size = 45, default = "255.255.255.255", scope = host, display = advanced]
 		"where `fetch lan` sends its probe, or `off`";
+	"rrpc/answer-max" : count [min = 4096, max = 65536, default = "65536", unit = "bytes", scope = host, display = advanced]
+		"the most a call of another host's procedure brings back at once, in pieces sent together, and the most this host sends back to one: a status read in one call rather than eight; a host from before takes 4096";
 	"call/ring" : duration [min = 5, max = 600, default = "45s", scope = estate | host]
 		"how long a call to this user rings unanswered before its caller is told no answer";
 	"call/ring-burst" : count [min = 1, max = 1000, default = "10", unit = "rings", scope = estate | host]

@@ -103714,3 +103714,89 @@ bucket listed; an older host is paged whole. Sabotage:
 `members-agreed-vouches-nobody`, `members-held-proved-again` (admin_test), `root-never-rests`, `root-rests-unreached`
 (live_estate_sums), and `members-answer-lists-no-contact` moved to the answer's new shape, each
 applied by hand and caught.
+
+## 2082. A call of another host answered wide, in pieces sent at once, 2026-12-25 {#rrpc-wide}
+
+Status:  settled 2026-12-25
+Decides: rrpc-wide
+
+**From netcfgd, measured on a hull phone:** `rrpc ask at HOST FROM REQUEST` read a
+7 KB status as eight calls, each asked only once the last was answered, the next
+offset hanging on how much had fit once escaped; with the phone's Wi-Fi in power
+save a round trip can cost about 0.5 s while traffic is sparse. The coordinator
+decided from the aims, phones being first-class clients: a call may carry a larger
+answer in several pieces, sent at once, and old peers keep working.
+
+**The cause was not the wire.** Between hosts an answer already went in pieces
+(secs 362, 737), its missing ones asked for by name (sec 1214), up to
+FZND_CALL_ANSWER_MAX, 4096 bytes. What held a page to about 1 KB was the
+procedure: it cannot tell whether its caller reads a text line, so every one pages
+by FZN_DAEMON_CALL_ESCAPED_MAX (1020 escaped, sec 863) -- a binary caller here
+(sec 1901) and a host asking for one included. netcfgd's `ask` passes that bound to
+its pager, so even its answers between hosts were a line's worth.
+
+**Built:**
+- **`ask_wide`, FZN_SUBCMD_RRPC_ASK_WIDE (74)**, `node/rrpc_local.situ`: the
+  procedure's name, ROOM (u32, at least 1), the claim of who asked (sec 1824), the
+  arguments. The answer is the RESULT (50) every ask has, of up to ROOM bytes,
+  sent as numbered pieces in one burst; the asker's reassembly and its wants are
+  sec 1214's, unchanged. `fzn_node_rrpc_wide_write`/`_read` in `node/rrpc_binary.c`.
+- **Who asks wide:** a binary caller's call of another host (`call_at`, what
+  `fzn_rpc_procedure_at` sends) -- by the blocking path and the one that steps (sec
+  2020). Text callers, calls of many hosts and a login's decider ask as before,
+  since a line holds no more.
+- **How wide:** the host setting `rrpc/answer-max`, 4096 to 65536, default 65536,
+  bounds what this host asks for and what it answers with; the answer is the
+  smaller of the asker's ROOM and that. `FZN_DAEMON_CALL_WIDE_MAX` names 64 KiB; a
+  profile whose reply slots are smaller asks for theirs (FZND_CALL_WIDE_ROOM).
+- **The procedure is told:** `fzn_daemon_call_room()`, while it runs, is the room
+  its caller reads as bytes -- a wide ask's, a local binary call's -- and 0 where
+  the answer is escaped onto a line (a text caller, a host from before). A
+  procedure that pages pages by it where it is not 0. **netcfgd's part:** pass it
+  to its pager in place of FZN_DAEMON_CALL_ESCAPED_MAX where it is not 0, and read
+  `at HOST` by `fzn_rpc_procedure_at`; then a status is one call.
+- **A host from before** answers `ask_wide` with no RESULT -- its own refusal of a
+  request it does not know, at once. The asker asks again the old way within the
+  same client wait (half a wait, as a claim's second asking is, sec
+  1922), with the claim where the host is known to take one, and remembers it:
+  such a host is asked the old way for an hour (CALL_NARROW_MS), a round trip a call
+  saved, so one updated meanwhile is asked wide again. One that has answered wide
+  and then goes silent
+  is gone, not old, and is not asked again -- as a host that took a claim is (sec
+  1848).
+- **Not widened:** a procedure a face forwards to its follower (sec 853 step 3)
+  stays at 4096, its line between them being text of that bound; an app's call
+  (sec 1928) stays as it was.
+
+**Measured, `tool/live_rrpc_wide.py`** (two hosts on one machine, faults build):
+a, 7000 bytes paged in text took 8 calls (0.07 s on loopback), and in binary,
+wide, 1 call (0.01 s); 65536 bytes come back in one call and 65537 fail there, and
+A's `rrpc/answer-max` at 8192 holds. At netcfgd's 0.5 s a round trip that is about
+4 s against 0.5, an estimate from the count, not a measurement on the phone. b, A
+dropping one datagram it sends in five: five answers of 60000 bytes (59 pieces)
+come back whole, at 0.6 to 0.9 s, a lost piece's resend slice. c, A made a host
+from before (refusal point `rrpc.wide`, after which it answers as one does): the
+wide ask gets no result, is asked the old way and answered so, and the next 8 pages
+go the old way without the wide ask tried again -- B says so once, not each call.
+Against master phase a fails at once: `fill 7000` in binary answers "the
+procedure failed there". `live_ext` c6 now asks 65536 down and 65537 refused.
+
+**The 10.1 s, not explained.** netcfgd saw the node's first datagram on its own
+port after start answered 10.1 s later. Phase d starts A again and times its first
+answer to B: 1.1 s from the start, the start's own second included. Read for a
+wait at start: the 10 s constants (`TICK_HOLDS_MS`, which holds a round and not an
+answer; `FZND_ASLEEP_MS`; `FZND_FIRST_HEARD_MS`, the asker's) and the call path
+(a host the rounds call gone is refused at once, not waited for) -- none sits
+between a datagram's arrival and its answer at start. Not reproduced on loopback;
+what is left is the phone's own: its radio, or the asker's rounds not yet having
+heard it. Open until a phone's log of both ends says where the 10 s went.
+
+**Tests:** `rpc_test` (the vector written and read back, nothing the writer
+refuses read), `types_test` (74 and 71 in the table, 70 SUBCMDs),
+`rrpc_local_vectors` (5), `live_rrpc_wide` a-d in `livecheck-faults`, `live_ext`
+c6. Sabotage, each applied by hand and caught: `rrpc-wide-claim-unread`,
+`rrpc-wide-name-unread` (rpc_test); `rrpc-wide-answered-narrow`,
+`rrpc-wide-never-asked`, `rrpc-wide-room-untold`, `rrpc-wide-own-bound-ignored`
+(live_rrpc_wide a); `rrpc-wide-no-old-way`, `rrpc-wide-old-way-forgotten`
+(live_rrpc_wide c). A guard that room is not 0 was dropped from the writer and the
+reader: the schema's `min = 1` refuses it in both, and its sabotage survived.

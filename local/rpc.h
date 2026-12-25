@@ -132,8 +132,12 @@ int fzn_rpc_object_get(fzn_rpc_t *c, const char *name, fzn_rpc_object_t *out, in
 int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_t args_len, uint8_t *out,
                       size_t cap, size_t *out_len);
 /* THE SAME OF ANOTHER HOST'S, sec 1901, `host` its key: at most FZN_RPC_PROCEDURE_AT_MAX
- * bytes of arguments and of answer, the node asking that host within its 3 s. A host this
- * user is logged in at (sec 1835) is asked in text, and said so. */
+ * bytes of arguments, the node asking that host within its 3 s. The answer is as wide as
+ * both hosts' `rrpc/answer-max` let, 64 KiB unless set lower, in one call (sec 2082); a
+ * host from before sec 2082 answers 4096 at most, and its procedure pages as in text. A
+ * procedure that pages, paging by `fzn_daemon_call_room`, is read whole here in one call
+ * where it took a call a line's worth. A host this user is logged in at (sec 1835) is
+ * asked in text, and said so. */
 #define FZN_RPC_PROCEDURE_AT_MAX 4096u
 int fzn_rpc_procedure_at(fzn_rpc_t *c, const uint8_t host[32], const char *name, const uint8_t *args, size_t args_len,
                          uint8_t *out, size_t cap, size_t *out_len);

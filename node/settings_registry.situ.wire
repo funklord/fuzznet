@@ -138,6 +138,7 @@ registry node
   key="revocation/k" cell=count max=255 min=1 safe=higher scope=estate
   key="routing/advertise" cell=flag default="off" display=advertised safe=lower scope=estate
   key="routing/public" cell=flag default="off" display=advertised safe=lower scope=estate
+  key="rrpc/answer-max" cell=count default="65536" display=advanced max=65536 min=4096 scope=host
   key="share/file/" cell=text family display=verb max_size=129 min_size=3 scope=estate
   key="share/note/" cell=text family display=verb max_size=131 min_size=3 scope=estate
   key="spare/written/" cell=text family display=advanced max_size=7 min_size=5 scope=host

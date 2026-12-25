@@ -506,6 +506,47 @@ static size_t fill(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
 	return n;
 }
 
+/* `page TOTAL FROM`, sec 2082: a status of TOTAL bytes read a page at a time, as
+ * netcfgd's `ask` pages one -- `TOTAL FROM COUNT`, a newline, and COUNT of its
+ * bytes from FROM: as many as the caller reads whole where it reads bytes
+ * (`fzn_daemon_call_room`), else as many as one escaped line holds. */
+static size_t page(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
+                   const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
+{
+	const size_t room = fzn_daemon_call_room();
+	char line[64];
+	unsigned long total = 0, from = 0;
+	size_t head, count, most;
+	int n;
+
+	(void)ctx;
+	(void)caller;
+	(void)peer;
+	if (args_len >= sizeof(line))
+		return 0;
+	memcpy(line, args, args_len);
+	line[args_len] = '\0';
+	if (sscanf(line, "%lu %lu", &total, &from) != 2 || from > total || total > 1000000ul)
+		return 0;
+	/* THE HEAD WITH THE MOST COUNT IT COULD SAY, so the bytes after it fit. */
+	n = snprintf((char *)answer, cap, "%lu %lu %lu\n", total, from, total - from);
+	if (n <= 0 || (size_t)n >= cap)
+		return 0;
+	head = (size_t)n;
+	most = room ? (room < cap ? room : cap) : FZN_DAEMON_CALL_ESCAPED_MAX - 3u * 4u;
+	if (head + 2u * 3u >= most)
+		return 0;
+	/* ESCAPED, its spaces and newline cost three each: 'a' costs one. */
+	count = most - head - (room ? 0u : 2u * 3u);
+	if (count > total - from)
+		count = total - from;
+	n = snprintf((char *)answer, cap, "%lu %lu %lu\n", total, from, (unsigned long)count);
+	if (n <= 0 || (size_t)n + count > cap)
+		return 0;
+	memset(answer + n, 'a', count);
+	return (size_t)n + count;
+}
+
 /* `setting KEY`, sec 877: the value in force here, read from inside a
  * procedure -- `in VALUE`, `absent`, or `sealed` for one this host cannot
  * open. */
@@ -634,6 +675,7 @@ static const fzn_daemon_procedure_t procedures[] = {
 	{ "ring", ring, NULL },
 	{ "whoasked", whoasked, NULL },
 	{ "fill", fill, NULL },
+	{ "page", page, NULL },
 	{ setting_name, setting, NULL },
 	/* SHUT UNTIL A HOST SAYS OTHERWISE, as a shell would be, sec 921. */
 	{ shut_name, echo, "none" },

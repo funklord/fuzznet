@@ -53,7 +53,8 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
     c5 a host said to be its machine's own, sec 1900: where the estate denies, what its person is
        given is not given to it, whatever it says of itself, but what its machine is given is
     c6 B calls A's procedures in binary, sec 1901: 4000 bytes of every value up and back, 4096
-       down, a follower's too, and one that is shut, unknown or asked too much said so
+       down, a follower's too, and one that is shut, unknown or asked too much said so; and
+       asked wide, sec 2082, 65536 down in one call, 65537 refused there
     c7 what a follower declares is listed by the face and held to there, sec 1903, by a program
        of another name; and stays so when that program is not running
     c8 what B says in a session to A, whose face is fuzznetd alone, is heard by the program
@@ -403,11 +404,12 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 			got = binary_call(socks["b"], a_host, name, every)
 			if got != (0, b"remote " + every):
 				raise failed("c6: %s answered %d and %d bytes: %r" % (name, got[0], len(got[1]), got[1][:80]))
-		got = binary_call(socks["b"], a_host, "fill", b"4096")
-		if got != (0, b"a" * 4096):
-			raise failed("c6: fill 4096 answered %d and %d bytes" % (got[0], len(got[1])))
+		for n in (4096, 65536):
+			got = binary_call(socks["b"], a_host, "fill", b"%d" % n)
+			if got != (0, b"a" * n):
+				raise failed("c6: fill %d answered %d and %d bytes" % (n, got[0], len(got[1])))
 		for name, args, code, word in (("shut", b"x", 1, b"no such procedure"), ("nosuch", b"", 4, b"no such procedure there"),
-		                               ("echo", bytes(4097), 2, b"4096"), ("fill", b"4097", 3, b"failed there")):
+		                               ("echo", bytes(4097), 2, b"4096"), ("fill", b"65537", 3, b"failed there")):
 			got = binary_call(socks["b"], a_host, name, args)
 			if got[0] != code or word not in got[1]:
 				raise failed("c6: %s of %d bytes answered %r" % (name, len(args), got))
@@ -439,7 +441,7 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 				raise failed("c7: %s was answered %r" % (line, got))
 		started.pop("c7face").stop()
 		print("livecheck: c7: the face lists and holds to what another program of the node declares, running or not")
-		print("livecheck: c6: 4000 bytes up and back and 4096 down, between two hosts in binary")
+		print("livecheck: c6: 4000 bytes up and back and 65536 down, between two hosts in binary")
 		print("livecheck: c5: a host that is its machine's own was let nothing for being its person's, and could not say otherwise")
 		follower.stop()
 		del started["af"]
