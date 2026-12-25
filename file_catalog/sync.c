@@ -391,7 +391,11 @@ static int cut_slice(fzn_file_catalog_serve_t *s)
 			break;
 		if (rc < 0)
 			return -1;
-		if (e->path_len == s->rel_len && memcmp(e->path, s->rel, s->rel_len) == 0) {
+		if (!s->rel_len) {
+			/* THE WHOLE VERSION, a delta written out whole (sec 2083). */
+			skip = 0;
+			s->found |= !e->path_len && !e->step && e->type == FZN_FILE_CATALOG_DIRECTORY;
+		} else if (e->path_len == s->rel_len && memcmp(e->path, s->rel, s->rel_len) == 0) {
 			skip = e->path_len;
 			s->found |= !e->step && e->type == FZN_FILE_CATALOG_DIRECTORY;
 		}
@@ -470,7 +474,7 @@ static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t n
 		serve_reset(s);
 		return 0;
 	}
-	if (strcmp(s->reader.root, root) == 0) {
+	if (strcmp(s->reader.root, root) == 0 && !s->reader.delta) {
 		fzn_file_catalog_reader_close(&s->reader);
 		s->reading = 0;
 		if (!fzn_file_catalog_version_path(&s->store, s->path, sizeof(s->path), number)) {
@@ -478,8 +482,11 @@ static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t n
 			return 0;
 		}
 	} else {
+		/* A PART, or the whole of a version kept as a delta: a puller is
+		 * sent a whole version, never a delta it holds no base for. Cut
+		 * once per number into the part's store as a part is. */
 		const size_t outer = strlen(s->reader.root);
-		const char *rel = root + (outer == 1u ? 1u : outer + 1u);
+		const char *rel = strcmp(s->reader.root, root) == 0 ? "" : root + (outer == 1u ? 1u : outer + 1u);
 
 		s->rel_len = strlen(rel);
 		if (!(s->rel = strdup(rel)) || !part_store(s)
@@ -503,10 +510,10 @@ static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t n
 			s->writing = 1;
 			/* ITS PROGRESS against the whole version's length. */
 			{
-				char whole[FZN_FILE_CATALOG_DIR_MAX + 64u];
+				uint64_t read = 0;
 
-				if (fzn_file_catalog_version_path(&s->store, whole, sizeof(whole), number) && stat(whole, &st) == 0)
-					s->size = (uint64_t)st.st_size;
+				if (fzn_file_catalog_version_size(&s->store, number, NULL, &read, NULL) == FZN_FILE_CATALOG_OK)
+					s->size = read;
 			}
 			s->stage = 1;
 			SYNC_LOG(s->log, "file_catalog/serve", FLOG_INFO, "cutting %s out of version %llu of %s", root,

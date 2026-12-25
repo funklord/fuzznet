@@ -29,14 +29,40 @@ typedef struct fzn_file_catalog_writer {
 	struct flog_t *log;
 	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
 	int failed;
+	/* A DELTA (sec 2083): the items of one path held as frames in `group`
+	 * until the path ends, and written only where one differs from the
+	 * base's or the base had one this version has not. `offered` counts
+	 * the new version's entries, `paths` the paths written or gone. */
+	int delta, holding, group_open, group_changed;
+	uint64_t base, offered, paths, group_entries;
+	uint32_t depth;
+	uint8_t *group;
+	size_t group_len, group_cap;
+	char *group_path;
+	size_t group_path_len;
+	uint64_t made_us, device;
+	char root[4097];
 } fzn_file_catalog_writer_t;
 
 int fzn_file_catalog_writer_open(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number, uint64_t made_us,
                    uint64_t device, const char *root);
+/* THE NEXT VERSION, `number`, read against `base` (0 for none): a delta
+ * where the store's setting allows one on that base, else whole -- `delta`
+ * says which. 1, or 0. */
+int fzn_file_catalog_writer_open_after(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number,
+                                       uint64_t made_us, uint64_t device, const char *root, uint64_t base);
 int fzn_file_catalog_writer_entry(fzn_file_catalog_writer_t *w, const fzn_file_catalog_entry_t *e);
+/* AN ITEM OF THE NEW VERSION, in the walk's order, beside the base's item
+ * of the same path and step, `was` (NULL where it had none): written by a
+ * whole version, held by a delta until its path ends. And an item of the
+ * base the new version has not, met in the same order. 1, or 0. */
+int fzn_file_catalog_writer_item(fzn_file_catalog_writer_t *w, const fzn_file_catalog_entry_t *e,
+                                 const fzn_file_catalog_entry_t *was);
+int fzn_file_catalog_writer_gone(fzn_file_catalog_writer_t *w, const fzn_file_catalog_entry_t *was);
 int fzn_file_catalog_writer_unread(fzn_file_catalog_writer_t *w, const char *path, size_t path_len, int step, int error);
 /* The end written, the file made durable and named version `number`, mode
- * 0400. 1, or 0 with the working file gone. */
+ * 0400. 1, or 0 with the working file gone. A delta whose paths passed the
+ * store's share is written whole instead, from itself and its base. */
 int fzn_file_catalog_writer_finish(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number);
 void fzn_file_catalog_writer_abandon(fzn_file_catalog_writer_t *w);
 

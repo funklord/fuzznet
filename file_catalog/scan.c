@@ -104,6 +104,7 @@ typedef struct scan {
 	uint64_t *touched; /* (device, inode) pairs, open addressing */
 	size_t touched_n, touched_cap;
 	int root_fd;
+	int writing; /* the writer is open: what the cursor passes is gone */
 } scan_t;
 
 /* ---------------------------------------------------------- the cursor */
@@ -139,6 +140,8 @@ static const fzn_file_catalog_entry_t *prev_at(scan_t *s, const char *path, size
 {
 	while (s->prev_item && item_cmp(path, len, step, s->prev_item) > 0) {
 		if (!s->collecting) {
+			if (s->writing && !fzn_file_catalog_writer_gone(&s->w, s->prev_item))
+				s->failed = 1;
 			s->result->removed++;
 			s->result->changed++;
 			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "gone since the version %llu: \"%s\"",
@@ -160,13 +163,21 @@ static void put_unread(scan_t *s, const char *path, size_t len, int step, int er
 {
 	const fzn_file_catalog_entry_t *was = prev_at(s, path, len, step);
 
+	fzn_file_catalog_entry_t note;
+
 	if (!was || (uint32_t)error != was->error)
 		s->result->changed++;
+	memset(&note, 0, sizeof(note));
+	note.path = (char *)path;
+	note.path_len = len;
+	note.step = step;
+	note.error = (uint32_t)error;
+	/* Beside the last version's before the cursor moves past it. */
+	if (!fzn_file_catalog_writer_item(&s->w, &note, was))
+		s->failed = 1;
 	if (was)
 		prev_next(s);
 	s->result->unread++;
-	if (!fzn_file_catalog_writer_unread(&s->w, path, len, step, error))
-		s->failed = 1;
 }
 
 static void note_unread(scan_t *s, const char *path, size_t len, int step, int error)
@@ -699,12 +710,15 @@ static int put_entry(scan_t *s, const fzn_file_catalog_entry_t *e, const fzn_fil
 			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "changed: \"%s\" (0x%x)", e->path,
 			            (unsigned)d);
 		}
-		prev_next(s);
 	}
-	if (!fzn_file_catalog_writer_entry(&s->w, e)) {
+	/* Beside the last version's before the cursor moves past it: a delta
+	 * keeps the path to its base where every item is the same. */
+	if (!fzn_file_catalog_writer_item(&s->w, e, was)) {
 		s->failed = 1;
 		return 0;
 	}
+	if (was)
+		prev_next(s);
 	s->result->entries++;
 	return 1;
 }
@@ -1565,10 +1579,15 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 			goto out;
 		}
 	}
-	if (!fzn_file_catalog_writer_open(&s->w, store, store->latest + 1u, now_us(), s->root_device, root)) {
+	/* A DELTA on the newest version where the store's setting allows one
+	 * (sec 2083); whole where there is none to read against. */
+	if (!fzn_file_catalog_writer_open_after(&s->w, store, store->latest + 1u, now_us(), s->root_device, root,
+	                                        s->have_prev ? store->latest : 0u)) {
 		err = FZN_FILE_CATALOG_ERR_STORE;
 		goto out;
 	}
+	s->writing = 1;
+	result->delta = s->w.delta;
 	if (journaled) {
 		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO,
 		            "scanning %s into %s after the version %llu by its journal: %zu marks%s", root, store->dir,
@@ -1582,6 +1601,8 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 	}
 	/* What the previous version had past the walk's last path is gone. */
 	while (!s->failed && s->prev_item) {
+		if (!fzn_file_catalog_writer_gone(&s->w, s->prev_item))
+			s->failed = 1;
 		result->removed++;
 		result->changed++;
 		prev_next(s);
@@ -1601,6 +1622,7 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 		goto out;
 	} else {
 		result->number = ++store->latest;
+		(void)fzn_file_catalog_version_size(store, result->number, &result->bytes, NULL, &result->depth);
 	}
 	CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO, "%s: %llu paths stat()ed of %llu, %s", root,
 	            (unsigned long long)result->visited, (unsigned long long)result->entries,

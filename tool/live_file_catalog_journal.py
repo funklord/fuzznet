@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The file catalog's change journal from the command line, sec 2072.
 
-    python3 tool/live_file_catalog_journal.py [--fanotify] [--measure N] PATH_TO_FUZZNET
+    python3 tool/live_file_catalog_journal.py [--fanotify] [--measure N [--full-every K]] PATH_TO_FUZZNET
 
 `fuzznet catalog-watch` is run beside a tree; `catalog-scan` with it running reads what the
 journal marked rather than walking the tree, and must make exactly the version a walk would.
@@ -21,8 +21,9 @@ inode and one taken from another, bytes written under another name of an inode -
   - the journal is the owner's alone, mode 0600.
 
 With --measure N: a tree of N files (default 200000) in directories of 1000, scanned once,
-1% of its files changed, then a walk against a scan by the journal, each timed (the run
-leaves no number in a file; it prints them). With --fanotify (as root, in hull) the watcher
+1% of its files changed, then a walk against a scan by the journal, each timed, and the bytes
+each version kept (sec 2083: a delta, or with --full-every 0 every version whole); the run
+leaves no number in a file, it prints them. With --fanotify (as root, in hull) the watcher
 must say fanotify.
 
 Bounded: each command under a timeout, the watcher killed if it outlives its stop; the
@@ -84,9 +85,24 @@ class Watcher:
 		return self.p.returncode, out, err
 
 
+FULL_EVERY = None
+
+
 def scan(fuzznet, store, root, walk=False):
-	r = run([fuzznet, "catalog-scan", "--store", store] + (["--walk"] if walk else []) + [root])
+	r = run([fuzznet, "catalog-scan", "--store", store] + (["--walk"] if walk else [])
+	        + (["--full-every", FULL_EVERY] if FULL_EVERY is not None else []) + [root])
 	return r
+
+
+def kept(out):
+	"""The bytes a scan's version kept, from its `kept ...` line, or None."""
+	for line in out.splitlines():
+		if line.startswith("kept "):
+			words = line.replace(",", " ").replace(":", " ").split()
+			for i, w in enumerate(words):
+				if w == "bytes" and i > 0 and words[i - 1].isdigit():
+					return int(words[i - 1])
+	return None
 
 
 def stat_count(out):
@@ -301,6 +317,10 @@ def measure(fuzznet, base, files, fanotify):
 	w.stop()
 	print("  measure: %d files, %d changed (%.1f%%): the walk %.2f s, %s stat()ed; by the journal %.2f s, %s stat()ed"
 	      % (files, changed, 100.0 * changed / files, walk_s, wn, journal_s, jn))
+	print("  measure: versions kept %s (full every %s): by the journal %s bytes, the walk's %s bytes; the store's "
+	      "versions %d bytes" % ("whole" if FULL_EVERY == "0" else "as deltas", FULL_EVERY or "16", kept(r.stdout),
+	                             kept(r2.stdout), sum(os.path.getsize(os.path.join(store, "versions", n))
+	                                                 for n in os.listdir(os.path.join(store, "versions")))))
 
 
 def main():
@@ -310,6 +330,9 @@ def main():
 	if "--measure" in args:
 		i = args.index("--measure")
 		files = int(args[i + 1]) if i + 1 < len(args) and args[i + 1].isdigit() else 200000
+	if "--full-every" in args:
+		global FULL_EVERY
+		FULL_EVERY = args[args.index("--full-every") + 1]
 	fuzznet = os.path.abspath(args[-1])
 	base = tempfile.mkdtemp(prefix="fzn-journal-live-")
 	try:
@@ -318,7 +341,10 @@ def main():
 		else:
 			correctness(fuzznet, base, fanotify)
 	finally:
-		subprocess.run(["chattr", "-R", "-d", base], capture_output=True, timeout=120)
+		try:
+			subprocess.run(["chattr", "-R", "-d", base], capture_output=True, timeout=600)
+		except subprocess.TimeoutExpired:
+			print("  chattr -R over the scratch tree took past 600 s; removing it as it is")
 		shutil.rmtree(base, ignore_errors=True)
 		if os.path.exists(base):
 			fail("the scratch tree %s was not removed" % base)

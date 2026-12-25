@@ -19,13 +19,18 @@ endian big
 target buffer
 
 enum frame_kind : u8 unknown=error
-  head=1 entry=2 xattr=3 extent=4 piece=5 unread=6 end=7
+  head=1 entry=2 xattr=3 extent=4 piece=5 unread=6 end=7 base=8 gone=9
 
 enum kind_of : u8 unknown=error
   regular=1 directory=2 symlink=3 char_device=4 block_device=5 fifo=6 socket=7
 
 enum content : u8 unknown=error
   none=0 present=1 digest_only=2 unread=3
+
+struct base size=44
+  @0x0000   8         u64        number  big min=1
+  @0x0008   4         u32        depth  big min=1 max=255
+  @0x000c   32        u8         digest  big
 
 struct end size=40
   @0x0000   8         u64        entries  big
@@ -77,6 +82,10 @@ struct frame size=5..200005
   @0x0000   1         frame_kind what
   @0x0001   4         u32        body_len  big max=200000
   @0x0005   0..200000 u8         body  sized-by=body_len
+
+struct gone size=4..65539
+  @0x0000   4         u32        path_len  big max=65535
+  @0x0004   0..65535  u8         path  sized-by=path_len
 
 struct head size=36..4131
   @0x0000   8         u8         magic  big

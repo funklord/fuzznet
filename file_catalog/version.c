@@ -28,6 +28,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static fzn_file_catalog_err_t open_file(const fzn_file_catalog_store_t *store, const char *path, uint64_t number,
+                                        fzn_file_catalog_reader_t *r);
+static fzn_file_catalog_err_t open_whole(const fzn_file_catalog_store_t *store, const char *path, uint64_t number,
+                                         fzn_file_catalog_reader_t *r, unsigned below);
+
 const char *fzn_file_catalog_err_str(fzn_file_catalog_err_t err)
 {
 	switch (err) {
@@ -401,6 +406,8 @@ fzn_file_catalog_err_t fzn_file_catalog_store_open(fzn_file_catalog_store_t *sto
 	strcpy(store->dir, dir);
 	store->hash = hash;
 	store->piece_max = FZN_FILE_CATALOG_PIECE_MAX;
+	store->deltas_max = FZN_FILE_CATALOG_DELTAS_MAX;
+	store->delta_share = FZN_FILE_CATALOG_DELTA_SHARE;
 	if ((err = private_dir(store, dir, create)) != FZN_FILE_CATALOG_OK)
 		return err;
 	if (!fzn_file_catalog_store_path(store, path, sizeof(path), "versions")
@@ -448,17 +455,10 @@ static int flush_out(fzn_file_catalog_writer_t *w)
 	return 1;
 }
 
-/* A FRAME of `kind` round the body built in `w->body`, folded into the
- * chain and queued. */
-static int put_frame(fzn_file_catalog_writer_t *w, fzn_file_catalog_row_frame_kind_t kind, uint32_t body_len)
+/* A FRAME BUILT at `w->buf + 32`, folded into the chain and queued. */
+static int emit_frame(fzn_file_catalog_writer_t *w, uint32_t wrote)
 {
-	uint32_t wrote = 0;
-
-	if (w->failed)
-		return 0;
-	if (fzn_file_catalog_row_frame_build(w->buf + 32u, FZN_FILE_CATALOG_FRAME_ROOM - 32u, kind, w->body, body_len, &wrote)
-	            != SITU_OK
-	    || !fzn_file_catalog_chain_fold(w->hash, w->buf, wrote)) {
+	if (!fzn_file_catalog_chain_fold(w->hash, w->buf, wrote)) {
 		w->failed = 1;
 		return 0;
 	}
@@ -466,6 +466,40 @@ static int put_frame(fzn_file_catalog_writer_t *w, fzn_file_catalog_row_frame_ki
 		return 0;
 	memcpy(w->out + w->out_len, w->buf + 32u, wrote);
 	w->out_len += wrote;
+	return 1;
+}
+
+/* A FRAME of `kind` round the body built in `w->body`, folded into the
+ * chain and queued -- or, while a delta holds a path's items, kept beside
+ * them until the path ends. */
+static int put_frame(fzn_file_catalog_writer_t *w, fzn_file_catalog_row_frame_kind_t kind, uint32_t body_len)
+{
+	uint32_t wrote = 0;
+
+	if (w->failed)
+		return 0;
+	if (fzn_file_catalog_row_frame_build(w->buf + 32u, FZN_FILE_CATALOG_FRAME_ROOM - 32u, kind, w->body, body_len, &wrote)
+	    != SITU_OK) {
+		w->failed = 1;
+		return 0;
+	}
+	if (!w->holding)
+		return emit_frame(w, wrote);
+	if (w->group_len + wrote > w->group_cap) {
+		size_t cap = w->group_cap ? w->group_cap : 4096u;
+		uint8_t *grown;
+
+		while (cap < w->group_len + wrote)
+			cap *= 2u;
+		if (!(grown = realloc(w->group, cap))) {
+			w->failed = 1;
+			return 0;
+		}
+		w->group = grown;
+		w->group_cap = cap;
+	}
+	memcpy(w->group + w->group_len, w->buf + 32u, wrote);
+	w->group_len += wrote;
 	return 1;
 }
 
@@ -479,6 +513,11 @@ int fzn_file_catalog_writer_open(fzn_file_catalog_writer_t *w, const fzn_file_ca
 	w->fd = -1;
 	w->hash = store->hash;
 	w->log = store->log;
+	w->made_us = made_us;
+	w->device = device;
+	if (root_len >= sizeof(w->root))
+		return 0;
+	memcpy(w->root, root, root_len + 1u);
 	if (!fzn_file_catalog_store_path(store, w->path, sizeof(w->path), "versions/.making"))
 		return 0;
 	w->buf = malloc(FZN_FILE_CATALOG_FRAME_ROOM);
@@ -544,7 +583,10 @@ int fzn_file_catalog_writer_entry(fzn_file_catalog_writer_t *w, const fzn_file_c
 		            != SITU_OK
 		    || !put_frame(w, FZN_FILE_CATALOG_ROW_FRAME_KIND_PIECE, wrote))
 			return w->failed = 1, 0;
-	w->entries++;
+	if (w->holding)
+		w->group_entries++;
+	else
+		w->entries++;
 	return 1;
 }
 
@@ -560,6 +602,230 @@ int fzn_file_catalog_writer_unread(fzn_file_catalog_writer_t *w, const char *pat
 	return 1;
 }
 
+/* ------------------------------------------------------------- a delta */
+
+/* EVERY FIELD A VERSION WRITES the same in both: a delta leaves a path to
+ * its base only where a reading of it gives the very items a whole version
+ * would. */
+static int entry_same(const fzn_file_catalog_entry_t *a, const fzn_file_catalog_entry_t *b)
+{
+	if (a->step != b->step || a->error != b->error || a->path_len != b->path_len
+	    || memcmp(a->path, b->path, a->path_len) != 0)
+		return 0;
+	if (a->step)
+		return 1;
+	if (a->type != b->type || a->mode != b->mode || a->uid != b->uid || a->gid != b->gid || a->nlink != b->nlink
+	    || a->link_group != b->link_group || a->inode != b->inode || a->device != b->device
+	    || a->rdev_major != b->rdev_major || a->rdev_minor != b->rdev_minor || a->size != b->size
+	    || a->atime.s != b->atime.s || a->atime.ns != b->atime.ns || a->mtime.s != b->mtime.s
+	    || a->mtime.ns != b->mtime.ns || a->ctime.s != b->ctime.s || a->ctime.ns != b->ctime.ns
+	    || a->birth_known != b->birth_known || a->birth.s != b->birth.s || a->birth.ns != b->birth.ns
+	    || a->flags_known != b->flags_known || a->flags != b->flags || a->mount != b->mount || a->sparse != b->sparse
+	    || a->content != b->content || strcmp(a->user, b->user) != 0 || strcmp(a->group, b->group) != 0
+	    || a->target_len != b->target_len
+	    || (a->target_len && memcmp(a->target, b->target, a->target_len) != 0) || a->n_xattrs != b->n_xattrs
+	    || a->n_extents != b->n_extents || a->n_pieces != b->n_pieces)
+		return 0;
+	for (size_t i = 0; i < a->n_xattrs; i++)
+		if (strcmp(a->xattrs[i].name, b->xattrs[i].name) != 0 || a->xattrs[i].value_len != b->xattrs[i].value_len
+		    || memcmp(a->xattrs[i].value, b->xattrs[i].value, a->xattrs[i].value_len) != 0)
+			return 0;
+	for (size_t i = 0; i < a->n_extents; i++)
+		if (a->extents[i].offset != b->extents[i].offset || a->extents[i].length != b->extents[i].length)
+			return 0;
+	for (size_t i = 0; i < a->n_pieces; i++)
+		if (!a->pieces[i].present != !b->pieces[i].present || a->pieces[i].length != b->pieces[i].length
+		    || memcmp(a->pieces[i].digest, b->pieces[i].digest, 32u) != 0
+		    || memcmp(a->pieces[i].root, b->pieces[i].root, 32u) != 0
+		    || memcmp(a->pieces[i].key, b->pieces[i].key, 32u) != 0)
+			return 0;
+	return 1;
+}
+
+/* THE PATH HELD, ended: its items written where one differed or the base
+ * had one no longer here, a `gone` where it has none left. */
+static int group_end(fzn_file_catalog_writer_t *w)
+{
+	uint32_t wrote = 0;
+
+	if (!w->group_open)
+		return 1;
+	w->group_open = 0;
+	if (w->group_changed && !w->failed) {
+		w->paths++;
+		if (w->group_len) {
+			size_t at = 0;
+
+			while (at < w->group_len) {
+				uint32_t n = 5u + (((uint32_t)w->group[at + 1u] << 24) | ((uint32_t)w->group[at + 2u] << 16)
+				                   | ((uint32_t)w->group[at + 3u] << 8) | (uint32_t)w->group[at + 4u]);
+
+				memcpy(w->buf + 32u, w->group + at, n);
+				if (!emit_frame(w, n))
+					break;
+				at += n;
+			}
+			w->entries += w->group_entries;
+		} else if (fzn_file_catalog_row_gone_build(w->body, FZN_FILE_CATALOG_BODY_MAX, (const uint8_t *)w->group_path,
+		                                           (uint32_t)w->group_path_len, &wrote)
+		                   != SITU_OK
+		           || !put_frame(w, FZN_FILE_CATALOG_ROW_FRAME_KIND_GONE, wrote)) {
+			w->failed = 1;
+		}
+	}
+	w->group_len = 0;
+	w->group_entries = 0;
+	w->group_changed = 0;
+	return !w->failed;
+}
+
+/* THE PATH OF THE NEXT ITEM: the one held goes on, or ends and this one is
+ * held. */
+static int group_at(fzn_file_catalog_writer_t *w, const char *path, size_t len)
+{
+	if (w->group_open && w->group_path_len == len && memcmp(w->group_path, path, len) == 0)
+		return 1;
+	if (!group_end(w))
+		return 0;
+	if (!w->group_path && !(w->group_path = malloc(FZN_FILE_CATALOG_PATH_MAX + 1u)))
+		return w->failed = 1, 0;
+	if (len > FZN_FILE_CATALOG_PATH_MAX)
+		return w->failed = 1, 0;
+	memcpy(w->group_path, path, len);
+	w->group_path[len] = '\0';
+	w->group_path_len = len;
+	w->group_open = 1;
+	return 1;
+}
+
+int fzn_file_catalog_writer_item(fzn_file_catalog_writer_t *w, const fzn_file_catalog_entry_t *e,
+                                 const fzn_file_catalog_entry_t *was)
+{
+	int ok;
+
+	if (w->failed)
+		return 0;
+	if (!w->delta)
+		return e->step ? fzn_file_catalog_writer_unread(w, e->path, e->path_len, e->step, (int)e->error)
+		               : fzn_file_catalog_writer_entry(w, e);
+	if (!group_at(w, e->path, e->path_len))
+		return 0;
+	if (!e->step)
+		w->offered++;
+	if (!was || !entry_same(e, was))
+		w->group_changed = 1;
+	w->holding = 1;
+	ok = e->step ? fzn_file_catalog_writer_unread(w, e->path, e->path_len, e->step, (int)e->error)
+	             : fzn_file_catalog_writer_entry(w, e);
+	w->holding = 0;
+	return ok;
+}
+
+int fzn_file_catalog_writer_gone(fzn_file_catalog_writer_t *w, const fzn_file_catalog_entry_t *was)
+{
+	if (w->failed)
+		return 0;
+	if (!w->delta)
+		return 1;
+	if (!group_at(w, was->path, was->path_len))
+		return 0;
+	w->group_changed = 1;
+	return 1;
+}
+
+/* A VERSION'S DEPTH AND THE DIGEST ITS OWN END CARRIES, read from its head
+ * and its last frame -- the chain is checked by whoever reads it whole. */
+static int version_tail(const fzn_file_catalog_store_t *store, uint64_t number, uint32_t *depth, uint8_t digest[32])
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	fzn_file_catalog_reader_t r;
+	uint8_t tail[5u + FZN_FILE_CATALOG_ROW_END_SIZE_FIXED];
+	situ_msg_t msg;
+	situ_view_t v;
+	struct stat st;
+	int ok = 0;
+
+	if (!fzn_file_catalog_version_path(store, path, sizeof(path), number)
+	    || open_file(store, path, number, &r) != FZN_FILE_CATALOG_OK)
+		return 0;
+	if (fstat(r.fd, &st) == 0 && (uint64_t)st.st_size >= sizeof(tail)
+	    && pread(r.fd, tail, sizeof(tail), st.st_size - (off_t)sizeof(tail)) == (ssize_t)sizeof(tail)
+	    && tail[0] == FZN_FILE_CATALOG_ROW_FRAME_KIND_END) {
+		situ_msg_init(&msg, tail + 5u, FZN_FILE_CATALOG_ROW_END_SIZE_FIXED);
+		if (fzn_file_catalog_row_end_view(&msg, 0u, &v) == SITU_OK) {
+			memcpy(digest, fzn_file_catalog_row_end_digest_ptr(v), 32u);
+			*depth = r.depth;
+			ok = 1;
+		}
+	}
+	fzn_file_catalog_reader_close(&r);
+	return ok;
+}
+
+int fzn_file_catalog_writer_open_after(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number,
+                                       uint64_t made_us, uint64_t device, const char *root, uint64_t base)
+{
+	uint8_t digest[32];
+	uint32_t depth = 0, wrote = 0;
+	const char *whole = NULL;
+
+	if (!base)
+		whole = "it is the first";
+	else if (!store->deltas_max)
+		whole = "every version is written whole here";
+	else if (!version_tail(store, base, &depth, digest))
+		whole = "the version under it would not read";
+	else if (depth + 1u > store->deltas_max || depth + 1u > FZN_FILE_CATALOG_DELTAS_LIMIT)
+		whole = "as many deltas as are kept stand on the last whole version";
+	if (!fzn_file_catalog_writer_open(w, store, number, made_us, device, root))
+		return 0;
+	if (whole) {
+		CATALOG_LOG(store->log, "file_catalog/store", FLOG_DEBUG, "writing the version %llu whole: %s",
+		            (unsigned long long)number, whole);
+		return 1;
+	}
+	if (fzn_file_catalog_row_base_build(w->body, FZN_FILE_CATALOG_BODY_MAX, base, depth + 1u, digest, &wrote) != SITU_OK
+	    || !put_frame(w, FZN_FILE_CATALOG_ROW_FRAME_KIND_BASE, wrote)) {
+		fzn_file_catalog_writer_abandon(w);
+		return 0;
+	}
+	w->delta = 1;
+	w->base = base;
+	w->depth = depth + 1u;
+	CATALOG_LOG(store->log, "file_catalog/store", FLOG_DEBUG, "writing the version %llu as a delta on %llu, %u deep",
+	            (unsigned long long)number, (unsigned long long)base, (unsigned)w->depth);
+	return 1;
+}
+
+/* A DELTA THAT HELD TOO MUCH, written whole: version `number` read from
+ * the delta just written (at `from`) and its base, into a whole version's
+ * working file, named `number`. 1, or 0. */
+static int write_whole(const fzn_file_catalog_store_t *store, const char *from, uint64_t number)
+{
+	fzn_file_catalog_writer_t whole;
+	fzn_file_catalog_reader_t r;
+	fzn_file_catalog_entry_t *e;
+	int rc, ok;
+
+	if (open_whole(store, from, number, &r, 0u) != FZN_FILE_CATALOG_OK)
+		return 0;
+	if (!fzn_file_catalog_writer_open(&whole, store, number, r.made_us, r.device, r.root)) {
+		fzn_file_catalog_reader_close(&r);
+		return 0;
+	}
+	while ((rc = fzn_file_catalog_reader_next(&r, &e)) == 1)
+		if (!(e->step ? fzn_file_catalog_writer_unread(&whole, e->path, e->path_len, e->step, (int)e->error)
+		              : fzn_file_catalog_writer_entry(&whole, e)))
+			break;
+	fzn_file_catalog_reader_close(&r);
+	if (rc != 0) {
+		fzn_file_catalog_writer_abandon(&whole);
+		return 0;
+	}
+	ok = fzn_file_catalog_writer_finish(&whole, store, number);
+	return ok;
+}
+
 int fzn_file_catalog_writer_finish(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number)
 {
 	char named[FZN_FILE_CATALOG_DIR_MAX + 64u], dir[FZN_FILE_CATALOG_DIR_MAX + 32u];
@@ -567,6 +833,8 @@ int fzn_file_catalog_writer_finish(fzn_file_catalog_writer_t *w, const fzn_file_
 	uint8_t digest[32];
 	int dfd;
 
+	if (w->delta)
+		(void)group_end(w);
 	memcpy(digest, w->buf, 32u);
 	if (w->failed
 	    || fzn_file_catalog_row_end_build(w->body, FZN_FILE_CATALOG_BODY_MAX, w->entries, digest, &wrote) != SITU_OK
@@ -577,6 +845,37 @@ int fzn_file_catalog_writer_finish(fzn_file_catalog_writer_t *w, const fzn_file_
 		            (unsigned long long)number, w->path, strerror(errno));
 		fzn_file_catalog_writer_abandon(w);
 		return 0;
+	}
+	/* A DELTA PAST ITS SHARE of the version's paths is written whole: each
+	 * reading of it, and of every delta on it, would read both. */
+	if (w->delta && w->paths * 100u > (uint64_t)store->delta_share * (w->offered ? w->offered : 1u)) {
+		char held[FZN_FILE_CATALOG_DIR_MAX + 64u];
+		int ok;
+
+		CATALOG_LOG(w->log, "file_catalog/store", FLOG_INFO,
+		            "the version %llu as a delta holds %llu paths of %llu, past %u%%: written whole",
+		            (unsigned long long)number, (unsigned long long)w->paths, (unsigned long long)w->offered,
+		            (unsigned)store->delta_share);
+		ok = fzn_file_catalog_store_path(store, held, sizeof(held), "versions/.delta") && (unlink(held) == 0 || errno == ENOENT)
+		     && rename(w->path, held) == 0;
+		(void)close(w->fd);
+		w->fd = -1;
+		free(w->buf);
+		free(w->body);
+		free(w->out);
+		free(w->group);
+		free(w->group_path);
+		w->buf = w->body = w->out = w->group = NULL;
+		w->group_path = NULL;
+		if (!ok) {
+			CATALOG_LOG(w->log, "file_catalog/store", FLOG_ERR, "could not set the delta %s aside: %s", w->path,
+			            strerror(errno));
+			(void)unlink(w->path);
+			return 0;
+		}
+		ok = write_whole(store, held, number);
+		(void)unlink(held);
+		return ok;
 	}
 	/* NEVER OVER ONE THAT IS THERE: a version once written is not changed. */
 	if (link(w->path, named) != 0) {
@@ -595,9 +894,18 @@ int fzn_file_catalog_writer_finish(fzn_file_catalog_writer_t *w, const fzn_file_
 	free(w->buf);
 	free(w->body);
 	free(w->out);
-	w->buf = w->body = w->out = NULL;
-	CATALOG_LOG(w->log, "file_catalog/store", FLOG_INFO, "wrote the version %llu, %llu entries, as %s",
-	            (unsigned long long)number, (unsigned long long)w->entries, named);
+	free(w->group);
+	free(w->group_path);
+	w->buf = w->body = w->out = w->group = NULL;
+	w->group_path = NULL;
+	if (w->delta)
+		CATALOG_LOG(w->log, "file_catalog/store", FLOG_INFO,
+		            "wrote the version %llu as a delta on %llu, %u deep: %llu paths of %llu, as %s",
+		            (unsigned long long)number, (unsigned long long)w->base, (unsigned)w->depth,
+		            (unsigned long long)w->paths, (unsigned long long)w->offered, named);
+	else
+		CATALOG_LOG(w->log, "file_catalog/store", FLOG_INFO, "wrote the version %llu, %llu entries, as %s",
+		            (unsigned long long)number, (unsigned long long)w->entries, named);
 	return 1;
 }
 
@@ -612,12 +920,17 @@ void fzn_file_catalog_writer_abandon(fzn_file_catalog_writer_t *w)
 	free(w->buf);
 	free(w->body);
 	free(w->out);
-	w->buf = w->body = w->out = NULL;
+	free(w->group);
+	free(w->group_path);
+	w->buf = w->body = w->out = w->group = NULL;
+	w->group_path = NULL;
 }
 
 /* ---------------------------------------------------------------- reader */
 
 #define IN_CAP (1024u * 1024u)
+/* A `gone` frame as the merge sees it: no step a version's notes take. */
+#define GONE_STEP 0x100
 
 static int damaged(fzn_file_catalog_reader_t *r, const char *why)
 {
@@ -638,7 +951,7 @@ static int take(fzn_file_catalog_reader_t *r, size_t have, size_t n)
 			ssize_t got;
 
 			do
-				got = read(r->fd, r->in, IN_CAP);
+				got = read(r->fd, r->in, r->in_cap);
 			while (got < 0 && errno == EINTR);
 			if (got < 0)
 				return -1;
@@ -711,24 +1024,40 @@ static int path_ok(const uint8_t *p, size_t n)
 	return 1;
 }
 
-fzn_file_catalog_err_t fzn_file_catalog_reader_open(const fzn_file_catalog_store_t *store, uint64_t number,
-                                                    fzn_file_catalog_reader_t *r)
+/* THE NEXT FRAME'S KIND, not taken: 0 at the end of the file or where it
+ * could not be read. */
+static int peek_kind(fzn_file_catalog_reader_t *r)
 {
-	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	if (r->in_at == r->in_len) {
+		ssize_t got;
+
+		do
+			got = read(r->fd, r->in, r->in_cap);
+		while (got < 0 && errno == EINTR);
+		if (got <= 0)
+			return 0;
+		r->in_len = (size_t)got;
+		r->in_at = 0;
+	}
+	return r->in[r->in_at];
+}
+
+/* ONE VERSION'S OWN FILE opened at `path`: its head read, and a delta's
+ * base frame after it. */
+static fzn_file_catalog_err_t open_file(const fzn_file_catalog_store_t *store, const char *path, uint64_t number,
+                                        fzn_file_catalog_reader_t *r)
+{
 	fzn_file_catalog_row_frame_kind_t kind;
 	situ_view_t body, v;
 	situ_msg_t msg;
+	struct stat st;
 	int rc;
 
-	if (!store || !r)
-		return FZN_FILE_CATALOG_ERR_MALFORMED;
 	memset(r, 0, sizeof(*r));
 	r->fd = -1;
 	r->hash = store->hash;
 	r->log = store->log;
 	r->number = number;
-	if (!number || !fzn_file_catalog_version_path(store, path, sizeof(path), number))
-		return FZN_FILE_CATALOG_ERR_ABSENT;
 	if ((r->fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)) < 0) {
 		/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
 		const int why = errno;
@@ -737,9 +1066,13 @@ fzn_file_catalog_err_t fzn_file_catalog_reader_open(const fzn_file_catalog_store
 		            (unsigned long long)number, path, strerror(why));
 		return why == ENOENT ? FZN_FILE_CATALOG_ERR_ABSENT : FZN_FILE_CATALOG_ERR_STORE;
 	}
+	/* A DELTA IS SMALL: a read-ahead no larger than its file, since a
+	 * reading of a version holds one for every file under it. */
+	r->in_cap = fstat(r->fd, &st) == 0 && st.st_size >= 0 && (uint64_t)st.st_size < IN_CAP ? (size_t)st.st_size + 1u
+	                                                                                        : IN_CAP;
 	r->cap = FZN_FILE_CATALOG_FRAME_ROOM;
 	r->buf = malloc(r->cap);
-	r->in = malloc(IN_CAP);
+	r->in = malloc(r->in_cap);
 	r->path_buf = malloc(FZN_FILE_CATALOG_PATH_MAX + 1u);
 	r->target_buf = malloc(4096u);
 	if (!r->buf || !r->in || !r->path_buf || !r->target_buf || !fzn_file_catalog_chain_start(r->hash, r->buf)) {
@@ -763,6 +1096,142 @@ fzn_file_catalog_err_t fzn_file_catalog_reader_open(const fzn_file_catalog_store
 	r->device = fzn_file_catalog_row_head_device_get(v);
 	memcpy(r->root, fzn_file_catalog_row_head_root_ptr(v), fzn_file_catalog_row_head_root_len(v));
 	r->root[fzn_file_catalog_row_head_root_len(v)] = '\0';
+	if (peek_kind(r) == FZN_FILE_CATALOG_ROW_FRAME_KIND_BASE) {
+		if ((rc = next_frame(r, 1, &kind, &body, &msg)) != 1) {
+			fzn_file_catalog_reader_close(r);
+			return (fzn_file_catalog_err_t)rc;
+		}
+		if (body.limit != FZN_FILE_CATALOG_ROW_BASE_SIZE_FIXED || fzn_file_catalog_row_base_view(&msg, 0u, &v) != SITU_OK
+		    || fzn_file_catalog_row_base_validate(v) != SITU_OK || fzn_file_catalog_row_base_number_get(v) >= number) {
+			rc = damaged(r, "its base is not one");
+			fzn_file_catalog_reader_close(r);
+			return (fzn_file_catalog_err_t)rc;
+		}
+		r->base_number = fzn_file_catalog_row_base_number_get(v);
+		r->depth = fzn_file_catalog_row_base_depth_get(v);
+		memcpy(r->base_digest, fzn_file_catalog_row_base_digest_ptr(v), 32u);
+	}
+	return FZN_FILE_CATALOG_OK;
+}
+
+static fzn_file_catalog_err_t open_whole(const fzn_file_catalog_store_t *store, const char *path, uint64_t number,
+                                         fzn_file_catalog_reader_t *r, unsigned below)
+{
+	fzn_file_catalog_reader_t *d, *b;
+	fzn_file_catalog_err_t err;
+	char base_path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	uint32_t base_depth;
+
+	if ((err = open_file(store, path, number, r)) != FZN_FILE_CATALOG_OK || !r->base_number)
+		return err;
+	/* A DELTA: its own file read beside its base, read whole in turn. */
+	if (below >= FZN_FILE_CATALOG_DELTAS_LIMIT) {
+		err = (fzn_file_catalog_err_t)damaged(r, "more deltas stand under it than any version has");
+		fzn_file_catalog_reader_close(r);
+		return err;
+	}
+	d = malloc(sizeof(*d));
+	b = malloc(sizeof(*b));
+	if (!d || !b) {
+		free(d);
+		free(b);
+		fzn_file_catalog_reader_close(r);
+		return FZN_FILE_CATALOG_ERR_MEMORY;
+	}
+	*d = *r;
+	memset(r, 0, sizeof(*r));
+	r->fd = -1;
+	r->hash = d->hash;
+	r->log = d->log;
+	r->number = number;
+	r->made_us = d->made_us;
+	r->device = d->device;
+	memcpy(r->root, d->root, sizeof(r->root));
+	r->base_number = d->base_number;
+	r->depth = d->depth;
+	memcpy(r->base_digest, d->base_digest, 32u);
+	r->delta = d;
+	if (!(r->group = malloc(FZN_FILE_CATALOG_PATH_MAX + 1u))) {
+		free(b);
+		fzn_file_catalog_reader_close(r);
+		return FZN_FILE_CATALOG_ERR_MEMORY;
+	}
+	if (!fzn_file_catalog_version_path(store, base_path, sizeof(base_path), d->base_number)
+	    || (err = open_whole(store, base_path, d->base_number, b, below + 1u)) != FZN_FILE_CATALOG_OK) {
+		CATALOG_LOG(store->log, "file_catalog/store", FLOG_ERR,
+		            "the version %llu is a delta on the version %llu, which would not read: %s",
+		            (unsigned long long)number, (unsigned long long)d->base_number,
+		            fzn_file_catalog_err_str(err ? err : FZN_FILE_CATALOG_ERR_MALFORMED));
+		free(b);
+		fzn_file_catalog_reader_close(r);
+		return err == FZN_FILE_CATALOG_ERR_ABSENT || !err ? FZN_FILE_CATALOG_ERR_DAMAGED : err;
+	}
+	r->base = b;
+	base_depth = b->delta ? b->depth : 0u;
+	if (d->depth != base_depth + 1u || strcmp(b->root, d->root) != 0) {
+		err = (fzn_file_catalog_err_t)damaged(r, "its base is not the version it names");
+		fzn_file_catalog_reader_close(r);
+		return err;
+	}
+	return FZN_FILE_CATALOG_OK;
+}
+
+fzn_file_catalog_err_t fzn_file_catalog_reader_open(const fzn_file_catalog_store_t *store, uint64_t number,
+                                                    fzn_file_catalog_reader_t *r)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+
+	if (!store || !r)
+		return FZN_FILE_CATALOG_ERR_MALFORMED;
+	memset(r, 0, sizeof(*r));
+	r->fd = -1;
+	r->number = number;
+	r->log = store->log;
+	if (!number || !fzn_file_catalog_version_path(store, path, sizeof(path), number))
+		return FZN_FILE_CATALOG_ERR_ABSENT;
+	return open_whole(store, path, number, r, 0u);
+}
+
+fzn_file_catalog_err_t fzn_file_catalog_version_size(const fzn_file_catalog_store_t *store, uint64_t number,
+                                                     uint64_t *own, uint64_t *read, uint32_t *depth)
+{
+	fzn_file_catalog_reader_t r;
+	fzn_file_catalog_err_t err;
+	uint64_t total = 0, first = 0;
+	uint32_t d = 0;
+	int top = 1;
+
+	if (!store)
+		return FZN_FILE_CATALOG_ERR_MALFORMED;
+	while (number) {
+		char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+		struct stat st;
+		uint64_t next;
+
+		if (!fzn_file_catalog_version_path(store, path, sizeof(path), number))
+			return FZN_FILE_CATALOG_ERR_MALFORMED;
+		if ((err = open_file(store, path, number, &r)) != FZN_FILE_CATALOG_OK)
+			return err;
+		if (fstat(r.fd, &st) != 0) {
+			fzn_file_catalog_reader_close(&r);
+			return FZN_FILE_CATALOG_ERR_STORE;
+		}
+		if (top) {
+			first = (uint64_t)st.st_size;
+			d = r.depth;
+			top = 0;
+		}
+		total += (uint64_t)st.st_size;
+		next = r.base_number;
+		fzn_file_catalog_reader_close(&r);
+		number = next;
+	}
+	if (own)
+		*own = first;
+	if (read)
+		*read = total;
+	if (depth)
+		*depth = d;
 	return FZN_FILE_CATALOG_OK;
 }
 
@@ -928,8 +1397,29 @@ static int next_item(fzn_file_catalog_reader_t *r, int chain, fzn_file_catalog_e
 		if (chain && (memcmp(fzn_file_catalog_row_end_digest_ptr(v), digest, 32u) != 0
 		              || fzn_file_catalog_row_end_entries_get(v) != r->entries))
 			return damaged(r, "its end does not match what came before it");
+		memcpy(r->end_digest, fzn_file_catalog_row_end_digest_ptr(v), 32u);
 		r->ended = 1;
 		return 0;
+	}
+	if (kind == FZN_FILE_CATALOG_ROW_FRAME_KIND_GONE) {
+		/* A DELTA'S PATH GONE, given to the merge alone. */
+		if (!r->base_number || fzn_file_catalog_row_gone_view(&msg, 0u, body.limit, &v) != SITU_OK
+		    || fzn_file_catalog_row_gone_validate(v) != SITU_OK
+		    || !path_ok(fzn_file_catalog_row_gone_path_ptr(v), fzn_file_catalog_row_gone_path_len(v)))
+			return damaged(r, "a path said gone is not one, or not in a delta");
+		clear_xattrs(r);
+		e->n_extents = e->n_pieces = 0;
+		e->path = r->path_buf;
+		e->target = r->target_buf;
+		e->target[0] = '\0';
+		r->item_at = start;
+		e->step = GONE_STEP;
+		e->error = 0;
+		e->path_len = fzn_file_catalog_row_gone_path_len(v);
+		memcpy(e->path, fzn_file_catalog_row_gone_path_ptr(v), e->path_len);
+		e->path[e->path_len] = '\0';
+		*out = e;
+		return 1;
 	}
 	if (kind == FZN_FILE_CATALOG_ROW_FRAME_KIND_UNREAD) {
 		if (fzn_file_catalog_row_unread_view(&msg, 0u, body.limit, &v) != SITU_OK
@@ -983,13 +1473,135 @@ static int next_item(fzn_file_catalog_reader_t *r, int chain, fzn_file_catalog_e
 	return 1;
 }
 
+/* ------------------------------------------------- a delta read whole */
+
+#define LAYER_SHIFT 56u
+#define LAYER_ONE ((uint64_t)1u << LAYER_SHIFT)
+
+/* ONE SIDE ONE ITEM ON: 1, 0 at its end, or an error. */
+static int side_next(fzn_file_catalog_reader_t *r, int base)
+{
+	fzn_file_catalog_entry_t *x = NULL;
+	int rc = fzn_file_catalog_reader_next(base ? r->base : r->delta, &x);
+
+	if (rc < 0)
+		return rc;
+	if (base)
+		r->base_item = rc == 1 ? x : NULL;
+	else
+		r->delta_item = rc == 1 ? x : NULL;
+	return rc;
+}
+
+static int in_group(const fzn_file_catalog_reader_t *r, const fzn_file_catalog_entry_t *x)
+{
+	return x && x->path_len == r->group_len && memcmp(x->path, r->group, r->group_len) == 0;
+}
+
+static int give(fzn_file_catalog_reader_t *r, int base, fzn_file_catalog_entry_t **out)
+{
+	fzn_file_catalog_entry_t *x = base ? r->base_item : r->delta_item;
+
+	r->item_at = base ? r->base->item_at + LAYER_ONE : r->delta->item_at;
+	r->at = r->delta->at + r->base->at;
+	if (!x->step)
+		r->entries++;
+	*out = x;
+	return 1;
+}
+
+static void group_from(fzn_file_catalog_reader_t *r, const fzn_file_catalog_entry_t *x, int from)
+{
+	memcpy(r->group, x->path, x->path_len);
+	r->group[x->path_len] = '\0';
+	r->group_len = x->path_len;
+	r->from = from;
+}
+
+/* THE NEXT ITEM OF A DELTA READ WHOLE: each path from the delta where it
+ * has the path -- its items in full, or gone -- else from the base. */
+static int merge_next(fzn_file_catalog_reader_t *r, fzn_file_catalog_entry_t **out)
+{
+	int rc, c;
+
+	if (r->ended)
+		return 0;
+	if (!r->primed) {
+		if ((rc = side_next(r, 0)) < 0 || (rc = side_next(r, 1)) < 0)
+			return rc;
+		r->primed = 1;
+	}
+	for (;;) {
+		if (r->from) {
+			const int base = r->from == 2;
+
+			if ((rc = side_next(r, base)) < 0)
+				return rc;
+			if (in_group(r, base ? r->base_item : r->delta_item)
+			    && (base || r->delta_item->step != GONE_STEP))
+				return give(r, base, out);
+			r->from = 0;
+		}
+		if (!r->delta_item && !r->base_item) {
+			/* BOTH AT THEIR ENDS, each chain checked: the base must be the
+			 * version the delta was written against. */
+			if (memcmp(r->base->end_digest, r->base_digest, 32u) != 0)
+				return damaged(r, "its base's end is not the one it was written against");
+			memcpy(r->end_digest, r->delta->end_digest, 32u);
+			r->at = r->delta->at + r->base->at;
+			r->ended = 1;
+			return 0;
+		}
+		c = !r->delta_item ? 1
+		    : !r->base_item
+		            ? -1
+		            : fzn_file_catalog_path_cmp(r->delta_item->path, r->delta_item->path_len, r->base_item->path,
+		                                        r->base_item->path_len);
+		if (c > 0) {
+			group_from(r, r->base_item, 2);
+			return give(r, 1, out);
+		}
+		if (c == 0) {
+			/* THE BASE'S ITEMS OF THIS PATH, all of them, stood for by the
+			 * delta's. */
+			group_from(r, r->delta_item, 0);
+			while (in_group(r, r->base_item))
+				if ((rc = side_next(r, 1)) < 0)
+					return rc;
+		}
+		if (r->delta_item->step == GONE_STEP) {
+			if (c != 0)
+				return damaged(r, "it says a path is gone that its base has not");
+			if ((rc = side_next(r, 0)) < 0)
+				return rc;
+			continue;
+		}
+		group_from(r, r->delta_item, 1);
+		return give(r, 0, out);
+	}
+}
+
 int fzn_file_catalog_reader_next(fzn_file_catalog_reader_t *r, fzn_file_catalog_entry_t **e)
 {
-	return next_item(r, 1, e);
+	int rc;
+
+	if (r->delta)
+		return merge_next(r, e);
+	/* A FILE READ ALONE gives a `gone` only to the merge over it. */
+	if ((rc = next_item(r, 1, e)) == 1 && (*e)->step == GONE_STEP && !r->base_number)
+		return damaged(r, "a path said gone in a whole version");
+	return rc;
 }
 
 int fzn_file_catalog_reader_at(fzn_file_catalog_reader_t *r, uint64_t offset, fzn_file_catalog_entry_t **e)
 {
+	if (r->delta) {
+		if (offset < LAYER_ONE)
+			return fzn_file_catalog_reader_at(r->delta, offset, e);
+		return fzn_file_catalog_reader_at(r->base, offset - LAYER_ONE, e);
+	}
+	if (offset >= LAYER_ONE)
+		return FZN_FILE_CATALOG_ERR_MALFORMED;
 	if (lseek(r->fd, (off_t)offset, SEEK_SET) != (off_t)offset)
 		return FZN_FILE_CATALOG_ERR_STORE;
 	r->in_len = r->in_at = 0;
@@ -1002,6 +1614,15 @@ void fzn_file_catalog_reader_close(fzn_file_catalog_reader_t *r)
 {
 	if (!r)
 		return;
+	if (r->delta) {
+		fzn_file_catalog_reader_close(r->delta);
+		free(r->delta);
+	}
+	if (r->base) {
+		fzn_file_catalog_reader_close(r->base);
+		free(r->base);
+	}
+	free(r->group);
 	clear_xattrs(r);
 	free(r->item.xattrs);
 	free(r->item.extents);

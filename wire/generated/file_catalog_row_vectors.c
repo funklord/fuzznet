@@ -444,6 +444,53 @@ static void test_frame_end(void **state)
 	situ_check_bytes(buf, vector_frame_end, sizeof(buf));
 }
 
+/* base / first */
+static const uint8_t vector_base_first[FZN_FILE_CATALOG_ROW_BASE_SIZE_FIXED] = {
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55,
+};
+
+static void test_base_first(void **state)
+{
+	uint8_t     buf[FZN_FILE_CATALOG_ROW_BASE_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_base_first, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_FILE_CATALOG_ROW_BASE_SIZE_FIXED);
+	situ_check_eq(fzn_file_catalog_row_base_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_file_catalog_row_base_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_file_catalog_row_base_number_set(view, fzn_file_catalog_row_base_number_get(view));
+	fzn_file_catalog_row_base_depth_set(view, fzn_file_catalog_row_base_depth_get(view));
+	situ_check_bytes(buf, vector_base_first, sizeof(buf));
+}
+
+/* gone / file */
+static const uint8_t vector_gone_file[7u] = {
+	0x00, 0x00, 0x00, 0x03, 0x61, 0x2F, 0x62,
+};
+
+static void test_gone_file(void **state)
+{
+	uint8_t     buf[7u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_gone_file, sizeof(buf));
+	situ_msg_init(&msg, buf, 7u);
+	situ_check_eq(fzn_file_catalog_row_gone_view(&msg, 0, 7u, &view), SITU_OK);
+	situ_check_eq(fzn_file_catalog_row_gone_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_file_catalog_row_gone_path_len_set(&msg, view, fzn_file_catalog_row_gone_path_len_get(view));
+	situ_check_bytes(buf, vector_gone_file, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -457,6 +504,8 @@ int main(void)
 		situ_check_case(test_unread_denied),
 		situ_check_case(test_end_two),
 		situ_check_case(test_frame_end),
+		situ_check_case(test_base_first),
+		situ_check_case(test_gone_file),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

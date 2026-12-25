@@ -10,6 +10,14 @@
 // one that could not be read is an `unread` frame; the last frame is `end`,
 // whose digest chains every frame before it, so a file cut short or changed
 // is refused.
+//
+// A VERSION AS A DELTA (sec 2083): after its head, a `base` frame names the
+// version it is read against -- its number, how many deltas back the last
+// whole version is, and the digest that version's own end carried -- and
+// the paths that follow are only those whose items differ from the base's:
+// every item of such a path in full, as a whole version has them, or a
+// `gone` frame where the base had the path and this version has none.
+// Every other path is the base's. The chain covers the delta's own frames.
 
 target buffer;
 endian big;
@@ -22,6 +30,8 @@ enum frame_kind : u8 {
 	piece   = 5,
 	unread  = 6,
 	end     = 7,
+	base    = 8,
+	gone    = 9,
 	default = error,
 }
 
@@ -158,4 +168,19 @@ struct unread {
 struct end {
 	u64  entries;
 	u8   digest[32];
+}
+
+// WHAT A DELTA IS READ AGAINST: NUMBER the base version, DEPTH 1 where the
+// base is a whole version and one more than the base's otherwise, DIGEST the
+// digest the base's own `end` carried, so a base written over is refused.
+struct base {
+	u64  number [min = 1];
+	u32  depth [min = 1, max = 255];
+	u8   digest[32];
+}
+
+// A PATH THE BASE HAD AND THIS VERSION HAS NOT: every item of it gone.
+struct gone {
+	u32  path_len [max = 65535];
+	u8   path[path_len];
 }

@@ -469,6 +469,89 @@ situ_err_t fzn_file_catalog_row_end_validate(situ_view_t view)
 	return fzn_file_catalog_row_end_check(view, NULL);
 }
 
+situ_err_t fzn_file_catalog_row_base_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILE_CATALOG_ROW_BASE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* base.number [min = 1] */
+	if (fzn_file_catalog_row_base_number_get(view) < 1) {
+		*which = FZN_FILE_CATALOG_ROW_BASE_NUMBER_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* base.depth [min = 1] */
+	if (fzn_file_catalog_row_base_depth_get(view) < 1) {
+		*which = FZN_FILE_CATALOG_ROW_BASE_DEPTH_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* base.depth [max = 255] */
+	if (fzn_file_catalog_row_base_depth_get(view) > 255) {
+		*which = FZN_FILE_CATALOG_ROW_BASE_DEPTH_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_file_catalog_row_base_validate(situ_view_t view)
+{
+	return fzn_file_catalog_row_base_check(view, NULL);
+}
+
+situ_err_t fzn_file_catalog_row_gone_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILE_CATALOG_ROW_GONE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* gone.path_len [max = 65535] */
+	if (fzn_file_catalog_row_gone_path_len_get(view) > 65535) {
+		*which = FZN_FILE_CATALOG_ROW_GONE_PATH_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* gone.path: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 4u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be32(situ_base(view) + 0u))))) {
+		*which = FZN_FILE_CATALOG_ROW_GONE_PATH_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_file_catalog_row_gone_validate(situ_view_t view)
+{
+	return fzn_file_catalog_row_gone_check(view, NULL);
+}
+
 
 static situ_err_t fzn_file_catalog_row_entry_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
 {

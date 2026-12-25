@@ -193,7 +193,19 @@ typedef struct fzn_file_catalog_store {
 	/* How long a piece may be: FZN_FILE_CATALOG_PIECE_MAX unless a test
 	 * makes it short. */
 	uint64_t piece_max;
+	/* A VERSION AS A DELTA (sec 2083): a scan writes the paths that differ
+	 * from the newest version, read against it, until `deltas_max` deltas
+	 * stand on one whole version (0: every version whole), or the paths
+	 * written pass `delta_share` per cent of the version's, when it is
+	 * written whole. FZN_FILE_CATALOG_DELTAS_MAX and _DELTA_SHARE unless
+	 * the caller sets others after the store is opened. */
+	uint32_t deltas_max, delta_share;
 } fzn_file_catalog_store_t;
+
+#define FZN_FILE_CATALOG_DELTAS_MAX 16u
+#define FZN_FILE_CATALOG_DELTA_SHARE 25u
+/* At most, as the layout bounds a delta's depth. */
+#define FZN_FILE_CATALOG_DELTAS_LIMIT 255u
 
 fzn_file_catalog_err_t fzn_file_catalog_store_open(fzn_file_catalog_store_t *store, const char *dir, int create,
                                                    const fzn_hash_ops_t *hash, const fzn_aead_ops_t *aead,
@@ -203,13 +215,19 @@ void fzn_file_catalog_set_log(fzn_file_catalog_store_t *store, struct flog_t *lo
 
 /* A VERSION READ ITEM BY ITEM. `next` gives 1 with an item in `*e` (the
  * reader's until the next call), 0 at the end -- the end's digest checked
- * against every frame before it -- or an error. */
+ * against every frame before it -- or an error.
+ *
+ * A VERSION WRITTEN AS A DELTA (sec 2083) is read the same: its base read
+ * beside it, as a reader of its own, and each path given from the delta
+ * where the delta has it, else from the base, its `gone` skipped -- so
+ * every caller reads a whole version. Each file's own chain is checked to
+ * its end, and the base's end against the digest the delta names. */
 typedef struct fzn_file_catalog_reader {
 	int fd;
 	uint8_t *buf; /* the chain state, then a frame */
 	size_t cap;
 	uint8_t *in; /* read ahead */
-	size_t in_len, in_at;
+	size_t in_len, in_at, in_cap;
 	uint64_t at; /* the file offset of the next frame */
 	uint64_t item_at; /* and of the item last given */
 	uint64_t number, made_us, device, entries;
@@ -220,15 +238,39 @@ typedef struct fzn_file_catalog_reader {
 	char *path_buf, *target_buf;
 	const fzn_hash_ops_t *hash;
 	struct flog_t *log;
+	/* A DELTA'S: the version read against, how many deltas stand on the
+	 * whole version under it (0 for a whole one), and the digest its end
+	 * carried; and this file's own end's digest, once read. */
+	uint64_t base_number;
+	uint32_t depth;
+	uint8_t base_digest[32], end_digest[32];
+	/* A DELTA READ WHOLE: `delta` this version's own file, `base` the
+	 * version under it (a delta read whole itself, or a whole version);
+	 * NULL for a whole version, read from `fd`. The merge's state: each
+	 * side's item, and the path whose items are being given, and from
+	 * which side (1 the delta, 2 the base, 0 none). */
+	struct fzn_file_catalog_reader *delta, *base;
+	fzn_file_catalog_entry_t *delta_item, *base_item;
+	char *group;
+	size_t group_len;
+	int from, primed;
 } fzn_file_catalog_reader_t;
 
 fzn_file_catalog_err_t fzn_file_catalog_reader_open(const fzn_file_catalog_store_t *store, uint64_t number,
                                                     fzn_file_catalog_reader_t *r);
 int fzn_file_catalog_reader_next(fzn_file_catalog_reader_t *r, fzn_file_catalog_entry_t **e);
 /* THE ITEM AT `offset`, as `item_at` gave it, read again without the chain:
- * a restore's second pass, after a first that read the file whole. */
+ * a restore's second pass, after a first that read the file whole. Of a
+ * delta read whole, the top byte of `item_at` says how many bases down the
+ * item's file is. */
 int fzn_file_catalog_reader_at(fzn_file_catalog_reader_t *r, uint64_t offset, fzn_file_catalog_entry_t **e);
 void fzn_file_catalog_reader_close(fzn_file_catalog_reader_t *r);
+
+/* WHAT VERSION `number` COSTS ON DISK: its own file's bytes, and those of
+ * every version under it a reading of it opens; how many deltas stand on
+ * its whole version (0 where it is one). OK, or as reader_open answers. */
+fzn_file_catalog_err_t fzn_file_catalog_version_size(const fzn_file_catalog_store_t *store, uint64_t number,
+                                                     uint64_t *own, uint64_t *read, uint32_t *depth);
 
 /* A SCAN of `root`, an absolute path to a directory, into a new version --
  * or none, `number` then 0, where nothing but access times and facts moved
@@ -242,6 +284,12 @@ typedef struct fzn_file_catalog_scan_result {
 	 * where it was not, `lost` saying why for WALK_LOST (journal.h). */
 	uint64_t visited, marks;
 	int walk_why, lost;
+	/* THE VERSION WRITTEN (sec 2083): its file's bytes, and how many
+	 * deltas stand on its whole version, 0 where it is whole; `delta` where
+	 * it was begun as one (a delta past its share is written whole). */
+	uint64_t bytes;
+	uint32_t depth;
+	int delta;
 } fzn_file_catalog_scan_result_t;
 
 typedef void (*fzn_file_catalog_unread_fn)(void *ctx, const char *path, int step, int error);

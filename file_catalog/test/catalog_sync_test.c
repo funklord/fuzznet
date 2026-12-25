@@ -540,6 +540,20 @@ static void test_resume(void)
 	CHECK(same_versions("source", v2, "into", v2) && restore_from("into", v2, "restored2")
 	              && same_bytes("src/new1", "restored2/new1") && same_bytes("src/big", "restored2/big"),
 	      "the version pulled after a cut did not restore the tree");
+	/* A DELTA AT THE SOURCE, sent whole (sec 2083): the puller holds no
+	 * base for it, and keeps it whole. */
+	{
+		fzn_file_catalog_store_t a, b;
+		uint32_t at_source = 0, here = 9;
+
+		CHECK(open_store(&a, "source") && open_store(&b, "into")
+		              && fzn_file_catalog_version_size(&a, v2, NULL, NULL, &at_source) == FZN_FILE_CATALOG_OK
+		              && fzn_file_catalog_version_size(&b, v2, NULL, NULL, &here) == FZN_FILE_CATALOG_OK
+		              && at_source == 1u && here == 0u,
+		      "a version kept as a delta at the source was not pulled whole");
+		fzn_file_catalog_store_close(&a);
+		fzn_file_catalog_store_close(&b);
+	}
 }
 
 static void test_part(void)

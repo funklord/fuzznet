@@ -700,6 +700,184 @@ static void test_history(void)
 	fzn_file_catalog_store_close(&s);
 }
 
+/* TWO VERSIONS THE SAME in every attribute a version is made for and in
+ * every fact: what a delta read whole must give, against the same tree
+ * scanned into a store that keeps every version whole. */
+static int same_but_atime(fzn_file_catalog_store_t *a, uint64_t na, fzn_file_catalog_store_t *b, uint64_t nb,
+                          uint64_t *entries)
+{
+	fzn_file_catalog_reader_t ra, rb;
+	fzn_file_catalog_entry_t *ea, *eb;
+	int x, y, same = 1;
+
+	*entries = 0;
+	if (fzn_file_catalog_reader_open(a, na, &ra) != FZN_FILE_CATALOG_OK)
+		return 0;
+	if (fzn_file_catalog_reader_open(b, nb, &rb) != FZN_FILE_CATALOG_OK) {
+		fzn_file_catalog_reader_close(&ra);
+		return 0;
+	}
+	for (;;) {
+		uint32_t d;
+
+		x = fzn_file_catalog_reader_next(&ra, &ea);
+		y = fzn_file_catalog_reader_next(&rb, &eb);
+		if (x != 1 || y != 1)
+			break;
+		d = fzn_file_catalog_differs(ea, eb) & (FZN_FILE_CATALOG_DIFF_STATE | FZN_FILE_CATALOG_DIFF_FACTS);
+		if (strcmp(ea->path, eb->path) != 0 || ea->step != eb->step || d) {
+			fprintf(stderr, "  differs: \"%s\" (%d) against \"%s\" (%d): 0x%x\n", ea->path, ea->step, eb->path,
+			        eb->step, (unsigned)d);
+			same = 0;
+		}
+		if (!ea->step)
+			(*entries)++;
+	}
+	if (x != 0 || y != 0) {
+		fprintf(stderr, "  the versions end apart (%d, %d)\n", x, y);
+		same = 0;
+	}
+	fzn_file_catalog_reader_close(&ra);
+	fzn_file_catalog_reader_close(&rb);
+	return same;
+}
+
+static uint64_t own_bytes(fzn_file_catalog_store_t *s, uint64_t n)
+{
+	uint64_t own = 0;
+
+	return fzn_file_catalog_version_size(s, n, &own, NULL, NULL) == FZN_FILE_CATALOG_OK ? own : 0;
+}
+
+/* VERSIONS AS DELTAS, sec 2083: each read whole as the same tree scanned
+ * into a store keeping every version whole reads; a whole one every N; one
+ * past its share written whole; a base written over refused; a delta
+ * restored. */
+static void test_deltas(void)
+{
+	fzn_file_catalog_store_t d, w;
+	fzn_file_catalog_scan_result_t rd, rw;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_err_t err;
+	uint64_t entries = 0;
+	char name[64];
+
+	CHECK(mkdir(at("dt"), 0755) == 0, "the delta tree would not be made");
+	for (int i = 0; i < 4; i++) {
+		(void)snprintf(name, sizeof(name), "dt/d%d", i);
+		CHECK(mkdir(at(name), 0755) == 0, "a directory of the delta tree would not be made");
+		for (int k = 0; k < 15; k++) {
+			(void)snprintf(name, sizeof(name), "dt/d%d/f%02d", i, k);
+			put(name, name, strlen(name));
+		}
+	}
+	CHECK(open_store(&d, "dstore") && open_store(&w, "wstore"), "the delta stores would not open");
+	d.deltas_max = 2u;
+	d.delta_share = 50u;
+	w.deltas_max = 0u;
+	CHECK(scan(&d, "dt", 0, &err, &rd) == 1 && rd.depth == 0 && scan(&w, "dt", 0, &err, &rw) == 1,
+	      "the first scans were not whole versions");
+	/* A FILE'S BYTES, A MODE, ONE GONE, ONE NEW, AND ONE NOT READ. */
+	put("dt/d1/f03", "other bytes", 11);
+	(void)chmod(at("dt/d2/f07"), 0600);
+	(void)unlink(at("dt/d0/f00"));
+	put("dt/d3/new", "new", 3);
+	if (geteuid() != 0)
+		(void)chmod(at("dt/d3/f14"), 0);
+	err = FZN_FILE_CATALOG_OK;
+	CHECK(scan(&d, "dt", 0, &err, &rd) == 2 && rd.delta && rd.depth == 1, "version 2 was not a delta on 1");
+	CHECK(scan(&w, "dt", 0, &err, &rw) == 2 && !rw.delta && rw.depth == 0, "the whole store's version 2 was a delta");
+	CHECK(same_but_atime(&d, 2, &w, 2, &entries) && entries == 65u,
+	      "a delta read whole is not the version a whole scan writes");
+	CHECK(own_bytes(&d, 2) * 4u < own_bytes(&w, 2), "a delta of a few paths was not a fraction of the whole");
+	{
+		fzn_file_catalog_reader_t r;
+		fzn_file_catalog_entry_t *e;
+
+		CHECK(fzn_file_catalog_reader_open(&d, 2, &r) == FZN_FILE_CATALOG_OK && r.base_number == 1 && r.depth == 1,
+		      "version 2 did not say its base");
+		while (fzn_file_catalog_reader_next(&r, &e) == 1)
+			CHECK(strcmp(e->path, "d0/f00") != 0, "a path gone in the delta was read from its base");
+		fzn_file_catalog_reader_close(&r);
+	}
+	(void)chmod(at("dt/d3/f14"), 0644);
+	/* A SECOND DELTA, ON THE FIRST; THEN WHOLE, AS TWO ARE KEPT. */
+	(void)chmod(at("dt/d2/f07"), 0640);
+	CHECK(scan(&d, "dt", 0, &err, &rd) == 3 && rd.depth == 2 && scan(&w, "dt", 0, &err, &rw) == 3,
+	      "version 3 was not a delta two deep");
+	CHECK(same_but_atime(&d, 3, &w, 3, &entries), "a delta on a delta read whole is not the whole version");
+	(void)chmod(at("dt/d2/f07"), 0644);
+	CHECK(scan(&d, "dt", 0, &err, &rd) == 4 && rd.depth == 0 && scan(&w, "dt", 0, &err, &rw) == 4,
+	      "version 4 was not whole after two deltas");
+	CHECK(same_but_atime(&d, 4, &w, 4, &entries), "the whole version after deltas is not the whole scan's");
+	/* PAST THE SHARE: half the files' modes moved. */
+	(void)chmod(at("dt/d2/f07"), 0600);
+	CHECK(scan(&d, "dt", 0, &err, &rd) == 5 && rd.depth == 1 && scan(&w, "dt", 0, &err, &rw) == 5,
+	      "version 5 was not a delta");
+	for (int i = 0; i < 3; i++)
+		for (int k = 0; k < 15; k++) {
+			(void)snprintf(name, sizeof(name), "dt/d%d/f%02d", i, k);
+			(void)chmod(at(name), 0604);
+		}
+	CHECK(scan(&d, "dt", 0, &err, &rd) == 6 && rd.delta && rd.depth == 0 && scan(&w, "dt", 0, &err, &rw) == 6,
+	      "a delta past its share of the paths was not written whole");
+	CHECK(same_but_atime(&d, 6, &w, 6, &entries), "a delta written whole is not the whole scan's version");
+	{
+		struct stat st;
+
+		CHECK(stat(at("dstore/versions/.delta"), &st) != 0 && stat(at("dstore/versions/.making"), &st) != 0,
+		      "a delta written whole left a working file");
+	}
+	/* EVERY EARLIER VERSION STILL READ AS IT WAS. */
+	CHECK(same_but_atime(&d, 2, &w, 2, &entries) && same_but_atime(&d, 5, &w, 5, &entries),
+	      "an earlier delta no longer reads as it was");
+	/* A DELTA RESTORED, and its tree scanned again the same. */
+	CHECK(fzn_file_catalog_restore(&d, 3, at("dt-back"), on_unset, NULL, &rr) == FZN_FILE_CATALOG_OK
+	              && rr.entries == 65u,
+	      "a delta two deep would not restore");
+	{
+		fzn_file_catalog_store_t t;
+		fzn_file_catalog_scan_result_t rt;
+
+		CHECK(open_store(&t, "dback-store") && scan(&t, "dt-back", 0, &err, &rt) == 1,
+		      "the restored delta would not scan");
+		CHECK(same_versions(&d, 3, &t, 1), "a delta restored is not the tree it was");
+		fzn_file_catalog_store_close(&t);
+	}
+	/* A BASE WRITTEN OVER: the delta on it refused, not read as another. */
+	{
+		char from[512], to[512];
+		int in, out;
+		ssize_t n;
+		uint8_t buf[65536];
+		fzn_file_catalog_reader_t r;
+		fzn_file_catalog_entry_t *e;
+		int rc;
+
+		(void)snprintf(from, sizeof(from), "%s", at("wstore/versions/000000000001"));
+		(void)snprintf(to, sizeof(to), "%s", at("dstore/versions/000000000001"));
+		(void)chmod(to, 0600);
+		in = open(from, O_RDONLY);
+		out = open(to, O_WRONLY | O_TRUNC);
+		while (in >= 0 && out >= 0 && (n = read(in, buf, sizeof(buf))) > 0)
+			if (write(out, buf, (size_t)n) != n)
+				break;
+		if (in >= 0)
+			(void)close(in);
+		if (out >= 0)
+			(void)close(out);
+		CHECK(fzn_file_catalog_reader_open(&d, 2, &r) == FZN_FILE_CATALOG_OK, "the delta would not open");
+		while ((rc = fzn_file_catalog_reader_next(&r, &e)) == 1)
+			;
+		CHECK(rc == FZN_FILE_CATALOG_ERR_DAMAGED, "a delta read over a base written over was not refused");
+		fzn_file_catalog_reader_close(&r);
+		CHECK(fzn_file_catalog_restore(&d, 2, at("dt-never"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_DAMAGED,
+		      "a delta over a base written over was restored");
+	}
+	fzn_file_catalog_store_close(&d);
+	fzn_file_catalog_store_close(&w);
+}
+
 /* WHAT IS REFUSED, and what is said. */
 static void test_refusals(void)
 {
@@ -707,6 +885,8 @@ static void test_refusals(void)
 	fzn_file_catalog_scan_result_t res;
 	fzn_file_catalog_restore_result_t rr;
 	fzn_file_catalog_err_t err;
+	uint64_t whole;
+	char whole_path[64];
 	int fd;
 
 	/* ANOTHER ROOT into the same store. */
@@ -741,10 +921,27 @@ static void test_refusals(void)
 	(void)chmod(at("store"), 0700);
 	/* A DAMAGED VERSION: refused, and nothing restored from it. */
 	CHECK(open_store(&s, "store"), "the store would not open");
-	(void)chmod(at("store/versions/000000000003"), 0600);
+	/* THE WHOLE VERSION UNDER 5, a delta (sec 2083): which one depends on
+	 * what the scans' access times put past the share. */
+	{
+		fzn_file_catalog_reader_t r;
+		uint32_t depth = 0;
+
+		whole = 5;
+		while (fzn_file_catalog_reader_open(&s, whole, &r) == FZN_FILE_CATALOG_OK && r.base_number) {
+			whole = r.base_number;
+			fzn_file_catalog_reader_close(&r);
+		}
+		fzn_file_catalog_reader_close(&r);
+		CHECK(fzn_file_catalog_version_size(&s, 5, NULL, NULL, &depth) == FZN_FILE_CATALOG_OK && depth >= 1
+		              && whole < 5,
+		      "version 5 of the history is not a delta");
+		(void)snprintf(whole_path, sizeof(whole_path), "store/versions/%012llu", (unsigned long long)whole);
+	}
+	(void)chmod(at(whole_path), 0600);
 	/* ONE LETTER OF A NAME, which every frame's own checks let pass:
 	 * only the chain to the end can see it. */
-	if ((fd = open(at("store/versions/000000000003"), O_RDWR)) >= 0) {
+	if ((fd = open(at(whole_path), O_RDWR)) >= 0) {
 		static uint8_t all[1 << 20];
 		ssize_t n = pread(fd, all, sizeof(all), 0);
 		uint8_t *hit = n > 0 ? memmem(all, (size_t)n, "plain-again", 11) : NULL;
@@ -756,9 +953,13 @@ static void test_refusals(void)
 		}
 		(void)close(fd);
 	}
-	CHECK(fzn_file_catalog_restore(&s, 3, at("from-damaged"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_DAMAGED
+	CHECK(fzn_file_catalog_restore(&s, whole, at("from-damaged"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_DAMAGED
 	              && access(at("from-damaged"), F_OK) != 0,
 	      "a damaged version was restored, or something made from it");
+	/* AND A DELTA ON IT, which reads it. */
+	CHECK(fzn_file_catalog_restore(&s, 5, at("from-damaged"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_DAMAGED
+	              && access(at("from-damaged"), F_OK) != 0,
+	      "a delta on a damaged version was restored, or something made from it");
 	fzn_file_catalog_store_close(&s);
 	/* WHAT CANNOT BE READ is said, and the version says so. */
 	(void)mkdir(at("locked"), 0700);
@@ -824,6 +1025,7 @@ int main(void)
 	test_round_trip();
 	test_identity();
 	test_history();
+	test_deltas();
 	test_refusals();
 #ifdef FZN_FLOG_ON
 	CHECK(seen.scan_info >= 1, "a scan was not logged at info under file_catalog/scan");

@@ -11,6 +11,11 @@
 # A struct's size is a bare number where it is fixed, `min..max` where
 # it is bounded, and `min..` where nothing bounds it.
 
+struct base size=44 repr=ValueConverted atomic=NonAtomic
+  base.number                            offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  base.depth                             offset=AbsoluteStatic(0x08) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  base.digest                            offset=AbsoluteStatic(0x0C) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+
 struct end size=40 repr=ValueConverted atomic=NonAtomic
   end.entries                            offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   end.digest                             offset=AbsoluteStatic(0x08) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -61,6 +66,10 @@ struct frame size=5..200005 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   frame.what                             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   frame.body_len                         offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   frame.body                             offset=AbsoluteStatic(0x05) size=Bounded(0, 200000) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct gone size=4..65539 mutate=Shifting repr=ValueConverted
+  gone.path_len                          offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  gone.path                              offset=AbsoluteStatic(0x04) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
 struct head size=36..4131 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   head.magic                             offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

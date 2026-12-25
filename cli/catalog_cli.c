@@ -25,11 +25,14 @@
 #include <unistd.h>
 
 const char fzn_catalog_cli_usage[] =
-        "  catalog-scan [--store DIR] [--digest-only] [--walk] ROOT\n"
+        "  catalog-scan [--store DIR] [--digest-only] [--walk] [--full-every N] [--full-share PCT] ROOT\n"
         "                      a new version of the file catalog of ROOT, every attribute\n"
         "                      and the bytes; none where only access times moved. Where\n"
         "                      catalog-watch keeps a journal, only what it marked is read\n"
-        "                      again; --walk walks the whole tree whatever it says\n"
+        "                      again; --walk walks the whole tree whatever it says. A version\n"
+        "                      is kept as what changed since the last, and whole once N such\n"
+        "                      stand on the last whole one (16; 0 keeps every one whole) or\n"
+        "                      once what changed passes PCT per cent of the paths (25)\n"
         "  catalog-watch --root ROOT [--store DIR] [--inotify]\n"
         "                      keep a journal of what moves in ROOT until stopped (^C), so\n"
         "                      that a scan reads what changed and not the whole tree:\n"
@@ -59,6 +62,7 @@ typedef struct opts {
 	const char *store;
 	const char *at;
 	const char *host, *root, *into;
+	const char *full_every, *full_share;
 	int digest_only, help, revoke, walk, inotify;
 	char **args;
 	int n_args;
@@ -139,6 +143,10 @@ static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_diges
 			o->digest_only = 1;
 		} else if (takes_digest && strcmp(argv[i], "--walk") == 0) {
 			o->walk = 1;
+		} else if (takes_digest && strcmp(argv[i], "--full-every") == 0 && i + 1 < argc) {
+			o->full_every = argv[++i];
+		} else if (takes_digest && strcmp(argv[i], "--full-share") == 0 && i + 1 < argc) {
+			o->full_share = argv[++i];
 		} else if (watch && strcmp(argv[i], "--root") == 0 && i + 1 < argc) {
 			o->root = argv[++i];
 		} else if (watch && strcmp(argv[i], "--inotify") == 0) {
@@ -253,8 +261,36 @@ static int do_scan(const opts_t *o)
 		say(tr("cannot scan %s: %s\n"), o->args[0], strerror(errno));
 		return 1;
 	}
+	{
+		uint64_t n = 0;
+
+		if (o->full_every && !(strcmp(o->full_every, "0") == 0 || number_of(o->full_every, &n))) {
+			say("%s", tr("--full-every takes how many versions may be kept as changes, 0 or more\n"));
+			return 2;
+		}
+		if (n > FZN_FILE_CATALOG_DELTAS_LIMIT) {
+			say(tr("--full-every takes at most %u\n"), (unsigned)FZN_FILE_CATALOG_DELTAS_LIMIT);
+			return 2;
+		}
+		if (o->full_share && (!number_of(o->full_share, &n) || n > 100u)) {
+			say("%s", tr("--full-share takes a per cent, 1 to 100\n"));
+			return 2;
+		}
+	}
 	if (!open_store(o, &store, 1))
 		return 1;
+	if (o->full_every) {
+		uint64_t n = 0;
+
+		(void)number_of(o->full_every, &n);
+		store.deltas_max = (uint32_t)n;
+	}
+	if (o->full_share) {
+		uint64_t n = 0;
+
+		(void)number_of(o->full_share, &n);
+		store.delta_share = (uint32_t)n;
+	}
 	err = (o->walk ? fzn_file_catalog_scan_walk : fzn_file_catalog_scan)(&store, root, o->digest_only, on_unread, NULL,
 	                                                                     &res);
 	fzn_file_catalog_store_close(&store);
@@ -274,7 +310,12 @@ static int do_scan(const opts_t *o)
 		       (unsigned long long)res.changed, (unsigned long long)res.removed,
 		       (unsigned long long)res.pieces_put, (unsigned long long)res.reused,
 		       (unsigned long long)res.bytes_read);
-	else
+	if (res.number && res.depth)
+		printf(tr("kept as what changed since version %llu: %llu bytes, %u since the last whole version\n"),
+		       (unsigned long long)(res.number - 1u), (unsigned long long)res.bytes, (unsigned)res.depth);
+	else if (res.number)
+		printf(tr("kept whole: %llu bytes\n"), (unsigned long long)res.bytes);
+	if (!res.number)
 		printf(tr("no new version: %s is as version %llu has it, but for access times and facts\n"), root,
 		       (unsigned long long)store.latest);
 	if (res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED)
@@ -517,8 +558,16 @@ static int do_list(const opts_t *o)
 				       fzn_file_catalog_err_str((fzn_file_catalog_err_t)rc));
 				status = 1;
 			} else {
-				printf(tr("%llu  %s UTC  %s  %llu entries, %llu not read\n"), (unsigned long long)n, when,
-				       r.root, (unsigned long long)entries, (unsigned long long)unread);
+				uint64_t own = 0;
+
+				(void)fzn_file_catalog_version_size(&store, n, &own, NULL, NULL);
+				printf(tr("%llu  %s UTC  %s  %llu entries, %llu not read, "), (unsigned long long)n, when, r.root,
+				       (unsigned long long)entries, (unsigned long long)unread);
+				if (r.base_number)
+					printf(tr("kept as what changed since %llu, %llu bytes\n"), (unsigned long long)r.base_number,
+					       (unsigned long long)own);
+				else
+					printf(tr("kept whole, %llu bytes\n"), (unsigned long long)own);
 			}
 			fzn_file_catalog_reader_close(&r);
 		}
