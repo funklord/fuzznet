@@ -60,6 +60,27 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"rpc-group-id-text-refused",
+		"local/rpc.c",
+		"\tif (!group_len || (!by_id && group_len > FZN_RPC_PEER_NAME_MAX)) return encode_failed(c);\n",
+		"\tif (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);\n",
+		"a group's id at a node that reads no binary is refused unasked as a name too long; rpc_test -- sec 2073",
+	),
+	(
+		"rpc-group-at-id-unstripped",
+		"local/rpc.c",
+		"\tif (group_len == 65 && group_id_hex(group, group_len)) group++, group_len--;\n\tif (!group_len || (group_len != 64 &&",
+		"\tif (!group_len || (group_len != 64 &&",
+		"a group's `@ID` is refused as a name too long; rpc_test -- sec 2073",
+	),
+	(
+		"call-watch-others-unsaid",
+		"cli/node_cli.c",
+		"audio\", who, others);\n",
+		"audio\", who, \"\");\n",
+		"call-watch's ring line says nobody else rung; live_group_call a only -- sec 2073",
+	),
+	(
 		"file-catalog-mode-loses-setid",
 		"file_catalog/scan.c",
 		"\te.mode = sx.stx_mode & 07777u;\n",

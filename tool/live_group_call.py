@@ -6,7 +6,8 @@ Three stores over loopback, A a contact of B and of C, each host running through
        and each is told who else is rung (sec 2054): `list call`'s seventh field
        C's user at B, B's at C, and C's at A beside B as the first rung; and
        `fuzznet call-list` on B says "with ada  also rung: someone else", C
-       being no contact of B's. Against a hub
+       being no contact of B's; `fuzznet call-watch` on B and C says
+       `ring ID audio ada also +1` (sec 2073). Against a hub
        that names nobody else, the field is `-` or absent
     b  both answer; A holds it up
     c  A sends a frame; B and C each read it
@@ -192,7 +193,9 @@ def main(argv):
 			for who in ("b", "c"):
 				started[who].wait_for(HOSTS_RE, "%s holding A's host" % who.upper(), within=HOSTS_S)
 
-			# a: A RINGS B AND C.
+			# a: A RINGS B AND C, each one's call-watch started first.
+			for who in ("b", "c"):
+				watches["a" + who] = watcher(cli, socks[who])
 			rung = ask(socks["a"], "add call bea,cy audio").split()
 			if len(rung) != 2 or rung[0] != "ok":
 				raise failed("a: add call answered %r" % rung)
@@ -211,6 +214,13 @@ def main(argv):
 			said = cli_said(cli, socks["b"], "call-list")
 			if "with ada  also rung: someone else" not in said:
 				raise failed("a: call-list on B said %r, not C rung beside it" % said)
+			# a: AND THE RING LINE SAYS IT, sec 2073: the other no contact here.
+			for who in ("b", "c"):
+				w = watches.pop("a" + who)
+				until("a: %s's call-watch never said who else is rung, saying %r"
+				      % (who.upper(), w.said()),
+				      lambda: "ring %s audio ada also +1" % call in w.said())
+				w.stop()
 			print("livecheck: a: A rang B and C at once, both hold it ringing in, and each "
 			      "is told who else is rung")
 

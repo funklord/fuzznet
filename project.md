@@ -102818,3 +102818,40 @@ executable bit opened, words a shell runs with it refused, `.jnlp` refused.
 `open-runs-handler-unasked`, `open-runs-handler-command-unread`,
 `photo-while-sending-dropped`, `open-runs-exec-bit-alone`, each applied by hand and caught;
 `open-runs-exec-bit-unread` moved to the new site.
+
+## 2073. A group asked by its id at a node that reads no binary, and who else rings on call-watch's line, 2026-12-25 {#group-id-text-others-watched}
+
+Status:  settled 2026-12-25
+Decides: group-id-text-others-watched
+
+Three items from fuzzypickles (20261225T1506Z), taking 41f9f598.
+
+**A group's id refused unasked.** `fzn_rpc_group_lines` (and `_page`, `_after`) with a group's
+64-hex id, at a node that answers no binary, fell back to the verb through
+`group_lines_text_from`, which refused anything longer than `FZN_RPC_PEER_NAME_MAX` (32) as
+"the request could not be built -- a name too long?" before asking anything. The verb has read
+`list message @ID` since sec 1096. Now an id -- 64 hex, or `@` and them -- is asked as `@ID`;
+`_page` and `_after` also take the `@ID` form, read as the id, where the header's "without its
+`@`" had made 65 bytes a name too long.
+
+**Who else rings, on call-watch's line.** Sec 2054 told every end who else a call of several
+rings but left `call-watch` as it was. Its ring line is now `ring ID audio|video [WHO] [also
+NAME... [+N]]`: the fields before stay as they were, so a reader of the rest of the line still
+reads the caller first; after `also` each other user rung who is a contact here, quoted as sec
+2037 quotes a name -- and quoted too where the name is the word `also` or begins with `+`, so
+neither reads as the marker or the count -- then `+N` for those who are no contact or were not
+named (past `FZN_RPC_OTHERS_MAX`). Nothing is added for a call of two or a group's call. The
+usage text says it. A `missed` line is unchanged: who else was rung is no use once it stopped.
+
+**A host waiting to join, slow to stop: dropped.** fuzzypickles saw it take 5-10 s now and then
+(3 of ~40 suites), and then found the daemon waiting for the disk (`jbd2_log_wait_commit`) on a
+machine running two suites at once. The invite's asking (`invite_tick`) is a step of the serving
+loop, which checks the stop flag every pass; nothing was changed for it.
+
+**Tests**, failing before: rpc_test -- a group's id, its `@ID`, and its `@ID` after a place, at a
+node that reads no binary, each asked as `list message @ID 0` (refused unasked at 379efaf8).
+`tool/live_group_call.py` a -- B's and C's call-watch, started before A rings both, each say
+`ring ID audio ada also +1`, the other no contact of theirs (at 379efaf8 the line ends at `ada`).
+
+**Sabotage:** `rpc-group-id-text-refused`, `rpc-group-at-id-unstripped` (rpc_test) and
+`call-watch-others-unsaid` (live_group_call a), each applied by hand and caught.

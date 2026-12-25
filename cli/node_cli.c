@@ -650,7 +650,9 @@ static const char *const usage_pieces[] = {
 	      "                 NAME, 1:05\", a group's \"cy called everyone in GROUP,\n"
 	      "                 2:05\")\n"
 	      "  call-watch                                  (prints `ring ID audio|video [NAME]` when a\n"
-	      "                 call starts ringing for this user, `missed ID REASON [NAME]`\n"
+	      "                 call starts ringing for this user, and after it `also NAME...\n"
+	      "                 [+N]` where a call of several rings others too, N those\n"
+	      "                 who are no contact; `missed ID REASON [NAME]`\n"
 	      "                 when one stopped unanswered, `quiet` when none rings any\n"
 	      "                 more; a group's call says `NAME in GROUP`, either name\n"
 	      "                 in double quotes where it holds a space (`\"Bo in Town\" in\n"
@@ -1672,11 +1674,42 @@ static void caller_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char *out, size
 	else snprintf(out, cap, "%s%s", name[0] ? " " : "", name);
 }
 
-/* `ring ID audio|video [WHO]`, WHO as `caller_words` says it. */
+/* WHO ELSE THE CALL RINGS, sec 2073, as the ring line's last words, after
+ * WHO: ` also NAME... [+N]`, each a contact's name as `caller_words` quotes
+ * one -- and in double quotes too where it is the word `also` or begins
+ * with `+`, so neither reads as the marker or the count -- then `+N` for N
+ * rung who are no contact here or were not named (sec 2054's OTHERS names
+ * at most FZN_RPC_OTHERS_MAX). Empty for a call of two and a group's call,
+ * so a ring line from before reads as it did. */
+static void others_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char *out, size_t cap) {
+	out[0] = '\0';
+	if (!e->others_total) return;
+	size_t at = (size_t)snprintf(out, cap, " also");
+	size_t unnamed = e->others_total > e->n_others ? (size_t)(e->others_total - e->n_others) : 0u;
+	for (size_t i = 0; i < e->n_others && at < cap; i++) {
+		char name[FZN_RPC_PEER_NAME_MAX + 1] = "", quoted[2 * FZN_RPC_PEER_NAME_MAX + 3];
+		if (!fzn_rpc_user_name(c, e->others[i], name, sizeof name) || !name[0]) {
+			unnamed++;
+			continue;
+		}
+		const char *word = fzn_rpc_quoted_name(name, quoted, sizeof quoted);
+		if (word == name && (strcmp(name, "also") == 0 || name[0] == '+')) {
+			snprintf(quoted, sizeof quoted, "\"%s\"", name);
+			word = quoted;
+		}
+		at += (size_t)snprintf(out + at, cap - at, " %s", word);
+	}
+	if (unnamed && at < cap) snprintf(out + at, cap - at, " +%zu", unnamed);
+}
+
+/* `ring ID audio|video [WHO] [also NAME... [+N]]`, WHO as `caller_words`
+ * says it and who else is rung as `others_words` does. */
 static void say_ring(fzn_rpc_t *c, const fzn_rpc_entry_t *e) {
 	char who[4 * FZN_RPC_PEER_NAME_MAX + 16];
+	static char others[FZN_RPC_OTHERS_MAX * (2 * FZN_RPC_PEER_NAME_MAX + 4) + 32];
 	caller_words(c, e, who, sizeof who);
-	printf("ring %s %s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", who);
+	others_words(c, e, others, sizeof others);
+	printf("ring %s %s%s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", who, others);
 }
 
 /* `missed ID REASON [WHO]`, as `ring` says its caller. */
