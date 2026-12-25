@@ -64,7 +64,8 @@ static struct {
 	int used;
 	fzn_persist_slot_t slot;
 	uint8_t subject[32];
-	uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
+	/* A WHOLE PIECE OF DISOWNS, sec 2062, the largest row kept here. */
+	uint8_t bytes[FZN_CONTACT_DEVICE_MAX > 4096u ? FZN_CONTACT_DEVICE_MAX : 4096u];
 	size_t len;
 } rows[ROWS];
 
@@ -1892,6 +1893,147 @@ static void test_lines_told_back(void)
 	      "a line told short of its text is taken, or a line told is taken for a record");
 }
 
+static uint8_t group_seen[32], disown_answer;
+static int disown_grouped;
+
+static uint8_t group_line_taken(void *ctx, const uint8_t device_key[32], const uint8_t group[32], const uint8_t id[16],
+                                uint64_t stime, const char *text, size_t len)
+{
+	memcpy(group_seen, group, 32u);
+	return line_taken(ctx, device_key, id, stime, text, len);
+}
+
+static uint8_t disown_taken(void *ctx, const uint8_t *group, const uint8_t id[16])
+{
+	(void)ctx;
+	disown_grouped = group != NULL;
+	if (group)
+		memcpy(group_seen, group, 32u);
+	memcpy(line_id, id, 16u);
+	return disown_answer;
+}
+
+/* WHAT A GROUP'S LINE, A DISOWN AND THE ALARM KEEP AND SAY, sec 2062: which host sealed a group
+ * line and its own id, by group and filed id; how far a device was told of in a group, apart
+ * from its line between the two and from another group's; GROUP_LINE_TOLD, LINE_DISOWN and their
+ * answers whole and refused short; the disowns asked of a contact kept once each, in pieces past
+ * one, and let go whichever is answered; and the alarm's table read back, its empty slots not
+ * kept. */
+static void test_group_lines_and_disowns(void)
+{
+	static const uint8_t id[16] = { 5, 5, 5 }, filed[16] = { 7, 7 }, other_id[16] = { 8 };
+	uint8_t group[32], group2[32], host[32], own_id[16], request[FZN_CONTACT_DEVICES_GROUP_LINE_TOLD_MAX + 1u], reply[32];
+	fzn_contact_lines_told_t t, back;
+	fzn_contact_disown_t d;
+	fzn_contact_told_alarm_t alarms[FZN_CONTACT_TOLD_ALARMS_MAX], read[FZN_CONTACT_TOLD_ALARMS_MAX];
+	size_t len = 0, n, i, count;
+	int all, once;
+
+	memset(rows, 0, sizeof(rows));
+	memset(group, 0xc1, sizeof(group));
+	memset(group2, 0xc2, sizeof(group2));
+	CHECK(fzn_contact_group_line_from_keep(&STORE, &HASH, group, filed, phone, id, 99u)
+	              && fzn_contact_group_line_from_get(&STORE, &HASH, group, filed, host, own_id) && !memcmp(host, phone, 32u)
+	              && !memcmp(own_id, id, 16u) && !fzn_contact_group_line_from_get(&STORE, &HASH, group2, filed, host, own_id)
+	              && !fzn_contact_group_line_from_get(&STORE, &HASH, group, other_id, host, own_id)
+	              && !fzn_contact_line_from_get(&STORE, &HASH, group, filed, host, NULL),
+	      "which host sealed a group's line does not read back, or reads back for another line or as a line between two");
+	memset(&t, 0, sizeof(t));
+	t.told = 3u;
+	t.done = 1;
+	CHECK(fzn_contact_group_lines_told_put(&STORE, &HASH, phone, group, &t)
+	              && fzn_contact_group_lines_told_get(&STORE, &HASH, phone, group, &back) && back.done && back.told == 3u
+	              && fzn_contact_group_lines_told_get(&STORE, &HASH, phone, group2, &back) && !back.done
+	              && fzn_contact_lines_told_get(&STORE, &HASH, phone, &back) && !back.done
+	              && fzn_contact_group_lines_told_forget(&STORE, &HASH, phone, group)
+	              && fzn_contact_group_lines_told_get(&STORE, &HASH, phone, group, &back) && !back.done,
+	      "how far a device was told of in a group reads for another group, or for its lines between two, or stays");
+	CHECK(fzn_contact_devices_group_line_told(phone, group, id, 4444u, "night", 5u, request, sizeof(request), &len)
+	              && len == 2u + 32u + 32u + 16u + 8u + 2u + 5u
+	              && !fzn_contact_devices_group_line_told(phone, group, id, 1u, line_text, 513u, request, sizeof(request), &len),
+	      "a group's line is not told, or one past its length is");
+	(void)fzn_contact_devices_group_line_told(phone, group, id, 4444u, "night", 5u, request, sizeof(request), &len);
+	line_answer = FZN_CONTACT_LINE_OWN;
+	n = fzn_contact_devices_group_line_told_answer(request, len, group_line_taken, NULL, reply, sizeof(reply));
+	CHECK(n == FZN_CONTACT_DEVICES_LINE_TAKEN_LEN && !memcmp(group_seen, group, 32u) && !memcmp(line_device, phone, 32u)
+	              && !memcmp(line_id, id, 16u) && line_stime == 4444u && line_len == 5u && !memcmp(line_text, "night", 5u)
+	              && fzn_contact_devices_line_taken_reply(reply, n, id) == FZN_CONTACT_LINE_OWN,
+	      "a group's line told is not handed on whole, or its answer not read as given");
+	CHECK(!fzn_contact_devices_group_line_told_answer(request, len - 1u, group_line_taken, NULL, reply, sizeof(reply))
+	              && !fzn_contact_devices_line_told_answer(request, len, line_taken, NULL, reply, sizeof(reply)),
+	      "a group's line told short is taken, or taken for a line between two");
+	/* LINE_DISOWN, between two and in a group. */
+	CHECK(fzn_contact_devices_line_disown(NULL, id, request, sizeof(request), &len) && len == FZN_CONTACT_DEVICES_LINE_DISOWN_LEN,
+	      "a disown is not written, or not at its length");
+	disown_answer = FZN_CONTACT_DISOWN_MARKED;
+	disown_grouped = 1;
+	n = fzn_contact_devices_line_disown_answer(request, len, disown_taken, NULL, reply, sizeof(reply));
+	CHECK(n == FZN_CONTACT_DEVICES_LINE_DISOWNED_LEN && !disown_grouped && !memcmp(line_id, id, 16u)
+	              && fzn_contact_devices_line_disowned_reply(reply, n, id) == FZN_CONTACT_DISOWN_MARKED
+	              && fzn_contact_devices_line_disowned_reply(reply, n, other_id) == -1,
+	      "a disown between two is handed on as a group's, or its answer not read as given");
+	(void)fzn_contact_devices_line_disown(group, id, request, sizeof(request), &len);
+	disown_answer = FZN_CONTACT_DISOWN_NONE + 1u;
+	n = fzn_contact_devices_line_disown_answer(request, len, disown_taken, NULL, reply, sizeof(reply));
+	CHECK(n && disown_grouped && !memcmp(group_seen, group, 32u)
+	              && fzn_contact_devices_line_disowned_reply(reply, n, id) == FZN_CONTACT_DISOWN_REFUSED
+	              && !fzn_contact_devices_line_disown_answer(request, len - 1u, disown_taken, NULL, reply, sizeof(reply))
+	              && fzn_contact_devices_line_disowned_reply(reply, n - 1u, id) == -1,
+	      "a group's disown loses its group, an outcome past the last is not refused, or one short is taken");
+	/* THE DISOWNS ASKED OF A CONTACT: 70 of them, past a piece, each kept once. */
+	memset(rows, 0, sizeof(rows));
+	all = 1;
+	for (i = 0; i < 70u; i++) {
+		uint8_t each[16] = { 0 };
+
+		each[0] = (uint8_t)i;
+		all &= fzn_contact_disown_add(&STORE, &HASH, owner, i % 2u ? group : NULL, each, 1000u + i);
+	}
+	once = fzn_contact_disown_add(&STORE, &HASH, owner, NULL, (const uint8_t[16]){ 0 }, 1u);
+	for (count = 0; fzn_contact_disown_get(&STORE, &HASH, owner, count, &d); count++)
+		;
+	CHECK(all && once && count == 70u && fzn_contact_disown_get(&STORE, &HASH, owner, 69u, &d) && d.id[0] == 69u
+	              && !memcmp(d.group, group, 32u) && d.at == 1069u && !fzn_contact_disown_get(&STORE, &HASH, other, 0u, &d),
+	      "the disowns asked of a contact are not kept once each in order, past a piece, or read for another contact");
+	{
+		uint8_t first[16] = { 0 }, odd[16] = { 0 };
+		int gone_first, gone_odd, still = 1;
+
+		odd[0] = 3u;
+		gone_first = fzn_contact_disown_drop(&STORE, &HASH, owner, NULL, first)
+		             && fzn_contact_disown_drop(&STORE, &HASH, owner, group, odd);
+		for (count = 0; fzn_contact_disown_get(&STORE, &HASH, owner, count, &d); count++)
+			still &= !(d.id[0] == 0u || d.id[0] == 3u);
+		gone_odd = fzn_contact_disown_drop(&STORE, &HASH, owner, NULL, odd);
+		CHECK(gone_first && gone_odd && still && count == 68u,
+		      "a disown answered is not let go, another moves away with it, or one never kept is not gone");
+	}
+	while (fzn_contact_disown_get(&STORE, &HASH, owner, 0u, &d))
+		if (!fzn_contact_disown_drop(&STORE, &HASH, owner, memcmp(d.group, group, 32u) ? NULL : group, d.id))
+			break;
+	CHECK(!fzn_contact_disown_get(&STORE, &HASH, owner, 0u, &d), "the disowns answered one by one do not all go");
+	/* THE ALARM'S TABLE, across a restart. */
+	memset(alarms, 0, sizeof(alarms));
+	memcpy(alarms[2].key, owner, 32u);
+	alarms[2].lines = 4u;
+	alarms[2].at = 777u;
+	memcpy(alarms[5].key, group, 32u);
+	alarms[5].group = 1;
+	alarms[5].lines = 1u;
+	alarms[5].at = 888u;
+	CHECK(fzn_contact_told_alarms_get(&STORE, &HASH, read, FZN_CONTACT_TOLD_ALARMS_MAX, &n) && n == 0u,
+	      "an alarm table never kept reads as one");
+	CHECK(fzn_contact_told_alarms_put(&STORE, &HASH, alarms, FZN_CONTACT_TOLD_ALARMS_MAX)
+	              && fzn_contact_told_alarms_get(&STORE, &HASH, read, FZN_CONTACT_TOLD_ALARMS_MAX, &n) && n == 2u
+	              && !memcmp(read[0].key, owner, 32u) && !read[0].group && read[0].lines == 4u && read[0].at == 777u
+	              && !memcmp(read[1].key, group, 32u) && read[1].group && read[1].lines == 1u && read[1].at == 888u,
+	      "the alarm's table does not read back as kept, or keeps its empty slots");
+	memset(alarms, 0, sizeof(alarms));
+	CHECK(fzn_contact_told_alarms_put(&STORE, &HASH, alarms, FZN_CONTACT_TOLD_ALARMS_MAX)
+	              && fzn_contact_told_alarms_get(&STORE, &HASH, read, FZN_CONTACT_TOLD_ALARMS_MAX, &n) && n == 0u,
+	      "an alarm table emptied reads back with what it had");
+}
+
 int main(void)
 {
 	test_news();
@@ -1924,6 +2066,7 @@ int main(void)
 	test_every_cut_key_listed();
 	test_heard_and_told();
 	test_lines_told_back();
+	test_group_lines_and_disowns();
 	if (failures) {
 		fprintf(stderr, "node contact_devices_test: %d of %d checks failed\n", failures, checks);
 		return 1;

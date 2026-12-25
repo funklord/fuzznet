@@ -190,6 +190,12 @@ typedef struct fzn_node_messages {
 	 * theirs; off, neither. NULL is off. */
 	int (*unsends)(void *ctx);
 	void *unsends_ctx;
+	/* A LINE SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, which they say was not
+	 * theirs, sec 2062: `conversation` a contact's, or a group's where `group`, `id` the line's
+	 * own. The daemon asks the contact, or each member who is a contact, to mark it so, and
+	 * says how many it asks; -1 where it could not keep the asking. NULL: refused. */
+	long (*disown)(void *ctx, const uint8_t conversation[32], int group, const uint8_t id[16]);
+	void *disown_ctx;
 	/* THE MONTHS HELD BACK at the last conversations pass, sec 792, the
 	 * caller's table: `get message held-back` reads them, so a client can
 	 * say how much older history the rules kept off this device and offer

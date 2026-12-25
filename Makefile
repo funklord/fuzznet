@@ -9781,8 +9781,10 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_far_card.py $(BUILD_DIR)/faults/fuzznetd
 	@# AND AS THE GROUPS THEY ARE IN SEE IT, sec 1977.
 	@TMPDIR=/dev/shm timeout 660 python3 tool/live_first_host_group.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
-	@# A STOLEN DEVICE THAT PUT THE OTHERS OUT, AS A FRIEND SEES IT once they win, and what it sent, secs 2032 and 2043.
-	@TMPDIR=/dev/shm timeout 1260 python3 tool/live_stolen_friend.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A STOLEN DEVICE THAT PUT THE OTHERS OUT, AS A FRIEND SEES IT once they win, and what it sent, secs 2032, 2043, 2062.
+	@TMPDIR=/dev/shm timeout 1460 python3 tool/live_stolen_friend.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# AND WHAT IT SEALED INTO A GROUP, told back and disowned, sec 2062.
+	@TMPDIR=/dev/shm timeout 960 python3 tool/live_stolen_group.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE TAKEN OUT OVERNIGHT, ACTING IN A GROUP as its person: cut where it was taken out, sec 2051.
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_taken_out_group.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A GROUP'S HOST ITS PERSON TOOK OUT, sealed nothing and taken out of the group; and one

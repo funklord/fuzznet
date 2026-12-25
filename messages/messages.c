@@ -172,6 +172,10 @@ static int set_state(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	/* SENT FROM A DEVICE TAKEN OUT STAYS, sec 2043: no mark makes it this user's own. */
 	if (len == STATE_LEN && held[0] == FZN_MESSAGE_TAKEN_OUT)
 		return 1;
+	/* DISOWNED STAYS, sec 2062: its writer's person said it was not theirs, and nothing they or
+	 * anyone sends after makes it theirs again. */
+	if (len == STATE_LEN && held[0] == FZN_MESSAGE_DISOWNED)
+		return 1;
 	/* A LINE OWED AGAIN after it was done -- a give-up raced by a delivery
 	 * marked later -- may sit below the floor, which goes back to the
 	 * start to find it (sec 613). */
@@ -664,6 +668,10 @@ fzn_messages_err_t fzn_messages_unsend(const fzn_messages_t *m, const uint8_t co
 	if (!ready(m) || !contact || !id || !direction_ok(direction))
 		return FZN_MESSAGES_ERR_MALFORMED;
 	if (fzn_messages_state(m, contact, direction, id) == FZN_MESSAGE_UNSENT)
+		return FZN_MESSAGES_OK;
+	/* DISOWNED BY ITS WRITER'S PERSON, sec 2062: an unsend -- from the device they took out, as
+	 * a rule -- lets nothing go; what to do with the line is this user's own choice. */
+	if (fzn_messages_state(m, contact, direction, id) == FZN_MESSAGE_DISOWNED)
 		return FZN_MESSAGES_OK;
 	if ((err = fzn_messages_mark(m, contact, direction, id, FZN_MESSAGE_UNSENT)) != FZN_MESSAGES_OK)
 		return err;

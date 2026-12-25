@@ -50,6 +50,7 @@ typedef enum fzn_line_record_fzn_message_state {
 	FZN_LINE_RECORD_FZN_MESSAGE_STATE_NOT_DELIVERED = 4,
 	FZN_LINE_RECORD_FZN_MESSAGE_STATE_UNSENT = 5,
 	FZN_LINE_RECORD_FZN_MESSAGE_STATE_TAKEN_OUT = 6,
+	FZN_LINE_RECORD_FZN_MESSAGE_STATE_DISOWNED = 7,
 } fzn_line_record_fzn_message_state_t;
 
 /** Whether a value names a member of fzn_message_state (section 8.7).
@@ -63,6 +64,7 @@ static inline int fzn_line_record_fzn_message_state_is_known(fzn_line_record_fzn
 	case FZN_LINE_RECORD_FZN_MESSAGE_STATE_NOT_DELIVERED:
 	case FZN_LINE_RECORD_FZN_MESSAGE_STATE_UNSENT:
 	case FZN_LINE_RECORD_FZN_MESSAGE_STATE_TAKEN_OUT:
+	case FZN_LINE_RECORD_FZN_MESSAGE_STATE_DISOWNED:
 		return 1;
 	default:
 		return 0;

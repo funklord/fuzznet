@@ -2314,6 +2314,12 @@ int main(int argc, char **argv)
 		CHECK(fzn_conversation_view::state_said(true, FZN_RPC_LINE_TAKEN_OUT, 0)
 		              == " (sent from a device you took out, not by you)",
 		      "a line sent from a device taken out was not said to be");
+		/* A LINE THAT CAME IN, DISOWNED BY ITS WRITER'S PERSON, sec 2062: said so after it; never on
+		 * this user's own line. */
+		CHECK(fzn_conversation_view::state_said(false, FZN_RPC_LINE_DISOWNED, 0)
+		                      == " (they say a device they took out sent this, not they)"
+		              && fzn_conversation_view::state_said(true, FZN_RPC_LINE_DISOWNED, 0).isEmpty(),
+		      "a line its writer's person disowned was not said to be, or said on this user's own");
 	}
 
 	/* WHAT IS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: through another

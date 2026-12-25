@@ -67,6 +67,10 @@
  * theirs wrote after it was taken out -- a thief's, as a rule -- which a contact filed and
  * told back. Never this user's own: never sent, never owed, and no later mark moves it. */
 #define FZN_MESSAGE_TAKEN_OUT 6u
+/* DISOWNED BY ITS WRITER'S PERSON, sec 2062: a line that came in from a contact, who has since
+ * said a device they took out sent it and not they. Kept, its text too, said so wherever it is
+ * shown, and no later mark moves it: what to do with it is this user's own choice. */
+#define FZN_MESSAGE_DISOWNED 7u
 
 /* `messages/line_record.situ`. */
 #define FZN_MESSAGE_LINE_OFF_VERSION 0u

@@ -154,6 +154,10 @@ public:
 	/* THIS USER'S LINE `id` TAKEN BACK, sec 1284, as "Unsend" on a chosen
 	 * line of its own does: the node holds the hour and the setting. */
 	bool unsend(const QByteArray &id);
+	/* NOT FROM ME, sec 2062: line `id`, sent in this user's name from a device they took out and
+	 * told back, which the contact -- or each member of the group who is a contact -- is asked
+	 * to mark as not theirs, as "Not from me" on such a line does. */
+	bool disown(const QByteArray &id);
 	/* THIS USER'S LINE `id` CHANGED, sec 1783, as "Edit" on a chosen line of
 	 * its own does: its words put in the box, and the next send is the
 	 * edit; a reply or Cancel ends it. Within a day of sending, a plain line

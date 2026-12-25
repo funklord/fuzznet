@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 lines_after=151 place_row=152 lines_who=153
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 lines_after=151 place_row=152 lines_who=153
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6 taken_out=7
@@ -58,7 +58,7 @@ struct line_row size=74..714
   @0x0020   16        u8         id  big
   @0x0030   1         u8         group  max=1
   @0x0031   1         u8         outgoing  max=1
-  @0x0032   1         u8         state  max=7
+  @0x0032   1         u8         state  max=8
   @0x0033   1         u8         readable  max=1
   @0x0034   8         u64        stime_ms  big
   @0x003c   8         u64        written_ms  big
@@ -130,6 +130,7 @@ struct message size=2..4117
   body case 164: typing_groups nothing
   body case 165: drafts nothing
   body case 166: draft_place draft_place
+  body case 167: disown unsend
   body case default: error
 
 struct mute size=25

@@ -100989,14 +100989,15 @@ said it, when f first looked -- 71 s after B had F3 dropped, of which d's watch 
   The thief held such lines unless written while it was off. Closing it needs the friend to know
   which side is the person, which it cannot: whether to tell only once a contact's estate has
   stood unchanged a while is the holder's to decide.
-- The alarm stands in memory for a day at the host told; the person's other devices show the
-  lines and raise nothing, and a restart forgets it.
+- The alarm stands for a day at the host told; the person's other devices show the lines and
+  raise nothing. ~~A restart forgets it.~~ Kept in the store since sec 2062.
 - **In that race** the host told opens the shell, and another of the person's that took the
   record in too shows it marked and unreadable. And where the key came as well before the device
   was taken out, the thief's line is readable there, stands as the person's own, and ends the
   telling: telling the thief's lines from the person's by a cut in a device's line stream is
   fuzzypickles' item B and D's ground, not built here.
-- Asking the friend to let such a line's text go is not built; nor are a group's lines told.
+- ~~Asking the friend to let such a line's text go is not built; nor are a group's lines told.~~
+  Both built in sec 2062: a group's lines told, and the friend asked to mark a line not theirs.
 - A row per line filed, for good, at the filing host: about 70 bytes a line.
 
 **Tests:** `tool/live_stolen_friend.py` f, in livecheck: the thief at F3 writes to B at night
@@ -102611,3 +102612,125 @@ a later key passed over, the `switch-off` word.
 **Sabotage:** six entries, `face-way-off-uncounted`, `face-carries-way-off-uncounted`,
 `face-off-unwritten`, `face-off-dead-face-believed`, `face-off-follower-silent`,
 `hostup-user-switch-off-unasked`.
+
+## 2062. What a device taken out sealed into a group, told back; a line disowned at the friend; the alarm kept, 2026-12-25 {#taken-out-lines-more}
+
+Status:  settled 2026-12-25
+Decides: taken-out-lines-more
+
+**Three of sec 2043's *Left*** (SECURITY E residues). funk's phone F3 is stolen; the thief writes
+to bob's B as funk, and into bob's group "family", which holds funk too. Sec 2043 told B's copy of
+the line between the two back to funk's F1 and F2, marked as sent from a device taken out. Three
+things were missing: the group's line was at B, filed as funk's, and at no device of funk's --
+his own devices file no group line of his (sec 629: "a line this user wrote is not filed, its own
+devices carrying it"), and take nothing from F3 once it is out, nor its sealed lines once it is
+marked lost (sec 1977); funk had no way to say to B that the text was not his; and the alarm
+saying it was told stood in memory, so a restart that day forgot it.
+
+**Now:**
+
+- **A group's line is told back as a line between the two is** (GROUP_LINE_TOLD, 79, in
+  `contact_devices_wire.situ`, answered LINE_TAKEN): B notes, as it files a contact's group line,
+  which host sealed it and the id its writer gave it (`fzn_contact_group_line_from_keep`, a row in
+  FZN_PERSIST_LINE_FROM under a hash of the group and the filed id). Once the host is dropped as
+  taken out, a talk with a host of funk's that stands walks each group B holds, newest first, for
+  that host's lines (`group_lines_pick`, `lines_told_next` with a group), and tells each with the
+  group, its own id, its time and its text. How far is kept per device and group (`fzn group lines
+  told`), and the walk stops as sec 2043's does: at the oldest, or where funk's host answers that a
+  line of his own holds that id. The tells of both kinds share a talk's 32.
+- **At funk's host, through the group's own conversation** (`take_group_line_told`): only for a
+  device of this estate's that is out now, as sec 2043; only for a group held here that lists the
+  teller; kept by `fzn_node_messages_taken_out` under the group's key and the line's own id -- the id
+  funk's devices hold their own lines in a group under -- so it is an OUT line marked TAKEN_OUT,
+  listed as `taken-out` in the group's conversation, never sealed (the round seals only lines with
+  no mark), and carried to his other devices by the journal.
+- **"Not from me"**: `set message WHO disown ID` (binary: op `disown`, 167, in
+  `messages_local.situ`; `fzn_rpc_message_disown`; `fuzznet message-disown --contact C --id ID`, or
+  `--to-group G`; the conversation window's "Not from me" on such a line, offered when it is
+  chosen). Only a line marked TAKEN_OUT -- funk's own words are his to take back, not to disown.
+  The host asks the contact, or each member of the group who is a contact of funk's, and keeps the
+  asking in the store per contact (`fzn_contact_disown_*`, pieces of 64), so it survives a
+  restart; each talk asks at most 32 (LINE_DISOWN, 80, answered LINE_DISOWNED, 81), and an answer
+  of marked, marked before, or no such line here lets it go. A refusal -- B has not dropped that
+  device yet -- is asked again next round; a host of before this is asked no more that talk.
+- **At B, the line marked DISOWNED** (state 7 in `messages/line.h`, `line_record.situ`'s
+  `disowned`; listed `disowned`, the local leg's line state 8): only a line B filed from funk whose
+  device B has dropped as taken out, and never on the word of that device itself. The text is
+  kept -- what to do with it is bob's choice -- and no later mark moves it, nor does an unsend let it
+  go. Said: the CLI's inbox "(its sender says a device they took out sent it, not they)", the
+  conversation window " (they say a device they took out sent this, not they)".
+- **The alarm kept**: `fzn.messages.taken-out.` and the conversation's first 8 hex, now for a
+  group as well ("... to group family in your name ..."), is kept in one row of
+  FZN_PERSIST_LINE_FROM (`fzn_contact_told_alarms_*`, the eight conversations told last, each with
+  its count and when), read back once after a start, so it stands its day across a restart.
+
+**The wire.** `contact_devices_wire.situ` gains three messages, compatible: a host of before
+answers none and is told, and asked, again each round. `line_record.situ`'s state gains
+`disowned`, which situc calls breaking -- an older build refuses that mark, and lists the line as
+any that came in. `messages_local.situ`'s line state widens to 8 and gains an op. Wire changes are
+free (sec 924).
+
+*Rejected:* letting funk's own host file the group line it holds sealed -- it holds none once the
+device is marked lost (`group_lines_take` refuses a host nobody's), need not hold the secret of an
+epoch the thief keyed after taking funk's others out of the group (sec 2052), and would hand such
+lines on to members who have not heard; telling only lines past the person's cut by time (sec
+2051) -- the cut is the records' issue time, the morning, and the thief wrote at night; deleting
+the line at the friend on the person's word -- it is the friend's record of what reached them, and
+the person cannot prove the text was not theirs; a disown taken from any host of the person's --
+the thief's own device would disown what it likes.
+
+**Left:**
+
+- Only a contact's group lines are noted at filing: a member who becomes funk's contact later
+  is told nothing of what the thief sealed before.
+- A disown reaches only the contacts among a group's members at the moment it is asked; a member
+  who is no contact, or who joins later, is not asked. And it is asked from the host where it was
+  pressed: off, nobody is asked until it starts.
+- The person sees that a disown was asked (the verb's answer, the window's words), not that it was
+  answered: the line stays `taken-out` on their side. Whether to mark that too is a question for a
+  later pass.
+- A row per group line filed from a contact, at the filing host, about 90 bytes, for good, as sec
+  2043's.
+- **Sec 2043's race holds for a group's line too**: a host of the person's that syncs with the
+  stolen device before taking it out takes its journal, the thief's group line with it, as their
+  own line (`out,delivered` at 41f9f598; here too, by the code, which answers the telling "a
+  line of their own" for a readable line of theirs by that id). Seen in the first form of `live_stolen_group`, whose F1 started beside F3.
+
+**Measured** (one run each): in `tool/live_stolen_group.py` F1 held the thief's group line,
+marked, as B dropped F3 (0 s after, the same round); in `tool/live_stolen_friend.py` B marked the line between
+the two disowned within a round of funk's asking at F1.
+
+**`live_stolen_friend`'s e fails at 41f9f598 too, under load.** On the ml350 at a load of 150 to
+190, B in about half the runs went from the thief's side to funk's in 37 to 45 s, telling nobody
+it found the estate in a fight, and e failed ("neither F1 nor F2 said that B finds the estate in a
+fight"); runs that took 1 to 5 s or 126 to 180 s passed. Master's build failed so in two of
+four runs (45 s each, both with master's own script; phases a to e are the same in this one), so
+it is sec 2032's, not this change's; not looked into further. The group's lines first rode in that script and are now in a script of their own
+with no fight in it, so they are not held behind it.
+
+**Tests:** `tool/live_stolen_friend.py` gains h and i: h, `message-disown --contact bob` at F1
+for the thief's line, F1 refusing to disown its own line, and B listing the thief's line
+`in,disowned` with its text, funk's own line unmarked, and its CLI's inbox saying so; i, the host
+that raised the alarm, started again with the grace in which a started host clears nothing cut
+to 2 s (FZN_TUNE_ALARM_GRACE_MS), raises it still 20 s on -- within the 5 minutes' grace a
+forgotten alarm is listed all the same, and a first form of i, which looked at once, passed with
+the sabotage applied. At 41f9f598 it fails at h, the CLI having
+no `message-disown`. `tool/live_stolen_group.py`, new, in livecheck-faults (F1 funk's, in charge;
+F3 his phone; bob's B and his group with funk in it): a, all three hold the group; b, F1 off, the
+thief writes into the group from F3 and B files it as funk's; c, F1 takes F3 out and B drops it;
+F3 off before F1 starts, as a thief keeps it -- F1 started beside it took its journal in before it
+was out, and at 41f9f598 listed the line `out,delivered`, funk's own (sec 2043's race); d, F1
+holds the line `out,taken-out`, readable, and B still holds it as come in; e,
+`message-disown --to-group` at F1, and B lists it `in,disowned` with its text. At 41f9f598 it
+fails at d: "F1 never had the thief's group line, marked as from a device taken out; it has
+None". `contact_devices_test` `test_group_lines_and_disowns` (the rows,
+the three messages and their refusals, 70 disowns past a piece kept once each and let go
+whichever is answered, the alarm's table read back without its empty slots); `messages_test`
+`test_a_line_disowned_by_its_writer` (its probe for an unknown state moved from 7 to 8);
+`conversation_view_test` the words. Sabotage: fifteen entries (`told-alarm-forgotten`,
+`told-alarms-empty-kept`, `group-line-from-never-kept`, `group-lines-never-told`,
+`group-line-told-refused`, `disown-never-asked`, `disown-group-unasked`, `disown-unmarked`,
+`disown-own-line`, `disowned-listed-as-none`, `disowned-moved`, `disowned-unsend-lets-go`,
+`cli-disowned-unsaid`, `gui-disowned-unsaid`, `disown-hole-left`), each caught by hand; three
+repointed at the lines that gained a site or a word (`line-told-refused`, `cli-taken-out-as-yours`,
+`export-binary-unrouted`).

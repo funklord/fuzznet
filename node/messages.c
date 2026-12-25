@@ -1635,7 +1635,7 @@ static int direction_of(const uint8_t *w, size_t w_len, uint8_t *d)
 }
 
 static const char *const STATES[] = { "-", "delivered", "settled", "handed-over",
-	                              "not-delivered", "read", "unsent", "taken-out" };
+	                              "not-delivered", "read", "unsent", "taken-out", "disowned" };
 
 /* A LINE'S STATE AS LISTED, sec 1269: a line this user sent, at or before
  * the contact's seen position, is read -- worked out here, never stored,
@@ -1646,6 +1646,9 @@ static const char *const STATES[] = { "-", "delivered", "settled", "handed-over"
 /* SENT FROM A DEVICE TAKEN OUT, sec 2043: 7 as listed, never read nor delivered as this
  * user's own line would be. */
 #define LISTED_TAKEN_OUT 7u
+/* DISOWNED BY ITS WRITER'S PERSON, sec 2062: 8 as listed, a line that came in and that its
+ * writer's person says a device they took out sent. */
+#define LISTED_DISOWNED 8u
 static uint8_t listed_state(const fzn_node_messages_t *nm, const fzn_message_t *p)
 {
 	uint64_t seen = 0;
@@ -1654,6 +1657,8 @@ static uint8_t listed_state(const fzn_node_messages_t *nm, const fzn_message_t *
 		return LISTED_UNSENT;
 	if (p->state == FZN_MESSAGE_TAKEN_OUT)
 		return LISTED_TAKEN_OUT;
+	if (p->state == FZN_MESSAGE_DISOWNED)
+		return LISTED_DISOWNED;
 	if (p->direction == FZN_MESSAGE_OUT && fzn_messages_seen_at(&nm->m, p->contact, &seen) && p->stime <= seen)
 		return LISTED_READ;
 	/* A GROUP'S LINE, read by any member (sec 1273). */
@@ -1820,12 +1825,57 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	return say(reply, cap, FZN_REPLY_OK, NULL);
 }
 
+/* `set message WHO disown ID`, sec 2062: a line in this user's name that a device they took out
+ * sent, and a contact told back, which they say was not theirs -- the contact asked to mark it
+ * so, or in a group each member who is a contact. Only such a line: this user's own words
+ * are theirs to take back (`remove message`), not to disown. */
+static size_t disown(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *at, size_t left,
+                     char *reply, size_t cap)
+{
+	static const char USAGE[] = "set message WHO disown ID";
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	char group_name[FZN_CONTACT_NAME_MAX + 1u], detail[48];
+	size_t group_name_len = 0;
+	const uint8_t *w;
+	size_t w_len;
+	int group;
+	long asked;
+
+	if (!word(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
+	/* A GROUP'S LINE BY THE ID THE LISTING GIVES, or by its own (sec 1285), as `remove
+	 * message` takes one: the member is asked by its own, which they file it by a hash of. */
+	group = fzn_node_group_name(nm->m.store, contact, group_name, &group_name_len) == FZN_CONTACT_OK;
+	if (group) {
+		uint8_t own[FZN_MESSAGE_ID_LEN], shared[FZN_MESSAGE_ID_LEN];
+
+		if (find_own(nm, contact, id, own, shared))
+			memcpy(id, own, FZN_MESSAGE_ID_LEN);
+	}
+	if (!fzn_messages_held(&nm->m, contact, FZN_MESSAGE_OUT, id))
+		return say(reply, cap, FZN_REPLY_ERROR, "no line in your name has that id");
+	if (fzn_messages_state(&nm->m, contact, FZN_MESSAGE_OUT, id) != FZN_MESSAGE_TAKEN_OUT)
+		return say(reply, cap, FZN_REPLY_DENIED,
+		           "only a line sent from a device you took out is disowned: take back your own instead");
+	if (!nm->disown)
+		return say(reply, cap, FZN_REPLY_DENIED, "nobody can be asked from here");
+	asked = nm->disown(nm->disown_ctx, contact, group, id);
+	if (asked < 0)
+		return say(reply, cap, FZN_REPLY_ERROR, "the asking was not kept");
+	if (asked == 0)
+		return say(reply, cap, FZN_REPLY_DENIED,
+		           group ? "no member of that group is a contact of yours to ask" : "that contact is not held here to ask");
+	/* HOW MANY ARE ASKED, each at their next talk with this host. */
+	(void)snprintf(detail, sizeof(detail), "asked %ld", asked);
+	return say(reply, cap, FZN_REPLY_OK, detail);
+}
+
 static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char *reply,
                   size_t cap)
 {
 	static const char USAGE[] = "set message WHO out|in ID "
 	                            "delivered|settled|handed-over|not-delivered, "
-	                            "or set message WHO read ID";
+	                            "or set message WHO read ID, or set message WHO disown ID";
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], direction = 0, state = 0;
 	const uint8_t *w, *rest = at;
 	size_t w_len, rest_left = left;
@@ -1861,6 +1911,9 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 		    && memcmp(held, id, FZN_MESSAGE_ID_LEN) == 0)
 			return say(reply, cap, FZN_REPLY_OK, "unchanged");
 		err = fzn_messages_read_up_to(&nm->m, contact, id);
+	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "disown")) {
+		return disown(nm, contact, rest, rest_left, reply, cap);
 	} else {
 		if (!line_of(nm, &at, &left, contact, &direction, id)
 		    || !word(&at, &left, &w, &w_len) || !state_of(w, w_len, &state) || left)

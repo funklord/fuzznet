@@ -54,6 +54,7 @@ typedef enum fzn_messages_local_op {
 	FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS = 164,
 	FZN_MESSAGES_LOCAL_OP_DRAFTS = 165,
 	FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE = 166,
+	FZN_MESSAGES_LOCAL_OP_DISOWN = 167,
 	FZN_MESSAGES_LOCAL_OP_LINES_AFTER = 151,
 	FZN_MESSAGES_LOCAL_OP_PLACE_ROW = 152,
 	FZN_MESSAGES_LOCAL_OP_LINES_WHO = 153,
@@ -94,6 +95,7 @@ static inline int fzn_messages_local_op_is_known(fzn_messages_local_op_t value)
 	case FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS:
 	case FZN_MESSAGES_LOCAL_OP_DRAFTS:
 	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE:
+	case FZN_MESSAGES_LOCAL_OP_DISOWN:
 	case FZN_MESSAGES_LOCAL_OP_LINES_AFTER:
 	case FZN_MESSAGES_LOCAL_OP_PLACE_ROW:
 	case FZN_MESSAGES_LOCAL_OP_LINES_WHO:
@@ -1454,7 +1456,7 @@ static inline void fzn_messages_local_line_row_outgoing_set(situ_view_t view, ui
 	(situ_base(view))[49u] = (uint8_t)value;
 }
 
-#define FZN_MESSAGES_LOCAL_LINE_ROW_STATE_VALUE_MAX 7u
+#define FZN_MESSAGES_LOCAL_LINE_ROW_STATE_VALUE_MAX 8u
 
 /** line_row.state : u8  at AbsoluteStatic(0x32)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -4409,7 +4411,7 @@ static inline fzn_messages_local_op_t fzn_messages_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 4115) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who` is
+/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4562,7 +4564,7 @@ static inline situ_err_t fzn_messages_local_message_body_line_row_view(situ_view
 
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_OUTGOING_VALUE_MAX 1u
 
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_STATE_VALUE_MAX 7u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_STATE_VALUE_MAX 8u
 
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_READABLE_VALUE_MAX 1u
 
@@ -5252,6 +5254,43 @@ static inline situ_err_t fzn_messages_local_message_body_lines_who_view(situ_vie
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINES_WHO_WHO_LEN_VALUE_MIN 1u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINES_WHO_WHO_LEN_VALUE_MAX 65u
 
+/* message.body.disown, present when the discriminant selects `op.disown`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `disown` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_messages_local_message_body_disown_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_messages_local_unsend_extent(whole);
+}
+static inline situ_err_t fzn_messages_local_message_body_disown_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 167u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_messages_local_unsend_extent(whole);
+	if (size < 17u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_DISOWN_WHO_LEN_VALUE_MAX 65u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -5520,6 +5559,13 @@ static inline situ_err_t fzn_messages_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_messages_local_message_op_get(view) == 167u) {
+			e = fzn_messages_local_unsend_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -5590,6 +5636,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINES_AFTER_CHECK 33u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PLACE_ROW_CHECK 34u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINES_WHO_CHECK 35u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_DISOWN_CHECK 36u
 
 #ifdef __cplusplus
 }

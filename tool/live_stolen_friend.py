@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stolen device that put the others out, as a friend sees it once they win: secs 2032 and 2043.
+"""A stolen device that put the others out, as a friend sees it once they win: secs 2032, 2043 and 2062.
 
     python3 tool/live_stolen_friend.py FUZZNETD_WITH_FAULTS FUZZNET
 
@@ -20,8 +20,12 @@ charge at k 1; B is a friend of funk's.
        the conversation with B, marked as sent from a device taken out -- never as funk's
        own -- readable at one of them at least, and funk is told: the alarm at the host B
        told, and the CLI's inbox says so
+    h  funk says the line was not his, at F1: B marks it as not funk's, says so, and keeps it
+       (sec 2062); a group's line is live_stolen_group's
+    i  the host that said it was told, started again, says it still past the grace in which a
+       host started clears nothing (sec 2062)
 
-Every wait ends: 1200 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 1400 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -38,7 +42,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 1200.0
+live_trim.DEADLINE = time.monotonic() + 1400.0
 WHO = ("f1", "f2", "f3", "b")
 # HOW LONG A LINE THAT MUST NOT ARRIVE IS WATCHED FOR: two rounds and some.
 QUIET = 70.0
@@ -256,6 +260,44 @@ def main(argv):
 				raise failed("f: the CLI's inbox at %s shows the thief's line as %r" % (reader, shown))
 			print("livecheck: f: the thief's line to B is at F1 and F2, marked as sent from a device taken out, and said, "
 			      "%.0f s after B dropped F3" % (time.monotonic() - dropped))
+			# h: NOT FROM FUNK, he says at F1: B marks the line so, and keeps it (sec 2062).
+			asked = cli("f1", "message-disown", "--contact", "bob", "--id", "04" * 16)
+			if "asked bob" not in asked:
+				raise failed("h: message-disown at F1 said %r" % asked)
+			refused = subprocess.run([fuzznet, "message-disown", "--contact", "bob", "--id", "03" * 16, "--node-socket",
+			                          socks["f1"]], capture_output=True, text=True, timeout=60)
+			if refused.returncode == 0:
+				raise failed("h: F1 disowned its own line to B: %r" % refused.stdout)
+			try:
+				until("h: B never marked the thief's line as not funk's; it has %r" % line_state("b", funk, 4),
+				      lambda: line_state("b", funk, 4) == "in,disowned", 180.0)
+			except failed as why:
+				raise failed("%s; F1's log: %r; B's: %r" % (
+				             str(why)[:200], [l[-200:] for l in started["f1"].log().splitlines() if "messages/taken-out" in l][-4:],
+				             [l[-200:] for l in started["b"].log().splitlines() if "messages/taken-out" in l][-4:]))
+			if line_state("b", funk, 4, "night_thief") != "in,disowned":
+				raise failed("h: B let the thief's text go: %r" % line_state("b", funk, 4))
+			if not (line_state("b", funk, 3, "after_from_f1") or "in,disowned").startswith("in,") \
+			   or line_state("b", funk, 3) == "in,disowned":
+				raise failed("h: B marked funk's own line: %r" % line_state("b", funk, 3))
+			shown = [l for l in cli("b", "inbox", "--peer", "funk").splitlines() if "night_thief" in l]
+			if len(shown) != 1 or "device they took out" not in shown[0]:
+				raise failed("h: the CLI's inbox at B shows the thief's line as %r" % shown)
+			print("livecheck: h: funk said the line was not his, and B marks it so and keeps it")
+			# i: THE ALARM STANDS ACROSS A RESTART for its day (sec 2062).
+			told = [w for w in ("f1", "f2") if "fzn.messages.taken-out." in alarms(w)]
+			if not told:
+				raise failed("i: neither F1 nor F2 says it was told, before the restart")
+			# ITS GRACE CUT TO 2 S (FZN_TUNE_ALARM_GRACE_MS): for its first 5 minutes a host started
+			# clears no alarm, so one forgotten would still be listed.
+			down(told[0])
+			os.environ["FZN_TUNE_ALARM_GRACE_MS"] = "2000"
+			up(told[0])
+			os.environ.pop("FZN_TUNE_ALARM_GRACE_MS", None)
+			time.sleep(20.0)
+			until("i: %s, started again, no longer said that a device taken out sent lines in funk's name" % told[0],
+			      lambda: "fzn.messages.taken-out." in alarms(told[0]), 30.0)
+			print("livecheck: i: %s, started again, still says it was told" % told[0])
 			print("livecheck: a stolen device answered, as a friend sees it: passed")
 			return 0
 		finally:

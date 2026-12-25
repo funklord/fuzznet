@@ -512,7 +512,7 @@ static void test_the_codec(void)
 	CHECK(fzn_message_mark_write(&mk, mb) && fzn_message_mark_read(mb, sizeof(mb), &back)
 	              && memcmp(&back, &mk, sizeof(mk)) == 0,
 	      "a mark reads back as written");
-	mb[FZN_MESSAGE_MARK_OFF_STATE] = 7u;
+	mb[FZN_MESSAGE_MARK_OFF_STATE] = 8u;
 	CHECK(!fzn_message_mark_read(mb, sizeof(mb), &back), "an unknown state is refused");
 }
 
@@ -2781,6 +2781,29 @@ static void test_a_line_from_a_device_taken_out(void)
 	}
 }
 
+/* A LINE THAT CAME IN, DISOWNED BY ITS WRITER'S PERSON, sec 2062: listed with its text and its
+ * mark, which no later mark moves -- an unsend from its writer's device included -- and which the
+ * user's other device holds as well. */
+static void test_a_line_disowned_by_its_writer(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	setup();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 3u, "thief"), "fixture: a line that came in");
+	id_of(id, 3u);
+	CHECK(mark(&A, X, FZN_MESSAGE_IN, 3u, FZN_MESSAGE_DISOWNED) && list(&A, X, 0u, 4u) && count == 1u
+	              && is_line(0, 3u, FZN_MESSAGE_IN, "thief") && page[0].state == FZN_MESSAGE_DISOWNED,
+	      "a line disowned by its writer's person was not listed with its text and its mark");
+	CHECK(mark(&A, X, FZN_MESSAGE_IN, 3u, FZN_MESSAGE_DELIVERED)
+	              && fzn_messages_unsend(&A.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGES_OK
+	              && fzn_messages_state(&A.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGE_DISOWNED && list(&A, X, 0u, 4u)
+	              && is_line(0, 3u, FZN_MESSAGE_IN, "thief"),
+	      "a mark or an unsend after moved a line disowned by its writer's person");
+	sync_b();
+	CHECK(fzn_messages_state(&B.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGE_DISOWNED,
+	      "the user's other device did not hold the line as disowned");
+}
+
 /* Line number `k`'s id: its number, big-endian, then zeros. */
 static void deep_id(uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t k)
 {
@@ -3123,6 +3146,7 @@ int main(void)
 	test_a_month_forgotten_leaves_shells();
 	test_a_line_taken_back();
 	test_a_line_from_a_device_taken_out();
+	test_a_line_disowned_by_its_writer();
 	test_forty_one_devices();
 	test_what_is_owed();
 	test_owed_past_the_deepest_page();

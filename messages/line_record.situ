@@ -38,6 +38,7 @@ enum fzn_message_state : u8 {
 	not_delivered = 4,	// no device of the user's could send it (sec 521)
 	unsent        = 5,	// its sender took it back, its text let go (sec 1284)
 	taken_out     = 6,	// sent from a device taken out, told by the contact (sec 2043)
+	disowned      = 7,	// came in, and its writer's person says a device they took out sent it (sec 2062)
 }
 
 // A conversation read up to a line, kind 0x237, sec 528: the newest such

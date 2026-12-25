@@ -894,4 +894,100 @@ size_t fzn_contact_devices_line_unheld_answer(const uint8_t *request, size_t req
                                               int (*take)(void *ctx, const uint8_t id[32]), void *ctx, uint8_t *reply,
                                               size_t reply_cap);
 
+/* ---- group lines told back, a line disowned, the alarm kept, sec 2062 ----------------------
+ *
+ * What a device taken out sealed into a group, as a member of it filed it, is told to its
+ * person's hosts as LINE_TOLD tells a line between the two, through the group's own
+ * conversation there; and the person may ask a contact who filed such a line to mark it as
+ * not theirs (LINE_DISOWN). */
+
+/* GROUP_LINE_TOLD, LINE_DISOWN and LINE_DISOWNED, `node/contact_devices_wire.situ`. */
+#define FZN_CONTACT_DEVICES_GROUP_LINE_TOLD 79u
+#define FZN_CONTACT_DEVICES_LINE_DISOWN 80u
+#define FZN_CONTACT_DEVICES_LINE_DISOWNED 81u
+#define FZN_CONTACT_DEVICES_GROUP_LINE_TOLD_MAX (2u + 32u + 32u + 16u + 8u + 2u + 512u)
+#define FZN_CONTACT_DEVICES_LINE_DISOWN_LEN 50u
+#define FZN_CONTACT_DEVICES_LINE_DISOWNED_LEN 19u
+/* What became of a line a contact asked to be marked as not theirs. */
+#define FZN_CONTACT_DISOWN_REFUSED 0u
+#define FZN_CONTACT_DISOWN_MARKED 1u
+#define FZN_CONTACT_DISOWN_ALREADY 2u
+#define FZN_CONTACT_DISOWN_NONE 3u
+
+/* WHICH HOST SEALED A GROUP'S LINE FILED HERE under `filed` (its filed id, sec 629) in
+ * `group`, and the line's own id: kept in FZN_PERSIST_LINE_FROM under a hash of the two, so
+ * once its person takes the host out the line can be told to them by the id they hold their
+ * own under. 1 kept or found, 0 not. */
+int fzn_contact_group_line_from_keep(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t group[FZN_PUBKEY_LEN],
+                                     const uint8_t filed[16], const uint8_t host[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                     uint64_t filed_ms);
+int fzn_contact_group_line_from_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t group[FZN_PUBKEY_LEN],
+                                    const uint8_t filed[16], uint8_t host[FZN_PUBKEY_LEN], uint8_t id[16]);
+
+/* HOW FAR A DEVICE'S LINES IN `group` WERE TOLD, as `fzn_contact_lines_told_*` for the
+ * conversation between the two: a row per device and group. */
+int fzn_contact_group_lines_told_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                                     const uint8_t group[FZN_PUBKEY_LEN], fzn_contact_lines_told_t *out);
+int fzn_contact_group_lines_told_put(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                                     const uint8_t group[FZN_PUBKEY_LEN], const fzn_contact_lines_told_t *t);
+int fzn_contact_group_lines_told_forget(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash,
+                                        const uint8_t device[FZN_PUBKEY_LEN], const uint8_t group[FZN_PUBKEY_LEN]);
+
+/* GROUP_LINE_TOLD into `request` (FZN_CONTACT_DEVICES_GROUP_LINE_TOLD_MAX): 1 when written. */
+int fzn_contact_devices_group_line_told(const uint8_t device[FZN_PUBKEY_LEN], const uint8_t group[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                        uint64_t stime, const char *text, size_t len, uint8_t *request, size_t cap,
+                                        size_t *request_len);
+/* A GROUP_LINE_TOLD, answered LINE_TAKEN: `take` as a LINE_TOLD's, the group beside. */
+size_t fzn_contact_devices_group_line_told_answer(const uint8_t *request, size_t request_len,
+                                                  uint8_t (*take)(void *ctx, const uint8_t device[FZN_PUBKEY_LEN],
+                                                                  const uint8_t group[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                                                  uint64_t stime, const char *text, size_t len),
+                                                  void *ctx, uint8_t *reply, size_t reply_cap);
+
+/* LINE_DISOWN into `request` (FZN_CONTACT_DEVICES_LINE_DISOWN_LEN): the line `id` in the two
+ * users' own conversation (`group` NULL) or in `group`. 1 when written. */
+int fzn_contact_devices_line_disown(const uint8_t *group, const uint8_t id[16], uint8_t *request, size_t cap, size_t *request_len);
+/* A LINE_DISOWN, answered LINE_DISOWNED: `take` is handed the group (NULL for none) and the
+ * id, and says what became of the line (FZN_CONTACT_DISOWN_*). 0 for anything else. */
+size_t fzn_contact_devices_line_disown_answer(const uint8_t *request, size_t request_len,
+                                              uint8_t (*take)(void *ctx, const uint8_t *group, const uint8_t id[16]), void *ctx,
+                                              uint8_t *reply, size_t reply_cap);
+/* LINE_DISOWNED read: the outcome for the line `id`, or -1 for anything else. */
+int fzn_contact_devices_line_disowned_reply(const uint8_t *reply, size_t reply_len, const uint8_t id[16]);
+
+/* THE LINES THIS USER ASKED `contact` TO MARK AS NOT THEIRS and that were not answered yet,
+ * kept in FZN_PERSIST_LINE_FROM in pieces under a hash of the contact: each its group (all
+ * zero for the two users' own conversation), its id, and when it was asked, in ms. */
+typedef struct fzn_contact_disown {
+	uint8_t group[FZN_PUBKEY_LEN];
+	uint8_t id[16];
+	uint64_t at;
+} fzn_contact_disown_t;
+/* KEPT, once: 1 kept now or before, 0 the store refused. `group` NULL for none. */
+int fzn_contact_disown_add(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                           const uint8_t *group, const uint8_t id[16], uint64_t at_ms);
+/* THE ENTRY AT `at`, from 0: 1 with it, 0 past the last. */
+int fzn_contact_disown_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                           size_t at, fzn_contact_disown_t *out);
+/* ANSWERED, and let go: the last entry moves into its place. 1 gone, or never kept. */
+int fzn_contact_disown_drop(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                            const uint8_t *group, const uint8_t id[16]);
+
+/* THE CONVERSATIONS WHOSE CONTACTS TOLD THIS HOST OF LINES SENT IN THIS USER'S NAME from a
+ * device taken out, the alarm's table: kept in one row, so the alarm stands its day across a
+ * restart. `key` the contact, or the group where `group`; `at` 0 for an empty slot, which is
+ * not kept. */
+#define FZN_CONTACT_TOLD_ALARMS_MAX 8u
+typedef struct fzn_contact_told_alarm {
+	uint8_t key[FZN_PUBKEY_LEN];
+	int group;
+	size_t lines;
+	uint64_t at;
+} fzn_contact_told_alarm_t;
+int fzn_contact_told_alarms_put(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const fzn_contact_told_alarm_t *a,
+                                size_t n);
+/* 1 with `*n` of them (none kept, 0), 0 for a row that will not read. */
+int fzn_contact_told_alarms_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, fzn_contact_told_alarm_t *out,
+                                size_t cap, size_t *n);
+
 #endif /* FZN_NODE_CONTACT_DEVICES_H */

@@ -127,6 +127,42 @@ struct fzn_contact_devices_line_unheld {
 	u8   id[32];
 }
 
+// GROUP_LINE_TOLD, sec 2062: as LINE_TOLD, for a line a device taken out sealed into
+// a group the asker is in with the asked host's user, which the asker filed in that
+// group's conversation. The group, and the line's id as its writer chose it -- the id
+// the person's own devices hold their lines in a group under, where every other
+// member files it under a hash of it and its host. Answered LINE_TAKEN.
+struct fzn_contact_devices_group_line_told {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 79];
+	u8   device[32];                        // the device that sealed it
+	u8   group[32];
+	u8   id[16];                            // the line's own id
+	u64  stime;                             // its sender's time, ms
+	u16  text_len [max = 512];
+	u8   text[text_len];
+}
+
+// LINE_DISOWN, sec 2062: a line the asked host's estate filed as from the asker's
+// user, which a device they took out sent -- the user asks that it be marked as not
+// theirs. In a conversation between the two (`group` all zero), or in a group both
+// are in. Answered LINE_DISOWNED; a host before it answers nothing.
+struct fzn_contact_devices_line_disown {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 80];
+	u8   group[32];                         // all zero for the two users' own conversation
+	u8   id[16];                            // the line's id as the asker holds it
+}
+
+// LINE_DISOWNED: the line's id, and what became of it there.
+struct fzn_contact_devices_line_disowned {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 81];
+	u8   id[16];
+	u8   outcome [max = 3];                 // 0 refused, 1 marked now, 2 marked already,
+	                                        // 3 no such line from a device taken out here
+}
+
 // LIST: as many entries as fit, each after its length.
 struct fzn_contact_devices_list {
 	u8   version [must_eq = 11];

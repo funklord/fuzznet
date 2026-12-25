@@ -1584,6 +1584,7 @@ static int node_line(const char *e, size_t e_len, fzn_rpc_inbox_entry_t *out, ui
 	             : f_len == 4 && !memcmp(f, "read", 4)             ? FZN_RPC_LINE_READ
 	             : f_len == 6 && !memcmp(f, "unsent", 6)           ? FZN_RPC_LINE_UNSENT
 	             : f_len == 9 && !memcmp(f, "taken-out", 9)        ? FZN_RPC_LINE_TAKEN_OUT
+	             : f_len == 8 && !memcmp(f, "disowned", 8)         ? FZN_RPC_LINE_DISOWNED
 	                                                            : FZN_RPC_LINE_NONE;
 	if (!node_field(&p, end, &f, &f_len) || !node_u64(f, f_len, &out->stime) ||
 	    !node_field(&p, end, &f, &f_len) || !node_u64(f, f_len, &out->rtime) ||
@@ -1756,6 +1757,29 @@ int fzn_rpc_message_unsend(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "remove", arg, (size_t)arg_len, &rest, &rest_len);
+	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
+}
+
+int fzn_rpc_message_disown(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]) {
+	/* `set message WHO disown ID` (fuzznet sec 2062): the node holds which lines may be, and
+	 * whom to ask. In binary first, as unsend is. */
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
+	{
+		uint8_t body[96];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(
+		        c, fzn_messages_local_unsend_build(body, sizeof body, (const uint8_t *)peer, (uint32_t)peer_len, id, &body_len),
+		        body, &body_len, fzn_messages_local_message_build_disown, &text);
+		if (!text) return rc;
+	}
+	char hex[33];
+	fzn_hex_encode(id, 16, hex);
+	char arg[16 + NODE_WORD_MAX + 48];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s disown %s", node_who_word(peer, peer_len), hex);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
 }
 

@@ -415,6 +415,10 @@ static QString state_words(const fzn_rpc_inbox_entry_t *l, unsigned read_by = 0)
 
 QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigned read_by)
 {
+	/* A LINE THAT CAME IN, ITS WRITER'S PERSON SAYING IT WAS NOT THEIRS, sec 2062: kept, and said
+	 * so after it, every time. */
+	if (!outgoing && state == FZN_RPC_LINE_DISOWNED)
+		return QObject::tr(" (they say a device they took out sent this, not they)");
 	if (!outgoing || state == FZN_RPC_LINE_UNSENT)
 		return QString();
 	/* A GROUP'S LINE, HOW MANY READ IT, sec 1273, as LINE's "Read 3". */
@@ -436,6 +440,8 @@ QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigne
 		break;
 	case FZN_RPC_LINE_TAKEN_OUT:
 		return QObject::tr(" (sent from a device you took out, not by you)");
+	case FZN_RPC_LINE_DISOWNED:
+		break;
 	}
 	return QString();
 }
@@ -2248,6 +2254,26 @@ bool fzn_conversation_view::unsend(const QByteArray &id)
 	return true;
 }
 
+bool fzn_conversation_view::disown(const QByteArray &id)
+{
+	const QByteArray who = m_contact.toUtf8();
+
+	if (id.size() != (int)FZN_MESSAGE_ID_LEN || m_contact.isEmpty())
+		return false;
+	if (fzn_rpc_message_disown(&m_rpc->c, who.constData(), (size_t)who.size(), (const uint8_t *)id.constData())
+	    != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		return false;
+	}
+	/* WHAT HAPPENS NEXT, said: their devices are asked when next they talk with this one. */
+	m_notice->say(m_contact.startsWith(QLatin1Char('@'))
+	                      ? tr("Asked: the members who are your contacts will see it marked as not from you, as each of "
+	                           "their devices next talks with yours.")
+	                      : tr("Asked: %1 will see it marked as not from you, as their device next talks with yours.")
+	                                .arg(fzn_conversation_name(m_contact)));
+	return true;
+}
+
 QStringList fzn_conversation_view::reactions()
 {
 	return { QString::fromUtf8("\xf0\x9f\x91\x8d"), QString::fromUtf8("\xe2\x9d\xa4\xef\xb8\x8f"),
@@ -2362,6 +2388,12 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		                tr("Unsend"), [this, id]() { (void)unsend(id); });
 		return;
 	}
+	/* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, sec 2062: what they can do about it. */
+	if (item && item->data(ROLE_TAKEN_OUT).toBool() && id.size() == (int)FZN_MESSAGE_ID_LEN) {
+		m_notice->offer(tr("A device you took out sent this in your name. Ask them to mark it as not from you."),
+		                tr("Not from me"), [this, id]() { (void)disown(id); });
+		return;
+	}
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool()) {
 		m_notice->offer(tr("Answer this line with the next one you send."), tr("Reply"),
 		                [this, id]() { reply_to(id); });
@@ -2441,6 +2473,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 		out << tr("Edit");
 	if (may_unsend(item))
 		out << tr("Unsend");
+	if (item->data(ROLE_TAKEN_OUT).toBool() && id.size() == (int)FZN_MESSAGE_ID_LEN)
+		out << tr("Not from me");
 	return out;
 }
 
@@ -2565,6 +2599,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return react(id, QString());
 	if (action == tr("Unsend"))
 		return unsend(id);
+	if (action == tr("Not from me"))
+		return disown(id);
 	if (action == tr("Edit"))
 		return edit_line(id);
 	if (action == tr("Play"))

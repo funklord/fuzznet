@@ -2773,7 +2773,7 @@ void fzn_contact_estate_close(fzn_contact_estate_t *e)
 static int line_row(const fzn_hash_ops_t *hash, const char *word, const uint8_t *a, size_t a_len, const uint8_t *b,
                     size_t b_len, uint8_t row[FZN_PUBKEY_LEN])
 {
-	uint8_t in[24u + FZN_PUBKEY_LEN + 16u];
+	uint8_t in[24u + 2u * FZN_PUBKEY_LEN + 16u];
 	size_t w = strlen(word);
 
 	if (!hash || !hash->hash || w + a_len + b_len > sizeof(in))
@@ -3038,4 +3038,420 @@ size_t fzn_contact_devices_line_unheld_answer(const uint8_t *request, size_t req
 	    != SITU_OK)
 		return 0;
 	return wrote;
+}
+
+/* ---- group lines told back, a line disowned, the alarm kept, sec 2062 ---------------------- */
+
+#define GROUP_LINE_FROM_LEN (FZN_PUBKEY_LEN + 16u + 8u)
+
+int fzn_contact_group_line_from_keep(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t group[FZN_PUBKEY_LEN],
+                                     const uint8_t filed[16], const uint8_t host[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                     uint64_t filed_ms)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[GROUP_LINE_FROM_LEN];
+
+	if (!store || !store->save || !group || !filed || !host || !id
+	    || !line_row(hash, "fzn group line from", group, FZN_PUBKEY_LEN, filed, 16u, row))
+		return 0;
+	memcpy(bytes, host, FZN_PUBKEY_LEN);
+	memcpy(bytes + FZN_PUBKEY_LEN, id, 16u);
+	fzn_put_be64(bytes + FZN_PUBKEY_LEN + 16u, filed_ms);
+	return store->save(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes));
+}
+
+int fzn_contact_group_line_from_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t group[FZN_PUBKEY_LEN],
+                                    const uint8_t filed[16], uint8_t host[FZN_PUBKEY_LEN], uint8_t id[16])
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[GROUP_LINE_FROM_LEN + 1u];
+	size_t len = 0;
+
+	if (!store || !store->load || !group || !filed || !host || !id
+	    || !line_row(hash, "fzn group line from", group, FZN_PUBKEY_LEN, filed, 16u, row)
+	    || !store->load(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes), &len) || len != GROUP_LINE_FROM_LEN)
+		return 0;
+	memcpy(host, bytes, FZN_PUBKEY_LEN);
+	memcpy(id, bytes + FZN_PUBKEY_LEN, 16u);
+	return 1;
+}
+
+/* HOW FAR A DEVICE'S LINES IN ONE GROUP WERE TOLD: as `fzn lines told`, a row per device and
+ * group. */
+int fzn_contact_group_lines_told_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                                     const uint8_t group[FZN_PUBKEY_LEN], fzn_contact_lines_told_t *out)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[LINES_TOLD_LEN + 1u];
+	size_t len = 0;
+
+	if (!store || !store->load || !device || !group || !out
+	    || !line_row(hash, "fzn group lines told", device, FZN_PUBKEY_LEN, group, FZN_PUBKEY_LEN, row))
+		return 0;
+	memset(out, 0, sizeof(*out));
+	if (!store->load(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes), &len))
+		return 1;
+	if (len != LINES_TOLD_LEN || bytes[0] > 1u || bytes[5] > 1u)
+		return 0;
+	out->done = bytes[0];
+	out->told = fzn_get_be32(bytes + 1u);
+	out->begun = bytes[5];
+	out->at = fzn_get_be64(bytes + 6u);
+	memcpy(out->device, bytes + 14u, FZN_PUBKEY_LEN);
+	out->seq = fzn_get_be64(bytes + 14u + FZN_PUBKEY_LEN);
+	return 1;
+}
+
+int fzn_contact_group_lines_told_put(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                                     const uint8_t group[FZN_PUBKEY_LEN], const fzn_contact_lines_told_t *t)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[LINES_TOLD_LEN];
+
+	if (!store || !store->save || !device || !group || !t
+	    || !line_row(hash, "fzn group lines told", device, FZN_PUBKEY_LEN, group, FZN_PUBKEY_LEN, row))
+		return 0;
+	bytes[0] = (uint8_t)(t->done != 0);
+	fzn_put_be32(bytes + 1u, t->told);
+	bytes[5] = (uint8_t)(t->begun != 0);
+	fzn_put_be64(bytes + 6u, t->at);
+	memcpy(bytes + 14u, t->device, FZN_PUBKEY_LEN);
+	fzn_put_be64(bytes + 14u + FZN_PUBKEY_LEN, t->seq);
+	return store->save(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes));
+}
+
+int fzn_contact_group_lines_told_forget(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash,
+                                        const uint8_t device[FZN_PUBKEY_LEN], const uint8_t group[FZN_PUBKEY_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	if (!store || !store->remove || !device || !group
+	    || !line_row(hash, "fzn group lines told", device, FZN_PUBKEY_LEN, group, FZN_PUBKEY_LEN, row))
+		return 0;
+	return store->remove(store->ctx, FZN_PERSIST_LINE_FROM, row);
+}
+
+int fzn_contact_devices_group_line_told(const uint8_t device[FZN_PUBKEY_LEN], const uint8_t group[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                        uint64_t stime, const char *text, size_t len, uint8_t *request, size_t cap,
+                                        size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	if (!device || !group || !id || (!text && len) || len > 512u || !request || !request_len || cap > UINT32_MAX
+	    || fzn_contact_devices_wire_fzn_contact_devices_group_line_told_build(
+	               request, (uint32_t)cap, FZN_CMD_CONTACTS, FZN_CONTACT_DEVICES_GROUP_LINE_TOLD, device, group, id, stime,
+	               (const uint8_t *)text, (uint32_t)len, &wrote)
+	               != SITU_OK)
+		return 0;
+	*request_len = wrote;
+	return 1;
+}
+
+size_t fzn_contact_devices_group_line_told_answer(const uint8_t *request, size_t request_len,
+                                                  uint8_t (*take)(void *ctx, const uint8_t device[FZN_PUBKEY_LEN],
+                                                                  const uint8_t group[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                                                  uint64_t stime, const char *text, size_t len),
+                                                  void *ctx, uint8_t *reply, size_t reply_cap)
+{
+	uint32_t wrote = 0, need = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	uint8_t outcome;
+
+	if (!request || !reply || !take || request_len < 2u || request_len > FZN_CONTACT_DEVICES_GROUP_LINE_TOLD_MAX
+	    || request[0] != FZN_CMD_CONTACTS || request[1] != FZN_CONTACT_DEVICES_GROUP_LINE_TOLD || reply_cap > UINT32_MAX)
+		return 0;
+	/* THE TEXT IS THE REST, exactly, as a LINE_TOLD's. */
+	if (fzn_contact_devices_wire_fzn_contact_devices_group_line_told_required(request, (uint32_t)request_len, &need)
+	            != SITU_OK
+	    || need != request_len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_group_line_told_view(&m, 0u, (uint32_t)request_len, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_group_line_told_validate(v) != SITU_OK)
+		return 0;
+	outcome = take(ctx, fzn_contact_devices_wire_fzn_contact_devices_group_line_told_device_ptr(v),
+	               fzn_contact_devices_wire_fzn_contact_devices_group_line_told_group_ptr(v),
+	               fzn_contact_devices_wire_fzn_contact_devices_group_line_told_id_ptr(v),
+	               fzn_contact_devices_wire_fzn_contact_devices_group_line_told_stime_get(v),
+	               (const char *)fzn_contact_devices_wire_fzn_contact_devices_group_line_told_text_ptr(v),
+	               fzn_contact_devices_wire_fzn_contact_devices_group_line_told_text_len_get(v));
+	if (outcome > FZN_CONTACT_LINE_MARKED)
+		outcome = FZN_CONTACT_LINE_REFUSED;
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_taken_build(
+	            reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS, FZN_CONTACT_DEVICES_LINE_TAKEN,
+	            fzn_contact_devices_wire_fzn_contact_devices_group_line_told_id_ptr(v), outcome, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+static const uint8_t NO_GROUP[FZN_PUBKEY_LEN];
+
+int fzn_contact_devices_line_disown(const uint8_t *group, const uint8_t id[16], uint8_t *request, size_t cap, size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	if (!id || !request || !request_len || cap > UINT32_MAX
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_disown_build(request, (uint32_t)cap, FZN_CMD_CONTACTS,
+	                                                                      FZN_CONTACT_DEVICES_LINE_DISOWN,
+	                                                                      group ? group : NO_GROUP, id, &wrote)
+	               != SITU_OK)
+		return 0;
+	*request_len = wrote;
+	return 1;
+}
+
+size_t fzn_contact_devices_line_disown_answer(const uint8_t *request, size_t request_len,
+                                              uint8_t (*take)(void *ctx, const uint8_t *group, const uint8_t id[16]), void *ctx,
+                                              uint8_t *reply, size_t reply_cap)
+{
+	uint32_t wrote = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	const uint8_t *group;
+	uint8_t outcome;
+
+	if (!request || !reply || !take || request_len != FZN_CONTACT_DEVICES_LINE_DISOWN_LEN || request[0] != FZN_CMD_CONTACTS
+	    || request[1] != FZN_CONTACT_DEVICES_LINE_DISOWN || reply_cap > UINT32_MAX)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_disown_view(&m, 0u, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_disown_validate(v) != SITU_OK)
+		return 0;
+	group = fzn_contact_devices_wire_fzn_contact_devices_line_disown_group_ptr(v);
+	outcome = take(ctx, memcmp(group, NO_GROUP, FZN_PUBKEY_LEN) == 0 ? NULL : group,
+	               fzn_contact_devices_wire_fzn_contact_devices_line_disown_id_ptr(v));
+	if (outcome > FZN_CONTACT_DISOWN_NONE)
+		outcome = FZN_CONTACT_DISOWN_REFUSED;
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_disowned_build(
+	            reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS, FZN_CONTACT_DEVICES_LINE_DISOWNED,
+	            fzn_contact_devices_wire_fzn_contact_devices_line_disown_id_ptr(v), outcome, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+int fzn_contact_devices_line_disowned_reply(const uint8_t *reply, size_t reply_len, const uint8_t id[16])
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!reply || !id || reply_len != FZN_CONTACT_DEVICES_LINE_DISOWNED_LEN || reply[0] != FZN_CMD_CONTACTS
+	    || reply[1] != FZN_CONTACT_DEVICES_LINE_DISOWNED)
+		return -1;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_disowned_view(&m, 0u, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_disowned_validate(v) != SITU_OK
+	    || memcmp(fzn_contact_devices_wire_fzn_contact_devices_line_disowned_id_ptr(v), id, 16u) != 0)
+		return -1;
+	return fzn_contact_devices_wire_fzn_contact_devices_line_disowned_outcome_get(v);
+}
+
+/* THE DISOWNS ASKED OF ONE CONTACT, in pieces of DISOWN_PIECE: piece K under a hash of the
+ * contact and K, the pieces from 0 with none missing, every one full but the last. */
+#define DISOWN_PIECE 64u
+#define DISOWN_ENTRY_LEN (FZN_PUBKEY_LEN + 16u + 8u)
+
+static int disown_piece_row(const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t k,
+                            uint8_t row[FZN_PUBKEY_LEN])
+{
+	uint8_t at[4];
+
+	fzn_put_be32(at, k);
+	return line_row(hash, "fzn lines disown", contact, FZN_PUBKEY_LEN, at, sizeof(at), row);
+}
+
+/* PIECE K: its entries' count, -1 for none kept, -2 for a row that will not read. */
+static long disown_piece(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                         uint32_t k, uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+	size_t len = 0;
+
+	if (!disown_piece_row(hash, contact, k, row))
+		return -2;
+	if (!store->load(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, DISOWN_PIECE * DISOWN_ENTRY_LEN, &len))
+		return -1;
+	if (!len || len % DISOWN_ENTRY_LEN)
+		return -2;
+	return (long)(len / DISOWN_ENTRY_LEN);
+}
+
+static int disown_piece_put(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                            uint32_t k, const uint8_t *bytes, size_t n)
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	if (!disown_piece_row(hash, contact, k, row))
+		return 0;
+	if (!n)
+		return store->remove && store->remove(store->ctx, FZN_PERSIST_LINE_FROM, row);
+	return store->save(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, n * DISOWN_ENTRY_LEN);
+}
+
+static void disown_read(const uint8_t *e, fzn_contact_disown_t *out)
+{
+	memcpy(out->group, e, FZN_PUBKEY_LEN);
+	memcpy(out->id, e + FZN_PUBKEY_LEN, 16u);
+	out->at = fzn_get_be64(e + FZN_PUBKEY_LEN + 16u);
+}
+
+int fzn_contact_disown_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                           size_t at, fzn_contact_disown_t *out)
+{
+	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	long n;
+
+	if (!store || !store->load || !contact || !out || at / DISOWN_PIECE > UINT32_MAX)
+		return 0;
+	n = disown_piece(store, hash, contact, (uint32_t)(at / DISOWN_PIECE), bytes);
+	if (n < 0 || (size_t)n <= at % DISOWN_PIECE)
+		return 0;
+	disown_read(bytes + (at % DISOWN_PIECE) * DISOWN_ENTRY_LEN, out);
+	return 1;
+}
+
+/* WHERE `group`/`id` IS KEPT among `contact`'s, and how many there are: 1 found, 0 not, -1
+ * for pieces that will not read. */
+static int disown_find(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                       const uint8_t group[FZN_PUBKEY_LEN], const uint8_t id[16], size_t *found, size_t *count)
+{
+	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	uint32_t k;
+	int hit = 0;
+
+	*count = 0;
+	for (k = 0;; k++) {
+		const long n = disown_piece(store, hash, contact, k, bytes);
+		long i;
+
+		if (n == -1)
+			return hit;
+		if (n < 0)
+			return -1;
+		for (i = 0; i < n && !hit; i++) {
+			const uint8_t *e = bytes + (size_t)i * DISOWN_ENTRY_LEN;
+
+			if (memcmp(e, group, FZN_PUBKEY_LEN) == 0 && memcmp(e + FZN_PUBKEY_LEN, id, 16u) == 0) {
+				*found = *count + (size_t)i;
+				hit = 1;
+			}
+		}
+		*count += (size_t)n;
+		if ((size_t)n < DISOWN_PIECE)
+			return hit;
+	}
+}
+
+int fzn_contact_disown_add(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                           const uint8_t *group, const uint8_t id[16], uint64_t at_ms)
+{
+	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	const uint8_t *g = group ? group : NO_GROUP;
+	size_t found = 0, count = 0;
+	long n;
+	int r;
+
+	if (!store || !store->load || !store->save || !contact || !id)
+		return 0;
+	r = disown_find(store, hash, contact, g, id, &found, &count);
+	if (r != 0)
+		return r == 1;
+	if (count / DISOWN_PIECE > UINT32_MAX)
+		return 0;
+	n = count % DISOWN_PIECE ? disown_piece(store, hash, contact, (uint32_t)(count / DISOWN_PIECE), bytes) : 0;
+	if (n < 0)
+		return 0;
+	memcpy(bytes + (size_t)n * DISOWN_ENTRY_LEN, g, FZN_PUBKEY_LEN);
+	memcpy(bytes + (size_t)n * DISOWN_ENTRY_LEN + FZN_PUBKEY_LEN, id, 16u);
+	fzn_put_be64(bytes + (size_t)n * DISOWN_ENTRY_LEN + FZN_PUBKEY_LEN + 16u, at_ms);
+	return disown_piece_put(store, hash, contact, (uint32_t)(count / DISOWN_PIECE), bytes, (size_t)n + 1u);
+}
+
+int fzn_contact_disown_drop(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                            const uint8_t *group, const uint8_t id[16])
+{
+	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN], last[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	const uint8_t *g = group ? group : NO_GROUP;
+	size_t found = 0, count = 0;
+	uint32_t hole_k, last_k;
+	long hole_n, last_n;
+	int r;
+
+	if (!store || !store->load || !store->save || !contact || !id)
+		return 0;
+	r = disown_find(store, hash, contact, g, id, &found, &count);
+	if (r <= 0)
+		return r == 0;
+	/* THE LAST ENTRY MOVES INTO THE HOLE, so the pieces stay whole from the first. */
+	hole_k = (uint32_t)(found / DISOWN_PIECE);
+	last_k = (uint32_t)((count - 1u) / DISOWN_PIECE);
+	last_n = disown_piece(store, hash, contact, last_k, last);
+	if (last_n <= 0)
+		return 0;
+	if (hole_k == last_k) {
+		memmove(last + (found % DISOWN_PIECE) * DISOWN_ENTRY_LEN, last + (size_t)(last_n - 1) * DISOWN_ENTRY_LEN,
+		        DISOWN_ENTRY_LEN);
+		return disown_piece_put(store, hash, contact, last_k, last, (size_t)last_n - 1u);
+	}
+	hole_n = disown_piece(store, hash, contact, hole_k, bytes);
+	if (hole_n <= 0)
+		return 0;
+	memcpy(bytes + (found % DISOWN_PIECE) * DISOWN_ENTRY_LEN, last + (size_t)(last_n - 1) * DISOWN_ENTRY_LEN, DISOWN_ENTRY_LEN);
+	/* THE HOLE FILLED FIRST: cut off between the two, the moved entry is kept twice, and asked
+	 * twice, rather than lost. */
+	return disown_piece_put(store, hash, contact, hole_k, bytes, (size_t)hole_n)
+	       && disown_piece_put(store, hash, contact, last_k, last, (size_t)last_n - 1u);
+}
+
+/* THE ALARM'S TABLE, one row. */
+#define TOLD_ALARM_LEN (FZN_PUBKEY_LEN + 1u + 4u + 8u)
+
+int fzn_contact_told_alarms_put(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const fzn_contact_told_alarm_t *a,
+                                size_t n)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[FZN_CONTACT_TOLD_ALARMS_MAX * TOLD_ALARM_LEN];
+	size_t i, k = 0;
+
+	if (!store || !store->save || (!a && n) || n > FZN_CONTACT_TOLD_ALARMS_MAX
+	    || !line_row(hash, "fzn lines told alarms", NO_GROUP, 0u, NULL, 0u, row))
+		return 0;
+	for (i = 0; i < n; i++) {
+		uint8_t *e;
+
+		if (!a[i].at)
+			continue;
+		e = bytes + k++ * TOLD_ALARM_LEN;
+		memcpy(e, a[i].key, FZN_PUBKEY_LEN);
+		e[FZN_PUBKEY_LEN] = (uint8_t)(a[i].group != 0);
+		fzn_put_be32(e + FZN_PUBKEY_LEN + 1u, a[i].lines > UINT32_MAX ? UINT32_MAX : (uint32_t)a[i].lines);
+		fzn_put_be64(e + FZN_PUBKEY_LEN + 5u, a[i].at);
+	}
+	if (!k)
+		return !store->remove || store->remove(store->ctx, FZN_PERSIST_LINE_FROM, row);
+	return store->save(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, k * TOLD_ALARM_LEN);
+}
+
+int fzn_contact_told_alarms_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, fzn_contact_told_alarm_t *out,
+                                size_t cap, size_t *n)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[FZN_CONTACT_TOLD_ALARMS_MAX * TOLD_ALARM_LEN];
+	size_t len = 0, i;
+
+	if (!store || !store->load || !out || !n || !line_row(hash, "fzn lines told alarms", NO_GROUP, 0u, NULL, 0u, row))
+		return 0;
+	*n = 0;
+	if (!store->load(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes), &len))
+		return 1;
+	if (len % TOLD_ALARM_LEN || len / TOLD_ALARM_LEN > cap)
+		return 0;
+	for (i = 0; i < len / TOLD_ALARM_LEN; i++) {
+		const uint8_t *e = bytes + i * TOLD_ALARM_LEN;
+
+		if (e[FZN_PUBKEY_LEN] > 1u)
+			return 0;
+		memcpy(out[i].key, e, FZN_PUBKEY_LEN);
+		out[i].group = e[FZN_PUBKEY_LEN];
+		out[i].lines = fzn_get_be32(e + FZN_PUBKEY_LEN + 1u);
+		out[i].at = fzn_get_be64(e + FZN_PUBKEY_LEN + 5u);
+	}
+	*n = len / TOLD_ALARM_LEN;
+	return 1;
 }

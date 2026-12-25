@@ -52,6 +52,16 @@ struct fzn_contact_devices_estate size=6
   @0x0001   1         u8         type  must_eq=59
   @0x0002   4         u32        from  big
 
+struct fzn_contact_devices_group_line_told size=92..604
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=79
+  @0x0002   32        u8         device  big
+  @0x0022   32        u8         group  big
+  @0x0042   16        u8         id  big
+  @0x0052   8         u64        stime  big
+  @0x005a   2         u16        text_len  big max=512
+  @0x005c   0..512    u8         text  sized-by=text_len
+
 struct fzn_contact_devices_items size=9..758379
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=60
@@ -73,6 +83,18 @@ struct fzn_contact_devices_kept_rows size=8..436568
   @0x0006   1         u8         count
   @0x0007   1         u8         more  max=1
   @0x0008   0..436560 fzn_contact_estate_row rows  sized-by=count
+
+struct fzn_contact_devices_line_disown size=50
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=80
+  @0x0002   32        u8         group  big
+  @0x0022   16        u8         id  big
+
+struct fzn_contact_devices_line_disowned size=19
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=81
+  @0x0002   16        u8         id  big
+  @0x0012   1         u8         outcome  max=3
 
 struct fzn_contact_devices_line_seen size=4..704
   @0x0000   1         u8         version  must_eq=11

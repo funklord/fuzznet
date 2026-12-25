@@ -2507,6 +2507,12 @@ int fzn_rpc_message_read(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
  * where they have it on. NOT_AUTHORIZED when unsend is off or the hour has
  * passed. */
 int fzn_rpc_message_unsend(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]);
+/* A LINE SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, which they say was not theirs
+ * (`set message WHO disown ID`, fuzznet sec 2062): the contact `peer`, or each member of the
+ * group who is a contact, asked to mark it so at their next talk with the node. Only a line
+ * the listing says is `taken-out` (FZN_RPC_LINE_TAKEN_OUT): NOT_AUTHORIZED for any other, and
+ * where nobody can be asked. */
+int fzn_rpc_message_disown(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]);
 int fzn_rpc_message_unread(fzn_rpc_t *c, const char *peer, size_t peer_len, size_t *count,
                             int *more);
 /* A CONVERSATION WRITTEN OUT AS TEXT (fuzznet sec 1991): PEER a contact, `@NAME`

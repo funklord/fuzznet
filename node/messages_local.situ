@@ -44,6 +44,7 @@ enum op : u8 {
 	typing_groups = 164, // each group somebody types in, as `list typing groups`
 	drafts      = 165, // where something is typed and not sent, as `list draft`
 	draft_place = 166, // an answer: one place, and when it was kept
+	disown      = 167, // a contact asked to mark a line not this user's, sent from a device they took out (sec 2062)
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
@@ -149,7 +150,8 @@ struct lines_who {
 // newest_row's, for a group member's incoming line. STATE the node's mark on
 // this user's own line (messages/line.h): 0 none yet, 1 delivered, 2
 // settled, 3 handed over, 4 not delivered, 6 taken back by its sender
-// (sec 1284), 7 sent from a device taken out (sec 2043). READABLE 0 a shell, its month's
+// (sec 1284), 7 sent from a device taken out (sec 2043), 8 a line that came in
+// disowned by its writer's person (sec 2062). READABLE 0 a shell, its month's
 // key gone, TEXT then empty. The times are the sender's and the writing
 // device's, in ms.
 struct line_row {
@@ -157,8 +159,9 @@ struct line_row {
 	u8   id[16];
 	u8   group [max = 1];
 	u8   outgoing [max = 1];
-	u8   state [max = 7];                // 5 read, as told (sec 1269); 6 unsent (sec 1284);
-	                                     // 7 sent from a device taken out (sec 2043)
+	u8   state [max = 8];                // 5 read, as told (sec 1269); 6 unsent (sec 1284);
+	                                     // 7 sent from a device taken out (sec 2043); 8 came
+	                                     // in, disowned by its writer's person (sec 2062)
 	u8   readable [max = 1];
 	u64  stime_ms;
 	u64  written_ms;
@@ -202,7 +205,9 @@ struct send {
 // said as the text path says it.
 
 // WHO a contact's or a group's name, `@NAME` for a group, or a key in hex,
-// as the verb takes it; ID the line.
+// as the verb takes it; ID the line. DISOWN carries the same: a line sent in this
+// user's name from a device they took out, which its conversation's contact, or a
+// group's members who are contacts, are asked to mark as not theirs (sec 2062).
 struct unsend {
 	u8   who_len [max = 65];
 	u8   who[who_len];
@@ -360,6 +365,7 @@ struct message {
 		case op.lines_after: lines_after lines_after;
 		case op.place_row:  place_row  place_row;
 		case op.lines_who:  lines_who  lines_who;
+		case op.disown:     unsend     disown;
 		default: error;
 	}
 }

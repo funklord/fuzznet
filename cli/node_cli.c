@@ -215,6 +215,10 @@ static const char *const usage_pieces[] = {
 	      "  message-unsend (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (take back your own line, within the hour; message.unsend must\n",
 	      "                be on here and at their end)\n"
+	      "  message-disown (--contact NAME | --to-group NAME) --id HEX\n"
+	      "                (a line sent in your name from a device you took out, which inbox\n"
+	      "                marks so: the contact, or each member who is one, asked to mark it\n"
+	      "                as not from you)\n"
 	      "  message-edit (--to NAME | --to-group NAME) --id HEX --text TEXT\n"
 	      "                (say your own line again, within a day; shown changed, marked\n"
 	      "                edited, where its reader knows an edit)\n"
@@ -4521,10 +4525,20 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || !o->id || strlen(o->id) != 32 ||
 	    hex_decode(o->id, id, sizeof id) != 0) {
 		say(
-		        "%s requires --to NAME or --to-group NAME, and --id HEX (32 hex, as inbox --ids or "
+		        "%s requires %s NAME or --to-group NAME, and --id HEX (32 hex, as inbox --ids or "
 		        "group-lines prints it)\n",
-		        cmd);
+		        cmd, strcmp(cmd, "message-disown") == 0 ? "--contact" : "--to");
 		return 2;
+	}
+	/* NOT FROM ME, sec 2062: a line a device this user took out sent in their name. */
+	if (strcmp(cmd, "message-disown") == 0) {
+		char who[CLI_WHO_MAX + 2];
+		snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+		const int rc = fzn_rpc_message_disown(&g_call, who, strlen(who), id);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("asked %s to mark the line as not from you: each is asked at their next talk with your node\n",
+		       o->to_group ? "the group's members who are your contacts" : who);
+		return 0;
 	}
 	if (strcmp(cmd, "message-unsend") == 0) {
 		char who[CLI_WHO_MAX + 2];
@@ -4884,8 +4898,12 @@ static int do_inbox(const cli_opts_t *o) {
 		const char *dir = e->outgoing ? " -> " : " <- ";
 		/* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, told back by the contact
 		 * (fuzznet sec 2043): never said as theirs. */
+		/* AND ONE THAT CAME IN WHICH ITS WRITER'S PERSON SAID WAS NOT THEIRS (sec 2062). */
 		const char *whose = e->outgoing && e->state == FZN_RPC_LINE_TAKEN_OUT
-		                            ? "  (sent from a device you took out, not by you)" : "";
+		                            ? "  (sent from a device you took out, not by you)"
+		                    : !e->outgoing && e->state == FZN_RPC_LINE_DISOWNED
+		                            ? "  (its sender says a device they took out sent it, not they)"
+		                            : "";
 		/* The message text is peer-supplied and only UTF-8-validated,
 		 * so a control character in it would reach this plain terminal
 		 * live (fuzzypickles sec 28's display side); render it caret-safe. The name
@@ -7995,6 +8013,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		{"--address", &o->address},
 		{"--to-group", &o->to_group},
 		{"--to", &o->to},
+		{"--contact", &o->to}, /* message-disown's word for the contact, sec 2062 */
 		{"--text", &o->text},
 		{"--title", &o->title},
 		{"--id", &o->id},
@@ -8957,7 +8976,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 		return do_message_typing(cmd, o);
 	if (strcmp(cmd, "message-typing-list") == 0) return do_message_typing_list(o);
 	if (strcmp(cmd, "message-reply") == 0 || strcmp(cmd, "message-react") == 0 ||
-	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0)
+	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0 || strcmp(cmd, "message-disown") == 0)
 		return do_message_act(cmd, o);
 	if (strcmp(cmd, "delivery") == 0) return do_delivery();
 	if (strcmp(cmd, "file-send") == 0) return do_file_send(o->to, o->to_group, o->file, o->whole);
