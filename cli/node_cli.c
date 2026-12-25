@@ -2106,7 +2106,10 @@ static int do_music_list(const char *root_hex) {
 	}
 	const int rc = root_hex ? fzn_rpc_music_one(&g_call, root, &list) : fzn_rpc_music_list(&g_call, &list);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	qsort(list.entries, list.count, sizeof list.entries[0], music_order);
+	/* NONE TO SORT, NO ARRAY TO HAND qsort, sec 2065: an empty answer leaves
+	 * the entries null, and qsort's array is declared never null -- the
+	 * sanitized build stopped there on a root nothing names. */
+	if (list.count) qsort(list.entries, list.count, sizeof list.entries[0], music_order);
 	char a[2 * 256 + 1], b[2 * 256 + 1], len[24];
 	const fzn_rpc_music_entry_t *last = NULL;
 	for (size_t i = 0; i < list.count; i++) {
@@ -2146,7 +2149,7 @@ static int do_photo_list(void) {
 	static fzn_rpc_photo_list_t list;
 	const int rc = fzn_rpc_photo_list(&g_call, &list);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	qsort(list.entries, list.count, sizeof list.entries[0], photo_order);
+	if (list.count) qsort(list.entries, list.count, sizeof list.entries[0], photo_order);
 	char a[2 * 256 + 1], len[24];
 	for (size_t i = 0; i < list.count; i++) {
 		const fzn_rpc_photo_entry_t *e = &list.entries[i];
