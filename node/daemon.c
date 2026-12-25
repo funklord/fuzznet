@@ -41794,6 +41794,15 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 			memcpy(k->others, w.others, w.others_n * FZN_PUBKEY_LEN);
 			k->n_others = w.others_n;
 			k->others_total = w.others_total;
+			/* AND ON TO THIS USER'S SIBLINGS, sec 2063, as the RING went: the one
+			 * the call is on, or, while it rings with none, every one it rings --
+			 * passed the ring alone, a phone answering for this host said the call
+			 * as its caller's and nobody else's. Said again with each the hub
+			 * says, so a sibling that missed one hears the next. */
+			if (k->has_sibling)
+				(void)fzn_daemon_say(k->sibling, bytes, len);
+			else if (c->state == FZN_LIVE_RINGING_IN)
+				say_siblings(NULL, bytes, len);
 		}
 		break;
 	case FZN_LIVE_FRAME:

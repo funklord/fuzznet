@@ -101996,3 +101996,31 @@ and `frame-opens-under-any-session` (serve_test), each caught by hand.
 **Measured:** here, d passed over none of the 15 rounds and F2 answered 16 s after it started;
 on the NAS 4 of 4, one round passed over and answered 4 s after; phase c's saving unchanged,
 3 asks and 19 rounds passed over in 46 contact passes.
+
+## 2063. Who else a call of several rings, passed to a phone on a session with its host, 2026-12-25 {#sibling-call-others}
+
+Status:  settled 2026-12-25
+Decides: sibling-call-others
+
+Sec 2054's *Left*: a host passed a call ringing in to each sibling on a session with it (a
+phone paired to the estate, sec 1025) as its RING, and kept the hub's OTHERS for itself alone.
+So a phone answering for its host said a call of several as its caller's and nobody else's,
+where the host's own call bar said "ada is calling you, bo and someone else".
+
+**The host passes OTHERS on as it passes the RING**: once kept, to the sibling the call is on,
+or, while the call rings with none, to every sibling it rings. Passed as it came, every time the
+hub says it -- after each of its rings -- so a sibling whose session stood up after the first
+hears the next, and nothing has to be held for it. The RING already names a group's call, and
+PARTICIPANT already went on to the sibling the call is on, so OTHERS was the one word of the
+ringing a phone lacked. A phone that is a host of its own reads the word as a callee does (sec
+2054), from the call's host -- here its own host -- and its `list call` and call bar say who else
+from it; a session client reads kind 13 as `node/live.h` lays it out. Nothing changed on the wire:
+a sibling from before reads the kind as nothing and rings on.
+
+**Tests**, failing before: `tool/live_sibling_call.py` f -- A rings B and C at once and D, B's
+device as a client over UDP, hears the RING and then an OTHERS word, TOTAL 1 naming C's user; at
+41f9f598 it fails there, D hearing the ring and no OTHERS. a to e pass unchanged.
+
+**Sabotage:** `sibling-others-unpassed`, the word not said to the siblings rung, caught by
+live_sibling_call f. `callee-others-unkept` now also stops the passing; it is caught by
+live_group_call a as before.

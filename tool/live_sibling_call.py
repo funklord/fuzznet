@@ -2,8 +2,8 @@
 """A call on a sibling's session: another host of the user's -- a paired phone --
 rings, answers, carries and places calls through this host: sec 1025.
 
-Two stores over loopback, A and B, users who are contacts, as in live_call.py; and
-D, a phone paired to B's estate -- a sibling of B's host -- reaching it straight over
+Three stores over loopback, A, B and C, B and C contacts of A's, as in
+live_group_call.py; and D, a phone paired to B's estate -- a sibling of B's host -- reaching it straight over
 UDP (`device_sim ... live`, which says words in hex and prints in hex
 each word it hears).
 
@@ -13,9 +13,13 @@ each word it hears).
     d  D hangs up: neither host holds the call
     e  D places a call to A: A holds it ringing in, answers, and D hears the
        answer; A hangs up and D hears that too
+    f  A rings B and C at once: D, listening, hears the RING and then who else
+       is rung, an OTHERS word naming C (sec 2063), so a phone answering for its
+       host can say the call is not A's and B's alone; A hangs up
 
 Against a daemon that rings no sibling, a never hears the RING; against one that
-takes no sibling's word, b never holds the call up.
+takes no sibling's word, b never holds the call up; against one that passes
+no OTHERS to a sibling, f never hears who else is rung.
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses: one
 deadline, each daemon in its own process group, and every device run bounded by
@@ -39,7 +43,7 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 460.0
+live_trim.DEADLINE = time.monotonic() + 560.0
 
 WAIT = 20.0
 HOSTS_S = 200.0
@@ -48,6 +52,7 @@ HOSTS_RE = re.compile(r"contact pass: \d+ contact\(s\) asked, \d+ kept from memb
 
 # A CALL'S WORDS, node/live.h: version 2, type 61, kind, call 8.
 RING, ANSWER, DECLINE, HANGUP, FRAME = 1, 2, 3, 4, 5
+OTHERS = 13
 
 
 def word(kind, call, rest=b""):
@@ -125,15 +130,15 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.sim = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(49600, 4, 200, 2)
-	port = {"a": str(base), "b": str(base + 1)}
+	base = free_slot(49600, 4, 200, 3)
+	port = {"a": str(base), "b": str(base + 1), "c": str(base + 2)}
 	run.port_b = port["b"]
 	started = {}
 	running = []
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
-		dirs = {k: os.path.join(scratch, k) for k in ("a", "b", "d")}
+		dirs = {k: os.path.join(scratch, k) for k in ("a", "b", "c", "d")}
 		socks = {k: os.path.join(sock_dir, k) for k in port}
 		try:
 			keys = {}
@@ -156,16 +161,19 @@ def main(argv):
 				                      extra=["--udp-port=" + port[who]])
 				expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who],
 				       "ok")
-			got = ask(socks["b"], "get card bea")
-			if not got.startswith("ok FZC1:"):
-				raise failed("b: get card answered %r" % got)
-			got = ask(socks["a"], "add contact bea " + got.split(" ", 1)[1].strip())
-			if got.strip() != "ok " + keys["b"]:
-				raise failed("a: add contact answered %r" % got)
-			until("b never kept A's request",
-			      lambda: ask(socks["b"], "grant request %s ada" % keys["a"]) == "ok", 30.0)
-			for who in ("a", "b"):
-				started[who].wait_for(HOSTS_RE, "%s holding the other's host" % who.upper(),
+			for who, name in (("b", "bea"), ("c", "cy")):
+				got = ask(socks[who], "get card " + name)
+				if not got.startswith("ok FZC1:"):
+					raise failed("%s: get card answered %r" % (who, got))
+				got = ask(socks["a"], "add contact %s %s" % (name, got.split(" ", 1)[1].strip()))
+				if got.strip() != "ok " + keys[who]:
+					raise failed("a: add contact %s answered %r" % (name, got))
+				until("%s never kept A's request" % who,
+				      lambda: ask(socks[who], "grant request %s ada" % keys["a"]) == "ok", 30.0)
+			two = re.compile(HOSTS_RE.pattern.replace("([1-9]\\d*)", "([2-9]|[1-9]\\d+)"))
+			started["a"].wait_for(two, "A holding both hosts", within=HOSTS_S)
+			for who in ("b", "c"):
+				started[who].wait_for(HOSTS_RE, "%s holding A's host" % who.upper(),
 				                      within=HOSTS_S)
 
 			# a: A RINGS B; D, LISTENING, HEARS IT.
@@ -232,6 +240,28 @@ def main(argv):
 			placing.finish()
 			running.remove(placing)
 			print("livecheck: e: D placed a call to A, heard it answered, and heard it hung up")
+
+			# f: A RINGS B AND C AT ONCE; D HEARS WHO ELSE IS RUNG, sec 2063.
+			listening = device(run, [], 12)
+			running.append(listening)
+			time.sleep(2.0)
+			rung = ask(socks["a"], "add call bea,cy audio").split()
+			if len(rung) != 2 or rung[0] != "ok":
+				raise failed("f: add call bea,cy answered %r" % rung)
+			call = bytes.fromhex(rung[1])
+			until("f: D never heard the RING",
+			      lambda: any(h[:len(word(RING, call))] == word(RING, call) for h in listening.heard()))
+			# TOTAL 1 and C's user: B's user, whose device D is, not among them.
+			told = word(OTHERS, call, (1).to_bytes(2, "big") + bytes.fromhex(keys["c"]))
+			until("f: D never heard C named as rung too, hearing %r"
+			      % [h.hex() for h in listening.heard() if h[1:2] == bytes([OTHERS])],
+			      lambda: any(h == told for h in listening.heard()))
+			expect(socks["a"], "a", "set call %s hangup" % rung[1], "ok")
+			until("f: B still held the call", lambda: rung[1] not in calls(socks["b"]))
+			listening.finish()
+			running.remove(listening)
+			print("livecheck: f: A rang B and C, and D, B's device, heard the ring and C "
+			      "named as rung too")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1
@@ -240,7 +270,7 @@ def main(argv):
 				if dev.proc.poll() is None:
 					os.killpg(dev.proc.pid, 9)
 					dev.proc.wait()
-			for who in ("a", "b"):
+			for who in ("a", "b", "c"):
 				if who in started:
 					started[who].stop()
 	print("livecheck: a call was carried on a sibling's session, both ways")

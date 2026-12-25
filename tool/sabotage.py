@@ -35781,6 +35781,13 @@ SABOTAGES = [
 		"a member rung keeps nothing of who else the call rings; make livecheck's live_group_call a -- sec 2054",
 	),
 	(
+		"sibling-others-unpassed",
+		"node/daemon.c",
+		"\t\t\t\tsay_siblings(NULL, bytes, len);\n",
+		"\t\t\t\t;\n",
+		"a phone on a session with its host hears the ring and nobody else it rings; make livecheck's live_sibling_call f -- sec 2063",
+	),
+	(
 		"group-call-caller-unkept",
 		"node/daemon.c",
 		"\t\t} else if (!c->rang_out && group_owner_of(c->host, owner, &own)) {\n",
