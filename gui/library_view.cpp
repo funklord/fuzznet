@@ -973,7 +973,7 @@ bool fzn_library_view::save_whole(const QByteArray &root, const QString &path, c
 		        /* PRIVATE, as everything this host keeps is (sec 1493). */
 		        QFile::setPermissions(st->path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 		        if (st->how)
-			        hand_on(st->how, st->path, st->name);
+			        hand_on(st->root, st->how, st->path, st->name);
 		        else
 			        say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), st->path));
 		        return (int)FZN_WORK_DONE;
@@ -998,6 +998,9 @@ bool fzn_library_view::open_file(int how)
 	if (root.size() != 32 || row < 0 || (how != FZN_OPEN_VIEW && how != FZN_OPEN_SHARE) || !fzn_can_open_file(how))
 		return false;
 	const QString name = chosen_name();
+	/* REFUSED BY ITS NAME BEFORE IT IS ASKED FOR, sec 2038. */
+	if (how == FZN_OPEN_VIEW && refused_open(root, QString(), name))
+		return false;
 	if (chosen_here(m_table))
 		return open_copy(root, name, how);
 	if (!m_table->item(row, 0)->data(ROLE_ARRIVING).toBool() && !fetch())
@@ -1064,8 +1067,34 @@ bool fzn_library_view::open_landed()
 
 bool fzn_library_view::open_waiting() const { return !m_open_root.isEmpty(); }
 
-void fzn_library_view::hand_on(int how, const QString &path, const QString &name)
+/* A FILE THAT OPENING WOULD RUN, sec 2038: handed to no opener, the host's
+ * or the desktop's; why said, Save offered in its place, and the copy
+ * written for it removed. */
+bool fzn_library_view::refused_open(const QByteArray &root, const QString &path, const QString &name)
 {
+	const QString runs = fzn_open_runs(path, name);
+	if (runs.isEmpty())
+		return false;
+	if (!path.isEmpty())
+		QFile::remove(path);
+	say(fzn_open_refused_words(name, runs));
+	m_confirm->offer(fzn_open_refused_words(name, runs), tr("Save..."), [this, root, name]() {
+		const QString to = QFileDialog::getSaveFileName(this, tr("Save the file"), name);
+		if (to.isEmpty())
+			return;
+		if (chosen_root() == root)
+			(void)save_to(to);
+		else
+			(void)save_whole(root, to, name, 0);
+	});
+	return true;
+}
+
+/* For Open, not where opening it would run it (sec 2038). */
+void fzn_library_view::hand_on(const QByteArray &root, int how, const QString &path, const QString &name)
+{
+	if (how == FZN_OPEN_VIEW && refused_open(root, path, name))
+		return;
 	if (fzn_open_file(how, path, name))
 		say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(name) : tr("Opened %1.").arg(name));
 	else

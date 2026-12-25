@@ -60,6 +60,11 @@ static int checks, failures;
 static int silent, broken, duplicated;
 /* THE LIBRARY'S SETTINGS NOT READABLE, sec 2025: refused, not absent. */
 static int settings_away;
+/* SEC 2038: the talk's name as catalogued, and the bytes a copy of the song
+ * opened is written with (none: nothing written, as before). */
+static char talk_name[40] = "talk.webm";
+static QByteArray song_bytes;
+static QString song_copy;
 /* THE ESTATE'S DUPLICATES SETTINGS, and the last line that changed one. */
 static char dup_mode[64], dup_trump[64], dup_by[64], keep[64], set_said[200], talk_kept[8], song_kept[8];
 
@@ -212,9 +217,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "ok 7 0 " MOVIE ",name,movie.mkv,bbbb000000000000 " SONG ",name,song.ogg,aaaa000000000000 " SONG
 		                        ",kind,audio/ogg,aaaa000000000000 " SONG
 		                        ",duration,185000,aaaa000000000000 " TALK
-		                        ",name,talk.webm,bbbb000000000000 " TALK
+		                        ",name,%s,bbbb000000000000 " TALK
 		                        ",kind,video/webm,bbbb000000000000 " TALK
-		                        ",duration,5223000,bbbb000000000000\n");
+		                        ",duration,5223000,bbbb000000000000\n", talk_name);
 	/* THE DUPLICATES, sec 1704: the song trumps the talk, by their sound. */
 	if (duplicated && !strcmp(line, "list duplicates 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 sound," SONG "," TALK "\n");
@@ -322,6 +327,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, broken ? "ok dropped 2\n" : "ok intact\n");
 	}
 	snprintf(last, sizeof last, "%s", line);
+	/* A COPY TO OPEN, written as the node writes one (sec 2038). */
+	if (!song_bytes.isEmpty() && !strncmp(line, "get file " SONG, 9 + 64) && strstr(line, "/open-")) {
+		song_copy = QString::fromUtf8(strrchr(line, ' ') + 1);
+		FILE *f = fopen(strrchr(line, ' ') + 1, "wbx");
+		if (f) {
+			fwrite(song_bytes.constData(), 1, (size_t)song_bytes.size(), f);
+			fclose(f);
+		}
+	}
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
 
@@ -798,6 +812,33 @@ int main(int argc, char **argv)
 		              && v.status() == "Opened talk.webm.",
 		      "a file asked for to be opened was not handed on once it was here");
 		talk_here = 0;
+		/* NOTHING THAT WOULD RUN, sec 2038: a launcher by its name, not even
+		 * asked for; a program by what its copy is, the copy gone; Save
+		 * offered for each; a song still opened, and shared whatever it is. */
+		snprintf(talk_name, sizeof talk_name, "%s", "talk.desktop");
+		CHECK(v.refresh() && (v.select(2), true) && v.rows().value(2).startsWith("talk.desktop"), "the talk was not renamed");
+		last[0] = '\0';
+		CHECK(!v.open_file(FZN_OPEN_VIEW) && !last[0] && handed == 3 && !v.open_waiting()
+		              && v.status() == "talk.desktop was not opened: it is a launcher, and opening it would run it. "
+		                               "Save it, and run it yourself only if you trust whoever sent it."
+		              && v.offered() == "talk.desktop was not opened: it is a launcher, and opening it would run it. "
+		                                "Save it, and run it yourself only if you trust whoever sent it.",
+		      "a launcher held elsewhere was asked for to be opened, or its refusal not said");
+		snprintf(talk_name, sizeof talk_name, "%s", "talk.webm");
+		CHECK(v.refresh(), "the talk was not named back");
+		v.select(1);
+		song_bytes = QByteArray("\x7f" "ELF\x02\x01\x01\x00", 8);
+		CHECK(v.open_file(FZN_OPEN_VIEW) && (settle(v), true) && handed == 3
+		              && v.status().startsWith("song.ogg was not opened: it is a program, and opening it would run it.")
+		              && song_copy.endsWith("/song.ogg") && !QFile::exists(song_copy),
+		      "a song.ogg holding a program was handed to the host to open, or its copy kept");
+		CHECK(v.open_file(FZN_OPEN_SHARE) && (settle(v), true) && handed == 4 && how == FZN_OPEN_SHARE,
+		      "a program was not handed on to share, which runs nothing");
+		song_bytes = QByteArray("OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00", 14);
+		CHECK(v.open_file(FZN_OPEN_VIEW) && (settle(v), true) && handed == 5 && how == FZN_OPEN_VIEW
+		              && v.status() == "Opened song.ogg.",
+		      "a song was not handed to the host to open");
+		song_bytes.clear();
 		fzn_on_open_file(nullptr);
 		v.select(1);
 	}

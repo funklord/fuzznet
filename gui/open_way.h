@@ -15,6 +15,15 @@
  * WITHOUT A HOST'S WAY, Open goes to the desktop's opener (QDesktopServices)
  * and Share is not offered: a desktop has no share sheet to hand a file to.
  *
+ * NOTHING THAT WOULD RUN IS OPENED, sec 2038: a desktop's opener runs a
+ * launcher (Trinity's and older KDE's run a .desktop file), and elsewhere a
+ * script, an AppImage or an .exe under wine. Every Open of a file received
+ * or fetched -- the host's way or the desktop's -- asks `fzn_open_runs`
+ * first, by the sender's name, the copy's name and the copy's bytes, and a
+ * file it names is refused, said, and offered to be saved instead. Share
+ * is not refused: it hands the file to an app the person chooses, which
+ * does not run it.
+ *
  * Header-only, as allow_way.h is: the one way is kept in an inline
  * function's static, shared by every view.
  */
@@ -24,8 +33,13 @@
 #include <QByteArray>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMimeDatabase>
+#include <QMimeType>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QUrl>
 
@@ -51,10 +65,178 @@ inline void fzn_on_open_file(fzn_open_file_fn way) { fzn_open_file_way() = std::
 /* Whether `how` is offered: Open always, Share where the host gave a way. */
 inline bool fzn_can_open_file(int how) { return how == FZN_OPEN_VIEW || static_cast<bool>(fzn_open_file_way()); }
 
+/* WHAT OPENING A FILE WOULD RUN, sec 2038, said as a kind ("a launcher",
+ * "a program", "a script", "an installer"); empty where it would not.
+ * Asked of the name its sender gave (`name`) and of the file at `path`:
+ * its own name, its executable bit, the shared MIME database by name and by
+ * content -- a type or any type it is a kind of -- and its first bytes,
+ * read here as well, since a machine's MIME database may know fewer types.
+ * A file that is there and cannot be read is refused, as "a file that
+ * could not be looked at"; one that is not there (asked for, not yet
+ * written; a phone's content:// target this build cannot read) is judged
+ * by its names. */
+inline QString fzn_open_runs_by_name(const QString &name)
+{
+	/* WINDOWS DROPS A TRAILING DOT OR SPACE, so "setup.exe." runs as an .exe. */
+	QString leaf = name.section(QLatin1Char('/'), -1).section(QLatin1Char('\\'), -1).toLower();
+	while (leaf.endsWith(QLatin1Char('.')) || leaf.endsWith(QLatin1Char(' ')))
+		leaf.chop(1);
+	if (leaf.isEmpty())
+		return QString();
+	const QString ext = leaf.contains(QLatin1Char('.')) ? leaf.section(QLatin1Char('.'), -1) : QString();
+	static const QStringList launchers = { QStringLiteral("desktop"), QStringLiteral("kdelnk"),
+		                               QStringLiteral("lnk"), QStringLiteral("pif"), QStringLiteral("url") };
+	static const QStringList scripts = {
+		QStringLiteral("sh"),  QStringLiteral("bash"), QStringLiteral("zsh"), QStringLiteral("csh"),
+		QStringLiteral("ksh"), QStringLiteral("bat"),  QStringLiteral("cmd"), QStringLiteral("ps1"),
+		QStringLiteral("psm1"), QStringLiteral("vbs"), QStringLiteral("vbe"), QStringLiteral("js"),
+		QStringLiteral("jse"), QStringLiteral("wsf"),  QStringLiteral("wsh"), QStringLiteral("hta"),
+		QStringLiteral("command"), QStringLiteral("reg")
+	};
+	static const QStringList programs = { QStringLiteral("exe"), QStringLiteral("com"), QStringLiteral("scr"),
+		                              QStringLiteral("cpl"), QStringLiteral("jar"), QStringLiteral("appimage"),
+		                              QStringLiteral("run"), QStringLiteral("bin"), QStringLiteral("app") };
+	static const QStringList installers = { QStringLiteral("msi"), QStringLiteral("msp"), QStringLiteral("apk"),
+		                                QStringLiteral("deb"), QStringLiteral("rpm"), QStringLiteral("pkg") };
+	if (launchers.contains(ext))
+		return QObject::tr("a launcher");
+	if (scripts.contains(ext))
+		return QObject::tr("a script");
+	if (programs.contains(ext))
+		return QObject::tr("a program");
+	if (installers.contains(ext))
+		return QObject::tr("an installer");
+	return QString();
+}
+
+/* A MIME TYPE THAT RUNS, or is a kind of one. */
+inline QString fzn_open_runs_by_type(const QMimeType &type)
+{
+	static const QStringList launchers = { QStringLiteral("application/x-desktop"),
+		                               QStringLiteral("application/x-ms-shortcut") };
+	static const QStringList installers = {
+		QStringLiteral("application/x-msi"),          QStringLiteral("application/x-ole-storage-msi"),
+		QStringLiteral("application/vnd.android.package-archive"),
+		QStringLiteral("application/vnd.debian.binary-package"), QStringLiteral("application/x-deb"),
+		QStringLiteral("application/x-rpm"),          QStringLiteral("application/x-redhat-package-manager")
+	};
+	static const QStringList programs = {
+		QStringLiteral("application/x-executable"),   QStringLiteral("application/x-pie-executable"),
+		QStringLiteral("application/x-sharedlib"),    QStringLiteral("application/x-ms-dos-executable"),
+		QStringLiteral("application/x-msdownload"),   QStringLiteral("application/x-dosexec"),
+		QStringLiteral("application/x-ms-ne-executable"), QStringLiteral("application/x-msdos-program"),
+		QStringLiteral("application/java-archive"),   QStringLiteral("application/x-java-archive"),
+		QStringLiteral("application/x-appimage"),     QStringLiteral("application/vnd.appimage"),
+		QStringLiteral("application/x-iso9660-appimage")
+	};
+	static const QStringList scripts = { QStringLiteral("application/x-shellscript"),
+		                             QStringLiteral("application/x-bat"), QStringLiteral("application/x-csh") };
+	if (!type.isValid())
+		return QString();
+	QStringList names = type.allAncestors();
+	names.prepend(type.name());
+	names += type.aliases();
+	for (const QString &n : names) {
+		if (launchers.contains(n))
+			return QObject::tr("a launcher");
+		if (installers.contains(n))
+			return QObject::tr("an installer");
+		if (scripts.contains(n))
+			return QObject::tr("a script");
+		/* A TEXT THAT IS A KIND OF PROGRAM is a script: .py, .pl, .rb, .js. */
+		if (programs.contains(n))
+			return type.inherits(QStringLiteral("text/plain")) ? QObject::tr("a script") : QObject::tr("a program");
+	}
+	return QString();
+}
+
+/* THE FIRST BYTES: an ELF or PE program, a #! script, a desktop entry
+ * (after a byte-order mark, blank lines and comments), a Windows shortcut,
+ * a Debian or RPM package, a zip that is a Java or Android program. */
+inline QString fzn_open_runs_by_bytes(const QByteArray &head)
+{
+	if (head.startsWith("\x7f" "ELF") || head.startsWith("MZ"))
+		return QObject::tr("a program");
+	if (head.startsWith("#!"))
+		return QObject::tr("a script");
+	if (head.startsWith(QByteArray("L\0\0\0\x01\x14\x02\0", 8)))
+		return QObject::tr("a launcher");
+	if (head.startsWith("!<arch>\ndebian-binary") || head.startsWith("\xed\xab\xee\xdb"))
+		return QObject::tr("an installer");
+	if (head.startsWith("PK\x03\x04") && head.size() >= 30) {
+		const QByteArray first = head.mid(30, 20);
+		if (first.startsWith("META-INF/") || first.startsWith("AndroidManifest.xml")
+		    || first.startsWith("classes.dex"))
+			return QObject::tr("a program");
+	}
+	QByteArray text = head;
+	if (text.startsWith("\xef\xbb\xbf"))
+		text.remove(0, 3);
+	for (const QByteArray &raw : text.split('\n')) {
+		const QByteArray line = raw.trimmed();
+		if (line.isEmpty() || line.startsWith('#'))
+			continue;
+		if (line.startsWith("[Desktop Entry]") || line.startsWith("[KDE Desktop Entry]"))
+			return QObject::tr("a launcher");
+		break;
+	}
+	return QString();
+}
+
+inline QString fzn_open_runs(const QString &path, const QString &name)
+{
+	QString kind = fzn_open_runs_by_name(name);
+	if (!kind.isEmpty())
+		return kind;
+	const QMimeDatabase mime;
+	for (const QMimeType &type : mime.mimeTypesForFileName(name)) {
+		kind = fzn_open_runs_by_type(type);
+		if (!kind.isEmpty())
+			return kind;
+	}
+	if (path.isEmpty())
+		return QString();
+	const QFileInfo info(path);
+	if (!path.startsWith(QLatin1String("content:"))) {
+		kind = fzn_open_runs_by_name(info.fileName());
+		if (!kind.isEmpty())
+			return kind;
+		for (const QMimeType &type : mime.mimeTypesForFileName(info.fileName())) {
+			kind = fzn_open_runs_by_type(type);
+			if (!kind.isEmpty())
+				return kind;
+		}
+		if (!info.exists())
+			return QString();
+		if (info.isExecutable() && !info.isDir())
+			return QObject::tr("a program");
+	}
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return path.startsWith(QLatin1String("content:")) ? QString()
+		                                                   : QObject::tr("a file that could not be looked at");
+	const QByteArray head = file.read(4096);
+	kind = fzn_open_runs_by_bytes(head);
+	if (!kind.isEmpty())
+		return kind;
+	return fzn_open_runs_by_type(mime.mimeTypeForData(head));
+}
+
+/* WHY IT WAS NOT OPENED, in words a person can act on. */
+inline QString fzn_open_refused_words(const QString &name, const QString &kind)
+{
+	return QObject::tr("%1 was not opened: it is %2, and opening it would run it. Save it, and run it yourself "
+	                   "only if you trust whoever sent it.")
+	        .arg(name, kind);
+}
+
 /* The copy at `path` handed on: to the host's way, or to the desktop's
- * opener for Open. Whether it was taken. */
+ * opener for Open -- never, for Open, a file `fzn_open_runs` names, which
+ * the caller has said before it got here. Whether it was taken. */
 inline bool fzn_open_file(int how, const QString &path, const QString &name)
 {
+	if (how == FZN_OPEN_VIEW && !fzn_open_runs(path, name).isEmpty())
+		return false;
 	if (fzn_open_file_way())
 		return fzn_open_file_way()(how, path, name);
 	return how == FZN_OPEN_VIEW && QDesktopServices::openUrl(QUrl::fromLocalFile(path));

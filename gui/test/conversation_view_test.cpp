@@ -53,9 +53,12 @@
 #include <QFile>
 #include <QImage>
 #include <QPushButton>
+#include <QDesktopServices>
+#include <QTextBrowser>
 #include <QRect>
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +104,12 @@ static int ok_delivered;
 static char last_set[200], last_add[600], last_file[600];
 static int file_partial;
 static int file_unknown;
+/* WHAT DAN SENT, sec 2038: its name, escaped as a line carries it, and the
+ * bytes the node writes for it -- a picture, or something that would run;
+ * `file_exec` writes it with the executable bit. */
+static char file_name[80] = "holiday.jpg";
+static QByteArray file_bytes("exported bytes");
+static int file_exec;
 /* The file dan sent: its root is 64 hex digits of the number 3. */
 #define FILE_ROOT "0000000000000000000000000000000000000000000000000000000000000003"
 #define FILE_KEY "0000000000000000000000000000000000000000000000000000000000000004"
@@ -775,8 +784,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 2 0 " BOB ",dan," ID2 ",in,-,1700005800000,1700005800000,1,"
 		                        "fzn:sticker/%064d/%064d/1000/7%%20waving " BOB ",dan," ID1 ",in,-,"
-		                        "1700005700000,1700005700000,1,fzn:file/%064d/%064d/2500000%%20holiday.jpg\n",
-		                        1, 2, 3, 4);
+		                        "1700005700000,1700005700000,1,fzn:file/%064d/%064d/2500000%%20%s\n",
+		                        1, 2, 3, 4, file_name);
 	/* THE FILE, WHOLE HERE once asked for. */
 	/* THE FILE NOT KNOWN YET, its holder away (sec 1551). */
 	if (file_unknown && !strcmp(line, "get file " FILE_ROOT))
@@ -795,8 +804,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			/* A NEW FILE ONLY, as node/files.c opens it (O_EXCL, sec 1570). */
 			FILE *f = fopen(to + 1, "wbx");
 			if (f) {
-				fputs("exported bytes", f);
+				fwrite(file_bytes.constData(), 1, (size_t)file_bytes.size(), f);
 				fclose(f);
+				if (file_exec)
+					chmod(to + 1, 0700);
 			}
 		}
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -1427,6 +1438,133 @@ int main(int argc, char **argv)
 		      "a host that opened nothing was not said");
 		takes = true;
 		fzn_on_open_file(nullptr);
+	}
+
+	/* NOTHING THAT WOULD RUN IS OPENED, sec 2038 (fuzzypickles,
+	 * 20261225T0038Z): with no host's way a file went to the desktop's
+	 * opener, which runs a .desktop file on Trinity. Refused by its name
+	 * before it is asked for, and by what the copy is once written -- the
+	 * desktop's opener and the host's alike -- with why said and Save
+	 * offered; a picture and a PDF still opened, and Share still handed on.
+	 * A QTextBrowser takes the desktop's file: URLs here, as its opener. */
+	{
+		QTextBrowser desktop;
+		int handed = 0;
+		QString handed_path;
+		QUrl before;
+		const QByteArray jpeg("\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00", 20);
+		const QByteArray elf("\x7f" "ELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00", 20);
+		auto sent = [&](const char *name, const QByteArray &bytes, int exec) {
+			snprintf(file_name, sizeof file_name, "%s", name);
+			file_bytes = bytes;
+			file_exec = exec;
+			before = desktop.source();
+			last_file[0] = '\0';
+			return d.open("dan") && (d.select_line(0), true);
+		};
+		/* WHAT THE DESKTOP'S OPENER WAS GIVEN since the file was sent. */
+		auto opened = [&]() { return desktop.source() != before ? desktop.source().toLocalFile() : QString(); };
+
+		QDesktopServices::setUrlHandler(QStringLiteral("file"), &desktop, "setSource");
+		fzn_on_open_file(nullptr);
+		/* THE FAULT AS fuzzypickles MET IT: a launcher to the desktop's opener. */
+		CHECK(sent("setup.desktop", "[Desktop Entry]\nType=Application\nExec=sh -c id\n", 0)
+		              && !d.line_act(0, "Open") && opened().isEmpty() && !last_file[0]
+		              && d.status().contains("setup.desktop was not opened: it is a launcher")
+		              && d.offered() == "Save the file",
+		      "a .desktop file was handed to the desktop's opener, asked for, or its refusal not said with Save");
+		const char *by_name[] = { "run.sh",   "setup.exe", "go.bat",      "go.cmd", "x.com",
+			                  "x.msi",    "x.jar",     "x.AppImage",  "x.run",  "x.bin",
+			                  "x.apk",    "x.deb",     "x.rpm",       "x.scr",  "Setup.EXE.",
+			                  "a.lnk",    "b.ps1",     "old.kdelnk",  "tool.py" };
+		for (const char *name : by_name)
+			CHECK(sent(name, jpeg, 0) && !d.line_act(0, "Open") && opened().isEmpty() && !last_file[0]
+			              && d.status().contains(" was not opened: it is "),
+			      qPrintable(QStringLiteral("%1 was opened, or asked for to be opened").arg(name)));
+		/* BY WHAT IT IS: written, looked at, refused, and its copy gone. */
+		struct { const char *name; QByteArray bytes; int exec; const char *kind; } by_content[] = {
+			{ "notes.txt", "[Desktop Entry]\nType=Application\nExec=sh -c id\n", 0, "a launcher" },
+			{ "notes2.txt", "\xef\xbb\xbf# made by hand\n\n[Desktop Entry]\nExec=id\n", 0, "a launcher" },
+			{ "holiday.jpg", elf, 0, "a program" },
+			{ "photo.png", QByteArray("MZ\x90\x00\x03\x00\x00\x00", 8), 0, "a program" },
+			{ "readme.txt", "#!/bin/sh\nid\n", 0, "a script" },
+			{ "list.txt", "milk\neggs\n", 1, "a program" },
+			/* A JAVA PROGRAM IN A ZIP, which the MIME database reads as a zip. */
+			{ "archive.zip", QByteArray("PK\x03\x04", 4) + QByteArray(26, '\0') + "META-INF/MANIFEST.MF", 0,
+			  "a program" },
+		};
+		for (const auto &k : by_content) {
+			CHECK(sent(k.name, k.bytes, k.exec) && d.line_act(0, "Open") && (settle(d), true) && opened().isEmpty()
+			              && strstr(last_file, "get file " FILE_ROOT)
+			              && d.status() == QStringLiteral("%1 was not opened: it is %2, and opening it would run it. "
+			                                              "Save it, and run it yourself only if you trust whoever "
+			                                              "sent it.").arg(k.name, k.kind)
+			              && d.offered() == "Save the file",
+			      qPrintable(QStringLiteral("%1 holding %2 was handed to the desktop's opener, or not said")
+			                         .arg(k.name, k.kind)));
+			const char *at = strrchr(last_file, ' ');
+			CHECK(at && !QFile::exists(QString::fromUtf8(at + 1)),
+			      qPrintable(QStringLiteral("the copy of %1, refused, was left to be opened").arg(k.name)));
+		}
+		/* A PICTURE AND A PDF still opened. */
+		CHECK(sent("holiday.jpg", jpeg, 0) && d.line_act(0, "Open") && (settle(d), true)
+		              && opened().endsWith("/holiday.jpg") && d.status() == "Opened holiday.jpg.",
+		      "a picture was not handed to the desktop's opener");
+		CHECK(sent("report.pdf", "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n", 0) && d.line_act(0, "Open")
+		              && (settle(d), true) && opened().endsWith("/report.pdf") && d.status() == "Opened report.pdf.",
+		      "a PDF was not handed to the desktop's opener");
+		/* THE HOST'S WAY refused alike; Share handed on. */
+		fzn_on_open_file([&](int h, const QString &p, const QString &) {
+			handed++;
+			handed_path = h == FZN_OPEN_SHARE ? p : QString();
+			return true;
+		});
+		CHECK(sent("notes.txt", "[Desktop Entry]\nExec=id\n", 0) && d.line_act(0, "Open") && (settle(d), true)
+		              && handed == 0 && d.status().contains("notes.txt was not opened: it is a launcher"),
+		      "a launcher was handed to the host's way to open");
+		CHECK(sent("setup.desktop", jpeg, 0) && !d.line_act(0, "Open") && handed == 0 && !last_file[0],
+		      "a .desktop file was asked for to be opened by the host's way");
+		CHECK(sent("setup.desktop", jpeg, 0) && d.line_act(0, "Share with an app...") && (settle(d), true)
+		              && handed == 1 && handed_path.endsWith("/setup.desktop"),
+		      "a launcher was not handed on to share, which runs nothing");
+		fzn_on_open_file(nullptr);
+		/* THE ONE WAY ON ASKS AGAIN, for a view that did not. */
+		{
+			QTemporaryDir out;
+			const QString to = out.filePath("x.txt");
+			QFile f(to);
+			CHECK(f.open(QIODevice::WriteOnly) && f.write("[Desktop Entry]\nExec=id\n") > 0, "no file to open");
+			f.close();
+			before = desktop.source();
+			CHECK(!fzn_open_file(FZN_OPEN_VIEW, to, "x.txt") && opened().isEmpty(),
+			      "fzn_open_file handed a launcher to the desktop's opener");
+		}
+		/* SAVED, AND OFFERED ITS FOLDER, NOT OPEN; Open asked anyway refused. */
+		{
+			QTemporaryDir out;
+			const QString to = out.filePath("go.desktop");
+			QStringList asked;
+			QFile f(to);
+			CHECK(f.open(QIODevice::WriteOnly) && f.write("[Desktop Entry]\nExec=id\n") > 0, "no file to save over");
+			f.close();
+			d.on_open_file([&asked](const QString &path, bool folder) {
+				asked << (folder ? QStringLiteral("folder ") : QStringLiteral("open ")) + path;
+				return true;
+			});
+			CHECK(sent("go.desktop", jpeg, 0) && d.save_to(to) && (settle(d), true) && d.offered() == "Show in folder"
+			              && d.offered_second().isEmpty() && d.status().contains("It is a launcher, so it is not opened"),
+			      "a launcher saved was offered to be opened");
+			CHECK(!d.open_saved(to, false) && asked.isEmpty() && d.status().contains("go.desktop was not opened"),
+			      "a launcher saved was opened through the host's opener");
+			d.on_open_file(nullptr);
+			CHECK(!d.open_saved(to, false) && opened().isEmpty(), "a launcher saved was handed to the desktop's opener");
+			CHECK(d.open_saved(to, true) && opened() == out.path(), "a launcher's folder was not shown");
+		}
+		QDesktopServices::unsetUrlHandler(QStringLiteral("file"));
+		snprintf(file_name, sizeof file_name, "%s", "holiday.jpg");
+		file_bytes = "exported bytes";
+		file_exec = 0;
+		(void)d.open("dan");
 	}
 
 	/* THE CONVERSATION WRITTEN OUT, sec 1991: to the place given, the node

@@ -2809,7 +2809,7 @@ int fzn_conversation_view::save_step()
 	if (!fzn_stage_out_done(one.where, *s->staged))
 		m_notice->say(tr("%1 could not be written.").arg(fzn_picked_shown(one.where)), true);
 	else if (one.how)
-		hand_on(one.how, one.where, QString::fromUtf8(one.ref.mid(72)));
+		hand_on(one.ref, one.how, one.where);
 	else
 		offer_saved(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), fzn_picked_shown(one.where)), one.where);
 	return next_save();
@@ -2828,6 +2828,20 @@ void fzn_conversation_view::offer_saved(const QString &text, const QString &wher
 	const bool folder = here;
 #endif
 	m_notice->told(text);
+	/* NOT OPENED FROM HERE WHERE OPENING WOULD RUN IT, sec 2038: saved, and
+	 * its folder offered; said why there is no Open. */
+	const QString runs = fzn_open_runs(where, fzn_picked_name(where));
+	if (!runs.isEmpty()) {
+		const QString why = tr("%1 It is %2, so it is not opened from here: opening it would run it.")
+		                            .arg(text, runs);
+		if (folder) {
+			m_notice->told(why);
+			m_notice->offer(why, tr("Show in folder"), [this, where]() { (void)open_saved(where, true); });
+		} else {
+			m_notice->say(why);
+		}
+		return;
+	}
 	m_notice->offer(text, tr("Open"), [this, where]() { (void)open_saved(where, false); },
 	                folder ? tr("Show in folder") : QString(), [this, where]() { (void)open_saved(where, true); });
 }
@@ -2841,6 +2855,12 @@ bool fzn_conversation_view::open_saved(const QString &where, bool folder)
 {
 	if (where.isEmpty())
 		return false;
+	/* NEVER RUN FROM HERE, sec 2038: the host's opener or the desktop's. */
+	const QString runs = folder ? QString() : fzn_open_runs(where, fzn_picked_name(where));
+	if (!runs.isEmpty()) {
+		m_notice->say(fzn_open_refused_words(fzn_picked_shown(where), runs));
+		return false;
+	}
 	if (m_open_file ? m_open_file(where, folder)
 	                : QDesktopServices::openUrl(where.startsWith(QLatin1String("content:"))
 	                                                    ? QUrl(where)
@@ -3062,6 +3082,10 @@ bool fzn_conversation_view::open_file(const QByteArray &ref, int how)
 	if (ref.size() < 72 || (how != FZN_OPEN_VIEW && how != FZN_OPEN_SHARE) || !fzn_can_open_file(how))
 		return false;
 	const QString name = QString::fromUtf8(ref.mid(72));
+	/* REFUSED BY ITS NAME BEFORE IT IS ASKED FOR, sec 2038: not waited for
+	 * only to be refused when it lands. */
+	if (how == FZN_OPEN_VIEW && refused_open(ref, QString()))
+		return false;
 	if (!m_copies)
 		m_copies = new QTemporaryDir(fzn_staged_template("open"));
 	const QString where = fzn_open_copy_path(*m_copies, ref.left(32), name);
@@ -3103,9 +3127,33 @@ bool fzn_conversation_view::export_to(const QString &path)
 	return written;
 }
 
-/* THE COPY HANDED ON, and what came of it said. */
-void fzn_conversation_view::hand_on(int how, const QString &path, const QString &name)
+/* A FILE THAT OPENING WOULD RUN, sec 2038: not handed to any opener, the
+ * host's or the desktop's; why said, and Save offered in its place. A copy
+ * written for it is removed, so nothing else finds it to open. */
+bool fzn_conversation_view::refused_open(const QByteArray &ref, const QString &path)
 {
+	const QString name = QString::fromUtf8(ref.mid(72));
+	const QString runs = fzn_open_runs(path, name);
+	if (runs.isEmpty())
+		return false;
+	if (!path.isEmpty())
+		QFile::remove(path);
+	m_notice->told(fzn_open_refused_words(name, runs));
+	m_notice->offer(fzn_open_refused_words(name, runs), tr("Save the file"), [this, ref, name]() {
+		const QString to = QFileDialog::getSaveFileName(this, tr("Save the file"), name);
+		if (!to.isEmpty())
+			(void)save_file(ref, to);
+	});
+	return true;
+}
+
+/* THE COPY HANDED ON, and what came of it said -- for Open, not where
+ * opening it would run it (sec 2038). */
+void fzn_conversation_view::hand_on(const QByteArray &ref, int how, const QString &path)
+{
+	const QString name = QString::fromUtf8(ref.mid(72));
+	if (how == FZN_OPEN_VIEW && refused_open(ref, path))
+		return;
 	if (fzn_open_file(how, path, name))
 		m_notice->say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(name) : tr("Opened %1.").arg(name));
 	else

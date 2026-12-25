@@ -100317,3 +100317,61 @@ being called off the window's thread: never without `ask_from_threads`, and with
 Sabotage: five new entries (`estate-tree-asks-on-window`, `-own-ask-on-threads`,
 `-stopped-answer-shown`, `-answer-on-chosen`, `-settings-unread-unsaid`) and eight retargeted at
 the code that replaced their lines, each caught by hand.
+
+## 2038. Nothing received is opened where opening it would run it, 2026-12-25 {#open-runs-nothing}
+
+Status:  settled 2026-12-25
+Decides: open-runs-nothing
+
+fuzzypickles' 20261225T0038Z, walked at 5e05ad27. **With no way of the host's, Open handed any
+received file to the desktop's opener** (`QDesktopServices::openUrl`, `gui/open_way.h`, sec
+1991), and the opener runs some files rather than showing them: Trinity's and older KDE's run a
+`.desktop` file, and elsewhere a shell script, an AppImage, or an `.exe` under wine may be run. A
+contact's file, or a library's, was one click from running. fuzzypickles refused such in its own
+files widget; the library's views did not.
+
+**One check, `fzn_open_runs(path, name)` in `gui/open_way.h`, before every Open** -- the
+conversation's Open of a line, the Open offered once a file is saved (`open_saved`), and the
+library's Open; and `fzn_open_file` asks it again itself, so a view added later cannot hand one
+on unasked. It asks the sender's name and the copy's: a list of extensions that launch, run or
+install (`.desktop`, `.kdelnk`, `.lnk`, `.sh`, `.bat`, `.cmd`, `.ps1`, `.js`, `.exe`, `.com`,
+`.scr`, `.jar`, `.appimage`, `.run`, `.bin`, `.msi`, `.apk`, `.deb`, `.rpm` among them), a
+trailing dot or space dropped as Windows drops it; the shared MIME database by name, a type or
+any type it is a kind of (`application/x-executable` takes in `.py`, `.pl`, `.rb`, `.lua`); the
+executable bit; and the first 4 KiB by content -- ELF, PE (`MZ`), `#!`, a desktop entry after a
+byte-order mark and comments, a Windows shortcut, a Debian or RPM package, a zip whose first
+entry is a Java or Android program's, and the MIME database's own reading of the bytes. A file
+that is there and cannot be read is refused; one not there yet (asked for, not landed) or a
+phone's `content://` target this build cannot read is judged by its names.
+
+**Refused, it is said and Save offered**: "x was not opened: it is a launcher, and opening it
+would run it. Save it, and run it yourself only if you trust whoever sent it." -- with *Save the
+file* in a conversation, *Save...* in the library. A name that would run is refused before the
+file is asked for, so nobody waits a day for a refusal; a copy written and then found to run is
+removed. A file saved that would run is offered *Show in folder* and not Open. **The host's way
+is refused alike**: Android's ACTION_VIEW of an `.apk` installs it. **Share is not refused**: it
+hands the file to an app the person picks, which runs nothing by itself.
+
+Rejected: refusing only without a host's way (the host's opener runs things too); an allow-list of
+kinds that open (every new kind of document would be refused until named, and the person could
+not open a plain `.odt`); trusting the MIME database alone (a machine's may lack a type, and it
+reads a `.txt` by its name before its bytes).
+
+**Tests**, each failing before: `conversation_view_test` (with no host's way a QTextBrowser
+stands as the desktop's opener through `QDesktopServices::setUrlHandler`: `setup.desktop`
+handed to it at 5e05ad27; nineteen names refused unasked; a `.txt` holding a desktop entry, one
+after a BOM and a comment, a `.jpg` holding ELF, a `.png` holding PE, a `.txt` with `#!`, a text
+with the executable bit, a `.zip` that is a Java program, each refused with its copy gone; a
+JPEG and a PDF still opened; the host's way refused alike and Share handed on; `fzn_open_file`
+refusing for a view that did not ask; a launcher saved offered its folder, not Open), and
+`library_view_test` (a launcher held elsewhere not asked for, `song.ogg` holding ELF refused and
+its copy gone, then shared, and a real Ogg opened). At 5e05ad27 they failed 38 checks and 4
+(counted before the zip case was added).
+Sabotage: fourteen entries, `open-runs-*`, `open-file-way-unasked`, `conversation-open-*`,
+`conversation-refused-copy-kept`, `conversation-saved-runs-*` and `library-*` of sec 2038, each
+caught (`open-runs-bytes-unread` only once the zip case was added: the MIME database reads ELF,
+PE, `#!` and a desktop entry by itself); `open-copy-not-handed` re-spelled.
+
+Notebook attachments are saved only, never opened, so they have no Open to guard; no other view
+hands a file to an opener (`QDesktopServices` is otherwise called for a link and a map, sec
+1233).

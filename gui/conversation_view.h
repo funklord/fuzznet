@@ -416,7 +416,8 @@ private:
 	};
 	QVector<pending_save> m_pending;
 	bool save_ref(const QByteArray &ref, const QString &where, int how = 0);
-	void hand_on(int how, const QString &path, const QString &name);
+	bool refused_open(const QByteArray &ref, const QString &path);
+	void hand_on(const QByteArray &ref, int how, const QString &path);
 	/* THE COPIES HANDED ON, sec 1991: the view's own, gone with it. */
 	class QTemporaryDir *m_copies = nullptr;
 	/* SAVES WHILE THE PERSON GOES ON, sec 1710. */

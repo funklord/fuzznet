@@ -153,7 +153,8 @@ private:
 	bool save_slices(const QByteArray &root, const QString &path);
 	bool save_whole(const QByteArray &root, const QString &path, const QString &name, int how);
 	bool open_copy(const QByteArray &root, const QString &name, int how);
-	void hand_on(int how, const QString &path, const QString &name);
+	bool refused_open(const QByteArray &root, const QString &path, const QString &name);
+	void hand_on(const QByteArray &root, int how, const QString &path, const QString &name);
 	class QTemporaryDir *m_copies = nullptr;
 	class QTimer *m_open_look = nullptr;
 	QPushButton *m_open = nullptr;
