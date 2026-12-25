@@ -101591,8 +101591,15 @@ it ask.
 - **A thief's own hosts act too.** A stolen device in charge whose records take the person's
   other devices out (sec 2032's night) takes them out of the person's groups as well, and they
   are let back by the person (`group-host-in`), not by themselves: a let-back is never automatic.
-  Whether a host should wait while its estate is in a fight (sec 1868) before taking its own
-  devices out is the holder's to say.
+  **Decided (from sec 1868, where in a fight neither side counts):** a host whose own estate is
+  in a fight (`fzn_node_roots_in_doubt`) makes no HOST_OUT act of its own person's devices. It
+  says at info that it holds off, and acts the round after the fight is settled, finding the
+  device out still. In a fight a device is rarely out by the records -- neither side's word
+  counts -- but one marked lost by hand is. `tool/live_stolen.py` c2, d2 and e: a group of the
+  person's alone lists B, D and T; while A and B have each put the other out, T is marked lost
+  at A, A says it holds off and no device takes T out of the group; once the spare settles the
+  fight, A takes T out. Sabotage `host-out-in-a-fight`, caught by d2. And a HOST_OUT act is judged as any act is (sec 2051): one signed by a device
+  its person took out, past its cut, is refused (`group_log_test`).
 - A group's admin learns of a device taken out only where the member is someone whose estate
   this host can judge (a contact, or what it keeps of a member's estate, sec 1977).
 - A device dropped as taken out is heard asking only where it is answered at all; one refused

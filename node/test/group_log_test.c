@@ -978,6 +978,8 @@ static fzn_group_log_err_t offer_at(const uint8_t *id, uint8_t kind, uint8_t use
 		made->setting = FZN_GROUP_SETTING_BACKFILL;
 		made->value = 0u;
 	}
+	if (kind == FZN_GROUP_ACT_HOST_OUT)
+		made->value = 1u;
 	signing_as = user;
 	(void)fzn_group_act_sign(made, &SIGN);
 	return offer(made, did, &dropped);
@@ -1017,6 +1019,10 @@ static void test_a_device_taken_out_acts_no_more(void)
 	CHECK(offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u4, 7000u, &x, &did) == FZN_GROUP_LOG_ERR_OUT
 	              && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && !fzn_group_is_member(&g, u4),
 	      "an act a device made after its person took it out was taken");
+	/* NOR MAY IT TAKE A HOST OUT OF THE GROUP (sec 2052): a stolen device would put its
+	 * person's others out of every group. */
+	CHECK(offer_at(id, FZN_GROUP_ACT_HOST_OUT, 0x11u, u2, 7000u, &x, &did) == FZN_GROUP_LOG_ERR_OUT,
+	      "a host taken out of a group by a device its person took out was taken");
 	/* MADE AT 5000, BEFORE, on a head of 5000: it stands. */
 	CHECK(offer_at(id, FZN_GROUP_ACT_SET, 0x11u, NULL, 5001u, &x, &did) == FZN_GROUP_LOG_OK
 	              && did == FZN_GROUP_OFFER_TAKEN,

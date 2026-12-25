@@ -7,9 +7,12 @@
        every device goes by that
     c  at A alone: C is lost, and will not turn up. A and B are in charge again, at A, B and
        D, none of the thief's is, and C is let in nowhere
+    c2 A makes a group of this person's alone, which lists B, D and T among its hosts
     d  A and B each put the other out: neither has a say, and the alarm says what to do
+    d2 in the fight, T marked lost at A: A says it holds off taking T out of the group,
+       and no device has (sec 2052, by sec 1868)
     e  the spare A wrote down before, typed in at A as it was spaced on the paper: A is in
-       charge again on every device, and B is not
+       charge again on every device, and B is not; and now A takes T out of the group
     e3 the spare in hand at D, which is in charge of nothing: D putting itself in charge is
        refused, and said to be a thing the spare does not do (sec 1969)
 
@@ -29,7 +32,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 420.0
+live_trim.DEADLINE = time.monotonic() + 720.0
 WHO = ("a", "b", "c", "d", "t")
 
 
@@ -74,6 +77,13 @@ def main(argv):
 					             what, {k: charge(k) for k in started}, said("d", "list alarm 0")[:400],
 					             [l for l in started["d"].log().splitlines() if "charge" in l or "doubt" in l or "say here" in l][-6:]))
 				time.sleep(0.25)
+
+		def group_hosts(who, group):
+			"""HOST -> STATE (in, taken-out, out) for every host `group` names at `who`."""
+			got = said(who, "get group %s host" % group).split()
+			if not got or got[0] != "ok":
+				return {}
+			return {row.split(",")[1]: row.split(",")[3] for row in got[3:]}
 
 		def does(who, line):
 			got = said(who, line)
@@ -141,6 +151,13 @@ def main(argv):
 				raise failed("c: D hears C still: %r" % said("d", "get setting estate x/theirs"))
 			print("livecheck: c: answered at A alone, A and B are in charge on every device and C is nobody")
 
+			# c2: A GROUP OF THE PERSON'S ALONE, its hosts A, B and D.
+			does("a", "add group ours")
+			gid = does("a", "get group ours id").split()[1]
+			until("c2: the group at A never listed B, D and T among its hosts: %r" % (said("a", "get group %s host" % gid)[:300],),
+			      lambda: {key["b"], key["d"], key["t"]} <= set(group_hosts("a", gid)), 180.0)
+			print("livecheck: c2: a group of the person's alone lists B, D and T")
+
 			spare = cli("a", "spare-make").strip()
 			until("d: B never heard of the spare", lambda: said("b", "list spare").startswith("ok 1 "))
 			# EACH PUTS THE OTHER OUT before it hears the other's word.
@@ -151,6 +168,19 @@ def main(argv):
 			      150.0) # a round of 60 s, and the look for what is wrong after it
 			until("d: one of the two has a say", lambda: charge("d") == "")
 			print("livecheck: d: two that put each other out have no say, and the alarm says so")
+			# d2: T MARKED LOST AT A IN THE FIGHT, and nobody takes it out of the group while the
+			# fight stands, sec 2052 by sec 1868.
+			cli("a", "host-lost", "--host", key["t"], "--seconds", "60")
+			until("d2: A neither said that it holds off taking T out of the group nor took it out",
+			      lambda: "while two in charge have each put the other out" in started["a"].log()
+			      or group_hosts("a", gid).get(key["t"]) == "out", 150.0)
+			for who in "ad":
+				state = group_hosts(who, gid).get(key["t"])
+				if state == "out":
+					raise failed("d2: in the fight, T was taken out of the group at %s" % who)
+			if "while two in charge have each put the other out" not in started["a"].log():
+				raise failed("d2: A never said that it holds off taking T out of the group")
+			print("livecheck: d2: in the fight no device took T, marked lost, out of the group, and A said it held off")
 
 			if said("a", "put spare " + spare[:-1] + ("A" if spare[-1] != "A" else "B")).startswith("ok"):
 				raise failed("e: a spare read wrong was taken")
@@ -162,6 +192,9 @@ def main(argv):
 			for who in "ad":
 				until("e: %s does not have A alone, with the spare" % who, lambda: charge(who) == "a")
 			print("livecheck: e: with the spare beside it A is believed")
+			until("e: the fight settled, A never took T out of the group: %r" % (group_hosts("a", gid),),
+			      lambda: group_hosts("a", gid).get(key["t"]) == "out", 180.0)
+			print("livecheck: e: the fight settled, A took T out of the group")
 			# e2: IN HAND, SAID, AND PUT AWAY SOONER (fuzzypickles, 20261223T1358Z).
 			got = said("a", "get spare")
 			if not got.startswith("ok held "):

@@ -37152,6 +37152,13 @@ SABOTAGES = [
 		"",
 		"a device dropped as taken out that answers again is still passed over as silent; live_heard_backoff d -- sec 2052",
 	),
+	(
+		"host-out-in-a-fight",
+		"node/daemon.c",
+		"\tif (n_mine && running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots)) {\n",
+		"\tif (0 && n_mine && running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots)) {\n",
+		"a host whose estate is in a fight takes its own person's device out of their groups, on a word that may be the thief's; make livecheck's live_stolen d2 -- sec 2052",
+	),
 ]
 
 

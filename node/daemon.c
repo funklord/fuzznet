@@ -24240,6 +24240,16 @@ static void group_hosts_out(const uint8_t id[FZN_GROUP_ID_LEN])
 		    "its admins to take out (FZN_TUNE_GROUP_OWN_HOST_KEPT)", n_mine, id[0], id[1], id[2], id[3]);
 		n_mine = 0;
 	}
+	/* NOT WHILE THIS USER'S ESTATE IS IN A FIGHT, sec 1868: two in charge have each put the other
+	 * out, so neither counts, and a device "taken out" may be the one the person still holds --
+	 * the act could not be taken back by the side that wins. Held off, and made once the fight
+	 * is settled, as the round finds the device out still. */
+	if (n_mine && running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots)) {
+		say(FZN_ENTRY_INFO, "node/groups", "%zu device(s) of this user's taken out are left in group %.2x%.2x%.2x%.2x "
+		    "while two in charge have each put the other out: none is taken out of it until that is settled",
+		    n_mine, id[0], id[1], id[2], id[3]);
+		n_mine = 0;
+	}
 	for (i = 0; i < n_mine; i++) {
 		char hex[2u * FZN_PUBKEY_LEN + 1u];
 		const fzn_group_log_err_t err = fzn_node_groups_act(&node_groups, FZN_GROUP_ACT_HOST_OUT, id, mine[i], 0u, 1u, NULL);
