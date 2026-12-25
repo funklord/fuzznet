@@ -4638,6 +4638,16 @@ int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_device_join_asking(fzn_rpc_t *c, int *asking) {
+	int state = FZN_RPC_JOIN_ASKING;
+	char why[FZN_RPC_JOIN_WHY_MAX + 1];
+	*asking = 1;
+	const int rc = fzn_rpc_device_join_state(c, &state, why);
+	if (rc != FZN_RPC_OK) return rc;
+	*asking = state == FZN_RPC_JOIN_ASKING;
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_device_join(fzn_rpc_t *c, const char *code, size_t code_len, int *joined) {
 	uint8_t before[32];
 	*joined = 0;

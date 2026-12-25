@@ -48,6 +48,8 @@ struct fzn_camera_feed::impl {
 	bool refused; /* the platform does not let this program use it */
 	bool gray;   /* the luma plane is enough */
 	bool front;  /* the camera opened faces the person */
+	bool back;   /* the one on the back is chosen where there is one */
+	bool test_open; /* started under set_test_opens, no camera behind it */
 #ifdef FZN_CAMERA_ON
 	QCamera *camera;
 	QMediaCaptureSession *session;
@@ -66,6 +68,8 @@ fzn_camera_feed::fzn_camera_feed(QObject *owner, each_t each, stopped_t stopped)
 	m->refused = false;
 	m->gray = false;
 	m->front = false;
+	m->back = false;
+	m->test_open = false;
 #ifdef FZN_CAMERA_ON
 	m->camera = nullptr;
 	m->session = nullptr;
@@ -75,6 +79,20 @@ fzn_camera_feed::fzn_camera_feed(QObject *owner, each_t each, stopped_t stopped)
 }
 
 void fzn_camera_feed::set_gray(bool gray) { m->gray = gray; }
+
+void fzn_camera_feed::set_back(bool back) { m->back = back; }
+
+bool fzn_camera_feed::back() const { return m->back; }
+
+int fzn_camera_feed::chosen(const std::vector<int> &faces, int fallback, bool back)
+{
+	/* 1 IS QCameraDevice::BackFace, which this header does not include. */
+	if (back)
+		for (size_t i = 0; i < faces.size(); i++)
+			if (faces[i] == 1)
+				return (int)i;
+	return fallback;
+}
 
 fzn_camera_feed::~fzn_camera_feed()
 {
@@ -129,7 +147,19 @@ bool fzn_camera_feed::open()
 	fzn_camera_feed *feed = this;
 
 	QCameraDevice device = QMediaDevices::defaultVideoInput();
+	const QList<QCameraDevice> all = QMediaDevices::videoInputs();
+	std::vector<int> faces;
+	int fallback = -1;
 
+	static_assert(QCameraDevice::BackFace == 1, "chosen() reads 1 as the back");
+	for (int i = 0; i < all.size(); i++) {
+		faces.push_back((int)all[i].position());
+		if (all[i] == device)
+			fallback = i;
+	}
+	const int pick = chosen(faces, fallback, m->back);
+	if (pick >= 0 && pick != fallback)
+		device = all[pick];
 	if (device.isNull()) {
 		m->why = QObject::tr("No camera was found on this device.");
 		return false;
@@ -187,8 +217,11 @@ bool fzn_camera_feed::open()
 
 /* A REFUSAL AS THE PLATFORM GIVES ONE, for a test: no platform here asks. */
 static bool test_refused;
+static bool test_opens;
 
 void fzn_camera_feed::set_test_refused(bool refused) { test_refused = refused; }
+
+void fzn_camera_feed::set_test_opens(bool opens) { test_opens = opens; }
 
 bool fzn_camera_feed::refused() const { return m->refused; }
 
@@ -202,6 +235,10 @@ bool fzn_camera_feed::start()
 		m->refused = true;
 		m->why = QObject::tr("The camera is not allowed for this program. Allow it in the system's settings.");
 		return false;
+	}
+	if (test_opens) {
+		m->test_open = true;
+		return true;
 	}
 #ifndef FZN_CAMERA_ON
 	m->why = QObject::tr("This build has no camera. Choose a picture instead.");
@@ -243,6 +280,7 @@ bool fzn_camera_feed::start()
 void fzn_camera_feed::stop()
 {
 	m->asking = false;
+	m->test_open = false;
 #ifdef FZN_CAMERA_ON
 	/* CUT OFF AT ONCE, so no frame arrives for a feed that has stopped, and
 	 * deleted LATER: stop() is also called from the camera's own error
@@ -276,9 +314,9 @@ void fzn_camera_feed::stop()
 bool fzn_camera_feed::running() const
 {
 #ifdef FZN_CAMERA_ON
-	return m->asking || m->camera;
+	return m->test_open || m->asking || m->camera;
 #else
-	return false;
+	return m->test_open;
 #endif
 }
 

@@ -71,6 +71,9 @@
 /* THE SECRET IS KEPT IN MEMORY ALONE, so a restart ends every invite. As many
  * may be open as a host's user makes, sec 903. */
 #define FZN_INVITE_LIFE_S 600u
+/* HOW LONG A DEVICE GOES ON ASKING the code's host once handed a code (`add join`): a window
+ * waiting on the join looks as long, sec 2042. */
+#define FZN_INVITE_ASK_FOR_S 900u
 #define FZN_INVITE_LIFE_MAX_S 86400u
 /* ONE KEPT ON DISK, sec 1894, for a machine whose program is installed later: until it is
  * used, or a month by default and three at the most, and across restarts. */

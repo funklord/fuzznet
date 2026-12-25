@@ -25,6 +25,7 @@
 #include <QString>
 
 #include <functional>
+#include <vector>
 
 class QImage;
 class QObject;
@@ -44,7 +45,8 @@ public:
 	/* Whether this build has a camera at all. */
 	static bool built();
 
-	/* START the default camera: true once asked, and false with the words
+	/* START the default camera -- or the one on the back where `set_back`
+	 * and there is one: true once asked, and false with the words
 	 * why in `why` -- not built, no camera, or not allowed. On a platform
 	 * that asks the person first (Android), true may come before the
 	 * answer, and a refusal then arrives as `why()`. */
@@ -59,6 +61,9 @@ public:
 	/* A REFUSAL AS THE PLATFORM GIVES ONE, at every start until lifted:
 	 * for a test, as no platform there asks. */
 	static void set_test_refused(bool refused);
+	/* A CAMERA THAT OPENS, for a test with none: `start` succeeds and the
+	 * feed runs until stopped, its frames only those handed to `frame`. */
+	static void set_test_opens(bool opens);
 	/* WHETHER IT FACES THE PERSON, as of the last start: a front camera's
 	 * picture is shown to its own person mirrored, as a mirror is (sec
 	 * 1491). False where none opened or the platform does not say. */
@@ -68,6 +73,17 @@ public:
 	 * frame is then handed on as its luma plane, copied, rather than
 	 * converted to colour (sec 1409). Off unless asked. */
 	void set_gray(bool gray);
+	/* THE CAMERA ON THE BACK where there is one, rather than the platform's
+	 * default -- which on some phones and emulators faces the person: a code
+	 * on another screen is pointed at with the back (sec 2042, netcfgd's
+	 * reader). Off unless asked, as a call wants the face. */
+	void set_back(bool back);
+	bool back() const;
+	/* WHICH CAMERA OF `faces`, each one's QCameraDevice::Position as an int
+	 * (0 unsaid, 1 back, 2 front): the first on the back where `back`,
+	 * otherwise `fallback`, the platform's default. Public so a test can
+	 * ask it with cameras it has not got. */
+	static int chosen(const std::vector<int> &faces, int fallback, bool back);
 	/* A FRAME AS A PICTURE, as the feed makes one: the luma plane copied
 	 * where `gray` and the frame is NV12, NV21, YUV420P or YV12, else Qt's
 	 * conversion. Public so a test can hand it a frame it made. Defined

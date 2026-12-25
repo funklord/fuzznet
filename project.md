@@ -100664,3 +100664,84 @@ client path in binary as bytes and in text as escaped words, a ring list with a 
 stray space refused unasked, the grants list read back, the quoted name); `library_view_test`
 (the Share menu's "With Tom && Jo"); `call_view_test` ("Berg, Ana" rung as one escaped word).
 Sabotage: `names-carried-*`, each caught by hand.
+
+## 2042. The joining half asks off the window's thread, looks as long as the node, takes an app's codes, 2026-12-25 {#pair-view-off-thread}
+
+Status:  settled 2026-12-25
+Decides: pair-view-off-thread
+
+netcfgd took `fzn_pair_view` (sec 2004) for its phone and listed six things its own page did
+that the view did not (netcfgd 10.1122). All six are the view's:
+
+- **Its asks ran on the window's thread.** `join()` and the once-a-second `poll_join()` called
+  the ask callback synchronously, so a node that waits froze the window (netcfgd 10.1104);
+  netcfgd ran a nested event loop round its own callback to survive it. Now handing the code
+  over and each look run on a job in the shape of sec 2030's `run(key, text, work)`: a thread
+  with a client of its own, touching no widget, giving back what the window does with what it
+  found, posted by a queued call. Two keys, "begin" and "look", one job each: a look still out
+  is not asked over. A view destroyed with a job out is set to nothing under the lock the
+  thread posts under. Where the program's ask is called follows sec 2030 exactly: on the node's
+  socket the thread's client asks the socket itself; a program's own ask is called on the
+  window's thread, each line handed there, unless it says `ask_from_threads(true)` --
+  netcfgd's, whose ask is a socket of its own, then becomes the plain callback with no event
+  loop of its own. `join()` says whether it asked (or the app took the code), `poll_join()`
+  (now `bool`) whether a look was asked; what came of either lands in `status()`,
+  `user_key()` and `on_joined`, and `busy()` says whether anything is out. The runner is
+  written again here rather than shared with `estate_tree` (sec 2030): the two differ in the
+  work's signature (the tree's is handed its stop flag), the job's fields and the owner each
+  posts to, so one helper would be a template over the owner, not a few lines, and the
+  sabotage entries on both runners would move with it. Left as two until a third view wants
+  one.
+- **The view gave up before the node did.** It looked 300 times (five minutes) while the node
+  asks for 900 s. `FZND_INVITE_ASK_FOR_S` is now `FZN_INVITE_ASK_FOR_S` in `node/invite.h`,
+  and the view looks that many times; each look also asks `get join`
+  (`fzn_rpc_device_join_state`, sec 2035's reader, binary first and the text verb sec 1123
+  already had after), and once the node says idle or unanswered and this host still serves as before when looked at once more -- the node may have
+  joined and started again between the two -- the view says the code's host did not answer.
+  A node that cannot say is looked at on. The same read says refused (sec 2035): the view
+  then stops and says the host's words at once. One reader of `get join`: sec 2035's
+  `fzn_rpc_device_join_state`; `fzn_rpc_device_join_asking` is kept for a program that wants
+  only the yes or no, and is that reader's state read as asking or not.
+- **No way to take another kind of code.** `on_code(take)` is offered every code typed, read
+  by the camera or from a picture, before the view looks at it; one the app takes (true) is
+  gone with nothing said or asked. netcfgd takes its visit codes (FZL1:, sec 1835) there.
+- **The default camera.** `fzn_camera_feed::set_back(true)` chooses the camera on the back
+  where the platform lists one (`chosen`, public so a test can ask it of cameras it has not
+  got); the view asks for it. A call's camera is unchanged: off unless asked.
+- **The camera never stopped.** It stops after a minute with no code, saying "No code found.
+  Move closer, and press Scan again."; `set_scan_for(ms)` changes the minute.
+  `fzn_camera_feed::set_test_opens` lets a test start a feed with no camera.
+- **The refusal named fuzznet's screen.** `set_where(words)` gives where a code comes from,
+  said as "Scan %1." after a scanned code of another kind and "Type %1." after a typed one; by
+  default "the code shown under "Make a code" on your other host". A typed code of the wrong
+  shape is now refused on the window's thread, asking nothing, with those words.
+
+*Rejected:* an asynchronous ask type beside `fzn_notebook_view_ask_t` (netcfgd's other
+offer) -- every view takes the one type, and sec 2030 already settled how a view asks off its
+thread with it; and counting the node's fifteen minutes by the clock rather than by looks --
+`get join` ends the looking when the node stops, which a clock in the view can only guess at.
+
+**What changed for a program.** `join`, `scan_frame` and `scan_file` return whether the code
+was asked about or taken, not what the node said; `poll_join` returns whether it asked. A
+caller checking `poll_join() == 1` for joined reads `user_key()` or `on_joined` instead.
+`fzn_devices_view::join` and `poll_join` hand on the same.
+
+**Tested:** `pair_view_test`: a node holding each line two seconds, said safe on threads --
+`join` back within 300 ms and a timer firing by 400 ms while it waits, then the answer
+landing; a look the same, and no second look over it; the scripted node, a program's own
+ask, never called off the window's thread; looking past 300 looks and giving up by 900; `get
+join` idle ending the looking, said, and a node that joined as it went idle taken as joined;
+an FZL1 code typed and scanned taken by `on_code`, nothing asked, and a join code the app
+leaves joined as before; the default and an app's words for where a code comes from, scanned
+and typed; the back camera asked for and chosen; the camera stopping by itself after its
+bound, said, and one the person stopped not said to have found nothing. At master the first
+of these failed: `join` took 4000 ms against the held node. `devices_view_test` waits for what
+lands. `rpc_test` reads `get join`'s two words, and a third or no answer as still asking;
+`rpc_probe` (live_rpc) reads a fresh host as idle. Sabotage: thirteen new entries
+(`pair-view-said-safe-asked-on-window`, `-own-ask-off-window`, `-look-over-look`,
+`-gives-up-at-five-minutes`, `-idle-unheeded`, `-idle-joined-unseen`,
+`-typed-code-not-offered`, `-scanned-code-not-offered`, `-where-ignored`, `-camera-front`,
+`-camera-unbounded`, `camera-feed-back-unchosen`, `rpc-join-idle-read-as-asking`) and seven
+retargeted at the code that replaced their lines, each caught by hand.
+`devices-view-scan-mid-join` survived at first -- `join()` now refuses a second code itself --
+and is caught by a new check: a frame read mid-join no longer replaces the code shown.

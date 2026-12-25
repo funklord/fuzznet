@@ -739,7 +739,7 @@ bool fzn_devices_view::answer(bool let_in)
 
 bool fzn_devices_view::join(const QString &code) { return m_pair->join(code); }
 
-int fzn_devices_view::poll_join() { return m_pair->poll_join(); }
+bool fzn_devices_view::poll_join() { return m_pair->poll_join(); }
 
 bool fzn_devices_view::can_scan() { return fzn_pair_view::can_scan(); }
 

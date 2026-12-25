@@ -337,6 +337,17 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_addr_observe, 0, &addresses);
 		BINARY(fzn_rpc_lan_discover, 0, &lan);
 		BINARY(fzn_rpc_device_joined, nobody, &joined);
+		/* A FRESH HOST IS ASKING NOBODY (sec 2042): `get join` read as idle,
+		 * which a window joining with a code ends its looking on. */
+		{
+			int asking = -1;
+
+			said("fzn_rpc_device_join_asking", fzn_rpc_device_join_asking(&c, &asking));
+			if (asking != 0) {
+				failed++;
+				fprintf(stderr, "rpc_probe: fzn_rpc_device_join_asking: a fresh host said %d, not idle\n", asking);
+			}
+		}
 		/* ITS STORE, ITS NAMED FILES AND ITS LOG (sec 2019), each held to the
 		 * binary leg; a fresh host has logged its start. */
 		{

@@ -85,6 +85,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* THIS HOST SERVES AS ITSELF, until the join has been looked at twice. */
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", DEV1, joined_after-- > 0 ? DEV1 : DEV2);
+	/* THE NODE STILL ASKING THE CODE'S HOST, sec 2042. */
+	if (!strcmp(line, "get join"))
+		return (size_t)snprintf(reply, cap, "ok asking\n");
 	/* JOIN BY REQUEST, sec 1288. */
 	if (!strcmp(line, "add offer 300"))
 		return (size_t)snprintf(reply, cap, "ok 6290 300\n");
@@ -143,6 +146,28 @@ static QImage drawn(const char *text, int scale)
 						img.setPixel((int)(x + FZN_QR_QUIET) * scale + dx,
 						             (int)(y + FZN_QR_QUIET) * scale + dy, 0xff000000u);
 	return img;
+}
+
+/* WHAT THE JOINING HALF ASKED OFF THE WINDOW'S THREAD LANDS (sec 2042). */
+static void settle(fzn_devices_view *v)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (v->pair()->busy() && t.elapsed() < 5000)
+		QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents);
+	QCoreApplication::processEvents();
+}
+
+/* A LOOK, landed: 1 where it saw the join, 0 still asking. */
+static int looked(fzn_devices_view *v)
+{
+	if (!v->poll_join() && v->pair()->busy()) {
+		settle(v);
+		(void)v->poll_join();
+	}
+	settle(v);
+	return !v->pair()->joining() && v->pair()->status() == "This device is one of your hosts now.";
 }
 
 int main(int argc, char **argv)
@@ -211,13 +236,13 @@ int main(int argc, char **argv)
 	/* JOINING: the code handed over, not joined at the first look, joined at
 	 * the second; a code of the wrong shape asks nothing (sec 1123). */
 	joined_after = 2;
-	CHECK(v.join("  FZI1:WXYZ  ") && !strcmp(last, "add join FZI1:WXYZ")
-	              && v.pair()->status().contains("few minutes"),
+	CHECK(v.join("  FZI1:WXYZ  "), "the code was not handed over");
+	settle(&v);
+	CHECK(!strcmp(last, "add join FZI1:WXYZ") && v.pair()->status().contains("few minutes"),
 	      "the code was not handed to the node");
-	CHECK(v.poll_join() == 0, "this host was read as joined while serving as before");
-	CHECK(v.poll_join() == 1 && v.pair()->status() == "This device is one of your hosts now.",
-	      "the join was not seen once this host served under the user");
-	CHECK(v.poll_join() == 0, "a join already seen was looked at again");
+	CHECK(looked(&v) == 0, "this host was read as joined while serving as before");
+	CHECK(looked(&v) == 1, "the join was not seen once this host served under the user");
+	CHECK(!v.poll_join(), "a join already seen was looked at again");
 	last[0] = '\0';
 	CHECK(!v.join("ABCD") && !last[0] && v.pair()->status().contains("not a join code"),
 	      "a code of the wrong shape was handed over");
@@ -234,13 +259,15 @@ int main(int argc, char **argv)
 			field->setText("FZI1:ENTERED");
 			Q_EMIT field->returnPressed();
 		}
+		settle(&v);
 		CHECK(field && !strcmp(last, "add join FZI1:ENTERED") && v.pair()->status().contains("few minutes"),
 		      "Enter in the code's field did nothing");
 		last[0] = '\0';
 		if (field)
 			Q_EMIT field->returnPressed();
+		settle(&v);
 		CHECK(!last[0], "Enter asked again while a join was already asking");
-		CHECK(v.poll_join() == 0 && v.poll_join() == 1, "the join by Enter was not seen");
+		CHECK(looked(&v) == 0 && looked(&v) == 1, "the join by Enter was not seen");
 	}
 
 	/* JOIN BY REQUEST, sec 1288: an offer opened for five minutes; a look
@@ -258,8 +285,10 @@ int main(int argc, char **argv)
 	joined_after = 2;
 	CHECK(v.look() && v.show_found() == 1 && v.found() == QStringList{ "the root -- key aa00000000000001" },
 	      "the host found was not listed by its name and key");
-	CHECK(v.join_found(0) && !strcmp(last, "add join FZI1:FOUNDCODE"), "the host found was not joined by its code");
-	CHECK(v.poll_join() == 0 && v.poll_join() == 1, "the join of a host found was not seen");
+	CHECK(v.join_found(0), "the host found was not joined");
+	settle(&v);
+	CHECK(!strcmp(last, "add join FZI1:FOUNDCODE"), "the host found was not joined by its code");
+	CHECK(looked(&v) == 0 && looked(&v) == 1, "the join of a host found was not seen");
 	last[0] = '\0';
 	CHECK(!v.join_found(1) && !last[0], "a row nobody found was joined");
 
@@ -271,12 +300,13 @@ int main(int argc, char **argv)
 	CHECK(v.can_scan(), "a build with quirc said it cannot scan");
 	joined_after = 2;
 	last[0] = '\0';
-	CHECK(v.scan_frame(drawn("FZI1:SCANNEDCODE234", 4)) && !strcmp(last, "add join FZI1:SCANNEDCODE234"),
-	      "a scanned code was not handed to the node");
+	CHECK(v.scan_frame(drawn("FZI1:SCANNEDCODE234", 4)), "a scanned code was not handed over");
+	settle(&v);
+	CHECK(!strcmp(last, "add join FZI1:SCANNEDCODE234"), "a scanned code was not handed to the node");
 	last[0] = '\0';
 	CHECK(!v.scan_frame(drawn("FZI1:ANOTHERCODE", 4)) && !last[0],
 	      "a second code was taken while a join was under way");
-	CHECK(v.poll_join() == 0 && v.poll_join() == 1, "the scanned join was not seen");
+	CHECK(looked(&v) == 0 && looked(&v) == 1, "the scanned join was not seen");
 	CHECK(!v.scan_frame(drawn("HELLO", 4)) && !last[0] && v.pair()->status().contains("not a join code"),
 	      "another kind of code was handed over, or not said to be one");
 	{
@@ -296,9 +326,10 @@ int main(int argc, char **argv)
 		CHECK(dir.isValid() && drawn("FZI1:FROMAFILE", 3).save(with) && room.save(without),
 		      "the pictures were not written");
 		joined_after = 2;
-		CHECK(v.scan_file(with) && !strcmp(last, "add join FZI1:FROMAFILE"),
-		      "the code in a picture file was not joined with");
-		CHECK(v.poll_join() == 0 && v.poll_join() == 1, "the file's join was not seen");
+		CHECK(v.scan_file(with), "the code in a picture file was not handed over");
+		settle(&v);
+		CHECK(!strcmp(last, "add join FZI1:FROMAFILE"), "the code in a picture file was not joined with");
+		CHECK(looked(&v) == 0 && looked(&v) == 1, "the file's join was not seen");
 		last[0] = '\0';
 		CHECK(!v.scan_file(without) && !last[0] && v.pair()->status() == "No code was found in that picture.",
 		      "a picture with no code was not said to have none");

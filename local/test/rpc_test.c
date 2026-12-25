@@ -1353,6 +1353,28 @@ static void test_a_join_is_asked_and_then_seen(void)
 	      "a code of the wrong shape was asked");
 }
 
+/* WHETHER THE NODE STILL ASKS THE CODE'S HOST, sec 2042: `get join` read as
+ * asking or idle; a word it does not know, or no answer, leaves it asking. */
+static void test_join_asking_read(void)
+{
+	struct script s = { { "ok asking", "ok idle", "ok perhaps" }, 0, 3, 0, { { 0 } } };
+	int asking = -1;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_device_join_asking(&c, &asking) == FZN_RPC_OK && asking == 1
+	              && !strcmp(s.asked[0], "get join"),
+	      "a node still asking was not read so");
+	CHECK(fzn_rpc_device_join_asking(&c, &asking) == FZN_RPC_OK && asking == 0,
+	      "a node that stopped asking was not read so");
+	CHECK(fzn_rpc_device_join_asking(&c, &asking) != FZN_RPC_OK && asking == 1,
+	      "an answer of neither word was read as stopped");
+	s.refuse = 1;
+	asking = -1;
+	CHECK(fzn_rpc_device_join_asking(&c, &asking) != FZN_RPC_OK && asking == 1,
+	      "a node that did not answer was read as stopped");
+	s.refuse = 0;
+}
+
 /* THE NODE'S FIGURES CARRIED, sec 1125: the legs it counts unmeasured,
  * and how many reporters agree on this host's address. */
 static void test_dropped_figures_are_carried(void)
@@ -8297,6 +8319,7 @@ int main(void)
 	test_a_setting_is_cleared_where_it_was_set();
 	test_a_media_channel_carries_whole_frames();
 	test_a_join_is_asked_and_then_seen();
+	test_join_asking_read();
 	test_an_offer_is_made_and_found();
 	test_login_authorities_say_how_many();
 	test_waiting_by_verb_says_how_many();

@@ -11,7 +11,7 @@
  *
  * AND THE JOINING SIDE, sec 1123: a code from another of this user's hosts
  * typed, pasted or scanned (sec 1158) is handed to this node, which goes on
- * asking that host for five minutes. That half is gui/pair_view (sec 2004),
+ * asking that host for fifteen minutes. That half is gui/pair_view (sec 2004),
  * held here and offered on its own to an app whose node has not joined; the
  * calls below that join hand on to it, and say on its status line.
  *
@@ -61,9 +61,11 @@ public:
 	void select_waiting(int row);
 	bool answer(bool let_in);
 	/* JOIN with a code, the once-a-second look, a frame or a file scanned,
-	 * and the camera: the joining half's own (gui/pair_view.h), handed on. */
+	 * and the camera: the joining half's own (gui/pair_view.h), handed on --
+	 * asked off the window's thread, what came of it landing later
+	 * (sec 2042). */
 	bool join(const QString &code);
-	int poll_join();
+	bool poll_join();
 	bool scan_frame(const QImage &frame);
 	bool scan_file(const QString &path);
 	static bool can_scan();

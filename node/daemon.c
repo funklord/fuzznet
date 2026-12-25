@@ -17938,7 +17938,7 @@ static size_t ext_local_from(void *ctx, fzn_origin_t origin, const fzn_peer_t *p
  * at once. The device's half is `invited`.
  */
 #define FZND_INVITE_ASK_EVERY_S 3u
-#define FZND_INVITE_ASK_FOR_S 900u
+#define FZND_INVITE_ASK_FOR_S FZN_INVITE_ASK_FOR_S
 
 static int hexval(uint8_t c);
 /* ---- this host's profile, sec 908 ---------------------------------------- */

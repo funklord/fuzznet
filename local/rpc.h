@@ -1813,6 +1813,11 @@ int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined);
 enum { FZN_RPC_JOIN_IDLE = 0, FZN_RPC_JOIN_ASKING = 1, FZN_RPC_JOIN_REFUSED = 2, FZN_RPC_JOIN_UNANSWERED = 3 };
 #define FZN_RPC_JOIN_WHY_MAX 200
 int fzn_rpc_device_join_state(fzn_rpc_t *c, int *state, char why[FZN_RPC_JOIN_WHY_MAX + 1]);
+/* WHETHER THE NODE IS STILL ASKING the code's host (`get join`, sec 2042): *asking 1 while it
+ * is, 0 once it has stopped -- the host joined, refused, or FZN_INVITE_ASK_FOR_S passed. A node
+ * that cannot say (one from before, or starting again) is an error, and *asking stays 1. Read
+ * by fzn_rpc_device_join_state, the one reader of `get join`. */
+int fzn_rpc_device_join_asking(fzn_rpc_t *c, int *asking);
 /* WHO THIS HOST SERVES AS (fuzznet sec 2004): its own key in `host` and
  * its user's in `user`, the one the estate serves under -- the same where the
  * host is its own root, another once it has joined. What a program shows or
