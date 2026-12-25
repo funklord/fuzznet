@@ -126,7 +126,7 @@ registry node {
 		"a note shared with a contact or a group by any of the user's devices, or off, by `add share` and `remove share`";
 	"share/file/" : text [min_size = 3, max_size = 129, scope = estate, display = verb]
 		"a file shared with a contact, a group or every contact by any of the user's devices, or off, by `grant file` and `revoke file`";
-	"contact/name/" : text [min_size = 1, max_size = 32, scope = estate, display = verb]
+	"contact/name/" : text [min_size = 1, max_size = 96, scope = estate, display = verb]
 		"a contact's name, the user's on every host, by `add contact`, which checks it";
 	"contact/checked/" : text [min_size = 62, max_size = 81, scope = estate, display = verb]
 		"when this user and a contact compared their number, and the number, by `set contact-check`";

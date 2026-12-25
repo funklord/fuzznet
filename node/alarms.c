@@ -348,7 +348,8 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
 	 * rather than refused at the write and not said at all. */
 	{
 		const size_t fixed = 1u + 1u + 20u + 1u + n + 1u;
-		size_t room;
+		char said[FZN_NODE_ALARM_TEXT_MAX + 1u], *to = pass_said[pass_n].text;
+		size_t room, i, o = 0;
 
 		if (fixed >= FZN_SETTING_VALUE_MAX)
 			return;
@@ -356,10 +357,29 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
 		memcpy(pass_said[pass_n].subject, subject, n + 1u);
 		pass_said[pass_n].level = level;
 		va_start(ap, fmt);
-		(void)vsnprintf(pass_said[pass_n].text, sizeof(pass_said[pass_n].text), fmt, ap);
+		(void)vsnprintf(said, sizeof(said), fmt, ap);
 		va_end(ap);
-		if (strlen(pass_said[pass_n].text) > room)
-			pass_said[pass_n].text[room] = '\0';
+		/* A NAME PAST ASCII %XX, sec 2078: the record's value is printable
+		 * ASCII, and "\xc3\x85sa Berg has heard from a device you took
+		 * out" was refused at the write and not said at all. Cut whole,
+		 * never inside an escape. */
+		for (i = 0; said[i]; i++) {
+			const uint8_t c = (uint8_t)said[i];
+			const int escaped = c < 0x20u || c > 0x7eu;
+
+			if (o + (escaped ? 3u : 1u) > room)
+				break;
+			if (escaped) {
+				static const char HEX[] = "0123456789abcdef";
+
+				to[o++] = '%';
+				to[o++] = HEX[c >> 4];
+				to[o++] = HEX[c & 15u];
+			} else {
+				to[o++] = (char)c;
+			}
+		}
+		to[o] = '\0';
 	}
 	pass_n++;
 }

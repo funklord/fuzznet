@@ -238,6 +238,34 @@ size_t fzn_contact_name_escape(const char *name, size_t len, char *out, size_t c
 	return o;
 }
 
+size_t fzn_contact_name_value(const char *name, size_t len, char *out, size_t cap)
+{
+	static const char HEX[] = "0123456789abcdef";
+	size_t i, o = 0;
+
+	if (!name || !out)
+		return 0;
+	for (i = 0; i < len; i++) {
+		uint8_t c = (uint8_t)name[i];
+
+		if (c < 0x20u || c > 0x7eu || c == '%') {
+			if (cap - o < 4u)
+				return 0;
+			out[o++] = '%';
+			out[o++] = HEX[c >> 4];
+			out[o++] = HEX[c & 15u];
+		} else {
+			if (cap - o < 2u)
+				return 0;
+			out[o++] = (char)c;
+		}
+	}
+	if (o >= cap)
+		return 0;
+	out[o] = '\0';
+	return o;
+}
+
 size_t fzn_contact_who_word(const uint8_t *w, size_t n, char *out, size_t cap)
 {
 	const size_t at = n && w[0] == '@' ? 1u : 0u;

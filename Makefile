@@ -9512,6 +9512,9 @@ endif
 	  "livecheck: display names SKIPPED -- this build has no groups")
 	@$(if $(GROUPS_ON),timeout 200 python3 tool/live_names_carried.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: names carried SKIPPED -- this build has no groups")
+	@# A NAME PAST ASCII IS THE ESTATE'S TOO, sec 2078: kept through rounds.
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 200 python3 tool/live_names_past_ascii.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
+	  "livecheck: names past ASCII SKIPPED -- this build has no groups")
 	@timeout 330 python3 tool/live_typing.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_store_trouble.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_full_disk.py $(FUZZNETD) $(BUILD_DIR)/fuzznet

@@ -73,7 +73,7 @@ registry node
   key="call/ring-burst" cell=count default="10" max=1000 min=1 scope=estate\x20|\x20host
   key="call/ring-refill" cell=duration default="1m" max=86400 min=1 scope=estate\x20|\x20host
   key="contact/checked/" cell=text family display=verb max_size=81 min_size=62 scope=estate
-  key="contact/name/" cell=text family display=verb max_size=32 min_size=1 scope=estate
+  key="contact/name/" cell=text family display=verb max_size=96 min_size=1 scope=estate
   key="group/member" cell=text max_size=255 min_size=1 scope=host
   key="host/backed-up" cell=text display=verb max_size=20 min_size=1 scope=host
   key="host/idle-off" cell=count max=604800 min=60 scope=host

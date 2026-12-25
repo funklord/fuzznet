@@ -203,6 +203,33 @@ int main(void)
 		      "an escape of what no name holds, cut short or not hex is refused");
 		CHECK(fzn_contact_name_escape("abc", 3u, word, 3u) == 0u, "an escape past its room is 0");
 	}
+	/* ---- a name as an estate setting carries it, sec 2078 */
+	{
+		static const char wide[] = "\xc3\xa5\xc3\xa4\xc3\xb6 \xc3\x85\xc3\x84\xc3\x96 \xc3\xa9\xc3\xa8\xc3\xaa "
+		                           "\xc3\xbc\xc3\x9f\xc3\xb8 \xc3\xa6\xc3\xa7";
+		char value[FZN_CONTACT_NAME_WORD_MAX + 1u], back[FZN_CONTACT_NAME_MAX];
+		size_t k, len = 0, v = fzn_contact_name_value("\xc3\x85sa Berg", 9u, value, sizeof(value));
+		int ascii = 1;
+
+		CHECK(v == 13u && !strcmp(value, "%c3%85sa Berg"), "a name past ASCII is escaped where it is past it");
+		for (k = 0; k < v; k++)
+			ascii &= value[k] >= 0x20 && value[k] <= 0x7e;
+		CHECK(ascii, "and is printable ASCII, as a setting's value must be");
+		CHECK(fzn_contact_name_word((const uint8_t *)value, v, back, &len) && len == 9u
+		              && memcmp(back, "\xc3\x85sa Berg", 9u) == 0,
+		      "and read back as the name");
+		v = fzn_contact_name_value("Mum & Dad", 9u, value, sizeof(value));
+		CHECK(v == 9u && !strcmp(value, "Mum & Dad"), "an ASCII name is the value it always was");
+		CHECK(sizeof(wide) - 1u == FZN_CONTACT_NAME_MAX && fzn_contact_name_ok(wide, sizeof(wide) - 1u),
+		      "a name of the most bytes, nearly all past ASCII");
+		v = fzn_contact_name_value(wide, sizeof(wide) - 1u, value, sizeof(value));
+		CHECK(v == 88u && fzn_contact_name_word((const uint8_t *)value, v, back, &len)
+		              && len == FZN_CONTACT_NAME_MAX && memcmp(back, wide, len) == 0,
+		      "is carried whole, within FZN_CONTACT_NAME_WORD_MAX");
+		CHECK(fzn_contact_name_value("\xc3\x85sa", 4u, value, 8u) == 0u
+		              && fzn_contact_name_value("\xc3\x85sa", 4u, value, 9u) == 8u,
+		      "a value past its room is 0");
+	}
 	CHECK(fzn_contact_add(&OPS, a, "al\tice", 6u, 1u) == FZN_CONTACT_ERR_NAME,
 	      "a name with a tab is refused");
 	/* ---- what shows as nothing, sec 2037 */

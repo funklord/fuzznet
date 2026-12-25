@@ -8209,6 +8209,26 @@ static void test_forks_in_binary(void)
 	CHECK(fzn_rpc_fork_list(&c, sides, 4, &count) != FZN_RPC_OK, "a forks listing cut before its STATUS was read as whole");
 }
 
+/* A CONTACT'S NAME FORKED PAST ASCII, sec 2078: the cell holds it %XX, and
+ * each side is read back to the name -- shown so, and renamed to so when
+ * chosen; a value of before, and one that is no name, as they stand. */
+static void test_forks_named_past_ascii(void)
+{
+	static struct bscript held;
+	static fzn_rpc_fork_side_t sides[4];
+	size_t count = 0;
+
+	fork_onto(&held, 0, 0xaa, "contact/name/7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", "%c3%85sa Berg");
+	fork_onto(&held, 0, 0xbb, "contact/name/7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", "Mum & Dad");
+	fork_onto(&held, 0, 0xcc, "host/name", "50%25 off");
+	status_onto(&held, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &held);
+	CHECK(fzn_rpc_fork_list(&c, sides, 4, &count) == FZN_RPC_OK && count == 3
+	              && strcmp(sides[0].value, "\xc3\x85sa Berg") == 0 && strcmp(sides[1].value, "Mum & Dad") == 0
+	              && strcmp(sides[2].value, "50%25 off") == 0,
+	      "a contact's name past ASCII was not read back from its cell's escape");
+}
+
 /* WHAT THIS NODE HOLDS AND HAS GRANTED, IN BINARY, sec 1188: member held
  * by two hops, a name this client does not know passed over, a grant of
  * admin revoked; the requests' bytes; a cut listing refused. */
@@ -8666,6 +8686,7 @@ int main(void)
 #endif
 	test_capabilities_in_binary();
 	test_forks_in_binary();
+	test_forks_named_past_ascii();
 	test_clocks_in_binary();
 	test_legs_in_binary();
 	test_loads();

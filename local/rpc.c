@@ -12003,6 +12003,20 @@ struct forks_answer {
 	char why[FZN_STATUS_WHY_MAX + 1];
 };
 
+/* A CONTACT'S NAME AS ITS SIDE SAYS IT, sec 2078: the estate's cell holds
+ * a name past ASCII %XX-escaped, so a side is read back to the name a person
+ * wrote -- shown so, and given to the rename that settles it. */
+static void fork_side_named(fzn_rpc_fork_side_t *side) {
+	static const char prefix[] = "contact/name/";
+	char name[FZN_CONTACT_NAME_MAX];
+	size_t len = 0;
+	if (strncmp(side->subject, prefix, sizeof prefix - 1) != 0 ||
+	    !fzn_contact_name_word((const uint8_t *)side->value, strlen(side->value), name, &len))
+		return;
+	memcpy(side->value, name, len);
+	side->value[len] = '\0';
+}
+
 static void forks_each(void *ctx, const uint8_t *msg, size_t len) {
 	struct forks_answer *a = ctx;
 	const uint8_t *why = NULL;
@@ -12037,6 +12051,7 @@ static void forks_each(void *ctx, const uint8_t *msg, size_t len) {
 	side->at = fzn_settings_local_fork_row_at_get(b);
 	memcpy(side->value, fzn_settings_local_fork_row_value_ptr(b), value_len);
 	side->value[value_len] = '\0';
+	fork_side_named(side);
 	(*a->count)++;
 }
 
@@ -12108,6 +12123,7 @@ static int fork_list_text(fzn_rpc_t *c, fzn_rpc_fork_side_t *sides, size_t cap, 
 			side->subject[f_len[0]] = '\0';
 			side->value[value_len] = '\0';
 			side->at = when;
+			fork_side_named(side);
 			(*count)++;
 		}
 		if (!more || !shown) return FZN_RPC_OK;

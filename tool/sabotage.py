@@ -27988,8 +27988,8 @@ SABOTAGES = [
 	(
 		"check-sentence-past-record-unsaid",
 		"node/alarms.c",
-		"\t\tif (strlen(pass_said[pass_n].text) > room)\n\t\t\tpass_said[pass_n].text[room] = '\\0';\n",
-		"",
+		"\t\t\tif (o + (escaped ? 3u : 1u) > room)\n",
+		"\t\t\tif (o + (escaped ? 3u : 1u) > FZN_NODE_ALARM_TEXT_MAX)\n",
 		"a check whose subject and sentence pass the record's 256 bytes is refused at the write and never said -- sec 1817",
 	),
 	(
@@ -37905,6 +37905,41 @@ SABOTAGES = [
 		"\t\t\tif (fzn_messages_state(&nm->m, contact, FZN_MESSAGE_OUT, own) == FZN_MESSAGE_UNSENT) {\n",
 		"\t\t\tif (0) {\n",
 		"a line taken back is changed after, its new words sent; node messages_test -- sec 2080",
+	),
+	(
+		"names-past-ascii-value-raw",
+		"contact/contact.c",
+		"\t\tif (c < 0x20u || c > 0x7eu || c == '%') {\n",
+		"\t\tif (c < 0x20u || c == '%') {\n",
+		"a name past ASCII goes into the estate's cell as its bytes, which a setting refuses, and the next round names the contact back (fuzzypickles 2026-12-25); contact_test, live_names_past_ascii a -- sec 2078",
+	),
+	(
+		"names-past-ascii-cell-raw",
+		"node/daemon.c",
+		"\t                               sizeof(cell), name != NULL, name ? (const uint8_t *)value : NULL,\n\t                               value_len);\n",
+		"\t                               sizeof(cell), name != NULL, (const uint8_t *)name,\n\t                               name ? name_len : 0u);\n",
+		"a contact's name written to the estate's cell raw: \"\\xc3\\x85sa Berg\" refused, the cell keeps the name before; make livecheck's live_names_past_ascii a -- sec 2078",
+	),
+	(
+		"names-past-ascii-cell-read-raw",
+		"node/daemon.c",
+		"\t\t    || !fzn_contact_name_word(value, len, name, &name_len)\n",
+		"\t\t    || len > sizeof(name) || !memcpy(name, value, len) || !fzn_contact_name_ok(name, name_len = len)\n",
+		"the estate's cell read as the name's bytes, so a sibling's rename past ASCII is never taken; make livecheck's live_names_past_ascii d -- sec 2078",
+	),
+	(
+		"names-past-ascii-fork-side-escaped",
+		"local/rpc.c",
+		"\tside->value[value_len] = '\\0';\n\tfork_side_named(side);\n",
+		"\tside->value[value_len] = '\\0';\n",
+		"a fork of a contact's name shows its cell's escape, and settling it renames to \"%c3%85sa Berg\", refused; rpc_test -- sec 2078",
+	),
+	(
+		"names-past-ascii-alarm-refused",
+		"node/alarms.c",
+		"\t\t\tconst int escaped = c < 0x20u || c > 0x7eu;\n",
+		"\t\t\tconst int escaped = c < 0x20u;\n",
+		"an alarm naming a contact past ASCII is refused at the write and not said at all (sec 2043's fights); records_test -- sec 2078",
 	),
 ]
 

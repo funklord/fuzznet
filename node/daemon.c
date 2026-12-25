@@ -26739,6 +26739,8 @@ static void contact_named(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const ch
                           size_t name_len)
 {
 	uint8_t cell[CONTACT_NAME_KEY_LEN];
+	char value[FZN_CONTACT_NAME_WORD_MAX + 1u];
+	size_t value_len = 0;
 	fzn_node_settings_err_t serr;
 	uint64_t seen = 0;
 	uint8_t seen_by[FZN_PUBKEY_LEN];
@@ -26747,16 +26749,24 @@ static void contact_named(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const ch
 	(void)ctx;
 	if (!node_settings.store || !node_settings.estate)
 		return;
+	/* PAST ASCII ESCAPED, sec 2078: a setting's value is printable ASCII,
+	 * so "\xc3\x85sa Berg" was refused, the cell kept the name before it,
+	 * and the next round named the contact back. */
+	if (name && !(value_len = fzn_contact_name_value(name, name_len, value, sizeof(value)))) {
+		say(FZN_ENTRY_WARNING, "contact/names", "%.*s kept on this host alone: it does not fit an estate setting",
+		    (int)name_len, name);
+		return;
+	}
 	contact_name_key(key, cell);
 	/* WHAT THIS HOST SAW, sec 895, before its word replaces it. */
 	had = fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
 	                                    cell, sizeof(cell), &seen, seen_by);
 	serr = fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell,
-	                               sizeof(cell), name != NULL, (const uint8_t *)name,
-	                               name ? name_len : 0u);
+	                               sizeof(cell), name != NULL, name ? (const uint8_t *)value : NULL,
+	                               value_len);
 	if (serr == FZN_NODE_SETTINGS_OK) {
 		journal_pushed = 1;
-		setting_decided(NULL, cell, sizeof(cell), (const uint8_t *)name, name ? name_len : 0u,
+		setting_decided(NULL, cell, sizeof(cell), name ? (const uint8_t *)value : NULL, value_len,
 		                had ? seen : 0u, had ? seen_by : NULL);
 	} else {
 		say(FZN_ENTRY_DEBUG, "contact/names", "a contact's name kept on this host alone: %s",
@@ -27003,8 +27013,9 @@ static void take_contact_names(void)
 	static struct contacts_room room;
 	fzn_contact_t *all;
 	uint8_t cell[CONTACT_NAME_KEY_LEN], value[FZN_SETTING_VALUE_MAX];
+	char name[FZN_CONTACT_NAME_MAX];
 	fzn_setting_rank_t rank;
-	size_t n = 0, i, len, taken = 0;
+	size_t n = 0, i, len, name_len, taken = 0;
 
 	/* LISTED, NOT WALKED: renaming writes the contacts' own slot. */
 	if (!node_apply.store || !node_settings.store || !node_settings.estate
@@ -27021,18 +27032,20 @@ static void take_contact_names(void)
 		    || (i + 1u < n && memcmp(all[i].key, all[i + 1u].key, 16u) == 0))
 			continue;
 		len = 0;
+		name_len = 0;
 		contact_name_key(all[i].key, cell);
+		/* READ BACK FROM ITS ESCAPE, sec 2078; a value of before is the name as it stands. */
 		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell,
 		                           sizeof(cell), value, &len, &rank)
-		    || !fzn_contact_name_ok((const char *)value, len)
-		    || (len == all[i].name_len && memcmp(value, all[i].name, len) == 0))
+		    || !fzn_contact_name_word(value, len, name, &name_len)
+		    || (name_len == all[i].name_len && memcmp(name, all[i].name, name_len) == 0))
 			continue;
-		err = fzn_contact_add(node_apply.store, all[i].key, (const char *)value, len, wall_ms());
+		err = fzn_contact_add(node_apply.store, all[i].key, name, name_len, wall_ms());
 		if (err == FZN_CONTACT_OK)
 			taken++;
 		else
-			say(FZN_ENTRY_DEBUG, "contact/names", "%.*s not taken for %s here: %s", (int)len,
-			    (const char *)value, all[i].name, fzn_contact_err_str(err));
+			say(FZN_ENTRY_DEBUG, "contact/names", "%.*s not taken for %s here: %s", (int)name_len,
+			    name, all[i].name, fzn_contact_err_str(err));
 	}
 	if (taken)
 		say(FZN_ENTRY_INFO, "contact/names", "%zu contact(s) named as the estate names them",

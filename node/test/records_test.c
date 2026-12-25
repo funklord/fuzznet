@@ -1750,6 +1750,32 @@ static void test_the_alarms(void)
 		fzn_node_alarms_pass_begin();
 		(void)fzn_node_alarms_pass_end(&a, 1);
 	}
+	/* A NAME PAST ASCII in a sentence, sec 2078: said %XX, where the record
+	 * refused it and a contact's alarm was not said at all. Cut whole at
+	 * the record's end, never inside an escape. */
+	{
+		char wide[400];
+		size_t i;
+
+		fzn_node_alarms_pass_begin();
+		fzn_node_alarms_pass_say("fzn.contact.fight.c385", FZN_NODE_ALARM_CRITICAL,
+		                         "%s has heard from a device you took out", "\xc3\x85sa Berg");
+		CHECK(fzn_node_alarms_pass_end(&a, 1) == 1u && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm")
+		              && strstr(reply, "fzn.contact.fight.c385"),
+		      "a sentence naming a contact past ASCII was not said at all");
+		for (i = 0; i + 2u < sizeof(wide); i += 2u) {
+			wide[i] = '\xc3';
+			wide[i + 1u] = '\x85';
+		}
+		wide[i] = '\0';
+		fzn_node_alarms_pass_begin();
+		fzn_node_alarms_pass_say("fzn.contact.fight.c385", FZN_NODE_ALARM_CRITICAL, "%s", wide);
+		CHECK(fzn_node_alarms_pass_end(&a, 1) == 1u && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm")
+		              && strstr(reply, "fzn.contact.fight.c385"),
+		      "a sentence all past ASCII was not said cut to the record");
+		fzn_node_alarms_pass_begin();
+		(void)fzn_node_alarms_pass_end(&a, 1);
+	}
 	{
 		fzn_retain_rule_t d[8];
 

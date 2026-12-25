@@ -103018,3 +103018,67 @@ later one refused; both failed at master on the edit kept at A. Sabotage:
 `unsent-edit-counted-unread`, `unsent-edit-by-shared-id-kept`,
 `unsent-edit-not-mended`, `unsent-edit-shared-id-unasked`,
 `unsent-line-edited-after`.
+
+## 2078. A name past ASCII is the estate's name too, 2026-12-25 {#names-past-ascii-carried}
+
+Status:  settled 2026-12-25
+Decides: names-past-ascii-carried
+
+fuzzypickles (at fuzznet 41f9f598): on one device, contact b renamed "Mum & Dad", then
+"Åsa Berg"; five seconds later another contact renamed, and b was "Mum & Dad" again within two
+seconds, for good, the log saying `1 contact(s) named as the estate names them`. With "Joe
+Berg" it held. Every time.
+
+**The cause.** A contact's name is the user's, an estate setting under `contact/name/` (sec
+699), and a setting's value is printable ASCII on the wire (`state/setting_record.situ`, `chars
+= " -~"`; sec 540). Sec 2017 let a name hold letters past ASCII, and nothing on the setting's
+side moved with it: `fzn_setting_issue_ranked` refused "Åsa Berg", `contact_named` said so at
+debug alone ("a contact's name kept on this host alone"), the cell kept "Mum & Dad", and the
+round the next rename brought (sec 1004) named the contact back to what the estate held. Not
+escaping, and not two records weighed: the second record was never written.
+
+**The cell holds the name escaped past ASCII**, `fzn_contact_name_value`: a byte past printable
+ASCII as `%XX`, the rest as it stands, read back by `fzn_contact_name_word` -- `%c3%85sa Berg`.
+An ASCII name is the value it always was, and a `%` begins an escape because no name holds one
+(sec 2037). A host of before reads an escaped value as a name with a `%`, which it refuses, and
+keeps its own: it does not take a wrong name. `contact/name/` in the registry is 1 to 96 bytes
+(`FZN_CONTACT_NAME_WORD_MAX`, 32 bytes each `%XX` at most), where it was 32 -- a host of before
+says a long escaped one "arrived as a value this host cannot use" and keeps it. A fork of a
+contact's name (sec 895) is read back by the client, `fzn_rpc_fork_list`, so its sides show the
+name and settling one renames to it.
+
+Rejected: **widening a setting's value to UTF-8 on the wire.** Every setting and every record
+(a record is a setting of its host's, sec 752) would carry text past ASCII at once, host names
+among them; but a host of before refuses the whole record as malformed, and a record kept
+unopened in a bucket is a digest that never agrees. The narrow change carries contact names
+today; the wide one is the holder's to weigh, below.
+
+**The same shape, searched.** Every record's value is a setting's, so text past ASCII in any of
+them is refused at the write:
+
+- **Alarms** (sec 1819) say a contact by name: "Åsa Berg has heard from a device you took out"
+  (critical, sec 2043's fights) and the lines sent in this user's name were refused at the
+  write and not said at all. `fzn_node_alarms_pass_say` now writes a byte past ASCII as `%XX`,
+  cut whole at the record's end, never inside an escape.
+- **`host/name`** (sec 847) is a `text` setting, printable ASCII: "Åsas telefon" is refused at
+  `set setting` and so at a join request, loudly (`malformed host/name: text that does not
+  print`), not lost. Left,
+  as it is the wide question below: its readers (the offer on the discovery port, `list
+  member`, hostup's targets, fuzzypickles' host list) take the value raw.
+- **Group names** are each host's own label, the maker's name carried in the group's CREATE act
+  (sec 837) and taken by `fzn_contact_name_ok`, UTF-8; **note titles** are in a note's sealed
+  payload, UTF-8. Neither is a setting, and neither is refused.
+
+**Tests:** `contact_test` (the escape, its read-back, an ASCII name unchanged, 32 bytes nearly
+all past ASCII whole in 88), `records_test` (an alarm naming "Åsa Berg" said, and a sentence
+all past ASCII cut whole), `rpc_test` (`test_forks_named_past_ascii`), and
+`tool/live_names_past_ascii.py` in `make livecheck`: a "Mum & Dad" renamed "Åsa Berg" by the
+command line and kept through two rounds with the cell holding it, "Joe Berg" after it, a name
+of 32 bytes past ASCII, and a cell set escaped as a sibling's arrives naming the contact. At
+master the live script fails at a, `after 2 rounds the contact is 'Mum & Dad'`, and
+`records_test` at its first new check.
+
+**Open for the holder:** whether a setting's value, and so every record's, should carry UTF-8
+on the wire (a wire change, sec 924), which would let `host/name` and any other text a person
+writes past ASCII, and retire the escapes here; or whether each such field escapes as the
+contact's name now does.
