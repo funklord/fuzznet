@@ -202,12 +202,28 @@ fzn_group_act_err_t fzn_group_act_hosts_put(fzn_group_act_t *a, const fzn_contac
 fzn_group_act_err_t fzn_group_act_verify(const fzn_group_act_t *a, const fzn_sign_ops_t *sign,
                                          const fzn_cap_id_t *member)
 {
+	return fzn_group_act_verify_judged(a, sign, member, NULL, NULL);
+}
+
+static fzn_contact_device_err_t by_chain(void *ctx, const fzn_contact_device_t *d, const fzn_sign_ops_t *sign,
+                                         const fzn_cap_id_t *member, uint64_t at)
+{
+	(void)ctx;
+	return fzn_contact_device_verify(d, sign, member, at);
+}
+
+fzn_group_act_err_t fzn_group_act_verify_judged(const fzn_group_act_t *a, const fzn_sign_ops_t *sign,
+                                                const fzn_cap_id_t *member, fzn_group_device_judge_t judge,
+                                                void *ctx)
+{
 	static uint8_t bytes[FZN_GROUP_ACT_MAX];
 	size_t n;
 
 	if (!a || !sign || !sign->verify || !member)
 		return FZN_GROUP_ACT_ERR_MALFORMED;
-	if (fzn_contact_device_verify(&a->signer, sign, member, a->at) != FZN_CONTACT_DEVICE_OK)
+	if (!judge)
+		judge = by_chain;
+	if (judge(ctx, &a->signer, sign, member, a->at) != FZN_CONTACT_DEVICE_OK)
 		return FZN_GROUP_ACT_ERR_REFUSED;
 	/* AN ADD'S HOSTS, each the member's own on its own chain (sec 2040): one the
 	 * adder could not prove would be sealed every epoch. */
@@ -220,7 +236,7 @@ fzn_group_act_err_t fzn_group_act_verify(const fzn_group_act_t *a, const fzn_sig
 		for (i = 0; i < hosts; i++)
 			if (fzn_group_act_host_at(a, i, &h) != FZN_GROUP_ACT_OK
 			    || memcmp(h.owner, a->subject, FZN_PUBKEY_LEN) != 0
-			    || fzn_contact_device_verify(&h, sign, member, a->at) != FZN_CONTACT_DEVICE_OK)
+			    || judge(ctx, &h, sign, member, a->at) != FZN_CONTACT_DEVICE_OK)
 				return FZN_GROUP_ACT_ERR_REFUSED;
 	}
 	n = build(a, a->sig, bytes, sizeof(bytes));

@@ -101436,3 +101436,92 @@ host-list prints) fails at dd5db1a7, at c and at n1. Sabotage: seven entries
 `conversation-group-event-unread`, `rpc-group-line-text-read-by-unset`,
 `cli-machine-own-by-key-only`, `cli-fallback-by-key-only`), each caught by hand -- the last two
 by the live run only.
+
+## 2051. A device taken out acts as its person in no group, from where it was taken out, 2026-12-25 {#group-acts-out}
+
+Status:  settled 2026-12-25
+Decides: group-acts-out
+
+**The fault** (sec 1927's *Left*, sec 1977's *Left*). A member judging another member's group
+act asked only whether the signer's chain from the first key held at the act's time
+(`fzn_group_act_verify`): never whether the person's records had since taken that device out,
+and never the person's trusted set. What kept a stolen device's acts out was only that nobody
+asks it once they have heard. A friend who had not heard did: funk's phone F2 stolen in the
+night, funk takes it out at his laptop F1 while bob's B is off, and F1 goes off too. The thief
+makes funk leave bob's group from F2; B starts, asks F2 as funk's device still, and takes the
+leave. When F1 starts and B hears, B forgets F2 -- and keeps the act: funk is out of the group
+at B for good, and B hands the log on so.
+
+**Now, in `node/group_log.c`, by two judges the caller hands the log** (`fzn_group_log_ops_t`):
+
+- **`device`**, the signer and an ADD's hosts as their person's: fuzznetd judges them as a
+  contact's device, by the person's trusted set where it holds their records
+  (`fzn_contact_estate_device_verify`, sec 1927), so a device far from the first key acts in a
+  group as it is a contact's (`fzn_group_act_verify_judged`).
+- **`out`**, whether the person took the signer's device out, and since when: fuzznetd's
+  `group_signer_out` asks what every other path asks -- `contact_device_revoked` (sec 781),
+  `host_gone` (sec 1977), `own_device_out` (sec 2043) -- and the time is the earliest issue time
+  of the person's revocation records that stand naming it or a key of its chain
+  (`fzn_contact_estate_out_since`), each signed by whoever took it out. The estate keeps each
+  vote's time as it is built, since its revocation store keeps a vote's triple and not its time
+  and the records gathered go once it is built: read from those, every device came out "at no
+  known time" in the first live run, and nothing was cut.
+- **The cut is that time, in the log**: an act made then or later, or one standing on an act that
+  was, is refused (`FZN_GROUP_LOG_ERR_OUT`) -- at the head, and in a fork, where it never wins
+  and one held past its cut loses to an act that stands whatever the hashes. Acts before stand,
+  so a member who joins later reads a log the device helped make. Every host that holds the
+  records judges alike, from signed times and the log itself.
+- **What a host took before it heard is cut** (`fzn_group_log_cut_out`): each round, every
+  group's log is judged from where it was last judged -- the whole of it once a contact's records
+  move, and once after a start -- and is cut back to the first act past its signer's cut, rolled
+  back first as a fork is; the acts dropped are reported as a fork's, so this host's own among
+  them are made again. Not only a group listing a host judged out: the thief's act may have taken
+  its person out, and their hosts with them, which a first build of this missed in the live run.
+  A signer found standing is asked once a judging.
+- **A device out at no known time** -- marked lost here, or one of this estate's own its records
+  took out -- is refused wherever it acts anew, and judges no fork and cuts nothing, since
+  nothing says where its cut falls.
+- Said: an act refused so is logged at the host that refused it, its kind, place, group and
+  device; a cut, at note, with how many acts went.
+
+*Rejected:* refusing every act its device ever signed, as the asking guards do -- a log a member
+joins later holds that device's acts from before, and would not read, while a member who refused
+an old act would fork the group's history away at every host that heard; taking the cut as the
+moment this host heard -- each host's own, so two that heard at different moments keep different
+logs, and none can say which; and an act that "vouches" for a device's act by building on it --
+a member who had not heard builds on the thief's act at once, and vouches for it.
+
+**What a time is worth.** The act's time is its signer's word, so a thief can state one before it
+was taken out: such an act is refused wherever it stands on an act made since, and taken only on
+a log nobody has moved since -- as sec 1831's cut by time takes a thief's word. A revocation's
+time is its issuer's clock.
+
+**Left:**
+
+- A member who holds nothing of the person's estate -- no contact of theirs -- takes such acts,
+  and hands them on: a member who heard refuses them and cuts what it took, so the two keep
+  different logs until the other hears, and nothing tells it (sec 2032's TOLD reaches the
+  person's own hosts only). Seen in the live run: D, no contact of funk's, took the leave from B
+  before B heard and kept it, and B refuses it from D at each answer (logged at info).
+- This estate's own device acting at no known time is refused at the head only: what one of the
+  person's own hosts took from it before the mark stands.
+- A device in charge with no chain, taken out by the set alone, is refused by `device` itself,
+  and so are its acts from before: a log it helped make does not read to one who joins later.
+- Each log is judged whole after a start and whenever any contact's records move -- every act
+  of every group read once, its signers asked once each; rare, and not measured on a large log.
+
+**Tests:** `tool/live_taken_out_group.py` in livecheck-faults (F1 funk's first host, F2 his
+phone, bob's B, dave's D, bob's group of the three): a, F2's line reaches B and D; b, B off, F2
+taken out at F1, F1 off; c, the thief leaves the group as funk from F2 and B, started, takes it;
+d, F1 started, B forgets F2, funk is a member at B again and stays so at B and F1 over 150 s,
+and F1's line reaches B. At dd5db1a7 it fails at d: "funk is no member of family at B once B
+heard F2 was out". `group_log_test` `test_a_device_taken_out_acts_no_more`: made after, refused;
+made before, taken; stated before on an act made after, refused; at no known time, refused anew
+and what is held stands; a log from before read by one joining later; a fork won by the act that
+stands, the higher hash; the cut, and none for a device out at no known time, nor twice; a device
+the set vouches for, taken. `err_str_test` pins the new code. Sabotage: ten entries
+(`out-taken-at-head`, `out-wins-fork`,
+`out-backdated-taken`, `out-before-refused`, `out-untimed-taken`, `out-device-unjudged`,
+`out-never-cut`, `out-since-unknown`, `group-signer-out-unwired`, `group-cut-never-asked`), each
+caught by hand; `group-act-signer-proved`, `group-fork-lower-hash-stands` and
+`add-host-record-unchecked` repointed at the lines that replaced theirs.

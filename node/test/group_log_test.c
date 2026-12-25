@@ -938,6 +938,174 @@ static void test_an_add_names_the_hosts_it_carries(void)
 	      "an ADD naming no host named one");
 }
 
+/* WHO THE TEST'S PERSON TOOK OUT, and since when (0: no time known), sec 2051. */
+static int out_on;
+static uint8_t out_key[32];
+static uint64_t out_since;
+
+static int stub_out(void *ctx, const fzn_contact_device_t *d, uint64_t *since)
+{
+	(void)ctx;
+	if (!out_on || memcmp(fzn_contact_device_key(d), out_key, 32u) != 0)
+		return 0;
+	*since = out_since;
+	return 1;
+}
+
+/* A DEVICE THE PERSON'S SET VOUCHES FOR where its chain from the first key does not. */
+static uint8_t vouched[32];
+
+static fzn_contact_device_err_t stub_device(void *ctx, const fzn_contact_device_t *d, const fzn_sign_ops_t *sign,
+                                            const fzn_cap_id_t *cap, uint64_t at)
+{
+	(void)ctx;
+	if (memcmp(fzn_contact_device_key(d), vouched, 32u) == 0)
+		return FZN_CONTACT_DEVICE_OK;
+	return fzn_contact_device_verify(d, sign, cap, at);
+}
+
+/* THE NEXT ACT on the group `id` held, by `user`, made at `at`, offered. */
+static fzn_group_log_err_t offer_at(const uint8_t *id, uint8_t kind, uint8_t user, const uint8_t *subject,
+                                    uint64_t at, fzn_group_act_t *made, fzn_group_offer_t *did)
+{
+	static fzn_group_t g;
+	size_t dropped = 0;
+
+	(void)fzn_group_log_get(&STORE, id, &g);
+	act(made, kind, user, id, g.seq, g.head, subject);
+	made->at = at;
+	if (kind == FZN_GROUP_ACT_SET) {
+		made->setting = FZN_GROUP_SETTING_BACKFILL;
+		made->value = 0u;
+	}
+	signing_as = user;
+	(void)fzn_group_act_sign(made, &SIGN);
+	return offer(made, did, &dropped);
+}
+
+/* A DEVICE ITS PERSON TOOK OUT ACTS AS THEM NO MORE, sec 2051: refused from where it was
+ * taken out on -- an act made then or later, or one made "before" on an act that was --
+ * while its acts before stand, so a log a member joins later still reads. Taken out at no
+ * known time, it is refused wherever it acts anew, and what was held stands. It wins no
+ * fork, and one held past its cut loses to an act that stands whatever the hashes. A
+ * device the person's set vouches for is theirs where the first key's chain is not. */
+static void test_a_device_taken_out_acts_no_more(void)
+{
+	fzn_group_act_t create, add2, add3, x, y, lost;
+	static fzn_group_t g;
+	fzn_group_offer_t did;
+	uint8_t nonce[32], u2[32], u3[32], u4[32], id[32], hx[32], hy[32];
+	size_t dropped = 0;
+	int tries;
+
+	OPS.out = stub_out;
+	root_of(u2, 0x22u);
+	root_of(u3, 0x33u);
+	root_of(u4, 0x44u);
+	memset(rows, 0, sizeof(rows));
+	memset(nonce, 0x0b, sizeof(nonce));
+	act(&create, FZN_GROUP_ACT_CREATE, 0x11u, NULL, 0u, NULL, nonce);
+	hash_of(&create, id);
+	CHECK(offer(&create, &did, &dropped) == FZN_GROUP_LOG_OK
+	              && offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u2, 5000u, &add2, &did) == FZN_GROUP_LOG_OK
+	              && offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u3, 5000u, &add3, &did) == FZN_GROUP_LOG_OK,
+	      "the group to take a device out of was not made");
+	/* 0x11, THE MAKER AND ADMIN, TAKEN OUT AT 6000: made at 7000, refused. */
+	out_on = 1;
+	root_of(out_key, 0x11u);
+	out_since = 6000u;
+	CHECK(offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u4, 7000u, &x, &did) == FZN_GROUP_LOG_ERR_OUT
+	              && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && !fzn_group_is_member(&g, u4),
+	      "an act a device made after its person took it out was taken");
+	/* MADE AT 5000, BEFORE, on a head of 5000: it stands. */
+	CHECK(offer_at(id, FZN_GROUP_ACT_SET, 0x11u, NULL, 5001u, &x, &did) == FZN_GROUP_LOG_OK
+	              && did == FZN_GROUP_OFFER_TAKEN,
+	      "an act a device made before it was taken out was refused");
+	/* "BEFORE", ON AN ACT MADE AFTER: refused. */
+	CHECK(offer_at(id, FZN_GROUP_ACT_LEAVE, 0x22u, u2, 6500u, &y, &did) == FZN_GROUP_LOG_OK
+	              && offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u4, 5002u, &x, &did) == FZN_GROUP_LOG_ERR_OUT,
+	      "a device taken out had an act taken by stating a time before");
+	/* AT NO KNOWN TIME: refused anew, wherever it is made, and what is held stands. */
+	out_since = 0u;
+	CHECK(offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u4, 1000u, &x, &did) == FZN_GROUP_LOG_ERR_OUT,
+	      "a device taken out at no known time had an act taken");
+	CHECK(offer(&add2, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_HELD
+	              && offer(&create, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_HELD,
+	      "an act held from a device taken out at no known time no longer stood");
+	/* A MEMBER JOINING LATER reads the log from before: every act made before 6000. */
+	out_since = 6000u;
+	memset(rows, 0, sizeof(rows));
+	CHECK(offer(&create, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_TAKEN
+	              && offer(&add2, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_TAKEN
+	              && offer(&add3, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_TAKEN,
+	      "a log a device taken out made before it was did not read to a member joining later");
+	/* A FORK: taken before this host heard, its act made at 7000 loses to one that stands,
+	 * whichever hash is lower; and offered against one held, it wins nothing. */
+	out_on = 0;
+	CHECK(offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u4, 7000u, &x, &did) == FZN_GROUP_LOG_OK
+	              && did == FZN_GROUP_OFFER_TAKEN,
+	      "an act a host had not heard was out was not taken");
+	hash_of(&x, hx);
+	for (tries = 0; tries < 64; tries++) {
+		act(&y, FZN_GROUP_ACT_LEAVE, 0x22u, id, x.seq, x.prev, u2);
+		y.at = 7000u + (uint64_t)tries;
+		signing_as = 0x22u;
+		(void)fzn_group_act_sign(&y, &SIGN);
+		hash_of(&y, hy);
+		if (memcmp(hy, hx, 32u) > 0)
+			break;
+	}
+	out_on = 1;
+	CHECK(tries < 64 && offer(&y, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_REPLACED
+	              && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && !fzn_group_is_member(&g, u4)
+	              && !fzn_group_is_member(&g, u2),
+	      "an act held past its signer's cut did not lose to one that stands, the higher hash");
+	lost = x;
+	CHECK(offer(&lost, &did, &dropped) == FZN_GROUP_LOG_ERR_OUT,
+	      "an act past its signer's cut won a fork against one that stands");
+	/* TAKEN BEFORE THIS HOST HEARD, and an act after it: the log is cut back to it once
+	 * this host hears, both reported dropped -- and not for a device out at no known time,
+	 * nor again once cut. */
+	out_on = 0;
+	CHECK(offer_at(id, FZN_GROUP_ACT_ADD, 0x11u, u4, 7000u, &x, &did) == FZN_GROUP_LOG_OK
+	              && offer_at(id, FZN_GROUP_ACT_LEAVE, 0x33u, u3, 7001u, &y, &did) == FZN_GROUP_LOG_OK
+	              && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.seq == x.seq + 2u,
+	      "the acts to cut were not taken");
+	{
+		size_t cut = 9u;
+		uint32_t judged = 0;
+
+		out_on = 1;
+		out_since = 0u;
+		CHECK(fzn_group_log_cut_out(&OPS, id, 1u, &cut, &judged) == FZN_GROUP_LOG_OK && cut == 0u
+		              && judged == g.seq,
+		      "a log was cut for a device out at no known time");
+		out_since = 6000u;
+		n_dropped = 0;
+		CHECK(fzn_group_log_cut_out(&OPS, id, 1u, &cut, &judged) == FZN_GROUP_LOG_OK && cut == 2u
+		              && judged == x.seq && n_dropped == 2u && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK
+		              && g.seq == x.seq && !fzn_group_is_member(&g, u4) && fzn_group_is_member(&g, u3),
+		      "an act past its signer's cut, taken before this host heard, was not cut with what came after");
+		CHECK(fzn_group_log_cut_out(&OPS, id, judged, &cut, &judged) == FZN_GROUP_LOG_OK && cut == 0u,
+		      "a log cut once was cut again");
+	}
+	/* VOUCHED FOR BY THE PERSON'S SET where the chain from the first key is not. */
+	out_on = 0;
+	memset(rows, 0, sizeof(rows));
+	act(&x, FZN_GROUP_ACT_CREATE, 0x55u, NULL, 0u, NULL, nonce);
+	x.signer.record[FZN_PREKEY_LEN_TOTAL - 1u] ^= 1u;
+	signing_as = 0x55u;
+	(void)fzn_group_act_sign(&x, &SIGN);
+	CHECK(offer(&x, &did, &dropped) == FZN_GROUP_LOG_ERR_REFUSED,
+	      "an act whose signer's proof does not hold was taken");
+	OPS.device = stub_device;
+	memcpy(vouched, fzn_contact_device_key(&x.signer), 32u);
+	CHECK(offer(&x, &did, &dropped) == FZN_GROUP_LOG_OK && did == FZN_GROUP_OFFER_TAKEN,
+	      "an act whose signer the person's set vouches for was refused");
+	OPS.device = NULL;
+	OPS.out = NULL;
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -967,6 +1135,7 @@ int main(void)
 	test_a_backfill_goes_newest_first_and_not_when_off();
 	test_the_log_reads_back();
 	test_an_add_names_the_hosts_it_carries();
+	test_a_device_taken_out_acts_no_more();
 	test_every_group_held_is_listed();
 	if (failures) {
 		fprintf(stderr, "node group_log_test: %d of %d checks failed\n", failures, checks);

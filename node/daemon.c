@@ -22709,6 +22709,42 @@ static void group_dropped(void *ctx, const uint8_t *bytes, size_t len)
 		    "an act of this host's lost a fork, and no memory to make it again");
 }
 
+/* A GROUP ACT'S SIGNER, OR A HOST AN ADD NAMES, AS ITS PERSON'S, sec 2051: by their trusted
+ * set where this host holds their records, as a contact's device is (sec 1927) -- a member
+ * checking another's act had only the first key's chain to go by. */
+static fzn_contact_device_err_t group_device_judged(void *ctx, const fzn_contact_device_t *d, const fzn_sign_ops_t *sign,
+                                                    const fzn_cap_id_t *member, uint64_t at)
+{
+	(void)ctx;
+	return fzn_contact_estate_device_verify(estate_of(d->owner), d, sign, member, at);
+}
+
+/* WHETHER A GROUP ACT'S SIGNER WAS TAKEN OUT BY ITS PERSON, sec 2051, as their device is
+ * judged everywhere else: a contact's by their records (sec 781), a host that is nobody's
+ * now (sec 1977), or one of this estate's own it took out (sec 2043); and since when, by
+ * the records that took it out, 0 where none says. */
+static int group_signer_out(void *ctx, const fzn_contact_device_t *d, uint64_t *since)
+{
+	const uint8_t *key = fzn_contact_device_key(d);
+
+	(void)ctx;
+	if (!host_gone(key) && !contact_device_revoked(d) && !own_device_out(key))
+		return 0;
+	*since = fzn_contact_estate_out_since(estate_of(d->owner), d);
+	{
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+		hex_of(key, FZN_PUBKEY_LEN, hex);
+		if (*since)
+			say(FZN_ENTRY_DEBUG, "node/groups", "a group act's signer %.16s is a device its person took out at %llu",
+			    hex, (unsigned long long)*since);
+		else
+			say(FZN_ENTRY_DEBUG, "node/groups", "a group act's signer %.16s is a device its person took out, at no known time",
+			    hex);
+	}
+	return 1;
+}
+
 static void group_redo_all(void)
 {
 	static int loaded;
@@ -23127,6 +23163,7 @@ static long group_acts_take(const uint8_t *reply, size_t len)
 	count = fzn_get_be16(reply + 2);
 	for (k = 0, at = 4u; k < count && at + 2u <= len; k++) {
 		size_t act_len = fzn_get_be16(reply + at);
+		fzn_group_log_err_t act_offered;
 		fzn_group_offer_t did;
 		size_t dropped = 0;
 		fzn_group_act_t a;
@@ -23134,9 +23171,18 @@ static long group_acts_take(const uint8_t *reply, size_t len)
 
 		if (at + 2u + act_len > len)
 			break;
-		if (fzn_group_log_offer(&node_groups.log, reply + at + 2u, act_len, &did, &dropped)
-		            == FZN_GROUP_LOG_OK
-		    && (did == FZN_GROUP_OFFER_TAKEN || did == FZN_GROUP_OFFER_REPLACED)) {
+		act_offered = fzn_group_log_offer(&node_groups.log, reply + at + 2u, act_len, &did, &dropped);
+		if (act_offered == FZN_GROUP_LOG_ERR_OUT && fzn_group_act_decode(reply + at + 2u, act_len, &a) == FZN_GROUP_ACT_OK) {
+			char group[2u * FZN_GROUP_ID_LEN + 1u], device[2u * FZN_PUBKEY_LEN + 1u];
+
+			hex_of(a.group, FZN_GROUP_ID_LEN, group);
+			hex_of(fzn_contact_device_key(&a.signer), FZN_PUBKEY_LEN, device);
+			say(FZN_ENTRY_INFO, "node/groups",
+			    "an act (kind %u, place %lu) of group %.16s signed by %.16s, a device its person took out, "
+			    "refused",
+			    (unsigned)a.kind, (unsigned long)a.seq, group, device);
+		}
+		if (act_offered == FZN_GROUP_LOG_OK && (did == FZN_GROUP_OFFER_TAKEN || did == FZN_GROUP_OFFER_REPLACED)) {
 			taken++;
 			if (fzn_group_act_decode(reply + at + 2u, act_len, &a) == FZN_GROUP_ACT_OK) {
 				if (a.kind == FZN_GROUP_ACT_CREATE)
@@ -24297,6 +24343,67 @@ static size_t member_hosts_room, member_from, member_next;
 static uint64_t member_round;
 static int member_drawn;
 
+/* WHAT A DEVICE TAKEN OUT DID IN A GROUP BEFORE THIS HOST HEARD, sec 2051: a friend off
+ * overnight asks the stolen phone first, as their device still, and takes what it did as its
+ * person -- then hears it was taken out, and nothing asks for that act again. So each round
+ * every group's log is judged from where it was last judged to the head -- the whole of it
+ * once a contact's records have moved -- and cut back to the first act made past its signer's
+ * cut, as each host that heard cuts it. Kept in memory: a start judges each log once again. */
+struct group_judged {
+	uint8_t id[FZN_GROUP_ID_LEN];
+	uint32_t seq;
+	uint64_t gen;
+};
+static struct group_judged *groups_judged;
+static size_t n_groups_judged, groups_judged_cap;
+
+static void group_cut_out(const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	struct group_judged *j = NULL;
+	char hex[2u * FZN_GROUP_ID_LEN + 1u];
+	size_t i, cut = 0;
+	uint32_t judged = 0;
+	fzn_group_log_err_t err;
+
+	hex_of(id, FZN_GROUP_ID_LEN, hex);
+	for (i = 0; i < n_groups_judged && !j; i++)
+		if (memcmp(groups_judged[i].id, id, FZN_GROUP_ID_LEN) == 0)
+			j = &groups_judged[i];
+	if (!j) {
+		if (n_groups_judged == groups_judged_cap) {
+			const size_t cap = groups_judged_cap ? groups_judged_cap * 2u : 8u;
+			struct group_judged *more = realloc(groups_judged, cap * sizeof(*more));
+
+			if (!more) {
+				say(FZN_ENTRY_ERROR, "node/groups",
+				    "no memory to judge group %.16s's acts by a device taken out: judged as they arrive only", hex);
+				return;
+			}
+			groups_judged = more;
+			groups_judged_cap = cap;
+		}
+		j = &groups_judged[n_groups_judged++];
+		memcpy(j->id, id, FZN_GROUP_ID_LEN);
+		j->seq = 1u;
+		j->gen = estate_rows_gen;
+	} else if (j->gen != estate_rows_gen) {
+		j->seq = 1u;
+		j->gen = estate_rows_gen;
+	}
+	err = fzn_group_log_cut_out(&node_groups.log, id, j->seq, &cut, &judged);
+	if (err != FZN_GROUP_LOG_OK) {
+		say(FZN_ENTRY_WARNING, "node/groups", "group %.16s's acts not judged for a device taken out: %s", hex,
+		    fzn_group_log_err_str(err));
+		return;
+	}
+	j->seq = judged;
+	if (cut)
+		say(FZN_ENTRY_NOTE, "node/groups",
+		    "group %.16s cut back to place %lu: %zu act(s) gone, the first made past its cut by a device its "
+		    "person took out, taken before this host heard",
+		    hex, (unsigned long)judged, cut);
+}
+
 static void member_targets_build(uint64_t now)
 {
 	static fzn_group_held_t ids_room;
@@ -24334,6 +24441,11 @@ static void member_targets_build(uint64_t now)
 	for (i = 0; i < n; i++) {
 		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK
 		    || !fzn_group_is_member(g, own.owner))
+			continue;
+		/* WHAT A DEVICE TAKEN OUT DID HERE BEFORE THIS HOST HEARD, cut (sec 2051): the
+		 * hosts listed are no guide, as its act may have taken its person out. */
+		group_cut_out(ids[i]);
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK)
 			continue;
 		for (k = 0; k < g->n_hosts; k++) {
 			const fzn_group_host_t *h = &g->hosts[k];
@@ -56339,6 +56451,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			node_groups.forget = shares_forget;
 			node_groups.forget_ctx = &admin;
 			node_groups.log.dropped = group_dropped;
+			/* ITS SIGNERS JUDGED AS THEIR PERSONS', sec 2051. */
+			node_groups.log.device = group_device_judged;
+			node_groups.log.out = group_signer_out;
 			/* EPOCH SECRETS, sec 627: sealed to prekeys, this host's
 			 * opening its own. */
 			node_groups.agree = identity.agree;

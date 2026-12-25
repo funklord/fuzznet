@@ -114,6 +114,19 @@ fzn_group_act_err_t fzn_group_act_decode(const uint8_t *bytes, size_t len, fzn_g
 fzn_group_act_err_t fzn_group_act_verify(const fzn_group_act_t *a, const fzn_sign_ops_t *sign,
                                          const fzn_cap_id_t *member);
 
+/* HOW A SIGNER, OR A HOST AN ADD NAMES, IS JUDGED ITS PERSON'S at the act's time, sec 2051:
+ * `fzn_contact_device_verify`'s answer, or the caller's that knows more -- the person's
+ * trusted set, by which a device far from the first key is theirs (sec 1927). */
+typedef fzn_contact_device_err_t (*fzn_group_device_judge_t)(void *ctx, const fzn_contact_device_t *d,
+                                                            const fzn_sign_ops_t *sign,
+                                                            const fzn_cap_id_t *member, uint64_t at);
+
+/* AS `fzn_group_act_verify`, every entry judged by `judge` (with `ctx`); NULL judges by the
+ * first key's chain alone, which is `fzn_group_act_verify`. */
+fzn_group_act_err_t fzn_group_act_verify_judged(const fzn_group_act_t *a, const fzn_sign_ops_t *sign,
+                                                const fzn_cap_id_t *member, fzn_group_device_judge_t judge,
+                                                void *ctx);
+
 /* AN ADD'S HOSTS, sec 2040: the member's hosts the adder knows, each the contact
  * device entry it keeps, named with the member so none of them has to name itself
  * in an act of its own -- thirty hosts naming themselves at once competed for one

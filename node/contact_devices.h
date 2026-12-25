@@ -751,6 +751,12 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
  * above judges. 0 for another owner's device and for the owner itself. */
 int fzn_contact_estate_revoked(const fzn_contact_estate_t *e, const fzn_contact_device_t *d);
 
+/* SINCE WHEN `d` IS OUT, sec 2051: the earliest time the estate's records that stand
+ * revoked its key, or a key of its chain, or for its first host the owner's own, were
+ * issued at -- each record's issuer's clock, as it signed it. 0 where none says: the
+ * device may be out by other means, or not at all. */
+uint64_t fzn_contact_estate_out_since(const fzn_contact_estate_t *e, const fzn_contact_device_t *d);
+
 /* WHETHER `d` IS THE OWNER'S, BY THE ESTATE'S TRUSTED SET where its owner's chain will not
  * say, sec 1927: a chain from the first key is 8 hops at the most, so a device let in seven
  * computers on from the first was nobody's to a contact. Here a chain may begin at any device

@@ -59,6 +59,8 @@ const char *fzn_group_log_err_str(fzn_group_log_err_t err)
 		return "acts before it are missing";
 	case FZN_GROUP_LOG_ERR_BACKEND:
 		return "the store refused";
+	case FZN_GROUP_LOG_ERR_OUT:
+		return "its signer's person took that device out";
 	}
 	return "unknown";
 }
@@ -831,6 +833,94 @@ static fzn_group_log_err_t replay(const fzn_group_log_ops_t *ops, const uint8_t 
 	return FZN_GROUP_LOG_OK;
 }
 
+/* WHETHER `a` IS PAST WHERE ITS SIGNER WAS TAKEN OUT, sec 2051: its person's records took
+ * the device out at `since`, and the act was made then or later, or stands on one that
+ * was -- an act cannot have been made before the one it names. Each host that holds the
+ * records judges alike, and a log that is all from before reads to a member joining
+ * later. A device taken out at no known time: refused where it is offered new, and never
+ * as one `held`, which then stands as any. */
+static int signer_out(const fzn_group_log_ops_t *ops, const fzn_group_act_t *a, int held)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t before;
+	uint64_t since = 0;
+	size_t n = 0;
+
+	if (!ops->out || !ops->out(ops->judge_ctx, &a->signer, &since))
+		return 0;
+	if (!since)
+		return !held;
+	if (a->at >= since)
+		return 1;
+	return a->kind != FZN_GROUP_ACT_CREATE && a->seq > 0u
+	       && fzn_group_log_act(ops, a->group, a->seq - 1u, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK
+	       && fzn_group_act_decode(bytes, n, &before) == FZN_GROUP_ACT_OK && before.at >= since;
+}
+
+fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN],
+                                          uint32_t floor, size_t *cut, uint32_t *judged)
+{
+	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const g = group_room(&g_room);
+	static fzn_group_t *rolled_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const rolled = group_room(&rolled_room);
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	uint8_t subject[FZN_PUBKEY_LEN], stood[FZN_PUBKEY_LEN];
+	uint64_t since = 0;
+	uint32_t s, first;
+	size_t n = 0;
+	int standing = 0;
+	fzn_group_log_err_t err;
+
+	if (!ops || !ops->store || !ops->store->load || !ops->store->save || !ops->hash || !id || !cut || !judged)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	*cut = 0;
+	if (!g || !rolled)
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	err = fzn_group_log_get(ops->store, id, g);
+	if (err != FZN_GROUP_LOG_OK)
+		return err;
+	*judged = g->seq;
+	if (!ops->out)
+		return FZN_GROUP_LOG_OK;
+	/* THE FIRST PAST ITS CUT, from the floor up: the place 0 act makes the group, and
+	 * a group its maker made past their cut is nobody's to cut. A signer found standing
+	 * is not asked again for the acts of its that follow. */
+	first = g->seq;
+	for (s = floor ? floor : 1u; s < g->seq; s++) {
+		if (fzn_group_log_act(ops, id, s, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK
+		    || fzn_group_act_decode(bytes, n, &a) != FZN_GROUP_ACT_OK
+		    || (standing && memcmp(fzn_contact_device_key(&a.signer), stood, FZN_PUBKEY_LEN) == 0))
+			continue;
+		if (!ops->out(ops->judge_ctx, &a.signer, &since)) {
+			memcpy(stood, fzn_contact_device_key(&a.signer), FZN_PUBKEY_LEN);
+			standing = 1;
+		} else if (signer_out(ops, &a, 1)) {
+			first = s;
+			break;
+		}
+	}
+	if (first == g->seq)
+		return FZN_GROUP_LOG_OK;
+	/* ROLLED BACK FIRST, then the tail removed: as a fork's, every cut leaves a log
+	 * that agrees with its acts. */
+	err = replay(ops, id, first, rolled);
+	if (err == FZN_GROUP_LOG_OK)
+		err = group_save(ops->store, rolled);
+	if (err != FZN_GROUP_LOG_OK)
+		return err;
+	for (s = first; s < g->seq; s++) {
+		if (ops->dropped && fzn_group_log_act(ops, id, s, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK)
+			ops->dropped(ops->dropped_ctx, bytes, n);
+		if (ops->store->remove && act_subject(ops, id, s, subject))
+			(void)ops->store->remove(ops->store->ctx, FZN_PERSIST_GROUP_ACT, subject);
+	}
+	*cut = g->seq - first;
+	*judged = first;
+	return FZN_GROUP_LOG_OK;
+}
+
 fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const uint8_t *bytes,
                                         size_t len, fzn_group_offer_t *did, size_t *dropped)
 {
@@ -854,7 +944,8 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 		return FZN_GROUP_LOG_ERR_BACKEND;
 	*dropped = 0;
 	if (fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK
-	    || fzn_group_act_verify(&a, ops->sign, ops->member) != FZN_GROUP_ACT_OK
+	    || fzn_group_act_verify_judged(&a, ops->sign, ops->member, ops->device, ops->judge_ctx)
+	               != FZN_GROUP_ACT_OK
 	    || fzn_group_act_hash(&a, ops->hash, hash) != FZN_GROUP_ACT_OK)
 		return FZN_GROUP_LOG_ERR_REFUSED;
 	if (a.kind == FZN_GROUP_ACT_CREATE) {
@@ -862,6 +953,8 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 			*did = FZN_GROUP_OFFER_HELD;
 			return FZN_GROUP_LOG_OK;
 		}
+		if (signer_out(ops, &a, 0))
+			return FZN_GROUP_LOG_ERR_OUT;
 		err = fzn_group_apply(g, &a, hash);
 		if (err == FZN_GROUP_LOG_OK)
 			err = act_save(ops, g->id, 0u, bytes, len);
@@ -876,6 +969,11 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 		return err;
 	if (a.seq > g->seq)
 		return FZN_GROUP_LOG_ERR_GAP;
+	/* A DEVICE ITS PERSON TOOK OUT acts as them no more, sec 2051: a member who heard
+	 * it was taken out refuses it however the act reaches them -- a member who has
+	 * not heard yet takes it from the device and hands it on. */
+	if (a.seq == g->seq && signer_out(ops, &a, 0))
+		return FZN_GROUP_LOG_ERR_OUT;
 	if (a.seq == g->seq) {
 		err = fzn_group_apply(g, &a, hash);
 		if (err == FZN_GROUP_LOG_OK)
@@ -896,6 +994,11 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 		*did = FZN_GROUP_OFFER_HELD;
 		return FZN_GROUP_LOG_OK;
 	}
+	/* NOR DOES IT WIN A FORK, sec 2051; and one held that it made past its cut loses to
+	 * any act that stands, whatever the hashes, so a host that took it before it
+	 * heard comes to the log the others kept. */
+	if (signer_out(ops, &a, 0))
+		return FZN_GROUP_LOG_ERR_OUT;
 	err = replay(ops, a.group, a.seq, before);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
@@ -904,7 +1007,7 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
 	/* THE LOWER HASH STANDS, wherever it arrived first. */
-	if (memcmp(held_hash, hash, 32u) < 0) {
+	if (!signer_out(ops, &there, 1) && memcmp(held_hash, hash, 32u) < 0) {
 		*did = FZN_GROUP_OFFER_LOST;
 		return FZN_GROUP_LOG_OK;
 	}

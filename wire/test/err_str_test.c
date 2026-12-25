@@ -459,7 +459,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_box_err_str", r_box, 5 },
 	{ "fzn_contact_request_err_str", r_contact_request, 9 },
 	{ "fzn_group_act_err_str", r_group_act, 4 },
-	{ "fzn_group_log_err_str", r_group_log, 10 },
+	{ "fzn_group_log_err_str", r_group_log, 11 },
 	{ "fzn_group_line_err_str", r_group_line, 6 },
 	{ "fzn_group_lines_err_str", r_group_lines, 6 },
 	{ "fzn_streams_err_str", r_streams, 7 },

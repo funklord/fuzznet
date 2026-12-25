@@ -93,7 +93,8 @@ typedef enum fzn_group_log_err {
 	FZN_GROUP_LOG_ERR_FULL = -6,      /* past a bound above */
 	FZN_GROUP_LOG_ERR_ABSENT = -7,    /* no such group, or no act there */
 	FZN_GROUP_LOG_ERR_GAP = -8,       /* acts before it are missing here */
-	FZN_GROUP_LOG_ERR_BACKEND = -9    /* the store refused */
+	FZN_GROUP_LOG_ERR_BACKEND = -9,   /* the store refused */
+	FZN_GROUP_LOG_ERR_OUT = -10       /* its signer's person took that device out, sec 2051 */
 } fzn_group_log_err_t;
 
 const char *fzn_group_log_err_str(fzn_group_log_err_t err);
@@ -187,6 +188,18 @@ typedef struct fzn_group_log_ops {
 	 * nobody asks. */
 	void (*dropped)(void *ctx, const uint8_t *bytes, size_t len);
 	void *dropped_ctx;
+	/* THE SIGNER AS ITS PERSON'S, sec 2051. `device` judges the signer and an ADD's
+	 * hosts -- by the person's trusted set where this host holds it -- in place of
+	 * the first key's chain alone. `out` says whether the person's records took the
+	 * signer's device out: 1 and `*since`, the time they did, or 0 where no time is
+	 * known. Such a device's act is refused from where it was taken out on -- made
+	 * then or later, or on an act that was -- and acts before stand: so a log a
+	 * member joins later still reads. One taken out at no known time is refused
+	 * wherever it is offered new, and judges no fork. NULL for either: the chain
+	 * alone, and nobody out, as before. */
+	fzn_group_device_judge_t device;
+	int (*out)(void *ctx, const fzn_contact_device_t *d, uint64_t *since);
+	void *judge_ctx;
 } fzn_group_log_ops_t;
 
 /* What an offered act did. */
@@ -203,6 +216,15 @@ typedef enum fzn_group_offer {
  * past the head, whose predecessors are to be fetched first. */
 fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const uint8_t *bytes,
                                         size_t len, fzn_group_offer_t *did, size_t *dropped);
+
+/* WHAT A DEVICE ITS PERSON TOOK OUT DID PAST ITS CUT, TAKEN BEFORE THIS HOST HEARD, sec
+ * 2051: the acts of group `id` from place `floor` (1 at least) to the head judged by
+ * `ops->out` as one held is, and the log cut back to the first found -- it and every act
+ * after it gone, each reported to `ops->dropped` as a fork's are, so this host makes its
+ * own again on the head kept. `*cut` how many went, 0 for none; `*judged` the head's place
+ * the judging reached, the next call's `floor`. */
+fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN],
+                                          uint32_t floor, size_t *cut, uint32_t *judged);
 
 fzn_group_log_err_t fzn_group_log_get(const fzn_persist_ops_t *store,
                                       const uint8_t id[FZN_GROUP_ID_LEN], fzn_group_t *out);

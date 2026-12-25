@@ -2008,6 +2008,13 @@ struct fzn_contact_estate {
 	/* ITS TRUSTED SET, sec 1868, which rules in place of the root set once its founding
 	 * has come. */
 	fzn_node_trusted_t trusted;
+	/* WHEN EACH OF ITS VOTES WAS ISSUED, sec 2051: the store keeps a vote's triple and
+	 * not its time, and the gathered records go once it is built. */
+	struct estate_vote_at {
+		uint8_t issuer[FZN_PUBKEY_LEN], grantee[FZN_PUBKEY_LEN];
+		uint64_t at;
+	} *vote_at;
+	size_t n_vote_at;
 };
 
 struct estate_walk {
@@ -2452,6 +2459,32 @@ const uint8_t *fzn_contact_estate_trusted_at(const fzn_contact_estate_t *e, size
 	return e->trusted.rows[i].bytes;
 }
 
+/* A VOTE'S TIME KEPT, the earliest for its issuer and grantee, sec 2051: not a withdrawal,
+ * and for the member capability. Out of memory, not kept, and its device is out at no known
+ * time. */
+static void vote_at_keep(fzn_contact_estate_t *e, fzn_revocation_record_t rec)
+{
+	struct estate_vote_at *more;
+	size_t i;
+
+	if (fzn_revocation_is_withdrawal(rec) || memcmp(fzn_revocation_capability(rec), &e->member, sizeof(e->member)) != 0)
+		return;
+	for (i = 0; i < e->n_vote_at; i++)
+		if (memcmp(e->vote_at[i].issuer, fzn_revocation_issuer(rec), FZN_PUBKEY_LEN) == 0
+		    && memcmp(e->vote_at[i].grantee, fzn_revocation_grantee(rec), FZN_PUBKEY_LEN) == 0) {
+			if (fzn_revocation_issued_at(rec) < e->vote_at[i].at)
+				e->vote_at[i].at = fzn_revocation_issued_at(rec);
+			return;
+		}
+	more = realloc(e->vote_at, (e->n_vote_at + 1u) * sizeof(*more));
+	if (!more)
+		return;
+	e->vote_at = more;
+	memcpy(more[e->n_vote_at].issuer, fzn_revocation_issuer(rec), FZN_PUBKEY_LEN);
+	memcpy(more[e->n_vote_at].grantee, fzn_revocation_grantee(rec), FZN_PUBKEY_LEN);
+	more[e->n_vote_at++].at = fzn_revocation_issued_at(rec);
+}
+
 fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
                                               const uint8_t owner[FZN_PUBKEY_LEN],
                                               const fzn_cap_id_t *member,
@@ -2610,6 +2643,7 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 		                                   ? fzn_revocation_offer_chain(rec, hops, it->hop_count)
 		                                   : fzn_revocation_offer_root(rec),
 		                           owner, sign, hash, NULL);
+		vote_at_keep(e, rec);
 	}
 	{
 		uint8_t *const counts = calloc(e->set.used + 1u, sizeof(*counts));
@@ -2671,6 +2705,42 @@ int fzn_contact_estate_revoked(const fzn_contact_estate_t *e, const fzn_contact_
 	return 0;
 }
 
+/* WHETHER `key` IS ONE OF `d`'s: its own, a grantee on its chain, or the owner's for the
+ * first host. */
+static int of_device(const fzn_contact_device_t *d, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	fzn_chain_hop_t hop;
+	size_t i;
+
+	if (memcmp(fzn_contact_device_key(d), key, FZN_PUBKEY_LEN) == 0)
+		return 1;
+	for (i = 0; i < d->hop_count && i < FZN_CHAIN_MAX_HOPS; i++)
+		if (fzn_hop_open(d->hops[i], FZN_HOP_LEN, &hop) == FZN_CHAIN_OK
+		    && memcmp(fzn_hop_grantee(hop), key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+uint64_t fzn_contact_estate_out_since(const fzn_contact_estate_t *e, const fzn_contact_device_t *d)
+{
+	uint8_t id[FZN_REVOCATION_ID_LEN];
+	uint64_t since = 0;
+	size_t i;
+	int withdrawn = 0;
+
+	if (!e || !d || memcmp(d->owner, e->owner, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	/* EACH VOTE NAMING ONE OF ITS KEYS THAT THE STORE HOLDS LIVE: one taken back since has
+	 * no time of its. */
+	for (i = 0; i < e->n_vote_at; i++)
+		if (of_device(d, e->vote_at[i].grantee)
+		    && fzn_revocation_lookup(&e->store, e->vote_at[i].issuer, &e->member, e->vote_at[i].grantee, id,
+		                             &withdrawn)
+		    && !withdrawn && (!since || e->vote_at[i].at < since))
+			since = e->vote_at[i].at;
+	return since;
+}
+
 uint8_t fzn_contact_estate_k(const fzn_contact_estate_t *e)
 {
 	return e ? e->k : 0u;
@@ -2689,6 +2759,7 @@ void fzn_contact_estate_close(fzn_contact_estate_t *e)
 	free(e->admins);
 	free(e->confirms);
 	fzn_node_trusted_free(&e->trusted);
+	free(e->vote_at);
 	free(e);
 }
 
