@@ -102705,7 +102705,7 @@ the two disowned within a round of funk's asking at F1.
 it found the estate in a fight, and e failed ("neither F1 nor F2 said that B finds the estate in a
 fight"); runs that took 1 to 5 s or 126 to 180 s passed. Master's build failed so in two of
 four runs (45 s each, both with master's own script; phases a to e are the same in this one), so
-it is sec 2032's, not this change's; not looked into further. The group's lines first rode in that script and are now in a script of their own
+it is sec 2032's, not this change's; the test's own ordering, sec 2084 (#stolen-friend-phone-off). The group's lines first rode in that script and are now in a script of their own
 with no fight in it, so they are not held behind it.
 
 **Tests:** `tool/live_stolen_friend.py` gains h and i: h, `message-disown --contact bob` at F1
@@ -103464,3 +103464,45 @@ at its begin; a digest not read whole is refused. `make scale-gate` holds the jo
 the listings'. Sabotage: `push-from-read-offers-nothing` (exchange_test),
 `push-reads-the-digest-again` (scale-gate's journal bound), `sibling-walk-read-each-place`
 (scale-gate's listing bound), each caught by hand.
+
+## 2084. A friend that goes over in one round owes no alarm, and the stolen-friend test turns the phone off, 2026-12-25 {#stolen-friend-phone-off}
+
+Status:  settled 2026-12-25
+Decides: stolen-friend-phone-off
+
+**What failed.** `tool/live_stolen_friend.py` e failed under load at master as well (sec 2062:
+two of four on the ml350): B went from the thief's side to funk's in 37 to 60 s and no host of
+funk's raised `fzn.contact.fight.`. At 4cd065f7, 16 copies side by side on the NAS failed 13 times:
+10 at e so, 3 at f, F1 holding the thief's line to B as `out,delivered`, its own.
+
+**Not a fault; the test's ordering.** Two kept runs read the same: F3, the thief's phone, was on
+all morning. F2, started, pulled from it first (`127.0.0.1 said this device is out`), seconds
+before F1 had marked F3 lost, so F2 heard both sides itself, found the fight, and signed F1's
+taking F3 out by sec 2032's third step, no word of B's needed. B, asking F1 in its next round,
+took a record with two signatures against the thief's one and dropped F3 in that round: it was
+never in doubt, so it told nobody, and the alarm -- which says B goes by neither side -- had
+nothing to say. Each step was what secs 2032 and 1868 decide. The f failures are sec 2043's race
+(*Left*, "In that race"): F1 synced F3's journal before taking it out, its readable copy of the
+thief's line ending the telling.
+
+So both paths are real: with the phone on, funk's devices settle the fight among themselves and a
+friend goes over silently; with it off or out of reach, only the friend can tell them, and it
+does, and the person is told. The test is of the second, which is sec 2032's story.
+
+**The test now turns F3 off before F1 and F2 start**, and starts it again once B has gone over,
+before B's line is sent, which still must not reach it. F1 and F2 can hear the thief's records from
+nobody but B, so the telling and the alarm happen every run, and f's race cannot. `settled` and e
+read every page of the alarms (`alarms`) rather than the first. A device started again keeps its
+port, in the ephemeral range: F3, off a minute, met it held once in 20 copies, so `up` tries
+again for a minute on "could not bind udp port".
+
+**Measured:** 19 of 20 side by side on the NAS passed with the phone off, the twentieth failing
+at F3's held port; with the retry, 20 of 20. B went over in 0 to 82 s. By hand, two copies each:
+`told-never-sent` fails at d (B keeps all three, in doubt) and `fight-unsaid` at e; at master the
+first passed whenever F2 heard the phone itself.
+
+*Rejected:* demanding the alarm only where B was in doubt -- the run would no longer show that
+the telling happens at all; a faults-build knob keeping F2 from F3 -- the phone off is the
+person's own case, and needs nothing built.
+
+**Left:** no test holds the first path: the phone on, B going over in one round with no alarm.

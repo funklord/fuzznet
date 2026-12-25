@@ -10,10 +10,12 @@ charge at k 1; B is a friend of funk's.
     b  a night: F1 and F2 are off, F3 is stolen, and the thief takes F1 and F2 out from it.
        B, which is on, refuses F1 as a first host taken back and keeps F3 alone; and
        started again it still does (b2), which had ended nothing
-    c  F1 and F2 start, and at F1 funk marks F3 lost and takes it out: F1 and F2 are in
-       charge again at both
+    c  the thief's phone is off; F1 and F2 start, and at F1 funk marks F3 lost and takes it
+       out: F1 and F2 are in charge again at both, and can hear the thief's records from
+       nobody but B (sec 2084)
     d  and at B too, which goes by the estate's own outcome: F1 and F2 are funk's again
-       and F3 is not, B's line reaches F1 and not the thief, and F1's line reaches B
+       and F3 is not; F3 starts again, B's line reaches F1 and not the thief, and F1's
+       line reaches B
     e  on the way, funk is told that B goes by neither side, and F2, which the thief put
        out, signs F1's taking F3 out
     f  what the thief sent B in funk's name that night (sec 2043) is at F1 and F2 too, in
@@ -70,7 +72,18 @@ def main(argv):
 
 		def up(who):
 			os.environ["FZN_MACHINE_ID"] = "stolen-friend-" + who
-			started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+			# ITS PORT HELD WHILE IT WAS OFF, tried again for a minute: a device started again
+			# keeps the port its siblings know it by, in the ephemeral range, where any client
+			# socket may hold it -- F3, off for c, met it so once in 20 copies side by side.
+			for tries in range(40):
+				try:
+					started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+					return
+				except failed as why:
+					if "could not bind udp port" not in str(why) or tries == 39:
+						raise
+					print("livecheck: %s's port %s is held; tried again" % (who, port[who]))
+					time.sleep(1.5)
 
 		def down(who):
 			started.pop(who).stop()
@@ -199,7 +212,11 @@ def main(argv):
 			if devices("b") != "f3":
 				raise failed("b2: B started again keeps %r of funk's" % devices("b"))
 
-			# c: THE MORNING. F1 and F2 start; funk, at F1, takes F3 out.
+			# c: THE MORNING, THE PHONE OFF until funk's devices have it out (sec 2084): one that
+			# pulled from F3 first heard the thief's records itself, and F2 then signed F1's side
+			# with no word of B's, so B went over in one round finding no fight to tell -- e
+			# failed 13 of 16 side by side for that -- and F1 took the thief's line as its own (f).
+			down("f3")
 			up("f1")
 			up("f2")
 			cli("f1", "host-lost", "--host", key["f3"], "--seconds", str(int(time.time() - stolen) + 1))
@@ -215,11 +232,12 @@ def main(argv):
 
 			def settled():
 				for who in ("f1", "f2"):
-					if "fzn.contact.fight" in said(who, "list alarm 0"):
+					if "fzn.contact.fight" in alarms(who):
 						alarmed.add(who)
 				return devices("b") == "f1f2"
 			until("d: B never went by funk's estate: it keeps the thief's word", settled, 300.0)
 			dropped = time.monotonic()
+			up("f3")
 			print("livecheck: d: B has F1 and F2 as funk's again, and not F3, after %.0f s" % (time.monotonic() - began))
 			write("b", funk, "after_from_b", 2)
 			write("f1", key["b"], "after_from_f1", 3)
@@ -236,7 +254,7 @@ def main(argv):
 				raise failed("e: F2 never signed F1's taking F3 out")
 			if not alarmed:
 				until("e: neither F1 nor F2 said that B finds the estate in a fight",
-				      lambda: any("fzn.contact.fight" in said(w, "list alarm 0") for w in ("f1", "f2")), 20.0)
+				      lambda: any("fzn.contact.fight" in alarms(w) for w in ("f1", "f2")), 20.0)
 			print("livecheck: e: funk was told that B went by neither side, and F2, put out by the thief, signed F1's side")
 			# f: WHAT THE THIEF SENT IN FUNK'S NAME, told to funk by B and marked so (sec 2043).
 			for who in ("f1", "f2"):
