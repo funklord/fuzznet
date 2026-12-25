@@ -30,9 +30,12 @@
 #include "../session/commitment.h"
 
 /* THE SLOTS AT FIRST, grown twice over as three quarters are taken (sec 1007), in sets
- * of FZN_VERIFY_MEMO_WAYS. A multiple of the ways. */
+ * of FZN_VERIFY_MEMO_WAYS. A multiple of the ways. SMALL, sec 2066: 262144 slots were 8
+ * MiB, and digests fall anywhere in it, so each touched a page of its own: a member of
+ * an estate of 31 hosts held 1 MiB of it, of 12 hosts 452 KiB, and it rose with every
+ * host to the whole table. */
 #ifndef FZN_VERIFY_MEMO_SLOTS
-#define FZN_VERIFY_MEMO_SLOTS 262144u
+#define FZN_VERIFY_MEMO_SLOTS 4096u
 #endif
 #define FZN_VERIFY_MEMO_WAYS 4u
 /* A FILE claiming more than this is not read: a bound on what a corrupt count asks for,

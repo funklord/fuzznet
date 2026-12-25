@@ -284,6 +284,7 @@
 #include <fuzznet/media/decode.h>
 #include <fuzznet/media/fingerprint.h>
 #include <fuzznet/media/picture_print.h>
+#include <fuzznet/media/av.h>
 #include <fuzznet/media/voice.h>
 #include <fuzznet/media/voice_decode.h>
 #include <fuzznet/media/placeless.h>

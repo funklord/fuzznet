@@ -158,6 +158,9 @@ int main(void)
 
 	CHECK(ops.verify(ops.ctx, key, msg, sizeof(msg), sig) && inner_checks == 1u,
 	      "a first check goes to the one beneath");
+	/* SMALL AT FIRST, sec 2066: digests fall anywhere in the table, so a table
+	 * made large is held in memory a page a digest, whatever it holds. */
+	CHECK(m.room * FZN_VERIFY_MEMO_DIGEST <= 128u * 1024u, "the memo began larger than 128 KiB");
 	CHECK(ops.verify(ops.ctx, key, msg, sizeof(msg), sig) && inner_checks == 1u && m.hits == 1u,
 	      "the same bytes again cost no check");
 

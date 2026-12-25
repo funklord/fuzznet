@@ -427,11 +427,7 @@ double fzn_media_sound_print_distance(const uint32_t a[FZN_MEDIA_SOUND_PRINT_N],
 
 #ifdef FZN_MEDIA_DECODE_ON
 
-#include <libavformat/avformat.h>
-#include <libavutil/channel_layout.h>
-#include <libavutil/dict.h>
-#include <libavutil/log.h>
-#include <libavutil/mem.h>
+#include "av.h"
 
 #define AVIO_BUFFER 4096
 #define PRINT_FRAMES_MAX ((uint64_t)FZN_MEDIA_PRINT_SECONDS * FZN_MEDIA_ANALYSIS_RATE)
@@ -471,12 +467,13 @@ static int print_write(void *ctx, const uint8_t *data, int size)
 
 fzn_media_print_t *fzn_media_print_open(int raw)
 {
-	fzn_media_print_t *p = calloc(1, sizeof(*p));
+	fzn_media_print_t *p;
 	AVDictionary *options = NULL;
 	AVStream *stream;
 	uint8_t *buffer;
 
-	if (!p)
+	/* AS A BUILD WITHOUT FFMPEG ANSWERS, where it will not load (media/av.h). */
+	if (!fzn_media_av_ready() || !(p = calloc(1, sizeof(*p))))
 		return NULL;
 	av_log_set_level(AV_LOG_QUIET);
 	if (avformat_alloc_output_context2(&p->mux, NULL, "chromaprint", NULL) < 0 || !p->mux)
@@ -614,7 +611,7 @@ fzn_media_lookup_result_t fzn_media_acoustid_lookup(const char *url, const char 
 
 	if (out)
 		memset(out, 0, sizeof(*out));
-	if (!url || !key || !*key || !print || !*print || !seconds || !out)
+	if (!url || !key || !*key || !print || !*print || !seconds || !out || !fzn_media_av_ready())
 		return FZN_MEDIA_LOOKUP_NONE;
 	if (!url_escape(key, key_q, sizeof(key_q)))
 		return FZN_MEDIA_LOOKUP_NONE;

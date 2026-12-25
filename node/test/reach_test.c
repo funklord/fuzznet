@@ -337,8 +337,48 @@ static void test_floor(void)
 	CHECK(fzn_reach_floor_of(&f, &ms) && ms == 300u, "a way slowed kept the floor of its answers before");
 }
 
+/* GROWN AS FILLED, sec 2066: a table full of held pairs says so, one with a
+ * lapsed pair does not, and moved onto a larger one it keeps every pair where
+ * it was -- so a learnt way lands where it would have in a table that large
+ * from the start. */
+static void test_grown(void)
+{
+	static fzn_reach_pair_t small[2], large[4], whole[4];
+	fzn_reach_t r, w;
+	uint8_t b[FZN_PUBKEY_LEN], c[FZN_PUBKEY_LEN], d[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t one = at(11), two = at(12), three = at(13);
+	size_t i;
+
+	memset(b, 0xb1, sizeof(b));
+	memset(c, 0xc1, sizeof(c));
+	memset(d, 0xd1, sizeof(d));
+	fzn_reach_init(&r, small, 2u);
+	fzn_reach_init(&w, whole, 4u);
+	CHECK(!fzn_reach_full(&r, 10u), "an empty table said it was full");
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &one, FZN_REACH_HELLO, 10u);
+	fzn_reach_learn(&w, b, FZN_REACH_SERVING, &one, FZN_REACH_HELLO, 10u);
+	CHECK(!fzn_reach_full(&r, 10u), "a table with a free pair said it was full");
+	fzn_reach_learn(&r, c, FZN_REACH_SERVING, &two, FZN_REACH_HELLO, 10u);
+	fzn_reach_learn(&w, c, FZN_REACH_SERVING, &two, FZN_REACH_HELLO, 10u);
+	CHECK(fzn_reach_full(&r, 11u), "a table of held pairs did not say it was full");
+	CHECK(!fzn_reach_full(&r, 10u + FZN_REACH_HELLO_S), "a table of lapsed pairs said it was full");
+	CHECK(!fzn_reach_use(&r, large, 1u), "a table moved onto fewer pairs than it holds");
+	CHECK(r.pairs == small && r.cap == 2u, "a refused move changed the table");
+	memset(large, 0xee, sizeof(large));
+	CHECK(fzn_reach_use(&r, large, 4u) && r.pairs == large && r.cap == 4u, "the table did not move");
+	CHECK(!fzn_reach_full(&r, 11u), "a grown table said it was full");
+	fzn_reach_learn(&r, d, FZN_REACH_SERVING, &three, FZN_REACH_HELLO, 12u);
+	fzn_reach_learn(&w, d, FZN_REACH_SERVING, &three, FZN_REACH_HELLO, 12u);
+	for (i = 0; i < 4u; i++)
+		CHECK(memcmp(&large[i], &whole[i], sizeof(large[i])) == 0,
+		      "a grown table's pairs are not where a table that large from the start has them");
+	CHECK(picks(&r, b, 13u, 11u, FZN_REACH_SERVING) && picks(&r, d, 13u, 13u, FZN_REACH_SERVING),
+	      "a way held before the move, or learnt after it, was not chosen");
+}
+
 int main(void)
 {
+	test_grown();
 	test_beside();
 	test_begun();
 	test_floor();

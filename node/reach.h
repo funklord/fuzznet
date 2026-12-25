@@ -72,6 +72,16 @@ typedef struct fzn_reach {
 /* `pairs`, `cap` of them, cleared: the caller's, outliving `r`. */
 void fzn_reach_init(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap);
 
+/* 1 WHEN A WAY LEARNT AT `now` COULD PUT ANOTHER OUT: every pair held. A
+ * caller growing its table grows it then (sec 2066), so the oldest goes only
+ * at the size it would have had from the start. */
+int fzn_reach_full(const fzn_reach_t *r, uint64_t now);
+
+/* THE TABLE MOVED onto `pairs`, `cap` of them and no fewer than it has: what
+ * it holds copied in the same places, the rest cleared. 1, or 0 and nothing
+ * changed. The pairs it had are the caller's to free. */
+int fzn_reach_use(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap);
+
 /* `host` MAY BE REACHED at `remote` from `local`, learnt from `source` at `now`:
  * the same host, local and remote replaced, else a free pair, else the oldest. */
 void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_reach_local_t local,

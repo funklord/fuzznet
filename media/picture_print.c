@@ -94,11 +94,7 @@ int fzn_media_picture_print_read(const char *text, size_t len, fzn_media_picture
 
 #ifdef FZN_MEDIA_DECODE_ON
 
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/display.h>
-#include <libavutil/log.h>
-#include <libavutil/pixdesc.h>
+#include "av.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -280,6 +276,9 @@ fzn_media_picture_result_t fzn_media_picture_print_file(const char *path, int or
 	uint32_t grid[N * N];
 	int ok;
 
+	/* AS A BUILD WITHOUT FFMPEG ANSWERS, where it will not load (media/av.h). */
+	if (!fzn_media_av_ready())
+		return FZN_MEDIA_PICTURE_NONE;
 	if (!out || !video_open(&v, path))
 		return FZN_MEDIA_PICTURE_NO_PICTURE;
 	ok = video_frame(&v, INT64_MIN, grid);
@@ -304,6 +303,8 @@ fzn_media_picture_result_t fzn_media_video_print_file(const char *path,
 
 	if (count)
 		*count = 0;
+	if (!fzn_media_av_ready())
+		return FZN_MEDIA_PICTURE_NONE;
 	if (!out || !count || !video_open(&v, path))
 		return FZN_MEDIA_PICTURE_NO_PICTURE;
 	s = v.format->streams[v.stream];

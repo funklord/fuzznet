@@ -32,6 +32,30 @@ void fzn_reach_init(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap)
 		memset(pairs, 0, cap * sizeof(*pairs));
 }
 
+int fzn_reach_full(const fzn_reach_t *r, uint64_t now)
+{
+	size_t i;
+
+	if (!r || !r->pairs)
+		return 0;
+	for (i = 0; i < r->cap; i++)
+		if (!held(&r->pairs[i], now))
+			return 0;
+	return 1;
+}
+
+int fzn_reach_use(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap)
+{
+	if (!r || !pairs || cap < r->cap)
+		return 0;
+	if (r->pairs && r->cap)
+		memcpy(pairs, r->pairs, r->cap * sizeof(*pairs));
+	memset(pairs + r->cap, 0, (cap - r->cap) * sizeof(*pairs));
+	r->pairs = pairs;
+	r->cap = cap;
+	return 1;
+}
+
 void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_reach_local_t local,
                      const fzn_udp_addr_t *remote, fzn_reach_source_t source, uint64_t now)
 {

@@ -3166,9 +3166,13 @@ static int waiting_in_turn;
  * answer, coming back there, is routed on to the caller's socket by a route of
  * this host's own (sec 1031's mechanism). Otherwise it goes from the caller's
  * socket, as ever. Matched by address text, an IPv4-mapped form as its IPv4. */
-/* WHERE A HOST IS REACHED, sec 1036: one table and its rule (`node/reach.h`), grown
- * once to the hello table's size. */
+/* WHERE A HOST IS REACHED, sec 1036: one table and its rule (`node/reach.h`), up
+ * to the hello table's size. GROWN TO THE WAYS THERE ARE, sec 2066: made whole
+ * at the first hello and cleared, it held 864 KiB on a host of two hosts -- and
+ * it is grown only when full, so the oldest way goes only at FZND_REACH_PAIRS,
+ * as before. */
 #define FZND_REACH_PAIRS 4096u
+#define FZND_REACH_FIRST 64u
 static fzn_reach_t reach_table;
 
 static int reach_ready(void)
@@ -3176,12 +3180,36 @@ static int reach_ready(void)
 	static int tried;
 
 	if (!tried) {
-		fzn_reach_pair_t *pairs = calloc(FZND_REACH_PAIRS, sizeof(*pairs));
+		fzn_reach_pair_t *pairs = calloc(FZND_REACH_FIRST, sizeof(*pairs));
 
 		tried = 1;
-		fzn_reach_init(&reach_table, pairs, pairs ? FZND_REACH_PAIRS : 0u);
+		fzn_reach_init(&reach_table, pairs, pairs ? FZND_REACH_FIRST : 0u);
+		if (!pairs)
+			say(FZN_ENTRY_WARNING, "reach", "no room for the table of ways hosts are reached: "
+			    "every host is asked where its contact record says");
 	}
 	return reach_table.cap != 0u;
+}
+
+/* `host`'S WAY LEARNT, the table doubled first where it is full and below its
+ * bound; where no room is had, the oldest goes as it would at the bound. */
+static void reach_learn(const uint8_t host[FZN_PUBKEY_LEN], fzn_reach_local_t local,
+                        const fzn_udp_addr_t *remote, fzn_reach_source_t source, uint64_t now)
+{
+	if (reach_table.cap < FZND_REACH_PAIRS && fzn_reach_full(&reach_table, now)) {
+		size_t cap = reach_table.cap * 2u < FZND_REACH_PAIRS ? reach_table.cap * 2u : FZND_REACH_PAIRS;
+		fzn_reach_pair_t *was = reach_table.pairs, *grown = calloc(cap, sizeof(*grown));
+
+		if (grown && fzn_reach_use(&reach_table, grown, cap)) {
+			free(was);
+			say(FZN_ENTRY_DEBUG, "reach", "the table of ways grown to %zu pairs, every one held", cap);
+		} else {
+			free(grown);
+			say(FZN_ENTRY_WARNING, "reach", "no room to grow the table of ways past %zu pairs: "
+			    "the oldest way goes", reach_table.cap);
+		}
+	}
+	fzn_reach_learn(&reach_table, host, local, remote, source, now);
 }
 static fzn_node_state_t *serving_state;
 static void restart_due(void);
@@ -7293,24 +7321,98 @@ struct journal_talk {
 static struct journal_talk journal_talks[FZND_ROUND_TARGETS_MAX];
 static size_t n_journal_talks;
 
-/* WHAT EACH SIBLING LAST SAID IT HOLDS, sec 811: its whole digest, read by
- * the push before it offered anything, and when. Kept for `list
- * setting-holders`, which judges a setting held by a device's position on
- * its setter's estate stream. In memory: after a start every device reads
- * as never heard until its first talk. Grown to fit, sec 704. */
+/* WHAT EACH SIBLING LAST SAID IT HOLDS, sec 811: its position on each estate
+ * stream, from the whole digest the push read before it offered anything, and
+ * when. Kept for `list setting-holders`, which judges a setting held by a
+ * device's position on its setter's estate stream. In memory: after a start
+ * every device reads as never heard until its first talk. Grown to fit, sec
+ * 704.
+ *
+ * ONLY THE ESTATE STREAMS, AND EACH ISSUER NAMED ONCE, sec 2066: a sibling's
+ * whole digest names every stream of every host, so a copy a sibling held
+ * the estate's size and the copies together its square -- 5.8 KiB a sibling
+ * in an estate of 31, some 190 MB a host at a thousand. The verb reads only
+ * the estate stream, so a sibling keeps a position a host, by the host's
+ * place in one table of issuers every sibling shares: 8 bytes, where a
+ * digest's position on every stream was 48. */
 static struct sibling_heard {
 	uint8_t key[FZN_PUBKEY_LEN];
 	uint64_t at_ms;
-	size_t n;
-	fzn_sync_position_t *positions;
+	size_t n;           /* of `received`: issuers below `n` it was told of */
+	uint64_t *received; /* by issuer's place in `heard_issuers`, 0 named none */
 } *siblings_heard;
 static size_t n_siblings_heard, siblings_heard_cap;
+
+/* THE ISSUERS THE SIBLINGS NAMED, each once, and an index of them by key: a
+ * slot holds an issuer's place plus one, 0 empty. Neither shrinks while the
+ * daemon runs; both are as large as the estate. */
+static uint8_t (*heard_issuers)[FZN_PUBKEY_LEN];
+static size_t n_heard_issuers, heard_issuers_cap;
+static uint32_t *heard_issuer_slots;
+static size_t heard_issuer_slots_cap;
+
+static size_t heard_issuer_slot(const uint8_t issuer[FZN_PUBKEY_LEN], size_t cap)
+{
+	uint64_t h = 0;
+	size_t i;
+
+	for (i = 0; i < 8u; i++)
+		h = (h << 8) | issuer[i];
+	return (size_t)(h % cap);
+}
+
+/* `issuer`'s place in `heard_issuers`; with `add`, taken where it had none.
+ * (size_t)-1 when it has none, or no room could be had for it. */
+static size_t heard_issuer(const uint8_t issuer[FZN_PUBKEY_LEN], int add)
+{
+	size_t at, i;
+
+	if (heard_issuer_slots_cap) {
+		for (at = heard_issuer_slot(issuer, heard_issuer_slots_cap);
+		     heard_issuer_slots[at]; at = (at + 1u) % heard_issuer_slots_cap)
+			if (memcmp(heard_issuers[heard_issuer_slots[at] - 1u], issuer, FZN_PUBKEY_LEN) == 0)
+				return heard_issuer_slots[at] - 1u;
+	}
+	if (!add || n_heard_issuers >= UINT32_MAX - 1u)
+		return (size_t)-1;
+	if (n_heard_issuers == heard_issuers_cap) {
+		size_t cap = heard_issuers_cap ? 2u * heard_issuers_cap : 64u;
+		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(heard_issuers, cap * sizeof(*more));
+
+		if (!more)
+			return (size_t)-1;
+		heard_issuers = more;
+		heard_issuers_cap = cap;
+	}
+	/* THE INDEX AT MOST HALF FULL, rebuilt at twice the size past it. */
+	if (2u * (n_heard_issuers + 1u) > heard_issuer_slots_cap) {
+		size_t cap = heard_issuer_slots_cap ? 2u * heard_issuer_slots_cap : 128u;
+		uint32_t *slots = calloc(cap, sizeof(*slots));
+
+		if (!slots)
+			return (size_t)-1;
+		for (i = 0; i < n_heard_issuers; i++) {
+			for (at = heard_issuer_slot(heard_issuers[i], cap); slots[at]; at = (at + 1u) % cap)
+				;
+			slots[at] = (uint32_t)(i + 1u);
+		}
+		free(heard_issuer_slots);
+		heard_issuer_slots = slots;
+		heard_issuer_slots_cap = cap;
+	}
+	for (at = heard_issuer_slot(issuer, heard_issuer_slots_cap); heard_issuer_slots[at];
+	     at = (at + 1u) % heard_issuer_slots_cap)
+		;
+	memcpy(heard_issuers[n_heard_issuers], issuer, FZN_PUBKEY_LEN);
+	heard_issuer_slots[at] = (uint32_t)(n_heard_issuers + 1u);
+	return n_heard_issuers++;
+}
 
 static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exchange_digest_t *d)
 {
 	struct sibling_heard *h = NULL;
-	fzn_sync_position_t *positions = NULL;
-	size_t i;
+	uint64_t *received = NULL;
+	size_t i, n = 0;
 
 	if (d->n != d->total)
 		return;
@@ -7331,15 +7433,31 @@ static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exc
 		memset(h, 0, sizeof(*h));
 		memcpy(h->key, key, FZN_PUBKEY_LEN);
 	}
-	if (d->n) {
-		positions = malloc(d->n * sizeof(*positions));
-		if (!positions)
+	for (i = 0; i < d->n; i++)
+		if (d->theirs[i].stream == FZN_NODE_JOURNAL_STREAM
+		    && heard_issuer(d->theirs[i].issuer, 1) == (size_t)-1) {
+			say(FZN_ENTRY_WARNING, "journal", "no room to keep a sibling's positions on "
+			    "the estate streams: its last ones kept, %zu issuer(s) known",
+			    n_heard_issuers);
 			return;
-		memcpy(positions, d->theirs, d->n * sizeof(*positions));
+		}
+	if (n_heard_issuers && !(received = calloc(n_heard_issuers, sizeof(*received)))) {
+		say(FZN_ENTRY_WARNING, "journal", "no room to keep a sibling's positions on the "
+		    "estate streams: its last ones kept, %zu issuer(s) known", n_heard_issuers);
+		return;
 	}
-	free(h->positions);
-	h->positions = positions;
-	h->n = d->n;
+	/* AS A DIGEST NAMING ONE TWICE WAS READ BEFORE, the last it names. */
+	for (i = 0; i < d->n; i++)
+		if (d->theirs[i].stream == FZN_NODE_JOURNAL_STREAM) {
+			size_t at = heard_issuer(d->theirs[i].issuer, 0);
+
+			received[at] = d->theirs[i].received;
+			if (at + 1u > n)
+				n = at + 1u;
+		}
+	free(h->received);
+	h->received = received;
+	h->n = n;
 	h->at_ms = wall_ms();
 }
 
@@ -9248,10 +9366,9 @@ static int sibling_listed_at(void *ctx, size_t i, const uint8_t issuer[FZN_PUBKE
 	if (!h)
 		return 1;
 	*heard_ms = h->at_ms;
-	for (k = 0; k < h->n; k++)
-		if (h->positions[k].stream == stream
-		    && memcmp(h->positions[k].issuer, issuer, FZN_PUBKEY_LEN) == 0)
-			*received = h->positions[k].received;
+	/* ONLY THE ESTATE STREAM IS KEPT (above): another reads as named none. */
+	if (stream == FZN_NODE_JOURNAL_STREAM && (k = heard_issuer(issuer, 0)) < h->n)
+		*received = h->received[k];
 	return 1;
 }
 
@@ -14096,11 +14213,10 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *as
 	if (!reach_ready())
 		return 0;
 	if (fzn_node_relay_where(&relay_tables, who, &at, &when))
-		fzn_reach_learn(&reach_table, who, FZN_REACH_SERVING, &at, FZN_REACH_HELLO, when);
+		reach_learn(who, FZN_REACH_SERVING, &at, FZN_REACH_HELLO, when);
 	if (in && in->port && in->until
 	    && fzn_udp_resolve(contact_family, in->host, in->port, &at) == FZN_UDP_OK)
-		fzn_reach_learn(&reach_table, who, FZN_REACH_TARGET, &at, FZN_REACH_INTRODUCED,
-		                in->until - FZND_INTRO_S);
+		reach_learn(who, FZN_REACH_TARGET, &at, FZN_REACH_INTRODUCED, in->until - FZND_INTRO_S);
 	/* AS THE TABLE HAS IT: an IPv4 address and its mapped form are one way. */
 	n = asked_at ? fzn_reach_ways(&reach_table, who, wall_clock(), ways, sizeof(ways) / sizeof(ways[0])) : 0u;
 	for (i = 0; i < n && !same_way(&ways[i], asked_at); i++)
@@ -30310,6 +30426,19 @@ static struct {
 	int resting, passing;
 } sound_sweeping;
 
+/* FFMPEG THAT WOULD NOT LOAD, said once a run: the sweep then rests. */
+static void say_once_no_decoder(void)
+{
+	static int said;
+	const char *why = fzn_media_decode_why();
+
+	if (said)
+		return;
+	said = 1;
+	say(FZN_ENTRY_WARNING, "catalog", "FFmpeg would not load, so no file held is listened to: %s",
+	    why ? why : "no reason given");
+}
+
 static void sound_sweep(void)
 {
 	const uint64_t now = wall_clock();
@@ -30319,9 +30448,14 @@ static void sound_sweep(void)
 		size_t held = 0;
 
 		if ((sound_sweeping.resting && node_catalog.changed == sound_sweeping.changed)
-		    || now < sound_sweeping.began + SOUND_SWEEP_EVERY_S || !fzn_media_decode_available()
+		    || now < sound_sweeping.began + SOUND_SWEEP_EVERY_S || !fzn_media_decode_built()
 		    || fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK)
 			return;
+		/* FFMPEG LOADED ONLY ONCE A FILE IS HELD, sec 2066: an idle host maps none of it. */
+		if (held && !fzn_media_decode_available()) {
+			say_once_no_decoder();
+			return;
+		}
 		if (held > sound_sweeping.cap) {
 			uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(sound_sweeping.roots, held * sizeof(*more));
 
@@ -56248,7 +56382,7 @@ static void hello_noted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_
 	(void)ctx;
 	if (!reach_ready())
 		return;
-	fzn_reach_learn(&reach_table, key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
+	reach_learn(key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
 	if (fzn_reach_begun(&reach_table, key, at, now, &silent_s))
 		leg_heard_again(key, at, silent_s);
 	relayed_heard(key, at);

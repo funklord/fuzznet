@@ -103262,6 +103262,79 @@ is what the two last cases of the changes were written for.
 - As a user who is not root, readability under a directory can change with no event at all
   (the scanning user put in or taken out of a group); a walk now and then catches it.
 
+## 2066. An idle daemon's memory, for an estate of a thousand hosts, 2026-12-25 {#idle-memory}
+
+Status:  settled 2026-12-25
+Decides: idle-memory
+
+**Why.** The holder, 2026-12-25: "We are likely to have estates with hundreds of machines and
+2-4x as many hosts, are we working toward that end?" -- some 300 machines and 1000 hosts, and to
+see them a thousand daemons on a few test boxes. Sec 1826 brought the statics from 526 MiB to 27;
+what a daemon holds once it runs in an estate had not been measured.
+
+**Measured at dafa2ac0** (`/proc/PID/smaps`, private dirty pages, what each process pays again):
+
+- **A fresh daemon**, no estate: 31.7 MiB resident, 7.4 MiB private. Of that, 4.3 MiB is
+  FFmpeg's: libavcodec and libavformat pull in some 130 libraries (librsvg, libcrypto, the
+  encoders), and each process relocates them again. The bss, 28.5 MiB, has 1.2 MiB touched --
+  `dlog` 260 KiB and `node_logs` 128 KiB the largest.
+- **A member of an estate of 12** (`live_estate_turns`' twelve, every sibling asked): 9.7 MiB;
+  **of 31**: 11.3 MiB -- some 77 KiB more a host. Traced by allocation (an LD_PRELOAD logger and
+  `/proc/PID/pagemap`'s present and exclusive bits), the tables that grow:
+
+| table | 12 hosts | 31 hosts | at 1000, by the same rate |
+|---|---|---|---|
+| signature memo, 262144 slots, 8 MiB | 452 KiB | 1052 KiB | 8 MiB, the whole table |
+| table of ways (`reach_table`), 4096 pairs, cleared at the first hello | 864 KiB | 864 KiB | 864 KiB |
+| each sibling's last digest, every stream of every host | 24 KiB | 174 KiB | some 190 MB: 5.8 KiB a sibling at 31, rising with the estate, so its square |
+| FFmpeg's relocations | 4.3 MiB | 4.3 MiB | 4.3 MiB |
+
+The rest grows with what is held -- the journal's rooms, the meter's rows (bounded at 64 a
+family), replies -- and is a few KiB a host.
+
+**Now:**
+
+- **FFmpeg loaded at its first use** (`media/av.h`, `media/av.c`): the media files call it through
+  a table `dlopen` fills, of the libraries of the major versions the headers are of, and a caller
+  that finds it will not load answers as a build without FFmpeg does. The sound sweep asks for it
+  only once a file is held (`fzn_media_decode_built` before, `_available` after), and says once
+  why where it will not load. What links the media objects links `-ldl` (MEDIA_LOAD_LIBS), not
+  FFmpeg; `media/voice_decode.o` still links it, for its consumers.
+- **The memo begins at 4096 slots**, 128 KiB, and doubles as before at three quarters taken.
+- **The table of ways begins at 64 pairs** and doubles when every pair is held, up to the 4096 it
+  had: the oldest way goes only at the size it always had (`fzn_reach_full`, `fzn_reach_use`).
+- **A sibling's digest is kept as its positions on the estate streams only**, the one stream `list
+  setting-holders` reads, by each issuer's place in one table every sibling shares: 8 bytes an
+  issuer, where every stream's position was 48. Still the estate's square -- some 8 MB a host at a
+  thousand, by the same rate; see *Open*.
+
+**After**, the same measurements: a fresh daemon 7.8 MiB resident; a member of the estate of 12
+3.8 to 4.0 MiB private, 208 KiB of it libraries' (`live_memory` b); of 31
+(`FZN_LIVE_MEMBERS=30`), 4.4 to 4.9 MiB -- by the medians 39 KiB more a host, where it was 77.
+
+**Tests:** `live_memory` (livecheck-faults): the estate of 12, every daemon's private memory at
+most 4352 KiB and none mapping FFmpeg -- at dafa2ac0 every daemon mapped it and held 9.7 MiB;
+`reach_test` (grown, full); `verify_memo_test` (the first table). Sabotage, each caught by hand:
+`reach-grown-loses-its-ways`, `reach-full-with-a-lapsed-way` (reach_test), `verify-memo-made-large`
+(verify_memo_test), `reach-made-whole`, `ffmpeg-loaded-holding-nothing` (live_memory b),
+`sibling-positions-not-kept` (live_siblings i).
+
+**Open:**
+
+- **The siblings' positions are still the estate's square**, 8 bytes a sibling and issuer: kept
+  for `list setting-holders`, which shows each device's position on a setting's setter's estate
+  stream. Keeping only the issuers that set a setting held now would make it linear, at the cost
+  that a setter new since a sibling's last digest reads as behind until its next talk -- the
+  holder's to choose.
+- **What still grows with the estate**, traced after the change from 12 hosts to 31, a few KiB a
+  host each and linear: the round's talks, nine of them each holding the digests of a whole
+  estate (some 4.5 KiB a host together), the estate journal's rooms (2), this user's devices
+  (2), the peers (1.3); the meter's rows rose 252 KiB and stop at 64 a family. At the rate
+  of 39 KiB a host, up to some 40 MB a daemon at a thousand hosts -- the next pieces, largest
+  first.
+- **Not measured past 31 daemons on one machine**; the column for 1000 is arithmetic. A test box
+  of a thousand daemons is what would show it.
+
 ## 2067. An estate of hundreds of hosts measured, and two costs that grew with it cut, 2026-12-25 {#scale-measured}
 
 Status:  settled 2026-12-25

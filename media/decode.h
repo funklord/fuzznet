@@ -42,7 +42,17 @@ fzn_media_decode_result_t fzn_media_decode(const char *path, double max_seconds,
  * the whole of an audiobook (sec 1797). */
 int fzn_media_decode_shape(const char *path, uint64_t *duration_ms, uint32_t *width, uint32_t *height);
 
-/* Whether this build decodes at all. */
+/* Whether this build decodes at all: FFmpeg loaded at the first asking (sec
+ * 2066), and 0 where it will not load. */
 int fzn_media_decode_available(void);
+
+/* WHETHER IT WAS BUILT TO, loading nothing: for a caller that would ask
+ * `fzn_media_decode_available` only once there is something to decode, so
+ * that a host holding no file maps no FFmpeg. */
+int fzn_media_decode_built(void);
+
+/* WHY IT DOES NOT, where `fzn_media_decode_available` said 0: the loader's
+ * words, for the caller's log; NULL where it does. */
+const char *fzn_media_decode_why(void);
 
 #endif

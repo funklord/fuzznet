@@ -6,20 +6,26 @@
 
 #ifdef FZN_MEDIA_DECODE_ON
 
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/channel_layout.h>
-#include <libavutil/log.h>
-#include <libavutil/opt.h>
-#include <libswresample/swresample.h>
+#include "av.h"
 
 #include <stdlib.h>
 
 #define OUT_FRAMES 4096
 
+/* AS A BUILD WITHOUT FFMPEG ANSWERS, where it will not load (media/av.h). */
 int fzn_media_decode_available(void)
 {
+	return fzn_media_av_ready();
+}
+
+int fzn_media_decode_built(void)
+{
 	return 1;
+}
+
+const char *fzn_media_decode_why(void)
+{
+	return fzn_media_av_why();
 }
 
 /* Converted frames handed on, as many as `left` still wants: 0 to stop. */
@@ -59,6 +65,8 @@ fzn_media_decode_result_t fzn_media_decode(const char *path, double max_seconds,
 	uint64_t left = max_seconds > 0 ? (uint64_t)(max_seconds * FZN_MEDIA_ANALYSIS_RATE) : UINT64_MAX;
 	int stream, going = 1;
 
+	if (!fzn_media_av_ready())
+		return FZN_MEDIA_DECODE_NONE;
 	if (!path || !frames)
 		return FZN_MEDIA_DECODE_NO_SOUND;
 	av_log_set_level(AV_LOG_QUIET);
@@ -128,7 +136,7 @@ int fzn_media_decode_shape(const char *path, uint64_t *duration_ms, uint32_t *wi
 		*width = 0;
 	if (height)
 		*height = 0;
-	if (!path)
+	if (!path || !fzn_media_av_ready())
 		return 0;
 	av_log_set_level(AV_LOG_QUIET);
 	if (avformat_open_input(&format, path, NULL, NULL) < 0)
@@ -160,6 +168,16 @@ int fzn_media_decode_shape(const char *path, uint64_t *duration_ms, uint32_t *wi
 int fzn_media_decode_available(void)
 {
 	return 0;
+}
+
+int fzn_media_decode_built(void)
+{
+	return 0;
+}
+
+const char *fzn_media_decode_why(void)
+{
+	return "this build has no decoder";
 }
 
 int fzn_media_decode_shape(const char *path, uint64_t *duration_ms, uint32_t *width, uint32_t *height)

@@ -428,7 +428,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h \
+             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h media/av.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h \
@@ -511,7 +511,7 @@ CORE_SRCS := $(SRCS)
 SRCS      += location/geo.c
 # AND A TUNE HEARD, sec 1457, for the same reason: the detector is
 # arithmetic, and its decoder links FFmpeg where the build has one.
-SRCS      += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/voice.c media/voice_decode.c
+SRCS      += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/av.c media/voice.c media/voice_decode.c
 # AND THE LIBRARY'S DUPLICATES, sec 1704, which read those prints.
 SRCS      += node/duplicates.c
 
@@ -4177,9 +4177,16 @@ $(BUILD_DIR)/media/test/tags_test: $(BUILD_DIR)/media/test/tags_test.o $(MEDIA_T
 # WHAT A TUNE SOUNDS LIKE, sec 1457: its tempo, key and loudness, held to
 # snurra's measurements of the detector it carries here; and the sound
 # decoded through FFmpeg where the build has it (FZN_MEDIA_DECODE).
+#
+# FFMPEG LOADED AT ITS FIRST USE, sec 2066 (media/av.h): media/av.o opens
+# the libraries when a file is first read, so what links these objects links
+# no FFmpeg -- MEDIA_LOAD_LIBS, not MEDIA_DECODE_LIBS -- and an idle daemon
+# maps none of it. media/voice_decode.o still links them, for its consumers.
 MEDIA_SOUND_OBJS := $(BUILD_DIR)/media/analysis.o $(BUILD_DIR)/media/decode.o $(BUILD_DIR)/media/fingerprint.o \
-                    $(BUILD_DIR)/media/picture_print.o
-MEDIA_SOUND_LIBS = $(MEDIA_DECODE_LIBS) -lm
+                    $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/av.o
+MEDIA_LOAD_LIBS = $(if $(MEDIA_DECODE_ON),-ldl)
+MEDIA_SOUND_LIBS = $(MEDIA_LOAD_LIBS) -lm
+$(BUILD_DIR)/media/av.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 $(BUILD_DIR)/media/decode.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 $(BUILD_DIR)/media/fingerprint.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 $(BUILD_DIR)/media/picture_print.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
@@ -4190,9 +4197,10 @@ $(BUILD_DIR)/media/test/voice_decode_test.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 $(BUILD_DIR)/media/test/voice_decode_test: $(BUILD_DIR)/media/test/voice_decode_test.o \
                                            $(BUILD_DIR)/media/voice_decode.o $(BUILD_DIR)/media/voice.o \
                                            $(BUILD_DIR)/media/decode.o $(BUILD_DIR)/media/analysis.o \
+                                           $(BUILD_DIR)/media/av.o \
                                            $(BUILD_DIR)/wire/generated/ogg.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
+	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) $(MEDIA_LOAD_LIBS) -lm -o $@
 # WHAT A PICTURE LOOKS LIKE, sec 1704: grids printed and turned upright, and
 # with FFmpeg and its program, pictures and videos made and printed.
 # A VOICE MESSAGE'S FILE, sec 1768.
@@ -4201,22 +4209,23 @@ $(BUILD_DIR)/media/test/voice_test: $(BUILD_DIR)/media/test/voice_test.o $(BUILD
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/media/test/picture_print_test: $(BUILD_DIR)/media/test/picture_print_test.o \
-                                           $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/decode.o
+                                           $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/decode.o \
+                                           $(BUILD_DIR)/media/av.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
+	$(CC) $(CFLAGS) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
 # WHICH RECORDING A TUNE IS, sec 1459: AcoustID's answer read, and with
 # FFmpeg's Chromaprint a tune printed near itself and far from another.
 $(BUILD_DIR)/media/test/fingerprint_test: $(BUILD_DIR)/media/test/fingerprint_test.o $(BUILD_DIR)/media/fingerprint.o \
-                                         $(JSON_WALK_OBJS) $(BUILD_DIR)/wire/generated/situ.o
+                                         $(BUILD_DIR)/media/av.o $(JSON_WALK_OBJS) $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
+	$(CC) $(CFLAGS) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
 $(BUILD_DIR)/media/test/analysis_test: $(BUILD_DIR)/media/test/analysis_test.o $(BUILD_DIR)/media/analysis.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -lm -o $@
 $(BUILD_DIR)/media/test/decode_test: $(BUILD_DIR)/media/test/decode_test.o $(MEDIA_SOUND_OBJS) $(JSON_WALK_OBJS) \
                                     $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
+	$(CC) $(CFLAGS) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
 
 $(BUILD_DIR)/hex/test/hex_test: $(BUILD_DIR)/hex/test/hex_test.o $(BUILD_DIR)/hex/hex.o
 	@mkdir -p $(dir $@)
@@ -6694,15 +6703,15 @@ $(BUILD_DIR)/node/test/buckets_test: $(BUILD_DIR)/node/test/buckets_test.o \
 # so the client archive's users do not link FFmpeg for it.
 $(BUILD_DIR)/fuzznet-duplicates: $(BUILD_DIR)/tool/duplicates_in.o $(BUILD_DIR)/node/duplicates.o \
                                  $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/fingerprint.o \
-                                 $(BUILD_DIR)/media/decode.o $(MEDIA_TAGS_OBJS) $(JSON_WALK_OBJS) \
+                                 $(BUILD_DIR)/media/decode.o $(BUILD_DIR)/media/av.o $(MEDIA_TAGS_OBJS) $(JSON_WALK_OBJS) \
                                  $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
 $(BUILD_DIR)/node/test/duplicates_test: $(BUILD_DIR)/node/test/duplicates_test.o $(BUILD_DIR)/node/duplicates.o \
                                        $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/fingerprint.o \
-                                       $(JSON_WALK_OBJS) $(BUILD_DIR)/wire/generated/situ.o
+                                       $(BUILD_DIR)/media/av.o $(JSON_WALK_OBJS) $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
+	$(CC) $(CFLAGS) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
 $(BUILD_DIR)/node/test/records_test: $(BUILD_DIR)/node/test/records_test.o \
                                      $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/objects.o \
                                      $(BUILD_DIR)/node/objects_binary.o $(BUILD_DIR)/node/hostup.o $(BUILD_DIR)/node/wake.o $(BUILD_DIR)/node/alarms.o $(BUILD_DIR)/node/named.o \
@@ -9716,6 +9725,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_old_order.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1000 python3 tool/live_estate.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
+	@# AN IDLE ESTATE'S MEMORY, a few MiB a daemon and no FFmpeg mapped, sec 2066.
+	@TMPDIR=/dev/shm timeout 500 python3 tool/live_memory.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
 	@# TWO HOSTS RUNNING AS ONE, sec 1967: a backup restored beside the device it
