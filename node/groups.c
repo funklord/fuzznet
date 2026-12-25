@@ -1638,6 +1638,15 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 				return get_group_water(g, id, value, value_len, reply, cap);
 			if (other && is_word(other, other_len, "member"))
 				return get_group_members(g, id, value, value_len, reply, cap);
+			/* `get group NAME id`, sec 2046: a group this user was taken out
+			 * of keeps its name here, and `list group` no longer names its
+			 * id. */
+			if (other && is_word(other, other_len, "id")) {
+				char hex[2u * FZN_GROUP_ID_LEN + 1u];
+
+				hex_of(id, FZN_GROUP_ID_LEN, hex);
+				return answer(reply, cap, FZN_REPLY_OK, hex, 2u * FZN_GROUP_ID_LEN);
+			}
 			return other && is_word(other, other_len, "backfill")
 			               ? get_group_backfill(g, id, reply, cap)
 			               : get_group(g, id, reply, cap);

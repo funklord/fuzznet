@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""A reading told, and one taken out told so: `make livecheck`, sec 2046
+(fuzzypickles' group of thirty, items 8 and 9).
+
+Three stores over loopback. A (cy) is a contact of B (anna), and B of D
+(dan); A and D do not know each other.
+
+    a  A makes crew, adds B and makes B an admin; B adds D, and D's host
+       names itself at A
+    b  A writes a line and B reads it, read marks on at both: A hears `event
+       message ID` naming the group once B's mark arrives, and `group-lines`
+       says "(read by 1)" by the group's name and by its id alike. On a
+       daemon that tells no event for a mark, a view going by events says
+       nothing until it is opened again
+    c  A takes D out; D, told, says in `group-show` that it was taken out,
+       and says the group's id, asked by name, where it printed zeros
+
+BOUNDED FROM INSIDE as live_group_roster.py is: one deadline, each daemon in
+its own process group, and every daemon checked gone.
+
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+from live_groups import KEPT_RE, PREKEY_HOST, members  # noqa: E402
+from live_group_roster import subscriber  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 560.0
+
+ROUNDS = 6
+# HOW LONG A CHANGE, A LINE OR A MARK MAY TAKE while every host runs: a news
+# round is 3 s after the act at the host that made it, and the asked host
+# asks back as soon (sec 1004); a timed round is a minute, and a read mark
+# rides the next round its reader makes.
+TOLD_WITHIN = 90.0
+
+
+def cli(prog, sock, args, code=0):
+	"""The command line asked ARGS at SOCK; its stdout, where it ended with CODE."""
+	r = subprocess.run([prog] + args + ["--node-socket", sock], capture_output=True, timeout=30)
+	if r.returncode != code:
+		raise failed("%r answered %d, not %d:\n%s%s" % (args, r.returncode, code,
+		                                                r.stdout.decode(errors="replace"),
+		                                                r.stderr.decode(errors="replace")))
+	return r.stdout.decode(errors="replace")
+
+
+def until(what, within, look):
+	"""LOOK() asked each second until it is true; its last answer, or failed."""
+	ends = time.monotonic() + within
+	while True:
+		got = look()
+		if got:
+			return got
+		if time.monotonic() > ends:
+			raise failed(what)
+		time.sleep(1.0)
+
+
+def line_of(prog, sock, text, group):
+	"""The line of GROUP whose text is TEXT, as `group-lines` prints it, or ""."""
+	for ln in cli(prog, sock, ["group-lines", "--group", group]).splitlines():
+		if ln.endswith(": " + text) or (": " + text + " (") in ln:
+			return ln
+	return ""
+
+
+def phase_b(prog, socks, gid, subs):
+	"""A writes; B, holding the line, marks it read; A is told."""
+	heard = subscriber(socks["a"], "A")
+	subs.append(heard)
+	cli(prog, socks["a"], ["group-send", "--group", "crew", "--text", "read me"])
+	at_b = until("b: A's line never reached B", TOLD_WITHIN, lambda: line_of(prog, socks["b"], "read me", gid))
+	line_id = at_b.split()[0]
+	if not re.fullmatch(r"[0-9a-f]{32}", line_id):
+		raise failed("b: B's group-lines gave no id: %r" % at_b)
+	before = len(heard.lines())
+	expect(socks["b"], "b", "set message @%s read %s" % (gid, line_id), "ok")
+	# TOLD: nobody writes meanwhile, so the group's message event is the mark's.
+	try:
+		until("", TOLD_WITHIN, lambda: "event message " + gid in heard.lines()[before:])
+	except failed:
+		raise failed("b: B's reading was told at A as nothing: %r; A's line says %r"
+		             % (heard.lines()[before:], line_of(prog, socks["a"], "read me", gid)))
+	by_id = until("b: A never said B read its line, by the group's id: %r"
+	              % line_of(prog, socks["a"], "read me", gid), TOLD_WITHIN,
+	              lambda: "(read by 1)" in line_of(prog, socks["a"], "read me", gid)
+	              and line_of(prog, socks["a"], "read me", gid))
+	by_name = line_of(prog, socks["a"], "read me", "crew")
+	if "(read by 1)" not in by_name:
+		raise failed("b: by the group's id A says %r, and by its name %r" % (by_id, by_name))
+	print("livecheck: b: B's reading told at A, read by 1 by name and by id")
+
+
+def phase_c(prog, socks, gid, d_root, subs):
+	"""A takes D out; D's group-show says so, and says the group's id, not zeros."""
+	# D'S NAME FOR crew, as its list gave it while D was in it.
+	name_at_d = None
+	for w in ask(socks["d"], "list group").split()[3:]:
+		if w.split(",")[2] == gid:
+			name_at_d = w.split(",")[0]
+	if not name_at_d:
+		raise failed("c: D does not list crew: %r" % ask(socks["d"], "list group"))
+	out = subscriber(socks["d"], "D")
+	subs.append(out)
+	if ask(socks["a"], "remove member crew " + d_root).strip() != "ok":
+		raise failed("c: A could not take D out")
+	if out.wait("event removed " + gid, TOLD_WITHIN) is None:
+		raise failed("c: D was taken out and heard %r" % out.lines()[-8:])
+	r = subprocess.run([prog, "group-show", "--group", name_at_d, "--node-socket", socks["d"]],
+	                   capture_output=True, timeout=30)
+	said = r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+	if "0" * 64 in said:
+		raise failed("c: D's group-show (of %s), taken out, printed an id of zeros: %r" % (name_at_d, said))
+	# ITS ID STILL SAID, asked of the node by name, where no listing names it.
+	if "chat_id (hex): " + gid not in said:
+		raise failed("c: D's group-show (of %s), taken out, did not say its id %s: %r" % (name_at_d, gid, said))
+	if "taken out" not in said:
+		raise failed("c: D's group-show (of %s), taken out, did not say so: %r" % (name_at_d, said))
+	print("livecheck: c: D taken out, and group-show says %r" % [l for l in said.splitlines() if "taken out" in l][0])
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_group_reading.py PATH_TO_FUZZNETD PATH_TO_FUZZNET", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	prog = os.path.abspath(argv[2])
+	run.started = []
+	base = free_slot(54000, 3, 200, 3)
+	port = {"a": str(base), "b": str(base + 1), "d": str(base + 2)}
+	subs = []
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in port}
+		socks = {k: os.path.join(sock_dir, k) for k in port}
+		started = {}
+
+		def up(who, tag):
+			started[who] = daemon(run, tag, dirs[who], socks[who],
+			                      extra=["--udp-port=" + port[who]])
+			return started[who]
+
+		def turn(who, tag):
+			if who in started:
+				started.pop(who).stop()
+			d = up(who, tag)
+			d.wait_for(ROUND_DONE_RE, "%s's round" % who.upper())
+			return d
+
+		try:
+			keys = {}
+			for who in port:
+				os.mkdir(dirs[who])
+				command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				keys[who] = command(run, ["--fuzznet-dir=" + dirs[who], "--prekey"],
+				                    None)[PREKEY_HOST]
+			for who in port:
+				up(who, who + "0")
+				expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who],
+				       "ok")
+			for who in ("a", "b"):
+				expect(socks[who], who, "set setting estate message/read-marks on", "ok")
+			for asker, asked, name, back in (("a", "b", "anna", "cy"), ("b", "d", "dan", "anna")):
+				card = ask(socks[asked], "get card " + name)
+				if not card.startswith("ok FZC1:"):
+					raise failed("get card at %s answered %r" % (asked.upper(), card))
+				got = ask(socks[asker], "add contact %s %s" % (name, card.split(" ", 1)[1].strip()))
+				if got.strip() != "ok " + keys[asked]:
+					raise failed("%s's add contact %s answered %r" % (asker.upper(), name, got))
+				started[asked].wait_for(KEPT_RE, "%s keeping %s's request"
+				                        % (asked.upper(), asker.upper()), within=30.0)
+				expect(socks[asked], asked, "grant request %s %s" % (keys[asker], back), "ok")
+			me = ask(socks["d"], "get identity").split()
+			if len(me) != 3 or me[0] != "ok":
+				raise failed("D's get identity answered %r" % me)
+			d_root = me[2]
+
+			# a: crew, made at A, B its admin too, and D added by B.
+			made = ask(socks["a"], "add group crew").split()
+			if len(made) != 2 or made[0] != "ok" or len(made[1]) != 64:
+				raise failed("a: add group crew answered %r" % made)
+			gid = made[1]
+			expect(socks["a"], "a", "add member crew anna", "ok")
+			expect(socks["a"], "a", "add admin crew anna", "ok")
+			for rnd in range(ROUNDS):
+				for who in ("a", "b"):
+					turn(who, "%s-a%d" % (who, rnd))
+				rows = ask(socks["b"], "list group").split()[3:]
+				if [w.split(",")[3] for w in rows if w.split(",")[2] == gid] == ["1"]:
+					break
+			else:
+				raise failed("a: B never held crew as its admin: %r" % ask(socks["b"], "list group"))
+			expect(socks["b"], "b", "add member %s dan" % gid, "ok")
+			until("a: D never held crew: %r" % ask(socks["d"], "list group"), TOLD_WITHIN,
+			      lambda: gid in ask(socks["d"], "list group"))
+			until("a: D's host never named itself at A: %r" % ask(socks["a"], "get group crew water"),
+			      TOLD_WITHIN, lambda: keys["d"][:16] in ask(socks["a"], "get group crew water"))
+			print("livecheck: a: A made crew, B its admin added D, and D's host named itself at A")
+
+			faults = []
+			# b: A READING TOLD.
+			try:
+				phase_b(prog, socks, gid, subs)
+			except failed as e:
+				faults.append(str(e))
+			# c: D TAKEN OUT, and told so by group-show.
+			try:
+				phase_c(prog, socks, gid, d_root, subs)
+			except failed as e:
+				faults.append(str(e))
+			if faults:
+				raise failed("\n  ".join(faults))
+		except failed as e:
+			print("livecheck: FAILED -- %s" % e)
+			return 1
+		except (subprocess.TimeoutExpired, socket.timeout) as e:
+			print("livecheck: FAILED -- a command passed its deadline: %s" % e)
+			return 1
+		finally:
+			for s in subs:
+				s.close()
+			for d in started.values():
+				d.stop()
+			for pid in run.started:
+				if os.path.exists("/proc/%d" % pid):
+					try:
+						with open("/proc/%d/cmdline" % pid, "rb") as f:
+							alive = run.fuzznetd.encode() in f.read()
+						# STILL OUR CHILD, sec 741.
+						with open("/proc/%d/stat" % pid) as f:
+							alive = alive and int(f.read().rsplit(")", 1)[1].split()[1]) == os.getpid()
+					except OSError:
+						alive = False
+					if alive:
+						print("livecheck: FAILED -- daemon %d outlived its phase" % pid)
+						return 1
+	print("livecheck: a reading in a group told, one taken out told so")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv))

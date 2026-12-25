@@ -1426,7 +1426,18 @@ void fzn_conversation_view::set_watch_ms(int ms)
 
 void fzn_conversation_view::message_event(const QString &name)
 {
-	(void)name;
+	/* THE OPEN GROUP NAMED, sec 2046: a member's reading moves no line and no
+	 * line's state -- the newest line's mark stands while "(read by N)" on an
+	 * older one of this user's moved -- so its lines are read again, where a
+	 * look at the newest found nothing changed. */
+	if (isVisible() && m_contact.startsWith(QLatin1Char('@'))) {
+		const QByteArray key = typing_key();
+
+		if (!key.isEmpty() && name == QString::fromLatin1(key.toHex())) {
+			(void)refresh();
+			return;
+		}
+	}
 	(void)watch_now();
 }
 

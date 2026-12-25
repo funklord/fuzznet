@@ -1370,6 +1370,28 @@ static void test_a_group_once_shared_is_left_alone(void)
 	}
 }
 
+/* A GROUP'S ID BY ITS NAME, sec 2046: `get group NAME id` says it, by the
+ * name and by the id itself, where a group this user was taken out of is in
+ * no listing to read it from; a name held nowhere is refused, not zeros. */
+static void test_a_group_id_by_its_name(void)
+{
+	struct user *a = &users[0];
+	char reply[256], line[128], hex[2u * FZN_GROUP_ID_LEN + 1u];
+
+	user_up(a, 0x11u);
+	CHECK(verb(a, "add group kin", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0,
+	      "fixture: kin made");
+	(void)snprintf(hex, sizeof(hex), "%.64s", reply + 3);
+	CHECK(verb(a, "get group kin id", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0
+	              && strncmp(reply + 3, hex, 64) == 0 && reply[67] == '\n',
+	      "get group NAME id did not say the group's id");
+	(void)snprintf(line, sizeof(line), "get group %s id", hex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0 && strncmp(reply + 3, hex, 64) == 0,
+	      "get group ID id did not say the group's id");
+	CHECK(verb(a, "get group nosuch id", reply, sizeof(reply)) && strncmp(reply, "ok", 2) != 0,
+	      "get group NAME id answered for a name held nowhere");
+}
+
 /* A GROUP NAMED AS A PERSON NAMES ONE, sec 2017: "Our family", by the text
  * verb as one escaped word and in binary as its bytes, kept and found as
  * typed; listed as one word; a raw space a stray word, refused, and a name
@@ -1784,6 +1806,8 @@ int main(void)
 	test_a_member_is_added_with_its_hosts();
 	test_the_one_that_began_an_epoch_keys_it();
 	test_a_leavers_epoch_is_keyed_by_the_first_host();
+
+	test_a_group_id_by_its_name();
 	if (failures) {
 		fprintf(stderr, "node groups_test: %d of %d checks failed\n", failures, checks);
 		return 1;

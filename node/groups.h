@@ -27,6 +27,9 @@
  *     get group NAME                   ok COUNT MEMBER ..., an admin as *NAME; stops where
  *                                      the reply fills, COUNT still all of them
  *     get group NAME member [FROM]     ok TOTAL FROM MEMBER ..., paged (sec 927)
+ *     get group NAME id                ok ID, the group's, 64 hex: a group this user
+ *                                      was taken out of keeps its name here, and no
+ *                                      list names its id any more (sec 2046)
  *     get group NAME water [FROM]      ok TOTAL FROM MINE MEMBER,HOST,HAVE,AT ...:
  *                                      MINE the last place in this host's stream
  *                                      there, and for each other host the place

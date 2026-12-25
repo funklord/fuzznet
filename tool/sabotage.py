@@ -36410,6 +36410,41 @@ SABOTAGES = [
 		"\treturn who;\n",
 		'the call view rings "Berg, Ana" as "Berg" and " Ana", refused; call_view_test -- sec 2037',
 	),
+	(
+		'group-reading-untold',
+		'node/daemon.c',
+		'\tif (filed || marked) {\n',
+		'\tif (filed) {\n',
+		"a member's reading of a group's line is kept and told to no client, and \"(read by N)\" stands until reopened; make livecheck's live_group_reading b -- sec 2046",
+	),
+	(
+		'group-id-verb-unanswered',
+		'node/groups.c',
+		'\t\t\tif (other && is_word(other, other_len, "id")) {\n',
+		'\t\t\tif (0) {\n',
+		"`get group NAME id` answers the roster, and one taken out is shown no id; groups_test, make livecheck's live_group_reading c -- sec 2046",
+	),
+	(
+		'rpc-taken-out-id-unasked',
+		'local/rpc.c',
+		'\tif (rc == FZN_RPC_OK && !found && group_len <= FZN_RPC_PEER_NAME_MAX) {\n',
+		'\tif (0) {\n',
+		"a group this user was taken out of, in no listing, is shown with its id unread; make livecheck's live_group_reading c -- sec 2046",
+	),
+	(
+		'cli-taken-out-unsaid',
+		'cli/node_cli.c',
+		'\tif (!in && v.member_count)\n',
+		'\tif (0)\n',
+		"group-show at one taken out lists the others and says nothing of it; make livecheck's live_group_reading c -- sec 2046",
+	),
+	(
+		'cli-read-by-unsaid',
+		'cli/node_cli.c',
+		'\t\tif (e->outgoing && lines[i].read_by) printf(" (read by %u)", lines[i].read_by);\n',
+		'\t\tif (0) printf(" (read by %u)", lines[i].read_by);\n',
+		"group-lines says nothing of who has read this user's lines; make livecheck's live_group_reading b -- sec 2046",
+	),
 ]
 
 

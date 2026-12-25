@@ -281,7 +281,9 @@ public:
 	 * or its state, or a call changed -- so a host that never polls still
 	 * shows them, and a reader at the end sees them without scrolling (sec
 	 * 1518). A host subscribed to fuzznetd's events calls `message_event`
-	 * with an event's NAME, and the view looks at once. */
+	 * with an event's NAME, and the view looks at once -- and reads the lines
+	 * again where it names the open group, whose members' readings move no
+	 * line (sec 2046). */
 	void set_watch_ms(int ms);
 	/* THE TITLE, "With NAME", hidden where the host's own page already names
 	 * the conversation -- on a phone it said the page's title again

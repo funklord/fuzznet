@@ -1347,10 +1347,25 @@ static int node_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
 	/* IN BINARY where the node reads it, sec 1192: the text listing is the
 	 * fallback, not a path of its own. */
 	rc = node_group_list(c, &rows);
+	int found = 0;
 	for (size_t i = 0; rc == FZN_RPC_OK && i < rows.count; i++)
 		if (rows.entries[i].name_len == group_len &&
-		    memcmp(rows.entries[i].name, group, group_len) == 0)
+		    memcmp(rows.entries[i].name, group, group_len) == 0) {
 			memcpy(out->chat_id, rows.entries[i].chat_id, 32);
+			found = 1;
+		}
+	/* A GROUP THIS USER WAS TAKEN OUT OF, sec 2046, keeps its name on the node
+	 * and is in no listing: its id asked by `get group NAME id`. A node of
+	 * before answers that with the roster, which is no id, and the id stays
+	 * unread -- zeros, which a caller must not print as one. */
+	if (rc == FZN_RPC_OK && !found && group_len <= FZN_RPC_PEER_NAME_MAX) {
+		char arg[16 + NODE_WORD_MAX + 1];
+		const char *rest = NULL;
+		size_t rest_len = 0;
+		const int n = snprintf(arg, sizeof arg, "group %s id", node_who_word(group, group_len));
+		if (fzn_rpc_node(c, "get", arg, (size_t)n, &rest, &rest_len) == FZN_RPC_OK)
+			(void)node_key(rest, rest_len, out->chat_id);
+	}
 	return rc;
 }
 

@@ -100811,3 +100811,44 @@ that names the page it was asked from said stopped, after what came in. Sabotage
 hand and caught: `call-waits-unstepped-in-wait`, `call-deferred-in-wait-text` and
 `-binary` (live_call_waits d), `import-next-skips-one` (live_events g4),
 `notebook-view-import-pages-counted` (notebook_view_test).
+
+## 2046. A reading in a group told, one taken out told so, 2026-12-25 {#reading-told}
+
+Status:  settled 2026-12-25
+Decides: reading-told
+
+fuzzypickles' group of thirty (35 nodes, measured at their b2a90b8b), items 8 and 9. Item 7,
+a member who is no contact shown by a name they chose (`user/name` carried in the HOST act and
+the roster's `member_row`), is built on branch `strangers-g30c` (140d3b1b, written up there as
+sec 2041) and **waits on the holder**: whether fuzznet stores and carries a person's own name
+is an open privacy question (dirigent task 67). Nothing of it is on master -- no setting, no
+HOST payload, no roster field, no card name, no "NAME (not a contact)" -- so a member who is
+no contact is still their key's first digits.
+
+**A reading told in a group raised no event** (item 8): a member's read mark is kept
+(sec 1273) and nothing was published, so "(read by N)" stood until the conversation was
+opened again. `group_file` now publishes `event message GROUP` when a mark is kept, as for a
+line filed, and starts no news round for it. The conversation view, told of the group it
+shows, reads its lines again (`message_event`): a reading moves no line and no line's state,
+so the look at the newest line found nothing changed.
+
+**Item 9.** `read_by` by name and by id read alike in the live test below (one request,
+`lines_who`); the 0 seen at b2a90b8b was not reproduced. `group-lines` now prints
+`(read by N)` after this user's own lines. **`group-show` at one taken out** printed an id of
+zeros: the group is in no listing once its user is out, and the id was read from the listing
+alone. `get group NAME id` answers it (`ok ID`, by name or by id); the client asks it where the
+listing names none, a node of before answers the roster, which is no id, and the id stays
+unread, which `group-show` no longer prints as zeros; and it says "you: taken out of this
+group" when the roster lists everyone but this user.
+
+**Tested:** `node groups_test`'s `test_a_group_id_by_its_name` (`get group NAME id` by name and
+by id, a name held nowhere refused) fails at 9e51a5d0; `tool/live_group_reading.py` in `make
+livecheck`, three stores, A and D strangers through B -- b: B's reading of A's line told at A
+as `event message ID`, and "(read by 1)" by name and by id; c: D, taken out, told so by
+`group-show`, with the group's id and no zeros. At 9e51a5d0 it fails at b and c. Sabotage:
+five entries, `group-reading-untold`, `group-id-verb-unanswered`, `rpc-taken-out-id-unasked`,
+`cli-taken-out-unsaid`, `cli-read-by-unsaid`, each caught by hand -- all but the second by the
+live run only.
+
+**Left:** the conversation view's reread on a group's event has no test of its own; the
+live run proves the event, not the view.

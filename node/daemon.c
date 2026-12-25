@@ -23597,6 +23597,7 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 	static fzn_group_line_t line;
 	uint8_t secret[FZN_GROUP_SECRET_LEN], filed_id[FZN_GROUP_LINE_ID_LEN];
 	size_t n = 0, i, len = 0, filed = 0;
+	int marked = 0; /* a member's reading kept, sec 2046 */
 	uint32_t s;
 
 	if (!fzn_scratch((void **)&heads, FZN_GROUP_HOSTS_MAX * sizeof(*heads)))
@@ -23729,8 +23730,10 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				    && fzn_node_messages_read_mark_parse((const char *)line.text, line.text_len, &read_to)) {
 					if (!own_line
 					    && fzn_messages_member_seen(&node_messages.m, g->id, line.sender, read_to)
-					               == FZN_MESSAGES_OK)
+					               == FZN_MESSAGES_OK) {
 						node_messages.fresh = 1;
+						marked = 1;
+					}
 				} else if (admitted == FZN_GROUP_LINE_OK && !own_line
 				    && fzn_group_lines_filed_id(contact_hash_ops, line.host, line.id, filed_id)
 				    && fzn_group_lines_sender_keep(&group_lines, g->id, filed_id, line.sender)
@@ -23800,14 +23803,19 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 	fzn_wipe(&line, sizeof(line));
 	/* A LINE FILED FROM ANOTHER MEMBER, told as a contact's is, naming its
 	 * conversation, sec 891. It had been told by accident, by the absorb of
-	 * this node's own stream, which sec 876 narrowed. */
-	if (filed) {
+	 * this node's own stream, which sec 876 narrowed. A MEMBER'S READING
+	 * too (sec 2046): "(read by N)" stood until the conversation was opened
+	 * again, nothing having said it moved. */
+	if (filed || marked) {
 		char hex[2u * FZN_GROUP_ID_LEN + 1u];
 
 		hex_of(g->id, FZN_GROUP_ID_LEN, hex);
 		publish("message", hex);
-		news_bore();
+		if (!filed)
+			say(FZN_ENTRY_DEBUG, "node/groups", "a member's reading in group %.16s told to clients", hex);
 	}
+	if (filed)
+		news_bore();
 	return filed;
 }
 

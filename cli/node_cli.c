@@ -4812,8 +4812,11 @@ static int do_group_lines(const cli_opts_t *o) {
 		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
 		line_shown(e->text, shown, sizeof shown);
 		print_hex(e->commitment, sizeof e->commitment);
-		printf(" %s%s: %s\n", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : e->sender_name,
+		printf(" %s%s: %s", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : e->sender_name,
 		       fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe));
+		/* WHO HAS READ ONE'S OWN, where they tell it (sec 1273, sec 2046). */
+		if (e->outgoing && lines[i].read_by) printf(" (read by %u)", lines[i].read_by);
+		printf("\n");
 	}
 	if (more) printf("(older lines: --offset %llu)\n", off + (unsigned long long)count);
 	return 0;
@@ -5816,9 +5819,21 @@ static int do_group_show(const cli_opts_t *o) {
 	/* An older daemon has no such word, and the roster stands without it. */
 	(void)fzn_rpc_group_water(&g_call, o->group, strlen(o->group), &v);
 	printf("group: %s\n", v.group_name);
-	printf("chat_id (hex): ");
-	print_hex(v.chat_id, sizeof(v.chat_id));
-	printf("\n");
+	/* NO ID OF ZEROS, sec 2046: a node of before names none for a group this
+	 * user was taken out of, and zeros read as an id. */
+	static const uint8_t no_id[32];
+	if (memcmp(v.chat_id, no_id, sizeof no_id) != 0) {
+		printf("chat_id (hex): ");
+		print_hex(v.chat_id, sizeof(v.chat_id));
+		printf("\n");
+	}
+	/* TAKEN OUT, sec 2046: the roster this host holds lists everybody but
+	 * this user, who is told so rather than left to see it. */
+	int in = 0;
+	for (size_t i = 0; i < v.member_count && !in; i++)
+		in = memcmp(v.members[i].root_pubkey, v.self_root, 32) == 0;
+	if (!in && v.member_count)
+		printf("you: taken out of this group; what it said is kept here, and nothing more reaches you\n");
 	/* A group has no key and no epoch: its admins are the roots its log
 	 * names (sec 626). */
 	printf("admin (you are one of its admins): %s\n", v.is_admin ? "yes" : "no");

@@ -9456,6 +9456,8 @@ endif
 	@# ANSWERING MEANWHILE (sec 2040).
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_group_settle.py $(FUZZNETD),echo \
 	  "livecheck: group settle SKIPPED -- this build has no groups")
+	@# A READING IN A GROUP TOLD, ONE TAKEN OUT TOLD SO (sec 2046).
+	@TMPDIR=/dev/shm timeout 600 python3 tool/live_group_reading.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 90 python3 tool/live_socket.py $(FUZZNETD)
 	@timeout 60 python3 tool/live_help.py $(FUZZNETD) $(BRIDGE)
 	@timeout 150 python3 tool/live_tags.py $(FUZZNETD)
