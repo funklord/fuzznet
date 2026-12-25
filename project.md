@@ -101772,3 +101772,41 @@ and `rpc-call-row-old-unreached` re-aimed at the changed lines.
 **Left:** a phone on a session with its host (a sibling, sec 1025) is passed the RING and not the
 OTHERS, so a phone answering for its host says the call as one person's; its client reads no
 OTHERS yet either.
+
+## 2057. The machine list tells a program each answer as it lands, and gives the rows it holds, 2026-12-25 {#estate-tree-answered}
+
+Status:  settled 2026-12-25
+Decides: estate-tree-answered
+
+netcfgd (inbox 20261225T1017Z, taking sec 2030 at 7c26dda7) asked two things of
+`fzn_estate_tree` once its built-ins and asked actions ran off the window's thread.
+
+**When an answer has landed.** netcfgd's fleet tab asks one verb after another; a second asked
+while the first still waits is refused, so it polled `asking()` every 50 ms for up to 10 s
+from a posted closure. `on_answered(key, text, answer)` now tells it instead: run on the
+window's thread once for each answer of an asked action (`add_asked_action`) or a built-in of a
+row (hold, let go, the switch, lost and found, taken out, put in charge, a setting set), after
+the row, the rows read with it and the status line are shown and the row is no longer asked
+of -- so the next may be asked from the callback itself. A job that failed on the way is told
+as not done, "it failed on the way". Not told: one the person stopped waiting for (its answer
+is not shown either), nor reading the settings, reloading the rows or the steps of joining,
+which answer no action of a row.
+
+**The rows the tree holds.** After a built-in the tree reads the rows again on the job's
+thread and shows them; a program's own copy (from `fzn_estate_rows` or what it fed
+`set_rows`) is older until it reads again. `rows()` gives the tree's, with the name last seen
+kept for one marked lost, and `peers_of(machine)` the peers of one machine among them (a peer
+naming no machine is its own, by its key's first 16 digits). Rejected: a getter of the chosen
+machine's peers alone -- `peers_of` with the chosen machine is that, and a program often asks
+of the machine an answer landed on, which need not be the chosen one.
+
+**Tested:** `estate_tree_test` (3): an asked action's answer told once with its row, words and
+answer, on the window's thread and with `asking()` already false; a refusal told; the next
+action asked from the callback asked, not refused, and its answer told once; a stopped one's
+late answer not told. (6), on the node answering 2 s late: a hold of the desk told once, on
+the window's thread, its row no longer asked of; with backup03 gone from the node meanwhile,
+`rows()` and `peers_of` hold what the hold's own read found and the tree shows -- two peer
+rows, none of backup03 -- and after a let go with it back, three, backup03 named; a stopped
+hold's late answer not told. At 67780f9d the test does not build, neither call existing.
+Sabotage: four entries (`estate-tree-asked-answer-untold`, `-built-in-answer-untold`,
+`-rows-unheld`, `-peers-of-by-peer`), each caught by hand.

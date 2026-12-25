@@ -69,6 +69,7 @@ public:
 struct fzn_estate_tree::job {
 	std::atomic<bool> stop{ false };
 	QString key, text;
+	bool answers = false; /* an action's, told to on_answered as it lands (sec 2057) */
 };
 
 /* THE TREE, AS A THREAD SEES IT: set to nothing under the lock as it goes, so that a thread
@@ -1686,6 +1687,36 @@ void fzn_estate_tree::landed(const std::shared_ptr<job> &j, const std::function<
 	m_answers.insert(j->key, tr("%1: it failed on the way").arg(j->text));
 	rebuild();
 	m_status->setText(m_answers.value(j->key));
+	if (j->answers) {
+		fzn_estate_answer failed;
+		failed.words = tr("it failed on the way");
+		told(j->key, j->text, failed);
+	}
+}
+
+/* AN ACTION'S ANSWER, LANDED AND SHOWN (sec 2057): told to the program last, the row no longer
+ * asked of, so that it may ask the next from here. */
+void fzn_estate_tree::told(const QString &key, const QString &text, const fzn_estate_answer &answer)
+{
+	if (m_on_answered)
+		m_on_answered(key, text, answer);
+}
+
+void fzn_estate_tree::on_answered(std::function<void(const QString &, const QString &, const fzn_estate_answer &)> answered)
+{
+	m_on_answered = std::move(answered);
+}
+
+QList<fzn_estate_row> fzn_estate_tree::rows() const { return m_rows; }
+
+QList<fzn_estate_row> fzn_estate_tree::peers_of(const QString &machine) const
+{
+	QList<fzn_estate_row> out;
+
+	for (const fzn_estate_row &r : m_rows)
+		if (!QString::compare(machine_key(r), machine, Qt::CaseInsensitive))
+			out.append(r);
+	return out;
 }
 
 /* A BUILT-IN ASKED OF THE NODE for a row (sec 2030): `act` runs on the job's thread and says in
@@ -1727,12 +1758,14 @@ bool fzn_estate_tree::ask_node(const QString &key, const QString &text, const QS
 			else
 				self->rebuild();
 			self->m_status->setText(a->words);
+			self->told(key, text, *a);
 		};
 	});
 	if (!asked) {
 		m_status->setText(tr("%1: not asked: no thread could be started").arg(text));
 		return false;
 	}
+	m_jobs.value(key)->answers = true;
 	m_answers.insert(key, tr("%1: asking...").arg(text));
 	rebuild();
 	m_status->setText(tr("%1: asked, waiting for its answer.").arg(text));
@@ -2079,6 +2112,7 @@ bool fzn_estate_tree::ask_action(const QString &text)
 			self->m_answers.insert(key, said);
 			self->rebuild();
 			self->m_status->setText(said);
+			self->told(key, text, a);
 		};
 	});
 	if (!asked) {
@@ -2087,6 +2121,7 @@ bool fzn_estate_tree::ask_action(const QString &text)
 		m_status->setText(m_answers.value(key));
 		return false;
 	}
+	m_jobs.value(key)->answers = true;
 	m_answers.insert(key, tr("%1: asking...").arg(text));
 	rebuild();
 	m_status->setText(tr("%1: asked of %2, waiting for its answer.").arg(text, machine_name(machine)));

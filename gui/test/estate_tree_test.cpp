@@ -685,6 +685,23 @@ int main(int argc, char **argv)
 			                                              : QStringLiteral("the daemon is not running");
 			                   return a;
 		                   });
+		/* SEC 2057 (netcfgd, 20261225T1017Z): each landed answer told once, on the window's
+		 * thread, the row no longer asked of -- so that the next is asked from the callback, as
+		 * netcfgd's next verb is, and not refused as one still waiting. */
+		struct heard {
+			QString key, text;
+			fzn_estate_answer answer;
+			bool on_window, asking;
+		};
+		QList<heard> told;
+		bool ask_next = false, next_asked = false;
+		v.on_answered([&](const QString &key, const QString &text, const fzn_estate_answer &a) {
+			told.append({ key, text, a, QThread::currentThread() == app.thread(), v.asking() });
+			if (ask_next) {
+				ask_next = false;
+				next_asked = v.ask_action(text);
+			}
+		});
 		v.choose(BACKUP_M);
 		CHECK(!v.action_enabled("Read it now") && v.why_not("Read it now") == QStringLiteral("snurra does not run on this machine")
 		              && !v.ask_action("Read it now"),
@@ -701,11 +718,26 @@ int main(int argc, char **argv)
 		spin([&]() { return !v.asking(); }, 5000);
 		CHECK(v.asked(DESK_M) == QStringLiteral("Read it now: done: 3 disks on " DESK_M) && v.status() == v.asked(DESK_M),
 		      "the answer was not shown in the tree and said");
+		CHECK(told.size() == 1 && told.value(0).key == QStringLiteral(DESK_M) && told.value(0).text == QStringLiteral("Read it now")
+		              && told.value(0).answer.done && told.value(0).answer.words == QStringLiteral("3 disks on " DESK_M),
+		      "a landed answer was not told to the program once, with its row, words and answer");
+		CHECK(told.value(0).on_window && !told.value(0).asking,
+		      "a landed answer was told off the window's thread, or while its row was still asked of");
 		answer_with = 1;
 		CHECK(v.ask_action("Read it now"), "an action was not asked again");
 		spin([&]() { return !v.asking(); }, 5000);
 		CHECK(v.asked(DESK_M) == QStringLiteral("Read it now: refused: the daemon is not running"),
 		      "a refusal was not shown with why");
+		CHECK(told.size() == 2 && !told.value(1).answer.done && told.value(1).answer.words == QStringLiteral("the daemon is not running"),
+		      "a refusal was not told to the program once");
+		answer_with = 0;
+		ask_next = true;
+		CHECK(v.ask_action("Read it now"), "an action was not asked a third time");
+		spin([&]() { return told.size() >= 4; }, 5000);
+		CHECK(next_asked && told.size() == 4 && told.value(3).answer.done,
+		      "the next action asked as an answer was told was refused as one still waiting");
+		spin([]() { return false; }, 400);
+		CHECK(told.size() == 4, "an answer was told more than once");
 		answer_with = 2;
 		CHECK(v.ask_action("Read it now"), "a long action was not asked");
 		v.stop_asking();
@@ -714,6 +746,9 @@ int main(int argc, char **argv)
 		app.processEvents();
 		CHECK(saw_stop && v.asked(DESK_M).startsWith("Read it now: stopped waiting"),
 		      "the thread was not told to stop, or its late answer was shown");
+		spin([]() { return false; }, 400);
+		CHECK(told.size() == 4, "a stopped action's late answer was told to the program");
+		v.on_answered(nullptr);
 
 		/* (4) TURN OFF GREYED WITH WHY for a person who may not, and refused unasked. */
 		v.set_turn_off_why_not([](const QString &m) {
@@ -971,6 +1006,39 @@ int main(int argc, char **argv)
 		              && on_time([&]() { return w.put_in_charge(); }, asking_on(BACKUP))
 		              && !strcmp(last_hold, "add root " BACKUP),
 		      "putting a device in charge held the window");
+		/* SEC 2057: A BUILT-IN'S ANSWER TOLD once, on the window's thread; and the rows the tree
+		 * holds, read again by the built-in itself, are those it shows -- a program's own copy
+		 * would still have backup03. */
+		int built_told = 0;
+		bool built_on_window = true, built_asking = false;
+		QString built_key, built_text;
+		w.on_answered([&](const QString &key, const QString &text, const fzn_estate_answer &) {
+			built_told++;
+			built_on_window = built_on_window && QThread::currentThread() == app.thread();
+			built_asking = built_asking || w.asking();
+			built_key = key;
+			built_text = text;
+		});
+		auto peer_lines = [&]() {
+			int n = 0;
+			for (const QString &line : w.lines())
+				n += line.startsWith(QStringLiteral("  "));
+			return n;
+		};
+		w.choose(DESK_M);
+		backup_gone = 1;
+		CHECK(on_time([&]() { return w.keep_up(3600); }, asking_on(DESK_M)) && built_told == 1 && built_on_window
+		              && !built_asking && built_key == QStringLiteral(DESK_M) && built_text == QStringLiteral("Keep it up for an hour"),
+		      "a built-in's answer was not told once, on the window's thread, its row no longer asked of");
+		CHECK(w.rows().size() == 2 && w.peers_of(BACKUP_M).isEmpty() && w.peers_of(DESK_M).size() == 2
+		              && peer_lines() == 2 && !w.lines().join("\n").contains("backup03"),
+		      "the rows the tree holds are not those a built-in read again and shows");
+		backup_gone = 0;
+		CHECK(on_time([&]() { return w.let_go(); }, asking_on(DESK_M)) && built_told == 2, "a second built-in's answer was not told");
+		CHECK(w.rows().size() == 3 && w.peers_of(BACKUP_M).size() == 1 && w.peers_of(BACKUP_M).value(0).name == QStringLiteral("backup03")
+		              && peer_lines() == 3 && w.lines().join("\n").contains("backup03"),
+		      "the rows the tree holds did not follow its own read back");
+		w.choose(BACKUP_M);
 		/* STOPPED: the row says so at once, and the late answer is not shown. */
 		late_ms = 2000;
 		CHECK(w.keep_up(3600) && w.asking(), "a machine was not kept up late");
@@ -979,6 +1047,8 @@ int main(int argc, char **argv)
 		spin([]() { return false; }, 2500);
 		CHECK(w.asked(BACKUP_M).contains("stopped waiting") && !w.status().startsWith("Held up"),
 		      "a built-in's answer was shown after it was stopped");
+		CHECK(built_told == 2, "a stopped built-in's late answer was told to the program");
+		w.on_answered(nullptr);
 		late_ms = 0;
 		/* THE MENU AT ONCE, though reading the machine's settings waits on its peers: on a list
 		 * that has read none yet, they are said to be being read. */

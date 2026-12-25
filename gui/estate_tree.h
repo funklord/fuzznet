@@ -196,6 +196,14 @@ public:
 	QString asked(const QString &machine_or_peer) const;
 	bool asking() const;
 	void stop_asking();
+	/* THE ANSWER LANDED, told (sec 2057, netcfgd 20261225T1017Z: it polled asking() so that its
+	 * next action was not refused as one still waiting): run on the window's thread once for each
+	 * answer of an asked action or a built-in of a row -- a hold, let go, the switch, lost and
+	 * found, taken out, put in charge, a setting set -- after the row and the rows read with it are
+	 * shown and the row is no longer asked of, so that the next may be asked from it. `key` is the
+	 * row's (machine's 16 hex digits or peer's 64, lower case), `text` the action's words. Not
+	 * for one stopped, nor for reading the settings, the rows or joining. */
+	void on_answered(std::function<void(const QString &key, const QString &text, const fzn_estate_answer &answer)> answered);
 	/* WHO MAY NOT TURN A MACHINE OFF (sec 1992, diskcfgd: a person who is not root, on a
 	 * machine whose program is root's): the words why for a machine, empty where they may.
 	 * Turn off is then shown greyed, the why read as it is pointed at, and refused unasked. */
@@ -258,6 +266,12 @@ public:
 	QString alone_said() const;
 	QString alone_offered() const;
 	bool put_in_charge();
+
+	/* THE ROWS THE TREE HOLDS (sec 2057): as last fed or read -- a built-in reads them again
+	 * itself as it lands, so a program's own copy may be older -- with the name last seen kept for
+	 * one marked lost. And the peers of a machine (16 hex digits) among them, in their order. */
+	QList<fzn_estate_row> rows() const;
+	QList<fzn_estate_row> peers_of(const QString &machine) const;
 
 	/* WHAT IS ON SCREEN: each top row, and its children indented by two
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
@@ -362,6 +376,8 @@ private:
 	typedef std::function<std::function<void()>(struct fzn_gui_rpc *rpc, const std::atomic<bool> &stop)> work_fn;
 	bool run(const QString &key, const QString &text, work_fn work);
 	void landed(const std::shared_ptr<job> &j, const std::function<void()> &land);
+	std::function<void(const QString &, const QString &, const fzn_estate_answer &)> m_on_answered;
+	void told(const QString &key, const QString &text, const fzn_estate_answer &answer);
 	bool ask_node(const QString &key, const QString &text, const QStringList &settings_of,
 	              std::function<fzn_estate_answer(struct fzn_gui_rpc *)> act,
 	              std::function<void(fzn_estate_answer *)> then = nullptr);
