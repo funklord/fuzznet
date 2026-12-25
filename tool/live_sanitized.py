@@ -39,13 +39,21 @@ SCRIPTS = ("live_events", "live_stickers", "live_location", "live_socket", "live
            "live_files_many", "live_browse", "live_objects", "live_transfer", "live_duplicates")
 SCRIPT_S = 2400
 
+# THE SCRIPTS THAT DRIVE THE COMMAND LINE TOO, sec 2065: each is given it as
+# its second argument, as `make livecheck` gives it. live_votes asks for it
+# since 0ff3408d (2026-12-05) and stopped at its usage line here, failing
+# every sanitized run; live_catalog and live_duplicates skip their command
+# line's part without one, so that part ran over no sanitized build.
+TAKES_CLI = ("live_votes", "live_catalog", "live_duplicates")
+
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_sanitized.py PATH_TO_SANITIZED_FUZZNETD", file=sys.stderr)
+	if len(argv) not in (2, 3):
+		print("usage: live_sanitized.py PATH_TO_SANITIZED_FUZZNETD [PATH_TO_FUZZNET]", file=sys.stderr)
 		return 2
 	here = os.path.dirname(os.path.abspath(__file__))
 	daemon = os.path.abspath(argv[1])
+	cli = os.path.abspath(argv[2]) if len(argv) == 3 else None
 	failed = []
 	ran = 0
 	with tempfile.TemporaryDirectory(prefix="fzn-san.") as logs:
@@ -58,7 +66,8 @@ def main(argv):
 				continue
 			ran += 1
 			try:
-				done = subprocess.run([sys.executable, path, daemon], env=env, timeout=SCRIPT_S,
+				args = [sys.executable, path, daemon] + ([cli] if cli and name in TAKES_CLI else [])
+				done = subprocess.run(args, env=env, timeout=SCRIPT_S,
 				                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 				if done.returncode != 0:
 					failed.append(name)
