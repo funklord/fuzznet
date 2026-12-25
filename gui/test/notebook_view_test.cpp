@@ -262,6 +262,10 @@ static const char *received; /* the `list received` reply, or NULL for none */
 static const char *imported;  /* an `add import` reply in place of the node's, or NULL */
 /* And for the page from 256, sec 991, or NULL. */
 static const char *imported_next;
+/* PAGES OF ONE NOTE EACH, sec 2044: the page from FROM names FROM + 1, 0 once
+ * `imported_pages` are read; `imported_stuck` names FROM itself past the first. */
+static unsigned long imported_pages;
+static int imported_stuck;
 static const char *canned_line2, *canned_reply2;
 /* A PUT A STEP AT A TIME (sec 1707): its answer when done, asks, and how many. */
 static char put_done[260];
@@ -465,6 +469,15 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 	 * when a node is slow to one ask. */
 	if (silent_prefix && !strncmp(line, silent_prefix, strlen(silent_prefix)))
 		return 0;
+	if (imported_pages && !strncmp(line, "add import ", 11u)) {
+		const char *from_at = strchr(line + 11u, ' ');
+		unsigned long from = from_at && from_at[1] >= '0' && from_at[1] <= '9' ? strtoul(from_at + 1, NULL, 10) : 0ul;
+		unsigned long next = from + 1u >= imported_pages ? 0ul : from + 1u;
+
+		if (imported_stuck && from)
+			next = from;
+		return (size_t)snprintf(reply, cap, "ok 1 0 0 0 0 0 0 %lu\n", next);
+	}
 	if (imported_next && !strncmp(line, "add import ", 11u) && strstr(line, " 256 /")) {
 		if (importing_view)
 			said_between = static_cast<fzn_notebook_view *>(importing_view)->status();
@@ -2134,6 +2147,26 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	      "items replaced by a later revision are said, their count summed");
 	imported_next = NULL;
 	imported = NULL;
+	/* AS MANY PAGES AS IT TAKES, sec 2044: pages end by their time (sec 2013),
+	 * so a large export is thousands of them. At 4096 the import was said
+	 * "Imported 4096 notes" and the rest never read. */
+	imported_pages = 5000ul;
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && !log.isEmpty()
+	              && log.last() == QStringLiteral("Imported 5000 notes; 0 were here already."),
+	      "an import of 5000 pages was not followed to its end");
+	if (failures && !log.isEmpty())
+		fprintf(stderr, "    [%s]\n", log.last().toUtf8().constData());
+	/* AND A NODE THAT DOES NOT MOVE ON is said, not taken for the end. */
+	imported_stuck = 1;
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && log.size() >= 2
+	              && log[log.size() - 2] == QStringLiteral("Imported 2 notes; 0 were here already.")
+	              && log.last().startsWith(QStringLiteral("The import stopped at entry 1: the node did not move on")),
+	      "a node naming the page it was asked from again was not said");
+	if (failures)
+		for (const QString &l : log.mid(log.size() > 3 ? log.size() - 3 : 0))
+			fprintf(stderr, "    [%s]\n", l.toUtf8().constData());
+	imported_stuck = 0;
+	imported_pages = 0ul;
 	(void)unlink(path);
 }
 

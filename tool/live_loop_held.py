@@ -78,9 +78,21 @@ def main(argv):
 			# b: AT 1 MS, both said.
 			os.environ["FZN_TUNE_LOOP_HELD_MS"] = "1"
 			r = daemon(run, "r1", r_dir, sock)
+			# EVERY PAGE TO ITS NEXT, sec 2044: a page ends by its 50 ms too (sec 2013),
+			# so 40 notes are one page or several by the host's load.
 			reply = ask(sock, "add import top " + take)
-			if not reply.startswith("ok 40 "):
-				raise failed("b: the import answered %r" % reply[:60])
+			got, pages = 0, 1
+			while True:
+				f = reply.split()
+				if len(f) < 9 or f[0] != "ok":
+					raise failed("b: the import's page %d answered %r" % (pages, reply[:60]))
+				got += int(f[1])
+				if f[8] == "0" or pages >= 40:
+					break
+				reply = ask(sock, "add import top %s %s" % (f[8], take))
+				pages += 1
+			if got != 40:
+				raise failed("b: 40 notes in %d pages imported %d: %r" % (pages, got, reply[:60]))
 			until = time.monotonic() + 30.0
 			while not (OWN in r.log() and ANSWERING in r.log()):
 				if time.monotonic() > until:

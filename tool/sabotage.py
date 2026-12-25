@@ -31483,6 +31483,20 @@ SABOTAGES = [
 		"an import page past its time goes on to its 256th entry, the host's loop held seconds -- sec 2013",
 	),
 	(
+		"import-next-skips-one",
+		"notes/import.c",
+		"\t\trun->stopped = 1;\n\t\trun->next = at;\n",
+		"\t\trun->stopped = 1;\n\t\trun->next = at + 1u;\n",
+		"a page that stops short names the entry after the one it stopped before, and every page loses a mail; make livecheck's live_events g4 -- sec 2044",
+	),
+	(
+		"notebook-view-import-pages-counted",
+		"gui/notebook_view.cpp",
+		"\t\t\t        if (next && next <= st->from) {\n",
+		"\t\t\t        if (st->page >= 4096) {\n",
+		"an import of more than 4096 pages, which pages ended by their time make of a large export, is said imported with the rest never read; notebook_view_test -- sec 2044",
+	),
+	(
 		"import-keys-afresh-each-page",
 		"notes/import.c",
 		"\t\theld_run++;\n\t\trun->keyed = 1;",

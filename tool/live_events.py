@@ -34,8 +34,9 @@ One daemon over one store, and clients of its local socket:
     g2 that mail purged, its photo's file goes with it (sec 1645)
     g3 an attachment purged, its file goes with it; one the library names,
        or another attachment, stays (sec 1726)
-    g4 an import that stops short of its end is among the host's jobs, and
-       gone when its last page ends it (sec 1729); an export the same
+    g4 an import that stops short of its end is among the host's jobs at
+       every page, followed to its NEXT, and gone when its last page ends
+       it, every mail in once (secs 1729, 2044); an export the same
        (sec 1730)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
@@ -506,19 +507,37 @@ def main(argv):
 				many = ask(sock, "add folder top many").split()
 				if len(many) != 2 or many[0] != "ok":
 					raise failed("g4: add folder answered %r" % many)
+				# EVERY PAGE TO ITS NEXT, sec 2044: a page ends by its count, its bytes or its
+				# 50 ms (sec 2013), so how many pages 300 take is the host's load, not the
+				# script's to assume. Each short page is among the jobs, at the NEXT it
+				# named; the 300 come in once each and the pages move on.
 				first = ask(sock, "add import %s %s" % (many[1], box)).split()
 				if len(first) < 9 or first[0] != "ok" or first[8] == "0":
 					raise failed("g4: a first page of 300 mails answered %r" % first[:9])
-				jobs = ask(sock, "rrpc jobs").replace("%20", " ").replace("%0a", "\n")
-				if "importing %s 0 entries" % first[8] not in jobs or "many.mbox" not in jobs:
-					raise failed("g4: the import part way was not among the jobs: %r" % jobs[:300])
-				rest = ask(sock, "add import %s %s %s" % (many[1], first[8], box)).split()
-				if len(rest) < 9 or rest[0] != "ok" or rest[8] != "0":
-					raise failed("g4: the last page answered %r" % rest[:9])
+				page, imported, already, pages = first, 0, 0, 1
+				while True:
+					imported += int(page[1])
+					already += int(page[2])
+					at = int(page[8])
+					if at == 0:
+						break
+					jobs = ask(sock, "rrpc jobs").replace("%20", " ").replace("%0a", "\n")
+					if "importing %d 0 entries" % at not in jobs or "many.mbox" not in jobs:
+						raise failed("g4: the import part way, at %d, was not among the jobs: %r" % (at, jobs[:300]))
+					if pages >= 300:
+						raise failed("g4: 300 mails took more than 300 pages, the last at %d" % at)
+					page = ask(sock, "add import %s %d %s" % (many[1], at, box)).split()
+					pages += 1
+					if len(page) < 9 or page[0] != "ok" or (page[8] != "0" and int(page[8]) <= at):
+						raise failed("g4: the page from %d answered %r" % (at, page[:9]))
+				if imported != 300 or already:
+					raise failed("g4: 300 mails in %d pages imported %d, %d of them held already"
+					             % (pages, imported, already))
 				jobs = ask(sock, "rrpc jobs").replace("%20", " ").replace("%0a", "\n")
 				if "importing" in jobs:
 					raise failed("g4: the import ended was still among the jobs: %r" % jobs[:300])
-				print("livecheck: g4: an import part way was among the host's jobs, and gone once it ended")
+				print("livecheck: g4: an import part way was among the host's jobs at every page, and gone "
+				      "once its last page, the %dth, ended it" % pages)
 				# AND AN EXPORT, sec 1730: the 300 written out a page at a time.
 				out = os.path.join(scratch, "many-out.mbox")
 				first = ask(sock, "get note %s mbox %s" % (many[1], out)).split()

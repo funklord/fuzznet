@@ -3947,8 +3947,24 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 			        else
 				        st->refused << name;
 		        }
-		        st->from = f.value(7).toULongLong();
-		        if (!st->from || st->page >= 4096) {
+		        /* AS MANY PAGES AS IT TAKES, sec 2044: a page ends by its time
+		         * too (sec 2013), some 15 mails against a store of 3000, so a
+		         * count of pages is no bound -- at 4096 a large export was said
+		         * "Imported" with the rest never read. A node that does not
+		         * move on is the bound, and is said. */
+		        {
+			        const qulonglong next = f.value(7).toULongLong();
+
+			        if (next && next <= st->from) {
+				        ended();
+				        fail(tr("The import stopped at entry %1: the node did not move on past it. "
+				                "Import the same file again to bring in the rest.")
+				                     .arg(st->from));
+				        return (int)FZN_WORK_DONE;
+			        }
+			        st->from = next;
+		        }
+		        if (!st->from) {
 			        ended();
 			        return (int)FZN_WORK_DONE;
 		        }
