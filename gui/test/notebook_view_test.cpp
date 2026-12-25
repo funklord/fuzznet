@@ -418,6 +418,9 @@ static bool settled(fzn_notebook_view &v, bool begun)
 	return begun;
 }
 
+/* A NOTE WHOSE READ IS REFUSED, by its id: `get note ID` alone (sec 2036). */
+static QString refused_note;
+
 static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 {
 	fzn_request_t request;
@@ -427,6 +430,8 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 	if ((n = draft_answer(line, reply, cap)) != 0)
 		return n;
 	asked++;
+	if (!refused_note.isEmpty() && QString::fromUtf8(line) == QStringLiteral("get note ") + refused_note)
+		return (size_t)snprintf(reply, cap, "error the store could not be read\n");
 	/* A PAGE PAST THE FIRST of a folder written out (sec 1657): what the
 	 * view said between pages. */
 	if (importing_view && !strncmp(line, "get note ", 9) && strstr(line, " vcf ")) {
@@ -2227,6 +2232,48 @@ static void test_a_note_opened_by_id_is_shown_in_its_folder(void)
 	delete scroller;
 }
 
+/* ITS FOLDER NOT REACHED, sec 2036 (fuzzypickles, b2a90b8b): a read up the
+ * folders refused, the list stayed in another folder and open_note said
+ * true, so "New event" on a day made the event there. False now, the note
+ * open, the list where it was, and said. */
+static void test_a_note_whose_folder_is_not_reached_says_so(void)
+{
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	QListWidget *list = w.findChild<QListWidget *>();
+	QString said, calendar, lunch;
+	auto enter = [&list](const QString &shown) {
+		const QList<QListWidgetItem *> rows = list ? list->findItems(shown, Qt::MatchExactly) : QList<QListWidgetItem *>();
+
+		if (!rows.isEmpty())
+			Q_EMIT list->itemClicked(rows.first());
+		return !rows.isEmpty();
+	};
+
+	w.set_notice([&said](const QString &line) { said = line; });
+	CHECK(w.new_folder(QStringLiteral("Calendar")) && w.new_folder(QStringLiteral("Plans")) && list,
+	      "fixture: two folders");
+	for (int i = 0; list && i < list->count(); i++)
+		if (list->item(i)->text() == QStringLiteral("Calendar/"))
+			calendar = w.listed_ids().value(i);
+	CHECK(!calendar.isEmpty() && enter(QStringLiteral("Calendar/")) && w.new_note(QStringLiteral("Lunch with Ada")),
+	      "fixture: a note in a folder");
+	lunch = w.open_id();
+	CHECK(w.ascend() && enter(QStringLiteral("Plans/")) && w.location() == QStringLiteral("Plans"),
+	      "fixture: the list in the other folder");
+	refused_note = calendar;
+	said.clear();
+	const bool opened = w.open_note(lunch);
+	refused_note.clear();
+	CHECK(!opened && w.open_id() == lunch && w.title_text() == QStringLiteral("Lunch with Ada")
+	              && w.location() == QStringLiteral("Plans"),
+	      "a note whose folder was not reached was said to be shown in its folder, or not opened");
+	CHECK(said.contains(QStringLiteral("its folder could not be found"))
+	              && said.contains(QStringLiteral("the store could not be read")) && said.contains(QStringLiteral("Plans")),
+	      "a folder not reached was not said, with why and where the list is");
+	CHECK(w.open_note(lunch) && w.location() == QStringLiteral("Calendar"), "once it answers, the note's folder was not shown");
+}
+
 static void test_a_note_is_cut_and_moved(void)
 {
 	QString folder, sub, note;
@@ -3432,6 +3479,7 @@ int main(int argc, char **argv)
 	test_history_is_listed_when_the_notes_move();
 	test_the_writes_go_in_binary();
 	test_a_note_opened_by_id_is_shown_in_its_folder();
+	test_a_note_whose_folder_is_not_reached_says_so();
 	test_a_note_is_cut_and_moved();
 	test_pinned_first_and_the_archive_apart();
 	test_a_refresh_keeps_the_readers_place();

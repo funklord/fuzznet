@@ -19547,8 +19547,8 @@ SABOTAGES = [
 	(
 		"open-note-stays-put",
 		'gui/notebook_view.cpp',
-		"\t} else if (!id.isEmpty() && folders_of(id, &path, &titles)) {\n",
-		"\t} else if (0) {\n",
+		"\t} else if (!id.isEmpty()) {\n\t\tif (shared()) {\n",
+		"\t} else if (0) {\n\t\tif (shared()) {\n",
 		"a meeting opened from the calendar leaves the notebook at the top, two folder names and nothing chosen -- sec 1663",
 	),
 	(
@@ -35853,6 +35853,20 @@ SABOTAGES = [
 		'\tif (file_read(line, "456789", root, &at, &len, path)) {\n',
 		'\tif (sscanf(line, "get file %64[4-9] %llu %llu %500s", root, &at, &len, path) == 4 && strlen(root) == 64) {\n',
 		'a fixture reading a file\'s ref as its root writes a file named by the length into the working directory; conversation_view_test -- sec 2036',
+	),
+	(
+		'notebook-folder-not-reached-true',
+		'gui/notebook_view.cpp',
+		'\treturn opened && reached;\n',
+		'\treturn opened;\n',
+		'a note opened whose folder was not reached is said to be in its folder, and a host acts in another; notebook_view_test -- sec 2036',
+	),
+	(
+		'notebook-folder-not-reached-silent',
+		'gui/notebook_view.cpp',
+		'\tif (opened && !reached)\n\t\tfail(',
+		'\tif (0)\n\t\tfail(',
+		'a note\'s folder not reached is not said; notebook_view_test -- sec 2036',
 	),
 ]
 

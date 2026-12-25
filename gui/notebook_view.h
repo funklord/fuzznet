@@ -136,7 +136,10 @@ public:
 	bool go_under();
 	QString under() const; /* the button's words, or empty */
 	/* A NOTE OPENED BY ID, sec 1663: the list shows its folder, its row
-	 * chosen, and the editor is scrolled into view. */
+	 * chosen, and the editor is scrolled into view. False where it was not
+	 * opened -- and where it was but its folder could not be reached, the
+	 * list left where it stood and that said (sec 2036), so that a host
+	 * does not then make something in the folder the list stands at. */
 	bool open_note(const QString &id);
 	/* A HOST THAT ANSWERS BINARY ITSELF, sec 1201 -- an in-process node, or
 	 * a test of one -- gives the view's typed client that answer, as the
@@ -293,7 +296,7 @@ private:
 	QStringList items_of(const QString &get, QList<bool> *ticks);
 	void set_status(const QString &text);
 	bool shared() const { return !m_tree.isEmpty(); }
-	bool folders_of(const QString &id, QStringList *path, QStringList *titles);
+	bool folders_of(const QString &id, QStringList *path, QStringList *titles, QString *why);
 	void reveal_open();
 	QListWidgetItem *row_of(const QString &id) const;
 	/* A note opened where the list already is: a row chosen. */

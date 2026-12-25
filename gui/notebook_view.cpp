@@ -3228,8 +3228,9 @@ bool fzn_notebook_view::ascend()
 
 /* WHERE A NOTE IS, sec 1663: its folders from the top down, by `get note`'s
  * parent, each with its title -- or false where one does not answer, or
- * the climb is past any notebook's depth or comes round again. */
-bool fzn_notebook_view::folders_of(const QString &id, QStringList *path, QStringList *titles)
+ * the climb is past any notebook's depth or comes round again, `why` then
+ * saying which (sec 2036). */
+bool fzn_notebook_view::folders_of(const QString &id, QStringList *path, QStringList *titles, QString *why)
 {
 	const QString top(64, QLatin1Char('0'));
 	QString at = id, detail;
@@ -3237,14 +3238,21 @@ bool fzn_notebook_view::folders_of(const QString &id, QStringList *path, QString
 
 	path->clear();
 	titles->clear();
+	why->clear();
 	for (depth = 0; depth < 64; depth++) {
 		/* `TYPE FLAGS CREATED EDITED PARENT blob|pending LENGTH REACHABLE
 		 * CONTESTED TITLE`: the parent fifth, the title after the ninth. */
-		if (ask(QStringLiteral("get note %1").arg(at), &detail) != 1)
+		const int asked = ask(QStringLiteral("get note %1").arg(at), &detail);
+		if (asked != 1) {
+			*why = asked < 0 ? tr("the node did not answer")
+			                 : detail.isEmpty() ? tr("the node refused to read a folder") : detail;
 			return false;
+		}
 		const QStringList f = detail.split(QLatin1Char(' '));
-		if (f.size() < 9)
+		if (f.size() < 9) {
+			*why = tr("the node's answer for a folder could not be read");
 			return false;
+		}
 		if (at != id) {
 			path->prepend(at);
 			titles->prepend(unescape(f.mid(9).join(QLatin1Char(' '))));
@@ -3252,9 +3260,12 @@ bool fzn_notebook_view::folders_of(const QString &id, QStringList *path, QString
 		at = f[4];
 		if (at == top)
 			return true;
-		if (at == id || path->contains(at))
+		if (at == id || path->contains(at)) {
+			*why = tr("its folders come round again");
 			return false;
+		}
 	}
+	*why = tr("its folders go deeper than any notebook");
 	return false;
 }
 
@@ -3289,6 +3300,8 @@ QListWidgetItem *fzn_notebook_view::row_of(const QString &id) const
 bool fzn_notebook_view::open_note(const QString &id)
 {
 	QStringList path, titles;
+	QString why;
+	bool reached = true;
 	/* NOT OVER AN EDIT, sec 2029, before the list goes to another folder --
 	 * and before its row is found, a save listing the folder afresh. */
 	if (id != m_open && !leave_edit())
@@ -3305,7 +3318,12 @@ bool fzn_notebook_view::open_note(const QString &id)
 		m_updating = true;
 		m_list->setCurrentItem(here);
 		m_updating = false;
-	} else if (!id.isEmpty() && folders_of(id, &path, &titles)) {
+	} else if (!id.isEmpty() && !(reached = folders_of(id, &path, &titles, &why))) {
+		/* ITS FOLDER NOT REACHED, sec 2036: the list stays where it was,
+		 * and says so below -- before, the note was opened and true
+		 * returned, and fuzzypickles' "New event" on a day then made the
+		 * event in whichever folder Notes stood at, a shared one perhaps. */
+	} else if (!id.isEmpty()) {
 		if (shared()) {
 			const int own = m_trees->findData(QString());
 
@@ -3323,7 +3341,12 @@ bool fzn_notebook_view::open_note(const QString &id)
 	const bool opened = open_here(id);
 
 	reveal_open();
-	return opened;
+	/* OPEN, BUT NOT IN ITS FOLDER: false, so that what was to be done in
+	 * the note's folder is not done in another, and said. */
+	if (opened && !reached)
+		fail(tr("The note is open, but its folder could not be found (%1); the list is still at %2.")
+		             .arg(why, location()));
+	return opened && reached;
 }
 
 bool fzn_notebook_view::open_version(const QString &id, int row)

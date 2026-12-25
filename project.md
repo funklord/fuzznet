@@ -100195,3 +100195,54 @@ trashed taken while purging, `notes_test`'s version asked in binary and keep in 
 code that replaced their sites (`notes-sync-index-skips-pending`, `notes-sync-pull-asked-only`,
 `notes-sync-pull-refuses-pending`, `notes-sync-purge-erases-for-admitted`,
 `notes-sync-take-only-admitted`, `rpc-notes-show-binary-unread`).
+
+## 2036. A file not sent is offered again, several say what came of each, and a note's folder not reached is said, 2026-12-25 {#not-sent-offered-again}
+
+Status:  settled 2026-12-25
+Decides: not-sent-offered-again
+
+From fuzzypickles' list read at b2a90b8b, in `gui/conversation_view.cpp`,
+`gui/notebook_view.cpp` and `gui/test/conversation_view_test.cpp`. Each was reproduced by a
+test that failed at 5e05ad27 before it was fixed.
+
+**A voice message, a photo or a pasted picture not sent could not be sent again.** A failure
+said why and nothing more, though the file was there: a voice message sat in a directory the
+next recording deleted, a pasted picture in one the next paste deleted. What this view makes
+to send now goes in a directory of its own, kept by its path (`m_kept`) until it is sent or let
+go; a failure, and a stop, offer **Send again** and, for what this view made, **Let it go**. A
+photo is the host's file, so it is offered again and never removed. Dismissing the notice
+leaves a kept file until the view closes; Let it go removes it at once; a pasted picture whose
+Send was never pressed is let go as the next is pasted, as before. `kept_files()` lists them,
+for a test.
+
+**Of several files, a failure was said over by the next one's "Sent".** `send_next_file` went
+on, the next file's progress and its "Sent" replaced the failure, and the person saw only the
+last. A batch is counted now: a failure stays beside the next one's progress, and once the
+last has gone what came of all is said -- "2 of 3 sent; bad.txt could not be sent: WHY", with
+Send again for those not sent, or "Sent all 3 files.". A batch is begun by `send_files_to` and
+by Send on what was dropped or pasted; a damaged picture held for the person's word goes on
+in the same count.
+
+**The test left a file named `101` in its working directory.** The fixtures read `get file REF
+OFFSET LENGTH PATH` as `%64[set] %llu %llu %s`; REF is the root, the key and the length run
+together, so the key ran into the offset, the length became the path, and the six pictures'
+read wrote `101`, a relative path. `file_read` reads REF whole; the test checks that its
+working directory gained no file.
+
+**A note opened whose folder was not reached returned true.** Where a read up the folders
+failed, `folders_of` gave false, the list stayed where it stood -- another folder, a shared
+tree perhaps -- and `open_note` returned true because the note itself was read, so
+fuzzypickles' "New event" on a day made the event in whichever folder Notes stood at. The
+note is still opened, but `open_note` returns false, and says "The note is open, but its
+folder could not be found (WHY); the list is still at WHERE.". A host that acts in the note's
+folder checks it.
+
+**Tests**: `conversation_view_test` (a voice message, a pasted picture and a photo refused,
+each offered again, sent from where it was kept and let go; three files with the middle one
+refused, then sent again alone, and two all sent; the working directory unchanged), and
+`notebook_view_test` (the Calendar folder's read refused while the list is at Plans).
+Sabotage: `conversation-failed-send-let-go`, `conversation-batch-counted-alone`,
+`conversation-send-again-not-offered`, `conversation-fixture-read-relative`,
+`notebook-folder-not-reached-true` and `notebook-folder-not-reached-silent`, each caught
+(and `conversation-drop-sent-unasked` and `open-note-stays-put` re-spelled for the new text,
+both caught).
