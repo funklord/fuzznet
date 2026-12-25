@@ -131,6 +131,11 @@ struct fzn_contact_devices_taken size=3
   fzn_contact_devices_taken.type         offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   fzn_contact_devices_taken.taken        offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
 
+struct fzn_contact_devices_told size=2..1538 mutate=Shifting
+  fzn_contact_devices_told.version       offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_told.type          offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_told.record        offset=AbsoluteStatic(0x02) size=Bounded(0, 1536) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
 struct fzn_contact_estate_item size=5..2972 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   fzn_contact_estate_item.kind           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_contact_estate_item.record_len     offset=AbsoluteStatic(0x01) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
