@@ -565,3 +565,48 @@ fzn_logger_err_t fzn_logger_retain_rings(const char *dir, const char *program,
 {
 	return retain_files(dir, program, 1, FZN_LOGGER_RINGS_KEPT, rules, n_rules, now_us, removed);
 }
+
+fzn_logger_err_t fzn_logger_segments(const char *dir, const char *program,
+                                     fzn_retain_segment_t **out, size_t *n)
+{
+	fzn_retain_segment_t *segs = NULL, *grown;
+	char path[FZN_LOGGER_PATH_MAX];
+	size_t cap = 0;
+	struct dirent *e;
+	DIR *d;
+
+	if (!dir || !out || !n || !program || !word_ok(program))
+		return FZN_LOGGER_ERR_MALFORMED;
+	*out = NULL;
+	*n = 0;
+	d = opendir(dir);
+	if (!d)
+		return FZN_LOGGER_ERR_FILE;
+	while ((e = readdir(d)) != NULL) {
+		const uint64_t at = segment_closed(e->d_name, program);
+		struct stat st;
+		int k;
+
+		if (at == 0u)
+			continue;
+		k = snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+		if (k <= 0 || (size_t)k >= sizeof(path) || stat(path, &st) != 0)
+			continue;
+		if (*n == cap) {
+			cap = cap ? cap * 2u : 64u;
+			if (!(grown = realloc(segs, cap * sizeof(*segs)))) {
+				free(segs);
+				(void)closedir(d);
+				*n = 0;
+				return FZN_LOGGER_ERR_FILE;
+			}
+			segs = grown;
+		}
+		segs[*n].closed_us = at;
+		segs[*n].bytes = st.st_size > 0 ? (uint64_t)st.st_size : 0u;
+		(*n)++;
+	}
+	(void)closedir(d);
+	*out = segs;
+	return FZN_LOGGER_OK;
+}

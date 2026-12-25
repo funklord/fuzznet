@@ -1197,3 +1197,173 @@ int fzn_retain_walk_judge(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_u
 		*step = thin;
 	return pruned && !kept;
 }
+
+/* ---- what a rule weighs, sec 2069 ---------------------------------------- */
+
+#define DAY_US (86400ull * 1000000ull)
+/* THE LONGEST HORIZON a long run is simulated to: fifty years, past which
+ * a keep is as good as forever. */
+#define WEIGH_HORIZON_MAX_US (50ull * 365ull * DAY_US)
+
+/* `a * b / c` without overflowing where the answer fits; UINT64_MAX where
+ * it does not. */
+static uint64_t mul_div(uint64_t a, uint64_t b, uint64_t c)
+{
+	long double r;
+
+	if (!c)
+		return 0;
+	/* AN ESTIMATE, so a long double's 64 bits of mantissa are enough. */
+	r = (long double)a * (long double)b / (long double)c;
+	return r >= 18446744073709551615.0L ? UINT64_MAX : (uint64_t)r;
+}
+
+/* THE RULES A WEIGHING PLANS WITH: an entry rule as a segment rule, a thin
+ * rule left out (it keeps a summary, so it is weighed as keeping all) --
+ * either makes the figures a bound. */
+static size_t weigh_rules(const fzn_retain_rule_t *in, size_t n, fzn_retain_rule_t *out, int *bound)
+{
+	size_t i, k = 0;
+
+	for (i = 0; i < n && k < FZN_RETAIN_RULES_MAX; i++) {
+		if (in[i].kind == FZN_RETAIN_THIN) {
+			*bound = 1;
+			continue;
+		}
+		out[k] = in[i];
+		if (fzn_retain_rule_selects_entries(&out[k])) {
+			out[k].levels = 0;
+			out[k].subsystem[0] = '\0';
+			out[k].match_len = 0;
+			*bound = 1;
+		}
+		k++;
+	}
+	return k;
+}
+
+/* HOW FAR BACK a rule reaches, in microseconds at `rate` bytes a day and
+ * segments of `seg` bytes; 0 for a policy. */
+static uint64_t rule_reach_us(const fzn_retain_rule_t *r, uint64_t rate, uint64_t seg)
+{
+	if (r->kind == FZN_RETAIN_POLICY)
+		return 0;
+	switch (r->limit) {
+	case FZN_RETAIN_AGE:
+		return r->value;
+	case FZN_RETAIN_SIZE:
+		return mul_div(r->value, DAY_US, rate);
+	case FZN_RETAIN_COUNT:
+		return mul_div(r->value > UINT64_MAX / (seg ? seg : 1u) ? UINT64_MAX : r->value * seg, DAY_US, rate);
+	}
+	return 0;
+}
+
+/* THE PLAN'S KEPT BYTES over `segs`, all and those closed within `inside`
+ * of `now_us`. */
+static fzn_retain_err_t kept_of(const char *program, const fzn_retain_segment_t *segs, size_t n,
+                                const fzn_retain_rule_t *rules, size_t n_rules, uint64_t now_us,
+                                uint8_t *gone, uint64_t inside, uint64_t *all, uint64_t *within_us)
+{
+	fzn_retain_err_t err = fzn_retain_plan(program, segs, n, rules, n_rules, now_us, gone);
+	size_t i;
+
+	*all = 0;
+	if (within_us)
+		*within_us = 0;
+	if (err != FZN_RETAIN_OK)
+		return err;
+	for (i = 0; i < n; i++) {
+		if (gone[i])
+			continue;
+		*all += segs[i].bytes;
+		if (within_us && (segs[i].closed_us >= now_us || now_us - segs[i].closed_us <= inside))
+			*within_us += segs[i].bytes;
+	}
+	return FZN_RETAIN_OK;
+}
+
+fzn_retain_err_t fzn_retain_weigh(const char *program, const fzn_retain_segment_t *segments,
+                                  size_t n, uint64_t rate_hint, uint64_t segment_hint,
+                                  const fzn_retain_rule_t *now, size_t n_now,
+                                  const fzn_retain_rule_t *then, size_t n_then,
+                                  uint64_t now_us, fzn_retain_weight_t *out)
+{
+	fzn_retain_rule_t a[FZN_RETAIN_RULES_MAX], b[FZN_RETAIN_RULES_MAX];
+	fzn_retain_segment_t *syn = NULL;
+	uint8_t *gone = NULL;
+	uint64_t oldest = now_us, seg, h1 = 7u * DAY_US, h2, step, k1, k2, base;
+	size_t na, nb, i, k;
+	fzn_retain_err_t err = FZN_RETAIN_ERR_MALFORMED;
+
+	if (!out || !program || (!segments && n) || (!now && n_now) || (!then && n_then)
+	    || n_now > FZN_RETAIN_RULES_MAX || n_then > FZN_RETAIN_RULES_MAX)
+		return FZN_RETAIN_ERR_MALFORMED;
+	memset(out, 0, sizeof(*out));
+	na = weigh_rules(now, n_now, a, &out->bound);
+	nb = weigh_rules(then, n_then, b, &out->bound);
+	for (i = 0; i < n; i++) {
+		out->held += segments[i].bytes;
+		if (segments[i].closed_us < oldest)
+			oldest = segments[i].closed_us;
+	}
+	/* THE RATE, from what the segments span: a minute at least, two
+	 * segments at least, or the hint. */
+	out->rate = rate_hint;
+	if (n >= 2u && now_us > oldest && now_us - oldest >= 60u * 1000000u)
+		out->rate = mul_div(out->held, DAY_US, now_us - oldest);
+	seg = n ? out->held / n : segment_hint;
+	if (!seg)
+		seg = 1u;
+	gone = malloc((n > FZN_RETAIN_WEIGH_SEGMENTS ? n : FZN_RETAIN_WEIGH_SEGMENTS) + 1u);
+	syn = malloc(FZN_RETAIN_WEIGH_SEGMENTS * sizeof(*syn));
+	if (!gone || !syn)
+		goto done;
+	/* AT ONCE: the plan over the segments as they are. */
+	if ((err = kept_of(program, segments, n, a, na, now_us, gone, 0, &out->kept_now, NULL)) != FZN_RETAIN_OK
+	    || (err = kept_of(program, segments, n, b, nb, now_us, gone, 0, &out->kept_then, NULL)) != FZN_RETAIN_OK)
+		goto done;
+	if (!out->rate)
+		goto done;
+	/* IN THE LONG RUN: a history simulated twice as far back as the
+	 * furthest any rule reaches, a week at least and as far as the
+	 * segments held, at the rate, in segments of the mean size or as
+	 * many as FZN_RETAIN_WEIGH_SEGMENTS hold. */
+	if (now_us - oldest > h1)
+		h1 = now_us - oldest;
+	for (i = 0; i < na + nb; i++) {
+		const uint64_t r = rule_reach_us(i < na ? &a[i] : &b[i - na], out->rate, seg);
+
+		if (r > h1)
+			h1 = r;
+	}
+	if (h1 > WEIGH_HORIZON_MAX_US)
+		h1 = WEIGH_HORIZON_MAX_US;
+	h2 = 2u * h1;
+	step = mul_div(seg, DAY_US, out->rate);
+	if (!step)
+		step = 1u;
+	k = (size_t)(h2 / step >= FZN_RETAIN_WEIGH_SEGMENTS ? FZN_RETAIN_WEIGH_SEGMENTS : h2 / step + 1u);
+	if (k == FZN_RETAIN_WEIGH_SEGMENTS) {
+		step = h2 / (k - 1u);
+		seg = mul_div(out->rate, step, DAY_US);
+	}
+	/* ON A CLOCK OF ITS OWN, past the history's start: only ages count. */
+	base = h2 + DAY_US;
+	for (i = 0; i < k; i++) {
+		syn[i].closed_us = base - (uint64_t)i * step;
+		syn[i].bytes = seg;
+	}
+	if ((err = kept_of(program, syn, k, a, na, base, gone, h1, &k2, &k1)) != FZN_RETAIN_OK)
+		goto done;
+	out->steady_now = k1;
+	out->grows_now = k2 > k1 + seg ? mul_div(k2 - k1, DAY_US, h2 - h1) : 0u;
+	if ((err = kept_of(program, syn, k, b, nb, base, gone, h1, &k2, &k1)) != FZN_RETAIN_OK)
+		goto done;
+	out->steady_then = k1;
+	out->grows_then = k2 > k1 + seg ? mul_div(k2 - k1, DAY_US, h2 - h1) : 0u;
+done:
+	free(gone);
+	free(syn);
+	return err;
+}

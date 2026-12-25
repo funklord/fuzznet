@@ -411,4 +411,46 @@ int fzn_retain_walk_judge(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_u
                           fzn_entry_level_t level, const char *subsystem, const uint8_t *text,
                           size_t text_len, uint64_t bytes, uint64_t *step);
 
+/* ---- what a rule weighs, sec 2069 -------------------------------------- */
+
+/* WHAT ONE SERIES OF SEGMENTS WEIGHS under the rules now and the rules then
+ * -- the same set with one rule more -- the holder's "see the load created
+ * by a new rule, beforehand" (2026-12-25). All in bytes; a rate a day. */
+typedef struct fzn_retain_weight {
+	uint64_t held;        /* closed bytes on disk now */
+	uint64_t rate;        /* bytes written a day, measured, or the hint */
+	uint64_t kept_now;    /* closed bytes the rules now keep at their next pass */
+	uint64_t kept_then;   /* and the rules then */
+	uint64_t steady_now;  /* held once the rules have run a long while */
+	uint64_t steady_then;
+	uint64_t grows_now;   /* bytes a day what is held grows by without end; 0 bounded */
+	uint64_t grows_then;
+	/* AN ENTRY RULE (a level, subsystem or text) or a thin rule weighed
+	 * as though it took or kept whole segments: the figures are a bound,
+	 * the most the rule could change, not what it will. */
+	int bound;
+} fzn_retain_weight_t;
+
+/* THE LONGEST HISTORY WEIGHED: the synthetic segments a long run is
+ * simulated over. Past it a segment stands for several, so a count rule is
+ * weighed coarsely. */
+#define FZN_RETAIN_WEIGH_SEGMENTS 16384u
+
+/* ONE SERIES WEIGHED: `program`'s `n` closed segments under `now` and
+ * `then`, rules already selected for the series (this host's own log, a
+ * copy's source, the archive). AT ONCE by the plan over the segments as
+ * they are; IN THE LONG RUN by the same plan over a history simulated at
+ * the measured rate -- segments of the mean size, back twice the longest
+ * limit either set names -- so a keep, a prune, a policy and their mix are
+ * judged by the code that applies them. What the rules keep past the
+ * first half of that history is growth without end, said a day.
+ * `rate_hint` stands in for the rate where fewer than two segments, or less
+ * than a minute of them, say it; `segment_hint` for the segment size where
+ * none is held. */
+fzn_retain_err_t fzn_retain_weigh(const char *program, const fzn_retain_segment_t *segments,
+                                  size_t n, uint64_t rate_hint, uint64_t segment_hint,
+                                  const fzn_retain_rule_t *now, size_t n_now,
+                                  const fzn_retain_rule_t *then, size_t n_then,
+                                  uint64_t now_us, fzn_retain_weight_t *out);
+
 #endif /* FZN_LOG_RETAIN_H */

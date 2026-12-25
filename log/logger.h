@@ -136,4 +136,12 @@ fzn_logger_err_t fzn_logger_retain_rings(const char *dir, const char *program,
 fzn_logger_err_t fzn_logger_programs(const char *dir, char (*out)[FZN_ENTRY_WORD_MAX + 1u],
                                      size_t max, size_t *n);
 
+/* THE CLOSED SEGMENTS OF `program` in `dir`, as `fzn_logger_retain` plans
+ * over them -- each one's closing time and size -- into a buffer this
+ * allocates, `*out` (freed by the caller; NULL for none), `*n` of them.
+ * Nothing is read or removed: what a rule would weigh is asked of these
+ * (sec 2069). */
+fzn_logger_err_t fzn_logger_segments(const char *dir, const char *program,
+                                     fzn_retain_segment_t **out, size_t *n);
+
 #endif /* FZN_LOG_LOGGER_H */

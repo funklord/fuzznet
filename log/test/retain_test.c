@@ -1006,6 +1006,142 @@ static void test_policies(void)
 	      "a policy scoped to another host reaches only it, and keep still wins there");
 }
 
+/* ---- what a rule weighs, sec 2069 ---------------------------------------- */
+
+#define HOUR (3600ull * 1000000ull)
+#define SIM_MAX 4096u
+
+static uint32_t sim_seed;
+
+/* A SEGMENT'S BYTES, a megabyte give or take a fifth, as a daemon's vary. */
+static uint64_t jittered(void)
+{
+	sim_seed = sim_seed * 1103515245u + 12345u;
+	return 838861u + (uint64_t)((sim_seed >> 8) % 419430u);
+}
+
+/* THE FIXTURE STORE: `hours` of segments, one an hour, ending at `now`. */
+static size_t fixture(fzn_retain_segment_t *s, size_t hours, uint64_t now)
+{
+	size_t i;
+
+	for (i = 0; i < hours; i++) {
+		s[i].closed_us = now - (uint64_t)(hours - 1u - i) * HOUR;
+		s[i].bytes = jittered();
+	}
+	return hours;
+}
+
+/* MEASURED: the rules run for `days` more on the fixture, a segment written
+ * each hour and the plan applied after it, as the daemon's rounds do --
+ * what is held at the end. */
+static uint64_t run_for(fzn_retain_segment_t *s, size_t n, const fzn_retain_rule_t *r, size_t nr,
+                        uint64_t now, size_t days)
+{
+	uint8_t gone[SIM_MAX];
+	uint64_t held = 0;
+	size_t h, i, k;
+
+	for (h = 1; h <= days * 24u; h++) {
+		if (n == SIM_MAX)
+			return UINT64_MAX; /* held more than the run can: grows */
+		s[n].closed_us = now + (uint64_t)h * HOUR;
+		s[n].bytes = jittered();
+		n++;
+		if (fzn_retain_plan("fuzznetd", s, n, r, nr, now + (uint64_t)h * HOUR, gone) != FZN_RETAIN_OK)
+			return 0;
+		for (i = 0, k = 0; i < n; i++)
+			if (!gone[i])
+				s[k++] = s[i];
+		n = k;
+	}
+	for (i = 0; i < n; i++)
+		held += s[i].bytes;
+	return held;
+}
+
+/* WITHIN A FACTOR of 1.25 either way: the estimate's stated accuracy. */
+static int near(uint64_t estimate, uint64_t measured)
+{
+	return estimate * 4u <= measured * 5u && measured * 4u <= estimate * 5u;
+}
+
+static void test_weigh(void)
+{
+	static fzn_retain_segment_t s[SIM_MAX];
+	const uint64_t now = 400ull * DAY;
+	fzn_retain_rule_t now_rules[4], then_rules[4];
+	fzn_retain_weight_t w;
+	size_t n;
+
+	/* NO RULES NOW, `prune * age 3d` THEN: ten days held, three kept. */
+	sim_seed = 7u;
+	n = fixture(s, 240u, now);
+	then_rules[0] = rule("prune * age 3d");
+	CHECK(fzn_retain_weigh("fuzznetd", s, n, 0, 0, now_rules, 0, then_rules, 1, now, &w) == FZN_RETAIN_OK
+	              && w.kept_now == w.held && w.kept_then < w.held / 3u && w.kept_then > w.held / 4u
+	              && w.grows_now >= w.rate * 9u / 10u && w.grows_now <= w.rate && !w.grows_then && !w.bound,
+	      "a prune by age weighed: everything kept and growing now, a third of ten days kept then, and "
+	      "the growth gone");
+	{
+		const uint64_t steady = w.steady_then, measured = run_for(s, n, then_rules, 1, now, 30u);
+
+		CHECK(near(steady, measured), "the long run of `prune * age 3d` within a factor of 1.25 of 30 "
+		                              "days of the rules run on the fixture store");
+	}
+	/* A SIZE: what is held stops at it. */
+	sim_seed = 11u;
+	n = fixture(s, 240u, now);
+	then_rules[0] = rule("prune * size 100M");
+	CHECK(fzn_retain_weigh("fuzznetd", s, n, 0, 0, now_rules, 0, then_rules, 1, now, &w) == FZN_RETAIN_OK
+	              && !w.grows_then && near(w.steady_then, run_for(s, n, then_rules, 1, now, 30u)),
+	      "a prune by size: bounded, and the long run within a factor of 1.25 of the rules run");
+	/* A COUNT. */
+	sim_seed = 13u;
+	n = fixture(s, 240u, now);
+	then_rules[0] = rule("prune * count 48");
+	CHECK(fzn_retain_weigh("fuzznetd", s, n, 0, 0, now_rules, 0, then_rules, 1, now, &w) == FZN_RETAIN_OK
+	              && near(w.steady_then, run_for(s, n, then_rules, 1, now, 30u)),
+	      "a prune by count: the long run within a factor of 1.25 of the rules run");
+	/* A KEEP UNDER A DROP POLICY: a month held, where a week is now. */
+	sim_seed = 17u;
+	n = fixture(s, 240u, now);
+	now_rules[0] = rule("policy log drop");
+	now_rules[1] = rule("keep * age 7d");
+	then_rules[0] = now_rules[0];
+	then_rules[1] = now_rules[1];
+	then_rules[2] = rule("keep * age 30d");
+	CHECK(fzn_retain_weigh("fuzznetd", s, n, 0, 0, now_rules, 2, then_rules, 3, now, &w) == FZN_RETAIN_OK
+	              && !w.grows_now && !w.grows_then && w.steady_then > 3u * w.steady_now
+	              && near(w.steady_then, run_for(s, n, then_rules, 3, now, 40u)),
+	      "a keep of a month under a drop policy weighs four times a week's, within 1.25 of the rules run");
+	/* A KEEP FOR TEN YEARS beside a prune of a week: the keep wins, and the
+	 * long run is ten years' worth, simulated coarsely. */
+	sim_seed = 19u;
+	n = fixture(s, 240u, now);
+	now_rules[0] = rule("prune * age 7d");
+	then_rules[0] = now_rules[0];
+	then_rules[1] = rule("keep * age 3650d");
+	CHECK(fzn_retain_weigh("fuzznetd", s, n, 0, 0, now_rules, 1, then_rules, 2, now, &w) == FZN_RETAIN_OK
+	              && !w.grows_then && w.steady_then / w.rate >= 3600u && w.steady_then / w.rate <= 3700u
+	              && w.steady_now / w.rate >= 6u && w.steady_now / w.rate <= 8u,
+	      "a keep of ten years over a prune of a week: ten years' worth then, a week now");
+	/* AN ENTRY RULE is weighed as its segments: a bound. */
+	then_rules[0] = rule("prune * level=DT age 1d");
+	CHECK(fzn_retain_weigh("fuzznetd", s, n, 0, 0, now_rules, 1, then_rules, 1, now, &w) == FZN_RETAIN_OK && w.bound,
+	      "a rule over entries is weighed as a bound");
+	/* NOTHING HELD: the hints. */
+	then_rules[0] = rule("keep * age 30d");
+	CHECK(fzn_retain_weigh("fuzznetd", s, 0, 1000000u, 65536u, now_rules, 0, then_rules, 1, now, &w) == FZN_RETAIN_OK
+	              && w.rate == 1000000u && !w.held && w.grows_then >= 900000u,
+	      "with nothing held the rate given stands in, and everything kept grows");
+	CHECK(fzn_retain_weigh("fuzznetd", s, 0, 0, 0, now_rules, 0, then_rules, 1, now, &w) == FZN_RETAIN_OK
+	              && !w.rate && !w.steady_then && !w.grows_then,
+	      "with nothing held and no rate there is nothing to weigh");
+	CHECK(fzn_retain_weigh("fuzznetd", s, 1, 0, 0, NULL, 1, then_rules, 1, now, &w) == FZN_RETAIN_ERR_MALFORMED,
+	      "no rules where some are counted is refused");
+}
+
 int main(void)
 {
 	test_lines();
@@ -1024,6 +1160,7 @@ int main(void)
 	test_thin_summary();
 	test_archive_rules();
 	test_policies();
+	test_weigh();
 	if (failures) {
 		fprintf(stderr, "retain_test: %d of %d checks failed\n", failures, checks);
 		return 1;
