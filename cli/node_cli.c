@@ -6475,7 +6475,21 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 		else if (strcmp(cmd, "estate-succession-confirm") == 0)
 			rc = fzn_rpc_succession_confirm(&g_call, key_given, n);
 		else if (strcmp(cmd, "estate-vote") == 0) rc = fzn_rpc_vote_against(&g_call, key_given, n);
-		else rc = fzn_rpc_root_change(&g_call, strcmp(cmd, "estate-root-add") == 0, key_given, n);
+		else {
+			/* SIGNED, AND NOT YET SO, sec 2034 (and sec 2026's removal): "done" was said where k
+			 * wanted more of those in charge. */
+			const int add = strcmp(cmd, "estate-root-add") == 0;
+			size_t wants = 0;
+			rc = fzn_rpc_root_change_wants(&g_call, add, key_given, n, &wants);
+			if (rc == FZN_RPC_OK && wants) {
+				printf(add ? "signed: %.16s is not in charge until %zu more of your devices in charge put it in too. "
+				             "Run estate-root-add --key %s on another of them\n"
+				           : "signed: %.16s stays in charge until %zu more of your devices in charge take it out too. "
+				             "Run estate-root-remove --key %s on another of them\n",
+				       key_given, wants, key_given);
+				return 1;
+			}
+		}
 	} else if (strcmp(cmd, "estate-quorum") == 0) {
 		unsigned long long k = 0;
 		if (parse_count(o->value, 255, &k) != 0 || k == 0) {
@@ -6902,6 +6916,18 @@ static void host_line(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 	printf(" %s\n", cli_safe(e->address, &sa));
 }
 
+/* THIS DEVICE'S OWN ALARM THAT IT IS OUT, sec 2034: its text, where it stands. */
+typedef struct {
+	char host[17];
+	char text[257];
+} self_out_t;
+
+static void self_out_seen(void *ctx, const fzn_rpc_alarm_t *a) {
+	self_out_t *o = ctx;
+	if (!strcmp(a->subject, "fzn.trust.self") && !strcmp(a->host, o->host) && strcmp(a->level, "clear") != 0)
+		snprintf(o->text, sizeof o->text, "%s", a->text);
+}
+
 static int do_host_list(void) {
 	/* EVERY SIBLING, however many (sec 1825). */
 	static host_list_t l;
@@ -6909,6 +6935,21 @@ static int do_host_list(void) {
 	const int rc = fzn_rpc_siblings_each(&g_call, host_line, &l);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	if (l.n == 0) printf("(no siblings registered)\n");
+	/* TAKEN OUT AND TOLD SO, sec 2034: the others are listed as this device last had them, valid,
+	 * and would be read as standing. */
+	{
+		char mine[65];
+		self_out_t o;
+		memset(&o, 0, sizeof o);
+		if (own_key(mine)) {
+			snprintf(o.host, sizeof o.host, "%.16s", mine);
+			if (fzn_rpc_alarm_list(&g_call, self_out_seen, &o) == FZN_RPC_OK && o.text[0]) {
+				cli_safe_t st;
+				printf("this device is out: %s\n", cli_safe(o.text, &st));
+				return 0;
+			}
+		}
+	}
 	say_if_alone_in_charge(l.key, l.name);
 	return 0;
 }
@@ -7249,8 +7290,18 @@ static int do_client_remove(const cli_opts_t *o) {
 
 /* A PERSON'S BUTTON, sec 1931. */
 static int do_halt(int on) {
-	const int rc = on ? fzn_rpc_halt(&g_call) : fzn_rpc_unhalt(&g_call);
+	size_t wants = 0;
+	const int rc = fzn_rpc_halt_wants(&g_call, on, &wants);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* SIGNED, AND NOT YET SO, sec 2034: "halted" was said where k wanted more. */
+	if (wants) {
+		printf(on ? "not halted yet: it takes %zu more of your devices in charge. Run estate-halt on another of them "
+		            "too; until then nothing is halted\n"
+		          : "the halt stands until %zu more of the devices that pressed it take it back: run estate-halt-end "
+		            "there too\n",
+		       wants);
+		return 1;
+	}
 	printf(on ? "halted: nobody has a say in who is in charge until two of your devices, or one and the spare, take the lost one out\n"
 	          : "the halt is taken back\n");
 	return 0;

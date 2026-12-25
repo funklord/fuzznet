@@ -18,7 +18,7 @@
 endian big
 
 enum fzn_members_type : u8 unknown=error
-  members_query=11 members=12
+  members_query=11 members=12 members_out=13
 
 struct fzn_members_hop size=179
   @0x0000   179       u8         bytes  big
@@ -27,6 +27,12 @@ struct fzn_members_member size=212..1465
   @0x0000   32        u8         key  big
   @0x0020   1         u8         hop_count  min=1 max=8
   @0x0021   179..1432 fzn_members_hop hops  big sized-by=hop_count
+
+struct fzn_members_out size=5..3904
+  @0x0000   1         u8         version  must_eq=9
+  @0x0001   1         fzn_members_type type  must_eq=13
+  @0x0002   2         u16        record_len  big min=1 max=3900
+  @0x0004   1..3900   u8         record  sized-by=record_len
 
 struct fzn_members_page size=7..373582
   @0x0000   1         u8         version  must_eq=9

@@ -21,6 +21,12 @@ struct fzn_members_member size=212..1465 mutate=Shifting atomic=NonAtomic
   fzn_members_member.hops[]              offset=FrameStatic(0x00) size=Fixed(179) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_members_member.hops[].bytes        offset=FrameStatic(0x00) size=Fixed(179) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
+struct fzn_members_out size=5..3904 mutate=Shifting repr=ValueConverted
+  fzn_members_out.version                offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_out.type                   offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_out.record_len             offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_members_out.record                 offset=AbsoluteStatic(0x04) size=Bounded(1, 3900) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
 struct fzn_members_page size=7..373582 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_members_page.version               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_members_page.type                  offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord

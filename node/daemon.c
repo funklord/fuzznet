@@ -58,6 +58,8 @@
 #include "../wire/generated/rrpc_local.h"
 #include "../wire/generated/rrpc_local_build.h"
 #include "../wire/generated/address.h"
+#include "../wire/generated/members_wire.h"
+#include "../wire/generated/members_wire_build.h"
 #include "../wire/generated/address_build.h"
 #include "talk.h"
 #include "routing.h"
@@ -2128,6 +2130,58 @@ static void caller_answered(void *ctx, const fzn_caller_t *caller, uint32_t msg,
 	fzn_meter_count(&traffic, FZN_METER_OTHER, peer, NULL, 0u, 0u, len, wall_clock());
 }
 
+/* ONE TAKEN OUT, TOLD, sec 2034: a device this host refuses, that was in charge and is not, is
+ * answered with the record of the trusted set that took it out -- whole, so that it judges it by
+ * its own set's signatures and takes nothing on this host's word. It was answered nothing, read
+ * every silence as a host away, and listed the others valid and itself in charge. Once a minute
+ * for each, at the most: what it asks meanwhile is answered as before, by silence. */
+static fzn_node_admin_t *running_admin;
+
+static size_t out_told(const uint8_t sender[FZN_PUBKEY_LEN], uint8_t *reply, size_t reply_cap)
+{
+	static struct {
+		uint8_t key[FZN_PUBKEY_LEN];
+		uint64_t at;
+	} told[16];
+	static size_t next;
+	const fzn_node_trusted_t *const t = running_admin && running_admin->roots ? &running_admin->roots->trusted : NULL;
+	const fzn_trusted_set_record_t *r, *b = NULL;
+	const uint64_t now = mono_ms();
+	uint32_t wrote = 0;
+	size_t i;
+
+	if (!t || !t->now || !sender || fzn_trusted_set_member(t->now, sender) || !fzn_node_trusted_member(t, sender))
+		return 0;
+	/* THE RECORD THAT TOOK IT OUT: the first on the line in force without it, after one with it. */
+	for (r = t->now; r; r = b) {
+		b = fzn_trusted_set_before(t->records, t->count, r);
+		if (b && fzn_trusted_set_member(b, sender))
+			break;
+	}
+	if (!r || !b)
+		return 0;
+	for (i = 0; i < sizeof(told) / sizeof(told[0]); i++)
+		if (told[i].at && !memcmp(told[i].key, sender, FZN_PUBKEY_LEN) && now - told[i].at < 60000u)
+			return 0;
+	if (fzn_members_wire_fzn_members_out_build(reply, reply_cap > UINT32_MAX ? UINT32_MAX : (uint32_t)reply_cap, FZN_CMD_MEMBERS,
+	                                           FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_OUT, t->rows[r - t->records].bytes,
+	                                           (uint32_t)t->rows[r - t->records].len, &wrote)
+	    != SITU_OK) {
+		say(FZN_ENTRY_WARNING, "node/roots",
+		    "%02x%02x%02x%02x, taken out of charge, asked and was not told so: the record that took it out, %zu bytes, "
+		    "does not fit an answer of %zu",
+		    sender[0], sender[1], sender[2], sender[3], t->rows[r - t->records].len, reply_cap);
+		return 0;
+	}
+	memcpy(told[next].key, sender, FZN_PUBKEY_LEN);
+	told[next].at = now ? now : 1u;
+	next = (next + 1u) % (sizeof(told) / sizeof(told[0]));
+	say(FZN_ENTRY_NOTE, "node/roots",
+	    "%02x%02x%02x%02x, taken out of charge and refused here, asked: told so, with the record that took it out", sender[0],
+	    sender[1], sender[2], sender[3]);
+	return wrote;
+}
+
 /* EVERY REMOTE REQUEST ANSWERED, metered, sec 685: what came in and what
  * went back, as the request's family, by where it came from. */
 static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const fzn_opened_t *req,
@@ -2154,6 +2208,8 @@ static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const f
 	         && fzn_pressure_turn_class(family) != FZN_TURN_CLASSES
 	         && !fzn_pressure_turn(&host_turns, fzn_pressure_turn_class(family), wall_clock()))
 		n = fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "this host is taking turns");
+	else if (req && result == FZN_NODE_REMOTE_DENIED && (n = out_told(req->sender, reply, reply_cap)) > 0)
+		;
 	else
 		n = fzn_node_admin_remote(ctx, result, req, reply, reply_cap);
 	if (req) {
@@ -2961,6 +3017,52 @@ static int status_refused(const uint8_t *reply, size_t len)
 	return reply && fzn_status_read(reply, len, &got, NULL, NULL) && got != FZN_STATUS_OK;
 }
 
+/* TOLD THIS DEVICE IS OUT, sec 2034: the record of the trusted set that took it out, as a host
+ * that refuses it answers. Taken as any record of the set is, its signatures judged by the set
+ * held here: one not signed by enough of it changes nothing, and is said. `told_out_by` the host
+ * that told, by where it was reached; the alarm `fzn.trust.self` says it while this device is out. */
+static char told_out_by[FZN_UDP_HOST_MAX + 8u];
+static const fzn_node_identity_t *contact_id;
+
+static void out_heard(const char *host, const uint8_t *reply, size_t reply_len)
+{
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	const fzn_trusted_set_record_t *was;
+	situ_msg_t m;
+	situ_view_t v;
+	fzn_node_roots_err_t err;
+
+	if (!reply || reply_len < 4u || reply_len > UINT32_MAX || reply[0] != FZN_CMD_MEMBERS
+	    || reply[1] != (uint8_t)FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_OUT || !roots || !running_admin->store)
+		return;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+	if (fzn_members_wire_fzn_members_out_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+	    || fzn_members_wire_fzn_members_out_validate(v) != SITU_OK) {
+		say(FZN_ENTRY_WARNING, "node/roots", "%s said this device is out, in an answer that does not read", host ? host : "a peer");
+		return;
+	}
+	was = roots->trusted.now;
+	err = fzn_node_roots_learn_trusted(roots, running_admin->store, fzn_members_wire_fzn_members_out_record_ptr(v),
+	                                   fzn_members_wire_fzn_members_out_record_len(v), NULL);
+	if (err != FZN_NODE_ROOTS_OK) {
+		say(FZN_ENTRY_WARNING, "node/roots", "%s said this device is out, with a record of the trusted set refused here: %s",
+		    host ? host : "a peer", fzn_node_roots_err_str(err));
+		return;
+	}
+	if (!contact_id || fzn_node_roots_in_charge(roots, contact_id->pubkey)
+	    || (roots->key_held && fzn_node_roots_in_charge(roots, roots->key))) {
+		say(FZN_ENTRY_WARNING, "node/roots", "%s said this device is out, and the record it sent leaves it in charge here",
+		    host ? host : "a peer");
+		return;
+	}
+	if (!told_out_by[0] || roots->trusted.now != was)
+		say(FZN_ENTRY_WARNING, "node/roots",
+		    "%s told this device it is out: the record of the trusted set that took it out is taken, signed by enough "
+		    "of those in charge, and this device has no say any more",
+		    host ? host : "a peer");
+	(void)snprintf(told_out_by, sizeof(told_out_by), "%s", host ? host : "a peer");
+}
+
 static void said_refusal(const char *host, const uint8_t *reply, size_t reply_len)
 {
 	const uint8_t *detail = NULL;
@@ -3333,6 +3435,7 @@ static int peer_ask(void *ctx, const uint8_t *request, size_t request_len, uint8
 	if (asking->pt)
 		silent_heard(asking->pt);
 	said_refusal(asking->host, reply, *reply_len);
+	out_heard(asking->host, reply, *reply_len);
 	return 1;
 }
 
@@ -3741,6 +3844,7 @@ static void meter_answer(struct meter *m, const uint8_t *reply, size_t reply_len
 		else if (m->pt)
 			way_answered(m->pt);
 		said_refusal(m->host, reply, reply_len);
+		out_heard(m->host, reply, reply_len);
 	} else if (m->pt && m->silences) {
 		silent_mark(m->pt);
 	} else if (m->pt) {
@@ -10496,6 +10600,13 @@ static void wave1_alarms(uint64_t now)
 		                         "two devices in charge have each taken the other out, so neither counts. On "
 		                         "another that is in charge, take out the one that is lost; with no other, "
 		                         "mark it lost on each device you have");
+	/* NEITHER, BY THE SET IN FORCE: cleared now, sec 2034, not after the minutes a pass after a start
+	 * keeps what it did not hear -- this check needs no other to have run, and a halt lifted soon
+	 * after a start was still said to stand. */
+	else if (running_admin && running_admin->roots && running_admin->roots->trusted.now
+	         && fzn_node_alarm_clear(&node_alarms, "fzn.trust") > 0)
+		say(FZN_ENTRY_NOTE, "node/roots", "nothing is halted, and no two in charge stand against each other: the alarm "
+		                                  "that said so is cleared");
 	/* A CONTACT THAT FINDS THIS ESTATE IN A FIGHT, sec 2032: it goes by neither side, and so
 	 * what it sends goes to every device of either -- the one taken out here among them. */
 	{
@@ -10730,6 +10841,19 @@ static void out_alarms(void)
 	const fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
 	const fzn_trusted_set_record_t *now = roots ? roots->trusted.now : NULL;
 	size_t i, j;
+
+	/* THIS DEVICE, TOLD IT IS OUT and out by the record it was sent (sec 2034): said here, where
+	 * nothing else would -- its siblings listed valid, itself in charge. Let back in, not. */
+	if (told_out_by[0] && roots && contact_id) {
+		if (fzn_node_roots_in_charge(roots, contact_id->pubkey) || (roots->key_held && fzn_node_roots_in_charge(roots, roots->key))) {
+			say(FZN_ENTRY_NOTE, "node/roots", "this device, told it was out, is in charge again");
+			told_out_by[0] = '\0';
+		} else
+			fzn_node_alarms_pass_say("fzn.trust.self", FZN_NODE_ALARM_CRITICAL,
+			                         "this device was taken out by your other devices, which refuse it now: it has no say, "
+			                         "and nothing reaches it from them. If it is in your hands, reset it and let it in "
+			                         "again from one of them");
+	}
 
 	for (i = 0; now && contact_id && i < now->member_count; i++) {
 		const uint8_t *const key = now->members + i * FZN_PUBKEY_LEN;
@@ -18610,6 +18734,15 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu\n", voted, refused, waiting, waiting ? (wants ? wants : 1u) : 0u);
 }
 
+/* WHAT A DEVICE VOTED OUT AND IN CHARGE STILL WAITS FOR, into `said`: how many more of those in
+ * charge, as the set counts them (sec 2026). */
+static void waits_said(const uint8_t key[FZN_PUBKEY_LEN], char *said, size_t cap)
+{
+	const size_t more = fzn_node_trusted_out_wants(&running_admin->roots->trusted, key, NULL, NULL);
+
+	(void)snprintf(said, cap, "it waits for %zu more of your devices in charge to take it out too", more ? more : 1u);
+}
+
 /* A DEVICE IN CHARGE REVOKED IS TAKEN OUT OF CHARGE WITH IT, sec 1980: `revoke peer KEY` --
  * `host-revoke` -- answered by the admin as ever, and then KEY taken out of charge as
  * `host-gone` takes it (sec 1869). The vote alone answered `revoked` while the device stood
@@ -18622,6 +18755,7 @@ static size_t revoke_local(fzn_authz_verdict_t verdict, fzn_origin_t origin, con
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len, n;
 	char said[512] = "", hex[2u * FZN_PUBKEY_LEN + 1u];
+	int voted;
 
 	if (request->parsed != FZN_VERB_REVOKE || !at || !next_word(&at, &left, &w, &w_len) || w_len != 4u
 	    || memcmp(w, "peer", 4u) != 0 || origin != FZN_ORIGIN_SAME_USER || !running_admin
@@ -18633,13 +18767,15 @@ static size_t revoke_local(fzn_authz_verdict_t verdict, fzn_origin_t origin, con
 	if (n < 2u || memcmp(reply, "ok", 2u) != 0)
 		return n;
 	hex_of(key, FZN_PUBKEY_LEN, hex);
-	if (host_voted_out(key, said, sizeof(said)) && !fzn_node_roots_in_charge(running_admin->roots, key)) {
+	voted = host_voted_out(key, said, sizeof(said));
+	if (voted && !fzn_node_roots_in_charge(running_admin->roots, key)) {
 		say(FZN_ENTRY_INFO, "votes", "%.16s revoked, and taken out of charge with it", hex);
 		return n;
 	}
-	if (!said[0] || fzn_node_roots_in_charge(running_admin->roots, key))
-		(void)snprintf(said, sizeof(said), "%s",
-		               said[0] ? said : "it waits for more of your devices in charge to take it out too");
+	/* VOTED AND IN CHARGE STILL: how many more, sec 2026. `said` is the vote's own ok then, and
+	 * was copied onto itself here (sec 2034): "still in charge: ;". Refused, it says why. */
+	if (voted || !said[0])
+		waits_said(key, said, sizeof(said));
 	say(FZN_ENTRY_WARNING, "votes", "%.16s revoked, and in charge still: %s", hex, said);
 	return (size_t)snprintf(reply, cap,
 	                        "error it is voted revoked, and still in charge: %s; "
@@ -18660,6 +18796,7 @@ static size_t succession_local(fzn_authz_verdict_t verdict, fzn_origin_t origin,
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len, n;
 	char said[512] = "", old_hex[2u * FZN_PUBKEY_LEN + 1u];
+	int voted;
 
 	if (request->parsed != FZN_VERB_ADD || !at || !next_word(&at, &left, &w, &w_len) || w_len != 10u
 	    || memcmp(w, "succession", 10u) != 0 || origin != FZN_ORIGIN_SAME_USER || !running_admin
@@ -18675,13 +18812,15 @@ static size_t succession_local(fzn_authz_verdict_t verdict, fzn_origin_t origin,
 	hex_of(old, FZN_PUBKEY_LEN, old_hex);
 	/* OLD ALONE, not its machine: the successor may be a program of that machine
 	 * set up again, whose machine is not yet said, and the rest would fall with it. */
-	if (host_voted_out(old, said, sizeof(said)) && !fzn_node_roots_in_charge(running_admin->roots, old)) {
+	voted = host_voted_out(old, said, sizeof(said));
+	if (voted && !fzn_node_roots_in_charge(running_admin->roots, old)) {
 		say(FZN_ENTRY_INFO, "votes", "%.16s replaced, and taken out of charge with it", old_hex);
 		return n;
 	}
-	/* STILL IN CHARGE HERE: refused, or waiting for more of those in charge to sign. */
-	if (!said[0])
-		(void)snprintf(said, sizeof(said), "it waits for more of your devices in charge to take it out too");
+	/* STILL IN CHARGE HERE: refused, or waiting for more of those in charge to sign -- where the
+	 * vote's own ok was said as the reason (sec 2034). */
+	if (voted || !said[0])
+		waits_said(old, said, sizeof(said));
 	say(FZN_ENTRY_WARNING, "votes", "%.16s replaced and voted revoked, and in charge still: %s", old_hex, said);
 	return (size_t)snprintf(reply, cap,
 	                        "error it is replaced and voted revoked, and still in charge: %s; "
@@ -20794,7 +20933,8 @@ static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	return (size_t)snprintf(reply, cap, "ok %lu\n", (unsigned long)f.steps);
 }
 
-/* `add halt`: a person's button, sec 1931, `ok`; `remove halt` takes back one this host pressed;
+/* `add halt`: a person's button, sec 1931, `ok`, or `ok waiting N` where k wants N more to press
+ * it (sec 2034); `remove halt` takes back one this host pressed, answered alike;
  * `get halt`: `ok none`, or `ok halted KEY`, the key that pressed it. */
 static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
@@ -20804,6 +20944,7 @@ static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char
 	uint8_t by[FZN_PUBKEY_LEN];
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
 	fzn_node_roots_err_t err;
+	size_t wants;
 
 	if (!at || !next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "halt", 4u) != 0)
 		return 0;
@@ -20831,6 +20972,18 @@ static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char
 		                                : fzn_node_roots_err_str(err));
 	journal_pushed = 1;
 	news_round_due = 1;
+	/* SIGNED, AND NOT YET SO, sec 2034: at k above one a halt wants that many of those in charge,
+	 * and its lift each who pressed it. `ok waiting N`; `ok` was read as halted, or lifted. */
+	wants = fzn_node_roots_halt_wants(roots, request->parsed == FZN_VERB_ADD, contact_id->pubkey, running_admin->id->sign);
+	if (wants) {
+		say(FZN_ENTRY_WARNING, "node/roots",
+		    request->parsed == FZN_VERB_ADD ? "a halt signed on this device's word: nothing is halted until %zu more of "
+		                                      "the devices in charge press it"
+		                                    : "the halt's lift signed on this device's word: it stands until %zu more who "
+		                                      "pressed it take it back",
+		    wants);
+		return (size_t)snprintf(reply, cap, "ok waiting %zu\n", wants);
+	}
 	say(FZN_ENTRY_NOTE, "node/roots", request->parsed == FZN_VERB_ADD ? "halted on this device's word: who is in charge is silent"
 	                                                                  : "the halt this device pressed is taken back");
 	return (size_t)snprintf(reply, cap, "ok\n");
@@ -44045,6 +44198,18 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		                == SITU_OK;
 		if (rc && !MACHINE_SEND(fd, trusted_k_row, row, row_len))
 			return 0;
+		break;
+	case FZN_MEMBERS_LOCAL_MACHINE_WHAT_HALT:
+	case FZN_MEMBERS_LOCAL_MACHINE_WHAT_UNHALT:
+		/* `ok` or `ok waiting N`, sec 2034: signed, and wanting N more of those in charge,
+		 * said in the status as a removal's is (sec 2026). */
+		if (next_word(&at, &left, &w, &n) && n == 7u && !memcmp(w, "waiting", 7u)) {
+			static char why[FZN_STATUS_WHY_MAX + 1u];
+
+			(void)snprintf(why, sizeof(why), "%.*s", (int)rest_len, rest);
+			why[strcspn(why, "\r\n")] = '\0';
+			return local_binary_status(fd, FZN_STATUS_OK, why), 0;
+		}
 		break;
 	default:
 		break; /* an act: `ok` alone */

@@ -99953,3 +99953,83 @@ it fails at d, B keeping F3 alone. `trusted_test` `test_put_out_signs`; `contact
 (`heard-never-kept`, `heard-never-asked`, `told-never-sent`, `told-not-taken`,
 `put-out-unsigned`, `put-out-signs-the-thief`, `fight-unsaid`), each caught by hand;
 `worded-host-never-asked` repointed at the code that replaced its.
+
+## 2034. Where two devices are needed, each act says so and holds, and one taken out is told, 2026-12-25 {#two-needed}
+
+Status:  settled 2026-12-25
+Decides: two-needed
+
+fuzzypickles' stolen-phone walk at b2a90b8b (items C, F, G, H, I; they hold 0.10-015 for the
+first of their list), at trusted k 2 (sec 1937):
+
+- **A halt did nothing at k 2.** `estate-halt` printed "halted" and exited 0, and nothing was
+  halted anywhere; pressed on two devices it held once in five. `a_halt` wants k signatures
+  (sec 1931), and `fzn_node_trusted_halt` wrote each presser a record of its own, its cuts
+  drawn from its own heads -- a second record with one signature, never one with two. Now a
+  press **signs the halt already pressed**, as a vote is signed beside another (the one that
+  stands, else the one most of those in charge signed, of two alike the lower id), with that
+  record's cuts. Two pressed at one moment, before either heard the other, each made its own:
+  `fzn_node_roots_tend` signs, on a host that pressed one, the one the others sign, so the two
+  become one a round on. A lift needed nothing of the kind: the set as it is makes the same
+  record whoever writes it, and the signatures meet in it.
+- **And said it waits.** `add halt` and `remove halt` answer `ok waiting N` where k wants N more
+  (`fzn_node_trusted_halt_wants`, `fzn_node_trusted_unhalt_wants`: of a lift, those who pressed
+  it, or toward more than one device can give, the fewer); in binary the ok status carries
+  `waiting N`, as sec 2026's removal does. `fzn_rpc_halt_wants` reads it; `fzn_rpc_halt` and
+  `fzn_rpc_unhalt` fail where it waits, in words saying so, for a caller that reads no count.
+  `fuzznet estate-halt` and `estate-halt-end` say how many more and exit 1; the devices window
+  says "Not halted yet: it takes N more ... Press Halt everything on another of them too".
+- **`add root` at k 2 answered `ok KEY`** while it waited for a second signature -- sec 2026's
+  *Left*. Now `ok KEY waiting N` (`fzn_node_trusted_in_wants`: of the records held that put KEY
+  in after the set in force, k less its members who signed, fallbacks aside); the binary status
+  the same. `fzn_rpc_root_change_wants` reads either act (`fzn_rpc_root_remove_wants` is it for
+  a removal). `estate-root-add` and, from fuzzypickles' item 6, **`estate-root-remove`**, which
+  still printed done though sec 2026 made the node say it waits, now say how many more and exit
+  1; the governance view says "Your vote is in, but KEY is not a root until N more ..."; the
+  estate tree's *Put in charge* the same.
+- **`revoke peer` at k 2 said "still in charge: ; take it out"**: `revoke_local` copied `said`
+  onto itself with `snprintf` -- undefined, and glibc left it empty -- where `said` was the
+  vote's own ok. Now it says "it waits for N more of your devices in charge to take it out too",
+  and a refusal its reason; `succession_local` had the same shape and said the vote's ok as its
+  reason, and is mended alike.
+- **The halt's alarm stood after the halt was lifted.** A pass in the first five minutes after
+  a start clears nothing it did not hear (`ALARM_GRACE_MS`), so a halt pressed and lifted soon
+  after a start was still said to stand. `fzn.trust` needs no other check to have run: with
+  the set in force and neither a halt nor a fight, it is cleared at the next pass, grace or not.
+- **The device taken out was not told.** Its siblings refuse it, which was silence: it read
+  every silence as a host away, listed the others valid and itself in charge, and its alarm
+  spoke of itself as of another ("taken out on another of your devices ... take it out here
+  too"). Now a host that refuses a device that was in charge and is not answers it -- once a
+  minute at the most -- with **the record of the trusted set that took it out**, whole, in a new
+  message of `node/members_wire.situ`, `members_out` (type 13: `version | type | record_len u16
+  | record`). The device takes it as any record of the set (`fzn_node_roots_learn_trusted`),
+  judged by the signatures of the set it holds, so nothing is taken on the answerer's word: a
+  thief's device cannot tell the owner's it is out. Taken, and out by it, the device raises
+  `fzn.trust.self` (critical: "this device was taken out by your other devices, which refuse it
+  now ... If it is in your hands, reset it and let it in again from one of them"), and
+  `fuzznet host-list` ends with "this device is out: ...". `situc wire --check` calls the new
+  enum value breaking: an older build refuses the answer as it refused before, by silence.
+
+*Rejected:* a status `denied` with words saying it is out -- a WHY is never parsed (sec 1076),
+and the words would be the answerer's alone; for the halt, a halt record that ignores the cuts
+in its id so that two presses meet by themselves -- the cuts are what a halt keeps, and two
+devices' heads differ.
+
+**Left:** the cuts of a halt signed beside another are the first presser's: a device pressing
+second takes them, its own later acts past them included. A device revoked that was never in
+charge is refused in silence as before -- there is no record of the set to send it, and its
+revocation is not sent. A halt pressed at one moment on both is said to wait on the one that
+loses the race until the round that makes them one.
+
+**Tests:** `tool/live_two_needed.py` in livecheck, three machines, trusted k 2: b, `add root C`
+at A answers `ok C waiting 1` and `estate-root-add` exits 1; at B C is in charge; c,
+`estate-halt` at A says 1 more and exits 1, nothing halted; at B, halted on all three; d, taken
+back at A waits for B, at B lifted, and `fzn.trust` gone on all three; e, pressed at once on
+both, halted on all three; f, `revoke peer C` at A says it waits for 1 more, and
+`estate-root-remove` says so and exits 1; g, at B too: C out on A and B, C takes the record, has
+A and B in charge, raises `fzn.trust.self`, and its host-list says it is out. At master it fails
+at b (`ok C`; done), c (halted, exit 0, and nothing halted on any host), and g (C lists the
+others valid, itself in charge). `trusted_test`'s `test_halt_at_k2`: one press at k 2, a second
+signing beside it, a lift by one of two pressers and both, two presses at one moment made one by
+`tend`, two lifts at one moment, and a device put in by one of two said to wait. Sabotage: nine
+entries (`two-needed-*`); `out-waits-root-unsaid` repointed at the line that now asks both.

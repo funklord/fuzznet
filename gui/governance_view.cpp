@@ -627,8 +627,16 @@ bool fzn_governance_view::add_root()
 		return false;
 	}
 	const QByteArray k = key.toUtf8();
-	return acted(fzn_rpc_root_change(&m_rpc->c, 1, k.constData(), (size_t)k.size()), m_roots_status,
-	           QStringLiteral("%1 is a root.").arg(short_key(key)));
+	size_t wants = 0;
+	const int rc = fzn_rpc_root_change_wants(&m_rpc->c, 1, k.constData(), (size_t)k.size(), &wants);
+	/* SIGNED, AND NOT YET IN CHARGE, sec 2034: it answered ok, and was said to be a root. */
+	if (wants && rc == FZN_RPC_OK)
+		return acted(rc, m_roots_status,
+		             QStringLiteral("Your vote is in, but %1 is not a root until %2 more of your devices in charge put "
+		                            "it in too. Each is told as it hears of this; add it there as well.")
+		                     .arg(short_key(key))
+		                     .arg(wants));
+	return acted(rc, m_roots_status, QStringLiteral("%1 is a root.").arg(short_key(key)));
 }
 
 bool fzn_governance_view::remove_root()

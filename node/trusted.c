@@ -661,20 +661,126 @@ static fzn_node_trusted_made_t as_it_is_k(const fzn_node_trusted_t *t, int halt,
 	               : FZN_NODE_TRUSTED_FAILED;
 }
 
+/* HOW MANY OF `now`'s MEMBERS signed `r`. */
+static size_t members_signed(const fzn_trusted_set_record_t *r, const fzn_trusted_set_record_t *now)
+{
+	size_t s, n = 0;
+
+	for (s = 0; s < r->signature_count; s++)
+		n += (size_t)fzn_trusted_set_member(now, r->signatures + s * FZN_TRUSTED_SIGNATURE_LEN);
+	return n;
+}
+
+/* THE HALT TO SIGN, sec 2034: the one that stands, else of those pressed on the set in force the
+ * one most of its members signed, and of two alike the lower id -- so that every device pressing
+ * it signs the same, however each heard of the others. -1 for none. */
+static ptrdiff_t halt_to_sign(const fzn_node_trusted_t *t)
+{
+	const fzn_trusted_set_record_t *const h = fzn_node_trusted_halted(t);
+	ptrdiff_t best = -1;
+	size_t i;
+
+	if (h)
+		return h - t->records;
+	for (i = 0; i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+
+		if (!r->halt || memcmp(r->follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) != 0
+		    || r->member_count != t->now->member_count || r->k != t->now->k
+		    || !same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])t->now->members, t->now->member_count))
+			continue;
+		if (best < 0 || members_signed(r, t->now) > members_signed(&t->records[best], t->now)
+		    || (members_signed(r, t->now) == members_signed(&t->records[best], t->now)
+		        && memcmp(r->id, t->records[best].id, FZN_TRUSTED_SET_ID_LEN) < 0))
+			best = (ptrdiff_t)i;
+	}
+	return best;
+}
+
 fzn_node_trusted_made_t fzn_node_trusted_halt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], fzn_trusted_gone_t *gone,
                                               size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
 {
-	size_t i;
+	ptrdiff_t at;
 
 	if (!t || !t->now || !by || !sign || !out || !len || (gone_count && !gone))
 		return FZN_NODE_TRUSTED_FAILED;
 	if (!fzn_trusted_set_member(t->now, by))
 		return FZN_NODE_TRUSTED_NOT_ONE;
-	for (i = 0; i < t->count; i++)
+	/* PRESSED ALREADY, by another or by `by`: signed beside it, as a vote is, sec 2034. A halt
+	 * of its own, its cuts drawn here, was a second record with one signature where k asked
+	 * for two, and nothing was halted however many pressed. The cuts are the first presser's. */
+	at = halt_to_sign(t);
+	if (at >= 0)
+		return sign_beside(t, (size_t)at, by, sign, out, len);
+	return as_it_is(t, 1, by, gone, gone_count, sign, out, len);
+}
+
+int fzn_node_trusted_pressed(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; t && t->now && by && i < t->count; i++)
 		if (t->records[i].halt && memcmp(t->records[i].follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) == 0
 		    && signed_by_key(&t->records[i], by))
-			return FZN_NODE_TRUSTED_ALREADY;
-	return as_it_is(t, 1, by, gone, gone_count, sign, out, len);
+			return 1;
+	return 0;
+}
+
+size_t fzn_node_trusted_halt_wants(const fzn_node_trusted_t *t, const uint8_t *by, int *by_signed)
+{
+	ptrdiff_t at;
+	size_t s;
+
+	if (by_signed)
+		*by_signed = 0;
+	if (!t || !t->now || fzn_node_trusted_halted(t) || (at = halt_to_sign(t)) < 0)
+		return 0;
+	s = members_signed(&t->records[at], t->now);
+	if (by_signed && by)
+		*by_signed = signed_by_key(&t->records[at], by);
+	return t->now->k > s ? (size_t)t->now->k - s : 1u;
+}
+
+/* A LIFT OF THE HALT THAT STANDS: the set as it is, following it, nobody gone. */
+static int a_lift_asked(const fzn_node_trusted_t *t, const fzn_trusted_set_record_t *r)
+{
+	return !r->founding && !r->halt && memcmp(r->follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) == 0
+	       && r->member_count == t->now->member_count && r->k == t->now->k && !r->gone_count
+	       && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])t->now->members, t->now->member_count);
+}
+
+size_t fzn_node_trusted_unhalt_wants(const fzn_node_trusted_t *t, const uint8_t *by)
+{
+	const fzn_trusted_set_record_t *const h = fzn_node_trusted_halted(t);
+	size_t i, s, fewest = 0;
+
+	if (!h)
+		return 0;
+	/* OF THE LIFTS ASKED -- the set as it is, following it -- the one fewest of those who
+	 * pressed have yet to sign; with none asked, every one who pressed. */
+	for (i = 0; i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+		size_t left = 0;
+
+		if (!a_lift_asked(t, r) || (by && !signed_by_key(r, by)))
+			continue;
+		for (s = 0; s < h->signature_count; s++) {
+			const uint8_t *const key = h->signatures + s * FZN_TRUSTED_SIGNATURE_LEN;
+
+			left += (size_t)(fzn_trusted_set_member(t->now, key) && !signed_by_key(r, key));
+		}
+		/* OR MORE THAN ONE DEVICE CAN GIVE, whoever pressed (`lifts`). */
+		s = (t->now->k > 2u ? t->now->k : 2u);
+		if (members_signed(r, t->now) >= s)
+			left = 0;
+		else if (s - members_signed(r, t->now) < left)
+			left = s - members_signed(r, t->now);
+		if (!left)
+			return 0;
+		if (!fewest || left < fewest)
+			fewest = left;
+	}
+	return fewest;
 }
 
 fzn_node_trusted_made_t fzn_node_trusted_unhalt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
@@ -815,6 +921,31 @@ size_t fzn_node_trusted_out_wants(const fzn_node_trusted_t *t, const uint8_t sub
 			fewest = wants;
 		if (by_signed && mine)
 			*by_signed = 1;
+	}
+	return fewest;
+}
+
+size_t fzn_node_trusted_in_wants(const fzn_node_trusted_t *t, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	size_t i, j, fewest = 0;
+
+	if (!t || !t->now || !subject || fzn_trusted_set_member(t->now, subject))
+		return 0;
+	for (i = 0; i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+		size_t s = 0, wants;
+
+		if (r->founding || r->halt || !fzn_trusted_set_member(r, subject)
+		    || memcmp(r->follows, t->now->id, FZN_TRUSTED_SET_ID_LEN) != 0)
+			continue;
+		for (j = 0; j < r->signature_count; j++) {
+			const uint8_t *const key = r->signatures + j * FZN_TRUSTED_SIGNATURE_LEN;
+
+			s += (size_t)(fzn_trusted_set_member(t->now, key) && !fzn_trusted_set_fallback(t->now, key));
+		}
+		wants = t->now->k > s ? (size_t)t->now->k - s : 1u;
+		if (!fewest || wants < fewest)
+			fewest = wants;
 	}
 	return fewest;
 }

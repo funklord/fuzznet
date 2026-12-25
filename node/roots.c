@@ -1523,12 +1523,25 @@ static fzn_node_roots_err_t halt_out(fzn_node_roots_t *roots, const fzn_persist_
 		made = fzn_node_trusted_unhalt(&roots->trusted, by, sign, record, &len);
 	}
 	switch (made) {
-	case FZN_NODE_TRUSTED_MADE:
-		ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
-		          on ? "halted by " KEY_FMT ": nobody has a say in who is in charge until two devices, or one and the spare, lift it"
-		             : "the halt taken back by " KEY_FMT ", which pressed it",
-		          KEY_ARG(by));
-		return trusted_out(roots, store, by, sign, record, len);
+	case FZN_NODE_TRUSTED_MADE: {
+		const fzn_node_roots_err_t err = trusted_out(roots, store, by, sign, record, len);
+		const size_t wants = err != FZN_NODE_ROOTS_OK ? 0u
+		                     : on                    ? fzn_node_trusted_halt_wants(&roots->trusted, NULL, NULL)
+		                                             : fzn_node_trusted_unhalt_wants(&roots->trusted, by);
+
+		/* SIGNED, AND NOT YET SO, sec 2034: the estate's k wants more of those in charge to press it. */
+		if (wants)
+			ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+			          on ? "a halt signed by " KEY_FMT ": nothing is halted until %zu more of the devices in charge press it"
+			             : "the halt's lift signed by " KEY_FMT ": it stands until %zu more who pressed it take it back",
+			          KEY_ARG(by), wants);
+		else if (err == FZN_NODE_ROOTS_OK)
+			ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+			          on ? "halted by " KEY_FMT ": nobody has a say in who is in charge until two devices, or one and the spare, lift it"
+			             : "the halt taken back by " KEY_FMT ", which pressed it",
+			          KEY_ARG(by));
+		return err;
+	}
 	case FZN_NODE_TRUSTED_ALREADY:
 		return FZN_NODE_ROOTS_OK;
 	case FZN_NODE_TRUSTED_NOT_ONE:
@@ -1609,6 +1622,17 @@ fzn_node_roots_err_t fzn_node_roots_unhalt(fzn_node_roots_t *roots, const fzn_pe
                                            const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign)
 {
 	return halt_out(roots, store, 0, identity, identity_sign);
+}
+
+size_t fzn_node_roots_halt_wants(const fzn_node_roots_t *roots, int on, const uint8_t identity[FZN_PUBKEY_LEN],
+                                 const fzn_sign_ops_t *identity_sign)
+{
+	const fzn_sign_ops_t *sign = NULL;
+	const uint8_t *by = NULL;
+
+	if (!roots || !roots->trusted.now || !trusted_signer(roots, identity, identity_sign, 1, &by, &sign))
+		return 0;
+	return on ? fzn_node_trusted_halt_wants(&roots->trusted, NULL, NULL) : fzn_node_trusted_unhalt_wants(&roots->trusted, by);
 }
 
 int fzn_node_roots_halted(const fzn_node_roots_t *roots, uint8_t by[FZN_PUBKEY_LEN])
@@ -1695,6 +1719,21 @@ size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *sto
 		n += (size_t)(trusted_change(roots, store, identity, identity_sign, out, c.subject, out ? c.cut : NULL) == FZN_NODE_ROOTS_OK);
 	}
 	(void)fzn_node_roots_streams_read(roots);
+	/* A HALT PRESSED HERE BESIDE ANOTHER pressed elsewhere at the same moment, sec 2034: each
+	 * made its own, and neither had the k it takes. The one every presser signs is signed here
+	 * too, as it would have been had it come first. */
+	if (roots->trusted.now && !fzn_node_trusted_halted(&roots->trusted)) {
+		const fzn_sign_ops_t *sign = NULL;
+		const uint8_t *by = NULL;
+		int signed_it = 0;
+
+		if (trusted_signer(roots, identity, identity_sign, 1, &by, &sign) && fzn_node_trusted_pressed(&roots->trusted, by)
+		    && fzn_node_trusted_halt_wants(&roots->trusted, by, &signed_it) && !signed_it) {
+			ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+			          "a halt pressed here and another pressed elsewhere: signed beside the one the others sign");
+			n += (size_t)(halt_out(roots, store, 1, identity, identity_sign) == FZN_NODE_ROOTS_OK);
+		}
+	}
 	/* WHAT FALLBACKS ALONE SIGNED, judged again as its week passes (sec 1939). */
 	if (fzn_node_trusted_slow_pending(&roots->trusted, NULL)) {
 		const fzn_trusted_set_record_t *was = roots->trusted.now;

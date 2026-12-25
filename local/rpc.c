@@ -12736,9 +12736,14 @@ int fzn_rpc_root_change(fzn_rpc_t *c, int add, const char *key, size_t key_len) 
 }
 
 int fzn_rpc_root_remove_wants(fzn_rpc_t *c, const char *key, size_t key_len, size_t *wants) {
+	return fzn_rpc_root_change_wants(c, 0, key, key_len, wants);
+}
+
+int fzn_rpc_root_change_wants(fzn_rpc_t *c, int add, const char *key, size_t key_len, size_t *wants) {
 	char said[FZN_STATUS_WHY_MAX + 80];
 	*wants = 0;
-	const int rc = gov_act_said(c, FZN_MEMBERS_LOCAL_ACT_KIND_ROOT_REMOVE, "remove", "root", key, key_len, said, sizeof said);
+	const int rc = gov_act_said(c, add ? FZN_MEMBERS_LOCAL_ACT_KIND_ROOT_ADD : FZN_MEMBERS_LOCAL_ACT_KIND_ROOT_REMOVE,
+	                            add ? "add" : "remove", "root", key, key_len, said, sizeof said);
 	if (rc != FZN_RPC_OK) return rc;
 	/* `waiting N` among the words, sec 2026; a node from before says nothing of it. */
 	const char *w = strstr(said, "waiting ");
@@ -16572,9 +16577,6 @@ static int spare_held_text(fzn_rpc_t *c, uint64_t *seconds, int *rc) {
 	*seconds = (uint64_t)s;
 	return 1;
 }
-
-static int halt_text(fzn_rpc_t *c) { return node_ack(c, "add", "halt", 4); }
-static int unhalt_text(fzn_rpc_t *c) { return node_ack(c, "remove", "halt", 4); }
 
 static int halted_text(fzn_rpc_t *c, int *halted, char by[65]) {
 	const char *rest = NULL;
@@ -22438,8 +22440,46 @@ int fzn_rpc_spare_held(fzn_rpc_t *c, uint64_t *seconds, int *rc) {
 	return got[0] ? 1 : 0;
 }
 
-int fzn_rpc_halt(fzn_rpc_t *c) { MACHINE_WHAT_ACT(HALT, halt_text(c)); }
-int fzn_rpc_unhalt(fzn_rpc_t *c) { MACHINE_WHAT_ACT(UNHALT, unhalt_text(c)); }
+/* PRESSED, OR TAKEN BACK, and how many more it wants, sec 2034: `waiting N` in the binary status
+ * or after the text's ok; a node from before says nothing of it. */
+int fzn_rpc_halt_wants(fzn_rpc_t *c, int on, size_t *wants) {
+	struct machine_answer a;
+	char said[FZN_STATUS_WHY_MAX + 80];
+	int as_text = 0, rc;
+	unsigned long n = 0;
+	*wants = 0;
+	said[0] = '\0';
+	rc = machine_what(c, on ? FZN_MEMBERS_LOCAL_MACHINE_WHAT_HALT : FZN_MEMBERS_LOCAL_MACHINE_WHAT_UNHALT, NULL, NULL, &a,
+	                  &as_text);
+	if (!as_text) {
+		if (rc == FZN_RPC_OK) snprintf(said, sizeof said, "%s", a.why);
+	} else {
+		const char *rest = NULL;
+		size_t rest_len = 0;
+		rc = fzn_rpc_node(c, on ? "add" : "remove", "halt", 4, &rest, &rest_len);
+		if (rc == FZN_RPC_OK) snprintf(said, sizeof said, "%.*s", (int)rest_len, rest ? rest : "");
+	}
+	if (rc != FZN_RPC_OK) return rc;
+	if (!strncmp(said, "waiting ", 8) && sscanf(said + 8, "%lu", &n) == 1) *wants = n ? (size_t)n : 1u;
+	return FZN_RPC_OK;
+}
+
+/* SIGNED AND NOT YET SO is not halted, nor lifted: said as such, sec 2034, to a caller that reads
+ * no count. */
+static int halt_or_fail(fzn_rpc_t *c, int on) {
+	size_t wants = 0;
+	char why[200];
+	const int rc = fzn_rpc_halt_wants(c, on, &wants);
+	if (rc != FZN_RPC_OK || !wants) return rc;
+	snprintf(why, sizeof why,
+	         on ? "signed, and nothing is halted until %zu more of your devices in charge press it too"
+	            : "signed, and the halt stands until %zu more of your devices that pressed it take it back too",
+	         wants);
+	return fail(c, FZN_RPC_ERR_STORAGE_IO, why);
+}
+
+int fzn_rpc_halt(fzn_rpc_t *c) { return halt_or_fail(c, 1); }
+int fzn_rpc_unhalt(fzn_rpc_t *c) { return halt_or_fail(c, 0); }
 
 struct halted_out {
 	int *halted;

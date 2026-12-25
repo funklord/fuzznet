@@ -394,6 +394,11 @@ fzn_node_roots_err_t fzn_node_roots_halt(fzn_node_roots_t *roots, const fzn_pers
                                          const fzn_sign_ops_t *identity_sign);
 fzn_node_roots_err_t fzn_node_roots_unhalt(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
                                            const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign);
+/* HOW MANY MORE OF THOSE IN CHARGE the halt (`on`) or its lift wants before it is so, sec 2034:
+ * as `fzn_node_trusted_halt_wants` and `fzn_node_trusted_unhalt_wants` count, the lift's for this
+ * host's key in charge. 0 where it is so, or nothing is asked. */
+size_t fzn_node_roots_halt_wants(const fzn_node_roots_t *roots, int on, const uint8_t identity[FZN_PUBKEY_LEN],
+                                 const fzn_sign_ops_t *identity_sign);
 /* WHETHER A HALT STANDS: 1 with the key that pressed it, the first, in `by` (NULL: not wanted). */
 int fzn_node_roots_halted(const fzn_node_roots_t *roots, uint8_t by[FZN_PUBKEY_LEN]);
 /* THE LINE A HALT DREW FOR `key`'s ACTS: 1 with it in `cut`, where a halt stands and named one. */

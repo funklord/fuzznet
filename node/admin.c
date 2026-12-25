@@ -1185,10 +1185,13 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 	if (err != FZN_NODE_ROOTS_OK)
 		return answer_text(reply, cap, FZN_REPLY_ERROR, fzn_node_roots_err_str(err));
 	/* SIGNED, AND IN CHARGE STILL, sec 2026: the estate's k wants more of those in charge to
-	 * sign. `ok KEY waiting N`, N how many more; `ok KEY` was read as out. */
-	if (remove && fzn_node_roots_in_charge(admin->roots, subject)) {
+	 * sign. `ok KEY waiting N`, N how many more; `ok KEY` was read as out. Put in and not yet in
+	 * charge, sec 2034, the same. */
+	if (remove ? fzn_node_roots_in_charge(admin->roots, subject) : fzn_node_trusted_in_wants(&admin->roots->trusted, subject) > 0) {
 		char detail[2u * FZN_PUBKEY_LEN + 32u];
-		const size_t wants = fzn_node_trusted_out_wants(&admin->roots->trusted, subject, NULL, NULL);
+		/* AND PUT IN, sec 2034: `ok KEY` was read as in charge, and the window said "is a root". */
+		const size_t wants = remove ? fzn_node_trusted_out_wants(&admin->roots->trusted, subject, NULL, NULL)
+		                            : fzn_node_trusted_in_wants(&admin->roots->trusted, subject);
 		const int w = snprintf(detail, sizeof(detail), "%.*s waiting %zu", (int)key_len, (const char *)key,
 		                       wants ? wants : 1u);
 

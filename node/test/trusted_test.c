@@ -918,6 +918,90 @@ static void test_a_halt(void)
 	done(h, 3u);
 }
 
+/* A HALT AT k 2, sec 2034: A alone halts nothing and is told it wants one more; B pressing signs
+ * beside A's, and it stands. Pressed at one moment by both, each made its own and neither stood:
+ * whoever hears the other's signs the one both sign. Taken back by both at once, the two are one
+ * record. And a device put in by one of two is said to wait. */
+static void test_halt_at_k2(void)
+{
+	struct host *h[3];
+	int i;
+
+	estate(h, 3u);
+	CHECK(fzn_node_roots_trusted_k(&h[0]->roots, &h[0]->store.ops, 2u, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK,
+	      "fixture: A asks k 2");
+	hears(h[1]);
+	CHECK(fzn_node_roots_trusted_k(&h[1]->roots, &h[1]->store.ops, 2u, who[B].pub, &who[B].sign) == FZN_NODE_ROOTS_OK,
+	      "fixture: B asks k 2");
+	for (i = 0; i < 3; i++) {
+		hears(h[i]);
+		CHECK(h[i]->roots.trusted.now->k == 2u, "fixture: host %d has not k 2", i);
+	}
+	CHECK(fzn_node_roots_halt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && !fzn_node_roots_halted(&h[0]->roots, NULL)
+	              && fzn_node_roots_halt_wants(&h[0]->roots, 1, who[A].pub, &who[A].sign) == 1u,
+	      "A alone at k 2 halted, or was not told it wants one more");
+	hears(h[1]);
+	CHECK(fzn_node_roots_halt(&h[1]->roots, &h[1]->store.ops, who[B].pub, &who[B].sign) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_halted(&h[1]->roots, NULL) && fzn_node_roots_halt_wants(&h[1]->roots, 1, who[B].pub, &who[B].sign) == 0u,
+	      "B pressing beside A did not halt");
+	for (i = 0; i < 3; i++) {
+		hears(h[i]);
+		CHECK(fzn_node_roots_halted(&h[i]->roots, NULL) && standing(h[i]) == 0u, "host %d is not halted: %x", i, standing(h[i]));
+	}
+	/* TAKEN BACK by A alone, of the two that pressed it: it stands until B does too. */
+	CHECK(fzn_node_roots_unhalt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_halted(&h[0]->roots, NULL)
+	              && fzn_node_roots_halt_wants(&h[0]->roots, 0, who[A].pub, &who[A].sign) == 1u,
+	      "A alone lifted a halt B pressed too, or was not told it wants B");
+	hears(h[1]);
+	CHECK(fzn_node_roots_unhalt(&h[1]->roots, &h[1]->store.ops, who[B].pub, &who[B].sign) == FZN_NODE_ROOTS_OK
+	              && !fzn_node_roots_halted(&h[1]->roots, NULL) && standing(h[1]) == (ONE(A) | ONE(B) | ONE(C)),
+	      "A and B taking it back did not lift it: %x", standing(h[1]));
+	done(h, 3u);
+
+	/* PRESSED AT ONE MOMENT, neither having heard the other's. */
+	estate(h, 3u);
+	CHECK(fzn_node_roots_trusted_k(&h[0]->roots, &h[0]->store.ops, 2u, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK,
+	      "fixture: A asks k 2");
+	hears(h[1]);
+	CHECK(fzn_node_roots_trusted_k(&h[1]->roots, &h[1]->store.ops, 2u, who[B].pub, &who[B].sign) == FZN_NODE_ROOTS_OK,
+	      "fixture: B asks k 2");
+	hears(h[0]);
+	CHECK(fzn_node_roots_halt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_halt(&h[1]->roots, &h[1]->store.ops, who[B].pub, &who[B].sign) == FZN_NODE_ROOTS_OK,
+	      "fixture: A and B press at once");
+	hears(h[0]);
+	hears(h[1]);
+	CHECK(!fzn_node_roots_halted(&h[0]->roots, NULL) && !fzn_node_roots_halted(&h[1]->roots, NULL),
+	      "fixture: two halts of one signature each stood");
+	(void)tends(h[0], A);
+	hears(h[1]);
+	(void)tends(h[1], B);
+	hears(h[0]);
+	hears(h[2]);
+	for (i = 0; i < 3; i++)
+		CHECK(fzn_node_roots_halted(&h[i]->roots, NULL), "host %d is not halted, pressed at once by two", i);
+	/* AND TAKEN BACK AT ONE MOMENT. */
+	CHECK(fzn_node_roots_unhalt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_unhalt(&h[1]->roots, &h[1]->store.ops, who[B].pub, &who[B].sign) == FZN_NODE_ROOTS_OK,
+	      "fixture: A and B take it back at once");
+	/* ONE RECORD, the set as it is, whoever writes it: the two signatures meet in it. */
+	for (i = 0; i < 3; i++) {
+		hears(h[i]);
+		CHECK(!fzn_node_roots_halted(&h[i]->roots, NULL), "host %d is halted still, taken back at once by both", i);
+	}
+	/* PUT IN BY ONE OF TWO: it waits for one more, and is in once B signs it. */
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && !fzn_node_roots_in_charge(&h[0]->roots, who[D].pub)
+	              && fzn_node_trusted_in_wants(&h[0]->roots.trusted, who[D].pub) == 1u,
+	      "D put in by A alone at k 2 is in charge, or is not said to want one more");
+	hears(h[1]);
+	CHECK(changes(h[1], B, 0, D) == FZN_NODE_ROOTS_OK && fzn_node_trusted_in_wants(&h[1]->roots.trusted, who[D].pub) == 0u
+	              && fzn_trusted_set_member(h[1]->roots.trusted.now, who[D].pub),
+	      "D put in by two is not in the set");
+	done(h, 3u);
+}
+
 /* ---- a contact's view of it --------------------------------------------------------- */
 
 struct told {
@@ -1131,6 +1215,7 @@ int main(void)
 	test_settled();
 	test_settled_by_sponsor();
 	test_a_halt();
+	test_halt_at_k2();
 	test_power_waits();
 	test_k_raised();
 	test_sponsor_pinned();

@@ -122,6 +122,12 @@ int fzn_node_trusted_by(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKE
 size_t fzn_node_trusted_out_wants(const fzn_node_trusted_t *t, const uint8_t subject[FZN_PUBKEY_LEN], const uint8_t *by,
                                   int *by_signed);
 
+/* AND HOW MANY MORE TO PUT `subject` IN, sec 2034: of the records held that follow the set in
+ * force with `subject` in charge, the k of that set less its members, fallbacks aside, who signed
+ * it -- the fewest, and 1 at least. 0 where `subject` is in the set in force, or nothing held
+ * asks it in. */
+size_t fzn_node_trusted_in_wants(const fzn_node_trusted_t *t, const uint8_t subject[FZN_PUBKEY_LEN]);
+
 /* THE ID OF `signer`'s act in signing the record of row `at`. 0 where it did not. */
 int fzn_node_trusted_act(const fzn_node_trusted_t *t, size_t at, const uint8_t signer[FZN_PUBKEY_LEN], const fzn_hash_ops_t *hash,
                          uint8_t act[FZN_TRUSTED_SET_ID_LEN]);
@@ -169,13 +175,26 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
  * the cut `gone` gives it (`gone_count` of them, put in order here), signed by `by`, a member
  * of it. While it stands nobody has a say, and only a lift follows: a change signed by more
  * than one device can give, or `fzn_node_trusted_unhalt` by everybody who pressed it. ALREADY
- * where `by` pressed one on this record. */
+ * where `by` pressed one on this record. ONE PRESSED ALREADY IS SIGNED, the one that stands or
+ * else the one `fzn_node_trusted_halt_wants` counts, with its cuts, rather than a second made
+ * beside it (sec 2034): at k above one, that is how it comes to stand. */
 fzn_node_trusted_made_t fzn_node_trusted_halt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], fzn_trusted_gone_t *gone,
                                               size_t gone_count, const fzn_sign_ops_t *sign, uint8_t *out, size_t *len);
 /* AND TAKEN BACK by one who pressed it: the set as it was, signed by `by`. NOT_ONE where `by`
  * pressed no halt that stands. */
 fzn_node_trusted_made_t fzn_node_trusted_unhalt(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
                                                 uint8_t *out, size_t *len);
+/* HOW MANY MORE OF THOSE IN CHARGE must press the halt asked for before it stands, sec 2034: k
+ * less those of the set in force who signed the one each press signs (the most signed, of two
+ * alike the lower id). 0 where one stands, or none is asked. `*by_signed` (NULL: not wanted)
+ * whether `by` (NULL: nobody) signed it. */
+size_t fzn_node_trusted_halt_wants(const fzn_node_trusted_t *t, const uint8_t *by, int *by_signed);
+/* WHETHER `by` SIGNED A HALT pressed on the set in force, whichever. */
+int fzn_node_trusted_pressed(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN]);
+/* AND HOW MANY MORE the lift `by` (NULL: anybody) signed wants before the halt is lifted: of
+ * those who pressed it, or toward more than one device can give, the fewer. 0 where none stands,
+ * or no lift `by` signed is asked. */
+size_t fzn_node_trusted_unhalt_wants(const fzn_node_trusted_t *t, const uint8_t *by);
 /* THE HALT THAT STANDS, the first, or NULL. */
 const fzn_trusted_set_record_t *fzn_node_trusted_halted(const fzn_node_trusted_t *t);
 

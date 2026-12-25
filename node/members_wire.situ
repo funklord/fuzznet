@@ -9,12 +9,19 @@
 // answer says how many the server holds, which page this is, and as many
 // members as fit, each with the chain that proves it. A contact is no
 // member and is not counted.
+//
+// AND ONE TAKEN OUT IS TOLD, sec 2034: a host of the estate answers a
+// device it refuses as out with the record of the trusted set that took it
+// out, whole, every signature in it. The record is its own proof: the
+// device takes it as any record of the set, judged by the signatures of the
+// set it holds, and nothing in the answer is taken on the answerer's word.
 
 endian big;
 
 enum fzn_members_type : u8 {
 	members_query = 11,  // "Who are your members, from FROM on?"
 	members       = 12,  // "These, with the chains I hold for them."
+	members_out   = 13,  // "You are out: this is the record that took you out."
 }
 
 struct fzn_members_query {
@@ -40,4 +47,11 @@ struct fzn_members_page {
 	u16                 from;                        // the first in this page
 	u8                  count;
 	fzn_members_member  members[count];
+}
+
+struct fzn_members_out {
+	u8                version [must_eq = 9];
+	fzn_members_type  type    [must_eq = members_out];
+	u16               record_len [min = 1, max = 3900];  // FZN_NODE_TRUSTED_MAX
+	u8                record[record_len];                // chain/trusted_set_record.situ's
 }

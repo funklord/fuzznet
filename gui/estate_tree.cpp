@@ -721,7 +721,8 @@ bool fzn_estate_tree::put_in_charge()
 	if (peer.size() != 64)
 		return false;
 	const QByteArray key = peer.toLatin1();
-	if (fzn_rpc_root_change(&m_rpc->c, 1, key.constData(), (size_t)key.size()) != FZN_RPC_OK) {
+	size_t wants = 0;
+	if (fzn_rpc_root_change_wants(&m_rpc->c, 1, key.constData(), (size_t)key.size(), &wants) != FZN_RPC_OK) {
 		m_status->setText(tr("Not put in charge: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		return false;
 	}
@@ -730,6 +731,14 @@ bool fzn_estate_tree::put_in_charge()
 		if (r.peer == peer)
 			name = machine_name(machine_key(r));
 	refresh();
+	/* SIGNED, AND NOT YET IN CHARGE, sec 2034: it was said to be in charge where k wanted more. */
+	if (wants) {
+		m_status->setText(tr("Your vote is in, but %1 is not in charge until %n more of your devices in charge put it in "
+		                     "too: open Estate there and put it in charge as well.",
+		                     nullptr, (int)wants)
+		                          .arg(name));
+		return true;
+	}
 	m_status->setText(tr("%1 is in charge too, as soon as it hears of it: either of them can take the other out, or let a "
 	                     "new device in.")
 	                          .arg(name));

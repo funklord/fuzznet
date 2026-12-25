@@ -1297,22 +1297,37 @@ bool fzn_hosts_view::halt()
 		say(tr("Press again to halt everything: nobody will have a say in who is in charge until it is lifted."));
 		return false;
 	}
-	if (fzn_rpc_halt(&m_rpc->c) != FZN_RPC_OK) {
+	size_t wants = 0;
+
+	if (fzn_rpc_halt_wants(&m_rpc->c, 1, &wants) != FZN_RPC_OK) {
 		say(tr("Not halted: %1").arg(QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : fzn_gui_rpc_silent(m_rpc))));
 		return false;
 	}
-	say(tr("Halted. Every device of yours goes silent as it hears."));
+	/* SIGNED, AND NOT YET SO, sec 2034: it was said halted where k wanted more. */
+	if (wants)
+		say(tr("Not halted yet: it takes %n more of your devices in charge. Press Halt everything on another of them "
+		       "too; until then nothing is halted.",
+		       nullptr, (int)wants));
+	else
+		say(tr("Halted. Every device of yours goes silent as it hears."));
 	read_halt();
 	return true;
 }
 
 bool fzn_hosts_view::unhalt()
 {
-	if (fzn_rpc_unhalt(&m_rpc->c) != FZN_RPC_OK) {
+	size_t wants = 0;
+
+	if (fzn_rpc_halt_wants(&m_rpc->c, 0, &wants) != FZN_RPC_OK) {
 		say(tr("Not taken back: %1").arg(QString::fromUtf8(m_rpc->c.error[0] ? m_rpc->c.error : fzn_gui_rpc_silent(m_rpc))));
 		return false;
 	}
-	say(tr("The halt is taken back."));
+	if (wants)
+		say(tr("The halt stands until %n more of the devices that pressed it take it back too: press Take the halt "
+		       "back there as well.",
+		       nullptr, (int)wants));
+	else
+		say(tr("The halt is taken back."));
 	read_halt();
 	return true;
 }

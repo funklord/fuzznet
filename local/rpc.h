@@ -1525,6 +1525,9 @@ int fzn_rpc_root_change(fzn_rpc_t *c, int add, const char *key, size_t key_len);
  * of charge -- 0 where it is out, or a node from before did not say (sec 2026). It answered ok
  * either way, and a person was told the device was out. */
 int fzn_rpc_root_remove_wants(fzn_rpc_t *c, const char *key, size_t key_len, size_t *wants);
+/* `add root KEY` (`add` 1) or `remove root KEY`, and `*wants` as above: for an add, how many more
+ * must sign before KEY is in charge (sec 2034). */
+int fzn_rpc_root_change_wants(fzn_rpc_t *c, int add, const char *key, size_t key_len, size_t *wants);
 int fzn_rpc_quorum_set(fzn_rpc_t *c, unsigned k);
 int fzn_rpc_vote_against(fzn_rpc_t *c, const char *key, size_t key_len);
 int fzn_rpc_vote_setting(fzn_rpc_t *c, const char *line, size_t line_len);
@@ -1888,6 +1891,11 @@ int fzn_rpc_spare_held(fzn_rpc_t *c, uint64_t *seconds, int *rc);
  * in `by` (65 bytes), 0 for none. */
 int fzn_rpc_halt(fzn_rpc_t *c);
 int fzn_rpc_unhalt(fzn_rpc_t *c);
+/* WHERE THE ESTATE'S k WANTS MORE (sec 2034): a halt is so once k of those in charge pressed it,
+ * and its lift once those who pressed it took it back. `fzn_rpc_halt` and `fzn_rpc_unhalt` fail
+ * then, in words saying so; this answers ok with `*wants` how many more, 0 where it is so.
+ * `on` 1 presses it, 0 takes it back. */
+int fzn_rpc_halt_wants(fzn_rpc_t *c, int on, size_t *wants);
 int fzn_rpc_halted(fzn_rpc_t *c, int *halted, char by[65]);
 
 /* THE SECRET (fuzznet sec 1938): three words a person keeps in their head, and an hour's work to
