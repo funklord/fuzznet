@@ -91,6 +91,11 @@ typedef struct fzn_rpc_call {
 	void (*log)(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text);
 	void *log_ctx;
 	char asked[48]; /* its own: the request under way, for those entries */
+	/* HOW LONG A CALL WAITS for its answer, in ms: 0 for the 10 s every call
+	 * waits unless it says otherwise. One that waited it out returns
+	 * FZN_RPC_ERR_TIMEOUT (sec 2027), the request having been written: the
+	 * node may yet do it, so a write is asked again by the same id. */
+	unsigned wait_ms;
 } fzn_rpc_t;
 
 void fzn_rpc_init(fzn_rpc_t *c);
@@ -802,6 +807,20 @@ int fzn_rpc_message_send(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
 /* An empty acknowledgement, as message_send. */
 int fzn_rpc_group_send(fzn_rpc_t *c, const char *group, size_t group_len, const char *text,
                         size_t text_len);
+/*
+ * THE SAME UNDER THE CALLER'S ID, sec 2027: `id` the line's 16 bytes, drawn
+ * by fzn_rpc_asked_id and kept while the line is unanswered -- NULL draws
+ * one, as the calls above do. A send answered FZN_RPC_ERR_TIMEOUT may have
+ * been done; asked again with the same id it is the same line, and the node
+ * answers it as it did the first and files nothing twice.
+ */
+int fzn_rpc_message_send_as(fzn_rpc_t *c, const char *peer, size_t peer_len, const char *text,
+                            size_t text_len, const uint8_t *id);
+int fzn_rpc_group_send_as(fzn_rpc_t *c, const char *group, size_t group_len, const char *text,
+                          size_t text_len, const uint8_t *id);
+/* AN ID FOR A WRITE ASKED AGAIN, sec 2027: 16 bytes of randomness into `id`.
+ * FZN_RPC_OK, or FZN_RPC_ERR_ENTROPY where there is none. */
+int fzn_rpc_asked_id(fzn_rpc_t *c, uint8_t id[16]);
 
 /* ---- step 3 (sec 281): library, transfers, deliveries, config, probes ---- */
 
@@ -1011,6 +1030,12 @@ enum {
 enum { FZN_RPC_NOTE_ITEM_ADD = 1, FZN_RPC_NOTE_ITEM_TICK = 2, FZN_RPC_NOTE_ITEM_UNTICK = 3, FZN_RPC_NOTE_ITEM_REMOVE = 4 };
 int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const char *title, size_t title_len,
                      uint8_t id[32]);
+/* THE SAME UNDER THE CALLER'S ASKED ID, sec 2027 (fzn_rpc_asked_id), kept
+ * while the note is unanswered: asked again with it, the node answers the
+ * note it made then and makes none. A node from before, or one reading no
+ * binary, makes it as fzn_rpc_note_add does, and a repeat is a second note. */
+int fzn_rpc_note_add_asked(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const char *title,
+                           size_t title_len, const uint8_t asked[16], uint8_t id[32]);
 int fzn_rpc_note_set(fzn_rpc_t *c, const uint8_t id[32], int field, const uint8_t *value, size_t value_len);
 /* WHICH VERSION A WRITE IS OF, AND WHAT WAS SEEN, fuzznet sec 2011: `row`
  * the version of a note with more than one, from 0 as a listing's row says
@@ -1283,6 +1308,11 @@ int fzn_rpc_notes_empty_trash(fzn_rpc_t *c, fzn_rpc_notes_empty_trash_resp_t *ou
 
 int fzn_rpc_group_create(fzn_rpc_t *c, const char *group, size_t group_len,
                           fzn_rpc_group_create_resp_t *out);
+/* THE SAME UNDER THE CALLER'S ASKED ID, sec 2027, as fzn_rpc_note_add_asked:
+ * asked again with it, the group made then is answered, its id the same.
+ * A node from before refuses the repeat's name as held. */
+int fzn_rpc_group_create_asked(fzn_rpc_t *c, const char *group, size_t group_len, const uint8_t asked[16],
+                               fzn_rpc_group_create_resp_t *out);
 /* Empty acknowledgements, these three. */
 int fzn_rpc_group_add_member(fzn_rpc_t *c, const char *group, size_t group_len,
                               const char *peer, size_t peer_len);

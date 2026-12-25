@@ -236,6 +236,15 @@ int fzn_messages_line_stime(const fzn_messages_t *m, const uint8_t contact[FZN_P
 int fzn_messages_held(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
 
+/* A LINE ASKED AGAIN, sec 2027: whether (`direction`, `id`) is among
+ * `contact`'s newest FZN_MESSAGES_REPEAT_WINDOW lines, or written here and
+ * not yet indexed. A client that waited out its answer asks again within
+ * seconds, so the newest lines are where it is; the whole conversation is
+ * not walked for every line sent. */
+#define FZN_MESSAGES_REPEAT_WINDOW 256u
+int fzn_messages_written_lately(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
+
 /* MARK the line (`contact`, `direction`, `id`) with `state`, as a record,
  * and make it the line's state here. */
 fzn_messages_err_t fzn_messages_mark(const fzn_messages_t *m,

@@ -4,6 +4,8 @@
 
 #include "notes.h"
 
+#include "asked.h"
+
 #include "../contact/contact.h"
 #include "../local/escape.h"
 #include "groups.h"
@@ -4845,26 +4847,55 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 	uint32_t row_len = 0, out_len = 0;
 	unsigned op = (unsigned)fzn_notes_local_message_op_get(v);
 
-	if (op == FZN_NOTES_LOCAL_OP_ADD) {
+	if (op == FZN_NOTES_LOCAL_OP_ADD || op == FZN_NOTES_LOCAL_OP_ADD_ASKED) {
+		/* WHAT AN ASKED ID MADE, sec 2027: kept for the repeat a client
+		 * sends after waiting out its answer. */
+		static fzn_node_asked_t asked_notes;
 		uint8_t id[FZN_TREE_ID_LEN];
-		const char *sp;
+		const uint8_t *asked = NULL, *parent, *title;
+		size_t title_len;
 		uint16_t type;
 
-		if (fzn_notes_local_message_body_add_view(v, &b) != SITU_OK)
-			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a note to add");
-		type = fzn_notes_local_add_content_type_get(b);
-		hex_of(fzn_notes_local_add_parent_ptr(b), FZN_TREE_ID_LEN, (char *)arg);
+		if (op == FZN_NOTES_LOCAL_OP_ADD) {
+			if (fzn_notes_local_message_body_add_view(v, &b) != SITU_OK)
+				return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a note to add");
+			type = fzn_notes_local_add_content_type_get(b);
+			parent = fzn_notes_local_add_parent_ptr(b);
+			title = fzn_notes_local_add_title_ptr(b);
+			title_len = fzn_notes_local_add_title_len(b);
+		} else {
+			if (fzn_notes_local_message_body_add_asked_view(v, &b) != SITU_OK)
+				return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not a note to add");
+			asked = fzn_notes_local_add_asked_asked_ptr(b);
+			type = fzn_notes_local_add_asked_content_type_get(b);
+			parent = fzn_notes_local_add_asked_parent_ptr(b);
+			title = fzn_notes_local_add_asked_title_ptr(b);
+			title_len = fzn_notes_local_add_asked_title_len(b);
+		}
+		if (asked && fzn_node_asked_find(&asked_notes, asked, now(n), id)) {
+			/* ASKED AGAIN: the note made the first time, and none made now. */
+			if (fzn_notes_local_added_build(row, sizeof(row), id, &row_len) != SITU_OK
+			    || fzn_notes_local_message_build_added(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
+			                                           &out_len)
+			               != SITU_OK)
+				return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the note's id would not write");
+			return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+		}
+		hex_of(parent, FZN_TREE_ID_LEN, (char *)arg);
 		used = 2u * FZN_TREE_ID_LEN;
 		arg[used++] = ' ';
-		memcpy(arg + used, fzn_notes_local_add_title_ptr(b), fzn_notes_local_add_title_len(b));
-		used += fzn_notes_local_add_title_len(b);
+		memcpy(arg + used, title, title_len);
+		used += title_len;
 		r = add(n, type, arg, used, reply, sizeof(reply));
 		/* `ok ID`: the id as a row, then ok. */
 		if (r < 3u + 2u * FZN_TREE_ID_LEN || memcmp(reply, "ok ", 3u) != 0)
 			return verb_status(put, put_ctx, reply, r);
-		sp = reply + 3;
-		if (!parse_id((const uint8_t *)sp, 2u * FZN_TREE_ID_LEN, id)
-		    || fzn_notes_local_added_build(row, sizeof(row), id, &row_len) != SITU_OK
+		if (!parse_id((const uint8_t *)reply + 3, 2u * FZN_TREE_ID_LEN, id))
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the note's id would not write");
+		/* NOT KEPT, NOT LOST: the note stands, and a repeat makes another. */
+		if (asked)
+			(void)fzn_node_asked_keep(&asked_notes, asked, id, now(n));
+		if (fzn_notes_local_added_build(row, sizeof(row), id, &row_len) != SITU_OK
 		    || fzn_notes_local_message_build_added(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
 		                                           &out_len)
 		               != SITU_OK)
@@ -5410,6 +5441,7 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	 * built and handed to the verb's own handler, so every check is the
 	 * verb's -- and its answer said as a STATUS. */
 	if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ADD
+	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ADD_ASKED
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_CHANGE
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ITEM
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_TEXT

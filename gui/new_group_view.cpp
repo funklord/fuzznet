@@ -150,7 +150,14 @@ bool fzn_new_group_view::create(const QString &name)
 			return false;
 		}
 	}
-	if (fzn_rpc_group_create(&m_rpc->c, n.constData(), (size_t)n.size(), &out) != FZN_RPC_OK) {
+	/* ASKED AGAIN after no answer under the id it went under, sec 2027:
+	 * the node answers the group it made, where the name alone was refused
+	 * as held by the group the first ask made. */
+	const uint8_t *asked = m_unanswered.id_for(&m_rpc->c, n);
+	const int rc = asked ? fzn_rpc_group_create_asked(&m_rpc->c, n.constData(), (size_t)n.size(), asked, &out)
+	                     : m_rpc->c.error_code;
+	m_unanswered.after(rc);
+	if (rc != FZN_RPC_OK) {
 		say(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		return false;
 	}

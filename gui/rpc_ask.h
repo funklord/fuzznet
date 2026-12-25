@@ -54,11 +54,16 @@ static inline int fzn_gui_rpc_answer(void *ctx, const char *verb, const char *ar
 static inline bool fzn_gui_rpc_unanswered(const fzn_gui_rpc *r)
 {
 	return !r->c.answered
-	       && (r->c.error_code == FZN_RPC_ERR_SEND_FAILED || r->c.error_code == FZN_RPC_ERR_NO_PEER_TRANSPORT);
+	       && (r->c.error_code == FZN_RPC_ERR_SEND_FAILED || r->c.error_code == FZN_RPC_ERR_NO_PEER_TRANSPORT
+	           || r->c.error_code == FZN_RPC_ERR_TIMEOUT);
 }
 
 static inline const char *fzn_gui_rpc_silent(const fzn_gui_rpc *r)
 {
+	/* ASKED AND NOT ANSWERED, sec 2027: no refusal, the node may yet do it,
+	 * so a person sending again knows it goes once. */
+	if (!r->c.answered && r->c.error_code == FZN_RPC_ERR_TIMEOUT)
+		return "The node has not answered yet -- it may still do it.";
 	return fzn_gui_rpc_unanswered(r) ? "The node did not answer." : r->c.error;
 }
 

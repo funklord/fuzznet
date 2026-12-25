@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145 occurrence=146 agenda=147 agenda_row=148 tasks=149 task_row=150 meta=151 meta_row=152 write_out=153 written=154 parts=155 part_row=156 versions=157 version_row=158 import=159 import_done=160 import_refused=161 whole=170 sharers=171 sharer_row=172 item_words=173 mail=174 mail_head=175 mail_row=176 people=177 person_row=178 note_at=179
+  notes=128 note_row=129 stamp=130 stamp_row=131 shares=132 share_row=133 note=134 note_fields=135 note_text=136 add=137 added=138 change=139 item=140 text=141 share=142 trash_empty=143 trash_emptied=144 attach=145 occurrence=146 agenda=147 agenda_row=148 tasks=149 task_row=150 meta=151 meta_row=152 write_out=153 written=154 parts=155 part_row=156 versions=157 version_row=158 import=159 import_done=160 import_refused=161 whole=170 sharers=171 sharer_row=172 item_words=173 mail=174 mail_head=175 mail_row=176 people=177 person_row=178 note_at=179 add_asked=180
 
 enum field : u8 unknown=error
   title=1 labels=2 colour=3 parent=4 pin=5 unpin=6 trash=7 untrash=8 archive=9 unarchive=10 keep=11
@@ -29,6 +29,13 @@ struct add size=35..290
   @0x0020   2         u16        content_type  big min=1 max=7
   @0x0022   1         u8         title_len
   @0x0023   0..255    u8         title  sized-by=title_len
+
+struct add_asked size=51..306
+  @0x0000   16        u8         asked  big
+  @0x0010   32        u8         parent  big
+  @0x0030   2         u16        content_type  big min=1 max=7
+  @0x0032   1         u8         title_len
+  @0x0033   0..255    u8         title  sized-by=title_len
 
 struct added size=32
   @0x0000   32        u8         id  big
@@ -163,6 +170,7 @@ struct message size=2..8100
   body case 177: people people_ask
   body case 178: person_row person_row
   body case 179: note_at note_at_ask
+  body case 180: add_asked add_asked
   body case default: error
 
 struct meta_row size=6..1030

@@ -45,6 +45,8 @@
 #ifndef FZN_GUI_NOTEBOOK_VIEW_H
 #define FZN_GUI_NOTEBOOK_VIEW_H
 
+#include "asked.h"
+
 #include <QByteArray>
 #include <QHash>
 #include <QList>
@@ -406,6 +408,9 @@ private:
 	bool m_updating = false;
 	/* Whether the last request was answered, and what the list held. */
 	bool m_answered = true;
+	/* A NOTE MADE AND NOT ANSWERED, sec 2027: asking the same again names
+	 * the note the node made then. */
+	fzn_gui_asked m_unanswered;
 	/* The open note's earlier versions, oldest first, and which is shown:
 	 * -1 the current. Whether the one shown is a text and here, so it can
 	 * be restored. */

@@ -700,6 +700,42 @@ static int bin_newest(size_t i, uint8_t first, uint8_t kind, uint64_t stime, con
 	return text_len >= strlen(text) && memcmp(m + at + 2u, text, strlen(text)) == 0;
 }
 
+/* A LINE ASKED AGAIN UNDER ITS ID, sec 2027: a client that waited out its
+ * answer sends the same line again, by the verb or in binary, and is
+ * answered ok -- one line listed, and not a record more in the stream. */
+static void test_a_line_asked_again_is_one(void)
+{
+	static const uint8_t again[16] = { 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d,
+		                           0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d };
+	const char *why = NULL;
+	uint64_t head;
+
+	setup();
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK, "fixture: carol is a contact");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID1 " once") && replied("ok"),
+	      "fixture: a line sent");
+	head = fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID1 " once") && replied("ok"),
+	      "a line asked again by its id was not answered as the first");
+	CHECK(fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM) == head,
+	      "a line asked again by its id was written again");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message carol") && replied("ok 0 1 0 "),
+	      "a line asked again by its id is listed twice");
+	/* IN BINARY, the same. */
+	CHECK(fzn_node_messages_send(&A.nm, X, again, 0, NULL, "twice", 5u, &why) == 1, "fixture: a line sent in binary");
+	head = fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM);
+	CHECK(fzn_node_messages_send(&A.nm, X, again, 0, NULL, "twice", 5u, &why) == 1
+	              && fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM) == head,
+	      "a line asked again in binary by its id was written again");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message carol") && replied("ok 0 2 0 "),
+	      "the binary line asked again is listed other than once");
+	/* ANOTHER ID IS ANOTHER LINE, the same words or not. */
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID2 " once") && replied("ok")
+	              && fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM) > head
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "list message carol") && replied("ok 0 3 0 "),
+	      "the same words under another id were taken for the same line");
+}
+
 /* A READ MARK'S TEXT, sec 1273: written and read back; anything but
  * exactly the prefix and up to twenty digits is a line, not a mark. */
 static void test_a_read_marks_text(void)
@@ -3174,6 +3210,7 @@ int main(void)
 	memset(X, 0x58, sizeof(X));
 	test_the_suite_can_tell_pass_from_fail();
 	test_the_verbs();
+	test_a_line_asked_again_is_one();
 	test_a_read_marks_text();
 	test_the_typing_word();
 	test_every_conversations_newest_line();

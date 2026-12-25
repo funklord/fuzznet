@@ -25,6 +25,7 @@ enum op : u8 {
 	water      = 137, // a page of a group's other hosts and what each holds of this host's lines (sec 911)
 	water_page = 138, // an answer: the page's place
 	water_row  = 139, // an answer: one host
+	make       = 140, // a group made under the caller's asked id (sec 2027), answered `created`
 	default    = error,
 }
 
@@ -73,6 +74,15 @@ struct change {
 
 struct created {
 	u8   id[32];
+}
+
+// A GROUP MADE AND NAMED GROUP, as `change` 1 makes it, sec 2027, under
+// ASKED, the caller's 16 bytes kept while it is unanswered: asked again
+// with the same, the node answers `created` with the group it made then.
+struct make {
+	u8   asked[16];
+	u8   group_len [min = 1, max = 64];
+	u8   group[group_len];
 }
 
 // APPROVALS so far of the NEEDED, sec 1012.
@@ -149,6 +159,7 @@ struct message {
 		case op.water:      water_ask   water;
 		case op.water_page: water_page  water_page;
 		case op.water_row:  water_row   water_row;
+		case op.make:       make        make;
 		default: error;
 	}
 }

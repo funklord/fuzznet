@@ -100422,3 +100422,85 @@ alone it passes, here and at master.
 where they are at once, and each must reach the other within 12 s. Sabotage: three entries,
 `unasked-sibling-waits`, `own-way-told-at-the-round`, `ways-uncounted`, each caught by
 live_together 0 alone, two starts of two.
+
+## 2027. Silence is not a refusal: a write asked again by its id is done once, 2026-12-24 {#asked-again-once}
+
+Status:  settled 2026-12-24
+Decides: asked-again-once
+
+**Reported by fuzzypickles (read at their b2a90b8b).** A node slow to answer -- a store
+writing, a loaded machine -- was told by the client as a refusal: the local leg's wait ran
+out, the call returned `FZN_RPC_ERR_SEND_FAILED` ("the node did not answer"), and the window
+said the line was not sent. The node went on to do it. A person pressing Enter again sent it
+twice, since every call drew its line's id anew (`node_line_id`, `send_in_binary`); a note
+made again was a second note. `FZN_RPC_ERR_TIMEOUT` was declared for exactly this and
+returned nowhere. Reproduced at 872ac59f by `live_asked.py` against a node held with SIGSTOP:
+the unanswered ask came back -21, and asked again the group held the line twice.
+
+- **The client tells silence apart (`local/rpc.c`, `local/rpc_binary.c`).** A request written
+  whose answer did not come within the wait is `FZN_RPC_ERR_TIMEOUT`, by the verb and in
+  binary, `answered` 0, "the node at PATH is there and did not answer in time". Nothing
+  listening, a socket that broke or closed without an answer stay `SEND_FAILED`: the first
+  never reached the node, and the others are rare enough not to split now. The wait is the
+  client's `wait_ms` where set (0 keeps the 10 s), which the tests and the probe use. The
+  failure entry calls a timeout silence, as it does a failed send. A caller that read
+  `SEND_FAILED` as "try later" or "may be done" reads both: the GUI's draft keeper, sec 2028's
+  `fzn_gui_rpc_unanswered` and the visitor's password kept on silence
+  (`fzn_rpc_visitor_let`) do now -- without that, a timeout would have wiped a password the
+  node may have set.
+- **A line's id is the caller's to give** (`fzn_rpc_message_send_as`,
+  `fzn_rpc_group_send_as`, `fzn_rpc_asked_id` to draw one; the old calls draw it as before).
+  The wire carried the id all along, by the verb and in binary.
+- **The node files a line asked again once** (`fzn_messages_written_lately`, bounded by
+  `FZN_MESSAGES_REPEAT_WINDOW`, 256): `add message` and the binary send, given an id
+  among the conversation's newest 256 or written here and not yet indexed, answer ok and
+  write nothing -- before, the listing showed one line but a second record was sealed and
+  carried. The newest lines only, since a repeat comes seconds after, and walking the whole
+  index for every line sent costs what the conversation is long.
+- **A note and a group made under an asked id** (`fzn_rpc_note_add_asked`,
+  `fzn_rpc_group_create_asked`; binary only: notes `add_asked` (180) and groups `make` (140),
+  node/notes_local.situ and node/groups_local.situ). Their ids are the node's to draw, so the
+  node keeps what each asked id made, `node/asked.h`, in memory for ten minutes, the table
+  grown as asks come and pruned at each look; asked again, it answers `added` or `created`
+  with what it made then, and makes nothing. A node from before refuses the op as malformed,
+  and the client asks as before -- a repeat then a second note, or a group's name refused as
+  held. **Not done:** a node restarted between the two asks has forgotten the first; the text
+  verbs take no asked id (a node that reads binary is asked in binary).
+- **The windows keep the id across a retry** (`gui/asked.h`, `fzn_gui_asked`): the
+  conversation's send, the notebook's new note, both group-making views. The same request
+  asked after a timeout goes under the id it went under; any answer, or anything else asked,
+  draws a new one. A timeout says "Not answered yet -- the line may have gone. Send it again
+  to be sure: it goes once." in the conversation, and "The node has not answered yet -- it
+  may still do it." where `fzn_gui_rpc_silent` speaks.
+
+- **Nothing listening is still not sent** (fuzzypickles 20261224T2229Z asked it be said):
+  a socket nobody listens at, or that refuses the connection, is `FZN_RPC_ERR_SEND_FAILED`
+  ("is not running -- nothing answers there") and certainly not done; only a request written
+  and not answered is `FZN_RPC_ERR_TIMEOUT` and may be done. `rpc_test` holds both apart, so a
+  client need not read the words to tell them.
+- **A note not held here is `FZN_RPC_ERR_NO_SUCH_NOTE`** (the same message): `get note` and
+  every note call the node refuses with "not held here" (`FZN_NOTES_ERR_ABSENT`) read as
+  `FZN_RPC_ERR_STORAGE_IO`, as a store that did not read does. The client's one place a
+  refusal becomes a code now names it (-59, declared for an unknown note and returned
+  nowhere), in binary and by the verb; anything else the node refuses with stays
+  `STORAGE_IO`. A client so knows there is no such note here -- no second version to look
+  for -- where before it could not tell. The node's words are unchanged, so a node from before
+  is read the same.
+
+**Rejected:** retrying inside the client (a caller resend, as sec 737's between hosts): the
+local leg's ten seconds are already what a person waits, and a write retried unseen is the
+fault itself unless the node files it once -- which, with the id kept, a person's own retry
+now gets. **Tested:** `rpc_test` (a node that reads and does not answer is the timeout in
+binary and by the verb, nothing listening still a failed send; each write goes under the id
+given; "not held here" is no such note in binary and by the verb, another refusal not);
+`node/test/messages_test` (a line asked twice by the verb and in binary is listed once
+and writes no second record; another id is another line); `rpc_ask_test` (the GUI's client on
+a silent socket: the timeout, its words, the id kept for the same write and let go after an
+answer); `live_asked.py` (phases a-e: a line by key and by name, a note, a group, each
+unanswered then asked again, held once). The node's listing already showed a line asked twice
+by one id once, so the record written twice is `messages_test`'s to catch, not the live run's.
+Fifteen sabotage entries (`rpc-*-silence-as-send-failed`, `rpc-note-not-held-as-storage`,
+`rpc-*-send-draws-anew`, `node-messages-*-asked-again-written`,
+`notes-`/`groups-asked-again-made-again`, `rpc-note-asked-as-plain-add`, `node-asked-never-found`,
+`gui-asked-kept-after-answer`, `gui-silent-timeout-unsaid`, and two retargeted at the views' new
+sends), each caught by hand.

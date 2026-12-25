@@ -77,7 +77,8 @@ void fzn_rpc_log_failure(const fzn_rpc_t *c)
 {
 	const char *where = c->node_socket[0] ? c->node_socket : "a node reached by this program";
 	const int silent = !c->answered
-	                   && (c->error_code == FZN_RPC_ERR_SEND_FAILED || c->error_code == FZN_RPC_ERR_NO_PEER_TRANSPORT);
+	                   && (c->error_code == FZN_RPC_ERR_SEND_FAILED || c->error_code == FZN_RPC_ERR_NO_PEER_TRANSPORT
+	                       || c->error_code == FZN_RPC_ERR_TIMEOUT);
 
 	if (!c->asked[0])
 		fzn_rpc_log(c, FZN_ENTRY_WARNING, "a request to %s was not sent: %s (%d)", where, c->error, c->error_code);
@@ -202,9 +203,15 @@ int fzn_rpc_binary(fzn_rpc_t *c, const uint8_t *msg, size_t len, fzn_rpc_binary_
 	for (;;) {
 		size_t used = 0;
 
-		if (!fzn_rpc_poll_in(fd, BINARY_WAIT_MS)) {
+		if (!fzn_rpc_poll_in(fd, c->wait_ms ? (int)c->wait_ms : BINARY_WAIT_MS)) {
+			char words[sizeof(c->error)];
+
 			(void)close(fd);
-			return binary_fail(c, FZN_RPC_ERR_SEND_FAILED, "the node did not answer");
+			/* SILENCE AFTER THE REQUEST WENT, sec 2027: no refusal, since the
+			 * node may be doing it -- a send asked again by its id is done once. */
+			(void)snprintf(words, sizeof(words), "the node at %s is there and did not answer in time",
+			               c->node_socket);
+			return binary_fail(c, FZN_RPC_ERR_TIMEOUT, words);
 		}
 		n = recv(fd, buf + have, sizeof(buf) - have, 0);
 		if (n < 0 && errno == EINTR)

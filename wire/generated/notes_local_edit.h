@@ -216,6 +216,87 @@ static inline situ_err_t fzn_notes_local_add_edit_decode(const situ_msg_t *msg,
 	return SITU_OK;
 }
 
+/* `add_asked`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t asked[16u];
+	uint8_t parent[32u];
+	uint16_t content_type;
+	uint8_t title_len;
+	const uint8_t *title;	/* into your backing */
+	uint32_t title_span;
+} fzn_notes_local_add_asked_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_notes_local_add_asked_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_notes_local_add_asked_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_notes_local_add_asked_title_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_notes_local_add_asked_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_notes_local_add_asked_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_notes_local_add_asked_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_notes_local_add_asked_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_notes_local_add_asked_asked_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->asked[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_notes_local_add_asked_parent_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->parent[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->content_type = (uint16_t)fzn_notes_local_add_asked_content_type_get(view);
+	out->title_len = (uint8_t)fzn_notes_local_add_asked_title_len_get(view);
+	out->title_span = fzn_notes_local_add_asked_title_len(view);
+	out->title     = backing + at;
+	for (uint32_t i = 0u; i < out->title_span; i++) {
+		backing[at + i] = fzn_notes_local_add_asked_title_ptr(view)[i];
+	}
+	at += out->title_span;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `change`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

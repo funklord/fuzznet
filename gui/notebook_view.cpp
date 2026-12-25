@@ -2086,6 +2086,9 @@ void fzn_notebook_view::set_status(const QString &text)
 /* THE NODE'S WORDS FOR A REFUSAL, or that it did not answer. */
 static QString refused_words(const fzn_gui_rpc *r)
 {
+	/* NOT ANSWERED YET, sec 2027, in the words that say it may be done. */
+	if (r->c.error_code == FZN_RPC_ERR_TIMEOUT)
+		return QString::fromUtf8(fzn_gui_rpc_silent(r));
 	return r->c.error[0] ? QString::fromUtf8(r->c.error) : QString::fromUtf8(fzn_gui_rpc_silent(r));
 }
 
@@ -2093,12 +2096,22 @@ int fzn_notebook_view::note_add(uint16_t type, const QString &title, QString *id
 {
 	const QByteArray t = title.toUtf8();
 	const QByteArray parent = QByteArray::fromHex(parent_id().toLatin1());
+	const QByteArray ask = parent.toHex() + ' ' + QByteArray::number(type) + ' ' + t;
 	uint8_t id[32];
 
-	if (fzn_rpc_note_add(&m_rpc->c, parent.size() == 32 ? reinterpret_cast<const uint8_t *>(parent.constData())
-	                                                     : nullptr,
-	                     type, t.constData(), (size_t)t.size(), id)
-	    != FZN_RPC_OK) {
+	/* THE SAME NOTE ASKED AGAIN after no answer, under the id it was asked
+	 * by, sec 2027: the node answers the note it made, and makes none. */
+	const uint8_t *asked = m_unanswered.id_for(&m_rpc->c, ask);
+	if (!asked) {
+		m_answered = false;
+		*id_or_why = refused_words(m_rpc);
+		return 0;
+	}
+	const int rc = fzn_rpc_note_add_asked(
+	        &m_rpc->c, parent.size() == 32 ? reinterpret_cast<const uint8_t *>(parent.constData()) : nullptr, type,
+	        t.constData(), (size_t)t.size(), asked, id);
+	m_unanswered.after(rc);
+	if (rc != FZN_RPC_OK) {
 		m_answered = m_rpc->c.answered;
 		*id_or_why = refused_words(m_rpc);
 		return 0;

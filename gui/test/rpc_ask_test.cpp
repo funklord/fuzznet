@@ -3,6 +3,7 @@
  * binary messages where the node reads them; any other ask keeps the line
  * callback. Here the socket ask is this file's own, as a host's would be,
  * and a node is a listening socket answering one request in binary. */
+#include "../asked.h"
 #include "../rpc_ask.h"
 
 extern "C" {
@@ -161,6 +162,84 @@ static void test_a_socket_host_is_asked_on_its_socket(void)
 	rmdir(dir);
 }
 
+/* A NODE THAT TAKES A REQUEST AND SAYS NOTHING, sec 2027: accepted and
+ * read, held open until the client gives up, then closed. Bounded as
+ * serve_one is. */
+static void *serve_silence(void *arg)
+{
+	struct node *n = (struct node *)arg;
+	struct pollfd p = { n->fd, POLLIN, 0 };
+	int c;
+
+	if (poll(&p, 1, 3000) != 1 || (c = accept(n->fd, nullptr, nullptr)) < 0)
+		return nullptr;
+	{
+		ssize_t got = read(c, n->asked, sizeof(n->asked));
+
+		n->asked_len = got > 0 ? (size_t)got : 0u;
+	}
+	{
+		struct pollfd q = { c, POLLIN, 0 };
+
+		(void)poll(&q, 1, 3000); /* the client's close ends it */
+	}
+	close(c);
+	return nullptr;
+}
+
+/* NOT ANSWERED IS SAID AS NOT ANSWERED YET, sec 2027, and the id a write
+ * went under is kept for the same write asked again -- let go by any
+ * answer, and not given to another write. */
+static void test_an_unanswered_write_keeps_its_id(void)
+{
+	char dir[] = "/tmp/fzn-rpc-asked.XXXXXX";
+	char path[sizeof(dir) + 8u];
+	struct sockaddr_un a;
+	struct node n;
+	pthread_t t;
+	fzn_gui_rpc r;
+	fzn_gui_asked asked;
+	fzn_rpc_group_create_resp_t made;
+	const uint8_t *id;
+	QByteArray first;
+	int rc;
+
+	if (!mkdtemp(dir)) {
+		CHECK(0, "fixture: no scratch directory");
+		return;
+	}
+	snprintf(path, sizeof(path), "%s/node", dir);
+	memset(&n, 0, sizeof(n));
+	memset(&a, 0, sizeof(a));
+	a.sun_family = AF_UNIX;
+	snprintf(a.sun_path, sizeof(a.sun_path), "%s", path);
+	n.fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	CHECK(n.fd >= 0 && bind(n.fd, (struct sockaddr *)&a, sizeof(a)) == 0 && listen(n.fd, 1) == 0,
+	      "fixture: no listening socket");
+	CHECK(pthread_create(&t, nullptr, serve_silence, &n) == 0, "fixture: no node thread");
+	fzn_gui_rpc_init(&r, fzn_notebook_view_socket_ask, path);
+	r.c.wait_ms = 300;
+	id = asked.id_for(&r.c, "crew");
+	CHECK(id != nullptr, "no id was drawn for a write");
+	first = asked.id;
+	rc = id ? fzn_rpc_group_create_asked(&r.c, "crew", 4, id, &made) : -1;
+	pthread_join(t, nullptr);
+	CHECK(rc == FZN_RPC_ERR_TIMEOUT && n.asked_len > 2u + 16u && n.asked[2] == FZN_CMD_GROUPS
+	              && id && memcmp(n.asked + 4, first.constData(), 16) == 0,
+	      "a write the node did not answer was not the timeout, or went under another id");
+	CHECK(strstr(fzn_gui_rpc_silent(&r), "not answered yet") != nullptr,
+	      "a write not answered was not said as not answered yet");
+	asked.after(rc);
+	CHECK(asked.id_for(&r.c, "crew") && asked.id == first, "the same write asked again after no answer got a new id");
+	CHECK(asked.id_for(&r.c, "crew2") && asked.id != first, "another write was given the unanswered one's id");
+	first = asked.id;
+	asked.after(FZN_RPC_OK);
+	CHECK(asked.id_for(&r.c, "crew2") && asked.id != first, "an answered write's id was used again");
+	close(n.fd);
+	unlink(path);
+	rmdir(dir);
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -175,6 +254,7 @@ int main(void)
 {
 	test_the_suite_can_tell_pass_from_fail();
 	test_a_socket_host_is_asked_on_its_socket();
+	test_an_unanswered_write_keeps_its_id();
 	if (failures) {
 		fprintf(stderr, "gui rpc_ask_test: %d of %d checks failed\n", failures, checks);
 		return 1;

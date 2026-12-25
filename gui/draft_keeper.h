@@ -78,7 +78,7 @@ class fzn_draft_keeper : public QObject {
 			m_here.insert(place, had);
 			return had;
 		}
-		if (rc == FZN_RPC_ERR_SEND_FAILED) {
+		if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT) {
 			m_unread.insert(place, m_here.value(place));
 			m_again.start();
 		} else {
@@ -179,7 +179,7 @@ class fzn_draft_keeper : public QObject {
 		if (m_unread.contains(p)) {
 			QString had;
 			const int rc = read(p, &had);
-			if (rc == FZN_RPC_ERR_SEND_FAILED)
+			if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
 				return false;
 			const QString shown = m_unread.take(p);
 			if (rc != FZN_RPC_OK) {
@@ -203,7 +203,7 @@ class fzn_draft_keeper : public QObject {
 		const QByteArray where = p.toUtf8(), bytes = text.toUtf8();
 		const int rc = fzn_rpc_draft_set(m_rpc, where.constData(), (size_t)where.size(), bytes.constData(),
 		                                 (size_t)bytes.size());
-		if (rc == FZN_RPC_ERR_SEND_FAILED)
+		if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
 			return false;
 		m_given.insert(p, text);
 		m_unkept.remove(p);

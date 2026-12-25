@@ -97,6 +97,12 @@ void fzn_rpc_init(fzn_rpc_t *c) {
 
 static int fail(fzn_rpc_t *c, int code, const char *text) {
 	c->error_code = code ? code : FZN_RPC_ERR_MALFORMED;
+	/* A NOTE THE NODE DOES NOT HOLD, sec 2027, said apart from a store that
+	 * did not read: "not held here" is the notes' refusal of an id it has no
+	 * claim for (fzn_notes_err_str, FZN_NOTES_ERR_ABSENT), in binary and by
+	 * the verb alike, and a client then knows there is no such note here. */
+	if (c->error_code == FZN_RPC_ERR_STORAGE_IO && text && strcmp(text, "not held here") == 0)
+		c->error_code = FZN_RPC_ERR_NO_SUCH_NOTE;
 	snprintf(c->error, sizeof(c->error), "%s", text);
 	FZN_RPC_LOG_FAILURE(c);
 	return c->error_code;
@@ -1410,12 +1416,17 @@ static int node_explain_who(fzn_rpc_t *c, int rc, const char *prefix, const char
 }
 
 static int node_message_add(fzn_rpc_t *c, const char *who_prefix, const char *who,
-                            size_t who_len, const char *text, size_t text_len) {
+                            size_t who_len, const char *text, size_t text_len, const uint8_t *id) {
 	if (!who_len || !node_who_fits(who_len) || text_len > FZN_RPC_PEER_TEXT_MAX)
 		return encode_failed(c);
 	char hex[33];
-	const int id_rc = node_line_id(c, hex);
-	if (id_rc != FZN_RPC_OK) return id_rc;
+	/* THE CALLER'S ID where it gave one, sec 2027: the same line asked again. */
+	if (id)
+		fzn_hex_encode(id, 16, hex);
+	else {
+		const int id_rc = node_line_id(c, hex);
+		if (id_rc != FZN_RPC_OK) return id_rc;
+	}
 	char arg[FZN_REQUEST_MAX];
 	int at = snprintf(arg, sizeof arg, "message %s%s out %s ", who_prefix, node_who_word(who, who_len), hex);
 	size_t used = (size_t)at;
@@ -7765,19 +7776,37 @@ int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_nam
 }
 
 static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int attach, const uint8_t *root,
-                          const char *text, size_t text_len, int *by_verb);
+                          const char *text, size_t text_len, const uint8_t *given, int *by_verb);
+
+int fzn_rpc_asked_id(fzn_rpc_t *c, uint8_t id[16]) {
+	if (!id) return encode_failed(c);
+	if (fzn_rpc_entropy(id, 16) != 0) return node_unasked(c, FZN_RPC_ERR_ENTROPY, "no randomness for the write's id");
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_message_send_as(fzn_rpc_t *c, const char *peer, size_t peer_len, const char *text,
+                            size_t text_len, const uint8_t *id) {
+	int by_verb = 1;
+	const int rc = send_in_binary(c, peer, peer_len, 0, NULL, text, text_len, id, &by_verb);
+	return by_verb ? node_message_add(c, "", peer, peer_len, text, text_len, id) : rc;
+}
+
+int fzn_rpc_group_send_as(fzn_rpc_t *c, const char *group, size_t group_len, const char *text,
+                          size_t text_len, const uint8_t *id) {
+	int by_verb = 1;
+	const int rc = send_in_binary(c, group, group_len, 0, NULL, text, text_len, id, &by_verb);
+	return by_verb ? node_message_add(c, "@", group, group_len, text, text_len, id) : rc;
+}
 
 int fzn_rpc_message_send(fzn_rpc_t *c, const char *peer, size_t peer_len, const char *text,
                           size_t text_len) {
-	int by_verb = 1;
-	const int rc = send_in_binary(c, peer, peer_len, 0, NULL, text, text_len, &by_verb);
-	return by_verb ? node_message_add(c, "", peer, peer_len, text, text_len) : rc;
+	return fzn_rpc_message_send_as(c, peer, peer_len, text, text_len, NULL);
 }
 
 int fzn_rpc_message_attach(fzn_rpc_t *c, const char *to, size_t to_len, int is_group,
                             const uint8_t root[32], const char *name, size_t name_len) {
 	int by_verb = 1;
-	const int rc = send_in_binary(c, to, to_len, 1, root, name, name_len, &by_verb);
+	const int rc = send_in_binary(c, to, to_len, 1, root, name, name_len, NULL, &by_verb);
 	return by_verb ? node_message_attach(c, is_group ? "@" : "", to, to_len, root, name, name_len, NULL) : rc;
 }
 
@@ -7791,9 +7820,7 @@ int fzn_rpc_message_attach_reply(fzn_rpc_t *c, const char *to, size_t to_len, in
 
 int fzn_rpc_group_send(fzn_rpc_t *c, const char *group, size_t group_len, const char *text,
                         size_t text_len) {
-	int by_verb = 1;
-	const int rc = send_in_binary(c, group, group_len, 0, NULL, text, text_len, &by_verb);
-	return by_verb ? node_message_add(c, "@", group, group_len, text, text_len) : rc;
+	return fzn_rpc_group_send_as(c, group, group_len, text, text_len, NULL);
 }
 
 /* ---- step 3 (sec 281) ---- */
@@ -9249,6 +9276,27 @@ int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const c
 	const int trc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
 	if (trc != FZN_RPC_OK) return trc;
 	return rest_len == 64 && node_key(rest, 64, id) ? FZN_RPC_OK : unreadable(c);
+}
+
+int fzn_rpc_note_add_asked(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const char *title,
+                           size_t title_len, const uint8_t asked[16], uint8_t id[32]) {
+	static const uint8_t top[32];
+	uint8_t row[16 + 32 + 2 + 1 + 255], msg[sizeof row + 8];
+	uint32_t row_len = 0, msg_len = 0;
+	int text = 0;
+	if (!asked) return fzn_rpc_note_add(c, parent, type, title, title_len, id);
+	if (!id || (!title && title_len) || title_len > 255 || type < 1 || type > 7 || type == 4) return encode_failed(c);
+	/* UNDER THE CALLER'S ASKED ID, sec 2027: a repeat answers the note made. */
+	if (fzn_notes_local_add_asked_build(row, sizeof row, asked, parent ? parent : top, type, (const uint8_t *)title,
+	                                    (uint32_t)title_len, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_add_asked(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = write_binary(c, msg, msg_len, 1, id, &text);
+	if (!text) return rc;
+	/* A NODE FROM BEFORE reads no asked id: made as before, a repeat a second. */
+	FZN_RPC_LOG(c, FZN_ENTRY_INFO, "the node reads no asked id for a note: made without one, so a repeat makes another");
+	return fzn_rpc_note_add(c, parent, type, title, title_len, id);
 }
 
 /* ` row N seen HASH` for the verbs, from `at` (sec 2011): what follows a
@@ -10740,6 +10788,40 @@ int fzn_rpc_group_create(fzn_rpc_t *c, const char *group, size_t group_len,
 	if (rc != FZN_RPC_OK) return rc;
 	/* `ok ID`, fuzznet sec 648. */
 	return node_key(rest, rest_len, out->chat_id) ? FZN_RPC_OK : unreadable(c);
+}
+
+int fzn_rpc_group_create_asked(fzn_rpc_t *c, const char *group, size_t group_len, const uint8_t asked[16],
+                               fzn_rpc_group_create_resp_t *out) {
+	uint8_t row[16 + 1 + 64], msg[sizeof row + 8];
+	uint32_t row_len = 0, msg_len = 0;
+	struct group_answer a;
+	int text = 0;
+	if (!asked) return fzn_rpc_group_create(c, group, group_len, out);
+	memset(out, 0, sizeof(*out));
+	if (!node_name_ok(group, group_len))
+		return node_unasked(c, FZN_RPC_ERR_INVALID_GROUP_NAME, fzn_rpc_err_str(FZN_RPC_ERR_INVALID_GROUP_NAME));
+	/* UNDER THE CALLER'S ASKED ID, sec 2027: a repeat answers the group made. */
+	if (group_len > 64
+	    || fzn_groups_local_make_build(row, sizeof row, asked, (const uint8_t *)group, (uint32_t)group_len, &row_len)
+	               != SITU_OK
+	    || fzn_groups_local_message_build_make(msg, sizeof msg, (uint8_t)FZN_CMD_GROUPS, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	const int rc = fzn_rpc_binary(c, msg, msg_len, group_answer_each, &a, &text);
+	if (!text) {
+		if (rc != FZN_RPC_OK) return rc;
+		if (!a.status_seen || a.bad) return unreadable(c); /* cut short */
+		if (a.code != FZN_STATUS_OK)
+			return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+			            a.why[0] ? a.why : "the node refused it");
+		if (a.kind != FZN_GROUPS_LOCAL_OP_CREATED) return unreadable(c);
+		memcpy(out->chat_id, a.id, 32);
+		return FZN_RPC_OK;
+	}
+	/* A NODE FROM BEFORE reads no asked id: made as before, a repeat refused as held. */
+	FZN_RPC_LOG(c, FZN_ENTRY_INFO, "the node reads no asked id for a group: made without one");
+	return fzn_rpc_group_create(c, group, group_len, out);
 }
 
 const char *fzn_rpc_group_nameless_label(const fzn_rpc_group_show_resp_t *v, size_t i) {
@@ -17530,7 +17612,7 @@ static void asked_of(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg
 
 int fzn_rpc_node(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len,
                   const char **rest, size_t *rest_len) {
-	return node_ask_waiting(c, verb, arg, arg_len, rest, rest_len, 10000u);
+	return node_ask_waiting(c, verb, arg, arg_len, rest, rest_len, c->wait_ms ? c->wait_ms : 10000u);
 }
 
 static int node_ask_waiting(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len, const char **rest,
@@ -17581,7 +17663,10 @@ static int node_ask_waiting(fzn_rpc_t *c, const char *verb, const char *arg, siz
 		                       : fzn_client_err_str(err);
 		char text[sizeof(c->error)];
 		snprintf(text, sizeof(text), "the node at %s %s", c->node_socket, what);
+		/* SILENCE AFTER THE REQUEST WENT is no refusal, sec 2027: the node
+		 * may be doing it, so it is told apart from a request never sent. */
 		return fail(c, err == FZN_CLIENT_ERR_REQUEST_TOO_LONG ? FZN_RPC_ERR_MALFORMED
+		               : err == FZN_CLIENT_ERR_TIMEOUT        ? FZN_RPC_ERR_TIMEOUT
 		                                                      : FZN_RPC_ERR_SEND_FAILED,
 		            text);
 	}
@@ -18176,7 +18261,7 @@ int fzn_rpc_unread_all(fzn_rpc_t *c, fzn_rpc_unread_entry_t *out, size_t cap, si
  * client (an Android app's) cannot. *by_verb 1 when it is to go by the verb:
  * a name, or a node that reads no binary. */
 static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int attach, const uint8_t *root,
-                          const char *text, size_t text_len, int *by_verb) {
+                          const char *text, size_t text_len, const uint8_t *given, int *by_verb) {
 	static const uint8_t no_root[32];
 	static uint8_t inner[640], req[660];
 	uint8_t key[32], id[16];
@@ -18190,7 +18275,9 @@ static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int att
 	memcpy(hex, who, 64);
 	hex[64] = '\0';
 	if (fzn_hex_decode(hex, key, sizeof key) != 0) return FZN_RPC_OK;
-	if (fzn_rpc_entropy(id, sizeof id) != 0) {
+	if (given)
+		memcpy(id, given, sizeof id);
+	else if (fzn_rpc_entropy(id, sizeof id) != 0) {
 		*by_verb = 0;
 		return node_unasked(c, FZN_RPC_ERR_ENTROPY, "no randomness for the line's id");
 	}
@@ -20402,7 +20489,9 @@ static int login_password_had(fzn_rpc_t *c, const char *principal, fzn_rpc_let_t
 	 * still NONE, which is how the caller knows it may or may not be set. Only
 	 * the node's own refusal wipes it. */
 	if ((rc = fzn_rpc_login_password(c, principal, told->password)) != FZN_RPC_OK) {
-		if (c->answered || (c->error_code != FZN_RPC_ERR_SEND_FAILED && c->error_code != FZN_RPC_ERR_NO_PEER_TRANSPORT))
+		if (c->answered
+		    || (c->error_code != FZN_RPC_ERR_SEND_FAILED && c->error_code != FZN_RPC_ERR_NO_PEER_TRANSPORT
+		        && c->error_code != FZN_RPC_ERR_TIMEOUT))
 			memset(told->password, 0, sizeof told->password);
 		return rc;
 	}

@@ -24,6 +24,7 @@
 #ifndef FZN_GUI_NEW_GROUP_VIEW_H
 #define FZN_GUI_NEW_GROUP_VIEW_H
 
+#include "asked.h"
 #include "notebook_view.h"
 
 #include <QString>
@@ -75,6 +76,9 @@ private:
 	void read_contacts();
 	struct fzn_gui_rpc *m_rpc;
 	QString m_name;
+	/* A GROUP MADE AND NOT ANSWERED, sec 2027: made again by the same
+	 * name, the node answers the group it made then. */
+	fzn_gui_asked m_unanswered;
 	QStringList m_added, m_failed;
 	/* A row's tick at the press, -1 where none is held: new_group_view.cpp. */
 	int m_pressed_state = -1;

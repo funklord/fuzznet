@@ -440,7 +440,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
              node/journal.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
-             messages/line.h messages/attachment.h messages/reply.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h \
+             messages/line.h messages/attachment.h messages/reply.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/wake.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
              contact/contact.h \
              log/rules.h \
@@ -1603,7 +1603,7 @@ CHECK_HDRS = $(if $(QR_DECODE_ON),,qr/decode.h)
 VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
-            gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h \
+            gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/asked.h \
             gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/tab_leaves.h gui/announce.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
@@ -9433,6 +9433,9 @@ endif
 	@$(if $(GROUPS_ON),timeout 700 python3 tool/live_many_groups.py $(FUZZNETD),echo \
 	  "livecheck: many groups SKIPPED -- this build has no groups")
 	@timeout 120 python3 tool/live_rpc.py $(FUZZNETD) $(RPC_PROBE)
+	@# A WRITE ASKED AGAIN AFTER NO ANSWER, done once (sec 2027): the node
+	@# stopped while the typed client asks, then let go and asked again.
+	@TMPDIR=/dev/shm timeout 150 python3 tool/live_asked.py $(FUZZNETD) $(RPC_PROBE)
 	@timeout 200 python3 tool/live_node_cli.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@$(if $(GROUPS_ON),timeout 200 python3 tool/live_display_names.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: display names SKIPPED -- this build has no groups")

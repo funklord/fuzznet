@@ -2073,11 +2073,24 @@ bool fzn_conversation_view::send_line_to(const QString &conversation, const QByt
 	if (conversation.isEmpty() || text.trimmed().isEmpty())
 		return false;
 	const bool group = conversation.startsWith(QLatin1Char('@'));
-	if ((group ? fzn_rpc_group_send(&m_rpc->c, who.constData() + 1, (size_t)who.size() - 1,
-	                                text.constData(), (size_t)text.size())
-	           : fzn_rpc_message_send(&m_rpc->c, who.constData(), (size_t)who.size(), text.constData(),
-	                                  (size_t)text.size()))
-	    != FZN_RPC_OK) {
+	/* THE SAME LINE AGAIN after no answer goes under the id it went under,
+	 * sec 2027: the node may have filed it, and files it once. */
+	const uint8_t *id = m_unanswered.id_for(&m_rpc->c, who + '\n' + text);
+	if (!id) {
+		m_notice->say(failed_words(m_rpc));
+		return false;
+	}
+	const int rc = group ? fzn_rpc_group_send_as(&m_rpc->c, who.constData() + 1, (size_t)who.size() - 1,
+	                                             text.constData(), (size_t)text.size(), id)
+	                     : fzn_rpc_message_send_as(&m_rpc->c, who.constData(), (size_t)who.size(),
+	                                               text.constData(), (size_t)text.size(), id);
+	if (rc == FZN_RPC_ERR_TIMEOUT) {
+		/* NOT ANSWERED YET: the words kept, and the id with them. */
+		m_notice->say(tr("Not answered yet -- the line may have gone. Send it again to be sure: it goes once."));
+		return false;
+	}
+	m_unanswered.after(rc);
+	if (rc != FZN_RPC_OK) {
 		/* THE LINE KEPT, so nothing typed is lost to a refusal. */
 		m_notice->say(failed_words(m_rpc));
 		return false;

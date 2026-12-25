@@ -32878,7 +32878,9 @@ static int local_groups(int fd, fzn_origin_t origin, const uint8_t *msg, size_t 
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this host keeps no groups"), 0;
 #ifndef FZN_GROUPS_ON
 	/* THE GROUP VERBS LEFT OUT, sec 856: their writes too (sec 1222). */
-	if (len >= 2u && (msg[1] == FZN_GROUPS_LOCAL_OP_CHANGE || msg[1] == FZN_GROUPS_LOCAL_OP_BACKFILL))
+	if (len >= 2u
+	    && (msg[1] == FZN_GROUPS_LOCAL_OP_CHANGE || msg[1] == FZN_GROUPS_LOCAL_OP_BACKFILL
+	        || msg[1] == FZN_GROUPS_LOCAL_OP_MAKE))
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node offers no group verbs"), 0;
 #endif
 	(void)fzn_node_groups_binary(&node_groups, msg, len, local_put, &fd);
@@ -35705,7 +35707,8 @@ static const char *binary_write_subject(const uint8_t *msg, size_t len)
 		return NULL;
 	switch (msg[0]) {
 	case FZN_CMD_NOTES:
-		return msg[1] == FZN_NOTES_LOCAL_OP_ADD || msg[1] == FZN_NOTES_LOCAL_OP_CHANGE
+		return msg[1] == FZN_NOTES_LOCAL_OP_ADD || msg[1] == FZN_NOTES_LOCAL_OP_ADD_ASKED
+		                       || msg[1] == FZN_NOTES_LOCAL_OP_CHANGE
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_ITEM || msg[1] == FZN_NOTES_LOCAL_OP_TEXT
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_SHARE || msg[1] == FZN_NOTES_LOCAL_OP_TRASH_EMPTY
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_ATTACH || msg[1] == FZN_NOTES_LOCAL_OP_OCCURRENCE
@@ -35749,6 +35752,8 @@ static const char *binary_write_subject(const uint8_t *msg, size_t len)
 		 * in it or runs it as `roster`, sec 1985: told as `member`, it read
 		 * to fuzzypickles as a device joining this person's estate, which is
 		 * what `event member` says (sec 896). */
+		if (msg[1] == FZN_GROUPS_LOCAL_OP_MAKE)
+			return "group";
 		if (msg[1] != FZN_GROUPS_LOCAL_OP_CHANGE || len < 3u)
 			return NULL;
 		return msg[2] >= 3u && msg[2] <= 6u ? "roster" : "group";

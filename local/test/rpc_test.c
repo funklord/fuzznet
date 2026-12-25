@@ -1676,6 +1676,154 @@ static void test_backup_waited_on(void)
 	CHECK(rmdir(dir) == 0, "the waiting test left its scratch behind");
 }
 
+/* SILENCE IS NO REFUSAL, sec 2027: a node that reads the request and does
+ * not answer is FZN_RPC_ERR_TIMEOUT, in binary and by the verb, with nothing
+ * answered -- not FZN_RPC_ERR_SEND_FAILED, which a client said as "not sent"
+ * while the node went on to do it. The node is a child that takes each
+ * request and holds the connection, ended by alarm if nobody asks. */
+static void test_silence_is_a_timeout(void)
+{
+	static const char key[] = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+	char dir[64], path[80];
+	struct sockaddr_un a;
+	fzn_rpc_t w;
+	pid_t child;
+	int fd, rc;
+
+	(void)snprintf(dir, sizeof(dir), "/tmp/fzn-rpc-silent-%ld", (long)getpid());
+	if (mkdir(dir, 0700) != 0) {
+		CHECK(0, "fixture: a scratch directory");
+		return;
+	}
+	(void)snprintf(path, sizeof(path), "%s/s", dir);
+	memset(&a, 0, sizeof(a));
+	a.sun_family = AF_UNIX;
+	memcpy(a.sun_path, path, strlen(path) + 1u);
+	fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0 || bind(fd, (const struct sockaddr *)&a, sizeof(a)) != 0 || listen(fd, 4) != 0) {
+		CHECK(0, "fixture: a socket to be silent on");
+		if (fd >= 0)
+			(void)close(fd);
+		(void)unlink(path);
+		(void)rmdir(dir);
+		return;
+	}
+	child = fork();
+	if (child == 0) {
+		int held[2], i;
+		char b[256];
+
+		alarm(10);
+		for (i = 0; i < 2; i++) {
+			held[i] = accept(fd, NULL, NULL);
+			if (held[i] >= 0)
+				(void)!read(held[i], b, sizeof(b));
+		}
+		pause();
+		_exit(0);
+	}
+	(void)close(fd);
+	fzn_rpc_init(&w);
+	(void)snprintf(w.node_socket, sizeof(w.node_socket), "%s", path);
+	w.wait_ms = 300;
+	rc = fzn_rpc_message_send(&w, key, 64, "hello", 5);
+	CHECK(child > 0 && rc == FZN_RPC_ERR_TIMEOUT && !w.answered && strstr(w.error, "did not answer in time"),
+	      "a binary request read and not answered was not the timeout");
+	rc = fzn_rpc_message_send(&w, "carol", 5, "hello", 5);
+	CHECK(rc == FZN_RPC_ERR_TIMEOUT && !w.answered && strstr(w.error, "did not answer in time"),
+	      "a request by the verb read and not answered was not the timeout");
+	if (child > 0) {
+		(void)kill(child, SIGKILL);
+		(void)waitpid(child, NULL, 0);
+	}
+	/* NOTHING LISTENING is still a request not sent. */
+	rc = fzn_rpc_message_send(&w, "carol", 5, "hello", 5);
+	CHECK(rc == FZN_RPC_ERR_SEND_FAILED && !w.answered, "a node not there was taken for a silent one");
+	(void)unlink(path);
+	CHECK(rmdir(dir) == 0, "the silent test left its scratch behind");
+}
+
+/* THE CALLER'S ID, sec 2027: a line goes under the id given, in binary and
+ * by the verb; a note and a group are asked under the asked id given. */
+static void test_writes_go_under_the_callers_id(void)
+{
+	static const char key[] = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+	static struct bscript8 b;
+	static const uint8_t id[16] = { 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8,
+		                        0xc9, 0xca, 0xcb, 0xcc, 0xcd, 0xce, 0xcf, 0xd0 };
+	struct script s = { { "ok" }, 0, 1, 0, { { 0 } } };
+	fzn_rpc_group_create_resp_t made;
+	uint8_t row[64], m[80], note[32], key_id[32];
+	uint32_t row_len = 0, m_len = 0;
+	fzn_rpc_t one;
+	int rc;
+
+	memset(&b, 0, sizeof b);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	memset(key_id, 0x77, 32);
+	(void)fzn_notes_local_added_build(row, sizeof row, key_id, &row_len);
+	(void)fzn_notes_local_message_build_added(m, sizeof m, (uint8_t)FZN_CMD_NOTES, row, row_len, &m_len);
+	framed8(&b, 1, m, m_len);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	memset(key_id, 0x66, 32);
+	(void)fzn_groups_local_created_build(row, sizeof row, key_id, &row_len);
+	(void)fzn_groups_local_message_build_created(m, sizeof m, (uint8_t)FZN_CMD_GROUPS, row, row_len, &m_len);
+	framed8(&b, 2, m, m_len);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	bon8(&one, &b);
+	rc = fzn_rpc_message_send_as(&one, key, 64, "hi", 2, id);
+	CHECK(rc == FZN_RPC_OK && b.asked_len[0] > 2u + 32u + 16u && b.asked[0][1] == FZN_MESSAGES_LOCAL_OP_SEND
+	              && memcmp(b.asked[0] + 2 + 32, id, 16) == 0,
+	      "a line in binary did not go under the caller's id");
+	rc = fzn_rpc_note_add_asked(&one, NULL, 1, "t", 1, id, note);
+	CHECK(rc == FZN_RPC_OK && b.asked[1][0] == FZN_CMD_NOTES && b.asked[1][1] == FZN_NOTES_LOCAL_OP_ADD_ASKED
+	              && memcmp(b.asked[1] + 2, id, 16) == 0 && note[0] == 0x77,
+	      "a note was not asked under the caller's asked id, or its id not read");
+	rc = fzn_rpc_group_create_asked(&one, "crew", 4, id, &made);
+	CHECK(rc == FZN_RPC_OK && b.asked[2][0] == FZN_CMD_GROUPS && b.asked[2][1] == FZN_GROUPS_LOCAL_OP_MAKE
+	              && memcmp(b.asked[2] + 2, id, 16) == 0 && made.chat_id[0] == 0x66,
+	      "a group was not asked under the caller's asked id, or its id not read");
+	/* BY THE VERB, the id the same. */
+	fzn_rpc_init(&one);
+	one.answer = scripted;
+	one.answer_ctx = &s;
+	rc = fzn_rpc_message_send_as(&one, "carol", 5, "hi", 2, id);
+	CHECK(rc == FZN_RPC_OK && strstr(s.asked[0], "message carol out c1c2c3c4c5c6c7c8c9cacbcccdcecfd0 hi"),
+	      "a line by the verb did not go under the caller's id");
+}
+
+/* A NOTE NOT HELD HERE IS NO SUCH NOTE, sec 2027 (fuzzypickles
+ * 20261224T2229Z): the node's "not held here", in binary and by the verb,
+ * is FZN_RPC_ERR_NO_SUCH_NOTE, and a store that did not read stays
+ * FZN_RPC_ERR_STORAGE_IO -- a client then knows there is no second version
+ * to look for, where before both read alike. */
+static void test_a_note_not_held_is_no_such_note(void)
+{
+	static struct bscript8 b;
+	static fzn_rpc_note_open_t out;
+	struct script s = { { "error not held here", "error the store did not read" }, 0, 2, 0, { { 0 } } };
+	uint8_t id[32];
+	fzn_rpc_t one;
+
+	memset(id, 0x42, sizeof id);
+	memset(&b, 0, sizeof b);
+	status8(&b, 0, FZN_STATUS_ERROR, "not held here");
+	status8(&b, 1, FZN_STATUS_ERROR, "the store did not read");
+	bon8(&one, &b);
+	CHECK(fzn_rpc_note_open(&one, NULL, id, &out) == FZN_RPC_ERR_NO_SUCH_NOTE && one.answered,
+	      "a note not held here, in binary, was not no such note");
+	CHECK(fzn_rpc_note_open(&one, NULL, id, &out) == FZN_RPC_ERR_STORAGE_IO,
+	      "a store that did not read, in binary, was taken for no such note");
+	fzn_rpc_init(&one);
+	one.answer = scripted;
+	one.answer_ctx = &s;
+	CHECK(fzn_rpc_note_set(&one, id, FZN_RPC_NOTE_SET_PIN, NULL, 0) == FZN_RPC_ERR_NO_SUCH_NOTE,
+	      "a note not held here, by the verb, was not no such note");
+	CHECK(fzn_rpc_note_set(&one, id, FZN_RPC_NOTE_SET_PIN, NULL, 0) != FZN_RPC_ERR_NO_SUCH_NOTE,
+	      "a store that did not read, by the verb, was taken for no such note");
+	fzn_rpc_note_open_release(&out);
+}
+
 /* THE REST IN BINARY, sec 2000: what is muted, who types, where something
  * is typed -- each list's request bytes, every row read with those past the
  * room counted, a refusal's words, a list cut before its STATUS refused, and
@@ -7945,6 +8093,9 @@ int main(void)
 	test_rest_files_in_binary();
 	test_rest_request_send_in_binary();
 	test_backup_waited_on();
+	test_silence_is_a_timeout();
+	test_writes_go_under_the_callers_id();
+	test_a_note_not_held_is_no_such_note();
 	test_moved_verbs_in_binary();
 	test_a_conversation_written_out();
 	test_store_held();

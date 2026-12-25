@@ -1759,6 +1759,13 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 			return say(reply, cap, FZN_REPLY_ERROR, why);
 		}
 	}
+	/* THE SAME LINE ASKED AGAIN, sec 2027: a client that waited out its
+	 * answer sends it again under its id, and is answered as the first was,
+	 * nothing written twice. */
+	if (fzn_messages_written_lately(&nm->m, contact, direction, id)) {
+		memset(text, 0, sizeof(text));
+		return say(reply, cap, FZN_REPLY_OK, NULL);
+	}
 	err = fzn_messages_write(&nm->m, contact, direction, id, stime, text, len);
 	memset(text, 0, sizeof(text));
 	if (err != FZN_MESSAGES_OK)
@@ -2966,6 +2973,11 @@ int fzn_node_messages_send(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY
 			return -1;
 		}
 		text = line;
+	}
+	/* ASKED AGAIN UNDER ITS ID, sec 2027: the line sent already, as `add` says. */
+	if (fzn_messages_written_lately(&nm->m, key, FZN_MESSAGE_OUT, id)) {
+		memset(line, 0, sizeof(line));
+		return 1;
 	}
 	err = fzn_messages_write(&nm->m, key, FZN_MESSAGE_OUT, id, nm->m.now(), text, len);
 	memset(line, 0, sizeof(line));

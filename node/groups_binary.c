@@ -1,6 +1,8 @@
 /* This user's groups in binary: groups_binary.h, sec 1170. */
 #include "groups_binary.h"
 
+#include "asked.h"
+
 #include <ctype.h>
 #include <stdint.h>
 #include <string.h>
@@ -201,6 +203,63 @@ static int group_write(const fzn_node_groups_t *g, situ_view_t v, fzn_node_group
 	return verb_status(put, put_ctx, reply, r);
 }
 
+/* `created` ID, then a STATUS ok. */
+static int created(fzn_node_groups_put_t put, void *put_ctx, const uint8_t id[32])
+{
+	uint8_t row[64], out[72];
+	uint32_t row_len = 0, out_len = 0;
+
+	if (fzn_groups_local_created_build(row, sizeof(row), id, &row_len) != SITU_OK
+	    || fzn_groups_local_message_build_created(out, sizeof(out), (uint8_t)FZN_CMD_GROUPS, row, row_len, &out_len)
+	               != SITU_OK)
+		return status(put, put_ctx, FZN_STATUS_ERROR, "the answer would not write");
+	return put(put_ctx, out, out_len) && status(put, put_ctx, FZN_STATUS_OK, NULL);
+}
+
+/* A GROUP MADE UNDER AN ASKED ID, sec 2027: `add group NAME` through the
+ * verb's own handler, as `change` 1 makes it, and what it made kept; asked
+ * again, the group made then is answered and nothing is made. */
+static int group_make(const fzn_node_groups_t *g, situ_view_t v, fzn_node_groups_put_t put, void *put_ctx)
+{
+	static fzn_node_asked_t asked_groups;
+	static char reply[FZN_REPLY_MAX];
+	uint8_t arg[8 + FZN_CONTACT_NAME_WORD_MAX + 1], id[32];
+	char group[FZN_CONTACT_NAME_WORD_MAX + 1u];
+	const uint8_t *asked;
+	fzn_request_t req;
+	situ_view_t b;
+	size_t used, r, i;
+	uint64_t now_ms;
+
+	if (fzn_groups_local_message_body_make_view(v, &b) != SITU_OK)
+		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a groups request");
+	asked = fzn_groups_local_make_asked_ptr(b);
+	now_ms = g->clock ? g->clock() * 1000u : 0u;
+	if (fzn_node_asked_find(&asked_groups, asked, now_ms, id))
+		return created(put, put_ctx, id);
+	/* ONE WORD of the line, escaped as the verb reads it (sec 2017). */
+	if (!word_of(fzn_groups_local_make_group_ptr(b), fzn_groups_local_make_group_len(b), group))
+		return status(put, put_ctx, FZN_STATUS_MALFORMED, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+	used = (size_t)snprintf((char *)arg, sizeof(arg), "group %s", group);
+	memset(&req, 0, sizeof(req));
+	req.parsed = FZN_VERB_ADD;
+	req.arg = arg;
+	req.arg_len = used;
+	r = fzn_node_groups_local(g, &req, reply, sizeof(reply));
+	if (r < 3u + 64u || memcmp(reply, "ok ", 3u) != 0)
+		return verb_status(put, put_ctx, reply, r);
+	for (i = 0; i < 32u; i++) {
+		unsigned x = 0;
+
+		if (sscanf(reply + 3u + 2u * i, "%2x", &x) != 1)
+			return status(put, put_ctx, FZN_STATUS_ERROR, "the group's id did not read");
+		id[i] = (uint8_t)x;
+	}
+	/* NOT KEPT, NOT LOST: the group stands, and a repeat is refused as held. */
+	(void)fzn_node_asked_keep(&asked_groups, asked, id, now_ms);
+	return created(put, put_ctx, id);
+}
+
 int fzn_node_groups_binary(const fzn_node_groups_t *g, const uint8_t *msg, size_t len,
                            fzn_node_groups_put_t put, void *put_ctx)
 {
@@ -230,6 +289,8 @@ int fzn_node_groups_binary(const fzn_node_groups_t *g, const uint8_t *msg, size_
 	if (fzn_groups_local_message_op_get(v) == FZN_GROUPS_LOCAL_OP_CHANGE
 	    || fzn_groups_local_message_op_get(v) == FZN_GROUPS_LOCAL_OP_BACKFILL)
 		return group_write(g, v, put, put_ctx);
+	if (fzn_groups_local_message_op_get(v) == FZN_GROUPS_LOCAL_OP_MAKE)
+		return group_make(g, v, put, put_ctx);
 	if (fzn_groups_local_message_op_get(v) != FZN_GROUPS_LOCAL_OP_LIST)
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a groups request");
 	/* A ROW EACH, then a STATUS ok: an ended list told from a cut one. */

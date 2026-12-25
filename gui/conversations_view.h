@@ -26,6 +26,7 @@
 #ifndef FZN_GUI_CONVERSATIONS_VIEW_H
 #define FZN_GUI_CONVERSATIONS_VIEW_H
 
+#include "asked.h"
 #include "notebook_view.h"
 
 #include <QHash>
@@ -219,6 +220,9 @@ private:
 	QVector<row> m_rows;
 	/* How many conversations the last refresh had room for. */
 	size_t m_room = 0;
+	/* A GROUP MADE AND NOT ANSWERED, sec 2027: made again by the same
+	 * name, the node answers the group it made then. */
+	fzn_gui_asked m_unanswered;
 	bool m_flat = false;
 	QTreeWidgetItem *row_item(int group, int row) const;
 	int sharing(const QString &contact);

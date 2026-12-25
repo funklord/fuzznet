@@ -7,6 +7,11 @@
  * added in the middle or a reply word changed on the daemon's side fails here
  * by the call's name. Run by `tool/live_rpc.py`, which starts the daemon.
  *
+ * `rpc_probe SOCKET asked line|note|group WHO|TITLE|NAME TEXT ID WAIT_MS`
+ * (sec 2027) instead makes one write under the caller's id -- a line to WHO,
+ * a note under the top, a group -- waiting WAIT_MS, and prints `rc=N
+ * made=HEX`: what tool/live_asked.py asks of a node it has stopped, and again.
+ *
  * Exit 0 when every call read, 1 when one did not, 2 on usage.
  */
 #define _DEFAULT_SOURCE 1
@@ -21,6 +26,41 @@
 
 static fzn_rpc_t c;
 static int failed, made;
+
+/* THE ASKED MODE, sec 2027: one write, its code and what it made. */
+static int asked(int argc, char **argv)
+{
+	static fzn_rpc_group_create_resp_t group;
+	uint8_t id[16], written[32];
+	size_t i;
+	int rc;
+
+	memset(written, 0, sizeof written);
+	if (argc != 8 || strlen(argv[6]) != 32)
+		return 2;
+	for (i = 0; i < 16; i++) {
+		unsigned x = 0;
+
+		if (sscanf(argv[6] + 2 * i, "%2x", &x) != 1)
+			return 2;
+		id[i] = (uint8_t)x;
+	}
+	c.wait_ms = (unsigned)strtoul(argv[7], NULL, 10);
+	if (!strcmp(argv[3], "line"))
+		rc = fzn_rpc_group_send_as(&c, argv[4], strlen(argv[4]), argv[5], strlen(argv[5]), id);
+	else if (!strcmp(argv[3], "note"))
+		rc = fzn_rpc_note_add_asked(&c, NULL, 1, argv[4], strlen(argv[4]), id, written);
+	else if (!strcmp(argv[3], "group")) {
+		rc = fzn_rpc_group_create_asked(&c, argv[4], strlen(argv[4]), id, &group);
+		memcpy(written, group.chat_id, 32);
+	} else
+		return 2;
+	printf("rc=%d made=", rc);
+	for (i = 0; i < 32; i++)
+		printf("%02x", written[i]);
+	printf(" answered=%d said=%s\n", c.answered, c.error);
+	return 0;
+}
 
 static void said(const char *call, int rc)
 {
@@ -179,14 +219,21 @@ int main(int argc, char **argv)
 	size_t count = 0, total = 0, i;
 	int found = 0;
 
-	if (argc != 2) {
-		fprintf(stderr, "usage: rpc_probe SOCKET\n");
+	if (argc != 2 && (argc < 3 || strcmp(argv[2], "asked") != 0)) {
+		fprintf(stderr, "usage: rpc_probe SOCKET [asked line|note|group WHO TEXT ID WAIT_MS]\n");
 		return 2;
 	}
 	fzn_rpc_init(&c);
 	if (fzn_rpc_set_node_socket(&c, argv[1]) != 0) {
 		fprintf(stderr, "rpc_probe: %s is no usable socket path\n", argv[1]);
 		return 2;
+	}
+	if (argc > 2) {
+		const int r = asked(argc, argv);
+
+		if (r == 2)
+			fprintf(stderr, "usage: rpc_probe SOCKET asked line|note|group WHO TEXT ID WAIT_MS\n");
+		return r;
 	}
 
 	/* WHAT A FRESH HOST HAS TO SAY, each read whole. */

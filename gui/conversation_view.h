@@ -30,6 +30,8 @@
 
 #include "notebook_view.h"
 
+#include "asked.h"
+
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QHash>
@@ -406,6 +408,9 @@ private:
 	int row_still(const QString &key, const QString &conversation) const;
 	bool send_words(const QString &words, bool from_box = true);
 	bool send_line_to(const QString &conversation, const QByteArray &text);
+	/* A LINE SENT AND NOT ANSWERED, sec 2027: a second Enter sends it under
+	 * the same id, and the node files it once. */
+	fzn_gui_asked m_unanswered;
 	/* Whether `item`, this user's own, may still be taken back here. */
 	bool may_unsend(const QListWidgetItem *item);
 	struct pending_save {

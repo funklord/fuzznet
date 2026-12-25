@@ -2816,6 +2816,23 @@ int fzn_messages_held(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 	return 0;
 }
 
+int fzn_messages_written_lately(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	entry_t e;
+	uint64_t i, n, last;
+
+	if (!ready(m) || !contact || !id)
+		return 0;
+	n = count_of(m, contact);
+	last = n > FZN_MESSAGES_REPEAT_WINDOW ? n - FZN_MESSAGES_REPEAT_WINDOW : 0u;
+	for (i = n; i > last; i--)
+		if (index_entry(m, contact, i - 1u, &e) && e.direction == direction
+		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0)
+			return 1;
+	return written_unindexed(m, contact, direction, id);
+}
+
 /* NOT A LINE OF ITS OWN, to count unread: an unsend, a reaction or an edit,
  * each of which a client folds into the line it names -- counted, a line
  * edited once read as two unread (fuzzypickles, 2026-12-12). Listed all the
