@@ -2418,6 +2418,21 @@ static void test_moved_verbs_in_binary(void)
 	CHECK(fzn_rpc_ring(&c, "alice", 5, FZN_RPC_AUDIO, call) == FZN_RPC_ERR_NOT_AUTHORIZED
 	              && strcmp(c.error, "calls are this user's") == 0,
 	      "a ring refused in binary was not mapped, or its words were lost");
+	/* A NAME WITH A SPACE BESIDE ANOTHER, to a node of before: each made
+	 * one word, joined by the comma the verb splits on (sec 2017). */
+	{
+		struct script s = { { "ok cdcdcdcdcdcdcdcd" }, 0, 1, 0, { { 0 } } };
+		static struct bscript before;
+
+		memset(&before, 0, sizeof(before));
+		status_onto(&before, 0, FZN_STATUS_MALFORMED, "not a messages request");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &before;
+		CHECK(fzn_rpc_ring(&c, "Our family,bob", 14, FZN_RPC_AUDIO, call) == FZN_RPC_OK
+		              && !strcmp(s.asked[0], "add call Our%20family,bob audio"),
+		      "a ring to a name with a space and another was not asked in text, each a word");
+	}
 	/* TYPING: whether it was told, from the STATUS's words. */
 	status_onto(&typing, 0, FZN_STATUS_OK, "off");
 	status_onto(&typing, 1, FZN_STATUS_OK, "said 2");

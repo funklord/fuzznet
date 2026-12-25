@@ -242,6 +242,20 @@ def main(argv):
 			until("f: A still held the call", lambda: call not in calls(socks["a"]))
 			print("livecheck: f: C hung up too, and A holds the call no more")
 
+			# a2: THE SAME TWO RUNG FROM THE COMMAND LINE, in binary: the list
+			# was once escaped as one name ("bea%2ccy is no contact") since
+			# names may hold spaces (fuzzypickles 20261225T0027Z).
+			r = subprocess.run([cli, "call", "--to", "bea,cy", "--node-socket", socks["a"]],
+			                   capture_output=True, text=True, timeout=30)
+			if r.returncode != 0 or not r.stdout.startswith("id: "):
+				raise failed("a2: call --to bea,cy answered %d %r %r" % (r.returncode, r.stdout, r.stderr))
+			again = r.stdout.split()[1]
+			for who in ("b", "c"):
+				until("a2: %s never held the call rung from the command line" % who.upper(),
+				      lambda: calls(socks[who]).get(again) == "ringing-in")
+			expect(socks["a"], "a", "set call %s hangup" % again, "ok")
+			print("livecheck: a2: the command line rang B and C at once, in binary")
+
 			# g: A GROUP'S CALL, sec 1984.
 			made = ask(socks["a"], "add group cabin").split()
 			if len(made) != 2 or made[0] != "ok":

@@ -10729,9 +10729,17 @@ int fzn_rpc_group_remove_member(fzn_rpc_t *c, const char *group, size_t group_le
 int fzn_rpc_ring(fzn_rpc_t *c, const char *who, size_t who_len, uint8_t kinds,
                   char id[FZN_RPC_ID_HEX + 1]) {
 	id[0] = '\0';
-	if (!who_len || who_len > FZN_RPC_RING_WHO_MAX * (FZN_RPC_PEER_NAME_MAX + 1) || memchr(who, ' ', who_len) ||
-	    !kinds || kinds > (FZN_RPC_AUDIO | FZN_RPC_VIDEO))
+	/* Names may hold spaces (sec 2017): refused only where a part is a
+	 * stray word with one, as no name would read it. */
+	if (!who_len || who_len > FZN_RPC_RING_WHO_MAX * (FZN_RPC_PEER_NAME_MAX + 1) || !kinds
+	    || kinds > (FZN_RPC_AUDIO | FZN_RPC_VIDEO))
 		return encode_failed(c);
+	for (size_t i = 0, j; i <= who_len; i = j + 1) {
+		for (j = i; j < who_len && who[j] != ','; j++)
+			;
+		if (j == i || node_stray_space(who + i, j - i))
+			return encode_failed(c);
+	}
 	{
 		static uint8_t body[1060];
 		uint32_t body_len = 0;
@@ -10754,9 +10762,20 @@ int fzn_rpc_ring(fzn_rpc_t *c, const char *who, size_t who_len, uint8_t kinds,
 			return FZN_RPC_OK;
 		}
 	}
-	char arg[16 + FZN_RPC_RING_WHO_MAX * (FZN_RPC_PEER_NAME_MAX + 1) + 8];
+	/* Each part made one word by itself, joined by commas, as the verb
+	 * splits them. */
+	char arg[16 + FZN_RPC_RING_WHO_MAX * (NODE_WORD_MAX + 2) + 8];
 	const char *k = kinds == FZN_RPC_AUDIO ? "audio" : kinds == FZN_RPC_VIDEO ? "video" : "both";
-	const int arg_len = snprintf(arg, sizeof arg, "call %.*s %s", (int)who_len, who, k);
+	int arg_len = snprintf(arg, sizeof arg, "call ");
+	for (size_t i = 0, j; i <= who_len; i = j + 1) {
+		for (j = i; j < who_len && who[j] != ','; j++)
+			;
+		arg_len += snprintf(arg + arg_len, sizeof arg - (size_t)arg_len, "%s%s", i ? "," : "",
+		                    node_who_word(who + i, j - i));
+		if ((size_t)arg_len >= sizeof arg) return encode_failed(c);
+	}
+	arg_len += snprintf(arg + arg_len, sizeof arg - (size_t)arg_len, " %s", k);
+	if ((size_t)arg_len >= sizeof arg) return encode_failed(c);
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	const int rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);

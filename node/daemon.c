@@ -35609,6 +35609,33 @@ static const uint8_t *moved_who(const uint8_t *w, size_t n, size_t *len)
 	return w;
 }
 
+/* WHOM A RING IS FOR, as `add call` reads them: names, keys or `@GROUP`
+ * joined by commas, each made one word of the verb's line by itself -- a
+ * comma separates them here, so it is not escaped into a name: the whole
+ * list made one name rang nobody ("b%2cc is no contact", fuzzypickles). */
+static const uint8_t *moved_ring_who(const uint8_t *w, size_t n, size_t *len)
+{
+	static char out[16u * (1u + FZN_CONTACT_NAME_WORD_MAX + 1u)];
+	size_t at = 0, i = 0;
+
+	while (i <= n) {
+		size_t j = i, one = 0;
+		const uint8_t *word;
+
+		while (j < n && w[j] != ',')
+			j++;
+		if (j == i || !(word = moved_who(w + i, j - i, &one)) || at + one + 1u >= sizeof(out))
+			return NULL;
+		if (at)
+			out[at++] = ',';
+		memcpy(out + at, word, one);
+		at += one;
+		i = j + 1u;
+	}
+	*len = at;
+	return (const uint8_t *)out;
+}
+
 static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
                           size_t reply_cap)
 {
@@ -35678,7 +35705,7 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 			break;
 		who = fzn_messages_local_ring_who_ptr(b);
 		who_len = fzn_messages_local_ring_who_len(b);
-		if (!(who = moved_who(who, who_len, &who_len)) || !fzn_messages_local_ring_kinds_get(b))
+		if (!(who = moved_ring_who(who, who_len, &who_len)) || !fzn_messages_local_ring_kinds_get(b))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "add call WHO audio|video|both"), 0;
 		r = moved_ask(origin, FZN_VERB_ADD, arg,
 		              (size_t)snprintf(arg, arg_cap, "call %.*s %s", (int)who_len, (const char *)who,

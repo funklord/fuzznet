@@ -60,6 +60,13 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"ring-list-escaped-as-one-name",
+		"node/daemon.c",
+		"\t\tif (!(who = moved_ring_who(who, who_len, &who_len)) || !fzn_messages_local_ring_kinds_get(b))\n",
+		"\t\tif (!(who = moved_who(who, who_len, &who_len)) || !fzn_messages_local_ring_kinds_get(b))\n",
+		"a ring to several in binary escapes the whole list as one name, and rings nobody; live_group_call a2",
+	),
+	(
 		"copy-whole-by-at-end",
 		"gui/staged_file.h",
 		"\t\tconst qint64 got = from.read(chunk, sizeof chunk);\n\t\tif (got == 0)\n",
