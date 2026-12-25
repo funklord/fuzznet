@@ -102,6 +102,7 @@ enum pull_stage : u8 {
 	pieces   = 3, // the bytes it names being fetched
 	done     = 4, // the version is in the store
 	failed   = 5, // stopped: WHY says why
+	listing  = 6, // the version's list being read, a step at a time (sec 2059)
 	default  = error,
 }
 
@@ -109,8 +110,10 @@ enum pull_stage : u8 {
 // pieces of bytes it names, HELD those here before this pull asked for
 // any, FETCHED those fetched since; BYTES and BYTES_FETCHED the same in
 // bytes; WAITED how long the source kept it waiting while it made the
-// version ready, in ms; WHY the words a failure, or a version held
-// already, is said in.
+// version ready, in ms; IN_FLIGHT the pieces being fetched at once now
+// (sec 2059); WHY the words a failure, or a version held already, is said
+// in; ROOT and INTO the pull's, as it was asked, so a caller tells its own
+// pull from another's (sec 2059).
 struct pull_row {
 	pull_stage stage;
 	u64  number;
@@ -120,8 +123,13 @@ struct pull_row {
 	u64  bytes;
 	u64  bytes_fetched;
 	u64  waited_ms;
+	u16  in_flight;
 	u16  why_len [max = 300];
 	u8   why[why_len];
+	u16  root_len [max = 4096];
+	u8   root[root_len];
+	u16  into_len [max = 2999];
+	u8   into[into_len];
 }
 
 struct message {

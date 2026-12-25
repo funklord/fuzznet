@@ -37,6 +37,7 @@
 #include "../../wire/generated/settings_local_build.h"
 #include "../../wire/generated/logins_local_build.h"
 #include "../../wire/generated/machines_local_build.h"
+#include "../../wire/generated/catalog_sync_build.h"
 #include "../../node/rrpc_binary.h"
 #include "../../local/vocabulary.h"
 #include "../../location/location.h"
@@ -7906,6 +7907,114 @@ static void load_read(void *ctx, const fzn_rpc_load_t *l)
 		r->rows[r->n++] = *l;
 }
 
+/* A FILE CATALOG GRANTED AND PULLED THROUGH THE LIBRARY, sec 2059: each
+ * call asked in catalog_sync.situ's bytes, its rows read back, the node's
+ * refusals mapped with their words, a path not absolute refused before the
+ * node is asked, and an answer without its row or its STATUS not taken. */
+struct catalog_grants_seen {
+	size_t n;
+	uint8_t first_host;
+	char root[64], store[64];
+};
+
+static void catalog_grant_seen(void *ctx, const fzn_rpc_catalog_grant_t *g)
+{
+	struct catalog_grants_seen *s = ctx;
+
+	if (!s->n++) {
+		s->first_host = g->host[0];
+		snprintf(s->root, sizeof(s->root), "%.63s", g->root);
+		snprintf(s->store, sizeof(s->store), "%.63s", g->store);
+	}
+}
+
+static void catalog_row8(struct bscript8 *s, size_t i, int op, const uint8_t *body, uint32_t body_len)
+{
+	uint8_t m[1024];
+	uint32_t n = 0;
+
+	if ((op == FZN_CATALOG_SYNC_OP_GRANT_ROW
+	             ? fzn_catalog_sync_message_build_grant_row(m, sizeof(m), (uint8_t)FZN_CMD_CATALOG, body, body_len, &n)
+	             : fzn_catalog_sync_message_build_pull_row(m, sizeof(m), (uint8_t)FZN_CMD_CATALOG, body, body_len, &n))
+	    == SITU_OK)
+		framed8(s, i, m, n);
+}
+
+static void test_catalog_calls(void)
+{
+	static struct bscript8 grant, denied, grants, busy, state, cut, bare, old;
+	uint8_t host[32], body[512];
+	uint32_t body_len = 0;
+	struct catalog_grants_seen seen;
+	fzn_rpc_catalog_pull_state_t st;
+
+	memset(host, 0xc5, sizeof(host));
+	/* A GRANT, in the schema's bytes. */
+	status8(&grant, 0, FZN_STATUS_OK, NULL);
+	status8(&grant, 1, FZN_STATUS_OK, NULL);
+	bon8(&c, &grant);
+	CHECK(fzn_rpc_catalog_grant(&c, host, "/srv", "/var/cat") == FZN_RPC_OK && grant.asked_len[0] == 2u + 32u + 2u + 4u + 2u + 8u
+	              && grant.asked[0][0] == FZN_CMD_CATALOG && grant.asked[0][1] == FZN_CATALOG_SYNC_OP_GRANT
+	              && grant.asked[0][2] == 0xc5 && memcmp(grant.asked[0] + 36, "/srv", 4) == 0
+	              && memcmp(grant.asked[0] + 42, "/var/cat", 8) == 0,
+	      "a catalog grant was not asked in the schema's bytes");
+	CHECK(fzn_rpc_catalog_pull(&c, host, "/srv/sub", "/backup", 7u) == FZN_RPC_OK
+	              && grant.asked[1][1] == FZN_CATALOG_SYNC_OP_PULL && grant.asked[1][2 + 32 + 7] == 7u,
+	      "a catalog pull was not asked in the schema's bytes, its version with it");
+	/* REFUSED, the node's words kept. */
+	status8(&denied, 0, FZN_STATUS_DENIED, "a file catalog is this node's own user's");
+	bon8(&c, &denied);
+	CHECK(fzn_rpc_catalog_revoke(&c, host, "/srv") == FZN_RPC_ERR_NOT_AUTHORIZED
+	              && strcmp(c.error, "a file catalog is this node's own user's") == 0
+	              && denied.asked[0][1] == FZN_CATALOG_SYNC_OP_REVOKE,
+	      "a catalog refusal to another user was not mapped, or its words were lost");
+	status8(&busy, 0, FZN_STATUS_BUSY, "another pull is running here: ask again once it is done");
+	bon8(&c, &busy);
+	CHECK(fzn_rpc_catalog_pull(&c, host, "/srv", "/backup", 0) == FZN_RPC_ERR_BUSY
+	              && strstr(c.error, "another pull is running"),
+	      "a pull refused while another runs was not said BUSY in the node's words");
+	/* NOT ABSOLUTE: refused here, the node not asked. */
+	bon8(&c, &bare);
+	CHECK(fzn_rpc_catalog_pull(&c, host, "srv", "/backup", 0) == FZN_RPC_ERR_MALFORMED && bare.at == 0
+	              && fzn_rpc_catalog_grant(&c, host, "/srv", "store") == FZN_RPC_ERR_MALFORMED && bare.at == 0,
+	      "a relative path was sent to the node");
+	/* THE GRANTS, two rows and their STATUS. */
+	CHECK(fzn_catalog_sync_grant_build(body, sizeof(body), host, (const uint8_t *)"/srv", 4u, (const uint8_t *)"/var/cat", 8u,
+	                                   &body_len) == SITU_OK,
+	      "fixture: a grant's row");
+	catalog_row8(&grants, 0, FZN_CATALOG_SYNC_OP_GRANT_ROW, body, body_len);
+	catalog_row8(&grants, 0, FZN_CATALOG_SYNC_OP_GRANT_ROW, body, body_len);
+	status8(&grants, 0, FZN_STATUS_OK, NULL);
+	bon8(&c, &grants);
+	memset(&seen, 0, sizeof(seen));
+	CHECK(fzn_rpc_catalog_grants_each(&c, catalog_grant_seen, &seen) == FZN_RPC_OK && seen.n == 2u
+	              && seen.first_host == 0xc5 && strcmp(seen.root, "/srv") == 0 && strcmp(seen.store, "/var/cat") == 0,
+	      "the catalog grants were not read back");
+	/* WHERE THE PULL STANDS. */
+	CHECK(fzn_catalog_sync_pull_row_build(body, sizeof(body), FZN_CATALOG_SYNC_PULL_STAGE_PIECES, 3u, 40u, 10u, 12u,
+	                                      4000u, 1200u, 150u, 5u, (const uint8_t *)"", 0u, (const uint8_t *)"/srv/b", 6u,
+	                                      (const uint8_t *)"/backup/b", 9u, &body_len) == SITU_OK,
+	      "fixture: a pull's row");
+	catalog_row8(&state, 0, FZN_CATALOG_SYNC_OP_PULL_ROW, body, body_len);
+	status8(&state, 0, FZN_STATUS_OK, NULL);
+	catalog_row8(&cut, 0, FZN_CATALOG_SYNC_OP_PULL_ROW, body, body_len);
+	status8(&cut, 1, FZN_STATUS_OK, NULL);
+	bon8(&c, &state);
+	CHECK(fzn_rpc_catalog_pull_state(&c, &st) == FZN_RPC_OK && st.stage == FZN_RPC_CATALOG_PIECES && st.number == 3u
+	              && st.pieces == 40u && st.held == 10u && st.fetched == 12u && st.bytes == 4000u
+	              && st.bytes_fetched == 1200u && st.waited_ms == 150u && st.in_flight == 5u && !st.why[0]
+	              && strcmp(st.root, "/srv/b") == 0 && strcmp(st.into, "/backup/b") == 0,
+	      "where a pull stands was not read back whole, whose it is included");
+	bon8(&c, &cut);
+	CHECK(fzn_rpc_catalog_pull_state(&c, &st) != FZN_RPC_OK, "a pull's row with no closing STATUS was taken");
+	CHECK(fzn_rpc_catalog_pull_state(&c, &st) != FZN_RPC_OK, "an ok with no pull's row was taken as one");
+	/* A NODE TOO OLD for the category answers it malformed. */
+	status8(&old, 0, FZN_STATUS_MALFORMED, NULL);
+	bon8(&c, &old);
+	CHECK(fzn_rpc_catalog_grants_each(&c, catalog_grant_seen, &seen) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE,
+	      "a node too old for file catalogs was not said so");
+}
+
 static void test_loads(void)
 {
 	/* 12.07, 55 per cent, 250 of 1000 bytes; processors at 10, off and 90; card 1 at 40
@@ -8538,6 +8647,7 @@ int main(void)
 	test_clocks_in_binary();
 	test_legs_in_binary();
 	test_loads();
+	test_catalog_calls();
 	test_deliveries_in_binary();
 	test_lines_after_a_place();
 	test_roster_in_binary();

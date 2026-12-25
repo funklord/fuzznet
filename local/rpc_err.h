@@ -264,6 +264,11 @@ typedef enum fzn_rpc_err {
 	 * (`fzn_rpc_blob_fetch_at`), and it plays as it arrives. Not begun by the
 	 * read itself, which is the status probe a listing makes of every row. */
 	FZN_RPC_ERR_NOT_FETCHED = -74,
+	/* The node is doing that already and does one at a time -- a file
+	 * catalog's pull (sec 2059), or a scan or pull holding the store asked:
+	 * nothing is wrong, and the caller asks where it stands, or asks again
+	 * once it is done. */
+	FZN_RPC_ERR_BUSY = -75,
 } fzn_rpc_err_t;
 
 /* Short, stable, human-readable string for an fzn_rpc_err_t. Never NULL. */

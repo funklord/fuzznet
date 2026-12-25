@@ -21,6 +21,12 @@ tree (`fuzznet catalog-scan`, sec 2049) -- every kind of path, and bulk files be
     f  a part of the tree, `sub`, pulled alone into a store of its own, restores that
        directory and nothing beside it -- a name in it hard-linked to one outside a file of
        its own, the other names not the part's
+    h  S adds SMALL files of 16 KiB and scans again; P pulls them, many in flight, and fetches a
+       file of its own from S meanwhile: pieces of the pull land while the node's own fetch runs,
+       neither waiting for the other's end
+    i  two trees of one host, a store each: while P pulls one, the other's pull is refused in
+       words and never answered with the first's end; the same pull asked again follows it; the
+       other then pulls on its own
     g  S takes the grant back, and P's next ask is refused at once
 
 At master it fails at once: `fuzznet: no command catalog-grant`.
@@ -52,6 +58,8 @@ WHO = ("s", "p", "x")
 BULK = int(os.environ.get("FZN_LIVE_CATALOG_BULK", "48"))  # files of a MiB each
 LARGE_MIB = int(os.environ.get("FZN_LIVE_CATALOG_LARGE", "64"))
 ASK_S = float(os.environ.get("FZN_LIVE_CATALOG_ASK", "1.0"))
+SMALL = int(os.environ.get("FZN_LIVE_CATALOG_SMALL", "400"))  # pieces of 16 KiB
+OWN_MIB = int(os.environ.get("FZN_LIVE_CATALOG_OWN", "32"))
 
 
 def timed(sock_path, line, within=10.0):
@@ -329,6 +337,114 @@ def main(argv):
 			# other names are not the part's to restore.
 			same_trees(os.path.join(src, "sub"), part_dst, "f", apart=("link",))
 			print("livecheck: f: the directory sub pulled alone restored as it is, nothing beside it", flush=True)
+
+			# h  MANY SMALL PIECES IN FLIGHT, and the node's own fetch beside the pull.
+			own_path = os.path.join(scratch, "own")
+			with open(own_path, "wb") as f:
+				for _ in range(OWN_MIB):
+					f.write(os.urandom(1 << 20))
+			# A PUT OF SOME MiB seals them before it answers: longer than an ask's
+			# five seconds on a loaded machine.
+			put, _ = timed(socks["s"], "put file " + own_path, 120.0)
+			if not put.startswith("ok "):
+				raise failed("h: S's put file answered %r" % put[:200])
+			own_ref = put.split()[1]
+			os.mkdir(os.path.join(src, "small"))
+			for i in range(SMALL):
+				with open(os.path.join(src, "small", "s%04d" % i), "wb") as f:
+					f.write(os.urandom(16 << 10))
+			scan = cli("s", "catalog-scan", "--store", s_store, src)
+			if scan.returncode or "version 3 of" not in scan.stdout:
+				raise failed("h: S's third scan did not make version 3: %r" % scan.stdout[-300:])
+			whole_before = whole_blobs(p_store)
+			began = time.monotonic()
+			small = subprocess.Popen([fuzznet, "catalog-pull", "--from", key["s"], "--root", src, "--into", p_store],
+			                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+			try:
+				until("h: P's pull of the small pieces never began to land",
+				      lambda: whole_blobs(p_store) >= whole_before + SMALL // 10, 120.0, 0.02)
+				at_own = whole_blobs(p_store) - whole_before
+				own_began = time.monotonic()
+				does("p", "fetch file " + own_ref)
+				# WHAT P HELD OF ITS OWN FILE when the pull ended, if it ended first.
+				at_pull_end = []
+
+				def own_whole():
+					got = ask(socks["p"], "get file " + own_ref[:64]).split()
+					if not at_pull_end and small.poll() is not None:
+						at_pull_end.append(int(got[1]) if len(got) > 1 and got[1].isdigit() else 0)
+					return got[4:5] == ["whole"]
+
+				until("h: P's own fetch of a file never ended while the pull ran", own_whole, 120.0, 0.05)
+				own_took = time.monotonic() - own_began
+				at_whole = whole_blobs(p_store) - whole_before
+				pull_over = small.poll() is not None
+				out, err = small.communicate(timeout=240)
+			finally:
+				if small.poll() is None:
+					small.kill()
+					small.wait()
+			took = time.monotonic() - began
+			m = re.search(r"version 3 of .*: (\d+) pieces, (\d+) held here already, (\d+) fetched", out)
+			if small.returncode or not m:
+				raise failed("h: the pull of the small pieces did not end: %r %r" % (out[-300:], err[-300:]))
+			fetched = int(m.group(3))
+			if fetched < SMALL:
+				raise failed("h: %d small pieces were fetched of %d" % (fetched, SMALL))
+			flights = [int(f) for f in re.findall(r"(\d+) in flight", err)]
+			print("livecheck: h: %d pieces of 16 KiB pulled in %.1f s (%.1f ms a piece), %d in flight at the most "
+			      "said; P's own fetch of %d MiB took %.1f s, %d piece(s) landing meanwhile%s"
+			      % (fetched, took, took * 1000.0 / fetched, max(flights or [0]), OWN_MIB, own_took, at_whole - at_own,
+			         ", the pull over first" if pull_over else ""), flush=True)
+			# SEVERAL IN FLIGHT, as the node says where the pull stands.
+			if not flights or max(flights) < 2:
+				raise failed("h: the pull never said more than one piece in flight: %r" % err[-400:])
+			# THE PULL AND THE NODE'S FETCH SIDE BY SIDE: neither waits for the other's end.
+			if at_pull_end and at_pull_end[0] == 0:
+				raise failed("h: P's own fetch had nothing when the pull ended: it waited for the pull")
+			if not pull_over and at_whole - at_own < SMALL // 10:
+				raise failed("h: only %d piece(s) landed in the %.1f s P's own fetch ran: the pull waited for it"
+				             % (at_whole - at_own, own_took))
+
+			# i  TWO TREES OF ONE HOST, a store each (diskcfgd-backup's case, inbox
+			# 20261225T1240Z): while P pulls `small` the pull of `sub` is refused in
+			# words -- never answered with the other's end -- and the same pull asked
+			# again is followed; once it is done, `sub` pulls on its own.
+			two_a, two_b = os.path.join(scratch, "p-two-a"), os.path.join(scratch, "p-two-b")
+			small_root, sub_root = os.path.join(src, "small"), os.path.join(src, "sub")
+
+			def pulling(root, into):
+				return subprocess.Popen([fuzznet, "catalog-pull", "--from", key["s"], "--root", root, "--into", into],
+				                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+
+			first, again = pulling(small_root, two_a), None
+			try:
+				until("i: the pull of small never began to land", lambda: whole_blobs(two_a) >= 20, 120.0, 0.02)
+				again = pulling(small_root, two_a)
+				other = pull("p", sub_root, two_b)
+				a_out, a_err = first.communicate(timeout=240)
+				g_out, g_err = again.communicate(timeout=240)
+			finally:
+				for proc in (first, again):
+					if proc and proc.poll() is None:
+						proc.kill()
+						proc.wait()
+			if other.returncode != 1 or "another pull is running" not in other.stderr or other.stdout.strip():
+				raise failed("i: a pull of another root while one ran was not refused in words: %r %r"
+				             % (other.stdout[-300:], other.stderr[-300:]))
+			if os.path.isdir(os.path.join(two_b, "versions")) and os.listdir(os.path.join(two_b, "versions")):
+				raise failed("i: the refused pull's store holds a version")
+			for what, rc, out, err in (("the pull", first.returncode, a_out, a_err),
+			                           ("the same pull asked again", again.returncode, g_out, g_err)):
+				if rc or ("version 3 of %s pulled" % small_root) not in out:
+					raise failed("i: %s of small did not end as its own: %r %r" % (what, out[-300:], err[-300:]))
+			later = pull("p", sub_root, two_b)
+			if later.returncode or ("version 3 of %s pulled" % sub_root) not in later.stdout \
+			   or not os.listdir(os.path.join(two_b, "versions")):
+				raise failed("i: sub did not pull on its own once small was done: %r %r"
+				             % (later.stdout[-300:], later.stderr[-300:]))
+			print("livecheck: i: while small was pulled, sub was refused in words and the same pull asked again "
+			      "followed it; sub then pulled on its own", flush=True)
 
 			# g  TAKEN BACK, at once.
 			rv = cli("s", "catalog-grant", "--to", key["p"], "--root", src, "--store", s_store, "--revoke")

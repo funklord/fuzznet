@@ -1450,10 +1450,26 @@ fzn_node_files_err_t fzn_node_files_fetching_begin(fzn_node_files_fetching_t *f,
 
 /* EVERY HOLDER ANSWERED: the file opened to receive, RESUMED, so a fetch
  * cut off part way asks only for the rest. */
+size_t fzn_node_files_fetching_bitmap_len(const fzn_node_files_fetching_t *f)
+{
+	return f && f->phase == 0 ? FZN_SPOOL_BITMAP_LEN(f->h.leaves) : 0u;
+}
+
+int fzn_node_files_fetching_own(fzn_node_files_fetching_t *f, uint8_t *bitmap, size_t cap)
+{
+	if (!f || !bitmap || f->phase != 0 || f->opened || cap < FZN_SPOOL_BITMAP_LEN(f->h.leaves))
+		return 0;
+	f->own_present = bitmap;
+	f->own_present_cap = cap;
+	return 1;
+}
+
 static void start_fetching(fzn_node_files_fetching_t *f)
 {
 	char path[FZN_SPOOL_FILE_PATH_MAX];
 	const fzn_spool_ops_t *ops;
+	/* THE MODULE'S BITMAP, or the fetch's own, sec 2059. */
+	uint8_t *const bits = f->own_present ? f->own_present : receiving;
 
 	f->phase = 2;
 	if (!f->live_peers) {
@@ -1465,9 +1481,9 @@ static void start_fetching(fzn_node_files_fetching_t *f)
 		return;
 	}
 	f->opened = 1;
-	(void)fzn_spool_file_resume(&f->h.file, f->root, f->h.leaves, receiving,
+	(void)fzn_spool_file_resume(&f->h.file, f->root, f->h.leaves, bits,
 	                            FZN_SPOOL_BITMAP_LEN(f->h.leaves));
-	if (fzn_spool_open(&f->h.spool, f->root, f->h.leaves, receiving,
+	if (fzn_spool_open(&f->h.spool, f->root, f->h.leaves, bits,
 	                   FZN_SPOOL_BITMAP_LEN(f->h.leaves), ops)
 	            != FZN_SPOOL_OK
 	    || fzn_transfer_open(&f->transfer, &f->h.spool, f->assigns, f->window) != FZN_TRANSFER_OK) {
@@ -1476,8 +1492,11 @@ static void start_fetching(fzn_node_files_fetching_t *f)
 	}
 	f->err = FZN_NODE_FILES_OK;
 	f->phase = 1;
-	/* READ AS IT LANDS, sec 1601. */
-	f->files->receiving = &f->h.spool;
+	/* READ AS IT LANDS, sec 1601: the store's one fetch so read, the first
+	 * of several running in it (sec 2059); the others' leaves are read once
+	 * their turn's checkpoint has them. */
+	if (!f->files->receiving)
+		f->files->receiving = &f->h.spool;
 }
 
 int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, size_t *peer,

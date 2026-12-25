@@ -102092,3 +102092,122 @@ caught only as root: `file-catalog-owner-not-restored` (ten paths' owners wrong)
 capability away), `file-catalog-device-made-fifo`; and `file-catalog-failed-name-kept-empty`
 and `file-catalog-lookup-error-as-no-name`, each failing the names step. A sweep's `make
 test` cannot catch them; their lines say so.
+
+## 2059. The file catalog, stage 3 first part: many pieces in flight, a client call, the list read in steps, 2026-12-25 {#file-catalog-flight}
+
+Status:  settled 2026-12-25
+Decides: file-catalog-flight
+
+Dirigent task 45, three of sec 2056's stage-3 list: small pieces cost two round trips each, one
+piece after another, and the node's own fetch waited while a pull's ran (node/files kept one
+fetch in a process, its bitmap the module's); diskcfgd-backup could drive a pull only through
+the command; and the puller read a pulled version's whole list in one pass of its loop.
+
+### Many pieces in flight
+
+- **A fetch may keep a bitmap of its own** (`fzn_node_files_fetching_own`, after begin, sized by
+  `fzn_node_files_fetching_bitmap_len`): it then runs beside the module's one fetch and beside
+  others so handed. node/files' `receiving` (sec 1601's read-as-it-lands) names the first of
+  them in a store; the others' leaves are read once their turn's checkpoint has them.
+- **A pull runs up to `FZN_FILE_CATALOG_SYNC_FLIGHT`, 8, fetches at once**, a piece each, the
+  version's own blob alone first. Each is node/files' steps as before (sec 1996's pace the same
+  code); the pull keeps a request's tag and the fetch that asked it, so an answer to a fetch
+  since ended is dropped. A piece named twice (the same bytes under two names) waits for the
+  fetch that has it (BUSY) and is then counted fetched.
+- **Paced as one**: before each step of a fetch the pull lends it what all of them have out and
+  have been delivered, the rates and the round trip, and takes back what the step changed -- so
+  eight fetches keep no more out than one would, a span's rate is the link's, and each begins
+  knowing the link. And together, while more than one has leaves out, **no more leaves than one
+  fetch's window of spans** (sec 494's socket-buffer bound; a fetch alone keeps its own window of
+  spans, as at stage 2, so a large piece's smaller spans are not cut short); a fetch with nothing out is not stepped while the pace is full, since
+  node/files would read that as nothing left to ask and end it.
+- **The node's own fetch is no longer held off** while a pull runs: the daemon's gate is gone,
+  and the pull's link reassembles `FLIGHT + FZND_FETCH_SLOTS` replies at once.
+  `FZN_TUNE_CATALOG_FLIGHT` sets fewer in sec 692's bench.
+- `pull_row` says `in_flight`; `catalog-pull` prints it with the pieces.
+
+### The list read in steps
+
+The pulled version's head is checked as before, and its list is then read
+`FZN_FILE_CATALOG_SYNC_LIST_STEP`, 512, items a call of the pull's -- each piece listed and
+wanted -- a new stage `listing` (6) between the version's blob and its pieces; the chain is still
+checked to its last frame before any piece is asked for. A version of millions of paths is read
+over many passes of the loop.
+
+### Two pulls asked of one node
+
+diskcfgd (inbox 20261225T1240Z): `catalog-pull` asked while another pull ran waited for that one
+and printed its end under the caller's own root, the caller's never begun -- diskcfgd-backup,
+pulling two trees of one host into a store each, would have been told its second tree was
+pulled when it was not. Now the node still runs **one pull at a time** (two at once would share
+the link's pace and the pieces' window, a question for when it is wanted), and:
+- the same pull asked again while it runs -- the same host, root and store, a command cut off
+  and come back -- is that pull: OK, and followed;
+- any other is refused BUSY, "another pull is running here: ask again once it is done", and its
+  store is not touched;
+- `pull_row` names the pull's root and store, and `fzn_rpc_catalog_pull_state` gives them, so a
+  caller following its pull tells it from one begun since; `catalog-pull` says so rather than
+  print another's end as its own.
+
+### The client calls
+
+`local/rpc.h`: `fzn_rpc_catalog_grant`, `_revoke`, `_grants_each`, `_pull` (returns once begun)
+and `_pull_state` (stage, number, pieces, held, fetched, bytes, bytes fetched, waited, in flight,
+the words, the root and store), over FZN_CMD_CATALOG's local ops 128 to 134 as before; the client library links
+`catalog_sync.o`. A refusal keeps the node's words: DENIED is NOT_AUTHORIZED, BUSY the new
+**FZN_RPC_ERR_BUSY** (-75, a pull running, or a scan or pull holding the store), a node keeping
+no files or too old for the category UNKNOWN_MSG_TYPE, a path not absolute refused before the
+node is asked. `fuzznet catalog-*` now speaks through these calls.
+
+### Measured
+
+`tool/live_catalog_pull.py` h: 400 files of 16 KiB pulled while P fetches a file of 32 MiB of
+its own from S. Before (stage 2) and after, each the same script:
+- **NAS**, before, two runs: 84.9 and 88.7 ms a piece (33.9, 35.5 s), the own fetch 23.6 and
+  25.2 s; the 64 MiB pull (e) 16.8 and 15.9 s, the NAS's load not recorded. After, at a load
+  of about 250 (other sessions' suites): 42.0 and 38.6 ms a piece (16.8, 15.4 s), 8 in flight,
+  the own fetch 15.8 and 14.6 s; e 20.0 and 21.1 s. **Whether e is slower, or the NAS was**, is
+  not settled: on the ml350 e was 21.2 s against 22.3 before, and one fetch alone in flight is
+  bounded as at stage 2; an A/B on an idle NAS would say.
+- **ml350** at load 30 to 110: before 98.2 ms a piece, the own fetch 29.7 s; after 29.5 to 37.9
+  ms a piece, 8 in flight, the own fetch 11.1 to 14.4 s; e 21.2 s against 22.3 before.
+- `catalog_sync_test`, 0.8 Mbit and 20 ms each way, 45 pieces of 16 KiB: one at a time 13.6 s,
+  1.75 times the link's 7.8 s; eight at once 8.4 s, 1.08 times; nothing else waiting more than
+  150 ms either way.
+
+On loopback a piece still costs a round trip of the loop and of the source's answer, some tens
+of ms under load, divided by what is in flight; the large pull's rate is unchanged, being the
+window's.
+
+**Tests:** `catalog_sync_test`, 92 checks: the small pieces one at a time and eight at once over
+the slow link (most in flight, time, wait), a duplicate piece, a fetch of node/files' own in the
+module's bitmap run whole beside the pull's; a window of one span over a fast link never
+exceeded; 1300 names listed over at least two steps. `rpc_test`: each call in the schema's
+bytes, the grants and the pull's row read back with its root and store, DENIED, BUSY and a
+too-old node mapped with
+their words, relative paths refused unasked, a row without its STATUS and a STATUS without its
+row not taken. `live_catalog_pull.py` h: several in flight said, P's own fetch holding bytes when
+the pull ends and pieces landing while it runs; at stage 2 it fails, "the pull never said more
+than one piece in flight". `live_catalog_pull.py` i: while `small` is pulled into one store, a
+pull of `sub` into another is refused in words and its store left empty, the same pull of
+`small` asked again ends with it as its own, and `sub` then pulls alone; with stage 2's command
+the pull of `sub` printed `small`'s 400 pieces as its own. Sabotage:
+`file-catalog-pull-one-in-flight`, `-shared-bitmap`, `-paced-apart`, `-window-unbounded`,
+`-list-whole`, `-another-joined`, `rpc-catalog-in-flight-unread`, `-busy-unsaid`,
+`-pull-whose-unread`, each applied by hand and caught; `file-catalog-pull-pace-forgotten`
+re-aimed at the lent pace and caught. The daemon's old gate put back (the node's fetch waiting
+while any piece is in flight) was NOT caught by the live test -- its fetch began at the first
+moment none was -- and is not an entry.
+
+### What is left of stage 3
+
+- **Both ways, live or nightly**: a pull on a schedule of the daemon's, the source woken and held
+  up for it by hostup (sec 1944), and the source scanning when asked (a scan stepped in the
+  daemon) rather than only when its own user runs one.
+- **Change journals** on the source (fanotify, an index, Android's media store) and **the
+  version as a delta**: a pull still moves the whole version's file, about 200 bytes a path, and
+  a blob of at most 4 GiB serves some 20 M paths.
+- **Small files packed into shared pieces**, or a fetch over many roots at once: eight in flight
+  cut a 16 KiB piece's cost by about three, and 5.7 M files is still millions of round trips.
+- Sec 2056's rest: encryption by the sender (OPEN, the holder's), owners by name on restore, a
+  subtree out of a whole version, two stores served at once, the machine list's action.

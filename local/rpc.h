@@ -2617,4 +2617,71 @@ int fzn_rpc_node_events_next(fzn_rpc_node_events_t *ev, char *subject, size_t su
                          size_t name_cap);
 void fzn_rpc_node_events_close(fzn_rpc_node_events_t *ev);
 
+/* ---- A FILE CATALOG GRANTED AND PULLED, secs 2056 and 2059 -------------
+ *
+ * A host's file catalog (sec 2049) pulled by another host of the same estate
+ * that backs it up -- diskcfgd-backup's case -- through the node, without
+ * the `fuzznet catalog-*` commands. Each call is the node's own user's alone
+ * (another local user is refused NOT_AUTHORIZED), and a node keeping no
+ * files refuses UNKNOWN_MSG_TYPE, as one too old to know the category.
+ *
+ * ON THE HOST BACKED UP: `fzn_rpc_catalog_grant` lets HOST, another host of
+ * this estate by its key, pull the catalog of ROOT (or of any directory in
+ * it) kept in the catalog store STORE, an absolute path; `_revoke` takes it
+ * back, holding at the source's next ask; `_grants_each` lists them.
+ *
+ * ON THE HOST BACKING IT UP: `fzn_rpc_catalog_pull` asks the node to pull
+ * version AT (0, the newest) of ROOT from HOST into the store INTO, made
+ * where it is not there; it returns once the pull is begun, the node
+ * stepping it from its loop. The node runs one pull at a time: the same
+ * pull asked again while it runs (the same host, root and store) is that
+ * pull, answered OK; any other is refused BUSY, and is never answered with
+ * the running one's end. `fzn_rpc_catalog_pull_state` reads where the pull
+ * stands -- the one running, or the last -- as often as a caller likes: its
+ * root and store, so a caller knows whether it is its own, its stage, the
+ * pieces and bytes named, held already and fetched, how many are in flight,
+ * and on an end the words. A pull cut off is resumed by asking again: what
+ * INTO holds is not fetched again. */
+#define FZN_RPC_CATALOG_ROOT_MAX 4096u
+#define FZN_RPC_CATALOG_STORE_MAX 2999u
+#define FZN_RPC_CATALOG_WHY_MAX 300u
+
+typedef enum fzn_rpc_catalog_stage {
+	FZN_RPC_CATALOG_IDLE = 0,    /* none asked since the node started */
+	FZN_RPC_CATALOG_ASKING = 1,  /* the version asked of the source */
+	FZN_RPC_CATALOG_VERSION = 2, /* the version's own file being fetched */
+	FZN_RPC_CATALOG_PIECES = 3,  /* the bytes it names being fetched */
+	FZN_RPC_CATALOG_DONE = 4,    /* the version is in the store */
+	FZN_RPC_CATALOG_FAILED = 5,  /* stopped: `why` says why */
+	FZN_RPC_CATALOG_LISTING = 6  /* the version's list being read */
+} fzn_rpc_catalog_stage_t;
+
+typedef struct fzn_rpc_catalog_grant {
+	uint8_t host[32];
+	char root[FZN_RPC_CATALOG_ROOT_MAX + 1];
+	char store[FZN_RPC_CATALOG_STORE_MAX + 1];
+} fzn_rpc_catalog_grant_t;
+
+typedef struct fzn_rpc_catalog_pull_state {
+	fzn_rpc_catalog_stage_t stage;
+	/* NUMBER the version, 0 until the source names it; PIECES those it
+	 * names, HELD here before the pull, FETCHED since; the same in BYTES;
+	 * WAITED_MS how long the source took to make it ready; IN_FLIGHT the
+	 * pieces being fetched at once now. */
+	uint64_t number, pieces, held, fetched, bytes, bytes_fetched, waited_ms;
+	unsigned in_flight;
+	/* A FAILURE'S WORDS, or why a DONE pulled nothing (held already). */
+	char why[FZN_RPC_CATALOG_WHY_MAX + 1];
+	/* WHOSE PULL IT IS: its root and store as asked -- a caller compares
+	 * them with its own, the node keeping one pull at a time. */
+	char root[FZN_RPC_CATALOG_ROOT_MAX + 1];
+	char into[FZN_RPC_CATALOG_STORE_MAX + 1];
+} fzn_rpc_catalog_pull_state_t;
+
+int fzn_rpc_catalog_grant(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *store);
+int fzn_rpc_catalog_revoke(fzn_rpc_t *c, const uint8_t host[32], const char *root);
+int fzn_rpc_catalog_grants_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_catalog_grant_t *g), void *ctx);
+int fzn_rpc_catalog_pull(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *into, uint64_t at);
+int fzn_rpc_catalog_pull_state(fzn_rpc_t *c, fzn_rpc_catalog_pull_state_t *out);
+
 #endif /* FZN_RPC_CLIENT_CALLS_H */

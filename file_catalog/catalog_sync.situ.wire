@@ -22,7 +22,7 @@ enum op : u8 unknown=error
   version_ask=1 version=2 blob=3 grant=128 revoke=129 grants=130 grant_row=131 pull=132 pull_state=133 pull_row=134
 
 enum pull_stage : u8 unknown=error
-  idle=0 asking=1 version=2 pieces=3 done=4 failed=5
+  idle=0 asking=1 version=2 pieces=3 done=4 failed=5 listing=6
 
 struct blob size=3..2050
   @0x0000   2         u16        inner_len  big min=1 max=2048
@@ -35,10 +35,10 @@ struct grant size=38..7131
   ~         2         u16        store_len  big min=1 max=2999
   ~         1..2999   u8         store  sized-by=store_len
 
-struct message size=2..7141
+struct message size=2..7462
   @0x0000   1         u8         cmd  must_eq=33
   @0x0001   1         op         op
-  @0x0002   0..7139   variant    body
+  @0x0002   0..7460   variant    body
   body switch: op
   body case 1: version_ask version_ask
   body case 2: version version
@@ -62,7 +62,7 @@ struct pull size=46..7139
   ~         2         u16        into_len  big min=1 max=2999
   ~         1..2999   u8         into  sized-by=into_len
 
-struct pull_row size=59..359
+struct pull_row size=65..7460
   @0x0000   1         pull_stage stage
   @0x0001   8         u64        number  big
   @0x0009   8         u64        pieces  big
@@ -71,8 +71,13 @@ struct pull_row size=59..359
   @0x0021   8         u64        bytes  big
   @0x0029   8         u64        bytes_fetched  big
   @0x0031   8         u64        waited_ms  big
-  @0x0039   2         u16        why_len  big max=300
-  @0x003b   0..300    u8         why  sized-by=why_len
+  @0x0039   2         u16        in_flight  big
+  @0x003b   2         u16        why_len  big max=300
+  @0x003d   0..300    u8         why  sized-by=why_len
+  ~         2         u16        root_len  big max=4096
+  ~         0..4096   u8         root  sized-by=root_len
+  ~         2         u16        into_len  big max=2999
+  ~         0..2999   u8         into  sized-by=into_len
 
 struct revoke size=35..4130
   @0x0000   32        u8         host  big

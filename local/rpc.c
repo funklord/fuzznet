@@ -74,6 +74,8 @@
 #include "../wire/generated/identity_local_build.h"
 #include "../wire/generated/call.h"
 #include "../wire/generated/call_build.h"
+#include "../wire/generated/catalog_sync.h"
+#include "../wire/generated/catalog_sync_build.h"
 
 /* A reply from fuzznetd is read into the response buffer, so it must hold
  * the longest one fuzznet allows. */
@@ -24329,4 +24331,190 @@ int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, s
 	if (rc != FZN_RPC_OK) return rc;
 	*total = from + a.rows;
 	return FZN_RPC_OK;
+}
+
+/* ---- a file catalog granted and pulled, secs 2056 and 2059 -------------- */
+
+/* AN ANSWER OF THE CATALOG CATEGORY: its rows, each read by `row`, and then
+ * a STATUS. */
+struct catalog_answer {
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+	void (*row)(struct catalog_answer *a, situ_view_t v);
+	void (*each)(void *ctx, const fzn_rpc_catalog_grant_t *g);
+	void *ctx;
+	fzn_rpc_catalog_pull_state_t *state;
+	int have_state;
+};
+
+static void catalog_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct catalog_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)(len > UINT32_MAX ? 0 : len));
+	if (a->status_seen || !a->row || len > UINT32_MAX || fzn_catalog_sync_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_catalog_sync_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	a->row(a, v);
+}
+
+/* THE REQUEST ASKED AND ITS STATUS READ: FZN_RPC_OK, or the refusal in the
+ * node's own words. */
+static int catalog_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, struct catalog_answer *a) {
+	int text = 0;
+	const int rc = fzn_rpc_binary(c, req, req_len, catalog_each, a, &text);
+	if (text) return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to grant or pull file catalogs");
+	if (rc != FZN_RPC_OK) return rc;
+	if (a->bad || !a->status_seen) return unreadable(c);
+	if (a->code == FZN_STATUS_OK) return FZN_RPC_OK;
+	/* ONE THAT DOES NOT KNOW THE CATEGORY takes it for a media channel's. */
+	if (a->code == FZN_STATUS_MALFORMED && !a->why[0])
+		return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to grant or pull file catalogs");
+	return fail(c,
+	            a->code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+	            : a->code == FZN_STATUS_BUSY        ? FZN_RPC_ERR_BUSY
+	            : a->code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+	                                                : FZN_RPC_ERR_STORAGE_IO,
+	            a->why[0] ? a->why : "the node refused it");
+}
+
+/* A PATH AS THE CATEGORY CARRIES IT: absolute, at most `max` bytes. */
+static int catalog_path_ok(const char *path, size_t max) {
+	return path && path[0] == '/' && strlen(path) <= max;
+}
+
+int fzn_rpc_catalog_grant(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *store) {
+	static uint8_t body[32u + 4u + FZN_RPC_CATALOG_ROOT_MAX + FZN_RPC_CATALOG_STORE_MAX], req[sizeof body + 2u];
+	uint32_t body_len = 0, req_len = 0;
+	struct catalog_answer a;
+	if (!host || !catalog_path_ok(root, FZN_RPC_CATALOG_ROOT_MAX) || !catalog_path_ok(store, FZN_RPC_CATALOG_STORE_MAX))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a grant names a host, and a root and a store by absolute paths");
+	if (fzn_catalog_sync_grant_build(body, sizeof body, host, (const uint8_t *)root, (uint32_t)strlen(root),
+	                                 (const uint8_t *)store, (uint32_t)strlen(store), &body_len) != SITU_OK
+	    || fzn_catalog_sync_message_build_grant(req, sizeof req, (uint8_t)FZN_CMD_CATALOG, body, body_len, &req_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	return catalog_binary(c, req, req_len, &a);
+}
+
+int fzn_rpc_catalog_revoke(fzn_rpc_t *c, const uint8_t host[32], const char *root) {
+	static uint8_t body[32u + 2u + FZN_RPC_CATALOG_ROOT_MAX], req[sizeof body + 2u];
+	uint32_t body_len = 0, req_len = 0;
+	struct catalog_answer a;
+	if (!host || !catalog_path_ok(root, FZN_RPC_CATALOG_ROOT_MAX))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a grant taken back names a host, and a root by its absolute path");
+	if (fzn_catalog_sync_revoke_build(body, sizeof body, host, (const uint8_t *)root, (uint32_t)strlen(root), &body_len)
+	            != SITU_OK
+	    || fzn_catalog_sync_message_build_revoke(req, sizeof req, (uint8_t)FZN_CMD_CATALOG, body, body_len, &req_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	return catalog_binary(c, req, req_len, &a);
+}
+
+static void catalog_grant_row(struct catalog_answer *a, situ_view_t v) {
+	fzn_rpc_catalog_grant_t g;
+	situ_view_t b;
+	size_t root_len, store_len;
+	if (fzn_catalog_sync_message_op_get(v) != FZN_CATALOG_SYNC_OP_GRANT_ROW
+	    || fzn_catalog_sync_message_body_grant_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	root_len = fzn_catalog_sync_grant_root_len(b);
+	store_len = fzn_catalog_sync_grant_store_len(b);
+	if (root_len > FZN_RPC_CATALOG_ROOT_MAX || store_len > FZN_RPC_CATALOG_STORE_MAX) {
+		a->bad = 1;
+		return;
+	}
+	memset(&g, 0, sizeof g);
+	memcpy(g.host, fzn_catalog_sync_grant_host_ptr(b), 32);
+	memcpy(g.root, fzn_catalog_sync_grant_root_ptr(b), root_len);
+	memcpy(g.store, fzn_catalog_sync_grant_store_ptr(b), store_len);
+	if (a->each) a->each(a->ctx, &g);
+}
+
+int fzn_rpc_catalog_grants_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_catalog_grant_t *g), void *ctx) {
+	static const uint8_t req[] = { FZN_CMD_CATALOG, FZN_CATALOG_SYNC_OP_GRANTS };
+	struct catalog_answer a;
+	memset(&a, 0, sizeof a);
+	a.row = catalog_grant_row;
+	a.each = each;
+	a.ctx = ctx;
+	return catalog_binary(c, req, sizeof req, &a);
+}
+
+int fzn_rpc_catalog_pull(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *into, uint64_t at) {
+	static uint8_t body[32u + 12u + FZN_RPC_CATALOG_ROOT_MAX + FZN_RPC_CATALOG_STORE_MAX], req[sizeof body + 2u];
+	uint32_t body_len = 0, req_len = 0;
+	struct catalog_answer a;
+	if (!host || !catalog_path_ok(root, FZN_RPC_CATALOG_ROOT_MAX) || !catalog_path_ok(into, FZN_RPC_CATALOG_STORE_MAX))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a pull names its source, and a root and a store by absolute paths");
+	if (fzn_catalog_sync_pull_build(body, sizeof body, host, at, (const uint8_t *)root, (uint32_t)strlen(root),
+	                                (const uint8_t *)into, (uint32_t)strlen(into), &body_len) != SITU_OK
+	    || fzn_catalog_sync_message_build_pull(req, sizeof req, (uint8_t)FZN_CMD_CATALOG, body, body_len, &req_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	return catalog_binary(c, req, req_len, &a);
+}
+
+static void catalog_pull_row(struct catalog_answer *a, situ_view_t v) {
+	fzn_rpc_catalog_pull_state_t *p = a->state;
+	situ_view_t b;
+	size_t why_len;
+	if (a->have_state || fzn_catalog_sync_message_op_get(v) != FZN_CATALOG_SYNC_OP_PULL_ROW
+	    || fzn_catalog_sync_message_body_pull_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	why_len = fzn_catalog_sync_pull_row_why_len(b);
+	if (why_len > FZN_RPC_CATALOG_WHY_MAX || fzn_catalog_sync_pull_row_root_len(b) > FZN_RPC_CATALOG_ROOT_MAX
+	    || fzn_catalog_sync_pull_row_into_len(b) > FZN_RPC_CATALOG_STORE_MAX) {
+		a->bad = 1;
+		return;
+	}
+	memset(p, 0, sizeof *p);
+	p->stage = (fzn_rpc_catalog_stage_t)fzn_catalog_sync_pull_row_stage_get(b);
+	p->number = fzn_catalog_sync_pull_row_number_get(b);
+	p->pieces = fzn_catalog_sync_pull_row_pieces_get(b);
+	p->held = fzn_catalog_sync_pull_row_held_get(b);
+	p->fetched = fzn_catalog_sync_pull_row_fetched_get(b);
+	p->bytes = fzn_catalog_sync_pull_row_bytes_get(b);
+	p->bytes_fetched = fzn_catalog_sync_pull_row_bytes_fetched_get(b);
+	p->waited_ms = fzn_catalog_sync_pull_row_waited_ms_get(b);
+	p->in_flight = fzn_catalog_sync_pull_row_in_flight_get(b);
+	memcpy(p->why, fzn_catalog_sync_pull_row_why_ptr(b), why_len);
+	memcpy(p->root, fzn_catalog_sync_pull_row_root_ptr(b), fzn_catalog_sync_pull_row_root_len(b));
+	memcpy(p->into, fzn_catalog_sync_pull_row_into_ptr(b), fzn_catalog_sync_pull_row_into_len(b));
+	a->have_state = 1;
+}
+
+int fzn_rpc_catalog_pull_state(fzn_rpc_t *c, fzn_rpc_catalog_pull_state_t *out) {
+	static const uint8_t req[] = { FZN_CMD_CATALOG, FZN_CATALOG_SYNC_OP_PULL_STATE };
+	struct catalog_answer a;
+	int rc;
+	if (!out) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to say where the pull stands");
+	memset(&a, 0, sizeof a);
+	a.row = catalog_pull_row;
+	a.state = out;
+	rc = catalog_binary(c, req, sizeof req, &a);
+	if (rc == FZN_RPC_OK && !a.have_state) return unreadable(c);
+	return rc;
 }

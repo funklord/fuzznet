@@ -4080,7 +4080,7 @@ RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/l
             $(BUILD_DIR)/wire/generated/identity_local.o \
             $(BUILD_DIR)/wire/generated/reach_local.o $(BUILD_DIR)/wire/generated/time_local.o \
             $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/settings_local.o $(BUILD_DIR)/wire/generated/notes_local.o \
-            $(BUILD_DIR)/wire/generated/search_local.o
+            $(BUILD_DIR)/wire/generated/search_local.o $(BUILD_DIR)/wire/generated/catalog_sync.o
 # A call's sound through a scripted node, sec 1235: the client and the codec.
 $(BUILD_DIR)/local/test/call_sound_test: $(BUILD_DIR)/local/test/call_sound_test.o $(RPC_OBJS) \
                                   $(BUILD_DIR)/local/client.o $(BUILD_DIR)/local/vocabulary.o \

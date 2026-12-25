@@ -152,7 +152,7 @@
 #include <string.h>
 
 #define FZN_FALLBACK "unknown"
-/* Past the longest enum walked: the typed client's 74 codes (sec 1098). */
+/* Past the longest enum walked: the typed client's 75 codes (sec 1098). */
 #define FZN_SCAN_CAP 96
 
 static int failures;
@@ -394,7 +394,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_seal_err_str", r_seal, 9 },
 	{ "fzn_peer_verdict_str", r_peer, 3 },
 	{ "fzn_client_err_str", r_client, 8 },
-	{ "fzn_rpc_err_str", r_rpc, 75 },
+	{ "fzn_rpc_err_str", r_rpc, 76 },
 	{ "fzn_caller_err_str", r_caller, 8 },
 	{ "fzn_device_err_str", r_device, 6 },
 	{ "fzn_pressure_state_str", r_pressure, 4 },

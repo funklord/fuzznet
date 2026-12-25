@@ -98,6 +98,8 @@ const char *fzn_rpc_err_str(int err) {
 			return "location is switched off on this host -- nothing was recorded";
 		case FZN_RPC_ERR_NOT_FETCHED:
 			return "none of this file is here yet -- fetch it, and it plays as it arrives";
+		case FZN_RPC_ERR_BUSY:
+			return "the node is doing that already -- ask where it stands, or ask again once it is done";
 		case FZN_RPC_ERR_KEYS_OWED_FULL:
 			return "this host already owes as many file keys to group members who have not "
 			       "come online as it will hold -- nothing was pinned";

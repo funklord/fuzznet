@@ -3,7 +3,9 @@
  * and pulled whole, restored to the same as the source's own, a second pull
  * of it fetching nothing, a pull cut off and resumed fetching only what it
  * lacked, a part of the tree pulled alone, the refusals, and a pull over a
- * slow link leaving room for what else crosses it. The two hosts are two
+ * slow link leaving room for what else crosses it; small pieces many in
+ * flight beside a fetch of node/files' own, and a version's list read a step
+ * at a time (sec 2059). The two hosts are two
  * stores here, the requests handed from one to the other in this process.
  * Over real files under a scratch directory made with mkdtemp and removed
  * whole at the end, failing when anything is left. */
@@ -207,6 +209,16 @@ typedef struct run {
 	 * answers would wait in its queue. */
 	uint64_t rate, delay_ms, waited_ms, took_ms;
 	const uint8_t *sender;
+	/* THE STEPS TAKEN WHILE THE VERSION'S LIST WAS READ, sec 2059. */
+	unsigned listing_steps;
+	/* A FETCH OF NODE/FILES' OWN BESIDE THE PULL, where `side` is set: in
+	 * the module's one bitmap, a request each step, answered from
+	 * `side_from` at once; its end's word in `side_err`. */
+	fzn_node_files_fetching_t *side;
+	const fzn_node_files_t *side_from;
+	int side_done;
+	fzn_node_files_err_t side_err;
+	size_t side_steps_beside;
 } run_t;
 
 #define OUT_MAX 256u
@@ -258,6 +270,25 @@ static void drive(fzn_file_catalog_pull_t *p, fzn_file_catalog_serve_t *s, const
 			n_out++;
 			if (r->blob_answers_until && r->blob_answers >= r->blob_answers_until)
 				return;
+		}
+		if (p->stage == FZN_FILE_CATALOG_PULL_LISTING)
+			r->listing_steps++;
+		/* THE SIDE FETCH, a request a step, while the pull's run. */
+		if (r->side && !r->side_done) {
+			static uint8_t side_req[2048], side_reply[FZN_NODE_FILES_REPLY_MAX + 64u];
+			size_t peer = 0, side_len = 0, got;
+			uint32_t side_tag = 0;
+
+			if (fzn_node_files_fetching_over(r->side)) {
+				r->side_err = fzn_node_files_fetching_end(r->side, NULL, NULL);
+				r->side_done = 1;
+			} else if (fzn_node_files_fetching_next(r->side, now, &peer, &side_tag, side_req, sizeof(side_req),
+			                                        &side_len)) {
+				got = fzn_node_files_answer(r->side_from, side_req, side_len, side_reply, sizeof(side_reply));
+				fzn_node_files_fetching_take(r->side, side_tag, got ? side_reply : NULL, got, now);
+				if (fzn_file_catalog_pull_fetching(p))
+					r->side_steps_beside++;
+			}
 		}
 		/* WHAT ELSE WOULD WAIT, sent now behind the queue. */
 		if (r->rate && link_free > now && link_free - now > r->waited_ms)
@@ -690,6 +721,167 @@ static void test_slow_link(void)
 	fzn_file_catalog_pull_end(&p);
 }
 
+/* MANY SMALL PIECES OVER THE SLOW LINK, sec 2059: 44 files of 16 KiB, each
+ * a piece of its own, and one named twice in the version (the same bytes
+ * under two names). One at a time, each piece's two round trips -- who
+ * holds it, then its span -- leave the link idle: about 2.5 times the
+ * link's time. Several in flight, paced as one, the link is kept busy and
+ * nothing else waits longer for it. Beside the second pull, a fetch of
+ * node/files' own in the module's bitmap runs to its end, each whole: the
+ * pull's fetches keep bitmaps of their own. */
+static void test_small_pieces(void)
+{
+	static fzn_file_catalog_pull_t p;
+	static fzn_node_files_fetching_t side;
+	static fzn_node_files_t side_src, side_dst;
+	fzn_file_catalog_grants_t one;
+	fzn_file_catalog_grant_t g;
+	fzn_file_catalog_store_t st;
+	fzn_file_catalog_scan_result_t res;
+	fzn_node_file_ref_t ref;
+	run_t r1, r8;
+	char root[512], name[64];
+	uint64_t have = 0;
+
+	(void)mkdir(at("small"), 0755);
+	for (unsigned i = 0; i < 44u; i++) {
+		(void)snprintf(name, sizeof(name), "small/s%02u", i);
+		put(name, 16384u, 200u + i);
+	}
+	put("small/twice", 16384u, 200u);
+	(void)snprintf(root, sizeof(root), "%s", at("small"));
+	memset(&st, 0, sizeof(st));
+	memset(&res, 0, sizeof(res));
+	CHECK(fzn_file_catalog_store_open(&st, at("source-small"), 1, &hash, &aead, &rng) == FZN_FILE_CATALOG_OK
+	              && fzn_file_catalog_scan(&st, root, 0, NULL, NULL, &res) == FZN_FILE_CATALOG_OK,
+	      "fixture: a source of 45 files of 16 KiB, two the same");
+	fzn_file_catalog_store_close(&st);
+	memset(&g, 0, sizeof(g));
+	memcpy(g.host, PULLER, 32u);
+	(void)snprintf(g.root, sizeof(g.root), "%s", root);
+	(void)snprintf(g.store, sizeof(g.store), "%s", at("source-small"));
+	memset(&one, 0, sizeof(one));
+	one.list = &g;
+	one.n = one.cap = 1u;
+
+	/* ONE AT A TIME, as stage 2 pulled. */
+	memset(&r1, 0, sizeof(r1));
+	r1.rate = 100u;
+	r1.delay_ms = 20u;
+	CHECK(pull_of(&p, "small-one", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull of small pieces, one at a time");
+	p.flight = 1u;
+	drive(&p, &serve, &one, &r1);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.fetched == 45u && p.most_in_flight == 1u,
+	      p.why[0] ? p.why : "a pull of small pieces one at a time did not end, or had more in flight");
+	fzn_file_catalog_pull_end(&p);
+
+	/* SEVERAL IN FLIGHT, and node/files' own fetch beside them. */
+	put("side", 300000u, 91u);
+	CHECK(fzn_node_files_init(&side_src, at("side-src"), &hash, &aead, &rng) == FZN_NODE_FILES_OK
+	              && fzn_node_files_put(&side_src, at("side"), &ref) == FZN_NODE_FILES_OK
+	              && fzn_node_files_init(&side_dst, at("side-dst"), &hash, &aead, &rng) == FZN_NODE_FILES_OK
+	              && fzn_node_files_want(&side_dst, ref.root, ref.length) == FZN_NODE_FILES_OK
+	              && fzn_node_files_fetching_begin(&side, &side_dst, ref.root, 1u, 2u, 1u << 20) == FZN_NODE_FILES_OK,
+	      "fixture: a fetch of node/files' own, in the module's bitmap");
+	memset(&r8, 0, sizeof(r8));
+	r8.rate = 100u;
+	r8.delay_ms = 20u;
+	r8.side = &side;
+	r8.side_from = &side_src;
+	CHECK(pull_of(&p, "small-many", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull of small pieces, many at once");
+	drive(&p, &serve, &one, &r8);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.fetched == 45u,
+	      p.why[0] ? p.why : "a pull of small pieces, many at once, did not end with every piece");
+	CHECK(p.most_in_flight >= 4u, "a pull of small pieces never had several in flight");
+	fprintf(stderr, "  45 pieces of 16 KiB over 0.8 Mbit: one at a time %llu ms, waited %llu; %zu at once %llu ms, "
+	                "waited %llu; the link's time %llu ms\n",
+	        (unsigned long long)r1.took_ms, (unsigned long long)r1.waited_ms, p.most_in_flight,
+	        (unsigned long long)r8.took_ms, (unsigned long long)r8.waited_ms,
+	        (unsigned long long)(r8.blob_bytes / r8.rate));
+	CHECK(r8.waited_ms <= 400u, "several pieces in flight kept everything else waiting");
+	CHECK(r8.took_ms <= r8.blob_bytes / r8.rate * 13u / 10u + 1000u,
+	      "several pieces in flight still left the link idle between them");
+	CHECK(r8.took_ms * 3u <= r1.took_ms * 2u, "several pieces in flight were not faster than one at a time");
+	/* THE SIDE FETCH, whole, beside the pull's. */
+	while (!r8.side_done) {
+		static uint8_t req[2048], reply[FZN_NODE_FILES_REPLY_MAX + 64u];
+		size_t peer = 0, len = 0, got;
+		uint32_t tag = 0;
+
+		if (fzn_node_files_fetching_over(&side)) {
+			r8.side_err = fzn_node_files_fetching_end(&side, NULL, NULL);
+			r8.side_done = 1;
+		} else if (fzn_node_files_fetching_next(&side, 0, &peer, &tag, req, sizeof(req), &len)) {
+			got = fzn_node_files_answer(&side_src, req, len, reply, sizeof(reply));
+			fzn_node_files_fetching_take(&side, tag, got ? reply : NULL, got, 0);
+		} else {
+			break;
+		}
+	}
+	CHECK(r8.side_steps_beside >= 4u && r8.side_err == FZN_NODE_FILES_OK
+	              && fzn_node_files_held(&side_dst, ref.root, &have) == FZN_NODE_FILES_OK,
+	      "node/files' own fetch did not run whole beside the pull's");
+	fzn_file_catalog_pull_end(&p);
+	fzn_node_files_release(&side_src);
+	fzn_node_files_release(&side_dst);
+
+	/* OVER A FAST LINK, a window of one span: the pieces in flight together
+	 * keep no more leaves out than that span, what the caller's socket
+	 * buffers (sec 494), however many fetches there are. */
+	memset(&r8, 0, sizeof(r8));
+	CHECK(fzn_file_catalog_pull_begin(&p, at("small-fast"), root, 0, 1u, &hash, &aead, &rng, LOG_OF)
+	              == FZN_FILE_CATALOG_OK,
+	      "fixture: a pull of small pieces over a fast link, a window of one");
+	drive(&p, &serve, &one, &r8);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.fetched == 45u && p.most_in_flight >= 4u,
+	      p.why[0] ? p.why : "a pull of small pieces over a fast link did not end, or had one in flight");
+	CHECK(p.pace_out_most <= FZN_NODE_FILES_SPAN,
+	      "the pieces in flight together kept more leaves out than a window of spans");
+	fzn_file_catalog_pull_end(&p);
+}
+
+/* THE VERSION'S LIST READ A STEP AT A TIME, sec 2059: 1300 names, read over
+ * several steps of FZN_FILE_CATALOG_SYNC_LIST_STEP, each a return to the
+ * caller's loop, never in one. */
+static void test_list_steps(void)
+{
+	static fzn_file_catalog_pull_t p;
+	fzn_file_catalog_grants_t one;
+	fzn_file_catalog_grant_t g;
+	fzn_file_catalog_store_t st;
+	fzn_file_catalog_scan_result_t res;
+	run_t r;
+	char root[512], name[64];
+
+	(void)mkdir(at("wide"), 0755);
+	for (unsigned i = 0; i < 1300u; i++) {
+		(void)snprintf(name, sizeof(name), "wide/e%04u", i);
+		put(name, i % 2u ? 0u : 40u, 300u + i);
+	}
+	(void)snprintf(root, sizeof(root), "%s", at("wide"));
+	memset(&st, 0, sizeof(st));
+	memset(&res, 0, sizeof(res));
+	CHECK(fzn_file_catalog_store_open(&st, at("source-wide"), 1, &hash, &aead, &rng) == FZN_FILE_CATALOG_OK
+	              && fzn_file_catalog_scan(&st, root, 0, NULL, NULL, &res) == FZN_FILE_CATALOG_OK,
+	      "fixture: a source of 1300 names");
+	fzn_file_catalog_store_close(&st);
+	memset(&g, 0, sizeof(g));
+	memcpy(g.host, PULLER, 32u);
+	(void)snprintf(g.root, sizeof(g.root), "%s", root);
+	(void)snprintf(g.store, sizeof(g.store), "%s", at("source-wide"));
+	memset(&one, 0, sizeof(one));
+	one.list = &g;
+	one.n = one.cap = 1u;
+	memset(&r, 0, sizeof(r));
+	CHECK(pull_of(&p, "wide-into", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull of 1300 names");
+	drive(&p, &serve, &one, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.n_pieces == 650u,
+	      p.why[0] ? p.why : "a pull of 1300 names did not end with every piece");
+	CHECK(r.listing_steps >= 1300u / FZN_FILE_CATALOG_SYNC_LIST_STEP,
+	      "the version's list was read in fewer steps than its names need: held the loop");
+	fzn_file_catalog_pull_end(&p);
+}
+
 int main(void)
 {
 	const char *tmp = getenv("TMPDIR");
@@ -724,6 +916,8 @@ int main(void)
 	test_refusals();
 	test_slices();
 	test_slow_link();
+	test_small_pieces();
+	test_list_steps();
 	fzn_file_catalog_serve_close(&serve);
 	fzn_file_catalog_grants_free(&grants);
 #ifdef FZN_FLOG_ON

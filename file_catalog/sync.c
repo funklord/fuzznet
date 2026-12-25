@@ -733,22 +733,39 @@ size_t fzn_file_catalog_serve_answer(fzn_file_catalog_serve_t *s, const fzn_file
 
 /* ----------------------------------------------------------------- pulling */
 
+/* A FETCH OF THE PULL'S ENDED: its pace's share given back, what it placed
+ * in `*placed`, node/files' word on whether its blob is whole. */
+static fzn_node_files_err_t slot_end(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t *s, uint64_t *placed)
+{
+	size_t holders = 0;
+	fzn_node_files_err_t err;
+
+	*placed = 0;
+	if (!s->on)
+		return FZN_NODE_FILES_ERR_ABSENT;
+	err = fzn_node_files_fetching_end(&s->fetching, placed, &holders);
+	p->pace_out = p->pace_out > s->out ? p->pace_out - s->out : 0u;
+	s->out = 0;
+	s->on = 0;
+	p->in_flight--;
+	return err;
+}
+
 static void pull_fail(fzn_file_catalog_pull_t *p, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
 static void pull_fail(fzn_file_catalog_pull_t *p, const char *format, ...)
 {
 	va_list ap;
+	uint64_t placed = 0;
 
 	va_start(ap, format);
 	(void)vsnprintf(p->why, sizeof(p->why), format, ap);
 	va_end(ap);
-	if (p->fetching_on) {
-		uint64_t placed = 0;
-		size_t holders = 0;
-
-		(void)fzn_node_files_fetching_end(&p->fetching, &placed, &holders);
-		p->fetching_on = 0;
-	}
+	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
+		(void)slot_end(p, &p->slots[i], &placed);
+	if (p->reading)
+		fzn_file_catalog_reader_close(&p->reader);
+	p->reading = 0;
 	p->stage = FZN_FILE_CATALOG_PULL_FAILED;
 	SYNC_LOG(p->log, "file_catalog/pull", FLOG_WARN, "the pull of %s stopped: %s", p->root, p->why);
 }
@@ -791,6 +808,9 @@ fzn_file_catalog_err_t fzn_file_catalog_pull_begin(fzn_file_catalog_pull_t *p, c
 	}
 	(void)snprintf(p->root, sizeof(p->root), "%s", root);
 	p->at = at;
+	p->flight = FZN_FILE_CATALOG_SYNC_FLIGHT;
+	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
+		p->slots[i].piece = FZN_FILE_CATALOG_PULL_FREE;
 	p->stage = FZN_FILE_CATALOG_PULL_ASKING;
 	SYNC_LOG(log, "file_catalog/pull", FLOG_INFO, "pulling version %llu of %s into %s",
 	         (unsigned long long)at, root, into);
@@ -863,17 +883,13 @@ static int kept_root(fzn_file_catalog_pull_t *p, char *out, size_t cap)
 }
 
 /* THE VERSION'S FILE, whole here: opened out of its blob into `incoming`,
- * read whole -- its chain to its end, its head the root and number asked --
- * and every piece it names wanted. */
+ * its head checked -- the root and number asked -- and its list then read a
+ * step a call (`list_step`). */
 static void version_arrived(fzn_file_catalog_pull_t *p)
 {
-	fzn_file_catalog_store_t in;
-	fzn_file_catalog_reader_t r;
-	fzn_file_catalog_entry_t *e;
 	char path[FZN_FILE_CATALOG_DIR_MAX + 64u], kept[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 1u];
 	fzn_node_files_err_t ferr;
 	fzn_file_catalog_err_t err;
-	int rc;
 
 	if (!kept_root(p, kept, sizeof(kept))) {
 		pull_fail(p, "the store's newest version would not read");
@@ -883,7 +899,7 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 		pull_fail(p, "the store keeps the catalog of %s, not of %s", kept, p->root);
 		return;
 	}
-	if (!incoming(p, &in) || !fzn_file_catalog_version_path(&in, path, sizeof(path), p->number)) {
+	if (!incoming(p, &p->incoming) || !fzn_file_catalog_version_path(&p->incoming, path, sizeof(path), p->number)) {
 		pull_fail(p, "the store's incoming directory could not be made");
 		return;
 	}
@@ -894,18 +910,32 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 		return;
 	}
 	(void)chmod(path, 0400);
-	if ((err = fzn_file_catalog_reader_open(&in, p->number, &r)) != FZN_FILE_CATALOG_OK) {
+	if ((err = fzn_file_catalog_reader_open(&p->incoming, p->number, &p->reader)) != FZN_FILE_CATALOG_OK) {
 		pull_fail(p, "the version pulled does not read: %s", fzn_file_catalog_err_str(err));
 		return;
 	}
-	if (strcmp(r.root, p->root) != 0) {
-		pull_fail(p, "the version pulled is of %s, not of %s", r.root, p->root);
-		fzn_file_catalog_reader_close(&r);
+	p->reading = 1;
+	if (strcmp(p->reader.root, p->root) != 0) {
+		pull_fail(p, "the version pulled is of %s, not of %s", p->reader.root, p->root);
 		return;
 	}
 	p->n_pieces = p->next = 0;
 	p->held = p->fetched = p->bytes = p->bytes_fetched = 0;
-	while ((rc = fzn_file_catalog_reader_next(&r, &e)) == 1) {
+	p->stage = FZN_FILE_CATALOG_PULL_LISTING;
+}
+
+/* A STEP OF READING THE VERSION'S LIST, sec 2059: at most
+ * FZN_FILE_CATALOG_SYNC_LIST_STEP items, each piece they name listed and
+ * wanted where it is not held; at its end -- the chain checked to the last
+ * frame -- the pieces are fetched. A version of millions of paths is read
+ * over many passes of the caller's loop, never in one. */
+static void list_step(fzn_file_catalog_pull_t *p)
+{
+	fzn_file_catalog_entry_t *e;
+	unsigned n = 0;
+	int rc = 1;
+
+	while (n++ < FZN_FILE_CATALOG_SYNC_LIST_STEP && (rc = fzn_file_catalog_reader_next(&p->reader, &e)) == 1) {
 		if (e->step || e->content != FZN_FILE_CATALOG_CONTENT_PRESENT)
 			continue;
 		for (size_t i = 0; i < e->n_pieces; i++) {
@@ -914,7 +944,6 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 			if (!e->pieces[i].present)
 				continue;
 			if (!piece_add(p, &e->pieces[i])) {
-				fzn_file_catalog_reader_close(&r);
 				pull_fail(p, "out of memory for the pieces' list");
 				return;
 			}
@@ -925,13 +954,15 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 			}
 			else if (fzn_node_files_want(&p->into.files, e->pieces[i].root, e->pieces[i].length)
 			         != FZN_NODE_FILES_OK) {
-				fzn_file_catalog_reader_close(&r);
 				pull_fail(p, "a piece could not be wanted here");
 				return;
 			}
 		}
 	}
-	fzn_file_catalog_reader_close(&r);
+	if (rc == 1)
+		return;
+	fzn_file_catalog_reader_close(&p->reader);
+	p->reading = 0;
 	if (rc < 0) {
 		pull_fail(p, "the version pulled is damaged: %s", fzn_file_catalog_err_str((fzn_file_catalog_err_t)rc));
 		return;
@@ -946,10 +977,9 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 /* EVERY PIECE HERE: the version named into `versions/`, never over one. */
 static void pull_finish(fzn_file_catalog_pull_t *p)
 {
-	fzn_file_catalog_store_t in;
 	char from[FZN_FILE_CATALOG_DIR_MAX + 64u], to[FZN_FILE_CATALOG_DIR_MAX + 64u];
 
-	if (!incoming(p, &in) || !fzn_file_catalog_version_path(&in, from, sizeof(from), p->number)
+	if (!fzn_file_catalog_version_path(&p->incoming, from, sizeof(from), p->number)
 	    || !fzn_file_catalog_version_path(&p->into, to, sizeof(to), p->number)) {
 		pull_fail(p, "the store's paths are too long");
 		return;
@@ -961,66 +991,86 @@ static void pull_finish(fzn_file_catalog_pull_t *p)
 	(void)unlink(from);
 	p->stage = FZN_FILE_CATALOG_PULL_DONE;
 	SYNC_LOG(p->log, "file_catalog/pull", FLOG_INFO,
-	         "version %llu of %s pulled: %zu piece(s), %llu held already, %llu fetched, %llu of %llu bytes fetched",
+	         "version %llu of %s pulled: %zu piece(s), %llu held already, %llu fetched, %llu of %llu bytes fetched, "
+	         "%zu fetch(es) in flight at most",
 	         (unsigned long long)p->number, p->root, p->n_pieces, (unsigned long long)p->held,
-	         (unsigned long long)p->fetched, (unsigned long long)p->bytes_fetched, (unsigned long long)p->bytes);
+	         (unsigned long long)p->fetched, (unsigned long long)p->bytes_fetched, (unsigned long long)p->bytes,
+	         p->most_in_flight);
 }
 
-/* THE BLOB NOW TO FETCH, or NULL where the stage's are all here. */
-static const uint8_t *blob_now(fzn_file_catalog_pull_t *p, uint64_t *length)
+/* THE PULL'S PACE LENT TO ONE OF ITS FETCHES before a step of it, sec 1996:
+ * what all of them have out, all have been delivered, the rates and the
+ * round trip -- so that fetch asks only what the link has room for beside
+ * the others, and a span's rate is measured against what the link carried
+ * for all of them meanwhile. `pace_back` takes back what the step changed. */
+static uint64_t pace_in(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t *s)
 {
-	uint64_t have = 0;
+	fzn_node_files_fetching_t *f = &s->fetching;
 
-	if (p->stage == FZN_FILE_CATALOG_PULL_VERSION) {
-		*length = p->version_ref.length;
-		return p->version_ref.root;
+	f->pace_out[0] = p->pace_out;
+	f->pace_delivered[0] = p->pace_delivered;
+	if (p->pace_samples) {
+		memcpy(f->pace_rates[0], p->pace_rates, sizeof(p->pace_rates));
+		f->pace_samples[0] = p->pace_samples;
 	}
-	/* A PIECE HERE NOW THAT WAS NOT when the version was read is the same
-	 * bytes as one this pull fetched: fetched by it, and nothing asked. */
-	while (p->next < p->n_pieces
-	       && (p->pieces[p->next].done
-	           || fzn_node_files_held(&p->into.files, p->pieces[p->next].root, &have) == FZN_NODE_FILES_OK)) {
-		if (!p->pieces[p->next].done) {
-			p->pieces[p->next].done = 2;
-			p->fetched++;
-		}
-		p->next++;
-	}
-	if (p->next == p->n_pieces)
-		return NULL;
-	*length = p->pieces[p->next].length;
-	return p->pieces[p->next].root;
+	if (p->pace_base_ms)
+		f->pace_base_ms[0] = p->pace_base_ms;
+	return f->pace_out[0];
 }
 
-/* A BLOB'S FETCH OVER: whole, or tried again, or given up on. */
-static void fetch_over(fzn_file_catalog_pull_t *p)
+static void pace_back(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t *s, uint64_t out_before)
+{
+	const fzn_node_files_fetching_t *f = &s->fetching;
+
+	/* WHAT THIS FETCH ASKED, or was answered, in the step: its own share. */
+	if (f->pace_out[0] >= out_before) {
+		s->out += f->pace_out[0] - out_before;
+		p->pace_out += f->pace_out[0] - out_before;
+		if (p->pace_out > p->pace_out_most)
+			p->pace_out_most = p->pace_out;
+	} else {
+		const uint64_t gone = out_before - f->pace_out[0];
+
+		s->out = s->out > gone ? s->out - gone : 0u;
+		p->pace_out = p->pace_out > gone ? p->pace_out - gone : 0u;
+	}
+	p->pace_delivered = f->pace_delivered[0];
+	if (f->pace_samples[0] > p->pace_samples || (f->pace_samples[0] && f->pace_samples[0] != p->pace_samples)) {
+		memcpy(p->pace_rates, f->pace_rates[0], sizeof(p->pace_rates));
+		p->pace_samples = f->pace_samples[0];
+	}
+	/* THE ROUND TRIP WITH NOTHING AHEAD is the shortest any measured: a
+	 * holds question answered behind another fetch's span is no measure of
+	 * the link. */
+	if (f->pace_base_ms[0] && (!p->pace_base_ms || f->pace_base_ms[0] < p->pace_base_ms))
+		p->pace_base_ms = f->pace_base_ms[0];
+}
+
+/* A FETCH OVER: its blob whole -- a piece counted, or the version's list
+ * begun -- or begun again, or the pull given up on. */
+static void fetch_over(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t *s)
 {
 	uint64_t placed = 0;
-	size_t holders = 0;
-	fzn_node_files_err_t err;
+	const fzn_node_files_err_t err = slot_end(p, s, &placed);
 
-	/* THE PACE LEARNT, kept for the next blob's fetch. */
-	if (p->fetching.pace_samples[0]) {
-		memcpy(p->pace_rates, p->fetching.pace_rates[0], sizeof(p->pace_rates));
-		p->pace_samples = p->fetching.pace_samples[0];
-		p->pace_base_ms = p->fetching.pace_base_ms[0];
-	}
-	err = fzn_node_files_fetching_end(&p->fetching, &placed, &holders);
-
-	p->fetching_on = 0;
 	if (err == FZN_NODE_FILES_OK) {
-		p->failures = 0;
-		if (p->stage == FZN_FILE_CATALOG_PULL_PIECES) {
-			p->pieces[p->next].done = 2;
-			p->fetched++;
-			p->bytes_fetched += p->fetching_length;
-			p->next++;
+		s->failures = 0;
+		if (s->piece == FZN_FILE_CATALOG_PULL_OWN) {
+			s->piece = FZN_FILE_CATALOG_PULL_FREE;
+			version_arrived(p);
+			return;
 		}
+		if (s->piece < p->n_pieces) {
+			p->pieces[s->piece].done = 2;
+			p->fetched++;
+			p->bytes_fetched += s->length;
+		}
+		s->piece = FZN_FILE_CATALOG_PULL_FREE;
 		return;
 	}
 	if (placed)
-		p->failures = 0;
-	else if (++p->failures >= FETCH_TRIES) {
+		s->failures = 0;
+	else if (++s->failures >= FETCH_TRIES) {
 		if (err == FZN_NODE_FILES_ERR_NOT_THERE)
 			pull_fail(p, "the source does not hold all its version names");
 		else
@@ -1031,12 +1081,131 @@ static void fetch_over(fzn_file_catalog_pull_t *p)
 	         fzn_node_files_err_str(err), (unsigned long long)placed);
 }
 
+/* A FETCH BEGUN IN `s` of the blob it holds: running, or over at once where
+ * the blob is here already, or put off where another fetch has it (the same
+ * bytes named twice in a version) -- 0 then, the slot keeping its piece. */
+static int slot_begin(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t *s)
+{
+	const uint8_t *root = s->piece == FZN_FILE_CATALOG_PULL_OWN ? p->version_ref.root : p->pieces[s->piece].root;
+	fzn_node_files_err_t err;
+	size_t need;
+
+	s->length = s->piece == FZN_FILE_CATALOG_PULL_OWN ? p->version_ref.length : p->pieces[s->piece].length;
+	err = fzn_node_files_fetching_begin(&s->fetching, &p->into.files, root, 1u, p->window, FETCH_BUDGET);
+	if (err == FZN_NODE_FILES_ERR_BUSY)
+		return 0;
+	if (err != FZN_NODE_FILES_OK) {
+		pull_fail(p, "a fetch could not begin here: %s", fzn_node_files_err_str(err));
+		return 0;
+	}
+	s->on = 1;
+	s->out = 0;
+	s->epoch = ++p->epochs;
+	if (++p->in_flight > p->most_in_flight)
+		p->most_in_flight = p->in_flight;
+	if (fzn_node_files_fetching_over(&s->fetching)) {
+		fetch_over(p, s);
+		return 1;
+	}
+	/* WHAT HAS ARRIVED OF IT, in a bitmap of its own (sec 2059). */
+	need = fzn_node_files_fetching_bitmap_len(&s->fetching);
+	if (need > s->bitmap_cap) {
+		uint8_t *more = realloc(s->bitmap, need);
+
+		if (!more) {
+			pull_fail(p, "out of memory for a fetch's bitmap");
+			return 0;
+		}
+		s->bitmap = more;
+		s->bitmap_cap = need;
+	}
+	if (!fzn_node_files_fetching_own(&s->fetching, s->bitmap, s->bitmap_cap)) {
+		pull_fail(p, "a fetch would not take a bitmap of its own");
+		return 0;
+	}
+	return 1;
+}
+
+/* FETCHES BEGUN in the slots free, while pieces are left: the version's own
+ * blob alone first, then a piece each. A piece here already -- by this pull,
+ * or another, since the list was read -- is counted fetched and passed. */
+static void fill(fzn_file_catalog_pull_t *p)
+{
+	uint64_t have = 0;
+
+	for (size_t i = 0; i < p->flight; i++) {
+		fzn_file_catalog_pull_slot_t *s = &p->slots[i];
+
+		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
+			return;
+		if (s->on)
+			continue;
+		if (s->piece == FZN_FILE_CATALOG_PULL_FREE) {
+			if (p->stage == FZN_FILE_CATALOG_PULL_VERSION) {
+				if (i)
+					return;
+				s->piece = FZN_FILE_CATALOG_PULL_OWN;
+			} else {
+				while (p->next < p->n_pieces
+				       && (p->pieces[p->next].done
+				           || fzn_node_files_held(&p->into.files, p->pieces[p->next].root, &have)
+				                      == FZN_NODE_FILES_OK)) {
+					if (!p->pieces[p->next].done) {
+						p->pieces[p->next].done = 2;
+						p->fetched++;
+					}
+					p->next++;
+				}
+				if (p->next == p->n_pieces)
+					continue;
+				s->piece = p->next++;
+			}
+		}
+		(void)slot_begin(p, s);
+	}
+}
+
+/* WHETHER EVERY PIECE IS HERE: none left to give a fetch, none held by one. */
+static int all_here(const fzn_file_catalog_pull_t *p)
+{
+	if (p->next < p->n_pieces)
+		return 0;
+	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
+		if (p->slots[i].on || p->slots[i].piece != FZN_FILE_CATALOG_PULL_FREE)
+			return 0;
+	return 1;
+}
+
+/* A REQUEST OF FETCH `i`'s KEPT, its tag the pull's: 1, or 0 with no room. */
+static int ask_kept(fzn_file_catalog_pull_t *p, size_t i, uint32_t inner, uint32_t *tag)
+{
+	for (size_t n = 0; n < FZN_FILE_CATALOG_SYNC_ASKS; n++) {
+		const size_t at = (p->ask_seq + n) % FZN_FILE_CATALOG_SYNC_ASKS;
+
+		if (p->asks[at].live)
+			continue;
+		p->ask_seq = (uint32_t)(at + 1u);
+		p->asks[at].live = 1;
+		p->asks[at].slot = (uint8_t)i;
+		p->asks[at].epoch = p->slots[i].epoch;
+		p->asks[at].inner = inner;
+		/* A TAG NOT SEEN AGAIN SOON: the place, and a count above it. */
+		p->asks[at].tag = (uint32_t)at | (++p->epochs << 9);
+		p->asks_live++;
+		*tag = p->asks[at].tag;
+		return 1;
+	}
+	return 0;
+}
+
 int fzn_file_catalog_pull_next(fzn_file_catalog_pull_t *p, uint64_t now_ms, int may_fetch, int *kind, uint32_t *tag,
                                uint8_t *request, size_t cap, size_t *request_len)
 {
 	if (!p || !kind || !tag || !request || !request_len)
 		return 0;
 	for (;;) {
+		int reaped = 0;
+
 		if (p->stage == FZN_FILE_CATALOG_PULL_ASKING) {
 			if (p->asking || now_ms < p->ask_at_ms || !ask_version(p, request, cap, request_len))
 				return 0;
@@ -1045,65 +1214,95 @@ int fzn_file_catalog_pull_next(fzn_file_catalog_pull_t *p, uint64_t now_ms, int 
 			*tag = 0;
 			return 1;
 		}
+		/* A STEP OF THE LIST, and the caller's loop goes on. */
+		if (p->stage == FZN_FILE_CATALOG_PULL_LISTING) {
+			list_step(p);
+			return 0;
+		}
 		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
 			return 0;
-		if (!p->fetching_on) {
-			uint64_t length = 0;
-			const uint8_t *root = blob_now(p, &length);
-			fzn_node_files_err_t err;
-
-			if (!root) {
-				pull_finish(p);
-				return 0;
+		/* THE FETCHES OVER, ended. */
+		for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT && p->stage != FZN_FILE_CATALOG_PULL_FAILED; i++)
+			if (p->slots[i].on && fzn_node_files_fetching_over(&p->slots[i].fetching)) {
+				fetch_over(p, &p->slots[i]);
+				reaped = 1;
 			}
-			if (p->stage == FZN_FILE_CATALOG_PULL_VERSION
-			    && fzn_node_files_held(&p->into.files, root, &length) == FZN_NODE_FILES_OK) {
-				version_arrived(p);
-				continue;
-			}
-			if (!may_fetch)
-				return 0;
-			err = fzn_node_files_fetching_begin(&p->fetching, &p->into.files, root, 1u, p->window, FETCH_BUDGET);
-			if (err == FZN_NODE_FILES_OK && fzn_node_files_fetching_over(&p->fetching)) {
-				fetch_over(p);
-				continue;
-			}
-			if (err != FZN_NODE_FILES_OK) {
-				pull_fail(p, "a fetch could not begin here: %s", fzn_node_files_err_str(err));
-				return 0;
-			}
-			p->fetching_on = 1;
-			p->fetching_root = root;
-			p->fetching_length = length;
-			if (p->pace_samples) {
-				memcpy(p->fetching.pace_rates[0], p->pace_rates, sizeof(p->pace_rates));
-				p->fetching.pace_samples[0] = p->pace_samples;
-				p->fetching.pace_base_ms[0] = p->pace_base_ms;
-			}
+		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
+			continue;
+		if (may_fetch)
+			fill(p);
+		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
+			continue;
+		if (p->stage == FZN_FILE_CATALOG_PULL_PIECES && all_here(p)) {
+			pull_finish(p);
+			return 0;
 		}
-		{
-			uint8_t inner[2048];
-			size_t inner_len = 0, peer = 0;
-			uint8_t body[2u + sizeof(inner)];
-			uint32_t body_len = 0, wrote = 0;
+		/* WHAT THE FETCHES WOULD ASK, a turn each, while the pace has room. */
+		if (p->asks_live < FZN_FILE_CATALOG_SYNC_ASKS)
+			for (size_t j = 0; j < p->flight; j++) {
+				const size_t i = (p->turn + j) % p->flight;
+				fzn_file_catalog_pull_slot_t *s = &p->slots[i];
+				uint8_t inner[2048];
+				size_t inner_len = 0, peer = 0;
+				uint8_t body[2u + sizeof(inner)];
+				uint32_t body_len = 0, wrote = 0, inner_tag = 0;
+				uint64_t before;
+				int asks;
 
-			if (fzn_node_files_fetching_over(&p->fetching)) {
-				fetch_over(p);
-				continue;
+				if (!s->on)
+					continue;
+				/* NO MORE LEAVES OUT TOGETHER THAN ONE FETCH'S WINDOW OF SPANS:
+				 * what the caller's socket buffers, sec 494. A question of who
+				 * holds a blob carries none, and is asked regardless; a fetch
+				 * alone in flight is bounded by its own window, as stage 2's
+				 * was -- counting its leaves here would cut a large piece's
+				 * smaller spans short of it. */
+				if (s->fetching.phase == 1 || (s->fetching.phase == 0 && s->fetching.asked[0] == 2)) {
+					const uint64_t want = s->fetching.span[0] < s->fetching.h.leaves ? s->fetching.span[0]
+					                                                                 : s->fetching.h.leaves;
+
+					if (p->pace_out > s->out && p->pace_out + want > (uint64_t)p->window * FZN_NODE_FILES_SPAN)
+						continue;
+					/* NOR WHILE THE PACE IS FULL with nothing of its own out:
+					 * node/files would read that as nothing left to ask, and
+					 * end the fetch. */
+					if (!s->fetching.n_out) {
+						before = pace_in(p, s);
+						if (!fzn_node_files_pace_room(&s->fetching, 0, s->fetching.span[0])) {
+							pace_back(p, s, before);
+							continue;
+						}
+						pace_back(p, s, before);
+					}
+				}
+				before = pace_in(p, s);
+				asks = fzn_node_files_fetching_next(&s->fetching, now_ms, &peer, &inner_tag, inner, sizeof(inner),
+				                                    &inner_len);
+				pace_back(p, s, before);
+				if (!asks) {
+					reaped |= fzn_node_files_fetching_over(&s->fetching);
+					continue;
+				}
+				if (fzn_catalog_sync_blob_build(body, sizeof(body), inner, (uint32_t)inner_len, &body_len) != SITU_OK
+				    || fzn_catalog_sync_message_build_blob(request, (uint32_t)cap, (uint8_t)FZN_CMD_CATALOG, body,
+				                                           body_len, &wrote)
+				               != SITU_OK
+				    || !ask_kept(p, i, inner_tag, tag)) {
+					before = pace_in(p, s);
+					fzn_node_files_fetching_take(&s->fetching, inner_tag, NULL, 0, now_ms);
+					pace_back(p, s, before);
+					reaped = 1;
+					continue;
+				}
+				p->turn = i + 1u;
+				*request_len = wrote;
+				*kind = FZN_FILE_CATALOG_PULL_ASK_BLOB;
+				return 1;
 			}
-			if (!fzn_node_files_fetching_next(&p->fetching, now_ms, &peer, tag, inner, sizeof(inner), &inner_len))
-				return 0;
-			if (fzn_catalog_sync_blob_build(body, sizeof(body), inner, (uint32_t)inner_len, &body_len) != SITU_OK
-			    || fzn_catalog_sync_message_build_blob(request, (uint32_t)cap, (uint8_t)FZN_CMD_CATALOG, body, body_len,
-			                                           &wrote)
-			               != SITU_OK) {
-				fzn_node_files_fetching_take(&p->fetching, *tag, NULL, 0, now_ms);
-				continue;
-			}
-			*request_len = wrote;
-			*kind = FZN_FILE_CATALOG_PULL_ASK_BLOB;
-			return 1;
-		}
+		/* A FETCH THAT ENDED IN ITS STEP is ended and the slot filled again
+		 * now, not a pass of the caller's loop later. */
+		if (!reaped)
+			return 0;
 	}
 }
 
@@ -1184,9 +1383,12 @@ static void version_taken(fzn_file_catalog_pull_t *p, const uint8_t *reply, size
 void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t tag, const uint8_t *reply,
                                 size_t reply_len, uint64_t now_ms)
 {
+	fzn_file_catalog_pull_slot_t *s;
 	fzn_status_t code;
 	const uint8_t *why = NULL;
-	size_t why_len = 0;
+	size_t why_len = 0, at;
+	uint32_t inner;
+	uint64_t before;
 
 	if (!p)
 		return;
@@ -1195,7 +1397,15 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
 			version_taken(p, reply, reply_len, now_ms);
 		return;
 	}
-	if (!p->fetching_on)
+	/* THE FETCH THAT ASKED, by the tag: none where it has ended since. */
+	at = tag % FZN_FILE_CATALOG_SYNC_ASKS;
+	if (!p->asks[at].live || p->asks[at].tag != tag)
+		return;
+	p->asks[at].live = 0;
+	p->asks_live--;
+	s = &p->slots[p->asks[at].slot];
+	inner = p->asks[at].inner;
+	if (!s->on || s->epoch != p->asks[at].epoch)
 		return;
 	/* A REFUSAL is the source's word, not a blob's: said, and the pull
 	 * stopped -- but a source taking turns is only not answering now. */
@@ -1207,7 +1417,9 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
 		reply = NULL;
 		reply_len = 0;
 	}
-	fzn_node_files_fetching_take(&p->fetching, tag, reply, reply_len, now_ms);
+	before = pace_in(p, s);
+	fzn_node_files_fetching_take(&s->fetching, inner, reply, reply_len, now_ms);
+	pace_back(p, s, before);
 }
 
 int fzn_file_catalog_pull_over(const fzn_file_catalog_pull_t *p)
@@ -1216,9 +1428,9 @@ int fzn_file_catalog_pull_over(const fzn_file_catalog_pull_t *p)
 	       || p->stage == FZN_FILE_CATALOG_PULL_IDLE;
 }
 
-int fzn_file_catalog_pull_fetching(const fzn_file_catalog_pull_t *p)
+size_t fzn_file_catalog_pull_fetching(const fzn_file_catalog_pull_t *p)
 {
-	return p && p->fetching_on;
+	return p ? p->in_flight : 0u;
 }
 
 void fzn_file_catalog_pull_stop(fzn_file_catalog_pull_t *p, const char *why)
@@ -1229,15 +1441,19 @@ void fzn_file_catalog_pull_stop(fzn_file_catalog_pull_t *p, const char *why)
 
 void fzn_file_catalog_pull_end(fzn_file_catalog_pull_t *p)
 {
+	uint64_t placed = 0;
+
 	if (!p)
 		return;
-	if (p->fetching_on) {
-		uint64_t placed = 0;
-		size_t holders = 0;
-
-		(void)fzn_node_files_fetching_end(&p->fetching, &placed, &holders);
-		p->fetching_on = 0;
+	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++) {
+		(void)slot_end(p, &p->slots[i], &placed);
+		free(p->slots[i].bitmap);
+		p->slots[i].bitmap = NULL;
+		p->slots[i].bitmap_cap = 0;
 	}
+	if (p->reading)
+		fzn_file_catalog_reader_close(&p->reader);
+	p->reading = 0;
 	if (p->lock_fd >= 0)
 		(void)close(p->lock_fd);
 	p->lock_fd = -1;

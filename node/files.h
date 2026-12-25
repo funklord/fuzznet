@@ -495,8 +495,11 @@ fzn_node_files_err_t fzn_node_files_fetch_many(fzn_node_files_t *files,
  *   `fzn_node_files_fetching_end`    the fetch closed: OK when the file is
  *                                    whole, as `fetch_many` answers
  *
- * ONE FETCH AT A TIME IN A PROCESS: what has arrived is kept in one bitmap
- * of the module's, sized for the largest file. */
+ * ONE FETCH AT A TIME IN A PROCESS, of those keeping what has arrived in
+ * the module's one bitmap, sized for the largest file. A fetch handed a
+ * bitmap of its own (`fzn_node_files_fetching_own`, after begin) runs beside
+ * it and beside others so handed -- a file catalog's pull keeps several
+ * pieces in flight that way while the node's own fetch runs, sec 2059. */
 #define FZN_NODE_FILES_TAG_HOLDS 0x80000000u
 
 /* A FETCH YIELDS TO THE ESTATE'S OTHER TRAFFIC ON A SLOW LINK, sec 1996.
@@ -567,6 +570,9 @@ typedef struct fzn_node_files_fetching {
 	 * not recorded before, for a caller that warns once and not each turn. */
 	int store_errno;
 	int stopped_anew;
+	/* A BITMAP OF ITS OWN, sec 2059, or NULL for the module's. */
+	uint8_t *own_present;
+	size_t own_present_cap;
 } fzn_node_files_fetching_t;
 
 /* What a peer may be asked now: the leaves one span of it may carry, at
@@ -583,6 +589,13 @@ fzn_node_files_err_t fzn_node_files_fetching_begin(fzn_node_files_fetching_t *f,
                                                    const uint8_t root[FZN_BLOB_HASH_LEN],
                                                    size_t n_peers, size_t window,
                                                    uint64_t budget);
+
+/* THE BYTES A BITMAP OF ITS OWN NEEDS for the fetch begun, 0 where it asks
+ * nothing (over at once); and that bitmap handed to it, the caller's until
+ * the fetch is ended: 1, or 0 where it is too small or the fetch has opened
+ * its file already. */
+size_t fzn_node_files_fetching_bitmap_len(const fzn_node_files_fetching_t *f);
+int fzn_node_files_fetching_own(fzn_node_files_fetching_t *f, uint8_t *bitmap, size_t cap);
 
 int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, size_t *peer,
                                  uint32_t *tag, uint8_t *request, size_t cap,

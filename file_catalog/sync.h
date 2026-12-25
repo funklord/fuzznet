@@ -24,6 +24,13 @@
  * control traffic -- each request wrapped as `blob` so the source answers
  * it from the catalog's store and from nothing else.
  *
+ * MANY PIECES IN FLIGHT (sec 2059): up to FZN_FILE_CATALOG_SYNC_FLIGHT
+ * fetches at once, each a piece, each keeping what arrived in a bitmap of
+ * its own -- so none holds node/files' one fetch, and the node's own runs
+ * beside them -- and all paced as one toward the source: together they keep
+ * no more out than one fetch would, and no more leaves than a window of
+ * spans. The version's list is read a step a call, never in one.
+ *
  * RESUMABLE: a piece wanted has its length on disk and every leaf placed is
  * in its sidecar (node/files), so a pull cut off -- the node stopped, the
  * link gone -- and asked again fetches only what is not here. A piece
@@ -63,6 +70,17 @@ struct flog_t;
  * bytes read, digested or sealed, some tens of milliseconds, before it
  * answers "not yet". */
 #define FZN_FILE_CATALOG_SYNC_SLICE (8u * 1024u * 1024u)
+/* PIECES IN FLIGHT AT ONCE in a pull, sec 2059: each a fetch of node/files'
+ * with a bitmap of its own, all paced as one toward the source (sec 1996),
+ * so a small piece's two round trips -- who holds it, then its span -- are
+ * paid side by side rather than one piece after another. */
+#define FZN_FILE_CATALOG_SYNC_FLIGHT 8u
+/* THE PULL'S REQUESTS OUT AT ONCE, across its fetches: what a request's tag
+ * names, so its answer goes back to the fetch that asked. */
+#define FZN_FILE_CATALOG_SYNC_ASKS 512u
+/* ITEMS OF THE PULLED VERSION READ IN ONE STEP, sec 2059: its list is read
+ * over many passes of the caller's loop, never held for a large version. */
+#define FZN_FILE_CATALOG_SYNC_LIST_STEP 512u
 
 /* ROOT AS A GRANT OR AN ASK NAMES IT: absolute, no empty, `.` or `..` part,
  * no `/` at its end but for "/" itself, at most FZN_FILE_CATALOG_SYNC_ROOT_MAX. */
@@ -162,7 +180,9 @@ typedef enum fzn_file_catalog_pull_stage {
 	FZN_FILE_CATALOG_PULL_VERSION = 2,
 	FZN_FILE_CATALOG_PULL_PIECES = 3,
 	FZN_FILE_CATALOG_PULL_DONE = 4,
-	FZN_FILE_CATALOG_PULL_FAILED = 5
+	FZN_FILE_CATALOG_PULL_FAILED = 5,
+	/* THE VERSION'S LIST BEING READ, a step a call (sec 2059). */
+	FZN_FILE_CATALOG_PULL_LISTING = 6
 } fzn_file_catalog_pull_stage_t;
 
 /* WHAT A REQUEST OF THE PULL IS, which its answer is handed back with. */
@@ -177,6 +197,25 @@ typedef struct fzn_file_catalog_pull_piece {
 	int done; /* 0 to fetch, 1 held before the pull asked, 2 fetched by it */
 } fzn_file_catalog_pull_piece_t;
 
+/* ONE FETCH OF THE PULL'S, sec 2059: a piece's, or the version's own blob. */
+typedef struct fzn_file_catalog_pull_slot {
+	fzn_node_files_fetching_t fetching;
+	int on; /* its fetch running */
+	/* THE PIECE IT HOLDS, FZN_FILE_CATALOG_PULL_FREE for none, or
+	 * FZN_FILE_CATALOG_PULL_OWN for the version's blob; kept across a fetch
+	 * that ended with the piece not whole, which is begun again. */
+	size_t piece;
+	uint64_t length;
+	unsigned failures; /* its piece's fetches in a row that placed nothing */
+	uint32_t epoch;    /* its fetch's: a late answer to one ended is dropped */
+	uint64_t out;      /* the leaves its fetch has out, of the pull's */
+	uint8_t *bitmap;   /* what has arrived of its blob, its own */
+	size_t bitmap_cap;
+} fzn_file_catalog_pull_slot_t;
+
+#define FZN_FILE_CATALOG_PULL_FREE ((size_t)-1)
+#define FZN_FILE_CATALOG_PULL_OWN ((size_t)-2)
+
 typedef struct fzn_file_catalog_pull {
 	fzn_file_catalog_pull_stage_t stage;
 	fzn_file_catalog_store_t into;
@@ -190,24 +229,42 @@ typedef struct fzn_file_catalog_pull {
 	int asking;
 	unsigned unanswered;
 	uint64_t ask_at_ms, waited_ms, waiting_since_ms;
-	/* THE PIECES THE VERSION NAMES, each fetched in turn from `next`. */
+	/* THE PIECES THE VERSION NAMES, each given to a fetch in turn from
+	 * `next`. */
 	fzn_file_catalog_pull_piece_t *pieces;
 	size_t n_pieces, cap_pieces, next;
 	uint64_t held, fetched, bytes, bytes_fetched;
-	/* THE FETCH OF ONE BLOB, the version's or a piece's: node/files' steps,
-	 * one peer, the source. */
-	fzn_node_files_fetching_t fetching;
-	int fetching_on;
-	const uint8_t *fetching_root;
-	uint64_t fetching_length;
-	unsigned failures;
+	/* THE VERSION'S LIST, read a step a call into the pieces (sec 2059):
+	 * its own store, `INTO/incoming`, and the reader open on it. */
+	fzn_file_catalog_store_t incoming;
+	fzn_file_catalog_reader_t reader;
+	int reading;
+	/* THE FETCHES, node/files' steps, one peer, the source: FLIGHT of them
+	 * unless set lower after begin (a test's one at a time), the version's
+	 * own blob in the first. IN_FLIGHT how many run now, MOST_IN_FLIGHT the
+	 * most at once since the pull began. */
+	fzn_file_catalog_pull_slot_t slots[FZN_FILE_CATALOG_SYNC_FLIGHT];
+	size_t flight, in_flight, most_in_flight, turn;
+	uint32_t epochs;
 	size_t window;
-	/* THE SOURCE'S PACE, sec 1996, carried from one blob's fetch to the
-	 * next: each would otherwise ask its first span whole, before it knew
-	 * the link, and a pull of many pieces is many fetches. */
+	/* THE REQUESTS OUT: a tag's fetch, and that fetch's own tag. */
+	struct {
+		uint32_t tag, inner, epoch;
+		uint8_t slot, live;
+	} asks[FZN_FILE_CATALOG_SYNC_ASKS];
+	size_t asks_live;
+	uint32_t ask_seq;
+	/* THE SOURCE'S PACE, sec 1996, ONE FOR EVERY FETCH OF THE PULL'S: what
+	 * they have out together, what has been delivered to them together,
+	 * the rates spans came at and the round trip with nothing ahead -- so
+	 * several fetches keep no more out than one would, and each begins
+	 * knowing the link rather than asking its first span whole. */
 	uint32_t pace_rates[FZN_NODE_FILES_PACE_SAMPLES];
 	unsigned pace_samples;
-	uint64_t pace_base_ms;
+	uint64_t pace_base_ms, pace_out, pace_delivered;
+	/* THE MOST LEAVES OUT TOGETHER since the pull began: at most a window
+	 * of spans, FZN_NODE_FILES_SPAN leaves each. */
+	uint64_t pace_out_most;
 	char why[FZN_FILE_CATALOG_SYNC_WHY_MAX + 1u];
 } fzn_file_catalog_pull_t;
 
@@ -220,8 +277,9 @@ fzn_file_catalog_err_t fzn_file_catalog_pull_begin(fzn_file_catalog_pull_t *p, c
                                                    const fzn_aead_ops_t *aead, const fzn_random_ops_t *rng,
                                                    struct flog_t *log);
 /* THE NEXT REQUEST for the source: 1 with it in `request`, its kind and its
- * tag; 0 for none now. `may_fetch` 0 while something else in the process
- * holds node/files' one fetch: then no fetch of a blob is begun. */
+ * tag; 0 for none now -- every fetch's pace full, or a step of reading the
+ * version's list taken, so the caller's loop goes on between steps.
+ * `may_fetch` 0 begins no fetch of a blob. */
 int fzn_file_catalog_pull_next(fzn_file_catalog_pull_t *p, uint64_t now_ms, int may_fetch, int *kind, uint32_t *tag,
                                uint8_t *request, size_t cap, size_t *request_len);
 /* A REQUEST'S ANSWER, or with `reply` NULL none -- not answered in time,
@@ -230,8 +288,9 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
                                 size_t reply_len, uint64_t now_ms);
 /* 1 once the pull is done or has failed. */
 int fzn_file_catalog_pull_over(const fzn_file_catalog_pull_t *p);
-/* 1 while a fetch of the pull's holds node/files' one fetch. */
-int fzn_file_catalog_pull_fetching(const fzn_file_catalog_pull_t *p);
+/* How many fetches of the pull's run now, each with a bitmap of its own,
+ * so none holds node/files' one fetch (sec 2059). */
+size_t fzn_file_catalog_pull_fetching(const fzn_file_catalog_pull_t *p);
 /* STOPPED, `why` said: its fetch ended, what arrived kept for the next. */
 void fzn_file_catalog_pull_stop(fzn_file_catalog_pull_t *p, const char *why);
 /* THE PULL CLOSED: its store let go. Its stage and counts stay readable. */
