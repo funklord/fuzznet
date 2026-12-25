@@ -305,14 +305,16 @@ def main(argv):
 				state = binary(socks[who], bytes([0x01, 0x83]) + bytes.fromhex(root))
 				row = state[0] if state else b""
 				words = {0: "fetching", 1: "partial", 2: "whole"}
-				if len(said) < 7 or len(state) != 2 or len(row) != 33 \
+				# the row ends in WHY_LEN and its words since sec 1998 (none
+				# for a whole file): 34 bytes here
+				if len(said) < 7 or len(state) != 2 or len(row) < 34 or len(row) != 34 + row[33] \
 				   or row[:2] != bytes([0x01, 0x84]) \
 				   or [int.from_bytes(row[i:i + 8], "big") for i in (2, 10, 18)] \
 				      != [int(w) for w in said[1:4]] \
 				   or words.get(row[26]) != said[4] or row[26] != 2 \
 				   or ("public" if row[27] else "private") != said[5] \
 				   or int.from_bytes(row[28:32], "big") != int(said[6]) \
-				   or row[32] != (1 if "busy" in said[7:] else 0) \
+				   or row[32] != (1 if "busy" in said[7:] else 0) or row[33] != 0 \
 				   or state[1][:2] != bytes([0x13, 0]):
 					raise failed("b4: %s's file state in binary was %r, `get file` %r"
 					             % (who.upper(), state, said))
