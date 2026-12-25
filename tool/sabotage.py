@@ -697,6 +697,27 @@ SABOTAGES = [
 		"a version kept as a delta is sent as it is to a puller holding no base for it; catalog_sync_test -- sec 2083",
 	),
 	(
+		"catalog-watch-not-begun-again",
+		"node/daemon.c",
+		"\tw->next_ms = now + w->wait_ms;\n}\n",
+		"\tw->next_ms = UINT64_MAX;\n}\n",
+		"a watcher of a catalog that stops is never begun again, and every scan after walks the whole tree; live_catalog_watch c -- sec 2083",
+	),
+	(
+		"catalog-watch-outlives-node",
+		"node/daemon.c",
+		"\t(void)prctl(PR_SET_PDEATHSIG, SIGTERM);\n\tif (getppid() != parent)\n",
+		"\tif (getppid() != parent)\n",
+		"a watcher goes on after its node is killed, holding the store for nobody; live_catalog_watch f -- sec 2083",
+	),
+	(
+		"catalog-watch-setting-gone-kept",
+		"node/daemon.c",
+		"\t\t\tif (w->seen || w->gone)\n\t\t\t\tcontinue;\n",
+		"\t\t\tif (1)\n\t\t\t\tcontinue;\n",
+		"a watcher goes on after its setting is removed; live_catalog_watch e -- sec 2083",
+	),
+	(
 		"ring-list-escaped-as-one-name",
 		"node/daemon.c",
 		"\t\tif (!(who = moved_ring_who(who, who_len, &who_len)) || !fzn_messages_local_ring_kinds_get(b))\n",

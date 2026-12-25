@@ -7957,14 +7957,29 @@ static void catalog_row8(struct bscript8 *s, size_t i, int op, const uint8_t *bo
 
 	if ((op == FZN_CATALOG_SYNC_OP_GRANT_ROW
 	             ? fzn_catalog_sync_message_build_grant_row(m, sizeof(m), (uint8_t)FZN_CMD_CATALOG, body, body_len, &n)
+	     : op == FZN_CATALOG_SYNC_OP_WATCH_ROW
+	             ? fzn_catalog_sync_message_build_watch_row(m, sizeof(m), (uint8_t)FZN_CMD_CATALOG, body, body_len, &n)
 	             : fzn_catalog_sync_message_build_pull_row(m, sizeof(m), (uint8_t)FZN_CMD_CATALOG, body, body_len, &n))
 	    == SITU_OK)
 		framed8(s, i, m, n);
 }
 
+struct catalog_watches_seen {
+	size_t n;
+	fzn_rpc_catalog_watch_t first;
+};
+
+static void catalog_watch_seen(void *ctx, const fzn_rpc_catalog_watch_t *w)
+{
+	struct catalog_watches_seen *s = ctx;
+
+	if (!s->n++)
+		s->first = *w;
+}
+
 static void test_catalog_calls(void)
 {
-	static struct bscript8 grant, denied, grants, busy, state, cut, bare, old;
+	static struct bscript8 grant, denied, grants, busy, state, cut, bare, old, watches;
 	uint8_t host[32], body[512];
 	uint32_t body_len = 0;
 	struct catalog_grants_seen seen;
@@ -8030,6 +8045,31 @@ static void test_catalog_calls(void)
 	bon8(&c, &cut);
 	CHECK(fzn_rpc_catalog_pull_state(&c, &st) != FZN_RPC_OK, "a pull's row with no closing STATUS was taken");
 	CHECK(fzn_rpc_catalog_pull_state(&c, &st) != FZN_RPC_OK, "an ok with no pull's row was taken as one");
+	/* THE WATCHERS THE NODE KEEPS, sec 2083: asked in the schema's bytes,
+	 * each row read back whole. */
+	CHECK(fzn_catalog_sync_watch_row_build(body, sizeof(body), FZN_CATALOG_SYNC_WATCH_STATE_STARTING,
+	                                       FZN_CATALOG_SYNC_WATCH_HEARING_INOTIFY, 4321u, 2u, 1500u, 2048u, 3u,
+	                                       (const uint8_t *)"home", 4u, (const uint8_t *)"/home", 5u,
+	                                       (const uint8_t *)"/var/cat", 8u, (const uint8_t *)"it stopped", 10u,
+	                                       &body_len) == SITU_OK,
+	      "fixture: a watcher's row");
+	catalog_row8(&watches, 0, FZN_CATALOG_SYNC_OP_WATCH_ROW, body, body_len);
+	catalog_row8(&watches, 0, FZN_CATALOG_SYNC_OP_WATCH_ROW, body, body_len);
+	status8(&watches, 0, FZN_STATUS_OK, NULL);
+	bon8(&c, &watches);
+	{
+		struct catalog_watches_seen ws;
+
+		memset(&ws, 0, sizeof(ws));
+		CHECK(fzn_rpc_catalog_watches_each(&c, catalog_watch_seen, &ws) == FZN_RPC_OK && ws.n == 2u
+		              && watches.asked_len[0] == 2u && watches.asked[0][1] == FZN_CATALOG_SYNC_OP_WATCHES
+		              && ws.first.state == FZN_RPC_CATALOG_WATCH_STARTING && ws.first.fanotify == 0
+		              && ws.first.pid == 4321u && ws.first.starts == 2u && ws.first.since_ms == 1500u
+		              && ws.first.watched == 2048u && ws.first.unwatched == 3u && strcmp(ws.first.name, "home") == 0
+		              && strcmp(ws.first.root, "/home") == 0 && strcmp(ws.first.store, "/var/cat") == 0
+		              && strcmp(ws.first.why, "it stopped") == 0,
+		      "the node's watchers were not asked in the schema's bytes, or not read back whole");
+	}
 	/* A NODE TOO OLD for the category answers it malformed. */
 	status8(&old, 0, FZN_STATUS_MALFORMED, NULL);
 	bon8(&c, &old);

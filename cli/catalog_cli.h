@@ -3,7 +3,8 @@
  * in the calling process against a store it owns -- no node is asked and
  * nothing is sent, as the catalog is read only by the host whose it is.
  * And sec 2056's, which ask the node: catalog-grant and catalog-grants on
- * the host backed up, catalog-pull on the host backing it up. */
+ * the host backed up, catalog-pull on the host backing it up; and
+ * catalog-watches (sec 2083), the node's watchers of the change journals. */
 #ifndef FZN_CLI_CATALOG_CLI_H
 #define FZN_CLI_CATALOG_CLI_H
 

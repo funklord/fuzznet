@@ -34,6 +34,8 @@ typedef enum fzn_catalog_sync_op {
 	FZN_CATALOG_SYNC_OP_PULL = 132,
 	FZN_CATALOG_SYNC_OP_PULL_STATE = 133,
 	FZN_CATALOG_SYNC_OP_PULL_ROW = 134,
+	FZN_CATALOG_SYNC_OP_WATCHES = 135,
+	FZN_CATALOG_SYNC_OP_WATCH_ROW = 136,
 } fzn_catalog_sync_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -51,6 +53,8 @@ static inline int fzn_catalog_sync_op_is_known(fzn_catalog_sync_op_t value)
 	case FZN_CATALOG_SYNC_OP_PULL:
 	case FZN_CATALOG_SYNC_OP_PULL_STATE:
 	case FZN_CATALOG_SYNC_OP_PULL_ROW:
+	case FZN_CATALOG_SYNC_OP_WATCHES:
+	case FZN_CATALOG_SYNC_OP_WATCH_ROW:
 		return 1;
 	default:
 		return 0;
@@ -81,6 +85,52 @@ static inline int fzn_catalog_sync_pull_stage_is_known(fzn_catalog_sync_pull_sta
 	case FZN_CATALOG_SYNC_PULL_STAGE_DONE:
 	case FZN_CATALOG_SYNC_PULL_STAGE_FAILED:
 	case FZN_CATALOG_SYNC_PULL_STAGE_LISTING:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/** enum watch_state : u8 -- unknown values are error
+ */
+typedef enum fzn_catalog_sync_watch_state {
+	FZN_CATALOG_SYNC_WATCH_STATE_STARTING = 1,
+	FZN_CATALOG_SYNC_WATCH_STATE_WATCHING = 2,
+	FZN_CATALOG_SYNC_WATCH_STATE_WAITING = 3,
+	FZN_CATALOG_SYNC_WATCH_STATE_STOPPING = 4,
+} fzn_catalog_sync_watch_state_t;
+
+/** Whether a value names a member of watch_state (section 8.7).
+ */
+static inline int fzn_catalog_sync_watch_state_is_known(fzn_catalog_sync_watch_state_t value)
+{
+	switch (value) {
+	case FZN_CATALOG_SYNC_WATCH_STATE_STARTING:
+	case FZN_CATALOG_SYNC_WATCH_STATE_WATCHING:
+	case FZN_CATALOG_SYNC_WATCH_STATE_WAITING:
+	case FZN_CATALOG_SYNC_WATCH_STATE_STOPPING:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/** enum watch_hearing : u8 -- unknown values are error
+ */
+typedef enum fzn_catalog_sync_watch_hearing {
+	FZN_CATALOG_SYNC_WATCH_HEARING_UNKNOWN = 0,
+	FZN_CATALOG_SYNC_WATCH_HEARING_FANOTIFY = 1,
+	FZN_CATALOG_SYNC_WATCH_HEARING_INOTIFY = 2,
+} fzn_catalog_sync_watch_hearing_t;
+
+/** Whether a value names a member of watch_hearing (section 8.7).
+ */
+static inline int fzn_catalog_sync_watch_hearing_is_known(fzn_catalog_sync_watch_hearing_t value)
+{
+	switch (value) {
+	case FZN_CATALOG_SYNC_WATCH_HEARING_UNKNOWN:
+	case FZN_CATALOG_SYNC_WATCH_HEARING_FANOTIFY:
+	case FZN_CATALOG_SYNC_WATCH_HEARING_INOTIFY:
 		return 1;
 	default:
 		return 0;
@@ -1664,10 +1714,539 @@ situ_err_t fzn_catalog_sync_pull_row_check(situ_view_t view, uint32_t *which);
 #define FZN_CATALOG_SYNC_PULL_ROW_INTO_LEN_CHECK 5u
 #define FZN_CATALOG_SYNC_PULL_ROW_INTO_CHECK 6u
 
+/* ---- struct watch_row ---- */
+
+#define FZN_CATALOG_SYNC_WATCH_ROW_SIZE_MIN   42u
+#define FZN_CATALOG_SYNC_WATCH_ROW_SIZE_MAX   7500u
+
+/* INVALIDATION: a watch_row view, and every view derived from
+ * it, is invalidated by writing `name_len`, `root_len`, `store_len`, `why_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_catalog_sync_watch_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CATALOG_SYNC_WATCH_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+static inline uint32_t fzn_catalog_sync_watch_row_walked(situ_view_t view, uint32_t index);
+
+
+/** watch_row.state : watch_state  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_catalog_sync_watch_state_t fzn_catalog_sync_watch_row_state_get(situ_view_t view)
+{
+	return (fzn_catalog_sync_watch_state_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline void fzn_catalog_sync_watch_row_state_set(situ_view_t view, fzn_catalog_sync_watch_state_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** watch_row.how : watch_hearing  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_catalog_sync_watch_hearing_t fzn_catalog_sync_watch_row_how_get(situ_view_t view)
+{
+	return (fzn_catalog_sync_watch_hearing_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_catalog_sync_watch_row_how_set(situ_view_t view, fzn_catalog_sync_watch_hearing_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** watch_row.pid : u32  at AbsoluteStatic(0x02)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_pid_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 2u));
+}
+static inline void fzn_catalog_sync_watch_row_pid_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 2u, (uint32_t)value);
+}
+
+/** watch_row.starts : u32  at AbsoluteStatic(0x06)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_starts_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 6u));
+}
+static inline void fzn_catalog_sync_watch_row_starts_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 6u, (uint32_t)value);
+}
+
+/** watch_row.since_ms : u64  at AbsoluteStatic(0x0A)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_catalog_sync_watch_row_since_ms_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 10u));
+}
+static inline void fzn_catalog_sync_watch_row_since_ms_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 10u, (uint64_t)value);
+}
+
+/** watch_row.watched : u64  at AbsoluteStatic(0x12)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_catalog_sync_watch_row_watched_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 18u));
+}
+static inline void fzn_catalog_sync_watch_row_watched_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 18u, (uint64_t)value);
+}
+
+/** watch_row.unwatched : u64  at AbsoluteStatic(0x1A)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_catalog_sync_watch_row_unwatched_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 26u));
+}
+static inline void fzn_catalog_sync_watch_row_unwatched_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 26u, (uint64_t)value);
+}
+
+#define FZN_CATALOG_SYNC_WATCH_ROW_NAME_LEN_VALUE_MIN 1u
+#define FZN_CATALOG_SYNC_WATCH_ROW_NAME_LEN_VALUE_MAX 64u
+
+/** watch_row.name_len : u8  at AbsoluteStatic(0x22)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_catalog_sync_watch_row_name_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[34u]);
+}
+static inline uint8_t *fzn_catalog_sync_watch_row_name_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 34u);
+}
+/* No plain setter: `name_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_catalog_sync_watch_row_name_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** watch_row.name : u8  at AbsoluteStatic(0x23)
+ * size=Bounded(1, 64) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_name_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u])),
+		situ_remaining_u32(view.limit, 35u));
+}
+static inline uint8_t *fzn_catalog_sync_watch_row_name_ptr(situ_view_t view)
+{
+	return situ_base(view) + 35u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_CATALOG_SYNC_WATCH_ROW_ROOT_LEN_VALUE_MAX 4096u
+
+/** watch_row.root_len : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_root_len_offset(situ_view_t view)
+{
+	return fzn_catalog_sync_watch_row_walked(view, 0u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_catalog_sync_watch_row_root_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_catalog_sync_watch_row_root_len_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_catalog_sync_watch_row_root_len_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+
+static inline uint16_t fzn_catalog_sync_watch_row_root_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + at) + 0u))
+		: (uint16_t)0;
+}
+/* No plain setter: `root_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_catalog_sync_watch_row_root_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** watch_row.root : u8  at Dynamic
+ * size=Bounded(0, 4096) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_root_offset(situ_view_t view)
+{
+	uint32_t offset = 35u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_catalog_sync_watch_row_root_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_catalog_sync_watch_row_root_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_catalog_sync_watch_row_root_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_catalog_sync_watch_row_root_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_CATALOG_SYNC_WATCH_ROW_STORE_LEN_VALUE_MAX 2999u
+
+/** watch_row.store_len : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_store_len_offset(situ_view_t view)
+{
+	return fzn_catalog_sync_watch_row_walked(view, 1u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_catalog_sync_watch_row_store_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_catalog_sync_watch_row_store_len_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_catalog_sync_watch_row_store_len_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+
+static inline uint16_t fzn_catalog_sync_watch_row_store_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + at) + 0u))
+		: (uint16_t)0;
+}
+/* No plain setter: `store_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_catalog_sync_watch_row_store_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** watch_row.store : u8  at Dynamic
+ * size=Bounded(0, 2999) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_store_offset(situ_view_t view)
+{
+	uint32_t offset = 35u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_catalog_sync_watch_row_store_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_store_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_catalog_sync_watch_row_store_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_catalog_sync_watch_row_store_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_catalog_sync_watch_row_store_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_CATALOG_SYNC_WATCH_ROW_WHY_LEN_VALUE_MAX 300u
+
+/** watch_row.why_len : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_why_len_offset(situ_view_t view)
+{
+	return fzn_catalog_sync_watch_row_walked(view, 2u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_catalog_sync_watch_row_why_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_catalog_sync_watch_row_why_len_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_catalog_sync_watch_row_why_len_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+
+static inline uint16_t fzn_catalog_sync_watch_row_why_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + at) + 0u))
+		: (uint16_t)0;
+}
+/* No plain setter: `why_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_catalog_sync_watch_row_why_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** watch_row.why : u8  at Dynamic
+ * size=Bounded(0, 300) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_why_offset(situ_view_t view)
+{
+	uint32_t offset = 35u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_store_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_catalog_sync_watch_row_why_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_why_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_catalog_sync_watch_row_why_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_catalog_sync_watch_row_why_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_catalog_sync_watch_row_why_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+/** Where the fields `watch_row`'s lengths read are, in one pass.
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_walked(situ_view_t view, uint32_t index)
+{
+	uint32_t marks[3];
+	uint32_t at = 0u;
+
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	marks[2] = view.limit;
+	at = situ_advance_u32(at, 35u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]))), view.limit);
+	marks[0] = at;
+	at = situ_advance_u32(at, 2u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get_from(view, marks[0])))), view.limit);
+	marks[1] = at;
+	at = situ_advance_u32(at, 2u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_store_len_get_from(view, marks[1])))), view.limit);
+	marks[2] = at;
+	return marks[index];
+}
+
+
+/** How many bytes one `watch_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_catalog_sync_watch_row_extent(situ_view_t view)
+{
+	uint8_t padded[41];
+
+	if (!situ_in_bounds(view, 0u, 41u)) {
+		view = situ_view_padded(view, padded, 41u);
+	}
+
+	uint32_t extent = 41u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_store_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_why_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `watch_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_catalog_sync_watch_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 41u;
+	uint32_t pos = 35u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* watch_row.name: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 35u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[34u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 2u);
+
+	/* watch_row.root: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_catalog_sync_watch_row_root_len_get(view)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 2u);
+
+	/* watch_row.store: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_catalog_sync_watch_row_store_len_get(view)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 2u);
+
+	/* watch_row.why: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_catalog_sync_watch_row_why_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_catalog_sync_watch_row_name_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[34u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_catalog_sync_watch_row_root_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	if (!(situ_in_bounds(view, fzn_catalog_sync_watch_row_root_len_offset(view), 2u))) {
+		return;
+	}
+	situ_put_be16((situ_base(view) + fzn_catalog_sync_watch_row_root_len_offset(view)) + 0u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+static inline void fzn_catalog_sync_watch_row_store_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	if (!(situ_in_bounds(view, fzn_catalog_sync_watch_row_store_len_offset(view), 2u))) {
+		return;
+	}
+	situ_put_be16((situ_base(view) + fzn_catalog_sync_watch_row_store_len_offset(view)) + 0u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+static inline void fzn_catalog_sync_watch_row_why_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	if (!(situ_in_bounds(view, fzn_catalog_sync_watch_row_why_len_offset(view), 2u))) {
+		return;
+	}
+	situ_put_be16((situ_base(view) + fzn_catalog_sync_watch_row_why_len_offset(view)) + 0u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_catalog_sync_watch_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_catalog_sync_watch_row_check(situ_view_t view, uint32_t *which);
+#define FZN_CATALOG_SYNC_WATCH_ROW_STATE_CHECK 0u
+#define FZN_CATALOG_SYNC_WATCH_ROW_HOW_CHECK 1u
+#define FZN_CATALOG_SYNC_WATCH_ROW_NAME_LEN_CHECK 2u
+#define FZN_CATALOG_SYNC_WATCH_ROW_NAME_CHECK 3u
+#define FZN_CATALOG_SYNC_WATCH_ROW_ROOT_LEN_CHECK 4u
+#define FZN_CATALOG_SYNC_WATCH_ROW_ROOT_CHECK 5u
+#define FZN_CATALOG_SYNC_WATCH_ROW_STORE_LEN_CHECK 6u
+#define FZN_CATALOG_SYNC_WATCH_ROW_STORE_CHECK 7u
+#define FZN_CATALOG_SYNC_WATCH_ROW_WHY_LEN_CHECK 8u
+#define FZN_CATALOG_SYNC_WATCH_ROW_WHY_CHECK 9u
+
 /* ---- struct message ---- */
 
 #define FZN_CATALOG_SYNC_MESSAGE_SIZE_MIN   2u
-#define FZN_CATALOG_SYNC_MESSAGE_SIZE_MAX   7462u
+#define FZN_CATALOG_SYNC_MESSAGE_SIZE_MAX   7502u
 
 /* INVALIDATION: a message view, and every view derived from
  * it, is invalidated by writing `op` -- those decide where the
@@ -1725,9 +2304,9 @@ static inline fzn_catalog_sync_op_t fzn_catalog_sync_message_op_get(situ_view_t 
  * which takes the message and bumps its generation. */
 
 /* message.body : variant  at AbsoluteStatic(0x02)
- * size=Bounded(0, 7460) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ * size=Bounded(0, 7500) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/* `body` is a variant: exactly one of `version_ask`, `version`, `blob`, `grant`, `revoke`, `grants`, `grant_row`, `pull`, `pull_state`, `pull_row` is
+/* `body` is a variant: exactly one of `version_ask`, `version`, `blob`, `grant`, `revoke`, `grants`, `grant_row`, `pull`, `pull_state`, `pull_row`, `watches`, `watch_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded. */
@@ -2057,6 +2636,65 @@ static inline situ_err_t fzn_catalog_sync_message_body_pull_row_view(situ_view_t
 
 #define FZN_CATALOG_SYNC_MESSAGE_BODY_PULL_ROW_INTO_LEN_VALUE_MAX 2999u
 
+/** message.body.watches, present when the discriminant selects `op.watches`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_catalog_sync_message_body_watches_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_catalog_sync_message_op_get(view) != 135u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CATALOG_SYNC_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.watch_row, present when the discriminant selects `op.watch_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `watch_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_catalog_sync_message_body_watch_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_catalog_sync_watch_row_extent(whole);
+}
+static inline situ_err_t fzn_catalog_sync_message_body_watch_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_catalog_sync_message_op_get(view) != 136u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_catalog_sync_watch_row_extent(whole);
+	if (size < 42u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_CATALOG_SYNC_MESSAGE_BODY_WATCH_ROW_NAME_LEN_VALUE_MIN 1u
+#define FZN_CATALOG_SYNC_MESSAGE_BODY_WATCH_ROW_NAME_LEN_VALUE_MAX 64u
+
+#define FZN_CATALOG_SYNC_MESSAGE_BODY_WATCH_ROW_ROOT_LEN_VALUE_MAX 4096u
+
+#define FZN_CATALOG_SYNC_MESSAGE_BODY_WATCH_ROW_STORE_LEN_VALUE_MAX 2999u
+
+#define FZN_CATALOG_SYNC_MESSAGE_BODY_WATCH_ROW_WHY_LEN_VALUE_MAX 300u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -2164,6 +2802,20 @@ static inline situ_err_t fzn_catalog_sync_message_required(const uint8_t *data, 
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_catalog_sync_message_op_get(view) == 135u) {
+			e = fzn_catalog_sync_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_catalog_sync_message_op_get(view) == 136u) {
+			e = fzn_catalog_sync_watch_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -2211,6 +2863,8 @@ situ_err_t fzn_catalog_sync_message_check(situ_view_t view, uint32_t *which);
 #define FZN_CATALOG_SYNC_MESSAGE_BODY_PULL_CHECK 10u
 #define FZN_CATALOG_SYNC_MESSAGE_BODY_PULL_STATE_CHECK 11u
 #define FZN_CATALOG_SYNC_MESSAGE_BODY_PULL_ROW_CHECK 12u
+#define FZN_CATALOG_SYNC_MESSAGE_BODY_WATCHES_CHECK 13u
+#define FZN_CATALOG_SYNC_MESSAGE_BODY_WATCH_ROW_CHECK 14u
 
 #ifdef __cplusplus
 }

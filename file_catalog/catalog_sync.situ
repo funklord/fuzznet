@@ -10,8 +10,9 @@
 //   blob store, answered as node/files answers it. A refusal is a STATUS.
 //
 //   on the local leg, 128 on: a host granted a catalog, the grant taken
-//   back, the grants listed, a pull begun and where it stands -- each
-//   answered by its rows and then a STATUS, or a STATUS alone.
+//   back, the grants listed, a pull begun and where it stands, the
+//   watchers the node keeps (sec 2083) -- each answered by its rows and
+//   then a STATUS, or a STATUS alone.
 //
 // THE GRANTS FILE, beside the node's state, is a run of `grant_row`
 // messages, each after its length as two bytes big-endian.
@@ -32,6 +33,8 @@ enum op : u8 {
 	pull        = 132, // a pull begun, as `catalog-pull`
 	pull_state  = 133, // where the pull stands
 	pull_row    = 134, // an answer: the pull
+	watches     = 135, // the change journals' watchers the node keeps (sec 2083)
+	watch_row   = 136, // an answer: one watcher
 	default     = error,
 }
 
@@ -132,6 +135,49 @@ struct pull_row {
 	u8   into[into_len];
 }
 
+// WHERE A WATCHER STANDS (sec 2083): begun and putting its watches on the
+// tree, hearing it, waiting to be begun again after it stopped, or being
+// stopped as its setting went.
+enum watch_state : u8 {
+	starting = 1,
+	watching = 2,
+	waiting  = 3,
+	stopping = 4,
+	default  = error,
+}
+
+// HOW A WATCHER HEARS, once it has said: fanotify (as root) or inotify.
+enum watch_hearing : u8 {
+	unknown  = 0,
+	fanotify = 1,
+	inotify  = 2,
+	default  = error,
+}
+
+// ONE WATCHER the node keeps for a `catalog/watch/NAME` setting of its own:
+// NAME, ROOT the tree watched, STORE the catalog's store its journal is in;
+// PID its process, 0 while none runs; STARTS how often it was begun since
+// the node started; SINCE_MS how long it has stood as it stands; WATCHED
+// and UNWATCHED inotify's directories so far; WHY the words of its last
+// stop, or of a setting that cannot be followed.
+struct watch_row {
+	watch_state   state;
+	watch_hearing how;
+	u32  pid;
+	u32  starts;
+	u64  since_ms;
+	u64  watched;
+	u64  unwatched;
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+	u16  root_len [max = 4096];
+	u8   root[root_len];
+	u16  store_len [max = 2999];
+	u8   store[store_len];
+	u16  why_len [max = 300];
+	u8   why[why_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 33];
 	op   op;
@@ -147,6 +193,8 @@ struct message {
 		case op.pull:        pull        pull;
 		case op.pull_state:  nothing     pull_state;
 		case op.pull_row:    pull_row    pull_row;
+		case op.watches:     nothing     watches;
+		case op.watch_row:   watch_row   watch_row;
 		default: error;
 	}
 }

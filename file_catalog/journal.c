@@ -580,6 +580,8 @@ typedef struct watcher {
 	uint64_t journal_max, watches_max;
 	int quiet; /* a loss written: nothing more until a scan asks */
 	int ready;
+	fzn_file_catalog_watch_ready_fn progress;
+	void *ctx;
 	/* inotify */
 	node_t *nodes;
 	size_t n_nodes, cap_nodes;
@@ -1007,6 +1009,8 @@ static void watch_tree(watcher_t *w, int at_fd, long parent, const char *name)
 		return;
 	}
 	w->state->watched++;
+	if (w->progress && !w->ready && w->state->watched % FZN_FILE_CATALOG_WATCH_PROGRESS == 0u)
+		w->progress(w->ctx, w->state);
 	if (!(d = fdopendir(fd))) {
 		(void)close(fd);
 		return;
@@ -1511,6 +1515,8 @@ fzn_file_catalog_err_t fzn_file_catalog_watch(fzn_file_catalog_store_t *store, c
 	w.state = state;
 	w.journal_max = opts && opts->journal_max ? opts->journal_max : FZN_FILE_CATALOG_JOURNAL_MAX;
 	w.watches_max = opts && opts->watches_max ? opts->watches_max : FZN_FILE_CATALOG_WATCHES_MAX;
+	w.progress = opts ? opts->progress : NULL;
+	w.ctx = ctx;
 	/* ONE WATCHER A STORE: a second would write the same journal. */
 	if (!store_file(store, lock_path, sizeof(lock_path), "watch.lock")
 	    || !store_file(store, sock_path, sizeof(sock_path), "watch.sock"))

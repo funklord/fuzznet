@@ -994,6 +994,10 @@ static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, cha
 /* `get load`, sec 2053: this machine's, in text, as a visitor asks it. */
 static size_t load_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap);
+/* `list catalog-watch`, sec 2083: the file catalog's watchers this node keeps. */
+static size_t catalog_watch_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static void catalog_watch_tend(void);
+static void catalog_watch_stop_all(void);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
  * application, as `fzn_daemon_publish` publishes one -- the verb a follower's
@@ -1208,6 +1212,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = device_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = catalog_local(origin, request, reply, reply_cap);
+	/* `list catalog-watch`, sec 2083. */
+	if (!n)
+		n = catalog_watch_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = tags_local(origin, request, reply, reply_cap);
 	if (!n)
@@ -54564,6 +54571,535 @@ static int local_file_catalog_pull_state(int fd)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* ---- the change journals' watchers, sec 2083 --------------------------------
+ *
+ * A HOST SETTING OF ITS OWN, `catalog/watch/NAME` = `STORE ROOT`, has the node
+ * keep a watcher of ROOT for the catalog STORE (file_catalog/journal.h): a
+ * child process of its own that calls `fzn_file_catalog_watch`, by fanotify
+ * where it may (root) and inotify otherwise, and is begun again if it stops --
+ * at once the first time, then after a wait doubling to five minutes, the wait
+ * begun anew once a watcher has run ten minutes. So `catalog-scan`, which
+ * diskcfgd-backup runs, reads what changed rather than the whole tree. The
+ * setting is followed only where this host set it, as `net/ssh/` is: another
+ * host of the estate does not choose what this one watches and where it writes.
+ * A setting gone stops its watcher; the node stopping stops them all, and a
+ * watcher whose node dies is ended by the kernel (PR_SET_PDEATHSIG).
+ *
+ * The child tells the node how far it is over a pipe: a line `P HOW WATCHED
+ * UNWATCHED` every FZN_FILE_CATALOG_WATCH_PROGRESS directories while it puts
+ * inotify's watches on the tree, and `R ...` once it hears everything. */
+
+#include "../file_catalog/journal.h"
+
+#define FZND_CATALOG_WATCH_MAX 32u
+#define FZND_CATALOG_WATCH_PREFIX "catalog/watch/"
+#define FZND_CATALOG_WATCH_FIRST_MS 2000u
+#define FZND_CATALOG_WATCH_LAST_MS 300000u
+#define FZND_CATALOG_WATCH_STEADY_MS 600000u
+/* A child's exit code: 64 and the library's error, negated. */
+#define FZND_CATALOG_WATCH_EXIT 64
+
+static struct catalog_watch {
+	char name[65];
+	char store[FZN_FILE_CATALOG_DIR_MAX];
+	char root[4097];
+	pid_t pid;
+	int fd; /* the child's words, -1 for none */
+	int state, how, seen, gone, bad;
+	uint32_t starts;
+	uint64_t since_ms, began_ms, next_ms, wait_ms, kill_ms, watched, unwatched;
+	char why[300];
+	char line[128];
+	size_t line_len;
+} catalog_watches[FZND_CATALOG_WATCH_MAX];
+static size_t n_catalog_watches;
+static int catalog_watch_exit_kept;
+
+static volatile sig_atomic_t catalog_watch_stopping;
+
+static void catalog_watch_on_term(int sig)
+{
+	(void)sig;
+	catalog_watch_stopping = 1;
+}
+
+static void catalog_watch_tell(void *ctx, const fzn_file_catalog_watch_state_t *st, char kind)
+{
+	char line[96];
+	const int n = snprintf(line, sizeof(line), "%c %d %llu %llu\n", kind, (int)st->how, (unsigned long long)st->watched,
+	                       (unsigned long long)st->unwatched);
+
+	(void)ctx;
+	if (n > 0 && (size_t)n < sizeof(line))
+		(void)!write(3, line, (size_t)n);
+}
+
+static void catalog_watch_ready(void *ctx, const fzn_file_catalog_watch_state_t *st)
+{
+	catalog_watch_tell(ctx, st, 'R');
+}
+
+static void catalog_watch_progress(void *ctx, const fzn_file_catalog_watch_state_t *st)
+{
+	catalog_watch_tell(ctx, st, 'P');
+}
+
+/* THE CHILD: the watch, and nothing of the node's but its hash and cipher in
+ * memory -- every descriptor but its pipe (as 3) and the standard three closed,
+ * so no socket of the node's outlives it. Never returns. */
+static void catalog_watch_child(const struct catalog_watch *w, int out, pid_t parent) __attribute__((noreturn));
+static void catalog_watch_child(const struct catalog_watch *w, int out, pid_t parent)
+{
+	fzn_file_catalog_store_t store;
+	fzn_file_catalog_watch_opts_t o;
+	fzn_file_catalog_watch_state_t st;
+	fzn_file_catalog_err_t err;
+	struct sigaction sa;
+	sigset_t none;
+
+	/* ITS OWN STOP FIRST: a SIGTERM met before this ran the node's handler,
+	 * which stops nothing here, and the watcher went on for good. */
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = catalog_watch_on_term;
+	(void)sigaction(SIGTERM, &sa, NULL);
+	(void)sigaction(SIGINT, &sa, NULL);
+	sa.sa_handler = SIG_IGN;
+	(void)sigaction(SIGPIPE, &sa, NULL);
+	(void)sigaction(SIGHUP, &sa, NULL);
+	sa.sa_handler = SIG_DFL;
+	(void)sigaction(SIGCHLD, &sa, NULL);
+	sigemptyset(&none);
+	(void)sigprocmask(SIG_SETMASK, &none, NULL);
+	(void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+	if (getppid() != parent)
+		_exit(0);
+	if (out != 3 && dup2(out, 3) != 3)
+		_exit(FZND_CATALOG_WATCH_EXIT);
+	/* THE DESCRIPTORS OPEN, by /proc: the node may allow a million, and a
+	 * close of every number up to that is a million calls. */
+	{
+		DIR *d = opendir("/proc/self/fd");
+		struct dirent *de;
+
+		if (d) {
+			while ((de = readdir(d)) != NULL) {
+				const int fd = atoi(de->d_name);
+
+				if (fd > 3 && fd != dirfd(d))
+					(void)close(fd);
+			}
+			(void)closedir(d);
+		} else {
+			for (int fd = 4; fd < 65536; fd++)
+				(void)close(fd);
+		}
+	}
+	memset(&store, 0, sizeof(store));
+	if ((err = fzn_file_catalog_store_open(&store, w->store, 1, file_catalog_hash, file_catalog_aead, file_catalog_rng))
+	    == FZN_FILE_CATALOG_OK) {
+		memset(&o, 0, sizeof(o));
+		o.hearing = FZN_FILE_CATALOG_HEAR_ANY;
+		o.progress = catalog_watch_progress;
+		err = fzn_file_catalog_watch(&store, w->root, &o, &catalog_watch_stopping, catalog_watch_ready, NULL, &st);
+		fzn_file_catalog_store_close(&store);
+	}
+	_exit(err == FZN_FILE_CATALOG_OK ? 0 : FZND_CATALOG_WATCH_EXIT + (int)-err);
+}
+
+static const char *catalog_watch_how(int how)
+{
+	return how == FZN_FILE_CATALOG_HEAR_FANOTIFY ? "fanotify" : how == FZN_FILE_CATALOG_HEAR_INOTIFY ? "inotify" : "-";
+}
+
+static void catalog_watch_stop_all(void)
+{
+	uint64_t until = mono_ms() + 2000u;
+	size_t i;
+	int left;
+
+	for (i = 0; i < n_catalog_watches; i++)
+		if (catalog_watches[i].pid > 0)
+			(void)kill(catalog_watches[i].pid, SIGTERM);
+	do {
+		left = 0;
+		for (i = 0; i < n_catalog_watches; i++)
+			if (catalog_watches[i].pid > 0) {
+				if (waitpid(catalog_watches[i].pid, NULL, WNOHANG) != 0)
+					catalog_watches[i].pid = 0;
+				else
+					left = 1;
+			}
+		if (left) {
+			const struct timespec a_little = { 0, 20000000 };
+
+			(void)nanosleep(&a_little, NULL);
+		}
+	} while (left && mono_ms() < until);
+	for (i = 0; i < n_catalog_watches; i++)
+		if (catalog_watches[i].pid > 0) {
+			say(FZN_ENTRY_WARNING, "catalog/watch", "the watcher of %s, pid %ld, did not stop in 2 s: killed",
+			    catalog_watches[i].root, (long)catalog_watches[i].pid);
+			(void)kill(catalog_watches[i].pid, SIGKILL);
+			(void)waitpid(catalog_watches[i].pid, NULL, 0);
+			catalog_watches[i].pid = 0;
+		}
+}
+
+static void catalog_watch_begin(struct catalog_watch *w, uint64_t now)
+{
+	int p[2];
+	pid_t pid, parent = getpid();
+
+	if (pipe(p) != 0 || fcntl(p[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(p[1], F_SETFD, FD_CLOEXEC) != 0) {
+		(void)snprintf(w->why, sizeof(w->why), "no pipe to it could be made: %s", strerror(errno));
+		w->next_ms = now + FZND_CATALOG_WATCH_FIRST_MS;
+		return;
+	}
+	if ((pid = fork()) == 0) {
+		(void)close(p[0]);
+		catalog_watch_child(w, p[1], parent);
+	}
+	(void)close(p[1]);
+	if (pid < 0) {
+		(void)close(p[0]);
+		(void)snprintf(w->why, sizeof(w->why), "it could not be begun: %s", strerror(errno));
+		say(FZN_ENTRY_ERROR, "catalog/watch", "no watcher of %s for %s could be begun: %s", w->root, w->store,
+		    strerror(errno));
+		w->next_ms = now + FZND_CATALOG_WATCH_FIRST_MS;
+		return;
+	}
+	(void)fcntl(p[0], F_SETFL, O_NONBLOCK);
+	if (!catalog_watch_exit_kept && atexit(catalog_watch_stop_all) == 0)
+		catalog_watch_exit_kept = 1;
+	w->pid = pid;
+	w->fd = p[0];
+	w->state = FZN_CATALOG_SYNC_WATCH_STATE_STARTING;
+	w->how = 0;
+	w->watched = w->unwatched = 0;
+	w->line_len = 0;
+	w->starts++;
+	w->since_ms = w->began_ms = now;
+	say(FZN_ENTRY_INFO, "catalog/watch", "watching %s for the catalog store %s (%s), pid %ld, begun %u time%s", w->root,
+	    w->store, w->name, (long)pid, (unsigned)w->starts, w->starts == 1u ? "" : "s");
+}
+
+/* WHAT THE CHILD SAID since it was last read: how far its watches are put. */
+static void catalog_watch_hear(struct catalog_watch *w, uint64_t now)
+{
+	char buf[256];
+	ssize_t n;
+
+	while (w->fd >= 0 && (n = read(w->fd, buf, sizeof(buf))) != 0) {
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			if (errno != EAGAIN && errno != EWOULDBLOCK) {
+				(void)close(w->fd);
+				w->fd = -1;
+			}
+			return;
+		}
+		for (ssize_t i = 0; i < n; i++) {
+			char kind;
+			int how;
+			unsigned long long watched, unwatched;
+
+			if (buf[i] != '\n') {
+				if (w->line_len + 1u < sizeof(w->line))
+					w->line[w->line_len++] = buf[i];
+				continue;
+			}
+			w->line[w->line_len] = '\0';
+			w->line_len = 0;
+			if (sscanf(w->line, "%c %d %llu %llu", &kind, &how, &watched, &unwatched) != 4)
+				continue;
+			w->how = how;
+			w->watched = watched;
+			w->unwatched = unwatched;
+			if (kind == 'R' && w->state == FZN_CATALOG_SYNC_WATCH_STATE_STARTING) {
+				w->state = FZN_CATALOG_SYNC_WATCH_STATE_WATCHING;
+				w->since_ms = now;
+				w->why[0] = '\0';
+				say(FZN_ENTRY_INFO, "catalog/watch", "the watcher of %s hears it by %s, %llu directories watched%s, "
+				    "in %llu ms", w->root, catalog_watch_how(how), watched,
+				    unwatched ? " and some not, so each scan walks" : "", (unsigned long long)(now - w->began_ms));
+			} else if (kind == 'P') {
+				say(FZN_ENTRY_DEBUG, "catalog/watch", "the watcher of %s has put %llu watches on it so far", w->root,
+				    watched);
+			}
+		}
+	}
+	if (w->fd >= 0) {
+		(void)close(w->fd);
+		w->fd = -1;
+	}
+}
+
+/* A CHILD THAT ENDED, reaped and said: begun again after its wait, unless its
+ * setting went. */
+static void catalog_watch_reap(struct catalog_watch *w, uint64_t now)
+{
+	int status = 0;
+
+	if (w->pid <= 0)
+		return;
+	if (w->state == FZN_CATALOG_SYNC_WATCH_STATE_STOPPING && w->kill_ms && now >= w->kill_ms) {
+		say(FZN_ENTRY_WARNING, "catalog/watch", "the watcher of %s, pid %ld, did not stop in 5 s: killed", w->root,
+		    (long)w->pid);
+		(void)kill(w->pid, SIGKILL);
+		w->kill_ms = 0;
+	}
+	if (waitpid(w->pid, &status, WNOHANG) != w->pid)
+		return;
+	catalog_watch_hear(w, now);
+	if (WIFEXITED(status) && WEXITSTATUS(status) > FZND_CATALOG_WATCH_EXIT)
+		(void)snprintf(w->why, sizeof(w->why), "it stopped: %s",
+		               fzn_file_catalog_err_str((fzn_file_catalog_err_t)-(WEXITSTATUS(status) - FZND_CATALOG_WATCH_EXIT)));
+	else if (WIFEXITED(status))
+		(void)snprintf(w->why, sizeof(w->why), "it stopped by itself, status %d", WEXITSTATUS(status));
+	else if (WIFSIGNALED(status))
+		(void)snprintf(w->why, sizeof(w->why), "it was ended by signal %d", WTERMSIG(status));
+	if (w->state == FZN_CATALOG_SYNC_WATCH_STATE_STOPPING) {
+		say(FZN_ENTRY_NOTE, "catalog/watch", "the watcher of %s, pid %ld, stopped: %s", w->root, (long)w->pid,
+		    w->gone ? "its setting went" : w->bad ? "its setting cannot be followed" : "its setting changed");
+		if (!w->bad)
+			(void)snprintf(w->why, sizeof(w->why), "%s", w->gone ? "its setting went" : "its setting changed");
+		w->pid = 0;
+		w->next_ms = now;
+		w->wait_ms = 0;
+		w->state = FZN_CATALOG_SYNC_WATCH_STATE_WAITING;
+		w->since_ms = now;
+		return;
+	}
+	/* THE WAIT: at once after a watcher that ran a while, doubling while it
+	 * keeps stopping (another watcher of the store, a root gone). */
+	if (now - w->began_ms >= FZND_CATALOG_WATCH_STEADY_MS || !w->wait_ms)
+		w->wait_ms = FZND_CATALOG_WATCH_FIRST_MS;
+	else if (w->wait_ms < FZND_CATALOG_WATCH_LAST_MS)
+		w->wait_ms = w->wait_ms * 2u > FZND_CATALOG_WATCH_LAST_MS ? FZND_CATALOG_WATCH_LAST_MS : w->wait_ms * 2u;
+	say(FZN_ENTRY_WARNING, "catalog/watch", "the watcher of %s for %s, pid %ld, %s; begun again in %llu s, so the "
+	    "scans meanwhile walk the whole tree", w->root, w->store, (long)w->pid, w->why,
+	    (unsigned long long)(w->wait_ms / 1000u));
+	w->pid = 0;
+	w->state = FZN_CATALOG_SYNC_WATCH_STATE_WAITING;
+	w->since_ms = now;
+	w->next_ms = now + w->wait_ms;
+}
+
+/* ONE SETTING OF THIS HOST'S: its watcher kept, or made, or told to change. */
+static void catalog_watch_said(void *ctx, const fzn_setting_t *st, fzn_setting_rank_t rank)
+{
+	const size_t at = sizeof(FZND_CATALOG_WATCH_PREFIX) - 1u;
+	char name[65], value[FZN_SETTING_VALUE_MAX + 1u], *space;
+	struct catalog_watch *w = NULL;
+	const uint64_t now = *(const uint64_t *)ctx;
+	size_t i;
+
+	(void)rank;
+	if (st->scope != FZN_SCOPE_HOST || !st->set || st->key_len <= at || st->key_len - at >= sizeof(name)
+	    || memcmp(st->key, FZND_CATALOG_WATCH_PREFIX, at) != 0 || !routing_self
+	    || memcmp(st->about, routing_self, FZN_PUBKEY_LEN) != 0 || st->value_len >= sizeof(value))
+		return;
+	memcpy(name, st->key + at, st->key_len - at);
+	name[st->key_len - at] = '\0';
+	if (!contact_id || memcmp(st->setter, contact_id->pubkey, FZN_PUBKEY_LEN) != 0) {
+		say(FZN_ENTRY_WARNING, "catalog/watch", "%s%s was set by %02x%02x%02x%02x and not by this host: not followed, as "
+		    "it would choose what this host watches and where it writes", FZND_CATALOG_WATCH_PREFIX, name,
+		    st->setter[0], st->setter[1], st->setter[2], st->setter[3]);
+		return;
+	}
+	memcpy(value, st->value, st->value_len);
+	value[st->value_len] = '\0';
+	for (i = 0; i < n_catalog_watches; i++)
+		if (strcmp(catalog_watches[i].name, name) == 0)
+			w = &catalog_watches[i];
+	if (!(space = strchr(value, ' ')) || value[0] != '/' || space[1] != '/'
+	    || (size_t)(space - value) >= sizeof(((struct catalog_watch *)0)->store)
+	    || strlen(space + 1) >= sizeof(((struct catalog_watch *)0)->root)) {
+		/* LISTED, NOT FOLLOWED: whoever set it sees why in catalog-watches,
+		 * and the log says it once. */
+		if (!w && n_catalog_watches < FZND_CATALOG_WATCH_MAX) {
+			w = &catalog_watches[n_catalog_watches++];
+			memset(w, 0, sizeof(*w));
+			w->fd = -1;
+			(void)snprintf(w->name, sizeof(w->name), "%s", name);
+			w->state = FZN_CATALOG_SYNC_WATCH_STATE_WAITING;
+			w->since_ms = now;
+		}
+		if (!w)
+			return;
+		if (!w->bad)
+			say(FZN_ENTRY_WARNING, "catalog/watch", "%s%s is not STORE ROOT, both absolute paths: not followed",
+			    FZND_CATALOG_WATCH_PREFIX, name);
+		if (w->pid > 0 && w->state != FZN_CATALOG_SYNC_WATCH_STATE_STOPPING) {
+			(void)kill(w->pid, SIGTERM);
+			w->state = FZN_CATALOG_SYNC_WATCH_STATE_STOPPING;
+			w->kill_ms = now + 5000u;
+			w->since_ms = now;
+		}
+		w->bad = 1;
+		w->seen = 1;
+		w->gone = 0;
+		(void)snprintf(w->why, sizeof(w->why), "its setting is not STORE ROOT, both absolute paths: not followed");
+		return;
+	}
+	*space = '\0';
+	if (w && w->bad) {
+		w->bad = 0;
+		w->why[0] = '\0';
+		w->next_ms = now;
+		w->wait_ms = 0;
+	}
+	if (!w) {
+		if (n_catalog_watches == FZND_CATALOG_WATCH_MAX) {
+			say(FZN_ENTRY_WARNING, "catalog/watch", "%s%s not followed: %u watchers are kept already",
+			    FZND_CATALOG_WATCH_PREFIX, name, (unsigned)FZND_CATALOG_WATCH_MAX);
+			return;
+		}
+		w = &catalog_watches[n_catalog_watches++];
+		memset(w, 0, sizeof(*w));
+		w->fd = -1;
+		(void)snprintf(w->name, sizeof(w->name), "%s", name);
+		w->state = FZN_CATALOG_SYNC_WATCH_STATE_WAITING;
+		w->since_ms = w->next_ms = now;
+	} else if (strcmp(w->store, value) != 0 || strcmp(w->root, space + 1) != 0) {
+		/* ANOTHER TREE OR STORE: the one running stops, and the new one is
+		 * begun once it has. */
+		if (w->pid > 0 && w->state != FZN_CATALOG_SYNC_WATCH_STATE_STOPPING) {
+			(void)kill(w->pid, SIGTERM);
+			w->state = FZN_CATALOG_SYNC_WATCH_STATE_STOPPING;
+			w->gone = 0;
+			w->kill_ms = now + 5000u;
+			w->since_ms = now;
+		}
+		w->next_ms = now;
+		w->wait_ms = 0;
+	}
+	(void)snprintf(w->store, sizeof(w->store), "%s", value);
+	(void)snprintf(w->root, sizeof(w->root), "%s", space + 1);
+	w->seen = 1;
+	w->gone = 0;
+}
+
+/* EACH PASS: what the watchers said heard, the ended reaped, the settings read
+ * every few seconds, and a watcher begun where one is due. */
+static void catalog_watch_tend(void)
+{
+	static uint64_t next_ms, read_ms;
+	const uint64_t now = mono_ms();
+	size_t i, k;
+
+	if (!file_catalog_on || now < next_ms)
+		return;
+	next_ms = now + 250u;
+	for (i = 0; i < n_catalog_watches; i++) {
+		catalog_watch_hear(&catalog_watches[i], now);
+		catalog_watch_reap(&catalog_watches[i], now);
+	}
+	if (now >= read_ms) {
+		read_ms = now + 3000u;
+		for (i = 0; i < n_catalog_watches; i++)
+			catalog_watches[i].seen = 0;
+		(void)fzn_node_settings_each(&node_settings, catalog_watch_said, (void *)&now);
+		for (i = 0; i < n_catalog_watches; i++) {
+			struct catalog_watch *w = &catalog_watches[i];
+
+			if (w->seen || w->gone)
+				continue;
+			w->gone = 1;
+			if (w->pid > 0) {
+				(void)kill(w->pid, SIGTERM);
+				w->state = FZN_CATALOG_SYNC_WATCH_STATE_STOPPING;
+				w->kill_ms = now + 5000u;
+				w->since_ms = now;
+			}
+		}
+		/* A SETTING GONE AND ITS WATCHER ENDED: the row goes. */
+		for (i = k = 0; i < n_catalog_watches; i++) {
+			if (catalog_watches[i].gone && catalog_watches[i].pid <= 0) {
+				say(FZN_ENTRY_INFO, "catalog/watch", "no longer watching %s for %s: %s%s is unset",
+				    catalog_watches[i].root, catalog_watches[i].store, FZND_CATALOG_WATCH_PREFIX,
+				    catalog_watches[i].name);
+				continue;
+			}
+			if (k != i)
+				catalog_watches[k] = catalog_watches[i];
+			k++;
+		}
+		n_catalog_watches = k;
+	}
+	for (i = 0; i < n_catalog_watches; i++) {
+		struct catalog_watch *w = &catalog_watches[i];
+
+		if (w->seen && !w->gone && !w->bad && w->pid <= 0 && now >= w->next_ms)
+			catalog_watch_begin(w, now);
+	}
+}
+
+/* THE WATCHERS, a row each, then a STATUS: the binary leg's answer. */
+static int local_file_catalog_watches(int fd)
+{
+	const uint64_t now = mono_ms();
+
+	for (size_t i = 0; i < n_catalog_watches; i++) {
+		const struct catalog_watch *w = &catalog_watches[i];
+		static uint8_t body[64u + 2u + 4096u + 2u + FZN_FILE_CATALOG_DIR_MAX + 2u + 300u + 64u];
+		uint32_t body_len = 0;
+
+		if (fzn_catalog_sync_watch_row_build(
+		            body, sizeof(body), (fzn_catalog_sync_watch_state_t)w->state,
+		            (fzn_catalog_sync_watch_hearing_t)(w->how == FZN_FILE_CATALOG_HEAR_FANOTIFY  ? 1
+		                                               : w->how == FZN_FILE_CATALOG_HEAR_INOTIFY ? 2
+		                                                                                         : 0),
+		            (uint32_t)(w->pid > 0 ? w->pid : 0), w->starts, now - w->since_ms, w->watched, w->unwatched,
+		            (const uint8_t *)w->name, (uint32_t)strlen(w->name), (const uint8_t *)w->root,
+		            (uint32_t)strlen(w->root), (const uint8_t *)w->store, (uint32_t)strlen(w->store),
+		            (const uint8_t *)w->why, (uint32_t)strlen(w->why), &body_len)
+		            != SITU_OK
+		    || !file_catalog_put(fd, body, body_len, fzn_catalog_sync_message_build_watch_row))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a watcher's row would not write"), 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `list catalog-watch`, the text leg's: `ok N` and a row each, NAME STATE HOW
+ * PID STARTS SECONDS WATCHED UNWATCHED STORE ROOT WHY, the last three escaped.
+ * The node's own user's alone, as the catalog is. */
+static size_t catalog_watch_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char *const STATES[] = { "-", "starting", "watching", "waiting", "stopping" };
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, used;
+	const uint64_t now = mono_ms();
+
+	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n) || n != 13u
+	    || memcmp(w, "catalog-watch", 13u) != 0)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied a file catalog is this node's own user's\n");
+	used = (size_t)snprintf(reply, cap, "ok %zu\n", n_catalog_watches);
+	for (size_t i = 0; i < n_catalog_watches && used < cap; i++) {
+		const struct catalog_watch *c = &catalog_watches[i];
+		char store[3u * FZN_FILE_CATALOG_DIR_MAX], root[3u * 4097u], why[3u * 300u + 2u];
+		size_t sl = 0, rl = 0, wl = 0;
+		int k;
+
+		(void)fzn_escape((const uint8_t *)c->store, strlen(c->store), store, sizeof(store) - 1u, &sl);
+		(void)fzn_escape((const uint8_t *)c->root, strlen(c->root), root, sizeof(root) - 1u, &rl);
+		(void)fzn_escape((const uint8_t *)c->why, strlen(c->why), why, sizeof(why) - 1u, &wl);
+		store[sl] = root[rl] = why[wl] = '\0';
+		k = snprintf(reply + used, cap - used, "%s %s %s %ld %u %llu %llu %llu %s %s %s\n", c->name,
+		             STATES[c->state >= 1 && c->state <= 4 ? c->state : 0], catalog_watch_how(c->how),
+		             (long)(c->pid > 0 ? c->pid : 0), (unsigned)c->starts,
+		             (unsigned long long)((now - c->since_ms) / 1000u), (unsigned long long)c->watched,
+		             (unsigned long long)c->unwatched, store, root, wl ? why : "-");
+		if (k < 0 || (size_t)k >= cap - used)
+			break;
+		used += (size_t)k;
+	}
+	return used < cap ? used : cap - 1u;
+}
+
 static int local_file_catalog(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	situ_msg_t m;
@@ -54610,6 +55146,8 @@ static int local_file_catalog(int fd, fzn_origin_t origin, const uint8_t *msg, s
 		return local_file_catalog_pull(fd, b);
 	case FZN_CATALOG_SYNC_OP_PULL_STATE:
 		return local_file_catalog_pull_state(fd);
+	case FZN_CATALOG_SYNC_OP_WATCHES:
+		return local_file_catalog_watches(fd);
 	default:
 		break;
 	}
@@ -61141,6 +61679,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				if (state_bulk_dir)
 					(void)fzn_state_dir_wipe(state_bulk_dir, &wiped, &why);
 				sound_stop();
+				catalog_watch_stop_all();
 				fzn_socket_close(lfd, sock_path);
 				if (ufd >= 0)
 					fzn_udp_close(ufd);
@@ -61148,6 +61687,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			}
 			socket_tend(&lfd, sock_path);
 			ssh_tend();
+			catalog_watch_tend();
 			tcp_tend();
 			schema_tend();
 			/* THE FACE HANDED TO ONE THAT CARRIES MORE, sec 1886, looked for every few

@@ -19,10 +19,16 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  version_ask=1 version=2 blob=3 grant=128 revoke=129 grants=130 grant_row=131 pull=132 pull_state=133 pull_row=134
+  version_ask=1 version=2 blob=3 grant=128 revoke=129 grants=130 grant_row=131 pull=132 pull_state=133 pull_row=134 watches=135 watch_row=136
 
 enum pull_stage : u8 unknown=error
   idle=0 asking=1 version=2 pieces=3 done=4 failed=5 listing=6
+
+enum watch_state : u8 unknown=error
+  starting=1 watching=2 waiting=3 stopping=4
+
+enum watch_hearing : u8 unknown=error
+  unknown=0 fanotify=1 inotify=2
 
 struct blob size=3..2050
   @0x0000   2         u16        inner_len  big min=1 max=2048
@@ -35,10 +41,10 @@ struct grant size=38..7131
   ~         2         u16        store_len  big min=1 max=2999
   ~         1..2999   u8         store  sized-by=store_len
 
-struct message size=2..7462
+struct message size=2..7502
   @0x0000   1         u8         cmd  must_eq=33
   @0x0001   1         op         op
-  @0x0002   0..7460   variant    body
+  @0x0002   0..7500   variant    body
   body switch: op
   body case 1: version_ask version_ask
   body case 2: version version
@@ -50,6 +56,8 @@ struct message size=2..7462
   body case 132: pull pull
   body case 133: pull_state nothing
   body case 134: pull_row pull_row
+  body case 135: watches nothing
+  body case 136: watch_row watch_row
   body case default: error
 
 struct nothing size=0
@@ -96,3 +104,20 @@ struct version_ask size=11..4106
   @0x0000   8         u64        at  big
   @0x0008   2         u16        root_len  big min=1 max=4096
   @0x000a   1..4096   u8         root  sized-by=root_len
+
+struct watch_row size=42..7500
+  @0x0000   1         watch_state state
+  @0x0001   1         watch_hearing how
+  @0x0002   4         u32        pid  big
+  @0x0006   4         u32        starts  big
+  @0x000a   8         u64        since_ms  big
+  @0x0012   8         u64        watched  big
+  @0x001a   8         u64        unwatched  big
+  @0x0022   1         u8         name_len  min=1 max=64
+  @0x0023   1..64     u8         name  sized-by=name_len
+  ~         2         u16        root_len  big max=4096
+  ~         0..4096   u8         root  sized-by=root_len
+  ~         2         u16        store_len  big max=2999
+  ~         0..2999   u8         store  sized-by=store_len
+  ~         2         u16        why_len  big max=300
+  ~         0..300    u8         why  sized-by=why_len

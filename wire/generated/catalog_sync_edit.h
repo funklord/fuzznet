@@ -488,6 +488,116 @@ static inline situ_err_t fzn_catalog_sync_pull_row_edit_decode(const situ_msg_t 
 	return SITU_OK;
 }
 
+/* `watch_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t state;
+	uint8_t how;
+	uint32_t pid;
+	uint32_t starts;
+	uint64_t since_ms;
+	uint64_t watched;
+	uint64_t unwatched;
+	uint8_t name_len;
+	const uint8_t *name;	/* into your backing */
+	uint32_t name_span;
+	uint16_t root_len;
+	const uint8_t *root;	/* into your backing */
+	uint32_t root_span;
+	uint16_t store_len;
+	const uint8_t *store;	/* into your backing */
+	uint32_t store_span;
+	uint16_t why_len;
+	const uint8_t *why;	/* into your backing */
+	uint32_t why_span;
+} fzn_catalog_sync_watch_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_catalog_sync_watch_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_catalog_sync_watch_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_catalog_sync_watch_row_name_len(view);
+	*need += fzn_catalog_sync_watch_row_root_len(view);
+	*need += fzn_catalog_sync_watch_row_store_len(view);
+	*need += fzn_catalog_sync_watch_row_why_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_catalog_sync_watch_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_catalog_sync_watch_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_catalog_sync_watch_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_catalog_sync_watch_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->state = (uint8_t)fzn_catalog_sync_watch_row_state_get(view);
+	out->how = (uint8_t)fzn_catalog_sync_watch_row_how_get(view);
+	out->pid = (uint32_t)fzn_catalog_sync_watch_row_pid_get(view);
+	out->starts = (uint32_t)fzn_catalog_sync_watch_row_starts_get(view);
+	out->since_ms = (uint64_t)fzn_catalog_sync_watch_row_since_ms_get(view);
+	out->watched = (uint64_t)fzn_catalog_sync_watch_row_watched_get(view);
+	out->unwatched = (uint64_t)fzn_catalog_sync_watch_row_unwatched_get(view);
+	out->name_len = (uint8_t)fzn_catalog_sync_watch_row_name_len_get(view);
+	out->name_span = fzn_catalog_sync_watch_row_name_len(view);
+	out->name     = backing + at;
+	for (uint32_t i = 0u; i < out->name_span; i++) {
+		backing[at + i] = fzn_catalog_sync_watch_row_name_ptr(view)[i];
+	}
+	at += out->name_span;
+	out->root_len = (uint16_t)fzn_catalog_sync_watch_row_root_len_get(view);
+	out->root_span = fzn_catalog_sync_watch_row_root_len(view);
+	out->root     = backing + at;
+	for (uint32_t i = 0u; i < out->root_span; i++) {
+		backing[at + i] = fzn_catalog_sync_watch_row_root_ptr(view)[i];
+	}
+	at += out->root_span;
+	out->store_len = (uint16_t)fzn_catalog_sync_watch_row_store_len_get(view);
+	out->store_span = fzn_catalog_sync_watch_row_store_len(view);
+	out->store     = backing + at;
+	for (uint32_t i = 0u; i < out->store_span; i++) {
+		backing[at + i] = fzn_catalog_sync_watch_row_store_ptr(view)[i];
+	}
+	at += out->store_span;
+	out->why_len = (uint16_t)fzn_catalog_sync_watch_row_why_len_get(view);
+	out->why_span = fzn_catalog_sync_watch_row_why_len(view);
+	out->why     = backing + at;
+	for (uint32_t i = 0u; i < out->why_span; i++) {
+		backing[at + i] = fzn_catalog_sync_watch_row_why_ptr(view)[i];
+	}
+	at += out->why_span;
+	(void)at;
+	return SITU_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

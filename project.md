@@ -103800,3 +103800,149 @@ c6. Sabotage, each applied by hand and caught: `rrpc-wide-claim-unread`,
 (live_rrpc_wide a); `rrpc-wide-no-old-way`, `rrpc-wide-old-way-forgotten`
 (live_rrpc_wide c). A guard that room is not 0 was dropped from the writer and the
 reader: the schema's `min = 1` refuses it in both, and its sabotage survived.
+
+## 2083. The file catalog, stage 3: versions kept as deltas, and the node keeping the journal's watcher, 2026-12-25 {#file-catalog-delta}
+
+Status:  settled 2026-12-25
+Decides: file-catalog-delta
+
+Dirigent task 45, two of sec 2072's *What the change journal leaves*: a scan by the journal
+stat()ed what changed but still wrote a whole new version, about 270 bytes a path (53.6 MB for
+200,000 files of which 2000 changed); and nothing in fuzznetd ran the watcher, so a host backed
+up by diskcfgd-backup scanned the whole tree every night unless somebody ran `catalog-watch`
+by hand.
+
+### A version as a delta
+
+**The layout** (`file_catalog_row.situ`, two frame kinds): after its head a delta has a `base`
+frame -- the version it is read against, how many deltas stand on the whole version under it
+(1 to 255), and the digest the base's own `end` carried -- and then, in the walk's order, only
+the paths whose items differ from the base's: **every item of such a path in full**, entry and
+notes alike, as a whole version has them, or a `gone` frame where the base had the path and
+this version has none. Every other path is the base's. Its own chain covers its own frames, as
+a whole version's does.
+
+**Written by the scan as it goes** (`fzn_file_catalog_writer_open_after`, `_item`, `_gone`):
+the scan already set each item beside the last version's at the same path and step, and
+passed over the last version's items no longer there; the writer now hears both, holds one
+path's items as built frames until the path ends, and writes them where any differs from the
+base's **in any field a version writes** (`entry_same` -- access times, facts and link groups
+included, so a reading of the delta gives the very items a whole version would) or where the
+base had an item this path no longer has; a path with none left is `gone`. Nothing else of the
+scan changed: the walk and the journal's three passes produce the same stream, and the scan's
+own count of what changed still decides whether there is a version at all.
+
+**A whole version every N deltas, or once a delta passes a share** (the setting; `catalog-scan
+--full-every N --full-share PCT`, the store's `deltas_max` and `delta_share` for a caller of the
+library): 16 deltas at most on one whole version (0 writes every version whole), and a delta
+holding more than 25% of the version's paths is written whole -- set aside, and the version
+read from it and its base into a whole one under its number, so a version is still never
+written over. A whole version with nothing under it is what the first scan writes, as before.
+
+**Reading replays from the nearest whole version** (`fzn_file_catalog_reader_open`, unchanged
+for every caller): a delta's file is read beside a reader of its base -- itself a delta read
+whole, down to the whole version -- and each path is given from the delta where the delta has
+it, its `gone` skipped, else from the base. Each file's chain is checked to its end, **and the
+base's end against the digest the delta names**: a base written over by another version of
+the same number is refused, never read as the one the delta was made against. The depth must be
+the base's and one, the root the base's. A restore's second pass reads items again by place:
+`item_at`'s top byte says how many bases down the item's file is. A read-ahead no larger than
+its file, so a reading of a version 16 deep holds 16 small buffers, not 16 MiB.
+`fzn_file_catalog_version_size` gives a version's own bytes, the bytes a reading of it opens,
+and its depth; `catalog-scan` says `kept as what changed since version N: B bytes, D since
+the last whole version` or `kept whole: B bytes`, and `catalog-list` says which each version is.
+
+**Restore, list, diff and the journal's passes** read through it unchanged. **A pull** is sent
+a whole version: the source, asked for a version kept as a delta, writes it whole into
+`parts/HEX/` as it cuts a part (sec 2056), once per number, and serves that -- the puller holds
+no base for it, and keeps it whole. Pulling deltas between stores that share a base is left.
+
+*Rejected:* a delta written by comparing against a fourth reading of the last version inside
+the writer -- a fourth pass over the very version the scan already reads beside it; deciding
+whole-or-delta before the scan from the journal's marks -- a walk has none, and the share is
+known only at the end; rewriting a too-large delta over itself as a whole version (`rename`) --
+a version is never written over, and a reader holding it open would be reading another file.
+
+### The node keeping the watcher
+
+A host setting **`catalog/watch/NAME` = `STORE ROOT`** (registry: host scope, advanced; the
+store a directory of the node's user's alone with no space in its path, the root everything
+after the space): fuzznetd reads its own every 3 s and keeps a watcher for each -- **a child
+process of its own** calling `fzn_file_catalog_watch` with `HEAR_ANY` (fanotify as root,
+inotify otherwise), every descriptor of the node's closed but its pipe (read from
+`/proc/self/fd`: the node allows a million), SIGTERM its stop, and `PR_SET_PDEATHSIG` so a node
+killed takes its watchers with it. **The child's own SIGTERM handler is set before anything
+else**: the first build set it after closing the descriptors, a node killed in that window ran
+the node's inherited handler in the child, which stops nothing there, and live phase f found
+a watcher outliving its node in one of two runs (three of three pass since). Begun again when it stops: at
+once after one that ran ten minutes, else after 2 s doubling to five minutes (another watcher
+holding the store, a root gone), each stop said at warning with its reason (the child's exit
+is the library's error). A setting removed stops its watcher (SIGTERM, SIGKILL after 5 s), and
+its journal and socket go with it; another store or root stops it and begins the new one; the
+node stopping stops them all. **Only a setting this host set itself is followed**, as
+`net/ssh/` is: another host of the estate does not choose what this one watches or
+where it writes. The scans are diskcfgd-backup's `catalog-scan`, which reads the journal the
+node's watcher keeps; the node does not scan.
+
+**What it says**: the child tells the node over its pipe every 1024 directories while inotify's
+watches go on the tree (`progress` in the watch's options, new) and once it hears everything.
+`catalog-watches` (binary: FZN_CMD_CATALOG `watches` 135, `watch_row` 136;
+`fzn_rpc_catalog_watches_each`) and `list catalog-watch` (text) give each watcher: its name,
+root and store; starting with the directories watched so far, watching by fanotify or inotify
+and for how long, waiting to be begun again, or stopping; its pid; how often it was begun; why
+it last stopped. **No GUI line**: no view of the file catalog exists yet (grep of `gui/`), so
+the line the brief asks for "where one exists" waits for one.
+
+### The deltas measured
+
+`live_file_catalog_journal.py --measure 200000 --full-every K` on the ml350, tmpfs, inotify, at
+a load of 240 to 330 (other sessions' suites), two runs each, whole (K 0, what every version was
+before) and deltas (the default):
+
+    pair  versions   by the journal   its version, bytes   the store's 3, bytes   a walk beside
+    1     whole      49.7 s           53,630,668           160,892,004            121.1 s
+    1     deltas     25.3 s              536,170            54,733,555             85.3 s
+    2     deltas     17.3 s              536,170            54,733,555             70.3 s
+    2     whole      17.2 s           53,630,668           160,892,004             44.2 s
+
+**The version a 1% change writes fell a hundredfold, 53.6 MB to 0.54 MB**, and the store's
+three versions (the first walk, the journal's, the walk after) from 160.9 MB to 54.7 MB: the
+first is whole, the two after deltas. **The time did not separate**: the first pair halved, the
+second, run back to back, took 17 s either way, and a walk of the same build moved from 121 to
+44 s between runs at this load. So on tmpfs the whole version written was not what sec 2072's
+31.6 s was: the scan's time is the last version read three times and hashed each time (sec
+2072's passes), which a delta does not change -- it reads the whole version under it and the
+deltas on it. That reading is the next cut (below). On a disk, where 54 MB a night is written
+and kept for every version, the bytes are the gain.
+
+### The deltas and the watcher tested
+
+`file_catalog_test` (208 checks): a tree of 60 files scanned into a store keeping deltas (two
+at most, a share of 50%) and into one keeping every version whole, the same changes into both
+-- bytes, a mode, a file gone, one new, one unreadable (not as root): **each version of the
+first read whole is the second's, path by path, in every state bit and fact**; version 2 a
+delta on 1 under a quarter of the whole one's bytes, its gone path given by no reading; 3 a delta
+two deep; 4 whole after two; 6, past the share, written whole and no working file left; 2 and
+5 still read as they were after; the delta two deep restored and scanned again the same; and
+**a base written over** (the whole store's version 1 copied in under the same number) refused,
+read and restored. The history's whole version under its deltas damaged by one letter: it and
+the delta on it refused. `catalog_sync_test`: a version kept as a delta at the source pulled
+whole. `catalog_journal_test` unchanged, its journal scans writing deltas now and agreeing with
+walks into fresh stores as before. `tool/live_catalog_watch.py` (in `make livecheck`): a to f
+of its header -- the setting begins a watcher listed by both legs, a change read by its
+journal into a delta that `catalog-list`, `catalog-diff` and `catalog-restore` read whole, the
+watcher killed and begun again, the setting removed leaving no journal, the node SIGKILLed
+taking its watcher. **At 99d9e09b it fails at once**: `fuzznet: no command catalog-watches`.
+
+Sabotage, each applied by hand and caught: `file-catalog-delta-same-unchecked`,
+`-gone-unwritten`, `-base-unbound`, `-share-ignored`, `-depth-unbounded` (file_catalog_test),
+`file-catalog-delta-served-as-is` (catalog_sync_test), `catalog-watch-not-begun-again`,
+`catalog-watch-outlives-node`, `catalog-watch-setting-gone-kept` (live_catalog_watch c, f, e).
+
+### What the deltas and the watcher leave
+
+- A pull of deltas between stores that hold the base: today every pull moves a whole version.
+- The scan by the journal still reads the last version three times; reading it once, holding
+  the marks' regions, is the next cut.
+- A view of the file catalog in the GUI, with the watcher's line in it.
+- diskcfgd told of `catalog/watch/` and of `--full-every`/`--full-share` (not done here).

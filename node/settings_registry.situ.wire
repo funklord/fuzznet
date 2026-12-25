@@ -72,6 +72,7 @@ registry node
   key="call/ring" cell=duration default="45s" max=600 min=5 scope=estate\x20|\x20host
   key="call/ring-burst" cell=count default="10" max=1000 min=1 scope=estate\x20|\x20host
   key="call/ring-refill" cell=duration default="1m" max=86400 min=1 scope=estate\x20|\x20host
+  key="catalog/watch/" cell=text family display=advanced max_size=256 min_size=5 scope=host
   key="contact/checked/" cell=text family display=verb max_size=81 min_size=62 scope=estate
   key="contact/name/" cell=text family display=verb max_size=96 min_size=1 scope=estate
   key="group/member" cell=text max_size=255 min_size=1 scope=host

@@ -54,12 +54,6 @@ typedef enum fzn_file_catalog_hearing {
 #define FZN_FILE_CATALOG_JOURNAL_MAX (256u * 1024u * 1024u)
 #define FZN_FILE_CATALOG_WATCHES_MAX (1024u * 1024u)
 
-typedef struct fzn_file_catalog_watch_opts {
-	fzn_file_catalog_hearing_t hearing;
-	uint64_t journal_max; /* bytes of marks, 0 for FZN_FILE_CATALOG_JOURNAL_MAX */
-	uint64_t watches_max; /* inotify's directories, 0 for FZN_FILE_CATALOG_WATCHES_MAX */
-} fzn_file_catalog_watch_opts_t;
-
 typedef struct fzn_file_catalog_watch_state {
 	fzn_file_catalog_hearing_t how;
 	uint64_t watched;   /* directories watched (inotify) */
@@ -69,6 +63,18 @@ typedef struct fzn_file_catalog_watch_state {
 
 /* Told once the watcher hears everything: from then a scan's cut holds. */
 typedef void (*fzn_file_catalog_watch_ready_fn)(void *ctx, const fzn_file_catalog_watch_state_t *state);
+
+/* Every this many directories watched while inotify's watches are put on
+ * the tree, `progress` is told (sec 2083): a tree of millions takes a
+ * while, and whoever runs the watcher says how far it has come. */
+#define FZN_FILE_CATALOG_WATCH_PROGRESS 1024u
+
+typedef struct fzn_file_catalog_watch_opts {
+	fzn_file_catalog_hearing_t hearing;
+	uint64_t journal_max; /* bytes of marks, 0 for FZN_FILE_CATALOG_JOURNAL_MAX */
+	uint64_t watches_max; /* inotify's directories, 0 for FZN_FILE_CATALOG_WATCHES_MAX */
+	fzn_file_catalog_watch_ready_fn progress; /* NULL for none; given the watch's ctx */
+} fzn_file_catalog_watch_opts_t;
 
 /*
  * WATCH `root` for the store until `*stop` is set (a signal handler's

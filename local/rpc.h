@@ -2718,4 +2718,32 @@ int fzn_rpc_catalog_grants_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_
 int fzn_rpc_catalog_pull(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *into, uint64_t at);
 int fzn_rpc_catalog_pull_state(fzn_rpc_t *c, fzn_rpc_catalog_pull_state_t *out);
 
+/* THE CHANGE JOURNALS' WATCHERS THE NODE KEEPS, sec 2083: one for each
+ * `catalog/watch/NAME` setting this host set itself (`STORE ROOT`), begun
+ * again whenever it stops. `_watches_each` gives each as it stands: its
+ * name, root and store; starting (its watches being put on the tree,
+ * WATCHED so far), watching, waiting to be begun again (WHY its last stop),
+ * or stopping as its setting went; how it hears; its process, 0 while none
+ * runs; how often it was begun; how long it has stood so. The node's own
+ * user's alone. */
+typedef enum fzn_rpc_catalog_watch_state {
+	FZN_RPC_CATALOG_WATCH_STARTING = 1,
+	FZN_RPC_CATALOG_WATCH_WATCHING = 2,
+	FZN_RPC_CATALOG_WATCH_WAITING = 3,
+	FZN_RPC_CATALOG_WATCH_STOPPING = 4
+} fzn_rpc_catalog_watch_state_t;
+
+typedef struct fzn_rpc_catalog_watch {
+	fzn_rpc_catalog_watch_state_t state;
+	int fanotify;  /* 1 fanotify, 0 inotify, -1 not said yet */
+	uint32_t pid, starts;
+	uint64_t since_ms, watched, unwatched;
+	char name[65];
+	char root[FZN_RPC_CATALOG_ROOT_MAX + 1];
+	char store[FZN_RPC_CATALOG_STORE_MAX + 1];
+	char why[FZN_RPC_CATALOG_WHY_MAX + 1];
+} fzn_rpc_catalog_watch_t;
+
+int fzn_rpc_catalog_watches_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_catalog_watch_t *w), void *ctx);
+
 #endif /* FZN_RPC_CLIENT_CALLS_H */

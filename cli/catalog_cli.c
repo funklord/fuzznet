@@ -52,6 +52,9 @@ const char fzn_catalog_cli_usage[] =
         "                      any directory in it) from the store, asking the node; --revoke\n"
         "                      takes it back. The node's own user's alone\n"
         "  catalog-grants      the hosts granted a catalog here\n"
+        "  catalog-watches     the journals' watchers the node keeps, one for each\n"
+        "                      catalog/watch/NAME setting of this host's own (STORE ROOT),\n"
+        "                      begun again whenever one stops: how each hears, how far it is\n"
         "  catalog-pull --from HOST --root PATH --into DIR [--at N]\n"
         "                      version N (the newest) of the catalog of PATH on HOST, and every\n"
         "                      byte it names, into the store DIR, through the node; what DIR\n"
@@ -919,6 +922,43 @@ static int do_grants(const opts_t *o, fzn_rpc_t *node)
 	return node_refused(node, fzn_rpc_catalog_grants_each(node, grant_row, NULL));
 }
 
+static void watch_row(void *ctx, const fzn_rpc_catalog_watch_t *w)
+{
+	static const char *const STATES[] = { "?", "starting", "watching", "waiting", "stopping" };
+	const unsigned long long secs = (unsigned long long)(w->since_ms / 1000u);
+
+	(void)ctx;
+	printf("%s ", w->name);
+	put_path(stdout, w->root, strlen(w->root));
+	fputc(' ', stdout);
+	put_path(stdout, w->store, strlen(w->store));
+	printf(" %s", STATES[w->state >= 1 && w->state <= 4 ? w->state : 0]);
+	if (w->state == FZN_RPC_CATALOG_WATCH_STARTING)
+		printf(tr(", putting its watches on the tree: %llu directories so far, %llu s"),
+		       (unsigned long long)w->watched, secs);
+	else if (w->state == FZN_RPC_CATALOG_WATCH_WATCHING)
+		printf(tr(" by %s for %llu s, %llu directories watched%s"), w->fanotify > 0 ? "fanotify" : "inotify", secs,
+		       (unsigned long long)w->watched,
+		       w->unwatched ? tr(" and some not, so each scan walks the whole tree") : "");
+	else if (w->state == FZN_RPC_CATALOG_WATCH_WAITING)
+		printf(tr(" to be begun again, %llu s"), secs);
+	if (w->pid)
+		printf(tr(", pid %u"), (unsigned)w->pid);
+	printf(tr(", begun %u times"), (unsigned)w->starts);
+	if (w->why[0])
+		printf(tr(": %s"), w->why);
+	fputc('\n', stdout);
+}
+
+static int do_watches(const opts_t *o, fzn_rpc_t *node)
+{
+	if (o->n_args || o->host || o->root) {
+		say("%s", tr("catalog-watches takes nothing\n"));
+		return 2;
+	}
+	return node_refused(node, fzn_rpc_catalog_watches_each(node, watch_row, NULL));
+}
+
 /* WHERE THE NODE'S PULL STANDS, said on stderr as it moves, until it ends. */
 static int pull_wait(fzn_rpc_t *node, const opts_t *o)
 {
@@ -1015,20 +1055,21 @@ int fzn_catalog_cli(int argc, char **argv, const char *program, fzn_rpc_t *node)
 	int scan = strcmp(cmd, "catalog-scan") == 0, list = strcmp(cmd, "catalog-list") == 0,
 	    diff = strcmp(cmd, "catalog-diff") == 0, restore = strcmp(cmd, "catalog-restore") == 0,
 	    grant = strcmp(cmd, "catalog-grant") == 0, grants = strcmp(cmd, "catalog-grants") == 0,
-	    pull = strcmp(cmd, "catalog-pull") == 0, watch = strcmp(cmd, "catalog-watch") == 0;
+	    pull = strcmp(cmd, "catalog-pull") == 0, watch = strcmp(cmd, "catalog-watch") == 0,
+	    watches = strcmp(cmd, "catalog-watches") == 0;
 
-	if (!scan && !list && !diff && !restore && !grant && !grants && !pull && !watch)
+	if (!scan && !list && !diff && !restore && !grant && !grants && !pull && !watch && !watches)
 		return -1;
 	if (program)
 		g_program = program;
-	if ((rc = parse(argc, argv, &o, list || restore || pull, scan, grant || grants || pull, watch)) != 0) {
+	if ((rc = parse(argc, argv, &o, list || restore || pull, scan, grant || grants || pull || watches, watch)) != 0) {
 		free(o.args);
 		return rc;
 	}
 	if (o.help) {
 		fputs(fzn_catalog_cli_usage, stdout);
 		rc = 0;
-	} else if ((grant || grants || pull) && !node) {
+	} else if ((grant || grants || pull || watches) && !node) {
 		say("%s", tr("no node is named to ask\n"));
 		rc = 1;
 	} else {
@@ -1039,6 +1080,7 @@ int fzn_catalog_cli(int argc, char **argv, const char *program, fzn_rpc_t *node)
 		     : restore ? do_restore(&o)
 		     : grant   ? do_grant(&o, node)
 		     : grants  ? do_grants(&o, node)
+		     : watches ? do_watches(&o, node)
 		               : do_pull(&o, node);
 	}
 	free(o.args);

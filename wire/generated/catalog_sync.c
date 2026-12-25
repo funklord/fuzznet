@@ -8,6 +8,8 @@
 
 #include "catalog_sync.h"
 
+static situ_err_t fzn_catalog_sync_watch_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+
 situ_err_t fzn_catalog_sync_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -417,6 +419,126 @@ situ_err_t fzn_catalog_sync_pull_row_validate(situ_view_t view)
 	return fzn_catalog_sync_pull_row_check(view, NULL);
 }
 
+situ_err_t fzn_catalog_sync_watch_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[3];
+
+		if (fzn_catalog_sync_watch_row_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
+
+	if (view.limit < FZN_CATALOG_SYNC_WATCH_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.state: `watch_state` rejects unknown values (section 8.7) */
+	if (!fzn_catalog_sync_watch_state_is_known(fzn_catalog_sync_watch_row_state_get(view))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.how: `watch_hearing` rejects unknown values (section 8.7) */
+	if (!fzn_catalog_sync_watch_hearing_is_known(fzn_catalog_sync_watch_row_how_get(view))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_HOW_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.name_len [min = 1] */
+	if (fzn_catalog_sync_watch_row_name_len_get(view) < 1) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.name_len [max = 64] */
+	if (fzn_catalog_sync_watch_row_name_len_get(view) > 64) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.name: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 35u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u])))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.root_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_catalog_sync_watch_row_root_len_offset(view), 2u)) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_ROOT_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.root_len [max = 4096] */
+	if (fzn_catalog_sync_watch_row_root_len_get(view) > 4096) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_ROOT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.root: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_catalog_sync_watch_row_root_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get(view))))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_ROOT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.store_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_catalog_sync_watch_row_store_len_offset(view), 2u)) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STORE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.store_len [max = 2999] */
+	if (fzn_catalog_sync_watch_row_store_len_get(view) > 2999) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STORE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.store: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_catalog_sync_watch_row_store_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_store_len_get(view))))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STORE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.why_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_catalog_sync_watch_row_why_len_offset(view), 2u)) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_WHY_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.why_len [max = 300] */
+	if (fzn_catalog_sync_watch_row_why_len_get(view) > 300) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_WHY_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.why: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_catalog_sync_watch_row_why_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_why_len_get(view))))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_WHY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_catalog_sync_watch_row_validate(situ_view_t view)
+{
+	return fzn_catalog_sync_watch_row_check(view, NULL);
+}
+
 situ_err_t fzn_catalog_sync_message_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -449,12 +571,12 @@ situ_err_t fzn_catalog_sync_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_catalog_sync_message_op_get(view) == 1u ? (fzn_catalog_sync_message_body_version_ask_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 2u ? 105u : (fzn_catalog_sync_message_op_get(view) == 3u ? (fzn_catalog_sync_message_body_blob_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 128u ? (fzn_catalog_sync_message_body_grant_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 129u ? (fzn_catalog_sync_message_body_revoke_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 130u ? 0u : (fzn_catalog_sync_message_op_get(view) == 131u ? (fzn_catalog_sync_message_body_grant_row_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 132u ? (fzn_catalog_sync_message_body_pull_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 133u ? 0u : (fzn_catalog_sync_message_op_get(view) == 134u ? (fzn_catalog_sync_message_body_pull_row_extent(view)) : 0u)))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_catalog_sync_message_op_get(view) == 1u ? (fzn_catalog_sync_message_body_version_ask_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 2u ? 105u : (fzn_catalog_sync_message_op_get(view) == 3u ? (fzn_catalog_sync_message_body_blob_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 128u ? (fzn_catalog_sync_message_body_grant_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 129u ? (fzn_catalog_sync_message_body_revoke_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 130u ? 0u : (fzn_catalog_sync_message_op_get(view) == 131u ? (fzn_catalog_sync_message_body_grant_row_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 132u ? (fzn_catalog_sync_message_body_pull_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 133u ? 0u : (fzn_catalog_sync_message_op_get(view) == 134u ? (fzn_catalog_sync_message_body_pull_row_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 135u ? 0u : (fzn_catalog_sync_message_op_get(view) == 136u ? (fzn_catalog_sync_message_body_watch_row_extent(view)) : 0u)))))))))))))) {
 		*which = FZN_CATALOG_SYNC_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.version_ask, op.version, op.blob, op.grant, op.revoke, op.grants, op.grant_row, op.pull, op.pull_state, op.pull_row, and `default: error` for the rest. */
-	if (fzn_catalog_sync_message_op_get(view) != 1u && fzn_catalog_sync_message_op_get(view) != 2u && fzn_catalog_sync_message_op_get(view) != 3u && fzn_catalog_sync_message_op_get(view) != 128u && fzn_catalog_sync_message_op_get(view) != 129u && fzn_catalog_sync_message_op_get(view) != 130u && fzn_catalog_sync_message_op_get(view) != 131u && fzn_catalog_sync_message_op_get(view) != 132u && fzn_catalog_sync_message_op_get(view) != 133u && fzn_catalog_sync_message_op_get(view) != 134u) {
+	/* message.body: an arm for op.version_ask, op.version, op.blob, op.grant, op.revoke, op.grants, op.grant_row, op.pull, op.pull_state, op.pull_row, op.watches, op.watch_row, and `default: error` for the rest. */
+	if (fzn_catalog_sync_message_op_get(view) != 1u && fzn_catalog_sync_message_op_get(view) != 2u && fzn_catalog_sync_message_op_get(view) != 3u && fzn_catalog_sync_message_op_get(view) != 128u && fzn_catalog_sync_message_op_get(view) != 129u && fzn_catalog_sync_message_op_get(view) != 130u && fzn_catalog_sync_message_op_get(view) != 131u && fzn_catalog_sync_message_op_get(view) != 132u && fzn_catalog_sync_message_op_get(view) != 133u && fzn_catalog_sync_message_op_get(view) != 134u && fzn_catalog_sync_message_op_get(view) != 135u && fzn_catalog_sync_message_op_get(view) != 136u) {
 		*which = FZN_CATALOG_SYNC_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -648,6 +770,44 @@ situ_err_t fzn_catalog_sync_message_check(situ_view_t view, uint32_t *which)
 			return got;
 		}
 	}
+	/* message.body.watches: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_catalog_sync_message_op_get(view) != 135u) ? fzn_catalog_sync_message_body_watches_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_catalog_sync_nothing_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CATALOG_SYNC_MESSAGE_BODY_WATCHES_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.watch_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_catalog_sync_message_op_get(view) != 136u) ? fzn_catalog_sync_message_body_watch_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_catalog_sync_watch_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CATALOG_SYNC_MESSAGE_BODY_WATCH_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
 	return SITU_OK;
 }
 
@@ -656,3 +816,176 @@ situ_err_t fzn_catalog_sync_message_validate(situ_view_t view)
 	return fzn_catalog_sync_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_catalog_sync_watch_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_root_len = 0u;
+	uint32_t o_root = 0u;
+	uint32_t o_store_len = 0u;
+	uint32_t o_store = 0u;
+	uint32_t o_why_len = 0u;
+	uint32_t o_why = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_CATALOG_SYNC_WATCH_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	marks[2] = view.limit;
+	if (35u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 35u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_root_len = at;
+	marks[0] = o_root_len;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_root = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get_from(view, marks[0])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_store_len = at;
+	marks[1] = o_store_len;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_store = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_store_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_why_len = at;
+	marks[2] = o_why_len;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_why = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_why_len_get_from(view, marks[2])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CATALOG_SYNC_WATCH_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.state: `watch_state` rejects unknown values (section 8.7) */
+	if (!fzn_catalog_sync_watch_state_is_known(fzn_catalog_sync_watch_row_state_get(view))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.how: `watch_hearing` rejects unknown values (section 8.7) */
+	if (!fzn_catalog_sync_watch_hearing_is_known(fzn_catalog_sync_watch_row_how_get(view))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_HOW_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.name_len [min = 1] */
+	if (fzn_catalog_sync_watch_row_name_len_get(view) < 1) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.name_len [max = 64] */
+	if (fzn_catalog_sync_watch_row_name_len_get(view) > 64) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.name: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 35u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u])))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.root_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_root_len, 2u)) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_ROOT_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.root_len [max = 4096] */
+	if (fzn_catalog_sync_watch_row_root_len_get_from(view, o_root_len) > 4096) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_ROOT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.root: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_root) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_root_len_get_from(view, o_root_len))))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_ROOT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.store_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_store_len, 2u)) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STORE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.store_len [max = 2999] */
+	if (fzn_catalog_sync_watch_row_store_len_get_from(view, o_store_len) > 2999) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STORE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.store: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_store) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_store_len_get_from(view, o_store_len))))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_STORE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.why_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_why_len, 2u)) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_WHY_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* watch_row.why_len [max = 300] */
+	if (fzn_catalog_sync_watch_row_why_len_get_from(view, o_why_len) > 300) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_WHY_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* watch_row.why: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_why) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_catalog_sync_watch_row_why_len_get_from(view, o_why_len))))) {
+		*which = FZN_CATALOG_SYNC_WATCH_ROW_WHY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}

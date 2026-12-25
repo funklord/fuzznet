@@ -24540,6 +24540,7 @@ struct catalog_answer {
 	void *ctx;
 	fzn_rpc_catalog_pull_state_t *state;
 	int have_state;
+	void (*each_watch)(void *ctx, const fzn_rpc_catalog_watch_t *w);
 };
 
 static void catalog_each(void *ctx, const uint8_t *msg, size_t len) {
@@ -24650,6 +24651,51 @@ int fzn_rpc_catalog_grants_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_
 	memset(&a, 0, sizeof a);
 	a.row = catalog_grant_row;
 	a.each = each;
+	a.ctx = ctx;
+	return catalog_binary(c, req, sizeof req, &a);
+}
+
+static void catalog_watch_row(struct catalog_answer *a, situ_view_t v) {
+	fzn_rpc_catalog_watch_t w;
+	situ_view_t b;
+	size_t root_len, store_len, why_len, name_len;
+	int how;
+	if (fzn_catalog_sync_message_op_get(v) != FZN_CATALOG_SYNC_OP_WATCH_ROW
+	    || fzn_catalog_sync_message_body_watch_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	name_len = fzn_catalog_sync_watch_row_name_len(b);
+	root_len = fzn_catalog_sync_watch_row_root_len(b);
+	store_len = fzn_catalog_sync_watch_row_store_len(b);
+	why_len = fzn_catalog_sync_watch_row_why_len(b);
+	if (name_len >= sizeof w.name || root_len > FZN_RPC_CATALOG_ROOT_MAX || store_len > FZN_RPC_CATALOG_STORE_MAX
+	    || why_len > FZN_RPC_CATALOG_WHY_MAX) {
+		a->bad = 1;
+		return;
+	}
+	memset(&w, 0, sizeof w);
+	w.state = (fzn_rpc_catalog_watch_state_t)fzn_catalog_sync_watch_row_state_get(b);
+	how = (int)fzn_catalog_sync_watch_row_how_get(b);
+	w.fanotify = how == FZN_CATALOG_SYNC_WATCH_HEARING_FANOTIFY ? 1 : how == FZN_CATALOG_SYNC_WATCH_HEARING_INOTIFY ? 0 : -1;
+	w.pid = fzn_catalog_sync_watch_row_pid_get(b);
+	w.starts = fzn_catalog_sync_watch_row_starts_get(b);
+	w.since_ms = fzn_catalog_sync_watch_row_since_ms_get(b);
+	w.watched = fzn_catalog_sync_watch_row_watched_get(b);
+	w.unwatched = fzn_catalog_sync_watch_row_unwatched_get(b);
+	memcpy(w.name, fzn_catalog_sync_watch_row_name_ptr(b), name_len);
+	memcpy(w.root, fzn_catalog_sync_watch_row_root_ptr(b), root_len);
+	memcpy(w.store, fzn_catalog_sync_watch_row_store_ptr(b), store_len);
+	memcpy(w.why, fzn_catalog_sync_watch_row_why_ptr(b), why_len);
+	if (a->each_watch) a->each_watch(a->ctx, &w);
+}
+
+int fzn_rpc_catalog_watches_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_catalog_watch_t *w), void *ctx) {
+	static const uint8_t req[] = { FZN_CMD_CATALOG, FZN_CATALOG_SYNC_OP_WATCHES };
+	struct catalog_answer a;
+	memset(&a, 0, sizeof a);
+	a.row = catalog_watch_row;
+	a.each_watch = each;
 	a.ctx = ctx;
 	return catalog_binary(c, req, sizeof req, &a);
 }

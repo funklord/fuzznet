@@ -6846,7 +6846,8 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
                        $(BUILD_DIR)/spool/plan.o $(BUILD_DIR)/spool/transfer.o \
                        $(BUILD_DIR)/blob/blob.o \
                        $(BUILD_DIR)/file_catalog/sync.o $(BUILD_DIR)/file_catalog/version.o \
-                       $(BUILD_DIR)/wire/generated/catalog_sync.o $(BUILD_DIR)/wire/generated/file_catalog_row.o
+                       $(BUILD_DIR)/wire/generated/catalog_sync.o $(BUILD_DIR)/wire/generated/file_catalog_row.o \
+                       $(BUILD_DIR)/file_catalog/journal.o $(BUILD_DIR)/wire/generated/catalog_journal.o
 
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
@@ -9572,6 +9573,8 @@ endif
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_file_catalog_journal.py $(BUILD_DIR)/fuzznet
 	@# THE FILE CATALOG PULLED BY ANOTHER HOST, granted, resumed, refused (sec 2056).
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_catalog_pull.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@# THE NODE KEEPING A JOURNAL'S WATCHER, AND VERSIONS AS DELTAS (sec 2083).
+	@TMPDIR=/dev/shm timeout 360 python3 tool/live_catalog_watch.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 150 python3 tool/live_face.py $(FUZZNETD)
 	@timeout 560 python3 tool/live_ext.py $(EXT_DAEMON) $(FUZZNETD)
 	@timeout 300 python3 tool/live_visit_ext.py $(EXT_DAEMON) $(BUILD_DIR)/fuzznet
