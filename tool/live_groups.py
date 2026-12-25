@@ -21,7 +21,8 @@ not know each other.
        and B, which is not C's contact, files it through A, as C's (sec 629)
     dr B's read mark among the group's lines makes A's line `read` (sec 1273)
     du A's line taken back is let go at A and at B, found under B's filed
-       id, and the unsend is listed at neither (sec 1284)
+       id, and the unsend is listed at neither (sec 1284); its edit goes
+       with it at both, and none is taken after it (sec 2080)
     d1 A's next line, filed by a running B, raises `event message` naming the
        group at B's subscriber (sec 891)
     d0 `get group family water` at A: B and C each said they hold all of A's
@@ -366,6 +367,17 @@ def main(argv):
 			if shared != filed or shared == "a3" * 16:
 				raise failed("du: A lists its line as %s and B files it as %s, where one id was wanted"
 				             % (shared, filed))
+			# AND ITS EDIT, sec 2080: A's line changed before it is taken
+			# back -- the new words go with it, at A and at B.
+			expect(socks["a"], "a", "add message @family out %s fzn:edit/%s%%20changed_by_a" % ("a4" * 16, shared),
+			       "ok")
+			for rnd in range(ROUNDS + 2):
+				if "changed_by_a" in ask(socks["b"], "list message @" + names["b"]):
+					break
+				for who in ("a", "b"):
+					turn(who, "%s-due%d" % (who, rnd))
+			if "changed_by_a" not in ask(socks["b"], "list message @" + names["b"]):
+				raise failed("du: A's edit never reached B")
 			expect(socks["a"], "a", "remove message @family " + shared, "ok")
 			if a_state(shared) != "unsent":
 				raise failed("du: A's group line taken back lists as %r at A" % a_state(shared))
@@ -379,7 +391,15 @@ def main(argv):
 				             % ask(socks["b"], "list message @" + names["b"])[:400])
 			if "fzn:unsend" in ask(socks["b"], "list message @" + names["b"]) + ask(socks["a"], "list message @family"):
 				raise failed("du: an unsend was listed as a line")
-			print("livecheck: du: A's group line taken back, let go at A and at B, the unsend listed at neither")
+			for who, conversation in (("a", "@family"), ("b", "@" + names["b"])):
+				held = ask(socks[who], "list message " + conversation)
+				if "changed_by_a" in held or "fzn:edit/" + shared in held:
+					raise failed("du: %s kept the edit of A's line taken back: %r" % (who.upper(), held[:400]))
+			late = ask(socks["a"], "add message @family out %s fzn:edit/%s%%20too_late" % ("a5" * 16, shared))
+			if late.startswith("ok"):
+				raise failed("du: A changed its line after taking it back: %r" % late)
+			print("livecheck: du: A's group line taken back, let go at A and at B with its edit, the unsend "
+			      "listed at neither, and no edit after it")
 
 			# d0: A MEMBER'S HIGH WATER, sec 911: what each host's sync said it
 			# holds of A's lines. Asked of A only, so a round of B and C says it.

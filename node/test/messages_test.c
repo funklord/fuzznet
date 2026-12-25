@@ -2027,6 +2027,10 @@ static void test_a_line_taken_back_across(void)
 	snprintf(line, sizeof(line), "add message %s out 84848484848484848484848484848484 fzn:unsend/83838383838383838383838383838383", to);
 	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("malformed "),
 	      "an unsend written as a line's text was taken");
+	/* NOR AN EDIT OF A LINE TAKEN BACK, sec 2080. */
+	snprintf(line, sizeof(line),
+	         "add message %s out 86868686868686868686868686868686 fzn:edit/81818181818181818181818181818181%%20later", to);
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("denied "), "a line taken back was changed after");
 	/* IN A GROUP, sec 1285: this user's line listed under the id the other
 	 * members file it by, the hash of its writing host and its id, and
 	 * taken back by that id. */
@@ -2048,10 +2052,28 @@ static void test_a_line_taken_back_across(void)
 		CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message @crew") && strstr(reply, shared_hex)
 		              && !strstr(reply, own_hex),
 		      "this user's group line was not listed under the id the members file it by");
+		/* ITS EDIT, BY THE SHARED ID, goes with it, sec 2080. */
+		{
+			char edit[FZN_MESSAGE_TEXT_MAX + 1u];
+			uint8_t edit_id[FZN_MESSAGE_ID_LEN];
+			size_t n = fzn_message_edit_write(members_id, "crew-changed", 12u, edit, sizeof(edit));
+
+			memset(edit_id, 0x94, sizeof(edit_id));
+			CHECK(n && fzn_messages_write(&S.nm.m, group, FZN_MESSAGE_OUT, edit_id, clock_ms, edit, n)
+			                   == FZN_MESSAGES_OK
+			              && verb(&S, FZN_ORIGIN_SAME_USER, "list message @crew") && strstr(reply, "crew-changed"),
+			      "fixture: this user's group line changed, by its shared id");
+		}
 		snprintf(line, sizeof(line), "remove message @crew %s", shared_hex);
 		CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("ok")
 		              && state_of_line(&S, group, 0x91, FZN_MESSAGE_OUT, &found) == FZN_MESSAGE_UNSENT,
 		      "this user's group line was not taken back by its shared id");
+		CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message @crew") && !strstr(reply, "crew-changed"),
+		      "the edit of a group line taken back was kept, or listed");
+		snprintf(line, sizeof(line), "add message @crew out 95959595959595959595959595959595 fzn:edit/%s%%20later",
+		         shared_hex);
+		CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("denied "),
+		      "a group line taken back was changed after");
 		/* READ AT THIS USER'S OWN NEWEST LINE BY ITS LISTED ID, sec 1354:
 		 * a member's line in, then this user's; read up to the listed
 		 * newest, nothing is unread -- kept as given, the shared id named

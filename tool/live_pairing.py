@@ -15,7 +15,8 @@ A asks, B is asked, C asks and is turned away.
        and offers B's, which is A's answer; A writes a line to B and it is
        delivered, and B files it under A's root; A lists nobody as asked
     b3 unsend (sec 1284): with it on at both ends, A's line taken back is
-       let go at A and at B, and the unsend is listed at neither
+       let go at A and at B, and the unsend is listed at neither; its edit
+       goes with it at both, and none is taken after it (sec 2080)
     c  C asks too; said again, it keeps the time it was first received (sec
        1799); B rejects it (`remove request ROOT`) and lists none -- and
        still none after C's next round sends it again (sec 858)
@@ -122,6 +123,8 @@ LINE3 = "53" * 16
 LINE4 = "54" * 16
 LINE5 = "55" * 16
 LINE6 = "56" * 16
+LINE7 = "57" * 16
+LINE8 = "58" * 16
 PREKEY_HOST = slice(4, 68)
 
 
@@ -325,6 +328,11 @@ def main(argv):
 			expect(socks["a"], "a", "add message bob out %s oops" % LINE6, "ok")
 			waited(lambda: LINE6 in ask(socks["b"], "list message " + keys["a"]),
 			       "A's line to take back never reached B", within(130.0))
+			# AND ITS EDIT, sec 2080: changed before it is taken back, the
+			# new words go with it, at A and at B.
+			expect(socks["a"], "a", "add message bob out %s fzn:edit/%s%%20oops_changed" % (LINE7, LINE6), "ok")
+			waited(lambda: "oops_changed" in ask(socks["b"], "list message " + keys["a"]),
+			       "A's edit of the line to take back never reached B", within(130.0))
 			expect(socks["a"], "a", "remove message bob " + LINE6, "ok")
 			if state_of(socks["a"], "bob", LINE6) != "unsent":
 				raise failed("b3: A's line taken back lists as %r at A" % state_of(socks["a"], "bob", LINE6))
@@ -332,7 +340,15 @@ def main(argv):
 			       "B never let A's line go", within(130.0))
 			if not no_unsend(socks["a"], "bob") or not no_unsend(socks["b"], keys["a"]):
 				raise failed("b3: an unsend was listed as a line")
-			print("livecheck: b3: a line taken back, let go at both ends, the unsend listed at neither")
+			for who, conversation in (("a", "bob"), ("b", keys["a"])):
+				held = ask(socks[who], "list message " + conversation)
+				if "oops_changed" in held or LINE7 in held:
+					raise failed("b3: %s kept the edit of A's line taken back: %r" % (who.upper(), held[:400]))
+			late = ask(socks["a"], "add message bob out %s fzn:edit/%s%%20too_late" % (LINE8, LINE6))
+			if late.startswith("ok"):
+				raise failed("b3: A changed its line after taking it back: %r" % late)
+			print("livecheck: b3: a line taken back, let go at both ends with its edit, the unsend listed at "
+			      "neither, and no edit after it")
 
 			# c: C asks; B turns it away.
 			got = ask(socks["c"], "add contact bob " + card)

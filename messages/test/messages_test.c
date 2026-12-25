@@ -2369,6 +2369,182 @@ static void test_a_month_forgotten_leaves_shells(void)
 	      "forgetting x's September leaves its line listed as a shell, and nothing else");
 }
 
+/* WHETHER `words` ARE IN ANY ROW `d` KEEPS, opened -- the journal's records
+ * are sealed, so only a row kept open can hold them. */
+static int words_kept(device_t *d, const char *words)
+{
+	size_t i, n = strlen(words), k;
+
+	for (i = 0; i < ROWS; i++)
+		for (k = 0; d->store.rows[i].used && k + n <= d->store.rows[i].len; k++)
+			if (memcmp(d->store.rows[i].bytes + k, words, n) == 0)
+				return 1;
+	return 0;
+}
+
+/* Whether `d` lists anything in `contact` whose text holds `words`, or the
+ * line `n`. */
+static int listed(device_t *d, const uint8_t *contact, const char *words, uint8_t n)
+{
+	size_t i;
+
+	if (!list(d, contact, 0u, FZN_MESSAGES_PAGE_MAX))
+		return 1;
+	for (i = 0; i < count; i++)
+		if (strstr(page[i].text, words) || page[i].id[0] == n)
+			return 1;
+	return 0;
+}
+
+/* An edit `n` of the line `named`, its new words `words`, written on `d`. */
+static int write_edit(device_t *d, const uint8_t *contact, uint8_t direction, uint8_t n, uint8_t named,
+                      const char *words)
+{
+	char text[FZN_MESSAGE_TEXT_MAX + 1u];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t len;
+
+	id_of(id, named);
+	len = fzn_message_edit_write(id, words, strlen(words), text, sizeof(text));
+	id_of(id, n);
+	return len && fzn_messages_write(&d->m, contact, direction, id, clock_ms, text, len) == FZN_MESSAGES_OK;
+}
+
+/* Y A GROUP IN THESE CASES: this user's line there is named by its id
+ * with every byte's top bit turned, as a host's hash names it (sec 1285). */
+static int shared_in_y(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                       const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t out[FZN_MESSAGE_ID_LEN])
+{
+	size_t i;
+
+	(void)ctx;
+	(void)device;
+	if (memcmp(contact, Y, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	for (i = 0; i < FZN_MESSAGE_ID_LEN; i++)
+		out[i] = id[i] ^ 0x80u;
+	return 1;
+}
+
+/* EVERY EDIT OF A LINE TAKEN BACK GOES WITH IT, sec 2080: its writer's,
+ * at this device and the user's other, one to one -- this user's and the
+ * contact's -- and in a group by the id the members name this user's line
+ * by; one kept after, from either way, let go as it comes; a reindex
+ * brings none back; this user's edit of the contact's line was never
+ * honoured and stays; and a store whose lines were taken back before has
+ * their edits let go once, by the upgrade. Nothing counted unread. */
+static void test_edits_go_with_their_line(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t marks = 0, unread = 9u;
+	int more_unread = 0, rebuilt = 0;
+
+	setup();
+	A.m.shared_id = shared_in_y;
+	B.m.shared_id = shared_in_y;
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "oops") && write_edit(&A, X, FZN_MESSAGE_OUT, 2u, 1u, "mine-changed")
+	              && write_line(&A, X, FZN_MESSAGE_IN, 3u, "theirs")
+	              && write_edit(&A, X, FZN_MESSAGE_IN, 4u, 3u, "theirs-changed")
+	              && write_edit(&A, X, FZN_MESSAGE_OUT, 5u, 3u, "mine-of-theirs")
+	              && write_line(&A, X, FZN_MESSAGE_OUT, 6u, "fine"),
+	      "fixture: a line of each, each edited by its writer, and the contact's by this user");
+	sync_b();
+	{
+		uint8_t key[FZN_CONVERSATION_KEY_LEN];
+		const uint32_t epoch = fzn_message_epoch_of(clock_ms);
+
+		CHECK(fzn_messages_key_get(&A.m, X, epoch, A.pub, key)
+		              && fzn_messages_key_take(&B.m, X, epoch, A.pub, key) == FZN_MESSAGES_OK
+		              && words_kept(&B, "mine-changed") && words_kept(&B, "theirs-changed"),
+		      "fixture: A's key carried to B, which holds the edits");
+	}
+	id_of(id, 1u);
+	CHECK(fzn_messages_unsend(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGES_OK && !words_kept(&A, "mine-changed")
+	              && !listed(&A, X, "mine-changed", 2u),
+	      "an edit of this user's line taken back kept its words, or was listed");
+	id_of(id, 3u);
+	CHECK(fzn_messages_unsend(&A.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGES_OK && !words_kept(&A, "theirs-changed")
+	              && !listed(&A, X, "theirs-changed", 4u),
+	      "an edit of the contact's line taken back kept its words, or was listed");
+	CHECK(words_kept(&A, "mine-of-theirs") && list(&A, X, 0u, 8u) && count == 4u
+	              && is_line(0, 6u, FZN_MESSAGE_OUT, "fine"),
+	      "this user's edit of the contact's line, never honoured, went too, or a line was lost");
+	sync_b();
+	CHECK(!words_kept(&B, "mine-changed") && !words_kept(&B, "theirs-changed") && !listed(&B, X, "changed", 2u)
+	              && !listed(&B, X, "changed", 4u),
+	      "the user's other device kept the edits of the lines taken back");
+	/* KEPT AFTER: a late edit of each, delivered or written here. */
+	CHECK(write_edit(&A, X, FZN_MESSAGE_IN, 7u, 3u, "late-theirs") && write_edit(&A, X, FZN_MESSAGE_OUT, 8u, 1u, "late-mine")
+	              && !words_kept(&A, "late-theirs") && !words_kept(&A, "late-mine")
+	              && !listed(&A, X, "late-", 7u) && !listed(&A, X, "late-", 8u),
+	      "an edit that came after its line was taken back kept its words");
+	sync_b();
+	CHECK(!words_kept(&B, "late-theirs") && !words_kept(&B, "late-mine"),
+	      "an edit absorbed after its line was taken back kept its words");
+	CHECK(fzn_messages_unread(&A.m, X, &unread, &more_unread) == FZN_MESSAGES_OK && unread == 1u
+	              && fzn_messages_reindex(&A.m, &marks) == FZN_MESSAGES_OK && !words_kept(&A, "mine-changed")
+	              && !words_kept(&A, "theirs-changed") && !words_kept(&A, "late-theirs")
+	              && !listed(&A, X, "changed", 2u) && list(&A, X, 0u, 8u) && count == 4u,
+	      "an edit let go was counted unread -- the contact's line taken back is the one -- or a reindex "
+	      "brought it back");
+	/* IN A GROUP, this user's edit names the line by its shared id. */
+	CHECK(write_line(&A, Y, FZN_MESSAGE_OUT, 20u, "group-oops"), "fixture: a line in a group");
+	{
+		char text[FZN_MESSAGE_TEXT_MAX + 1u];
+		uint8_t shared[FZN_MESSAGE_ID_LEN];
+		size_t len;
+
+		id_of(id, 20u);
+		(void)shared_in_y(NULL, Y, A.pub, id, shared);
+		len = fzn_message_edit_write(shared, "group-changed", 13u, text, sizeof(text));
+		id_of(id, 21u);
+		CHECK(len && fzn_messages_write(&A.m, Y, FZN_MESSAGE_OUT, id, clock_ms, text, len) == FZN_MESSAGES_OK
+		              && words_kept(&A, "group-changed"),
+		      "fixture: its edit, by the shared id");
+		sync_b();
+		id_of(id, 20u);
+		CHECK(fzn_messages_unsend(&A.m, Y, FZN_MESSAGE_OUT, id) == FZN_MESSAGES_OK
+		              && !words_kept(&A, "group-changed") && !listed(&A, Y, "group-changed", 21u),
+		      "an edit of a group line taken back, by its shared id, kept its words");
+		sync_b();
+		CHECK(!words_kept(&B, "group-changed"), "the other device kept the edit of a group line taken back");
+		len = fzn_message_edit_write(shared, "group-late", 10u, text, sizeof(text));
+		id_of(id, 22u);
+		CHECK(len && fzn_messages_write(&A.m, Y, FZN_MESSAGE_OUT, id, clock_ms, text, len) == FZN_MESSAGES_OK
+		              && !words_kept(&A, "group-late"),
+		      "an edit of a group line written after it was taken back kept its words");
+	}
+	A.m.shared_id = NULL;
+	B.m.shared_id = NULL;
+
+	/* TAKEN BACK BEFORE THIS: marked, its unsend kept, its edit whole, in
+	 * a store upgraded before the mend -- let go by the next upgrade. */
+	setup();
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 11u, "before") && write_edit(&A, X, FZN_MESSAGE_OUT, 12u, 11u, "old-changed")
+	              && fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK,
+	      "fixture: a line and its edit, the store upgraded");
+	{
+		char text[FZN_MESSAGE_TEXT_MAX + 1u];
+		uint8_t row[32], nobody[FZN_PUBKEY_LEN], b[16];
+		size_t len = 0;
+
+		memset(nobody, 0, sizeof(nobody));
+		CHECK(index_row_of("uedits", nobody, row) && mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
+		              && len == 8u && mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row),
+		      "fixture: the mend's flag found and taken out, as before it");
+		id_of(id, 11u);
+		len = fzn_message_unsend_write(id, text, sizeof(text));
+		id_of(id, 13u);
+		CHECK(mark(&A, X, FZN_MESSAGE_OUT, 11u, FZN_MESSAGE_UNSENT) && len
+		              && fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, clock_ms, text, len) == FZN_MESSAGES_OK
+		              && words_kept(&A, "old-changed"),
+		      "fixture: the line taken back as before, its unsend kept after it and its edit whole");
+	}
+	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK && rebuilt == 0 && !words_kept(&A, "old-changed")
+	              && !listed(&A, X, "old-changed", 12u),
+	      "the upgrade left the edit of a line taken back before");
+}
+
 /* A LINE TAKEN BACK, sec 1284: its text let go, listed as a shell marked
  * unsent and its neighbour untouched; a delivery marked after it moves
  * nothing back; carried to the user's other device, which lets its own
@@ -3145,6 +3321,7 @@ int main(void)
 	test_reindex_rebuilds_from_nothing();
 	test_a_month_forgotten_leaves_shells();
 	test_a_line_taken_back();
+	test_edits_go_with_their_line();
 	test_a_line_from_a_device_taken_out();
 	test_a_line_disowned_by_its_writer();
 	test_forty_one_devices();

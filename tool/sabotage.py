@@ -37842,6 +37842,70 @@ SABOTAGES = [
 		"\tterm_unblock();\n\t/* A DAEMON WITH AN EXTENSION FOLLOWS",
 		"a follower dies by TERM, its socket and face copy left behind; live_face f only -- sec 2077",
 	),
+	# AN EDIT GOES WITH THE LINE TAKEN BACK, sec 2080.
+	(
+		"unsent-edit-kept",
+		"messages/messages.c",
+		"\treturn let_go_one(m, contact, direction, id) && let_go_edits(m, contact, direction, id)\n",
+		"\treturn let_go_one(m, contact, direction, id)\n",
+		"a line taken back keeps its edits' words, here and at the contact; messages_test -- sec 2080",
+	),
+	(
+		"unsent-edit-kept-on-other-device",
+		"messages/messages.c",
+		"\t\t    || (mark.state == FZN_MESSAGE_UNSENT && !let_go_edits(m, contact, mark.direction, mark.id))\n",
+		"",
+		"the user's other device keeps the edits of a line taken back; messages_test -- sec 2080",
+	),
+	(
+		"unsent-edit-kept-when-late",
+		"messages/messages.c",
+		"\tif (s->opened && s->text && edit_of_unsent(m, s)) {\n",
+		"\tif (0 && s->opened && s->text && edit_of_unsent(m, s)) {\n",
+		"an edit that comes after its line was taken back keeps its words; messages_test -- sec 2080",
+	),
+	(
+		"unsent-edit-listed",
+		"messages/messages.c",
+		"\t\tloaded = stored_load(m, e.device, e.seq, buf, &s);\n\t\tif (loaded && edit_gone(&s))\n\t\t\tcontinue;\n",
+		"\t\tloaded = stored_load(m, e.device, e.seq, buf, &s);\n",
+		"an edit let go with its line is listed as a line, `fzn:edit/ID`; messages_test -- sec 2080",
+	),
+	(
+		"unsent-edit-counted-unread",
+		"messages/messages.c",
+		"\t       || fzn_message_edit_parse((const char *)s.text, s.text_len, id, &at) || edit_gone(&s);\n",
+		"\t       || fzn_message_edit_parse((const char *)s.text, s.text_len, id, &at);\n",
+		"an edit let go with its line counts as an unread line; messages_test -- sec 2080",
+	),
+	(
+		"unsent-edit-by-shared-id-kept",
+		"messages/messages.c",
+		"\t\t*has_shared = direction == FZN_MESSAGE_OUT && m->shared_id\n",
+		"\t\t*has_shared = 0 && m->shared_id\n",
+		"this user's group line taken back keeps the edit naming it by its shared id; messages_test -- sec 2080",
+	),
+	(
+		"unsent-edit-not-mended",
+		"messages/messages.c",
+		"\treturn err == FZN_MESSAGES_OK ? mend_unsent_edits(m) : err;\n",
+		"\treturn err;\n",
+		"a line taken back before sec 2080 keeps its edits' words for good; messages_test -- sec 2080",
+	),
+	(
+		"unsent-edit-shared-id-unasked",
+		"node/messages.c",
+		"\tnm->m.shared_id = shared_id_here;\n",
+		"",
+		"a host lets a group line go and keeps its edit, named by the shared id; node messages_test -- sec 2080",
+	),
+	(
+		"unsent-line-edited-after",
+		"node/messages.c",
+		"\t\t\tif (fzn_messages_state(&nm->m, contact, FZN_MESSAGE_OUT, own) == FZN_MESSAGE_UNSENT) {\n",
+		"\t\t\tif (0) {\n",
+		"a line taken back is changed after, its new words sent; node messages_test -- sec 2080",
+	),
 ]
 
 

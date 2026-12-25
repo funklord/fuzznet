@@ -102949,3 +102949,72 @@ Sabotage: `estate-tree-hold-from-arrival` and
 `conversation-view-hold-from-arrival` (the whole hold from the press's
 arrival), `press-age-never-heard` (no press noted), and
 `conversations-view-blank-draft-shown`, each applied by hand and caught.
+
+## 2080. A line taken back takes its edits with it, 2026-12-25 {#unsent-edits}
+
+Status:  settled 2026-12-25
+Decides: unsent-edits
+
+**The fault** (fuzzypickles, at their 41f9f598, `message/unsend` on at both
+ends): A writes `first`, changes it to `second`, takes it back. The line was
+let go on both hosts, but the edit, `fzn:edit/ID%20second`, stayed whole on
+both -- listed `delivered`, words and all, in `inbox`, a listing, an export
+and a backup. Sec 1284 promises the text "let go on this user's devices and
+on the contact's"; an edit (sec 1783) is that text said again, and nothing
+let it go: sec 1284 lets go the one row its id names.
+
+**Now** (`messages/messages.c`), when a line is taken back -- here, at the
+contact, by an absorbed mark on the user's other device, or by a reindex --
+every edit of it **in its own direction** is let go too: the writer's own.
+This user's edit of a contact's line was never honoured (sec 1783) and is
+this user's words, so it stays. In a group every member's lines come in in
+one direction, so another member's edit of the line goes too; no client ever
+showed it. This user's own group line is named by the members' id (sec
+1285), so its edits name that; the store asks `fzn_messages_t.shared_id`,
+which the node answers with `fzn_group_lines_filed_id` for a group and not
+at all one to one. The walk is from the newest down to the line, and past it
+only over lines stamped as it was; a line not kept here yet walks the whole
+conversation.
+
+**An edit let go keeps its head**, `fzn:edit/ID` without its space and
+words, rather than becoming a shell: a shell lists as a line, and a client
+would show an empty line from the writer. The head says what the row was,
+so every listing (`fzn_messages_page`, `page_after`, everyone's), the
+unread count and the unsettled list pass it by, and nothing needs a client
+to learn a new form. **One that comes after** -- delivered late, absorbed
+from another device's stream, opened when its key came -- is kept so at
+once (`stored_keep`), never with its words. **`add message`** refuses this
+user's edit of a line of theirs taken back: "that line was taken back, and
+its words with it".
+
+**Lines taken back before this** have their edits let go once, at the
+store's next upgrade (`mend_unsent_edits`, flag `uedits`), found by the
+unsends kept after them -- an unsend a host with unsend off did not honour
+names a line still kept, whose edits stay. Only conversations holding an
+unsend have a row read.
+
+**Reactions, replies and other children of the line**: sec 1284 lets go the
+line's own text and says nothing of them. A reaction is the reactor's, a
+reply the replier's own words, and a client that finds its line taken back
+shows "This line was taken back." in its place, so a reaction to it has
+nothing to fold under and a reply quotes nothing. They stay, as the words
+of whoever wrote them. **What is left**: the sealed records stay in the
+journal for its window, as sec 1284 says of the line; an OUT edit still
+owed when its line is taken back is delivered as its head, which the
+contact keeps hidden.
+
+**Tests:** messages_test -- each writer's edit let go with its line one to
+one, this user's edit of the contact's line kept, the other device's copies
+let go by the mark, late edits written and absorbed kept without words,
+nothing counted unread, a reindex bringing none back, a group line's edit
+named by its shared id let go and a late one kept without words, and a store
+upgraded before the mend mended by the next upgrade. node messages_test -- a
+group line's edit by the shared id let go through the node's own
+`shared_id`, and an edit of a line taken back refused, in a group and one to
+one. live_pairing b3 and live_groups du -- the edit gone at both ends and a
+later one refused; both failed at master on the edit kept at A. Sabotage:
+`unsent-edit-kept`, `unsent-edit-kept-on-other-device`,
+`unsent-edit-kept-when-late`, `unsent-edit-listed`,
+`unsent-edit-counted-unread`, `unsent-edit-by-shared-id-kept`,
+`unsent-edit-not-mended`, `unsent-edit-shared-id-unasked`,
+`unsent-line-edited-after`.

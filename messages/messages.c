@@ -64,6 +64,8 @@ static int open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 static int let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch);
 static int let_go_one(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
+static int let_go_edits(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                        const uint8_t named[FZN_MESSAGE_ID_LEN]);
 static int item_keep(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                      uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
                      uint8_t parts);
@@ -440,6 +442,14 @@ static int open_parts(const fzn_messages_t *m, const stored_t *s, uint8_t *text,
 	return 1;
 }
 
+/* AN EDIT LET GO WITH THE LINE IT CHANGED, sec 2080: its head alone,
+ * `fzn:edit/ID` -- the edit's head without its space -- kept opened, so
+ * the row still says what it was and every listing and count passes it by. */
+#define EDIT_GONE_LEN (FZN_MESSAGE_EDIT_HEAD_LEN - 1u)
+
+static int edit_gone(const stored_t *s);
+static int edit_of_unsent(const fzn_messages_t *m, const stored_t *s);
+
 /* SAVE `s` OPENED when its key is here, sealed when it is not: the parts
  * are let go once the text is kept. */
 static int stored_keep(const fzn_messages_t *m, stored_t *s)
@@ -454,8 +464,17 @@ static int stored_keep(const fzn_messages_t *m, stored_t *s)
 		s->text_len = n;
 		s->held = 0u;
 	}
+	/* AN EDIT OF A LINE TAKEN BACK, sec 2080, kept after it -- delivered
+	 * late, from another device's stream, or opened once its key came: its
+	 * words let go before they are ever kept. */
+	if (s->opened && s->text && edit_of_unsent(m, s)) {
+		if (s->text != text)
+			memcpy(text, s->text, EDIT_GONE_LEN);
+		s->text = text;
+		s->text_len = EDIT_GONE_LEN;
+	}
 	ok = stored_save(m, s);
-	if (ok && m->on_text && s->opened && s->text && s->text_len)
+	if (ok && m->on_text && s->opened && s->text && s->text_len && !edit_gone(s))
 		m->on_text(m->on_text_ctx, s->contact, s->direction, s->id, s->epoch, s->text,
 		           s->text_len);
 	memset(text, 0, sizeof(text));
@@ -675,7 +694,9 @@ fzn_messages_err_t fzn_messages_unsend(const fzn_messages_t *m, const uint8_t co
 		return FZN_MESSAGES_OK;
 	if ((err = fzn_messages_mark(m, contact, direction, id, FZN_MESSAGE_UNSENT)) != FZN_MESSAGES_OK)
 		return err;
-	return let_go_one(m, contact, direction, id) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
+	return let_go_one(m, contact, direction, id) && let_go_edits(m, contact, direction, id)
+	               ? FZN_MESSAGES_OK
+	               : FZN_MESSAGES_ERR_BACKEND;
 }
 
 fzn_messages_err_t fzn_messages_forget_epoch(const fzn_messages_t *m,
@@ -1668,6 +1689,166 @@ static int let_go_one(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 	return 1;
 }
 
+/* ---- an edit of a line taken back, sec 2080 ------------------------------ */
+
+static int edit_gone(const stored_t *s)
+{
+	return s->opened && s->text_len == EDIT_GONE_LEN
+	       && memcmp(s->text, FZN_MESSAGE_EDIT_SCHEME, sizeof(FZN_MESSAGE_EDIT_SCHEME) - 1u) == 0;
+}
+
+/* The line an edit names, its words still kept: 1 with `named`, or 0. */
+static int edit_of(const stored_t *s, uint8_t named[FZN_MESSAGE_ID_LEN])
+{
+	size_t at = 0;
+
+	return s->opened && s->text && fzn_message_edit_parse((const char *)s->text, s->text_len, named, &at);
+}
+
+/* AN EDIT'S WORDS LET GO: its row saved with its head alone. */
+static int edit_let_go(const fzn_messages_t *m, stored_t *s)
+{
+	uint8_t head[EDIT_GONE_LEN];
+	int ok;
+
+	memcpy(head, s->text, EDIT_GONE_LEN);
+	s->text = head;
+	s->text_len = EDIT_GONE_LEN;
+	ok = stored_save(m, s);
+	s->text = NULL;
+	s->text_len = 0;
+	return ok;
+}
+
+/* THE LINE (`direction`, `named`) IN `contact`'S INDEX, by its own id or --
+ * a line of this user's in a group -- by the id the others name it by
+ * (`shared_id`, sec 1285): 1 with its place, its own id, and its shared id
+ * where it has one. Walked from the newest: a line is taken back within the
+ * hour and changed within the day. */
+static int line_named(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                      const uint8_t named[FZN_MESSAGE_ID_LEN], uint64_t *place, uint8_t own[FZN_MESSAGE_ID_LEN],
+                      uint8_t shared[FZN_MESSAGE_ID_LEN], int *has_shared)
+{
+	int shares = direction == FZN_MESSAGE_OUT && m->shared_id != NULL;
+	uint8_t h[FZN_MESSAGE_ID_LEN];
+	entry_t e;
+	uint64_t i;
+
+	*has_shared = 0;
+	for (i = count_of(m, contact); i > 0u; i--) {
+		if (!index_entry(m, contact, i - 1u, &e) || e.direction != direction)
+			continue;
+		if (memcmp(e.id, named, FZN_MESSAGE_ID_LEN) != 0) {
+			/* ONE TO ONE, no line has another id: asked once. */
+			if (!shares)
+				continue;
+			if (!m->shared_id(m->shared_id_ctx, contact, e.device, e.id, h)) {
+				shares = 0;
+				continue;
+			}
+			if (memcmp(h, named, FZN_MESSAGE_ID_LEN) != 0)
+				continue;
+		}
+		*place = i - 1u;
+		memcpy(own, e.id, FZN_MESSAGE_ID_LEN);
+		*has_shared = direction == FZN_MESSAGE_OUT && m->shared_id
+		              && m->shared_id(m->shared_id_ctx, contact, e.device, e.id, shared);
+		return 1;
+	}
+	return 0;
+}
+
+static int edit_of_unsent(const fzn_messages_t *m, const stored_t *s)
+{
+	uint8_t named[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN], shared[FZN_MESSAGE_ID_LEN];
+	uint64_t place = 0;
+	int has_shared = 0;
+
+	if (!edit_of(s, named))
+		return 0;
+	if (fzn_messages_state(m, s->contact, s->direction, named) == FZN_MESSAGE_UNSENT)
+		return 1;
+	/* THIS USER'S OWN, IN A GROUP: named by the shared id, kept by its own. */
+	return s->direction == FZN_MESSAGE_OUT && m->shared_id
+	       && m->shared_id(m->shared_id_ctx, s->contact, m->issuer, named, shared)
+	       && line_named(m, s->contact, FZN_MESSAGE_OUT, named, &place, own, shared, &has_shared)
+	       && fzn_messages_state(m, s->contact, FZN_MESSAGE_OUT, own) == FZN_MESSAGE_UNSENT;
+}
+
+/* EVERY EDIT OF THE LINE (`direction`, `named`) LET GO, sec 2080: the line
+ * is taken back, and its new words with it -- those of its writer, the
+ * edits in its own direction; this user's edit of a contact's line was
+ * never honoured and is not its writer's to take. In a group every
+ * member's lines come in, so another member's edit of it goes too, which
+ * no client ever showed. Walked from the newest down to the line, and past
+ * it only over lines stamped as it was; where the line is not kept here
+ * yet, the whole conversation. */
+static int let_go_edits(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                        const uint8_t named[FZN_MESSAGE_ID_LEN])
+{
+	static uint8_t buf[STORED_MAX];
+	uint8_t own[FZN_MESSAGE_ID_LEN], shared[FZN_MESSAGE_ID_LEN], names[FZN_MESSAGE_ID_LEN];
+	uint64_t place = 0, stime = 0, i;
+	int has_shared = 0, held;
+	stored_t s;
+	entry_t e;
+
+	held = line_named(m, contact, direction, named, &place, own, shared, &has_shared);
+	if (!held)
+		memcpy(own, named, FZN_MESSAGE_ID_LEN);
+	else if (index_entry(m, contact, place, &e) && stored_load(m, e.device, e.seq, buf, &s))
+		stime = s.stime;
+	for (i = count_of(m, contact); i > 0u; i--) {
+		int below = held && i - 1u < place;
+
+		if ((held && i - 1u == place) || !index_entry(m, contact, i - 1u, &e)
+		    || (!below && e.direction != direction) || !stored_load(m, e.device, e.seq, buf, &s))
+			continue;
+		if (below && s.stime < stime)
+			break;
+		if (s.direction == direction && edit_of(&s, names)
+		    && (memcmp(names, own, FZN_MESSAGE_ID_LEN) == 0
+		        || (has_shared && memcmp(names, shared, FZN_MESSAGE_ID_LEN) == 0))
+		    && !edit_let_go(m, &s))
+			return 0;
+	}
+	return 1;
+}
+
+/* EDITS OF LINES TAKEN BACK BEFORE sec 2080, let go once: each line taken
+ * back is found by the unsend kept after it, told from the index by its
+ * length, and an unsend not honoured here names a line still kept, whose
+ * edits stay. */
+static fzn_messages_err_t mend_unsent_edits(const fzn_messages_t *m)
+{
+	static uint8_t buf[STORED_MAX];
+	uint8_t contact[FZN_PUBKEY_LEN], named[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN],
+	        shared[FZN_MESSAGE_ID_LEN];
+	uint64_t n_conv, c, i, place = 0;
+	int has_shared = 0;
+	stored_t s;
+	entry_t e;
+
+	if (load_number(m, "uedits", NOBODY) == 1u)
+		return FZN_MESSAGES_OK;
+	n_conv = load_number(m, "convs", NOBODY);
+	for (c = 0; c < n_conv; c++) {
+		if (!conversation_at(m, c, contact))
+			return FZN_MESSAGES_ERR_BACKEND;
+		for (i = count_of(m, contact); i > 0u; i--) {
+			if (!index_entry(m, contact, i - 1u, &e) || e.size != FZN_MESSAGE_UNSEND_LEN
+			    || !stored_load(m, e.device, e.seq, buf, &s) || !s.opened
+			    || !fzn_message_unsend_parse((const char *)s.text, s.text_len, named)
+			    || !line_named(m, contact, e.direction, named, &place, own, shared, &has_shared)
+			    || fzn_messages_state(m, contact, e.direction, own) != FZN_MESSAGE_UNSENT)
+				continue;
+			if (!let_go_edits(m, contact, e.direction, named))
+				return FZN_MESSAGES_ERR_BACKEND;
+		}
+	}
+	return save_number(m, "uedits", NOBODY, 1u) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
+}
+
 /* ---- this user's lines still to settle, kept apart, sec 1989 ------------- */
 
 /* THE LINES STILL TO SETTLE: every line this user sent whose state is not
@@ -2342,6 +2523,7 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 		(*marks)++;
 		if (!set_state(m, contact, mark.direction, mark.id, mark.state,
 		               fzn_record_issued_at(rec))
+		    || (mark.state == FZN_MESSAGE_UNSENT && !let_go_edits(m, contact, mark.direction, mark.id))
 		    || (mark.state == FZN_MESSAGE_UNSENT && !let_go_one(m, contact, mark.direction, mark.id)))
 			return FZN_MESSAGES_ERR_BACKEND;
 	} else if (fresh && fzn_record_kind(rec) == FZN_MESSAGE_READ_KIND
@@ -2917,7 +3099,7 @@ static int folded(const fzn_messages_t *m, const entry_t *e)
 		return 0;
 	return fzn_message_unsend_parse((const char *)s.text, s.text_len, id)
 	       || fzn_message_reaction_parse((const char *)s.text, s.text_len, id, &at, &n)
-	       || fzn_message_edit_parse((const char *)s.text, s.text_len, id, &at);
+	       || fzn_message_edit_parse((const char *)s.text, s.text_len, id, &at) || edit_gone(&s);
 }
 
 fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
@@ -2990,7 +3172,8 @@ static int page_line(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LE
 
 	if (!stored_load(m, device, seq, buf, &s) || seen_before(*n_seen, s.direction, s.contact, s.id)
 	    || (s.opened && s.text_len == FZN_MESSAGE_UNSEND_LEN
-	        && fzn_message_unsend_parse((const char *)s.text, s.text_len, unsent)))
+	        && fzn_message_unsend_parse((const char *)s.text, s.text_len, unsent))
+	    || edit_gone(&s))
 		return 0;
 	if (*count == cap)
 		return -1;
@@ -3026,8 +3209,14 @@ static void page_places(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	entry_t e;
 
 	for (; i > 0u; i--) {
+		int loaded;
+
 		if (!index_entry(m, contact, i - 1u, &e) || entry_repeats(m, contact, i - 1u, &e)
 		    || hidden(m, &e))
+			continue;
+		/* AN EDIT LET GO WITH ITS LINE, sec 2080, is no line at all. */
+		loaded = stored_load(m, e.device, e.seq, buf, &s);
+		if (loaded && edit_gone(&s))
 			continue;
 		if (*count == cap) {
 			*more = 1;
@@ -3037,8 +3226,7 @@ static void page_places(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 			skip--;
 			continue;
 		}
-		if (stored_load(m, e.device, e.seq, buf, &s)
-		    && memcmp(s.contact, contact, FZN_PUBKEY_LEN) == 0)
+		if (loaded && memcmp(s.contact, contact, FZN_PUBKEY_LEN) == 0)
 			fill(m, &s, &out[(*count)++]);
 	}
 }
@@ -3204,13 +3392,15 @@ fzn_messages_err_t fzn_messages_page_after(const fzn_messages_t *m, const uint8_
 		if (contact) {
 			if (!index_entry(m, contact, i - 1u, &e) || entry_repeats(m, contact, i - 1u, &e) || hidden(m, &e))
 				continue;
+			/* A ROW THAT WILL NOT READ is passed over, as ever, and an
+			 * edit let go with its line (sec 2080), which is no line. */
+			if (!stored_load(m, e.device, e.seq, buf, &s) || memcmp(s.contact, contact, FZN_PUBKEY_LEN) != 0
+			    || edit_gone(&s))
+				continue;
 			if (*count == cap) {
 				*more = 1;
 				break;
 			}
-			/* A ROW THAT WILL NOT READ is passed over, as ever. */
-			if (!stored_load(m, e.device, e.seq, buf, &s) || memcmp(s.contact, contact, FZN_PUBKEY_LEN) != 0)
-				continue;
 			fill(m, &s, &out[(*count)++]);
 			memcpy(device, e.device, FZN_PUBKEY_LEN);
 			seq = e.seq;
@@ -3350,12 +3540,13 @@ fzn_messages_err_t fzn_messages_unsettled(const fzn_messages_t *m,
 		 * passes it: a fault, and it may read next time. */
 		if (!stored_load(m, e + OWED_DEVICE, fzn_get_be64(e + OWED_SEQ), buf, &s))
 			continue;
-		/* NOT THE LINE IT NAMES, SETTLED after all, or AN UNSEND -- never
-		 * listed as a line -- let go. */
+		/* NOT THE LINE IT NAMES, SETTLED after all, or AN UNSEND or an edit
+		 * let go with its line (sec 2080) -- never listed as a line -- let
+		 * go. */
 		if (memcmp(s.contact, e, FZN_PUBKEY_LEN) != 0 || s.direction != FZN_MESSAGE_OUT
 		    || memcmp(s.id, e + OWED_ID, FZN_MESSAGE_ID_LEN) != 0
 		    || owed_none(fzn_messages_state(m, s.contact, s.direction, s.id))
-		    || (s.opened && fzn_message_unsend_parse((const char *)s.text, s.text_len, id))) {
+		    || (s.opened && fzn_message_unsend_parse((const char *)s.text, s.text_len, id)) || edit_gone(&s)) {
 			if (!owed_take(m, e, e + OWED_ID))
 				goto backend;
 			continue;
@@ -3784,7 +3975,9 @@ static fzn_messages_err_t upgrade_done(const fzn_messages_t *m)
 {
 	fzn_messages_err_t err = mark_lines(m);
 
-	return err == FZN_MESSAGES_OK ? sum_months(m) : err;
+	if (err == FZN_MESSAGES_OK)
+		err = sum_months(m);
+	return err == FZN_MESSAGES_OK ? mend_unsent_edits(m) : err;
 }
 
 fzn_messages_err_t fzn_messages_upgrade(const fzn_messages_t *m, int *rebuilt)

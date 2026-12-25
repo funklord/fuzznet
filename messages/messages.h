@@ -170,6 +170,14 @@ typedef struct fzn_messages {
 	 * every conversation's do. */
 	int (*settles)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *settles_ctx;
+	/* THE ID OTHERS NAME A LINE OF THIS USER'S BY, sec 1285: in a group, the
+	 * hash of the host that wrote it (`device`) and its id, into `out`, 1;
+	 * 0 where `contact`'s lines are named by their own ids, one to one --
+	 * the same answer for every line of a conversation. So an edit naming
+	 * a group line taken back is let go with it (sec 2080). NULL: own ids. */
+	int (*shared_id)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+	                 const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t out[FZN_MESSAGE_ID_LEN]);
+	void *shared_id_ctx;
 } fzn_messages_t;
 
 /* One line as a listing gives it. */
@@ -223,7 +231,10 @@ fzn_messages_err_t fzn_messages_import(const fzn_messages_t *m,
  * here -- the row keeps its head and lists as a shell; no later mark moves
  * it. Its sealed record stays in the journal for the journal's window, as
  * every record does, under its month's key. OK as well for a line held
- * already unsent, and for one not kept here, whose mark waits for it. */
+ * already unsent, and for one not kept here, whose mark waits for it.
+ * EVERY EDIT OF IT IN THE SAME DIRECTION goes with it, sec 2080 -- its row
+ * keeps `fzn:edit/ID` alone and is listed nowhere -- and one kept after,
+ * however it comes, is kept so at once. */
 fzn_messages_err_t fzn_messages_unsend(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                        uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
 

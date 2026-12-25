@@ -184,6 +184,17 @@ static int settles_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 	       || fzn_node_group_name(nm->m.store, contact, group, &group_len) != FZN_CONTACT_OK;
 }
 
+/* THE ID A GROUP'S OTHER MEMBERS NAME THIS USER'S LINE BY, sec 1285 -- so
+ * an edit naming it is let go when the line is taken back (sec 2080); one
+ * to one, a line is named by its own. */
+static int shared_id_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                          const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t out[FZN_MESSAGE_ID_LEN])
+{
+	const fzn_node_messages_t *nm = ctx;
+
+	return !settles_here(ctx, contact) && fzn_group_lines_filed_id(nm->m.hash, device, id, out);
+}
+
 fzn_messages_err_t fzn_node_messages_init(fzn_node_messages_t *nm,
                                           const fzn_persist_ops_t *store,
                                           fzn_node_journal_t *journal, const uint8_t *issuer,
@@ -224,6 +235,8 @@ fzn_messages_err_t fzn_node_messages_init(fzn_node_messages_t *nm,
 	nm->m.items = &nm->items;
 	nm->m.settles = settles_here;
 	nm->m.settles_ctx = nm;
+	nm->m.shared_id = shared_id_here;
+	nm->m.shared_id_ctx = nm;
 	return fzn_node_messages_devices(nm, NULL, 0u) == 1u ? FZN_MESSAGES_OK
 	                                                     : FZN_MESSAGES_ERR_JOURNAL;
 }
@@ -1800,6 +1813,24 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 		if (fzn_message_unsend_parse(text, len, named)) {
 			memset(text, 0, sizeof(text));
 			return say(reply, cap, FZN_REPLY_MALFORMED, "a line is taken back by remove message WHO ID");
+		}
+	}
+	/* NO EDIT OF A LINE TAKEN BACK, sec 2080: its words went with it, and
+	 * new ones would be kept only to be let go. A group's line by its
+	 * shared id, as listed, or by its own (sec 1285). */
+	if (direction == FZN_MESSAGE_OUT) {
+		uint8_t named[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN], shared[FZN_MESSAGE_ID_LEN];
+		char group_name[FZN_CONTACT_NAME_MAX + 1u];
+		size_t group_name_len = 0, head = 0;
+
+		if (fzn_message_edit_parse(text, len, named, &head)) {
+			memcpy(own, named, FZN_MESSAGE_ID_LEN);
+			if (fzn_node_group_name(nm->m.store, contact, group_name, &group_name_len) == FZN_CONTACT_OK)
+				(void)find_own(nm, contact, named, own, shared);
+			if (fzn_messages_state(&nm->m, contact, FZN_MESSAGE_OUT, own) == FZN_MESSAGE_UNSENT) {
+				memset(text, 0, sizeof(text));
+				return say(reply, cap, FZN_REPLY_DENIED, "that line was taken back, and its words with it");
+			}
 		}
 	}
 	if (direction == FZN_MESSAGE_OUT && nm->refuses) {
