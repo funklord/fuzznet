@@ -8212,6 +8212,23 @@ SABOTAGES = [
 		"",
 		"the first half of a malformed grant list is taken -- sec 852",
 	),
+	# THE GENERATED CODE'S ONE WALK, sec 2060: situc 1.20 counts the remote
+	# permit's rules, its `none`s and its rules again in one pass. A walk that
+	# handed one count where another belongs reads `none root` as allowed.
+	(
+		"permit-walk-rules-counted",
+		"wire/generated/permit.c",
+		"\tsaid[2] = r2_hits;",
+		"\tsaid[2] = r1_hits;",
+		"`none` beside one other rule lets that rule's callers in -- sec 2060",
+	),
+	(
+		"permit-walk-none-seen",
+		"wire/generated/permit.c",
+		"\tsaid[1] = r1_hits != 0u ? 1u : 0u;",
+		"\tsaid[1] = 0u;",
+		"`none` is never seen, so it stands beside any rule -- sec 2060",
+	),
 	# AN ELEMENT PAST 2^32, sec 2060: the vendored runtime's saturation.
 	(
 		"situ-element-past-2-32-wraps",

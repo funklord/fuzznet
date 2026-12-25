@@ -102211,3 +102211,56 @@ moment none was -- and is not an entry.
   cut a 16 KiB piece's cost by about three, and 5.7 M files is still millions of round trips.
 - Sec 2056's rest: encryption by the sender (OPEN, the holder's), owners by name on restore, a
   subtree out of a whole version, two stores served at once, the machine list's action.
+
+## 2060. The generated code regenerated with situc 1.20, and the remote permit's one walk read, 2026-12-25 {#situc-1-20}
+
+Status:  settled 2026-12-25
+Decides: situc-1-20
+
+`make schema` had failed for days at its first comparison past the contracts:
+`wire/generated/permit.c is stale`. That file was situc 1.03's, and every situc
+since has written `remote_permit`'s refusals differently (dirigent task 63: regenerate
+and read the change). situ 1.20 then held C's run byte counts at 2^32 rather than
+letting them wrap. All 384 files under `wire/generated/` are 1.20's now, written by
+the schema target's own commands; `SITU_MIN` is 1.20, since an older situc would call
+this code stale.
+
+**What changed, and nothing else did.** Every file's first line. In 20 schemas
+(chain_wire, exchange_wire, exif, group_line_wire, keys_wire, load_wire,
+manifest_record, members_wire, message_wire, persist_wire, piece_wire,
+provision_record, reconcile_wire, roster_record, routing_record, sync_wire,
+trusted_set_record, tzif, verify_memo_record, want): a run's length `count * size`
+becomes `situ_need_mul_u32(count, size)`, 160 lines, and an element's place `base +
+index * stride` becomes `situ_element_u32(base, index, stride)`, 58 lines, each
+UINT32_MAX past 2^32, which no view reaches. The vendored `situ.h` gains
+`situ_element_u32`; `situ.c` is unchanged. No `.situ.wire` or `.situ.map` moved, and
+the tree commits no packed image (`situc pack`) and no PicoLisp.
+
+**The fault the hold closes.** An accessor reached without `validate`, over a count
+the bytes chose, wrapped: in the verify memo, element 2^27 of 32 bytes was element 0,
+and 2^27 + 1 element 1, both handed back as `SITU_OK`. Every reader here validates
+first, and each schema's bound on its count (the memo's 2^26) keeps a validated
+product under 2^32, so no path we know of reached it; it is the accessor that was
+wrong. `verify_memo_test` asks both elements of an unvalidated view; at master it
+fails twice, `element 2^27 wrapped to the first digest`.
+
+**The remote permit's walk, read side by side.** 1.03 walked `remote_permit.rules`
+three times, one function each: `count` for `no_rule`, `any(kind == 'n')` and `count`
+for `none_alone`. 1.20 walks once (situ 26.1570) and fills `said[3]` with the same
+three answers. The loop is the same in both -- the same `rules_count` bound, the same
+element framing, the same three breaks on an element that does not frame -- and the
+predicates are the same, so each count is what its own walk counted, and both
+refusals' conditions read them unchanged (`said[0] == 0`; `said[1] != 0 && said[2] >
+1`). 1.03's `&&` skipped the second walk when no `none` was seen; the walks have no
+effect, so that changed nothing. **No input is accepted or refused differently.**
+`permit_agree_fuzz`, which holds the generated check to the hand parser it replaced
+over 200,000 remote permits, finds 0 differences; `permit_test` now asks `none`
+alone taken, and `none root`, `member none` and `none none` each refused as `none
+stands alone` rather than for their shape, and `member admin root` taken. Those pass
+at master too, as they must for a change that changes nothing.
+
+**Tests:** `verify_memo_test` 36 checks, `permit_test` 86, `permit_agree_fuzz` 0
+differences; `make schema` passes against the installed 1.20. Sabotage:
+`permit-walk-rules-counted` and `permit-walk-none-seen` in the generated walk,
+`situ-element-past-2-32-wraps` in the vendored runtime, each applied by hand and
+caught.

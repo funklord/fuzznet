@@ -173,6 +173,19 @@ int main(void)
 		           && remote_check("member  root") && remote_check("host:01")
 		           && remote_check("Member") && remote_check("none root"),
 		   "a rule out of shape was taken");
+		/* THE ONE WALK THAT ANSWERS BOTH REFUSALS, sec 2060: situc 1.20
+		 * counts the rules, the `none`s and the rules again in one pass,
+		 * where 1.03 walked three times. `none` alone stands; beside any
+		 * rule, before or after it or twice, it is refused for standing
+		 * with another and not for its shape. */
+		ok(remote_check("none") == NULL && remote_rule("none", a, FZN_SETTING_RANK_ROOT) == 0,
+		   "none alone was refused, or let somebody in");
+		ok(remote_check("none root") && !strcmp(remote_check("none root"), "none stands alone")
+		           && remote_check("member none") && !strcmp(remote_check("member none"), "none stands alone")
+		           && remote_check("none none") && !strcmp(remote_check("none none"), "none stands alone"),
+		   "none beside another rule was taken, or refused for its shape");
+		ok(remote_check("member admin root") == NULL && remote_rule("member admin root", a, FZN_SETTING_RANK_HOST),
+		   "three rules with no none among them were refused");
 		/* A VALUE THAT DOES NOT PARSE lets nobody in, not by its first half. */
 		ok(!remote_rule("member nonsense", a, FZN_SETTING_RANK_ROOT),
 		   "half a malformed rule was taken");
