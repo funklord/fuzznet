@@ -101603,7 +101603,8 @@ it ask.
 - A group's admin learns of a device taken out only where the member is someone whose estate
   this host can judge (a contact, or what it keeps of a member's estate, sec 1977).
 - A device dropped as taken out is heard asking only where it is answered at all; one refused
-  before its frame opens is found by the cap alone.
+  before its frame opens is found by the cap alone. **Settled by sec 2058**: its frame is opened
+  under its own record's session, though nothing serves it.
 
 **Tests:** `tool/live_group_host_out.py` in livecheck (F1, F2 funk's; C1, C2 carol's, leaving her
 devices to the admins; B a contact of both): a, both groups hold their hosts and secrets; b, F2
@@ -101942,3 +101943,56 @@ subsystem and level it logs at is asserted. `tool/live_catalog_pull.py` a to g i
 livecheck`; at master it fails at once, `fuzznet: no command catalog-scan`. Sabotage: twelve
 `file-catalog-*` entries, each applied by hand and caught; files_test's `fetch-unpaced` is
 caught by the slow link too.
+
+## 2058. A device dropped as taken out that asks is heard, though nothing serves it, 2026-12-25 {#heard-asking}
+
+Status:  settled 2026-12-25
+Decides: heard-asking
+
+**The fault.** `live_heard_backoff` d failed on the NAS, 3 of 3, and here 2 of 2 at caf48f9b: "F2
+was never asked again and answered once it was back". Two causes, read from both hosts' logs:
+
+- **The test's.** F2 was stopped as soon as B kept it, often before its first contact pass had
+  paired bob, so back again it held no session with B: it never asked B and could open none of
+  B's asks (B's round waited its 3 s on each), and no wait of B's could ever end. A device back
+  from a night off has asked its friends before; F2 now does so before it goes (phase a).
+- **The code's.** F2 back asks B at its first contact pass, and B drops every such frame
+  unopened: a device dropped as taken out is unpaired (sec 776) and so no peer of the serving
+  set, and sec 2052's "heard asking" -- a reply sent to it -- never happened. B passed it over
+  for the rest of a wait of up to 15 rounds, a minute here and more on a slower machine.
+
+**Now**, as sec 2008 asks a host heard after a silence:
+
+- **A frame naming a sender nothing here serves is handed to the daemon** before it is dropped
+  (`on_unserved` in `node/serve.h`), the frame as it came, answered by nothing.
+- **For a device dropped as taken out that is waited out, it is tried under that device's own
+  session**, made from its prekey record as pairing would make it (`fzn_node_provision_peer`),
+  once per device and kept beside its wait; the record is copied from each round's list, and a
+  changed record makes the session again. **One that opens ends the wait**: the device is asked
+  at the next round, said at info ("is heard asking here, though served nothing"). One that does
+  not open is said at debug and changes nothing. A frame of one not waited out is not tried.
+- **One frame in 10 s a device** (`FZND_FIRST_HEARD_MS`) is tried, so a stream of them costs
+  one opening.
+- **A frame of one that does open here** -- a device dropped as taken out but still served, as a
+  group's host (sec 630) -- ends its wait too, where sec 2008 marks a host heard after a silence.
+- **Heard from, an asking still unanswered is not counted a silence**: before, a device heard
+  in the round it was asked was passed over the next round regardless.
+
+*Rejected:* taking the frame's name on its word -- the sender outside the seal is anyone's to
+write, and a stranger naming a thief's device would have it asked every round, the cost sec
+2052 removed; serving the device again so its frames open -- it is served nothing on purpose
+(sec 2032). *Accepted:* a frame of the device's own replayed opens as well, so one who caught
+it can have the device asked a round sooner, at most once in 10 s: no more than sec 2052
+asked before.
+
+**Tests:** `tool/live_heard_backoff.py`: a, F2 asks B as funk's contact before it goes; d, F2
+is started as B begins a wait of the full 15 rounds, B says it heard F2 ask, and F2 is asked
+and answers with fewer than 14 rounds of that wait passed over. At caf48f9b it fails at d: "B
+never heard F2 ask, though it serves it nothing". `serve_test` `test_an_unserved_frame`: handed
+over as it came, unanswered; opens under its sender's session and no other; a served peer's not
+handed over. Sabotage: `heard-asking-unheard` (live_heard_backoff d), `unserved-frame-never-handed`
+and `frame-opens-under-any-session` (serve_test), each caught by hand.
+
+**Measured:** here, d passed over none of the 15 rounds and F2 answered 16 s after it started;
+on the NAS 4 of 4, one round passed over and answered 4 s after; phase c's saving unchanged,
+3 asks and 19 rounds passed over in 46 contact passes.

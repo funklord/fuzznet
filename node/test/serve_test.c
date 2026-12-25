@@ -866,6 +866,125 @@ out:
 		fzn_udp_close(cfd);
 }
 
+/* A FRAME FROM A SENDER NOT SERVED HERE, sec 2058: handed to `on_unserved` as it came, and
+ * dropped unanswered; it opens under the session its holder keeps for the sender, and under no
+ * other; a served peer's frame is not handed over. */
+static struct {
+	int calls;
+	uint8_t sender[FZN_PUBKEY_LEN];
+	uint8_t frame[FZN_UDP_DATAGRAM_MAX];
+	size_t len;
+} unserved;
+
+static void unserved_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], const uint8_t *frame, size_t flen)
+{
+	(void)ctx;
+	unserved.calls++;
+	memcpy(unserved.sender, sender, FZN_PUBKEY_LEN);
+	unserved.len = flen <= sizeof(unserved.frame) ? flen : 0u;
+	if (unserved.len)
+		memcpy(unserved.frame, frame, flen);
+}
+
+static size_t sealed_by(const fzn_node_peer_t *as, const fzn_hash_ops_t *hash, const fzn_random_ops_t *rng,
+                        const fzn_aead_ops_t *aead, uint8_t *frame, size_t cap)
+{
+	static const uint8_t payload[4] = { 1u, 2u, 3u, 4u };
+	uint8_t capability[FZN_CAP_ID_LEN];
+	fzn_send_t what;
+	size_t len = 0;
+
+	memset(capability, 0x5c, sizeof(capability));
+	memset(&what, 0, sizeof(what));
+	what.sender = as->sender;
+	what.capability = capability;
+	what.payload = payload;
+	what.payload_len = sizeof(payload);
+	what.msg = 7u;
+	what.index = 0u;
+	what.chunks = 1u;
+	what.kind = FZN_KIND_UNIT;
+	return fzn_seal_build(frame, cap, &len, &what, as->recv_key, as->recv_ckey, hash, rng, aead) == FZN_SEAL_OK
+	               ? len
+	               : 0u;
+}
+
+static void test_an_unserved_frame(void)
+{
+	static fzn_node_peer_t served, other, wrong;
+	fzn_node_state_t state;
+	fzn_hash_ops_t hash;
+	fzn_aead_ops_t aead;
+	fzn_random_ops_t rng;
+	fzn_udp_addr_t to, to_sender;
+	uint8_t frame[FZN_UDP_DATAGRAM_MAX], back[FZN_UDP_DATAGRAM_MAX];
+	size_t n, back_len = 0;
+	int ufd = -1, sfd = -1;
+
+	fzn_hash_monocypher_init(&hash);
+	fzn_aead_monocypher_init(&aead);
+	fzn_random_system_init(&rng);
+	memset(&served, 0, sizeof(served));
+	memset(served.sender, 0x61, sizeof(served.sender));
+	memset(served.recv_key, 0x62, sizeof(served.recv_key));
+	memset(served.recv_ckey, 0x63, sizeof(served.recv_ckey));
+	memset(&other, 0, sizeof(other));
+	memset(other.sender, 0x71, sizeof(other.sender));
+	memset(other.recv_key, 0x72, sizeof(other.recv_key));
+	memset(other.recv_ckey, 0x73, sizeof(other.recv_ckey));
+	wrong = other;
+	memset(wrong.recv_key, 0x74, sizeof(wrong.recv_key));
+	memset(&unserved, 0, sizeof(unserved));
+	if (!bound(&ufd, &to) || !bound(&sfd, &to_sender)) {
+		ok(0, "the datagram sockets would not bind");
+		goto out;
+	}
+	memset(&state, 0, sizeof(state));
+	state.listen_fd = -1;
+	state.udp_fd = ufd;
+	state.hash = &hash;
+	state.aead = &aead;
+	state.rng = &rng;
+	state.peers = &served;
+	state.peer_count = 1u;
+	state.on_unserved = unserved_heard;
+
+	n = sealed_by(&other, &hash, &rng, &aead, frame, sizeof(frame));
+	ok(n != 0u, "fixture: a frame sealed");
+	(void)fzn_udp_send(sfd, &to, frame, n);
+	(void)fzn_node_run_once(&state, 1000);
+	ok(unserved.calls == 1 && !memcmp(unserved.sender, other.sender, FZN_PUBKEY_LEN) && unserved.len == n
+	           && !memcmp(unserved.frame, frame, n),
+	   "a frame from a sender not served here was not handed over as it came");
+	ok(fzn_udp_recv_ready(sfd, back, sizeof(back), &back_len, NULL, NULL) != FZN_UDP_OK,
+	   "a frame from a sender not served here was answered");
+	ok(fzn_node_frame_opens(&state, &other, unserved.frame, unserved.len) == 1,
+	   "a frame did not open under its sender's own session");
+	ok(!memcmp(unserved.frame, frame, n), "trying a frame changed it");
+	ok(fzn_node_frame_opens(&state, &wrong, unserved.frame, unserved.len) == 0,
+	   "a frame opened under a session not its sender's");
+	ok(fzn_node_frame_opens(&state, &served, unserved.frame, unserved.len) == 0,
+	   "a frame opened under another peer's session");
+	ok(fzn_node_frame_opens(&state, NULL, unserved.frame, unserved.len) == 0, "a frame opened under no session");
+
+	/* A SERVED PEER'S FRAME, even one that does not open, is the peer's to judge. */
+	n = sealed_by(&served, &hash, &rng, &aead, frame, sizeof(frame));
+	(void)fzn_udp_send(sfd, &to, frame, n);
+	(void)fzn_node_run_once(&state, 1000);
+	ok(unserved.calls == 1, "a served peer's frame was handed over as not served");
+	/* AND WITH NO ONE TO HAND IT TO, dropped as before. */
+	state.on_unserved = NULL;
+	n = sealed_by(&other, &hash, &rng, &aead, frame, sizeof(frame));
+	(void)fzn_udp_send(sfd, &to, frame, n);
+	(void)fzn_node_run_once(&state, 1000);
+	ok(unserved.calls == 1, "a frame went to a handler that was taken away");
+out:
+	if (ufd >= 0)
+		fzn_udp_close(ufd);
+	if (sfd >= 0)
+		fzn_udp_close(sfd);
+}
+
 int main(void)
 {
 	test_find_peer();
@@ -877,6 +996,7 @@ int main(void)
 	test_a_stale_word_is_not_waited_on();
 	test_run_once_own_fds();
 	test_wait_answering_own_fds();
+	test_an_unserved_frame();
 	printf("serve_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

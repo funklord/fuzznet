@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""A device dropped as taken out that never answers is asked less and less: sec 2052.
+"""A device dropped as taken out that never answers is asked less and less: sec 2052; and
+one heard asking is asked at once, sec 2058.
 
     python3 tool/live_heard_backoff.py FUZZNETD_WITH_FAULTS
 
 F1 is funk's first host and F2 his next; B (bob) is funk's contact. Rounds of 4 s.
 
-    a  B keeps F1 and F2 as funk's devices
+    a  B keeps F1 and F2 as funk's devices, and F2 has asked B as funk's contact -- so it
+       holds B's session, as a device that went off one night would
     b  F2 is switched off and funk takes it out at F1: B drops it, and keeps it to be
        heard (sec 2032), asking it each round for funk's records
     c  F2 answers nothing: over 45 rounds B asks it far fewer times, the gaps between the
        asks growing, each passed-over round said
-    d  F2 starts again: B asks it again within the wait's cap -- at once where it hears
-       F2 ask -- F2 answers, and from then on B asks it each round
+    d  F2 starts again as B begins a wait of the full 15 rounds: B hears F2 ask, though it
+       serves it nothing, ends the wait, asks it and F2 answers -- well before the wait
+       would have -- and from then on B asks it each round
 
 Every wait ends: 600 s for the whole, less for each. Daemons are ended by the script and
 die with it.
@@ -123,7 +126,11 @@ def main(argv):
 			does("b", "grant request %s funk" % key["f1"])
 			until("a: B never kept F1 and F2 as funk's devices",
 			      lambda: key["f1"] in said("b", "list device funk") and key["f2"] in said("b", "list device funk"), 120.0)
-			print("livecheck: a: B keeps F1 and F2 as funk's")
+			# F2 HOLDS B'S SESSION before it goes: asked B as funk's contact. Stopped before,
+			# it never could answer B, and never asked it (the NAS's failures of sec 2058).
+			until("a: F2 never asked B as funk's contact",
+			      lambda: re.search(r"contact pass: [1-9]\d* contact\(s\) asked", started["f2"].log()), 120.0)
+			print("livecheck: a: B keeps F1 and F2 as funk's, and F2 has asked B")
 
 			started.pop("f2").stop()
 			out = cli("f1", "host-gone", "--host", key["f2"])
@@ -154,16 +161,39 @@ def main(argv):
 			print("livecheck: c: B asked the silent F2 %d times in %d contact passes, and passed it over %d times"
 			      % (more, rounds, len(passed)))
 
+			# BACK AS B BEGINS A WAIT OF THE WHOLE CAP, so only hearing F2 ask ends it early.
+			# EACH LINE BY ITS NUMBER IN B'S RUN, not its place in what `log` read: packed
+			# segments read in a later call stand before the current file's lines.
+			def numbered(test):
+				return sorted(int(m.group(1)) for l in started["b"].log().splitlines()
+				              for m in [re.search(r"@\d+#(\d+) ", l)] if m and test(l))
+
+			def full_waits():
+				return numbered(lambda l: key["f2"][:16] in l
+				                and re.search(r"did not answer \d+ time\(s\) running: passed over for 15 round", l))
+			waits = len(full_waits())
+			until("d: B never began another wait of 15 rounds for F2", lambda: len(full_waits()) > waits,
+			      20.0 * ROUND_S * 3.0)
+			begun = full_waits()[-1]
 			back = time.monotonic()
 			up("f2")
-			# FOUND AGAIN within the wait's cap of 15 rounds -- at once where B hears it ask.
 			try:
+				until("d: B never heard F2 ask, though it serves it nothing",
+				      lambda: "%s, a device dropped as taken out, is heard asking here" % key["f2"][:16]
+				              in started["b"].log(), 18.0 * ROUND_S * 2.5)
 				until("d: F2 was never asked again and answered once it was back",
 				      lambda: "a device dropped as taken out answered: " + key["f2"][:16] in started["b"].log(),
-				      18.0 * ROUND_S * 2.5)
+				      8.0 * ROUND_S * 2.5)
 			except failed as why:
 				raise failed("%s: B said %r" % (why, [l[60:260] for l in started["b"].log().splitlines()
 				                                      if key["f2"][:8] in l][-12:]))
+			answered = time.monotonic()
+			upto = min(n for n in numbered(lambda l: "a device dropped as taken out answered: " + key["f2"][:16] in l)
+			           if n > begun)
+			waited = len([n for n in numbered(lambda l: "passed over this round: " + key["f2"][:16] in l)
+			              if begun < n < upto])
+			if waited >= 14:
+				raise failed("d: B passed F2 over %d rounds after it was back: its wait was not ended" % waited)
 			passed = len([l for l in started["b"].log().splitlines()
 			              if "passed over this round: " + key["f2"][:16] in l])
 			after = len(asks_of("b"))
@@ -171,8 +201,8 @@ def main(argv):
 			      6.0 * ROUND_S * 2.0)
 			if len([l for l in started["b"].log().splitlines() if "passed over this round: " + key["f2"][:16] in l]) != passed:
 				raise failed("d: B passed F2 over after it answered")
-			print("livecheck: d: F2 back, asked again %.0f s later, it answered, and it is asked each round"
-			      % (time.monotonic() - back))
+			print("livecheck: d: F2 back, heard asking, passed over %d of 15 rounds, answered %.0f s later, "
+			      "and asked each round" % (waited, answered - back))
 			print("livecheck: a silent device dropped as taken out is asked less: passed")
 			return 0
 		finally:

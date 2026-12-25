@@ -37265,6 +37265,27 @@ SABOTAGES = [
 		"a device dropped as taken out that answers again is still passed over as silent; live_heard_backoff d -- sec 2052",
 	),
 	(
+		"heard-asking-unheard",
+		"node/daemon.c",
+		"\t\t\tstate.on_unserved = frame_unserved;\n",
+		"",
+		"a device dropped as taken out that asks this host, which serves it nothing, waits out the rest of its 15 rounds; live_heard_backoff d -- sec 2058",
+	),
+	(
+		"unserved-frame-never-handed",
+		"node/serve.c",
+		"\t\tif (state->on_unserved)\n\t\t\tstate->on_unserved(state->on_unserved_ctx, sender, frame, flen);\n",
+		"",
+		"a frame from a sender not served here is dropped with nobody told; serve_test -- sec 2058",
+	),
+	(
+		"frame-opens-under-any-session",
+		"node/serve.c",
+		"\treturn fzn_seal_open(trial, flen, peer->recv_key, peer->recv_ckey, state->hash, state->aead,\n\t                     &opened)\n\t       == FZN_SEAL_OK;\n",
+		"\t(void)opened;\n\treturn 1;\n",
+		"a frame naming a device dropped as taken out counts as it asking, whoever wrote the name; serve_test -- sec 2058",
+	),
+	(
 		"host-out-in-a-fight",
 		"node/daemon.c",
 		"\tif (n_mine && running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots)) {\n",

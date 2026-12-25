@@ -178,6 +178,14 @@ typedef struct fzn_node_state {
 	 * its holder took a machine that was up for silent. NULL says nothing. */
 	void (*on_heard)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN]);
 	void *on_heard_ctx;
+	/* A FRAME FROM A SENDER NOT SERVED HERE, sec 2058, before it is dropped: the sender
+	 * as the frame names it -- unproved -- and the frame, for a holder that keeps
+	 * another way to open it (`fzn_node_frame_opens`): a device dropped as taken out,
+	 * asked still and served nothing, which asking is how it is heard. Read only, and
+	 * answered by nothing. NULL says nothing. */
+	void (*on_unserved)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], const uint8_t *frame,
+	                    size_t flen);
+	void *on_unserved_ctx;
 	/* REQUESTS THIS NODE AWAITS, sec 636: their sockets polled beside the
 	 * serving ones, each answer handed to its callback, each past its
 	 * deadline failed. NULL awaits nothing. */
@@ -345,6 +353,12 @@ typedef struct fzn_node_state {
 
 /* How many of a daemon's own descriptors a pass polls. */
 #define FZN_NODE_OWN_FDS_MAX 16u
+
+/* WHETHER `frame`, `flen` bytes, OPENS under `peer`'s session, sec 2058: tried on a
+ * copy, so the frame is left as it came. 1 it does; 0 it does not, or `state` has no
+ * hash or AEAD, or the frame is longer than a datagram. Says nothing of its freshness. */
+int fzn_node_frame_opens(const fzn_node_state_t *state, const fzn_node_peer_t *peer,
+                         const uint8_t *frame, size_t flen);
 
 /* The provisioned remote peer whose identity is `sender`, or NULL. Pure. */
 const fzn_node_peer_t *fzn_node_find_peer(const fzn_node_peer_t *peers,

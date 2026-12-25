@@ -113,6 +113,7 @@
 #include "caller.h"
 #include "identity.h"
 #include "pair.h"
+#include "provision.h"
 #include "revoke.h"
 #include "roots.h"
 #include "roster.h"
@@ -9194,6 +9195,18 @@ static size_t n_frames_heard, frames_heard_cap;
 #define FZND_FIRST_HEARD_MS 10000u
 static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN]);
 
+/* A FRAME NAMING A SENDER NOT SERVED HERE, sec 2058: tried only for a device dropped as taken
+ * out that is waited out (`heard_unserved`, below). */
+static void heard_unserved(const uint8_t key[FZN_PUBKEY_LEN], const uint8_t *frame, size_t flen);
+static size_t n_heard_waits;
+
+static void frame_unserved(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], const uint8_t *frame, size_t flen)
+{
+	(void)ctx;
+	if (n_heard_waits)
+		heard_unserved(sender, frame, flen);
+}
+
 static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 {
 	const uint64_t now = wall_ms();
@@ -13918,8 +13931,16 @@ static struct heard_wait {
 	unsigned silent; /* asked and unanswered, running */
 	unsigned skip;   /* rounds still passed over */
 	int asked, answered; /* this round's */
+	/* ITS PREKEY RECORD, as the round last listed it, and the session that opens its frames,
+	 * made from it the first time a frame naming it is looked at (sec 2058): it is served
+	 * nothing here, so no peer of the running set holds it. */
+	uint8_t record[FZN_PREKEY_LEN_TOTAL];
+	int has_record, keyed;
+	uint8_t recv_key[FZN_AEAD_KEY_LEN];
+	uint8_t recv_ckey[FZN_COMMITMENT_KEY_LEN];
+	uint64_t looked_ms; /* a frame naming it last tried, monotonic */
 } *heard_waits;
-static size_t n_heard_waits, heard_waits_cap;
+static size_t heard_waits_cap;
 /* THE TALKS SAVED, since the start: each round a device was passed over. */
 static uint64_t heard_passed_total;
 
@@ -13958,6 +13979,63 @@ static void heard_heard(const uint8_t key[FZN_PUBKEY_LEN], int answered)
 	    hex, w->silent);
 	w->silent = 0;
 	w->skip = 0;
+	/* AN ASKING STILL UNANSWERED is not counted a silence: it was heard since (sec 2058). */
+	w->asked = 0;
+}
+
+/* A FRAME NAMING `key` THAT NOTHING HERE SERVES, sec 2058: a device dropped as taken out is
+ * served nothing, so what it asks is dropped unopened, and a device back from a night off,
+ * asking this host at once, was passed over for the rest of its wait -- up to fifteen rounds,
+ * which on a slower machine outran a minute and more. One whose frame opens under its own
+ * session is heard from, and asked at the next round. The name outside the seal is anyone's
+ * to write, so only a frame that opens counts; and only one in FZND_FIRST_HEARD_MS is tried,
+ * so a stream of them costs one opening, not one each. */
+static void heard_unserved(const uint8_t key[FZN_PUBKEY_LEN], const uint8_t *frame, size_t flen)
+{
+	static fzn_node_peer_t peer;
+	struct heard_wait *w = heard_wait_of(key, 0);
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	const uint64_t now = mono_ms();
+
+	if (!w || (!w->silent && !w->skip) || !running_admin || !running_admin->id || !running_admin->state)
+		return;
+	if (w->looked_ms && now - w->looked_ms < FZND_FIRST_HEARD_MS)
+		return;
+	w->looked_ms = now;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	memset(&peer, 0, sizeof(peer));
+	if (!w->keyed) {
+		fzn_prekey_record_t record;
+		const uint64_t at = wall_clock();
+
+		if (!w->has_record || fzn_prekey_open(w->record, FZN_PREKEY_LEN_TOTAL, &record) != FZN_PREKEY_OK
+		    || fzn_node_provision_peer(running_admin->id, record, &running_admin->state->config.share_capability,
+		                               at, FZN_NO_EXPIRY, at, &peer)
+		               != FZN_NODE_PROVISION_OK) {
+			say(FZN_ENTRY_WARNING, "contact/devices",
+			    "a frame naming %.16s, a device dropped as taken out, could not be tried: no session with it was "
+			    "made from its record%s; it is asked when its wait ends", hex, w->has_record ? "" : ", none kept");
+			fzn_wipe(&peer, sizeof(peer));
+			return;
+		}
+		memcpy(w->recv_key, peer.recv_key, sizeof(w->recv_key));
+		memcpy(w->recv_ckey, peer.recv_ckey, sizeof(w->recv_ckey));
+		w->keyed = 1;
+	}
+	memcpy(peer.sender, key, FZN_PUBKEY_LEN);
+	memcpy(peer.recv_key, w->recv_key, sizeof(peer.recv_key));
+	memcpy(peer.recv_ckey, w->recv_ckey, sizeof(peer.recv_ckey));
+	if (!fzn_node_frame_opens(running_admin->state, &peer, frame, flen)) {
+		say(FZN_ENTRY_DEBUG, "contact/devices",
+		    "a frame naming %.16s, a device dropped as taken out, did not open under its session: not taken as "
+		    "heard from", hex);
+		fzn_wipe(&peer, sizeof(peer));
+		return;
+	}
+	fzn_wipe(&peer, sizeof(peer));
+	say(FZN_ENTRY_INFO, "contact/devices",
+	    "%.16s, a device dropped as taken out, is heard asking here, though served nothing: its wait ends", hex);
+	heard_heard(key, 0);
 }
 
 /* THE HOSTS DROPPED AS TAKEN OUT, sec 2032, as this round's targets beside those taken on
@@ -14020,6 +14098,15 @@ static void load_heard_targets(void)
 		{
 			struct heard_wait *w = heard_wait_of(fzn_contact_device_key(d), 1);
 
+			/* ITS RECORD, for a frame of its to be tried by (sec 2058); the session made
+			 * from an older one is made again. */
+			if (w && (!w->has_record || memcmp(w->record, d->record, FZN_PREKEY_LEN_TOTAL) != 0)) {
+				memcpy(w->record, d->record, FZN_PREKEY_LEN_TOTAL);
+				w->has_record = 1;
+				w->keyed = 0;
+				fzn_wipe(w->recv_key, sizeof(w->recv_key));
+				fzn_wipe(w->recv_ckey, sizeof(w->recv_ckey));
+			}
 			if (w && w->asked) {
 				if (w->answered) {
 					w->silent = 0;
@@ -43497,6 +43584,11 @@ static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN])
 {
 	size_t i, at;
 
+	/* AND A DEVICE DROPPED AS TAKEN OUT, still served -- a group's host, sec 630 -- waits no
+	 * more, sec 2058. */
+	if (n_heard_waits)
+		heard_heard(sender, 0);
+
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
 		struct pull_target *const pt = &loop_pulls[i];
 
@@ -57641,6 +57733,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			relay_tables.on_saw = hello_noted;
 			state.relay = &relay_tables;
 			state.on_heard = frame_heard;
+			state.on_unserved = frame_unserved;
 			state.relay_charge = relayed_frame_charged;
 			/* A CONTACT'S NAME, the user's, sec 699. */
 			admin.contact_named = contact_named;

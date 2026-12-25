@@ -44,20 +44,25 @@ const fzn_node_peer_t *fzn_node_find_peer(const fzn_node_peer_t *peers,
 
 /* WHETHER `frame` IS SEALED FOR THIS NODE by `sender`, one of its peers:
  * opened on a copy, so the frame goes on whole if it is not. sec 871. */
-static int opens_here(const fzn_node_state_t *state, const uint8_t *frame, size_t flen,
-                      const uint8_t *sender)
+int fzn_node_frame_opens(const fzn_node_state_t *state, const fzn_node_peer_t *peer,
+                         const uint8_t *frame, size_t flen)
 {
 	static uint8_t trial[FZN_UDP_DATAGRAM_MAX];
-	const fzn_node_peer_t *peer;
 	fzn_opened_t opened;
 
-	if (!state->hash || !state->aead || flen > sizeof(trial)
-	    || !(peer = fzn_node_find_peer(state->peers, state->peer_count, sender)))
+	if (!state || !peer || !frame || !state->hash || !state->aead || flen > sizeof(trial))
 		return 0;
 	memcpy(trial, frame, flen);
 	return fzn_seal_open(trial, flen, peer->recv_key, peer->recv_ckey, state->hash, state->aead,
 	                     &opened)
 	       == FZN_SEAL_OK;
+}
+
+static int opens_here(const fzn_node_state_t *state, const uint8_t *frame, size_t flen,
+                      const uint8_t *sender)
+{
+	return fzn_node_frame_opens(state, fzn_node_find_peer(state->peers, state->peer_count, sender),
+	                            frame, flen);
 }
 
 /* A LOCAL CONNECTION WAITING FOR ITS REQUEST, sec 903. Reading it at once, as
@@ -686,8 +691,12 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	/* An unprovisioned sender is dropped: no session, nothing to open
 	 * the frame with. */
 	peer = fzn_node_find_peer(state->peers, state->peer_count, sender);
-	if (!peer)
+	if (!peer) {
+		/* OR LOOKED AT BY ONE THAT KNOWS IT ANOTHER WAY, sec 2058. */
+		if (state->on_unserved)
+			state->on_unserved(state->on_unserved_ctx, sender, frame, flen);
 		return;
+	}
 	/* THE PEER BY VALUE, for the whole request, its reply included: a
 	 * handler that pairs or unpairs reloads the running set in place, and
 	 * a pointer into it then names whichever peer the reload left at that
