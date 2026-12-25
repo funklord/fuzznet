@@ -12189,6 +12189,124 @@ int fzn_rpc_group_water(fzn_rpc_t *c, const char *group, size_t group_len,
 	}
 }
 
+/* ONE HOST OF A GROUP'S, kept in `*out`, grown. 0 with no memory. */
+static int group_host_keep(fzn_rpc_group_host_t **out, size_t *count, size_t *cap, const char *member, size_t member_len,
+                           const uint8_t host[32], uint32_t keyed, uint8_t state) {
+	if (*count == *cap) {
+		const size_t more = *cap ? *cap * 2u : 8u;
+		fzn_rpc_group_host_t *grown = realloc(*out, more * sizeof **out);
+		if (!grown) return 0;
+		*out = grown;
+		*cap = more;
+	}
+	fzn_rpc_group_host_t *h = &(*out)[(*count)++];
+	memset(h, 0, sizeof *h);
+	if (member_len >= sizeof h->member) member_len = sizeof h->member - 1u;
+	memcpy(h->member, member, member_len);
+	memcpy(h->host, host, 32);
+	h->keyed = keyed;
+	h->state = state;
+	return 1;
+}
+
+int fzn_rpc_group_hosts(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_host_t **out,
+                        size_t *count) {
+	size_t cap = 0, from = 0;
+	int text = 0;
+	*count = 0;
+	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	/* IN BINARY FIRST, a page row and a row a host, page after page. */
+	for (unsigned page = 0; page < (1u << 20) && !text; page++) {
+		uint8_t body[80], req[96];
+		uint32_t body_len = 0, req_len = 0;
+		size_t total = 0, first = 0, rows = 0;
+		if (fzn_groups_local_hosts_ask_build(body, sizeof body, (const uint8_t *)group, (uint32_t)group_len,
+		                                     (uint32_t)from, &body_len) != SITU_OK
+		    || fzn_groups_local_message_build_hosts(req, sizeof req, (uint8_t)FZN_CMD_GROUPS, body, body_len, &req_len)
+		               != SITU_OK) {
+			text = 1;
+			break;
+		}
+		const int rc = moved_binary(c, req, req_len, &moved, &text);
+		if (text) break;
+		if (rc != FZN_RPC_OK) return rc;
+		if (!moved.n) return unreadable(c);
+		for (size_t i = 0; i < moved.n; i++) {
+			situ_msg_t m;
+			situ_view_t v, b;
+			situ_msg_init(&m, moved.rows[i], (uint32_t)moved.row_len[i]);
+			if (fzn_groups_local_message_view(&m, 0u, (uint32_t)moved.row_len[i], &v) != SITU_OK
+			    || fzn_groups_local_message_validate(v) != SITU_OK)
+				return unreadable(c);
+			const unsigned op = fzn_groups_local_message_op_get(v);
+			if (i == 0) {
+				if (op != FZN_GROUPS_LOCAL_OP_HOST_PAGE || fzn_groups_local_message_body_host_page_view(v, &b) != SITU_OK)
+					return unreadable(c);
+				total = fzn_groups_local_host_page_total_get(b);
+				first = fzn_groups_local_host_page_first_get(b);
+				continue;
+			}
+			if (op != FZN_GROUPS_LOCAL_OP_HOST_ROW || fzn_groups_local_message_body_host_row_view(v, &b) != SITU_OK)
+				return unreadable(c);
+			rows++;
+			if (!group_host_keep(out, count, &cap, (const char *)fzn_groups_local_host_row_name_ptr(b),
+			                     fzn_groups_local_host_row_name_len(b), fzn_groups_local_host_row_host_ptr(b),
+			                     fzn_groups_local_host_row_keyed_get(b), fzn_groups_local_host_row_state_get(b)))
+				return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
+		}
+		from = first + rows;
+		if (!rows || from >= total) return FZN_RPC_OK;
+	}
+	if (!text) return unreadable(c);
+	/* BY THE VERB, a node that reads no binary: `get group NAME host FROM`. */
+	*count = 0;
+	from = 0;
+	for (;;) {
+		char arg[16 + NODE_WORD_MAX + 32];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, total = 0, first = 0, rows = 0;
+		const int rc = fzn_rpc_node(c, "get", arg,
+		                             (size_t)snprintf(arg, sizeof arg, "group %s host %zu", node_who_word(group, group_len), from),
+		                             &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &total) || !node_number(rest, rest_len, &at, &first)) return unreadable(c);
+		while (at < rest_len) {
+			const char *row = rest + at, *space = memchr(row, ' ', rest_len - at);
+			const size_t row_len = space ? (size_t)(space - row) : rest_len - at;
+			const char *c1 = memchr(row, ',', row_len);
+			const char *c2 = c1 ? memchr(c1 + 1, ',', (size_t)(row + row_len - c1 - 1)) : NULL;
+			const char *c3 = c2 ? memchr(c2 + 1, ',', (size_t)(row + row_len - c2 - 1)) : NULL;
+			uint8_t host[32];
+			uint64_t keyed = 0;
+			if (!c3 || !node_key(c1 + 1, (size_t)(c2 - c1 - 1), host) || !node_u64(c2 + 1, (size_t)(c3 - c2 - 1), &keyed))
+				return unreadable(c);
+			const size_t state_len = (size_t)(row + row_len - c3 - 1);
+			const uint8_t state = state_len == 2 && memcmp(c3 + 1, "in", 2) == 0          ? FZN_RPC_GROUP_HOST_IN
+			                      : state_len == 9 && memcmp(c3 + 1, "taken-out", 9) == 0 ? FZN_RPC_GROUP_HOST_TAKEN_OUT
+			                                                                             : FZN_RPC_GROUP_HOST_OUT;
+			if (!group_host_keep(out, count, &cap, row, (size_t)(c1 - row), host, (uint32_t)keyed, state))
+				return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
+			at += row_len + (space ? 1 : 0);
+			rows++;
+		}
+		from = first + rows;
+		if (!rows || from >= total) return FZN_RPC_OK;
+	}
+}
+
+int fzn_rpc_group_host_out(fzn_rpc_t *c, const char *group, size_t group_len, const uint8_t host[32], int out) {
+	char hex[65];
+	struct group_answer a;
+	int text = 0;
+	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX || !host) return encode_failed(c);
+	fzn_hex_encode(host, 32, hex);
+	const int rc = group_change_binary(c, out ? 9u : 10u, group, group_len, hex, 64, &a, &text);
+	if (!text) return rc;
+	char arg[16 + NODE_WORD_MAX + 64 + 8];
+	return node_ack(c, "set", arg,
+	                snprintf(arg, sizeof arg, "group %s host %s %s", node_who_word(group, group_len), hex, out ? "out" : "in"));
+}
+
 /* One field of a row, to its comma or its end, `-` read as empty. */
 static const char *object_field(const char *p, const char *end, char *out, size_t cap) {
 	const char *stop = memchr(p, ',', (size_t)(end - p));

@@ -64,7 +64,14 @@ typedef enum fzn_group_act_kind {
 	/* AN EPOCH'S SECRET, sealed to hosts, by a member's host: `value` the
 	 * epoch, the subject its commitment, the payload a box per host --
 	 * the host's key and the secret sealed to its prekey. sec 627. */
-	FZN_GROUP_ACT_KEYS = 10u
+	FZN_GROUP_ACT_KEYS = 10u,
+	/* A MEMBER'S HOST TAKEN OUT OF THE GROUP, sec 2052, by an admin or by
+	 * the host's own member: the subject the host's key, `value` 1 to take
+	 * it out -- unlisted, a new epoch begun, and never listed again by an
+	 * act of its own -- or 0 to let it back, after which it names itself
+	 * again. A device stolen and taken out by its person reads on until
+	 * the group's log says so. */
+	FZN_GROUP_ACT_HOST_OUT = 11u
 } fzn_group_act_kind_t;
 
 /* SETTINGS, by number: a group's settings are few and the library's, so a

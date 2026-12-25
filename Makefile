@@ -9740,6 +9740,10 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 1260 python3 tool/live_stolen_friend.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE TAKEN OUT OVERNIGHT, ACTING IN A GROUP as its person: cut where it was taken out, sec 2051.
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_taken_out_group.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A GROUP'S HOST ITS PERSON TOOK OUT, sealed nothing and taken out of the group; and one
+	@# dropped as taken out that never answers asked less and less, sec 2052.
+	@TMPDIR=/dev/shm timeout 960 python3 tool/live_group_host_out.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@TMPDIR=/dev/shm timeout 700 python3 tool/live_heard_backoff.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY ALARM CHECK ON AND OFF through its refusal point, sec 1823.

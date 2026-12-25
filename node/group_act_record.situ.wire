@@ -158,7 +158,7 @@ struct fzn_contact_estate_row size=36..1712
 struct fzn_group_act size=188..69819
   @0x0000   1         u8         version  must_eq=1
   @0x0001   1         u8         tag  must_eq=150
-  @0x0002   1         u8         kind  min=1 max=10
+  @0x0002   1         u8         kind  min=1 max=11
   @0x0003   4         u32        seq  big
   @0x0007   32        u8         group  big
   @0x0027   32        u8         prev  big

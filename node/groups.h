@@ -132,6 +132,12 @@ typedef struct fzn_node_groups {
 	/* THE LINES HELD HERE, sec 911, for what members say they hold. NULL:
 	 * this host keeps none. */
 	const fzn_group_lines_t *lines;
+	/* WHETHER LISTED HOST `h` OF `g` IS TAKEN OUT BY ITS OWN PERSON, as this
+	 * host judges it, sec 2052: its owner's estate took it back. Such a host
+	 * is sealed no epoch's secret here until the log takes it out -- the
+	 * sealer's own choice, needing no admin. NULL: none is. */
+	int (*host_out)(void *ctx, const fzn_group_t *g, const fzn_group_host_t *h);
+	void *host_out_ctx;
 } fzn_node_groups_t;
 
 /* MAKE AN ACT on `id`'s head -- or with `id` NULL a new group, its id into

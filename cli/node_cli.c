@@ -7,6 +7,7 @@
 #include "node_cli.h"
 
 #include <errno.h>
+#include <ctype.h>
 #include <stdarg.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -662,6 +663,13 @@ static const char *const usage_pieces[] = {
 	      "                                               (make a member one of the\n"
 	      "                 group's admins, who may change who is in it, or no longer;\n"
 	      "                 an admin's to ask)\n"
+	      "  group-hosts --group NAME                    (the devices the group reaches, and\n"
+	      "                 which their own person took out; sec 2052)\n"
+	      "  group-host-out --group NAME --host KEY      (take a device out of the group in\n"
+	      "                 one act -- one its person took out reads on until then;\n"
+	      "                 KEY whole or its first 8 or more hex. An admin's, or its\n"
+	      "                 own person's)\n"
+	      "  group-host-in --group NAME --host KEY       (let a device taken out back)\n"
 	      "  group-show --group NAME                     (this host's local copy of the roster)\n"
 	      "  group-list                                  (every group this host knows about)\n"
 	      "  group-earlier --group NAME --earlier on|off (whether a member added later gets\n"
@@ -5810,6 +5818,74 @@ static int do_group_member(const cli_opts_t *o, const char *cmd) {
 	return 0;
 }
 
+/* group-hosts, group-host-out and group-host-in, sec 2052: a group's devices, and one
+ * taken out of it or let back, named by its key or the first 8 or more hex of it. */
+static int do_group_hosts(const cli_opts_t *o, const char *cmd) {
+	const int listing = strcmp(cmd, "group-hosts") == 0;
+	fzn_rpc_group_host_t *hosts = NULL;
+	size_t n = 0, i, match = 0, prefix;
+	if (!o->group || (!listing && !o->host)) {
+		say(listing ? "%s requires --group NAME\n" : "%s requires --group NAME --host KEY\n", cmd);
+		return 2;
+	}
+	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("invalid name\n");
+		return 1;
+	}
+	prefix = o->host ? strlen(o->host) : 0;
+	if (!listing) {
+		for (i = 0; i < prefix && isxdigit((unsigned char)o->host[i]); i++)
+			;
+		if (i != prefix || prefix < 8 || prefix > 64) {
+			say("%s: --host is a device's key in hex, whole or its first 8 or more digits\n", cmd);
+			return 1;
+		}
+	}
+	const int rc = fzn_rpc_group_hosts(&g_call, o->group, strlen(o->group), &hosts, &n);
+	if (rc != FZN_RPC_OK) {
+		free(hosts);
+		return call_failed(rc);
+	}
+	if (listing) {
+		for (i = 0; i < n; i++) {
+			char hex[65];
+			fzn_hex_encode(hosts[i].host, 32, hex);
+			printf("%s  %-20s  epoch %lu  %s\n", hex, hosts[i].member, (unsigned long)hosts[i].keyed,
+			       hosts[i].state == FZN_RPC_GROUP_HOST_IN          ? "in"
+			       : hosts[i].state == FZN_RPC_GROUP_HOST_TAKEN_OUT ? "TAKEN OUT by its person: still reads the group"
+			                                                        : "out of the group");
+		}
+		if (!n) printf("the group names no device\n");
+		free(hosts);
+		return 0;
+	}
+	for (i = 0; i < n; i++) {
+		char hex[65];
+		fzn_hex_encode(hosts[i].host, 32, hex);
+		if (strncasecmp(hex, o->host, prefix) == 0) {
+			if (match++) break;
+			memmove(&hosts[0], &hosts[i], sizeof hosts[0]);
+		}
+	}
+	if (match != 1) {
+		say(match ? "%s: more than one device of the group begins %s: give more of its key\n"
+		          : "%s: the group names no device %s (group-hosts lists them)\n",
+		    cmd, o->host);
+		free(hosts);
+		return 1;
+	}
+	const int out = strcmp(cmd, "group-host-out") == 0;
+	uint8_t host[32];
+	memcpy(host, hosts[0].host, 32);
+	free(hosts);
+	const int rc2 = fzn_rpc_group_host_out(&g_call, o->group, strlen(o->group), host, out);
+	if (rc2 != FZN_RPC_OK) return call_failed(rc2);
+	printf(out ? "the device is taken out of the group: a new epoch is sealed to the others, and it reads nothing "
+	             "said there from now on\n"
+	           : "the device is let back into the group: it names itself again at its next round\n");
+	return 0;
+}
+
 static int do_group_show(const cli_opts_t *o) {
 	if (!o->group) {
 		say("group-show requires --group NAME\n");
@@ -8983,6 +9059,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	    strcmp(cmd, "group-add-admin") == 0 || strcmp(cmd, "group-remove-admin") == 0)
 		return do_group_member(o, cmd);
 	if (strcmp(cmd, "group-show") == 0) return do_group_show(o);
+	if (strcmp(cmd, "group-hosts") == 0 || strcmp(cmd, "group-host-out") == 0 || strcmp(cmd, "group-host-in") == 0)
+		return do_group_hosts(o, cmd);
 	if (strcmp(cmd, "group-list") == 0) return do_group_list();
 	if (strcmp(cmd, "group-delete") == 0) return do_group_delete(o);
 	if (strcmp(cmd, "group-earlier") == 0) return do_group_earlier(o);

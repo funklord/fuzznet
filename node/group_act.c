@@ -26,7 +26,7 @@ static int hosts_view(const fzn_group_act_t *a, situ_view_t *v);
 
 static int kind_known(uint8_t kind)
 {
-	return kind >= FZN_GROUP_ACT_CREATE && kind <= FZN_GROUP_ACT_KEYS;
+	return kind >= FZN_GROUP_ACT_CREATE && kind <= FZN_GROUP_ACT_HOST_OUT;
 }
 
 /* THE ACT, built by the code situ generates from `node/group_act_record.situ`

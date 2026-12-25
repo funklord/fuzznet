@@ -11,7 +11,7 @@
 // signed-object tag 150. The group's id is the hash of its create act.
 //
 // What the schema says and the generated code checks: the kind one of the
-// ten, a payload of at most 4096 bytes, the signer a contact device entry,
+// eleven, a payload of at most 4096 bytes, the signer a contact device entry,
 // and the act exactly its length. What it cannot say: the signature.
 
 target buffer;
@@ -22,7 +22,7 @@ import "contact_devices_wire.situ";
 struct fzn_group_act {
 	u8   version [must_eq = 1];
 	u8   tag [must_eq = 150];               // FZN_OBJECT_GROUP_ACT
-	u8   kind [min = 1, max = 10];      // 1 create .. 8 set, 9 host, 10 keys
+	u8   kind [min = 1, max = 11];      // 1 create .. 8 set, 9 host, 10 keys, 11 host out
 	u32  seq;                               // its place; 0 for create
 	u8   group[32];                         // zero for create
 	u8   prev[32];                          // the act before's hash; zero for create

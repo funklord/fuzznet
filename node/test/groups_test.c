@@ -1768,6 +1768,106 @@ static void test_a_leavers_epoch_is_keyed_by_the_first_host(void)
 	      "the first host listed did not key a leaver's epoch at once");
 }
 
+/* THE HOST A's JUDGEMENT CALLS TAKEN OUT BY ITS PERSON, sec 2052: one key, or none. */
+static uint8_t judged_out[FZN_PUBKEY_LEN];
+
+static int judge_out(void *ctx, const fzn_group_t *g, const fzn_group_host_t *h)
+{
+	(void)ctx;
+	(void)g;
+	return memcmp(h->key, judged_out, FZN_PUBKEY_LEN) == 0;
+}
+
+/* A HOST TAKEN OUT BY ITS PERSON, sec 2052. While the log lists it, A seals it no new
+ * epoch -- the sealer's own choice -- and `get group host` says so; A, an admin, takes it
+ * out in one act: unlisted, among the outs, a new epoch begun without it. It cannot name
+ * itself back, a member who is neither an admin nor its person cannot take a host out, a
+ * host out cannot act so, and an ADD naming it passes it over. Let back, it names itself
+ * again. */
+static void test_a_host_taken_out_by_its_person(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	char reply[1024], line[256], hex[8], bhex[2u * FZN_PUBKEY_LEN + 1u];
+	const uint8_t *bkey;
+	uint32_t e;
+	size_t i;
+
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	user_up(c, 0x33u);
+	knows(a, b);
+	knows(a, c);
+	bkey = fzn_contact_device_key(&b->device);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	sync(a, b, id);
+	(void)tend(b, id);
+	CHECK(same_secret(a, b, id, 2u), "fixture: B holds epoch 2");
+	/* NAMED HERE, as the verbs find a group by its name. */
+	CHECK(fzn_node_group_rename(&a->ops, id, "team", 4u) == FZN_CONTACT_OK, "fixture: the group named");
+	memcpy(hex, "team", 5u);
+	for (i = 0; i < FZN_PUBKEY_LEN; i++)
+		(void)snprintf(bhex + 2u * i, 3u, "%02x", bkey[i]);
+	/* TAKEN OUT BY ITS PERSON, as A judges it: a new epoch is sealed to C and not to B. */
+	memcpy(judged_out, bkey, FZN_PUBKEY_LEN);
+	a->groups.host_out = judge_out;
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL);
+	e = epoch_of(a, id);
+	CHECK(tend(a, id) >= 1u && holds(a, id, e), "A did not key the epoch C's adding began");
+	CHECK(fzn_group_log_get(&a->ops, id, &g) == FZN_GROUP_LOG_OK && fzn_group_host(&g, bkey)
+	              && fzn_group_host(&g, bkey)->keyed_epoch < e
+	              && fzn_group_host(&g, fzn_contact_device_key(&c->device))->keyed_epoch == e,
+	      "the new epoch was sealed to a host its person took out, or not to C");
+	CHECK(tend(a, id) == 0u, "A owed a host taken out by its person an epoch, and acted again");
+	(void)snprintf(line, sizeof(line), "get group %s host", hex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strstr(reply, bhex) && strstr(reply, ",taken-out")
+	              && strncmp(reply, "ok 3 0 ", 7u) == 0,
+	      "get group host did not say B's host taken out");
+	sync(a, c, id);
+	/* C, NEITHER ADMIN NOR B, may not take B's host out. */
+	CHECK(fzn_node_groups_act(&c->groups, FZN_GROUP_ACT_HOST_OUT, id, bkey, 0u, 1u, NULL) == FZN_GROUP_LOG_ERR_DENIED,
+	      "a member who is neither an admin nor the host's person took a host out");
+	/* A, AN ADMIN, TAKES IT OUT in one act, by the verb. */
+	(void)snprintf(line, sizeof(line), "set group %s host %s out", hex, bhex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strncmp(reply, "ok", 2u) == 0, "set group host out was refused");
+	CHECK(fzn_group_log_get(&a->ops, id, &g) == FZN_GROUP_LOG_OK && !fzn_group_host(&g, bkey) && fzn_group_out(&g, bkey)
+	              && g.epoch == e + 1u,
+	      "the host taken out is listed still, not kept among the outs, or no epoch began");
+	(void)snprintf(line, sizeof(line), "get group %s host", hex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strstr(reply, ",out"), "get group host did not say B's host out");
+	(void)snprintf(line, sizeof(line), "set group %s host %s out", hex, bhex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strncmp(reply, "error", 5u) == 0,
+	      "a host taken out twice was not refused as no such host");
+	(void)tend(a, id);
+	CHECK(holds(a, id, e + 1u), "A did not key the epoch the taking out began");
+	/* B CANNOT NAME ITSELF BACK, nor act on a host as one taken out. */
+	sync(a, b, id);
+	CHECK(tend(b, id) == 0u, "a host taken out made an act of its own");
+	CHECK(fzn_node_groups_act(&b->groups, FZN_GROUP_ACT_HOST, id, b->device.owner, 0u, 0u, NULL)
+	              == FZN_GROUP_LOG_ERR_DENIED,
+	      "a host taken out named itself back");
+	CHECK(fzn_node_groups_act(&b->groups, FZN_GROUP_ACT_HOST_OUT, id, fzn_contact_device_key(&a->device), 0u, 1u, NULL)
+	              == FZN_GROUP_LOG_ERR_DENIED,
+	      "a host taken out took another out");
+	CHECK(!holds(b, id, e + 1u), "a host taken out holds the epoch after");
+	/* LET BACK: it names itself again, and is sealed the epoch. */
+	a->groups.host_out = NULL;
+	(void)snprintf(line, sizeof(line), "set group %s host %s in", hex, bhex);
+	CHECK(verb(a, line, reply, sizeof(reply)) && strncmp(reply, "ok", 2u) == 0, "set group host in was refused");
+	sync(a, b, id);
+	CHECK(tend(b, id) == 1u, "a host let back did not name itself again");
+	sync(b, a, id);
+	(void)tend(a, id);
+	sync(a, b, id);
+	(void)tend(b, id);
+	CHECK(same_secret(a, b, id, epoch_of(a, id)), "a host let back was not sealed the current epoch");
+	a->groups.host_out = NULL;
+	memset(judged_out, 0, sizeof(judged_out));
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -1788,6 +1888,7 @@ int main(void)
 	test_a_sync_in_pages();
 	test_the_suite_can_tell_pass_from_fail();
 	test_epochs_reach_members_and_no_one_else();
+	test_a_host_taken_out_by_its_person();
 	test_a_secret_drawn_on_a_lost_fork_is_let_go();
 	test_acts_a_fork_dropped_come_back();
 	test_a_line_is_read_by_members_alone();

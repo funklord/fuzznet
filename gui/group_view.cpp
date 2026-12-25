@@ -57,6 +57,9 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_unmake_admin = new QPushButton(tr("No longer admin"), this);
 	m_earlier = new QCheckBox(tr("Members added later get the earlier lines"), this);
 	m_leave = new QPushButton(tr("Leave group"), this);
+	m_taken_note = fzn_plain_label(this);
+	m_taken_note->setWordWrap(true);
+	m_take_out = new QPushButton(tr("Take it out"), this);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
@@ -74,6 +77,8 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_title);
 	col->addWidget(m_members, 1);
 	col->addLayout(member_row);
+	col->addWidget(m_taken_note);
+	col->addWidget(m_take_out, 0, Qt::AlignLeft);
 	col->addLayout(add_row);
 	col->addWidget(m_earlier);
 	col->addWidget(m_leave, 0, Qt::AlignLeft);
@@ -112,6 +117,17 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			m_status->setText(tr("Press No longer admin again to stop %1 being an admin of %2.")
 			                          .arg(chosen, m_group));
 	});
+	/* A DEVICE ITS PERSON TOOK OUT, sec 2052: one-way for the group -- it is let
+	 * back by its key alone -- so asked again, saying whose it is. */
+	connect(m_take_out, &QPushButton::clicked, [this]() {
+		if (!m_admin || m_taken_keys.isEmpty())
+			return;
+		if (m_again.confirmed(QStringLiteral("device ") + m_taken_keys.first()))
+			take_out_device();
+		else
+			m_status->setText(tr("Press again to take %1 out of %2: it reads nothing said there from then on.")
+			                          .arg(m_taken_said.first(), m_group));
+	});
 	connect(m_earlier, &QCheckBox::clicked, [this](bool on) { set_earlier(on); });
 	/* LEAVING ASKED BY PRESSING AGAIN (sec 1515): one-way, and on one
 	 * click before. */
@@ -148,6 +164,8 @@ void fzn_group_view::set_group(const QString &name)
 		m_members->setAccessibleName(tr("Members"));
 		m_admin = false;
 		m_earlier_known = false;
+		m_taken_keys.clear();
+		m_taken_said.clear();
 		enable();
 	}
 	m_group = name;
@@ -258,6 +276,23 @@ bool fzn_group_view::refresh()
 	                               ? QString()
 	                               : tr("Whether members added later get the earlier lines could not be read: %1")
 	                                         .arg(failed_words(m_rpc));
+	/* THE DEVICES TAKEN OUT BY THEIR OWN PERSON, LISTED STILL, sec 2052: asked apart, as
+	 * the water is; a node that cannot say offers nothing. */
+	m_taken_keys.clear();
+	m_taken_said.clear();
+	{
+		fzn_rpc_group_host_t *hosts = nullptr;
+		size_t n = 0;
+
+		if (fzn_rpc_group_hosts(&m_rpc->c, group.constData(), (size_t)group.size(), &hosts, &n) == FZN_RPC_OK)
+			for (i = 0; i < n; i++)
+				if (hosts[i].state == FZN_RPC_GROUP_HOST_TAKEN_OUT) {
+					const QString key = QString::fromLatin1(QByteArray((const char *)hosts[i].host, 32).toHex());
+					m_taken_keys << key;
+					m_taken_said << tr("%1's device %2").arg(QString::fromUtf8(hosts[i].member), key.left(16));
+				}
+		free(hosts);
+	}
 	m_status->setText(m_admin ? QString() : tr("Only the group's admins change who is in it."));
 	free(show.members);
 	free(peers.entries);
@@ -296,7 +331,39 @@ void fzn_group_view::enable()
 	m_unmake_admin->setEnabled(m_admin && named && admin);
 	m_earlier->setEnabled(m_admin && m_earlier_known);
 	m_leave->setEnabled(!m_group.isEmpty());
+	/* SAID TO AN ADMIN ONLY, who can act on it: the others' admins are told. */
+	m_taken_note->setVisible(m_admin && !m_taken_said.isEmpty());
+	m_take_out->setVisible(m_admin && !m_taken_said.isEmpty());
+	if (m_admin && !m_taken_said.isEmpty())
+		m_taken_note->setText(m_taken_said.size() == 1
+		                              ? tr("%1 was taken out by its person, and still reads what is said here until "
+		                                   "you take it out of the group.")
+		                                        .arg(m_taken_said.first())
+		                              : tr("%1 and %2 more devices were taken out by their person, and still read what "
+		                                   "is said here until you take them out of the group, one at a time.")
+		                                        .arg(m_taken_said.first())
+		                                        .arg(m_taken_said.size() - 1));
 }
+
+bool fzn_group_view::take_out_device()
+{
+	QByteArray group = m_group.toUtf8(), key = QByteArray::fromHex(m_taken_keys.value(0).toLatin1());
+	const QString said = m_taken_said.value(0);
+	if (!m_admin || key.size() != 32)
+		return false;
+	if (fzn_rpc_group_host_out(&m_rpc->c, group.constData(), (size_t)group.size(), (const uint8_t *)key.constData(), 1)
+	    != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	m_status->setText(tr("Took %1 out of %2: it reads nothing said there from now on.").arg(said, m_group));
+	if (m_members_changed)
+		m_members_changed(m_group);
+	return true;
+}
+
+QStringList fzn_group_view::taken_out() const { return m_taken_said; }
 
 bool fzn_group_view::add_member(const QString &contact)
 {

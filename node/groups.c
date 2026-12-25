@@ -846,6 +846,13 @@ static int holds_given(const fzn_node_groups_t *g, const fzn_group_t *held,
 	return 1;
 }
 
+/* WHETHER `h` IS SEALED NOTHING HERE, sec 2052: its own person took it out, by
+ * this host's judgement, and the log has not yet. Said once a tend. */
+static int sealed_nothing(const fzn_node_groups_t *g, const fzn_group_t *held, const fzn_group_host_t *h)
+{
+	return g->host_out && g->host_out(g->host_out_ctx, held, h);
+}
+
 /* How many backfill acts one tend makes at most: the rest next time. */
 #define BACKFILL_PER_TEND 8u
 
@@ -861,6 +868,7 @@ static uint32_t backfill_epoch(const fzn_node_groups_t *g, const fzn_group_t *he
 		uint32_t want = fzn_group_backfill_next(held, &held->hosts[i]);
 
 		if (want > e && (held->backfill || want >= held->hosts[i].joined_epoch)
+		    && !sealed_nothing(g, held, &held->hosts[i])
 		    && secret_held(g, held, want))
 			e = want;
 	}
@@ -899,7 +907,7 @@ static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const u
 		if (s + 1u == held->seq)
 			newest = a.at;
 		if (a.kind == FZN_GROUP_ACT_CREATE || a.kind == FZN_GROUP_ACT_ADD || a.kind == FZN_GROUP_ACT_REMOVE
-		    || a.kind == FZN_GROUP_ACT_LEAVE)
+		    || a.kind == FZN_GROUP_ACT_LEAVE || (a.kind == FZN_GROUP_ACT_HOST_OUT && a.value == 1u))
 			keyer = fzn_contact_device_key(&a.signer);
 	}
 	/* ONE NO LONGER LISTED -- a leaver's -- hands it to the first host listed. */
@@ -938,6 +946,10 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 	if (!g->signer(g->signer_ctx, &own) || !fzn_group_is_member(held, own.owner))
 		return FZN_GROUP_LOG_OK;
 	self = fzn_contact_device_key(&own);
+	/* TAKEN OUT OF THE GROUP, sec 2052: it may not name itself again, and has
+	 * nothing more to do here until it is let back. */
+	if (fzn_group_out(held, self))
+		return FZN_GROUP_LOG_OK;
 	/* NAMED AMONG ITS HOSTS, and named again when its prekey rotated (sec
 	 * 803), saying whether it still holds every epoch the log gave it. */
 	{
@@ -962,7 +974,7 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 		int owes = !fzn_group_commit(held, cur) || backfill_epoch(g, held) != 0;
 
 		for (i = 0; !owes && secret_held(g, held, cur) && i < held->n_hosts; i++)
-			owes = held->hosts[i].keyed_epoch != cur;
+			owes = held->hosts[i].keyed_epoch != cur && !sealed_nothing(g, held, &held->hosts[i]);
 		if (!owes || !keys_now(g, held, self))
 			return FZN_GROUP_LOG_OK;
 	}
@@ -974,7 +986,8 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 		    || !secret_keep(g, id, cur, secret))
 			return FZN_GROUP_LOG_ERR_BACKEND;
 		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
-			to[n++] = &held->hosts[i];
+			if (!sealed_nothing(g, held, &held->hosts[i]))
+				to[n++] = &held->hosts[i];
 		err = seal_keys(g, held, cur, secret, commit, to, n);
 		memset(secret, 0, sizeof(secret));
 		if (err != FZN_GROUP_LOG_OK)
@@ -985,7 +998,7 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 	}
 	if (secret_of(g, held, cur, secret)) {
 		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
-			if (held->hosts[i].keyed_epoch != cur)
+			if (held->hosts[i].keyed_epoch != cur && !sealed_nothing(g, held, &held->hosts[i]))
 				to[n++] = &held->hosts[i];
 		err = n ? seal_keys(g, held, cur, secret, fzn_group_commit(held, cur), to, n)
 		        : FZN_GROUP_LOG_OK;
@@ -1009,7 +1022,8 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 			break;
 		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
 			if (fzn_group_backfill_next(held, &held->hosts[i]) == e
-			    && (held->backfill || e >= held->hosts[i].joined_epoch))
+			    && (held->backfill || e >= held->hosts[i].joined_epoch)
+			    && !sealed_nothing(g, held, &held->hosts[i]))
 				to[n++] = &held->hosts[i];
 		err = seal_keys(g, held, e, secret, fzn_group_commit(held, e), to, n);
 		memset(secret, 0, sizeof(secret));
@@ -1482,6 +1496,96 @@ static size_t get_group_water(const fzn_node_groups_t *g, const uint8_t *id, con
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
 }
 
+/* `get group NAME host [FROM]`, sec 2052: `ok TOTAL FROM ROW ...`, a page of
+ * every host the group names -- listed, then taken out -- each
+ * `MEMBER,HOST,KEYED,STATE`: its member by this user's contact name, else
+ * their key in hex; its key; the newest epoch sealed to it, 0 for none; and
+ * `in`, `taken-out` (listed still, though its own person took it out, by this
+ * host's judgement) or `out` (the log took it out). */
+static size_t get_group_hosts(const fzn_node_groups_t *g, const uint8_t *id, const uint8_t *word,
+                              size_t word_len, char *reply, size_t cap)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *held_room;
+	fzn_group_t *const held = group_room(&held_room);
+	if (!held)
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the group");
+	static char detail[FZN_REPLY_MAX];
+	size_t limit = fzn_reply_ok_room(cap), from = 0, used, i, total;
+	int n;
+
+	for (i = 0; word && i < word_len; i++) {
+		if (word[i] < '0' || word[i] > '9' || from > 100000000u)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
+		from = (from * 10u) + (size_t)(word[i] - '0');
+	}
+	if (fzn_group_log_get(g->log.store, id, held) != FZN_GROUP_LOG_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the group did not read");
+	total = held->n_hosts + held->n_outs;
+	if (from > total)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last host");
+	n = snprintf(detail, sizeof(detail), "%zu %zu", total, from);
+	if (n < 0 || (size_t)n >= limit)
+		return 0;
+	used = (size_t)n;
+	for (i = from; i < total; i++) {
+		const int listed = i < held->n_hosts;
+		const uint8_t *owner = listed ? held->hosts[i].owner : held->outs[i - held->n_hosts].owner;
+		const uint8_t *key = listed ? held->hosts[i].key : held->outs[i - held->n_hosts].key;
+		fzn_contact_t c;
+		char who[FZN_CONTACT_NAME_WORD_MAX + 1u], host[FZN_PUBKEY_LEN * 2u + 1u];
+		char item[sizeof(who) + sizeof(host) + 32u];
+		int k;
+
+		if (fzn_contact_get(g->log.store, owner, &c) != FZN_CONTACT_OK
+		    || !fzn_contact_name_escape(c.name, c.name_len, who, sizeof(who))) {
+			hex_of(owner, FZN_PUBKEY_LEN, who);
+			who[FZN_PUBKEY_LEN * 2u] = '\0';
+		}
+		hex_of(key, FZN_PUBKEY_LEN, host);
+		host[FZN_PUBKEY_LEN * 2u] = '\0';
+		k = snprintf(item, sizeof(item), " %s,%s,%lu,%s", who, host,
+		             listed ? (unsigned long)held->hosts[i].keyed_epoch : 0ul,
+		             !listed                                   ? "out"
+		             : sealed_nothing(g, held, &held->hosts[i]) ? "taken-out"
+		                                                        : "in");
+		if (k < 0 || limit - used < (size_t)k)
+			break;
+		memcpy(detail + used, item, (size_t)k);
+		used += (size_t)k;
+	}
+	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
+/* `set group NAME host HOST out|in`, sec 2052: the host whose key is HOST, in
+ * 64 hex, taken out of the group in one act -- unlisted, a new epoch begun
+ * without it -- or let back. An admin's, or its own member's. */
+static size_t set_group_host(const fzn_node_groups_t *g, const uint8_t *id, const uint8_t *host, size_t host_len,
+                             const uint8_t *how, size_t how_len, char *reply, size_t cap)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	fzn_group_log_err_t err;
+	size_t i;
+	int out;
+
+	if (!host || host_len != 2u * FZN_PUBKEY_LEN || !how || (!is_word(how, how_len, "out") && !is_word(how, how_len, "in")))
+		return say(reply, cap, FZN_REPLY_MALFORMED, "set group GROUP host HOST out|in, HOST its key in 64 hex");
+	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+		int hi = hex_digit(host[2u * i]), lo = hex_digit(host[2u * i + 1u]);
+
+		if (hi < 0 || lo < 0)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "a host's key is 64 hex");
+		key[i] = (uint8_t)(hi * 16 + lo);
+	}
+	out = is_word(how, how_len, "out");
+	err = fzn_node_groups_act(g, FZN_GROUP_ACT_HOST_OUT, id, key, 0u, out ? 1u : 0u, NULL);
+	if (err == FZN_GROUP_LOG_ERR_MOOT)
+		return say(reply, cap, FZN_REPLY_ERROR, out ? "the group lists no such host" : "no such host was taken out of the group");
+	if (err == FZN_GROUP_LOG_ERR_DENIED)
+		return say(reply, cap, FZN_REPLY_DENIED, "only an admin of the group, or the host's own person, may take a host out or let it back");
+	return err == FZN_GROUP_LOG_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : log_refusal(reply, cap, err);
+}
+
 static size_t get_group(const fzn_node_groups_t *g, const uint8_t *id, char *reply, size_t cap)
 {
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
@@ -1643,6 +1747,8 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 				return get_group_water(g, id, value, value_len, reply, cap);
 			if (other && is_word(other, other_len, "member"))
 				return get_group_members(g, id, value, value_len, reply, cap);
+			if (other && is_word(other, other_len, "host"))
+				return get_group_hosts(g, id, value, value_len, reply, cap);
 			/* `get group NAME id`, sec 2046: a group this user was taken out
 			 * of keeps its name here, and `list group` no longer names its
 			 * id. */
@@ -1658,6 +1764,14 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 		}
 		if (request->parsed == FZN_VERB_REMOVE)
 			return forget_group(g, id, reply, cap);
+		/* `set group GROUP host HOST out|in`, sec 2052. */
+		if (other && is_word(other, other_len, "host")) {
+			const uint8_t *how = NULL;
+			size_t how_len = 0;
+
+			(void)next_word(&rest, &rest_len, &how, &how_len);
+			return set_group_host(g, id, value, value_len, how, how_len, reply, cap);
+		}
 		/* `set group GROUP backfill 0|1`. */
 		if (!other || !is_word(other, other_len, "backfill") || !value || value_len != 1u
 		    || (value[0] != '0' && value[0] != '1'))

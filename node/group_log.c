@@ -25,7 +25,8 @@ void fzn_group_copy(fzn_group_t *to, const fzn_group_t *from)
 	memcpy(&to->n_members, &from->n_members,
 	       offsetof(fzn_group_t, hosts) - offsetof(fzn_group_t, n_members));
 	memcpy(to->hosts, from->hosts, from->n_hosts * sizeof(from->hosts[0]));
-	memcpy(&to->n_hosts, &from->n_hosts, sizeof(*to) - offsetof(fzn_group_t, n_hosts));
+	memcpy(&to->n_hosts, &from->n_hosts, offsetof(fzn_group_t, outs) - offsetof(fzn_group_t, n_hosts));
+	memcpy(to->outs, from->outs, from->n_outs * sizeof(from->outs[0]));
 }
 
 /* A GROUP EMPTIED, its two tables as far as nothing: what a replay starts from. */
@@ -33,7 +34,7 @@ static void group_clear(fzn_group_t *g)
 {
 	memset(g, 0, offsetof(fzn_group_t, members));
 	memset(&g->n_members, 0, offsetof(fzn_group_t, hosts) - offsetof(fzn_group_t, n_members));
-	memset(&g->n_hosts, 0, sizeof(*g) - offsetof(fzn_group_t, n_hosts));
+	memset(&g->n_hosts, 0, offsetof(fzn_group_t, outs) - offsetof(fzn_group_t, n_hosts));
 }
 
 const char *fzn_group_log_err_str(fzn_group_log_err_t err)
@@ -109,6 +110,18 @@ const fzn_group_host_t *fzn_group_host(const fzn_group_t *g, const uint8_t key[F
 	return NULL;
 }
 
+const fzn_group_out_t *fzn_group_out(const fzn_group_t *g, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	if (!g || !key)
+		return NULL;
+	for (i = 0; i < g->n_outs; i++)
+		if (memcmp(g->outs[i].key, key, FZN_PUBKEY_LEN) == 0)
+			return &g->outs[i];
+	return NULL;
+}
+
 const uint8_t *fzn_group_commit(const fzn_group_t *g, uint32_t epoch)
 {
 	const fzn_group_commit_t *c;
@@ -170,6 +183,50 @@ static fzn_group_log_err_t add_host(fzn_group_t *g, const uint8_t *owner, const 
 	h->joined_epoch = g->epoch;
 	h->keyed_epoch = 0u;
 	h->backfilled_to = g->epoch;
+	return FZN_GROUP_LOG_OK;
+}
+
+/* A HOST TAKEN OUT, or let back, sec 2052: by an admin, or by a host of its
+ * own member's that is not itself out. Out, it is unlisted, kept among the
+ * outs, and a new epoch begins that is sealed to everyone else; let back, it
+ * leaves the outs and names itself again, as any host does. */
+static fzn_group_log_err_t host_out(fzn_group_t *g, const fzn_group_act_t *a)
+{
+	const uint8_t *by = a->signer.owner;
+	const fzn_group_host_t *listed = fzn_group_host(g, a->subject);
+	const fzn_group_out_t *was = fzn_group_out(g, a->subject);
+	const uint8_t *owner = listed ? listed->owner : was ? was->owner : NULL;
+	size_t i;
+
+	if (a->value > 1u)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	if (!fzn_group_is_member(g, by) || fzn_group_out(g, fzn_contact_device_key(&a->signer)))
+		return FZN_GROUP_LOG_ERR_DENIED;
+	if (!owner)
+		return FZN_GROUP_LOG_ERR_MOOT;
+	if (!fzn_group_is_admin(g, by) && memcmp(by, owner, FZN_PUBKEY_LEN) != 0)
+		return FZN_GROUP_LOG_ERR_DENIED;
+	if (!a->value) {
+		if (!was)
+			return FZN_GROUP_LOG_ERR_MOOT;
+		i = (size_t)(was - g->outs);
+		memmove(&g->outs[i], &g->outs[i + 1u], (g->n_outs - i - 1u) * sizeof(g->outs[0]));
+		g->n_outs--;
+		return FZN_GROUP_LOG_OK;
+	}
+	if (!listed)
+		return FZN_GROUP_LOG_ERR_MOOT;
+	if (!was) {
+		if (g->n_outs == FZN_GROUP_HOSTS_MAX)
+			return FZN_GROUP_LOG_ERR_FULL;
+		memcpy(g->outs[g->n_outs].owner, listed->owner, FZN_PUBKEY_LEN);
+		memcpy(g->outs[g->n_outs].key, listed->key, FZN_PUBKEY_LEN);
+		g->n_outs++;
+	}
+	i = (size_t)(listed - g->hosts);
+	memmove(&g->hosts[i], &g->hosts[i + 1u], (g->n_hosts - i - 1u) * sizeof(g->hosts[0]));
+	g->n_hosts--;
+	g->epoch++;
 	return FZN_GROUP_LOG_OK;
 }
 
@@ -327,6 +384,10 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 				if (fzn_group_act_host_at(a, i, &h) != FZN_GROUP_ACT_OK
 				    || memcmp(h.owner, a->subject, FZN_PUBKEY_LEN) != 0)
 					return FZN_GROUP_LOG_ERR_MALFORMED;
+				/* ONE TAKEN OUT stays out, sec 2052: the adder's entry for it
+				 * may be older than the act that took it out. */
+				if (fzn_group_out(g, fzn_contact_device_key(&h)))
+					continue;
 				err = add_host(g, a->subject, fzn_contact_device_key(&h), a->seq);
 				if (err != FZN_GROUP_LOG_OK && err != FZN_GROUP_LOG_ERR_MOOT)
 					return err;
@@ -402,6 +463,10 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 			return FZN_GROUP_LOG_ERR_DENIED;
 		if (a->value > 1u)
 			return FZN_GROUP_LOG_ERR_MALFORMED;
+		/* TAKEN OUT, sec 2052: never listed again by its own act -- a stolen
+		 * device would name itself back the next round. */
+		if (fzn_group_out(g, fzn_contact_device_key(&a->signer)))
+			return FZN_GROUP_LOG_ERR_DENIED;
 		/* NAMED AGAIN, its prekey rotated (sec 803). */
 		if (fzn_group_host(g, fzn_contact_device_key(&a->signer)))
 			return rename_host(g, by, fzn_contact_device_key(&a->signer), a->seq,
@@ -409,6 +474,8 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 		return add_host(g, by, fzn_contact_device_key(&a->signer), a->seq);
 	case FZN_GROUP_ACT_KEYS:
 		return keys(g, a);
+	case FZN_GROUP_ACT_HOST_OUT:
+		return host_out(g, a);
 	}
 	return FZN_GROUP_LOG_ERR_MALFORMED;
 }
@@ -457,13 +524,16 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 
 /* ---- the group, as the store keeps it ----------------------------------- */
 
-#define GROUP_VERSION 2u
+/* 3 adds the hosts taken out (sec 2052) at the end; a 2 is read as having
+ * none. */
+#define GROUP_VERSION 3u
 #define HOST_LEN (2u * FZN_PUBKEY_LEN + 4u * 4u)
 #define PROPOSAL_LEN (32u + 1u + FZN_PUBKEY_LEN + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN)
 #define GROUP_BYTES_MAX                                                                    \
 	(1u + FZN_GROUP_ID_LEN + 4u + 32u + 4u + 1u + 2u + FZN_GROUP_MEMBERS_MAX * FZN_PUBKEY_LEN \
 	 + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN + 1u + FZN_GROUP_PROPOSALS_MAX * PROPOSAL_LEN \
-	 + 2u + FZN_GROUP_HOSTS_MAX * HOST_LEN + 1u + FZN_GROUP_EPOCHS_KEPT * (4u + 32u))
+	 + 2u + FZN_GROUP_HOSTS_MAX * HOST_LEN + 1u + FZN_GROUP_EPOCHS_KEPT * (4u + 32u)            \
+	 + 2u + FZN_GROUP_HOSTS_MAX * 2u * FZN_PUBKEY_LEN)
 
 static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 {
@@ -521,12 +591,20 @@ static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 			memcpy(out + at + 4u, g->commits[k].commit, 32u);
 			at += 4u + 32u;
 		}
+	fzn_put_be16(out + at, (uint16_t)g->n_outs);
+	at += 2u;
+	for (k = 0; k < g->n_outs; k++) {
+		memcpy(out + at, g->outs[k].owner, FZN_PUBKEY_LEN);
+		memcpy(out + at + FZN_PUBKEY_LEN, g->outs[k].key, FZN_PUBKEY_LEN);
+		at += 2u * FZN_PUBKEY_LEN;
+	}
 	return at;
 }
 
 static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g)
 {
 	size_t at = 0, k, n;
+	uint8_t version;
 
 	/* ALL BUT THE TWO TABLES, sec 930, which are read as far as their counts: a
 	 * group is read often, and they are 13 MB to clear. */
@@ -537,7 +615,8 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g)
 			return 0;       \
 	} while (0)
 	NEED(1u + FZN_GROUP_ID_LEN + 4u + 32u + 4u + 1u + 2u);
-	if (in[at++] != GROUP_VERSION)
+	version = in[at++];
+	if (version != GROUP_VERSION && version != 2u)
 		return 0;
 	memcpy(g->id, in + at, FZN_GROUP_ID_LEN);
 	at += FZN_GROUP_ID_LEN;
@@ -612,6 +691,20 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g)
 		c->epoch = e;
 		memcpy(c->commit, in + at + 4u, 32u);
 		at += 4u + 32u;
+	}
+	if (version >= 3u) {
+		NEED(2u);
+		n = fzn_get_be16(in + at);
+		at += 2u;
+		if (n > FZN_GROUP_HOSTS_MAX)
+			return 0;
+		NEED(n * 2u * FZN_PUBKEY_LEN);
+		for (k = 0; k < n; k++) {
+			memcpy(g->outs[k].owner, in + at, FZN_PUBKEY_LEN);
+			memcpy(g->outs[k].key, in + at + FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+			at += 2u * FZN_PUBKEY_LEN;
+		}
+		g->n_outs = n;
 	}
 #undef NEED
 	return at == len;

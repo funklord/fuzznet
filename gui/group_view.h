@@ -11,7 +11,13 @@
  *
  * A member who is no contact of this user is named by what the roster can
  * say of it and cannot be acted on by name, since every verb names a
- * contact. Through the typed client on the host's ask callback
+ * contact.
+ *
+ * A DEVICE ITS OWN PERSON TOOK OUT that the group still lists (sec 2052)
+ * reads on until the group's log takes it out: said under the roster to an
+ * admin, with the one act that takes it out, asked by pressing again.
+ *
+ * Through the typed client on the host's ask callback
  * (`rpc_ask.h`). NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_GROUP_VIEW_H
@@ -61,6 +67,8 @@ public:
 	bool set_admin(int row, bool make);
 	bool set_earlier(bool on);
 	bool leave();
+	/* THE FIRST DEVICE ITS PERSON TOOK OUT, taken out of the group, sec 2052. */
+	bool take_out_device();
 
 	/* WHAT IS ON SCREEN: each member as said, the contacts offered to add,
 	 * whether this user may change who is in it, and the status line. */
@@ -69,6 +77,9 @@ public:
 	bool may_change() const;
 	bool earlier() const;
 	QString status() const;
+	/* THE DEVICES TAKEN OUT BY THEIR PERSON AND LISTED STILL, as said: each its
+	 * member and the first 16 digits of its key. */
+	QStringList taken_out() const;
 
 private:
 	QString member_name(int row) const;
@@ -92,6 +103,10 @@ private:
 	QPushButton *m_unmake_admin;
 	QCheckBox *m_earlier;
 	QPushButton *m_leave;
+	/* SEC 2052: what is said of them, the act, and each one's key in hex and its member. */
+	QLabel *m_taken_note;
+	QPushButton *m_take_out;
+	QStringList m_taken_keys, m_taken_said;
 	fzn_press_again m_again; /* Leave, Remove and the admin acts asked again, secs 1515, 1720 */
 	QLabel *m_status;
 };

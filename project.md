@@ -101525,3 +101525,91 @@ the set vouches for, taken. `err_str_test` pins the new code. Sabotage: ten entr
 `out-never-cut`, `out-since-unknown`, `group-signer-out-unwired`, `group-cut-never-asked`), each
 caught by hand; `group-act-signer-proved`, `group-fork-lower-hash-stands` and
 `add-host-record-unchecked` repointed at the lines that replaced theirs.
+
+## 2052. A device its person took out leaves the groups, and one that never answers is asked less, 2026-12-25 {#group-host-out}
+
+Status:  settled 2026-12-25
+Decides: group-host-out
+
+**The fault.** Sec 1977 left it: a host taken back by its person stayed in every group's host
+list, and each new epoch's secret was sealed to it, so a stolen device went on reading the
+group -- removing it being the log's own act, by its admins (sec 784), and no such act
+existed. And sec 2032 left another: a device dropped as taken out was asked every round for as
+long as its contact stood, a thief that never answers costing a talk's wait every round for
+good.
+
+**Now, in a group's log:**
+
+- **A host taken out is an act of its own**, HOST_OUT (11, `node/group_act.h`): the subject the
+  host's key, `value` 1 out, 0 let back. An admin's, or the host's own member's from another of
+  their hosts; never a host taken out's. Out, it is unlisted, a new epoch begins (keyed by
+  whoever took it out, sec 2040), and its key is kept among the group's outs
+  (`fzn_group_t.outs`, the stored group version 3, a 2 read as having none): no HOST act of its
+  own lists it again, an ADD naming it passes it over, and its own tend makes nothing. Let back,
+  it names itself again.
+- **This user's own device, taken out, is taken out of every group at once**, by whichever host
+  of theirs tends the group (`group_hosts_out` in `node/daemon.c`), admin or not: the person
+  already said so. FZN_TUNE_GROUP_OWN_HOST_KEPT, a faults build's, leaves it to the admins, as
+  hosts of a build before this, or all off, would.
+- **Another member's device their person took out, at an admin's host, is told**: an alarm a
+  group, `fzn.group.host-out.` and the group's first 8 hex, critical, naming the person, the
+  device's first 16 hex and the group -- "it reads what is said there until you take it out of
+  the group". Cleared at once when the group lists none (not after a pass's grace). Taken out
+  in one act: `set group GROUP host HOST out|in` (binary: `change` 9 and 10, `node/groups_local.situ`);
+  `fuzznet group-host-out --group G --host KEY`, KEY whole or its first 8 or more hex, and
+  `group-host-in`; in the group's window, said under the roster with *Take it out*, asked by
+  pressing again (sec 1720).
+- **Until then it is sealed nothing here**: the sealer's own choice, needing no admin. A host
+  judged taken out (`node_groups.host_out`: this user's own by `own_device_out`, another
+  member's as the groups round judges it, sec 784, or a host nobody's, sec 1977) is passed over
+  by the current epoch, the first draw and every backfill, and owes nothing, so a tend acts no
+  more for it.
+- **Listed**: `get group GROUP host [FROM]`, `MEMBER,HOST,KEYED,STATE`, the state `in`,
+  `taken-out` or `out` (binary: ops 141 to 143, `fzn_rpc_group_hosts`; `fuzznet group-hosts`).
+
+**And a device dropped as taken out that never answers** (`load_heard_targets`) is passed over
+more each time it is silent -- 1, 3, 7, then 15 rounds, FZND_HEARD_SKIP_MAX -- and asked each
+round again once it answers, or once it is heard asking (any reply sent to it). Each change
+logged; the round's line says how many were passed over, and how many talks that saved since the
+start. Held in memory: a restart asks each again.
+
+*Rejected:* an admin's removal alone, with no act by the person's own hosts -- a group of
+friends whose admin is away kept the thief in it; a removal without a bar on naming itself
+again -- the stolen device named itself back the next round; asking a silent device on a fixed
+longer period -- a thief is asked as often as a device back from a night off; and a cap past 15
+rounds -- a device of the person's that a thief's word dropped at a friend (sec 2032) is heard
+again only when asked, and comes back to the friend no sooner.
+
+**Measured** (one run each, after the last change): `live_group_host_out` passed.
+`live_heard_backoff`, rounds of 4 s: over 46 contact passes B asked the silent F2 3 times and
+passed it over 19, where master asked it 22 times in as many -- in steady state one talk in
+sixteen. F2 back was asked again and answered 44 s after it started, by the cap: B did not hear
+it ask.
+
+**Left:**
+
+- **A thief's own hosts act too.** A stolen device in charge whose records take the person's
+  other devices out (sec 2032's night) takes them out of the person's groups as well, and they
+  are let back by the person (`group-host-in`), not by themselves: a let-back is never automatic.
+  Whether a host should wait while its estate is in a fight (sec 1868) before taking its own
+  devices out is the holder's to say.
+- A group's admin learns of a device taken out only where the member is someone whose estate
+  this host can judge (a contact, or what it keeps of a member's estate, sec 1977).
+- A device dropped as taken out is heard asking only where it is answered at all; one refused
+  before its frame opens is found by the cap alone.
+
+**Tests:** `tool/live_group_host_out.py` in livecheck (F1, F2 funk's; C1, C2 carol's, leaving her
+devices to the admins; B a contact of both): a, both groups hold their hosts and secrets; b, F2
+and C2 taken out; c, F1 takes F2 out of its group at once, B lists it out and holds the new
+epoch; d, B told by an alarm naming C2, and an epoch begun by adding funk sealed to all but C2;
+e, B takes C2 out by the CLI, the alarm goes, neither comes back over two rounds. At dd5db1a7 it
+fails at c: "funks at B still lists F2 among its hosts". `tool/live_heard_backoff.py` in
+livecheck (rounds of 4 s): c, the silent F2 asked at most 10 times in 45 contact passes, the
+passing over said, its wait grown past three silences; d, F2 back asked again and answering, then
+asked each round. At dd5db1a7 it fails at c: "B asked the silent F2 22 times in 46 contact
+passes". `groups_test` `test_a_host_taken_out_by_its_person`; `group_view_test` (said, pressed
+twice, gone); `groups_local_vectors` (four vectors more). Sabotage: ten entries
+(`host-out-sealed-anyway`, `host-out-names-itself-back`, `host-out-anyone`, `host-out-no-epoch`,
+`host-out-never-judged`, `own-host-left-in`, `host-out-unsaid`, `gui-taken-out-unoffered`,
+`heard-asked-every-round`, `heard-answer-unheard`), each caught by hand; `heard-never-asked` and
+`groups-seal-to-hosts-lacking` repointed at the lines that replaced theirs.

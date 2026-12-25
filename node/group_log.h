@@ -44,6 +44,13 @@
  * -- and its marks start again, so the current epoch and the older ones
  * are sealed to it anew. Only the host's own member may name it again.
  *
+ * A HOST TAKEN OUT (HOST_OUT, sec 2052), by an admin or by its own member,
+ * is unlisted and a new epoch begun; its key is kept among the group's outs,
+ * so no HOST act of its own lists it again and an ADD naming it passes it
+ * over. The same act with `value` 0 lets it back, and it names itself
+ * again. A host taken out acts for nobody in that way: it may not take
+ * another out or let one back.
+ *
  * TWO ACTS AT ONE PLACE -- two admins acting at once on one head -- fork
  * the log. Every host keeps the one whose hash is lower, which needs no
  * coordination to agree on; the other's later acts go with it, and its
@@ -123,6 +130,13 @@ typedef struct fzn_group_host {
 	uint32_t backfilled_to;
 } fzn_group_host_t;
 
+/* A HOST TAKEN OUT OF THE GROUP, sec 2052: whose it was, and its key, which
+ * no act of its own lists again. */
+typedef struct fzn_group_out {
+	uint8_t owner[FZN_PUBKEY_LEN];
+	uint8_t key[FZN_PUBKEY_LEN];
+} fzn_group_out_t;
+
 typedef struct fzn_group_commit {
 	uint32_t epoch; /* 0 for an empty slot */
 	uint8_t commit[32];
@@ -144,6 +158,10 @@ typedef struct fzn_group {
 	size_t n_hosts;
 	/* By epoch modulo FZN_GROUP_EPOCHS_KEPT. */
 	fzn_group_commit_t commits[FZN_GROUP_EPOCHS_KEPT];
+	/* THE HOSTS TAKEN OUT, sec 2052, last: copied and cleared as far as
+	 * their count, as the two tables above are. */
+	size_t n_outs;
+	fzn_group_out_t outs[FZN_GROUP_HOSTS_MAX];
 } fzn_group_t;
 
 /* APPLY `a`, whose hash is `hash`, to `g`: the act already verified. A
@@ -160,6 +178,9 @@ void fzn_group_copy(fzn_group_t *to, const fzn_group_t *from);
 int fzn_group_is_member(const fzn_group_t *g, const uint8_t root[FZN_PUBKEY_LEN]);
 /* The host `key`, or NULL when the group does not list it. */
 const fzn_group_host_t *fzn_group_host(const fzn_group_t *g, const uint8_t key[FZN_PUBKEY_LEN]);
+/* The host `key` as one taken out of the group (sec 2052), or NULL when it
+ * was not. */
+const fzn_group_out_t *fzn_group_out(const fzn_group_t *g, const uint8_t key[FZN_PUBKEY_LEN]);
 /* Epoch `epoch`'s commitment, or NULL when it has none or is not kept. */
 const uint8_t *fzn_group_commit(const fzn_group_t *g, uint32_t epoch);
 /* THE NEXT EPOCH A BACKFILL GIVES `h`, sec 1523: the newest below the

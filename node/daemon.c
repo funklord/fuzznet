@@ -926,6 +926,17 @@ static struct told_lines {
 	uint64_t at;
 } told_lines[8];
 
+/* A GROUP'S HOSTS TAKEN OUT BY THEIR OWN PERSON AND LISTED STILL, sec 2052, where this user is
+ * an admin of the group and the host is another member's: the admin is told, an alarm a group,
+ * until the log takes it out (`set group GROUP host HOST out`). Rebuilt group by group as the
+ * groups round tends each; on the heap, grown. */
+static struct host_out_due {
+	uint8_t group[FZN_GROUP_ID_LEN];
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t owner[FZN_PUBKEY_LEN];
+} *hosts_out_due;
+static size_t n_hosts_out_due, hosts_out_due_cap;
+
 /* THIS NODE'S OFFSET TO ITS ESTATE, sec 719 stage 4: what `estate_ms` adds
  * to this node's own clock; 0 while unsure. Set by `clock_judged`. */
 static int64_t estate_offset_ms;
@@ -10712,6 +10723,40 @@ static void wave1_alarms(uint64_t now)
 			                         told_lines[i].lines, c.name, c.name, c.name);
 		}
 	}
+	/* A GROUP'S HOST ITS OWN PERSON TOOK OUT, listed still, sec 2052: it reads what the group
+	 * says until an admin takes it out, and this user is one. An alarm a group, naming a device. */
+	{
+		size_t i, k;
+
+		for (i = 0; i < n_hosts_out_due; i++) {
+			fzn_contact_t c;
+			char subject[48], group[FZN_CONTACT_NAME_MAX + 1u];
+			size_t group_len = 0, more = 0;
+
+			for (k = 0; k < i && memcmp(hosts_out_due[k].group, hosts_out_due[i].group, FZN_GROUP_ID_LEN) != 0; k++)
+				;
+			if (k < i)
+				continue;
+			for (k = i + 1u; k < n_hosts_out_due; k++)
+				more += memcmp(hosts_out_due[k].group, hosts_out_due[i].group, FZN_GROUP_ID_LEN) == 0;
+			if (fzn_node_group_name(node_apply.store, hosts_out_due[i].group, group, &group_len) != FZN_CONTACT_OK)
+				group_len = (size_t)snprintf(group, sizeof(group), "%.2x%.2x%.2x%.2x", hosts_out_due[i].group[0],
+				                             hosts_out_due[i].group[1], hosts_out_due[i].group[2],
+				                             hosts_out_due[i].group[3]);
+			group[group_len < sizeof(group) ? group_len : sizeof(group) - 1u] = '\0';
+			if (fzn_contact_get(node_apply.store, hosts_out_due[i].owner, &c) != FZN_CONTACT_OK)
+				(void)snprintf(c.name, sizeof(c.name), "%.2x%.2x%.2x%.2x", hosts_out_due[i].owner[0],
+				               hosts_out_due[i].owner[1], hosts_out_due[i].owner[2], hosts_out_due[i].owner[3]);
+			(void)snprintf(subject, sizeof(subject), "fzn.group.host-out.%.2x%.2x%.2x%.2x", hosts_out_due[i].group[0],
+			               hosts_out_due[i].group[1], hosts_out_due[i].group[2], hosts_out_due[i].group[3]);
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_CRITICAL,
+			                         "%s took out device %.2x%.2x%.2x%.2x%.2x%.2x%.2x%.2x%s, and group %s still lists it: "
+			                         "it reads what is said there until you take it out of the group",
+			                         c.name, hosts_out_due[i].host[0], hosts_out_due[i].host[1], hosts_out_due[i].host[2],
+			                         hosts_out_due[i].host[3], hosts_out_due[i].host[4], hosts_out_due[i].host[5],
+			                         hosts_out_due[i].host[6], hosts_out_due[i].host[7], more ? " and others" : "", group);
+		}
+	}
 	if (routing_left_out)
 		fzn_node_alarms_pass_say("fzn.routing.short", FZN_NODE_ALARM_WARNING,
 		                         "%zu reachable machines are left out of the estate's routing manifest, "
@@ -13431,6 +13476,8 @@ static uint8_t take_line_told(void *ctx, const uint8_t device[FZN_PUBKEY_LEN], c
 	return outcome;
 }
 
+static void heard_heard(const uint8_t key[FZN_PUBKEY_LEN], int answered);
+
 /* A CONTACT'S OFFER OR QUERY (`owner` the contact), or a member's query for
  * what this node kept, devices or contacts' revocations (`owner` NULL). */
 static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint8_t *request,
@@ -13439,6 +13486,10 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	size_t n;
 
 	(void)ctx;
+	/* A DEVICE DROPPED AS TAKEN OUT THAT ASKS is heard from, sec 2052: asked at the next round,
+	 * however long it was left. */
+	if (running_admin && running_admin->contact_devices_from)
+		heard_heard(running_admin->contact_devices_from, 0);
 	if (!owner) {
 		n = fzn_contact_revoked_answer(request, request_len, kept_revocation_at, NULL, reply,
 		                               reply_cap);
@@ -13838,6 +13889,60 @@ static int worded_target_add(const fzn_contact_device_t *d)
 	return 1;
 }
 
+/* HOW LONG A DEVICE DROPPED AS TAKEN OUT THAT NEVER ANSWERS IS LEFT, sec 2052: each round it is
+ * asked and silent doubles the rounds it is passed over -- 1, 3, 7 -- up to this many, and a
+ * word from it, or an answer, asks it at the next round again. A thief that never answers had
+ * cost a talk's wait every round for good, and costs one in sixteen now; a device of the
+ * person's that a thief's word dropped here (sec 2032) and that comes back is asked within
+ * sixteen rounds, sooner where it is heard asking. */
+#define FZND_HEARD_SKIP_MAX 15u
+static struct heard_wait {
+	uint8_t key[FZN_PUBKEY_LEN];
+	unsigned silent; /* asked and unanswered, running */
+	unsigned skip;   /* rounds still passed over */
+	int asked, answered; /* this round's */
+} *heard_waits;
+static size_t n_heard_waits, heard_waits_cap;
+/* THE TALKS SAVED, since the start: each round a device was passed over. */
+static uint64_t heard_passed_total;
+
+static struct heard_wait *heard_wait_of(const uint8_t key[FZN_PUBKEY_LEN], int make)
+{
+	size_t i;
+
+	for (i = 0; i < n_heard_waits; i++)
+		if (memcmp(heard_waits[i].key, key, FZN_PUBKEY_LEN) == 0)
+			return &heard_waits[i];
+	if (!make || !heap_room((void **)&heard_waits, &heard_waits_cap, n_heard_waits + 1u, sizeof(*heard_waits)))
+		return NULL;
+	memset(&heard_waits[n_heard_waits], 0, sizeof(heard_waits[0]));
+	memcpy(heard_waits[n_heard_waits].key, key, FZN_PUBKEY_LEN);
+	return &heard_waits[n_heard_waits++];
+}
+
+/* `key` HEARD FROM, sec 2052: asking on its own, or answering. A wait it had is ended, and it
+ * is asked at the next round. */
+static void heard_heard(const uint8_t key[FZN_PUBKEY_LEN], int answered)
+{
+	struct heard_wait *w = heard_wait_of(key, 0);
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (!w)
+		return;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	if (answered) {
+		w->answered = 1;
+		say(FZN_ENTRY_DEBUG, "contact/devices", "a device dropped as taken out answered: %.16s", hex);
+	}
+	if (!w->silent && !w->skip)
+		return;
+	say(FZN_ENTRY_INFO, "contact/devices",
+	    "%.16s, a device dropped as taken out, is heard from: asked at the next round: %.16s, after %u silence(s)", hex,
+	    hex, w->silent);
+	w->silent = 0;
+	w->skip = 0;
+}
+
 /* THE HOSTS DROPPED AS TAKEN OUT, sec 2032, as this round's targets beside those taken on
  * their card's word: asked for the estate's records and hosts, offered nothing. A contact's
  * estate fought over -- a stolen device that took the others out while they were off, and
@@ -13851,7 +13956,7 @@ static void load_heard_targets(void)
 {
 	static struct devices_room room;
 	fzn_contact_device_err_t err;
-	size_t n = 0, i, asked = 0, back = 0;
+	size_t n = 0, i, asked = 0, back = 0, passed = 0;
 
 	if (!devices_grow(&room, FZN_CONTACT_DEVICES_MAX))
 		return;
@@ -13894,11 +13999,41 @@ static void load_heard_targets(void)
 			say(FZN_ENTRY_DEBUG, "contact/devices",
 			    "a device dropped as taken out stands by its estate's records and would not be kept: %.16s, asked still", hex);
 		}
-		asked += (size_t)worded_target_add(d);
+		/* LEFT A WHILE WHERE IT IS SILENT, sec 2052: last round's asking settled first. */
+		{
+			struct heard_wait *w = heard_wait_of(fzn_contact_device_key(d), 1);
+
+			if (w && w->asked) {
+				if (w->answered) {
+					w->silent = 0;
+				} else {
+					w->silent++;
+					w->skip = w->silent >= 4u ? FZND_HEARD_SKIP_MAX : (1u << w->silent) - 1u;
+					say(FZN_ENTRY_INFO, "contact/devices",
+					    "%.16s, a device dropped as taken out, did not answer %u time(s) running: passed over for %u "
+					    "round(s)", hex, w->silent, w->skip);
+				}
+				w->asked = w->answered = 0;
+			}
+			if (w && w->skip) {
+				w->skip--;
+				passed++;
+				heard_passed_total++;
+				say(FZN_ENTRY_DEBUG, "contact/devices", "a device dropped as taken out is passed over this round: %.16s, %u "
+				    "round(s) more", hex, w->skip);
+				continue;
+			}
+			if (worded_target_add(d)) {
+				asked++;
+				if (w)
+					w->asked = 1;
+			}
+		}
 	}
-	if (asked || back)
+	if (asked || back || passed)
 		say(FZN_ENTRY_DEBUG, "contact/devices",
-		    "%zu device(s) dropped as taken out asked for their estate's records this round, %zu kept again", asked, back);
+		    "%zu device(s) dropped as taken out asked for their estate's records this round, %zu kept again, %zu passed "
+		    "over as silent (%llu talks so far)", asked, back, passed, (unsigned long long)heard_passed_total);
 }
 
 /* THE HOSTS TAKEN ON THEIR CARD'S WORD AS THIS ROUND'S TARGETS, sec 1995: each whose request
@@ -22341,6 +22476,9 @@ static void contact_talk_over(void *ctx)
 	if (ct->ok) {
 		/* A CONTACT THAT ANSWERS has answered any request to it, sec 619. */
 		(void)fzn_contact_asked_answered(node_apply.store, ct->contact);
+		/* AND ONE DROPPED AS TAKEN OUT that answers is asked on, sec 2052. */
+		if (worded_target(ct->hosts[ct->at]))
+			heard_heard(ct->hosts[ct->at]->pairing.node, 1);
 		if (ct->ht.kept)
 			say(FZN_ENTRY_DEBUG, "contact/devices",
 			    "%zu device(s) offered to %s, %zu host(s) kept", n_contact_own,
@@ -23988,6 +24126,128 @@ static int group_host_refused(const fzn_group_t *g, const uint8_t host[FZN_PUBKE
 	return h && memcmp(h->owner, own, FZN_PUBKEY_LEN) != 0 && group_host_device(g, h, &d) && contact_device_revoked(&d);
 }
 
+/* WHETHER LISTED HOST `h` OF `g` IS TAKEN OUT BY ITS OWN PERSON, sec 2052: this user's own by
+ * this estate's word (`own_device_out`), another member's by their estate's, as the groups
+ * round judges it (sec 784) -- or a host nobody's now (sec 1977). The log may list it still;
+ * no epoch's secret is sealed to it here, and it is taken out of the group by an admin or its
+ * own person. */
+static int group_host_taken_out(void *ctx, const fzn_group_t *g, const fzn_group_host_t *h)
+{
+	static fzn_contact_device_t d;
+	const uint8_t *own = estate_owner();
+
+	(void)ctx;
+	if (!g || !h || !node_apply.store)
+		return 0;
+	if (contact_id && memcmp(h->key, contact_id->pubkey, FZN_PUBKEY_LEN) == 0)
+		return 0;
+	if (own && memcmp(h->owner, own, FZN_PUBKEY_LEN) == 0)
+		return own_device_out(h->key);
+	if (host_gone(h->key))
+		return 1;
+	return group_host_device(g, h, &d) && contact_device_revoked(&d);
+}
+
+/* A GROUP'S HOSTS TAKEN OUT BY THEIR OWN PERSON, sec 2052, looked at as the round tends `id`:
+ * this user's own taken out of it at once, in an act each -- this user may, as the host's own
+ * person -- and another member's put before this user while they are an admin of it, until
+ * the log takes it out. */
+static void group_hosts_out(const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	/* 11 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static uint8_t (*mine)[FZN_PUBKEY_LEN];
+	static struct host_out_due *fresh;
+	static size_t mine_cap, fresh_cap;
+	fzn_group_t *const g = group_room(&g_room);
+	const uint8_t *own = estate_owner();
+	size_t i, k, n_mine = 0, n_fresh = 0, kept = 0, before = 0;
+	int admin;
+
+	if (!g || !own || fzn_group_log_get(node_groups.log.store, id, g) != FZN_GROUP_LOG_OK)
+		return;
+	admin = fzn_group_is_member(g, own) && fzn_group_is_admin(g, own);
+	for (i = 0; fzn_group_is_member(g, own) && i < g->n_hosts; i++) {
+		const fzn_group_host_t *h = &g->hosts[i];
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+		int known = 0;
+
+		if (!group_host_taken_out(NULL, g, h))
+			continue;
+		hex_of(h->key, FZN_PUBKEY_LEN, hex);
+		if (memcmp(h->owner, own, FZN_PUBKEY_LEN) == 0) {
+			if (heap_room((void **)&mine, &mine_cap, n_mine + 1u, sizeof(*mine)))
+				memcpy(mine[n_mine++], h->key, FZN_PUBKEY_LEN);
+			else
+				say(FZN_ENTRY_ERROR, "node/groups", "no memory to take this user's device %.16s out of group "
+				    "%.2x%.2x%.2x%.2x", hex, id[0], id[1], id[2], id[3]);
+			continue;
+		}
+		if (!admin)
+			continue;
+		if (!heap_room((void **)&fresh, &fresh_cap, n_fresh + 1u, sizeof(*fresh))) {
+			say(FZN_ENTRY_ERROR, "node/groups", "no memory to tell of %.16s, taken out by its person and listed by group "
+			    "%.2x%.2x%.2x%.2x still", hex, id[0], id[1], id[2], id[3]);
+			continue;
+		}
+		memcpy(fresh[n_fresh].group, id, FZN_GROUP_ID_LEN);
+		memcpy(fresh[n_fresh].host, h->key, FZN_PUBKEY_LEN);
+		memcpy(fresh[n_fresh].owner, h->owner, FZN_PUBKEY_LEN);
+		n_fresh++;
+		for (k = 0; k < n_hosts_out_due && !known; k++)
+			known = memcmp(hosts_out_due[k].group, id, FZN_GROUP_ID_LEN) == 0
+			        && memcmp(hosts_out_due[k].host, h->key, FZN_PUBKEY_LEN) == 0;
+		if (!known)
+			say(FZN_ENTRY_WARNING, "node/groups",
+			    "%.2x%.2x%.2x%.2x took out their device %.16s, which group %.2x%.2x%.2x%.2x still lists: no epoch is "
+			    "sealed to it here, and this user, an admin, is told to take it out of the group",
+			    h->owner[0], h->owner[1], h->owner[2], h->owner[3], hex, id[0], id[1], id[2], id[3]);
+	}
+	/* THE GROUP'S ENTRIES AS FOUND NOW. */
+	for (i = 0; i < n_hosts_out_due; i++) {
+		if (memcmp(hosts_out_due[i].group, id, FZN_GROUP_ID_LEN) != 0)
+			hosts_out_due[kept++] = hosts_out_due[i];
+		else
+			before++;
+	}
+	n_hosts_out_due = kept;
+	if (n_fresh && heap_room((void **)&hosts_out_due, &hosts_out_due_cap, n_hosts_out_due + n_fresh, sizeof(*hosts_out_due))) {
+		memcpy(hosts_out_due + n_hosts_out_due, fresh, n_fresh * sizeof(*fresh));
+		n_hosts_out_due += n_fresh;
+	}
+	/* EACH OF THIS USER'S OWN, out in an act of its own -- left to the group's admins on a faults
+	 * build told FZN_TUNE_GROUP_OWN_HOST_KEPT, which stands for a member whose hosts are of a
+	 * build before this, or all off. */
+	if (n_mine && FZN_TUNE("GROUP_OWN_HOST_KEPT", 0u, 1u)) {
+		say(FZN_ENTRY_INFO, "node/groups", "%zu device(s) of this user's taken out are left in group %.2x%.2x%.2x%.2x for "
+		    "its admins to take out (FZN_TUNE_GROUP_OWN_HOST_KEPT)", n_mine, id[0], id[1], id[2], id[3]);
+		n_mine = 0;
+	}
+	for (i = 0; i < n_mine; i++) {
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+		const fzn_group_log_err_t err = fzn_node_groups_act(&node_groups, FZN_GROUP_ACT_HOST_OUT, id, mine[i], 0u, 1u, NULL);
+
+		hex_of(mine[i], FZN_PUBKEY_LEN, hex);
+		if (err == FZN_GROUP_LOG_OK)
+			say(FZN_ENTRY_NOTE, "node/groups",
+			    "this user's device %.16s, taken out, is taken out of group %.2x%.2x%.2x%.2x too: a new epoch is sealed to "
+			    "the others", hex, id[0], id[1], id[2], id[3]);
+		else
+			say(FZN_ENTRY_WARNING, "node/groups",
+			    "this user's device %.16s, taken out, could not be taken out of group %.2x%.2x%.2x%.2x (%s): it is sealed "
+			    "nothing here, and tried again next round", hex, id[0], id[1], id[2], id[3], fzn_group_log_err_str(err));
+	}
+	/* NONE LEFT TO TAKE OUT: the alarm goes now, not after the minutes a pass keeps one unsaid. */
+	if (before && !n_fresh) {
+		char subject[48];
+
+		(void)snprintf(subject, sizeof(subject), "fzn.group.host-out.%.2x%.2x%.2x%.2x", id[0], id[1], id[2], id[3]);
+		if (fzn_node_alarm_clear(&node_alarms, subject) > 0)
+			say(FZN_ENTRY_NOTE, "node/groups", "group %.2x%.2x%.2x%.2x lists no device its person took out: the alarm "
+			    "that said so is cleared", id[0], id[1], id[2], id[3]);
+	}
+}
+
 static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 {
 	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, scratch: given back idle (sec 1828) */
@@ -25126,9 +25386,11 @@ static void group_tend_slice(void)
 		return;
 	until = mono_ms() + FZND_TEND_SLICE_MS;
 	while (tending.at < tending.n) {
-		if (fzn_node_groups_tend(&node_groups, tending.ids[tending.at++], &one)
+		if (fzn_node_groups_tend(&node_groups, tending.ids[tending.at], &one)
 		    == FZN_GROUP_LOG_OK)
 			tending.made += one;
+		/* ITS HOSTS TAKEN OUT BY THEIR OWN PERSON, sec 2052. */
+		group_hosts_out(tending.ids[tending.at++]);
 		if (mono_ms() >= until)
 			return;
 	}
@@ -36574,7 +36836,7 @@ static int moved_op(const uint8_t *msg, size_t len)
 		return (msg[1] >= FZN_MESSAGES_LOCAL_OP_UNSEND && msg[1] <= FZN_MESSAGES_LOCAL_OP_MUTE)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT;
 	case FZN_CMD_GROUPS:
-		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER;
+		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER || msg[1] == FZN_GROUPS_LOCAL_OP_HOSTS;
 	case FZN_CMD_CONTACTS:
 		return msg[1] == FZN_CONTACTS_LOCAL_OP_PEOPLE || msg[1] == FZN_CONTACTS_LOCAL_OP_PERSON_MERGE;
 	default:
@@ -36921,6 +37183,72 @@ static int moved_water(int fd, fzn_origin_t origin, situ_view_t v, char *arg, si
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* `get group NAME host FROM`, sec 2052: its page as a row, each host as a row, then ok. A
+ * row's MEMBER,HOST,KEYED,STATE, the state `in`, `taken-out` or `out`. */
+static int moved_hosts(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                       size_t reply_cap)
+{
+	uint8_t row[160], out[180], host[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0, k = 0;
+	unsigned long total = 0, first = 0;
+	const char *d = NULL, *p;
+	const uint8_t *group = NULL;
+	size_t r, group_len = 0;
+	situ_view_t b;
+	int used = 0;
+
+	if (fzn_groups_local_message_body_hosts_view(v, &b) != SITU_OK
+	    || !(group = moved_who(fzn_groups_local_hosts_ask_name_ptr(b), fzn_groups_local_hosts_ask_name_len(b),
+	                           &group_len)))
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "get group NAME host FROM"), 0;
+	r = moved_ask(origin, FZN_VERB_GET, arg,
+	              (size_t)snprintf(arg, arg_cap, "group %.*s host %lu", (int)group_len, (const char *)group,
+	                               (unsigned long)fzn_groups_local_hosts_ask_from_get(b)),
+	              reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (sscanf(d, "%lu %lu%n", &total, &first, &used) != 2
+	    || fzn_groups_local_host_page_build(row, sizeof(row), (uint32_t)total, (uint32_t)first, &row_len) != SITU_OK
+	    || fzn_groups_local_message_build_host_page(out, sizeof(out), (uint8_t)FZN_CMD_GROUPS, row, row_len, &k)
+	               != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the group's hosts did not read"), 0;
+	if (!local_put(&fd, out, k))
+		return 0;
+	for (p = d + used; *p == ' '; p++)
+		;
+	while (*p) {
+		const char *end = strchr(p, ' '), *c1, *c2, *c3;
+		char hexkey[2u * FZN_PUBKEY_LEN + 1u];
+		unsigned long keyed = 0;
+		uint8_t state;
+
+		if (!end)
+			end = p + strlen(p);
+		c1 = memchr(p, ',', (size_t)(end - p));
+		c2 = c1 ? memchr(c1 + 1, ',', (size_t)(end - c1 - 1)) : NULL;
+		c3 = c2 ? memchr(c2 + 1, ',', (size_t)(end - c2 - 1)) : NULL;
+		if (!c3 || c2 - c1 - 1 != (ptrdiff_t)(2u * FZN_PUBKEY_LEN) || c1 - p > 64)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a group's host did not read"), 0;
+		memcpy(hexkey, c1 + 1, 2u * FZN_PUBKEY_LEN);
+		hexkey[2u * FZN_PUBKEY_LEN] = '\0';
+		state = end - c3 - 1 == 2 && memcmp(c3 + 1, "in", 2u) == 0          ? 0u
+		        : end - c3 - 1 == 9 && memcmp(c3 + 1, "taken-out", 9u) == 0 ? 1u
+		                                                                    : 2u;
+		if (!hex_bytes(hexkey, host, sizeof(host)) || sscanf(c2 + 1, "%lu", &keyed) != 1
+		    || fzn_groups_local_host_row_build(row, sizeof(row), (const uint8_t *)p, (uint32_t)(c1 - p), host,
+		                                       (uint32_t)keyed, state, &row_len)
+		               != SITU_OK
+		    || fzn_groups_local_message_build_host_row(out, sizeof(out), (uint8_t)FZN_CMD_GROUPS, row, row_len, &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a group's host did not read"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+		for (p = end; *p == ' '; p++)
+			;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 /* ONE FIELD of a person's row unescaped, cut to `cap` as a client keeps it. */
 static int moved_field(const char *from, const char *to, uint8_t *out, size_t cap, size_t *len)
 {
@@ -37028,6 +37356,8 @@ static int local_moved(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 		if (len > UINT32_MAX || fzn_groups_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 		    || fzn_groups_local_message_validate(v) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a groups request"), 0;
+		if (fzn_groups_local_message_op_get(v) == FZN_GROUPS_LOCAL_OP_HOSTS)
+			return moved_hosts(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
 		return moved_water(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
 	}
 	if (len > UINT32_MAX || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
@@ -49159,6 +49489,10 @@ static void reply_sent(void *ctx, const fzn_opened_t *req, size_t len, unsigned 
 	char where[FZN_METER_PEER_MAX + 1u];
 
 	(void)ctx;
+	/* ONE DROPPED AS TAKEN OUT THAT ASKS, refused or not, is heard from, sec 2052: it is
+	 * not a contact's device here, so no verb of a contact's ever sees it ask. */
+	if (n_heard_waits)
+		heard_heard(req->sender, 0);
 	peer_text(to, where, sizeof(where));
 	say(FZN_ENTRY_DEBUG, "node/remote",
 	    "replied %02x%02x%02x%02x message %lu, %zu byte(s) in %u of %u piece(s)%s, to %s",
@@ -56463,6 +56797,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			group_lines.store = node_apply.store;
 			group_lines.hash = &hash_ops;
 			node_groups.lines = &group_lines;
+			/* A HOST ITS OWN PERSON TOOK OUT, sealed nothing here, sec 2052. */
+			node_groups.host_out = group_host_taken_out;
 			/* APP STREAMS, sec 632. */
 			node_streams.store = node_apply.store;
 			node_streams.hash = &hash_ops;

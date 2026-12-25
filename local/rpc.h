@@ -1325,6 +1325,26 @@ int fzn_rpc_group_delete(fzn_rpc_t *c, const char *group, size_t group_len);
  * how many must, `*approvals` how many have, and both 0 when it took. */
 int fzn_rpc_group_admin(fzn_rpc_t *c, const char *group, size_t group_len, const char *peer,
                          size_t peer_len, int make, size_t *approvals, size_t *needed);
+/* A GROUP'S HOSTS, fuzznet sec 2052: every host the group names, listed and
+ * taken out. MEMBER this user's contact name for its member, else their key
+ * in hex; KEYED the newest epoch sealed to it; STATE listed, listed though
+ * its own person took it out (sealed nothing at this node, to be taken out
+ * of the group), or taken out by the group's log. */
+enum { FZN_RPC_GROUP_HOST_IN = 0, FZN_RPC_GROUP_HOST_TAKEN_OUT = 1, FZN_RPC_GROUP_HOST_OUT = 2 };
+typedef struct fzn_rpc_group_host {
+	char member[65];
+	uint8_t host[32];
+	uint32_t keyed;
+	uint8_t state;
+} fzn_rpc_group_host_t;
+/* Into `*out`, grown with realloc and the caller's to free; `*count` how many. */
+int fzn_rpc_group_hosts(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_host_t **out,
+                        size_t *count);
+/* TAKE HOST `host` OUT of the group (`out` 1), in one act of its log -- unlisted,
+ * a new epoch begun without it, never listed again by its own act -- or let
+ * it back (0). An admin's, or the host's own person's: `set group GROUP host
+ * HOST out|in`. */
+int fzn_rpc_group_host_out(fzn_rpc_t *c, const char *group, size_t group_len, const uint8_t host[32], int out);
 /* CALLS (fuzznet secs 1017-1028): live audio and video between contacts'
  * hosts, the media opaque to the node -- codec and jitter buffer are the
  * client's. A call is rung (`add call CONTACT[,CONTACT...] KINDS`), answered,

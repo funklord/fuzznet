@@ -19,10 +19,10 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  list=128 row=129 members=130 member_row=131 change=132 created=133 proposed=134 backfill=135 backfill_row=136 water=137 water_page=138 water_row=139 make=140
+  list=128 row=129 members=130 member_row=131 change=132 created=133 proposed=134 backfill=135 backfill_row=136 water=137 water_page=138 water_row=139 make=140 hosts=141 host_page=142 host_row=143
 
 enum what : u8 unknown=error
-  create=1 leave=2 member_add=3 member_remove=4 admin_add=5 admin_remove=6 backfill_on=7 backfill_off=8
+  create=1 leave=2 member_add=3 member_remove=4 admin_add=5 admin_remove=6 backfill_on=7 backfill_off=8 host_out=9 host_in=10
 
 struct backfill_ask size=2..65
   @0x0000   1         u8         group_len  min=1 max=64
@@ -40,6 +40,22 @@ struct change size=4..131
 
 struct created size=32
   @0x0000   32        u8         id  big
+
+struct host_page size=8
+  @0x0000   4         u32        total  big
+  @0x0004   4         u32        first  big
+
+struct host_row size=38..102
+  @0x0000   1         u8         name_len  max=64
+  @0x0001   0..64     u8         name  sized-by=name_len
+  ~         32        u8         host  big
+  ~         4         u32        keyed  big
+  ~         1         u8         state  max=2
+
+struct hosts_ask size=5..69
+  @0x0000   1         u8         name_len  max=64
+  @0x0001   0..64     u8         name  sized-by=name_len
+  ~         4         u32        from  big
 
 struct make size=18..81
   @0x0000   16        u8         asked  big
@@ -73,6 +89,9 @@ struct message size=2..133
   body case 138: water_page water_page
   body case 139: water_row water_row
   body case 140: make make
+  body case 141: hosts hosts_ask
+  body case 142: host_page host_page
+  body case 143: host_row host_row
   body case default: error
 
 struct nothing size=0

@@ -5287,7 +5287,7 @@ static inline void fzn_group_act_record_fzn_group_act_tag_set(situ_view_t view, 
 }
 
 #define FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_KIND_VALUE_MIN 1u
-#define FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_KIND_VALUE_MAX 10u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_KIND_VALUE_MAX 11u
 
 /** fzn_group_act.kind : u8  at AbsoluteStatic(0x02)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed

@@ -40,6 +40,7 @@ static int checks, failures;
 #define EVE "e7e0000000000000000000000000000000000000000000000000000000000004"
 #define STRANGER "0570000000000000000000000000000000000000000000000000000000000005"
 #define FAMILY "f0f0000000000000000000000000000000000000000000000000000000000009"
+#define BOB_PHONE "b0b0f0e000000000000000000000000000000000000000000000000000000006"
 
 /* THE GROUP AS THE NODE HOLDS IT: its member rows, whether this user is an
  * admin, its earlier-lines setting, and every set the view asked. */
@@ -53,6 +54,9 @@ static int watered;
 static int earlier_away;
 /* CONTACTS BEFORE AND AFTER THE FOUR, each " NAME,KEY" or empty (sec 1989). */
 static char first[128], last[128];
+/* BOB'S PHONE, SEC 2052: 0 the group lists no such host, 1 listed though bob took it
+ * out, 2 taken out of the group. */
+static int phone;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -69,6 +73,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (watered && !strcmp(line, "get group family water 0"))
 		return (size_t)snprintf(reply, cap, watered == 1 ? "ok 2 0 5 " BOB ",x,5,y " CAROL ",x,-,y\n"
 		                                                 : "ok 2 0 5 " BOB ",x,5,y " DAN ",x,3,y\n");
+	if (phone && !strcmp(line, "get group family host 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 " SELF "," SELF ",4,in bob," BOB_PHONE ",3,%s\n",
+		                        phone == 1 ? "taken-out" : "out");
+	if (phone == 1 && !strcmp(line, "set group family host " BOB_PHONE " out")) {
+		phone = 2;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "get group family member 0"))
 		return (size_t)snprintf(reply, cap, "ok %s\n", members);
 	if (!strcmp(line, "list group 0"))
@@ -338,6 +349,31 @@ int main(int argc, char **argv)
 		CHECK(leave_button && !strstr(asked, "remove group family") && v.status().startsWith("Press Leave group again"),
 		      "Leave armed in family before a look at work left family at one press");
 	}
+	/* A DEVICE BOB TOOK OUT, LISTED STILL (sec 2052): said to this user, an admin, with
+	 * the one act that takes it out, asked by pressing again. */
+	phone = 1;
+	{
+		QPushButton *take = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Take it out")
+				take = b;
+		CHECK(v.refresh() && v.taken_out() == QStringList({ "bob's device b0b0f0e000000000" }) && take
+		              && !take->isHidden(),
+		      "a device its person took out, listed still, was not said to an admin with a way to take it out");
+		asked[0] = '\0';
+		if (take)
+			take->click();
+		CHECK(!strstr(asked, "host") && v.status().startsWith("Press again to take bob's device b0b0f0e000000000 out"),
+		      "a device was taken out of the group at one press, or the press did not say whose");
+		if (take)
+			take->click();
+		CHECK(strstr(asked, "set group family host " BOB_PHONE " out\n") && phone == 2 && v.taken_out().isEmpty()
+		              && take && take->isHidden()
+		              && v.status() == "Took bob's device b0b0f0e000000000 out of family: it reads nothing said there from "
+		                               "now on.",
+		      "the second press did not take bob's device out of the group, or did not say so");
+	}
+	phone = 0;
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
 

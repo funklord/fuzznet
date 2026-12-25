@@ -26,6 +26,9 @@ enum op : u8 {
 	water_page = 138, // an answer: the page's place
 	water_row  = 139, // an answer: one host
 	make       = 140, // a group made under the caller's asked id (sec 2027), answered `created`
+	hosts      = 141, // a page of every host a group names, taken out ones too (sec 2052)
+	host_page  = 142, // an answer: the page's place
+	host_row   = 143, // an answer: one host
 	default    = error,
 }
 
@@ -50,7 +53,9 @@ struct row {
 // (`add group`, answered `created`), 2 left (`remove group`), 3 and 4 the
 // contact named WHO added or removed as a member, 5 and 6 made or unmade
 // an admin (answered `proposed` while other admins must agree), 7 and 8 a
-// later member to get what came before or not (`set group GROUP backfill`).
+// later member to get what came before or not (`set group GROUP backfill`),
+// 9 and 10 the host whose key WHO names in 64 hex taken out of the group or
+// let back (`set group GROUP host HOST out|in`, sec 2052).
 // Then a STATUS: ok, or the verb's refusal in its words.
 enum what : u8 {
 	create         = 1,
@@ -61,6 +66,8 @@ enum what : u8 {
 	admin_remove   = 6,
 	backfill_on    = 7,
 	backfill_off   = 8,
+	host_out       = 9,
+	host_in        = 10,
 	default        = error,
 }
 
@@ -142,6 +149,33 @@ struct water_row {
 	u64  at;
 }
 
+// `get group NAME host FROM` in binary, sec 2052: NAME the group's name or
+// 64-hex id, FROM hosts skipped.
+struct hosts_ask {
+	u8   name_len [max = 64];
+	u8   name[name_len];
+	u32  from;
+}
+
+// TOTAL the hosts the group names, listed and taken out; FIRST where this
+// page starts.
+struct host_page {
+	u32  total;
+	u32  first;
+}
+
+// NAME the host's member by this user's contact name, else its key in hex;
+// HOST the host's key; KEYED the newest epoch sealed to it, 0 for none;
+// STATE 0 listed, 1 listed though its own person took it out (as this host
+// judges it: sealed nothing here, to be taken out), 2 taken out by the log.
+struct host_row {
+	u8   name_len [max = 64];
+	u8   name[name_len];
+	u8   host[32];
+	u32  keyed;
+	u8   state [max = 2];
+}
+
 struct message {
 	u8   cmd [must_eq = 13];
 	op   op;
@@ -160,6 +194,9 @@ struct message {
 		case op.water_page: water_page  water_page;
 		case op.water_row:  water_row   water_row;
 		case op.make:       make        make;
+		case op.hosts:      hosts_ask   hosts;
+		case op.host_page:  host_page   host_page;
+		case op.host_row:   host_row    host_row;
 		default: error;
 	}
 }
