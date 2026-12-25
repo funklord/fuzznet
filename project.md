@@ -101181,3 +101181,53 @@ Sabotage: `visitors-password-left-plain`, `rules-password-left-plain`, `sticker-
 five whose code is qtkit's now went (`choose-accessible-widening-chosen`, `a11y-rechoose-loops`,
 `a11y-current-not-moved`, `combo-fill-under-open-list`, `picked-name-escaped`), as qtkit's own
 checks hold that code.
+
+## 2055. A spare's written-down mark kept at the node, host-machine-own and estate-fallback by name, a group's reading reread, 2026-12-25 {#spare-mark-kept}
+
+Status:  settled 2026-12-25
+Decides: spare-mark-kept
+
+Three items left open by secs 2028, 1983 and 2046.
+
+- **A spare shown and never said written down (sec 2028, Not done).** The hosts view kept
+  which spare was on the screen in its own memory, so a window closed before "I have written it
+  down" counted that spare as had at the next start. The node now keeps a mark per spare, a
+  host setting `spare/written/` and the first 16 bytes of the spare's key in hex (a whole key
+  passes the 64 bytes a setting's key may have, as `net/via/` found): `shown` when the view
+  makes it, `written` when the person says so. The count reads it: a spare marked `shown` and
+  not on this window's screen is not counted, said ("shown here before and never said to be
+  written down"), and offered both ways -- "I have written it down" marks it written, and "Take
+  out the spare not written down" takes it out as one nobody saw (`fzn_rpc_root_change`). A
+  spare with no mark -- made by `spare-make`, on another device, or before this -- counts, as
+  before, so nothing already had goes uncounted; a node from before, which declares no such key,
+  answers no mark and the view behaves as it did. Two values rather than one `written` mark for
+  that reason: a `written`-only mark cannot tell a spare never written down from one made
+  before marks were kept. Host-scoped, so another device of the estate counts a spare this one
+  showed and nobody confirmed; whether the mark should travel estate-wide is not decided here. A
+  mark the node did not keep at "I have written it down" is said, and asked again next time.
+- **`--host` said `KEY (64 hex)` (sec 1983, Left).** The verbs at those lines took no name:
+  host-machine-own and estate-fallback name a machine of this estate, and now take it as
+  host-list prints it, by name or key (`host_named`), refusing a name nobody has by its name.
+  host-invite-grant/-refuse name a device not yet joined, and client-remove an app, neither of
+  which host-list prints: their words now say where the key is listed (host-invite-waiting,
+  client-list). peer-rename, visit-leave and visited-* name contacts and other people's
+  machines by key, as they were.
+- **A group's reading reread in the view (sec 2046, Left)** now has its test. Writing it found
+  that over the text listing (a node from before the binary lines) `fzn_rpc_group_lines` left
+  each line's `read_by` as the stack held it, though `rpc.h` says 0: the conversation's watch
+  saw a new mark at every look and read the lines again each tick. It is set to 0.
+
+**Tested:** `hosts_view_test` (a spare said written down marked so and counted in a window
+opened afterwards; one shown in a window closed before it was confirmed marked `shown`, not
+counted in the next window, said, offered "I have written it down", counted once pressed; a
+mark the node did not keep said, and asked again; one marked shown taken out) fails at dd5db1a7
+at seven of its first eight checks (the not-kept check came after that run); `conversation_view_test` (the
+watch quiet over the text listing; `event message ID` of the group shown rereads "dinner?" as
+read, another group's id does not) fails at dd5db1a7; `tool/live_node_cli.py` c (the mark set
+`shown` then `written` and read back as this host's) and n1 (host-machine-own and
+estate-fallback refuse a name no machine has by its name, host-machine-own by the name
+host-list prints) fails at dd5db1a7, at c and at n1. Sabotage: seven entries
+(`hosts-spare-shown-unmarked`, `hosts-spare-unsaid-counted`, `hosts-spare-written-unmarked`,
+`conversation-group-event-unread`, `rpc-group-line-text-read-by-unset`,
+`cli-machine-own-by-key-only`, `cli-fallback-by-key-only`), each caught by hand -- the last two
+by the live run only.

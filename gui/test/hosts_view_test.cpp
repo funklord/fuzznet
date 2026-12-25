@@ -24,6 +24,7 @@
 #include <QPlainTextEdit>
 #include <QLineEdit>
 #include <QLabel>
+#include <QMap>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QTableWidget>
@@ -60,6 +61,12 @@ static int spare_late;
 /* A SPARE MADE AND NOT ANSWERED FOR (sec 2028). */
 static int spare_silent;
 static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state, spare_in_hand;
+/* THIS HOST'S MARKS OF THE SPARES IT SHOWED, sec 2055, by `spare/written/` and
+ * the first 32 hex of the key, kept across the views a test makes as a node
+ * keeps them across a window closed. */
+static QMap<QByteArray, QByteArray> spare_marks;
+/* THE MARK REFUSED, so a spare shown stays marked shown. */
+static int spare_mark_refused;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 /* A HAND-OVER, sec 2035: how many asks, the looks it lacks for, and whether the one asked is in charge. */
@@ -224,6 +231,22 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (strstr(line, " host/machine-own") && !strncmp(line, "get ", 4))
 		return (size_t)snprintf(reply, cap, machine_own ? "ok root on\n" : "ok absent\n");
+	/* THE MARK, as the node answers a setting declared host's: its schema, its
+	 * value here, and a value set -- not kept as what was last asked. */
+	if (!strncmp(line, "get schema spare/written/", 25))
+		return (size_t)snprintf(reply, cap, "ok %s,text,host,5,7,-,-,advanced,mark\n", line + 11);
+	if (!strncmp(line, "get setting here spare/written/", 31)) {
+		const QByteArray mark = spare_marks.value(QByteArray(line + 31));
+		return mark.isEmpty() ? (size_t)snprintf(reply, cap, "ok absent\n")
+		                      : (size_t)snprintf(reply, cap, "ok host 0 %s\n", mark.constData());
+	}
+	if (!strncmp(line, "set setting host spare/written/", 31) && spare_mark_refused)
+		return (size_t)snprintf(reply, cap, "error the store refused\n");
+	if (!strncmp(line, "set setting host spare/written/", 31)) {
+		const QList<QByteArray> w = QByteArray(line + 31).split(' ');
+		spare_marks.insert(w.value(0), w.value(1));
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (strcmp(line, "list power 0") != 0)
 		snprintf(last, sizeof last, "%s", line);
 	if (strstr(line, " host/machine-own")) {
@@ -659,6 +682,51 @@ int main(int argc, char **argv)
 		last[0] = '\0';
 		CHECK(!v.use_spare(typed.replace('Q', 'R')) && v.status().contains("read it again") && !v.use_spare(" ") && v.status().startsWith("Type the spare"),
 		      "a spare typed wrong, or none, is not said to be");
+	}
+
+	/* REMEMBERED AT THE NODE, sec 2055: a spare shown in a window closed before
+	 * "I have written it down" is not counted in the next, which offers to say it
+	 * is written down or to take it out; one said written down counts in every
+	 * window after. */
+	{
+		const QByteArray mark = QByteArray(DESK).left(32);
+
+		CHECK(spare_marks.value(mark) == "written", "a spare said written down was not marked so at the node");
+		{
+			fzn_hosts_view again(node, nullptr);
+			CHECK(again.refresh() && again.spares().contains("made 2026-12-09") && !again.spare_unsaid(),
+			      "a spare written down was not counted in a window opened afterwards");
+		}
+		{
+			fzn_hosts_view shown(node, nullptr);
+			CHECK(shown.make_spare() && spare_marks.value(mark) == "shown",
+			      "a spare shown was not marked shown at the node");
+		}
+		fzn_hosts_view next(node, nullptr);
+		CHECK(next.refresh() && !next.spares().contains("made 2026-12-09") && next.spares().contains("never said to be written down")
+		              && next.spare_unsaid(),
+		      "a spare shown in a window closed before it was written down counted at the next start");
+		bool offered = false;
+		for (QPushButton *b : next.findChildren<QPushButton *>())
+			offered = offered || (b->text() == "I have written it down" && !b->isHidden());
+		CHECK(offered, "a spare shown before was not offered to be said written down");
+		/* NOT KEPT: said, and asked again. */
+		spare_mark_refused = 1;
+		next.spare_written();
+		spare_mark_refused = 0;
+		CHECK(spare_marks.value(mark) == "shown" && next.status().contains("asked again") && next.spare_unsaid(),
+		      "a mark the node did not keep was not said, or the spare was taken as written down");
+		next.spare_written();
+		CHECK(spare_marks.value(mark) == "written" && next.spares().contains("made 2026-12-09") && !next.spare_unsaid(),
+		      "a spare shown before and said written down was not counted");
+		/* NOT ON PAPER: taken out, as one nobody saw. */
+		spare_marks.insert(mark, "shown");
+		CHECK(next.refresh() && next.spare_unsaid(), "a spare marked shown was not read so");
+		last[0] = '\0';
+		CHECK(next.take_out_unseen_spare() && !strcmp(last, "remove root " DESK) && !next.spare_unsaid()
+		              && next.status().contains("not written down counts no more"),
+		      "a spare shown before and not written down was not taken out");
+		spare_marks.clear();
 	}
 
 	/* ADMIN, sec 1157: the phone made an admin and its chain shown; whom this

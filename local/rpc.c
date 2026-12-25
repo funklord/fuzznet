@@ -2143,6 +2143,10 @@ static int group_lines_text_from(fzn_rpc_t *c, const char *group, size_t group_l
 				continue;
 			}
 			out[*count].line = line;
+			/* NONE SAID, as rpc.h promises: left as it was, a watch read a
+			 * reading in what the stack held and refreshed at every look
+			 * (sec 2055). */
+			out[*count].read_by = 0;
 			out[(*count)++].seq = stime_ms;
 			*from_at = from + listed;
 		}

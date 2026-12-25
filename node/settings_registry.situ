@@ -168,6 +168,8 @@ registry node {
 		"on: this host is its machine's own, as a server's is, and nobody's device: it is let nothing here for being of this user's estate, only what a rule gives its machine or everybody, and is told to no contact as a device of theirs";
 	"host/backed-up" : text [min_size = 1, max_size = 20, scope = host, display = verb]
 		"when this host was last backed up into a file, in seconds since 1970; written by `put backup-file`";
+	"spare/written/" : text [min_size = 5, max_size = 7, scope = host, display = advanced]
+		"a spare this host showed, by spare/written/ and the first 16 bytes of its key in hex: shown, on the screen and not yet said to be written down, so it is not counted as one somebody has; written, on paper, as its person said; unset, made elsewhere or before this was kept, and counted";
 	"named/" : text [min_size = 2, max_size = 256, scope = host]
 		"where a named file lands on this host, an absolute path: set named/block-ads /var/lib/netcfgd/block-ads, and each version published under the name is fetched, checked and renamed in there with its sha256 beside it";
 	"named-publishers" : text [min_size = 16, max_size = 256, scope = estate]

@@ -36627,6 +36627,55 @@ SABOTAGES = [
 		"\t\t\t\tif (0 && admitted == FZN_GROUP_LINE_ERR_STRANGER && line.epoch >= g->epoch\n",
 		"a member's line from a host whose HOST act is not here yet is marked filed and never comes; make livecheck-faults' live_group_newcomer b -- sec 2039",
 	),
+	(
+		'hosts-spare-shown-unmarked',
+		'gui/hosts_view.cpp',
+		'\t(void)spare_mark_set(m_spare_unconfirmed.last(), "shown");\n',
+		'',
+		'a spare shown and the window closed before it is written down counts at the next start; hosts_view_test -- sec 2055',
+	),
+	(
+		'hosts-spare-unsaid-counted',
+		'gui/hosts_view.cpp',
+		'\t\t\tif (spare_mark(keys.at((int)i)) == "shown") {\n',
+		'\t\t\tif (0) {\n',
+		'a spare the node marks shown and nobody said written down counts as had; hosts_view_test -- sec 2055',
+	),
+	(
+		'hosts-spare-written-unmarked',
+		'gui/hosts_view.cpp',
+		'\t\tif (!spare_mark_set(k, "written") && why.isEmpty()) {\n',
+		'\t\tif (0 && why.isEmpty()) {\n',
+		'a spare said written down is not marked so at the node, and is asked about again at every start; hosts_view_test -- sec 2055',
+	),
+	(
+		'conversation-group-event-unread',
+		'gui/conversation_view.cpp',
+		'\t\tif (!key.isEmpty() && name == QString::fromLatin1(key.toHex())) {\n',
+		'\t\tif (0) {\n',
+		'a reading told in the group shown leaves "(read by N)" as it was until the conversation is opened again; conversation_view_test -- sec 2046',
+	),
+	(
+		'rpc-group-line-text-read-by-unset',
+		'local/rpc.c',
+		'\t\t\tout[*count].read_by = 0;\n',
+		'',
+		'over the text listing a group line\'s readers are whatever the stack held, and the conversation\'s watch reads the lines again at every look; conversation_view_test -- sec 2055',
+	),
+	(
+		'cli-machine-own-by-key-only',
+		'cli/node_cli.c',
+		'\tif (!host_named("host-machine-own", o->host, key)) return 1;\n',
+		'\tif (hex_decode(o->host, key, 32) != 0) return 2;\n',
+		"host-machine-own takes no machine by the name host-list prints; make livecheck's live_node_cli n1 -- sec 2055",
+	),
+	(
+		'cli-fallback-by-key-only',
+		'cli/node_cli.c',
+		'\t\tif (!host_named("estate-fallback", o->host, key)) return 1;\n',
+		'\t\tif (hex_decode(o->host, key, 32) != 0) return 2;\n',
+		"estate-fallback takes no machine by its name, and a name no machine has is not said as one; make livecheck's live_node_cli n1 -- sec 2055",
+	),
 ]
 
 

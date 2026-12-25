@@ -507,13 +507,14 @@ static const char *const usage_pieces[] = {
 	      "  secret-use                  (the three words, a line of input: an hour's work,\n"
 	      "                              and then in hand as a typed-in spare is)\n"
 	      "  secret-state | secret-stop  (how far the hour is, or what came of it; stop it)\n"
-	      "  estate-fallback --host KEY  (a machine's own key in charge of the estate of\n"
+	      "  estate-fallback --host MACHINE (a machine's own key in charge of the estate of\n"
 	      "                              machines as a fallback: what it signs alone counts a\n"
 	      "                              week later, and never where you answered it)\n"
 	      "  estate-k [--value K]        (how many of your devices in charge a change takes;\n"
 	      "                              with K, ask for it, which holds once as many as it\n"
 	      "                              took before have asked)\n"
-	      "  client-remove --host KEY    (an app let go: it calls nothing here any more)\n"
+	      "  client-remove --host KEY    (an app let go, by its key as client-list prints it:\n"
+	      "                              it calls nothing here any more)\n"
 	      "  host-found --host MACHINE   (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
@@ -533,7 +534,8 @@ static const char *const usage_pieces[] = {
 	      "  estate-vote-setting --key vote/HOST/KEY --value VALUE  (this host's vote\n"
 	      "                for a host's setting too, as estate-show lists it)\n"
 	      "  host-invite-waiting         (devices waiting to join by a code)\n"
-	      "  host-invite-grant --host KEY | host-invite-refuse --host KEY\n"
+	      "  host-invite-grant --host KEY | host-invite-refuse --host KEY  (KEY as\n"
+	      "                host-invite-waiting prints it)\n"
 	      "  host-invite-list            (the codes nobody has used, deployed ones too:\n"
 	      "                a name, until when, for which machine, and who waits)\n"
 	      "  host-invite-end --id NAME   (one of them ended; its code lets nobody in)\n"
@@ -562,7 +564,7 @@ static const char *const usage_pieces[] = {
 	      "                allow; host-revoke ends that)\n"
 	      "  host-link --name NAME                     (link an unlinked host again, on\n"
 	      "                every host)\n"
-	      "  host-machine-own --host KEY [--value on|off]  (a server's host, say: a member\n"
+	      "  host-machine-own --host MACHINE [--value on|off]  (a server's host, say: a member\n"
 	      "                              of the estate and no device of yours, let only\n"
 	      "                              what rules give its machine)\n"
 	      "  host-unlink-here --name NAME              (unlink it from THIS host only; a\n"
@@ -6723,8 +6725,11 @@ static int do_host_invite_waiting(void) {
 
 static int do_host_invite_answer(const cli_opts_t *o, int let_in) {
 	uint8_t key[32];
-	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
-		say("that needs --host KEY (64 hex)\n");
+	/* A DEVICE WAITING TO JOIN is no machine of this user's yet, so has no name
+	 * host-list prints: its key as host-invite-waiting prints it (sec 2055). */
+	if (!o->host || strlen(o->host) != 64 || hex_decode(o->host, key, sizeof key) != 0) {
+		say("%s requires --host KEY, the device's key as host-invite-waiting prints it\n",
+		    let_in ? "host-invite-grant" : "host-invite-refuse");
 		return 2;
 	}
 	const int rc = fzn_rpc_device_answer(&g_call, key, let_in);
@@ -6768,10 +6773,13 @@ static int do_host_invite_end(const cli_opts_t *o) {
 static int do_host_machine_own(const cli_opts_t *o) {
 	uint8_t key[32];
 	int own = 0;
-	if (!o->host || hex_decode(o->host, key, sizeof key) != 0 || (o->value && strcmp(o->value, "on") != 0 && strcmp(o->value, "off") != 0)) {
-		say("host-machine-own requires --host KEY (64 hex), and --value on|off to change it\n");
+	/* BY ITS NAME OR KEY as host-list prints it (sec 2055). */
+	if (!o->host || !*o->host || (o->value && strcmp(o->value, "on") != 0 && strcmp(o->value, "off") != 0)) {
+		say("host-machine-own requires --host MACHINE, its name or key as host-list prints it, and --value on|off "
+		    "to change it\n");
 		return 2;
 	}
+	if (!host_named("host-machine-own", o->host, key)) return 1;
 	if (o->value) {
 		const int rc = fzn_rpc_host_machine_own_set(&g_call, key, strcmp(o->value, "on") == 0);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -7493,8 +7501,9 @@ static int do_client_list(void) {
 }
 
 static int do_client_remove(const cli_opts_t *o) {
+	/* AN APP is no machine: its key as client-list prints it (sec 2055). */
 	if (!o->host || strlen(o->host) != 64) {
-		say("client-remove requires --host KEY (64 hex)\n");
+		say("client-remove requires --host KEY, the app's key as client-list prints it\n");
 		return 2;
 	}
 	const int rc = fzn_rpc_client_remove(&g_call, o->host);
@@ -8926,11 +8935,16 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "estate-halted") == 0) return do_halted();
 	if (strcmp(cmd, "estate-k") == 0) return do_trusted_k(o);
 	if (strcmp(cmd, "estate-fallback") == 0) {
-		if (!o->host || strlen(o->host) != 64) {
-			say("estate-fallback requires --host KEY (64 hex)\n");
+		/* A MACHINE OF THIS ESTATE, by its name or key as host-list prints it (sec 2055). */
+		uint8_t key[32];
+		char hex[65];
+		if (!o->host || !*o->host) {
+			say("estate-fallback requires --host MACHINE, its name or key as host-list prints it\n");
 			return 2;
 		}
-		const int rc = fzn_rpc_fallback_add(&g_call, o->host);
+		if (!host_named("estate-fallback", o->host, key)) return 1;
+		fzn_hex_encode(key, 32, hex);
+		const int rc = fzn_rpc_fallback_add(&g_call, hex);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		printf("in charge as a fallback: what it signs alone counts a week later, and never where you answered it\n");
 		return 0;

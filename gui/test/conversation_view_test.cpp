@@ -151,6 +151,9 @@ static int lines_before_refused = -1;
  * node of this user's typing, whether bob is typing, and whether this user's
  * own message/typing is off. */
 static int typing_contacts, bob_typing, typing_off, group_bob_typing;
+/* A READING TOLD IN THE GROUP, sec 2046: this user's "dinner?" read by a
+ * member, which moves no line and leaves the newest line's state as it was. */
+static int family_read;
 static QStringList typing_said;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
@@ -776,9 +779,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list message @family 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 3 0 " BOB ",@family:c0c0c0c0c0c0c0c0," ID3 ",in,read,1700005900000,"
-		                        "1700005900000,1,who%%20is%%20this " BOB ",@family," ID2 ",out,delivered,"
+		                        "1700005900000,1,who%%20is%%20this " BOB ",@family," ID2 ",out,%s,"
 		                        "1700005800000,1700005800000,1,dinner%%3f " BOB ",@family:carol," ID1
-		                        ",in,read,1700005700000,1700005700000,1,hi%%20all\n");
+		                        ",in,read,1700005700000,1700005700000,1,hi%%20all\n",
+		                        family_read ? "read" : "delivered");
 	/* DAN SENT A FILE AND A STICKER, each riding a line's text. */
 	if (!strcmp(line, "list message dan 0"))
 		return (size_t)snprintf(reply, cap,
@@ -3296,6 +3300,20 @@ int main(int argc, char **argv)
 		CHECK(f.typing_shown() == "bob is typing...", "bob typing in the group was not shown by his name");
 		CHECK(f.open("bob") && f.typing_shown().isEmpty(), "bob typing in the group was shown in his own conversation");
 		group_bob_typing = 0;
+		/* A READING TOLD, sec 2046: `event message ID` of the group shown reads its
+		 * lines again, so "dinner?" reads as read; another group's event does not,
+		 * the newest line's mark standing as it was -- over the text listing too,
+		 * which says no reader's count (sec 2055). */
+		const auto dinner = [&f]() { return f.lines().filter("You: dinner?").value(0); };
+		CHECK(f.open("@family") && dinner().endsWith("dinner? (delivered)") && !f.watch_now(),
+		      "family's conversation did not open with this user's line delivered, or its watch read it again for nothing");
+		family_read = 1;
+		f.message_event(QStringLiteral("e0e0000000000000000000000000000000000000000000000000000000000008"));
+		const bool other_left = dinner().endsWith("dinner? (delivered)");
+		f.message_event(QStringLiteral(GROUP_ID));
+		CHECK(other_left && dinner().endsWith("dinner? (read)"),
+		      "a reading told in the group shown was not read again at its event, or another group's event read it");
+		family_read = 0;
 		typing_contacts = 0;
 	}
 

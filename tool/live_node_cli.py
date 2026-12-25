@@ -176,6 +176,12 @@ def names_phases(prog, at, sock, scratch, other):
 	r = cli(prog, ["host-lost", "--host", "web"] + at, code=1)
 	if "web" not in r.stderr or "host-list" not in r.stderr:
 		raise failed("n1: a machine by no name was answered %r" % r.stderr)
+	# AND host-machine-own AND estate-fallback (sec 2055), whose words said
+	# KEY (64 hex): a name no machine has refused by its name.
+	for verb in ("host-machine-own", "estate-fallback"):
+		r = cli(prog, [verb, "--host", "web"] + at, code=1)
+		if "no machine of yours is named web" not in r.stderr or "64 hex" in r.stderr:
+			raise failed("n1: %s by a name no machine has was answered %r" % (verb, r.stderr))
 
 	class run:
 		pass
@@ -220,6 +226,9 @@ def names_phases(prog, at, sock, scratch, other):
 		r = cli(prog, ["host-found", "--host", listed[0]] + there)
 		if not r.stdout.startswith("found: "):
 			raise failed("n1: host-found by the name host-list prints said %r" % r.stdout)
+		r = cli(prog, ["host-machine-own", "--host", listed[0]] + there)
+		if r.stdout != "a device of this user's\n":
+			raise failed("n1: host-machine-own by the name host-list prints said %r" % r.stdout)
 	finally:
 		for d in started:
 			d.stop()
@@ -227,7 +236,8 @@ def names_phases(prog, at, sock, scratch, other):
 			os.environ.pop("FZN_MACHINE_ID", None)
 		else:
 			os.environ["FZN_MACHINE_ID"] = was
-	print("livecheck: n1: a machine by the name host-list prints; a name no machine has refused as such")
+	print("livecheck: n1: a machine by the name host-list prints, host-machine-own too; a name no machine has "
+	      "refused as such, estate-fallback's too")
 
 
 def said(r, *words):
@@ -375,6 +385,19 @@ def main(argv):
 				raise failed("c: a setting read %r, then %r once set" % (before, after))
 			print("livecheck: c: a setting read %r, set, and read back %r" % (before.strip(),
 			                                                                  after.strip()))
+			# A SPARE'S MARK, sec 2055: the hosts view's `spare/written/` and the
+			# first 32 hex of the spare's key, kept at this host and read back.
+			mark = "spare.written." + "0b" * 16
+			cli(prog, ["config-set", "--key", mark, "--value", "shown"] + at)
+			cli(prog, ["config-set", "--key", mark, "--value", "written"] + at)
+			until = time.monotonic() + 5
+			got = cli(prog, ["config-get", "--key", mark] + at).stdout
+			while "written" not in got and time.monotonic() < until:
+				time.sleep(0.3)
+				got = cli(prog, ["config-get", "--key", mark] + at).stdout
+			if "written" not in got or "[this host]" not in got:
+				raise failed("c: a spare's mark set written read %r" % got)
+			print("livecheck: c: a spare's mark kept at this host: %r" % got.strip())
 
 			for args in (["search", "--text", "probe"], ["peer-list"], ["library-list"]):
 				cli(prog, args + at)

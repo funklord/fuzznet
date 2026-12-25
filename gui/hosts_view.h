@@ -141,6 +141,10 @@ public:
 	/* A SPARE NOBODY SAW, sec 2028: made by a node that did not answer for it, so its text
 	 * reached nobody. Not counted as one the person has; offered to be taken out. */
 	bool spare_unseen() const { return !m_spare_unseen.isEmpty(); }
+	/* A SPARE SHOWN AND NEVER SAID TO BE WRITTEN DOWN, by this host's mark
+	 * `spare/written/` (sec 2055): shown in a window since closed, so not counted;
+	 * "I have written it down" says it is, or it is taken out as one nobody saw. */
+	bool spare_unsaid() const { return !m_spare_unsaid.isEmpty(); }
 	bool take_out_unseen_spare();
 	/* A PERSON'S BUTTON, sec 1931: everything halted, at the second press within a few seconds,
 	 * and taken back on the device that pressed it. `halted` says whether it stands, in words. */
@@ -220,6 +224,11 @@ private:
 	 * and those a silent node made that nobody saw. `m_spare_before` the keys there were
 	 * when a make went unanswered, until a list says which is new. */
 	QStringList m_spare_unconfirmed, m_spare_unseen, m_spare_before;
+	/* THOSE THIS HOST MARKED SHOWN, sec 2055, and not shown in this window. */
+	QStringList m_spare_unsaid;
+	/* THE NODE'S MARK OF ONE, sec 2055: "shown", "written", empty for none or unread. */
+	QByteArray spare_mark(const QString &key);
+	bool spare_mark_set(const QString &key, const char *value);
 	bool m_spare_unsure = false;
 	QLabel *m_secret_said;
 	QLineEdit *m_secret_typed;

@@ -1151,8 +1151,11 @@ bool fzn_hosts_view::make_spare()
 		           : why);
 		return false;
 	}
-	/* NOT COUNTED UNTIL WRITTEN DOWN, sec 2028. */
+	/* NOT COUNTED UNTIL WRITTEN DOWN, sec 2028, and the node told so (sec 2055),
+	 * so a window closed before it is said does not count it at the next start.
+	 * Not kept, it counts there as it did before. */
 	m_spare_unconfirmed << QString::fromLatin1(key).toLower();
+	(void)spare_mark_set(m_spare_unconfirmed.last(), "shown");
 	m_spare_text->setPlainText(in_fours(QString::fromLatin1(text)));
 	memset(text, 0, sizeof text);
 	{
@@ -1175,8 +1178,49 @@ bool fzn_hosts_view::make_spare()
 	return true;
 }
 
+/* THE MARK'S KEY, sec 2055: a host's setting, `spare/written/` and the first
+ * 16 bytes of the spare's key in hex, as `net/via/` names a host -- a whole
+ * key would pass the 64 bytes a setting's key may have. */
+static QByteArray spare_mark_key(const QString &key)
+{
+	return QByteArrayLiteral("spare.written.") + key.left(32).toLower().toLatin1();
+}
+
+QByteArray fzn_hosts_view::spare_mark(const QString &key)
+{
+	const QByteArray k = spare_mark_key(key);
+	fzn_rpc_config_get_resp_t got;
+
+	memset(&got, 0, sizeof got);
+	/* UNREAD, or a node from before that declares no such key: none, and the
+	 * spare counted, as before the mark was kept. */
+	if (fzn_rpc_config_get(&m_rpc->c, k.constData(), (size_t)k.size(), &got) != FZN_RPC_OK || !got.set_at)
+		return QByteArray();
+	return QByteArray(got.value, (int)got.value_len);
+}
+
+bool fzn_hosts_view::spare_mark_set(const QString &key, const char *value)
+{
+	const QByteArray k = spare_mark_key(key);
+
+	return fzn_rpc_config_set(&m_rpc->c, k.constData(), (size_t)k.size(), value, strlen(value), nullptr, 0, nullptr)
+	       == FZN_RPC_OK;
+}
+
 void fzn_hosts_view::spare_written()
 {
+	/* ON PAPER, sec 2055: the one shown, and any shown before and never said,
+	 * marked so at the node, so they count at every start. */
+	QString why;
+
+	for (const QString &k : m_spare_unconfirmed + m_spare_unsaid)
+		if (!spare_mark_set(k, "written") && why.isEmpty()) {
+			why = failed_words(m_rpc);
+			/* ASKED AGAIN only where the node holds it as shown: a node from
+			 * before keeps no mark, and counts it as before. */
+			if (spare_mark(k) != "shown")
+				why.clear();
+		}
 	m_spare_unconfirmed.clear();
 	m_spare_text->clear();
 	m_spare_text->hide();
@@ -1185,7 +1229,10 @@ void fzn_hosts_view::spare_written()
 	/* READ AGAIN (fuzzypickles' window walk): read as it was made, the
 	 * line went on saying "You have no spare." until Refresh. */
 	read_spares();
-	say(tr("The spare is on your paper and nowhere else."));
+	say(why.isEmpty() ? tr("The spare is on your paper and nowhere else.")
+	                  : tr("The spare is on your paper and nowhere else. The node did not keep that it is written down "
+	                       "(%1), so it is asked again when this window opens next.")
+	                            .arg(why));
 }
 
 bool fzn_hosts_view::use_spare(const QString &text)
@@ -1319,11 +1366,19 @@ void fzn_hosts_view::read_spares()
 		for (int i = m_spare_unseen.size() - 1; i >= 0; i--)
 			if (!keys.contains(m_spare_unseen.at(i)))
 				m_spare_unseen.removeAt(i);
+		m_spare_unsaid.clear();
 		for (size_t i = 0; i < count && i < sizeof rows / sizeof rows[0]; i++) {
 			if (m_spare_unseen.contains(keys.at((int)i)))
 				continue;
 			if (m_spare_unconfirmed.contains(keys.at((int)i))) {
 				pending++;
+				continue;
+			}
+			/* SHOWN IN A WINDOW SINCE CLOSED, and never said to be written
+			 * down (sec 2055): the view's memory went with it, the node's mark
+			 * did not. */
+			if (spare_mark(keys.at((int)i)) == "shown") {
+				m_spare_unsaid << keys.at((int)i);
 				continue;
 			}
 			made << QDateTime::fromSecsSinceEpoch((qint64)rows[i].made_s).date().toString(Qt::ISODate);
@@ -1339,9 +1394,20 @@ void fzn_hosts_view::read_spares()
 			line += QLatin1Char(' ')
 			        + tr("%n spare(s) made when the node did not answer, which nobody saw and nobody can use: take it out.",
 			             nullptr, (int)m_spare_unseen.size());
+		if (!m_spare_unsaid.isEmpty())
+			line += QLatin1Char(' ')
+			        + tr("%n spare(s) shown here before and never said to be written down, so not counted: if you have "
+			             "it on paper, press \"I have written it down\"; if not, take it out.",
+			             nullptr, (int)m_spare_unsaid.size());
 		m_spares->setText(line);
 	}
-	m_spare_drop->setVisible(!m_spare_unseen.isEmpty());
+	m_spare_drop->setVisible(!m_spare_unseen.isEmpty() || !m_spare_unsaid.isEmpty());
+	m_spare_drop->setText(m_spare_unseen.isEmpty() && !m_spare_unsaid.isEmpty()
+	                              ? tr("Take out the spare not written down")
+	                              : tr("Take out the spare nobody saw"));
+	/* SAID WRITTEN DOWN HERE TOO, for one shown before, its text gone. */
+	if (m_spare_text->isHidden())
+		m_spare_written->setVisible(!m_spare_unsaid.isEmpty());
 	m_spares->setVisible(!m_spares->text().isEmpty());
 	/* ONE IN HAND, and for how long: then it can be put away. */
 	{
@@ -1359,9 +1425,11 @@ bool fzn_hosts_view::spare_held() const { return !m_spare_away->isHidden(); }
 
 bool fzn_hosts_view::take_out_unseen_spare()
 {
-	if (m_spare_unseen.isEmpty())
+	/* NOBODY SAW IT FIRST, then one shown and never said written down (sec 2055). */
+	if (m_spare_unseen.isEmpty() && m_spare_unsaid.isEmpty())
 		return false;
-	const QByteArray key = m_spare_unseen.first().toLatin1();
+	const bool unseen = !m_spare_unseen.isEmpty();
+	const QByteArray key = (unseen ? m_spare_unseen : m_spare_unsaid).first().toLatin1();
 
 	if (fzn_rpc_root_change(&m_rpc->c, 0, key.constData(), (size_t)key.size()) != FZN_RPC_OK) {
 		say(failed_words(m_rpc));
@@ -1369,9 +1437,14 @@ bool fzn_hosts_view::take_out_unseen_spare()
 	}
 	/* READ BACK: gone, or asked of the others in charge too. */
 	read_spares();
-	say(m_spare_unseen.contains(QString::fromLatin1(key))
-	            ? tr("Asked: the spare nobody saw goes once another device of yours in charge asks it too.")
-	            : tr("The spare nobody saw counts no more. Make another to write down."));
+	if (!unseen)
+		say(m_spare_unsaid.contains(QString::fromLatin1(key))
+		            ? tr("Asked: the spare not written down goes once another device of yours in charge asks it too.")
+		            : tr("The spare not written down counts no more. Make another to write down."));
+	else
+		say(m_spare_unseen.contains(QString::fromLatin1(key))
+		            ? tr("Asked: the spare nobody saw goes once another device of yours in charge asks it too.")
+		            : tr("The spare nobody saw counts no more. Make another to write down."));
 	return true;
 }
 
