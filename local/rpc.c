@@ -11094,22 +11094,31 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
 		return;
 	}
-	/* A ROW FROM AN OLDER NODE, fuzznet sec 2021: call_row has grown twice
-	 * by appending -- HAS_GROUP and GROUP (sec 1984), then REACHED (sec 1997)
-	 * -- and a node from before either writes the row it knew. Read as the
-	 * whole row with what it lacks filled in: no group, and reached, as the
-	 * words' absent sixth field reads. By its length, the row carrying no
+	/* A ROW FROM AN OLDER NODE, fuzznet sec 2021: call_row has grown three
+	 * times by appending -- HAS_GROUP and GROUP (sec 1984), REACHED (sec
+	 * 1997), then OTHERS_TOTAL and OTHERS (sec 2054) -- and a node from
+	 * before any writes the row it knew. Read as the whole row with what it
+	 * lacks filled in: no group, reached, as the words' absent sixth field
+	 * reads, and nobody else rung. By its length, the row carrying no
 	 * version to tell it by. A longer row from a newer node is read by its
-	 * front, as the schema's view already reads one. */
-	uint8_t whole[FZN_CALL_MESSAGE_SIZE_MIN + FZN_CALL_CALL_ROW_SIZE_FIXED];
-	const size_t no_reached = sizeof whole - 1u, no_group = no_reached - 1u - 32u;
+	 * front, as the schema's view already reads one. past_row grew once,
+	 * HAS_CALLER and CALLER (sec 2054): an older one read as naming nobody. */
+	uint8_t whole[FZN_CALL_MESSAGE_SIZE_MIN + FZN_CALL_CALL_ROW_SIZE_MIN];
+	const size_t no_others = sizeof whole - 2u, no_reached = no_others - 1u, no_group = no_reached - 1u - 32u;
 	if (len >= 2 && msg[0] == FZN_CMD_CALL && msg[1] == FZN_CALL_KIND_CALL_ROW
-	    && (len == no_group || len == no_reached)) {
+	    && (len == no_group || len == no_reached || len == no_others)) {
 		memset(whole, 0, sizeof whole);
 		memcpy(whole, msg, len);
-		whole[sizeof whole - 1u] = 1u;
+		if (len < no_others) whole[no_reached] = 1u;
 		msg = whole;
 		len = sizeof whole;
+	}
+	uint8_t past[FZN_CALL_MESSAGE_SIZE_MIN + FZN_CALL_PAST_ROW_SIZE_FIXED];
+	if (len >= 2 && msg[0] == FZN_CMD_CALL && msg[1] == FZN_CALL_KIND_PAST_ROW && len == sizeof past - 33u) {
+		memset(past, 0, sizeof past);
+		memcpy(past, msg, len);
+		msg = past;
+		len = sizeof past;
 	}
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	if (a->status_seen || len > UINT32_MAX || fzn_call_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
@@ -11130,6 +11139,11 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		e.has_group = fzn_call_call_row_has_group_get(b);
 		if (e.has_group) memcpy(e.group, fzn_call_call_row_group_ptr(b), 32);
 		e.reached = fzn_call_call_row_reached_get(b);
+		e.others_total = fzn_call_call_row_others_total_get(b);
+		const uint32_t named = fzn_call_call_row_others_len(b) / 32u;
+		e.n_others = (uint8_t)(named < FZN_RPC_OTHERS_MAX ? named : FZN_RPC_OTHERS_MAX);
+		if (e.n_others > e.others_total) e.n_others = (uint8_t)e.others_total;
+		memcpy(e.others, fzn_call_call_row_others_ptr(b), (size_t)e.n_others * 32u);
 		if (*a->count < a->cap) a->out[(*a->count)++] = e;
 		return;
 	}
@@ -11143,6 +11157,8 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		p.outcome = fzn_call_past_row_outcome_get(b);
 		p.started = fzn_call_past_row_started_get(b);
 		p.seconds = fzn_call_past_row_seconds_get(b);
+		p.has_caller = fzn_call_past_row_has_caller_get(b);
+		if (p.has_caller) memcpy(p.caller, fzn_call_past_row_caller_ptr(b), 32);
 		if (*a->count < a->cap) a->past[(*a->count)++] = p;
 		return;
 	}
@@ -11396,9 +11412,40 @@ int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_
 			return unreadable(c);
 		e.started = started;
 		e.seconds = (uint32_t)seconds;
+		/* CALLER, a seventh field since fuzznet sec 2054: 64 hex, or `-`. */
+		if (node_field(&q, stop, &f, &f_len) && f_len == 64) {
+			char hex[65];
+			memcpy(hex, f, 64);
+			hex[64] = '\0';
+			e.has_caller = fzn_hex_decode(hex, e.caller, sizeof e.caller) == 0;
+		}
 		if (*count < cap) out[(*count)++] = e;
 	}
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_call_past_group_caller_words(const fzn_rpc_call_past_t *p, const char *group, const char *caller,
+                                         char *out, size_t cap) {
+	if (!p || !group || (!out && cap)) return -1;
+	/* WHO RANG A GROUP'S CALL, sec 2054: "A call in Cabin" was all a member
+	 * could be told, the record naming nobody. This user's own ring, or a
+	 * caller unknown, said as before. */
+	if (p->out || !caller || !caller[0]) return fzn_rpc_call_past_group_words(p, group, out, cap);
+	const char *video = (p->kinds & 2u) ? " (video)" : "";
+	char lasted[32];
+	call_lasted(p->seconds, lasted, sizeof lasted);
+	switch (p->outcome) {
+	case FZN_RPC_CALL_ANSWERED:
+		return snprintf(out, cap, "%s called everyone in %s, %s%s", caller, group, lasted, video);
+	case FZN_RPC_CALL_MISSED:
+		return snprintf(out, cap, "Missed call from %s in %s%s", caller, group, video);
+	case FZN_RPC_CALL_DECLINED:
+		return snprintf(out, cap, "You declined %s's call in %s%s", caller, group, video);
+	case FZN_RPC_CALL_ELSEWHERE:
+		return snprintf(out, cap, "%s called everyone in %s, taken on another device%s", caller, group, video);
+	default:
+		return snprintf(out, cap, "%s's call in %s did not connect%s", caller, group, video);
+	}
 }
 
 int fzn_rpc_calls(fzn_rpc_t *c, fzn_rpc_entry_t *out, size_t cap, size_t *count) {
@@ -11457,6 +11504,28 @@ int fzn_rpc_calls(fzn_rpc_t *c, fzn_rpc_entry_t *out, size_t cap, size_t *count)
 			/* REACHED, a sixth since fuzznet sec 1997: `unreached` for a
 			 * ring out not yet said to ring there; absent, reached. */
 			if (node_field(&q, stop, &f, &f_len) && f_len == 9 && memcmp(f, "unreached", 9) == 0) e.reached = 0;
+			/* OTHERS, a seventh since fuzznet sec 2054: users in hex
+			 * joined by `+`, then `+` and how many more; `-` for none. */
+			if (node_field(&q, stop, &f, &f_len) && !(f_len == 1 && f[0] == '-')) {
+				const char *o = f, *o_end = f + f_len;
+				while (o < o_end) {
+					const char *plus = memchr(o, '+', (size_t)(o_end - o));
+					const size_t o_len = (size_t)((plus ? plus : o_end) - o);
+					uint64_t more = 0;
+					if (o_len == 64) {
+						char hex[65];
+						memcpy(hex, o, 64);
+						hex[64] = '\0';
+						if (e.n_others < FZN_RPC_OTHERS_MAX && fzn_hex_decode(hex, e.others[e.n_others], 32) == 0)
+							e.n_others++;
+						if (e.others_total < UINT16_MAX) e.others_total++;
+					} else if (node_u64(o, o_len, &more)) {
+						e.others_total = (uint16_t)(e.others_total + more > UINT16_MAX ? UINT16_MAX
+						                                                                : e.others_total + more);
+					}
+					o = plus ? plus + 1 : o_end;
+				}
+			}
 		}
 		if (*count < cap) out[(*count)++] = e;
 	}
@@ -11474,6 +11543,39 @@ int fzn_rpc_user_name(fzn_rpc_t *c, const uint8_t user[32], char *name, size_t c
 			return 1;
 		}
 	return 0;
+}
+
+int fzn_rpc_call_others_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *first, char *out, size_t cap) {
+	static fzn_rpc_peer_list_resp_t peers;
+	const char *named[FZN_RPC_OTHERS_MAX + 1];
+	size_t n = 0, unnamed;
+	int w = 0;
+	if (!out && cap) return 0;
+	if (cap) out[0] = '\0';
+	if (!e || !e->others_total) return 0;
+	if (first) named[n++] = first;
+	/* THE CONTACTS ASKED ONCE, however many are named. */
+	if (e->n_others && fzn_rpc_peer_list(c, &peers) != FZN_RPC_OK) peers.count = 0;
+	for (size_t i = 0; i < e->n_others; i++)
+		for (size_t j = 0; j < peers.count; j++)
+			if (memcmp(peers.entries[j].root_pubkey, e->others[i], 32) == 0) {
+				named[n++] = peers.entries[j].name;
+				break;
+			}
+	const size_t told = n - (first ? 1u : 0u);
+	unnamed = e->others_total > told ? e->others_total - told : 0u;
+	/* "bo", "bo and cy", "bo, cy and dee"; those who are no contact last,
+	 * counted: "bo and someone else", "bo and 2 others". */
+	char rest[32] = "";
+	if (unnamed == 1u) snprintf(rest, sizeof rest, "someone else");
+	else if (unnamed) snprintf(rest, sizeof rest, "%zu others", unnamed);
+	const size_t parts = n + (unnamed ? 1u : 0u);
+	for (size_t i = 0; i < parts; i++) {
+		const size_t at = (size_t)w < cap ? (size_t)w : cap;
+		w += snprintf(cap ? out + at : NULL, cap - at, "%s%s", i == 0 ? "" : i + 1u == parts ? " and " : ", ",
+		              i < n ? named[i] : rest);
+	}
+	return w;
 }
 
 int fzn_rpc_group_name_of(fzn_rpc_t *c, const uint8_t group[32], char *name, size_t cap) {

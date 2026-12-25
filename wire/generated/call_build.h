@@ -110,6 +110,70 @@ static inline situ_err_t fzn_call_ring_build(
 	return SITU_OK;
 }
 
+/** Build a others into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete others
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_call_others_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint16_t total,
+		const uint8_t *whom,
+		uint32_t whom_len,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)total);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < whom_len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (whom_len != 0u) {
+		if (whom == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, whom, whom_len);
+	}
+	situ_at += whom_len;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_call_others_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_call_others_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
 /** Build a frame into `situ_out`, one member at a time in
  *  schema order, and validate the result before reporting it.
  *
@@ -474,6 +538,9 @@ static inline situ_err_t fzn_call_call_row_build(
 		uint8_t has_group,
 		const uint8_t *group,
 		uint8_t reached,
+		uint16_t others_total,
+		const uint8_t *others,
+		uint32_t others_len,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -533,11 +600,29 @@ static inline situ_err_t fzn_call_call_row_build(
 	situ_out[situ_at] = (uint8_t)reached;
 	situ_at += 1u;
 
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)others_total);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < others_len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (others_len != 0u) {
+		if (others == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, others, others_len);
+	}
+	situ_at += others_len;
+
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
 	 * they come to disagree. */
 	situ_msg_init(&situ_msg, situ_out, situ_at);
-	if (fzn_call_call_row_view(&situ_msg, 0, &situ_view) != SITU_OK) {
+	if (fzn_call_call_row_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
 		return SITU_ERR_BOUNDS;
 	}
 	situ_err = fzn_call_call_row_validate(situ_view);
@@ -702,6 +787,8 @@ static inline situ_err_t fzn_call_past_row_build(
 		uint8_t outcome,
 		uint64_t started,
 		uint32_t seconds,
+		uint8_t has_caller,
+		const uint8_t *caller,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -744,6 +831,21 @@ static inline situ_err_t fzn_call_past_row_build(
 	situ_put_be32(situ_out + situ_at,
 	              (uint32_t)seconds);
 	situ_at += 4u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)has_caller;
+	situ_at += 1u;
+
+	if (caller == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, caller, 32u);
+	situ_at += 32u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
@@ -2475,6 +2577,109 @@ static inline situ_err_t fzn_call_message_build_declined_elsewhere(
 /** Build a message into `situ_out`, one member at a time in
  *  schema order, and validate the result before reporting it.
  *
+ *  This one writes the `others` arm. Which arm is
+ *  said by which builder you call, so the discriminant is
+ *  this function's to write and cannot disagree with the
+ *  body.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete message
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_call_message_build_others(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t cmd,
+		const uint8_t *call,
+		const uint8_t *others,
+		uint32_t others_len,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)cmd;
+	situ_at += 1u;
+
+	/* kind: 13, which is this arm's case. The
+	 * arm is chosen by which builder was called, so the
+	 * discriminant cannot disagree with the body. */
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)13u;
+	situ_at += 1u;
+
+	if (call == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, call, 8u);
+	situ_at += 8u;
+
+	/* body.others: one whole `others`, which ends the
+	 * message: its extent is the bytes the caller handed over, so
+	 * they are taken as one over all of them and validated. */
+	if (others_len != 0u && others == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	{
+		situ_msg_t  situ_need_msg;
+		situ_view_t situ_need_view;
+
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)others, others_len);
+		if (fzn_call_others_view(&situ_need_msg, 0u, others_len, &situ_need_view) != SITU_OK
+		    || fzn_call_others_validate(situ_need_view) != SITU_OK) {
+			return SITU_ERR_CONSTRAINT;
+		}
+	}
+	if (situ_cap - situ_at < others_len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (others_len != 0u) {
+		if (others == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, others, others_len);
+	}
+	situ_at += others_len;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_call_message_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_call_message_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
+/** Build a message into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
  *  This one writes the `media_open` arm. Which arm is
  *  said by which builder you call, so the discriminant is
  *  this function's to write and cannot disagree with the
@@ -2845,21 +3050,19 @@ static inline situ_err_t fzn_call_message_build_call_row(
 	situ_put(situ_out + situ_at, call, 8u);
 	situ_at += 8u;
 
-	/* body.call_row: one whole `call_row`, which the
-	 * caller built. Its extent is its own to state, so the
-	 * writer ASKS rather than trusting the length it was
-	 * given: three bytes too many shift every member after
-	 * it, and whether `_validate` then refuses depends on
-	 * what those three bytes happen to say. */
+	/* body.call_row: one whole `call_row`, which ends the
+	 * message: its extent is the bytes the caller handed over, so
+	 * they are taken as one over all of them and validated. */
 	if (call_row_len != 0u && call_row == NULL) {
 		return SITU_ERR_BOUNDS;
 	}
 	{
-		uint32_t situ_need = 0u;
+		situ_msg_t  situ_need_msg;
+		situ_view_t situ_need_view;
 
-		if (fzn_call_call_row_required(call_row, call_row_len,
-		                           &situ_need) != SITU_OK
-		    || situ_need != call_row_len) {
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)call_row, call_row_len);
+		if (fzn_call_call_row_view(&situ_need_msg, 0u, call_row_len, &situ_need_view) != SITU_OK
+		    || fzn_call_call_row_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;
 		}
 	}

@@ -101680,3 +101680,88 @@ round. Sabotage: `group-member-host-no-hello` re-aimed at `member_hello`, which 
 through; `group-members-hello-turn-only`, `load-turn-waits-never`, `load-visited-rows-none`,
 `load-visited-refusal-shown`, `load-visit-subject-none`, `load-view-turn-grey`,
 `load-row-waits-unread` new; `load-view-away-as-here` re-spelled.
+
+## 2054. Who rang a group's call, kept; and who else a call of several rings, told, 2026-12-25 {#call-caller-others}
+
+Status:  settled 2026-12-25
+Decides: call-caller-others
+
+Sec 1984's two things left (its *Left, and why*), and sec 1024's participant words.
+
+**Who rang a group's call was not kept.** `messages/line_record.situ`'s call record, version 1,
+names no caller; a group's call is kept under the group, so its record alone could not say whose
+ring it was, and a member's history read "A call in Cabin", never "cy called everyone in Cabin".
+**`fzn_message_call2`** is version 1 with CALLER after it, 56 bytes, the user who rang.
+`call_history` says it where the group's record would not: this user where it rang, the ringing
+host's user where it was rung (logged at info where that user is not known here). It is written as
+version 2 **only where a caller is said**, which is a group's call: a call of two says who rang by
+its direction and subject, so its record stays version 1 and a device of this user from before
+this one goes on reading every call of two. A version 2 record is a record such a device does not
+read, so it misses a group's calls kept since -- devices from before sec 1984 had none to miss.
+The history row (`calls_load`, `keep_call`) holds bodies of both versions side by side, walked by
+the version byte (`fzn_message_call_len`); a row from before holds version 1 alone and is read as
+it was. Rejected: version 2 for every call, as the plainest -- it would cut every older device of
+the user off from every call kept from now on, where sec 2021's whole point was that one phone is
+updated at a time.
+
+**Every end says who rang.** `list call history NAME|@GROUP` gains a seventh field, CALLER, the
+user in hex where the record names one -- a group's call -- and `-` otherwise, a call of two
+saying who rang by DIRECTION. Not derived and written on every row: 64 hex on each of twenty rows
+took a contact's history past one reply (`FZN_REPLY_MAX`, 1024), which then listed the newest
+eight under "ok 20" -- live_call k2 caught it. A group's history in words still lists as many as
+fit, as it always has; binary carries every row. Binary `past_row` gains `has_caller` and
+`caller`, appended; the client reads an older node's row as naming nobody. `fzn_rpc_call_past_t` gains them, and
+`fzn_rpc_call_past_group_caller_words` says "cy called everyone in Cabin, 2:05", "Missed call
+from cy in Cabin", "You declined cy's call in Cabin" -- the group's words as before for this
+user's own ring and for a caller unknown or no contact. The conversation view (each caller looked
+up once a fill) and `fuzznet call-history --peer @GROUP` say it.
+
+**Who else a call of several rings was not told.** `add call a,b` -- no group -- rang each with
+its own WHOM and nothing else, so each one rung read "ada is calling you" until the others joined
+(sec 1024's PARTICIPANT words, which name the joined only). **OTHERS, kind 13** (`node/call.situ`):
+TOTAL 2, how many other users the call rings, and WHOM, as many of them as one word holds
+(`FZN_LIVE_OTHERS_MAX`, 31), 32 bytes each. The hub says it to each participant after each RING,
+as rings are said, every user it rings but that participant, each once however many of their hosts
+are rung; none for a group's call, which says the group. The callee keeps the newest from the
+call's own host. **Its own kind, not a tail on the ring**: sec 2021 made the ring length-read, but
+a host before this one still holds a ring's length strictly -- 43 or 76 bytes and nothing else --
+so a ring that grew would go unrung at every host not yet updated, as the ring that grew in sec
+1984 did. A kind it does not know it reads as nothing and rings on, with no OTHERS said. A wire
+change only in that sense (sec 924): nothing an older host reads changed.
+
+**Said at every end.** `list call` gains a seventh field, OTHERS: the users in hex joined by `+`,
+then `+` and how many more where more are rung than were named, `-` for nobody; at the caller
+those rung besides USER, at the callee those its caller's host named. Binary `call_row` gains
+`others_total` and `others`, appended; the client reads an older node's row (69 bytes) as ringing
+nobody else, beside sec 2021's two older lengths -- and keeps that row's own `reached`, which the
+filler for the two older ones sets. `fzn_rpc_entry_t` gains `others_total`, `n_others` and
+`others`; `fzn_rpc_call_others_words` says them by contact name, those who are no contact counted
+("someone else", "3 others"), after a first name where given: the call bar's "ada is calling you,
+bo and someone else (audio)" and "Calling bo and cy (audio)...", the calls view's alike, and
+`fuzznet call-list`'s "also rung: bo and cy". `call-watch` is unchanged: a field there is
+fuzzypickles' to ask for (sec 1984).
+
+**Tests**, failing before: `tool/live_group_call.py` a -- B lists C as rung beside it, C lists B,
+A lists C beside B, and `call-list` on B says "also rung: someone else" (C being no contact of
+B's); at dd5db1a7 it fails at once, B's row having six fields. g -- A, B and C each keep cabin's
+call with A as who rang, and `call-history --peer @cabin` on B says "ada called everyone in cabin".
+`tool/live_call.py` g and i, the seventh field `-` for a call of two (at dd5db1a7, g fails on
+the row's length), and k2, each end's history with the seventh field `-`, in words and in binary,
+every call still listed. live_test:
+OTHERS read back, none, a part of one and more than TOTAL refused. messages_test: a version 2
+written and read with its caller, refused short or past its room, a row of both versions read
+whole, carried to the user's other device. rpc_test: a call row's others and a past row's caller
+in binary, each older length read, both in words, the words for others and for a group's caller.
+call_bar_test, call_view_test and conversation_view_test: the words shown.
+
+**Sabotage:** thirteen entries -- nine caught by the unit tests (`live-others-unread`,
+`line-call-v2-caller-unread`, `messages-call-row-one-version-stepped`,
+`rpc-call-row-others-unread`, `rpc-past-row-caller-unread`, `rpc-call-others-words-unread`,
+`rpc-group-caller-unsaid`, `call-bar-others-unsaid`, `call-view-others-unsaid`), four by the
+live scripts (`hub-others-unsaid`, `callee-others-unkept`, `group-call-caller-unkept`,
+`call-history-caller-unlisted`). `history-node-binary-rows-unwritten`, `rpc-call-row-old-unread`
+and `rpc-call-row-old-unreached` re-aimed at the changed lines.
+
+**Left:** a phone on a session with its host (a sibling, sec 1025) is passed the RING and not the
+OTHERS, so a phone answering for its host says the call as one person's; its client reads no
+OTHERS yet either.

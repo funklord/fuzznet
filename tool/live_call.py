@@ -20,13 +20,16 @@ contact's. Each host's own client is a caller on its socket.
        how long B held it, and the client reads the round trip (sec 1026)
     k2 each end's call history (`list call history NAME`, sec 1255) holds f's
        call answered and k's unanswered -- out and no-answer at A, in and
-       missed at B -- newest first, in words and in binary alike
+       missed at B -- newest first, in words and in binary alike, the seventh
+       field `-`, DIRECTION saying who rang a call of two (sec 2054) -- and
+       every call held still listed, twenty rows within one reply
     f  A hangs up, in binary; B holds the call no more, and B's subscriber was
        told so; why it ended said in binary as in words, and a call nobody
        holds refused in words
     g  B rings A at once, then A B, three times each way: each rung end holds the
        call ringing in, and names the other end's user as the fourth field of
-       `list call` (sec 1040), as the ringing end names the user it rang; the
+       `list call` (sec 1040), as the ringing end names the user it rang, and
+       nobody else rung (the seventh field `-`, sec 2054); the
        caller hangs up and the callee holds it no more. A ring said once and lost
        was a call never rung (sec 1039): fuzzypickles saw one in three missed
     x  A and B ring each other at once; A answers B's: A's own ring ends at both
@@ -473,13 +476,15 @@ def main(argv):
 				# A FIFTH FIELD, the group whose call it is, `-` for one of its
 				# own (sec 1984); a sixth, whether the other end said it rings
 				# there (sec 1997), `reached` at the callee always.
-				if len(row) != 6 or row[3] != keys[frm] or row[4] != "-" or row[5] != "reached":
+				# A SEVENTH, who else is rung (sec 2054): nobody, in a call of two.
+				if len(row) != 7 or row[3] != keys[frm] or row[4] != "-" or row[5] != "reached" \
+				   or row[6] != "-":
 					raise failed("g: %s's row for %s's ring names %r, not %s" % (
 					             to.upper(), frm.upper(), row, keys[frm]))
 				mine = until("g: %s's ring never said reached" % frm.upper(),
 				             lambda: (rows(socks[frm]).get(rung[1]) or [""] * 6)[5] == "reached"
 				             and rows(socks[frm])[rung[1]], 5.0)
-				if len(mine) != 6 or mine[3] != keys[to] or mine[4] != "-":
+				if len(mine) != 7 or mine[3] != keys[to] or mine[4] != "-" or mine[6] != "-":
 					raise failed("g: %s's row for its ring names %r, not %s" % (
 					             frm.upper(), mine, keys[to]))
 				expect(socks[frm], frm, "set call %s hangup" % rung[1], "ok")
@@ -536,7 +541,7 @@ def main(argv):
 			# NOT REACHED, said while it rings (sec 1997): no RINGING has come.
 			time.sleep(3.0)
 			row = rows(socks["a"]).get(rung[1])
-			if not row or len(row) != 6 or row[5] != "unreached":
+			if not row or len(row) != 7 or row[5] != "unreached" or row[6] != "-":
 				raise failed("i: A's ring to B, gone, listed %r, not unreached" % row)
 			until("i: A still rang B, gone, after 50 s",
 			      lambda: rung[1] not in calls(socks["a"]), 50.0)
@@ -613,14 +618,16 @@ def main(argv):
 				byid = {r[0]: r for r in h}
 				if not h or h[0][0] != rung[1] or h[0][1] != mine or h[0][3] != theirs \
 				   or call not in byid or byid[call][1] != mine or byid[call][3] != "answered" \
-				   or int(byid[call][5]) > 600 or [int(r[4]) for r in h] != sorted((int(r[4]) for r in h), reverse=True):
+				   or int(byid[call][5]) > 600 or [int(r[4]) for r in h] != sorted((int(r[4]) for r in h), reverse=True) \
+				   or any(len(r) != 7 or r[6] != "-" for r in h):
 					raise failed("k2: %s's history of %s is %r" % (who.upper(), name, h))
 				# AND THE SAME IN BINARY: a past_row each, as the words say.
 				got = binary(socks[who], bytes([0x12, 0x87]) + bytes(8) + bytes([len(name)]) + name.encode())
 				words = {"answered": 1, "missed": 2, "declined": 3, "busy": 4, "no-answer": 5, "elsewhere": 6, "failed": 7}
 				listed = [[r[2:10].hex(), "out" if r[10] == 1 else "in", str(r[11]),
 				         next(k for k, v in words.items() if v == r[12]), str(int.from_bytes(r[13:21], "big")),
-				         str(int.from_bytes(r[21:25], "big"))] for r in got[:-1]]
+				         str(int.from_bytes(r[21:25], "big")),
+				         r[26:58].hex() if len(r) == 58 and r[25] == 1 else "-"] for r in got[:-1]]
 				if listed != h or got[-1][:2] != bytes([0x13, 0]):
 					raise failed("k2: %s's history in binary %r against %r" % (who.upper(), listed, h))
 			print("livecheck: k2: each end's history holds f's call answered and k's %s, "

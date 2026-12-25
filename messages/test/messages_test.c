@@ -1249,7 +1249,7 @@ static void test_the_members_reading(void)
 static void test_call_history_travels(void)
 {
 	fzn_message_call_t c, got[FZN_MESSAGES_CALLS_MAX + 2u];
-	uint8_t body[FZN_MESSAGE_CALL_LEN];
+	uint8_t body[FZN_MESSAGE_CALL_MAX_LEN];
 	size_t n = 0, unread = 99u, marks = 0, i;
 	int beyond = 1;
 
@@ -1311,11 +1311,54 @@ static void test_call_history_travels(void)
 	              && n == FZN_MESSAGES_CALLS_MAX && got[0].started == 3000u + FZN_MESSAGES_CALLS_MAX - 1u,
 	      "a reindex did not rebuild the call history from the records");
 	c.kinds = 0u;
-	CHECK(!fzn_message_call_write(&c, body), "a call with no kind was written");
+	CHECK(!fzn_message_call_write(&c, body, sizeof(body)), "a call with no kind was written");
 	c.kinds = 1u;
-	(void)fzn_message_call_write(&c, body);
+	CHECK(fzn_message_call_write(&c, body, sizeof(body)) == FZN_MESSAGE_CALL_LEN,
+	      "a call naming no caller was not written as version 1");
 	body[FZN_MESSAGE_CALL_OFF_OUTCOME] = 9u;
-	CHECK(!fzn_message_call_read(body, sizeof(body), &c), "a call of no outcome was read");
+	CHECK(!fzn_message_call_read(body, FZN_MESSAGE_CALL_LEN, &c), "a call of no outcome was read");
+}
+
+/* WHO RANG, KEPT, sec 2054: a call naming its caller written as version 2,
+ * carried to the user's other device and read back with it; a row holding
+ * version 1 and version 2 bodies side by side read whole, oldest first
+ * let go as before; and a version 2 short of its caller, or past a cap,
+ * refused. */
+static void test_call_names_its_caller(void)
+{
+	fzn_message_call_t c, got[4];
+	uint8_t body[FZN_MESSAGE_CALL_MAX_LEN];
+	size_t n = 0;
+
+	setup();
+	memset(&c, 0, sizeof(c));
+	c.direction = FZN_MESSAGE_IN;
+	c.kinds = 1u;
+	c.outcome = FZN_MESSAGE_CALL_ANSWERED;
+	memset(c.id, 0xc1, sizeof(c.id));
+	c.started = 1000u;
+	c.seconds = 7u;
+	CHECK(fzn_messages_call(&A.m, X, &c) == FZN_MESSAGES_OK, "fixture: a call naming no caller");
+	c.has_caller = 1u;
+	memset(c.caller, 0x5c, sizeof(c.caller));
+	memset(c.id, 0xc2, sizeof(c.id));
+	c.started = 2000u;
+	CHECK(fzn_message_call_write(&c, body, sizeof(body)) == FZN_MESSAGE_CALL2_LEN && body[0] == 2u
+	              && body[FZN_MESSAGE_CALL_OFF_CALLER] == 0x5cu,
+	      "a call naming its caller was not written as version 2");
+	CHECK(!fzn_message_call_write(&c, body, FZN_MESSAGE_CALL2_LEN - 1u), "a version 2 was written past its room");
+	CHECK(!fzn_message_call_read(body, FZN_MESSAGE_CALL2_LEN - 1u, &got[0])
+	              && fzn_message_call_len(body, FZN_MESSAGE_CALL2_LEN - 1u) == 0u,
+	      "a version 2 short of its caller was read");
+	CHECK(fzn_messages_call(&A.m, X, &c) == FZN_MESSAGES_OK
+	              && fzn_messages_calls(&A.m, X, got, 4u, &n) == FZN_MESSAGES_OK && n == 2u
+	              && got[0].id[0] == 0xc2 && got[0].has_caller && got[0].caller[31] == 0x5c
+	              && got[1].id[0] == 0xc1 && !got[1].has_caller && got[1].seconds == 7u,
+	      "a row of both versions was not read whole, each as written");
+	sync_b();
+	CHECK(fzn_messages_calls(&B.m, X, got, 4u, &n) == FZN_MESSAGES_OK && n == 2u && got[0].has_caller
+	              && got[0].caller[0] == 0x5c && !got[1].has_caller,
+	      "who rang was not carried to the user's other device");
 }
 
 /* THE ORDER A REBUILD GIVES is the order the lines were written, whichever
@@ -3050,6 +3093,7 @@ int main(void)
 	test_import_keeps_a_line_once();
 	test_read_state_travels();
 	test_call_history_travels();
+	test_call_names_its_caller();
 	test_the_contacts_reading();
 	test_the_members_reading();
 	test_reindex_orders_by_writing();

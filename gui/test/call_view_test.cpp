@@ -153,6 +153,17 @@ int main(int argc, char **argv)
 	CHECK(!v.call("Berg, Ana", false) && v.status() == "Berg, Ana is no contact whose host is reached",
 	      "a contact whose name holds a comma was rung as two, not as one escaped word");
 
+	/* A CALL OF SEVERAL, NO GROUP'S, sec 2054: who else it rings said,
+	 * those who are no contact counted. */
+	snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB ",-,reached,"
+	         "c1e0000000000000000000000000000000000000000000000000000000000001+2");
+	ended_in[0] = '\0';
+	CHECK(v.refresh() && v.calls() == QStringList({ "bob is calling you and 3 others (audio)" }),
+	      "a call of several ringing here did not say who else it rings");
+	snprintf(live, sizeof live, "0");
+	ended_in[0] = '\0';
+	v.refresh();
+
 	/* MISSED: rang in here and the caller gave up. */
 	snprintf(live, sizeof live, "1 " IN ",ringing-in,1,-");
 	ended_in[0] = '\0';

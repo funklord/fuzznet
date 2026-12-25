@@ -107,6 +107,10 @@
 #define FZN_MESSAGE_CALL_OFF_STARTED 12u
 #define FZN_MESSAGE_CALL_OFF_SECONDS 20u
 #define FZN_MESSAGE_CALL_LEN 24u
+/* VERSION 2, sec 2054: version 1 and the user who rang after it. */
+#define FZN_MESSAGE_CALL_OFF_CALLER 24u
+#define FZN_MESSAGE_CALL2_LEN 56u
+#define FZN_MESSAGE_CALL_MAX_LEN FZN_MESSAGE_CALL2_LEN
 #define FZN_MESSAGE_CALL_ID_LEN 8u
 #define FZN_MESSAGE_CALL_ANSWERED 1u
 #define FZN_MESSAGE_CALL_MISSED 2u
@@ -144,7 +148,10 @@ typedef struct fzn_message_mark {
 /* A CALL THAT ENDED, sec 1255: `direction` FZN_MESSAGE_OUT where this user
  * rang; `kinds` audio 1, video 2; `outcome` a FZN_MESSAGE_CALL_ word;
  * `started` when it was rung, seconds since 1970; `seconds` how long it
- * was up, 0 where it never was. */
+ * was up, 0 where it never was. `caller` the user who rang where
+ * `has_caller` (sec 2054): said where the subject and `direction` do not
+ * say it -- a group's call rung by a member -- and then written as
+ * version 2; 0 otherwise, and read so from a version 1. */
 typedef struct fzn_message_call {
 	uint8_t direction;
 	uint8_t kinds;
@@ -152,6 +159,8 @@ typedef struct fzn_message_call {
 	uint8_t id[FZN_MESSAGE_CALL_ID_LEN];
 	uint64_t started;
 	uint32_t seconds;
+	uint8_t has_caller;
+	uint8_t caller[32];
 } fzn_message_call_t;
 
 /* How many parts a text of `len` bytes takes: 1 or 2, 0 past the most. */
@@ -205,9 +214,15 @@ int fzn_message_seen_read(const uint8_t *body, size_t len, uint8_t id[FZN_MESSAG
 int fzn_message_member_seen_write(const uint8_t member[32], uint64_t stime, uint8_t out[FZN_MESSAGE_MEMBER_SEEN_LEN]);
 int fzn_message_member_seen_read(const uint8_t *body, size_t len, uint8_t member[32], uint64_t *stime);
 
-/* A call's body, `messages/line_record.situ`'s fzn_message_call: 1, or 0 for one
- * out of its ranges. */
-int fzn_message_call_write(const fzn_message_call_t *c, uint8_t out[FZN_MESSAGE_CALL_LEN]);
+/* A call's body, `messages/line_record.situ`'s fzn_message_call, or its
+ * fzn_message_call2 where `has_caller` (sec 2054): the length written, 0
+ * for one out of its ranges or past `cap`. Read is either version by its
+ * length, 1 or 0. */
+size_t fzn_message_call_write(const fzn_message_call_t *c, uint8_t *out, size_t cap);
 int fzn_message_call_read(const uint8_t *body, size_t len, fzn_message_call_t *out);
+/* THE LENGTH OF THE CALL at the start of `len` bytes, by its version byte:
+ * FZN_MESSAGE_CALL_LEN, FZN_MESSAGE_CALL2_LEN, or 0 for neither or too
+ * few bytes -- so a row of calls of both versions is walked one by one. */
+size_t fzn_message_call_len(const uint8_t *body, size_t len);
 
 #endif /* FZN_MESSAGES_LINE_H */

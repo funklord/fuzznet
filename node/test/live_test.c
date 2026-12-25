@@ -164,6 +164,37 @@ static void test_words(void)
 		w.from = 0u;
 		CHECK(fzn_live_write(&w, buf, sizeof(buf)) == 0u, "the caller's 0 was said as a participant");
 	}
+
+	/* WHO ELSE IS RUNG, sec 2054: the others read back, as many as were
+	 * written of TOTAL; none, a part of one, or more than TOTAL refused. */
+	{
+		uint8_t others[2u * FZN_PUBKEY_LEN], word[FZN_SESSION_FRAME_PAYLOAD_MAX];
+
+		memset(others, 0x61, FZN_PUBKEY_LEN);
+		memset(others + FZN_PUBKEY_LEN, 0x62, FZN_PUBKEY_LEN);
+		memset(&w, 0, sizeof(w));
+		w.kind = FZN_LIVE_OTHERS;
+		memset(w.call, 0xc6, sizeof(w.call));
+		w.others = others;
+		w.others_n = 2u;
+		w.others_total = 5u;
+		n = fzn_live_write(&w, word, sizeof(word));
+		CHECK(n == FZN_LIVE_HEAD_LEN + 2u + sizeof(others) && fzn_live_read(word, n, &r)
+		              && r.kind == FZN_LIVE_OTHERS && r.others_total == 5u && r.others_n == 2u
+		              && memcmp(r.others, others, sizeof(others)) == 0 && r.call[0] == 0xc6u,
+		      "who else is rung did not read back");
+		CHECK(!fzn_live_read(word, n - 1u, &r), "a part of one other was read");
+		CHECK(!fzn_live_read(word, FZN_LIVE_HEAD_LEN + 2u, &r), "others naming nobody were read");
+		word[FZN_LIVE_HEAD_LEN + 1u] = 1u;
+		CHECK(!fzn_live_read(word, n, &r), "more others than their total were read");
+		w.others_total = 1u;
+		CHECK(fzn_live_write(&w, word, sizeof(word)) == 0u, "more others than their total were written");
+		w.others_total = 2u;
+		w.others_n = 0u;
+		CHECK(fzn_live_write(&w, word, sizeof(word)) == 0u, "others naming nobody were written");
+		CHECK(FZN_LIVE_HEAD_LEN + 2u + FZN_LIVE_OTHERS_MAX * FZN_PUBKEY_LEN <= FZN_SESSION_FRAME_PAYLOAD_MAX,
+		      "the most others do not fit one word");
+	}
 }
 
 /* A REPORT, and what a receiver counts: a gap lost, a late piece taking one back,

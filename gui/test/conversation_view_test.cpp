@@ -154,6 +154,8 @@ static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 /* A READING TOLD IN THE GROUP, sec 2046: this user's "dinner?" read by a
  * member, which moves no line and leaves the newest line's state as it was. */
 static int family_read;
+/* THE CONTACTS SAID while a group's calls name who rang (sec 2054). */
+static int group_callers;
 static QStringList typing_said;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
@@ -688,9 +690,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list call history bob"))
 		return (size_t)snprintf(reply, cap, "ok 2 b1b2b3b4b5b6b7b8,out,3,answered,1700005990,252 "
 		                                    "a1a2a3a4a5a6a7a8,in,1,missed,1700005850,0\n");
-	/* THE GROUP'S CALL, sec 1984: one rung here at 23:49, 1:05 long. */
+	/* THE GROUP'S CALL, sec 1984: one rung here at 23:49, 1:05 long, by bob
+	 * (sec 2054, the seventh field). */
 	if (!strcmp(line, "list call history @family"))
-		return (size_t)snprintf(reply, cap, "ok 1 c1c2c3c4c5c6c7c8,in,1,answered,1700005740,65\n");
+		return (size_t)snprintf(reply, cap, "ok 1 c1c2c3c4c5c6c7c8,in,1,answered,1700005740,65," BOB "\n");
+	if (!strcmp(line, "list contact 0") && group_callers)
+		return (size_t)snprintf(reply, cap, "ok 1 0 bob," BOB "\n");
 	/* FAY READ THIS USER'S LINE (sec 1269). */
 	if (!strcmp(line, "list message fay 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",fay," ID1 ",out,read,1700005800000,1700005800000,1,"
@@ -2000,11 +2005,14 @@ int main(int argc, char **argv)
 	fzn_conversation_view g(node, nullptr);
 	g.set_now(NOW);
 	last_set[0] = '\0';
+	group_callers = 1;
 	CHECK(g.open("@family")
-	              && g.lines() == QStringList({ "23:48 carol: hi all", "23:49 A call in family, 1:05",
+	              && g.lines() == QStringList({ "23:48 carol: hi all", "23:49 bob called everyone in family, 1:05",
 	                                            "23:50 You: dinner? (delivered)",
 	                                            "23:51 c0c0c0c0c0c0c0c0: who is this" }),
-	      "the group's lines were not shown with each member named, and its call among them as the group's");
+	      "the group's lines were not shown with each member named, and its call among them as the group's, "
+	      "said with who rang");
+	group_callers = 0;
 	/* A GROUP BY ITS NAME OVER ITS LINES, not by its @ address
 	 * (fuzzypickles' Android walk, item 11). */
 	{

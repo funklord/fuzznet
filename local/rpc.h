@@ -1361,6 +1361,9 @@ int fzn_rpc_group_host_out(fzn_rpc_t *c, const char *group, size_t group_len, co
 #define FZN_RPC_AUDIO 1u
 #define FZN_RPC_VIDEO 2u
 enum { FZN_RPC_RINGING_IN = 1, FZN_RPC_RINGING_OUT = 2, FZN_RPC_UP = 3 };
+/* THE MOST OTHERS A CALL'S ROW NAMES: as many as one of the node's call
+ * words holds (fuzznet sec 2054); a call ringing more says how many. */
+#define FZN_RPC_OTHERS_MAX 31
 typedef struct fzn_rpc_entry {
 	char id[FZN_RPC_ID_HEX + 1];
 	uint8_t state; /* FZN_RPC_RINGING_IN, _RINGING_OUT or _UP */
@@ -1379,12 +1382,29 @@ typedef struct fzn_rpc_entry {
 	 * the ring has not got there, whom it rang away or not yet found. 1
 	 * otherwise, and from a node from before it said. */
 	uint8_t reached;
+	/* WHO ELSE A CALL OF SEVERAL RINGS (fuzznet sec 2054): `others_total`
+	 * users besides this user and `user`, `n_others` of them named in
+	 * `others` -- at the callee those the caller's host said, at the caller
+	 * those it rang besides `user`. 0 for a call of two, a group's, or a
+	 * node from before it said. */
+	uint16_t others_total;
+	uint8_t n_others;
+	uint8_t others[FZN_RPC_OTHERS_MAX][32];
 } fzn_rpc_entry_t;
 /* The contact whose user is USER, by name, into NAME; 0 when none is. */
 int fzn_rpc_user_name(fzn_rpc_t *c, const uint8_t user[32], char *name, size_t cap);
 /* This user's name for the group whose id is GROUP, into NAME; 0 when no
  * group of this user's has it. */
 int fzn_rpc_group_name_of(fzn_rpc_t *c, const uint8_t group[32], char *name, size_t cap);
+/* WHO ELSE A CALL RINGS, IN A PERSON'S WORDS (fuzznet sec 2054): "bo", "bo
+ * and cy", "bo, cy and 2 others" -- each a contact's name, and those who
+ * are no contact counted, "someone else" where only one is -- after
+ * `first` where it is not NULL: "you and bo", "you, bo and someone else".
+ * Into `out` of `cap`, NUL ended and cut to fit; 0 where the call rings
+ * nobody else, the length otherwise. One wording for every client: the
+ * call bar's "ada is calling you and bo", the calls view's and the command
+ * line's. */
+int fzn_rpc_call_others_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *first, char *out, size_t cap);
 #define FZN_RPC_CALLS_MAX 64
 /* THE MOST RUNG AT ONCE: `who` holds at most this many names. */
 #define FZN_RPC_RING_WHO_MAX 16
@@ -1426,6 +1446,10 @@ typedef struct fzn_rpc_call_past {
 	uint8_t outcome;
 	uint64_t started;
 	uint32_t seconds;
+	/* WHO RANG (fuzznet sec 2054): `caller` the user, where `has_caller`;
+	 * 0 for a group's call kept before it was said, or a node from before. */
+	uint8_t has_caller;
+	uint8_t caller[32];
 } fzn_rpc_call_past_t;
 int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_call_past_t *out, size_t cap,
                          size_t *count);
@@ -1444,6 +1468,12 @@ int fzn_rpc_call_past_words(const fzn_rpc_call_past_t *p, const char *who, char 
  * Cabin, 2:05", "Missed call in Cabin" -- `group` the group as this user
  * names it. As fzn_rpc_call_past_words otherwise. */
 int fzn_rpc_call_past_group_words(const fzn_rpc_call_past_t *p, const char *group, char *out, size_t cap);
+/* AND NAMING WHO RANG (fuzznet sec 2054): "cy called everyone in Cabin,
+ * 2:05", "Missed call from cy in Cabin", "You declined cy's call in Cabin"
+ * -- `caller` as this user names them. A call this user rang, or `caller`
+ * NULL or empty, said as fzn_rpc_call_past_group_words says it. */
+int fzn_rpc_call_past_group_caller_words(const fzn_rpc_call_past_t *p, const char *group, const char *caller,
+                                         char *out, size_t cap);
 /* A MISSED CALL: one that rang in here and ended with REASON while still
  * ringing -- the caller gave up (hung-up), nobody answered in time
  * (no-answer) or the caller went (gone). Answered or turned away on another

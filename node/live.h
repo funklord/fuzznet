@@ -28,6 +28,10 @@
  *                                       that before reporting (sec 1026)
  *     PARTICIPANT   INDEX 2 | WHOM 32         who a call of several numbers INDEX
  *                                       in its frames' FROM, sec 1024
+ *     OTHERS   TOTAL 2 | WHOM 32 ...    who else a call of several rings,
+ *                                       the hub to each it rings after each
+ *                                       RING, sec 2054: TOTAL users, as
+ *                                       many as one word holds named
  *
  * FROM, sec 1024: in a call of several the caller's host is the hub (sec
  * 1022) and numbers each participant from 1, in the order it rang them; 0 is the
@@ -110,6 +114,10 @@ typedef enum fzn_live_kind {
 	 * caller giving up, which a missed call is told by. */
 	FZN_LIVE_ANSWERED_ELSEWHERE = 11,
 	FZN_LIVE_DECLINED_ELSEWHERE = 12,
+	/* WHO ELSE A CALL OF SEVERAL RINGS, sec 2054: its own kind, not a tail on
+	 * RING, which a host from before holds to its length -- a kind it does
+	 * not know it reads as nothing, and rings on. */
+	FZN_LIVE_OTHERS = 13,
 	/* THE LOCAL LEG'S, sec 1113, between a host and its own client only: a
 	 * channel for a call's media held open, and a whole frame on it either
 	 * way. fzn_live_read refuses both, so a host never takes them from
@@ -142,7 +150,17 @@ typedef struct fzn_live_word {
 	 * trip as its now less LAST less HELD -- no clock of the receiver's in
 	 * it, so no offset between the two is needed. */
 	uint32_t last_at_ms, held_ms;
+	/* OTHERS, sec 2054: how many other users the call rings in all, and
+	 * `others_n` of them, 32 bytes each from `others`. */
+	uint16_t others_total;
+	const uint8_t *others;
+	size_t others_n;
 } fzn_live_word_t;
+
+/* THE MOST OTHERS ONE WORD NAMES, sec 2054: a session frame's payload less
+ * the head and TOTAL, 32 bytes each. A call ringing more says TOTAL, and
+ * the rest go unnamed. */
+#define FZN_LIVE_OTHERS_MAX ((FZN_SESSION_FRAME_PAYLOAD_MAX - FZN_LIVE_HEAD_LEN - 2u) / FZN_PUBKEY_LEN)
 
 /* WHAT A RECEIVER MEASURES OF ONE STREAM, sec 1021. Pieces counted by number:
  * a gap past the highest seen is lost until a late one fills it. Jitter as RTP

@@ -36,6 +36,16 @@ struct fzn_message_call size=24
   @0x000c   8         u64        started  big
   @0x0014   4         u32        seconds  big
 
+struct fzn_message_call2 size=56
+  @0x0000   1         u8         version  must_eq=2
+  @0x0001   1         fzn_message_direction direction
+  @0x0002   1         u8         kinds  min=1 max=3
+  @0x0003   1         fzn_message_call_outcome_kind outcome
+  @0x0004   8         u8         id  big
+  @0x000c   8         u64        started  big
+  @0x0014   4         u32        seconds  big
+  @0x0018   32        u8         caller  big
+
 struct fzn_message_line size=72..
   @0x0000   1         u8         version  must_eq=1
   @0x0001   1         fzn_message_direction direction

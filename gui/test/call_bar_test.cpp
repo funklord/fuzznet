@@ -289,6 +289,18 @@ int main(int argc, char **argv)
 	snprintf(ended_in, sizeof ended_in, "no-answer");
 	CHECK(bar.refresh() && bar.said() == "Missed call from bob in cabin." && missed.last() == "bob in cabin sound",
 	      "a group's call missed was not said, or told the host, as the group's");
+	/* A CALL OF SEVERAL, NO GROUP'S, sec 2054: who else it rings said, by
+	 * name where a contact, counted where not -- told nothing, each one rung
+	 * read "bob is calling you". */
+	snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB ",-,reached," CLEO "+1");
+	ended_in[0] = '\0';
+	CHECK(bar.refresh() && bar.said() == "bob is calling you, cleo and someone else (audio)"
+	              && bar.others() == "you, cleo and someone else" && bar.group().isEmpty(),
+	      "a call of several ringing here did not say who else it rings");
+	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB ",-,reached," CLEO);
+	ended_out[0] = '\0';
+	CHECK(bar.refresh() && bar.said() == "Calling bob and cleo (audio)...",
+	      "a call of several rung here did not say whom it rings");
 	snprintf(live, sizeof live, "1 " OUT ",ringing-out,1," BOB "," CABIN);
 	ended_out[0] = '\0';
 	CHECK(bar.refresh() && bar.said() == "Calling everyone in cabin (audio)...",

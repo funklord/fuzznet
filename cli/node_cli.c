@@ -637,12 +637,14 @@ static const char *const usage_pieces[] = {
 	      "  call-answer --id ID | call-decline --id ID | call-hangup --id ID\n"
 	      "  call-list                                   (every live call: its id, whether it\n"
 	      "                 rings in, rings out or is up, what it carries, with\n"
-	      "                 whom where the node says and they are a contact, and the\n"
-	      "                 group whose call it is)\n"
+	      "                 whom where the node says and they are a contact, the\n"
+	      "                 group whose call it is, and who else a call of several\n"
+	      "                 rings: `also rung: bo and cy`)\n"
 	      "  call-history --peer NAME|@GROUP             (that contact's or group's past\n"
 	      "                 calls, newest first, kept on every device of yours: when, and as the\n"
 	      "                 window says it -- \"Missed call from NAME\", \"You called\n"
-	      "                 NAME, 1:05\")\n"
+	      "                 NAME, 1:05\", a group's \"cy called everyone in GROUP,\n"
+	      "                 2:05\")\n"
 	      "  call-watch                                  (prints `ring ID audio|video [NAME]` when a\n"
 	      "                 call starts ringing for this user, `missed ID REASON [NAME]`\n"
 	      "                 when one stopped unanswered, `quiet` when none rings any\n"
@@ -4986,9 +4988,14 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 			}
 			/* NO WORDS, NO GARBAGE: a call the words could not be made
 			 * for is said as one, rather than as an unwritten buffer. */
-			/* A GROUP'S, by `@GROUP`, said as the group's (sec 1984). */
-			if ((o->peer[0] == '@' ? fzn_rpc_call_past_group_words(&past[i], o->peer + 1, said, sizeof said)
-			                       : fzn_rpc_call_past_words(&past[i], o->peer, said, sizeof said))
+			/* A GROUP'S, by `@GROUP`, said as the group's (sec 1984), and
+			 * who rang it where the node says (sec 2054). */
+			char caller[FZN_RPC_PEER_NAME_MAX + 1] = "";
+			if (o->peer[0] == '@' && past[i].has_caller)
+				fzn_rpc_user_name(&g_call, past[i].caller, caller, sizeof caller);
+			if ((o->peer[0] == '@'
+			             ? fzn_rpc_call_past_group_caller_words(&past[i], o->peer + 1, caller, said, sizeof said)
+			             : fzn_rpc_call_past_words(&past[i], o->peer, said, sizeof said))
 			    < 0)
 				snprintf(said, sizeof said, "a call");
 			printf("%s  %s\n", when, said);
@@ -5008,8 +5015,11 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 			if (v[i].has_user) fzn_rpc_user_name(&g_call, v[i].user, name, sizeof name);
 			/* AND THE GROUP whose call it is, sec 1984. */
 			if (v[i].has_group) fzn_rpc_group_name_of(&g_call, v[i].group, group, sizeof group);
+			/* AND WHO ELSE IS RUNG, sec 2054. */
+			char others[FZN_RPC_OTHERS_MAX * (FZN_RPC_PEER_NAME_MAX + 2) + 48] = "";
+			if (fzn_rpc_call_others_words(&g_call, &v[i], NULL, others, sizeof others) <= 0) others[0] = '\0';
 			/* AND A RING NOT YET GOT THERE, sec 1997. */
-			printf("%s  %-11s  %s%s%s%s%s%s\n", v[i].id,
+			printf("%s  %-11s  %s%s%s%s%s%s%s%s\n", v[i].id,
 			       v[i].state == FZN_RPC_RINGING_IN    ? "ringing-in"
 			       : v[i].state == FZN_RPC_RINGING_OUT ? "ringing-out"
 			                                            : "up",
@@ -5017,7 +5027,7 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 			       : v[i].kinds == FZN_RPC_VIDEO                  ? "video"
 			                                                       : "audio",
 			       name[0] ? "  with " : "", name, group[0] ? "  in " : "", group,
-			       v[i].reached ? "" : "  not reached yet");
+			       others[0] ? "  also rung: " : "", others, v[i].reached ? "" : "  not reached yet");
 		}
 		return 0;
 	}

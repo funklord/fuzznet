@@ -33171,6 +33171,11 @@ static struct live_kept {
 	 * the group's call and not the caller's alone. */
 	uint8_t group[FZN_LIVE_GROUP_LEN];
 	uint8_t has_group;
+	/* WHO ELSE A CALL OF SEVERAL RINGS, at a member rung, sec 2054: the users
+	 * the hub's newest OTHERS named, of `others_total` in all. */
+	uint8_t (*others)[FZN_PUBKEY_LEN];
+	size_t n_others;
+	uint16_t others_total;
 	int used;
 } *live_kept;
 static size_t live_kept_cap;
@@ -33220,6 +33225,7 @@ static void kept_drop(const uint8_t call[FZN_LIVE_CALL_LEN])
 	free(k->lens);
 	free(k->participants);
 	free(k->named);
+	free(k->others);
 	memset(k, 0, sizeof(*k));
 }
 
@@ -33232,6 +33238,41 @@ static struct live_participant *participant_at(struct live_kept *k, const uint8_
 		if (memcmp(k->participants[i].host, host, FZN_PUBKEY_LEN) == 0)
 			return &k->participants[i];
 	return NULL;
+}
+
+/* WHO ELSE A CALL OF SEVERAL RINGS, sec 2054, as this host can say: at the hub
+ * every user it rang but `besides`, each once however many of their hosts were
+ * rung; at a member rung those the hub named. As many as `cap` into `out`; how
+ * many there are in all into `*total`. None for a group's call, which is said
+ * as the group's, and none where nobody else is. */
+static size_t call_others(const struct live_kept *k, const uint8_t *besides, uint8_t (*out)[FZN_PUBKEY_LEN],
+                          size_t cap, size_t *total)
+{
+	size_t m, j, n = 0;
+
+	*total = 0;
+	if (!k || k->has_group)
+		return 0;
+	if (!k->n_participants) {
+		*total = k->others_total;
+		for (n = 0; n < k->n_others && n < cap; n++)
+			memcpy(out[n], k->others[n], FZN_PUBKEY_LEN);
+		return n;
+	}
+	for (m = 0; m < k->n_participants; m++) {
+		const uint8_t *whom = k->participants[m].whom;
+
+		if (besides && memcmp(whom, besides, FZN_PUBKEY_LEN) == 0)
+			continue;
+		for (j = 0; j < m && memcmp(k->participants[j].whom, whom, FZN_PUBKEY_LEN) != 0; j++)
+			;
+		if (j < m)
+			continue;
+		if (n < cap)
+			memcpy(out[n++], whom, FZN_PUBKEY_LEN);
+		(*total)++;
+	}
+	return n;
 }
 
 /* `bytes` SAID TO EVERY JOINED PARTICIPANT of `k` but the one at `except`: how many
@@ -36874,8 +36915,8 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 {
 	static const char *const WHAT[] = { "", "", "answer", "decline", "hangup" };
 	static char reply[512];
+	static uint8_t row[96 + FZN_LIVE_OTHERS_MAX * FZN_PUBKEY_LEN], out[128 + FZN_LIVE_OTHERS_MAX * FZN_PUBKEY_LEN];
 	char arg[64], id[2u * FZN_LIVE_CALL_LEN + 1u];
-	uint8_t row[96], out[128];
 	uint32_t row_len = 0, k = 0;
 	fzn_request_t req;
 	situ_msg_t m;
@@ -36910,15 +36951,19 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 			return local_binary_status(fd, FZN_STATUS_ERROR, refused), 0;
 		if (fzn_messages_calls(&node_messages.m, who.key, got, FZN_MESSAGES_CALLS_MAX, &count) != FZN_MESSAGES_OK)
 			return local_binary_status(fd, FZN_STATUS_ERROR, "this node keeps no messages"), 0;
-		for (i = 0; i < count; i++)
+		for (i = 0; i < count; i++) {
+			/* WHO RANG, sec 2054, where the record names it, as the words'
+			 * seventh field says it. */
 			if (fzn_call_past_row_build(row, sizeof(row), got[i].direction, got[i].kinds, got[i].outcome,
-			                            got[i].started, got[i].seconds, &row_len)
+			                            got[i].started, got[i].seconds, got[i].has_caller ? 1u : 0u,
+			                            got[i].caller, &row_len)
 			            != SITU_OK
 			    || fzn_call_message_build_past_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, got[i].id, row, row_len,
 			                                       &k)
 			               != SITU_OK
 			    || !local_put(&fd, out, k))
 				return 0;
+		}
 		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 	}
 	if (!contact_id || !serving_state)
@@ -36928,14 +36973,18 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 			const fzn_live_call_t *c = &node_calls.rows[i];
 			const struct live_kept *ck = kept_of(c->call, 0);
 			static const uint8_t no_group[FZN_LIVE_GROUP_LEN];
+			static uint8_t others[FZN_LIVE_OTHERS_MAX][FZN_PUBKEY_LEN];
 			char user[2u * FZN_PUBKEY_LEN + 1u];
 			uint8_t who[FZN_PUBKEY_LEN];
 			int has = 0;
-			size_t j;
+			size_t j, total = 0, named;
 
 			if (!c->used)
 				continue;
 			call_user_of(c, user);
+			/* WHO ELSE IS RUNG, sec 2054, as `list call`'s seventh field. */
+			named = call_others(ck, ck && ck->n_participants ? ck->participants[0].whom : NULL, others,
+			                    FZN_LIVE_OTHERS_MAX, &total);
 			memset(who, 0, sizeof(who));
 			if (strlen(user) == 2u * FZN_PUBKEY_LEN) {
 				has = 1;
@@ -36946,7 +36995,8 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 			                            c->state == FZN_LIVE_RINGING_IN ? 1u : c->state == FZN_LIVE_UP ? 3u : 2u,
 			                            c->kinds, (uint8_t)has, who, ck && ck->has_group ? 1u : 0u,
 			                            ck && ck->has_group ? ck->group : no_group, call_reached(c) ? 1u : 0u,
-			                            &row_len)
+			                            (uint16_t)(total > UINT16_MAX ? UINT16_MAX : total), others[0],
+			                            (uint32_t)(named * FZN_PUBKEY_LEN), &row_len)
 			            != SITU_OK
 			    || fzn_call_message_build_call_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, c->call, row, row_len, &k)
 			               != SITU_OK
@@ -40991,6 +41041,26 @@ static void call_history(const fzn_live_call_t *c, const char *why)
 	}
 	memset(&h, 0, sizeof(h));
 	h.direction = c->rang_out ? FZN_MESSAGE_OUT : FZN_MESSAGE_IN;
+	/* WHO RANG, sec 2054, where the group's record would not say it: this
+	 * user where it rang, else the user of the host that rang it here. Kept
+	 * under the group, "A call in Cabin" was all a member could be told. */
+	if (k && k->has_group) {
+		uint8_t owner[FZN_PUBKEY_LEN];
+		int own = 0;
+
+		if (c->rang_out && estate_owner()) {
+			memcpy(h.caller, estate_owner(), FZN_PUBKEY_LEN);
+			h.has_caller = 1;
+		} else if (!c->rang_out && group_owner_of(c->host, owner, &own)) {
+			memcpy(h.caller, owner, FZN_PUBKEY_LEN);
+			h.has_caller = 1;
+		} else {
+			say(FZN_ENTRY_INFO, "node/session",
+			    "call %02x%02x%02x%02x kept in its group's history naming nobody as who rang: "
+			    "the ringing host's user is not known here",
+			    c->call[0], c->call[1], c->call[2], c->call[3]);
+		}
+	}
 	h.kinds = c->kinds ? c->kinds : 1u;
 	memcpy(h.id, c->call, FZN_MESSAGE_CALL_ID_LEN);
 	h.started = c->since_s;
@@ -41596,6 +41666,30 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 			memcpy(k->named[i].whom, w.whom, FZN_PUBKEY_LEN);
 		}
 		break;
+	case FZN_LIVE_OTHERS:
+		/* WHO ELSE THE CALLER'S HOST RINGS, sec 2054: the newest word stands.
+		 * Taken only from the call's own host, the hub, and kept while the
+		 * call lives -- a member who joins goes on being one of them. */
+		if ((k = kept_of(w.call, 1)) != NULL && !k->has_group) {
+			uint8_t(*room)[FZN_PUBKEY_LEN] = k->n_others >= w.others_n
+			                                         ? k->others
+			                                         : realloc(k->others, w.others_n * sizeof(*k->others));
+
+			if (!room) {
+				say(FZN_ENTRY_WARNING, "node/session",
+				    "call %02x%02x%02x%02x: no room for the %zu others it rings", w.call[0], w.call[1],
+				    w.call[2], w.call[3], w.others_n);
+				break;
+			}
+			if (k->others_total != w.others_total)
+				say(FZN_ENTRY_DEBUG, "node/session", "call %02x%02x%02x%02x rings %u other(s) too",
+				    w.call[0], w.call[1], w.call[2], w.call[3], (unsigned)w.others_total);
+			k->others = room;
+			memcpy(k->others, w.others, w.others_n * FZN_PUBKEY_LEN);
+			k->n_others = w.others_n;
+			k->others_total = w.others_total;
+		}
+		break;
 	case FZN_LIVE_FRAME:
 		/* A FRAME FROM THE HOST RUNG IS ITS ANSWER, sec 1498: it sends
 		 * media only once up, so a caller whose ANSWER was lost goes up
@@ -41628,6 +41722,35 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 	default:
 		break;
 	}
+}
+
+/* WHO ELSE IS RUNG, said to participant `m` after each of its rings, sec 2054:
+ * every other user this call rings, so the one rung can say "Ada is calling you
+ * and Bo" -- told nothing, each read the call as the caller's and theirs alone
+ * until the others joined (sec 1024's PARTICIPANT words). Said with each ring,
+ * as a ring is, a word lost being said again a second on. A host from before
+ * reads the kind as nothing. */
+static void live_say_others(struct live_kept *k, size_t m)
+{
+	static uint8_t others[FZN_LIVE_OTHERS_MAX][FZN_PUBKEY_LEN];
+	uint8_t word[FZN_SESSION_FRAME_PAYLOAD_MAX];
+	fzn_live_word_t w;
+	size_t total = 0, n, len;
+
+	n = call_others(k, k->participants[m].whom, others, FZN_LIVE_OTHERS_MAX, &total);
+	if (!n)
+		return;
+	memset(&w, 0, sizeof(w));
+	w.kind = FZN_LIVE_OTHERS;
+	memcpy(w.call, k->call, FZN_LIVE_CALL_LEN);
+	w.others = others[0];
+	w.others_n = n;
+	w.others_total = total > UINT16_MAX ? UINT16_MAX : (uint16_t)total;
+	if (!(len = fzn_live_write(&w, word, sizeof(word))) || !ring_say(k->participants[m].host, word, len))
+		say(FZN_ENTRY_DEBUG, "node/session",
+		    "call %02x%02x%02x%02x: who else it rings, %zu of %zu, not said to %02x%02x%02x%02x",
+		    k->call[0], k->call[1], k->call[2], k->call[3], n, total, k->participants[m].host[0],
+		    k->participants[m].host[1], k->participants[m].host[2], k->participants[m].host[3]);
 }
 
 /* EACH PASS: a ring said again until its session stands, and calls past their time
@@ -41819,6 +41942,7 @@ static void live_pump(void)
 					k->participants[m].first_ms = now_ms;
 				k->participants[m].ringing = 2; /* said: rung, waiting for an answer */
 				k->participants[m].rung_ms = now_ms;
+				live_say_others(k, m);
 			}
 		}
 	}
@@ -42580,12 +42704,20 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	 * A sixth, `reached` or `unreached`: a ring out no end has yet said rings
 	 * there is `unreached` (sec 1997), so a client says the ring has not got
 	 * there rather than "Calling bo..." as though it rang.
+	 * A seventh, OTHERS, who else a call of several rings (sec 2054): their
+	 * users in hex joined by `+`, and where more are rung than this host was
+	 * told of, `+` and how many more; `-` for nobody else. At the caller
+	 * those rung besides USER; at the callee those the caller's host named.
 	 * A call ended is not listed: `get call ID` says why (sec 1082). */
 	/* `list call history NAME|@GROUP`: that contact's calls, or the group's
 	 * (sec 1984), newest first by when
-	 * each was rung, `ok N ID,DIRECTION,KINDS,OUTCOME,STARTED,SECONDS ...`
-	 * -- DIRECTION `out` or `in`, OUTCOME a word (sec 1255). Kept on every
-	 * device of this user, as lines are; never a line. */
+	 * each was rung, `ok N ID,DIRECTION,KINDS,OUTCOME,STARTED,SECONDS,CALLER
+	 * ...` -- DIRECTION `out` or `in`, OUTCOME a word (sec 1255); CALLER the
+	 * user who rang, in hex, where the record names one (sec 2054): a
+	 * group's call. `-` otherwise -- a call of two says who rang by its
+	 * DIRECTION, and 64 hex on each of twenty rows would push the list past
+	 * one reply, which then names the newest eight.
+	 * Kept on every device of this user, as lines are; never a line. */
 	if (request->parsed == FZN_VERB_LIST && subject_len == 4u && left) {
 		static const char *const OUTCOMES[] = { "",         "answered",  "missed", "declined",
 			                                "busy",     "no-answer", "elsewhere", "failed" };
@@ -42603,36 +42735,60 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		if (fzn_messages_calls(&node_messages.m, who.key, got, FZN_MESSAGES_CALLS_MAX, &count) != FZN_MESSAGES_OK)
 			return (size_t)snprintf(reply, cap, "error this node keeps no messages\n");
 		n = (size_t)snprintf(reply, cap, "ok %zu", count);
-		for (i = 0; i < count && n + 80u < cap; i++) {
-			char id[2u * FZN_MESSAGE_CALL_ID_LEN + 1u];
+		for (i = 0; i < count && n + 150u < cap; i++) {
+			char id[2u * FZN_MESSAGE_CALL_ID_LEN + 1u], caller[2u * FZN_PUBKEY_LEN + 1u] = "-";
 
 			hex_of(got[i].id, FZN_MESSAGE_CALL_ID_LEN, id);
-			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%llu,%lu", id,
+			if (got[i].has_caller)
+				hex_of(got[i].caller, FZN_PUBKEY_LEN, caller);
+			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%llu,%lu,%s", id,
 			                      got[i].direction == FZN_MESSAGE_OUT ? "out" : "in", (unsigned)got[i].kinds,
 			                      OUTCOMES[got[i].outcome], (unsigned long long)got[i].started,
-			                      (unsigned long)got[i].seconds);
+			                      (unsigned long)got[i].seconds, caller);
 		}
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
 	if (request->parsed == FZN_VERB_LIST && subject_len == 4u) {
+		static uint8_t others[FZN_LIVE_OTHERS_MAX][FZN_PUBKEY_LEN];
+		static char said[2u * FZN_LIVE_OTHERS_MAX * (2u * FZN_PUBKEY_LEN + 1u) + 16u];
+
 		n = (size_t)snprintf(reply, cap, "ok %zu", node_calls.n);
 		for (i = 0; i < node_calls.cap && n + 190u < cap; i++) {
 			const fzn_live_call_t *r = &node_calls.rows[i];
 			const struct live_kept *rk;
 			char id[2u * FZN_LIVE_CALL_LEN + 1u], user[2u * FZN_PUBKEY_LEN + 1u];
 			char group[2u * FZN_LIVE_GROUP_LEN + 1u] = "-";
+			size_t total = 0, named, o, put;
 
 			if (!r->used)
 				continue;
 			hex_of(r->call, FZN_LIVE_CALL_LEN, id);
 			call_user_of(r, user);
-			if ((rk = kept_of(r->call, 0)) != NULL && rk->has_group)
+			rk = kept_of(r->call, 0);
+			if (rk && rk->has_group)
 				hex_of(rk->group, FZN_LIVE_GROUP_LEN, group);
-			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%s,%s", id,
+			/* WHO ELSE IS RUNG, sec 2054, besides USER at the caller. */
+			named = call_others(rk, rk && rk->n_participants ? rk->participants[0].whom : NULL, others,
+			                    FZN_LIVE_OTHERS_MAX, &total);
+			for (o = 0, put = 0; o < named; o++) {
+				if (o)
+					said[put++] = '+';
+				hex_of(others[o], FZN_PUBKEY_LEN, said + put);
+				put += 2u * FZN_PUBKEY_LEN;
+			}
+			if (total > named)
+				put += (size_t)snprintf(said + put, sizeof(said) - put, "%s%zu", named ? "+" : "", total - named);
+			if (!put)
+				said[put++] = '-';
+			said[put] = '\0';
+			if (n + 190u + put >= cap)
+				break;
+			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%s,%s,%s", id,
 			                      r->state == FZN_LIVE_UP            ? "up"
 			                      : r->state == FZN_LIVE_RINGING_IN ? "ringing-in"
 			                                                         : "ringing-out",
-			                      (unsigned)r->kinds, user, group, call_reached(r) ? "reached" : "unreached");
+			                      (unsigned)r->kinds, user, group, call_reached(r) ? "reached" : "unreached",
+			                      said);
 		}
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}

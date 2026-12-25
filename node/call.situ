@@ -22,6 +22,7 @@ enum kind : u8 {
 	busy        = 10,  // the callee's guard refused the ring (sec 1074)
 	answered_elsewhere = 11, // another host of the callee's user answered (sec 1090)
 	declined_elsewhere = 12, // another host of the callee's user declined (sec 1090)
+	others      = 13,  // who else a call of several rings, after each ring (sec 2054)
 	// THE LOCAL LEG'S, sec 1113: between a host and its own client only, in the
 	// range sec 1101 keeps for the local socket; a host refuses them from another.
 	media_open  = 128, // a client's channel for the call's media, held open
@@ -60,6 +61,17 @@ struct ring {
 	u8  group[32];
 }
 
+// WHO ELSE A CALL OF SEVERAL RINGS, sec 2054, the hub to each it rings after
+// each RING: every other user rung, so the one rung can say "Ada is calling
+// you and Bo". TOTAL how many there are; WHOM as many of them as one word
+// holds, 32 bytes each. Its own kind, not a tail on the ring: a host before
+// this one holds a ring's length strictly and would refuse every ring that
+// grew, where a kind it does not know it reads as nothing.
+struct others {
+	u16 total [min = 1];
+	u8  whom[remaining];
+}
+
 struct frame {
 	u8   stream;
 	u16  from;
@@ -95,7 +107,10 @@ struct participant {
 // the other end's user (sec 1040), HAS_USER 0 where this host cannot say;
 // GROUP the group whose call it is, HAS_GROUP 0 for a call of its own (sec
 // 1984); REACHED 0 for a ring out no end has yet said rings there, 1
-// otherwise (sec 1997).
+// otherwise (sec 1997). OTHERS_TOTAL how many other users a call of
+// several rings besides USER, OTHERS as many of them as this host was told,
+// 32 bytes each (sec 2054): appended, so a client from before reads the row
+// by its front.
 struct call_row {
 	u8  state [min = 1, max = 3];
 	u8  kinds [min = 1, max = 3];
@@ -104,6 +119,8 @@ struct call_row {
 	u8  has_group [max = 1];
 	u8  group[32];
 	u8  reached [max = 1];
+	u16 others_total;
+	u8  others[remaining];
 }
 
 // WHY, `declined`, `busy`, `no-answer` and the rest (sec 1082).
@@ -122,13 +139,16 @@ struct history {
 // A PAST CALL, messages/line_record.situ's fzn_message_call: DIRECTION 1 out, 2
 // in; OUTCOME 1 answered, 2 missed, 3 declined, 4 busy, 5 no-answer, 6
 // elsewhere, 7 failed; STARTED when it was rung, seconds since 1970;
-// SECONDS how long it was up.
+// SECONDS how long it was up; CALLER the user who rang, HAS_CALLER 0 where
+// the record cannot say (sec 2054), appended.
 struct past_row {
 	u8  direction [min = 1, max = 2];
 	u8  kinds [min = 1, max = 3];
 	u8  outcome [min = 1, max = 7];
 	u64 started;
 	u32 seconds;
+	u8  has_caller [max = 1];
+	u8  caller[32];
 }
 
 // WHAT 2 answer, 3 decline, 4 hang up: the kinds that say them between hosts.
@@ -200,6 +220,7 @@ struct message {
 		case kind.busy:        nothing           busy;
 		case kind.answered_elsewhere: nothing    answered_elsewhere;
 		case kind.declined_elsewhere: nothing    declined_elsewhere;
+		case kind.others:      others            others;
 		case kind.media_open:  nothing           media_open;
 		case kind.media:       whole             media;
 		case kind.calls:       nothing           calls;

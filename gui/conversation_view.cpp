@@ -1330,14 +1330,31 @@ bool fzn_conversation_view::refresh()
 
 /* A PAST CALL IN A PERSON'S WORDS, from this user's side (sec 1255): the
  * client library's, so every client says one call alike (sec 1575). */
-static QString call_words(const fzn_rpc_call_past_t &p, const QString &who)
+static QString call_words(fzn_rpc_t *rpc, const fzn_rpc_call_past_t &p, const QString &who,
+                          QHash<QByteArray, QByteArray> &callers)
 {
-	/* A GROUP'S, `@NAME`, said as the group's (sec 1984). */
+	/* A GROUP'S, `@NAME`, said as the group's (sec 1984), and who rang it
+	 * by their contact name where the node says (sec 2054): "cy called
+	 * everyone in Cabin", where it read "A call in Cabin". Each caller
+	 * looked up once a fill. */
 	const bool group = who.startsWith(QLatin1Char('@'));
 	const QByteArray name = (group ? who.mid(1) : who).toUtf8();
-	char said[256 + 2 * FZN_RPC_PEER_NAME_MAX];
+	char said[256 + 3 * FZN_RPC_PEER_NAME_MAX];
+	QByteArray caller;
 
-	if ((group ? fzn_rpc_call_past_group_words(&p, name.constData(), said, sizeof(said))
+	if (group && p.has_caller && !p.out) {
+		const QByteArray key((const char *)p.caller, sizeof(p.caller));
+		auto known = callers.constFind(key);
+
+		if (known == callers.constEnd()) {
+			char found[FZN_RPC_PEER_NAME_MAX + 1] = "";
+
+			fzn_rpc_user_name(rpc, p.caller, found, sizeof(found));
+			known = callers.insert(key, QByteArray(found));
+		}
+		caller = *known;
+	}
+	if ((group ? fzn_rpc_call_past_group_caller_words(&p, name.constData(), caller.constData(), said, sizeof(said))
 	           : fzn_rpc_call_past_words(&p, name.constData(), said, sizeof(said)))
 	    < 0)
 		return QString();
@@ -1353,6 +1370,7 @@ void fzn_conversation_view::merge_calls(bool full, uint32_t now)
 {
 	fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
 	const QByteArray who = m_contact.toUtf8();
+	QHash<QByteArray, QByteArray> callers;
 	size_t n = 0, i;
 
 	if (fzn_rpc_call_history(&m_rpc->c, who.constData(), (size_t)who.size(), past, FZN_RPC_CALL_HISTORY_MAX, &n)
@@ -1366,7 +1384,7 @@ void fzn_conversation_view::merge_calls(bool full, uint32_t now)
 			continue;
 		while (at > 0 && m_lines->item(at - 1)->data(ROLE_AT).toULongLong() > past[i].started)
 			at--;
-		const QString said = call_words(past[i], m_contact);
+		const QString said = call_words(&m_rpc->c, past[i], m_contact, callers);
 		auto *item = new QListWidgetItem(QStringLiteral("%1 %2").arg(when_words(now, past[i].started), said));
 		item->setData(ROLE_AT, (qulonglong)past[i].started);
 		item->setData(ROLE_CALL, true);
@@ -1384,6 +1402,7 @@ void fzn_conversation_view::merge_calls_between(int rows, uint32_t now)
 {
 	fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
 	const QByteArray who = m_contact.toUtf8();
+	QHash<QByteArray, QByteArray> callers;
 	size_t n = 0, i;
 
 	if (rows <= 0
@@ -1399,7 +1418,7 @@ void fzn_conversation_view::merge_calls_between(int rows, uint32_t now)
 			continue;
 		while (at > 0 && m_lines->item(at - 1)->data(ROLE_AT).toULongLong() > past[i].started)
 			at--;
-		const QString said = call_words(past[i], m_contact);
+		const QString said = call_words(&m_rpc->c, past[i], m_contact, callers);
 		auto *item = new QListWidgetItem(QStringLiteral("%1 %2").arg(when_words(now, past[i].started), said));
 		item->setData(ROLE_AT, (qulonglong)past[i].started);
 		item->setData(ROLE_CALL, true);

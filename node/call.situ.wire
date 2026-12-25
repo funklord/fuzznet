@@ -19,9 +19,9 @@ endian big
 target buffer
 
 enum kind : u8 unknown=error
-  ring=1 answer=2 decline=3 hangup=4 frame=5 report=6 participant=7 ringing=8 no_answer=9 busy=10 answered_elsewhere=11 declined_elsewhere=12 media_open=128 media=129 calls=130 call_row=131 ended=132 ended_row=133 respond=134 history=135 past_row=136 frame_add=137 frame_said=138 frames=139 frames_row=140 frame_row=141 quality=142 quality_row=143
+  ring=1 answer=2 decline=3 hangup=4 frame=5 report=6 participant=7 ringing=8 no_answer=9 busy=10 answered_elsewhere=11 declined_elsewhere=12 others=13 media_open=128 media=129 calls=130 call_row=131 ended=132 ended_row=133 respond=134 history=135 past_row=136 frame_add=137 frame_said=138 frames=139 frames_row=140 frame_row=141 quality=142 quality_row=143
 
-struct call_row size=69
+struct call_row size=71..
   @0x0000   1         u8         state  min=1 max=3
   @0x0001   1         u8         kinds  min=1 max=3
   @0x0002   1         u8         has_user  max=1
@@ -29,6 +29,8 @@ struct call_row size=69
   @0x0023   1         u8         has_group  max=1
   @0x0024   32        u8         group  big
   @0x0044   1         u8         reached  max=1
+  @0x0045   2         u16        others_total  big
+  @0x0047   0..       u8         others  sized-by=remaining
 
 struct ended_row size=2..24
   @0x0000   1         u8         why_len  min=1 max=23
@@ -83,6 +85,7 @@ struct message size=10..
   body case 10: busy nothing
   body case 11: answered_elsewhere nothing
   body case 12: declined_elsewhere nothing
+  body case 13: others others
   body case 128: media_open nothing
   body case 129: media whole
   body case 130: calls nothing
@@ -103,16 +106,22 @@ struct message size=10..
 
 struct nothing size=0
 
+struct others size=2..
+  @0x0000   2         u16        total  big min=1
+  @0x0002   0..       u8         whom  sized-by=remaining
+
 struct participant size=34
   @0x0000   2         u16        index  big min=1
   @0x0002   32        u8         whom  big
 
-struct past_row size=15
+struct past_row size=48
   @0x0000   1         u8         direction  min=1 max=2
   @0x0001   1         u8         kinds  min=1 max=3
   @0x0002   1         u8         outcome  min=1 max=7
   @0x0003   8         u64        started  big
   @0x000b   4         u32        seconds  big
+  @0x000f   1         u8         has_caller  max=1
+  @0x0010   32        u8         caller  big
 
 struct quality size=2
   @0x0000   2         u16        index  big

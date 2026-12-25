@@ -865,6 +865,27 @@ static void test_a_past_call_in_words(void)
 	              && !strcmp(out, "You declined a call in Cabin"),
 	      "a group's call declined here was not said so");
 	CHECK(fzn_rpc_call_past_group_words(NULL, "Cabin", out, sizeof(out)) == -1, "a null group call was said");
+	/* AND WHO RANG IT, sec 2054. */
+	p.outcome = FZN_RPC_CALL_ANSWERED;
+	CHECK(fzn_rpc_call_past_group_caller_words(&p, "Cabin", "cy", out, sizeof(out)) > 0
+	              && !strcmp(out, "cy called everyone in Cabin, 2:05"),
+	      "who rang a group's call was not said");
+	p.outcome = FZN_RPC_CALL_MISSED;
+	CHECK(fzn_rpc_call_past_group_caller_words(&p, "Cabin", "cy", out, sizeof(out)) > 0
+	              && !strcmp(out, "Missed call from cy in Cabin"),
+	      "a group's call missed was not said as from who rang");
+	p.outcome = FZN_RPC_CALL_DECLINED;
+	CHECK(fzn_rpc_call_past_group_caller_words(&p, "Cabin", "cy", out, sizeof(out)) > 0
+	              && !strcmp(out, "You declined cy's call in Cabin"),
+	      "a group's call declined here was not said as whose");
+	CHECK(fzn_rpc_call_past_group_caller_words(&p, "Cabin", "", out, sizeof(out)) > 0
+	              && !strcmp(out, "You declined a call in Cabin"),
+	      "a group's call of nobody known was not said as before");
+	p.out = 1;
+	p.outcome = FZN_RPC_CALL_ANSWERED;
+	CHECK(fzn_rpc_call_past_group_caller_words(&p, "Cabin", "cy", out, sizeof(out)) > 0
+	              && !strcmp(out, "You called everyone in Cabin, 2:05"),
+	      "a group's call rung here was said as another's");
 }
 
 static void test_a_missed_call_is_told_from_one_taken_elsewhere(void)
@@ -5096,13 +5117,14 @@ static void test_call_history_in_binary(void)
 	static struct bscript held, refused;
 	static const uint8_t ids[2][8] = { { 0xb1, 0, 0, 0, 0, 0, 0, 0xb8 }, { 0xa1, 0, 0, 0, 0, 0, 0, 0xa8 } };
 	fzn_rpc_call_past_t out[1];
-	uint8_t row[32], m[64];
+	uint8_t row[64], m[96], caller[32];
 	uint32_t row_len = 0, n = 0;
 	size_t count = 0, i;
 
+	memset(caller, 0x7c, sizeof(caller));
 	for (i = 0; i < 2u; i++)
 		if (fzn_call_past_row_build(row, sizeof(row), i ? 2u : 1u, i ? 1u : 3u, i ? 2u : 1u, i ? 1700005850u : 1700005990u,
-		                            i ? 0u : 252u, &row_len)
+		                            i ? 0u : 252u, (uint8_t)(i ? 0u : 1u), caller, &row_len)
 		            == SITU_OK
 		    && fzn_call_message_build_past_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, ids[i], row, row_len, &n) == SITU_OK)
 			framed(&held, 0, m, n);
@@ -5111,13 +5133,77 @@ static void test_call_history_in_binary(void)
 	CHECK(fzn_rpc_call_history(&c, "bob", 3, out, 1u, &count) == FZN_RPC_OK && count == 1u
 	              && strcmp(out[0].id, "b1000000000000b8") == 0 && out[0].out && out[0].kinds == 3u
 	              && out[0].outcome == FZN_RPC_CALL_ANSWERED && out[0].started == 1700005990u && out[0].seconds == 252u
+	              && out[0].has_caller && out[0].caller[31] == 0x7c
 	              && held.asked[0][0] == 0x12 && held.asked[0][1] == 0x87 && held.asked[0][10] == 3u
 	              && memcmp(held.asked[0] + 11, "bob", 3) == 0,
 	      "a contact's past calls were not read in binary, asked by the name, one past the room left out");
+	/* A ROW FROM BEFORE IT NAMED WHO RANG, sec 2054: read, naming nobody. */
+	{
+		static struct bscript older;
+
+		if (fzn_call_past_row_build(row, sizeof(row), 2u, 1u, 2u, 1700005850u, 0u, 1u, caller, &row_len) == SITU_OK
+		    && fzn_call_message_build_past_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, ids[1], row, row_len, &n)
+		               == SITU_OK)
+			framed(&older, 0, m, n - 33u);
+		status_onto(&older, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &older);
+		count = 0;
+		CHECK(fzn_rpc_call_history(&c, "bob", 3, out, 1u, &count) == FZN_RPC_OK && count == 1u && !out[0].out
+		              && out[0].outcome == FZN_RPC_CALL_MISSED && !out[0].has_caller,
+		      "a past call row from before the caller was not read, naming nobody");
+	}
 	status_onto(&refused, 0, FZN_STATUS_ERROR, "no such contact");
 	bon(&c, &refused);
 	CHECK(fzn_rpc_call_history(&c, "nobody", 6, out, 1u, &count) != FZN_RPC_OK && strstr(c.error, "no such contact"),
 	      "a contact nobody has was not refused in the node's words");
+}
+
+/* WHO ELSE A CALL RINGS AND WHO RANG ONE, IN WORDS, sec 2054: `list call`'s
+ * seventh field read -- users joined by `+`, then how many more -- and `list
+ * call history`'s, the caller; a node from before, saying neither, read as
+ * naming nobody. Who else is rung said by contact name, those who are no
+ * contact counted. */
+static void test_call_others_and_caller(void)
+{
+#define OTHERS_LISTED                                                                         \
+	"ok 2 a1a2a3a4a5a6a7a8,ringing-in,1,5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" \
+	",-,reached,7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d+"                    \
+	"7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e+3 b1b2b3b4b5b6b7b8,up,1,-,-,reached"
+#define CALLER_LISTED                                                                          \
+	"ok 2 b1000000000000b8,in,1,answered,1700005990,125,"                                     \
+	"7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c a1000000000000a8,in,1,missed,1700005850,0"
+	static struct script listed = { { OTHERS_LISTED }, 0, 1, 0, { { 0 } } };
+	static struct script past = { { CALLER_LISTED }, 0, 1, 0, { { 0 } } };
+	static struct bscript two, one;
+	static fzn_rpc_entry_t out[2];
+	fzn_rpc_call_past_t p[2];
+	size_t count = 0;
+	char said[128];
+
+	on(&c, &listed);
+	CHECK(fzn_rpc_calls(&c, out, 2u, &count) == FZN_RPC_OK && count == 2u && out[0].others_total == 5u
+	              && out[0].n_others == 2u && out[0].others[0][0] == 0x7d && out[0].others[1][31] == 0x7e
+	              && !out[1].others_total && !out[1].n_others,
+	      "who else a call rings was not read from the words, or read where they say nobody");
+	on(&c, &past);
+	count = 0;
+	CHECK(fzn_rpc_call_history(&c, "@cabin", 6, p, 2u, &count) == FZN_RPC_OK && count == 2u && p[0].has_caller
+	              && p[0].caller[0] == 0x7c && !p[1].has_caller,
+	      "who rang was not read from the words, or read where they say nobody");
+	contact_onto(&two, 0, 0x7d, 0, "bo");
+	status_onto(&two, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &two);
+	CHECK(fzn_rpc_call_others_words(&c, &out[0], NULL, said, sizeof(said)) > 0 && !strcmp(said, "bo and 4 others"),
+	      "who else is rung was not said by name, the rest counted");
+	contact_onto(&one, 0, 0x7d, 0, "bo");
+	status_onto(&one, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &one);
+	out[0].others_total = 2u;
+	CHECK(fzn_rpc_call_others_words(&c, &out[0], "you", said, sizeof(said)) > 0
+	              && !strcmp(said, "you, bo and someone else"),
+	      "one other who is no contact was not said as someone else, after the first");
+	CHECK(fzn_rpc_call_others_words(&c, &out[1], "you", said, sizeof(said)) == 0 && !said[0],
+	      "a call of two was said to ring others");
 }
 
 /* THIS USER'S CALLS IN BINARY, sec 1251: rows read with their id, state,
@@ -5127,7 +5213,7 @@ static void test_calls_in_binary(void)
 {
 	static struct bscript list, ended, live, answered, refused;
 	static const uint8_t id[8] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8 };
-	uint8_t row[96], m[128], user[32], group[32];
+	uint8_t row[160], m[192], user[32], group[32], others[64];
 	uint32_t row_len = 0, n = 0;
 	fzn_rpc_entry_t out[1];
 	size_t count = 0, i;
@@ -5135,8 +5221,11 @@ static void test_calls_in_binary(void)
 
 	memset(user, 0x5a, sizeof(user));
 	memset(group, 0x6b, sizeof(group));
+	memset(others, 0x7d, 32);
+	memset(others + 32, 0x7e, 32);
 	for (i = 0; i < 2u; i++)
-		if (fzn_call_call_row_build(row, sizeof(row), i ? 3u : 2u, 3u, 1u, user, 1u, group, i ? 1u : 0u, &row_len)
+		if (fzn_call_call_row_build(row, sizeof(row), i ? 3u : 2u, 3u, 1u, user, 1u, group, i ? 1u : 0u, 5u, others,
+		                            sizeof(others), &row_len)
 		            == SITU_OK
 		    && fzn_call_message_build_call_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
 			framed(&list, 0, m, n);
@@ -5145,18 +5234,23 @@ static void test_calls_in_binary(void)
 	CHECK(fzn_rpc_calls(&c, out, 1u, &count) == FZN_RPC_OK && count == 1u && strcmp(out[0].id, "a1a2a3a4a5a6a7a8") == 0
 	              && out[0].state == FZN_RPC_RINGING_OUT && out[0].kinds == 3u && out[0].has_user
 	              && out[0].user[0] == 0x5a && out[0].has_group && out[0].group[0] == 0x6b && !out[0].reached
+	              && out[0].others_total == 5u && out[0].n_others == 2u && out[0].others[0][0] == 0x7d
+	              && out[0].others[1][31] == 0x7e
 	              && list.asked[0][0] == 0x12 && list.asked[0][1] == 0x82,
-	      "the calls were not read in binary, by id, state, kinds, user, group and whether reached, one past the room left out");
-	/* A ROW FROM AN OLDER NODE, sec 2021: before the group (35 bytes) and
-	 * before `reached` (68), each read with what it lacks filled in -- no
-	 * group, reached -- not refused with every row beside it. */
+	      "the calls were not read in binary, by id, state, kinds, user, group, whether reached and who else is "
+	      "rung, one past the room left out");
+	/* A ROW FROM AN OLDER NODE, sec 2021: before the group (35 bytes),
+	 * before `reached` (68) and before the others (69, sec 2054), each read
+	 * with what it lacks filled in -- no group, reached, nobody else -- and
+	 * what it has kept, not refused with every row beside it. */
 	{
-		static struct bscript older[2];
-		static const uint32_t cut[2] = { 1u + 1u + 32u, 1u };
+		static struct bscript older[3];
+		static const uint32_t cut[3] = { 1u + 1u + 32u + 2u, 1u + 2u, 2u };
 		size_t k;
 
-		for (k = 0; k < 2u; k++) {
-			if (fzn_call_call_row_build(row, sizeof(row), 1u, 1u, 1u, user, k ? 1u : 0u, group, 0u, &row_len)
+		for (k = 0; k < 3u; k++) {
+			if (fzn_call_call_row_build(row, sizeof(row), 1u, 1u, 1u, user, (uint8_t)(k ? 1u : 0u), group, (uint8_t)(k == 2u ? 0u : 1u),
+			                            0u, others, 0u, &row_len)
 			            == SITU_OK
 			    && fzn_call_message_build_call_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n)
 			               == SITU_OK)
@@ -5166,9 +5260,11 @@ static void test_calls_in_binary(void)
 			count = 0;
 			CHECK(fzn_rpc_calls(&c, out, 1u, &count) == FZN_RPC_OK && count == 1u
 			              && out[0].state == FZN_RPC_RINGING_IN && out[0].kinds == 1u && out[0].has_user
-			              && out[0].user[0] == 0x5a && out[0].has_group == (k ? 1u : 0u) && out[0].reached,
-			      k ? "a call row from before `reached` was not read, reached"
-			        : "a call row from before the group was not read, of no group and reached");
+			              && out[0].user[0] == 0x5a && out[0].has_group == (k ? 1u : 0u)
+			              && out[0].reached == (k == 2u ? 0u : 1u) && !out[0].others_total && !out[0].n_others,
+			      k == 2u ? "a call row from before the others was not read as it said, nobody else rung"
+			      : k     ? "a call row from before `reached` was not read, reached"
+			              : "a call row from before the group was not read, of no group and reached");
 		}
 	}
 
@@ -8474,6 +8570,7 @@ int main(void)
 	test_estate_in_binary();
 	test_show_in_binary();
 	test_calls_in_binary();
+	test_call_others_and_caller();
 	test_call_media_in_binary();
 	test_jobs_in_binary();
 	test_call_history_in_binary();

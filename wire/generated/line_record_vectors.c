@@ -263,6 +263,34 @@ static void test_fzn_message_call_answered(void **state)
 	situ_check_bytes(buf, vector_fzn_message_call_answered, sizeof(buf));
 }
 
+/* fzn_message_call2 / answered */
+static const uint8_t vector_fzn_message_call2_answered[FZN_LINE_RECORD_FZN_MESSAGE_CALL2_SIZE_FIXED] = {
+	0x02, 0x02, 0x01, 0x01, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x09, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
+};
+
+static void test_fzn_message_call2_answered(void **state)
+{
+	uint8_t     buf[FZN_LINE_RECORD_FZN_MESSAGE_CALL2_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_message_call2_answered, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_LINE_RECORD_FZN_MESSAGE_CALL2_SIZE_FIXED);
+	situ_check_eq(fzn_line_record_fzn_message_call2_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_line_record_fzn_message_call2_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_line_record_fzn_message_call2_version_set(view, fzn_line_record_fzn_message_call2_version_get(view));
+	fzn_line_record_fzn_message_call2_direction_set(view, fzn_line_record_fzn_message_call2_direction_get(view));
+	fzn_line_record_fzn_message_call2_kinds_set(view, fzn_line_record_fzn_message_call2_kinds_get(view));
+	fzn_line_record_fzn_message_call2_outcome_set(view, fzn_line_record_fzn_message_call2_outcome_get(view));
+	fzn_line_record_fzn_message_call2_started_set(view, fzn_line_record_fzn_message_call2_started_get(view));
+	fzn_line_record_fzn_message_call2_seconds_set(view, fzn_line_record_fzn_message_call2_seconds_get(view));
+	situ_check_bytes(buf, vector_fzn_message_call2_answered, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -272,6 +300,7 @@ int main(void)
 		situ_check_case(test_fzn_message_seen_upto),
 		situ_check_case(test_fzn_message_member_seen_member),
 		situ_check_case(test_fzn_message_call_answered),
+		situ_check_case(test_fzn_message_call2_answered),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

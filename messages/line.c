@@ -272,18 +272,35 @@ int fzn_message_member_seen_read(const uint8_t *body, size_t len, uint8_t member
 	return 1;
 }
 
-int fzn_message_call_write(const fzn_message_call_t *c, uint8_t out[FZN_MESSAGE_CALL_LEN])
+size_t fzn_message_call_write(const fzn_message_call_t *c, uint8_t *out, size_t cap)
 {
 	uint32_t wrote = 0;
 
 	/* BUILT BY THE GENERATED CODE, sec 1380, which refuses a direction or
-	 * an outcome outside its enum and kinds outside 1 to 3. */
-	return c && out
-	       && fzn_line_record_fzn_message_call_build(
-	                  out, FZN_MESSAGE_CALL_LEN, FZN_MESSAGE_VERSION,
-	                  (fzn_line_record_fzn_message_direction_t)c->direction, c->kinds,
-	                  (fzn_line_record_fzn_message_call_outcome_kind_t)c->outcome, c->id, c->started, c->seconds, &wrote)
-	                  == SITU_OK;
+	 * an outcome outside its enum and kinds outside 1 to 3. VERSION 2 only
+	 * where a caller is said (sec 2054): a device from before reads version
+	 * 1 alone, and every call whose record already says who rang stays so. */
+	if (!c || !out)
+		return 0;
+	if (c->has_caller)
+		return cap >= FZN_MESSAGE_CALL2_LEN
+		               && fzn_line_record_fzn_message_call2_build(
+		                          out, FZN_MESSAGE_CALL2_LEN, 2u,
+		                          (fzn_line_record_fzn_message_direction_t)c->direction, c->kinds,
+		                          (fzn_line_record_fzn_message_call_outcome_kind_t)c->outcome, c->id,
+		                          c->started, c->seconds, c->caller, &wrote)
+		                          == SITU_OK
+		               ? FZN_MESSAGE_CALL2_LEN
+		               : 0u;
+	return cap >= FZN_MESSAGE_CALL_LEN
+	               && fzn_line_record_fzn_message_call_build(
+	                          out, FZN_MESSAGE_CALL_LEN, FZN_MESSAGE_VERSION,
+	                          (fzn_line_record_fzn_message_direction_t)c->direction, c->kinds,
+	                          (fzn_line_record_fzn_message_call_outcome_kind_t)c->outcome, c->id, c->started,
+	                          c->seconds, &wrote)
+	                          == SITU_OK
+	               ? FZN_MESSAGE_CALL_LEN
+	               : 0u;
 }
 
 int fzn_message_call_read(const uint8_t *body, size_t len, fzn_message_call_t *out)
@@ -292,6 +309,18 @@ int fzn_message_call_read(const uint8_t *body, size_t len, fzn_message_call_t *o
 
 	if (!out)
 		return 0;
+	if (len == FZN_MESSAGE_CALL2_LEN) {
+		READ_FIXED(call2, body, len, FZN_MESSAGE_CALL2_LEN, v);
+		out->direction = (uint8_t)fzn_line_record_fzn_message_call2_direction_get(v);
+		out->kinds = fzn_line_record_fzn_message_call2_kinds_get(v);
+		out->outcome = (uint8_t)fzn_line_record_fzn_message_call2_outcome_get(v);
+		memcpy(out->id, fzn_line_record_fzn_message_call2_id_ptr(v), FZN_MESSAGE_CALL_ID_LEN);
+		out->started = fzn_line_record_fzn_message_call2_started_get(v);
+		out->seconds = fzn_line_record_fzn_message_call2_seconds_get(v);
+		out->has_caller = 1u;
+		memcpy(out->caller, fzn_line_record_fzn_message_call2_caller_ptr(v), sizeof(out->caller));
+		return 1;
+	}
 	READ_FIXED(call, body, len, FZN_MESSAGE_CALL_LEN, v);
 	out->direction = (uint8_t)fzn_line_record_fzn_message_call_direction_get(v);
 	out->kinds = fzn_line_record_fzn_message_call_kinds_get(v);
@@ -299,7 +328,20 @@ int fzn_message_call_read(const uint8_t *body, size_t len, fzn_message_call_t *o
 	memcpy(out->id, fzn_line_record_fzn_message_call_id_ptr(v), FZN_MESSAGE_CALL_ID_LEN);
 	out->started = fzn_line_record_fzn_message_call_started_get(v);
 	out->seconds = fzn_line_record_fzn_message_call_seconds_get(v);
+	out->has_caller = 0u;
+	memset(out->caller, 0, sizeof(out->caller));
 	return 1;
+}
+
+size_t fzn_message_call_len(const uint8_t *body, size_t len)
+{
+	if (!body || !len)
+		return 0;
+	if (body[0] == 1u)
+		return len >= FZN_MESSAGE_CALL_LEN ? FZN_MESSAGE_CALL_LEN : 0u;
+	if (body[0] == 2u)
+		return len >= FZN_MESSAGE_CALL2_LEN ? FZN_MESSAGE_CALL2_LEN : 0u;
+	return 0;
 }
 
 int fzn_message_mark_read(const uint8_t *body, size_t len, fzn_message_mark_t *out)

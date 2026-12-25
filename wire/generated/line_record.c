@@ -267,6 +267,59 @@ situ_err_t fzn_line_record_fzn_message_call_validate(situ_view_t view)
 	return fzn_line_record_fzn_message_call_check(view, NULL);
 }
 
+situ_err_t fzn_line_record_fzn_message_call2_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_CALL2_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_call2.version [must_eq = 2] */
+	if (fzn_line_record_fzn_message_call2_version_get(view) != 2) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CALL2_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_call2.direction: `fzn_message_direction` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_direction_is_known(fzn_line_record_fzn_message_call2_direction_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CALL2_DIRECTION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_call2.kinds [min = 1] */
+	if (fzn_line_record_fzn_message_call2_kinds_get(view) < 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CALL2_KINDS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_call2.kinds [max = 3] */
+	if (fzn_line_record_fzn_message_call2_kinds_get(view) > 3) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CALL2_KINDS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_call2.outcome: `fzn_message_call_outcome_kind` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_call_outcome_kind_is_known(fzn_line_record_fzn_message_call2_outcome_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CALL2_OUTCOME_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_call2_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_call2_check(view, NULL);
+}
+
 situ_err_t fzn_line_record_fzn_message_stored_part_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller

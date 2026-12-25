@@ -2,7 +2,12 @@
 
 Three stores over loopback, A a contact of B and of C, each host running throughout.
 
-    a  A rings B and C at once (`add call bea,cy audio`); both hold it ringing in
+    a  A rings B and C at once (`add call bea,cy audio`); both hold it ringing in,
+       and each is told who else is rung (sec 2054): `list call`'s seventh field
+       C's user at B, B's at C, and C's at A beside B as the first rung; and
+       `fuzznet call-list` on B says "with ada  also rung: someone else", C
+       being no contact of B's. Against a hub
+       that names nobody else, the field is `-` or absent
     b  both answer; A holds it up
     c  A sends a frame; B and C each read it
     d  B sends a frame; A reads it, and C reads it too, A's host passing it on
@@ -19,7 +24,10 @@ Three stores over loopback, A a contact of B and of C, each host running through
        id the fifth field, and so does A; B answers, C declines, B hangs up; A,
        B and C each keep it in cabin's history -- answered at A and B, declined
        at C -- and B none of it under A. Against a daemon whose rings name no
-       group, B lists the call as A's alone and keeps it under A
+       group, B lists the call as A's alone and keeps it under A. Each keeps who
+       rang (sec 2054): `list call history @cabin`'s seventh field A's user at A,
+       B and C, and `fuzznet call-history --peer @cabin` on B says "ada called
+       everyone in cabin"; against a record naming no caller, "A call in cabin"
     w  `fuzznet call-watch` on B and C says the group's ring as `ring ID audio
        ada in cabin`, then A rings cabin again and hangs up unanswered, and each
        says `missed ID hung-up ada in cabin` (sec 2012): a phone's service
@@ -87,6 +95,23 @@ def history(sock, whose):
 	if got[:1] != ["ok"]:
 		return {}
 	return {r.split(",")[0]: (r.split(",")[1], r.split(",")[3]) for r in got[2:]}
+
+
+def callers(sock, whose):
+	"""`list call history WHOSE` as {id: caller}, the seventh field (sec 2054)."""
+	got = ask(sock, "list call history " + whose).split()
+	if got[:1] != ["ok"]:
+		return {}
+	return {r.split(",")[0]: (r.split(",") + [""] * 7)[6] for r in got[2:]}
+
+
+def cli_said(cli, sock, *args):
+	"""What `fuzznet ARGS` on SOCK printed, its status checked."""
+	got = subprocess.run([cli] + list(args) + ["--node-socket", sock], stdout=subprocess.PIPE,
+	                     stderr=subprocess.STDOUT, text=True, timeout=30)
+	if got.returncode != 0:
+		raise failed("fuzznet %s exited %d: %r" % (" ".join(args), got.returncode, got.stdout))
+	return got.stdout
 
 
 def frames(sock, call):
@@ -175,7 +200,19 @@ def main(argv):
 			for who in ("b", "c"):
 				until("a: %s never held the call ringing in" % who.upper(),
 				      lambda: calls(socks[who]).get(call) == "ringing-in")
-			print("livecheck: a: A rang B and C at once, and both hold it ringing in")
+			# a: EACH TOLD WHO ELSE IS RUNG, sec 2054: the seventh field.
+			for who, other in (("b", "c"), ("c", "b")):
+				until("a: %s never listed %s as rung beside it, listing %r"
+				      % (who.upper(), other.upper(), rows(socks[who]).get(call)),
+				      lambda: rows(socks[who]).get(call, [])[5:6] == [keys[other]])
+			if rows(socks["a"]).get(call, [])[5:6] != [keys["c"]]:
+				raise failed("a: A lists its call of two as %r, not C rung beside B"
+				             % rows(socks["a"]).get(call))
+			said = cli_said(cli, socks["b"], "call-list")
+			if "with ada  also rung: someone else" not in said:
+				raise failed("a: call-list on B said %r, not C rung beside it" % said)
+			print("livecheck: a: A rang B and C at once, both hold it ringing in, and each "
+			      "is told who else is rung")
 
 			# b: BOTH ANSWER.
 			for who in ("b", "c"):
@@ -303,6 +340,14 @@ def main(argv):
 				      lambda: history(socks[who], "@cabin").get(call) == kept)
 			if call in history(socks["b"], "ada"):
 				raise failed("g: B kept the group's call under A too")
+			# g: WHO RANG, KEPT, sec 2054.
+			for who in ("a", "b", "c"):
+				if callers(socks[who], "@cabin").get(call) != keys["a"]:
+					raise failed("g: %s keeps cabin's call as rung by %r, not A"
+					             % (who.upper(), callers(socks[who], "@cabin").get(call)))
+			said = cli_said(cli, socks["b"], "call-history", "--peer", "@cabin")
+			if "ada called everyone in cabin" not in said:
+				raise failed("g: call-history on B said %r, not who rang" % said)
 			print("livecheck: g: A rang cabin; B and C listed it as cabin's, and each keeps it "
 			      "in cabin's history, not under A")
 

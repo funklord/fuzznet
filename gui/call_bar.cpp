@@ -168,7 +168,18 @@ bool fzn_call_bar::refresh()
 		    && fzn_rpc_group_name_of(&m_rpc->c, e->group, name, sizeof name))
 			group = QString::fromUtf8(name);
 
-		m_seen.insert(id, { who, e->state, up_at, e->kinds, group });
+		/* WHO ELSE A CALL OF SEVERAL RINGS, sec 2054: told nothing, each one
+		 * rung read "ada is calling you" until the others joined. */
+		QString others;
+		if (e->others_total) {
+			char said[(FZN_RPC_OTHERS_MAX + 1) * (FZN_RPC_PEER_NAME_MAX + 2) + 48];
+			/* "you and bo" where it rings here, "bo and cy" where rung from here. */
+			const QByteArray first = (e->state == FZN_RPC_RINGING_IN ? tr("you") : who).toUtf8();
+
+			if (fzn_rpc_call_others_words(&m_rpc->c, e, first.constData(), said, sizeof said) > 0)
+				others = QString::fromUtf8(said);
+		}
+		m_seen.insert(id, { who, e->state, up_at, e->kinds, group, others });
 		auto rank = [](int state) {
 			return state == FZN_RPC_RINGING_IN ? 3 : state == FZN_RPC_UP ? 2 : 1;
 		};
@@ -258,6 +269,7 @@ bool fzn_call_bar::refresh()
 	m_state = chosen ? chosen->state : 0;
 	m_who = chosen ? m_seen.value(m_id).who : QString();
 	m_group = chosen ? m_seen.value(m_id).group : QString();
+	m_others = chosen ? m_seen.value(m_id).others : QString();
 	m_kinds = chosen ? chosen->kinds : 0;
 	m_reached = !chosen || chosen->reached;
 	/* THE CALL UP CARRIED, whichever is shown: a second ringing here
@@ -362,6 +374,9 @@ void fzn_call_bar::say_shown()
 	 * member heard somebody the bar did not name. */
 	if (m_state == FZN_RPC_RINGING_IN && !m_group.isEmpty())
 		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(m_who, m_group, what) + under);
+	/* AND WHO ELSE IT RINGS, sec 2054. */
+	else if (m_state == FZN_RPC_RINGING_IN && !m_others.isEmpty())
+		m_said->setText(tr("%1 is calling %2 (%3)").arg(m_who, m_others, what) + under);
 	else if (m_state == FZN_RPC_RINGING_IN)
 		m_said->setText(tr("%1 is calling you (%2)").arg(m_who, what) + under);
 	/* A RING NOT YET GOT THERE SAID SO, sec 1997: "Calling bo..." until "no
@@ -372,6 +387,8 @@ void fzn_call_bar::say_shown()
 		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(m_group, what));
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_reached)
 		m_said->setText(tr("Calling %1 (%2): not reached yet...").arg(m_who, what));
+	else if (m_state == FZN_RPC_RINGING_OUT && !m_others.isEmpty())
+		m_said->setText(tr("Calling %1 (%2)...").arg(m_others, what));
 	else if (m_state == FZN_RPC_RINGING_OUT)
 		m_said->setText(tr("Calling %1 (%2)...").arg(m_who, what));
 	else

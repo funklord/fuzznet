@@ -2147,18 +2147,24 @@ int fzn_messages_told(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 
 /* THE HISTORY ROW: the bodies of up to FZN_MESSAGES_CALLS_MAX calls, newest
  * first by when each was rung. Derived from the records, so a reindex
- * clears it and the absorb that follows writes it again. */
+ * clears it and the absorb that follows writes it again. Each body of
+ * either version, walked by its version byte (sec 2054): a row written
+ * before version 2 holds version 1 bodies only, and is read as it was. */
 static size_t calls_load(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                          fzn_message_call_t out[FZN_MESSAGES_CALLS_MAX])
 {
-	uint8_t row[FZN_PUBKEY_LEN], held[FZN_MESSAGES_CALLS_MAX * FZN_MESSAGE_CALL_LEN];
-	size_t len = 0, n = 0, at;
+	uint8_t row[FZN_PUBKEY_LEN], held[FZN_MESSAGES_CALLS_MAX * FZN_MESSAGE_CALL_MAX_LEN];
+	size_t len = 0, n = 0, at, one;
 
 	if (!index_row(m, "calls", contact, 0u, row)
 	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, sizeof(held), &len))
 		return 0;
-	for (at = 0; at + FZN_MESSAGE_CALL_LEN <= len && n < FZN_MESSAGES_CALLS_MAX; at += FZN_MESSAGE_CALL_LEN)
-		if (fzn_message_call_read(held + at, FZN_MESSAGE_CALL_LEN, &out[n]))
+	/* A BODY OF NO VERSION KNOWN ends the walk: the next one's start
+	 * cannot be found past it. The row is rewritten whole at the next
+	 * call kept, and a reindex writes it again from the records. */
+	for (at = 0; at < len && n < FZN_MESSAGES_CALLS_MAX && (one = fzn_message_call_len(held + at, len - at)) != 0;
+	     at += one)
+		if (fzn_message_call_read(held + at, one, &out[n]))
 			n++;
 	return n;
 }
@@ -2170,8 +2176,8 @@ static size_t calls_load(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
 static int keep_call(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_call_t *c)
 {
 	fzn_message_call_t held[FZN_MESSAGES_CALLS_MAX + 1u];
-	uint8_t row[FZN_PUBKEY_LEN], bytes[FZN_MESSAGES_CALLS_MAX * FZN_MESSAGE_CALL_LEN];
-	size_t n = calls_load(m, contact, held), i, at;
+	uint8_t row[FZN_PUBKEY_LEN], bytes[FZN_MESSAGES_CALLS_MAX * FZN_MESSAGE_CALL_MAX_LEN];
+	size_t n = calls_load(m, contact, held), i, at, len = 0, one;
 
 	for (i = 0; i < n; i++)
 		if (memcmp(held[i].id, c->id, FZN_MESSAGE_CALL_ID_LEN) == 0) {
@@ -2190,25 +2196,26 @@ static int keep_call(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	held[at] = *c;
 	if (++n > FZN_MESSAGES_CALLS_MAX)
 		n = FZN_MESSAGES_CALLS_MAX;
-	for (i = 0; i < n; i++)
-		if (!fzn_message_call_write(&held[i], bytes + i * FZN_MESSAGE_CALL_LEN))
+	for (i = 0; i < n; i++, len += one)
+		if (!(one = fzn_message_call_write(&held[i], bytes + len, sizeof(bytes) - len)))
 			return 0;
 	return index_row(m, "calls", contact, 0u, row)
-	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, bytes, n * FZN_MESSAGE_CALL_LEN);
+	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, bytes, len);
 }
 
 fzn_messages_err_t fzn_messages_call(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                      const fzn_message_call_t *call)
 {
-	uint8_t body[FZN_MESSAGE_CALL_LEN];
+	uint8_t body[FZN_MESSAGE_CALL_MAX_LEN];
 	uint64_t before;
+	size_t len;
 
-	if (!ready(m) || !contact || !call || !fzn_message_call_write(call, body))
+	if (!ready(m) || !contact || !call || !(len = fzn_message_call_write(call, body, sizeof(body))))
 		return FZN_MESSAGES_ERR_MALFORMED;
 	before = own_head(m);
 	/* THE RECORD FIRST, as a mark's: the row is derived from it. */
 	if (fzn_node_journal_append_on(m->journal, m->issuer, FZN_MESSAGE_STREAM, m->sign, FZN_MESSAGE_CALL_KIND,
-	                               contact, body, sizeof(body), m->now(), NULL)
+	                               contact, body, len, m->now(), NULL)
 	    != FZN_NODE_JOURNAL_OK)
 		return FZN_MESSAGES_ERR_JOURNAL;
 	if (!keep_call(m, contact, call) || (took_own(m, before) && !set_cursor(m, m->issuer, own_head(m))))

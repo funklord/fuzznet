@@ -105,6 +105,10 @@ public:
 	QString who() const { return m_who; }
 	/* The group whose call is shown, or empty for a call of its own (sec 1984). */
 	QString group() const { return m_group; }
+	/* Who the call shown rings, in words, where it rings several -- "you
+	 * and bo" ringing here, "bo and cy" rung from here -- or empty for a call
+	 * of two or a group's (sec 2054). */
+	QString others() const { return m_others; }
 	bool is_video() const { return (m_kinds & 2) != 0; }
 	void on_missed(std::function<void(const QString &who, bool video)> told) { m_missed_told = told; }
 
@@ -143,7 +147,7 @@ private:
 	fzn_call_audio *m_audio;
 	fzn_call_video *m_video;
 	uint32_t m_now = 0;
-	QString m_id, m_who, m_group;
+	QString m_id, m_who, m_group, m_others;
 	int m_state = 0;
 	/* THE CALL UP, where one is, whichever is shown: a second ringing here
 	 * is shown over it, and its sound, its time and Mute and Hang up go on
@@ -161,6 +165,8 @@ private:
 		/* THE GROUP WHOSE CALL IT IS, by this user's name for it, or empty
 		 * for a call of its own (sec 1984). */
 		QString group;
+		/* WHOM IT RINGS, in words, where it rings several (sec 2054). */
+		QString others;
 	};
 	QHash<QString, seen> m_seen;
 	static QString answer_ending(const seen &up);

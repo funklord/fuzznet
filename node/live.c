@@ -64,7 +64,8 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 	memset(out, 0, sizeof(*out));
 	out->kind = (fzn_live_kind_t)fzn_call_message_kind_get(v);
 	memcpy(out->call, fzn_call_message_call_ptr(v), FZN_LIVE_CALL_LEN);
-	if (out->kind != FZN_LIVE_FRAME && len != FZN_LIVE_HEAD_LEN + fixed_body(out->kind))
+	if (out->kind != FZN_LIVE_FRAME && out->kind != FZN_LIVE_OTHERS
+	    && len != FZN_LIVE_HEAD_LEN + fixed_body(out->kind))
 		return 0;
 	switch (out->kind) {
 	case FZN_LIVE_RING:
@@ -99,6 +100,16 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 		out->from = fzn_call_participant_index_get(b);
 		out->whom = fzn_call_participant_whom_ptr(b);
 		return 1;
+	case FZN_LIVE_OTHERS:
+		/* WHOLE USERS, at least one and no more than TOTAL says: what the
+		 * schema cannot say of a run of bytes. */
+		if (fzn_call_message_body_others_view(v, &b) != SITU_OK)
+			return 0;
+		out->others_total = fzn_call_others_total_get(b);
+		out->others = fzn_call_others_whom_ptr(b);
+		out->others_n = fzn_call_others_whom_len(b) / FZN_PUBKEY_LEN;
+		return fzn_call_others_whom_len(b) % FZN_PUBKEY_LEN == 0u && out->others_n
+		       && out->others_n <= out->others_total;
 	case FZN_LIVE_FRAME:
 		if (fzn_call_message_body_frame_view(v, &b) != SITU_OK)
 			return 0;
@@ -193,6 +204,12 @@ size_t fzn_live_write(const fzn_live_word_t *w, uint8_t *out, size_t cap)
 		if (!w->whom)
 			return 0;
 		err = fzn_call_participant_build(out + at, room, w->from, w->whom, &body);
+		break;
+	case FZN_LIVE_OTHERS:
+		if (!w->others || !w->others_n || w->others_n > FZN_LIVE_OTHERS_MAX || w->others_n > w->others_total)
+			return 0;
+		err = fzn_call_others_build(out + at, room, w->others_total, w->others,
+		                            (uint32_t)(w->others_n * FZN_PUBKEY_LEN), &body);
 		break;
 	/* THE LOCAL LEG'S, sec 1113: a channel asked for, and a whole frame. */
 	case FZN_LIVE_MEDIA_OPEN:
