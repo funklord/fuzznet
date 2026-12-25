@@ -1581,6 +1581,7 @@ static int node_line(const char *e, size_t e_len, fzn_rpc_inbox_entry_t *out, ui
 	             : f_len == 13 && !memcmp(f, "not-delivered", 13) ? FZN_RPC_LINE_NOT_DELIVERED
 	             : f_len == 4 && !memcmp(f, "read", 4)             ? FZN_RPC_LINE_READ
 	             : f_len == 6 && !memcmp(f, "unsent", 6)           ? FZN_RPC_LINE_UNSENT
+	             : f_len == 9 && !memcmp(f, "taken-out", 9)        ? FZN_RPC_LINE_TAKEN_OUT
 	                                                            : FZN_RPC_LINE_NONE;
 	if (!node_field(&p, end, &f, &f_len) || !node_u64(f, f_len, &out->stime) ||
 	    !node_field(&p, end, &f, &f_len) || !node_u64(f, f_len, &out->rtime) ||
@@ -1880,6 +1881,7 @@ static int newest_all_text(fzn_rpc_t *c, fzn_rpc_newest_entry_t *out, size_t cap
 			         : f_len == 5 && !memcmp(f, "shell", 5)   ? FZN_RPC_NEWEST_SHELL
 			         : f_len == 4 && !memcmp(f, "call", 4)    ? FZN_RPC_NEWEST_CALL
 			         : f_len == 6 && !memcmp(f, "unsent", 6)  ? FZN_RPC_NEWEST_UNSENT
+			         : f_len == 9 && !memcmp(f, "taken-out", 9) ? FZN_RPC_NEWEST_TAKEN_OUT
 			                                                  : FZN_RPC_NEWEST_NONE;
 			/* THE TEXT is the rest, escaped; empty for none. */
 			const char *t = q <= stop ? q : stop;
@@ -18152,7 +18154,7 @@ static void conversations_each(void *ctx, const uint8_t *msg, size_t len) {
 		fzn_rpc_delivery_list_resp_t *out = a->deliveries;
 		const uint8_t state = fzn_messages_local_line_row_state_get(b);
 		if (fzn_messages_local_line_row_group_get(b) || !fzn_messages_local_line_row_outgoing_get(b)
-		    || state == FZN_RPC_LINE_SETTLED || state == FZN_RPC_LINE_UNSENT
+		    || state == FZN_RPC_LINE_SETTLED || state == FZN_RPC_LINE_UNSENT || state == FZN_RPC_LINE_TAKEN_OUT
 		    || out->count >= FZN_RPC_DELIVERY_LIST_MAX)
 			return;
 		fzn_rpc_delivery_entry_t *d = &out->entries[out->count++];

@@ -91,7 +91,7 @@ static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 
 	(void)ctx;
 	if ((slot != FZN_PERSIST_CONTACT_DEVICE && slot != FZN_PERSIST_CONTACT_REVOCATION
-	     && slot != FZN_PERSIST_CONTACT_ESTATE && slot != FZN_PERSIST_CONTACT_HEARD)
+	     && slot != FZN_PERSIST_CONTACT_ESTATE && slot != FZN_PERSIST_CONTACT_HEARD && slot != FZN_PERSIST_LINE_FROM)
 	    || len > sizeof(rows[0].bytes))
 		return 0;
 	for (i = 0; i < ROWS; i++) {
@@ -1822,6 +1822,76 @@ static void test_heard_and_told(void)
 	      "an empty record is taken, or one told is taken for news");
 }
 
+/* WHAT A TOLD LINE'S TAKER IS HANDED, and answers. */
+static uint8_t line_device[32], line_id[16], line_answer;
+static char line_text[600];
+static size_t line_len;
+static uint64_t line_stime;
+
+static uint8_t line_taken(void *ctx, const uint8_t device_key[32], const uint8_t id[16], uint64_t stime, const char *text,
+                          size_t len)
+{
+	(void)ctx;
+	memcpy(line_device, device_key, 32u);
+	memcpy(line_id, id, 16u);
+	line_stime = stime;
+	line_len = len < sizeof(line_text) ? len : sizeof(line_text);
+	memcpy(line_text, text, line_len);
+	return line_answer;
+}
+
+/* LINES TOLD BACK, sec 2043: which device delivered a line is kept by line and read back, and
+ * no other line's; how far a device was told reads all zero until kept, back whole after, and
+ * so again once forgotten; a line told is handed on whole and answered as its taker says, an
+ * answer about another line read as none. */
+static void test_lines_told_back(void)
+{
+	static const uint8_t id[16] = { 1, 2, 3 }, other_id[16] = { 9 };
+	uint8_t from[32], request[FZN_CONTACT_DEVICES_LINE_TOLD_MAX + 1u], reply[32];
+	fzn_contact_lines_told_t t, back;
+	uint64_t filed = 0;
+	size_t len = 0, n;
+	int seen = 0;
+
+	memset(rows, 0, sizeof(rows));
+	CHECK(fzn_contact_line_from_keep(&STORE, &HASH, owner, id, phone, 1234u)
+	              && fzn_contact_line_from_get(&STORE, &HASH, owner, id, from, &filed) && !memcmp(from, phone, 32u)
+	              && filed == 1234u && !fzn_contact_line_from_get(&STORE, &HASH, owner, other_id, from, NULL)
+	              && !fzn_contact_line_from_get(&STORE, &HASH, other, id, from, NULL),
+	      "which device delivered a line does not read back, or reads back for another line");
+	CHECK(fzn_contact_lines_told_get(&STORE, &HASH, phone, &back) && !back.done && !back.told && !back.begun,
+	      "a device never told of reads as told of");
+	memset(&t, 0, sizeof(t));
+	t.done = 1;
+	t.told = 7u;
+	t.begun = 1;
+	t.at = 42u;
+	memcpy(t.device, other, 32u);
+	t.seq = 99u;
+	CHECK(fzn_contact_lines_told_put(&STORE, &HASH, phone, &t) && fzn_contact_lines_told_get(&STORE, &HASH, phone, &back)
+	              && back.done == 1 && back.told == 7u && back.begun == 1 && back.at == 42u
+	              && !memcmp(back.device, other, 32u) && back.seq == 99u,
+	      "how far a device was told does not read back whole");
+	CHECK(fzn_contact_lines_told_forget(&STORE, &HASH, phone) && fzn_contact_lines_told_get(&STORE, &HASH, phone, &back)
+	              && !back.done && !back.told,
+	      "a device kept again is not told of afresh");
+	CHECK(fzn_contact_devices_line_told(phone, id, 5555u, "night", 5u, request, sizeof(request), &len)
+	              && len == 2u + 32u + 16u + 8u + 2u + 5u
+	              && !fzn_contact_devices_line_told(phone, id, 1u, line_text, 513u, request, sizeof(request), &len),
+	      "a line is not told, or one past its length is");
+	(void)fzn_contact_devices_line_told(phone, id, 5555u, "night", 5u, request, sizeof(request), &len);
+	line_answer = FZN_CONTACT_LINE_FILED;
+	n = fzn_contact_devices_line_told_answer(request, len, line_taken, NULL, reply, sizeof(reply));
+	CHECK(n == FZN_CONTACT_DEVICES_LINE_TAKEN_LEN && !memcmp(line_device, phone, 32u) && !memcmp(line_id, id, 16u)
+	              && line_stime == 5555u && line_len == 5u && !memcmp(line_text, "night", 5u)
+	              && fzn_contact_devices_line_taken_reply(reply, n, id) == FZN_CONTACT_LINE_FILED
+	              && fzn_contact_devices_line_taken_reply(reply, n, other_id) == -1,
+	      "a line told is not handed on whole, or its answer not read as given");
+	CHECK(!fzn_contact_devices_line_told_answer(request, len - 1u, line_taken, NULL, reply, sizeof(reply))
+	              && !fzn_contact_devices_told_answer(request, len, told_taken, &seen, reply, sizeof(reply)),
+	      "a line told short of its text is taken, or a line told is taken for a record");
+}
+
 int main(void)
 {
 	test_news();
@@ -1853,6 +1923,7 @@ int main(void)
 	test_a_root_setting_of_k();
 	test_every_cut_key_listed();
 	test_heard_and_told();
+	test_lines_told_back();
 	if (failures) {
 		fprintf(stderr, "node contact_devices_test: %d of %d checks failed\n", failures, checks);
 		return 1;

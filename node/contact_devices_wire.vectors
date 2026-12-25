@@ -10,3 +10,5 @@ fzn_contact_devices_taken taken 0B 1E 01
 fzn_contact_devices_query hosts 0B 1F 00 00
 fzn_contact_devices_news news 0B 48
 fzn_contact_devices_told record 0B 49 01 02 03
+fzn_contact_devices_line_told line 0B 4A 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 00 00 01 8B 00 00 00 00 00 02 68 69
+fzn_contact_devices_line_taken filed 0B 4B 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 01

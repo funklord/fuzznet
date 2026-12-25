@@ -4863,6 +4863,10 @@ static int do_inbox(const cli_opts_t *o) {
 		 * directions have to be unmistakable in a log that now
 		 * carries both. */
 		const char *dir = e->outgoing ? " -> " : " <- ";
+		/* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, told back by the contact
+		 * (fuzznet sec 2043): never said as theirs. */
+		const char *whose = e->outgoing && e->state == FZN_RPC_LINE_TAKEN_OUT
+		                            ? "  (sent from a device you took out, not by you)" : "";
 		/* The message text is peer-supplied and only UTF-8-validated,
 		 * so a control character in it would reach this plain terminal
 		 * live (fuzzypickles sec 28's display side); render it caret-safe. The name
@@ -4871,11 +4875,11 @@ static int do_inbox(const cli_opts_t *o) {
 		line_shown(e->text, shown, sizeof shown);
 		fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe);
 		if (e->sender_name_len > 0) {
-			printf("%s%s: %s\n", dir, e->sender_name, safe);
+			printf("%s%s: %s%s\n", dir, e->sender_name, safe, whose);
 		} else {
 			printf("%s", dir);
 			print_hex(e->sender_host_pubkey, sizeof(e->sender_host_pubkey));
-			printf(": %s\n", safe);
+			printf(": %s%s\n", safe, whose);
 		}
 	}
 	if (more)

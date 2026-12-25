@@ -188,6 +188,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "a machine somebody here logged in at, its code and no password";
 	case FZN_PERSIST_CONTACT_HEARD:
 		return "a contact's device dropped as taken out, asked for their estate's records still";
+	case FZN_PERSIST_LINE_FROM:
+		return "which device of a contact's delivered a line filed here, to tell them if it is taken out";
 	}
 	*known = 0;
 	return "an unknown slot";

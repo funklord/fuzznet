@@ -245,6 +245,18 @@ int fzn_messages_held(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 int fzn_messages_written_lately(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                 uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
 
+/* WHO WROTE THE LINE (`contact`, `direction`, `id`) as kept here, and whether its text is
+ * open here: 1 with them, 0 for a line not kept. */
+int fzn_messages_line_writer(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                             const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t device[FZN_PUBKEY_LEN], int *readable);
+
+/* A SHELL OPENED WITH TEXT TOLD, sec 2043: a line kept here whose month's key never came --
+ * a device's taken out, its record taken in before it was -- kept open with the text a
+ * contact who has it told. A line open already, or of a trimmed month, keeps what it has, OK.
+ * MALFORMED for a line not kept. The text is the teller's word, as the line is marked. */
+fzn_messages_err_t fzn_messages_line_open(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                                          const uint8_t id[FZN_MESSAGE_ID_LEN], const char *text, size_t len);
+
 /* MARK the line (`contact`, `direction`, `id`) with `state`, as a record,
  * and make it the line's state here. */
 fzn_messages_err_t fzn_messages_mark(const fzn_messages_t *m,

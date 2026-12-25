@@ -113,6 +113,7 @@ typedef enum fzn_messages_local_kind {
 	FZN_MESSAGES_LOCAL_KIND_SHELL = 4,
 	FZN_MESSAGES_LOCAL_KIND_CALL = 5,
 	FZN_MESSAGES_LOCAL_KIND_UNSENT = 6,
+	FZN_MESSAGES_LOCAL_KIND_TAKEN_OUT = 7,
 } fzn_messages_local_kind_t;
 
 /** Whether a value names a member of kind (section 8.7).
@@ -127,6 +128,7 @@ static inline int fzn_messages_local_kind_is_known(fzn_messages_local_kind_t val
 	case FZN_MESSAGES_LOCAL_KIND_SHELL:
 	case FZN_MESSAGES_LOCAL_KIND_CALL:
 	case FZN_MESSAGES_LOCAL_KIND_UNSENT:
+	case FZN_MESSAGES_LOCAL_KIND_TAKEN_OUT:
 		return 1;
 	default:
 		return 0;
@@ -1452,7 +1454,7 @@ static inline void fzn_messages_local_line_row_outgoing_set(situ_view_t view, ui
 	(situ_base(view))[49u] = (uint8_t)value;
 }
 
-#define FZN_MESSAGES_LOCAL_LINE_ROW_STATE_VALUE_MAX 6u
+#define FZN_MESSAGES_LOCAL_LINE_ROW_STATE_VALUE_MAX 7u
 
 /** line_row.state : u8  at AbsoluteStatic(0x32)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -4560,7 +4562,7 @@ static inline situ_err_t fzn_messages_local_message_body_line_row_view(situ_view
 
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_OUTGOING_VALUE_MAX 1u
 
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_STATE_VALUE_MAX 6u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_STATE_VALUE_MAX 7u
 
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINE_ROW_READABLE_VALUE_MAX 1u
 

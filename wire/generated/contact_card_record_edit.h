@@ -244,6 +244,91 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_told_edit_d
 	return SITU_OK;
 }
 
+/* `fzn_contact_devices_line_told`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t type;
+	uint8_t device[32u];
+	uint8_t id[16u];
+	uint64_t stime;
+	uint16_t text_len;
+	const uint8_t *text;	/* into your backing */
+	uint32_t text_span;
+} fzn_contact_card_record_fzn_contact_devices_line_told_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_line_told_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_contact_card_record_fzn_contact_devices_line_told_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_contact_card_record_fzn_contact_devices_line_told_text_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_line_told_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_contact_card_record_fzn_contact_devices_line_told_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_contact_card_record_fzn_contact_devices_line_told_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_contact_card_record_fzn_contact_devices_line_told_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->version = (uint8_t)fzn_contact_card_record_fzn_contact_devices_line_told_version_get(view);
+	out->type = (uint8_t)fzn_contact_card_record_fzn_contact_devices_line_told_type_get(view);
+	{
+		const uint8_t *from = fzn_contact_card_record_fzn_contact_devices_line_told_device_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->device[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_contact_card_record_fzn_contact_devices_line_told_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->stime = (uint64_t)fzn_contact_card_record_fzn_contact_devices_line_told_stime_get(view);
+	out->text_len = (uint16_t)fzn_contact_card_record_fzn_contact_devices_line_told_text_len_get(view);
+	out->text_span = fzn_contact_card_record_fzn_contact_devices_line_told_text_len(view);
+	out->text     = backing + at;
+	for (uint32_t i = 0u; i < out->text_span; i++) {
+		backing[at + i] = fzn_contact_card_record_fzn_contact_devices_line_told_text_ptr(view)[i];
+	}
+	at += out->text_span;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `fzn_contact_devices_listed`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

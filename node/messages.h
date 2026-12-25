@@ -159,6 +159,10 @@ typedef struct fzn_node_messages {
 	/* SET BY A WRITE THROUGH THE VERBS, sec 528, so the daemon pushes it
 	 * now rather than at its next round; the daemon clears it. */
 	int fresh;
+	/* THE LINE A CONTACT'S DELIVERY LAST FILED HERE NEW, sec 2043: `filed_new` set with its id,
+	 * for the daemon to note which device of theirs delivered it; the daemon clears it. */
+	uint8_t filed[16];
+	int filed_new;
 	/* EACH LINE'S ITEM, by conversation and month (sec 564): kept as lines
 	 * are taken, so a device away past the journal's window is handed them
 	 * by `fzn_reconcile_buckets`. `m.items` points here. */
@@ -435,6 +439,25 @@ size_t fzn_node_messages_contact(fzn_node_messages_t *nm, const uint8_t contact[
                                  int keeps, const uint8_t *request, size_t request_len,
                                  uint8_t *reply, size_t reply_cap);
 
+/*
+ * A LINE SENT IN THIS USER'S NAME FROM A DEVICE TAKEN OUT, sec 2043, told by the contact
+ * `contact` that filed it: kept in that conversation as an OUT line marked TAKEN_OUT -- the
+ * mark written first, so the line is never owed, delivered, read or listed as this user's
+ * own, and the user's other devices take both by the journal. `keeps` as for a delivery.
+ * FZN_NODE_MESSAGES_TOLD_FILED when kept now; _OWN when a line of this user's holds that id
+ * already, which stands; _MARKED when held already so marked; _REFUSED when this host keeps
+ * none of that conversation, or the store would not keep it. ONE `device` WROTE AND THIS HOST
+ * TOOK IN before it was out, its key never come, is a shell nobody here could read: marked
+ * so and opened with the text told, FILED.
+ */
+#define FZN_NODE_MESSAGES_TOLD_REFUSED 0u
+#define FZN_NODE_MESSAGES_TOLD_FILED 1u
+#define FZN_NODE_MESSAGES_TOLD_OWN 2u
+#define FZN_NODE_MESSAGES_TOLD_MARKED 3u
+uint8_t fzn_node_messages_taken_out(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], int keeps,
+                                    const uint8_t device[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                                    uint64_t stime, const char *text, size_t len);
+
 /* ONE MEMBER A SETTLEMENT ASKS, sec 615: its key, and how to reach it --
  * `ask` NULL for a member this node cannot reach, which never answers. */
 typedef struct fzn_node_messages_member {
@@ -492,7 +515,8 @@ fzn_messages_err_t fzn_node_messages_settle(fzn_node_messages_t *nm,
  * `get message WHO unread` answers `ok COUNT MORE`, MORE 1 when the count
  * is a floor. A listing answers `ok FROM SHOWN MORE` then each line as
  * KEY,NAME,ID,DIRECTION,STATE,STIME,WRITTEN,READABLE,TEXT -- NAME `-` for a
- * key no contact holds, STATE `-` for none, TEXT escaped -- as many as fit;
+ * key no contact holds, STATE `-` for none or a word (`taken-out` for a line sent in this
+ * user's name from a device taken out, sec 2043), TEXT escaped -- as many as fit;
  * the next page is asked FROM + SHOWN. In a listing a word of digits
  * alone is FROM, unless it is a whole key's 64 hex digits, which is WHO.
  */
@@ -512,7 +536,8 @@ enum {
 	FZN_NODE_NEWEST_STICKER = 3,
 	FZN_NODE_NEWEST_SHELL = 4,
 	FZN_NODE_NEWEST_CALL = 5, /* a call newer than any line, sec 1270 */
-	FZN_NODE_NEWEST_UNSENT = 6 /* taken back by its sender, sec 1284 */
+	FZN_NODE_NEWEST_UNSENT = 6, /* taken back by its sender, sec 1284 */
+	FZN_NODE_NEWEST_TAKEN_OUT = 7 /* sent from a device taken out, told back, sec 2043 */
 };
 typedef struct fzn_node_newest {
 	const uint8_t *key;

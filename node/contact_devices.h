@@ -788,4 +788,67 @@ uint8_t fzn_contact_estate_k(const fzn_contact_estate_t *e);
 
 void fzn_contact_estate_close(fzn_contact_estate_t *e);
 
+/* ---- lines told back, sec 2043 ---------------------------------------------------------
+ *
+ * A thief on a device of a contact's writes to this host in its person's name. Their own
+ * devices take nothing from it once it is out, so only this host holds those lines, and the
+ * person cannot say they were not theirs. So each line a contact's device delivers is noted
+ * with that device, and once the contact's estate takes the device out, the lines it filed
+ * from it are told to the contact's hosts that stand, newest first, until one answers that a
+ * line of the person's own holds that id -- the device's stream was theirs up to there, and
+ * taken in in order -- or the conversation ends. They keep each as sent from a device taken
+ * out, never as their own. */
+
+/* LINE_TOLD and LINE_TAKEN, `node/contact_devices_wire.situ`. */
+#define FZN_CONTACT_DEVICES_LINE_TOLD 74u
+#define FZN_CONTACT_DEVICES_LINE_TAKEN 75u
+#define FZN_CONTACT_DEVICES_LINE_TAKEN_LEN 19u
+#define FZN_CONTACT_DEVICES_LINE_TOLD_MAX (2u + 32u + 16u + 8u + 2u + 512u)
+/* What became of a line told, as LINE_TAKEN says: node/messages.h's TOLD outcomes. */
+#define FZN_CONTACT_LINE_REFUSED 0u
+#define FZN_CONTACT_LINE_FILED 1u
+#define FZN_CONTACT_LINE_OWN 2u
+#define FZN_CONTACT_LINE_MARKED 3u
+
+/* WHICH DEVICE DELIVERED `contact`'s LINE `id` HERE, and when this host filed it, in ms: kept
+ * in FZN_PERSIST_LINE_FROM under a hash of the two. 1 kept or found, 0 not. */
+int fzn_contact_line_from_keep(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                               const uint8_t id[16], const uint8_t device[FZN_PUBKEY_LEN], uint64_t filed_ms);
+int fzn_contact_line_from_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                              const uint8_t id[16], uint8_t device[FZN_PUBKEY_LEN], uint64_t *filed_ms);
+
+/* HOW FAR A DEVICE TAKEN OUT HAS BEEN TOLD OF: done once told whole; how many lines were
+ * taken; and the place in the conversation of the last line taken, newest first, as
+ * `fzn_messages_place_t` holds one (`begun` 0: from the newest). Kept in
+ * FZN_PERSIST_LINE_FROM under a hash of the device; none kept reads as all zero. */
+typedef struct fzn_contact_lines_told {
+	int done;
+	uint32_t told;
+	int begun;
+	uint64_t at;
+	uint8_t device[FZN_PUBKEY_LEN];
+	uint64_t seq;
+} fzn_contact_lines_told_t;
+
+int fzn_contact_lines_told_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                               fzn_contact_lines_told_t *out);
+int fzn_contact_lines_told_put(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                               const fzn_contact_lines_told_t *t);
+/* FORGOTTEN, for a device kept again: taken out a second time, it is told of from the newest
+ * once more. 1 gone, or never kept. */
+int fzn_contact_lines_told_forget(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN]);
+
+/* LINE_TOLD into `request` (FZN_CONTACT_DEVICES_LINE_TOLD_MAX): 1 when written. */
+int fzn_contact_devices_line_told(const uint8_t device[FZN_PUBKEY_LEN], const uint8_t id[16], uint64_t stime, const char *text,
+                                  size_t len, uint8_t *request, size_t cap, size_t *request_len);
+/* A LINE_TOLD, answered: `take` is handed the device, the line's id, its time and its text, and
+ * says what became of it (FZN_CONTACT_LINE_*). 0 for anything that is not one. */
+size_t fzn_contact_devices_line_told_answer(const uint8_t *request, size_t request_len,
+                                            uint8_t (*take)(void *ctx, const uint8_t device[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                                            uint64_t stime, const char *text, size_t len),
+                                            void *ctx, uint8_t *reply, size_t reply_cap);
+/* LINE_TAKEN read: the outcome for the line `id`, or -1 for anything else -- a host before
+ * this, which answers something else or nothing. */
+int fzn_contact_devices_line_taken_reply(const uint8_t *reply, size_t reply_len, const uint8_t id[16]);
+
 #endif /* FZN_NODE_CONTACT_DEVICES_H */

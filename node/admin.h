@@ -309,6 +309,9 @@ typedef struct fzn_node_admin {
 	size_t (*messages_contact)(void *ctx, const uint8_t *sender, const uint8_t *request,
 	                           size_t request_len, uint8_t *reply, size_t reply_cap);
 	void *messages_contact_ctx;
+	/* THE DEVICE that hook is answering, while it is: which of the contact's
+	 * delivered the line, noted for sec 2043. */
+	const uint8_t *messages_contact_from;
 	/* A CONTACT'S OFFER OF ITS USER'S DEVICES, or its query for this
 	 * estate's hosts, sec 614: `owner` is the contact the sender speaks
 	 * for. 0 for what is not one. Contacts only; a member's query for the

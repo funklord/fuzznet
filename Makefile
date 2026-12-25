@@ -9680,8 +9680,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_far_card.py $(BUILD_DIR)/faults/fuzznetd
 	@# AND AS THE GROUPS THEY ARE IN SEE IT, sec 1977.
 	@TMPDIR=/dev/shm timeout 660 python3 tool/live_first_host_group.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
-	@# A STOLEN DEVICE THAT PUT THE OTHERS OUT, AS A FRIEND SEES IT once they win, sec 2032.
-	@TMPDIR=/dev/shm timeout 960 python3 tool/live_stolen_friend.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A STOLEN DEVICE THAT PUT THE OTHERS OUT, AS A FRIEND SEES IT once they win, and what it sent, secs 2032 and 2043.
+	@TMPDIR=/dev/shm timeout 1260 python3 tool/live_stolen_friend.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY ALARM CHECK ON AND OFF through its refusal point, sec 1823.

@@ -59,6 +59,7 @@ enum kind : u8 {
 	shell   = 4,   // its month's key is gone: nothing to show
 	call    = 5,   // a call, newer than any line (sec 1270)
 	unsent  = 6,   // taken back by its sender (sec 1284)
+	taken_out = 7, // sent from a device taken out, told back (sec 2043)
 	default = error,
 }
 
@@ -148,7 +149,7 @@ struct lines_who {
 // newest_row's, for a group member's incoming line. STATE the node's mark on
 // this user's own line (messages/line.h): 0 none yet, 1 delivered, 2
 // settled, 3 handed over, 4 not delivered, 6 taken back by its sender
-// (sec 1284). READABLE 0 a shell, its month's
+// (sec 1284), 7 sent from a device taken out (sec 2043). READABLE 0 a shell, its month's
 // key gone, TEXT then empty. The times are the sender's and the writing
 // device's, in ms.
 struct line_row {
@@ -156,7 +157,8 @@ struct line_row {
 	u8   id[16];
 	u8   group [max = 1];
 	u8   outgoing [max = 1];
-	u8   state [max = 6];                // 5 read, as told (sec 1269); 6 unsent (sec 1284)
+	u8   state [max = 7];                // 5 read, as told (sec 1269); 6 unsent (sec 1284);
+	                                     // 7 sent from a device taken out (sec 2043)
 	u8   readable [max = 1];
 	u64  stime_ms;
 	u64  written_ms;

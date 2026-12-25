@@ -115,6 +115,9 @@ extern "C" {
  * on every line, it took back what was never given (fuzzypickles' walk,
  * 20261224T0251Z). */
 #define ROLE_REACTED (Qt::UserRole + 10)
+/* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, told back by the contact (sec 2043):
+ * not theirs, so neither changed nor taken back as theirs. */
+#define ROLE_TAKEN_OUT (Qt::UserRole + 11)
 /* WHAT A LINE IS, sec 1765, as it was sent but for what it answers: to copy or
  * send on. Empty for one taken back. */
 #define ROLE_RAW (Qt::UserRole + 42)
@@ -431,6 +434,8 @@ QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigne
 		return QObject::tr(" (sending)");
 	case FZN_RPC_LINE_UNSENT:
 		break;
+	case FZN_RPC_LINE_TAKEN_OUT:
+		return QObject::tr(" (sent from a device you took out, not by you)");
 	}
 	return QString();
 }
@@ -1178,9 +1183,16 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	}
 	const QString said = shown_words(l, about);
 	const QString state = state_words(l, about.group ? h.read_by : 0u);
+	/* A DEVICE TAKEN OUT IS NOT "You", sec 2043: what it sent in this user's name is said as its. */
+	const bool taken_out = l->outgoing && l->state == FZN_RPC_LINE_TAKEN_OUT;
 	auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
-	                                         .arg(when_words(now, l->stime), l->outgoing ? tr("You") : writer, said)
+	                                         .arg(when_words(now, l->stime),
+	                                              taken_out     ? tr("A device you took out")
+	                                              : l->outgoing ? tr("You")
+	                                                            : writer,
+	                                              said)
 	                                 + state);
+	item->setData(ROLE_TAKEN_OUT, taken_out);
 	item->setData(ROLE_ID, id_of(l));
 	item->setData(ROLE_AT, (qulonglong)l->stime);
 	item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
@@ -2185,7 +2197,8 @@ bool fzn_conversation_view::may_edit(const QListWidgetItem *item) const
 	const qulonglong now = m_now ? m_now : (qulonglong)time(NULL);
 
 	if (!item || item->data(ROLE_ID).toByteArray().size() != (int)FZN_MESSAGE_ID_LEN || item->data(ROLE_IN).toBool()
-	    || item->data(ROLE_UNSENT).toBool() || !item->data(ROLE_FILE).toByteArray().isEmpty()
+	    || item->data(ROLE_UNSENT).toBool() || item->data(ROLE_TAKEN_OUT).toBool()
+	    || !item->data(ROLE_FILE).toByteArray().isEmpty()
 	    || !item->data(ROLE_STICKER).toByteArray().isEmpty() || item->data(ROLE_RAW).toByteArray().isEmpty())
 		return false;
 	const qulonglong sent = item->data(ROLE_AT).toULongLong();
@@ -2342,7 +2355,8 @@ bool fzn_conversation_view::may_unsend(const QListWidgetItem *item)
 	const qulonglong now = m_now ? m_now : (qulonglong)time(NULL);
 	fzn_rpc_config_get_resp_t on;
 
-	if (id.size() != (int)FZN_MESSAGE_ID_LEN || item->data(ROLE_IN).toBool() || item->data(ROLE_UNSENT).toBool())
+	if (id.size() != (int)FZN_MESSAGE_ID_LEN || item->data(ROLE_IN).toBool() || item->data(ROLE_UNSENT).toBool()
+	    || item->data(ROLE_TAKEN_OUT).toBool())
 		return false;
 	const qulonglong sent = item->data(ROLE_AT).toULongLong();
 	memset(&on, 0, sizeof on);

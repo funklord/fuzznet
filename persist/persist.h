@@ -461,13 +461,20 @@ typedef enum fzn_persist_slot {
 	 * estate's own outcome puts it back. CORE: lost, a friend goes by a
 	 * thief's word for good. `node/contact_devices.h` keeps it. sec 2032. */
 	FZN_PERSIST_CONTACT_HEARD = 79u,
+	/* Per line a contact delivered and this host filed, keyed by a hash of the
+	 * conversation and the line's id: which device of theirs delivered it and
+	 * when, so that once their estate takes that device out its lines can be
+	 * told back to them as sent from it (`*.told` rows say how far). STORE:
+	 * lost, a device taken out is not told of what it sent here. Kept by
+	 * fuzznetd (`node/daemon.c`). sec 2043. */
+	FZN_PERSIST_LINE_FROM = 80u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 80u
+#define FZN_PERSIST_SLOT_END 81u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

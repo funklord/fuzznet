@@ -99935,10 +99935,10 @@ signature.
 
 **Left:**
 
-- **E**: what the thief sent in funk's name after the mark (B holds "night: thief" as funk's) is
-  at no device of funk's, so funk cannot say "that was not me". The way is the same as TOLD's: B,
-  dropping a device as taken out, tells funk's kept hosts the lines it filed from it after its
-  line, and they file them as written by a device taken out, not theirs. Not built here.
+- **E**: what the thief sent in funk's name after the mark (B holds "night: thief" as funk's) was
+  at no device of funk's, so funk could not say "that was not me". Built in sec 2043
+  (#taken-out-lines): B tells funk's hosts the lines it filed from a device dropped as taken out,
+  and they keep them as sent from it, never as funk's.
 - A heard host is asked every round while its contact stands, the thief's too, for good; a
   thief that never answers costs a talk's timeout a round.
 - fuzzypickles' items B, C, D and F to K are not this section's.
@@ -100908,3 +100908,102 @@ newcomers; then 9 of 9 in 86 s. 150 lines from the first ten in four minutes, co
 minutes on -- at master 4 of 1500 deliveries never came at 10 and 1649 of 4500 at 30, each
 logged as passed over; then 0 of 1500 at 10 and 0 of 4500 at 30, where 280 lines waited for
 their host and came. Not measured again over sec 2040's payload.
+
+## 2043. What a device taken out sent in its person's name, told back and kept as not theirs, 2026-12-25 {#taken-out-lines}
+
+Status:  settled 2026-12-25
+Decides: taken-out-lines
+
+**The fault, before fuzzypickles 0.10-015** (their item E, sec 2032's walk). At night the thief
+on funk's phone F3 wrote to his friend B; B filed it as funk's. funk's laptop F1 and desktop F2
+take nothing from F3 once it is out (`is_device` in `fzn_messages_file`, and the absorb), so the
+line was at B and at the thief and at no device of funk's: funk could not see it, nor tell B
+"that was not me".
+
+**Now, at the friend, the host that filed a line:**
+
+- **Which device delivered it is noted** (`FZN_PERSIST_LINE_FROM`, 80, store, rank user): a row
+  per line filed new, under a hash of the conversation and the line's id -- the device and
+  when, by B's clock. The admin hook names the device (`messages_contact_from`); the store's own
+  row of the line is B's record and says nothing of it.
+- **Once that device is dropped as taken out** (sec 2032's heard slot), a talk with a host of the
+  contact that stands -- never the device itself, nor a host taken on its word -- tells its
+  lines (`lines_device_pick`), LINE_TOLD (74) answered LINE_TAKEN (75), newest first, a line at
+  a time: at most 32 told and 512 looked at in a talk, how far kept in a row of its own (`fzn
+  lines told`), so a deep conversation goes on at the next round. **It stops** at the oldest, or
+  where the answer is that a line of the person's own holds that id: the device's stream was
+  theirs up to there, and their devices take a stream in in order, so what is older they hold.
+  A refusal -- not out there yet, or no conversation kept -- is asked again next round from the
+  same place. A device kept again is told of afresh should it go again.
+
+**At the person's host told:**
+
+- **Kept only for a key that was this estate's and is out now** (`own_device_out`): no member
+  now, and marked lost here, or taken out by the set's records or as a device. Anything else is
+  refused, so a friend cannot make the person's own words not theirs.
+- **Kept as an OUT line marked TAKEN_OUT** (`fzn_node_messages_taken_out`; state 6 in
+  `messages/line.h`), **the mark written first**: never owed a delivery or a settling, never read
+  nor listed as the person's, and no later mark moves it (as UNSENT's). The journal carries line
+  and mark to the person's other devices as any line. A line of theirs by that id stands. An
+  unsend of it is refused: it is not theirs to take back.
+- **A shell of the device's own, taken in before it was out** -- the person's host synced with
+  the thief once on starting, before the person took it out, and the thief's key never came --
+  is held already and was listed as the person's, unreadable. It is marked so and opened with
+  the text told (`fzn_messages_line_open`): found on the NAS, where one run in two of the live
+  test met it and the friend's walk stopped at it as "a line of their own".
+- **Said where a line is shown:** `list message` STATE `taken-out`; `list message newest` KIND
+  `taken-out`; the local leg's line state and newest kind 7 (`FZN_RPC_LINE_TAKEN_OUT`,
+  `FZN_RPC_NEWEST_TAKEN_OUT`); the CLI's `inbox`, "(sent from a device you took out, not by
+  you)"; the conversation window writes "A device you took out" for the writer, says the same
+  after it, and offers neither edit nor unsend; the conversations list "a device you took out:
+  TEXT". **And the person is told**: `fzn.messages.taken-out.` and the friend's first 8 hex,
+  warning, at the host told, for a day after the last -- "a device you took out sent 1 line(s)
+  to bob in your name. They are in your conversation with bob, marked as sent from a device you
+  took out: tell bob they were not from you".
+
+**The wire.** `contact_devices_wire.situ` gains the two messages, compatible: a host of before
+answers neither, and is asked again each round. `line_record.situ`'s state gains `taken_out`,
+which situc calls breaking: an older build refuses that mark and skips it, and lists the line as
+the person's, still being sent -- it does not send it, its writer being a host that stands.
+`messages_local.situ`'s kind and line state likewise. Wire changes are free here (sec 924).
+
+*Rejected:* the friend cutting by time -- when a device was stolen is the person's word (the lost
+mark, sec 1831), never sent, and a trusted set's record carries no time; telling every line filed
+since some moment -- a line of the person's still on its way between their own devices would be
+marked as not theirs; the lines kept apart in a slot of their own -- the person reads
+conversations, and the journal already carries a line and its mark to every device; the lines'
+own reconcile (bucket items) -- the friend holds no item the device signed, only its own record
+of the line.
+
+**Measured:** in `tool/live_stolen_friend.py` F1 and F2 held the thief's line, marked, and F1
+said it, when f first looked -- 71 s after B had F3 dropped, of which d's watch for the thief took
+70 (one run): a round of 60 s at most for B to talk to a host of funk's.
+
+**Left:**
+
+- **While a thief holds sway at a friend** (sec 2032's b, before the person wins), the friend
+  tells the thief the lines the person's own devices delivered to it, and the thief's side keeps
+  them as from devices taken out: seen in the run, F1's line told to F3, which held it already.
+  The thief held such lines unless written while it was off. Closing it needs the friend to know
+  which side is the person, which it cannot: whether to tell only once a contact's estate has
+  stood unchanged a while is the holder's to decide.
+- The alarm stands in memory for a day at the host told; the person's other devices show the
+  lines and raise nothing, and a restart forgets it.
+- **In that race** the host told opens the shell, and another of the person's that took the
+  record in too shows it marked and unreadable. And where the key came as well before the device
+  was taken out, the thief's line is readable there, stands as the person's own, and ends the
+  telling: telling the thief's lines from the person's by a cut in a device's line stream is
+  fuzzypickles' item B and D's ground, not built here.
+- Asking the friend to let such a line's text go is not built; nor are a group's lines told.
+- A row per line filed, for good, at the filing host: about 70 bytes a line.
+
+**Tests:** `tool/live_stolen_friend.py` f, in livecheck: the thief at F3 writes to B at night
+(b), and after d F1 and F2 hold that line marked `taken-out`, one of them at least readable, B
+still holds it as come in, F1 or F2 says it, and that one's `inbox` says it was not funk's. At 70d5a63c it fails at f: "f1 never had
+the thief's line to B ... it has None". `messages_test` `test_a_line_from_a_device_taken_out` (with a shell opened);
+`contact_devices_test` `test_lines_told_back`; `conversation_view_test` the words. Sabotage:
+twelve entries (`line-from-never-kept`, `lines-never-told`, `line-told-refused`,
+`taken-out-unsaid`, `taken-out-as-own`, `taken-out-listed-as-none`, `taken-out-owed-settling`,
+`taken-out-owed-delivery`, `taken-out-moved`, `cli-taken-out-as-yours`, `gui-taken-out-unsaid`,
+`told-shell-left-shut`), each caught by hand; three repointed at the lines that gained the state
+(`unsent-line-still-owed`, `settled-back-to-delivered`, `rpc-deliveries-binary-settled-kept`).

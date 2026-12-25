@@ -912,6 +912,16 @@ static struct told_fight {
 	uint64_t at;
 } told_fights[8];
 
+/* THE CONTACTS THAT TOLD THIS HOST OF LINES SENT TO THEM IN THIS USER'S NAME from a device the
+ * estate took out, sec 2043, how many this host kept, and when the last came: said as an alarm
+ * for FZND_TOLD_LINES_S after it, so the person can tell them it was not they. */
+#define FZND_TOLD_LINES_S 86400u
+static struct told_lines {
+	uint8_t contact[FZN_PUBKEY_LEN];
+	size_t lines;
+	uint64_t at;
+} told_lines[8];
+
 /* THIS NODE'S OFFSET TO ITS ESTATE, sec 719 stage 4: what `estate_ms` adds
  * to this node's own clock; 0 while unsure. Set by `clock_judged`. */
 static int64_t estate_offset_ms;
@@ -6778,6 +6788,7 @@ static int keeps_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
  * that conversation by the rules reaching it, and refused otherwise, so
  * the sender tries another of this user's hosts. */
 static void typing_drop(const uint8_t who[FZN_PUBKEY_LEN]);
+static const fzn_hash_ops_t *contact_hash_ops;
 
 static size_t messages_contact(void *ctx, const uint8_t *sender, const uint8_t *request,
                                size_t request_len, uint8_t *reply, size_t reply_cap)
@@ -6789,8 +6800,22 @@ static size_t messages_contact(void *ctx, const uint8_t *sender, const uint8_t *
 	if (!messages_on)
 		return 0;
 	node_messages.fresh = 0;
+	node_messages.filed_new = 0;
 	len = fzn_node_messages_contact(&node_messages, sender, keeps_here(NULL, sender), request,
 	                                request_len, reply, reply_cap);
+	/* WHICH OF THEIR DEVICES DELIVERED IT, sec 2043: so that once their estate takes that
+	 * device out, what it sent here in their name can be told back to them. */
+	if (node_messages.filed_new) {
+		const uint8_t *from = running_admin ? running_admin->messages_contact_from : NULL;
+
+		node_messages.filed_new = 0;
+		if (!from || !node_apply.store
+		    || !fzn_contact_line_from_keep(node_apply.store, contact_hash_ops, sender, node_messages.filed, from, wall_ms()))
+			say(FZN_ENTRY_WARNING, "messages/taken-out",
+			    "a line %.2x%.2x%.2x%.2x delivered was filed and which of their devices sent it was not kept: were it "
+			    "taken out, the line would not be told back to them",
+			    sender[0], sender[1], sender[2], sender[3]);
+	}
 	/* A LINE FILED, its conversation named, as one reconciled is (sec 609). */
 	if (node_messages.fresh) {
 		char hex[2u * FZN_PUBKEY_LEN + 1u];
@@ -10657,6 +10682,29 @@ static void wave1_alarms(uint64_t now)
 			                         c.name, c.name);
 		}
 	}
+	/* LINES SENT IN THIS USER'S NAME FROM A DEVICE TAKEN OUT, told back by the contact that has
+	 * them, sec 2043: the person is to tell them it was not they. */
+	{
+		size_t i;
+
+		for (i = 0; i < sizeof(told_lines) / sizeof(told_lines[0]); i++) {
+			fzn_contact_t c;
+			char subject[48];
+
+			if (!told_lines[i].at || told_lines[i].at + FZND_TOLD_LINES_S < wall_clock())
+				continue;
+			if (fzn_contact_get(node_apply.store, told_lines[i].contact, &c) != FZN_CONTACT_OK)
+				(void)snprintf(c.name, sizeof(c.name), "%.2x%.2x%.2x%.2x", told_lines[i].contact[0],
+				               told_lines[i].contact[1], told_lines[i].contact[2], told_lines[i].contact[3]);
+			(void)snprintf(subject, sizeof(subject), "fzn.messages.taken-out.%.2x%.2x%.2x%.2x", told_lines[i].contact[0],
+			               told_lines[i].contact[1], told_lines[i].contact[2], told_lines[i].contact[3]);
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+			                         "a device you took out sent %zu line(s) to %s in your name. They are in your "
+			                         "conversation with %s, marked as sent from a device you took out: tell %s they "
+			                         "were not from you",
+			                         told_lines[i].lines, c.name, c.name, c.name);
+		}
+	}
 	if (routing_left_out)
 		fzn_node_alarms_pass_say("fzn.routing.short", FZN_NODE_ALARM_WARNING,
 		                         "%zu reachable machines are left out of the estate's routing manifest, "
@@ -13297,6 +13345,85 @@ static int take_told(void *ctx, const uint8_t *record, size_t len)
 	return 1;
 }
 
+static int power_who(void *ctx, fzn_power_kind_t kind, const uint8_t key[FZN_PUBKEY_LEN], int gone, uint8_t by[FZN_PUBKEY_LEN]);
+
+/* WHETHER `key` WAS A DEVICE OF THIS ESTATE'S AND IS OUT NOW, sec 2043: no member now, and
+ * marked lost here, or taken out by the estate's records -- of those in charge, or as a
+ * device. A key this estate never had is none. */
+static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	fzn_setting_rank_t rank;
+	uint8_t by[FZN_PUBKEY_LEN];
+
+	if (!running_admin || !contact_id || memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+	    || fzn_node_apply_rank(&node_apply, key, FZN_SCOPE_HOST, key, &rank) == 1)
+		return 0;
+	return lost_here(key) || power_who(NULL, FZN_POWER_CHARGE, key, 1, by) || power_who(NULL, FZN_POWER_DEVICE, key, 1, by);
+}
+
+/* A LINE A CONTACT TELLS BACK, sec 2043: sent to them in this user's name from `device`, which
+ * this estate took out -- so none of this user's devices took it. Kept in the conversation
+ * as sent from a device taken out, never as this user's own; refused for a device that is
+ * no device of this estate's taken out, which would make this user's own words not theirs. */
+static uint8_t take_line_told(void *ctx, const uint8_t device[FZN_PUBKEY_LEN], const uint8_t id[16], uint64_t stime,
+                              const char *text, size_t len)
+{
+	const uint8_t *contact = ctx;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t outcome;
+	size_t i, at = 0;
+
+	hex_of(device, FZN_PUBKEY_LEN, hex);
+	if (!messages_on || !node_apply.store)
+		return FZN_CONTACT_LINE_REFUSED;
+	if (!own_device_out(device)) {
+		say(FZN_ENTRY_INFO, "messages/taken-out",
+		    "%.2x%.2x%.2x%.2x, a contact, told of a line sent from %.16s, which is no device of this estate's taken "
+		    "out: refused",
+		    contact[0], contact[1], contact[2], contact[3], hex);
+		return FZN_CONTACT_LINE_REFUSED;
+	}
+	outcome = fzn_node_messages_taken_out(&node_messages, contact, keeps_here(NULL, contact), device, id, stime, text, len);
+	if (outcome == FZN_CONTACT_LINE_REFUSED) {
+		say(FZN_ENTRY_WARNING, "messages/taken-out",
+		    "a line sent to %.2x%.2x%.2x%.2x in this user's name from %.16s, a device taken out, was told and not kept: "
+		    "this host keeps none of that conversation, or the store refused",
+		    contact[0], contact[1], contact[2], contact[3], hex);
+		return outcome;
+	}
+	if (outcome != FZN_CONTACT_LINE_FILED) {
+		say(FZN_ENTRY_DEBUG, "messages/taken-out", "a line told from %.16s is held here already, %s", hex,
+		    outcome == FZN_CONTACT_LINE_OWN ? "as this user's own: that device wrote it while it was theirs"
+		                                    : "as sent from a device taken out");
+		return outcome;
+	}
+	for (i = 0; i < sizeof(told_lines) / sizeof(told_lines[0]); i++) {
+		if (memcmp(told_lines[i].contact, contact, FZN_PUBKEY_LEN) == 0) {
+			at = i;
+			break;
+		}
+		if (told_lines[i].at < told_lines[at].at)
+			at = i;
+	}
+	if (memcmp(told_lines[at].contact, contact, FZN_PUBKEY_LEN) != 0) {
+		memcpy(told_lines[at].contact, contact, FZN_PUBKEY_LEN);
+		told_lines[at].lines = 0;
+	}
+	told_lines[at].lines++;
+	told_lines[at].at = wall_clock();
+	{
+		char who[2u * FZN_PUBKEY_LEN + 1u];
+
+		hex_of(contact, FZN_PUBKEY_LEN, who);
+		publish("message", who);
+	}
+	say(FZN_ENTRY_NOTE, "messages/taken-out",
+	    "a line sent to %.2x%.2x%.2x%.2x in this user's name from %.16s, a device taken out, was told by them and kept as "
+	    "not this user's (%zu so far)",
+	    contact[0], contact[1], contact[2], contact[3], hex, told_lines[at].lines);
+	return outcome;
+}
+
 /* A CONTACT'S OFFER OR QUERY (`owner` the contact), or a member's query for
  * what this node kept, devices or contacts' revocations (`owner` NULL). */
 static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint8_t *request,
@@ -13319,6 +13446,8 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	                                     reply_cap);
 	if (!n)
 		n = fzn_contact_devices_told_answer(request, request_len, take_told, (void *)owner, reply, reply_cap);
+	if (!n)
+		n = fzn_contact_devices_line_told_answer(request, request_len, take_line_told, (void *)owner, reply, reply_cap);
 	if (!n && (n = fzn_contact_devices_news_answer(request, request_len, reply, reply_cap)) != 0) {
 		contact_news_due = 1;
 		if (running_admin && running_admin->contact_devices_from)
@@ -13738,6 +13867,8 @@ static void load_heard_targets(void)
 		hex_of(fzn_contact_device_key(d), FZN_PUBKEY_LEN, hex);
 		if (fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK) {
 			(void)fzn_contact_heard_remove(node_apply.store, fzn_contact_device_key(d));
+			/* ITS LINES TOLD AFRESH should it be taken out again, sec 2043. */
+			(void)fzn_contact_lines_told_forget(node_apply.store, contact_hash_ops, fzn_contact_device_key(d));
 			say(FZN_ENTRY_INFO, "contact/devices", "a device dropped as taken out is kept again, and asked as any: %.16s",
 			    hex);
 			continue;
@@ -13745,6 +13876,7 @@ static void load_heard_targets(void)
 		if (!contact_device_revoked(d)) {
 			if (keep_device(d->owner, d)) {
 				(void)fzn_contact_heard_remove(node_apply.store, fzn_contact_device_key(d));
+				(void)fzn_contact_lines_told_forget(node_apply.store, contact_hash_ops, fzn_contact_device_key(d));
 				contact_pair_due = 1;
 				back++;
 				say(FZN_ENTRY_NOTE, "contact/devices",
@@ -21615,6 +21747,14 @@ struct contact_talk {
 	/* THE RECORDS OF ITS ESTATE'S TRUSTED SET TOLD SO FAR, where this host finds it in a
 	 * fight (sec 2032). */
 	size_t told;
+	/* THE LINES TOLD BACK, sec 2043: the device taken out whose lines are told, how far,
+	 * where the line asked about is, its id, and how many this talk told. */
+	int lines_on;
+	uint8_t lines_device[FZN_PUBKEY_LEN];
+	fzn_contact_lines_told_t lines_t;
+	fzn_messages_place_t lines_next;
+	uint8_t lines_id[FZN_MESSAGE_ID_LEN];
+	size_t lines_sent;
 	fzn_contact_devices_querying_t q;
 	fzn_contact_revoked_querying_t rq;
 	fzn_contact_estate_querying_t eq;
@@ -21636,8 +21776,107 @@ enum {
 	CONTACT_ESTATE = 5,
 	CONTACT_ACTS = 6,
 	CONTACT_K = 7,
-	CONTACT_TELL = 8
+	CONTACT_TELL = 8,
+	CONTACT_LINES = 9
 };
+
+/* HOW MANY LINES A TALK LOOKS AT, AND TELLS, at most, sec 2043: a conversation deeper than
+ * that is gone on with at the next round, from where this one got. */
+#define FZND_LINES_LOOK_MAX 512u
+#define FZND_LINES_TELL_MAX 32u
+
+/* THE NEXT LINE `device` DELIVERED in `contact`'s conversation here, newest first, below the
+ * place `t` holds: 1 with it in `*out` and `*next` its place; 0 when the walk looked at its
+ * most, or would not read, `*next` where it got; -1 past the oldest. A shell, its text let go,
+ * is passed over: there is nothing of it to tell. */
+static int lines_told_next(const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                           const fzn_contact_lines_told_t *t, fzn_messages_place_t *next, fzn_message_t *out)
+{
+	fzn_messages_place_t place;
+	size_t looked, count = 0;
+	int more = 0;
+
+	place.begun = t->begun;
+	place.at = t->at;
+	memcpy(place.device, t->device, FZN_PUBKEY_LEN);
+	place.seq = t->seq;
+	for (looked = 0; looked < FZND_LINES_LOOK_MAX; looked++) {
+		uint8_t from[FZN_PUBKEY_LEN];
+
+		if (fzn_messages_page_after(&node_messages.m, contact, &place, out, 1u, &count, &more) != FZN_MESSAGES_OK) {
+			*next = place;
+			return 0;
+		}
+		if (!count) {
+			*next = place;
+			return -1;
+		}
+		if (out->direction == FZN_MESSAGE_IN && out->readable
+		    && fzn_contact_line_from_get(node_apply.store, contact_hash_ops, contact, out->id, from, NULL)
+		    && memcmp(from, device, FZN_PUBKEY_LEN) == 0) {
+			*next = place;
+			return 1;
+		}
+	}
+	*next = place;
+	return 0;
+}
+
+/* A DEVICE OF `ct`'s CONTACT DROPPED HERE AS TAKEN OUT whose lines are not all told yet, sec
+ * 2043, for the talk to tell its host -- one that stands, never the device itself nor one
+ * taken on its word. 1 with `ct->lines_device` and `ct->lines_t`. */
+static int lines_device_pick(struct contact_talk *ct)
+{
+	static struct devices_room room;
+	const struct pull_target *pt = ct->hosts[ct->at];
+	fzn_contact_device_err_t err;
+	size_t n = 0, i;
+
+	if (!messages_on || !node_apply.store || !contact_hash_ops || worded_target(pt) || !devices_grow(&room, 8u))
+		return 0;
+	err = fzn_contact_heard_list(node_apply.store, room.at, room.cap, &n);
+	if (err == FZN_CONTACT_DEVICE_ERR_ROOM && devices_grow(&room, n))
+		err = fzn_contact_heard_list(node_apply.store, room.at, room.cap, &n);
+	if (err != FZN_CONTACT_DEVICE_OK)
+		return 0;
+	for (i = 0; i < n; i++) {
+		const uint8_t *key = fzn_contact_device_key(&room.at[i]);
+
+		if (memcmp(room.at[i].owner, ct->contact, FZN_PUBKEY_LEN) != 0
+		    || memcmp(key, pt->pairing.node, FZN_PUBKEY_LEN) == 0
+		    || !fzn_contact_lines_told_get(node_apply.store, contact_hash_ops, key, &ct->lines_t) || ct->lines_t.done)
+			continue;
+		memcpy(ct->lines_device, key, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	return 0;
+}
+
+/* THE PLACE THE WALK GOT TO, as how far `ct`'s device was told of. */
+static void lines_place_take(struct contact_talk *ct)
+{
+	ct->lines_t.begun = ct->lines_next.begun;
+	ct->lines_t.at = ct->lines_next.at;
+	memcpy(ct->lines_t.device, ct->lines_next.device, FZN_PUBKEY_LEN);
+	ct->lines_t.seq = ct->lines_next.seq;
+}
+
+/* HOW FAR `ct`'s DEVICE WAS TOLD OF, kept: said where it would not be, as the next round then
+ * tells those lines again, which their hosts answer as held. */
+static void lines_told_keep(struct contact_talk *ct)
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	hex_of(ct->lines_device, FZN_PUBKEY_LEN, hex);
+	if (!fzn_contact_lines_told_put(node_apply.store, contact_hash_ops, ct->lines_device, &ct->lines_t))
+		say(FZN_ENTRY_WARNING, "messages/taken-out",
+		    "how far the lines of %.16s, a device taken out, were told was not kept: they are told again", hex);
+	else if (ct->lines_t.done)
+		say(FZN_ENTRY_NOTE, "messages/taken-out",
+		    "the lines %.2x%.2x%.2x%.2x's device %.16s sent here are told to them now that their estate took it out: "
+		    "%lu kept there as not theirs",
+		    ct->contact[0], ct->contact[1], ct->contact[2], ct->contact[3], hex, (unsigned long)ct->lines_t.told);
+}
 
 /* ONE ENTRY OF A KEY'S ACT LOG, sec 783, as the contact's host handed it:
  * kept when a record of that key's estate stream, signed by it, or a spine
@@ -21783,12 +22022,44 @@ static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, s
 		size_t record_len = 0;
 
 		if (!fzn_contact_estate_in_doubt(e) || ct->told >= fzn_contact_estate_trusted_count(e)) {
-			ct->phase = CONTACT_OFFER;
+			ct->phase = CONTACT_LINES;
 			break;
 		}
 		record = fzn_contact_estate_trusted_at(e, ct->told++, &record_len);
 		if (record && fzn_contact_devices_told(record, record_len, request, cap, len))
 			return 1;
+	}
+	/* WHAT A DEVICE OF THEIRS SENT HERE IN THEIR NAME after their estate took it out, sec
+	 * 2043: told a line at a time to a host of theirs that stands, newest first. */
+	while (ct->phase == CONTACT_LINES) {
+		static fzn_message_t line;
+		int r;
+
+		if (!ct->lines_on && !(ct->lines_on = lines_device_pick(ct))) {
+			ct->phase = CONTACT_OFFER;
+			break;
+		}
+		/* AS MANY AS A TALK TELLS: the rest next round, from the last taken, kept as each was. */
+		if (ct->lines_sent >= FZND_LINES_TELL_MAX) {
+			ct->lines_on = 0;
+			ct->phase = CONTACT_OFFER;
+			break;
+		}
+		r = lines_told_next(ct->contact, ct->lines_device, &ct->lines_t, &ct->lines_next, &line);
+		if (r == 1
+		    && fzn_contact_devices_line_told(ct->lines_device, line.id, line.stime, line.text, line.text_len, request,
+		                                     cap, len)) {
+			memcpy(ct->lines_id, line.id, FZN_MESSAGE_ID_LEN);
+			ct->lines_sent++;
+			return 1;
+		}
+		/* AT THE OLDEST, or as far as a talk looks, or a line that will not go into a request:
+		 * where the walk got is kept, and gone on from next round. */
+		lines_place_take(ct);
+		ct->lines_t.done = r < 0;
+		lines_told_keep(ct);
+		ct->lines_on = 0;
+		ct->phase = CONTACT_OFFER;
 	}
 	if (ct->phase == CONTACT_OFFER && ct->offered < n_contact_own)
 		return fzn_contact_devices_offer_request(&contact_own[ct->offered], request, cap, len);
@@ -21851,6 +22122,30 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		/* A HOST OF BEFORE THIS answers no TAKEN: it is told no more, and offered as ever. */
 		if (fzn_contact_devices_offer_reply(reply, reply_len) < 0)
 			ct->phase = CONTACT_OFFER;
+	} else if (ct->phase == CONTACT_LINES) {
+		/* A LINE TOLD BACK, sec 2043, answered. Taken there, or held as from a device taken
+		 * out: the next. A line of their own by that id: that device's stream was theirs up to
+		 * there, and they took it in in order, so nothing older is told. Refused -- not yet
+		 * out there, or no conversation kept -- or a host of before this: asked again next
+		 * round, from the same place. */
+		const int outcome = fzn_contact_devices_line_taken_reply(reply, reply_len, ct->lines_id);
+
+		if (outcome == FZN_CONTACT_LINE_FILED || outcome == FZN_CONTACT_LINE_MARKED || outcome == FZN_CONTACT_LINE_OWN) {
+			lines_place_take(ct);
+			ct->lines_t.told += outcome == FZN_CONTACT_LINE_FILED;
+			ct->lines_t.done = outcome == FZN_CONTACT_LINE_OWN;
+			lines_told_keep(ct);
+			if (ct->lines_t.done) {
+				ct->lines_on = 0;
+				ct->phase = CONTACT_OFFER;
+			}
+		} else {
+			say(FZN_ENTRY_DEBUG, "messages/taken-out",
+			    "a line told back to %.2x%.2x%.2x%.2x was %s: told again next round", ct->contact[0], ct->contact[1],
+			    ct->contact[2], ct->contact[3], outcome < 0 ? "not understood there" : "refused there");
+			ct->lines_on = 0;
+			ct->phase = CONTACT_OFFER;
+		}
 	} else if (ct->phase == CONTACT_OFFER) {
 		if (fzn_contact_devices_offer_reply(reply, reply_len) < 0)
 			return 0;
@@ -22007,6 +22302,8 @@ static int contact_talk_begin(struct contact_talk *ct)
 		 * `contact_next` goes on to the offers where it does not. */
 		ct->phase = CONTACT_TELL;
 		ct->told = 0;
+		ct->lines_on = 0;
+		ct->lines_sent = 0;
 		/* A HOST TAKEN ON ITS CARD'S WORD IS OFFERED NOTHING, sec 1995: this user's devices
 		 * are told only to one known to be the contact's. */
 		ct->offered = worded_target(pt) ? n_contact_own : 0u;

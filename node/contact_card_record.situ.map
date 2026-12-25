@@ -108,6 +108,21 @@ struct fzn_contact_devices_kept_rows size=8..436568 access=Sequential mutate=Shi
   fzn_contact_devices_kept_rows.rows[].owner offset=FrameStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   fzn_contact_devices_kept_rows.rows[].rest offset=FrameStatic(0x22) size=Bounded(2, 1678) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
+struct fzn_contact_devices_line_taken size=19 atomic=NonAtomic
+  fzn_contact_devices_line_taken.version offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_line_taken.type    offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_line_taken.id      offset=AbsoluteStatic(0x02) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_contact_devices_line_taken.outcome offset=AbsoluteStatic(0x12) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+
+struct fzn_contact_devices_line_told size=60..572 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_contact_devices_line_told.version  offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_line_told.type     offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_line_told.device   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_contact_devices_line_told.id       offset=AbsoluteStatic(0x22) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_contact_devices_line_told.stime    offset=AbsoluteStatic(0x32) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  fzn_contact_devices_line_told.text_len offset=AbsoluteStatic(0x3A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_contact_devices_line_told.text     offset=AbsoluteStatic(0x3C) size=Bounded(0, 512) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
 struct fzn_contact_devices_list size=5..16711940 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_contact_devices_list.version       offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_contact_devices_list.type          offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord

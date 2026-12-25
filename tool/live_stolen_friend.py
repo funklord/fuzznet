@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stolen device that put the others out, as a friend sees it once they win: sec 2032.
+"""A stolen device that put the others out, as a friend sees it once they win: secs 2032 and 2043.
 
     python3 tool/live_stolen_friend.py FUZZNETD_WITH_FAULTS FUZZNET
 
@@ -16,8 +16,12 @@ charge at k 1; B is a friend of funk's.
        and F3 is not, B's line reaches F1 and not the thief, and F1's line reaches B
     e  on the way, funk is told that B goes by neither side, and F2, which the thief put
        out, signs F1's taking F3 out
+    f  what the thief sent B in funk's name that night (sec 2043) is at F1 and F2 too, in
+       the conversation with B, marked as sent from a device taken out -- never as funk's
+       own -- readable at one of them at least, and funk is told: the alarm at the host B
+       told, and the CLI's inbox says so
 
-Every wait ends: 900 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 1200 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -34,7 +38,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 900.0
+live_trim.DEADLINE = time.monotonic() + 1200.0
 WHO = ("f1", "f2", "f3", "b")
 # HOW LONG A LINE THAT MUST NOT ARRIVE IS WATCHED FOR: two rounds and some.
 QUIET = 70.0
@@ -93,7 +97,7 @@ def main(argv):
 					             what, devices("b") if "b" in started else "-",
 					             {k: charge(k) for k in started if k != "b"},
 					             [l for l in started["b"].log().splitlines()
-					              if "contact/devices" in l and "contact pass" not in l][-6:]))
+					              if ("contact/devices" in l or "messages/taken-out" in l) and "contact pass" not in l][-6:]))
 				time.sleep(0.25)
 
 		def does(who, line):
@@ -113,6 +117,28 @@ def main(argv):
 
 		def has(who, other, text):
 			return text in said(who, "list message " + other)
+
+		def alarms(who):
+			"""Every alarm `who` lists, page by page: one page held too few beside a busy host's own."""
+			got, at = "", 0
+			for _ in range(50):
+				head = said(who, "list alarm %d" % at)
+				words = head.split(" ", 4)
+				got += head
+				if len(words) < 4 or words[0] != "ok" or words[3] != "1" or int(words[2]) == 0:
+					break
+				at = int(words[1]) + int(words[2])
+			return got
+
+		def line_state(who, other, n, text=None):
+			"""DIRECTION,STATE of line `n` (as `write` named it) in `who`'s conversation with
+			`other`, and with `text` where one is named: a host that took the thief's record in
+			before it took the thief out holds it as a shell, which only the host B told opens."""
+			for row in said(who, "list message " + other).split(" "):
+				fields = row.split(",")
+				if len(fields) >= 9 and fields[2] == ("%02x" % n) * 16 and (text is None or fields[8] == text):
+					return fields[3] + "," + fields[4]
+			return None
 
 		try:
 			for who in WHO:
@@ -159,7 +185,10 @@ def main(argv):
 				if "taken out" not in out:
 					raise failed("b: host-gone of %s at F3 said %r" % (who, out))
 			until("b: B never took the thief's word", lambda: devices("b") == "f3", 180.0)
-			print("livecheck: b: the thief took F1 and F2 out, and B keeps F3 alone")
+			# THE THIEF WRITES TO B IN FUNK'S NAME, which only B and F3 then hold (sec 2043).
+			write("f3", key["b"], "night_thief", 4)
+			until("b: the thief's line never reached B", lambda: has("b", funk, "night_thief"), 120.0)
+			print("livecheck: b: the thief took F1 and F2 out, B keeps F3 alone, and has the thief's line as funk's")
 			# b2: B STARTED AGAIN, which ended nothing before: what it dropped is asked still.
 			down("b")
 			up("b")
@@ -186,6 +215,7 @@ def main(argv):
 						alarmed.add(who)
 				return devices("b") == "f1f2"
 			until("d: B never went by funk's estate: it keeps the thief's word", settled, 300.0)
+			dropped = time.monotonic()
 			print("livecheck: d: B has F1 and F2 as funk's again, and not F3, after %.0f s" % (time.monotonic() - began))
 			write("b", funk, "after_from_b", 2)
 			write("f1", key["b"], "after_from_f1", 3)
@@ -204,6 +234,28 @@ def main(argv):
 				until("e: neither F1 nor F2 said that B finds the estate in a fight",
 				      lambda: any("fzn.contact.fight" in said(w, "list alarm 0") for w in ("f1", "f2")), 20.0)
 			print("livecheck: e: funk was told that B went by neither side, and F2, put out by the thief, signed F1's side")
+			# f: WHAT THE THIEF SENT IN FUNK'S NAME, told to funk by B and marked so (sec 2043).
+			for who in ("f1", "f2"):
+				until("f: %s never had the thief's line to B, marked as from a device taken out; it has %r" % (
+				      who, line_state(who, key["b"], 4)),
+				      lambda: line_state(who, key["b"], 4) == "out,taken-out", 240.0)
+			if not any(line_state(w, key["b"], 4, "night_thief") == "out,taken-out" for w in ("f1", "f2")):
+				raise failed("f: neither F1 nor F2 can read the thief's line")
+			if not (line_state("b", funk, 4, "night_thief") or "").startswith("in,"):
+				raise failed("f: B has the thief's line as %r" % line_state("b", funk, 4))
+			try:
+				until("f: neither F1 nor F2 said that a device taken out sent lines to B in funk's name",
+				      lambda: any("fzn.messages.taken-out." in alarms(w) for w in ("f1", "f2")), 60.0)
+			except failed as why:
+				raise failed("%s; F1's alarms: %r; F1's log: %r" % (
+				             str(why)[:120], alarms("f1")[:600],
+				             [l[-200:] for l in started["f1"].log().splitlines() if "messages/taken-out" in l][-4:]))
+			reader = "f1" if line_state("f1", key["b"], 4, "night_thief") else "f2"
+			shown = [l for l in cli(reader, "inbox", "--peer", "bob").splitlines() if "night_thief" in l]
+			if len(shown) != 1 or "device you took out" not in shown[0]:
+				raise failed("f: the CLI's inbox at %s shows the thief's line as %r" % (reader, shown))
+			print("livecheck: f: the thief's line to B is at F1 and F2, marked as sent from a device taken out, and said, "
+			      "%.0f s after B dropped F3" % (time.monotonic() - dropped))
 			print("livecheck: a stolen device answered, as a friend sees it: passed")
 			return 0
 		finally:

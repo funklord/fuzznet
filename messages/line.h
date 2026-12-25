@@ -63,6 +63,10 @@
 /* ITS SENDER TOOK IT BACK, sec 1284: the line's text let go here, its head
  * kept, and no later mark moves it. */
 #define FZN_MESSAGE_UNSENT 5u
+/* SENT FROM A DEVICE TAKEN OUT, sec 2043: a line in this user's name that a device of
+ * theirs wrote after it was taken out -- a thief's, as a rule -- which a contact filed and
+ * told back. Never this user's own: never sent, never owed, and no later mark moves it. */
+#define FZN_MESSAGE_TAKEN_OUT 6u
 
 /* `messages/line_record.situ`. */
 #define FZN_MESSAGE_LINE_OFF_VERSION 0u

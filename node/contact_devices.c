@@ -2691,3 +2691,169 @@ void fzn_contact_estate_close(fzn_contact_estate_t *e)
 	fzn_node_trusted_free(&e->trusted);
 	free(e);
 }
+
+/* ---- lines told back, sec 2043 --------------------------------------------------------- */
+
+#define LINE_FROM_LEN (FZN_PUBKEY_LEN + 8u)
+#define LINES_TOLD_LEN (1u + 4u + 1u + 8u + FZN_PUBKEY_LEN + 8u)
+
+/* THE ROW OF A LINE'S DEVICE, or of how far a device was told: a hash of a word and what it
+ * names, so neither can be taken for a key of another slot's or for each other. */
+static int line_row(const fzn_hash_ops_t *hash, const char *word, const uint8_t *a, size_t a_len, const uint8_t *b,
+                    size_t b_len, uint8_t row[FZN_PUBKEY_LEN])
+{
+	uint8_t in[24u + FZN_PUBKEY_LEN + 16u];
+	size_t w = strlen(word);
+
+	if (!hash || !hash->hash || w + a_len + b_len > sizeof(in))
+		return 0;
+	memcpy(in, word, w);
+	memcpy(in + w, a, a_len);
+	if (b_len)
+		memcpy(in + w + a_len, b, b_len);
+	return hash->hash(hash->ctx, row, FZN_PUBKEY_LEN, in, w + a_len + b_len);
+}
+
+int fzn_contact_line_from_keep(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                               const uint8_t id[16], const uint8_t device[FZN_PUBKEY_LEN], uint64_t filed_ms)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[LINE_FROM_LEN];
+
+	if (!store || !store->save || !contact || !id || !device
+	    || !line_row(hash, "fzn line from", contact, FZN_PUBKEY_LEN, id, 16u, row))
+		return 0;
+	memcpy(bytes, device, FZN_PUBKEY_LEN);
+	fzn_put_be64(bytes + FZN_PUBKEY_LEN, filed_ms);
+	return store->save(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes));
+}
+
+int fzn_contact_line_from_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                              const uint8_t id[16], uint8_t device[FZN_PUBKEY_LEN], uint64_t *filed_ms)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[LINE_FROM_LEN + 1u];
+	size_t len = 0;
+
+	if (!store || !store->load || !contact || !id || !device
+	    || !line_row(hash, "fzn line from", contact, FZN_PUBKEY_LEN, id, 16u, row)
+	    || !store->load(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes), &len) || len != LINE_FROM_LEN)
+		return 0;
+	memcpy(device, bytes, FZN_PUBKEY_LEN);
+	if (filed_ms)
+		*filed_ms = fzn_get_be64(bytes + FZN_PUBKEY_LEN);
+	return 1;
+}
+
+int fzn_contact_lines_told_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                               fzn_contact_lines_told_t *out)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[LINES_TOLD_LEN + 1u];
+	size_t len = 0;
+
+	if (!store || !store->load || !device || !out || !line_row(hash, "fzn lines told", device, FZN_PUBKEY_LEN, NULL, 0u, row))
+		return 0;
+	memset(out, 0, sizeof(*out));
+	/* NONE KEPT: nothing told yet, from the newest. */
+	if (!store->load(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes), &len))
+		return 1;
+	if (len != LINES_TOLD_LEN || bytes[0] > 1u || bytes[5] > 1u)
+		return 0;
+	out->done = bytes[0];
+	out->told = fzn_get_be32(bytes + 1u);
+	out->begun = bytes[5];
+	out->at = fzn_get_be64(bytes + 6u);
+	memcpy(out->device, bytes + 14u, FZN_PUBKEY_LEN);
+	out->seq = fzn_get_be64(bytes + 14u + FZN_PUBKEY_LEN);
+	return 1;
+}
+
+int fzn_contact_lines_told_put(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN],
+                               const fzn_contact_lines_told_t *t)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[LINES_TOLD_LEN];
+
+	if (!store || !store->save || !device || !t || !line_row(hash, "fzn lines told", device, FZN_PUBKEY_LEN, NULL, 0u, row))
+		return 0;
+	bytes[0] = (uint8_t)(t->done != 0);
+	fzn_put_be32(bytes + 1u, t->told);
+	bytes[5] = (uint8_t)(t->begun != 0);
+	fzn_put_be64(bytes + 6u, t->at);
+	memcpy(bytes + 14u, t->device, FZN_PUBKEY_LEN);
+	fzn_put_be64(bytes + 14u + FZN_PUBKEY_LEN, t->seq);
+	return store->save(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes));
+}
+
+int fzn_contact_lines_told_forget(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t device[FZN_PUBKEY_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	if (!store || !store->remove || !device || !line_row(hash, "fzn lines told", device, FZN_PUBKEY_LEN, NULL, 0u, row))
+		return 0;
+	return store->remove(store->ctx, FZN_PERSIST_LINE_FROM, row);
+}
+
+int fzn_contact_devices_line_told(const uint8_t device[FZN_PUBKEY_LEN], const uint8_t id[16], uint64_t stime, const char *text,
+                                  size_t len, uint8_t *request, size_t cap, size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	if (!device || !id || (!text && len) || len > 512u || !request || !request_len || cap > UINT32_MAX
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_told_build(request, (uint32_t)cap, FZN_CMD_CONTACTS,
+	                                                                    FZN_CONTACT_DEVICES_LINE_TOLD, device, id, stime,
+	                                                                    (const uint8_t *)text, (uint32_t)len, &wrote)
+	               != SITU_OK)
+		return 0;
+	*request_len = wrote;
+	return 1;
+}
+
+size_t fzn_contact_devices_line_told_answer(const uint8_t *request, size_t request_len,
+                                            uint8_t (*take)(void *ctx, const uint8_t device[FZN_PUBKEY_LEN], const uint8_t id[16],
+                                                            uint64_t stime, const char *text, size_t len),
+                                            void *ctx, uint8_t *reply, size_t reply_cap)
+{
+	uint32_t wrote = 0, need = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	uint8_t outcome;
+
+	if (!request || !reply || !take || request_len < 2u || request_len > FZN_CONTACT_DEVICES_LINE_TOLD_MAX
+	    || request[0] != FZN_CMD_CONTACTS || request[1] != FZN_CONTACT_DEVICES_LINE_TOLD || reply_cap > UINT32_MAX)
+		return 0;
+	/* THE TEXT IS THE REST, exactly: a length that disagrees is not a line. */
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_told_required(request, (uint32_t)request_len, &need) != SITU_OK
+	    || need != request_len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_told_view(&m, 0u, (uint32_t)request_len, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_told_validate(v) != SITU_OK)
+		return 0;
+	outcome = take(ctx, fzn_contact_devices_wire_fzn_contact_devices_line_told_device_ptr(v),
+	               fzn_contact_devices_wire_fzn_contact_devices_line_told_id_ptr(v),
+	               fzn_contact_devices_wire_fzn_contact_devices_line_told_stime_get(v),
+	               (const char *)fzn_contact_devices_wire_fzn_contact_devices_line_told_text_ptr(v),
+	               fzn_contact_devices_wire_fzn_contact_devices_line_told_text_len_get(v));
+	if (outcome > FZN_CONTACT_LINE_MARKED)
+		outcome = FZN_CONTACT_LINE_REFUSED;
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_taken_build(
+	            reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS, FZN_CONTACT_DEVICES_LINE_TAKEN,
+	            fzn_contact_devices_wire_fzn_contact_devices_line_told_id_ptr(v), outcome, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+int fzn_contact_devices_line_taken_reply(const uint8_t *reply, size_t reply_len, const uint8_t id[16])
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!reply || !id || reply_len != FZN_CONTACT_DEVICES_LINE_TAKEN_LEN || reply[0] != FZN_CMD_CONTACTS
+	    || reply[1] != FZN_CONTACT_DEVICES_LINE_TAKEN)
+		return -1;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_taken_view(&m, 0u, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_taken_validate(v) != SITU_OK
+	    || memcmp(fzn_contact_devices_wire_fzn_contact_devices_line_taken_id_ptr(v), id, 16u) != 0)
+		return -1;
+	return fzn_contact_devices_wire_fzn_contact_devices_line_taken_outcome_get(v);
+}

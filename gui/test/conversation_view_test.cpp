@@ -2298,6 +2298,10 @@ int main(int argc, char **argv)
 		              && fzn_conversation_view::state_said(true, FZN_RPC_LINE_READ, 0) == " (read)"
 		              && fzn_conversation_view::state_said(false, FZN_RPC_LINE_READ, 3).isEmpty(),
 		      "a group line's readers were not said, or said for a line that came in");
+		/* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, sec 2043: said so, never as delivered. */
+		CHECK(fzn_conversation_view::state_said(true, FZN_RPC_LINE_TAKEN_OUT, 0)
+		              == " (sent from a device you took out, not by you)",
+		      "a line sent from a device taken out was not said to be");
 	}
 
 	/* WHAT IS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: through another

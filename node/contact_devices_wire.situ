@@ -72,6 +72,31 @@ struct fzn_contact_devices_told {
 	u8   record[remaining] max 1536;        // a trusted set record, signatures and all
 }
 
+// LINE_TOLD, sec 2043: a line the asker filed from a device of the asked host's
+// estate that the estate has since taken out -- sent in its person's name, and
+// held by none of their own devices, which took nothing more from it. So they
+// can say it was not theirs. Its id, its sender's time and its text as the
+// asker keeps them. Answered LINE_TAKEN; a host before it answers nothing.
+struct fzn_contact_devices_line_told {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 74];
+	u8   device[32];                        // the device that delivered it
+	u8   id[16];                            // the line's id
+	u64  stime;                             // its sender's time, ms
+	u16  text_len [max = 512];
+	u8   text[text_len];
+}
+
+// LINE_TAKEN: the line's id, and what became of it there.
+struct fzn_contact_devices_line_taken {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 75];
+	u8   id[16];
+	u8   outcome [max = 3];                 // 0 refused, 1 filed as from a device taken
+	                                        // out, 2 a line of their own holds the id,
+	                                        // 3 held already as from a device taken out
+}
+
 // LIST: as many entries as fit, each after its length.
 struct fzn_contact_devices_list {
 	u8   version [must_eq = 11];

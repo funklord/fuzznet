@@ -512,7 +512,7 @@ static void test_the_codec(void)
 	CHECK(fzn_message_mark_write(&mk, mb) && fzn_message_mark_read(mb, sizeof(mb), &back)
 	              && memcmp(&back, &mk, sizeof(mk)) == 0,
 	      "a mark reads back as written");
-	mb[FZN_MESSAGE_MARK_OFF_STATE] = 6u;
+	mb[FZN_MESSAGE_MARK_OFF_STATE] = 7u;
 	CHECK(!fzn_message_mark_read(mb, sizeof(mb), &back), "an unknown state is refused");
 }
 
@@ -2687,6 +2687,57 @@ static int read_unsettled(device_t *d)
 	return fzn_messages_unsettled(&d->m, unsettled_one, NULL) == FZN_MESSAGES_OK;
 }
 
+/* A LINE SENT FROM A DEVICE TAKEN OUT, sec 2043: marked first and then kept, as a contact's
+ * telling has it, it is listed with its text and that mark; it is owed nothing -- neither
+ * among the lines to deliver nor among those to settle; no delivery marked after moves it; and
+ * the user's other device holds it so too. */
+static void test_a_line_from_a_device_taken_out(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t at = 0;
+
+	setup();
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "mine"), "fixture: a line of the user's own");
+	id_of(id, 2u);
+	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_TAKEN_OUT)
+	              && fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, clock_ms, "thief", 5u) == FZN_MESSAGES_OK,
+	      "fixture: a line told back, marked first");
+	CHECK(list(&A, X, 0u, 4u) && count == 2u && is_line(0, 2u, FZN_MESSAGE_OUT, "thief")
+	              && page[0].state == FZN_MESSAGE_TAKEN_OUT && is_line(1, 1u, FZN_MESSAGE_OUT, "mine")
+	              && page[1].state == 0u,
+	      "a line from a device taken out was not listed with its text and its mark");
+	CHECK(owed(&A, X, &at, 4u) && count == 1u && page[0].id[0] == 1u,
+	      "a line from a device taken out was owed a delivery, as the user's own");
+	CHECK(read_unsettled(&A) && n_unsettled == 1u && unsettled[0].id[0] == 1u,
+	      "a line from a device taken out was among the user's lines still to settle");
+	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_DELIVERED)
+	              && fzn_messages_state(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_TAKEN_OUT,
+	      "a delivery marked after made a line from a device taken out the user's own");
+	sync_b();
+	CHECK(fzn_messages_state(&B.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_TAKEN_OUT && read_unsettled(&B)
+	              && n_unsettled == 1u && unsettled[0].id[0] == 1u,
+	      "the user's other device did not hold the line as from a device taken out");
+	/* A SHELL OF ANOTHER DEVICE'S, its key never come, opened with the text told; one open
+	 * already keeps its own. */
+	{
+		uint8_t writer[FZN_PUBKEY_LEN];
+		int readable = 1;
+
+		CHECK(fzn_messages_line_writer(&B.m, X, FZN_MESSAGE_OUT, id, writer, &readable)
+		              && !memcmp(writer, A.pub, FZN_PUBKEY_LEN) && !readable,
+		      "a line another device wrote, its key not here, was not said to be that device's and unread");
+		CHECK(fzn_messages_line_open(&B.m, X, FZN_MESSAGE_OUT, id, "told", 4u) == FZN_MESSAGES_OK && list(&B, X, 0u, 4u)
+		              && is_line(0, 2u, FZN_MESSAGE_OUT, "told")
+		              && fzn_messages_line_open(&B.m, X, FZN_MESSAGE_OUT, id, "other", 5u) == FZN_MESSAGES_OK
+		              && list(&B, X, 0u, 4u) && is_line(0, 2u, FZN_MESSAGE_OUT, "told")
+		              && fzn_messages_line_writer(&B.m, X, FZN_MESSAGE_OUT, id, writer, &readable) && readable,
+		      "a shell was not opened with the text told, or an open line took another");
+		id_of(id, 9u);
+		CHECK(fzn_messages_line_open(&B.m, X, FZN_MESSAGE_OUT, id, "x", 1u) == FZN_MESSAGES_ERR_MALFORMED,
+		      "a line not kept was opened");
+	}
+}
+
 /* Line number `k`'s id: its number, big-endian, then zeros. */
 static void deep_id(uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t k)
 {
@@ -3027,6 +3078,7 @@ int main(void)
 	test_reindex_rebuilds_from_nothing();
 	test_a_month_forgotten_leaves_shells();
 	test_a_line_taken_back();
+	test_a_line_from_a_device_taken_out();
 	test_forty_one_devices();
 	test_what_is_owed();
 	test_owed_past_the_deepest_page();

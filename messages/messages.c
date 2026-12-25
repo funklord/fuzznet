@@ -141,7 +141,7 @@ static int owed_floor_reset(const fzn_messages_t *m, const uint8_t contact[FZN_P
  * unsend may still be on its way, but nobody waits for the line (fuzzypickles, 2026-12-24). */
 static int owed_none(uint8_t state)
 {
-	return state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_UNSENT;
+	return state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT;
 }
 
 /* Whether a line's state leaves nothing owed on it: settled, or given up
@@ -149,7 +149,7 @@ static int owed_none(uint8_t state)
 static int state_final(uint8_t state)
 {
 	return state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_NOT_DELIVERED
-	       || state == FZN_MESSAGE_UNSENT;
+	       || state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT;
 }
 
 /* SET A LINE'S STATE when this mark is at least as new as the one held. */
@@ -168,6 +168,9 @@ static int set_state(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	/* UNSENT STAYS, sec 1284: a delivery marked by another device after the
 	 * line was taken back must not bring it back. */
 	if (len == STATE_LEN && held[0] == FZN_MESSAGE_UNSENT)
+		return 1;
+	/* SENT FROM A DEVICE TAKEN OUT STAYS, sec 2043: no mark makes it this user's own. */
+	if (len == STATE_LEN && held[0] == FZN_MESSAGE_TAKEN_OUT)
 		return 1;
 	/* A LINE OWED AGAIN after it was done -- a give-up raced by a delivery
 	 * marked later -- may sit below the floor, which goes back to the
@@ -2831,6 +2834,52 @@ int fzn_messages_written_lately(const fzn_messages_t *m, const uint8_t contact[F
 		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0)
 			return 1;
 	return written_unindexed(m, contact, direction, id);
+}
+
+int fzn_messages_line_writer(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                             const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t device[FZN_PUBKEY_LEN], int *readable)
+{
+	static uint8_t buf[STORED_MAX];
+	stored_t s;
+	entry_t e;
+	uint64_t i;
+
+	if (!ready(m) || !contact || !id || !device || !readable)
+		return 0;
+	for (i = count_of(m, contact); i > 0u; i--)
+		if (index_entry(m, contact, i - 1u, &e) && e.direction == direction
+		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0 && stored_load(m, e.device, e.seq, buf, &s)) {
+			memcpy(device, s.device, FZN_PUBKEY_LEN);
+			*readable = s.opened != 0;
+			return 1;
+		}
+	return 0;
+}
+
+fzn_messages_err_t fzn_messages_line_open(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                                          const uint8_t id[FZN_MESSAGE_ID_LEN], const char *text, size_t len)
+{
+	static uint8_t buf[STORED_MAX];
+	stored_t s;
+	entry_t e;
+	uint64_t i;
+
+	if (!ready(m) || !contact || !id || (!text && len) || len > FZN_MESSAGE_TEXT_MAX)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	for (i = count_of(m, contact); i > 0u; i--) {
+		if (!index_entry(m, contact, i - 1u, &e) || e.direction != direction
+		    || memcmp(e.id, id, FZN_MESSAGE_ID_LEN) != 0 || !stored_load(m, e.device, e.seq, buf, &s))
+			continue;
+		/* OPEN ALREADY, or a trimmed month's head: its own text, or none, stands. */
+		if (s.opened || is_gone(m, contact, s.epoch))
+			return FZN_MESSAGES_OK;
+		s.opened = 1u;
+		s.text = (const uint8_t *)text;
+		s.text_len = len;
+		s.held = 0u;
+		return stored_keep(m, &s) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
+	}
+	return FZN_MESSAGES_ERR_MALFORMED;
 }
 
 /* NOT A LINE OF ITS OWN, to count unread: an unsend, a reaction or an edit,

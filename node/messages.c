@@ -1230,7 +1230,8 @@ fzn_messages_err_t fzn_node_messages_deliver_step(fzn_node_messages_delivering_t
 	if (got != 2) {
 		const uint8_t now = fzn_messages_state(&d->nm->m, d->contact, FZN_MESSAGE_OUT, d->id);
 
-		if (now == FZN_MESSAGE_SETTLED || now == FZN_MESSAGE_NOT_DELIVERED || now == FZN_MESSAGE_UNSENT)
+		if (now == FZN_MESSAGE_SETTLED || now == FZN_MESSAGE_NOT_DELIVERED || now == FZN_MESSAGE_UNSENT
+		    || now == FZN_MESSAGE_TAKEN_OUT)
 			return deliver_end(d, done, FZN_MESSAGES_OK);
 	}
 	if (got == 2 || d->state != FZN_MESSAGE_DELIVERED) {
@@ -1334,8 +1335,11 @@ size_t fzn_node_messages_contact(fzn_node_messages_t *nm, const uint8_t contact[
 		                        &written)
 		    != FZN_MESSAGES_OK)
 			return 0;
-		if (written)
+		if (written) {
 			nm->fresh = 1;
+			memcpy(nm->filed, id, FZN_MESSAGE_ID_LEN);
+			nm->filed_new = 1;
+		}
 		/* AN UNSEND FROM THE CONTACT, sec 1284: their own line, sent
 		 * within the hour before it by their clock, let go here -- where
 		 * this user has unsend on. Filed as a line either way, so it
@@ -1361,6 +1365,43 @@ size_t fzn_node_messages_contact(fzn_node_messages_t *nm, const uint8_t contact[
 	    != SITU_OK)
 		return 0;
 	return wrote;
+}
+
+uint8_t fzn_node_messages_taken_out(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], int keeps,
+                                    const uint8_t device[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                                    uint64_t stime, const char *text, size_t len)
+{
+	uint8_t writer[FZN_PUBKEY_LEN];
+	int readable = 0;
+
+	if (!nm || !contact || !device || !id || (!text && len) || !keeps)
+		return FZN_NODE_MESSAGES_TOLD_REFUSED;
+	if (fzn_messages_held(&nm->m, contact, FZN_MESSAGE_OUT, id)) {
+		if (fzn_messages_state(&nm->m, contact, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_TAKEN_OUT)
+			return FZN_NODE_MESSAGES_TOLD_MARKED;
+		/* THE DEVICE'S OWN, TAKEN IN HERE BEFORE IT WAS OUT and never readable, its key never
+		 * come: a line this user never saw, listed as theirs. Marked, and opened with the text
+		 * told (a host that started and synced with the thief before the person took it out,
+		 * fuzznet's NAS runs). */
+		if (fzn_messages_line_writer(&nm->m, contact, FZN_MESSAGE_OUT, id, writer, &readable) && !readable
+		    && memcmp(writer, device, FZN_PUBKEY_LEN) == 0) {
+			if (fzn_messages_mark(&nm->m, contact, FZN_MESSAGE_OUT, id, FZN_MESSAGE_TAKEN_OUT) != FZN_MESSAGES_OK
+			    || fzn_messages_line_open(&nm->m, contact, FZN_MESSAGE_OUT, id, text, len) != FZN_MESSAGES_OK)
+				return FZN_NODE_MESSAGES_TOLD_REFUSED;
+			nm->fresh = 1;
+			return FZN_NODE_MESSAGES_TOLD_FILED;
+		}
+		/* A LINE OF THIS USER'S BY THAT ID STANDS: the device wrote it while it was this
+		 * user's, its text shared, or another of theirs did. */
+		return FZN_NODE_MESSAGES_TOLD_OWN;
+	}
+	/* THE MARK FIRST: a line kept with no mark on it would be this user's own, still being
+	 * sent -- delivered from here, and said as theirs -- were the second write cut off. */
+	if (fzn_messages_mark(&nm->m, contact, FZN_MESSAGE_OUT, id, FZN_MESSAGE_TAKEN_OUT) != FZN_MESSAGES_OK
+	    || fzn_messages_write(&nm->m, contact, FZN_MESSAGE_OUT, id, stime, text, len) != FZN_MESSAGES_OK)
+		return FZN_NODE_MESSAGES_TOLD_REFUSED;
+	nm->fresh = 1;
+	return FZN_NODE_MESSAGES_TOLD_FILED;
 }
 
 /* ---- settlement, sec 615 ---------------------------------------------------- */
@@ -1594,7 +1635,7 @@ static int direction_of(const uint8_t *w, size_t w_len, uint8_t *d)
 }
 
 static const char *const STATES[] = { "-", "delivered", "settled", "handed-over",
-	                              "not-delivered", "read", "unsent" };
+	                              "not-delivered", "read", "unsent", "taken-out" };
 
 /* A LINE'S STATE AS LISTED, sec 1269: a line this user sent, at or before
  * the contact's seen position, is read -- worked out here, never stored,
@@ -1602,12 +1643,17 @@ static const char *const STATES[] = { "-", "delivered", "settled", "handed-over"
 #define LISTED_READ 5u
 /* TAKEN BACK BY ITS SENDER, sec 1284: 6 as listed, the store's UNSENT. */
 #define LISTED_UNSENT 6u
+/* SENT FROM A DEVICE TAKEN OUT, sec 2043: 7 as listed, never read nor delivered as this
+ * user's own line would be. */
+#define LISTED_TAKEN_OUT 7u
 static uint8_t listed_state(const fzn_node_messages_t *nm, const fzn_message_t *p)
 {
 	uint64_t seen = 0;
 
 	if (p->state == FZN_MESSAGE_UNSENT)
 		return LISTED_UNSENT;
+	if (p->state == FZN_MESSAGE_TAKEN_OUT)
+		return LISTED_TAKEN_OUT;
 	if (p->direction == FZN_MESSAGE_OUT && fzn_messages_seen_at(&nm->m, p->contact, &seen) && p->stime <= seen)
 		return LISTED_READ;
 	/* A GROUP'S LINE, read by any member (sec 1273). */
@@ -2112,6 +2158,13 @@ static const char *newest_kind(const fzn_message_t *p, const char **text, size_t
 		return "unsent";
 	if (!p->readable)
 		return "shell";
+	/* SENT FROM A DEVICE TAKEN OUT, sec 2043: its text, said as not this user's. */
+	if (p->state == FZN_MESSAGE_TAKEN_OUT) {
+		*len = p->text_len < NEWEST_TEXT_MAX ? p->text_len : NEWEST_TEXT_MAX;
+		while (*len < p->text_len && *len > 0u && ((uint8_t)p->text[*len] & 0xc0u) == 0x80u)
+			(*len)--;
+		return "taken-out";
+	}
 	if (fzn_attachment_parse(p->text, p->text_len, &file)) {
 		*text = file.name;
 		*len = file.name_len;
@@ -2139,7 +2192,8 @@ static const char *newest_kind(const fzn_message_t *p, const char **text, size_t
  * conversation list is one request a refresh, where it was a request a
  * conversation. DIRECTION `out` or `in`; SENDER a group's member who wrote
  * an `in` line, as `list message` names one, else `-`; KIND `text`, `file`,
- * `sticker`, `shell`, or `call` (sec 1270) -- a call newer than any line,
+ * `sticker`, `shell`, `unsent`, `taken-out` (sec 2043: sent from a device taken out, its text
+ * after), or `call` (sec 1270) -- a call newer than any line,
  * STIME when it was rung, its TEXT `OUTCOME:KINDS:SECONDS` as line.h's; TEXT escaped, the most a list shows of it. Paged by
  * row from FROM. */
 /* EVERY CONVERSATION, newest first: its key and its newest line's time, in
@@ -2279,12 +2333,14 @@ static int newest_line_at(fzn_node_messages_t *nm, size_t r, fzn_node_newest_t *
 	o->kind = kind[0] == 's' ? (kind[1] == 'h' ? FZN_NODE_NEWEST_SHELL : FZN_NODE_NEWEST_STICKER)
 	          : kind[0] == 'f' ? FZN_NODE_NEWEST_FILE
 	          : kind[0] == 'u' ? FZN_NODE_NEWEST_UNSENT
+	          : kind[1] == 'a' ? FZN_NODE_NEWEST_TAKEN_OUT
 	                           : FZN_NODE_NEWEST_TEXT;
 	o->sender_len = line_sender(nm, p, sender);
 	return 1;
 }
 
-static const char *const NEWEST_KIND_WORD[] = { "none", "text", "file", "sticker", "shell", "call", "unsent" };
+static const char *const NEWEST_KIND_WORD[] = { "none", "text", "file", "sticker", "shell", "call", "unsent",
+	                                         "taken-out" };
 
 static size_t list_newest(fzn_node_messages_t *nm, size_t from, char *reply, size_t cap)
 {
@@ -3164,6 +3220,10 @@ static size_t take_back(fzn_node_messages_t *nm, const uint8_t *at, size_t left,
 	}
 	if (fzn_messages_state(&nm->m, contact, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_UNSENT)
 		return say(reply, cap, FZN_REPLY_OK, NULL);
+	/* NOT THIS USER'S TO TAKE BACK, sec 2043: a device taken out sent it, and the contact
+	 * told it back; an unsend from here would be a line of this user's taking back another. */
+	if (fzn_messages_state(&nm->m, contact, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_TAKEN_OUT)
+		return say(reply, cap, FZN_REPLY_DENIED, "that line was sent from a device you took out, not by you");
 	if (now < stime || now - stime > FZN_MESSAGE_UNSEND_WINDOW_MS)
 		return say(reply, cap, FZN_REPLY_DENIED, "a line is taken back within an hour of being sent");
 	if (!nm->m.rng || !nm->m.rng->fill(nm->m.rng->ctx, unsend_id, sizeof(unsend_id))

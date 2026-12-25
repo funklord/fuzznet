@@ -156,6 +156,9 @@ static QString line_words(const fzn_rpc_newest_entry_t *e)
 	case FZN_RPC_NEWEST_UNSENT:
 		what = QObject::tr("a line taken back");
 		break;
+	/* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, fuzznet sec 2043: never "you". */
+	case FZN_RPC_NEWEST_TAKEN_OUT:
+		return QObject::tr("a device you took out: %1").arg(said(e->text, e->text_len));
 	case FZN_RPC_NEWEST_TEXT: {
 		/* A REPLY BY ITS OWN WORDS, A REACTION AS ONE, sec 1282: never the
 		 * reference either rides in. */

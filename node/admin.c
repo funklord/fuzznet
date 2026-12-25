@@ -3103,9 +3103,12 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 		}
 		/* A LINE IT DELIVERS, sec 613, filed under the contact it
 		 * speaks for. */
-		if (!n && contact && admin->messages_contact && req->payload)
+		if (!n && contact && admin->messages_contact && req->payload) {
+			admin->messages_contact_from = req->sender;
 			n = admin->messages_contact(admin->messages_contact_ctx, owner, req->payload,
 			                            req->payload_len, reply, reply_cap);
+			admin->messages_contact_from = NULL;
+		}
 		/* WHERE THIS USER MAY BE REACHED, sec 611, when it advertises. */
 		if (!n && contact && admin->routing_remote && req->payload)
 			n = admin->routing_remote(admin->routing_ctx, req->sender, 1, req->payload,
