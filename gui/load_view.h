@@ -9,7 +9,8 @@
  *
  * FED: `set_rows` takes what is known, and whoever has it decides how often. A share that
  * is not known is an empty bar and a dash, and a host not heard from is grey with since
- * when: never shown idle. `load_feed.h` feeds it from the node. NO Q_OBJECT AND THEREFORE NO moc.
+ * when: never shown idle. One asked in turns, between its turns, says its last as it said
+ * it, with how long ago. `load_feed.h` feeds it from the node. NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_LOAD_VIEW_H
 #define FZN_GUI_LOAD_VIEW_H
@@ -41,6 +42,11 @@ struct fzn_load_row {
 	quint64 memory = 0, memory_used = 0;
 	QList<fzn_load_card> cards;
 	int away_s = 0; /* seconds since it was heard, 0 for one that is */
+	/* ASKED IN TURNS, sec 2053: one of an estate past what a round asks at once, whose turn
+	 * this is not. What it said last is shown with its age, as it said it: no silence, and
+	 * so never grey. */
+	bool waits = false;
+	bool visited = false; /* a machine visited by a login (sec 1835), of no estate of one's own */
 	QString instead; /* why it says nothing: shown in place of every bar, where not empty */
 };
 

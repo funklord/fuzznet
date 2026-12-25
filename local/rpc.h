@@ -776,6 +776,13 @@ typedef struct fzn_rpc_load {
 	char name[33]; /* empty for none */
 	int own, state;
 	uint32_t age_s; /* since it said so */
+	/* ASKED IN TURNS, sec 2053: an estate past what a round asks at once is watched a turn at
+	 * a time, and this one's turn is not now. What it said is the last it said, and not a
+	 * silence; with `state` SILENT, its turn has not come. */
+	int waits;
+	/* A MACHINE THIS NODE'S USER VISITS (sec 1835), of no estate of theirs, whose host lets
+	 * them see its load. */
+	int visited;
 	/* WHERE `state` IS SAID, and nothing otherwise: */
 	uint32_t load_100; /* the last minute's load, in hundredths */
 	uint8_t busy;      /* the processors together */

@@ -93441,11 +93441,11 @@ screen; `load-show` prints the same, `--every S` over and over.
 processors wants 300, and which is kept on disk, where a load is worth nothing a minute
 later; and each view asking every host apart.
 
-**Left:**
+**Left, and done since (sec 2053):**
 
 - **An estate past what a round asks at once** (`FZND_ROUND_TARGETS_MAX`) is watched in turns,
-  as it is synced: the rest go grey between their turns.
-- **A machine one only visits** (sec 1835) is not among them.
+  as it is synced: the rest went grey between their turns, and say what they said last now.
+- **A machine one only visits** (sec 1835) was not among them; it is, where its host lets one.
 
 **Tests:** `machine_load_test`, `load_watch_test`, `rpc_test`, `load_view_test`,
 `tool/live_load.py`. Sabotage: fourteen entries.
@@ -101032,8 +101032,8 @@ nothing of where H is reached. With H's contacts off, H's lines never reached R.
 - The hosts of members taken out lately (sec 1985), which follow in the same table for the
   groups round, are not said hello to.
 
-**Not done:** past FZND_GROUP_SHARES_MAX members' hosts, only the round's turn of them (sec
-960) is said hello to, so the rest hear of a move in a later turn. **Rejected:** carrying the
+**Done since (sec 2053):** past FZND_GROUP_SHARES_MAX members' hosts, only the round's turn of
+them (sec 960) was said hello to; a host that starts or moves greets every one now. **Rejected:** carrying the
 new address in a fresh HOST act (a group act a host makes on every move, kept in every
 member's log for ever, and reaching R only through someone R reaches); and R passing a way it
 heard on to others (a way heard is the hearer's, behind a NAT nobody else's). **Tested:**
@@ -101613,3 +101613,70 @@ twice, gone); `groups_local_vectors` (four vectors more). Sabotage: ten entries
 `host-out-never-judged`, `own-host-left-in`, `host-out-unsaid`, `gui-taken-out-unoffered`,
 `heard-asked-every-round`, `heard-answer-unheard`), each caught by hand; `heard-never-asked` and
 `groups-seal-to-hosts-lacking` repointed at the lines that replaced theirs.
+
+## 2053. A host that moved greets every member, and the load view past a turn and on a visited machine, 2026-12-25 {#scale-turns}
+
+Status:  settled 2026-12-25
+Decides: scale-turns
+
+Two places where a turn (sec 960, 964) left a person short once there are more hosts than a
+round asks: sec 2047's *Not done* and sec 1867's *Left*.
+
+**A member's host that moved, outside its mover's turn.** Sec 2047 had a host say hello to the
+members' hosts of this round's turn. Past FZND_GROUP_SHARES_MAX (32) of them -- a club of 40,
+sec 2040's target -- a member outside the turn heard of a move only when its turn came, a round
+or more later each, and asked the old way meanwhile; where it is not the mover's contact,
+nothing else told it, and the mover's lines reached it no sooner.
+
+- **On starting, and on moving (`own_way_tend`), a host says hello to every member's host it
+  holds** (`members_hello_all`), each paired and addressed afresh as its turn would be, at
+  every way held for it, and nothing kept; a contact's host is greeted as the contact's, and a
+  host in two groups once. At most once in FZND_MEMBERS_HELLO_GAP (10 s): one due sooner waits.
+  The hello every FZND_HELLO_EVERY stays the turn's, so a club costs no more between moves.
+- *Rejected:* ranking the moved one first in the receivers' turns -- a receiver does not know
+  that it moved until it is told, which is the hello.
+- **Measured** with `tool/live_group_moved_turns.py`, the mover's turn cut to one by the fault
+  build's FZN_TUNE_GROUP_SHARES_A_ROUND and its periodic hellos stretched to an hour, 13 hosts:
+  R, not the mover's contact, never filed the mover's line within 90 s at master (the turn
+  went from 8 to 9 of 12 in that time); 71 s, then 43 s with R rounding every 15 s, now. At
+  forty (`--others 37 --turn 0`, the turn as built, 32 of 39), one run each on the ml350 at load
+  70: 38 s now, 51 s with the turn's hello alone -- R is in a turn of 32 of 39 most times, so
+  forty says little; the turn of one is what shows it.
+
+**The load view, an estate asked in turns.** A host outside this round's targets is not asked,
+so its sample aged past the watch's minute and its row read "not heard for", as a machine
+switched off does.
+
+- **A row says that it waits its turn** (`waits` in `load_row`, `node/load_wire.situ`): set
+  where the last turn left siblings out (`siblings_turned`), and neither the host nor another of
+  its machine is among the round's targets, and it was not asked and silent. Its last sample is
+  shown as it said it, with how long ago; one never asked says *not asked yet*, not *has not
+  answered*. `gui/load_view` draws it in colour with "load L, N ago"; `load-show` prints "(N s
+  ago, asked in turns)". One asked that said nothing is grey as before.
+- **The fault build cuts a sibling turn** (FZN_TUNE_SIBLINGS_A_ROUND), so a test of four hosts is
+  an estate past a turn; `sibling_unasked` (sec 2031) goes by the same figure.
+
+**A machine visited (sec 1835) is a row**, marked *visited*, where its host lets the person see
+it.
+
+- **`get load`**, a text verb, as a visit carries text alone: `ok SAMPLE NAME`, the sample a
+  `sample` message in hex, without each processor past 480 bytes, and the host's name. This
+  node's own user's, and a visitor's where `visit/permit/load` gives them `r`; `load` is on the
+  short list of fuzznet's subjects a visitor may be granted, to read only.
+- **The visitor asks from its loop** while somebody here looks, a visit at a time between rounds,
+  at the view's pace and less after a silence (`load_visits_ask`). A refusal leaves the machine
+  out of the view, and it is asked again a minute on. A visited host keeps measuring a while
+  after a visitor asked, as for a watcher, so how busy it is has a reading before to go by.
+- Asking keeps the visit from going idle while the view is on the screen: what a person looking
+  at the machine would do. *Rejected:* a binary verb carried in the visit (the visit carries
+  lines of text); and a row for a refusing host, which would be a machine the person may not see.
+
+**Tests:** `rpc_test` (a row waiting its turn and a visited one read as such), `load_view_test`
+(between its turns not grey, and said so; never asked, *not asked yet*; visited, said so),
+`permit_test` (`load` a visitor may read and not change), `load_wire_vectors`;
+`tool/live_group_moved_turns.py` and `tool/live_load_turns.py` in `make livecheck`, the second a
+machine visited that refuses, lets and refuses again, then four hosts asking one sibling a
+round. Sabotage: `group-member-host-no-hello` re-aimed at `member_hello`, which both hellos go
+through; `group-members-hello-turn-only`, `load-turn-waits-never`, `load-visited-rows-none`,
+`load-visited-refusal-shown`, `load-visit-subject-none`, `load-view-turn-grey`,
+`load-row-waits-unread` new; `load-view-away-as-here` re-spelled.

@@ -27,23 +27,25 @@ struct card size=18
   @0x0002   8         u64        memory  big
   @0x000a   8         u64        memory_used  big
 
-struct load_row size=41..65608
+struct load_row size=43..65610
   @0x0000   32        u8         host  big
   @0x0020   1         u8         own  max=1
   @0x0021   1         u8         state  max=2
   @0x0022   4         u32        age_s  big
-  @0x0026   1         u8         name_len  max=32
-  @0x0027   0..32     u8         name  sized-by=name_len
+  @0x0026   1         u8         waits  max=1
+  @0x0027   1         u8         visited  max=1
+  @0x0028   1         u8         name_len  max=32
+  @0x0029   0..32     u8         name  sized-by=name_len
   ~         2         u16        sample_len  big
   ~         0..65535  u8         sample  sized-by=sample_len
 
 struct loads size=1
   @0x0000   1         u8         every_s  min=1 max=60
 
-struct message size=3..65610
+struct message size=3..65612
   @0x0000   1         u8         cmd  must_eq=27
   @0x0001   1         op         op
-  @0x0002   1..65608  variant    body
+  @0x0002   1..65610  variant    body
   body switch: op
   body case 1: watch watch
   body case 2: sample sample

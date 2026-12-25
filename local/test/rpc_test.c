@@ -7784,7 +7784,9 @@ static void load_onto(struct bscript *s, size_t i, const char *name, uint8_t own
 	uint32_t row_len = 0, n = 0;
 
 	memset(host, name[0], sizeof(host));
-	if (fzn_load_wire_load_row_build(row, sizeof(row), host, own, state, 4u, (const uint8_t *)name, (uint32_t)strlen(name),
+	/* `w...` WAITS ITS TURN, `v...` IS VISITED (sec 2053). */
+	if (fzn_load_wire_load_row_build(row, sizeof(row), host, own, state, 4u, (uint8_t)(name[0] == 'w'),
+	                                 (uint8_t)(name[0] == 'v'), (const uint8_t *)name, (uint32_t)strlen(name),
 	                                 sample, (uint32_t)sample_len, &row_len)
 	            != SITU_OK
 	    || fzn_load_wire_message_build_load_row(m, sizeof(m), (uint8_t)FZN_CMD_TELEMETRY, row, row_len, &n) != SITU_OK)
@@ -7793,7 +7795,7 @@ static void load_onto(struct bscript *s, size_t i, const char *name, uint8_t own
 }
 
 struct loads_read {
-	fzn_rpc_load_t rows[4];
+	fzn_rpc_load_t rows[6];
 	uint8_t cpus[4];
 	size_t n;
 };
@@ -7820,9 +7822,11 @@ static void test_loads(void)
 	load_onto(&held, 0, "here", 1u, 1u, SAMPLE, sizeof(SAMPLE));
 	load_onto(&held, 0, "nas", 0u, 0u, NULL, 0u);
 	load_onto(&held, 0, "old", 0u, 2u, NULL, 0u);
+	load_onto(&held, 0, "wait", 0u, 1u, SAMPLE, sizeof(SAMPLE));
+	load_onto(&held, 0, "visit", 0u, 1u, SAMPLE, sizeof(SAMPLE));
 	status_onto(&held, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &held);
-	CHECK(fzn_rpc_loads(&c, 2u, load_read, &r) == FZN_RPC_OK && r.n == 3u && held.asked_len[0] == 3u
+	CHECK(fzn_rpc_loads(&c, 2u, load_read, &r) == FZN_RPC_OK && r.n == 5u && held.asked_len[0] == 3u
 	              && held.asked[0][0] == 27u && held.asked[0][1] == 128u && held.asked[0][2] == 2u,
 	      "the loads were not asked for, or not every machine was read");
 	CHECK(r.rows[0].own && r.rows[0].state == FZN_RPC_LOAD_SAID && strcmp(r.rows[0].name, "here") == 0
@@ -7837,6 +7841,10 @@ static void test_loads(void)
 	              && r.rows[1].load_100 == FZN_RPC_LOAD_NO_LOAD
 	              && r.rows[2].state == FZN_RPC_LOAD_CANNOT,
 	      "one that has said nothing is said to be idle");
+	CHECK(!r.rows[0].waits && !r.rows[0].visited && r.rows[3].waits && !r.rows[3].visited
+	              && r.rows[3].state == FZN_RPC_LOAD_SAID && r.rows[3].busy == 55u && !r.rows[4].waits
+	              && r.rows[4].visited && r.rows[4].busy == 55u,
+	      "one waiting its turn, or a machine visited, was not read as such (sec 2053)");
 	load_onto(&broken, 0, "here", 1u, 1u, SAMPLE, sizeof(SAMPLE) - 1u);
 	status_onto(&broken, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &broken);

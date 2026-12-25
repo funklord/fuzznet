@@ -53,6 +53,10 @@ struct loads {
 // HOST one of the machine's, the one that answered; OWN 1 for this machine.
 // STATE 0 for a host not heard from since it was first asked, 1 for one whose
 // sample follows, 2 for one too old to say. AGE_S since the sample came.
+// WAITS 1 for a host of an estate asked in turns (sec 2053) whose turn this is
+// not: a sample is the last it said, not a silence, and STATE 0 one whose turn
+// has not come. VISITED 1 for a machine this node's user visits (sec 1835),
+// of no estate of theirs.
 // NAME the host's, empty for none. SAMPLE a whole `sample` message as it
 // came, read by this same schema, empty unless STATE is 1.
 struct load_row {
@@ -60,6 +64,8 @@ struct load_row {
 	u8   own [max = 1];
 	u8   state [max = 2];
 	u32  age_s;
+	u8   waits [max = 1];
+	u8   visited [max = 1];
 	u8   name_len [max = 32];
 	u8   name[name_len];
 	u16  sample_len;

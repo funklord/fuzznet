@@ -634,7 +634,9 @@ int fzn_node_visit_subject_ok(const char *subject, size_t n, int change)
 		const char *word;
 		int change;
 	} THESE[] = { { "object", 1 }, { "login", 1 },	  { "visitor", 1 }, { "hostup", 0 },  { "alarm", 0 },
-		      { "sibling", 0 }, { "leg", 0 }, { "transfer", 0 }, { "version", 0 } };
+		      { "sibling", 0 }, { "leg", 0 }, { "transfer", 0 }, { "version", 0 },
+		      /* HOW HARD THIS MACHINE WORKS, sec 2053: read, and nothing to change. */
+		      { "load", 0 } };
 	size_t i;
 
 	for (i = 0; i < sizeof(THESE) / sizeof(THESE[0]); i++)

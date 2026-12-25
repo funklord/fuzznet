@@ -49,7 +49,8 @@ public:
 	void set(const fzn_load_row &row)
 	{
 		const bool as_tall = row.cpus.size() == m_row.cpus.size() && row.cards.size() == m_row.cards.size()
-		                     && (row.away_s > 0) == (m_row.away_s > 0) && row.instead == m_row.instead;
+		                     && (row.away_s > 0) == (m_row.away_s > 0) && row.waits == m_row.waits
+		                     && row.instead == m_row.instead;
 
 		m_row = row;
 		setAccessibleName(said());
@@ -66,8 +67,10 @@ public:
 		w << name();
 		if (!m_row.instead.isEmpty())
 			return w.join(QString()) + QStringLiteral(", ") + m_row.instead;
-		if (m_row.away_s > 0)
+		if (grey())
 			w << away();
+		else if (m_row.waits && m_row.away_s > 0)
+			w << tr("as it said %1 ago, asked in turns").arg(ago());
 		if (m_row.load_100 != FZN_LOAD_UNKNOWN)
 			w << tr("load %1").arg(load());
 		if (m_row.busy != FZN_LOAD_UNKNOWN)
@@ -99,7 +102,21 @@ private:
 	fzn_load_row m_row;
 
 	int line() const { return fontMetrics().height(); }
-	QString name() const { return m_row.name.isEmpty() ? m_row.key.left(16) : m_row.name; }
+	/* NOT HEARD FROM: one waiting its turn (sec 2053) is not, what it said last being no
+	 * silence. */
+	bool grey() const { return m_row.away_s > 0 && !m_row.waits; }
+	QString name() const
+	{
+		const QString n = m_row.name.isEmpty() ? m_row.key.left(16) : m_row.name;
+
+		return m_row.visited ? tr("%1 (visited)").arg(n) : n;
+	}
+	QString ago() const
+	{
+		return m_row.away_s < 120    ? tr("%n second(s)", nullptr, m_row.away_s)
+		       : m_row.away_s < 7200 ? tr("%n minute(s)", nullptr, m_row.away_s / 60)
+		                             : tr("%n hour(s)", nullptr, m_row.away_s / 3600);
+	}
 	QString load() const { return QString::number(m_row.load_100 / 100.0, 'f', 2); }
 	QString card(int i) const
 	{
@@ -135,8 +152,8 @@ private:
 	QColor words() const
 	{
 		/* DIMMED, AND STILL READ (fuzzypickles' a11y walk). */
-		return m_row.away_s > 0 || !m_row.instead.isEmpty() ? fzn_dim(palette(), QPalette::WindowText, QPalette::Window)
-		                                                    : palette().color(QPalette::WindowText);
+		return grey() || !m_row.instead.isEmpty() ? fzn_dim(palette(), QPalette::WindowText, QPalette::Window)
+		                                          : palette().color(QPalette::WindowText);
 	}
 
 	void fill(QPainter *p, const QRect &track, int percent, bool up) const
@@ -147,7 +164,7 @@ private:
 		p->fillRect(track, back);
 		if (percent <= 0)
 			return;
-		const QColor c = m_row.away_s > 0 ? palette().color(QPalette::Disabled, QPalette::WindowText) : fullness(percent);
+		const QColor c = grey() ? palette().color(QPalette::Disabled, QPalette::WindowText) : fullness(percent);
 
 		/* A LITTLE IS SEEN: one point, however small the share. */
 		if (up) {
@@ -167,8 +184,9 @@ private:
 
 		if (p) {
 			QFont bold = font();
-			const QString right = m_row.away_s > 0                      ? away()
+			const QString right = grey()                                ? away()
 			                      : m_row.load_100 == FZN_LOAD_UNKNOWN ? QString()
+			                      : m_row.waits && m_row.away_s > 0    ? tr("load %1, %2 ago").arg(load(), ago())
 			                                                           : tr("load %1").arg(load());
 			const int r = fontMetrics().horizontalAdvance(right);
 

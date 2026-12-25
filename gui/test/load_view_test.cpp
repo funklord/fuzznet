@@ -41,6 +41,8 @@ static int painted(const QImage &i, QRgb c)
 	return n;
 }
 
+static const QRgb ROOM = qRgb(0x3a, 0x9d, 0x5d), BUSY = qRgb(0xd9, 0x9a, 0x1c), FULL = qRgb(0xd6, 0x45, 0x45);
+
 /* A NODE that has this machine's load, one older than it, and one that has not answered. */
 static int asked, gone;
 
@@ -58,13 +60,16 @@ static int node(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t c
 		memcpy(reply + used + 2, m.constData(), (size_t)m.size());
 		used += 2 + (size_t)m.size();
 	};
-	auto row = [&](char host, int own, int state, const QByteArray &name, const QByteArray &s, int age) {
+	auto row = [&](char host, int own, int state, const QByteArray &name, const QByteArray &s, int age, int waits = 0,
+	               int visited = 0) {
 		QByteArray m("\x1b\x81", 2);
 
 		m += QByteArray(32, host);
 		m += (char)own;
 		m += (char)state;
 		m += QByteArray(3, '\0') + (char)age;
+		m += (char)waits;
+		m += (char)visited;
 		m += (char)name.size() + name;
 		m += QByteArray(1, (char)(s.size() >> 8)) + (char)s.size() + s;
 		frame(m);
@@ -88,6 +93,10 @@ static int node(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t c
 	row('b', 0, 1, "nas", s, 100);
 	row('c', 0, 2, "laptop", QByteArray(), 0);
 	row('d', 0, 0, "phone", QByteArray(), 0);
+	/* ASKED IN TURNS, its turn past and one to come; and a machine visited (sec 2053). */
+	row('e', 0, 1, "mule", s, 100, 1);
+	row('f', 0, 0, "spare", QByteArray(), 0, 1);
+	row('g', 0, 1, "shop", s, 0, 0, 1);
 	uint8_t ok[FZN_STATUS_LEN_MAX];
 	frame(QByteArray((const char *)ok, (int)fzn_status_write(ok, sizeof ok, FZN_STATUS_OK, nullptr)));
 	*reply_len = used;
@@ -113,11 +122,25 @@ static void fed(void)
 	window.show();
 	for (int i = 0; i < 5; i++)
 		QApplication::processEvents();
-	CHECK(asked == 1 && feed->running() && v->hosts() == 4 && !notice->isVisible(), "a view on the screen is not fed");
+	CHECK(asked == 1 && feed->running() && v->hosts() == 7 && !notice->isVisible(), "a view on the screen is not fed");
 	CHECK(v->said(0) == QStringLiteral("desk, load 1.50, processors 30%, memory 25%"), "this machine is not shown as it is");
 	CHECK(v->said(1).contains(QStringLiteral("not heard for 100 second")), "a machine silent for long looks as if it were here");
 	CHECK(v->said(2).startsWith(QStringLiteral("laptop, does not say")) && v->said(3) == QStringLiteral("phone, has not answered yet"),
 	      "why a machine has no bars is not said");
+	/* BETWEEN ITS TURNS, sec 2053: what it said last, with its age, and not grey. */
+	CHECK(v->said(4).startsWith(QStringLiteral("mule, as it said 100 second"))
+	              && v->said(4).endsWith(QStringLiteral(" ago, asked in turns, load 1.50, processors 30%, memory 25%")),
+	      "a host between its turns was not shown as it last said, or was shown as silent");
+	CHECK(v->said(5).startsWith(QStringLiteral("spare, not asked yet")), "a host whose turn has not come is said to be silent");
+	CHECK(v->said(6) == QStringLiteral("shop (visited), load 1.50, processors 30%, memory 25%"), "a machine visited is not said to be");
+	{
+		QWidget *mule = nullptr;
+		for (QWidget *w : v->findChildren<QWidget *>())
+			if (w->accessibleName().startsWith(QStringLiteral("mule,")))
+				mule = w;
+		const QImage shot = mule ? mule->grab().toImage() : QImage();
+		CHECK(mule && painted(shot, ROOM) > 100, "a host between its turns is drawn grey");
+	}
 	/* AND SAID IN WORDS THAT READ, dimmed: the palette's disabled colour
 	 * was about 1.9 to 1 (fuzzypickles' a11y walk). Its darkest point is
 	 * where the words are inked. */
@@ -138,7 +161,8 @@ static void fed(void)
 	/* THE NODE GONE: its last numbers grey, and why. */
 	gone = 1;
 	feed->asked();
-	CHECK(v->hosts() == 4 && v->said(0).contains(QStringLiteral("not heard for")) && notice->isVisible()
+	CHECK(v->hosts() == 7 && v->said(0).contains(QStringLiteral("not heard for")) && notice->isVisible()
+	              && v->said(4).contains(QStringLiteral("not heard for"))
 	              && notice->text() == QStringLiteral("The node did not answer."),
 	      "with the node gone its last numbers stand as if they were new");
 	gone = 0;
@@ -154,8 +178,6 @@ static void fed(void)
 		QApplication::processEvents();
 	CHECK(feed->running() && asked == before + 1, "a view shown again is not fed again");
 }
-
-static const QRgb ROOM = qRgb(0x3a, 0x9d, 0x5d), BUSY = qRgb(0xd9, 0x9a, 0x1c), FULL = qRgb(0xd6, 0x45, 0x45);
 
 int main(int argc, char **argv)
 {

@@ -48,7 +48,7 @@ public:
 
 		if (rc == FZN_RPC_OK) {
 			for (fzn_load_row &r : rows)
-				if (r.away_s <= 3 * m_every_s + 3)
+				if (r.away_s <= 3 * m_every_s + 3 && !r.waits)
 					r.away_s = 0;
 			m_rows = rows;
 			m_answered.start();
@@ -59,8 +59,10 @@ public:
 			QList<fzn_load_row> old = m_rows;
 			const int since = m_answered.isValid() ? (int)qMin<qint64>(m_answered.elapsed() / 1000, 1 << 30) : 0;
 
-			for (fzn_load_row &r : old)
+			for (fzn_load_row &r : old) {
 				r.away_s += qMax(1, since);
+				r.waits = false;
+			}
 			m_view->set_rows(old);
 			m_view->set_notice(QString::fromUtf8(fzn_gui_rpc_silent(&m_rpc)));
 		}
@@ -104,10 +106,13 @@ private:
 
 		r.key = QString::fromLatin1(QByteArray((const char *)l->host, (int)sizeof l->host).toHex());
 		r.name = QString::fromUtf8(l->name);
+		r.waits = l->waits != 0;
+		r.visited = l->visited != 0;
 		if (l->state != FZN_RPC_LOAD_SAID) {
 			r.instead = l->state == FZN_RPC_LOAD_CANNOT
 			                    ? QCoreApplication::translate("fzn_load_feed", "does not say: its fuzznet is older, or its system shows it none of the figures")
-			                    : QCoreApplication::translate("fzn_load_feed", "has not answered yet");
+			            : l->waits ? QCoreApplication::translate("fzn_load_feed", "not asked yet: there are more hosts than are asked at once, and its turn has not come")
+			                       : QCoreApplication::translate("fzn_load_feed", "has not answered yet");
 			rows->append(r);
 			return;
 		}

@@ -9730,6 +9730,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_ring_ways.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY MACHINE'S LOAD, watched from one, sec 1867.
 	@timeout 320 python3 tool/live_load.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# AND OF AN ESTATE ASKED IN TURNS, AND A MACHINE VISITED, sec 2053.
+	@TMPDIR=/dev/shm timeout 440 python3 tool/live_load_turns.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A MEMBER'S HOST THAT MOVED, FOUND BY ONE OUTSIDE ITS TURN, sec 2053.
 	@TMPDIR=/dev/shm timeout 560 python3 tool/live_group_moved_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.

@@ -278,6 +278,9 @@ int main(void)
 		           && !fzn_node_visit_subject_ok("file", 4u, 0) && !fzn_node_visit_subject_ok("visit", 5u, 1)
 		           && !fzn_node_visit_subject_ok("hostu", 5u, 0),
 		   "a visitor reaches a verb of fuzznet's that was never meant for one");
+		/* HOW HARD THE MACHINE WORKS, sec 2053: seen by a visitor let, and changed by nobody. */
+		ok(fzn_node_visit_subject_ok("load", 4u, 0) && !fzn_node_visit_subject_ok("load", 4u, 1),
+		   "a visitor let see the load may not, or may change it");
 		ok(!fzn_node_visit_admin_check((const uint8_t *)ADMINS, strlen(ADMINS))
 		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "login:alice")
 		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "radius:x=y")

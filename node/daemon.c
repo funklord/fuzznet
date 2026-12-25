@@ -974,6 +974,8 @@ static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+/* `get load`, sec 2053: this machine's, in text, as a visitor asks it. */
+static size_t load_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
@@ -1171,6 +1173,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `list power` and `set power`, sec 1874. */
 	if (!n)
 		n = power_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = load_local(origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -11261,6 +11265,17 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *as
  * started together do not all ask the same ones first. */
 static size_t sibling_from, sibling_next;
 static int sibling_drawn;
+/* 1 WHERE THE LAST TURN LEFT SIBLINGS OUT, sec 2053: the load view says so of one not asked. */
+static int siblings_turned;
+
+/* A TURN'S SIZE, cut in the fault build alone (sec 2053), so that a test of a few hosts is an
+ * estate past a turn. */
+static size_t siblings_a_round(void)
+{
+	const size_t turn = (size_t)FZN_TUNE("SIBLINGS_A_ROUND", FZND_SIBLING_TARGETS_MAX, FZND_SIBLING_TARGETS_MAX);
+
+	return turn ? turn : 1u;
+}
 
 static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family,
                             const uint8_t self[FZN_PUBKEY_LEN], const uint8_t *root,
@@ -11280,6 +11295,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 		int failed;
 	} carried[FZND_SIBLING_TARGETS_MAX];
 	size_t n = 0, i, j, t, built = 0, n_kept = 0, n_carried = 0, walked = 0;
+	const size_t turn = siblings_a_round();
 	int pass;
 	uint64_t now = wall_clock();
 
@@ -11309,7 +11325,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 	/* AN INTRODUCED SIBLING FIRST, whose hole is open on its socket for
 	 * now (sec 623); then this round's turn of the rest. */
 	for (pass = 0; pass < 2; pass++) {
-		for (j = 0; j < n && built < FZND_SIBLING_TARGETS_MAX; j++) {
+		for (j = 0; j < n && built < turn; j++) {
 			struct pull_target *pt = &pulls[npulls + built];
 			struct introduced *in;
 			uint16_t port = 0;
@@ -11405,7 +11421,8 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 	/* THE NEXT TURN begins past the last this one walked. */
 	if (new_turn && n) {
 		sibling_next = (sibling_from % n) + (walked ? walked : n);
-		if (built == FZND_SIBLING_TARGETS_MAX && walked < n)
+		siblings_turned = built == turn && walked < n;
+		if (siblings_turned)
 			say(FZN_ENTRY_DEBUG, "node/siblings", "siblings asked in turn: from %zu of %zu",
 			    sibling_from % n, n);
 	}
@@ -11427,7 +11444,7 @@ static int sibling_unasked(const struct pull_target *pulls, size_t npulls, const
 	size_t n = 0, i, t;
 	const uint64_t now = wall_clock();
 
-	if (n_sibling_targets >= FZND_SIBLING_TARGETS_MAX || !node_apply.store
+	if (n_sibling_targets >= siblings_a_round() || !node_apply.store
 	    || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
 		return 0;
 	for (i = 0; i < n; i++) {
@@ -35835,6 +35852,75 @@ static struct load_ask {
 	uint8_t key[FZN_PUBKEY_LEN];
 } load_asks[FZN_NODE_ASKS_MAX];
 
+/* MACHINES THIS NODE'S USER VISITS, sec 2053 (sec 1835): each one's load as its host last
+ * said it in the visit, asked from the loop while somebody here looks, by `get load`. One whose
+ * host refuses is left out of the view: the person may not see it there. */
+struct load_visit {
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t *sample;
+	size_t sample_len;
+	char name[33];
+	uint64_t heard_ms, asked_ms;
+	unsigned silences;
+	int refused;
+};
+static struct load_visit *load_visits;
+static size_t n_load_visits, load_visits_room;
+/* WHEN A VISITOR LAST ASKED THIS MACHINE'S LOAD: measured on meanwhile, as for a watcher, so
+ * how busy it is has the reading before to go by. */
+static uint64_t load_visited_ms;
+/* Below, with the visits: whether this user is in at `host` now, and one asked of them. */
+static int load_visit_in(const uint8_t host[FZN_PUBKEY_LEN]);
+static void load_visits_ask(uint64_t ms);
+
+static struct load_visit *load_visit_of(const uint8_t host[FZN_PUBKEY_LEN], int make)
+{
+	size_t i;
+
+	for (i = 0; i < n_load_visits; i++)
+		if (memcmp(load_visits[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return &load_visits[i];
+	if (!make)
+		return NULL;
+	if (n_load_visits == load_visits_room) {
+		const size_t room = load_visits_room ? 2u * load_visits_room : 4u;
+		struct load_visit *more = realloc(load_visits, room * sizeof(*more));
+
+		if (!more)
+			return NULL;
+		load_visits = more;
+		load_visits_room = room;
+	}
+	memset(&load_visits[n_load_visits], 0, sizeof(load_visits[0]));
+	memcpy(load_visits[n_load_visits].host, host, FZN_PUBKEY_LEN);
+	return &load_visits[n_load_visits++];
+}
+
+static void load_visits_free(void)
+{
+	size_t i;
+
+	for (i = 0; i < n_load_visits; i++)
+		free(load_visits[i].sample);
+	free(load_visits);
+	load_visits = NULL;
+	n_load_visits = load_visits_room = 0;
+}
+
+/* WHETHER `key`, or another host of its machine, is among this round's targets: one that is
+ * not, in an estate asked in turns, waits its turn (sec 2053). */
+static int load_in_round(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (!loop_pulls[i].gone && loop_pulls[i].caller.fd >= 0
+		    && (memcmp(loop_pulls[i].pairing.node, key, FZN_PUBKEY_LEN) == 0
+		        || same_machine(loop_pulls[i].pairing.node, key)))
+			return 1;
+	return 0;
+}
+
 /* HOW SOON IT IS MEASURED AGAIN, however many ask: a share over less says little. */
 #define LOAD_READ_GAP_MS 900u
 /* A READING BEFORE THIS is of another hour: the shares since it are no news. */
@@ -35993,8 +36079,14 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 			    load_hosts.count);
 			fzn_load_hosts_free(&load_hosts);
 		}
-		/* NOR IS THIS ONE'S WANTED: a graphics driver held open keeps its card awake. */
-		if (!load_watchers.count && load_read_ms) {
+		if (n_load_visits) {
+			say(FZN_ENTRY_DEBUG, "node/load", "nobody here looks: %zu visited machine(s) asked no more", n_load_visits);
+			load_visits_free();
+		}
+		/* NOR IS THIS ONE'S WANTED: a graphics driver held open keeps its card awake. A
+		 * visitor who asked lately still is. */
+		if (!load_watchers.count && load_read_ms
+		    && (!load_visited_ms || ms > load_visited_ms + FZN_LOAD_LOOKED_MS + 2u * 1000u * FZN_LOAD_EVERY_MAX_S)) {
 			fzn_machine_load_free(&load_here);
 			load_read_ms = 0;
 			say(FZN_ENTRY_DEBUG, "node/load", "nobody watches this machine's load: no longer measured");
@@ -36003,6 +36095,7 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 	}
 	if (!between || !(len = fzn_load_watch_write(load_hosts.every_s, FZN_LOAD_FOR_S, ask, sizeof(ask))))
 		return;
+	load_visits_ask(ms);
 	for (i = 0; i < npulls; i++) {
 		const uint8_t *key = pulls[i].pairing.node;
 		fzn_load_host_t *h;
@@ -36024,8 +36117,9 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 	}
 }
 
-static int load_row_put(int fd, const uint8_t key[FZN_PUBKEY_LEN], int own, unsigned kind, uint64_t age_s,
-                        const uint8_t *sample, size_t sample_len)
+/* `visited` the name its host gave, or NULL for one of the estate's, named by its setting. */
+static int load_row_put(int fd, const uint8_t key[FZN_PUBKEY_LEN], int own, unsigned kind, uint64_t age_s, int waits,
+                        const char *visited, const uint8_t *sample, size_t sample_len)
 {
 	static uint8_t row[64u + 32u + FZN_LOAD_SAMPLE_MAX], out[sizeof(row) + 2u];
 	uint8_t name[FZN_SETTING_VALUE_MAX];
@@ -36033,12 +36127,17 @@ static int load_row_put(int fd, const uint8_t key[FZN_PUBKEY_LEN], int own, unsi
 	fzn_setting_rank_t rank;
 	size_t name_len = 0;
 
-	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, key, (const uint8_t *)FZN_NODE_SETTINGS_NAME_KEY,
-	                           sizeof(FZN_NODE_SETTINGS_NAME_KEY) - 1u, name, &name_len, &rank)
-	    || name_len > 32u)
+	if (visited) {
+		name_len = strlen(visited) <= 32u ? strlen(visited) : 0u;
+		memcpy(name, visited, name_len);
+	} else if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, key, (const uint8_t *)FZN_NODE_SETTINGS_NAME_KEY,
+	                                  sizeof(FZN_NODE_SETTINGS_NAME_KEY) - 1u, name, &name_len, &rank)
+	           || name_len > 32u) {
 		name_len = 0;
+	}
 	return fzn_load_wire_load_row_build(row, sizeof(row), key, (uint8_t)own, (uint8_t)kind,
-	                                    age_s > UINT32_MAX ? UINT32_MAX : (uint32_t)age_s, name, (uint32_t)name_len,
+	                                    age_s > UINT32_MAX ? UINT32_MAX : (uint32_t)age_s, (uint8_t)(waits != 0),
+	                                    (uint8_t)(visited != NULL), name, (uint32_t)name_len,
 	                                    sample, (uint32_t)sample_len, &row_len)
 	               == SITU_OK
 	       && fzn_load_wire_message_build_load_row(out, sizeof(out), (uint8_t)FZN_CMD_TELEMETRY, row, row_len, &out_len)
@@ -36085,12 +36184,13 @@ static int local_loads(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	for (i = 0; i < n; i++)
 		on[i].known = machine_of(hosts[i], on[i].id);
 	k = load_measured(ms);
-	if (!load_row_put(fd, routing_self, 1, k ? 1u : 2u, 0u, load_sample, k))
+	if (!load_row_put(fd, routing_self, 1, k ? 1u : 2u, 0u, 0, NULL, load_sample, k))
 		return 0;
 	for (i = 0; i < n; i++) {
 		const uint8_t *key = hosts[i];
 		const fzn_load_host_t *h = NULL;
 		uint64_t newest = 0;
+		int asked_now = 0;
 
 		if (memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0 || same_machine(key, routing_self)
 		    || fzn_node_siblings_unlinked(node_apply.store, key, NULL))
@@ -36109,13 +36209,79 @@ static int local_loads(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 				h = its;
 				newest = its->heard_ms;
 			}
+			asked_now |= LOAD_TOGETHER(k, i) && load_in_round(hosts[k]);
 		}
+		/* WAITING ITS TURN, sec 2053, in an estate past what a round asks: what it said last is
+		 * shown as it said it, and one never asked is said to wait. Not one that was asked and
+		 * said nothing: that one is silent. */
 		if (!load_row_put(fd, key, 0, h && h->heard_ms ? 1u : h && h->old ? 2u : 0u,
-		                  h && h->heard_ms ? (ms - h->heard_ms) / 1000u : 0u, h ? h->sample : NULL,
-		                  h && h->heard_ms ? h->sample_len : 0u))
+		                  h && h->heard_ms ? (ms - h->heard_ms) / 1000u : 0u,
+		                  siblings_turned && !asked_now && (!h || (!h->silences && !h->waiting)), NULL,
+		                  h ? h->sample : NULL, h && h->heard_ms ? h->sample_len : 0u))
+			return 0;
+	}
+	/* AND EVERY MACHINE THIS USER VISITS whose host lets them see it, sec 2053: not one of the
+	 * estate's, which is above already. */
+	for (i = 0; i < n_load_visits; i++) {
+		const struct load_visit *lv = &load_visits[i];
+
+		for (k = 0; k < n && memcmp(hosts[k], lv->host, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (lv->refused || k < n || memcmp(lv->host, routing_self, FZN_PUBKEY_LEN) == 0 || !load_visit_in(lv->host))
+			continue;
+		if (!load_row_put(fd, lv->host, 0, lv->heard_ms ? 1u : 0u, lv->heard_ms ? (ms - lv->heard_ms) / 1000u : 0u, 0,
+		                  lv->name, lv->sample, lv->heard_ms ? lv->sample_len : 0u))
 			return 0;
 	}
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* THIS MACHINE'S LOAD IN TEXT, sec 2053: `get load` -> `ok SAMPLE NAME`, the sample a `sample`
+ * message in hex and the name this host's, escaped, `-` for none. What a visitor (sec 1835)
+ * asks in a visit, which carries text alone, and is let by `visit/permit/load`; and only this
+ * node's own user otherwise. A sample past what a visit carries goes without each processor. */
+#define LOAD_TEXT_SAMPLE_MAX 480u
+static size_t load_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static char hex[2u * LOAD_TEXT_SAMPLE_MAX + 1u];
+	uint8_t name[FZN_SETTING_VALUE_MAX], cut[LOAD_TEXT_SAMPLE_MAX];
+	char word[3u * 32u + 1u];
+	const uint8_t *at, *w, *sample = load_sample;
+	size_t left, w_len, k, name_len = 0, e = 0;
+	fzn_setting_rank_t rank;
+	const uint64_t ms = mono_ms();
+
+	if (!request || request->parsed != FZN_VERB_GET || !request->arg)
+		return 0;
+	at = request->arg;
+	left = request->arg_len;
+	if (!next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "load", 4u) != 0)
+		return 0;
+	if (next_word(&at, &left, &w, &w_len))
+		return (size_t)snprintf(reply, cap, "malformed get load takes nothing more\n");
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied what this machine does is its own user's\n");
+	if (fzn_daemon_visiting())
+		load_visited_ms = ms ? ms : 1u;
+	if (!(k = load_measured(ms)))
+		return (size_t)snprintf(reply, cap, "unsupported this machine does not say its load\n");
+	if (k > LOAD_TEXT_SAMPLE_MAX) {
+		fzn_machine_load_t fewer = load_here;
+
+		fewer.cpu_count = 0;
+		if (!(k = fzn_load_sample_write(&fewer, cut, sizeof(cut))))
+			return (size_t)snprintf(reply, cap, "error this machine's load is longer than a line carries\n");
+		sample = cut;
+		say(FZN_ENTRY_DEBUG, "node/load", "this machine's load said in text without each of its %zu processors",
+		    load_here.cpu_count);
+	}
+	hex_of(sample, k, hex);
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, routing_self, (const uint8_t *)FZN_NODE_SETTINGS_NAME_KEY,
+	                           sizeof(FZN_NODE_SETTINGS_NAME_KEY) - 1u, name, &name_len, &rank)
+	    || name_len > 32u || fzn_escape(name, name_len, word, sizeof(word) - 1u, &e) != name_len)
+		e = 0;
+	word[e] = '\0';
+	return (size_t)snprintf(reply, cap, "ok %s %s\n", hex, e ? word : "-");
 }
 
 #include "clocks_binary.h"
@@ -47740,6 +47906,103 @@ static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *p
 		return (size_t)snprintf(reply, cap, "error that answer is longer than one line carries\n");
 	memcpy(reply, got, n);
 	return n;
+}
+
+/* ---- the load of a machine visited, sec 2053 ---- */
+
+static int load_visit_in(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_visits; i++)
+		if (visits[i]->uid == (uint32_t)getuid() && visits[i]->visit.state == FZN_VISIT_IN && !visits[i]->silent
+		    && memcmp(visits[i]->visit.code.host, host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* WHAT `get load` ANSWERED, into `lv`: 1 for a sample kept. */
+static int load_visit_said(struct load_visit *lv, const char *got, size_t n, uint64_t ms)
+{
+	static uint8_t sample[LOAD_TEXT_SAMPLE_MAX];
+	uint8_t name[33];
+	const uint8_t *at = (const uint8_t *)got, *w;
+	size_t left = strcspn(got, "\n") < n ? strcspn(got, "\n") : n, w_len, name_len = 0;
+	uint8_t *kept;
+
+	if (!next_word(&at, &left, &w, &w_len) || w_len != 2u || memcmp(w, "ok", 2u) != 0
+	    || !next_word(&at, &left, &w, &w_len) || w_len % 2u || w_len / 2u > sizeof(sample)
+	    || !unhex_n(w, w_len, sample, w_len / 2u) || !fzn_load_sample_ok(sample, w_len / 2u))
+		return 0;
+	if (!(kept = realloc(lv->sample, w_len / 2u)))
+		return 0;
+	memcpy(kept, sample, w_len / 2u);
+	lv->sample = kept;
+	lv->sample_len = w_len / 2u;
+	lv->heard_ms = ms ? ms : 1u;
+	lv->silences = 0;
+	if (next_word(&at, &left, &w, &w_len) && !(w_len == 1u && w[0] == '-')
+	    && fzn_unescape(w, w_len, name, sizeof(name) - 1u, &name_len) && !memchr(name, '\0', name_len)) {
+		memcpy(lv->name, name, name_len);
+		lv->name[name_len] = '\0';
+	}
+	return 1;
+}
+
+/* ONE MACHINE VISITED ASKED ITS LOAD, the next due, while somebody here looks: once each pace
+ * the view asks at, less after a silence. A host that refuses is left out of the view -- this
+ * user may not see it -- and asked again a minute on. In the loop, between rounds, as the
+ * visit's lines are waited for: one a pass. */
+static void load_visits_ask(uint64_t ms)
+{
+	static const char LINE[] = "get load";
+	static char got[FZN_VISIT_TEXT_ROOM + 1u];
+	const uint64_t every = 1000u * (load_hosts.every_s ? load_hosts.every_s : 1u);
+	size_t i, n;
+
+	if (visits_busy)
+		return;
+	for (i = 0; i < n_visits; i++) {
+		visiting_t *v = visits[i];
+		struct load_visit *lv;
+		uint64_t wait = every;
+		const char *why = NULL;
+		unsigned k;
+		char who[9];
+
+		if (v->uid != (uint32_t)getuid() || v->visit.state != FZN_VISIT_IN || v->silent
+		    || !(lv = load_visit_of(v->visit.code.host, 1)))
+			continue;
+		/* REFUSED, asked again a minute on: its host's person may let them since. */
+		if (lv->refused && ms < lv->asked_ms + FZN_LOAD_OLD_MS)
+			continue;
+		for (k = 0; k < lv->silences && wait < FZN_LOAD_QUIET_MAX_MS; k++)
+			wait *= 2u;
+		if (lv->asked_ms && ms < lv->asked_ms + (wait < FZN_LOAD_QUIET_MAX_MS ? wait : FZN_LOAD_QUIET_MAX_MS))
+			continue;
+		lv->asked_ms = ms ? ms : 1u;
+		hex_of(lv->host, 4u, who);
+		/* THE VISIT MAY END IN IT, and with it `v`: nothing of it is read after. */
+		n = visit_ask(v, (const uint8_t *)LINE, sizeof(LINE) - 1u, got, sizeof(got) - 1u, &why);
+		got[n] = '\0';
+		if (n && load_visit_said(lv, got, n, mono_ms())) {
+			if (lv->refused)
+				say(FZN_ENTRY_INFO, "node/load", "%s, visited, lets this user see its load now", who);
+			lv->refused = 0;
+			return;
+		}
+		if (n >= 7u && !memcmp(got, "denied ", 7u)) {
+			if (!lv->refused)
+				say(FZN_ENTRY_INFO, "node/load", "%s, visited, does not let this user see its load: left out of "
+				    "the view, and asked again in a minute", who);
+			lv->refused = 1;
+		} else {
+			if (!lv->silences++)
+				say(FZN_ENTRY_DEBUG, "node/load", "%s, visited, said nothing of its load: %.*s", who,
+				    n ? (int)strcspn(got, "\n") : (int)strlen(why ? why : "-"), n ? got : why ? why : "-");
+		}
+		return;
+	}
 }
 
 /* LEFT, and the host told, twice as nobody waits for the answer, so it forgets

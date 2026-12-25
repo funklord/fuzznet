@@ -14439,6 +14439,8 @@ static void loads_each(void *ctx, const uint8_t *msg, size_t len) {
 	l.own = fzn_load_wire_load_row_own_get(b);
 	l.state = fzn_load_wire_load_row_state_get(b);
 	l.age_s = fzn_load_wire_load_row_age_s_get(b);
+	l.waits = fzn_load_wire_load_row_waits_get(b);
+	l.visited = fzn_load_wire_load_row_visited_get(b);
 	l.busy = FZN_RPC_LOAD_UNKNOWN;
 	l.load_100 = FZN_RPC_LOAD_NO_LOAD;
 	if (l.state == FZN_RPC_LOAD_SAID
