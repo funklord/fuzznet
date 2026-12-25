@@ -30313,8 +30313,8 @@ SABOTAGES = [
 	(
 		"restart-term-left-blocked",
 		"node/daemon.c",
-		"\tstop_on_terminate();\n\tterm_unblock();\n",
-		"\tstop_on_terminate();\n",
+		"\tstop_on_terminate();\n\tterm_unblock();\n\t/* THE SERVING LOOP",
+		"\tstop_on_terminate();\n\t/* THE SERVING LOOP",
 		"a TERM kept pending across a start in place is never taken by the new image; live_location phase s -- sec 1259",
 	),
 	(
@@ -37799,6 +37799,20 @@ SABOTAGES = [
 		"\tif (kind.isEmpty() && exec_bit && !fzn_open_viewed_kind(by_data))\n",
 		"\tif (kind.isEmpty() && exec_bit)\n",
 		"a picture with the executable bit, as every file on a vfat mount has, is refused as a program; conversation_view_test -- sec 2071",
+	),
+	(
+		"follower-term-blocked",
+		"node/daemon.c",
+		"\tstop_on_terminate();\n\tterm_unblock();\n\t/* A DAEMON WITH AN EXTENSION FOLLOWS",
+		"\tstop_on_terminate();\n\t/* A DAEMON WITH AN EXTENSION FOLLOWS",
+		"a follower started again in place keeps TERM blocked and never stops on it; live_face f only -- sec 2077",
+	),
+	(
+		"follower-term-unhandled",
+		"node/daemon.c",
+		"\tstop_on_terminate();\n\tterm_unblock();\n\t/* A DAEMON WITH AN EXTENSION FOLLOWS",
+		"\tterm_unblock();\n\t/* A DAEMON WITH AN EXTENSION FOLLOWS",
+		"a follower dies by TERM, its socket and face copy left behind; live_face f only -- sec 2077",
 	),
 ]
 

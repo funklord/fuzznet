@@ -16080,6 +16080,7 @@ static void on_terminate(int sig)
 
 static int identity_wait_fd = -1;
 static void stop_on_terminate(void);
+static void term_unblock(void);
 
 static void identity_answer(int fd)
 {
@@ -16115,6 +16116,9 @@ static int identity_wait(const char *path, int ms)
 		fprintf(stderr, "fuzznetd: the store will not give this host's key; waiting for it "
 		                "on %s\n", path);
 		stop_on_terminate();
+		/* AND TAKEN, sec 2077: a start in place leaves it blocked, and this waits for as
+		 * long as the key will not read. */
+		term_unblock();
 		if (!node_started)
 			node_started = wall_clock();
 		if (fzn_socket_listen(path, 0777u, 16, &identity_wait_fd) != FZN_SOCKET_OK)
@@ -20787,6 +20791,10 @@ static void restart_due(void)
 /* HOW MANY TIMES THIS PROCESS STARTED AGAIN TO FOLLOW, the face having changed hands as it
  * started as the face. */
 #define FZND_FACE_AGAIN "FZND_FACE_AGAIN"
+/* TERM BLOCKED ACROSS THE START BY THIS, sec 2077: the new image takes it again on every way
+ * out of `fzn_daemon_main`, not only the face's. */
+#define FZND_TERM_HELD "FZND_TERM_HELD"
+static int term_held;
 
 static int start_again(int lfd, const char *sock_path)
 {
@@ -20812,6 +20820,7 @@ static int start_again(int lfd, const char *sock_path)
 		return -2;
 	}
 	flush_held();
+	(void)setenv(FZND_TERM_HELD, "1", 1);
 	/* THE LISTENER KEPT, its path still bound: what arrives while this
 	 * starts again waits for the new image rather than finding nothing. */
 	keep = lfd >= 0 && fcntl(lfd, F_SETFD, 0) == 0 && snprintf(word, sizeof(word), "%d", lfd) > 0
@@ -20837,6 +20846,7 @@ static int start_again(int lfd, const char *sock_path)
 		(void)unsetenv(FZND_LISTEN_FD);
 		fzn_socket_close(lfd, sock_path);
 	}
+	(void)unsetenv(FZND_TERM_HELD);
 	(void)sigprocmask(SIG_SETMASK, &was, NULL);
 	fprintf(stderr, "fuzznetd: joined, and could not start again: start it once more\n");
 	return 1;
@@ -56670,6 +56680,13 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 	/* THE PATH ITS OWN, to remove at the end; not when it is the face's. */
 	const char *mine = sock_path;
 
+	/* TERM ASKS IT TO STOP, and is taken again, sec 2077: a start in place blocks it across
+	 * exec for the face's `term_unblock`, and a follower never reached that. vscp's, started
+	 * again as the face and following once more, polled on with TERM pending and never
+	 * stopped. Handled rather than left to kill, so it goes as `stop_due` has it go, its
+	 * socket removed. */
+	stop_on_terminate();
+	term_unblock();
 	/* A DAEMON WITH AN EXTENSION FOLLOWS WITH NO SOCKET OF ITS OWN where it
 	 * has none, or where its socket is the face's own -- both started with
 	 * no `--socket` take the default path (sec 841). Clients there reach
@@ -56683,7 +56700,7 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 		char face[1100];
 		unsigned waited;
 
-		for (waited = 0; waited < 100u && !face_socket(core_dir, face, sizeof(face)); waited++)
+		for (waited = 0; waited < 100u && !stop_due && !face_socket(core_dir, face, sizeof(face)); waited++)
 			(void)poll(NULL, 0, 100);
 		if (face_socket(core_dir, face, sizeof(face)) && strcmp(face, sock_path) == 0) {
 			fprintf(stderr, "fuzznetd: the program this one handed the face to serves on %s; following it there\n",
@@ -56921,7 +56938,29 @@ static void sync_load_round(uint64_t round_ms, uint64_t period_s, uint64_t now)
 		    fzn_sync_queue_name(why), FZN_SYNC_LOAD_SAMPLES);
 }
 
+static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext);
+
+/* EVERY WAY OUT WITH TERM TAKEN AGAIN where a start in place blocked it, sec 2077: the
+ * serving loop and a follower take it as they begin, and a way out before either -- a
+ * refusal, a profile not in the build -- left a program going on past this deaf to TERM. A
+ * TERM pending since is delivered then. */
 int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
+{
+	int r;
+
+	if (getenv(FZND_TERM_HELD)) {
+		(void)unsetenv(FZND_TERM_HELD);
+		term_held = 1;
+	}
+	r = daemon_main(argc, argv, ext);
+	if (term_held) {
+		term_held = 0;
+		term_unblock();
+	}
+	return r;
+}
+
+static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 {
 	const char *sock_path = NULL;
 

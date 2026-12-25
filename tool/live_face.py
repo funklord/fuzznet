@@ -25,6 +25,8 @@ One store, two fuzznetd processes on it, each with a socket of its own.
     e  a node that takes the claim and finds its socket served by another --
        the face changing hands as it starts (fuzzypickles, 2026-12-22) -- starts
        again to follow it, three times at the most, and then ends saying so
+    f  a follower started with TERM blocked, as a start in place leaves one,
+       unblocks it, and stops on TERM, its socket removed (sec 2077)
 
 Against a daemon that takes no claim, B boots a second writer on A's store
 and phase b's `status` comes from B itself, not A. Against sec 667's
@@ -334,6 +336,55 @@ def main(argv):
 			stop(n_proc)
 			print("livecheck: d: with no capability and no extension, rrpc answered as a call, "
 			      "the rest unsupported")
+
+			# f: A FOLLOWER STARTED WITH TERM BLOCKED, as a start in place leaves it (sec 2077):
+			# vscp's follower, started again as the face and following once more, polled on with
+			# TERM pending and never stopped. It takes TERM again, and stops on it.
+			f_store = os.path.join(scratch, "store-f")
+			os.mkdir(f_store)
+			socks["fa"] = os.path.join(sock_dir, "fa")
+			socks["fb"] = os.path.join(sock_dir, "fb")
+
+			def start_in(who, store_here, preexec=None):
+				log = open(os.path.join(scratch, who + ".err"), "w")
+				p = subprocess.Popen([fuzznetd, "--socket=" + socks[who], "--fuzznet-dir=" + store_here,
+				                      "--log-dir=" + os.path.join(scratch, "log-" + who),
+				                      "--fuzznet-service=1", "--fuzznet-product=1"],
+				                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+				                     preexec_fn=preexec)
+				procs.append(p)
+				return p
+
+			fa = start_in("fa", f_store)
+			if not ask(socks["fa"], "status", within=30.0).startswith("ok "):
+				raise failed("f: the face did not answer")
+			fb = start_in("fb", f_store, preexec=lambda: signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM}))
+			until = time.monotonic() + 20.0
+			while "following the face" not in said("fb"):
+				if fb.poll() is not None or time.monotonic() > until:
+					raise failed("f: the follower did not follow; it said %r" % said("fb")[-300:])
+				time.sleep(0.2)
+			if not ask(socks["fb"], "status").startswith("ok "):
+				raise failed("f: the follower did not answer")
+			blocked = None
+			with open("/proc/%d/status" % fb.pid) as f:
+				for line in f:
+					if line.startswith("SigBlk:"):
+						blocked = int(line.split()[1], 16)
+			if blocked is None or blocked & (1 << (signal.SIGTERM - 1)):
+				raise failed("f: the follower still blocks TERM (SigBlk %r)"
+				             % (None if blocked is None else "%x" % blocked))
+			os.kill(fb.pid, signal.SIGTERM)
+			try:
+				fb.wait(timeout=10.0)
+			except subprocess.TimeoutExpired:
+				raise failed("f: a follower started with TERM blocked did not stop on TERM in 10 s")
+			if fb.returncode != 0:
+				raise failed("f: the follower stopped on TERM with %r, not 0" % fb.returncode)
+			if os.path.exists(socks["fb"]):
+				raise failed("f: the follower stopped on TERM and left its socket")
+			stop(fa)
+			print("livecheck: f: a follower started with TERM blocked takes it again, and stops on it")
 
 			# e: ITS SOCKET ANOTHER'S AS IT STARTS AS THE FACE. A plain listener stands for the face
 			# that took it meanwhile, holding no claim, so each start again finds the same.

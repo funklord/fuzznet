@@ -102855,3 +102855,39 @@ node that reads no binary, each asked as `list message @ID 0` (refused unasked a
 
 **Sabotage:** `rpc-group-id-text-refused`, `rpc-group-at-id-unstripped` (rpc_test) and
 `call-watch-others-unsaid` (live_group_call a), each applied by hand and caught.
+
+## 2077. A follower started again in place takes TERM again, 2026-12-25 {#follower-term}
+
+Status:  settled 2026-12-25
+Decides: follower-term
+
+**The fault (vscp, two programs of one store).** vscp-bridge and a fuzznetd shared a
+store. The face ended, the follower took the claim and started again as the face
+(`start_again`, sec 1259), but the other program was back sooner, so the new image
+followed again. From then on TERM did nothing: the process was still there 100 s
+later, polling in `follower_main`; 3 runs in 10 at load 120.
+
+**The cause.** `start_again` blocks SIGTERM across its exec, so that a TERM arriving
+while the image changes stays pending for the new one's handler (sec 1259). The new
+image took it again in one place, `term_unblock` just before the serving loop. A
+follower never gets there: `fzn_daemon_main` returns `follower_main()` before it, so
+the follower ran with TERM in its blocked mask for good (`SigBlk` bit 15 in
+`/proc/PID/status`), and every TERM stayed pending.
+
+**The fix.** `follower_main` installs the TERM handler, as the serving loop does
+(sec 897), and unblocks TERM, before anything else; its wait for a fuller program's
+socket (sec 1886) ends on `stop_due` too. Handled rather than left to kill, a follower
+stops as `stop_due` has it stop -- its socket and face copy removed, exit 0 -- where
+a plain fuzznetd follower used to die by the signal. The key wait (sec 920) takes
+TERM again as it installs the handler. **Any other way out** of `fzn_daemon_main`
+before the serving loop -- a refusal, a profile not in the build -- returned with
+TERM still blocked to a program that may go on; `start_again` now says so in
+`FZND_TERM_HELD`, and `fzn_daemon_main` unblocks TERM on every return where it was
+set. TERM is the only signal `start_again` blocks.
+
+**Tests:** `live_face` phase f starts a follower with TERM blocked (as a start in
+place leaves one), checks its `SigBlk` has TERM clear, sends TERM and wants exit 0
+within 10 s with its socket gone. At master it fails: `the follower still blocks TERM
+(SigBlk 4000)`. Sabotage: `follower-term-blocked` and `follower-term-unhandled`, each
+caught by live_face; `restart-term-left-blocked` (sec 1259) now names the serving
+loop's site, the follower's being the same two lines. vscp is told by the integrator.
