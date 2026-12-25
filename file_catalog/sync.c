@@ -762,7 +762,7 @@ static void pull_fail(fzn_file_catalog_pull_t *p, const char *format, ...)
 	(void)vsnprintf(p->why, sizeof(p->why), format, ap);
 	va_end(ap);
 	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
-		(void)slot_end(p, &p->slots[i], &placed);
+		(void)slot_end(p, &p->places[i], &placed);
 	if (p->reading)
 		fzn_file_catalog_reader_close(&p->reader);
 	p->reading = 0;
@@ -810,7 +810,7 @@ fzn_file_catalog_err_t fzn_file_catalog_pull_begin(fzn_file_catalog_pull_t *p, c
 	p->at = at;
 	p->flight = FZN_FILE_CATALOG_SYNC_FLIGHT;
 	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
-		p->slots[i].piece = FZN_FILE_CATALOG_PULL_FREE;
+		p->places[i].piece = FZN_FILE_CATALOG_PULL_FREE;
 	p->stage = FZN_FILE_CATALOG_PULL_ASKING;
 	SYNC_LOG(log, "file_catalog/pull", FLOG_INFO, "pulling version %llu of %s into %s",
 	         (unsigned long long)at, root, into);
@@ -1126,7 +1126,7 @@ static int slot_begin(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t *
 	return 1;
 }
 
-/* FETCHES BEGUN in the slots free, while pieces are left: the version's own
+/* FETCHES BEGUN in the places free, while pieces are left: the version's own
  * blob alone first, then a piece each. A piece here already -- by this pull,
  * or another, since the list was read -- is counted fetched and passed. */
 static void fill(fzn_file_catalog_pull_t *p)
@@ -1134,7 +1134,7 @@ static void fill(fzn_file_catalog_pull_t *p)
 	uint64_t have = 0;
 
 	for (size_t i = 0; i < p->flight; i++) {
-		fzn_file_catalog_pull_slot_t *s = &p->slots[i];
+		fzn_file_catalog_pull_slot_t *s = &p->places[i];
 
 		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
 			return;
@@ -1171,7 +1171,7 @@ static int all_here(const fzn_file_catalog_pull_t *p)
 	if (p->next < p->n_pieces)
 		return 0;
 	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
-		if (p->slots[i].on || p->slots[i].piece != FZN_FILE_CATALOG_PULL_FREE)
+		if (p->places[i].on || p->places[i].piece != FZN_FILE_CATALOG_PULL_FREE)
 			return 0;
 	return 1;
 }
@@ -1187,7 +1187,7 @@ static int ask_kept(fzn_file_catalog_pull_t *p, size_t i, uint32_t inner, uint32
 		p->ask_seq = (uint32_t)(at + 1u);
 		p->asks[at].live = 1;
 		p->asks[at].slot = (uint8_t)i;
-		p->asks[at].epoch = p->slots[i].epoch;
+		p->asks[at].epoch = p->places[i].epoch;
 		p->asks[at].inner = inner;
 		/* A TAG NOT SEEN AGAIN SOON: the place, and a count above it. */
 		p->asks[at].tag = (uint32_t)at | (++p->epochs << 9);
@@ -1223,8 +1223,8 @@ int fzn_file_catalog_pull_next(fzn_file_catalog_pull_t *p, uint64_t now_ms, int 
 			return 0;
 		/* THE FETCHES OVER, ended. */
 		for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT && p->stage != FZN_FILE_CATALOG_PULL_FAILED; i++)
-			if (p->slots[i].on && fzn_node_files_fetching_over(&p->slots[i].fetching)) {
-				fetch_over(p, &p->slots[i]);
+			if (p->places[i].on && fzn_node_files_fetching_over(&p->places[i].fetching)) {
+				fetch_over(p, &p->places[i]);
 				reaped = 1;
 			}
 		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
@@ -1241,7 +1241,7 @@ int fzn_file_catalog_pull_next(fzn_file_catalog_pull_t *p, uint64_t now_ms, int 
 		if (p->asks_live < FZN_FILE_CATALOG_SYNC_ASKS)
 			for (size_t j = 0; j < p->flight; j++) {
 				const size_t i = (p->turn + j) % p->flight;
-				fzn_file_catalog_pull_slot_t *s = &p->slots[i];
+				fzn_file_catalog_pull_slot_t *s = &p->places[i];
 				uint8_t inner[2048];
 				size_t inner_len = 0, peer = 0;
 				uint8_t body[2u + sizeof(inner)];
@@ -1403,7 +1403,7 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
 		return;
 	p->asks[at].live = 0;
 	p->asks_live--;
-	s = &p->slots[p->asks[at].slot];
+	s = &p->places[p->asks[at].slot];
 	inner = p->asks[at].inner;
 	if (!s->on || s->epoch != p->asks[at].epoch)
 		return;
@@ -1446,10 +1446,10 @@ void fzn_file_catalog_pull_end(fzn_file_catalog_pull_t *p)
 	if (!p)
 		return;
 	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++) {
-		(void)slot_end(p, &p->slots[i], &placed);
-		free(p->slots[i].bitmap);
-		p->slots[i].bitmap = NULL;
-		p->slots[i].bitmap_cap = 0;
+		(void)slot_end(p, &p->places[i], &placed);
+		free(p->places[i].bitmap);
+		p->places[i].bitmap = NULL;
+		p->places[i].bitmap_cap = 0;
 	}
 	if (p->reading)
 		fzn_file_catalog_reader_close(&p->reader);

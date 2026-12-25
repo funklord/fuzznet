@@ -243,7 +243,7 @@ typedef struct fzn_file_catalog_pull {
 	 * unless set lower after begin (a test's one at a time), the version's
 	 * own blob in the first. IN_FLIGHT how many run now, MOST_IN_FLIGHT the
 	 * most at once since the pull began. */
-	fzn_file_catalog_pull_slot_t slots[FZN_FILE_CATALOG_SYNC_FLIGHT];
+	fzn_file_catalog_pull_slot_t places[FZN_FILE_CATALOG_SYNC_FLIGHT];
 	size_t flight, in_flight, most_in_flight, turn;
 	uint32_t epochs;
 	size_t window;
