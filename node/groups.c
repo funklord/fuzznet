@@ -7,6 +7,7 @@
 #include "../prekey/prekey.h"
 #include "../session/box.h"
 #include "../hex/hex.h"
+#include "../fault/fault.h"
 #include "scratch.h"
 
 /* A GROUP'S ROOM, allocated at its function's first call and kept (sec
@@ -413,10 +414,14 @@ static fzn_group_log_err_t act_with(const fzn_node_groups_t *g, uint8_t kind, co
 		 * thirty took fourteen minutes to settle. */
 		if (kind == FZN_GROUP_ACT_ADD && subject && !payload_len) {
 			size_t put = 0;
+			/* AN ADDER THAT KNEW NONE OF THE MEMBER'S HOSTS, in the faults
+			 * build alone (sec 2039): FZN_TUNE_GROUP_ADD_NO_HOSTS=1 names
+			 * none, so each names itself by a HOST act as before sec 2040. */
+			const size_t known = FZN_TUNE("GROUP_ADD_NO_HOSTS", 0u, 1u)
+			                             ? 0u
+			                             : known_hosts(g, subject, hosts, FZN_GROUP_ADD_HOSTS_MAX);
 
-			if (fzn_group_act_hosts_put(&a, hosts, known_hosts(g, subject, hosts, FZN_GROUP_ADD_HOSTS_MAX),
-			                            &put)
-			    != FZN_GROUP_ACT_OK)
+			if (fzn_group_act_hosts_put(&a, hosts, known, &put) != FZN_GROUP_ACT_OK)
 				return FZN_GROUP_LOG_ERR_MALFORMED;
 		}
 	} else if (kind != FZN_GROUP_ACT_CREATE

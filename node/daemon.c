@@ -22479,12 +22479,14 @@ static size_t group_acts_from(const uint8_t *id, const uint8_t *asked, uint8_t *
 	fzn_group_t *const g = group_room(&g_room);
 	static uint8_t act[FZN_GROUP_ACT_MAX];
 	static fzn_group_act_t a;
-	uint8_t hash[32];
+	uint8_t hash[32], unsaid_key[FZN_PUBKEY_LEN];
 	uint32_t from = 0, s;
 	size_t n = 0;
+	const unsigned long unsaid = FZN_TUNE("GROUP_HOST_UNSAID", 0u, 2u);
 	if (!g)
 		return at;
 
+	memset(unsaid_key, 0xff, sizeof(unsaid_key));
 	if (fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK)
 		return at;
 	if (asked) {
@@ -22504,9 +22506,30 @@ static size_t group_acts_from(const uint8_t *id, const uint8_t *asked, uint8_t *
 		    && memcmp(hash, head, 32u) == 0)
 			from = seq;
 	}
+	if (unsaid == 2u) {
+		static fzn_contact_device_t self;
+
+		if (groups_signer(NULL, &self))
+			memcpy(unsaid_key, fzn_contact_device_key(&self), FZN_PUBKEY_LEN);
+	}
+	for (s = g->seq; unsaid == 1u && s-- > 0u;)
+		if (fzn_group_log_act(&node_groups.log, id, s, act, sizeof(act), &n) == FZN_GROUP_LOG_OK
+		    && fzn_group_act_decode(act, n, &a) == FZN_GROUP_ACT_OK && a.kind == FZN_GROUP_ACT_ADD) {
+			memcpy(unsaid_key, a.subject, FZN_PUBKEY_LEN);
+			break;
+		}
 	for (s = from; s < g->seq && (!until || s < until); s++) {
 		if (fzn_group_log_act(&node_groups.log, id, s, act, sizeof(act), &n) != FZN_GROUP_LOG_OK
 		    || at + 2u + n > cap)
+			break;
+		/* A HOST ACT NOT TOLD, in the faults build alone (sec 2039): at
+		 * FZN_TUNE_GROUP_HOST_UNSAID=1 one of the newest member's hosts', as
+		 * though a fork had dropped it here; at 2 this host's own, as though
+		 * it had switched off before anybody took it. Nothing from it on is
+		 * told. */
+		if (unsaid && fzn_group_act_decode(act, n, &a) == FZN_GROUP_ACT_OK && a.kind == FZN_GROUP_ACT_HOST
+		    && (unsaid == 2u ? memcmp(fzn_contact_device_key(&a.signer), unsaid_key, FZN_PUBKEY_LEN) == 0
+		                     : memcmp(a.signer.owner, unsaid_key, FZN_PUBKEY_LEN) == 0))
 			break;
 		fzn_put_be16(reply + at, (uint16_t)n);
 		memcpy(reply + at + 2u, act, n);
@@ -23573,6 +23596,29 @@ static void line_wait_said(const fzn_group_t *g, const fzn_group_host_t *me, con
 	    me ? (unsigned)me->keyed_epoch : 0u, me ? (unsigned)me->backfilled_to : 0u);
 }
 
+/* A MEMBER'S LINE WAITING FOR ITS HOST TO BE LISTED, sec 2039, said once per
+ * line as `line_wait_said` is. */
+static void line_host_wait_said(const fzn_group_t *g, const uint8_t host[FZN_PUBKEY_LEN], uint32_t seq,
+                                uint32_t epoch)
+{
+	static uint8_t said_group[FZN_GROUP_ID_LEN], said_host[FZN_PUBKEY_LEN];
+	static uint32_t said_seq;
+	static int said_any;
+
+	if (said_any && said_seq == seq && memcmp(said_group, g->id, sizeof(said_group)) == 0
+	    && memcmp(said_host, host, sizeof(said_host)) == 0)
+		return;
+	said_any = 1;
+	said_seq = seq;
+	memcpy(said_group, g->id, sizeof(said_group));
+	memcpy(said_host, host, sizeof(said_host));
+	say(FZN_ENTRY_INFO, "node/groups",
+	    "a line of group %02x%02x%02x%02x from host %02x%02x%02x%02x, its %lu, waits for its host to be "
+	    "listed: its sender is a member, its epoch %u, the group's %u",
+	    g->id[0], g->id[1], g->id[2], g->id[3], host[0], host[1], host[2], host[3], (unsigned long)seq,
+	    (unsigned)epoch, (unsigned)g->epoch);
+}
+
 static int group_host_device(const fzn_group_t *g, const fzn_group_host_t *h, fzn_contact_device_t *out);
 
 /* WHETHER `host`'S LINES IN `g` ARE REFUSED, sec 1977: a host nobody's now, or another
@@ -23723,6 +23769,18 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				int own_line = memcmp(line.sender, own->owner, FZN_PUBKEY_LEN) == 0, tried = 0;
 				uint64_t read_to = 0;
 
+				/* A MEMBER'S LINE FROM A HOST NOT LISTED YET WAITS, sec 2039: a
+				 * host whose HOST act lost a fork is off the list until it makes
+				 * the act again, and its line, marked filed then, was never looked
+				 * at again -- fuzzypickles' thirty lost 341 of 4176 deliveries so.
+				 * It waits, the lines behind it too, while it is of the epoch the
+				 * group stands at and its sender a member: a later epoch admits it
+				 * as written before, and a sender taken out passes it over. */
+				if (admitted == FZN_GROUP_LINE_ERR_STRANGER && line.epoch >= g->epoch
+				    && fzn_group_is_member(g, line.sender) && !fzn_group_host(g, line.host)) {
+					line_host_wait_said(g, heads[i].host, s, line.epoch);
+					break;
+				}
 				/* A MEMBER'S READ MARK, sec 1273: their reading, kept; never a
 				 * line. One of this user's own devices' is passed over: this
 				 * user's reading is its read position, not a member's. */

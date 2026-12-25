@@ -36445,6 +36445,13 @@ SABOTAGES = [
 		'\t\tif (0) printf(" (read by %u)", lines[i].read_by);\n',
 		"group-lines says nothing of who has read this user's lines; make livecheck's live_group_reading b -- sec 2046",
 	),
+	(
+		"group-line-host-unlisted-passed-over",
+		"node/daemon.c",
+		"\t\t\t\tif (admitted == FZN_GROUP_LINE_ERR_STRANGER && line.epoch >= g->epoch\n",
+		"\t\t\t\tif (0 && admitted == FZN_GROUP_LINE_ERR_STRANGER && line.epoch >= g->epoch\n",
+		"a member's line from a host whose HOST act is not here yet is marked filed and never comes; make livecheck-faults' live_group_newcomer b -- sec 2039",
+	),
 ]
 
 

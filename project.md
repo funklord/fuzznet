@@ -100852,3 +100852,59 @@ live run only.
 
 **Left:** the conversation view's reread on a group's event has no test of its own; the
 live run proves the event, not the view.
+
+## 2039. A member's line waits for its host, and a newcomer's hosts ride its ADD act, 2026-12-25 {#group-newcomer-hosts}
+
+Status:  settled 2026-12-25
+Decides: group-newcomer-hosts
+
+fuzzypickles' thirty (thirty people, 35 nodes, at b2a90b8b on the NAS), items 1 and 2.
+
+**Lines lost for good while a group settles.** 341 of 4176 deliveries never came, each logged
+"passed over: its sender or host is not the group's (the host not listed, the sender a
+member)". A host whose HOST act lost a fork is off the list until it makes the act again, and
+`group_file` marked its line filed and never looked at it again. **Now a line of the epoch the
+group stands at, from a member, sealed by a host no HOST act here lists, waits** -- it and the
+lines behind it from that host -- and is looked at again each lines pass, said once (`waits for
+its host to be listed`). The wait ends by itself: the host listed files it; a later epoch admits
+it as written before (`fzn_group_line_admit`); its sender taken out passes it over as before. A
+host listed for another owner is passed over as before. *Rejected:* a time bound -- the host
+comes back when it is next on, which may be days, and a line passed over is lost for good.
+
+**Somebody invited who switches off at once can read nothing until the adder is on.** Only a
+HOST act said where a member's host is, and a newcomer's that lost a fork, or that nobody took
+before it switched off, was held by the newcomer alone; nobody else asked it, and what it asked
+was refused (`group_host_owner` in `node/admin.c`, `member_host_owner`). Measured at 10 with
+the maker off: 4 of 9 held the secret after 300 s, none of the five newcomers. **Sec 2040's ADD,
+naming the hosts of the member's the adder knows, answers it**: the log lists them with the
+member, so every member pairs, asks and answers them as any listed host. This section was
+written beside sec 2040 with its own ADD payload for the same end -- the devices carried, kept
+apart from the list (`intro_take`, an admin hook `group_host_introduced`) -- and was folded onto
+it at integration: that payload, its keeping and its hooks dropped for sec 2040's, and only the
+waiting line above kept. A newcomer's host the adder did not know still names itself by a HOST
+act, and its line, should that act lose a fork, waits as above. *Rejected:* keeping HOST acts a
+fork dropped here and asking their hosts -- measured, the other members had never held the
+newcomers' acts, which lost their forks at the maker; and a new act kind for it, one more act to
+fork over in a log that already forks most while it settles.
+
+**Tested by `tool/live_group_newcomer.py`** (`make livecheck-faults`), with two knobs of the
+faults build: `FZN_TUNE_GROUP_HOST_UNSAID` -- 2, a host tells nobody its own HOST act; 1, nobody
+is told the newest member's -- and `FZN_TUNE_GROUP_ADD_NO_HOSTS=1`, an ADD made here names no
+host, as one from an adder that knew none. **a**: H tells nobody a HOST act, A adds it, the ADD
+naming H's host, which R must list; A and H stop, H comes back; R must hold H keyed within 120 s
+and H file R's line within 240 s (it may hold a secret it drew itself, which is why the line is
+asked for) -- fails under sec 2040's `add-names-no-hosts`. **b**: A adds H naming no host, so H
+names itself; R takes H's line from A while A tells no HOST act of H's; R must file it within
+60 s of listing H's host -- fails before this section, never filed. *Not tested:* a newcomer
+back at another address -- R asks where the ADD act says, and a member's host is said hello to
+by nobody but its contacts, a limit of every member host, listed or not.
+**Sabotage**: `group-line-host-unlisted-passed-over` (b).
+
+**Measured on the NAS** before the fold, with this section's own payload, by a harness of
+fuzzypickles' scenarios over fuzznetd (scratch, not kept: N stores, each the maker's contact and
+pairs of them each other's, one group of all): the maker and the first half on, then the maker
+off and the rest on -- at master 4 of 9 held the epoch's secret after 300 s, none of the five
+newcomers; then 9 of 9 in 86 s. 150 lines from the first ten in four minutes, counted ten
+minutes on -- at master 4 of 1500 deliveries never came at 10 and 1649 of 4500 at 30, each
+logged as passed over; then 0 of 1500 at 10 and 0 of 4500 at 30, where 280 lines waited for
+their host and came. Not measured again over sec 2040's payload.
