@@ -5,7 +5,15 @@
 
 #include "tr.h"
 #include "../file_catalog/file_catalog.h"
+#include "../file_catalog/sync.h"
 #include "../hex/hex.h"
+#include "../local/rpc.h"
+#include "../local/rpc_binary.h"
+#include "../local/rpc_err.h"
+#include "../wire/cmd.h"
+#include "../wire/status.h"
+#include "../wire/generated/catalog_sync.h"
+#include "../wire/generated/catalog_sync_build.h"
 #include "../session/aead_monocypher.h"
 #include "../session/hash_monocypher.h"
 #include "../session/random_system.h"
@@ -31,12 +39,23 @@ const char fzn_catalog_cli_usage[] =
         "                      version N (the newest) made again in TARGET, an empty\n"
         "                      directory; whatever could not be set is said\n"
         "                      The store is $XDG_DATA_HOME/fuzznet/catalog unless --store names one;\n"
-        "                      it is the caller's alone, mode 0700.\n";
+        "                      it is the caller's alone, mode 0700.\n"
+        "  catalog-grant --to HOST --root PATH [--store DIR] [--revoke]\n"
+        "                      let HOST, another of this estate's, pull the catalog of PATH (or of\n"
+        "                      any directory in it) from the store, asking the node; --revoke\n"
+        "                      takes it back. The node's own user's alone\n"
+        "  catalog-grants      the hosts granted a catalog here\n"
+        "  catalog-pull --from HOST --root PATH --into DIR [--at N]\n"
+        "                      version N (the newest) of the catalog of PATH on HOST, and every\n"
+        "                      byte it names, into the store DIR, through the node; what DIR\n"
+        "                      holds already is not fetched again, so a pull cut off is resumed\n"
+        "                      by asking again\n";
 
 typedef struct opts {
 	const char *store;
 	const char *at;
-	int digest_only, help;
+	const char *host, *root, *into;
+	int digest_only, help, revoke;
 	char **args;
 	int n_args;
 } opts_t;
@@ -98,7 +117,7 @@ static int default_store(char *out, size_t cap)
 	return n > 0 && (size_t)n < cap;
 }
 
-static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_digest)
+static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_digest, int sync)
 {
 	memset(o, 0, sizeof(*o));
 	if (!(o->args = calloc((size_t)argc, sizeof(*o->args)))) {
@@ -114,6 +133,16 @@ static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_diges
 			o->at = argv[++i];
 		} else if (takes_digest && strcmp(argv[i], "--digest-only") == 0) {
 			o->digest_only = 1;
+		} else if (sync && strcmp(argv[i], "--node-socket") == 0 && i + 1 < argc) {
+			i++; /* the node's, read before this */
+		} else if (sync && (strcmp(argv[i], "--to") == 0 || strcmp(argv[i], "--from") == 0) && i + 1 < argc) {
+			o->host = argv[++i];
+		} else if (sync && strcmp(argv[i], "--root") == 0 && i + 1 < argc) {
+			o->root = argv[++i];
+		} else if (sync && strcmp(argv[i], "--into") == 0 && i + 1 < argc) {
+			o->into = argv[++i];
+		} else if (sync && strcmp(argv[i], "--revoke") == 0) {
+			o->revoke = 1;
 		} else if (strcmp(argv[i], "--") == 0) {
 			while (++i < argc)
 				o->args[o->n_args++] = argv[i];
@@ -630,27 +659,375 @@ static int do_restore(const opts_t *o)
 	}
 }
 
-int fzn_catalog_cli(int argc, char **argv, const char *program)
+/* ------------------------------------------- a catalog between hosts, sec 2056 */
+
+/* A HOST OF THIS ESTATE by the name the node knows it by, or its key. */
+struct host_seek {
+	const char *want;
+	uint8_t key[32];
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	size_t found;
+};
+
+static void host_one(void *ctx, const fzn_rpc_sibling_entry_t *e)
+{
+	struct host_seek *s = ctx;
+	char hex[65];
+
+	fzn_hex_encode(e->host_pubkey, 32, hex);
+	if (strcmp(hex, s->want) != 0 && (strlen(s->want) != e->name_len || memcmp(s->want, e->name, e->name_len) != 0))
+		return;
+	memcpy(s->key, e->host_pubkey, 32);
+	(void)snprintf(s->name, sizeof(s->name), "%.*s", (int)e->name_len, e->name);
+	s->found++;
+}
+
+static int host_of(fzn_rpc_t *node, const char *want, uint8_t key[32])
+{
+	struct host_seek s;
+	int rc;
+
+	memset(&s, 0, sizeof(s));
+	s.want = want;
+	if ((rc = fzn_rpc_siblings_each(node, host_one, &s)) != FZN_RPC_OK) {
+		say(tr("the node did not say its hosts: %s\n"), node->error[0] ? node->error : "no reason given");
+		return 0;
+	}
+	if (s.found != 1) {
+		say(s.found ? tr("%zu hosts go by %s: name it by its key\n") : tr("no host of this estate (%zu) goes by %s\n"),
+		    s.found, want);
+		return 0;
+	}
+	memcpy(key, s.key, 32);
+	return 1;
+}
+
+/* AN ANSWER OF THE CATALOG CATEGORY: its rows, each to `row`, and the STATUS. */
+struct catalog_answer {
+	int status_seen, bad;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+	void (*row)(void *ctx, situ_view_t v);
+	void *ctx;
+};
+
+static void catalog_each(void *ctx, const uint8_t *msg, size_t len)
+{
+	struct catalog_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (a->bad)
+		return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		(void)snprintf(a->why, sizeof(a->why), "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || !a->row || fzn_catalog_sync_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_catalog_sync_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	a->row(a->ctx, v);
+}
+
+/* ASKED OF THE NODE: 0 when it answered ok, else 1 with why said. */
+static int catalog_ask(fzn_rpc_t *node, const uint8_t *req, size_t len, struct catalog_answer *a)
+{
+	int text = 0;
+	const int rc = fzn_rpc_binary(node, req, len, catalog_each, a, &text);
+
+	if (rc != FZN_RPC_OK) {
+		say("%s\n", node->error[0] ? node->error : tr("the node did not answer"));
+		return 1;
+	}
+	if (text) {
+		say("%s", tr("this node does not grant or pull file catalogs: it is older than they are\n"));
+		return 1;
+	}
+	if (a->bad || !a->status_seen) {
+		say("%s", tr("the node's answer was cut short\n"));
+		return 1;
+	}
+	if (a->code != FZN_STATUS_OK) {
+		say(tr("the node refused: %s\n"), a->why[0] ? a->why : tr("no reason given"));
+		return 1;
+	}
+	return 0;
+}
+
+static int absolute_of(const char *path, char *out, size_t cap)
+{
+	char cwd[FZN_FILE_CATALOG_DIR_MAX];
+	int n;
+
+	if (path[0] == '/')
+		n = snprintf(out, cap, "%s", path);
+	else if (getcwd(cwd, sizeof(cwd)))
+		n = snprintf(out, cap, "%s/%s", cwd, path);
+	else
+		return 0;
+	return n > 0 && (size_t)n < cap;
+}
+
+static int do_grant(const opts_t *o, fzn_rpc_t *node)
+{
+	static uint8_t body[32u + 4u + FZN_FILE_CATALOG_SYNC_ROOT_MAX + FZN_FILE_CATALOG_DIR_MAX],
+	        req[sizeof(body) + 2u];
+	char store[FZN_FILE_CATALOG_DIR_MAX];
+	uint8_t host[32];
+	uint32_t body_len = 0, req_len = 0;
+	struct catalog_answer a;
+
+	if (!o->host || !o->root || o->n_args) {
+		say("%s", tr("catalog-grant takes --to HOST and --root PATH\n"));
+		return 2;
+	}
+	if (!fzn_file_catalog_sync_root_ok(o->root, strlen(o->root))) {
+		say("%s", tr("--root must name an absolute path, with no `.` or `..` in it and no `/` at its end\n"));
+		return 2;
+	}
+	if (o->store ? !absolute_of(o->store, store, sizeof(store)) : !default_store(store, sizeof(store))) {
+		say("%s", tr("no store: name one with --store\n"));
+		return 2;
+	}
+	if (!host_of(node, o->host, host))
+		return 1;
+	if (o->revoke
+	            ? fzn_catalog_sync_revoke_build(body, sizeof(body), host, (const uint8_t *)o->root, (uint32_t)strlen(o->root),
+	                                            &body_len)
+	                              != SITU_OK
+	                      || fzn_catalog_sync_message_build_revoke(req, sizeof(req), (uint8_t)FZN_CMD_CATALOG, body, body_len,
+	                                                               &req_len)
+	                                 != SITU_OK
+	            : fzn_catalog_sync_grant_build(body, sizeof(body), host, (const uint8_t *)o->root, (uint32_t)strlen(o->root),
+	                                           (const uint8_t *)store, (uint32_t)strlen(store), &body_len)
+	                              != SITU_OK
+	                      || fzn_catalog_sync_message_build_grant(req, sizeof(req), (uint8_t)FZN_CMD_CATALOG, body, body_len,
+	                                                              &req_len)
+	                                 != SITU_OK) {
+		say("%s", tr("the request would not write\n"));
+		return 1;
+	}
+	memset(&a, 0, sizeof(a));
+	if (catalog_ask(node, req, req_len, &a))
+		return 1;
+	if (o->revoke)
+		printf(tr("%s may no longer pull the catalog of %s\n"), o->host, o->root);
+	else
+		printf(tr("%s may pull the catalog of %s, and of any directory in it, from %s\n"), o->host, o->root, store);
+	return 0;
+}
+
+static void grant_row(void *ctx, situ_view_t v)
+{
+	situ_view_t b;
+	char hex[65];
+
+	(void)ctx;
+	if (fzn_catalog_sync_message_op_get(v) != FZN_CATALOG_SYNC_OP_GRANT_ROW
+	    || fzn_catalog_sync_message_body_grant_row_view(v, &b) != SITU_OK)
+		return;
+	fzn_hex_encode(fzn_catalog_sync_grant_host_ptr(b), 32, hex);
+	printf("%s ", hex);
+	put_path(stdout, (const char *)fzn_catalog_sync_grant_root_ptr(b), fzn_catalog_sync_grant_root_len(b));
+	fputc(' ', stdout);
+	put_path(stdout, (const char *)fzn_catalog_sync_grant_store_ptr(b), fzn_catalog_sync_grant_store_len(b));
+	fputc('\n', stdout);
+}
+
+static int do_grants(const opts_t *o, fzn_rpc_t *node)
+{
+	static const uint8_t req[] = { FZN_CMD_CATALOG, FZN_CATALOG_SYNC_OP_GRANTS };
+	struct catalog_answer a;
+
+	if (o->n_args || o->host || o->root) {
+		say("%s", tr("catalog-grants takes nothing\n"));
+		return 2;
+	}
+	memset(&a, 0, sizeof(a));
+	a.row = grant_row;
+	return catalog_ask(node, req, sizeof(req), &a);
+}
+
+struct pull_seen {
+	int have;
+	fzn_catalog_sync_pull_stage_t stage;
+	uint64_t number, pieces, held, fetched, bytes, bytes_fetched, waited_ms;
+	char why[FZN_FILE_CATALOG_SYNC_WHY_MAX + 1u];
+};
+
+static void pull_row(void *ctx, situ_view_t v)
+{
+	struct pull_seen *p = ctx;
+	situ_view_t b;
+
+	if (fzn_catalog_sync_message_op_get(v) != FZN_CATALOG_SYNC_OP_PULL_ROW
+	    || fzn_catalog_sync_message_body_pull_row_view(v, &b) != SITU_OK)
+		return;
+	p->have = 1;
+	p->stage = fzn_catalog_sync_pull_row_stage_get(b);
+	p->number = fzn_catalog_sync_pull_row_number_get(b);
+	p->pieces = fzn_catalog_sync_pull_row_pieces_get(b);
+	p->held = fzn_catalog_sync_pull_row_held_get(b);
+	p->fetched = fzn_catalog_sync_pull_row_fetched_get(b);
+	p->bytes = fzn_catalog_sync_pull_row_bytes_get(b);
+	p->bytes_fetched = fzn_catalog_sync_pull_row_bytes_fetched_get(b);
+	p->waited_ms = fzn_catalog_sync_pull_row_waited_ms_get(b);
+	(void)snprintf(p->why, sizeof(p->why), "%.*s", (int)fzn_catalog_sync_pull_row_why_len(b),
+	               (const char *)fzn_catalog_sync_pull_row_why_ptr(b));
+}
+
+/* WHERE THE NODE'S PULL STANDS, said on stderr as it moves, until it ends. */
+static int pull_wait(fzn_rpc_t *node, const opts_t *o)
+{
+	static const uint8_t req[] = { FZN_CMD_CATALOG, FZN_CATALOG_SYNC_OP_PULL_STATE };
+	const struct timespec little = { 0, 250000000 };
+	struct pull_seen p, said;
+	struct catalog_answer a;
+
+	memset(&said, 0, sizeof(said));
+	for (;;) {
+		memset(&p, 0, sizeof(p));
+		memset(&a, 0, sizeof(a));
+		a.row = pull_row;
+		a.ctx = &p;
+		if (catalog_ask(node, req, sizeof(req), &a))
+			return 1;
+		if (!p.have) {
+			say("%s", tr("the node did not say where the pull stands\n"));
+			return 1;
+		}
+		if (p.stage == FZN_CATALOG_SYNC_PULL_STAGE_DONE) {
+			if (p.why[0])
+				printf(tr("%s: %s, nothing pulled\n"), o->root, p.why);
+			else
+				printf(tr("version %llu of %s pulled from %s into %s: %llu pieces, %llu held here already, %llu "
+				          "fetched, %llu of %llu bytes\n"),
+				       (unsigned long long)p.number, o->root, o->host, o->into, (unsigned long long)p.pieces,
+				       (unsigned long long)p.held, (unsigned long long)p.fetched, (unsigned long long)p.bytes_fetched,
+				       (unsigned long long)p.bytes);
+			return 0;
+		}
+		if (p.stage == FZN_CATALOG_SYNC_PULL_STAGE_FAILED) {
+			say(tr("the pull of %s stopped: %s; what came is kept, and asking again goes on from it\n"), o->root,
+			    p.why);
+			return 1;
+		}
+		if (p.stage != said.stage || p.fetched != said.fetched) {
+			if (p.stage == FZN_CATALOG_SYNC_PULL_STAGE_ASKING)
+				say("%s", tr("asking the source for the version\n"));
+			else if (p.stage == FZN_CATALOG_SYNC_PULL_STAGE_VERSION)
+				say(tr("fetching version %llu's list of the tree\n"), (unsigned long long)p.number);
+			else if (p.stage == FZN_CATALOG_SYNC_PULL_STAGE_PIECES)
+				say(tr("version %llu: %llu of %llu pieces here (%llu held already)\n"), (unsigned long long)p.number,
+				    (unsigned long long)(p.held + p.fetched), (unsigned long long)p.pieces, (unsigned long long)p.held);
+			said = p;
+		}
+		(void)nanosleep(&little, NULL);
+	}
+}
+
+static int do_pull(const opts_t *o, fzn_rpc_t *node)
+{
+	static uint8_t body[32u + 12u + FZN_FILE_CATALOG_SYNC_ROOT_MAX + FZN_FILE_CATALOG_DIR_MAX], req[sizeof(body) + 2u];
+	char into[FZN_FILE_CATALOG_DIR_MAX];
+	uint8_t host[32];
+	uint32_t body_len = 0, req_len = 0;
+	uint64_t at = 0;
+	struct catalog_answer a;
+	opts_t shown = *o;
+	int text = 0, rc;
+
+	if (!o->host || !o->root || !o->into || o->n_args) {
+		say("%s", tr("catalog-pull takes --from HOST, --root PATH and --into DIR\n"));
+		return 2;
+	}
+	if (!fzn_file_catalog_sync_root_ok(o->root, strlen(o->root))) {
+		say("%s", tr("--root must name an absolute path, with no `.` or `..` in it and no `/` at its end\n"));
+		return 2;
+	}
+	if (o->at && !number_of(o->at, &at)) {
+		say("%s", tr("--at takes a version's number, from 1\n"));
+		return 2;
+	}
+	if (!absolute_of(o->into, into, sizeof(into))) {
+		say("%s", tr("--into names a path too long\n"));
+		return 2;
+	}
+	shown.into = into;
+	if (!host_of(node, o->host, host))
+		return 1;
+	if (fzn_catalog_sync_pull_build(body, sizeof(body), host, at, (const uint8_t *)o->root, (uint32_t)strlen(o->root),
+	                                (const uint8_t *)into, (uint32_t)strlen(into), &body_len)
+	            != SITU_OK
+	    || fzn_catalog_sync_message_build_pull(req, sizeof(req), (uint8_t)FZN_CMD_CATALOG, body, body_len, &req_len)
+	               != SITU_OK) {
+		say("%s", tr("the request would not write\n"));
+		return 1;
+	}
+	memset(&a, 0, sizeof(a));
+	rc = fzn_rpc_binary(node, req, req_len, catalog_each, &a, &text);
+	if (rc != FZN_RPC_OK) {
+		say("%s\n", node->error[0] ? node->error : tr("the node did not answer"));
+		return 1;
+	}
+	if (text || a.bad || !a.status_seen) {
+		say("%s", text ? tr("this node does not grant or pull file catalogs: it is older than they are\n")
+		               : tr("the node's answer was cut short\n"));
+		return 1;
+	}
+	/* A PULL RUNNING ALREADY, this one's own cut off or another's: waited
+	 * for, and said so. */
+	if (a.code == FZN_STATUS_BUSY && strstr(a.why, "a pull is running"))
+		say("%s", tr("a pull is running in the node already; waiting for it\n"));
+	else if (a.code != FZN_STATUS_OK) {
+		say(tr("the node refused: %s\n"), a.why[0] ? a.why : tr("no reason given"));
+		return 1;
+	}
+	return pull_wait(node, &shown);
+}
+
+int fzn_catalog_cli(int argc, char **argv, const char *program, fzn_rpc_t *node)
 {
 	opts_t o;
 	int rc;
 	const char *cmd = argc > 1 ? argv[1] : "";
 	int scan = strcmp(cmd, "catalog-scan") == 0, list = strcmp(cmd, "catalog-list") == 0,
-	    diff = strcmp(cmd, "catalog-diff") == 0, restore = strcmp(cmd, "catalog-restore") == 0;
+	    diff = strcmp(cmd, "catalog-diff") == 0, restore = strcmp(cmd, "catalog-restore") == 0,
+	    grant = strcmp(cmd, "catalog-grant") == 0, grants = strcmp(cmd, "catalog-grants") == 0,
+	    pull = strcmp(cmd, "catalog-pull") == 0;
 
-	if (!scan && !list && !diff && !restore)
+	if (!scan && !list && !diff && !restore && !grant && !grants && !pull)
 		return -1;
 	if (program)
 		g_program = program;
-	if ((rc = parse(argc, argv, &o, list || restore, scan)) != 0) {
+	if ((rc = parse(argc, argv, &o, list || restore || pull, scan, grant || grants || pull)) != 0) {
 		free(o.args);
 		return rc;
 	}
 	if (o.help) {
 		fputs(fzn_catalog_cli_usage, stdout);
 		rc = 0;
+	} else if ((grant || grants || pull) && !node) {
+		say("%s", tr("no node is named to ask\n"));
+		rc = 1;
 	} else {
-		rc = scan ? do_scan(&o) : list ? do_list(&o) : diff ? do_diff(&o) : do_restore(&o);
+		rc = scan      ? do_scan(&o)
+		     : list    ? do_list(&o)
+		     : diff    ? do_diff(&o)
+		     : restore ? do_restore(&o)
+		     : grant   ? do_grant(&o, node)
+		     : grants  ? do_grants(&o, node)
+		               : do_pull(&o, node);
 	}
 	free(o.args);
 	return rc;

@@ -101810,3 +101810,135 @@ rows, none of backup03 -- and after a let go with it back, three, backup03 named
 hold's late answer not told. At 67780f9d the test does not build, neither call existing.
 Sabotage: four entries (`estate-tree-asked-answer-untold`, `-built-in-answer-untold`,
 `-rows-unheld`, `-peers-of-by-peer`), each caught by hand.
+
+## 2056. The file catalog, stage 2: a host's catalog pulled by the host backing it up, 2026-12-25 {#file-catalog-pull}
+
+Status:  settled 2026-12-25
+Decides: file-catalog-pull
+
+Dirigent task 45, the sync sec 2049 left, in its first shape: ONE WAY, a host pulling another's
+catalog versions and the bytes they name, for a backup -- diskcfgd-backup's case (its task 29):
+read-only, a snapshot a run, the receiver keeping versions never changed. The holder's rules
+(T1124Z, and the brief): the catalog is as sensitive as the files, read only by a host backing
+that host up, updated only when asked, encrypted in transit; bulk sync yields to control
+traffic on the same port (sec 1996, reused); resumable, what is held by digest not fetched
+again; a part of the tree as an option.
+
+### What the catalog pull is
+
+`file_catalog/sync.c` (a library, silent without its caller's log), served and stepped by
+fuzznetd, and three commands of `fuzznet`'s that ask the node:
+
+    fuzznet catalog-grant --to HOST --root PATH [--store DIR] [--revoke]   (the host backed up)
+    fuzznet catalog-grants
+    fuzznet catalog-pull --from HOST --root PATH --into DIR [--at N]       (the host backing up)
+
+**FZN_CMD_CATALOG, 33** (`file_catalog/catalog_sync.situ`), one category on both legs, no
+number twice: between hosts `version_ask` 1, `version` 2, `blob` 3; on the local leg `grant`
+128 to `pull_row` 134. The meter counts a `blob` as the file bytes it carries (`files`).
+
+**The grant.** A file beside the node's state, `catalog-grants`, mode 0600, a run of
+`grant_row` messages: a host, a ROOT it may pull (and any directory in it), the store on this
+host keeping that catalog. Written only through the local leg, and only by **the node's own
+user** -- read here as the holder's "root-only at the source": on a machine backed up whole
+the node runs as root, so it is root; a second local user is refused. *The holder's to
+overturn*, if root-only was meant as uid 0 whatever user the node runs as. The host granted
+must be another of this estate's (`siblings_gather`), never this one, never a contact -- a
+contact's request never reaches the hook (`node/admin.c`, the member branch). The store must
+open as this user's alone, 0700 (sec 2049), and keep ROOT or a directory above it. The file is
+**read again at every ask**, so a grant taken back holds at the next ask.
+
+**What crosses.** The puller asks for version AT (0, the newest) of ROOT. The source, if a grant
+of the asker's reaches ROOT -- else DENIED, "no catalog of that path is granted to this host",
+and nothing said of whether such a catalog is kept -- makes that version's file a blob of the
+catalog store's own `blobs/`, under a key derived from its bytes as a piece's is (sec 2049,
+sec 1278), and answers its reference. Then the puller fetches that blob and every piece the
+version names, each request a `blob` carrying node/files' own HAVE_QUERY or WANT, answered from
+the store of the asker's grant and from nothing else ("absent" where it is not held whole).
+- **A slice an ask** (`FZN_FILE_CATALOG_SYNC_SLICE`, 8 MiB read, digested or sealed): a large
+  version is made ready over many asks, the puller told "not yet" (`ready` 0, done of total)
+  and asking again 150 ms later, so the source's loop is never held for a large catalog.
+- **A part** (ROOT a directory in the catalog's root): the source first writes a version
+  holding that directory alone, its paths made relative to it, into `STORE/parts/HEX/` (HEX
+  from the part's path), once per number, as versions never change; a ROOT that is no
+  directory of the version is refused in words. A name in the part hard-linked to one outside
+  it is a file of its own in the part's version: the other names are not the part's.
+- One store is made ready at a time; an ask for another meanwhile is told BUSY and asks again.
+
+**The pull** (one at a time in a node): the daemon steps it each pass of its loop over a link
+of its own to the source (a branch of the round's caller, sec 1593, and a reassembly table of
+its own), its asks among the round's. Its blobs are fetched by node/files' own steps
+(`fzn_node_files_fetching_*`), one peer, so **sec 1996's pace is the same code**; and node/files
+runs one fetch in a process (its bitmap is the module's), so the node's own fetch waits while a
+pull's runs and a pull's begins only while the node's is not running. **The pace is carried
+from one blob's fetch to the next**: each fetch otherwise asks its first span whole before it
+knows the link, and a pull is a fetch a piece -- over the test's link of 0.8 Mbit, 700 ms of
+queue at every piece's start, 400 ms at the most with it carried.
+- **The version first, read whole** -- its chain checked to its end, its head the ROOT and
+  number asked -- into `INTO/incoming/`; every piece it names that is not held wanted; and
+  only once every piece is held is the version put into `INTO/versions/` under the source's
+  number, by link(). A store keeps one root, as a scanned one does: another's pull is refused
+  as it begins. The store's lock is the scan's, so a scan and a pull never share one.
+- **Resumable**: a wanted piece's length is on disk and every leaf placed is in its sidecar, so
+  a pull cut off -- the node killed, the link gone -- and asked again fetches only what is not
+  here; a piece held, by this pull or another, is counted held and never asked for. A version
+  held already is said so and nothing fetched.
+- **Bounded**: a source answering none of 20 version asks in a row (about a minute) is given up
+  on; a blob's fetch ending three times running with nothing placed ends the pull, saying why;
+  a refusal is the source's words, said.
+- `catalog-pull` asks the node to begin and then where it stands, every quarter second, saying
+  the pieces as they come; the pull goes on in the node if the command is stopped, and a second
+  `catalog-pull` waits for it.
+
+### The catalog pull measured
+
+`tool/live_catalog_pull.py`, three hosts on the ml350 at load 32 to 40:
+- **Resumed**: 54 pieces (48 files of a MiB, the tree of sec 2049's test, the version); P's node
+  killed with 12 whole; started again and asked again, 11 held and 43 fetched (the twelfth whole
+  was the version's own blob), S's meter counting 53.1 MiB of files sent over both pulls for 51.0
+  MiB of pieces -- what was in flight at the kill, and nothing held fetched again.
+- **The estate answered meanwhile**: a 64 MiB file pulled in 17.4 to 18.4 s (3.5 MiB/s); 210 and
+  234 asks during it -- P asking S a call across the same link, and both nodes' own sockets --
+  209 and 234 within a second, the slowest 1.23 and 0.53 s. The node's own `fetch file` of 64 MiB
+  between two hosts on the same machine, the same hour: 26.9 s. The pull is as fast as a fetch,
+  and both are what two spans of 64 leaves in flight a round trip allow (sec 494's window).
+- `catalog_sync_test`'s slow link, 0.8 Mbit and 20 ms each way: a one-piece MiB whole within a
+  fifth more than the link takes to carry it, nothing else waiting more than 400 ms. **Small
+  pieces are the cost now**: 44 pieces of at most 16 KiB took about 2.5 times the link's time,
+  two round trips each the link is idle for (the holds question, then a span).
+
+### What the file catalog's stage 3 needs
+
+- **Both ways, live or nightly**: a pull on a schedule of the daemon's, the source woken and held
+  up for it by hostup (sec 1944); the source scanning when the puller asks (a scan stepped in the
+  daemon, as making a version ready is now) rather than only when its own user runs one --
+  today a pull takes the newest version the source has.
+- **Many pieces in flight**: each piece is a fetch of its own, and node/files runs one fetch in a
+  process. For the ml350's 5.7 M files that is some 11 M round trips. A fetch over many roots at
+  once, or small files' bytes packed into shared pieces, is the change -- and it frees the
+  node's own fetch, which waits while a pull runs.
+- **Change journals** on the source (sec 2049's list), and the version as a delta: a pull now
+  moves the whole version's file, about 200 bytes a path, and a node/files blob is at most 4
+  GiB -- about 20 M paths, past which a version cannot be served at all.
+- **The puller reads the version whole in one pass of its loop** (opened out of its blob, every
+  piece listed): stepped, for catalogs of millions of paths.
+- **Encryption**: in transit it is the session's; at rest on the puller the pieces are sealed
+  as at the source, the version's file plain under 0400 in a 0700 store. OPEN, the holder's:
+  the sender encrypting first, catalog included, for a backup host that may not read it.
+- Owners mapped by name on restore; a subtree restored out of a whole version; the machine
+  list's action and a call in the client library for diskcfgd-backup, which runs the command
+  today; two stores served at once.
+
+**Tests:** `catalog_sync_test`, 74 checks: the grants (absent is none, one made twice is one,
+read back, reaching their root and under it but not a stranger or above, 0600, taken back, a
+file cut short granting nothing, one others may read refused); a pull whole, its version the
+source's in every attribute and restoring the tree, a second fetching nothing; a pull cut off
+among the pieces, its version not in the store, begun again holding what came and fetching
+only the rest; a part, restoring its directory and nothing beside it, `subl` refused as no
+directory; the refusals -- a stranger's version and blob asks, a pull above its grant, another
+root into a kept store, no such version, a store that will not open, one that will not seal,
+two pulls into one store; a source a slice an ask answering "not yet"; a slow link. Every
+subsystem and level it logs at is asserted. `tool/live_catalog_pull.py` a to g in `make
+livecheck`; at master it fails at once, `fuzznet: no command catalog-scan`. Sabotage: twelve
+`file-catalog-*` entries, each applied by hand and caught; files_test's `fetch-unpaced` is
+caught by the slow link too.

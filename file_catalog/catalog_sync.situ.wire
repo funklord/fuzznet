@@ -1,0 +1,93 @@
+# situ wire signature v4
+# schema: catalog_sync.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum op : u8 unknown=error
+  version_ask=1 version=2 blob=3 grant=128 revoke=129 grants=130 grant_row=131 pull=132 pull_state=133 pull_row=134
+
+enum pull_stage : u8 unknown=error
+  idle=0 asking=1 version=2 pieces=3 done=4 failed=5
+
+struct blob size=3..2050
+  @0x0000   2         u16        inner_len  big min=1 max=2048
+  @0x0002   1..2048   u8         inner  sized-by=inner_len
+
+struct grant size=38..7131
+  @0x0000   32        u8         host  big
+  @0x0020   2         u16        root_len  big min=1 max=4096
+  @0x0022   1..4096   u8         root  sized-by=root_len
+  ~         2         u16        store_len  big min=1 max=2999
+  ~         1..2999   u8         store  sized-by=store_len
+
+struct message size=2..7141
+  @0x0000   1         u8         cmd  must_eq=33
+  @0x0001   1         op         op
+  @0x0002   0..7139   variant    body
+  body switch: op
+  body case 1: version_ask version_ask
+  body case 2: version version
+  body case 3: blob blob
+  body case 128: grant grant
+  body case 129: revoke revoke
+  body case 130: grants nothing
+  body case 131: grant_row grant
+  body case 132: pull pull
+  body case 133: pull_state nothing
+  body case 134: pull_row pull_row
+  body case default: error
+
+struct nothing size=0
+
+struct pull size=46..7139
+  @0x0000   32        u8         host  big
+  @0x0020   8         u64        at  big
+  @0x0028   2         u16        root_len  big min=1 max=4096
+  @0x002a   1..4096   u8         root  sized-by=root_len
+  ~         2         u16        into_len  big min=1 max=2999
+  ~         1..2999   u8         into  sized-by=into_len
+
+struct pull_row size=59..359
+  @0x0000   1         pull_stage stage
+  @0x0001   8         u64        number  big
+  @0x0009   8         u64        pieces  big
+  @0x0011   8         u64        held  big
+  @0x0019   8         u64        fetched  big
+  @0x0021   8         u64        bytes  big
+  @0x0029   8         u64        bytes_fetched  big
+  @0x0031   8         u64        waited_ms  big
+  @0x0039   2         u16        why_len  big max=300
+  @0x003b   0..300    u8         why  sized-by=why_len
+
+struct revoke size=35..4130
+  @0x0000   32        u8         host  big
+  @0x0020   2         u16        root_len  big min=1 max=4096
+  @0x0022   1..4096   u8         root  sized-by=root_len
+
+struct version size=105
+  @0x0000   1         u8         ready  max=1
+  @0x0001   8         u64        number  big
+  @0x0009   8         u64        versions  big
+  @0x0011   8         u64        done  big
+  @0x0019   8         u64        total  big
+  @0x0021   72        u8         ref  big
+
+struct version_ask size=11..4106
+  @0x0000   8         u64        at  big
+  @0x0008   2         u16        root_len  big min=1 max=4096
+  @0x000a   1..4096   u8         root  sized-by=root_len

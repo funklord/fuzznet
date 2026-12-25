@@ -1,0 +1,15 @@
+# Golden vectors for file_catalog/catalog_sync.situ, written by hand from the layout
+# in its header comment, so the description is held to a writer other than its
+# compiler. 0x21 is FZN_CMD_CATALOG (33); the op is the SUBCMD.
+
+message  version_ask      21 01 00 00 00 00 00 00 00 00 00 04 2F 73 72 76
+message  version_ready    21 02 01 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 0A 00 00 00 00 00 00 00 0A 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 00 00 00 00 00 00 00 07
+message  version_not_yet  21 02 00 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 0A 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+message  blob             21 03 00 02 01 02
+message  grant            21 80 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 00 04 2F 73 72 76 00 02 2F 73
+message  revoke           21 81 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 00 04 2F 73 72 76
+message  grants           21 82
+message  grant_row        21 83 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 00 04 2F 73 72 76 00 02 2F 73
+message  pull             21 84 BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB BB 00 00 00 00 00 00 00 02 00 04 2F 73 72 76 00 02 2F 69
+message  pull_state       21 85
+message  pull_row         21 86 04 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 64 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 0A 00 02 6F 6B

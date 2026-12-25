@@ -3162,6 +3162,15 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 			return n;
 	}
 
+	/* A FILE CATALOG, sec 2056, to a member it is granted to. */
+	if (admin->file_catalog_remote && req->payload) {
+		size_t n = admin->file_catalog_remote(admin->file_catalog_ctx, req->sender, req->payload,
+		                                      req->payload_len, reply, reply_cap);
+
+		if (n)
+			return n;
+	}
+
 	/* THE ESTATE'S ROUTING MANIFEST, sec 611, to a member. */
 	if (admin->routing_remote && req->payload) {
 		size_t n = admin->routing_remote(admin->routing_ctx, req->sender, 0, req->payload,

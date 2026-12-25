@@ -4,6 +4,7 @@
 #include "../log/cause.h"
 #include "../spool/message.h"
 #include "../hex/hex.h"
+#include "../wire/generated/catalog_sync.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +97,12 @@ fzn_meter_family_t fzn_meter_family_of(const uint8_t *payload, size_t len,
 		return FZN_METER_JOURNAL;
 	case FZN_CMD_RECONCILE:
 		return FZN_METER_RECONCILE;
+	/* A FILE CATALOG'S BLOBS, sec 2056: the spool message it carries is a
+	 * file's, its bytes counted with the files'. Its version asks are other. */
+	case FZN_CMD_CATALOG:
+		return payload[1] == FZN_CATALOG_SYNC_OP_BLOB && len > 4u
+		               ? fzn_meter_family_of(payload + 4, len - 4u, key, key_len)
+		               : FZN_METER_OTHER;
 	default:
 		return FZN_METER_OTHER;
 	}

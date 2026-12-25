@@ -12,8 +12,7 @@
 static int catalog(void *ctx, fzn_rpc_t *c, int argc, char **argv)
 {
 	(void)ctx;
-	(void)c;
-	return fzn_catalog_cli(argc, argv, "fuzznet");
+	return fzn_catalog_cli(argc, argv, "fuzznet", c);
 }
 #define CATALOG catalog
 #define CATALOG_USAGE fzn_catalog_cli_usage

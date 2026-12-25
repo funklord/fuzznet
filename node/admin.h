@@ -293,6 +293,12 @@ typedef struct fzn_node_admin {
 	size_t (*load_remote)(void *ctx, const uint8_t *sender, const uint8_t *request,
 	                      size_t request_len, uint8_t *reply, size_t reply_cap);
 	void *load_ctx;
+	/* A FILE CATALOG ASKED FOR BY A MEMBER, sec 2056: a FZN_CMD_CATALOG
+	 * request between hosts, answered or refused by the hook as this host's
+	 * grants say; 0 for what is not one. Contacts never reach it. */
+	size_t (*file_catalog_remote)(void *ctx, const uint8_t *sender, const uint8_t *request,
+	                         size_t request_len, uint8_t *reply, size_t reply_cap);
+	void *file_catalog_ctx;
 	/* `get routing`, sec 611: this estate's routing manifest, answered to a
 	 * member always and to a contact (`contact` 1) as the estate's
 	 * `routing/advertise` says -- the hook's to know. 0 for what is not

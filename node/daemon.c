@@ -40567,6 +40567,11 @@ static int local_moved_rest(int fd, fzn_origin_t origin, const uint8_t *msg, siz
 	return rest_messages(fd, origin, v);
 }
 
+#ifdef FZN_SPOOL_FILE_ON
+/* A FILE CATALOG GRANTED AND PULLED, sec 2056: below, with the fetch. */
+static int local_file_catalog(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len);
+#endif
+
 static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer,
                                const uint8_t *msg, size_t len)
 {
@@ -40613,6 +40618,10 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_logins(fd, origin, peer, msg, len);
 	if (len && msg[0] == FZN_CMD_IDENTITY)
 		return local_identity(fd, origin, msg, len);
+#ifdef FZN_SPOOL_FILE_ON
+	if (len && msg[0] == FZN_CMD_CATALOG)
+		return local_file_catalog(fd, origin, msg, len);
+#endif
 	if (len && msg[0] == FZN_CMD_TRANSFER)
 		return local_transfers(fd, origin, msg, len);
 	/* THIS MACHINE'S OWN, sec 1956: the members category's 210 on. */
@@ -52148,6 +52157,380 @@ static size_t files_wanted_all(uint64_t *bytes)
 	return n;
 }
 
+/* ---- a file catalog granted, served and pulled, sec 2056 ----------------
+ *
+ * THE SOURCE'S SIDE: the grants, a file beside the node's state written by
+ * the node's own user alone through the local leg, read again at each ask
+ * so a grant taken back holds at once; and the store being served, one at a
+ * time. THE PULLER'S SIDE: one pull at a time, asked from the local leg and
+ * stepped from the loop over a link of its own to the source, its blobs
+ * fetched by node/files' steps -- which one fetch in the process may run at
+ * a time, so the node's own fetch and the pull's take turns. */
+#include "../file_catalog/sync.h"
+#include "../wire/generated/catalog_sync.h"
+#include "../wire/generated/catalog_sync_build.h"
+
+static const fzn_hash_ops_t *file_catalog_hash;
+static const fzn_aead_ops_t *file_catalog_aead;
+static const fzn_random_ops_t *file_catalog_rng;
+static fzn_file_catalog_grants_t file_catalog_grants;
+static fzn_file_catalog_serve_t file_catalog_serve;
+static int file_catalog_on;
+static fzn_file_catalog_pull_t file_catalog_pull;
+static uint8_t file_catalog_pull_host[FZN_PUBKEY_LEN];
+static int file_catalog_pulling;
+static struct fetch_leg file_catalog_leg = { .fd = -1 };
+static uint64_t file_catalog_pull_began_ms;
+
+static void file_catalog_ready(const fzn_hash_ops_t *hash, const fzn_aead_ops_t *aead, const fzn_random_ops_t *rng)
+{
+	file_catalog_hash = hash;
+	file_catalog_aead = aead;
+	file_catalog_rng = rng;
+	fzn_file_catalog_serve_init(&file_catalog_serve, hash, aead, rng, library_log());
+	file_catalog_on = 1;
+}
+
+/* THE GRANTS AS THEY ARE ON DISK NOW: 1, or 0 with nothing granted. */
+static int file_catalog_grants_read(void)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX];
+	int n;
+
+	fzn_file_catalog_grants_free(&file_catalog_grants);
+	if (!state_core_dir)
+		return 0;
+	n = snprintf(path, sizeof(path), "%s/catalog-grants", state_core_dir);
+	return n > 0 && (size_t)n < sizeof(path)
+	       && fzn_file_catalog_grants_load(&file_catalog_grants, path, library_log()) == FZN_FILE_CATALOG_OK;
+}
+
+/* A MEMBER'S CATALOG REQUEST, the admin's hook: answered as the grants
+ * read now say. */
+static size_t file_catalog_remote(void *ctx, const uint8_t *sender, const uint8_t *request, size_t request_len,
+                                  uint8_t *reply, size_t reply_cap)
+{
+	(void)ctx;
+	if (!request_len || request[0] != FZN_CMD_CATALOG)
+		return 0;
+	if (!file_catalog_on)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_UNSUPPORTED, "this host keeps no file catalog");
+	if (!file_catalog_grants_read())
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the catalog grants here do not read");
+	return fzn_file_catalog_serve_answer(&file_catalog_serve, &file_catalog_grants, sender, request, request_len, reply,
+	                                     reply_cap);
+}
+
+/* THE PULL'S SOURCE among the hosts the loop reaches, or NULL. */
+static struct pull_target *file_catalog_source(void)
+{
+	for (size_t i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, file_catalog_pull_host, FZN_PUBKEY_LEN) == 0)
+			return &loop_pulls[i];
+	return NULL;
+}
+
+static void file_catalog_version_answered(void *ctx, const uint8_t *reply, size_t reply_len)
+{
+	fzn_file_catalog_pull_take(&file_catalog_pull, FZN_FILE_CATALOG_PULL_ASK_VERSION, (uint32_t)(uintptr_t)ctx, reply,
+	                           reply_len, wall_ms());
+}
+
+static void file_catalog_blob_answered(void *ctx, const uint8_t *reply, size_t reply_len)
+{
+	fzn_file_catalog_pull_take(&file_catalog_pull, FZN_FILE_CATALOG_PULL_ASK_BLOB, (uint32_t)(uintptr_t)ctx, reply,
+	                           reply_len, wall_ms());
+}
+
+static void file_catalog_leg_down(void)
+{
+	(void)fzn_node_asks_cancel(&round_asks, &file_catalog_leg.caller);
+	if (file_catalog_leg.fd >= 0)
+		fzn_udp_close(file_catalog_leg.fd);
+	fzn_wipe(&file_catalog_leg.caller, sizeof(file_catalog_leg.caller));
+	file_catalog_leg.fd = -1;
+}
+
+/* THE PULL'S END, said with what it moved. */
+static void file_catalog_pull_over(void)
+{
+	const fzn_file_catalog_pull_t *p = &file_catalog_pull;
+
+	file_catalog_leg_down();
+	if (p->stage == FZN_FILE_CATALOG_PULL_DONE)
+		say(FZN_ENTRY_INFO, "catalog/pull",
+		    "version %llu of %s pulled from %02x%02x%02x%02x in %llu ms: %zu piece(s), %llu held already, %llu "
+		    "fetched, %llu of %llu bytes fetched; %llu ms waiting for the source to make it ready%s%s",
+		    (unsigned long long)p->number, p->root, file_catalog_pull_host[0], file_catalog_pull_host[1],
+		    file_catalog_pull_host[2], file_catalog_pull_host[3], (unsigned long long)(wall_ms() - file_catalog_pull_began_ms),
+		    p->n_pieces, (unsigned long long)p->held, (unsigned long long)p->fetched,
+		    (unsigned long long)p->bytes_fetched, (unsigned long long)p->bytes, (unsigned long long)p->waited_ms,
+		    p->why[0] ? "; " : "", p->why);
+	else
+		say(FZN_ENTRY_WARNING, "catalog/pull", "the pull of %s from %02x%02x%02x%02x stopped after %llu ms: %s",
+		    p->root, file_catalog_pull_host[0], file_catalog_pull_host[1], file_catalog_pull_host[2], file_catalog_pull_host[3],
+		    (unsigned long long)(wall_ms() - file_catalog_pull_began_ms), p->why);
+	fzn_file_catalog_pull_end(&file_catalog_pull);
+	file_catalog_pulling = 0;
+}
+
+/* THE PULL STEPPED, each pass of the loop while it runs: its link to the
+ * source made, what it would ask sent while the asks have room, and its
+ * end said. Its fetch of a blob begins only while the node's own is not
+ * running, and the node's waits while the pull's runs. */
+static void file_catalog_pump(void)
+{
+	static uint8_t slot_bufs[FZND_FETCH_SLOTS][FZND_PULL_REPLY_MAX];
+	static fzn_partial_t slots[FZND_FETCH_SLOTS];
+	static fzn_reasm_t table;
+	static int table_ready;
+	uint8_t request[FZN_LOCAL_BINARY_MAX];
+	size_t len = 0;
+	int kind = 0;
+	uint32_t tag = 0;
+
+	if (!file_catalog_pulling)
+		return;
+	if (fzn_file_catalog_pull_over(&file_catalog_pull)) {
+		file_catalog_pull_over();
+		return;
+	}
+	if (!table_ready) {
+		for (size_t i = 0; i < FZND_FETCH_SLOTS; i++)
+			if (fzn_reasm_slot_init(&slots[i], slot_bufs[i], sizeof(slot_bufs[i])) != FZN_REASM_OK)
+				return;
+		if (fzn_reasm_init(&table, slots, FZND_FETCH_SLOTS, FZND_FETCH_SLOTS, 60u) != FZN_REASM_OK)
+			return;
+		table_ready = 1;
+	}
+	if (file_catalog_leg.fd < 0) {
+		const struct pull_target *pt = file_catalog_source();
+
+		if (!pt || !fetch_leg_up(&file_catalog_leg, pt, &table)) {
+			fzn_file_catalog_pull_stop(&file_catalog_pull, pt ? "no link to the source could be made"
+			                                              : "the source is no longer a host this node reaches");
+			file_catalog_pull_over();
+			return;
+		}
+	}
+	while (fzn_node_asks_pending(&round_asks) < FZN_NODE_ASKS_MAX
+	       && fzn_file_catalog_pull_next(&file_catalog_pull, wall_ms(), !fetch_active, &kind, &tag, request,
+	                                     sizeof(request), &len))
+		if (!fzn_node_asks_send(&round_asks, &file_catalog_leg.caller, request, len, wall_clock() + 300u,
+		                        kind == FZN_FILE_CATALOG_PULL_ASK_BLOB ? (unsigned)fzn_node_files_span_deadline_ms()
+		                                                               : 3000u,
+		                        kind == FZN_FILE_CATALOG_PULL_ASK_BLOB ? file_catalog_blob_answered
+		                                                               : file_catalog_version_answered,
+		                        (void *)(uintptr_t)tag))
+			fzn_file_catalog_pull_take(&file_catalog_pull, kind, tag, NULL, 0, wall_ms());
+	if (fzn_file_catalog_pull_over(&file_catalog_pull))
+		file_catalog_pull_over();
+}
+
+/* A ROW OF THE CATALOG CATEGORY, written and then a STATUS ok. */
+static int file_catalog_put(int fd, const uint8_t *body, uint32_t body_len,
+                            situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	uint8_t out[FZN_LOCAL_BINARY_MAX];
+	uint32_t n = 0;
+
+	if (build(out, sizeof(out), (uint8_t)FZN_CMD_CATALOG, body, body_len, &n) != SITU_OK)
+		return 0;
+	return local_put(&fd, out, n);
+}
+
+static int file_catalog_text(const uint8_t *bytes, size_t len, char *out, size_t cap)
+{
+	if (len >= cap || memchr(bytes, '\0', len))
+		return 0;
+	memcpy(out, bytes, len);
+	out[len] = '\0';
+	return 1;
+}
+
+/* WHETHER `host` IS ANOTHER OF THIS ESTATE'S HOSTS. */
+static int file_catalog_estate_host(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	size_t n = 0;
+
+	if (!routing_self || memcmp(host, routing_self, FZN_PUBKEY_LEN) == 0 || !siblings_gather(&hosts, &n))
+		return 0;
+	for (size_t i = 0; i < n; i++)
+		if (memcmp(hosts[i], host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+static int local_file_catalog_grant(int fd, situ_view_t b, int add)
+{
+	fzn_file_catalog_grant_t g;
+	fzn_file_catalog_store_t st;
+	fzn_file_catalog_err_t err;
+	const uint8_t *root = add ? fzn_catalog_sync_grant_root_ptr(b) : fzn_catalog_sync_revoke_root_ptr(b);
+	const size_t root_len = add ? fzn_catalog_sync_grant_root_len(b) : fzn_catalog_sync_revoke_root_len(b);
+
+	memset(&g, 0, sizeof(g));
+	memcpy(g.host, add ? fzn_catalog_sync_grant_host_ptr(b) : fzn_catalog_sync_revoke_host_ptr(b), FZN_PUBKEY_LEN);
+	if (!file_catalog_text(root, root_len, g.root, sizeof(g.root)) || !fzn_file_catalog_sync_root_ok(g.root, root_len))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the root is not an absolute path plainly written"), 0;
+	if (!file_catalog_grants_read())
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the catalog grants here do not read: see the log"), 0;
+	if (!add) {
+		err = fzn_file_catalog_grants_put(&file_catalog_grants, &g, 0);
+		if (err == FZN_FILE_CATALOG_ERR_ABSENT)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "no such grant here"), 0;
+		return local_binary_status(fd, err == FZN_FILE_CATALOG_OK ? FZN_STATUS_OK : FZN_STATUS_ERROR,
+		                           err == FZN_FILE_CATALOG_OK ? NULL : "the grants could not be written"),
+		       0;
+	}
+	if (!file_catalog_text(fzn_catalog_sync_grant_store_ptr(b), fzn_catalog_sync_grant_store_len(b), g.store,
+	                  sizeof(g.store))
+	    || g.store[0] != '/')
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the store is not an absolute path"), 0;
+	/* ONE OF THIS ESTATE'S HOSTS, named: never a contact, never this one. */
+	if (!file_catalog_estate_host(g.host))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "that is no other host of this estate"), 0;
+	/* A STORE OF THIS USER'S ALONE, keeping that root or one above it. */
+	memset(&st, 0, sizeof(st));
+	st.log = library_log();
+	if ((err = fzn_file_catalog_store_open(&st, g.store, 0, file_catalog_hash, file_catalog_aead, file_catalog_rng))
+	    != FZN_FILE_CATALOG_OK)
+		return local_binary_status(fd, FZN_STATUS_ERROR,
+		                           err == FZN_FILE_CATALOG_ERR_ABSENT    ? "no catalog store is there"
+		                           : err == FZN_FILE_CATALOG_ERR_EXPOSED ? "that store is not this node's user's alone, "
+		                                                                   "mode 0700"
+		                                                                 : "that store would not open"),
+		       0;
+	if (st.latest) {
+		fzn_file_catalog_reader_t r;
+		int in = 0;
+
+		if (fzn_file_catalog_reader_open(&st, st.latest, &r) == FZN_FILE_CATALOG_OK) {
+			in = fzn_file_catalog_sync_within(r.root, g.root);
+			fzn_file_catalog_reader_close(&r);
+		}
+		if (!in) {
+			fzn_file_catalog_store_close(&st);
+			return local_binary_status(fd, FZN_STATUS_ERROR, "that path is not in the catalog that store keeps"), 0;
+		}
+	}
+	fzn_file_catalog_store_close(&st);
+	err = fzn_file_catalog_grants_put(&file_catalog_grants, &g, 1);
+	return local_binary_status(fd, err == FZN_FILE_CATALOG_OK ? FZN_STATUS_OK : FZN_STATUS_ERROR,
+	                           err == FZN_FILE_CATALOG_OK ? NULL : "the grants could not be written"),
+	       0;
+}
+
+static int local_file_catalog_pull(int fd, situ_view_t b)
+{
+	char root[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 1u], into[FZN_FILE_CATALOG_DIR_MAX];
+	const size_t root_len = fzn_catalog_sync_pull_root_len(b);
+	fzn_file_catalog_err_t err;
+	const uint8_t *host = fzn_catalog_sync_pull_host_ptr(b);
+
+	if (file_catalog_pulling)
+		return local_binary_status(fd, FZN_STATUS_BUSY, "a pull is running here: ask where it stands"), 0;
+	if (!file_catalog_text(fzn_catalog_sync_pull_root_ptr(b), root_len, root, sizeof(root))
+	    || !fzn_file_catalog_sync_root_ok(root, root_len))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the root is not an absolute path plainly written"), 0;
+	if (!file_catalog_text(fzn_catalog_sync_pull_into_ptr(b), fzn_catalog_sync_pull_into_len(b), into, sizeof(into))
+	    || into[0] != '/')
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the store pulled into is not an absolute path"), 0;
+	memcpy(file_catalog_pull_host, host, FZN_PUBKEY_LEN);
+	if (!file_catalog_source())
+		return local_binary_status(fd, FZN_STATUS_ERROR, "that host is not one this node reaches"), 0;
+	{
+		const unsigned long window = FZN_TUNE("FETCH_WINDOW", FZND_FETCH_WINDOW, FZND_FETCH_SLOTS);
+
+		err = fzn_file_catalog_pull_begin(&file_catalog_pull, into, root, fzn_catalog_sync_pull_at_get(b), (size_t)window,
+		                                  file_catalog_hash, file_catalog_aead, file_catalog_rng, library_log());
+	}
+	if (err != FZN_FILE_CATALOG_OK)
+		return local_binary_status(fd, err == FZN_FILE_CATALOG_ERR_BUSY ? FZN_STATUS_BUSY : FZN_STATUS_ERROR,
+		                           err == FZN_FILE_CATALOG_ERR_BUSY      ? "a scan or a pull holds that store"
+		                           : err == FZN_FILE_CATALOG_ERR_ROOT    ? "that store keeps another root's catalog"
+		                           : err == FZN_FILE_CATALOG_ERR_EXPOSED ? "that store is not this node's user's "
+		                                                                   "alone, mode 0700"
+		                                                                 : "that store would not open"),
+		       0;
+	file_catalog_pulling = 1;
+	file_catalog_pull_began_ms = wall_ms();
+	say(FZN_ENTRY_INFO, "catalog/pull", "pulling %s from %02x%02x%02x%02x into %s", root, host[0], host[1], host[2],
+	    host[3], into);
+	file_catalog_pump();
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* THE PULL WHERE IT STANDS: the one running, or the last. */
+static int local_file_catalog_pull_state(int fd)
+{
+	const fzn_file_catalog_pull_t *p = &file_catalog_pull;
+	uint8_t body[2u + 8u * 7u + FZN_FILE_CATALOG_SYNC_WHY_MAX + 4u];
+	uint32_t body_len = 0;
+	const size_t why_len = strlen(p->why);
+
+	if (fzn_catalog_sync_pull_row_build(body, sizeof(body), (fzn_catalog_sync_pull_stage_t)p->stage, p->number,
+	                                    p->n_pieces, p->held, p->fetched, p->bytes, p->bytes_fetched, p->waited_ms,
+	                                    (const uint8_t *)p->why, (uint32_t)why_len, &body_len)
+	            != SITU_OK
+	    || !file_catalog_put(fd, body, body_len, fzn_catalog_sync_message_build_pull_row))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the answer would not write"), 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+static int local_file_catalog(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	/* THE NODE'S OWN USER'S ALONE: root's, on a machine backed up whole,
+	 * the catalog being as sensitive as the files. */
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "a file catalog is this node's own user's"), 0;
+	if (!file_catalog_on)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no files, so no file catalog"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_catalog_sync_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_catalog_sync_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a catalog's request"), 0;
+	switch (fzn_catalog_sync_message_op_get(v)) {
+	case FZN_CATALOG_SYNC_OP_GRANT:
+		if (fzn_catalog_sync_message_body_grant_view(v, &b) != SITU_OK)
+			break;
+		return local_file_catalog_grant(fd, b, 1);
+	case FZN_CATALOG_SYNC_OP_REVOKE:
+		if (fzn_catalog_sync_message_body_revoke_view(v, &b) != SITU_OK)
+			break;
+		return local_file_catalog_grant(fd, b, 0);
+	case FZN_CATALOG_SYNC_OP_GRANTS:
+		if (!file_catalog_grants_read())
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the catalog grants here do not read: see the log"), 0;
+		for (size_t i = 0; i < file_catalog_grants.n; i++) {
+			const fzn_file_catalog_grant_t *g = &file_catalog_grants.list[i];
+			uint8_t body[32u + 4u + FZN_FILE_CATALOG_SYNC_ROOT_MAX + FZN_FILE_CATALOG_DIR_MAX];
+			uint32_t body_len = 0;
+
+			if (fzn_catalog_sync_grant_build(body, sizeof(body), g->host, (const uint8_t *)g->root,
+			                                 (uint32_t)strlen(g->root), (const uint8_t *)g->store,
+			                                 (uint32_t)strlen(g->store), &body_len)
+			            != SITU_OK
+			    || !file_catalog_put(fd, body, body_len, fzn_catalog_sync_message_build_grant_row))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "a grant would not write"), 0;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	case FZN_CATALOG_SYNC_OP_PULL:
+		if (fzn_catalog_sync_message_body_pull_view(v, &b) != SITU_OK)
+			break;
+		return local_file_catalog_pull(fd, b);
+	case FZN_CATALOG_SYNC_OP_PULL_STATE:
+		return local_file_catalog_pull_state(fd);
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a catalog's request on this leg"), 0;
+}
+
 /* THE PUMP, each pass of the loop and at a round's fetch step: begins the
  * next wanted file when none is out, sends what the fetch would ask while
  * the asks have room, and ends it when it is over. */
@@ -52180,6 +52563,9 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		table_ready = 1;
 	}
 	if (!fetch_active) {
+		/* THE CATALOG'S PULL HOLDS THE ONE FETCH, sec 2056: the node's waits. */
+		if (fzn_file_catalog_pull_fetching(&file_catalog_pull))
+			return;
 		if (!files.fresh)
 			return;
 		files.fresh = 0;
@@ -57358,6 +57744,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					files.share_told = file_share_told;
 					files_on = 1;
 					file_holds_begin();
+					/* A FILE CATALOG SERVED AND PULLED, sec 2056. */
+					file_catalog_ready(&hash_ops, &aead_ops, &rng_ops);
+					admin.file_catalog_remote = file_catalog_remote;
 #ifdef FZN_CATALOG_ON
 					(void)snprintf(tags_dir, sizeof(tags_dir), "%s", bulk_dir);
 #endif
@@ -58200,6 +58589,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			 * links and its state are its own, sec 694. */
 			if (fetch_active)
 				fetch_files(pulls, npulls, now);
+			/* A FILE CATALOG'S PULL, the same, sec 2056. */
+			file_catalog_pump();
 #endif
 			/* WHAT RUNS BETWEEN ROUNDS waits for the round to end, as it
 			 * did when the round was one piece: each asks the same peers

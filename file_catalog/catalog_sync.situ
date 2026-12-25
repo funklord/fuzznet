@@ -1,0 +1,144 @@
+// A FILE CATALOG PULLED FROM ANOTHER HOST, project.md sec 2056: stage 2 of
+// the file catalog (sec 2049), one way, for a backup. FZN_CMD_CATALOG (33,
+// wire/cmd.h) on both legs, every op its own number:
+//
+//   between hosts, 1..3: the puller asks the source for a version of a
+//   catalog it was granted (`version_ask`), is answered the reference of the
+//   version's file sealed as a blob (`version`), and then fetches that blob
+//   and every piece the version names through `blob`, which carries a spool
+//   message (`spool/message.h`'s HAVE_QUERY and WANT) for the catalog's own
+//   blob store, answered as node/files answers it. A refusal is a STATUS.
+//
+//   on the local leg, 128 on: a host granted a catalog, the grant taken
+//   back, the grants listed, a pull begun and where it stands -- each
+//   answered by its rows and then a STATUS, or a STATUS alone.
+//
+// THE GRANTS FILE, beside the node's state, is a run of `grant_row`
+// messages, each after its length as two bytes big-endian.
+//
+// `_sync`, so the generated file's name meets no source's.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	version_ask = 1,   // between hosts: version AT (0 the newest) of ROOT
+	version     = 2,   // its answer: the version's file as a blob, or not yet
+	blob        = 3,   // a spool message for the catalog's blobs
+	grant       = 128, // a host may pull ROOT, kept in STORE, as `catalog-grant`
+	revoke      = 129, // that grant taken back
+	grants      = 130, // the grants listed
+	grant_row   = 131, // an answer: one grant
+	pull        = 132, // a pull begun, as `catalog-pull`
+	pull_state  = 133, // where the pull stands
+	pull_row    = 134, // an answer: the pull
+	default     = error,
+}
+
+struct nothing {
+}
+
+// AT a version's number, 0 for the newest; ROOT the absolute path asked,
+// the catalog's root or a directory in it (a part of the tree, sec 2056).
+struct version_ask {
+	u64  at;
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+}
+
+// READY 1 when REF names the version's file, sealed: NUMBER its number,
+// VERSIONS how many the source keeps. READY 0 while the source is making
+// it ready, DONE of TOTAL bytes so far: asked again. REF is node/files'
+// reference, root, key and length.
+struct version {
+	u8   ready [max = 1];
+	u64  number;
+	u64  versions;
+	u64  done;
+	u64  total;
+	u8   ref[72];
+}
+
+// INNER a spool message, HAVE_QUERY or WANT, as `fzn_node_files_answer`
+// reads it.
+struct blob {
+	u16  inner_len [min = 1, max = 2048];
+	u8   inner[inner_len];
+}
+
+// HOST the key of the host granted, one of this estate's; ROOT the
+// absolute path it may pull, and anything under it; STORE the catalog's
+// store on this host, absolute.
+struct grant {
+	u8   host[32];
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+	u16  store_len [min = 1, max = 2999];
+	u8   store[store_len];
+}
+
+struct revoke {
+	u8   host[32];
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+}
+
+// HOST the source's key; AT the version, 0 for the newest; ROOT the
+// absolute path asked on the source; INTO the store pulled into, on this
+// host, absolute.
+struct pull {
+	u8   host[32];
+	u64  at;
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+	u16  into_len [min = 1, max = 2999];
+	u8   into[into_len];
+}
+
+enum pull_stage : u8 {
+	idle     = 0, // none asked since the node started
+	asking   = 1, // the version asked of the source
+	version  = 2, // the version's file being fetched
+	pieces   = 3, // the bytes it names being fetched
+	done     = 4, // the version is in the store
+	failed   = 5, // stopped: WHY says why
+	default  = error,
+}
+
+// NUMBER the version pulled, 0 until the source names it; PIECES the
+// pieces of bytes it names, HELD those here before this pull asked for
+// any, FETCHED those fetched since; BYTES and BYTES_FETCHED the same in
+// bytes; WAITED how long the source kept it waiting while it made the
+// version ready, in ms; WHY the words a failure, or a version held
+// already, is said in.
+struct pull_row {
+	pull_stage stage;
+	u64  number;
+	u64  pieces;
+	u64  held;
+	u64  fetched;
+	u64  bytes;
+	u64  bytes_fetched;
+	u64  waited_ms;
+	u16  why_len [max = 300];
+	u8   why[why_len];
+}
+
+struct message {
+	u8   cmd [must_eq = 33];
+	op   op;
+
+	variant body switch (op) {
+		case op.version_ask: version_ask version_ask;
+		case op.version:     version     version;
+		case op.blob:        blob        blob;
+		case op.grant:       grant       grant;
+		case op.revoke:      revoke      revoke;
+		case op.grants:      nothing     grants;
+		case op.grant_row:   grant       grant_row;
+		case op.pull:        pull        pull;
+		case op.pull_state:  nothing     pull_state;
+		case op.pull_row:    pull_row    pull_row;
+		default: error;
+	}
+}
