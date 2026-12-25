@@ -175,8 +175,9 @@ static const char *const usage_pieces[] = {
 	      "                 for good, and its old key out of your hosts)\n"
 	      "  backup --out FILE                          (this host whole, in one new file\n"
 	      "                sealed by a passphrase asked for here, or one line of a pipe)\n"
-	      "  restore --from FILE                        (a backup's host, on one nobody has\n"
-	      "                used yet: it starts again as that host)\n"
+	      "  restore --from FILE --value yes            (a backup's host, on one nobody has\n"
+	      "                used yet: it starts again as that host. Without --value yes it\n"
+	      "                says first what to do where the old one may still run)\n"
 	      "  identity-backup --out DIR                  (copy this host's whole state\n"
 	      "                directory somewhere safe. The daemon copies it, so nothing\n"
 	      "                has to be stopped; DIR must be one only you can read)\n"
@@ -464,6 +465,11 @@ static const char *const usage_pieces[] = {
 	      "                              program of its machine, whoever holds the estate; do\n"
 	      "                              the same on each of your others. What it did in the\n"
 	      "                              last N seconds is undone here, or all it did)\n"
+	      "  host-hand-over --host MACHINE\n"
+	      "                              (on a device restored from a backup whose original\n"
+	      "                              may still run: waits until MACHINE, in charge, holds\n"
+	      "                              everything of yours that is here, then says how to\n"
+	      "                              take this key out there)\n"
 	      "  host-gone --host MACHINE    (it will not turn up: out for ALL your devices, with\n"
 	      "                              every program of its machine, and for good. Marked\n"
 	      "                              lost here first, what it did since then is undone\n"
@@ -5545,6 +5551,29 @@ static int do_identity_backup(const cli_opts_t *o) {
 
 static int secret_read(const char *ask, char *out, size_t cap);
 
+/* WHAT A RESTORE IS NOT FOR, sec 2035, said before one runs: the device the backup is of,
+ * lost or stolen and still running, would run as this one -- one device to everybody, a
+ * friend's line going to whichever answers. */
+static void say_restore_beside(void) {
+	printf("a restored backup makes this device the one the backup is of. If that device may still run -- lost or "
+	       "stolen, not broken or wiped -- both would run as you, and a friend's next line could go to whoever holds "
+	       "it\n"
+	       "then do not restore: join this device with a code from another of your devices (host-join --code FZI1:...), "
+	       "and take the old one out there (host-lost, then host-gone --host IT)\n"
+	       "if it was your only device, restore, and then go on as restore says, which takes the old key out once "
+	       "nothing of yours is on this device alone\n");
+}
+
+/* AND AFTER ONE, the way out where the original may still run: another device joined and
+ * put in charge, everything here handed to it first, then this key out and this device
+ * joined again -- pressed in another order, contacts and lines went with the key. */
+static void say_way_out_restored(void) {
+	printf("if the device it was of may still run: make a code here (host-invite) and join another device by it, "
+	       "put that one in charge (estate-root-add --key ITS_KEY), and run host-hand-over --host IT here, which waits "
+	       "until it holds everything of yours that is here; only then take this key out there (host-gone), reset "
+	       "this device and join it again\n");
+}
+
 /* backup and restore, sec 1761's one sealed file: the passphrase from the
  * terminal, asked for twice as a file is made, or the one line of a pipe. */
 static int do_backup_file(const cli_opts_t *o, int make) {
@@ -5556,6 +5585,14 @@ static int do_backup_file(const cli_opts_t *o, int make) {
 	if (!named || !named[0]) {
 		say(make ? "backup needs --out FILE\n" : "restore needs --from FILE\n");
 		return 2;
+	}
+	/* SAID BEFORE IT RUNS, sec 2035: restored beside an original a thief still runs, both
+	 * were one device, and a friend's next line went to the thief. */
+	if (!make && !(o->value && strcmp(o->value, "yes") == 0)) {
+		say_restore_beside();
+		printf("nothing was restored: if the device the backup is of is gone for good, restore --from %s --value yes\n",
+		       named);
+		return 1;
 	}
 	/* THE HOST TAKES AN ABSOLUTE PATH, as notes-part has it. */
 	const int n = named[0] == '/' ? snprintf(path, sizeof path, "%s", named)
@@ -5591,9 +5628,11 @@ static int do_backup_file(const cli_opts_t *o, int make) {
 	if (make)
 		printf("%llu file(s), %llu bytes, sealed in %s\nnothing opens it without the passphrase\n",
 		       (unsigned long long)files, (unsigned long long)bytes, path);
-	else
+	else {
 		printf("restored: this host starts again as the one the file is of\n"
 		       "do not start that other one again beside it\n");
+		say_way_out_restored();
+	}
 	return 0;
 }
 
@@ -6868,8 +6907,8 @@ static void say_way_with_backup(const char *lost) {
 	char mine[65];
 	if (!own_key(mine)) snprintf(mine, sizeof mine, "%s", "THIS_DEVICE_KEY");
 	printf("it was the only device in charge: no device left can take it out for all of them, or put another in charge\n"
-	       "with its backup there is a way: restore it on another device (restore --from FILE, on a node nobody has "
-	       "used), there estate-root-add --key %s, and here host-found --host %s, as a device marked lost is heard "
+	       "with its backup there is a way: restore it on another device (restore --from FILE --value yes, on a node "
+	       "nobody has used), there estate-root-add --key %s, and here host-found --host %s, as a device marked lost is heard "
 	       "in nothing it does; once estate-show here lists this device as one acting, host-lost --host %s with no "
 	       "--seconds (an earlier time would undo its putting this device in charge too) and host-gone --host %s here\n"
 	       "without a backup it stays out only where it is marked lost: host-lost on each of your devices\n",
@@ -7209,6 +7248,76 @@ static int do_host_lost(const cli_opts_t *o, int found) {
 		printf("do the same on each of your other devices, or host-gone --host %s on one in charge for all of them: "
 		       "this device is not in charge\n",
 		       hex);
+	return 0;
+}
+
+/* EVERYTHING HERE HANDED TO ANOTHER DEVICE IN CHARGE before this key goes, sec 2035: the
+ * way out of a restore whose original may still run. Taken out first, this device's
+ * contacts and lines went with it, once in two; asked here as a machine leaving asks
+ * (sec 1883), each thing the other lacks offered it, until it lacks nothing. */
+/* ONLY FILES LACKING: what the other fetches only when asked there (sec 1883's `list apart`),
+ * which nothing on this device can ask of it. */
+static int files_alone(const fzn_rpc_apart_t *a) {
+	for (size_t i = 0; i < a->kind_count; i++)
+		if (strcmp(a->kinds[i].what, "files") != 0 && strcmp(a->kinds[i].what, "files' keys") != 0) return 0;
+	return a->kind_count > 0;
+}
+
+static int do_host_hand_over(const cli_opts_t *o) {
+	static fzn_rpc_apart_t a;
+	uint8_t key[32];
+	char hex[65], mine[65];
+	size_t last = (size_t)-1, files_looks = 0;
+	if (!host_named("host-hand-over", o->host, key)) return 1;
+	fzn_hex_encode(key, sizeof key, hex);
+	if (!own_key(mine)) snprintf(mine, sizeof mine, "%s", "THIS_DEVICE_KEY");
+	if (strcmp(mine, hex) == 0) {
+		say("host-hand-over: that is this device; name the one that is to hold everything\n");
+		return 2;
+	}
+	for (time_t moved = time(NULL);;) {
+		int rc = fzn_rpc_apart_ask(&g_call, hex);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		do {
+			nanosleep(&(struct timespec){ 0, 300000000 }, NULL);
+			if ((rc = fzn_rpc_apart(&g_call, &a)) != FZN_RPC_OK) return call_failed(rc);
+		} while (a.state == FZN_RPC_APART_ASKING && time(NULL) - moved <= 300);
+		if (a.state == FZN_RPC_APART_ALL) break;
+		if (a.state == FZN_RPC_APART_FAILED) {
+			say("%s\n", a.why);
+			if (strstr(a.why, "not one in charge")) say("put it in charge first: estate-root-add --key %s\n", hex);
+			return 1;
+		}
+		if (a.state == FZN_RPC_APART_LACKING && a.lacking != last) {
+			say("it still lacks %zu thing(s) of yours that are here; they are being handed to it:\n", a.lacking);
+			for (size_t i = 0; i < a.kind_count; i++) say("  %zu %s\n", a.kinds[i].count, a.kinds[i].what);
+			last = a.lacking;
+			moved = time(NULL);
+		}
+		/* FILES ALONE, the same three looks running: the rest is there, and these do not come. */
+		files_looks = a.state == FZN_RPC_APART_LACKING && files_alone(&a) ? files_looks + 1 : 0;
+		if (files_looks >= 3) {
+			size_t files = 0;
+			for (size_t i = 0; i < a.kind_count; i++)
+				if (strcmp(a.kinds[i].what, "files") == 0) files = a.kinds[i].count;
+			say("it holds every contact, line and note of yours that is here, and not %zu file(s) this device alone "
+			    "holds, which it does not fetch from here by itself: copy them off this device first, or take this key "
+			    "out knowing they go with it -- host-gone --host %s on it\n",
+			    files ? files : a.lacking, mine);
+			return 1;
+		}
+		/* NOTHING NEW in five minutes: what is left does not come by itself. */
+		if (time(NULL) - moved > 300) {
+			say("it has not changed in five minutes: do not take this key out yet. Look at what is named above, "
+			    "and try again\n");
+			return 1;
+		}
+		nanosleep(&(struct timespec){ 3, 0 }, NULL);
+	}
+	printf("it holds everything of yours that is here: %zu thing(s)\n", a.asked);
+	printf("now take this key out there: host-gone --host %s on it (the device the backup was of goes with it); then "
+	       "reset this device (identity-reset) and join it again with a code from it\n",
+	       mine);
 	return 0;
 }
 
@@ -8700,6 +8809,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-lost") == 0) return do_host_lost(o, 0);
 	if (strcmp(cmd, "host-found") == 0) return do_host_lost(o, 1);
 	if (strcmp(cmd, "host-gone") == 0) return do_host_gone(o);
+	if (strcmp(cmd, "host-hand-over") == 0) return do_host_hand_over(o);
 	if (strcmp(cmd, "machine-apart") == 0) return do_machine_apart(o);
 	if (strcmp(cmd, "machine-apart-back") == 0) return do_machine_apart_back(o);
 	if (strcmp(cmd, "machine-apart-end") == 0) return do_machine_apart_end(o);

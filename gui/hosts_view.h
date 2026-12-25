@@ -27,6 +27,14 @@
  * says that, and the user's other hosts still sending to it, and a second
  * press on the same host unlinks it. The view says where revoking is.
  *
+ * AND A RESTORE THAT IS NOT FOR A THEFT, sec 2035: a backup restored while the
+ * device it is of may still run makes the two one device, and a friend's next
+ * line goes to whichever answers. Restore's first press says so and offers
+ * joining this device instead; the second restores. After one, the way out --
+ * another device joined and put in charge -- is Hand over: everything here
+ * handed to the host chosen, said done only once it lacks nothing, before this
+ * key is taken out there.
+ *
  * AND WHAT THIS DEVICE IS CALLED, sec 1714: `host/name`, the name every
  * device of the estate lists it by, shown first and changed in place, as
  * KDE Connect keeps its own device's name at the top; emptied, the device
@@ -99,6 +107,20 @@ public:
 	 * line says what came of it. */
 	bool back_up_to(const QString &path, const QString &pass, const QString &again);
 	bool restore_from(const QString &path, const QString &pass);
+	/* RESTORE PRESSED, sec 2035: false at the first press, which says what a restore beside
+	 * a device still running does and offers joining instead; true at a second in time. */
+	bool restore_pressed();
+	/* WHERE THIS DEVICE IS JOINED BY A CODE, named in those words ("Devices" until said),
+	 * and a button there where the host program gives a way to it. */
+	void set_join_page(const QString &name);
+	void on_join_instead(std::function<void()> go);
+	bool join_instead_shown() const;
+	/* EVERYTHING HERE HANDED TO THE HOST CHOSEN, sec 2035, which must be in charge: begun,
+	 * then looked at every few seconds until it lacks nothing (1), or failed (-1); 0
+	 * while it goes on. `hand_over_key` is the host it was begun for. */
+	bool hand_over();
+	int poll_hand_over();
+	QString hand_over_key() const;
 	/* When it was last backed up, as said. */
 	/* A SPARE, sec 1870: made, and its text then on the screen until it is put away; one
 	 * typed in, so that what is taken out next is signed by it too. */
@@ -218,6 +240,15 @@ private:
 	void read_fallback(int row, bool own);
 	void read_halt();
 	QPushButton *m_restore;
+	fzn_press_again m_restore_again;
+	QLabel *m_restore_beside;
+	QPushButton *m_join_instead, *m_hand_over;
+	class QTimer *m_hand_timer;
+	QString m_join_page, m_hand_key, m_hand_name;
+	std::function<void()> m_join_go;
+	size_t m_hand_lacking = (size_t)-1;
+	int m_hand_files_looks = 0; /* looks in a row lacking files alone */
+	qint64 m_hand_moved = 0;
 	QLabel *m_backed_up;
 	void read_backed_up();
 	bool pass_ok(const QString &pass, const QString &again);

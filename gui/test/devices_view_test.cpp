@@ -64,6 +64,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
+	/* HOW THE JOIN STANDS, looked at beside whom this host serves as (sec 2035): asking. */
+	if (!strcmp(line, "get join"))
+		return (size_t)snprintf(reply, cap, "ok asking\n");
 	if (!strcmp(line, "add invite delegable") && long_code) {
 		/* A REAL CODE'S LENGTH: some 150 characters, no space. */
 		char code[160];

@@ -18,7 +18,13 @@
  *
  *     ask     `FZI` 1, the secret, the device's prekey record
  *     answer  `FZI` 2, the secret, this part, the parts, a piece of the card
+ *     refusal `FZI` 3, the secret, the host's signature, why's length, why
  *
+ * A REFUSAL, sec 2035: a host that will not pair the device says why at once,
+ * signed by `host` over the secret, the device's key and the words, so neither
+ * a person who read the code nor anyone else can turn a device away in its
+ * name. A device of a build from before reads no refusal, and asks on as it
+ * did.
  * A card can pass a datagram, so it goes in parts. The ask is safe to repeat:
  * the same device is answered the same card, and any other refused.
  *
@@ -90,6 +96,10 @@
 #define FZN_INVITE_ANSWER_HEAD (FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN + 2u)
 #define FZN_INVITE_ANSWER_MAX (FZN_INVITE_ANSWER_HEAD + FZN_INVITE_PART_MAX)
 #define FZN_INVITE_PARTS(len) (((len) + FZN_INVITE_PART_MAX - 1u) / FZN_INVITE_PART_MAX)
+/* WHY A HOST REFUSED, printable ASCII, said to the person at the device. */
+#define FZN_INVITE_WHY_MAX 200u
+#define FZN_INVITE_REFUSAL_HEAD (FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN + FZN_SIG_LEN + 1u)
+#define FZN_INVITE_REFUSAL_MAX (FZN_INVITE_REFUSAL_HEAD + FZN_INVITE_WHY_MAX)
 
 typedef struct fzn_invite {
 	uint8_t host[FZN_PUBKEY_LEN];
@@ -107,7 +117,7 @@ size_t fzn_invite_text(const fzn_invite_t *in, char *out, size_t cap);
 /* FROM TEXT: 1, or 0 for what is no invite. */
 int fzn_invite_parse(const char *text, size_t len, fzn_invite_t *out);
 
-/* WHAT A BOX HOLDS: 1 for an ask, 2 for an answer, 0 for neither. */
+/* WHAT A BOX HOLDS: 1 for an ask, 2 for an answer, 3 for a refusal, 0 for none of them. */
 int fzn_invite_kind(const uint8_t *plain, size_t len);
 
 /* THE ASK: FZN_INVITE_ASK_LEN bytes into `out`. */
@@ -126,6 +136,17 @@ int fzn_invite_ask_name(const uint8_t *plain, size_t len, char name[FZN_INVITE_N
  * (FZN_INVITE_ANSWER_MAX): its length, or 0 past the last part. */
 size_t fzn_invite_answer(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t *card,
                          size_t card_len, size_t part, uint8_t *out);
+
+/* A REFUSAL of the device `device`'s ask, `why` (1 to FZN_INVITE_WHY_MAX printable
+ * characters), signed by `sign` as the invite's host: its length into `out`, or 0 for
+ * words out of shape or a signer that would not. */
+size_t fzn_invite_refusal(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                          const char *why, const fzn_sign_ops_t *sign, uint8_t out[FZN_INVITE_REFUSAL_MAX]);
+/* AND READ by the device: 1 with the words in `why` where it is the refusal of this
+ * device's ask for the invite of `secret`, signed by its `host`; 0 for anything else. */
+int fzn_invite_refusal_open(const uint8_t *plain, size_t len, const uint8_t secret[FZN_INVITE_SECRET_LEN],
+                            const uint8_t host[FZN_PUBKEY_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                            const fzn_sign_ops_t *verify, char why[FZN_INVITE_WHY_MAX + 1u]);
 
 /* `here` PUT AFTER a card of `len` bytes in `card`, FZN_INVITE_CARD_MAX of it:
  * the length with it, or 0 for one too long. "" for an invite to anywhere. */

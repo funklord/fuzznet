@@ -62,6 +62,8 @@ static int spare_silent;
 static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state, spare_in_hand;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
+/* A HAND-OVER, sec 2035: how many asks, the looks it lacks for, and whether the one asked is in charge. */
+static int hand_asks, hand_lacking_looks, hand_not_in_charge, hand_files;
 
 /* THE CHOSEN HOST ITS MACHINE'S OWN, sec 1900: 2 to refuse a change. */
 static int machine_own;
@@ -146,6 +148,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "remove identity " DESK)) {
 		resets++;
 		return (size_t)snprintf(reply, cap, "ok 12\n");
+	}
+	if (!strcmp(line, "fetch apart " PHONE)) {
+		hand_asks++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "get apart")) {
+		if (hand_files)
+			return (size_t)snprintf(reply, cap, "ok lacking %s 2 0:1:files,8:1:files'+keys\n", PHONE);
+		if (hand_not_in_charge)
+			return (size_t)snprintf(reply, cap, "ok failed that device is not one in charge that this host reaches\n");
+		if (hand_lacking_looks > 0 && hand_lacking_looks--)
+			return (size_t)snprintf(reply, cap, "ok lacking %s 2 7:2:lines\n", PHONE);
+		return (size_t)snprintf(reply, cap, "ok all %s 40\n", PHONE);
 	}
 	if (!strcmp(line, "get backup"))
 		return backed_up_at ? (size_t)snprintf(reply, cap, "ok %d\n", backed_up_at)
@@ -492,6 +507,53 @@ int main(int argc, char **argv)
 		}
 		CHECK(!v.restore_from(dir.filePath("none"), "correct horse") && v.status() == "that is not a backup",
 		      "a refused restore lost the node's words");
+	}
+
+	/* A RESTORE BESIDE A THIEF, sec 2035: the first press says what it is not for and offers
+	 * joining instead, where the host program gives a way there; the second goes on. */
+	{
+		int went = 0;
+
+		v.on_join_instead([&went]() { went++; });
+		CHECK(!v.restore_pressed() && v.status().contains("Press Restore again") && v.join_instead_shown(),
+		      "a restore went on at the first press, or offered no join instead");
+		bool said = false;
+		for (QLabel *l : v.findChildren<QLabel *>())
+			said |= l->text().contains("lost or stolen") && l->text().contains("join this device instead")
+			        && l->text().contains("under Devices");
+		CHECK(said, "the first press did not say what a restore is not for, and where to join");
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Join this device instead")
+				b->click();
+		CHECK(went == 1, "Join this device instead went nowhere");
+		CHECK(v.restore_pressed(), "a restore did not go on at the second press");
+		CHECK(!v.restore_pressed(), "a third press went on without saying it again");
+	}
+
+	/* THE WAY OUT AFTER ONE, sec 2035: everything handed to the host chosen, said done only
+	 * once it lacks nothing; one not in charge said so. */
+	{
+		v.select(0);
+		hand_asks = 0;
+		hand_lacking_looks = 2;
+		CHECK(v.hand_over() && hand_asks == 1 && v.hand_over_key() == PHONE && v.status().contains("Do not take"),
+		      "a hand-over was not asked of the host chosen");
+		CHECK(v.poll_hand_over() == 0 && v.status().contains("still lacks 2 thing(s)") && v.status().contains("Do not take"),
+		      "what it still lacks was not said, or it was said done");
+		CHECK(v.poll_hand_over() == 0 && hand_asks >= 2, "a hand-over lacking something was not asked again");
+		CHECK(v.poll_hand_over() == 1 && v.status().startsWith("phone holds everything")
+		              && v.status().contains("take this device out there"),
+		      "a hand-over with nothing lacking was not said done, and what next");
+		hand_not_in_charge = 1;
+		CHECK(v.hand_over() && v.poll_hand_over() == -1 && v.status().contains("put it in charge first"),
+		      "a host not in charge was not said so");
+		hand_not_in_charge = 0;
+		/* FILES ALONE, which the other fetches only when asked there: said so, after three looks. */
+		hand_files = 1;
+		CHECK(v.hand_over() && v.poll_hand_over() == 0 && v.poll_hand_over() == 0 && v.poll_hand_over() == -1
+		              && v.status().contains("not 1 file(s) only this device holds"),
+		      "a hand-over lacking files alone was not said so");
+		hand_files = 0;
 	}
 
 	/* A PERSON'S BUTTON, sec 1931: at the second press, said with who pressed it, and taken back. */

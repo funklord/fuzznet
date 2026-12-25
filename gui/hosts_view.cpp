@@ -91,6 +91,16 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_backup_again->setAccessibleName(tr("The passphrase again"));
 	m_back_up = new QPushButton(tr("Back up to a file..."), this);
 	m_restore = new QPushButton(tr("Restore from a file..."), this);
+	/* SAID AT THE FIRST PRESS, and the way instead offered beside it (sec 2035). */
+	m_restore_beside = fzn_plain_label(this);
+	m_restore_beside->setWordWrap(true);
+	m_restore_beside->hide();
+	m_join_instead = new QPushButton(tr("Join this device instead"), this);
+	m_join_instead->hide();
+	m_hand_over = new QPushButton(tr("Hand over to the host chosen"), this);
+	m_hand_over->setAccessibleName(tr("Hand everything of yours on this device to the host chosen, before this one is taken out"));
+	m_hand_timer = new QTimer(this);
+	m_hand_timer->setInterval(3000);
 	m_backed_up = fzn_plain_label(this);
 	m_backed_up->setWordWrap(true);
 	m_spares = fzn_plain_label(this);
@@ -148,6 +158,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_lost->setWordWrap(true);
 	set_governance_page(tr("Governance"));
 	set_lost_page(tr("Machines"));
+	set_join_page(tr("Devices"));
 
 	auto *where = new QHBoxLayout;
 	where->addWidget(m_address, 1);
@@ -201,6 +212,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	backup_acts->addWidget(m_restore);
 	backup_acts->addStretch(1);
 	more->addLayout(backup_acts);
+	more->addWidget(m_restore_beside);
+	/* EACH ON A LINE OF ITS OWN: side by side they passed a cover screen's 320 px. */
+	more->addWidget(m_join_instead, 0, Qt::AlignLeft);
+	more->addWidget(m_hand_over, 0, Qt::AlignLeft);
 	/* IT ONLY TAKES OUT (sec 1870), said where it is made: fuzzypickles met it with every device
 	 * in charge lost and the spare in hand, and nothing had said so. */
 	auto *spare_note = fzn_plain_label(tr("A spare is one more say in your devices, on paper. If one of them is stolen and "
@@ -399,10 +414,18 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			say(tr("Type the backup's passphrase first."));
 			return;
 		}
+		if (!restore_pressed())
+			return;
 		const QString from = QFileDialog::getOpenFileName(this, tr("Restore from"));
 		if (!from.isEmpty() && restore_from(from, m_backup_pass->text()))
 			m_backup_pass->clear();
 	});
+	connect(m_join_instead, &QPushButton::clicked, [this]() {
+		if (m_join_go)
+			m_join_go();
+	});
+	connect(m_hand_over, &QPushButton::clicked, [this]() { hand_over(); });
+	connect(m_hand_timer, &QTimer::timeout, [this]() { poll_hand_over(); });
 	connect(m_spare_make, &QPushButton::clicked, [this]() { make_spare(); });
 	connect(m_spare_written, &QPushButton::clicked, [this]() { spare_written(); });
 	connect(m_spare_use, &QPushButton::clicked, [this]() {
@@ -961,8 +984,134 @@ bool fzn_hosts_view::restore_from(const QString &path, const QString &pass)
 		say(failed_words(m_rpc));
 		return false;
 	}
+	m_restore_beside->setText(
+	        tr("If the device the backup was of may still run, it runs as you too. Make a code here and join another "
+	           "device by it, put that one in charge, choose it above and press \"Hand over to the host chosen\". "
+	           "Only once it holds everything, take this device out there, then reset this one and join it "
+	           "again."));
+	m_restore_beside->show();
 	say(tr("Restored. This device is the one the backup was of from now on."));
 	return true;
+}
+
+/* A RESTORE BESIDE A THIEF, sec 2035: the two run as one device, and nothing on either
+ * tells the copy from the original (sec 1967). Said before it is done, with the way that
+ * keeps the old one out instead. */
+bool fzn_hosts_view::restore_pressed()
+{
+	if (m_restore_again.confirmed(QStringLiteral("restore")))
+		return true;
+	m_restore_beside->setText(
+	        tr("Restore only when the device this backup is of is gone for good: broken or wiped. If it may still run, "
+	           "lost or stolen, both would run as you, and a friend's next message could reach whoever holds it. Then "
+	           "join this device instead, with a code from another device of yours (under %1), and mark the old one "
+	           "lost there. If it was your only device, press Restore again, and follow what it says after.")
+	                .arg(m_join_page));
+	m_restore_beside->show();
+	m_join_instead->setVisible(bool(m_join_go));
+	say(tr("Press Restore again to restore anyway."));
+	return false;
+}
+
+void fzn_hosts_view::set_join_page(const QString &name) { m_join_page = name; }
+
+void fzn_hosts_view::on_join_instead(std::function<void()> go)
+{
+	m_join_go = std::move(go);
+	if (!m_join_go)
+		m_join_instead->hide();
+}
+
+bool fzn_hosts_view::join_instead_shown() const { return !m_join_instead->isHidden(); }
+
+QString fzn_hosts_view::hand_over_key() const { return m_hand_key; }
+
+bool fzn_hosts_view::hand_over()
+{
+	const int row = m_table->currentRow();
+
+	if (row < 0 || row >= m_table->rowCount() || row >= m_row_keys.size() || m_row_keys[row].isEmpty()) {
+		say(tr("Choose the device that is to hold everything first."));
+		return false;
+	}
+	m_hand_key = m_row_keys[row];
+	m_hand_name = m_table->item(row, 0)->text();
+	const QByteArray key = m_hand_key.toLatin1();
+	if (fzn_rpc_apart_ask(&m_rpc->c, key.constData()) != FZN_RPC_OK) {
+		say(tr("Not handed over: %1").arg(failed_words(m_rpc)));
+		return false;
+	}
+	m_hand_lacking = (size_t)-1;
+	m_hand_files_looks = 0;
+	m_hand_moved = QDateTime::currentSecsSinceEpoch();
+	m_hand_over->setEnabled(false);
+	m_hand_timer->start();
+	say(tr("Asking %1 what it lacks of what is here. Do not take this device out yet.").arg(m_hand_name));
+	return true;
+}
+
+int fzn_hosts_view::poll_hand_over()
+{
+	static fzn_rpc_apart_t a;
+	const QByteArray key = m_hand_key.toLatin1();
+	auto stop = [this](const QString &line, int came) {
+		m_hand_timer->stop();
+		m_hand_over->setEnabled(true);
+		say(line);
+		return came;
+	};
+
+	if (m_hand_key.isEmpty())
+		return -1;
+	if (fzn_rpc_apart(&m_rpc->c, &a) != FZN_RPC_OK)
+		return stop(tr("Not handed over: %1").arg(failed_words(m_rpc)), -1);
+	if (a.state == FZN_RPC_APART_ASKING)
+		return 0;
+	if (a.state == FZN_RPC_APART_ALL)
+		return stop(tr("%1 holds everything of yours that is here. Now take this device out there (it will not turn "
+		               "up), then reset this one and join it again with a code from %1.")
+		                    .arg(m_hand_name),
+		            1);
+	if (a.state == FZN_RPC_APART_FAILED)
+		return stop(QString::fromUtf8(a.why).contains(QLatin1String("not one in charge"))
+		                    ? tr("%1 is not in charge: put it in charge first, then hand over again.").arg(m_hand_name)
+		                    : tr("Not handed over: %1").arg(QString::fromUtf8(a.why)),
+		            -1);
+	if (a.state == FZN_RPC_APART_LACKING && a.lacking != m_hand_lacking) {
+		m_hand_lacking = a.lacking;
+		m_hand_moved = QDateTime::currentSecsSinceEpoch();
+		say(tr("%1 still lacks %n thing(s) of yours that are here; they are being handed to it. Do not take this "
+		       "device out yet.", nullptr, (int)a.lacking)
+		            .arg(m_hand_name));
+	}
+	/* FILES ALONE, three looks running: the rest is there, and these the other fetches only when
+	 * asked there, which nothing here can ask of it. */
+	{
+		bool files = a.state == FZN_RPC_APART_LACKING && a.kind_count > 0;
+		size_t n = 0;
+
+		for (size_t i = 0; files && i < a.kind_count; i++) {
+			files = !strcmp(a.kinds[i].what, "files") || !strcmp(a.kinds[i].what, "files' keys");
+			if (!strcmp(a.kinds[i].what, "files"))
+				n = a.kinds[i].count;
+		}
+		m_hand_files_looks = files ? m_hand_files_looks + 1 : 0;
+		if (m_hand_files_looks >= 3)
+			return stop(tr("%1 holds every contact, message and note of yours that is here, and not %n file(s) only "
+			               "this device holds, which it does not fetch from here by itself. Copy them off this device "
+			               "first, or take this device out there knowing they go with it.",
+			               nullptr, (int)(n ? n : a.lacking))
+			                    .arg(m_hand_name),
+			            -1);
+	}
+	/* NOTHING NEW in five minutes: what is left does not come by itself. */
+	if (QDateTime::currentSecsSinceEpoch() - m_hand_moved > 300)
+		return stop(tr("%1 has lacked the same for five minutes: do not take this device out yet, and try again.")
+		                    .arg(m_hand_name),
+		            -1);
+	/* ASKED AGAIN, so each thing it lacks is offered it once more. */
+	(void)fzn_rpc_apart_ask(&m_rpc->c, key.constData());
+	return 0;
 }
 
 /* IN FOURS, as a person copies it, eight to a line. */

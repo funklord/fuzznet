@@ -1,5 +1,5 @@
-/* node invite_test -- an invite, sec 896: its text, the exchange's two boxes'
- * contents, and what a host keeps of it.
+/* node invite_test -- an invite, sec 896: its text, the exchange's boxes'
+ * contents, a refusal's words (sec 2035), and what a host keeps of it.
  */
 
 #include "../invite.h"
@@ -266,8 +266,76 @@ static void test_confirmed(void)
 	CHECK(!fzn_invites_named(&t, s, "box", 200u), "and so does one that has joined");
 }
 
+/* A SIGNER STANDING FOR ONE: its key is its context's byte, and a signature is the
+ * message's bytes summed under it -- enough to tell one key, one message, from another. */
+static void fake_sig(uint8_t key, const uint8_t *msg, size_t len, uint8_t sig[FZN_SIG_LEN])
+{
+	size_t i;
+
+	memset(sig, key, FZN_SIG_LEN);
+	for (i = 0; i < len; i++)
+		sig[i % FZN_SIG_LEN] = (uint8_t)(sig[i % FZN_SIG_LEN] * 31u + msg[i]);
+}
+
+static int fake_sign(void *ctx, uint8_t sig[FZN_SIG_LEN], const uint8_t *msg, size_t len)
+{
+	fake_sig(*(const uint8_t *)ctx, msg, len, sig);
+	return 1;
+}
+
+static int fake_verify(void *ctx, const uint8_t pubkey[FZN_PUBKEY_LEN], const uint8_t *msg, size_t len,
+                       const uint8_t sig[FZN_SIG_LEN])
+{
+	uint8_t want[FZN_SIG_LEN];
+
+	(void)ctx;
+	fake_sig(pubkey[0], msg, len, want);
+	return memcmp(want, sig, FZN_SIG_LEN) == 0;
+}
+
+/* A REFUSAL, sec 2035: said with its words, believed only as the host's of this device's ask. */
+static void test_refusal(void)
+{
+	uint8_t key = 0x11, other_key = 0x12;
+	const fzn_sign_ops_t host = { fake_verify, fake_sign, &key }, stranger = { fake_verify, fake_sign, &other_key };
+	uint8_t secret[FZN_INVITE_SECRET_LEN], wrong[FZN_INVITE_SECRET_LEN], host_key[FZN_PUBKEY_LEN],
+	        device[FZN_PUBKEY_LEN], other[FZN_PUBKEY_LEN], out[FZN_INVITE_REFUSAL_MAX];
+	char why[FZN_INVITE_WHY_MAX + 1u], longest[FZN_INVITE_WHY_MAX + 2u];
+	const char *said = "this device is already paired here: reset it first, then join it with a new code";
+	size_t n;
+
+	memset(secret, 0x33, sizeof(secret));
+	memset(wrong, 0x34, sizeof(wrong));
+	memset(host_key, 0x11, sizeof(host_key));
+	memset(device, 0x44, sizeof(device));
+	memset(other, 0x45, sizeof(other));
+	n = fzn_invite_refusal(secret, device, said, &host, out);
+	CHECK(n == FZN_INVITE_REFUSAL_HEAD + strlen(said) && fzn_invite_kind(out, n) == 3, "a refusal is a third kind");
+	CHECK(fzn_invite_refusal_open(out, n, secret, host_key, device, &host, why) && strcmp(why, said) == 0,
+	      "read back by the device it refuses, with its words");
+	CHECK(!fzn_invite_refusal_open(out, n, wrong, host_key, device, &host, why) && !why[0],
+	      "another invite's refusal is not believed");
+	CHECK(!fzn_invite_refusal_open(out, n, secret, host_key, other, &host, why), "nor one of another device's ask");
+	CHECK(!fzn_invite_refusal_open(out, n, secret, other, device, &host, why), "nor one signed by another than the host");
+	n = fzn_invite_refusal(secret, device, said, &stranger, out);
+	CHECK(!fzn_invite_refusal_open(out, n, secret, host_key, device, &host, why),
+	      "nor one a stranger who read the code signed");
+	n = fzn_invite_refusal(secret, device, said, &host, out);
+	out[n - 1u] ^= 0x01u;
+	CHECK(!fzn_invite_refusal_open(out, n, secret, host_key, device, &host, why), "nor words changed on the way");
+	out[n - 1u] ^= 0x01u;
+	CHECK(fzn_invite_kind(out, n - 1u) == 0, "cut short it is nothing");
+	CHECK(!fzn_invite_refusal(secret, device, "", &host, out), "no words, no refusal");
+	CHECK(!fzn_invite_refusal(secret, device, "a line\nand another", &host, out), "words of one line only");
+	memset(longest, 'a', sizeof(longest) - 1u);
+	longest[sizeof(longest) - 1u] = '\0';
+	CHECK(!fzn_invite_refusal(secret, device, longest, &host, out), "and no longer than a refusal holds");
+	CHECK(fzn_invite_refusal(secret, device, longest + 1, &host, out) == FZN_INVITE_REFUSAL_MAX, "the longest");
+}
+
 int main(void)
 {
+	test_refusal();
 	test_confirmed();
 	test_text();
 	test_exchange();

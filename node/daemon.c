@@ -18207,6 +18207,13 @@ static struct {
 	uint64_t next_ask, until;
 	char machine[FZN_INVITE_NAME_MAX + 1u]; /* said with the ask, sec 1895, or "" */
 } invited;
+/* HOW THE LAST JOIN ENDED, sec 2035, for `get join` to say once the asking is over: refused,
+ * with the host's words, or not answered. Cleared by the next. */
+enum { JOIN_ENDED_NOT = 0, JOIN_ENDED_REFUSED, JOIN_ENDED_UNANSWERED };
+static struct {
+	int how;
+	char why[FZN_INVITE_WHY_MAX + 1u];
+} join_ended;
 
 /* ---- one machine's hosts, sec 1758 --------------------------------------- */
 
@@ -19084,6 +19091,39 @@ static void join_file_tick(void)
 	fzn_wipe(text, sizeof(text));
 }
 
+/* NOT PAIRED, AND TOLD SO AT ONCE, sec 2035: the device went on asking for its whole
+ * time and its person waited minutes for "the host did not answer", while the reason
+ * stood in this host's log. Said with what to do where there is something; the code
+ * stays open, so a device reset and asking again is let in by it. */
+static void invite_refuse(const fzn_invite_open_t *r, const fzn_prekey_record_t *opened, const char *why,
+                          const uint8_t *record, const fzn_udp_addr_t *from)
+{
+	static uint8_t refusal[FZN_INVITE_REFUSAL_MAX], box[FZN_UDP_DATAGRAM_MAX];
+	char words[FZN_INVITE_WHY_MAX + 1u];
+	size_t n, box_len = 0;
+
+	if (!why || !why[0])
+		why = "refused";
+	/* PAIRED HERE ALREADY: a device that was one of these hosts' and keeps its key. What
+	 * it was is not taken back by asking again; reset, it is a new device and joins. */
+	if (strstr(why, "already paired here"))
+		(void)snprintf(words, sizeof(words), "%s: reset it first, then join it with a new code", why);
+	else
+		(void)snprintf(words, sizeof(words), "%s", why);
+	if (!contact_id || !peers_state || peers_state->udp_fd < 0
+	    || !(n = fzn_invite_refusal(r->secret, opened->host, words, contact_id->sign, refusal))) {
+		say(FZN_ENTRY_WARNING, "node/invite", "the device refused was not told why: no refusal could be made");
+		return;
+	}
+	if (fzn_box_seal(contact_id->agree, contact_id->hash, contact_aead_ops, contact_rng_ops,
+	                 record + FZN_PREKEY_OFF_PREKEY, refusal, n, box, sizeof(box), &box_len)
+	            != FZN_BOX_OK
+	    || fzn_udp_send(peers_state->udp_fd, from, box, box_len) != FZN_UDP_OK)
+		say(FZN_ENTRY_WARNING, "node/invite", "the device refused was not told why: the refusal was not sent");
+	else
+		say(FZN_ENTRY_INFO, "node/invite", "the device refused is told why: %s", words);
+}
+
 /* THE HOST: an ask opened, the device paired once, and its card sent back
  * where the ask came from. */
 static void invite_asked(const uint8_t *plain, size_t plain_len, const fzn_udp_addr_t *from)
@@ -19137,6 +19177,7 @@ static void invite_asked(const uint8_t *plain, size_t plain_len, const fzn_udp_a
 		                                 FZN_PROVISION_MAX_LEN, &r->card_len, &why)) {
 			say(FZN_ENTRY_WARNING, "node/invite", "an invited device was not paired: %s",
 			    why ? why : "refused");
+			invite_refuse(r, &opened, why, record, from);
 			return;
 		}
 		r->claimed = 1;
@@ -19261,6 +19302,24 @@ static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *f
 		invite_asked(plain, len, from);
 		return;
 	}
+	if (invited.on && fzn_invite_kind(plain, len) == 3) {
+		char why[FZN_INVITE_WHY_MAX + 1u];
+
+		/* THE INVITE'S HOST'S OWN WORDS about this device, or nothing believed. */
+		if (!joining.id
+		    || !fzn_invite_refusal_open(plain, len, invited.invite.secret, invited.invite.host, joining.id->pubkey,
+		                                contact_id->sign, why)) {
+			say(FZN_ENTRY_DEBUG, "node/invite", "a refusal of the invite that is not its host's, or not of this device, "
+			    "is not believed");
+			return;
+		}
+		say(FZN_ENTRY_WARNING, "node/invite", "the invite's host refused this device: %s", why);
+		fzn_wipe(&invited, sizeof(invited));
+		join_ended.how = JOIN_ENDED_REFUSED;
+		(void)snprintf(join_ended.why, sizeof(join_ended.why), "%s", why);
+		publish("join", "refused");
+		return;
+	}
 	if (invited.on && fzn_invite_card_take(&invited.card, invited.invite.secret, plain, len))
 		invite_card_whole();
 }
@@ -19278,6 +19337,8 @@ static void invite_tick(void)
 	if (now >= invited.until) {
 		say(FZN_ENTRY_WARNING, "node/invite", "the invite's host did not answer");
 		fzn_wipe(&invited, sizeof(invited));
+		join_ended.how = JOIN_ENDED_UNANSWERED;
+		join_ended.why[0] = '\0';
 		publish("join", "failed");
 		return;
 	}
@@ -19301,6 +19362,7 @@ static size_t join_invited(const uint8_t *text, size_t len, char *reply, size_t 
 	if (!peers_state || peers_state->udp_fd < 0 || !contact_id || !contact_rng_ops)
 		return (size_t)snprintf(reply, cap, "error this node listens on no UDP port\n");
 	memset(&invited, 0, sizeof(invited));
+	memset(&join_ended, 0, sizeof(join_ended));
 	invited.invite = parsed;
 	invited.on = 1;
 	invited.until = wall_clock() + FZND_INVITE_ASK_FOR_S;
@@ -19316,7 +19378,8 @@ static size_t join_invited(const uint8_t *text, size_t len, char *reply, size_t 
  * `ID,EXPIRES,open|waits|granted,kept|-,MACHINE|-,DEVICE|-`.
  * `get invite`: `ok N` open. `list invite`: `ok N KEY ...`, the devices waiting.
  * `grant invite KEY` lets one in, and `remove invite KEY` turns it away.
- * `get join`: `ok asking` while an invite's ask is out, or `ok idle`. */
+ * `get join`: `ok asking` while an invite's ask is out, `ok refused WHY` once its host
+ * said why it would not, `ok unanswered` once it lapsed unanswered, or `ok idle`. */
 static int program_ok(const uint8_t *w, size_t n)
 {
 	size_t i;
@@ -19426,7 +19489,10 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		return 0;
 	if (subject_len == 4u && memcmp(subject, "join", 4u) == 0
 	    && request->parsed == FZN_VERB_GET && !left)
-		return (size_t)snprintf(reply, cap, "ok %s\n", invited.on ? "asking" : "idle");
+		return invited.on ? (size_t)snprintf(reply, cap, "ok asking\n")
+		       : join_ended.how == JOIN_ENDED_REFUSED ? (size_t)snprintf(reply, cap, "ok refused %s\n", join_ended.why)
+		       : join_ended.how == JOIN_ENDED_UNANSWERED ? (size_t)snprintf(reply, cap, "ok unanswered\n")
+		                                                 : (size_t)snprintf(reply, cap, "ok idle\n");
 	if (subject_len != 6u || memcmp(subject, "invite", 6u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_GET
@@ -44078,6 +44144,22 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		return machine_power(fd);
 	if (what == FZN_MEMBERS_LOCAL_MACHINE_WHAT_SETTING_VOTES)
 		return machine_setting_votes(fd, origin, reply);
+	/* HOW A JOIN STANDS, sec 2035: `get join`'s answer as a row, from where it is kept. */
+	if (what == FZN_MEMBERS_LOCAL_MACHINE_WHAT_JOIN_STATE) {
+		const unsigned state = invited.on                                ? 1u
+		                       : join_ended.how == JOIN_ENDED_REFUSED    ? 2u
+		                       : join_ended.how == JOIN_ENDED_UNANSWERED ? 3u
+		                                                                 : 0u;
+		const size_t why_len = state == 2u ? strlen(join_ended.why) : 0u;
+
+		if (fzn_members_local_join_row_build(row, sizeof(row), (uint8_t)state, (const uint8_t *)join_ended.why,
+		                                     (uint32_t)why_len, &row_len)
+		    != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the join's state did not fit a row"), 0;
+		if (!MACHINE_SEND(fd, join_row, row, row_len))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
 	if (what >= sizeof(ASKS) / sizeof(ASKS[0]))
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a members request"), 0;
 	r = machine_line(origin, ASKS[what].verb, ASKS[what].arg, strlen(ASKS[what].arg), reply, MACHINE_REPLY);

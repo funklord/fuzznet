@@ -109,6 +109,7 @@ enum op : u8 {
 	power_unseen_row = 238, // an answer, first: how many are not yet seen
 	setting_vote_row = 239, // an answer: one vote on a host's setting
 	machine_waiting  = 240, // an answer, before machine_voted: those voted out and in charge still
+	join_row         = 241, // an answer: how this device's join by a code stands (sec 2035)
 	default        = error,
 }
 
@@ -433,7 +434,8 @@ struct ssh_way_row {
 // secret_row; SECRET_STOP `remove secret`; TRUSTED_K `get trusted-k`, a
 // trusted_k_row; POWER every page of `list power`, a power_unseen_row and a
 // power_row each; SETTING_VOTES every page of `list record under vote/`, a
-// setting_vote_row each. Each answer ends with a STATUS.
+// setting_vote_row each; JOIN_STATE `get join`, a join_row (sec 2035). Each
+// answer ends with a STATUS.
 enum machine_what : u8 {
 	spare_make    = 0,
 	spare_list    = 1,
@@ -448,6 +450,7 @@ enum machine_what : u8 {
 	trusted_k     = 10,
 	power         = 11,
 	setting_votes = 12,
+	join_state    = 13,
 	default       = error,
 }
 
@@ -649,6 +652,14 @@ struct power_row {
 	u8   line[line_len];
 }
 
+// HOW A JOIN BY A CODE STANDS (sec 2035): STATE 0 none asked, 1 asking, 2 refused
+// by the code's host, WHY its words, 3 lapsed with no answer.
+struct join_row {
+	u8   state [max = 3];
+	u8   why_len [max = 200];
+	u8   why[why_len];
+}
+
 struct power_unseen_row {
 	u64  unseen;
 }
@@ -763,6 +774,7 @@ struct message {
 		case op.power_unseen_row: power_unseen_row  power_unseen_row;
 		case op.setting_vote_row: setting_vote_row  setting_vote_row;
 		case op.machine_waiting:  machine_waiting   machine_waiting;
+		case op.join_row:         join_row          join_row;
 		default: error;
 	}
 }

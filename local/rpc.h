@@ -1759,6 +1759,15 @@ int fzn_rpc_device_join(fzn_rpc_t *c, const char *code, size_t code_len, int *jo
 int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len,
                               uint8_t before[32]);
 int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined);
+/* HOW THE JOIN STANDS (fuzznet sec 2035): the node still asking, its host's refusal with
+ * the host's words in `why` -- this device paired there already, which a reset answers --
+ * or the asking lapsed with no answer. A window asks it beside `joined`, so a refusal is
+ * said at once rather than after the node's five minutes. A node from before that speaks
+ * only text says asking or idle; one that speaks binary refuses the ask, and the caller
+ * goes on waiting as before. */
+enum { FZN_RPC_JOIN_IDLE = 0, FZN_RPC_JOIN_ASKING = 1, FZN_RPC_JOIN_REFUSED = 2, FZN_RPC_JOIN_UNANSWERED = 3 };
+#define FZN_RPC_JOIN_WHY_MAX 200
+int fzn_rpc_device_join_state(fzn_rpc_t *c, int *state, char why[FZN_RPC_JOIN_WHY_MAX + 1]);
 /* WHO THIS HOST SERVES AS (fuzznet sec 2004): its own key in `host` and
  * its user's in `user`, the one the estate serves under -- the same where the
  * host is its own root, another once it has joined. What a program shows or

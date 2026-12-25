@@ -100033,3 +100033,97 @@ others valid, itself in charge). `trusted_test`'s `test_halt_at_k2`: one press a
 signing beside it, a lift by one of two pressers and both, two presses at one moment made one by
 `tend`, two lifts at one moment, and a device put in by one of two said to wait. Sabotage: nine
 entries (`two-needed-*`); `out-waits-root-unsaid` repointed at the line that now asks both.
+
+## 2035. A join refused said at once; a restore beside a thief, and the way out that loses nothing, 2026-12-25 {#restore-way}
+
+Status:  settled 2026-12-25
+Decides: restore-way
+
+fuzzypickles' stolen-phone walk (items J and K, held for their 0.10-015), with real nodes.
+
+**J. A device paired already that joined again waited five minutes, told nothing.** The
+inviter's `fzn_node_admin_pair_invited` refused it ("this device is already paired here")
+and logged a warning; `invite_asked` then returned without a word, so the device asked on
+for its fifteen minutes and its person read "the code's host did not answer". Now:
+
+- **A refusal is a third box of the exchange** (`node/invite.h`): `FZI` 3, the secret, the
+  inviting host's Ed25519 signature over a label, the secret, the device's key and the words,
+  their length and the words, printable ASCII up to 200. Sealed to the device's prekey as the
+  answer is. The device believes it only as its invite's host's of its own ask, so a person who
+  photographed the code cannot turn the device away. A device of a build from before reads no
+  kind 3, and asks on as it did.
+- **Said with what to do**: "already paired here" goes as "this device is already paired here:
+  reset it first, then join it with a new code"; other refusals in the admin's own words. The
+  code stays open, so the device, reset, joins by it.
+- **The device keeps how its last join ended** (`join_ended`): `get join` answers `ok refused
+  WHY` or `ok unanswered` once asking is over, `ok asking` and `ok idle` as before. In binary,
+  `machine` WHAT `join_state` (13), answered by a `join_row` (op 241: state 0 to 3, the words);
+  `fzn_rpc_device_join_state`. A node from before that speaks binary refuses the ask, and the
+  caller waits as it did.
+- **Said where a person waits**: `fzn_rpc_device_join`, so `fuzznet host-join`, fails at once
+  with the words; the join widget (`gui/pair_view`, and the devices view, which holds it) says
+  "The code's host would not let this device in: ..." and stops asking.
+- Logged at `node/invite`: the refusal told (info), or why it could not be (warning); on the
+  device, the refusal believed (warning) or not (debug).
+
+**K. A backup restored while its original still ran -- stolen -- made the two one device**, and
+a friend's next line went to whichever answered (sec 1967 says so once it happens; nothing said
+it before). The way out the walk found works: another device joined to the restored one and put
+in charge, the old key taken out there, the restored one reset and joined again. Nothing said
+it, and taken out before the new device held the contacts and lines, they went with the key,
+once in two.
+
+- **A restore says first what it is not for.** `fuzznet restore --from FILE` restores nothing
+  without `--value yes`, and says: if the device the backup is of may still run, lost or stolen
+  rather than broken or wiped, do not restore; join this device with a code from another of
+  yours and take the old one out there; if it was the only device, restore and go on as it says.
+  The hosts view's Restore says the same at its first press, with *Join this device instead*
+  where the host program gives the way (`on_join_instead`, the page named by `set_join_page`),
+  and restores at a second. A press-again rather than a dialog, as sec 1515 has it.
+- **After a restore, the way out is said**: a code made there, another device joined and put in
+  charge, then *hand over*, and only then the old key out, reset, joined again.
+- **Hand over** (`fuzznet host-hand-over --host H`, the hosts view's *Hand over to the host
+  chosen*) is sec 1883's asking whether a device in charge has everything here -- `fetch apart
+  H` and `get apart` -- repeated every few seconds, each thing lacking offered it, until H lacks
+  nothing. Only then does it say to take this key out on H (`host-gone`, the original with it),
+  and to reset and join again; lacking the same for five minutes it says not to yet. One not in
+  charge is said so, with the `estate-root-add` to give. It leaves nothing set aside: `add
+  apart` is never asked.
+- **A file this device alone holds is said, not waited for.** Rows -- contacts, lines, notes,
+  settings -- are offered H and taken; a file H fetches only when asked there (sec 1883's `list
+  apart`, which `machine-apart` runs at the person's device), and nothing on the restored
+  device can ask it. Measured: with one file put at R, H lacked "files" and "files' keys" for the
+  whole five minutes, the rest held. So three looks running that lack files alone end it: H
+  holds every contact, line and note, and not N files, to be copied off first or let go with
+  the key.
+- **Not enforced at H**: `host-gone` there takes the key out whenever asked, as it must for a
+  device stolen outright. A block on H's side would be one a thief holding the same key could
+  hold up by claiming a restore. The way out is safe as it is said; pressed out of order on H it
+  loses what H lacked, as before.
+
+*Rejected:* refusing a restore outright while the original is heard from -- a restored device
+cannot tell, before it is restored, whether its original runs; and a dialog, which Qt's Android
+plugin aborts an app for under TalkBack.
+
+**Left:** the restore's words cannot know whether other devices of the person remain, so they
+name both ways. Files on the restored device alone are not handed over: H would have to fetch
+them when asked, which is sec 1883's design to change -- `live_apart` holds that the device
+asked lacks a file until told to fetch it.
+
+**Tests:** `tool/live_restore_way.py` in livecheck (the faults build): a, a device joined already
+asks again and `host-join` ends within its wait with the refusal and "reset it first", `get
+join` too -- at 7bb82be5 it said "still asking the host" and the node asked on; b, at a fresh
+node `restore` without `--value yes` restores nothing and says what it is not for; c, with it,
+the way out said; d, a helper joined and put in charge, a line written at the restored device
+the moment before, `host-hand-over` ends only once the helper holds the friend and every line,
+looked at as it ends, and then a file put at R said as the one thing lacking; e, A's key out
+at the helper. `invite_test` (a refusal read back, refused
+for another invite, device, signer or changed words, its bounds), `pair_view_test` (a refusal
+said at once in its words, not looked at again), `hosts_view_test` (Restore's two presses, the
+join offered, a hand-over lacking said and asked again, then done, one not in charge, files
+alone),
+`devices_view_test`, `members_local_vectors` (two new vectors), `live_node_cli` h. Sabotage:
+nine entries (`join-refusal-*`, `restore-unconfirmed`, `hand-over-unwaited`,
+`hosts-restore-unasked`, `hosts-hand-over-*`), each caught by hand; `hand-over-unwaited` only
+once the test read the count the command claims, the helper having had every line by the time
+it was looked at.

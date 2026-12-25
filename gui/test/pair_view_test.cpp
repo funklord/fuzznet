@@ -5,7 +5,8 @@
  * user; the keys then read and handed on once; a code of the wrong shape and
  * one the node refuses said, nothing joined; a join asked about a while said
  * so, and given up after the node's five minutes; a join seen while the keys
- * cannot be read yet not taken as joined. And the camera's path where the
+ * cannot be read yet not taken as joined; one its host refused said at once, in
+ * its words (sec 2035). And the camera's path where the
  * build reads codes: a code in a frame handed to the feed as a camera would,
  * joined with and the camera stopped; a refused camera said; and a build
  * without a camera saying so on its button.
@@ -45,7 +46,7 @@ static int checks, failures;
 
 /* JOINED AFTER this many looks at who this host serves as; the join refused;
  * the identity of the wrong shape this many times once joined. */
-static int joined_after, refuse_join, asks, bad_ask;
+static int joined_after, refuse_join, asks, bad_ask, refused_after;
 static char last[200];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -57,6 +58,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		if (joined_after-- > 0)
 			return (size_t)snprintf(reply, cap, "ok %s %s\n", HOST, HOST);
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", HOST, USER);
+	}
+	/* REFUSED BY THE CODE'S HOST after this many looks, sec 2035: its words. */
+	if (!strcmp(line, "get join")) {
+		if (refused_after > 0 && --refused_after == 0)
+			return (size_t)snprintf(reply, cap, "ok refused this device is already paired here: reset it first, "
+			                                    "then join it with a new code\n");
+		return (size_t)snprintf(reply, cap, "ok %s\n", refused_after > 0 ? "asking" : "idle");
 	}
 	snprintf(last, sizeof last, "%s", line);
 	if (refuse_join && !strncmp(line, "add join ", 9))
@@ -204,6 +212,19 @@ int main(int argc, char **argv)
 		      "a join was not given up after the node's five minutes, or not said");
 		joined_after = 0;
 	}
+
+	/* REFUSED BY THE CODE'S HOST, sec 2035: said at once in its words, with what to do, and
+	 * nothing more asked -- where it waited the node's five minutes for "did not answer". */
+	joined_after = 100000;
+	refused_after = 3;
+	CHECK(v.join("FZI1:JOINEDBEFORE") && v.poll_join() == 0 && v.poll_join() == 0 && v.joining(),
+	      "a join was given up before its host refused it");
+	CHECK(v.poll_join() == 0 && !v.joining() && v.status().contains("would not let this device in")
+	              && v.status().contains("reset it first"),
+	      "a join its host refused was not said at once, in its words");
+	CHECK(v.poll_join() == 0 && !v.joining(), "a join refused was looked at again");
+	joined_after = 0;
+	refused_after = 0;
 
 #ifdef FZN_QR_DECODE_ON
 	/* THE CAMERA'S PATH: a frame handed to the feed as the camera hands one,

@@ -17,7 +17,8 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
        kind, case aside, and a kind none has said so (sec 2016)
     g  `notes-labels --labels` splits only at a comma not escaped: `Team\,s`
        is one label holding a comma, `a\\b` one holding a backslash (sec 1702)
-    h  `backup --out` and `restore --from`, the passphrase piped (sec 1761): one
+    h  `backup --out` and `restore --from`, the passphrase piped (sec 1761), and
+       the restore refused unless `--value yes`, saying what it is not for (sec 2035): one
        too short and none refused, the file made anew and only its user's, and
        a fresh host restored from it is the first one, its note and all
     i  `message-mute` and `-unmute` by a contact's name and a group's, and by
@@ -457,8 +458,11 @@ def main(argv):
 			d2 = daemon(run, "s2", second, sock2)
 			try:
 				there = ["--node-socket", sock2]
-				cli(prog, ["restore", "--from", file] + there, code=1, given="wrong horse battery\n")
-				cli(prog, ["restore", "--from", file] + there, given="correct horse battery\n")
+				# SAID FIRST, sec 2035: without --value yes nothing is restored.
+				if "lost or stolen" not in cli(prog, ["restore", "--from", file] + there, code=1, given="correct horse battery\n").stdout:
+					raise failed("h: a restore not confirmed did not say what it is not for")
+				cli(prog, ["restore", "--from", file, "--value", "yes"] + there, code=1, given="wrong horse battery\n")
+				cli(prog, ["restore", "--from", file, "--value", "yes"] + there, given="correct horse battery\n")
 				until = time.monotonic() + 20
 				while True:
 					r = subprocess.run([prog, "status"] + there, capture_output=True, text=True, timeout=30)

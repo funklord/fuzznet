@@ -216,6 +216,21 @@ int fzn_pair_view::poll_join()
 			m_joined(m_keys->user, m_keys->host);
 		return 1;
 	}
+	/* REFUSED BY THE CODE'S HOST, sec 2035: its reason and what to do, at once, where the
+	 * person waited five minutes for "did not answer" while the host's log knew why. */
+	{
+		int state = FZN_RPC_JOIN_ASKING;
+		char why[FZN_RPC_JOIN_WHY_MAX + 1];
+
+		if (fzn_rpc_device_join_state(&m_rpc->c, &state, why) == FZN_RPC_OK && state == FZN_RPC_JOIN_REFUSED) {
+			m_join_looks = 0;
+			m_join_timer->stop();
+			asking(false);
+			m_status->setText(tr("The code's host would not let this device in: %1.").arg(QString::fromUtf8(why)));
+			return 0;
+		}
+		m_rpc->c.error[0] = '\0';
+	}
 	if (--m_join_looks == 0) {
 		m_join_timer->stop();
 		asking(false);

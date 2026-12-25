@@ -4619,6 +4619,11 @@ int fzn_rpc_device_join(fzn_rpc_t *c, const char *code, size_t code_len, int *jo
 	for (int i = 0; i < 100 && !*joined; i++) {
 		(void)fzn_rpc_device_joined(c, before, joined);
 		if (*joined) break;
+		/* REFUSED BY THE CODE'S HOST, sec 2035: its words, at once. */
+		int state = FZN_RPC_JOIN_ASKING;
+		char why[FZN_RPC_JOIN_WHY_MAX + 1];
+		if (fzn_rpc_device_join_state(c, &state, why) == FZN_RPC_OK && state == FZN_RPC_JOIN_REFUSED)
+			return fail(c, FZN_RPC_ERR_NOT_AUTHORIZED, why);
 		struct timespec tick = {0, 100000000};
 		nanosleep(&tick, NULL);
 	}
@@ -22642,6 +22647,55 @@ int fzn_rpc_trusted_k(fzn_rpc_t *c, unsigned *k, size_t *members, unsigned *offe
 	int text = 0;
 	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_TRUSTED_K, trusted_k_of, &out, &a, &text);
 	if (text) return trusted_k_text(c, k, members, offered, fewer);
+	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
+	return rc;
+}
+
+struct join_state_out {
+	int *state;
+	char *why;
+};
+
+static void join_state_of(struct machine_answer *a, unsigned op, situ_view_t v) {
+	struct join_state_out *out = a->out;
+	situ_view_t b;
+	if (op != FZN_MEMBERS_LOCAL_OP_JOIN_ROW || a->got || fzn_members_local_message_body_join_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	const uint32_t n = fzn_members_local_join_row_why_len(b);
+	*out->state = fzn_members_local_join_row_state_get(b);
+	memcpy(out->why, fzn_members_local_join_row_why_ptr(b), n);
+	out->why[n] = '\0';
+	a->got = 1;
+}
+
+/* `get join`: `ok asking|idle|unanswered`, or `ok refused WHY`. */
+static int join_state_text(fzn_rpc_t *c, int *state, char *why) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", "join", 4, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len == 6 && !memcmp(rest, "asking", 6)) *state = FZN_RPC_JOIN_ASKING;
+	else if (rest_len == 4 && !memcmp(rest, "idle", 4)) *state = FZN_RPC_JOIN_IDLE;
+	else if (rest_len == 10 && !memcmp(rest, "unanswered", 10)) *state = FZN_RPC_JOIN_UNANSWERED;
+	else if (rest_len > 8 && rest_len - 8 <= FZN_RPC_JOIN_WHY_MAX && !memcmp(rest, "refused ", 8)) {
+		*state = FZN_RPC_JOIN_REFUSED;
+		memcpy(why, rest + 8, rest_len - 8);
+		why[rest_len - 8] = '\0';
+	} else
+		return unreadable(c);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_device_join_state(fzn_rpc_t *c, int *state, char why[FZN_RPC_JOIN_WHY_MAX + 1]) {
+	struct join_state_out out = { state, why };
+	struct machine_answer a;
+	int text = 0;
+	*state = FZN_RPC_JOIN_IDLE;
+	why[0] = '\0';
+	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_JOIN_STATE, join_state_of, &out, &a, &text);
+	if (text) return join_state_text(c, state, why);
 	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
 	return rc;
 }

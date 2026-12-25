@@ -9613,6 +9613,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 380 python3 tool/live_out_waits.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHERE TWO DEVICES ARE NEEDED, each act says so and holds, and one taken out is told, sec 2034.
 	@TMPDIR=/dev/shm timeout 580 python3 tool/live_two_needed.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+
+	@# A JOIN REFUSED SAID AT ONCE, AND A RESTORE BESIDE A THIEF WITH ITS WAY OUT, sec 2035.
+	@TMPDIR=/dev/shm timeout 600 python3 tool/live_restore_way.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A MAIL MARKED ON ANOTHER DEVICE, AND LINES THE RULES ENDED, told, sec 2012:
 	@# FZN_TUNE_TRIM_EVERY, which only this build reads.
 	@TMPDIR=/dev/shm timeout 660 python3 tool/live_told.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

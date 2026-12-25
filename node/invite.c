@@ -11,6 +11,9 @@
 
 static const uint8_t MARK_ASK[FZN_INVITE_MARK_LEN] = { 'F', 'Z', 'I', 1u };
 static const uint8_t MARK_ANSWER[FZN_INVITE_MARK_LEN] = { 'F', 'Z', 'I', 2u };
+static const uint8_t MARK_REFUSAL[FZN_INVITE_MARK_LEN] = { 'F', 'Z', 'I', 3u };
+/* WHAT A REFUSAL'S SIGNATURE IS OVER, after this: the secret, the device's key, the words. */
+static const char REFUSAL_LABEL[] = "fzn/invite-refused";
 
 static int where_ok(const char *w, size_t len)
 {
@@ -87,7 +90,83 @@ int fzn_invite_kind(const uint8_t *plain, size_t len)
 	if (memcmp(plain, MARK_ANSWER, FZN_INVITE_MARK_LEN) == 0 && len > FZN_INVITE_ANSWER_HEAD
 	    && len <= FZN_INVITE_ANSWER_MAX)
 		return 2;
+	if (memcmp(plain, MARK_REFUSAL, FZN_INVITE_MARK_LEN) == 0 && len > FZN_INVITE_REFUSAL_HEAD
+	    && len <= FZN_INVITE_REFUSAL_MAX && plain[FZN_INVITE_REFUSAL_HEAD - 1u] == len - FZN_INVITE_REFUSAL_HEAD)
+		return 3;
 	return 0;
+}
+
+static int why_ok(const char *why, size_t n)
+{
+	size_t i;
+
+	if (!n || n > FZN_INVITE_WHY_MAX)
+		return 0;
+	for (i = 0; i < n; i++)
+		if ((unsigned char)why[i] < 0x20u || (unsigned char)why[i] > 0x7eu)
+			return 0;
+	return 1;
+}
+
+/* WHAT IS SIGNED, into `msg`: its length. */
+static size_t refusal_signed(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                             const char *why, size_t n,
+                             uint8_t msg[sizeof(REFUSAL_LABEL) + FZN_INVITE_SECRET_LEN + FZN_PUBKEY_LEN
+                                         + FZN_INVITE_WHY_MAX])
+{
+	size_t at = 0;
+
+	memcpy(msg, REFUSAL_LABEL, sizeof(REFUSAL_LABEL));
+	at += sizeof(REFUSAL_LABEL);
+	memcpy(msg + at, secret, FZN_INVITE_SECRET_LEN);
+	at += FZN_INVITE_SECRET_LEN;
+	memcpy(msg + at, device, FZN_PUBKEY_LEN);
+	at += FZN_PUBKEY_LEN;
+	memcpy(msg + at, why, n);
+	return at + n;
+}
+
+size_t fzn_invite_refusal(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                          const char *why, const fzn_sign_ops_t *sign, uint8_t out[FZN_INVITE_REFUSAL_MAX])
+{
+	uint8_t msg[sizeof(REFUSAL_LABEL) + FZN_INVITE_SECRET_LEN + FZN_PUBKEY_LEN + FZN_INVITE_WHY_MAX];
+	const size_t n = why ? strlen(why) : 0u;
+	size_t len;
+
+	if (!secret || !device || !out || !sign || !sign->sign || !why_ok(why, n))
+		return 0;
+	len = refusal_signed(secret, device, why, n, msg);
+	memcpy(out, MARK_REFUSAL, FZN_INVITE_MARK_LEN);
+	memcpy(out + FZN_INVITE_MARK_LEN, secret, FZN_INVITE_SECRET_LEN);
+	if (!sign->sign(sign->ctx, out + FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN, msg, len))
+		return 0;
+	out[FZN_INVITE_REFUSAL_HEAD - 1u] = (uint8_t)n;
+	memcpy(out + FZN_INVITE_REFUSAL_HEAD, why, n);
+	return FZN_INVITE_REFUSAL_HEAD + n;
+}
+
+int fzn_invite_refusal_open(const uint8_t *plain, size_t len, const uint8_t secret[FZN_INVITE_SECRET_LEN],
+                            const uint8_t host[FZN_PUBKEY_LEN], const uint8_t device[FZN_PUBKEY_LEN],
+                            const fzn_sign_ops_t *verify, char why[FZN_INVITE_WHY_MAX + 1u])
+{
+	uint8_t msg[sizeof(REFUSAL_LABEL) + FZN_INVITE_SECRET_LEN + FZN_PUBKEY_LEN + FZN_INVITE_WHY_MAX];
+	const char *words = (const char *)plain + FZN_INVITE_REFUSAL_HEAD;
+	size_t n;
+
+	if (!why)
+		return 0;
+	why[0] = '\0';
+	if (!secret || !host || !device || !verify || !verify->verify || fzn_invite_kind(plain, len) != 3
+	    || fzn_ct_memeq(plain + FZN_INVITE_MARK_LEN, secret, FZN_INVITE_SECRET_LEN) == 0)
+		return 0;
+	n = len - FZN_INVITE_REFUSAL_HEAD;
+	if (!why_ok(words, n)
+	    || !verify->verify(verify->ctx, host, msg, refusal_signed(secret, device, words, n, msg),
+	                       plain + FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN))
+		return 0;
+	memcpy(why, words, n);
+	why[n] = '\0';
+	return 1;
 }
 
 void fzn_invite_ask(const uint8_t secret[FZN_INVITE_SECRET_LEN],
