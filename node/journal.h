@@ -224,6 +224,13 @@ fzn_node_journal_err_t fzn_node_journal_append_object(fzn_node_journal_t *nj,
 int fzn_node_journal_head(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
                           uint8_t id[FZN_RECORD_ID_LEN]);
 
+/* THE LAST RECORD OF `key`'S STREAM HELD HERE, whole, into `out` (`cap` bytes, FZN_RECORD_MAX_LEN
+ * for any), its length in `len`: what a host shows a contact of where its own line is, sec
+ * 2064. Read from the store and checked against the head this journal admitted, forked or not.
+ * 0 for a key not followed, a stream with nothing in it, or a head not held whole. */
+int fzn_node_journal_head_record(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint8_t *out,
+                                 size_t cap, size_t *len);
+
 /* Whether a fork of `key`'s stream has been seen here. */
 int fzn_node_journal_forked(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN]);
 

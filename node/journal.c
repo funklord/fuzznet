@@ -382,6 +382,26 @@ int fzn_node_journal_head(const fzn_node_journal_t *nj, const uint8_t key[FZN_PU
 	return 1;
 }
 
+int fzn_node_journal_head_record(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint8_t *out,
+                                 size_t cap, size_t *len)
+{
+	uint8_t got[FZN_RECORD_ID_LEN];
+	const fzn_journal_entry_t *e;
+	fzn_record_t rec;
+
+	if (!nj || !key || !out || !len)
+		return 0;
+	e = estate_entry(nj, key);
+	if (!e || !e->has_head || e->received == 0u
+	    || fzn_record_store_get(&nj->store, key, FZN_NODE_JOURNAL_STREAM, e->received, out, cap, &rec)
+	               != FZN_RECORD_STORE_OK
+	    || !nj->hash->hash(nj->hash->ctx, got, sizeof(got), rec.base, rec.len)
+	    || memcmp(got, e->head, sizeof(got)) != 0)
+		return 0;
+	*len = rec.len;
+	return 1;
+}
+
 /* ---- the spine, sec 546 ---------------------------------------------------- */
 
 /* An entry: the record's id, its predecessor's, and its subject. */

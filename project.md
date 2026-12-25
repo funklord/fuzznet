@@ -96877,7 +96877,8 @@ The person knows which one they restored, and the words ask them to choose.
 
 **Left:** an only device with a friend and no other device of its own, and an estate of the two
 copies alone: no third host holds the line the two fork against, and nothing said here reaches
-the restored one. **Not met live:** a third device's own judging of a key's two lines -- in the
+the restored one. The first is said since sec 2064 (#twin-friend), by the friend; the second
+stays. **Not met live:** a third device's own judging of a key's two lines -- in the
 live test the old device's pushes stopped once its pull met the fork -- held by `twin_test`
 alone.
 
@@ -102334,3 +102335,69 @@ read anew with it, once; an act refused cuts the log back before it, reported dr
 act not held keeps the group as kept. Sabotage: `group-kept-before-not-read-anew`
 (group_log_test), `group-read-anew-refused-act-kept` (group_log_test),
 `group-read-anew-lines-not-looked-at` (live_group_upgrade), each caught by hand.
+
+## 2064. Two devices running as one, said where a friend is the only third, 2026-12-25 {#twin-friend}
+
+Status:  settled 2026-12-25
+Decides: twin-friend
+
+Sec 1967's *Left*: someone whose only device is restored from its backup while the one it came
+from still runs -- stolen, or found and switched on again -- with a friend and no other device
+of their own. Sec 2035 sends exactly that person to the restore ("if it was the only device,
+restore and go on as it says"), so it is the case a thief makes.
+
+**Measured first** (`tool/live_twin_friend.py`, at 41f9f598): funk's O and friend B, O backed
+up and switched off, the backup restored on R, then O on again and both written to: nothing
+said anywhere in 300 s. No device of funk's holds the line the two fork against, so sec 1967's
+judging meets nothing. A first try had B ask the host it talks to whether it holds the head B
+saw last: B reached R and only R, every round -- B's target for a key is one address, the one
+last offered -- so B, asking, never met O. **Both copies talk to B**, each as the key, so B
+judges by what they show it.
+
+- **Each host shows each contact's host its own head**, whole and signed (LINE_SHOW 76,
+  `node/contact_devices_wire.situ`), first in every contact talk, and is shown back the head
+  last shown there as its key (LINE_SEEN 77; `fzn_twin_shown_swap`, `node/twin.h`). B keeps a
+  head only signed by the key that shows it, of its estate stream
+  (`fzn_node_journal_head_record` reads one).
+- **One device holds what it showed last time.** A record of its own key, signed by it, that
+  its stream does not hold is another device showing itself there in between -- or a restore's
+  old line's end, shown once: after that the restored device is shown its own. So the copy
+  says so (LINE_UNHELD 78, the id, answered TAKEN), and both sides note it
+  (`fzn_twin_apart_met`).
+- **Judged where it is met again** at least `FZN_TWIN_APART_MS` after it was first met, and
+  while it was met within `FZN_TWIN_HOLD_MS` (sec 1967's 3 and 30 minutes): a restore alone
+  is met once; a device switched off as its restore came up, within the minutes; both running,
+  every round.
+- **Said on the copy** as sec 1967's `fzn.twin.` of its own key, an error, in words for this
+  case: "bob hears another device answer as this one, as the one a backup came from would: if
+  it is not in your hands, join a new device here, put it in charge, and take this device's
+  key out there" -- sec 2035's way out, the only one when the other is a thief's. **And at the
+  friend**, `fzn.contact.twin.` and the device key's first 16 hex: "two devices answer as
+  funk's device ..., as a backup restored beside the one it came from would, one maybe stolen:
+  what you send reaches either. Tell funk". Both copies say it; the person reads it on the one
+  in their hand.
+- Logged at `node/identity`: a head shown back not held (info at the copy, debug at the
+  friend), a head refused as not the key's own, and, at the friend, when two showing as one
+  begins and ends.
+
+**What the friend takes on whose word.** B believes a head only signed by the key showing it,
+and a copy believes a head shown back only signed by its own key: nothing B could make. That a
+copy did not hold it is the copy's word about its own key, so a contact can make its friends
+alarm about itself and nobody else. *Rejected:* the friend asking the host it reaches (above:
+it reaches one); the friend comparing the addresses a key answers from, which a phone moving
+between networks changes every day; and the copies finding each other, which neither can
+address -- each takes the other for itself.
+
+**Left:** the two copies with no friend and no other device: nothing hears both, and nothing
+can. A friend with several hosts judges per host: O talking to B's laptop and R to B's phone
+are met by neither. Which copy to keep is still the person's to say, as sec 1967 has it.
+`take this device's key out there` presumes the copy in hand can be put beside a new device;
+the words do not walk them through sec 2035's hand-over.
+
+**Tests:** `twin_test` (a head shown back as shown before, the first none, one past the room
+none, many keys; not held met once, again within the minutes, and again after them; the hold;
+met anew after it). `tool/live_twin_friend.py` in `livecheck-faults`, the minutes made seconds:
+a, restored with O off, no alarm at B or R in twice the judging time; b, O on beside R, the
+alarm at B and at R, standing for 30 s, R's saying what to do and B's naming funk; c, O off,
+both cleared within the hold and not back. At 41f9f598 it fails at b, nothing said by any.
+Sabotage: eight `twin-friend-*` entries, each applied by hand and caught.

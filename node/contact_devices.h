@@ -857,4 +857,41 @@ size_t fzn_contact_devices_line_told_answer(const uint8_t *request, size_t reque
  * this, which answers something else or nothing. */
 int fzn_contact_devices_line_taken_reply(const uint8_t *reply, size_t reply_len, const uint8_t id[16]);
 
+/* ---- two devices answering as one key, a friend the only third, sec 2064 ---------------
+ *
+ * A person with one device restores its backup on another while the first still runs. No
+ * device of theirs holds the line the two fork against; a friend's host hears both, as each
+ * talks to it. So each host shows each contact's host its own head every round (LINE_SHOW),
+ * and is shown back the head last shown there as its key (LINE_SEEN); a record of its own key
+ * it never held, it says so (LINE_UNHELD, answered TAKEN). `node/twin.h` judges, on both. */
+
+/* LINE_SHOW, LINE_SEEN and LINE_UNHELD, `node/contact_devices_wire.situ`. */
+#define FZN_CONTACT_DEVICES_LINE_SHOW 76u
+#define FZN_CONTACT_DEVICES_LINE_SEEN 77u
+#define FZN_CONTACT_DEVICES_LINE_UNHELD 78u
+#define FZN_CONTACT_DEVICES_LINE_RECORD_MAX 700u
+#define FZN_CONTACT_DEVICES_LINE_MAX (2u + 2u + FZN_CONTACT_DEVICES_LINE_RECORD_MAX)
+#define FZN_CONTACT_DEVICES_LINE_UNHELD_LEN (2u + 32u)
+
+/* LINE_SHOW of `record` into `request`: 1 when written. */
+int fzn_contact_devices_line_show(const uint8_t *record, size_t record_len, uint8_t *request, size_t cap,
+                                  size_t *request_len);
+/* A LINE_SHOW, answered LINE_SEEN: `seen` is handed the record shown and writes the one shown
+ * before into `prev` (`cap` bytes), its length into `*prev_len`, 0 for none. 0 for anything
+ * that is not one. */
+size_t fzn_contact_devices_line_show_answer(const uint8_t *request, size_t request_len,
+                                            void (*seen)(void *ctx, const uint8_t *record, size_t len, uint8_t *prev,
+                                                         size_t cap, size_t *prev_len),
+                                            void *ctx, uint8_t *reply, size_t reply_cap);
+/* LINE_SEEN read: 1 with the record shown back (`*record_len` 0 for none, `*record` into the
+ * reply); 0 for anything else, a host before this. */
+int fzn_contact_devices_line_seen_reply(const uint8_t *reply, size_t reply_len, const uint8_t **record,
+                                        size_t *record_len);
+/* LINE_UNHELD of `id` into `request`: 1 when written. */
+int fzn_contact_devices_line_unheld(const uint8_t id[32], uint8_t *request, size_t cap, size_t *request_len);
+/* A LINE_UNHELD, answered TAKEN with what `take` says of the id. 0 for anything else. */
+size_t fzn_contact_devices_line_unheld_answer(const uint8_t *request, size_t request_len,
+                                              int (*take)(void *ctx, const uint8_t id[32]), void *ctx, uint8_t *reply,
+                                              size_t reply_cap);
+
 #endif /* FZN_NODE_CONTACT_DEVICES_H */

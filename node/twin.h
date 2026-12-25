@@ -65,4 +65,65 @@ void fzn_twin_forget(fzn_twin_t *t, uint64_t now_ms, uint64_t hold_ms);
 
 void fzn_twin_free(fzn_twin_t *t);
 
+/*
+ * A FRIEND THE ONLY THIRD, sec 2064. A person with one device restores its
+ * backup on another while the first still runs -- stolen, or found and
+ * switched on again. No device of theirs holds the line the two fork
+ * against, so nothing above meets them. A friend's host does: both copies
+ * talk to it, each as that key. It reaches only one of them -- its target
+ * for the key is one address -- so it judges by what they show it.
+ *
+ * SO EACH HOST SHOWS EACH CONTACT ITS OWN HEAD, whole and signed, every
+ * round, and is shown back the head last shown there as its key
+ * (`fzn_twin_shown_swap`). One device holds what it showed last time. A copy
+ * shown a record of its own key it never held says so to the friend; a
+ * restore alone is shown its old line's end once, and its own ever after.
+ * So "not held", met again at least `apart_ms` after it was first met,
+ * means the other copy showed itself in between: two hosts, judged on both
+ * sides (`fzn_twin_apart_*`) while it was met within `hold_ms`.
+ */
+typedef struct fzn_twin_shown_row {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint8_t *record; /* the head last shown as `key`, whole, on the heap */
+	size_t len;
+} fzn_twin_shown_row_t;
+
+typedef struct fzn_twin_shown {
+	fzn_twin_shown_row_t *rows;
+	size_t used, cap;
+} fzn_twin_shown_t;
+
+/* `key` SHOWS ITS HEAD `record`: the one shown before as `key` copied into
+ * `prev` (`cap` bytes) and its length into `*prev_len`, 0 for none; then
+ * `record` kept in its place. 1, or 0 with no memory and nothing changed. */
+int fzn_twin_shown_swap(fzn_twin_shown_t *t, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t *record, size_t len,
+                        uint8_t *prev, size_t cap, size_t *prev_len);
+
+void fzn_twin_shown_free(fzn_twin_shown_t *t);
+
+typedef struct fzn_twin_apart_row {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint8_t whose[FZN_PUBKEY_LEN]; /* the friend, or the contact the key is a device of */
+	uint64_t first_ms, last_ms;
+} fzn_twin_apart_row_t;
+
+typedef struct fzn_twin_apart {
+	fzn_twin_apart_row_t *rows;
+	size_t used, cap;
+} fzn_twin_apart_t;
+
+/* A HEAD OF `key`'S NOT HELD by the copy it was shown to, `whose` the
+ * other side: 1 noted, 0 with no memory to note it. */
+int fzn_twin_apart_met(fzn_twin_apart_t *t, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t whose[FZN_PUBKEY_LEN],
+                       uint64_t now_ms);
+
+/* WHETHER ROW `i` IS TWO HOSTS NOW: met again at least `apart_ms` after it
+ * was first met, and last within `hold_ms`. */
+int fzn_twin_apart_judged(const fzn_twin_apart_t *t, size_t i, uint64_t now_ms, uint64_t apart_ms, uint64_t hold_ms);
+
+/* ROWS NOT MET FOR `hold_ms` let go: met again after, they begin anew. */
+void fzn_twin_apart_forget(fzn_twin_apart_t *t, uint64_t now_ms, uint64_t hold_ms);
+
+void fzn_twin_apart_free(fzn_twin_apart_t *t);
+
 #endif /* FZN_NODE_TWIN_H */

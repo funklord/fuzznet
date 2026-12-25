@@ -97,6 +97,36 @@ struct fzn_contact_devices_line_taken {
 	                                        // 3 held already as from a device taken out
 }
 
+// LINE_SHOW, sec 2064: the asker's own estate stream's head, whole and signed.
+// Two devices answering as one key -- a backup restored beside the one it came
+// from -- each talk to a friend, which may be the only third that hears both.
+// Answered LINE_SEEN; a host before it answers something else.
+struct fzn_contact_devices_line_show {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 76];
+	u16  record_len [min = 1, max = 700];
+	u8   record[record_len];
+}
+
+// LINE_SEEN: the head shown here as the asker's key before this one, whole as
+// it was shown -- none the first time. One device holds it; a copy that does
+// not says so, LINE_UNHELD.
+struct fzn_contact_devices_line_seen {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 77];
+	u16  record_len [max = 700];
+	u8   record[record_len];
+}
+
+// LINE_UNHELD: the head shown back, by its id, is signed by the asker's key and
+// not in its stream: another device shows itself there as it. Answered as an
+// offer is, TAKEN.
+struct fzn_contact_devices_line_unheld {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 78];
+	u8   id[32];
+}
+
 // LIST: as many entries as fit, each after its length.
 struct fzn_contact_devices_list {
 	u8   version [must_eq = 11];

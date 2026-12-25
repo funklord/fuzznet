@@ -2928,3 +2928,114 @@ int fzn_contact_devices_line_taken_reply(const uint8_t *reply, size_t reply_len,
 		return -1;
 	return fzn_contact_devices_wire_fzn_contact_devices_line_taken_outcome_get(v);
 }
+
+/* ---- two devices answering as one key, sec 2064 -------------------------------------- */
+
+int fzn_contact_devices_line_show(const uint8_t *record, size_t record_len, uint8_t *request, size_t cap,
+                                  size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	if (!record || !record_len || record_len > FZN_CONTACT_DEVICES_LINE_RECORD_MAX || !request || !request_len
+	    || cap > UINT32_MAX
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_show_build(request, (uint32_t)cap, FZN_CMD_CONTACTS,
+	                                                                    FZN_CONTACT_DEVICES_LINE_SHOW, record,
+	                                                                    (uint32_t)record_len, &wrote)
+	               != SITU_OK)
+		return 0;
+	*request_len = wrote;
+	return 1;
+}
+
+size_t fzn_contact_devices_line_show_answer(const uint8_t *request, size_t request_len,
+                                            void (*seen)(void *ctx, const uint8_t *record, size_t len, uint8_t *prev,
+                                                         size_t cap, size_t *prev_len),
+                                            void *ctx, uint8_t *reply, size_t reply_cap)
+{
+	static uint8_t prev[FZN_CONTACT_DEVICES_LINE_RECORD_MAX];
+	size_t prev_len = 0;
+	uint32_t wrote = 0, need = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!request || !reply || !seen || request_len < 5u || request_len > FZN_CONTACT_DEVICES_LINE_MAX
+	    || reply_cap > UINT32_MAX || request[0] != FZN_CMD_CONTACTS || request[1] != FZN_CONTACT_DEVICES_LINE_SHOW)
+		return 0;
+	/* THE RECORD IS THE REST, exactly. */
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_show_required(request, (uint32_t)request_len, &need) != SITU_OK
+	    || need != request_len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_show_view(&m, 0u, (uint32_t)request_len, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_show_validate(v) != SITU_OK)
+		return 0;
+	seen(ctx, fzn_contact_devices_wire_fzn_contact_devices_line_show_record_ptr(v),
+	     fzn_contact_devices_wire_fzn_contact_devices_line_show_record_len_get(v), prev, sizeof(prev), &prev_len);
+	if (prev_len > sizeof(prev))
+		prev_len = 0;
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_seen_build(reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS,
+	                                                                 FZN_CONTACT_DEVICES_LINE_SEEN, prev,
+	                                                                 (uint32_t)prev_len, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+int fzn_contact_devices_line_seen_reply(const uint8_t *reply, size_t reply_len, const uint8_t **record,
+                                        size_t *record_len)
+{
+	uint32_t need = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!reply || !record || !record_len || reply_len < 4u || reply_len > FZN_CONTACT_DEVICES_LINE_MAX
+	    || reply[0] != FZN_CMD_CONTACTS || reply[1] != FZN_CONTACT_DEVICES_LINE_SEEN)
+		return 0;
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_seen_required(reply, (uint32_t)reply_len, &need) != SITU_OK
+	    || need != reply_len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_seen_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_seen_validate(v) != SITU_OK)
+		return 0;
+	*record = fzn_contact_devices_wire_fzn_contact_devices_line_seen_record_ptr(v);
+	*record_len = fzn_contact_devices_wire_fzn_contact_devices_line_seen_record_len_get(v);
+	return 1;
+}
+
+int fzn_contact_devices_line_unheld(const uint8_t id[32], uint8_t *request, size_t cap, size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	if (!id || !request || !request_len || cap > UINT32_MAX
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_unheld_build(request, (uint32_t)cap, FZN_CMD_CONTACTS,
+	                                                                      FZN_CONTACT_DEVICES_LINE_UNHELD, id, &wrote)
+	               != SITU_OK)
+		return 0;
+	*request_len = wrote;
+	return 1;
+}
+
+size_t fzn_contact_devices_line_unheld_answer(const uint8_t *request, size_t request_len,
+                                              int (*take)(void *ctx, const uint8_t id[32]), void *ctx, uint8_t *reply,
+                                              size_t reply_cap)
+{
+	uint32_t wrote = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	int taken;
+
+	if (!request || !reply || !take || request_len != FZN_CONTACT_DEVICES_LINE_UNHELD_LEN || reply_cap > UINT32_MAX
+	    || request[0] != FZN_CMD_CONTACTS || request[1] != FZN_CONTACT_DEVICES_LINE_UNHELD)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_line_unheld_view(&m, 0u, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_line_unheld_validate(v) != SITU_OK)
+		return 0;
+	taken = take(ctx, fzn_contact_devices_wire_fzn_contact_devices_line_unheld_id_ptr(v));
+	if (fzn_contact_devices_wire_fzn_contact_devices_taken_build(reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS,
+	                                                             FZN_CONTACT_DEVICES_TAKEN, taken ? 1u : 0u, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}

@@ -7428,6 +7428,13 @@ static int journal_learn_next(struct journal_talk *jt, uint8_t *request, size_t 
  * another line read, and whether that line moves on. `twin_alarms` judges. */
 static fzn_twin_t node_twins;
 
+/* TWO DEVICES SHOWING THEMSELVES AS ONE KEY, sec 2064, with a friend the only third that hears
+ * both (`node/twin.h`): as the friend, the head each contact's device last showed here, and the
+ * keys a copy said it did not hold what was shown it; as a copy, this device's own key shown a
+ * head of its own it never held, by the friend that showed it. `twin_alarms` judges. */
+static fzn_twin_shown_t friend_shown;
+static fzn_twin_apart_t friend_apart, own_apart;
+
 static void twin_met(const fzn_fork_follow_t *f, const char *host)
 {
 	char who[2u * 8u + 1u];
@@ -11071,6 +11078,68 @@ static void twin_alarms(void)
 		twin_say(contact_id->pubkey);
 		self_said = 1;
 	}
+	/* SHOWN BY A FRIEND A HEAD OF ITS OWN IT NEVER HELD, again minutes later, sec 2064: no device
+	 * of this estate's holds the line the two fork against -- one device, restored beside the
+	 * one it came from -- and the other shows itself to the friend in between. Said with what
+	 * to do where the other is in somebody else's hands. */
+	fzn_twin_apart_forget(&own_apart, now, hold);
+	for (i = 0; contact_id && !self_said && i < own_apart.used; i++) {
+		const fzn_twin_apart_row_t *r = &own_apart.rows[i];
+		fzn_contact_t c;
+		size_t j;
+
+		if (memcmp(r->key, contact_id->pubkey, FZN_PUBKEY_LEN) != 0 || !fzn_twin_apart_judged(&own_apart, i, now, apart, hold))
+			continue;
+		(void)snprintf(subject, sizeof(subject), "fzn.twin.");
+		for (j = 0; j < 8u; j++)
+			(void)snprintf(subject + 9u + 2u * j, 3u, "%02x", contact_id->pubkey[j]);
+		if (fzn_contact_get(node_apply.store, r->whose, &c) != FZN_CONTACT_OK)
+			(void)snprintf(c.name, sizeof(c.name), "%.2x%.2x%.2x%.2x", r->whose[0], r->whose[1], r->whose[2],
+			               r->whose[3]);
+		/* SHORT, as subject and sentence share a record's 256 bytes. */
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
+		                         "%.32s hears another device answer as this one, as the one a backup came from "
+		                         "would: if it is not in your hands, join a new device here, put it in charge, and "
+		                         "take this device's key out there",
+		                         c.name);
+		self_said = 1;
+	}
+	/* A CONTACT'S DEVICE ANSWERING FROM TWO PLACES, sec 2064, judged here as its friend: said
+	 * by the contact's name, for the person to tell them. */
+	{
+		static size_t friend_judged;
+		size_t n = 0;
+
+		fzn_twin_apart_forget(&friend_apart, now, hold);
+		for (i = 0; i < friend_apart.used; i++) {
+			const fzn_twin_apart_row_t *r = &friend_apart.rows[i];
+			char hex[2u * 8u + 1u], their[sizeof("fzn.contact.twin.") + 16u];
+			fzn_contact_t c;
+			size_t j;
+
+			if (!fzn_twin_apart_judged(&friend_apart, i, now, apart, hold))
+				continue;
+			n++;
+			for (j = 0; j < 8u; j++)
+				(void)snprintf(hex + 2u * j, 3u, "%02x", r->key[j]);
+			(void)snprintf(their, sizeof(their), "fzn.contact.twin.%s", hex);
+			if (fzn_contact_get(node_apply.store, r->whose, &c) != FZN_CONTACT_OK)
+				(void)snprintf(c.name, sizeof(c.name), "%.2x%.2x%.2x%.2x", r->whose[0], r->whose[1], r->whose[2],
+				               r->whose[3]);
+			fzn_node_alarms_pass_say(their, FZN_NODE_ALARM_ERROR,
+			                         "two devices answer as %.32s's device %s, as a backup restored beside the one it "
+			                         "came from would, one maybe stolen: what you send reaches either. Tell %.32s",
+			                         c.name, hex, c.name);
+		}
+		if (n != friend_judged) {
+			if (n > friend_judged)
+				say(FZN_ENTRY_WARNING, "node/identity",
+				    "a contact's device answers from two places: %zu key(s) said in an alarm", n);
+			else
+				say(FZN_ENTRY_NOTE, "node/identity", "%zu contact device(s) answer from two places now", n);
+			friend_judged = n;
+		}
+	}
 	/* RAISED AS THIS DEVICE BY THE OTHER: the other copy's alarm comes in this
 	 * one's name, as the two sign alike, and a pass would clear it as one of
 	 * this device's own no check said -- which the other raises again, and
@@ -13508,6 +13577,66 @@ static uint8_t take_line_told(void *ctx, const uint8_t device[FZN_PUBKEY_LEN], c
 
 static void heard_heard(const uint8_t key[FZN_PUBKEY_LEN], int answered);
 
+#ifdef FZN_RECORD_STORE_FILE_ON
+/* A RECORD SHOWN AS `key`'S OWN LINE'S END, sec 2064: opened, signed by `key`, of its estate
+ * stream; its id and sequence. 0 for anything else. */
+static int line_end_of(const uint8_t key[FZN_PUBKEY_LEN], const uint8_t *record, size_t len,
+                       uint8_t id[FZN_RECORD_ID_LEN], uint64_t *seq)
+{
+	fzn_record_t r;
+
+	if (!contact_id || !journal_on || fzn_record_open(record, len, &r) != FZN_RECORD_OK
+	    || memcmp(fzn_record_issuer(r), key, FZN_PUBKEY_LEN) != 0 || fzn_record_stream(r) != FZN_NODE_JOURNAL_STREAM
+	    || fzn_record_verify(r, contact_id->sign) != FZN_RECORD_OK
+	    || !node_journal.hash->hash(node_journal.hash->ctx, id, FZN_RECORD_ID_LEN, r.base, r.len))
+		return 0;
+	*seq = fzn_record_seq(r);
+	return 1;
+}
+
+/* A CONTACT'S DEVICE SHOWS ITS OWN HEAD, sec 2064, and is shown the one shown before as its
+ * key: believed only signed by it, else nothing is kept and nothing shown back. */
+static void friend_line_seen(void *ctx, const uint8_t *record, size_t len, uint8_t *prev, size_t cap, size_t *prev_len)
+{
+	const uint8_t *const contact = ctx;
+	const uint8_t *const from = running_admin ? running_admin->contact_devices_from : NULL;
+	uint8_t id[FZN_RECORD_ID_LEN];
+	uint64_t seq = 0;
+
+	*prev_len = 0;
+	if (!from || !line_end_of(from, record, len, id, &seq)) {
+		say(FZN_ENTRY_INFO, "node/identity",
+		    "a device of %.2x%.2x%.2x%.2x's showed as its own line's end a record not signed by it, or of no "
+		    "estate stream: not kept",
+		    contact[0], contact[1], contact[2], contact[3]);
+		return;
+	}
+	if (!fzn_twin_shown_swap(&friend_shown, from, record, len, prev, cap, prev_len))
+		say(FZN_ENTRY_WARNING, "node/identity", "no memory to keep where %.2x%.2x%.2x%.2x's device's own line is",
+		    contact[0], contact[1], contact[2], contact[3]);
+}
+
+/* AND SAYS IT NEVER HELD WHAT IT WAS SHOWN, sec 2064: another device showed itself here as its
+ * key since it last did. Its own word, about its own key. */
+static int friend_line_unheld(void *ctx, const uint8_t id[32])
+{
+	const uint8_t *const contact = ctx;
+	const uint8_t *const from = running_admin ? running_admin->contact_devices_from : NULL;
+
+	if (!from)
+		return 0;
+	say(FZN_ENTRY_DEBUG, "node/identity",
+	    "a device of %.2x%.2x%.2x%.2x's, %.2x%.2x%.2x%.2x, never held the head shown here as it, %.2x%.2x%.2x%.2x: "
+	    "two devices showing themselves as it, if it goes on",
+	    contact[0], contact[1], contact[2], contact[3], from[0], from[1], from[2], from[3], id[0], id[1], id[2], id[3]);
+	if (!fzn_twin_apart_met(&friend_apart, from, contact, mono_ms())) {
+		say(FZN_ENTRY_WARNING, "node/identity", "no memory to note a second device showing itself as a contact's");
+		return 0;
+	}
+	return 1;
+}
+#endif
+
 /* A CONTACT'S OFFER OR QUERY (`owner` the contact), or a member's query for
  * what this node kept, devices or contacts' revocations (`owner` NULL). */
 static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint8_t *request,
@@ -13536,6 +13665,13 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 		n = fzn_contact_devices_told_answer(request, request_len, take_told, (void *)owner, reply, reply_cap);
 	if (!n)
 		n = fzn_contact_devices_line_told_answer(request, request_len, take_line_told, (void *)owner, reply, reply_cap);
+#ifdef FZN_RECORD_STORE_FILE_ON
+	if (!n)
+		n = fzn_contact_devices_line_show_answer(request, request_len, friend_line_seen, (void *)owner, reply, reply_cap);
+	if (!n)
+		n = fzn_contact_devices_line_unheld_answer(request, request_len, friend_line_unheld, (void *)owner, reply,
+		                                           reply_cap);
+#endif
 	if (!n && (n = fzn_contact_devices_news_answer(request, request_len, reply, reply_cap)) != 0) {
 		contact_news_due = 1;
 		if (running_admin && running_admin->contact_devices_from)
@@ -22003,6 +22139,8 @@ struct contact_talk {
 	fzn_messages_place_t lines_next;
 	uint8_t lines_id[FZN_MESSAGE_ID_LEN];
 	size_t lines_sent;
+	/* THE HEAD SHOWN BACK THAT THIS DEVICE NEVER HELD, its id, sec 2064: said so next. */
+	uint8_t twin_id[FZN_RECORD_ID_LEN];
 	fzn_contact_devices_querying_t q;
 	fzn_contact_revoked_querying_t rq;
 	fzn_contact_estate_querying_t eq;
@@ -22025,7 +22163,9 @@ enum {
 	CONTACT_ACTS = 6,
 	CONTACT_K = 7,
 	CONTACT_TELL = 8,
-	CONTACT_LINES = 9
+	CONTACT_LINES = 9,
+	CONTACT_TWIN = 10,
+	CONTACT_TWIN_TELL = 11
 };
 
 /* HOW MANY LINES A TALK LOOKS AT, AND TELLS, at most, sec 2043: a conversation deeper than
@@ -22255,12 +22395,99 @@ static size_t own_devices(void)
 	return contact_own ? persons_devices(contact_own, contact_own_cap, 0) : 0u;
 }
 
+#ifdef FZN_RECORD_STORE_FILE_ON
+/* A CONTACT'S HOST SHOWED BACK THE HEAD LAST SHOWN THERE AS THIS DEVICE'S KEY, sec 2064. One
+ * this device holds is its own line; a record of its own key it never held is another device
+ * showing itself there as it, or a restore's old line met once -- which goes on decides. A host
+ * before this answers no LINE_SEEN, and is asked nothing more this talk. */
+static void twin_line_seen(struct contact_talk *ct, const uint8_t *reply, size_t reply_len)
+{
+	uint8_t id[FZN_RECORD_ID_LEN], entry[FZN_NODE_JOURNAL_SPINE_ENTRY];
+	const uint8_t *record = NULL;
+	size_t record_len = 0;
+	uint64_t seq = 0;
+
+	if (!fzn_contact_devices_line_seen_reply(reply, reply_len, &record, &record_len) || !record_len || !contact_id)
+		return;
+	if (!line_end_of(contact_id->pubkey, record, record_len, id, &seq)) {
+		say(FZN_ENTRY_INFO, "node/identity",
+		    "%s, a host of %.2x%.2x%.2x%.2x's, showed back as this device's line's end a record not signed by "
+		    "it: passed over",
+		    ct->names[ct->at], ct->contact[0], ct->contact[1], ct->contact[2], ct->contact[3]);
+		return;
+	}
+	if (fzn_node_journal_spine_entry(&node_journal, contact_id->pubkey, seq, entry)
+	    && memcmp(entry, id, sizeof(id)) == 0)
+		return;
+	say(FZN_ENTRY_INFO, "node/identity",
+	    "%s, a host of %.2x%.2x%.2x%.2x's, was shown act %llu of this device's own stream, signed by its key, "
+	    "which this device never wrote: another device showing itself there as this one, or a restore's old "
+	    "line once",
+	    ct->names[ct->at], ct->contact[0], ct->contact[1], ct->contact[2], ct->contact[3], (unsigned long long)seq);
+	if (!fzn_twin_apart_met(&own_apart, contact_id->pubkey, ct->contact, mono_ms()))
+		say(FZN_ENTRY_WARNING, "node/identity", "no memory to note another device showing itself as this one");
+	memcpy(ct->twin_id, id, sizeof(id));
+	ct->phase = CONTACT_TWIN_TELL;
+}
+
+/* AN ANSWER TO THIS DEVICE'S HEAD SHOWN, or to its saying it never held what was shown back, sec
+ * 2064: 1 when it was one of those, taken, and the talk goes on to what it is told. */
+static int contact_twin_step(struct contact_talk *ct, const uint8_t *reply, size_t reply_len)
+{
+	int taken;
+
+	if (ct->phase == CONTACT_TWIN) {
+		ct->phase = CONTACT_TELL;
+		twin_line_seen(ct, reply, reply_len);
+		return 1;
+	}
+	if (ct->phase != CONTACT_TWIN_TELL)
+		return 0;
+	/* TAKEN THERE, or not: a host of before this. */
+	taken = fzn_contact_devices_offer_reply(reply, reply_len);
+	ct->phase = CONTACT_TELL;
+	say(FZN_ENTRY_DEBUG, "node/identity",
+	    "%s, a host of %.2x%.2x%.2x%.2x's, told a head of this device's own never held here: %s", ct->names[ct->at],
+	    ct->contact[0], ct->contact[1], ct->contact[2], ct->contact[3],
+	    taken > 0 ? "taken" : taken == 0 ? "not taken" : "not understood");
+	return 1;
+}
+#else
+static int contact_twin_step(struct contact_talk *ct, const uint8_t *reply, size_t reply_len)
+{
+	(void)ct;
+	(void)reply;
+	(void)reply_len;
+	return 0;
+}
+#endif
+
 /* THE NEXT REQUEST of the exchange with the host at `ct->at`, from its
  * phase on: an offer of the next own device, the root's records, the hosts
  * query, the manifest.
  * 0 when one could not be written. */
 static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, size_t *len)
 {
+#ifdef FZN_RECORD_STORE_FILE_ON
+	/* THIS DEVICE'S OWN HEAD SHOWN, sec 2064, first: a friend may be the only third that hears
+	 * two devices showing themselves as one key. And a head shown back that this device never
+	 * held, said so. */
+	if (ct->phase == CONTACT_TWIN) {
+		static uint8_t head[FZN_RECORD_MAX_LEN];
+		size_t head_len = 0;
+
+		if (contact_id && journal_on
+		    && fzn_node_journal_head_record(&node_journal, contact_id->pubkey, head, sizeof(head), &head_len)
+		    && fzn_contact_devices_line_show(head, head_len, request, cap, len))
+			return 1;
+		ct->phase = CONTACT_TELL;
+	}
+	if (ct->phase == CONTACT_TWIN_TELL) {
+		if (fzn_contact_devices_line_unheld(ct->twin_id, request, cap, len))
+			return 1;
+		ct->phase = CONTACT_TELL;
+	}
+#endif
 	/* ITS ESTATE IN A FIGHT HERE, sec 2032: each record of its trusted set this host holds,
 	 * told to its host first, so one the thief put out hears it and says which side it is
 	 * on. Then the offers, as ever. */
@@ -22366,7 +22593,9 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	meter_answer(&ct->m, reply, reply_len);
 	if (!reply)
 		return 0;
-	if (ct->phase == CONTACT_TELL) {
+	if (contact_twin_step(ct, reply, reply_len)) {
+		/* WHERE THIS DEVICE'S OWN LINE IS, sec 2064: answered above. */
+	} else if (ct->phase == CONTACT_TELL) {
 		/* A HOST OF BEFORE THIS answers no TAKEN: it is told no more, and offered as ever. */
 		if (fzn_contact_devices_offer_reply(reply, reply_len) < 0)
 			ct->phase = CONTACT_OFFER;
@@ -22546,9 +22775,14 @@ static int contact_talk_begin(struct contact_talk *ct)
 		pt = ct->hosts[ct->at];
 		if (ct->by_relay && relayed_of(pt, ct->now) < 0)
 			continue;
-		/* TOLD FIRST WHAT IT FIGHTS OVER, where this host finds its estate in a fight (sec 2032);
-		 * `contact_next` goes on to the offers where it does not. */
+		/* ASKED FIRST WHERE ITS OWN LINE IS (sec 2064); then TOLD WHAT IT FIGHTS OVER, where this
+		 * host finds its estate in a fight (sec 2032); `contact_next` goes on to the offers where
+		 * it does not. */
+#ifdef FZN_RECORD_STORE_FILE_ON
+		ct->phase = CONTACT_TWIN;
+#else
 		ct->phase = CONTACT_TELL;
+#endif
 		ct->told = 0;
 		ct->lines_on = 0;
 		ct->lines_sent = 0;

@@ -9678,6 +9678,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# TWO HOSTS RUNNING AS ONE, sec 1967: a backup restored beside the device it
 	@# came from, said on both; minutes apart made seconds by the knob.
 	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 540 python3 tool/live_twin.py $(BUILD_DIR)/faults/fuzznetd
+	@# AND WITH A FRIEND THE ONLY THIRD, one device restored beside the one it came from, sec 2064.
+	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 660 python3 tool/live_twin_friend.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 450 python3 tool/live_stream.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_group_skew.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 500 python3 tool/live_logs.py $(BUILD_DIR)/faults/fuzznetd
