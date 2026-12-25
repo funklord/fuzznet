@@ -1,6 +1,7 @@
 /* A group's log: project.md sec 626, and the header. */
 #include "group_log.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,6 +16,24 @@ static inline fzn_group_t *group_room(fzn_group_t **room)
 {
 	/* GIVEN BACK when idle (sec 1828): each caller loads it before reading. */
 	return fzn_scratch((void **)room, sizeof(**room));
+}
+
+void fzn_group_copy(fzn_group_t *to, const fzn_group_t *from)
+{
+	memcpy(to, from, offsetof(fzn_group_t, members));
+	memcpy(to->members, from->members, from->n_members * sizeof(from->members[0]));
+	memcpy(&to->n_members, &from->n_members,
+	       offsetof(fzn_group_t, hosts) - offsetof(fzn_group_t, n_members));
+	memcpy(to->hosts, from->hosts, from->n_hosts * sizeof(from->hosts[0]));
+	memcpy(&to->n_hosts, &from->n_hosts, sizeof(*to) - offsetof(fzn_group_t, n_hosts));
+}
+
+/* A GROUP EMPTIED, its two tables as far as nothing: what a replay starts from. */
+static void group_clear(fzn_group_t *g)
+{
+	memset(g, 0, offsetof(fzn_group_t, members));
+	memset(&g->n_members, 0, offsetof(fzn_group_t, hosts) - offsetof(fzn_group_t, n_members));
+	memset(&g->n_hosts, 0, sizeof(*g) - offsetof(fzn_group_t, n_hosts));
 }
 
 const char *fzn_group_log_err_str(fzn_group_log_err_t err)
@@ -390,7 +409,7 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 	if (a->kind == FZN_GROUP_ACT_CREATE) {
 		if (a->seq != 0u || memcmp(a->group, zero, 32u) != 0 || memcmp(a->prev, zero, 32u) != 0)
 			return FZN_GROUP_LOG_ERR_NOT_NEXT;
-		memset(g, 0, sizeof(*g));
+		group_clear(g);
 		memcpy(g->id, hash, FZN_GROUP_ID_LEN);
 		memcpy(g->head, hash, 32u);
 		g->seq = 1u;
@@ -405,13 +424,15 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 	if (g->seq == 0u || a->seq != g->seq || memcmp(a->group, g->id, FZN_GROUP_ID_LEN) != 0
 	    || memcmp(a->prev, g->head, 32u) != 0)
 		return FZN_GROUP_LOG_ERR_NOT_NEXT;
-	*next = *g;
+	/* AS FAR AS ITS TABLES ARE FILLED, both ways: a whole copy is 7 MiB, and two a
+	 * place made a replay of a log of hundreds held the loop for seconds (sec 2040). */
+	fzn_group_copy(next, g);
 	err = judge(next, a, hash);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
 	memcpy(next->head, hash, 32u);
 	next->seq++;
-	*g = *next;
+	fzn_group_copy(g, next);
 	return FZN_GROUP_LOG_OK;
 }
 
@@ -490,9 +511,7 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g)
 
 	/* ALL BUT THE TWO TABLES, sec 930, which are read as far as their counts: a
 	 * group is read often, and they are 13 MB to clear. */
-	memset(g, 0, offsetof(fzn_group_t, members));
-	memset(&g->n_members, 0, offsetof(fzn_group_t, hosts) - offsetof(fzn_group_t, n_members));
-	memset(&g->n_hosts, 0, sizeof(*g) - offsetof(fzn_group_t, n_hosts));
+	group_clear(g);
 #define NEED(x)                         \
 	do {                            \
 		if (len - at < (size_t)(x)) \
@@ -756,7 +775,7 @@ static fzn_group_log_err_t replay(const fzn_group_log_ops_t *ops, const uint8_t 
 	size_t n = 0;
 	uint32_t s;
 
-	memset(g, 0, sizeof(*g));
+	group_clear(g);
 	for (s = 0; s < upto; s++)
 		if (fzn_group_log_act(ops, id, s, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK
 		    || fzn_group_act_decode(bytes, n, &a) != FZN_GROUP_ACT_OK
@@ -834,7 +853,7 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 	err = replay(ops, a.group, a.seq, before);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
-	*rolled = *before;
+	fzn_group_copy(rolled, before);
 	err = fzn_group_apply(before, &a, hash);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;

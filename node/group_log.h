@@ -148,6 +148,11 @@ typedef struct fzn_group {
 fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
                                     const uint8_t hash[32]);
 
+/* `from` COPIED INTO `to`, its tables as far as their counts and no further: a
+ * group is 7 MiB whole and a few kilobytes used, sec 2040. What lies past a
+ * count in `to` is left as it was, and nothing reads it. */
+void fzn_group_copy(fzn_group_t *to, const fzn_group_t *from);
+
 int fzn_group_is_member(const fzn_group_t *g, const uint8_t root[FZN_PUBKEY_LEN]);
 /* The host `key`, or NULL when the group does not list it. */
 const fzn_group_host_t *fzn_group_host(const fzn_group_t *g, const uint8_t key[FZN_PUBKEY_LEN]);
