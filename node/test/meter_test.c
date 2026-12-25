@@ -18,6 +18,7 @@
 #include "../reconcile.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -391,8 +392,45 @@ static void test_the_suite_can_tell_pass_from_fail(void)
 	checks -= 1;
 }
 
+/* BY RULE, sec 2068: a rule's bytes under its own rows, its rate read back,
+ * another rule's untouched, the families' sums and `list transfer` as they
+ * were; and a rule's request looked through as a cause envelope is. */
+static void test_by_rule(void)
+{
+	static fzn_meter_t m;
+	static char before[65536], after[65536];
+	static const uint8_t want[] = { FZN_CMD_NOTES, 1u, 0u, 0u };
+	static const uint8_t rule[FZN_CAUSE_RULE_LEN] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	uint8_t env[64], key[FZN_METER_KEY_MAX];
+	uint64_t ru = 0, rd = 0, ou = 0, od = 0, up, down, rup, rdown;
+	size_t len = 0, key_len = 0, rows;
+
+	fzn_meter_count(&m, FZN_METER_LOGS, "10.0.0.2:7000", NULL, 0u, 100u, 200u, 1000u);
+	(void)ask(&m, FZN_ORIGIN_SAME_USER, FZN_VERB_LIST, "transfer", before, sizeof(before));
+	fzn_meter_rule_count(&m, "0102030405060708", 10000u, 0u, 1000u);
+	fzn_meter_rule_count(&m, "0102030405060708", 0u, 50000u, 1006u);
+	fzn_meter_rule_count(&m, "0102030405060708", 1u, 1u, 1012u);
+	fzn_meter_rule_rates(&m, "0102030405060708", &ru, &rd);
+	fzn_meter_rule_rates(&m, "aaaaaaaaaaaaaaaa", &ou, &od);
+	CHECK(rd > 0u && ou == 0u && od == 0u, "a rule's rate is its own, and another rule counted nothing has none");
+	(void)ask(&m, FZN_ORIGIN_SAME_USER, FZN_VERB_LIST, "transfer", after, sizeof(after));
+	fzn_meter_family_totals(&m, FZN_METER_LOGS, &up, &down, &rup, &rdown, &rows);
+	CHECK(strcmp(before, after) == 0 && up == 100u && down == 200u && rows == 1u,
+	      "rows by rule change neither `list transfer` nor a family's sums");
+	fzn_meter_rule_count(&m, "not-a-rule", 5u, 5u, 1013u);
+	CHECK(fzn_metrics_get(&m.metrics, "meter/rule/up/not-a-rule") == NULL
+	              && fzn_metrics_get(&m.metrics, "meter/rule/down/not-a-rule") == NULL
+	              && fzn_metrics_get(&m.metrics, "meter/rule/down/0102030405060708") != NULL,
+	      "a rule named by no id is counted nowhere, where an id has its rows");
+	CHECK(fzn_cause_wrap_rule(rule, want, sizeof(want), env, sizeof(env), &len) == FZN_CAUSE_OK
+	              && fzn_meter_family_of(env, len, key, &key_len) == FZN_METER_NOTES,
+	      "a rule's request is counted as the family inside it");
+	free(m.room);
+}
+
 int main(void)
 {
+	test_by_rule();
 	test_the_families();
 	test_a_file_root_through_a_cause();
 	test_the_table();

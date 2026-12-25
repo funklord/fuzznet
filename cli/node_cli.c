@@ -156,6 +156,10 @@ static const char *const usage_pieces[] = {
 	      "                 seconds measured; with --every again each S, until stopped)\n"
 	      "  sync-load                                  (what waits to sync and whether the\n"
 	      "                                             rounds clear it; 1 when they do not)\n"
+	      "  rule-load [--estate | --host KEY]          (the load each rule makes: what it\n"
+	      "                 asked and served, stored and pruned, and the time spent on it,\n"
+	      "                 over the last day and hour, heaviest first. Here, on one host\n"
+	      "                 of yours, or summed over every one with --estate)\n"
 	      "  location-show [--origin NAME]              (omit --origin for this host)\n"
 	      "  location-share --name PEER (--enable | --disable)\n"
 	      "                 [--precision exact|coarse|region]  (coarse ~1km, region ~10km)\n"
@@ -2520,7 +2524,8 @@ typedef struct cli_opts {
 	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach, notes-split */
 	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
-	int force, estate; /* retention-add past the estate's bounds, and the estate's rules: sec 2069 */
+	int force, estate; /* retention-add past the estate's bounds, and the estate's rules: sec 2069;
+	                    * rule-load: every host of the estate, summed (sec 2068) */
 	int help; /* --help after a command: its lines alone, sec 1982 */
 } cli_opts_t;
 
@@ -2557,6 +2562,132 @@ static int do_sync_load(void) {
 	const char *advice = fzn_rpc_sync_load_advice(&v);
 	if (advice) printf("%s\n", advice);
 	return advice ? 1 : 0;
+}
+
+/*
+ * rule-load: the load each rule makes (fuzznet sec 2068) -- here, on one host
+ * by --host, or with --estate summed by id over this one and every host of
+ * the estate, which one rule has the same id on. Heaviest first by the last
+ * day's bytes.
+ */
+#define RULE_ROWS_MAX 512
+static struct rule_sum {
+	fzn_rpc_rule_load_t r;
+	size_t hosts;
+} g_rules[RULE_ROWS_MAX];
+static size_t g_rule_count;
+
+static int rule_add(void *ctx, const fzn_rpc_rule_load_t *r) {
+	(void)ctx;
+	for (size_t i = 0; i < g_rule_count; i++)
+		if (!strcmp(g_rules[i].r.id, r->id)) {
+			for (size_t k = 0; k < FZN_RPC_RULE_COUNTS; k++) {
+				g_rules[i].r.day[k] += r->day[k];
+				g_rules[i].r.hour[k] += r->hour[k];
+				g_rules[i].r.total[k] += r->total[k];
+			}
+			/* A HOST THAT HOLDS THE RULE NAMES IT; one that only served it does not. */
+			if (!g_rules[i].r.label[0] && r->label[0]) {
+				memcpy(g_rules[i].r.label, r->label, sizeof r->label);
+				memcpy(g_rules[i].r.cls, r->cls, sizeof r->cls);
+			}
+			g_rules[i].hosts++;
+			return 1;
+		}
+	if (g_rule_count < RULE_ROWS_MAX) {
+		g_rules[g_rule_count].r = *r;
+		g_rules[g_rule_count++].hosts = 1;
+	}
+	return 1;
+}
+
+static uint64_t rule_weight(const fzn_rpc_rule_load_t *r) {
+	return r->day[1] + r->day[2] + r->day[4] + r->day[5] + r->day[6];
+}
+
+static int rule_heavier(const void *a, const void *b) {
+	const uint64_t x = rule_weight(&((const struct rule_sum *)a)->r), y = rule_weight(&((const struct rule_sum *)b)->r);
+	return x == y ? strcmp(((const struct rule_sum *)a)->r.id, ((const struct rule_sum *)b)->r.id) : x > y ? -1 : 1;
+}
+
+static const char *rule_bytes(uint64_t n, char *out, size_t cap) {
+	if (n >= 10ull * 1024 * 1024 * 1024) snprintf(out, cap, "%llu GiB", (unsigned long long)(n >> 30));
+	else if (n >= 10ull * 1024 * 1024) snprintf(out, cap, "%llu MiB", (unsigned long long)(n >> 20));
+	else if (n >= 10ull * 1024) snprintf(out, cap, "%llu KiB", (unsigned long long)(n >> 10));
+	else snprintf(out, cap, "%llu B", (unsigned long long)n);
+	return out;
+}
+
+static void rule_print(const char *when, const uint64_t v[FZN_RPC_RULE_COUNTS]) {
+	char up[24], down[24], in[24], out[24], kept[24], gone[24];
+	printf("  %s: asked %llu (%s out, %s in), served %llu (%s in, %s out), stored %s, pruned %s, %llu ms\n", when,
+	       (unsigned long long)v[0], rule_bytes(v[1], up, sizeof up), rule_bytes(v[2], down, sizeof down),
+	       (unsigned long long)v[3], rule_bytes(v[4], in, sizeof in), rule_bytes(v[5], out, sizeof out),
+	       rule_bytes(v[6], kept, sizeof kept), rule_bytes(v[7], gone, sizeof gone),
+	       (unsigned long long)(v[8] / 1000u));
+}
+
+/* THE ESTATE'S HOSTS, gathered whole before any is asked: a call made from
+ * inside the listing's walk would read its answer off the listing's. */
+static struct rule_hosts {
+	uint8_t (*keys)[32];
+	size_t n, cap;
+	int short_of_room;
+} g_rule_hosts;
+
+static void rule_host(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct rule_hosts *h = ctx;
+	if (h->n == h->cap) {
+		const size_t cap = h->cap ? 2 * h->cap : 64;
+		uint8_t (*more)[32] = realloc(h->keys, cap * sizeof *more);
+		if (!more) {
+			h->short_of_room = 1;
+			return;
+		}
+		h->keys = more;
+		h->cap = cap;
+	}
+	memcpy(h->keys[h->n++], e->host_pubkey, 32);
+}
+
+static int do_rule_load(const cli_opts_t *o) {
+	uint8_t host[32];
+	size_t total = 0, unreached = 0;
+	int rc;
+	if (o->estate && o->host) {
+		say("rule-load takes --estate or --host KEY, not both\n");
+		return 2;
+	}
+	if (o->host && (strlen(o->host) != 64 || hex_decode(o->host, host, sizeof host) != 0)) {
+		say("rule-load --host takes a host's key, 64 hex\n");
+		return 2;
+	}
+	g_rule_count = 0;
+	rc = fzn_rpc_rule_load(&g_call, o->host ? host : NULL, rule_add, NULL, &total);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (o->estate) {
+		g_rule_hosts.n = 0;
+		rc = fzn_rpc_siblings_each(&g_call, rule_host, &g_rule_hosts);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (g_rule_hosts.short_of_room) say("no room to hold every host of the estate: the sums leave some out\n");
+		for (size_t i = 0; i < g_rule_hosts.n; i++)
+			if (fzn_rpc_rule_load(&g_call, g_rule_hosts.keys[i], rule_add, NULL, &total) != FZN_RPC_OK) unreached++;
+	}
+	qsort(g_rules, g_rule_count, sizeof g_rules[0], rule_heavier);
+	if (!g_rule_count) printf("no rule has made any load%s yet\n", o->estate ? " on any host" : " here");
+	for (size_t i = 0; i < g_rule_count; i++) {
+		char label[4 * sizeof g_rules[i].r.label];
+		fzn_rpc_tty_escape(g_rules[i].r.label, strlen(g_rules[i].r.label), label, sizeof label);
+		printf("%s %s %s", g_rules[i].r.id, g_rules[i].r.cls, label[0] ? label : "(not held here)");
+		if (o->estate) printf("  (on %zu host%s)", g_rules[i].hosts, g_rules[i].hosts == 1 ? "" : "s");
+		printf("\n");
+		rule_print("last day", g_rules[i].r.day);
+		rule_print("last hour", g_rules[i].r.hour);
+	}
+	if (!o->estate && total > g_rule_count)
+		printf("%zu more rule(s) counted there, lighter, did not fit one answer\n", total - g_rule_count);
+	if (unreached) printf("%zu host(s) did not answer, and are not in these sums\n", unreached);
+	return 0;
 }
 
 static int do_status(void) {
@@ -8171,6 +8302,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			o->ids = 1;
 		} else if (strcmp(argv[i], "--whole") == 0) {
 			o->whole = 1;
+		} else if (strcmp(argv[i], "--estate") == 0) {
+			o->estate = 1;
 		} else if (strcmp(argv[i], "--fetch") == 0) {
 			o->fetch = 1;
 		} else if (strcmp(argv[i], "--public") == 0) {
@@ -9034,6 +9167,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "status") == 0) return do_status();
 	if (strcmp(cmd, "load-show") == 0) return do_load_show(o);
 	if (strcmp(cmd, "sync-load") == 0) return do_sync_load();
+	if (strcmp(cmd, "rule-load") == 0) return do_rule_load(o);
 	if (strcmp(cmd, "call-watch") == 0) return do_call_watch();
 	if (strcmp(cmd, "prekey-show") == 0) return do_prekey_show();
 	if (strcmp(cmd, "peer-list") == 0) return do_peer_list();

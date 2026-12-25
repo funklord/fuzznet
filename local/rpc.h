@@ -947,6 +947,24 @@ typedef struct fzn_rpc_job {
 typedef int (*fzn_rpc_job_fn)(void *ctx, const fzn_rpc_job_t *job);
 int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void *ctx);
 
+/* THE LOAD EACH RULE MAKES on one host, fuzznet sec 2068: the procedure
+ * `ruleload` asked of the node itself (`host` NULL) or of a host of its
+ * estate by its key, each rule handed to `each`, heaviest first, until it
+ * answers 0; `*total` (may be NULL) how many rules that host counts, of which
+ * as many as fit one answer come. A rule's id is the same on every host that
+ * holds it, so an estate's load is the sum by id. The counts in order: asks,
+ * bytes up and down, requests served for it, their bytes in and out, bytes
+ * stored and pruned, and loop microseconds. */
+#define FZN_RPC_RULE_COUNTS 9
+typedef struct fzn_rpc_rule_load {
+	char id[17];        /* 16 hex */
+	char cls[16];       /* retain, default, named, catalog, watch, call, alarm, unknown */
+	uint64_t day[FZN_RPC_RULE_COUNTS], hour[FZN_RPC_RULE_COUNTS], total[FZN_RPC_RULE_COUNTS];
+	char label[97];     /* the rule's words, cut; empty where it has none */
+} fzn_rpc_rule_load_t;
+typedef int (*fzn_rpc_rule_load_fn)(void *ctx, const fzn_rpc_rule_load_t *rule);
+int fzn_rpc_rule_load(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_rule_load_fn each, void *ctx, size_t *total);
+
 /* THE COPIES ANOTHER TRUMPS, sec 1704: every root of every duplicate group
  * but the group's trump, into *roots -- *n of them, the caller's to free,
  * NULL for none -- for a view that shows each group once, as its trump.

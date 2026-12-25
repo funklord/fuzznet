@@ -99,6 +99,47 @@ int main(void)
 	                         == FZN_CAUSE_ERR_ROOM,
 	      "an empty request is refused, and a short buffer is too small");
 
+	/* A RULE'S REQUEST, sec 2068: round the names' envelope, and round a
+	 * request bare. */
+	{
+		static const uint8_t rule[FZN_CAUSE_RULE_LEN] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+		static uint8_t names[FZN_CAUSE_OVERHEAD_MAX + 64u];
+		uint8_t got[FZN_CAUSE_RULE_LEN];
+		size_t names_len = 0;
+		int ruled = 0, named = 0;
+
+		CHECK(fzn_cause_wrap(&cause, &origin, request, sizeof(request), names, sizeof(names), &names_len)
+		              == FZN_CAUSE_OK
+		              && fzn_cause_wrap_rule(rule, names, names_len, env, sizeof(env), &len) == FZN_CAUSE_OK
+		              && len == 1u + FZN_CAUSE_RULE_LEN + 2u + names_len && env[0] == 28u
+		              && memcmp(env + 1, rule, sizeof(rule)) == 0
+		              && fzn_cause_open(env, len, got, &ruled, &c, &o, &named, &inner, &inner_len) == FZN_CAUSE_OK
+		              && ruled && named && memcmp(got, rule, sizeof(rule)) == 0 && same(&c, &cause)
+		              && same(&o, &origin) && inner_len == sizeof(request)
+		              && memcmp(inner, request, sizeof(request)) == 0,
+		      "a rule's request round the names' envelope gives the rule, both names and the request");
+		CHECK(fzn_cause_unwrap(env, len, &c, &o, &inner, &inner_len) == FZN_CAUSE_OK && same(&c, &cause)
+		              && inner_len == sizeof(request) && memcmp(inner, request, sizeof(request)) == 0,
+		      "and the names' reader takes both off, so every consumer reads it unchanged");
+		CHECK(fzn_cause_wrap_rule(rule, request, sizeof(request), env, sizeof(env), &len) == FZN_CAUSE_OK
+		              && fzn_cause_open(env, len, got, &ruled, &c, &o, &named, &inner, &inner_len) == FZN_CAUSE_OK
+		              && ruled && !named && c.program[0] == '\0' && inner_len == sizeof(request)
+		              && memcmp(inner, request, sizeof(request)) == 0,
+		      "round a bare request it gives the rule, no names, and the request");
+		CHECK(fzn_cause_open(names, names_len, got, &ruled, &c, &o, &named, &inner, &inner_len) == FZN_CAUSE_OK
+		              && !ruled && named,
+		      "the names' envelope alone is opened with no rule");
+		CHECK(fzn_cause_open(env, len - 1u, got, &ruled, &c, &o, &named, &inner, &inner_len)
+		              == FZN_CAUSE_ERR_MALFORMED
+		              && fzn_cause_open(env, len + 1u, got, &ruled, &c, &o, &named, &inner, &inner_len)
+		                         == FZN_CAUSE_ERR_MALFORMED,
+		      "a rule's request a byte short or a byte long is refused");
+		CHECK(fzn_cause_wrap_rule(rule, env, len, names, sizeof(names), &names_len) == FZN_CAUSE_OK
+		              && fzn_cause_open(names, names_len, got, &ruled, &c, &o, &named, &inner, &inner_len)
+		                         == FZN_CAUSE_ERR_MALFORMED,
+		      "a rule's request inside another is refused");
+	}
+
 	if (failures) {
 		fprintf(stderr, "cause_test: %d of %d checks failed\n", failures, checks);
 		return 1;

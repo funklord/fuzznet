@@ -3,3 +3,7 @@
 # the request "list note".
 
 fzn_cause_envelope wrapped 03 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 04 66 75 6E 6B 03 66 7A 70 00 00 00 09 00 00 01 8B CF E5 64 18 00 00 00 00 00 00 00 03 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 04 72 6F 6F 74 07 6E 65 74 63 66 67 64 00 00 00 01 00 00 01 8B CF E5 40 F0 00 00 00 00 00 00 00 01 00 09 6C 69 73 74 20 6E 6F 74 65
+
+# A rule's request, sec 2068: version 28, the rule 0102030405060708, around
+# the bare request "list note".
+fzn_cause_rule_envelope ruled 1C 01 02 03 04 05 06 07 08 00 09 6C 69 73 74 20 6E 6F 74 65

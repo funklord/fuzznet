@@ -1,0 +1,18 @@
+// The load one rule made here, as kept in persist slot FZN_PERSIST_RULE_LOAD,
+// keyed by the rule's id and 24 zero bytes: project.md sec 2068,
+// node/rule_load.h. Telemetry: lost, a rule's day is counted afresh.
+
+target buffer;
+endian big;
+
+struct rule_load_row {
+	u8   version [must_eq = 1];
+	u8   class [max = 7];                     // fzn_rule_class_t
+	u8   label_len [max = 96];
+	u8   label[label_len];                    // the rule's words for a person, cut
+	u64  hour;                                // hours since 1970 of hours[0..8]
+	u64  first_s;                             // when first counted, seconds since 1970
+	u64  last_s;                              // and last
+	u64  totals[9];                           // each count since first, fzn_rule_count_t's order
+	u64  hours[216];                          // 24 hours of the nine, newest first
+}

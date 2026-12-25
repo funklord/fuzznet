@@ -297,6 +297,11 @@ typedef struct fzn_reconcile_filer {
 	/* WHAT NEED NOT BE DONE AGAIN, or NULL: not for a kind whose lost items
 	 * are put back, which a peer may hold again in a minute. */
 	fzn_reconcile_settled_t *settled;
+	/* A BUCKET `wanted` TOOK, about to be fetched -- `begun` 1 -- and
+	 * fetched -- 0 -- sec 2068: what is asked between is for it, so the
+	 * kind can count it against the rule that wanted it. NULL where nobody
+	 * counts. */
+	void (*taking)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, int begun);
 } fzn_reconcile_filer_t;
 
 typedef struct fzn_reconcile_bucket_tally {

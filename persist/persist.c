@@ -555,6 +555,7 @@ int fzn_persist_slot_is_core(fzn_persist_slot_t slot)
 	case FZN_PERSIST_VISITED:
 	case FZN_PERSIST_POWER:
 	case FZN_PERSIST_LINE_FROM:
+	case FZN_PERSIST_RULE_LOAD:
 		return 0;
 	default:
 		return 1;	/* named or not: see persist.h */
@@ -569,6 +570,7 @@ fzn_rank_t fzn_persist_slot_rank(fzn_persist_slot_t slot)
 	case FZN_PERSIST_STREAM_RECORD:
 	case FZN_PERSIST_STREAM_HEAD:
 	case FZN_PERSIST_GROUP_LINE_WATER:
+	case FZN_PERSIST_RULE_LOAD:
 		return FZN_RANK_TRACE;
 	case FZN_PERSIST_NOTE_HISTORY:
 	case FZN_PERSIST_GROUP_LINE:

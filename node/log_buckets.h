@@ -138,6 +138,15 @@ uint64_t fzn_log_buckets_copy_max(const fzn_log_buckets_t *lb, const uint8_t sub
  */
 int fzn_log_buckets_verify_step(fzn_log_buckets_t *lb, fzn_node_apply_outcome_t *outcome);
 
+/* THE RULE THAT HOLDS `subject`'s MONTH HERE, sec 2068, as the fetch judges
+ * it: of the rules that reach `subject` -- this host's own, or the copy rules
+ * naming no source or naming it -- the first keep that covers the month, else
+ * a log policy that keeps; into `*rule`, 1. 0 where no rule does and the
+ * month is held by default, or is not held at all. What a copy costs is then
+ * that rule's, or the default's. */
+int fzn_log_buckets_holder(const fzn_log_buckets_t *lb, const uint8_t subject[32], uint32_t month,
+                           fzn_retain_rule_t *rule);
+
 /* Let go of the staging memory, and of a copy being verified, its file
  * removed. */
 void fzn_log_buckets_close(fzn_log_buckets_t *lb);

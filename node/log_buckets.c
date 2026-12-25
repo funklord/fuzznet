@@ -585,6 +585,46 @@ static int item_wanted(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_
 	return month_held(source, n, month, lb->now_us);
 }
 
+int fzn_log_buckets_holder(const fzn_log_buckets_t *lb, const uint8_t subject[32], uint32_t month,
+                           fzn_retain_rule_t *rule)
+{
+	static fzn_retain_rule_t source[FZN_RETAIN_RULES_MAX];
+	const fzn_retain_rule_t *rules;
+	uint64_t end_us, age;
+	size_t i, reach;
+
+	if (!lb || !subject || !rule)
+		return 0;
+	if (memcmp(subject, lb->self, 32u) == 0) {
+		rules = lb->own_rules;
+		reach = lb->own_rules ? lb->n_own : 0u;
+	} else {
+		if (!lb->copy_rules || lb->n_copy > FZN_RETAIN_RULES_MAX)
+			return 0;
+		reach = fzn_retain_select_source(lb->copy_rules, lb->n_copy, subject, source);
+		rules = source;
+	}
+	/* AS `month_held` JUDGES IT, the keep first: a keep holds what a prune
+	 * would let go. */
+	end_us = fzn_message_epoch_start(month + 1u) * 1000u;
+	age = lb->now_us > end_us ? lb->now_us - end_us : 0u;
+	for (i = 0; i < reach; i++) {
+		const fzn_retain_rule_t *r = &rules[i];
+
+		if (r->kind == FZN_RETAIN_KEEP && r->data == FZN_RETAIN_LOG && !fzn_retain_rule_selects_entries(r)
+		    && (r->limit != FZN_RETAIN_AGE || age <= r->value)) {
+			*rule = *r;
+			return 1;
+		}
+	}
+	for (i = 0; i < reach; i++)
+		if (rules[i].kind == FZN_RETAIN_POLICY && rules[i].data == FZN_RETAIN_LOG && !rules[i].drop) {
+			*rule = rules[i];
+			return 1;
+		}
+	return 0;
+}
+
 void fzn_log_buckets_filer(fzn_log_buckets_t *lb, fzn_reconcile_filer_t *out)
 {
 	if (!out)

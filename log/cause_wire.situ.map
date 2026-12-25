@@ -34,6 +34,12 @@ struct fzn_cause_envelope size=84..65870 mutate=Shifting address=Unstable repr=V
   fzn_cause_envelope.inner_len           offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   fzn_cause_envelope.inner               offset=Dynamic size=Bounded(1, 65535) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
 
+struct fzn_cause_rule_envelope size=12..65546 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_cause_rule_envelope.version        offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_cause_rule_envelope.rule           offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_cause_rule_envelope.inner_len      offset=AbsoluteStatic(0x09) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_cause_rule_envelope.inner          offset=AbsoluteStatic(0x0B) size=Bounded(1, 65535) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
 struct fzn_entry_name_record size=40..166 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   fzn_entry_name_record.machine          offset=AbsoluteStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_entry_name_record.user_len         offset=AbsoluteStatic(0x10) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord

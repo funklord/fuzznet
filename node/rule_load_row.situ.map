@@ -1,0 +1,23 @@
+# situ capability map v1
+# schema: rule_load_row.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct rule_load_row size=1827..1923 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  rule_load_row.version                  offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  rule_load_row.class                    offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  rule_load_row.label_len                offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  rule_load_row.label                    offset=AbsoluteStatic(0x03) size=Bounded(0, 96) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  rule_load_row.hour                     offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  rule_load_row.first_s                  offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  rule_load_row.last_s                   offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  rule_load_row.totals                   offset=Dynamic size=Fixed(72) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  rule_load_row.hours                    offset=Dynamic size=Fixed(1728) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable

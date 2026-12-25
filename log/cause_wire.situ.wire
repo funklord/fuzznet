@@ -28,6 +28,12 @@ struct fzn_cause_envelope size=84..65870
   ~         2         u16        inner_len  big min=1
   ~         1..65535  u8         inner  sized-by=inner_len
 
+struct fzn_cause_rule_envelope size=12..65546
+  @0x0000   1         u8         version  must_eq=28
+  @0x0001   8         u8         rule  big
+  @0x0009   2         u16        inner_len  big min=1
+  @0x000b   1..65535  u8         inner  sized-by=inner_len
+
 struct fzn_entry_name_record size=40..166
   @0x0000   16        u8         machine  big
   @0x0010   1         u8         user_len  min=1 max=64

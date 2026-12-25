@@ -79,6 +79,7 @@ typedef struct fzn_meter {
 	fzn_metric_t *room;
 	size_t room_cap;
 	uint64_t evicted_up[FZN_METER_FAMILIES], evicted_down[FZN_METER_FAMILIES];
+	uint64_t evicted_rule_up, evicted_rule_down;
 } fzn_meter_t;
 
 /* A FAMILY'S SUMS, its evicted rows' included: bytes up and down, the last
@@ -94,6 +95,15 @@ void fzn_meter_family_totals(const fzn_meter_t *m, fzn_meter_family_t family, ui
 void fzn_meter_count(fzn_meter_t *m, fzn_meter_family_t family, const char *peer,
                      const uint8_t *key, size_t key_len, uint64_t up, uint64_t down,
                      uint64_t now);
+
+/* BY THE RULE A REQUEST WAS MADE FOR, sec 2068, beside the peers' rows: `up`
+ * and `down` bytes under `meter/rule/up/ID` and `meter/rule/down/ID`, ID the
+ * rule's 16 hex (`node/rule_load.h`), at most FZN_METER_ROWS_MAX a direction,
+ * the least recently counted giving its place into `evicted_rule_*`. What
+ * `list transfer` lists is unchanged; `get rule-cost` reads the rates. */
+void fzn_meter_rule_count(fzn_meter_t *m, const char *rule_hex, uint64_t up, uint64_t down, uint64_t now);
+/* THE RULE'S LAST WINDOW, bytes a second each way; 0 for one not counted. */
+void fzn_meter_rule_rates(const fzn_meter_t *m, const char *rule_hex, uint64_t *rate_up, uint64_t *rate_down);
 
 /* ONE ROW AS `list transfer` SAYS IT, both forms' (sec 1177): the family,
  * the peer, the file's root where the row has one, the bytes and rates

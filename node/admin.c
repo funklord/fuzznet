@@ -3018,10 +3018,14 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 	if (req->payload) {
 		static fzn_opened_t inner;
 		fzn_entry_name_t cause, origin;
+		uint8_t rule[FZN_CAUSE_RULE_LEN];
+		int ruled = 0, named = 0;
 		const uint8_t *in = NULL;
 		size_t in_len = 0;
-		fzn_cause_err_t cerr = fzn_cause_unwrap(req->payload, req->payload_len, &cause,
-		                                        &origin, &in, &in_len);
+		/* AND THE RULE IT WAS MADE FOR, sec 2068, off with them: the daemon
+		 * counted what it serves against the rule before handing it here. */
+		fzn_cause_err_t cerr = fzn_cause_open(req->payload, req->payload_len, rule, &ruled, &cause,
+		                                      &origin, &named, &in, &in_len);
 
 		if (cerr == FZN_CAUSE_ERR_MALFORMED)
 			return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED,
@@ -3030,7 +3034,7 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 			inner = *req;
 			inner.payload = in;
 			inner.payload_len = in_len;
-			if (admin->caused)
+			if (admin->caused && named)
 				admin->caused(admin->caused_ctx, req->sender, &cause, &origin);
 			req = &inner;
 		}

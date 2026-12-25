@@ -26,3 +26,20 @@ struct fzn_cause_envelope {
 	u16                    inner_len [min = 1];
 	u8                     inner[inner_len];   // the request, as it would go bare
 }
+
+// THE RULE A REQUEST IS MADE FOR, sec 2068: the version 28, the rule's id --
+// eight bytes of a digest of what the rule says (node/rule_load.h) -- and
+// the request as it would go without it, which may be a version 3 envelope
+// with its names, or the request bare where the round has no name. The host
+// answering counts what it served against the rule, as the asker counts
+// what it asked, so one rule's load is read at both ends.
+//
+// A WIRE BREAK as sec 462's was, recorded rather than negotiated: a host
+// built before this answers a rule's request as one it does not know. Only
+// requests made for a rule carry it; every other goes as before.
+struct fzn_cause_rule_envelope {
+	u8                     version   [must_eq = 28];
+	u8                     rule[8];  // the rule's id
+	u16                    inner_len [min = 1];
+	u8                     inner[inner_len];   // the request, or its version 3 envelope
+}

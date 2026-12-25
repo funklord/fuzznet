@@ -8733,6 +8733,88 @@ int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void
 	return jobs_read(c, (char *)text, each, ctx);
 }
 
+/* ONE RULE'S COUNTS, nine numbers joined by commas. */
+static int rule_counts(const char *w, uint64_t out[FZN_RPC_RULE_COUNTS]) {
+	for (size_t k = 0; k < FZN_RPC_RULE_COUNTS; k++) {
+		char *end = NULL;
+		unsigned long long v;
+		if (*w < '0' || *w > '9') return 0;
+		v = strtoull(w, &end, 10);
+		if (!end || (k + 1 < FZN_RPC_RULE_COUNTS ? *end != ',' : *end != ' ')) return 0;
+		out[k] = v;
+		w = end + 1;
+	}
+	return 1;
+}
+
+/* THE RULES' LINES, `rules TOTAL` then `ID CLASS DAY HOUR TOTAL LABEL`. */
+static int rule_load_read(fzn_rpc_t *c, char *text, fzn_rpc_rule_load_fn each, void *ctx, size_t *total) {
+	char *line = text, *next;
+	unsigned long long n = 0;
+	if (sscanf(line, "rules %llu", &n) != 1) return unreadable(c);
+	if (total) *total = (size_t)n;
+	line = strchr(line, '\n');
+	for (line = line ? line + 1 : NULL; line && *line; line = next) {
+		fzn_rpc_rule_load_t r;
+		char *w[6], *p = line;
+		size_t k, len = 0;
+		next = strchr(line, '\n');
+		if (next) *next++ = '\0';
+		memset(&r, 0, sizeof r);
+		/* SIX WORDS: the id, the class, three sets of counts, the label. */
+		for (k = 0; k < 6; k++) {
+			w[k] = p;
+			p = k < 5 ? strchr(p, ' ') : NULL;
+			if (k < 5 && !p) return unreadable(c);
+			if (p) p++;
+		}
+		if (w[1] - w[0] != 17 || w[2] - w[1] - 1 >= (ptrdiff_t)sizeof r.cls) return unreadable(c);
+		memcpy(r.id, w[0], 16);
+		memcpy(r.cls, w[1], (size_t)(w[2] - w[1] - 1));
+		if (!rule_counts(w[2], r.day) || !rule_counts(w[3], r.hour) || !rule_counts(w[4], r.total))
+			return unreadable(c);
+		if (strcmp(w[5], "-") != 0
+		    && !fzn_unescape((const uint8_t *)w[5], strlen(w[5]), (uint8_t *)r.label, sizeof r.label - 1, &len))
+			return unreadable(c);
+		r.label[len] = '\0';
+		if (!each(ctx, &r)) break;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_rule_load(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_rule_load_fn each, void *ctx, size_t *total) {
+	static uint8_t text[8192];
+	size_t len = 0;
+	int asks_text = 0;
+	if (total) *total = 0;
+	if (!each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the rules to");
+	/* THE PROCEDURE CALLED IN BINARY, as `jobs` is (sec 1990); by `rrpc
+	 * ruleload` where the node speaks only text. */
+	const int brc = procedure_asked(c, host, "ruleload", NULL, 0, text, sizeof text - 1, &len, &asks_text);
+	if (!asks_text) {
+		if (brc != FZN_RPC_OK) return brc;
+		text[len] = '\0';
+		return rule_load_read(c, (char *)text, each, ctx, total);
+	}
+	{
+		char arg[96];
+		const char *rest = NULL;
+		size_t rest_len = 0;
+		int n = snprintf(arg, sizeof arg, "ruleload");
+		if (host) {
+			n += snprintf(arg + n, sizeof arg - (size_t)n, " at ");
+			for (size_t i = 0; i < 32; i++) n += snprintf(arg + n, sizeof arg - (size_t)n, "%02x", host[i]);
+		}
+		const int rc = fzn_rpc_node(c, "rrpc", arg, (size_t)n, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		while (rest_len && (rest[rest_len - 1] == '\n' || rest[rest_len - 1] == ' ')) rest_len--;
+		len = 0;
+		if (!fzn_unescape((const uint8_t *)rest, rest_len, text, sizeof text - 1, &len)) return unreadable(c);
+		text[len] = '\0';
+		return rule_load_read(c, (char *)text, each, ctx, total);
+	}
+}
+
 /* THE JOBS' LINES, `KIND DONE TOTAL UNIT SINCE WHAT`, each handed on. */
 static int jobs_read(fzn_rpc_t *c, char *text, fzn_rpc_job_fn each, void *ctx) {
 	for (char *line = text, *next; line && *line; line = next) {

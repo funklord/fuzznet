@@ -104107,3 +104107,76 @@ the CLI as it was, C says `ring ID audio ada also bea` and nothing more. The scr
 `call-watch-others-unsaid`, `hub-others-unsaid`, `attachment-name-terminal-codes` and
 `attachment-name-hiding-read` re-aimed at the lines as they now stand. fuzzypickles is told by
 the integrator.
+
+## 2068. The load each rule makes, counted against it, 2026-12-25 {#rule-load}
+
+Status:  settled 2026-12-25
+Decides: rule-load
+
+**The holder, 2026-12-25:** "We are likely to have estates with hundreds of machines and 2-4x as
+many hosts, are we working toward that end? That is why we need to be able to see the load created
+by a new rule, Possibly beforehand while editing it, or a warning before applying it. And
+evaluation and panic deactivation of impossible (too heavy) rules." The target is some 300
+machines, 1000 hosts and groups of 40 and more. This section is the first part: **seeing the load a
+rule makes once it runs**. The estimate before applying one, and budgets and suspension, build on
+it and read its ids and counts (`node/rule_load.h`).
+
+**What was missing.** The traffic meter (sec 685) counts bytes by family and peer, sync-load (sec
+966) queue lengths, and neither names a rule: a host told to keep every host's log copies, or to
+land a file on every machine, showed as `logs` bytes from many peers, and nothing said which rule
+asked for them.
+
+**Built:**
+
+- **A rule's id is what it says**: eight bytes of a SHA-256 of its class and its one spelling -- a
+  retention rule's `fzn_retain_text` -- so one rule has one id on every host that holds it, and the
+  estate's sums add up by id. A rule changed is a new rule. What no rule names but the build does
+  anyway -- a log copied because nothing says drop -- is counted against a **default** pseudo-rule
+  of its kind (`logs no rule lets go`), so the load nobody wrote a rule for is seen too.
+- **The rule travels with its requests.** The cause envelope family (sec 465) gains version 28,
+  `fzn_cause_rule_envelope` in `log/cause_wire.situ`: the rule's id, then the request -- itself the
+  version 3 envelope with its names where the round is named, bare where it is not.
+  `fzn_cause_unwrap` takes both off, so every consumer of the names reads it unchanged;
+  `fzn_cause_open` gives the rule too. Only a request made for a rule carries it. *A wire break*, as
+  sec 462's was: a host from before answers a rule's request as one it does not know.
+- **Counted at both ends.** `rule_enter` / `rule_leave` in fuzznetd mark the rule a piece of work is
+  for. Every request asked meanwhile carries the rule, and the asking host counts it -- asks, bytes
+  sent, its answer's bytes -- against the rule, in `rule-load` and in the meter beside the peers'
+  rows (`meter/rule/up|down/ID` on sec 1059's layer, with the meter's rate over its last five
+  seconds, `fzn_meter_rule_rates`). The host answering counts what it served for the rule:
+  requests, bytes in and out. The time its work held the round, from enter to leave, waits on
+  the network included, is the rule's too; what the loop serves while it waits is nobody's rule's.
+- **Stored bytes**: what a rule had kept here, counted when a copy lands, fetched or pushed.
+- **Windows**: 24 hourly buckets and a total. The last hour is this hour and the part of the one
+  before that sixty minutes still cover; the last day the 24.
+- **Kept across a restart** in persist slot FZN_PERSIST_RULE_LOAD (81, TRACE), one row a rule
+  (`node/rule_load_row.situ`, 1.8 KiB), only rows that changed, at most every five minutes and on
+  stopping. A row counted since the start before the kept one was read has it added, hour to hour.
+- **Bounded at 4096 rows**, the least recently counted giving its place and its totals into the
+  evicted ones: an id also comes off another host's request, and a peer naming ids at random must
+  not grow a host's memory. The rules a host holds are a few hundred at most.
+- **Read by** `list rule-load [FROM]` (heaviest first by the day's bytes, paged), `get rule-cost
+  ID`, and the procedure `ruleload` (a procedure's name is letters and digits alone), asked of this
+  host or of any host of the estate (`rrpc ruleload at HOST`, and in binary on the local leg, as
+  `jobs` is, sec 1990). The command line's
+  `fuzznet rule-load [--estate | --host KEY]` sums the estate's by id and says on how many hosts
+  each rule made load; `metric/log/rule` logs each rule's day under `metric/rule`, so the log's
+  gathering carries every host's to whoever reads the estate's (sec 1034).
+
+**Attributed so far: log copies** (secs 483, 571). The bucket exchange tells the kind when it takes
+a bucket and when it is done (`fzn_reconcile_filer_t.taking`); the daemon enters the rule that
+holds the month there (`fzn_log_buckets_holder`: the first keep that covers it, else a log policy
+that keeps, else the default), so a copy's fetch, its time and the bytes it lands are that rule's.
+
+**Not attributed yet**, each a `rule_enter` round its work and a class already named
+(`fzn_rule_class_t`): records and streams trims' pruned bytes (`fzn_node_records_trim` reports
+none per rule), message and attachment rules' fetches, named files (sec 1821, whose fetch runs in
+the files' steps after `named_pass` asks it), file catalog pulls (sec 2056), stream and load
+watches, calls at the estate or a group, alarms. A push carries no rule: the pusher does not know
+which of the receiver's rules wants it, so the receiver counts the bytes it kept and the pusher's
+sending is unattributed.
+
+*Rejected:* the rule's id in the version 3 envelope itself -- a round with no name (a build
+without a log file) would then send none; a rule's index or a store key as its id -- one rule
+would be many ids across the estate, and the sums would not add up; minute buckets for the hour
+-- 60 more counts a rule for a precision nobody asked.

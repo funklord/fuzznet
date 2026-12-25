@@ -106,6 +106,51 @@ situ_err_t fzn_cause_wire_fzn_cause_envelope_validate(situ_view_t view)
 	return fzn_cause_wire_fzn_cause_envelope_check(view, NULL);
 }
 
+situ_err_t fzn_cause_wire_fzn_cause_rule_envelope_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CAUSE_WIRE_FZN_CAUSE_RULE_ENVELOPE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_cause_rule_envelope.version [must_eq = 28] */
+	if (fzn_cause_wire_fzn_cause_rule_envelope_version_get(view) != 28) {
+		*which = FZN_CAUSE_WIRE_FZN_CAUSE_RULE_ENVELOPE_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_cause_rule_envelope.inner_len [min = 1] */
+	if (fzn_cause_wire_fzn_cause_rule_envelope_inner_len_get(view) < 1) {
+		*which = FZN_CAUSE_WIRE_FZN_CAUSE_RULE_ENVELOPE_INNER_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_cause_rule_envelope.inner: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 11u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 9u))))) {
+		*which = FZN_CAUSE_WIRE_FZN_CAUSE_RULE_ENVELOPE_INNER_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_cause_wire_fzn_cause_rule_envelope_validate(situ_view_t view)
+{
+	return fzn_cause_wire_fzn_cause_rule_envelope_check(view, NULL);
+}
+
 
 static situ_err_t fzn_cause_wire_fzn_cause_envelope_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
 {

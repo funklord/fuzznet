@@ -135,10 +135,35 @@ static void test_fzn_cause_envelope_wrapped(void **state)
 	situ_check_bytes(buf, vector_fzn_cause_envelope_wrapped, sizeof(buf));
 }
 
+/* fzn_cause_rule_envelope / ruled */
+static const uint8_t vector_fzn_cause_rule_envelope_ruled[20u] = {
+	0x1C, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x09, 0x6C, 0x69, 0x73, 0x74, 0x20, 0x6E, 0x6F, 0x74, 0x65,
+};
+
+static void test_fzn_cause_rule_envelope_ruled(void **state)
+{
+	uint8_t     buf[20u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_cause_rule_envelope_ruled, sizeof(buf));
+	situ_msg_init(&msg, buf, 20u);
+	situ_check_eq(fzn_cause_wire_fzn_cause_rule_envelope_view(&msg, 0, 20u, &view), SITU_OK);
+	situ_check_eq(fzn_cause_wire_fzn_cause_rule_envelope_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_cause_wire_fzn_cause_rule_envelope_version_set(view, fzn_cause_wire_fzn_cause_rule_envelope_version_get(view));
+	fzn_cause_wire_fzn_cause_rule_envelope_inner_len_set(&msg, view, fzn_cause_wire_fzn_cause_rule_envelope_inner_len_get(view));
+	situ_check_bytes(buf, vector_fzn_cause_rule_envelope_ruled, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
 		situ_check_case(test_fzn_cause_envelope_wrapped),
+		situ_check_case(test_fzn_cause_rule_envelope_ruled),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

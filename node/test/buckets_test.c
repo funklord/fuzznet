@@ -499,11 +499,38 @@ static void note_declined(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint
 /* WHAT B NOTES AS SETTLED, sec 1882, or NULL. */
 static fzn_reconcile_settled_t *remembering;
 
+/* THE BUCKETS TAKEN, sec 2068: begun and ended in pairs, round every ask the
+ * fetch makes -- what the kind counts against the rule that wanted it. */
+static struct {
+	size_t begun, ended, asks_inside, asks_at_begin;
+	int open;
+} taking;
+static size_t asks_so_far(void)
+{
+	return asked.asks;
+}
+
+static void note_taking(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, int begun)
+{
+	(void)ctx;
+	(void)subject;
+	(void)month;
+	if (begun) {
+		taking.begun++;
+		taking.open = 1;
+		taking.asks_at_begin = asks_so_far();
+	} else {
+		taking.ended++;
+		taking.open = 0;
+		taking.asks_inside += asks_so_far() - taking.asks_at_begin;
+	}
+}
+
 static fzn_reconcile_err_t round_b_from_a(fzn_reconcile_bucket_tally_t *t, size_t cap)
 {
 	static uint8_t reply[8192];
 	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL,
-		                        NULL,    NULL,          note_declined, remembering };
+		                        NULL,    NULL,          note_declined, remembering, note_taking };
 
 	asked.store = &store_a;
 	asked.cap = cap;
@@ -546,9 +573,13 @@ static void test_a_node_takes_a_peer_s_buckets(void)
 	all &= add_n(&A, s2, 731u, 200u, 25u) && add_n(&A, s2, 732u, 201u, 25u);
 	all &= add_n(&B, s1, 730u, 5u, 25u);
 	CHECK(all, "fixture: three buckets at A, one item of one at B");
+	memset(&taking, 0, sizeof(taking));
 	CHECK(round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.buckets == 3u && t.lacked == 71u
 	              && t.applied == 71u && t.refused == 0u,
 	      "B did not take the 71 items it lacked of three buckets");
+	CHECK(taking.begun == 3u && taking.ended == 3u && !taking.open && taking.asks_inside > 0u
+	              && taking.asks_inside + 1u == asked.asks,
+	      "each bucket taken is told begun and ended, round every ask but the listing (sec 2068)");
 	CHECK(same_buckets(), "after a round B's buckets are not A's");
 	CHECK(round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.buckets == 0u && t.lacked == 0u,
 	      "a second round found something to take");
@@ -713,7 +744,7 @@ static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
                 size_t reply_cap, size_t *reply_len)
 {
 	static uint8_t copy[FZN_RECONCILE_ITEM_PUT_HEAD_LEN + FZN_RECONCILE_PIECE_MAX];
-	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_server_t srv;
 	size_t n;
 
@@ -797,7 +828,7 @@ static void test_what_is_settled_is_not_asked_again(void)
 {
 	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
 	fzn_reconcile_settled_t settled;
-	fzn_reconcile_filer_t pushing = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, &settled };
+	fzn_reconcile_filer_t pushing = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, &settled, NULL };
 	uint8_t s[FZN_PUBKEY_LEN], ids[40][FZN_BUCKETS_ID_LEN];
 	fzn_reconcile_bucket_tally_t t;
 	uint64_t total = 0;
@@ -887,7 +918,7 @@ static int to_b_counted(void *ctx, const uint8_t *request, size_t request_len, u
 static int round_of_a(fzn_reconcile_settled_t *settled, fzn_reconcile_bucket_tally_t *took, fzn_reconcile_bucket_tally_t *gave)
 {
 	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
-	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, settled };
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, settled, NULL };
 
 	ids_listed = 0;
 	asked.store = &store_b;
@@ -1157,9 +1188,9 @@ static fzn_node_apply_outcome_t large_file(void *ctx, const uint8_t subject[FZN_
 }
 
 static const fzn_reconcile_filer_t LARGE_A = { large_file, NULL, &large_a, large_stage,
-	                                       large_finish, large_read, NULL, NULL };
+	                                       large_finish, large_read, NULL, NULL, NULL };
 static const fzn_reconcile_filer_t LARGE_B = { large_file, NULL, &large_b, large_stage,
-	                                       large_finish, large_read, NULL, NULL };
+	                                       large_finish, large_read, NULL, NULL, NULL };
 
 /* A ASKED BY B, serving its large items through its kind. */
 static int large_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -1245,7 +1276,7 @@ static void test_large_items_pulled_and_pushed(void)
 {
 	static uint8_t reply[8192];
 	uint8_t s1[FZN_PUBKEY_LEN], id[FZN_BUCKETS_ID_LEN];
-	fzn_reconcile_filer_t no_large = { large_file, NULL, &large_b, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t no_large = { large_file, NULL, &large_b, NULL, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_bucket_tally_t t;
 	fzn_bucket_t a, b;
 	fzn_reconcile_err_t err;

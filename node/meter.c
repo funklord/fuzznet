@@ -47,7 +47,7 @@ fzn_meter_family_t fzn_meter_family_of(const uint8_t *payload, size_t len,
 	if (!payload || !len)
 		return FZN_METER_OTHER;
 	/* A CAUSE ENVELOPE IS WHAT IS INSIDE IT. */
-	if (payload[0] == FZN_CMD_CAUSE
+	if ((payload[0] == FZN_CMD_CAUSE || payload[0] == FZN_CMD_RULE)
 	    && fzn_cause_unwrap(payload, len, &cause, &origin, &inner, &inner_len) == FZN_CAUSE_OK
 	    && inner && inner != payload)
 		return fzn_meter_family_of(inner, inner_len, key, key_len);
@@ -184,6 +184,45 @@ void fzn_meter_count(fzn_meter_t *m, fzn_meter_family_t family, const char *peer
 		key_len = 0;
 	count_dir(m, family, "up", peer, key, key_len, up, now, &m->evicted_up[family]);
 	count_dir(m, family, "down", peer, key, key_len, down, now, &m->evicted_down[family]);
+}
+
+void fzn_meter_rule_count(fzn_meter_t *m, const char *rule_hex, uint64_t up, uint64_t down, uint64_t now)
+{
+	static const char *const DIRS[2] = { "up", "down" };
+	const uint64_t bytes[2] = { up, down };
+	size_t d;
+
+	if (!m || !rule_hex || strlen(rule_hex) != 16u || strspn(rule_hex, "0123456789abcdef") != 16u)
+		return;
+	for (d = 0; d < 2u; d++) {
+		char name[FZN_METRIC_NAME_MAX + 1u], within[24];
+		uint64_t gone = 0;
+
+		if (!bytes[d] || !room(m))
+			continue;
+		(void)snprintf(within, sizeof(within), "meter/rule/%s/", DIRS[d]);
+		(void)snprintf(name, sizeof(name), "%s%s", within, rule_hex);
+		if (!fzn_metrics_open_within(&m->metrics, name, 0u, within, FZN_METER_ROWS_MAX, &gone))
+			continue;
+		*(d ? &m->evicted_rule_down : &m->evicted_rule_up) += gone;
+		(void)fzn_metrics_count(&m->metrics, name, bytes[d], now * 1000u);
+	}
+}
+
+void fzn_meter_rule_rates(const fzn_meter_t *m, const char *rule_hex, uint64_t *rate_up, uint64_t *rate_down)
+{
+	char name[FZN_METRIC_NAME_MAX + 1u];
+	const fzn_metric_t *r;
+
+	*rate_up = *rate_down = 0;
+	if (!m || !rule_hex || !m->metrics.rows)
+		return;
+	(void)snprintf(name, sizeof(name), "meter/rule/up/%s", rule_hex);
+	if ((r = fzn_metrics_get(&m->metrics, name)) != NULL)
+		*rate_up = r->rate;
+	(void)snprintf(name, sizeof(name), "meter/rule/down/%s", rule_hex);
+	if ((r = fzn_metrics_get(&m->metrics, name)) != NULL)
+		*rate_down = r->rate;
 }
 
 /* A ROW, `meter/FAMILY/up|down/REST`, of `family`: its direction, 1 up, 0 down,

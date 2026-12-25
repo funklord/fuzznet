@@ -468,13 +468,17 @@ typedef enum fzn_persist_slot {
 	 * lost, a device taken out is not told of what it sent here. Kept by
 	 * fuzznetd (`node/daemon.c`). sec 2043. */
 	FZN_PERSIST_LINE_FROM = 80u,
+	/* Per rule, keyed by its id (`node/rule_load.h`) and 24 zero bytes: the
+	 * load it made here, by the hour for a day and in total. TRACE: lost, a
+	 * rule's load is counted afresh. Kept by fuzznetd. sec 2068. */
+	FZN_PERSIST_RULE_LOAD = 81u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 81u
+#define FZN_PERSIST_SLOT_END 82u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

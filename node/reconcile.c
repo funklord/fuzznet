@@ -1648,8 +1648,12 @@ fzn_reconcile_err_t fzn_reconcile_buckets(const fzn_buckets_t *b, fzn_buckets_ki
 			{
 				const size_t lacked_before = tally->lacked, nothing_before = tally->nothing;
 
+				if (filer->taking)
+					filer->taking(filer->ctx, page[i].subject, page[i].month, 1);
 				err = take_bucket(b, kind, filer, page[i].subject, page[i].month, ask, ask_ctx,
 				                  reply, reply_cap, tally);
+				if (filer->taking)
+					filer->taking(filer->ctx, page[i].subject, page[i].month, 0);
 				if (err != FZN_RECONCILE_OK)
 					return err;
 				/* NOTHING TO TAKE, every id accounted for. */
