@@ -913,7 +913,10 @@ static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const u
 	/* ONE NO LONGER LISTED -- a leaver's -- hands it to the first host listed. */
 	if (!keyer || !fzn_group_host(held, keyer))
 		keyer = held->n_hosts ? held->hosts[0].key : self;
-	if (memcmp(keyer, self, FZN_PUBKEY_LEN) == 0 || !g->clock)
+	/* THE KEYER WAITING AS THE OTHERS DO, on a faults build told FZN_TUNE_GROUP_KEYER_WAITS:
+	 * as a host after sec 2040 whose own KEYS act lost the epoch to a host of a build
+	 * before it, which keys at once (sec 2076's test). */
+	if ((memcmp(keyer, self, FZN_PUBKEY_LEN) == 0 && !FZN_TUNE("GROUP_KEYER_WAITS", 0u, 1u)) || !g->clock)
 		return 1;
 	while (rank < held->n_hosts && memcmp(held->hosts[rank].key, self, FZN_PUBKEY_LEN) != 0)
 		rank++;

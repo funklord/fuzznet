@@ -938,6 +938,126 @@ static void test_an_add_names_the_hosts_it_carries(void)
 	      "an ADD naming no host named one");
 }
 
+/* THE GROUP ROW KEPT, its bytes, as the store holds it. */
+static size_t group_row(const uint8_t *id)
+{
+	size_t i;
+
+	for (i = 0; i < ROWS; i++)
+		if (rows[i].used && rows[i].slot == FZN_PERSIST_GROUP && memcmp(rows[i].subject, id, 32u) == 0)
+			return i;
+	return ROWS;
+}
+
+/* `g` KEPT AS A BUILD BEFORE THIS ONE KEPT IT, sec 2076: at version 3, the layout
+ * this build's 4 shares, or at 2, without the hosts taken out. */
+static void keep_as_before(const fzn_group_t *g, uint8_t version)
+{
+	size_t r;
+
+	(void)fzn_group_log_put(&STORE, g);
+	r = group_row(g->id);
+	if (r == ROWS)
+		return;
+	rows[r].bytes[0] = version;
+	if (version == 2u && g->n_outs == 0u)
+		rows[r].len -= 2u;
+}
+
+/* ACT `a` FILED AT ITS PLACE as a build before this one took it, unjudged. */
+static void file_act(const uint8_t *id, const fzn_group_act_t *a)
+{
+	uint8_t in[36], subject[32], bytes[FZN_GROUP_ACT_MAX];
+	size_t n = 0;
+
+	memcpy(in, id, 32u);
+	in[32] = (uint8_t)(a->seq >> 24);
+	in[33] = (uint8_t)(a->seq >> 16);
+	in[34] = (uint8_t)(a->seq >> 8);
+	in[35] = (uint8_t)a->seq;
+	(void)stub_hash(NULL, subject, 32u, in, sizeof(in));
+	(void)fzn_group_act_encode(a, bytes, sizeof(bytes), &n);
+	(void)mem_save(NULL, FZN_PERSIST_GROUP_ACT, subject, bytes, n);
+}
+
+/* A GROUP KEPT BY AN EARLIER BUILD IS READ ANEW FROM ITS ACTS, sec 2076: one before sec
+ * 2040 took an ADD naming the member's host without listing it, and this build went on
+ * from what it kept and refused every KEYS act sealed to that host for good. Read once,
+ * at 2 or 3: the host listed as the ADD says. An act these rules refuse cuts the log back
+ * before it, as a lost fork does; an act not held keeps the group as it was. */
+static void test_a_group_kept_before_is_read_anew(void)
+{
+	fzn_group_act_t create, a;
+	static fzn_group_t g, old, was, now;
+	fzn_group_offer_t did;
+	fzn_group_reread_t reread;
+	fzn_contact_device_t d2;
+	uint8_t nonce[32], id[32], bytes[FZN_GROUP_ACT_MAX];
+	uint32_t at = 0;
+	size_t dropped, cut = 0, n = 0, before;
+	uint8_t version;
+
+	for (version = 2u; version <= 3u; version++) {
+		memset(rows, 0, sizeof(rows));
+		memset(nonce, 0x08 + version, sizeof(nonce));
+		act(&create, FZN_GROUP_ACT_CREATE, 0x11u, NULL, 0u, NULL, nonce);
+		(void)offer(&create, &did, &dropped);
+		hash_of(&create, id);
+		(void)fzn_group_log_get(&STORE, id, &g);
+		device_of(&d2, 0x22u);
+		add_carrying(&a, 0x11u, &g, 0x22u, &d2, 1u);
+		(void)offer(&a, &did, &dropped);
+		(void)fzn_group_log_get(&STORE, id, &g);
+		/* AS THE OLD BUILD KEPT IT: the member, the epoch, and not their host. */
+		old = g;
+		old.n_hosts = 1u;
+		keep_as_before(&old, version);
+		CHECK(fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.n_hosts == 1u,
+		      "a group kept by an earlier build did not read as it was kept");
+		CHECK(fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
+		              && reread == FZN_GROUP_REREAD_READ && at == 2u && cut == 0u && was.n_hosts == 1u
+		              && now.n_hosts == 2u && fzn_group_host(&now, fzn_contact_device_key(&d2))
+		              && !fzn_group_host(&was, fzn_contact_device_key(&d2)),
+		      version == 2u ? "a group kept at 2 was not read anew with the host its ADD named"
+		                    : "a group kept at 3 was not read anew with the host its ADD named");
+		CHECK(fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.n_hosts == 2u && g.seq == 2u
+		              && fzn_group_host(&g, fzn_contact_device_key(&d2)),
+		      "the group read anew was not kept as its acts say");
+		CHECK(fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
+		              && reread == FZN_GROUP_REREAD_NONE,
+		      "a group kept by this build was read anew again");
+	}
+	/* AN ACT THESE RULES REFUSE, taken before: the log cut back before it. */
+	(void)fzn_group_log_get(&STORE, id, &g);
+	act(&a, FZN_GROUP_ACT_ADD, 0x11u, id, g.seq, g.head, d2.owner);
+	file_act(id, &a);
+	old = g;
+	old.seq++;
+	hash_of(&a, old.head);
+	keep_as_before(&old, 3u);
+	before = n_dropped;
+	CHECK(fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
+	              && reread == FZN_GROUP_REREAD_CUT && at == 2u && cut == 1u && n_dropped == before + 1u
+	              && fzn_group_log_act(&OPS, id, 2u, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_ERR_ABSENT
+	              && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.seq == 2u,
+	      "an act these rules refuse, taken by an earlier build, did not cut the log back before it");
+	/* AN ACT NOT HELD: kept as it was, and not read again. */
+	old = g;
+	old.seq++;
+	old.n_hosts = 1u;
+	keep_as_before(&old, 3u);
+	CHECK(fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
+	              && reread == FZN_GROUP_REREAD_KEPT && at == 2u
+	              && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.seq == 3u && g.n_hosts == 1u,
+	      "a group whose act is not held was not kept as it was");
+	CHECK(fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
+	              && reread == FZN_GROUP_REREAD_NONE,
+	      "a group kept as it was was read again");
+	CHECK(fzn_group_log_reread(NULL, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_ERR_MALFORMED
+	              && fzn_group_log_reread(&OPS, nonce, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_ERR_ABSENT,
+	      "a null, or a group not held");
+}
+
 /* WHO THE TEST'S PERSON TOOK OUT, and since when (0: no time known), sec 2051. */
 static int out_on;
 static uint8_t out_key[32];
@@ -1141,6 +1261,7 @@ int main(void)
 	test_a_backfill_goes_newest_first_and_not_when_off();
 	test_the_log_reads_back();
 	test_an_add_names_the_hosts_it_carries();
+	test_a_group_kept_before_is_read_anew();
 	test_a_device_taken_out_acts_no_more();
 	test_every_group_held_is_listed();
 	if (failures) {

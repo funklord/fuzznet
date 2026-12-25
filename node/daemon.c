@@ -24781,6 +24781,72 @@ static void group_cut_out(const uint8_t id[FZN_GROUP_ID_LEN])
 		    hex, (unsigned long)judged, cut);
 }
 
+/* EVERY GROUP KEPT BY AN EARLIER BUILD, READ ANEW FROM ITS ACTS, sec 2076, once at start.
+ * A build before sec 2040 took an ADD naming the member's hosts without listing them and
+ * then refused every KEYS act sealed to them; updated, this host went on from that and
+ * never read the act again, so the newcomer's every line waited here for a host the rest
+ * of the group lists -- fuzzypickles' walk from 0.10-014, two runs in three. A host the
+ * reading lists that the group kept did not has its lines looked at again from the first
+ * held: the old build passed them over and marked them filed. A line filed already is
+ * not filed twice (`fzn_messages_import` writes nothing for an id it holds). */
+static void groups_reread(void)
+{
+	static fzn_group_held_t held_room;
+	static fzn_group_t *was_room, *now_room;
+	fzn_group_t *const was = group_room(&was_room), *const now = group_room(&now_room);
+	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
+	size_t n = 0, i, k, cut, relisted;
+	uint32_t at;
+	fzn_group_reread_t did;
+	fzn_group_log_err_t err;
+
+	if (!node_groups.log.store || !group_lines.store)
+		return;
+	if (!was || !now) {
+		say(FZN_ENTRY_WARNING, "node/groups", "no memory to read groups kept by an earlier build anew: "
+		    "read anew at the next start");
+		return;
+	}
+	if (!groups_held(&held_room, &ids, &n)) {
+		say(FZN_ENTRY_WARNING, "node/groups", "the groups held would not list: none read anew from its acts");
+		return;
+	}
+	for (i = 0; i < n; i++) {
+		err = fzn_group_log_reread(&node_groups.log, ids[i], was, now, &did, &at, &cut);
+		if (err != FZN_GROUP_LOG_OK) {
+			say(FZN_ENTRY_WARNING, "node/groups", "group %.2x%.2x%.2x%.2x, kept by an earlier build, not read anew "
+			    "from its acts: %s", ids[i][0], ids[i][1], ids[i][2], ids[i][3], fzn_group_log_err_str(err));
+			continue;
+		}
+		if (did == FZN_GROUP_REREAD_NONE)
+			continue;
+		if (did == FZN_GROUP_REREAD_KEPT) {
+			say(FZN_ENTRY_WARNING, "node/groups", "group %.2x%.2x%.2x%.2x, kept by an earlier build, kept as it "
+			    "was: its act at place %lu is not held or will not read, of %lu", ids[i][0], ids[i][1], ids[i][2],
+			    ids[i][3], (unsigned long)at, (unsigned long)was->seq);
+			continue;
+		}
+		/* EACH HOST LISTED NOW AND NOT THEN, its lines looked at again. */
+		relisted = 0;
+		for (k = 0; k < now->n_hosts; k++) {
+			if (fzn_group_host(was, now->hosts[k].key))
+				continue;
+			relisted++;
+			if (fzn_group_lines_filed(&group_lines, ids[i], now->hosts[k].key, 0u) == FZN_GROUP_LINES_OK)
+				say(FZN_ENTRY_NOTE, "node/groups", "group %.2x%.2x%.2x%.2x lists host %.2x%.2x%.2x%.2x of member "
+				    "%.2x%.2x%.2x%.2x, read anew, which the earlier build did not: its lines held are looked at "
+				    "again", ids[i][0], ids[i][1], ids[i][2], ids[i][3], now->hosts[k].key[0],
+				    now->hosts[k].key[1], now->hosts[k].key[2], now->hosts[k].key[3], now->hosts[k].owner[0],
+				    now->hosts[k].owner[1], now->hosts[k].owner[2], now->hosts[k].owner[3]);
+		}
+		say(did == FZN_GROUP_REREAD_CUT || relisted || now->epoch != was->epoch ? FZN_ENTRY_NOTE : FZN_ENTRY_INFO,
+		    "node/groups", "group %.2x%.2x%.2x%.2x read anew from its acts, kept by an earlier build: %lu act(s) "
+		    "read, %zu cut as these rules refuse the first of them; epoch %u (kept %u), %zu host(s) (kept %zu), %zu "
+		    "listed anew", ids[i][0], ids[i][1], ids[i][2], ids[i][3], (unsigned long)at, cut,
+		    (unsigned)now->epoch, (unsigned)was->epoch, now->n_hosts, was->n_hosts, relisted);
+	}
+}
+
 static void member_targets_build(uint64_t now)
 {
 	static fzn_group_held_t ids_room;
@@ -57824,6 +57890,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			node_groups.lines = &group_lines;
 			/* A HOST ITS OWN PERSON TOOK OUT, sealed nothing here, sec 2052. */
 			node_groups.host_out = group_host_taken_out;
+			/* GROUPS KEPT BY AN EARLIER BUILD read anew from their acts,
+			 * sec 2076. */
+			groups_reread();
 			/* APP STREAMS, sec 632. */
 			node_streams.store = node_apply.store;
 			node_streams.hash = &hash_ops;

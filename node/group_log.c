@@ -525,8 +525,9 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 /* ---- the group, as the store keeps it ----------------------------------- */
 
 /* 3 adds the hosts taken out (sec 2052) at the end; a 2 is read as having
- * none. */
-#define GROUP_VERSION 3u
+ * none. 4 is 3's layout, written by a build that reads an ADD's hosts (sec
+ * 2040): a group kept at 2 or 3 is read anew from its acts once, sec 2076. */
+#define GROUP_VERSION 4u
 #define HOST_LEN (2u * FZN_PUBKEY_LEN + 4u * 4u)
 #define PROPOSAL_LEN (32u + 1u + FZN_PUBKEY_LEN + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN)
 #define GROUP_BYTES_MAX                                                                    \
@@ -601,7 +602,7 @@ static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 	return at;
 }
 
-static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g)
+static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g, uint8_t *kept_at)
 {
 	size_t at = 0, k, n;
 	uint8_t version;
@@ -616,8 +617,10 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g)
 	} while (0)
 	NEED(1u + FZN_GROUP_ID_LEN + 4u + 32u + 4u + 1u + 2u);
 	version = in[at++];
-	if (version != GROUP_VERSION && version != 2u)
+	if (version < 2u || version > GROUP_VERSION)
 		return 0;
+	if (kept_at)
+		*kept_at = version;
 	memcpy(g->id, in + at, FZN_GROUP_ID_LEN);
 	at += FZN_GROUP_ID_LEN;
 	g->seq = fzn_get_be32(in + at);
@@ -762,7 +765,7 @@ fzn_group_log_err_t fzn_group_log_get(const fzn_persist_ops_t *store,
 		return FZN_GROUP_LOG_ERR_BACKEND;
 	if (!store->load(store->ctx, FZN_PERSIST_GROUP, id, bytes, GROUP_BYTES_MAX, &n))
 		return FZN_GROUP_LOG_ERR_ABSENT;
-	return group_decode(bytes, n, out) ? FZN_GROUP_LOG_OK : FZN_GROUP_LOG_ERR_BACKEND;
+	return group_decode(bytes, n, out, NULL) ? FZN_GROUP_LOG_OK : FZN_GROUP_LOG_ERR_BACKEND;
 }
 
 fzn_group_log_err_t fzn_group_log_list(const fzn_persist_ops_t *store,
@@ -1011,6 +1014,73 @@ fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const 
 	}
 	*cut = g->seq - first;
 	*judged = first;
+	return FZN_GROUP_LOG_OK;
+}
+
+fzn_group_log_err_t fzn_group_log_reread(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN],
+                                         fzn_group_t *was, fzn_group_t *now, fzn_group_reread_t *did,
+                                         uint32_t *at, size_t *cut)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	uint8_t *kept, subject[FZN_PUBKEY_LEN], hash[32], version = 0;
+	size_t n = 0;
+	uint32_t s;
+	fzn_group_log_err_t err = FZN_GROUP_LOG_OK;
+
+	if (!ops || !ops->store || !ops->store->load || !ops->store->save || !ops->hash || !id || !was || !now
+	    || !did || !at || !cut)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	*did = FZN_GROUP_REREAD_NONE;
+	*at = 0;
+	*cut = 0;
+	if (!(kept = group_bytes()))
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	if (!ops->store->load(ops->store->ctx, FZN_PERSIST_GROUP, id, kept, GROUP_BYTES_MAX, &n))
+		return FZN_GROUP_LOG_ERR_ABSENT;
+	if (!group_decode(kept, n, was, &version))
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	if (version >= GROUP_VERSION)
+		return FZN_GROUP_LOG_OK;
+	/* EVERY ACT AGAIN, from the first, as a fork is judged: the group as these
+	 * rules read its log. An act not held, or not read, keeps the group as it
+	 * was kept -- a log is not cut for a store's fault. */
+	group_clear(now);
+	for (s = 0; s < was->seq; s++) {
+		if (fzn_group_log_act(ops, id, s, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK
+		    || fzn_group_act_decode(bytes, n, &a) != FZN_GROUP_ACT_OK
+		    || fzn_group_act_hash(&a, ops->hash, hash) != FZN_GROUP_ACT_OK) {
+			*did = FZN_GROUP_REREAD_KEPT;
+			*at = s;
+			return group_save(ops->store, was);
+		}
+		if ((err = fzn_group_apply(now, &a, hash)) != FZN_GROUP_LOG_OK)
+			break;
+	}
+	*at = s;
+	if (s == was->seq) {
+		*did = FZN_GROUP_REREAD_READ;
+		return group_save(ops->store, now);
+	}
+	/* AN ACT THESE RULES REFUSE, taken by the build before: the log cut back to
+	 * the act before it, as a fork lost there is, and every act from it on
+	 * reported to `ops->dropped` -- this host's own made again on the head kept,
+	 * the others' fetched again as the group's hosts hold them. */
+	if (s == 0u) {
+		*did = FZN_GROUP_REREAD_KEPT;
+		return group_save(ops->store, was);
+	}
+	err = group_save(ops->store, now);
+	if (err != FZN_GROUP_LOG_OK)
+		return err;
+	*did = FZN_GROUP_REREAD_CUT;
+	for (; s < was->seq; s++) {
+		if (ops->dropped && fzn_group_log_act(ops, id, s, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK)
+			ops->dropped(ops->dropped_ctx, bytes, n);
+		if (ops->store->remove && act_subject(ops, id, s, subject))
+			(void)ops->store->remove(ops->store->ctx, FZN_PERSIST_GROUP_ACT, subject);
+		(*cut)++;
+	}
 	return FZN_GROUP_LOG_OK;
 }
 

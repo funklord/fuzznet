@@ -2669,7 +2669,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
-.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -9588,6 +9588,19 @@ livecheck-versions: $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	 || { echo "livecheck-versions: OLD_BUILD must name a build of $(CALL_OLD_REV) holding fuzznetd and fuzznet; the Makefile says how" >&2; exit 2; }
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_call_versions.py $(FUZZNETD) $(BUILD_DIR)/fuzznet \
 	 $(OLD_BUILD)/fuzznetd $(OLD_BUILD)/fuzznet
+
+# A MEMBER ADDED WHILE A HOST IS OLD, AND THAT HOST UPDATED, sec 2076: the old
+# host took an ADD naming the newcomer's hosts without listing them, and once
+# updated must read the group anew from its acts. OLD_BUILD as above, built
+# from UPGRADE_OLD_REV -- fuzzypickles' 0.10-014 -- or any commit before sec
+# 2040 (CALL_OLD_REV is one).
+UPGRADE_OLD_REV ?= 1f1cd534b4fa31eeee8e79aa3099183254fe26c8
+# The faults build, whose FZN_TUNE_GROUP_KEYER_WAITS lets the old host's KEYS act
+# win the new epoch, as it did in fuzzypickles' walk, rather than by the hashes.
+livecheck-upgrade: fuzznetd-faults
+	@test -n "$(OLD_BUILD)" && test -x "$(OLD_BUILD)/fuzznetd" \
+	 || { echo "livecheck-upgrade: OLD_BUILD must name a build of $(UPGRADE_OLD_REV) holding fuzznetd; the Makefile says how" >&2; exit 2; }
+	@TMPDIR=/dev/shm timeout 900 python3 tool/live_group_upgrade.py $(BUILD_DIR)/faults/fuzznetd $(OLD_BUILD)/fuzznetd
 
 # THE EMBEDDED PROFILE, sec 922: nearly everything off, `FZN_NOTES=1` and its like
 # bringing back what a board needs. Held to what the lean build is held to, and to

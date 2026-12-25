@@ -250,6 +250,28 @@ fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const 
 fzn_group_log_err_t fzn_group_log_get(const fzn_persist_ops_t *store,
                                       const uint8_t id[FZN_GROUP_ID_LEN], fzn_group_t *out);
 
+/* What reading a group anew did, sec 2076. */
+typedef enum fzn_group_reread {
+	FZN_GROUP_REREAD_NONE = 0, /* kept by this build already: nothing read */
+	FZN_GROUP_REREAD_READ = 1, /* every act read again, the group kept as they say */
+	FZN_GROUP_REREAD_CUT = 2,  /* an act these rules refuse: the log cut back before it */
+	FZN_GROUP_REREAD_KEPT = 3  /* an act not held or not read: kept as it was */
+} fzn_group_reread_t;
+
+/* A GROUP KEPT BY AN EARLIER BUILD, READ ANEW FROM ITS ACTS, sec 2076: once,
+ * where the store holds it at a version before this build's. A build before
+ * sec 2040 took an ADD naming the member's hosts without listing them, and a
+ * group is never derived from its acts again but where a fork is judged, so
+ * every KEYS act sealed to such a host was refused there for good, after an
+ * update too. `was` gets the group as kept and `now` as its acts say, each
+ * the caller's room. `*did` says what came of it; `*at` the place the reading
+ * reached; `*cut` how many acts went on CUT, each reported to `ops->dropped`
+ * as a fork's are. Kept at this build's version whatever came of it, so it
+ * is read once. */
+fzn_group_log_err_t fzn_group_log_reread(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN],
+                                         fzn_group_t *was, fzn_group_t *now, fzn_group_reread_t *did,
+                                         uint32_t *at, size_t *cut);
+
 /* The act at place `seq` of group `id`, as its bytes. */
 fzn_group_log_err_t fzn_group_log_act(const fzn_group_log_ops_t *ops,
                                       const uint8_t id[FZN_GROUP_ID_LEN], uint32_t seq,

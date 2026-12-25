@@ -102264,3 +102264,73 @@ differences; `make schema` passes against the installed 1.20. Sabotage:
 `permit-walk-rules-counted` and `permit-walk-none-seen` in the generated walk,
 `situ-element-past-2-32-wraps` in the vendored runtime, each applied by hand and
 caught.
+
+## 2076. A group kept by a build before sec 2040 is read anew from its acts once, 2026-12-25 {#group-read-anew}
+
+Status:  settled 2026-12-25
+Decides: group-read-anew
+
+fuzzypickles' walk from 0.10-014 (fuzznet 1f1cd534) to 41f9f598, a release blocker for
+their 0.10-015: ada updated, bo and cy on the old build, ada adds dee. In two walks of three
+bo and cy never filed a line of dee's -- not while old, not once both were updated, nor any
+later -- and nobody was told. Old bo: "passed over: its sender or host is not the group's
+(... the host not listed, the sender a member)"; new bo: "waits for its host to be listed".
+
+**Why.** Sec 2040's ADD names the member's hosts, and a build before it takes the act
+without listing them (sec 2040 says so). It keeps the group as it derived it, and refuses
+every KEYS act sealed to the hosts it does not list. Updated, the daemon went on from the
+group it found kept: a group is derived from its acts again only where a fork is judged,
+so the ADD was never read again, dee's host was never listed, and dee's host -- listed by
+the ADD everywhere else -- never names itself by an act of its own. Every line of dee's
+waited at bo for good (sec 2039's wait), and the lines the old build passed over were
+marked filed. fzp's reading, proved here: at 1f1cd534 as the old build and 4f6c9e16 as the
+new, `tool/live_group_upgrade.py` fails with B updated never listing D's host.
+
+**Why two walks in three.** The old build keys a new epoch at once, as every holder did
+before sec 2040, and so does the adder: two KEYS acts for one place, the lower hash
+standing. Where the old host's won, the epoch's secret is the one it drew, it opens the
+newcomer's lines and passes them over, and nothing after the update reads the ADD again.
+Where the adder's won, the old host refused it -- a box for a host it does not list -- and
+could open nothing; once updated, the fork between its own act and the adder's is judged
+by replaying the log, which reads the ADD with its hosts, and the group mended by chance.
+
+**Now a group kept at a version before this build's is read anew from its acts, once, at
+start** (`fzn_group_log_reread`, `groups_reread` in the daemon). The kept group's version
+goes to 4, the layout of 3: a group kept at 2 (before sec 2052) or 3 (sec 2052 to this
+section, 41f9f598 among them) is read again, so a group an updated host already holds in
+this state is mended as well as one kept by the old build itself. Every act is applied
+again from the first, as a fork is judged, and the group is kept as they say. A host the
+reading lists that the kept group did not has its held lines looked at again from the
+first: the old build passed them over and marked them filed, and a line already filed is
+not filed twice (`fzn_messages_import` writes nothing for an id it holds). An act these
+rules refuse, taken by the build before, cuts the log back before it as a lost fork does,
+each act from it reported to `dropped` -- this host's own made again on the head kept,
+the others' fetched again from the group's hosts. An act not held, or not read, keeps the
+group as it was kept: a log is not cut for a store's fault. Whatever came of it, the group
+is kept at 4, so it is read once; each is said in the log (`read anew from its acts`).
+
+*Rejected:* listing a host when a member's lines wait for it, by asking the group's other
+hosts for the act listing it -- this host holds that act already, and what is wrong is how
+it was read; and reading every group anew at every start -- a log of hundreds of acts read
+for nothing at each start, where the version marks the one reading needed.
+
+*Not here:* a host that stays on a build before sec 2040 never lists the newcomer's host
+and reads nothing of theirs while old; sec 2040 says every host of a group needs this
+build. A build taken back past this one (`debrepo add --older`) reads no group kept at 4,
+as one before sec 2052 read none kept at 3. Measured by the live test only on loopback
+with one old host; fuzzypickles' `add.sh` over their own build is theirs to run.
+
+**Tests:** `tool/live_group_upgrade.py` (`make livecheck-upgrade OLD_BUILD=DIR`, the old
+build at `UPGRADE_OLD_REV`, 1f1cd534, or any commit before sec 2040; the new on the faults
+build): A and B old make club, A is updated and adds D (on the build under test), keying
+D's epoch only after its wait (`FZN_TUNE_GROUP_KEYER_WAITS=1`, a knob of the faults build
+for this test), so the old B's KEYS act is the epoch's and the old B passes D's line over,
+as in fzp's walk; B updated on the same store must list D's host within 120 s and file D's
+line from while it was old and one written after within 180 s. Against 4f6c9e16 with the
+knob it failed two runs of two, B never listing D's host; with this section it passed two
+of two, D's host listed at B's start and both lines filed within 4 s. Without the knob, by
+the hashes, 4f6c9e16 passed one run of two, as above. `group_log_test`: a group kept at 2 and at 3 without the host its ADD named is
+read anew with it, once; an act refused cuts the log back before it, reported dropped; an
+act not held keeps the group as kept. Sabotage: `group-kept-before-not-read-anew`
+(group_log_test), `group-read-anew-refused-act-kept` (group_log_test),
+`group-read-anew-lines-not-looked-at` (live_group_upgrade), each caught by hand.

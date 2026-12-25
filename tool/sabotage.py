@@ -426,7 +426,7 @@ SABOTAGES = [
 	(
 		"every-holder-keys-at-once",
 		"node/groups.c",
-		"\tif (memcmp(keyer, self, FZN_PUBKEY_LEN) == 0 || !g->clock)\n\t\treturn 1;\n",
+		"\tif ((memcmp(keyer, self, FZN_PUBKEY_LEN) == 0 && !FZN_TUNE(\"GROUP_KEYER_WAITS\", 0u, 1u)) || !g->clock)\n\t\treturn 1;\n",
 		"\treturn 1;\n",
 		"every holder of a secret draws and seals an epoch at once, their KEYS acts losing forks to each other one a round; groups_test -- sec 2040",
 	),
@@ -37428,6 +37428,27 @@ SABOTAGES = [
 		"\tif (n_mine && running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots)) {\n",
 		"\tif (0 && n_mine && running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots)) {\n",
 		"a host whose estate is in a fight takes its own person's device out of their groups, on a word that may be the thief's; make livecheck's live_stolen d2 -- sec 2052",
+	),
+	(
+		"group-kept-before-not-read-anew",
+		"node/group_log.c",
+		"\tif (version >= GROUP_VERSION)\n\t\treturn FZN_GROUP_LOG_OK;\n",
+		"\tif (1)\n\t\treturn FZN_GROUP_LOG_OK;\n",
+		"a group kept by a build before sec 2040, its newcomer's host unlisted, is never read again from its acts, and the newcomer's lines wait there for good after the update; group_log_test, make livecheck-upgrade's live_group_upgrade -- sec 2076",
+	),
+	(
+		"group-read-anew-refused-act-kept",
+		"node/group_log.c",
+		"\tif (s == 0u) {\n\t\t*did = FZN_GROUP_REREAD_KEPT;\n",
+		"\tif (1) {\n\t\t*did = FZN_GROUP_REREAD_KEPT;\n",
+		"a group kept before holding an act these rules refuse keeps it and every act after, and the log takes nothing past it; group_log_test -- sec 2076",
+	),
+	(
+		"group-read-anew-lines-not-looked-at",
+		"node/daemon.c",
+		"\t\t\tif (fzn_group_host(was, now->hosts[k].key))\n\t\t\t\tcontinue;\n",
+		"\t\t\tif (1)\n\t\t\t\tcontinue;\n",
+		"a host listed by reading a group anew keeps its lines the old build passed over marked filed, lost for good; make livecheck-upgrade's live_group_upgrade -- sec 2076",
 	),
 ]
 
