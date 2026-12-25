@@ -23218,6 +23218,27 @@ SABOTAGES = [
 		"a machine that joined just before another is unanswered by it for a minute; live_together 0 only -- sec 1917",
 	),
 	(
+		"unasked-sibling-waits",
+		"node/daemon.c",
+		"\t\t\t\t\tif (way_came && !grants && sibling_unasked(pulls, npulls, identity.pubkey, state.config.root))\n",
+		"\t\t\t\t\tif (way_came && !grants && sibling_unasked(pulls, npulls, identity.pubkey, state.config.root) && 0)\n",
+		"a member told where another is between rounds asks it only from its timed round; live_together 0 only -- sec 2031",
+	),
+	(
+		"own-way-told-at-the-round",
+		"node/daemon.c",
+		"\tif (request && request->arg_len >= sizeof(WHERE) - 1u && !memcmp(request->arg, WHERE, sizeof(WHERE) - 1u)\n",
+		"\tif (0 && request && request->arg_len >= sizeof(WHERE) - 1u && !memcmp(request->arg, WHERE, sizeof(WHERE) - 1u)\n",
+		"where a host is, written there, reaches the others at its timed round; live_together 0 only -- sec 2031",
+	),
+	(
+		"ways-uncounted",
+		"node/apply.c",
+		"\t\t\t\t\ttally->ways++;\n",
+		"\t\t\t\t\t;\n",
+		"a setting or prekey applied is not seen as a way, and nothing looks for the sibling it reaches; live_together 0 only -- sec 2031",
+	),
+	(
 		"passed-on-to-everybody",
 		"node/reach.c",
 		"\treturn !told || (home_address(at) && !home_address(from));\n",

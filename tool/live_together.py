@@ -7,7 +7,9 @@ H1, H2 and H3 are one estate, H1 its root, on one network, 10.9.0.0/24. Every ho
 another at the same moment, as netcfgd renumbers them (its node_together), and each says where
 it is now. Then all move again for half a minute and back, as a change undone does.
 
-    0  the second and third join one after the other: each reaches the others in seconds
+    0  the second and third join one after the other, and once the rounds their joining began are
+       over the second and third say where they are at once: they reach each other in seconds
+       (sec 2031); then each says where it is, and each reaches the others in seconds
     a  all three renumbered at once: each reaches the other two again
     b  all three away for half a minute and back: each reaches the other two again
     c  a second network beside the first, and hellos heard by both: each keeps to one way
@@ -16,14 +18,17 @@ it is now. Then all move again for half a minute and back, as a change undone do
 
 a and b were failed before sec 1914: the hosts went on asking each other at the old addresses,
 by a hello heard before the move, for minutes. 0 was failed in seven starts of eight before sec
-1917, by a minute; c before sec 1916, each way left for the other at every hello.
+1917, by a minute; c before sec 1916, each way left for the other at every hello. Its first step
+was failed every time before sec 2031: where a member said it is went to the next timed rounds,
+and a member's address pushed between rounds was kept and asked by nobody until then -- in eight
+starts at once, one in five failed 0 so.
 
 In network namespaces of its own, made by an ordinary user (`unshare -Urnm`): nothing of this
 machine's network is touched, and all of it goes with the script. Where that cannot be had it
 says so and passes nothing: exit 0, "skipped". TMPDIR=/dev/shm keeps the stores in memory,
 which is what `make livecheck` runs it with.
 
-Every wait ends: 820 s for the whole, less for each. Daemons are ended by the script and die
+Every wait ends: 840 s for the whole, less for each. Daemons are ended by the script and die
 with it.
 """
 
@@ -40,7 +45,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 820.0
+live_trim.DEADLINE = time.monotonic() + 840.0
 WHO = ("h1", "h2", "h3")
 PORT = 48090
 # HOW LONG ALL OF THEM MAY TAKE to find each other after a move: a timed round, and some. Before
@@ -48,6 +53,10 @@ PORT = 48090
 FOUND_S = float(os.environ.get("FZN_LIVE_FOUND", "90"))
 # HOW LONG TWO THAT JUST JOINED MAY TAKE to reach each other: less than a timed round, 60 s.
 MEET_S = 30.0
+# THE ROUNDS A JOIN BEGINS are over in a few seconds; the timed one is a minute on.
+QUIET_S = 8.0
+# HOW LONG A HOST MAY TAKE TO REACH ANOTHER THAT SAID WHERE IT IS: three rounds soon, and some.
+TOLD_S = 12.0
 # TWO HELLOS AND SOME, in which a host with two live ways to another changes for neither.
 KEEPS_S = 45.0
 TURNED = b"asked there from now"
@@ -202,6 +211,25 @@ def main(argv):
 				      60.0)
 			for i, who in enumerate(WHO):
 				keys[who] = does(who, "get identity").split()[1]
+			# SAID BETWEEN ROUNDS, sec 2031: H2 and H3 have paired with each other and know no way
+			# to each other, and then both say where they are at once. Each told nobody until its
+			# timed round; once each did, it told only the root, which passed it to neither, as
+			# both had said where they are; and a host told where another is kept it, and asked
+			# it only from its own timed round: a minute.
+			time.sleep(QUIET_S)
+			for one, other in (("h3", "h2"), ("h2", "h3")):
+				said = ask(socks[one], "rrpc status at " + keys[other])
+				if not said.startswith("error that host is not one this node reaches"):
+					raise failed("0: %s asked %s before either said where it is, so this looks at nothing: %s"
+					             % (one, other, said.strip()))
+			does("h2", "set setting host net/address 10.9.0.2 %d" % PORT)
+			does("h3", "set setting host net/address 10.9.0.3 %d" % PORT)
+			began = time.monotonic()
+			for one, other in (("h3", "h2"), ("h2", "h3")):
+				until("0: both said where they are and %s did not reach %s in %.0f s" % (one, other, TOLD_S),
+				      lambda: reaches(one, other), TOLD_S - (time.monotonic() - began))
+			print("livecheck: two members said where they are at once, and reached each other in %.1f s"
+			      % (time.monotonic() - began), flush=True)
 			says_where("9.0")
 			print("livecheck: the three found each other in %.1f s" % all_found("0: just joined", MEET_S), flush=True)
 

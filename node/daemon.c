@@ -4647,6 +4647,8 @@ static void own_acts_applied(const fzn_node_admin_t *admin, const char *reply, s
 /* A CONTACT ADDED ON ANOTHER MEMBER came in, sec 1907: the round that names it and asks
  * that member for its hosts begins soon, and not a minute on. */
 static int contact_came;
+/* A SETTING OR A PREKEY APPLIED, sec 2031: a sibling this host may have a way to now. */
+static int way_came;
 
 static size_t apply_journal(void)
 {
@@ -4664,6 +4666,7 @@ static size_t apply_journal(void)
 		tally.applied += one.applied;
 		tally.grants += one.grants;
 		contact_came |= one.contacts != 0u;
+		way_came |= one.ways != 0u;
 		tally.refused += one.refused;
 		tally.waiting = one.waiting;
 		if (err != FZN_NODE_PULL_REFUSED || tries == 8u || !room_for_round())
@@ -11288,6 +11291,48 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			    sibling_from % n, n);
 	}
 	return built;
+}
+
+/* A SIBLING THIS HOST HAS A WAY TO AND DOES NOT ASK, sec 2031, where the turn has room for
+ * it -- where it has none, the next turns reach it, by design (sec 964). Two hosts that joined
+ * a second apart each paired with the other in the rounds their joining began, and learnt where
+ * the other is from a push after them: kept, and asked by nobody until the timed round, a
+ * minute on. 1 where there is one, and the first is said. */
+static int sibling_unasked(const struct pull_target *pulls, size_t npulls, const uint8_t self[FZN_PUBKEY_LEN],
+                           const uint8_t *root)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t port = 0;
+	size_t n = 0, i, t;
+	const uint64_t now = wall_clock();
+
+	if (n_sibling_targets >= FZND_SIBLING_TARGETS_MAX || !node_apply.store
+	    || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		return 0;
+	for (i = 0; i < n; i++) {
+		const struct introduced *in;
+
+		if (memcmp(hosts[i], self, FZN_PUBKEY_LEN) == 0)
+			continue;
+		if (node_apply.capability && !fzn_node_apply_holds(&node_apply, hosts[i], node_apply.capability))
+			continue;
+		for (t = 0; t < npulls && memcmp(pulls[t].is_root_at ? root : pulls[t].node, hosts[i], FZN_PUBKEY_LEN) != 0; t++)
+			;
+		if (t < npulls)
+			continue;
+		in = intro_of(hosts[i], 0);
+		if (ssh_via(hosts[i], host, &port) || fzn_node_settings_via(&node_settings, hosts[i], host, &port)
+		    || tcp_via(hosts[i], host, &port) || heard_way(hosts[i], NULL, 0, host, &port)
+		    || (in && in->until > now && in->port)
+		    || fzn_node_settings_address(&node_settings, hosts[i], host, &port)) {
+			say(FZN_ENTRY_INFO, "node/siblings", "%02x%02x%02x%02x has a way now and is in no turn: a round soon",
+			    hosts[i][0], hosts[i][1], hosts[i][2], hosts[i][3]);
+			return 1;
+		}
+	}
+	return 0;
 }
 
 /* THE CAPABILITIES THIS NODE KNOWS, by the names its verbs use. */
@@ -47466,19 +47511,25 @@ static struct base_way {
  * next hello, and tried its own contacts by the ways it had had. */
 static void relayed_forgotten(void);
 
-static void own_way_tend(void)
+/* WHERE THIS HOST IS, WRITTEN HERE, sec 2031: looked at below before it is offered. */
+static int own_way_said;
+
+/* 1 where this host has moved since it last looked. */
+static int own_way_tend(void)
 {
 	static char was[FZN_UDP_HOST_MAX];
 	static uint64_t looked_ms;
 	static int looked;
 	char now_at[FZN_UDP_HOST_MAX] = "";
+	int moved = 0;
 
-	if (looked && mono_ms() - looked_ms < 2000u)
-		return;
+	if (looked && !own_way_said && mono_ms() - looked_ms < 2000u)
+		return 0;
 	looked_ms = mono_ms();
 	if (fzn_udp_way_out(now_at) != FZN_UDP_OK)
 		now_at[0] = '\0';
 	if (looked && strcmp(was, now_at) != 0) {
+		moved = 1;
 		say(FZN_ENTRY_INFO, "node/peer", "this host speaks from %s now, and not %s", now_at[0] ? now_at : "nowhere",
 		    was[0] ? was : "nowhere");
 		if (now_at[0]) {
@@ -47500,6 +47551,7 @@ static void own_way_tend(void)
 	}
 	looked = 1;
 	(void)snprintf(was, sizeof(was), "%s", now_at);
+	return moved;
 }
 
 /* AND AT EVERY OTHER WAY STILL HELD FOR IT, sec 1907: hosts that moved and moved back -- a
@@ -52104,13 +52156,40 @@ static void targets_moved(struct pull_target *pulls, size_t npulls_base, size_t 
  * (fuzzypickles, 20261220T2225Z). This host's own settings are its own and go nowhere. */
 static void setting_said(const fzn_request_t *request)
 {
-	static const char HOST[] = "setting host";
+	static const char HOST[] = "setting host", WHERE[] = "setting host " FZN_NODE_SETTINGS_ADDRESS_KEY;
 
+	/* SAVE WHERE IT IS, sec 2031: that is the others' way to it, and goes out from the loop's
+	 * next pass (`own_way_offered`). */
+	if (request && request->arg_len >= sizeof(WHERE) - 1u && !memcmp(request->arg, WHERE, sizeof(WHERE) - 1u)
+	    && (request->arg_len == sizeof(WHERE) - 1u || request->arg[sizeof(WHERE) - 1u] == ' ')) {
+		own_way_said = 1;
+		return;
+	}
 	if (request && request->arg_len > sizeof(HOST) - 1u && !memcmp(request->arg, HOST, sizeof(HOST) - 1u)
 	    && request->arg[sizeof(HOST) - 1u] == ' ')
 		return;
 	news_round_due = 1;
 	say(FZN_ENTRY_DEBUG, "node/settings", "%s written: a round soon", request ? "a setting for another host, a group or the estate" : "a contact");
+}
+
+/* WHERE THIS HOST IS, WRITTEN, sec 2031: a round soon, which gives it to every host this one
+ * asks and takes what they hold -- a member joined since among it, whose grant came to the
+ * root by the round of the one who joined and to nobody else. Kept to the timed round, a member
+ * that joined a second after another was asked by it a minute on. Only the steps news goes on
+ * by left that grant where it was, one start in six. Not where this host has just moved: the
+ * round its move begins carries it, and a second, begun on every host as they all moved at
+ * once, held each loop 3 s at a time in its introductions to where the others had been. */
+static void own_way_offered(int moved)
+{
+	if (!own_way_said)
+		return;
+	own_way_said = 0;
+	if (moved) {
+		say(FZN_ENTRY_DEBUG, "node/settings", "where this host is written, as it moved: the round it began carries it");
+		return;
+	}
+	news_round_due = 1;
+	say(FZN_ENTRY_DEBUG, "node/settings", "where this host is written: a round soon");
 }
 
 /* THIS HOST'S OWN net/via/ OR net/ssh/ WRITTEN OR REMOVED, sec 1906: the way is turned there
@@ -55781,7 +55860,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* A TRASH JUST EMPTIED is carried to the pull peers now, not
 				 * at the next round. sec 433. */
 				/* HELLO to the peers it pulls from, sec 622. */
-				own_way_tend();
+				own_way_offered(own_way_tend());
 				shares_told();
 				say_hello(pulls, npulls, state.udp_fd, now);
 				metric_log_legs(now);
@@ -55922,6 +56001,11 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					if (contact_came)
 						news_round_due = 1;
 					contact_came = 0;
+					/* A SIBLING'S WAY OR PREKEY, sec 2031: asked from a round soon, not
+					 * from the timed one a minute on. A grant's round does it below. */
+					if (way_came && !grants && sibling_unasked(pulls, npulls, identity.pubkey, state.config.root))
+						object_round_due = 1;
+					way_came = 0;
 					if (grants) {
 						follow_estate(identity.pubkey, &state, running_roots);
 						object_round_due = 1;

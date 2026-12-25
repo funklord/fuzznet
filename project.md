@@ -100375,3 +100375,50 @@ PE, `#!` and a desktop entry by itself); `open-copy-not-handed` re-spelled.
 Notebook attachments are saved only, never opened, so they have no Open to guard; no other view
 hands a file to an opener (`QDesktopServices` is otherwise called for a link and a map, sec
 1233).
+
+## 2031. Two that joined apart reach each other once they say where they are, 2026-12-24 {#joined-apart-told}
+
+Status:  settled 2026-12-24
+Decides: joined-apart-told
+
+`tool/live_together.py` 0 failed about one start in five with eight at once on the NAS, at
+master and with every change before this: a host that had just joined answered "that host is
+not one this node reaches" of the other for the whole 30 s. A sibling is a round's target only
+with a pairing and a way to it (`load_siblings`), and the two came apart. H3 paired with H2 in
+the rounds its joining began; where H2 is came after, in a push between rounds, and was kept
+and asked of by nobody until H3's timed round, a minute on. Whether a join's own rounds were
+still going when the addresses came was the whole of the one in five. Once they were over,
+nothing carried an address soon: a host's own `net/address`, written, went out at its timed
+round.
+
+- **A setting or a prekey applied between rounds looks for a sibling with a way and no turn**
+  (`sibling_unasked`), and a round soon is begun for it, as for a grant (sec 1917). Only where
+  the turn has room: past FZND_SIBLING_TARGETS_MAX the next turns reach it by design (sec 964).
+  `fzn_node_apply_tally_t` counts them, `ways`.
+- **Where this host is, written, begins a round soon** (`own_way_offered`), which gives it to
+  every host this one asks and takes what they hold -- unless the host has just moved, when the
+  round its move begins (sec 1907) carries it.
+
+*Rejected:* that round also where the host has just moved. Every host writes where it is as
+they all move (phases a and b), and a second round on each, its introductions asking where the
+others had been, held each loop 3 s at a time: an `rrpc` asked meanwhile went unanswered past
+its client's 5 s, three runs of three. Offering where this host is by the steps news goes on by
+alone (`onward_plan`): 7 starts of 40 failed master's phase 0 on the NAS with neither reaching
+the other, one of them read through: H2 never indexed H3's grant, so dropped what H3 asked, and
+asked nothing of it -- those steps carry the journal, not a round's reconciling. Reloading the siblings on every push, which resets what the rounds
+measured of each. News with any setting in it offered on by the root to every member, whatever
+its giver may reach: once writing where a host is began a round, no start needed it, and no
+order of writes that would could be made to come about every time, to test it by.
+
+**Measured** on the NAS, eight at once, four times each: master's phase 0 on master 21 of 32,
+on this 32 of 32; the new phase 0 on master 0 of 32, on this 32 of 32 (2 to 3.5 s).
+
+*Left:* the whole of `live_together`, two at once on the NAS, fails at master in 5 of 6 and here
+in 4 of 6, here all past phase 0: in a, b or d an `rrpc` asked while a host's round waits in
+turn on another's old address goes unanswered past the script's 5 s (`ask ... in time`). Run
+alone it passes, here and at master.
+
+**Tests:** `tool/live_together.py` 0: once the joins' rounds are over (8 s), H2 and H3 say
+where they are at once, and each must reach the other within 12 s. Sabotage: three entries,
+`unasked-sibling-waits`, `own-way-told-at-the-round`, `ways-uncounted`, each caught by
+live_together 0 alone, two starts of two.

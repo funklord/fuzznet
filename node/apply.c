@@ -1002,6 +1002,11 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 					tally->applied++;
 				if (out == APPLIED && fzn_record_kind(rec) == (uint32_t)FZN_OBJECT_ROSTER_ADD)
 					tally->contacts++;
+				/* WHERE A MEMBER IS, OR ITS PREKEY, sec 2031: a sibling a host
+				 * has a way to and a pairing with from now. */
+				if (out == APPLIED && (fzn_record_kind(rec) == (uint32_t)FZN_OBJECT_SETTING
+				                       || fzn_record_kind(rec) == (uint32_t)FZN_OBJECT_PREKEY))
+					tally->ways++;
 				if (out == REFUSED)
 					tally->refused++;
 				(void)fzn_journal_confirm(&ap->journal->journal, entry->issuer,
@@ -1020,6 +1025,7 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 		    == FZN_NODE_SETTINGS_BACKEND)
 			return FZN_NODE_PULL_NOT_SAVED;
 		tally->applied += taken;
+		tally->ways += taken;
 	}
 	return FZN_NODE_PULL_OK;
 }

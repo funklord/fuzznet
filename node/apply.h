@@ -133,6 +133,7 @@ typedef struct fzn_node_apply_tally {
 	size_t applied;   /* objects a subsystem took */
 	size_t grants;    /* grants indexed */
 	size_t contacts;  /* contacts added on another member, among the applied */
+	size_t ways;      /* settings and prekeys among them: where a member is, what pairs with it */
 	size_t refused;   /* objects refused with a chain, or of no kind applied */
 	size_t waiting;   /* streams stopped at an object whose chain is not here */
 } fzn_node_apply_tally_t;
