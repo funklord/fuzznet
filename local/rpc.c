@@ -2122,6 +2122,15 @@ static int node_group_history(fzn_rpc_t *c, const char *group, size_t group_len,
 	return FZN_RPC_OK;
 }
 
+/* A GROUP'S ID, 64 hex, alone or after its `@`. */
+static int group_id_hex(const char *g, size_t n) {
+	if (n == 65 && g[0] == '@') g++, n--;
+	if (n != 64) return 0;
+	for (size_t i = 0; i < 64; i++)
+		if (hex_nibble(g[i]) < 0) return 0;
+	return 1;
+}
+
 /* A group's lines by the verb, `list message @GROUP FROM`, page by page:
  * a group named by its name, or a node that reads no binary. */
 static int group_lines_text_from(fzn_rpc_t *c, const char *group, size_t group_len, size_t *from_at,
@@ -2140,12 +2149,17 @@ static int group_lines_text_from(fzn_rpc_t *c, const char *group, size_t group_l
                                  fzn_rpc_group_line_t *out, size_t cap, size_t *count, int *more_after) {
 	*count = 0;
 	if (more_after) *more_after = 0;
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	/* AN ID AS WELL AS A NAME, sec 2073: the verb reads `@ID`, where its
+	 * 64 hex past the name's cap were refused unasked, at a node that
+	 * reads no binary, as a request that could not be built. */
+	const int by_id = group_id_hex(group, group_len);
+	if (!group_len || (!by_id && group_len > FZN_RPC_PEER_NAME_MAX)) return encode_failed(c);
 	size_t from = *from_at;
 	while (*count < cap) {
 		char arg[16 + NODE_WORD_MAX + 1 + 24];
 		const int arg_len =
-		    snprintf(arg, sizeof arg, "message @%s %zu", node_who_word(group, group_len), from);
+		    by_id ? snprintf(arg, sizeof arg, "message @%.64s %zu", group + group_len - 64, from)
+		          : snprintf(arg, sizeof arg, "message @%s %zu", node_who_word(group, group_len), from);
 		const char *rest = NULL;
 		size_t rest_len = 0;
 		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
@@ -18909,6 +18923,8 @@ int fzn_rpc_group_lines_page(fzn_rpc_t *c, const char *group, size_t group_len, 
 	int text = 0, older = 0, rc;
 	*count = 0;
 	if (more) *more = 0;
+	/* `@ID` AS ITS ID, sec 2073. */
+	if (group_len == 65 && group_id_hex(group, group_len)) group++, group_len--;
 	if (!group_len || (group_len != 64 && group_len > FZN_RPC_PEER_NAME_MAX)) return encode_failed(c);
 	if (group_len == 64) memcpy(who, group, 64);
 	else {
@@ -19103,6 +19119,8 @@ int fzn_rpc_group_lines_after(fzn_rpc_t *c, const char *group, size_t group_len,
 	*count = 0;
 	*more = 0;
 	if (!place || place->begun == 2) return FZN_RPC_OK;
+	/* `@ID` AS ITS ID, sec 2073. */
+	if (group_len == 65 && group_id_hex(group, group_len)) group++, group_len--;
 	if (!group_len || group_len > 64) return encode_failed(c);
 	/* `@NAME` OR `@ID`... but a group's id is asked as the key it is. */
 	const size_t who_len = group_len == 64 ? 64 : group_len + 1;

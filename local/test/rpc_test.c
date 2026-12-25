@@ -2986,6 +2986,7 @@ static void test_group_lines_in_binary(void)
 	static fzn_rpc_group_line_t out[4];
 	static const char id_hex[] = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
 	size_t count = 0;
+	int more = 0;
 
 	line_onto(&lines, 0, 0xcd, 1, 0, 0, "team", "carol", "in the group");
 	line_onto(&lines, 0, 0xcd, 1, 1, 1, "team", "", "mine");
@@ -3017,6 +3018,27 @@ static void test_group_lines_in_binary(void)
 		CHECK(fzn_rpc_group_lines(&c, "team", 4, out, 4, &count) == FZN_RPC_OK && count == 0
 		              && strcmp(s.asked[0], "list message @team 0") == 0,
 		      "a group named by its name was not asked by the verb");
+	}
+	/* BY ITS ID AT A NODE OF BEFORE, sec 2073: the 64 hex, or `@` and them,
+	 * asked by the verb as `@ID`, not refused as too long a name. */
+	{
+		struct script s = { { "ok 0 0 0", "ok 0 0 0", "ok 0 0 0" }, 0, 3, 0, { { 0 } } };
+		char at_id[66], want[96];
+		fzn_rpc_lines_place_t place;
+
+		snprintf(at_id, sizeof at_id, "@%s", id_hex);
+		snprintf(want, sizeof want, "list message @%s 0", id_hex);
+		memset(&place, 0, sizeof place);
+		on(&c, &s);
+		CHECK(fzn_rpc_group_lines(&c, id_hex, 64, out, 4, &count) == FZN_RPC_OK && count == 0
+		              && strcmp(s.asked[0], want) == 0,
+		      "a group's id was not asked by the verb at a node that reads no binary");
+		CHECK(fzn_rpc_group_lines(&c, at_id, 65, out, 4, &count) == FZN_RPC_OK && count == 0
+		              && strcmp(s.asked[1], want) == 0,
+		      "a group's @id was not asked by the verb at a node that reads no binary");
+		CHECK(fzn_rpc_group_lines_after(&c, at_id, 65, &place, out, 4, &count, &more) == FZN_RPC_OK
+		              && count == 0 && strcmp(s.asked[2], want) == 0,
+		      "a group's @id was not asked after a place by the verb at a node that reads no binary");
 	}
 }
 
