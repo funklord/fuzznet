@@ -624,6 +624,42 @@ fzn_exchange_err_t fzn_exchange_push_begin(fzn_exchange_pushing_t *p, fzn_journa
 	return FZN_EXCHANGE_OK;
 }
 
+fzn_exchange_err_t fzn_exchange_push_begin_read(fzn_exchange_pushing_t *p, fzn_journal_t *journal,
+                                                fzn_record_store_t *store,
+                                                const fzn_exchange_digest_t *read, uint8_t *message,
+                                                size_t cap, size_t *message_len, int *done)
+{
+	if (!p || !journal || !store || !read || (read->n && !read->theirs) || read->n != read->total
+	    || !message || cap < FZN_EXCHANGE_REPLY_MIN || !message_len || !done)
+		return FZN_EXCHANGE_ERR_MALFORMED;
+	*done = 0;
+	memset(&p->tally, 0, sizeof(p->tally));
+	p->journal = journal;
+	p->store = store;
+	/* ROOM FOR THE DIGEST READ, kept across begins as the paged one's is (sec 992). */
+	if (read->n > p->digest.room) {
+		size_t grow = p->digest.room ? p->digest.room : 64u;
+		fzn_sync_position_t *more;
+
+		while (grow < read->n)
+			grow *= 2u;
+		if (!(more = realloc(p->digest.theirs, grow * sizeof(*more))))
+			return FZN_EXCHANGE_ERR_MALFORMED;
+		p->digest.theirs = more;
+		p->digest.room = grow;
+	}
+	if (read->n)
+		memcpy(p->digest.theirs, read->theirs, read->n * sizeof(*read->theirs));
+	p->digest.n = p->digest.total = read->n;
+	p->digest.pages = 0;
+	p->tally.positions = read->n;
+	p->phase = PUSH_OFFERS;
+	p->at = 0;
+	offer_bounds(p);
+	next_offer(p, message, cap, message_len, done);
+	return FZN_EXCHANGE_OK;
+}
+
 void fzn_exchange_push_end(fzn_exchange_pushing_t *p)
 {
 	if (!p)

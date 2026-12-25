@@ -103261,3 +103261,133 @@ is what the two last cases of the changes were written for.
   directories outside it would spare that on a busy filesystem.
 - As a user who is not root, readability under a directory can change with no event at all
   (the scanning user put in or taken out of a group); a walk now and then catches it.
+
+## 2067. An estate of hundreds of hosts measured, and two costs that grew with it cut, 2026-12-25 {#scale-measured}
+
+Status:  settled 2026-12-25
+Decides: scale-measured
+
+**The holder, 2026-12-25:** "We are likely to have estates with hundreds of machines and 2-4x as
+many hosts, are we working toward that end? That is why we need to be able to see the load
+created by a new rule, Possibly beforehand while editing it, or a warning before applying it.
+And evaluation and panic deactivation of impossible (too heavy) rules." The target: some 300
+machines, 1000 hosts, groups of 40 and more. This section is the measuring half: what an estate's
+size costs each host today, on a harness anyone can run, and the first costs it found cut. What a
+rule costs, before and after it is applied, is other sections' (per-rule attribution has its
+natural place in the cause envelope every request carries, sec 465).
+
+**The harness, `tool/scale_estate.py`** (`make scale`, `SCALE_HOSTS`, 30 by default; not in any
+livecheck, being long): HOSTS daemons of the fault build over loopback, one process each with a
+store, log directory, socket and UDP port of its own -- a root and HOSTS-1 members joined by the
+path a person's devices take (`--prekey`, `--pair --delegable` at the root, `--accept --join`),
+pulling from the root (`--root-at`) and saying their address. Rounds are FZN_TUNE_PULL_EVERY,
+10 s. Per daemon it reads, from /proc, the meter (sec 685) and each one's own debug log:
+
+- CPU over a window, and per round as the host ran its rounds (a round that outlasts its period
+  is still one); resident memory;
+- what crossed per member and round, by family;
+- how many of its own rounds each member took to ask every sibling once ("a sibling in this
+  round's turn"), and how long one setting written at one member took to read at every host;
+- how long `list responsible` and `list setting-holders` take to name every host, every page;
+- the loop-held warnings (secs 993/994), those of the measuring window apart from a start's.
+
+A port of its block taken meanwhile -- the block is in the ephemeral range (sec 743) -- starts
+that daemon again on another. `--callgrind FILE` runs one member under callgrind, instrumented
+over the window alone (perf is closed to users here, and gdb sampling found a daemon idle in poll
+39 times in 40); `--keep-logs DIR` keeps four hosts' logs; `--json FILE` the figures.
+
+**`make scale-gate`** runs it at 100 hosts and fails where an estate's size costs a host more than
+it should: a member not asking every sibling within three times its turns' rounds and six, a
+setting not at every host within the turns and six rounds of the hosts' own length, a daemon
+gone, a loop held past 3 s in the measuring window (a start, pairing every sibling at once, is
+said and not judged), a listing of every host past 1 s, and the journal past
+SCALE_GATE_JOURNAL_KIB (4.5) KiB a member a round for each host of the estate. It is the run to
+make before and after a change to what a round does.
+
+**Measured, here** (the ml350 at load 170-200 from other work throughout, so wall-clock figures
+are long; CPU is per daemon's own ticks). Master is dafa2ac0, "now" this section's build:
+
+| hosts | build | CPU a member-round | RSS | KiB a member-round (journal, members) | root's KiB a round | a round's own time | asked all, rounds | one setting everywhere | listings, ms |
+|---|---|---|---|---|---|---|---|---|---|
+| 12 | master | 0.084 s | 33 MiB | 133 | 134 | 1.5 s | 2 | 3 s | - |
+| 30 | master | 0.150 s | 35 MiB | 337 (197, 103) | 562 | 1.4 s | 5 | 10 s | 202, 173 |
+| 30 | now | 0.143 s | 35 MiB | 237 (95, 104) | 296 | 1.6 s | 5 | 9 s | 47, 55 |
+| 100 | master | 0.316 s | 40 MiB | 835 (527, 311) | 12040 | 20.2 s | 53 of 99 within 60 | 23 s | 2058, 1432 |
+| 100 | now | 0.259 s | 41 MiB | 671 (285, 335) | 6438 | 5.2 s | 15 (13 the least) | 23 s | 150, 433 (NAS) |
+| 300 | now | 1.046 s | 56 MiB | 1727 (436, 307; reconcile 258) | 10017 | 19.9 s | none of 298 within 60 | 225 of 299 in 30 rounds | 615, 1474 |
+
+**What grows, and why:**
+
+- **Every exchange of the round names every stream or every member**, so a host's round costs
+  about as much more as the estate is larger: the journal's digest is every position the peer
+  holds, 44 bytes each, some ten streams a host; the members' answer (sec 445) every member the
+  peer serves, with its chain. A host asks eight siblings and its root a round whatever the
+  estate's size (sec 964), so its traffic and CPU a round grow linearly, the estate's sum as its
+  square.
+- **The root's host is asked by every member every round** -- the host each joined through is a
+  base target (`add join` keeps it, sec 638), out of the turns -- so it answers N digests of N
+  streams a round: its traffic a round grew 21 times from 30 to 100 hosts, square in the estate.
+- **The two listings of every host** read every sibling from the store again for each host they
+  named (sec 964 left them so): 2.1 s and 1.4 s of loop at 100 hosts, square.
+- Memory is no limit yet: 35, 41 and 56 MiB resident a daemon at 30, 100 and 300.
+- **At 300 the estate did not come together** in the 45 minutes of the run: each member had
+  asked 1 to 212 of its 298 siblings (every one short by 86 or more), `list responsible` at the
+  writer named 226 hosts, and its setting reached 225 of the 299 others in 30 rounds. A round's
+  own time was 20 s (median), 51 s (p90), 101 s at most; CPU a member-round 1.05 s, four times
+  100 hosts' for three times the hosts, the catching up included -- so not yet a steady state's
+  figure. One cause found, by the logs and the code: **a fixed table of 80 note writers**
+  (FZN_NODE_NOTES_WRITERS, `node/notes.h`): the members' pull (sec 445) takes at most 80 a talk
+  and counts the rest "did not prove" (610 times in one member's log), the writers admitted and
+  the members pulled are 80 at most, and the wrap-key exchange with a host outside them is
+  refused "unsupported" (583 times). Nothing at 30 hosts. What else holds the siblings back is
+  not yet known.
+- **The profile at 300** (callgrind, one member, the window alone): `fzn_ct_memeq` 27 % of the
+  instructions, called from the loop's own steps (callgrind could not attribute them, the stack
+  predating its start); BLAKE2b 14 % and the wipe in its final 12 %, 27,000 hashes in the window;
+  `caller_out` 11 %, which scans the whole reach table for every frame sent -- 1.6 million entries
+  looked at.
+
+**Cut here, each with its before and after above:**
+
+- **A round's push starts from the digest its pull read** (`fzn_exchange_push_begin_read`). The
+  pull of a talk read the peer's whole digest, then the push read it again, page by page. Now,
+  where the pull read it whole, the push copies it and goes straight to its offers. A position the
+  peer took from a third host meanwhile is offered again and counted held there -- a peer's
+  positions only grow, so nothing is missed. The journal crossed 197 KiB a member a round at 30
+  hosts and crosses 95; 527 and 285 at 100; the root's whole traffic halved. *Rejected for
+  now:* a digest by difference (each side's bucket hashes, only the differing buckets' positions
+  sent), which would make the journal's cost a round follow what changed rather than the
+  estate's size: a change to the exchange's wire and to `list setting-holders`, which keeps each
+  sibling's whole digest (sec 811), weighed as its own piece.
+- **One read of the siblings a listing** (`siblings_walk_at`): `list responsible` and `list
+  setting-holders` keep the list they read at their first place while the places follow one
+  another, and read it again at a new walk or after a second. 47 and 55 ms at 30 hosts, 202 and
+  173 before; at 100, 150 and 433 ms on the NAS, 2058 and 1432 before here. Each page still
+  names every host (`list responsible` orders them all), so a whole listing stays square in
+  the estate's size, by a page's sixteenth.
+
+**Found, and not changed here:**
+
+- **The root's host, every member's every round** (above). Asking it in the turns once the estate
+  is past one -- a base target rests in the rounds its turn is not -- would make it one sibling of
+  many; a member that reaches nothing else (a phone behind a NAT whose siblings are too) would
+  then hear its estate only in its turn. Whose call that trade is: the holder's, as it changes
+  what a joined device relies on.
+- **The members' answer, every peer every round**, is now the larger family (335 KiB a member a
+  round at 100 hosts): "rebuilt every round, so a member revoked since drops out". An answer the
+  asker already holds could be told unchanged by a hash; the union it is rebuilt from would then
+  be kept per peer.
+- **A start pairs every sibling at once and pushes to every target in the same step**
+  (ROUND_GRANTS): the loop-held warnings of 1.3 to 1.8 s at 100 hosts, "round step 7 the longest,
+  3.8-20 s", all in the first rounds; none in a measuring window.
+- **The 80 writers**, above: the next piece, a table grown to what the estate holds (the
+  holder, 2026-10-23: no fixed table sizes), and the harness then run at 300 again.
+- *Not measured:* groups of forty (sec 2040, 2053), whose `members_hello_all` sends a hello to
+  every member's host at once; network namespaces, every daemon here on 127.0.0.1; -01.
+
+**Tests:** `exchange_test` `test_a_push_from_the_pulls_digest`: B pulls from A, and its push from
+the pull's digest asks no digest again and brings A's stream on; one with nothing to offer is done
+at its begin; a digest not read whole is refused. `make scale-gate` holds the journal's bound and
+the listings'. Sabotage: `push-from-read-offers-nothing` (exchange_test),
+`push-reads-the-digest-again` (scale-gate's journal bound), `sibling-walk-read-each-place`
+(scale-gate's listing bound), each caught by hand.

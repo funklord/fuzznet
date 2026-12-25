@@ -728,6 +728,74 @@ static void test_a_push_by_steps(void)
 	      "a push with no answer did not end, refusing a step after");
 }
 
+/* THE PUSH FROM A DIGEST ALREADY READ, sec 2067: B pulls from A, reading A's
+ * whole digest, and B's push to A starts at its offers from it -- no digest
+ * asked a second time -- and brings A's streams on as a push that read its
+ * own would; one with nothing to offer is done at its begin, sending
+ * nothing; a digest not read whole is refused. */
+static void test_a_push_from_the_pulls_digest(void)
+{
+	static struct host a, b;
+	static fzn_exchange_pulling_t pl;
+	static fzn_exchange_pushing_t ps;
+	static uint8_t message[FZN_EXCHANGE_REPLY_MIN];
+	uint8_t ids[5][FZN_RECORD_ID_LEN], w[FZN_PUBKEY_LEN], x[FZN_PUBKEY_LEN];
+	uint8_t req[FZN_EXCHANGE_RECORDS_QUERY_LEN];
+	size_t len = 0, got;
+	int done = 0, turns = 0, digests = 0;
+	fzn_exchange_err_t err;
+	fzn_exchange_digest_t part;
+
+	host_init(&a);
+	host_init(&b);
+	key(w, 0x41);
+	key(x, 0x58);
+	CHECK(hold_chain(&a, 0x41, 1, ids) && hold_chain(&b, 0x41, 3, ids)
+	              && hold_chain(&a, 0x58, 2, ids)
+	              && fzn_journal_anchor(&b.journal, x, 1u, 0) == FZN_JOURNAL_OK,
+	      "fixture: A holds W's first and X's two, B W's three and follows X");
+	err = fzn_exchange_pull_begin(&pl, &b.journal, &b.store, &SIGN, &HASH, 64u, req, sizeof(req), &len);
+	while (err == FZN_EXCHANGE_OK && !done && ++turns < 100) {
+		got = 0;
+		ask(&a, req, len, reply, sizeof(reply), &got);
+		err = fzn_exchange_pull_step(&pl, reply, got, req, sizeof(req), &len, &done);
+	}
+	CHECK(err == FZN_EXCHANGE_OK && done && pl.digest.n == 2u && pl.digest.n == pl.digest.total
+	              && fzn_journal_next(&b.journal, x, 1u) == 3u,
+	      "fixture: B's pull read A's two positions and took X's two");
+	done = 0;
+	turns = 0;
+	err = fzn_exchange_push_begin_read(&ps, &b.journal, &b.store, &pl.digest, message,
+	                                   sizeof(message), &len, &done);
+	while (err == FZN_EXCHANGE_OK && !done && ++turns < 100) {
+		got = 0;
+		if (len > 1u && message[1] == (uint8_t)FZN_EXCHANGE_DIGEST_QUERY)
+			digests++;
+		push_ask(&a, message, len, reply, sizeof(message), &got);
+		err = fzn_exchange_push_step(&ps, reply, got, message, sizeof(message), &len, &done);
+	}
+	CHECK(err == FZN_EXCHANGE_OK && done && !digests && ps.tally.positions == 2u
+	              && ps.tally.offered == 2u && ps.tally.taken == 2u,
+	      "a push from the pull's digest asked a digest again, or did not offer W's two");
+	CHECK(fzn_journal_next(&a.journal, w, 1u) == 4u,
+	      "a push from the pull's digest did not bring A's W on");
+	/* NOTHING TO OFFER: done at the begin. */
+	done = 0;
+	len = 0;
+	pl.digest.theirs[0].received = pl.digest.theirs[1].received = 3u;
+	CHECK(fzn_exchange_push_begin_read(&ps, &b.journal, &b.store, &pl.digest, message,
+	                                   sizeof(message), &len, &done) == FZN_EXCHANGE_OK
+	              && done && len == 0u && ps.tally.offered == 0u,
+	      "a push from a digest with nothing to offer was not done at its begin");
+	part = pl.digest;
+	part.total = part.n + 1u;
+	CHECK(fzn_exchange_push_begin_read(&ps, &b.journal, &b.store, &part, message,
+	                                   sizeof(message), &len, &done) == FZN_EXCHANGE_ERR_MALFORMED,
+	      "a push from a digest not read whole was begun");
+	fzn_exchange_pull_end(&pl);
+	fzn_exchange_push_end(&ps);
+}
+
 /* TWO PULLS IN FLIGHT AT ONCE, each its own struct, stepped by turns: what
  * the loop does with them (sec 636), and what statics shared between them
  * would break -- each learns its own writer and nothing of the other's. */
@@ -848,6 +916,7 @@ int main(void)
 	test_a_digest_past_65535();
 	test_two_pulls_by_turns();
 	test_a_push_by_steps();
+	test_a_push_from_the_pulls_digest();
 	test_a_push_stopped_at_a_fork();
 	test_the_edges();
 	if (failures) {

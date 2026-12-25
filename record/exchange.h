@@ -260,6 +260,19 @@ fzn_exchange_err_t fzn_exchange_push_step(fzn_exchange_pushing_t *p, const uint8
                                           size_t reply_len, uint8_t *message, size_t cap,
                                           size_t *message_len, int *done);
 
+/* THE PUSH FROM A DIGEST ALREADY READ WHOLE, sec 2067: the pull before it in
+ * the same talk read the peer's whole digest, and the push read it again --
+ * every position the peer holds crossed twice for every peer asked, the
+ * larger part of an estate's journal traffic, which grows with its size. The
+ * push starts at its offers from `read`, copied; a position the peer took
+ * from a third host since is offered again and counted held there, never
+ * missed, since a peer's positions only grow. `*done` set, and nothing in
+ * `message`, when there is nothing to offer. `read` whole: `n == total`. */
+fzn_exchange_err_t fzn_exchange_push_begin_read(fzn_exchange_pushing_t *p, fzn_journal_t *journal,
+                                                fzn_record_store_t *store,
+                                                const fzn_exchange_digest_t *read, uint8_t *message,
+                                                size_t cap, size_t *message_len, int *done);
+
 /* The same for a push: zero it before its first begin, end it when done. */
 void fzn_exchange_push_end(fzn_exchange_pushing_t *p);
 

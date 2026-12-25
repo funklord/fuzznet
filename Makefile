@@ -2673,7 +2673,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
-.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -9682,6 +9682,27 @@ livecheck-embedded: embedded $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 	@timeout 280 python3 tool/live_device.py $(BUILD_DIR)/embedded/fuzznetd $(BRIDGE) $(DEVICE_SIM)
 	@timeout 310 python3 tool/live_objects.py $(BUILD_DIR)/embedded/fuzznetd
 	@timeout 280 python3 tool/live_lamp.py $(BUILD_DIR)/embedded/fuzznetd $(BRIDGE) $(DEVICE_SIM)
+
+# AN ESTATE OF MANY HOSTS ON ONE MACHINE, measured, sec 2067: SCALE_HOSTS
+# daemons of one estate (30), their CPU, memory, traffic a round, how long
+# every host takes to ask every sibling and one setting to reach every host,
+# and the loop-held warnings. Long, so in no livecheck. `scale-gate` runs it
+# at 100 hosts and fails where an estate's size costs a host more than it
+# should: the gate others run before a change to what a round does. Its
+# daemons hold thousands of ephemeral ports: on a shared machine run it under
+# test-run, whose loopback is its own, so no other live script loses a port.
+SCALE_HOSTS ?= 30
+# KiB the journal may cross a member a round, for each host of the estate: a
+# digest names every stream, so it grows with the estate. Measured (sec 2067)
+# 2.9-3.2 a host at 30 and 100 hosts, 5.3-6.6 while the push read the digest
+# a second time.
+SCALE_GATE_JOURNAL_KIB ?= 4.5
+scale: fuzznetd-faults
+	@TMPDIR=/dev/shm timeout 3600 python3 tool/scale_estate.py --hosts $(SCALE_HOSTS) \
+	 --deadline 3500 $(BUILD_DIR)/faults/fuzznetd
+scale-gate: fuzznetd-faults
+	@TMPDIR=/dev/shm timeout 3600 python3 tool/scale_estate.py --hosts 100 --gate \
+	 --journal-kib $(SCALE_GATE_JOURNAL_KIB) --deadline 3500 $(BUILD_DIR)/faults/fuzznetd
 
 # THE FAULTS FIRE, sec 689 step 0b: tool/live_faults.py against the faulty
 # daemon, so a scenario built on a fault is known to have one. Then the

@@ -35407,6 +35407,27 @@ SABOTAGES = [
 		"a member's host started again is said hello to by its turn alone, and a member outside it asks its old way until its turn comes; make livecheck's live_group_moved_turns -- sec 2053",
 	),
 	(
+		"push-reads-the-digest-again",
+		"node/daemon.c",
+		"\tif (jt->pull_err == FZN_EXCHANGE_OK && jt->pull.digest.n == jt->pull.digest.total) {\n",
+		"\tif (0) {\n",
+		"a round's push reads the peer's whole digest again after its pull read it, and the journal crosses twice what it must for every peer asked; make scale-gate's journal bound -- sec 2067",
+	),
+	(
+		"push-from-read-offers-nothing",
+		"record/exchange.c",
+		"\tp->digest.n = p->digest.total = read->n;\n",
+		"\tp->digest.n = p->digest.total = 0u;\n",
+		"a push begun from the digest its pull read offers nothing, and a peer behind is never pushed to; exchange_test -- sec 2067",
+	),
+	(
+		"sibling-walk-read-each-place",
+		"node/daemon.c",
+		"\tif (!w->held || i == first || i != w->last + 1u || now - w->read_ms >= 1000u) {\n",
+		"\tif (1) {\n",
+		"a listing of every host reads every sibling again for each host it names, square in the estate's size; make scale-gate's listing bound -- sec 2067",
+	),
+	(
 		"load-turn-waits-never",
 		"node/daemon.c",
 		"\t\t                  siblings_turned && !asked_now && (!h || (!h->silences && !h->waiting)), NULL,\n",

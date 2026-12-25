@@ -7343,14 +7343,29 @@ static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exc
 	h->at_ms = wall_ms();
 }
 
-/* THE PUSH, once the pull is over, as the round in turn pushed after it. */
+static int journal_push_over(struct journal_talk *jt, uint8_t *request, size_t cap,
+                             size_t *request_len);
+
+/* THE PUSH, once the pull is over, as the round in turn pushed after it --
+ * FROM THE DIGEST THE PULL READ, where it read it whole, sec 2067: the push
+ * read every position the peer holds a second time. */
 static int journal_push_begin(struct journal_talk *jt, uint8_t *request, size_t cap,
                               size_t *request_len)
 {
+	const size_t room = cap < jt->push_cap ? cap : jt->push_cap;
+	int done = 0;
+
 	jt->pushing = 1;
-	jt->push_err = fzn_exchange_push_begin(&jt->push, &node_journal.journal, &node_journal.store,
-	                                       request, cap < jt->push_cap ? cap : jt->push_cap,
-	                                       request_len);
+	if (jt->pull_err == FZN_EXCHANGE_OK && jt->pull.digest.n == jt->pull.digest.total) {
+		jt->push_err = fzn_exchange_push_begin_read(&jt->push, &node_journal.journal,
+		                                            &node_journal.store, &jt->pull.digest, request,
+		                                            room, request_len, &done);
+		if (jt->push_err == FZN_EXCHANGE_OK && done)
+			return journal_push_over(jt, request, cap, request_len);
+	} else {
+		jt->push_err = fzn_exchange_push_begin(&jt->push, &node_journal.journal,
+		                                       &node_journal.store, request, room, request_len);
+	}
 	if (jt->push_err != FZN_EXCHANGE_OK)
 		return 0;
 	meter_asked(&jt->m, *request_len);
@@ -7549,20 +7564,26 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	jt->push_err = fzn_exchange_push_step(&jt->push, reply, reply_len, request,
 	                                      cap < jt->push_cap ? cap : jt->push_cap, request_len,
 	                                      &done);
-	if (jt->push_err != FZN_EXCHANGE_OK || done) {
-		/* THE PEER'S DIGEST, kept once whole, sec 811: the push sets its
-		 * tally's positions when the last page has come. */
-		if (jt->push.digest.n && jt->push.digest.n == jt->push.digest.total
-		    && jt->push.tally.positions == jt->push.digest.n)
-			sibling_digest_keep(jt->m.pt->is_root_at ? node_apply.root : jt->m.pt->node,
-			                    &jt->push.digest);
-		return jt->push_err == FZN_EXCHANGE_ERR_NO_ANSWER
-		               ? 0
-		               : journal_learn_next(jt, request, cap, request_len)
-		                         || journal_follow_next(jt, request, cap, request_len);
-	}
+	if (jt->push_err != FZN_EXCHANGE_OK || done)
+		return journal_push_over(jt, request, cap, request_len);
 	meter_asked(&jt->m, *request_len);
 	return 1;
+}
+
+/* THE PUSH OVER: the peer's digest kept, then what the talk learns or follows next. */
+static int journal_push_over(struct journal_talk *jt, uint8_t *request, size_t cap,
+                             size_t *request_len)
+{
+	/* THE PEER'S DIGEST, kept once whole, sec 811: the push sets its
+	 * tally's positions when the last page has come. */
+	if (jt->push.digest.n && jt->push.digest.n == jt->push.digest.total
+	    && jt->push.tally.positions == jt->push.digest.n)
+		sibling_digest_keep(jt->m.pt->is_root_at ? node_apply.root : jt->m.pt->node,
+		                    &jt->push.digest);
+	return jt->push_err == FZN_EXCHANGE_ERR_NO_ANSWER
+	               ? 0
+	               : journal_learn_next(jt, request, cap, request_len)
+	                         || journal_follow_next(jt, request, cap, request_len);
 }
 
 /* PEERS' CLOCKS ASKED, sec 719 stage 1: each pull target not sampled in
@@ -8900,6 +8921,48 @@ static fzn_node_siblings_err_t siblings_list(struct key_room *r, uint8_t (**keys
 	return err;
 }
 
+/* ONE WALK OF THE SIBLINGS BY PLACE, sec 2067: `list responsible` and `list setting-holders`
+ * ask for a host at a time by its place, and each place read every sibling from the store
+ * again -- an estate of N hosts read N times over for one listing, square on a local verb.
+ * The list is read once for a walk and kept while it goes on: read again when a walk starts
+ * (place `first`, or a place not the last one's next) or the list is a second old, so a
+ * sibling learnt meanwhile is in the next listing. `self_at` is where `self` stands in it,
+ * or `n` where it does not. */
+struct siblings_walk {
+	struct key_room room;
+	size_t n, self_at, last;
+	uint64_t read_ms;
+	int held;
+};
+
+static int siblings_walk_at(struct siblings_walk *w, size_t i, size_t first, const uint8_t *self)
+{
+	const uint64_t now = mono_ms();
+	uint8_t (*keys)[FZN_PUBKEY_LEN] = NULL;
+	size_t j;
+
+	if (!w->held || i == first || i != w->last + 1u || now - w->read_ms >= 1000u) {
+		w->held = 0;
+		if (!node_apply.store || siblings_list(&w->room, &keys, &w->n, 0u) != FZN_NODE_SIBLINGS_OK)
+			return 0;
+		for (j = 0; j < w->n && !(self && memcmp(w->room.keys[j], self, FZN_PUBKEY_LEN) == 0); j++)
+			;
+		w->self_at = j;
+		w->read_ms = now;
+		w->held = 1;
+	}
+	w->last = i;
+	return 1;
+}
+
+/* THE `k`TH OF THE WALK'S SIBLINGS, `self` passed over: its place in the list, or `n` past the last. */
+static size_t siblings_walk_place(const struct siblings_walk *w, size_t k)
+{
+	const size_t j = k < w->self_at ? k : k + 1u;
+
+	return j < w->n ? j : w->n;
+}
+
 /* SIBLINGS PAIRED, sec 579, each round once the journal is applied. For
  * every member whose prekey this node keeps, and who stands as a member
  * now -- a removed or revoked one is not paired:
@@ -9151,23 +9214,18 @@ static int sibling_listed_at(void *ctx, size_t i, const uint8_t issuer[FZN_PUBKE
                              uint32_t stream, uint8_t host[FZN_PUBKEY_LEN], uint64_t *received,
                              uint64_t *heard_ms)
 {
-	static struct key_room room;
-	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
-	size_t n = 0, j, k, at = 0;
+	/* READ ONCE A LISTING, sec 2067: it read every sibling again for each place. */
+	static struct siblings_walk walk;
+	const int listed = siblings_walk_at(&walk, i, 0u, siblings_self);
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = listed ? walk.room.keys : NULL;
+	const size_t n = listed ? walk.n : 0u, mine = listed && walk.self_at < n ? n - 1u : n;
+	size_t j, k, at = mine;
 	const struct sibling_heard *h = NULL;
 
 	(void)ctx;
-	if (!node_apply.store || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
-		n = 0;
-	for (j = 0; j < n; j++) {
-		if (siblings_self && memcmp(hosts[j], siblings_self, FZN_PUBKEY_LEN) == 0)
-			continue;
-		if (at++ == i) {
-			memcpy(host, hosts[j], FZN_PUBKEY_LEN);
-			break;
-		}
-	}
-	if (j == n) {
+	if (i < mine) {
+		memcpy(host, hosts[siblings_walk_place(&walk, i)], FZN_PUBKEY_LEN);
+	} else {
 		for (k = 0; k < n_siblings_heard; k++) {
 			for (j = 0; j < n && memcmp(hosts[j], siblings_heard[k].key, FZN_PUBKEY_LEN) != 0;
 			     j++)
@@ -11276,9 +11334,8 @@ static void alarms_pass(void)
  * every sibling it lists. */
 static int estate_host_at(void *ctx, size_t i, uint8_t host[32])
 {
-	static struct key_room room;
-	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
-	size_t n = 0, j, at = 1;
+	static struct siblings_walk walk;
+	size_t j;
 
 	(void)ctx;
 	if (!siblings_self)
@@ -11287,17 +11344,12 @@ static int estate_host_at(void *ctx, size_t i, uint8_t host[32])
 		memcpy(host, siblings_self, FZN_PUBKEY_LEN);
 		return 1;
 	}
-	if (!node_apply.store || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+	if (!siblings_walk_at(&walk, i, 1u, siblings_self))
 		return 0;
-	for (j = 0; j < n; j++) {
-		if (memcmp(hosts[j], siblings_self, FZN_PUBKEY_LEN) == 0)
-			continue;
-		if (at++ == i) {
-			memcpy(host, hosts[j], FZN_PUBKEY_LEN);
-			return 1;
-		}
-	}
-	return 0;
+	if ((j = siblings_walk_place(&walk, i - 1u)) == walk.n)
+		return 0;
+	memcpy(host, walk.room.keys[j], FZN_PUBKEY_LEN);
+	return 1;
 }
 
 /* WHETHER `pt` WAS THIS ESTATE'S, by its chain, and is no more. */
