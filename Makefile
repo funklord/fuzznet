@@ -258,7 +258,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/machines_local.c \
              wire/generated/logins_local.c \
              wire/generated/identity_local.c \
-             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/backup_file.c \
+             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/backup_file.c wire/generated/file_catalog_row.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
@@ -296,7 +296,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/machines_local_vectors.c \
                  wire/generated/logins_local_vectors.c \
                  wire/generated/identity_local_vectors.c \
-                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/backup_file_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
+                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/session_frame_wire_vectors.c \
@@ -827,6 +827,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/login1_reply_vectors \
              $(BUILD_DIR)/wire/test/lost_row_vectors \
              $(BUILD_DIR)/wire/test/backup_file_vectors \
+             $(BUILD_DIR)/wire/test/file_catalog_row_vectors \
              $(BUILD_DIR)/wire/test/search_wire_vectors \
              $(BUILD_DIR)/wire/test/search_local_vectors \
              $(BUILD_DIR)/wire/test/heard_row_vectors \
@@ -1996,11 +1997,16 @@ endif
 # Outside the conditional, for the reason PERSIST_FILE_SRCS is.
 # node/shelf keeps a node's note texts in spool files, so it is built only
 # with them. sec 424.
+# The file catalog keeps its bytes in node/files, so it is built only with
+# them too, and its commands with it. sec 2049.
 SPOOL_FILE_SRCS := spool/spool_file.c node/shelf.c node/files.c \
+                   file_catalog/version.c file_catalog/scan.c file_catalog/restore.c cli/catalog_cli.c \
                    $(if $(STICKERS_ON),node/stickers.c node/stickers_binary.c)
 SPOOL_FILE_HDRS := spool/spool_file.h node/shelf.h node/files.h \
+                   file_catalog/file_catalog.h file_catalog/version.h cli/catalog_cli.h cli/tr.h \
                    $(if $(STICKERS_ON),node/stickers.h node/stickers_binary.h)
-SPOOL_FILE_TSRC := spool/test/spool_file_test.c node/test/shelf_test.c node/test/files_test.c
+SPOOL_FILE_TSRC := spool/test/spool_file_test.c node/test/shelf_test.c node/test/files_test.c \
+                   file_catalog/test/file_catalog_test.c
 
 ifdef SPOOL_FILE_ON
 CPPFLAGS  += -DFZN_SPOOL_FILE_ON
@@ -2008,7 +2014,7 @@ SRCS      += $(SPOOL_FILE_SRCS)
 HDRS      += $(SPOOL_FILE_HDRS)
 TEST_SRCS += $(SPOOL_FILE_TSRC)
 TEST_BINS += $(BUILD_DIR)/spool/test/spool_file_test $(BUILD_DIR)/node/test/shelf_test \
-             $(BUILD_DIR)/node/test/files_test
+             $(BUILD_DIR)/node/test/files_test $(BUILD_DIR)/file_catalog/test/file_catalog_test
 endif
 
 # The Monocypher binding, built against the VENDORED submodule by default.
@@ -5457,6 +5463,12 @@ $(BUILD_DIR)/wire/test/backup_file_vectors: wire/generated/backup_file_vectors.c
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+$(BUILD_DIR)/wire/test/file_catalog_row_vectors: wire/generated/file_catalog_row_vectors.c \
+                                                 wire/generated/file_catalog_row.c wire/generated/situ.c \
+                                                 $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 $(BUILD_DIR)/wire/test/draft_row_vectors: wire/generated/draft_row_vectors.c \
                                           wire/generated/draft_row.c wire/generated/situ.c \
                                           $(wildcard wire/generated/*.h)
@@ -7000,7 +7012,36 @@ client-lib: $(BUILD_DIR)/libfuzznet-client.a
 # consumer's is. Not in a bare `make`: a consumer ships it under its name.
 .PHONY: fuzznet-cli
 fuzznet-cli: $(BUILD_DIR)/fuzznet
-$(BUILD_DIR)/fuzznet: $(BUILD_DIR)/tool/fuzznet_main.o $(BUILD_DIR)/libfuzznet-client.a
+# THE FILE CATALOG, sec 2049: its versions, the scan and the restore, over
+# node/files for the bytes -- with what node/files links, as files_test has it.
+FILE_CATALOG_OBJS := $(BUILD_DIR)/file_catalog/version.o $(BUILD_DIR)/file_catalog/scan.o \
+                     $(BUILD_DIR)/file_catalog/restore.o $(BUILD_DIR)/wire/generated/file_catalog_row.o \
+                     $(BUILD_DIR)/node/files.o \
+                     $(BUILD_DIR)/sticker/pack.o $(BUILD_DIR)/search/words.o \
+                     $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/blob/levels.o \
+                     $(BUILD_DIR)/spool/spool_file.o $(BUILD_DIR)/spool/spool.o \
+                     $(BUILD_DIR)/spool/message.o $(BUILD_DIR)/wire/generated/message_wire.o \
+                     $(BUILD_DIR)/spool/plan.o $(BUILD_DIR)/spool/transfer.o \
+                     $(BUILD_DIR)/contact/contact.o \
+                     $(BUILD_DIR)/node/groups.o $(BUILD_DIR)/node/group_log.o $(BUILD_DIR)/node/scratch.o \
+                     $(BUILD_DIR)/node/group_lines.o $(BUILD_DIR)/node/group_line.o \
+                     $(BUILD_DIR)/node/group_act.o $(BUILD_DIR)/wire/generated/group_act_record.o $(BUILD_DIR)/wire/generated/group_line_wire.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/wire/generated/routing_record.o $(BUILD_DIR)/wire/generated/fix_row.o $(BUILD_DIR)/wire/generated/opjournal_row.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/node/trusted.o $(BUILD_DIR)/chain/trusted_set.o $(BUILD_DIR)/wire/generated/trusted_set_record.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+                     $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
+                     $(BUILD_DIR)/session/box.o \
+                     $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
+                     $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
+                     $(BUILD_DIR)/persist/persist.o $(BUILD_DIR)/wire/generated/persist_wire.o \
+                     $(BUILD_DIR)/trust/trust.o $(BUILD_DIR)/session/agree.o \
+                     $(BUILD_DIR)/prekey/prekey.o $(BUILD_DIR)/ratchet/ratchet.o \
+                     $(BUILD_DIR)/local/vocabulary.o $(BUILD_DIR)/local/peer.o \
+                     $(BUILD_DIR)/blob/blob.o $(BUILD_DIR)/constant_time/constant_time.o \
+                     $(BUILD_DIR)/session/hash_monocypher.o $(BUILD_DIR)/session/aead_monocypher.o \
+                     $(BUILD_DIR)/session/random.o $(BUILD_DIR)/session/random_linux.o \
+                     $(BUILD_DIR)/monocypher.o $(BUILD_DIR)/wire/generated/situ.o
+
+$(BUILD_DIR)/fuzznet: $(BUILD_DIR)/tool/fuzznet_main.o \
+                      $(if $(SPOOL_FILE_ON),$(BUILD_DIR)/cli/catalog_cli.o $(FILE_CATALOG_OBJS)) \
+                      $(BUILD_DIR)/libfuzznet-client.a
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ -o $@ $(if $(PNG_ON),$(JPEG_LIBS)) -lm
 
@@ -7229,6 +7270,11 @@ $(BUILD_DIR)/node/test/backup_file_test: $(BUILD_DIR)/node/test/backup_file_test
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+$(BUILD_DIR)/file_catalog/test/file_catalog_test: $(BUILD_DIR)/file_catalog/test/file_catalog_test.o \
+                                                  $(FILE_CATALOG_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(sort $^) -o $@
+
 # What login1 says holds the machine up, sec 1830.
 $(BUILD_DIR)/node/test/login1_test: $(BUILD_DIR)/node/test/login1_test.o $(BUILD_DIR)/node/login1.o \
                                     $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/wire/generated/situ.o
@@ -7358,6 +7404,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                       $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                                       $(if $(SPOOL_FILE_ON),$(BUILD_DIR)/node/shelf.o \
                                         $(BUILD_DIR)/node/files.o \
+                                        $(BUILD_DIR)/file_catalog/version.o $(BUILD_DIR)/wire/generated/file_catalog_row.o \
                                         $(BUILD_DIR)/blob/levels.o \
                                         $(BUILD_DIR)/spool/transfer.o \
                                         $(BUILD_DIR)/notes/text.o \
@@ -9237,7 +9284,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/machines_local.situ \
               node/logins_local.situ \
               node/identity_local.situ \
-              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/login1_reply.situ node/lost_row.situ node/backup_file.situ \
+              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/login1_reply.situ node/lost_row.situ node/backup_file.situ file_catalog/file_catalog_row.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
 # THE WIDGETS, RENDERED BY QTTY ONTO A CHARACTER CELL GRID. sec 158.
@@ -9471,6 +9518,8 @@ endif
 	@timeout 300 python3 tool/live_sound.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_duplicates.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_duplicates_in.py $(BUILD_DIR)/fuzznet-duplicates
+	@# THE FILE CATALOG, sec 2049: a tree scanned, restored, read apart by Python.
+	@timeout 300 python3 tool/live_file_catalog.py $(BUILD_DIR)/fuzznet
 	@timeout 150 python3 tool/live_face.py $(FUZZNETD)
 	@timeout 560 python3 tool/live_ext.py $(EXT_DAEMON) $(FUZZNETD)
 	@timeout 300 python3 tool/live_visit_ext.py $(EXT_DAEMON) $(BUILD_DIR)/fuzznet
@@ -10269,6 +10318,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/backup_file.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_backup_file \
 	         --out $(BUILD_DIR)/.gen.new node/backup_file.situ node/backup_file.vectors >/dev/null 2>&1
+	@# AND A VERSION OF A FILE CATALOG, sec 2049.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_file_catalog_row --layer edit \
+	         --out $(BUILD_DIR)/.gen.new file_catalog/file_catalog_row.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_file_catalog_row \
+	         --out $(BUILD_DIR)/.gen.new file_catalog/file_catalog_row.situ file_catalog/file_catalog_row.vectors >/dev/null 2>&1
 	@# AND ONE SEARCH ASKED OF ANOTHER HOST, sec 1287 step 2.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_search_wire --layer edit \
 	         --out $(BUILD_DIR)/.gen.new search/search_wire.situ >/dev/null 2>&1
@@ -10564,6 +10618,7 @@ schema:
 	          login1_reply.c login1_reply.h login1_reply_edit.h login1_reply_build.h login1_reply_vectors.c \
 	          lost_row.c lost_row.h lost_row_build.h lost_row_vectors.c \
 	          backup_file.c backup_file.h backup_file_edit.h backup_file_build.h backup_file_vectors.c \
+	          file_catalog_row.c file_catalog_row.h file_catalog_row_edit.h file_catalog_row_build.h file_catalog_row_vectors.c \
 	          search_wire.c search_wire.h search_wire_edit.h search_wire_build.h search_wire_vectors.c \
 	          search_local.c search_local.h search_local_edit.h search_local_build.h search_local_vectors.c \
 	          heard_row.c heard_row.h heard_row_build.h heard_row_vectors.c \

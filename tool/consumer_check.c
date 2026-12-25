@@ -123,6 +123,10 @@
 #include <fuzznet/spool/spool_file.h>
 #include <fuzznet/node/shelf.h>
 #include <fuzznet/node/files.h>
+#include <fuzznet/file_catalog/file_catalog.h>
+#include <fuzznet/file_catalog/version.h>
+#include <fuzznet/cli/catalog_cli.h>
+#include <fuzznet/cli/tr.h>
 #include <fuzznet/node/stickers.h>
 #include <fuzznet/node/stickers_binary.h>
 #endif
@@ -469,6 +473,10 @@
 #include "spool/spool_file.h"
 #include "node/shelf.h"
 #include "node/files.h"
+#include "file_catalog/file_catalog.h"
+#include "file_catalog/version.h"
+#include "cli/catalog_cli.h"
+#include "cli/tr.h"
 #include "node/stickers.h"
 #include "node/stickers_binary.h"
 #endif

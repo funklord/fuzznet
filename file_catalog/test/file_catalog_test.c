@@ -1,0 +1,821 @@
+/* file_catalog_test -- the file catalog, project.md sec 2049: every
+ * attribute through a version file and back, a tree with every kind of
+ * path scanned, restored and scanned again to the same, a history of
+ * versions queried, and the refusals. Over real files under a scratch
+ * directory this test makes with mkdtemp and removes whole at its end,
+ * failing when anything is left. What the filesystem or a test run without
+ * root cannot make -- extended attributes, ACLs, inode flags, devices -- is
+ * skipped with a word saying so, never passed in silence. */
+#define _GNU_SOURCE
+
+#include "../file_catalog.h"
+#include "../version.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <ftw.h>
+#include <linux/fs.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+
+#include "../../session/aead_monocypher.h"
+#include "../../session/hash_monocypher.h"
+#include "../../session/random_system.h"
+
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#endif
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                                     \
+	do {                                                                                  \
+		checks++;                                                                     \
+		if (!(cond)) {                                                                \
+			failures++;                                                           \
+			fprintf(stderr, "  FAIL file_catalog_test.c:%d: %s\n", __LINE__, what); \
+		}                                                                             \
+	} while (0)
+
+static char base[256];
+static fzn_hash_ops_t hash;
+static fzn_aead_ops_t aead;
+static fzn_random_ops_t rng;
+static int have_xattr, have_acl, have_flags, have_sparse;
+
+static const char *at(const char *rel)
+{
+	static char p[16][512];
+	static unsigned k;
+
+	k = (k + 1u) % 16u;
+	(void)snprintf(p[k], sizeof(p[k]), "%s/%s", base, rel);
+	return p[k];
+}
+
+static void skip(const char *what)
+{
+	printf("  skip: %s\n", what);
+}
+
+/* ------------------------------------------------------------- the log */
+
+#ifdef FZN_FLOG_ON
+static struct {
+	int calls;
+	int store_err, store_warn_or_note, store_debug, scan_warn, scan_info, scan_debug, scan_trace, restore_warn,
+	    restore_err;
+} seen;
+
+static int capture(flog_t *p, const flog_msg_t *m)
+{
+	(void)p;
+	seen.calls++;
+	if (!m->subsystem)
+		return 0;
+	if (strcmp(m->subsystem, "file_catalog/store") == 0 && m->type == FLOG_ERR)
+		seen.store_err++;
+	if (strcmp(m->subsystem, "file_catalog/store") == 0 && (m->type == FLOG_NOTE || m->type == FLOG_WARN))
+		seen.store_warn_or_note++;
+	if (strcmp(m->subsystem, "file_catalog/scan") == 0 && m->type == FLOG_WARN)
+		seen.scan_warn++;
+	if (strcmp(m->subsystem, "file_catalog/scan") == 0 && m->type == FLOG_INFO)
+		seen.scan_info++;
+	if (strcmp(m->subsystem, "file_catalog/scan") == 0 && m->type == FLOG_DEBUG)
+		seen.scan_debug++;
+	if (strcmp(m->subsystem, "file_catalog/scan") == 0 && m->type == FLOG_DEEP_DEBUG)
+		seen.scan_trace++;
+	if (strcmp(m->subsystem, "file_catalog/store") == 0 && m->type == FLOG_DEBUG)
+		seen.store_debug++;
+	if (strcmp(m->subsystem, "file_catalog/restore") == 0 && m->type == FLOG_WARN)
+		seen.restore_warn++;
+	if (strcmp(m->subsystem, "file_catalog/restore") == 0 && m->type == FLOG_ERR)
+		seen.restore_err++;
+	return 0;
+}
+
+static flog_t the_log;
+#define LOG_OF (&the_log)
+#else
+#define LOG_OF NULL
+#endif
+
+/* ------------------------------------------------------------ fixtures */
+
+static int open_store(fzn_file_catalog_store_t *s, const char *rel)
+{
+	memset(s, 0, sizeof(*s));
+	s->log = LOG_OF;
+	if (fzn_file_catalog_store_open(s, at(rel), 1, &hash, &aead, &rng) != FZN_FILE_CATALOG_OK)
+		return 0;
+	s->piece_max = 4096u; /* so a 10 KB file is three pieces */
+	return 1;
+}
+
+static void put(const char *rel, const void *bytes, size_t n)
+{
+	int fd = open(at(rel), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+	if (fd >= 0) {
+		if (write(fd, bytes, n) != (ssize_t)n)
+			fprintf(stderr, "  short write to %s\n", rel);
+		(void)close(fd);
+	}
+}
+
+static void set_times(const char *rel, int64_t as, uint32_t ans, int64_t ms, uint32_t mns)
+{
+	struct timespec t[2] = { { (time_t)as, (long)ans }, { (time_t)ms, (long)mns } };
+
+	(void)utimensat(AT_FDCWD, at(rel), t, AT_SYMLINK_NOFOLLOW);
+}
+
+/* AN ACL in the kernel's own form, system.posix_acl_*: version 2, then
+ * (tag, perm, id) each, little-endian. */
+static size_t acl_bytes(uint8_t *out, uid_t user)
+{
+	static const struct {
+		uint16_t tag, perm;
+		int with_id;
+	} e[] = { { 0x01, 6, 0 }, { 0x02, 4, 1 }, { 0x04, 4, 0 }, { 0x10, 4, 0 }, { 0x20, 0, 0 } };
+	size_t n = 0;
+
+	out[n++] = 2; out[n++] = 0; out[n++] = 0; out[n++] = 0;
+	for (size_t i = 0; i < 5u; i++) {
+		uint32_t id = e[i].with_id ? (uint32_t)user : 0xffffffffu;
+
+		out[n++] = (uint8_t)e[i].tag; out[n++] = (uint8_t)(e[i].tag >> 8);
+		out[n++] = (uint8_t)e[i].perm; out[n++] = (uint8_t)(e[i].perm >> 8);
+		out[n++] = (uint8_t)id; out[n++] = (uint8_t)(id >> 8);
+		out[n++] = (uint8_t)(id >> 16); out[n++] = (uint8_t)(id >> 24);
+	}
+	return n;
+}
+
+static int set_flag(const char *rel, int flag)
+{
+	int fd = open(at(rel), O_RDONLY | O_NONBLOCK | O_NOFOLLOW), f = 0, ok = 0;
+
+	if (fd < 0)
+		return 0;
+	if (ioctl(fd, FS_IOC_GETFLAGS, &f) == 0) {
+		f |= flag;
+		ok = ioctl(fd, FS_IOC_SETFLAGS, &f) == 0;
+	}
+	(void)close(fd);
+	return ok;
+}
+
+/* EVERY KIND OF PATH, under `src`. */
+static void make_tree(void)
+{
+	static uint8_t big[10000], sparse_a[4096], sparse_b[5000];
+	uint8_t acl[64];
+	size_t acl_len = acl_bytes(acl, getuid());
+	int fd;
+
+	for (size_t i = 0; i < sizeof(big); i++)
+		big[i] = (uint8_t)(i * 131u >> 2);
+	memset(sparse_a, 'a', sizeof(sparse_a));
+	memset(sparse_b, 'b', sizeof(sparse_b));
+	(void)mkdir(at("src"), 0750);
+	(void)mkdir(at("src/sub"), 0700);
+	(void)mkdir(at("src/sticky"), 01777);
+	(void)chmod(at("src/sticky"), 01777);
+	(void)mkdir(at("src/sub/deeper"), 0555);
+	put("src/plain", "a file\n", 7);
+	put("src/empty", "", 0);
+	put("src/big", big, sizeof(big));
+	put("src/sub/x", "x", 1);
+	(void)chmod(at("src/plain"), 0640);
+	put("src/setid", "#!/bin/sh\n", 10);
+	(void)chmod(at("src/setid"), 06755);
+	/* SPARSE: data at 0 and at 1 MiB, a hole between and after. */
+	if ((fd = open(at("src/sparse"), O_WRONLY | O_CREAT | O_TRUNC, 0600)) >= 0) {
+		struct stat st;
+
+		if (pwrite(fd, sparse_a, sizeof(sparse_a), 0) != (ssize_t)sizeof(sparse_a)
+		    || pwrite(fd, sparse_b, sizeof(sparse_b), 1048576) != (ssize_t)sizeof(sparse_b)
+		    || ftruncate(fd, 3 * 1048576) != 0)
+			fprintf(stderr, "  the sparse file was not made\n");
+		(void)fsync(fd);
+		have_sparse = fstat(fd, &st) == 0 && (uint64_t)st.st_blocks * 512u < 3u * 1048576u
+		              && lseek(fd, 0, SEEK_HOLE) < 3 * 1048576;
+		(void)close(fd);
+	}
+	if (!have_sparse)
+		skip("the filesystem keeps no holes; the sparse file is all data here");
+	/* HARD LINKS: three names, one in another directory. */
+	(void)link(at("src/plain"), at("src/plain-again"));
+	(void)link(at("src/plain"), at("src/sub/plain-third"));
+	(void)symlink("../plain", at("src/sub/link"));
+	(void)symlink("nowhere/at/all", at("src/dangling"));
+	(void)mkfifo(at("src/fifo"), 0620);
+	(void)mknod(at("src/socket"), S_IFSOCK | 0600, 0);
+	if (mknod(at("src/null"), S_IFCHR | 0666, makedev(1, 3)) != 0
+	    || mknod(at("src/loop"), S_IFBLK | 0660, makedev(7, 0)) != 0) {
+		(void)unlink(at("src/null"));
+		skip("devices need root to make: none in the tree");
+	}
+	have_xattr = setxattr(at("src/plain"), "user.fuzznet", "\x01\x02 bytes", 8, 0) == 0
+	             && lsetxattr(at("src/sub"), "user.empty", "", 0, 0) == 0;
+	if (!have_xattr)
+		skip("no user.* extended attributes on this filesystem");
+	have_acl = setxattr(at("src/big"), "system.posix_acl_access", acl, acl_len, 0) == 0
+	           && setxattr(at("src/sub"), "system.posix_acl_default", acl, acl_len, 0) == 0;
+	if (!have_acl)
+		skip("no ACLs on this filesystem");
+	have_flags = set_flag("src/empty", FS_NODUMP_FL) && set_flag("src/sub", FS_NODUMP_FL);
+	if (!have_flags)
+		skip("no settable inode flags on this filesystem");
+	set_times("src/plain", 1600000000, 987654321, 1700000000, 123456789);
+	set_times("src/sub/link", 1600000001, 1, 1700000001, 2);
+	set_times("src/fifo", 1600000002, 3, 1700000002, 4);
+	set_times("src/sub/deeper", 1600000003, 5, 1700000003, 6);
+	set_times("src/sub", 1600000004, 7, 1700000004, 8);
+	set_times("src", 1600000005, 9, 1700000005, 10);
+}
+
+/* ----------------------------------------------------- remove what we made */
+
+static int rm_one(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+	(void)st;
+	(void)ftw;
+	if (flag == FTW_DP || flag == FTW_D) {
+		(void)chmod(path, 0700);
+		return rmdir(path) == 0 ? 0 : (fprintf(stderr, "  left %s: %s\n", path, strerror(errno)), 1);
+	}
+	return unlink(path) == 0 ? 0 : (fprintf(stderr, "  left %s: %s\n", path, strerror(errno)), 1);
+}
+
+static int open_up(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+	int fd, f = 0;
+
+	(void)ftw;
+	if (flag == FTW_D || flag == FTW_DNR)
+		(void)chmod(path, 0700);
+	if ((S_ISREG(st->st_mode) || S_ISDIR(st->st_mode))
+	    && (fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW)) >= 0) {
+		if (ioctl(fd, FS_IOC_GETFLAGS, &f) == 0 && (f & (FS_IMMUTABLE_FL | FS_APPEND_FL))) {
+			f &= ~(FS_IMMUTABLE_FL | FS_APPEND_FL);
+			(void)ioctl(fd, FS_IOC_SETFLAGS, &f);
+		}
+		(void)close(fd);
+	}
+	return 0;
+}
+
+/* THE SCRATCH DIRECTORY, mkdtemp's of this run and nothing else, removed
+ * whole: 1 when nothing is left. */
+static int remove_scratch(void)
+{
+	struct stat st;
+
+	if (!strstr(base, "/fzn-catalog-") || strlen(base) < 20u)
+		return 0;
+	(void)nftw(base, open_up, 32, FTW_PHYS);
+	(void)nftw(base, rm_one, 32, FTW_PHYS | FTW_DEPTH);
+	return lstat(base, &st) != 0;
+}
+
+/* ------------------------------------------------------------- the tests */
+
+static void fill(fzn_file_catalog_entry_t *e, const char *path, fzn_file_catalog_type_t type)
+{
+	memset(e, 0, sizeof(*e));
+	e->path = (char *)path;
+	e->path_len = strlen(path);
+	e->target = (char *)"";
+	e->type = type;
+	e->mode = 0644;
+	e->uid = 1000;
+	e->gid = 1001;
+	strcpy(e->user, "someone");
+	strcpy(e->group, "some");
+	e->nlink = 1;
+	e->inode = 77;
+	e->device = 0x803;
+	e->size = 5;
+	e->atime.s = -5;
+	e->atime.ns = 999999999u;
+	e->mtime.s = 1700000000;
+	e->mtime.ns = 1;
+	e->ctime.s = 1700000001;
+	e->ctime.ns = 2;
+	e->birth_known = 1;
+	e->birth.s = 1600000000;
+	e->birth.ns = 3;
+	e->flags_known = 1;
+	e->flags = FS_NODUMP_FL | 0x80000u;
+}
+
+/* EACH ATTRIBUTE THROUGH A VERSION FILE AND BACK, one entry of each kind
+ * with every field set apart from the others. */
+static void test_round_trip(void)
+{
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_writer_t w;
+	fzn_file_catalog_reader_t r;
+	fzn_file_catalog_entry_t want[8], *got;
+	fzn_file_catalog_xattr_t x[3] = { { (char *)"system.posix_acl_access", (uint8_t *)"\x02\x00\x00\x00", 4 },
+	                                  { (char *)"trusted.x", (uint8_t *)"", 0 },
+	                                  { (char *)"user.a", (uint8_t *)"\x00\xff", 2 } };
+	fzn_file_catalog_extent_t ext[2] = { { 0, 4096 }, { 1048576, 5000 } };
+	fzn_file_catalog_piece_t pc[2];
+	int n = 0, rc;
+
+	CHECK(open_store(&s, "rt"), "a store would not open");
+	fill(&want[n++], "", FZN_FILE_CATALOG_DIRECTORY);
+	fill(&want[n], "dir", FZN_FILE_CATALOG_DIRECTORY);
+	want[n].mode = 01777;
+	want[n].mount = 1;
+	want[n].xattrs = x;
+	want[n++].n_xattrs = 3;
+	fill(&want[n], "dir/file", FZN_FILE_CATALOG_REGULAR);
+	want[n].mode = 06755;
+	want[n].link_group = 4;
+	want[n].nlink = 3;
+	want[n].sparse = 1;
+	want[n].extents = ext;
+	want[n].n_extents = 2;
+	want[n].size = 3 * 1048576;
+	memset(pc, 0, sizeof(pc));
+	pc[0].present = 1;
+	pc[0].length = 4096;
+	memset(pc[0].digest, 0x11, 32);
+	memset(pc[0].root, 0x22, 32);
+	memset(pc[0].key, 0x33, 32);
+	pc[1].length = 5000;
+	memset(pc[1].digest, 0x44, 32);
+	want[n].pieces = pc;
+	want[n].n_pieces = 2;
+	want[n++].content = FZN_FILE_CATALOG_CONTENT_PRESENT;
+	fill(&want[n], "dir/link", FZN_FILE_CATALOG_SYMLINK);
+	want[n].mode = 0777;
+	want[n].target = (char *)"../somewhere else";
+	want[n++].target_len = 17;
+	fill(&want[n], "null", FZN_FILE_CATALOG_CHAR_DEVICE);
+	want[n].rdev_major = 1;
+	want[n++].rdev_minor = 3;
+	fill(&want[n], "sda", FZN_FILE_CATALOG_BLOCK_DEVICE);
+	want[n].rdev_major = 8;
+	want[n].rdev_minor = 0;
+	want[n].user[0] = '\0';
+	want[n++].birth_known = 0;
+	fill(&want[n], "fifo", FZN_FILE_CATALOG_FIFO);
+	want[n++].flags_known = 0;
+	fill(&want[n++], "socket", FZN_FILE_CATALOG_SOCKET);
+	CHECK(fzn_file_catalog_writer_open(&w, &s, 1, 123456, 0x803, "/somewhere"), "a version would not begin");
+	for (int i = 0; i < n; i++)
+		CHECK(fzn_file_catalog_writer_entry(&w, &want[i]), "an entry would not be written");
+	CHECK(fzn_file_catalog_writer_unread(&w, "socket", 6, FZN_FILE_CATALOG_STEP_XATTRS, EACCES), "a note would not be written");
+	CHECK(fzn_file_catalog_writer_finish(&w, &s, 1), "the version would not be finished");
+	CHECK(fzn_file_catalog_reader_open(&s, 1, &r) == FZN_FILE_CATALOG_OK, "the version would not open");
+	CHECK(r.made_us == 123456 && r.device == 0x803 && strcmp(r.root, "/somewhere") == 0,
+	      "the head did not come back as written");
+	for (int i = 0; i < n; i++) {
+		char what[96];
+
+		rc = fzn_file_catalog_reader_next(&r, &got);
+		(void)snprintf(what, sizeof(what), "entry %d (%s) did not come back with every attribute", i,
+		               want[i].path);
+		CHECK(rc == 1 && got && fzn_file_catalog_differs(&want[i], got) == 0
+		              && strcmp(got->path, want[i].path) == 0 && got->flags == want[i].flags
+		              && got->content == want[i].content
+		              && (!got->n_pieces || (got->pieces[0].present && !got->pieces[1].present
+		                                     && got->pieces[0].root[0] == 0x22 && got->pieces[0].key[31] == 0x33)),
+		      what);
+	}
+	CHECK(fzn_file_catalog_reader_next(&r, &got) == 1 && got->step == FZN_FILE_CATALOG_STEP_XATTRS
+	              && got->error == EACCES && strcmp(got->path, "socket") == 0,
+	      "the note of what was not read did not come back");
+	CHECK(fzn_file_catalog_reader_next(&r, &got) == 0, "the version did not end where it was written to");
+	fzn_file_catalog_reader_close(&r);
+	{
+		struct stat st;
+
+		CHECK(stat(at("rt/versions/000000000001"), &st) == 0 && (st.st_mode & 0777) == 0400,
+		      "a version is not mode 0400");
+	}
+	/* A PATH THAT CLIMBS OUT, as a damaged or crafted version might hold,
+	 * is refused before a restore could use it. */
+	{
+		fzn_file_catalog_entry_t bad;
+
+		fill(&bad, "a/../../b", FZN_FILE_CATALOG_REGULAR);
+		CHECK(fzn_file_catalog_writer_open(&w, &s, 2, 1, 1, "/somewhere") && fzn_file_catalog_writer_entry(&w, &bad)
+		              && fzn_file_catalog_writer_finish(&w, &s, 2),
+		      "a version with a climbing path would not be written");
+		CHECK(fzn_file_catalog_reader_open(&s, 2, &r) == FZN_FILE_CATALOG_OK
+		              && fzn_file_catalog_reader_next(&r, &got) == FZN_FILE_CATALOG_ERR_DAMAGED,
+		      "a path climbing out of the root was read as one");
+		fzn_file_catalog_reader_close(&r);
+	}
+	/* EACH ATTRIBUTE MOVED ALONE is the bit it should be, and only the
+	 * state's bits make a version. */
+	{
+		fzn_file_catalog_entry_t a, b;
+		uint32_t d;
+
+		fill(&a, "f", FZN_FILE_CATALOG_REGULAR);
+#define MOVED(change, bit, what)                                         \
+	do {                                                             \
+		b = a;                                                   \
+		change;                                                  \
+		d = fzn_file_catalog_differs(&a, &b);                    \
+		CHECK(d == (bit), what);                                 \
+	} while (0)
+		MOVED(b.type = FZN_FILE_CATALOG_FIFO, FZN_FILE_CATALOG_DIFF_TYPE, "type");
+		MOVED(b.mode = 0600, FZN_FILE_CATALOG_DIFF_MODE, "mode");
+		MOVED(b.gid = 7, FZN_FILE_CATALOG_DIFF_OWNER, "owner");
+		MOVED(strcpy(b.user, "other"), FZN_FILE_CATALOG_DIFF_NAMES, "names");
+		MOVED((b.xattrs = x, b.n_xattrs = 1), FZN_FILE_CATALOG_DIFF_XATTRS, "xattrs");
+		MOVED(b.flags ^= FS_NODUMP_FL, FZN_FILE_CATALOG_DIFF_FLAGS, "a settable flag");
+		MOVED(b.flags ^= 0x80000u, FZN_FILE_CATALOG_DIFF_FACTS, "the filesystem's own flag is a fact");
+		MOVED(b.mtime.ns++, FZN_FILE_CATALOG_DIFF_MTIME, "mtime to the nanosecond");
+		MOVED(b.size++, FZN_FILE_CATALOG_DIFF_SIZE, "size");
+		MOVED((b.pieces = pc, b.n_pieces = 1), FZN_FILE_CATALOG_DIFF_CONTENT, "bytes");
+		MOVED((b.sparse = 1, b.extents = ext, b.n_extents = 1), FZN_FILE_CATALOG_DIFF_LAYOUT, "holes");
+		MOVED((b.target = (char *)"t", b.target_len = 1), FZN_FILE_CATALOG_DIFF_TARGET, "target");
+		MOVED(b.rdev_minor = 9, FZN_FILE_CATALOG_DIFF_DEVICE, "device numbers");
+		MOVED(b.link_group = 2, FZN_FILE_CATALOG_DIFF_LINK, "hard links");
+		MOVED(b.mount = 1, FZN_FILE_CATALOG_DIFF_MOUNT, "mount point");
+		MOVED(b.atime.ns--, FZN_FILE_CATALOG_DIFF_ATIME, "atime alone is no state");
+		MOVED(b.ctime.s++, FZN_FILE_CATALOG_DIFF_FACTS, "ctime alone is a fact");
+		MOVED(b.birth.ns++, FZN_FILE_CATALOG_DIFF_FACTS, "birth alone is a fact");
+		MOVED(b.inode++, FZN_FILE_CATALOG_DIFF_FACTS, "the inode is a fact");
+		MOVED(b.nlink++, FZN_FILE_CATALOG_DIFF_FACTS, "the link count is a fact");
+		CHECK(!(FZN_FILE_CATALOG_DIFF_STATE & (FZN_FILE_CATALOG_DIFF_ATIME | FZN_FILE_CATALOG_DIFF_FACTS)),
+		      "access times or facts would make a version");
+		/* HELD OR DIGESTED is where the bytes are, not what they are. */
+		b = a;
+		a.pieces = pc;
+		a.n_pieces = 1;
+		pc[1] = pc[0];
+		pc[1].present = 0;
+		b.pieces = pc + 1;
+		b.n_pieces = 1;
+		a.content = FZN_FILE_CATALOG_CONTENT_PRESENT;
+		b.content = FZN_FILE_CATALOG_CONTENT_DIGEST_ONLY;
+		CHECK(fzn_file_catalog_differs(&a, &b) == 0, "the same bytes held or digested read as a change");
+	}
+	fzn_file_catalog_store_close(&s);
+}
+
+static uint64_t scan(fzn_file_catalog_store_t *s, const char *rel, int digest_only, fzn_file_catalog_err_t *err,
+                     fzn_file_catalog_scan_result_t *res)
+{
+	char root[512];
+
+	(void)snprintf(root, sizeof(root), "%s", at(rel));
+	*err = fzn_file_catalog_scan(s, root, digest_only, NULL, NULL, res);
+	return res->number;
+}
+
+/* TWO VERSIONS THE SAME, item by item, in every attribute a restore sets
+ * and in access times. */
+static int same_versions(fzn_file_catalog_store_t *a, uint64_t na, fzn_file_catalog_store_t *b, uint64_t nb)
+{
+	fzn_file_catalog_reader_t ra, rb;
+	fzn_file_catalog_entry_t *ea, *eb;
+	int x, y, same = 1;
+
+	if (fzn_file_catalog_reader_open(a, na, &ra) != FZN_FILE_CATALOG_OK)
+		return 0;
+	if (fzn_file_catalog_reader_open(b, nb, &rb) != FZN_FILE_CATALOG_OK) {
+		fzn_file_catalog_reader_close(&ra);
+		return 0;
+	}
+	for (;;) {
+		uint32_t d;
+
+		x = fzn_file_catalog_reader_next(&ra, &ea);
+		y = fzn_file_catalog_reader_next(&rb, &eb);
+		if (x != 1 || y != 1)
+			break;
+		d = fzn_file_catalog_differs(ea, eb) & (FZN_FILE_CATALOG_DIFF_STATE | FZN_FILE_CATALOG_DIFF_ATIME);
+		if (strcmp(ea->path, eb->path) != 0 || d) {
+			fprintf(stderr, "  differs: \"%s\" against \"%s\": 0x%x\n", ea->path, eb->path, (unsigned)d);
+			same = 0;
+		}
+	}
+	if (x != 0 || y != 0) {
+		fprintf(stderr, "  the versions end apart (%d, %d)\n", x, y);
+		same = 0;
+	}
+	fzn_file_catalog_reader_close(&ra);
+	fzn_file_catalog_reader_close(&rb);
+	return same;
+}
+
+static void on_unset(void *ctx, const char *path, fzn_file_catalog_unset_t what, const char *detail, int error)
+{
+	(void)ctx;
+	fprintf(stderr, "  not set: \"%s\" %d %s: %s\n", path, (int)what, detail ? detail : "", strerror(error));
+}
+
+static int find(fzn_file_catalog_store_t *s, uint64_t n, const char *path, fzn_file_catalog_entry_t *out)
+{
+	fzn_file_catalog_reader_t r;
+	fzn_file_catalog_entry_t *e;
+	int found = 0;
+
+	if (fzn_file_catalog_reader_open(s, n, &r) != FZN_FILE_CATALOG_OK)
+		return 0;
+	while (!found && fzn_file_catalog_reader_next(&r, &e) == 1)
+		if (!e->step && strcmp(e->path, path) == 0)
+			found = fzn_file_catalog_entry_copy(out, e);
+	fzn_file_catalog_reader_close(&r);
+	return found;
+}
+
+/* SCANNED, RESTORED, SCANNED AGAIN: the same in everything restorable. */
+static void test_identity(void)
+{
+	fzn_file_catalog_store_t s, t;
+	fzn_file_catalog_scan_result_t res;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_err_t err;
+	fzn_file_catalog_entry_t e;
+	uint64_t n;
+
+	make_tree();
+	CHECK(open_store(&s, "store"), "the store would not open");
+	n = scan(&s, "src", 0, &err, &res);
+	CHECK(err == FZN_FILE_CATALOG_OK && n == 1, "the first scan did not write version 1");
+	CHECK(res.entries >= 16u && res.unread == 0 && res.pieces_put >= 5u, "the first scan did not read the tree");
+	CHECK(find(&s, 1, "sub/plain-third", &e) && e.link_group && e.nlink == 3, "a hard link was not kept");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 1, "big", &e) && e.n_pieces == 3 && e.pieces[2].length == 10000u - 8192u
+	              && e.content == FZN_FILE_CATALOG_CONTENT_PRESENT,
+	      "a file of three pieces was not three pieces");
+	CHECK(!have_acl || (e.n_xattrs == 1 && strcmp(e.xattrs[0].name, "system.posix_acl_access") == 0),
+	      "the access ACL was not kept");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 1, "plain", &e) && e.mtime.s == 1700000000 && e.mtime.ns == 123456789
+	              && e.atime.s == 1600000000 && e.atime.ns == 987654321 && e.mode == 0640,
+	      "times to the nanosecond or the mode were not kept");
+	CHECK(!have_xattr || (e.n_xattrs == 1 && e.xattrs[0].value_len == 8), "a binary user.* attribute was not kept");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 1, "setid", &e) && e.mode == 06755, "set-user-id and set-group-id were not kept");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 1, "sticky", &e) && e.mode == 01777, "the sticky bit was not kept");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 1, "dangling", &e) && e.type == FZN_FILE_CATALOG_SYMLINK && strcmp(e.target, "nowhere/at/all") == 0,
+	      "a symlink's target was not kept");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 1, "fifo", &e) && e.type == FZN_FILE_CATALOG_FIFO, "a fifo was not kept");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 1, "socket", &e) && e.type == FZN_FILE_CATALOG_SOCKET, "a socket was not kept");
+	fzn_file_catalog_entry_free(&e);
+	if (have_sparse) {
+		CHECK(find(&s, 1, "sparse", &e) && e.sparse && e.n_extents == 2 && e.extents[1].offset == 1048576u
+		              && e.size == 3u * 1048576u,
+		      "a sparse file's holes were not kept");
+		fzn_file_catalog_entry_free(&e);
+	}
+	if (have_acl) {
+		CHECK(find(&s, 1, "sub", &e) && e.n_xattrs >= 1, "a default ACL was not kept");
+		fzn_file_catalog_entry_free(&e);
+	}
+	if (have_flags) {
+		CHECK(find(&s, 1, "empty", &e) && e.flags_known && (e.flags & FS_NODUMP_FL), "an inode flag was not kept");
+		fzn_file_catalog_entry_free(&e);
+	}
+	if (find(&s, 1, "null", &e)) {
+		CHECK(e.type == FZN_FILE_CATALOG_CHAR_DEVICE && e.rdev_major == 1 && e.rdev_minor == 3,
+		      "a device's numbers were not kept");
+		fzn_file_catalog_entry_free(&e);
+	}
+	err = fzn_file_catalog_restore(&s, 1, at("dst"), on_unset, NULL, &rr);
+	CHECK(err == FZN_FILE_CATALOG_OK && rr.unset == 0 && rr.entries == res.entries,
+	      "the restore did not set everything");
+	CHECK(open_store(&t, "store-of-dst"), "the second store would not open");
+	n = scan(&t, "dst", 0, &err, &res);
+	CHECK(err == FZN_FILE_CATALOG_OK && n == 1, "the restored tree would not scan");
+	CHECK(same_versions(&s, 1, &t, 1), "the restored tree is not the tree it was restored from");
+	{
+		struct stat a, b;
+
+		CHECK(stat(at("dst/plain"), &a) == 0 && stat(at("dst/sub/plain-third"), &b) == 0 && a.st_ino == b.st_ino
+		              && a.st_nlink == 3,
+		      "the restored hard links are not one inode");
+	}
+	/* NOT INTO WHAT IS THERE. */
+	CHECK(fzn_file_catalog_restore(&s, 1, at("dst"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_TARGET,
+	      "a restore went into a directory that is not empty");
+	fzn_file_catalog_store_close(&t);
+	fzn_file_catalog_store_close(&s);
+}
+
+/* A HISTORY: versions made for what changed and for nothing else, each
+ * still asked of after. */
+static void test_history(void)
+{
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_scan_result_t res;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_err_t err;
+	fzn_file_catalog_entry_t e;
+	struct stat st;
+
+	CHECK(open_store(&s, "store"), "the store would not open again");
+	CHECK(s.latest == 1, "the store did not know its newest version");
+	CHECK(scan(&s, "src", 0, &err, &res) == 0 && err == FZN_FILE_CATALOG_OK && res.changed == 0,
+	      "a scan of an unchanged tree wrote a version");
+	CHECK(res.reused >= 4u && res.pieces_put == 0, "an unchanged file was read again");
+	{
+		struct timespec t[2] = { { 1650000000, 1 }, { 0, UTIME_OMIT } };
+
+		(void)utimensat(AT_FDCWD, at("src/big"), t, 0);
+	}
+	CHECK(scan(&s, "src", 0, &err, &res) == 0 && err == FZN_FILE_CATALOG_OK,
+	      "an access time alone made a version");
+	(void)chmod(at("src/plain"), 0600);
+	CHECK(scan(&s, "src", 0, &err, &res) == 2 && res.changed == 3,
+	      "a mode changed on three names of one inode was not version 2");
+	/* plain's one piece once for its three names; big's three again, as
+	 * the access time set by hand moved its ctime and no version since has
+	 * the new one; the other four files' and plain's two other names
+	 * taken without reading. */
+	CHECK(res.pieces_put == 4 && res.reused == 5u && res.bytes_read == 7u + 10000u,
+	      "a mode change on one inode of three names did not read its bytes once, the rest unread");
+	/* SAME SIZE, SAME MTIME, OTHER BYTES: the ctime says to read it. */
+	CHECK(stat(at("src/sub/x"), &st) == 0, "the fixture lost a file");
+	put("src/sub/x", "y", 1);
+	{
+		struct timespec t[2] = { st.st_atim, st.st_mtim };
+
+		(void)utimensat(AT_FDCWD, at("src/sub/x"), t, 0);
+	}
+	CHECK(scan(&s, "src", 0, &err, &res) == 3 && res.changed == 1 && res.pieces_put == 1,
+	      "new bytes behind the old mtime were not version 3");
+	put("src/new", "new", 3);
+	CHECK(scan(&s, "src", 0, &err, &res) == 4 && res.changed >= 1, "a new file was not version 4");
+	(void)unlink(at("src/new"));
+	CHECK(scan(&s, "src", 0, &err, &res) == 5 && res.removed == 1, "a removed file was not version 5");
+	CHECK(find(&s, 1, "plain", &e) && e.mode == 0640, "version 1 forgot what plain was");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 2, "plain", &e) && e.mode == 0600, "version 2 did not say what plain became");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(find(&s, 4, "new", &e), "a file was not in version 4");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(!find(&s, 5, "new", &e), "a file removed was still in version 5");
+	{
+		fzn_file_catalog_entry_t x2, x3;
+
+		CHECK(find(&s, 2, "sub/x", &x2) && find(&s, 3, "sub/x", &x3)
+		              && (fzn_file_catalog_differs(&x2, &x3) & FZN_FILE_CATALOG_DIFF_STATE) == FZN_FILE_CATALOG_DIFF_CONTENT,
+		      "new bytes behind the old mtime are not the one difference between 2 and 3");
+		fzn_file_catalog_entry_free(&x2);
+		fzn_file_catalog_entry_free(&x3);
+	}
+	/* THE OLD VERSION RESTORED after the tree moved on. */
+	CHECK(fzn_file_catalog_restore(&s, 2, at("old"), on_unset, NULL, &rr) == FZN_FILE_CATALOG_OK,
+	      "version 2 would not restore");
+	{
+		char b[4] = "";
+		int fd = open(at("old/sub/x"), O_RDONLY);
+
+		CHECK(fd >= 0 && read(fd, b, 3) == 1 && b[0] == 'x', "version 2's bytes were not version 2's");
+		if (fd >= 0)
+			(void)close(fd);
+		CHECK(stat(at("old/plain"), &st) == 0 && (st.st_mode & 07777) == 0600, "version 2's mode was not restored");
+	}
+	CHECK(fzn_file_catalog_restore(&s, 9, at("never"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_ABSENT,
+	      "a version never made was restored");
+	fzn_file_catalog_store_close(&s);
+}
+
+/* WHAT IS REFUSED, and what is said. */
+static void test_refusals(void)
+{
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_scan_result_t res;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_err_t err;
+	int fd;
+
+	/* ANOTHER ROOT into the same store. */
+	CHECK(open_store(&s, "store"), "the store would not open");
+	(void)mkdir(at("elsewhere"), 0700);
+	CHECK(scan(&s, "elsewhere", 0, &err, &res) == 0 && err == FZN_FILE_CATALOG_ERR_ROOT,
+	      "a second root went into one store");
+	fzn_file_catalog_store_close(&s);
+	/* A STORE OTHERS CAN READ. */
+	(void)chmod(at("store"), 0750);
+#ifdef FZN_FLOG_ON
+	seen.store_err = 0;
+#endif
+	CHECK(!open_store(&s, "store"), "a store others can reach was opened");
+#ifdef FZN_FLOG_ON
+	CHECK(seen.store_err >= 1, "a store refused was not logged as an error under file_catalog/store");
+#endif
+	(void)chmod(at("store"), 0700);
+	/* A DAMAGED VERSION: refused, and nothing restored from it. */
+	CHECK(open_store(&s, "store"), "the store would not open");
+	(void)chmod(at("store/versions/000000000003"), 0600);
+	/* ONE LETTER OF A NAME, which every frame's own checks let pass:
+	 * only the chain to the end can see it. */
+	if ((fd = open(at("store/versions/000000000003"), O_RDWR)) >= 0) {
+		static uint8_t all[1 << 20];
+		ssize_t n = pread(fd, all, sizeof(all), 0);
+		uint8_t *hit = n > 0 ? memmem(all, (size_t)n, "plain-again", 11) : NULL;
+
+		CHECK(hit != NULL, "the version holds no name to change");
+		if (hit) {
+			*hit = 'q';
+			(void)pwrite(fd, hit, 1, hit - all);
+		}
+		(void)close(fd);
+	}
+	CHECK(fzn_file_catalog_restore(&s, 3, at("from-damaged"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_DAMAGED
+	              && access(at("from-damaged"), F_OK) != 0,
+	      "a damaged version was restored, or something made from it");
+	fzn_file_catalog_store_close(&s);
+	/* WHAT CANNOT BE READ is said, and the version says so. */
+	(void)mkdir(at("locked"), 0700);
+	put("locked/secret", "s", 1);
+	(void)chmod(at("locked/secret"), 0);
+	CHECK(open_store(&s, "store-locked"), "a store would not open");
+#ifdef FZN_FLOG_ON
+	seen.scan_warn = 0;
+#endif
+	scan(&s, "locked", 0, &err, &res);
+	if (geteuid() == 0) {
+		skip("root reads a file of mode 0: no unread path to see");
+	} else {
+		fzn_file_catalog_entry_t e;
+
+		CHECK(err == FZN_FILE_CATALOG_ERR_INCOMPLETE && res.number == 1 && res.unread == 1,
+		      "a file that could not be read was not said");
+#ifdef FZN_FLOG_ON
+		CHECK(seen.scan_warn >= 1, "a path not read was not logged as a warning under file_catalog/scan");
+		seen.restore_warn = 0;
+#endif
+		CHECK(find(&s, 1, "secret", &e) && e.content == FZN_FILE_CATALOG_CONTENT_UNREAD,
+		      "the unread file's entry does not say its bytes were not read");
+		fzn_file_catalog_entry_free(&e);
+		CHECK(fzn_file_catalog_restore(&s, 1, at("locked-again"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_INCOMPLETE
+		              && rr.unset >= 2,
+		      "a restore of what was not read did not say so");
+#ifdef FZN_FLOG_ON
+		CHECK(seen.restore_warn >= 2, "what a restore did not set was not logged under file_catalog/restore");
+#endif
+	}
+	fzn_file_catalog_store_close(&s);
+	/* DIGESTS ONLY: nothing put, and a restore says the bytes are not here. */
+	CHECK(open_store(&s, "store-digests"), "a store would not open");
+	scan(&s, "src", 1, &err, &res);
+	CHECK(err == FZN_FILE_CATALOG_OK && res.number == 1 && res.pieces_put == 0 && res.bytes_read > 0,
+	      "a scan of digests only put bytes");
+	CHECK(fzn_file_catalog_restore(&s, 1, at("from-digests"), NULL, NULL, &rr) == FZN_FILE_CATALOG_ERR_INCOMPLETE
+	              && rr.unset >= 4,
+	      "a restore from digests said nothing of the missing bytes");
+	fzn_file_catalog_store_close(&s);
+}
+
+int main(void)
+{
+	const char *tmp = getenv("TMPDIR");
+
+	(void)snprintf(base, sizeof(base), "%s/fzn-catalog-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	if (!mkdtemp(base)) {
+		fprintf(stderr, "file_catalog_test: no scratch directory\n");
+		return 1;
+	}
+#ifdef FZN_FLOG_ON
+	init_flog_t(&the_log);
+	the_log.name = NULL;
+	the_log.accepted_msg_type = FLOG_ACCEPT_DEEP_DEBUG;
+	the_log.output_func = capture;
+#endif
+	fzn_hash_monocypher_init(&hash);
+	fzn_aead_monocypher_init(&aead);
+	fzn_random_system_init(&rng);
+	umask(022);
+	test_round_trip();
+	test_identity();
+	test_history();
+	test_refusals();
+#ifdef FZN_FLOG_ON
+	CHECK(seen.scan_info >= 1, "a scan was not logged at info under file_catalog/scan");
+	CHECK(seen.scan_debug >= 1, "a path new or changed was not logged at debug under file_catalog/scan");
+	CHECK(seen.scan_trace >= 1, "a piece put was not logged at trace under file_catalog/scan");
+	CHECK(seen.store_debug >= 1, "the newest version found was not logged at debug under file_catalog/store");
+	CHECK(seen.store_warn_or_note >= 1, "a working version let go was not logged under file_catalog/store");
+#endif
+	CHECK(remove_scratch(), "the scratch directory was not removed whole");
+	printf("file_catalog_test: %d checks, %d failures\n", checks, failures);
+	return failures ? 1 : 0;
+}

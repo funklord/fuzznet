@@ -1,0 +1,74 @@
+/* A FILE CATALOG VERSION WRITTEN, and a piece's digest: what the scan and
+ * the tests write versions with, beside file_catalog.h's reader. project.md
+ * sec 2049; the layout is file_catalog_row.situ. */
+#ifndef FZN_FILE_CATALOG_VERSION_H
+#define FZN_FILE_CATALOG_VERSION_H
+
+#include "file_catalog.h"
+
+/* A frame's body at most, as the schema bounds it, and the room a whole
+ * frame takes after the 32 bytes of chain state it is hashed beside. */
+#define FZN_FILE_CATALOG_BODY_MAX 200000u
+#define FZN_FILE_CATALOG_FRAME_ROOM (32u + 5u + FZN_FILE_CATALOG_BODY_MAX)
+#define FZN_FILE_CATALOG_MAGIC "FZNFCAT\n"
+
+/* The chain's first state, then each frame folded in: state = BLAKE2b(state
+ * || frame). `buf` holds the state in its first 32 bytes and the frame
+ * after it. 1, or 0 where the hash refused. */
+int fzn_file_catalog_chain_start(const fzn_hash_ops_t *hash, uint8_t state[32]);
+int fzn_file_catalog_chain_fold(const fzn_hash_ops_t *hash, uint8_t *buf, size_t frame_len);
+
+typedef struct fzn_file_catalog_writer {
+	int fd;
+	uint8_t *buf;  /* chain state, then the frame being written */
+	uint8_t *body; /* a frame's body as it is built */
+	uint8_t *out;  /* written in large pieces */
+	size_t out_len;
+	uint64_t entries;
+	const fzn_hash_ops_t *hash;
+	struct flog_t *log;
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	int failed;
+} fzn_file_catalog_writer_t;
+
+int fzn_file_catalog_writer_open(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number, uint64_t made_us,
+                   uint64_t device, const char *root);
+int fzn_file_catalog_writer_entry(fzn_file_catalog_writer_t *w, const fzn_file_catalog_entry_t *e);
+int fzn_file_catalog_writer_unread(fzn_file_catalog_writer_t *w, const char *path, size_t path_len, int step, int error);
+/* The end written, the file made durable and named version `number`, mode
+ * 0400. 1, or 0 with the working file gone. */
+int fzn_file_catalog_writer_finish(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number);
+void fzn_file_catalog_writer_abandon(fzn_file_catalog_writer_t *w);
+
+/* A PIECE'S DIGEST, over its bytes as they are pushed: BLAKE2b of a word of
+ * this purpose, the length, and the BLAKE2b of each MiB in turn, so a
+ * piece of a GiB is hashed through the one-shot seam with 32 KiB kept.
+ * Its KEY is BLAKE2b of another word and the digest: the same bytes are
+ * the same blob in any store (node/files' convergent key, sec 1278). */
+#define FZN_FILE_CATALOG_CHUNK (1024u * 1024u)
+
+typedef struct fzn_file_catalog_digest {
+	const fzn_hash_ops_t *hash;
+	uint8_t *chunk;
+	size_t chunk_len;
+	uint8_t *hashes;
+	size_t n_hashes, cap_hashes;
+	uint64_t length;
+	int failed;
+} fzn_file_catalog_digest_t;
+
+int fzn_file_catalog_digest_begin(fzn_file_catalog_digest_t *d, const fzn_hash_ops_t *hash);
+void fzn_file_catalog_digest_push(fzn_file_catalog_digest_t *d, const uint8_t *data, size_t len);
+/* The digest and key; the state let go either way. 1, or 0. */
+int fzn_file_catalog_digest_end(fzn_file_catalog_digest_t *d, uint8_t digest[32], uint8_t key[32]);
+void fzn_file_catalog_digest_drop(fzn_file_catalog_digest_t *d);
+
+/* A store's paths: `dir/what`, 1 when it fits. */
+int fzn_file_catalog_store_path(const fzn_file_catalog_store_t *store, char *out, size_t cap, const char *what);
+/* Version `number`'s file. */
+int fzn_file_catalog_version_path(const fzn_file_catalog_store_t *store, char *out, size_t cap, uint64_t number);
+
+/* An entry's copy, its arrays its own: 1, or 0 out of memory. */
+int fzn_file_catalog_entry_copy(fzn_file_catalog_entry_t *to, const fzn_file_catalog_entry_t *from);
+
+#endif /* FZN_FILE_CATALOG_VERSION_H */

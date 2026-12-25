@@ -1,0 +1,161 @@
+// A FILE CATALOG VERSION, project.md sec 2049: one file per version of what a
+// tree held, in the store of the host that made it. file_catalog/version.c
+// writes every record with the builders situ generates from this and reads
+// it through its views and `validate`; `_row`, so the generated file's name
+// meets no source's.
+//
+// The file is a run of frames: the head, then for each path in the walk's
+// order its entry followed by the entry's extended attributes, data extents
+// and content pieces, as many of each as the entry says; a path or part of
+// one that could not be read is an `unread` frame; the last frame is `end`,
+// whose digest chains every frame before it, so a file cut short or changed
+// is refused.
+
+target buffer;
+endian big;
+
+enum frame_kind : u8 {
+	head    = 1,
+	entry   = 2,
+	xattr   = 3,
+	extent  = 4,
+	piece   = 5,
+	unread  = 6,
+	end     = 7,
+	default = error,
+}
+
+enum kind_of : u8 {
+	regular      = 1,
+	directory    = 2,
+	symlink      = 3,
+	char_device  = 4,
+	block_device = 5,
+	fifo         = 6,
+	socket       = 7,
+	default      = error,
+}
+
+// WHERE A REGULAR FILE'S BYTES ARE: none for an empty file or one that is not
+// regular; present when every piece is held in the store; digest_only when
+// only their digests are, the bytes left where they were read (the virtual
+// content of sec 2049); unread when they could not be read, an `unread`
+// frame saying why.
+enum content : u8 {
+	none    = 0,
+	present = 1,
+	digest_only = 2,
+	unread  = 3,
+	default = error,
+}
+
+struct frame {
+	frame_kind what;
+	u32  body_len [max = 200000];
+	u8   body[body_len];
+}
+
+// MAGIC is "FZNFCAT" and a newline. NUMBER counts the store's versions from
+// 1; DEVICE is the scanned filesystem's, the one the walk stayed on; ROOT the
+// absolute path that was scanned.
+struct head {
+	u8   magic[8];
+	u8   form [must_eq = 1];
+	u64  number [min = 1];
+	u64  made_us;                           // when the scan began, microseconds since 1970, UTC
+	u64  device;
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+}
+
+// ONE PATH, every attribute the filesystem said of it. PATH is relative to
+// the root, empty for the root itself, its parts joined by `/`. TYPE, MODE
+// (the permission bits with set-id and sticky), UID and GID, the names they
+// had, the times to the nanosecond, the inode flags (`chattr`), a symlink's
+// TARGET and a device's numbers are restored; NLINK, INODE, DEVICE, CTIME
+// and BIRTH are facts, kept and never set. LINK_GROUP is 0, or the same
+// number on every path of one inode within the scan, numbered from 1 in the
+// walk's order. MOUNT is 1 on a directory another filesystem is mounted on,
+// which the walk did not enter. SPARSE is 1 when the file's data is the
+// extents listed after it, the rest holes; 0 when it is all data.
+struct entry {
+	kind_of type;
+	u16  mode [max = 4095];
+	u32  uid;
+	u32  gid;
+	u64  nlink;
+	u64  link_group;
+	u64  inode;
+	u64  device;
+	u32  rdev_major;
+	u32  rdev_minor;
+	u64  size;
+	i64  atime_s;
+	u32  atime_ns [max = 999999999];
+	i64  mtime_s;
+	u32  mtime_ns [max = 999999999];
+	i64  ctime_s;
+	u32  ctime_ns [max = 999999999];
+	u8   birth_known [max = 1];
+	i64  birth_s;
+	u32  birth_ns [max = 999999999];
+	u8   flags_known [max = 1];
+	u32  flags;
+	u8   mount [max = 1];
+	u8   sparse [max = 1];
+	content content;
+	u16  xattrs;                            // xattr frames that follow
+	u32  extents;                           // extent frames that follow
+	u32  pieces;                            // piece frames that follow
+	u8   user_len;
+	u8   user[user_len];                    // empty where the uid has no name here
+	u8   group_len;
+	u8   group[group_len];
+	u16  target_len [max = 4095];
+	u8   target[target_len];
+	u32  path_len [max = 65535];
+	u8   path[path_len];
+}
+
+// AN EXTENDED ATTRIBUTE, by its whole name: an ACL is one, system.posix_acl_access
+// and system.posix_acl_default, in the kernel's own form.
+struct xattr {
+	u8   name_len [min = 1];
+	u8   name[name_len];
+	u32  value_len [max = 65536];
+	u8   value[value_len];
+}
+
+// A RUN OF DATA in a sparse file; between and after them, holes.
+struct extent {
+	u64  offset;
+	u64  length [min = 1];
+}
+
+// A PIECE of the file's data, its extents joined, in order: DIGEST is BLAKE2b
+// of its bytes, KEY derived from DIGEST, ROOT the blob the store keeps it as
+// under KEY, all zero where PRESENT is 0.
+struct piece {
+	u8   present [max = 1];
+	u64  length [min = 1];
+	u8   digest[32];
+	u8   root[32];
+	u8   key[32];
+}
+
+// WHAT COULD NOT BE READ: the path, the system's error number, and which
+// step -- 1 the path itself, 2 a directory's names, 3 its extended
+// attributes, 4 its inode flags, 5 its bytes, 6 its bytes changed while read.
+struct unread {
+	u32  error;
+	u8   step [min = 1, max = 6];
+	u32  path_len [max = 65535];
+	u8   path[path_len];
+}
+
+// THE LAST FRAME: how many entries, and the chain of every frame before
+// this one, each folded into the last by BLAKE2b.
+struct end {
+	u64  entries;
+	u8   digest[32];
+}

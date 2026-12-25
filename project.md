@@ -101182,6 +101182,148 @@ five whose code is qtkit's now went (`choose-accessible-widening-chosen`, `a11y-
 `a11y-current-not-moved`, `combo-fill-under-open-list`, `picked-name-escaped`), as qtkit's own
 checks hold that code.
 
+## 2049. The file catalog, stage 1: every attribute of a tree, versioned, restored exactly, 2026-12-25 {#file-catalog}
+
+Status:  settled 2026-12-25
+Decides: file-catalog-stage-1
+
+Dirigent task 45. The holder, relayed by diskcfgd (2026-12-23): fuzznet owns a FILE CATALOG
+that can overlay a whole filesystem -- the middle layer sec 101's relay named and nobody
+started -- and a general sync protocol for catalogs. Its defining property, the holder's:
+**every attribute**, versioned with the content, a metadata-only change a change, queryable
+over history, restored exactly, independent of what the filesystem now says; content by
+reference into the blob store, present or virtual. Their answers (T1124Z): atime recorded, its
+change alone no new state; ctime a fact; the catalog is as sensitive as the files, read only
+by the host it backs up, updated only when asked, not fetchable by others. diskcfgd keeps its
+rsync-over-ssh backups for machines that run no fuzznet; this is for those that do.
+
+### What stage 1 is
+
+Local only: `file_catalog/` (a library, silent without its caller's log) and four commands in
+`fuzznet`, run in the calling process against a store of its own -- no node is asked and nothing
+is sent, which is the holder's rule made structural rather than enforced.
+
+    fuzznet catalog-scan [--store DIR] [--digest-only] ROOT
+    fuzznet catalog-list [--store DIR] [--at N] [PATH...]
+    fuzznet catalog-diff [--store DIR] N [M]
+    fuzznet catalog-restore [--store DIR] [--at N] TARGET
+
+**Not `catalog/`.** That name is the media library's attribute catalogue (secs 144, 314, 633);
+a file catalog is another concept, so another word: `file_catalog/`, prefix
+`fzn_file_catalog_`. The commands keep the brief's `catalog-*` names, which no other command
+used. **Not `tool/live_catalog.py` either**: that is the library catalogue's live test; this
+one is `tool/live_file_catalog.py`.
+
+**The store** is `$XDG_DATA_HOME/fuzznet/catalog` unless `--store` names one: `versions/` (one
+file per version, `%012llu`, mode 0400, put in place by `link()` so one is never written over),
+`blobs/` (`node/files`), `lock` (one scan at a time). A store that is not a directory of the
+caller's, mode 0700 with nothing for group or others, is refused (EXPOSED) -- the catalog says
+as much as the files do. One store holds one root; another root is refused, naming the one it
+keeps.
+
+**A version** is `file_catalog/file_catalog_row.situ`: a run of frames -- a head (root, device,
+number, when), then for each path in the walk's order its entry followed by its extended
+attributes, data extents and content pieces, `unread` notes, and an end whose digest chains
+every frame before it (BLAKE2b of the state and each frame in turn). A reader refuses a file
+cut short, a frame that is not one, a path with an empty, `.` or `..` part or a NUL, and a
+chain that does not reach the end's digest; a restore reads the version whole first and
+makes nothing from a damaged one.
+
+**What an entry records**, the holder's list: type (regular, directory, symlink, character
+and block device, fifo, socket); mode with set-id and sticky bits; uid and gid and the names
+they had; every extended attribute by its whole name, raw -- so ACLs and default ACLs are
+`system.posix_acl_access` and `system.posix_acl_default` in the kernel's own form, and
+`security.capability` and `trusted.*` come along where the scanner may read them; the inode
+flags (`FS_IOC_GETFLAGS`); atime, mtime and ctime to the nanosecond and birth from statx where
+the filesystem knows it; the inode, the link count and the device; hard links as a group
+number shared by every name of one inode within the scan; a symlink's target; a device's
+numbers; a mount point (a directory on another device, recorded and not entered); and a
+regular file's data extents by SEEK_DATA/SEEK_HOLE, so holes stay holes.
+
+**State and facts.** A new version is written when anything a restore sets moved, or a path
+came or went, or what could not be read changed. Atime is recorded and its change alone writes
+nothing (the holder); ctime is a fact (the holder) and so, by the same reasoning, are birth,
+the inode, the device, the link count and the filesystem's own inode flags (extents, inline
+data -- outside the kernel's user-modifiable set, `FS_FL_USER_MODIFIABLE`): none can be set,
+so none alone is a new state. **Extended here, the holder's to overturn**: ctime alone making
+no version. A file's bytes are still re-read whenever its ctime moved (below), so a change
+behind an unchanged mtime is found; what is not written is a version in which nothing but the
+ctime differs. The facts then shown are those of the version that last had a reason to be.
+
+**The bytes** are cut into pieces of at most 1 GiB (node/files keeps up to 4 GiB a blob), each
+copied into a private working file while hashed, then put into `blobs/` under a key derived
+from its own digest: BLAKE2b of a word, the length and each MiB's BLAKE2b -- the convergent key
+of sec 1278, so the same bytes are the same blob in any store, which a later sync uses. The
+copy is what makes the key safe: the bytes sealed are exactly the bytes hashed, whatever
+happens to the file meanwhile; a file whose size, mtime or ctime moved while it was read is
+recorded as changed-while-read, its bytes unread. `--digest-only` keeps the digests and not the
+bytes (the holder's virtual content): such a version lists and diffs as any other, and a
+restore says the bytes are not here. **A file is not read again** when the newest version has
+it at the same inode, size, mtime and ctime with its pieces still held; nor a second name of
+an inode read under its first in the same scan.
+
+**Bounded**: no symlink is followed (AT_SYMLINK_NOFOLLOW, O_NOFOLLOW), no other filesystem is
+entered, one descriptor per directory deep, a path past 65535 bytes said and not kept, devices
+never opened, and the walk visits each name once. **Nothing unread is silent**: each path or
+part not read -- the path itself, a directory's names, its attributes, its flags, its bytes,
+bytes that changed while read -- is an `unread` frame in the version, said to the caller as it
+is met, and ends the scan INCOMPLETE with the version written all the same.
+
+**A restore** goes into an empty directory or a new one, in three readings: the whole version
+checked; every path made in walk order with its bytes (each piece exported, its digest checked
+again, laid into the extents, the file truncated to size), owner, mode, extended attributes
+(and any others there taken away) and times; then, from the last to the first, each
+directory's own owner, mode, attributes, times and flags and each file's flags, so nothing
+made later changes a directory's times, a default ACL is not inherited by what is made in it,
+and an immutable file can still be linked to. Every path is opened beneath the target with
+openat2 RESOLVE_BENEATH and no symlinks. Owners are restored by number, as recorded; mapping by
+name on another machine is a later stage. **Nothing is refused in silence**: whatever the
+system will not set, and whatever reads back otherwise (a set-group-id bit the kernel drops),
+is said, path and attribute, and the restore ends INCOMPLETE. Without root an owner not the
+caller's, a device, `trusted.*` and `security.*` attributes and the immutable and append-only
+flags cannot be set, and the command says so after listing them.
+
+### Later stages, not built
+
+- **The sync protocol**, the holder's: one way or both, whole or partial, live or nightly,
+  resumable. Content addressing gives the shape: a receiver asks for the pieces whose digests
+  it lacks. Bulk transfer must yield to control traffic -- holds, alarms, wake -- on the same
+  port (dirigent 46), and datagram transfer must first match TCP under loss (the 2026-10-22
+  sweep left 8 MiB unfinished at 5% loss).
+- **Encryption**: the store holds ciphertext under convergent keys today, and the catalog
+  file is plaintext under mode 0400 in a 0700 store. OPEN, the holder's: with encrypted
+  backups the sender may encrypt first, catalog included.
+- **Change journals**, so a scan of 5.7 M files (the ml350: 818 GB, 52k changed, rsync 23
+  minutes, ~2% of the bytes) reads what changed rather than stat()s everything: fanotify,
+  a filesystem's index, Android's media store; receiver block hashes; many in flight.
+- **Versions as deltas or compressed**: each version is a full listing today, about 200
+  bytes an entry, so a million paths are some 200 MB a version.
+- Owners mapped by name on restore; a restore of one path or subtree; a GUI over history;
+  the daemon scanning on a schedule for diskcfgd-backup (its task 29); a root run of the
+  suite in a hull machine, which `test-run` (as `test`) cannot be.
+
+**Tested:** `file_catalog_test`, 113 checks, on tmpfs and on `/`: every attribute of an entry
+of each type through a version file and back, and each attribute moved alone giving its one
+bit, atime and facts no state; a tree with every kind of path (devices only as root, skipped
+with a word otherwise; xattrs, ACLs, flags and holes skipped with a word where the filesystem
+has none) scanned, its hard links, pieces, ACLs, nanosecond times, set-id and sticky bits,
+symlink target, fifo, socket, holes and flags kept, restored with nothing unset, and scanned
+again to the same in every restorable attribute and atime; the history -- no version for an
+unchanged tree or an atime, a chmod on three names one version reading the inode's bytes once,
+new bytes behind an old mtime found by the ctime, a file come and gone, version 1 and 2 still
+asked after, version 2 restored after the tree moved on; refusals -- another root, a store
+others can read, a version with one letter of a name changed (only the chain sees it), a path
+climbing out, a file that cannot be read (said, and the restore saying it), digests only.
+Its log entries at each subsystem and level are asserted. `tool/live_file_catalog.py`: the same
+tree through the command line, the restored tree read against the first by Python's own
+`os.lstat`, `os.listxattr` and `lsattr` -- a witness that is not the catalog's code -- access
+times by lstat before either tree is read; the history and `catalog-diff 1 2` saying the mode
+of three names and nothing else; a store mode 0755 refused. At master it fails at once:
+`fuzznet: no command catalog-scan`. Sabotage: twenty-three `file-catalog-*` entries, one per
+attribute or guard, each applied by hand and caught -- the end-digest check only after the
+damaged-version test was changed to alter a name rather than a byte the frame checks already
+refused.
+
 ## 2050. A call of many hosts, of a host logged in at, and a login's decider, each answered as it comes, 2026-12-25 {#many-visit-login-steps}
 
 Status:  settled 2026-12-25
