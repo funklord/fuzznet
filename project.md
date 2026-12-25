@@ -102520,6 +102520,10 @@ node/notes.c, and clang alone over local/rpc.c and node/daemon.c.
   each applied by hand and caught. The same shape -- a log within three lines before an errno
   test -- was searched for over the tree's other sources and not found; the search finds both
   sites of version.c at master, so it can.
+- **`make sancheck` has stopped at conversations_view_test since 2026-11-27**, running none of
+  the 115 test binaries after it: 3f2fa0f8 bounded a refresh of 20000 conversations at five
+  seconds, and under AddressSanitizer at -Og it took 7.8 on the NAS. The bound is four times as
+  long when the test is built with AddressSanitizer, five seconds otherwise.
 
 ### Reports that were not faults
 
@@ -102545,3 +102549,16 @@ node/notes.c, and clang alone over local/rpc.c and node/daemon.c.
   request, where a null payload comes with length 0.
 - clang, `node/groups.c`: `g` dereferenced after a null test in `lost_keep` -- `lost_row`
   returns 0 for a null `g`, so the dereference is never reached with one.
+
+**Counts.** Reports seen: 22 -- `sancheck` one (the timing bound; then, with it fixed, all 494
+binaries over the sanitizers and no report), `livecheck-san` two (live_votes' usage line, and
+the command line's null qsort once it was reached; no report from any sanitized daemon over the
+28 scripts), gcc's analyser five, clang's eleven, of which three pairs name one site or one
+shape. Faults fixed: five, one commit each. Not faults: the twelve analyser reports above,
+counting the two dead stores among them. clang's run was bounded at 30 minutes and reached
+neither messages/messages.c, node/contact_devices.c, node/notes.c, local/rpc.c nor
+node/daemon.c; gcc's covered the first three.
+
+OPEN: a report from the sanitized command line went to no log file under `live_sanitized.py`
+-- the script's failure carried it -- so a script that ignored the command line's exit would
+have passed over one. Not chased.

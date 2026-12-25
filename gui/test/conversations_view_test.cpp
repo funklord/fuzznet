@@ -30,6 +30,20 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+/* THE REFRESH'S BOUND, five seconds, and four times that under a sanitizer,
+ * sec 2065: AddressSanitizer at -Og took 7.8 s on the NAS, and `make
+ * sancheck` stopped there, running none of the tests after this one. */
+#if defined(__SANITIZE_ADDRESS__)
+#define REFRESH_BOUND_MS 20000
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define REFRESH_BOUND_MS 20000
+#endif
+#endif
+#ifndef REFRESH_BOUND_MS
+#define REFRESH_BOUND_MS 5000
+#endif
 #include <string.h>
 #include <time.h>
 
@@ -1070,7 +1084,7 @@ int main(int argc, char **argv)
 		CHECK(done && rows.size() >= (int)BIG_N && rows.join("\n").contains("c19999") && many.status().isEmpty()
 		              && badges >= (int)BIG_N,
 		      "twenty thousand conversations were not all listed, with their badges");
-		CHECK(ms < 5000, "twenty thousand conversations took five seconds or more to refresh");
+		CHECK(ms < REFRESH_BOUND_MS, "twenty thousand conversations took too long to refresh");
 		big = 0;
 	}
 	CHECK(0, "deliberate");
