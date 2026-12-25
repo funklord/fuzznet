@@ -3,7 +3,7 @@
 #include "answer_near.h"
 #include "plain_label.h"
 #include "keep_place.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 
 #include "rpc_ask.h"
@@ -76,8 +76,7 @@ fzn_settings_view::fzn_settings_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			        select(r);
 	        });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_select_rows_through_cells(m_list);
-	fzn_choose_on_accessible_select(m_list, nullptr);
+	qtkit_choose_by_screen_reader(m_list, nullptr);
 	connect(m_apply, &QPushButton::clicked, [this]() { apply(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_advanced, &QCheckBox::toggled, [this](bool on) { show_advanced(on); });

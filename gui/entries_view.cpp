@@ -1,7 +1,7 @@
 /* See entries_view.h. */
 
 #include "entries_view.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "count_words.h"
 #include "plain_label.h"
 #include "combo.h"
@@ -67,7 +67,7 @@ fzn_entries_view::fzn_entries_view(fzn_gather_ask_t ask, void *ask_ctx, QWidget 
 	 * and the lines are escaped already. */
 	m_text->setFont(QFont(QStringLiteral("monospace")));
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	/* TWO ROWS, sec 1120: on one the view was 369 px, past a folding

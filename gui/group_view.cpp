@@ -6,8 +6,9 @@
 #include "count_words.h"
 #include "answer_near.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
+#include <qtkit/qtkit_refill.h>
 #include "keep_place.h"
 
 #include "rpc_ask.h"
@@ -122,7 +123,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	});
 	connect(m_members, &QListWidget::currentRowChanged, [this](int) { enable(); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_members, nullptr);
+	qtkit_choose_by_screen_reader(m_members, nullptr);
 	m_status->setText(tr("No group chosen."));
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer (sec 1225) */
 	enable();
@@ -226,7 +227,7 @@ bool fzn_group_view::refresh()
 	 * that cleared and filled them closed the list a person had open, or
 	 * moved the name they pointed at. The one chosen is kept by name. */
 	{
-		QVector<QPair<QString, QVariant>> items;
+		QList<qtkit_combo_item> items;
 		int at = -1;
 
 		for (i = 0; i < peers.count; i++) {
@@ -239,7 +240,7 @@ bool fzn_group_view::refresh()
 				items.append({ name, QVariant() });
 			}
 		}
-		(void)fzn_combo_fill(m_contacts, items, at < 0 && !items.isEmpty() ? 0 : at);
+		(void)qtkit_fill_combo(m_contacts, items, at < 0 && !items.isEmpty() ? 0 : at);
 	}
 	/* HOW MANY, sec 1548: in the heading and to a screen reader, as
 	 * fuzzypickles' roster says "Members (n)". */

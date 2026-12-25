@@ -23,7 +23,7 @@
 #ifndef FZN_GUI_NOTICE_LINE_H
 #define FZN_GUI_NOTICE_LINE_H
 
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "plain_label.h"
 #include <QFrame>
 #include <QHBoxLayout>
@@ -208,7 +208,10 @@ private:
 	/* SAID TO A SCREEN READER TOO, as qtkit_notice_bar says it: a notice
 	 * appearing was silent to somebody who cannot see it appear
 	 * (fuzzypickles' a11y walk). A refresh's words are said when they
-	 * change, not at every poll; an act's every time. */
+	 * change, not at every poll; an act's every time. As an announcement
+	 * with its words (qtkit_announce): QAccessible::Alert, raised here
+	 * before, Qt passes on to no screen reader on Linux or Android, sec
+	 * 2045. */
 	void heard(const QString &text, bool from_refresh)
 	{
 		if (text.isEmpty()) {
@@ -219,7 +222,7 @@ private:
 			return;
 		m_heard = text;
 		setAccessibleName(text);
-		fzn_announce(this);
+		qtkit_announce(this, text);
 	}
 
 	/* BENEATH where the buttons would take more than half the width, so

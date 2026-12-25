@@ -1,7 +1,6 @@
 /* The one search, as a widget: gui/search_view.h, sec 1293. */
 #include "search_view.h"
 #include "keep_place.h"
-#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -10,8 +9,9 @@
 #include "../search/filter.h"
 #include "phone_layout.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
+#include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
 
@@ -88,7 +88,7 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_find->setToolTip(tr("Words to find. NAME:VALUE keeps only what has it -- label:home, kind:audio/mpeg, "
 	                      "genre:Jazz -- and -NAME:VALUE leaves it out"));
 	m_find->setClearButtonEnabled(true);
-	fzn_name_clear_button(m_find);
+	qtkit_name_clear_button(m_find);
 	/* WHOM WITH: this user's own hosts, or one contact -- who is then told
 	 * the words, and nobody else is (sec 1292). No wider than eight
 	 * letters, so the row fits 320 px. */
@@ -99,7 +99,6 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_who->addItem(tr("Mine"), QString());
 	m_go = new QPushButton(tr("Search"), this);
 	m_table = new QTableWidget(0, 3, this);
-	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels({ tr("Found"), tr("In"), tr("When") });
 	/* WHAT WAS FOUND TAKES THE ROOM, where and when what they need, and no
 	 * row numbers, which say nothing (sec 1705's pass at 320 px: the found
@@ -147,7 +146,7 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_open_button, &QPushButton::clicked, [this]() { open(); });
 	connect(m_table, &QTableWidget::currentCellChanged, [this](int r, int, int, int) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_table, nullptr);
+	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_table, &QTableWidget::cellActivated, [this](int r, int) {
 		select(r);
 		open();
@@ -190,7 +189,7 @@ bool fzn_search_view::refresh()
 	 * it closed the list a person had open, or moved the contact they
 	 * pointed at. The one chosen is kept by name, Mine where it has gone. */
 	{
-		QVector<QPair<QString, QVariant>> items;
+		QList<qtkit_combo_item> items;
 		int at = 0;
 
 		items.append({ tr("Mine"), QString() });
@@ -202,7 +201,7 @@ bool fzn_search_view::refresh()
 				items.append({ tr("With %1").arg(name), name });
 			}
 		const QSignalBlocker quiet(m_who);
-		(void)fzn_combo_fill(m_who, items, at);
+		(void)qtkit_fill_combo(m_who, items, at);
 	}
 	free(peers.entries);
 	return true;

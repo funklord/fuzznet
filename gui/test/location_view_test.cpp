@@ -16,6 +16,7 @@
 #include "../compass_rose.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QCheckBox>
 #include <QHash>
 #include <QHeaderView>
@@ -311,8 +312,13 @@ int main(int argc, char **argv)
 			                    Qt::NoButton, Qt::NoModifier);
 			QCoreApplication::sendEvent(t->viewport(), &release);
 		}
-		app.processEvents();
-		app.processEvents();
+		/* AS SOON AS IT IS LET GO, by qtkit_refill, which looks every 50 ms
+		 * (sec 2045). */
+		QElapsedTimer waited;
+		waited.start();
+		do
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		while (!(t->item(1, 0) && t->item(1, 0)->text() == "dan") && waited.elapsed() < 2000);
 		CHECK(t->item(1, 0) && t->item(1, 0)->text() == "dan" && t->item(t->currentRow(), 0)->text() == "eve",
 		      "once the finger was let go, the table held for it was not filled, or lost eve");
 		dan_shares = 0;

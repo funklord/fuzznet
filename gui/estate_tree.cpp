@@ -1,9 +1,9 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
 #include "keep_place.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "contrast.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "count_words.h"
 #include "menu_exec.h"
 #include "phone_layout.h"
@@ -304,7 +304,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_tree->header()->setStretchLastSection(true);
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	auto *way = new QHBoxLayout;
 	way->addWidget(m_machines);
@@ -444,7 +444,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		if (m_on_chosen)
 			m_on_chosen(m_chosen_machine, m_chosen_peer);
 	});
-	fzn_choose_on_accessible_select(m_tree, nullptr);
+	qtkit_choose_by_screen_reader(m_tree, nullptr);
 	connect(m_tree, &QTreeWidget::customContextMenuRequested, [this](const QPoint &at) { open_menu(at); });
 	/* A PRESS HELD (sec 1541): a phone's long press sends no context-menu
 	 * request (fuzzypickles, inbox 20261214T0125Z: on a phone none of the

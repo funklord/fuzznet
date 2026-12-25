@@ -1604,7 +1604,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/asked.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/tab_leaves.h gui/announce.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -1699,7 +1699,10 @@ QT_LIBS   := $(shell pkg-config --libs $(FZN_PROBE_QT))
 # qtkit's headers for every widget, and its sources by name: the layout, the
 # lists' keys a finder sends into its list (qtkit_list, which needs the sheet,
 # the style, the wrapping label and the finger), and a file dialog's filter
-# (qtkit_activity) -- sec 1975. Its Q_OBJECTs are moc'd here; ours have none
+# (qtkit_activity) -- sec 1975; and what took the place of our own copies,
+# sec 2045: a screen reader's announcement, a line showing its beginning,
+# Tab out of a table, a picked file, a plain caption, a list refilled once
+# let go, a secret copied. Its Q_OBJECTs are moc'd here; ours have none
 # (below), qtkit's are its own (sec 1814).
 QT_CFLAGS += -I$(QTKIT_DIR)/include
 # softkeys' headers likewise, for every Qt object while it is vendored: given
@@ -1709,8 +1712,9 @@ QT_CFLAGS += -I$(QTKIT_DIR)/include
 # test build after it.
 QT_CFLAGS += $(if $(SOFTKEYS_OBJS),-I$(SOFTKEYS_INCLUDE))
 QT_MOC    := $(shell pkg-config --variable=libexecdir $(subst Widgets,Core,$(FZN_PROBE_QT)))/moc
-QTKIT_SRCS := qtkit_flow_layout qtkit_list qtkit_sheet qtkit_style qtkit_wrapping_label qtkit_finger qtkit_activity
-QTKIT_MOCS := qtkit_flow_layout qtkit_sheet qtkit_wrapping_label
+QTKIT_SRCS := qtkit_flow_layout qtkit_list qtkit_sheet qtkit_style qtkit_wrapping_label qtkit_finger qtkit_activity \
+              qtkit_announce qtkit_field qtkit_focus qtkit_picked qtkit_plain qtkit_refill qtkit_secret
+QTKIT_MOCS := qtkit_flow_layout qtkit_sheet qtkit_wrapping_label qtkit_field
 QTKIT_OBJS := $(QTKIT_SRCS:%=$(BUILD_DIR)/qtkit-build/%.o) $(QTKIT_MOCS:%=$(BUILD_DIR)/qtkit-build/moc_%.o)
 # SPLIT THE SAME WAY CFLAGS IS, AND FOR THE REASON THE SANITIZER BUILD
 # TAUGHT. `SANITIZE=1` replaces CFLAGS and left CXXFLAGS alone, so the C
@@ -4463,7 +4467,7 @@ $(BUILD_DIR)/gui/test/trust_view_test: $(BUILD_DIR)/gui/test/trust_view_test.o \
                                      $(BUILD_DIR)/gui/trust_view.o \
                                      $(BUILD_DIR)/cli/trust_print.o \
                                      $(BUILD_DIR)/trust/trust.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4474,7 +4478,7 @@ $(BUILD_DIR)/gui/test/log_view_test: $(BUILD_DIR)/gui/test/log_view_test.o \
                                      $(BUILD_DIR)/log/log.o \
                                      $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o $(BUILD_DIR)/wire/generated/situ.o \
                                      $(BUILD_DIR)/record/journal.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4486,7 +4490,7 @@ $(BUILD_DIR)/gui/test/entries_view_test: $(BUILD_DIR)/gui/test/entries_view_test
                                      $(BUILD_DIR)/log/ring.o \
                                      $(BUILD_DIR)/log/view.o \
                                      $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/wire/generated/situ.o \
-                                     $(BUILD_DIR)/log/capture.o
+                                     $(BUILD_DIR)/log/capture.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(if $(LOG_PACK_ON),$(ZSTD_LIBS)) -o $@
 
@@ -4494,13 +4498,13 @@ $(BUILD_DIR)/gui/test/entries_view_test: $(BUILD_DIR)/gui/test/entries_view_test
 # each against a scripted node: the widgets call the typed client, so the
 # client's objects come with them.
 $(BUILD_DIR)/gui/test/settings_view_test: $(BUILD_DIR)/gui/test/settings_view_test.o \
-                                       $(BUILD_DIR)/gui/settings_view.o $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/gui/settings_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/check_view_test: $(BUILD_DIR)/gui/test/check_view_test.o \
                                        $(BUILD_DIR)/gui/check_view.o $(BUILD_DIR)/gui/qr_view.o \
                                        $(BUILD_DIR)/gui/camera_feed.o \
-                                       $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 $(BUILD_DIR)/gui/test/contacts_view_test: $(BUILD_DIR)/gui/test/contacts_view_test.o \
@@ -4525,21 +4529,21 @@ $(BUILD_DIR)/gui/test/pair_view_test: $(BUILD_DIR)/gui/test/pair_view_test.o \
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 # A NEW GROUP WITH ITS MEMBERS, sec 1508.
 $(BUILD_DIR)/gui/test/new_group_view_test: $(BUILD_DIR)/gui/test/new_group_view_test.o \
-                                         $(BUILD_DIR)/gui/new_group_view.o $(RPC_LINK_OBJS)
+                                         $(BUILD_DIR)/gui/new_group_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # WHAT A PERSON IS TOLD OF CLOCKS THAT DISAGREE, sec 1507.
 $(BUILD_DIR)/gui/test/clock_notice_test: $(BUILD_DIR)/gui/test/clock_notice_test.o \
-                                       $(BUILD_DIR)/gui/clock_notice.o $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/gui/clock_notice.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/power_view_test: $(BUILD_DIR)/gui/test/power_view_test.o \
-                                    $(BUILD_DIR)/gui/power_view.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/power_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/hosts_view_test: $(BUILD_DIR)/gui/test/hosts_view_test.o \
                                     $(BUILD_DIR)/gui/hosts_view.o $(BUILD_DIR)/gui/apart_view.o $(BUILD_DIR)/gui/clients_view.o $(BUILD_DIR)/gui/power_view.o $(BUILD_DIR)/gui/qr_view.o \
-                                    $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/conversation_view_test: $(BUILD_DIR)/gui/test/conversation_view_test.o \
@@ -4549,17 +4553,17 @@ $(BUILD_DIR)/gui/test/conversation_view_test: $(BUILD_DIR)/gui/test/conversation
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(CAMERA_LIBS) $(OPUS_LIBS) $(LDFLAGS_GC) -lpthread -o $@
 $(BUILD_DIR)/gui/test/forks_view_test: $(BUILD_DIR)/gui/test/forks_view_test.o \
-                                    $(BUILD_DIR)/gui/forks_view.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/forks_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # WHO MAY LOG IN, sec 1737: the logins from a scripted node.
 $(BUILD_DIR)/gui/test/logins_view_test: $(BUILD_DIR)/gui/test/logins_view_test.o \
-                                     $(BUILD_DIR)/gui/logins_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/logins_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # THE ESTATE'S LONG WORK, sec 1705: each device's jobs from a scripted node.
 $(BUILD_DIR)/gui/test/work_view_test: $(BUILD_DIR)/gui/test/work_view_test.o $(BUILD_DIR)/gui/work_view.o \
-                                   $(RPC_LINK_OBJS)
+                                   $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/library_view_test: $(BUILD_DIR)/gui/test/library_view_test.o \
@@ -4603,19 +4607,19 @@ $(BUILD_DIR)/gui/test/search_view_test: $(BUILD_DIR)/gui/test/search_view_test.o
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # WHAT THIS NODE HAS MOVED, BY FAMILY AND BY HOST, sec 1182.
 $(BUILD_DIR)/gui/test/traffic_view_test: $(BUILD_DIR)/gui/test/traffic_view_test.o \
-                                      $(BUILD_DIR)/gui/traffic_view.o $(RPC_LINK_OBJS)
+                                      $(BUILD_DIR)/gui/traffic_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # THE VIEWS' CLIENT ON A HOST'S SOCKET, sec 1181.
-$(BUILD_DIR)/gui/test/rpc_ask_test: $(BUILD_DIR)/gui/test/rpc_ask_test.o $(RPC_LINK_OBJS)
+$(BUILD_DIR)/gui/test/rpc_ask_test: $(BUILD_DIR)/gui/test/rpc_ask_test.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -lpthread -o $@
 $(BUILD_DIR)/gui/test/agenda_view_test: $(BUILD_DIR)/gui/test/agenda_view_test.o \
-                                     $(BUILD_DIR)/gui/agenda_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/agenda_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/tasks_view_test: $(BUILD_DIR)/gui/test/tasks_view_test.o \
-                                    $(BUILD_DIR)/gui/tasks_view.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/tasks_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/people_view_test: $(BUILD_DIR)/gui/test/people_view_test.o \
@@ -4627,50 +4631,50 @@ $(BUILD_DIR)/gui/test/mail_view_test: $(BUILD_DIR)/gui/test/mail_view_test.o \
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/calendar_view_test: $(BUILD_DIR)/gui/test/calendar_view_test.o \
-                                       $(BUILD_DIR)/gui/calendar_view.o $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/gui/calendar_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
 $(BUILD_DIR)/gui/test/reach_view_test: $(BUILD_DIR)/gui/test/reach_view_test.o \
-                                    $(BUILD_DIR)/gui/reach_view.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/reach_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/alarms_view_test: $(BUILD_DIR)/gui/test/alarms_view_test.o \
-                                     $(BUILD_DIR)/gui/alarms_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/alarms_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # THE OWNER'S SIDE OF A LOGIN TO THIS MACHINE, sec 1835.
 $(BUILD_DIR)/gui/test/rules_view_test: $(BUILD_DIR)/gui/test/rules_view_test.o \
-                                     $(BUILD_DIR)/gui/rules_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/rules_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/apart_view_test: $(BUILD_DIR)/gui/test/apart_view_test.o \
-                                     $(BUILD_DIR)/gui/apart_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/apart_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/clients_view_test: $(BUILD_DIR)/gui/test/clients_view_test.o \
-                                       $(BUILD_DIR)/gui/clients_view.o $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/gui/clients_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/visitors_view_test: $(BUILD_DIR)/gui/test/visitors_view_test.o \
                                      $(BUILD_DIR)/gui/visitors_view.o $(BUILD_DIR)/gui/rules_view.o $(BUILD_DIR)/gui/qr_view.o \
-                                     $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/connect_view_test: $(BUILD_DIR)/gui/test/connect_view_test.o \
-                                     $(BUILD_DIR)/gui/connect_view.o $(BUILD_DIR)/gui/qr_view.o $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/connect_view.o $(BUILD_DIR)/gui/qr_view.o $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/load_view_test: $(BUILD_DIR)/gui/test/load_view_test.o $(BUILD_DIR)/gui/load_view.o \
-                                     $(BUILD_DIR)/node/load_watch.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/node/load_watch.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/estate_tree_test: $(BUILD_DIR)/gui/test/estate_tree_test.o \
-                                     $(BUILD_DIR)/gui/estate_tree.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/estate_tree.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/conversations_view_test: $(BUILD_DIR)/gui/test/conversations_view_test.o \
-                                            $(BUILD_DIR)/gui/conversations_view.o $(RPC_LINK_OBJS)
+                                            $(BUILD_DIR)/gui/conversations_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/sticker_picker_view_test: $(BUILD_DIR)/gui/test/sticker_picker_view_test.o \
@@ -4689,21 +4693,21 @@ $(BUILD_DIR)/gui/test/sticker_editor_view_test: $(BUILD_DIR)/gui/test/sticker_ed
 # A call's sound between two ends on a scripted node, through the test seam
 # in place of the devices (sec 1236).
 $(BUILD_DIR)/gui/test/call_audio_test: $(BUILD_DIR)/gui/test/call_audio_test.o \
-                                    $(BUILD_DIR)/gui/call_audio.o $(BUILD_DIR)/gui/call_opus.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/call_audio.o $(BUILD_DIR)/gui/call_opus.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(OPUS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/call_audio_test.o: CXXFLAGS += $(OPUS_CFLAGS)
 # A call's picture on the held channel, over a socketpair standing in for
 # the node (sec 1237); the camera is camera_feed's.
 $(BUILD_DIR)/gui/test/call_video_test: $(BUILD_DIR)/gui/test/call_video_test.o \
-                                    $(BUILD_DIR)/gui/call_video.o $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/call_video.o $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # One line for the call that matters, carrying its media (sec 1238).
 $(BUILD_DIR)/gui/test/call_bar_test: $(BUILD_DIR)/gui/test/call_bar_test.o $(BUILD_DIR)/gui/call_bar.o \
                                   $(BUILD_DIR)/gui/call_audio.o $(BUILD_DIR)/gui/call_opus.o \
                                   $(BUILD_DIR)/gui/call_video.o \
-                                  $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS)
+                                  $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(OPUS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # What another program shares, sent to a conversation (sec 1257).
@@ -4713,7 +4717,7 @@ $(BUILD_DIR)/gui/test/share_view_test: $(BUILD_DIR)/gui/test/share_view_test.o \
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/call_view_test: $(BUILD_DIR)/gui/test/call_view_test.o \
-                                      $(BUILD_DIR)/gui/call_view.o $(RPC_LINK_OBJS)
+                                      $(BUILD_DIR)/gui/call_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/group_view_test: $(BUILD_DIR)/gui/test/group_view_test.o \
@@ -4725,11 +4729,11 @@ $(BUILD_DIR)/gui/test/group_view_test: $(BUILD_DIR)/gui/test/group_view_test.o \
 $(BUILD_DIR)/gui/test/location_view_test: $(BUILD_DIR)/gui/test/location_view_test.o \
                                        $(BUILD_DIR)/gui/location_view.o $(RPC_LINK_OBJS) \
                                        $(BUILD_DIR)/gui/compass_rose.o $(BUILD_DIR)/gui/heading_feed.o \
-                                       $(BUILD_DIR)/location/geo.o
+                                       $(BUILD_DIR)/location/geo.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(SENSORS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 $(BUILD_DIR)/gui/test/objects_view_test: $(BUILD_DIR)/gui/test/objects_view_test.o \
-                                      $(BUILD_DIR)/gui/objects_view.o $(RPC_LINK_OBJS)
+                                      $(BUILD_DIR)/gui/objects_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
@@ -4746,7 +4750,7 @@ $(BUILD_DIR)/gui/test/retention_view_test: $(BUILD_DIR)/gui/test/retention_view_
                                       $(BUILD_DIR)/session/agree.o \
                                       $(BUILD_DIR)/prekey/prekey.o $(BUILD_DIR)/wire/generated/prekey_record.o \
                                       $(BUILD_DIR)/ratchet/ratchet.o \
-                                      $(RPC_LINK_OBJS)
+                                      $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
@@ -4760,7 +4764,7 @@ $(BUILD_DIR)/gui/test/governance_view_test: $(BUILD_DIR)/gui/test/governance_vie
                                        $(BUILD_DIR)/session/agree.o \
                                        $(BUILD_DIR)/prekey/prekey.o $(BUILD_DIR)/wire/generated/prekey_record.o \
                                        $(BUILD_DIR)/ratchet/ratchet.o \
-                                       $(RPC_LINK_OBJS)
+                                       $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
@@ -4808,7 +4812,7 @@ $(BUILD_DIR)/gui/test/notebook_view_test: $(BUILD_DIR)/gui/test/notebook_view_te
 # The QR widget draws what qr/ encodes and calls nothing else. sec 161.
 $(BUILD_DIR)/gui/test/qr_view_test: $(BUILD_DIR)/gui/test/qr_view_test.o \
                                      $(BUILD_DIR)/gui/qr_view.o \
-                                     $(BUILD_DIR)/qr/qr.o
+                                     $(BUILD_DIR)/qr/qr.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4822,7 +4826,7 @@ $(BUILD_DIR)/gui/test/authz_view_test: $(BUILD_DIR)/gui/test/authz_view_test.o \
                                      $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
                                      $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
                                      $(BUILD_DIR)/trust/trust.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4833,7 +4837,7 @@ $(BUILD_DIR)/gui/test/peer_view_test: $(BUILD_DIR)/gui/test/peer_view_test.o \
                                      $(BUILD_DIR)/cli/peer_print.o \
                                      $(BUILD_DIR)/local/peer.o \
                                      $(BUILD_DIR)/local/vocabulary.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4846,7 +4850,7 @@ $(BUILD_DIR)/gui/test/manifest_view_test: \
 	$(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
 	$(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
 	$(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/wire/generated/situ.o \
-	$(BUILD_DIR)/constant_time/constant_time.o
+	$(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4856,7 +4860,7 @@ $(BUILD_DIR)/gui/test/ledger_view_test: \
 	$(BUILD_DIR)/gui/ledger_view.o \
 	$(BUILD_DIR)/cli/ledger_print.o \
 	$(BUILD_DIR)/record/ledger.o \
-	$(BUILD_DIR)/constant_time/constant_time.o
+	$(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4865,7 +4869,7 @@ $(BUILD_DIR)/gui/test/sched_view_test: \
 	$(BUILD_DIR)/gui/test/sched_view_test.o \
 	$(BUILD_DIR)/gui/sched_view.o \
 	$(BUILD_DIR)/cli/sched_print.o \
-	$(BUILD_DIR)/sched/sched.o
+	$(BUILD_DIR)/sched/sched.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4873,7 +4877,7 @@ $(BUILD_DIR)/gui/test/sched_view_test: \
 $(BUILD_DIR)/gui/test/persist_view_test: \
 	$(BUILD_DIR)/gui/test/persist_view_test.o \
 	$(BUILD_DIR)/gui/persist_view.o \
-	$(BUILD_DIR)/cli/persist_print.o
+	$(BUILD_DIR)/cli/persist_print.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4882,13 +4886,13 @@ $(BUILD_DIR)/gui/test/link_view_test: $(BUILD_DIR)/gui/test/link_view_test.o \
                                      $(BUILD_DIR)/gui/link_view.o \
                                      $(BUILD_DIR)/cli/link_print.o \
                                      $(LINK_OBJ) \
-                                     $(BUILD_DIR)/sched/sched.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/sched/sched.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
 # This host's legs, hosted over the typed client, sec 1210.
 $(BUILD_DIR)/gui/test/leg_view_test: $(BUILD_DIR)/gui/test/leg_view_test.o \
-                                    $(BUILD_DIR)/gui/leg_view.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/leg_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
@@ -4906,7 +4910,7 @@ $(BUILD_DIR)/gui/test/provision_view_test: \
                                      $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
                                      $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
                                      $(BUILD_DIR)/trust/trust.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4917,7 +4921,7 @@ $(BUILD_DIR)/gui/test/journal_view_test: \
                                      $(BUILD_DIR)/cli/journal_print.o \
                                      $(BUILD_DIR)/record/journal.o \
                                      $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o $(BUILD_DIR)/wire/generated/situ.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4929,7 +4933,7 @@ $(BUILD_DIR)/gui/test/sync_view_test: \
                                      $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
                                      $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
                                      $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/wire/generated/situ.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4941,7 +4945,7 @@ $(BUILD_DIR)/gui/test/state_view_test: \
                                      $(BUILD_DIR)/state/state.o \
                                      $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o $(BUILD_DIR)/wire/generated/situ.o \
                                      $(BUILD_DIR)/trust/trust.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4953,7 +4957,7 @@ $(BUILD_DIR)/gui/test/revocation_view_test: \
                                      $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
                                      $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/wire/generated/situ.o \
                                      $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4965,7 +4969,7 @@ $(BUILD_DIR)/gui/test/sweep_view_test: \
                                      $(BUILD_DIR)/catalog/sweep.o \
                                      $(BUILD_DIR)/catalog/retention.o \
                                      $(BUILD_DIR)/catalog/catalog.o $(BUILD_DIR)/wire/generated/attribute_row.o $(BUILD_DIR)/wire/generated/situ.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4978,7 +4982,7 @@ $(BUILD_DIR)/gui/test/transfer_view_test: \
                                      $(BUILD_DIR)/spool/plan.o \
                                      $(BUILD_DIR)/spool/transfer.o \
                                      $(BUILD_DIR)/blob/blob.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -4992,7 +4996,7 @@ $(BUILD_DIR)/gui/test/capability_view_test: \
                                      $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
                                      $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
                                      $(BUILD_DIR)/trust/trust.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
@@ -5000,12 +5004,12 @@ ifdef CLI_ON
 # The form is a front door to the CLI parser, so it links it. sec 164.
 $(BUILD_DIR)/gui/test/config_view_test: $(BUILD_DIR)/gui/test/config_view_test.o \
                                      $(BUILD_DIR)/gui/config_view.o \
-                                     $(BUILD_DIR)/cli/cli.o
+                                     $(BUILD_DIR)/cli/cli.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 $(BUILD_DIR)/gui/test/keyboard_test: $(BUILD_DIR)/gui/test/keyboard_test.o \
                                      $(BUILD_DIR)/gui/config_view.o \
-                                     $(BUILD_DIR)/cli/cli.o $(SOFTKEYS_OBJS)
+                                     $(BUILD_DIR)/cli/cli.o $(SOFTKEYS_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 endif

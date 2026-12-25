@@ -1,6 +1,5 @@
 /* The files the catalogue names, as a widget: gui/library_view.h, sec 1131. */
 #include "library_view.h"
-#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "long_work.h"
@@ -10,7 +9,7 @@
 #include "plain_label.h"
 #include "menu_exec.h"
 #include "clock_words.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "size_words.h"
 #include "keep_place.h"
@@ -88,7 +87,6 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_table = new QTableWidget(0, 5, this);
-	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels(
 	        { tr("File"), tr("Kind"), tr("Size"), tr("Length"), tr("Where") });
 	m_table->horizontalHeader()->setStretchLastSection(true);
@@ -105,7 +103,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_find->setPlaceholderText(tr("Find a file"));
 	m_find->setAccessibleName(tr("Find a file by its name or kind"));
 	m_find->setClearButtonEnabled(true);
-	fzn_name_clear_button(m_find);
+	qtkit_name_clear_button(m_find);
 	m_kind = new fzn_combo_box(this);
 	m_kind->setAccessibleName(tr("Show one kind of file"));
 	m_kind->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -202,7 +200,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_table, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_table, nullptr);
+	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
 	connect(m_verify, &QPushButton::clicked, [this]() { verify(); });
@@ -372,7 +370,7 @@ int fzn_library_view::add_step()
 		 * once the node has stored it (sec 1493). */
 		const bool picked = path.startsWith(QLatin1String("content:"));
 		QMimeDatabase kinds;
-		j->name = fzn_picked_name(path);
+		j->name = qtkit_picked_name(path);
 		j->kind = picked ? kinds.mimeTypeForFile(j->name, QMimeDatabase::MatchExtension).name()
 		                 : kinds.mimeTypeForFile(path).name();
 		j->let_go();

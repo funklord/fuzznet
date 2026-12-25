@@ -367,8 +367,13 @@ int main(int argc, char **argv)
 			                    Qt::NoButton, Qt::NoModifier);
 			QCoreApplication::sendEvent(list->viewport(), &release);
 		}
-		app.processEvents();
-		app.processEvents();
+		/* AS SOON AS IT IS LET GO, by qtkit_refill, which looks every 50 ms
+		 * (sec 2045). */
+		QElapsedTimer waited;
+		waited.start();
+		do
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		while (v.listed().contains("p05") && waited.elapsed() < 2000);
 		CHECK(!v.listed().contains("p05") && v.chosen() == "p30",
 		      "once the finger was let go, the list held for it was not filled, or lost the choice");
 		many[0] = '\0';

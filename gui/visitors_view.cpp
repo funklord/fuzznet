@@ -1,21 +1,21 @@
 /* See visitors_view.h. */
 #include "visitors_view.h"
 #include "answer_near.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "qr_view.h"
 #include "combo.h"
+#include <qtkit/qtkit_secret.h>
+#include <qtkit/qtkit_refill.h>
 #include "rpc_ask.h"
 #include "rules_view.h"
 
 #include <algorithm>
 
 #include <QCheckBox>
-#include <QClipboard>
 #include <QComboBox>
-#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -203,11 +203,11 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		if (item)
 			m_level->setCurrentIndex(item->data(ROLE_LEVEL).toInt());
 	});
-	fzn_choose_on_accessible_select(m_logins, nullptr);
+	qtkit_choose_by_screen_reader(m_logins, nullptr);
 	connect(m_level, qOverload<int>(&QComboBox::activated), [this](int i) { allow(m_logins->currentRow(), i); });
 	connect(m_contacts, qOverload<int>(&QComboBox::activated), [this](int i) { let_contact(i - 1); });
 	connect(m_in, &QListWidget::currentRowChanged, [this](int row) { m_out->setEnabled(row >= 0); });
-	fzn_choose_on_accessible_select(m_in, nullptr);
+	qtkit_choose_by_screen_reader(m_in, nullptr);
 	connect(m_out, &QPushButton::clicked, [this]() { put_out(m_in->currentRow()); });
 	connect(m_outside, &QLineEdit::editingFinished, [this]() {
 		if (m_outside->isModified())
@@ -215,13 +215,16 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	});
 	connect(m_let, &QPushButton::clicked, [this]() { let_in(m_new->text()); });
 	connect(m_new, &QLineEdit::returnPressed, [this]() { let_in(m_new->text()); });
+	/* COPIED AS A SECRET, sec 2045: left on the clipboard, the password was
+	 * there for whatever was pasted next, and kept in a clipboard history.
+	 * Marked for those, and taken off again half a minute later. */
 	connect(m_give, &QPushButton::clicked, [this]() {
-		QGuiApplication::clipboard()->setText(given());
+		qtkit_copy_secret(given());
 		m_status->setText(tr("Copied, the password with it."));
 	});
 	connect(m_another, &QPushButton::clicked, [this]() { another_code(); });
 	connect(m_copy, &QPushButton::clicked, [this]() {
-		QGuiApplication::clipboard()->setText(code());
+		qtkit_copy_secret(code());
 		m_status->setText(tr("The code is copied."));
 	});
 	fzn_answer_near(this, m_status);
@@ -344,7 +347,7 @@ bool fzn_visitors_view::refresh()
 	 * pointer. */
 	{
 		const QSignalBlocker quiet(m_contacts);
-		QVector<QPair<QString, QVariant>> items;
+		QList<qtkit_combo_item> items;
 
 		items.append({ tr("Let a contact in..."), QVariant() });
 		for (auto it = m_names.constBegin(); it != m_names.constEnd(); ++it) {
@@ -357,11 +360,11 @@ bool fzn_visitors_view::refresh()
 		}
 		/* BY NAME, then key: the names are held in a hash, whose order
 		 * is a run's own and moves when a contact is added. */
-		std::sort(items.begin() + 1, items.end(), [](const QPair<QString, QVariant> &a, const QPair<QString, QVariant> &b) {
-			const int c = QString::localeAwareCompare(a.first, b.first);
-			return c ? c < 0 : a.second.toString() < b.second.toString();
+		std::sort(items.begin() + 1, items.end(), [](const qtkit_combo_item &a, const qtkit_combo_item &b) {
+			const int c = QString::localeAwareCompare(a.text, b.text);
+			return c ? c < 0 : a.data.toString() < b.data.toString();
 		});
-		(void)fzn_combo_fill(m_contacts, items, 0);
+		(void)qtkit_fill_combo(m_contacts, items, 0);
 	}
 	m_contacts->setVisible(m_contacts->count() > 1);
 	m_logins->updateGeometry();
@@ -398,7 +401,6 @@ bool fzn_visitors_view::refresh()
 	m_in_label->setText(n_in ? tr("Logged in here now") : tr("Nobody is logged in here now."));
 	if (fzn_rpc_visit_code(&m_rpc->c, text, sizeof text) == FZN_RPC_OK) {
 		m_code->setText(QString::fromLatin1(text));
-		m_code->setCursorPosition(0);
 		m_qr->show_text(QString::fromLatin1(text), FZN_QR_LEVEL_M);
 	} else {
 		/* NO ADDRESS OF ITS OWN, commonly: the node says what to set. */

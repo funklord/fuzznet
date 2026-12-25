@@ -101107,3 +101107,77 @@ Sabotage: `staged-*` (7), `subjects-of-*` (2), `library-detail-*` (2) and
 by `rpc_test`; `door-binary-unrouted` and `logins-visits-unrouted` retargeted at the range's
 new end and caught by live_rpc again. An admin chain kept is not run live: it needs a grant
 from another host.
+
+## 2045. fuzznet's own copies give way to qtkit's, and a screen reader hears what was said, 2026-12-25 {#qtkit-copies-retired}
+
+Status:  settled 2026-12-25
+Decides: qtkit-copies-retired
+
+The vendored qtkit (sec 1814) moved from `8668e03` to `9bbd7fc`. Its note to this tree at
+`8d2bed8` (from qtkit, 2026-12-25) named what is new there and what of fuzznet's it does already;
+`66bd53b` after it says none of Qt's keywords in its headers, which this tree builds without, and
+`9bbd7fc` paints a line box's hint that changes (sec 2015's "Recording, 0:00"). The Makefile
+builds seven more of its sources by name (`qtkit_announce`, `qtkit_field`, `qtkit_focus`,
+`qtkit_picked`, `qtkit_plain`, `qtkit_refill`, `qtkit_secret`), and every view test links them.
+
+**Nothing a view said reached a screen reader.** `gui/announce.h` and the notice line raised
+`QAccessible::Alert`, which Qt passes on to none on Linux (its AT-SPI adaptor ignores it) and none
+on Android (no case for it), as qtkit read in Qt 6.12's source; the tests listened for the same
+event, so they heard what nobody else did. They now listen for `QAccessibleAnnouncementEvent`
+(Qt 6.8), the one every platform passes on, and the views say through `qtkit_announce(of, words)`
+and `qtkit_announce_changes(line)`: a notice line's words as they are set, an answer line's once
+they settle, and a message arriving in the open conversation by its words, where `fzn_announce`
+gave a row's index. qtkit's line says the same words again after others, which ours did not.
+`gui/announce.h` is gone.
+
+**A password copied stayed on the clipboard**, for whatever was pasted next and in any clipboard
+history: the visitors view's *Copy it for them* and its code, and the rules view's *Copy it for
+them*, which the note did not name. Each goes through `qtkit_copy_secret`, marked
+`x-kde-passwordManagerHint: secret` (and sensitive on Android) and taken back after 30 s unless
+something else was copied since.
+
+**A sticker pack named with "&"** lost it on its tab, Qt taking it for the tab's key ("rock & roll"
+read "rock  roll"): `qtkit_plain_caption`.
+
+**The rest is qtkit's now, and ours went**:
+
+- *Tab out of a table*: `gui/tab_leaves.h`'s `setTabKeyNavigation(false)` on eight tables is
+  `qtkit_tab_out_of_tables`, which fuzzypickles' `qtkit_start` puts on. No table here is meant to
+  go round, so none sets `qtkit_tab_by_cell`. A note's text and a sticker's keywords, which
+  qtkit leaves alone, still set `setTabChangesFocus(true)` themselves.
+- *A line showing its beginning*: `setCursorPosition(0)` after `setText` in the visitors and
+  connect views is `qtkit_show_beginnings`, also `qtkit_start`'s.
+- *A picked file*: `fzn_open_picked` is `qtkit_open_picked` and the test's resolver seam
+  (`fzn_picked_opener`, sec 2015), the one thing it adds; on Android a save over a longer file
+  now empties it first, where Qt's "w" left the old tail. `fzn_picked_name` is
+  `qtkit_picked_name`, which asks Android's provider for the name before reading the address.
+- *A refill held under a press*: `fzn_press_hold` is `qtkit_refill` in the contacts, location,
+  conversations and share views (sec 1989). It also holds while a menu, a drop-down list or a
+  sheet is open anywhere, holds a lost release for 10 s where ours held 3, and fills what was
+  owed at its next 50 ms look rather than at once.
+- *A chooser refilled at each poll*: `fzn_combo_fill` is `qtkit_fill_combo` (sec 1735), which
+  also waits while fuzzypickles shows the choices in qtkit's sheet -- where ours, seeing no list,
+  refilled under the sheet and the row tapped was another -- and while somebody types in it, and
+  says its choice changed once and only where it did.
+- *A row a screen reader chooses*: `gui/choose_accessible.h` is `qtkit_choose_by_screen_reader`
+  and `qtkit_name_clear_button`. A tree of whole rows is chosen through its cells only while a
+  screen reader runs, where `fzn_select_rows_through_cells` did so always.
+
+**The view tests put on what the host does**: `gui/test/shot.h` puts on `qtkit_tab_out_of_tables`
+and `qtkit_show_beginnings` as each test's QApplication is made, as fuzzypickles' `qtkit_start`
+does. The settings test says a screen reader came
+(`QAccessible::setActive(true)` after the view is made, as qtkit's own check does). The press
+tests wait up to 2 s for the refill owed; they waited two event-loop turns.
+
+**Tests**, failing before: `conversation_view_test` and `conversations_view_test` (a refused line,
+a line arriving and a mute's answer heard by a screen reader), `visitors_view_test` (the password
+copied as a secret; the contacts to let in not refilled under a sheet), `rules_view_test` (the
+password copied as a secret), `sticker_picker_view_test` ("rock & roll" read so on its tab); and
+`visitors_view_test`'s code shown by its beginning, which held before by the view's own call.
+Sabotage: `visitors-password-left-plain`, `rules-password-left-plain`, `sticker-pack-amp-taken`,
+`visitors-code-shown-by-end`, `hosts-view-table-goes-round`, `leg-view-table-goes-round`,
+`notebook-view-text-types-tab`, `share-view-refill-under-press`, `share-view-refill-not-owed` and
+`conversations-view-reader-unopened` new or re-aimed, the rest re-spelled for the qtkit calls;
+five whose code is qtkit's now went (`choose-accessible-widening-chosen`, `a11y-rechoose-loops`,
+`a11y-current-not-moved`, `combo-fill-under-open-list`, `picked-name-escaped`), as qtkit's own
+checks hold that code.

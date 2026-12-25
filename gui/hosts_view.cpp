@@ -1,6 +1,5 @@
 /* This user's other hosts, as a widget: gui/hosts_view.h, sec 1124. */
 #include "hosts_view.h"
-#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "size_words.h"
@@ -11,7 +10,7 @@
 #include "plain_label.h"
 #include "power_view.h"
 #include "phone_layout.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 #include "qr_view.h"
 #include "staged_file.h"
@@ -51,7 +50,6 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_table = new QTableWidget(0, 4, this);
-	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels({ tr("Host"), tr("Key"), tr("Reached at"), tr("Paired") });
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
@@ -385,7 +383,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_table, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_table, nullptr);
+	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_rename, &QPushButton::clicked, [this]() { rename(); });
 	fzn_enter_key(m_name, Qt::EnterKeyDone);
 	connect(m_name, &QLineEdit::returnPressed, [this]() { rename(); });

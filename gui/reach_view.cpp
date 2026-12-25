@@ -1,6 +1,6 @@
 /* How this host is reached, as a widget: gui/reach_view.h, sec 1134. */
 #include "reach_view.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "count_words.h"
 #include "plain_label.h"
@@ -9,6 +9,7 @@
 #include "size_words.h"
 #include "span_words.h"
 #include "combo.h"
+#include <qtkit/qtkit_refill.h>
 #include "host_names.h"
 
 #include "rpc_ask.h"
@@ -144,7 +145,7 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_load->setWordWrap(true);
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	auto *outside_row = new QHBoxLayout;
@@ -246,7 +247,7 @@ void fzn_reach_view::read_allowance(uint64_t window_s)
 	}
 	bool ok = false;
 	const uint64_t now = QString::fromUtf8(got.value, (int)got.value_len).trimmed().toULongLong(&ok);
-	QVector<QPair<QString, QVariant>> items;
+	QList<qtkit_combo_item> items;
 	int at = 0;
 
 	/* SET NOWHERE, the value read is the default; set, it is the registry's. */
@@ -254,14 +255,14 @@ void fzn_reach_view::read_allowance(uint64_t window_s)
 	for (uint64_t a : allowances)
 		items.append({ allowance_words(a), QVariant((qulonglong)a) });
 	if (got.set_at && ok) {
-		for (at = 1; at < items.size() && items[at].second != QVariant((qulonglong)now); at++)
+		for (at = 1; at < items.size() && items[at].data != QVariant((qulonglong)now); at++)
 			;
 		if (at == items.size())
 			items.append({ allowance_words(now), QVariant((qulonglong)now) });
 	}
 	/* NOT UNDER A PERSON CHOOSING, sec 1735. */
 	m_allowance_reading = true;
-	(void)fzn_combo_fill(m_allowance, items, at);
+	(void)qtkit_fill_combo(m_allowance, items, at);
 	m_allowance_reading = false;
 }
 

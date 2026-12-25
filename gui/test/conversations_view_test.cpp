@@ -410,7 +410,7 @@ int main(int argc, char **argv)
 	CHECK(v.actions(0, 0).contains("Unmute") && v.act(0, 0, "Unmute") && !bob_muted && v.unread_total() == 2,
 	      "a conversation was not unmuted");
 	/* THE ANSWER SAID TO A SCREEN READER, once it has settled on the line
-	 * (gui/announce.h; fuzzypickles' a11y walk). */
+	 * (qtkit_announce_changes; fuzzypickles' a11y walk). */
 	{
 		QElapsedTimer waited;
 
@@ -561,7 +561,13 @@ int main(int argc, char **argv)
 			QMouseEvent release(QEvent::MouseButtonRelease, QPointF(at), global, Qt::LeftButton, Qt::NoButton,
 			                    Qt::NoModifier);
 			QApplication::sendEvent(tree->viewport(), &release);
-			app.processEvents();
+			/* LAID OUT once let go, by qtkit_refill, which looks every 50 ms
+			 * (sec 2045). */
+			QElapsedTimer waited;
+			waited.start();
+			do
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			while (!v.shown().value(1).startsWith("  bob") && waited.elapsed() < 2000);
 		}
 		CHECK(is_bob && refreshed && opened == "bob"
 		              && v.shown().value(1).startsWith("  bob"),

@@ -4,7 +4,7 @@
 #include "plain_label.h"
 #include "host_names.h"
 #include "keep_place.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 
 #include "rpc_ask.h"
 
@@ -70,8 +70,7 @@ fzn_forks_view::fzn_forks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		m_keep->setEnabled(now && now->parent());
 	});
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_select_rows_through_cells(m_tree);
-	fzn_choose_on_accessible_select(m_tree, nullptr);
+	qtkit_choose_by_screen_reader(m_tree, nullptr);
 	connect(m_keep, &QPushButton::clicked, [this]() { keep(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	m_keep->setEnabled(false);

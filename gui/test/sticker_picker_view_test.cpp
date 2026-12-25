@@ -88,7 +88,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (silent)
 		return 0;
 	if (acorns && !strcmp(line, "list sticker 0"))
-		return (size_t)snprintf(reply, cap, "ok 2 0 " ACORNS ",4096,acorns,1,user " PACK ",4096,waves,1,user\n");
+		return (size_t)snprintf(reply, cap, "ok 2 0 " ACORNS ",4096,%s,1,user " PACK ",4096,waves,1,user\n",
+		                        acorns > 1 ? "rock%20%26%20roll" : "acorns");
 	if (!strcmp(line, "list sticker " ACORNS " 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list sticker 0"))
@@ -810,6 +811,20 @@ int main(int argc, char **argv)
 			let->click();
 		CHECK(!let_go && v.status().startsWith("Press Let go again to let acorns go"),
 		      "Let go armed for waves let acorns go at one press, once a refresh put acorns in its place");
+		/* A PACK'S NAME AS WRITTEN on its tab, sec 2045: Qt took its "&" for
+		 * the key choosing the tab, so "rock & roll" was "rock  roll" with a
+		 * line under the space, and was read so. */
+		acorns = 2;
+		{
+			QAccessibleInterface *bar = tabs ? QAccessible::queryAccessibleInterface(tabs->tabBar()) : nullptr;
+			QString read;
+
+			CHECK(v.refresh(), "fixture: rock & roll kept");
+			for (int i = 0; bar && i < bar->childCount(); i++)
+				if (bar->child(i) && bar->child(i)->text(QAccessible::Name).startsWith("rock"))
+					read = bar->child(i)->text(QAccessible::Name);
+			CHECK(read == "rock & roll", "a pack named with \"&\" lost it on its tab");
+		}
 		acorns = 0;
 		CHECK(v.refresh() && v.show_pack(QStringLiteral(PACK)), "fixture: waves alone again");
 	}

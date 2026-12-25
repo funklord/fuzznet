@@ -1,6 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "conversation_name.h"
 #include "allow_way.h"
 #include "compact.h"
@@ -20,7 +20,7 @@
 #include "staged_file.h"
 #include "plain_label.h"
 #include "menu_exec.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "phone_layout.h"
 #include "notice_line.h"
 #include "size_words.h"
@@ -829,7 +829,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	connect(m_suggest, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) { (void)send_suggested(m_suggest->row(item)); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_suggest, [this](const QModelIndex &at) { (void)send_suggested(at.row()); });
+	qtkit_choose_by_screen_reader(m_suggest, [this](const QModelIndex &at) { (void)send_suggested(at.row()); });
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_title);
 	col->addWidget(m_lines, 1);
@@ -899,7 +899,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		if (!m_pressing)
 			select_line(r);
 	});
-	fzn_choose_on_accessible_select(m_lines, nullptr);
+	qtkit_choose_by_screen_reader(m_lines, nullptr);
 	connect(m_lines, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) {
 		        /* THE ACTIVATION A DOUBLE CLICK BRINGS after its first click
@@ -1726,14 +1726,17 @@ bool fzn_conversation_view::refresh_lines()
 	m_place_for = m_contact;
 	m_newest_seen = r ? newest_now() : QByteArray();
 	/* SAID TO A SCREEN READER, the newest that arrived while it was open:
-	 * a message arriving was silent to one (fuzzypickles' a11y walk). */
+	 * a message arriving was silent to one (fuzzypickles' a11y walk). Its
+	 * words given, as a screen reader is told nothing of a row by its
+	 * index (sec 2045). */
 	for (int i = m_lines->count(); same && isVisible() && i-- > 0;) {
 		const QListWidgetItem *it = m_lines->item(i);
 		const QByteArray id = it->data(ROLE_ID).toByteArray();
+		const QString read = it->data(Qt::AccessibleTextRole).toString();
 
 		if (!it->data(ROLE_IN).toBool() || id.isEmpty() || shown.contains(id))
 			continue;
-		fzn_announce(m_lines, i);
+		qtkit_announce(m_lines, read.isEmpty() ? it->text() : read);
 		break;
 	}
 	if (at_end) {
@@ -2868,7 +2871,7 @@ void fzn_conversation_view::offer_saved(const QString &text, const QString &wher
 	m_notice->told(text);
 	/* NOT OPENED FROM HERE WHERE OPENING WOULD RUN IT, sec 2038: saved, and
 	 * its folder offered; said why there is no Open. */
-	const QString runs = fzn_open_runs(where, fzn_picked_name(where));
+	const QString runs = fzn_open_runs(where, qtkit_picked_name(where));
 	if (!runs.isEmpty()) {
 		const QString why = tr("%1 It is %2, so it is not opened from here: opening it would run it.")
 		                            .arg(text, runs);
@@ -2894,7 +2897,7 @@ bool fzn_conversation_view::open_saved(const QString &where, bool folder)
 	if (where.isEmpty())
 		return false;
 	/* NEVER RUN FROM HERE, sec 2038: the host's opener or the desktop's. */
-	const QString runs = folder ? QString() : fzn_open_runs(where, fzn_picked_name(where));
+	const QString runs = folder ? QString() : fzn_open_runs(where, qtkit_picked_name(where));
 	if (!runs.isEmpty()) {
 		m_notice->say(fzn_open_refused_words(fzn_picked_shown(where), runs));
 		return false;
@@ -2948,7 +2951,7 @@ void fzn_conversation_view::save_stopped()
 	const bool opening = !s->queue.isEmpty() && s->queue.first().how;
 	s->let_go();
 	s->queue.clear();
-	m_notice->say(opening ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(fzn_picked_name(where))
+	m_notice->say(opening ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(qtkit_picked_name(where))
 	                      : tr("Stopped saving %1; nothing was kept.").arg(fzn_picked_shown(where)));
 }
 
@@ -3224,7 +3227,7 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	if (from != m_damaged_sent && fzn_picture_file_damaged(from)) {
 		const QStringList after = m_to_send;
 		m_to_send.clear();
-		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(fzn_picked_name(from)),
+		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(qtkit_picked_name(from)),
 		                tr("Send it anyway"), [this, conversation, from, after]() {
 			                m_damaged_sent = from;
 			                m_to_send = after;
@@ -3253,7 +3256,7 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	st->batch = m_from_batch;
 	st->group = conversation.startsWith(QLatin1Char('@'));
 	st->to = (st->group ? conversation.mid(1) : conversation).toUtf8();
-	st->name = fzn_attachment_name(fzn_picked_name(from), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();
+	st->name = fzn_attachment_name(qtkit_picked_name(from), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();
 	/* SENT IN REPLY while a reply is under way (sec 1510), as a line is:
 	 * the open conversation's reply alone, as it stood when sent. */
 	if (conversation == m_contact && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)

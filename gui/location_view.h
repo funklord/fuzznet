@@ -192,7 +192,7 @@ private:
 	QLabel *m_own;
 	QTableWidget *m_table;
 	/* A refresh waits while a finger is down on the table (sec 1989). */
-	class fzn_press_hold *m_hold = nullptr;
+	class qtkit_refill *m_refill = nullptr;
 	QPushButton *m_fetch;
 	QPushButton *m_share;
 	QPushButton *m_unshare;

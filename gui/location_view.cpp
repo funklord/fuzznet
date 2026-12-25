@@ -1,14 +1,14 @@
 /* Positions shared with this user, as a widget: gui/location_view.h, sec 1109. */
 #include "location_view.h"
-#include "announce.h"
-#include "tab_leaves.h"
+#include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "plain_label.h"
 #include "span_words.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "phone_layout.h"
 #include "keep_place.h"
+#include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
 #include "share_reach.h"
@@ -62,8 +62,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_own = fzn_plain_label(this);
 	m_own->setWordWrap(true);
 	m_table = new QTableWidget(0, 5, this);
-	fzn_tab_leaves(m_table);
-	m_hold = new fzn_press_hold(m_table, [this]() { (void)refresh(); });
+	m_refill = new qtkit_refill(m_table, [this]() { (void)refresh(); });
 	/* AND A SIXTH, FOR A PHONE, sec 1233: who, with how far and how long ago
 	 * under it -- shown alone at a phone's width, where five columns cut
 	 * every one of them. */
@@ -105,7 +104,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_map = new QPushButton(tr("Show on a map"), this);
 	m_map->setAccessibleName(tr("Show the chosen contact's position on a map"));
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	/* THREE SHORT ROWS, sec 1120: the four buttons on one made the view 474
@@ -205,7 +204,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_table, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_table, nullptr);
+	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_map, &QPushButton::clicked, [this]() { show_on_map(); });
 	connect(m_share, &QPushButton::clicked, [this]() { share(true); });
@@ -361,7 +360,8 @@ bool fzn_location_view::refresh()
 	/* NOTHING MOVES UNDER A FINGER, sec 1989: a newer fix reorders the
 	 * table, so a refill between a press and its release let go on
 	 * another person. It waits for the release, and is done then. */
-	if (m_hold && m_hold->hold()) {
+	if (m_refill && m_refill->held()) {
+		m_refill->ask();
 		answer.restore();
 		return true;
 	}

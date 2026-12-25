@@ -25,6 +25,7 @@ extern "C" {
 #include <QMouseEvent>
 #include <QHeaderView>
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QPushButton>
 #include <QTableWidget>
@@ -427,8 +428,13 @@ int main(int argc, char **argv)
 			QMouseEvent release(QEvent::MouseButtonRelease, on, t->viewport()->mapToGlobal(on), Qt::LeftButton,
 			                    Qt::NoButton, Qt::NoModifier);
 			QCoreApplication::sendEvent(t->viewport(), &release);
-			app.processEvents();
-			app.processEvents();
+			/* AS SOON AS IT IS LET GO, by qtkit_refill, which looks every 50 ms
+			 * (sec 2045). */
+			QElapsedTimer waited;
+			waited.start();
+			do
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			while (t->rowCount() == rows && waited.elapsed() < 2000);
 			CHECK(t->rowCount() == rows + 1 && t->currentRow() == 2 && v.name() == "alice",
 			      "once the finger was let go, the contacts held for it were not read, or alice was lost");
 		}

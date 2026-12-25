@@ -13,13 +13,13 @@
  * is swallowed, one act and not two; Enter's activation, which no click
  * came before, opens it; and a screen reader's choice opens it.
  *
- * HEADER-ONLY, as choose_accessible.h is: every view includes it and no
+ * HEADER-ONLY, as combo.h is: every view includes it and no
  * link line names it.
  */
 #ifndef FZN_GUI_OPEN_ON_TAP_H
 #define FZN_GUI_OPEN_ON_TAP_H
 
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 
 #include <QApplication>
 #include <QDateTime>
@@ -50,7 +50,7 @@ inline void fzn_open_on_tap(QListWidget *list, std::function<void(int row)> open
 			return;
 		open(row);
 	});
-	fzn_choose_on_accessible_select(list, [open](const QModelIndex &at) { open(at.row()); });
+	qtkit_choose_by_screen_reader(list, [open](const QModelIndex &at) { open(at.row()); });
 }
 
 #endif /* FZN_GUI_OPEN_ON_TAP_H */

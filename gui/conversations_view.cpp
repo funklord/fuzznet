@@ -7,9 +7,10 @@
 #include "answer_near.h"
 #include "plain_label.h"
 #include "menu_exec.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "phone_layout.h"
 #include "keep_place.h"
+#include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
 #include "voice_words.h"
@@ -255,7 +256,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	for (int c = 1; c < 5; c++)
 		m_tree->header()->setSectionResizeMode(c, QHeaderView::Fixed);
 	m_tree->viewport()->installEventFilter(this);
-	m_press = new fzn_press_hold(m_tree);
+	m_refill = new qtkit_refill(m_tree, [this]() { lay_out(); });
 	m_tree->setWordWrap(true);
 	/* NO SIDEWAYS SCROLL in a narrow pane, sec 1517: the name column takes
 	 * what is left and its line is cut, never the list widened. */
@@ -309,8 +310,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 
 	/* A SCREEN READER OPENS ONE TOO, sec 1423: its double tap only selects,
 	 * so the row is opened as activation opens it. */
-	fzn_select_rows_through_cells(m_tree);
-	fzn_choose_on_accessible_select(m_tree, [this](const QModelIndex &) {
+	qtkit_choose_by_screen_reader(m_tree, [this](const QModelIndex &) {
 		QTreeWidgetItem *item = m_tree->currentItem();
 		const QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();
 		/* THE OPEN ONE RESTORED IS NO CHOICE (sec 1512): a refresh choosing
@@ -665,8 +665,10 @@ static QIcon group_icon(const QPalette &pal)
 void fzn_conversations_view::lay_out()
 {
 	/* NOT UNDER A FINGER: laid out once the row pressed is let go. */
-	if (m_press && m_press->hold([this]() { lay_out(); }))
+	if (m_refill && m_refill->held()) {
+		m_refill->ask();
 		return;
+	}
 	/* THE ROW CHOSEN, by what it opens, and the scroll, kept across the
 	 * refill (sec 1225): a host refreshing on its clock does not move the
 	 * person off the conversation they were about to open. */

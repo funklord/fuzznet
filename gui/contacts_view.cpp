@@ -1,7 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
 #include "contrast.h"
-#include "tab_leaves.h"
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
@@ -9,8 +8,9 @@
 #include "combo.h"
 #include "plain_label.h"
 #include "phone_layout.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
+#include <qtkit/qtkit_refill.h>
 #include "qr_view.h"
 #include "qr_frame.h"
 
@@ -84,7 +84,6 @@ static QString state_words(uint8_t state)
 static QTableWidget *table(QWidget *parent, const QStringList &heads)
 {
 	auto *t = new QTableWidget(0, heads.size(), parent);
-	fzn_tab_leaves(t);
 	t->setHorizontalHeaderLabels(heads);
 	t->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
@@ -109,7 +108,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_contacts = table(this, { tr("Contact"), tr("Key"), tr("State") });
-	m_hold = new fzn_press_hold(m_contacts, [this]() { (void)refresh(); });
+	m_refill = new qtkit_refill(m_contacts, [this]() { (void)refresh(); });
 	m_requests = table(this, { tr("Asks to be called"), tr("Their host's key"), tr("From") });
 	m_name = new QLineEdit(this);
 	m_name->setPlaceholderText(tr("Name"));
@@ -335,8 +334,8 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_requests, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select_request(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_contacts, nullptr);
-	fzn_choose_on_accessible_select(m_requests, nullptr);
+	qtkit_choose_by_screen_reader(m_contacts, nullptr);
+	qtkit_choose_by_screen_reader(m_requests, nullptr);
 	connect(m_approve, &QPushButton::clicked, [this]() { approve(); });
 	/* THE NAME TYPED (sec 1553): Approve follows it, and Enter does what
 	 * the choice offers -- approves a request, renames a contact. */
@@ -827,7 +826,8 @@ bool fzn_contacts_view::refresh()
 	 * place, so a contact added above the one pressed put another under
 	 * the finger before it was let go. The refill waits for the release,
 	 * and is done then. */
-	if (m_hold && m_hold->hold()) {
+	if (m_refill && m_refill->held()) {
+		m_refill->ask();
 		delete pending;
 		answer.restore();
 		return true;

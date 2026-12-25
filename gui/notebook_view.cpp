@@ -1,8 +1,7 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
-#include "announce.h"
-#include "tab_leaves.h"
+#include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "keep_place.h"
 #include "count_words.h"
@@ -14,7 +13,7 @@
 #include <memory>
 #include "staged_file.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "size_words.h"
 /* A ROW THAT WRAPS, sec 989: qtkit's, the third copy gathered there (sec 1814). */
@@ -1070,7 +1069,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_up = new QPushButton(QStringLiteral("Up"), this);
 	m_location = fzn_plain_label(this);
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
@@ -1091,7 +1090,9 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* PLAIN TEXT BY CONSTRUCTION: a note's own text never renders as rich
 	 * text (fuzzypickles' sec 28). */
 	m_body = new QPlainTextEdit(this);
-	fzn_tab_leaves(m_body);
+	/* TAB MOVES ON from the note, which would type it, to its Save and
+	 * the rest (sec 2045). */
+	m_body->setTabChangesFocus(true);
 	/* AN ITEM's FIELDS AS ROWS, sec 1634, in a scroller -- an entry may
 	 * hold many -- with Add field, and the lines a click away. */
 	{
@@ -1471,7 +1472,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects --
 	 * the note opens as it becomes current, and a folder is entered, the
 	 * one way a double tap has to do what activation does. */
-	fzn_choose_on_accessible_select(m_list, [this](const QModelIndex &at) {
+	qtkit_choose_by_screen_reader(m_list, [this](const QModelIndex &at) {
 		QListWidgetItem *item = m_list->item(at.row());
 
 		if (item && item->data(ROLE_TYPE).toInt() == FZN_NOTE_TYPE_FOLDER)
@@ -2003,7 +2004,7 @@ bool fzn_notebook_view::export_folder(const QString &path, int format)
 		        say(QStringLiteral("Exported %1 %2, %3, to %4.")
 		                    .arg(st->written)
 		                    .arg(QString::fromLatin1(kinds[st->format][st->written == 1u ? 0 : 1]),
-		                         fzn_size_words(st->bytes), fzn_picked_name(st->where)));
+		                         fzn_size_words(st->bytes), qtkit_picked_name(st->where)));
 		        /* NAMED, NOT HIDDEN: what did not go in, and why. */
 		        if (st->left_out)
 			        fail(QStringLiteral("%1 %2 not exported: %3")
@@ -3841,7 +3842,7 @@ bool fzn_notebook_view::import_file(const QString &path)
 	const QString node_path = fzn_stage_in(path, *staged);
 	if (node_path.isEmpty()) {
 		delete staged;
-		fail(QStringLiteral("Nothing was imported: %1 could not be read.").arg(fzn_picked_name(path)));
+		fail(QStringLiteral("Nothing was imported: %1 could not be read.").arg(qtkit_picked_name(path)));
 		return false;
 	}
 	return import_node_path(node_path, staged);
@@ -4020,7 +4021,7 @@ bool fzn_notebook_view::attach_file(const QString &path)
 		        /* THE ATTACHMENT THROUGH THE TYPED CLIENT, sec 1220. */
 		        const QByteArray ref = st->taking->ref();
 		        const QByteArray parent = QByteArray::fromHex(st->parent.toLatin1());
-		        const QByteArray title = fzn_picked_name(st->path).toUtf8();
+		        const QByteArray title = qtkit_picked_name(st->path).toUtf8();
 		        uint8_t id[32];
 
 		        if (fzn_rpc_note_attach(&m_rpc->c,
@@ -4040,7 +4041,7 @@ bool fzn_notebook_view::attach_file(const QString &path)
 	        [this, st]() {
 		        st->taking->cancel();
 		        m_stop->hide();
-		        say(QStringLiteral("Stopped attaching %1.").arg(fzn_picked_name(st->path)));
+		        say(QStringLiteral("Stopped attaching %1.").arg(qtkit_picked_name(st->path)));
 	        });
 	return true;
 }
@@ -4126,7 +4127,7 @@ bool fzn_notebook_view::save_attachment(const QString &path)
 	        [this, st]() {
 		        m_stop->hide();
 		        QFile::remove(QString::fromUtf8(st->at));
-		        say(QStringLiteral("Stopped saving %1; nothing was kept.").arg(fzn_picked_name(st->path)));
+		        say(QStringLiteral("Stopped saving %1; nothing was kept.").arg(qtkit_picked_name(st->path)));
 	        });
 	return true;
 }

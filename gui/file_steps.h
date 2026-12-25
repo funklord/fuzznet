@@ -38,7 +38,7 @@ public:
 	/* `for_people`: to be sent to somebody, so a picture or a video goes
 	 * without where it was taken, and a photograph smaller (sec 1773). */
 	fzn_file_add_steps(fzn_rpc_t *c, const QString &path, const char *staged_what, bool for_people = false)
-	        : m_c(c), m_path(path), m_name(fzn_picked_name(path)), m_what(staged_what), m_for_people(for_people)
+	        : m_c(c), m_path(path), m_name(qtkit_picked_name(path)), m_what(staged_what), m_for_people(for_people)
 	{
 		memset(&m_added, 0, sizeof(m_added));
 	}

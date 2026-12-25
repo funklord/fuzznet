@@ -1965,8 +1965,8 @@ int main(int argc, char **argv)
 				                      (mode & QIODevice::WriteOnly) ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0600);
 				return fd >= 0 && file.open(fd, mode, QFileDevice::AutoCloseHandle);
 			};
-			CHECK(fzn_picked_name(uri) == "blue (1).txt" && fzn_picked_shown(uri) == "blue (1).txt"
-			              && fzn_picked_name("/tmp/a%20b.txt") == "a%20b.txt" && fzn_picked_shown("/tmp/x.txt") == "/tmp/x.txt",
+			CHECK(qtkit_picked_name(uri) == "blue (1).txt" && fzn_picked_shown(uri) == "blue (1).txt"
+			              && qtkit_picked_name("/tmp/a%20b.txt") == "a%20b.txt" && fzn_picked_shown("/tmp/x.txt") == "/tmp/x.txt",
 			      "a picked name was not shown decoded, or a path's was changed");
 			staged_read[0] = '\0';
 			last_add[0] = '\0';

@@ -7,7 +7,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "clock_words.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 #include "size_words.h"
 
@@ -111,7 +111,7 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_find->setPlaceholderText(tr("Find a photograph"));
 	m_find->setAccessibleName(tr("Find a photograph by its camera, its time or its name"));
 	m_find->setClearButtonEnabled(true);
-	fzn_name_clear_button(m_find);
+	qtkit_name_clear_button(m_find);
 	m_tree = new QTreeWidget(this);
 	m_tree->setColumnCount(5);
 	m_tree->setHeaderLabels({ tr("Taken"), tr("Camera"), tr("Size"), tr("Place"), tr("Where") });
@@ -184,7 +184,7 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		show_chosen();
 		date_follows_choice();
 	});
-	fzn_choose_on_accessible_select(m_tree, nullptr);
+	qtkit_choose_by_screen_reader(m_tree, nullptr);
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
 	connect(m_tree, &QTreeWidget::itemActivated, [this](QTreeWidgetItem *, int) { play(); });

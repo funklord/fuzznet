@@ -3,7 +3,7 @@
 #include "answer_near.h"
 #include "keep_place.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 
 #include "rpc_ask.h"
 
@@ -181,16 +181,16 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(m_checks_box);
 
 	connect(m_list, &QListWidget::currentRowChanged, [this](int row) { choose(row); });
-	fzn_choose_on_accessible_select(m_list, nullptr);
+	qtkit_choose_by_screen_reader(m_list, nullptr);
 	connect(m_devices, &QListWidget::currentRowChanged,
 	        [this](int row) { m_device_remove->setEnabled(row >= 0); });
-	fzn_choose_on_accessible_select(m_devices, nullptr);
+	qtkit_choose_by_screen_reader(m_devices, nullptr);
 	connect(m_checks, &QListWidget::currentRowChanged, [this](int row) {
 		QListWidgetItem *item = row >= 0 ? m_checks->item(row) : nullptr;
 
 		m_let_check->setEnabled(item && !item->data(ROLE_CHECKS).toBool());
 	});
-	fzn_choose_on_accessible_select(m_checks, nullptr);
+	qtkit_choose_by_screen_reader(m_checks, nullptr);
 	connect(m_let_check, &QPushButton::clicked, [this]() { let_check(); });
 	connect(m_device_remove, &QPushButton::clicked, [this]() { remove_device(); });
 	connect(m_audience, &QLineEdit::editingFinished, [this]() {

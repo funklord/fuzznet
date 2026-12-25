@@ -8,7 +8,7 @@
 
 #include "../settings_view.h"
 #include "shot.h"
-#include "../choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 
 #include <QAccessible>
 #include <QApplication>
@@ -249,6 +249,10 @@ int main(int argc, char **argv)
 	 * not made current and nothing was chosen. Each row toggled as Android
 	 * toggles it; the duration's must come up chosen, its notes said. */
 	{
+		/* A SCREEN READER COMING, sec 2045: only while one runs does qtkit
+		 * choose a tree's rows through their cells, as TalkBack needs. */
+		QAccessible::setActive(true);
+		QCoreApplication::processEvents();
 		QTreeWidget *tree = v.findChild<QTreeWidget *>();
 		QAccessibleInterface *view = tree ? QAccessible::queryAccessibleInterface(tree) : nullptr;
 		QAccessibleTableInterface *table = view ? view->tableInterface() : nullptr;
@@ -283,11 +287,13 @@ int main(int argc, char **argv)
 			new QTreeWidgetItem(group, QStringList({ "leaf", "value" }));
 		}
 		tree.expandAll();
-		fzn_select_rows_through_cells(&tree);
-		fzn_choose_on_accessible_select(&tree, [&tree, &acted](const QModelIndex &at) {
+		qtkit_choose_by_screen_reader(&tree, [&tree, &acted](const QModelIndex &at) {
 			acted++;
 			tree.setCurrentIndex(at);
 		});
+		/* The reader told of again, as qtkit hears of one coming. */
+		QAccessible::setActive(true);
+		QCoreApplication::processEvents();
 		QAccessibleInterface *view = QAccessible::queryAccessibleInterface(&tree);
 		QAccessibleTableInterface *table = view ? view->tableInterface() : nullptr;
 		QAccessibleInterface *cell = table ? table->cellAt(1, 0) : nullptr;

@@ -1,13 +1,13 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "clock_words.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "keep_place.h"
 
@@ -170,7 +170,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_find->setAccessibleName(tr("Find music by words of its title, artist, album or genre, a tempo such as 120-130 bpm, or a key "
 	                             "such as 8A"));
 	m_find->setClearButtonEnabled(true);
-	fzn_name_clear_button(m_find);
+	qtkit_name_clear_button(m_find);
 	m_order = new fzn_combo_box(this);
 	m_order->setAccessibleName(tr("Order the music"));
 	m_order->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -206,7 +206,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_details = new QPushButton(tr("Details"), this);
 	m_details->setToolTip(tr("See and correct the chosen track's title, artist and album"));
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	auto *row = new QHBoxLayout;
@@ -326,7 +326,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		m_details->setEnabled(track);
 	});
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_tree, nullptr);
+	qtkit_choose_by_screen_reader(m_tree, nullptr);
 	connect(m_tree, &QTreeWidget::itemActivated, [this](QTreeWidgetItem *, int) { play(); });
 	qtkit_find_by_keys(m_find, m_tree, [this](const QModelIndex &at) {
 		m_tree->setCurrentIndex(at);

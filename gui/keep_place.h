@@ -17,7 +17,8 @@
  * honest answer: the thing chosen has gone.
  *
  * fzn_keep_answer, below, does the same for the status line.
- * fzn_press_hold, below, holds a refill while a press is down on the list.
+ * A refill held while a press is down on the list, or a menu is open, is
+ * qtkit_refill's (sec 1989; sec 2045).
  *
  * Header-only, so a view takes it without a line in any link rule, here
  * or in a consumer's build. */
@@ -27,16 +28,10 @@
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
-#include <QEvent>
 #include <QItemSelectionModel>
 #include <QLabel>
-#include <QMouseEvent>
-#include <QObject>
 #include <QScrollBar>
-#include <QTimer>
 #include <QVariant>
-
-#include <functional>
 
 class fzn_keep_place {
 public:
@@ -114,123 +109,6 @@ private:
 	QVariant m_key;
 	int m_scroll = 0, m_row = -1, m_at_column = 0;
 	bool m_done = false;
-};
-
-/* NOT REFILLED UNDER A FINGER (fuzzypickles' Android walk, item 3; sec
- * 1989). A list cleared between a row's press and its release has deleted
- * the row pressed, and the release then clicks nothing -- one tap in
- * fourteen lost, on a list its view refills on its own watch as well as
- * when the host asks. And a list filled again in place while a finger is
- * down moves the rows around it -- a contact added above, a person whose
- * new fix reorders a table -- so the name let go of is another's
- * (fuzzypickles' "Send to"). The keeper above puts back the row chosen; it
- * cannot put back a press.
- *
- * Made on a view, it watches the presses on its viewport. A refill asks
- * first: hold() answers true while a press is down, and the refill is then
- * owed -- done by `again` once the press has been released and the view
- * has taken the release; hold(fill) is the same with the refill given,
- * the latest kept and run in place of `again`. With nothing pressed both
- * answer false and the caller fills now. A press ends with the last
- * button's release, a touch's end or cancel, the viewport hidden (its page
- * left), or HOLD_MOST_MS without a release (the pointer grabbed
- * elsewhere), so nothing is held for ever. Parented to the view, so it
- * goes with it; no Q_OBJECT, as nothing here needs moc. */
-class fzn_press_hold : public QObject {
-public:
-	static constexpr int HOLD_MOST_MS = 3000;
-
-	explicit fzn_press_hold(QAbstractItemView *view, std::function<void()> again = nullptr)
-	        : QObject(view), m_again(std::move(again))
-	{
-		m_most.setSingleShot(true);
-		m_most.setInterval(HOLD_MOST_MS);
-		QObject::connect(&m_most, &QTimer::timeout, this, [this]() { let_go(m_presses); });
-		if (view && view->viewport())
-			view->viewport()->installEventFilter(this);
-	}
-
-	/* Whether a refill must wait for the press to end; if so it is owed. */
-	bool hold()
-	{
-		if (m_down)
-			m_owed = true;
-		return m_down;
-	}
-
-	/* The same, with the refill to run once the press ends. */
-	bool hold(std::function<void()> fill)
-	{
-		if (!hold())
-			return false;
-		m_due = std::move(fill);
-		return true;
-	}
-
-	bool pressed() const { return m_down; }
-	bool held() const { return m_down; }
-
-protected:
-	bool eventFilter(QObject *watched, QEvent *event) override
-	{
-		switch (event->type()) {
-		case QEvent::MouseButtonPress:
-		case QEvent::MouseButtonDblClick:
-		case QEvent::TouchBegin:
-			m_down = true;
-			m_presses++;
-			m_most.start();
-			break;
-		case QEvent::MouseButtonRelease:
-			if (static_cast<QMouseEvent *>(event)->buttons() == Qt::NoButton)
-				end();
-			break;
-		case QEvent::TouchEnd:
-		case QEvent::TouchCancel:
-		case QEvent::Hide:
-			end();
-			break;
-		default:
-			break;
-		}
-		return QObject::eventFilter(watched, event);
-	}
-
-private:
-	/* AFTER THE VIEW HAS TAKEN IT, from the event loop: the click the
-	 * release makes is of the row still there, and a refill its handler
-	 * asks for waits too. */
-	void end()
-	{
-		if (!m_down)
-			return;
-		const unsigned presses = m_presses;
-		QTimer::singleShot(0, this, [this, presses]() { let_go(presses); });
-	}
-
-	/* The press ended -- unless another began since -- and an owed refill
-	 * done. */
-	void let_go(unsigned presses)
-	{
-		if (!m_down || presses != m_presses)
-			return;
-		m_most.stop();
-		m_down = false;
-		if (!m_owed)
-			return;
-		m_owed = false;
-		std::function<void()> fill = std::move(m_due);
-		m_due = nullptr;
-		if (fill)
-			fill();
-		else if (m_again)
-			m_again();
-	}
-
-	std::function<void()> m_again, m_due;
-	QTimer m_most;
-	unsigned m_presses = 0;
-	bool m_down = false, m_owed = false;
 };
 
 /* AND THE ANSWER TO THE PERSON'S LAST ACT, sec 1225. A view's status line

@@ -1,7 +1,7 @@
 /* See connect_view.h. */
 
 #include "connect_view.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "combo.h"
 #include "phone_layout.h"
@@ -86,7 +86,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_machines = new fzn_combo_box(this);
 	m_machines->setAccessibleName(tr("The machine this window configures"));
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	m_let = new QPushButton(tr("Let my other devices configure it"), this);
 	m_let->hide();
@@ -402,7 +402,6 @@ bool fzn_connect_view::add_beside()
 	m_beside_note->setText(tr("On the new machine, join with this code within ten minutes. It is then one more beside %1, with the "
 	                          "same people let in, and none of your own devices.").arg(name));
 	m_beside_code->setText(QString::fromLatin1(code));
-	m_beside_code->setCursorPosition(0);
 	m_beside_code->setProperty("of", chosen());
 	m_beside_qr->show_text(QString::fromLatin1(code), FZN_QR_LEVEL_M);
 	m_beside_qr->setVisible(m_beside_qr->has_code());

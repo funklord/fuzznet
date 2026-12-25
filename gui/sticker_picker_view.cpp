@@ -5,13 +5,14 @@
 #include "enter_key.h"
 #include "staged_file.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 
 #include "rpc_ask.h"
 #include "sticker_render.h"
 
 #include <qtkit/qtkit_activity.h>
 #include <qtkit/qtkit_list.h>
+#include <qtkit/qtkit_plain.h>
 
 extern "C" {
 #include "../hex/hex.h"
@@ -99,7 +100,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 	m_find->setPlaceholderText(tr("Find a sticker"));
 	m_find->setAccessibleName(tr("Find a sticker by its words"));
 	m_find->setClearButtonEnabled(true);
-	fzn_name_clear_button(m_find);
+	qtkit_name_clear_button(m_find);
 	m_found = new QListWidget(this);
 	m_found->setViewMode(QListView::IconMode);
 	m_found->setIconSize(QSize(64, 64));
@@ -151,7 +152,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 	qtkit_find_by_keys(m_find, m_found, [this](const QModelIndex &at) { pick_item(m_found->item(at.row())); });
 	/* A SCREEN READER PICKS TOO, sec 1423: its double tap only selects, and
 	 * is the one gesture it has, so it sends as activation does. */
-	fzn_choose_on_accessible_select(m_found, [this](const QModelIndex &at) { pick_item(m_found->item(at.row())); });
+	qtkit_choose_by_screen_reader(m_found, [this](const QModelIndex &at) { pick_item(m_found->item(at.row())); });
 	connect(m_found, &QListWidget::itemClicked, [this](QListWidgetItem *item) { clicked(item); });
 	connect(m_save, &QPushButton::clicked, [this]() {
 		const int at = pack_of_tab(m_tabs->currentIndex());
@@ -327,12 +328,13 @@ bool fzn_sticker_picker_view::refresh()
 			if (l)
 				pick_item(item);
 		});
-		fzn_choose_on_accessible_select(list, [this, list](const QModelIndex &at) { pick_item(list->item(at.row())); });
+		qtkit_choose_by_screen_reader(list, [this, list](const QModelIndex &at) { pick_item(list->item(at.row())); });
 		/* A CLICK is a person touching it: its sound, where it has one;
 		 * choosing it to send stays activation. */
 		connect(list, &QListWidget::itemClicked, [this](QListWidgetItem *item) { clicked(item); });
 		list->setProperty("pack", pack);
-		m_tabs->addTab(list, said(packs.entries[p].name, packs.entries[p].name_len));
+		/* AS WRITTEN: a tab takes "&" for its key (sec 2045). */
+		m_tabs->addTab(list, qtkit_plain_caption(said(packs.entries[p].name, packs.entries[p].name_len)));
 	}
 	/* SAID HOW, sec 1548: an empty picker names the way to fill it. */
 	say(packs.count ? QString()
@@ -385,7 +387,7 @@ void fzn_sticker_picker_view::show_recent()
 	list->setAccessibleName(tr("Stickers you sent lately"));
 	list->setProperty("recent", true);
 	connect(list, &QListWidget::itemActivated, [this](QListWidgetItem *item) { pick_item(item); });
-	fzn_choose_on_accessible_select(list, [this, list](const QModelIndex &at) { pick_item(list->item(at.row())); });
+	qtkit_choose_by_screen_reader(list, [this, list](const QModelIndex &at) { pick_item(list->item(at.row())); });
 	connect(list, &QListWidget::itemClicked, [this](QListWidgetItem *item) { clicked(item); });
 	m_tabs->insertTab(0, list, tr("Recent"));
 	m_tabs->setCurrentIndex(0);
@@ -734,11 +736,11 @@ bool fzn_sticker_picker_view::save_pack(int pack, const QString &path)
 		return false;
 	}
 	if (!fzn_stage_out_done(path, staged)) {
-		say(tr("%1 could not be written to %2.").arg(name, fzn_picked_name(path)));
+		say(tr("%1 could not be written to %2.").arg(name, qtkit_picked_name(path)));
 		return false;
 	}
 	say(tr("Saved %1 to %2; any host keeps it again with Add sticker packs.")
-	                          .arg(name, fzn_picked_name(path)));
+	                          .arg(name, qtkit_picked_name(path)));
 	return true;
 }
 
@@ -778,12 +780,12 @@ bool fzn_sticker_picker_view::keep_files(const QStringList &paths)
 		uint8_t root[32];
 		int host_only = 0;
 		if (at.isEmpty())
-			why << tr("%1: it could not be read").arg(fzn_picked_name(f));
+			why << tr("%1: it could not be read").arg(qtkit_picked_name(f));
 		else if (fzn_rpc_sticker_file_keep(&m_rpc->c, at.constData(), (size_t)at.size(), root, &host_only)
 		         == FZN_RPC_OK)
 			kept++;
 		else
-			why << QStringLiteral("%1: %2").arg(fzn_picked_name(f), failed_words(m_rpc));
+			why << QStringLiteral("%1: %2").arg(qtkit_picked_name(f), failed_words(m_rpc));
 	}
 	refresh();
 	/* EACH FILE REFUSED, A LINE TO THE HOST'S LOG (sec 1567), before the

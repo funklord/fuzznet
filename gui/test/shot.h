@@ -10,8 +10,12 @@
 #ifndef FZN_GUI_TEST_SHOT_H
 #define FZN_GUI_TEST_SHOT_H
 
+#include <qtkit/qtkit_field.h>
+#include <qtkit/qtkit_focus.h>
+
 #include <QAbstractItemView>
 #include <QAccessible>
+#include <QApplication>
 #include <QCalendarWidget>
 #include <QCoreApplication>
 #include <QHeaderView>
@@ -28,6 +32,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* THE MENDS OF THE WHOLE PROGRAM that a host's qtkit_start() puts on, and that
+ * these views now leave to it (sec 2045): Tab out of a table, and a line the
+ * program fills showing its beginning. Put on as each test's QApplication is
+ * made, so a view is tried as fuzzypickles shows it. */
+static void fzn_test_mends(void)
+{
+	QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance());
+
+	if (!app)
+		return;
+	qtkit_tab_out_of_tables(*app);
+	qtkit_show_beginnings(*app);
+}
+Q_COREAPP_STARTUP_FUNCTION(fzn_test_mends)
 
 /* AS COMPACT AS THE DESKTOP'S OWN PROGRAMS, sec 1876, asked of every view shown here, at a
  * desktop's size and with a mouse: no label with nothing to say keeps a line, no table's
@@ -67,8 +86,9 @@ static inline void fzn_test_compact(QWidget *view, const char *name)
 		    && w->layout()->contentsMargins().top() > 0)
 			wrong << QStringLiteral("a box at %1,%2 of %3 by %4 px repeats the margin").arg(w->x()).arg(w->y()).arg(w->width()).arg(w->height());
 	}
-	/* TAB MOVES ON from a table and from a box to write in, so the keyboard
-	 * reaches what comes after them (gui/tab_leaves.h). */
+	/* TAB MOVES ON from a table (qtkit_tab_out_of_tables, unless the table
+	 * asks to go round by qtkit_tab_by_cell) and from a box to write in, so
+	 * the keyboard reaches what comes after them (sec 2045). */
 	for (QAbstractItemView *t : view->findChildren<QAbstractItemView *>())
 		if (t->tabKeyNavigation() && !qobject_cast<QCalendarWidget *>(t->parentWidget()))
 			wrong << QStringLiteral("Tab goes round the cells of a %1 \"%2\"")
@@ -95,8 +115,10 @@ static inline void fzn_test_compact(QWidget *view, const char *name)
 	QCoreApplication::processEvents();
 }
 
-/* WHAT A SCREEN READER WAS TOLD TO SAY: the words of each QAccessible::Alert raised since
- * the first call, which starts listening. */
+/* WHAT A SCREEN READER WAS TOLD TO SAY: the words of each announcement raised since the
+ * first call, which starts listening. Not QAccessible::Alert, which Qt passes on to no
+ * screen reader on Linux or Android (sec 2045): a view raising one is heard by nobody, and
+ * is not heard here either. */
 static inline QStringList &fzn_test_heard_list()
 {
 	static QStringList heard;
@@ -105,10 +127,8 @@ static inline QStringList &fzn_test_heard_list()
 
 static inline void fzn_test_hear(QAccessibleEvent *event)
 {
-	QAccessibleInterface *iface = event->type() == QAccessible::Alert ? event->accessibleInterface() : nullptr;
-
-	if (iface)
-		fzn_test_heard_list() << iface->text(QAccessible::Name);
+	if (event->type() == QAccessible::Announcement)
+		fzn_test_heard_list() << static_cast<QAccessibleAnnouncementEvent *>(event)->message();
 }
 
 static inline QStringList &fzn_test_heard()

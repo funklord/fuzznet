@@ -1,13 +1,13 @@
 /* This host's legs, as a widget: leg_view.h, sec 1210. */
 #include "leg_view.h"
-#include "announce.h"
-#include "tab_leaves.h"
+#include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "plain_label.h"
 #include "phone_layout.h"
 #include "size_words.h"
 #include "span_words.h"
 #include "combo.h"
+#include <qtkit/qtkit_refill.h>
 #include "rpc_ask.h"
 
 #include <QHeaderView>
@@ -43,7 +43,6 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	m_summary = fzn_plain_label(this);
 	m_summary->setWordWrap(true);
 	m_table = new QTableWidget(0, COLS, this);
-	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels(
 	        { tr("Address"), tr("Over"), tr("Latency"), tr("Answered"), tr("Cost"), tr("Budget") });
 	m_table->horizontalHeader()->setStretchLastSection(true);
@@ -73,7 +72,7 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	budget_row->addWidget(m_budget_per);
 	budget_row->addStretch(1);
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_summary);
@@ -105,7 +104,7 @@ void fzn_leg_view::read_budget()
 {
 	fzn_rpc_config_get_resp_t got;
 
-	QVector<QPair<QString, QVariant>> items;
+	QList<qtkit_combo_item> items;
 	int at = 0;
 
 	memset(&got, 0, sizeof got);
@@ -118,7 +117,7 @@ void fzn_leg_view::read_budget()
 		const uint64_t now = QString::fromUtf8(got.value, (int)got.value_len).trimmed().toULongLong(&ok);
 
 		if (ok) {
-			for (at = 1; at < items.size() && items[at].second != QVariant((qulonglong)now); at++)
+			for (at = 1; at < items.size() && items[at].data != QVariant((qulonglong)now); at++)
 				;
 			if (at == items.size())
 				items.append({ budget_words(now), QVariant((qulonglong)now) });
@@ -126,7 +125,7 @@ void fzn_leg_view::read_budget()
 	}
 	/* NOT UNDER A PERSON CHOOSING, sec 1735. */
 	m_budget_reading = true;
-	(void)fzn_combo_fill(m_budget, items, at);
+	(void)qtkit_fill_combo(m_budget, items, at);
 	m_budget_reading = false;
 }
 

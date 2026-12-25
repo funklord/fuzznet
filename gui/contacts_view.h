@@ -154,7 +154,7 @@ private:
 
 	QTableWidget *m_contacts;
 	/* A refresh waits while a finger is down on the contacts (sec 1989). */
-	class fzn_press_hold *m_hold = nullptr;
+	class qtkit_refill *m_refill = nullptr;
 	QTableWidget *m_requests;
 	QLineEdit *m_name;
 	QPushButton *m_approve;

@@ -4,12 +4,13 @@
 #include "conversation_name.h"
 #include "file_steps.h"
 #include "keep_place.h"
+#include <qtkit/qtkit_refill.h>
 #include "line_pieces.h"
 #include "long_work.h"
 
 #include <memory>
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "notice_line.h"
 #include "rpc_ask.h"
 #include "size_words.h"
@@ -47,7 +48,7 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_filter->setAccessibleName(tr("Find a conversation"));
 	m_list = new QListWidget(this);
 	m_list->setAccessibleName(tr("Send to"));
-	m_hold = new fzn_press_hold(m_list, [this]() { fill(); });
+	m_refill = new qtkit_refill(m_list, [this]() { fill(); });
 	m_send = new QPushButton(tr("Send"), this);
 	/* DON'T SEND, sec 1573: the host told, to drop its copies. */
 	m_decline = new QPushButton(tr("Don't send"), this);
@@ -69,7 +70,7 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_filter, &QLineEdit::textChanged, [this](const QString &w) { set_filter(w); });
 	connect(m_list, &QListWidget::currentRowChanged, [this](int r) { choose(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_list, nullptr);
+	qtkit_choose_by_screen_reader(m_list, nullptr);
 	connect(m_list, &QListWidget::itemActivated, [this](QListWidgetItem *) { (void)send(); });
 	qtkit_find_by_keys(m_filter, m_list, [this](const QModelIndex &at) {
 		m_list->setCurrentRow(at.row());
@@ -140,7 +141,7 @@ void fzn_share_view::say_shared()
 		m_what->setText(words ? tr("Send these words to:") : tr("Nothing to send."));
 	else if (m_files.size() == 1)
 		m_what->setText((words ? tr("Send %1, %2, and these words, to:") : tr("Send %1, %2, to:"))
-		                        .arg(fzn_picked_name(m_files.first()), fzn_size_words(bytes)));
+		                        .arg(qtkit_picked_name(m_files.first()), fzn_size_words(bytes)));
 	else
 		m_what->setText((words ? tr("Send %1 files, %2, and these words, to:") : tr("Send %1 files, %2, to:"))
 		                        .arg(m_files.size())
@@ -225,8 +226,10 @@ void fzn_share_view::fill()
 	for (int i = 0; i < m_list->count(); i++)
 		now << m_list->item(i)->data(Qt::UserRole).toString();
 	if (rows != now) {
-		if (m_hold && m_hold->hold())
+		if (m_refill && m_refill->held()) {
+			m_refill->ask();
 			return;
+		}
 		fzn_keep_place place(m_list, 0, Qt::UserRole);
 		m_list->clear();
 		for (const QString &to : rows) {
@@ -357,7 +360,7 @@ void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group,
 		say_shared();
 		QStringList kept;
 		for (const QString &file : failed)
-			kept << fzn_picked_name(file);
+			kept << qtkit_picked_name(file);
 		if (!words_went)
 			kept << tr("the words");
 		m_notice->say(went.isEmpty() ? why

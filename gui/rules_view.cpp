@@ -1,16 +1,15 @@
 /* See rules_view.h. */
 #include "rules_view.h"
 #include "answer_near.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_secret.h>
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "keep_place.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 
-#include <QClipboard>
 #include <QDateTime>
-#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -117,7 +116,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_status);
 
 	connect(m_rules, &QListWidget::currentRowChanged, [this](int row) { m_end->setEnabled(row >= 0); });
-	fzn_choose_on_accessible_select(m_rules, nullptr);
+	qtkit_choose_by_screen_reader(m_rules, nullptr);
 	connect(m_end, &QPushButton::clicked, [this]() { end(m_rules->currentRow()); });
 	const auto let = [this]() {
 		const int level = m_level->currentIndex() == 3 ? FZN_RPC_RULE_NOTHING : m_level->currentIndex() + 1;
@@ -134,8 +133,9 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	        [this](int i) { m_let->setText(i == 3 ? tr("Take away") : tr("Let in")); });
 	connect(m_from, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)start_from(m_from->itemData(i).toInt()); });
 	connect(m_who, &QLineEdit::returnPressed, let);
+	/* COPIED AS A SECRET, sec 2045, as the visitors view copies it. */
 	connect(m_copy, &QPushButton::clicked, [this]() {
-		QGuiApplication::clipboard()->setText(m_for_them);
+		qtkit_copy_secret(m_for_them);
 		m_status->setText(tr("Copied, the password with it."));
 	});
 	fzn_answer_near(this, m_status);

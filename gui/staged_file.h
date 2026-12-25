@@ -18,16 +18,11 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QTemporaryFile>
-#include <QUrl>
+
+#include <qtkit/qtkit_picked.h>
 
 #include <functional>
 
-#ifdef Q_OS_ANDROID
-#include <QJniEnvironment>
-#include <QJniObject>
-#include <QtCore/qcoreapplication_platform.h>
-#include <unistd.h>
-#endif
 
 /* EVERY PATH STAGED AS A PICKED ONE, sec 1537: a test's seam, so a
  * desktop suite walks the phone's path with plain files. Off by default,
@@ -54,90 +49,19 @@ inline std::function<bool(QFile &, QIODevice::OpenMode)> &fzn_picked_opener()
 	return opener;
 }
 
-#ifdef Q_OS_ANDROID
-/* BY ANDROID'S OWN ContentResolver, at the URI Android rebuilds from the
- * document's id: fuzzypickles' fzp_open_picked (its staging.cpp), whose
- * finding this is. Qt rebuilds a document's URI itself before opening it,
- * re-escaping its id, and a name with brackets -- "blue (1).fzs", which
- * Android gives the second save of one name -- then matches no grant: a
- * write finds the document absent and the save is 0 bytes, and a read from
- * a provider whose ids are paths fails, "could not be read". Guessing
- * Android's escaping with QUrl was tried there, and failed on a document
- * named "(invalid)". */
-inline bool fzn_open_picked_android(QFile &file, QIODevice::OpenMode mode)
-{
-	QJniEnvironment env;
-	QJniObject context(QNativeInterface::QAndroidApplication::context());
-	QJniObject resolver = context.callObjectMethod("getContentResolver", "()Landroid/content/ContentResolver;");
-	QJniObject uri = QJniObject::callStaticObjectMethod("android/net/Uri", "parse",
-	                                                    "(Ljava/lang/String;)Landroid/net/Uri;",
-	                                                    QJniObject::fromString(file.fileName()).object<jstring>());
-	if (env.checkAndClearExceptions() || !uri.isValid() || !resolver.isValid())
-		return false;
-	const char *contract = "android/provider/DocumentsContract";
-	if (QJniObject::callStaticMethod<jboolean>(contract, "isDocumentUri",
-	                                           "(Landroid/content/Context;Landroid/net/Uri;)Z", context.object(),
-	                                           uri.object())) {
-		QJniObject id = QJniObject::callStaticObjectMethod(contract, "getDocumentId",
-		                                                   "(Landroid/net/Uri;)Ljava/lang/String;", uri.object());
-		QJniObject authority = uri.callObjectMethod("getAuthority", "()Ljava/lang/String;");
-		QJniObject rebuilt;
-		if (QJniObject::callStaticMethod<jboolean>(contract, "isTreeUri", "(Landroid/net/Uri;)Z", uri.object())) {
-			QJniObject tree_id = QJniObject::callStaticObjectMethod(
-			        contract, "getTreeDocumentId", "(Landroid/net/Uri;)Ljava/lang/String;", uri.object());
-			QJniObject tree = QJniObject::callStaticObjectMethod(
-			        contract, "buildTreeDocumentUri", "(Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;",
-			        authority.object(), tree_id.object());
-			rebuilt = QJniObject::callStaticObjectMethod(
-			        contract, "buildDocumentUriUsingTree",
-			        "(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", tree.object(), id.object());
-		} else {
-			rebuilt = QJniObject::callStaticObjectMethod(
-			        contract, "buildDocumentUri", "(Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;",
-			        authority.object(), id.object());
-		}
-		if (!env.checkAndClearExceptions() && rebuilt.isValid())
-			uri = rebuilt;
-	}
-	/* "wt", A SAVE OVER WHAT WAS THERE: "w" alone may leave a longer old
-	 * file's tail. */
-	const QString how = (mode & QIODevice::WriteOnly)
-	                            ? ((mode & QIODevice::Append) ? QStringLiteral("wa") : QStringLiteral("wt"))
-	                            : QStringLiteral("r");
-	QJniObject pfd = resolver.callObjectMethod(
-	        "openFileDescriptor", "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
-	        uri.object(), QJniObject::fromString(how).object<jstring>());
-	if (env.checkAndClearExceptions() || !pfd.isValid())
-		return false;
-	const int fd = pfd.callMethod<jint>("detachFd");
-	if (env.checkAndClearExceptions() || fd < 0)
-		return false;
-	if (!file.open(fd, mode, QFileDevice::AutoCloseHandle)) {
-		::close(fd);
-		return false;
-	}
-	return true;
-}
-#endif
-
-/* A NAME THE PERSON PICKED, OPENED, sec 2015: as QFile opens it -- and where
- * that fails for a content:// name, by the phone's own resolver
- * (fzn_open_picked_android). Every picked name is opened through this, read
- * or written: staging a send, a save copied out, a backup, a restore, a
- * sticker pack, a note imported, a file for the library. */
+/* A NAME THE PERSON PICKED, OPENED, sec 2015: qtkit_open_picked, which on
+ * Android goes by the phone's own resolver where QFile cannot and empties a
+ * longer file it writes over (sec 2045) -- and, where that fails for a
+ * content:// name, the test's resolver above, which is all this adds. Every
+ * picked name is opened through this, read or written: staging a send, a save
+ * copied out, a backup, a restore, a sticker pack, a note imported, a file for
+ * the library. */
 inline bool fzn_open_picked(QFile &file, QIODevice::OpenMode mode)
 {
-	if (file.open(mode))
+	if (qtkit_open_picked(file, mode))
 		return true;
-	if (!file.fileName().startsWith(QLatin1String("content:")))
-		return false;
-	if (fzn_picked_opener())
-		return fzn_picked_opener()(file, mode);
-#ifdef Q_OS_ANDROID
-	return fzn_open_picked_android(file, mode);
-#else
-	return false;
-#endif
+	return file.fileName().startsWith(QLatin1String("content:")) && fzn_picked_opener()
+	       && fzn_picked_opener()(file, mode);
 }
 
 /* A template for a staged file in this app's cache, the directory made. */
@@ -213,31 +137,13 @@ inline bool fzn_stage_out_done(const QString &where, const QTemporaryFile &stage
 	       && fzn_copy_whole(in, to) && to.flush();
 }
 
-/* The name a picked file goes under: its provider's, not the URI's last
- * segment; a path's last segment otherwise.
- *
- * DECODED, sec 2015: for a URI Qt cannot match its content engine answers
- * the escaped end, "blue%20%281%29.fzs", and off a phone QFileInfo answers
- * the whole document id, "primary%3ADownload%2Fblue%20%281%29.fzs" -- shown
- * as the name, and sent as one. The escapes undone, the text after the last
- * separator is the name. */
-inline QString fzn_picked_name(const QString &path)
-{
-	if (!path.startsWith(QLatin1String("content:")))
-		return path.section(QLatin1Char('/'), -1);
-	const QString decoded = QUrl::fromPercentEncoding(QFileInfo(path).fileName().toUtf8());
-	const int cut = qMax(decoded.lastIndexOf(QLatin1Char('/')), decoded.lastIndexOf(QLatin1Char(':')));
-	const QString last = decoded.mid(cut + 1);
-	return last.isEmpty() ? path : last;
-}
-
 /* WHERE A FILE IS, SAID TO THE PERSON: a path as it is, and a picked
  * content:// address by its name (sec 2015) -- "Saved 2.4 MB to
  * content://com.android.externalstorage.documents/document/primary%3A..."
  * told a phone's person nothing, and ran off the screen. */
 inline QString fzn_picked_shown(const QString &path)
 {
-	return path.startsWith(QLatin1String("content:")) ? fzn_picked_name(path) : path;
+	return path.startsWith(QLatin1String("content:")) ? qtkit_picked_name(path) : path;
 }
 
 /* THE NAME A FILE IS SENT UNDER, within the 64 bytes a reference carries

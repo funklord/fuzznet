@@ -1,10 +1,10 @@
 /* Calls, as a widget: gui/call_view.h, sec 1142. */
 #include "call_view.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "combo.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 
 #include "rpc_ask.h"
@@ -52,7 +52,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_decline = new QPushButton(tr("Decline"), this);
 	m_hang_up = new QPushButton(tr("Hang up"), this);
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
 	/* NOTHING BUT "No call." WHEN THERE IS NONE, sec 1809: the empty list
@@ -100,7 +100,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 
 	connect(m_list, &QListWidget::currentRowChanged, [this](int r) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_list, nullptr);
+	qtkit_choose_by_screen_reader(m_list, nullptr);
 	connect(m_answer, &QPushButton::clicked, [this]() { answer(); });
 	connect(m_decline, &QPushButton::clicked, [this]() { decline(); });
 	connect(m_hang_up, &QPushButton::clicked, [this]() { hang_up(); });

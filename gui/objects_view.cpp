@@ -1,11 +1,10 @@
 /* The named objects as a widget: gui/objects_view.h, sec 1102. */
 #include "objects_view.h"
-#include "tab_leaves.h"
 #include "compact.h"
 #include "answer_near.h"
 #include "phone_layout.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "keep_place.h"
 
@@ -35,7 +34,6 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_table = new QTableWidget(0, 4, this);
-	fzn_tab_leaves(m_table);
 	m_table->setHorizontalHeaderLabels({ tr("Object"), tr("Value"), tr("Set by"), tr("Allows") });
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
@@ -94,7 +92,7 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_table, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_table, nullptr);
+	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_set, &QPushButton::clicked, [this]() { set(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_add, &QPushButton::clicked, [this]() { add(); });

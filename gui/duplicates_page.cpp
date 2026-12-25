@@ -3,7 +3,7 @@
  * project.md sec 1704.
  */
 #include "duplicates_page.h"
-#include "announce.h"
+#include <qtkit/qtkit_announce.h>
 #include "count_words.h"
 #include "combo.h"
 #include "notice_line.h"
@@ -32,7 +32,7 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
     : QWidget(parent), m_rpc(rpc)
 {
 	m_status = fzn_plain_label(this);
-	fzn_announce_changes(m_status);
+	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 	m_tree = new QTreeWidget(this);
 	m_tree->setColumnCount(4);

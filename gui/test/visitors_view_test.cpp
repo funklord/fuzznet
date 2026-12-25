@@ -5,7 +5,13 @@
 #include "shot.h"
 #include "font_scale.h"
 
+#include <qtkit/qtkit_sheet.h>
+
 #include <QApplication>
+#include <QClipboard>
+#include <QLineEdit>
+#include <QMimeData>
+#include <QPushButton>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -169,6 +175,15 @@ int main(int argc, char **argv)
 	CHECK(!strcmp(last, "set setting host visit/audience config") && v.is_open() && open->isChecked(),
 	      "the switch did not open the door for config's logins");
 	CHECK(v.code() == QStringLiteral(CODE), "the code to give is not shown");
+	/* ITS BEGINNING SHOWN, a long code in a narrow line (sec 2045). */
+	{
+		QLineEdit *line = nullptr;
+
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->text() == QStringLiteral(CODE))
+				line = e;
+		CHECK(line && !line->hasFocus() && line->cursorPosition() == 0, "the code to give is shown by its end");
+	}
 	CHECK(v.logins() == (QStringList{ "[ ] alice", "[ ] bob" }), "those with a login are not listed, or one is ticked");
 	CHECK(v.visitors() == QStringList{ "bob, in for 5 minute(s)" }, "who is in is not said");
 	v.findChildren<QListWidget *>()[0]->item(0)->setCheckState(Qt::Checked);
@@ -237,6 +252,24 @@ int main(int argc, char **argv)
 		abe[0] = zed[0] = '\0';
 		(void)v.refresh();
 		CHECK(v.contacts() == QStringList{ "cara" }, "fixture: cara alone again");
+		/* AND WITH ITS CHOICES IN A SHEET, sec 2045, as fuzzypickles shows a
+		 * combo box: its list is not shown then, and refilled under the
+		 * sheet the row tapped was another's. */
+		if (combo) {
+			QWidget sheet(&v);
+
+			sheet.show();
+			qtkit_note_open_sheet(&sheet);
+			snprintf(abe, sizeof abe, " abe,%064d", 1111);
+			(void)v.refresh();
+			CHECK(qtkit_open_sheet() == &sheet && v.contacts() == QStringList{ "cara" },
+			      "the contacts to let in were refilled under the sheet choosing among them");
+			sheet.hide();
+			(void)v.refresh();
+			CHECK(v.contacts() == QStringList({ "abe", "cara" }), "once the sheet went, the contacts were not read again");
+			abe[0] = '\0';
+			(void)v.refresh();
+		}
 		v.hide();
 	}
 	CHECK(v.let_contact(0) && !strcmp(last, "set login config fuzznet:" CARA) && v.contacts().isEmpty()
@@ -274,6 +307,23 @@ int main(int argc, char **argv)
 		      "what to give dan is not shown, or is not the password set");
 		fzn_test_shot(&arrays, "visitors_view_let_in");
 		CHECK(arrays.status() == QStringLiteral("dan may log in: look at the arrays. Choose them to change that."), "what dan may is not said");
+		/* THE PASSWORD COPIED AS A SECRET, sec 2045: left on the clipboard as
+		 * plain text it was pasted wherever came next and kept in a
+		 * clipboard's history. */
+		{
+			QPushButton *give = nullptr;
+
+			for (QPushButton *b : arrays.findChildren<QPushButton *>())
+				if (b->text() == "Copy it for them" && b->isVisibleTo(&arrays))
+					give = b;
+			QGuiApplication::clipboard()->clear();
+			if (give)
+				give->click();
+			const QMimeData *copied = QGuiApplication::clipboard()->mimeData();
+			CHECK(give && copied && copied->text() == arrays.given()
+			              && copied->data("x-kde-passwordManagerHint") == "secret",
+			      "the password given was not copied, or not as a secret");
+		}
 		CHECK(arrays.allow(0, 2) && arrays.let_in("dan") && !strcmp(grants, "login:dan=rwx"), "let in again, dan may less");
 		/* NO CODE TO GIVE, and the password made is not lost with it. */
 		no_address = true;

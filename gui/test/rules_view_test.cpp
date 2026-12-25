@@ -4,7 +4,10 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QDateTime>
+#include <QMimeData>
+#include <QPushButton>
 
 #include <stdio.h>
 #include <string.h>
@@ -140,6 +143,21 @@ int main(int argc, char **argv)
 	CHECK(v.given().startsWith("Name: al\nPassword: ") && logins.contains("set login-password login:al "), "there is no password to give them");
 	CHECK(v.rules().size() == 2 && v.rules()[1].startsWith("al may manage everything on nas, until "), "its machine or its end is not said");
 	fzn_test_shot(&v, "rules_view");
+	/* THE PASSWORD COPIED AS A SECRET, sec 2045: on the clipboard as plain
+	 * text it went wherever was pasted next, and into a clipboard's history. */
+	{
+		QPushButton *copy = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Copy it for them")
+				copy = b;
+		QGuiApplication::clipboard()->clear();
+		if (copy)
+			copy->click();
+		const QMimeData *copied = QGuiApplication::clipboard()->mimeData();
+		CHECK(copy && copied && copied->text() == v.given() && copied->data("x-kde-passwordManagerHint") == "secret",
+		      "the password to give was not copied, or not as a secret");
+	}
 
 	/* A PROGRAM'S OWN PART, by both its names. */
 	v.offer({ "raid", "raidlong" }, "your arrays");

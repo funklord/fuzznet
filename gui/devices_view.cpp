@@ -3,7 +3,7 @@
 #include "answer_near.h"
 #include "compact.h"
 #include "plain_label.h"
-#include "choose_accessible.h"
+#include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 
 #include "pair_view.h"
@@ -216,14 +216,14 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_ssh_at, &QLineEdit::returnPressed, [this, go]() { deploying() ? (void)0 : go(); });
 	connect(m_ssh_users, &QLineEdit::returnPressed, [this, go]() { deploying() ? (void)0 : go(); });
 	connect(m_open, &QListWidget::currentRowChanged, [this](int row) { m_end_invite->setEnabled(row >= 0); });
-	fzn_choose_on_accessible_select(m_open, nullptr);
+	qtkit_choose_by_screen_reader(m_open, nullptr);
 	connect(m_end_invite, &QPushButton::clicked, [this]() { end_invite(m_open->currentRow()); });
 	/* A CLICK, not a toggle: setting the box from what the node said must
 	 * not write it back. */
 	connect(m_confirm, &QCheckBox::clicked, [this](bool on) { set_confirm(on); });
 	connect(m_waiting, &QListWidget::currentRowChanged, [this](int r) { select_waiting(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	fzn_choose_on_accessible_select(m_waiting, nullptr);
+	qtkit_choose_by_screen_reader(m_waiting, nullptr);
 	connect(m_let_in, &QPushButton::clicked, [this]() { answer(true); });
 	connect(m_turn_away, &QPushButton::clicked, [this]() { answer(false); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
