@@ -444,6 +444,7 @@ __pycache__/
 /node/test/backup_file_test
 /file_catalog/test/file_catalog_test
 /file_catalog/test/catalog_sync_test
+/file_catalog/test/catalog_journal_test
 /node/test/schema_test
 /location/test/location_test
 /location/test/tpv_test
@@ -525,6 +526,7 @@ __pycache__/
 /wire/test/backup_file_vectors
 /wire/test/file_catalog_row_vectors
 /wire/test/catalog_sync_vectors
+/wire/test/catalog_journal_vectors
 /wire/test/search_wire_vectors
 /wire/test/search_local_vectors
 /wire/test/heard_row_vectors

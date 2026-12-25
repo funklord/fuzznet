@@ -1,0 +1,12 @@
+# Golden vectors for file_catalog/catalog_journal.situ, written by hand from its
+# layout, so the description is held to a writer other than its compiler.
+
+head      inotify    46 5A 4E 46 43 4A 4E 0A 01 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 00 00 00 00 00 00 00 40 02 00 00 00 00 00 00 08 03 00 00 00 00 00 00 00 2A 00 04 2F 73 72 76
+mark      tree       03 00 00 00 03 61 2F 62
+mark      root       01 00 00 00 00
+lost      overflow   01
+record    lost       03 00 00 00 01 01
+cut       first      46 5A 4E 46 43 55 54 0A 01 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 03
+ask       sync       01 00 00 00 00 00 00 00 00
+ask       trim       02 00 00 00 00 00 00 00 40
+answer    ready      01 01 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 00 00 00 00 00 00 00 40 01 00 00 00 00 00 00 08 03 00 00 00 00 00 00 00 2A 00 04 2F 73 72 76

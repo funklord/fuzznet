@@ -10,6 +10,7 @@
  * ends when the tree's last name is visited, each once. */
 #define _GNU_SOURCE
 
+#include "journal.h"
 #include "version.h"
 
 /* Diagnostics through flog, vendored and possibly absent. sec 209. */
@@ -29,6 +30,7 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <linux/fs.h>
+#include <linux/openat2.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +38,7 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/xattr.h>
 #include <time.h>
@@ -58,6 +61,17 @@ typedef struct name_slot {
 	char name[256];
 } name_slot_t;
 
+/* WHAT A JOURNALED SCAN READ AGAIN at one mark (sec 2072): the items a
+ * walk would have written at PATH -- and, where TREE, under it -- in the
+ * walk's order, put in place of the previous version's there. */
+typedef struct region {
+	char *path;
+	size_t path_len;
+	int tree;
+	fzn_file_catalog_entry_t *items;
+	size_t n, cap;
+} region_t;
+
 typedef struct scan {
 	fzn_file_catalog_store_t *store;
 	fzn_file_catalog_writer_t w;
@@ -78,6 +92,18 @@ typedef struct scan {
 	char *path; /* the item's path, relative to the root */
 	char piece_path[FZN_FILE_CATALOG_DIR_MAX + 32u];
 	int failed; /* the store refused: the version is not written */
+	/* THE JOURNAL'S PASSES (sec 2072). `collecting`: what a visit finds
+	 * goes to `region`, not to the version, and nothing is counted;
+	 * `recurse`: a directory's names are read and visited; `given`: the
+	 * previous version's entry, where the cursor cannot give it. */
+	int collecting, recurse, recursed;
+	region_t *region;
+	const fzn_file_catalog_entry_t *given;
+	int use_given;
+	uint64_t collected, collect_max, prev_entries;
+	uint64_t *touched; /* (device, inode) pairs, open addressing */
+	size_t touched_n, touched_cap;
+	int root_fd;
 } scan_t;
 
 /* ---------------------------------------------------------- the cursor */
@@ -112,10 +138,12 @@ static int item_cmp(const char *a, size_t a_len, int a_step, const fzn_file_cata
 static const fzn_file_catalog_entry_t *prev_at(scan_t *s, const char *path, size_t len, int step)
 {
 	while (s->prev_item && item_cmp(path, len, step, s->prev_item) > 0) {
-		s->result->removed++;
-		s->result->changed++;
-		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "gone since the version %llu: \"%s\"",
-		            (unsigned long long)s->prev.number, s->prev_item->path);
+		if (!s->collecting) {
+			s->result->removed++;
+			s->result->changed++;
+			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "gone since the version %llu: \"%s\"",
+			            (unsigned long long)s->prev.number, s->prev_item->path);
+		}
 		prev_next(s);
 	}
 	if (s->prev_item && item_cmp(path, len, step, s->prev_item) == 0)
@@ -125,7 +153,10 @@ static const fzn_file_catalog_entry_t *prev_at(scan_t *s, const char *path, size
 
 /* ------------------------------------------------------------- writing */
 
-static void note_unread(scan_t *s, const char *path, size_t len, int step, int error)
+static int collect(scan_t *s, const fzn_file_catalog_entry_t *e);
+
+/* A NOTE WRITTEN, set beside what the previous version had. */
+static void put_unread(scan_t *s, const char *path, size_t len, int step, int error)
 {
 	const fzn_file_catalog_entry_t *was = prev_at(s, path, len, step);
 
@@ -134,12 +165,29 @@ static void note_unread(scan_t *s, const char *path, size_t len, int step, int e
 	if (was)
 		prev_next(s);
 	s->result->unread++;
+	if (!fzn_file_catalog_writer_unread(&s->w, path, len, step, error))
+		s->failed = 1;
+}
+
+static void note_unread(scan_t *s, const char *path, size_t len, int step, int error)
+{
 	CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_WARN, "could not read \"%s\" (step %d): %s", path,
 	            step, error ? strerror(error) : "it changed while it was read");
 	if (s->unread)
 		s->unread(s->ctx, path, step, error);
-	if (!fzn_file_catalog_writer_unread(&s->w, path, len, step, error))
-		s->failed = 1;
+	if (s->collecting) {
+		fzn_file_catalog_entry_t note;
+
+		memset(&note, 0, sizeof(note));
+		note.path = (char *)path;
+		note.path_len = len;
+		note.step = step;
+		note.error = (uint32_t)error;
+		if (!collect(s, &note))
+			s->failed = 1;
+		return;
+	}
+	put_unread(s, path, len, step, error);
 }
 
 /* ---------------------------------------------------------- attributes */
@@ -630,6 +678,37 @@ static fzn_file_catalog_type_t type_of(mode_t m)
 
 static void visit(scan_t *s, int dirfd, const char *name, size_t len);
 
+/* THE PREVIOUS VERSION'S ENTRY of the path being visited. */
+static const fzn_file_catalog_entry_t *prev_of(scan_t *s, size_t len)
+{
+	return s->use_given ? s->given : prev_at(s, s->path, len, 0);
+}
+
+/* AN ENTRY WRITTEN, set beside `was`, the previous version's. 1, or 0 with
+ * the scan failed. */
+static int put_entry(scan_t *s, const fzn_file_catalog_entry_t *e, const fzn_file_catalog_entry_t *was)
+{
+	if (!was) {
+		s->result->changed++;
+		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "new: \"%s\"", e->path);
+	} else {
+		uint32_t d = fzn_file_catalog_differs(e, was);
+
+		if (d & FZN_FILE_CATALOG_DIFF_STATE) {
+			s->result->changed++;
+			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "changed: \"%s\" (0x%x)", e->path,
+			            (unsigned)d);
+		}
+		prev_next(s);
+	}
+	if (!fzn_file_catalog_writer_entry(&s->w, e)) {
+		s->failed = 1;
+		return 0;
+	}
+	s->result->entries++;
+	return 1;
+}
+
 /* ONE PATH: its attributes into an entry, written, and a directory's names
  * visited in order. `name` NULL is the root, `dirfd` then its own. */
 static void visit(scan_t *s, int dirfd, const char *name, size_t len)
@@ -644,6 +723,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 	char *target = NULL;
 	link_slot_t *slot = NULL;
 	fzn_file_catalog_entry_t shared;
+	int deep = !s->collecting || s->recurse, was_recursing = s->recurse;
 
 	if (s->failed)
 		return;
@@ -654,6 +734,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 		note_unread(s, s->path, len, FZN_FILE_CATALOG_STEP_PATH, errno);
 		return;
 	}
+	s->result->visited++;
 	e.path = s->path;
 	e.path_len = len;
 	e.type = type_of(sx.stx_mode);
@@ -746,7 +827,24 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 		e.target = target;
 		e.target_len = (size_t)n;
 	}
-	if (e.type == FZN_FILE_CATALOG_DIRECTORY && fd >= 0 && !e.mount)
+	if (!deep && e.type == FZN_FILE_CATALOG_DIRECTORY) {
+		const fzn_file_catalog_entry_t *before = prev_of(s, len);
+
+		/* A DIRECTORY READ AGAIN ALONE stands for what is under it only
+		 * while nothing that decides what is there or what may be read
+		 * there moved: otherwise what is under it is walked, as a walk
+		 * would find it (sec 2072). */
+		if (nerr || !before || before->step || before->type != FZN_FILE_CATALOG_DIRECTORY
+		    || (fzn_file_catalog_differs(&e, before)
+		        & (FZN_FILE_CATALOG_DIFF_TYPE | FZN_FILE_CATALOG_DIFF_MODE | FZN_FILE_CATALOG_DIFF_OWNER
+		           | FZN_FILE_CATALOG_DIFF_XATTRS | FZN_FILE_CATALOG_DIFF_MOUNT))) {
+			deep = 1;
+			s->recursed = 1;
+			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG,
+			            "\"%s\" is not the directory it was: what is under it is walked", s->path);
+		}
+	}
+	if (deep && e.type == FZN_FILE_CATALOG_DIRECTORY && fd >= 0 && !e.mount)
 		nerr = read_names(fd, &names, &n_names);
 	if (e.type == FZN_FILE_CATALOG_REGULAR) {
 		if (changed_while_read) {
@@ -777,7 +875,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 			fzn_file_catalog_entry_free(&shared);
 			s->result->reused++;
 		} else if (e.size > 0) {
-			was = prev_at(s, s->path, len, 0);
+			was = prev_of(s, len);
 			if (!reuse_content(s, &e, was)) {
 				free(e.extents);
 				e.extents = NULL;
@@ -806,7 +904,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 	if (s->failed)
 		goto done;
 	/* WRITTEN, and set beside what the previous version had. */
-	was = prev_at(s, s->path, len, 0);
+	was = prev_of(s, len);
 	/* A NAME NOT LOOKED UP is the one the version before had for the same
 	 * number: a lookup that failed is not an owner renamed, and a version
 	 * written for it would say every path's owner lost its name. */
@@ -814,24 +912,14 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 		memcpy(e.user, was->user, sizeof(e.user));
 	if (was && !was->step && !group_known && was->gid == e.gid)
 		memcpy(e.group, was->group, sizeof(e.group));
-	if (!was) {
-		s->result->changed++;
-		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "new: \"%s\"", s->path);
-	} else {
-		uint32_t d = fzn_file_catalog_differs(&e, was);
-
-		if (d & FZN_FILE_CATALOG_DIFF_STATE) {
-			s->result->changed++;
-			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "changed: \"%s\" (0x%x)", s->path,
-			            (unsigned)d);
+	if (s->collecting) {
+		if (!collect(s, &e)) {
+			s->failed = 1;
+			goto done;
 		}
-		prev_next(s);
-	}
-	if (!fzn_file_catalog_writer_entry(&s->w, &e)) {
-		s->failed = 1;
+	} else if (!put_entry(s, &e, was)) {
 		goto done;
 	}
-	s->result->entries++;
 	if (slot && !slot->read && e.type == FZN_FILE_CATALOG_REGULAR && e.content != FZN_FILE_CATALOG_CONTENT_UNREAD) {
 		if (!(slot->read = calloc(1, sizeof(*slot->read))) || !fzn_file_catalog_entry_copy(slot->read, &e)) {
 			free(slot->read);
@@ -853,6 +941,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 	if (e.mount)
 		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_INFO,
 		            "\"%s\" is another filesystem's; kept as a mount point, not entered", s->path);
+	s->recurse = 1;
 	for (size_t i = 0; i < n_names && !s->failed; i++) {
 		size_t nl = strlen(names[i]), child = len + (len ? 1u : 0u) + nl;
 
@@ -866,6 +955,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 		visit(s, fd, names[i], child);
 		s->path[len] = '\0';
 	}
+	s->recurse = was_recursing;
 done:
 	for (size_t i = 0; i < n_names; i++)
 		free(names[i]);
@@ -884,19 +974,487 @@ static uint64_t now_us(void)
 	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
-fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, const char *root, int digest_only,
-                                             fzn_file_catalog_unread_fn unread, void *ctx,
-                                             fzn_file_catalog_scan_result_t *result)
+/* ===================================================== the journal's way */
+
+/* AN ITEM KEPT for the second pass, its arrays its own. 1, or 0. */
+static int collect(scan_t *s, const fzn_file_catalog_entry_t *e)
+{
+	region_t *r = s->region;
+
+	if (r->n == r->cap) {
+		size_t cap = r->cap ? r->cap * 2u : 8u;
+		fzn_file_catalog_entry_t *grown = realloc(r->items, cap * sizeof(*grown));
+
+		if (!grown)
+			return 0;
+		r->items = grown;
+		r->cap = cap;
+	}
+	if (!fzn_file_catalog_entry_copy(&r->items[r->n], e))
+		return 0;
+	r->n++;
+	s->collected++;
+	return 1;
+}
+
+static void region_free(region_t *r)
+{
+	for (size_t i = 0; i < r->n; i++)
+		fzn_file_catalog_entry_free(&r->items[i]);
+	free(r->items);
+	free(r->path);
+	memset(r, 0, sizeof(*r));
+}
+
+static size_t inode_slot(uint64_t device, uint64_t inode, size_t cap)
+{
+	return (size_t)((inode * 0x9e3779b97f4a7c15ull) ^ (device * 0xc2b2ae3d27d4eb4full)) & (cap - 1u);
+}
+
+/* AN INODE OF MORE THAN ONE NAME whose names a mark touched: every other
+ * name of it is read again too, as a link made or taken away under one
+ * name moves the others' link count and group and tells no watch of
+ * theirs. */
+static int touch(scan_t *s, uint64_t device, uint64_t inode)
+{
+	size_t at;
+
+	if ((s->touched_n + 1u) * 2u >= s->touched_cap) {
+		size_t cap = s->touched_cap ? s->touched_cap * 2u : 256u;
+		uint64_t *t = calloc(cap * 2u, sizeof(*t));
+
+		if (!t)
+			return 0;
+		for (size_t i = 0; i < s->touched_cap; i++)
+			if (s->touched[2u * i] || s->touched[2u * i + 1u]) {
+				size_t j = inode_slot(s->touched[2u * i], s->touched[2u * i + 1u], cap);
+
+				while (t[2u * j] || t[2u * j + 1u])
+					j = (j + 1u) & (cap - 1u);
+				t[2u * j] = s->touched[2u * i];
+				t[2u * j + 1u] = s->touched[2u * i + 1u];
+			}
+		free(s->touched);
+		s->touched = t;
+		s->touched_cap = cap;
+	}
+	at = inode_slot(device, inode, s->touched_cap);
+	while (s->touched[2u * at] || s->touched[2u * at + 1u]) {
+		if (s->touched[2u * at] == device && s->touched[2u * at + 1u] == inode)
+			return 1;
+		at = (at + 1u) & (s->touched_cap - 1u);
+	}
+	s->touched[2u * at] = device;
+	s->touched[2u * at + 1u] = inode;
+	s->touched_n++;
+	return 1;
+}
+
+static int touched(const scan_t *s, uint64_t device, uint64_t inode)
+{
+	size_t at;
+
+	if (!s->touched_n)
+		return 0;
+	at = inode_slot(device, inode, s->touched_cap);
+	while (s->touched[2u * at] || s->touched[2u * at + 1u]) {
+		if (s->touched[2u * at] == device && s->touched[2u * at + 1u] == inode)
+			return 1;
+		at = (at + 1u) & (s->touched_cap - 1u);
+	}
+	return 0;
+}
+
+static int under(const char *p, size_t p_len, const char *tree, size_t tree_len)
+{
+	if (tree_len == 0)
+		return 1;
+	return p_len >= tree_len && memcmp(p, tree, tree_len) == 0 && (p_len == tree_len || p[tree_len] == '/');
+}
+
+/* THE DIRECTORY HOLDING `path`, opened beneath the root without following
+ * a symlink, as the walk would reach it; -1 where the walk could not. */
+static int open_parent(scan_t *s, const char *path, size_t len, const char **name)
+{
+	struct open_how how;
+	char *dir;
+	size_t cut = len;
+	struct stat st;
+	int fd;
+
+	while (cut > 0 && path[cut - 1u] != '/')
+		cut--;
+	*name = path + cut;
+	if (cut == 0)
+		return dup(s->root_fd);
+	if (!(dir = malloc(cut)))
+		return -1;
+	memcpy(dir, path, cut - 1u);
+	dir[cut - 1u] = '\0';
+	memset(&how, 0, sizeof(how));
+	how.flags = O_PATH | O_DIRECTORY | O_CLOEXEC;
+	how.resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS;
+	fd = (int)syscall(SYS_openat2, s->root_fd, dir, &how, sizeof(how));
+	free(dir);
+	if (fd >= 0 && (fstat(fd, &st) != 0 || (uint64_t)st.st_dev != s->root_device)) {
+		/* Another filesystem's: the walk records its mount point and does
+		 * not enter it. */
+		(void)close(fd);
+		errno = EXDEV;
+		return -1;
+	}
+	return fd;
+}
+
+/* THE MARKS THE LAST VERSION ADDS, and the inodes the marks touch: what
+ * could not be read then is read again (a walk would try again), and an
+ * inode of several names at or under a mark is touched. One pass over the
+ * previous version. 1, or 0. */
+static int first_pass(scan_t *s, fzn_file_catalog_mark_t **marks, size_t *n)
+{
+	fzn_file_catalog_reader_t r;
+	fzn_file_catalog_entry_t *x;
+	size_t mi = 0, n_given = *n, cap = *n;
+	long tree = -1;
+	int rc;
+	uint64_t last_device = 0, last_inode = 0, last_nlink = 0;
+	int last_dir = 1;
+
+	if (fzn_file_catalog_reader_open(s->store, s->store->latest, &r) != FZN_FILE_CATALOG_OK)
+		return 0;
+	while ((rc = fzn_file_catalog_reader_next(&r, &x)) == 1) {
+		int at_mark;
+
+		while (mi < n_given && fzn_file_catalog_path_cmp((*marks)[mi].path, (*marks)[mi].path_len, x->path, x->path_len) < 0) {
+			if ((*marks)[mi].depth == FZN_FILE_CATALOG_MARK_TREE)
+				tree = (long)mi;
+			mi++;
+		}
+		/* Only opened is no change, unless its stat says so (the second
+		 * pass touches what it reads again). */
+		at_mark = mi < n_given && (*marks)[mi].path_len == x->path_len
+		          && memcmp((*marks)[mi].path, x->path, x->path_len) == 0
+		          && (*marks)[mi].depth != FZN_FILE_CATALOG_MARK_OPENED;
+		if (x->step) {
+			fzn_file_catalog_mark_t *m;
+
+			/* NOT READ LAST TIME: read again, as a walk would. */
+			if (*n == cap) {
+				fzn_file_catalog_mark_t *grown = realloc(*marks, (cap = cap ? cap * 2u : 16u) * sizeof(*grown));
+
+				if (!grown)
+					goto fail;
+				*marks = grown;
+			}
+			m = &(*marks)[*n];
+			if (!(m->path = malloc(x->path_len + 1u)))
+				goto fail;
+			memcpy(m->path, x->path, x->path_len + 1u);
+			m->path_len = x->path_len;
+			m->depth = x->step == FZN_FILE_CATALOG_STEP_NAMES ? FZN_FILE_CATALOG_MARK_TREE
+			                                                  : FZN_FILE_CATALOG_MARK_CHANGED;
+			(*n)++;
+			if (!last_dir && last_nlink > 1u && !touch(s, last_device, last_inode))
+				goto fail;
+			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG,
+			            "\"%s\" was not read whole at the version %llu: read again", x->path,
+			            (unsigned long long)s->store->latest);
+			continue;
+		}
+		last_device = x->device;
+		last_inode = x->inode;
+		last_nlink = x->nlink;
+		last_dir = x->type == FZN_FILE_CATALOG_DIRECTORY;
+		if (!last_dir && x->nlink > 1u
+		    && (at_mark || (tree >= 0 && under(x->path, x->path_len, (*marks)[tree].path, (*marks)[tree].path_len)))
+		    && !touch(s, x->device, x->inode))
+			goto fail;
+	}
+	/* HALF THE TREE, counted here: a reader knows its count only once it
+	 * has read to the end. */
+	s->prev_entries = r.entries;
+	s->collect_max = r.entries / 2u > 1024u ? r.entries / 2u : 1024u;
+	fzn_file_catalog_reader_close(&r);
+	if (rc < 0)
+		return 0;
+	fzn_file_catalog_marks_settle(*marks, n);
+	return 1;
+fail:
+	fzn_file_catalog_reader_close(&r);
+	return 0;
+}
+
+/* ONE MARK READ AGAIN into `region`, as the walk would read the path: 1,
+ * or 0 where the path is as the last version has it and the region is not
+ * wanted. */
+static int read_mark(scan_t *s, const fzn_file_catalog_mark_t *m, region_t *region)
+{
+	const char *name;
+	struct statx sx;
+	int pfd, depth = m->depth;
+
+	region->tree = depth == FZN_FILE_CATALOG_MARK_TREE;
+	if ((pfd = open_parent(s, m->path, m->path_len, &name)) < 0) {
+		if (errno == EXDEV)
+			return 0;
+		/* NOT THERE FOR THE WALK -- gone, or under what is now a symlink
+		 * or no directory: nothing at or under it. */
+		region->tree = 1;
+		return 1;
+	}
+	if (statx(pfd, m->path_len ? name : "", (m->path_len ? 0 : AT_EMPTY_PATH) | AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT,
+	          STATX_BASIC_STATS | STATX_BTIME, &sx)
+	    != 0) {
+		if (errno == ENOENT || errno == ENOTDIR) {
+			(void)close(pfd);
+			s->result->visited++;
+			region->tree = 1;
+			return 1;
+		}
+		depth = FZN_FILE_CATALOG_MARK_CHANGED; /* the visit says what refused */
+	}
+	memcpy(s->path, m->path, m->path_len + 1u);
+	if (depth == FZN_FILE_CATALOG_MARK_OPENED) {
+		const fzn_file_catalog_entry_t *was = prev_at(s, s->path, m->path_len, 0);
+
+		s->result->visited++;
+		/* ONLY OPENED, AND NOTHING MOVED: the ctime moves with every change
+		 * to the inode, so the entry is the last version's -- copied as any
+		 * unmarked one, its access time as last read: a walk after a walk
+		 * opened every file, and the scan after it holds nothing for that. */
+		if (was && !was->step && was->inode == sx.stx_ino
+		    && was->device == makedev(sx.stx_dev_major, sx.stx_dev_minor) && was->size == sx.stx_size
+		    && was->ctime.s == sx.stx_ctime.tv_sec && was->ctime.ns == sx.stx_ctime.tv_nsec
+		    && was->mtime.s == sx.stx_mtime.tv_sec && was->mtime.ns == sx.stx_mtime.tv_nsec
+		    && was->type == type_of(sx.stx_mode) && was->nlink == sx.stx_nlink) {
+			(void)close(pfd);
+			return 0;
+		}
+		depth = FZN_FILE_CATALOG_MARK_CHANGED;
+	}
+	s->recurse = depth == FZN_FILE_CATALOG_MARK_TREE;
+	s->recursed = 0;
+	visit(s, pfd, m->path_len ? name : NULL, m->path_len);
+	if (s->recursed)
+		region->tree = 1;
+	/* What is now no directory had nothing under it. */
+	if (!region->tree && (!region->n || region->items[0].step || region->items[0].type != FZN_FILE_CATALOG_DIRECTORY))
+		region->tree = 1;
+	s->recurse = 0;
+	(void)close(pfd);
+	return 1;
+}
+
+/* THE REGIONS READ AGAIN, mark by mark in the walk's order: 1, or 0 where
+ * they grew past half the tree (a walk is then the cheaper) or the scan
+ * failed. */
+static int second_pass(scan_t *s, const fzn_file_catalog_mark_t *marks, size_t n, region_t **regions,
+                       size_t *n_regions)
+{
+	*regions = calloc(n ? n : 1u, sizeof(**regions));
+	*n_regions = 0;
+	if (!*regions)
+		return 0;
+	s->collecting = 1;
+	for (size_t i = 0; i < n && !s->failed; i++) {
+		region_t *r = &(*regions)[*n_regions];
+
+		/* Inside a region read whole already: a directory found other than
+		 * it was, or gone. */
+		if (*n_regions && (*regions)[*n_regions - 1u].tree
+		    && under(marks[i].path, marks[i].path_len, (*regions)[*n_regions - 1u].path,
+		             (*regions)[*n_regions - 1u].path_len))
+			continue;
+		if (!(r->path = malloc(marks[i].path_len + 1u))) {
+			s->failed = 1;
+			break;
+		}
+		memcpy(r->path, marks[i].path, marks[i].path_len + 1u);
+		r->path_len = marks[i].path_len;
+		(*n_regions)++;
+		s->region = r;
+		if (!read_mark(s, &marks[i], r)) {
+			region_free(r);
+			(*n_regions)--;
+			continue;
+		}
+		for (size_t k = 0; k < r->n; k++)
+			if (!r->items[k].step && r->items[k].type != FZN_FILE_CATALOG_DIRECTORY && r->items[k].nlink > 1u
+			    && !touch(s, r->items[k].device, r->items[k].inode))
+				s->failed = 1;
+		if (s->collected > s->collect_max) {
+			CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_INFO,
+			            "the journal's marks reach %llu paths, past half of the %llu the tree had: walked whole",
+			            (unsigned long long)s->collected, (unsigned long long)s->prev_entries);
+			s->collecting = 0;
+			return 0;
+		}
+	}
+	s->collecting = 0;
+	return !s->failed;
+}
+
+/* AN ENTRY OF THE NEW VERSION written: its link group numbered as the walk
+ * numbers them, in the walk's order. */
+static int emit_entry(scan_t *s, fzn_file_catalog_entry_t *e)
+{
+	if (e->type != FZN_FILE_CATALOG_DIRECTORY && e->nlink > 1u) {
+		link_slot_t *slot = link_group_of(s, e->device, e->inode);
+
+		if (!slot) {
+			s->failed = 1;
+			return 0;
+		}
+		e->link_group = slot->group;
+	} else {
+		e->link_group = 0;
+	}
+	return put_entry(s, e, prev_at(s, e->path, e->path_len, 0));
+}
+
+static void emit_region(scan_t *s, region_t *r)
+{
+	for (size_t i = 0; i < r->n && !s->failed; i++) {
+		if (r->items[i].step)
+			put_unread(s, r->items[i].path, r->items[i].path_len, r->items[i].step, (int)r->items[i].error);
+		else
+			(void)emit_entry(s, &r->items[i]);
+	}
+}
+
+/* `x` at or under the region, so the region's items stand for it. */
+static int covered(const region_t *r, const fzn_file_catalog_entry_t *x)
+{
+	if (r->tree)
+		return under(x->path, x->path_len, r->path, r->path_len);
+	return x->path_len == r->path_len && memcmp(x->path, r->path, r->path_len) == 0;
+}
+
+/* AN ENTRY OF THE LAST VERSION, not marked, whose inode was: read again,
+ * beside what it was. */
+static void read_again(scan_t *s, const fzn_file_catalog_entry_t *x)
+{
+	region_t r;
+	fzn_file_catalog_mark_t m;
+
+	memset(&r, 0, sizeof(r));
+	m.path = x->path;
+	m.path_len = x->path_len;
+	m.depth = FZN_FILE_CATALOG_MARK_CHANGED;
+	s->collecting = 1;
+	s->use_given = 1;
+	s->given = x;
+	s->region = &r;
+	if (!read_mark(s, &m, &r)) {
+		/* Beyond the filesystem now: as the walk, not entered. */
+		s->collecting = 0;
+		s->use_given = 0;
+		s->given = NULL;
+		region_free(&r);
+		return;
+	}
+	s->collecting = 0;
+	s->use_given = 0;
+	s->given = NULL;
+	CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG,
+	            "\"%s\" read again: another name of its inode was marked", x->path);
+	emit_region(s, &r);
+	region_free(&r);
+}
+
+/* THE NEW VERSION, the last one's items where no mark is and the regions
+ * where they are, in the walk's order. */
+static void third_pass(scan_t *s, region_t *regions, size_t n_regions)
+{
+	fzn_file_catalog_reader_t src;
+	fzn_file_catalog_entry_t *x;
+	size_t ri = 0;
+	int rc = 0;
+
+	if (fzn_file_catalog_reader_open(s->store, s->store->latest, &src) != FZN_FILE_CATALOG_OK) {
+		s->failed = 1;
+		return;
+	}
+	while (!s->failed && (rc = fzn_file_catalog_reader_next(&src, &x)) == 1) {
+		while (ri < n_regions && !covered(&regions[ri], x)
+		       && fzn_file_catalog_path_cmp(regions[ri].path, regions[ri].path_len, x->path, x->path_len) < 0)
+			emit_region(s, &regions[ri++]);
+		if (ri < n_regions && covered(&regions[ri], x))
+			continue;
+		if (x->step)
+			continue; /* every note of the last version is a mark */
+		/* Of one name or more: a name added elsewhere is what touched it. */
+		if (x->type != FZN_FILE_CATALOG_DIRECTORY && touched(s, x->device, x->inode)) {
+			read_again(s, x);
+			continue;
+		}
+		{
+			fzn_file_catalog_entry_t e = *x;
+			char user[256], group[256];
+
+			/* THE NAMES AS THEY ARE NOW, as a walk looks them up; where a
+			 * lookup fails, the last version's. */
+			if (name_of(s, 0, e.uid, user))
+				memcpy(e.user, user, sizeof(user));
+			if (name_of(s, 1, e.gid, group))
+				memcpy(e.group, group, sizeof(group));
+			(void)emit_entry(s, &e);
+		}
+	}
+	while (!s->failed && ri < n_regions)
+		emit_region(s, &regions[ri++]);
+	if (rc < 0)
+		s->failed = 1;
+	fzn_file_catalog_reader_close(&src);
+}
+
+static void reset_links(scan_t *s)
+{
+	for (size_t i = 0; i < s->cap_links; i++)
+		if (s->links[i].read) {
+			fzn_file_catalog_entry_free(s->links[i].read);
+			free(s->links[i].read);
+		}
+	free(s->links);
+	s->links = NULL;
+	s->n_links = s->cap_links = 0;
+	s->next_group = 0;
+}
+
+/* THE PREVIOUS VERSION'S CURSOR at its start again. */
+static int rewind_prev(scan_t *s)
+{
+	fzn_file_catalog_reader_close(&s->prev);
+	s->have_prev = 0;
+	if (fzn_file_catalog_reader_open(s->store, s->store->latest, &s->prev) != FZN_FILE_CATALOG_OK)
+		return 0;
+	s->have_prev = 1;
+	s->prev_item = &s->prev.item;
+	prev_next(s);
+	return 1;
+}
+
+/* ============================================================ the scan */
+
+static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const char *root, int digest_only, int walk,
+                                       fzn_file_catalog_unread_fn unread, void *ctx,
+                                       fzn_file_catalog_scan_result_t *result)
 {
 	char lock_path[FZN_FILE_CATALOG_DIR_MAX + 32u];
 	fzn_file_catalog_err_t err = FZN_FILE_CATALOG_OK;
+	fzn_file_catalog_journal_t j;
+	fzn_file_catalog_mark_t *marks = NULL;
+	region_t *regions = NULL;
+	size_t n_marks = 0, n_regions = 0;
 	scan_t *s;
 	struct stat st;
-	int root_fd, lock_fd;
+	int root_fd, lock_fd, have_journal = 0, journaled = 0;
 
 	if (!store || !root || root[0] != '/' || !result || strlen(root) > 4096u)
 		return FZN_FILE_CATALOG_ERR_MALFORMED;
 	memset(result, 0, sizeof(*result));
+	memset(&j, 0, sizeof(j));
+	j.fd = -1;
 	if (!(s = calloc(1, sizeof(*s))))
 		return FZN_FILE_CATALOG_ERR_MEMORY;
 	s->store = store;
@@ -906,6 +1464,7 @@ fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, co
 	s->result = result;
 	s->w.fd = -1;
 	s->prev.fd = -1;
+	s->root_fd = -1;
 	if (!fzn_file_catalog_store_path(store, lock_path, sizeof(lock_path), "lock")
 	    || !fzn_file_catalog_store_path(store, s->piece_path, sizeof(s->piece_path), ".piece")) {
 		free(s);
@@ -937,6 +1496,7 @@ fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, co
 		                                                      : FZN_FILE_CATALOG_ERR_STORE;
 		goto out;
 	}
+	s->root_fd = root_fd;
 	s->root_device = (uint64_t)st.st_dev;
 	if (store->latest) {
 		fzn_file_catalog_err_t perr = fzn_file_catalog_reader_open(store, store->latest, &s->prev);
@@ -963,13 +1523,63 @@ fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, co
 		goto out;
 	}
 	s->path[0] = '\0';
+	/* THE WATCHER ASKED FIRST, walk or not: what it heard from here on is
+	 * the next scan's, so its answer is this scan's cut. */
+	result->walk_why = walk ? FZN_FILE_CATALOG_WALK_ASKED : FZN_FILE_CATALOG_WALK_NO_VERSION;
+	if (fzn_file_catalog_journal_ask(store, &j, &result->walk_why)) {
+		if (strcmp(j.root, root) != 0 || j.device != (uint64_t)st.st_dev || j.inode != (uint64_t)st.st_ino) {
+			CATALOG_LOG(store->log, "file_catalog/scan", FLOG_WARN,
+			            "the store's watcher watches %s, not the %s scanned; it leaves no cut", j.root, root);
+			result->walk_why = FZN_FILE_CATALOG_WALK_OTHER_ROOT;
+		} else {
+			have_journal = 1;
+			if (walk)
+				result->walk_why = FZN_FILE_CATALOG_WALK_ASKED;
+			else if (!s->have_prev)
+				result->walk_why = FZN_FILE_CATALOG_WALK_NO_VERSION;
+			else if (fzn_file_catalog_journal_marks(store, &j, &marks, &n_marks, &result->walk_why, &result->lost))
+				journaled = 1;
+		}
+	} else if (walk) {
+		result->walk_why = FZN_FILE_CATALOG_WALK_ASKED;
+	} else if (!s->have_prev) {
+		result->walk_why = FZN_FILE_CATALOG_WALK_NO_VERSION;
+	}
+	if (journaled) {
+		result->marks = n_marks;
+		if (!first_pass(s, &marks, &n_marks)) {
+			journaled = 0;
+			result->walk_why = FZN_FILE_CATALOG_WALK_DAMAGED;
+		} else if (!second_pass(s, marks, n_marks, &regions, &n_regions)) {
+			if (s->failed) {
+				fzn_file_catalog_writer_abandon(&s->w);
+				err = FZN_FILE_CATALOG_ERR_STORE;
+				goto out;
+			}
+			journaled = 0;
+			result->walk_why = FZN_FILE_CATALOG_WALK_TOO_MANY;
+		}
+		reset_links(s);
+		if (!rewind_prev(s)) {
+			err = FZN_FILE_CATALOG_ERR_DAMAGED;
+			goto out;
+		}
+	}
 	if (!fzn_file_catalog_writer_open(&s->w, store, store->latest + 1u, now_us(), s->root_device, root)) {
 		err = FZN_FILE_CATALOG_ERR_STORE;
 		goto out;
 	}
-	CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO, "scanning %s into %s, after the version %llu%s", root,
-	            store->dir, (unsigned long long)store->latest, digest_only ? ", digests only" : "");
-	visit(s, root_fd, NULL, 0);
+	if (journaled) {
+		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO,
+		            "scanning %s into %s after the version %llu by its journal: %zu marks%s", root, store->dir,
+		            (unsigned long long)store->latest, n_marks, digest_only ? ", digests only" : "");
+		third_pass(s, regions, n_regions);
+	} else {
+		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO, "scanning %s into %s, after the version %llu%s: %s",
+		            root, store->dir, (unsigned long long)store->latest, digest_only ? ", digests only" : "",
+		            fzn_file_catalog_walk_why_str(result->walk_why, result->lost));
+		visit(s, root_fd, NULL, 0);
+	}
 	/* What the previous version had past the walk's last path is gone. */
 	while (!s->failed && s->prev_item) {
 		result->removed++;
@@ -992,24 +1602,44 @@ fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, co
 	} else {
 		result->number = ++store->latest;
 	}
+	CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO, "%s: %llu paths stat()ed of %llu, %s", root,
+	            (unsigned long long)result->visited, (unsigned long long)result->entries,
+	            journaled ? "by the journal" : "walked whole");
+	if (have_journal)
+		(void)fzn_file_catalog_journal_cut(store, &j);
 	if (result->unread)
 		err = FZN_FILE_CATALOG_ERR_INCOMPLETE;
 out:
+	fzn_file_catalog_journal_close(&j);
+	fzn_file_catalog_marks_free(marks, n_marks);
+	for (size_t i = 0; i < n_regions; i++)
+		region_free(&regions[i]);
+	free(regions);
 	if (root_fd >= 0)
 		(void)close(root_fd);
 	if (s->have_prev || s->prev.fd >= 0)
 		fzn_file_catalog_reader_close(&s->prev);
 	if (s->w.fd >= 0)
 		fzn_file_catalog_writer_abandon(&s->w);
-	for (size_t i = 0; i < s->cap_links; i++)
-		if (s->links[i].read) {
-			fzn_file_catalog_entry_free(s->links[i].read);
-			free(s->links[i].read);
-		}
-	free(s->links);
+	reset_links(s);
+	free(s->touched);
 	free(s->io);
 	free(s->path);
 	free(s);
 	(void)close(lock_fd);
 	return err;
+}
+
+fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, const char *root, int digest_only,
+                                             fzn_file_catalog_unread_fn unread, void *ctx,
+                                             fzn_file_catalog_scan_result_t *result)
+{
+	return scan_run(store, root, digest_only, 0, unread, ctx, result);
+}
+
+fzn_file_catalog_err_t fzn_file_catalog_scan_walk(fzn_file_catalog_store_t *store, const char *root, int digest_only,
+                                                  fzn_file_catalog_unread_fn unread, void *ctx,
+                                                  fzn_file_catalog_scan_result_t *result)
+{
+	return scan_run(store, root, digest_only, 1, unread, ctx, result);
 }

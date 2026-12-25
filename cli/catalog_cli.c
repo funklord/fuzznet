@@ -5,6 +5,7 @@
 
 #include "tr.h"
 #include "../file_catalog/file_catalog.h"
+#include "../file_catalog/journal.h"
 #include "../file_catalog/sync.h"
 #include "../hex/hex.h"
 #include "../local/rpc.h"
@@ -14,6 +15,7 @@
 #include "../session/random_system.h"
 
 #include <errno.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,9 +25,16 @@
 #include <unistd.h>
 
 const char fzn_catalog_cli_usage[] =
-        "  catalog-scan [--store DIR] [--digest-only] ROOT\n"
+        "  catalog-scan [--store DIR] [--digest-only] [--walk] ROOT\n"
         "                      a new version of the file catalog of ROOT, every attribute\n"
-        "                      and the bytes; none where only access times moved\n"
+        "                      and the bytes; none where only access times moved. Where\n"
+        "                      catalog-watch keeps a journal, only what it marked is read\n"
+        "                      again; --walk walks the whole tree whatever it says\n"
+        "  catalog-watch --root ROOT [--store DIR] [--inotify]\n"
+        "                      keep a journal of what moves in ROOT until stopped (^C), so\n"
+        "                      that a scan reads what changed and not the whole tree:\n"
+        "                      fanotify where it may (root), an inotify watch on each\n"
+        "                      directory otherwise or with --inotify\n"
         "  catalog-list [--store DIR] [--at N] [PATH...]\n"
         "                      the versions, or what PATH was at version N (the newest)\n"
         "  catalog-diff [--store DIR] N [M]\n"
@@ -50,7 +59,7 @@ typedef struct opts {
 	const char *store;
 	const char *at;
 	const char *host, *root, *into;
-	int digest_only, help, revoke;
+	int digest_only, help, revoke, walk, inotify;
 	char **args;
 	int n_args;
 } opts_t;
@@ -112,7 +121,7 @@ static int default_store(char *out, size_t cap)
 	return n > 0 && (size_t)n < cap;
 }
 
-static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_digest, int sync)
+static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_digest, int sync, int watch)
 {
 	memset(o, 0, sizeof(*o));
 	if (!(o->args = calloc((size_t)argc, sizeof(*o->args)))) {
@@ -128,6 +137,12 @@ static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_diges
 			o->at = argv[++i];
 		} else if (takes_digest && strcmp(argv[i], "--digest-only") == 0) {
 			o->digest_only = 1;
+		} else if (takes_digest && strcmp(argv[i], "--walk") == 0) {
+			o->walk = 1;
+		} else if (watch && strcmp(argv[i], "--root") == 0 && i + 1 < argc) {
+			o->root = argv[++i];
+		} else if (watch && strcmp(argv[i], "--inotify") == 0) {
+			o->inotify = 1;
 		} else if (sync && strcmp(argv[i], "--node-socket") == 0 && i + 1 < argc) {
 			i++; /* the node's, read before this */
 		} else if (sync && (strcmp(argv[i], "--to") == 0 || strcmp(argv[i], "--from") == 0) && i + 1 < argc) {
@@ -240,7 +255,8 @@ static int do_scan(const opts_t *o)
 	}
 	if (!open_store(o, &store, 1))
 		return 1;
-	err = fzn_file_catalog_scan(&store, root, o->digest_only, on_unread, NULL, &res);
+	err = (o->walk ? fzn_file_catalog_scan_walk : fzn_file_catalog_scan)(&store, root, o->digest_only, on_unread, NULL,
+	                                                                     &res);
 	fzn_file_catalog_store_close(&store);
 	if (err != FZN_FILE_CATALOG_OK && err != FZN_FILE_CATALOG_ERR_INCOMPLETE) {
 		if (err == FZN_FILE_CATALOG_ERR_ROOT)
@@ -261,10 +277,90 @@ static int do_scan(const opts_t *o)
 	else
 		printf(tr("no new version: %s is as version %llu has it, but for access times and facts\n"), root,
 		       (unsigned long long)store.latest);
+	if (res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED)
+		printf(tr("read by the journal: %llu paths marked, %llu stat()ed\n"), (unsigned long long)res.marks,
+		       (unsigned long long)res.visited);
+	else
+		printf(tr("walked the whole tree, %llu paths stat()ed: %s\n"), (unsigned long long)res.visited,
+		       fzn_file_catalog_walk_why_str(res.walk_why, res.lost));
 	if (err == FZN_FILE_CATALOG_ERR_INCOMPLETE) {
 		say(tr("%llu paths or parts of them were not read, each said above\n"), (unsigned long long)res.unread);
 		return 1;
 	}
+	return 0;
+}
+
+static volatile sig_atomic_t g_stop;
+
+static void on_stop(int sig)
+{
+	(void)sig;
+	g_stop = 1;
+}
+
+static void on_ready(void *ctx, const fzn_file_catalog_watch_state_t *state)
+{
+	const char *root = ctx;
+
+	if (state->how == FZN_FILE_CATALOG_HEAR_FANOTIFY)
+		printf(tr("watching %s by fanotify over its filesystem; a scan from now on reads what moved\n"), root);
+	else
+		printf(tr("watching %s by inotify, %llu directories; a scan from now on reads what moved\n"), root,
+		       (unsigned long long)state->watched);
+	if (state->unwatched)
+		say(tr("%llu directories could not be watched, so every scan walks the whole tree: raise "
+		       "fs.inotify.max_user_watches, or run as root for fanotify\n"),
+		    (unsigned long long)state->unwatched);
+	fflush(stdout);
+}
+
+static int do_watch(const opts_t *o)
+{
+	fzn_file_catalog_store_t store;
+	fzn_file_catalog_watch_opts_t wo;
+	fzn_file_catalog_watch_state_t state;
+	fzn_file_catalog_err_t err;
+	struct sigaction sa;
+	char root[4097];
+
+	if (!o->root || o->n_args) {
+		say("%s", tr("catalog-watch takes --root ROOT, the directory whose journal to keep\n"));
+		return 2;
+	}
+	if (!realpath(o->root, root)) {
+		say(tr("cannot watch %s: %s\n"), o->root, strerror(errno));
+		return 1;
+	}
+	if (!open_store(o, &store, 1))
+		return 1;
+	memset(&wo, 0, sizeof(wo));
+	wo.hearing = o->inotify ? FZN_FILE_CATALOG_HEAR_INOTIFY : FZN_FILE_CATALOG_HEAR_ANY;
+	{
+		/* A BOUND FOR A TEST, as sec 692's FZN_TUNE_ knobs: a journal this
+		 * many bytes long is lost as full. */
+		const char *max = getenv("FZN_TUNE_CATALOG_JOURNAL_MAX");
+
+		if (max && *max)
+			wo.journal_max = strtoull(max, NULL, 10);
+	}
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_stop;
+	sigemptyset(&sa.sa_mask);
+	(void)sigaction(SIGINT, &sa, NULL);
+	(void)sigaction(SIGTERM, &sa, NULL);
+	err = fzn_file_catalog_watch(&store, root, &wo, &g_stop, on_ready, root, &state);
+	fzn_file_catalog_store_close(&store);
+	if (err != FZN_FILE_CATALOG_OK) {
+		if (err == FZN_FILE_CATALOG_ERR_BUSY)
+			say(tr("another watcher keeps the journal of the store %s\n"), store.dir);
+		else if (err == FZN_FILE_CATALOG_ERR_ROOT)
+			say(tr("the store %s keeps the catalog of another root; name another with --store\n"), store.dir);
+		else
+			say(tr("could not watch %s: %s\n"), root, fzn_file_catalog_err_str(err));
+		return 1;
+	}
+	printf(tr("stopped watching %s: %llu marks, %llu losses, %llu scans asked; the journal is removed\n"), root,
+	       (unsigned long long)state.marks, (unsigned long long)state.losses, (unsigned long long)state.syncs);
 	return 0;
 }
 
@@ -870,13 +966,13 @@ int fzn_catalog_cli(int argc, char **argv, const char *program, fzn_rpc_t *node)
 	int scan = strcmp(cmd, "catalog-scan") == 0, list = strcmp(cmd, "catalog-list") == 0,
 	    diff = strcmp(cmd, "catalog-diff") == 0, restore = strcmp(cmd, "catalog-restore") == 0,
 	    grant = strcmp(cmd, "catalog-grant") == 0, grants = strcmp(cmd, "catalog-grants") == 0,
-	    pull = strcmp(cmd, "catalog-pull") == 0;
+	    pull = strcmp(cmd, "catalog-pull") == 0, watch = strcmp(cmd, "catalog-watch") == 0;
 
-	if (!scan && !list && !diff && !restore && !grant && !grants && !pull)
+	if (!scan && !list && !diff && !restore && !grant && !grants && !pull && !watch)
 		return -1;
 	if (program)
 		g_program = program;
-	if ((rc = parse(argc, argv, &o, list || restore || pull, scan, grant || grants || pull)) != 0) {
+	if ((rc = parse(argc, argv, &o, list || restore || pull, scan, grant || grants || pull, watch)) != 0) {
 		free(o.args);
 		return rc;
 	}
@@ -888,6 +984,7 @@ int fzn_catalog_cli(int argc, char **argv, const char *program, fzn_rpc_t *node)
 		rc = 1;
 	} else {
 		rc = scan      ? do_scan(&o)
+		     : watch   ? do_watch(&o)
 		     : list    ? do_list(&o)
 		     : diff    ? do_diff(&o)
 		     : restore ? do_restore(&o)

@@ -1,0 +1,80 @@
+# situ wire signature v4
+# schema: catalog_journal.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum record_kind : u8 unknown=error
+  head=1 mark=2 lost=3
+
+enum depth : u8 unknown=error
+  opened=1 changed=2 tree=3
+
+enum loss : u8 unknown=error
+  overflow=1 mounts=2 unwatched=3 full=4 stopped=5
+
+enum hearing : u8 unknown=error
+  fanotify=1 inotify=2
+
+enum op : u8 unknown=error
+  sync=1 trim=2
+
+struct answer size=46..4141
+  @0x0000   1         u8         ready  max=1
+  @0x0001   1         u8         complete  max=1
+  @0x0002   16        u8         session  big
+  @0x0012   8         u64        offset  big
+  @0x001a   1         hearing    how
+  @0x001b   8         u64        device  big
+  @0x0023   8         u64        inode  big
+  @0x002b   2         u16        root_len  big min=1 max=4096
+  @0x002d   1..4096   u8         root  sized-by=root_len
+
+struct ask size=9
+  @0x0000   1         op         what
+  @0x0001   8         u64        offset  big
+
+struct cut size=41
+  @0x0000   8         u8         magic  big
+  @0x0008   1         u8         form  must_eq=1
+  @0x0009   16        u8         session  big
+  @0x0019   8         u64        offset  big
+  @0x0021   8         u64        version  big
+
+struct head size=53..4148
+  @0x0000   8         u8         magic  big
+  @0x0008   1         u8         form  must_eq=1
+  @0x0009   16        u8         session  big
+  @0x0019   8         u64        base  big
+  @0x0021   1         hearing    how
+  @0x0022   8         u64        device  big
+  @0x002a   8         u64        inode  big
+  @0x0032   2         u16        root_len  big min=1 max=4096
+  @0x0034   1..4096   u8         root  sized-by=root_len
+
+struct lost size=1
+  @0x0000   1         loss       why
+
+struct mark size=5..65540
+  @0x0000   1         depth      kind
+  @0x0001   4         u32        path_len  big max=65535
+  @0x0005   0..65535  u8         path  sized-by=path_len
+
+struct record size=5..70005
+  @0x0000   1         record_kind what
+  @0x0001   4         u32        body_len  big max=70000
+  @0x0005   0..70000  u8         body  sized-by=body_len

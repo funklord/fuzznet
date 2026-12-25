@@ -126,6 +126,7 @@
 #include <fuzznet/file_catalog/file_catalog.h>
 #include <fuzznet/file_catalog/version.h>
 #include <fuzznet/file_catalog/sync.h>
+#include <fuzznet/file_catalog/journal.h>
 #include <fuzznet/cli/catalog_cli.h>
 #include <fuzznet/cli/tr.h>
 #include <fuzznet/node/stickers.h>
@@ -477,6 +478,7 @@
 #include "file_catalog/file_catalog.h"
 #include "file_catalog/version.h"
 #include "file_catalog/sync.h"
+#include "file_catalog/journal.h"
 #include "cli/catalog_cli.h"
 #include "cli/tr.h"
 #include "node/stickers.h"

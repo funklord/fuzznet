@@ -103082,3 +103082,182 @@ master the live script fails at a, `after 2 rounds the contact is 'Mum & Dad'`, 
 on the wire (a wire change, sec 924), which would let `host/name` and any other text a person
 writes past ASCII, and retire the escapes here; or whether each such field escapes as the
 contact's name now does.
+
+## 2072. The file catalog, stage 3: a change journal, so a rescan costs what changed, 2026-12-25 {#file-catalog-journal}
+
+Status:  settled 2026-12-25
+Decides: file-catalog-journal
+
+Dirigent task 45, sec 2049's and sec 2059's change journal: a scan stat()ed every path of
+the tree, so the ml350's 5.7 M files (818 GB, 52k changed a day, rsync 23 minutes) cost a
+walk of 5.7 M paths however little moved -- and the holder's estates are hundreds of
+machines.
+
+### The change journal, what it is
+
+    fuzznet catalog-watch --root ROOT [--store DIR] [--inotify]
+    fuzznet catalog-scan [--store DIR] [--digest-only] [--walk] ROOT
+
+`catalog-watch` (`fzn_file_catalog_watch`, `file_catalog/journal.h`, which the node or any
+program may run) hears the tree until it is stopped (SIGINT, SIGTERM; the library's caller
+sets a flag) and keeps `journal` in the store: marks of paths, each with a depth. A scan
+asks the watcher over `watch.sock` (in the store) what it has heard -- the watcher reads
+everything the kernel queued before it answers -- reads the marks since the **cut** the scan
+before it left (`journal.cut`: the watcher's session, an offset, the version that scan left
+newest), and reads again only those paths; everything else is the last version's. After its
+version (or none) stands it leaves its own cut, the offset its ask was answered with, and the
+watcher drops the records before it. The layout is `file_catalog/catalog_journal.situ`.
+**Kept only while asked**: the watcher removes its journal and socket when it stops, and a
+scan with no watcher walks the whole tree as before.
+
+**As sensitive as the catalog**: the journal names every path that moved -- mode 0600 in the
+0700 store; the socket is in the store too, and the watcher answers only its own user
+(SO_PEERCRED).
+
+### How the watcher hears
+
+- **fanotify** over the whole filesystem with file handles (`FAN_REPORT_DFID_NAME |
+  FAN_REPORT_FID`, `FAN_MARK_FILESYSTEM`) where the watcher may -- root (CAP_SYS_ADMIN, and
+  CAP_DAC_READ_SEARCH for `open_by_handle_at`). A handle is opened beneath the root's mount
+  and its path read back; what is not under the root is dropped. The watcher's own events are
+  dropped, and **the opens of the scan connected, from its ask until it goes** -- its reading,
+  no change; what that process writes is marked, and what it opened before its ask (a chattr
+  of its own) was read before the ask was answered. The first root run dropped every event of
+  the scan's process while it was connected and after: the test, which changes the tree in the
+  same process that scans it, saw no mark at all, and a program that writes and scans would
+  have lost its writes.
+- **inotify** otherwise, a watch on each directory (opened by descriptor, never through a
+  symlink, never on another filesystem, as the walk goes), at most `watches_max` (1 M by
+  default; the system's `fs.inotify.max_user_watches` too). A directory that cannot be watched
+  makes every scan walk until the watcher is begun again, and the command says to raise the
+  bound or run as root. Directories moved within the tree are followed by their cookie; one
+  moved out has its watches taken away.
+
+**Three depths of mark**: a name made, removed or moved marks the name `tree` (it and all
+under it walked again) and its directory `changed`; a write or an attribute set marks the
+path `changed` (read again, alone); **an open and close that wrote nothing marks it
+`opened`** -- because an inode flag set by `chattr` is told by no event at all (measured with
+inotifywait on ext4: `chattr +A` gave OPEN and CLOSE_NOWRITE, nothing else), and setting a
+flag needs an open. An `opened` path is stat()ed: where its inode, size, mtime, ctime, type and
+link count are the last version's, the entry is the last version's; otherwise it is read
+again. The ctime moves with every change to an inode, so this is sound -- but for a change
+inside the same tick of the coarse clock as the last stat, the hazard sec 2049's reuse of a
+file's bytes already takes.
+
+**Losses** -- the kernel's queue overflowed, a filesystem mounted or unmounted in the tree
+(`/proc/self/mountinfo` polled, only mount points under the root compared), a directory not
+watched, the journal past its bound (256 MiB of marks), the watcher stopped -- are a `lost`
+record: the next scan walks the tree whole and says why, and the one after it reads the
+journal again. The watcher keeps nothing after a loss until a scan asks, since that scan
+walks; its set of paths already marked (so each path is written once between two scans) is
+at most 256k paths, begun again at each ask (a path the scan has read may move again
+while it runs) and emptied past its bound.
+
+### The scan by the journal: the version a walk makes
+
+Three passes, the previous version read in its walk order each time, so memory holds the
+marks and what was read again, never the tree:
+1. The last version read once: **what it could not read is marked again** (a walk would
+   try again; a directory's names unread is a `tree` mark), and the inode of every name of
+   more than one at or under a mark is **touched**.
+2. Each mark in the walk's order read as the walk reads a path -- the same `visit` -- into a
+   region: a path gone, or under what is now a symlink or no directory, is nothing at or
+   under it; another filesystem's is not entered; a `tree` mark walked whole. **A directory
+   read alone whose type, mode, owner, extended attributes or mount moved -- or whose names
+   cannot be read -- is walked whole**: what may be read under it is decided there (a `chmod
+   0300` made its file unreadable to a walk, and a copy would have kept it). Each name of more
+   than one read here touches its inode.
+3. The new version written: the last version's entries where no mark is, the regions where
+   they are. **An entry whose inode was touched is read again although nothing marked it**:
+   `link()` and `unlink()` change the link count of every other name of the inode, and
+   writing through one name changes the bytes of all, and no watch of the others' directories
+   says so (inotify gave no ATTRIB on the first name for a `ln` beside it). Link groups are
+   numbered in the walk's order as a walk numbers them, and owners' names are looked up as a
+   walk looks them up (a failed lookup keeping the last version's, sec 2061).
+
+Where the marks read again reach half the paths of the last version (counted by the first
+pass; a reader knows its count only at its end) the scan walks instead
+(`the marks reached half the tree`), which bounds what the second pass holds.
+
+**What differs from a walk, by decision -- extended here, the holder's to overturn**: an
+entry copied keeps the access time of the stat that last read it. Atime alone is no state
+(the holder, sec 2049), and reading it again for every path is the walk this avoids.
+
+**After a walk, one scan stats every path** under inotify: the walk opened every file and
+directory, so each is an `opened` mark; it stats, reads no byte, and the scan after it stats
+only what moved. fanotify drops the scan's own events and has no such scan.
+
+`catalog-scan --walk` walks whatever the journal says (`fzn_file_catalog_scan_walk`); with a
+watcher it still leaves the cut. `catalog-scan` says which it did: `read by the journal: N
+paths marked, M stat()ed`, or `walked the whole tree, M paths stat()ed: WHY`.
+
+### The change journal measured
+
+`live_file_catalog_journal.py --measure 200000` on the ml350, tmpfs, inotify, at a load of 110
+to 125 (other sessions' suites): 200,000 files of a few bytes in 200 directories, scanned,
+watched, scanned twice (the cut; the walk's opens), then 1% of the files (2000) appended to.
+**By the journal: 2001 paths stat()ed, 31.6 s. A walk of the same tree with another 1%
+changed: 200,201 stat()ed, 78.9 s.** The stats fell a hundredfold, the time 2.5 times: what
+is left is the version itself -- the last one read whole three times, its chain hashed each
+time, and a new one of 200,000 entries written and hashed -- which these runs did not time
+apart; the version as a delta is the next step (below). The first run of the measurement walked
+(`the marks reached half the tree`): the bound was 1024, the reader's count read before it had
+counted, now fixed and tested.
+
+### The change journal tested
+
+`catalog_journal_test`, 40 checks, a watcher in a child process beside the scans, on tmpfs and
+on ext4 (where flags and user.* attributes can be set): a scan with no watcher, and the first
+one a watcher hears for, walk and say why; the walk's opens stat()ed and nothing read; an
+unchanged tree stat()s at most the root; a file read makes no version. Then each change -- a
+file and a filled directory made, a file and a directory moved, files and a directory
+removed, a mode, times, a user.* attribute and an inode flag set alone, bytes appended, a name
+added to an inode and one taken from another, bytes written under a third name, a directory
+made unreadable (`chmod 0300`), a symlink made a directory, a name made in a directory
+nothing else changed in, a directory moved over an empty one of the same mode and owner --
+read by the journal into version 2, stat()ing under half the paths; **a walk after it writes
+nothing, and a walk into a store of its own makes a version equal entry by entry in every bit
+a version is made for** (`fzn_file_catalog_differs`, link groups included); the changes
+undone, the same again. The kernel's queue overflowed (the watcher stopped by SIGSTOP while
+9000 files are made, 18500 under fanotify): the scan walks saying so, the next reads the
+journal again; 1200 of those 9000 files changed are read by the journal (the bound of half
+the tree was first taken from a reader's count before it had read anything, so 1024: the 200k
+measurement walked); and it agrees with a walk. A path written before a scan's ask and again between
+its ask and its cut is marked for the next scan (the watcher's memory of what it marked began
+again only at a trim until this test: the second write went unmarked). A second watcher of a store refused BUSY, one of
+another root refused; stopped by SIGTERM it leaves no journal and no socket, and the next scan
+walks; a journal past its bound walks (`full`); a directory not watched (a bound of two
+watches) walks every scan; the journal 0600, the socket others cannot reach; its log entries
+asserted by subsystem and level. `tool/live_file_catalog_journal.py` (in `make livecheck`):
+the same changes through the command line, `catalog-scan --walk` after the journal's scan
+saying no new version, a fresh store's walk listed path by path the same as the journal's
+version by `catalog-list`, Python's os.lstat agreeing in type, mode and size -- a witness that
+is not the catalog's code; the overflow; the clean stop. **At master it fails at once**:
+`fuzznet: no command catalog-watch`, `catalog-scan does not take --walk`. As root, `make
+catalog-root-check` runs both with `--fanotify` in a hull machine on ext4 (sec 2061's): 37
+checks (no bound of watches under fanotify) and the live script pass there, a chattr told by
+fanotify's opens -- after the run that dropped the scanning process's writes (above) failed
+eight checks.
+
+Sabotage: thirteen `file-catalog-journal-*` entries, each applied by hand and caught by
+`catalog_journal_test` -- another name of a touched inode not read again, a name taken from
+an inode not touching its others, a directory whose mode moved read alone, a made name not
+marking its directory, a made or moved-in name read alone and not walked (caught only by the
+directory moved over an empty one: a new directory is walked anyway, having no entry before),
+the kernel's overflow unheard, a loss read past, a watcher kept quiet past the ask after a
+loss, opens not marked (caught where a flag can be set: ext4, not tmpfs), the journal 0644,
+the journal left behind, the watcher's set of marked paths kept past an ask, the bound of half the tree
+fixed at 1024. The first two runs of the parent and moved-in entries survived, which
+is what the two last cases of the changes were written for.
+
+### What the change journal leaves
+
+- **The node running the watcher** for diskcfgd-backup's host and stores (the library call is
+  there; nothing in fuzznetd starts it), and the scan by the journal stepped in the daemon
+  when a puller asks (sec 2059's "both ways").
+- **The version as a delta**: the scan now stats what changed, but it still reads the last
+  version whole three times and writes a whole new one, about 200 bytes a path.
+- fanotify's handles of what is outside the root are each opened to be dropped; a cache of
+  directories outside it would spare that on a busy filesystem.
+- As a user who is not root, readability under a directory can change with no event at all
+  (the scanning user put in or taken out of a group); a walk now and then catches it.

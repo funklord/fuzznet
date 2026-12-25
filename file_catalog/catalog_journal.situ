@@ -1,0 +1,130 @@
+// A FILE CATALOG'S CHANGE JOURNAL, project.md sec 2072: what moved in a
+// tree between two scans, kept by `catalog-watch` while it runs, so that a
+// scan stats what changed rather than the whole tree. Three things, each in
+// the store beside the versions, mode 0600, the store's owner's alone:
+//
+//   `journal`, written by the watcher: a run of records, each a `record`
+//   frame -- a head first, then marks and losses as they are met. OFFSET
+//   counts the bytes of records after the head from the session's first,
+//   so a journal cut short at its front (BASE) keeps the offsets a scan
+//   remembers.
+//
+//   `journal.cut`, written by a scan once its version is in place: the
+//   session and offset its walk began from, and the version that walk
+//   left newest -- where the next scan reads the journal from.
+//
+//   the watcher's socket, `watch.sock`: a scan's `ask` and the watcher's
+//   `answer`, each after its length as two bytes big-endian.
+//
+// `_journal`, so the generated file's name meets no source's.
+
+target buffer;
+endian big;
+
+enum record_kind : u8 {
+	head    = 1,
+	mark    = 2,
+	lost    = 3,
+	default = error,
+}
+
+// WHAT A MARK ASKS OF THE NEXT SCAN at PATH: `opened`, a stat, as the path
+// was only opened and closed -- its inode flags change that way and say
+// nothing (`chattr`), and the stat's ctime tells whether anything moved;
+// `changed`, the path read again, as something of it was written or set;
+// `tree`, the path and everything under it walked again, as a name came,
+// went or moved there.
+enum depth : u8 {
+	opened  = 1,
+	changed = 2,
+	tree    = 3,
+	default = error,
+}
+
+// WHY THE JOURNAL CANNOT SAY WHAT MOVED from here on, until a scan has
+// walked the tree whole: the kernel's queue overflowed, a filesystem was
+// mounted or unmounted, a directory could not be watched, the journal grew
+// past its bound, the watcher stopped.
+enum loss : u8 {
+	overflow  = 1,
+	mounts    = 2,
+	unwatched = 3,
+	full      = 4,
+	stopped   = 5,
+	default   = error,
+}
+
+// HOW THE WATCHER HEARS: fanotify over the whole filesystem, or an inotify
+// watch on each directory.
+enum hearing : u8 {
+	fanotify = 1,
+	inotify  = 2,
+	default  = error,
+}
+
+struct record {
+	record_kind what;
+	u32  body_len [max = 70000];
+	u8   body[body_len];
+}
+
+// MAGIC is "FZNFCJN" and a newline. SESSION is the watcher's, new each time
+// one begins; BASE the offset of the first record after this head; ROOT the
+// tree watched, DEVICE and INODE its directory's.
+struct head {
+	u8   magic[8];
+	u8   form [must_eq = 1];
+	u8   session[16];
+	u64  base;
+	hearing how;
+	u64  device;
+	u64  inode;
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+}
+
+// PATH relative to the root, its parts joined by `/`, empty for the root.
+struct mark {
+	depth kind;
+	u32  path_len [max = 65535];
+	u8   path[path_len];
+}
+
+struct lost {
+	loss why;
+}
+
+// MAGIC is "FZNFCUT" and a newline: where the next scan reads from.
+struct cut {
+	u8   magic[8];
+	u8   form [must_eq = 1];
+	u8   session[16];
+	u64  offset;
+	u64  version;
+}
+
+enum op : u8 {
+	sync    = 1, // what the watcher has heard so far, written; where it ends
+	trim    = 2, // records before OFFSET no longer wanted
+	default = error,
+}
+
+struct ask {
+	op   what;
+	u64  offset;
+}
+
+// The watcher's answer to either: READY 0 while it is still setting its
+// watches; COMPLETE 0 while some directory is not watched; OFFSET where the
+// journal ends, everything heard before the ask written before it.
+struct answer {
+	u8   ready [max = 1];
+	u8   complete [max = 1];
+	u8   session[16];
+	u64  offset;
+	hearing how;
+	u64  device;
+	u64  inode;
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+}

@@ -16,7 +16,11 @@ reading of the two trees is the comparison. Then `file_catalog_test` runs there 
 the suite's own checks over the kinds only root can make (its devices). Last, the owners'
 names with the machine's passwd and group files gone a moment -- moved away in the guest's
 own overlay, as a rewrite or a directory service down leaves them: a scan of the unchanged
-tree must make no version and keep `root` as the name (sec 2061).
+tree must make no version and keep `root` as the name (sec 2061). And the change journal as
+root, sec 2072: `catalog_journal_test --fanotify` (beside file_catalog_test) and
+`tool/live_file_catalog_journal.py --fanotify`, the watcher hearing the whole ext4 filesystem
+by fanotify, each kind of change -- an inode flag set by chattr among them -- read by the
+journal into the version a walk makes.
 
 BOUNDED FROM INSIDE: the guest's run of the live test has 300 s; the machine's `hull run`
 has DEADLINE_S, under `timeout`; what still runs in this run's scratch afterwards -- a
@@ -37,7 +41,7 @@ TOOL = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOL)
 from hull_nat import stop_stragglers  # noqa: E402
 
-DEADLINE_S = 780
+DEADLINE_S = 1200
 GUEST_S = 300
 IMAGE = "/tmp/fzn-file-catalog.ext4"
 MOUNT = "/mnt/fzn-file-catalog"
@@ -120,6 +124,22 @@ def guest(fuzznet, unit_test, volume):
 				if why:
 					result["ok"] = False
 					result["why"] = why
+			journal_test = os.path.join(os.path.dirname(unit_test), "catalog_journal_test")
+			for name, argv in (("catalog_journal_test --fanotify", [journal_test, "--fanotify"]),
+			                   ("live_file_catalog_journal.py --fanotify",
+			                    ["python3", os.path.join(TOOL, "live_file_catalog_journal.py"), "--fanotify",
+			                     fuzznet])):
+				if not result["ok"]:
+					break
+				try:
+					r = subprocess.run(argv, capture_output=True, text=True, timeout=GUEST_S, env=env)
+					said.append(r.stdout[-4000:] + r.stderr[-4000:])
+					if r.returncode:
+						result["ok"] = False
+						result["why"] = "%s answered %d as root" % (name, r.returncode)
+				except subprocess.TimeoutExpired:
+					result["ok"] = False
+					result["why"] = "%s ran past %d s" % (name, GUEST_S)
 			step(["umount", MOUNT])
 	except Exception as e:  # noqa: BLE001 -- whatever stops the guest is what the host must hear
 		result["why"] = "the guest stopped: %r" % e

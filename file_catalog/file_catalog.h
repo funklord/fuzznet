@@ -3,8 +3,8 @@
  * every attribute of every path, and its bytes by reference into the
  * blob store -- kept as versions, each made by a scan the owner asked
  * for, queryable over history and restored exactly into an empty
- * directory. Stage 1 of dirigent task 45: local only; the sync between
- * hosts, encryption and change journals are later stages (sec 2049).
+ * directory. Stage 1 of dirigent task 45 (sec 2049); its pull between
+ * hosts is sync.h (sec 2056), its change journal journal.h (sec 2072).
  *
  * NOT `catalog/`, which is the media library's attribute catalogue (sec
  * 144, 314): one word per concept, and a file catalog is a different one.
@@ -237,6 +237,11 @@ void fzn_file_catalog_reader_close(fzn_file_catalog_reader_t *r);
  * and ends it INCOMPLETE, the version written all the same. */
 typedef struct fzn_file_catalog_scan_result {
 	uint64_t number, entries, unread, changed, removed, pieces_put, reused, bytes_read;
+	/* THE JOURNAL'S PART (sec 2072): the paths stat()ed, the marks read, and
+	 * why the tree was walked whole -- FZN_FILE_CATALOG_WALK_JOURNALED (0)
+	 * where it was not, `lost` saying why for WALK_LOST (journal.h). */
+	uint64_t visited, marks;
+	int walk_why, lost;
 } fzn_file_catalog_scan_result_t;
 
 typedef void (*fzn_file_catalog_unread_fn)(void *ctx, const char *path, int step, int error);
@@ -244,6 +249,15 @@ typedef void (*fzn_file_catalog_unread_fn)(void *ctx, const char *path, int step
 fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, const char *root, int digest_only,
                                              fzn_file_catalog_unread_fn unread, void *ctx,
                                              fzn_file_catalog_scan_result_t *result);
+
+/* A SCAN THAT READS THE CHANGE JOURNAL where a watcher keeps one (sec 2072):
+ * `fzn_file_catalog_scan` stats only the paths marked since the last scan
+ * and their directories, and makes the version a walk would; it walks the
+ * whole tree where the journal cannot say. This one walks whatever the
+ * journal says, and leaves the cut for the next as the other does. */
+fzn_file_catalog_err_t fzn_file_catalog_scan_walk(fzn_file_catalog_store_t *store, const char *root, int digest_only,
+                                                  fzn_file_catalog_unread_fn unread, void *ctx,
+                                                  fzn_file_catalog_scan_result_t *result);
 
 /* WHAT A RESTORE COULD NOT SET, one call each: the path, which attribute,
  * a detail (an extended attribute's name), and the system's error number,

@@ -94,6 +94,7 @@
 #include "../../node/shelf.h"
 #include "../../node/files.h"
 #include "../../file_catalog/file_catalog.h"
+#include "../../file_catalog/journal.h"
 #endif
 #include "../../record/exchange.h"
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -335,6 +336,7 @@ static const char *r_follow(int v) { return fzn_fork_follow_result_str((fzn_fork
 static const char *r_shelf(int v) { return fzn_node_shelf_err_str((fzn_node_shelf_err_t)v); }
 static const char *r_files(int v) { return fzn_node_files_err_str((fzn_node_files_err_t)v); }
 static const char *r_file_catalog(int v) { return fzn_file_catalog_err_str((fzn_file_catalog_err_t)v); }
+static const char *r_walk_why(int v) { return fzn_file_catalog_walk_why_str(v, 0); }
 #endif
 #ifdef FZN_LOG_FILE_ON
 static const char *r_logger(int v) { return fzn_logger_err_str((fzn_logger_err_t)v); }
@@ -475,6 +477,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_node_shelf_err_str", r_shelf, 9 },
 	{ "fzn_node_files_err_str", r_files, 14 },
 	{ "fzn_file_catalog_err_str", r_file_catalog, 11 },
+	{ "fzn_file_catalog_walk_why_str", r_walk_why, 11 },
 #endif
 #ifdef FZN_LOG_FILE_ON
 	{ "fzn_logger_err_str", r_logger, 4 },
