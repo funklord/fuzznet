@@ -632,13 +632,17 @@ static int node_peer_shares(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
 			at = end < rest_len ? end + 1 : end;
 			rows++;
 			if (!comma) continue;
-			const size_t name_len = (size_t)(comma - e);
+			size_t name_len = (size_t)(comma - e);
 			if (!node_number(comma + 1, e_len - name_len - 1, &level_at, &level) ||
 			    level > FZN_RPC_LOCATION_PRECISION_MAX)
 				continue;
+			/* THE NAME ONE ESCAPED WORD, sec 2037, read back. */
+			char plain[FZN_CONTACT_NAME_MAX];
+			const char *named = e;
+			if (fzn_contact_name_word((const uint8_t *)e, name_len, plain, &name_len)) named = plain;
 			for (size_t i = 0; i < out->count; i++) {
 				fzn_rpc_peer_list_entry_t *p = &out->entries[i];
-				if (p->name_len != name_len || memcmp(p->name, e, name_len) != 0) continue;
+				if (p->name_len != name_len || memcmp(p->name, named, name_len) != 0) continue;
 				p->share_location = 1;
 				p->share_precision = (uint8_t)level;
 				break;
@@ -2392,7 +2396,8 @@ static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 /* A REQUEST OF ONE CONTACT, op `op` with WHO: 0 where WHO is no word the
  * schema carries, and the verb is asked. */
 static size_t rest_who(uint8_t *req, uint8_t op, const char *who, size_t who_len) {
-	if (!who_len || who_len > 64 || memchr(who, ' ', who_len)) return 0;
+	/* A NAME'S SPACE CARRIED, sec 2037: the node escapes it into its verb. */
+	if (!who_len || who_len > 64 || node_stray_space(who, who_len)) return 0;
 	req[0] = FZN_CMD_CONTACTS;
 	req[1] = op;
 	req[2] = (uint8_t)who_len;
@@ -3602,6 +3607,11 @@ static int node_shares_out_text(fzn_rpc_t *c, fzn_rpc_notes_shares_resp_t *out) 
 			}
 			fzn_rpc_notes_shares_entry_t *r = &out->entries[out->count++];
 			memcpy(r->subtree, subtree, 32);
+			/* A NAME ONE ESCAPED WORD, sec 2037, read back; a key as it stands. */
+			char plain[FZN_CONTACT_NAME_MAX];
+			size_t plain_len = 0;
+			if (who_len != NODE_WHO_MAX && fzn_contact_name_word((const uint8_t *)who, who_len, plain, &plain_len))
+				who = plain, who_len = plain_len;
 			const size_t keep = who_len > FZN_RPC_PEER_NAME_MAX ? FZN_RPC_PEER_NAME_MAX : who_len;
 			memcpy(r->peer, who, keep);
 			r->peer_len = keep;
@@ -3745,7 +3755,13 @@ static int node_notes_shares(fzn_rpc_t *c, fzn_rpc_notes_shares_resp_t *out) {
 				return unreadable(c);
 			const int contact = f_len == 7 && memcmp(f, "contact", 7) == 0;
 			const int gone = f_len == 4 && memcmp(f, "gone", 4) == 0;
-			if (!node_field(&q, stop, &f, &f_len) || f_len > FZN_RPC_PEER_NAME_MAX) return unreadable(c);
+			if (!node_field(&q, stop, &f, &f_len) || f_len > FZN_CONTACT_NAME_WORD_MAX) return unreadable(c);
+			/* A NAME ONE ESCAPED WORD, sec 2037, read back. */
+			char plain[FZN_CONTACT_NAME_MAX];
+			size_t plain_len = 0;
+			if (contact && fzn_contact_name_word((const uint8_t *)f, f_len, plain, &plain_len))
+				f = plain, f_len = plain_len;
+			if (f_len > FZN_RPC_PEER_NAME_MAX) return unreadable(c);
 			if ((!contact && !gone) || n_sharers >= FZN_RPC_NOTES_SHARES_LIST_MAX) continue;
 			memcpy(sharers[n_sharers], key, 32);
 			const size_t name_len = contact ? f_len : 0;
@@ -6148,11 +6164,11 @@ static int node_location_share(fzn_rpc_t *c, const char *peer, size_t peer_len, 
 /* `fetch stream location WHO`: asked at once of WHO's hosts; what they
  * answer is read later, as the clients' fetch is. */
 static int node_location_fetch(fzn_rpc_t *c, const char *target, size_t target_len) {
-	if (!target_len || !node_who_fits(target_len) || memchr(target, ' ', target_len))
+	if (!target_len || !node_who_fits(target_len) || node_stray_space(target, target_len))
 		return encode_failed(c);
 	char arg[64 + NODE_WORD_MAX];
 	return node_ack(c, "fetch", arg,
-	                snprintf(arg, sizeof arg, "stream location %.*s", (int)target_len, target));
+	                snprintf(arg, sizeof arg, "stream location %s", node_who_word(target, target_len)));
 }
 
 /* A file fetched through fuzznetd (sec 284): `fetch file REF`, the whole
@@ -7078,8 +7094,8 @@ static int node_file_share(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LE
 	}
 	const size_t to_len = strlen(to);
 	const size_t name_len = to[0] == '@' ? to_len - 1 : to_len;
-	if (!name_len || !node_who_fits(name_len) || memchr(to, ' ', to_len)) return encode_failed(c);
-	const int n = snprintf(arg, sizeof arg, "file %s %s", hex, to);
+	if (!name_len || !node_who_fits(name_len) || node_stray_space(to, to_len)) return encode_failed(c);
+	const int n = snprintf(arg, sizeof arg, "file %s %s", hex, node_who_word(to, to_len));
 	return fzn_rpc_node(c, share ? "grant" : "revoke", arg, (size_t)n, &rest, &rest_len);
 }
 
@@ -7218,8 +7234,9 @@ int fzn_rpc_file_share(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], 
 	int text = 0;
 	const size_t to_len = to ? strlen(to) : 0;
 	const size_t name_len = to && to[0] == '@' ? to_len - 1 : to_len;
-	/* REFUSED HERE AS IN TEXT: a name the verb could not carry. */
-	if (to && (!name_len || !node_who_fits(name_len) || memchr(to, ' ', to_len))) return encode_failed(c);
+	/* REFUSED HERE AS IN TEXT: a name the verb could not carry; a name's
+	 * space is carried, sec 2037, the node escaping it into its verb. */
+	if (to && (!name_len || !node_who_fits(name_len) || node_stray_space(to, to_len))) return encode_failed(c);
 	if (to_len > 33) return node_file_share(c, root, to, share);
 	req[0] = FZN_CMD_FILES;
 	req[1] = FZN_FILES_LOCAL_OP_SHARE;
@@ -7258,12 +7275,12 @@ static int file_shared_with_text(fzn_rpc_t *c, const char *contact, fzn_rpc_root
                                  size_t *count) {
 	*count = 0;
 	const size_t contact_len = contact ? strlen(contact) : 0;
-	if (!contact_len || !node_who_fits(contact_len) || memchr(contact, ' ', contact_len))
+	if (!contact_len || !node_who_fits(contact_len) || node_stray_space(contact, contact_len))
 		return encode_failed(c);
 	size_t from = 0;
 	for (unsigned page = 0; page < (1u << 16); page++) {
-		char arg[24 + NODE_WHO_MAX + 24];
-		const int arg_len = snprintf(arg, sizeof arg, "file shared %s %zu", contact, from);
+		char arg[24 + NODE_WORD_MAX + 64 + 24];
+		const int arg_len = snprintf(arg, sizeof arg, "file shared %s %zu", node_who_word(contact, contact_len), from);
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, total = 0, start = 0, listed = 0;
 		int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
@@ -11188,7 +11205,10 @@ static uint8_t call_outcome_of(const char *w, size_t n) {
 int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_call_past_t *out, size_t cap,
                          size_t *count) {
 	*count = 0;
-	if (!who || !who_len || who_len > FZN_RPC_PEER_NAME_MAX || memchr(who, ' ', who_len) || (cap && !out))
+	/* A NAME'S SPACE CARRIED, sec 2037: in binary its bytes, in text escaped.
+	 * Refused, the calls with "Our Bob" were missing from the conversation
+	 * with nothing said. */
+	if (!who || !who_len || who_len > FZN_RPC_PEER_NAME_MAX || node_stray_space(who, who_len) || (cap && !out))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a contact is asked by its name");
 	/* IN BINARY FIRST, sec 1255: by the name, a row a call. */
 	{
@@ -13274,14 +13294,14 @@ static int node_location_hosts(fzn_rpc_t *c, const char *origin, size_t origin_l
 		*n = 1;
 		return FZN_RPC_OK;
 	}
-	if (!node_who_fits(origin_len) || memchr(origin, ' ', origin_len))
+	if (!node_who_fits(origin_len) || node_stray_space(origin, origin_len))
 		return node_unasked(c, FZN_RPC_ERR_NO_PEER, "no such contact");
 	size_t from = 0;
 	/* EVERY PAGE, however many: each must move `from` on, or the reading
 	 * ends (sec 1825; it stopped after sixteen). */
 	for (;;) {
-		char arg[16 + NODE_WHO_MAX + 24];
-		const int arg_len = snprintf(arg, sizeof arg, "device %.*s %zu", (int)origin_len, origin, from);
+		char arg[16 + NODE_WORD_MAX + 64 + 24];
+		const int arg_len = snprintf(arg, sizeof arg, "device %s %zu", node_who_word(origin, origin_len), from);
 		int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
 		if (rc != FZN_RPC_OK) return rc;
 		/* `ok TOTAL FROM KEY,ADDRESS,PORT ...` */
@@ -13314,7 +13334,7 @@ int fzn_rpc_contact_hosts(fzn_rpc_t *c, const char *who, size_t who_len, char ho
 	if (!cap) return node_unasked(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "no room for a host");
 	/* A CONTACT'S IN BINARY, sec 2000; this host's own is its identity,
 	 * asked by the identity category. */
-	if (who_len && node_who_fits(who_len) && !memchr(who, ' ', who_len)) {
+	if (who_len && node_who_fits(who_len) && !node_stray_space(who, who_len)) {
 		uint8_t req[3 + 64];
 		struct rest_hosts h = {hosts, cap, 0};
 		int text = 0;
@@ -14444,7 +14464,7 @@ int fzn_rpc_location_show(fzn_rpc_t *c, const char *origin, size_t origin_len,
 
 int fzn_rpc_location_fetch(fzn_rpc_t *c, const char *target, size_t target_len) {
 	uint8_t req[3 + 64];
-	if (!target_len || !node_who_fits(target_len) || memchr(target, ' ', target_len))
+	if (!target_len || !node_who_fits(target_len) || node_stray_space(target, target_len))
 		return encode_failed(c);
 	const size_t n = rest_who(req, FZN_CONTACTS_LOCAL_OP_FETCH, target, target_len);
 	int text = 0;
@@ -23719,7 +23739,7 @@ int fzn_rpc_file_shared_with(fzn_rpc_t *c, const char *contact, fzn_rpc_root_t *
 	int text = 0;
 	*count = 0;
 	const size_t contact_len = contact ? strlen(contact) : 0;
-	if (!contact_len || !node_who_fits(contact_len) || memchr(contact, ' ', contact_len))
+	if (!contact_len || !node_who_fits(contact_len) || node_stray_space(contact, contact_len))
 		return encode_failed(c);
 	ask[0] = FZN_CMD_FILES;
 	ask[1] = FZN_FILES_LOCAL_OP_SHARED_WITH;

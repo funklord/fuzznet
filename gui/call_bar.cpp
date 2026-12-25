@@ -449,7 +449,8 @@ void fzn_call_bar::log(const QString &line)
 
 bool fzn_call_bar::ring(const QString &who, unsigned kinds)
 {
-	const QByteArray w = who.toUtf8();
+	/* ONE CONTACT OR GROUP, a comma in its name escaped (sec 2037). */
+	const QByteArray w = fzn_gui_one_callee(who.toUtf8());
 	char id[FZN_RPC_ID_HEX + 1];
 
 	if (who.isEmpty()

@@ -92,6 +92,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "add call nobody audio"))
 		return (size_t)snprintf(reply, cap, "error no such contact: nobody\n");
+	/* ONE CONTACT WHOSE NAME HOLDS A COMMA, sec 2037: one escaped word. */
+	if (!strcmp(line, "add call Berg%2c%20Ana audio"))
+		return (size_t)snprintf(reply, cap, "error Berg, Ana is no contact whose host is reached\n");
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
 }
 
@@ -147,6 +150,8 @@ int main(int argc, char **argv)
 	snprintf(ended_out, sizeof ended_out, "declined");
 	CHECK(v.refresh() && v.status() == "The call with bob ended: declined.", "a declined call was not said so");
 	CHECK(!v.call("nobody", false) && v.status() == "no such contact: nobody", "a refused call was not said");
+	CHECK(!v.call("Berg, Ana", false) && v.status() == "Berg, Ana is no contact whose host is reached",
+	      "a contact whose name holds a comma was rung as two, not as one escaped word");
 
 	/* MISSED: rang in here and the caller gave up. */
 	snprintf(live, sizeof live, "1 " IN ",ringing-in,1,-");

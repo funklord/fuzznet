@@ -22,8 +22,10 @@
  * A NAME IS TEXT AS A PERSON WRITES IT, sec 2017: 1 to 32 bytes of UTF-8,
  * spaces and all -- "Our family" -- with nothing that breaks a line or a
  * listing, shows as another name, or begins an escape: no control character,
- * line separator or bidirectional control, no `%`, no space at either end,
- * and no `@` first. In a text verb a name is one word, %XX-escaped as
+ * line separator or bidirectional control, nothing invisible -- a format
+ * character, sec 2037, but the joiner and tags emoji are written with -- no
+ * `%`, no space at either end, and no `@` first. Not normalised: the bytes
+ * typed are the name (sec 2037 says why). In a text verb a name is one word, %XX-escaped as
  * local/escape.h escapes (a space `%20`); in binary it is its bytes. The same
  * rule in fuzzypickles, which takes it from here.
  */
@@ -79,6 +81,15 @@ int fzn_contact_name_word(const uint8_t *word, size_t n, char out[FZN_CONTACT_NA
  * Its length, or 0 where it did not fit. At most FZN_CONTACT_NAME_WORD_MAX. */
 size_t fzn_contact_name_escape(const char *name, size_t len, char *out, size_t cap);
 #define FZN_CONTACT_NAME_WORD_MAX (3u * FZN_CONTACT_NAME_MAX)
+
+/* A CONTACT OR A GROUP AS ONE WORD of a verb's line, from what a binary
+ * request carried, sec 2037: a name -- a group's after its `@` -- escaped
+ * as above, and a key, an id or a word already escaped as it stands, into
+ * `out`, `cap` bytes with its NUL. Its length; 0 for what no line carries
+ * as one word (empty, a space or a line break that is no name's) or what
+ * did not fit. FZN_CONTACT_WHO_WORD_MAX holds any of them. */
+size_t fzn_contact_who_word(const uint8_t *w, size_t n, char *out, size_t cap);
+#define FZN_CONTACT_WHO_WORD_MAX (2u + FZN_CONTACT_NAME_WORD_MAX + 64u)
 
 /* THE NAME THE `nth` (from 1) OF SEVERAL GROUPS CALLED `name` GOES BY, sec 890:
  * `name` itself for the first, `name_N` for the rest, `name` cut to fit, into

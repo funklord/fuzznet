@@ -854,7 +854,9 @@ void fzn_estate_tree::read_alone()
 			m_alone->setText(tr("Only this device is in charge. Were it lost, no other could take it out or let a new one in. "
 			                    "Put %1 in charge too, and either can.")
 			                         .arg(machine_name(machine_key(*offer))));
-			m_alone_put->setText(tr("Put %1 in charge").arg(machine_name(machine_key(*offer))));
+			/* A `&` in the name shown, not read as the button's key mark. */
+			m_alone_put->setText(
+			        tr("Put %1 in charge").arg(machine_name(machine_key(*offer)).replace(QLatin1Char('&'), QStringLiteral("&&"))));
 		} else if (offer) {
 			m_alone->setText(tr("Only %1 is in charge. Were it lost, no other device could take it out or let a new one in: "
 			                    "put this device in charge too, there.")

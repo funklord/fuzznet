@@ -3655,15 +3655,21 @@ static size_t list_shares(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 		return 0;
 	used = (size_t)m;
 	for (i = from; i < count; i++) {
-		char who[FZN_PUBKEY_LEN * 2u + 4u], name[FZN_PUBKEY_LEN * 2u + 1u];
+		char who[FZN_CONTACT_NAME_WORD_MAX + FZN_PUBKEY_LEN * 2u + 4u], name[FZN_PUBKEY_LEN * 2u + 1u];
 		size_t who_len = 0, name_len = 0;
 		int to = 0, catch_up = 0;
 
 		share_fact(n, &all[i], &to, &catch_up, name, &name_len);
 		if (to == 1)
 			who[who_len++] = '@';
-		memcpy(who + who_len, name, name_len);
-		who_len += name_len;
+		/* A NAME ONE ESCAPED WORD, sec 2037, as `list contact` writes it:
+		 * raw, "Our Bob" ended the row at `Our`. A key as it stands. */
+		if (to == 2) {
+			memcpy(who + who_len, name, name_len);
+			who_len += name_len;
+		} else {
+			who_len += fzn_contact_name_escape(name, name_len, who + who_len, sizeof(who) - who_len);
+		}
 		if (to == 1) {
 			who[who_len++] = ',';
 			who[who_len++] = catch_up ? '1' : '0';
@@ -4372,20 +4378,19 @@ static size_t list_sharers(fzn_node_notes_t *n, const uint8_t *at, size_t left, 
 		return 0;
 	used = (size_t)m;
 	for (i = from; i < count; i++) {
-		char name[FZN_CONTACT_NAME_MAX + 1u], who[FZN_CONTACT_NAME_MAX + 2u];
-		size_t name_len = 0, who_len = 1u;
+		char name[FZN_CONTACT_NAME_MAX + 1u], who[FZN_CONTACT_NAME_WORD_MAX + 2u];
+		size_t name_len = 0, who_len = 1u, e;
 		const int k = sharer_fact(n, sharers_held[i], name, &name_len);
 		const char *kind = KIND[k];
 
-		/* A CONTACT by its name, a group member as `@GROUP`, else `-`. */
+		/* A CONTACT by its name, a group member as `@GROUP`, else `-`; a
+		 * name one escaped word, sec 2037. */
 		who[0] = '-';
-		if (k == 0) {
-			memcpy(who, name, name_len);
-			who_len = name_len;
-		} else if (k == 1 && name_len) {
+		if (k == 0 && (e = fzn_contact_name_escape(name, name_len, who, sizeof(who))) != 0u) {
+			who_len = e;
+		} else if (k == 1 && name_len && (e = fzn_contact_name_escape(name, name_len, who + 1, sizeof(who) - 1u)) != 0u) {
 			who[0] = '@';
-			memcpy(who + 1, name, name_len);
-			who_len = 1u + name_len;
+			who_len = 1u + e;
 		}
 		if (limit - used < 1u + ID_HEX + 1u + strlen(kind) + 1u + who_len)
 			break;
@@ -4909,8 +4914,19 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 		hex_of(fzn_notes_local_share_subtree_ptr(b), FZN_TREE_ID_LEN, (char *)arg);
 		used = 2u * FZN_TREE_ID_LEN;
 		arg[used++] = ' ';
-		memcpy(arg + used, fzn_notes_local_share_name_ptr(b), fzn_notes_local_share_name_len(b));
-		used += fzn_notes_local_share_name_len(b);
+		/* THE NAME ONE ESCAPED WORD, sec 2037: copied raw, "Our family"
+		 * was the group `Our` and a stray word, and the share answered its
+		 * usage (fuzzypickles 20261225T0038Z). */
+		{
+			const size_t k = fzn_contact_who_word(fzn_notes_local_share_name_ptr(b),
+			                                      fzn_notes_local_share_name_len(b), (char *)arg + used,
+			                                      sizeof(arg) - used);
+
+			if (!k)
+				return binary_status(put, put_ctx, FZN_STATUS_MALFORMED,
+				                     "a share's contact or group is one name, or a key");
+			used += k;
+		}
 		if (fzn_notes_local_share_add_get(b) && fzn_notes_local_share_catch_up_get(b) < 2u)
 			used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " backfill %u",
 			                         (unsigned)fzn_notes_local_share_catch_up_get(b));

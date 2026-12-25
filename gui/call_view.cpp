@@ -271,7 +271,8 @@ bool fzn_call_view::refresh()
 
 bool fzn_call_view::call(const QString &contact, bool video)
 {
-	QByteArray who = contact.toUtf8();
+	/* ONE CONTACT OR GROUP, a comma in its name escaped (sec 2037). */
+	QByteArray who = fzn_gui_one_callee(contact.toUtf8());
 	char id[FZN_RPC_ID_HEX + 1];
 	if (fzn_rpc_ring(&m_rpc->c, who.constData(), (size_t)who.size(),
 	                 video ? (uint8_t)(FZN_RPC_AUDIO | FZN_RPC_VIDEO) : (uint8_t)FZN_RPC_AUDIO, id)

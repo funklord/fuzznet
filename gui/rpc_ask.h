@@ -16,6 +16,8 @@ extern "C" {
 #include "../local/rpc_err.h"
 }
 
+#include <QByteArray>
+
 #include <stdio.h>
 
 #include <vector>
@@ -97,6 +99,31 @@ static inline void fzn_gui_rpc_init(fzn_gui_rpc *r, fzn_notebook_view_ask_t ask,
 /* EVERY SIBLING (sec 1825), in the shape of fzn_rpc_sibling_list_resp_t, so a
  * view reads `entries[i]` and `count` as before -- with no 32 to stop at,
  * which that struct keeps for its C callers. */
+/* ONE CONTACT OR GROUP TO RING, its name holding a comma escaped (sec
+ * 2037): fzn_rpc_ring's list divides at every comma, so "Berg, Ana" was
+ * "Berg" and " Ana". Escaped as contact.h escapes a name -- every byte up to
+ * a space, `%`, a comma, a colon and DEL as %XX -- which the node reads back;
+ * a name with no comma as it stands. */
+static inline QByteArray fzn_gui_one_callee(const QByteArray &who)
+{
+	static const char HEX[] = "0123456789abcdef";
+	QByteArray out;
+
+	if (!who.contains(','))
+		return who;
+	for (const char ch : who) {
+		const unsigned char b = (unsigned char)ch;
+		if (b <= ' ' || b == '%' || b == ',' || b == ':' || b == 0x7fu) {
+			out += '%';
+			out += HEX[b >> 4];
+			out += HEX[b & 15u];
+		} else {
+			out += ch;
+		}
+	}
+	return out;
+}
+
 struct fzn_gui_siblings {
 	std::vector<fzn_rpc_sibling_entry_t> entries;
 	size_t count = 0;

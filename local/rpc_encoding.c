@@ -31,3 +31,20 @@ const char *fzn_rpc_tty_escape(const char *s, size_t len, char *out, size_t out_
 	out[o] = '\0';
 	return out;
 }
+
+const char *fzn_rpc_quoted_name(const char *name, char *out, size_t out_cap) {
+	if (!strpbrk(name, " \"\\")) return name;
+	if (out_cap < 3) return out_cap ? (out[0] = '\0', out) : "";
+	size_t o = 0;
+	out[o++] = '"';
+	for (const char *p = name; *p && o + 3 < out_cap; p++) {
+		if (*p == '"' || *p == '\\') {
+			if (o + 4 > out_cap) break;
+			out[o++] = '\\';
+		}
+		out[o++] = *p;
+	}
+	out[o++] = '"';
+	out[o] = '\0';
+	return out;
+}

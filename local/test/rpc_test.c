@@ -3144,6 +3144,97 @@ static void test_a_name_as_a_person_writes_it(void)
 	}
 }
 
+/* A NAME CARRIED BY EVERY WAY THAT NAMES ONE, sec 2037: "Our Bob" asked in
+ * binary as its bytes and of a node that reads no binary as one escaped
+ * word -- a position fetched, a contact's hosts, the files shared with
+ * them, their past calls, a file shared, a ring -- where each was refused
+ * here for its space; a space no name holds still refused unasked. */
+static void test_a_name_carried_by_every_way(void)
+{
+	static struct bscript fetched, ring;
+	uint8_t root[32], m[64], row[16];
+	uint32_t n = 0, row_len = 0;
+	char hosts[2][17], call[FZN_RPC_ID_HEX + 1], want[200];
+	fzn_rpc_call_past_t past[1];
+	fzn_rpc_root_t *roots = NULL;
+	size_t count = 0, room = 0;
+
+	memset(root, 0x3c, sizeof(root));
+	status_onto(&fetched, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &fetched);
+	CHECK(fzn_rpc_location_fetch(&c, "Our Bob", 7) == FZN_RPC_OK && fetched.asked[0][1] == 0xb0
+	              && fetched.asked[0][2] == 7u && memcmp(fetched.asked[0] + 3, "Our Bob", 7) == 0,
+	      "a position was not fetched in binary by a name with a space, as its bytes");
+	memset(row, 0xcd, 8);
+	if (fzn_messages_local_ring_row_build(m + 32, 32, row, &row_len) == SITU_OK
+	    && fzn_messages_local_message_build_ring_row(m, 32, (uint8_t)FZN_CMD_MESSAGES, m + 32, row_len, &n) == SITU_OK)
+		framed(&ring, 0, m, n);
+	status_onto(&ring, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &ring);
+	CHECK(fzn_rpc_ring(&c, "Our Bob,al", 10, FZN_RPC_AUDIO, call) == FZN_RPC_OK && ring.asked[0][3] == 10u
+	              && memcmp(ring.asked[0] + 4, "Our Bob,al", 10) == 0,
+	      "a ring's list with a spaced name was not asked in binary as its bytes");
+	{
+		struct script s = { { "ok", "ok 1 0 " NAMED_HEX ",10.0.0.1,4000", "ok 0 0", "ok 0", "ok", "ok",
+			              "ok 0123456789abcdef", "ok" },
+			            0, 8, 0, { { 0 } } };
+
+		on(&c, &s);
+		CHECK(fzn_rpc_location_fetch(&c, "Our Bob", 7) == FZN_RPC_OK
+		              && strcmp(s.asked[0], "fetch stream location Our%20Bob") == 0,
+		      "a position fetched by the verb did not carry the name as one escaped word");
+		CHECK(fzn_rpc_contact_hosts(&c, "Our Bob", 7, hosts, 2, &count) == FZN_RPC_OK && count == 1u
+		              && strcmp(s.asked[1], "list device Our%20Bob 0") == 0,
+		      "a contact's hosts asked by the verb did not carry the name as one escaped word");
+		CHECK(fzn_rpc_file_shared_with(&c, "Our Bob", &roots, &room, &count) == FZN_RPC_OK && count == 0u
+		              && strcmp(s.asked[2], "get file shared Our%20Bob 0") == 0,
+		      "the files shared with a contact asked by the verb did not carry the name as one escaped word");
+		CHECK(fzn_rpc_call_history(&c, "Our Bob", 7, past, 1u, &count) == FZN_RPC_OK && count == 0u
+		              && strcmp(s.asked[3], "list call history Our%20Bob") == 0,
+		      "past calls asked by the verb did not carry the name as one escaped word");
+		snprintf(want, sizeof want, "grant file %s Our%%20Bob",
+		         "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c");
+		CHECK(fzn_rpc_file_share(&c, root, "Our Bob", 1) == FZN_RPC_OK && strcmp(s.asked[4], want) == 0,
+		      "a file shared by the verb did not carry the contact as one escaped word");
+		snprintf(want, sizeof want, "revoke file %s @Our%%20family",
+		         "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c");
+		CHECK(fzn_rpc_file_share(&c, root, "@Our family", 0) == FZN_RPC_OK && strcmp(s.asked[5], want) == 0,
+		      "a file taken back by the verb did not carry the group as `@` and one escaped word");
+		CHECK(fzn_rpc_ring(&c, "Our Bob,al", 10, FZN_RPC_AUDIO, call) == FZN_RPC_OK
+		              && strcmp(s.asked[6], "add call Our%20Bob,al audio") == 0,
+		      "a ring by the verb did not carry each part as one escaped word");
+		CHECK(fzn_rpc_location_fetch(&c, "a b%", 4) != FZN_RPC_OK && fzn_rpc_ring(&c, "al, bo", 6, FZN_RPC_AUDIO, call) != FZN_RPC_OK
+		              && fzn_rpc_call_history(&c, " bo", 3, past, 1u, &count) != FZN_RPC_OK && s.at == 7u,
+		      "a space no name holds was asked rather than refused");
+	}
+	{
+		/* WHOM THE POSITION IS GRANTED, each name one escaped word read back. */
+		struct script s = { { "ok 1 0 Our%20Bob,1" }, 0, 1, 0, { { 0 } } };
+		static fzn_rpc_peer_list_entry_t one[1];
+		fzn_rpc_peer_list_resp_t peers;
+
+		memset(&peers, 0, sizeof(peers));
+		memcpy(one[0].name, "Our Bob", 7);
+		one[0].name_len = 7;
+		peers.entries = one;
+		peers.count = 1;
+		on(&c, &s);
+		CHECK(fzn_rpc_peer_shares(&c, &peers) == FZN_RPC_OK && one[0].share_location && one[0].share_precision == 1u,
+		      "a grant to a name holding a space was not read back from its escaped word");
+	}
+	{
+		/* CALL-WATCH'S GROUP LINE: a name holding a space quoted, so "Bo in
+		 * Town" in Cabin is not Bo in "Town in Cabin". */
+		char q[2 * FZN_RPC_PEER_NAME_MAX + 3];
+
+		CHECK(!strcmp(fzn_rpc_quoted_name("ada", q, sizeof q), "ada")
+		              && !strcmp(fzn_rpc_quoted_name("Bo in Town", q, sizeof q), "\"Bo in Town\"")
+		              && !strcmp(fzn_rpc_quoted_name("say \"hi\"\\", q, sizeof q), "\"say \\\"hi\\\"\\\\\""),
+		      "a name among a line's words was not quoted where it holds a space, a quote or a backslash");
+	}
+	free(roots);
+}
+
 /* A CONTACT RENAMED AND REMOVED IN BINARY, sec 1167: the requests' bytes,
  * a clash row passed over before the ok, a denial mapped; and a node that
  * reads no binary asked by name, the name found by the key. */
@@ -8163,6 +8254,7 @@ int main(void)
 	test_asked_in_binary();
 	test_contact_changes_in_binary();
 	test_a_name_as_a_person_writes_it();
+	test_a_name_carried_by_every_way();
 	test_contacts_in_binary();
 	test_a_line_is_sent_in_binary();
 	test_a_file_is_sent_in_reply();

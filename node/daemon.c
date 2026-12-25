@@ -26653,14 +26653,17 @@ static int streams_granted_one(void *ctx, const fzn_contact_t *c)
 {
 	struct streams_granted_walk *w = ctx;
 	int level = stream_level_of(w->name, w->name_len, c->key);
-	char item[FZN_CONTACT_NAME_MAX + 16u];
+	char item[FZN_CONTACT_NAME_WORD_MAX + 16u], word[FZN_CONTACT_NAME_WORD_MAX + 1u];
 	int k;
 
 	if (level < 0)
 		return 1;
 	if (w->total++ < w->from || w->full)
 		return 1;
-	k = snprintf(item, sizeof(item), " %s,%d", c->name, level);
+	/* THE NAME ONE ESCAPED WORD, sec 2037: raw, "Our Bob,1" was two rows. */
+	if (!fzn_contact_name_escape(c->name, c->name_len, word, sizeof(word)))
+		snprintf(word, sizeof(word), "-");
+	k = snprintf(item, sizeof(item), " %s,%d", word, level);
 	if (k < 0 || w->limit - w->used < (size_t)k) {
 		w->full = 1;
 		return 1;
@@ -33104,7 +33107,7 @@ static int file_here(void *ctx, const uint8_t root[32], fzn_node_file_here_t *ou
 static int local_file_acts(int fd, const uint8_t *msg, size_t len)
 {
 	static char reply[512];
-	char line[64u + 2u * FZN_PUBKEY_LEN + FZN_CONTACT_NAME_MAX];
+	char line[64u + 2u * FZN_PUBKEY_LEN + FZN_CONTACT_WHO_WORD_MAX], who_word[FZN_CONTACT_WHO_WORD_MAX + 1u];
 	situ_msg_t m;
 	situ_view_t v, b;
 	fzn_request_t req;
@@ -33174,13 +33177,16 @@ static int local_file_acts(int fd, const uint8_t *msg, size_t len)
 		add = fzn_files_local_share_add_get(b);
 		to_len = fzn_files_local_share_to_len_get(b);
 		to = fzn_files_local_share_to_ptr(b);
-		if (memchr(to, ' ', to_len) || memchr(to, '\n', to_len) || memchr(to, '\r', to_len))
-			return local_binary_status(fd, FZN_STATUS_ERROR, "a name holding a space or a line break"), 0;
+		/* A NAME ONE ESCAPED WORD of the verb, sec 2037: "Our Bob" was
+		 * refused here as a name holding a space. */
+		if (to_len && !(to_len = fzn_contact_who_word(to, to_len, who_word, sizeof(who_word))))
+			return local_binary_status(fd, FZN_STATUS_ERROR,
+			                           "a contact or a group is one name, or a key"), 0;
 		if (!to_len) {
 			n = (size_t)snprintf(line, sizeof(line), "file %s %s", hex, add ? "public" : "private");
 			req.parsed = FZN_VERB_SET;
 		} else {
-			n = (size_t)snprintf(line, sizeof(line), "file %s %.*s", hex, (int)to_len, (const char *)to);
+			n = (size_t)snprintf(line, sizeof(line), "file %s %s", hex, who_word);
 			req.parsed = add ? FZN_VERB_GRANT : FZN_VERB_REVOKE;
 		}
 	}
@@ -38927,16 +38933,25 @@ static int rest_share_row(int fd, const char *w, size_t n)
 	uint8_t row[80], out[96];
 	uint32_t row_len = 0, k = 0;
 
+	char plain[FZN_CONTACT_NAME_MAX];
+	size_t plain_len = 0;
+
 	/* A GRANT AT A LEVEL NO CLIENT KNOWS is left out, as the text client
 	 * leaves it. */
-	if (!comma || comma == w || (size_t)(comma - w) > 64u || n - (size_t)(comma - w) != 2u || comma[1] < '0'
-	    || comma[1] > '2') {
+	if (!comma || comma == w || (size_t)(comma - w) > FZN_CONTACT_NAME_WORD_MAX || n - (size_t)(comma - w) != 2u
+	    || comma[1] < '0' || comma[1] > '2') {
 		say(FZN_ENTRY_DEBUG, "node/local", "a grant of this host's position left out of the binary list: %.*s",
 		    (int)n, w);
 		return 1;
 	}
-	if (fzn_contacts_local_share_row_build(row, sizeof(row), (uint8_t)(comma[1] - '0'), (const uint8_t *)w,
-	                                          (uint32_t)(comma - w), &row_len)
+	/* THE NAME READ BACK from its escaped word, sec 2037: in binary its bytes. */
+	if (!fzn_contact_name_word((const uint8_t *)w, (size_t)(comma - w), plain, &plain_len)) {
+		say(FZN_ENTRY_DEBUG, "node/local", "a grant of this host's position named by no name, left out: %.*s",
+		    (int)n, w);
+		return 1;
+	}
+	if (fzn_contacts_local_share_row_build(row, sizeof(row), (uint8_t)(comma[1] - '0'), (const uint8_t *)plain,
+	                                          (uint32_t)plain_len, &row_len)
 	               != SITU_OK
 	    || fzn_contacts_local_message_build_share_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k)
 	               != SITU_OK)
@@ -41616,11 +41631,17 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			if (fzn_contact_find(node_apply.store, (const char *)name, (size_t)(end - name), &who)
 			            != FZN_CONTACT_OK
 			    || !contact_host(who.key, host)) {
+				char plain[FZN_CONTACT_NAME_MAX];
+				size_t plain_len = 0;
+				/* SAID AS A PERSON WROTE IT, sec 2037: not `Our%20Bob`. */
+				const int named = fzn_contact_name_word(name, (size_t)(end - name), plain, &plain_len);
+
 				kept_drop(call);
 				fzn_live_end(&node_calls, c);
 				return (size_t)snprintf(reply, cap, "error %.*s is no contact whose host is "
 				                                    "reached\n",
-				                        (int)(end - name), (const char *)name);
+				                        named ? (int)plain_len : (int)(end - name),
+				                        named ? plain : (const char *)name);
 			}
 			if ((r = call_ring_user(k, who.key)) != 0) {
 				kept_drop(call);

@@ -92,10 +92,53 @@ static int name_refuses(uint32_t c)
 	       || c == 0x2029u || (c >= 0x202au && c <= 0x202eu) || (c >= 0x2066u && c <= 0x2069u);
 }
 
+/* WHAT SHOWS AS NOTHING, sec 2037: Unicode's format characters (category
+ * Cf) -- the zero-width space and non-joiner, the left-to-right and
+ * right-to-left marks, the word joiner and invisible operators, the byte
+ * order mark, the soft hyphen, the interlinear annotation marks, the tags
+ * and the rest of Cf as Unicode 15 lists it -- and the two Hangul fillers,
+ * letters that draw nothing. "Bob" and "Bob" with any of them inside show
+ * alike, and are two names. The joiner and the tags as emoji use them are
+ * judged apart, in emoji_joined. */
+static int invisible(uint32_t c)
+{
+	return c == 0xadu || (c >= 0x600u && c <= 0x605u) || c == 0x61cu || c == 0x6ddu || c == 0x70fu
+	       || (c >= 0x890u && c <= 0x891u) || c == 0x8e2u || c == 0x180eu || (c >= 0x200bu && c <= 0x200fu)
+	       || (c >= 0x2060u && c <= 0x2064u) || (c >= 0x2066u && c <= 0x206fu) || c == 0x3164u || c == 0xfeffu
+	       || c == 0xffa0u || (c >= 0xfff9u && c <= 0xfffbu) || c == 0x110bdu || c == 0x110cdu
+	       || (c >= 0x13430u && c <= 0x1343fu) || (c >= 0x1bca0u && c <= 0x1bca3u)
+	       || (c >= 0x1d173u && c <= 0x1d17au) || c == 0xe0001u || (c >= 0xe0020u && c <= 0xe007fu);
+}
+
+/* A PICTURE AN EMOJI SEQUENCE JOINS: the pictographs' blocks, the symbols
+ * and dingbats, and the presentation selector one may end on. */
+static int pictograph(uint32_t c)
+{
+	return (c >= 0x1f000u && c <= 0x1faffu) || (c >= 0x2300u && c <= 0x23ffu) || (c >= 0x2600u && c <= 0x27bfu)
+	       || (c >= 0x2b00u && c <= 0x2bffu) || c == 0xfe0fu;
+}
+
+/* THE TWO FORMAT CHARACTERS EMOJI ARE WRITTEN WITH, taken there alone: the
+ * zero-width joiner between two pictures (a family, a profession), and a
+ * flag's tags after the black flag, ended by the cancel tag (England,
+ * Scotland). Anywhere else they draw nothing, and are refused as the rest. */
+static int emoji_joined(const uint32_t *cp, size_t n, size_t i)
+{
+	if (cp[i] == 0x200du)
+		return i > 0u && i + 1u < n && pictograph(cp[i - 1u]) && pictograph(cp[i + 1u]) && cp[i + 1u] != 0xfe0fu;
+	if (cp[i] >= 0xe0020u && cp[i] <= 0xe007eu)
+		return i > 0u && i + 1u < n && (cp[i - 1u] == 0x1f3f4u || (cp[i - 1u] >= 0xe0020u && cp[i - 1u] <= 0xe007eu))
+		       && cp[i + 1u] >= 0xe0020u && cp[i + 1u] <= 0xe007fu;
+	if (cp[i] == 0xe007fu)
+		return i > 0u && cp[i - 1u] >= 0xe0020u && cp[i - 1u] <= 0xe007eu;
+	return 0;
+}
+
 int fzn_contact_name_ok(const char *name, size_t len)
 {
 	const uint8_t *b = (const uint8_t *)name;
-	size_t i, k;
+	uint32_t cp[FZN_CONTACT_NAME_MAX];
+	size_t i, k, n = 0;
 	uint32_t c = 0;
 
 	/* 1 TO 32 BYTES, not characters: the bound every record and message
@@ -110,7 +153,11 @@ int fzn_contact_name_ok(const char *name, size_t len)
 		k = utf8_one(b + i, len - i, &c);
 		if (!k || name_refuses(c))
 			return 0;
+		cp[n++] = c;
 	}
+	for (i = 0; i < n; i++)
+		if (invisible(cp[i]) && !emoji_joined(cp, n, i))
+			return 0;
 	return 1;
 }
 
@@ -189,6 +236,27 @@ size_t fzn_contact_name_escape(const char *name, size_t len, char *out, size_t c
 		return 0;
 	out[o] = '\0';
 	return o;
+}
+
+size_t fzn_contact_who_word(const uint8_t *w, size_t n, char *out, size_t cap)
+{
+	const size_t at = n && w[0] == '@' ? 1u : 0u;
+	size_t k;
+
+	if (!w || !out || !cap)
+		return 0;
+	if (n > at && fzn_contact_name_ok((const char *)w + at, n - at)) {
+		if (cap < at + 1u)
+			return 0;
+		out[0] = '@';
+		k = fzn_contact_name_escape((const char *)w + at, n - at, out + at, cap - at);
+		return k ? at + k : 0u;
+	}
+	if (!n || n >= cap || memchr(w, ' ', n) || memchr(w, '\n', n) || memchr(w, '\r', n) || memchr(w, '\0', n))
+		return 0;
+	memcpy(out, w, n);
+	out[n] = '\0';
+	return n;
 }
 
 size_t fzn_contact_name_nth(const char *name, size_t len, size_t nth,

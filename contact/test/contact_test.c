@@ -205,6 +205,49 @@ int main(void)
 	}
 	CHECK(fzn_contact_add(&OPS, a, "al\tice", 6u, 1u) == FZN_CONTACT_ERR_NAME,
 	      "a name with a tab is refused");
+	/* ---- what shows as nothing, sec 2037 */
+	CHECK(!fzn_contact_name_ok("Bob\xe2\x80\x8b", 6u) && !fzn_contact_name_ok("B\xe2\x80\x8cob", 6u)
+	              && !fzn_contact_name_ok("\xe2\x80\x8e" "Bob", 6u) && !fzn_contact_name_ok("Bob\xe2\x80\x8f", 6u)
+	              && !fzn_contact_name_ok("Bo\xe2\x81\xa0" "b", 6u) && !fzn_contact_name_ok("Bo\xe2\x81\xa4" "b", 6u)
+	              && !fzn_contact_name_ok("\xef\xbb\xbf" "Bob", 6u) && !fzn_contact_name_ok("Bo\xc2\xad" "b", 5u)
+	              && !fzn_contact_name_ok("\xe2\x81\xa8" "Bob", 6u) && !fzn_contact_name_ok("Bob\xd8\x9c", 5u)
+	              && !fzn_contact_name_ok("\xe3\x85\xa4", 3u) && !fzn_contact_name_ok("Bob\xf3\xa0\x80\x81", 7u),
+	      "a zero-width space, a joiner between letters, a direction mark, a word joiner, an invisible "
+	      "operator, a byte order mark, a soft hyphen, an isolate, Arabic's letter mark, a Hangul filler "
+	      "and a language tag are refused");
+	CHECK(!fzn_contact_name_ok("B\xe2\x80\x8dob", 6u) && !fzn_contact_name_ok("\xe2\x80\x8d\xf0\x9f\x91\xa9", 7u)
+	              && !fzn_contact_name_ok("\xf0\x9f\x91\xa8\xe2\x80\x8d", 7u),
+	      "a zero-width joiner anywhere but between two pictures is refused");
+	CHECK(fzn_contact_name_ok("\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x91\xa7", 18u)
+	              && fzn_contact_name_ok("\xe2\x9d\xa4\xef\xb8\x8f\xe2\x80\x8d\xf0\x9f\x94\xa5", 13u),
+	      "a family and a heart on fire, pictures joined by zero-width joiners, are names");
+	/* England's flag: the black flag, the tags g b e n g, the cancel tag. */
+	CHECK(fzn_contact_name_ok("\xf0\x9f\x8f\xb4\xf3\xa0\x81\xa7\xf3\xa0\x81\xa2\xf3\xa0\x81\xa5\xf3\xa0\x81\xae"
+	                          "\xf3\xa0\x81\xa7\xf3\xa0\x81\xbf", 28u)
+	              && !fzn_contact_name_ok("\xf0\x9f\x8f\xb4\xf3\xa0\x81\xa7\xf3\xa0\x81\xa2", 12u)
+	              && !fzn_contact_name_ok("Bob\xf3\xa0\x81\xa7\xf3\xa0\x81\xbf", 11u),
+	      "a flag's tags after the black flag and ended are a name; left open, or after a letter, refused");
+	/* ---- a contact or a group as one word, from what binary carried */
+	{
+		char word[FZN_CONTACT_WHO_WORD_MAX + 1u];
+		static const char key[] = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
+
+		CHECK(fzn_contact_who_word((const uint8_t *)"Our Bob", 7u, word, sizeof(word)) == 9u
+		              && !strcmp(word, "Our%20Bob"),
+		      "a contact's name with a space is one escaped word");
+		CHECK(fzn_contact_who_word((const uint8_t *)"@Our family", 11u, word, sizeof(word)) == 13u
+		              && !strcmp(word, "@Our%20family"),
+		      "a group's name with a space is `@` and one escaped word");
+		CHECK(fzn_contact_who_word((const uint8_t *)key, 64u, word, sizeof(word)) == 64u && !strcmp(word, key)
+		              && fzn_contact_who_word((const uint8_t *)"Our%20Bob", 9u, word, sizeof(word)) == 9u
+		              && !strcmp(word, "Our%20Bob"),
+		      "a key, and a word escaped already, stand as they are");
+		CHECK(!fzn_contact_who_word((const uint8_t *)"a b%", 4u, word, sizeof(word))
+		              && !fzn_contact_who_word((const uint8_t *)"a\nb", 3u, word, sizeof(word))
+		              && !fzn_contact_who_word((const uint8_t *)"", 0u, word, sizeof(word))
+		              && !fzn_contact_who_word((const uint8_t *)"Our Bob", 7u, word, 9u),
+		      "a space no name holds, a line break, nothing, or no room is no word");
+	}
 
 	/* ---- add, get, find */
 	CHECK(fzn_contact_add(&OPS, a, "alice", 5u, 100u) == FZN_CONTACT_OK, "alice is added");

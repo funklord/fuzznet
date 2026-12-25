@@ -42,4 +42,14 @@
  */
 const char *fzn_rpc_tty_escape(const char *s, size_t len, char *out, size_t out_cap);
 
+/*
+ * A NAME AMONG OTHER WORDS of a line a program reads, sec 2037: `name` as it
+ * stands where it holds no space, `"` or `\`; else in double quotes, a `"`
+ * or a `\` in it after a `\`. So call-watch's group line names the contact
+ * "Bo in Town" calling in Cabin as `"Bo in Town" in Cabin`, not Bo calling
+ * in "Town in Cabin". Returns `name` or `out`, which takes 2 * the name's
+ * length + 3; a name past `out_cap` is cut on a whole byte pair.
+ */
+const char *fzn_rpc_quoted_name(const char *name, char *out, size_t out_cap);
+
 #endif /* FZN_RPC_COMMON_ENCODING_H */

@@ -244,20 +244,22 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
 			for (i = 0; i < peers.count; i++)
 				if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE)
-					menu.addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name)))
+					/* A `&` IN A NAME SHOWN, sec 2037: a menu reads one as its
+					 * key's mark, and "Tom & Jo" showed as "Tom  Jo". */
+					menu.addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name).replace(QLatin1Char('&'), QStringLiteral("&&"))))
 					        ->setData(QString::fromUtf8(peers.entries[i].name));
 		if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
 			for (i = 0; i < groups.count; i++) {
 				const QString g = QStringLiteral("@") + QString::fromUtf8(groups.entries[i].name,
 				                                                          (int)groups.entries[i].name_len);
-				menu.addAction(tr("With %1").arg(g))->setData(g);
+				menu.addAction(tr("With %1").arg(QString(g).replace(QLatin1Char('&'), QStringLiteral("&&"))))->setData(g);
 			}
 		free(peers.entries);
 		free(groups.entries);
 		if (!m_shares.isEmpty()) {
 			menu.addSeparator();
 			for (const QString &s : m_shares)
-				menu.addAction(tr("No longer with %1").arg(s))->setData(QStringLiteral("-") + s);
+				menu.addAction(tr("No longer with %1").arg(QString(s).replace(QLatin1Char('&'), QStringLiteral("&&"))))->setData(QStringLiteral("-") + s);
 		}
 		QAction *a = fzn_menu_exec(&menu, m_share, m_share->mapToGlobal(QPoint(0, m_share->height())));
 		if (!a || !chosen_again(root, name))

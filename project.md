@@ -99443,10 +99443,9 @@ leading `@`, 33 bytes and bytes not UTF-8 refused by both ways in. At master it 
 first step. Sabotage: fourteen `names-*` entries, each caught by hand; `contact-name-charset`
 moved to the C1 controls, its old guard -- a space refused -- being what this reverses.
 
-**Left:** the long tail of text replies that print a contact's name and that no client parses as
-a word list (`list share`, `list received`, `list stream location granted`) still write it raw;
-a client reading those by words would misread a spaced name, and each takes the same
-`fzn_contact_name_escape` when it is next touched.
+**Left, and done by sec 2037:** the text replies that printed a contact's name raw (`list
+share`, `list sharer`, `list received`, `list stream location granted`) escape it as above, and
+the binary paths this section did not reach carry a spaced name too.
 
 ## 2024. An act goes to the subject it was asked about, and a failed read empties the last one's, 2026-12-24 {#act-on-its-subject}
 
@@ -100581,3 +100580,87 @@ Sabotage: `add-names-no-hosts`, `every-holder-keys-at-once`, `leavers-epoch-wait
 `add-hosts-not-listed`, `add-host-record-unchecked`, `host-entry-only-from-host-acts`, each
 caught by hand. Not sabotaged: the copy -- a whole copy is only slower, which no unit test
 can tell, and the live test's answer bound is the machine's.
+
+## 2037. A name as a person writes it, carried by every way that names one, and nothing invisible in it, 2026-12-25 {#names-carried}
+
+Status:  settled 2026-12-25
+Decides: names-carried
+
+fuzzypickles' walk at 5e05ad27 (20261225T0038Z, with "Åsa Berg", "Our Bob" and the group "Our
+family") found sec 2017 finished where a name is made and listed, and not where one is carried.
+
+**A note shared with such a name answered its usage.** `notes-share --to "Our Bob"` and
+`--to-group "Our family"` said "add share SUBTREE @GROUP [backfill 0|1]...": the binary share
+copied the name into its verb's line as it came, so `Our` was the name and `Bob` a stray word.
+It is escaped now by `fzn_contact_who_word` (contact.h), the one form of daemon.c's `moved_who`
+any module may call -- a name, or `@` and a group's, escaped; a key or a word escaped already
+as it stands; a space or line break no name holds refused. The daemon's binary file share
+(`grant|revoke file ROOT WHO`) takes it too, where it had refused "a name holding a space".
+
+**The client refused a space before it asked**, `memchr(..., ' ')` from the days a name was one
+word, in: a file shared with one (binary and text), the files shared with a contact, a
+position fetched, a contact's hosts, and past calls -- missing from the conversation with
+nothing said. Each now refuses only a space no name holds (`node_stray_space`), sends the
+name's bytes in binary, and one escaped word in text (`node_who_word`). The daemon's paths for
+the contacts ops already escaped through `moved_who` (sec 2017); the call history and the
+files shared with a contact are read by the name's bytes in binary and needed nothing.
+
+**A ring's list is split at every comma, each part a word** -- done on master meanwhile by
+64ace550 (`moved_ring_who`, and the client's text form), which this section keeps. A name
+holding a comma is given escaped in a list, or by its key, since a comma divides the list in
+both forms; the GUI's call of one contact escapes it itself (`fzn_gui_one_callee`), where
+"Berg, Ana" was "Berg" and " Ana". The ring's refusal names the contact as written, not
+`Our%20Bob`.
+
+**The text listings escape a name** as `list contact` does: `list share`, `list sharer`,
+`list received` and `list stream location granted`, the last also read by the daemon for the
+binary grants list (`rest_share_row`), where "Our Bob,1" had been two rows; the client reads
+each back with `fzn_contact_name_word`.
+
+**A `&` in a name is shown.** A menu, button or tab reads one as its key's mark, so "With Tom &
+Jo" showed as "With Tom  Jo" with J underlined: the library's Share menu, the group members'
+submenus and the Put-in-charge button double it, as the conversation's group menu already did.
+A list row or a label draws `&` as it is and needs nothing.
+
+**call-watch quotes a group line's names** that hold a space, `"`, or `\`:
+`ring ID audio "Bo in Town" in Cabin`, not Bo calling in "Town in Cabin". A name without one
+is written as before, so `ada in cabin` and the readers that show the rest of the line as who
+calls (fuzzypickles' desktop watch and phone service) are unchanged; a 1:1 line's rest is the
+name alone and is not quoted. `fzn_rpc_quoted_name`, beside `fzn_rpc_tty_escape`, so it is
+tested; the usage says it.
+
+**Nothing invisible in a name.** "Bob" and "Bob" with a zero-width space, a left-to-right
+mark, a word joiner or a byte order mark in it look the same and are two names, so a contact
+could be offered under a name that reads as another's (a card carries the name its sender chose). Now
+refused with the rest of sec 2017's rule: every format character (Unicode's Cf, as of Unicode
+15 -- the soft hyphen, the zero-width space, non-joiner and joiner, the marks, the word joiner
+and invisible operators, the byte order mark, the interlinear annotation marks, Arabic's letter
+mark and number signs, the tags) and the two Hangul fillers, letters that draw nothing. Two
+are taken where emoji are written with them: the zero-width joiner between two pictures (a
+family, a heart on fire) and a flag's tags after the black flag, ended by the cancel tag
+(England). Rejected: refusing all of Cf, which takes the family emoji from the people this is
+for; refusing nothing, which this section exists to end.
+
+**Not normalised (NFC).** "Åsa" precomposed and "A" with a combining ring look the same and are
+two names. Rejected: normalising on the way in -- Unicode's composition tables (some thousands
+of pairs) in contact.c, which every embedded build links (sec 922), for a case the common
+keyboards and input methods avoid by typing the precomposed form (not measured here); and
+refusing what is not NFC, which needs
+the same tables to know it. What it costs is bounded by secs 516 and 893: a name is
+presentation, every act is by key, and a name that finds no contact is refused, never taken
+as a near one. Homoglyphs across scripts (a Cyrillic "о" in "Bob") are the same question and
+the same answer: a contact's key and its check (sec 1879) are what say who it is. Should a
+case arise where two near-identical names cost a person something, NFC is the place to start,
+and a decision for the holder.
+
+**Tested**, each failing before: `tool/live_names_carried.py` in `make livecheck`, by the
+command line -- a note shared with "Our Bob" and "Our family", listed one word each, taken
+back; a file shared with both and taken back; the position fetched and the past calls asked;
+a ring refused at the ring by name; the invisible names refused both ways in and none kept, a
+family emoji taken. Against 5e05ad27 it fails at its first step. `contact_test` (the invisible
+characters, the joiner and the tags where emoji take them, `fzn_contact_who_word`);
+`notes_test` (a binary share to "Our Bob", listed escaped, taken back); `rpc_test` (each
+client path in binary as bytes and in text as escaped words, a ring list with a spaced name, a
+stray space refused unasked, the grants list read back, the quoted name); `library_view_test`
+(the Share menu's "With Tom && Jo"); `call_view_test` ("Berg, Ana" rung as one escaped word).
+Sabotage: `names-carried-*`, each caught by hand.

@@ -1646,6 +1646,40 @@ static void test_share(void)
 	snprintf(want, sizeof(want), "1 0 %s,carol", f);
 	CHECK(ask("list share") == FZN_REPLY_OK && !strcmp(detail_of(), want),
 	      "list share names the subtree and the contact");
+	/* A NAME AS A PERSON WRITES IT, sec 2037: shared in binary by its bytes,
+	 * listed as one escaped word, taken back by the same. Copied raw into
+	 * the verb, "Our Bob" was the contact `Our` and a stray word, and the
+	 * share answered its usage. */
+	{
+		uint8_t bob[FZN_PUBKEY_LEN], fid[FZN_TREE_ID_LEN], row[128], msg[160];
+		uint32_t row_len = 0, msg_len = 0;
+		char both[300];
+
+		memset(bob, 0xb0, sizeof(bob));
+		hex_id(f, fid);
+		CHECK(fzn_contact_add(&OPS, bob, "Our Bob", 7u, 1u) == FZN_CONTACT_OK, "fixture: the contact Our Bob");
+		CHECK(fzn_notes_local_share_build(row, sizeof(row), fid, 1u, 2u, (const uint8_t *)"Our Bob", 7u, &row_len)
+		              == SITU_OK
+		              && fzn_notes_local_message_build_share(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
+		                         == SITU_OK,
+		      "fixture: a share to Our Bob");
+		n_said = 0;
+		CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && n_said == 1u
+		              && status_at(0, FZN_STATUS_OK),
+		      "a share in binary to a contact whose name holds a space was refused");
+		snprintf(both, sizeof(both), "2 0 %s,carol %s,Our%%20Bob", f, f);
+		CHECK(ask("list share") == FZN_REPLY_OK && !strcmp(detail_of(), both),
+		      "list share did not name the contact as one escaped word");
+		CHECK(fzn_notes_local_share_build(row, sizeof(row), fid, 0u, 2u, (const uint8_t *)"Our Bob", 7u, &row_len)
+		              == SITU_OK
+		              && fzn_notes_local_message_build_share(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
+		                         == SITU_OK,
+		      "fixture: the share taken back");
+		n_said = 0;
+		CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL) && n_said == 1u
+		              && status_at(0, FZN_STATUS_OK) && ask("list share") == FZN_REPLY_OK && !strcmp(detail_of(), want),
+		      "a share in binary was not taken back by a name holding a space");
+	}
 	/* AND IN BINARY, sec 1200: the subtree, to a contact, by name, then ok. */
 	{
 		static const uint8_t ask_shares[2] = { FZN_CMD_NOTES, FZN_NOTES_LOCAL_OP_SHARES };

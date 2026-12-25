@@ -1363,7 +1363,9 @@ int fzn_rpc_group_name_of(fzn_rpc_t *c, const uint8_t group[32], char *name, siz
 #define FZN_RPC_RING_WHO_MAX 16
 /* `who`: a contact's name, or several joined by commas, or `@` and a group's
  * name -- every member of it who is a contact rung, the call the group's
- * (fuzznet sec 1984). */
+ * (fuzznet sec 1984). A name as a person writes it, spaces and all (sec
+ * 2037); one holding a comma given escaped, as fzn_contact_name_escape
+ * writes it, or by its key, since every comma divides the list. */
 int fzn_rpc_ring(fzn_rpc_t *c, const char *who, size_t who_len, uint8_t kinds,
                   char id[FZN_RPC_ID_HEX + 1]);
 /* `what`: "answer", "decline" or "hangup". */

@@ -396,7 +396,8 @@ void fzn_conversations_view::show_menu(QTreeWidgetItem *item, const QPoint &at)
 				under.insert(what, menu.addMenu(what));
 			in = under.value(what);
 		}
-		QAction *offered = in->addAction(colon > 0 ? a.mid(colon + 2) : a);
+		/* A `&` IN A MEMBER'S NAME SHOWN, not read as a key's mark (sec 2037). */
+		QAction *offered = in->addAction(QString(colon > 0 ? a.mid(colon + 2) : a).replace(QLatin1Char('&'), QStringLiteral("&&")));
 		offered->setData(a);
 		/* OFFERED DISABLED, SAYING WHY, rather than refused when chosen. */
 		if (!refused(a).isEmpty()) {

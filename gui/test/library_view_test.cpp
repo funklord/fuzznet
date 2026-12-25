@@ -156,6 +156,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* A CLAIMANT THAT IS NOT HEX: no answer to read. */
 	if (!strcmp(line, "get catalog " MOVIE))
 		return (size_t)snprintf(reply, cap, "ok 1 zzzz000000000000\n");
+	/* A CONTACT WHOSE NAME HOLDS AN `&`, sec 2037: a menu's key mark. */
+	if (!strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 Tom%%20&%%20Jo," BOB "\n");
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 aaaa%060d,-,1,0,laptop\n", 0);
 	if (!strcmp(line, "get file " MOVIE))
@@ -893,8 +896,11 @@ int main(int argc, char **argv)
 	 * there is asked inline as a click in the menu would be. */
 	{
 		bool hooked = false;
-		fzn_menu_set_exec([&hooked](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+		QStringList offered;
+		fzn_menu_set_exec([&hooked, &offered](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
 			hooked = true;
+			for (QAction *a : menu->actions())
+				offered << a->text();
 			return menu->actions().value(0);
 		});
 		QPushButton *share = nullptr;
@@ -912,6 +918,8 @@ int main(int argc, char **argv)
 		fzn_menu_set_exec(nullptr);
 		CHECK(share && hooked && v.offered().startsWith("Share song.ogg with every contact?"),
 		      "Share's menu was not opened through the host's hook, or its choice not asked");
+		CHECK(offered.contains("With Tom && Jo"),
+		      "a contact's `&` was left for the menu to read as its key mark, and not shown");
 		v.select(1);
 	}
 	/* A FILE ON ITS WAY STOPPED WHERE IT WAS ASKED FOR, sec 1812: Remove

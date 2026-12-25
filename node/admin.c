@@ -2386,14 +2386,15 @@ static size_t list_received(fzn_node_admin_t *admin, char *reply, size_t cap)
 	used = (size_t)n;
 	for (i = 0; i < count; i++) {
 		fzn_contact_t contact;
-		char who[(FZN_PUBKEY_LEN * 2u) + 1u];
+		char who[FZN_CONTACT_NAME_WORD_MAX + (FZN_PUBKEY_LEN * 2u) + 1u];
 		char port[8];
 		size_t who_len, port_len;
 
-		if (fzn_contact_get(admin->store, all[i].sharer, &contact) == FZN_CONTACT_OK) {
-			memcpy(who, contact.name, contact.name_len);
-			who_len = contact.name_len;
-		} else {
+		/* THE NAME ONE ESCAPED WORD, sec 2037: raw, "Our Bob" ended the row. */
+		who_len = fzn_contact_get(admin->store, all[i].sharer, &contact) == FZN_CONTACT_OK
+		                  ? fzn_contact_name_escape(contact.name, contact.name_len, who, sizeof(who))
+		                  : 0u;
+		if (!who_len) {
 			for (k = 0; k < FZN_PUBKEY_LEN; k++)
 				(void)snprintf(who + (2u * k), 3u, "%02x", all[i].sharer[k]);
 			who_len = FZN_PUBKEY_LEN * 2u;

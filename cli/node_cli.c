@@ -643,7 +643,9 @@ static const char *const usage_pieces[] = {
 	      "  call-watch                                  (prints `ring ID audio|video [NAME]` when a\n"
 	      "                 call starts ringing for this user, `missed ID REASON [NAME]`\n"
 	      "                 when one stopped unanswered, `quiet` when none rings any\n"
-	      "                 more; a group's call says `NAME in GROUP`; for a phone's\n"
+	      "                 more; a group's call says `NAME in GROUP`, either name\n"
+	      "                 in double quotes where it holds a space (`\"Bo in Town\" in\n"
+	      "                 Cabin`), a `\"` or `\\` in it after a `\\`; for a phone's\n"
 	      "                 service while its app is gone)\n"
 	      "  group-create --group NAME                   (a group is its own principal --\n"
 	      "                                                you become its creator/admin)\n"
@@ -1637,25 +1639,30 @@ static int do_notes_import(const char *path, const char *label) {
  * (sec 1984) ` in GROUP` after it, this user's name for the group -- the
  * caller `someone` where no contact is -- so a reader that shows the rest of
  * the line as who calls says "cy in Cabin", as the window's call bar does
- * (sec 2012). Empty for a call of its own from no contact. */
+ * (sec 2012). Either name of a group's line in double quotes where it holds
+ * a space (fzn_rpc_quoted_name, sec 2037), so a reader can tell the two
+ * apart. Empty for a call of its own from no contact. */
 static void caller_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char *out, size_t cap) {
 	char name[FZN_RPC_PEER_NAME_MAX + 1] = "", group[FZN_RPC_PEER_NAME_MAX + 1] = "";
+	char quoted_name[2 * FZN_RPC_PEER_NAME_MAX + 3], quoted_group[2 * FZN_RPC_PEER_NAME_MAX + 3];
 	if (e->has_user) fzn_rpc_user_name(c, e->user, name, sizeof name);
 	if (e->has_group) fzn_rpc_group_name_of(c, e->group, group, sizeof group);
-	if (group[0]) snprintf(out, cap, " %s in %s", name[0] ? name : "someone", group);
+	if (group[0])
+		snprintf(out, cap, " %s in %s", name[0] ? fzn_rpc_quoted_name(name, quoted_name, sizeof quoted_name) : "someone",
+		         fzn_rpc_quoted_name(group, quoted_group, sizeof quoted_group));
 	else snprintf(out, cap, "%s%s", name[0] ? " " : "", name);
 }
 
 /* `ring ID audio|video [WHO]`, WHO as `caller_words` says it. */
 static void say_ring(fzn_rpc_t *c, const fzn_rpc_entry_t *e) {
-	char who[2 * FZN_RPC_PEER_NAME_MAX + 16];
+	char who[4 * FZN_RPC_PEER_NAME_MAX + 16];
 	caller_words(c, e, who, sizeof who);
 	printf("ring %s %s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", who);
 }
 
 /* `missed ID REASON [WHO]`, as `ring` says its caller. */
 static void say_missed(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *why) {
-	char who[2 * FZN_RPC_PEER_NAME_MAX + 16];
+	char who[4 * FZN_RPC_PEER_NAME_MAX + 16];
 	caller_words(c, e, who, sizeof who);
 	printf("missed %s %s%s\n", e->id, why, who);
 }
