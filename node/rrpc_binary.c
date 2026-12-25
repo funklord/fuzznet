@@ -73,6 +73,17 @@ int fzn_node_rrpc_binary_name(const uint8_t *msg, size_t len, const uint8_t **na
 	return 1;
 }
 
+int fzn_node_rrpc_binary_host(const uint8_t *msg, size_t len, uint8_t host[32])
+{
+	situ_msg_t m;
+	situ_view_t b;
+
+	if (!host || !fzn_node_rrpc_binary_elsewhere(msg, len) || !call_at_view(msg, len, &m, &b))
+		return 0;
+	memcpy(host, fzn_rrpc_local_call_at_host_ptr(b), 32u);
+	return 1;
+}
+
 int fzn_node_rrpc_binary(const uint8_t *msg, size_t len, fzn_node_rrpc_run_t run, void *run_ctx, uint8_t *answer,
                          size_t room, fzn_node_rrpc_put_t put, void *put_ctx)
 {

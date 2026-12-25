@@ -31497,6 +31497,27 @@ SABOTAGES = [
 		"an import of more than 4096 pages, which pages ended by their time make of a large export, is said imported with the rest never read; notebook_view_test -- sec 2044",
 	),
 	(
+		"call-waits-unstepped-in-wait",
+		"node/daemon.c",
+		"\t\theard = fzn_node_wait_answering(answering, fd, part, answering_local);\n\t\tcalls_waiting_step();\n",
+		"\t\theard = fzn_node_wait_answering(answering, fd, part, answering_local);\n",
+		"a call of another host waiting is neither answered nor ended inside a round's wait, so its client waits the round out too; make livecheck's live_call_waits d -- sec 2044",
+	),
+	(
+		"call-deferred-in-wait-text",
+		"node/daemon.c",
+		"unhex32(host_at, host_len, host) && call_steps_now(host));\n",
+		"unhex32(host_at, host_len, host) && call_steps_now(host) && 0);\n",
+		"a text call of one host asked inside a round's wait waits the round out before it is sent; make livecheck's live_call_waits d -- sec 2044",
+	),
+	(
+		"call-deferred-in-wait-binary",
+		"node/daemon.c",
+		"&& !(fzn_node_rrpc_binary_host(line + 2u, total - 2u, host) && call_steps_now(host));\n",
+		"&& !(fzn_node_rrpc_binary_host(line + 2u, total - 2u, host) && call_steps_now(host) && 0);\n",
+		"a binary call of one host asked inside a round's wait waits the round out before it is sent; make livecheck's live_call_waits d -- sec 2044",
+	),
+	(
 		"import-keys-afresh-each-page",
 		"notes/import.c",
 		"\t\theld_run++;\n\t\trun->keyed = 1;",

@@ -10,11 +10,17 @@ B is of A's estate, and stopped (SIGSTOP: its port still bound, nothing answerin
        and the call refused, the host not answering
     c  B going on again: both a text and a binary call of it answered from B, no such
        procedure there
+    d  C, a third host of the estate, called again and again, in text and in binary,
+       while B is stopped and A's round waits its turn on B: every call of C answered
+       within 1.5 s (sec 2044)
 
 Against a daemon that waits for the far host inside the request, as every one did before
 sec 2020, a's `status` waits the call out, about 3 s, and with a round's asks beside it
 longer than the 5 s a client waits: live_together's first phase failed so, "does not
-reach", at load.
+reach", at load. Against one that defers a call asked in a round's wait until the wait
+is over, or leaves a call sent to wait out a round's wait unlooked at (sec 2044), d's
+call of C takes the round's 3 s and more: live_together a, b and d failed so, a call of
+a host moved answered past the 5 s a client waits.
 
 BOUNDED: one deadline; each daemon in its own process group, set going again and stopped
 on every path out.
@@ -36,11 +42,16 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 240.0
+live_trim.DEADLINE = time.monotonic() + 420.0
 # A host that answers has no such procedure, and says so.
 ANSWERED = "error no procedure status there"
 SILENT = "error the host did not answer"
 WITHIN_S = 0.2
+# A CALL OF A HOST THAT ANSWERS, asked while a round waits on another: some ms, and at
+# load less than this; deferred behind the round's wait it took that wait's 3 s.
+BESIDE_S = 1.5
+# A ROUND'S WAIT ON A HOST THAT DOES NOT ANSWER, said in A's log.
+WAITED = "did not answer"
 # FZN_STATUS_UNSUPPORTED and FZN_STATUS_ERROR (wire/status.h).
 UNSUPPORTED, ERROR = 4, 3
 
@@ -80,8 +91,8 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	base = free_slot(46100, 1, 3000, 2)
-	ports = {"a": base, "b": base + 1}
+	base = free_slot(46100, 3, 1000, 3)
+	ports = {"a": base, "b": base + 1, "c": base + 2}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -149,12 +160,14 @@ def main(argv):
 				                 extra=["--udp-port=%d" % ports[who]])
 				reached_at(who)
 			root = key("a", 2)
-			code = ask(socks["a"], "add invite delegable").split()
-			if code[:1] != ["ok"] or not ask(socks["b"], "add join " + code[1]).startswith("ok"):
-				raise failed("fixture: B did not ask A: %r" % code[:1])
-			until("fixture: B never joined A", lambda: key("b", 2) == root, 60.0)
-			reached_at("b")
+			for who in ("b", "c"):
+				code = ask(socks["a"], "add invite delegable").split()
+				if code[:1] != ["ok"] or not ask(socks[who], "add join " + code[1]).startswith("ok"):
+					raise failed("fixture: %s did not ask A: %r" % (who.upper(), code[:1]))
+				until("fixture: %s never joined A" % who.upper(), lambda: key(who, 2) == root, 60.0)
+				reached_at(who)
 			b = key("b")
+			c = key("c")
 			until("fixture: A never reached B", lambda: call_b() == ANSWERED, 90.0)
 
 			# a: IN TEXT, two at once.
@@ -206,6 +219,42 @@ def main(argv):
 			if got != (UNSUPPORTED, "no such procedure there"):
 				raise failed("c: a binary call of B was answered %r" % (got,))
 			print("livecheck: c: B answers again, in text and in binary")
+
+			# d: C CALLED WHILE A ROUND WAITS ON B, sec 2044.
+			until("d: A never reached C", lambda: ask(socks["a"], "rrpc status at %s" % c) == ANSWERED, 90.0)
+			hold_b()
+			before = up["a"].log().count(WAITED)
+			began[0] = time.monotonic()
+			slowest, calls, seen_at = (0.0, ""), 0, None
+			while True:
+				t0 = time.monotonic()
+				if calls % 2 == 0:
+					said = ask(socks["a"], "rrpc status at %s" % c)
+					way = "text"
+				else:
+					got = binary_call(socks["a"], c, "status")
+					said = ANSWERED if got == (UNSUPPORTED, "no such procedure there") else repr(got)
+					way = "binary"
+				took = time.monotonic() - t0
+				calls += 1
+				if said != ANSWERED:
+					raise failed("d: a %s call of C, B stopped, was answered %r" % (way, said))
+				if took > slowest[0]:
+					slowest = (took, way)
+				if seen_at is None and up["a"].log().count(WAITED) > before:
+					seen_at = time.monotonic()
+				# THREE MORE SECONDS of calls once a wait on B is seen, so one falls in the next.
+				if seen_at is not None and time.monotonic() - seen_at > 3.0:
+					break
+				if time.monotonic() - began[0] > 150.0:
+					raise failed("d: in 150 s A's rounds never said they waited on B, so this looked at nothing")
+				time.sleep(0.25)
+			free_b()
+			if slowest[0] > BESIDE_S:
+				raise failed("d: a %s call of C took %.1f s while A's round waited on B stopped, more than %.1f"
+				             % (slowest[1], slowest[0], BESIDE_S))
+			print("livecheck: d: %d calls of C beside A's rounds waiting on B, the slowest (%s) %.2f s"
+			      % (calls, slowest[1], slowest[0]))
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

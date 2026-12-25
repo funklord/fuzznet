@@ -47,6 +47,8 @@ typedef size_t (*fzn_node_rrpc_run_t)(void *ctx, const uint8_t *host, const uint
  * who is not the node's own user, as the text verb is judged (sec 1416). */
 int fzn_node_rrpc_binary_elsewhere(const uint8_t *msg, size_t len); /* whether MSG is `call_at` */
 int fzn_node_rrpc_binary_name(const uint8_t *msg, size_t len, const uint8_t **name, size_t *name_len);
+/* `call_at`'s host, its 32-byte key copied to HOST: 1, or 0 for no `call_at` (sec 2044). */
+int fzn_node_rrpc_binary_host(const uint8_t *msg, size_t len, uint8_t host[32]);
 
 /* Answers MSG, a FZN_CMD_RRPC `call`, through `put`, running the procedure
  * through `run` with `room` bytes of `answer` for what it says: 1 once

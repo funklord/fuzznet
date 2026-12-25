@@ -99363,7 +99363,8 @@ keeps it by answering 1.
 an estate or group at once (`call_many`, sec 872) and a login asked of a decider (sec 1737) are
 still waited for in the request; each is a candidate for the same steps. A call asked while a
 round waits in turn still waits for the round's step (sec 1740's `peer_asks_defer`), and is then
-sent and answered as above.
+sent and answered as above -- until sec 2044, which sends a call of one host that can step from
+inside the wait, and steps the calls waiting there.
 
 **Rejected:** a shorter wait for a call. It makes a slow host's answer an error and leaves the
 loop held for whatever remains.
@@ -100745,3 +100746,68 @@ lands. `rpc_test` reads `get join`'s two words, and a third or no answer as stil
 retargeted at the code that replaced their lines, each caught by hand.
 `devices-view-scan-mid-join` survived at first -- `join()` now refuses a second code itself --
 and is caught by a new check: a frame read mid-join no longer replaces the code shown.
+
+## 2044. An import followed page by page to its end, and a call answered beside a round's wait, 2026-12-25 {#import-pages-and-calls-in-waits}
+
+Status:  settled 2026-12-25
+Decides: import-pages-and-calls-in-waits
+
+Two live scripts failed at master on the NAS and here, neither for a fault of what they named.
+
+**`tool/live_events.py` g4, 4 runs of 4: the test's, and the window's.** Sec 2013 made an
+import page end after its 50 ms too, so 300 mails are as many pages as the host's load makes
+them -- seven on the NAS. g4 asked two and took the second for the last ("the last page answered
+['ok', '73', ..., '149']"). The node was right: a page cut by time names, as NEXT, the entry it
+stopped before, and a last entry taken late ends the import with 0. **g4 now follows NEXT until
+0**, each short page among the host's jobs at the NEXT it named, the 300 in once each and none
+held already, and NEXT moving on; `live_loop_held` b likewise, which asked one page of 40. Of
+the other callers, `fzn_rpc_notes_import` and fuzzypickles' TUI loop until 0 and stop on a NEXT
+that does not move on. **The notebook did not**: it stopped at 4096 pages and said "Imported
+N", the rest never read -- a count of pages was a bound while a page was 256 entries; at some 15
+a page against a store of 3000 it is 60,000 mails. Now it pages to the end, and a node naming a
+NEXT not past where it was asked is the bound, said: "The import stopped at entry N: the node
+did not move on past it. Import the same file again to bring in the rest."
+
+**`tool/live_together.py` a, b and d, "did not answer in time": the node's, and older than sec
+2020.** A `rrpc status at HOST` of a host just moved waited behind a round's wait in turn on a
+silent peer, 3 s and one after another, two ways:
+
+- **asked during the wait, it was deferred until the wait was over** (sec 1740's
+  `peer_asks_defer`), then had its own 3 s, 4.5 with the second asking -- past the 5 s a client
+  waits;
+- **sent before it, it was not looked at inside the wait**: a call answered as it comes (sec
+  2020) sits in the loop's asks, which only a pass of the loop steps, so its answer and its end
+  waited the round out. Logged on the NAS: calls of 3000 ms ending at 3839 and 4858.
+
+**Now** the daemon's wait (`wait_answering`) is cut where a call waiting is due -- its end, or
+every 50 ms (`CALL_LOOKED_AT_MS`) to look for its answer -- and each call is looked at there
+(`calls_waiting_step`): an answer taken, a call out of time ended, which answers its client or
+asks again without its claim exactly as a pass would. And **a call of one host that can step**
+(`call_steps_now`: a host the rounds reach, not one logged in at, a place among the calls
+waiting and the loop's asks) **is no longer deferred**: sent from inside the wait, in text and
+in binary (`fzn_node_rrpc_binary_host` reads `call_at`'s host), its 3 s running beside the
+round's. Nothing nests: sending waits for nothing. A call of an estate or a group, a visit's
+call, and a call with no place still wait their turn; one asked inside a wait that cannot be
+sent after all is answered "ask again" and logged.
+
+*Rejected:* stepping the whole ask table inside a wait -- a round's or a search's answer would
+then run its handler inside another wait, which sec 1740 keeps apart; a call's wait shortened by
+the time it was deferred, which turns a slow host's answer into an error (sec 2020's rejection).
+
+**Measured on the NAS, several copies at once.** live_together, four of each build together: at
+master 0 of 4 passed, all "timed out" in a; before sec 2020 (c3acc8e5 reversed) 0 of 4, three
+timed out in a and one failed phase 0. Now 7 of 12 over three batches, none timed out: a, b and
+c passed in all 11 runs that got past phase 0, measured before sec 2031 landed. What still
+failed is not a call's wait: phase 0 once, sec 2020's "does not reach" of a member joined after,
+which sec 2031 takes up; d three times, "no host asks
+another on the second network" twice and once a host kept to the slowed way past 90 s -- sec
+1934's choice of the faster way, open.
+
+**Tests:** `tool/live_call_waits.py` d (in livecheck): with B stopped and a third host C of the
+estate, C called in text and binary every quarter second until A's round has waited on B and 3 s
+more; every call within 1.5 s. At master the slowest took 3.0 s, now 0.03. live_events g4 as
+above. `notebook_view_test`: 5000 pages of one note followed to "Imported 5000 notes"; a node
+that names the page it was asked from said stopped, after what came in. Sabotage, each applied by
+hand and caught: `call-waits-unstepped-in-wait`, `call-deferred-in-wait-text` and
+`-binary` (live_call_waits d), `import-next-skips-one` (live_events g4),
+`notebook-view-import-pages-counted` (notebook_view_test).

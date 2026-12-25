@@ -609,8 +609,17 @@ static int answering_local;
 static uint64_t mono_ms(void);
 static void loop_waited(uint64_t began);
 static fzn_node_auth_t node_auth;
+static long calls_waiting_due_in(void);
+static void calls_waiting_step(void);
 /* A WAIT IN A VISITOR'S LINE serves others meanwhile, sec 1842, and what they call
- * is theirs: nobody is visiting while it lasts. */
+ * is theirs: nobody is visiting while it lasts.
+ *
+ * AND THE CALLS THAT WAIT STEP IN IT, sec 2044: a call of another host answered as
+ * it comes (sec 2020) is in the loop's asks, which only a pass of the loop steps;
+ * a round's wait on a silent peer, 3 s and one after another, held its answer and
+ * its end that long -- a call's 3 s ran to 4.9 and its client, waiting 5, heard
+ * nothing (live_together a, b and d on the NAS). So the wait is cut where one is
+ * due, and each is looked at there. */
 static int wait_answering(int fd, unsigned ms)
 {
 	const fzn_daemon_visiting_t *const visiting = visit_running;
@@ -620,7 +629,17 @@ static int wait_answering(int fd, unsigned ms)
 
 	visit_running = NULL;
 	node_auth.by_grant = 0;
-	heard = fzn_node_wait_answering(answering, fd, ms, answering_local);
+	for (;;) {
+		const uint64_t spent = mono_ms() - began;
+		const unsigned left = spent < ms ? ms - (unsigned)spent : 0u;
+		const long due = calls_waiting_due_in();
+		const unsigned part = due >= 0 && (unsigned long)due < left ? (unsigned)due : left;
+
+		heard = fzn_node_wait_answering(answering, fd, part, answering_local);
+		calls_waiting_step();
+		if (heard || part >= left)
+			break;
+	}
 	visit_running = visiting;
 	node_auth.by_grant = by_grant;
 	if (answering_local)
@@ -42404,8 +42423,63 @@ static struct call_waiting {
 	uint8_t *plain;
 	size_t plain_len;
 	uint64_t began;
+	/* WHEN ITS ASK'S TIME RUNS OUT, sec 2044: ended there by a wait it falls
+	 * in, as a pass of the loop ends it by the asks' own clock. */
+	uint64_t due_ms;
 	fzn_caller_t caller;
 } calls_waiting[FZND_CALLS_WAITING];
+
+/* HOW OFTEN A WAIT LOOKS AT THE CALLS' SOCKETS while one waits, sec 2044: an
+ * answer comes this much late at most, where a round's wait held it 3 s. */
+#define CALL_LOOKED_AT_MS 50
+
+/* THE SOONEST A CALL WAITING NEEDS LOOKING AT, in ms: its answer looked for
+ * every CALL_LOOKED_AT_MS, its end when due; -1 with none waiting. */
+static long calls_waiting_due_in(void)
+{
+	const uint64_t now = mono_ms();
+	long soonest = -1;
+	size_t k;
+
+	for (k = 0; k < FZND_CALLS_WAITING; k++) {
+		long left;
+
+		if (!calls_waiting[k].live)
+			continue;
+		left = calls_waiting[k].due_ms > now ? (long)(calls_waiting[k].due_ms - now) : 0;
+		if (left > CALL_LOOKED_AT_MS)
+			left = CALL_LOOKED_AT_MS;
+		if (soonest < 0 || left < soonest)
+			soonest = left;
+	}
+	return soonest;
+}
+
+/* EACH CALL WAITING, IN A WAIT: its answer taken where one has come, and ended
+ * where its time is out -- which answers its client, or asks again without the
+ * claim, as a pass of the loop would (`call_waiting_answered`). */
+static void calls_waiting_step(void)
+{
+	size_t k;
+
+	for (k = 0; k < FZND_CALLS_WAITING; k++) {
+		struct call_waiting *const w = &calls_waiting[k];
+		struct pollfd one;
+
+		if (!w->live || w->sock < 0)
+			continue;
+		one.fd = w->sock;
+		one.events = POLLIN;
+		one.revents = 0;
+		if (poll(&one, 1, 0) > 0 && (one.revents & POLLIN))
+			(void)fzn_node_asks_ready(&round_asks, w->sock);
+		if (w->live && mono_ms() >= w->due_ms) {
+			say(FZN_ENTRY_DEBUG, "node/call", "%s of %02x%02x%02x%02x out of time inside a wait, %llu ms on", w->name,
+			    w->host[0], w->host[1], w->host[2], w->host[3], (unsigned long long)(mono_ms() - w->began));
+			(void)fzn_node_asks_cancel(&round_asks, &w->caller);
+		}
+	}
+}
 
 static void call_waiting_close(struct call_waiting *w)
 {
@@ -42549,6 +42623,7 @@ static void call_waiting_answered(void *ctx, const uint8_t *reply, size_t len)
 	 * client waits. */
 	if (said == FZND_CALL_SILENT && w->claimed && !w->again && pt && w->plain && call_again_unclaimed(pt, m)) {
 		w->again = 1;
+		w->due_ms = mono_ms() + ASK_WAIT_MS / 2u;
 		if (fzn_node_asks_send(&round_asks, &w->caller, w->plain, w->plain_len, wall_clock() + 300u, ASK_WAIT_MS / 2u,
 		                       call_waiting_answered, ctx))
 			return;
@@ -42617,6 +42692,7 @@ static int call_start(size_t i, int client, const uint8_t *msg, size_t msg_len, 
 		w->binary = 1;
 	}
 	w->began = mono_ms();
+	w->due_ms = w->began + ASK_WAIT_MS;
 	fzn_caller_branch(&w->caller, &pt->caller, w->sock, table);
 	if (!fzn_node_asks_send(&round_asks, &w->caller, wire, wire_len, wall_clock() + 300u, ASK_WAIT_MS,
 	                        call_waiting_answered, (void *)(uintptr_t)(w - calls_waiting))) {
@@ -42758,6 +42834,7 @@ static void roots_tended(void)
 		rules_founded();
 }
 
+static int call_steps_now(const uint8_t host[FZN_PUBKEY_LEN]);
 /* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed
  * waits its turn. Served in the wait it could ask nobody, and was decided
  * from this host's own copy -- which, with passwords sealed to the
@@ -42767,22 +42844,36 @@ static void roots_tended(void)
 static int peer_asks_defer(void *ctx, const uint8_t *line, size_t len)
 {
 	static const char ASK[] = "ask login ", CALL[] = "rrpc ", AT[] = " at ";
-	const uint8_t *name;
+	const uint8_t *name, *host_at;
+	uint8_t host[FZN_PUBKEY_LEN];
+	size_t host_len;
 
 	(void)ctx;
 	{
 		size_t total = 0;
 
-		/* IN BINARY, its length in two bytes first (sec 1901). */
+		/* IN BINARY, its length in two bytes first (sec 1901); one that can
+		 * step is sent now (sec 2044). */
 		if (fzn_local_binary(line, len, &total) > 0)
-			return total <= len && total > 2u && fzn_node_rrpc_binary_elsewhere(line + 2u, total - 2u);
+			return total <= len && total > 2u && fzn_node_rrpc_binary_elsewhere(line + 2u, total - 2u)
+			       && !(fzn_node_rrpc_binary_host(line + 2u, total - 2u, host) && call_steps_now(host));
 	}
 	if (len > sizeof(ASK) - 1u && !memcmp(line, ASK, sizeof(ASK) - 1u))
 		return fzn_node_auth_relays(&node_auth, line + sizeof(ASK) - 1u, len - (sizeof(ASK) - 1u));
 	if (len <= sizeof(CALL) - 1u || memcmp(line, CALL, sizeof(CALL) - 1u) != 0)
 		return 0;
 	name = memchr(line + sizeof(CALL) - 1u, ' ', len - (sizeof(CALL) - 1u));
-	return name && (size_t)(line + len - name) > sizeof(AT) - 1u && !memcmp(name, AT, sizeof(AT) - 1u);
+	if (!name || (size_t)(line + len - name) <= sizeof(AT) - 1u || memcmp(name, AT, sizeof(AT) - 1u) != 0)
+		return 0;
+	/* ONE HOST'S, BY ITS KEY, that can step: sent now, sec 2044. Deferred, it
+	 * waited out the round's 3 s and then had its own -- past the 5 s a client
+	 * waits. Every host of an estate or a group still waits its turn. */
+	host_at = name + sizeof(AT) - 1u;
+	for (host_len = 0; host_at + host_len < line + len && host_at[host_len] != ' ' && host_at[host_len] != '\r'
+	                   && host_at[host_len] != '\n';
+	     host_len++)
+		;
+	return !(host_len == 2u * FZN_PUBKEY_LEN && unhex32(host_at, host_len, host) && call_steps_now(host));
 }
 
 /* A LOGIN QUESTION RELAYED TO `host`, sec 1737 stage 2: asked as the
@@ -45629,6 +45720,28 @@ typedef struct visiting {
 
 static visiting_t **visits;
 static size_t n_visits;
+
+/* A CALL OF `host` THAT CAN BE SENT AND LEFT TO STEP NOW, sec 2044, inside a
+ * round's wait as well as out of it: one of the hosts the rounds reach, not one
+ * logged in at (a visit's call waits for its answer), with a place among the
+ * calls waiting and the loop's asks. Asked before a line is deferred, so such a
+ * call starts at once and its 3 s run beside the round's wait, not after it. */
+static int call_steps_now(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i, k;
+
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (!loop_pulls || !loop_npulls || i == *loop_npulls)
+		return 0;
+	for (k = 0; k < n_visits; k++)
+		if (visits[k]->visit.state == FZN_VISIT_IN && !memcmp(visits[k]->visit.code.host, host, FZN_PUBKEY_LEN))
+			return 0;
+	for (k = 0; k < FZND_CALLS_WAITING && calls_waiting[k].live; k++)
+		;
+	return k < FZND_CALLS_WAITING && fzn_node_asks_pending(&round_asks) < FZN_NODE_ASKS_MAX;
+}
 /* ONE ASK AT A TIME: its wait serves others, and no row goes meanwhile. */
 static int visits_busy;
 
@@ -46665,9 +46778,10 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 			return (size_t)snprintf(reply, cap, "error the procedure failed\n");
 		return call_said(answer, n, reply, cap);
 	}
-	/* ANOTHER HOST'S: one this node reaches, asked in turn -- never from
-	 * inside another wait, which would nest one in the other. */
-	if (waiting_in_turn)
+	/* ANOTHER HOST'S: one this node reaches, asked in turn -- never waited for
+	 * inside another wait, which would nest one in the other; one that can step
+	 * is sent from inside it, as nothing then waits (sec 2044). */
+	if (waiting_in_turn && !call_steps_now(host))
 		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask "
 		                                    "again\n");
 	/* A HOST LOGGED IN AT, sec 1835, by the visit: made on purpose, so before
@@ -46695,6 +46809,11 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 	    && call_start(i, serving_state->local_fd, NULL, 0u, name, name_len, args, args_len)) {
 		serving_state->local_taken = 1;
 		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (waiting_in_turn) {
+		say(FZN_ENTRY_INFO, "node/call", "%.*s asked inside a round's wait could not be sent to step: asked again later",
+		    (int)name_len, (const char *)name);
+		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
 	}
 	if (call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n) == FZND_CALL_SILENT)
 		return (size_t)snprintf(reply, cap, "error the host did not answer\n");
@@ -46728,7 +46847,7 @@ static size_t call_elsewhere(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_
 		*why = "a call between hosts carries 4096 bytes of arguments at the most";
 		return 0;
 	}
-	if (waiting_in_turn) {
+	if (waiting_in_turn && !call_steps_now(host)) {
 		*status = FZN_STATUS_BUSY;
 		*why = "the node is waiting on a peer; ask again";
 		return 0;
@@ -46758,6 +46877,14 @@ static size_t call_elsewhere(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_
 		call_claim[0] = '\0';
 		binary_taking.taken = 1;
 		*status = FZN_STATUS_OK;
+		return 0;
+	}
+	if (waiting_in_turn) {
+		call_claim[0] = '\0';
+		say(FZN_ENTRY_INFO, "node/call", "%.*s asked in binary inside a round's wait could not be sent to step: asked "
+		    "again later", (int)name_len, (const char *)name);
+		*status = FZN_STATUS_BUSY;
+		*why = "the node is waiting on a peer; ask again";
 		return 0;
 	}
 	said = call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
