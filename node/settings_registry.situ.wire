@@ -140,6 +140,7 @@ registry node
   key="routing/public" cell=flag default="off" display=advertised safe=lower scope=estate
   key="share/file/" cell=text family display=verb max_size=129 min_size=3 scope=estate
   key="share/note/" cell=text family display=verb max_size=131 min_size=3 scope=estate
+  key="spare/written/" cell=text family display=advanced max_size=7 min_size=5 scope=host
   key="sticker/" cell=text family display=verb max_size=256 min_size=1 scope=estate\x20|\x20host
   key="stream/grant/" cell=count family display=verb max=3 min=0 scope=estate
   key="visit/address" cell=address max_size=253 scope=host
