@@ -99874,3 +99874,82 @@ hand; six older entries whose text moved (`tasks-view-refresh-drops-row`,
 `sticker-picker-let-go-unasked`, `contacts-view-remove-unasked`) point at the new text,
 each caught again. Not sabotaged: the sticker pack saved after its dialog (no test
 drives that dialog) and the library's file gone while its dialog was open.
+
+## 2032. A friend goes by a stolen device's estate as the estate does, 2026-12-25 {#friend-follows-estate}
+
+Status:  settled 2026-12-25
+Decides: friend-follows-estate
+
+**The fault, before fuzzypickles 0.10-015** (their item A, walked with real nodes at b2a90b8b).
+k 1; funk's laptop F1 (his first host) and desktop F2 off for the night, his phone F3 stolen, a
+friend B on. The thief takes F1 and F2 out from F3; in the morning F1 and F2 start, and at F1
+funk marks F3 lost and takes it out. Inside the estate funk wins within seconds: F1 and F2
+never take F3's records once they hold F1's. B had taken the thief's word while F1 was off,
+dropped F1 and F2 (`drop_revoked_devices`, sec 776) and refused F1 as a first host taken back
+(sec 1977) -- and a host dropped is asked nothing, so the records by which funk won were heard
+by nobody there. B went on sending to the thief and refusing funk for good: a start ended
+nothing, the rows being gone.
+
+**Now, three steps, each needed:**
+
+- **A device dropped as taken out is heard still** (`load_heard_targets`): kept as it was in a
+  slot of its own, FZN_PERSIST_CONTACT_HEARD (79, core), before it is dropped -- a device that
+  would not be kept so stays kept, and says why. Each round it is asked, in a talk of its own as
+  a host taken on its card's word is (sec 1995), for the estate's records, k, act logs and hosts,
+  and offered nothing. One the records now leave standing is kept again by `keep_device`, as any
+  host of the contact's is, and let go from the slot; one kept again by a hosts list likewise. A
+  contact that stands no more is passed over, its rows kept, so pairing anew asks them again.
+- **A friend that finds the estate in a fight tells it** (TOLD 73, `node/contact_devices_wire.situ`):
+  having heard both sides, B has two in charge each leaving out the other (sec 1868's fight) and
+  goes by neither -- every device of funk's is kept, the thief's among them. So in each talk with
+  a host of that contact, B first tells each record of its trusted set it holds
+  (`fzn_contact_estate_in_doubt`), answered TAKEN; a host of before answers no TAKEN and is told
+  no more. The host takes them as its estate's own (`fzn_node_roots_learn_trusted`: signatures
+  checked, its own founding).
+- **A host the thief put out says which side it is on** (`fzn_node_trusted_put_out_answer`, in
+  `fzn_node_roots_tend`): where it holds a record signed by X that leaves it out of the set it
+  follows, and a record taking X out that it is in, not out by, and has not signed, it signs
+  that one beside (sec 1868: "a second device taking out the one the first did signs the
+  first's record"). F2 hears from B that F3 put it out, signs F1's taking F3 out, and with two
+  signatures against one F1's side wins at B -- B's own judgement, with no word of any host's
+  taken on trust. F3 is voted out at B, dropped and heard; F1 and F2 are kept and paired again.
+  A thief can make nobody sign against a key that never put them out: two that took each other
+  out, the third untouched, stay a fight (`test_a_fight`), for the spare or the person.
+
+**The person is told** while a friend finds the estate in a fight: each host told raises
+`fzn.contact.fight.` and the friend's first 8 hex, critical, for five minutes after the last
+telling -- "bob has heard from a device you took out that it took your others out, and goes by
+neither: what bob sends may still reach it. Take it out on another of your devices in charge
+too". Where a third that was put out exists it settles itself within a round or two and the
+alarm goes; with two devices only it stands until the person acts.
+
+*Rejected:* the friend counting which side more of the estate's hosts name in their hosts lists
+-- unsigned, per friend, and no other friend could check it; every host signing whatever
+removal it follows -- a host that heard a thief's first would harden the thief's side, where it
+is a fight today and the alarm says so; and keeping a dropped device paired but unused, which
+every delivery path would have had to learn to pass over.
+
+**Measured:** in `tool/live_stolen_friend.py` B had F1 and F2 back and F3 dropped 70 s after
+F1 took F3 out (one run); a round of 60 s each for B to hear F1, to tell, and to hear F2's
+signature.
+
+**Left:**
+
+- **E**: what the thief sent in funk's name after the mark (B holds "night: thief" as funk's) is
+  at no device of funk's, so funk cannot say "that was not me". The way is the same as TOLD's: B,
+  dropping a device as taken out, tells funk's kept hosts the lines it filed from it after its
+  line, and they file them as written by a device taken out, not theirs. Not built here.
+- A heard host is asked every round while its contact stands, the thief's too, for good; a
+  thief that never answers costs a talk's timeout a round.
+- fuzzypickles' items B, C, D and F to K are not this section's.
+
+**Tests:** `tool/live_stolen_friend.py` in livecheck (F1, F2, F3 in charge at k 1, friend B):
+a, B keeps all three and F1's line reaches B; b, F1 and F2 off, the thief takes them out at F3,
+and B keeps F3 alone; b2, B started again keeps that; c, F1 and F2 start, F1 takes F3 out, both
+have F1 and F2 in charge; d, B has F1 and F2 as funk's and not F3, B's line reaches F1 and not
+F3, F1's reaches B; e, F2 signed F1's side and F1 or F2 raised `fzn.contact.fight.`. At 7bb82be5
+it fails at d, B keeping F3 alone. `trusted_test` `test_put_out_signs`; `contact_devices_test`
+`test_heard_and_told`; `persist_test` the new slot core. Sabotage: seven entries
+(`heard-never-kept`, `heard-never-asked`, `told-never-sent`, `told-not-taken`,
+`put-out-unsigned`, `put-out-signs-the-thief`, `fight-unsaid`), each caught by hand;
+`worded-host-never-asked` repointed at the code that replaced its.

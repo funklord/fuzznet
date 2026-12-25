@@ -455,13 +455,19 @@ typedef enum fzn_persist_slot {
 	 * the person here has been told what changed of it. STORE: lost, what
 	 * there is counts as known. `node/power.h` keeps it. sec 1874. */
 	FZN_PERSIST_POWER = 78u,
+	/* Per device, keyed by its key: a contact's device dropped here because
+	 * their estate's records took it out, as it was kept -- so it is asked for
+	 * those records still, and offered nothing, and kept again where the
+	 * estate's own outcome puts it back. CORE: lost, a friend goes by a
+	 * thief's word for good. `node/contact_devices.h` keeps it. sec 2032. */
+	FZN_PERSIST_CONTACT_HEARD = 79u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 79u
+#define FZN_PERSIST_SLOT_END 80u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

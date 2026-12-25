@@ -458,6 +458,39 @@ static void test_a_fight(void)
 	done(h, 4u);
 }
 
+/* A THIRD THE THIEF PUT OUT SAYS WHICH SIDE IT IS ON, sec 2032: C, stolen while A and B were
+ * off, takes A and then B out; A, not having heard, takes C out. Who hears both -- a friend --
+ * has two in charge each leaving out the other. B, put out by C, signs A's side when it hears,
+ * and then everybody who hears B has A and B; A, the signer, and C sign nothing more. */
+static void test_put_out_signs(void)
+{
+	struct host *h[4];
+	const fzn_trusted_set_record_t *r;
+	size_t before;
+
+	estate(h, 4u);
+	CHECK(changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK && changes(h[2], C, 1, B) == FZN_NODE_ROOTS_OK
+	              && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK,
+	      "fixture: the theft, and A's answer to it");
+	before = n_acts;
+	hears(h[3]);
+	CHECK(fzn_node_roots_in_doubt(&h[3]->roots), "one who heard both sides is not in doubt: %x", standing(h[3]));
+	hears(h[1]);
+	CHECK(tends(h[1], B) == 1u && n_acts == before + 1u, "B, put out by C, did not sign A's taking C out");
+	r = h[1]->roots.trusted.now;
+	CHECK(!fzn_node_roots_in_doubt(&h[1]->roots) && standing(h[1]) == (ONE(A) | ONE(B)) && r && r->signature_count == 2u,
+	      "with B's signature %x are in charge at B", standing(h[1]));
+	CHECK(tends(h[1], B) == 0u, "B signed twice");
+	hears(h[3]);
+	hears(h[0]);
+	CHECK(!fzn_node_roots_in_doubt(&h[3]->roots) && standing(h[3]) == (ONE(A) | ONE(B)) && standing(h[0]) == standing(h[3]),
+	      "who heard B has %x and %x", standing(h[3]), standing(h[0]));
+	CHECK(tends(h[0], A) == 0u && n_acts == before + 1u, "A, which made the record, signed it again");
+	hears(h[2]);
+	CHECK(tends(h[2], C) == 0u, "the thief signed something");
+	done(h, 4u);
+}
+
 /* TWO, AND ONE IS STOLEN: a fight nobody settles, so neither has a say; and the person at
  * the other marks it lost there, which settles it there. */
 static void test_marked_lost(void)
@@ -1091,6 +1124,7 @@ int main(void)
 	test_two_at_once();
 	test_one_stolen();
 	test_a_fight();
+	test_put_out_signs();
 	test_marked_lost();
 	test_first_marked_lost();
 	test_what_is_taken();

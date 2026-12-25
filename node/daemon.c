@@ -880,6 +880,17 @@ static struct pull_target *loop_pulls;
 static const size_t *loop_npulls;
 
 static uint64_t wall_clock(void);
+
+/* THE CONTACTS THAT TOLD THIS HOST OF A FIGHT over who is in charge of its own estate, sec
+ * 2032, and when: they hold both sides, go by neither, and so go on sending to every device
+ * either side has -- the one this estate took out among them. Said as an alarm while one
+ * told within FZND_TOLD_FIGHT_S; rebuilt as they tell. */
+#define FZND_TOLD_FIGHT_S 300u
+static struct told_fight {
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint64_t at;
+} told_fights[8];
+
 /* THIS NODE'S OFFSET TO ITS ESTATE, sec 719 stage 4: what `estate_ms` adds
  * to this node's own clock; 0 while unsure. Set by `clock_judged`. */
 static int64_t estate_offset_ms;
@@ -10485,6 +10496,29 @@ static void wave1_alarms(uint64_t now)
 		                         "two devices in charge have each taken the other out, so neither counts. On "
 		                         "another that is in charge, take out the one that is lost; with no other, "
 		                         "mark it lost on each device you have");
+	/* A CONTACT THAT FINDS THIS ESTATE IN A FIGHT, sec 2032: it goes by neither side, and so
+	 * what it sends goes to every device of either -- the one taken out here among them. */
+	{
+		size_t i;
+
+		for (i = 0; i < sizeof(told_fights) / sizeof(told_fights[0]); i++) {
+			fzn_contact_t c;
+			char subject[48];
+
+			if (!told_fights[i].at || told_fights[i].at + FZND_TOLD_FIGHT_S < wall_clock())
+				continue;
+			if (fzn_contact_get(node_apply.store, told_fights[i].contact, &c) != FZN_CONTACT_OK)
+				(void)snprintf(c.name, sizeof(c.name), "%.2x%.2x%.2x%.2x", told_fights[i].contact[0],
+				               told_fights[i].contact[1], told_fights[i].contact[2], told_fights[i].contact[3]);
+			(void)snprintf(subject, sizeof(subject), "fzn.contact.fight.%.2x%.2x%.2x%.2x", told_fights[i].contact[0],
+			               told_fights[i].contact[1], told_fights[i].contact[2], told_fights[i].contact[3]);
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_CRITICAL,
+			                         "%s has heard from a device you took out that it took your others out, and goes by "
+			                         "neither: what %s sends may still reach it. Take it out on another of your devices "
+			                         "in charge too",
+			                         c.name, c.name);
+		}
+	}
 	if (routing_left_out)
 		fzn_node_alarms_pass_say("fzn.routing.short", FZN_NODE_ALARM_WARNING,
 		                         "%zu reachable machines are left out of the estate's routing manifest, "
@@ -12369,7 +12403,8 @@ struct worded_host {
 static struct worded_host *worded;
 static size_t n_worded, worded_cap;
 /* AND AS TARGETS, rebuilt each round beside the kept hosts', only for a contact none of
- * whose hosts is kept: the round's talk asks them as it asks those. */
+ * whose hosts is kept: the round's talk asks them as it asks those. The hosts dropped as
+ * taken out are asked here too, whatever else their contact has kept (sec 2032). */
 static struct contact_target *worded_targets;
 static size_t n_worded_targets, worded_targets_cap;
 
@@ -12722,6 +12757,14 @@ static size_t drop_revoked_devices(void)
 		if (!contact_device_revoked(&kept[i]))
 			continue;
 		hex_of(fzn_contact_device_key(&kept[i]), FZN_PUBKEY_LEN, hex);
+		/* HEARD STILL, sec 2032: the records that took it out may be a thief's, and the
+		 * person wins by records only it and its like hold. Kept first, so a device is
+		 * never forgotten here without being asked. */
+		if (fzn_contact_heard_keep(node_apply.store, &kept[i]) != FZN_CONTACT_DEVICE_OK) {
+			say(FZN_ENTRY_WARNING, "contact/devices",
+			    "a device its owner revoked was not kept to be asked for their estate's records, so it stays: %s", hex);
+			continue;
+		}
 		if (fzn_contact_device_remove(node_apply.store, fzn_contact_device_key(&kept[i]))
 		            != FZN_CONTACT_DEVICE_OK
 		    || fzn_node_admin_unpair_contact_device(running_admin,
@@ -12731,7 +12774,8 @@ static size_t drop_revoked_devices(void)
 			    "a device its owner revoked was not forgotten: %s", hex);
 			continue;
 		}
-		say(FZN_ENTRY_NOTE, "contact/devices", "a device its owner revoked was dropped: %s",
+		say(FZN_ENTRY_NOTE, "contact/devices",
+		    "a device its owner revoked was dropped: %s; asked for their estate's records still, and offered nothing",
 		    hex);
 		dropped++;
 	}
@@ -13019,6 +13063,47 @@ static int kept_row_at(void *ctx, size_t i, uint8_t *out, size_t *len)
 	return 1;
 }
 
+/* A RECORD OF THIS ESTATE'S TRUSTED SET, as a contact holds it: taken as the estate's own
+ * are, its signatures checked and its founding this estate's. 1 when it was new here. */
+static int take_told(void *ctx, const uint8_t *record, size_t len)
+{
+	const uint8_t *const contact = ctx;
+	fzn_node_roots_t *rs = running_admin ? running_admin->roots : NULL;
+	size_t i, at = 0, before = 0, after = 0;
+	fzn_node_roots_err_t err;
+
+	if (!rs || !running_admin->store)
+		return 0;
+	for (i = 0; i < rs->trusted.count; i++)
+		before += rs->trusted.records[i].signature_count;
+	err = fzn_node_roots_learn_trusted(rs, running_admin->store, record, len, NULL);
+	for (i = 0; i < rs->trusted.count; i++)
+		after += rs->trusted.records[i].signature_count;
+	if (err != FZN_NODE_ROOTS_OK) {
+		say(FZN_ENTRY_INFO, "contact/devices",
+		    "a contact told this host a record of its estate's trusted set, which was not taken (%s)",
+		    fzn_node_roots_err_str(err));
+		return 0;
+	}
+	for (i = 0; i < sizeof(told_fights) / sizeof(told_fights[0]); i++) {
+		if (memcmp(told_fights[i].contact, contact, FZN_PUBKEY_LEN) == 0) {
+			at = i;
+			break;
+		}
+		if (told_fights[i].at < told_fights[at].at)
+			at = i;
+	}
+	memcpy(told_fights[at].contact, contact, FZN_PUBKEY_LEN);
+	told_fights[at].at = wall_clock();
+	if (after == before)
+		return 0;
+	say(FZN_ENTRY_NOTE, "contact/devices",
+	    "%.2x%.2x%.2x%.2x, a contact, finds this estate in a fight over who is in charge, and told this host a record "
+	    "of it that was new here",
+	    contact[0], contact[1], contact[2], contact[3]);
+	return 1;
+}
+
 /* A CONTACT'S OFFER OR QUERY (`owner` the contact), or a member's query for
  * what this node kept, devices or contacts' revocations (`owner` NULL). */
 static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint8_t *request,
@@ -13039,6 +13124,8 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	}
 	n = fzn_contact_devices_offer_answer(request, request_len, take_offered, (void *)owner, reply,
 	                                     reply_cap);
+	if (!n)
+		n = fzn_contact_devices_told_answer(request, request_len, take_told, (void *)owner, reply, reply_cap);
 	if (!n && (n = fzn_contact_devices_news_answer(request, request_len, reply, reply_cap)) != 0) {
 		contact_news_due = 1;
 		if (running_admin && running_admin->contact_devices_from)
@@ -13380,6 +13467,108 @@ static int worded_from_asked(void *ctx, const fzn_contact_asked_t *asked)
 	return 1;
 }
 
+/* ONE MORE TARGET ASKED AND OFFERED NOTHING: `d`, at its address, in `worded_targets`. 0 when
+ * it has no address, no pairing could be had, or no room while a talk is in flight. */
+static int worded_target_add(const fzn_contact_device_t *d)
+{
+	struct contact_target *ct;
+
+	if (!d->port)
+		return 0;
+	if (n_worded_targets == worded_targets_cap) {
+		size_t cap = worded_targets_cap ? worded_targets_cap * 2u : 8u, k;
+		struct contact_target *more;
+
+		/* NOT GROWN UNDER A TALK IN FLIGHT, which holds a pointer into the table:
+		 * the rest wait for the next round. */
+		if (fzn_node_asks_pending(&round_asks) != 0 || !(more = realloc(worded_targets, cap * sizeof(*more)))) {
+			say(FZN_ENTRY_INFO, "contact/devices",
+			    "%zu host(s) asked and offered nothing this round: the rest wait for room", n_worded_targets);
+			return 0;
+		}
+		worded_targets = more;
+		for (k = worded_targets_cap; k < cap; k++)
+			worded_targets[k].pt.fd = -1;
+		worded_targets_cap = cap;
+	}
+	ct = &worded_targets[n_worded_targets];
+	memset(ct, 0, sizeof(*ct));
+	ct->pt.fd = -1;
+	memcpy(ct->host, d->address, d->address_len + 1u);
+	memcpy(ct->contact, d->owner, FZN_PUBKEY_LEN);
+	ct->pt.host = ct->host;
+	ct->pt.port = d->port;
+	ct->metric = 255u;
+	if (fzn_node_pairing_derive(contact_id, d->record, &running_admin->state->config.share_capability, wall_clock(),
+	                            &ct->pt.pairing)
+	            != FZN_NODE_PAIR_OK
+	    || !open_target_on(&ct->pt, -1, contact_family, contact_id->pubkey, contact_hash_ops, contact_aead_ops,
+	                       contact_rng_ops))
+		return 0;
+	n_worded_targets++;
+	return 1;
+}
+
+/* THE HOSTS DROPPED AS TAKEN OUT, sec 2032, as this round's targets beside those taken on
+ * their card's word: asked for the estate's records and hosts, offered nothing. A contact's
+ * estate fought over -- a stolen device that took the others out while they were off, and
+ * then the others that took it out -- is settled here as it is settled there only if the
+ * records by which the person won are heard, and those are at the hosts the thief's records
+ * had dropped. One the estate's records now leave standing is kept again, as any host of
+ * the contact's is (`keep_device`), and asked no more as this; one kept since, likewise. A
+ * contact that stands no more is passed over, its rows kept: pairing them anew asks them
+ * again. */
+static void load_heard_targets(void)
+{
+	static struct devices_room room;
+	fzn_contact_device_err_t err;
+	size_t n = 0, i, asked = 0, back = 0;
+
+	if (!devices_grow(&room, FZN_CONTACT_DEVICES_MAX))
+		return;
+	err = fzn_contact_heard_list(node_apply.store, room.at, room.cap, &n);
+	if (err == FZN_CONTACT_DEVICE_ERR_ROOM && devices_grow(&room, n))
+		err = fzn_contact_heard_list(node_apply.store, room.at, room.cap, &n);
+	if (err != FZN_CONTACT_DEVICE_OK) {
+		say(FZN_ENTRY_WARNING, "contact/devices",
+		    "the devices dropped as taken out did not list (%s): none is asked for their estate's records",
+		    fzn_contact_device_err_str(err));
+		return;
+	}
+	for (i = 0; i < n; i++) {
+		const fzn_contact_device_t *d = &room.at[i];
+		fzn_contact_device_t held;
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+		if (!fzn_node_admin_contact_stands(running_admin, d->owner))
+			continue;
+		hex_of(fzn_contact_device_key(d), FZN_PUBKEY_LEN, hex);
+		if (fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK) {
+			(void)fzn_contact_heard_remove(node_apply.store, fzn_contact_device_key(d));
+			say(FZN_ENTRY_INFO, "contact/devices", "a device dropped as taken out is kept again, and asked as any: %.16s",
+			    hex);
+			continue;
+		}
+		if (!contact_device_revoked(d)) {
+			if (keep_device(d->owner, d)) {
+				(void)fzn_contact_heard_remove(node_apply.store, fzn_contact_device_key(d));
+				contact_pair_due = 1;
+				back++;
+				say(FZN_ENTRY_NOTE, "contact/devices",
+				    "%.2x%.2x%.2x%.2x's device %.16s, dropped as taken out, is theirs again by their estate's records: kept",
+				    d->owner[0], d->owner[1], d->owner[2], d->owner[3], hex);
+				continue;
+			}
+			say(FZN_ENTRY_DEBUG, "contact/devices",
+			    "a device dropped as taken out stands by its estate's records and would not be kept: %.16s, asked still", hex);
+		}
+		asked += (size_t)worded_target_add(d);
+	}
+	if (asked || back)
+		say(FZN_ENTRY_DEBUG, "contact/devices",
+		    "%zu device(s) dropped as taken out asked for their estate's records this round, %zu kept again", asked, back);
+}
+
 /* THE HOSTS TAKEN ON THEIR CARD'S WORD AS THIS ROUND'S TARGETS, sec 1995: each whose request
  * still lasts, of a contact that stands and none of whose hosts is a target already, and
  * not kept since -- one kept, or past its time, let go here. Built after the kept hosts'. */
@@ -13402,7 +13591,6 @@ static void load_worded_targets(uint64_t now)
 	for (i = 0; i < n_worded; i++) {
 		const fzn_contact_device_t *d = &worded[i].d;
 		fzn_contact_device_t held;
-		struct contact_target *ct;
 
 		if (worded[i].until <= now || !fzn_node_admin_contact_stands(running_admin, d->owner)
 		    || fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK) {
@@ -13414,43 +13602,12 @@ static void load_worded_targets(uint64_t now)
 		worded[kept_n++] = worded[i];
 		for (j = 0; j < ncontact_targets && memcmp(contact_targets[j].contact, d->owner, FZN_PUBKEY_LEN) != 0; j++)
 			;
-		if (j < ncontact_targets || !d->port)
+		if (j < ncontact_targets)
 			continue;
-		if (n_worded_targets == worded_targets_cap) {
-			size_t cap = worded_targets_cap ? worded_targets_cap * 2u : 8u, k;
-			struct contact_target *more;
-
-			/* NOT GROWN UNDER A TALK IN FLIGHT, which holds a pointer into the table:
-			 * the rest wait for the next round. */
-			if (fzn_node_asks_pending(&round_asks) != 0
-			    || !(more = realloc(worded_targets, cap * sizeof(*more)))) {
-				say(FZN_ENTRY_INFO, "contact/devices",
-				    "%zu host(s) taken on their card's word asked this round: the rest wait for room",
-				    n_worded_targets);
-				continue;
-			}
-			worded_targets = more;
-			for (k = worded_targets_cap; k < cap; k++)
-				worded_targets[k].pt.fd = -1;
-			worded_targets_cap = cap;
-		}
-		ct = &worded_targets[n_worded_targets];
-		memset(ct, 0, sizeof(*ct));
-		ct->pt.fd = -1;
-		memcpy(ct->host, d->address, d->address_len + 1u);
-		memcpy(ct->contact, d->owner, FZN_PUBKEY_LEN);
-		ct->pt.host = ct->host;
-		ct->pt.port = d->port;
-		ct->metric = 255u;
-		if (fzn_node_pairing_derive(contact_id, d->record, &running_admin->state->config.share_capability,
-		                            wall_clock(), &ct->pt.pairing)
-		            != FZN_NODE_PAIR_OK
-		    || !open_target_on(&ct->pt, -1, contact_family, contact_id->pubkey, contact_hash_ops,
-		                       contact_aead_ops, contact_rng_ops))
-			continue;
-		n_worded_targets++;
+		(void)worded_target_add(d);
 	}
 	n_worded = kept_n;
+	load_heard_targets();
 }
 
 /* WHETHER `pt` IS ONE OF THEM: asked, and offered nothing. */
@@ -21167,6 +21324,9 @@ struct contact_talk {
 	int phase, ok;
 	int by_relay; /* its hosts tried that way, none having answered directly */
 	size_t offered;
+	/* THE RECORDS OF ITS ESTATE'S TRUSTED SET TOLD SO FAR, where this host finds it in a
+	 * fight (sec 2032). */
+	size_t told;
 	fzn_contact_devices_querying_t q;
 	fzn_contact_revoked_querying_t rq;
 	fzn_contact_estate_querying_t eq;
@@ -21187,7 +21347,8 @@ enum {
 	CONTACT_REVOKED = 4,
 	CONTACT_ESTATE = 5,
 	CONTACT_ACTS = 6,
-	CONTACT_K = 7
+	CONTACT_K = 7,
+	CONTACT_TELL = 8
 };
 
 /* ONE ENTRY OF A KEY'S ACT LOG, sec 783, as the contact's host handed it:
@@ -21325,6 +21486,22 @@ static size_t own_devices(void)
  * 0 when one could not be written. */
 static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, size_t *len)
 {
+	/* ITS ESTATE IN A FIGHT HERE, sec 2032: each record of its trusted set this host holds,
+	 * told to its host first, so one the thief put out hears it and says which side it is
+	 * on. Then the offers, as ever. */
+	while (ct->phase == CONTACT_TELL) {
+		const fzn_contact_estate_t *e = estate_of(ct->contact);
+		const uint8_t *record;
+		size_t record_len = 0;
+
+		if (!fzn_contact_estate_in_doubt(e) || ct->told >= fzn_contact_estate_trusted_count(e)) {
+			ct->phase = CONTACT_OFFER;
+			break;
+		}
+		record = fzn_contact_estate_trusted_at(e, ct->told++, &record_len);
+		if (record && fzn_contact_devices_told(record, record_len, request, cap, len))
+			return 1;
+	}
 	if (ct->phase == CONTACT_OFFER && ct->offered < n_contact_own)
 		return fzn_contact_devices_offer_request(&contact_own[ct->offered], request, cap, len);
 	/* THE CONTACT'S ROOT'S RECORDS BEFORE ITS HOSTS, sec 776, so a host it
@@ -21382,7 +21559,11 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	meter_answer(&ct->m, reply, reply_len);
 	if (!reply)
 		return 0;
-	if (ct->phase == CONTACT_OFFER) {
+	if (ct->phase == CONTACT_TELL) {
+		/* A HOST OF BEFORE THIS answers no TAKEN: it is told no more, and offered as ever. */
+		if (fzn_contact_devices_offer_reply(reply, reply_len) < 0)
+			ct->phase = CONTACT_OFFER;
+	} else if (ct->phase == CONTACT_OFFER) {
 		if (fzn_contact_devices_offer_reply(reply, reply_len) < 0)
 			return 0;
 		ct->offered++;
@@ -21534,7 +21715,10 @@ static int contact_talk_begin(struct contact_talk *ct)
 		pt = ct->hosts[ct->at];
 		if (ct->by_relay && relayed_of(pt, ct->now) < 0)
 			continue;
-		ct->phase = CONTACT_OFFER;
+		/* TOLD FIRST WHAT IT FIGHTS OVER, where this host finds its estate in a fight (sec 2032);
+		 * `contact_next` goes on to the offers where it does not. */
+		ct->phase = CONTACT_TELL;
+		ct->told = 0;
 		/* A HOST TAKEN ON ITS CARD'S WORD IS OFFERED NOTHING, sec 1995: this user's devices
 		 * are told only to one known to be the contact's. */
 		ct->offered = worded_target(pt) ? n_contact_own : 0u;
@@ -21755,7 +21939,8 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 		}
 	}
 	/* AND EACH HOST TAKEN ON ITS CARD'S WORD, sec 1995, a talk of its own: its contact has
-	 * no host kept, or it would not be one. */
+	 * no host kept, or it would not be one. And each dropped as taken out, sec 2032, a talk
+	 * of its own beside the contact's: what its kept hosts say is what it is asked against. */
 	for (i = 0; i < n_worded_targets && n_contact_talks < ct_cap + FZN_NODE_RECEIVED_MAX; i++) {
 		struct contact_talk *ct = &contact_talks[n_contact_talks++];
 

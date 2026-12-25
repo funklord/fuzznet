@@ -206,16 +206,16 @@ fzn_contact_device_err_t fzn_contact_device_keep(const fzn_persist_ops_t *store,
 	               : FZN_CONTACT_DEVICE_ERR_BACKEND;
 }
 
-fzn_contact_device_err_t fzn_contact_device_get(const fzn_persist_ops_t *store,
-                                                const uint8_t key[FZN_PUBKEY_LEN],
-                                                fzn_contact_device_t *out)
+/* ONE ROW OF `slot`, the device's or the heard's (sec 2032): the same entry in both. */
+static fzn_contact_device_err_t device_get_in(const fzn_persist_ops_t *store, fzn_persist_slot_t slot,
+                                              const uint8_t key[FZN_PUBKEY_LEN], fzn_contact_device_t *out)
 {
 	static uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
 	size_t len = 0;
 
 	if (!store || !store->load || !key || !out)
 		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
-	if (!store->load(store->ctx, FZN_PERSIST_CONTACT_DEVICE, key, bytes, sizeof(bytes), &len))
+	if (!store->load(store->ctx, slot, key, bytes, sizeof(bytes), &len))
 		return FZN_CONTACT_DEVICE_ERR_ABSENT;
 	/* KEPT UNDER ITS OWN KEY, or it is a row nobody kept. */
 	if (fzn_contact_device_decode(bytes, len, out) != FZN_CONTACT_DEVICE_OK
@@ -224,11 +224,19 @@ fzn_contact_device_err_t fzn_contact_device_get(const fzn_persist_ops_t *store,
 	return FZN_CONTACT_DEVICE_OK;
 }
 
+fzn_contact_device_err_t fzn_contact_device_get(const fzn_persist_ops_t *store,
+                                                const uint8_t key[FZN_PUBKEY_LEN],
+                                                fzn_contact_device_t *out)
+{
+	return device_get_in(store, FZN_PERSIST_CONTACT_DEVICE, key, out);
+}
+
 /* ONE DEVICE, walked: into the caller's room while there is any, and
  * counted past it. A row that will not read is passed over, as the list
  * always passed it over. */
 struct devices_walk {
 	const fzn_persist_ops_t *store;
+	fzn_persist_slot_t slot;
 	fzn_contact_device_t *out;
 	size_t cap, n;
 };
@@ -238,15 +246,14 @@ static int device_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
 	static fzn_contact_device_t past;
 	struct devices_walk *w = arg;
 
-	if (fzn_contact_device_get(w->store, key, w->n < w->cap ? &w->out[w->n] : &past)
+	if (device_get_in(w->store, w->slot, key, w->n < w->cap ? &w->out[w->n] : &past)
 	    == FZN_CONTACT_DEVICE_OK)
 		w->n++;
 	return 1;
 }
 
-fzn_contact_device_err_t fzn_contact_device_list(const fzn_persist_ops_t *store,
-                                                 fzn_contact_device_t *out, size_t cap,
-                                                 size_t *count)
+static fzn_contact_device_err_t device_list_in(const fzn_persist_ops_t *store, fzn_persist_slot_t slot,
+                                               fzn_contact_device_t *out, size_t cap, size_t *count)
 {
 	struct devices_walk w;
 
@@ -256,13 +263,53 @@ fzn_contact_device_err_t fzn_contact_device_list(const fzn_persist_ops_t *store,
 	if (!store || (!out && cap))
 		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
 	w.store = store;
+	w.slot = slot;
 	w.out = out;
 	w.cap = cap;
 	w.n = 0;
-	if (!fzn_persist_each(store, FZN_PERSIST_CONTACT_DEVICE, device_walked, &w))
+	if (!fzn_persist_each(store, slot, device_walked, &w))
 		return FZN_CONTACT_DEVICE_ERR_BACKEND;
 	*count = w.n;
 	return w.n > cap ? FZN_CONTACT_DEVICE_ERR_ROOM : FZN_CONTACT_DEVICE_OK;
+}
+
+fzn_contact_device_err_t fzn_contact_device_list(const fzn_persist_ops_t *store,
+                                                 fzn_contact_device_t *out, size_t cap,
+                                                 size_t *count)
+{
+	return device_list_in(store, FZN_PERSIST_CONTACT_DEVICE, out, cap, count);
+}
+
+fzn_contact_device_err_t fzn_contact_heard_keep(const fzn_persist_ops_t *store, const fzn_contact_device_t *d)
+{
+	static uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
+	size_t len = 0;
+
+	if (!store || !store->save || !d)
+		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
+	if (fzn_contact_device_encode(d, bytes, sizeof(bytes), &len) != FZN_CONTACT_DEVICE_OK)
+		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
+	return store->save(store->ctx, FZN_PERSIST_CONTACT_HEARD, fzn_contact_device_key(d), bytes, len)
+	               ? FZN_CONTACT_DEVICE_OK
+	               : FZN_CONTACT_DEVICE_ERR_BACKEND;
+}
+
+fzn_contact_device_err_t fzn_contact_heard_list(const fzn_persist_ops_t *store, fzn_contact_device_t *out, size_t cap,
+                                                size_t *count)
+{
+	return device_list_in(store, FZN_PERSIST_CONTACT_HEARD, out, cap, count);
+}
+
+fzn_contact_device_err_t fzn_contact_heard_remove(const fzn_persist_ops_t *store, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	fzn_contact_device_t held;
+
+	if (!store || !store->remove || !key)
+		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
+	if (device_get_in(store, FZN_PERSIST_CONTACT_HEARD, key, &held) != FZN_CONTACT_DEVICE_OK)
+		return FZN_CONTACT_DEVICE_ERR_ABSENT;
+	return store->remove(store->ctx, FZN_PERSIST_CONTACT_HEARD, key) ? FZN_CONTACT_DEVICE_OK
+	                                                                  : FZN_CONTACT_DEVICE_ERR_BACKEND;
 }
 
 fzn_contact_device_err_t fzn_contact_device_remove(const fzn_persist_ops_t *store,
@@ -627,6 +674,46 @@ size_t fzn_contact_devices_news_answer(const uint8_t *request, size_t request_le
 	    || fzn_contact_devices_wire_fzn_contact_devices_taken_build(reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS,
 	                                                                FZN_CONTACT_DEVICES_TAKEN, 1u, &wrote)
 	               != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+int fzn_contact_devices_told(const uint8_t *record, size_t record_len, uint8_t *request, size_t cap, size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	if (!record || !record_len || record_len > FZN_CONTACT_ESTATE_RECORD_MAX || !request || !request_len
+	    || cap < 2u + record_len
+	    || fzn_contact_devices_wire_fzn_contact_devices_told_build(request, (uint32_t)cap, FZN_CMD_CONTACTS,
+	                                                               FZN_CONTACT_DEVICES_TOLD, record, (uint32_t)record_len,
+	                                                               &wrote)
+	               != SITU_OK)
+		return 0;
+	*request_len = wrote;
+	return 1;
+}
+
+size_t fzn_contact_devices_told_answer(const uint8_t *request, size_t request_len,
+                                       int (*take)(void *ctx, const uint8_t *record, size_t len), void *ctx, uint8_t *reply,
+                                       size_t reply_cap)
+{
+	uint32_t wrote = 0;
+	situ_msg_t m;
+	situ_view_t v;
+	int taken;
+
+	if (!request || !reply || !take || request_len < 3u || request_len > 2u + FZN_CONTACT_ESTATE_RECORD_MAX
+	    || request[0] != FZN_CMD_CONTACTS || request[1] != FZN_CONTACT_DEVICES_TOLD)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_told_view(&m, 0u, (uint32_t)request_len, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_told_validate(v) != SITU_OK)
+		return 0;
+	taken = take(ctx, fzn_contact_devices_wire_fzn_contact_devices_told_record_ptr(v),
+	             fzn_contact_devices_wire_fzn_contact_devices_told_record_len(v));
+	if (fzn_contact_devices_wire_fzn_contact_devices_taken_build(reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS,
+	                                                             FZN_CONTACT_DEVICES_TAKEN, taken ? 1u : 0u, &wrote)
+	    != SITU_OK)
 		return 0;
 	return wrote;
 }
@@ -2345,6 +2432,24 @@ int fzn_contact_estate_first_named(const fzn_persist_ops_t *store, void (*named)
 int fzn_contact_estate_first_gone(const fzn_contact_estate_t *e)
 {
 	return e && e->first_gone;
+}
+
+int fzn_contact_estate_in_doubt(const fzn_contact_estate_t *e)
+{
+	return e && e->trusted.now && e->trusted.in_doubt;
+}
+
+size_t fzn_contact_estate_trusted_count(const fzn_contact_estate_t *e)
+{
+	return e ? e->trusted.count : 0u;
+}
+
+const uint8_t *fzn_contact_estate_trusted_at(const fzn_contact_estate_t *e, size_t i, size_t *len)
+{
+	if (!e || !len || i >= e->trusted.count)
+		return NULL;
+	*len = e->trusted.rows[i].len;
+	return e->trusted.rows[i].bytes;
 }
 
 fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,

@@ -61,6 +61,17 @@ struct fzn_contact_devices_news {
 	u8   type [must_eq = 72];
 }
 
+// TOLD, sec 2032: a record of the asked host's own estate's trusted set, as the
+// asker holds it -- sent where the asker finds that estate in a fight, so a
+// host of it hears what put it out and can say which side it is on. Its bytes
+// as the trusted set signs them, checked by the asked as its own estate's are.
+// Answered as an offer is, TAKEN: 1 where it was new there.
+struct fzn_contact_devices_told {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 73];
+	u8   record[remaining] max 1536;        // a trusted set record, signatures and all
+}
+
 // LIST: as many entries as fit, each after its length.
 struct fzn_contact_devices_list {
 	u8   version [must_eq = 11];

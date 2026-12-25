@@ -119,6 +119,11 @@ struct fzn_contact_devices_taken size=3
   @0x0001   1         u8         type  must_eq=30
   @0x0002   1         u8         taken  max=1
 
+struct fzn_contact_devices_told size=2..1538
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=73
+  @0x0002   0..1536   u8         record  sized-by=remaining
+
 struct fzn_contact_estate_item size=5..2972
   @0x0000   1         u8         kind  min=1 max=4
   @0x0001   2         u16        record_len  big min=1 max=1536

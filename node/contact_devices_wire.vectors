@@ -9,3 +9,4 @@ fzn_contact_devices_offer bare 0B 1D 01 11 11 11 11 11 11 11 11 11 11 11 11 11 1
 fzn_contact_devices_taken taken 0B 1E 01
 fzn_contact_devices_query hosts 0B 1F 00 00
 fzn_contact_devices_news news 0B 48
+fzn_contact_devices_told record 0B 49 01 02 03

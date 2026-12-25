@@ -1722,6 +1722,33 @@ size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *sto
 		n += (size_t)(trusted_change(roots, store, identity, identity_sign, a->remove, a->subject, a->has_cut ? a->cut : NULL)
 		              == FZN_NODE_ROOTS_OK);
 	}
+	/* A KEY THAT PUT THIS HOST OUT, TAKEN OUT BY ANOTHER: signed beside, sec 2032, so that a
+	 * contact who heard both sides -- the thief's taking the others out and theirs taking it
+	 * out -- finds one side with more of the estate behind it. In a fight too, which is when
+	 * it counts. Each row once at the most, every signature making the next look anew. */
+	for (i = 0; i < roots->trusted.count; i++) {
+		uint8_t record[FZN_NODE_TRUSTED_MAX];
+		const fzn_sign_ops_t *sign = NULL;
+		const uint8_t *by = NULL;
+		size_t len = 0;
+		long at;
+
+		if (!trusted_signer(roots, identity, identity_sign, 1, &by, &sign)
+		    || (at = fzn_node_trusted_put_out_answer(&roots->trusted, by)) < 0)
+			break;
+		if (fzn_node_trusted_sign_beside(&roots->trusted, (size_t)at, by, sign, record, &len) != FZN_NODE_TRUSTED_MADE) {
+			ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+			          "a change taking out a key that put " KEY_FMT " out was not signed by it: the record would not be made",
+			          KEY_ARG(by));
+			break;
+		}
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+		          "a change taking out a key that put " KEY_FMT " out is signed by it too, so its side has more behind it",
+		          KEY_ARG(by));
+		if (trusted_out(roots, store, by, sign, record, len) != FZN_NODE_ROOTS_OK)
+			break;
+		n++;
+	}
 	if (roots->clock_us) {
 		settled = fzn_node_trusted_settle(&roots->trusted, roots->clock_us(), settled_saved, &s);
 		if (settled)

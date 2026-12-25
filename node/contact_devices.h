@@ -141,6 +141,17 @@ fzn_contact_device_err_t fzn_contact_device_list(const fzn_persist_ops_t *store,
 fzn_contact_device_err_t fzn_contact_device_remove(const fzn_persist_ops_t *store,
                                                    const uint8_t key[FZN_PUBKEY_LEN]);
 
+/* A DEVICE DROPPED AS TAKEN OUT, sec 2032, in FZN_PERSIST_CONTACT_HEARD as it was kept:
+ * its contact's estate's records said so, and they may be a thief's, who took the others
+ * out while they were off. So it is still asked for those records, and offered nothing,
+ * and kept again where the estate's own outcome puts it back -- else the records by which
+ * the person won are heard by nobody here. The list as `fzn_contact_device_list`'s. */
+fzn_contact_device_err_t fzn_contact_heard_keep(const fzn_persist_ops_t *store, const fzn_contact_device_t *d);
+fzn_contact_device_err_t fzn_contact_heard_list(const fzn_persist_ops_t *store, fzn_contact_device_t *out, size_t cap,
+                                                size_t *count);
+/* ABSENT when none was heard. */
+fzn_contact_device_err_t fzn_contact_heard_remove(const fzn_persist_ops_t *store, const uint8_t key[FZN_PUBKEY_LEN]);
+
 /* ---- the messages, `node/contact_devices_wire.situ` ---------------------------
  *
  * Notes-sync's version byte and type space, after delivery's 28:
@@ -163,6 +174,9 @@ fzn_contact_device_err_t fzn_contact_device_remove(const fzn_persist_ops_t *stor
  * else: what is asked is judged as ever. A host before it answers nothing. */
 #define FZN_CONTACT_DEVICES_NEWS 72u
 #define FZN_CONTACT_DEVICES_NEWS_LEN 2u
+/* TOLD, sec 2032: a record of the asked host's own estate's trusted set, as the asker
+ * holds it, answered TAKEN. */
+#define FZN_CONTACT_DEVICES_TOLD 73u
 #define FZN_CONTACT_DEVICES_HOSTS 0u
 #define FZN_CONTACT_DEVICES_KEPT 1u
 #define FZN_CONTACT_DEVICES_QUERY_LEN 4u
@@ -194,6 +208,16 @@ int fzn_contact_devices_offer_reply(const uint8_t *reply, size_t reply_len);
 /* NEWS into `request`, FZN_CONTACT_DEVICES_NEWS_LEN: 1 when written. And NEWS
  * heard: the answer's length in `reply`, or 0 for anything else. */
 int fzn_contact_devices_news(uint8_t *request, size_t cap);
+
+/* TOLD, sec 2032: `record`, one of the trusted set of the estate the asked host is of, as
+ * this host holds it of that contact -- told where this host finds that estate in a fight
+ * (`fzn_contact_estate_in_doubt`), so its hosts hear what put them out. 0 when it does not
+ * fit. The answer hands the record to `take`, 1 when it was new there, and says TAKEN; 0 for
+ * anything that is not one. */
+int fzn_contact_devices_told(const uint8_t *record, size_t record_len, uint8_t *request, size_t cap, size_t *request_len);
+size_t fzn_contact_devices_told_answer(const uint8_t *request, size_t request_len,
+                                       int (*take)(void *ctx, const uint8_t *record, size_t len), void *ctx, uint8_t *reply,
+                                       size_t reply_cap);
 size_t fzn_contact_devices_news_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap);
 
 /* AN OFFER, answered: `take` is handed the entry decoded -- not verified,
@@ -741,6 +765,16 @@ fzn_contact_device_err_t fzn_contact_estate_device_verify(const fzn_contact_esta
  * stands, or one of them put the first host out. So a first host that answers by putting the
  * other out is gone as well, and one merely no root any more is not. */
 int fzn_contact_estate_first_gone(const fzn_contact_estate_t *e);
+
+/* WHETHER ITS TRUSTED SET IS IN A FIGHT here, sec 2032: two changes each leave out who made
+ * the other, so neither side has a say -- a stolen device that took the others out while
+ * they were off, and the others that took it out, heard both. Inside the estate a host put
+ * out by one side hears it and says which side it is on; this host tells it what it holds
+ * (`fzn_contact_devices_told`), each record of the set by `fzn_contact_estate_trusted_at`,
+ * NULL past the last. */
+int fzn_contact_estate_in_doubt(const fzn_contact_estate_t *e);
+size_t fzn_contact_estate_trusted_count(const fzn_contact_estate_t *e);
+const uint8_t *fzn_contact_estate_trusted_at(const fzn_contact_estate_t *e, size_t i, size_t *len);
 
 /* THE CONTACTS ABOUT WHOM THAT IS WORTH ASKING: each owner with a record kept that
  * revokes the owner itself, by a walk of the rows; one may be told twice. 0 for a store

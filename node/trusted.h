@@ -179,6 +179,18 @@ fzn_node_trusted_made_t fzn_node_trusted_unhalt(const fzn_node_trusted_t *t, con
 /* THE HALT THAT STANDS, the first, or NULL. */
 const fzn_trusted_set_record_t *fzn_node_trusted_halted(const fzn_node_trusted_t *t);
 
+/* WHAT `by`, PUT OUT, SIGNS BESIDE, sec 2032: a record held that takes out a key which
+ * itself put `by` out -- signed by that key, `by` in the set it follows and not in its own --
+ * where `by` is in the set the record follows, is not taken out by it, and has not signed it.
+ * A stolen device that took the others out while they were off, and was taken out by one of
+ * them, is two in charge each leaving out the other, which nobody with neither's hand judges
+ * (sec 1868's fight); a third that the thief put out is on one side, and says so. A thief can
+ * make nobody sign against a key that never put them out. The first such record's row, or -1;
+ * `fzn_node_trusted_sign_beside` signs it. */
+long fzn_node_trusted_put_out_answer(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN]);
+fzn_node_trusted_made_t fzn_node_trusted_sign_beside(const fzn_node_trusted_t *t, size_t at, const uint8_t by[FZN_PUBKEY_LEN],
+                                                     const fzn_sign_ops_t *sign, uint8_t *out, size_t *len);
+
 /* WHAT HAS STOOD HERE LONG ENOUGH is settled: the rows whose mark is new into `fresh`
  * by calling `saved`, which answers 0 where it could not keep one and it is then not. */
 size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*saved)(void *ctx, size_t row), void *ctx);

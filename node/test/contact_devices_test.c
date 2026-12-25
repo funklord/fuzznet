@@ -91,7 +91,7 @@ static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 
 	(void)ctx;
 	if ((slot != FZN_PERSIST_CONTACT_DEVICE && slot != FZN_PERSIST_CONTACT_REVOCATION
-	     && slot != FZN_PERSIST_CONTACT_ESTATE)
+	     && slot != FZN_PERSIST_CONTACT_ESTATE && slot != FZN_PERSIST_CONTACT_HEARD)
 	    || len > sizeof(rows[0].bytes))
 		return 0;
 	for (i = 0; i < ROWS; i++) {
@@ -118,7 +118,7 @@ static int mem_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t max
 
 	(void)ctx;
 	if (slot != FZN_PERSIST_CONTACT_DEVICE && slot != FZN_PERSIST_CONTACT_REVOCATION
-	    && slot != FZN_PERSIST_CONTACT_ESTATE)
+	    && slot != FZN_PERSIST_CONTACT_ESTATE && slot != FZN_PERSIST_CONTACT_HEARD)
 		return 0;
 	for (i = 0; i < ROWS; i++)
 		if (rows[i].used && rows[i].slot == slot) {
@@ -1778,6 +1778,50 @@ static void test_news(void)
 	CHECK(!fzn_contact_devices_news_answer(longer, sizeof(news), reply, sizeof(reply)), "a query is taken for news");
 }
 
+static int told_taken(void *ctx, const uint8_t *record, size_t len)
+{
+	*(int *)ctx = record && record[0] == 0x5cu && record[len - 1u] == 0x5cu ? (int)len : -1;
+	return 1;
+}
+
+/* A DEVICE DROPPED AS TAKEN OUT, sec 2032: kept apart from the devices, as it was, and
+ * listed and let go by itself; and a record told, answered as an offer is. */
+static void test_heard_and_told(void)
+{
+	static fzn_contact_device_t d, list[4];
+	uint8_t request[2u + FZN_CONTACT_ESTATE_RECORD_MAX + 1u], reply[8], record[FZN_CONTACT_ESTATE_RECORD_MAX + 1u];
+	size_t count = 0, len = 0, n;
+	int seen = 0;
+
+	memset(rows, 0, sizeof(rows));
+	device(&d, phone, 1000u);
+	granted(&d, phone, &member);
+	d.port = 47000u;
+	memcpy(d.address, "10.0.0.2", 9u);
+	d.address_len = 8u;
+	CHECK(fzn_contact_heard_keep(&STORE, &d) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_heard_list(&STORE, list, 4u, &count) == FZN_CONTACT_DEVICE_OK && count == 1u
+	              && !memcmp(fzn_contact_device_key(&list[0]), phone, 32u) && list[0].port == 47000u && list[0].hop_count == 1u,
+	      "a device dropped as taken out does not read back whole");
+	CHECK(fzn_contact_device_list(&STORE, list, 4u, &count) == FZN_CONTACT_DEVICE_OK && count == 0u,
+	      "a device dropped as taken out is listed among those kept");
+	CHECK(fzn_contact_heard_remove(&STORE, phone) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_heard_remove(&STORE, phone) == FZN_CONTACT_DEVICE_ERR_ABSENT
+	              && fzn_contact_heard_list(&STORE, list, 4u, &count) == FZN_CONTACT_DEVICE_OK && count == 0u,
+	      "a device dropped as taken out is not let go, or let go twice");
+	memset(record, 0x5c, sizeof(record));
+	CHECK(fzn_contact_devices_told(record, 40u, request, sizeof(request), &len) && len == 42u
+	              && !fzn_contact_devices_told(record, sizeof(record), request, sizeof(request), &len)
+	              && !fzn_contact_devices_told(record, 40u, request, 41u, &len),
+	      "a record is not told, or one too long or past its room is");
+	(void)fzn_contact_devices_told(record, 40u, request, sizeof(request), &len);
+	n = fzn_contact_devices_told_answer(request, len, told_taken, &seen, reply, sizeof(reply));
+	CHECK(n && fzn_contact_devices_offer_reply(reply, n) == 1 && seen == 40, "a record told is not handed on whole, or answered");
+	CHECK(!fzn_contact_devices_told_answer(request, 2u, told_taken, &seen, reply, sizeof(reply))
+	              && !fzn_contact_devices_news_answer(request, len, reply, sizeof(reply)),
+	      "an empty record is taken, or one told is taken for news");
+}
+
 int main(void)
 {
 	test_news();
@@ -1808,6 +1852,7 @@ int main(void)
 	test_the_act_log_messages();
 	test_a_root_setting_of_k();
 	test_every_cut_key_listed();
+	test_heard_and_told();
 	if (failures) {
 		fprintf(stderr, "node contact_devices_test: %d of %d checks failed\n", failures, checks);
 		return 1;

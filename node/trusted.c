@@ -395,6 +395,58 @@ static fzn_node_trusted_made_t gone_signed_too(const fzn_node_trusted_t *t, cons
 	return FZN_NODE_TRUSTED_ALREADY;
 }
 
+/* WHETHER `x` PUT `by` OUT: a record held, signed by `x`, `by` in the set it follows and not
+ * in its own. */
+static int put_out_by(const fzn_node_trusted_t *t, const uint8_t x[FZN_PUBKEY_LEN], const uint8_t by[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+		const fzn_trusted_set_record_t *before;
+
+		if (r->founding || r->halt || !signed_it(r, x) || fzn_trusted_set_member(r, by))
+			continue;
+		before = fzn_trusted_set_before(t->records, t->count, r);
+		if (before && fzn_trusted_set_member(before, by))
+			return 1;
+	}
+	return 0;
+}
+
+long fzn_node_trusted_put_out_answer(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN])
+{
+	size_t i, g;
+
+	if (!t || !by)
+		return -1;
+	for (i = 0; i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+		const fzn_trusted_set_record_t *before;
+
+		if (r->founding || r->halt || !r->gone_count || signed_it(r, by) || !fzn_trusted_set_member(r, by))
+			continue;
+		before = fzn_trusted_set_before(t->records, t->count, r);
+		if (!before || !fzn_trusted_set_member(before, by))
+			continue;
+		for (g = 0; g < r->gone_count; g++) {
+			const uint8_t *const x = r->gone + g * sizeof(fzn_trusted_gone_t);
+
+			if (memcmp(x, by, FZN_PUBKEY_LEN) != 0 && fzn_trusted_set_member(before, x) && put_out_by(t, x, by))
+				return (long)i;
+		}
+	}
+	return -1;
+}
+
+fzn_node_trusted_made_t fzn_node_trusted_sign_beside(const fzn_node_trusted_t *t, size_t at, const uint8_t by[FZN_PUBKEY_LEN],
+                                                     const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
+{
+	if (!t || at >= t->count || !by || !sign || !out || !len)
+		return FZN_NODE_TRUSTED_FAILED;
+	return sign_beside(t, at, by, sign, out, len);
+}
+
 /* THE FALLBACKS OF `base` into `out`, `skip` left out (NULL: none), `add` put in (NULL: none). */
 static size_t fallbacks_of(const fzn_trusted_set_record_t *base, const uint8_t *skip, const uint8_t *add,
                            uint8_t (*out)[FZN_PUBKEY_LEN])

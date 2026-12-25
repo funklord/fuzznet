@@ -171,6 +171,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("machine logged in at");
 	case FZN_PERSIST_DRAFT:
 		return QStringLiteral("typed and not sent");
+	case FZN_PERSIST_CONTACT_HEARD:
+		return QStringLiteral("contact device taken out, asked still");
 	}
 	/* NO `default:` ABOVE, so a slot added to persist.h draws a -Wswitch
 	 * warning here -- once, in the build after persist.h changes, and not
