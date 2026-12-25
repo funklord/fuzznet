@@ -622,10 +622,13 @@ size_t fzn_file_catalog_serve_version(fzn_file_catalog_serve_t *s, const fzn_fil
 	const char *why = NULL;
 	fzn_file_catalog_err_t err;
 	uint64_t number;
-	const int idle = s->stage == 0 || s->stage == 4;
+	int idle;
 
 	if (!s || !grant || !root || !reply)
 		return 0;
+	/* READ ONLY PAST THE GUARD, sec 2065: as the declaration's initialiser
+	 * it read the stage through a null serve before the guard could say no. */
+	idle = s->stage == 0 || s->stage == 4;
 	/* ANOTHER STORE'S VERSION BEING MADE READY is not dropped for this one:
 	 * the asker waits its turn. */
 	if (!idle && strcmp(s->store.dir, grant->store) != 0)

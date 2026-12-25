@@ -609,6 +609,9 @@ static void test_refusals(void)
 	drive(&p, &serve, &narrow, &r);
 	CHECK(p.stage == FZN_FILE_CATALOG_PULL_FAILED && strstr(p.why, "refused"), "a pull above its grant was served");
 	fzn_file_catalog_pull_end(&p);
+	/* NO SERVE AT ALL is refused by the guard, not read through, sec 2065. */
+	CHECK(fzn_file_catalog_serve_version(NULL, &sub, root, 0u, reply, sizeof(reply)) == 0u,
+	      "a version was asked of no serve and not refused");
 	/* ANOTHER ROOT into a store keeping one. */
 	(void)snprintf(root, sizeof(root), "%s", at("src/sub"));
 	memset(&r, 0, sizeof(r));

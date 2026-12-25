@@ -102476,3 +102476,33 @@ weighing to the binary leg. Sabotage: `weigh-growth-unseen`, `weigh-history-on-t
 
 **Measured:** live_weigh c, 13740171 of 19661880 bytes weighed to go at once and 13740171
 went; 5980452 weighed held in the long run and 5921709 held.
+
+## 2065. A bug hunt over a day of landings: the sanitizers, live and suite, and two analysers, 2026-12-25 {#bug-hunt-1225}
+
+Status:  settled 2026-12-25
+Decides: bug-hunt-1225
+
+About sixty commits landed from 2026-12-24 across node/, local/, messages/, gui/ and
+file_catalog/. This pass ran `make sancheck` and `make livecheck-san` (sec 889) on the NAS at
+41f9f598, the live scripts in four groups at once, and gcc 14's `-fanalyzer` (at -O0, as
+`make analyze` does) and `clang --analyze` over the newest files: file_catalog/, node/auth.c,
+node/group_log.c, node/groups.c, messages/messages.c, node/contact_devices.c, node/admin.c,
+node/notes.c, and clang alone over local/rpc.c and node/daemon.c.
+
+### Faults found and fixed
+
+- **A null serve read before its guard** (`file_catalog/sync.c`,
+  `fzn_file_catalog_serve_version`): the stage was read in the declaration's initialiser, a
+  line above `if (!s || ...) return 0`, so the guard could never refuse a null serve -- it
+  crashed first. Found by `-Wanalyzer-deref-before-check`. Now read past the guard.
+  `catalog_sync_test` asks a version of no serve: at master it dies of SIGSEGV, now refused.
+  Sabotage `file-catalog-serve-null-read`, applied by hand and caught.
+
+### Reports that were not faults
+
+- `file_catalog/scan.c`, `visit`: "use of NULL `name`" in `openat` on a regular file. A null
+  name is the root alone, and the root is opened `O_DIRECTORY`, so the regular-file branch
+  never sees it; the analyser cannot see that the root's type is fixed by its open.
+- `node/group_log.c`, `add_host`: "use of NULL `key`". Every caller passes
+  `fzn_contact_device_key`, the address of a member of a record it holds, never null; the
+  analyser takes `fzn_group_host`'s defensive `!key` test as evidence the key may be null.

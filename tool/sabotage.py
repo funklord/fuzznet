@@ -291,6 +291,13 @@ SABOTAGES = [
 		"a grants file others may write is believed; catalog_sync_test -- sec 2056",
 	),
 	(
+		"file-catalog-serve-null-read",
+		"file_catalog/sync.c",
+		"\tif (!s || !grant || !root || !reply)\n\t\treturn 0;\n\t/* READ ONLY PAST",
+		"\tif (!grant || !root || !reply)\n\t\treturn 0;\n\t/* READ ONLY PAST",
+		"a version asked of no serve reads through it rather than refusing; catalog_sync_test -- sec 2065",
+	),
+	(
 		"file-catalog-part-leaks",
 		"file_catalog/sync.c",
 		"\t\telse\n\t\t\tcontinue;\n",
