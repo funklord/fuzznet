@@ -40,6 +40,9 @@
     m  conversations muted (sec 1766): three by `message/mute/`, one said `off`,
        and `list muted` naming the three, from the third the third alone; not a
        thing the estate sets; one unmuted, gone from the list
+    p  a fresh device joins a fresh root through the typed client (sec 2048):
+       asked with its name and address, let in, and the approval installed --
+       no step asked as a verb -- and it then serves under the root's user
 
 rpc_test checks the client against the grammar it believes, over a scripted
 node; this checks the belief. A verb renamed or a field moved on the daemon's
@@ -60,7 +63,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import command, daemon  # noqa: E402
+from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
@@ -137,6 +140,7 @@ def main(argv):
 		sock = os.path.join(sock_dir, "s")
 		os.mkdir(store)
 		d = None
+		joining = []
 		try:
 			command(run, ["--fuzznet-dir=" + store, "--new-root"], None)
 			d = daemon(run, "s0", store, sock)
@@ -382,10 +386,31 @@ def main(argv):
 				raise failed("o: a host's setting cleared in binary answered %r where the verb said %r" % (gone, left))
 			print("livecheck: o: another host's setting set and cleared in binary as the verb answers it (%s)"
 			      % ("ok" if said.startswith("ok") else "refused"))
+
+			# p: a fresh device joins a fresh root, every step in binary.
+			base = free_slot(54200, 2, 200, 2)
+			socks = []
+			for k, tag in enumerate(("p-root", "p-device")):
+				where = os.path.join(scratch, tag)
+				os.mkdir(where)
+				command(run, ["--fuzznet-dir=" + where, "--new-root"], None)
+				socks.append(os.path.join(sock_dir, tag))
+				joining.append(daemon(run, tag, where, socks[-1], extra=["--udp-port=%d" % (base + k)]))
+			r = subprocess.run([probe, socks[0], "join", socks[1], "127.0.0.1:%d" % base,
+			                    "127.0.0.1:%d" % (base + 1)], capture_output=True, text=True, timeout=60)
+			if r.returncode != 0 or not r.stdout.startswith("joined"):
+				raise failed("p: the join answered %d:\n%s" % (r.returncode, r.stderr.rstrip()))
+			root_user = ask(socks[0], "get identity").split()[2]
+			if ask(socks[1], "get identity").split()[2] != root_user:
+				raise failed("p: the device joined does not serve under the root's user")
+			print("livecheck: p: a device joined through the typed client, every step in binary (%s)"
+			      % r.stdout.strip())
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1
 		finally:
+			for one in joining:
+				one.stop()
 			if d:
 				d.stop()
 	print("livecheck: the typed client reads what a running node says")

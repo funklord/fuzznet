@@ -99798,6 +99798,7 @@ binary leg. Sabotage: `machines-store-unrouted`, `machines-log-*`, `machines-nam
 - `fzn_rpc_library_detail` (`node_library_fill`, a file's detail a row at a time), a join
   request's device name (`set setting host host/name`, which SETTINGS' `setting` could carry)
   and `fzn_rpc_visitor_narrow`'s `get visit-subjects PRINCIPAL` were not reached.
+- All of these were moved to binary in sec 2048.
 
 ## 2025. An act goes to the subject it was asked about, 2026-12-24 {#act-on-asked}
 
@@ -101039,3 +101040,70 @@ heard on to others (a way heard is the hearer's, behind a NAT nobody else's). **
 `tool/live_group_moved.py` in `make livecheck`: A, R and H, R and H not each other's contacts;
 A and H stop, H starts on another port and writes a line, and R must file it within 90 s --
 never at master, in 21 s now. Sabotage `group-member-host-no-hello`, caught by it.
+
+## 2048. The local leg in binary: what the client stages in a file, and the last steps in text, 2026-12-25 {#local-binary-staged}
+
+Status:  settled 2026-12-25
+Decides: local-binary-staged
+
+Sec 2019's **Left in text**, finished. Each call asks in binary first and falls back to its
+verb where the node answers malformed -- a node of before -- and each new op runs its verb, so
+what each refuses, reads and does stays the verb's.
+
+**Measured at master (9e51a5d0)**, by sec 2019's call graph over `local/rpc.c`: of the 377
+public `fzn_rpc_*` calls that ask a node, 374 asked in binary first or only and 3 asked text
+alone -- `cap_install`, `host_join_install` and `_install_begin`. Four more asked a step in
+text whatever the node read: `library_detail` (`get identity` and two listings), a join
+request's device name (`set setting host host/name`), `visitor_narrow`'s `get visit-subjects
+PRINCIPAL`, and the restart wait after a join or an admin chain (`get identity`, also who
+`_install_begin` and `device_join_begin` serve as before). **After:** 377 of 377 binary first,
+none text alone; `fzn_rpc_node` is called at 243 sites, every one a fallback or a step a node
+of before needs.
+
+- **Decided (the coordinator, from the aims): the op carries the path the verb would.** A
+  binary message holds 8191 bytes; sec 2019 named two ways, a message carrying the file whole
+  or the path. The client still stages the file and the node still reads it, as the verb does,
+  so nothing about who reads it changes and the verb's checks (an absolute path, a card that
+  opens, hops that read) are the op's. Carrying the file whole was rejected: it changes what
+  crosses the socket for no gain on the local leg, and a chain or card past a message would
+  want pieces.
+- **MEMBERS (9), ops 242-244** (`node/members_local.situ`): `install`, PATH, HOST and PORT
+  (HOST empty and PORT 0 for where the card says), run as `add join PATH [HOST PORT]` and
+  answered a `joined_row` -- the root joined, the verb's `ok ROOT` -- then a STATUS
+  (`fzn_rpc_host_join_install`, `_install_begin`); an ok with no root is read as no answer.
+  `admin_install`, a `word_ask` holding what `set admin` takes -- the chain on its line where
+  it fits, else the staged path -- answered by a STATUS (`fzn_rpc_cap_install`). Both are the
+  node's own user's, and the node starts again in place after either, as by the verb
+  (`local_staged`).
+- **LOGINS (30), op 193** (`node/logins_local.situ`): `subjects_of`, a `principal_ask`, raw,
+  escaped by the node into the verb's one word, answered a `subject_row` each as `subjects`
+  is (`fzn_rpc_visitor_narrow`). `logins_door`'s range now ends at 193.
+- **No op added** for the rest: a device's name is SETTINGS' `setting` on `host/name`, the
+  value escaped as the verb reads it (`node_join_request`); the library's detail is FILES'
+  `library` rows, matched by root, a file gone from the library since it was listed held
+  nowhere (`fzn_rpc_library_detail`); who this host is and whether it serves again is
+  IDENTITY's `identity` (`node_user_key`, `node_wait_serving`, the join install's host key).
+
+**Tested:** `rpc_test`'s `test_staged_in_binary` -- each request's bytes: the staged path with
+no host, the begun join's host and port, a chain on its line and one past it by its path, the
+device's name escaped, a principal raw; the staged file gone after each; the root and host key
+read; an ok with no root refused; a chain refused in the node's words; a visitor's grant
+narrowed after the binary ask; the library's detail from its rows with a file gone held by
+nobody; and each verb asked of a node of before. `test_estate_in_binary`'s join by a code now
+asks who it serves as in binary. `rpc_probe` (live_rpc a) counts every request a call makes by
+leg from the client's own entries, so a step in text inside a call that ends in binary is
+seen: `visitor_narrow`, `library_detail`, a join request with a name, and a join's install,
+its beginning and an admin chain -- the last three refused by a fresh host in its words -- each
+asked nothing as a verb. At master each failed (`1`, `3`, `1`, `6`, `2` and `1` asked as a
+verb). live_rpc's new phase p joins a fresh device to a fresh root through `rpc_probe`'s join
+mode -- the request with a name and an address, the approval, the install and the wait -- and
+holds every step to the binary leg, the device then serving under the root's user; at master
+it asked 8 steps as verbs. The probe now links the card's hop and root-act records, which the
+approval reads. A build with the client's log compiled out sees no leg, and the probe says
+so.
+
+Sabotage: `staged-*` (7), `subjects-of-*` (2), `library-detail-*` (2) and
+`wait-serving-in-text`, each caught by hand -- the daemon's unrouted ones by live_rpc, the rest
+by `rpc_test`; `door-binary-unrouted` and `logins-visits-unrouted` retargeted at the range's
+new end and caught by live_rpc again. An admin chain kept is not run live: it needs a grant
+from another host.

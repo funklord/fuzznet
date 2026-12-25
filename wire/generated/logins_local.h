@@ -78,6 +78,7 @@ typedef enum fzn_logins_local_op {
 	FZN_LOGINS_LOCAL_OP_SUBJECT_ROW = 190,
 	FZN_LOGINS_LOCAL_OP_VISITS = 191,
 	FZN_LOGINS_LOCAL_OP_VISIT_STATE_ROW = 192,
+	FZN_LOGINS_LOCAL_OP_SUBJECTS_OF = 193,
 } fzn_logins_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -139,6 +140,7 @@ static inline int fzn_logins_local_op_is_known(fzn_logins_local_op_t value)
 	case FZN_LOGINS_LOCAL_OP_SUBJECT_ROW:
 	case FZN_LOGINS_LOCAL_OP_VISITS:
 	case FZN_LOGINS_LOCAL_OP_VISIT_STATE_ROW:
+	case FZN_LOGINS_LOCAL_OP_SUBJECTS_OF:
 		return 1;
 	default:
 		return 0;
@@ -8760,7 +8762,7 @@ static inline fzn_logins_local_op_t fzn_logins_local_message_op_get(situ_view_t 
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 463) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/* `body` is a variant: exactly one of `logins`, `login_row`, `login_set`, `login_remove`, `password`, `password_state`, `password_row`, `visit`, `visit_row`, `visit_leave`, `visitor_out`, `visited_name`, `visited_forget`, `where`, `where_row`, `rule_default`, `rule_default_row`, `rule_default_set`, `rule_remove`, `member_add`, `id_row`, `member_remove`, `certificates`, `certificate_row`, `certificate_set`, `certificate_out`, `authorities`, `authority_row`, `grant`, `login_ask`, `login_answer`, `form_set`, `visit_who`, `visit_who_row`, `visit_why`, `why_row`, `rules`, `rule_row`, `rule_add`, `members`, `member_row`, `door_value`, `door_value_row`, `door_value_set`, `my_code`, `my_code_row`, `visitors`, `visitor_row`, `visited`, `visited_row`, `subjects`, `subject_row`, `visits`, `visit_state_row` is
+/* `body` is a variant: exactly one of `logins`, `login_row`, `login_set`, `login_remove`, `password`, `password_state`, `password_row`, `visit`, `visit_row`, `visit_leave`, `visitor_out`, `visited_name`, `visited_forget`, `where`, `where_row`, `rule_default`, `rule_default_row`, `rule_default_set`, `rule_remove`, `member_add`, `id_row`, `member_remove`, `certificates`, `certificate_row`, `certificate_set`, `certificate_out`, `authorities`, `authority_row`, `grant`, `login_ask`, `login_answer`, `form_set`, `visit_who`, `visit_who_row`, `visit_why`, `why_row`, `rules`, `rule_row`, `rule_add`, `members`, `member_row`, `door_value`, `door_value_row`, `door_value_set`, `my_code`, `my_code_row`, `visitors`, `visitor_row`, `visited`, `visited_row`, `subjects`, `subject_row`, `visits`, `visit_state_row`, `subjects_of` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded. */
@@ -10467,6 +10469,44 @@ static inline situ_err_t fzn_logins_local_message_body_visit_state_row_view(situ
 
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_STATE_ROW_AUDIENCE_LEN_VALUE_MAX 16u
 
+/* message.body.subjects_of, present when the discriminant selects `op.subjects_of`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `subjects_of` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_logins_local_message_body_subjects_of_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_logins_local_principal_ask_extent(whole);
+}
+static inline situ_err_t fzn_logins_local_message_body_subjects_of_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_logins_local_message_op_get(view) != 193u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_logins_local_principal_ask_extent(whole);
+	if (size < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_SUBJECTS_OF_PRINCIPAL_LEN_VALUE_MIN 1u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_SUBJECTS_OF_PRINCIPAL_LEN_VALUE_MAX 113u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -10882,6 +10922,13 @@ static inline situ_err_t fzn_logins_local_message_required(const uint8_t *data, 
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_logins_local_message_op_get(view) == 193u) {
+			e = fzn_logins_local_principal_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -10973,6 +11020,7 @@ situ_err_t fzn_logins_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_SUBJECT_ROW_CHECK 54u
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISITS_CHECK 55u
 #define FZN_LOGINS_LOCAL_MESSAGE_BODY_VISIT_STATE_ROW_CHECK 56u
+#define FZN_LOGINS_LOCAL_MESSAGE_BODY_SUBJECTS_OF_CHECK 57u
 
 #ifdef __cplusplus
 }

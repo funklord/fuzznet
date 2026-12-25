@@ -3893,12 +3893,14 @@ static int node_set_own_address(fzn_rpc_t *c, const char *address, size_t addres
  * read "not running" for a node that is starting. Bounded at five
  * seconds; the act is already done either way, so it is reported done. */
 static void node_wait_serving(fzn_rpc_t *c) {
-	const char *rest = NULL;
-	size_t rest_len = 0;
 	usleep(100 * 1000);
-	for (int i = 0; i < 50 && fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len) != FZN_RPC_OK;
-	     i++)
+	/* ASKED WHO IT IS IN BINARY, sec 2048: a node of before answers that it
+	 * reads none, which is serving too. */
+	for (int i = 0; i < 50; i++) {
+		int text = 0;
+		if (identity_binary(c, NULL, NULL, &text) == FZN_RPC_OK || text) return;
 		usleep(100 * 1000);
+	}
 }
 
 /*
@@ -3937,9 +3939,13 @@ static int node_join_request(fzn_rpc_t *c, const char *name, size_t name_len, co
 		char esc[2 * 32 * 3 + 1], arg[64 + sizeof esc];
 		const size_t esc_len = name_len <= 32 ? node_escape(name, name_len, esc, sizeof esc) : 0;
 		if (!esc_len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a device's name is 1 to 32 bytes");
-		const int rc = node_ack(c, "set", arg,
-		                        snprintf(arg, sizeof arg, "setting host host/name %.*s", (int)esc_len,
-		                                 esc));
+		/* IN BINARY FIRST, sec 2048: SETTINGS' setting, the name in the
+		 * words the verb reads, escaped; the verb from a node of before. */
+		int text = 0;
+		int rc = setting_binary(c, FZN_SETTINGS_LOCAL_OP_SETTING, "host.name", 9, 0, esc, esc_len, NULL, &text);
+		if (text)
+			rc = node_ack(c, "set", arg,
+			              snprintf(arg, sizeof arg, "setting host host/name %.*s", (int)esc_len, esc));
 		if (rc != FZN_RPC_OK) return rc;
 	}
 	fzn_rpc_prekey_show_resp_t record;
@@ -3999,6 +4005,9 @@ static int node_join_approve(fzn_rpc_t *c, const uint8_t *request, size_t reques
 	return FZN_RPC_OK;
 }
 
+static int install_binary(fzn_rpc_t *c, const char *path, const char *host, size_t host_len, unsigned port,
+                          uint8_t root[32], int *text);
+
 static int node_join_install(fzn_rpc_t *c, const uint8_t *approval, size_t approval_len,
                              fzn_rpc_host_join_install_resp_t *out) {
 	memset(out, 0, sizeof(*out));
@@ -4007,11 +4016,11 @@ static int node_join_install(fzn_rpc_t *c, const uint8_t *approval, size_t appro
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED,
 		                    "that is not an approval from a node (" FZN_PROVISION_TEXT_PREFIX
 		                    "...)");
-	/* This host's own key, which a join keeps: asked before the restart. */
-	fzn_rpc_status_resp_t self;
-	int rc = node_status(c, &self);
+	/* This host's own key, which a join keeps: asked before the restart,
+	 * in binary first (sec 2048). */
+	uint8_t user[32];
+	int rc = fzn_rpc_identity(c, out->host.host_pubkey, user);
 	if (rc != FZN_RPC_OK) return rc;
-	memcpy(out->host.host_pubkey, self.host_pubkey, 32);
 	char path[NODE_STAGE_MAX], arg[FZN_REQUEST_MAX];
 	const int fd = node_stage_file(c, "join", path);
 	if (fd < 0) return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the approval for the node");
@@ -4024,13 +4033,18 @@ static int node_join_install(fzn_rpc_t *c, const uint8_t *approval, size_t appro
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	uint8_t root[32];
-	rc = fzn_rpc_node(c, "add", arg, (size_t)snprintf(arg, sizeof arg, "join %s", path), &rest,
-	                   &rest_len);
+	/* IN BINARY FIRST, sec 2048: MEMBERS' install carries the path the verb
+	 * would, and the node reads the file as the verb does. */
+	int text = 0;
+	rc = install_binary(c, path, NULL, 0, 0, root, &text);
+	if (text) {
+		rc = fzn_rpc_node(c, "add", arg, (size_t)snprintf(arg, sizeof arg, "join %s", path), &rest, &rest_len);
+		/* `ok ROOT`, the estate joined. The card said where its approver is,
+		 * or fuzznetd would have refused it, so the approver is held. */
+		if (rc == FZN_RPC_OK && !node_key(rest, rest_len, root)) rc = unreadable(c);
+	}
 	unlink(path);
 	if (rc != FZN_RPC_OK) return rc;
-	/* `ok ROOT`, the estate joined. The card said where its approver is, or
-	 * fuzznetd would have refused it, so the approver is held. */
-	if (!node_key(rest, rest_len, root)) return unreadable(c);
 	out->registered = 1;
 	node_wait_serving(c);
 	return FZN_RPC_OK;
@@ -4195,6 +4209,48 @@ static int estate_word(fzn_rpc_t *c, uint8_t op, const char *word, size_t len, e
 	req[3] = (uint8_t)len;
 	if (len) memcpy(req + 4, word, len);
 	return estate_ask(c, req, 4 + len, row, ctx, text);
+}
+
+/* THE ESTATE JOINED, its root from a joined_row. */
+static int joined_read(void *ctx, unsigned op, situ_view_t v) {
+	situ_view_t b;
+	uint8_t *root = ctx;
+	if (op != FZN_MEMBERS_LOCAL_OP_JOINED_ROW || fzn_members_local_message_body_joined_row_view(v, &b) != SITU_OK)
+		return 0;
+	memcpy(root, fzn_members_local_joined_row_root_ptr(b), 32);
+	root[32] = 1;
+	return 1;
+}
+
+/* A JOIN INSTALLED IN BINARY, sec 2048: MEMBERS' install, the PATH the client
+ * staged the approval in as `add join PATH [HOST PORT]` takes it, the root of
+ * the estate joined answered. `*text` where the node reads none. */
+static int install_binary(fzn_rpc_t *c, const char *path, const char *host, size_t host_len, unsigned port,
+                          uint8_t root[32], int *text) {
+	uint8_t req[2 + 2 + 1023 + 1 + 255 + 2], got[33] = { 0 };
+	const size_t path_len = strlen(path);
+	size_t at = 0;
+	if (!path_len || path_len > 1023 || host_len > 255 || port > 65535u) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
+	req[at++] = FZN_CMD_MEMBERS;
+	req[at++] = FZN_MEMBERS_LOCAL_OP_INSTALL;
+	req[at++] = (uint8_t)(path_len >> 8);
+	req[at++] = (uint8_t)path_len;
+	memcpy(req + at, path, path_len);
+	at += path_len;
+	req[at++] = (uint8_t)host_len;
+	if (host_len) memcpy(req + at, host, host_len);
+	at += host_len;
+	req[at++] = (uint8_t)(port >> 8);
+	req[at++] = (uint8_t)port;
+	const int rc = estate_ask(c, req, at, joined_read, got, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	/* JOINED IS SAID BY ITS ROOT: an ok with none is no answer to it. */
+	if (!got[32]) return unreadable(c);
+	memcpy(root, got, 32);
+	return FZN_RPC_OK;
 }
 
 /* A CODE OR CARD the node made, into CODE of CAP, beginning PREFIX. */
@@ -4585,9 +4641,15 @@ int fzn_rpc_host_join_install_begin(fzn_rpc_t *c, const uint8_t *approval, size_
 	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	const int arg_len = host_len ? snprintf(arg, sizeof arg, "join %s %.*s %u", path, (int)host_len, host, port)
-	                             : snprintf(arg, sizeof arg, "join %s", path);
-	rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+	uint8_t root[32];
+	/* IN BINARY FIRST, sec 2048, as fzn_rpc_host_join_install asks. */
+	int text = 0;
+	rc = install_binary(c, path, host, host_len, host_len ? port : 0u, root, &text);
+	if (text) {
+		const int arg_len = host_len ? snprintf(arg, sizeof arg, "join %s %.*s %u", path, (int)host_len, host, port)
+		                             : snprintf(arg, sizeof arg, "join %s", path);
+		rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+	}
 	unlink(path);
 	return rc;
 }
@@ -4595,10 +4657,14 @@ int fzn_rpc_host_join_install_begin(fzn_rpc_t *c, const uint8_t *approval, size_
 /* `add join FZI1:...`: the node asks the host until it answers, then starts
  * again as a device of that estate, so this waits for it to serve under the
  * host's root, or says it is still asking. */
-/* WHO THIS HOST SERVES AS, from `get identity` alone: HOST USER, each 64 hex. */
+/* WHO THIS HOST SERVES AS: in binary first (sec 2048), else `get identity`,
+ * HOST USER, each 64 hex. */
 static int node_user_key(fzn_rpc_t *c, uint8_t user[32]) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
+	int text = 0;
+	const int brc = identity_binary(c, NULL, user, &text);
+	if (!text) return brc;
 	const int rc = fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len != 129 || rest[64] != ' ' || !node_key(rest + 65, 64, user)) return unreadable(c);
@@ -6151,7 +6217,12 @@ static int node_cap_install(fzn_rpc_t *c, fzn_rpc_capability_type_t type, const 
 	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	const int rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+	/* IN BINARY FIRST, sec 2048: MEMBERS' admin_install carries what the
+	 * verb would -- the chain where it fits a line, else the path staged --
+	 * and the node reads the file as the verb does. */
+	int text = 0;
+	int rc = estate_word(c, FZN_MEMBERS_LOCAL_OP_ADMIN_INSTALL, arg + 6, (size_t)arg_len - 6u, NULL, NULL, &text);
+	if (text) rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 	if (path[0]) unlink(path);
 	/* Kept, and fuzznetd starts again in place to act with it. */
 	if (rc == FZN_RPC_OK) node_wait_serving(c);
@@ -7924,9 +7995,42 @@ static int library_holders_text(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HA
 	return FZN_RPC_OK;
 }
 
+static int library_binary(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out, int *text);
+
+static int library_root_order(const void *a, const void *b) {
+	return memcmp(((const fzn_rpc_library_list_entry_t *)a)->root, ((const fzn_rpc_library_list_entry_t *)b)->root, 32);
+}
+
 int fzn_rpc_library_detail(fzn_rpc_t *c, fzn_rpc_library_list_all_t *list, size_t from, size_t count) {
 	if (from >= list->count) return FZN_RPC_OK;
 	if (count > list->count - from) count = list->count - from;
+	/* IN BINARY FIRST, sec 2048: the library's rows, each read whole on the
+	 * node (sec 1174), matched to the rows asked by root; a file gone from
+	 * the library since is held nowhere. The two listings from a node of
+	 * before. */
+	{
+		fzn_rpc_library_list_all_t now = { NULL, 0, 0 };
+		int text = 0;
+		const int rc = library_binary(c, &now, &text);
+		if (!text) {
+			if (rc == FZN_RPC_OK) {
+				if (now.count) qsort(now.entries, now.count, sizeof *now.entries, library_root_order);
+				for (size_t i = from; i < from + count; i++) {
+					fzn_rpc_library_list_entry_t *e = &list->entries[i];
+					const fzn_rpc_library_list_entry_t *f =
+					        now.count ? bsearch(e, now.entries, now.count, sizeof *now.entries, library_root_order)
+					                  : NULL;
+					e->holders = f ? f->holders : 0;
+					e->held_here = f ? f->held_here : 0;
+					e->arriving_permille = f ? f->arriving_permille : 0;
+					if (f) e->size = f->size;
+					e->detail = 1;
+				}
+			}
+			fzn_rpc_library_list_release(&now);
+			return rc;
+		}
+	}
 	return node_library_fill(c, list->entries + from, count, 1);
 }
 
@@ -7989,26 +8093,30 @@ static void library_each(void *ctx, const uint8_t *msg, size_t len) {
 	all->count++;
 }
 
-int fzn_rpc_library_list(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out) {
+/* THE LIBRARY'S ROWS IN BINARY into `out`: `*text` where the node reads none. */
+static int library_binary(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out, int *text) {
 	static const uint8_t ask[] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_LIBRARY };
 	struct library_answer a;
-	int text = 0;
 	memset(&a, 0, sizeof a);
 	a.c = c;
 	a.out = out;
 	out->count = 0;
-	const int rc = fzn_rpc_binary(c, ask, sizeof ask, library_each, &a, &text);
-	if (text) {
-		out->count = 0;
-		return node_library_list(c, out);
-	}
-	if (rc != FZN_RPC_OK) return rc;
+	const int rc = fzn_rpc_binary(c, ask, sizeof ask, library_each, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
 	if (a.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
 	if (a.bad || !a.status_seen) return unreadable(c); /* the library cut short */
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_library_list(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out) {
+	int text = 0;
+	const int rc = library_binary(c, out, &text);
+	if (!text) return rc;
+	out->count = 0;
+	return node_library_list(c, out);
 }
 
 /* ONE FILE'S ROW IN BINARY, sec 1190: the listing's row for `root`, then
@@ -21040,7 +21148,31 @@ int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level) {
 	if (level != FZN_RPC_LET_NOTHING && level != FZN_RPC_LET_LOOK) return encode_failed(c);
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
-	int rc = door_subjects(c, arg, (size_t)snprintf(arg, sizeof arg, "visit-subjects %.*s", (int)p_len, p), of, 64, &n);
+	/* WHAT THEY ARE GRANTED, IN BINARY FIRST (sec 2048): LOGINS'
+	 * subjects_of, the name raw; `get visit-subjects PRINCIPAL` from a node
+	 * of before. */
+	int rc = FZN_RPC_OK, text = 1;
+	{
+		const size_t raw = strlen(principal);
+		uint8_t req[3 + FZN_RPC_LOGIN_PRINCIPAL_MAX];
+		struct subject_rows l = { of, 64, &n };
+		struct logins_answer a = { 0 };
+		a.body = fzn_logins_local_message_body_subject_row_view;
+		a.row = subject_row_read;
+		a.ctx = &l;
+		if (raw && raw <= FZN_RPC_LOGIN_PRINCIPAL_MAX) {
+			req[0] = (uint8_t)FZN_CMD_LOGINS;
+			req[1] = (uint8_t)FZN_LOGINS_LOCAL_OP_SUBJECTS_OF;
+			req[2] = (uint8_t)raw;
+			memcpy(req + 3, principal, raw);
+			rc = more_binary(c, req, 3 + raw, &a, &text);
+		}
+	}
+	if (text) {
+		n = 0;
+		rc = door_subjects(c, arg, (size_t)snprintf(arg, sizeof arg, "visit-subjects %.*s", (int)p_len, p), of, 64,
+		                   &n);
+	}
 	for (size_t i = 0; rc == FZN_RPC_OK && i < n; i++) {
 		fzn_rpc_door_grant_t rows[FZN_RPC_DOOR_ADMINS_MAX];
 		size_t count = 0, k = 0;

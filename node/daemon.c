@@ -35213,6 +35213,73 @@ static int local_estate(int fd, fzn_origin_t origin, situ_view_t v)
 #undef WORD_ARG
 	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a members request"), 0;
 }
+
+/* WHAT THE CLIENT STAGES IN A FILE, sec 2048: a join's approval, longer than
+ * a request line, and an admin chain past one. The path is carried as the
+ * verb takes it and the verb run, `add join PATH [HOST PORT]` and `set admin
+ * CHAIN|PATH`, so what each refuses, reads and does is the verb's -- the
+ * node's start again in place among it -- and who reads the file does not
+ * change. */
+static int local_staged(int fd, fzn_origin_t origin, situ_view_t v)
+{
+	static char reply[FZN_REPLY_MAX + 64u];
+	char arg[1400];
+	uint8_t row[64], root[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0;
+	situ_view_t b;
+	const char *p, *w;
+	const uint8_t *path, *host;
+	size_t r, n, path_len, host_len;
+	unsigned port;
+
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "joining and an admin chain are this node's own user's"), 0;
+	switch (fzn_members_local_message_op_get(v)) {
+	case FZN_MEMBERS_LOCAL_OP_INSTALL:
+		if (fzn_members_local_message_body_install_view(v, &b) != SITU_OK)
+			break;
+		path = fzn_members_local_install_ask_path_ptr(b);
+		path_len = fzn_members_local_install_ask_path_len(b);
+		host = fzn_members_local_install_ask_host_ptr(b);
+		host_len = fzn_members_local_install_ask_host_len(b);
+		port = fzn_members_local_install_ask_port_get(b);
+		/* ONE WORD EACH, as the verb reads them; HOST AND PORT TOGETHER OR
+		 * NEITHER, as the verb wants them. */
+		if (memchr(path, ' ', path_len) || memchr(path, '\n', path_len) || memchr(path, '\r', path_len)
+		    || memchr(host, ' ', host_len) || memchr(host, '\n', host_len) || memchr(host, '\r', host_len)
+		    || (host_len == 0) != (port == 0)) {
+			say(FZN_ENTRY_NOTE, "node/identity", "a join's install asked in binary refused: a path of %zu bytes, "
+			                                     "a host of %zu and port %u are not the verb's words",
+			    path_len, host_len, port);
+			return local_binary_status(fd, FZN_STATUS_ERROR, "add join PATH [HOST PORT], each one word"), 0;
+		}
+		n = host_len ? (size_t)snprintf(arg, sizeof(arg), "join %.*s %.*s %u", (int)path_len, (const char *)path,
+		                                (int)host_len, (const char *)host, port)
+		             : (size_t)snprintf(arg, sizeof(arg), "join %.*s", (int)path_len, (const char *)path);
+		r = estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply));
+		if (!gov_ok(reply, r))
+			return gov_refused(fd, reply, r);
+		/* `ok ROOT`, the estate joined. */
+		p = reply + 2;
+		if (gov_word(&p, &w) != 2u * FZN_PUBKEY_LEN || !gov_key(w, 2u * FZN_PUBKEY_LEN, root)
+		    || fzn_members_local_joined_row_build(row, sizeof(row), root, &row_len) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the estate joined did not read"), 0;
+		ESTATE_ROW(fd, joined_row, row, row_len);
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	case FZN_MEMBERS_LOCAL_OP_ADMIN_INSTALL:
+		if (fzn_members_local_message_body_admin_install_view(v, &b) != SITU_OK)
+			break;
+		n = fzn_members_local_word_ask_word_len_get(b);
+		w = (const char *)fzn_members_local_word_ask_word_ptr(b);
+		if (!n || memchr(w, '\n', n) || memchr(w, '\r', n))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "set admin CHAIN|PATH, on one line"), 0;
+		n = (size_t)snprintf(arg, sizeof(arg), "admin %.*s", (int)n, w);
+		return verb_status(fd, reply, estate_line(origin, FZN_VERB_SET, arg, n, reply, sizeof(reply)));
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a members request"), 0;
+}
 #undef ESTATE_ROW
 
 static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
@@ -35256,6 +35323,9 @@ static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	if (fzn_members_local_message_op_get(v) >= FZN_MEMBERS_LOCAL_OP_OFFERING
 	    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_SSH_WAY_ROW)
 		return local_estate(fd, origin, v);
+	if (fzn_members_local_message_op_get(v) >= FZN_MEMBERS_LOCAL_OP_INSTALL
+	    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_ADMIN_INSTALL)
+		return local_staged(fd, origin, v);
 	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_SELF)
 		return running_admin ? local_self(fd, origin)
 		                     : (local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no estate"), 0);
@@ -37710,10 +37780,24 @@ static int logins_door(int fd, fzn_origin_t origin, const fzn_peer_t *peer, situ
 		return logins_pages(fd, origin, peer, "visited", 0, visited_row_put);
 	case FZN_LOGINS_LOCAL_OP_VISITS:
 		return logins_pages(fd, origin, peer, "visit", 0, visit_state_row_put);
-	case FZN_LOGINS_LOCAL_OP_SUBJECTS: {
+	case FZN_LOGINS_LOCAL_OP_SUBJECTS:
+	case FZN_LOGINS_LOCAL_OP_SUBJECTS_OF: {
 		size_t at = 0;
 
-		r = logins_run(origin, peer, FZN_VERB_GET, "visit-subjects", 14u, reply, sizeof(reply), &rest, &rest_len);
+		/* ONE'S OWN, sec 2048: what PRINCIPAL is granted here, its name
+		 * escaped into the verb's one word as every op naming one is. */
+		if (op == FZN_LOGINS_LOCAL_OP_SUBJECTS_OF) {
+			if (fzn_logins_local_message_body_subjects_of_view(v, &f) != SITU_OK)
+				break;
+			wl = logins_word(fzn_logins_local_principal_ask_principal_ptr(f),
+			                 fzn_logins_local_principal_ask_principal_len(f), w, sizeof(w));
+			n = wl ? (size_t)snprintf(arg, sizeof(arg), "visit-subjects %s", w) : sizeof(arg);
+			if (n >= sizeof(arg))
+				return local_binary_status(fd, FZN_STATUS_ERROR, "the name would not fit a line"), 0;
+		} else {
+			n = (size_t)snprintf(arg, sizeof(arg), "visit-subjects");
+		}
+		r = logins_run(origin, peer, FZN_VERB_GET, arg, n, reply, sizeof(reply), &rest, &rest_len);
 		if (!rest)
 			return verb_status(fd, reply, r);
 		/* `SUBJECT ...`, each a word of a-z and 0-9, or nothing. */
@@ -37764,7 +37848,7 @@ static int local_logins(int fd, fzn_origin_t origin, const fzn_peer_t *peer, con
 	/* THE OPS OF sec 1974, from 150. */
 	if (op >= FZN_LOGINS_LOCAL_OP_CERTIFICATES && op <= FZN_LOGINS_LOCAL_OP_MEMBER_ROW)
 		return logins_more(fd, origin, peer, v, op);
-	if (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_VISIT_STATE_ROW)
+	if (op >= FZN_LOGINS_LOCAL_OP_DOOR_VALUE && op <= FZN_LOGINS_LOCAL_OP_SUBJECTS_OF)
 		return logins_door(fd, origin, peer, v, op);
 #define LOGINS_BODY(name) (fzn_logins_local_message_body_##name##_view(v, &f) == SITU_OK)
 #define LOGINS_LINE(...) (n = (size_t)snprintf(arg, sizeof(arg), __VA_ARGS__), n < sizeof(arg))

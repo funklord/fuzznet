@@ -1452,7 +1452,7 @@ static void test_every_newest_line_is_read(void)
 struct bscript {
 	uint8_t replies[4][1024];
 	size_t lens[4], n, at;
-	uint8_t asked[4][128];
+	uint8_t asked[4][256];
 	size_t asked_len[4];
 };
 
@@ -5433,7 +5433,6 @@ static void test_estate_in_binary(void)
 		                            '8', '9', 'a', 'b', 'c', 'd', 'e', 'f' };
 	static fzn_rpc_apart_t a;
 	struct script s = { { "ok 1 desk,0123456789abcdef,FZI1:A" }, 0, 1, 0, { { 0 } } };
-	struct script who = { { "ok " ID_A " " ID_A }, 0, 1, 0, { { 0 } } };
 	struct invites_seen seen;
 	fzn_rpc_offer_t offers[1];
 	fzn_rpc_machine_t m[2];
@@ -5510,12 +5509,18 @@ static void test_estate_in_binary(void)
 	              && here.asked_len[0] == 4u,
 	      "an ok with no code was read as an invite here");
 
+	/* WHO IT SERVES AS BEFORE, in binary too (sec 2048). */
+	memset(before, 0xaa, sizeof(before));
+	if (fzn_identity_local_identity_row_build(row, sizeof(row), before, before, &row_len) == SITU_OK
+	    && fzn_identity_local_message_build_identity_row(msg, sizeof(msg), (uint8_t)FZN_CMD_IDENTITY, row, row_len, &n)
+	               == SITU_OK)
+		framed(&join, 0, msg, n);
 	status_onto(&join, 0, FZN_STATUS_OK, NULL);
-	on(&c, &who);
-	c.binary_answer = bscripted;
-	c.binary_ctx = &join;
-	CHECK(fzn_rpc_device_join_begin(&c, "FZI1:ABCD", 9, before) == FZN_RPC_OK && join.asked[0][1] == 0xbd
-	              && !memcmp(join.asked[0] + 4, "FZI1:ABCD", 9) && before[0] == 0xaa,
+	status_onto(&join, 1, FZN_STATUS_OK, NULL);
+	memset(before, 0, sizeof(before));
+	bon(&c, &join);
+	CHECK(fzn_rpc_device_join_begin(&c, "FZI1:ABCD", 9, before) == FZN_RPC_OK && join.asked[0][0] == FZN_CMD_IDENTITY
+	              && join.asked[1][1] == 0xbd && !memcmp(join.asked[1] + 4, "FZI1:ABCD", 9) && before[0] == 0xaa,
 	      "a join code was not handed over in binary");
 
 	EROW(machines, fzn_members_local_machine_row_build, fzn_members_local_message_build_machine_row,
@@ -7122,6 +7127,215 @@ static void test_admit_in_binary(void)
 	}
 }
 
+/* ONE ANSWER OF THIS HOST'S IDENTITY onto `s`'s answer `i`: HOST and ROOT. */
+static void identity_row_onto(struct bscript *s, size_t i, uint8_t host, uint8_t root)
+{
+	uint8_t row[80], h[32], r[32];
+	uint32_t row_len = 0;
+
+	memset(h, host, sizeof(h));
+	memset(r, root, sizeof(r));
+	if (fzn_identity_local_identity_row_build(row, sizeof(row), h, r, &row_len) == SITU_OK)
+		identity_onto(s, i, row, row_len, fzn_identity_local_message_build_identity_row);
+}
+
+/* A STAGED PATH read back from a request's bytes at AT, two bytes of length
+ * first, into PATH: its length, 0 where none was asked. */
+static size_t staged_path(const struct bscript *s, size_t i, size_t at, char *path, size_t cap)
+{
+	size_t n;
+
+	if (s->asked_len[i] < at + 2u)
+		return 0;
+	n = (size_t)s->asked[i][at] << 8 | s->asked[i][at + 1u];
+	if (!n || n >= cap || s->asked_len[i] < at + 2u + n)
+		return 0;
+	memcpy(path, s->asked[i] + at + 2u, n);
+	path[n] = '\0';
+	return n;
+}
+
+/* THE LAST OF THE LOCAL LEG IN BINARY, sec 2048: a join's approval staged
+ * and its path carried by MEMBERS' install, the root joined read back, the
+ * whole join and its beginning with where the approver is; an admin chain
+ * carried as the verb would, on its line or by the file staged past it; a
+ * device's name set by SETTINGS' setting in the words the verb reads; what a
+ * visitor is granted asked by LOGINS' subjects_of; the library's detail from
+ * its binary rows -- each in the schemas' bytes, the staged file gone after,
+ * and a node of before asked by the verb. */
+static void test_staged_in_binary(void)
+{
+	static struct bscript join, begun, rootless, admin, long_admin, refused, named, narrow, detail;
+	static fzn_rpc_host_join_install_resp_t out;
+	static fzn_rpc_host_join_request_resp_t request;
+	static fzn_rpc_library_list_entry_t rows[2];
+	static char chain[700];
+	static const char card[] = "FZN4:abc";
+	uint8_t row[400], m[420], root[32], before[32], record[FZN_RPC_PREKEY_RECORD_LEN];
+	uint32_t row_len = 0, n = 0;
+	char path[256];
+	size_t at;
+
+	memset(root, 0x77, sizeof(root));
+	/* THE WHOLE JOIN: who this is, the install, then serving again. */
+	identity_row_onto(&join, 0, 0x11, 0x22);
+	if (fzn_members_local_joined_row_build(row, sizeof(row), root, &row_len) == SITU_OK
+	    && fzn_members_local_message_build_joined_row(m, sizeof(m), (uint8_t)FZN_CMD_MEMBERS, row, row_len, &n)
+	               == SITU_OK)
+		framed(&join, 1, m, n);
+	status_onto(&join, 1, FZN_STATUS_OK, NULL);
+	identity_row_onto(&join, 2, 0x11, 0x77);
+	bon(&c, &join);
+	CHECK(fzn_rpc_host_join_install(&c, (const uint8_t *)card, sizeof card - 1, &out) == FZN_RPC_OK && out.registered
+	              && out.host.host_pubkey[0] == 0x11 && out.host.host_pubkey[31] == 0x11 && join.at == 3u
+	              && join.asked[0][0] == FZN_CMD_IDENTITY && join.asked[1][0] == FZN_CMD_MEMBERS
+	              && join.asked[1][1] == FZN_MEMBERS_LOCAL_OP_INSTALL,
+	      "a join's install was not asked in binary, its host key and root read");
+	at = staged_path(&join, 1, 2, path, sizeof path);
+	CHECK(at && path[0] == '/' && join.asked_len[1] == 2u + 2u + at + 1u + 2u && join.asked[1][4 + at] == 0
+	              && join.asked[1][5 + at] == 0 && join.asked[1][6 + at] == 0 && access(path, F_OK) != 0,
+	      "a join's staged path was not carried with no host, or its file was left behind");
+
+	/* AN OK WITH NO ROOT is no join. */
+	identity_row_onto(&rootless, 0, 0x11, 0x22);
+	status_onto(&rootless, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &rootless);
+	CHECK(fzn_rpc_host_join_install(&c, (const uint8_t *)card, sizeof card - 1, &out) != FZN_RPC_OK && c.unreadable,
+	      "a join answered ok with no root read as joined");
+
+	/* BEGUN, where its approver is reached: HOST and PORT carried. */
+	identity_row_onto(&begun, 0, 0x11, 0x22);
+	framed(&begun, 1, m, n);
+	status_onto(&begun, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &begun);
+	CHECK(fzn_rpc_host_join_install_begin(&c, (const uint8_t *)card, sizeof card - 1, "h.example", 9, 4000u, before)
+	                      == FZN_RPC_OK
+	              && before[0] == 0x22 && begun.at == 2u && begun.asked[1][1] == FZN_MEMBERS_LOCAL_OP_INSTALL,
+	      "a join begun was not asked in binary");
+	at = staged_path(&begun, 1, 2, path, sizeof path);
+	CHECK(at && begun.asked[1][4 + at] == 9u && !memcmp(begun.asked[1] + 5 + at, "h.example", 9)
+	              && begun.asked[1][14 + at] == 4000u >> 8 && begun.asked[1][15 + at] == (4000u & 0xff)
+	              && access(path, F_OK) != 0,
+	      "where a join's approver is reached was not carried");
+
+	/* AN ADMIN CHAIN ON ITS LINE, then past it by a file, then refused. */
+	status_onto(&admin, 0, FZN_STATUS_OK, NULL);
+	identity_row_onto(&admin, 1, 0x11, 0x22);
+	bon(&c, &admin);
+	CHECK(fzn_rpc_cap_install(&c, FZN_RPC_CAP_ADMIN, (const uint8_t *)"h0a0b", 5) == FZN_RPC_OK && admin.at == 2u
+	              && admin.asked_len[0] == 9u && admin.asked[0][0] == FZN_CMD_MEMBERS
+	              && admin.asked[0][1] == FZN_MEMBERS_LOCAL_OP_ADMIN_INSTALL && admin.asked[0][3] == 5u
+	              && !memcmp(admin.asked[0] + 4, "h0a0b", 5),
+	      "an admin chain on its line was not carried in binary");
+	memset(chain, 'a', sizeof chain);
+	chain[0] = 'h';
+	status_onto(&long_admin, 0, FZN_STATUS_OK, NULL);
+	identity_row_onto(&long_admin, 1, 0x11, 0x22);
+	bon(&c, &long_admin);
+	CHECK(fzn_rpc_cap_install(&c, FZN_RPC_CAP_ADMIN, (const uint8_t *)chain, sizeof chain) == FZN_RPC_OK
+	              && (at = staged_path(&long_admin, 0, 2, path, sizeof path)) != 0 && path[0] == '/'
+	              && access(path, F_OK) != 0,
+	      "an admin chain past a line was not carried by its staged path, or the file was left");
+	status_onto(&refused, 0, FZN_STATUS_ERROR, "not a chain of hops");
+	bon(&c, &refused);
+	CHECK(fzn_rpc_cap_install(&c, FZN_RPC_CAP_ADMIN, (const uint8_t *)"h00", 3) != FZN_RPC_OK
+	              && !strcmp(c.error, "not a chain of hops") && !c.unreadable,
+	      "an admin chain refused was not said in the node's words");
+
+	/* A DEVICE'S NAME, escaped as the verb reads it, then the request. */
+	status_onto(&named, 0, FZN_STATUS_OK, NULL);
+	memset(record, 0x01, sizeof(record));
+	if (fzn_identity_local_prekey_row_build(row, sizeof(row), record, &row_len) == SITU_OK)
+		identity_onto(&named, 1, row, row_len, fzn_identity_local_message_build_prekey_row);
+	bon(&c, &named);
+	CHECK(fzn_rpc_host_join_request(&c, "my phone", 8, NULL, 0, &request) == FZN_RPC_OK && named.at == 2u
+	              && named.asked[0][0] == FZN_CMD_SETTINGS && named.asked[0][1] == FZN_SETTINGS_LOCAL_OP_SETTING
+	              && named.asked[0][2] == 0 && named.asked[0][3] == 9u && !memcmp(named.asked[0] + 4, "host/name", 9)
+	              && named.asked[0][14] == 10u && !memcmp(named.asked[0] + 15, "my%20phone", 10),
+	      "a device's name was not set in binary in the verb's words");
+
+	/* WHAT A VISITOR IS GRANTED, then narrowed to looking. */
+	if (fzn_logins_local_subject_row_build(row, sizeof(row), (const uint8_t *)"files", 5u, &row_len) == SITU_OK)
+		lrow(&narrow, row, row_len, fzn_logins_local_message_build_subject_row);
+	status_onto(&narrow, 0, FZN_STATUS_OK, NULL);
+	{
+		static const char held[] = "login:ann=rwx";
+		uint8_t lm[200];
+
+		for (size_t i = 1; i <= 2; i++) {
+			if (fzn_logins_local_door_value_row_build(row, sizeof(row), 1u, (const uint8_t *)held, sizeof held - 1,
+			                                          &row_len)
+			            == SITU_OK
+			    && fzn_logins_local_message_build_door_value_row(lm, sizeof(lm), (uint8_t)FZN_CMD_LOGINS, row, row_len,
+			                                                     &n)
+			               == SITU_OK)
+				framed(&narrow, i, lm, n);
+			status_onto(&narrow, i, FZN_STATUS_OK, NULL);
+		}
+	}
+	status_onto(&narrow, 3, FZN_STATUS_OK, NULL);
+	bon(&c, &narrow);
+	CHECK(fzn_rpc_visitor_narrow(&c, "login:ann", FZN_RPC_LET_LOOK) == FZN_RPC_OK && narrow.at == 4u
+	              && narrow.asked_len[0] == 12u && narrow.asked[0][0] == FZN_CMD_LOGINS
+	              && narrow.asked[0][1] == FZN_LOGINS_LOCAL_OP_SUBJECTS_OF && narrow.asked[0][2] == 9u
+	              && !memcmp(narrow.asked[0] + 3, "login:ann", 9) && narrow.asked[3][1] == FZN_LOGINS_LOCAL_OP_DOOR_VALUE_SET,
+	      "what a visitor is granted was not asked in binary, or not narrowed after");
+
+	/* THE LIBRARY'S DETAIL from its rows: one held, one gone since. */
+	{
+		uint8_t a[32], fm[300];
+
+		memset(a, 0xa1, sizeof(a));
+		if (fzn_files_local_library_row_build(row, sizeof(row), a, 4096u, 0u, 3u, 1u, 0u, (const uint8_t *)"audio/ogg",
+		                                      9u, (const uint8_t *)"song", 4u, &row_len)
+		            == SITU_OK
+		    && fzn_files_local_message_build_library_row(fm, sizeof(fm), (uint8_t)FZN_CMD_FILES, row, row_len, &n)
+		               == SITU_OK)
+			framed(&detail, 0, fm, n);
+		status_onto(&detail, 0, FZN_STATUS_OK, NULL);
+		memset(rows[0].root, 0xb2, 32);
+		rows[0].holders = 9;
+		memcpy(rows[1].root, a, 32);
+		{
+			fzn_rpc_library_list_all_t list = { rows, 2, 2 };
+
+			bon(&c, &detail);
+			CHECK(fzn_rpc_library_detail(&c, &list, 0, 2) == FZN_RPC_OK && detail.at == 1u
+			              && detail.asked[0][0] == FZN_CMD_FILES && detail.asked[0][1] == FZN_FILES_LOCAL_OP_LIBRARY
+			              && rows[1].holders == 3u && rows[1].held_here && rows[1].size == 4096u && rows[1].detail
+			              && rows[0].detail && !rows[0].holders && !rows[0].held_here,
+			      "the library's detail was not read from its rows in binary");
+		}
+	}
+
+	/* A NODE OF BEFORE, asked each by its verb. */
+	{
+		static struct script old_join = { { "ok " ID_A " " ID_B,
+			                            "ok 7777777777777777777777777777777777777777777777777777777777777777" },
+			                          0, 2, 0, { { 0 } } };
+		static struct script old_admin = { { "ok" }, 0, 1, 0, { { 0 } } };
+		static struct script old_name = { { "ok" }, 0, 1, 0, { { 0 } } };
+		static struct script old_narrow = { { "ok " }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &old_join);
+		CHECK(fzn_rpc_host_join_install(&c, (const uint8_t *)card, sizeof card - 1, &out) == FZN_RPC_OK
+		              && !strncmp(old_join.asked[1], "add join /", 10),
+		      "a node reading no binary was not asked `add join PATH`");
+		on(&c, &old_admin);
+		CHECK(fzn_rpc_cap_install(&c, FZN_RPC_CAP_ADMIN, (const uint8_t *)"h0a0b", 5) == FZN_RPC_OK
+		              && !strcmp(old_admin.asked[0], "set admin h0a0b"),
+		      "a node reading no binary was not asked `set admin CHAIN`");
+		on(&c, &old_name);
+		(void)fzn_rpc_host_join_request(&c, "my phone", 8, NULL, 0, &request);
+		CHECK(!strcmp(old_name.asked[0], "set setting host host/name my%20phone"),
+		      "a node reading no binary was not asked `set setting host host/name`");
+		on(&c, &old_narrow);
+		CHECK(fzn_rpc_visitor_narrow(&c, "login:ann", FZN_RPC_LET_NOTHING) == FZN_RPC_OK
+		              && !strcmp(old_narrow.asked[0], "get visit-subjects login:ann"),
+		      "a node reading no binary was not asked `get visit-subjects PRINCIPAL`");
+	}
+}
+
 /* A NAMED FILE KEPT, for the machines' test of sec 2019. */
 struct named_kept {
 	fzn_rpc_named_t one[2];
@@ -8243,6 +8457,7 @@ int main(void)
 	test_check_in_binary();
 	test_visits_in_binary();
 	test_admit_in_binary();
+	test_staged_in_binary();
 	test_store_named_log_in_binary();
 	test_packs_in_binary();
 	test_stickers_for_a_line_in_binary();

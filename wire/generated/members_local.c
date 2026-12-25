@@ -3109,6 +3109,101 @@ situ_err_t fzn_members_local_join_row_validate(situ_view_t view)
 	return fzn_members_local_join_row_check(view, NULL);
 }
 
+situ_err_t fzn_members_local_install_ask_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_LOCAL_INSTALL_ASK_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* install_ask.path_len [min = 1] */
+	if (fzn_members_local_install_ask_path_len_get(view) < 1) {
+		*which = FZN_MEMBERS_LOCAL_INSTALL_ASK_PATH_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* install_ask.path_len [max = 1023] */
+	if (fzn_members_local_install_ask_path_len_get(view) > 1023) {
+		*which = FZN_MEMBERS_LOCAL_INSTALL_ASK_PATH_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* install_ask.path: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 2u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u))))) {
+		*which = FZN_MEMBERS_LOCAL_INSTALL_ASK_PATH_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* install_ask.host_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_members_local_install_ask_host_len_offset(view), 1u)) {
+		*which = FZN_MEMBERS_LOCAL_INSTALL_ASK_HOST_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* install_ask.host: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_members_local_install_ask_host_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_members_local_install_ask_host_len_get(view))))) {
+		*which = FZN_MEMBERS_LOCAL_INSTALL_ASK_HOST_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* install_ask.port: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_members_local_install_ask_port_offset(view), 2u)) {
+		*which = FZN_MEMBERS_LOCAL_INSTALL_ASK_PORT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_members_local_install_ask_validate(situ_view_t view)
+{
+	return fzn_members_local_install_ask_check(view, NULL);
+}
+
+situ_err_t fzn_members_local_joined_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_LOCAL_JOINED_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_members_local_joined_row_validate(situ_view_t view)
+{
+	return fzn_members_local_joined_row_check(view, NULL);
+}
+
 situ_err_t fzn_members_local_power_unseen_row_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -3273,12 +3368,12 @@ situ_err_t fzn_members_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_members_local_message_op_get(view) == 128u ? 0u : (fzn_members_local_message_op_get(view) == 129u ? (fzn_members_local_message_body_sibling_row_extent(view)) : (fzn_members_local_message_op_get(view) == 130u ? 0u : (fzn_members_local_message_op_get(view) == 131u ? (fzn_members_local_message_body_capability_row_extent(view)) : (fzn_members_local_message_op_get(view) == 132u ? 0u : (fzn_members_local_message_op_get(view) == 133u ? (fzn_members_local_message_body_grant_row_extent(view)) : (fzn_members_local_message_op_get(view) == 134u ? 6u : (fzn_members_local_message_op_get(view) == 135u ? (fzn_members_local_message_body_invite_row_extent(view)) : (fzn_members_local_message_op_get(view) == 136u ? 0u : (fzn_members_local_message_op_get(view) == 137u ? 32u : (fzn_members_local_message_op_get(view) == 138u ? 33u : (fzn_members_local_message_op_get(view) == 139u ? 0u : (fzn_members_local_message_op_get(view) == 140u ? 34u : (fzn_members_local_message_op_get(view) == 141u ? 1u : (fzn_members_local_message_op_get(view) == 142u ? 0u : (fzn_members_local_message_op_get(view) == 143u ? 65u : (fzn_members_local_message_op_get(view) == 144u ? 0u : (fzn_members_local_message_op_get(view) == 145u ? (fzn_members_local_message_body_rekey_row_extent(view)) : (fzn_members_local_message_op_get(view) == 146u ? 0u : (fzn_members_local_message_op_get(view) == 147u ? (fzn_members_local_message_body_staged_row_extent(view)) : (fzn_members_local_message_op_get(view) == 148u ? 0u : (fzn_members_local_message_op_get(view) == 149u ? (fzn_members_local_message_body_preset_row_extent(view)) : (fzn_members_local_message_op_get(view) == 150u ? 0u : (fzn_members_local_message_op_get(view) == 151u ? (fzn_members_local_message_body_self_row_extent(view)) : (fzn_members_local_message_op_get(view) == 152u ? (fzn_members_local_message_body_act_extent(view)) : (fzn_members_local_message_op_get(view) == 153u ? 32u : (fzn_members_local_message_op_get(view) == 154u ? 34u : (fzn_members_local_message_op_get(view) == 155u ? 32u : (fzn_members_local_message_op_get(view) == 156u ? 32u : (fzn_members_local_message_op_get(view) == 157u ? (fzn_members_local_message_body_granted_extent(view)) : (fzn_members_local_message_op_get(view) == 158u ? 32u : (fzn_members_local_message_op_get(view) == 159u ? 32u : (fzn_members_local_message_op_get(view) == 180u ? 2u : (fzn_members_local_message_op_get(view) == 181u ? 0u : (fzn_members_local_message_op_get(view) == 182u ? 0u : (fzn_members_local_message_op_get(view) == 183u ? (fzn_members_local_message_body_offer_row_extent(view)) : (fzn_members_local_message_op_get(view) == 184u ? 0u : (fzn_members_local_message_op_get(view) == 185u ? (fzn_members_local_message_body_open_row_extent(view)) : (fzn_members_local_message_op_get(view) == 186u ? (fzn_members_local_message_body_invite_end_extent(view)) : (fzn_members_local_message_op_get(view) == 187u ? (fzn_members_local_message_body_invite_for_extent(view)) : (fzn_members_local_message_op_get(view) == 188u ? (fzn_members_local_message_body_invite_here_extent(view)) : (fzn_members_local_message_op_get(view) == 189u ? (fzn_members_local_message_body_join_extent(view)) : (fzn_members_local_message_op_get(view) == 190u ? 0u : (fzn_members_local_message_op_get(view) == 191u ? 48u : (fzn_members_local_message_op_get(view) == 192u ? 32u : (fzn_members_local_message_op_get(view) == 193u ? 8u : (fzn_members_local_message_op_get(view) == 194u ? 0u : (fzn_members_local_message_op_get(view) == 195u ? (fzn_members_local_message_body_apart_row_extent(view)) : (fzn_members_local_message_op_get(view) == 196u ? (fzn_members_local_message_body_apart_kind_row_extent(view)) : (fzn_members_local_message_op_get(view) == 197u ? 33u : (fzn_members_local_message_op_get(view) == 198u ? (fzn_members_local_message_body_apart_leave_extent(view)) : (fzn_members_local_message_op_get(view) == 199u ? (fzn_members_local_message_body_apart_left_extent(view)) : (fzn_members_local_message_op_get(view) == 200u ? 1u : (fzn_members_local_message_op_get(view) == 201u ? 0u : (fzn_members_local_message_op_get(view) == 202u ? (fzn_members_local_message_body_client_row_extent(view)) : (fzn_members_local_message_op_get(view) == 203u ? (fzn_members_local_message_body_client_add_extent(view)) : (fzn_members_local_message_op_get(view) == 204u ? (fzn_members_local_message_body_code_row_extent(view)) : (fzn_members_local_message_op_get(view) == 205u ? 32u : (fzn_members_local_message_op_get(view) == 206u ? 33u : (fzn_members_local_message_op_get(view) == 207u ? 1u : (fzn_members_local_message_op_get(view) == 208u ? (fzn_members_local_message_body_ssh_way_extent(view)) : (fzn_members_local_message_op_get(view) == 209u ? (fzn_members_local_message_body_ssh_way_row_extent(view)) : (fzn_members_local_message_op_get(view) == 210u ? (fzn_members_local_message_body_hostup_add_extent(view)) : (fzn_members_local_message_op_get(view) == 211u ? (fzn_members_local_message_body_hostup_remove_extent(view)) : (fzn_members_local_message_op_get(view) == 212u ? (fzn_members_local_message_body_hostup_switch_extent(view)) : (fzn_members_local_message_op_get(view) == 213u ? 4u : (fzn_members_local_message_op_get(view) == 214u ? (fzn_members_local_message_body_hostup_get_extent(view)) : (fzn_members_local_message_op_get(view) == 215u ? 34u : (fzn_members_local_message_op_get(view) == 216u ? (fzn_members_local_message_body_alarm_seen_extent(view)) : (fzn_members_local_message_op_get(view) == 217u ? (fzn_members_local_message_body_alarm_raise_extent(view)) : (fzn_members_local_message_op_get(view) == 218u ? (fzn_members_local_message_body_alarm_clear_extent(view)) : (fzn_members_local_message_op_get(view) == 219u ? 36u : (fzn_members_local_message_op_get(view) == 220u ? (fzn_members_local_message_body_named_add_extent(view)) : (fzn_members_local_message_op_get(view) == 221u ? 40u : (fzn_members_local_message_op_get(view) == 222u ? (fzn_members_local_message_body_named_remove_extent(view)) : (fzn_members_local_message_op_get(view) == 223u ? 1u : (fzn_members_local_message_op_get(view) == 224u ? (fzn_members_local_message_body_spare_made_row_extent(view)) : (fzn_members_local_message_op_get(view) == 225u ? 40u : (fzn_members_local_message_op_get(view) == 226u ? (fzn_members_local_message_body_spare_use_extent(view)) : (fzn_members_local_message_op_get(view) == 227u ? 40u : (fzn_members_local_message_op_get(view) == 228u ? 9u : (fzn_members_local_message_op_get(view) == 229u ? 33u : (fzn_members_local_message_op_get(view) == 230u ? (fzn_members_local_message_body_secret_open_extent(view)) : (fzn_members_local_message_op_get(view) == 231u ? (fzn_members_local_message_body_secret_steps_row_extent(view)) : (fzn_members_local_message_op_get(view) == 232u ? 49u : (fzn_members_local_message_op_get(view) == 233u ? 11u : (fzn_members_local_message_op_get(view) == 234u ? 1u : (fzn_members_local_message_op_get(view) == 235u ? 32u : (fzn_members_local_message_op_get(view) == 236u ? 8u : (fzn_members_local_message_op_get(view) == 237u ? (fzn_members_local_message_body_power_row_extent(view)) : (fzn_members_local_message_op_get(view) == 238u ? 8u : (fzn_members_local_message_op_get(view) == 239u ? (fzn_members_local_message_body_setting_vote_row_extent(view)) : (fzn_members_local_message_op_get(view) == 240u ? 8u : (fzn_members_local_message_op_get(view) == 241u ? (fzn_members_local_message_body_join_row_extent(view)) : 0u)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_members_local_message_op_get(view) == 128u ? 0u : (fzn_members_local_message_op_get(view) == 129u ? (fzn_members_local_message_body_sibling_row_extent(view)) : (fzn_members_local_message_op_get(view) == 130u ? 0u : (fzn_members_local_message_op_get(view) == 131u ? (fzn_members_local_message_body_capability_row_extent(view)) : (fzn_members_local_message_op_get(view) == 132u ? 0u : (fzn_members_local_message_op_get(view) == 133u ? (fzn_members_local_message_body_grant_row_extent(view)) : (fzn_members_local_message_op_get(view) == 134u ? 6u : (fzn_members_local_message_op_get(view) == 135u ? (fzn_members_local_message_body_invite_row_extent(view)) : (fzn_members_local_message_op_get(view) == 136u ? 0u : (fzn_members_local_message_op_get(view) == 137u ? 32u : (fzn_members_local_message_op_get(view) == 138u ? 33u : (fzn_members_local_message_op_get(view) == 139u ? 0u : (fzn_members_local_message_op_get(view) == 140u ? 34u : (fzn_members_local_message_op_get(view) == 141u ? 1u : (fzn_members_local_message_op_get(view) == 142u ? 0u : (fzn_members_local_message_op_get(view) == 143u ? 65u : (fzn_members_local_message_op_get(view) == 144u ? 0u : (fzn_members_local_message_op_get(view) == 145u ? (fzn_members_local_message_body_rekey_row_extent(view)) : (fzn_members_local_message_op_get(view) == 146u ? 0u : (fzn_members_local_message_op_get(view) == 147u ? (fzn_members_local_message_body_staged_row_extent(view)) : (fzn_members_local_message_op_get(view) == 148u ? 0u : (fzn_members_local_message_op_get(view) == 149u ? (fzn_members_local_message_body_preset_row_extent(view)) : (fzn_members_local_message_op_get(view) == 150u ? 0u : (fzn_members_local_message_op_get(view) == 151u ? (fzn_members_local_message_body_self_row_extent(view)) : (fzn_members_local_message_op_get(view) == 152u ? (fzn_members_local_message_body_act_extent(view)) : (fzn_members_local_message_op_get(view) == 153u ? 32u : (fzn_members_local_message_op_get(view) == 154u ? 34u : (fzn_members_local_message_op_get(view) == 155u ? 32u : (fzn_members_local_message_op_get(view) == 156u ? 32u : (fzn_members_local_message_op_get(view) == 157u ? (fzn_members_local_message_body_granted_extent(view)) : (fzn_members_local_message_op_get(view) == 158u ? 32u : (fzn_members_local_message_op_get(view) == 159u ? 32u : (fzn_members_local_message_op_get(view) == 180u ? 2u : (fzn_members_local_message_op_get(view) == 181u ? 0u : (fzn_members_local_message_op_get(view) == 182u ? 0u : (fzn_members_local_message_op_get(view) == 183u ? (fzn_members_local_message_body_offer_row_extent(view)) : (fzn_members_local_message_op_get(view) == 184u ? 0u : (fzn_members_local_message_op_get(view) == 185u ? (fzn_members_local_message_body_open_row_extent(view)) : (fzn_members_local_message_op_get(view) == 186u ? (fzn_members_local_message_body_invite_end_extent(view)) : (fzn_members_local_message_op_get(view) == 187u ? (fzn_members_local_message_body_invite_for_extent(view)) : (fzn_members_local_message_op_get(view) == 188u ? (fzn_members_local_message_body_invite_here_extent(view)) : (fzn_members_local_message_op_get(view) == 189u ? (fzn_members_local_message_body_join_extent(view)) : (fzn_members_local_message_op_get(view) == 190u ? 0u : (fzn_members_local_message_op_get(view) == 191u ? 48u : (fzn_members_local_message_op_get(view) == 192u ? 32u : (fzn_members_local_message_op_get(view) == 193u ? 8u : (fzn_members_local_message_op_get(view) == 194u ? 0u : (fzn_members_local_message_op_get(view) == 195u ? (fzn_members_local_message_body_apart_row_extent(view)) : (fzn_members_local_message_op_get(view) == 196u ? (fzn_members_local_message_body_apart_kind_row_extent(view)) : (fzn_members_local_message_op_get(view) == 197u ? 33u : (fzn_members_local_message_op_get(view) == 198u ? (fzn_members_local_message_body_apart_leave_extent(view)) : (fzn_members_local_message_op_get(view) == 199u ? (fzn_members_local_message_body_apart_left_extent(view)) : (fzn_members_local_message_op_get(view) == 200u ? 1u : (fzn_members_local_message_op_get(view) == 201u ? 0u : (fzn_members_local_message_op_get(view) == 202u ? (fzn_members_local_message_body_client_row_extent(view)) : (fzn_members_local_message_op_get(view) == 203u ? (fzn_members_local_message_body_client_add_extent(view)) : (fzn_members_local_message_op_get(view) == 204u ? (fzn_members_local_message_body_code_row_extent(view)) : (fzn_members_local_message_op_get(view) == 205u ? 32u : (fzn_members_local_message_op_get(view) == 206u ? 33u : (fzn_members_local_message_op_get(view) == 207u ? 1u : (fzn_members_local_message_op_get(view) == 208u ? (fzn_members_local_message_body_ssh_way_extent(view)) : (fzn_members_local_message_op_get(view) == 209u ? (fzn_members_local_message_body_ssh_way_row_extent(view)) : (fzn_members_local_message_op_get(view) == 210u ? (fzn_members_local_message_body_hostup_add_extent(view)) : (fzn_members_local_message_op_get(view) == 211u ? (fzn_members_local_message_body_hostup_remove_extent(view)) : (fzn_members_local_message_op_get(view) == 212u ? (fzn_members_local_message_body_hostup_switch_extent(view)) : (fzn_members_local_message_op_get(view) == 213u ? 4u : (fzn_members_local_message_op_get(view) == 214u ? (fzn_members_local_message_body_hostup_get_extent(view)) : (fzn_members_local_message_op_get(view) == 215u ? 34u : (fzn_members_local_message_op_get(view) == 216u ? (fzn_members_local_message_body_alarm_seen_extent(view)) : (fzn_members_local_message_op_get(view) == 217u ? (fzn_members_local_message_body_alarm_raise_extent(view)) : (fzn_members_local_message_op_get(view) == 218u ? (fzn_members_local_message_body_alarm_clear_extent(view)) : (fzn_members_local_message_op_get(view) == 219u ? 36u : (fzn_members_local_message_op_get(view) == 220u ? (fzn_members_local_message_body_named_add_extent(view)) : (fzn_members_local_message_op_get(view) == 221u ? 40u : (fzn_members_local_message_op_get(view) == 222u ? (fzn_members_local_message_body_named_remove_extent(view)) : (fzn_members_local_message_op_get(view) == 223u ? 1u : (fzn_members_local_message_op_get(view) == 224u ? (fzn_members_local_message_body_spare_made_row_extent(view)) : (fzn_members_local_message_op_get(view) == 225u ? 40u : (fzn_members_local_message_op_get(view) == 226u ? (fzn_members_local_message_body_spare_use_extent(view)) : (fzn_members_local_message_op_get(view) == 227u ? 40u : (fzn_members_local_message_op_get(view) == 228u ? 9u : (fzn_members_local_message_op_get(view) == 229u ? 33u : (fzn_members_local_message_op_get(view) == 230u ? (fzn_members_local_message_body_secret_open_extent(view)) : (fzn_members_local_message_op_get(view) == 231u ? (fzn_members_local_message_body_secret_steps_row_extent(view)) : (fzn_members_local_message_op_get(view) == 232u ? 49u : (fzn_members_local_message_op_get(view) == 233u ? 11u : (fzn_members_local_message_op_get(view) == 234u ? 1u : (fzn_members_local_message_op_get(view) == 235u ? 32u : (fzn_members_local_message_op_get(view) == 236u ? 8u : (fzn_members_local_message_op_get(view) == 237u ? (fzn_members_local_message_body_power_row_extent(view)) : (fzn_members_local_message_op_get(view) == 238u ? 8u : (fzn_members_local_message_op_get(view) == 239u ? (fzn_members_local_message_body_setting_vote_row_extent(view)) : (fzn_members_local_message_op_get(view) == 240u ? 8u : (fzn_members_local_message_op_get(view) == 241u ? (fzn_members_local_message_body_join_row_extent(view)) : (fzn_members_local_message_op_get(view) == 242u ? (fzn_members_local_message_body_install_extent(view)) : (fzn_members_local_message_op_get(view) == 243u ? 32u : (fzn_members_local_message_op_get(view) == 244u ? (fzn_members_local_message_body_admin_install_extent(view)) : 0u))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) {
 		*which = FZN_MEMBERS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.siblings, op.sibling_row, op.capabilities, op.capability_row, op.grants, op.grant_row, op.invite, op.invite_row, op.waiting, op.waiting_row, op.answer, op.roots, op.root_row, op.quorum_row, op.votes, op.vote_row, op.successions, op.rekey_row, op.staged, op.staged_row, op.presets, op.preset_row, op.self, op.self_row, op.act, op.revoke, op.revoked, op.unrevoke, op.grant, op.granted, op.unlink, op.relink, op.offering, op.look, op.offers, op.offer_row, op.opens, op.open_row, op.invite_end, op.invite_for, op.invite_here, op.join, op.machines, op.machine_row, op.machine_revoke, op.machine_voted, op.apart, op.apart_row, op.apart_kind_row, op.apart_ask, op.apart_leave, op.apart_left, op.apart_back, op.clients, op.client_row, op.client_add, op.code_row, op.client_remove, op.machine_own, op.machine_own_row, op.ssh_way, op.ssh_way_row, op.hostup_add, op.hostup_remove, op.hostup_switch, op.hostup_held_row, op.hostup_get, op.hostup_state_row, op.alarm_seen, op.alarm_raise, op.alarm_clear, op.alarm_put_off, op.named_add, op.named_row, op.named_remove, op.machine, op.spare_made_row, op.spare_row, op.spare_use, op.spare_used_row, op.spare_held_row, op.halted_row, op.secret_open, op.secret_steps_row, op.secret_row, op.trusted_k_row, op.trusted_k_set, op.fallback_add, op.power_seen, op.power_row, op.power_unseen_row, op.setting_vote_row, op.machine_waiting, op.join_row, and `default: error` for the rest. */
-	if (fzn_members_local_message_op_get(view) != 128u && fzn_members_local_message_op_get(view) != 129u && fzn_members_local_message_op_get(view) != 130u && fzn_members_local_message_op_get(view) != 131u && fzn_members_local_message_op_get(view) != 132u && fzn_members_local_message_op_get(view) != 133u && fzn_members_local_message_op_get(view) != 134u && fzn_members_local_message_op_get(view) != 135u && fzn_members_local_message_op_get(view) != 136u && fzn_members_local_message_op_get(view) != 137u && fzn_members_local_message_op_get(view) != 138u && fzn_members_local_message_op_get(view) != 139u && fzn_members_local_message_op_get(view) != 140u && fzn_members_local_message_op_get(view) != 141u && fzn_members_local_message_op_get(view) != 142u && fzn_members_local_message_op_get(view) != 143u && fzn_members_local_message_op_get(view) != 144u && fzn_members_local_message_op_get(view) != 145u && fzn_members_local_message_op_get(view) != 146u && fzn_members_local_message_op_get(view) != 147u && fzn_members_local_message_op_get(view) != 148u && fzn_members_local_message_op_get(view) != 149u && fzn_members_local_message_op_get(view) != 150u && fzn_members_local_message_op_get(view) != 151u && fzn_members_local_message_op_get(view) != 152u && fzn_members_local_message_op_get(view) != 153u && fzn_members_local_message_op_get(view) != 154u && fzn_members_local_message_op_get(view) != 155u && fzn_members_local_message_op_get(view) != 156u && fzn_members_local_message_op_get(view) != 157u && fzn_members_local_message_op_get(view) != 158u && fzn_members_local_message_op_get(view) != 159u && fzn_members_local_message_op_get(view) != 180u && fzn_members_local_message_op_get(view) != 181u && fzn_members_local_message_op_get(view) != 182u && fzn_members_local_message_op_get(view) != 183u && fzn_members_local_message_op_get(view) != 184u && fzn_members_local_message_op_get(view) != 185u && fzn_members_local_message_op_get(view) != 186u && fzn_members_local_message_op_get(view) != 187u && fzn_members_local_message_op_get(view) != 188u && fzn_members_local_message_op_get(view) != 189u && fzn_members_local_message_op_get(view) != 190u && fzn_members_local_message_op_get(view) != 191u && fzn_members_local_message_op_get(view) != 192u && fzn_members_local_message_op_get(view) != 193u && fzn_members_local_message_op_get(view) != 194u && fzn_members_local_message_op_get(view) != 195u && fzn_members_local_message_op_get(view) != 196u && fzn_members_local_message_op_get(view) != 197u && fzn_members_local_message_op_get(view) != 198u && fzn_members_local_message_op_get(view) != 199u && fzn_members_local_message_op_get(view) != 200u && fzn_members_local_message_op_get(view) != 201u && fzn_members_local_message_op_get(view) != 202u && fzn_members_local_message_op_get(view) != 203u && fzn_members_local_message_op_get(view) != 204u && fzn_members_local_message_op_get(view) != 205u && fzn_members_local_message_op_get(view) != 206u && fzn_members_local_message_op_get(view) != 207u && fzn_members_local_message_op_get(view) != 208u && fzn_members_local_message_op_get(view) != 209u && fzn_members_local_message_op_get(view) != 210u && fzn_members_local_message_op_get(view) != 211u && fzn_members_local_message_op_get(view) != 212u && fzn_members_local_message_op_get(view) != 213u && fzn_members_local_message_op_get(view) != 214u && fzn_members_local_message_op_get(view) != 215u && fzn_members_local_message_op_get(view) != 216u && fzn_members_local_message_op_get(view) != 217u && fzn_members_local_message_op_get(view) != 218u && fzn_members_local_message_op_get(view) != 219u && fzn_members_local_message_op_get(view) != 220u && fzn_members_local_message_op_get(view) != 221u && fzn_members_local_message_op_get(view) != 222u && fzn_members_local_message_op_get(view) != 223u && fzn_members_local_message_op_get(view) != 224u && fzn_members_local_message_op_get(view) != 225u && fzn_members_local_message_op_get(view) != 226u && fzn_members_local_message_op_get(view) != 227u && fzn_members_local_message_op_get(view) != 228u && fzn_members_local_message_op_get(view) != 229u && fzn_members_local_message_op_get(view) != 230u && fzn_members_local_message_op_get(view) != 231u && fzn_members_local_message_op_get(view) != 232u && fzn_members_local_message_op_get(view) != 233u && fzn_members_local_message_op_get(view) != 234u && fzn_members_local_message_op_get(view) != 235u && fzn_members_local_message_op_get(view) != 236u && fzn_members_local_message_op_get(view) != 237u && fzn_members_local_message_op_get(view) != 238u && fzn_members_local_message_op_get(view) != 239u && fzn_members_local_message_op_get(view) != 240u && fzn_members_local_message_op_get(view) != 241u) {
+	/* message.body: an arm for op.siblings, op.sibling_row, op.capabilities, op.capability_row, op.grants, op.grant_row, op.invite, op.invite_row, op.waiting, op.waiting_row, op.answer, op.roots, op.root_row, op.quorum_row, op.votes, op.vote_row, op.successions, op.rekey_row, op.staged, op.staged_row, op.presets, op.preset_row, op.self, op.self_row, op.act, op.revoke, op.revoked, op.unrevoke, op.grant, op.granted, op.unlink, op.relink, op.offering, op.look, op.offers, op.offer_row, op.opens, op.open_row, op.invite_end, op.invite_for, op.invite_here, op.join, op.machines, op.machine_row, op.machine_revoke, op.machine_voted, op.apart, op.apart_row, op.apart_kind_row, op.apart_ask, op.apart_leave, op.apart_left, op.apart_back, op.clients, op.client_row, op.client_add, op.code_row, op.client_remove, op.machine_own, op.machine_own_row, op.ssh_way, op.ssh_way_row, op.hostup_add, op.hostup_remove, op.hostup_switch, op.hostup_held_row, op.hostup_get, op.hostup_state_row, op.alarm_seen, op.alarm_raise, op.alarm_clear, op.alarm_put_off, op.named_add, op.named_row, op.named_remove, op.machine, op.spare_made_row, op.spare_row, op.spare_use, op.spare_used_row, op.spare_held_row, op.halted_row, op.secret_open, op.secret_steps_row, op.secret_row, op.trusted_k_row, op.trusted_k_set, op.fallback_add, op.power_seen, op.power_row, op.power_unseen_row, op.setting_vote_row, op.machine_waiting, op.join_row, op.install, op.joined_row, op.admin_install, and `default: error` for the rest. */
+	if (fzn_members_local_message_op_get(view) != 128u && fzn_members_local_message_op_get(view) != 129u && fzn_members_local_message_op_get(view) != 130u && fzn_members_local_message_op_get(view) != 131u && fzn_members_local_message_op_get(view) != 132u && fzn_members_local_message_op_get(view) != 133u && fzn_members_local_message_op_get(view) != 134u && fzn_members_local_message_op_get(view) != 135u && fzn_members_local_message_op_get(view) != 136u && fzn_members_local_message_op_get(view) != 137u && fzn_members_local_message_op_get(view) != 138u && fzn_members_local_message_op_get(view) != 139u && fzn_members_local_message_op_get(view) != 140u && fzn_members_local_message_op_get(view) != 141u && fzn_members_local_message_op_get(view) != 142u && fzn_members_local_message_op_get(view) != 143u && fzn_members_local_message_op_get(view) != 144u && fzn_members_local_message_op_get(view) != 145u && fzn_members_local_message_op_get(view) != 146u && fzn_members_local_message_op_get(view) != 147u && fzn_members_local_message_op_get(view) != 148u && fzn_members_local_message_op_get(view) != 149u && fzn_members_local_message_op_get(view) != 150u && fzn_members_local_message_op_get(view) != 151u && fzn_members_local_message_op_get(view) != 152u && fzn_members_local_message_op_get(view) != 153u && fzn_members_local_message_op_get(view) != 154u && fzn_members_local_message_op_get(view) != 155u && fzn_members_local_message_op_get(view) != 156u && fzn_members_local_message_op_get(view) != 157u && fzn_members_local_message_op_get(view) != 158u && fzn_members_local_message_op_get(view) != 159u && fzn_members_local_message_op_get(view) != 180u && fzn_members_local_message_op_get(view) != 181u && fzn_members_local_message_op_get(view) != 182u && fzn_members_local_message_op_get(view) != 183u && fzn_members_local_message_op_get(view) != 184u && fzn_members_local_message_op_get(view) != 185u && fzn_members_local_message_op_get(view) != 186u && fzn_members_local_message_op_get(view) != 187u && fzn_members_local_message_op_get(view) != 188u && fzn_members_local_message_op_get(view) != 189u && fzn_members_local_message_op_get(view) != 190u && fzn_members_local_message_op_get(view) != 191u && fzn_members_local_message_op_get(view) != 192u && fzn_members_local_message_op_get(view) != 193u && fzn_members_local_message_op_get(view) != 194u && fzn_members_local_message_op_get(view) != 195u && fzn_members_local_message_op_get(view) != 196u && fzn_members_local_message_op_get(view) != 197u && fzn_members_local_message_op_get(view) != 198u && fzn_members_local_message_op_get(view) != 199u && fzn_members_local_message_op_get(view) != 200u && fzn_members_local_message_op_get(view) != 201u && fzn_members_local_message_op_get(view) != 202u && fzn_members_local_message_op_get(view) != 203u && fzn_members_local_message_op_get(view) != 204u && fzn_members_local_message_op_get(view) != 205u && fzn_members_local_message_op_get(view) != 206u && fzn_members_local_message_op_get(view) != 207u && fzn_members_local_message_op_get(view) != 208u && fzn_members_local_message_op_get(view) != 209u && fzn_members_local_message_op_get(view) != 210u && fzn_members_local_message_op_get(view) != 211u && fzn_members_local_message_op_get(view) != 212u && fzn_members_local_message_op_get(view) != 213u && fzn_members_local_message_op_get(view) != 214u && fzn_members_local_message_op_get(view) != 215u && fzn_members_local_message_op_get(view) != 216u && fzn_members_local_message_op_get(view) != 217u && fzn_members_local_message_op_get(view) != 218u && fzn_members_local_message_op_get(view) != 219u && fzn_members_local_message_op_get(view) != 220u && fzn_members_local_message_op_get(view) != 221u && fzn_members_local_message_op_get(view) != 222u && fzn_members_local_message_op_get(view) != 223u && fzn_members_local_message_op_get(view) != 224u && fzn_members_local_message_op_get(view) != 225u && fzn_members_local_message_op_get(view) != 226u && fzn_members_local_message_op_get(view) != 227u && fzn_members_local_message_op_get(view) != 228u && fzn_members_local_message_op_get(view) != 229u && fzn_members_local_message_op_get(view) != 230u && fzn_members_local_message_op_get(view) != 231u && fzn_members_local_message_op_get(view) != 232u && fzn_members_local_message_op_get(view) != 233u && fzn_members_local_message_op_get(view) != 234u && fzn_members_local_message_op_get(view) != 235u && fzn_members_local_message_op_get(view) != 236u && fzn_members_local_message_op_get(view) != 237u && fzn_members_local_message_op_get(view) != 238u && fzn_members_local_message_op_get(view) != 239u && fzn_members_local_message_op_get(view) != 240u && fzn_members_local_message_op_get(view) != 241u && fzn_members_local_message_op_get(view) != 242u && fzn_members_local_message_op_get(view) != 243u && fzn_members_local_message_op_get(view) != 244u) {
 		*which = FZN_MEMBERS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -5062,6 +5157,63 @@ situ_err_t fzn_members_local_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_MEMBERS_LOCAL_MESSAGE_BODY_JOIN_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.install: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_members_local_message_op_get(view) != 242u) ? fzn_members_local_message_body_install_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_members_local_install_ask_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MEMBERS_LOCAL_MESSAGE_BODY_INSTALL_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.joined_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_members_local_message_op_get(view) != 243u) ? fzn_members_local_message_body_joined_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_members_local_joined_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MEMBERS_LOCAL_MESSAGE_BODY_JOINED_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.admin_install: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_members_local_message_op_get(view) != 244u) ? fzn_members_local_message_body_admin_install_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_members_local_word_ask_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MEMBERS_LOCAL_MESSAGE_BODY_ADMIN_INSTALL_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

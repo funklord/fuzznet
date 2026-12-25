@@ -12,6 +12,10 @@
  * a note under the top, a group -- waiting WAIT_MS, and prints `rc=N
  * made=HEX`: what tool/live_asked.py asks of a node it has stopped, and again.
  *
+ * `rpc_probe SOCKET join DEVICE_SOCKET ROOT_ADDRESS DEVICE_ADDRESS` (sec 2048)
+ * instead joins a fresh device to the host at SOCKET, every step held to the
+ * binary leg, and prints `joined`: what tool/live_rpc.py's phase p asks.
+ *
  * Exit 0 when every call read, 1 when one did not, 2 on usage.
  */
 #define _DEFAULT_SOURCE 1
@@ -83,6 +87,93 @@ static void said_binary(const char *call, int rc)
 #define ASK(call, ...) said(#call, call(&c, __VA_ARGS__))
 /* ASKED AND ANSWERED IN BINARY, and read -- never asked again as a verb. */
 #define BINARY(call, ...) said_binary(#call, call(&c, __VA_ARGS__))
+
+/* EVERY REQUEST A CALL MADE, by leg, sec 2048: counted from the client's own
+ * entries -- `answered by` a socket is a verb's, `asked of` one binary -- so
+ * a step asked in text inside a call that ends in binary is seen. */
+static int text_asked, binary_asked, legs_seen;
+
+static void leg_seen(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text)
+{
+	(void)ctx;
+	(void)level;
+	(void)subsystem;
+	if (strstr(text, "` answered by "))
+		text_asked++, legs_seen = 1;
+	else if (strstr(text, "` asked of "))
+		binary_asked++, legs_seen = 1;
+}
+
+/* NO STEP OF IT ASKED AS A VERB, and read -- or, where REFUSED, refused in
+ * the node's words and not done. */
+static void only_binary(const char *call, int rc, int refused)
+{
+	made++;
+	if (!text_asked && (binary_asked || !legs_seen) && !c.unreadable
+	    && (refused ? rc != FZN_RPC_OK && c.answered && c.error[0] : rc == FZN_RPC_OK))
+		return;
+	failed++;
+	fprintf(stderr, "rpc_probe: %s: %d asked as a verb, %d in binary: %s (%d)\n", call, text_asked, binary_asked,
+	        c.error, rc);
+}
+
+#define ONLY_BINARY(refused, call, ...)                                                                    \
+	do {                                                                                                \
+		text_asked = binary_asked = 0;                                                              \
+		only_binary(#call, call(&c, __VA_ARGS__), refused);                                         \
+	} while (0)
+
+/* THE JOIN MODE, sec 2048: `rpc_probe ROOT_SOCKET join DEVICE_SOCKET ROOT_ADDRESS
+ * DEVICE_ADDRESS` -- a fresh device asks to join with a name and its address,
+ * the root lets it in, and the device installs the approval: the device then
+ * serves under the root's user, and no step asked anything as a verb. Prints
+ * `joined` and exits 0, or says which step did not. */
+static int join_mode(int argc, char **argv)
+{
+	static fzn_rpc_host_join_request_resp_t request;
+	static fzn_rpc_host_join_approve_resp_t approval;
+	static fzn_rpc_host_join_install_resp_t installed;
+	static fzn_rpc_t device;
+	uint8_t root_host[32], root_user[32], host[32], user[32];
+	int rc;
+
+	if (argc != 6)
+		return 2;
+	fzn_rpc_init(&device);
+	if (fzn_rpc_set_node_socket(&device, argv[3]) != 0)
+		return 2;
+	c.log = leg_seen;
+	device.log = leg_seen;
+	text_asked = binary_asked = 0;
+	if ((rc = fzn_rpc_identity(&c, root_host, root_user)) != FZN_RPC_OK
+	    || (rc = fzn_rpc_host_join_request(&device, "probe-device", 12, argv[5], strlen(argv[5]), &request))
+	               != FZN_RPC_OK) {
+		fprintf(stderr, "rpc_probe: join: the request: %s %s (%d)\n", c.error, device.error, rc);
+		return 1;
+	}
+	if ((rc = fzn_rpc_host_join_approve(&c, request.blob, request.blob_len, argv[4], strlen(argv[4]), &approval))
+	    != FZN_RPC_OK) {
+		fprintf(stderr, "rpc_probe: join: the approval: %s (%d)\n", c.error, rc);
+		return 1;
+	}
+	if ((rc = fzn_rpc_host_join_install(&device, approval.blob, approval.blob_len, &installed)) != FZN_RPC_OK
+	    || !installed.registered) {
+		fprintf(stderr, "rpc_probe: join: the install: %s (%d)\n", device.error, rc);
+		return 1;
+	}
+	if ((rc = fzn_rpc_identity(&device, host, user)) != FZN_RPC_OK || memcmp(user, root_user, 32) != 0
+	    || memcmp(host, installed.host.host_pubkey, 32) != 0) {
+		fprintf(stderr, "rpc_probe: join: the device does not serve under the root's user: %s (%d)\n", device.error,
+		        rc);
+		return 1;
+	}
+	if (text_asked || (legs_seen && !binary_asked)) {
+		fprintf(stderr, "rpc_probe: join: %d step(s) asked as a verb, %d in binary\n", text_asked, binary_asked);
+		return 1;
+	}
+	printf("joined%s\n", legs_seen ? "" : " (this client logs nothing, so which leg answered was not seen)");
+	return 0;
+}
 
 /* A RULE LISTED: nothing to do with it but have read it. */
 static void probe_rule(void *ctx, const fzn_rpc_visit_rule_t *r)
@@ -219,14 +310,22 @@ int main(int argc, char **argv)
 	size_t count = 0, total = 0, i;
 	int found = 0;
 
-	if (argc != 2 && (argc < 3 || strcmp(argv[2], "asked") != 0)) {
-		fprintf(stderr, "usage: rpc_probe SOCKET [asked line|note|group WHO TEXT ID WAIT_MS]\n");
+	if (argc != 2 && (argc < 3 || (strcmp(argv[2], "asked") != 0 && strcmp(argv[2], "join") != 0))) {
+		fprintf(stderr, "usage: rpc_probe SOCKET [asked line|note|group WHO TEXT ID WAIT_MS | join DEVICE_SOCKET "
+		                "ROOT_ADDRESS DEVICE_ADDRESS]\n");
 		return 2;
 	}
 	fzn_rpc_init(&c);
 	if (fzn_rpc_set_node_socket(&c, argv[1]) != 0) {
 		fprintf(stderr, "rpc_probe: %s is no usable socket path\n", argv[1]);
 		return 2;
+	}
+	if (argc > 2 && !strcmp(argv[2], "join")) {
+		const int r = join_mode(argc, argv);
+
+		if (r == 2)
+			fprintf(stderr, "usage: rpc_probe SOCKET join DEVICE_SOCKET ROOT_ADDRESS DEVICE_ADDRESS\n");
+		return r;
 	}
 	if (argc > 2) {
 		const int r = asked(argc, argv);
@@ -882,6 +981,37 @@ int main(int argc, char **argv)
 			(void)unlink(out);
 			(void)rmdir(dir);
 		}
+	}
+
+	/* THE LAST OF THE LOCAL LEG IN BINARY, sec 2048: no step of each asked as
+	 * a verb -- a visitor's grants narrowed, the library's detail, a device's
+	 * name, and what the client stages in a file: a join's approval, begun
+	 * or whole, and an admin chain, each refused here in the node's words. */
+	{
+		static fzn_rpc_library_list_entry_t one;
+		static fzn_rpc_host_join_request_resp_t request;
+		static fzn_rpc_host_join_install_resp_t installed;
+		static const char card[] = "FZN4:probe-no-card";
+		static const char chain[] = "h00";
+		fzn_rpc_library_list_all_t list = { &one, 1, 1 };
+		uint8_t before[32];
+
+		c.log = leg_seen;
+		memset(one.root, 0x3c, sizeof one.root);
+		ONLY_BINARY(0, fzn_rpc_visitor_narrow, "login:probe", FZN_RPC_LET_NOTHING);
+		ONLY_BINARY(0, fzn_rpc_library_detail, &list, 0, 1);
+		if (!one.detail || one.held_here) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a file the library has not read %s\n", one.detail ? "as held" : "unread");
+		}
+		ONLY_BINARY(0, fzn_rpc_host_join_request, "probe-device", 12, NULL, 0, &request);
+		ONLY_BINARY(1, fzn_rpc_host_join_install, (const uint8_t *)card, sizeof card - 1, &installed);
+		ONLY_BINARY(1, fzn_rpc_host_join_install_begin, (const uint8_t *)card, sizeof card - 1, "127.0.0.1", 9, 9u,
+		            before);
+		ONLY_BINARY(1, fzn_rpc_cap_install, FZN_RPC_CAP_ADMIN, (const uint8_t *)chain, sizeof chain - 1);
+		c.log = NULL;
+		if (!legs_seen)
+			printf("rpc_probe: this client logs nothing, so which leg answered sec 2048's calls was not seen\n");
 	}
 
 	if (failed) {

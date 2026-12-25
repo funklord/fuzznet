@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  logins=128 login_row=129 login_set=130 login_remove=131 password=132 password_state=133 password_row=134 visit=135 visit_row=136 visit_leave=137 visitor_out=138 visited_name=139 visited_forget=140 where=141 where_row=142 rule_default=143 rule_default_row=144 rule_default_set=145 rule_remove=146 member_add=147 id_row=148 member_remove=149 certificates=150 certificate_row=151 certificate_set=152 certificate_out=153 authorities=154 authority_row=155 grant=156 login_ask=157 login_answer=158 form_set=159 visit_who=160 visit_who_row=161 visit_why=162 why_row=163 rules=164 rule_row=165 rule_add=166 members=167 member_row=168 door_value=180 door_value_row=181 door_value_set=182 my_code=183 my_code_row=184 visitors=185 visitor_row=186 visited=187 visited_row=188 subjects=189 subject_row=190 visits=191 visit_state_row=192
+  logins=128 login_row=129 login_set=130 login_remove=131 password=132 password_state=133 password_row=134 visit=135 visit_row=136 visit_leave=137 visitor_out=138 visited_name=139 visited_forget=140 where=141 where_row=142 rule_default=143 rule_default_row=144 rule_default_set=145 rule_remove=146 member_add=147 id_row=148 member_remove=149 certificates=150 certificate_row=151 certificate_set=152 certificate_out=153 authorities=154 authority_row=155 grant=156 login_ask=157 login_answer=158 form_set=159 visit_who=160 visit_who_row=161 visit_why=162 why_row=163 rules=164 rule_row=165 rule_add=166 members=167 member_row=168 door_value=180 door_value_row=181 door_value_set=182 my_code=183 my_code_row=184 visitors=185 visitor_row=186 visited=187 visited_row=188 subjects=189 subject_row=190 visits=191 visit_state_row=192 subjects_of=193
 
 struct authority_row size=33
   @0x0000   32        u8         host  big
@@ -186,6 +186,7 @@ struct message size=2..465
   body case 190: subject_row subject_row
   body case 191: visits nothing
   body case 192: visit_state_row visit_state_row
+  body case 193: subjects_of principal_ask
   body case default: error
 
 struct nothing size=0

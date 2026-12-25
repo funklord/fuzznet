@@ -344,6 +344,9 @@ struct message size=2..465 mutate=Shifting address=Unstable repr=ValueConverted 
   message.body.visit_state_row.audience  offset=Dynamic size=Bounded(0, 16) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   message.body.visit_state_row.in        offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.visit_state_row.quiet     offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.subjects_of               offset=AbsoluteStatic(0x02) size=Bounded(2, 114) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.subjects_of.principal_len offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.subjects_of.principal     offset=AbsoluteStatic(0x03) size=Bounded(1, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
 struct nothing size=0
 

@@ -110,6 +110,10 @@ enum op : u8 {
 	setting_vote_row = 239, // an answer: one vote on a host's setting
 	machine_waiting  = 240, // an answer, before machine_voted: those voted out and in charge still
 	join_row         = 241, // an answer: how this device's join by a code stands (sec 2035)
+	// 242 to 244: what the client stages in a file and the node reads (sec 2048).
+	install          = 242, // this device joins by an approval staged, as `add join PATH [HOST PORT]`
+	joined_row       = 243, // an answer: the root of the estate joined
+	admin_install    = 244, // an admin chain kept, as `set admin CHAIN|PATH`
 	default        = error,
 }
 
@@ -660,6 +664,22 @@ struct join_row {
 	u8   why[why_len];
 }
 
+// PATH the absolute path of the file the client staged the approval in, as
+// the verb's; HOST and PORT where its approver is reached, HOST empty and
+// PORT 0 for where the card says.
+struct install_ask {
+	u16  path_len [min = 1, max = 1023];
+	u8   path[path_len];
+	u8   host_len [max = 255];
+	u8   host[host_len];
+	u16  port;
+}
+
+// ROOT the key of the estate joined, as `add join`'s `ok ROOT`.
+struct joined_row {
+	u8   root[32];
+}
+
 struct power_unseen_row {
 	u64  unseen;
 }
@@ -775,6 +795,9 @@ struct message {
 		case op.setting_vote_row: setting_vote_row  setting_vote_row;
 		case op.machine_waiting:  machine_waiting   machine_waiting;
 		case op.join_row:         join_row          join_row;
+		case op.install:          install_ask       install;
+		case op.joined_row:       joined_row        joined_row;
+		case op.admin_install:    word_ask          admin_install;
 		default: error;
 	}
 }

@@ -4123,6 +4123,7 @@ $(RPC_PROBE): $(BUILD_DIR)/tool/rpc_probe.o $(RPC_OBJS) \
                                   $(BUILD_DIR)/local/peer_linux.o \
                                   $(BUILD_DIR)/constant_time/constant_time.o \
                                   $(BUILD_DIR)/node/contact_card.o $(BUILD_DIR)/provision/provision.o $(BUILD_DIR)/wire/generated/provision_record.o \
+                                  $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/root_act_record.o \
                                   $(BUILD_DIR)/sticker/pack.o $(BUILD_DIR)/search/words.o $(BUILD_DIR)/location/location.o \
                                   $(BUILD_DIR)/hex/hex.o \
                                   $(BUILD_DIR)/contact/contact.o $(BUILD_DIR)/node/contact_devices.o \

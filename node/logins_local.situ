@@ -68,6 +68,7 @@ enum op : u8 {
 	subject_row      = 190, // an answer: one subject
 	visits           = 191, // the visits this user makes, as `list visit`, every page (sec 2019)
 	visit_state_row  = 192, // an answer: one visit and how it stands
+	subjects_of      = 193, // what one is granted here, as `get visit-subjects PRINCIPAL` (sec 2048)
 	default  = error,
 }
 
@@ -450,6 +451,7 @@ struct message {
 		case op.subject_row:      subject_row      subject_row;
 		case op.visits:           nothing          visits;
 		case op.visit_state_row:  visit_state_row  visit_state_row;
+		case op.subjects_of:      principal_ask    subjects_of;
 		default: error;
 	}
 }

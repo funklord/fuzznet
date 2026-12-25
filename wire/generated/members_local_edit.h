@@ -2648,6 +2648,82 @@ static inline situ_err_t fzn_members_local_join_row_edit_decode(const situ_msg_t
 	return SITU_OK;
 }
 
+/* `install_ask`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint16_t path_len;
+	const uint8_t *path;	/* into your backing */
+	uint32_t path_span;
+	uint8_t host_len;
+	const uint8_t *host;	/* into your backing */
+	uint32_t host_span;
+	uint16_t port;
+} fzn_members_local_install_ask_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_members_local_install_ask_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_members_local_install_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_members_local_install_ask_path_len(view);
+	*need += fzn_members_local_install_ask_host_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_members_local_install_ask_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_members_local_install_ask_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_members_local_install_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_members_local_install_ask_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->path_len = (uint16_t)fzn_members_local_install_ask_path_len_get(view);
+	out->path_span = fzn_members_local_install_ask_path_len(view);
+	out->path     = backing + at;
+	for (uint32_t i = 0u; i < out->path_span; i++) {
+		backing[at + i] = fzn_members_local_install_ask_path_ptr(view)[i];
+	}
+	at += out->path_span;
+	out->host_len = (uint8_t)fzn_members_local_install_ask_host_len_get(view);
+	out->host_span = fzn_members_local_install_ask_host_len(view);
+	out->host     = backing + at;
+	for (uint32_t i = 0u; i < out->host_span; i++) {
+		backing[at + i] = fzn_members_local_install_ask_host_ptr(view)[i];
+	}
+	at += out->host_span;
+	out->port = (uint16_t)fzn_members_local_install_ask_port_get(view);
+	(void)at;
+	return SITU_OK;
+}
+
 /* `setting_vote_row`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then
