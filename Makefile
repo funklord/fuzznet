@@ -11164,7 +11164,11 @@ $(FLAGS_STAMP): flags-stamp-every-time
 	@mkdir -p $(@D)
 	@printf '%s\n' '$(subst ','\'',$(FLAGS_NOW))' > $@.new
 	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
+# Objects built by rules of their own are named too: flog's were left out,
+# so a build that added -fPIC rebuilt everything but flog.o, and a phone's
+# shared library refused it at link time (netcfgd, 2026-12-25).
 $(OBJS) $(TEST_OBJS) $(GUI_OBJS) $(GUI_TOBJ) $(THORVG_OBJS) $(QR_DECODE_OBJS) $(PROG_OBJS) \
-$(PNG_OBJS) $(JPEG_OBJS) $(BUILD_DIR)/qr/test/decode_test.o $(BUILD_DIR)/gui/test/screenshot.o: $(FLAGS_STAMP)
+$(PNG_OBJS) $(JPEG_OBJS) $(FLOG_OBJS) $(MONO_OBJS) $(QTKIT_OBJS) $(MINIZ_OBJS) $(QUIRC_OBJS) \
+$(SOFTKEYS_OBJS) $(BUILD_DIR)/qr/test/decode_test.o $(BUILD_DIR)/gui/test/screenshot.o: $(FLAGS_STAMP)
 
 -include $(DEPS)
