@@ -3562,6 +3562,35 @@ int main(void)
 			              && listed(got, pull.count, m1.id.pubkey)
 			              && listed(got, pull.count, m2.id.pubkey),
 			      "the members pulled by steps are not the members pulled at once");
+			/* EVERY MEMBER, the table grown, sec 2074: a room of one, which
+			 * a fixed table counted the second member past as refused. */
+			{
+				uint8_t (*grown)[FZN_PUBKEY_LEN] = malloc(FZN_PUBKEY_LEN);
+				size_t room = 1u;
+
+				pages = 0;
+				done = 0;
+				merr = grown ? fzn_node_members_pull_begin(&pull, node.id.pubkey,
+				                                           &state.config.remote_capability,
+				                                           2100u, &node.sign,
+				                                           admin.revocations, grown, room, req,
+				                                           sizeof(req), &req_len)
+				             : FZN_NODE_MEMBERS_ERR_MALFORMED;
+				fzn_node_members_pull_grow(&pull, &grown, &room);
+				while (merr == FZN_NODE_MEMBERS_OK && !done && pages++ < 64u) {
+					page_len = 0;
+					(void)members_ask(&mp, req, req_len, page, sizeof(page), &page_len);
+					merr = fzn_node_members_pull_step(&pull, page, page_len, req,
+					                                  sizeof(req), &req_len, &done);
+				}
+				CHECK(merr == FZN_NODE_MEMBERS_OK && done && pull.count == n && room >= n
+				              && pull.refused == refused
+				              && listed(grown, pull.count, m1.id.pubkey)
+				              && listed(grown, pull.count, m2.id.pubkey),
+				      "a members pull grown from a room of one takes every member, as a "
+				      "large table does, and refuses only what does not prove");
+				free(grown);
+			}
 			CHECK(fzn_node_members_pull_begin(&pull, node.id.pubkey,
 			                                  &state.config.remote_capability, 2100u,
 			                                  &node.sign, admin.revocations, got, 64u, req,

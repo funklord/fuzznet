@@ -7,6 +7,7 @@
 #include "../wire/bytes.h"
 #include "../record/bucket_sum.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* The largest page a puller takes whole: a few members at their longest. */
@@ -317,6 +318,41 @@ static int sums_take(fzn_node_members_pulling_t *p, const uint8_t *reply, size_t
 	return 1;
 }
 
+void fzn_node_members_pull_grow(fzn_node_members_pulling_t *p, uint8_t (**table)[FZN_PUBKEY_LEN],
+                                size_t *room)
+{
+	if (!p || !table || !room)
+		return;
+	p->grown = table;
+	p->grown_room = room;
+	p->out = *table;
+	p->cap = *table ? *room : 0u;
+}
+
+/* ROOM FOR ONE MORE, sec 2074: the caller's table grown, to what the pages
+ * say the peer lists or twice over. 0 for no memory, the table as it was. */
+static int members_room(fzn_node_members_pulling_t *p)
+{
+	size_t room;
+	void *more;
+
+	if (p->count < p->cap)
+		return 1;
+	if (!p->grown)
+		return 0;
+	room = p->cap ? 2u * p->cap : 64u;
+	if (room < p->total)
+		room = p->total;
+	more = realloc(*p->grown, room * FZN_PUBKEY_LEN);
+	if (!more)
+		return 0;
+	*p->grown = more;
+	*p->grown_room = room;
+	p->out = more;
+	p->cap = room;
+	return 1;
+}
+
 /* THE PULL OVER, with `err`. */
 static fzn_node_members_err_t members_end(fzn_node_members_pulling_t *p, int *done,
                                           fzn_node_members_err_t err)
@@ -402,7 +438,7 @@ fzn_node_members_err_t fzn_node_members_pull_step(fzn_node_members_pulling_t *p,
 		if (!have) {
 			if (!proves(key, situ_base(h), hop_count, p->root,
 			            p->capability, p->now, p->sign, p->revocations)
-			    || p->count >= p->cap)
+			    || !members_room(p))
 				p->refused++;
 			else
 				memcpy(p->out[p->count++], key, FZN_PUBKEY_LEN);

@@ -343,6 +343,7 @@ static void hooks(void)
 static void setup(size_t peers)
 {
 	memset(rows, 0, sizeof(rows));
+	fzn_node_notes_free(&notes);
 	CHECK(fzn_node_notes_init(&notes, &OPS, &HASH, &SIGN, &RNG, SELF,
 	                          (const uint8_t (*)[FZN_PUBKEY_LEN])PEER, peers,
 	                          (const uint8_t (*)[FZN_PUBKEY_LEN])PEER, peers, now_ms)
@@ -1476,6 +1477,7 @@ static void test_trash(void)
 	/* A PARTNER IS ASKED TOO: a node paired to this one that has pulled
 	 * from it holds copies, though this node does not pull from it. */
 	memset(rows, 0, sizeof(rows));
+	fzn_node_notes_free(&notes);
 	CHECK(fzn_node_notes_init(&notes, &OPS, &HASH, &SIGN, &RNG, SELF,
 	                          (const uint8_t (*)[FZN_PUBKEY_LEN])PEER, 1u, NULL, 0u, now_ms)
 	              == FZN_NOTES_OK,
@@ -4945,7 +4947,8 @@ static int admits(const uint8_t *key)
 
 static void test_members_join_the_admitted_set(void)
 {
-	static uint8_t keys[FZN_NODE_NOTES_WRITERS + 2u][FZN_PUBKEY_LEN];
+	/* AN ESTATE OF A THOUSAND HOSTS, sec 2074, each named twice. */
+	static uint8_t keys[2000u][FZN_PUBKEY_LEN];
 	size_t i;
 
 	setup(1);
@@ -4962,13 +4965,21 @@ static void test_members_join_the_admitted_set(void)
 	CHECK(fzn_node_notes_admit_members(&notes, NULL, 0u) == 0u && admits(SELF) && admits(PEER)
 	              && !admits(keys[1]),
 	      "and with none, the node's own set remains");
-	for (i = 0; i < FZN_NODE_NOTES_WRITERS + 2u; i++)
-		memset(keys[i], (int)(0x80u + i), FZN_PUBKEY_LEN);
-	CHECK(fzn_node_notes_admit_members(&notes, (const uint8_t (*)[FZN_PUBKEY_LEN])keys,
-	                                   FZN_NODE_NOTES_WRITERS + 2u)
-	                      == FZN_NODE_NOTES_WRITERS - 1u
-	              && admits(SELF) && admits(PEER),
-	      "past the room, the rest are not admitted and the node's own set is kept");
+	for (i = 0; i < 2000u; i++) {
+		memset(keys[i], 0x5a, FZN_PUBKEY_LEN);
+		keys[i][0] = (uint8_t)((i % 1000u) >> 8);
+		keys[i][1] = (uint8_t)(i % 1000u);
+	}
+	CHECK(fzn_node_notes_admit_members(&notes, (const uint8_t (*)[FZN_PUBKEY_LEN])keys, 2000u)
+	                      == 1000u
+	              && admits(SELF) && admits(PEER) && admits(keys[0]) && admits(keys[999])
+	              && admits(keys[1500]) && notes.admitted_count == 1002u,
+	      "a thousand members, each named twice, are each admitted once beside the node's own set");
+	CHECK(fzn_node_notes_admit_members(&notes, (const uint8_t (*)[FZN_PUBKEY_LEN])keys + 10, 5u)
+	                      == 5u
+	              && admits(keys[10]) && admits(keys[14]) && !admits(keys[9])
+	              && !admits(keys[15]) && notes.admitted_count == 7u,
+	      "and the next round's five replace them");
 }
 
 /* PUSHED TEXTS, sec 448: one node in the test is both ends, so the fake

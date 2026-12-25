@@ -127,6 +127,9 @@ typedef struct fzn_node_members_pulling {
 	size_t buckets_differ;
 	uint8_t wanted[FZN_NODE_MEMBERS_BUCKETS_MAX / 8u];
 	int sums_refused;
+	/* THE CALLER'S TABLE, GROWN, or NULL: see `fzn_node_members_pull_grow`. */
+	uint8_t (**grown)[FZN_PUBKEY_LEN];
+	size_t *grown_room;
 } fzn_node_members_pulling_t;
 
 fzn_node_members_err_t fzn_node_members_pull_begin(
@@ -155,6 +158,15 @@ fzn_node_members_err_t fzn_node_members_pull_begin_sums(
 /* 1 WHERE THE PULL, OVER, VOUCHES FOR `key` without listing it: a pull by
  * sums whose bucket for `key` agreed. 0 for a pull read whole. */
 int fzn_node_members_agreed(const fzn_node_members_pulling_t *p, const uint8_t key[FZN_PUBKEY_LEN]);
+
+/* EVERY MEMBER THAT PROVES, sec 2074, rather than `cap` of them: after
+ * `fzn_node_members_pull_begin`, the pull takes `*table` -- `*room` rows,
+ * allocated with malloc or NULL and 0 -- for its `out` and grows it with
+ * realloc to what the peer's pages say it lists, setting both. The table
+ * stays the caller's, to be pulled into again and freed. A member past
+ * the room memory allows is still counted refused. */
+void fzn_node_members_pull_grow(fzn_node_members_pulling_t *p, uint8_t (**table)[FZN_PUBKEY_LEN],
+                                size_t *room);
 
 fzn_node_members_err_t fzn_node_members_pull_step(fzn_node_members_pulling_t *p,
                                                   const uint8_t *reply, size_t reply_len,

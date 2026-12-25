@@ -162,6 +162,28 @@ static uint64_t now(const fzn_node_notes_t *n)
 	return n->now_ms ? n->now_ms() : 0u;
 }
 
+/* ROOM FOR `want` WRITERS, sec 2074, the author's issuer and policy pointed
+ * at where the rows now are. 0 for no memory, the rows as they were. */
+static int writers_room(fzn_node_notes_t *n, size_t want)
+{
+	fzn_notes_writer_t *grown;
+	size_t room;
+
+	if (want <= n->admitted_room)
+		return 1;
+	room = want + want / 2u + 16u;
+	grown = realloc(n->admitted, room * sizeof(*grown));
+	if (!grown)
+		return 0;
+	n->admitted = grown;
+	n->admitted_room = room;
+	if (n->author.issuer)
+		n->author.issuer = grown[0].key;
+	if (n->author.policy.spelled)
+		n->author.policy = fzn_notes_policy_writers(grown, n->admitted_count);
+	return 1;
+}
+
 fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_ops_t *store,
                                     const fzn_hash_ops_t *hash, const fzn_sign_ops_t *sign,
                                     const fzn_random_ops_t *rng,
@@ -174,11 +196,18 @@ fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_o
 	fzn_notes_err_t err;
 
 	if (!notes || !sign || !rng || !self || (peer_count && !peers) || (pull_count && !pulls)
-	    || peer_count > FZN_NODE_NOTES_WRITERS || pull_count > FZN_NODE_NOTES_WRITERS)
+	    || peer_count >= SIZE_MAX / 2u / sizeof(fzn_notes_writer_t)
+	    || pull_count >= SIZE_MAX / 2u / sizeof(fzn_notes_writer_t))
 		return FZN_NOTES_ERR_MALFORMED;
 	if (!view && !(view = calloc(1u, sizeof(*view))))
 		return FZN_NOTES_ERR_BACKEND;
 	memset(notes, 0, sizeof(*notes));
+	/* AS MANY WRITERS AS ARE GIVEN, sec 2074, on the heap. */
+	if (!writers_room(notes, peer_count + 1u)
+	    || (pull_count && !(notes->pulls = malloc(pull_count * sizeof(*notes->pulls))))) {
+		fzn_node_notes_free(notes);
+		return FZN_NOTES_ERR_BACKEND;
+	}
 	err = fzn_notes_store_init(&notes->store, store, hash);
 	if (err != FZN_NOTES_OK)
 		return err;
@@ -209,28 +238,51 @@ fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_o
 	return FZN_NOTES_OK;
 }
 
+static int writer_order(const void *a, const void *b)
+{
+	return memcmp(((const fzn_notes_writer_t *)a)->key, ((const fzn_notes_writer_t *)b)->key,
+	              FZN_PUBKEY_LEN);
+}
+
 size_t fzn_node_notes_admit_members(fzn_node_notes_t *notes, const uint8_t (*keys)[FZN_PUBKEY_LEN],
                                     size_t count)
 {
-	size_t i, j, added = 0;
+	size_t i, j, at, room;
 
-	if (!notes || (!keys && count))
+	if (!notes || !notes->admitted || (!keys && count))
 		return 0;
-	notes->admitted_count = notes->base_count;
-	for (i = 0; i < count; i++) {
+	/* ROOM FOR EVERY ONE, sec 2074: the estate's members are as many as it
+	 * holds. With no memory for more, those admitted before are kept --
+	 * dropping a member admitted last round would refuse its notes for a
+	 * failed allocation -- and the caller asks again next round. */
+	if (count > SIZE_MAX / 2u / sizeof(fzn_notes_writer_t) - notes->base_count
+	    || !writers_room(notes, notes->base_count + count))
+		return SIZE_MAX;
+	room = notes->admitted_room;
+	at = notes->base_count;
+	for (i = 0; i < count && at < room; i++) {
 		int have = 0;
 
-		for (j = 0; j < notes->admitted_count && !have; j++)
+		/* THE NODE'S OWN SET, a few: a member among it is admitted already. */
+		for (j = 0; j < notes->base_count && !have; j++)
 			have = memcmp(notes->admitted[j].key, keys[i], FZN_PUBKEY_LEN) == 0;
-		if (have)
-			continue;
-		if (notes->admitted_count >= sizeof(notes->admitted) / sizeof(notes->admitted[0]))
-			break;
-		memcpy(notes->admitted[notes->admitted_count++].key, keys[i], FZN_PUBKEY_LEN);
-		added++;
+		if (!have)
+			memcpy(notes->admitted[at++].key, keys[i], FZN_PUBKEY_LEN);
 	}
+	/* EACH ONCE, by sorting: the members come from every peer the round
+	 * asked, each naming most of the estate, and comparing each with every
+	 * other was a million comparisons a round at a thousand hosts. */
+	qsort(notes->admitted + notes->base_count, at - notes->base_count,
+	      sizeof(*notes->admitted), writer_order);
+	notes->admitted_count = notes->base_count;
+	for (i = notes->base_count; i < at; i++)
+		if (notes->admitted_count == notes->base_count
+		    || memcmp(notes->admitted[notes->admitted_count - 1u].key, notes->admitted[i].key,
+		              FZN_PUBKEY_LEN)
+		               != 0)
+			notes->admitted[notes->admitted_count++] = notes->admitted[i];
 	notes->author.policy = fzn_notes_policy_writers(notes->admitted, notes->admitted_count);
-	return added;
+	return notes->admitted_count - notes->base_count;
 }
 
 /* WHICH OF A NOTE'S VERSIONS a request is of, sec 1987: `get note ID row N
@@ -3024,6 +3076,14 @@ void fzn_node_notes_free(fzn_node_notes_t *notes)
 	free(notes->whole);
 	notes->whole = NULL;
 	notes->whole_count = 0;
+	free(notes->admitted);
+	notes->admitted = NULL;
+	notes->admitted_count = notes->admitted_room = notes->base_count = 0;
+	free(notes->pulls);
+	notes->pulls = NULL;
+	notes->pull_count = 0;
+	notes->author.issuer = NULL;
+	memset(&notes->author.policy, 0, sizeof(notes->author.policy));
 }
 
 /* THE NEXT TEXT HELD WHOLE HERE, offered; or the end. ONLY A TEXT HELD WHOLE
@@ -3440,8 +3500,11 @@ int fzn_node_notes_release_purges(fzn_node_notes_t *n, size_t *released, size_t 
 
 static size_t empty_trash(fzn_node_notes_t *n, char *reply, size_t cap)
 {
-	static uint8_t partners[FZN_NODE_NOTES_WRITERS][FZN_PUBKEY_LEN];
-	static fzn_notes_writer_t asked[2u * FZN_NODE_NOTES_WRITERS];
+	/* AS MANY PARTNERS AS PULLED, sec 2074: a table of 80 refused to list
+	 * an estate's past it, and every emptying of the trash with it. */
+	static uint8_t (*partners)[FZN_PUBKEY_LEN];
+	static fzn_notes_writer_t *asked;
+	static size_t partners_room, asked_room;
 	size_t queued = 0, pending = 0, i, n_partners = 0, n_asked = 0;
 	char detail[48];
 	fzn_notes_err_t err;
@@ -3449,10 +3512,36 @@ static size_t empty_trash(fzn_node_notes_t *n, char *reply, size_t cap)
 
 	/* EVERY NODE HOLDING COPIES IS ASKED: those this one pulls from, and
 	 * its partners, which pulled from it. A store that cannot list its
-	 * partners refuses, rather than purging past nodes it forgot. */
-	if (fzn_notes_partners(&n->store, partners, FZN_NODE_NOTES_WRITERS, &n_partners)
-	    != FZN_NOTES_OK)
-		return say(reply, cap, FZN_REPLY_ERROR, "the partners would not list");
+	 * partners refuses, rather than purging past nodes it forgot. A list
+	 * past its room fails whole (persist.h), so the room doubles until it
+	 * lists, to 65536. */
+	for (;;) {
+		if (partners_room
+		    && fzn_notes_partners(&n->store, partners, partners_room, &n_partners)
+		               == FZN_NOTES_OK)
+			break;
+		if (partners_room >= (1u << 16))
+			return say(reply, cap, FZN_REPLY_ERROR, "the partners would not list");
+		{
+			size_t room = partners_room ? 2u * partners_room : 128u;
+			void *grown = realloc(partners, room * sizeof(*partners));
+
+			if (!grown)
+				return say(reply, cap, FZN_REPLY_ERROR,
+				           "no memory to list the partners");
+			partners = grown;
+			partners_room = room;
+		}
+	}
+	if (n->pull_count + n_partners > asked_room) {
+		size_t room = n->pull_count + n_partners;
+		void *grown = realloc(asked, room * sizeof(*asked));
+
+		if (!grown)
+			return say(reply, cap, FZN_REPLY_ERROR, "no memory to list the partners");
+		asked = grown;
+		asked_room = room;
+	}
 	/* FIRST, WHAT THE SILENT PIN, sec 472: a purge waiting a month on a
 	 * node gone as long is finished before the count below is taken. */
 	{

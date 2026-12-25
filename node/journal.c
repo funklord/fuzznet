@@ -2,8 +2,6 @@
 
 #include "journal.h"
 
-#include "../constant_time/constant_time.h"
-
 #include <string.h>
 
 const char *fzn_node_journal_err_str(fzn_node_journal_err_t err)

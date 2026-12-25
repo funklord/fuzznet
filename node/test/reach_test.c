@@ -376,6 +376,41 @@ static void test_grown(void)
 	      "a way held before the move, or learnt after it, was not chosen");
 }
 
+/* ROOM GIVEN, sec 2074: the pairs looked at go no further than the last
+ * taken, and more room keeps every way held -- a table of 4096 forgot the
+ * oldest live way of an estate past some 1500 hosts. */
+static void test_room(void)
+{
+	static fzn_reach_pair_t pairs[4], more[16];
+	fzn_reach_t r;
+	uint8_t h[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t a;
+	unsigned i, held = 0;
+
+	fzn_reach_init(&r, pairs, 4u);
+	memset(h, 0x40, sizeof(h));
+	a = at(1);
+	fzn_reach_learn(&r, h, FZN_REACH_SERVING, &a, FZN_REACH_HELLO, 10u);
+	h[0] = 0x41;
+	a = at(2);
+	fzn_reach_learn(&r, h, FZN_REACH_SERVING, &a, FZN_REACH_HELLO, 10u);
+	CHECK(r.top == 2u, "two ways learnt did not take the first two pairs");
+	CHECK(!fzn_reach_use(&r, more, 1u), "room smaller than what is held was taken");
+	CHECK(fzn_reach_use(&r, more, 16u) && r.cap == 16u && r.top == 2u && r.pairs == more,
+	      "more room was not taken, what was held moved over");
+	for (i = 2u; i < 12u; i++) {
+		h[0] = (uint8_t)(0x40u + i);
+		a = at((unsigned char)(i + 1u));
+		fzn_reach_learn(&r, h, FZN_REACH_SERVING, &a, FZN_REACH_HELLO, 10u + i);
+	}
+	for (i = 0; i < 12u; i++) {
+		h[0] = (uint8_t)(0x40u + i);
+		held += (unsigned)picks(&r, h, 30u, (unsigned char)(i + 1u), FZN_REACH_SERVING);
+	}
+	CHECK(held == 12u && r.top == 12u,
+	      "past the first room, a way was forgotten, or looked for past the last taken");
+}
+
 int main(void)
 {
 	test_grown();
@@ -390,6 +425,7 @@ int main(void)
 	test_live();
 	test_ask_order();
 	test_rules();
+	test_room();
 	printf("reach_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

@@ -67,6 +67,11 @@ typedef struct fzn_reach_pair {
 typedef struct fzn_reach {
 	fzn_reach_pair_t *pairs;
 	size_t cap;
+	/* PAST THE LAST PAIR EVER USED, sec 2074: what every look reads to, not
+	 * `cap`. A pair is taken at the first place free, so they stay together
+	 * below it. Every frame sent read all 4096 pairs, 11 % of a host's
+	 * instructions at 300 hosts. */
+	size_t top;
 } fzn_reach_t;
 
 /* `pairs`, `cap` of them, cleared: the caller's, outliving `r`. */

@@ -3812,7 +3812,7 @@ static int reach_rows_ready(void)
 	if (!reach_rows && !(reach_rows = malloc(FZND_REACH_PAIRS * sizeof(*reach_rows))))
 		return 0;
 	n_reach_rows = 0;
-	for (i = 0; i < reach_table.cap && i < FZND_REACH_PAIRS; i++) {
+	for (i = 0; i < reach_table.top && i < FZND_REACH_PAIRS; i++) {
 		const fzn_reach_pair_t *p = &reach_table.pairs[i];
 
 		if (!p->used || p->local != FZN_REACH_SERVING || p->source != FZN_REACH_HELLO
@@ -4403,9 +4403,11 @@ static uint32_t *journal_whole_for(const struct pull_target *pt)
 #define FZND_WHOLE_DIGEST_ROUNDS 32u
 
 /* The members the last round's pulls proved, sec 445, kept so the writer set
- * can be rebuilt between rounds. */
-static uint8_t pulled_members[FZN_NODE_NOTES_WRITERS][FZN_PUBKEY_LEN];
-static size_t n_pulled_members;
+ * can be rebuilt between rounds: each once, as many as the estate holds
+ * (sec 2074; a table of 80 left the rest of an estate of 300 unadmitted). */
+static uint8_t (*pulled_members)[FZN_PUBKEY_LEN];
+static size_t n_pulled_members, pulled_members_room;
+static int heap_room(void **table, size_t *cap, size_t want, size_t size);
 
 /* THE WRITERS BEYOND THIS NODE AND ITS PULL PEERS, rebuilt from what is live
  * now, sec 451: the estate's standing roots (sec 450), the peers paired to
@@ -4416,18 +4418,30 @@ static size_t n_pulled_members;
  * restart. */
 static void admit_writers(const fzn_node_state_t *state, const fzn_node_roots_t *roots)
 {
-	static uint8_t keys[FZN_NODE_NOTES_WRITERS][FZN_PUBKEY_LEN];
-	size_t n, i;
+	static uint8_t (*keys)[FZN_PUBKEY_LEN];
+	static size_t keys_room;
+	size_t n, i, want;
 
 	if (!notes_on)
 		return;
-	n = fzn_node_roots_standing(roots, keys, FZN_NODE_NOTES_WRITERS);
-	for (i = 0; i < state->peer_count && n < FZN_NODE_NOTES_WRITERS; i++)
+	/* ROOM FOR EVERY ONE, sec 2074. With none, the writers stay as they
+	 * were, and the next round asks again. */
+	want = fzn_node_roots_standing_most(roots) + state->peer_count + n_pulled_members;
+	if (!heap_room((void **)&keys, &keys_room, want ? want : 1u, sizeof(*keys))) {
+		say(FZN_ENTRY_WARNING, "notes", "no memory to list the estate's %zu writers; the "
+		    "writers admitted are kept", want);
+		return;
+	}
+	n = fzn_node_roots_standing(roots, keys, keys_room);
+	for (i = 0; i < state->peer_count && n < keys_room; i++)
 		if (fzn_node_peer_member(&state->config, &state->peers[i], state->sign, wall_clock()))
 			memcpy(keys[n++], state->peers[i].sender, FZN_PUBKEY_LEN);
-	for (i = 0; i < n_pulled_members && n < FZN_NODE_NOTES_WRITERS; i++)
+	for (i = 0; i < n_pulled_members && n < keys_room; i++)
 		memcpy(keys[n++], pulled_members[i], FZN_PUBKEY_LEN);
-	(void)fzn_node_notes_admit_members(&node_notes, (const uint8_t (*)[FZN_PUBKEY_LEN])keys, n);
+	if (fzn_node_notes_admit_members(&node_notes, (const uint8_t (*)[FZN_PUBKEY_LEN])keys, n)
+	    == SIZE_MAX)
+		say(FZN_ENTRY_WARNING, "notes", "no memory to admit the estate's %zu writers; the %zu "
+		    "admitted are kept", n, node_notes.admitted_count);
 }
 
 /* ---- the round's conversations, sec 636 ------------------------------------
@@ -4509,7 +4523,9 @@ struct round_talk {
 	uint8_t request[FZN_NODE_MEMBERS_REQUEST_MAX];
 	fzn_node_members_pulling_t members;
 	fzn_node_members_err_t merr;
-	uint8_t got[FZN_NODE_NOTES_WRITERS][FZN_PUBKEY_LEN];
+	/* WHAT IT PROVED, grown by the pull to what the peer lists, sec 2074. */
+	uint8_t (*got)[FZN_PUBKEY_LEN];
+	size_t got_room;
 	/* WHICH OF THE MEMBERS HELD the peer listed in a bucket that differed,
 	 * sec 2075: a byte each, grown to them. */
 	uint8_t *listed;
@@ -4675,21 +4691,26 @@ static void members_start(const struct pull_target *pulls, size_t npulls, uint64
 		}
 		rt->pt = &pulls[t];
 		len = 0;
-		/* SUMS FIRST, but of an older host, which answered the journal none. */
+		/* SUMS FIRST, but of an older host, which answered the journal none.
+		 * A FEW TO BEGIN WITH, the pull growing it to what the peer lists
+		 * (sec 2074). */
+		if (!heap_room((void **)&rt->got, &rt->got_room, 1u, sizeof(*rt->got)))
+			continue;
 		if (whole && *whole)
 			begun = fzn_node_members_pull_begin(&rt->members, config->root,
 			                                    &config->remote_capability, now,
 			                                    node_notes.author.sign, revocations, rt->got,
-			                                    FZN_NODE_NOTES_WRITERS, rt->request,
+			                                    rt->got_room, rt->request,
 			                                    sizeof(rt->request), &len);
 		else
 			begun = fzn_node_members_pull_begin_sums(
 			        &rt->members, config->root, &config->remote_capability, now,
-			        node_notes.author.sign, revocations, rt->got, FZN_NODE_NOTES_WRITERS,
+			        node_notes.author.sign, revocations, rt->got, rt->got_room,
 			        (const uint8_t (*)[FZN_PUBKEY_LEN])members_known, n_members_known, self,
 			        pulls[t].pairing.node, rt->listed, rt->request, sizeof(rt->request), &len);
 		if (begun != FZN_NODE_MEMBERS_OK)
 			continue;
+		fzn_node_members_pull_grow(&rt->members, &rt->got, &rt->got_room);
 		n_round_talks++;
 		rt->merr = FZN_NODE_MEMBERS_ERR_NO_ANSWER;
 		(void)talk_start(&rt->talk, &rt->m, &pulls[t], now, members_talk_step, rt,
@@ -4699,6 +4720,11 @@ static void members_start(const struct pull_target *pulls, size_t npulls, uint64
 
 /* WHAT THE MEMBERS' CONVERSATIONS BROUGHT, every peer's in turn, the
  * writers admitted from them. */
+static int key_order(const void *a, const void *b)
+{
+	return memcmp(a, b, FZN_PUBKEY_LEN);
+}
+
 static void members_settle(const fzn_node_state_t *state, const fzn_node_roots_t *roots)
 {
 	const uint64_t at = wall_ms();
@@ -4740,7 +4766,18 @@ static void members_settle(const fzn_node_state_t *state, const fzn_node_roots_t
 		    "%zu member(s) held; of the peers asked, %zu agreed by their sums, %zu differed, "
 		    "%zu listed whole",
 		    n_members_known, agreed, differ, paged);
-	for (k = 0; k < n_members_known && n < FZN_NODE_NOTES_WRITERS; k++)
+	/* EVERY MEMBER HELD, sec 2074, each once already: with no room for them,
+	 * last round's are kept rather than an estate's writers dropped for an
+	 * allocation. */
+	if (n_members_known > pulled_members_room
+	    && !heap_room((void **)&pulled_members, &pulled_members_room, n_members_known,
+	                  sizeof(*pulled_members))) {
+		say(FZN_ENTRY_WARNING, "members", "no memory for the %zu members held; "
+		    "the %zu before are kept", n_members_known, n_pulled_members);
+		admit_writers(state, roots);
+		return;
+	}
+	for (k = 0; k < n_members_known; k++)
 		memcpy(pulled_members[n++], members_known[k], FZN_PUBKEY_LEN);
 	n_pulled_members = n;
 	admit_writers(state, roots);
@@ -5061,6 +5098,43 @@ static int heap_room(void **table, size_t *cap, size_t want, size_t size)
 	return 1;
 }
 
+/* A ROW OF A TABLE KEPT IN ITS KEYS' ORDER, sec 2074: each row's first
+ * FZN_PUBKEY_LEN bytes its key, `*n` of them, found by halving. With `make`,
+ * a row not there is put in its place, zeroed but for its key, and `*made`
+ * set; NULL for none, or no memory. Found by a scan, the cursors of every
+ * notes and catalogue stream were each estate's key times each, in every
+ * pass of the loop. */
+static void *key_row(void **table, size_t *n, size_t *cap, size_t size,
+                     const uint8_t key[FZN_PUBKEY_LEN], int make, int *made)
+{
+	size_t lo = 0, hi = *n;
+	uint8_t *rows = *table;
+
+	if (made)
+		*made = 0;
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2u;
+		int c = memcmp(rows + mid * size, key, FZN_PUBKEY_LEN);
+
+		if (c == 0)
+			return rows + mid * size;
+		if (c < 0)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	if (!make || !heap_room(table, cap, *n + 1u, size))
+		return NULL;
+	rows = *table;
+	memmove(rows + (lo + 1u) * size, rows + lo * size, (*n - lo) * size);
+	memset(rows + lo * size, 0, size);
+	memcpy(rows + lo * size, key, FZN_PUBKEY_LEN);
+	(*n)++;
+	if (made)
+		*made = 1;
+	return rows + lo * size;
+}
+
 /* THE JOURNAL'S ROOM, sec 704: `want` streams followed, on the heap once
  * the journal's own fill. */
 static fzn_journal_entry_t *journal_heap;
@@ -5170,6 +5244,17 @@ static void follow_estate(const uint8_t identity[FZN_PUBKEY_LEN], const fzn_node
 			memcpy(notes_keys[n_notes_keys++], state->peers[i].sender, FZN_PUBKEY_LEN);
 	for (i = 0; i < n_pulled_members && n_notes_keys < notes_keys_cap; i++)
 		memcpy(notes_keys[n_notes_keys++], pulled_members[i], FZN_PUBKEY_LEN);
+	/* EACH ONCE, sec 2074: a node that is its own root, a peer that is a
+	 * member proved, named twice and followed, indexed and counted twice. */
+	if (n_notes_keys > 1u) {
+		size_t kept = 1u;
+
+		qsort(notes_keys, n_notes_keys, sizeof(*notes_keys), key_order);
+		for (i = 1u; i < n_notes_keys; i++)
+			if (memcmp(notes_keys[kept - 1u], notes_keys[i], FZN_PUBKEY_LEN) != 0)
+				memmove(notes_keys[kept++], notes_keys[i], FZN_PUBKEY_LEN);
+		n_notes_keys = kept;
+	}
 	for (i = 0; i < n_notes_keys; i++)
 		if (fzn_node_journal_follow_stream(&node_journal, notes_keys[i], FZN_NOTE_STREAM, NULL)
 		    == FZN_NODE_JOURNAL_FULL) {
@@ -5189,14 +5274,8 @@ static void follow_estate(const uint8_t identity[FZN_PUBKEY_LEN], const fzn_node
 	 * is its own root lists its key twice, and counting the copy warned on
 	 * every start of a node with nobody to fall short of. */
 	if (messages_on) {
-		size_t distinct = 0, j;
+		size_t distinct = n_notes_keys; /* each once, above */
 
-		for (i = 0; i < n_notes_keys; i++) {
-			for (j = 0; j < i && memcmp(notes_keys[j], notes_keys[i], FZN_PUBKEY_LEN) != 0;
-			     j++)
-				;
-			distinct += j == i;
-		}
 		/* ROOM FOR EVERY ONE, sec 704, before they are listed. */
 		(void)messages_devices_room(&node_messages, n_notes_keys + 1u);
 		if (fzn_node_messages_devices(&node_messages,
@@ -5228,7 +5307,7 @@ static int journal_read(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint64_t s
  * before a crash is filed now. */
 static void index_notes(void)
 {
-	size_t i, k;
+	size_t i;
 	int changed = 0;
 
 	if (!journal_on || !notes_on)
@@ -5238,20 +5317,16 @@ static void index_notes(void)
 		fzn_notes_err_t err;
 		struct notes_cursor *c = NULL;
 		uint64_t to = fzn_node_journal_received(&node_journal, notes_keys[i], FZN_NOTE_STREAM);
+		int made = 0;
 
-		for (k = 0; k < n_notes_cursors && !c; k++)
-			if (memcmp(notes_cursors[k].key, notes_keys[i], FZN_PUBKEY_LEN) == 0)
-				c = &notes_cursors[k];
-		if (!c) {
-			if (!heap_room((void **)&notes_cursors, &notes_cursors_cap, n_notes_cursors + 1u,
-			               sizeof(*notes_cursors)))
-				break;
-			c = &notes_cursors[n_notes_cursors++];
-			memcpy(c->key, notes_keys[i], FZN_PUBKEY_LEN);
-			/* FROM THE STREAM'S BASE, sec 547: below it is cut. */
+		c = key_row((void **)&notes_cursors, &n_notes_cursors, &notes_cursors_cap,
+		            sizeof(*notes_cursors), notes_keys[i], 1, &made);
+		if (!c)
+			break;
+		/* FROM THE STREAM'S BASE, sec 547: below it is cut. */
+		if (made)
 			c->at = fzn_node_journal_base(&node_journal, notes_keys[i], FZN_NOTE_STREAM)
 			        - 1u;
-		}
 		if (c->at >= to)
 			continue;
 		err = fzn_node_notes_index_stream(&node_notes, journal_read, NULL, notes_keys[i], &c->at,
@@ -29719,36 +29794,32 @@ static size_t n_catalog_cursors, catalog_cursors_cap;
 
 static void catalog_skip(const uint8_t *issuer, uint64_t to)
 {
-	size_t k;
+	struct catalog_cursor *c = key_row((void **)&catalog_cursors, &n_catalog_cursors,
+	                                   &catalog_cursors_cap, sizeof(*catalog_cursors), issuer, 0,
+	                                   NULL);
 
-	for (k = 0; k < n_catalog_cursors; k++)
-		if (memcmp(catalog_cursors[k].key, issuer, FZN_PUBKEY_LEN) == 0
-		    && catalog_cursors[k].at < to)
-			catalog_cursors[k].at = to;
+	if (c && c->at < to)
+		c->at = to;
 }
 
 static void index_catalog(void)
 {
 	static uint8_t bytes[FZN_RECORD_MAX_LEN];
-	size_t i, k, taken = 0;
+	size_t i, taken = 0;
 
 	if (!journal_on)
 		return;
 	for (i = 0; i < n_notes_keys; i++) {
 		struct catalog_cursor *c = NULL;
 		uint64_t to = fzn_node_journal_received(&node_journal, notes_keys[i], FZN_CATALOG_STREAM);
+		int made = 0;
 
-		for (k = 0; k < n_catalog_cursors && !c; k++)
-			if (memcmp(catalog_cursors[k].key, notes_keys[i], FZN_PUBKEY_LEN) == 0)
-				c = &catalog_cursors[k];
-		if (!c) {
-			if (!heap_room((void **)&catalog_cursors, &catalog_cursors_cap,
-			               n_catalog_cursors + 1u, sizeof(*catalog_cursors)))
-				break;
-			c = &catalog_cursors[n_catalog_cursors++];
-			memcpy(c->key, notes_keys[i], FZN_PUBKEY_LEN);
+		c = key_row((void **)&catalog_cursors, &n_catalog_cursors, &catalog_cursors_cap,
+		            sizeof(*catalog_cursors), notes_keys[i], 1, &made);
+		if (!c)
+			break;
+		if (made)
 			c->at = fzn_node_journal_base(&node_journal, notes_keys[i], FZN_CATALOG_STREAM) - 1u;
-		}
 		for (; c->at < to; c->at++) {
 			fzn_record_t rec;
 

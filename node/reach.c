@@ -28,6 +28,7 @@ void fzn_reach_init(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap)
 		return;
 	r->pairs = pairs;
 	r->cap = pairs ? cap : 0u;
+	r->top = 0u;
 	if (pairs && cap)
 		memset(pairs, 0, cap * sizeof(*pairs));
 }
@@ -37,6 +38,8 @@ int fzn_reach_full(const fzn_reach_t *r, uint64_t now)
 	size_t i;
 
 	if (!r || !r->pairs)
+		return 0;
+	if (r->top < r->cap) /* a pair never taken is free, sec 2074 */
 		return 0;
 	for (i = 0; i < r->cap; i++)
 		if (!held(&r->pairs[i], now))
@@ -48,9 +51,10 @@ int fzn_reach_use(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap)
 {
 	if (!r || !pairs || cap < r->cap)
 		return 0;
-	if (r->pairs && r->cap)
-		memcpy(pairs, r->pairs, r->cap * sizeof(*pairs));
-	memset(pairs + r->cap, 0, (cap - r->cap) * sizeof(*pairs));
+	/* Past `top` no pair was ever taken, so the rest is cleared. */
+	if (r->pairs && r->top)
+		memcpy(pairs, r->pairs, r->top * sizeof(*pairs));
+	memset(pairs + r->top, 0, (cap - r->top) * sizeof(*pairs));
 	r->pairs = pairs;
 	r->cap = cap;
 	return 1;
@@ -66,13 +70,13 @@ void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_rea
 		return;
 	pick = r->cap;
 	/* THE SAME WAY, else a free or lapsed pair, else the oldest learnt. */
-	for (i = 0; i < r->cap && pick == r->cap; i++)
+	for (i = 0; i < r->top && pick == r->cap; i++)
 		if (r->pairs[i].used && r->pairs[i].local == local
 		    && memcmp(r->pairs[i].host, host, FZN_PUBKEY_LEN) == 0
 		    && same_remote(&r->pairs[i].remote, remote))
 			pick = i;
 	for (i = 0; i < r->cap && pick == r->cap; i++)
-		if (!held(&r->pairs[i], now))
+		if (!held(&r->pairs[i], now)) /* at `top` at the furthest */
 			pick = i;
 	if (pick == r->cap) {
 		pick = 0;
@@ -101,6 +105,8 @@ void fzn_reach_learn(fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], fzn_rea
 	r->pairs[pick].learnt = now;
 	r->pairs[pick].until = hold ? now + hold : 0u;
 	r->pairs[pick].used = 1;
+	if (pick >= r->top)
+		r->top = pick + 1u;
 }
 
 int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
@@ -111,7 +117,7 @@ int fzn_reach_best(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uin
 
 	if (!r || !r->pairs || !host)
 		return 0;
-	for (i = 0; i < r->cap; i++) {
+	for (i = 0; i < r->top; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0)
@@ -140,7 +146,7 @@ int fzn_reach_pick(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], con
 		*out = best;
 	if (!asked_at)
 		return 1;
-	for (i = 0; i < r->cap; i++) {
+	for (i = 0; i < r->top; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0)
@@ -191,7 +197,7 @@ int fzn_reach_beside(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], c
 	if (!r || !r->pairs || !host || !asked_at)
 		return 0;
 	/* THE WAY IN USE AS HELLOS HAVE IT: of the hellos heard there, the newest. */
-	for (i = 0; i < r->cap; i++) {
+	for (i = 0; i < r->top; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (held(p, now) && memcmp(p->host, host, FZN_PUBKEY_LEN) == 0 && same_remote(&p->remote, asked_at)
@@ -200,7 +206,7 @@ int fzn_reach_beside(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], c
 	}
 	if (!in_use || !in_use->previous)
 		return 0;
-	for (i = 0; i < r->cap; i++) {
+	for (i = 0; i < r->top; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0 || same_remote(&p->remote, asked_at)
@@ -224,7 +230,7 @@ int fzn_reach_begun(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], co
 
 	if (!r || !r->pairs || !host || !remote)
 		return 0;
-	for (i = 0; i < r->cap; i++) {
+	for (i = 0; i < r->top; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (!held(p, now) || p->source != FZN_REACH_HELLO || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0
@@ -272,7 +278,7 @@ size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], 
 
 	if (!r || !r->pairs || !host || !out)
 		return 0;
-	for (i = 0; i < r->cap && n < cap; i++) {
+	for (i = 0; i < r->top && n < cap; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (!held(p, now) || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0)
@@ -292,7 +298,7 @@ size_t fzn_reach_live(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], 
 
 	if (!r || !r->pairs || !host || !out)
 		return 0;
-	for (i = 0; i < r->cap && n < cap; i++) {
+	for (i = 0; i < r->top && n < cap; i++) {
 		const fzn_reach_pair_t *p = &r->pairs[i];
 
 		if (!held(p, now) || p->source != FZN_REACH_HELLO || memcmp(p->host, host, FZN_PUBKEY_LEN) != 0

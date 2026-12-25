@@ -859,6 +859,58 @@ static void test_an_extension_record_carried(void)
 	fzn_node_journal_close(&b);
 }
 
+/* A STREAM FOUND THROUGH THE JOURNAL'S INDEX, sec 2074: a node following an
+ * estate's thousands of streams each round found each by a scan of every
+ * entry, square in the estate's size, though the journal held an index.
+ * Told the journal follows nothing, an index still finds the stream and a
+ * scan does not, so the answer says which looked. */
+static void test_a_stream_found_through_the_index(void)
+{
+	enum { ROOM = 4096, SLOTS = 8192 };
+	static fzn_node_journal_t nj;
+	static fzn_journal_entry_t room[ROOM];
+	static uint32_t slots[SLOTS];
+	uint8_t w[FZN_PUBKEY_LEN], other[FZN_PUBKEY_LEN], id[FZN_RECORD_ID_LEN];
+	size_t used, i;
+
+	key(w, 0x6d);
+	CHECK(fzn_node_journal_init(&nj, dir_b, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_use(&nj, room, ROOM) == FZN_NODE_JOURNAL_OK
+	              && fzn_journal_index(&nj.journal, slots, SLOTS) == FZN_JOURNAL_OK,
+	      "fixture: a journal with an index");
+	/* TWO HUNDRED OTHERS FOLLOWED, as an estate's members are: each a file
+	 * the store opens, removed by name below. */
+	for (i = 0; i < 200u; i++) {
+		key(other, (uint8_t)i);
+		other[1] = 0xa5;
+		(void)fzn_node_journal_follow(&nj, other, NULL);
+	}
+	CHECK(append(&nj, 0x6d, 0x01, id)
+	              && fzn_node_journal_received(&nj, w, FZN_NODE_JOURNAL_STREAM) == 1u,
+	      "fixture: one record of W's stream, beside two hundred streams followed");
+	used = nj.journal.used;
+	nj.journal.used = 0;
+	CHECK(fzn_node_journal_received(&nj, w, FZN_NODE_JOURNAL_STREAM) == 1u,
+	      "a stream was looked for by a scan of every entry, not through the journal's index");
+	nj.journal.used = used;
+	for (i = 0; i < 200u; i++) {
+		static const char DIGITS[] = "0123456789abcdef";
+		char path[512], hex[FZN_PUBKEY_LEN * 2u + 1u];
+		size_t k;
+
+		key(other, (uint8_t)i);
+		other[1] = 0xa5;
+		for (k = 0; k < FZN_PUBKEY_LEN; k++) {
+			hex[2u * k] = DIGITS[other[k] >> 4];
+			hex[2u * k + 1u] = DIGITS[other[k] & 0x0fu];
+		}
+		hex[sizeof(hex) - 1u] = '\0';
+		snprintf(path, sizeof(path), "%s/%s-%08lx.rec", dir_b, hex,
+		         (unsigned long)FZN_NODE_JOURNAL_STREAM);
+		(void)unlink(path);
+	}
+}
+
 int main(void)
 {
 	char path[512];
@@ -880,6 +932,7 @@ int main(void)
 	test_a_stream_read_from_its_base();
 	test_the_cut();
 	test_a_stream_rebased();
+	test_a_stream_found_through_the_index();
 
 	/* EVERY FILE THE SUITE MADE, BY NAME, then the directories. */
 	stream_path(path, sizeof(path), dir_a, 0x31);
@@ -899,6 +952,8 @@ int main(void)
 	stream_path(path, sizeof(path), dir_a, 0x5b);
 	(void)unlink(path);
 	stream_path(path, sizeof(path), dir_b, 0x5b);
+	(void)unlink(path);
+	stream_path(path, sizeof(path), dir_b, 0x6d);
 	(void)unlink(path);
 	stream_file(path, sizeof(path), dir_a, 0x60, 0u);
 	(void)unlink(path);

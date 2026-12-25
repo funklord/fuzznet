@@ -24,8 +24,10 @@ is reported per round, so it reads the same at the default 60 s.
 
 --gate fails the run where an estate's size costs a host more than it should:
 a host asking its siblings slower than its turns allow, a setting slower than
-the turns spread it, a loop held past its warning -- and a round's end that
-held a loop past --round-end-ms at any time, a start's included (sec 2085). `make scale-gate` runs it
+the turns spread it, a loop held past its warning, a member refused as a
+writer or a wrap-key exchange failed (sec 2074) -- and a round's end that
+held a loop past --round-end-ms at any time, a start's included (sec 2085).
+`make scale-gate` runs it
 at 100 hosts.
 
 RUN IT WHERE ITS PORTS ARE ITS OWN: a few hundred daemons hold thousands of
@@ -65,6 +67,10 @@ CAPABILITY = ["--fuzznet-service=1", "--fuzznet-product=1"]
 ASKED_RE = re.compile(r"a sibling in this round's turn: 127\.0\.0\.1 port (\d+)")
 HELD_RE = re.compile(r"held (?:it|the loop) (\d+) ms")
 ROUND_END_RE = re.compile(r"a round's end, (\d+) ms")
+# THE ESTATE'S WRITERS REFUSED, sec 2074: members a pull could not take, and
+# wrap keys a sibling would not exchange -- past a table of 80 writers, both.
+UNPROVED_RE = re.compile(r"(\d+) member\(s\) from \S+ did not prove")
+WRAP_FAILED_RE = re.compile(r"refused: unsupported|wrap keys with \S+: the peer's answer")
 PORT_BASE = 40000
 
 
@@ -134,6 +140,8 @@ class host:
 		self.asked = set()
 		self.held = []
 		self.rounds = []
+		self.unproved = []
+		self.wrap_failed = []
 
 	def start(self, fuzznetd, extra, env, segment, wrap=()):
 		os.makedirs(self.log_dir, exist_ok=True)
@@ -203,15 +211,21 @@ class host:
 		cut = data.rfind(b"\n") + 1
 		self.log_rest = data[cut:]
 		text = data[:cut].decode(errors="replace")
+		# EACH PATTERN OVER THE WHOLE TEXT, not each line through every one:
+		# at 300 hosts the debug logs outran a reader that split them into
+		# lines, and the run passed its deadline reading (sec 2074).
 		for p in ASKED_RE.findall(text):
 			self.asked.add(int(p))
-		for line in text.splitlines():
-			m = HELD_RE.search(line)
-			if m:
-				self.held.append((int(m.group(1)), line.split(" - - ", 1)[-1][:200]))
-			m = ROUND_END_RE.search(line)
-			if m:
-				self.rounds.append(int(m.group(1)))
+		for m in ROUND_END_RE.finditer(text):
+			self.rounds.append(int(m.group(1)))
+		for m in UNPROVED_RE.finditer(text):
+			self.unproved.append(int(m.group(1)))
+		for regex, into in ((HELD_RE, self.held), (WRAP_FAILED_RE, self.wrap_failed)):
+			for m in regex.finditer(text):
+				start = text.rfind("\n", 0, m.start()) + 1
+				end = text.find("\n", m.end())
+				line = text[start:end if end >= 0 else len(text)].split(" - - ", 1)[-1][:200]
+				into.append((int(m.group(1)), line) if into is self.held else line)
 
 	def ticks(self):
 		try:
@@ -384,6 +398,10 @@ def run(args):
 				for h in mem:
 					if h.tag in asked_at or h is profiled:
 						continue
+					# THE DEADLINE INSIDE THE PASS: one over 300 hosts' logs on a
+					# loaded machine took longer than what was left of it.
+					if time.monotonic() > deadline:
+						break
 					h.read_log()
 					if want[h.tag] <= h.asked:
 						asked_at[h.tag] = now - started
@@ -560,6 +578,18 @@ def run(args):
 			         "".join("\nscale:   %s %d ms: %s" % (t, ms, w) for ms, t, w in held[:5])),
 			      flush=True)
 
+			# THE WRITERS REFUSED, sec 2074, over the whole run: in an estate
+			# that came together none is, at any size.
+			unproved = sum(sum(h.unproved) for h in hosts)
+			wrap_failed = [(h.tag, w) for h in hosts for w in h.wrap_failed]
+			result["members_unproved"] = unproved
+			result["members_unproved_hosts"] = sum(1 for h in hosts if h.unproved)
+			result["wrap_failed"] = len(wrap_failed)
+			print("scale: refused: %d member(s) did not prove, on %d host(s); %d wrap-key "
+			      "exchange(s) failed%s"
+			      % (unproved, result["members_unproved_hosts"], len(wrap_failed),
+			         "".join("\nscale:   %s: %s" % tw for tw in wrap_failed[:3])), flush=True)
+
 			if args.profile:
 				profile(hosts, args)
 
@@ -570,6 +600,9 @@ def run(args):
 			if len(reached) < n - 1 - (profiled is not None):
 				bad.append("the setting reached %d of %d hosts in %d rounds"
 				           % (len(reached), n - 1, spread_limit))
+			if args.gate and (unproved or wrap_failed):
+				bad.append("%d member(s) did not prove and %d wrap-key exchange(s) failed"
+				           % (unproved, len(wrap_failed)))
 			dead = [h.tag for h in hosts if h.proc.poll() is not None]
 			if dead:
 				bad.append("daemon(s) exited: %s" % ", ".join(dead[:10]))

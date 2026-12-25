@@ -104441,3 +104441,132 @@ LeakSanitizer, 622624 bytes in 2 allocations), each applied by hand and seen to 
 
 **Left:** the `cli/` and `pim/` statics above, should a view come to call them from a thread;
 `contact/contact.c`'s hook and the program's log are set once by contract, not by lock.
+
+## 2074. An estate's writers, and every table it outgrew at 300 hosts, grown, 2026-12-25 {#scale-tables-grown}
+
+Status:  settled 2026-12-25
+Decides: scale-tables-grown
+
+**The holder, 2026-12-25:** "We are likely to have estates with hundreds of machines and 2-4x as
+many hosts, are we working toward that end? That is why we need to be able to see the load
+created by a new rule, Possibly beforehand while editing it, or a warning before applying it.
+And evaluation and panic deactivation of impossible (too heavy) rules." The target: some 300
+machines, 1000 hosts, groups of 40 and more. And the standing rule (2026-10-23): no fixed table
+sizes; grow structures for thousands, keep small only what is truly limited. This section is
+the part of that work which takes away what stopped an estate of 300 coming together (sec 2067):
+the tables it overflowed, and the costs that were square in its size.
+
+**What the harness now says.** `make scale` and `make scale-gate` (sec 2067) count, over the
+whole run, the members a pull refused as "did not prove" and the exchanges a sibling refused
+"unsupported" or answered with what does not parse, and `--gate` fails on any. In an estate
+that came together there are none, at any size. At 100 hosts, before this section, there were
+374,118 and 8,004 (`make scale-gate`'s 100 hosts on the NAS, sc42's build): the gate is the
+live test that reproduces the fault, and fails at master. And it reads each host's log by
+pattern over the whole text, with its deadline inside a pass over the hosts: at 300 hosts the
+debug logs outran a reader that split them into lines, and a run passed its deadline reading.
+
+**Grown:**
+
+- **The writers a notes store admits** (`fzn_node_notes_t`'s `admitted` and `pulls`), a table of
+  80: itself, its paired peers, its pulls, and the estate's members its pulls proved. Past it a
+  member was not admitted, so its notes were refused and a sibling's request for wrap keys was
+  "unsupported" (583 times in one host's log at 300). Now allocated and as many as the estate
+  holds; the members each once by sorting, where comparing each with every other was a million
+  comparisons a round at a thousand hosts. With no memory for more, the writers admitted
+  before are kept and the daemon says so -- dropping a member for an allocation would refuse its
+  notes. `fzn_node_notes_admit_members` says SIZE_MAX then.
+- **The members a pull takes** (`fzn_node_members_pull_grow`): the round's pull of each peer's
+  members wrote into a table of 80 and counted the rest "did not prove" (610 times in one log).
+  The pull now grows the caller's table to what the peer's pages say it lists; the round keeps
+  each peer's table between rounds. Integrated after sec 2075's members by sums: the growth
+  applies to a pull by sums as to one read whole (`fzn_node_members_pull_grow` after either
+  begin), and what is admitted is sec 2075's members held (`members_known`, each once by
+  construction), copied whole into `pulled_members` where it was cut at 80.
+- **The partners emptying the trash asks** (`empty_trash`): a list of 80, past which the store
+  refused to list them (persist.h: truncation is a failure) and emptying the trash said "the
+  partners would not list". Now as many as there are, to 65,536.
+- **The ways to hosts** (`fzn_reach_t`, sec 1036): every look reads no further than the last
+  pair taken (`top`), where every frame sent read all 4096: `caller_out` was 11 % of a host's
+  instructions at 300 hosts. Integrated: sec 2066's growth is the one kept -- from 64 pairs,
+  doubled in `reach_learn` when `fzn_reach_full`, which is now 0 at once below `top` -- and
+  `caller_out` reads sec 2066's index of rows, rebuilt to `top`. This branch's own growth at
+  three quarters, past 4096 without a bound, was dropped with it, so **the table still stops
+  at FZND_REACH_PAIRS**, 4096, some 1500 hosts: lifting that bound is open.
+
+**Square, cut:**
+
+- **Each stream found through the journal's index** (`fzn_journal_entry`, sec 2075's name for
+  the same lookup, which this branch had added as `fzn_journal_find`; one kept). The node journal
+  looked for a stream by a scan of every entry though the record journal beneath it held an
+  index (sec 1048), and following the estate asks for every key's four streams each round:
+  `fzn_node_journal_follow_stream` was 27 % of a host's instructions at 300 hosts (sec 2067's
+  `fzn_ct_memeq`).
+- **The notes and catalogue cursors found by halving** (`key_row`), kept in their keys' order:
+  `index_notes`, in every pass of the loop, and `index_catalog` looked each estate key up in
+  a list of every key -- a million comparisons a pass at a thousand hosts. The keys followed
+  are each once, sorted, so the conversations' devices are counted without comparing each
+  with every other.
+
+**Looked at and kept:**
+
+- Tables already "a first room, not a limit" (sec 704): the siblings listed, the grants indexed,
+  the journal's streams, the messages' keys and devices, the contact devices, the successions,
+  the relay's routes. Each grows.
+- Per-round bounds that are the design (sec 964): FZND_PULL_TARGETS_MAX, FZND_SIBLING_TARGETS_MAX,
+  FZND_ROUND_TARGETS_MAX, FZN_NODE_SEARCH_HOSTS_MAX. A host asks eight siblings a round whatever
+  the estate's size; the rest wait their turn.
+- What one object names, not the estate: CATALOG_HOLDERS_MAX (holders of one file),
+  FZN_PIECE_BUCKETS_HOSTS_MAX (hosts one item's pieces are ranked over, from the round's
+  targets), FZN_GROUP_ADD_HOSTS_MAX (an add's hosts, the rest naming themselves), the trusted
+  set's roots.
+
+**Found, and not changed here:**
+
+- **A notes purge asks at most 32 hosts** (FZN_NOTES_PURGE_ASK_MAX, `notes/purge.h`), and its row
+  on disk counts them in a byte (`fzn_persist_note_purge_body`, max 32). Emptying the trash asks
+  every partner, every sibling that pulled notes from this host within a month, so in an estate
+  of more than 32 hosts `fzn_notes_purge_add` refuses MALFORMED and the trash cannot be emptied.
+  Growing it changes the row's layout on disk: a new row kind beside the old, read both ways, and
+  a purge's state allocated rather than a struct of 32. Its own piece, next.
+- **A share's writers, 64** (FZN_NOTES_SYNC_WRITERS_MAX): a share written on more hosts than that
+  is not answered. A person's subtree edited on 65 of their hosts is far, but not impossible
+  at a thousand.
+- **The members' answer every round, and the root's host asked by every member** (sec 2067),
+  now the larger costs: 358 KiB a member a round of members' answers at 120 hosts, the root's
+  host 7 MiB a round.
+- `fzn_node_messages_devices` and `siblings_gather` still compare each key with those before it,
+  once a round: half a million comparisons at a thousand hosts, a millisecond.
+
+**Measured** (the NAS, shared with other sessions' suites throughout, load 50 to 370):
+
+| run | hosts | asked every sibling, rounds | one setting everywhere | refused | CPU a member-round | KiB a member-round | a round's own time |
+|---|---|---|---|---|---|---|---|
+| sc42's build (sec 2067), scale-gate | 100 | all 99, 16 (turns need 13) | 99 of 99 | 374,118 not proved, 8,004 wrap keys | 0.218 s | 446 | 33 s |
+| this build | 120 | all 119, 17 (turns need 15) | 119 of 119, 7 s median | none | 0.226 s | 735 (members 358, journal 314) | 5.5 s |
+| this build, 24 GB | 300 | none of 299 in 88 min: most asked 73 of 298 | 0 of 299 | none not proved; 26 wrap keys | - | - | 6.2 s, 47 s at most |
+| this build, 64 GB | 300 | none of 299 in 90 min: 216 to 235 of 298 asked, most | not measured (past the deadline) | - | 0.081 s | 259 | 17.6 s median, 68 s p90, 140 s at most |
+
+**At 300 the estate still did not come together** in the runs' 90 minutes, but it was coming:
+in the second run each member had asked 216 to 235 of its 298 siblings and `list responsible`
+named 241 hosts, none refused as a writer. What held it back was the processors: the NAS stood
+at load 190 to 380 from other sessions' suites throughout, the run's machine read some task
+waiting for a processor 60 to 90 % of the time (`/proc/pressure/cpu`, every 150 s) and none
+waiting for memory, and a round's own time stretched to 17.6 s at the median and 140 s at most,
+so 120 of a member's own rounds took longer than the run. The first run, bounded at 24 GB with
+every store and log in memory beside 300 daemons of 35 to 66 MiB, went no further than 73
+siblings a member, its pulls unanswered some 320 times and the root's host holding its loop 8
+to 12 s at a time on 3.6 % of a core: a run of 300 wants 64 GB (`test-run --memory 64 --disk
+24`) and a machine of its own. Whether 300 comes together in its 120 rounds on an idle NAS is
+the measurement still to make; the root's host, asked by every member every round (sec 2067,
+the holder's call), is the first suspect if it does not -- the root's traffic a round was 1.4
+to 7 MiB here.
+
+**Tests:** `notes_test` `test_members_join_the_admitted_set` admits a thousand members, each named
+twice, once each beside the node's own set, and the next round's five replace them;
+`admin_test` pulls the members from a room of one, grown, and takes every one; `node_journal_test`
+`test_a_stream_found_through_the_index`, beside two hundred streams; `reach_test` `test_room`.
+`make scale-gate` counts the refusals. Sabotage, each applied by hand and caught:
+`notes-writers-past-eighty`, `notes-writers-twice` (notes_test), `members-pull-never-grows`
+(admin_test), `journal-stream-found-by-scan` (node_journal_test), `reach-top-not-raised`
+(reach_test), `round-members-not-grown` (scale-gate's refusal count). `reach-room-moves-nothing`
+went at integration, the same fault as sec 2066's `reach-grown-loses-its-ways`, repointed.

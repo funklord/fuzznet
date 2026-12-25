@@ -130,10 +130,12 @@ struct fzn_node_records;
  * an old copy of what is emptied is the cost accepted. sec 434. */
 #define FZN_NODE_NOTES_PARTNER_AGE_MS (30ull * 24u * 3600u * 1000u)
 
-/* The nodes a notes store admits besides this one: the nodes paired to it
- * and the nodes it pulls from -- `node/peer_persist.h`'s 64 and room for the
- * pulls besides. */
-#define FZN_NODE_NOTES_WRITERS 80u
+/* THE NODES A NOTES STORE ADMITS besides this one -- the nodes paired to it,
+ * the nodes it pulls from and the estate's members its pulls proved -- are
+ * as many as the estate holds, on the heap, sec 2074. They were a table of
+ * 80: past it an estate's members went unadmitted, their notes refused and
+ * their wrap keys asked for "unsupported", 583 times in one host's log at
+ * 300 hosts. */
 
 /* What `add import` reads at once: a Keep note's file, 1 MiB, and a KNotes
  * calendar, 16 MiB. A file past either is refused and named, not cut. */
@@ -182,13 +184,15 @@ typedef int (*fzn_node_notes_span_fn)(void *ctx, const uint8_t *root, uint64_t f
 typedef struct fzn_node_notes {
 	fzn_notes_store_t store;
 	fzn_notes_author_t author;
-	fzn_notes_writer_t admitted[FZN_NODE_NOTES_WRITERS + 1u];
-	size_t admitted_count;
+	/* ITSELF FIRST, then the rest, allocated (sec 2074): `admitted_room`
+	 * rows held, `fzn_node_notes_free` lets them go. */
+	fzn_notes_writer_t *admitted;
+	size_t admitted_count, admitted_room;
 	/* How many of `admitted` the node was opened with -- itself, its
 	 * peers and its pulls -- before any member proved by a chain. sec 445. */
 	size_t base_count;
-	/* The nodes this one pulls from, which a purge always asks. */
-	fzn_notes_writer_t pulls[FZN_NODE_NOTES_WRITERS];
+	/* The nodes this one pulls from, which a purge always asks; allocated. */
+	fzn_notes_writer_t *pulls;
 	size_t pull_count;
 	/* Where every note's content is sealed and opened, sec 514 -- the
 	 * node's shelf. Both NULL and no note can be written, nor read past
@@ -266,8 +270,9 @@ typedef struct fzn_node_notes {
  * Set up over the node's store, signing as `self` with `sign`, ids from
  * `rng`, admitting `self` and the `peer_count` keys in `peers`, and pulling
  * from the `pull_count` keys in `pulls`, which should be among `peers`.
- * MALFORMED past FZN_NODE_NOTES_WRITERS of either: a short set would refuse a
- * paired node's notes with nothing saying why.
+ * As many of either as are given, sec 2074; BACKEND when there is no memory
+ * for them. A struct opened before is let go with `fzn_node_notes_free`
+ * first.
  */
 fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_ops_t *store,
                                     const fzn_hash_ops_t *hash, const fzn_sign_ops_t *sign,
@@ -277,14 +282,17 @@ fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_o
                                     const uint8_t (*pulls)[FZN_PUBKEY_LEN], size_t pull_count,
                                     uint64_t (*now_ms)(void));
 
-/* WHAT IT ALLOCATED LET GO, sec 1877's word of what each peer holds whole; before a second
- * `fzn_node_notes_init`, which forgets where it was. No push may be under way. */
+/* WHAT IT ALLOCATED LET GO, sec 1877's word of what each peer holds whole and the writers
+ * (sec 2074); before a second `fzn_node_notes_init`, which forgets where it was. No push may
+ * be under way. */
 void fzn_node_notes_free(fzn_node_notes_t *notes);
 
 /* ADMIT THE ESTATE'S MEMBERS, proved by their chains (`node/members.h`):
- * the set becomes the one the node was opened with and these, each once, as
- * far as room allows. Replaces the members admitted before, so one revoked
- * since drops out. How many were added. sec 445. */
+ * the set becomes the one the node was opened with and these, each once.
+ * Replaces the members admitted before, so one revoked since drops out. How
+ * many were added. sec 445. Every one, however many (sec 2074): with no
+ * memory for more, the members admitted before are kept, and SIZE_MAX said
+ * for the caller to log. */
 size_t fzn_node_notes_admit_members(fzn_node_notes_t *notes, const uint8_t (*keys)[FZN_PUBKEY_LEN],
                                     size_t count);
 

@@ -153,7 +153,7 @@ SABOTAGES = [
 	(
 		"reach-grown-loses-its-ways",
 		"node/reach.c",
-		"\tif (r->pairs && r->cap)\n\t\tmemcpy(pairs, r->pairs, r->cap * sizeof(*pairs));\n\tmemset(pairs + r->cap, 0, (cap - r->cap) * sizeof(*pairs));\n",
+		"\tif (r->pairs && r->top)\n\t\tmemcpy(pairs, r->pairs, r->top * sizeof(*pairs));\n\tmemset(pairs + r->top, 0, (cap - r->top) * sizeof(*pairs));\n",
 		"\tmemset(pairs, 0, cap * sizeof(*pairs));\n",
 		"the table of ways grown is made empty, every host's way forgotten; reach_test -- sec 2066",
 	),
@@ -13236,8 +13236,8 @@ SABOTAGES = [
 	(
 		"members-pull-admits-only-on-proof",
 		"node/members.c",
-		"\t\t\tif (!proves(key, situ_base(h), hop_count, p->root,\n\t\t\t            p->capability, p->now, p->sign, p->revocations)\n\t\t\t    || p->count >= p->cap)",
-		"\t\t\tif (p->count >= p->cap)",
+		"\t\t\tif (!proves(key, situ_base(h), hop_count, p->root,\n\t\t\t            p->capability, p->now, p->sign, p->revocations)\n\t\t\t    || !members_room(p))",
+		"\t\t\tif (!members_room(p))",
 		"any key a peer names is admitted as a writer -- secs 445, 1394",
 	),
 	(
@@ -35650,6 +35650,48 @@ SABOTAGES = [
 		"\tp->digest.n = p->digest.total = read->n;\n",
 		"\tp->digest.n = p->digest.total = 0u;\n",
 		"a push begun from the digest its pull read offers nothing, and a peer behind is never pushed to; exchange_test -- sec 2067",
+	),
+	(
+		"notes-writers-past-eighty",
+		"node/notes.c",
+		"\tfor (i = 0; i < count && at < room; i++) {\n",
+		"\tfor (i = 0; i < count && at < room && at < 80u; i++) {\n",
+		"the writers a notes store admits stop at 80 again, and an estate's members past them have their notes refused; notes_test -- sec 2074",
+	),
+	(
+		"notes-writers-twice",
+		"node/notes.c",
+		"\t\tif (notes->admitted_count == notes->base_count\n\t\t    || memcmp(",
+		"\t\tif (1 || memcmp(",
+		"a member named by several peers is admitted once a peer, and the writers grow with every peer asked; notes_test -- sec 2074",
+	),
+	(
+		"members-pull-never-grows",
+		"node/members.c",
+		"\tif (!p->grown)\n\t\treturn 0;\n",
+		"\tif (1)\n\t\treturn 0;\n",
+		"a members pull keeps the room it began with, and every member past it is counted refused; admin_test -- sec 2074",
+	),
+	(
+		"journal-stream-found-by-scan",
+		"node/journal.c",
+		"\treturn fzn_journal_entry(&nj->journal, key, stream);\n",
+		"\tfor (size_t i = 0; i < nj->journal.used; i++)\n\t\tif (nj->journal.entries[i].stream == stream\n\t\t    && !memcmp(nj->journal.entries[i].issuer, key, FZN_PUBKEY_LEN))\n\t\t\treturn &nj->journal.entries[i];\n\treturn NULL;\n",
+		"a node's journal finds each stream by a scan of every entry again, and following an estate's streams each round is square in its size; node_journal_test -- sec 2074",
+	),
+	(
+		"reach-top-not-raised",
+		"node/reach.c",
+		"\tif (pick >= r->top)\n\t\tr->top = pick + 1u;\n",
+		"",
+		"a way learnt is past where every look reads to, and a host is never reached by it; reach_test -- sec 2074",
+	),
+	(
+		"round-members-not-grown",
+		"node/daemon.c",
+		"\t\tfzn_node_members_pull_grow(&rt->members, &rt->got, &rt->got_room);\n",
+		"",
+		"the round's members pull stops at 64, and the estate's members past it do not prove and are not admitted as writers; make scale-gate's refusal count -- sec 2074",
 	),
 	(
 		"sibling-walk-read-each-place",
