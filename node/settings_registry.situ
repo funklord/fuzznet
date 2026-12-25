@@ -110,6 +110,10 @@ registry node {
 		"how many hosts hold an archived segment before it is pruned";
 	"archive/erasure" : text [min_size = 3, max_size = 5, default = "4+2", unit = "data+parity pieces", scope = estate, display = advanced]
 		"how an archived segment is cut into pieces";
+	"weigh/stored" : count [min = 0, max = 1125899906842624, default = "10737418240", unit = "bytes", scope = estate, display = advanced]
+		"how much more a new retention rule may have the estate hold before it is refused unless forced";
+	"weigh/moved" : count [min = 0, max = 1125899906842624, default = "1073741824", unit = "bytes", scope = estate, display = advanced]
+		"how much more a new retention rule may have the estate's hosts move a day before it is refused unless forced";
 	"archive/gone" : duration [min = 1, max = 315360000, default = "14d", scope = estate, display = advanced]
 		"how long a keeper may be silent before its pieces are placed elsewhere";
 	"routing/public" : flag [default = "off", scope = estate, safe = lower, display = advertised]

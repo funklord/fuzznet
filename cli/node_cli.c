@@ -677,10 +677,13 @@ static const char *const usage_pieces[] = {
 	      "  group-earlier --group NAME --earlier on|off (whether a member added later gets\n"
 	      "                what retention still holds, earlier messages and files alike)\n"
 	      "  retention-list\n"
-	      "  retention-add --rule RULE | retention-remove --rule RULE\n"
-	      "                (how much this node keeps, by age, size or count: `keep * age\n"
-	      "                90d`, `prune messages size 1G`; every prune applies, any keep\n"
-	      "                protects what it covers)\n"
+	      "  retention-add --rule RULE [--estate] [--force] | retention-remove --rule RULE\n"
+	      "                [--estate]  (how much this node, or with --estate every host,\n"
+	      "                keeps, by age, size or count: `keep * age 90d`, `prune messages\n"
+	      "                size 1G`; every prune applies, any keep protects what it covers;\n"
+	      "                a rule past the estate's bounds is refused unless --force)\n"
+	      "  rule-weigh --rule RULE [--estate]  (what a retention rule would store and move\n"
+	      "                before it is added, nothing changed; 2 when it is too heavy)\n"
 	      "  object-add --name N [--value \"on off\"]    (a named object, an estate's: the\n"
 	      "                words it may hold, or any word)\n",
 	      "  hostup-hold --host H --name TAG --seconds S [--start EPOCH] [--every S]\n"
@@ -2430,6 +2433,7 @@ typedef struct cli_opts {
 	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach, notes-split */
 	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
+	int force, estate; /* retention-add past the estate's bounds, and the estate's rules: sec 2069 */
 	int help; /* --help after a command: its lines alone, sec 1982 */
 } cli_opts_t;
 
@@ -6395,11 +6399,70 @@ static int do_retention(const char *cmd, const cli_opts_t *o) {
 		return 2;
 	}
 	const int add = strcmp(cmd, "retention-add") == 0;
-	const int rc = add ? fzn_rpc_retention_add(&g_call, o->rule, strlen(o->rule))
-	                   : fzn_rpc_retention_remove(&g_call, o->rule, strlen(o->rule));
-	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* PAST THE ESTATE'S BOUNDS, sec 2069: the node refuses it, saying what it weighs, unless
+	 * --force says it is meant. The estate's rules with --estate. */
+	const int rc = add && o->force  ? fzn_rpc_rule_add_forced(&g_call, o->estate, o->rule, strlen(o->rule))
+	               : o->estate      ? fzn_rpc_rule_change(&g_call, 1, add, o->rule, strlen(o->rule))
+	               : add            ? fzn_rpc_retention_add(&g_call, o->rule, strlen(o->rule))
+	                                : fzn_rpc_retention_remove(&g_call, o->rule, strlen(o->rule));
+	if (rc != FZN_RPC_OK) {
+		if (add && !o->force && strncmp(g_call.error, "too heavy", 9) == 0)
+			say("retention-add: add it with --force to apply it anyway\n");
+		return call_failed(rc);
+	}
 	printf("%s: %s\n", add ? "added" : "removed", o->rule);
 	return 0;
+}
+
+/* BYTES SAID, as the node's refusal says them. */
+static const char *weigh_bytes(uint64_t n, char *out, size_t cap) {
+	static const char *const unit[] = {"KB", "MB", "GB", "TB", "PB", "EB"};
+	double v = (double)n;
+	int u = -1;
+	if (n < 1024u) {
+		snprintf(out, cap, "%llu bytes", (unsigned long long)n);
+		return out;
+	}
+	while (v >= 1024.0 && u < 5) {
+		v /= 1024.0;
+		u++;
+	}
+	snprintf(out, cap, v < 10.0 ? "%.1f %s" : "%.0f %s", v, unit[u]);
+	return out;
+}
+
+/* WHAT A RULE WOULD WEIGH, sec 2069: the estimate in lines, nothing changed. 0, or 2 where it
+ * is past the estate's bounds and `retention-add` would refuse it. */
+static int do_rule_weigh(const cli_opts_t *o) {
+	char a[24], b[24];
+	fzn_rpc_weigh_t w;
+	if (!o->rule) {
+		say("rule-weigh requires --rule RULE\n");
+		return 2;
+	}
+	const int rc = fzn_rpc_rule_weigh(&g_call, o->estate, o->rule, strlen(o->rule), &w);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!w.weighed) {
+		printf("not weighed: nothing of that kind is counted on this host yet\n");
+		return 0;
+	}
+	printf("reaches %llu of %llu hosts, %llu of %llu machines\n", (unsigned long long)w.reached_hosts,
+	       (unsigned long long)w.hosts, (unsigned long long)w.reached_machines, (unsigned long long)w.machines);
+	printf("held by one host it reaches: %s, now %s\n", weigh_bytes(w.here_then, a, sizeof a),
+	       weigh_bytes(w.here_now, b, sizeof b));
+	printf("held by the estate: %s, now %s\n", weigh_bytes(w.stored_then, a, sizeof a), weigh_bytes(w.stored_now, b, sizeof b));
+	printf("moved a day between hosts: %s, now %s\n", weigh_bytes(w.moved_then, a, sizeof a),
+	       weigh_bytes(w.moved_now, b, sizeof b));
+	if (w.grows_then || w.grows_now)
+		printf("growing without end: %s a day, now %s\n", weigh_bytes(w.grows_then, a, sizeof a),
+		       weigh_bytes(w.grows_now, b, sizeof b));
+	if (w.gone) printf("removed here at the next pass: %s\n", weigh_bytes(w.gone, a, sizeof a));
+	if (w.bound) printf("at most: it chooses lines, and was weighed as whole segments\n");
+	if (w.heavy)
+		printf("too heavy: past the estate's bounds of %s more held and %s more moved a day (weigh/stored, "
+		       "weigh/moved); retention-add refuses it without --force\n",
+		       weigh_bytes(w.stored_max, a, sizeof a), weigh_bytes(w.moved_max, b, sizeof b));
+	return w.heavy ? 2 : 0;
 }
 
 static int do_group_delete(const cli_opts_t *o) {
@@ -7998,6 +8061,10 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			o->private_tier = 1;
 		} else if (strcmp(argv[i], "--dismiss") == 0) {
 			o->dismiss = 1;
+		} else if (strcmp(argv[i], "--force") == 0) {
+			o->force = 1;
+		} else if (strcmp(argv[i], "--estate") == 0) {
+			o->estate = 1;
 		} else if (strcmp(argv[i], "--ids") == 0) {
 			o->ids = 1;
 		} else if (strcmp(argv[i], "--whole") == 0) {
@@ -8948,6 +9015,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "rule-list") == 0) return do_rule_list();
 	if (strcmp(cmd, "rule-remove") == 0) return do_rule_remove(o);
 	if (strcmp(cmd, "rule-why") == 0) return do_rule_why(o);
+	if (strcmp(cmd, "rule-weigh") == 0) return do_rule_weigh(o);
 	if (strcmp(cmd, "rule-default") == 0) return do_rule_default(o);
 	if (strcmp(cmd, "rule-member") == 0) return do_rule_member(o);
 	if (strcmp(cmd, "deploy") == 0) return fzn_cli_deploy(&g_call, o->host, o->value, stdout, stderr);

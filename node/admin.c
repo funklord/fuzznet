@@ -2032,17 +2032,37 @@ static void collect_rule(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t r
 	l->rules[l->n++] = rule;
 }
 
+/* `force RULE`, sec 2069: the person's word that a rule weighed too heavy
+ * is meant. The word is taken off `*rest`; 1 where it was there. A rule's
+ * first word is its kind, so no rule begins `force`. */
+static int forced(const uint8_t **rest, size_t *rest_len)
+{
+	if (*rest_len < 6u || memcmp(*rest, "force ", 6u) != 0)
+		return 0;
+	*rest += 6;
+	*rest_len -= 6u;
+	return 1;
+}
+
 static size_t change_retention(fzn_node_admin_t *admin, int add, const uint8_t *rest,
                                size_t rest_len, char *reply, size_t cap)
 {
 	fzn_retain_rule_t rule;
 	fzn_log_rules_err_t err;
+	const int force = add && forced(&rest, &rest_len);
 
 	if (!rest_len || fzn_retain_parse((const char *)rest, rest_len, &rule) != FZN_RETAIN_OK)
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED,
 		                   "prune|keep PROGRAM|* [level=LETTERS] [subsystem=PATH] "
 		                   "age|size|count N, or prune|keep messages [contact=KEY] "
 		                   "age|size|count N");
+	/* TOO HEAVY, unless forced: refused with what it would weigh. */
+	if (add && !force && admin->weigh) {
+		const size_t n = admin->weigh(admin->weigh_ctx, 0, &rule, reply, cap);
+
+		if (n)
+			return n;
+	}
 	/* AS THIS HOST'S SETTING, sec 541, where this node keeps settings: an
 	 * admin's node then holds it too, and may set it. A removal also takes
 	 * the rule out of the store's older rows, where it may still be. */
@@ -2143,12 +2163,19 @@ static size_t change_estate_retention(fzn_node_admin_t *admin, int add, const ui
 {
 	fzn_retain_rule_t rule;
 	fzn_node_roots_err_t err;
+	const int force = add && forced(&rest, &rest_len);
 
 	if (!rest_len || fzn_retain_parse((const char *)rest, rest_len, &rule) != FZN_RETAIN_OK)
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED,
 		                   "prune|keep PROGRAM|* [level=LETTERS] [subsystem=PATH] "
 		                   "age|size|count N, or prune|keep messages [contact=KEY] "
 		                   "age|size|count N");
+	if (add && !force && admin->weigh) {
+		const size_t n = admin->weigh(admin->weigh_ctx, 1, &rule, reply, cap);
+
+		if (n)
+			return n;
+	}
 	/* AS THE ESTATE'S SETTING, sec 541, where this node keeps settings: its
 	 * rank, a root's or an admin's, is judged as any setting's is. A rule
 	 * only the older records hold is removed the older way, below. */

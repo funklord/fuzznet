@@ -228,6 +228,7 @@
 #include <dirent.h>
 #include <arpa/inet.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <signal.h>
@@ -973,6 +974,12 @@ static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char
 static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+/* `get weigh`, what a retention rule would weigh, sec 2069; and the same asked in binary, and
+ * before a rule is added. */
+static size_t weigh_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static int local_weigh(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len);
+struct fzn_retain_rule;
+static size_t weigh_refuse(void *ctx, int estate, const struct fzn_retain_rule *rule, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* `get load`, sec 2053: this machine's, in text, as a visitor asks it. */
@@ -1168,6 +1175,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `add rule`, `list rule`, `remove rule`, sec 1871. */
 	if (!n)
 		n = rule_local(origin, request, reply, reply_cap);
+	/* `get weigh retention|estate-retention RULE`, sec 2069. */
+	if (!n)
+		n = weigh_local(origin, request, reply, reply_cap);
 	/* `get`, `set` and `list contact-check`, sec 1873. */
 	if (!n)
 		n = contact_check_local(origin, request, reply, reply_cap);
@@ -37154,6 +37164,8 @@ static int local_settings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return local_setting(fd, origin, msg, len);
 	if (len >= 2u && msg[1] >= FZN_SETTINGS_LOCAL_OP_RULES && msg[1] <= FZN_SETTINGS_LOCAL_OP_RULE_REMOVE)
 		return local_rules(fd, origin, msg, len);
+	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_RULE_WEIGH)
+		return local_weigh(fd, origin, msg, len);
 	(void)fzn_node_decisions_binary(&node_records, msg, len, local_put, &fd);
 	return 0;
 }
@@ -47076,6 +47088,384 @@ static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char
 	say(FZN_ENTRY_NOTE, "node/visit", "the estate's rule %s %s", key + sizeof(FZN_RULE_KEY_PREFIX) - 1u,
 	    request->parsed == FZN_VERB_ADD ? "made" : "ended");
 	return (size_t)snprintf(reply, cap, "ok %s\n", key + sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+}
+
+/* ---- what a retention rule weighs, sec 2069 ----------------------------- */
+
+/* THE ESTATE'S BOUNDS: a rule adding more than these, stored across the estate or moved between
+ * its hosts a day, is refused unless it is added with `force`. */
+#define WEIGH_STORED_KEY "weigh/stored"
+#define WEIGH_MOVED_KEY "weigh/moved"
+#define WEIGH_STORED_DEFAULT (10ull << 30)
+#define WEIGH_MOVED_DEFAULT (1ull << 30)
+
+/* WHAT A RULE WEIGHS, `get weigh` and the weigh_row's fields. */
+typedef struct weighed {
+	unsigned data;
+	int weighed, bound, heavy;
+	uint64_t hosts, machines, reached_hosts, reached_machines;
+	uint64_t here_now, here_then, stored_now, stored_then, moved_now, moved_then, grows_now, grows_then, gone;
+	uint64_t stored_max, moved_max;
+} weighed_t;
+
+#ifdef FZN_LOG_FILE_ON
+/* ONE HOST'S SERIES SUMMED: every program of every directory a rule reaches, and what comes in
+ * a day for the copies kept. */
+struct weigh_sum {
+	uint64_t kept_now, kept_then, steady_now, steady_then, grows_now, grows_then, in_now, in_then, rate;
+	int bound;
+};
+
+static uint64_t sat_add(uint64_t a, uint64_t b) { return UINT64_MAX - a < b ? UINT64_MAX : a + b; }
+
+static uint64_t sat_mul(uint64_t a, uint64_t b) { return b && a > UINT64_MAX / b ? UINT64_MAX : a * b; }
+
+static void weigh_add(struct weigh_sum *sum, const fzn_retain_weight_t *w, uint64_t times)
+{
+	sum->kept_now = sat_add(sum->kept_now, sat_mul(w->kept_now, times));
+	sum->kept_then = sat_add(sum->kept_then, sat_mul(w->kept_then, times));
+	sum->steady_now = sat_add(sum->steady_now, sat_mul(w->steady_now, times));
+	sum->steady_then = sat_add(sum->steady_then, sat_mul(w->steady_then, times));
+	sum->grows_now = sat_add(sum->grows_now, sat_mul(w->grows_now, times));
+	sum->grows_then = sat_add(sum->grows_then, sat_mul(w->grows_then, times));
+	/* A COPY IS FETCHED ONLY WHERE THE RULES KEEP IT (sec 566): its source's rate comes in a
+	 * day while they keep any of it. */
+	if (w->steady_now || w->grows_now)
+		sum->in_now = sat_add(sum->in_now, sat_mul(w->rate, times));
+	if (w->steady_then || w->grows_then)
+		sum->in_then = sat_add(sum->in_then, sat_mul(w->rate, times));
+	sum->rate = sat_add(sum->rate, sat_mul(w->rate, times));
+	sum->bound |= w->bound;
+}
+
+/* ONE DIRECTORY'S PROGRAMS weighed under `now` and `then`, `times` over -- `own` this host's
+ * own log, whose programs `log_programs` names. Nothing read but names and sizes. */
+static void weigh_dir(const char *dir, int own, const fzn_retain_rule_t *now, size_t n_now,
+                      const fzn_retain_rule_t *then, size_t n_then, uint64_t times, struct weigh_sum *sum)
+{
+	static char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
+	size_t n_programs = 0, p, n;
+
+	if (own)
+		n_programs = log_programs(programs);
+	else if (fzn_logger_programs(dir, programs, FZND_LOG_PROGRAMS_MAX, &n_programs) != FZN_LOGGER_OK)
+		return;
+	for (p = 0; p < n_programs; p++) {
+		fzn_retain_segment_t *segs = NULL;
+		fzn_retain_weight_t w;
+
+		if (fzn_logger_segments(dir, programs[p], &segs, &n) != FZN_LOGGER_OK)
+			continue;
+		if (fzn_retain_weigh(programs[p], segs, n, 0u, dlog.flag_segment, now, n_now, then, n_then, log_now_us(), &w)
+		    == FZN_RETAIN_OK)
+			weigh_add(sum, &w, times);
+		else
+			say(FZN_ENTRY_DEBUG, "log/weigh", "the segments of %s in %s would not weigh", programs[p], dir);
+		free(segs);
+	}
+}
+#endif
+
+/* WHAT `rule` WEIGHS, added to this host's rules or (`estate`) the estate's: the rules in force
+ * now against the same with it, over what this host holds and what the estate's list of hosts
+ * says. THIS HOST STANDS IN for every host the rule reaches -- the same logs, written as fast,
+ * under the same rules -- since no host here knows another's sizes yet. 0 where the rules would
+ * not read. */
+static int weigh_rule(int estate, const fzn_retain_rule_t *rule, weighed_t *out)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX + 1u];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	memset(out, 0, sizeof(*out));
+	out->data = (unsigned)rule->data;
+	out->hosts = out->machines = 1u;
+	out->stored_max = WEIGH_STORED_DEFAULT;
+	out->moved_max = WEIGH_MOVED_DEFAULT;
+	if (node_settings.estate
+	    && fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)WEIGH_STORED_KEY,
+	                             sizeof(WEIGH_STORED_KEY) - 1u, value, &len, &rank)
+	    && len && len <= 20u) {
+		value[len] = '\0';
+		out->stored_max = strtoull((const char *)value, NULL, 10);
+	}
+	len = 0;
+	if (node_settings.estate
+	    && fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)WEIGH_MOVED_KEY,
+	                             sizeof(WEIGH_MOVED_KEY) - 1u, value, &len, &rank)
+	    && len && len <= 20u) {
+		value[len] = '\0';
+		out->moved_max = strtoull((const char *)value, NULL, 10);
+	}
+	/* WHOM IT REACHES: the estate's hosts as `list sibling` names them and the machines they run
+	 * on, a host whose machine is not known counted as its own; for this host's rules, this
+	 * host. */
+	if (estate) {
+		uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, (*seen)[MACHINE_LEN] = NULL, (*reached)[MACHINE_LEN] = NULL;
+		size_t n = 0, i, k, n_seen = 0, n_reached = 0;
+
+		if (siblings_gather(&hosts, &n) && n) {
+			seen = calloc(n, sizeof(*seen));
+			reached = calloc(n, sizeof(*reached));
+			out->hosts = out->machines = 0;
+			for (i = 0; i < n; i++) {
+				uint8_t m[MACHINE_LEN];
+				const int known = machine_of(hosts[i], m);
+				const int reaches = fzn_retain_reaches(rule, hosts[i], known ? m : NULL);
+
+				out->hosts++;
+				out->reached_hosts += (uint64_t)(reaches != 0);
+				if (!known) {
+					out->machines++;
+					out->reached_machines += (uint64_t)(reaches != 0);
+					continue;
+				}
+				for (k = 0; seen && k < n_seen && memcmp(seen[k], m, MACHINE_LEN) != 0; k++)
+					;
+				if (seen && k == n_seen) {
+					memcpy(seen[n_seen++], m, MACHINE_LEN);
+					out->machines++;
+				}
+				for (k = 0; reached && k < n_reached && memcmp(reached[k], m, MACHINE_LEN) != 0; k++)
+					;
+				if (reaches && reached && k == n_reached) {
+					memcpy(reached[n_reached++], m, MACHINE_LEN);
+					out->reached_machines++;
+				}
+			}
+			free(seen);
+			free(reached);
+		} else {
+			out->reached_hosts = out->reached_machines = (uint64_t)(fzn_retain_reaches(rule, routing_self, here_machine()) != 0);
+		}
+	} else {
+		out->reached_hosts = out->reached_machines = (uint64_t)(fzn_retain_reaches(rule, dlog.has_host ? dlog.host : NULL, here_machine()) != 0);
+	}
+#ifdef FZN_LOG_FILE_ON
+	if (rule->data == FZN_RETAIN_LOG && dlog.on) {
+		static fzn_retain_rule_t all[FZN_RETAIN_RULES_MAX + 1u], now[FZN_RETAIN_RULES_MAX], then[FZN_RETAIN_RULES_MAX],
+		        src_now[FZN_RETAIN_RULES_MAX], src_then[FZN_RETAIN_RULES_MAX];
+		const uint8_t *self = dlog.has_host ? dlog.host : NULL;
+		struct weigh_sum sum;
+		fzn_retain_rule_t loose = *rule;
+		size_t n_all, n_now, n_then;
+		char dir[FZN_LOGGER_PATH_MAX + 96u];
+
+		memset(&sum, 0, sizeof(sum));
+		/* AS ON A HOST IT REACHES: its scope taken off, so this host stands in. */
+		loose.has_host = loose.has_machine = 0;
+		n_all = gather_rules(all);
+		if (n_all < FZN_RETAIN_RULES_MAX)
+			all[n_all] = loose;
+		if (loose.copy && !loose.archived) {
+			/* COPIES OF OTHER HOSTS' LOGS (secs 483, 487): each source held here weighed
+			 * under the copy rules naming it or none; a source not held yet weighed by this
+			 * host's own log, standing in. */
+			static const uint8_t none[FZN_PUBKEY_LEN];
+			uint64_t sources = loose.has_source ? 1u : (out->hosts > 1u ? out->hosts - 1u : 1u), held = 0;
+			struct dirent *e;
+			DIR *d;
+
+			n_now = fzn_retain_select_copies(all, n_all, self, here_machine(), now);
+			n_then = fzn_retain_select_copies(all, n_all + (n_all < FZN_RETAIN_RULES_MAX), self, here_machine(), then);
+			(void)snprintf(dir, sizeof(dir), "%s/copy", dlog.logger.dir);
+			if ((d = opendir(dir)) != NULL) {
+				while ((e = readdir(d)) != NULL) {
+					uint8_t source[FZN_PUBKEY_LEN];
+					char sub[sizeof(dir)];
+
+					if (strlen(e->d_name) != 64u || !unhex32((const uint8_t *)e->d_name, 64u, source)
+					    || (loose.has_source && memcmp(source, loose.source, FZN_PUBKEY_LEN) != 0)
+					    || snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub))
+						continue;
+					weigh_dir(sub, 0, src_now, fzn_retain_select_source(now, n_now, source, src_now), src_then,
+					          fzn_retain_select_source(then, n_then, source, src_then), 1u, &sum);
+					held++;
+				}
+				(void)closedir(d);
+			}
+			if (held < sources)
+				weigh_dir(dlog.logger.dir, 1,
+				          src_now, fzn_retain_select_source(now, n_now, loose.has_source ? loose.source : none, src_now),
+				          src_then, fzn_retain_select_source(then, n_then, loose.has_source ? loose.source : none, src_then),
+				          sources - held, &sum);
+		} else if (loose.archived) {
+#ifdef FZN_LOG_PACK_ON
+			/* THE ARCHIVE (sec 589): this host's fossils, whole. Its copies' fossils are
+			 * not weighed yet. */
+			n_now = fzn_retain_select_archived(all, n_all, self, here_machine(), now);
+			n_then = fzn_retain_select_archived(all, n_all + (n_all < FZN_RETAIN_RULES_MAX), self, here_machine(), then);
+			archive_where(dir, sizeof(dir));
+			if (!loose.copy)
+				weigh_dir(dir, 0, now, n_now, then, n_then, 1u, &sum);
+#endif
+		} else {
+			/* THIS HOST'S OWN LOG, every program in it. */
+			n_now = fzn_retain_select_here(all, n_all, self, here_machine(), now);
+			n_then = fzn_retain_select_here(all, n_all + (n_all < FZN_RETAIN_RULES_MAX), self, here_machine(), then);
+			weigh_dir(dlog.logger.dir, 1, now, n_now, then, n_then, 1u, &sum);
+		}
+		out->weighed = n_all < FZN_RETAIN_RULES_MAX;
+		out->bound = sum.bound;
+		out->here_now = sum.steady_now;
+		out->here_then = sum.steady_then;
+		/* THE ESTATE: every host as this one now, and the hosts reached as this one would be. */
+		out->stored_now = sat_mul(sum.steady_now, out->hosts);
+		out->stored_then = sum.steady_then >= sum.steady_now
+		                           ? sat_add(out->stored_now, sat_mul(sum.steady_then - sum.steady_now, out->reached_hosts))
+		                   : sat_mul(sum.steady_now - sum.steady_then, out->reached_hosts) > out->stored_now
+		                           ? 0u
+		                           : out->stored_now - sat_mul(sum.steady_now - sum.steady_then, out->reached_hosts);
+		out->grows_now = sat_mul(sum.grows_now, out->hosts);
+		out->grows_then = sum.grows_then >= sum.grows_now
+		                          ? sat_add(out->grows_now, sat_mul(sum.grows_then - sum.grows_now, out->reached_hosts))
+		                          : out->grows_now - (sat_mul(sum.grows_now - sum.grows_then, out->reached_hosts) > out->grows_now
+		                                                      ? out->grows_now
+		                                                      : sat_mul(sum.grows_now - sum.grows_then, out->reached_hosts));
+		out->moved_now = sat_mul(sum.in_now, out->hosts);
+		out->moved_then = sum.in_then >= sum.in_now
+		                          ? sat_add(out->moved_now, sat_mul(sum.in_then - sum.in_now, out->reached_hosts))
+		                          : out->moved_now - (sat_mul(sum.in_now - sum.in_then, out->reached_hosts) > out->moved_now
+		                                                      ? out->moved_now
+		                                                      : sat_mul(sum.in_now - sum.in_then, out->reached_hosts));
+		/* AT ONCE HERE, where it reaches this host. */
+		if (fzn_retain_reaches(rule, self, here_machine()) && sum.kept_now > sum.kept_then)
+			out->gone = sum.kept_now - sum.kept_then;
+		out->heavy = (out->stored_then > out->stored_now && out->stored_then - out->stored_now > out->stored_max)
+		             || (out->moved_then > out->moved_now && out->moved_then - out->moved_now > out->moved_max)
+		             || (out->grows_then > out->grows_now && sat_mul(out->grows_then - out->grows_now, 365u) > out->stored_max);
+		say(FZN_ENTRY_DEBUG, "log/weigh",
+		    "a rule weighed: %" PRIu64 " of %" PRIu64 " hosts reached, %" PRIu64 " to %" PRIu64 " bytes stored, %" PRIu64
+		    " to %" PRIu64 " moved a day, %" PRIu64 " to %" PRIu64 " grown a day, %" PRIu64 " gone here at once%s%s",
+		    out->reached_hosts, out->hosts, out->stored_now, out->stored_then, out->moved_now, out->moved_then, out->grows_now,
+		    out->grows_then, out->gone, out->bound ? ", a bound" : "", out->heavy ? ", heavy" : "");
+	}
+#endif
+	return 1;
+}
+
+/* BYTES IN WORDS: "312 bytes", "4.2 MB", "12 GB". */
+static const char *weigh_bytes(uint64_t n, char *out, size_t cap)
+{
+	static const char *const unit[] = { "KB", "MB", "GB", "TB", "PB", "EB" };
+	double v = (double)n;
+	int u = -1;
+
+	if (n < 1024u) {
+		(void)snprintf(out, cap, "%" PRIu64 " bytes", n);
+		return out;
+	}
+	while (v >= 1024.0 && u < 5) {
+		v /= 1024.0;
+		u++;
+	}
+	(void)snprintf(out, cap, v < 10.0 ? "%.1f %s" : "%.0f %s", v, unit[u]);
+	return out;
+}
+
+/* THE ESTIMATE IN WORDS, as a refusal and the command line say it. */
+static size_t weigh_words(const weighed_t *w, char *out, size_t cap)
+{
+	char a[24], b[24], c[24];
+	size_t n = 0;
+
+	if (!w->weighed)
+		return (size_t)snprintf(out, cap, "not weighed: nothing of that kind is counted here yet");
+	n += (size_t)snprintf(out + n, cap - n, "on %" PRIu64 " of %" PRIu64 " hosts, the estate would hold %s where it holds %s",
+	                      w->reached_hosts, w->hosts, weigh_bytes(w->stored_then, a, sizeof(a)),
+	                      weigh_bytes(w->stored_now, b, sizeof(b)));
+	if (n < cap && (w->moved_then || w->moved_now))
+		n += (size_t)snprintf(out + n, cap - n, ", and move %s a day between hosts where it moves %s",
+		                      weigh_bytes(w->moved_then, a, sizeof(a)), weigh_bytes(w->moved_now, b, sizeof(b)));
+	if (n < cap && w->grows_then)
+		n += (size_t)snprintf(out + n, cap - n, ", growing %s a day without end", weigh_bytes(w->grows_then, c, sizeof(c)));
+	if (n < cap && w->bound)
+		n += (size_t)snprintf(out + n, cap - n, " (at most: it chooses lines, weighed as whole segments)");
+	return n < cap ? n : cap - 1u;
+}
+
+/* `add retention|estate-retention RULE` ASKED FIRST (node/admin.h's weigh hook): refused with the
+ * estimate where it passes the estate's bounds. */
+static size_t weigh_refuse(void *ctx, int estate, const struct fzn_retain_rule *rule, char *reply, size_t cap)
+{
+	char words[512], a[24], b[24];
+	weighed_t w;
+
+	(void)ctx;
+	if (!weigh_rule(estate, rule, &w) || !w.heavy)
+		return 0;
+	(void)weigh_words(&w, words, sizeof(words));
+	say(FZN_ENTRY_NOTE, "log/weigh", "a retention rule refused as too heavy: %s", words);
+	return (size_t)snprintf(reply, cap,
+	                        "error too heavy: %s; past the estate's bounds of %s more held and %s more moved a day "
+	                        "(weigh/stored, weigh/moved). Add it with force to apply it anyway.\n",
+	                        words, weigh_bytes(w.stored_max, a, sizeof(a)), weigh_bytes(w.moved_max, b, sizeof(b)));
+}
+
+/* `get weigh retention|estate-retention RULE`: what the rule would weigh, nothing changed --
+ * `ok DATA WEIGHED BOUND HEAVY HOSTS MACHINES REACHED_HOSTS REACHED_MACHINES HERE_NOW HERE_THEN
+ * STORED_NOW STORED_THEN MOVED_NOW MOVED_THEN GROWS_NOW GROWS_THEN GONE STORED_MAX MOVED_MAX`,
+ * this node's own user's. */
+static size_t weigh_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n;
+	fzn_retain_rule_t rule;
+	weighed_t got;
+	int estate;
+
+	if (!request || request->parsed != FZN_VERB_GET || !at || !next_word(&at, &left, &w, &n) || n != 5u
+	    || memcmp(w, "weigh", 5u) != 0)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied what a rule weighs is this node's own user's\n");
+	if (!next_word(&at, &left, &w, &n) || !((n == 9u && !memcmp(w, "retention", 9u)) || (n == 16u && !memcmp(w, "estate-retention", 16u))))
+		return (size_t)snprintf(reply, cap, "malformed get weigh retention|estate-retention RULE\n");
+	estate = n == 16u;
+	while (left && *at == ' ')
+		at++, left--;
+	if (!left || fzn_retain_parse((const char *)at, left, &rule) != FZN_RETAIN_OK)
+		return (size_t)snprintf(reply, cap, "malformed not a retention rule\n");
+	if (!weigh_rule(estate, &rule, &got))
+		return (size_t)snprintf(reply, cap, "error the rules would not read\n");
+	return (size_t)snprintf(reply, cap,
+	                        "ok %u %d %d %d %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+	                        " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+	                        got.data, got.weighed, got.bound, got.heavy, got.hosts, got.machines, got.reached_hosts,
+	                        got.reached_machines, got.here_now, got.here_then, got.stored_now, got.stored_then, got.moved_now,
+	                        got.moved_then, got.grows_now, got.grows_then, got.gone, got.stored_max, got.moved_max);
+}
+
+/* THE SAME IN BINARY (settings_local's rule_weigh): a weigh_row, then a STATUS. */
+static int local_weigh(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	uint8_t row[160], out[200];
+	uint32_t row_len = 0, o = 0;
+	fzn_retain_rule_t rule;
+	situ_msg_t m;
+	situ_view_t v, b;
+	weighed_t w;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK || fzn_settings_local_message_body_rule_weigh_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a settings request"), 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "what a rule weighs is this node's own user's"), 0;
+	if (fzn_retain_parse((const char *)fzn_settings_local_rule_change_rule_ptr(b), fzn_settings_local_rule_change_rule_len(b), &rule)
+	    != FZN_RETAIN_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a retention rule"), 0;
+	if (!weigh_rule(fzn_settings_local_rule_change_estate_get(b), &rule, &w))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the rules would not read"), 0;
+	if (fzn_settings_local_weigh_row_build(row, sizeof(row), (uint8_t)w.data, (uint8_t)w.weighed, (uint8_t)w.bound,
+	                                       (uint8_t)w.heavy, w.hosts, w.machines, w.reached_hosts, w.reached_machines,
+	                                       w.here_now, w.here_then, w.stored_now, w.stored_then, w.moved_now, w.moved_then,
+	                                       w.grows_now, w.grows_then, w.gone, w.stored_max, w.moved_max, &row_len)
+	            != SITU_OK
+	    || fzn_settings_local_message_build_weigh_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &o) != SITU_OK
+	    || !local_put(&fd, out, o))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
 /* WHOSE LOGINS MAY VISIT HERE: 1 with the audience, or 0 and "" where no door
@@ -57730,6 +58120,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			admin.address_ctx = identity.pubkey;
 #endif
 			running_admin = &admin;
+			/* A RETENTION RULE WEIGHED BEFORE IT IS ADDED, sec 2069. */
+			admin.weigh = weigh_refuse;
 			admin.revocations = &revoked;
 			admin.authority = my_authority;
 			admin.roots = &estate_roots;

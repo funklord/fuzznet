@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""What a retention rule weighs, seen before it is added, and a heavy one refused: `make
+livecheck`, sec 2069.
+
+    a  A and B, two hosts of one estate; A's log holds a fixture program's ten days of
+       segments, one an hour, as a busy daemon's are
+    b  `get weigh` of `prune fixture age 3d` says what goes at once and what is held in the
+       long run, and both reach the estate's two hosts; scoped to B, one
+    c  the rule added, A's next pass removes what the weighing said, within a factor of 1.25,
+       and holds what it said in the long run, within the same
+    d  the estate's bound lowered: `keep fixture age 3650d` for every host is too heavy --
+       refused by `add estate-retention` saying the estimate, by the command line, which says
+       to force it, and `rule-weigh` exits 2 -- and added with force
+
+BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import random
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import command, daemon, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 300.0
+WHO = ("a", "b")
+HOUR_US = 3600 * 1000000
+FIELDS = ("data", "weighed", "bound", "heavy", "hosts", "machines", "reached_hosts", "reached_machines",
+          "here_now", "here_then", "stored_now", "stored_then", "moved_now", "moved_then", "grows_now",
+          "grows_then", "gone", "stored_max", "moved_max")
+
+
+def near(estimate, measured):
+	"""Within a factor of 1.25 either way: the estimate's stated accuracy."""
+	return estimate * 4 <= measured * 5 and measured * 4 <= estimate * 5
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_weigh.py PATH_TO_FAULTS_FUZZNETD PATH_TO_FUZZNET", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	fuzznet = os.path.abspath(argv[2])
+	run.started = []
+	# A ROUND EVERY TWO SECONDS, so a rule added applies at once: the faults build reads it.
+	os.environ["FZN_TUNE_PULL_EVERY"] = "2"
+	base = free_slot(61900, 2, 140, 2)
+	port = {k: str(base + i) for i, k in enumerate(WHO)}
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in WHO}
+		socks = {k: os.path.join(sock_dir, k) for k in WHO}
+		logs = {k: os.path.join(scratch, "log-" + k) for k in WHO}
+		started = {}
+
+		def said(who, line):
+			return ask(socks[who], line).strip()
+
+		def does(who, line):
+			got = said(who, line)
+			if not got.startswith("ok"):
+				raise failed("%s answered %r to %r" % (who, got[:300], line[:80]))
+			return got
+
+		def until(what, test, within=60.0):
+			end = time.monotonic() + within
+			while True:
+				try:
+					if test():
+						return
+				except (OSError, IndexError, ValueError):
+					pass
+				if time.monotonic() > end:
+					raise failed(what)
+				time.sleep(0.25)
+
+		def weigh(who, scope, rule):
+			got = does(who, "get weigh %s %s" % (scope, rule)).split()[1:]
+			if len(got) != len(FIELDS):
+				raise failed("get weigh answered %d fields, not %d: %r" % (len(got), len(FIELDS), got))
+			return dict(zip(FIELDS, (int(v) for v in got)))
+
+		def cli(who, *args):
+			return subprocess.run([fuzznet, *args, "--node-socket", socks[who]], capture_output=True, text=True,
+			                      timeout=60)
+
+		def fixture_held():
+			"""The fixture's segments still in A's log, by their closing time: plain or packed."""
+			held = set()
+			for name in os.listdir(logs["a"]):
+				if name.startswith("fixture.") and (name.endswith(".log") or name.endswith(".log.zst")):
+					held.add(int(name.split(".")[1]))
+			return held
+
+		try:
+			# a: the fixture, written before A starts: ten days of hourly segments, a fifth either
+			# way of 80 KB, the newest closed an hour ago.
+			os.mkdir(logs["a"])
+			rng = random.Random(2069)
+			now_us = int(time.time() * 1000000)
+			sizes = {}
+			for h in range(240):
+				closed = now_us - (240 - h) * HOUR_US
+				sizes[closed] = rng.randint(65536, 98304)
+				with open(os.path.join(logs["a"], "fixture.%d.4242.log" % closed), "wb") as f:
+					f.write(rng.randbytes(sizes[closed]))
+			for who in WHO:
+				os.environ["FZN_MACHINE_ID"] = "weigh-" + who
+				os.mkdir(dirs[who])
+				if who == "a":
+					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]],
+				                      log_dir=logs[who])
+			does("a", "set setting host net/address 127.0.0.1 " + port["a"])
+			root = said("a", "get identity").split()[2]
+			code = does("a", "add invite delegable").split()[1]
+			until("b's asking to join was not taken", lambda: said("b", "add join " + code).startswith("ok"), 20.0)
+			until("b never joined", lambda: said("b", "get identity").split()[2] == root, 90.0)
+			key_b = said("b", "get identity").split()[1]
+			until("a never counted b among the estate's hosts",
+			      lambda: weigh("a", "estate-retention", "prune fixture age 3d")["hosts"] == 2, 60.0)
+			print("livecheck: a: two hosts, A's log holding ten days of a fixture's segments")
+
+			# b: weighed, nothing changed.
+			rule = "prune fixture age 3d"
+			w = weigh("a", "estate-retention", rule)
+			held = sum(sizes.values())
+			older = sum(b for t, b in sizes.items() if now_us - t > 3 * 24 * HOUR_US)
+			if not w["weighed"] or w["reached_hosts"] != 2 or w["heavy"] or w["bound"]:
+				raise failed("b: the weighing of %r: %r" % (rule, w))
+			if not near(w["gone"], older):
+				raise failed("b: %d bytes said to go at once, where %d of the fixture are past three days" % (
+				             w["gone"], older))
+			if w["grows_then"] >= w["grows_now"] or w["stored_then"] >= w["stored_now"]:
+				raise failed("b: a prune weighed as holding no less: %r" % w)
+			if w["stored_now"] - w["stored_then"] != 2 * (w["here_now"] - w["here_then"]):
+				raise failed("b: both hosts not counted alike: %r" % w)
+			if len(fixture_held()) != 240:
+				raise failed("b: weighing removed something")
+			scoped = weigh("a", "estate-retention", "prune fixture host=%s age 3d" % key_b)
+			if scoped["reached_hosts"] != 1 or scoped["gone"]:
+				raise failed("b: a rule for B alone weighed as %r" % scoped)
+			print("livecheck: b: %d of %d bytes said to go at once, both hosts reached, one when scoped to B" % (
+			      w["gone"], held))
+
+			# c: added, and A's pass does what the weighing said.
+			does("a", "add retention " + rule)
+			until("c: A's pass never removed the fixture's old segments",
+			      lambda: len(fixture_held()) <= 74, 60.0)
+			kept = fixture_held()
+			gone = sum(b for t, b in sizes.items() if t not in kept)
+			kept_bytes = held - gone
+			if not near(w["gone"], gone):
+				raise failed("c: %d bytes went, where the weighing said %d" % (gone, w["gone"]))
+			if not near(w["here_then"], kept_bytes):
+				raise failed("c: %d bytes held, where the weighing said %d in the long run" % (
+				             kept_bytes, w["here_then"]))
+			print("livecheck: c: %d bytes went (weighed %d) and %d are held (weighed %d)" % (
+			      gone, w["gone"], kept_bytes, w["here_then"]))
+
+			# d: a heavy one, past a bound lowered to a megabyte.
+			does("a", "set setting estate weigh/stored 1048576")
+			until("d: the bound never took", lambda: weigh("a", "estate-retention", "keep fixture age 3650d")["stored_max"]
+			      == 1048576, 30.0)
+			heavy = "keep fixture age 3650d"
+			w = weigh("a", "estate-retention", heavy)
+			if not w["heavy"]:
+				raise failed("d: ten years kept on every host not heavy: %r" % w)
+			got = said("a", "add estate-retention " + heavy)
+			if not got.startswith("error too heavy:") or "force" not in got:
+				raise failed("d: a heavy rule answered %r" % got[:300])
+			if heavy in said("a", "list estate-retention").replace("%20", " "):
+				raise failed("d: the refused rule stands")
+			r = cli("a", "rule-weigh", "--rule", heavy, "--estate")
+			if r.returncode != 2 or "too heavy" not in r.stdout:
+				raise failed("d: rule-weigh ended %d: %r" % (r.returncode, (r.stdout + r.stderr)[:300]))
+			r = cli("a", "retention-add", "--rule", heavy, "--estate")
+			if r.returncode == 0 or "--force" not in r.stderr:
+				raise failed("d: retention-add of a heavy rule ended %d: %r" % (r.returncode, (r.stdout + r.stderr)[:300]))
+			r = cli("a", "retention-add", "--rule", heavy, "--estate", "--force")
+			if r.returncode != 0:
+				raise failed("d: retention-add --force ended %d: %r" % (r.returncode, (r.stdout + r.stderr)[:300]))
+			if heavy not in said("a", "list estate-retention").replace("%20", " "):
+				raise failed("d: the forced rule does not stand")
+			print("livecheck: d: a heavy rule refused with its estimate, rule-weigh exits 2, and --force adds it")
+			print("livecheck: what a rule weighs: passed")
+		except failed as e:
+			print("livecheck: FAILED -- %s" % e)
+			for name in sorted(os.listdir(scratch)):
+				if name.endswith(".err"):
+					with open(os.path.join(scratch, name), errors="replace") as f:
+						tail = f.read().splitlines()[-30:]
+					print("livecheck: --- %s" % name)
+					for line in tail:
+						print("livecheck:     %s" % line)
+			return 1
+		finally:
+			for d in started.values():
+				d.stop()
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv))

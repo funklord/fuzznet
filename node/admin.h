@@ -90,6 +90,9 @@
 
 struct fzn_contact;
 
+/* A retention rule, log/retain.h's, as the weigh hook takes it (sec 2069). */
+struct fzn_retain_rule;
+
 typedef struct fzn_node_admin {
 	/* The running node. Its `peers` and `peer_count` are replaced after a
 	 * pairing; its config supplies the root and the capability granted. */
@@ -353,6 +356,13 @@ typedef struct fzn_node_admin {
 	 * 0 it may not, -1 they say nothing and `remote/admin` decides as it did. NULL, -1. */
 	int (*remote_rule)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN]);
 	void *remote_rule_ctx;
+	/* WHAT A RETENTION RULE WEIGHS, sec 2069: asked before `add retention`
+	 * or `add estate-retention RULE` writes it, `rule` the parsed line. A
+	 * reply written (its length) refuses the rule as too heavy, saying the
+	 * estimate; 0 lets it be added. Not asked of `add ... force RULE`,
+	 * which is the person's word that it is meant. NULL: never asked. */
+	size_t (*weigh)(void *ctx, int estate, const struct fzn_retain_rule *rule, char *reply, size_t cap);
+	void *weigh_ctx;
 } fzn_node_admin_t;
 
 /* A GROUP'S SHARES FORGOTTEN, notes and files, as `fzn_node_groups_t.forget`

@@ -12739,6 +12739,142 @@ int fzn_rpc_rule_change(fzn_rpc_t *c, int estate, int add, const char *rule, siz
 	                snprintf(arg, sizeof arg, "%s %.*s", estate ? "estate-retention" : "retention", (int)rule_len, rule));
 }
 
+int fzn_rpc_rule_add_forced(fzn_rpc_t *c, int estate, const char *rule, size_t rule_len) {
+	char forced[6 + FZN_RPC_RULE_MAX];
+	if (!rule || !rule_len || rule_len > FZN_RPC_RULE_MAX - 6u) return encode_failed(c);
+	memcpy(forced, "force ", 6u);
+	memcpy(forced + 6, rule, rule_len);
+	return fzn_rpc_rule_change(c, estate, 1, forced, 6u + rule_len);
+}
+
+/* ---- what a rule would weigh (sec 2069) ------------------------------ */
+
+struct weigh_answer {
+	fzn_rpc_weigh_t *out;
+	int bad, status_seen, rows;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void weigh_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct weigh_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || a->rows || len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK
+	    || fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_WEIGH_ROW
+	    || fzn_settings_local_message_body_weigh_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	a->rows++;
+	a->out->data = fzn_settings_local_weigh_row_data_get(b);
+	a->out->weighed = fzn_settings_local_weigh_row_weighed_get(b);
+	a->out->bound = fzn_settings_local_weigh_row_bound_get(b);
+	a->out->heavy = fzn_settings_local_weigh_row_heavy_get(b);
+	a->out->hosts = fzn_settings_local_weigh_row_hosts_get(b);
+	a->out->machines = fzn_settings_local_weigh_row_machines_get(b);
+	a->out->reached_hosts = fzn_settings_local_weigh_row_reached_hosts_get(b);
+	a->out->reached_machines = fzn_settings_local_weigh_row_reached_machines_get(b);
+	a->out->here_now = fzn_settings_local_weigh_row_here_now_get(b);
+	a->out->here_then = fzn_settings_local_weigh_row_here_then_get(b);
+	a->out->stored_now = fzn_settings_local_weigh_row_stored_now_get(b);
+	a->out->stored_then = fzn_settings_local_weigh_row_stored_then_get(b);
+	a->out->moved_now = fzn_settings_local_weigh_row_moved_now_get(b);
+	a->out->moved_then = fzn_settings_local_weigh_row_moved_then_get(b);
+	a->out->grows_now = fzn_settings_local_weigh_row_grows_now_get(b);
+	a->out->grows_then = fzn_settings_local_weigh_row_grows_then_get(b);
+	a->out->gone = fzn_settings_local_weigh_row_gone_get(b);
+	a->out->stored_max = fzn_settings_local_weigh_row_stored_max_get(b);
+	a->out->moved_max = fzn_settings_local_weigh_row_moved_max_get(b);
+}
+
+int fzn_rpc_rule_weigh(fzn_rpc_t *c, int estate, const char *rule, size_t rule_len, fzn_rpc_weigh_t *out) {
+	if (!out || !rule || !rule_len || rule_len > FZN_RPC_RULE_MAX || memchr(rule, '\n', rule_len)) return encode_failed(c);
+	memset(out, 0, sizeof(*out));
+	{
+		uint8_t req[2 + 1 + 2 + FZN_RPC_RULE_MAX];
+		struct weigh_answer a;
+		int text = 0;
+		req[0] = FZN_CMD_SETTINGS;
+		req[1] = FZN_SETTINGS_LOCAL_OP_RULE_WEIGH;
+		req[2] = estate ? 1u : 0u;
+		req[3] = (uint8_t)(rule_len >> 8);
+		req[4] = (uint8_t)rule_len;
+		memcpy(req + 5, rule, rule_len);
+		memset(&a, 0, sizeof a);
+		a.out = out;
+		const int rc = fzn_rpc_binary(c, req, 5 + rule_len, weigh_each, &a, &text);
+		if (!text) {
+			if (rc != FZN_RPC_OK) return rc;
+			if (!a.status_seen || a.bad) return unreadable(c);
+			if (a.code != FZN_STATUS_OK)
+				return fail(c,
+				            a.code == FZN_STATUS_DENIED      ? FZN_RPC_ERR_NOT_AUTHORIZED
+				            : a.code == FZN_STATUS_MALFORMED ? FZN_RPC_ERR_MALFORMED
+				                                             : FZN_RPC_ERR_STORAGE_IO,
+				            a.why[0] ? a.why : "the node refused it");
+			return a.rows == 1 ? FZN_RPC_OK : unreadable(c);
+		}
+		memset(out, 0, sizeof(*out));
+	}
+	/* `ok DATA WEIGHED BOUND HEAVY` and fifteen counts, by the verb. */
+	{
+		char arg[24 + FZN_RPC_RULE_MAX], word[24];
+		const char *rest = NULL, *p, *end, *w;
+		size_t rest_len = 0, w_len, i;
+		uint64_t v[19];
+		const int rc = fzn_rpc_node(c, "get", arg,
+		                            (size_t)snprintf(arg, sizeof arg, "weigh %s %.*s", estate ? "estate-retention" : "retention",
+		                                             (int)rule_len, rule),
+		                            &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		p = rest;
+		end = rest + rest_len;
+		for (i = 0; i < 19u; i++) {
+			char *stop;
+			if (!node_word(&p, end, &w, &w_len) || !w_len || w_len >= sizeof word) return unreadable(c);
+			memcpy(word, w, w_len);
+			word[w_len] = '\0';
+			v[i] = (uint64_t)strtoull(word, &stop, 10);
+			if (*stop || word[0] < '0' || word[0] > '9') return unreadable(c);
+		}
+		out->data = (unsigned)v[0];
+		out->weighed = v[1] != 0;
+		out->bound = v[2] != 0;
+		out->heavy = v[3] != 0;
+		out->hosts = v[4];
+		out->machines = v[5];
+		out->reached_hosts = v[6];
+		out->reached_machines = v[7];
+		out->here_now = v[8];
+		out->here_then = v[9];
+		out->stored_now = v[10];
+		out->stored_then = v[11];
+		out->moved_now = v[12];
+		out->moved_then = v[13];
+		out->grows_now = v[14];
+		out->grows_then = v[15];
+		out->gone = v[16];
+		out->stored_max = v[17];
+		out->moved_max = v[18];
+	}
+	return FZN_RPC_OK;
+}
+
 /* ---- how long location fixes are kept (sec 1610) -------------------- */
 
 #define LOCATION_CHOICE "prune streams text=location age "

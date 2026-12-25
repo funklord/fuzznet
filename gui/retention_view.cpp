@@ -7,6 +7,7 @@
 #include "keep_place.h"
 #include "rpc_ask.h"
 #include "combo.h"
+#include "size_words.h"
 
 #include <QCheckBox>
 #include <QFormLayout>
@@ -17,14 +18,44 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+/* ONE ASKING OFF THE WINDOW'S THREAD (sec 2069, the shape of secs 2030 and
+ * 2042): whether the view stopped waiting for it -- then nothing it found
+ * is shown. */
+struct fzn_retention_view::job {
+	std::atomic<bool> stop{ false };
+};
+
+/* THE VIEW, AS A THREAD SEES IT: set to nothing under the lock as it goes. */
+struct fzn_retention_view::life {
+	std::mutex lock;
+	fzn_retention_view *view = nullptr;
+};
+
+/* A JOB'S CLIENT ON A PROGRAM'S ASK NOT SAID SAFE ON THREADS. */
+struct fzn_retention_view::hand {
+	fzn_notebook_view_ask_t ask;
+	void *ctx;
+	std::shared_ptr<life> alive;
+	std::shared_ptr<job> j;
+};
 
 fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                        QWidget *parent)
-        : QWidget(parent), m_rpc(new fzn_gui_rpc)
+        : QWidget(parent), m_rpc(new fzn_gui_rpc), m_ask(ask), m_ask_ctx(ask_ctx), m_life(std::make_shared<life>())
 {
+	m_life->view = this;
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	auto *outer = new QVBoxLayout(this);
 	/* ONE ABOVE THE OTHER, sec 1120: side by side they made the view 360 px,
@@ -160,8 +191,22 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	auto *line = new QHBoxLayout;
 	line->addWidget(m_rule, 1);
 	line->addWidget(make);
+	/* WHAT IT WEIGHS, sec 2069: under the line, read before the click. */
+	m_weigh = fzn_plain_label(this);
+	m_weigh->setWordWrap(true);
+	m_weigh->setAccessibleName(tr("What the rule would weigh"));
+	m_weigh->hide();
+	m_weigh_soon = new QTimer(this);
+	m_weigh_soon->setSingleShot(true);
+	m_weigh_soon->setInterval(400);
+	connect(m_weigh_soon, &QTimer::timeout, this, [this]() { weigh_now(); });
+	connect(m_rule, &QLineEdit::textChanged, this, [this]() {
+		m_confirm.clear();
+		m_weigh_soon->start();
+	});
 	outer->addWidget(form_box);
 	outer->addLayout(line);
+	outer->addWidget(m_weigh);
 	outer->addLayout(lists, 1);
 	/* FULL WIDTH, so it is read whole at any width. */
 	outer->addWidget(m_estate_note);
@@ -175,7 +220,225 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	refresh();
 }
 
-fzn_retention_view::~fzn_retention_view() { delete m_rpc; }
+fzn_retention_view::~fzn_retention_view()
+{
+	/* A THREAD STILL ASKING posts nothing to a view gone. */
+	{
+		std::lock_guard<std::mutex> hold(m_life->lock);
+		m_life->view = nullptr;
+	}
+	if (m_job)
+		m_job->stop = true;
+	delete m_rpc;
+}
+
+void fzn_retention_view::ask_from_threads(bool safe) { m_ask_threads = safe; }
+
+bool fzn_retention_view::busy() const { return m_job != nullptr; }
+
+QString fzn_retention_view::weighed() const { return m_weigh->text(); }
+
+/* ---- asked off the window's thread, sec 2069 (the shape of sec 2030) ---- */
+
+/* `work` RUNS ON A THREAD OF ITS OWN with a client of its own on the view's
+ * ask, touches no widget, and gives back what the window does with what it
+ * found, posted to the view. One at a time: a newer asking stops the older,
+ * whose answer is then not shown. Whether a thread could be started. */
+bool fzn_retention_view::run(work_fn work)
+{
+	auto j = std::make_shared<job>();
+	auto rpc = std::make_shared<fzn_gui_rpc>();
+	std::shared_ptr<life> alive = m_life;
+	std::shared_ptr<hand> handed;
+
+	fzn_gui_rpc_init(rpc.get(), m_ask, m_ask_ctx);
+	if (m_ask && !m_ask_threads && !rpc->c.node_socket[0]) {
+		handed = std::make_shared<hand>();
+		handed->ask = m_ask;
+		handed->ctx = m_ask_ctx;
+		handed->alive = alive;
+		handed->j = j;
+		rpc->c.answer = window_answer;
+		rpc->c.answer_ctx = handed.get();
+	}
+	if (m_job)
+		m_job->stop = true;
+	m_job = j;
+	try {
+		std::thread([j, rpc, alive, handed, work]() {
+			std::function<void()> land;
+			try {
+				land = work(rpc.get());
+			} catch (...) {
+				land = nullptr;
+			}
+			std::lock_guard<std::mutex> hold(alive->lock);
+			if (fzn_retention_view *v = alive->view)
+				QMetaObject::invokeMethod(
+				        v, [v, j, land]() { v->landed(j, land); }, Qt::QueuedConnection);
+		}).detach();
+	} catch (...) {
+		m_job.reset();
+		return false;
+	}
+	return true;
+}
+
+/* A LINE ASKED ON THE WINDOW'S THREAD for a job: posted there and waited for
+ * here until it is answered, the job is stopped, or the view is gone. */
+int fzn_retention_view::window_answer(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply,
+                                      size_t reply_cap, size_t *reply_len)
+{
+	struct waited {
+		std::mutex lock;
+		std::condition_variable cv;
+		bool done = false;
+		std::vector<char> out;
+	};
+	auto *h = static_cast<hand *>(ctx);
+	auto w = std::make_shared<waited>();
+	char line[FZN_RPC_REPLY_MAX];
+	const int n = arg_len ? snprintf(line, sizeof line, "%s %.*s", verb, (int)arg_len, arg)
+	                      : snprintf(line, sizeof line, "%s", verb);
+
+	if (n < 0 || (size_t)n >= sizeof line)
+		return FZN_RPC_ERR_MALFORMED;
+	{
+		std::lock_guard<std::mutex> hold(h->alive->lock);
+		fzn_retention_view *v = h->alive->view;
+		if (!v)
+			return FZN_RPC_ERR_SEND_FAILED;
+		const std::string asked(line);
+		const std::shared_ptr<job> j = h->j;
+		const fzn_notebook_view_ask_t ask = h->ask;
+		void *const ask_ctx = h->ctx;
+		QMetaObject::invokeMethod(
+		        v,
+		        [w, j, ask, ask_ctx, asked, reply_cap]() {
+			        std::vector<char> got(reply_cap);
+			        const size_t len = j->stop ? 0 : ask(ask_ctx, asked.c_str(), got.data(), reply_cap);
+
+			        got.resize(qMin(len, reply_cap));
+			        std::lock_guard<std::mutex> hold(w->lock);
+			        w->out = std::move(got);
+			        w->done = true;
+			        w->cv.notify_all();
+		        },
+		        Qt::QueuedConnection);
+	}
+	for (;;) {
+		{
+			std::unique_lock<std::mutex> hold(w->lock);
+			if (w->cv.wait_for(hold, std::chrono::milliseconds(50), [&]() { return w->done; }))
+				break;
+		}
+		if (h->j->stop)
+			return FZN_RPC_ERR_SEND_FAILED;
+		std::lock_guard<std::mutex> hold(h->alive->lock);
+		if (!h->alive->view)
+			return FZN_RPC_ERR_SEND_FAILED;
+	}
+	std::lock_guard<std::mutex> hold(w->lock);
+	size_t got = w->out.size();
+	if (!got)
+		return FZN_RPC_ERR_SEND_FAILED;
+	memcpy(reply, w->out.data(), got);
+	while (got && (reply[got - 1] == '\n' || reply[got - 1] == '\r'))
+		got--;
+	*reply_len = got;
+	return FZN_RPC_OK;
+}
+
+/* WHAT A JOB FOUND, on the window's thread: dropped where it was stopped. */
+void fzn_retention_view::landed(const std::shared_ptr<job> &j, const std::function<void()> &land)
+{
+	if (j->stop || m_job != j)
+		return;
+	m_job.reset();
+	if (land)
+		land();
+}
+
+/* ---- what a rule weighs, sec 2069 ---------------------------------------- */
+
+/* ONE SCOPE'S ESTIMATE IN WORDS. */
+QString fzn_retention_view::weigh_words(const fzn_rpc_weigh_t &w, bool estate) const
+{
+	QString out;
+
+	if (!w.weighed)
+		return tr("Not weighed: nothing of that kind is counted here yet.");
+	if (estate)
+		out = tr("For the estate: on %1 of %2, it would hold %3, where it holds %4")
+		              .arg(w.reached_hosts)
+		              .arg(fzn_count_words((int)qMin<uint64_t>(w.hosts, INT32_MAX), "host", "hosts"),
+		                   fzn_size_words(w.stored_then), fzn_size_words(w.stored_now));
+	else
+		out = tr("For this host: it would hold %1, where it holds %2")
+		              .arg(fzn_size_words(w.here_then), fzn_size_words(w.here_now));
+	if (estate && (w.moved_then || w.moved_now))
+		out += tr(", and move %1 a day between hosts, where it moves %2")
+		               .arg(fzn_size_words(w.moved_then), fzn_size_words(w.moved_now));
+	if (w.grows_then)
+		out += tr(", growing %1 a day without end").arg(fzn_size_words(w.grows_then));
+	if (w.gone)
+		out += tr("; %1 here would go at once").arg(fzn_size_words(w.gone));
+	out += QLatin1Char('.');
+	if (w.bound)
+		out += tr(" At most: it chooses lines, weighed as whole segments.");
+	if (w.heavy)
+		out += tr(" Too heavy: past the estate's bound of %1 more held and %2 more moved a day.")
+		               .arg(fzn_size_words(w.stored_max), fzn_size_words(w.moved_max));
+	return out;
+}
+
+/* THE RULE ON THE LINE, weighed for this host and for the estate, off the
+ * window's thread; nothing changed. Whether it was asked. */
+bool fzn_retention_view::weigh_now()
+{
+	const QString rule = m_rule->text().trimmed();
+
+	m_weigh_soon->stop();
+	if (rule.isEmpty()) {
+		if (m_job)
+			m_job->stop = true;
+		m_job.reset();
+		m_weigh->clear();
+		m_weigh->hide();
+		m_weighed_rule.clear();
+		return false;
+	}
+	const QByteArray bytes = rule.toUtf8();
+	return run([this, rule, bytes](fzn_gui_rpc *rpc) -> std::function<void()> {
+		auto got = std::make_shared<std::vector<fzn_rpc_weigh_t>>(2);
+		int rc[2];
+		QString why;
+
+		for (int estate = 0; estate < 2; estate++) {
+			rc[estate] = fzn_rpc_rule_weigh(&rpc->c, estate, bytes.constData(), (size_t)bytes.size(), &(*got)[estate]);
+			if (rc[estate] != FZN_RPC_OK && why.isEmpty())
+				why = QString::fromUtf8(fzn_gui_rpc_silent(rpc));
+		}
+		return [this, rule, got, rc0 = rc[0], rc1 = rc[1], why]() {
+			if (m_rule->text().trimmed() != rule)
+				return;
+			m_weighed_rule = rule;
+			m_weighed_ok[0] = rc0 == FZN_RPC_OK;
+			m_weighed_ok[1] = rc1 == FZN_RPC_OK;
+			m_weighed[0] = (*got)[0];
+			m_weighed[1] = (*got)[1];
+			QStringList said;
+			if (m_weighed_ok[0])
+				said << weigh_words(m_weighed[0], false);
+			if (m_weighed_ok[1] && m_weighed[1].weighed)
+				said << weigh_words(m_weighed[1], true);
+			m_weigh->setText(said.isEmpty() ? tr("Not weighed: %1")
+			                                          .arg(why.isEmpty() ? tr("the node did not answer.") : why)
+			                                : said.join(QLatin1Char('\n')));
+			m_weigh->show();
+		};
+	});
+}
 
 /* THE UNITS a limit takes: an age's, a size's, none for a count. */
 void fzn_retention_view::units_for_limit()
@@ -297,15 +560,28 @@ bool fzn_retention_view::change(bool estate, bool add, const QString &rule)
 	QLabel *status = estate ? m_estate_status : m_status;
 	const QByteArray bytes = rule.toUtf8();
 
-	if (fzn_rpc_rule_change(&m_rpc->c, estate ? 1 : 0, add ? 1 : 0, bytes.constData(), (size_t)bytes.size())
+	/* THE SECOND PRESS ON A RULE TOO HEAVY adds it anyway, sec 2069. */
+	const bool forced = add && m_confirm == rule && m_confirm_estate == estate;
+
+	if ((forced ? fzn_rpc_rule_add_forced(&m_rpc->c, estate ? 1 : 0, bytes.constData(), (size_t)bytes.size())
+	            : fzn_rpc_rule_change(&m_rpc->c, estate ? 1 : 0, add ? 1 : 0, bytes.constData(), (size_t)bytes.size()))
 	    != FZN_RPC_OK) {
 		const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+
+		/* REFUSED FOR ITS WEIGHT: the node's estimate, and the second press. */
+		if (add && !forced && why.startsWith(QLatin1String("too heavy"))) {
+			m_confirm = rule;
+			m_confirm_estate = estate;
+			status->setText(tr("%1 Press Add again to add it anyway.").arg(why));
+			return false;
+		}
 
 		status->setText(why.isEmpty() ? (add ? QStringLiteral("The node refused the rule.")
 		                                     : QStringLiteral("The node refused."))
 		                              : why);
 		return false;
 	}
+	m_confirm.clear();
 	m_rule->clear();
 	fzn_keep_answer::drop(status);
 	fill(estate);
@@ -318,6 +594,16 @@ bool fzn_retention_view::add(bool estate)
 
 	if (rule.isEmpty()) {
 		(estate ? m_estate_status : m_status)->setText(QStringLiteral("Type a rule first."));
+		return false;
+	}
+	/* WEIGHED TOO HEAVY ALREADY: said, and not sent, until a second press. */
+	if (rule == m_weighed_rule && m_weighed_ok[estate ? 1 : 0] && m_weighed[estate ? 1 : 0].heavy
+	    && !(m_confirm == rule && m_confirm_estate == estate)) {
+		m_confirm = rule;
+		m_confirm_estate = estate;
+		(estate ? m_estate_status : m_status)
+		        ->setText(tr("%1 Press Add again to add it anyway.")
+		                          .arg(weigh_words(m_weighed[estate ? 1 : 0], estate)));
 		return false;
 	}
 	return change(estate, true, rule);

@@ -37506,6 +37506,41 @@ SABOTAGES = [
 		"\t\t\tif (1)\n\t\t\t\tcontinue;\n",
 		"a host listed by reading a group anew keeps its lines the old build passed over marked filed, lost for good; make livecheck-upgrade's live_group_upgrade -- sec 2076",
 	),
+	(
+		"weigh-growth-unseen",
+		"log/retain.c",
+		"\tout->grows_then = k2 > k1 + seg ? mul_div(k2 - k1, DAY_US, h2 - h1) : 0u;\n",
+		"\tout->grows_then = 0u;\n",
+		"a rule keeping everything is weighed as bounded, the growth without end not said; retain_test -- sec 2069",
+	),
+	(
+		"weigh-history-on-the-wall-clock",
+		"log/retain.c",
+		"\tbase = h2 + DAY_US;\n",
+		"\tbase = now_us;\n",
+		"a long history simulated back past the clock's start crowds into its first instant and a ten-year keep weighs twice; retain_test -- sec 2069",
+	),
+	(
+		"weigh-entry-rule-not-a-bound",
+		"log/retain.c",
+		"\t\t\tout[k].match_len = 0;\n\t\t\t*bound = 1;\n",
+		"\t\t\tout[k].match_len = 0;\n",
+		"a rule over lines weighed as whole segments is said as what it will do, not the most it could; retain_test -- sec 2069",
+	),
+	(
+		"retention-view-heavy-sent",
+		"gui/retention_view.cpp",
+		"\tif (rule == m_weighed_rule && m_weighed_ok[estate ? 1 : 0] && m_weighed[estate ? 1 : 0].heavy\n",
+		"\tif (0 && rule == m_weighed_rule && m_weighed_ok[estate ? 1 : 0] && m_weighed[estate ? 1 : 0].heavy\n",
+		"a rule weighed too heavy is sent at the first press, with no word of its weight; retention_view_test -- sec 2069",
+	),
+	(
+		"retention-view-never-forces",
+		"gui/retention_view.cpp",
+		"\tconst bool forced = add && m_confirm == rule && m_confirm_estate == estate;\n",
+		"\tconst bool forced = false;\n",
+		"the second press on a heavy rule asks again for ever, and the person cannot add it; retention_view_test -- sec 2069",
+	),
 ]
 
 

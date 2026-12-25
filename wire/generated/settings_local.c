@@ -805,6 +805,54 @@ situ_err_t fzn_settings_local_rule_change_validate(situ_view_t view)
 	return fzn_settings_local_rule_change_check(view, NULL);
 }
 
+situ_err_t fzn_settings_local_weigh_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* weigh_row.data [max = 5] */
+	if (fzn_settings_local_weigh_row_data_get(view) > 5) {
+		*which = FZN_SETTINGS_LOCAL_WEIGH_ROW_DATA_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* weigh_row.weighed [max = 1] */
+	if (fzn_settings_local_weigh_row_weighed_get(view) > 1) {
+		*which = FZN_SETTINGS_LOCAL_WEIGH_ROW_WEIGHED_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* weigh_row.bound [max = 1] */
+	if (fzn_settings_local_weigh_row_bound_get(view) > 1) {
+		*which = FZN_SETTINGS_LOCAL_WEIGH_ROW_BOUND_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* weigh_row.heavy [max = 1] */
+	if (fzn_settings_local_weigh_row_heavy_get(view) > 1) {
+		*which = FZN_SETTINGS_LOCAL_WEIGH_ROW_HEAVY_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_settings_local_weigh_row_validate(situ_view_t view)
+{
+	return fzn_settings_local_weigh_row_check(view, NULL);
+}
+
 situ_err_t fzn_settings_local_fork_settle_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -1072,12 +1120,12 @@ situ_err_t fzn_settings_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_settings_local_message_op_get(view) == 128u ? 0u : (fzn_settings_local_message_op_get(view) == 129u ? (fzn_settings_local_message_body_fork_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 130u ? 1u : (fzn_settings_local_message_op_get(view) == 131u ? (fzn_settings_local_message_body_rule_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 132u ? (fzn_settings_local_message_body_rule_add_extent(view)) : (fzn_settings_local_message_op_get(view) == 133u ? (fzn_settings_local_message_body_rule_remove_extent(view)) : (fzn_settings_local_message_op_get(view) == 134u ? (fzn_settings_local_message_body_value_extent(view)) : (fzn_settings_local_message_op_get(view) == 135u ? (fzn_settings_local_message_body_value_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 136u ? (fzn_settings_local_message_body_setting_extent(view)) : (fzn_settings_local_message_op_get(view) == 137u ? (fzn_settings_local_message_body_fork_settle_extent(view)) : (fzn_settings_local_message_op_get(view) == 138u ? 0u : (fzn_settings_local_message_op_get(view) == 139u ? (fzn_settings_local_message_body_sync_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 140u ? (fzn_settings_local_message_body_queue_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 141u ? 0u : (fzn_settings_local_message_op_get(view) == 142u ? 8u : (fzn_settings_local_message_op_get(view) == 143u ? 0u : (fzn_settings_local_message_op_get(view) == 150u ? (fzn_settings_local_message_body_host_setting_extent(view)) : (fzn_settings_local_message_op_get(view) == 151u ? (fzn_settings_local_message_body_schema_extent(view)) : (fzn_settings_local_message_op_get(view) == 152u ? (fzn_settings_local_message_body_schema_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 153u ? (fzn_settings_local_message_body_holders_extent(view)) : (fzn_settings_local_message_op_get(view) == 154u ? 8u : (fzn_settings_local_message_op_get(view) == 155u ? 48u : 0u)))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_settings_local_message_op_get(view) == 128u ? 0u : (fzn_settings_local_message_op_get(view) == 129u ? (fzn_settings_local_message_body_fork_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 130u ? 1u : (fzn_settings_local_message_op_get(view) == 131u ? (fzn_settings_local_message_body_rule_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 132u ? (fzn_settings_local_message_body_rule_add_extent(view)) : (fzn_settings_local_message_op_get(view) == 133u ? (fzn_settings_local_message_body_rule_remove_extent(view)) : (fzn_settings_local_message_op_get(view) == 134u ? (fzn_settings_local_message_body_value_extent(view)) : (fzn_settings_local_message_op_get(view) == 135u ? (fzn_settings_local_message_body_value_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 136u ? (fzn_settings_local_message_body_setting_extent(view)) : (fzn_settings_local_message_op_get(view) == 137u ? (fzn_settings_local_message_body_fork_settle_extent(view)) : (fzn_settings_local_message_op_get(view) == 138u ? 0u : (fzn_settings_local_message_op_get(view) == 139u ? (fzn_settings_local_message_body_sync_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 140u ? (fzn_settings_local_message_body_queue_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 141u ? 0u : (fzn_settings_local_message_op_get(view) == 142u ? 8u : (fzn_settings_local_message_op_get(view) == 143u ? 0u : (fzn_settings_local_message_op_get(view) == 150u ? (fzn_settings_local_message_body_host_setting_extent(view)) : (fzn_settings_local_message_op_get(view) == 151u ? (fzn_settings_local_message_body_schema_extent(view)) : (fzn_settings_local_message_op_get(view) == 152u ? (fzn_settings_local_message_body_schema_row_extent(view)) : (fzn_settings_local_message_op_get(view) == 153u ? (fzn_settings_local_message_body_holders_extent(view)) : (fzn_settings_local_message_op_get(view) == 154u ? 8u : (fzn_settings_local_message_op_get(view) == 155u ? 48u : (fzn_settings_local_message_op_get(view) == 156u ? (fzn_settings_local_message_body_rule_weigh_extent(view)) : (fzn_settings_local_message_op_get(view) == 157u ? 124u : 0u)))))))))))))))))))))))))) {
 		*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.forks, op.fork_row, op.rules, op.rule_row, op.rule_add, op.rule_remove, op.value, op.value_row, op.setting, op.fork_settle, op.sync_load, op.sync_row, op.queue_row, op.backup_when, op.backup_row, op.backup_not_kept, op.host_setting, op.schema, op.schema_row, op.holders, op.holders_head, op.holder_row, and `default: error` for the rest. */
-	if (fzn_settings_local_message_op_get(view) != 128u && fzn_settings_local_message_op_get(view) != 129u && fzn_settings_local_message_op_get(view) != 130u && fzn_settings_local_message_op_get(view) != 131u && fzn_settings_local_message_op_get(view) != 132u && fzn_settings_local_message_op_get(view) != 133u && fzn_settings_local_message_op_get(view) != 134u && fzn_settings_local_message_op_get(view) != 135u && fzn_settings_local_message_op_get(view) != 136u && fzn_settings_local_message_op_get(view) != 137u && fzn_settings_local_message_op_get(view) != 138u && fzn_settings_local_message_op_get(view) != 139u && fzn_settings_local_message_op_get(view) != 140u && fzn_settings_local_message_op_get(view) != 141u && fzn_settings_local_message_op_get(view) != 142u && fzn_settings_local_message_op_get(view) != 143u && fzn_settings_local_message_op_get(view) != 150u && fzn_settings_local_message_op_get(view) != 151u && fzn_settings_local_message_op_get(view) != 152u && fzn_settings_local_message_op_get(view) != 153u && fzn_settings_local_message_op_get(view) != 154u && fzn_settings_local_message_op_get(view) != 155u) {
+	/* message.body: an arm for op.forks, op.fork_row, op.rules, op.rule_row, op.rule_add, op.rule_remove, op.value, op.value_row, op.setting, op.fork_settle, op.sync_load, op.sync_row, op.queue_row, op.backup_when, op.backup_row, op.backup_not_kept, op.host_setting, op.schema, op.schema_row, op.holders, op.holders_head, op.holder_row, op.rule_weigh, op.weigh_row, and `default: error` for the rest. */
+	if (fzn_settings_local_message_op_get(view) != 128u && fzn_settings_local_message_op_get(view) != 129u && fzn_settings_local_message_op_get(view) != 130u && fzn_settings_local_message_op_get(view) != 131u && fzn_settings_local_message_op_get(view) != 132u && fzn_settings_local_message_op_get(view) != 133u && fzn_settings_local_message_op_get(view) != 134u && fzn_settings_local_message_op_get(view) != 135u && fzn_settings_local_message_op_get(view) != 136u && fzn_settings_local_message_op_get(view) != 137u && fzn_settings_local_message_op_get(view) != 138u && fzn_settings_local_message_op_get(view) != 139u && fzn_settings_local_message_op_get(view) != 140u && fzn_settings_local_message_op_get(view) != 141u && fzn_settings_local_message_op_get(view) != 142u && fzn_settings_local_message_op_get(view) != 143u && fzn_settings_local_message_op_get(view) != 150u && fzn_settings_local_message_op_get(view) != 151u && fzn_settings_local_message_op_get(view) != 152u && fzn_settings_local_message_op_get(view) != 153u && fzn_settings_local_message_op_get(view) != 154u && fzn_settings_local_message_op_get(view) != 155u && fzn_settings_local_message_op_get(view) != 156u && fzn_settings_local_message_op_get(view) != 157u) {
 		*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -1493,6 +1541,44 @@ situ_err_t fzn_settings_local_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_HOLDER_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.rule_weigh: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_settings_local_message_op_get(view) != 156u) ? fzn_settings_local_message_body_rule_weigh_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_settings_local_rule_change_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_WEIGH_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.weigh_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_settings_local_message_op_get(view) != 157u) ? fzn_settings_local_message_body_weigh_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_settings_local_weigh_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

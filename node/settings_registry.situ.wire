@@ -151,3 +151,5 @@ registry node
   key="visit/member/" cell=text family display=sensitive max_size=256 min_size=3 scope=estate
   key="visit/permit/" cell=text family display=sensitive max_size=256 min_size=5 scope=host
   key="visit/rule/" cell=text family display=sensitive max_size=256 min_size=12 scope=estate
+  key="weigh/moved" cell=count default="1073741824" display=advanced max=1125899906842624 min=0 scope=estate
+  key="weigh/stored" cell=count default="10737418240" display=advanced max=1125899906842624 min=0 scope=estate

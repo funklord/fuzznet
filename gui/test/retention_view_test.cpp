@@ -17,6 +17,7 @@ extern "C" {
 #include <QComboBox>
 #include <QLineEdit>
 #include <QSpinBox>
+#include <QThread>
 
 #include <stdio.h>
 #include <string.h>
@@ -192,6 +193,21 @@ static QString canonical(const char *text, bool *ok)
 	return *ok ? QString::fromUtf8(t) : QString();
 }
 
+/* WHAT THE NODE WAS ASKED, sec 2069: every add of the estate's, as sent. */
+static QStringList estate_adds;
+
+/* `get weigh SCOPE RULE`, sec 2069: a rule naming 3650d or 3000d weighs
+ * past the estate's bounds, on 2 of 3 hosts; any other a little. */
+static size_t weigh_answer(const char *line, char *reply, size_t cap)
+{
+	const bool estate = !strncmp(line, "get weigh estate-retention ", 27u);
+	const bool heavy = estate && (strstr(line, " 3650d") || strstr(line, " 3000d"));
+
+	return (size_t)snprintf(reply, cap, "ok 0 1 0 %d %d %d %d %d 1048576 %s 3145728 %s 0 0 0 0 0 10737418240 1073741824\n",
+	                        heavy ? 1 : 0, estate ? 3 : 1, estate ? 3 : 1, estate ? 2 : 1, estate ? 2 : 1,
+	                        heavy ? "8589934592" : "524288", heavy ? "20000000000" : "2097152");
+}
+
 static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 {
 	fzn_retain_rule_t rules[FZN_LOG_RULES_MAX], r;
@@ -215,6 +231,8 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "list estate-retention"))
 		return listing(estate, reply, cap);
+	if (!strncmp(line, "get weigh retention ", 20u) || !strncmp(line, "get weigh estate-retention ", 27u))
+		return weigh_answer(line, reply, cap);
 	if (!strncmp(line, "add retention ", 14u) || !strncmp(line, "remove retention ", 17u)) {
 		int add = line[0] == 'a';
 		const char *text = line + (add ? 14 : 17);
@@ -229,7 +247,18 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "add estate-retention ", 21u)
 	    || !strncmp(line, "remove estate-retention ", 24u)) {
 		int add = line[0] == 'a';
-		QString c = canonical(line + (add ? 21 : 24), &ok);
+		const char *text = line + (add ? 21 : 24);
+		const bool force = add && !strncmp(text, "force ", 6u);
+
+		if (add)
+			estate_adds << QString::fromUtf8(line);
+		if (force)
+			text += 6;
+		QString c = canonical(text, &ok);
+		/* TOO HEAVY unless forced, as node/admin.c's weigh hook refuses. */
+		if (ok && add && !force && (strstr(text, " 3650d") || strstr(text, " 3000d")))
+			return (size_t)snprintf(reply, cap, "error too heavy: on 2 of 3 hosts, the estate would hold 19 GB "
+			                                    "where it holds 3.0 MB. Add it with force to apply it anyway.\n");
 
 		if (!ok)
 			return (size_t)snprintf(reply, cap, "malformed not a rule\n");
@@ -327,6 +356,57 @@ int main(int argc, char **argv)
 		w.set_rule(QStringLiteral("prune fuzznetd level=DT text=link%20up age 2d"));
 		CHECK(!w.add(false) && w.status() == QStringLiteral("the rule is held already"),
 		      "the same rule again is refused in the node's words");
+		/* WHAT A RULE WEIGHS, sec 2069: under the line a moment after it is
+		 * typed, asked off the window's thread; a heavy one asked again
+		 * before it is sent, and sent with force at the second press. */
+		{
+			auto settle = [&w]() {
+				for (int i = 0; i < 500 && w.busy(); i++) {
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+					QThread::msleep(5);
+				}
+				return !w.busy();
+			};
+			w.set_rule(QStringLiteral("keep * age 3650d"));
+			for (int i = 0; i < 300 && w.weighed().isEmpty(); i++) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+				QThread::msleep(5);
+			}
+			CHECK(settle() && w.weighed().contains(QStringLiteral("For the estate: on 2 of 3 hosts, it would hold 18.6 GB, where it holds 3.0 MB"))
+			              && w.weighed().contains(QStringLiteral("For this host: it would hold"))
+			              && w.weighed().contains(QStringLiteral("Too heavy")),
+			      "a rule typed was not weighed by itself a moment later, here and for the estate");
+			const int asked = estate_adds.size();
+			CHECK(!w.add(true) && estate_adds.size() == asked
+			              && w.estate_status().contains(QStringLiteral("Press Add again to add it anyway"))
+			              && w.estate_status().contains(QStringLiteral("Too heavy")),
+			      "a rule weighed too heavy was sent at the first press, or the press did not say why not");
+			CHECK(w.add(true) && estate_adds.size() == asked + 1
+			              && estate_adds.last() == QStringLiteral("add estate-retention force keep * age 3650d")
+			              && w.estate_rules().contains(QStringLiteral("keep * age 3650d")),
+			      "the second press did not add the heavy rule by force");
+			/* REFUSED BY THE NODE before any weighing came back. */
+			w.set_rule(QStringLiteral("keep * age 3000d"));
+			CHECK(!w.add(true) && w.estate_status().startsWith(QStringLiteral("too heavy: on 2 of 3 hosts"))
+			              && w.estate_status().endsWith(QStringLiteral("Press Add again to add it anyway.")),
+			      "the node's refusal for weight was not said with the second press");
+			CHECK(w.add(true) && estate_adds.last() == QStringLiteral("add estate-retention force keep * age 3000d"),
+			      "the second press after the node's refusal did not force it");
+			/* A LIGHT ONE goes at the first press. */
+			w.set_rule(QStringLiteral("prune * age 30d"));
+			CHECK(w.weigh_now() && settle() && !w.weighed().contains(QStringLiteral("Too heavy"))
+			              && w.add(true) && estate_adds.last() == QStringLiteral("add estate-retention prune * age 30d"),
+			      "a light rule was held back");
+			w.set_rule(QString());
+			CHECK(!w.weigh_now() && w.weighed().isEmpty(), "an empty line kept an old estimate");
+			for (const QString &r : { QStringLiteral("keep * age 3650d"), QStringLiteral("keep * age 3000d"),
+			                          QStringLiteral("prune * age 30d") }) {
+				w.set_rule(r);
+				w.remove(true);
+			}
+			w.set_rule(QString());
+		}
+
 		w.set_rule(QStringLiteral("prune * ages 1d"));
 		CHECK(!w.add(false) && w.status() == QStringLiteral("not a rule"),
 		      "a line that is no rule is refused");

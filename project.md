@@ -102401,3 +102401,78 @@ a, restored with O off, no alarm at B or R in twice the judging time; b, O on be
 alarm at B and at R, standing for 30 s, R's saying what to do and B's naming funk; c, O off,
 both cleared within the hold and not back. At 41f9f598 it fails at b, nothing said by any.
 Sabotage: eight `twin-friend-*` entries, each applied by hand and caught.
+
+## 2069. What a retention rule weighs, seen before it is added, and a heavy one asked again, 2026-12-25 {#rule-weigh}
+
+Status:  settled 2026-12-25
+Decides: rule-weigh
+
+The holder, 2026-12-25: "We are likely to have estates with hundreds of machines and 2-4x as
+many hosts, are we working toward that end? That is why we need to be able to see the load
+created by a new rule, Possibly beforehand while editing it, or a warning before applying it.
+And evaluation and panic deactivation of impossible (too heavy) rules." This is the first half:
+the load seen before, and the warning. Retention rules first, as they are what multiplies by
+the hosts -- a `keep * copy` on every host is every host's log on every host.
+
+- **Weighed by the code that applies it** (`fzn_retain_weigh`, `log/retain.h`): at once, by
+  the plan over a series' closed segments as they are; in the long run, by the same plan over
+  a history simulated at the rate the segments were written -- segments of their mean size,
+  back twice the furthest any rule reaches, at most 16384 of them -- so a keep, a prune, a
+  drop policy and their mix are judged as the log pass will judge them. What the rules keep
+  past the first half of that history is growth without end, said a day. An entry or thin
+  rule is weighed as whole segments and said to be the most it could change.
+- **Over what this host holds and what the estate's list says** (`weigh_rule`, the daemon):
+  every program of this host's log; each copied source held under `copy/`, and a source not
+  held yet stood in for by this host's own log; this host's archive for an `archived` rule.
+  The hosts and machines are `list sibling`'s and their `host/machine`, and the rule's scope
+  says which it reaches. **This host stands in for every host reached** -- the same logs,
+  written as fast -- since no host knows another's sizes yet: the estate's figure is this
+  host's times the hosts, and a change times the hosts reached. A copy is fetched only where
+  the rules keep it (sec 566), so a source's rate is moved a day while they keep any of it.
+- **`get weigh retention|estate-retention RULE`**, and `rule_weigh` (op 156) answered by a
+  `weigh_row` in binary; `fzn_rpc_rule_weigh`; `fuzznet rule-weigh --rule RULE [--estate]`,
+  which exits 2 for a heavy one. Nothing is changed.
+- **Refused past the estate's bounds** by `add retention` and `add estate-retention`, in
+  words that carry the estimate: more held than `weigh/stored` (default 10 GB), more moved a
+  day than `weigh/moved` (1 GB), or new growth without end that would pass `weigh/stored` in
+  a year. **`add ... force RULE`** is the person's word that it is meant
+  (`fzn_rpc_rule_add_forced`, `retention-add --force`); a rule's first word is its kind, so
+  no rule begins `force`. Every refusal is said in the log (`log/weigh`), every weighing at
+  debug with its figures.
+- **The retention view** (`gui/retention_view`) weighs the line a moment after the last key
+  -- or as the form writes it -- for this host and for the estate, asked off the window's
+  thread in the shape of secs 2030 and 2042, and says it under the line. A rule weighed too
+  heavy is not sent at the first Add: the press says why and "Press Add again to add it
+  anyway", and the second press forces it. A refusal the node makes for weight is answered
+  the same way, so a press before the weighing lands is held too.
+
+*Rejected:* a closed formula per limit (rate times age, the size, count times segment): it
+cannot say what a keep beside a prune or a drop policy leaves, which is where the surprise
+is; the plan can. Thresholds per host: the holder's concern is the estate's load, and a rule
+light on one host is heavy on a thousand. A status code of its own for "too heavy": the words
+begin `too heavy:`, which the command line and the view read, and the wire is spared a code.
+
+**Not yet:** message, attachment, history, records and streams rules are answered "not
+weighed" (nothing here counts their stores by rule yet); an archive's copies are not weighed;
+named files and catalog grants have no weighing. **The estate's rules window** (sec 1872)
+shows no estimate: its rules say who may do what, and move or store nothing. Evaluating the
+rules in force and switching off one too heavy is the second half.
+
+**Tests:** `retain_test` `test_weigh`: on a fixture of ten days of hourly segments, a fifth
+either way of a megabyte, the long run of a prune by age, by size, by count and of a month's
+keep under a drop policy each within a factor of 1.25 of 30 to 40 days of the rules run on it
+hour by hour; ten years' keep over a week's prune; an entry rule a bound; the hints with
+nothing held. `tool/live_weigh.py`: a, two hosts, A's log holding a fixture program's ten days;
+b, weighed at both hosts and one when scoped to B, nothing removed; c, added, A's pass removes
+what was weighed and holds the long run, within 1.25; d, the bound lowered, ten years kept on
+every host refused in words, by the command line with --force named, `rule-weigh` exits 2, and
+added with --force. At dafa2ac0 it fails at a: "a answered 'unsupported' to 'get weigh
+estate-retention prune fixture age 3d'". `retention_view_test`: weighed by itself a moment
+after typing, here and for the estate; a heavy one held at the first press and forced at the
+second; the node's refusal for weight the same; a light one at once. `rpc_probe` holds the
+weighing to the binary leg. Sabotage: `weigh-growth-unseen`, `weigh-history-on-the-wall-clock`,
+`weigh-entry-rule-not-a-bound` (retain_test), `retention-view-heavy-sent`,
+`retention-view-never-forces` (retention_view_test), each caught by hand.
+
+**Measured:** live_weigh c, 13740171 of 19661880 bytes weighed to go at once and 13740171
+went; 5980452 weighed held in the long run and 5921709 held.

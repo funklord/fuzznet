@@ -1535,6 +1535,30 @@ typedef struct fzn_rpc_rules {
 } fzn_rpc_rules_t;
 int fzn_rpc_rules(fzn_rpc_t *c, int estate, fzn_rpc_rules_t *out);
 int fzn_rpc_rule_change(fzn_rpc_t *c, int estate, int add, const char *rule, size_t rule_len);
+/* A RULE ADDED THOUGH IT WEIGHS PAST THE ESTATE'S BOUNDS (fuzznet sec
+ * 2069): `add retention|estate-retention force RULE`, the person's word
+ * that it is meant. Without it, a rule past the bounds is refused,
+ * FZN_RPC_ERR_STORAGE_IO, in words beginning "too heavy:". */
+int fzn_rpc_rule_add_forced(fzn_rpc_t *c, int estate, const char *rule, size_t rule_len);
+/* WHAT A RETENTION RULE WOULD WEIGH, added to this host's rules or the
+ * estate's (fuzznet sec 2069), nothing changed. `data` the rule's kind of
+ * data (log/retain.h's fzn_retain_data_t); `weighed` 0 where nothing of it
+ * is counted yet; `bound` where an entry rule was weighed as whole
+ * segments, so the figures are the most it could change; `heavy` past the
+ * estate's bounds, which `add` refuses unless forced. `hosts` and
+ * `machines` the estate's (1 for this host's own rules), `reached_` those
+ * it applies on. Bytes, the rules now and with it: `here_` one host
+ * reached holds in the long run; `stored_` the estate; `moved_` a day
+ * between hosts; `grows_` a day without end; `gone` what this host's next
+ * pass removes at once for it. `stored_max` and `moved_max` the bounds. */
+typedef struct fzn_rpc_weigh {
+	unsigned data;
+	int weighed, bound, heavy;
+	uint64_t hosts, machines, reached_hosts, reached_machines;
+	uint64_t here_now, here_then, stored_now, stored_then, moved_now, moved_then, grows_now, grows_then, gone;
+	uint64_t stored_max, moved_max;
+} fzn_rpc_weigh_t;
+int fzn_rpc_rule_weigh(fzn_rpc_t *c, int estate, const char *rule, size_t rule_len, fzn_rpc_weigh_t *out);
 
 /* HOW LONG THIS HOST KEEPS LOCATION FIXES (fuzznet sec 1610), a choice
  * over sec 1609's rule rather than a rule typed: `age_s` is this host's

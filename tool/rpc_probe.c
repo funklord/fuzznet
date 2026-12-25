@@ -493,6 +493,24 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_config_status, "message.unsend", 14, NULL, 0, &holders);
 	}
 	ASK(fzn_rpc_config_get, "net.address", 11, &setting);
+	/* WHAT A RETENTION RULE WOULD WEIGH, IN BINARY (sec 2069): this host's
+	 * and the estate's, nothing added. */
+	{
+		static fzn_rpc_weigh_t weighed;
+
+		BINARY(fzn_rpc_rule_weigh, 0, "prune * age 7d", 14, &weighed);
+		if (!weighed.weighed || weighed.hosts != 1u || weighed.reached_hosts != 1u || !weighed.stored_max) {
+			failed++;
+			fprintf(stderr, "rpc_probe: this host's rule weighed %d on %llu of %llu hosts\n", weighed.weighed,
+			        (unsigned long long)weighed.reached_hosts, (unsigned long long)weighed.hosts);
+		}
+		BINARY(fzn_rpc_rule_weigh, 1, "keep messages age 30d", 21, &weighed);
+		if (weighed.weighed || weighed.data != 1u) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a message rule was weighed as counted (%d) or not as messages (%u)\n",
+			        weighed.weighed, weighed.data);
+		}
+	}
 
 	/* AND WHAT IT IS GIVEN, read back: an object, a group, the unread. */
 	ASK(fzn_rpc_object_add, "probe_lamp", "on off");

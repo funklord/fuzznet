@@ -18,6 +18,15 @@
  * that does not answer says so, as the notebook does (sec 439): "no rules"
  * and "the node did not answer" are different words.
  *
+ * WHAT A RULE WEIGHS, sec 2069 -- the holder's "see the load created by a
+ * new rule, beforehand while editing it, or a warning before applying it":
+ * as the line changes, a moment after the last key, the node is asked what
+ * it would hold and move here and across the estate (`get weigh`), off the
+ * window's thread in the shape of sec 2030, and the answer stands under
+ * the line. A rule the node weighs past the estate's bounds is not sent at
+ * the first Add: it says so, and a second press adds it anyway (`force`).
+ * A refusal the node makes for weight is answered the same way.
+ *
  * THE WAY TO ASK is the notebook's callback, so a host hands in
  * `fzn_notebook_view_socket_ask` and a test a node of its own -- through
  * the typed client since sec 1258, so on the node's socket the rules go in
@@ -33,6 +42,13 @@
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+
+#include <functional>
+#include <memory>
+
+extern "C" {
+#include "../local/rpc.h"
+}
 
 class QLabel;
 class QLineEdit;
@@ -57,6 +73,17 @@ public:
 	bool remove(bool estate);
 	void select(bool estate, int row);
 
+	/* WHAT THE RULE TYPED WEIGHS, sec 2069: asked now rather than a moment
+	 * after the last key; whether it was asked. `busy` while an asking is
+	 * out; `weighed` the words under the line. */
+	bool weigh_now();
+	bool busy() const;
+	QString weighed() const;
+	/* THE PROGRAM'S ASK SAFE TO CALL FROM THE VIEW'S THREADS: without it,
+	 * a program's own ask is called on the window's thread, each line
+	 * handed there. */
+	void ask_from_threads(bool safe);
+
 	/* WHAT IS ON SCREEN. */
 	QStringList node_rules() const;
 	QStringList estate_rules() const;
@@ -68,6 +95,30 @@ private:
 	bool change(bool estate, bool add, const QString &rule);
 
 	struct fzn_gui_rpc *m_rpc;
+	fzn_notebook_view_ask_t m_ask;
+	void *m_ask_ctx;
+
+	/* WHAT THE RULE WEIGHS, sec 2069: the rule last weighed, this host's
+	 * and the estate's answers, and the rule a second Add will force. */
+	QLabel *m_weigh = nullptr;
+	class QTimer *m_weigh_soon = nullptr;
+	QString m_weighed_rule, m_confirm;
+	bool m_confirm_estate = false;
+	bool m_weighed_ok[2] = { false, false };
+	fzn_rpc_weigh_t m_weighed[2];
+	QString weigh_words(const fzn_rpc_weigh_t &w, bool estate) const;
+	/* ASKED OFF THE WINDOW'S THREAD, as pair_view (sec 2042). */
+	struct job;
+	struct life;
+	struct hand;
+	std::shared_ptr<job> m_job;
+	std::shared_ptr<life> m_life;
+	bool m_ask_threads = false;
+	typedef std::function<std::function<void()>(struct fzn_gui_rpc *rpc)> work_fn;
+	bool run(work_fn work);
+	void landed(const std::shared_ptr<job> &j, const std::function<void()> &land);
+	static int window_answer(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply,
+	                         size_t reply_cap, size_t *reply_len);
 
 	QLineEdit *m_rule;
 	/* THE FORM, sec 1804, which writes m_rule. */

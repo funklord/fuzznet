@@ -147,6 +147,30 @@ struct message size=2..1404 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.holder_row.host           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.holder_row.held           offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.holder_row.heard          offset=AbsoluteStatic(0x2A) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.rule_weigh                offset=AbsoluteStatic(0x02) size=Bounded(4, 259) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.rule_weigh.estate         offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.rule_weigh.rule_len       offset=AbsoluteStatic(0x03) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.rule_weigh.rule           offset=AbsoluteStatic(0x05) size=Bounded(1, 256) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.weigh_row                 offset=AbsoluteStatic(0x02) size=Fixed(124) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.data            offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.weigh_row.weighed         offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.weigh_row.bound           offset=AbsoluteStatic(0x04) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  message.body.weigh_row.heavy           offset=AbsoluteStatic(0x05) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.weigh_row.hosts           offset=AbsoluteStatic(0x06) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.machines        offset=AbsoluteStatic(0x0E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.reached_hosts   offset=AbsoluteStatic(0x16) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.reached_machines offset=AbsoluteStatic(0x1E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.here_now        offset=AbsoluteStatic(0x26) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.here_then       offset=AbsoluteStatic(0x2E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.stored_now      offset=AbsoluteStatic(0x36) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.stored_then     offset=AbsoluteStatic(0x3E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.moved_now       offset=AbsoluteStatic(0x46) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.moved_then      offset=AbsoluteStatic(0x4E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.grows_now       offset=AbsoluteStatic(0x56) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.grows_then      offset=AbsoluteStatic(0x5E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.gone            offset=AbsoluteStatic(0x66) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.stored_max      offset=AbsoluteStatic(0x6E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.weigh_row.moved_max       offset=AbsoluteStatic(0x76) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
 
 struct nothing size=0
 
@@ -212,3 +236,24 @@ struct value_row size=4..260 mutate=Shifting repr=ValueConverted
   value_row.sensitive                    offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   value_row.value_len                    offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   value_row.value                        offset=AbsoluteStatic(0x04) size=Bounded(0, 256) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct weigh_row size=124 repr=ValueConverted atomic=NonAtomic
+  weigh_row.data                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  weigh_row.weighed                      offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  weigh_row.bound                        offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  weigh_row.heavy                        offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  weigh_row.hosts                        offset=AbsoluteStatic(0x04) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.machines                     offset=AbsoluteStatic(0x0C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.reached_hosts                offset=AbsoluteStatic(0x14) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.reached_machines             offset=AbsoluteStatic(0x1C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.here_now                     offset=AbsoluteStatic(0x24) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.here_then                    offset=AbsoluteStatic(0x2C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.stored_now                   offset=AbsoluteStatic(0x34) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.stored_then                  offset=AbsoluteStatic(0x3C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.moved_now                    offset=AbsoluteStatic(0x44) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.moved_then                   offset=AbsoluteStatic(0x4C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.grows_now                    offset=AbsoluteStatic(0x54) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.grows_then                   offset=AbsoluteStatic(0x5C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.gone                         offset=AbsoluteStatic(0x64) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.stored_max                   offset=AbsoluteStatic(0x6C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  weigh_row.moved_max                    offset=AbsoluteStatic(0x74) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic

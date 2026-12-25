@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142 backup_not_kept=143 host_setting=150 schema=151 schema_row=152 holders=153 holders_head=154 holder_row=155
+  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142 backup_not_kept=143 host_setting=150 schema=151 schema_row=152 holders=153 holders_head=154 holder_row=155 rule_weigh=156 weigh_row=157
 
 struct backup_row size=8
   @0x0000   8         u64        when  big
@@ -87,6 +87,8 @@ struct message size=2..1404
   body case 153: holders holders_ask
   body case 154: holders_head holders_head
   body case 155: holder_row holder_row
+  body case 156: rule_weigh rule_change
+  body case 157: weigh_row weigh_row
   body case default: error
 
 struct nothing size=0
@@ -153,3 +155,24 @@ struct value_row size=4..260
   @0x0001   1         u8         sensitive  max=1
   @0x0002   2         u16        value_len  big max=256
   @0x0004   0..256    u8         value  sized-by=value_len
+
+struct weigh_row size=124
+  @0x0000   1         u8         data  max=5
+  @0x0001   1         u8         weighed  max=1
+  @0x0002   1         u8         bound  max=1
+  @0x0003   1         u8         heavy  max=1
+  @0x0004   8         u64        hosts  big
+  @0x000c   8         u64        machines  big
+  @0x0014   8         u64        reached_hosts  big
+  @0x001c   8         u64        reached_machines  big
+  @0x0024   8         u64        here_now  big
+  @0x002c   8         u64        here_then  big
+  @0x0034   8         u64        stored_now  big
+  @0x003c   8         u64        stored_then  big
+  @0x0044   8         u64        moved_now  big
+  @0x004c   8         u64        moved_then  big
+  @0x0054   8         u64        grows_now  big
+  @0x005c   8         u64        grows_then  big
+  @0x0064   8         u64        gone  big
+  @0x006c   8         u64        stored_max  big
+  @0x0074   8         u64        moved_max  big

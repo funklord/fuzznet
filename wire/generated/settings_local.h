@@ -46,6 +46,8 @@ typedef enum fzn_settings_local_op {
 	FZN_SETTINGS_LOCAL_OP_HOLDERS = 153,
 	FZN_SETTINGS_LOCAL_OP_HOLDERS_HEAD = 154,
 	FZN_SETTINGS_LOCAL_OP_HOLDER_ROW = 155,
+	FZN_SETTINGS_LOCAL_OP_RULE_WEIGH = 156,
+	FZN_SETTINGS_LOCAL_OP_WEIGH_ROW = 157,
 } fzn_settings_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -75,6 +77,8 @@ static inline int fzn_settings_local_op_is_known(fzn_settings_local_op_t value)
 	case FZN_SETTINGS_LOCAL_OP_HOLDERS:
 	case FZN_SETTINGS_LOCAL_OP_HOLDERS_HEAD:
 	case FZN_SETTINGS_LOCAL_OP_HOLDER_ROW:
+	case FZN_SETTINGS_LOCAL_OP_RULE_WEIGH:
+	case FZN_SETTINGS_LOCAL_OP_WEIGH_ROW:
 		return 1;
 	default:
 		return 0;
@@ -2864,6 +2868,308 @@ situ_err_t fzn_settings_local_rule_change_check(situ_view_t view, uint32_t *whic
 #define FZN_SETTINGS_LOCAL_RULE_CHANGE_RULE_LEN_CHECK 1u
 #define FZN_SETTINGS_LOCAL_RULE_CHANGE_RULE_CHECK 2u
 
+/* ---- struct weigh_row ---- */
+
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_FIXED 124u
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_MIN   124u
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_MAX   124u
+
+/* INVALIDATION: nothing invalidates a weigh_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_settings_local_weigh_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_FIXED, out);
+}
+
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_DATA_VALUE_MAX 5u
+
+/** weigh_row.data : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_weigh_row_data_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_settings_local_weigh_row_data_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_settings_local_weigh_row_data_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_WEIGHED_VALUE_MAX 1u
+
+/** weigh_row.weighed : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_weigh_row_weighed_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_settings_local_weigh_row_weighed_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_settings_local_weigh_row_weighed_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_BOUND_VALUE_MAX 1u
+
+/** weigh_row.bound : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_weigh_row_bound_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_settings_local_weigh_row_bound_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_settings_local_weigh_row_bound_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_HEAVY_VALUE_MAX 1u
+
+/** weigh_row.heavy : u8  at AbsoluteStatic(0x03)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_weigh_row_heavy_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[3u]);
+}
+static inline uint8_t *fzn_settings_local_weigh_row_heavy_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 3u);
+}
+static inline void fzn_settings_local_weigh_row_heavy_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[3u] = (uint8_t)value;
+}
+
+/** weigh_row.hosts : u64  at AbsoluteStatic(0x04)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_hosts_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 4u));
+}
+static inline void fzn_settings_local_weigh_row_hosts_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 4u, (uint64_t)value);
+}
+
+/** weigh_row.machines : u64  at AbsoluteStatic(0x0C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_machines_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 12u));
+}
+static inline void fzn_settings_local_weigh_row_machines_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 12u, (uint64_t)value);
+}
+
+/** weigh_row.reached_hosts : u64  at AbsoluteStatic(0x14)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_reached_hosts_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 20u));
+}
+static inline void fzn_settings_local_weigh_row_reached_hosts_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 20u, (uint64_t)value);
+}
+
+/** weigh_row.reached_machines : u64  at AbsoluteStatic(0x1C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_reached_machines_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 28u));
+}
+static inline void fzn_settings_local_weigh_row_reached_machines_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 28u, (uint64_t)value);
+}
+
+/** weigh_row.here_now : u64  at AbsoluteStatic(0x24)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_here_now_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 36u));
+}
+static inline void fzn_settings_local_weigh_row_here_now_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 36u, (uint64_t)value);
+}
+
+/** weigh_row.here_then : u64  at AbsoluteStatic(0x2C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_here_then_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 44u));
+}
+static inline void fzn_settings_local_weigh_row_here_then_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 44u, (uint64_t)value);
+}
+
+/** weigh_row.stored_now : u64  at AbsoluteStatic(0x34)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_stored_now_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 52u));
+}
+static inline void fzn_settings_local_weigh_row_stored_now_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 52u, (uint64_t)value);
+}
+
+/** weigh_row.stored_then : u64  at AbsoluteStatic(0x3C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_stored_then_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 60u));
+}
+static inline void fzn_settings_local_weigh_row_stored_then_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 60u, (uint64_t)value);
+}
+
+/** weigh_row.moved_now : u64  at AbsoluteStatic(0x44)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_moved_now_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 68u));
+}
+static inline void fzn_settings_local_weigh_row_moved_now_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 68u, (uint64_t)value);
+}
+
+/** weigh_row.moved_then : u64  at AbsoluteStatic(0x4C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_moved_then_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 76u));
+}
+static inline void fzn_settings_local_weigh_row_moved_then_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 76u, (uint64_t)value);
+}
+
+/** weigh_row.grows_now : u64  at AbsoluteStatic(0x54)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_grows_now_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 84u));
+}
+static inline void fzn_settings_local_weigh_row_grows_now_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 84u, (uint64_t)value);
+}
+
+/** weigh_row.grows_then : u64  at AbsoluteStatic(0x5C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_grows_then_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 92u));
+}
+static inline void fzn_settings_local_weigh_row_grows_then_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 92u, (uint64_t)value);
+}
+
+/** weigh_row.gone : u64  at AbsoluteStatic(0x64)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_gone_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 100u));
+}
+static inline void fzn_settings_local_weigh_row_gone_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 100u, (uint64_t)value);
+}
+
+/** weigh_row.stored_max : u64  at AbsoluteStatic(0x6C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_stored_max_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 108u));
+}
+static inline void fzn_settings_local_weigh_row_stored_max_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 108u, (uint64_t)value);
+}
+
+/** weigh_row.moved_max : u64  at AbsoluteStatic(0x74)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_weigh_row_moved_max_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 116u));
+}
+static inline void fzn_settings_local_weigh_row_moved_max_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 116u, (uint64_t)value);
+}
+
+/** How many bytes a whole `weigh_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_settings_local_weigh_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_FIXED;
+	return have >= FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_settings_local_weigh_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_settings_local_weigh_row_check(situ_view_t view, uint32_t *which);
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_DATA_CHECK 0u
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_WEIGHED_CHECK 1u
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_BOUND_CHECK 2u
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_HEAVY_CHECK 3u
+
 /* ---- struct fork_settle ---- */
 
 #define FZN_SETTINGS_LOCAL_FORK_SETTLE_SIZE_MIN   4u
@@ -3726,7 +4032,7 @@ static inline fzn_settings_local_op_t fzn_settings_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 1402) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `forks`, `fork_row`, `rules`, `rule_row`, `rule_add`, `rule_remove`, `value`, `value_row`, `setting`, `fork_settle`, `sync_load`, `sync_row`, `queue_row`, `backup_when`, `backup_row`, `backup_not_kept`, `host_setting`, `schema`, `schema_row`, `holders`, `holders_head`, `holder_row` is
+/** `body` is a variant: exactly one of `forks`, `fork_row`, `rules`, `rule_row`, `rule_add`, `rule_remove`, `value`, `value_row`, `setting`, `fork_settle`, `sync_load`, `sync_row`, `queue_row`, `backup_when`, `backup_row`, `backup_not_kept`, `host_setting`, `schema`, `schema_row`, `holders`, `holders_head`, `holder_row`, `rule_weigh`, `weigh_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4417,6 +4723,69 @@ static inline situ_err_t fzn_settings_local_message_body_holder_row_view(situ_vi
 	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_HOLDER_ROW_SIZE_FIXED, out);
 }
 
+/* message.body.rule_weigh, present when the discriminant selects `op.rule_weigh`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `rule_weigh` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_settings_local_message_body_rule_weigh_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_settings_local_rule_change_extent(whole);
+}
+static inline situ_err_t fzn_settings_local_message_body_rule_weigh_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 156u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_settings_local_rule_change_extent(whole);
+	if (size < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_WEIGH_ESTATE_VALUE_MAX 1u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_WEIGH_RULE_LEN_VALUE_MIN 1u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_WEIGH_RULE_LEN_VALUE_MAX 256u
+
+/** message.body.weigh_row, present when the discriminant selects `op.weigh_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_settings_local_message_body_weigh_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 157u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_FIXED, out);
+}
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_DATA_VALUE_MAX 5u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_WEIGHED_VALUE_MAX 1u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_BOUND_VALUE_MAX 1u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_HEAVY_VALUE_MAX 1u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -4608,6 +4977,20 @@ static inline situ_err_t fzn_settings_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_settings_local_message_op_get(view) == 156u) {
+			e = fzn_settings_local_rule_change_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_settings_local_message_op_get(view) == 157u) {
+			e = fzn_settings_local_weigh_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -4667,6 +5050,8 @@ situ_err_t fzn_settings_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_HOLDERS_CHECK 22u
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_HOLDERS_HEAD_CHECK 23u
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_HOLDER_ROW_CHECK 24u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_WEIGH_CHECK 25u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_CHECK 26u
 
 #ifdef __cplusplus
 }
