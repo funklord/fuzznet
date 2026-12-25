@@ -1,14 +1,19 @@
 /*
  * HOSTUP FOR A MACHINE'S OWN USERS, sec 1944: see hostup_user.h. Over the node's own verbs
- * alone, so it holds nothing of its own and can drift from nothing.
+ * alone, so it holds nothing of its own and can drift from nothing; and the face's way off,
+ * written beside its claim and read back, sec 2070.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "hostup_user.h"
 
+#include <errno.h>
 #include <pwd.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #define HOLD_MOST_S 604800ul
 #define WHY_DEFAULT "local"
@@ -277,12 +282,25 @@ static size_t answered(char *reply, size_t cap, const char *line, size_t len, ui
 	memset(w, 0, sizeof(w));
 	count = sscanf(text, "%71s %71s %71s %71s", w[0], w[1], w[2], w[3]);
 	if (count < 1)
-		return said(reply, cap, "malformed", "hostup takes hold, release, on, off, get or list");
+		return said(reply, cap, "malformed", "hostup takes hold, release, on, off, get, list or switch-off");
+	/* WHO SWITCHES THIS MACHINE OFF, sec 2070: the store's face, as it says beside its claim. */
+	if (!strcmp(w[0], "switch-off")) {
+		if (count != 1)
+			return said(reply, cap, "malformed", "`switch-off` takes nothing more: it is this machine's");
+		if (!may)
+			return said(reply, cap, "denied", "this program lets nobody hold its machine");
+		if ((no = may(may_ctx, FZN_HOSTUP_USER_READ, 0)) != NULL)
+			return said(reply, cap, "denied", no);
+		if (!(n = ask(ask_ctx, FZN_HOSTUP_USER_SWITCH_OFF_ASK, reply, cap - 1u)))
+			return said(reply, cap, "busy", "fuzznet is waiting on a peer; ask again");
+		reply[n] = '\0';
+		return n;
+	}
 	switched = !strcmp(w[0], "on") || !strcmp(w[0], "off");
 	writes = switched || !strcmp(w[0], "hold") || !strcmp(w[0], "release");
 	listing = !strcmp(w[0], "list");
 	if (!writes && !listing && strcmp(w[0], "get") != 0)
-		return said(reply, cap, "malformed", "hostup takes hold, release, on, off, get or list");
+		return said(reply, cap, "malformed", "hostup takes hold, release, on, off, get, list or switch-off");
 	if (switched && count != 2)
 		return said(reply, cap, "malformed", "`on MACHINE` and `off MACHINE` take nothing more");
 	if (!listing && (count < 2 || !machine_word(w[1])))
@@ -347,4 +365,107 @@ size_t fzn_hostup_user(const char *line, size_t len, uid_t uid, fzn_hostup_user_
 	while (n && (reply[n - 1u] == '\n' || reply[n - 1u] == '\r'))
 		reply[--n] = '\0';
 	return n;
+}
+
+/* ---- the face's way off, sec 2070 ---------------------------------------------- */
+
+unsigned fzn_face_carries(unsigned parts, int own_verbs, int way_off, unsigned fewer)
+{
+	unsigned n = 1u + parts + (own_verbs ? 1u : 0u) + (way_off ? 1u : 0u);
+
+	return fewer < n ? n - fewer : 0u;
+}
+
+/* ONE WORD, as a value of the file is: no space, no line end, something there. */
+static int one_word(const char *w)
+{
+	return w && *w && !strpbrk(w, " \t\r\n");
+}
+
+int fzn_face_off_write(const char *dir, const fzn_face_off_t *off)
+{
+	char path[1100], tmp[1110];
+	FILE *f;
+	int k;
+
+	if (!dir || !off || !one_word(off->by) || !one_word(off->version))
+		return 0;
+	k = snprintf(path, sizeof(path), "%s/" FZN_FACE_OFF_FILE, dir);
+	if (k <= 0 || (size_t)k >= sizeof(path))
+		return 0;
+	(void)snprintf(tmp, sizeof(tmp), "%s.new", path);
+	if (!(f = fopen(tmp, "w")))
+		return 0;
+	(void)fprintf(f, "switches-off %s\nby %s\nidle-off %llu\ncarries %u\nversion %s\npid %ld\n",
+	              off->switches_off ? "yes" : "no", off->by, off->idle_off_s, off->carries, off->version, off->pid);
+	if (fclose(f) != 0 || rename(tmp, path) != 0) {
+		(void)unlink(tmp);
+		return 0;
+	}
+	return 1;
+}
+
+int fzn_face_off_read(const char *dir, fzn_face_off_t *off)
+{
+	char path[1100], line[128], key[32], value[64];
+	int seen = 0, k;
+	FILE *f;
+
+	if (!dir || !off)
+		return -1;
+	memset(off, 0, sizeof(*off));
+	k = snprintf(path, sizeof(path), "%s/" FZN_FACE_OFF_FILE, dir);
+	if (k <= 0 || (size_t)k >= sizeof(path))
+		return -1;
+	if (!(f = fopen(path, "r")))
+		return errno == ENOENT ? 0 : -1;
+	while (fgets(line, sizeof(line), f)) {
+		char *end = NULL;
+
+		if (sscanf(line, "%31s %63s", key, value) != 2)
+			continue;
+		if (!strcmp(key, "switches-off") && (!strcmp(value, "yes") || !strcmp(value, "no"))) {
+			off->switches_off = !strcmp(value, "yes");
+			seen |= 1;
+		} else if (!strcmp(key, "by") && strlen(value) < sizeof(off->by)) {
+			memcpy(off->by, value, strlen(value) + 1u);
+			seen |= 2;
+		} else if (!strcmp(key, "idle-off")) {
+			off->idle_off_s = strtoull(value, &end, 10);
+			if (end && !*end)
+				seen |= 4;
+		} else if (!strcmp(key, "carries")) {
+			off->carries = (unsigned)strtoul(value, &end, 10);
+			if (end && !*end)
+				seen |= 8;
+		} else if (!strcmp(key, "version") && strlen(value) < sizeof(off->version)) {
+			memcpy(off->version, value, strlen(value) + 1u);
+			seen |= 16;
+		} else if (!strcmp(key, "pid")) {
+			off->pid = strtol(value, &end, 10);
+			if (end && !*end && off->pid > 0)
+				seen |= 32;
+		}
+	}
+	(void)fclose(f);
+	if (seen != 63)
+		return -1;
+	/* ITS FACE ENDED UNCLEAN, and whoever holds the claim now said nothing. */
+	if (kill((pid_t)off->pid, 0) != 0 && errno == ESRCH)
+		return 0;
+	return 1;
+}
+
+size_t fzn_face_off_said(int read, const fzn_face_off_t *off, char *out, size_t cap)
+{
+	int n;
+
+	if (!out || !cap)
+		return 0;
+	if (read <= 0 || !off)
+		n = snprintf(out, cap, "ok unknown");
+	else
+		n = snprintf(out, cap, "ok %s %s %llu %s %ld", off->switches_off ? "yes" : "no",
+		             off->switches_off ? off->by : "-", off->idle_off_s, off->version, off->pid);
+	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
 }

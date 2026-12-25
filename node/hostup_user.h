@@ -9,6 +9,11 @@
  *     on MACHINE, off MACHINE      the plain switch (sec 1827)
  *     get MACHINE                  as `get hostup`
  *     list [FROM]                  as `list hostup`, each row with the two hosts' names after it
+ *     switch-off                   whether the program serving this machine's store switches the
+ *                                  machine off, sec 2070: `ok yes BY IDLE VERSION PID`, `ok no -
+ *                                  IDLE VERSION PID`, or `ok unknown` where its face says nothing
+ *                                  (a build older than sec 2070); asked of `ask` as the line
+ *                                  FZN_HOSTUP_USER_SWITCH_OFF_ASK
  *
  * MACHINE is `self`, a host's name, or the start of its key, four hex digits or more: a start
  * shorter than fuzznet's sixteen is made whole among the estate's hosts, and one two hosts
@@ -43,5 +48,48 @@ typedef size_t (*fzn_hostup_user_ask_t)(void *ctx, const char *line, char *said,
  * stripped. Over `ask`, the node's own verbs. */
 size_t fzn_hostup_user(const char *line, size_t len, uid_t uid, fzn_hostup_user_may_t may, void *may_ctx,
                        fzn_hostup_user_ask_t ask, void *ask_ctx, char *reply, size_t cap);
+
+/* ---- THE FACE'S WAY OFF, beside its claim, sec 2070 ----------------------------------
+ *
+ * A store has one face (sec 132, 1886), and only the face switches its machine off (sec 1943):
+ * the programs following it run no hostup. An older face may have no way off where a newer
+ * follower has one -- netcfgd 0.94-003 before diskcfgd (diskcfgd, 20261225T1401Z) -- and
+ * nothing said so. So the face writes, in its store beside `claim`, whether it can, by what,
+ * the idle time it acts on, how much of the node it carries, its fuzznet version and its pid:
+ *
+ *     switches-off yes|no
+ *     by --switch-off=|start.conf|found|-
+ *     idle-off SECONDS
+ *     carries N
+ *     version V
+ *     pid P
+ *
+ * One line a key, in any order, an unknown key passed over, so the file can grow. */
+#define FZN_FACE_OFF_FILE "face-switch-off"
+#define FZN_HOSTUP_USER_SWITCH_OFF_ASK "face switch-off"
+
+typedef struct fzn_face_off {
+	int switches_off;              /* 1 where the face has a way to switch the machine off */
+	char by[16];                   /* where its way off came from, one word; "-" for none */
+	unsigned long long idle_off_s; /* the idle time it acts on, 0 for none */
+	unsigned carries;              /* of the node's parts, as sec 1886 counts them */
+	char version[16];              /* fuzznet's, of the face's build */
+	long pid;
+} fzn_face_off_t;
+
+/* HOW MUCH OF THE NODE A PROGRAM CARRIES, sec 1886 and 2070: one, each part its build has, one
+ * for its own verbs, and one for a way to switch its machine off; `fewer` taken away (a test's). */
+unsigned fzn_face_carries(unsigned parts, int own_verbs, int way_off, unsigned fewer);
+
+/* WRITTEN into DIR, whole or not at all (a file beside it, renamed over): 1 written. */
+int fzn_face_off_write(const char *dir, const fzn_face_off_t *off);
+
+/* READ from DIR: 1 read, its process running; 0 none there, or its process gone (a face that
+ * ended unclean); -1 there and not read. */
+int fzn_face_off_read(const char *dir, fzn_face_off_t *off);
+
+/* THE `switch-off` ANSWER for what fzn_face_off_read returned: its length, 0 where it would not
+ * fit. */
+size_t fzn_face_off_said(int read, const fzn_face_off_t *off, char *out, size_t cap);
 
 #endif

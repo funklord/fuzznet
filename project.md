@@ -102562,3 +102562,52 @@ node/daemon.c; gcc's covered the first three.
 OPEN: a report from the sanitized command line went to no log file under `live_sanitized.py`
 -- the script's failure carried it -- so a script that ignored the command line's exit would
 have passed over one. Not chased.
+
+## 2070. A program that can switch the machine off, behind a face that cannot, 2026-12-25 {#face-way-off}
+
+Status:  settled 2026-12-25
+Decides: face-way-off
+
+diskcfgd, 20261225T1401Z, measured on dl180g6-03: netcfgd 0.94-003 (fuzznet 0d3aca2e) held
+root's store as its face and switches the machine off only by `--switch-off=`, which it is not
+passed; diskcfgd, newer, followed it on the same store and has a way off. Only the face runs
+hostup (sec 1943), so with `idle-off` in root's start.conf nobody switched the machine off, and
+nothing a program sharing the store could ask said whether its face could.
+
+- **The way off is a part** (sec 1886): a program that has one -- `--switch-off=`, start.conf's
+  `switch-off`, or found as root -- counts one more in what it carries, so a face without one
+  hands the store to a follower with one and otherwise the same parts. An older face needs no
+  change for it: it reads the follower's number in `wait-PID` and hands over to one carrying
+  more, as 0d3aca2e already does. Two root programs of today both find a way off, so between
+  them nothing moves. *Left:* an older face carrying more of the node than the follower (a part
+  it has and the follower lacks) keeps the store, and the machine stays on; the follower says so
+  (below), and diskcfgd's own switching off at its backup night stands for that case.
+- **The face says it beside its claim**, `face-switch-off` in the store: `switches-off yes|no`,
+  `by` (`--switch-off=`, `start.conf`, `found`, `-`), the `idle-off` it acts on, what it
+  `carries`, fuzznet's `version` and its `pid`, one key a line, unknown keys passed over;
+  written when it becomes the face and when its idle time moves, removed when it stops or hands
+  over. No file, or one whose process is gone, is a face from before this, which says nothing.
+  `node/hostup_user.h` reads and writes it.
+- **A follower reads it and says** what it finds, when it changes: that the face switches the
+  machine off; that it cannot -- a warning where the follower could, saying whether the face
+  hands it over or nothing switches the machine off; or that the face says nothing.
+- **A user of the machine asks** `hostup switch-off` (sec 1944's procedure): `ok yes BY IDLE
+  VERSION PID`, `ok no - IDLE VERSION PID`, or `ok unknown`.
+
+*Rejected:* hostup run by a follower too, which would be two deciders on one store; the way off
+weighed above every part together, which would hand a person's store to a program with less of
+the node whenever it alone was told a way off.
+
+**Tests**, failing before: `tool/live_face_off.py` -- one store, two programs with an extension
+each, start.conf with an idle time and no way off: a, the face says it cannot; b, a follower told
+a way off and carrying one part fewer stays behind it and says nothing switches the machine off,
+and a user is told `no`; c, the same follower carrying as much is handed the face, says it
+switches the machine off, and the old face, following, logs it; d, turned off, it switches off
+(a file touched). With the way off not counted it fails at c (run); c0cf0777 writes no such
+file, so there it stops at a.
+`hostup_user_test`: the way off counted, the file written, read back, a dead face's not taken,
+a later key passed over, the `switch-off` word.
+
+**Sabotage:** six entries, `face-way-off-uncounted`, `face-carries-way-off-uncounted`,
+`face-off-unwritten`, `face-off-dead-face-believed`, `face-off-follower-silent`,
+`hostup-user-switch-off-unasked`.

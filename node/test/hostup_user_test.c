@@ -1,9 +1,13 @@
 /* HOSTUP FOR A MACHINE'S OWN USERS, sec 1944: the line a user types, what fuzznet's verbs are
  * asked for it, and what the user is answered -- against a node of this test's own. */
+#define _POSIX_C_SOURCE 200809L
 #include "../hostup_user.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int checks, failures;
@@ -38,6 +42,8 @@ static size_t node(void *ctx, const char *line, char *said, size_t cap)
 		return (size_t)snprintf(said, cap, "ok host nas\n");
 	if (!strncmp(line, "get setting host=", 17))
 		return (size_t)snprintf(said, cap, "ok absent\n");
+	if (!strcmp(line, FZN_HOSTUP_USER_SWITCH_OFF_ASK))
+		return (size_t)snprintf(said, cap, "ok yes start.conf 1800 0.60 42\n");
 	if (!strncmp(line, "list hostup", 11))
 		return (size_t)snprintf(said, cap, "ok 0 1 0 aaaa000000000000,1111111111111111,funk-1000_local,1,2,0,3\n");
 	return (size_t)snprintf(said, cap, "ok\n");
@@ -58,6 +64,107 @@ static size_t ask(const char *line, char *reply, size_t cap)
 {
 	n_asked = 0;
 	return fzn_hostup_user(line, strlen(line), getuid(), may, NULL, node, NULL, reply, cap);
+}
+
+/* WHO SWITCHES THIS MACHINE OFF, sec 2070: asked of the serving program, as it is. */
+static void test_switch_off_word(void)
+{
+	char reply[256];
+
+	CHECK(ask("switch-off", reply, sizeof(reply)) && !strcmp(reply, "ok yes start.conf 1800 0.60 42"),
+	      "switch-off not answered as the program answered it");
+	CHECK(n_asked == 1 && !strcmp(asked[0], FZN_HOSTUP_USER_SWITCH_OFF_ASK), "switch-off asked the node otherwise");
+	CHECK(!strncmp(ask("switch-off self", reply, sizeof(reply)) ? reply : "", "malformed", 9) && n_asked == 0,
+	      "switch-off with a machine taken");
+	CHECK(!strncmp(fzn_hostup_user("switch-off", 10, getuid(), NULL, NULL, node, NULL, reply, sizeof(reply)) ? reply : "",
+	               "denied", 6),
+	      "switch-off answered for a program with no word on who may");
+}
+
+/* THE WAY OFF IS A PART, sec 2070: of two programs with the same parts, the one that can switch
+ * the machine off carries more, so an older face hands it the store (sec 1886). */
+static void test_carries_counts_the_way_off(void)
+{
+	CHECK(fzn_face_carries(8u, 1, 1, 0u) == fzn_face_carries(8u, 1, 0, 0u) + 1u, "the way off not counted");
+	CHECK(fzn_face_carries(8u, 1, 0, 0u) == 10u, "the parts and the program's own not counted as sec 1886 did");
+	CHECK(fzn_face_carries(8u, 0, 0, 0u) == 9u, "a program with no verbs of its own counted otherwise");
+	CHECK(fzn_face_carries(8u, 1, 1, 3u) == 8u, "fewer not taken away");
+	CHECK(fzn_face_carries(0u, 0, 0, 16u) == 0u, "fewer than nothing wrapped round");
+}
+
+/* THE FILE BESIDE THE CLAIM, sec 2070: written whole, read back, its face's process running. */
+static void test_face_off_file(void)
+{
+	char dir[256], path[300], reply[128];
+	const char *tmp = getenv("TMPDIR");
+	fzn_face_off_t off, back;
+	pid_t gone;
+	FILE *f;
+
+	(void)snprintf(dir, sizeof(dir), "%s/hostup_user_test.XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	if (!mkdtemp(dir)) {
+		CHECK(0, "no directory for the face's file");
+		return;
+	}
+	(void)snprintf(path, sizeof(path), "%s/" FZN_FACE_OFF_FILE, dir);
+	CHECK(fzn_face_off_read(dir, &back) == 0, "a file read where there is none");
+	CHECK(fzn_face_off_said(0, &back, reply, sizeof(reply)) && !strcmp(reply, "ok unknown"),
+	      "a face saying nothing not answered unknown");
+	memset(&off, 0, sizeof(off));
+	off.switches_off = 1;
+	(void)snprintf(off.by, sizeof(off.by), "start.conf");
+	off.idle_off_s = 1800u;
+	off.carries = 11u;
+	(void)snprintf(off.version, sizeof(off.version), "0.60");
+	off.pid = (long)getpid();
+	CHECK(fzn_face_off_write(dir, &off) == 1, "the face's way off not written");
+	CHECK(fzn_face_off_read(dir, &back) == 1 && back.switches_off && !strcmp(back.by, "start.conf")
+	              && back.idle_off_s == 1800u && back.carries == 11u && !strcmp(back.version, "0.60")
+	              && back.pid == (long)getpid(),
+	      "the face's way off read back otherwise");
+	{
+		char want[96];
+
+		(void)snprintf(want, sizeof(want), "ok yes start.conf 1800 0.60 %ld", (long)getpid());
+		CHECK(fzn_face_off_said(1, &back, reply, sizeof(reply)) && !strcmp(reply, want), "a face that can answered otherwise");
+		off.switches_off = 0;
+		(void)snprintf(off.by, sizeof(off.by), "-");
+		off.idle_off_s = 0u;
+		CHECK(fzn_face_off_write(dir, &off) == 1 && fzn_face_off_read(dir, &back) == 1 && !back.switches_off,
+		      "a face that cannot read back as one that can");
+		(void)snprintf(want, sizeof(want), "ok no - 0 0.60 %ld", (long)getpid());
+		CHECK(fzn_face_off_said(1, &back, reply, sizeof(reply)) && !strcmp(reply, want),
+		      "a face that cannot answered otherwise");
+	}
+	/* A WORD WITH A SPACE would end the line early: refused, the file as it was. */
+	(void)snprintf(off.by, sizeof(off.by), "found here");
+	CHECK(fzn_face_off_write(dir, &off) == 0 && fzn_face_off_read(dir, &back) == 1 && !strcmp(back.by, "-"),
+	      "a way off of two words written");
+	/* ITS FACE ENDED UNCLEAN: as none. */
+	gone = fork();
+	if (gone == 0)
+		_exit(0);
+	if (gone > 0) {
+		(void)waitpid(gone, NULL, 0);
+		(void)snprintf(off.by, sizeof(off.by), "-");
+		off.pid = (long)gone;
+		CHECK(fzn_face_off_write(dir, &off) == 1 && fzn_face_off_read(dir, &back) == 0,
+		      "the word of a face whose process is gone taken");
+	}
+	/* A KEY UNKNOWN passed over; one missing, not read. */
+	if ((f = fopen(path, "w")) != NULL) {
+		(void)fprintf(f, "switches-off yes\nby found\nidle-off 60\ncarries 3\nwhat-next 1\nversion 9.99\npid %ld\n",
+		              (long)getpid());
+		(void)fclose(f);
+	}
+	CHECK(fzn_face_off_read(dir, &back) == 1 && !strcmp(back.by, "found") && !strcmp(back.version, "9.99"),
+	      "a key from a later build stopped the reading");
+	if ((f = fopen(path, "w")) != NULL) {
+		(void)fprintf(f, "switches-off yes\nby found\npid %ld\n", (long)getpid());
+		(void)fclose(f);
+	}
+	CHECK(fzn_face_off_read(dir, &back) == -1, "a file with keys missing read");
+	CHECK(unlink(path) == 0 && rmdir(dir) == 0, "the test's directory left behind");
 }
 
 int main(void)
@@ -112,6 +219,9 @@ int main(void)
 	CHECK(!strcmp(reply, "ok 0 1 0 aaaa000000000000,1111111111111111,funk-1000_local,1,2,0,3,nas,desk"),
 	      "the list's rows are not named, this host too");
 	CHECK(!strncmp(ask("list x", reply, sizeof(reply)) ? reply : "", "malformed", 9), "a list from a word taken");
+	test_switch_off_word();
+	test_carries_counts_the_way_off();
+	test_face_off_file();
 	if (failures)
 		fprintf(stderr, "hostup_user_test: %d of %d checks failed\n", failures, checks);
 	else

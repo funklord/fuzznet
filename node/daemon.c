@@ -9748,6 +9748,8 @@ static int wake_delegated(void)
 	return got != 0;
 }
 
+static void face_off_say(uint64_t idle_s);
+
 /* THIS HOST, IDLE PAST `host/idle-off` with no hold standing or about to, runs
  * its `--switch-off=` command -- once an idle time, and only after it has
  * heard another host since it started, so holds written while it was off have
@@ -9824,6 +9826,8 @@ static void hostup_idle(uint64_t now)
 					idle_s = peer_idle;
 			}
 		}
+	/* AND SAID BESIDE THE CLAIM, sec 2070, for the programs following it. */
+	face_off_say(idle_s);
 	last_off = hostup_stopped_ms > off_at ? hostup_stopped_ms : off_at;
 	/* WHAT WAS ASKED SINCE IT STARTED, sec 1827: written after its start by its own clock, or
 	 * newer than every turn-off it held when it caught up -- the record's own stamps, with no
@@ -15983,9 +15987,13 @@ static int read_in_wait(const char *line)
 	return answering_local && line && (strncmp(line, "list ", 5u) == 0 || strncmp(line, "get ", 4u) == 0);
 }
 
+static size_t face_off_answer(char *said, size_t cap);
+
 static size_t hostup_user_ask(void *ctx, const char *line, char *said, size_t cap)
 {
 	(void)ctx;
+	if (line && !strcmp(line, FZN_HOSTUP_USER_SWITCH_OFF_ASK))
+		return face_off_answer(said, cap);
 	return fzn_daemon_local(line, said, cap);
 }
 
@@ -53999,10 +54007,72 @@ static long face_udp_read(const char *core_dir)
 	return port;
 }
 
+/* THE FACE'S WAY OFF, beside its claim (sec 2070), for a program following it to know and its
+ * users to be told: written by the face when it starts and when its idle time moves. */
+static char face_off_written[1100];
+
 static void face_unwrite(void)
 {
 	if (face_written[0])
 		(void)unlink(face_written);
+	if (face_off_written[0])
+		(void)unlink(face_off_written);
+	face_off_written[0] = '\0';
+}
+
+/* THIS PROGRAM'S OWN WAY OFF, as the file says it. */
+static unsigned carries(void);
+static void face_off_mine(fzn_face_off_t *off, uint64_t idle_s)
+{
+	memset(off, 0, sizeof(*off));
+	off->switches_off = switch_off_command != NULL;
+	(void)snprintf(off->by, sizeof(off->by), "%s",
+	               !switch_off_command                      ? "-"
+	               : !strcmp(switch_off_from, START_CONF)   ? "start.conf"
+	               : !strcmp(switch_off_from, "found here") ? "found"
+	                                                        : "--switch-off=");
+	off->idle_off_s = idle_s;
+	off->carries = carries();
+	(void)snprintf(off->version, sizeof(off->version), "%s", FZN_VERSION_STRING);
+	off->pid = (long)getpid();
+}
+
+/* WHO SWITCHES THIS MACHINE OFF, sec 2070: the store's face, as it said beside its claim --
+ * this program itself where it is the face, or where there is none. */
+static size_t face_off_answer(char *said, size_t cap)
+{
+	const char *dir = face_dir ? face_dir : following_dir;
+	fzn_face_off_t off;
+	int got = 1;
+
+	if (dir)
+		got = fzn_face_off_read(dir, &off);
+	else
+		face_off_mine(&off, idle_off_conf);
+	return fzn_face_off_said(got, &off, said, cap);
+}
+
+static void face_off_say(uint64_t idle_s)
+{
+	static uint64_t said_s;
+	static int tried;
+	fzn_face_off_t off;
+
+	/* ONCE AN IDLE TIME, written or not: a store that will take no file is said once. */
+	if (!face_dir || (tried && idle_s == said_s))
+		return;
+	tried = 1;
+	face_off_mine(&off, idle_s);
+	if (!fzn_face_off_write(face_dir, &off)) {
+		say(FZN_ENTRY_WARNING, "node/hostup", "whether this face switches the machine off could not be written beside "
+		    "its claim in %s: the programs following it cannot know", face_dir);
+		said_s = idle_s;
+		return;
+	}
+	(void)snprintf(face_off_written, sizeof(face_off_written), "%s/" FZN_FACE_OFF_FILE, face_dir);
+	say(FZN_ENTRY_INFO, "node/hostup", "said beside the claim: this face %s, idle time %llu s",
+	    off.switches_off ? "switches the machine off" : "cannot switch the machine off", (unsigned long long)idle_s);
+	said_s = idle_s;
 }
 
 static void face_write(const char *core_dir, const char *sock)
@@ -55950,10 +56020,12 @@ static void socket_tend(int *lfd, const char *sock_path)
  * follows; and no follower takes it from one that carries more and waits. */
 #define WAIT_PREFIX "wait-"
 
-/* HOW MANY OF THE NODE'S PARTS this build carries, and a program's own on top. */
+/* HOW MANY OF THE NODE'S PARTS this build carries, a program's own on top, and its way to switch
+ * the machine off (sec 2070): only the face switches it off, so an older face with no way off,
+ * before a newer program with one, left the machine on for good (diskcfgd, 20261225T1401Z). */
 static unsigned carries(void)
 {
-	unsigned n = 1u;
+	unsigned n = 0u;
 
 #ifdef FZN_NOTES_ON
 	n++;
@@ -55979,10 +56051,9 @@ static unsigned carries(void)
 #ifdef FZN_LOG_FILE_ON
 	n++;
 #endif
-	if (daemon_ext && (daemon_ext->remote || daemon_ext->local))
-		n++;
 	/* FEWER, for a test to be a lesser program with this build. */
-	return n - (unsigned)FZN_TUNE("CARRIES_LESS", 0u, 16u);
+	return fzn_face_carries(n, daemon_ext && (daemon_ext->remote || daemon_ext->local), switch_off_command != NULL,
+	                        (unsigned)FZN_TUNE("CARRIES_LESS", 0u, 16u));
 }
 
 static void wait_path(const char *core_dir, long pid, char *out, size_t cap)
@@ -56046,6 +56117,52 @@ static long richer_waiting(const char *core_dir)
 	}
 	(void)closedir(d);
 	return found;
+}
+
+/* THE FACE'S WAY OFF, as it says beside its claim (sec 2070), read by a program following it and
+ * said when it changes: a face that cannot switch the machine off, or one too old to say, before
+ * a program that can is how a machine came to stay on for good (diskcfgd, 20261225T1401Z). */
+static void face_off_heard(const char *core_dir)
+{
+	static uint64_t looked_ms;
+	static int said_state = -1;
+	static long said_pid;
+	const unsigned mine = carries();
+	fzn_face_off_t off;
+	char could[200] = "";
+	int got, state;
+
+	/* A FACE JUST STARTED has not said yet: looked at three seconds on. */
+	if (!looked_ms || mono_ms() - looked_ms < 3000u) {
+		if (!looked_ms)
+			looked_ms = mono_ms();
+		return;
+	}
+	looked_ms = mono_ms();
+	got = fzn_face_off_read(core_dir, &off);
+	state = got <= 0 ? 0 : off.switches_off ? 2 : 1;
+	if (state == said_state && (state == 0 || off.pid == said_pid))
+		return;
+	said_state = state;
+	said_pid = state ? off.pid : 0;
+	if (switch_off_command)
+		(void)snprintf(could, sizeof(could), "; this program can, by %s, and carries %u part(s) with it", switch_off_from,
+		               mine);
+	if (state == 2)
+		say(FZN_ENTRY_INFO, "node/hostup", "the face of %s, pid %ld, switches this machine off, by %s, idle time %llu s",
+		    core_dir, off.pid, off.by, off.idle_off_s);
+	else if (state == 1)
+		say(switch_off_command ? FZN_ENTRY_WARNING : FZN_ENTRY_NOTE, "node/hostup",
+		    "the face of %s, pid %ld (fuzznet %s, %u part(s)), cannot switch this machine off%s%s", core_dir, off.pid,
+		    off.version, off.carries, could,
+		    !switch_off_command  ? ""
+		    : off.carries < mine ? ": it hands this program the face"
+		                         : ": as the face carries as much, nothing switches this machine off");
+	else
+		say(FZN_ENTRY_NOTE, "node/hostup",
+		    "the face of %s says nothing of switching this machine off: a fuzznet from before 2026-12-25, which "
+		    "switches it off only where its program passes --switch-off=%s%s",
+		    core_dir, could, switch_off_command ? ", and an older face hands the face over to one carrying more" : "");
 }
 
 static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_t *claim)
@@ -56163,6 +56280,7 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 			if (pfd[first_own + k].revents & (POLLIN | POLLHUP | POLLERR))
 				ext_ready(NULL, own[k]);
 		ext_tick();
+		face_off_heard(core_dir);
 		/* THE FACE, SAID BESIDE ITS OWN SOCKET, sec 1424: re-read each
 		 * pass, rewritten only when it moved. */
 		if (mine) {
@@ -57866,6 +57984,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * store, sec 1424. */
 		face_copy(sock_path, sock_path);
 	}
+	/* AND WHETHER IT SWITCHES THE MACHINE OFF, sec 2070: start.conf's idle time until hostup
+	 * reads the estate's. */
+	face_off_say(idle_off_conf);
 
 	/* TOLD NO PORT, THE FACE SERVES WHERE THE NODE DID, sec 1909: the one it took the face from,
 	 * which lets it go as it starts again to follow, asked again for five seconds. */
