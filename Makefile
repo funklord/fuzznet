@@ -9730,6 +9730,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_ring_ways.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY MACHINE'S LOAD, watched from one, sec 1867.
 	@timeout 320 python3 tool/live_load.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A MEMBER'S HOST THAT MOVED, FOUND BY ONE OUTSIDE ITS TURN, sec 2053.
+	@TMPDIR=/dev/shm timeout 560 python3 tool/live_group_moved_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.
 	@timeout 700 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A CARD WITH NO CHAIN FROM THE FIRST KEY, taken by a stranger on its word, sec 1995.

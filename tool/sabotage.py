@@ -34775,9 +34775,16 @@ SABOTAGES = [
 	(
 		"group-member-host-no-hello",
 		"node/daemon.c",
-		"\tfor (i = 0; i < n_member_targets && i < ngroup_shares_in; i++)\n",
-		"\tfor (i = 0; 0 && i < n_member_targets && i < ngroup_shares_in; i++)\n",
-		"a member's host started again at another port is asked at its old one for ever by members who are not its contacts; make livecheck's live_group_moved -- sec 2047",
+		"\t(void)fzn_caller_hello(&pt->caller, serving_fd, now + 60u);\n\thello_held_ways(pt, serving_fd, now);\n",
+		"\t(void)pt;\n\t(void)serving_fd;\n\t(void)now;\n",
+		"a member's host started again at another port is asked at its old one for ever by members who are not its contacts; make livecheck's live_group_moved, live_group_moved_turns -- secs 2047, 2053",
+	),
+	(
+		"group-members-hello-turn-only",
+		"node/daemon.c",
+		"\t\tmembers_hello_all(serving_fd, now);\n",
+		"\t\t(void)0;\n",
+		"a member's host started again is said hello to by its turn alone, and a member outside it asks its old way until its turn comes; make livecheck's live_group_moved_turns -- sec 2053",
 	),
 	(
 		"note-versions-unfolded",

@@ -24560,6 +24560,9 @@ static size_t ngroup_shares_in;
  * taken out lately follow, for the groups round alone. */
 static size_t n_member_targets;
 static int hello_due, member_hello_due_once;
+/* AND EVERY MEMBER'S HOST HELD, not the turn's alone, once this host started or moved (sec
+ * 2053): `members_hello_all`, beside `say_hello`, at most once in FZND_MEMBERS_HELLO_GAP. */
+static int members_hello_due;
 
 /* `h`'s entry as the log named it -- its HOST act's signer, or what an ADD carried
  * for it (sec 2040): its record, and where it is reached. */
@@ -24599,7 +24602,7 @@ struct member_host {
 	uint16_t port;
 };
 static struct member_host *member_hosts;
-static size_t member_hosts_room, member_from, member_next;
+static size_t member_hosts_room, member_from, member_next, n_member_hosts;
 static uint64_t member_round;
 static int member_drawn;
 
@@ -24673,16 +24676,21 @@ static void member_targets_build(uint64_t now)
 	fzn_group_t *const g = group_room(&g_room);
 	static fzn_contact_device_t own, d;
 	size_t n = 0, i, k, paired = 0, askable = 0, t;
+	/* A TURN'S SIZE, cut in the fault build alone (sec 2053), so that a test of a few hosts
+	 * has members' hosts past a turn. */
+	size_t turn = (size_t)FZN_TUNE("GROUP_SHARES_A_ROUND", FZND_GROUP_SHARES_MAX, FZND_GROUP_SHARES_MAX);
 	const char *why;
 	if (!g)
 		return;
+	if (!turn)
+		turn = 1u;
 
 	for (i = 0; i < ngroup_shares_in; i++) {
 		if (group_shares_in[i].pt.fd >= 0)
 			fzn_udp_close(group_shares_in[i].pt.fd);
 		fzn_wipe(&group_shares_in[i].pt.pairing, sizeof(group_shares_in[i].pt.pairing));
 	}
-	ngroup_shares_in = n_member_targets = 0;
+	ngroup_shares_in = n_member_targets = n_member_hosts = 0;
 	if (!running_admin || !contact_id || !running_admin->state->config.has_share
 	    || !groups_signer(NULL, &own)
 	    || !groups_held(&ids_room, &ids, &n))
@@ -24764,7 +24772,7 @@ static void member_targets_build(uint64_t now)
 		}
 	}
 	/* THIS ROUND'S TURN, wrapping past the last to the first. */
-	for (t = 0; askable && t < askable && t < FZND_GROUP_SHARES_MAX; t++) {
+	for (t = 0; askable && t < askable && t < turn; t++) {
 		const struct member_host *m = &member_hosts[(member_from + t) % askable];
 		struct share_target *sh = &group_shares_in[ngroup_shares_in];
 
@@ -24783,8 +24791,8 @@ static void member_targets_build(uint64_t now)
 			continue;
 		ngroup_shares_in++;
 	}
-	if (askable > FZND_GROUP_SHARES_MAX) {
-		member_next = (member_from % askable) + FZND_GROUP_SHARES_MAX;
+	if (askable > turn) {
+		member_next = (member_from % askable) + turn;
 		say(FZN_ENTRY_DEBUG, "node/groups", "member hosts asked in turn: from %zu of %zu",
 		    member_from % askable, askable);
 	}
@@ -24795,8 +24803,10 @@ static void member_targets_build(uint64_t now)
 	if (ngroup_shares_in && !member_hello_due_once) {
 		member_hello_due_once = 1;
 		hello_due = 1;
+		members_hello_due = 1;
 	}
 	n_member_targets = ngroup_shares_in;
+	n_member_hosts = askable;
 }
 
 /* THE HOSTS OF THOSE THIS USER TOOK OUT LATELY, for the groups round alone (sec
@@ -49374,6 +49384,7 @@ static int own_way_tend(void)
 			char probed[FZN_UDP_HOST_MAX];
 
 			hello_due = 1;
+			members_hello_due = 1;
 			news_round_due = 1;
 			relayed_forgotten();
 			/* AND THE LAN PROBED, sec 1914: where every host moved at once -- a home's
@@ -49416,14 +49427,81 @@ static void hello_held_ways(struct pull_target *pt, int serving_fd, uint64_t now
 	}
 }
 
+/* ONE MEMBER'S HOST SAID HELLO TO, sec 2047, at every way held for it, as a contact's is. */
+static void member_hello(struct pull_target *pt, int serving_fd, uint64_t now)
+{
+	(void)fzn_caller_hello(&pt->caller, serving_fd, now + 60u);
+	hello_held_ways(pt, serving_fd, now);
+}
+
+/* HOW SOON EVERY MEMBER'S HOST IS SAID HELLO TO AGAIN, seconds: a host moving to and fro says
+ * where it is to a club of hundreds no oftener. One due meanwhile waits its time. */
+#define FZND_MEMBERS_HELLO_GAP 10u
+
+/* EVERY MEMBER'S HOST THIS HOST HOLDS, sec 2053, at every way held for it, the turn's or not: a
+ * hello to the turn's alone (sec 2047) told a member outside it of a move only when its turn
+ * came -- in a club past FZND_GROUP_SHARES_MAX hosts, minutes later, and for a host whose
+ * members are not its contacts, its lines meanwhile reached none of them. Each is paired and
+ * addressed afresh, as its turn would, and nothing is kept. A contact's host is said hello to
+ * as the contact's. */
+static void members_hello_all(int serving_fd, uint64_t now)
+{
+	static struct pull_target pt;
+	uint8_t (*said)[FZN_PUBKEY_LEN] = n_member_hosts ? malloc(n_member_hosts * sizeof(*said)) : NULL;
+	size_t i, k, n_said = 0, unpaired = 0;
+
+	if (!running_admin || !contact_id || !said) {
+		free(said);
+		return;
+	}
+	for (i = 0; i < n_member_hosts; i++) {
+		const struct member_host *m = &member_hosts[i];
+
+		memset(&pt, 0, sizeof(pt));
+		pt.fd = -1;
+		pt.host = m->address;
+		pt.port = m->port;
+		if (fzn_node_pairing_derive(contact_id, m->record, &running_admin->state->config.share_capability, now,
+		                            &pt.pairing)
+		    != FZN_NODE_PAIR_OK) {
+			unpaired++;
+			continue;
+		}
+		for (k = 0; k < n_said && memcmp(said[k], pt.pairing.node, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k < n_said || contact_asked_way(pt.pairing.node)
+		    || fzn_udp_resolve(contact_family, m->address, m->port, &pt.caller.node) != FZN_UDP_OK) {
+			fzn_wipe(&pt.pairing, sizeof(pt.pairing));
+			continue;
+		}
+		fzn_node_pairing_caller(&pt.pairing, contact_id->pubkey, &pt.caller);
+		pt.caller.fd = -1;
+		pt.caller.hash = contact_hash_ops;
+		pt.caller.aead = contact_aead_ops;
+		pt.caller.rng = contact_rng_ops;
+		stamp_offset(&pt.caller, pt.pairing.node);
+		member_hello(&pt, serving_fd, now);
+		memcpy(said[n_said++], pt.pairing.node, FZN_PUBKEY_LEN);
+		fzn_wipe(&pt, sizeof(pt));
+	}
+	free(said);
+	say(FZN_ENTRY_INFO, "node/groups", "said hello to every member's host held, %zu of %zu, this host having "
+	    "started or moved%s", n_said, n_member_hosts, unpaired ? "; some would not pair" : "");
+}
+
 static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, uint64_t now)
 {
-	static uint64_t next;
+	static uint64_t next, members_at;
 	/* TUNED IN THE FAULT BUILD ALONE, sec 2014: a host whose mapping changed is heard at its new
 	 * way by its next hello, and a test of what follows waits for it no longer than it must. */
 	const uint64_t every = FZN_TUNE("HELLO_EVERY_S", FZND_HELLO_EVERY, 3600u);
 	size_t i;
 
+	if (serving_fd >= 0 && members_hello_due && (!members_at || now >= members_at + FZND_MEMBERS_HELLO_GAP)) {
+		members_hello_due = 0;
+		members_at = now;
+		members_hello_all(serving_fd, now);
+	}
 	if (serving_fd < 0 || (!hello_due && now < next && next <= now + every))
 		return;
 	hello_due = 0;
@@ -49461,10 +49539,8 @@ static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, 
 	 * host started again at another port was asked at its old one for ever. One that is a
 	 * contact's host too was said hello to above. */
 	for (i = 0; i < n_member_targets && i < ngroup_shares_in; i++)
-		if (group_shares_in[i].pt.fd >= 0 && !contact_asked_way(group_shares_in[i].pt.pairing.node)) {
-			(void)fzn_caller_hello(&group_shares_in[i].pt.caller, serving_fd, now + 60u);
-			hello_held_ways(&group_shares_in[i].pt, serving_fd, now);
-		}
+		if (group_shares_in[i].pt.fd >= 0 && !contact_asked_way(group_shares_in[i].pt.pairing.node))
+			member_hello(&group_shares_in[i].pt, serving_fd, now);
 }
 
 /* ---- LAN discovery, sec 624 ------------------------------------------------- */
