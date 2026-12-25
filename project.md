@@ -101300,7 +101300,7 @@ flags cannot be set, and the command says so after listing them.
   bytes an entry, so a million paths are some 200 MB a version.
 - Owners mapped by name on restore; a restore of one path or subtree; a GUI over history;
   the daemon scanning on a schedule for diskcfgd-backup (its task 29); a root run of the
-  suite in a hull machine, which `test-run` (as `test`) cannot be.
+  suite in a hull machine, which `test-run` (as `test`) cannot be -- run since sec 2061.
 
 **Tested:** `file_catalog_test`, 113 checks, on tmpfs and on `/`: every attribute of an entry
 of each type through a version file and back, and each attribute moved alone giving its one
@@ -102024,3 +102024,71 @@ device as a client over UDP, hears the RING and then an OTHERS word, TOTAL 1 nam
 **Sabotage:** `sibling-others-unpassed`, the word not said to the siblings rung, caught by
 live_sibling_call f. `callee-others-unkept` now also stops the passing; it is caught by
 live_group_call a as before.
+
+## 2061. The file catalog restored as root, in a hull machine, 2026-12-25 {#file-catalog-root}
+
+Status:  settled 2026-12-25
+Decides: file-catalog-root
+
+Dirigent task 80. Sec 2049 built a restore that sets owners, devices, set-id bits on
+another's file, `trusted.*` and `security.*` attributes and the immutable and append-only
+flags, and tested none of it: `test-run` runs as the account `test`, and a session is not
+root. Now a throwaway hull machine is.
+
+**`make catalog-root-check`** (`tool/hull_file_catalog_root.py`): a q35 vm on the host's
+kernel (`(tuning (vm (profile full)))` -- hull's own small kernel has no loop device and
+no ACLs on tmpfs), its root the host's system overlaid in its own memory, no network. In
+it, as its real root, an ext4 filesystem is made in a sparse file and mounted, and on it
+`tool/live_file_catalog.py --every-kind` runs, then `file_catalog_test`. **ext4 because
+the overlay and tmpfs each lack something**: the guest's tmpfs took no ACL, and only a
+filesystem of its own was sure to take every inode flag. **`--every-kind` turns each skip
+into a failure**, so the root run cannot pass having made less than every kind. As root
+the live test's tree gains: a character and a block device; a directory (set-group-id,
+with a default ACL naming a group), a file, a symlink, a fifo and a device of other
+owners; a directory made in the set-group-id one with the bit taken away; an owner past
+16 bits (100000:165536); set-uid and set-gid files of another's; an ACL naming another
+user on a file of root's; `trusted.*` on a file, a symlink, a fifo and a device;
+`security.capability` (v2, cap_net_bind_service); an immutable file with a second name in
+another directory, an append-only file, and an immutable directory holding a file. The
+witness reads a symlink's own attributes now too. **Not in `make test` or `livecheck`**:
+it needs hull, `/dev/kvm` and a root the suite's account is not; `livecheck-hull` runs it;
+without hull it is SKIPPED, saying so (exit 2, as the other hull scripts). About 15 s a
+run.
+
+**The restore passed at master**, every run once the script itself worked: every
+attribute the witness reads -- type, mode, owner, size, bytes, mtime, rdev, hard-link
+groups, extended attributes by name and value, `lsattr` flags, access times -- came
+back, the restore saying `every attribute set`; a hand dump of both trees in the machine
+(`find -printf`, `getfattr -R -h -m-`, `lsattr -R`, device numbers) agreed line for line,
+but for the source's access times the dump itself moved. `file_catalog_test` as root: 109
+checks, 0 failures, its unread-file part skipped (root reads a file of mode 0). The order
+sec 2049 chose -- owner before mode before attributes, a file's flags and each
+directory's own attributes in a last pass from the end -- holds as root.
+
+**What failed was the scan, once, and it is a fault for every user.** One run made a
+version of an unchanged source, every path of uid 0 differing only in its owner's names.
+The host's `/etc/passwd`, `/etc/group` and `/etc/shadow` had been rewritten at 13:07:14,
+inside that run's minute; the guest reads them through its overlay's lower. Measured in
+the guest: with `/etc/passwd` moved away and back in a loop, 35 of 40 scans of the
+unchanged tree made a version (replacing it by rename made none); glibc's
+`getpwuid_r` answers 0 with no entry for a uid with no name and an error number
+(ENOENT) when the file is not there to ask, and `name_of` took both for "no name". So a
+passwd file not there a moment (how the guest saw the host's rewrite is not known) or
+a directory service that could not be asked during a scan wrote a version saying every
+owner lost its name, and the next scan another saying it came back.
+**Now a lookup that fails is said** (a warning under `file_catalog/scan`, once an id a
+scan) **and each path keeps the name the version before had for the same number**; with
+no version before, the name is empty as for an owner with none. Not made an `unread`
+note: the owner's number, which a restore uses, was read. The check's last step moves
+the guest's own passwd and group files away (in its overlay, the host's untouched),
+scans an unchanged tree and wants no version and `0 (root) 0 (root)` still listed; at
+master it fails, `version 2 ... 2 changed`.
+
+**What the run holds, measured by sabotage**: six entries, each applied by hand and caught
+by `catalog-root-check`; the first four passed by the user's `live_file_catalog.py`, so
+caught only as root: `file-catalog-owner-not-restored` (ten paths' owners wrong),
+`file-catalog-immutable-before-its-link` (an immutable file's second name refused, EPERM),
+`file-catalog-capability-before-owner` (the chown after the attributes takes the
+capability away), `file-catalog-device-made-fifo`; and `file-catalog-failed-name-kept-empty`
+and `file-catalog-lookup-error-as-no-name`, each failing the names step. A sweep's `make
+test` cannot catch them; their lines say so.

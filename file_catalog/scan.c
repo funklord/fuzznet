@@ -54,7 +54,7 @@ typedef struct link_slot {
 
 typedef struct name_slot {
 	uint32_t id;
-	int used;
+	int used, failed;
 	char name[256];
 } name_slot_t;
 
@@ -144,38 +144,59 @@ static void note_unread(scan_t *s, const char *path, size_t len, int step, int e
 
 /* ---------------------------------------------------------- attributes */
 
-static void name_of(scan_t *s, int group, uint32_t id, char out[256])
+/* THE NAME AN OWNER HAS HERE: 1 with it, or with none where the system has
+ * none; 0 where the system could not be asked (its passwd or group file
+ * gone a moment, a directory service down), `out` empty, the failure kept
+ * for the rest of the scan -- said once, not at every path -- and the
+ * caller keeping what the version before knew. */
+static int name_of(scan_t *s, int group, uint32_t id, char out[256])
 {
 	name_slot_t *cache = group ? s->groups : s->users;
 	unsigned *next = group ? &s->next_group_slot : &s->next_user;
 	char buf[16384];
 	name_slot_t *slot;
+	int rc;
 
 	for (unsigned i = 0; i < NAME_CACHE; i++)
 		if (cache[i].used && cache[i].id == id) {
 			memcpy(out, cache[i].name, 256u);
-			return;
+			return !cache[i].failed;
 		}
 	slot = &cache[*next % NAME_CACHE];
 	(*next)++;
 	slot->used = 1;
+	slot->failed = 0;
 	slot->id = id;
 	slot->name[0] = '\0';
+	/* NOT FOUND IS 0 WITH NO ENTRY; an error number is a lookup that could
+	 * not be made -- glibc's ENOENT for a passwd file not there. */
 	if (group) {
 		struct group g, *got = NULL;
 
-		if (getgrgid_r((gid_t)id, &g, buf, sizeof(buf), &got) == 0 && got && strlen(got->gr_name) < 256u)
+		rc = getgrgid_r((gid_t)id, &g, buf, sizeof(buf), &got);
+		if (rc == 0 && got && strlen(got->gr_name) < 256u)
 			strcpy(slot->name, got->gr_name);
 	} else {
 		struct passwd p, *got = NULL;
 
-		if (getpwuid_r((uid_t)id, &p, buf, sizeof(buf), &got) == 0 && got && strlen(got->pw_name) < 256u)
+		rc = getpwuid_r((uid_t)id, &p, buf, sizeof(buf), &got);
+		if (rc == 0 && got && strlen(got->pw_name) < 256u)
 			strcpy(slot->name, got->pw_name);
+	}
+	if (rc != 0) {
+		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_WARN,
+		            "%s %u's name could not be looked up (%s); each path keeps the name the version before had",
+		            group ? "the group" : "the user", (unsigned)id, strerror(rc));
+		slot->failed = 1;
+		slot->name[0] = '\0';
+		out[0] = '\0';
+		return 0;
 	}
 	if (!slot->name[0])
 		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "%s %u has no name here; kept by number",
 		            group ? "the group" : "the user", (unsigned)id);
 	memcpy(out, slot->name, 256u);
+	return 1;
 }
 
 static link_slot_t *link_group_of(scan_t *s, uint64_t device, uint64_t inode)
@@ -619,7 +640,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 	char proc[64];
 	char **names = NULL;
 	size_t n_names = 0;
-	int fd = -1, xerr = 0, ferr = 0, cerr = 0, nerr = 0, changed_while_read = 0;
+	int fd = -1, xerr = 0, ferr = 0, cerr = 0, nerr = 0, changed_while_read = 0, user_known, group_known;
 	char *target = NULL;
 	link_slot_t *slot = NULL;
 	fzn_file_catalog_entry_t shared;
@@ -639,8 +660,8 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 	e.mode = sx.stx_mode & 07777u;
 	e.uid = sx.stx_uid;
 	e.gid = sx.stx_gid;
-	name_of(s, 0, e.uid, e.user);
-	name_of(s, 1, e.gid, e.group);
+	user_known = name_of(s, 0, e.uid, e.user);
+	group_known = name_of(s, 1, e.gid, e.group);
 	e.nlink = sx.stx_nlink;
 	e.inode = sx.stx_ino;
 	e.device = makedev(sx.stx_dev_major, sx.stx_dev_minor);
@@ -786,6 +807,13 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 		goto done;
 	/* WRITTEN, and set beside what the previous version had. */
 	was = prev_at(s, s->path, len, 0);
+	/* A NAME NOT LOOKED UP is the one the version before had for the same
+	 * number: a lookup that failed is not an owner renamed, and a version
+	 * written for it would say every path's owner lost its name. */
+	if (was && !was->step && !user_known && was->uid == e.uid)
+		memcpy(e.user, was->user, sizeof(e.user));
+	if (was && !was->step && !group_known && was->gid == e.gid)
+		memcpy(e.group, was->group, sizeof(e.group));
 	if (!was) {
 		s->result->changed++;
 		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_DEBUG, "new: \"%s\"", s->path);

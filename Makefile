@@ -2669,7 +2669,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
-.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -9787,8 +9787,9 @@ livecheck-fzp: fuzznetd-faults
 # behind NATs end to end, which no target ran before sec 1002; and again with
 # gateway B symmetric, where only a relay carries a call (sec 1046). Needs hull
 # (HULL, or hull on the PATH) and /dev/kvm; skipped, saying so, without
-# hull. tool/hull_nat.py bounds every machine and the run.
-livecheck-hull: $(FUZZNETD) fuzznetd-faults
+# hull. tool/hull_nat.py bounds every machine and the run. And the file
+# catalog restored as root (catalog-root-check, below).
+livecheck-hull: $(FUZZNETD) fuzznetd-faults catalog-root-check
 	@timeout 600 python3 tool/hull_nat.py $(FUZZNETD); rc=$$?; [ $$rc -eq 2 ] || exit $$rc
 	@timeout 800 python3 tool/hull_estates.py $(BUILD_DIR)/faults/fuzznetd; rc=$$?; \
 	 [ $$rc -eq 2 ] || exit $$rc
@@ -9799,6 +9800,19 @@ livecheck-hull: $(FUZZNETD) fuzznetd-faults
 	@timeout 1100 python3 tool/hull_hostup.py $(BUILD_DIR)/faults/fuzznetd; rc=$$?; [ $$rc -eq 2 ] || exit $$rc
 	@# AND A TARGET SERVING NO SOCKET, heard through its own frames (sec 1826).
 	@HULL_HOSTUP_CLIENT=1 timeout 1100 python3 tool/hull_hostup.py $(BUILD_DIR)/faults/fuzznetd; rc=$$?; \
+	 [ $$rc -eq 2 ] || exit $$rc
+
+# THE FILE CATALOG AS ROOT, sec 2061: a tree of every kind -- other owners,
+# devices, set-id bits, ACLs on root's files, trusted.* and security.*
+# attributes, immutable and append-only flags -- scanned and restored as root
+# and read again by Python, then file_catalog_test as root, in a throwaway
+# hull machine on an ext4 filesystem of its own. NOT IN `make test` OR livecheck: it needs hull (HULL, or hull
+# on the PATH) and /dev/kvm, and root, which test-run's account is not;
+# skipped, saying so, without them. tool/hull_file_catalog_root.py bounds the
+# machine and the run.
+catalog-root-check: $(BUILD_DIR)/fuzznet $(BUILD_DIR)/file_catalog/test/file_catalog_test
+	@timeout 900 python3 tool/hull_file_catalog_root.py $(BUILD_DIR)/fuzznet \
+	   $(BUILD_DIR)/file_catalog/test/file_catalog_test; rc=$$?; \
 	 [ $$rc -eq 2 ] || exit $$rc
 
 # THE LIVE SCRIPTS AGAIN AND AGAIN, sec 689 step 0a: RUNS times each of
