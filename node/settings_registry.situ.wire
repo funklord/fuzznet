@@ -143,6 +143,13 @@ registry node
   key="routing/advertise" cell=flag default="off" display=advertised safe=lower scope=estate
   key="routing/public" cell=flag default="off" display=advertised safe=lower scope=estate
   key="rrpc/answer-max" cell=count default="65536" display=advanced max=65536 min=4096 scope=host
+  key="rule/budget/held" cell=duration default="15m" display=advanced max=86400 min=0 scope=estate
+  key="rule/budget/moved" cell=count display=advanced max=1125899906842624 min=0 scope=estate
+  key="rule/budget/stored" cell=count display=advanced max=1125899906842624 min=0 scope=estate
+  key="rule/keep/" cell=flag family display=verb scope=estate
+  key="rule/suspend/after" cell=duration default="1h" display=advanced max=604800 min=0 scope=estate
+  key="rule/suspend/over" cell=count default="10" display=advanced max=1000000 min=0 scope=estate
+  key="rule/suspended/" cell=text family display=verb max_size=200 min_size=1 scope=estate
   key="share/file/" cell=text family display=verb max_size=129 min_size=3 scope=estate
   key="share/note/" cell=text family display=verb max_size=131 min_size=3 scope=estate
   key="spare/written/" cell=text family display=advanced max_size=7 min_size=5 scope=host

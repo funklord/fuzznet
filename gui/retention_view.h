@@ -27,6 +27,14 @@
  * the first Add: it says so, and a second press adds it anyway (`force`).
  * A refusal the node makes for weight is answered the same way.
  *
+ * WHAT EACH RULE COSTS, sec 2081 -- the holder's "evaluation and panic
+ * deactivation of impossible (too heavy) rules": every rule in force
+ * weighed beside the load it made here the last day and the budget one
+ * rule has (`list rule-evaluate`, `list rule-budget`), ok, heavy or
+ * suspended, asked off the window's thread with a word while it weighs;
+ * Suspend stops the rule chosen on every host, Resume lets it run again,
+ * and Keep running marks one its load never suspends.
+ *
  * THE WAY TO ASK is the notebook's callback, so a host hands in
  * `fzn_notebook_view_socket_ask` and a test a node of its own -- through
  * the typed client since sec 1258, so on the node's socket the rules go in
@@ -84,6 +92,18 @@ public:
 	 * handed there. */
 	void ask_from_threads(bool safe);
 
+	/* WHAT EACH RULE COSTS, sec 2081: evaluated now, off the window's
+	 * thread (whether it was asked; `evaluating` while it is out); the rule
+	 * of row `row` suspended, resumed, kept running or not, and the rules
+	 * evaluated again. Whether the node took it. */
+	bool evaluate_now();
+	bool evaluating() const;
+	bool suspend(int row);
+	bool resume(int row);
+	bool keep_running(int row, bool keep);
+	QStringList load_rules() const;
+	QString load_status() const;
+
 	/* WHAT IS ON SCREEN. */
 	QStringList node_rules() const;
 	QStringList estate_rules() const;
@@ -111,11 +131,16 @@ private:
 	struct job;
 	struct life;
 	struct hand;
-	std::shared_ptr<job> m_job;
+	std::shared_ptr<job> m_job, m_load_job;
 	std::shared_ptr<life> m_life;
 	bool m_ask_threads = false;
 	typedef std::function<std::function<void()>(struct fzn_gui_rpc *rpc)> work_fn;
-	bool run(work_fn work);
+	bool run(work_fn work, std::shared_ptr<job> &slot);
+	bool run(work_fn work) { return run(work, m_job); }
+	bool hold(int row, int what);
+	class QListWidget *m_load = nullptr;
+	QPushButton *m_evaluate = nullptr, *m_suspend = nullptr, *m_resume = nullptr, *m_keep = nullptr;
+	QLabel *m_load_status = nullptr;
 	void landed(const std::shared_ptr<job> &j, const std::function<void()> &land);
 	static int window_answer(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply,
 	                         size_t reply_cap, size_t *reply_len);

@@ -697,7 +697,17 @@ static const char *const usage_pieces[] = {
 	      "                size 1G`; every prune applies, any keep protects what it covers;\n"
 	      "                a rule past the estate's bounds is refused unless --force)\n"
 	      "  rule-weigh --rule RULE [--estate]  (what a retention rule would store and move\n"
-	      "                before it is added, nothing changed; 2 when it is too heavy)\n"
+	      "                before it is added, nothing changed; 2 when it is too heavy)\n",
+	      "  rule-budget                                (each rule counted here against what\n"
+	      "                one rule may cost a day: ok, heavy or suspended; 2 when any is not ok)\n"
+	      "  rule-evaluate [--estate]                   (every retention rule in force weighed,\n"
+	      "                beside the load it made the last day, heaviest first; with --estate\n"
+	      "                its load summed over every host, and on how many it is heavy)\n"
+	      "  rule-suspend --rule ID | rule-resume --rule ID  (a rule too heavy stopped on\n"
+	      "                every host -- it asks and serves nothing new, keeps what it holds --\n"
+	      "                and let run again. ID as rule-budget names it)\n"
+	      "  rule-keep --rule ID | rule-unkeep --rule ID  (a rule its load never suspends,\n"
+	      "                and back)\n"
 	      "  object-add --name N [--value \"on off\"]    (a named object, an estate's: the\n"
 	      "                words it may hold, or any word)\n",
 	      "  hostup-hold --host H --name TAG --seconds S [--start EPOCH] [--every S]\n"
@@ -6697,6 +6707,151 @@ static int do_rule_weigh(const cli_opts_t *o) {
 	return w.heavy ? 2 : 0;
 }
 
+/*
+ * rule-budget, rule-evaluate, rule-suspend, rule-resume, rule-keep and
+ * rule-unkeep (fuzznet sec 2081): what one rule may cost, the rules judged
+ * against it, a rule too heavy stopped and let run again.
+ */
+static const char *const rule_states[] = { "ok", "heavy", "suspended" };
+
+static const char *rule_held_words(uint64_t us, char *out, size_t cap) {
+	snprintf(out, cap, "%llu.%03llu s", (unsigned long long)(us / 1000000u), (unsigned long long)(us % 1000000u / 1000u));
+	return out;
+}
+
+static int rule_budget_one(void *ctx, const fzn_rpc_rule_budget_t *r) {
+	int *worst = ctx;
+	char label[4 * sizeof r->label], a[24], b[24], c[24], d[24], e[24], f[24];
+	fzn_rpc_tty_escape(r->label, strlen(r->label), label, sizeof label);
+	printf("%s %s %s%s %s\n", r->id, r->cls, r->state >= 0 && r->state <= 2 ? rule_states[r->state] : "?",
+	       r->kept ? " (never suspended by its load)" : "", label[0] ? label : "(no words)");
+	printf("  last day: moved %s of %s, stored %s of %s, held %s of %s\n", weigh_bytes(r->moved, a, sizeof a),
+	       r->budget_moved ? weigh_bytes(r->budget_moved, b, sizeof b) : "no budget", weigh_bytes(r->stored, c, sizeof c),
+	       r->budget_stored ? weigh_bytes(r->budget_stored, d, sizeof d) : "no budget", rule_held_words(r->held_us, e, sizeof e),
+	       r->budget_held_us ? rule_held_words(r->budget_held_us, f, sizeof f) : "no budget");
+	if (r->state > *worst) *worst = r->state;
+	return 1;
+}
+
+static int do_rule_budget(void) {
+	int worst = 0, rc = fzn_rpc_rule_budgets(&g_call, rule_budget_one, &worst);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	return worst ? 2 : 0;
+}
+
+#define RULE_EVALUATED_MAX 512
+static struct rule_evaluated_row {
+	fzn_rpc_rule_evaluated_t r;
+	uint64_t moved, stored, held_us;
+	size_t hosts, heavy;
+} g_evaluated[RULE_EVALUATED_MAX];
+static size_t g_evaluated_count;
+static fzn_rpc_rule_budget_t g_budget_of_rule; /* the budget, as this host's rows say it */
+static int g_budget_known;
+
+static int rule_evaluated_one(void *ctx, const fzn_rpc_rule_evaluated_t *r) {
+	(void)ctx;
+	if (g_evaluated_count < RULE_EVALUATED_MAX) {
+		struct rule_evaluated_row *e = &g_evaluated[g_evaluated_count++];
+		memset(e, 0, sizeof *e);
+		e->r = *r;
+	}
+	return 1;
+}
+
+static int rule_budget_seen(void *ctx, const fzn_rpc_rule_budget_t *r) {
+	(void)ctx;
+	if (!g_budget_known) {
+		g_budget_of_rule = *r;
+		g_budget_known = 1;
+	}
+	return 1;
+}
+
+/* ONE HOST'S LOAD of each rule evaluated, added, and whether it passes the budget there. */
+static int rule_evaluated_host(void *ctx, const fzn_rpc_rule_load_t *r) {
+	(void)ctx;
+	for (size_t i = 0; i < g_evaluated_count; i++) {
+		struct rule_evaluated_row *e = &g_evaluated[i];
+		uint64_t moved, held;
+		if (strcmp(e->r.id, r->id) != 0) continue;
+		moved = r->day[1] + r->day[2] + r->day[4] + r->day[5];
+		held = r->day[8];
+		e->moved += moved;
+		e->stored += r->day[6];
+		e->held_us += held;
+		e->hosts++;
+		if (g_budget_known
+		    && ((g_budget_of_rule.budget_moved && moved > g_budget_of_rule.budget_moved)
+		        || (g_budget_of_rule.budget_stored && r->day[6] > g_budget_of_rule.budget_stored)
+		        || (g_budget_of_rule.budget_held_us && held > g_budget_of_rule.budget_held_us)))
+			e->heavy++;
+		return 1;
+	}
+	return 1;
+}
+
+static int do_rule_evaluate(const cli_opts_t *o) {
+	static const char *const scopes[] = { "this host's", "the estate's", "a default, no rule" };
+	size_t unreached = 0, total = 0;
+	int worst = 0, rc;
+	g_evaluated_count = 0;
+	g_budget_known = 0;
+	fprintf(stderr, "weighing every rule in force...\n");
+	rc = fzn_rpc_rule_evaluate(&g_call, rule_evaluated_one, NULL);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (o->estate) {
+		rc = fzn_rpc_rule_budgets(&g_call, rule_budget_seen, NULL);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		/* THIS HOST'S LOAD, then each of the estate's: summed by id. */
+		if (fzn_rpc_rule_load(&g_call, NULL, rule_evaluated_host, NULL, &total) != FZN_RPC_OK) unreached++;
+		g_rule_hosts.n = 0;
+		rc = fzn_rpc_siblings_each(&g_call, rule_host, &g_rule_hosts);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		for (size_t i = 0; i < g_rule_hosts.n; i++)
+			if (fzn_rpc_rule_load(&g_call, g_rule_hosts.keys[i], rule_evaluated_host, NULL, &total) != FZN_RPC_OK) unreached++;
+	}
+	if (!g_evaluated_count) printf("no retention rule is in force here, and no default made load\n");
+	for (size_t i = 0; i < g_evaluated_count; i++) {
+		const struct rule_evaluated_row *e = &g_evaluated[i];
+		char rule[4 * sizeof e->r.rule], a[24], b[24], c[24], d[24], f[24], g[24];
+		fzn_rpc_tty_escape(e->r.rule, strlen(e->r.rule), rule, sizeof rule);
+		printf("%s %s %s: %s\n", e->r.id, e->r.state >= 0 && e->r.state <= 2 ? rule_states[e->r.state] : "?",
+		       e->r.scope >= 0 && e->r.scope <= 2 ? scopes[e->r.scope] : "?", rule);
+		if (e->r.scope == 2) printf("  weighed: nothing to weigh, it is what no rule names\n");
+		else if (!e->r.weighed) printf("  weighed: not weighed, nothing of its kind is counted here yet\n");
+		else
+			printf("  weighed: the estate holds %s more, moves %s more a day%s%s%s\n", weigh_bytes(e->r.est_stored, a, sizeof a),
+			       weigh_bytes(e->r.est_moved, b, sizeof b), e->r.est_grows ? ", grows " : "",
+			       e->r.est_grows ? weigh_bytes(e->r.est_grows, c, sizeof c) : "", e->r.est_grows ? " a day without end" : "");
+		printf("  measured here, last day: moved %s, stored %s, held %s\n", weigh_bytes(e->r.moved, a, sizeof a),
+		       weigh_bytes(e->r.stored, d, sizeof d), rule_held_words(e->r.held_us, f, sizeof f));
+		if (o->estate)
+			printf("  measured on %zu host%s, last day: moved %s, stored %s, held %s; heavy on %zu\n", e->hosts,
+			       e->hosts == 1 ? "" : "s", weigh_bytes(e->moved, a, sizeof a), weigh_bytes(e->stored, d, sizeof d),
+			       rule_held_words(e->held_us, g, sizeof g), e->heavy);
+		if (e->r.state > worst) worst = e->r.state;
+		if (o->estate && e->heavy && !worst) worst = 1;
+	}
+	if (unreached) printf("%zu host(s) did not answer, and are not in these sums\n", unreached);
+	return worst ? 2 : 0;
+}
+
+static int do_rule_hold(const cli_opts_t *o, int what, const char *name) {
+	if (!o->rule || strlen(o->rule) != 16u) {
+		say("%s requires --rule ID, the rule's 16 hex as rule-budget names it\n", name);
+		return 2;
+	}
+	const int rc = fzn_rpc_rule_hold(&g_call, o->rule, what);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s %s\n", o->rule,
+	       what == FZN_RPC_RULE_SUSPEND  ? "suspended: it asks and serves nothing new on any host, and keeps what it holds"
+	       : what == FZN_RPC_RULE_RESUME ? "resumed"
+	       : what == FZN_RPC_RULE_KEEP   ? "kept running whatever its load"
+	                                     : "suspended again by its load where it runs far past its budget");
+	return 0;
+}
+
 static int do_group_delete(const cli_opts_t *o) {
 	if (!o->group) {
 		say("group-delete requires --group NAME\n");
@@ -9252,6 +9407,12 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "rule-remove") == 0) return do_rule_remove(o);
 	if (strcmp(cmd, "rule-why") == 0) return do_rule_why(o);
 	if (strcmp(cmd, "rule-weigh") == 0) return do_rule_weigh(o);
+	if (strcmp(cmd, "rule-budget") == 0) return do_rule_budget();
+	if (strcmp(cmd, "rule-evaluate") == 0) return do_rule_evaluate(o);
+	if (strcmp(cmd, "rule-suspend") == 0) return do_rule_hold(o, FZN_RPC_RULE_SUSPEND, "rule-suspend");
+	if (strcmp(cmd, "rule-resume") == 0) return do_rule_hold(o, FZN_RPC_RULE_RESUME, "rule-resume");
+	if (strcmp(cmd, "rule-keep") == 0) return do_rule_hold(o, FZN_RPC_RULE_KEEP, "rule-keep");
+	if (strcmp(cmd, "rule-unkeep") == 0) return do_rule_hold(o, FZN_RPC_RULE_UNKEEP, "rule-unkeep");
 	if (strcmp(cmd, "rule-default") == 0) return do_rule_default(o);
 	if (strcmp(cmd, "rule-member") == 0) return do_rule_member(o);
 	if (strcmp(cmd, "deploy") == 0) return fzn_cli_deploy(&g_call, o->host, o->value, stdout, stderr);

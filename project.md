@@ -104247,3 +104247,103 @@ one, nothing asked, without the loop waiting between slices; at the build before
 unanswered. Sabotage: `log-pack-step-past-budget` and `log-pack-lock-not-taken` (pack_test),
 `log-pass-in-one-slice` (live_log_pack b), `log-pass-waits-between-slices` (live_log_pack d);
 `pack-chains-from-the-previous-segment` and `alarm-log-rules-unsaid` follow the code they hold.
+
+## 2081. A rule too heavy: judged against a budget, warned of, suspended and resumed, 2026-12-25 {#rule-budget}
+
+Status:  settled 2026-12-25
+Decides: rule-budget
+
+The holder, 2026-12-25: "... evaluation and panic deactivation of impossible (too heavy) rules."
+Sec 2068 counts each rule's load and sec 2069 weighs a rule before it is added; this is the
+third part, on both: a rule's counted day judged against what one rule may cost, an alarm when
+it costs more, a suspension when it runs far past it for long, and every rule in force weighed
+again on demand (`node/rule_budget.h`, the judging alone; the daemon reads and writes).
+
+- **The budget of one rule, a day on any host**, estate settings: `rule/budget/moved` (bytes
+  asked and answered for it, and served for it, each way), `rule/budget/stored` (bytes it had
+  kept here), `rule/budget/held` (the time its work held the rounds, default 15m). The first two
+  unset follow `weigh/moved` and `weigh/stored` (1 GB, 10 GB): what a new rule may add is what
+  one running rule may cost, until somebody says otherwise. 0 is no budget for that measure.
+- **Heavy is warned of only**: a day past its budget is the alarm `fzn.rule.heavy.ID` (WARNING),
+  naming the rule's words, the measure, its day and the budget's key, cleared by detection as
+  every alarm is (sec 1817).
+- **Suspended by itself, on by default** (`rule/suspend/over` 10, `rule/suspend/after` 1h): the
+  last hour's measure as a day's pace, ten times its budget or more at every judging for an
+  hour. The holder asked for panic deactivation, so it is on; 0 makes it warn only. The hour's
+  pace and not the day: a day's window holds a burst for 24 hours and would suspend a rule for
+  work it no longer does. A judging under the pace starts the hour again.
+- **Never suspended by its load**: a rule that lets go -- a prune, a drop policy, a thin --
+  since stopping it makes the load grow (refused by hand too, "remove it instead"); and a rule
+  marked `rule/keep/ID` by `add rule-keep ID`. Both are still said heavy.
+- **What a suspension does**: the estate cell `rule/suspended/ID` (`hand`, or `auto MEASURE PACE
+  BUDGET`) read by every host. The rule takes no new work -- a log copy's bucket held for it is
+  passed over (`logs_filer.wanted`) -- and a host serves nothing for it: a request carrying a
+  suspended rule's id (sec 2068's envelope) is answered SHEDDING. What it holds stays, and the
+  retention passes still apply it, so a suspended keep keeps.
+- **A device may not write the estate's settings**: one that suspends a rule says it in the same
+  alarm at ERROR and holds it here alone; a host that may -- a root, an admin -- takes it up for
+  the estate when it reads that alarm (`auto by HOST`), unless the rule is kept running or lets
+  go as that host holds it. Once the estate's word stands the device's own hold goes, so a
+  resume anywhere is its too; a device asked to resume what the estate suspended says whose it
+  is. A resume restarts the rule's hour, so it is not suspended again at the next judging.
+- **Evaluated**: `list rule-evaluate [FROM]` weighs every retention rule in force by sec 2069's
+  weighing, as the rules without it against the rules as they are (`weigh_rule`'s `in_force`),
+  beside its measured day and its state, and each kind's default that made load; heaviest first
+  by what it moves, weighed and measured, then what it holds. Kept a minute for its pages.
+- **Verbs and binary**: `list rule-budget|rule-evaluate [FROM]`, `add|remove rule-suspend|rule-keep
+  ID`; settings_local ops 158 to 162 (`rule_hold`, `rule_judge`, `budget_row`, `rule_evaluate`,
+  `evaluate_row`); `fzn_rpc_rule_budgets`, `fzn_rpc_rule_evaluate`, `fzn_rpc_rule_hold`, each by
+  the verbs where the node reads no binary. The command line's `rule-budget`, `rule-evaluate
+  [--estate]` (the estate's load summed by id from every host's `ruleload`, and on how many it is
+  heavy), `rule-suspend`, `rule-resume`, `rule-keep`, `rule-unkeep --rule ID`; each exits 2 where
+  a rule is heavy or suspended. Every judgement that changes something is said in the log
+  (`node/rule-budget`).
+- **Off the round's step, and bounded**: the judging runs in the alarms' pass (every 10 s), never
+  at a round's end, and reads only memory there: the rules in force are gathered at most every
+  minute, the suspended and kept read from the settings every 30 s (at once after this host's own
+  change), and other hosts' alarms walked for lone suspensions every 30 s. The weighing of every
+  rule runs only when a person asks (`rule-evaluate`).
+- **The retention view** lists what each rule costs below the rules, evaluated as it opens and on
+  Evaluate, off the window's thread with "Weighing every rule in force..." while it weighs:
+  each rule's state, its day here beside the budget, and its weight for the estate; Suspend,
+  Resume and Keep running act on the row chosen, the node's refusal in its words.
+
+*Rejected:* the day's measure for suspension (a past burst suspends a rule that no longer
+works); budgets per host summed into the estate's (no host knows another's sizes yet, as sec
+2069 found; the estate-wide sum is `rule-evaluate --estate`'s, asked when a person wants it --
+every host asking every other each pass is itself load that grows as the square of the hosts);
+letting any member write `rule/suspended/` (a device stolen would stop every rule; a root or
+an admin takes up a device's word instead, and the rule a person keeps running is never taken
+up); a suspension that lets go of what the rule holds (that is removing it, the person's to do).
+
+**Not yet:** only log copies carry their rule (sec 2068), so only they are stopped by a
+suspension; records, messages, named files and catalog pulls are judged once they are counted.
+A push carries no rule, so a pusher is not stopped by the receiver's suspension, though the
+receiver's own copies are. The estate's rules window (sec 1872) carries no load. Whether a
+device's word should be taken up by a root at all, or a root's judgement should be its own, is
+the holder's to say; built as the first.
+
+**Tests:** `rule_budget_test`: the measures from a row; heavy past a budget and not at it, the
+measure furthest past named; nothing suspended with `over` 0 or no budget; ten times for `after`
+suspends, a second short does not, a judging under it starts again, a resume restarts it; a
+prune, a drop policy and a rule kept running never suspended. `tool/live_rule_budget.py`: a, B's
+keep ok against the default budget; b, a byte's budget with suspension off, heavy, alarmed and
+running; c, on at ten times for 2 s, B suspends it alone, its alarm says so, A takes it up for the
+estate, and B asks nothing for it in 16 s; d, B's prune refused suspension in words, both rules
+evaluated with the suspended keep first, the command line exits 2; e, B refused the resume, kept
+running and resumed at A, B's rule heavy and running and asking again. At a daemon from before
+it fails at a: "list rule-budget answered 'unsupported'". `retention_view_test`: evaluated as it
+opens, the heavy rule first with its load, budget and weight; Suspend, Resume, Keep running sent;
+a prune's refusal said. `settings_local` vectors for ops 158 to 162; `rpc_probe` holds the three
+calls to the binary leg. Sabotage: `rule-budget-never-heavy`, `rule-budget-suspends-at-once`,
+`rule-budget-resume-not-restarted`, `rule-budget-spares-nothing` (rule_budget_test),
+`retention-view-load-not-evaluated` (retention_view_test), `daemon-auto-suspend-off`,
+`daemon-device-suspension-not-taken-up`, `daemon-prune-suspended-by-hand` and
+`daemon-suspended-still-fetches` (live_rule_budget c and d), each applied by hand and caught. The
+last survived at first: the host asked refuses a suspended rule's requests as well, so B's own
+asks stayed still either way; c now reads what A was asked for it too.
+
+**Measured** (the ml350 at a load of 270): live_rule_budget b, B's rule heavy at 13 to 27 KB a
+day against a byte; c, suspended alone at B two seconds after suspension was switched on, at a
+pace of 0.4 to 0.9 MB a day, and taken up by A within the next pass; the evaluation of three
+rules took 1 to 73 ms.

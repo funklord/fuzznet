@@ -434,6 +434,7 @@ __pycache__/
 /node/test/types_test
 /node/test/meter_test
 /node/test/rule_load_test
+/node/test/rule_budget_test
 /node/test/sync_load_test
 /node/test/log_list_test
 /node/test/clocks_test

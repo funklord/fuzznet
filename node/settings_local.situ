@@ -36,6 +36,11 @@ enum op : u8 {
 	holder_row   = 155, // an answer: one host and what it holds
 	rule_weigh   = 156, // what a retention rule would weigh, nothing changed, as `get weigh` (sec 2069)
 	weigh_row    = 157, // an answer: the estimate
+	rule_hold    = 158, // a rule suspended or resumed, kept running or not, as `add|remove rule-suspend|rule-keep` (sec 2081)
+	rule_judge   = 159, // every rule counted here judged against its budget, as `list rule-budget` (sec 2081)
+	budget_row   = 160, // an answer: one rule
+	rule_evaluate = 161, // every retention rule in force weighed beside its load, as `list rule-evaluate` (sec 2081)
+	evaluate_row = 162, // an answer: one rule
 	default  = error,
 }
 
@@ -192,6 +197,57 @@ struct weigh_row {
 	u64  moved_max;
 }
 
+// A RULE HELD OR LET GO, sec 2081: ID the rule's (`node/rule_load.h`); WHAT
+// 0 resumed, 1 suspended, 2 kept running whatever its load, 3 no longer.
+struct rule_hold {
+	u8   id[8];
+	u8   what [max = 3];
+}
+
+// ONE RULE JUDGED, sec 2081: ID and CLASS as `node/rule_load.h` has them;
+// STATE 0 ok, 1 heavy, 2 suspended; KEPT 1 where its load never suspends
+// it (kept running, or it lets go); WORST the measure furthest past its
+// budget, 0 moved, 1 stored, 2 held, 3 none budgeted. Its day here: bytes
+// MOVED, bytes STORED, microseconds HELD; and the budget of each, 0 none.
+// LABEL its words, cut.
+struct budget_row {
+	u8   id[8];
+	u8   cls [max = 7];
+	u8   state [max = 2];
+	u8   kept [max = 1];
+	u8   worst [max = 3];
+	u64  moved;
+	u64  stored;
+	u64  held_us;
+	u64  budget_moved;
+	u64  budget_stored;
+	u64  budget_held_us;
+	u8   label_len [max = 96];
+	u8   label[label_len];
+}
+
+// ONE RULE IN FORCE EVALUATED, sec 2081: ID; SCOPE 0 this host's rule, 1
+// the estate's, 2 a kind's default that made load, no rule in force; DATA,
+// WEIGHED as weigh_row's; STATE as budget_row's.
+// What it is weighed to add to the estate (sec 2069): bytes held, moved a
+// day, grown a day without end; what it made here in the last day, as
+// budget_row's. RULE its words.
+struct evaluate_row {
+	u8   id[8];
+	u8   scope [max = 2];
+	u8   data [max = 5];
+	u8   weighed [max = 1];
+	u8   state [max = 2];
+	u64  est_stored;
+	u64  est_moved;
+	u64  est_grows;
+	u64  moved;
+	u64  stored;
+	u64  held_us;
+	u16  rule_len [max = 256];
+	u8   rule[rule_len];
+}
+
 // A FORK SETTLED: SUBJECT, a setting's key, set again for the estate to
 // VALUE, raw (sec 895). A contact's name is settled by the contact, not here.
 struct fork_settle {
@@ -255,6 +311,11 @@ struct message {
 		case op.holder_row:   holder_row   holder_row;
 		case op.rule_weigh:   rule_change  rule_weigh;
 		case op.weigh_row:    weigh_row    weigh_row;
+		case op.rule_hold:    rule_hold    rule_hold;
+		case op.rule_judge:   nothing      rule_judge;
+		case op.budget_row:   budget_row   budget_row;
+		case op.rule_evaluate: nothing     rule_evaluate;
+		case op.evaluate_row: evaluate_row evaluate_row;
 		default: error;
 	}
 }

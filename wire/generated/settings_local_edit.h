@@ -767,6 +767,188 @@ static inline situ_err_t fzn_settings_local_rule_change_edit_decode(const situ_m
 	return SITU_OK;
 }
 
+/* `budget_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t id[8u];
+	uint8_t cls;
+	uint8_t state;
+	uint8_t kept;
+	uint8_t worst;
+	uint64_t moved;
+	uint64_t stored;
+	uint64_t held_us;
+	uint64_t budget_moved;
+	uint64_t budget_stored;
+	uint64_t budget_held_us;
+	uint8_t label_len;
+	const uint8_t *label;	/* into your backing */
+	uint32_t label_span;
+} fzn_settings_local_budget_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_settings_local_budget_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_settings_local_budget_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_settings_local_budget_row_label_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_settings_local_budget_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_settings_local_budget_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_settings_local_budget_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_settings_local_budget_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_settings_local_budget_row_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 8u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->cls = (uint8_t)fzn_settings_local_budget_row_cls_get(view);
+	out->state = (uint8_t)fzn_settings_local_budget_row_state_get(view);
+	out->kept = (uint8_t)fzn_settings_local_budget_row_kept_get(view);
+	out->worst = (uint8_t)fzn_settings_local_budget_row_worst_get(view);
+	out->moved = (uint64_t)fzn_settings_local_budget_row_moved_get(view);
+	out->stored = (uint64_t)fzn_settings_local_budget_row_stored_get(view);
+	out->held_us = (uint64_t)fzn_settings_local_budget_row_held_us_get(view);
+	out->budget_moved = (uint64_t)fzn_settings_local_budget_row_budget_moved_get(view);
+	out->budget_stored = (uint64_t)fzn_settings_local_budget_row_budget_stored_get(view);
+	out->budget_held_us = (uint64_t)fzn_settings_local_budget_row_budget_held_us_get(view);
+	out->label_len = (uint8_t)fzn_settings_local_budget_row_label_len_get(view);
+	out->label_span = fzn_settings_local_budget_row_label_len(view);
+	out->label     = backing + at;
+	for (uint32_t i = 0u; i < out->label_span; i++) {
+		backing[at + i] = fzn_settings_local_budget_row_label_ptr(view)[i];
+	}
+	at += out->label_span;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `evaluate_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t id[8u];
+	uint8_t scope;
+	uint8_t data;
+	uint8_t weighed;
+	uint8_t state;
+	uint64_t est_stored;
+	uint64_t est_moved;
+	uint64_t est_grows;
+	uint64_t moved;
+	uint64_t stored;
+	uint64_t held_us;
+	uint16_t rule_len;
+	const uint8_t *rule;	/* into your backing */
+	uint32_t rule_span;
+} fzn_settings_local_evaluate_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_settings_local_evaluate_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_settings_local_evaluate_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_settings_local_evaluate_row_rule_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_settings_local_evaluate_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_settings_local_evaluate_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_settings_local_evaluate_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_settings_local_evaluate_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_settings_local_evaluate_row_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 8u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->scope = (uint8_t)fzn_settings_local_evaluate_row_scope_get(view);
+	out->data = (uint8_t)fzn_settings_local_evaluate_row_data_get(view);
+	out->weighed = (uint8_t)fzn_settings_local_evaluate_row_weighed_get(view);
+	out->state = (uint8_t)fzn_settings_local_evaluate_row_state_get(view);
+	out->est_stored = (uint64_t)fzn_settings_local_evaluate_row_est_stored_get(view);
+	out->est_moved = (uint64_t)fzn_settings_local_evaluate_row_est_moved_get(view);
+	out->est_grows = (uint64_t)fzn_settings_local_evaluate_row_est_grows_get(view);
+	out->moved = (uint64_t)fzn_settings_local_evaluate_row_moved_get(view);
+	out->stored = (uint64_t)fzn_settings_local_evaluate_row_stored_get(view);
+	out->held_us = (uint64_t)fzn_settings_local_evaluate_row_held_us_get(view);
+	out->rule_len = (uint16_t)fzn_settings_local_evaluate_row_rule_len_get(view);
+	out->rule_span = fzn_settings_local_evaluate_row_rule_len(view);
+	out->rule     = backing + at;
+	for (uint32_t i = 0u; i < out->rule_span; i++) {
+		backing[at + i] = fzn_settings_local_evaluate_row_rule_ptr(view)[i];
+	}
+	at += out->rule_span;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `fork_settle`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

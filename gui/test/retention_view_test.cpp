@@ -208,6 +208,39 @@ static size_t weigh_answer(const char *line, char *reply, size_t cap)
 	                        heavy ? "8589934592" : "524288", heavy ? "20000000000" : "2097152");
 }
 
+/* WHAT EACH RULE COSTS, sec 2081: a keep heavy past a byte's budget, or
+ * suspended, and a prune that lets go and refuses suspension. */
+#define KEEP_ID "0123456789abcdef"
+#define PRUNE_ID "fedcba9876543210"
+static int keep_suspended, keep_kept;
+static QStringList holds;
+
+static size_t load_answer(const char *line, char *reply, size_t cap)
+{
+	const char *state = keep_suspended ? "suspended" : "heavy";
+
+	if (!strcmp(line, "list rule-evaluate 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 2 0 " KEEP_ID ",host,0,1,%s,0,2048,0,1000,0,0,keep%%20*%%20copy%%20count%%2040 " PRUNE_ID
+		                        ",estate,0,1,ok,0,0,0,0,0,0,prune%%20*%%20copy%%20count%%2060\n",
+		                        state);
+	if (!strcmp(line, "list rule-budget 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 " KEEP_ID ",retain,%s,%d,moved,1000,0,0,1,0,900000000,keep%%20*%%20copy%%20count%%2040\n",
+		                        state, keep_kept);
+	holds << QString::fromUtf8(line);
+	if (!strcmp(line, "add rule-suspend " PRUNE_ID))
+		return (size_t)snprintf(reply, cap, "error that rule lets go: suspending it would make the load grow; remove it instead\n");
+	if (!strcmp(line, "add rule-suspend " KEEP_ID) || !strcmp(line, "remove rule-suspend " KEEP_ID)) {
+		keep_suspended = line[0] == 'a';
+		return (size_t)snprintf(reply, cap, "ok " KEEP_ID "\n");
+	}
+	if (!strcmp(line, "add rule-keep " KEEP_ID) || !strcmp(line, "remove rule-keep " KEEP_ID)) {
+		keep_kept = line[0] == 'a';
+		return (size_t)snprintf(reply, cap, "ok " KEEP_ID "\n");
+	}
+	return 0;
+}
+
 static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 {
 	fzn_retain_rule_t rules[FZN_LOG_RULES_MAX], r;
@@ -233,6 +266,8 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 		return listing(estate, reply, cap);
 	if (!strncmp(line, "get weigh retention ", 20u) || !strncmp(line, "get weigh estate-retention ", 27u))
 		return weigh_answer(line, reply, cap);
+	if (!strncmp(line, "list rule-", 10u) || strstr(line, " rule-suspend ") || strstr(line, " rule-keep "))
+		return load_answer(line, reply, cap);
 	if (!strncmp(line, "add retention ", 14u) || !strncmp(line, "remove retention ", 17u)) {
 		int add = line[0] == 'a';
 		const char *text = line + (add ? 14 : 17);
@@ -405,6 +440,39 @@ int main(int argc, char **argv)
 				w.remove(true);
 			}
 			w.set_rule(QString());
+		}
+
+		/* WHAT EACH RULE COSTS, sec 2081: evaluated as the view opens, off
+		 * the window's thread; the heavy keep first, its load beside its
+		 * budget and its weight; suspended and resumed by the buttons'
+		 * calls; the prune refused in the node's words. */
+		{
+			auto settled = [&w]() {
+				for (int i = 0; i < 500 && w.evaluating(); i++) {
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+					QThread::msleep(5);
+				}
+				return !w.evaluating();
+			};
+			CHECK(settled() && w.load_rules().size() == 2
+			              && w.load_rules()[0].startsWith(QStringLiteral("Heavy: keep * copy count 40\nHere in the last day: moved "))
+			              && w.load_rules()[0].contains(QStringLiteral("one rule may move "))
+			              && w.load_rules()[0].contains(QStringLiteral("Weighed for the estate: it holds "))
+			              && w.load_rules()[1].startsWith(QStringLiteral("prune * copy count 60 (the estate's)"))
+			              && w.load_status().contains(QStringLiteral("1 heavy, 0 suspended")),
+			      "the rules in force were not evaluated as the view opened, the heavy one said so");
+			CHECK(w.suspend(0) && holds.last() == QStringLiteral("add rule-suspend " KEEP_ID) && settled()
+			              && w.load_rules()[0].startsWith(QStringLiteral("Suspended: keep * copy count 40")),
+			      "Suspend did not suspend the rule chosen, or the list did not say so");
+			CHECK(w.resume(0) && holds.last() == QStringLiteral("remove rule-suspend " KEEP_ID) && settled()
+			              && w.load_rules()[0].startsWith(QStringLiteral("Heavy: keep")),
+			      "Resume did not let the rule run again");
+			CHECK(w.keep_running(0, true) && holds.last() == QStringLiteral("add rule-keep " KEEP_ID) && settled(),
+			      "Keep running was not asked of the node");
+			CHECK(!w.suspend(1) && w.load_status().startsWith(QStringLiteral("that rule lets go")),
+			      "a prune was not refused suspension in the node's words");
+			CHECK(!w.suspend(-1) && w.load_status() == QStringLiteral("Choose a rule first."),
+			      "Suspend with no rule chosen did not ask for one");
 		}
 
 		w.set_rule(QStringLiteral("prune * ages 1d"));

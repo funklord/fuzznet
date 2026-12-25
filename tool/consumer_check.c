@@ -314,6 +314,7 @@
 #include <fuzznet/node/meter.h>
 #include <fuzznet/node/meter_binary.h>
 #include <fuzznet/node/rule_load.h>
+#include <fuzznet/node/rule_budget.h>
 #include <fuzznet/node/sync_load.h>
 #include <fuzznet/node/log_list.h>
 #include <fuzznet/node/clocks.h>

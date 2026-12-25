@@ -48,6 +48,11 @@ typedef enum fzn_settings_local_op {
 	FZN_SETTINGS_LOCAL_OP_HOLDER_ROW = 155,
 	FZN_SETTINGS_LOCAL_OP_RULE_WEIGH = 156,
 	FZN_SETTINGS_LOCAL_OP_WEIGH_ROW = 157,
+	FZN_SETTINGS_LOCAL_OP_RULE_HOLD = 158,
+	FZN_SETTINGS_LOCAL_OP_RULE_JUDGE = 159,
+	FZN_SETTINGS_LOCAL_OP_BUDGET_ROW = 160,
+	FZN_SETTINGS_LOCAL_OP_RULE_EVALUATE = 161,
+	FZN_SETTINGS_LOCAL_OP_EVALUATE_ROW = 162,
 } fzn_settings_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -79,6 +84,11 @@ static inline int fzn_settings_local_op_is_known(fzn_settings_local_op_t value)
 	case FZN_SETTINGS_LOCAL_OP_HOLDER_ROW:
 	case FZN_SETTINGS_LOCAL_OP_RULE_WEIGH:
 	case FZN_SETTINGS_LOCAL_OP_WEIGH_ROW:
+	case FZN_SETTINGS_LOCAL_OP_RULE_HOLD:
+	case FZN_SETTINGS_LOCAL_OP_RULE_JUDGE:
+	case FZN_SETTINGS_LOCAL_OP_BUDGET_ROW:
+	case FZN_SETTINGS_LOCAL_OP_RULE_EVALUATE:
+	case FZN_SETTINGS_LOCAL_OP_EVALUATE_ROW:
 		return 1;
 	default:
 		return 0;
@@ -3170,6 +3180,690 @@ situ_err_t fzn_settings_local_weigh_row_check(situ_view_t view, uint32_t *which)
 #define FZN_SETTINGS_LOCAL_WEIGH_ROW_BOUND_CHECK 2u
 #define FZN_SETTINGS_LOCAL_WEIGH_ROW_HEAVY_CHECK 3u
 
+/* ---- struct rule_hold ---- */
+
+#define FZN_SETTINGS_LOCAL_RULE_HOLD_SIZE_FIXED 9u
+#define FZN_SETTINGS_LOCAL_RULE_HOLD_SIZE_MIN   9u
+#define FZN_SETTINGS_LOCAL_RULE_HOLD_SIZE_MAX   9u
+
+/* INVALIDATION: nothing invalidates a rule_hold view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_settings_local_rule_hold_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_SETTINGS_LOCAL_RULE_HOLD_SIZE_FIXED, out);
+}
+
+/** rule_hold.id : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_SETTINGS_LOCAL_RULE_HOLD_ID_COUNT 8u
+static inline uint8_t *fzn_settings_local_rule_hold_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_SETTINGS_LOCAL_RULE_HOLD_WHAT_VALUE_MAX 3u
+
+/** rule_hold.what : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_rule_hold_what_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[8u]);
+}
+static inline uint8_t *fzn_settings_local_rule_hold_what_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 8u);
+}
+static inline void fzn_settings_local_rule_hold_what_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[8u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `rule_hold` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_settings_local_rule_hold_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_SETTINGS_LOCAL_RULE_HOLD_SIZE_FIXED;
+	return have >= FZN_SETTINGS_LOCAL_RULE_HOLD_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_settings_local_rule_hold_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_settings_local_rule_hold_check(situ_view_t view, uint32_t *which);
+#define FZN_SETTINGS_LOCAL_RULE_HOLD_WHAT_CHECK 0u
+
+/* ---- struct budget_row ---- */
+
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_SIZE_MIN   61u
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_SIZE_MAX   157u
+
+/* INVALIDATION: a budget_row view, and every view derived from
+ * it, is invalidated by writing `label_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_settings_local_budget_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_SETTINGS_LOCAL_BUDGET_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** budget_row.id : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_ID_COUNT 8u
+static inline uint8_t *fzn_settings_local_budget_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_CLS_VALUE_MAX 7u
+
+/** budget_row.cls : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_budget_row_cls_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[8u]);
+}
+static inline uint8_t *fzn_settings_local_budget_row_cls_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 8u);
+}
+static inline void fzn_settings_local_budget_row_cls_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[8u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_STATE_VALUE_MAX 2u
+
+/** budget_row.state : u8  at AbsoluteStatic(0x09)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_budget_row_state_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[9u]);
+}
+static inline uint8_t *fzn_settings_local_budget_row_state_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 9u);
+}
+static inline void fzn_settings_local_budget_row_state_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[9u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_KEPT_VALUE_MAX 1u
+
+/** budget_row.kept : u8  at AbsoluteStatic(0x0A)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_budget_row_kept_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[10u]);
+}
+static inline uint8_t *fzn_settings_local_budget_row_kept_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 10u);
+}
+static inline void fzn_settings_local_budget_row_kept_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[10u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_WORST_VALUE_MAX 3u
+
+/** budget_row.worst : u8  at AbsoluteStatic(0x0B)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_budget_row_worst_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[11u]);
+}
+static inline uint8_t *fzn_settings_local_budget_row_worst_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 11u);
+}
+static inline void fzn_settings_local_budget_row_worst_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[11u] = (uint8_t)value;
+}
+
+/** budget_row.moved : u64  at AbsoluteStatic(0x0C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_budget_row_moved_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 12u));
+}
+static inline void fzn_settings_local_budget_row_moved_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 12u, (uint64_t)value);
+}
+
+/** budget_row.stored : u64  at AbsoluteStatic(0x14)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_budget_row_stored_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 20u));
+}
+static inline void fzn_settings_local_budget_row_stored_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 20u, (uint64_t)value);
+}
+
+/** budget_row.held_us : u64  at AbsoluteStatic(0x1C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_budget_row_held_us_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 28u));
+}
+static inline void fzn_settings_local_budget_row_held_us_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 28u, (uint64_t)value);
+}
+
+/** budget_row.budget_moved : u64  at AbsoluteStatic(0x24)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_budget_row_budget_moved_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 36u));
+}
+static inline void fzn_settings_local_budget_row_budget_moved_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 36u, (uint64_t)value);
+}
+
+/** budget_row.budget_stored : u64  at AbsoluteStatic(0x2C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_budget_row_budget_stored_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 44u));
+}
+static inline void fzn_settings_local_budget_row_budget_stored_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 44u, (uint64_t)value);
+}
+
+/** budget_row.budget_held_us : u64  at AbsoluteStatic(0x34)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_budget_row_budget_held_us_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 52u));
+}
+static inline void fzn_settings_local_budget_row_budget_held_us_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 52u, (uint64_t)value);
+}
+
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_LABEL_LEN_VALUE_MAX 96u
+
+/** budget_row.label_len : u8  at AbsoluteStatic(0x3C)
+ * size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_budget_row_label_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[60u]);
+}
+static inline uint8_t *fzn_settings_local_budget_row_label_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 60u);
+}
+/* No plain setter: `label_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_settings_local_budget_row_label_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** budget_row.label : u8  at AbsoluteStatic(0x3D)
+ * size=Bounded(0, 96) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_settings_local_budget_row_label_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[60u])),
+		situ_remaining_u32(view.limit, 61u));
+}
+static inline uint8_t *fzn_settings_local_budget_row_label_ptr(situ_view_t view)
+{
+	return situ_base(view) + 61u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `budget_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_settings_local_budget_row_extent(situ_view_t view)
+{
+	uint8_t padded[62];
+
+	if (!situ_in_bounds(view, 0u, 62u)) {
+		view = situ_view_padded(view, padded, 62u);
+	}
+
+	uint32_t extent = 61u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[60u]))));
+	return extent;
+}
+
+/** How many bytes a whole `budget_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_settings_local_budget_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 61u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* budget_row.label: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 61u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[60u]));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_settings_local_budget_row_label_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[60u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_settings_local_budget_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_settings_local_budget_row_check(situ_view_t view, uint32_t *which);
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_CLS_CHECK 0u
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_STATE_CHECK 1u
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_KEPT_CHECK 2u
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_WORST_CHECK 3u
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_LABEL_LEN_CHECK 4u
+#define FZN_SETTINGS_LOCAL_BUDGET_ROW_LABEL_CHECK 5u
+
+/* ---- struct evaluate_row ---- */
+
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MIN   62u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MAX   318u
+
+/* INVALIDATION: a evaluate_row view, and every view derived from
+ * it, is invalidated by writing `rule_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_settings_local_evaluate_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** evaluate_row.id : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_ID_COUNT 8u
+static inline uint8_t *fzn_settings_local_evaluate_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SCOPE_VALUE_MAX 2u
+
+/** evaluate_row.scope : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_evaluate_row_scope_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[8u]);
+}
+static inline uint8_t *fzn_settings_local_evaluate_row_scope_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 8u);
+}
+static inline void fzn_settings_local_evaluate_row_scope_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[8u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_DATA_VALUE_MAX 5u
+
+/** evaluate_row.data : u8  at AbsoluteStatic(0x09)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_evaluate_row_data_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[9u]);
+}
+static inline uint8_t *fzn_settings_local_evaluate_row_data_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 9u);
+}
+static inline void fzn_settings_local_evaluate_row_data_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[9u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_WEIGHED_VALUE_MAX 1u
+
+/** evaluate_row.weighed : u8  at AbsoluteStatic(0x0A)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_evaluate_row_weighed_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[10u]);
+}
+static inline uint8_t *fzn_settings_local_evaluate_row_weighed_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 10u);
+}
+static inline void fzn_settings_local_evaluate_row_weighed_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[10u] = (uint8_t)value;
+}
+
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_STATE_VALUE_MAX 2u
+
+/** evaluate_row.state : u8  at AbsoluteStatic(0x0B)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_settings_local_evaluate_row_state_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[11u]);
+}
+static inline uint8_t *fzn_settings_local_evaluate_row_state_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 11u);
+}
+static inline void fzn_settings_local_evaluate_row_state_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[11u] = (uint8_t)value;
+}
+
+/** evaluate_row.est_stored : u64  at AbsoluteStatic(0x0C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_evaluate_row_est_stored_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 12u));
+}
+static inline void fzn_settings_local_evaluate_row_est_stored_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 12u, (uint64_t)value);
+}
+
+/** evaluate_row.est_moved : u64  at AbsoluteStatic(0x14)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_evaluate_row_est_moved_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 20u));
+}
+static inline void fzn_settings_local_evaluate_row_est_moved_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 20u, (uint64_t)value);
+}
+
+/** evaluate_row.est_grows : u64  at AbsoluteStatic(0x1C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_evaluate_row_est_grows_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 28u));
+}
+static inline void fzn_settings_local_evaluate_row_est_grows_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 28u, (uint64_t)value);
+}
+
+/** evaluate_row.moved : u64  at AbsoluteStatic(0x24)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_evaluate_row_moved_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 36u));
+}
+static inline void fzn_settings_local_evaluate_row_moved_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 36u, (uint64_t)value);
+}
+
+/** evaluate_row.stored : u64  at AbsoluteStatic(0x2C)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_evaluate_row_stored_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 44u));
+}
+static inline void fzn_settings_local_evaluate_row_stored_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 44u, (uint64_t)value);
+}
+
+/** evaluate_row.held_us : u64  at AbsoluteStatic(0x34)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_settings_local_evaluate_row_held_us_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 52u));
+}
+static inline void fzn_settings_local_evaluate_row_held_us_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 52u, (uint64_t)value);
+}
+
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_RULE_LEN_VALUE_MAX 256u
+
+/** evaluate_row.rule_len : u16  at AbsoluteStatic(0x3C)
+ * size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_settings_local_evaluate_row_rule_len_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 60u));
+}
+/* No plain setter: `rule_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_settings_local_evaluate_row_rule_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** evaluate_row.rule : u8  at AbsoluteStatic(0x3E)
+ * size=Bounded(0, 256) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_settings_local_evaluate_row_rule_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 60u))),
+		situ_remaining_u32(view.limit, 62u));
+}
+static inline uint8_t *fzn_settings_local_evaluate_row_rule_ptr(situ_view_t view)
+{
+	return situ_base(view) + 62u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `evaluate_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_settings_local_evaluate_row_extent(situ_view_t view)
+{
+	uint8_t padded[63];
+
+	if (!situ_in_bounds(view, 0u, 63u)) {
+		view = situ_view_padded(view, padded, 63u);
+	}
+
+	uint32_t extent = 62u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 60u)))));
+	return extent;
+}
+
+/** How many bytes a whole `evaluate_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_settings_local_evaluate_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 62u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* evaluate_row.rule: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 62u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 60u)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_settings_local_evaluate_row_rule_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 60u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_settings_local_evaluate_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_settings_local_evaluate_row_check(situ_view_t view, uint32_t *which);
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SCOPE_CHECK 0u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_DATA_CHECK 1u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_WEIGHED_CHECK 2u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_STATE_CHECK 3u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_RULE_LEN_CHECK 4u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_RULE_CHECK 5u
+
 /* ---- struct fork_settle ---- */
 
 #define FZN_SETTINGS_LOCAL_FORK_SETTLE_SIZE_MIN   4u
@@ -4032,7 +4726,7 @@ static inline fzn_settings_local_op_t fzn_settings_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 1402) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `forks`, `fork_row`, `rules`, `rule_row`, `rule_add`, `rule_remove`, `value`, `value_row`, `setting`, `fork_settle`, `sync_load`, `sync_row`, `queue_row`, `backup_when`, `backup_row`, `backup_not_kept`, `host_setting`, `schema`, `schema_row`, `holders`, `holders_head`, `holder_row`, `rule_weigh`, `weigh_row` is
+/** `body` is a variant: exactly one of `forks`, `fork_row`, `rules`, `rule_row`, `rule_add`, `rule_remove`, `value`, `value_row`, `setting`, `fork_settle`, `sync_load`, `sync_row`, `queue_row`, `backup_when`, `backup_row`, `backup_not_kept`, `host_setting`, `schema`, `schema_row`, `holders`, `holders_head`, `holder_row`, `rule_weigh`, `weigh_row`, `rule_hold`, `rule_judge`, `budget_row`, `rule_evaluate`, `evaluate_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4786,6 +5480,143 @@ static inline situ_err_t fzn_settings_local_message_body_weigh_row_view(situ_vie
 
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_HEAVY_VALUE_MAX 1u
 
+/** message.body.rule_hold, present when the discriminant selects `op.rule_hold`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_settings_local_message_body_rule_hold_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 158u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_RULE_HOLD_SIZE_FIXED, out);
+}
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_HOLD_WHAT_VALUE_MAX 3u
+
+/** message.body.rule_judge, present when the discriminant selects `op.rule_judge`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_settings_local_message_body_rule_judge_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 159u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.budget_row, present when the discriminant selects `op.budget_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `budget_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_settings_local_message_body_budget_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_settings_local_budget_row_extent(whole);
+}
+static inline situ_err_t fzn_settings_local_message_body_budget_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 160u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_settings_local_budget_row_extent(whole);
+	if (size < 61u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BUDGET_ROW_CLS_VALUE_MAX 7u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BUDGET_ROW_STATE_VALUE_MAX 2u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BUDGET_ROW_KEPT_VALUE_MAX 1u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BUDGET_ROW_WORST_VALUE_MAX 3u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BUDGET_ROW_LABEL_LEN_VALUE_MAX 96u
+
+/** message.body.rule_evaluate, present when the discriminant selects `op.rule_evaluate`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_settings_local_message_body_rule_evaluate_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 161u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.evaluate_row, present when the discriminant selects `op.evaluate_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `evaluate_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_settings_local_message_body_evaluate_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_settings_local_evaluate_row_extent(whole);
+}
+static inline situ_err_t fzn_settings_local_message_body_evaluate_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_settings_local_message_op_get(view) != 162u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_settings_local_evaluate_row_extent(whole);
+	if (size < 62u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_SCOPE_VALUE_MAX 2u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_DATA_VALUE_MAX 5u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_WEIGHED_VALUE_MAX 1u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_STATE_VALUE_MAX 2u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_RULE_LEN_VALUE_MAX 256u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -4991,6 +5822,41 @@ static inline situ_err_t fzn_settings_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_settings_local_message_op_get(view) == 158u) {
+			e = fzn_settings_local_rule_hold_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_settings_local_message_op_get(view) == 159u) {
+			e = fzn_settings_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_settings_local_message_op_get(view) == 160u) {
+			e = fzn_settings_local_budget_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_settings_local_message_op_get(view) == 161u) {
+			e = fzn_settings_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_settings_local_message_op_get(view) == 162u) {
+			e = fzn_settings_local_evaluate_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -5052,6 +5918,11 @@ situ_err_t fzn_settings_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_HOLDER_ROW_CHECK 24u
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_WEIGH_CHECK 25u
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_CHECK 26u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_HOLD_CHECK 27u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_JUDGE_CHECK 28u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_BUDGET_ROW_CHECK 29u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_RULE_EVALUATE_CHECK 30u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_CHECK 31u
 
 #ifdef __cplusplus
 }

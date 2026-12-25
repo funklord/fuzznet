@@ -13011,6 +13011,247 @@ int fzn_rpc_rule_weigh(fzn_rpc_t *c, int estate, const char *rule, size_t rule_l
 	return FZN_RPC_OK;
 }
 
+/* ---- what one rule may cost, its suspension, the rules evaluated (sec 2081) ---- */
+
+struct rule_rows_answer {
+	fzn_rpc_rule_budget_fn budget;
+	fzn_rpc_rule_evaluated_fn evaluated;
+	void *ctx;
+	int bad, status_seen, stopped;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static const char *const rule_class_words[] = { "unknown", "retain", "default", "named", "catalog", "watch", "call", "alarm" };
+
+static void rule_rows_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct rule_rows_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (a->stopped) return;
+	if (a->budget && fzn_settings_local_message_op_get(v) == FZN_SETTINGS_LOCAL_OP_BUDGET_ROW
+	    && fzn_settings_local_message_body_budget_row_view(v, &b) == SITU_OK) {
+		fzn_rpc_rule_budget_t r;
+		const uint8_t *id = fzn_settings_local_budget_row_id_ptr(b);
+		const unsigned cls = fzn_settings_local_budget_row_cls_get(b);
+		const size_t n = fzn_settings_local_budget_row_label_len_get(b);
+		size_t i;
+		memset(&r, 0, sizeof r);
+		for (i = 0; i < 8u; i++) snprintf(r.id + 2u * i, 3u, "%02x", id[i]);
+		snprintf(r.cls, sizeof r.cls, "%s", cls < sizeof rule_class_words / sizeof rule_class_words[0] ? rule_class_words[cls] : "unknown");
+		r.state = fzn_settings_local_budget_row_state_get(b);
+		r.kept = fzn_settings_local_budget_row_kept_get(b);
+		r.worst = fzn_settings_local_budget_row_worst_get(b);
+		r.moved = fzn_settings_local_budget_row_moved_get(b);
+		r.stored = fzn_settings_local_budget_row_stored_get(b);
+		r.held_us = fzn_settings_local_budget_row_held_us_get(b);
+		r.budget_moved = fzn_settings_local_budget_row_budget_moved_get(b);
+		r.budget_stored = fzn_settings_local_budget_row_budget_stored_get(b);
+		r.budget_held_us = fzn_settings_local_budget_row_budget_held_us_get(b);
+		memcpy(r.label, fzn_settings_local_budget_row_label_ptr(b), n < sizeof r.label ? n : sizeof r.label - 1u);
+		if (!a->budget(a->ctx, &r)) a->stopped = 1;
+		return;
+	}
+	if (a->evaluated && fzn_settings_local_message_op_get(v) == FZN_SETTINGS_LOCAL_OP_EVALUATE_ROW
+	    && fzn_settings_local_message_body_evaluate_row_view(v, &b) == SITU_OK) {
+		fzn_rpc_rule_evaluated_t r;
+		const uint8_t *id = fzn_settings_local_evaluate_row_id_ptr(b);
+		const size_t n = fzn_settings_local_evaluate_row_rule_len_get(b);
+		size_t i;
+		memset(&r, 0, sizeof r);
+		for (i = 0; i < 8u; i++) snprintf(r.id + 2u * i, 3u, "%02x", id[i]);
+		r.scope = fzn_settings_local_evaluate_row_scope_get(b);
+		r.data = fzn_settings_local_evaluate_row_data_get(b);
+		r.weighed = fzn_settings_local_evaluate_row_weighed_get(b);
+		r.state = fzn_settings_local_evaluate_row_state_get(b);
+		r.est_stored = fzn_settings_local_evaluate_row_est_stored_get(b);
+		r.est_moved = fzn_settings_local_evaluate_row_est_moved_get(b);
+		r.est_grows = fzn_settings_local_evaluate_row_est_grows_get(b);
+		r.moved = fzn_settings_local_evaluate_row_moved_get(b);
+		r.stored = fzn_settings_local_evaluate_row_stored_get(b);
+		r.held_us = fzn_settings_local_evaluate_row_held_us_get(b);
+		memcpy(r.rule, fzn_settings_local_evaluate_row_rule_ptr(b), n < sizeof r.rule ? n : sizeof r.rule - 1u);
+		if (!a->evaluated(a->ctx, &r)) a->stopped = 1;
+		return;
+	}
+	a->bad = 1;
+}
+
+/* ONE ROW OF `list rule-budget|rule-evaluate` as the verbs list it: twelve
+ * fields by commas, the last escaped words. 1, or 0 where it does not read. */
+static int rule_text_row(const char *w, size_t n, char field[12][24], char *words, size_t words_cap) {
+	size_t f = 0, k = 0, i, len = 0;
+	for (i = 0; i < n && f < 11u; i++) {
+		if (w[i] == ',') {
+			field[f++][k] = '\0';
+			k = 0;
+		} else if (k + 1u < 24u) {
+			field[f][k++] = w[i];
+		} else {
+			return 0;
+		}
+	}
+	if (f != 11u) return 0;
+	field[11][0] = '\0';
+	if (n - i == 1u && w[i] == '-') {
+		words[0] = '\0';
+		return 1;
+	}
+	if (!fzn_unescape((const uint8_t *)w + i, n - i, (uint8_t *)words, words_cap - 1u, &len)) return 0;
+	words[len] = '\0';
+	return 1;
+}
+
+static uint64_t rule_text_u64(const char *f) { return (uint64_t)strtoull(f, NULL, 10); }
+
+static int rule_text_state(const char *f) {
+	return !strcmp(f, "suspended") ? FZN_RPC_RULE_SUSPENDED : !strcmp(f, "heavy") ? FZN_RPC_RULE_HEAVY : FZN_RPC_RULE_OK;
+}
+
+/* THE SAME BY THE VERBS, every page, for a node or a host that reads no binary. */
+static int rule_rows_text(fzn_rpc_t *c, int evaluate, struct rule_rows_answer *a) {
+	size_t from = 0;
+	for (unsigned page = 0; page < 4096u && !a->stopped; page++) {
+		char arg[40], words[FZN_RPC_RULE_MAX + 1], field[12][24];
+		const char *rest = NULL, *p, *end, *w;
+		size_t rest_len = 0, w_len, shown = 0;
+		uint64_t total = 0, start = 0;
+		const int rc = fzn_rpc_node(c, "list", arg,
+		                            (size_t)snprintf(arg, sizeof arg, "%s %zu", evaluate ? "rule-evaluate" : "rule-budget", from),
+		                            &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		p = rest;
+		end = rest + rest_len;
+		if (!node_word(&p, end, &w, &w_len) || !node_u64(w, w_len, &total) || !node_word(&p, end, &w, &w_len)
+		    || !node_u64(w, w_len, &start) || start != from)
+			return unreadable(c);
+		while (!a->stopped && node_word(&p, end, &w, &w_len)) {
+			if (!rule_text_row(w, w_len, field, words, sizeof words)) return unreadable(c);
+			shown++;
+			if (evaluate) {
+				fzn_rpc_rule_evaluated_t r;
+				memset(&r, 0, sizeof r);
+				snprintf(r.id, sizeof r.id, "%.16s", field[0]);
+				r.scope = !strcmp(field[1], "estate") ? 1 : !strcmp(field[1], "default") ? 2 : 0;
+				r.data = (unsigned)rule_text_u64(field[2]);
+				r.weighed = field[3][0] == '1';
+				r.state = rule_text_state(field[4]);
+				r.est_stored = rule_text_u64(field[5]);
+				r.est_moved = rule_text_u64(field[6]);
+				r.est_grows = rule_text_u64(field[7]);
+				r.moved = rule_text_u64(field[8]);
+				r.stored = rule_text_u64(field[9]);
+				r.held_us = rule_text_u64(field[10]);
+				snprintf(r.rule, sizeof r.rule, "%s", words);
+				if (!a->evaluated(a->ctx, &r)) a->stopped = 1;
+			} else {
+				fzn_rpc_rule_budget_t r;
+				memset(&r, 0, sizeof r);
+				snprintf(r.id, sizeof r.id, "%.16s", field[0]);
+				snprintf(r.cls, sizeof r.cls, "%.15s", field[1]);
+				r.state = rule_text_state(field[2]);
+				r.kept = field[3][0] == '1';
+				r.worst = !strcmp(field[4], "moved") ? 0 : !strcmp(field[4], "stored") ? 1 : !strcmp(field[4], "held") ? 2 : 3;
+				r.moved = rule_text_u64(field[5]);
+				r.stored = rule_text_u64(field[6]);
+				r.held_us = rule_text_u64(field[7]);
+				r.budget_moved = rule_text_u64(field[8]);
+				r.budget_stored = rule_text_u64(field[9]);
+				r.budget_held_us = rule_text_u64(field[10]);
+				snprintf(r.label, sizeof r.label, "%.96s", words);
+				if (!a->budget(a->ctx, &r)) a->stopped = 1;
+			}
+		}
+		from += shown;
+		if (!shown || from >= total) break;
+	}
+	return FZN_RPC_OK;
+}
+
+static int rule_rows_ask(fzn_rpc_t *c, uint8_t op, struct rule_rows_answer *a) {
+	const uint8_t req[2] = { FZN_CMD_SETTINGS, op };
+	int text = 0;
+	const int rc = fzn_rpc_binary(c, req, sizeof req, rule_rows_each, a, &text);
+	if (text) return rule_rows_text(c, op == FZN_SETTINGS_LOCAL_OP_RULE_EVALUATE, a);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!a->status_seen || a->bad) return unreadable(c);
+	if (a->code != FZN_STATUS_OK)
+		return fail(c,
+		            a->code == FZN_STATUS_DENIED      ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a->code == FZN_STATUS_MALFORMED ? FZN_RPC_ERR_MALFORMED
+		                                              : FZN_RPC_ERR_STORAGE_IO,
+		            a->why[0] ? a->why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_rule_budgets(fzn_rpc_t *c, fzn_rpc_rule_budget_fn each, void *ctx) {
+	struct rule_rows_answer a;
+	if (!each) return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	a.budget = each;
+	a.ctx = ctx;
+	return rule_rows_ask(c, FZN_SETTINGS_LOCAL_OP_RULE_JUDGE, &a);
+}
+
+int fzn_rpc_rule_evaluate(fzn_rpc_t *c, fzn_rpc_rule_evaluated_fn each, void *ctx) {
+	struct rule_rows_answer a;
+	if (!each) return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	a.evaluated = each;
+	a.ctx = ctx;
+	return rule_rows_ask(c, FZN_SETTINGS_LOCAL_OP_RULE_EVALUATE, &a);
+}
+
+int fzn_rpc_rule_hold(fzn_rpc_t *c, const char *id, int what) {
+	uint8_t req[2 + 8 + 1];
+	struct rule_rows_answer a;
+	int text = 0, rc;
+	size_t i;
+	if (!id || strlen(id) != 16u || what < FZN_RPC_RULE_RESUME || what > FZN_RPC_RULE_UNKEEP) return encode_failed(c);
+	for (i = 0; i < 8u; i++) {
+		const int hi = fzn_hex_digit(id[2u * i]), lo = fzn_hex_digit(id[2u * i + 1u]);
+		if (hi < 0 || lo < 0) return encode_failed(c);
+		req[2u + i] = (uint8_t)(hi << 4 | lo);
+	}
+	req[0] = FZN_CMD_SETTINGS;
+	req[1] = FZN_SETTINGS_LOCAL_OP_RULE_HOLD;
+	req[10] = (uint8_t)what;
+	memset(&a, 0, sizeof a);
+	rc = fzn_rpc_binary(c, req, sizeof req, rule_rows_each, &a, &text);
+	if (text) {
+		char arg[40];
+		return node_ack(c, what == FZN_RPC_RULE_SUSPEND || what == FZN_RPC_RULE_KEEP ? "add" : "remove", arg,
+		                snprintf(arg, sizeof arg, "%s %.16s", what <= FZN_RPC_RULE_SUSPEND ? "rule-suspend" : "rule-keep", id));
+	}
+	if (rc != FZN_RPC_OK) return rc;
+	if (!a.status_seen || a.bad) return unreadable(c);
+	if (a.code != FZN_STATUS_OK)
+		return fail(c,
+		            a.code == FZN_STATUS_DENIED      ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a.code == FZN_STATUS_MALFORMED ? FZN_RPC_ERR_MALFORMED
+		                                             : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
 /* ---- how long location fixes are kept (sec 1610) -------------------- */
 
 #define LOCATION_CHOICE "prune streams text=location age "

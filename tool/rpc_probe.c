@@ -277,6 +277,21 @@ static void checked_none(void *ctx, const uint8_t key[32], uint64_t checked_s)
 	fprintf(stderr, "rpc_probe: a fresh host said a contact was checked\n");
 }
 
+/* A ROW OF EACH, taken and let be (sec 2081). */
+static int probe_rule_budget(void *ctx, const fzn_rpc_rule_budget_t *r)
+{
+	(void)ctx;
+	(void)r;
+	return 1;
+}
+
+static int probe_rule_evaluated(void *ctx, const fzn_rpc_rule_evaluated_t *r)
+{
+	(void)ctx;
+	(void)r;
+	return 1;
+}
+
 int main(int argc, char **argv)
 {
 	static fzn_rpc_status_resp_t status;
@@ -510,6 +525,16 @@ int main(int argc, char **argv)
 			fprintf(stderr, "rpc_probe: a message rule was weighed as counted (%d) or not as messages (%u)\n",
 			        weighed.weighed, weighed.data);
 		}
+	}
+
+	/* WHAT EACH RULE COSTS, IN BINARY (sec 2081): the rules judged, the
+	 * rules in force evaluated, and a rule kept running and let be -- by an
+	 * id no rule has, which the node takes all the same. */
+	{
+		BINARY(fzn_rpc_rule_budgets, probe_rule_budget, NULL);
+		BINARY(fzn_rpc_rule_evaluate, probe_rule_evaluated, NULL);
+		BINARY(fzn_rpc_rule_hold, "0123456789abcdef", FZN_RPC_RULE_KEEP);
+		BINARY(fzn_rpc_rule_hold, "0123456789abcdef", FZN_RPC_RULE_UNKEEP);
 	}
 
 	/* AND WHAT IT IS GIVEN, read back: an object, a group, the unread. */

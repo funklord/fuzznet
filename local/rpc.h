@@ -1582,6 +1582,61 @@ typedef struct fzn_rpc_weigh {
 } fzn_rpc_weigh_t;
 int fzn_rpc_rule_weigh(fzn_rpc_t *c, int estate, const char *rule, size_t rule_len, fzn_rpc_weigh_t *out);
 
+/* WHAT ONE RULE MAY COST, fuzznet sec 2081. Each rule counted here judged
+ * against the estate's budget for one rule (`rule/budget/moved`, `/stored`,
+ * `/held`), heaviest first: `state` ok, heavy past its budget (said in an
+ * alarm, `fzn.rule.heavy.ID`), or suspended -- by hand, or by itself when
+ * its last hour's pace stayed `rule/suspend/over` times its budget for
+ * `rule/suspend/after`. A suspended rule asks and serves nothing new on any
+ * host and keeps what it holds. `kept` 1 for a rule its load never
+ * suspends: kept running by the person, or one that lets go. `worst` the
+ * measure furthest past its budget. The day's bytes moved and stored here,
+ * the microseconds it held the rounds, and each budget, 0 for none. */
+#define FZN_RPC_RULE_OK 0
+#define FZN_RPC_RULE_HEAVY 1
+#define FZN_RPC_RULE_SUSPENDED 2
+typedef struct fzn_rpc_rule_budget {
+	char id[17];   /* 16 hex */
+	char cls[16];  /* as fzn_rpc_rule_load_t's */
+	int state, kept;
+	int worst;     /* 0 moved, 1 stored, 2 held, 3 none budgeted */
+	uint64_t moved, stored, held_us;
+	uint64_t budget_moved, budget_stored, budget_held_us;
+	char label[97];
+} fzn_rpc_rule_budget_t;
+typedef int (*fzn_rpc_rule_budget_fn)(void *ctx, const fzn_rpc_rule_budget_t *rule);
+/* Each to `each` until it answers 0: in binary, and by the verbs (`list
+ * rule-budget`) where the node reads none. A node from before refuses the
+ * verb as one it does not know. */
+int fzn_rpc_rule_budgets(fzn_rpc_t *c, fzn_rpc_rule_budget_fn each, void *ctx);
+/* EVERY RETENTION RULE IN FORCE WEIGHED (sec 2069) as the rules without it
+ * against the rules as they are, beside the load it made here in the last
+ * day, heaviest first; and each kind's default that made load. `scope` 0
+ * this host's rule, 1 the estate's, 2 a default; `est_` what it is weighed
+ * to add across the estate: bytes held, moved a day, grown a day without
+ * end; `data` and `weighed` as fzn_rpc_weigh_t's. Weighing every rule
+ * reads every segment list: a second or more on a busy host. */
+typedef struct fzn_rpc_rule_evaluated {
+	char id[17];
+	int scope;
+	unsigned data;
+	int weighed, state;
+	uint64_t est_stored, est_moved, est_grows;
+	uint64_t moved, stored, held_us;
+	char rule[FZN_RPC_RULE_MAX + 1];
+} fzn_rpc_rule_evaluated_t;
+typedef int (*fzn_rpc_rule_evaluated_fn)(void *ctx, const fzn_rpc_rule_evaluated_t *rule);
+int fzn_rpc_rule_evaluate(fzn_rpc_t *c, fzn_rpc_rule_evaluated_fn each, void *ctx);
+/* A RULE, by its 16 hex `id`, suspended (`what` FZN_RPC_RULE_SUSPEND) on
+ * every host of the estate, resumed, kept running whatever its load, or
+ * no longer. A rule that lets go -- a prune, a drop policy -- is refused
+ * suspension, FZN_RPC_ERR_STORAGE_IO: stopping it makes the load grow. */
+#define FZN_RPC_RULE_RESUME 0
+#define FZN_RPC_RULE_SUSPEND 1
+#define FZN_RPC_RULE_KEEP 2
+#define FZN_RPC_RULE_UNKEEP 3
+int fzn_rpc_rule_hold(fzn_rpc_t *c, const char *id, int what);
+
 /* HOW LONG THIS HOST KEEPS LOCATION FIXES (fuzznet sec 1610), a choice
  * over sec 1609's rule rather than a rule typed: `age_s` is this host's
  * `prune streams text=location age N`, 0 where it has none -- the

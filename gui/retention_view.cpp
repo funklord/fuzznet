@@ -211,6 +211,38 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	/* FULL WIDTH, so it is read whole at any width. */
 	outer->addWidget(m_estate_note);
 	outer->addWidget(m_refresh, 0, Qt::AlignLeft);
+	/* WHAT EACH RULE COSTS, sec 2081: below the rules it is about. */
+	{
+		/* TWO BY TWO, so a phone's 320 px holds them. */
+		auto *load_buttons = new QGridLayout();
+
+		m_load = new QListWidget(this);
+		m_load->setAccessibleName(tr("What each rule costs"));
+		m_load->setWordWrap(true);
+		m_evaluate = new QPushButton(tr("Evaluate"), this);
+		m_evaluate->setAccessibleName(tr("Weigh every rule in force again"));
+		m_suspend = new QPushButton(tr("Suspend"), this);
+		m_suspend->setAccessibleName(tr("Suspend the rule chosen on every host"));
+		m_resume = new QPushButton(tr("Resume"), this);
+		m_resume->setAccessibleName(tr("Let the rule chosen run again"));
+		m_keep = new QPushButton(tr("Keep running"), this);
+		m_keep->setAccessibleName(tr("Never suspend the rule chosen for its load"));
+		m_load_status = fzn_plain_label(this);
+		m_load_status->setWordWrap(true);
+		load_buttons->addWidget(m_evaluate, 0, 0);
+		load_buttons->addWidget(m_keep, 0, 1);
+		load_buttons->addWidget(m_suspend, 1, 0);
+		load_buttons->addWidget(m_resume, 1, 1);
+		load_buttons->setColumnStretch(2, 1);
+		outer->addWidget(fzn_plain_label(tr("What each rule costs"), this));
+		outer->addWidget(m_load, 1);
+		outer->addLayout(load_buttons);
+		outer->addWidget(m_load_status);
+		connect(m_evaluate, &QPushButton::clicked, this, [this]() { evaluate_now(); });
+		connect(m_suspend, &QPushButton::clicked, this, [this]() { suspend(m_load->currentRow()); });
+		connect(m_resume, &QPushButton::clicked, this, [this]() { resume(m_load->currentRow()); });
+		connect(m_keep, &QPushButton::clicked, this, [this]() { keep_running(m_load->currentRow(), true); });
+	}
 
 	connect(m_add_node, &QPushButton::clicked, this, [this]() { add(false); });
 	connect(m_remove_node, &QPushButton::clicked, this, [this]() { remove(false); });
@@ -218,6 +250,7 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	connect(m_remove_estate, &QPushButton::clicked, this, [this]() { remove(true); });
 	connect(m_refresh, &QPushButton::clicked, this, [this]() { refresh(); });
 	refresh();
+	evaluate_now();
 }
 
 fzn_retention_view::~fzn_retention_view()
@@ -229,6 +262,8 @@ fzn_retention_view::~fzn_retention_view()
 	}
 	if (m_job)
 		m_job->stop = true;
+	if (m_load_job)
+		m_load_job->stop = true;
 	delete m_rpc;
 }
 
@@ -244,7 +279,7 @@ QString fzn_retention_view::weighed() const { return m_weigh->text(); }
  * ask, touches no widget, and gives back what the window does with what it
  * found, posted to the view. One at a time: a newer asking stops the older,
  * whose answer is then not shown. Whether a thread could be started. */
-bool fzn_retention_view::run(work_fn work)
+bool fzn_retention_view::run(work_fn work, std::shared_ptr<job> &slot)
 {
 	auto j = std::make_shared<job>();
 	auto rpc = std::make_shared<fzn_gui_rpc>();
@@ -261,9 +296,9 @@ bool fzn_retention_view::run(work_fn work)
 		rpc->c.answer = window_answer;
 		rpc->c.answer_ctx = handed.get();
 	}
-	if (m_job)
-		m_job->stop = true;
-	m_job = j;
+	if (slot)
+		slot->stop = true;
+	slot = j;
 	try {
 		std::thread([j, rpc, alive, handed, work]() {
 			std::function<void()> land;
@@ -278,7 +313,7 @@ bool fzn_retention_view::run(work_fn work)
 				        v, [v, j, land]() { v->landed(j, land); }, Qt::QueuedConnection);
 		}).detach();
 	} catch (...) {
-		m_job.reset();
+		slot.reset();
 		return false;
 	}
 	return true;
@@ -352,9 +387,9 @@ int fzn_retention_view::window_answer(void *ctx, const char *verb, const char *a
 /* WHAT A JOB FOUND, on the window's thread: dropped where it was stopped. */
 void fzn_retention_view::landed(const std::shared_ptr<job> &j, const std::function<void()> &land)
 {
-	if (j->stop || m_job != j)
+	if (j->stop || (m_job != j && m_load_job != j))
 		return;
-	m_job.reset();
+	(m_job == j ? m_job : m_load_job).reset();
 	if (land)
 		land();
 }
@@ -439,6 +474,152 @@ bool fzn_retention_view::weigh_now()
 		};
 	});
 }
+
+/* ---- what each rule costs, sec 2081 ------------------------------------- */
+
+namespace {
+/* ONE RULE AS THE LIST SAYS IT, and its id. */
+struct load_row {
+	QString id, text;
+	int state;
+};
+}
+
+static QString held_words(uint64_t us)
+{
+	return QStringLiteral("%1 s").arg((double)us / 1e6, 0, 'f', us < 10000000u ? 1 : 0);
+}
+
+bool fzn_retention_view::evaluating() const { return m_load_job != nullptr; }
+
+QString fzn_retention_view::load_status() const { return m_load_status->text(); }
+
+QStringList fzn_retention_view::load_rules() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_load->count(); i++)
+		out << m_load->item(i)->text();
+	return out;
+}
+
+/* EVERY RULE IN FORCE WEIGHED, beside its load and its budget, off the window's thread: a word
+ * while it weighs, which may take a second or more on a busy host. */
+bool fzn_retention_view::evaluate_now()
+{
+	m_load_status->setText(tr("Weighing every rule in force..."));
+	m_evaluate->setEnabled(false);
+	return run(
+	        [this](fzn_gui_rpc *rpc) -> std::function<void()> {
+		        struct got {
+			        std::vector<fzn_rpc_rule_evaluated_t> rules;
+			        std::vector<fzn_rpc_rule_budget_t> budgets;
+		        };
+		        auto g = std::make_shared<got>();
+		        QString why;
+		        const auto take_rule = [](void *ctx, const fzn_rpc_rule_evaluated_t *r) {
+			        static_cast<got *>(ctx)->rules.push_back(*r);
+			        return 1;
+		        };
+		        const auto take_budget = [](void *ctx, const fzn_rpc_rule_budget_t *r) {
+			        static_cast<got *>(ctx)->budgets.push_back(*r);
+			        return 1;
+		        };
+		        const int rc = fzn_rpc_rule_evaluate(&rpc->c, take_rule, g.get());
+		        if (rc != FZN_RPC_OK)
+			        why = QString::fromUtf8(fzn_gui_rpc_silent(rpc));
+		        else
+			        (void)fzn_rpc_rule_budgets(&rpc->c, take_budget, g.get());
+		        return [this, g, rc, why]() {
+			        const QString chosen = m_load->currentItem() ? m_load->currentItem()->data(Qt::UserRole).toString() : QString();
+			        int heavy = 0, suspended = 0;
+
+			        m_evaluate->setEnabled(true);
+			        if (rc != FZN_RPC_OK) {
+				        m_load_status->setText(tr("Not evaluated: %1").arg(why.isEmpty() ? tr("the node did not answer.") : why));
+				        return;
+			        }
+			        m_load->clear();
+			        for (const fzn_rpc_rule_evaluated_t &r : g->rules) {
+				        const fzn_rpc_rule_budget_t *b = nullptr;
+				        QString line;
+
+				        for (const fzn_rpc_rule_budget_t &x : g->budgets)
+					        if (!strcmp(x.id, r.id) || !b)
+						        b = &x;
+				        if (r.state == 1)
+					        line = tr("Heavy: ");
+				        else if (r.state == 2)
+					        line = tr("Suspended: ");
+				        line += r.scope == 2 ? tr("%1 (no rule says so)").arg(QString::fromUtf8(r.rule))
+				                : r.scope == 1 ? tr("%1 (the estate's)").arg(QString::fromUtf8(r.rule))
+				                               : QString::fromUtf8(r.rule);
+				        line += QLatin1Char('\n')
+				                + tr("Here in the last day: moved %1, stored %2, held the rounds %3")
+				                          .arg(fzn_size_words(r.moved), fzn_size_words(r.stored), held_words(r.held_us));
+				        if (b)
+					        line += tr("; one rule may move %1, store %2 and hold %3 a day")
+					                        .arg(b->budget_moved ? fzn_size_words(b->budget_moved) : tr("any"),
+					                             b->budget_stored ? fzn_size_words(b->budget_stored) : tr("any"),
+					                             b->budget_held_us ? held_words(b->budget_held_us) : tr("any"));
+				        line += QLatin1Char('.');
+				        if (r.scope != 2 && r.weighed)
+					        line += QLatin1Char('\n')
+					                + tr("Weighed for the estate: it holds %1 more and moves %2 more a day")
+					                          .arg(fzn_size_words(r.est_stored), fzn_size_words(r.est_moved))
+					                + (r.est_grows ? tr(", growing %1 a day without end").arg(fzn_size_words(r.est_grows))
+					                               : QString())
+					                + QLatin1Char('.');
+				        auto *item = new QListWidgetItem(line, m_load);
+				        item->setData(Qt::UserRole, QString::fromLatin1(r.id));
+				        if (QString::fromLatin1(r.id) == chosen)
+					        m_load->setCurrentItem(item);
+				        heavy += r.state == 1;
+				        suspended += r.state == 2;
+			        }
+			        m_load_status->setText(
+			                !m_load->count() ? tr("No rule is in force, and nothing made load.")
+			                : heavy || suspended
+			                        ? tr("%1: %2 heavy, %3 suspended. A rule far past its budget for long is suspended by itself.")
+			                                  .arg(fzn_count_words(m_load->count(), "rule", "rules"))
+			                                  .arg(heavy)
+			                                  .arg(suspended)
+			                        : tr("%1, each within its budget.").arg(fzn_count_words(m_load->count(), "rule", "rules")));
+		        };
+	        },
+	        m_load_job);
+}
+
+/* THE RULE OF ROW `row` HELD OR LET GO (FZN_RPC_RULE_...), its refusal in the node's words. */
+bool fzn_retention_view::hold(int row, int what)
+{
+	QListWidgetItem *item = row >= 0 && row < m_load->count() ? m_load->item(row) : nullptr;
+
+	if (!item) {
+		m_load_status->setText(tr("Choose a rule first."));
+		return false;
+	}
+	const QByteArray id = item->data(Qt::UserRole).toString().toLatin1();
+	if (fzn_rpc_rule_hold(&m_rpc->c, id.constData(), what) != FZN_RPC_OK) {
+		const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+
+		m_load_status->setText(why.isEmpty() ? tr("The node refused.") : why);
+		return false;
+	}
+	evaluate_now();
+	m_load_status->setText(what == FZN_RPC_RULE_SUSPEND
+	                               ? tr("Suspended on every host: it asks and serves nothing new, and keeps what it holds.")
+	                       : what == FZN_RPC_RULE_RESUME ? tr("Running again.")
+	                       : what == FZN_RPC_RULE_KEEP   ? tr("Kept running, whatever its load.")
+	                                                     : tr("Suspended by its load again if it runs far past its budget."));
+	return true;
+}
+
+bool fzn_retention_view::suspend(int row) { return hold(row, FZN_RPC_RULE_SUSPEND); }
+
+bool fzn_retention_view::resume(int row) { return hold(row, FZN_RPC_RULE_RESUME); }
+
+bool fzn_retention_view::keep_running(int row, bool keep) { return hold(row, keep ? FZN_RPC_RULE_KEEP : FZN_RPC_RULE_UNKEEP); }
 
 /* THE UNITS a limit takes: an age's, a size's, none for a count. */
 void fzn_retention_view::units_for_limit()
