@@ -13,6 +13,15 @@ B is of A's estate, and stopped (SIGSTOP: its port still bound, nothing answerin
     d  C, a third host of the estate, called again and again, in text and in binary,
        while B is stopped and A's round waits its turn on B: every call of C answered
        within 1.5 s (sec 2044)
+    e  `rrpc status at estate`, and at a group B and C are in: A's `status` within
+       200 ms three times while each waits on B, and each answered with B silent and
+       the rest as they said (sec 2050)
+    f  D, a host of no estate of A's, logged in at by A and stopped: `rrpc line at D
+       status` waits its line and its knock, A's `status` within 200 ms meanwhile, and
+       the call then answered that D did not answer (sec 2050)
+    g  A told to ask B whether a login is let in (`auth/decide`, sec 1737), and B
+       stopped: A's `status` within 200 ms while the login waits on B, and the login
+       then decided by A's own copy (sec 2050)
 
 Against a daemon that waits for the far host inside the request, as every one did before
 sec 2020, a's `status` waits the call out, about 3 s, and with a round's asks beside it
@@ -20,7 +29,9 @@ longer than the 5 s a client waits: live_together's first phase failed so, "does
 reach", at load. Against one that defers a call asked in a round's wait until the wait
 is over, or leaves a call sent to wait out a round's wait unlooked at (sec 2044), d's
 call of C takes the round's 3 s and more: live_together a, b and d failed so, a call of
-a host moved answered past the 5 s a client waits.
+a host moved answered past the 5 s a client waits. Against one that waits inside the
+request for a call of many, of a host logged in at or of a login's decider, as every one
+did before sec 2050, e's, f's and g's `status` waits it out.
 
 BOUNDED: one deadline; each daemon in its own process group, set going again and stopped
 on every path out.
@@ -42,7 +53,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 420.0
+live_trim.DEADLINE = time.monotonic() + 720.0
 # A host that answers has no such procedure, and says so.
 ANSWERED = "error no procedure status there"
 SILENT = "error the host did not answer"
@@ -54,6 +65,11 @@ BESIDE_S = 1.5
 WAITED = "did not answer"
 # FZN_STATUS_UNSUPPORTED and FZN_STATUS_ERROR (wire/status.h).
 UNSUPPORTED, ERROR = 4, 3
+# A HOST LOGGED IN AT that answers neither its line nor a knock.
+VISIT_SILENT = "error the host did not answer; what was asked may have been done"
+# A DOOR'S PASSWORD, 15 characters and more (sec 1841), and a login's.
+PASSWORD = "correct%20horse%20battery"
+GROUP = "waits"
 
 
 def binary_call(sock, host, name, args=b""):
@@ -91,14 +107,15 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	base = free_slot(46100, 3, 1000, 3)
-	ports = {"a": base, "b": base + 1, "c": base + 2}
+	base = free_slot(46100, 4, 1000, 4)
+	ports = {"a": base, "b": base + 1, "c": base + 2, "d": base + 3}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
 		socks = {k: os.path.join(sock_dir, k) for k in ports}
 		up = {}
 		held = []
+		held_d = []
 
 		def until(what, test, within, every=1.0):
 			end = time.monotonic() + within
@@ -129,33 +146,57 @@ def main(argv):
 		def free_b():
 			os.kill(held.pop(), signal.SIGCONT)
 
+		def waits_on_b(tag, asked, want):
+			"""`asked` of A while B is stopped, in a thread: A's status answered meanwhile,
+			and the answer then `want(said)`."""
+			hold_b()
+			got = [None]
+
+			def asking():
+				try:
+					got[0] = asked()
+				except OSError as e:
+					got[0] = "unanswered: %s" % e
+
+			pending = [threading.Thread(target=asking)]
+			began[0] = time.monotonic()
+			pending[0].start()
+			status_meanwhile(tag, pending)
+			pending[0].join(min(8.0, live_trim.left()))
+			took = time.monotonic() - began[0]
+			free_b()
+			if not want(got[0]):
+				raise failed("%s: B stopped, it was answered %r" % (tag, got[0]))
+			print("livecheck: %s: answered %r after %.1f s" % (tag, got[0], took))
+			until("%s: B going on again was not reached" % tag, lambda: call_b() == ANSWERED, 60.0)
+
 		def status_meanwhile(tag, pending):
 			"""A's `status`, three times while the calls in `pending` wait: each within WITHIN_S."""
 			for at in (0.4, 1.2, 2.0):
 				time.sleep(max(0.0, at - (time.monotonic() - began[0])))
 				if not any(t.is_alive() for t in pending):
-					raise failed("%s: the call was answered within %.1f s, before B could be waited for"
+					raise failed("%s: the call was answered within %.1f s, before it could be waited for"
 					             % (tag, time.monotonic() - began[0]))
 				t0 = time.monotonic()
 				try:
 					said = ask(socks["a"], "status")
 				except OSError as e:
-					raise failed("%s: a call of B waiting, A's status was not answered: %s" % (tag, e))
+					raise failed("%s: the call waiting, A's status was not answered: %s" % (tag, e))
 				took = time.monotonic() - t0
 				if not said.startswith("ok"):
 					raise failed("%s: status answered %r" % (tag, said))
 				if took > WITHIN_S:
-					raise failed("%s: a call of B waiting, A's status took %.2f s, more than %.1f"
+					raise failed("%s: the call waiting, A's status took %.2f s, more than %.1f"
 					             % (tag, took, WITHIN_S))
-			print("livecheck: %s: A's status answered within %.1f s three times while a call of B waited"
+			print("livecheck: %s: A's status answered within %.1f s three times while the call waited"
 			      % (tag, WITHIN_S))
 
 		began = [0.0]
 		try:
-			for who in ports:
+			for who in "abc":
 				os.mkdir(os.path.join(scratch, who))
 			command(run, ["--fuzznet-dir=" + os.path.join(scratch, "a"), "--new-root"], None)
-			for who in ports:
+			for who in "abc":
 				up[who] = daemon(run, who, os.path.join(scratch, who), socks[who],
 				                 extra=["--udp-port=%d" % ports[who]])
 				reached_at(who)
@@ -255,12 +296,87 @@ def main(argv):
 				             % (slowest[1], slowest[0], BESIDE_S))
 			print("livecheck: d: %d calls of C beside A's rounds waiting on B, the slowest (%s) %.2f s"
 			      % (calls, slowest[1], slowest[0]))
+			until("e: B going on again was not reached", lambda: call_b() == ANSWERED, 60.0)
+
+			# e: EVERY HOST OF THE ESTATE AT ONCE, and of a group, sec 2050.
+			rows = {k[:16] for k in (key("a"), b, c)}
+
+			def many(said, silent=b[:16], hosts=rows):
+				w = said.split() if isinstance(said, str) else []
+				got = dict(r.split(":") for r in w[3:]) if w[:1] == ["ok"] else {}
+				return w[1:3] == [str(len(hosts)), str(len(hosts) - 1)] and set(got) == hosts \
+				       and got[silent] == "silent" and all(v == "unknown" for k, v in got.items() if k != silent)
+
+			waits_on_b("e", lambda: ask(socks["a"], "rrpc status at estate"), many)
+			for who in ("b", "c"):
+				if ask(socks[who], "set setting host group/member " + GROUP) != "ok":
+					raise failed("fixture: %s was not put in group %s" % (who.upper(), GROUP))
+			in_group = {b[:16], c[:16]}
+			until("e: A never heard B and C are in group " + GROUP,
+			      lambda: ask(socks["a"], "rrpc status at group=" + GROUP).split()[:3] == ["ok", "2", "2"], 120.0)
+			waits_on_b("e group", lambda: ask(socks["a"], "rrpc status at group=" + GROUP),
+			           lambda said: many(said, hosts=in_group))
+
+			# f: A HOST LOGGED IN AT, sec 1835.
+			d_dir = os.path.join(scratch, "d")
+			os.mkdir(d_dir)
+			up["d"] = daemon(run, "d", d_dir, socks["d"], extra=["--udp-port=%d" % ports["d"]])
+			reached_at("d")
+			d = key("d")
+			for line in ("set setting host visit/audience config", "set login config login:al",
+			             "set login-password login:al " + PASSWORD):
+				if ask(socks["d"], line) != "ok":
+					raise failed("fixture: D answered %r" % line)
+			door = ask(socks["d"], "get visit-code").split()
+			if door[:1] != ["ok"]:
+				raise failed("fixture: D gave no visit code: %r" % door)
+			if ask(socks["a"], "add visit %s login:al %s" % (door[1], PASSWORD)) != "ok " + d:
+				raise failed("fixture: A did not go to D's door")
+			until("fixture: A was never let in at D", lambda: ask(socks["a"], "rrpc line at %s status" % d)
+			      .startswith("ok"), 30.0, 0.2)
+			os.kill(up["d"].proc.pid, signal.SIGSTOP)
+			held_d.append(up["d"].proc.pid)
+			got = [None]
+
+			def visit_call():
+				try:
+					got[0] = ask(socks["a"], "rrpc line at %s status" % d)
+				except OSError as e:
+					got[0] = "unanswered: %s" % e
+
+			pending = [threading.Thread(target=visit_call)]
+			began[0] = time.monotonic()
+			pending[0].start()
+			status_meanwhile("f", pending)
+			pending[0].join(min(8.0, live_trim.left()))
+			os.kill(held_d.pop(), signal.SIGCONT)
+			if got[0] != VISIT_SILENT:
+				raise failed("f: a call of D stopped was answered %r, not %r" % (got[0], VISIT_SILENT))
+			print("livecheck: f: the call of D answered %r after %.1f s" % (got[0], time.monotonic() - began[0]))
+			until("f: D going on again was not reached", lambda: ask(socks["a"], "rrpc line at %s status" % d)
+			      .startswith("ok"), 30.0, 0.5)
+
+			# g: A LOGIN B DECIDES, sec 1737.
+			for line in ("set login network login:erin", "set login-password login:erin " + PASSWORD,
+			             "set setting host auth/decide " + b):
+				if ask(socks["a"], line) != "ok":
+					raise failed("fixture: A answered %r" % line)
+			if not ask(socks["a"], "grant auth network " + b).startswith("ok h"):
+				raise failed("fixture: A did not grant B `auth network`")
+			login = "ask login network password login:erin " + PASSWORD
+			until("fixture: B never decided a login for A",
+			      lambda: ask(socks["a"], login).split()[:2] == ["ok", "admit"]
+			      and ask(socks["a"], login).split()[4] == b, 150.0)
+			waits_on_b("g", lambda: ask(socks["a"], login),
+			           lambda said: isinstance(said, str) and said.split()[:3] == ["ok", "admit", "login:erin"])
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1
 		finally:
 			while held:
 				free_b()
+			while held_d:
+				os.kill(held_d.pop(), signal.SIGCONT)
 			for d in up.values():
 				d.stop()
 	print("livecheck: a call of a host that does not answer holds nobody else")

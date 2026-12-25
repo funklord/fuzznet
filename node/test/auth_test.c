@@ -435,6 +435,36 @@ static int said(const char *line, const char *want)
 	return 0;
 }
 
+/* THE SAME QUESTION A STEP AT A TIME, sec 2050: each host named asked by the
+ * caller as it comes, `*steps` of them, and the answer `want` word for word. */
+static int stepped(const char *line, const char *want, int *steps)
+{
+	static const char ASK[] = "ask login ";
+	fzn_node_auth_deciding_t *d = fzn_node_auth_ask_begin(&auth, (const uint8_t *)line + sizeof(ASK) - 1u,
+	                                                      strlen(line) - (sizeof(ASK) - 1u));
+	const fzn_node_auth_question_t *q = NULL;
+	uint8_t host[32];
+	char reply[4096];
+	size_t n;
+
+	*steps = 0;
+	if (!d)
+		return 0;
+	while (fzn_node_auth_ask_next(d, host, &q)) {
+		fzn_node_auth_verdict_t v;
+
+		memset(&v, 0, sizeof(v));
+		(*steps)++;
+		fzn_node_auth_ask_took(d, relay(NULL, host, q, &v) ? &v : NULL);
+	}
+	n = fzn_node_auth_ask_said(d, reply, sizeof(reply));
+	fzn_node_auth_ask_end(d);
+	if (n && n < sizeof(reply) && !strcmp(reply, want))
+		return 1;
+	fprintf(stderr, "  %s, stepped\n    -> %s", line, n ? reply : "(nothing)\n");
+	return 0;
+}
+
 static void hex(char *out, const uint8_t *in)
 {
 	int i;
@@ -684,6 +714,35 @@ int main(void)
 		relayed = 0;
 		CHECK(said("ask login network password login:dave pw", want) && relayed == 2 && !c_asked,
 		      "a password was sent to a host that may not answer, or two of three admitting, past one that may not answer, did not admit");
+		/* STEPPED, sec 2050: the same two asked, one at a time, and the same answer. */
+		{
+			int steps = 0;
+
+			relayed = 0;
+			CHECK(stepped("ask login network password login:dave pw", want, &steps) && relayed == 2 && steps == 2
+			              && !c_asked,
+			      "a decision stepped asked other hosts than the one waited for, or answered otherwise");
+			/* A DECIDER SILENT is the next one's turn, as it is waited for. */
+			silent_b = 1;
+			(void)snprintf(want, sizeof(want), "ok refuse the%%20host%%20may%%20not%%20answer%%20for%%20network %s\n",
+			               hc);
+			CHECK(stepped("ask login network password login:dave pw", want, &steps) && steps == 2,
+			      "a decider that did not answer, stepped, was heard toward k");
+			silent_b = 0;
+			{
+				static const char BAD[] = "network token login:x y";
+				fzn_node_auth_deciding_t *d = fzn_node_auth_ask_begin(&auth, (const uint8_t *)BAD, sizeof(BAD) - 1u);
+				const fzn_node_auth_question_t *q = NULL;
+				uint8_t host[32];
+				char bad_reply[512];
+
+				CHECK(d && !fzn_node_auth_ask_next(d, host, &q) && fzn_node_auth_ask_said(d, bad_reply, sizeof(bad_reply))
+				              && !strncmp(bad_reply, "malformed ask login AUDIENCE password ", 38u),
+				      "a question out of shape, stepped, was asked of a host or not refused as `ask login` is");
+				fzn_node_auth_ask_end(d);
+			}
+			(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", hb);
+		}
 		silent_b = 1;
 		(void)snprintf(want, sizeof(want), "ok refuse the%%20host%%20may%%20not%%20answer%%20for%%20network %s\n", hc);
 		CHECK(said("ask login network password login:dave pw", want),

@@ -517,6 +517,30 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
                          fzn_node_auth_verdict_t *verdict);
 
+/*
+ * THE SAME, A STEP AT A TIME, sec 2050: for a caller that serves others while
+ * a decider is asked, rather than waiting for it in place as `relay` does.
+ *
+ *   d = fzn_node_auth_ask_begin(auth, line, len);   `ask login`'s words after those two
+ *   while (fzn_node_auth_ask_next(d, host, &q))    ask HOST the question Q ...
+ *       fzn_node_auth_ask_took(d, verdict);        ... its verdict, or NULL for none
+ *   n = fzn_node_auth_ask_said(d, reply, cap);     `ask login`'s answer, word for word
+ *   fzn_node_auth_ask_end(d);
+ *
+ * Exactly the hosts `fzn_node_auth_decide` would ask, in its order, each asked
+ * only after the one before has answered or not; `decided` is told once. NULL
+ * from begin where there is no room. The question is kept inside, so `line`
+ * may go; end wipes it. A decision left before `ask_said` counts every decider
+ * not yet heard as not answering.
+ */
+typedef struct fzn_node_auth_deciding fzn_node_auth_deciding_t;
+fzn_node_auth_deciding_t *fzn_node_auth_ask_begin(const fzn_node_auth_t *auth, const uint8_t *line, size_t len);
+int fzn_node_auth_ask_next(fzn_node_auth_deciding_t *d, uint8_t host[FZN_PUBKEY_LEN],
+                           const fzn_node_auth_question_t **question);
+void fzn_node_auth_ask_took(fzn_node_auth_deciding_t *d, const fzn_node_auth_verdict_t *verdict);
+size_t fzn_node_auth_ask_said(fzn_node_auth_deciding_t *d, char *reply, size_t cap);
+void fzn_node_auth_ask_end(fzn_node_auth_deciding_t *d);
+
 /* WHETHER THE QUESTION `line` (`ask login`'s words after those two) would be
  * asked of other hosts. */
 int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_t len);

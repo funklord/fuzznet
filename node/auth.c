@@ -1010,101 +1010,163 @@ static void in_turn(const fzn_node_auth_t *auth, const char *principal,
 	}
 }
 
-static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
-                           uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN], size_t n, size_t k,
+static int parse_question(const uint8_t *at, size_t left, fzn_node_auth_asked_t *a);
+static size_t say_verdict(const fzn_node_auth_verdict_t *v, int challenged, char *reply, size_t cap);
+#define ASK_USAGE \
+	"malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or " \
+	"ask login AUDIENCE challenge PRINCIPAL FORM CHALLENGE ANSWER, or " \
+	"ask login AUDIENCE key KEYHEX, or " \
+	"ask login AUDIENCE certificate SHA256\n"
+
+/* A RELAYED DECISION A STEP AT A TIME, sec 2050: the deciders asked in
+ * turn, each answer taken as it comes, so a caller with a loop to keep
+ * serving can ask each one without waiting for it in place. */
+struct relaying {
+	uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN];
+	size_t n, k, i, admits, refusals, answered;
+	int password, can_check, counted, wrong, ended, over;
+	fzn_cap_id_t may_answer;
+	guess_name_t name;
+	fzn_node_auth_verdict_t first_admit, first_refuse, first_busy;
+	/* WHERE THE VERDICT GOES: the caller's, which `name` reads its principal from. */
+	fzn_node_auth_verdict_t *v;
+};
+
+/* BEGUN: the question refused as nobody's yet, and who must wait here told
+ * so without a decider's call. `r->over` where that is the verdict. */
+static void relaying_begin(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q, struct relaying *r,
                            fzn_node_auth_verdict_t *v)
 {
-	fzn_node_auth_verdict_t got, first_admit, first_refuse, first_busy;
-	size_t i, admits = 0, refusals = 0, answered = 0;
-	const int password = by_password(q);
-	int can_check, counted = 0, wrong = 0, ended = 0;
-	fzn_cap_id_t may_answer;
-
+	r->v = v;
+	r->i = r->admits = r->refusals = r->answered = 0;
+	r->counted = r->wrong = r->ended = r->over = 0;
+	r->password = by_password(q);
 	refuse_unasked(auth, q, v);
 	/* WHO MUST WAIT HERE costs no decider a call. */
-	const guess_name_t name = guess_named(auth, v->principal, q->guesser ? q->guesser : q->asker, NULL, 0);
-
-	if (password && guess_waits(auth, &name, v))
+	r->name = guess_named(auth, v->principal, q->guesser ? q->guesser : q->asker, NULL, 0);
+	if (r->password && guess_waits(auth, &r->name, v)) {
+		r->over = 1;
 		return;
-	in_turn(auth, v->principal, hosts, n);
-	can_check = auth->holds && auth->answer_capability
-	            && auth->answer_capability(auth->ctx, q->audience, strlen(q->audience), &may_answer);
-	memset(&first_admit, 0, sizeof(first_admit));
-	memset(&first_refuse, 0, sizeof(first_refuse));
-	memset(&first_busy, 0, sizeof(first_busy));
-	for (i = 0; i < n && admits < k && refusals <= n - k && !ended; i++) {
-		if (auth->self && !memcmp(hosts[i], auth->self, FZN_PUBKEY_LEN)) {
+	}
+	in_turn(auth, v->principal, r->hosts, r->n);
+	r->can_check = auth->holds && auth->answer_capability
+	               && auth->answer_capability(auth->ctx, q->audience, strlen(q->audience), &r->may_answer);
+	memset(&r->first_admit, 0, sizeof(r->first_admit));
+	memset(&r->first_refuse, 0, sizeof(r->first_refuse));
+	memset(&r->first_busy, 0, sizeof(r->first_busy));
+}
+
+/* ONE DECIDER'S VERDICT COUNTED, this host's own or one relayed. */
+static void relaying_count(const fzn_node_auth_question_t *q, struct relaying *r, const fzn_node_auth_verdict_t *got)
+{
+	/* IT CANNOT SAY YET, sec 1756: as though it had not answered. */
+	if (!got->admit && strcmp(got->why, FZN_AUTH_WHY_UNSEALED) == 0)
+		return;
+	if (got->busy) {
+		if (!r->first_busy.busy || got->busy < r->first_busy.busy)
+			r->first_busy = *got;
+		return;
+	}
+	r->answered++;
+	if (got->admit) {
+		if (!r->admits++)
+			r->first_admit = *got;
+	} else {
+		if (!r->refusals++)
+			r->first_refuse = *got;
+		/* THE SAME VERIFIER EVERYWHERE: none would say otherwise. */
+		if (r->password && guess_refused(got)) {
+			r->first_refuse = *got;
+			r->ended = 1;
+		}
+	}
+	(void)q;
+}
+
+/* THE NEXT DECIDER TO ASK ANOTHER HOST OF, into `host`: 1. 0 once no more is
+ * to be asked -- this host's own verdict and those that may not answer are
+ * counted on the way, as they cost no call. */
+static int relaying_next(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q, struct relaying *r,
+                         uint8_t host[FZN_PUBKEY_LEN])
+{
+	fzn_node_auth_verdict_t got;
+
+	for (; !r->over && r->i < r->n && r->admits < r->k && r->refusals <= r->n - r->k && !r->ended; r->i++) {
+		if (auth->self && !memcmp(r->hosts[r->i], auth->self, FZN_PUBKEY_LEN)) {
 			decide_local(auth, q, &got);
-			counted = guess_refused(&got);
-		} else if (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {
+			r->counted = guess_refused(&got);
+			relaying_count(q, r, &got);
+		} else if (!r->can_check || !auth->holds(auth->ctx, r->hosts[r->i], &r->may_answer)) {
 			/* PROPERTY 5, BEFORE ASKING: the question carries the
 			 * password, so a host that may not answer is not sent it. */
 			refuse_unasked(auth, q, &got);
-			memcpy(got.decider, hosts[i], FZN_PUBKEY_LEN);
-			(void)snprintf(got.why, sizeof(got.why), "the host may not answer for %s",
-			               q->audience);
-			if (!refusals++)
-				first_refuse = got;
-			continue;
+			memcpy(got.decider, r->hosts[r->i], FZN_PUBKEY_LEN);
+			(void)snprintf(got.why, sizeof(got.why), "the host may not answer for %s", q->audience);
+			if (!r->refusals++)
+				r->first_refuse = got;
 		} else {
-			memset(&got, 0, sizeof(got));
-			if (!auth->relay || !auth->relay(auth->ctx, hosts[i], q, &got))
-				continue;
-			memcpy(got.decider, hosts[i], FZN_PUBKEY_LEN);
-			(void)snprintf(got.audience, sizeof(got.audience), "%s", q->audience);
-			if (!got.principal[0])
-				(void)snprintf(got.principal, sizeof(got.principal), "%s", q->principal);
-			/* NOT WHERE THE DECIDER HAS NO PASSWORD: one just made an
-			 * authority may not be sealed it yet, and who typed the right
-			 * one would be kept waiting here after it was. */
-			wrong |= guess_refused(&got) && strcmp(got.why, FZN_AUTH_WHY_UNSET) != 0
-			         && strcmp(got.why, FZN_AUTH_WHY_ANEW) != 0;
-		}
-		/* IT CANNOT SAY YET, sec 1756: as though it had not answered. */
-		if (!got.admit && strcmp(got.why, FZN_AUTH_WHY_UNSEALED) == 0)
-			continue;
-		if (got.busy) {
-			if (!first_busy.busy || got.busy < first_busy.busy)
-				first_busy = got;
-			continue;
-		}
-		answered++;
-		if (got.admit) {
-			if (!admits++)
-				first_admit = got;
-		} else {
-			if (!refusals++)
-				first_refuse = got;
-			/* THE SAME VERIFIER EVERYWHERE: none would say otherwise. */
-			if (password && guess_refused(&got)) {
-				first_refuse = got;
-				ended = 1;
-			}
+			memcpy(host, r->hosts[r->i], FZN_PUBKEY_LEN);
+			return 1;
 		}
 	}
+	fzn_wipe(&got, sizeof(got));
+	return 0;
+}
+
+/* WHAT THE DECIDER `relaying_next` NAMED SAID: its verdict, or NULL where it
+ * did not answer. */
+static void relaying_took(const fzn_node_auth_question_t *q, struct relaying *r, const fzn_node_auth_verdict_t *said)
+{
+	fzn_node_auth_verdict_t got;
+
+	if (said) {
+		got = *said;
+		memcpy(got.decider, r->hosts[r->i], FZN_PUBKEY_LEN);
+		(void)snprintf(got.audience, sizeof(got.audience), "%s", q->audience);
+		if (!got.principal[0])
+			(void)snprintf(got.principal, sizeof(got.principal), "%s", q->principal);
+		/* NOT WHERE THE DECIDER HAS NO PASSWORD: one just made an
+		 * authority may not be sealed it yet, and who typed the right
+		 * one would be kept waiting here after it was. */
+		r->wrong |= guess_refused(&got) && strcmp(got.why, FZN_AUTH_WHY_UNSET) != 0
+		            && strcmp(got.why, FZN_AUTH_WHY_ANEW) != 0;
+		relaying_count(q, r, &got);
+		fzn_wipe(&got, sizeof(got));
+	}
+	r->i++;
+}
+
+/* THE VERDICT, every decider that was to be asked having been. */
+static void relaying_end(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q, struct relaying *r)
+{
+	fzn_node_auth_verdict_t *const v = r->v;
+
+	if (r->over)
+		return;
+	r->over = 1;
 	/* HEARD ONLY WHEN K ANSWERED: one answer of a needed two, or this
 	 * host's own, says nothing of a login the rest have withdrawn. */
-	if (answered >= k && auth->heard_ms && auth->now_ms)
+	if (r->answered >= r->k && auth->heard_ms && auth->now_ms)
 		*auth->heard_ms = auth->now_ms(auth->ctx);
-	if (admits >= k) {
-		if (password)
-			guess_forget(auth, &name);
-		*v = first_admit;
+	if (r->admits >= r->k) {
+		if (r->password)
+			guess_forget(auth, &r->name);
+		*v = r->first_admit;
 		return;
 	}
 	/* COUNTED HERE TOO, once a question, so the next is refused without a
 	 * call; `decide_local` has counted its own, and the lock is the
 	 * deciders'. */
-	if (wrong && !counted && password)
-		guess_wrong(auth, &name);
+	if (r->wrong && !r->counted && r->password)
+		guess_wrong(auth, &r->name);
 	/* A REFUSAL STANDS over this host's own copy: whoever refused may hold
 	 * the withdrawal this host has not been carried yet. */
-	if (refusals) {
-		*v = first_refuse;
+	if (r->refusals) {
+		*v = r->first_refuse;
 		return;
 	}
-	if (first_busy.busy) {
-		*v = first_busy;
+	if (r->first_busy.busy) {
+		*v = r->first_busy;
 		return;
 	}
 	/* FEWER THAN K ANSWERED: this host's own copy, within the bound. */
@@ -1120,8 +1182,8 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 		}
 	}
 	refuse_unasked(auth, q, v);
-	(void)snprintf(v->why, sizeof(v->why), "too few deciders answered (%zu of %zu, %zu needed)",
-	               answered, n, k);
+	(void)snprintf(v->why, sizeof(v->why), "too few deciders answered (%zu of %zu, %zu needed)", r->answered,
+	               r->n, r->k);
 }
 
 /* `principal`'s LOGIN TO `audience` AS KEPT, with what it carries: 1, or 0. */
@@ -1258,37 +1320,152 @@ int fzn_node_auth_secret_key(const uint8_t *key, size_t len)
 	return key && ((len >= p && !memcmp(key, PASSWORD_PREFIX, p)) || (len >= f && !memcmp(key, FORM_PREFIX, f)));
 }
 
-int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
-                         fzn_node_auth_verdict_t *v)
-{
-	uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN];
-	size_t n = 0, k = 1;
+/* A DECISION UNDER WAY, sec 2050: the question, kept for as long as its
+ * deciders are asked, and where the asking has got to. */
+struct fzn_node_auth_deciding {
+	const fzn_node_auth_t *auth;
+	/* The question's words, for one begun from `ask login`'s line. */
+	fzn_node_auth_asked_t asked;
+	const fzn_node_auth_question_t *q;
+	/* Read as a question; a challenge's verdict carries its proof. */
+	int ok, challenged;
+	/* ASKING OTHER HOSTS, and decided. */
+	int relaying, decided;
+	struct relaying r;
+	fzn_node_auth_verdict_t v;
+};
 
-	if (!question_ok(auth, q) || !v)
-		return 0;
-	if (!deciders_of(auth, q->audience, by_password(q), hosts, &n, &k)) {
+/* BEGUN: decided at once where nothing is asked of another host. */
+static void deciding_start(fzn_node_auth_deciding_t *d)
+{
+	const fzn_node_auth_t *const auth = d->auth;
+	const fzn_node_auth_question_t *const q = d->q;
+	struct relaying *const r = &d->r;
+	fzn_node_auth_verdict_t *const v = &d->v;
+
+	r->n = 0;
+	r->k = 1;
+	if (!deciders_of(auth, q->audience, by_password(q), r->hosts, &r->n, &r->k)) {
 		refuse_unasked(auth, q, v);
 		(void)snprintf(v->why, sizeof(v->why), "auth/decide is out of shape");
-	} else if (k > n && n != LOCAL) {
+	} else if (r->k > r->n && r->n != LOCAL) {
 		/* A GROUP THAT LOST HOSTS, or never had them: never read as
 		 * a smaller k. */
 		refuse_unasked(auth, q, v);
-		(void)snprintf(v->why, sizeof(v->why), "auth/decide names %zu deciders and needs %zu", n, k);
-	} else if (n != LOCAL) {
-		decide_relayed(auth, q, hosts, n, k, v);
+		(void)snprintf(v->why, sizeof(v->why), "auth/decide names %zu deciders and needs %zu", r->n, r->k);
+	} else if (r->n != LOCAL) {
+		relaying_begin(auth, q, r, v);
+		d->relaying = 1;
+		return;
 	} else {
 		decide_local(auth, q, v);
 		/* AN AUTHORITY NOT SEALED THE PASSWORD YET asks another, unless it
 		 * was told to decide itself. */
 		if (strcmp(v->why, FZN_AUTH_WHY_UNSEALED) == 0 && auth->authorities && !told_where(auth)
-		    && (n = auth->authorities(auth->ctx, q->audience, strlen(q->audience), 1, hosts, DECIDERS_MAX))
+		    && (r->n = auth->authorities(auth->ctx, q->audience, strlen(q->audience), 1, r->hosts, DECIDERS_MAX))
 		               != 0
-		    && n <= DECIDERS_MAX)
-			decide_relayed(auth, q, hosts, n, 1u, v);
+		    && r->n <= DECIDERS_MAX) {
+			r->k = 1;
+			relaying_begin(auth, q, r, v);
+			d->relaying = 1;
+			return;
+		}
 	}
+	d->decided = 1;
 	if (auth->decided)
 		auth->decided(auth->ctx, v);
+}
+
+static int deciding_next(fzn_node_auth_deciding_t *d, uint8_t host[FZN_PUBKEY_LEN])
+{
+	if (d->decided || !d->relaying)
+		return 0;
+	if (relaying_next(d->auth, d->q, &d->r, host))
+		return 1;
+	relaying_end(d->auth, d->q, &d->r);
+	d->relaying = 0;
+	d->decided = 1;
+	if (d->auth->decided)
+		d->auth->decided(d->auth->ctx, &d->v);
+	return 0;
+}
+
+int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                         fzn_node_auth_verdict_t *v)
+{
+	fzn_node_auth_deciding_t room, *const d = &room;
+	uint8_t host[FZN_PUBKEY_LEN];
+
+	if (!question_ok(auth, q) || !v)
+		return 0;
+	memset(d, 0, sizeof(*d));
+	d->auth = auth;
+	d->q = q;
+	d->ok = 1;
+	deciding_start(d);
+	while (deciding_next(d, host)) {
+		fzn_node_auth_verdict_t got;
+
+		memset(&got, 0, sizeof(got));
+		relaying_took(q, &d->r, auth->relay && auth->relay(auth->ctx, host, q, &got) ? &got : NULL);
+		fzn_wipe(&got, sizeof(got));
+	}
+	*v = d->v;
+	fzn_wipe(d, sizeof(*d));
 	return 1;
+}
+
+fzn_node_auth_deciding_t *fzn_node_auth_ask_begin(const fzn_node_auth_t *auth, const uint8_t *line, size_t len)
+{
+	fzn_node_auth_deciding_t *d = calloc(1, sizeof(*d));
+
+	if (!d)
+		return NULL;
+	d->auth = auth;
+	d->q = &d->asked.q;
+	d->ok = auth && line && parse_question(line, len, &d->asked) && question_ok(auth, d->q);
+	if (!d->ok)
+		return d;
+	d->challenged = strcmp(d->q->method, "challenge") == 0;
+	deciding_start(d);
+	return d;
+}
+
+int fzn_node_auth_ask_next(fzn_node_auth_deciding_t *d, uint8_t host[FZN_PUBKEY_LEN],
+                           const fzn_node_auth_question_t **question)
+{
+	if (!d || !d->ok || !deciding_next(d, host))
+		return 0;
+	*question = d->q;
+	return 1;
+}
+
+void fzn_node_auth_ask_took(fzn_node_auth_deciding_t *d, const fzn_node_auth_verdict_t *verdict)
+{
+	if (d && d->ok && d->relaying)
+		relaying_took(d->q, &d->r, verdict);
+}
+
+size_t fzn_node_auth_ask_said(fzn_node_auth_deciding_t *d, char *reply, size_t cap)
+{
+	uint8_t host[FZN_PUBKEY_LEN];
+
+	if (!d || !reply || cap < 64u)
+		return 0;
+	if (!d->ok)
+		return REPLY("%s", ASK_USAGE);
+	/* ANY STILL TO BE ASKED, taken as not answering. */
+	while (deciding_next(d, host))
+		relaying_took(d->q, &d->r, NULL);
+	return say_verdict(&d->v, d->challenged, reply, cap);
+}
+
+void fzn_node_auth_ask_end(fzn_node_auth_deciding_t *d)
+{
+	if (!d)
+		return;
+	fzn_wipe(d, sizeof(*d));
+	free(d);
 }
 
 /* ---- the verbs ---- */
@@ -1413,10 +1590,6 @@ static int parse_question(const uint8_t *at, size_t left, fzn_node_auth_asked_t 
 static size_t ask_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t left, char *reply,
                         size_t cap)
 {
-	static const char USAGE[] = "malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or "
-	                            "ask login AUDIENCE challenge PRINCIPAL FORM CHALLENGE ANSWER, or "
-	                            "ask login AUDIENCE key KEYHEX, or "
-	                            "ask login AUDIENCE certificate SHA256\n";
 	fzn_node_auth_asked_t asked;
 	fzn_node_auth_verdict_t v;
 	const int ok = parse_question(at, left, &asked) && fzn_node_auth_decide(auth, &asked.q, &v),
@@ -1425,7 +1598,7 @@ static size_t ask_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t l
 
 	fzn_wipe(&asked, sizeof(asked));
 	if (!ok)
-		return REPLY("%s", USAGE);
+		return REPLY("%s", ASK_USAGE);
 	n = say_verdict(&v, challenged, reply, cap);
 	fzn_wipe(v.proof, sizeof(v.proof));
 	return n;

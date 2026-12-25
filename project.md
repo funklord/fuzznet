@@ -101182,6 +101182,69 @@ five whose code is qtkit's now went (`choose-accessible-widening-chosen`, `a11y-
 `a11y-current-not-moved`, `combo-fill-under-open-list`, `picked-name-escaped`), as qtkit's own
 checks hold that code.
 
+## 2050. A call of many hosts, of a host logged in at, and a login's decider, each answered as it comes, 2026-12-25 {#many-visit-login-steps}
+
+Status:  settled 2026-12-25
+Decides: many-visit-login-steps
+
+Sec 2020 left three waits inside the request, each a candidate for its steps: a call of every
+host of an estate or a group (`call_many`, sec 872), a call of a host logged in at
+(`visit_call`, sec 1835), and a login asked of another host's decider (sec 1737). Each held
+fuzznetd's loop while it waited on a host that does not answer -- 3 s a host for the first,
+one after another; the line's 2 s and the knock's 1 s for the second; a decider's 3 s for the
+third -- and a `status` asked meanwhile waited it out (2.6 to 2.8 s, measured at master by
+`tool/live_call_waits.py` e, f and g). The holder's rule (sec 1710): the loop is locked only for
+short work that cannot fail.
+
+**Now each steps, the line's connection taken as sec 2020 takes it** (`local_taken`):
+
+- **A call of many** sends every host's call at once, each a call waiting from a socket of
+  its own (`call_send`, which `call_start` became), and a host's answer or its end is counted
+  into its row (`call_many_one`); the client is told when the last has answered or run out of
+  time, in the same words as before (`call_many_said`: `ok TOTAL ANSWERED`, each row, `+N`),
+  this host's own row first and the rest in the pulls' order. Asked again without its claim
+  as one host's call is. Where there is no room for them all among the calls waiting
+  (`calls_room`: the 64 places and the loop's asks), they are called in the request one after
+  another as before, and the log says so at info.
+- **A call of a host logged in at** is `visit_ask`'s phases as a step each (`visit_call_step`):
+  the line sent and sent again until 2 s, a knock until 1 s, and the line once more for 1.5 s
+  where the knock was answered; and going back in by this node's key (`visit_back` split into
+  `visit_back_begun` and `visit_back_ended`), first or where a line that only reads found its
+  visit ended at the other end. One line at a time on a visit, the rest queued in the order
+  asked. The visit's socket is polled with the daemon's own while one waits, and a pass or a
+  wait wakes when its resend or its end is due (`visit_calls_wait`, `calls_waiting_due_in`).
+  A call in the request finds a visit with one waiting busy, "ask again", rather than read the
+  same socket under it.
+- **A login another host decides** is `fzn_node_auth_decide` a step at a time: the library
+  keeps the decision (`fzn_node_auth_ask_begin`, `_next`, `_took`, `_said`, `_end`) and
+  names each decider to ask; the daemon asks it by a call that steps (`login_relay_sent`) and
+  takes its verdict as it comes (`login_answered`). The deciders are exactly those, in the
+  order, that the decision in place asks, one after another -- not all at once, which would
+  send a password to deciders a first refusal makes needless, and count a wrong one at each.
+  `fzn_node_auth_decide` itself runs the same steps with `relay` waited for in place, so the
+  two cannot drift. A decider whose call cannot step is waited for in the request where the
+  login begins, as before; once the loop is in an answer, that would nest one wait in another,
+  so it is counted as not answering, and logged.
+
+Not changed: a call of many, a visit's call and a login are still deferred while a round
+waits in turn (sec 1740), as sec 2044 left them -- sending them from inside the wait is open;
+a login a visitor asks at a door (sec 1841) comes in a datagram, served in a pass, and still
+decides in place.
+
+**Tests:** `tool/live_call_waits.py` e, f, g (in livecheck), B stopped by SIGSTOP: (e) `rrpc
+status at estate`, and at a group B and C are in, A's `status` within 200 ms three times, then
+`ok 3 2` and `ok 2 1` with B silent; (f) D, alone in its estate, logged in at by A and stopped,
+`rrpc line at D status` answered "the host did not answer; what was asked may have been done"
+after 3 s, A's `status` within 200 ms meanwhile; (g) A's `auth/decide` naming B, B granted
+`auth network` and deciding erin's login, then stopped: the login decided by A's own copy after
+3.4 s, A's `status` within 200 ms meanwhile. At master each phase failed, `status` taking 2.6,
+2.6 and 2.8 s. `auth_test`: the stepped decision asks the same two hosts as the one in place,
+one at a time, and answers word for word the same; a silent decider is the next one's turn; a
+question out of shape is asked of nobody. The nine sabotage entries on `decide_relayed` were
+re-aimed at its steps, unchanged in what they break. New, each applied by hand and caught:
+`live-call-many-waited`, `live-call-many-answer-lost`, `live-call-visit-waited`,
+`live-login-waited` (live_call_waits e, e, f, g) and `auth-stepped-verdict-lost` (auth_test).
+
 ## 2055. A spare's written-down mark kept at the node, host-machine-own and estate-fallback by name, a group's reading reread, 2026-12-25 {#spare-mark-kept}
 
 Status:  settled 2026-12-25

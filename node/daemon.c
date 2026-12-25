@@ -575,6 +575,7 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static size_t auth_grant_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                                size_t cap);
 static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t login_ask_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap);
 static int host_in_group(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_SUBJECT_LEN]);
@@ -611,6 +612,9 @@ static void loop_waited(uint64_t began);
 static fzn_node_auth_t node_auth;
 static long calls_waiting_due_in(void);
 static void calls_waiting_step(void);
+/* AND A CALL OF A HOST LOGGED IN AT, sec 2050: `fd` -1 for every one. */
+static long visit_calls_due_in(void);
+static void visit_calls_step(int fd);
 /* A WAIT IN A VISITOR'S LINE serves others meanwhile, sec 1842, and what they call
  * is theirs: nobody is visiting while it lasts.
  *
@@ -1096,6 +1100,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = offer_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = visit_local(origin, peer, request, reply, reply_cap);
+	/* A LOGIN ANOTHER HOST DECIDES, answered as it is decided, sec 2050. */
+	if (!n && node_auth.get)
+		n = login_ask_local(origin, request, reply, reply_cap);
 	if (!n && node_auth.get)
 		n = fzn_node_auth_local(&node_auth, origin, request, reply, reply_cap);
 	if (!n && node_auth.get)
@@ -14200,6 +14207,8 @@ static size_t card_local(fzn_origin_t origin, const fzn_request_t *request, char
 #define FZND_VISIT_LINE_MS 2000u
 #define FZND_VISIT_AGAIN_MS 1500u
 #define FZND_VISIT_KNOCK_MS 1000u
+/* GOING BACK IN BY ONE'S KEY, waited for as any call is. */
+#define FZND_VISIT_BACK_MS 3000u
 /* How long one that came to nothing is listed. */
 #define FZND_VISIT_TOLD_MS 60000u
 
@@ -42885,6 +42894,11 @@ static struct call_waiting {
 	 * in, as a pass of the loop ends it by the asks' own clock. */
 	uint64_t due_ms;
 	fzn_caller_t caller;
+	/* ONE CALL OF SEVERAL, sec 2050 -- of an estate's or a group's hosts, or a
+	 * login's decider: told what the host said, with `owner` and `row` its
+	 * own, in place of a client. */
+	void (*done)(struct call_waiting *w, unsigned said, const uint8_t *got, size_t n);
+	size_t owner, row;
 } calls_waiting[FZND_CALLS_WAITING];
 
 /* HOW OFTEN A WAIT LOOKS AT THE CALLS' SOCKETS while one waits, sec 2044: an
@@ -42909,6 +42923,13 @@ static long calls_waiting_due_in(void)
 			left = CALL_LOOKED_AT_MS;
 		if (soonest < 0 || left < soonest)
 			soonest = left;
+	}
+	/* A VISIT'S CALL, its resend or its end, sec 2050. */
+	{
+		const long visit = visit_calls_due_in();
+
+		if (visit >= 0 && (soonest < 0 || visit < soonest))
+			soonest = visit;
 	}
 	return soonest;
 }
@@ -42937,6 +42958,7 @@ static void calls_waiting_step(void)
 			(void)fzn_node_asks_cancel(&round_asks, &w->caller);
 		}
 	}
+	visit_calls_step(-1);
 }
 
 static void call_waiting_close(struct call_waiting *w)
@@ -42989,16 +43011,47 @@ static size_t call_said_again_run(void *ctx, const uint8_t *host, const uint8_t 
 	return a->n;
 }
 
+/* A LOCAL CLIENT KEPT, sec 2020, told its answer `reply`, `len` bytes, at last --
+ * none where `len` is past the `room` it was said into, as a reply cut short is
+ * no reply: `what` names what it asked, for the log where it had gone. */
+static void client_told(int client, const char *reply, size_t len, size_t room, const char *what)
+{
+	struct timeval tv = {2, 0};
+	size_t off = 0;
+
+	if (len > room) {
+		say(FZN_ENTRY_WARNING, "node/call", "the answer to %s was %zu bytes, past the %zu it had room for: its "
+		    "client is told nothing", what, len, room);
+		len = 0;
+	}
+	/* A CLIENT THAT READS NOTHING holds the loop 2 s at the most. */
+	(void)setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+	while (off < len) {
+		const ssize_t k = send(client, reply + off, len - off, MSG_NOSIGNAL);
+
+		if (k < 0 && errno == EINTR)
+			continue;
+		if (k <= 0) {
+			say(FZN_ENTRY_INFO, "node/call", "the client of %s had gone: %s", what,
+			    k < 0 ? strerror(errno) : "nothing written");
+			break;
+		}
+		off += (size_t)k;
+	}
+}
+
 /* THE CLIENT ANSWERED, `said` the host's status and `got` its `n` bytes, three
  * of type and status first; and the call done with. */
 static void call_waiting_answer(struct call_waiting *w, unsigned said, const uint8_t *got, size_t n)
 {
 	const uint64_t took = mono_ms() - w->began;
 
-	say(FZN_ENTRY_DEBUG, "node/call", "%s of %02x%02x%02x%02x %s after %llu ms; its client answered", w->name,
+	say(FZN_ENTRY_DEBUG, "node/call", "%s of %02x%02x%02x%02x %s after %llu ms; its %s told", w->name,
 	    w->host[0], w->host[1], w->host[2], w->host[3],
-	    said == FZND_CALL_SILENT ? "unanswered" : "answered", (unsigned long long)took);
-	if (w->binary) {
+	    said == FZND_CALL_SILENT ? "unanswered" : "answered", (unsigned long long)took, w->done ? "asker" : "client");
+	if (w->done) {
+		w->done(w, said, got, n);
+	} else if (w->binary) {
 		struct call_said_again a = {NULL, 0, FZN_STATUS_ERROR, NULL};
 		uint8_t *room = malloc(FZND_CALL_ANSWER_MAX);
 
@@ -43024,8 +43077,7 @@ static void call_waiting_answer(struct call_waiting *w, unsigned said, const uin
 		free(room);
 	} else {
 		static char reply[FZN_NODE_LOCAL_REPLY_MAX];
-		size_t len, off = 0;
-		struct timeval tv = {2, 0};
+		size_t len;
 
 		switch (said) {
 		case FZN_RRPC_OK:
@@ -43043,20 +43095,7 @@ static void call_waiting_answer(struct call_waiting *w, unsigned said, const uin
 		default:
 			len = (size_t)snprintf(reply, sizeof(reply), "error the procedure failed there\n");
 		}
-		/* A CLIENT THAT READS NOTHING holds the loop 2 s at the most. */
-		(void)setsockopt(w->client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-		while (off < len && len <= sizeof(reply)) {
-			const ssize_t k = send(w->client, reply + off, len - off, MSG_NOSIGNAL);
-
-			if (k < 0 && errno == EINTR)
-				continue;
-			if (k <= 0) {
-				say(FZN_ENTRY_INFO, "node/call", "the client of a call of %s had gone: %s", w->name,
-				    k < 0 ? strerror(errno) : "nothing written");
-				break;
-			}
-			off += (size_t)k;
-		}
+		client_told(w->client, reply, len, sizeof(reply), w->name);
 	}
 	call_waiting_close(w);
 }
@@ -43096,8 +43135,9 @@ static void call_waiting_answered(void *ctx, const uint8_t *reply, size_t len)
  * be answered when it is answered (`msg` its binary message, or NULL for a text
  * line): 1 once sent, and 0 where it is to be waited for in the request as before
  * -- no room, no socket, no table, nowhere to send it -- with nothing kept. */
-static int call_start(size_t i, int client, const uint8_t *msg, size_t msg_len, const uint8_t *name, size_t name_len,
-                      const uint8_t *args, size_t args_len)
+static int call_send(size_t i, int client, const uint8_t *msg, size_t msg_len,
+                     void (*done)(struct call_waiting *w, unsigned said, const uint8_t *got, size_t n), size_t owner,
+                     size_t row, const uint8_t *name, size_t name_len, const uint8_t *args, size_t args_len)
 {
 	static uint8_t wire[FZND_CALL_WIRE_MAX];
 	const struct pull_target *pt = &loop_pulls[i];
@@ -43149,6 +43189,9 @@ static int call_start(size_t i, int client, const uint8_t *msg, size_t msg_len, 
 		w->msg_len = msg_len;
 		w->binary = 1;
 	}
+	w->done = done;
+	w->owner = owner;
+	w->row = row;
 	w->began = mono_ms();
 	w->due_ms = w->began + ASK_WAIT_MS;
 	fzn_caller_branch(&w->caller, &pt->caller, w->sock, table);
@@ -43161,9 +43204,30 @@ static int call_start(size_t i, int client, const uint8_t *msg, size_t msg_len, 
 	}
 	w->client = client;
 	w->live = 1;
-	say(FZN_ENTRY_DEBUG, "node/call", "%s of %02x%02x%02x%02x sent; its client answered when it is", w->name, w->host[0],
-	    w->host[1], w->host[2], w->host[3]);
+	say(FZN_ENTRY_DEBUG, "node/call", "%s of %02x%02x%02x%02x sent; its %s told when it is answered", w->name,
+	    w->host[0], w->host[1], w->host[2], w->host[3], done ? "asker" : "client");
 	return 1;
+}
+
+static int call_start(size_t i, int client, const uint8_t *msg, size_t msg_len, const uint8_t *name, size_t name_len,
+                      const uint8_t *args, size_t args_len)
+{
+	return call_send(i, client, msg, msg_len, NULL, 0u, 0u, name, name_len, args, args_len);
+}
+
+/* HOW MANY MORE CALLS CAN WAIT AT ONCE: a place each among the calls waiting
+ * and the loop's asks, and a table to gather their answers in. */
+static size_t calls_room(void)
+{
+	size_t k, free_ = 0, asks;
+
+	if (!contact_table())
+		return 0;
+	for (k = 0; k < FZND_CALLS_WAITING; k++)
+		free_ += !calls_waiting[k].live;
+	asks = fzn_node_asks_pending(&round_asks);
+	asks = asks < FZN_NODE_ASKS_MAX ? FZN_NODE_ASKS_MAX - asks : 0u;
+	return free_ < asks ? free_ : asks;
 }
 
 static uint64_t roots_clock_us(void)
@@ -43371,6 +43435,150 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 	return ok;
 }
 
+/* ---- a login asked of another host's decider, answered as it comes, sec 2050 ---- */
+
+/* A LOCAL CLIENT'S `ask login` WAITING on a decider: each decider asked by a
+ * call that steps (sec 2020), the client's connection kept, and the client
+ * answered once the decision is made. Asked in the request, a decider switched
+ * off held the loop its 3 s, and every `status` asked meanwhile waited too. */
+static struct login_waiting {
+	int live, client;
+	fzn_node_auth_deciding_t *d;
+	uint64_t began;
+} logins_waiting[FZND_CALLS_WAITING];
+
+static void login_answered(struct call_waiting *w, unsigned said, const uint8_t *got, size_t n);
+
+/* `host` ASKED the question `q` by a call that steps: 1 once sent; 0 where it
+ * is not one `auth_relay` would ask, or there is no room to. */
+static int login_relay_sent(struct login_waiting *l, const uint8_t host[FZN_PUBKEY_LEN],
+                            const fzn_node_auth_question_t *q)
+{
+	uint8_t question[FZN_AUTH_WIRE_MAX];
+	size_t i, len, away;
+	int sent;
+
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (!loop_pulls || !loop_npulls || i == *loop_npulls)
+		return 0;
+	away = call_memory_of(host);
+	if (call_memory[away].away && mono_ms() - call_memory[away].away < CALL_AWAY_MS)
+		return 0;
+	if (!(len = fzn_node_auth_question_write(q, question, sizeof(question))))
+		return 0;
+	sent = call_send(i, -1, NULL, 0u, login_answered, (size_t)(l - logins_waiting), 0u, (const uint8_t *)"auth", 4u,
+	                 question, len);
+	fzn_wipe(question, sizeof(question));
+	return sent;
+}
+
+/* ASKED ON: each decider still to ask, until one is sent a call that steps
+ * (1) or the decision is made (0). `in_place` lets a decider be waited for
+ * inside the request where its call cannot step, as before; from an answer
+ * the loop is in, that would nest one wait in another, so such a decider is
+ * counted as not answering, and the log says so. */
+static int login_asked_on(struct login_waiting *l, int in_place)
+{
+	const fzn_node_auth_question_t *q = NULL;
+	uint8_t host[FZN_PUBKEY_LEN];
+
+	while (fzn_node_auth_ask_next(l->d, host, &q)) {
+		fzn_node_auth_verdict_t v;
+		int ok = 0;
+
+		if (login_relay_sent(l, host, q))
+			return 1;
+		memset(&v, 0, sizeof(v));
+		if (in_place)
+			ok = auth_relay(NULL, host, q, &v);
+		else
+			say(FZN_ENTRY_INFO, "node/auth", "a login's decider %02x%02x%02x%02x not asked: no call of it could "
+			    "be sent to step", host[0], host[1], host[2], host[3]);
+		fzn_node_auth_ask_took(l->d, ok ? &v : NULL);
+		fzn_wipe(&v, sizeof(v));
+	}
+	return 0;
+}
+
+static void login_told(struct login_waiting *l)
+{
+	static char reply[FZN_NODE_LOCAL_REPLY_MAX];
+	const size_t len = fzn_node_auth_ask_said(l->d, reply, sizeof(reply));
+
+	say(FZN_ENTRY_DEBUG, "node/auth", "a login asked of a decider decided after %llu ms; its client told",
+	    (unsigned long long)(mono_ms() - l->began));
+	client_told(l->client, reply, len, sizeof(reply), "a login");
+	fzn_wipe(reply, sizeof(reply));
+	(void)close(l->client);
+	fzn_node_auth_ask_end(l->d);
+	memset(l, 0, sizeof(*l));
+	l->client = -1;
+}
+
+static void login_answered(struct call_waiting *w, unsigned said, const uint8_t *got, size_t n)
+{
+	struct login_waiting *const l = &logins_waiting[w->owner];
+	fzn_node_auth_verdict_t v;
+	int ok;
+
+	if (!l->live)
+		return;
+	memset(&v, 0, sizeof(v));
+	ok = said == FZN_RRPC_OK && n > 3u && fzn_node_auth_verdict_read(got + 3, n - 3u, &v);
+	fzn_node_auth_ask_took(l->d, ok ? &v : NULL);
+	fzn_wipe(&v, sizeof(v));
+	if (!login_asked_on(l, 0))
+		login_told(l);
+}
+
+/* `ask login AUDIENCE ...` that another host decides, asked by this node's own
+ * user on a line whose connection can be kept: decided as its deciders answer.
+ * 0 for anything else, which `fzn_node_auth_local` answers as before. */
+static size_t login_ask_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char LOGIN[] = "login ";
+	struct login_waiting *l = NULL;
+	const uint8_t *at;
+	size_t left, k;
+
+	if (!request || request->parsed != FZN_VERB_NONE || request->verb_len != 3u
+	    || memcmp(request->verb, "ask", 3u) != 0 || !request->arg || request->arg_len <= sizeof(LOGIN) - 1u
+	    || memcmp(request->arg, LOGIN, sizeof(LOGIN) - 1u) != 0)
+		return 0;
+	at = request->arg + sizeof(LOGIN) - 1u;
+	left = request->arg_len - (sizeof(LOGIN) - 1u);
+	if (origin != FZN_ORIGIN_SAME_USER || waiting_in_turn || !serving_state || !serving_state->local_taking
+	    || serving_state->local_taken || !fzn_node_auth_relays(&node_auth, at, left))
+		return 0;
+	for (k = 0; k < FZND_CALLS_WAITING && !l; k++)
+		if (!logins_waiting[k].live)
+			l = &logins_waiting[k];
+	if (!l) {
+		say(FZN_ENTRY_INFO, "node/auth", "a login waited for in the request, holding the loop: %u wait already",
+		    (unsigned)FZND_CALLS_WAITING);
+		return 0;
+	}
+	memset(l, 0, sizeof(*l));
+	l->client = -1;
+	if (!(l->d = fzn_node_auth_ask_begin(&node_auth, at, left)))
+		return 0;
+	l->live = 1;
+	l->began = mono_ms();
+	if (login_asked_on(l, 1)) {
+		l->client = serving_state->local_fd;
+		serving_state->local_taken = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	/* DECIDED WITHOUT A CALL THAT STEPS: answered here. */
+	k = fzn_node_auth_ask_said(l->d, reply, cap);
+	fzn_node_auth_ask_end(l->d);
+	memset(l, 0, sizeof(*l));
+	l->client = -1;
+	return k;
+}
+
 /* AN OUTSIDE AUTHORITY ASKED, sec 1737 stage 3: the extension's or a
  * follower's procedure of that name. 0 where nobody offers one or it knows
  * nothing of the principal; one that failed is a refusal that says so, since an operator
@@ -43557,74 +43765,43 @@ static int host_in_group(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group
 	return 0;
 }
 
-/* `rrpc NAME at estate|group=NAME [ARGS]`, sec 872: command propagation --
- * the call asked of every host it names that this node reaches, this host
- * among them where it is named, one after another in turn. `ok TOTAL
- * ANSWERED` and each host as the first 16 hex of its key and how it
- * answered: ok, unknown, denied, failed or silent. Each host's answer
- * itself is its own to read by `rrpc NAME at HOST`; what propagation
- * reports is where the call ran. */
-static size_t call_many(const fzn_peer_t *peer, const uint8_t *name, size_t name_len,
-                        const uint8_t *group, const uint8_t *args, size_t args_len, char *reply,
-                        size_t cap)
+/* ONE HOST'S ROW of a call of many: the first 8 bytes of its key and how it
+ * answered -- FZN_RRPC_OK and on, or FZND_CALL_SILENT. */
+struct call_many_row {
+	uint8_t key[8];
+	unsigned status;
+	/* THIS HOST'S OWN, said only where it has a key; and still waited for. */
+	int self, keyless, waiting;
+	/* ITS PULL, while it is to be called. */
+	size_t pull;
+};
+
+/* THE ANSWER: `ok TOTAL ANSWERED` and each row, as many as `cap` has room for
+ * and `+N` for the rest. */
+static size_t call_many_said(const struct call_many_row *row, size_t n, char *reply, size_t cap)
 {
 	static const char *const SAID[] = { "ok", "unknown", "denied", "failed" };
-	static uint8_t got[FZND_CALL_ANSWER_MAX + 3u], answer[FZND_CALL_ANSWER_MAX];
 	static char rows[FZN_REPLY_MAX];
-	size_t used = 0, total = 0, answered = 0, i, j, n = 0, more = 0;
+	size_t used = 0, total = 0, answered = 0, more = 0, j;
 
-	if (waiting_in_turn)
-		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask "
-		                                    "again\n");
-	/* THIS HOST, where the call names it. */
-	if (!group || (routing_self && host_in_group(routing_self, group))) {
-		const fzn_daemon_procedure_t *p = procedure_of(name, name_len);
-		unsigned status = FZN_RRPC_UNKNOWN;
-		int k;
+	for (j = 0; j < n; j++) {
+		const struct call_many_row *const r = &row[j];
+		const char *how = r->status == FZND_CALL_SILENT ? "silent" : r->status <= FZN_RRPC_FAILED ? SAID[r->status] : "failed";
+		int k = 0;
 
-		if (p) {
-			n = p->call(daemon_ext ? daemon_ext->ctx : NULL, NULL, peer, args, args_len, answer,
-			            sizeof(answer));
-			status = n && n <= sizeof(answer) ? FZN_RRPC_OK : FZN_RRPC_FAILED;
+		total++;
+		answered += r->status != FZND_CALL_SILENT;
+		if (!r->keyless)
+			k = snprintf(rows + used, sizeof(rows) - used, " %02x%02x%02x%02x%02x%02x%02x%02x:%s", r->key[0],
+			             r->key[1], r->key[2], r->key[3], r->key[4], r->key[5], r->key[6], r->key[7], how);
+		if (r->self) {
+			if (k > 0 && used + (size_t)k < sizeof(rows))
+				used += (size_t)k;
+		} else if (k > 0 && used + (size_t)k + 24u < cap) {
+			used += (size_t)k;
 		} else {
-			(void)call_forward(name, name_len, NULL, peer, args, args_len, answer,
-			                   sizeof(answer), &status);
-		}
-		total++;
-		answered++;
-		k = routing_self ? snprintf(rows + used, sizeof(rows) - used,
-		                            " %02x%02x%02x%02x%02x%02x%02x%02x:%s", routing_self[0],
-		                            routing_self[1], routing_self[2], routing_self[3],
-		                            routing_self[4], routing_self[5], routing_self[6],
-		                            routing_self[7], SAID[status])
-		                  : 0;
-		if (k > 0 && used + (size_t)k < sizeof(rows))
-			used += (size_t)k;
-	}
-	/* EACH HOST REACHED, once however many pulls it has. */
-	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
-		const uint8_t *key = loop_pulls[i].pairing.node;
-		unsigned status;
-		int k;
-
-		for (j = 0; j < i; j++)
-			if (memcmp(loop_pulls[j].pairing.node, key, FZN_PUBKEY_LEN) == 0)
-				break;
-		if (j < i || (routing_self && memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0)
-		    || (group && !host_in_group(key, group)))
-			continue;
-		/* SILENT IN THE ROUNDS, not waited for (sec 1710). */
-		status = call_gone(i) ? FZND_CALL_SILENT
-		                      : call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
-		total++;
-		answered += status != FZND_CALL_SILENT;
-		k = snprintf(rows + used, sizeof(rows) - used, " %02x%02x%02x%02x%02x%02x%02x%02x:%s",
-		             key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7],
-		             status == FZND_CALL_SILENT ? "silent" : SAID[status]);
-		if (k > 0 && used + (size_t)k + 24u < cap)
-			used += (size_t)k;
-		else
 			more++;
+		}
 	}
 	if (more) {
 		int k = snprintf(rows + used, sizeof(rows) - used, " +%zu", more);
@@ -43637,6 +43814,165 @@ static size_t call_many(const fzn_peer_t *peer, const uint8_t *name, size_t name
 
 		return k > 0 && (size_t)k < cap ? (size_t)k : 0u;
 	}
+}
+
+/* A CALL OF MANY WAITING, sec 2050: each host called from a socket of its own
+ * as one host's call is (sec 2020), all at once, and the client answered when
+ * the last has answered or run out of time -- the loop serving everybody else
+ * meanwhile. Called one after another in the request, three hosts switched off
+ * held the loop 9 s and more, and every `status` asked meanwhile waited it out. */
+static struct call_many_waiting {
+	int live, client;
+	size_t cap, n, left;
+	struct call_many_row *row;
+	char name[FZN_RRPC_NAME_MAX + 1u];
+	uint64_t began;
+} calls_many[FZND_CALLS_WAITING];
+
+static void call_many_done(struct call_many_waiting *b)
+{
+	static char reply[FZN_NODE_LOCAL_REPLY_MAX];
+	const size_t len = call_many_said(b->row, b->n, reply, b->cap < sizeof(reply) ? b->cap : sizeof(reply));
+
+	say(FZN_ENTRY_DEBUG, "node/call", "%s of %zu host(s) answered after %llu ms; its client told", b->name, b->n,
+	    (unsigned long long)(mono_ms() - b->began));
+	client_told(b->client, reply, len, sizeof(reply), b->name);
+	(void)close(b->client);
+	free(b->row);
+	memset(b, 0, sizeof(*b));
+	b->client = -1;
+}
+
+static void call_many_one(struct call_waiting *w, unsigned said, const uint8_t *got, size_t n)
+{
+	struct call_many_waiting *const b = &calls_many[w->owner];
+
+	(void)got;
+	(void)n;
+	if (!b->live || w->row >= b->n || !b->row[w->row].waiting)
+		return;
+	b->row[w->row].status = said;
+	b->row[w->row].waiting = 0;
+	if (--b->left == 0)
+		call_many_done(b);
+}
+
+/* `rrpc NAME at estate|group=NAME [ARGS]`, sec 872: command propagation --
+ * the call asked of every host it names that this node reaches, this host
+ * among them where it is named. `ok TOTAL ANSWERED` and each host as the
+ * first 16 hex of its key and how it answered: ok, unknown, denied, failed
+ * or silent. Each host's answer itself is its own to read by `rrpc NAME at
+ * HOST`; what propagation reports is where the call ran.
+ *
+ * ALL AT ONCE AND ANSWERED AS THEY COME, sec 2050, the line's connection
+ * taken; with no room for them all among the calls waiting, one after another
+ * in the request as before. */
+static size_t call_many(const fzn_peer_t *peer, const uint8_t *name, size_t name_len,
+                        const uint8_t *group, const uint8_t *args, size_t args_len, char *reply,
+                        size_t cap)
+{
+	static uint8_t got[FZND_CALL_ANSWER_MAX + 3u], answer[FZND_CALL_ANSWER_MAX];
+	struct call_many_row *row;
+	struct call_many_waiting *b = NULL;
+	size_t i, j, n = 0, rows = 0, calls = 0;
+
+	if (waiting_in_turn)
+		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask "
+		                                    "again\n");
+	row = calloc((loop_pulls && loop_npulls ? *loop_npulls : 0u) + 1u, sizeof(*row));
+	if (!row)
+		return (size_t)snprintf(reply, cap, "error no room to call them now\n");
+	/* THIS HOST, where the call names it. */
+	if (!group || (routing_self && host_in_group(routing_self, group))) {
+		const fzn_daemon_procedure_t *p = procedure_of(name, name_len);
+		unsigned status = FZN_RRPC_UNKNOWN;
+
+		if (p) {
+			n = p->call(daemon_ext ? daemon_ext->ctx : NULL, NULL, peer, args, args_len, answer,
+			            sizeof(answer));
+			status = n && n <= sizeof(answer) ? FZN_RRPC_OK : FZN_RRPC_FAILED;
+		} else {
+			(void)call_forward(name, name_len, NULL, peer, args, args_len, answer,
+			                   sizeof(answer), &status);
+		}
+		row[rows].self = 1;
+		row[rows].keyless = !routing_self;
+		if (routing_self)
+			memcpy(row[rows].key, routing_self, sizeof(row[rows].key));
+		row[rows++].status = status;
+	}
+	/* EACH HOST REACHED, once however many pulls it has. */
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
+		const uint8_t *key = loop_pulls[i].pairing.node;
+
+		for (j = 0; j < i; j++)
+			if (memcmp(loop_pulls[j].pairing.node, key, FZN_PUBKEY_LEN) == 0)
+				break;
+		if (j < i || (routing_self && memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0)
+		    || (group && !host_in_group(key, group)))
+			continue;
+		memcpy(row[rows].key, key, sizeof(row[rows].key));
+		row[rows].pull = i;
+		/* SILENT IN THE ROUNDS, not waited for (sec 1710). */
+		if (call_gone(i)) {
+			row[rows].status = FZND_CALL_SILENT;
+		} else {
+			row[rows].waiting = 1;
+			calls++;
+		}
+		rows++;
+	}
+	/* ANSWERED AS THEY COME: the line's connection taken. */
+	if (calls && serving_state && serving_state->local_taking && !serving_state->local_taken) {
+		const size_t room = calls_room();
+
+		for (j = 0; j < FZND_CALLS_WAITING && !b; j++)
+			if (!calls_many[j].live)
+				b = &calls_many[j];
+		if (!b || room < calls) {
+			say(FZN_ENTRY_INFO, "node/call", "%.*s of %zu host(s) waited for in the request, holding the loop: room for "
+			    "%zu call(s) waiting", (int)name_len, (const char *)name, calls, b ? room : 0u);
+			b = NULL;
+		}
+	}
+	if (b) {
+		memset(b, 0, sizeof(*b));
+		b->live = 1;
+		b->client = -1;
+		b->row = row;
+		b->n = rows;
+		b->cap = cap;
+		b->began = mono_ms();
+		memcpy(b->name, name, name_len);
+		b->name[name_len] = '\0';
+		/* COUNTED BEFORE ANY IS SENT, so one answered at once ends nothing early. */
+		b->left = calls + 1u;
+		for (j = 0; j < rows; j++)
+			if (row[j].waiting
+			    && !call_send(row[j].pull, -1, NULL, 0u, call_many_one, (size_t)(b - calls_many), j, name,
+			                  name_len, args, args_len)) {
+				row[j].status = call_pull(row[j].pull, name, name_len, args, args_len, got, sizeof(got), &n);
+				row[j].waiting = 0;
+				b->left--;
+			}
+		if (--b->left != 0) {
+			b->client = serving_state->local_fd;
+			serving_state->local_taken = 1;
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		/* EVERY ONE WAITED FOR AFTER ALL: answered here. */
+		memset(b, 0, sizeof(*b));
+		b->client = -1;
+	} else {
+		for (j = 0; j < rows; j++)
+			if (row[j].waiting) {
+				row[j].status = call_pull(row[j].pull, name, name_len, args, args_len, got, sizeof(got), &n);
+				row[j].waiting = 0;
+			}
+	}
+	n = call_many_said(row, rows, reply, cap);
+	free(row);
+	return n;
 }
 
 static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
@@ -46400,10 +46736,37 @@ static void visit_step(visiting_t *v);
  * ask its person for. The visit, or NULL: with `*why` NULL where this is no
  * such machine, else the words. Waited for as any call is, 3 s; one not
  * in by then goes on, and the next ask finds it. */
+static visiting_t *visit_back_begun(const uint8_t host[FZN_PUBKEY_LEN], uint32_t uid, const char **why);
+static visiting_t *visit_back_ended(visiting_t *v, const char **why);
+
 static visiting_t *visit_back(const uint8_t host[FZN_PUBKEY_LEN], uint32_t uid, const char **why)
 {
+	const uint64_t until = boot_ms() + FZND_VISIT_BACK_MS;
+	visiting_t *v = visit_back_begun(host, uid, why);
+
+	if (!v)
+		return NULL;
+	visits_busy = 1;
+	while (visit_asking(v) && boot_ms() < until) {
+		if (answering) {
+			waiting_in_turn = 1;
+			(void)wait_answering(v->fd, 100u);
+			waiting_in_turn = 0;
+		} else {
+			struct pollfd p = { .fd = v->fd, .events = POLLIN, .revents = 0 };
+
+			(void)poll(&p, 1u, 100);
+		}
+		visit_step(v);
+	}
+	visits_busy = 0;
+	return visit_back_ended(v, why);
+}
+
+/* ITS FIRST HALF: the visit on its way in, or NULL as above. */
+static visiting_t *visit_back_begun(const uint8_t host[FZN_PUBKEY_LEN], uint32_t uid, const char **why)
+{
 	char line[2u * FZN_PUBKEY_LEN + 5u], said[160], principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
-	const uint64_t until = boot_ms() + 3000u;
 	fzn_visit_code_t code;
 	visiting_t *v = NULL;
 	size_t i;
@@ -46433,20 +46796,12 @@ static visiting_t *visit_back(const uint8_t host[FZN_PUBKEY_LEN], uint32_t uid, 
 		v = visits[n_visits - 1u];
 		say(FZN_ENTRY_INFO, "node/visit", "the visit at %.16s was over: going in again by this node's key", line);
 	}
-	visits_busy = 1;
-	while (visit_asking(v) && boot_ms() < until) {
-		if (answering) {
-			waiting_in_turn = 1;
-			(void)wait_answering(v->fd, 100u);
-			waiting_in_turn = 0;
-		} else {
-			struct pollfd p = { .fd = v->fd, .events = POLLIN, .revents = 0 };
+	return v;
+}
 
-			(void)poll(&p, 1u, 100);
-		}
-		visit_step(v);
-	}
-	visits_busy = 0;
+/* AND ITS SECOND: in, or NULL with the words for why not. */
+static visiting_t *visit_back_ended(visiting_t *v, const char **why)
+{
 	if (v->visit.state == FZN_VISIT_IN && !v->silent)
 		return v;
 	*why = visit_asking(v) ? "that visit is over, and this node is going in again: ask again"
@@ -46462,12 +46817,409 @@ static int visit_line_reads(const uint8_t *line, size_t len)
 	       || (len == 6u && !memcmp(line, "status", 6u));
 }
 
+/* ---- a call of a host logged in at, answered as it comes, sec 2050 ---- */
+
+/* WHERE A CALL OF A VISITED HOST HAS GOT TO: waiting its turn behind another on
+ * the same visit; going back in by this node's key; its line asked; a knock, to
+ * tell a host gone from one only busy; and the line asked once more. */
+enum { VISIT_CALL_QUEUED, VISIT_CALL_BACK, VISIT_CALL_LINE, VISIT_CALL_KNOCK, VISIT_CALL_AGAIN };
+
+/* A LOCAL CLIENT'S CALL OF A HOST LOGGED IN AT, WAITING: the client's
+ * connection kept, and each step taken as what it waits for comes or its time
+ * runs out -- the loop serving everybody else meanwhile, where asked in the
+ * request a host switched off held it the 2 s of the line and the 1 s of the
+ * knock. One line at a time on a visit, in the order asked, as before. */
+typedef struct visit_calling {
+	int client, plain, phase, asked_again;
+	uint32_t uid;
+	uint8_t host[FZN_PUBKEY_LEN];
+	visiting_t *v;
+	size_t cap;
+	uint8_t line[FZN_VISIT_TEXT_ROOM];
+	size_t line_len;
+	uint8_t datagram[FZN_UDP_DATAGRAM_MAX];
+	size_t datagram_len;
+	/* THE KNOCK, a visit's beginning on the same socket. */
+	visiting_t knock;
+	uint64_t began, until_ms, again_ms;
+	char got[FZN_VISIT_TEXT_ROOM + 1u];
+	size_t got_len;
+} visit_calling_t;
+
+static visit_calling_t *visit_calls[FZND_CALLS_WAITING];
+
+static int visit_alive(const visiting_t *v)
+{
+	size_t i;
+
+	for (i = 0; v && i < n_visits; i++)
+		if (visits[i] == v)
+			return 1;
+	return 0;
+}
+
+/* A CALL ON VISIT `v` UNDER WAY, other than `but`. */
+static int visit_call_on(const visiting_t *v, const visit_calling_t *but)
+{
+	size_t k;
+
+	for (k = 0; k < FZND_CALLS_WAITING; k++)
+		if (visit_calls[k] && visit_calls[k] != but && visit_calls[k]->v == v
+		    && visit_calls[k]->phase != VISIT_CALL_QUEUED)
+			return 1;
+	return 0;
+}
+
+static void visit_call_go(visit_calling_t *c);
+static void visit_call_step(visit_calling_t *c);
+
+/* ANSWERED, `len` bytes of `reply`, and done with; the next on its visit begun. */
+static void visit_call_end(visit_calling_t *c, const char *reply, size_t len)
+{
+	visiting_t *const v = c->v;
+	visit_calling_t *next = NULL;
+	size_t k;
+
+	say(FZN_ENTRY_DEBUG, "node/visit", "a call of %02x%02x%02x%02x, logged in at, answered after %llu ms; its client "
+	    "told", c->host[0], c->host[1], c->host[2], c->host[3], (unsigned long long)(boot_ms() - c->began));
+	client_told(c->client, reply, len, c->cap, "a call of a host logged in at");
+	(void)close(c->client);
+	for (k = 0; k < FZND_CALLS_WAITING; k++)
+		if (visit_calls[k] == c)
+			visit_calls[k] = NULL;
+	fzn_wipe(c, sizeof(*c));
+	free(c);
+	for (k = 0; k < FZND_CALLS_WAITING; k++)
+		if (visit_calls[k] && visit_calls[k]->phase == VISIT_CALL_QUEUED && visit_calls[k]->v == v
+		    && (!next || visit_calls[k]->began < next->began))
+			next = visit_calls[k];
+	if (next)
+		visit_call_go(next);
+}
+
+/* NOT ANSWERED, `why` the words. A line that only reads, its visit ended at
+ * the other end, is asked again once back in; one that changes something may
+ * have been done, and is not. */
+static void visit_call_failed(visit_calling_t *c, const char *why)
+{
+	static char reply[FZN_NODE_LOCAL_REPLY_MAX];
+	int len;
+
+	if (!c->asked_again && c->plain && !visit_at(c->host, c->uid) && visit_line_reads(c->line, c->line_len)) {
+		const char *back = NULL;
+		visiting_t *v;
+
+		c->asked_again = 1;
+		v = visit_back_begun(c->host, c->uid, &back);
+		if (v) {
+			c->v = v;
+			c->phase = VISIT_CALL_BACK;
+			c->until_ms = boot_ms() + FZND_VISIT_BACK_MS;
+			return;
+		}
+		if (back)
+			why = back;
+	}
+	len = snprintf(reply, c->cap, "error %s\n", why);
+	visit_call_end(c, reply, len > 0 && (size_t)len < c->cap ? (size_t)len : 0u);
+}
+
+static void visit_call_answered(visit_calling_t *c)
+{
+	static char reply[FZN_NODE_LOCAL_REPLY_MAX];
+	size_t len;
+
+	if (!c->got_len) {
+		visit_call_failed(c, "that visit is over: log in again");
+		return;
+	}
+	if (c->plain) {
+		len = call_said((const uint8_t *)c->got, c->got_len, reply, c->cap);
+	} else if (c->got_len >= c->cap) {
+		len = (size_t)snprintf(reply, c->cap, "error that answer is longer than one line carries\n");
+	} else {
+		memcpy(reply, c->got, c->got_len);
+		len = c->got_len;
+	}
+	visit_call_end(c, reply, len);
+}
+
+/* ITS LINE ASKED of the visit it waits on, as `visit_ask` asks it. */
+static void visit_call_line(visit_calling_t *c)
+{
+	visiting_t *const v = c->v;
+	const uint64_t now = boot_ms();
+	fzn_visit_ops_t ops;
+
+	if (!visit_ops(&ops) || now - v->answered_ms >= (uint64_t)v->visit.idle_s * 1000u
+	    || now - v->entered_ms >= (uint64_t)v->visit.life_s * 1000u) {
+		visits_drop(v);
+		visit_call_failed(c, "that visit is over: log in again");
+		return;
+	}
+	c->datagram_len = fzn_visit_line(&v->visit, &ops, (const char *)c->line, c->line_len, now, c->datagram,
+	                                 sizeof(c->datagram));
+	if (!c->datagram_len) {
+		visit_call_failed(c, "that line is longer than a visit carries");
+		return;
+	}
+	c->phase = VISIT_CALL_LINE;
+	c->until_ms = now + FZND_VISIT_LINE_MS;
+	c->again_ms = 0;
+	visit_call_step(c);
+}
+
+/* BEGUN, or queued behind another on the same visit: the visit it is to be
+ * asked in found again, as one may have ended and another begun meanwhile. */
+static void visit_call_go(visit_calling_t *c)
+{
+	visiting_t *v = visit_alive(c->v) && c->v->visit.state == FZN_VISIT_IN ? c->v : visit_at(c->host, c->uid);
+
+	if (!v) {
+		const char *why = NULL;
+
+		if (!(v = visit_back_begun(c->host, c->uid, &why))) {
+			visit_call_failed(c, why ? why : "that visit is over: log in again");
+			return;
+		}
+		c->v = v;
+		c->phase = VISIT_CALL_BACK;
+		c->until_ms = boot_ms() + FZND_VISIT_BACK_MS;
+		return;
+	}
+	c->v = v;
+	if (visit_call_on(v, c)) {
+		c->phase = VISIT_CALL_QUEUED;
+		return;
+	}
+	visit_call_line(c);
+}
+
+/* ONE STEP: what has come taken, and where its time is up the next phase. */
+static void visit_call_step(visit_calling_t *c)
+{
+	visiting_t *const v = c->v;
+	const uint64_t now = boot_ms();
+	fzn_visit_ops_t ops;
+
+	if (c->phase == VISIT_CALL_QUEUED) {
+		if (!visit_alive(v) || !visit_call_on(v, c))
+			visit_call_go(c);
+		return;
+	}
+	if (!visit_alive(v)) {
+		if (c->phase == VISIT_CALL_KNOCK)
+			fzn_visit_end(&c->knock.visit);
+		visit_call_failed(c, "that visit is over: log in again");
+		return;
+	}
+	if (c->phase == VISIT_CALL_BACK) {
+		const char *why = NULL;
+
+		/* ITS OWN RESENDS AND END, which only a pass made before. */
+		visit_step(v);
+		if (visit_asking(v) && now < c->until_ms)
+			return;
+		if (visit_back_ended(v, &why))
+			visit_call_line(c);
+		else
+			visit_call_failed(c, why);
+		return;
+	}
+	if (!visit_ops(&ops)) {
+		visit_call_failed(c, "this node can visit nobody now");
+		return;
+	}
+	for (;;) {
+		uint8_t got[FZN_UDP_DATAGRAM_MAX];
+		fzn_udp_addr_t from;
+		uint8_t dscp = 0;
+		size_t n = 0;
+
+		if (fzn_udp_recv_ready(v->fd, got, sizeof(got), &n, &from, &dscp) != FZN_UDP_OK)
+			break;
+		if (c->phase == VISIT_CALL_KNOCK) {
+			/* THERE, and one only busy answers the same line again. */
+			if (fzn_visit_take(&c->knock.visit, &ops, got, n)) {
+				fzn_visit_end(&c->knock.visit);
+				c->phase = VISIT_CALL_AGAIN;
+				c->until_ms = now + FZND_VISIT_AGAIN_MS;
+				c->again_ms = 0;
+				say(FZN_ENTRY_DEBUG, "node/visit", "%02x%02x%02x%02x answered a knock: its line asked again",
+				    c->host[0], c->host[1], c->host[2], c->host[3]);
+			}
+		} else if (fzn_visit_reply(&v->visit, &ops, got, n, c->got, sizeof(c->got), &c->got_len)) {
+			v->answered_ms = boot_ms();
+			visit_call_answered(c);
+			return;
+		}
+	}
+	if (now >= c->until_ms) {
+		switch (c->phase) {
+		case VISIT_CALL_LINE:
+			/* SILENCE, OR PUT OUT: a host tells neither from the other, but one
+			 * that is there answers a knock. */
+			memset(&c->knock, 0, sizeof(c->knock));
+			c->knock.to = v->to;
+			c->knock.fd = v->fd;
+			c->knock.said_len = fzn_visit_begin(&c->knock.visit, &ops, &v->visit.code, c->knock.said,
+			                                    sizeof(c->knock.said));
+			if (!c->knock.said_len) {
+				fzn_visit_end(&c->knock.visit);
+				visit_call_failed(c, "the host did not answer; what was asked may have been done");
+				return;
+			}
+			c->phase = VISIT_CALL_KNOCK;
+			c->until_ms = now + FZND_VISIT_KNOCK_MS;
+			c->again_ms = 0;
+			say(FZN_ENTRY_DEBUG, "node/visit", "%02x%02x%02x%02x did not answer a line in %u ms: knocked",
+			    c->host[0], c->host[1], c->host[2], c->host[3], (unsigned)FZND_VISIT_LINE_MS);
+			break;
+		case VISIT_CALL_KNOCK:
+			fzn_visit_end(&c->knock.visit);
+			say(FZN_ENTRY_INFO, "node/visit", "%02x%02x%02x%02x answered neither a line nor a knock", c->host[0],
+			    c->host[1], c->host[2], c->host[3]);
+			visit_call_failed(c, "the host did not answer; what was asked may have been done");
+			return;
+		default:
+			/* THERE, AND THE LINE STILL UNANSWERED: put out. */
+			say(FZN_ENTRY_INFO, "node/visit", "%02x%02x%02x%02x answered a knock and not the line: the visit is "
+			    "over", c->host[0], c->host[1], c->host[2], c->host[3]);
+			visits_drop(v);
+			visit_call_failed(c, "that visit is over: log in again. What was asked may have been done");
+			return;
+		}
+	}
+	if (now >= c->again_ms) {
+		if (c->phase == VISIT_CALL_KNOCK)
+			(void)fzn_udp_send(v->fd, &v->to, c->knock.said, c->knock.said_len);
+		else
+			(void)fzn_udp_send(v->fd, &v->to, c->datagram, c->datagram_len);
+		c->again_ms = now + FZND_VISIT_RESEND_MS;
+	}
+}
+
+/* EACH CALL OF A VISITED HOST, stepped: in a pass, and in a wait (sec 2044).
+ * Not inside a visit's own wait, which reads the same sockets. With `fd`, only
+ * those whose visit is on it. */
+static void visit_calls_step(int fd)
+{
+	size_t k;
+
+	if (visits_busy)
+		return;
+	for (k = 0; k < FZND_CALLS_WAITING; k++) {
+		visit_calling_t *const c = visit_calls[k];
+
+		if (c && (fd < 0 || (visit_alive(c->v) && c->v->fd == fd)))
+			visit_call_step(c);
+	}
+}
+
+/* THE SOONEST ONE NEEDS LOOKING AT, in ms; -1 with none waiting. */
+static long visit_calls_due_in(void)
+{
+	const uint64_t now = boot_ms();
+	long soonest = -1;
+	size_t k;
+
+	/* NOT STEPPED inside a visit's own wait, so nothing is due there: a 0 would
+	 * spin it. */
+	if (visits_busy)
+		return -1;
+	for (k = 0; k < FZND_CALLS_WAITING; k++) {
+		const visit_calling_t *const c = visit_calls[k];
+		uint64_t due;
+		long left;
+
+		if (!c || c->phase == VISIT_CALL_QUEUED)
+			continue;
+		due = c->until_ms;
+		if (c->phase == VISIT_CALL_BACK) {
+			if (visit_alive(c->v) && visit_asking(c->v) && c->v->again_ms < due)
+				due = c->v->again_ms;
+		} else if (c->again_ms < due) {
+			due = c->again_ms;
+		}
+		left = due > now ? (long)(due - now) : 0;
+		if (soonest < 0 || left < soonest)
+			soonest = left;
+	}
+	return soonest;
+}
+
+/* HOW LONG A PASS MAY WAIT, `most` ms at the most: a visit's call due sooner
+ * wakes it, as its resend would otherwise wait a second for the next. */
+static int visit_calls_wait(int most)
+{
+	const long due = visit_calls_due_in();
+
+	return due >= 0 && (most < 0 || due < (long)most) ? (int)due : most;
+}
+
+/* THE VISIT'S SOCKET, for the loop to poll, while a call on it waits. */
+static size_t visit_calls_fds(int *fds, size_t cap)
+{
+	size_t k, n = 0;
+
+	for (k = 0; k < FZND_CALLS_WAITING && n < cap; k++) {
+		const visit_calling_t *const c = visit_calls[k];
+
+		if (c && c->phase >= VISIT_CALL_LINE && visit_alive(c->v))
+			fds[n++] = c->v->fd;
+	}
+	return n;
+}
+
+/* TAKEN: `line` (`rrpc NAME ARGS` or ARGS as they are, `plain`) to be asked of
+ * `host` in visit `v`, which may still be on its way back in; the client
+ * `client` told when it is answered. 1, or 0 where there is no room for it to
+ * wait, with nothing taken. */
+static int visit_call_take(const uint8_t host[FZN_PUBKEY_LEN], uint32_t uid, visiting_t *v, int plain,
+                           const uint8_t *line, size_t line_len, size_t cap, int client)
+{
+	visit_calling_t *c = NULL;
+	size_t k;
+
+	for (k = 0; k < FZND_CALLS_WAITING && visit_calls[k]; k++)
+		;
+	if (k == FZND_CALLS_WAITING || line_len > sizeof(c->line) || !(c = calloc(1, sizeof(*c)))) {
+		say(FZN_ENTRY_INFO, "node/visit", "a call of a host logged in at waited for in the request, holding the "
+		    "loop: no room for it to wait");
+		return 0;
+	}
+	visit_calls[k] = c;
+	c->client = client;
+	c->plain = plain;
+	c->uid = uid;
+	memcpy(c->host, host, FZN_PUBKEY_LEN);
+	memcpy(c->line, line, line_len);
+	c->line_len = line_len;
+	c->cap = cap < FZN_NODE_LOCAL_REPLY_MAX ? cap : FZN_NODE_LOCAL_REPLY_MAX;
+	c->began = boot_ms();
+	c->v = v;
+	say(FZN_ENTRY_DEBUG, "node/visit", "a call of %02x%02x%02x%02x, logged in at, taken; its client told when it is "
+	    "answered", host[0], host[1], host[2], host[3]);
+	if (v->visit.state != FZN_VISIT_IN) {
+		c->phase = VISIT_CALL_BACK;
+		c->until_ms = c->began + FZND_VISIT_BACK_MS;
+		visit_call_step(c);
+	} else {
+		visit_call_go(c);
+	}
+	return 1;
+}
+
 /* `rrpc NAME at HOST ARGS` for a host visited: 0 where `peer` has no visit there
  * (call_local_claimed). `line` is ARGS as they are; any other name is that
  * host's procedure, called in the visit as its own clients call it (sec 1840),
- * and its answer is as it came. */
+ * and its answer is as it came.
+ *
+ * ANSWERED AS IT COMES, sec 2050, where `client` is the line's connection to
+ * keep: `*taken` set, and the client told by `visit_call_end`. */
 static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *peer, const uint8_t *name,
-                         size_t name_len, const uint8_t *args, size_t args_len, char *reply, size_t cap)
+                         size_t name_len, const uint8_t *args, size_t args_len, char *reply, size_t cap, int client,
+                         int *taken)
 {
 	static char got[FZN_VISIT_TEXT_ROOM + 1u];
 	static uint8_t line[FZN_VISIT_TEXT_ROOM];
@@ -46477,6 +47229,7 @@ static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *p
 	size_t n = 0;
 	const uint64_t now = boot_ms();
 
+	*taken = 0;
 	if (v && visits_busy)
 		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
 	/* OVER BY THIS END'S CLOCK, so nothing is asked by it. */
@@ -46487,7 +47240,8 @@ static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *p
 		visits_drop(v);
 		v = NULL;
 	}
-	if (!v && !(v = visit_back(host, uid_of(peer), &why)))
+	/* GONE BACK IN, waited for here, or as it comes. */
+	if (!v && !(v = client >= 0 ? visit_back_begun(host, uid_of(peer), &why) : visit_back(host, uid_of(peer), &why)))
 		return why ? (size_t)snprintf(reply, cap, "error %s\n", why) : 0u;
 	if (!plain) {
 		static const char CALL[] = "rrpc ";
@@ -46503,6 +47257,17 @@ static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *p
 		args = line;
 		args_len += n;
 	}
+	if (client >= 0) {
+		if (visit_call_take(host, uid_of(peer), v, plain, args, args_len, cap, client)) {
+			*taken = 1;
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		if (v->visit.state != FZN_VISIT_IN)
+			return (size_t)snprintf(reply, cap, "error the node is waiting on that host; ask again\n");
+	}
+	/* ONE LINE AT A TIME ON A VISIT: one waiting as it comes reads its socket. */
+	if (visit_call_on(v, NULL))
+		return (size_t)snprintf(reply, cap, "error the node is waiting on that host; ask again\n");
 	n = visit_ask(v, args, args_len, got, sizeof(got), &why);
 	/* ENDED AT THE OTHER END: a line that only reads is asked again once in. One
 	 * that changes something may have been done, and is not. */
@@ -46630,7 +47395,8 @@ static size_t visit_fds(int *fds, size_t cap)
 	for (i = 0; i < n_visits && n < cap; i++)
 		if (visit_asking(visits[i]))
 			fds[n++] = visits[i]->fd;
-	return n;
+	/* AND EACH WITH A CALL WAITING ON IT, sec 2050. */
+	return n + visit_calls_fds(fds + n, cap - n);
 }
 
 static int visit_ready(int fd)
@@ -46638,8 +47404,9 @@ static int visit_ready(int fd)
 	size_t i;
 
 	for (i = 0; i < n_visits; i++)
-		if (visit_asking(visits[i]) && visits[i]->fd == fd) {
+		if (visits[i]->fd == fd && (visit_asking(visits[i]) || visit_call_on(visits[i], NULL))) {
 			visit_step(visits[i]);
+			visit_calls_step(fd);
 			return 1;
 		}
 	return 0;
@@ -46737,6 +47504,7 @@ static void visit_tick(void)
 
 	for (i = 0; i < n_visits; i++)
 		visit_step(visits[i]);
+	visit_calls_step(-1);
 	if (now - last < 1000u)
 		return;
 	last = now;
@@ -47244,8 +48012,18 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 		                                    "again\n");
 	/* A HOST LOGGED IN AT, sec 1835, by the visit: made on purpose, so before
 	 * any other way there. */
-	if ((n = visit_call(host, peer, name, name_len, args, args_len, reply, cap)) != 0)
-		return n;
+	{
+		const int client = serving_state && serving_state->local_taking && !serving_state->local_taken
+		                           ? serving_state->local_fd
+		                           : -1;
+		int taken = 0;
+
+		if ((n = visit_call(host, peer, name, name_len, args, args_len, reply, cap, client, &taken)) != 0) {
+			if (taken)
+				serving_state->local_taken = 1;
+			return n;
+		}
+	}
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			break;
@@ -56758,11 +57536,13 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				(void)fzn_node_records_due(&node_records, node_records.now_ms());
 			LOOP_TIMED("group_tend_slice", group_tend_slice());
 			loop_before_answering();
-			(void)fzn_node_run_once(&state, tick_wait((round_step && !round_pending && !step_held) || logs_verifying()
-			                                                || tending.on || put_running() || messages_order_pending()
-			                                                || (!round_step && texts_waiting())
-			                                        ? 0
-			                                        : 1000));
+			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((round_step && !round_pending && !step_held)
+			                                                                     || logs_verifying() || tending.on
+			                                                                     || put_running()
+			                                                                     || messages_order_pending()
+			                                                                     || (!round_step && texts_waiting())
+			                                                             ? 0
+			                                                             : 1000)));
 			loop_after_answering(&state);
 			/* AN IDENTITY RESET, sec 620, its answer out: wiped once more,
 			 * for what was written since, and stopped. */

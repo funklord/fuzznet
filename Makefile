@@ -9422,7 +9422,7 @@ endif
 	@timeout 450 python3 tool/live_regained.py $(FUZZNETD)
 	@timeout 330 python3 tool/live_first_heard.py $(FUZZNETD)
 	@# A CALL OF A HOST THAT DOES NOT ANSWER HOLDS NOBODY ELSE, sec 2020.
-	@TMPDIR=/dev/shm timeout 450 python3 tool/live_call_waits.py $(FUZZNETD)
+	@TMPDIR=/dev/shm timeout 750 python3 tool/live_call_waits.py $(FUZZNETD)
 	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM) $(BUILD_DIR)/fuzznet
 	@timeout 310 python3 tool/live_objects.py $(FUZZNETD)
 	@# NAMED FILES landed where wanted, sec 1821; the faults build, so one
