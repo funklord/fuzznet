@@ -3,6 +3,7 @@
  * fuzzypickles' `fzp:file/`, and every name or size the format will not
  * carry refused rather than cleaned. */
 #include "../attachment.h"
+#include "../../wire/drawable.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -169,8 +170,38 @@ static void test_a_kind_by_name(void)
 	      "a kind for a name with no known extension");
 }
 
+/* A SENDER'S OWN NAME WITHOUT WHAT HIDES, sec 2086: the rule the window and
+ * `file-send` share. `file-send` refused "10 report<U+202E>fdp.txt" for
+ * control characters where the window sent it as "10 reportfdp.txt". */
+static int unhidden_is(const char *name, const char *want)
+{
+	unsigned char out[128];
+	const size_t k = fzn_text_unhidden((const unsigned char *)name, strlen(name), out, sizeof(out));
+
+	return k != (size_t)-1 && k == strlen(want) && memcmp(out, want, k) == 0;
+}
+
+static void test_a_name_without_what_hides(void)
+{
+	CHECK(unhidden_is("10 report\xe2\x80\xae" "fdp.txt", "10 reportfdp.txt"),
+	      "an override kept in a sender's own name");
+	CHECK(unhidden_is("a\xe2\x80\x8f" "b\xe2\x81\xa7" "c\xe2\x80\xaa" "d\xe2\x80\x8b" ".txt", "abcd.txt"),
+	      "a mark, an isolate, an embedding or a zero-width space kept");
+	CHECK(unhidden_is("\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x92\xbb.png", "\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x92\xbb.png"),
+	      "the joiner inside an emoji taken out");
+	CHECK(unhidden_is("a\xe2\x80\x8d" "b.txt", "ab.txt"), "a joiner between letters kept");
+	CHECK(unhidden_is("\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d.txt", "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d.txt"),
+	      "a Hebrew name changed");
+	{
+		unsigned char out[4];
+		CHECK(fzn_text_unhidden((const unsigned char *)"report.txt", 10u, out, sizeof(out)) == (size_t)-1,
+		      "a name written past its room");
+	}
+}
+
 int main(void)
 {
+	test_a_name_without_what_hides();
 	test_a_kind_by_name();
 	test_written_and_read_back();
 	test_what_is_refused();

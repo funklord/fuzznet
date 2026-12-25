@@ -48101,7 +48101,7 @@ static size_t weigh_words(const weighed_t *w, char *out, size_t cap)
  * estimate where it passes the estate's bounds. */
 static size_t weigh_refuse(void *ctx, int estate, const struct fzn_retain_rule *rule, char *reply, size_t cap)
 {
-	char words[512], a[24], b[24];
+	char words[512], said[FZN_RETAIN_HEAVY_WORDS_MAX + 1u];
 	weighed_t w;
 
 	(void)ctx;
@@ -48109,10 +48109,14 @@ static size_t weigh_refuse(void *ctx, int estate, const struct fzn_retain_rule *
 		return 0;
 	(void)weigh_words(&w, words, sizeof(words));
 	say(FZN_ENTRY_NOTE, "log/weigh", "a retention rule refused as too heavy: %s", words);
-	return (size_t)snprintf(reply, cap,
-	                        "error too heavy: %s; past the estate's bounds of %s more held and %s more moved a day "
-	                        "(weigh/stored, weigh/moved). Add it with force to apply it anyway.\n",
-	                        words, weigh_bytes(w.stored_max, a, sizeof(a)), weigh_bytes(w.moved_max, b, sizeof(b)));
+	/* IN WORDS A STATUS HOLDS WHOLE, sec 2086: the binary leg carries 200
+	 * bytes, and the whole estimate cut there lost the bounds and the force.
+	 * The force first and what passes the bounds; the rest is rule_weigh's. */
+	(void)fzn_retain_heavy_words(w.stored_then > w.stored_now ? w.stored_then - w.stored_now : 0u,
+	                             w.moved_then > w.moved_now ? w.moved_then - w.moved_now : 0u,
+	                             w.grows_then > w.grows_now ? w.grows_then - w.grows_now : 0u, w.stored_max,
+	                             w.moved_max, said, sizeof(said));
+	return (size_t)snprintf(reply, cap, "error %s\n", said);
 }
 
 /* `get weigh retention|estate-retention RULE`: what the rule would weigh, nothing changed --

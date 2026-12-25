@@ -1066,6 +1066,30 @@ static int near(uint64_t estimate, uint64_t measured)
 	return estimate * 4u <= measured * 5u && measured * 4u <= estimate * 5u;
 }
 
+/* A HEAVY RULE'S REFUSAL FITS A STATUS, sec 2086: at 4cd065f7 it was the
+ * whole estimate and the bounds after it, and a STATUS's 200 bytes ended
+ * at "1.0 GB more m", its force lost. The force first, every figure kept,
+ * within 200 bytes for the longest figures there are. */
+static void test_heavy_words(void)
+{
+	char out[512];
+	size_t n;
+
+	n = fzn_retain_heavy_words(9ull << 20, 1ull << 30, 3ull << 20, 1ull << 20, 1ull << 30, out, sizeof(out));
+	CHECK(n == strlen(out) && strncmp(out, "too heavy: add it with force", 28) == 0,
+	      "a heavy rule's refusal does not begin with its force");
+	CHECK(strstr(out, "9.0 MB more held (weigh/stored is 1.0 MB)") && strstr(out, "1.0 GB more moved a day")
+	              && strstr(out, "(weigh/moved is 1.0 GB)") && strstr(out, "growing 3.0 MB a day without end"),
+	      "a heavy rule's refusal lost a figure");
+	n = fzn_retain_heavy_words(1023u, 1023u, 1023u, 1023u, 1023u, out, sizeof(out));
+	CHECK(n <= FZN_RETAIN_HEAVY_WORDS_MAX && n <= 200u && strstr(out, "without end"),
+	      "a heavy rule's refusal with its longest figures passes a STATUS's 200 bytes");
+	n = fzn_retain_heavy_words(UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, out, sizeof(out));
+	CHECK(n <= 200u, "a heavy rule's refusal of the largest figures passes a STATUS's 200 bytes");
+	n = fzn_retain_heavy_words(5u, 0u, 0u, 1u, 1u, out, sizeof(out));
+	CHECK(!strstr(out, "growing"), "growth said where none rises");
+}
+
 static void test_weigh(void)
 {
 	static fzn_retain_segment_t s[SIM_MAX];
@@ -1161,6 +1185,7 @@ int main(void)
 	test_archive_rules();
 	test_policies();
 	test_weigh();
+	test_heavy_words();
 	if (failures) {
 		fprintf(stderr, "retain_test: %d of %d checks failed\n", failures, checks);
 		return 1;

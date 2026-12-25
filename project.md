@@ -103506,3 +103506,51 @@ the telling happens at all; a faults-build knob keeping F2 from F3 -- the phone 
 person's own case, and needs nothing built.
 
 **Left:** no test holds the first path: the phone on, B going over in one round with no alarm.
+
+## 2086. A heavy rule's refusal whole on the binary leg, reasons cut whole, and file-send's name as the window's, 2026-12-25 {#heavy-refusal-whole}
+
+Status:  settled 2026-12-25
+Decides: heavy-refusal-whole
+
+fuzzypickles at 4cd065f7, two findings.
+
+**A heavy rule's refusal was cut on the binary leg.** Sec 2069's refusal was the whole
+estimate, then the bounds, then "Add it with force", about 300 bytes; a STATUS carries
+`FZN_STATUS_WHY_MAX` (200) bytes of words, so `retention-add` over the binary leg said
+"... and move 1.0 GB more m" and never that it could be forced. **The refusal is short now,
+the force first** (`fzn_retain_heavy_words`, `log/retain.h`): "too heavy: add it with force to
+apply it anyway; 9.0 MB more held (weigh/stored is 1.0 MB), 0 bytes more moved a day
+(weigh/moved is 1.0 GB)", and ", growing N a day without end" where the growth rises -- what
+passes the bounds and the bounds, at most 193 bytes for any figures. The whole estimate is
+`rule_weigh`'s, as the window and `rule-weigh` draw it, and the log keeps it in words.
+*Rejected:* the estimate as fields of the refusal -- a STATUS is a code and words, and a
+second answer shape for one refusal is what `rule_weigh` already is.
+
+**And any reason cut is cut whole** (`fzn_status_write`): past 200 bytes at a character's
+start, never inside a `%XX` escape, and "..." after it, so the reader sees words cut where it
+saw a byte no text has. A search of the reasons built with figures (`snprintf` into a reply
+with `error`/`denied` words, the literal and a worst case for each conversion) found this
+refusal the only one that can pass 200; the reasons passed through from the admin's words are
+held by the cut.
+
+**`file-send` refused a name the window sends.** A name holding U+202E was refused as "no
+separators, no leading dot, no control characters", where the window sends it without the
+mark (sec 2071). **One rule for both now, `fzn_text_unhidden`** (`wire/drawable.h`): what
+hides taken out, the joiner inside an emoji and a flag's tags kept where they join;
+`fzn_attachment_name_shown` calls it, and `file-send` sends under the name it gives and says
+"sent 10 reportfdp.txt (6 bytes) to ..., its name without what hid how it ends". Not
+changed: `file-send` still refuses a name past 64 bytes where the window shortens it.
+
+**Tests, failing at master:** `live_weigh` d, the refusal `retention-add` prints on the binary
+leg is the node's whole words, within 200 bytes and force first; `live_node_cli` j2, a file
+named `10 report<U+202E>fdp.txt` sent as `10 reportfdp.txt` and said. At master the first
+fails with the CLI's words ending "past the estate's bounds of 1.0 MB more held and 1.0 GB
+more mo", the second with "is not a name a reference can carry". `status_test`: a reason
+cut through a two-byte character or a `%20` at every offset round the cut, cut whole and
+ending "..."; `retain_test` `test_heavy_words`: the force first, every figure, within 200
+bytes for the longest and the largest figures; `attachment_test`: overrides, marks, isolates
+and a zero-width space taken out, an emoji's joiner and a Hebrew name kept. Sabotage:
+`status-cut-through-character`, `status-cut-through-escape` (status_test),
+`heavy-words-force-last` (retain_test), `unhidden-keeps-overrides` (attachment_test),
+`heavy-refusal-whole-estimate` (live_weigh d only), `file-send-name-kept` (live_node_cli j2
+only), each applied by hand and caught. fuzzypickles is told by the integrator.

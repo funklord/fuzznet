@@ -453,4 +453,17 @@ fzn_retain_err_t fzn_retain_weigh(const char *program, const fzn_retain_segment_
                                   const fzn_retain_rule_t *then, size_t n_then,
                                   uint64_t now_us, fzn_retain_weight_t *out);
 
+/* A RULE TOO HEAVY SAID IN WORDS THAT FIT A STATUS, sec 2086: the refusal of
+ * `add retention` and `add estate-retention` past the estate's bounds,
+ * "too heavy: add it with force to apply it anyway; 9.0 MB more held
+ * (weigh/stored is 1.0 MB), 0 bytes more moved a day (weigh/moved is 1.0
+ * GB)", and ", growing N a day without end" where the growth rises. The
+ * force first and the figures after: a STATUS carries FZN_STATUS_WHY_MAX
+ * (200) bytes of words, and the estimate as the window and the command line
+ * draw it whole is `rule_weigh`'s. At most FZN_RETAIN_HEAVY_WORDS_MAX bytes
+ * for any figures; its length, and `out` NUL-ended where `cap` holds it. */
+#define FZN_RETAIN_HEAVY_WORDS_MAX 200u
+size_t fzn_retain_heavy_words(uint64_t held_more, uint64_t moved_more, uint64_t grows_more,
+                              uint64_t held_max, uint64_t moved_max, char *out, size_t cap);
+
 #endif /* FZN_LOG_RETAIN_H */

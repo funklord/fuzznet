@@ -137,4 +137,36 @@ static inline int fzn_text_hides(const unsigned char *t, size_t n)
 	return 0;
 }
 
+/* `t`, `n` bytes, WITHOUT WHAT HIDES, into `out` of `cap`: a sender's own
+ * file named so is sent under its name without them, sec 2071 -- the
+ * window and the command line alike (sec 2086, where `file-send` refused it
+ * as "control characters" and the window sent it). The joiner inside an
+ * emoji and a flag's tags stay where they join, and go too where what is
+ * left would still hide. Its length; `n` where nothing hides, the bytes as
+ * they were; (size_t)-1 where `cap` is shorter than `n`. Not NUL-ended. */
+static inline size_t fzn_text_unhidden(const unsigned char *t, size_t n, unsigned char *out, size_t cap)
+{
+	size_t i, at, k = 0;
+	int pass;
+	uint32_t c;
+
+	if (cap < n)
+		return (size_t)-1;
+	for (pass = 0; pass < 2; pass++) {
+		for (i = 0, k = 0; i < n;) {
+			at = i;
+			c = fzn_text_next_cp(t, n, &i);
+			if (i == at)
+				break;
+			if (fzn_cp_unseen(c) && !(pass == 0 && (c == 0x200du || (c >= 0xe0020u && c <= 0xe007fu))))
+				continue;
+			while (at < i)
+				out[k++] = t[at++];
+		}
+		if (!fzn_text_hides(out, k))
+			break;
+	}
+	return k;
+}
+
 #endif /* FZN_WIRE_DRAWABLE_H */

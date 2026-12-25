@@ -39,6 +39,7 @@
 #include "../pim/item_lines.h" /* an item as lines (sec 1626) */
 #include "../messages/reply.h"      /* a reply, a reaction, by a line's id */
 #include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
+#include "../wire/drawable.h"     /* what hides how a name ends (sec 2086) */
 #include "../local/rpc_sticker_read.h"     /* manifests of any size, allocated */
 
 #include "../local/rpc_encoding.h"
@@ -2328,13 +2329,19 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 	memcpy(ref.root, added.root, sizeof(ref.root));
 	memcpy(ref.key, added.key, sizeof(ref.key));
 	ref.size = added.byte_len;
-	ref.name_len = strlen(base);
+	/* WHAT HIDES HOW THE NAME ENDS TAKEN OUT, as the window sends it (secs
+	 * 2071, 2086): a direction mark or an override, and what draws nothing,
+	 * which a reference refuses to carry. Said in what is reported sent. */
+	unsigned char shown[PATH_MAX];
+	const size_t shown_len = fzn_text_unhidden((const unsigned char *)base, strlen(base), shown, sizeof shown);
+	const int unhidden = shown_len != (size_t)-1 && shown_len != strlen(base);
+	ref.name_len = unhidden ? shown_len : strlen(base);
 	if (ref.name_len > FZN_ATTACHMENT_NAME_MAX) {
 		say("that filename is longer than a reference can carry (%d bytes)\n",
 		        FZN_ATTACHMENT_NAME_MAX);
 		return 1;
 	}
-	memcpy(ref.name, base, ref.name_len);
+	memcpy(ref.name, unhidden ? (const char *)shown : base, ref.name_len);
 
 	/* Checked as a reference would be, though the node writes the one that
 	 * goes out: a name no reference can carry is the sender's to fix. */
@@ -2352,8 +2359,9 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 	const int rc = fzn_rpc_message_attach(&g_call, to, strlen(to), is_group, added.root, ref.name, ref.name_len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
-	printf("sent %s (%llu bytes) to %s%s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
-	       is_group ? "the group " : "", to, clean[0] ? ", without where it was taken" : "");
+	printf("sent %s (%llu bytes) to %s%s%s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
+	       is_group ? "the group " : "", to, clean[0] ? ", without where it was taken" : "",
+	       unhidden ? ", its name without what hid how it ends" : "");
 	return 0;
 }
 

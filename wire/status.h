@@ -36,7 +36,8 @@ typedef enum fzn_status {
 } fzn_status_t;
 
 /* A STATUS WRITTEN into `out`: its length, 0 when `cap` is short or `code` is
- * none of the above. `why` may be NULL; past FZN_STATUS_WHY_MAX it is cut. */
+ * none of the above. `why` may be NULL; past FZN_STATUS_WHY_MAX it is cut,
+ * at a character's start and outside a %XX escape, and ends "..." (sec 2086). */
 size_t fzn_status_write(uint8_t *out, size_t cap, fzn_status_t code, const char *why);
 
 /* `in` READ AS A STATUS: 1 with its code, and its reason pointing into `in`,

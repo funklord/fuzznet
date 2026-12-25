@@ -69,6 +69,35 @@ static void test_a_reason(void)
 	      "a code the schema does not name was written");
 }
 
+/* A REASON CUT WHOLE, sec 2086: never through a character or a %XX escape,
+ * and said to be cut. A cut through U+00E9's two bytes left a byte no text
+ * has, which a reader drew as a replacement or refused. */
+static void test_a_cut_reason(void)
+{
+	uint8_t buf[FZN_STATUS_LEN_MAX + 8u];
+	char long_why[FZN_STATUS_WHY_MAX + 50u];
+	const uint8_t *why;
+	size_t n, why_len, i, at;
+
+	for (at = FZN_STATUS_WHY_MAX - 6u; at <= FZN_STATUS_WHY_MAX; at++) {
+		memset(long_why, 'x', sizeof(long_why) - 1u);
+		long_why[sizeof(long_why) - 1u] = '\0';
+		long_why[at - 4u] = '\xc3'; /* e-acute, two bytes */
+		long_why[at - 3u] = '\xa9';
+		memcpy(long_why + at - 2u, "%20", 3u);
+		n = fzn_status_write(buf, sizeof(buf), FZN_STATUS_ERROR, long_why);
+		CHECK(n && fzn_status_read(buf, n, NULL, &why, &why_len) && why_len <= FZN_STATUS_WHY_MAX
+		              && why_len > 3u && memcmp(why + why_len - 3u, "...", 3u) == 0,
+		      "a reason cut was not said to be cut");
+		for (i = 0; n && i + 3u < why_len; i++)
+			if (why[i] == '%')
+				break;
+		CHECK(!n || i + 3u == why_len || i + 5u < why_len, "a reason was cut through a %XX escape");
+		CHECK(!n || why_len < 4u || (why[why_len - 4u] & 0xc0u) != 0xc0u,
+		      "a reason was cut through a character");
+	}
+}
+
 static void test_no_status(void)
 {
 	uint8_t buf[FZN_STATUS_LEN_MAX + 1u];
@@ -106,6 +135,7 @@ int main(void)
 	test_the_suite_can_tell_pass_from_fail();
 	test_every_code();
 	test_a_reason();
+	test_a_cut_reason();
 	test_no_status();
 	if (failures) {
 		fprintf(stderr, "wire status_test: %d of %d checks failed\n", failures, checks);

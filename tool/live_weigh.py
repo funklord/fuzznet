@@ -189,6 +189,14 @@ def main(argv):
 			r = cli("a", "retention-add", "--rule", heavy, "--estate")
 			if r.returncode == 0 or "--force" not in r.stderr:
 				raise failed("d: retention-add of a heavy rule ended %d: %r" % (r.returncode, (r.stdout + r.stderr)[:300]))
+			# WHOLE ON THE BINARY LEG, sec 2086: a STATUS carries 200 bytes of words, and the
+			# refusal was cut there, its bounds and its force with it ("1.0 GB more m").
+			# The command line names a setting with its dot, `weigh.stored`.
+			words = got[len("error "):].strip()
+			if len(words.encode()) > 200 or words.replace("weigh/", "weigh.") not in r.stderr \
+			   or not words.startswith("too heavy: add it with force"):
+				raise failed("d: the refusal on the binary leg is not the node's whole words, force first: %r, %r" % (
+				             words, r.stderr[:400]))
 			r = cli("a", "retention-add", "--rule", heavy, "--estate", "--force")
 			if r.returncode != 0:
 				raise failed("d: retention-add --force ended %d: %r" % (r.returncode, (r.stdout + r.stderr)[:300]))

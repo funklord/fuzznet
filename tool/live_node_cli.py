@@ -581,6 +581,19 @@ def main(argv):
 				             "(%d of %d bytes, %d changed)" % (len(went), len(was), len(changed)))
 			print("livecheck: j: a photograph sent from the command line went without where it was taken")
 
+			# j2: A NAME HIDING HOW IT ENDS (sec 2086, as the window since sec 2071): sent under
+			# its name with U+202E taken out, and said so -- it was refused for "control characters".
+			hiding = os.path.join(scratch, "10 report\u202efdp.txt")
+			with open(hiding, "w") as f:
+				f.write("words\n")
+			r = cli(prog, ["file-send", "--to", other, "--file", hiding] + at)
+			if "sent 10 reportfdp.txt " not in r.stdout or "\u202e" in r.stdout:
+				raise failed("j2: a name holding U+202E was sent as %r" % r.stdout)
+			if not any("fzn:file/" in ln and "reportfdp.txt" in ln and "\u202e" not in ln
+			           for ln in cli(prog, ["inbox", "--peer", other] + at).stdout.splitlines()):
+				raise failed("j2: the line went under no name without U+202E")
+			print("livecheck: j2: a name hiding how it ends sent without what hides it, and said")
+
 			# k: A LINE SAID AGAIN (sec 1783), by the id the listing prints.
 			cli(prog, ["message-send", "--to", other, "--text", "see you at 8"] + at)
 			ids = [ln.split()[0] for ln in cli(prog, ["inbox", "--peer", other, "--ids"] + at).stdout.splitlines()

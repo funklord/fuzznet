@@ -38095,6 +38095,48 @@ SABOTAGES = [
 		"\t\t\tconst int escaped = c < 0x20u;\n",
 		"an alarm naming a contact past ASCII is refused at the write and not said at all (sec 2043's fights); records_test -- sec 2078",
 	),
+	(
+		"status-cut-through-character",
+		"wire/status_message.c",
+		"\twhile (at && ((unsigned char)why[at] & 0xc0u) == 0x80u)\n\t\tat--;\n",
+		"",
+		"a reason past 200 bytes is cut through a character, a byte no text has left at its end; status_test -- sec 2086",
+	),
+	(
+		"status-cut-through-escape",
+		"wire/status_message.c",
+		"\tif (at >= 1u && why[at - 1u] == '%')\n\t\tat -= 1u;\n\telse if (at >= 2u && why[at - 2u] == '%')\n\t\tat -= 2u;\n",
+		"",
+		"a reason past 200 bytes is cut through a %XX escape; status_test -- sec 2086",
+	),
+	(
+		"heavy-words-force-last",
+		"log/retain.c",
+		"\"too heavy: add it with force to apply it anyway; %s more held (weigh/stored is %s), \"\n",
+		"\"too heavy: %s more held (weigh/stored is %s), \"\n",
+		"a heavy rule's refusal does not say it can be forced; retain_test -- sec 2086",
+	),
+	(
+		"heavy-refusal-whole-estimate",
+		"node/daemon.c",
+		"\treturn (size_t)snprintf(reply, cap, \"error %s\\n\", said);\n",
+		"\treturn (size_t)snprintf(reply, cap, \"error too heavy: %s; add it with force to apply it anyway\\n\", words);\n",
+		"a heavy rule's refusal is the whole estimate, cut on the binary leg before its force; live_weigh d only -- sec 2086",
+	),
+	(
+		"unhidden-keeps-overrides",
+		"wire/drawable.h",
+		"\t\t\tif (fzn_cp_unseen(c) && !(pass == 0 && (c == 0x200du || (c >= 0xe0020u && c <= 0xe007fu))))\n",
+		"\t\t\tif (0)\n",
+		"a sender's own name keeps the override that hides how it ends; attachment_test -- sec 2086",
+	),
+	(
+		"file-send-name-kept",
+		"cli/node_cli.c",
+		"\tconst int unhidden = shown_len != (size_t)-1 && shown_len != strlen(base);\n",
+		"\tconst int unhidden = 0;\n",
+		"file-send refuses a name holding U+202E that the window sends without it; live_node_cli j2 only -- sec 2086",
+	),
 ]
 
 

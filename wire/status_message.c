@@ -26,15 +26,39 @@ SAME(FZN_STATUS_BUSY, FZN_STATUS_CODE_BUSY);
 typedef char same_length_max[FZN_STATUS_LEN_MAX == FZN_STATUS_MESSAGE_SIZE_MAX ? 1 : -1];
 #undef SAME
 
+/* A REASON PAST FZN_STATUS_WHY_MAX CUT WHOLE, sec 2086: at a character's
+ * start and never inside a %XX escape, and "..." after it, so that the
+ * reader sees words that were cut rather than bytes no text has. */
+static size_t cut_whole(const char *why, size_t why_len, char *out)
+{
+	size_t at = FZN_STATUS_WHY_MAX - 3u;
+
+	if (why_len <= FZN_STATUS_WHY_MAX) {
+		memcpy(out, why, why_len);
+		return why_len;
+	}
+	while (at && ((unsigned char)why[at] & 0xc0u) == 0x80u)
+		at--;
+	if (at >= 1u && why[at - 1u] == '%')
+		at -= 1u;
+	else if (at >= 2u && why[at - 2u] == '%')
+		at -= 2u;
+	memcpy(out, why, at);
+	memcpy(out + at, "...", 3u);
+	return at + 3u;
+}
+
 size_t fzn_status_write(uint8_t *out, size_t cap, fzn_status_t code, const char *why)
 {
 	size_t why_len = why ? strlen(why) : 0u;
+	char said[FZN_STATUS_WHY_MAX];
 	uint32_t wrote = 0;
 
 	if (!out || !fzn_status_code_is_known((fzn_status_code_t)code) || cap > UINT32_MAX)
 		return 0;
-	if (why_len > FZN_STATUS_WHY_MAX)
-		why_len = FZN_STATUS_WHY_MAX;
+	if (why_len)
+		why_len = cut_whole(why, why_len, said);
+	why = said;
 	if (fzn_status_message_build(out, (uint32_t)cap, FZN_CMD_STATUS, (fzn_status_code_t)code,
 	                             (const uint8_t *)why, (uint32_t)why_len, &wrote)
 	    != SITU_OK)

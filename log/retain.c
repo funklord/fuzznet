@@ -1367,3 +1367,41 @@ done:
 	free(syn);
 	return err;
 }
+
+/* BYTES IN WORDS, as the node and the command line say them: "312 bytes",
+ * "4.2 MB", "12 GB" -- at most ten bytes for any figure. */
+static const char *bytes_words(uint64_t n, char *out, size_t cap)
+{
+	static const char *const unit[] = { "KB", "MB", "GB", "TB", "PB", "EB" };
+	double v = (double)n;
+	int u = -1;
+
+	if (n < 1024u) {
+		(void)snprintf(out, cap, "%u bytes", (unsigned)n);
+		return out;
+	}
+	while (v >= 1024.0 && u < 5) {
+		v /= 1024.0;
+		u++;
+	}
+	(void)snprintf(out, cap, v < 10.0 ? "%.1f %s" : "%.0f %s", v, unit[u]);
+	return out;
+}
+
+size_t fzn_retain_heavy_words(uint64_t held_more, uint64_t moved_more, uint64_t grows_more,
+                              uint64_t held_max, uint64_t moved_max, char *out, size_t cap)
+{
+	char a[24], b[24], c[24], d[24], e[24];
+	int n;
+
+	if (!out || !cap)
+		return 0;
+	n = snprintf(out, cap,
+	             "too heavy: add it with force to apply it anyway; %s more held (weigh/stored is %s), "
+	             "%s more moved a day (weigh/moved is %s)%s%s%s",
+	             bytes_words(held_more, a, sizeof(a)), bytes_words(held_max, b, sizeof(b)),
+	             bytes_words(moved_more, c, sizeof(c)), bytes_words(moved_max, d, sizeof(d)),
+	             grows_more ? ", growing " : "", grows_more ? bytes_words(grows_more, e, sizeof(e)) : "",
+	             grows_more ? " a day without end" : "");
+	return n < 0 ? 0u : (size_t)n;
+}

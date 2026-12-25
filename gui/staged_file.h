@@ -157,18 +157,14 @@ inline QString fzn_attachment_name_shown(const QString &name)
 	const QByteArray utf8 = name.toUtf8();
 	if (!fzn_text_hides((const unsigned char *)utf8.constData(), (size_t)utf8.size()))
 		return name;
-	for (int pass = 0; pass < 2; pass++) {
-		QString kept;
-		for (const char32_t c : name.toUcs4()) {
-			const bool emoji = c == 0x200du || (c >= 0xe0020u && c <= 0xe007fu);
-			if (!fzn_cp_unseen((uint32_t)c) || (emoji && pass == 0))
-				kept += QString::fromUcs4(&c, 1);
-		}
-		const QByteArray k = kept.toUtf8();
-		if (!fzn_text_hides((const unsigned char *)k.constData(), (size_t)k.size()))
-			return kept;
-	}
-	return QString();
+	/* BY THE COMMAND LINE'S RULE, one for both (sec 2086). */
+	QByteArray kept(utf8.size(), '\0');
+	const size_t k = fzn_text_unhidden((const unsigned char *)utf8.constData(), (size_t)utf8.size(),
+	                                   (unsigned char *)kept.data(), (size_t)kept.size());
+	if (k == (size_t)-1)
+		return QString();
+	kept.truncate((int)k);
+	return QString::fromUtf8(kept);
 }
 
 /* THE NAME A FILE IS SENT UNDER, within the 64 bytes a reference carries
