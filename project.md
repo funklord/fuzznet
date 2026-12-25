@@ -101007,3 +101007,35 @@ twelve entries (`line-from-never-kept`, `lines-never-told`, `line-told-refused`,
 `taken-out-owed-delivery`, `taken-out-moved`, `cli-taken-out-as-yours`, `gui-taken-out-unsaid`,
 `told-shell-left-shut`), each caught by hand; three repointed at the lines that gained the state
 (`unsent-line-still-owed`, `settled-back-to-delivered`, `rpc-deliveries-binary-settled-kept`).
+
+## 2047. A member's host that moved is found by members who are not its contacts, 2026-12-25 {#member-host-moved}
+
+Status:  settled 2026-12-25
+Decides: member-host-moved
+
+A group member's host that came back at another address was never found by members who were
+not its user's contacts (seen by worker g30a with a host an ADD introduced, sec 2039). A member
+asks another member's host where it was heard from (`heard_way`, sec 1607), else where its HOST
+act says; and a host said hello (sec 622) to its siblings and its contacts' hosts alone. So a
+member R who is not H's contact had only H's HOST act, signed at the old port, and asked there
+for ever; H's own asking of R comes from a socket of the round's, not its serving one, and says
+nothing of where H is reached. With H's contacts off, H's lines never reached R.
+
+- **A host says hello to every member's host it asks this round** (`say_hello`, after the
+  contacts' hosts), at every way held for it as for a contact's, every FZND_HELLO_EVERY; one
+  that is a contact's host too is said hello to once, as the contact's. R then takes H's hello
+  into the reach table, and its next round asks H where it said hello from.
+- **And at once, the first time a host has members' hosts to ask** (`member_targets_build`
+  sets `hello_due`): a host started again is otherwise heard at its new way a hello's gap
+  later, up to 20 s.
+- The hosts of members taken out lately (sec 1985), which follow in the same table for the
+  groups round, are not said hello to.
+
+**Not done:** past FZND_GROUP_SHARES_MAX members' hosts, only the round's turn of them (sec
+960) is said hello to, so the rest hear of a move in a later turn. **Rejected:** carrying the
+new address in a fresh HOST act (a group act a host makes on every move, kept in every
+member's log for ever, and reaching R only through someone R reaches); and R passing a way it
+heard on to others (a way heard is the hearer's, behind a NAT nobody else's). **Tested:**
+`tool/live_group_moved.py` in `make livecheck`: A, R and H, R and H not each other's contacts;
+A and H stop, H starts on another port and writes a line, and R must file it within 90 s --
+never at master, in 21 s now. Sabotage `group-member-host-no-hello`, caught by it.

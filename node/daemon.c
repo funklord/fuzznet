@@ -24241,6 +24241,10 @@ static fzn_reasm_t *contact_table(void)
 }
 
 static size_t ngroup_shares_in;
+/* THE FIRST THIS MANY OF THEM ARE MEMBERS' HOSTS, said hello to (sec 2047); the hosts of those
+ * taken out lately follow, for the groups round alone. */
+static size_t n_member_targets;
+static int hello_due, member_hello_due_once;
 
 /* `h`'s entry as the log named it -- its HOST act's signer, or what an ADD carried
  * for it (sec 2040): its record, and where it is reached. */
@@ -24302,7 +24306,7 @@ static void member_targets_build(uint64_t now)
 			fzn_udp_close(group_shares_in[i].pt.fd);
 		fzn_wipe(&group_shares_in[i].pt.pairing, sizeof(group_shares_in[i].pt.pairing));
 	}
-	ngroup_shares_in = 0;
+	ngroup_shares_in = n_member_targets = 0;
 	if (!running_admin || !contact_id || !running_admin->state->config.has_share
 	    || !groups_signer(NULL, &own)
 	    || !groups_held(&ids_room, &ids, &n))
@@ -24405,6 +24409,13 @@ static void member_targets_build(uint64_t now)
 	}
 	if (paired)
 		say(FZN_ENTRY_INFO, "node/groups", "%zu member host(s) paired", paired);
+	/* SAID HELLO TO AT ONCE, sec 2047, the first time there are any: a host started again at
+	 * another address is otherwise asked where it was by every member who is not its contact. */
+	if (ngroup_shares_in && !member_hello_due_once) {
+		member_hello_due_once = 1;
+		hello_due = 1;
+	}
+	n_member_targets = ngroup_shares_in;
 }
 
 /* THE HOSTS OF THOSE THIS USER TOOK OUT LATELY, for the groups round alone (sec
@@ -48016,8 +48027,8 @@ static int time_ask_relayed(size_t t, uint64_t now)
 
 /* HELLO, sec 622, every FZND_HELLO_EVERY seconds: a NOP from the serving
  * socket to each peer this host pulls from, so one that relays knows where
- * this host is reached and a NAT keeps the way open. */
-static int hello_due;
+ * this host is reached and a NAT keeps the way open. `hello_due` is
+ * declared beside the members' hosts, which set it too (sec 2047). */
 /* WHERE THE TARGETS GIVEN AT THE START WERE TURNED, sec 1907: below. */
 static struct base_way {
 	const char *host;
@@ -48140,6 +48151,15 @@ static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, 
 			 * server that moved and moved back is otherwise said hello to where it was in
 			 * between, and this host's way to it is lost to both until a round finds it. */
 			hello_held_ways(&contact_targets[i].pt, serving_fd, now);
+		}
+	/* AND TO EVERY MEMBER'S HOST ASKED THIS ROUND, sec 2047, as to a contact's: a member who is
+	 * not this user's contact learnt where this host is from its HOST act or from a hello, and a
+	 * host started again at another port was asked at its old one for ever. One that is a
+	 * contact's host too was said hello to above. */
+	for (i = 0; i < n_member_targets && i < ngroup_shares_in; i++)
+		if (group_shares_in[i].pt.fd >= 0 && !contact_asked_way(group_shares_in[i].pt.pairing.node)) {
+			(void)fzn_caller_hello(&group_shares_in[i].pt.caller, serving_fd, now + 60u);
+			hello_held_ways(&group_shares_in[i].pt, serving_fd, now);
 		}
 }
 

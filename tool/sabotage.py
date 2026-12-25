@@ -34500,6 +34500,13 @@ SABOTAGES = [
 		"a member that took a host's group lines says what it holds only at its next asking, a minute on; make livecheck's live_group_holding a -- sec 2018",
 	),
 	(
+		"group-member-host-no-hello",
+		"node/daemon.c",
+		"\tfor (i = 0; i < n_member_targets && i < ngroup_shares_in; i++)\n",
+		"\tfor (i = 0; 0 && i < n_member_targets && i < ngroup_shares_in; i++)\n",
+		"a member's host started again at another port is asked at its old one for ever by members who are not its contacts; make livecheck's live_group_moved -- sec 2047",
+	),
+	(
 		"note-versions-unfolded",
 		"notes/view.c",
 		"\t\tif (fold(store, view, where, gone)) {\n",
