@@ -25,6 +25,7 @@
 #include "../sticker_picker_view.h"
 #include "../staged_file.h"
 #include "../menu_exec.h"
+#include "late_press.h"
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
@@ -2339,6 +2340,17 @@ int main(int argc, char **argv)
 				}
 				CHECK(last >= 0 && shown.replying() == QByteArray::fromHex(ID4),
 				      "a held press on the newest line opened no menu once its notice had shrunk the list");
+				/* HEARD LATE (sec 2079), as a finger's press reaches the
+				 * lines from qtkit 52cc439 on: the hold is counted from the
+				 * press's making, and the menu is there before a second,
+				 * not at 1.1 s. */
+				shown.reply_to(QByteArray());
+				app.processEvents();
+				const QPoint again = last >= 0 ? lines->visualItemRect(lines->item(last)).center() : QPoint();
+				CHECK(last >= 0 && lines->viewport()->rect().contains(again)
+				              && fzn_test_late_hold(lines, again, [&shown]() { return !shown.replying().isEmpty(); })
+				              && shown.replying() == QByteArray::fromHex(ID4),
+				      "a press heard half a second late opened the line's menu half a second after the hold's time");
 			}
 			fzn_menu_set_exec(nullptr);
 			e.reply_to(QByteArray());

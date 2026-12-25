@@ -14,6 +14,7 @@
 #include "../rpc_ask.h"
 #include "shot.h"
 #include "../menu_exec.h"
+#include "late_press.h"
 
 #include <QLineEdit>
 #include <QApplication>
@@ -558,6 +559,12 @@ int main(int argc, char **argv)
 		settle(true);
 		CHECK(opened == 1 && !strcmp(last_hold, "set hostup fedcba9876543210 on"),
 		      "a held press did not open the menu on the row pressed");
+		/* HEARD LATE (sec 2079), as a finger's press reaches a list from
+		 * qtkit 52cc439 on: the hold is counted from the press's making,
+		 * and the menu is there before a second, not at 1.1 s. */
+		CHECK(fzn_test_late_hold(tree, at, [&opened]() { return opened == 2; }),
+		      "a press heard half a second late opened the menu half a second after the hold's time");
+		settle(true);
 		fzn_menu_set_exec(nullptr);
 	}
 

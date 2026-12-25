@@ -4547,7 +4547,7 @@ SABOTAGES = [
 	(
 		"conversation-view-hold-never-starts",
 		"gui/conversation_view.cpp",
-		"\t\t\t\t\tm_hold->start();\n",
+		"\t\t\t\t\tm_hold->start(fzn_hold_left_ms(press, FZN_HOLD_MS));\n",
 		"\t\t\t\t\t;\n",
 		"a press held on a line opens its menu -- sec 1541",
 	),
@@ -4585,6 +4585,34 @@ SABOTAGES = [
 		"\t\t\t\t(void)open_line_menu(m_lines->visualItemRect(m_lines->item(i)).center());\n",
 		"\t\t\t\t(void)open_line_menu(m_hold_at);\n",
 		"a held press opens the menu of the line pressed, where it is now -- sec 1543",
+	),
+	(
+		"conversation-view-hold-from-arrival",
+		"gui/conversation_view.cpp",
+		"\t\t\t\t\tm_hold->start(fzn_hold_left_ms(press, FZN_HOLD_MS));\n",
+		"\t\t\t\t\tm_hold->start(FZN_HOLD_MS);\n",
+		"a press heard late opens the line's menu at the hold's time, counted from its making -- sec 2079",
+	),
+	(
+		"estate-tree-hold-from-arrival",
+		"gui/estate_tree.cpp",
+		"\t\t\t\tm_hold->start(fzn_hold_left_ms(press, FZN_ESTATE_HOLD_MS));\n",
+		"\t\t\t\tm_hold->start(FZN_ESTATE_HOLD_MS);\n",
+		"a press heard late opens the machine menu at the hold's time, counted from its making -- sec 2079",
+	),
+	(
+		"press-age-never-heard",
+		"gui/press_age.h",
+		"\t\t\tif (at && !known(at)) {\n",
+		"\t\t\tif (false) {\n",
+		"the window's hearing of a press is kept, so a hold is counted from it -- sec 2079",
+	),
+	(
+		"conversations-view-blank-draft-shown",
+		"gui/conversations_view.cpp",
+		"\t\t\t\tif (got == FZN_RPC_OK && words.trimmed().isEmpty())\n\t\t\t\t\tcontinue;\n",
+		"",
+		"a draft of no words is shown as none, not as 'Draft:' -- sec 2079",
 	),
 	(
 		"sticker-picker-click-never-sends",

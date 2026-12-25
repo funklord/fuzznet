@@ -961,8 +961,14 @@ bool fzn_conversations_view::refresh()
 					continue;
 				const int got = fzn_rpc_draft_get(&m_rpc->c, place.constData(), (size_t)place.size(), text,
 				                                  sizeof text, &len);
+				/* AN EMPTY ONE IS NONE (sec 2079): a draft of nothing, or of
+				 * spaces and line ends only, read "bob -- Draft:" in the
+				 * list, though nothing waited to be sent. */
+				const QString words = got == FZN_RPC_OK ? said(text, len) : QString();
+				if (got == FZN_RPC_OK && words.trimmed().isEmpty())
+					continue;
 				/* A LONG ONE IS MARKED without its words. */
-				drafts.insert(QString::fromUtf8(place.mid(5)), got == FZN_RPC_OK ? said(text, len) : QString());
+				drafts.insert(QString::fromUtf8(place.mid(5)), words);
 			}
 		auto into = [&muted_keys]() { return reinterpret_cast<uint8_t(*)[24]>(muted_keys.data()); };
 		rc = fzn_rpc_muted_list(&m_rpc->c, into(), (size_t)muted_keys.size() / 24u, &found);

@@ -2,6 +2,7 @@
 #include "conversation_view.h"
 #include <qtkit/qtkit_announce.h>
 #include "conversation_name.h"
+#include "press_age.h"
 #include "allow_way.h"
 #include "compact.h"
 #include "count_words.h"
@@ -988,7 +989,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	/* A PRESS HELD, sec 1541: a phone's long press sends no context-menu
 	 * request (fuzzypickles' 20261127T2324Z; the conversations list met it
 	 * first, its sec 235), so a press held FZN_HOLD_MS without moving
-	 * opens the menu where it began. */
+	 * opens the menu where it began. Counted from when the press was made,
+	 * not when the lines heard it (sec 2079): a finger's comes half a
+	 * second late from qtkit 52cc439 on, and the menu came at 1.1 s. */
+	(void)fzn_press_clock_get();
 	m_hold = new QTimer(this);
 	m_hold->setSingleShot(true);
 	m_hold->setInterval(FZN_HOLD_MS);
@@ -3828,7 +3832,7 @@ bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 				m_hold_at = press->pos();
 				m_hold_line = pressed ? pressed->text() : QString();
 				if (pressed)
-					m_hold->start();
+					m_hold->start(fzn_hold_left_ms(press, FZN_HOLD_MS));
 			}
 		} else if (t == QEvent::MouseMove) {
 			const auto *move = static_cast<QMouseEvent *>(event);

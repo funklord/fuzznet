@@ -102891,3 +102891,61 @@ within 10 s with its socket gone. At master it fails: `the follower still blocks
 (SigBlk 4000)`. Sabotage: `follower-term-blocked` and `follower-term-unhandled`, each
 caught by live_face; `restart-term-left-blocked` (sec 1259) now names the serving
 loop's site, the follower's being the same two lines. vscp is told by the integrator.
+
+## 2079. A hold counted from the press's making, and an empty draft shown as none, 2026-12-25 {#hold-from-making}
+
+Status:  settled 2026-12-25
+Decides: hold-from-making
+
+qtkit 52cc439 (holder, 2026-12-25: on a phone lists "often keep selecting
+instead of scrolling", and the scroll bar was finicky) gives a list's row its
+press only as the finger lifts, a tap, or once it has been still for half a
+second, with the finger's own timestamp on it. The machine list (`estate_tree`)
+and a conversation's lines (`conversation_view`) open their menu on a hold of
+their own (sec 1541), a 600 ms timer started as the press arrived: with
+52cc439 it ran to 1.1 s after the finger, and a finger lifted before that
+opened nothing.
+
+**Not taken yet.** fuzzypickles found that with 52cc439 a tap in a menu's sheet
+acts twice, and it ended their app on Android (qtkit told). The submodule stays
+at 9bbd7fc until a qtkit commit mends that; this change works with both.
+
+**The hold counted from when the press was made.** Event timestamps are on no
+clock a program can read, so `gui/press_age.h` keeps one: an application filter
+notes the time each window hears a press, by its timestamp, and
+`fzn_hold_left_ms()` takes from a hold the time a press took to reach the
+widget. A press the window heard as the widget did leaves the whole 600 ms, as
+before; one qtkit held back half a second leaves 100 ms, so the menu comes at
+the hold's time. A press no window heard, which a program sent, is new. Both
+views ask it of every left press they start a hold on. `qtkit_menu_on_hold()`
+was the other way: it asks for the menu only as the finger lifts, and a mouse
+held down opens none, so it changes what a person does, not only when; it is
+for a later pass, with a qtkit that has the sheet mended.
+
+**The other presses read.** The group maker ticks a name by the state at
+`itemPressed` against `itemClicked` (sec 1508): both still come, in that order,
+at the lift. The task list's box takes its press and release on the viewport
+(sec 1658): both still reach it. The lines' press let go (sec 2015) sees the
+press when it arrives and the release after it, as before.
+
+**An empty draft is none.** fuzzypickles: an empty draft showed as "bob --
+Draft:" in the conversations list. A draft is read by its words, and a line end
+is made a space on a row (sec 1775), so a draft of only line ends and spaces
+said "Draft:" and nothing; one read as empty said "Draft". A draft whose words,
+read, are blank is now no draft, and the row says what was last said; one too
+long to read is still marked "Draft".
+
+**Tests.** `gui/test/late_press.h` makes a press as 52cc439 gives a finger's:
+the window hears it, the list half a second later with the same timestamp; it is
+let go a second after it was made. `estate_tree_test` and
+`conversation_view_test` expect the menu before the release. At master both
+fail, under either qtkit (`a press heard half a second late opened the menu half
+a second after the hold's time`); the tests were run against 9bbd7fc and
+52cc439 alike. `conversations_view_test` lists bob's draft as a line end and a
+space and dan's as nothing, and expects neither row to say Draft; at master it
+fails (`an empty draft was shown as one`).
+
+Sabotage: `estate-tree-hold-from-arrival` and
+`conversation-view-hold-from-arrival` (the whole hold from the press's
+arrival), `press-age-never-heard` (no press noted), and
+`conversations-view-blank-draft-shown`, each applied by hand and caught.

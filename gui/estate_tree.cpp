@@ -11,6 +11,7 @@
 #include "span_words.h"
 
 #include "rpc_ask.h"
+#include "press_age.h"
 
 #include <QBrush>
 #include <QUrl>
@@ -450,7 +451,10 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	/* A PRESS HELD (sec 1541): a phone's long press sends no context-menu
 	 * request (fuzzypickles, inbox 20261214T0125Z: on a phone none of the
 	 * four acts could be reached), so a press held FZN_ESTATE_HOLD_MS without
-	 * moving opens the same menu where it began. */
+	 * moving opens the same menu where it began. Counted from when the
+	 * press was made, not when the tree heard it (sec 2079): a finger's
+	 * comes half a second late from qtkit 52cc439 on. */
+	(void)fzn_press_clock_get();
 	m_hold = new QTimer(this);
 	m_hold->setSingleShot(true);
 	m_hold->setInterval(FZN_ESTATE_HOLD_MS);
@@ -738,7 +742,7 @@ bool fzn_estate_tree::eventFilter(QObject *watched, QEvent *event)
 
 			if (press->button() == Qt::LeftButton && m_tree->itemAt(press->pos())) {
 				m_hold_at = press->pos();
-				m_hold->start();
+				m_hold->start(fzn_hold_left_ms(press, FZN_ESTATE_HOLD_MS));
 			}
 		} else if (t == QEvent::MouseMove) {
 			if ((static_cast<QMouseEvent *>(event)->pos() - m_hold_at).manhattanLength()

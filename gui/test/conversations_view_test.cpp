@@ -112,7 +112,7 @@ static size_t big_page(const char *line, char *reply, size_t cap)
 
 /* DRAFTS AND MUTES, sec 1766: what waits to be sent to bob and how long dan's
  * is, and whether bob and the family are muted. */
-static int drafts_wait, bob_muted, many_muted, bob_typing, family_typing;
+static int drafts_wait, drafts_blank, bob_muted, many_muted, bob_typing, family_typing;
 
 /* DAN WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk, item 5). */
 static int dan_asked;
@@ -127,6 +127,11 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list draft 0"))
 		return (size_t)snprintf(reply, cap, drafts_wait ? "ok 3 0 chat/bob,7,12 chat/dan,8,4000 note/x,9,3\n"
 		                                               : "ok 0 0\n");
+	/* BLANK, sec 2079: bob's a line end and a space, dan's nothing. */
+	if (drafts_blank && !strcmp(line, "get draft chat/bob 0"))
+		return (size_t)snprintf(reply, cap, "ok 7 2 0 %%0a%%20\n");
+	if (drafts_blank && !strcmp(line, "get draft chat/dan 0"))
+		return (size_t)snprintf(reply, cap, "ok none\n");
 	if (!strcmp(line, "get draft chat/bob 0"))
 		return (size_t)snprintf(reply, cap, "ok 7 12 0 I'll%%20be%%20late\n");
 	if (!strcmp(line, "get draft chat/dan 0"))
@@ -410,6 +415,13 @@ int main(int argc, char **argv)
 	              && !v.shown().value(1).contains("typing"),
 	      "somebody typing in family was not said on its row, or said on another");
 	family_typing = 0;
+	/* A DRAFT OF NOTHING, sec 2079: listed, but no words wait there, and
+	 * the row says what was last said, not "Draft:". */
+	drafts_blank = 1;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- see you at 8 -- 23:50 (2 unread)"
+	              && !v.shown().value(2).contains("Draft"),
+	      "an empty draft was shown as one");
+	drafts_blank = 0;
 	drafts_wait = 0;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- see you at 8 -- 23:50 (2 unread)",
 	      "a draft sent or let go was still shown");
