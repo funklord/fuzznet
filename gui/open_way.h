@@ -46,6 +46,8 @@
 #include <functional>
 #include <utility>
 
+#include "../wire/drawable.h"
+
 /* WHAT IS DONE WITH THE COPY. */
 enum fzn_open_how { FZN_OPEN_VIEW = 1, FZN_OPEN_SHARE = 2 };
 
@@ -74,7 +76,8 @@ inline bool fzn_can_open_file(int how) { return how == FZN_OPEN_VIEW || static_c
  * A file that is there and cannot be read is refused, as "a file that
  * could not be looked at"; one that is not there (asked for, not yet
  * written; a phone's content:// target this build cannot read) is judged
- * by its names. */
+ * by its names. And by the desktop's own program for its type (sec 2071):
+ * one that runs what it is handed is refused whatever the type. */
 inline QString fzn_open_runs_by_name(const QString &name)
 {
 	/* WINDOWS DROPS A TRAILING DOT OR SPACE, so "setup.exe." runs as an .exe. */
@@ -83,6 +86,12 @@ inline QString fzn_open_runs_by_name(const QString &name)
 		leaf.chop(1);
 	if (leaf.isEmpty())
 		return QString();
+	/* A NAME THAT HIDES ITS ENDING, sec 2071: "report<U+202E>fdp.xbap" is
+	 * drawn as about "reportpabx.pdf", so what it seems to be is not what
+	 * opens it. Whatever it ends in, it is not opened. */
+	const QByteArray utf8 = leaf.toUtf8();
+	if (fzn_text_hides((const unsigned char *)utf8.constData(), (size_t)utf8.size()))
+		return QObject::tr("a file whose name hides how it ends");
 	const QString ext = leaf.contains(QLatin1Char('.')) ? leaf.section(QLatin1Char('.'), -1) : QString();
 	static const QStringList launchers = { QStringLiteral("desktop"), QStringLiteral("kdelnk"),
 		                               QStringLiteral("lnk"), QStringLiteral("pif"), QStringLiteral("url") };
@@ -93,9 +102,17 @@ inline QString fzn_open_runs_by_name(const QString &name)
 		QStringLiteral("jse"), QStringLiteral("wsf"),  QStringLiteral("wsh"), QStringLiteral("hta"),
 		QStringLiteral("command"), QStringLiteral("reg")
 	};
+	/* WHAT WINE STARTS, sec 2071: a desktop with Wine opens an XAML browser
+	 * application, a ClickOnce manifest or its reference, and loose XAML by
+	 * "wine start" (its wine-extension-*.desktop; fuzzypickles,
+	 * 20261225T1436Z); and Java Web Start's launcher, .jnlp, which
+	 * fetches a program and runs it (20261225T1506Z). */
 	static const QStringList programs = { QStringLiteral("exe"), QStringLiteral("com"), QStringLiteral("scr"),
 		                              QStringLiteral("cpl"), QStringLiteral("jar"), QStringLiteral("appimage"),
-		                              QStringLiteral("run"), QStringLiteral("bin"), QStringLiteral("app") };
+		                              QStringLiteral("run"), QStringLiteral("bin"), QStringLiteral("app"),
+		                              QStringLiteral("xbap"), QStringLiteral("application"),
+		                              QStringLiteral("appref-ms"), QStringLiteral("xaml"),
+		                              QStringLiteral("jnlp") };
 	static const QStringList installers = { QStringLiteral("msi"), QStringLiteral("msp"), QStringLiteral("apk"),
 		                                QStringLiteral("deb"), QStringLiteral("rpm"), QStringLiteral("pkg") };
 	if (launchers.contains(ext))
@@ -127,7 +144,9 @@ inline QString fzn_open_runs_by_type(const QMimeType &type)
 		QStringLiteral("application/x-ms-ne-executable"), QStringLiteral("application/x-msdos-program"),
 		QStringLiteral("application/java-archive"),   QStringLiteral("application/x-java-archive"),
 		QStringLiteral("application/x-appimage"),     QStringLiteral("application/vnd.appimage"),
-		QStringLiteral("application/x-iso9660-appimage")
+		QStringLiteral("application/x-iso9660-appimage"), QStringLiteral("application/x-ms-xbap"),
+		QStringLiteral("application/x-ms-application"), QStringLiteral("application/xaml+xml"),
+		QStringLiteral("application/x-java-jnlp-file")
 	};
 	static const QStringList scripts = { QStringLiteral("application/x-shellscript"),
 		                             QStringLiteral("application/x-bat"), QStringLiteral("application/x-csh") };
@@ -137,6 +156,9 @@ inline QString fzn_open_runs_by_type(const QMimeType &type)
 	names.prepend(type.name());
 	names += type.aliases();
 	for (const QString &n : names) {
+		/* A TYPE WINE MADE for an ending it opens, sec 2071. */
+		if (n.startsWith(QLatin1String("application/x-wine-extension-")))
+			return QObject::tr("a program");
 		if (launchers.contains(n))
 			return QObject::tr("a launcher");
 		if (installers.contains(n))
@@ -148,6 +170,166 @@ inline QString fzn_open_runs_by_type(const QMimeType &type)
 			return type.inherits(QStringLiteral("text/plain")) ? QObject::tr("a script") : QObject::tr("a program");
 	}
 	return QString();
+}
+
+/* THE DESKTOP'S OWN PROGRAM FOR A TYPE, sec 2071, as xdg-open finds it:
+ * the [Default Applications] of each mimeapps.list -- the configuration
+ * folders, then the applications folders -- and else the first of each
+ * folder's mimeinfo.cache. Its desktop entry's id, and the entry's Exec;
+ * empty where the desktop names none. */
+struct fzn_open_handler {
+	QString id, exec;
+};
+
+inline QStringList fzn_open_xdg_dirs(const char *home_var, const char *home_rel, const char *dirs_var,
+                                     const char *dirs_default)
+{
+	QStringList out;
+	QString home = qEnvironmentVariable(home_var);
+	if (home.isEmpty() && !qEnvironmentVariable("HOME").isEmpty())
+		home = qEnvironmentVariable("HOME") + QLatin1Char('/') + QLatin1String(home_rel);
+	if (!home.isEmpty())
+		out << home;
+	QString dirs = qEnvironmentVariable(dirs_var);
+	if (dirs.isEmpty())
+		dirs = QLatin1String(dirs_default);
+	for (const QString &d : dirs.split(QLatin1Char(':'), Qt::SkipEmptyParts))
+		out << d;
+	return out;
+}
+
+/* THE ENTRIES OF ONE KEY of one group of an XDG file, read by hand: a
+ * desktop entry's values are not QSettings' (a `;` list, escapes). */
+inline QString fzn_open_xdg_value(const QString &file, const QString &group, const QString &key)
+{
+	QFile f(file);
+	if (!f.open(QIODevice::ReadOnly))
+		return QString();
+	bool in = false;
+	while (!f.atEnd()) {
+		const QString line = QString::fromUtf8(f.readLine()).trimmed();
+		if (line.startsWith(QLatin1Char('['))) {
+			in = line == QLatin1Char('[') + group + QLatin1Char(']');
+			continue;
+		}
+		if (!in || line.startsWith(QLatin1Char('#')))
+			continue;
+		const int eq = line.indexOf(QLatin1Char('='));
+		if (eq > 0 && line.left(eq).trimmed() == key)
+			return line.mid(eq + 1).trimmed();
+	}
+	return QString();
+}
+
+inline fzn_open_handler fzn_open_default_handler(const QString &type)
+{
+	fzn_open_handler out;
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID) && !defined(Q_OS_DARWIN)
+	const QStringList config = fzn_open_xdg_dirs("XDG_CONFIG_HOME", ".config", "XDG_CONFIG_DIRS", "/etc/xdg");
+	QStringList apps;
+	for (const QString &d : fzn_open_xdg_dirs("XDG_DATA_HOME", ".local/share", "XDG_DATA_DIRS",
+	                                          "/usr/local/share:/usr/share"))
+		apps << d + QLatin1String("/applications");
+	QStringList lists;
+	for (const QString &d : config)
+		lists << d + QLatin1String("/mimeapps.list");
+	for (const QString &d : apps)
+		lists << d + QLatin1String("/mimeapps.list");
+	for (const QString &l : lists) {
+		const QString ids = fzn_open_xdg_value(l, QStringLiteral("Default Applications"), type);
+		out.id = ids.section(QLatin1Char(';'), 0, 0).trimmed();
+		if (!out.id.isEmpty())
+			break;
+	}
+	for (int i = 0; out.id.isEmpty() && i < apps.size(); i++)
+		out.id = fzn_open_xdg_value(apps[i] + QLatin1String("/mimeinfo.cache"), QStringLiteral("MIME Cache"), type)
+		                 .section(QLatin1Char(';'), 0, 0)
+		                 .trimmed();
+	if (out.id.isEmpty())
+		return out;
+	/* AN ID WITH A `-` MAY NAME A SUBFOLDER: "wine-extension-x.desktop"
+	 * is wine/extension-x.desktop as well as itself. */
+	for (const QString &d : apps) {
+		QString path = d + QLatin1Char('/') + out.id;
+		if (!QFile::exists(path)) {
+			QString sub = out.id;
+			int at = sub.indexOf(QLatin1Char('-'));
+			while (at > 0 && !QFile::exists(path)) {
+				sub[at] = QLatin1Char('/');
+				path = d + QLatin1Char('/') + sub;
+				at = sub.indexOf(QLatin1Char('-'), at + 1);
+			}
+		}
+		if (QFile::exists(path)) {
+			out.exec = fzn_open_xdg_value(path, QStringLiteral("Desktop Entry"), QStringLiteral("Exec"));
+			break;
+		}
+	}
+#else
+	Q_UNUSED(type);
+#endif
+	return out;
+}
+
+/* WHETHER THAT PROGRAM RUNS WHAT IT IS GIVEN, sec 2071: an entry Wine made
+ * (wine-extension-*, "wine start"), or one whose command -- past `env` and
+ * its settings -- is Wine, Mono, .NET or Java's launcher. A viewer for a
+ * type is none of those. */
+inline bool fzn_open_handler_runs(const fzn_open_handler &h)
+{
+	if (h.id.startsWith(QLatin1String("wine-")) || h.id.startsWith(QLatin1String("wine/")))
+		return true;
+	QStringList words = h.exec.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+	while (!words.isEmpty()
+	       && (words.first() == QLatin1String("env") || words.first().contains(QLatin1Char('='))))
+		words.removeFirst();
+	if (words.isEmpty())
+		return false;
+	QString program = words.first();
+	program.remove(QLatin1Char('"'));
+	program = program.section(QLatin1Char('/'), -1);
+	static const QStringList runners = { QStringLiteral("wine"),      QStringLiteral("wine64"),
+		                             QStringLiteral("wine-stable"), QStringLiteral("wine64-stable"),
+		                             QStringLiteral("wine-development"), QStringLiteral("wine-staging"),
+		                             QStringLiteral("mono"),      QStringLiteral("dotnet"),
+		                             QStringLiteral("java"),      QStringLiteral("javaws"),
+		                             QStringLiteral("proton") };
+	return runners.contains(program) || program.startsWith(QLatin1String("wine"));
+}
+
+/* A TYPE THE DESKTOP OPENS WITH SUCH A PROGRAM, said as one; the type and
+ * its aliases asked, as xdg-open asks. */
+inline QString fzn_open_runs_by_handler(const QMimeType &type)
+{
+	if (!type.isValid())
+		return QString();
+	QStringList names = type.aliases();
+	names.prepend(type.name());
+	for (const QString &n : names)
+		if (fzn_open_handler_runs(fzn_open_default_handler(n)))
+			return QObject::tr("a program");
+	return QString();
+}
+
+/* A TYPE A VIEWER READS, by content: a picture, a sound, a film, or a
+ * document (PDF, PostScript, the office formats, an e-book, RTF). Plain
+ * text is none: with the executable bit a shell runs it. */
+inline bool fzn_open_viewed_kind(const QMimeType &type)
+{
+	if (!type.isValid())
+		return false;
+	const QString n = type.name();
+	if (n.startsWith(QLatin1String("image/")) || n.startsWith(QLatin1String("audio/"))
+	    || n.startsWith(QLatin1String("video/")))
+		return n != QLatin1String("image/svg+xml");
+	static const QStringList documents = {
+		QStringLiteral("application/pdf"), QStringLiteral("application/postscript"),
+		QStringLiteral("application/msword"), QStringLiteral("application/rtf"),
+		QStringLiteral("application/epub+zip"), QStringLiteral("application/vnd.ms-excel"),
+		QStringLiteral("application/vnd.ms-powerpoint")
+	};
+	return documents.contains(n) || n.startsWith(QLatin1String("application/vnd.oasis.opendocument."))
+	       || n.startsWith(QLatin1String("application/vnd.openxmlformats-officedocument."));
 }
 
 /* THE FIRST BYTES: an ELF or PE program, a #! script, a desktop entry
@@ -191,6 +373,8 @@ inline QString fzn_open_runs(const QString &path, const QString &name)
 	const QMimeDatabase mime;
 	for (const QMimeType &type : mime.mimeTypesForFileName(name)) {
 		kind = fzn_open_runs_by_type(type);
+		if (kind.isEmpty())
+			kind = fzn_open_runs_by_handler(type);
 		if (!kind.isEmpty())
 			return kind;
 	}
@@ -203,14 +387,18 @@ inline QString fzn_open_runs(const QString &path, const QString &name)
 			return kind;
 		for (const QMimeType &type : mime.mimeTypesForFileName(info.fileName())) {
 			kind = fzn_open_runs_by_type(type);
+			if (kind.isEmpty())
+				kind = fzn_open_runs_by_handler(type);
 			if (!kind.isEmpty())
 				return kind;
 		}
 		if (!info.exists())
 			return QString();
-		if (info.isExecutable() && !info.isDir())
-			return QObject::tr("a program");
 	}
+	/* THE EXECUTABLE BIT, judged with what the file is (sec 2071): on a
+	 * vfat or NTFS mount every file has it, so taken alone no picture
+	 * opened there (fuzzypickles, 20261225T1506Z). */
+	const bool exec_bit = !path.startsWith(QLatin1String("content:")) && info.isExecutable() && !info.isDir();
 	QFile file(path);
 	if (!file.open(QIODevice::ReadOnly))
 		return path.startsWith(QLatin1String("content:")) ? QString()
@@ -219,7 +407,24 @@ inline QString fzn_open_runs(const QString &path, const QString &name)
 	kind = fzn_open_runs_by_bytes(head);
 	if (!kind.isEmpty())
 		return kind;
-	return fzn_open_runs_by_type(mime.mimeTypeForData(head));
+	/* WHAT THE DESKTOP'S OPENER WILL TAKE IT FOR: by its name and bytes
+	 * both, as xdg-open asks, so its own program is judged too (sec 2071). */
+	const QMimeType by_data = mime.mimeTypeForData(head);
+	kind = fzn_open_runs_by_type(by_data);
+	if (kind.isEmpty())
+		kind = fzn_open_runs_by_handler(by_data);
+	if (kind.isEmpty() && !path.startsWith(QLatin1String("content:"))) {
+		const QMimeType opened = mime.mimeTypeForFile(info);
+		kind = fzn_open_runs_by_type(opened);
+		if (kind.isEmpty())
+			kind = fzn_open_runs_by_handler(opened);
+	}
+	/* A FILE MARKED TO RUN whose bytes are no picture, sound, film or
+	 * document a viewer reads -- plain text included, which a shell runs
+	 * as a script -- is a program. */
+	if (kind.isEmpty() && exec_bit && !fzn_open_viewed_kind(by_data))
+		kind = QObject::tr("a program");
+	return kind;
 }
 
 /* WHY IT WAS NOT OPENED, in words a person can act on. */

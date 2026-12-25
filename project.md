@@ -102734,3 +102734,87 @@ whichever is answered, the alarm's table read back without its empty slots); `me
 `cli-disowned-unsaid`, `gui-disowned-unsaid`, `disown-hole-left`), each caught by hand; three
 repointed at the lines that gained a site or a word (`line-told-refused`, `cli-taken-out-as-yours`,
 `export-binary-unrouted`).
+
+## 2071. A file's name shows how it ends, what Wine starts is not opened, and a photo taken while a file goes waits, 2026-12-25 {#name-shows-its-ending}
+
+Status:  settled 2026-12-25
+Decides: name-shows-its-ending
+
+fuzzypickles' reading of 993d1f86 (inbox 20261225T1436Z), three findings, two of them
+security.
+
+**A file's name could hide how it ends.** Sec 1822 held a received name to drawable text --
+no control a terminal acts on -- and nothing more, so `fzn_attachment_parse` read
+`10 report<U+202E>fdp.xbap`, which a view following the override draws as about
+`10 reportpabx.pdf`, beside Open. Contact names refused such characters already (sec 2037).
+**Now `wire/drawable.h` has the rule too, `fzn_text_hides`**: the direction marks (U+200E/F,
+U+061C), embeddings and overrides (U+202A..E), isolates (U+2066..9), and everything else that
+draws nothing -- Unicode's format characters (Cf) as `contact.c` lists them, the line and
+paragraph separators, the two Hangul fillers -- with the zero-width joiner between two
+pictures and a flag's tags passing, as emoji are written. **A reference refuses a name holding
+one, written or read** (`name_carried`). Refused, not cleaned, as sec 794 refuses what it will
+not carry: a line whose reference fails to parse shows as its words, never as a file to open.
+Text written right to left (Hebrew, Arabic) needs none of them and passes.
+
+**A sender's own file named so is sent under its name without them**
+(`fzn_attachment_name_shown`, in the same step that shortens a name past 64 bytes), and said
+as sent: "Sent 10 reportfdp.txt". The joiner inside an emoji stays where it joins.
+
+**And `fzn_open_runs_by_name` refuses such a name whatever it ends in**, "a file whose name
+hides how it ends": the one way to Open is asked for files that came by no reference too --
+the library's, a name saved by hand.
+
+Not changed: `fzn_text_drawable` itself, which also holds sticker descriptions (sec 1822).
+A description is words, where a right-to-left writer may need a mark, and is drawn beside no
+Open; holding it to this rule is a question for whoever next touches stickers, not taken here.
+`contact.c` keeps its own copy of the table, as it judges a joiner by the whole name; one table
+for both is a tidy-up, not a fault.
+
+**What Wine starts was opened.** Sec 2038's list knew the scripts, `.url` and the
+installers, and not what a desktop with Wine opens by `wine start` through the
+`wine-extension-*.desktop` entries it writes: `.xbap`, `.application`, `.appref-ms`,
+`.xaml`. **They are in the list now, as programs**, with their MIME types
+(`application/x-ms-xbap`, `application/x-ms-application`, `application/xaml+xml`) and any type
+Wine made itself (`application/x-wine-extension-*`). **And Open asks the desktop which program
+would take the file** (`fzn_open_runs_by_handler`), for the types its name and its bytes give,
+as xdg-open finds it: each `mimeapps.list`'s `[Default Applications]` -- the configuration
+folders, then the applications folders -- else the first of each `mimeinfo.cache`. A
+program Wine made (`wine-*` ids) or one whose command, past `env` and its settings, is Wine,
+Mono, .NET or Java's launcher refuses the file as "a program", whatever its type: a PDF a
+desktop gave to a Windows reader under Wine is not opened. Read from the files and not by
+running `xdg-mime`, which is a shell script per Open; on Android and macOS nothing is read,
+the host's way or the platform deciding there. Not followed: a desktop's own
+`<desktop>-mimeapps.list` and KDE's older `profilerc`, which none of ours uses -- a desktop
+that does is a gap here.
+
+**Two more, fuzzypickles 20261225T1506Z.** `.jnlp`, Java Web Start's launcher, which fetches a
+program and runs it, is in the list with `application/x-java-jnlp-file`. **And the executable
+bit is judged with what the file is**: sec 2038 took the bit alone for a program, and on a
+vfat or NTFS mount every file has it, so no picture opened there. Now the bit refuses a file
+only where its bytes are no picture, sound, film or document a viewer reads (by the MIME
+database's type for the content: `image/`, `audio/`, `video/` but SVG, PDF, PostScript, the
+office formats, EPUB, RTF) -- plain text stays refused, a shell running it as a script -- and
+content that is itself runnable is refused by its bytes before the bit is asked.
+
+**A photo taken while another file went was lost.** `take_photo` dropped what `send_file_to`
+answered, so a photo taken while a file was being sent was told to wait and was then in no
+list. **What the person makes here -- a photo, a recording -- now waits in a list of its own**
+(`send_after`, `m_waiting`), said ("snap.txt will be sent after the file being sent."), and
+goes once nothing is being sent and no batch is left, to the conversation it was made in. A
+recording was refused the same way, and kept; it waits now too. A Stop stops the file it was
+pressed for, not what was made after it.
+
+**Tests, failing at master**: `attachment_test`, seven names refused (U+202E, U+200F,
+U+2067, U+202A, U+200B, U+061C, and U+202E written), an emoji with its joiner and a Hebrew
+name read; `attachment_fuzz` draws its names from the new rule. `conversation_view_test`:
+the four Wine endings refused by name; a PDF whose default is `wine-extension-pdf.desktop`,
+`env WINEPREFIX=... wine-stable start`, or `mono` refused, and one given to a viewer opened
+(the test's own `XDG_CONFIG_HOME` and `XDG_DATA_HOME`); a name with U+202E refused by
+`fzn_open_runs_by_name`, a Hebrew one not; a sender's file named with U+202E sent as
+`10 reportfdp.txt`; a photo taken while a file is sent sent after it; a JPEG with the
+executable bit opened, words a shell runs with it refused, `.jnlp` refused.
+**Sabotage**: `attachment-name-hiding-read`, `drawable-overrides-seen`,
+`attachment-own-name-hiding-kept`, `open-runs-wine-endings-unknown`,
+`open-runs-handler-unasked`, `open-runs-handler-command-unread`,
+`photo-while-sending-dropped`, `open-runs-exec-bit-alone`, each applied by hand and caught;
+`open-runs-exec-bit-unread` moved to the new site.

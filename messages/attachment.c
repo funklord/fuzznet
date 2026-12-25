@@ -30,8 +30,11 @@ static int name_carried(const char *name, size_t len)
 		if (c == '/' || c == '\\')
 			return 0;
 	}
-	/* DRAWABLE, sec 1822: C1 and malformed UTF-8 too, which a terminal acts on. */
-	return fzn_text_drawable((const unsigned char *)name, len);
+	/* DRAWABLE, sec 1822: C1 and malformed UTF-8 too, which a terminal acts
+	 * on. AND SHOWN AS IT IS, sec 2071: nothing that turns the direction of
+	 * writing or draws nothing, which could show "fdp.xbap" as "pabx.pdf". */
+	return fzn_text_drawable((const unsigned char *)name, len)
+	       && !fzn_text_hides((const unsigned char *)name, len);
 }
 
 static int nibble(char c)

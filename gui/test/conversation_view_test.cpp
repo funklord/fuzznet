@@ -1485,7 +1485,10 @@ int main(int argc, char **argv)
 		const char *by_name[] = { "run.sh",   "setup.exe", "go.bat",      "go.cmd", "x.com",
 			                  "x.msi",    "x.jar",     "x.AppImage",  "x.run",  "x.bin",
 			                  "x.apk",    "x.deb",     "x.rpm",       "x.scr",  "Setup.EXE.",
-			                  "a.lnk",    "b.ps1",     "old.kdelnk",  "tool.py" };
+			                  "a.lnk",    "b.ps1",     "old.kdelnk",  "tool.py",
+			                  /* WHAT WINE STARTS (sec 2071). */
+			                  "app.xbap", "deploy.application", "page.xaml", "go.appref-ms",
+			                  "start.jnlp" };
 		for (const char *name : by_name)
 			CHECK(sent(name, jpeg, 0) && !d.line_act(0, "Open") && opened().isEmpty() && !last_file[0]
 			              && d.status().contains(" was not opened: it is "),
@@ -1498,6 +1501,8 @@ int main(int argc, char **argv)
 			{ "photo.png", QByteArray("MZ\x90\x00\x03\x00\x00\x00", 8), 0, "a program" },
 			{ "readme.txt", "#!/bin/sh\nid\n", 0, "a script" },
 			{ "list.txt", "milk\neggs\n", 1, "a program" },
+			/* THE BIT WITH WORDS A SHELL RUNS, no #! (sec 2071). */
+			{ "steps.txt", "echo hello\nid\n", 1, "a program" },
 			/* A JAVA PROGRAM IN A ZIP, which the MIME database reads as a zip. */
 			{ "archive.zip", QByteArray("PK\x03\x04", 4) + QByteArray(26, '\0') + "META-INF/MANIFEST.MF", 0,
 			  "a program" },
@@ -1515,6 +1520,12 @@ int main(int argc, char **argv)
 			CHECK(at && !QFile::exists(QString::fromUtf8(at + 1)),
 			      qPrintable(QStringLiteral("the copy of %1, refused, was left to be opened").arg(k.name)));
 		}
+		/* A PICTURE WITH THE EXECUTABLE BIT, as on a vfat or NTFS mount where
+		 * every file has it, still opened (sec 2071, fuzzypickles
+		 * 20261225T1506Z); the bit judged with what the file is. */
+		CHECK(sent("card.jpg", jpeg, 1) && d.line_act(0, "Open") && (settle(d), true)
+		              && opened().endsWith("/card.jpg") && d.status() == "Opened card.jpg.",
+		      "a picture with the executable bit was refused as a program");
 		/* A PICTURE AND A PDF still opened. */
 		CHECK(sent("holiday.jpg", jpeg, 0) && d.line_act(0, "Open") && (settle(d), true)
 		              && opened().endsWith("/holiday.jpg") && d.status() == "Opened holiday.jpg.",
@@ -1522,6 +1533,66 @@ int main(int argc, char **argv)
 		CHECK(sent("report.pdf", "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n", 0) && d.line_act(0, "Open")
 		              && (settle(d), true) && opened().endsWith("/report.pdf") && d.status() == "Opened report.pdf.",
 		      "a PDF was not handed to the desktop's opener");
+		/* WHAT WINE STARTS, BY ITS ENDING ALONE (sec 2071): a desktop whose
+		 * MIME database Wine has filled refuses them by type as well, which
+		 * would answer for the list here. */
+		for (const char *name : { "app.xbap", "deploy.application", "page.xaml", "go.appref-ms", "start.jnlp" })
+			CHECK(fzn_open_runs_by_name(QString::fromUtf8(name)) == "a program",
+			      qPrintable(QStringLiteral("%1 was not known by its ending for a program").arg(name)));
+		/* A NAME THAT HIDES HOW IT ENDS (sec 2071): no reference carries one,
+		 * and the one way on refuses it wherever else it came from -- a
+		 * library's own file, a name saved. */
+		CHECK(fzn_open_runs_by_name(QString::fromUtf8("report\xe2\x80\xae" "fdp.txt"))
+		              == "a file whose name hides how it ends"
+		              && fzn_open_runs_by_name(QString::fromUtf8("\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d.pdf")).isEmpty(),
+		      "a name turned round by U+202E was not refused, or one in Hebrew was");
+		/* BY THE DESKTOP'S PROGRAM FOR ITS TYPE (sec 2071): a PDF the desktop
+		 * opens by Wine -- an entry Wine made, or one whose command is Wine
+		 * past `env` -- is refused; by a viewer, opened. */
+		{
+			QTemporaryDir xdg;
+			const QByteArray had_config = qgetenv("XDG_CONFIG_HOME"), had_data = qgetenv("XDG_DATA_HOME");
+			const bool config_set = qEnvironmentVariableIsSet("XDG_CONFIG_HOME"),
+			           data_set = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+			auto write = [&xdg](const QString &rel, const QByteArray &bytes) {
+				QDir().mkpath(QFileInfo(xdg.filePath(rel)).absolutePath());
+				QFile f(xdg.filePath(rel));
+				return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+			};
+			qputenv("XDG_CONFIG_HOME", xdg.filePath("config").toUtf8());
+			qputenv("XDG_DATA_HOME", xdg.filePath("data").toUtf8());
+			const QByteArray pdf = "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n";
+			struct { const char *id, *exec; bool runs; } handlers[] = {
+				{ "wine-extension-pdf.desktop", "env WINEPREFIX=\"/p\" wine start /ProgIDOpen pdffile %f", true },
+				{ "reader.desktop", "env WINEPREFIX=\"/p\" wine-stable start /ProgIDOpen AcroExch.Document %f", true },
+				{ "reader.desktop", "mono /opt/reader/reader.exe %f", true },
+				{ "reader.desktop", "atril %U", false },
+			};
+			for (const auto &h : handlers) {
+				CHECK(write("config/mimeapps.list", QByteArray("[Default Applications]\napplication/pdf=") + h.id + ";\n")
+				              && write(QStringLiteral("data/applications/%1").arg(h.id),
+				                       QByteArray("[Desktop Entry]\nType=Application\nExec=") + h.exec + "\n"),
+				      "no desktop to ask");
+				/* REFUSED BY ITS NAME'S TYPE, before it is asked for. */
+				desktop.setSource(QUrl());
+				const bool asked = sent("report.pdf", pdf, 0) && d.line_act(0, "Open") && (settle(d), true);
+				if (h.runs)
+					CHECK(!asked && opened().isEmpty() && !last_file[0]
+					              && d.status().startsWith("report.pdf was not opened: it is a program"),
+					      qPrintable(QStringLiteral("a PDF the desktop opens by \"%1\" was handed to it").arg(h.exec)));
+				else
+					CHECK(asked && d.status() == "Opened report.pdf.",
+					      "a PDF the desktop opens with a viewer was not opened");
+			}
+			if (config_set)
+				qputenv("XDG_CONFIG_HOME", had_config);
+			else
+				qunsetenv("XDG_CONFIG_HOME");
+			if (data_set)
+				qputenv("XDG_DATA_HOME", had_data);
+			else
+				qunsetenv("XDG_DATA_HOME");
+		}
 		/* THE HOST'S WAY refused alike; Share handed on. */
 		fzn_on_open_file([&](int h, const QString &p, const QString &) {
 			handed++;
@@ -3032,6 +3103,16 @@ int main(int argc, char **argv)
 			last_add[0] = '\0';
 			CHECK(settled(f, f.take_offer()) && strstr(last_add, " snap.txt") && QFile::exists(snap),
 			      "a photo offered again was not sent, or the host's file was taken");
+			/* TAKEN WHILE ANOTHER FILE IS BEING SENT (sec 2071, fuzzypickles
+			 * 20261225T1436Z): it waits, said, and goes after -- it was told
+			 * to wait and then was in no list. */
+			sent_names.clear();
+			const bool sending = f.send_file(file("first.txt", "sent before the photo")) && f.working();
+			const bool waits = f.take_photo() && f.status() == "snap.txt will be sent after the file being sent.";
+			CHECK(sending && waits
+			              && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
+			              && sent_names == "first.txt snap.txt " && strstr(last_add, " snap.txt"),
+			      "a photo taken while a file was being sent was not sent after it");
 			f.on_take_photo(nullptr);
 		}
 		/* A PHONE'S NAME PAST 64 BYTES (fuzzypickles' walk): sent under its
@@ -3047,6 +3128,19 @@ int main(int argc, char **argv)
 		                                           "bryggan i solne.jpg")
 		              && fzn_attachment_name(QStringLiteral("short.jpg")) == QStringLiteral("short.jpg"),
 		      "a name was cut inside a character or past 64 bytes, or one that fit was changed");
+		/* A SENDER'S OWN FILE NAMED TO HIDE ITS ENDING (sec 2071): sent under
+		 * its name without what draws nothing or turns the writing, said as
+		 * sent; an emoji's joiner kept, Hebrew as it is. */
+		CHECK(settled(f, f.send_file(file("10 report\xe2\x80\xae" "fdp.txt", "words")))
+		              && strstr(last_add, " 10%20reportfdp.txt") && f.status().startsWith("Sent 10 reportfdp.txt,"),
+		      "a file named with U+202E was refused, or sent with it");
+		CHECK(fzn_attachment_name(QString::fromUtf8("a\xe2\x81\xa7" "b\xe2\x80\x8b" "c.pdf")) == "abc.pdf"
+		              && fzn_attachment_name(QString::fromUtf8("\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9.jpg"))
+		                         == QString::fromUtf8("\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9.jpg")
+		              && fzn_attachment_name(QString::fromUtf8("x\xe2\x80\x8d.jpg")) == "x.jpg"
+		              && fzn_attachment_name(QString::fromUtf8("\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d.pdf"))
+		                         == QString::fromUtf8("\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d.pdf"),
+		      "what hides was not left out of a name sent, or an emoji's joiner or Hebrew was");
 		CHECK(QFile(dir.filePath("beach.jpg")).size() == large.size() && fixture("video.mov") == video,
 		      "what was sent was changed where it lies");
 		sends_to_look_at = 0;

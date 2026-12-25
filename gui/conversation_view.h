@@ -489,6 +489,12 @@ private:
 		QStringList again;          /* the paths of those, to send again */
 	} m_batch;
 	bool m_from_batch = false;
+	/* MADE HERE WHILE ANOTHER FILE WENT -- a photo, a recording -- each
+	 * with its conversation, sent in turn after it (sec 2071). */
+	QList<QPair<QString, QString>> m_waiting;
+	bool m_waiting_look = false;
+	bool send_after(const QString &conversation, const QString &path);
+	void send_waiting();
 	void begin_batch(const QString &conversation, const QStringList &paths);
 	void send_next_file();
 	void sent_one(const QString &conversation, const QString &from, const QString &name, const QString &why,

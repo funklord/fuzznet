@@ -21,6 +21,8 @@
 
 #include <qtkit/qtkit_picked.h>
 
+#include "../wire/drawable.h"
+
 #include <functional>
 
 
@@ -146,6 +148,29 @@ inline QString fzn_picked_shown(const QString &path)
 	return path.startsWith(QLatin1String("content:")) ? qtkit_picked_name(path) : path;
 }
 
+/* WHAT DRAWS NOTHING OR TURNS THE WRITING LEFT OUT, sec 2071: a reference
+ * refuses a name holding one, and a sender's own file named so -- by
+ * whatever made it -- is sent under its name without them, said as the
+ * shortened one is. The joiner inside an emoji stays where it joins. */
+inline QString fzn_attachment_name_shown(const QString &name)
+{
+	const QByteArray utf8 = name.toUtf8();
+	if (!fzn_text_hides((const unsigned char *)utf8.constData(), (size_t)utf8.size()))
+		return name;
+	for (int pass = 0; pass < 2; pass++) {
+		QString kept;
+		for (const char32_t c : name.toUcs4()) {
+			const bool emoji = c == 0x200du || (c >= 0xe0020u && c <= 0xe007fu);
+			if (!fzn_cp_unseen((uint32_t)c) || (emoji && pass == 0))
+				kept += QString::fromUcs4(&c, 1);
+		}
+		const QByteArray k = kept.toUtf8();
+		if (!fzn_text_hides((const unsigned char *)k.constData(), (size_t)k.size()))
+			return kept;
+	}
+	return QString();
+}
+
 /* THE NAME A FILE IS SENT UNDER, within the 64 bytes a reference carries
  * (messages/attachment.h): a phone names a photograph past that, and the
  * send was refused as "a name too long?" (fuzzypickles' walk). Shortened
@@ -153,8 +178,9 @@ inline QString fzn_picked_shown(const QString &path)
  * not cleaned unseen on the way: the end of the stem goes, whole
  * characters at a time, and the extension stays, so the receiver still
  * sees what kind of file it is. A name that fits is as it was. */
-inline QString fzn_attachment_name(const QString &name, int max_bytes = 64)
+inline QString fzn_attachment_name(const QString &given, int max_bytes = 64)
 {
+	const QString name = fzn_attachment_name_shown(given);
 	if (name.toUtf8().size() <= max_bytes)
 		return name;
 	const int dot = name.lastIndexOf(QLatin1Char('.'));

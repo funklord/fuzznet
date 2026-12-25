@@ -4150,7 +4150,7 @@ bool fzn_conversation_view::send_voice()
 		return false;
 	}
 	f.close();
-	return send_file_to(m_contact, path);
+	return send_after(m_contact, path);
 }
 
 /* A VOICE MESSAGE HERE WHOLE, that this device can play. */
@@ -4170,9 +4170,48 @@ bool fzn_conversation_view::take_photo()
 	QPointer<fzn_conversation_view> self(this);
 	m_take_photo([self, to](const QString &path) {
 		if (self && !path.isEmpty())
-			(void)self->send_file_to(to, path);
+			(void)self->send_after(to, path);
 	});
 	return true;
+}
+
+/* SENT NOW, OR AFTER THE FILE BEING SENT, sec 2071: what the person made
+ * here -- a photo taken, a recording -- while another file went was told
+ * to wait and was then in no list (fuzzypickles, 20261225T1436Z). It waits
+ * in its own, said, and goes once nothing is being sent; a Stop stops the
+ * file it was for, not what was made after it. */
+bool fzn_conversation_view::send_after(const QString &conversation, const QString &path)
+{
+	if (conversation.isEmpty() || path.isEmpty())
+		return false;
+	if (!m_sending->running() && m_to_send.isEmpty() && m_waiting.isEmpty())
+		return send_file_to(conversation, path);
+	m_waiting.append(qMakePair(conversation, path));
+	/* SAID, and so told the host's log. */
+	m_notice->say(tr("%1 will be sent after the file being sent.").arg(qtkit_picked_name(path)));
+	send_waiting();
+	return true;
+}
+
+/* THE NEXT THAT WAITS, once nothing is being sent and no batch is left. */
+void fzn_conversation_view::send_waiting()
+{
+	if (m_waiting.isEmpty())
+		return;
+	if (m_sending->running() || !m_to_send.isEmpty()) {
+		/* ONE LOOK AT A TIME, however many wait. */
+		if (m_waiting_look)
+			return;
+		m_waiting_look = true;
+		QTimer::singleShot(100, this, [this]() {
+			m_waiting_look = false;
+			send_waiting();
+		});
+		return;
+	}
+	const QPair<QString, QString> next = m_waiting.takeFirst();
+	(void)send_file_to(next.first, next.second);
+	send_waiting();
 }
 
 bool fzn_conversation_view::voice_here(int row) const

@@ -13,6 +13,7 @@
 #define FZN_WIRE_DRAWABLE_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* 1 when `t`, `n` bytes, is drawable; 0 otherwise. Empty is drawable. */
 static inline int fzn_text_drawable(const unsigned char *t, size_t n)
@@ -50,6 +51,90 @@ static inline int fzn_text_drawable(const unsigned char *t, size_t n)
 		i += 1u + need;
 	}
 	return 1;
+}
+
+/*
+ * WHAT A NAME SHOWN BESIDE AN ACTION MAY NOT HOLD, sec 2071: what turns the
+ * direction of writing -- the marks (U+200E/F, U+061C), embeddings and
+ * overrides (U+202A..E) and isolates (U+2066..9) -- and everything else
+ * that draws nothing: Unicode's format characters (Cf) as contact names
+ * refuse them (contact.c, sec 2037), the line and paragraph separators and
+ * the two Hangul fillers. A file sent as "10 report<U+202E>fdp.xbap" is
+ * drawn as about "10 reportpabx.pdf", beside Open (fuzzypickles,
+ * 20261225T1436Z). The zero-width joiner between two pictures and a
+ * flag's tags after the black flag are how emoji are written, and pass.
+ */
+static inline int fzn_cp_unseen(uint32_t c)
+{
+	return c == 0xadu || (c >= 0x600u && c <= 0x605u) || c == 0x61cu || c == 0x6ddu || c == 0x70fu
+	       || (c >= 0x890u && c <= 0x891u) || c == 0x8e2u || c == 0x180eu || (c >= 0x200bu && c <= 0x200fu)
+	       || c == 0x2028u || c == 0x2029u || (c >= 0x202au && c <= 0x202eu) || (c >= 0x2060u && c <= 0x2064u)
+	       || (c >= 0x2066u && c <= 0x206fu) || c == 0x3164u || c == 0xfeffu || c == 0xffa0u
+	       || (c >= 0xfff9u && c <= 0xfffbu) || c == 0x110bdu || c == 0x110cdu || (c >= 0x13430u && c <= 0x1343fu)
+	       || (c >= 0x1bca0u && c <= 0x1bca3u) || (c >= 0x1d173u && c <= 0x1d17au) || c == 0xe0001u
+	       || (c >= 0xe0020u && c <= 0xe007fu);
+}
+
+/* A PICTURE AN EMOJI SEQUENCE JOINS, and the presentation selector. */
+static inline int fzn_cp_pictograph(uint32_t c)
+{
+	return (c >= 0x1f000u && c <= 0x1faffu) || (c >= 0x2300u && c <= 0x23ffu) || (c >= 0x2600u && c <= 0x27bfu)
+	       || (c >= 0x2b00u && c <= 0x2bffu) || c == 0xfe0fu;
+}
+
+/* THE CHARACTER AT `t[*i]`, of `n`, and `*i` past it; 0 past the end or on
+ * a byte no well-formed text has there. */
+static inline uint32_t fzn_text_next_cp(const unsigned char *t, size_t n, size_t *i)
+{
+	unsigned c, need, k;
+	uint32_t cp;
+
+	if (*i >= n)
+		return 0u;
+	c = t[*i];
+	if (c < 0x80u) {
+		(*i)++;
+		return c;
+	}
+	need = c >= 0xf0u ? 3u : c >= 0xe0u ? 2u : 1u;
+	cp = c & (0x3fu >> need);
+	if (n - *i <= need) {
+		*i = n;
+		return 0u;
+	}
+	for (k = 1u; k <= need; k++)
+		cp = (cp << 6) | (t[*i + k] & 0x3fu);
+	*i += 1u + need;
+	return cp;
+}
+
+/* 1 when `t`, `n` bytes of drawable text, holds a character
+ * `fzn_cp_unseen` names, outside an emoji's joiner or flag tags. */
+static inline int fzn_text_hides(const unsigned char *t, size_t n)
+{
+	size_t i = 0, ahead;
+	uint32_t prev = 0u, c, next;
+
+	while (i < n) {
+		c = fzn_text_next_cp(t, n, &i);
+		ahead = i;
+		next = fzn_text_next_cp(t, n, &ahead);
+		if (fzn_cp_unseen(c)) {
+			int joined = 0;
+
+			if (c == 0x200du)
+				joined = fzn_cp_pictograph(prev) && fzn_cp_pictograph(next) && next != 0xfe0fu;
+			else if (c >= 0xe0020u && c <= 0xe007eu)
+				joined = (prev == 0x1f3f4u || (prev >= 0xe0020u && prev <= 0xe007eu))
+				         && next >= 0xe0020u && next <= 0xe007fu;
+			else if (c == 0xe007fu)
+				joined = prev >= 0xe0020u && prev <= 0xe007eu;
+			if (!joined)
+				return 1;
+		}
+		prev = c;
+	}
+	return 0;
 }
 
 #endif /* FZN_WIRE_DRAWABLE_H */

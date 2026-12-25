@@ -27631,8 +27631,8 @@ SABOTAGES = [
 	(
 		"attachment-name-terminal-codes",
 		"messages/attachment.c",
-		"\treturn fzn_text_drawable((const unsigned char *)name, len);\n",
-		"\treturn 1;\n",
+		"\treturn fzn_text_drawable((const unsigned char *)name, len)\n",
+		"\treturn 1\n",
 		"a sender names a picture with U+009D and a reader's terminal runs what follows -- sec 1822",
 	),
 	(
@@ -37187,8 +37187,8 @@ SABOTAGES = [
 	(
 		"open-runs-exec-bit-unread",
 		"gui/open_way.h",
-		"\t\tif (info.isExecutable() && !info.isDir())\n",
-		"\t\tif (0 && info.isExecutable() && !info.isDir())\n",
+		"\tif (kind.isEmpty() && exec_bit && !fzn_open_viewed_kind(by_data))\n",
+		"\tif (0 && kind.isEmpty() && exec_bit && !fzn_open_viewed_kind(by_data))\n",
 		"a received file with its executable bit is opened; conversation_view_test -- sec 2038",
 	),
 	(
@@ -37722,6 +37722,62 @@ SABOTAGES = [
 		"\tconst bool forced = add && m_confirm == rule && m_confirm_estate == estate;\n",
 		"\tconst bool forced = false;\n",
 		"the second press on a heavy rule asks again for ever, and the person cannot add it; retention_view_test -- sec 2069",
+	),
+	(
+		"attachment-name-hiding-read",
+		"messages/attachment.c",
+		"\treturn fzn_text_drawable((const unsigned char *)name, len)\n\t       && !fzn_text_hides((const unsigned char *)name, len);\n",
+		"\treturn fzn_text_drawable((const unsigned char *)name, len);\n",
+		"a file's name turned round by U+202E, \"fdp.xbap\" shown as \"pabx.pdf\" beside Open, is read; attachment_test -- sec 2071",
+	),
+	(
+		"drawable-overrides-seen",
+		"wire/drawable.h",
+		"|| c == 0x2028u || c == 0x2029u || (c >= 0x202au && c <= 0x202eu) || (c >= 0x2060u && c <= 0x2064u)\n",
+		"|| c == 0x2028u || c == 0x2029u || (c >= 0x2060u && c <= 0x2064u)\n",
+		"the bidirectional embeddings and overrides, U+202A..E, are taken for characters that show; attachment_test -- sec 2071",
+	),
+	(
+		"attachment-own-name-hiding-kept",
+		"gui/staged_file.h",
+		"\tconst QString name = fzn_attachment_name_shown(given);\n",
+		"\tconst QString name = given;\n",
+		"a sender's own file named with U+202E is refused for its name, not sent without it; conversation_view_test -- sec 2071",
+	),
+	(
+		"open-runs-wine-endings-unknown",
+		"gui/open_way.h",
+		"\t\t                              QStringLiteral(\"xbap\"), QStringLiteral(\"application\"),\n\t\t                              QStringLiteral(\"appref-ms\"), QStringLiteral(\"xaml\"),\n\t\t                              QStringLiteral(\"jnlp\") };\n",
+		"\t\t                              QStringLiteral(\"bin\") };\n",
+		"an .xbap, .application, .appref-ms or .xaml, which a desktop with Wine runs, or a .jnlp is opened; conversation_view_test -- sec 2071",
+	),
+	(
+		"open-runs-handler-unasked",
+		"gui/open_way.h",
+		"\t\tif (fzn_open_handler_runs(fzn_open_default_handler(n)))\n",
+		"\t\tif (0)\n",
+		"a file the desktop opens by Wine is handed to it, its own type being no program; conversation_view_test -- sec 2071",
+	),
+	(
+		"open-runs-handler-command-unread",
+		"gui/open_way.h",
+		"\treturn runners.contains(program) || program.startsWith(QLatin1String(\"wine\"));\n",
+		"\treturn false;\n",
+		"a desktop entry whose command is wine-stable or mono, past env, is taken for a viewer; conversation_view_test -- sec 2071",
+	),
+	(
+		"photo-while-sending-dropped",
+		"gui/conversation_view.cpp",
+		"\tif (!m_sending->running() && m_to_send.isEmpty() && m_waiting.isEmpty())\n\t\treturn send_file_to(conversation, path);\n",
+		"\tif (1)\n\t\treturn send_file_to(conversation, path);\n",
+		"a photo taken while a file is being sent is told to wait and then sent never; conversation_view_test -- sec 2071",
+	),
+	(
+		"open-runs-exec-bit-alone",
+		"gui/open_way.h",
+		"\tif (kind.isEmpty() && exec_bit && !fzn_open_viewed_kind(by_data))\n",
+		"\tif (kind.isEmpty() && exec_bit)\n",
+		"a picture with the executable bit, as every file on a vfat mount has, is refused as a program; conversation_view_test -- sec 2071",
 	),
 ]
 

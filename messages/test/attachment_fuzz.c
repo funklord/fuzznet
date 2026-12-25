@@ -31,6 +31,7 @@
  */
 
 #include "../attachment.h"
+#include "../../wire/drawable.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,7 +69,8 @@ static uint64_t next(void)
 
 /* ONE CHARACTER A NAME MAY HOLD, sec 1822's rule: printable ASCII but `/`
  * and `\`, or UTF-8 from U+00A0 on -- two, three and four bytes, never a
- * surrogate or C1 -- its bytes into `out`; how many. */
+ * surrogate or C1, nor one that draws nothing or turns the writing
+ * (sec 2071) -- its bytes into `out`; how many. */
 static size_t name_char(unsigned char out[4])
 {
 	for (;;) {
@@ -87,6 +89,8 @@ static size_t name_char(unsigned char out[4])
 		}
 		case 2:
 			cp = 0xa0u + (uint32_t)((r >> 8) % (0x800u - 0xa0u));
+			if (fzn_cp_unseen(cp))
+				continue;
 			out[0] = (unsigned char)(0xc0u | (cp >> 6));
 			out[1] = (unsigned char)(0x80u | (cp & 0x3fu));
 			return 2;
@@ -94,12 +98,16 @@ static size_t name_char(unsigned char out[4])
 			cp = 0x800u + (uint32_t)((r >> 8) % (0x10000u - 0x800u));
 			if (cp >= 0xd800u && cp <= 0xdfffu)
 				continue;
+			if (fzn_cp_unseen(cp))
+				continue;
 			out[0] = (unsigned char)(0xe0u | (cp >> 12));
 			out[1] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));
 			out[2] = (unsigned char)(0x80u | (cp & 0x3fu));
 			return 3;
 		default:
 			cp = 0x10000u + (uint32_t)((r >> 8) % (0x110000u - 0x10000u));
+			if (fzn_cp_unseen(cp))
+				continue;
 			out[0] = (unsigned char)(0xf0u | (cp >> 18));
 			out[1] = (unsigned char)(0x80u | ((cp >> 12) & 0x3fu));
 			out[2] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));

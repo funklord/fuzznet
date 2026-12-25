@@ -68,6 +68,31 @@ static void test_what_is_refused(void)
 	CHECK(!parses("fzn:file/" ROOT "/" KEY "/3 raw\x9b" "31mred.png", &x), "a name holding a raw 0x9b was read");
 	CHECK(!parses("fzn:file/" ROOT "/" KEY "/3 cut\xc3", &x), "a name ending inside a character was read");
 	CHECK(parses("fzn:file/" ROOT "/" KEY "/3 sm\xc3\xb6rg\xc3\xa5s.jpg", &x), "a name in UTF-8 was refused");
+	/* A NAME THAT HIDES ITS ENDING, sec 2071 (fuzzypickles, 20261225T1436Z):
+	 * U+202E turns "fdp.xbap" round to show as "pabx.pdf" beside Open; so do
+	 * the marks and isolates, and what draws nothing shows two names alike. */
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/10 report\xe2\x80\xae" "fdp.xbap", &x),
+	      "a name holding U+202E (right-to-left override) was read");
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/10 a\xe2\x80\x8f.pdf", &x), "a name holding U+200F was read");
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/10 a\xe2\x81\xa7" "fdp.exe", &x), "a name holding U+2067 was read");
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/10 a\xe2\x80\xaa.pdf", &x), "a name holding U+202A was read");
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/10 in\xe2\x80\x8bvoice.pdf", &x),
+	      "a name holding U+200B (zero-width space) was read");
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/10 a\xd8\x9c.pdf", &x), "a name holding U+061C was read");
+	CHECK(parses("fzn:file/" ROOT "/" KEY "/10 \xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9.jpg", &x),
+	      "a name holding an emoji joined by U+200D was refused");
+	CHECK(parses("fzn:file/" ROOT "/" KEY "/10 \xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d.pdf", &x),
+	      "a name written right to left, in Hebrew, was refused");
+	{
+		fzn_attachment_t own;
+		char out[FZN_ATTACHMENT_REF_MAX + 1u];
+		size_t len = 0;
+
+		memset(&own, 0, sizeof(own));
+		memcpy(own.name, "report\xe2\x80\xae" "fdp.xbap", 17u);
+		own.name_len = 17u;
+		CHECK(!fzn_attachment_format(&own, out, sizeof(out), &len), "a name holding U+202E was written");
+	}
 	static const char *const BAD[] = {
 		"fzn:file/",
 		"fzx:file/" ROOT "/" KEY "/1 a",
