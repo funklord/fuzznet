@@ -336,9 +336,12 @@ static fzn_file_catalog_err_t private_dir(const fzn_file_catalog_store_t *store,
 	(void)store; /* its log alone, which a build without flog has not */
 	if (lstat(path, &st) != 0) {
 		if (errno != ENOENT || !create) {
+			/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
+			const int why = errno;
+
 			CATALOG_LOG(store->log, "file_catalog/store", FLOG_ERR, "could not look at the store %s: %s",
-			            path, strerror(errno));
-			return errno == ENOENT ? FZN_FILE_CATALOG_ERR_ABSENT : FZN_FILE_CATALOG_ERR_STORE;
+			            path, strerror(why));
+			return why == ENOENT ? FZN_FILE_CATALOG_ERR_ABSENT : FZN_FILE_CATALOG_ERR_STORE;
 		}
 		if (mkdir(path, 0700) != 0 || lstat(path, &st) != 0) {
 			CATALOG_LOG(store->log, "file_catalog/store", FLOG_ERR, "could not make the store %s: %s",
@@ -727,9 +730,12 @@ fzn_file_catalog_err_t fzn_file_catalog_reader_open(const fzn_file_catalog_store
 	if (!number || !fzn_file_catalog_version_path(store, path, sizeof(path), number))
 		return FZN_FILE_CATALOG_ERR_ABSENT;
 	if ((r->fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)) < 0) {
+		/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
+		const int why = errno;
+
 		CATALOG_LOG(store->log, "file_catalog/store", FLOG_NOTE, "no version %llu to read at %s: %s",
-		            (unsigned long long)number, path, strerror(errno));
-		return errno == ENOENT ? FZN_FILE_CATALOG_ERR_ABSENT : FZN_FILE_CATALOG_ERR_STORE;
+		            (unsigned long long)number, path, strerror(why));
+		return why == ENOENT ? FZN_FILE_CATALOG_ERR_ABSENT : FZN_FILE_CATALOG_ERR_STORE;
 	}
 	r->cap = FZN_FILE_CATALOG_FRAME_ROOM;
 	r->buf = malloc(r->cap);

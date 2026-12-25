@@ -72,6 +72,9 @@ static struct {
 static int capture(flog_t *p, const flog_msg_t *m)
 {
 	(void)p;
+	/* A SINK MAY TOUCH errno, as one whose write failed does, sec 2065: the
+	 * library may not read an errno a log call stood between. */
+	errno = EIO;
 	if (!m->subsystem)
 		return 0;
 	if (strcmp(m->subsystem, "file_catalog/pull") == 0 && m->type == FLOG_INFO)

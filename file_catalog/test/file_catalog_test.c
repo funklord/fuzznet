@@ -79,6 +79,9 @@ static int capture(flog_t *p, const flog_msg_t *m)
 {
 	(void)p;
 	seen.calls++;
+	/* A SINK MAY TOUCH errno, as one whose write failed does, sec 2065: the
+	 * library may not read an errno a log call stood between. */
+	errno = EIO;
 	if (!m->subsystem)
 		return 0;
 	if (strcmp(m->subsystem, "file_catalog/store") == 0 && m->type == FLOG_ERR)
@@ -711,7 +714,21 @@ static void test_refusals(void)
 	(void)mkdir(at("elsewhere"), 0700);
 	CHECK(scan(&s, "elsewhere", 0, &err, &res) == 0 && err == FZN_FILE_CATALOG_ERR_ROOT,
 	      "a second root went into one store");
+	/* A ROOT NOT THERE is the caller's mistake, whatever the log did to
+	 * errno on the way, sec 2065. */
+	CHECK(scan(&s, "not-there", 0, &err, &res) == 0 && err == FZN_FILE_CATALOG_ERR_MALFORMED,
+	      "a root not there was not called malformed");
 	fzn_file_catalog_store_close(&s);
+	/* A STORE NOT THERE, not to be made: absent, not a store fault. */
+	{
+		fzn_file_catalog_store_t none;
+
+		memset(&none, 0, sizeof(none));
+		none.log = LOG_OF;
+		CHECK(fzn_file_catalog_store_open(&none, at("no-store"), 0, &hash, &aead, &rng)
+		              == FZN_FILE_CATALOG_ERR_ABSENT,
+		      "a store not there was not called absent");
+	}
 	/* A STORE OTHERS CAN READ. */
 	(void)chmod(at("store"), 0750);
 #ifdef FZN_FLOG_ON

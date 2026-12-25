@@ -928,10 +928,13 @@ fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, co
 		return busy ? FZN_FILE_CATALOG_ERR_BUSY : FZN_FILE_CATALOG_ERR_STORE;
 	}
 	if ((root_fd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) < 0 || fstat(root_fd, &st) != 0) {
+		/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
+		const int why = errno;
+
 		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_ERR, "could not open the root %s: %s", root,
-		            strerror(errno));
-		err = errno == ENOENT || errno == ENOTDIR || errno == ELOOP ? FZN_FILE_CATALOG_ERR_MALFORMED
-		                                                            : FZN_FILE_CATALOG_ERR_STORE;
+		            strerror(why));
+		err = why == ENOENT || why == ENOTDIR || why == ELOOP ? FZN_FILE_CATALOG_ERR_MALFORMED
+		                                                      : FZN_FILE_CATALOG_ERR_STORE;
 		goto out;
 	}
 	s->root_device = (uint64_t)st.st_dev;

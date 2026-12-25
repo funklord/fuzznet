@@ -510,10 +510,13 @@ fzn_file_catalog_err_t fzn_file_catalog_restore(fzn_file_catalog_store_t *store,
 	if (rc < 0)
 		return (fzn_file_catalog_err_t)rc;
 	if ((r.target = open_target(store, target)) < 0) {
+		/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
+		const int why = errno;
+
 		CATALOG_LOG(store->log, "file_catalog/restore", FLOG_ERR, "could not restore into %s: %s", target,
-		            strerror(errno));
-		return errno == ENOTEMPTY || errno == ENOTDIR || errno == EEXIST ? FZN_FILE_CATALOG_ERR_TARGET
-		                                                                  : FZN_FILE_CATALOG_ERR_STORE;
+		            strerror(why));
+		return why == ENOTEMPTY || why == ENOTDIR || why == EEXIST ? FZN_FILE_CATALOG_ERR_TARGET
+		                                                            : FZN_FILE_CATALOG_ERR_STORE;
 	}
 	if (!(r.io = malloc(IO_CAP))) {
 		(void)close(r.target);

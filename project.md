@@ -102497,6 +102497,29 @@ node/notes.c, and clang alone over local/rpc.c and node/daemon.c.
   crashed first. Found by `-Wanalyzer-deref-before-check`. Now read past the guard.
   `catalog_sync_test` asks a version of no serve: at master it dies of SIGSEGV, now refused.
   Sabotage `file-catalog-serve-null-read`, applied by hand and caught.
+- **`make livecheck-san` failed every run since 2026-12-05**, at live_votes: that script takes
+  the command line as its second argument since 0ff3408d, and `tool/live_sanitized.py` gave each
+  script the daemon alone, so it stopped at its usage line. live_catalog and live_duplicates
+  take one optionally and skipped their command-line parts without it, which therefore ran over
+  no sanitized build. The target builds the sanitized `fuzznet` beside the daemon now, and the
+  three scripts that take it get it (`TAKES_CLI`).
+- **The command line handed qsort a null array** (`cli/node_cli.c`, music-list and photo-list):
+  the answer was sorted before its count was read, and an empty answer leaves the entries
+  null -- undefined behaviour on every empty library and on `music-list --root` of a root
+  nothing names. Found the moment live_catalog was given the sanitized command line: phase w
+  failed with "null pointer passed as argument 1". Both sort only what is there.
+- **errno read after a log call** (`file_catalog/restore.c`, `scan.c`, `version.c`, four
+  sites): each logged `strerror(errno)` and then chose its answer from errno, which the log may
+  have changed -- flog keeps no errno, and a sink whose write failed sets its own. So with a log
+  attached, a restore into a full directory, a version never made, a store not there and a root
+  not there could each come back as a store fault. Found from clang's `unix.Errno` on the
+  restore; the lens was the test sinks: both catalog tests' log sinks now set `errno = EIO` on
+  every message, and that alone failed three checks at master. Two checks were added (a root
+  not there is malformed, a store not there is absent) and fail at master too. Each site keeps
+  errno before its log. Sabotage `file-catalog-{restore,store,version,scan}-errno-after-log`,
+  each applied by hand and caught. The same shape -- a log within three lines before an errno
+  test -- was searched for over the tree's other sources and not found; the search finds both
+  sites of version.c at master, so it can.
 
 ### Reports that were not faults
 
@@ -102506,3 +102529,19 @@ node/notes.c, and clang alone over local/rpc.c and node/daemon.c.
 - `node/group_log.c`, `add_host`: "use of NULL `key`". Every caller passes
   `fzn_contact_device_key`, the address of a member of a record it holds, never null; the
   analyser takes `fzn_group_host`'s defensive `!key` test as evidence the key may be null.
+- `node/contact_devices.c`: "check of `cur` for NULL after dereferencing" in
+  `estate_act_above` -- the first `cur` is an array element, the later ones a lookup that may
+  miss, and the loop's test is for those; and "use of NULL" in `of_device`, whose device every
+  caller holds.
+- clang, `file_catalog/restore.c`: `fdopendir(dup(fd))` with a failed dup is handed -1, fails
+  with EBADF and is handled as any other failure.
+- clang, `file_catalog/scan.c`: `fsync(-1)` on a path where no working file was opened is
+  reached only with digests alone, which returns before it; and the root's null name again.
+- clang, `file_catalog/sync.c`: a "garbage" byte past a root in `sync_within` -- the root is
+  copied whole and terminated, its length capped at 4096 by the schema's own validation; and
+  two stores to `err` and `got` never read (dead stores, not faults).
+- clang, `node/admin.c`: a null `keys` handed on in `list_roots` when no root stands, where
+  `fzn_node_roots_standing` returns 0 for a null array; and a null line indexed in the admin
+  request, where a null payload comes with length 0.
+- clang, `node/groups.c`: `g` dereferenced after a null test in `lost_keep` -- `lost_row`
+  returns 0 for a null `g`, so the dereference is never reached with one.
