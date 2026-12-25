@@ -76,6 +76,14 @@ static fzn_journal_entry_t *find(const fzn_journal_t *journal,
 	return hit;
 }
 
+fzn_journal_entry_t *fzn_journal_entry(const fzn_journal_t *journal,
+                                       const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream)
+{
+	if (!journal || !issuer || (!journal->entries && journal->used))
+		return NULL;
+	return find(journal, issuer, stream);
+}
+
 void fzn_journal_set_log(fzn_journal_t *journal, struct flog_t *log)
 {
 	if (!journal)

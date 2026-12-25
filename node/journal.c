@@ -156,16 +156,12 @@ uint64_t fzn_node_journal_base(const fzn_node_journal_t *nj, const uint8_t key[F
 	return base_get(nj, key, stream, below);
 }
 
+/* BY THE JOURNAL'S INDEX, sec 2075, where a scan of every entry made a cut of
+ * every stream square in the streams held. */
 static fzn_journal_entry_t *entry_of(const fzn_node_journal_t *nj,
                                      const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream)
 {
-	size_t i;
-
-	for (i = 0; i < nj->journal.used; i++)
-		if (nj->journal.entries[i].stream == stream
-		    && fzn_ct_memeq(nj->journal.entries[i].issuer, key, FZN_PUBKEY_LEN))
-			return &nj->journal.entries[i];
-	return NULL;
+	return fzn_journal_entry(&nj->journal, key, stream);
 }
 
 fzn_node_journal_err_t fzn_node_journal_follow(fzn_node_journal_t *nj,
@@ -819,8 +815,8 @@ size_t fzn_node_journal_answer(fzn_node_journal_t *nj, const uint8_t *request,
 	                           request_len, reply, reply_cap);
 	if (n)
 		return n;
-	return fzn_exchange_answer(&nj->journal, &nj->store, request, request_len, reply,
-	                           reply_cap);
+	return fzn_exchange_answer_hashed(&nj->journal, &nj->store, nj->hash, request, request_len,
+	                                  reply, reply_cap);
 }
 
 fzn_exchange_err_t fzn_node_journal_push(fzn_node_journal_t *nj, fzn_exchange_ask_t ask,

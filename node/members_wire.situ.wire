@@ -18,10 +18,18 @@
 endian big
 
 enum fzn_members_type : u8 unknown=error
-  members_query=11 members=12 members_out=13
+  members_query=11 members=12 members_out=13 members_sums_query=14 members_sums=15 members_in_query=16
 
 struct fzn_members_hop size=179
   @0x0000   179       u8         bytes  big
+
+struct fzn_members_in_query size=70
+  @0x0000   1         u8         version  must_eq=9
+  @0x0001   1         fzn_members_type type  must_eq=16
+  @0x0002   2         u16        buckets  big min=1 max=256
+  @0x0004   2         u16        from  big
+  @0x0006   32        u8         asker  big
+  @0x0026   32        u8         wanted  big
 
 struct fzn_members_member size=212..1465
   @0x0000   32        u8         key  big
@@ -46,3 +54,19 @@ struct fzn_members_query size=4
   @0x0000   1         u8         version  must_eq=9
   @0x0001   1         fzn_members_type type  must_eq=11
   @0x0002   2         u16        from  big
+
+struct fzn_members_sum size=16
+  @0x0000   16        u8         sum  big
+
+struct fzn_members_sums size=22..4102
+  @0x0000   1         u8         version  must_eq=9
+  @0x0001   1         fzn_members_type type  must_eq=15
+  @0x0002   2         u16        total  big
+  @0x0004   2         u16        buckets  big min=1 max=256
+  @0x0006   16..4096  fzn_members_sum sums  big sized-by=buckets
+
+struct fzn_members_sums_query size=36
+  @0x0000   1         u8         version  must_eq=9
+  @0x0001   1         fzn_members_type type  must_eq=14
+  @0x0002   2         u16        buckets  big min=1 max=256
+  @0x0004   32        u8         asker  big

@@ -53,6 +53,7 @@
 #include "journal.h"
 #include "store.h"
 #include "sync.h"
+#include "bucket_sum.h"
 #include "../session/commitment.h"
 
 /* 7 since sec 1047: a digest's count, place and length are 32 bits, an estate
@@ -65,7 +66,11 @@ typedef enum fzn_exchange_type {
 	FZN_EXCHANGE_RECORDS_QUERY = 3,
 	FZN_EXCHANGE_RECORDS = 4,
 	FZN_EXCHANGE_PUSH = 5,
-	FZN_EXCHANGE_PUSHED = 6
+	FZN_EXCHANGE_PUSHED = 6,
+	/* THE DIGEST BY BUCKETS, sec 2075: `record/bucket_sum.h`. */
+	FZN_EXCHANGE_BUCKETS_QUERY = 7,
+	FZN_EXCHANGE_BUCKETS = 8,
+	FZN_EXCHANGE_BUCKET_DIGEST_QUERY = 9
 } fzn_exchange_type_t;
 
 #define FZN_EXCHANGE_DIGEST_QUERY_LEN 6u
@@ -76,6 +81,12 @@ typedef enum fzn_exchange_type {
 /* A PUSH is laid out as RECORDS is; PUSHED is its four counts. */
 #define FZN_EXCHANGE_PUSH_HEAD_LEN 4u
 #define FZN_EXCHANGE_PUSHED_LEN 10u
+#define FZN_EXCHANGE_BUCKETS_QUERY_LEN 4u
+#define FZN_EXCHANGE_BUCKETS_HEAD_LEN 8u
+#define FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN (10u + FZN_BUCKET_SUM_WANTED_LEN)
+/* POSITIONS A BUCKET, about, where the asker picks how many buckets: a
+ * bucket that differs costs its positions, and the sums one in this many. */
+#define FZN_EXCHANGE_BUCKET_POSITIONS 8u
 
 /* The smallest reply buffer either side may use: one whole record and its
  * length in a RECORDS message. A smaller one could never carry the largest
@@ -104,6 +115,21 @@ const char *fzn_exchange_err_str(fzn_exchange_err_t err);
 size_t fzn_exchange_answer(const fzn_journal_t *journal, fzn_record_store_t *store,
                            const uint8_t *request, size_t request_len, uint8_t *reply,
                            size_t reply_cap);
+
+/* THE SAME, AND THE DIGEST BY BUCKETS, sec 2075: BUCKETS, each bucket's sum of
+ * its positions' hashes by `hash`, and a DIGEST of the positions in the
+ * buckets a BUCKET_DIGEST_QUERY names. A host without `hash` answers neither,
+ * and the asker falls back to the whole digest. */
+size_t fzn_exchange_answer_hashed(const fzn_journal_t *journal, fzn_record_store_t *store,
+                                  const fzn_hash_ops_t *hash, const uint8_t *request,
+                                  size_t request_len, uint8_t *reply, size_t reply_cap);
+
+/* THIS JOURNAL'S SUMS in `buckets` buckets (a power of two, at most
+ * FZN_BUCKET_SUM_MAX) into `sums`, FZN_BUCKET_SUM_LEN each, and how many
+ * positions were summed. A position's hash is kept beside it until it moves,
+ * so a round's many sums hash only what changed. 0 on a bad argument. */
+int fzn_exchange_sums(const fzn_journal_t *journal, const fzn_hash_ops_t *hash, uint32_t buckets,
+                      uint8_t *sums, size_t *positions);
 
 /* How a puller reaches its peer: send `request`, fill `reply`, 1 for an
  * answer. The shape every pull here already takes. */
@@ -138,6 +164,11 @@ typedef struct fzn_exchange_tally {
 		uint8_t issuer[FZN_PUBKEY_LEN];
 		uint32_t stream;
 	} forked[FZN_EXCHANGE_MISSED_MAX];
+	/* BY BUCKETS, sec 2075: how many the sums were asked in (0 for a
+	 * whole digest), how many of them differed, and 1 where the peer
+	 * answered no sums -- an older host -- and the whole digest was read. */
+	size_t buckets, buckets_differ;
+	int buckets_refused;
 } fzn_exchange_tally_t;
 
 /* THE TAKER: one PUSH, admitted record by record exactly as a pull admits
@@ -202,6 +233,9 @@ typedef struct fzn_exchange_digest {
 	size_t n, total, pages;
 	fzn_sync_position_t *theirs;
 	size_t room;
+	/* THE BUCKETS ITS PAGES ARE OF, sec 2075: 0 for every position. */
+	uint32_t buckets;
+	uint8_t wanted[FZN_BUCKET_SUM_WANTED_LEN];
 } fzn_exchange_digest_t;
 
 typedef struct fzn_exchange_pulling {
@@ -228,6 +262,20 @@ fzn_exchange_err_t fzn_exchange_pull_begin(fzn_exchange_pulling_t *p, fzn_journa
 fzn_exchange_err_t fzn_exchange_pull_step(fzn_exchange_pulling_t *p, const uint8_t *reply,
                                           size_t reply_len, uint8_t *request, size_t cap,
                                           size_t *request_len, int *done);
+
+/* THE SAME PULL, ASKING SUMS FIRST, sec 2075: the peer's sums in as many
+ * buckets as this journal holds positions by FZN_EXCHANGE_BUCKET_POSITIONS;
+ * where they agree with this host's, the positions there are this host's own
+ * and are not sent; the others are read as a digest of those buckets alone.
+ * The digest the pull then holds is the peer's whole, as a paged one is, so
+ * the push may begin from it. A peer that answers no sums -- an older host --
+ * is read whole instead, and the tally says so. */
+fzn_exchange_err_t fzn_exchange_pull_begin_buckets(fzn_exchange_pulling_t *p, fzn_journal_t *journal,
+                                                   fzn_record_store_t *store,
+                                                   const fzn_sign_ops_t *sign,
+                                                   const fzn_hash_ops_t *hash,
+                                                   uint64_t max_per_request, uint8_t *request,
+                                                   size_t cap, size_t *request_len);
 
 /* Its room let go; zeroed, it may begin again. */
 void fzn_exchange_pull_end(fzn_exchange_pulling_t *p);

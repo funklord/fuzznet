@@ -22,6 +22,9 @@ enum fzn_members_type : u8 {
 	members_query = 11,  // "Who are your members, from FROM on?"
 	members       = 12,  // "These, with the chains I hold for them."
 	members_out   = 13,  // "You are out: this is the record that took you out."
+	members_sums_query = 14, // "Your members summed by bucket, me apart." sec 2075.
+	members_sums  = 15,  // "These sums, of this many."
+	members_in_query = 16, // "Your members in these buckets, me apart, from FROM on."
 }
 
 struct fzn_members_query {
@@ -54,4 +57,39 @@ struct fzn_members_out {
 	fzn_members_type  type    [must_eq = members_out];
 	u16               record_len [min = 1, max = 3900];  // FZN_NODE_TRUSTED_MAX
 	u8                record[record_len];                // chain/trusted_set_record.situ's
+}
+
+// THE MEMBERS BY BUCKETS, sec 2075: an estate's members change seldom, and
+// every member asked its peers for every member with its chain every round
+// -- 335 KiB a member a round at 100 hosts (sec 2067). The asker asks the sums
+// first, each bucket's members' keys (their first 16 bytes) added modulo
+// 2^128 (record/bucket_sum.h), the asker itself left out of them; where its
+// own members' sums agree, nothing more crosses. A bucket that differs is
+// asked for, its members paged as `members` pages are, with their chains.
+struct fzn_members_sums_query {
+	u8                version [must_eq = 9];
+	fzn_members_type  type    [must_eq = members_sums_query];
+	u16               buckets [min = 1, max = 256];   // a power of two
+	u8                asker[32];                      // left out of the sums
+}
+
+struct fzn_members_sum {
+	u8   sum[16];
+}
+
+struct fzn_members_sums {
+	u8                version [must_eq = 9];
+	fzn_members_type  type    [must_eq = members_sums];
+	u16               total;                          // members summed
+	u16               buckets [min = 1, max = 256];
+	fzn_members_sum   sums[buckets];
+}
+
+struct fzn_members_in_query {
+	u8                version [must_eq = 9];
+	fzn_members_type  type    [must_eq = members_in_query];
+	u16               buckets [min = 1, max = 256];
+	u16               from;                           // among those buckets' members
+	u8                asker[32];                      // left out of them
+	u8                wanted[32];                     // a bit a bucket, the first the high bit of byte 0
 }

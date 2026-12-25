@@ -14,6 +14,14 @@
 struct fzn_members_hop size=179 atomic=NonAtomic
   fzn_members_hop.bytes                  offset=AbsoluteStatic(0x00) size=Fixed(179) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
+struct fzn_members_in_query size=70 repr=ValueConverted atomic=NonAtomic
+  fzn_members_in_query.version           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_in_query.type              offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_in_query.buckets           offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_members_in_query.from              offset=AbsoluteStatic(0x04) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  fzn_members_in_query.asker             offset=AbsoluteStatic(0x06) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_members_in_query.wanted            offset=AbsoluteStatic(0x26) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+
 struct fzn_members_member size=212..1465 mutate=Shifting atomic=NonAtomic
   fzn_members_member.key                 offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_members_member.hop_count           offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -45,3 +53,21 @@ struct fzn_members_query size=4 repr=ValueConverted
   fzn_members_query.version              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_members_query.type                 offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   fzn_members_query.from                 offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+
+struct fzn_members_sum size=16 atomic=NonAtomic
+  fzn_members_sum.sum                    offset=AbsoluteStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_members_sums size=22..4102 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_members_sums.version               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_sums.type                  offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_sums.total                 offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_members_sums.buckets               offset=AbsoluteStatic(0x04) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  fzn_members_sums.sums                  offset=AbsoluteStatic(0x06) size=Bounded(16, 4096) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_members_sums.sums[]                offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_members_sums.sums[].sum            offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_members_sums_query size=36 repr=ValueConverted atomic=NonAtomic
+  fzn_members_sums_query.version         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_sums_query.type            offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_members_sums_query.buckets         offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_members_sums_query.asker           offset=AbsoluteStatic(0x04) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic

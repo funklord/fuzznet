@@ -480,6 +480,204 @@ situ_err_t fzn_exchange_wire_fzn_exchange_pushed_validate(situ_view_t view)
 	return fzn_exchange_wire_fzn_exchange_pushed_check(view, NULL);
 }
 
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_query_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_exchange_buckets_query.version [must_eq = 7] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_query_version_get(view) != 7) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets_query.type: `fzn_exchange_type` rejects unknown values (section 8.7) */
+	if (!fzn_exchange_wire_fzn_exchange_type_is_known(fzn_exchange_wire_fzn_exchange_buckets_query_type_get(view))) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets_query.type [must_eq = 7] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_query_type_get(view) != 7) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets_query.bucket_count [min = 1] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_query_bucket_count_get(view) < 1) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets_query.bucket_count [max = 1024] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_query_bucket_count_get(view) > 1024) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_query_validate(situ_view_t view)
+{
+	return fzn_exchange_wire_fzn_exchange_buckets_query_check(view, NULL);
+}
+
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_validate(situ_view_t view)
+{
+	return fzn_exchange_wire_fzn_exchange_bucket_check(view, NULL);
+}
+
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_exchange_buckets.version [must_eq = 7] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_version_get(view) != 7) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets.type: `fzn_exchange_type` rejects unknown values (section 8.7) */
+	if (!fzn_exchange_wire_fzn_exchange_type_is_known(fzn_exchange_wire_fzn_exchange_buckets_type_get(view))) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets.type [must_eq = 8] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_type_get(view) != 8) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets.bucket_count [min = 1] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_bucket_count_get(view) < 1) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets.bucket_count [max = 1024] */
+	if (fzn_exchange_wire_fzn_exchange_buckets_bucket_count_get(view) > 1024) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_buckets.sums: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 8u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 6u))), 16u))) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_SUMS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_exchange_buckets.sums is a run of `fzn_exchange_bucket`. Its elements are
+	 * not validated here: one has nothing to refuse, names
+	 * itself, or takes arguments (26.789). */
+	return SITU_OK;
+}
+
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_validate(situ_view_t view)
+{
+	return fzn_exchange_wire_fzn_exchange_buckets_check(view, NULL);
+}
+
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_exchange_bucket_digest_query.version [must_eq = 7] */
+	if (fzn_exchange_wire_fzn_exchange_bucket_digest_query_version_get(view) != 7) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_bucket_digest_query.type: `fzn_exchange_type` rejects unknown values (section 8.7) */
+	if (!fzn_exchange_wire_fzn_exchange_type_is_known(fzn_exchange_wire_fzn_exchange_bucket_digest_query_type_get(view))) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_bucket_digest_query.type [must_eq = 9] */
+	if (fzn_exchange_wire_fzn_exchange_bucket_digest_query_type_get(view) != 9) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_bucket_digest_query.bucket_count [min = 1] */
+	if (fzn_exchange_wire_fzn_exchange_bucket_digest_query_bucket_count_get(view) < 1) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_exchange_bucket_digest_query.bucket_count [max = 1024] */
+	if (fzn_exchange_wire_fzn_exchange_bucket_digest_query_bucket_count_get(view) > 1024) {
+		*which = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_validate(situ_view_t view)
+{
+	return fzn_exchange_wire_fzn_exchange_bucket_digest_query_check(view, NULL);
+}
+
 
 static situ_err_t fzn_exchange_wire_fzn_exchange_record_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
 {

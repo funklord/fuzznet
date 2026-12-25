@@ -145,6 +145,192 @@ static size_t answer_records(const fzn_journal_t *journal, fzn_record_store_t *s
 	return at;
 }
 
+/* ---- the digest by buckets, sec 2075 ---------------------------------- */
+
+/* A POSITION'S HASH, KEPT BESIDE IT by its place in the journal until the
+ * position moves: a round sums the journal once for each peer that asks and
+ * once for each it asks, and most positions stand still between. One journal
+ * at a time -- the one the exchange serves; another asked of starts again. */
+static struct {
+	const fzn_journal_t *journal;
+	size_t room;
+	struct item {
+		uint8_t issuer[FZN_PUBKEY_LEN];
+		uint32_t stream;
+		uint64_t received;
+		uint8_t hash[FZN_BUCKET_SUM_LEN];
+		int known;
+	} *items;
+} kept;
+
+static int position_hash(const fzn_journal_t *journal, size_t i, const fzn_hash_ops_t *hash,
+                         uint8_t out[FZN_BUCKET_SUM_LEN])
+{
+	const fzn_journal_entry_t *e = &journal->entries[i];
+	struct item *it;
+	uint8_t bytes[FZN_EXCHANGE_POSITION_LEN];
+
+	if (kept.journal != journal) {
+		size_t k;
+
+		for (k = 0; k < kept.room; k++)
+			kept.items[k].known = 0;
+		kept.journal = journal;
+	}
+	if (i >= kept.room) {
+		size_t grow = kept.room ? kept.room : 64u, k;
+		struct item *more;
+
+		while (grow <= i)
+			grow *= 2u;
+		if (!(more = realloc(kept.items, grow * sizeof(*more))))
+			return 0;
+		for (k = kept.room; k < grow; k++)
+			more[k].known = 0;
+		kept.items = more;
+		kept.room = grow;
+	}
+	it = &kept.items[i];
+	if (it->known && it->stream == e->stream && it->received == e->received
+	    && memcmp(it->issuer, e->issuer, FZN_PUBKEY_LEN) == 0) {
+		memcpy(out, it->hash, FZN_BUCKET_SUM_LEN);
+		return 1;
+	}
+	/* HASHED AS IT CROSSES IN A DIGEST: issuer, stream and received. */
+	memcpy(bytes, e->issuer, FZN_PUBKEY_LEN);
+	fzn_put_be32(bytes + 32u, e->stream);
+	fzn_put_be64(bytes + 36u, e->received);
+	if (!hash->hash(hash->ctx, it->hash, FZN_BUCKET_SUM_LEN, bytes, sizeof(bytes))) {
+		it->known = 0;
+		return 0;
+	}
+	memcpy(it->issuer, e->issuer, FZN_PUBKEY_LEN);
+	it->stream = e->stream;
+	it->received = e->received;
+	it->known = 1;
+	memcpy(out, it->hash, FZN_BUCKET_SUM_LEN);
+	return 1;
+}
+
+/* THE POSITIONS A DIGEST NAMES: as many as `fzn_sync_digest` lists. */
+static size_t digest_span(const fzn_journal_t *journal)
+{
+	return journal->used < FZN_SYNC_MAX_POSITIONS ? journal->used : FZN_SYNC_MAX_POSITIONS;
+}
+
+int fzn_exchange_sums(const fzn_journal_t *journal, const fzn_hash_ops_t *hash, uint32_t buckets,
+                      uint8_t *sums, size_t *positions)
+{
+	size_t i, n;
+
+	if (!journal || (!journal->entries && journal->used) || !hash || !hash->hash || !sums
+	    || !positions || !fzn_buckets_valid(buckets, FZN_BUCKET_SUM_MAX))
+		return 0;
+	memset(sums, 0, (size_t)buckets * FZN_BUCKET_SUM_LEN);
+	n = digest_span(journal);
+	for (i = 0; i < n; i++) {
+		const fzn_journal_entry_t *e = &journal->entries[i];
+		uint8_t h[FZN_BUCKET_SUM_LEN];
+
+		if (!position_hash(journal, i, hash, h))
+			return 0;
+		fzn_bucket_sum_add(sums + (size_t)fzn_bucket_of(e->issuer, e->stream, buckets)
+		                                  * FZN_BUCKET_SUM_LEN,
+		                   h);
+	}
+	*positions = n;
+	return 1;
+}
+
+static size_t answer_buckets(const fzn_journal_t *journal, const fzn_hash_ops_t *hash,
+                             const uint8_t *request, size_t request_len, uint8_t *reply,
+                             size_t reply_cap)
+{
+	static uint8_t sums[FZN_BUCKET_SUM_MAX * FZN_BUCKET_SUM_LEN];
+	size_t positions = 0;
+	uint32_t buckets, wrote = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (request_len != FZN_EXCHANGE_BUCKETS_QUERY_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_exchange_wire_fzn_exchange_buckets_query_view(&m, 0u, &v) != SITU_OK
+	    || fzn_exchange_wire_fzn_exchange_buckets_query_validate(v) != SITU_OK)
+		return 0;
+	buckets = fzn_exchange_wire_fzn_exchange_buckets_query_bucket_count_get(v);
+	if (!fzn_buckets_valid(buckets, FZN_BUCKET_SUM_MAX)
+	    || reply_cap < FZN_EXCHANGE_BUCKETS_HEAD_LEN + (size_t)buckets * FZN_BUCKET_SUM_LEN
+	    || !fzn_exchange_sums(journal, hash, buckets, sums, &positions))
+		return 0;
+	if (fzn_exchange_wire_fzn_exchange_buckets_build(reply, (uint32_t)reply_cap, (uint8_t)FZN_CMD_EXCHANGE,
+	                                                FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKETS,
+	                                                (uint32_t)positions, sums,
+	                                                buckets * FZN_BUCKET_SUM_LEN, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+/* A DIGEST OF THE POSITIONS IN THE BUCKETS ASKED, paged as the whole one is:
+ * `total` theirs alone, `from` counted among them. Which bucket a position
+ * is in needs no hash. */
+static size_t answer_bucket_digest(const fzn_journal_t *journal, const uint8_t *request,
+                                   size_t request_len, uint8_t *reply, size_t reply_cap)
+{
+	const uint8_t *wanted;
+	size_t i, n, total = 0, from, room, at = FZN_EXCHANGE_DIGEST_HEAD_LEN, put = 0;
+	uint32_t buckets;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (request_len != FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN || reply_cap < FZN_EXCHANGE_DIGEST_HEAD_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_exchange_wire_fzn_exchange_bucket_digest_query_view(&m, 0u, &v) != SITU_OK
+	    || fzn_exchange_wire_fzn_exchange_bucket_digest_query_validate(v) != SITU_OK)
+		return 0;
+	buckets = fzn_exchange_wire_fzn_exchange_bucket_digest_query_bucket_count_get(v);
+	if (!fzn_buckets_valid(buckets, FZN_BUCKET_SUM_MAX))
+		return 0;
+	wanted = fzn_exchange_wire_fzn_exchange_bucket_digest_query_wanted_ptr(v);
+	from = fzn_exchange_wire_fzn_exchange_bucket_digest_query_from_get(v);
+	room = (reply_cap - FZN_EXCHANGE_DIGEST_HEAD_LEN) / FZN_EXCHANGE_POSITION_LEN;
+	n = digest_span(journal);
+	for (i = 0; i < n; i++) {
+		const fzn_journal_entry_t *e = &journal->entries[i];
+
+		if (!fzn_bucket_wanted(wanted, fzn_bucket_of(e->issuer, e->stream, buckets)))
+			continue;
+		if (total++ < from || put >= room)
+			continue;
+		memcpy(reply + at, e->issuer, FZN_PUBKEY_LEN);
+		fzn_put_be32(reply + at + 32u, e->stream);
+		fzn_put_be64(reply + at + 36u, e->received);
+		at += FZN_EXCHANGE_POSITION_LEN;
+		put++;
+	}
+	reply[0] = (uint8_t)FZN_CMD_EXCHANGE;
+	reply[1] = (uint8_t)FZN_EXCHANGE_DIGEST;
+	fzn_put_be32(reply + 2, (uint32_t)total);
+	fzn_put_be32(reply + 6, (uint32_t)(from > total ? total : from));
+	fzn_put_be32(reply + 10, (uint32_t)put);
+	return at;
+}
+
+size_t fzn_exchange_answer_hashed(const fzn_journal_t *journal, fzn_record_store_t *store,
+                                  const fzn_hash_ops_t *hash, const uint8_t *request,
+                                  size_t request_len, uint8_t *reply, size_t reply_cap)
+{
+	if (!journal || !store || !request || !reply)
+		return 0;
+	if (hash && hash->hash && is(request, request_len, (uint8_t)FZN_EXCHANGE_BUCKETS_QUERY))
+		return answer_buckets(journal, hash, request, request_len, reply, reply_cap);
+	if (hash && hash->hash && is(request, request_len, (uint8_t)FZN_EXCHANGE_BUCKET_DIGEST_QUERY))
+		return answer_bucket_digest(journal, request, request_len, reply, reply_cap);
+	return fzn_exchange_answer(journal, store, request, request_len, reply, reply_cap);
+}
+
 size_t fzn_exchange_answer(const fzn_journal_t *journal, fzn_record_store_t *store,
                            const uint8_t *request, size_t request_len, uint8_t *reply,
                            size_t reply_cap)
@@ -245,6 +431,16 @@ static void digest_query(const fzn_exchange_digest_t *d, uint8_t *request, size_
 {
 	uint32_t wrote = 0;
 
+	/* THE PAGE OF THE BUCKETS WANTED, sec 2075. */
+	if (d->buckets) {
+		(void)fzn_exchange_wire_fzn_exchange_bucket_digest_query_build(
+		        request, FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN, (uint8_t)FZN_CMD_EXCHANGE,
+		        FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKET_DIGEST_QUERY, (uint16_t)d->buckets,
+		        (uint32_t)d->n, d->wanted, &wrote);
+		*len = FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN;
+		return;
+	}
+
 	(void)fzn_exchange_wire_fzn_exchange_digest_query_build(request, FZN_EXCHANGE_DIGEST_QUERY_LEN,
 	                                                        (uint8_t)FZN_CMD_EXCHANGE,
 	                                                        FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_DIGEST_QUERY,
@@ -255,6 +451,7 @@ static void digest_query(const fzn_exchange_digest_t *d, uint8_t *request, size_
 static void digest_begin(fzn_exchange_digest_t *d, uint8_t *request, size_t *len)
 {
 	d->n = d->total = d->pages = 0;
+	d->buckets = 0;
 	digest_query(d, request, len);
 }
 
@@ -321,7 +518,7 @@ static int digest_take(fzn_exchange_digest_t *d, const uint8_t *reply, size_t re
 
 /* ---- the pull as steps, sec 636 ------------------------------------------ */
 
-enum { PULL_DIGEST = 1, PULL_RECORDS = 2, PULL_DONE = 3 };
+enum { PULL_DIGEST = 1, PULL_RECORDS = 2, PULL_DONE = 3, PULL_BUCKETS = 4, PULL_BUCKET_DIGEST = 5 };
 
 static void records_query(const fzn_exchange_pulling_t *p, uint8_t *request, size_t *len)
 {
@@ -351,6 +548,143 @@ static void next_want(fzn_exchange_pulling_t *p, uint8_t *request, size_t *len, 
 	*done = 1;
 }
 
+/* THE PEER'S DIGEST READ: the plan made from it, and its first request. */
+static fzn_exchange_err_t plan_digest(fzn_exchange_pulling_t *p, uint8_t *request,
+                                      size_t *request_len, int *done)
+{
+	p->tally.positions = p->digest.n;
+	/* A REQUEST A POSITION AT MOST, so room for the digest's, sec 992. */
+	if (p->digest.n + 1u > p->plan_room) {
+		size_t grow = p->plan_room ? p->plan_room : 64u;
+		fzn_sync_request_t *grown;
+
+		while (grow < p->digest.n + 1u)
+			grow *= 2u;
+		grown = realloc(p->plan_out, grow * sizeof(*grown));
+		if (!grown) {
+			p->phase = PULL_DONE;
+			return FZN_EXCHANGE_ERR_MALFORMED;
+		}
+		p->plan_out = grown;
+		p->plan_room = grow;
+	}
+	if (fzn_sync_plan_fetch(p->journal, p->digest.theirs, p->digest.n, p->max_per_request,
+	                        p->plan_out, p->plan_room, &p->plan)
+	    != FZN_SYNC_OK) {
+		p->phase = PULL_DONE;
+		return FZN_EXCHANGE_ERR_MALFORMED;
+	}
+	p->tally.requested = p->plan.request_count;
+	p->phase = PULL_RECORDS;
+	p->want = 0;
+	next_want(p, request, request_len, done);
+	return FZN_EXCHANGE_OK;
+}
+
+/* THE POSITIONS OF THE BUCKETS WHOSE SUMS AGREED, added to the digest as
+ * the peer's: they are this host's own. 0 without room. */
+static int digest_add_agreed(fzn_exchange_pulling_t *p)
+{
+	fzn_exchange_digest_t *d = &p->digest;
+	const fzn_journal_t *journal = p->journal;
+	size_t i, n = digest_span(journal);
+
+	if (d->n + n > d->room) {
+		size_t grow = d->room ? d->room : 64u;
+		fzn_sync_position_t *more;
+
+		while (grow < d->n + n)
+			grow *= 2u;
+		if (!(more = realloc(d->theirs, grow * sizeof(*more))))
+			return 0;
+		d->theirs = more;
+		d->room = grow;
+	}
+	for (i = 0; i < n && d->n < FZN_SYNC_MAX_POSITIONS; i++) {
+		const fzn_journal_entry_t *e = &journal->entries[i];
+
+		if (d->buckets && fzn_bucket_wanted(d->wanted, fzn_bucket_of(e->issuer, e->stream, d->buckets)))
+			continue;
+		memcpy(d->theirs[d->n].issuer, e->issuer, FZN_PUBKEY_LEN);
+		d->theirs[d->n].stream = e->stream;
+		d->theirs[d->n].received = e->received;
+		d->n++;
+	}
+	d->total = d->n;
+	return 1;
+}
+
+/* THE PEER'S SUMS against this host's: 1 with the query for the buckets that
+ * differ in `request`, 0 when none does and the digest is whole, -1 when the
+ * answer is not sums -- an older host, read whole instead -- and -2 when this
+ * host could not sum its own. */
+static int buckets_take(fzn_exchange_pulling_t *p, const uint8_t *reply, size_t reply_len,
+                        uint8_t *request, size_t *request_len)
+{
+	static uint8_t mine[FZN_BUCKET_SUM_MAX * FZN_BUCKET_SUM_LEN];
+	fzn_exchange_digest_t *d = &p->digest;
+	size_t positions = 0, b, differ = 0;
+	uint32_t need = 0, buckets;
+	situ_msg_t m;
+	situ_view_t v, at;
+
+	if (!is(reply, reply_len, (uint8_t)FZN_EXCHANGE_BUCKETS) || reply_len > UINT32_MAX
+	    || fzn_exchange_wire_fzn_exchange_buckets_required(reply, (uint32_t)reply_len, &need) != SITU_OK
+	    || need != reply_len)
+		return -1;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+	if (fzn_exchange_wire_fzn_exchange_buckets_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+	    || fzn_exchange_wire_fzn_exchange_buckets_validate(v) != SITU_OK)
+		return -1;
+	buckets = fzn_exchange_wire_fzn_exchange_buckets_bucket_count_get(v);
+	if (buckets != p->tally.buckets
+	    || !fzn_exchange_sums(p->journal, p->hash, buckets, mine, &positions))
+		return buckets != p->tally.buckets ? -1 : -2;
+	memset(d->wanted, 0, sizeof(d->wanted));
+	for (b = 0; b < buckets; b++) {
+		if (fzn_exchange_wire_fzn_exchange_buckets_sums_at(v, (uint32_t)b, &at) != SITU_OK)
+			return -1;
+		if (memcmp(fzn_exchange_wire_fzn_exchange_bucket_sum_ptr(at), mine + b * FZN_BUCKET_SUM_LEN,
+		           FZN_BUCKET_SUM_LEN) != 0) {
+			fzn_bucket_want(d->wanted, (uint32_t)b);
+			differ++;
+		}
+	}
+	p->tally.buckets_differ = differ;
+	d->n = d->total = d->pages = 0;
+	d->buckets = buckets;
+	if (!differ)
+		return 0;
+	digest_query(d, request, request_len);
+	return 1;
+}
+
+fzn_exchange_err_t fzn_exchange_pull_begin_buckets(fzn_exchange_pulling_t *p, fzn_journal_t *journal,
+                                                   fzn_record_store_t *store,
+                                                   const fzn_sign_ops_t *sign,
+                                                   const fzn_hash_ops_t *hash,
+                                                   uint64_t max_per_request, uint8_t *request,
+                                                   size_t cap, size_t *request_len)
+{
+	fzn_exchange_err_t err = fzn_exchange_pull_begin(p, journal, store, sign, hash, max_per_request,
+	                                                 request, cap, request_len);
+	uint32_t wrote = 0;
+
+	if (err != FZN_EXCHANGE_OK)
+		return err;
+	if (cap < FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN)
+		return FZN_EXCHANGE_OK; /* no room for its pages: the whole digest */
+	p->tally.buckets = fzn_buckets_for(digest_span(journal), FZN_EXCHANGE_BUCKET_POSITIONS,
+	                                   FZN_BUCKET_SUM_MAX);
+	(void)fzn_exchange_wire_fzn_exchange_buckets_query_build(request, FZN_EXCHANGE_BUCKETS_QUERY_LEN,
+	                                                        (uint8_t)FZN_CMD_EXCHANGE,
+	                                                        FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKETS_QUERY,
+	                                                        (uint16_t)p->tally.buckets, &wrote);
+	*request_len = FZN_EXCHANGE_BUCKETS_QUERY_LEN;
+	p->phase = PULL_BUCKETS;
+	return FZN_EXCHANGE_OK;
+}
+
 fzn_exchange_err_t fzn_exchange_pull_begin(fzn_exchange_pulling_t *p, fzn_journal_t *journal,
                                            fzn_record_store_t *store, const fzn_sign_ops_t *sign,
                                            const fzn_hash_ops_t *hash, uint64_t max_per_request,
@@ -378,12 +712,55 @@ fzn_exchange_err_t fzn_exchange_pull_step(fzn_exchange_pulling_t *p, const uint8
 	fzn_exchange_err_t err = FZN_EXCHANGE_OK;
 
 	if (!p || !request || cap < FZN_EXCHANGE_RECORDS_QUERY_LEN || !request_len || !done
-	    || (p->phase != PULL_DIGEST && p->phase != PULL_RECORDS))
+	    || (p->phase != PULL_DIGEST && p->phase != PULL_RECORDS && p->phase != PULL_BUCKETS
+	        && p->phase != PULL_BUCKET_DIGEST)
+	    || ((p->phase == PULL_BUCKETS || p->phase == PULL_BUCKET_DIGEST)
+	        && cap < FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN))
 		return FZN_EXCHANGE_ERR_MALFORMED;
 	*done = 0;
 	if (!reply) {
 		p->phase = PULL_DONE;
 		return FZN_EXCHANGE_ERR_NO_ANSWER;
+	}
+	if (p->phase == PULL_BUCKETS) {
+		int more = buckets_take(p, reply, reply_len, request, request_len);
+
+		if (more == -2) {
+			p->phase = PULL_DONE;
+			return FZN_EXCHANGE_ERR_MALFORMED;
+		}
+		if (more == -1) {
+			/* NO SUMS: an older host, whose digest is read whole. */
+			p->tally.buckets_refused = 1;
+			p->tally.buckets = 0;
+			p->phase = PULL_DIGEST;
+			digest_begin(&p->digest, request, request_len);
+			return FZN_EXCHANGE_OK;
+		}
+		if (more) {
+			p->phase = PULL_BUCKET_DIGEST;
+			return FZN_EXCHANGE_OK;
+		}
+		if (!digest_add_agreed(p)) {
+			p->phase = PULL_DONE;
+			return FZN_EXCHANGE_ERR_MALFORMED;
+		}
+		return plan_digest(p, request, request_len, done);
+	}
+	if (p->phase == PULL_BUCKET_DIGEST) {
+		int more = digest_take(&p->digest, reply, reply_len, request, request_len);
+
+		if (more < 0) {
+			p->phase = PULL_DONE;
+			return FZN_EXCHANGE_ERR_SHAPE;
+		}
+		if (more)
+			return FZN_EXCHANGE_OK;
+		if (!digest_add_agreed(p)) {
+			p->phase = PULL_DONE;
+			return FZN_EXCHANGE_ERR_MALFORMED;
+		}
+		return plan_digest(p, request, request_len, done);
 	}
 	if (p->phase == PULL_DIGEST) {
 		int more = digest_take(&p->digest, reply, reply_len, request, request_len);
@@ -394,33 +771,7 @@ fzn_exchange_err_t fzn_exchange_pull_step(fzn_exchange_pulling_t *p, const uint8
 		}
 		if (more)
 			return FZN_EXCHANGE_OK;
-		p->tally.positions = p->digest.n;
-		/* A REQUEST A POSITION AT MOST, so room for the digest's, sec 992. */
-		if (p->digest.n + 1u > p->plan_room) {
-			size_t grow = p->plan_room ? p->plan_room : 64u;
-			fzn_sync_request_t *grown;
-
-			while (grow < p->digest.n + 1u)
-				grow *= 2u;
-			grown = realloc(p->plan_out, grow * sizeof(*grown));
-			if (!grown) {
-				p->phase = PULL_DONE;
-				return FZN_EXCHANGE_ERR_MALFORMED;
-			}
-			p->plan_out = grown;
-			p->plan_room = grow;
-		}
-		if (fzn_sync_plan_fetch(p->journal, p->digest.theirs, p->digest.n, p->max_per_request,
-		                        p->plan_out, p->plan_room, &p->plan)
-		    != FZN_SYNC_OK) {
-			p->phase = PULL_DONE;
-			return FZN_EXCHANGE_ERR_MALFORMED;
-		}
-		p->tally.requested = p->plan.request_count;
-		p->phase = PULL_RECORDS;
-		p->want = 0;
-		next_want(p, request, request_len, done);
-		return FZN_EXCHANGE_OK;
+		return plan_digest(p, request, request_len, done);
 	}
 	/* RECORDS: the answer taken; the same request paged on, or the next. */
 	if (take_records(p->journal, p->store, p->sign, p->hash, &p->plan_out[p->want], reply,

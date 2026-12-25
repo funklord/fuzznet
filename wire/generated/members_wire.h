@@ -27,6 +27,9 @@ typedef enum fzn_members_wire_fzn_members_type {
 	FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_QUERY = 11,
 	FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS = 12,
 	FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_OUT = 13,
+	FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_SUMS_QUERY = 14,
+	FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_SUMS = 15,
+	FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_IN_QUERY = 16,
 } fzn_members_wire_fzn_members_type_t;
 
 /** Whether a value names a member of fzn_members_type (section 8.7).
@@ -37,6 +40,9 @@ static inline int fzn_members_wire_fzn_members_type_is_known(fzn_members_wire_fz
 	case FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_QUERY:
 	case FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS:
 	case FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_OUT:
+	case FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_SUMS_QUERY:
+	case FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_SUMS:
+	case FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_IN_QUERY:
 		return 1;
 	default:
 		return 0;
@@ -887,6 +893,473 @@ situ_err_t fzn_members_wire_fzn_members_out_check(situ_view_t view, uint32_t *wh
 #define FZN_MEMBERS_WIRE_FZN_MEMBERS_OUT_TYPE_CHECK 1u
 #define FZN_MEMBERS_WIRE_FZN_MEMBERS_OUT_RECORD_LEN_CHECK 2u
 #define FZN_MEMBERS_WIRE_FZN_MEMBERS_OUT_RECORD_CHECK 3u
+
+/* ---- struct fzn_members_sums_query ---- */
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_FIXED 36u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_MIN   36u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_MAX   36u
+
+/* INVALIDATION: nothing invalidates a fzn_members_sums_query view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_sums_query_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_FIXED, out);
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_VERSION_VALUE_MIN 9u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_VERSION_VALUE_MAX 9u
+
+/** fzn_members_sums_query.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_members_wire_fzn_members_sums_query_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_members_wire_fzn_members_sums_query_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_members_wire_fzn_members_sums_query_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_TYPE_VALUE_MIN 14u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_TYPE_VALUE_MAX 14u
+
+/** fzn_members_sums_query.type : fzn_members_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_members_wire_fzn_members_type_t fzn_members_wire_fzn_members_sums_query_type_get(situ_view_t view)
+{
+	return (fzn_members_wire_fzn_members_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_members_wire_fzn_members_sums_query_type_set(situ_view_t view, fzn_members_wire_fzn_members_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_BUCKETS_VALUE_MIN 1u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_BUCKETS_VALUE_MAX 256u
+
+/** fzn_members_sums_query.buckets : u16  at AbsoluteStatic(0x02)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_members_wire_fzn_members_sums_query_buckets_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 2u));
+}
+static inline void fzn_members_wire_fzn_members_sums_query_buckets_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 2u, (uint16_t)value);
+}
+
+/** fzn_members_sums_query.asker : u8  at AbsoluteStatic(0x04)
+ * size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_ASKER_COUNT 32u
+static inline uint8_t *fzn_members_wire_fzn_members_sums_query_asker_ptr(situ_view_t view)
+{
+	return situ_base(view) + 4u;
+}
+
+/** How many bytes a whole `fzn_members_sums_query` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_sums_query_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_FIXED;
+	return have >= FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_members_wire_fzn_members_sums_query_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_members_wire_fzn_members_sums_query_check(situ_view_t view, uint32_t *which);
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_VERSION_CHECK 0u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_TYPE_CHECK 1u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_BUCKETS_CHECK 2u
+
+/* ---- struct fzn_members_sum ---- */
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_FIXED 16u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_MIN   16u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_MAX   16u
+
+/* INVALIDATION: nothing invalidates a fzn_members_sum view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_sum_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_FIXED, out);
+}
+
+/** fzn_members_sum.sum : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SUM_COUNT 16u
+static inline uint8_t *fzn_members_wire_fzn_members_sum_sum_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `fzn_members_sum` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_sum_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_FIXED;
+	return have >= FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_members_wire_fzn_members_sum_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_members_wire_fzn_members_sum_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct fzn_members_sums ---- */
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_SIZE_MIN   22u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_SIZE_MAX   4102u
+
+/* INVALIDATION: a fzn_members_sums view, and every view derived from
+ * it, is invalidated by writing `buckets` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_sums_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_VERSION_VALUE_MIN 9u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_VERSION_VALUE_MAX 9u
+
+/** fzn_members_sums.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_members_wire_fzn_members_sums_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_members_wire_fzn_members_sums_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_members_wire_fzn_members_sums_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_TYPE_VALUE_MIN 15u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_TYPE_VALUE_MAX 15u
+
+/** fzn_members_sums.type : fzn_members_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_members_wire_fzn_members_type_t fzn_members_wire_fzn_members_sums_type_get(situ_view_t view)
+{
+	return (fzn_members_wire_fzn_members_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_members_wire_fzn_members_sums_type_set(situ_view_t view, fzn_members_wire_fzn_members_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_members_sums.total : u16  at AbsoluteStatic(0x02)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_members_wire_fzn_members_sums_total_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 2u));
+}
+static inline void fzn_members_wire_fzn_members_sums_total_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 2u, (uint16_t)value);
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_BUCKETS_VALUE_MIN 1u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_BUCKETS_VALUE_MAX 256u
+
+/** fzn_members_sums.buckets : u16  at AbsoluteStatic(0x04)
+ * size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_members_wire_fzn_members_sums_buckets_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 4u));
+}
+/* No plain setter: `buckets` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_members_wire_fzn_members_sums_buckets_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_members_sums.sums : fzn_members_sum  at AbsoluteStatic(0x06)
+ * size=Bounded(16, 4096) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_members_wire_fzn_members_sums_sums_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 4u)));
+}
+static inline situ_err_t fzn_members_wire_fzn_members_sums_sums_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_FIXED;
+	const uint32_t base   = 6u;
+
+	if (index >= fzn_members_wire_fzn_members_sums_sums_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
+}
+
+/** How many bytes a whole `fzn_members_sums` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_sums_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 6u;
+	uint32_t pos = 6u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_members_sums.sums: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 4u))), 16u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_members_wire_fzn_members_sums_buckets_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 4u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_members_wire_fzn_members_sums_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_members_wire_fzn_members_sums_check(situ_view_t view, uint32_t *which);
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_VERSION_CHECK 0u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_TYPE_CHECK 1u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_BUCKETS_CHECK 2u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_SUMS_CHECK 3u
+
+/* ---- struct fzn_members_in_query ---- */
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_FIXED 70u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_MIN   70u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_MAX   70u
+
+/* INVALIDATION: nothing invalidates a fzn_members_in_query view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_in_query_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_FIXED, out);
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_VERSION_VALUE_MIN 9u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_VERSION_VALUE_MAX 9u
+
+/** fzn_members_in_query.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_members_wire_fzn_members_in_query_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_members_wire_fzn_members_in_query_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_members_wire_fzn_members_in_query_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_TYPE_VALUE_MIN 16u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_TYPE_VALUE_MAX 16u
+
+/** fzn_members_in_query.type : fzn_members_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_members_wire_fzn_members_type_t fzn_members_wire_fzn_members_in_query_type_get(situ_view_t view)
+{
+	return (fzn_members_wire_fzn_members_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_members_wire_fzn_members_in_query_type_set(situ_view_t view, fzn_members_wire_fzn_members_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_BUCKETS_VALUE_MIN 1u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_BUCKETS_VALUE_MAX 256u
+
+/** fzn_members_in_query.buckets : u16  at AbsoluteStatic(0x02)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_members_wire_fzn_members_in_query_buckets_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 2u));
+}
+static inline void fzn_members_wire_fzn_members_in_query_buckets_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 2u, (uint16_t)value);
+}
+
+/** fzn_members_in_query.from : u16  at AbsoluteStatic(0x04)
+ * size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_members_wire_fzn_members_in_query_from_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 4u));
+}
+static inline void fzn_members_wire_fzn_members_in_query_from_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 4u, (uint16_t)value);
+}
+
+/** fzn_members_in_query.asker : u8  at AbsoluteStatic(0x06)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_ASKER_COUNT 32u
+static inline uint8_t *fzn_members_wire_fzn_members_in_query_asker_ptr(situ_view_t view)
+{
+	return situ_base(view) + 6u;
+}
+
+/** fzn_members_in_query.wanted : u8  at AbsoluteStatic(0x26)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_WANTED_COUNT 32u
+static inline uint8_t *fzn_members_wire_fzn_members_in_query_wanted_ptr(situ_view_t view)
+{
+	return situ_base(view) + 38u;
+}
+
+/** How many bytes a whole `fzn_members_in_query` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_members_wire_fzn_members_in_query_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_FIXED;
+	return have >= FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_members_wire_fzn_members_in_query_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_members_wire_fzn_members_in_query_check(situ_view_t view, uint32_t *which);
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_VERSION_CHECK 0u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_TYPE_CHECK 1u
+#define FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_BUCKETS_CHECK 2u
 
 #ifdef __cplusplus
 }

@@ -28,6 +28,7 @@
 #include "../peer_persist.h"
 #include "../received.h"
 #include "../members.h"
+#include "../../record/bucket_sum.h"
 #include "../../notes/received.h"
 #include "../../chain/service.h"
 #include "../../chain/sign_monocypher.h"
@@ -3573,6 +3574,115 @@ int main(void)
 			                                            &req_len, &done)
 			                         == FZN_NODE_MEMBERS_ERR_MALFORMED,
 			      "a members pull with no answer did not end, refusing a step after");
+		}
+		/* BY SUMS, sec 2075: the asker's own members summed against the
+		 * peer's, itself left out at both ends; where they agree nothing
+		 * is paged, and a bucket that differs is paged alone. */
+		{
+			static uint8_t page[16384], known[65][FZN_PUBKEY_LEN], marks[65];
+			size_t n_known = 0;
+			fzn_node_members_pulling_t pull;
+			uint8_t req[FZN_NODE_MEMBERS_REQUEST_MAX];
+			size_t req_len = 0, page_len, pages = 0, k;
+			int done = 0, listed_self = 0;
+			fzn_node_members_err_t merr;
+
+			/* NOTHING HELD: one bucket, which differs, paged. */
+			mp.asked = 0;
+			merr = fzn_node_members_pull_begin_sums(&pull, node.id.pubkey, &state.config.remote_capability,
+			                                        2100u, &node.sign, admin.revocations, got, 64u,
+			                                        (const uint8_t (*)[FZN_PUBKEY_LEN])known, 0u,
+			                                        m2.id.pubkey, node.id.pubkey, NULL, req, sizeof(req),
+			                                        &req_len);
+			while (merr == FZN_NODE_MEMBERS_OK && !done && pages++ < 64u) {
+				page_len = 0;
+				(void)members_ask(&mp, req, req_len, page, sizeof(page), &page_len);
+				merr = fzn_node_members_pull_step(&pull, page, page_len, req, sizeof(req), &req_len,
+				                                  &done);
+			}
+			for (k = 0; k < pull.count; k++)
+				listed_self |= memcmp(got[k], m2.id.pubkey, FZN_PUBKEY_LEN) == 0;
+			CHECK(merr == FZN_NODE_MEMBERS_OK && done && pull.buckets == 1u && pull.buckets_differ == 1u
+			              && !pull.sums_refused && listed(got, pull.count, m1.id.pubkey) && !listed_self
+			              && !listed(got, pull.count, m3.id.pubkey),
+			      "a pull by sums with nothing held did not page the members, the asker left out");
+			/* ALL HELD: the sums agree and nothing more is asked. What
+			 * the server holds, contacts apart, and the asker beside. */
+			memcpy(known[n_known++], m2.id.pubkey, FZN_PUBKEY_LEN);
+			for (k = 0; k < loaded && n_known < 65u; k++)
+				if (!fzn_node_peer_contact(&state.config, &all[k])
+				    && memcmp(all[k].sender, m2.id.pubkey, FZN_PUBKEY_LEN) != 0)
+					memcpy(known[n_known++], all[k].sender, FZN_PUBKEY_LEN);
+			mp.asked = 0;
+			done = 0;
+			pages = 0;
+			merr = fzn_node_members_pull_begin_sums(&pull, node.id.pubkey, &state.config.remote_capability,
+			                                        2100u, &node.sign, admin.revocations, got, 64u,
+			                                        (const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known,
+			                                        m2.id.pubkey, node.id.pubkey, NULL, req, sizeof(req),
+			                                        &req_len);
+			while (merr == FZN_NODE_MEMBERS_OK && !done && pages++ < 64u) {
+				page_len = 0;
+				(void)members_ask(&mp, req, req_len, page, sizeof(page), &page_len);
+				merr = fzn_node_members_pull_step(&pull, page, page_len, req, sizeof(req), &req_len,
+				                                  &done);
+			}
+			CHECK(merr == FZN_NODE_MEMBERS_OK && done && mp.asked == 1u && pull.count == 0u
+			              && pull.buckets_differ == 0u && fzn_node_members_agreed(&pull, m1.id.pubkey)
+			              && !fzn_node_members_agreed(&pull, m2.id.pubkey),
+			      "a pull by sums that agree asked more than the sums, or vouched for nobody");
+			/* ONE MISSING, m1: only its bucket differs. */
+			for (k = 0; k < n_known && memcmp(known[k], m1.id.pubkey, FZN_PUBKEY_LEN) != 0; k++)
+				;
+			if (k < n_known)
+				memcpy(known[k], known[--n_known], FZN_PUBKEY_LEN);
+			mp.asked = 0;
+			done = 0;
+			pages = 0;
+			merr = fzn_node_members_pull_begin_sums(&pull, node.id.pubkey, &state.config.remote_capability,
+			                                        2100u, &node.sign, admin.revocations, got, 64u,
+			                                        (const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known,
+			                                        m2.id.pubkey, node.id.pubkey, marks, req, sizeof(req),
+			                                        &req_len);
+			while (merr == FZN_NODE_MEMBERS_OK && !done && pages++ < 64u) {
+				page_len = 0;
+				(void)members_ask(&mp, req, req_len, page, sizeof(page), &page_len);
+				merr = fzn_node_members_pull_step(&pull, page, page_len, req, sizeof(req), &req_len,
+				                                  &done);
+			}
+			CHECK(merr == FZN_NODE_MEMBERS_OK && done && pull.buckets_differ == 1u && pull.count == 1u
+			              && listed(got, pull.count, m1.id.pubkey),
+			      "a pull by sums missing one member did not page its bucket and admit it alone");
+			/* THE OTHERS OF ITS BUCKET marked listed, not proved again: every
+			 * member held there but the asker, and nothing else. */
+			{
+				size_t marked = 0, there = 0;
+
+				for (k = 0; k < n_known; k++) {
+					const int in_bucket = fzn_bucket_of(known[k], 0u, pull.buckets)
+					                      == fzn_bucket_of(m1.id.pubkey, 0u, pull.buckets);
+
+					there += in_bucket && memcmp(known[k], m2.id.pubkey, FZN_PUBKEY_LEN) != 0;
+					marked += marks[k] != 0;
+				}
+				CHECK(marked == there && pull.refused == 0u,
+				      "a pull by sums proved again, or refused, a member it holds");
+			}
+			/* AN OLDER HOST answers sums with no sums: paged whole. */
+			{
+				uint8_t old[2] = { 'e', 'r' };
+
+				CHECK(fzn_node_members_pull_begin_sums(&pull, node.id.pubkey, &state.config.remote_capability,
+				                                       2100u, &node.sign, admin.revocations, got, 64u,
+				                                       (const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known,
+				                                       m2.id.pubkey, node.id.pubkey, NULL, req, sizeof(req),
+				                                       &req_len) == FZN_NODE_MEMBERS_OK
+				              && fzn_node_members_pull_step(&pull, old, sizeof(old), req, sizeof(req),
+				                                            &req_len, &done) == FZN_NODE_MEMBERS_OK
+				              && !done && pull.sums_refused && req_len == FZN_NODE_MEMBERS_QUERY_LEN
+				              && req[1] == FZN_NODE_MEMBERS_QUERY,
+				      "a peer answering no sums was not asked its members whole");
+			}
 		}
 		{
 			static uint8_t page[16384];

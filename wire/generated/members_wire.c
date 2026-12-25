@@ -292,6 +292,204 @@ situ_err_t fzn_members_wire_fzn_members_out_validate(situ_view_t view)
 	return fzn_members_wire_fzn_members_out_check(view, NULL);
 }
 
+situ_err_t fzn_members_wire_fzn_members_sums_query_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_sums_query.version [must_eq = 9] */
+	if (fzn_members_wire_fzn_members_sums_query_version_get(view) != 9) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums_query.type: `fzn_members_type` rejects unknown values (section 8.7) */
+	if (!fzn_members_wire_fzn_members_type_is_known(fzn_members_wire_fzn_members_sums_query_type_get(view))) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums_query.type [must_eq = 14] */
+	if (fzn_members_wire_fzn_members_sums_query_type_get(view) != 14) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums_query.buckets [min = 1] */
+	if (fzn_members_wire_fzn_members_sums_query_buckets_get(view) < 1) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums_query.buckets [max = 256] */
+	if (fzn_members_wire_fzn_members_sums_query_buckets_get(view) > 256) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_members_wire_fzn_members_sums_query_validate(situ_view_t view)
+{
+	return fzn_members_wire_fzn_members_sums_query_check(view, NULL);
+}
+
+situ_err_t fzn_members_wire_fzn_members_sum_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_SUM_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_members_wire_fzn_members_sum_validate(situ_view_t view)
+{
+	return fzn_members_wire_fzn_members_sum_check(view, NULL);
+}
+
+situ_err_t fzn_members_wire_fzn_members_sums_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_sums.version [must_eq = 9] */
+	if (fzn_members_wire_fzn_members_sums_version_get(view) != 9) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums.type: `fzn_members_type` rejects unknown values (section 8.7) */
+	if (!fzn_members_wire_fzn_members_type_is_known(fzn_members_wire_fzn_members_sums_type_get(view))) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums.type [must_eq = 15] */
+	if (fzn_members_wire_fzn_members_sums_type_get(view) != 15) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums.buckets [min = 1] */
+	if (fzn_members_wire_fzn_members_sums_buckets_get(view) < 1) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums.buckets [max = 256] */
+	if (fzn_members_wire_fzn_members_sums_buckets_get(view) > 256) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_sums.sums: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 6u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 4u))), 16u))) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_SUMS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_sums.sums is a run of `fzn_members_sum`. Its elements are
+	 * not validated here: one has nothing to refuse, names
+	 * itself, or takes arguments (26.789). */
+	return SITU_OK;
+}
+
+situ_err_t fzn_members_wire_fzn_members_sums_validate(situ_view_t view)
+{
+	return fzn_members_wire_fzn_members_sums_check(view, NULL);
+}
+
+situ_err_t fzn_members_wire_fzn_members_in_query_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_in_query.version [must_eq = 9] */
+	if (fzn_members_wire_fzn_members_in_query_version_get(view) != 9) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_in_query.type: `fzn_members_type` rejects unknown values (section 8.7) */
+	if (!fzn_members_wire_fzn_members_type_is_known(fzn_members_wire_fzn_members_in_query_type_get(view))) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_in_query.type [must_eq = 16] */
+	if (fzn_members_wire_fzn_members_in_query_type_get(view) != 16) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_in_query.buckets [min = 1] */
+	if (fzn_members_wire_fzn_members_in_query_buckets_get(view) < 1) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_in_query.buckets [max = 256] */
+	if (fzn_members_wire_fzn_members_in_query_buckets_get(view) > 256) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_members_wire_fzn_members_in_query_validate(situ_view_t view)
+{
+	return fzn_members_wire_fzn_members_in_query_check(view, NULL);
+}
+
 
 static situ_err_t fzn_members_wire_fzn_members_member_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
 {

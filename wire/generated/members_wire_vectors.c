@@ -215,6 +215,83 @@ static void test_fzn_members_out_four(void **state)
 	situ_check_bytes(buf, vector_fzn_members_out_four, sizeof(buf));
 }
 
+/* fzn_members_sums_query / two */
+static const uint8_t vector_fzn_members_sums_query_two[FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_FIXED] = {
+	0x09, 0x0E, 0x00, 0x02, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+};
+
+static void test_fzn_members_sums_query_two(void **state)
+{
+	uint8_t     buf[FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_members_sums_query_two, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_MEMBERS_WIRE_FZN_MEMBERS_SUMS_QUERY_SIZE_FIXED);
+	situ_check_eq(fzn_members_wire_fzn_members_sums_query_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_members_wire_fzn_members_sums_query_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_members_wire_fzn_members_sums_query_version_set(view, fzn_members_wire_fzn_members_sums_query_version_get(view));
+	fzn_members_wire_fzn_members_sums_query_type_set(view, fzn_members_wire_fzn_members_sums_query_type_get(view));
+	fzn_members_wire_fzn_members_sums_query_buckets_set(view, fzn_members_wire_fzn_members_sums_query_buckets_get(view));
+	situ_check_bytes(buf, vector_fzn_members_sums_query_two, sizeof(buf));
+}
+
+/* fzn_members_sums / one */
+static const uint8_t vector_fzn_members_sums_one[22u] = {
+	0x09, 0x0F, 0x00, 0x01, 0x00, 0x01, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+};
+
+static void test_fzn_members_sums_one(void **state)
+{
+	uint8_t     buf[22u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_members_sums_one, sizeof(buf));
+	situ_msg_init(&msg, buf, 22u);
+	situ_check_eq(fzn_members_wire_fzn_members_sums_view(&msg, 0, 22u, &view), SITU_OK);
+	situ_check_eq(fzn_members_wire_fzn_members_sums_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_members_wire_fzn_members_sums_version_set(view, fzn_members_wire_fzn_members_sums_version_get(view));
+	fzn_members_wire_fzn_members_sums_type_set(view, fzn_members_wire_fzn_members_sums_type_get(view));
+	fzn_members_wire_fzn_members_sums_total_set(view, fzn_members_wire_fzn_members_sums_total_get(view));
+	fzn_members_wire_fzn_members_sums_buckets_set(&msg, view, fzn_members_wire_fzn_members_sums_buckets_get(view));
+	situ_check_bytes(buf, vector_fzn_members_sums_one, sizeof(buf));
+}
+
+/* fzn_members_in_query / first */
+static const uint8_t vector_fzn_members_in_query_first[FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_FIXED] = {
+	0x09, 0x10, 0x00, 0x02, 0x00, 0x00, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_fzn_members_in_query_first(void **state)
+{
+	uint8_t     buf[FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_members_in_query_first, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_MEMBERS_WIRE_FZN_MEMBERS_IN_QUERY_SIZE_FIXED);
+	situ_check_eq(fzn_members_wire_fzn_members_in_query_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_members_wire_fzn_members_in_query_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_members_wire_fzn_members_in_query_version_set(view, fzn_members_wire_fzn_members_in_query_version_get(view));
+	fzn_members_wire_fzn_members_in_query_type_set(view, fzn_members_wire_fzn_members_in_query_type_get(view));
+	fzn_members_wire_fzn_members_in_query_buckets_set(view, fzn_members_wire_fzn_members_in_query_buckets_get(view));
+	fzn_members_wire_fzn_members_in_query_from_set(view, fzn_members_wire_fzn_members_in_query_from_get(view));
+	situ_check_bytes(buf, vector_fzn_members_in_query_first, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -222,6 +299,9 @@ int main(void)
 		situ_check_case(test_fzn_members_page_empty),
 		situ_check_case(test_fzn_members_page_one),
 		situ_check_case(test_fzn_members_out_four),
+		situ_check_case(test_fzn_members_sums_query_two),
+		situ_check_case(test_fzn_members_sums_one),
+		situ_check_case(test_fzn_members_in_query_first),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

@@ -11,6 +11,30 @@
 # A struct's size is a bare number where it is fixed, `min..max` where
 # it is bounded, and `min..` where nothing bounds it.
 
+struct fzn_exchange_bucket size=16 atomic=NonAtomic
+  fzn_exchange_bucket.sum                offset=AbsoluteStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_exchange_bucket_digest_query size=136 repr=ValueConverted atomic=NonAtomic
+  fzn_exchange_bucket_digest_query.version offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_exchange_bucket_digest_query.type  offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_exchange_bucket_digest_query.bucket_count offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_exchange_bucket_digest_query.from  offset=AbsoluteStatic(0x04) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  fzn_exchange_bucket_digest_query.wanted offset=AbsoluteStatic(0x08) size=Fixed(128) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_exchange_buckets size=24..16392 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_exchange_buckets.version           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_exchange_buckets.type              offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_exchange_buckets.total             offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  fzn_exchange_buckets.bucket_count      offset=AbsoluteStatic(0x06) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_exchange_buckets.sums              offset=AbsoluteStatic(0x08) size=Bounded(16, 16384) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_exchange_buckets.sums[]            offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_exchange_buckets.sums[].sum        offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_exchange_buckets_query size=4 repr=ValueConverted
+  fzn_exchange_buckets_query.version     offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_exchange_buckets_query.type        offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_exchange_buckets_query.bucket_count offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+
 struct fzn_exchange_digest size=14..188978560994 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_exchange_digest.version            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_exchange_digest.type               offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord

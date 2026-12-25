@@ -103554,3 +103554,163 @@ and a zero-width space taken out, an emoji's joiner and a Hebrew name kept. Sabo
 `heavy-words-force-last` (retain_test), `unhidden-keeps-overrides` (attachment_test),
 `heavy-refusal-whole-estimate` (live_weigh d only), `file-send-name-kept` (live_node_cli j2
 only), each applied by hand and caught. fuzzypickles is told by the integrator.
+
+## 2075. An estate's round by sums, and the root's host in turns, 2026-12-25 {#round-by-sums}
+
+Status:  settled 2026-12-25
+Decides: round-by-sums
+
+**The holder, 2026-12-25:** "We are likely to have estates with hundreds of machines and 2-4x as
+many hosts, are we working toward that end? That is why we need to be able to see the load
+created by a new rule, Possibly beforehand while editing it, or a warning before applying it.
+And evaluation and panic deactivation of impossible (too heavy) rules." The target: some 300
+machines, 1000 hosts, groups of 40 and more. This section takes the costs sec 2067 measured
+growing with the estate: what a host's round costs no longer follows the estate's size where
+nothing has changed.
+
+**The cause, from sec 2067:** a host's round cost grew linearly with the estate and the estate's
+sum as its square, because every exchange named everything -- the journal's digest every
+position the peer held (44 bytes each, some four a host), the members' answer (sec 445) every
+member the peer served with its chain (about 212 bytes each), the larger family at 100 hosts --
+and because every member asked the root's host every round. Yet two hosts' digests differ in
+little: at 100 hosts, of one run's journal talks by sums below, three in four agreed in every
+bucket and nearly all the rest in one.
+
+**The digest by buckets** (`record/bucket_sum.h`, `record/exchange.h`): each position falls in a
+bucket by its issuer and stream; a bucket's sum is its positions' hashes (16 bytes of the
+host's hash of issuer, stream and received, as a digest carries them) added modulo 2^128 -- the
+shape `node/buckets.h` took for months (sec 564), so neither side sorts. The puller
+(`fzn_exchange_pull_begin_buckets`) asks BUCKETS_QUERY in as many buckets as its journal holds
+positions by eight (a power of two, 1 to 1024); the peer answers its sums (BUCKETS); a bucket
+whose sums differ is asked for (BUCKET_DIGEST_QUERY, a bitmap of 1024 bits), answered as a
+DIGEST of those positions alone and paged as one is. The positions of the buckets that agreed
+are this host's own, so the pull then holds the peer's whole digest, as a paged one is: the plan,
+the push from it (sec 2067) and `list setting-holders`' copy of it (sec 811) are as they were. A
+position's hash is kept beside it by its place in the journal until it moves, so a round's many
+sums hash only what changed. Messages 7, 8 and 9 of the exchange (`record/exchange_wire.situ`).
+
+**The members by buckets** (`node/members.h`, `node/members_wire.situ` 14-16): the asker keeps
+the members it has proved, from every peer, between rounds (`members_known` in the daemon), and
+asks a peer the sums of its members' keys (their first 16 bytes added, bucket by key) with the
+asker left out at both ends and the peer at the asker's; a bucket that differs is paged with its
+chains as MEMBERS pages are: a member the asker holds is marked listed and not proved again, any
+other is proved as ever. (Proving every member of a differing bucket filled the pull's room of 80
+-- FZN_NODE_NOTES_WRITERS -- with members held, and at 300 hosts the new ones past it were refused
+round after round: 517 KiB a member a round.) What was "rebuilt every round, so a member revoked
+since drops out" is kept so: the members held are let go whole when the
+revocation store's generation moves, one by one when no peer has listed or summed it alike in ten
+minutes, or its proof is an hour old -- then listed and proved again.
+
+**Older hosts:** one that answers the sums in words, not knowing them, is read whole in the same
+talk, and asked whole for its next 32 talks before sums are tried again
+(`FZND_WHOLE_DIGEST_ROUNDS`); its members are paged whole while it is. Nothing changed in what a
+host answers to the old messages.
+
+**The root's host in turns** (the coordinator's decision from the aims): the host a member joined
+through, or `--root-at` names, was a base target every member asked every round, so it answered N
+digests of the estate a round. It now rests in the rounds that are not its turn
+(`root_rest`), once this host has reached a sibling in the last three rounds and the estate is
+past one turn: asked once in as many rounds as the turns take to come round the siblings, as a
+sibling is. A resting target is passed over by the round's steps as a silent one is, and by
+nothing else: it is not introduced, not turned to where it says hello from, and a hello from it
+does not call it heard again. A host that reaches no sibling -- a phone behind a NAT whose
+siblings are too, an estate within one turn -- asks it every round, as before. A `--pull-from`
+peer is a person's choice and is asked every round still.
+
+**The reach table by address** (sec 1036): `caller_out` looked at every pair of the table for
+every frame sent and wrote two addresses out as text for each it compared -- 11 per cent of a
+member's work at 300 hosts. Two ways now compare as 18 bytes (an IPv4 address as its mapped
+IPv6 form, then the port, `way_key`, which `same_way` uses too), and `caller_out` looks up the
+caller's way in the hello pairs sorted by it, rebuilt when a way has been learnt since.
+
+**The other two hot spots of sec 2067's profile**, `fzn_ct_memeq` (27 %) and BLAKE2b with its
+wipe (26 %, 27,000 hashes a minute), are named by a profile that attributes them (callgrind at 300
+hosts, one member, about two minutes, with the changes above):
+
+- `fzn_ct_memeq`, 42 % of the instructions, all of it under `node/journal.c`'s `entry_of`, which
+  found a stream by scanning every entry -- the journal's own index (sec 1048) unused -- called for
+  every stream by the hourly cut (`journal_cut`) and `fzn_node_journal_cut_point`: square in the
+  streams held. It now finds it by the index (`fzn_journal_entry`): 2 % after.
+- BLAKE2b and its wipe, 70 % once that was gone (47,757 hashes): the settings' walks
+  (`fzn_node_settings_each`, under `scope_each`, which `reconcile_estate` and `power_pass` run each
+  round), every row's cell and its row at each of three ranks hashed again every walk. The
+  settings' hash is now remembered (`settings_hash_memo` in the daemon, inputs of up to 128 bytes,
+  compared whole). In 2048 slots it found almost nothing -- a walk passes over more inputs than
+  that at 300 hosts -- so 16384 (about 3 MiB): 27,212 hashes in the window after, still 44 per
+  cent with their wipes. What drives the walk, the same profile says: `remote_admin`, asked of
+  every remote request served, reads the estate's rules (`rules_read`), which walks every setting
+  twice, at most once a second -- 64 per cent of a member's instructions at 300 hosts, the
+  requests served growing with the estate as the settings do. Reading the rules when a setting
+  changes rather than each second is the next piece; not done here.
+
+**Measured, 100 hosts on the NAS** (at load 150-180 from other work; CPU per daemon's own
+ticks). "Master" is sec 2067's build measured in the same place; "sums" the journal and members
+by buckets alone; "now" with the root's host in turns and the reach table by address too, two
+runs:
+
+| hosts | build | CPU a member-round | KiB a member-round | journal | members | reconcile | root's KiB a round | a round's own time | asked all, rounds | setting everywhere |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | master | 0.306 s | 625 | 169 | 198 | 238 | 741 | 44.1 s | 14 (98 of 99) | 91 s |
+| 100 | sums | 0.240 s | 61 | 17.4 | 9.9 | 26.6 | 1890 | 14.6 s | 14 | 7 s |
+| 100 | now | 0.153-0.163 s | 46-79 | 11.7-12.4 | 6.7-7.1 | 13.1-47.3 | 41-70 | 7.7-14.5 s | 14 | 18-20 s |
+
+**At 300 hosts, here** (the ml350, at load 110 to 370 from other work and the 300 daemons; the
+wall-clock figures long for it): sec 2067's build measured here at load 170-200; then this
+section's build as it grew -- (a) by sums, the root's host in turns and the reach table by
+address, (b) with the members held left unproved and a stream found by the index, (c) with the
+settings' hashes remembered in 2048 slots, (d) in 16384:
+
+| hosts | build | CPU a member-round | KiB a member-round | journal | members | reconcile | root's KiB a round | a round's own time | asked all | setting everywhere | listings, ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 300 | sec 2067 | 1.046 s | 1727 | 436 | 307 | 258 | 10017 | 19.9 s | none of 298 within 60 rounds | 225 of 299 in 30 rounds | 615, 1474 |
+| 300 | a | 0.830 s | 1694 | 34.8 | 517 | 1174 | 1127 | 46.5 s | every one, median 45 rounds | every one, median 57 s | 5712, 3877 |
+| 300 | b | 0.757 s | 1340 | 37.2 | 19.2 | 1265 | 857 | 36.8 s | every one, median 40 | every one, median 41 s | 1131, 4397 |
+| 300 | c | 0.746 s | 1205 | 33.7 | 17.6 | 1152 | 1305 | 39.7 s | every one, median 43 | 297 of 298, median 36 s | 620, 1242 |
+| 300 | d | 0.803 s | 1413 | 38.7 | 20.1 | 1320 | 1312 | 31.8 s | every one, median 56 | every one, median 25 s | 1317, 5274 |
+
+CPU a member-round did not fall from (b) to (d) at this load (0.76, 0.75, 0.80 s); the profile's
+own count is the measure of the memo.
+
+The estate of 300 now comes together: every member asked every sibling (turns of eight need 38
+rounds), where in sec 2067 none had in 60, and one setting reached every host but one in under a
+minute. **What a member's round costs at 300 is now reconciliation's**, 1152-1265 KiB a member a
+round of 1205-1694 (sec 2067 measured 258, with most siblings never reached); what it sends each
+round, and why at 300 and not at 100 (13-77 there), is the next piece. Resident memory rose from
+56 to 75 MiB a daemon: `list setting-holders` keeps every sibling's whole digest (sec 811), and
+now every sibling is heard.
+
+Of a run's journal talks at 100 hosts, now: 1141 agreed in every bucket, 361 differed in one, a
+few dozen in 6 to 47 of 64 (the minutes a setting spread); of its members' rounds, 173 of 194
+agreed with every peer. 143 of 163 rounds let the root's host rest; 9 asked it with no sibling
+answered lately, at the start.
+
+**Live:** `tool/live_estate_sums.py` (in `livecheck-faults`): twelve hosts, turns of three
+siblings. Over twelve rounds of each member's standing still, the journal and members a member a
+round are bounded at 12 KiB, and the root's host is asked by requests at most twice as often as a
+sibling; then a member left alone with the root's host asks it every round. Before this change:
+35.4 KiB and 3.3 times, failing; now 5.2 KiB and 0.8.
+
+**`make scale-gate`** gains bounds for the members (`SCALE_GATE_MEMBERS_KIB`, 0.4 KiB a host)
+and the root's host (`SCALE_GATE_ROOT_KIB`, 3.0 KiB a host a round), and the journal's tightens
+from 4.5 to 0.5 KiB a host.
+
+**Left, measured:** reconciliation (sec 551), above: the largest family at 100 hosts as well
+(13-77 KiB a member a round, 238 before), and at 300 nearly all of a round. The 80 note writers
+(sec 2067) cap what a members' pull admits in one talk; the members held now fill in over rounds
+past it. `make scale-gate` on the NAS at load 150 fails on its listing bound alone: `list
+responsible` 1.3 s and `list setting-holders` 2.9 s against 1 s (1.2-2.9 s over three runs; this
+section's code does not touch them, and sec 2067's build took 1.5 s there for the second); its
+journal, members and root's bounds hold.
+
+**Tests:** `exchange_test` `test_a_pull_by_sums`: two hosts of 600 streams and one where A is
+ahead; the pull by sums finds the one bucket, brings W on, crosses fewer than 40 positions and a
+quarter of the whole digest's bytes, and holds A's whole digest; level, it asks the sums alone;
+an older host answering in words is read whole. `admin_test`: a pull of the members by sums with
+nothing held pages them, the asker left out; with all held, asks the sums alone and vouches for
+the members; one missing, pages its bucket, proves that one alone and marks the others of the
+bucket listed; an older host is paged whole. Sabotage:
+`sums-differ-always`, `sums-agreed-positions-dropped`, `sums-older-host-refused`,
+`bucket-of-one-bucket` (exchange_test), `members-sums-differ-always`,
+`members-agreed-vouches-nobody`, `members-held-proved-again` (admin_test), `root-never-rests`, `root-rests-unreached`
+(live_estate_sums), and `members-answer-lists-no-contact` moved to the answer's new shape, each
+applied by hand and caught.

@@ -30,6 +30,9 @@ typedef enum fzn_exchange_wire_fzn_exchange_type {
 	FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_RECORDS = 4,
 	FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_PUSH = 5,
 	FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_PUSHED = 6,
+	FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKETS_QUERY = 7,
+	FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKETS = 8,
+	FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKET_DIGEST_QUERY = 9,
 } fzn_exchange_wire_fzn_exchange_type_t;
 
 /** Whether a value names a member of fzn_exchange_type (section 8.7).
@@ -43,6 +46,9 @@ static inline int fzn_exchange_wire_fzn_exchange_type_is_known(fzn_exchange_wire
 	case FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_RECORDS:
 	case FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_PUSH:
 	case FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_PUSHED:
+	case FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKETS_QUERY:
+	case FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKETS:
+	case FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKET_DIGEST_QUERY:
 		return 1;
 	default:
 		return 0;
@@ -1509,6 +1515,455 @@ situ_err_t fzn_exchange_wire_fzn_exchange_pushed_validate(situ_view_t view);
 situ_err_t fzn_exchange_wire_fzn_exchange_pushed_check(situ_view_t view, uint32_t *which);
 #define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_PUSHED_VERSION_CHECK 0u
 #define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_PUSHED_TYPE_CHECK 1u
+
+/* ---- struct fzn_exchange_buckets_query ---- */
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_FIXED 4u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_MIN   4u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_MAX   4u
+
+/* INVALIDATION: nothing invalidates a fzn_exchange_buckets_query view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_buckets_query_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_FIXED, out);
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_VERSION_VALUE_MIN 7u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_VERSION_VALUE_MAX 7u
+
+/** fzn_exchange_buckets_query.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_exchange_wire_fzn_exchange_buckets_query_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_exchange_wire_fzn_exchange_buckets_query_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_exchange_wire_fzn_exchange_buckets_query_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_TYPE_VALUE_MIN 7u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_TYPE_VALUE_MAX 7u
+
+/** fzn_exchange_buckets_query.type : fzn_exchange_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_exchange_wire_fzn_exchange_type_t fzn_exchange_wire_fzn_exchange_buckets_query_type_get(situ_view_t view)
+{
+	return (fzn_exchange_wire_fzn_exchange_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_exchange_wire_fzn_exchange_buckets_query_type_set(situ_view_t view, fzn_exchange_wire_fzn_exchange_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_BUCKET_COUNT_VALUE_MIN 1u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_BUCKET_COUNT_VALUE_MAX 1024u
+
+/** fzn_exchange_buckets_query.bucket_count : u16  at AbsoluteStatic(0x02)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_exchange_wire_fzn_exchange_buckets_query_bucket_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 2u));
+}
+static inline void fzn_exchange_wire_fzn_exchange_buckets_query_bucket_count_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 2u, (uint16_t)value);
+}
+
+/** How many bytes a whole `fzn_exchange_buckets_query` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_buckets_query_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_FIXED;
+	return have >= FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_query_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_query_check(situ_view_t view, uint32_t *which);
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_VERSION_CHECK 0u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_TYPE_CHECK 1u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_BUCKET_COUNT_CHECK 2u
+
+/* ---- struct fzn_exchange_bucket ---- */
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_FIXED 16u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_MIN   16u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_MAX   16u
+
+/* INVALIDATION: nothing invalidates a fzn_exchange_bucket view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_bucket_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_FIXED, out);
+}
+
+/** fzn_exchange_bucket.sum : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SUM_COUNT 16u
+static inline uint8_t *fzn_exchange_wire_fzn_exchange_bucket_sum_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `fzn_exchange_bucket` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_bucket_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_FIXED;
+	return have >= FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct fzn_exchange_buckets ---- */
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_SIZE_MIN   24u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_SIZE_MAX   16392u
+
+/* INVALIDATION: a fzn_exchange_buckets view, and every view derived from
+ * it, is invalidated by writing `bucket_count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_buckets_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_VERSION_VALUE_MIN 7u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_VERSION_VALUE_MAX 7u
+
+/** fzn_exchange_buckets.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_exchange_wire_fzn_exchange_buckets_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_exchange_wire_fzn_exchange_buckets_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_exchange_wire_fzn_exchange_buckets_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_TYPE_VALUE_MIN 8u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_TYPE_VALUE_MAX 8u
+
+/** fzn_exchange_buckets.type : fzn_exchange_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_exchange_wire_fzn_exchange_type_t fzn_exchange_wire_fzn_exchange_buckets_type_get(situ_view_t view)
+{
+	return (fzn_exchange_wire_fzn_exchange_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_exchange_wire_fzn_exchange_buckets_type_set(situ_view_t view, fzn_exchange_wire_fzn_exchange_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_exchange_buckets.total : u32  at AbsoluteStatic(0x02)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_exchange_wire_fzn_exchange_buckets_total_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 2u));
+}
+static inline void fzn_exchange_wire_fzn_exchange_buckets_total_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 2u, (uint32_t)value);
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_BUCKET_COUNT_VALUE_MIN 1u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_BUCKET_COUNT_VALUE_MAX 1024u
+
+/** fzn_exchange_buckets.bucket_count : u16  at AbsoluteStatic(0x06)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_exchange_wire_fzn_exchange_buckets_bucket_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 6u));
+}
+/* No plain setter: `bucket_count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_exchange_wire_fzn_exchange_buckets_bucket_count_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_exchange_buckets.sums : fzn_exchange_bucket  at AbsoluteStatic(0x08)
+ * size=Bounded(16, 16384) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_exchange_wire_fzn_exchange_buckets_sums_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 6u)));
+}
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_buckets_sums_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_SIZE_FIXED;
+	const uint32_t base   = 8u;
+
+	if (index >= fzn_exchange_wire_fzn_exchange_buckets_sums_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
+}
+
+/** How many bytes a whole `fzn_exchange_buckets` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_buckets_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 8u;
+	uint32_t pos = 8u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_exchange_buckets.sums: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 6u))), 16u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_exchange_wire_fzn_exchange_buckets_bucket_count_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 6u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_buckets_check(situ_view_t view, uint32_t *which);
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_VERSION_CHECK 0u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_TYPE_CHECK 1u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_BUCKET_COUNT_CHECK 2u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_SUMS_CHECK 3u
+
+/* ---- struct fzn_exchange_bucket_digest_query ---- */
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_FIXED 136u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_MIN   136u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_MAX   136u
+
+/* INVALIDATION: nothing invalidates a fzn_exchange_bucket_digest_query view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_FIXED, out);
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_VERSION_VALUE_MIN 7u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_VERSION_VALUE_MAX 7u
+
+/** fzn_exchange_bucket_digest_query.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_exchange_wire_fzn_exchange_bucket_digest_query_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_exchange_wire_fzn_exchange_bucket_digest_query_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_TYPE_VALUE_MIN 9u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_TYPE_VALUE_MAX 9u
+
+/** fzn_exchange_bucket_digest_query.type : fzn_exchange_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_exchange_wire_fzn_exchange_type_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_type_get(situ_view_t view)
+{
+	return (fzn_exchange_wire_fzn_exchange_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_exchange_wire_fzn_exchange_bucket_digest_query_type_set(situ_view_t view, fzn_exchange_wire_fzn_exchange_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_BUCKET_COUNT_VALUE_MIN 1u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_BUCKET_COUNT_VALUE_MAX 1024u
+
+/** fzn_exchange_bucket_digest_query.bucket_count : u16  at AbsoluteStatic(0x02)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_bucket_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 2u));
+}
+static inline void fzn_exchange_wire_fzn_exchange_bucket_digest_query_bucket_count_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 2u, (uint16_t)value);
+}
+
+/** fzn_exchange_bucket_digest_query.from : u32  at AbsoluteStatic(0x04)
+ * size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 4u));
+}
+static inline void fzn_exchange_wire_fzn_exchange_bucket_digest_query_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 4u, (uint32_t)value);
+}
+
+/** fzn_exchange_bucket_digest_query.wanted : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(128) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_WANTED_COUNT 128u
+static inline uint8_t *fzn_exchange_wire_fzn_exchange_bucket_digest_query_wanted_ptr(situ_view_t view)
+{
+	return situ_base(view) + 8u;
+}
+
+/** How many bytes a whole `fzn_exchange_bucket_digest_query` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_FIXED;
+	return have >= FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_exchange_wire_fzn_exchange_bucket_digest_query_check(situ_view_t view, uint32_t *which);
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_VERSION_CHECK 0u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_TYPE_CHECK 1u
+#define FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_BUCKET_COUNT_CHECK 2u
 
 #ifdef __cplusplus
 }

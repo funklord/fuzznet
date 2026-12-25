@@ -578,6 +578,17 @@ def run(args):
 			if args.gate and args.journal_kib and journal > args.journal_kib * n:
 				bad.append("the journal crossed %.0f KiB a member a round, past %.2f for each of "
 				           "%d hosts" % (journal, args.journal_kib, n))
+			# THE MEMBERS AND THE ROOT'S HOST, sec 2075: the members' answer named
+			# every member with its chain, and every member asked the root's host
+			# every round; by sums and in turns, each is bounded a host as well.
+			members = result["kib_per_round_by_family"].get("members", 0.0)
+			if args.gate and args.members_kib and members > args.members_kib * n:
+				bad.append("the members crossed %.0f KiB a member a round, past %.2f for each of "
+				           "%d hosts" % (members, args.members_kib, n))
+			root_kib = result.get("kib_per_round_root") or 0.0
+			if args.gate and args.root_kib and root_kib > args.root_kib * n:
+				bad.append("the root's host moved %.0f KiB a round, past %.2f for each of %d hosts"
+				           % (root_kib, args.root_kib, n))
 			result["failed"] = bad
 		except failed as e:
 			result["failed"] = [str(e)]
@@ -640,6 +651,10 @@ def main(argv):
 	               help="with --gate, the longest a listing of every host may take")
 	p.add_argument("--journal-kib", type=float, default=0.0,
 	               help="with --gate, the most the journal may cross a member a round, KiB a host")
+	p.add_argument("--members-kib", type=float, default=0.0,
+	               help="with --gate, KiB the members may cross a member a round, for each host")
+	p.add_argument("--root-kib", type=float, default=0.0,
+	               help="with --gate, KiB the root's host may move a round, for each host")
 	p.add_argument("--gate", action="store_true", help="fail on a figure past its bound")
 	p.add_argument("--jobs", type=int, default=8)
 	p.add_argument("--log-segment", type=int, default=16 << 20)

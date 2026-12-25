@@ -10,6 +10,7 @@
  */
 
 #include "../exchange.h"
+#include "../../wire/bytes.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -796,6 +797,145 @@ static void test_a_push_from_the_pulls_digest(void)
 	fzn_exchange_push_end(&ps);
 }
 
+/* A server that sums: the host's answer with its hash, sec 2075. Counts what
+ * crossed: requests, the bytes of the answers, and positions sent in digests. */
+static size_t hashed_bytes, hashed_positions, hashed_asked;
+
+static int hashed_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply_out,
+                      size_t reply_cap, size_t *reply_len)
+{
+	struct host *server = ctx;
+	size_t cap = reply_cap < server->reply_cap ? reply_cap : server->reply_cap;
+
+	*reply_len = fzn_exchange_answer_hashed(&server->journal, &server->store, &HASH, request,
+	                                        request_len, reply_out, cap);
+	hashed_asked++;
+	hashed_bytes += request_len + *reply_len;
+	if (*reply_len >= FZN_EXCHANGE_DIGEST_HEAD_LEN && reply_out[1] == (uint8_t)FZN_EXCHANGE_DIGEST)
+		hashed_positions += fzn_get_be32(reply_out + 10);
+	return *reply_len != 0u;
+}
+
+/* AN OLDER HOST: no sums, and a message it does not know answered in words,
+ * as a node's verbs answer a line they cannot read. */
+static int older_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply_out,
+                     size_t reply_cap, size_t *reply_len)
+{
+	if (ask(ctx, request, request_len, reply_out, reply_cap, reply_len))
+		return 1;
+	memcpy(reply_out, "err 400 malformed\n", 18u);
+	*reply_len = 18u;
+	return 1;
+}
+
+static fzn_exchange_err_t pull_by(fzn_exchange_pulling_t *p, struct host *from, struct host *to,
+                                  fzn_exchange_ask_t how, int sums, int *done)
+{
+	uint8_t request[FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN];
+	size_t len = 0, got;
+	int steps = 0;
+	fzn_exchange_err_t err = sums ? fzn_exchange_pull_begin_buckets(p, &to->journal, &to->store, &SIGN, &HASH,
+	                                                                64u, request, sizeof(request), &len)
+	                              : fzn_exchange_pull_begin(p, &to->journal, &to->store, &SIGN, &HASH, 64u,
+	                                                        request, sizeof(request), &len);
+
+	*done = 0;
+	while (err == FZN_EXCHANGE_OK && !*done && steps++ < 10000) {
+		int answered;
+
+		/* ASKED FIRST, apart from the step, as `fzn_exchange_pull` asks. */
+		got = 0;
+		answered = how(from, request, len, reply, sizeof(reply), &got);
+		err = fzn_exchange_pull_step(p, answered ? reply : NULL, got, request, sizeof(request), &len, done);
+	}
+	return err;
+}
+
+/* THE DIGEST BY BUCKETS, sec 2075: two hosts following the same 600 streams
+ * and one more where A is ahead. B's pull by sums reads only the bucket that
+ * differs, learns W's records, and holds A's whole digest -- 601 positions --
+ * for its push; a second pull, nothing differing, crosses sums alone; the
+ * whole digest crossed every position each time. An older host, answering
+ * the sums in words, is read whole. */
+static void test_a_pull_by_sums(void)
+{
+	enum { STREAMS = 600 };
+	static struct host a, b;
+	static fzn_journal_entry_t a_entries[STREAMS + 4], b_entries[STREAMS + 4];
+	static fzn_exchange_pulling_t p;
+	static fzn_exchange_pushing_t ps;
+	static uint8_t message[FZN_EXCHANGE_REPLY_MIN];
+	uint8_t issuer[FZN_PUBKEY_LEN], ids[3][FZN_RECORD_ID_LEN], w[FZN_PUBKEY_LEN];
+	size_t i, whole_bytes, len = 0;
+	int done = 0, ok = 1;
+	fzn_exchange_err_t err;
+
+	host_init(&a);
+	host_init(&b);
+	a.reply_cap = sizeof(reply);
+	fzn_journal_init(&a.journal, a_entries, STREAMS + 4);
+	fzn_journal_init(&b.journal, b_entries, STREAMS + 4);
+	for (i = 0; i < STREAMS && ok; i++) {
+		key(issuer, 0x31);
+		issuer[1] = (uint8_t)(i >> 8);
+		issuer[2] = (uint8_t)i;
+		issuer[0] = (uint8_t)(i * 37u);
+		ok = fzn_journal_anchor(&a.journal, issuer, 1u, 0) == FZN_JOURNAL_OK
+		     && fzn_journal_anchor(&b.journal, issuer, 1u, 0) == FZN_JOURNAL_OK;
+	}
+	key(w, 0x41);
+	CHECK(ok && hold_chain(&a, 0x41, 3, ids) && hold_chain(&b, 0x41, 1, ids),
+	      "fixture: both follow 600 streams, and W, A three of W's and B one");
+
+	/* THE WHOLE DIGEST, for the measure. */
+	hashed_bytes = hashed_positions = hashed_asked = 0;
+	err = pull_by(&p, &a, &b, hashed_ask, 0, &done);
+	whole_bytes = hashed_bytes;
+	CHECK(err == FZN_EXCHANGE_OK && done && hashed_positions == STREAMS + 1u,
+	      "fixture: a whole digest crossed every position");
+	host_init(&b);
+	fzn_journal_init(&b.journal, b_entries, STREAMS + 4);
+	for (i = 0, ok = 1; i < STREAMS && ok; i++) {
+		key(issuer, 0x31);
+		issuer[1] = (uint8_t)(i >> 8);
+		issuer[2] = (uint8_t)i;
+		issuer[0] = (uint8_t)(i * 37u);
+		ok = fzn_journal_anchor(&b.journal, issuer, 1u, 0) == FZN_JOURNAL_OK;
+	}
+	CHECK(ok && hold_chain(&b, 0x41, 1, ids), "fixture: B again one of W's");
+
+	hashed_bytes = hashed_positions = hashed_asked = 0;
+	err = pull_by(&p, &a, &b, hashed_ask, 1, &done);
+	CHECK(err == FZN_EXCHANGE_OK && done && p.tally.buckets > 1u && p.tally.buckets_differ == 1u
+	              && !p.tally.buckets_refused,
+	      "a pull by sums did not find the one bucket that differs");
+	CHECK(fzn_journal_next(&b.journal, w, 1u) == 4u && p.tally.learned == 2u,
+	      "a pull by sums did not bring W on");
+	CHECK(hashed_positions > 0u && hashed_positions < 40u,
+	      "a pull by sums crossed the positions of more than the bucket that differs");
+	CHECK(p.digest.n == STREAMS + 1u && p.digest.n == p.digest.total,
+	      "a pull by sums does not hold the peer's whole digest");
+	CHECK(hashed_bytes * 4u < whole_bytes, "a pull by sums crossed a quarter of the whole digest or more");
+	/* ITS PUSH FROM THAT DIGEST: nothing to offer, A being ahead or level. */
+	done = 0;
+	CHECK(fzn_exchange_push_begin_read(&ps, &b.journal, &b.store, &p.digest, message, sizeof(message),
+	                                   &len, &done) == FZN_EXCHANGE_OK
+	              && done && ps.tally.offered == 0u,
+	      "a push from a digest by sums offered what A holds");
+	/* LEVEL: sums alone. */
+	hashed_bytes = hashed_positions = hashed_asked = 0;
+	err = pull_by(&p, &a, &b, hashed_ask, 1, &done);
+	CHECK(err == FZN_EXCHANGE_OK && done && p.tally.buckets_differ == 0u && hashed_positions == 0u
+	              && hashed_asked == 1u && p.digest.n == STREAMS + 1u,
+	      "a pull by sums between hosts level asked more than the sums");
+	/* AN OLDER HOST: read whole. */
+	err = pull_by(&p, &a, &b, older_ask, 1, &done);
+	CHECK(err == FZN_EXCHANGE_OK && done && p.tally.buckets_refused && p.tally.positions == STREAMS + 1u,
+	      "an older host's digest was not read whole when it answered no sums");
+	fzn_exchange_pull_end(&p);
+	fzn_exchange_push_end(&ps);
+}
+
 /* TWO PULLS IN FLIGHT AT ONCE, each its own struct, stepped by turns: what
  * the loop does with them (sec 636), and what statics shared between them
  * would break -- each learns its own writer and nothing of the other's. */
@@ -917,6 +1057,7 @@ int main(void)
 	test_two_pulls_by_turns();
 	test_a_push_by_steps();
 	test_a_push_from_the_pulls_digest();
+	test_a_pull_by_sums();
 	test_a_push_stopped_at_a_fork();
 	test_the_edges();
 	if (failures) {

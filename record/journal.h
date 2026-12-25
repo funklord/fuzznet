@@ -231,6 +231,13 @@ fzn_journal_err_t fzn_journal_confirm(fzn_journal_t *journal,
                                       const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream,
                                       uint64_t seq);
 
+/* THE ENTRY OF `issuer`'s `stream`, found by the index where the journal
+ * has one, or NULL where it follows no such stream. sec 2075: a caller's own
+ * scan of the entries, `node/journal.c`'s, was 41 per cent of a member's work
+ * at 300 hosts, a cut of every stream finding each by a scan. */
+fzn_journal_entry_t *fzn_journal_entry(const fzn_journal_t *journal,
+                                       const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream);
+
 /* The sequence this host wants next from `issuer`, which is what a
  * distribution layer asks for. Returns 1 for an issuer never seen.
  *

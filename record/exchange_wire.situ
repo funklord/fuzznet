@@ -18,6 +18,9 @@ enum fzn_exchange_type : u8 {
 	records       = 4,   // "These."
 	push          = 5,   // "Take these", unasked. sec 512.
 	pushed        = 6,   // "Taken, held, refused, forked."
+	buckets_query = 7,   // "Your positions summed by bucket." sec 2075.
+	buckets       = 8,   // "These sums, of this many."
+	bucket_digest_query = 9, // "Your positions in these buckets, from this one."
 }
 
 struct fzn_exchange_digest_query {
@@ -81,4 +84,35 @@ struct fzn_exchange_pushed {
 	u16                held;
 	u16                refused;
 	u16                forks;
+}
+
+// THE DIGEST BY BUCKETS, sec 2075: each position falls in one of BUCKETS
+// buckets by its issuer and stream, and a bucket's sum is its positions'
+// hashes added modulo 2^128, so two hosts that hold the same positions send
+// each other BUCKET_COUNT sums and nothing else. Only a bucket whose sums differ
+// is asked for, its positions answered as a DIGEST of them alone.
+struct fzn_exchange_buckets_query {
+	u8                 version [must_eq = 7];
+	fzn_exchange_type  type    [must_eq = buckets_query];
+	u16                bucket_count [min = 1, max = 1024];   // a power of two
+}
+
+struct fzn_exchange_bucket {
+	u8   sum[16];
+}
+
+struct fzn_exchange_buckets {
+	u8                   version [must_eq = 7];
+	fzn_exchange_type    type    [must_eq = buckets];
+	u32                  total;               // every position held
+	u16                  bucket_count [min = 1, max = 1024];
+	fzn_exchange_bucket  sums[bucket_count];
+}
+
+struct fzn_exchange_bucket_digest_query {
+	u8                 version [must_eq = 7];
+	fzn_exchange_type  type    [must_eq = bucket_digest_query];
+	u16                bucket_count [min = 1, max = 1024];
+	u32                from;                  // the first of their positions wanted
+	u8                 wanted[128];           // a bit a bucket, the first the high bit of byte 0
 }

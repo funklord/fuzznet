@@ -357,6 +357,7 @@
 #include <fuzznet/link/link.h>
 #include <fuzznet/sched/sched.h>
 #include <fuzznet/record/sync.h>
+#include <fuzznet/record/bucket_sum.h>
 #include <fuzznet/record/exchange.h>
 #include <fuzznet/state/state.h>
 #include <fuzznet/state/scope.h>
@@ -667,6 +668,7 @@
 #include "link/link.h"
 #include "sched/sched.h"
 #include "record/sync.h"
+#include "record/bucket_sum.h"
 #include "record/exchange.h"
 #include "state/state.h"
 #include "state/scope.h"

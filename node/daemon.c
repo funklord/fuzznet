@@ -3174,6 +3174,55 @@ static int waiting_in_turn;
 #define FZND_REACH_PAIRS 4096u
 #define FZND_REACH_FIRST 64u
 static fzn_reach_t reach_table;
+/* BUMPED AT EVERY WAY LEARNT, so an index over the table knows it is stale. */
+static uint64_t reach_version;
+
+/* THE SETTINGS' HASHES, REMEMBERED, sec 2075: at 300 hosts 47,757 BLAKE2b
+ * hashes in two minutes, 70 per cent of a member's work with their wipes, were
+ * the settings' walks finding each row's cell and its row at each rank -- the
+ * same inputs every walk, four a row. A hash is a function of its input, so one
+ * asked again is answered from here: a slot by the input's FNV, the input kept
+ * whole and compared. Short inputs only, which those are: a setting's whole
+ * object, hashed for its setter's act once a row, is hashed as ever. 2048 slots
+ * of every input were too few at 300 hosts, each walk passing over more inputs
+ * than slots and finding none (measured, sec 2075). */
+#define SETTINGS_MEMO_SLOTS 16384u
+#define SETTINGS_MEMO_IN 128u
+static struct settings_memo {
+	uint16_t in_len;
+	uint8_t out_len;
+	uint8_t in[SETTINGS_MEMO_IN];
+	uint8_t out[64];
+} *settings_memo;
+
+static int settings_memo_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, size_t in_len)
+{
+	const fzn_hash_ops_t *real = ctx;
+	struct settings_memo *m;
+	uint64_t h = 0xcbf29ce484222325ull;
+	size_t i;
+
+	if (in_len > SETTINGS_MEMO_IN || out_len > sizeof(m->out) || out_len == 0u
+	    || (!settings_memo && !(settings_memo = calloc(SETTINGS_MEMO_SLOTS, sizeof(*settings_memo)))))
+		return real->hash(real->ctx, out, out_len, in, in_len);
+	for (i = 0; i < in_len; i++)
+		h = (h ^ in[i]) * 0x100000001b3ull;
+	h ^= out_len;
+	m = &settings_memo[(size_t)(h % SETTINGS_MEMO_SLOTS)];
+	if (m->out_len == out_len && m->in_len == in_len && memcmp(m->in, in, in_len) == 0) {
+		memcpy(out, m->out, out_len);
+		return 1;
+	}
+	if (!real->hash(real->ctx, out, out_len, in, in_len))
+		return 0;
+	m->in_len = (uint16_t)in_len;
+	m->out_len = (uint8_t)out_len;
+	memcpy(m->in, in, in_len);
+	memcpy(m->out, out, out_len);
+	return 1;
+}
+
+static fzn_hash_ops_t settings_hash_memo = { settings_memo_hash, NULL };
 
 static int reach_ready(void)
 {
@@ -3210,16 +3259,48 @@ static void reach_learn(const uint8_t host[FZN_PUBKEY_LEN], fzn_reach_local_t lo
 		}
 	}
 	fzn_reach_learn(&reach_table, host, local, remote, source, now);
+	reach_version++;
 }
 static fzn_node_state_t *serving_state;
 static void restart_due(void);
 
+/* AN ADDRESS AND PORT AS 18 BYTES, sec 2075: an IPv4 address as its IPv4-mapped IPv6 form,
+ * then the port, so two ways compare without being written out as text -- `caller_out`
+ * wrote out two for every pair of the reach table it looked at, for every frame sent. 0 for
+ * a family neither. */
+#define FZND_WAY_KEY_LEN 18u
+static int way_key(const fzn_udp_addr_t *a, uint8_t out[FZND_WAY_KEY_LEN])
+{
+	const struct sockaddr *sa = (const struct sockaddr *)(const void *)a->storage;
+
+	if (sa->sa_family == AF_INET && a->len >= sizeof(struct sockaddr_in)) {
+		const struct sockaddr_in *in = (const struct sockaddr_in *)(const void *)a->storage;
+
+		memset(out, 0, 10u);
+		out[10] = out[11] = 0xffu;
+		memcpy(out + 12, &in->sin_addr, 4u);
+		memcpy(out + 16, &in->sin_port, 2u);
+		return 1;
+	}
+	if (sa->sa_family == AF_INET6 && a->len >= sizeof(struct sockaddr_in6)) {
+		const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)(const void *)a->storage;
+
+		memcpy(out, &in6->sin6_addr, 16u);
+		memcpy(out + 16, &in6->sin6_port, 2u);
+		return 1;
+	}
+	return 0;
+}
+
 static int same_way(const fzn_udp_addr_t *a, const fzn_udp_addr_t *b)
 {
 	char ha[FZN_UDP_HOST_MAX], hb[FZN_UDP_HOST_MAX];
+	uint8_t ka[FZND_WAY_KEY_LEN], kb[FZND_WAY_KEY_LEN];
 	uint16_t pa = 0, pb = 0;
 	const char *xa = ha, *xb = hb;
 
+	if (way_key(a, ka) && way_key(b, kb))
+		return memcmp(ka, kb, sizeof(ka)) == 0;
 	if (fzn_udp_addr_text(a, ha, &pa) != FZN_UDP_OK || fzn_udp_addr_text(b, hb, &pb) != FZN_UDP_OK
 	    || pa != pb)
 		return 0;
@@ -3326,22 +3407,75 @@ static int group_lacked;
  * one: below. -1 where it is not, and the frame goes as ever; else whether it was sent. */
 static int relayed_out(const fzn_caller_t *caller, uint32_t msg, const uint8_t *frame, size_t len);
 
+/* THE HELLO WAYS OF THE REACH TABLE BY ADDRESS, sec 2075: `caller_out` looked at every pair
+ * of the table for every frame sent -- 1.6 million in a minute at 300 hosts, 11 per cent of a
+ * member's work (sec 2067). Sorted by `way_key`, rebuilt when a way has been learnt since. */
+static struct reach_row {
+	uint8_t key[FZND_WAY_KEY_LEN];
+	uint32_t at;
+} *reach_rows;
+static size_t n_reach_rows;
+static uint64_t reach_rows_version = UINT64_MAX;
+
+static int reach_row_order(const void *a, const void *b)
+{
+	return memcmp(((const struct reach_row *)a)->key, ((const struct reach_row *)b)->key, FZND_WAY_KEY_LEN);
+}
+
+/* The first row at `key` or past it; rebuilt first where stale. 0 where none can be had. */
+static int reach_rows_ready(void)
+{
+	size_t i;
+
+	if (reach_rows_version == reach_version && reach_rows)
+		return 1;
+	if (!reach_rows && !(reach_rows = malloc(FZND_REACH_PAIRS * sizeof(*reach_rows))))
+		return 0;
+	n_reach_rows = 0;
+	for (i = 0; i < reach_table.cap && i < FZND_REACH_PAIRS; i++) {
+		const fzn_reach_pair_t *p = &reach_table.pairs[i];
+
+		if (!p->used || p->local != FZN_REACH_SERVING || p->source != FZN_REACH_HELLO
+		    || !way_key(&p->remote, reach_rows[n_reach_rows].key))
+			continue;
+		reach_rows[n_reach_rows++].at = (uint32_t)i;
+	}
+	qsort(reach_rows, n_reach_rows, sizeof(*reach_rows), reach_row_order);
+	reach_rows_version = reach_version;
+	return 1;
+}
+
 static int caller_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, const uint8_t *frame,
                       size_t len)
 {
 	const fzn_reach_pair_t *way = NULL;
 	uint64_t now = wall_clock();
-	size_t i;
+	uint8_t key[FZND_WAY_KEY_LEN];
+	size_t lo = 0, hi, i, n = 0;
 	int by_relay;
 
 	(void)ctx;
 	fzn_node_ages_asked(&node_ages, caller->asks, frame, len);
 	if ((by_relay = relayed_out(caller, msg, frame, len)) >= 0)
 		return by_relay;
-	for (i = 0; reach_ready() && serving_state && serving_state->relay
-	            && serving_state->udp_fd >= 0 && i < reach_table.cap; i++) {
-		const fzn_reach_pair_t *p = &reach_table.pairs[i];
+	if (!reach_ready() || !serving_state || !serving_state->relay || serving_state->udp_fd < 0
+	    || !way_key(&caller->node, key) || !reach_rows_ready())
+		hi = 0;
+	else
+		hi = n = n_reach_rows;
+	/* THE FIRST ROW AT THE CALLER'S WAY, by halves. */
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2u;
 
+		if (memcmp(reach_rows[mid].key, key, FZND_WAY_KEY_LEN) < 0)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	for (i = lo; i < n && memcmp(reach_rows[i].key, key, FZND_WAY_KEY_LEN) == 0; i++) {
+		const fzn_reach_pair_t *p = &reach_table.pairs[reach_rows[i].at];
+
+		/* THE ROW AS THE PAIR STANDS NOW: a pair let go or replaced since is passed over. */
 		if (!p->used || p->local != FZN_REACH_SERVING || p->source != FZN_REACH_HELLO
 		    || (p->until && p->until <= now) || !same_way(&p->remote, &caller->node))
 			continue;
@@ -3547,7 +3681,19 @@ struct pull_target {
 	int fd;
 	/* VOTED OUT, sec 1758, by `targets_gone`: asked and pushed to no more. */
 	int gone;
+	/* THE ROOT'S HOST AT REST THIS ROUND, sec 2075: out of its turn, and
+	 * passed over by the round's steps as a silent peer is, though it is
+	 * not silent -- `root_rest` sets it at each round's start. `joined`: the
+	 * host this one joined through, or `--root-at` named; a `--pull-from`
+	 * peer is a person's choice, and is asked every round still. */
+	int resting, joined;
 };
+
+/* ROUNDS BEGUN, the last in which a sibling answered the journal and the last the
+ * root's host was asked, and the round's base targets -- the targets past them its
+ * siblings in turn: `root_rest`'s, sec 2075. */
+static uint64_t rounds_begun, sibling_answered_round, root_asked_round;
+static size_t round_base;
 
 /* A ROUND'S STEPS, in order, sec 636: the loop runs one each pass and
  * answers between them. 0 is no round under way. */
@@ -3709,7 +3855,7 @@ static int silent_peer(const struct pull_target *pt)
 {
 	size_t i = silent_find(pt);
 
-	return pt->gone
+	return pt->gone || pt->resting
 	       || (i < n_silent
 	           && silent[i].misses >= (silent[i].heard || silent[i].heard_before ? 2u : 1u));
 }
@@ -3817,13 +3963,16 @@ static struct journal_window {
 	char host[FZN_UDP_HOST_MAX + 1u];
 	long port;
 	uint32_t window;
+	/* ROUNDS IT IS ASKED THE WHOLE DIGEST before sums again, sec 2075: an
+	 * older host answered no sums, and may be a newer one later. */
+	uint32_t whole_for;
 } *journal_windows;
 /* GROWN, sec 964: one a peer ever asked, an estate's siblings in turns
  * among them. A peer the table could not hold was asked at the whole
  * window, the fault above, past the sixteenth. */
 static size_t n_journal_windows, journal_windows_room;
 
-static uint32_t *journal_window(const struct pull_target *pt)
+static struct journal_window *journal_row(const struct pull_target *pt)
 {
 	size_t i;
 
@@ -3831,7 +3980,7 @@ static uint32_t *journal_window(const struct pull_target *pt)
 		return NULL;
 	for (i = 0; i < n_journal_windows; i++)
 		if (journal_windows[i].port == pt->port && strcmp(journal_windows[i].host, pt->host) == 0)
-			return &journal_windows[i].window;
+			return &journal_windows[i];
 	if (n_journal_windows == journal_windows_room) {
 		size_t room = journal_windows_room ? journal_windows_room * 2u : FZND_ROUND_TARGETS_MAX;
 		struct journal_window *more = realloc(journal_windows, room * sizeof(*more));
@@ -3845,8 +3994,26 @@ static uint32_t *journal_window(const struct pull_target *pt)
 	memcpy(journal_windows[i].host, pt->host, strlen(pt->host) + 1u);
 	journal_windows[i].port = pt->port;
 	journal_windows[i].window = FZN_NODE_JOURNAL_WINDOW;
-	return &journal_windows[i].window;
+	journal_windows[i].whole_for = 0;
+	return &journal_windows[i];
 }
+
+static uint32_t *journal_window(const struct pull_target *pt)
+{
+	struct journal_window *row = journal_row(pt);
+
+	return row ? &row->window : NULL;
+}
+
+/* ITS ROUNDS OF THE WHOLE DIGEST LEFT, sec 2075, beside its window. */
+static uint32_t *journal_whole_for(const struct pull_target *pt)
+{
+	struct journal_window *row = journal_row(pt);
+
+	return row ? &row->whole_for : NULL;
+}
+/* ROUNDS AN OLDER HOST IS ASKED THE WHOLE DIGEST before sums are tried again. */
+#define FZND_WHOLE_DIGEST_ROUNDS 32u
 
 /* The members the last round's pulls proved, sec 445, kept so the writer set
  * can be rebuilt between rounds. */
@@ -3952,10 +4119,14 @@ struct round_talk {
 	fzn_node_talk_t talk;
 	const struct pull_target *pt;
 	struct meter m;
-	uint8_t request[FZN_NODE_MEMBERS_QUERY_LEN];
+	uint8_t request[FZN_NODE_MEMBERS_REQUEST_MAX];
 	fzn_node_members_pulling_t members;
 	fzn_node_members_err_t merr;
 	uint8_t got[FZN_NODE_NOTES_WRITERS][FZN_PUBKEY_LEN];
+	/* WHICH OF THE MEMBERS HELD the peer listed in a bucket that differed,
+	 * sec 2075: a byte each, grown to them. */
+	uint8_t *listed;
+	size_t listed_room;
 };
 static struct round_talk round_talks[FZND_ROUND_TARGETS_MAX];
 static size_t n_round_talks;
@@ -4008,32 +4179,129 @@ static int members_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	return 1;
 }
 
+/* THE MEMBERS THIS HOST HOLDS PROVED, sec 2075, from every peer, kept between
+ * rounds so a peer is asked only its sums against them: each with when a peer
+ * last listed it or summed it alike, and when its chain was last proved here.
+ * Let go whole when the revocations move -- "a member revoked since drops
+ * out", as when the members were rebuilt every round -- and one by one when
+ * no peer has vouched for it lately, or its proof is old, so it is listed and
+ * proved again. Grown to fit (sec 704). */
+static uint8_t (*members_known)[FZN_PUBKEY_LEN];
+static struct member_known_at {
+	uint64_t vouched_ms, proved_ms;
+} *members_known_at;
+static size_t n_members_known, members_known_room;
+static uint64_t members_known_generation;
+/* A MEMBER NO PEER HAS VOUCHED FOR in this long is let go, and one proved this
+ * long ago is listed and proved again: a chain may lapse. */
+#define FZND_MEMBERS_VOUCHED_MS (10u * 60u * 1000u)
+#define FZND_MEMBERS_PROVED_MS (60u * 60u * 1000u)
+
+static void members_known_drop(size_t i)
+{
+	n_members_known--;
+	if (i != n_members_known) {
+		memcpy(members_known[i], members_known[n_members_known], FZN_PUBKEY_LEN);
+		members_known_at[i] = members_known_at[n_members_known];
+	}
+}
+
+/* `key` proved or vouched for at `now`; `proved` sets its proof's time too. */
+static void members_known_note(const uint8_t key[FZN_PUBKEY_LEN], uint64_t now, int proved)
+{
+	size_t i;
+
+	for (i = 0; i < n_members_known && memcmp(members_known[i], key, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (i == n_members_known) {
+		if (!proved)
+			return;
+		if (n_members_known == members_known_room) {
+			size_t room = members_known_room ? members_known_room * 2u : 64u;
+			uint8_t (*keys)[FZN_PUBKEY_LEN] = realloc(members_known, room * sizeof(*keys));
+			struct member_known_at *at;
+
+			if (!keys)
+				return;
+			members_known = keys;
+			if (!(at = realloc(members_known_at, room * sizeof(*at))))
+				return;
+			members_known_at = at;
+			members_known_room = room;
+		}
+		memcpy(members_known[n_members_known], key, FZN_PUBKEY_LEN);
+		members_known_at[n_members_known].proved_ms = now;
+		n_members_known++;
+	}
+	members_known_at[i].vouched_ms = now;
+	if (proved)
+		members_known_at[i].proved_ms = now;
+}
+
 /* THE ESTATE'S MEMBERS, sec 445, asked of every peer at once: each admitted
  * on the proof of its chain against this node's own root, so a note a
- * member wrote and a peer relays is taken. Rebuilt every round, so a member
- * revoked since drops out. `members_settle` takes what came. */
+ * member wrote and a peer relays is taken. By sums first (sec 2075): a peer
+ * whose members agree with those held here sends nothing more. `members_settle`
+ * takes what came. */
 static void members_start(const struct pull_target *pulls, size_t npulls, uint64_t now,
                           const fzn_node_config_t *config,
-                          const fzn_revocation_store_t *revocations)
+                          const fzn_revocation_store_t *revocations,
+                          const uint8_t self[FZN_PUBKEY_LEN])
 {
-	size_t t, len;
+	const uint64_t at = wall_ms();
+	size_t t, len, i, dropped = 0;
 
 	n_round_talks = 0;
 	if (!notes_on)
 		return;
+	/* THE REVOCATIONS MOVED: every member proved again. */
+	if (revocations && revocations->generation != members_known_generation) {
+		if (n_members_known)
+			say(FZN_ENTRY_DEBUG, "members", "the revocations moved: %zu member(s) held are proved again",
+			    n_members_known);
+		n_members_known = 0;
+		members_known_generation = revocations->generation;
+	}
+	for (i = n_members_known; i-- > 0;)
+		if (at - members_known_at[i].vouched_ms > FZND_MEMBERS_VOUCHED_MS
+		    || at - members_known_at[i].proved_ms > FZND_MEMBERS_PROVED_MS) {
+			members_known_drop(i);
+			dropped++;
+		}
+	if (dropped)
+		say(FZN_ENTRY_DEBUG, "members", "%zu member(s) held let go, unvouched or proved long ago: "
+		    "asked again", dropped);
 	for (t = 0; t < npulls && n_round_talks < FZND_ROUND_TARGETS_MAX; t++) {
 		struct round_talk *rt = &round_talks[n_round_talks];
+		const uint32_t *whole = journal_whole_for(&pulls[t]);
+		fzn_node_members_err_t begun;
 
 		if (silent_peer(&pulls[t]))
 			continue;
+		if (n_members_known > rt->listed_room) {
+			uint8_t *more = realloc(rt->listed, n_members_known);
+
+			if (!more)
+				continue;
+			rt->listed = more;
+			rt->listed_room = n_members_known;
+		}
 		rt->pt = &pulls[t];
 		len = 0;
-		if (fzn_node_members_pull_begin(&rt->members, config->root,
-		                                &config->remote_capability, now,
-		                                node_notes.author.sign, revocations, rt->got,
-		                                FZN_NODE_NOTES_WRITERS, rt->request,
-		                                sizeof(rt->request), &len)
-		    != FZN_NODE_MEMBERS_OK)
+		/* SUMS FIRST, but of an older host, which answered the journal none. */
+		if (whole && *whole)
+			begun = fzn_node_members_pull_begin(&rt->members, config->root,
+			                                    &config->remote_capability, now,
+			                                    node_notes.author.sign, revocations, rt->got,
+			                                    FZN_NODE_NOTES_WRITERS, rt->request,
+			                                    sizeof(rt->request), &len);
+		else
+			begun = fzn_node_members_pull_begin_sums(
+			        &rt->members, config->root, &config->remote_capability, now,
+			        node_notes.author.sign, revocations, rt->got, FZN_NODE_NOTES_WRITERS,
+			        (const uint8_t (*)[FZN_PUBKEY_LEN])members_known, n_members_known, self,
+			        pulls[t].pairing.node, rt->listed, rt->request, sizeof(rt->request), &len);
+		if (begun != FZN_NODE_MEMBERS_OK)
 			continue;
 		n_round_talks++;
 		rt->merr = FZN_NODE_MEMBERS_ERR_NO_ANSWER;
@@ -4046,7 +4314,8 @@ static void members_start(const struct pull_target *pulls, size_t npulls, uint64
  * writers admitted from them. */
 static void members_settle(const fzn_node_state_t *state, const fzn_node_roots_t *roots)
 {
-	size_t i, k, n = 0;
+	const uint64_t at = wall_ms();
+	size_t i, k, n = 0, agreed = 0, differ = 0, paged = 0;
 
 	if (!notes_on)
 		return;
@@ -4061,9 +4330,31 @@ static void members_settle(const fzn_node_state_t *state, const fzn_node_roots_t
 		if (rt->members.refused)
 			say(FZN_ENTRY_WARNING, "members", "%zu member(s) from %s did not prove",
 			    rt->members.refused, rt->pt->host);
-		for (k = 0; k < rt->members.count && n < FZN_NODE_NOTES_WRITERS; k++)
-			memcpy(pulled_members[n++], rt->got[k], FZN_PUBKEY_LEN);
+		for (k = 0; k < rt->members.count; k++)
+			members_known_note(rt->got[k], at, 1);
+		/* VOUCHED FOR BY SUMS THAT AGREED, or listed where they differed, sec
+		 * 2075: the members held when the talk began are the first of them still,
+		 * the members proved since being added after. */
+		if (rt->members.buckets && !rt->members.sums_refused) {
+			for (k = 0; k < n_members_known; k++)
+				if (fzn_node_members_agreed(&rt->members, members_known[k])
+				    || (k < rt->members.n_known && rt->listed && rt->listed[k]))
+					members_known_at[k].vouched_ms = at;
+			if (rt->members.buckets_differ)
+				differ++;
+			else
+				agreed++;
+		} else {
+			paged++;
+		}
 	}
+	if (n_round_talks)
+		say(FZN_ENTRY_DEBUG, "members",
+		    "%zu member(s) held; of the peers asked, %zu agreed by their sums, %zu differed, "
+		    "%zu listed whole",
+		    n_members_known, agreed, differ, paged);
+	for (k = 0; k < n_members_known && n < FZN_NODE_NOTES_WRITERS; k++)
+		memcpy(pulled_members[n++], members_known[k], FZN_PUBKEY_LEN);
 	n_pulled_members = n;
 	admit_writers(state, roots);
 }
@@ -7970,7 +8261,7 @@ static void time_ask_targets(struct pull_target *pulls, size_t npulls, uint64_t 
 static void journal_start(struct pull_target *pulls, size_t npulls, uint64_t now)
 {
 	size_t t, len;
-	uint32_t *window;
+	uint32_t *window, *whole;
 
 	n_journal_talks = 0;
 	if (!journal_on)
@@ -7995,11 +8286,22 @@ static void journal_start(struct pull_target *pulls, size_t npulls, uint64_t now
 		               + (window ? *window : FZN_NODE_JOURNAL_WINDOW) * (2u + FZN_RECORD_MAX_LEN);
 		if (jt->push_cap < FZN_EXCHANGE_REPLY_MIN)
 			jt->push_cap = FZN_EXCHANGE_REPLY_MIN;
-		jt->pull_err = fzn_exchange_pull_begin(&jt->pull, &node_journal.journal,
-		                                       &node_journal.store, node_journal.sign,
-		                                       node_journal.hash,
-		                                       window ? *window : FZN_NODE_JOURNAL_WINDOW,
-		                                       jt->message, sizeof(jt->message), &len);
+		/* SUMS FIRST, sec 2075, but of an older host that answered none. */
+		whole = journal_whole_for(&pulls[t]);
+		if (whole && *whole) {
+			(*whole)--;
+			jt->pull_err = fzn_exchange_pull_begin(&jt->pull, &node_journal.journal,
+			                                       &node_journal.store, node_journal.sign,
+			                                       node_journal.hash,
+			                                       window ? *window : FZN_NODE_JOURNAL_WINDOW,
+			                                       jt->message, sizeof(jt->message), &len);
+		} else {
+			jt->pull_err = fzn_exchange_pull_begin_buckets(&jt->pull, &node_journal.journal,
+			                                               &node_journal.store, node_journal.sign,
+			                                               node_journal.hash,
+			                                               window ? *window : FZN_NODE_JOURNAL_WINDOW,
+			                                               jt->message, sizeof(jt->message), &len);
+		}
 		if (jt->pull_err != FZN_EXCHANGE_OK)
 			continue;
 		n_journal_talks++;
@@ -8061,6 +8363,24 @@ static void journal_settle(struct pull_target *pulls, size_t npulls, uint64_t no
 			continue;
 		}
 		onward_note(&pulls[jt->t].caller.node, tally->learned);
+		/* A SIBLING REACHED, sec 2075: the root's host may rest. */
+		if (jt->pull_err == FZN_EXCHANGE_OK && jt->t >= round_base && !pulls[jt->t].joined)
+			sibling_answered_round = rounds_begun;
+		/* BY ITS SUMS, sec 2075, or whole from an older host. */
+		if (tally->buckets_refused) {
+			uint32_t *whole = journal_whole_for(&pulls[jt->t]);
+
+			if (whole)
+				*whole = FZND_WHOLE_DIGEST_ROUNDS;
+			say(FZN_ENTRY_INFO, "journal",
+			    "%s answered no sums, an older host: its whole digest read, and asked so for "
+			    "its next %u talks",
+			    host, (unsigned)FZND_WHOLE_DIGEST_ROUNDS);
+		} else if (jt->pull_err == FZN_EXCHANGE_OK && tally->buckets) {
+			say(FZN_ENTRY_DEBUG, "journal",
+			    "the journal of %s by its sums in %zu bucket(s): %zu differed, of %zu position(s)",
+			    host, tally->buckets, tally->buckets_differ, tally->positions);
+		}
 		if (jt->pull_err != FZN_EXCHANGE_OK)
 			say(FZN_ENTRY_WARNING, "journal", "the journal from %s: %s", host,
 			    fzn_exchange_err_str(jt->pull_err));
@@ -11550,6 +11870,57 @@ static int sibling_drawn;
 /* 1 WHERE THE LAST TURN LEFT SIBLINGS OUT, sec 2053: the load view says so of one not asked. */
 static int siblings_turned;
 
+/* THE ROOT'S HOST IN TURNS, sec 2075: the host a member joined through is a
+ * base target, which every member asked every round -- the root's host
+ * answered N digests of the estate a round, its traffic the estate's size
+ * squared (sec 2067). It rests now in the rounds that are not its turn, once
+ * this host has reached a sibling lately: asked once in as many rounds as the
+ * turns take to come round the siblings, as a sibling is. A host that has
+ * reached no sibling in FZND_ROOT_REST_ROUNDS -- a phone behind a NAT whose
+ * siblings are too, an estate within one turn -- asks it every round, as
+ * before. Rounds counted as they begin (`rounds_begun`, above). */
+/* THE ESTATE'S SIBLINGS, this host apart, at the last turn. */
+static size_t siblings_listed;
+#define FZND_ROOT_REST_ROUNDS 3u
+
+static size_t siblings_a_round(void);
+
+static void root_rest(struct pull_target *pulls, size_t npulls_base)
+{
+	const size_t turn = siblings_a_round();
+	const uint64_t turns = siblings_listed ? (siblings_listed + turn - 1u) / turn : 1u;
+	size_t t;
+	int rest;
+
+	rounds_begun++;
+	round_base = npulls_base;
+	rest = siblings_turned && turns > 1u && sibling_answered_round
+	       && rounds_begun - sibling_answered_round <= FZND_ROOT_REST_ROUNDS
+	       && rounds_begun - root_asked_round < turns;
+	for (t = 0; t < npulls_base; t++) {
+		struct pull_target *pt = &pulls[t];
+
+		if (!pt->joined) {
+			pt->resting = 0;
+			continue;
+		}
+		pt->resting = rest;
+		if (rest)
+			say(FZN_ENTRY_DEBUG, "node/round",
+			    "the root's host rests this round, out of its turn: a sibling answered %llu "
+			    "round(s) ago, and the turns come round %zu sibling(s) in %llu",
+			    (unsigned long long)(rounds_begun - sibling_answered_round), siblings_listed,
+			    (unsigned long long)turns);
+		else
+			say(FZN_ENTRY_DEBUG, "node/round", "the root's host asked this round%s",
+			    sibling_answered_round && rounds_begun - sibling_answered_round <= FZND_ROOT_REST_ROUNDS
+			            ? ", in its turn"
+			            : ": no sibling answered lately");
+	}
+	if (!rest)
+		root_asked_round = rounds_begun;
+}
+
 /* A TURN'S SIZE, cut in the fault build alone (sec 2053), so that a test of a few hosts is an
  * estate past a turn. */
 static size_t siblings_a_round(void)
@@ -11602,8 +11973,10 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 		sibling_next = (size_t)fzn_get_be32(b);
 		sibling_drawn = 1;
 	}
-	if (new_turn)
+	if (new_turn) {
 		sibling_from = sibling_next;
+		siblings_listed = n ? n - 1u : 0u;
+	}
 	/* AN INTRODUCED SIBLING FIRST, whose hole is open on its socket for
 	 * now (sec 623); then this round's turn of the rest. */
 	for (pass = 0; pass < 2; pass++) {
@@ -12202,7 +12575,7 @@ static void intro_note_silent(struct pull_target *pulls, size_t from, size_t to)
 	size_t i;
 
 	for (i = from; i < to; i++)
-		if (silent_peer(&pulls[i])) {
+		if (silent_peer(&pulls[i]) && !pulls[i].resting) {
 			struct introduced *in = intro_of(pulls[i].node, 1);
 
 			if (in)
@@ -44626,7 +44999,8 @@ static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN])
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
 		struct pull_target *const pt = &loop_pulls[i];
 
-		if (pt->gone || memcmp(pt->pairing.node, sender, FZN_PUBKEY_LEN) != 0 || !silent_peer(pt))
+		if (pt->gone || pt->resting || memcmp(pt->pairing.node, sender, FZN_PUBKEY_LEN) != 0
+		    || !silent_peer(pt))
 			continue;
 		if ((at = silent_find(pt)) < n_silent)
 			silent[at].misses = 0;
@@ -56345,7 +56719,8 @@ static void tcp_round(const uint8_t host[FZN_PUBKEY_LEN], int answered)
 /* WHERE A ROUND'S TARGET WAS HEARD, by where it is asked now and how that went. */
 static int target_heard_way(const struct pull_target *pt, char host[FZN_UDP_HOST_MAX], uint16_t *port)
 {
-	return heard_way(pt->pairing.node, &pt->caller.node, silent_peer(pt) || missed_last_ask(pt), host, port);
+	return heard_way(pt->pairing.node, &pt->caller.node, (silent_peer(pt) && !pt->resting) || missed_last_ask(pt),
+	                 host, port);
 }
 
 /* A WAY HEARD AGAIN, sec 1994: where the asks on its leg since its last answer were all lost,
@@ -56416,7 +56791,9 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 	 * old address. Or its last ask there unanswered: hosts that all moved at once had answered
 	 * at their old addresses earlier in the round, which held them for two rounds, and
 	 * netcfgd's operator could not reach them in two minutes (netcfgd, 20261221T0000Z). */
-	else if ((silent_peer(pt) || !answered_lately(pt) || missed_last_ask(pt) || (w->turned && w->by_hello))
+	/* NOT A ROOT'S HOST AT REST (sec 2075): unasked, it answered nothing for that alone. */
+	else if (!pt->resting
+	         && (silent_peer(pt) || !answered_lately(pt) || missed_last_ask(pt) || (w->turned && w->by_hello))
 	         && target_heard_way(pt, host, &port))
 		how = 2;
 	if (how) {
@@ -57366,6 +57743,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				return 2;
 			}
 			pulls[npulls].is_root_at = 1;
+			pulls[npulls].joined = 1;
 			npulls++;
 		} else if (!strcmp(argv[i], "--pull-from") && i + 3 < argc) {
 			apart_bound = 1;
@@ -59136,7 +59514,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* THE ESTATE'S CONFIGURATION, sec 540, judged by the same
 				 * context that applies it. */
 				node_settings.store = store_ops;
-				node_settings.hash = &hash_ops;
+				/* BY A MEMO, sec 2075: the settings' walks hash the same rows
+				 * again and again. */
+				settings_hash_memo.ctx = (void *)&hash_ops;
+				node_settings.hash = &settings_hash_memo;
 				node_settings.verify = &sign_ops;
 				node_settings.journal = &node_journal;
 				node_settings.id = &identity;
@@ -59634,6 +60015,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				} else {
 					pulls[0].is_root_at = 1;
 				}
+				pulls[0].joined = 1;
 				npulls = 1;
 			}
 		}
@@ -59968,6 +60350,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					npulls = npulls_base + load_siblings(pulls, npulls_base, family,
 					                                     identity.pubkey, state.config.root,
 					                                     &hash_ops, &aead_ops, &rng_ops, 1);
+					root_rest(pulls, npulls_base);
 					answering_local = 1;
 					introduce_siblings(pulls, npulls_base, npulls, family, round_now);
 					answering_local = 0;
@@ -60142,7 +60525,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				case ROUND_MEMBERS:
 					/* THE ESTATE'S MEMBERS, asked of every peer at once, the
 					 * round waiting on their answers. sec 636. */
-					members_start(pulls, npulls, round_now, &state.config, running);
+					members_start(pulls, npulls, round_now, &state.config, running, state.node_pubkey);
 					break;
 				case ROUND_NOTES:
 					/* NOTES, then TEXTS, secs 432 and 424: a note's text is

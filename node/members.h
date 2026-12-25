@@ -45,9 +45,26 @@
 #define FZN_NODE_MEMBERS_QUERY_LEN 4u
 #define FZN_NODE_MEMBERS_HEAD_LEN 7u
 
+/* THE MEMBERS BY BUCKETS, sec 2075 (`node/members_wire.situ`): the sums of
+ * the members' keys by bucket, the asker left out, and the members of the
+ * buckets whose sums differ, paged as MEMBERS. */
+#define FZN_NODE_MEMBERS_SUMS_QUERY 14u
+#define FZN_NODE_MEMBERS_SUMS 15u
+#define FZN_NODE_MEMBERS_IN_QUERY 16u
+#define FZN_NODE_MEMBERS_SUMS_QUERY_LEN 36u
+#define FZN_NODE_MEMBERS_SUMS_HEAD_LEN 6u
+#define FZN_NODE_MEMBERS_IN_QUERY_LEN 70u
+#define FZN_NODE_MEMBERS_BUCKETS_MAX 256u
+/* Members a bucket, about, where the asker picks how many: few change. */
+#define FZN_NODE_MEMBERS_BUCKET_KEYS 4u
+/* The largest request a pull writes. */
+#define FZN_NODE_MEMBERS_REQUEST_MAX FZN_NODE_MEMBERS_IN_QUERY_LEN
+
 /* THE SERVER: answer a MEMBERS_QUERY from the peers this node holds, a page
  * as large as `reply_cap` takes. Contacts are left out. 0 for anything else,
- * so a caller dispatching on the first byte falls through. */
+ * so a caller dispatching on the first byte falls through. A SUMS_QUERY is
+ * answered with the sums, and an IN_QUERY with a page of the buckets it
+ * names, both without the asker it names (sec 2075). */
 size_t fzn_node_members_answer(const fzn_node_config_t *config, const fzn_node_peer_t *peers,
                                size_t peer_count, const uint8_t *request, size_t request_len,
                                uint8_t *reply, size_t reply_cap);
@@ -97,6 +114,19 @@ typedef struct fzn_node_members_pulling {
 	size_t cap, count, refused;
 	size_t from, total, pages;
 	int phase;
+	/* BY BUCKETS, sec 2075: the members the asker holds proved, which it
+	 * sums as the peer sums its own, itself and the peer left out; how many
+	 * buckets, which differed (only their members are then paged into
+	 * `out`), and 1 where the peer answered no sums -- an older host --
+	 * and was paged whole. */
+	const uint8_t (*known)[FZN_PUBKEY_LEN];
+	size_t n_known;
+	uint8_t *known_listed;
+	uint8_t self[FZN_PUBKEY_LEN], server[FZN_PUBKEY_LEN];
+	uint32_t buckets;
+	size_t buckets_differ;
+	uint8_t wanted[FZN_NODE_MEMBERS_BUCKETS_MAX / 8u];
+	int sums_refused;
 } fzn_node_members_pulling_t;
 
 fzn_node_members_err_t fzn_node_members_pull_begin(
@@ -104,6 +134,27 @@ fzn_node_members_err_t fzn_node_members_pull_begin(
         const fzn_cap_id_t *capability, uint64_t now, const fzn_sign_ops_t *sign,
         const fzn_revocation_store_t *revocations, uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap,
         uint8_t *request, size_t request_cap, size_t *request_len);
+
+/* THE SAME PULL BY SUMS FIRST, sec 2075: `known`, the `n_known` members this
+ * host holds proved -- from every peer, kept between rounds -- summed with
+ * `self` and `server` left out, against the peer's sums. Where none
+ * differs the pull ends with nothing in `out` and every bucket agreeing;
+ * where some do, their members are paged: one of `known` is marked in
+ * `known_listed` (`n_known` bytes, the caller's, or NULL) and not proved
+ * again, and any other is proved as ever into `out`. A
+ * peer that answers no sums is paged whole, `sums_refused` set. Which
+ * buckets agreed: `fzn_node_members_agreed`. */
+fzn_node_members_err_t fzn_node_members_pull_begin_sums(
+        fzn_node_members_pulling_t *p, const uint8_t root[FZN_PUBKEY_LEN],
+        const fzn_cap_id_t *capability, uint64_t now, const fzn_sign_ops_t *sign,
+        const fzn_revocation_store_t *revocations, uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap,
+        const uint8_t (*known)[FZN_PUBKEY_LEN], size_t n_known,
+        const uint8_t self[FZN_PUBKEY_LEN], const uint8_t server[FZN_PUBKEY_LEN],
+        uint8_t *known_listed, uint8_t *request, size_t request_cap, size_t *request_len);
+
+/* 1 WHERE THE PULL, OVER, VOUCHES FOR `key` without listing it: a pull by
+ * sums whose bucket for `key` agreed. 0 for a pull read whole. */
+int fzn_node_members_agreed(const fzn_node_members_pulling_t *p, const uint8_t key[FZN_PUBKEY_LEN]);
 
 fzn_node_members_err_t fzn_node_members_pull_step(fzn_node_members_pulling_t *p,
                                                   const uint8_t *reply, size_t reply_len,

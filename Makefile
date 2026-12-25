@@ -473,7 +473,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              session/random.h session/random_system.h session/agree.h \
              session/session.h session/box.h \
              version/version.h \
-             record/record.h record/journal.h record/sync.h record/exchange.h \
+             record/record.h record/journal.h record/sync.h record/bucket_sum.h record/exchange.h \
              record/ledger.h \
              state/state.h state/scope.h state/setting.h state/schema.h notes/note.h notes/text.h \
              notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h pim/recur.h pim/tz.h pim/item.h pim/item_lines.h pim/person.h pim/event.h pim/ical.h pim/task.h pim/alarm.h pim/mail.h \
@@ -9701,17 +9701,25 @@ livecheck-embedded: embedded $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 # daemons hold thousands of ephemeral ports: on a shared machine run it under
 # test-run, whose loopback is its own, so no other live script loses a port.
 SCALE_HOSTS ?= 30
-# KiB the journal may cross a member a round, for each host of the estate: a
-# digest names every stream, so it grows with the estate. Measured (sec 2067)
-# 2.9-3.2 a host at 30 and 100 hosts, 5.3-6.6 while the push read the digest
-# a second time.
-SCALE_GATE_JOURNAL_KIB ?= 4.5
+# KiB the journal may cross a member a round, for each host of the estate.
+# While a digest named every stream it grew with the estate: 2.9-3.2 a host
+# at 30 and 100 hosts (sec 2067), 5.3-6.6 while the push read the digest a
+# second time. By sums (sec 2075), 0.12 at 100.
+SCALE_GATE_JOURNAL_KIB ?= 0.5
+# The same for the members, which named every member with its chain: 2.0-3.4
+# a host at 100 (sec 2067), by sums 0.07 (sec 2075).
+SCALE_GATE_MEMBERS_KIB ?= 0.4
+# KiB the root's host may move a round, for each host: asked by every member
+# every round it moved 7-64 a host at 100 (sec 2067); in its turn, 0.41 (sec
+# 2075).
+SCALE_GATE_ROOT_KIB ?= 3.0
 scale: fuzznetd-faults
 	@TMPDIR=/dev/shm timeout 3600 python3 tool/scale_estate.py --hosts $(SCALE_HOSTS) \
 	 --deadline 3500 $(BUILD_DIR)/faults/fuzznetd
 scale-gate: fuzznetd-faults
 	@TMPDIR=/dev/shm timeout 3600 python3 tool/scale_estate.py --hosts 100 --gate \
-	 --journal-kib $(SCALE_GATE_JOURNAL_KIB) --deadline 3500 $(BUILD_DIR)/faults/fuzznetd
+	 --journal-kib $(SCALE_GATE_JOURNAL_KIB) --members-kib $(SCALE_GATE_MEMBERS_KIB) \
+	 --root-kib $(SCALE_GATE_ROOT_KIB) --deadline 3500 $(BUILD_DIR)/faults/fuzznetd
 
 # THE FAULTS FIRE, sec 689 step 0b: tool/live_faults.py against the faulty
 # daemon, so a scenario built on a fault is known to have one. Then the
@@ -9727,6 +9735,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN IDLE ESTATE'S MEMORY, a few MiB a daemon and no FFmpeg mapped, sec 2066.
 	@TMPDIR=/dev/shm timeout 500 python3 tool/live_memory.py $(BUILD_DIR)/faults/fuzznetd
+	@# AN ESTATE'S ROUND BY SUMS, ITS ROOT'S HOST IN TURNS, sec 2075.
+	@TMPDIR=/dev/shm timeout 700 python3 tool/live_estate_sums.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
 	@# TWO HOSTS RUNNING AS ONE, sec 1967: a backup restored beside the device it
@@ -10805,7 +10815,7 @@ schema:
 	          contact_devices_wire_vectors.c \
 	          reconcile_wire.c reconcile_wire.h reconcile_wire_build.h reconcile_wire_edit.h reconcile_wire_vectors.c \
 	          sync_wire.c sync_wire.h sync_wire_build.h sync_wire_edit.h sync_wire_vectors.c \
-	          members_wire.c members_wire.h members_wire_build.h members_wire_vectors.c \
+	          members_wire.c members_wire.h members_wire_build.h members_wire_edit.h members_wire_vectors.c \
 	          persist_wire.c persist_wire.h persist_wire_build.h persist_wire_edit.h persist_wire_vectors.c \
 	          settings_local.c settings_local.h \
 	          settings_local_edit.h settings_local_build.h settings_local_vectors.c notes_local.c \

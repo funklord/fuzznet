@@ -268,6 +268,83 @@ static void test_fzn_exchange_pushed_one(void **state)
 	situ_check_bytes(buf, vector_fzn_exchange_pushed_one, sizeof(buf));
 }
 
+/* fzn_exchange_buckets_query / four */
+static const uint8_t vector_fzn_exchange_buckets_query_four[FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_FIXED] = {
+	0x07, 0x07, 0x00, 0x04,
+};
+
+static void test_fzn_exchange_buckets_query_four(void **state)
+{
+	uint8_t     buf[FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_exchange_buckets_query_four, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKETS_QUERY_SIZE_FIXED);
+	situ_check_eq(fzn_exchange_wire_fzn_exchange_buckets_query_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_exchange_wire_fzn_exchange_buckets_query_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_exchange_wire_fzn_exchange_buckets_query_version_set(view, fzn_exchange_wire_fzn_exchange_buckets_query_version_get(view));
+	fzn_exchange_wire_fzn_exchange_buckets_query_type_set(view, fzn_exchange_wire_fzn_exchange_buckets_query_type_get(view));
+	fzn_exchange_wire_fzn_exchange_buckets_query_bucket_count_set(view, fzn_exchange_wire_fzn_exchange_buckets_query_bucket_count_get(view));
+	situ_check_bytes(buf, vector_fzn_exchange_buckets_query_four, sizeof(buf));
+}
+
+/* fzn_exchange_buckets / one */
+static const uint8_t vector_fzn_exchange_buckets_one[24u] = {
+	0x07, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+};
+
+static void test_fzn_exchange_buckets_one(void **state)
+{
+	uint8_t     buf[24u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_exchange_buckets_one, sizeof(buf));
+	situ_msg_init(&msg, buf, 24u);
+	situ_check_eq(fzn_exchange_wire_fzn_exchange_buckets_view(&msg, 0, 24u, &view), SITU_OK);
+	situ_check_eq(fzn_exchange_wire_fzn_exchange_buckets_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_exchange_wire_fzn_exchange_buckets_version_set(view, fzn_exchange_wire_fzn_exchange_buckets_version_get(view));
+	fzn_exchange_wire_fzn_exchange_buckets_type_set(view, fzn_exchange_wire_fzn_exchange_buckets_type_get(view));
+	fzn_exchange_wire_fzn_exchange_buckets_total_set(view, fzn_exchange_wire_fzn_exchange_buckets_total_get(view));
+	fzn_exchange_wire_fzn_exchange_buckets_bucket_count_set(&msg, view, fzn_exchange_wire_fzn_exchange_buckets_bucket_count_get(view));
+	situ_check_bytes(buf, vector_fzn_exchange_buckets_one, sizeof(buf));
+}
+
+/* fzn_exchange_bucket_digest_query / first */
+static const uint8_t vector_fzn_exchange_bucket_digest_query_first[FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_FIXED] = {
+	0x07, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_fzn_exchange_bucket_digest_query_first(void **state)
+{
+	uint8_t     buf[FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_exchange_bucket_digest_query_first, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_EXCHANGE_WIRE_FZN_EXCHANGE_BUCKET_DIGEST_QUERY_SIZE_FIXED);
+	situ_check_eq(fzn_exchange_wire_fzn_exchange_bucket_digest_query_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_exchange_wire_fzn_exchange_bucket_digest_query_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_exchange_wire_fzn_exchange_bucket_digest_query_version_set(view, fzn_exchange_wire_fzn_exchange_bucket_digest_query_version_get(view));
+	fzn_exchange_wire_fzn_exchange_bucket_digest_query_type_set(view, fzn_exchange_wire_fzn_exchange_bucket_digest_query_type_get(view));
+	fzn_exchange_wire_fzn_exchange_bucket_digest_query_bucket_count_set(view, fzn_exchange_wire_fzn_exchange_bucket_digest_query_bucket_count_get(view));
+	fzn_exchange_wire_fzn_exchange_bucket_digest_query_from_set(view, fzn_exchange_wire_fzn_exchange_bucket_digest_query_from_get(view));
+	situ_check_bytes(buf, vector_fzn_exchange_bucket_digest_query_first, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -277,6 +354,9 @@ int main(void)
 		situ_check_case(test_fzn_exchange_records_none),
 		situ_check_case(test_fzn_exchange_push_none),
 		situ_check_case(test_fzn_exchange_pushed_one),
+		situ_check_case(test_fzn_exchange_buckets_query_four),
+		situ_check_case(test_fzn_exchange_buckets_one),
+		situ_check_case(test_fzn_exchange_bucket_digest_query_first),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");
