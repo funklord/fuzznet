@@ -9800,13 +9800,20 @@ static uint64_t peer_heard_ms(const uint8_t key[FZN_PUBKEY_LEN])
 static int hostup_named(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN])
 {
 	static struct key_room room;
-	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, value[FZN_SETTING_VALUE_MAX];
-	size_t count = 0, j, value_len;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, value[FZN_SETTING_VALUE_MAX], plain[FZN_SETTING_VALUE_MAX];
+	size_t count = 0, j, value_len, plain_len = 0;
 	fzn_setting_rank_t rank;
 
 	(void)ctx;
 	if (!node_apply.store || !node_hostup.self)
 		return 0;
+	/* THE WORD AS THE LINE ESCAPED IT, a space and a `%` as %XX: "\xc3\x85sas
+	 * telefon" comes as one word, "\xc3\x85sas%20telefon" (sec 2087). A
+	 * word that is no escape is the name as it stands. */
+	if (n && memchr(w, '%', n) && fzn_unescape(w, n, plain, sizeof(plain), &plain_len)) {
+		w = plain;
+		n = plain_len;
+	}
 	if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, node_hostup.self,
 	                          (const uint8_t *)FZN_NODE_SETTINGS_NAME_KEY,
 	                          sizeof(FZN_NODE_SETTINGS_NAME_KEY) - 1u, value, &value_len, &rank)

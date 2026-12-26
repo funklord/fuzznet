@@ -328,6 +328,51 @@ situ_err_t fzn_settings_registry_text_validate(situ_view_t view)
 	return fzn_settings_registry_text_check(view, NULL);
 }
 
+situ_err_t fzn_settings_registry_words_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	/* words.bytes [encoding = utf8] */
+	if (!situ_utf8_valid((situ_base(view)) + 0u, situ_remaining_u32(view.limit, 0u))) {
+		*which = FZN_SETTINGS_REGISTRY_WORDS_BYTES_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* words.bytes [chars = "\x20-~\x80-\xFF"] */
+	{
+		static const uint8_t chars_table[32] = {
+			0x00u, 0x00u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+			0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0x7Fu,
+			0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+			0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+		};
+		const uint8_t *chars_at = fzn_settings_registry_words_bytes_ptr(view);
+		const uint32_t chars_n = fzn_settings_registry_words_bytes_len(view);
+		uint32_t chars_i;
+
+		for (chars_i = 0; chars_i < chars_n; chars_i++) {
+			const uint8_t b = chars_at[chars_i];
+
+			if (((chars_table[b >> 3] >> (b & 7u)) & 1u) == 0u) {
+				*which = FZN_SETTINGS_REGISTRY_WORDS_BYTES_CHECK;
+				return SITU_ERR_CONSTRAINT;
+			}
+		}
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_settings_registry_words_validate(situ_view_t view)
+{
+	return fzn_settings_registry_words_check(view, NULL);
+}
+
 situ_err_t fzn_settings_registry_address_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -668,7 +713,7 @@ const fzn_settings_registry_node_entry_t fzn_settings_registry_node_entries[FZN_
 		.window_ms = 0u,
 		.scope = FZN_SETTINGS_REGISTRY_SCOPE_ESTATE,
 		.display = FZN_SETTINGS_REGISTRY_DISPLAY_VERB,
-		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT,
+		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_WORDS,
 	},
 	{
 		.key       = "contact/checked/",
@@ -1010,7 +1055,7 @@ const fzn_settings_registry_node_entry_t fzn_settings_registry_node_entries[FZN_
 		.window_ms = 0u,
 		.scope = FZN_SETTINGS_REGISTRY_SCOPE_HOST,
 		.display = 0u,
-		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT,
+		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_WORDS,
 	},
 	{
 		.key       = "host/machine",
@@ -2333,7 +2378,17 @@ static situ_err_t fzn_settings_registry_node_cell(uint32_t cell,
 		*value     = (int64_t)fzn_settings_registry_flag_value_get(view);
 		*has_value = 1;
 		return SITU_OK;
-	case 4u: /* address */
+	case 4u: /* words */
+		e = fzn_settings_registry_words_view(&msg, 0u, len, &view);
+		if (e != SITU_OK) {
+			return e;
+		}
+		e = fzn_settings_registry_words_validate(view);
+		if (e != SITU_OK) {
+			return e;
+		}
+		return SITU_OK;
+	case 5u: /* address */
 		e = fzn_settings_registry_address_view(&msg, 0u, len, &view);
 		if (e != SITU_OK) {
 			return e;
@@ -2343,7 +2398,7 @@ static situ_err_t fzn_settings_registry_node_cell(uint32_t cell,
 			return e;
 		}
 		return SITU_OK;
-	case 5u: /* pressure_rank */
+	case 6u: /* pressure_rank */
 		e = fzn_settings_registry_pressure_rank_view(&msg, 0u, len, &view);
 		if (e != SITU_OK) {
 			return e;
@@ -2353,7 +2408,7 @@ static situ_err_t fzn_settings_registry_node_cell(uint32_t cell,
 			return e;
 		}
 		return SITU_OK;
-	case 6u: /* log_level */
+	case 7u: /* log_level */
 		e = fzn_settings_registry_log_level_view(&msg, 0u, len, &view);
 		if (e != SITU_OK) {
 			return e;
@@ -2363,7 +2418,7 @@ static situ_err_t fzn_settings_registry_node_cell(uint32_t cell,
 			return e;
 		}
 		return SITU_OK;
-	case 7u: /* log_scope */
+	case 8u: /* log_scope */
 		e = fzn_settings_registry_log_scope_view(&msg, 0u, len, &view);
 		if (e != SITU_OK) {
 			return e;

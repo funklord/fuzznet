@@ -1225,6 +1225,68 @@ situ_err_t fzn_settings_registry_text_validate(situ_view_t view);
 situ_err_t fzn_settings_registry_text_check(situ_view_t view, uint32_t *which);
 #define FZN_SETTINGS_REGISTRY_TEXT_BYTES_CHECK 0u
 
+/* ---- struct words ---- */
+
+#define FZN_SETTINGS_REGISTRY_WORDS_SIZE_MIN   0u
+/* No FZN_SETTINGS_REGISTRY_WORDS_SIZE_MAX: nothing in the schema bounds this
+ * struct's length. Give the driving length field a `[max = N]`
+ * to make it statically allocatable. */
+
+/* INVALIDATION: nothing invalidates a words view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_settings_registry_words_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	/* No minimum: every member of this struct may be empty. */
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** words.bytes : u8  at AbsoluteStatic(0x00)
+ * size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_settings_registry_words_bytes_len(situ_view_t view)
+{
+	return situ_min_u32(situ_remaining_u32(view.limit, 0u),
+		situ_remaining_u32(view.limit, 0u));
+}
+static inline uint8_t *fzn_settings_registry_words_bytes_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member with no upper bound on its length
+ *              changing its length moves everything after it
+ *   remedy:    bound whatever decides the extent: `[max = N]` on a length field, `max N` after `until` for a scan, `max N` on a `while` run. A `[remaining]` member is bounded only by the frame it sits in, and an aggregate by whatever inside it is unbounded
+ */
+
+/* No `words_required`: it ends where the view ends, so how long one is is the transport's answer rather than the message's.
+ * Framing such a message is the layer below's job -- situ can say what
+ * the bytes mean and not when they have all arrived. */
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_settings_registry_words_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_settings_registry_words_check(situ_view_t view, uint32_t *which);
+#define FZN_SETTINGS_REGISTRY_WORDS_BYTES_CHECK 0u
+
 /* ---- struct address ---- */
 
 #define FZN_SETTINGS_REGISTRY_ADDRESS_SIZE_MIN   2u
@@ -1464,10 +1526,11 @@ situ_err_t fzn_settings_registry_address_check(situ_view_t view, uint32_t *which
 #define FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT 1u
 #define FZN_SETTINGS_REGISTRY_NODE_CELL_DURATION 2u
 #define FZN_SETTINGS_REGISTRY_NODE_CELL_FLAG 3u
-#define FZN_SETTINGS_REGISTRY_NODE_CELL_ADDRESS 4u
-#define FZN_SETTINGS_REGISTRY_NODE_CELL_PRESSURE_RANK 5u
-#define FZN_SETTINGS_REGISTRY_NODE_CELL_LOG_LEVEL 6u
-#define FZN_SETTINGS_REGISTRY_NODE_CELL_LOG_SCOPE 7u
+#define FZN_SETTINGS_REGISTRY_NODE_CELL_WORDS 4u
+#define FZN_SETTINGS_REGISTRY_NODE_CELL_ADDRESS 5u
+#define FZN_SETTINGS_REGISTRY_NODE_CELL_PRESSURE_RANK 6u
+#define FZN_SETTINGS_REGISTRY_NODE_CELL_LOG_LEVEL 7u
+#define FZN_SETTINGS_REGISTRY_NODE_CELL_LOG_SCOPE 8u
 
 typedef struct fzn_settings_registry_node_entry {
 	const char *key;        /* NUL-ended, as written */

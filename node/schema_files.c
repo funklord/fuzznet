@@ -153,7 +153,7 @@ int fzn_schema_files_line(char *line, fzn_schema_entry_t *e)
 	if (at || !number(space + 1, &every) || every > UINT32_MAX || !number(f[3], &e->min) || !number(f[4], &e->max) || !text_of(f[5])
 	    || !text_of(f[6]) || !text_of(f[8]) || !fzn_setting_key_ok((const uint8_t *)f[0], strlen(f[0])))
 		return 0;
-	for (type = FZN_SCHEMA_FLAG; type <= FZN_SCHEMA_TEXT; type++)
+	for (type = FZN_SCHEMA_FLAG; type <= FZN_SCHEMA_WORDS; type++)
 		if (!strcmp(f[1], fzn_schema_type_name((fzn_schema_type_t)type)))
 			e->type = (fzn_schema_type_t)type;
 	e->scopes = !strcmp(f[2], "estate+host") ? FZN_SCHEMA_ESTATE | FZN_SCHEMA_HOST

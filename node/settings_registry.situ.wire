@@ -57,6 +57,9 @@ struct text size=0..
 struct trump size=0..
   @0x0000   0..       trump_word word  sized-by=remaining
 
+struct words size=0..
+  @0x0000   0..       u8         bytes  sized-by=remaining encoding=utf8 chars="\x20-~\x80-\xFF"
+
 registry node
   key="archive/erasure" cell=text default="4+2" display=advanced max_size=5 min_size=3 scope=estate
   key="archive/gone" cell=duration default="14d" display=advanced max=315360000 min=1 scope=estate
@@ -74,13 +77,13 @@ registry node
   key="call/ring-refill" cell=duration default="1m" max=86400 min=1 scope=estate\x20|\x20host
   key="catalog/watch/" cell=text family display=advanced max_size=256 min_size=5 scope=host
   key="contact/checked/" cell=text family display=verb max_size=81 min_size=62 scope=estate
-  key="contact/name/" cell=text family display=verb max_size=96 min_size=1 scope=estate
+  key="contact/name/" cell=words family display=verb max_size=96 min_size=1 scope=estate
   key="group/member" cell=text max_size=255 min_size=1 scope=host
   key="host/backed-up" cell=text display=verb max_size=20 min_size=1 scope=host
   key="host/idle-off" cell=count max=604800 min=60 scope=host
   key="host/machine" cell=text display=verb max_size=16 min_size=16 scope=host
   key="host/machine-own" cell=flag default="off" display=sensitive safe=higher scope=host
-  key="host/name" cell=text max_size=32 min_size=1 scope=host
+  key="host/name" cell=words max_size=32 min_size=1 scope=host
   key="host/program" cell=text display=verb max_size=64 min_size=1 scope=host
   key="host/unlinked" cell=flag default="off" scope=host
   key="host/wake" cell=text max_size=64 min_size=5 scope=host

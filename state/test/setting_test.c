@@ -234,6 +234,73 @@ static void test_what_is_refused(void)
 	      "a key length that does not account for the bytes was not refused");
 }
 
+/* THE VALUE A SETTING CARRIES, sec 2087: UTF-8 that draws -- a name in a
+ * person's own language -- and never a control, an override, a character
+ * that draws nothing, or bytes that are not UTF-8, written or opened. */
+static int opens_as(const char *was, const char *forged)
+{
+	fzn_setting_t s;
+	const size_t n = strlen(was);
+	uint8_t *at;
+	char padded[64];
+
+	if (n > sizeof(padded) || strlen(forged) > n)
+		return -1;
+	memset(padded, 'a', sizeof(padded));
+	memcpy(padded, forged, strlen(forged));
+
+	if (!issue(0x10, FZN_SCOPE_HOST, 0x10, 1u, "host/name", 1, was, obj2, &len2)
+	    || fzn_setting_open(obj2, len2, &SIGN, &s) != FZN_SETTING_OK || s.value_len != n)
+		return -1;
+	/* THE SAME LENGTH, SIGNED AGAIN: what a setter writing past the rule
+	 * would send. */
+	at = (uint8_t *)(uintptr_t)s.value;
+	memcpy(at, padded, n);
+	signing_as = 0x10;
+	stub_sign(NULL, obj2 + len2 - FZN_SIG_LEN, obj2, len2 - FZN_SIG_LEN);
+	return fzn_setting_open(obj2, len2, &SIGN, &s) == FZN_SETTING_OK;
+}
+
+static void test_a_value_past_ascii(void)
+{
+	fzn_setting_t s;
+	size_t k;
+	static const char *const refused[] = {
+		"a\x01" "b",              /* C0 */
+		"a\x7f" "b",              /* DEL */
+		"a\xc2\x85" "b",          /* C1, NEL: a terminal acts on it */
+		"\xe2\x80\xae" "fdp.exe", /* a right-to-left override */
+		"a\xe2\x81\xa7" "b",      /* an isolate */
+		"\xe2\x80\x8f" "ab",      /* a direction mark */
+		"a\xe2\x80\x8b" "b",      /* a zero width space */
+		"a\xc3",                  /* cut short */
+		"a\xff" "b",              /* a byte no UTF-8 holds */
+		"\xc0\xaf" "a",           /* an overlong / */
+		"\xe0\x80\xaf" "a",       /* and three bytes long */
+		"\xed\xa0\x80" "a",       /* a surrogate */
+	};
+
+	CHECK(issue(0x10, FZN_SCOPE_HOST, 0x10, 1u, "host/name", 1, "\xc3\x85sas telefon", obj, &len)
+	              && fzn_setting_open(obj, len, &SIGN, &s) == FZN_SETTING_OK && s.value_len == 13u
+	              && memcmp(s.value, "\xc3\x85sas telefon", 13u) == 0,
+	      "a host named past ASCII was not issued, or did not open as written");
+	CHECK(issue(0x10, FZN_SCOPE_ESTATE, 0x10, 1u, "contact/name/ab", 1,
+	            "\xd0\x9c\xd0\xb0\xd1\x88\xd0\xb0 \xe7\x8e\x8b \xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb", obj, &len)
+	              && fzn_setting_open(obj, len, &SIGN, &s) == FZN_SETTING_OK,
+	      "Cyrillic, Han and an emoji joined by its joiner were not carried");
+	for (k = 0; k < sizeof(refused) / sizeof(refused[0]); k++) {
+		const int issued = issue(0x10, FZN_SCOPE_HOST, 0x10, 1u, "host/name", 1, refused[k], obj2, &len2);
+		const int opened = opens_as("aaaaaaaaaaaa", refused[k]);
+
+		CHECK(!fzn_setting_value_ok((const uint8_t *)refused[k], strlen(refused[k])),
+		      "a value that does not draw, or hides, is one a setting carries, by the rule itself");
+		CHECK(!issued, "a value that does not draw, or hides, was issued");
+		CHECK(opened == 0, "a value that does not draw, or hides, opened");
+		if (issued || opened || fzn_setting_value_ok((const uint8_t *)refused[k], strlen(refused[k])))
+			fprintf(stderr, "    the value was case %zu\n", k);
+	}
+}
+
 static void test_the_cell(void)
 {
 	uint8_t a[FZN_SUBJECT_LEN], b[FZN_SUBJECT_LEN], about[FZN_SUBJECT_LEN];
@@ -294,6 +361,7 @@ int main(void)
 	test_the_object();
 	test_what_is_refused();
 	test_a_rank_stated();
+	test_a_value_past_ascii();
 	test_the_cell();
 	test_which_stands();
 	if (failures) {

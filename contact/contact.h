@@ -82,12 +82,12 @@ int fzn_contact_name_word(const uint8_t *word, size_t n, char out[FZN_CONTACT_NA
 size_t fzn_contact_name_escape(const char *name, size_t len, char *out, size_t cap);
 #define FZN_CONTACT_NAME_WORD_MAX (3u * FZN_CONTACT_NAME_MAX)
 
-/* `name` AS AN ESTATE SETTING CARRIES IT, sec 2078: a setting's value is
- * printable ASCII on the wire (state/setting_record.situ), so a byte past
- * it is %XX and the rest stands as it is -- an ASCII name is the value it
- * always was, and a host of before passes over an escaped one, a `%` being
- * no name's. Read back by fzn_contact_name_word. Into `out`, `cap` bytes
- * with its NUL; its length, or 0 where it did not fit. At most
+/* `name` AS AN ESTATE SETTING CARRIES IT: as it stands, UTF-8, since a
+ * setting's value is UTF-8 that draws (sec 2087); a control, DEL or `%`,
+ * which no name holds, as %XX. Read back by fzn_contact_name_word, which
+ * also reads the cells sec 2078 wrote, every byte past ASCII as %XX
+ * ("%c3%85sa Berg"), a `%` being no name's. Into `out`, `cap` bytes with
+ * its NUL; its length, or 0 where it did not fit. At most
  * FZN_CONTACT_NAME_WORD_MAX. */
 size_t fzn_contact_name_value(const char *name, size_t len, char *out, size_t cap);
 

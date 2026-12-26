@@ -1,4 +1,5 @@
 #include "schema.h"
+#include "setting.h"
 
 #include "../wire/generated/settings_registry.h"
 
@@ -175,6 +176,8 @@ const char *fzn_schema_type_name(fzn_schema_type_t type)
 		return "address";
 	case FZN_SCHEMA_TEXT:
 		return "text";
+	case FZN_SCHEMA_WORDS:
+		return "words";
 	}
 	return "text";
 }
@@ -236,6 +239,12 @@ const char *fzn_schema_check(const fzn_schema_entry_t *e, const uint8_t *value, 
 		for (i = 0; i < len; i++)
 			if (value[i] < 0x20u || value[i] > 0x7eu)
 				return "text that does not print";
+		return e->check ? e->check(value, len) : NULL;
+	case FZN_SCHEMA_WORDS:
+		if (len < e->min || (e->max && len > e->max))
+			return "text of the wrong length";
+		if (!fzn_setting_value_ok(value, len))
+			return "text that does not draw, or hides what it says";
 		return e->check ? e->check(value, len) : NULL;
 	}
 	return "an entry of no type";

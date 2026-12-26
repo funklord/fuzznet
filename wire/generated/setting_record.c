@@ -174,13 +174,18 @@ situ_err_t fzn_setting_record_fzn_setting_check(situ_view_t view, uint32_t *whic
 		*which = FZN_SETTING_RECORD_FZN_SETTING_VALUE_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* fzn_setting.value [chars = "\x20-~"] */
+	/* fzn_setting.value [encoding = utf8] */
+	if (!situ_utf8_valid((situ_base(view)) + fzn_setting_record_fzn_setting_value_offset(view), (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_setting_record_fzn_setting_value_len_get(view))))) {
+		*which = FZN_SETTING_RECORD_FZN_SETTING_VALUE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_setting.value [chars = "\x20-~\x80-\xFF"] */
 	{
 		static const uint8_t chars_table[32] = {
 			0x00u, 0x00u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
 			0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0x7Fu,
-			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
-			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+			0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+			0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
 		};
 		const uint8_t *chars_at = fzn_setting_record_fzn_setting_value_ptr(view);
 		const uint32_t chars_n = fzn_setting_record_fzn_setting_value_len(view);

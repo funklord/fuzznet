@@ -103082,6 +103082,7 @@ master the live script fails at a, `after 2 rounds the contact is 'Mum & Dad'`, 
 on the wire (a wire change, sec 924), which would let `host/name` and any other text a person
 writes past ASCII, and retire the escapes here; or whether each such field escapes as the
 contact's name now does.
+Settled in sec 2087: a setting's value is UTF-8 that draws, and a contact's name is written so.
 
 ## 2072. The file catalog, stage 3: a change journal, so a rescan costs what changed, 2026-12-25 {#file-catalog-journal}
 
@@ -103946,3 +103947,73 @@ Sabotage, each applied by hand and caught: `file-catalog-delta-same-unchecked`,
   the marks' regions, is the next cut.
 - A view of the file catalog in the GUI, with the watcher's line in it.
 - diskcfgd told of `catalog/watch/` and of `--full-every`/`--full-share` (not done here).
+
+## 2087. A setting carries UTF-8, so a host is named in its user's own language, 2026-12-26 {#setting-values-utf8}
+
+Status:  settled 2026-12-26
+Decides: setting-values-utf8
+
+Sec 2078 left open whether a setting's value, and so every record's, should carry UTF-8 on the
+wire. The coordinator decided it, on the holder's word that wire changes are free (sec 924) and
+names are what people type: **a setting's value is UTF-8 that draws.** "Åsas telefon" as
+`host/name` was refused at `config-set` and at a join, "text that does not print"; a contact's
+name rode in its cell escaped, `%c3%85sa Berg`.
+
+**The value**, `state/setting_record.situ`: `[encoding = utf8, chars = "\x20-~\x80-\xff"]`
+where it was `chars = " -~"`, so situ's code refuses bytes that are not UTF-8 and every C0
+control and DEL; `fzn_setting_value_ok` (`state/setting.h`, inline) holds it further, at the
+write and at the open alike, to `wire/drawable.h`'s rule -- no overlong form or surrogate, no
+C1 control (a terminal acts on U+0085), and nothing `fzn_text_hides` names (sec 2071): the
+direction marks, overrides and isolates, the zero-width characters, the other format
+characters, outside an emoji's joiner and flag tags. A host named to read as another, or to
+retitle a terminal it is printed in, is refused. The byte limits per key stay.
+
+**Which settings take it**: the registry's new cell type `words` (`node/settings_registry.situ`,
+`FZN_SCHEMA_WORDS`, "words" in `list schema`; a client that does not know the word shows and
+edits it as text), given to what a person writes in their own language -- `host/name` and
+`contact/name/`. Every other text setting has a grammar of its own (a permit, a path, hex, a
+word of a list) and stays printable ASCII, so what its reader would ignore is still refused at
+the write. `host/name` stays 1 to 32 bytes, as a contact's name is in UTF-8: every list that
+carries it holds 32 (`list member`'s row, the load row, a peer's name), and raising it would
+have cut it there.
+
+**Readers**:
+
+- **A contact's name** is written to its cell as it stands, UTF-8 (`fzn_contact_name_value`);
+  a cell sec 2078 wrote, `%c3%85sa Berg`, is still read as the name (`fzn_contact_name_word`),
+  a `%` being no name's.
+- **Alarms** say a name past ASCII as it stands, cut whole at the record's end, never inside a
+  character; what would not draw or hides, a byte of an old cell say, is `%XX` so the sentence
+  is said rather than refused at the write.
+- **The local text leg** (`local/escape.h`) passes bytes past ASCII through as it always did:
+  `get setting` answers `ok host Åsas%20telefon`.
+- **`get hostup NAME`** read a name word as it stood, so a host named with a space was never
+  found by it; the word is unescaped first.
+- **A LAN offer's name** (sec 1288), which a person who knows nothing of the host is shown
+  beside Join, is held to the same rule, where it refused only C0 and DEL.
+- The command line (`config-get`, `fzn_rpc_tty_escape`) and the GUI (`QString::fromUtf8`)
+  show the value as it is.
+
+**Wire break**: a host from before this refuses a setting past ASCII as malformed and keeps its
+own value, as sec 2078 said of the escaped form; a record kept unopened in a bucket is a digest
+that never agrees until it is updated. An ASCII value is the bytes it always was.
+
+**Tests**: `setting_test` (a host named "Åsas telefon" and Cyrillic, Han and an emoji joined by
+its joiner issued and opened; a C0 control, DEL, U+0085, an override, an isolate, a direction
+mark, a zero-width space, a value cut short, a stray byte, two overlong forms and a surrogate
+refused at the write, and at the open when another setter signs them), `settings_registry_test`
+(the two keys are words, take names past ASCII and refuse what hides; `host/machine` still
+refuses them), `contact_test` (the name its own value; both escapes of sec 2078 still read),
+`records_test` (an alarm naming "Åsa Berg" said so, a sentence all past ASCII cut whole, and an
+override and a control in a name said `%XX`), and `tool/live_names_past_ascii.py`'s a (the cell
+holds the name as it stands) and new e: a second estate, its member named "Åsas telefon" by
+`config-set`, shown so by `config-get`, held by its root for it, and found by `get hostup` on
+both, with an override and a control refused. At master `setting_test`, `contact_test`,
+`records_test` and the live script fail (`a: the estate's cell for the name holds
+'%25c3%2585sa%20Berg'`; e alone: `host.name: text that does not print`), and
+`settings_registry_test` does not build. Sabotage: the drawable check, the hides check, the
+check at the open, the overlong form, the cell escaped again, the old cell unread, an alarm
+escaped or let hide, and the hostup word left escaped.
+
+**Told**: fuzzypickles, netcfgd and diskcfgd, that a setting's value may now be UTF-8 -- the
+integrator's to send.

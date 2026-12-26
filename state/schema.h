@@ -41,7 +41,13 @@ typedef enum fzn_schema_type {
 	FZN_SCHEMA_ADDRESS = 4,
 	/* Printable text of `min` to `max` bytes, and `check`'s grammar when
 	 * the entry has one. */
-	FZN_SCHEMA_TEXT = 5
+	FZN_SCHEMA_TEXT = 5,
+	/* WHAT A PERSON WRITES in their own language, a name: `min` to `max`
+	 * bytes of UTF-8 that draws and hides nothing, as a setting's value is
+	 * (`fzn_setting_value_ok`, sec 2087), and `check`'s grammar when the
+	 * entry has one. A client that does not know the word shows and edits
+	 * it as text. */
+	FZN_SCHEMA_WORDS = 6
 } fzn_schema_type_t;
 
 /* Where a cell may stand. */

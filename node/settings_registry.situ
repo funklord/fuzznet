@@ -92,6 +92,13 @@ struct text {
 	u8  bytes[remaining]  [chars = " -~"];
 }
 
+// WORDS: what a person writes in their own language, a name -- UTF-8,
+// bounded in bytes by the entry; state/schema.c holds it further to text
+// that draws and hides nothing (sec 2087).
+struct words {
+	u8  bytes[remaining]  [encoding = utf8, chars = "\x20-~\x80-\xff"];
+}
+
 // AN ADDRESS: HOST PORT, the host letters, digits and .-:, the port 1 to
 // 65535. The host's first byte is a run of its own because a delimited run
 // states no least length: an empty host is no host (sent to situ).
@@ -126,7 +133,7 @@ registry node {
 		"a note shared with a contact or a group by any of the user's devices, or off, by `add share` and `remove share`";
 	"share/file/" : text [min_size = 3, max_size = 129, scope = estate, display = verb]
 		"a file shared with a contact, a group or every contact by any of the user's devices, or off, by `grant file` and `revoke file`";
-	"contact/name/" : text [min_size = 1, max_size = 96, scope = estate, display = verb]
+	"contact/name/" : words [min_size = 1, max_size = 96, scope = estate, display = verb]
 		"a contact's name, the user's on every host, by `add contact`, which checks it";
 	"contact/checked/" : text [min_size = 62, max_size = 81, scope = estate, display = verb]
 		"when this user and a contact compared their number, and the number, by `set contact-check`";
@@ -162,7 +169,7 @@ registry node {
 		"a mark of the password a login has, another each time it is set or removed, so whoever was let in by the one before is let go; written by `set login-password`";
 	"auth/password/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
 		"a login's password as a verifier, sealed to the hosts given `grant auth`, by `set login-password`";
-	"host/name" : text [min_size = 1, max_size = 32, scope = host]
+	"host/name" : words [min_size = 1, max_size = 32, scope = host]
 		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it";
 	"host/machine" : text [min_size = 16, max_size = 16, scope = host, display = verb]
 		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here`";

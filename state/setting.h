@@ -27,9 +27,12 @@
  * a set at version 6 afterwards, so a replay cannot bring a value back.
  *
  * KEYS are 1 to FZN_SETTING_KEY_MAX bytes of a-z, 0-9 and `._/-`, so a key is
- * one word on the admin grammar and in any listing. VALUES are printable ASCII
- * (0x20 to 0x7e), at most FZN_SETTING_VALUE_MAX bytes: what is configured here
- * is text a person reads and writes, a retention rule's line among them.
+ * one word on the admin grammar and in any listing. VALUES are UTF-8 that
+ * draws (sec 2087), at most FZN_SETTING_VALUE_MAX bytes: what is configured
+ * here is text a person reads and writes, a retention rule's line among them,
+ * and a name in their own language -- `fzn_setting_value_ok`. Printable ASCII
+ * alone until sec 2087, so a host of before refuses a setting past it as
+ * malformed.
  */
 
 #ifndef FZN_STATE_SETTING_H
@@ -40,6 +43,7 @@
 
 #include "scope.h"
 #include "../chain/chain.h"
+#include "../wire/drawable.h"
 
 #define FZN_SETTING_KEY_MAX 64u
 #define FZN_SETTING_VALUE_MAX 256u
@@ -76,6 +80,24 @@ typedef enum fzn_setting_err {
 } fzn_setting_err_t;
 
 const char *fzn_setting_err_str(fzn_setting_err_t err);
+
+/* WHETHER `value`, `len` BYTES, IS ONE A SETTING CARRIES, sec 2087: at most
+ * FZN_SETTING_VALUE_MAX bytes of well-formed UTF-8 (no overlong form, no
+ * surrogate) with no control character -- C0, DEL or C1 -- and nothing that
+ * draws nothing or turns the direction of writing (wire/drawable.h's
+ * fzn_text_hides, sec 2071), outside an emoji's joiner and flag tags. What
+ * is written and what is opened alike. Empty is one. Inline, so
+ * state/schema.c's words, which link no setting, hold to the same rule. */
+static inline int fzn_setting_value_ok(const uint8_t *value, size_t len)
+{
+	if (len > FZN_SETTING_VALUE_MAX || (len && !value))
+		return 0;
+	/* TEXT THAT DRAWS AND HIDES NOTHING, sec 2087: a name past ASCII --
+	 * "\xc3\x85sas telefon" -- where it was printable ASCII alone, and
+	 * never a control a terminal acts on or an override that turns how the
+	 * rest reads. */
+	return !len || (fzn_text_drawable(value, len) && !fzn_text_hides(value, len));
+}
 
 /* A setting opened: views into the bytes it was opened from. */
 typedef struct fzn_setting {

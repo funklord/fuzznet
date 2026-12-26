@@ -248,7 +248,10 @@ size_t fzn_contact_name_value(const char *name, size_t len, char *out, size_t ca
 	for (i = 0; i < len; i++) {
 		uint8_t c = (uint8_t)name[i];
 
-		if (c < 0x20u || c > 0x7eu || c == '%') {
+		/* PAST ASCII AS IT STANDS, sec 2087: a setting's value is UTF-8
+		 * that draws, so "\xc3\x85sa Berg" is its own value where sec
+		 * 2078 wrote "%c3%85sa Berg"; a byte no name holds stays %XX. */
+		if (c < 0x20u || c == 0x7fu || c == '%') {
 			if (cap - o < 4u)
 				return 0;
 			out[o++] = '%';

@@ -35,7 +35,7 @@ struct fzn_setting size=144..464
   @0x004c   1..64     u8         key  sized-by=key_len chars="\x2D-9_a-z"
   ~         1         u8         op  max=1
   ~         2         u16        value_len  big max=256
-  ~         0..256    u8         value  sized-by=value_len chars="\x20-~"
+  ~         0..256    u8         value  sized-by=value_len encoding=utf8 chars="\x20-~\x80-\xFF"
   ~         64..65    variant    tail
   tail switch: remaining
   tail case 65: ranked fzn_setting_ranked

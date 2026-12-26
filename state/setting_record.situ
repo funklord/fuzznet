@@ -50,7 +50,7 @@ struct fzn_setting {
 	u8                 key[key_len] [chars = "a-z0-9._/-"];  // 76
 	u8                 op [max = 1];                 //    1 sets the value below, 0 clears
 	u16                value_len [max = 256];        //    0 for a clear
-	u8                 value[value_len] [chars = " -~"];     // printable ASCII
+	u8                 value[value_len] [encoding = utf8, chars = "\x20-~\x80-\xff"];  // UTF-8, sec 2087
 	variant tail switch (remaining) {
 		case 65: fzn_setting_ranked   ranked;
 		default: fzn_setting_unranked unranked;

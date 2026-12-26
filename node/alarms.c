@@ -4,6 +4,7 @@
 #include "../hex/hex.h"
 #include "../local/escape.h"
 #include "named.h" /* fzn_sha256 */
+#include "../state/setting.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -33,16 +34,11 @@ static int level_ok(int level)
 	       || level == FZN_NODE_ALARM_WARNING || level == FZN_NODE_ALARM_NOTE;
 }
 
+/* A SENTENCE: UTF-8 that draws and hides nothing, as the record's value
+ * is (sec 2087), where it was printable ASCII. */
 static int text_ok(const char *s, size_t n)
 {
-	size_t i;
-
-	if (!s || !n || n > FZN_NODE_ALARM_TEXT_MAX)
-		return 0;
-	for (i = 0; i < n; i++)
-		if ((unsigned char)s[i] < 0x20u || (unsigned char)s[i] > 0x7eu)
-			return 0;
-	return 1;
+	return s && n && n <= FZN_NODE_ALARM_TEXT_MAX && fzn_setting_value_ok((const uint8_t *)s, n);
 }
 
 /* `HOST.DIGEST`: the host's first bytes and the subject's SHA-256's, in hex. */
@@ -349,7 +345,8 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
 	{
 		const size_t fixed = 1u + 1u + 20u + 1u + n + 1u;
 		char said[FZN_NODE_ALARM_TEXT_MAX + 1u], *to = pass_said[pass_n].text;
-		size_t room, i, o = 0;
+		size_t room, i, o = 0, said_len;
+		int whole;
 
 		if (fixed >= FZN_SETTING_VALUE_MAX)
 			return;
@@ -359,25 +356,42 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
 		va_start(ap, fmt);
 		(void)vsnprintf(said, sizeof(said), fmt, ap);
 		va_end(ap);
-		/* A NAME PAST ASCII %XX, sec 2078: the record's value is printable
-		 * ASCII, and "\xc3\x85sa Berg has heard from a device you took
-		 * out" was refused at the write and not said at all. Cut whole,
-		 * never inside an escape. */
-		for (i = 0; said[i]; i++) {
-			const uint8_t c = (uint8_t)said[i];
-			const int escaped = c < 0x20u || c > 0x7eu;
+		/* A NAME PAST ASCII AS IT STANDS, sec 2087, the record's value
+		 * being UTF-8 that draws: "\xc3\x85sa Berg has heard from a device
+		 * you took out" said, where sec 2078 wrote it %c3%85. Cut whole,
+		 * never inside a character; one that would not draw, or hides, is
+		 * written %XX, byte by byte, so the sentence is said rather than
+		 * refused at the write. */
+		said_len = strlen(said);
+		whole = fzn_setting_value_ok((const uint8_t *)said, said_len);
+		for (i = 0; i < said_len;) {
+			size_t at = i, k;
+			const uint32_t c = fzn_text_next_cp((const unsigned char *)said, said_len, &at);
+			const int shown = whole || (c && fzn_setting_value_ok((const uint8_t *)said + i, at - i));
 
-			if (o + (escaped ? 3u : 1u) > room)
+			if (o + (shown ? at - i : 3u * (at - i)) > room)
 				break;
-			if (escaped) {
-				static const char HEX[] = "0123456789abcdef";
+			for (k = i; k < at; k++) {
+				const uint8_t b = (uint8_t)said[k];
 
-				to[o++] = '%';
-				to[o++] = HEX[c >> 4];
-				to[o++] = HEX[c & 15u];
-			} else {
-				to[o++] = (char)c;
+				if (shown) {
+					to[o++] = (char)b;
+				} else {
+					static const char HEX[] = "0123456789abcdef";
+
+					to[o++] = '%';
+					to[o++] = HEX[b >> 4];
+					to[o++] = HEX[b & 15u];
+				}
 			}
+			i = at;
+		}
+		/* A CUT BETWEEN AN EMOJI'S JOINER AND ITS PICTURE leaves a joiner
+		 * that hides: the characters before it go too. */
+		while (o && !fzn_setting_value_ok((const uint8_t *)to, o)) {
+			do
+				o--;
+			while (o && ((uint8_t)to[o] & 0xc0u) == 0x80u);
 		}
 		to[o] = '\0';
 	}

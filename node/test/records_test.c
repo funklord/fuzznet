@@ -1750,9 +1750,10 @@ static void test_the_alarms(void)
 		fzn_node_alarms_pass_begin();
 		(void)fzn_node_alarms_pass_end(&a, 1);
 	}
-	/* A NAME PAST ASCII in a sentence, sec 2078: said %XX, where the record
-	 * refused it and a contact's alarm was not said at all. Cut whole at
-	 * the record's end, never inside an escape. */
+	/* A NAME PAST ASCII in a sentence: said as it stands since sec 2087,
+	 * where sec 2078 wrote it %XX and the record before refused it. Cut
+	 * whole at the record's end, never inside a character; what would
+	 * not draw, or hides, %XX. */
 	{
 		char wide[400];
 		size_t i;
@@ -1761,8 +1762,9 @@ static void test_the_alarms(void)
 		fzn_node_alarms_pass_say("fzn.contact.fight.c385", FZN_NODE_ALARM_CRITICAL,
 		                         "%s has heard from a device you took out", "\xc3\x85sa Berg");
 		CHECK(fzn_node_alarms_pass_end(&a, 1) == 1u && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm")
-		              && strstr(reply, "fzn.contact.fight.c385"),
-		      "a sentence naming a contact past ASCII was not said at all");
+		              && strstr(reply, "fzn.contact.fight.c385")
+		              && strstr(reply, ",\xc3\x85sa%20Berg%20has%20heard%20from"),
+		      "a sentence naming a contact past ASCII was not said as it stands");
 		for (i = 0; i + 2u < sizeof(wide); i += 2u) {
 			wide[i] = '\xc3';
 			wide[i + 1u] = '\x85';
@@ -1771,8 +1773,15 @@ static void test_the_alarms(void)
 		fzn_node_alarms_pass_begin();
 		fzn_node_alarms_pass_say("fzn.contact.fight.c385", FZN_NODE_ALARM_CRITICAL, "%s", wide);
 		CHECK(fzn_node_alarms_pass_end(&a, 1) == 1u && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm")
-		              && strstr(reply, "fzn.contact.fight.c385"),
-		      "a sentence all past ASCII was not said cut to the record");
+		              && strstr(reply, "fzn.contact.fight.c385") && strstr(reply, ",\xc3\x85\xc3\x85")
+		              && !strstr(reply, "%c3") && strstr(reply, "\xc3\x85\n"),
+		      "a sentence all past ASCII was not said cut whole to the record");
+		fzn_node_alarms_pass_begin();
+		fzn_node_alarms_pass_say("fzn.contact.fight.c385", FZN_NODE_ALARM_CRITICAL,
+		                         "%s has heard from a device you took out", "\xe2\x80\xae" "Bob\xc2\x85");
+		CHECK(fzn_node_alarms_pass_end(&a, 1) == 1u && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm")
+		              && strstr(reply, ",%25e2%2580%25aeBob%25c2%2585%20has%20heard"),
+		      "a sentence with an override or a control in a name was not said %XX");
 		fzn_node_alarms_pass_begin();
 		(void)fzn_node_alarms_pass_end(&a, 1);
 	}

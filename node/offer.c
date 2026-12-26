@@ -1,6 +1,7 @@
 /* A host found by a device that knows nothing of it: the two datagrams,
  * sec 1288. */
 #include "offer.h"
+#include "../wire/drawable.h"
 
 #include <string.h>
 
@@ -27,16 +28,13 @@ int fzn_offer_probe_read(const uint8_t *in, size_t len, uint8_t nonce[FZN_OFFER_
 	return 1;
 }
 
+/* A HOST'S NAME, its `host/name`: UTF-8 that draws and hides nothing, as
+ * the setting's value is (sec 2087) -- shown beside Join to a person who
+ * knows nothing of the host, so no override turns how it reads. */
 static int name_ok(const char *s, size_t n)
 {
-	size_t i;
-
-	if (!n || n > FZN_OFFER_NAME_MAX)
-		return 0;
-	for (i = 0; i < n; i++)
-		if ((unsigned char)s[i] < 0x20u || (unsigned char)s[i] == 0x7fu)
-			return 0;
-	return 1;
+	return n && n <= FZN_OFFER_NAME_MAX && fzn_text_drawable((const unsigned char *)s, n)
+	       && !fzn_text_hides((const unsigned char *)s, n);
 }
 
 static int code_ok(const char *s, size_t n)

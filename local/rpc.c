@@ -15247,7 +15247,7 @@ static fzn_schema_type_t node_schema_type(const char *word) {
 		fzn_schema_type_t type;
 	} TYPES[] = { { "flag", FZN_SCHEMA_FLAG },         { "count", FZN_SCHEMA_COUNT },
 	              { "duration", FZN_SCHEMA_DURATION }, { "address", FZN_SCHEMA_ADDRESS },
-	              { "text", FZN_SCHEMA_TEXT } };
+	              { "text", FZN_SCHEMA_TEXT },         { "words", FZN_SCHEMA_WORDS } };
 	for (size_t k = 0; k < sizeof TYPES / sizeof TYPES[0]; k++)
 		if (strcmp(word, TYPES[k].word) == 0) return TYPES[k].type;
 	return FZN_SCHEMA_TEXT;

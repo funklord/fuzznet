@@ -316,6 +316,8 @@ static fzn_schema_type_t type_of(uint32_t cell)
 		return FZN_SCHEMA_COUNT;
 	case FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT:
 		return FZN_SCHEMA_TEXT;
+	case FZN_SETTINGS_REGISTRY_NODE_CELL_WORDS:
+		return FZN_SCHEMA_WORDS;
 	case FZN_SETTINGS_REGISTRY_NODE_CELL_DURATION:
 		return FZN_SCHEMA_DURATION;
 	case FZN_SETTINGS_REGISTRY_NODE_CELL_FLAG:
@@ -358,7 +360,7 @@ static void row_of_registry(const fzn_settings_registry_node_entry_t *g, fzn_sch
 	e->scopes = (g->scope & FZN_SETTINGS_REGISTRY_SCOPE_ESTATE ? FZN_SCHEMA_ESTATE : 0u)
 	            | (g->scope & FZN_SETTINGS_REGISTRY_SCOPE_HOST ? FZN_SCHEMA_HOST : 0u);
 	/* TEXT AND AN ADDRESS ARE BOUNDED IN BYTES, the others in value. */
-	if (e->type == FZN_SCHEMA_TEXT || e->type == FZN_SCHEMA_ADDRESS) {
+	if (e->type == FZN_SCHEMA_TEXT || e->type == FZN_SCHEMA_WORDS || e->type == FZN_SCHEMA_ADDRESS) {
 		e->min = g->min_size;
 		e->max = g->max_size == UINT32_MAX ? 0u : g->max_size;
 	} else {
@@ -443,7 +445,7 @@ const char *fzn_node_schema_refused(const fzn_schema_entry_t *extra, size_t n)
 
 		if (!key || !key[0] || !extra[i].scopes
 		    || (extra[i].scopes & ~(unsigned)(FZN_SCHEMA_ESTATE | FZN_SCHEMA_HOST))
-		    || extra[i].type < FZN_SCHEMA_FLAG || extra[i].type > FZN_SCHEMA_TEXT)
+		    || extra[i].type < FZN_SCHEMA_FLAG || extra[i].type > FZN_SCHEMA_WORDS)
 			return key ? key : "(no key)";
 		for (j = 0; j < fzn_node_schema_own_n; j++)
 			if (fzn_schema_overlap(key, fzn_node_schema_own()[j].key))

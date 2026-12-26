@@ -70,7 +70,7 @@ static void test_every_row_agrees(void)
 		const fzn_schema_entry_t *e = &fzn_node_schema_own()[i];
 		const fzn_settings_registry_node_entry_t *g = generated(e->key);
 		const int bounded = e->type == FZN_SCHEMA_COUNT || e->type == FZN_SCHEMA_DURATION;
-		const int sized = e->type == FZN_SCHEMA_TEXT || e->type == FZN_SCHEMA_ADDRESS;
+		const int sized = e->type == FZN_SCHEMA_TEXT || e->type == FZN_SCHEMA_WORDS || e->type == FZN_SCHEMA_ADDRESS;
 		const uint8_t safe = (e->flags & FZN_SCHEMA_SAFE_HIGHER)  ? FZN_SETTINGS_REGISTRY_SAFE_HIGHER
 		                     : (e->flags & FZN_SCHEMA_SAFE_LOWER) ? FZN_SETTINGS_REGISTRY_SAFE_LOWER
 		                                                          : 0u;
@@ -129,7 +129,7 @@ static void test_the_table_is_made_from_the_registry(void)
 
 	CHECK(fzn_node_schema_own_n == FZN_SETTINGS_REGISTRY_NODE_COUNT, "the table is not the registry's rows");
 	for (i = 0; i < fzn_node_schema_own_n; i++) {
-		untyped += own[i].type < FZN_SCHEMA_FLAG || own[i].type > FZN_SCHEMA_TEXT;
+		untyped += own[i].type < FZN_SCHEMA_FLAG || own[i].type > FZN_SCHEMA_WORDS;
 		with_check += own[i].check != NULL;
 	}
 	CHECK(untyped == 0, "a row of the registry has no type in the table");
@@ -237,6 +237,42 @@ static void test_every_value_agrees(void)
 }
 
 /* A FAMILY'S INSTANCE is found as the hand table finds it. */
+/* WHAT A PERSON WRITES IN THEIR OWN LANGUAGE, sec 2087: a host's name and
+ * a contact's are words, UTF-8 that draws and hides nothing; a setting
+ * read by a grammar of its own stays printable text. */
+static void test_names_are_words(void)
+{
+	static const char *const words[] = { "host/name", "contact/name/x" };
+	static const char *const refused[] = { "a\xc2\x85" "b", "\xe2\x80\xae" "fdp.exe", "a\xe2\x81\xa6" "b",
+		                               "a\xe2\x80\x8b" "b", "a\xff", "\xc0\xaf", "tab\there", "\x7f" };
+	size_t i, k;
+
+	for (i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+		const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, (const uint8_t *)words[i], strlen(words[i]));
+
+		CHECK(e && e->type == FZN_SCHEMA_WORDS && !strcmp(fzn_schema_type_name(e->type), "words"),
+		      "%s is not words", words[i]);
+		if (!e)
+			continue;
+		CHECK(!fzn_schema_check(e, (const uint8_t *)"\xc3\x85sas telefon", 13u)
+		              && !fzn_schema_check(e, (const uint8_t *)"\xe7\x8e\x8b\xe5\xb0\x8f\xe6\x98\x8e", 9u)
+		              && !fzn_schema_check(e, (const uint8_t *)"laptop", 6u),
+		      "%s refused a name past ASCII", words[i]);
+		for (k = 0; k < sizeof(refused) / sizeof(refused[0]); k++)
+			CHECK(fzn_schema_check(e, (const uint8_t *)refused[k], strlen(refused[k])) != NULL,
+			      "%s took case %zu, which does not draw or hides", words[i], k);
+	}
+	CHECK(fzn_node_schema_find(NULL, (const uint8_t *)"host/name", 9u)->max == 32u,
+	      "host/name is no longer 32 bytes, as every list that carries it holds");
+	{
+		const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, (const uint8_t *)"host/machine", 12u);
+
+		CHECK(e && e->type == FZN_SCHEMA_TEXT
+		              && fzn_schema_check(e, (const uint8_t *)"\xc3\x85" "bcdef012345678", 16u) != NULL,
+		      "a setting with a grammar of its own took text past ASCII");
+	}
+}
+
 static void test_a_family_instance_is_found(void)
 {
 	static const char *const keys[] = { "stream/grant/abc", "metric/log/rate", "retention/r1", "stream/grant/",
@@ -260,6 +296,7 @@ int main(void)
 	test_the_table_is_made_from_the_registry();
 	test_every_value_agrees();
 	test_a_family_instance_is_found();
+	test_names_are_words();
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

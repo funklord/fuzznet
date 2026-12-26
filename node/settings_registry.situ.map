@@ -51,3 +51,6 @@ struct text size=0.. mutate=Shifting
 
 struct trump size=0.. mutate=Shifting
   trump.word                             offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct words size=0.. mutate=Shifting
+  words.bytes                            offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting

@@ -45,18 +45,6 @@ int fzn_setting_key_ok(const uint8_t *key, size_t len)
 	return 1;
 }
 
-static int value_ok(const uint8_t *value, size_t len)
-{
-	size_t i;
-
-	if (len > FZN_SETTING_VALUE_MAX || (len && !value))
-		return 0;
-	for (i = 0; i < len; i++)
-		if (value[i] < 0x20u || value[i] > 0x7eu)
-			return 0;
-	return 1;
-}
-
 /* The scopes this build serves cells for. */
 static int scope_served(fzn_scope_t scope)
 {
@@ -83,7 +71,7 @@ static fzn_setting_err_t issue(const uint8_t setter[FZN_PUBKEY_LEN], const fzn_s
 		return FZN_SETTING_ERR_MALFORMED;
 	*out_len = 0;
 	if (!setter || !sign || !sign->sign || !about || !out || !fzn_setting_key_ok(key, key_len)
-	    || (set != 0 && set != 1) || (!set && value_len) || !value_ok(value, value_len)
+	    || (set != 0 && set != 1) || (!set && value_len) || !fzn_setting_value_ok(value, value_len)
 	    || rank < -1 || rank >= (int)FZN_SETTING_RANKS)
 		return FZN_SETTING_ERR_MALFORMED;
 	if (!scope_served(scope))
@@ -148,8 +136,8 @@ fzn_setting_err_t fzn_setting_open(const uint8_t *bytes, size_t len, const fzn_s
 	if (!bytes || !sign || !sign->verify || !out)
 		return FZN_SETTING_ERR_MALFORMED;
 	/* READ AS THE SCHEMA SAYS (sec 1342): `state/setting_record.situ`'s
-	 * generated code checks the version and object, the key's and value's
-	 * letters and bounds, that a clear carries no value, and that THE
+	 * generated code checks the version and object, the key's letters, the
+	 * value's UTF-8, both bounds, that a clear carries no value, and that THE
 	 * LENGTHS ACCOUNT FOR EVERY BYTE -- the two shapes, with the rank its
 	 * setter states (sec 728) or without, being the arms of `tail` the
 	 * length selects. The rank is signed with the rest. */
@@ -168,6 +156,12 @@ fzn_setting_err_t fzn_setting_open(const uint8_t *bytes, size_t len, const fzn_s
 	        && len - tail != FZN_SETTING_RECORD_FZN_SETTING_UNRANKED_SIZE_FIXED))
 		return FZN_SETTING_ERR_SHAPE;
 	ranked = fzn_setting_record_fzn_setting_tail_ranked_view(v, &arm) == SITU_OK;
+	/* THE VALUE DRAWS, sec 2087: the schema reads it as well-formed UTF-8;
+	 * a control or a character that hides is refused here, as at the
+	 * write. */
+	if (!fzn_setting_value_ok(fzn_setting_record_fzn_setting_value_ptr(v),
+	                          fzn_setting_record_fzn_setting_value_len_get(v)))
+		return FZN_SETTING_ERR_SHAPE;
 	if (!scope_served((fzn_scope_t)fzn_setting_record_fzn_setting_scope_get(v)))
 		return FZN_SETTING_ERR_SCOPE;
 	if (!sign->verify(sign->ctx, fzn_setting_record_fzn_setting_setter_ptr(v), bytes,
