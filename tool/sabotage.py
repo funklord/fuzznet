@@ -39398,6 +39398,27 @@ SABOTAGES = [
 		"",
 		"the notebook is as wide as its longest choice of whose notes, 332 px with one share taken; make qtty's notebook_shared -- sec 2121",
 	),
+	(
+		"push-copies-the-pulls-digest",
+		"record/exchange.c",
+		"\tif (p->digest.theirs != read->theirs)\n\t\tfree(p->digest.theirs);\n\tp->digest.theirs = read->theirs;\n\tp->digest.room = read->room;\n\tp->digest.n = p->digest.total = read->n;\n\tread->theirs = NULL;\n\tread->room = read->n = read->total = read->pages = 0;\n",
+		"\tfree(p->digest.theirs);\n\tp->digest.room = read->room ? read->room : 1u;\n\tif (!(p->digest.theirs = malloc(p->digest.room * sizeof(*read->theirs))))\n\t\treturn FZN_EXCHANGE_ERR_MALFORMED;\n\tif (read->n)\n\t\tmemcpy(p->digest.theirs, read->theirs, read->n * sizeof(*read->theirs));\n\tp->digest.n = p->digest.total = read->n;\n",
+		"the push copies the peer's whole digest its pull read, and every talk holds it twice, 48 bytes a position of the estate's journal; exchange_test -- sec 2123",
+	),
+	(
+		"plan-room-a-request-a-position",
+		"record/exchange.c",
+		"\tif (p->plan_room != FZN_EXCHANGE_PLAN_FIRST && !plan_room(p, FZN_EXCHANGE_PLAN_FIRST))\n",
+		"\tif (p->plan_room < p->digest.n + 1u && !plan_room(p, p->digest.n + 1u))\n",
+		"a pull's plan holds room for a request a position of the peer's whole digest, 56 bytes each in every talk, kept from round to round, where a round plans a few; exchange_test -- sec 2123",
+	),
+	(
+		"plan-short-not-made-again",
+		"record/exchange.c",
+		"\tif (p->plan.truncated) {\n",
+		"\tif (0) {\n",
+		"a plan of more ranges than its first room asks the first room's and leaves the rest to later rounds, a member catching up a round for every 64 streams; exchange_test -- sec 2123",
+	),
 ]
 
 

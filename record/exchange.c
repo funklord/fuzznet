@@ -548,31 +548,53 @@ static void next_want(fzn_exchange_pulling_t *p, uint8_t *request, size_t *len, 
 	*done = 1;
 }
 
+/* THE PLAN'S ROOM MADE `rows`, the pull over where it cannot be. */
+static int plan_room(fzn_exchange_pulling_t *p, size_t rows)
+{
+	fzn_sync_request_t *grown = realloc(p->plan_out, rows * sizeof(*grown));
+
+	if (!grown) {
+		p->phase = PULL_DONE;
+		return 0;
+	}
+	p->plan_out = grown;
+	p->plan_room = rows;
+	return 1;
+}
+
+/* THE PLAN MADE from the digest into its room, the pull over where it cannot be. */
+static int plan_made(fzn_exchange_pulling_t *p)
+{
+	if (fzn_sync_plan_fetch(p->journal, p->digest.theirs, p->digest.n, p->max_per_request,
+	                        p->plan_out, p->plan_room, &p->plan)
+	    != FZN_SYNC_OK) {
+		p->phase = PULL_DONE;
+		return 0;
+	}
+	return 1;
+}
+
 /* THE PEER'S DIGEST READ: the plan made from it, and its first request. */
 static fzn_exchange_err_t plan_digest(fzn_exchange_pulling_t *p, uint8_t *request,
                                       size_t *request_len, int *done)
 {
 	p->tally.positions = p->digest.n;
-	/* A REQUEST A POSITION AT MOST, so room for the digest's, sec 992. */
-	if (p->digest.n + 1u > p->plan_room) {
-		size_t grow = p->plan_room ? p->plan_room : 64u;
-		fzn_sync_request_t *grown;
-
-		while (grow < p->digest.n + 1u)
-			grow *= 2u;
-		grown = realloc(p->plan_out, grow * sizeof(*grown));
-		if (!grown) {
-			p->phase = PULL_DONE;
-			return FZN_EXCHANGE_ERR_MALFORMED;
-		}
-		p->plan_out = grown;
-		p->plan_room = grow;
-	}
-	if (fzn_sync_plan_fetch(p->journal, p->digest.theirs, p->digest.n, p->max_per_request,
-	                        p->plan_out, p->plan_room, &p->plan)
-	    != FZN_SYNC_OK) {
-		p->phase = PULL_DONE;
+	/* ROOM FOR THE RANGES THERE ARE, sec 2123: room for a request a
+	 * position (sec 992) was the peer's whole digest again, 56 bytes a
+	 * position, held by every talk from round to round -- where a round
+	 * plans a few ranges. The plan counts what did not fit (`truncated`,
+	 * one a range); where any did not, the room is made what the plan
+	 * needs and it is made again, from the same inputs. A room grown so
+	 * goes back to the first at the next plan: a member catching up plans
+	 * a range a stream for a few rounds, and then a few. */
+	if (p->plan_room != FZN_EXCHANGE_PLAN_FIRST && !plan_room(p, FZN_EXCHANGE_PLAN_FIRST))
 		return FZN_EXCHANGE_ERR_MALFORMED;
+	if (!plan_made(p))
+		return FZN_EXCHANGE_ERR_MALFORMED;
+	if (p->plan.truncated) {
+		p->tally.planned_again = 1;
+		if (!plan_room(p, p->plan.request_count + p->plan.truncated) || !plan_made(p))
+			return FZN_EXCHANGE_ERR_MALFORMED;
 	}
 	p->tally.requested = p->plan.request_count;
 	p->phase = PULL_RECORDS;
@@ -977,7 +999,7 @@ fzn_exchange_err_t fzn_exchange_push_begin(fzn_exchange_pushing_t *p, fzn_journa
 
 fzn_exchange_err_t fzn_exchange_push_begin_read(fzn_exchange_pushing_t *p, fzn_journal_t *journal,
                                                 fzn_record_store_t *store,
-                                                const fzn_exchange_digest_t *read, uint8_t *message,
+                                                fzn_exchange_digest_t *read, uint8_t *message,
                                                 size_t cap, size_t *message_len, int *done)
 {
 	if (!p || !journal || !store || !read || (read->n && !read->theirs) || read->n != read->total
@@ -987,23 +1009,19 @@ fzn_exchange_err_t fzn_exchange_push_begin_read(fzn_exchange_pushing_t *p, fzn_j
 	memset(&p->tally, 0, sizeof(p->tally));
 	p->journal = journal;
 	p->store = store;
-	/* ROOM FOR THE DIGEST READ, kept across begins as the paged one's is (sec 992). */
-	if (read->n > p->digest.room) {
-		size_t grow = p->digest.room ? p->digest.room : 64u;
-		fzn_sync_position_t *more;
-
-		while (grow < read->n)
-			grow *= 2u;
-		if (!(more = realloc(p->digest.theirs, grow * sizeof(*more))))
-			return FZN_EXCHANGE_ERR_MALFORMED;
-		p->digest.theirs = more;
-		p->digest.room = grow;
-	}
-	if (read->n)
-		memcpy(p->digest.theirs, read->theirs, read->n * sizeof(*read->theirs));
+	/* THE DIGEST READ, TAKEN, sec 2123: a copy was the peer's whole digest
+	 * a second time, 48 bytes a position in every talk, kept from round to
+	 * round; the pull is over and reads it no more. The push's own room goes,
+	 * and `read` is left empty, to grow again at its next begin. */
+	if (p->digest.theirs != read->theirs)
+		free(p->digest.theirs);
+	p->digest.theirs = read->theirs;
+	p->digest.room = read->room;
 	p->digest.n = p->digest.total = read->n;
+	read->theirs = NULL;
+	read->room = read->n = read->total = read->pages = 0;
 	p->digest.pages = 0;
-	p->tally.positions = read->n;
+	p->tally.positions = p->digest.n;
 	p->phase = PUSH_OFFERS;
 	p->at = 0;
 	offer_bounds(p);

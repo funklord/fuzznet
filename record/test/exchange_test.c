@@ -13,6 +13,7 @@
 #include "../../wire/bytes.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -634,6 +635,69 @@ static void test_a_digest_past_8192(void)
 	CHECK(p.digest.theirs == NULL && p.plan_out == NULL, "an ended pull still holds its room");
 }
 
+/* THE PLAN'S ROOM, WHAT THERE IS, sec 2123: a pull whose peer is ahead on
+ * more streams than the plan's first room plans every one of them -- made
+ * again in room for all, and said so -- and the next pull, planning none,
+ * holds the first room again rather than the largest it ever needed. The
+ * room was a request a position of the peer's digest, kept by every talk. */
+static void test_the_plan_room(void)
+{
+	enum { STREAMS = 70 };
+	_Static_assert(STREAMS > FZN_EXCHANGE_PLAN_FIRST, "the test plans past the first room");
+	static struct host a, b;
+	static fzn_journal_entry_t a_entries[STREAMS], b_entries[STREAMS];
+	static fzn_exchange_pulling_t p;
+	uint8_t issuer[FZN_PUBKEY_LEN], request[FZN_EXCHANGE_RECORDS_QUERY_LEN + 64u];
+	size_t i, len = 0, got = 0;
+	int done = 0, steps = 0, pass;
+
+	host_init(&a);
+	host_init(&b);
+	a.reply_cap = sizeof(reply);
+	fzn_journal_init(&a.journal, a_entries, STREAMS);
+	fzn_journal_init(&b.journal, b_entries, STREAMS);
+	/* A CLAIMS A RECORD ON EACH and holds none: B plans a range a stream,
+	 * and A, answering nothing, leaves them missing. */
+	for (i = 0; i < STREAMS; i++) {
+		key(issuer, 0x23);
+		issuer[1] = (uint8_t)(i >> 8);
+		issuer[2] = (uint8_t)i;
+		memset(&a_entries[i], 0, sizeof(a_entries[i]));
+		memcpy(a_entries[i].issuer, issuer, FZN_PUBKEY_LEN);
+		a_entries[i].stream = 1u;
+		a_entries[i].has_head = 1;
+		b_entries[i] = a_entries[i];
+		a_entries[i].received = 1u;
+	}
+	a.journal.used = b.journal.used = STREAMS;
+	for (pass = 0; pass < 2; pass++) {
+		done = 0;
+		steps = 0;
+		CHECK(fzn_exchange_pull_begin(&p, &b.journal, &b.store, &SIGN, &HASH, 64u, request,
+		                              sizeof(request), &len)
+		              == FZN_EXCHANGE_OK,
+		      "fixture: the pull begins");
+		while (!done && steps++ < 10000) {
+			if (!ask(&a, request, len, reply, sizeof(reply), &got)
+			    || fzn_exchange_pull_step(&p, reply, got, request, sizeof(request), &len, &done)
+			               != FZN_EXCHANGE_OK)
+				break;
+		}
+		if (pass == 0) {
+			CHECK(done && p.tally.requested == STREAMS && p.tally.planned_again
+			              && p.plan_room == STREAMS,
+			      "a plan of more ranges than its first room did not plan them all, made again");
+			for (i = 0; i < STREAMS; i++)
+				a_entries[i].received = 0u;
+		} else {
+			CHECK(done && p.tally.requested == 0u && !p.tally.planned_again
+			              && p.plan_room == FZN_EXCHANGE_PLAN_FIRST,
+			      "a plan of no ranges kept the largest room a plan once needed");
+		}
+	}
+	fzn_exchange_pull_end(&p);
+}
+
 /* A DIGEST PAST 65535, sec 1047: a host following 70000 streams is read whole,
  * where a digest's 16-bit total, place and length wrapped -- 70000 said 4464. */
 static void test_a_digest_past_65535(void)
@@ -745,7 +809,7 @@ static void test_a_push_from_the_pulls_digest(void)
 	size_t len = 0, got;
 	int done = 0, turns = 0, digests = 0;
 	fzn_exchange_err_t err;
-	fzn_exchange_digest_t part;
+	fzn_exchange_digest_t part, again;
 
 	host_init(&a);
 	host_init(&b);
@@ -780,19 +844,32 @@ static void test_a_push_from_the_pulls_digest(void)
 	      "a push from the pull's digest asked a digest again, or did not offer W's two");
 	CHECK(fzn_journal_next(&a.journal, w, 1u) == 4u,
 	      "a push from the pull's digest did not bring A's W on");
+	/* TAKEN, NOT COPIED, sec 2123: the pull left empty, the push holding
+	 * the positions in the room the pull read them into. */
+	CHECK(pl.digest.theirs == NULL && pl.digest.room == 0u && pl.digest.n == 0u
+	              && pl.digest.total == 0u && ps.digest.theirs != NULL && ps.digest.n == 2u,
+	      "the push copied the pull's digest, which the pull still holds");
 	/* NOTHING TO OFFER: done at the begin. */
 	done = 0;
 	len = 0;
-	pl.digest.theirs[0].received = pl.digest.theirs[1].received = 3u;
-	CHECK(fzn_exchange_push_begin_read(&ps, &b.journal, &b.store, &pl.digest, message,
+	again = ps.digest;
+	again.theirs = malloc(2u * sizeof(*again.theirs));
+	CHECK(again.theirs != NULL, "fixture: room for a digest of two");
+	if (!again.theirs)
+		return;
+	memcpy(again.theirs, ps.digest.theirs, 2u * sizeof(*again.theirs));
+	again.room = 2u;
+	again.theirs[0].received = again.theirs[1].received = 3u;
+	CHECK(fzn_exchange_push_begin_read(&ps, &b.journal, &b.store, &again, message,
 	                                   sizeof(message), &len, &done) == FZN_EXCHANGE_OK
-	              && done && len == 0u && ps.tally.offered == 0u,
+	              && done && len == 0u && ps.tally.offered == 0u && ps.tally.positions == 2u,
 	      "a push from a digest with nothing to offer was not done at its begin");
-	part = pl.digest;
+	part = ps.digest;
 	part.total = part.n + 1u;
 	CHECK(fzn_exchange_push_begin_read(&ps, &b.journal, &b.store, &part, message,
-	                                   sizeof(message), &len, &done) == FZN_EXCHANGE_ERR_MALFORMED,
-	      "a push from a digest not read whole was begun");
+	                                   sizeof(message), &len, &done) == FZN_EXCHANGE_ERR_MALFORMED
+	              && part.theirs == ps.digest.theirs && part.n == 2u,
+	      "a push from a digest not read whole was begun, or the digest not left as it was");
 	fzn_exchange_pull_end(&pl);
 	fzn_exchange_push_end(&ps);
 }
@@ -1053,6 +1130,7 @@ int main(void)
 	test_a_lying_server();
 	test_a_digest_of_several_pages();
 	test_a_digest_past_8192();
+	test_the_plan_room();
 	test_a_digest_past_65535();
 	test_two_pulls_by_turns();
 	test_a_push_by_steps();

@@ -3603,12 +3603,20 @@ static uint64_t reach_version;
  * are hashed as ever, not a bound on what is held. */
 #define SETTINGS_MEMO_FIRST 256u
 #define SETTINGS_MEMO_MOST 65536u
-#define SETTINGS_MEMO_IN 128u
+/* A SLOT THE SIZE OF WHAT IS ASKED, sec 2123: the longest input asked again
+ * is a cell's (`fzn_setting_cell_of`: its 16-byte label, the scope, the
+ * subject, the key's length and a key of FZN_SETTING_KEY_MAX), and every
+ * output a row's, a cell's or a subject's 32 bytes; the slot held 128 and 64,
+ * 196 bytes where 150 do, and at 300 hosts the memo is 16384 slots, the
+ * largest table a member grows with its estate. A longer input or output is
+ * hashed as ever. */
+#define SETTINGS_MEMO_IN (16u + 1u + FZN_SUBJECT_LEN + 1u + FZN_SETTING_KEY_MAX)
+#define SETTINGS_MEMO_OUT 32u
 static struct settings_memo {
 	uint16_t in_len;
 	uint8_t out_len;
 	uint8_t in[SETTINGS_MEMO_IN];
-	uint8_t out[64];
+	uint8_t out[SETTINGS_MEMO_OUT];
 } *settings_memo;
 static size_t settings_memo_slots, settings_memo_taken;
 
@@ -9340,6 +9348,10 @@ static int journal_push_over(struct journal_talk *jt, uint8_t *request, size_t c
 	    && jt->push.tally.positions == jt->push.digest.n)
 		sibling_digest_keep(jt->m.pt->is_root_at ? node_apply.root : jt->m.pt->node,
 		                    &jt->push.digest);
+	/* AND LET GO, sec 2123: the peer's whole digest, 48 bytes a position,
+	 * was held by every talk from round to round, read by nobody until the
+	 * next round's pull read it anew. */
+	fzn_exchange_push_end(&jt->push);
 	return jt->push_err == FZN_EXCHANGE_ERR_NO_ANSWER
 	               ? 0
 	               : journal_learn_next(jt, request, cap, request_len)
@@ -9732,6 +9744,13 @@ static void journal_settle(struct pull_target *pulls, size_t npulls, uint64_t no
 			    "the journal of %s by its sums in %zu bucket(s): %zu differed, of %zu position(s)",
 			    host, tally->buckets, tally->buckets_differ, tally->positions);
 		}
+		/* A PLAN PAST ITS FIRST ROOM, sec 2123: made again in room for
+		 * every range, as a member catching up plans a range a stream. */
+		if (tally->planned_again)
+			say(FZN_ENTRY_DEBUG, "journal",
+			    "the pull from %s planned %zu range(s), past its first room of %u: planned again "
+			    "in room for every one",
+			    host, tally->requested, (unsigned)FZN_EXCHANGE_PLAN_FIRST);
 		if (jt->pull_err != FZN_EXCHANGE_OK)
 			say(FZN_ENTRY_WARNING, "journal", "the journal from %s: %s", host,
 			    fzn_exchange_err_str(jt->pull_err));

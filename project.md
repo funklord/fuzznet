@@ -106551,3 +106551,110 @@ DejaVu Sans Mono's. Rendering in the cells' font while measuring width in the ap
 the way through, and it moves every floor this test prints -- a pass of its own.
 
 **Tests:** `make qttycheck`, 483 checks, no failure.
+
+## 2123. A daemon's private memory by estate size, and two copies of the estate's journal a talk let go, 2026-12-26 {#private-memory-by-size}
+
+Status:  settled 2026-12-26
+Decides: private-memory-by-size
+
+**Why.** The holder's goal of 2026-12-25: estates of hundreds of machines, some 1000 hosts, and
+a thousand daemons on a few test boxes (dirigent 87). What a box of a thousand pays is each
+daemon's *private* memory -- its dirty pages and anonymous memory; RSS also counts the binary's
+file pages, some 5-6 MiB shared by every copy. Sec 2093 and sec 2108 measured RSS only.
+
+**Measured** (`tool/scale_estate.py` now says, for every daemon, Private_Dirty, Pss and
+Anonymous from `/proc/PID/smaps_rollup`; for the root and the median member, private dirty by
+kind of mapping -- heap, the binary's data and bss, other anonymous blocks, stacks -- each large
+anonymous block, and the binary's statics written, by symbol, from `/proc/PID/pagemap`'s present
+and exclusive bits). The NAS, rounds of 10 s, at c7e5b881 and then with this section:
+
+| hosts | private dirty a member, median (max) | root | member's heap / anon / statics, KiB |
+|---|---|---|---|
+| idle, no estate | 2.9 MiB | -- | 624 / 836 / 1268 |
+| 30, before | 5.64 (5.96) | 5.5 | -- |
+| 30, after | 5.38 (5.61) | 6.1 | 1888 / 1680 / 1688 |
+| 100, before | 8.77 (9.23) | 10.1 | -- |
+| 100, after | 7.80 (8.32) | 10.3 | 3368 / 2612 / 1752 |
+| 300, before (two runs) | 14.35 (23.55); 14.06 (25.16) | 37.9; 33.3 | 8488 / 3768 / 1892 |
+| 300, after | 12.74 (23.93) | 31.7 | 6912 / 3968 / 1908 |
+
+A member grows some 25 KiB of private memory a host of its estate (100 to 300, after; 28 before).
+**What 1000 a box costs now**, by that rate: some 30 MiB a member of an estate of 1000 (34 before),
+so 1000 such daemons some 29 GiB (33 before), the binary's shared pages counted once beside it. At 300 hosts
+a box of 1000 members is some 12.5 GiB. The root of an estate is several times a member (31.7 MiB
+at 300) but there is one an estate. The max member near 24 MiB at 300 is one host in each run,
+not explained here.
+
+**What the private memory is.** By `valgrind --tool=massif` on one member (`scale_estate.py
+--massif FILE`, a snapshot at the window's end by vgdb, printed since test-run copies nothing
+back), at 30, 120 and 200 hosts on the ml350, the allocation sites by what they grew between
+sizes. Massif counts bytes allocated, and calloc'd tables touched in part -- the notes' 200 and
+168 MB, the group scratch tables of 11.5 MB (sec 1828), reconciliation's 1.2 MB a talk -- read
+large there and small in smaps; the five below grow with the estate and are written whole. At 200
+hosts, the member's:
+
+1. **The journal talks' copies of the estate's journal**, 1.75 MiB: each talk (a round's nine
+   peers) kept from round to round the peer's whole digest as the pull read it (816 KiB together),
+   a plan room of a request a position of it (504), and the push's copy of the same digest (432).
+   Per position of the estate's journal -- some streams a host -- times the talks.
+2. **The settings' hash memo** (sec 2075, sec 2092), 1.57 MiB: 8192 slots of 196 bytes; it
+   doubles at three quarters taken, with the settings the estate holds, so per host. At 300 it is
+   16384 slots, the largest single block of a member (2696 of 3040 KiB written).
+3. **The estate journal's room** (`journal_room`), 455 KiB: four streams a key followed, and the
+   index twice that. Per host; what is held.
+4. **This user's own devices offered to contacts** (`own_devices`), 446 KiB: a 2.4 KiB device
+   record (prekey record, address, chain) a sibling, filled every contact round. Per sibling.
+5. **The peers** (`peers_room`), 393 KiB, and **the grants** (`grants_grow`), 312 KiB: per peer,
+   per grant.
+
+Besides these, fixed: some 1.7-1.9 MiB of statics written (`dlog` 272 KiB, `node_logs` 136, the
+roster, the journal talks' 201 KiB of which 64 written), and parts of the reconciliation and group
+tables. `malloc_trim(0)`, asked of a member at 120 hosts by gdb (`--trim`), freed 0.04 MiB: what
+a member holds is in use, not freed and kept. Of the root at 120, 2.5 MiB.
+
+**Cut.**
+
+- **The push takes the digest its pull read** (`fzn_exchange_push_begin_read`), rather than
+  copying it, and the read digest is left empty as an ended pull's; the daemon lets the push's
+  digest go once the sibling's positions are kept from it (`journal_push_over`). A talk held three
+  copies of the estate's journal between rounds; it holds none, and one while it runs.
+- **The plan's room is what the plan needs** (`plan_digest`): it begins at
+  FZN_EXCHANGE_PLAN_FIRST, 64 ranges; where the plan counts ranges that did not fit
+  (`truncated`), the room is made exactly that many and the plan made again from the same inputs,
+  said at debug (`tally.planned_again`); a room grown so goes back to 64 at the next plan. It was
+  room for a request a position of the peer's digest, where a round plans a few.
+- **The memo's slot the size of what is asked**: inputs up to a cell's (16 + 1 + 32 + 1 + 64 =
+  114 bytes) and outputs of 32, where it held 128 and 64: 150 bytes a slot, not 196. Every input
+  the walks ask fits; a longer one is hashed as ever. CPU a member-round did not rise (0.351 ->
+  0.324 s at 300, 0.234 -> 0.178 at 100).
+
+At 300 hosts a member's heap fell 8488 -> 6912 KiB and the memo's block 3040 -> 2412; private
+dirty 14.06-14.35 -> 12.74 MiB a member, 8.77 -> 7.80 at 100.
+
+*Rejected:* `malloc_trim` after each round -- measured to free nothing of a member's; freeing the
+talks' buffers at the round's end without the take -- nine talks run at once, so the peak, and
+with glibc's heap the pages kept, would be the same; a variable-length memo (an index and an
+arena of exact inputs) -- some 35 per cent of the memo against a second allocator to keep
+right, before the memo's size is known to matter past 1000 hosts.
+
+**Tests.** `exchange_test`: `test_the_plan_room` (70 ranges past a first room of 64 all planned,
+made again, said; the next plan of none back to 64), and the push from the pull's digest leaving
+the pull empty and holding the positions in the room they were read into; `live_estate_sums`,
+`live_siblings` (the siblings' positions, kept from the push's digest before it goes), `make
+test`. `make scale` at 30, 100 and 300 before and after (above). Sabotage, each applied by hand
+and caught by exchange_test: `push-copies-the-pulls-digest`, `plan-room-a-request-a-position`,
+`plan-short-not-made-again`.
+
+**Left:**
+- `live_memory` b's bound of 4352 KiB a daemon of an estate of 12 (sec 2066) fails at c7e5b881
+  itself: medians 4708 KiB there, 5052, 4680 and 4564 with this section, on the ml350 at load 50.
+  What crossed it since it was set is not found here; the bound is not raised here either.
+- The memo is still the largest block that grows with the estate: some 4.8 MiB a member at 1000
+  hosts, 9.6 at its 65536 slots. Whether it may stop growing sooner, trading CPU, wants a run of
+  1000.
+- `own_devices` builds a 2.4 KiB record a sibling every contact round, contacts or none: built
+  only where a contact is talked to, or each record built when it is offered, would take it to
+  nothing for an estate without contacts.
+- The root, 31.7 MiB at 300 and some 100 KiB a host: one an estate, so not what a box of a
+  thousand pays, but 2.5 MiB of it at 120 was freed memory kept by malloc.
+- Not measured past 300 daemons; the 1000 column is the rate's arithmetic.

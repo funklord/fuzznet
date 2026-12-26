@@ -11,6 +11,9 @@ per daemon:
 
     cpu       per cent of one core over the measuring window, from /proc
     rss       resident memory, MiB, at the window's end
+    private   what the daemon holds of its own, MiB: Private_Dirty and Pss
+              from /proc/PID/smaps_rollup -- RSS counts the binary's file
+              pages, shared by every copy on the machine (sec 2123)
     bytes     what crossed per round, up and down, from `get transfer`
     asked     how long until every host had asked every sibling once
               (its debug line "a sibling in this round's turn")
@@ -322,6 +325,63 @@ class host:
 			pass
 		return None
 
+	def memory_mib(self):
+		"""Private_Dirty, Pss and Anonymous from smaps_rollup, MiB (sec 2123):
+		what a daemon costs a machine of many, where RSS also counts the
+		binary's file pages every copy shares."""
+		want = {"Private_Dirty:": "private_dirty", "Pss:": "pss", "Anonymous:": "anon"}
+		out = {}
+		try:
+			with open("/proc/%d/smaps_rollup" % self.proc.pid) as f:
+				for line in f:
+					words = line.split()
+					if words and words[0] in want:
+						out[want[words[0]]] = int(words[1]) / 1024.0
+		except (OSError, ValueError, IndexError):
+			return None
+		return out if len(out) == len(want) else None
+
+	def private_by_mapping(self):
+		"""Private_Dirty by kind of mapping, KiB (sec 2123): the heap, the
+		binary's data and bss (the anonymous mapping right after its file
+		mappings), other anonymous mappings (malloc's large blocks, its
+		arenas), stacks, and the rest."""
+		out = {}
+		self.anon_blocks = []
+		kind, prev_path, size = None, None, 0
+		try:
+			with open("/proc/%d/smaps" % self.proc.pid) as f:
+				for line in f:
+					words = line.split()
+					if not words:
+						continue
+					if "-" in words[0] and len(words) >= 5 and not words[0].endswith(":"):
+						path = words[5] if len(words) > 5 else ""
+						if path == "[heap]":
+							kind = "heap"
+						elif path.startswith("[stack"):
+							kind = "stack"
+						elif path and os.path.basename(path) == "fuzznetd":
+							kind = "binary"
+						elif not path and prev_path and os.path.basename(prev_path) == "fuzznetd":
+							kind = "binary"
+						elif not path:
+							kind = "anon"
+						else:
+							kind = "other"
+						prev_path = path
+						lo, hi = (int(x, 16) for x in words[0].split("-"))
+						size = (hi - lo) // 1024
+					elif words[0] == "Private_Dirty:" and kind:
+						out[kind] = out.get(kind, 0) + int(words[1])
+						# EACH LARGE BLOCK apart, by its size: malloc maps one
+						# for each block past its threshold.
+						if kind == "anon" and int(words[1]) >= 64:
+							self.anon_blocks.append((int(words[1]), size))
+		except (OSError, ValueError, IndexError):
+			return None
+		return out
+
 	def transfer(self):
 		"""Bytes up and down over every family, from the traffic meter (sec 685)."""
 		words = ask(self.sock, "get transfer").split()
@@ -441,15 +501,22 @@ def run(args):
 			began = time.monotonic()
 			# ONE MEMBER UNDER CALLGRIND, where asked: perf is closed to users
 			# here, and a daemon idle in poll most of the time samples as poll.
-			profiled = mem[len(mem) // 3] if args.callgrind else None
+			profiled = mem[len(mem) // 3] if args.callgrind or args.massif else None
 
 			def launch(h):
 				extra = ["--udp-port=%d" % h.port]
 				if h is not root:
 					extra += ["--root-at", "127.0.0.1", str(root.port)]
-				wrap = ["valgrind", "--tool=callgrind", "--instr-atstart=no",
-				        "--callgrind-out-file=" + os.path.abspath(args.callgrind)] \
-				       if h is profiled else ()
+				wrap = ()
+				if h is profiled and args.callgrind:
+					wrap = ["valgrind", "--tool=callgrind", "--instr-atstart=no",
+					        "--callgrind-out-file=" + os.path.abspath(args.callgrind)]
+				elif h is profiled:
+					# ITS HEAP BY ALLOCATION SITE, sec 2123: a snapshot at the
+					# window's end, by vgdb, printed below.
+					wrap = ["valgrind", "--tool=massif", "--vgdb=yes", "--depth=8",
+					        "--threshold=0.02",
+					        "--massif-out-file=" + os.path.abspath(args.massif) + ".end"]
 				h.start(fuzznetd, extra, env, args.log_segment, wrap, args.nice)
 
 			def answering(h):
@@ -558,15 +625,30 @@ def run(args):
 			held_before = {h.tag: len(h.held) for h in hosts}
 			# THE PROFILE OVER THE WINDOW ALONE: a start, which applies the whole
 			# journal, is not what a round costs.
-			if profiled:
+			if profiled and args.callgrind:
 				subprocess.run(["callgrind_control", "-i", "on", str(profiled.proc.pid)],
 				               capture_output=True, timeout=60)
 			time.sleep(max(0.0, min(args.window - (time.monotonic() - w0), deadline - time.monotonic() - 60)))
-			if profiled:
+			if profiled and args.callgrind:
 				subprocess.run(["callgrind_control", "-d", str(profiled.proc.pid)],
 				               capture_output=True, timeout=120)
 				subprocess.run(["callgrind_control", "-i", "off", str(profiled.proc.pid)],
 				               capture_output=True, timeout=60)
+			if profiled and args.massif:
+				r = subprocess.run(["vgdb", "--pid=%d" % profiled.proc.pid, "detailed_snapshot",
+				                    os.path.abspath(args.massif)],
+				                   capture_output=True, text=True, timeout=300)
+				print("scale: massif snapshot of %s: vgdb rc %d%s" % (profiled.tag, r.returncode,
+				      ("" if r.returncode == 0 else ": " + (r.stderr or r.stdout)[-300:])), flush=True)
+				# THE TREE AS MASSIF WROTE IT, sites under 1 per cent folded: a
+				# run under test-run copies nothing back.
+				try:
+					with open(os.path.abspath(args.massif), errors="replace") as f:
+						tree = [l.rstrip() for l in f if l.lstrip().startswith("n")]
+					for l in tree[:4000]:
+						print("scale: massif %s" % l)
+				except OSError as e:
+					print("scale: massif snapshot not read: %s" % e)
 			t1 = {h.tag: h.ticks() for h in hosts}
 			x1 = {h.tag: h.transfer() for h in hosts}
 			w1 = time.monotonic()
@@ -575,6 +657,7 @@ def run(args):
 			hz = os.sysconf("SC_CLK_TCK")
 			span = w1 - w0
 			cpu, rss, per_round, round_ms, cpu_round, rounds_seen = {}, {}, {}, [], {}, {}
+			mem_of = {}
 			for h in hosts:
 				h.read_log(until=w1_wall)
 				if h is profiled:
@@ -590,6 +673,9 @@ def run(args):
 				r = h.rss_mib()
 				if r is not None:
 					rss[h.tag] = r
+				m = h.memory_mib()
+				if m is not None:
+					mem_of[h.tag] = m
 				if x0[h.tag] and x1[h.tag] and h.rounds:
 					per_round[h.tag] = ((x1[h.tag][0] - x0[h.tag][0]) + (x1[h.tag][1] - x0[h.tag][1])) \
 					                   / len(h.rounds) / 1024.0
@@ -622,6 +708,9 @@ def run(args):
 			                                       for h in mem])
 			result["rss_mib"] = quantiles([v for k, v in rss.items() if k != "r"])
 			result["rss_mib_root"] = rss.get("r")
+			for key in ("private_dirty", "pss", "anon"):
+				result[key + "_mib"] = quantiles([m[key] for k, m in mem_of.items() if k != "r"])
+				result[key + "_mib_root"] = mem_of.get("r", {}).get(key)
 			result["kib_per_round"] = quantiles([v for k, v in per_round.items() if k != "r"])
 			result["kib_per_round_root"] = per_round.get("r")
 			result["round_ms"] = quantiles(round_ms)
@@ -631,6 +720,29 @@ def run(args):
 			      % (fmt(result["cpu_s_per_round"], " s", 3), fmt(result["rounds_in_window"], "", 0)))
 			print("scale: RSS per member: %s; root %.1f MiB"
 			      % (fmt(result["rss_mib"], " MiB"), rss.get("r", -1)))
+			# PRIVATE, WHAT 1000 A BOX PAYS (sec 2123): RSS counts the binary's
+			# file pages, shared by every copy.
+			root_mem = mem_of.get("r", {})
+			# BY KIND OF MAPPING, the root and the member of median private
+			# dirty: the heap apart from the touched statics.
+			by_dirty = sorted((m["private_dirty"], t) for t, m in mem_of.items() if t != "r")
+			shown = [h for h in hosts if h.tag == "r" or (by_dirty and h.tag == by_dirty[len(by_dirty) // 2][1])]
+			for h in shown:
+				kinds = h.private_by_mapping()
+				if kinds:
+					result["private_by_mapping_" + ("root" if h.tag == "r" else "member")] = kinds
+					print("scale: private dirty of %s by mapping, KiB: %s" % (h.tag, ", ".join(
+					      "%s %d" % kv for kv in sorted(kinds.items(), key=lambda kv: -kv[1]))))
+					print("scale:   its anonymous blocks, KiB dirty of KiB mapped: %s" % ", ".join(
+					      "%d/%d" % b for b in sorted(h.anon_blocks, reverse=True)[:24]))
+					touched_statics(h, fuzznetd, result)
+					if args.trim:
+						trim_probe(h, result)
+			print("scale: private dirty per member: %s; root %.1f MiB"
+			      % (fmt(result["private_dirty_mib"], " MiB", 2), root_mem.get("private_dirty", -1)))
+			print("scale: PSS per member: %s; root %.1f MiB; anonymous per member: %s; root %.1f MiB"
+			      % (fmt(result["pss_mib"], " MiB", 2), root_mem.get("pss", -1),
+			         fmt(result["anon_mib"], " MiB", 2), root_mem.get("anon", -1)))
 			print("scale: traffic per member per round, up+down: %s; root %.1f KiB"
 			      % (fmt(result["kib_per_round"], " KiB"), per_round.get("r", -1)))
 			print("scale: by family, KiB per member per round: %s"
@@ -861,6 +973,78 @@ def round_parts(hosts, profiled, result):
 		      flush=True)
 
 
+def touched_statics(h, fuzznetd, result):
+	"""THE STATICS A DAEMON HAS WRITTEN, by symbol, sec 2123: each page of
+	the binary's data and bss that /proc/PID/pagemap says is present and the
+	process's alone, laid over `nm`'s symbols. The twelve largest, KiB."""
+	try:
+		nm = subprocess.run(["nm", "-S", "--defined-only", fuzznetd], capture_output=True,
+		                    text=True, timeout=60).stdout
+		base = None
+		with open("/proc/%d/maps" % h.proc.pid) as f:
+			for line in f:
+				words = line.split()
+				if len(words) > 5 and os.path.realpath(words[5]) == os.path.realpath(fuzznetd) \
+				   and int(words[2], 16) == 0:
+					base = int(words[0].split("-")[0], 16)
+					break
+		if base is None:
+			return
+		syms = []
+		for line in nm.splitlines():
+			words = line.split()
+			if len(words) == 4 and words[2] in "bBdD":
+				size = int(words[1], 16)
+				if size >= 4096:
+					syms.append((base + int(words[0], 16), size, words[3]))
+		touched = []
+		with open("/proc/%d/pagemap" % h.proc.pid, "rb") as pm:
+			for addr, size, name in syms:
+				first, last = addr // 4096, (addr + size - 1) // 4096
+				pm.seek(first * 8)
+				raw = pm.read((last - first + 1) * 8)
+				# PRESENT (63) AND EXCLUSIVE (56): a page of its own, not
+				# the zero page a read of untouched bss maps.
+				n = sum(1 for i in range(0, len(raw), 8)
+				        if (int.from_bytes(raw[i:i + 8], "little") >> 63) & 1
+				        and (int.from_bytes(raw[i:i + 8], "little") >> 56) & 1)
+				if n:
+					touched.append((n * 4, size // 1024, name))
+	except (OSError, ValueError, subprocess.SubprocessError) as e:
+		print("scale: touched statics of %s not read: %s" % (h.tag, e))
+		return
+	touched.sort(reverse=True)
+	result["touched_statics_" + h.tag] = sum(t[0] for t in touched)
+	print("scale:   its touched statics of 4 KiB or more, %d KiB: %s" % (sum(t[0] for t in touched),
+	      ", ".join("%s %d/%d" % (n, k, s) for k, s, n in touched[:12])))
+
+
+def trim_probe(h, result):
+	"""WHAT MALLOC HOLDS FREED, sec 2123: --trim asks one daemon, by gdb, for
+	malloc_stats and malloc_trim(0), and says its private dirty before and
+	after -- memory freed and kept by the allocator against memory in use."""
+	before = h.memory_mib()
+	try:
+		r = subprocess.run(["gdb", "-p", str(h.proc.pid), "-batch", "-nx",
+		                    "-ex", "call (void)malloc_stats()",
+		                    "-ex", "call (int)malloc_trim(0)",
+		                    "-ex", "call (void)malloc_stats()"],
+		                   capture_output=True, text=True, timeout=60)
+	except (OSError, subprocess.TimeoutExpired) as e:
+		print("scale: trim of %s not asked: %s" % (h.tag, e))
+		return
+	after = h.memory_mib()
+	try:
+		with open(h.err_path, errors="replace") as f:
+			stats = [l.strip() for l in f if "bytes" in l or l.startswith("Arena")][-16:]
+	except OSError:
+		stats = []
+	if before and after:
+		result["trim_" + h.tag] = [before["private_dirty"], after["private_dirty"]]
+		print("scale: malloc_trim(0) at %s: private dirty %.2f -> %.2f MiB; gdb rc %d; malloc_stats: %s"
+		      % (h.tag, before["private_dirty"], after["private_dirty"], r.returncode, "; ".join(stats)))
+
+
 def profile(hosts, args):
 	"""THE HOTTEST STEPS, by gdb sampling one member (perf is closed to users
 	here): --profile SAMPLES stacks, a second apart, counted by function."""
@@ -908,6 +1092,9 @@ def main(argv):
 	p.add_argument("--deadline", type=float, default=1800.0)
 	p.add_argument("--profile", type=int, default=0, help="gdb samples of one member")
 	p.add_argument("--callgrind", help="run one member under callgrind, its output here")
+	p.add_argument("--trim", action="store_true",
+	               help="ask the root and the median member to malloc_trim(0) at the window's end, by gdb")
+	p.add_argument("--massif", help="run one member under massif, its heap at the window's end here")
 	p.add_argument("--json", help="write the figures here")
 	p.add_argument("--keep-logs", help="copy the root's and three members' logs here")
 	args = p.parse_args(argv[1:])

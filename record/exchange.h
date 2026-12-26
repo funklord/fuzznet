@@ -169,6 +169,9 @@ typedef struct fzn_exchange_tally {
 	 * answered no sums -- an older host -- and the whole digest was read. */
 	size_t buckets, buckets_differ;
 	int buckets_refused;
+	/* 1 WHERE THE PLAN WAS MADE TWICE, sec 2123: its first room was short
+	 * of the ranges, and it was made again in room for every one. */
+	int planned_again;
 } fzn_exchange_tally_t;
 
 /* THE TAKER: one PUSH, admitted record by record exactly as a pull admits
@@ -237,6 +240,12 @@ typedef struct fzn_exchange_digest {
 	uint32_t buckets;
 	uint8_t wanted[FZN_BUCKET_SUM_WANTED_LEN];
 } fzn_exchange_digest_t;
+
+/* THE PLAN'S FIRST ROOM, in ranges, sec 2123: grown to what a plan needs
+ * where it is short. */
+#ifndef FZN_EXCHANGE_PLAN_FIRST
+#define FZN_EXCHANGE_PLAN_FIRST 64u
+#endif
 
 typedef struct fzn_exchange_pulling {
 	fzn_journal_t *journal;
@@ -312,13 +321,16 @@ fzn_exchange_err_t fzn_exchange_push_step(fzn_exchange_pushing_t *p, const uint8
  * the same talk read the peer's whole digest, and the push read it again --
  * every position the peer holds crossed twice for every peer asked, the
  * larger part of an estate's journal traffic, which grows with its size. The
- * push starts at its offers from `read`, copied; a position the peer took
- * from a third host since is offered again and counted held there, never
- * missed, since a peer's positions only grow. `*done` set, and nothing in
- * `message`, when there is nothing to offer. `read` whole: `n == total`. */
+ * push starts at its offers from `read`, TAKEN (sec 2123): its positions
+ * become the push's, and `read` is left empty, as an ended pull's -- a copy
+ * held the peer's digest twice in every talk. A position the peer took from
+ * a third host since is offered again and counted held there, never missed,
+ * since a peer's positions only grow. `*done` set, and nothing in `message`,
+ * when there is nothing to offer. `read` whole: `n == total`; one that is
+ * not is refused and left as it was. */
 fzn_exchange_err_t fzn_exchange_push_begin_read(fzn_exchange_pushing_t *p, fzn_journal_t *journal,
                                                 fzn_record_store_t *store,
-                                                const fzn_exchange_digest_t *read, uint8_t *message,
+                                                fzn_exchange_digest_t *read, uint8_t *message,
                                                 size_t cap, size_t *message_len, int *done);
 
 /* The same for a push: zero it before its first begin, end it when done. */
