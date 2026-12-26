@@ -292,13 +292,14 @@ static int same_state(fzn_file_catalog_store_t *a, uint64_t na, fzn_file_catalog
 
 /* THE PROOF, after a scan by the journal made version `n`: a walk now finds
  * nothing to write, and a walk into a fresh store makes the same version. */
-static void walk_agrees(fzn_file_catalog_store_t *s, uint64_t n, const char *fresh, const char *what)
+static void walk_agrees_of(fzn_file_catalog_store_t *s, const char *root, uint64_t n, const char *fresh,
+                           const char *what)
 {
 	fzn_file_catalog_store_t f;
 	fzn_file_catalog_err_t err;
 	char msg[256];
 
-	err = scan(s, "t", 1);
+	err = scan(s, root, 1);
 	(void)snprintf(msg, sizeof(msg), "%s: a walk after the journal's scan found something to write", what);
 	CHECK((err == FZN_FILE_CATALOG_OK || err == FZN_FILE_CATALOG_ERR_INCOMPLETE) && res.number == 0 && res.changed == 0,
 	      msg);
@@ -310,11 +311,16 @@ static void walk_agrees(fzn_file_catalog_store_t *s, uint64_t n, const char *fre
 		CHECK(0, "a fresh store did not open");
 		return;
 	}
-	err = fzn_file_catalog_scan_walk(&f, at("t"), 0, NULL, NULL, &res);
+	err = fzn_file_catalog_scan_walk(&f, at(root), 0, NULL, NULL, &res);
 	CHECK((err == FZN_FILE_CATALOG_OK || err == FZN_FILE_CATALOG_ERR_INCOMPLETE) && res.number == 1
 	              && same_state(s, n, &f, 1),
 	      msg);
 	fzn_file_catalog_store_close(&f);
+}
+
+static void walk_agrees(fzn_file_catalog_store_t *s, uint64_t n, const char *fresh, const char *what)
+{
+	walk_agrees_of(s, "t", n, fresh, what);
 }
 
 static void make_tree(void)
@@ -611,6 +617,59 @@ static void test_journal(void)
 	fzn_file_catalog_store_close(&s);
 }
 
+/* DIRECTORIES MADE IN DIRECTORIES JUST MADE, as an unpacking or a copy of
+ * a tree makes them, beside a running watcher. Where one is made between
+ * its parent's watch and the reading of the parent, it is found twice: by
+ * that reading and by the making the parent's watch tells of. Either way it
+ * is watched, so nothing is lost and the journal stays whole -- the first
+ * build counted the second finding as a directory not watched, and every
+ * scan after walked. Each made directory holds a file made before anything
+ * could watch it: the walk's agreement says the journal's scan found them
+ * all. Whether the two findings meet is timing; with 400 of them they met
+ * in 10 runs of 10 at a load of 70 to 80 (sec 2098). */
+static void test_nested(void)
+{
+	fzn_file_catalog_store_t s;
+	watcher_t w;
+	char name[64], said;
+	int rc;
+
+	(void)mkdir(at("n"), 0755);
+	for (int i = 0; i < 3000; i++) {
+		(void)snprintf(name, sizeof(name), "n/f%04d", i);
+		put(name, "n\n");
+	}
+	if (!open_store(&s, "ns")) {
+		CHECK(0, "the nested tree's store did not open");
+		return;
+	}
+	CHECK(scan(&s, "n", 0) == FZN_FILE_CATALOG_OK && res.number == 1, "the nested tree's first scan made no version");
+	if (!start_watcher(&w, "ns", "n", 0, 0, &said)) {
+		CHECK(0, "the nested tree's watcher did not say it was ready");
+		(void)stop_watcher(&w, SIGTERM);
+		fzn_file_catalog_store_close(&s);
+		return;
+	}
+	CHECK(scan(&s, "n", 0) == FZN_FILE_CATALOG_OK && res.walk_why == FZN_FILE_CATALOG_WALK_NO_CUT,
+	      "the nested tree's first scan with a watcher did not walk for want of a cut");
+	for (int i = 0; i < 400; i++) {
+		(void)snprintf(name, sizeof(name), "n/d%03d", i);
+		(void)mkdir(at(name), 0755);
+		(void)snprintf(name, sizeof(name), "n/d%03d/e", i);
+		(void)mkdir(at(name), 0755);
+		(void)snprintf(name, sizeof(name), "n/d%03d/e/f", i);
+		put(name, "inner\n");
+	}
+	rc = scan(&s, "n", 0);
+	CHECK(rc == FZN_FILE_CATALOG_OK && res.number == 2 && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED,
+	      "directories made in directories just made left the journal saying some directory is not watched");
+	printf("  400 directories made in directories just made: %s\n",
+	       fzn_file_catalog_walk_why_str(res.walk_why, res.lost));
+	walk_agrees_of(&s, "n", res.number, "nfresh", "the nested directories");
+	CHECK(stop_watcher(&w, SIGTERM) == 0, "the nested tree's watcher did not stop cleanly");
+	fzn_file_catalog_store_close(&s);
+}
+
 /* --------------------------------------------------------- remove it all */
 
 static int rm_one(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -667,6 +726,7 @@ int main(int argc, char **argv)
 	umask(022);
 	printf("  hearing by %s\n", hearing == FZN_FILE_CATALOG_HEAR_FANOTIFY ? "fanotify" : "inotify");
 	test_journal();
+	test_nested();
 #ifdef FZN_FLOG_ON
 	CHECK(seen.journal_info >= 1, "the journal was not logged at info under file_catalog/journal");
 	CHECK(seen.journal_debug >= 1, "a cut was not logged at debug under file_catalog/journal");

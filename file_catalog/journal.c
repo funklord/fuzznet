@@ -982,7 +982,19 @@ static void watch_tree(watcher_t *w, int at_fd, long parent, const char *name)
 		return;
 	}
 	(void)snprintf(proc, sizeof(proc), "/proc/self/fd/%d", fd);
-	if ((wd = inotify_add_watch(w->notify_fd, proc, IN_MASK)) < 0 || node_of_wd(w, wd) >= 0) {
+	wd = inotify_add_watch(w->notify_fd, proc, IN_MASK);
+	if (wd >= 0 && (node = node_of_wd(w, wd)) >= 0 && w->nodes[node].parent == parent
+	    && strcmp(w->nodes[node].name, name ? name : "") == 0) {
+		/* WATCHED ALREADY, HERE: a directory made just after its parent
+		 * was watched is found twice -- by the parent's reading, which
+		 * watched it and what was in it, and by its own making, which
+		 * the parent's watch told of after. Nothing is missing. */
+		CATALOG_LOG(w->log, SUB, FLOG_DEBUG,
+		            "a directory of %s made beside its parent's watch is watched already, at the same place", w->root);
+		(void)close(fd);
+		return;
+	}
+	if (wd < 0 || node_of_wd(w, wd) >= 0) {
 		w->state->unwatched++;
 		CATALOG_LOG(w->log, SUB, FLOG_WARN, "a directory of %s could not be watched: %s", w->root,
 		            wd < 0 ? strerror(errno) : "it is watched already under another name");

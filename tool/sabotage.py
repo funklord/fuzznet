@@ -893,6 +893,13 @@ SABOTAGES = [
 		"a watcher stopped leaves its journal of every path that moved; catalog_journal_test, live_file_catalog_journal -- sec 2072",
 	),
 	(
+		"file-catalog-journal-found-twice-unwatched",
+		"file_catalog/journal.c",
+		"\tif (wd >= 0 && (node = node_of_wd(w, wd)) >= 0 && w->nodes[node].parent == parent\n",
+		"\tif (0 && wd >= 0 && (node = node_of_wd(w, wd)) >= 0 && w->nodes[node].parent == parent\n",
+		"a directory made just after its parent was watched, found by the parent's reading and again by its own making, is counted as not watched, and every scan after walks; catalog_journal_test (timing: caught in 10 of 10 runs at a load of 70-80) -- sec 2098",
+	),
+	(
 		"file-catalog-delta-same-unchecked",
 		"file_catalog/version.c",
 		"\tif (!was || !entry_same(e, was))\n\t\tw->group_changed = 1;\n",

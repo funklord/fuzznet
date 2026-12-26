@@ -105038,3 +105038,48 @@ sec 2075's index of the reach table by address, which had none).
 coordinator's (`tool/scale_estate.py` at 300 on an idle NAS): whether reconciliation falls from
 most of a round, and which message is left, `reconcile_by_message` will say. Resident memory at
 300 (75 MiB in sec 2075) with the setters' positions alone, the same run.
+
+## 2098. A directory found twice by the watcher is watched, not lost, 2026-12-26 {#journal-found-twice}
+
+Status:  settled 2026-12-26
+Decides: journal-found-twice
+
+`catalog_journal_test` failed on the loaded ml350 (load 70 to 80) in about one run of twelve:
+eight checks from "the changes did not make a version by the journal" on, the last saying *9000
+files made with the watcher stopped: some directory is not watched*. Asked whether the test
+assumed the watcher keeps up in a fixed time, or whether directories made faster than inotify's
+watches lose files.
+
+**Neither.** The log of a failing run (`FZN_TEST_LOG=1`, 24 copies side by side) says *could
+not be watched: it is watched already under another name*, right after `a/newdir` and
+`a/newdir/two` were made. The watcher heard `a/newdir` made, watched it, and read it: `two` was
+already there, so it was watched with what was in it. But `two` was made after `newdir`'s watch
+was set, so that watch also told of its making, and the second `inotify_add_watch` -- which
+gives back the descriptor the directory already has -- was counted as a directory not watched.
+That count never goes down, so every scan after walked the whole tree for the life of the
+watcher: nothing lost, the journal useless. A real user meets it unpacking an archive, copying a
+tree or checking out a branch while the watcher runs.
+
+**The race the question named does not lose files here**, and was already covered: a directory
+made is marked `tree` (sec 2072), so the scan walks it whole, whatever was made in it before its
+watch; the watch is set on a descriptor and the directory then read for those inside it, which
+are watched in turn. Sabotage `file-catalog-journal-moved-in-shallow` keeps the first half.
+
+**The fix** (`watch_tree`): a watch given back with a descriptor this watcher already holds, for
+a directory at the same parent and name, is the same directory found twice; it is logged at
+debug and nothing is counted. The same descriptor under another place -- a bind mount of a
+directory of the tree inside it -- is still a directory not watched, as before.
+
+*Rejected:* loosening the test's timing -- the test was right; adding the watch with
+`IN_MASK_CREATE` so the kernel refuses a second one -- it says the same thing as the descriptor
+already held, and the refusal would still have to be told from a real failure.
+
+Tests: `catalog_journal_test`'s `test_nested`: a tree of 3000 files watched, 400 directories
+made each with a directory in it holding a file, at once; the next scan must read the journal
+(not walk), and a walk must agree with the version it made, so every file made before any watch
+reached it is in it. Without the fix it failed in 10 of 10 runs one after another at a load of 70
+to 80 (the old checks in 1 of them); with it, 72 of 72 passed whole, 24 copies side by side
+three times (and 4 logged runs took the new branch 88 to 126 times each). Sabotage
+`file-catalog-journal-found-twice-unwatched`, caught by that check (timing, as the test is).
+
+Left: nothing known.
