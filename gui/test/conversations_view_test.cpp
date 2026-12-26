@@ -33,7 +33,10 @@
 
 /* THE REFRESH'S BOUND, five seconds, and four times that under a sanitizer,
  * sec 2065: AddressSanitizer at -Og took 7.8 s on the NAS, and `make
- * sancheck` stopped there, running none of the tests after this one. */
+ * sancheck` stopped there, running none of the tests after this one. Of the
+ * process's CPU, not the wall's: at a load of 70 to 100 the ml350 took 5 to 6 s
+ * by the clock for what the NAS did in 695 ms, and failed suites whose change
+ * was elsewhere (2026-12-26). The wall's time is still printed. */
 #if defined(__SANITIZE_ADDRESS__)
 #define REFRESH_BOUND_MS 20000
 #elif defined(__has_feature)
@@ -1152,11 +1155,17 @@ int main(int argc, char **argv)
 			badges++;
 			return QString();
 		});
+		struct timespec cpu0, cpu1;
+
+		(void)clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu0);
 		took.start();
 		const bool done = many.refresh();
-		const qint64 ms = took.elapsed();
+		const qint64 wall_ms = took.elapsed();
+		(void)clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu1);
+		const qint64 ms = (qint64)(cpu1.tv_sec - cpu0.tv_sec) * 1000 + (cpu1.tv_nsec - cpu0.tv_nsec) / 1000000;
 		const QStringList rows = many.shown();
-		fprintf(stderr, "conversations_view_test: 20000 contacts refreshed in %lld ms\n", (long long)ms);
+		fprintf(stderr, "conversations_view_test: 20000 contacts refreshed in %lld ms of CPU, %lld ms by the clock\n", (long long)ms,
+		        (long long)wall_ms);
 		CHECK(done && rows.size() >= (int)BIG_N && rows.join("\n").contains("c19999") && many.status().isEmpty()
 		              && badges >= (int)BIG_N,
 		      "twenty thousand conversations were not all listed, with their badges");
