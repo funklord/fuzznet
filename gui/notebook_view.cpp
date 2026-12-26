@@ -1066,7 +1066,13 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	auto *share_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
 
 	m_trees = new fzn_combo_box(this);
-	m_up = new QPushButton(QStringLiteral("Up"), this);
+	/* NOT AS WIDE AS ITS LONGEST CHOICE, sec 2121: "My notes (and 1 shared
+	 * with you)" made the page 332 px, past a 320 px cover screen, and a
+	 * long sharer's name would make it wider; the choice shown is cut, and
+	 * the list opened shows each whole. */
+	m_trees->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_trees->setMinimumContentsLength(12);
+	m_up =new QPushButton(QStringLiteral("Up"), this);
 	m_location = fzn_plain_label(this);
 	m_status = fzn_plain_label(this);
 	qtkit_announce_changes(m_status);

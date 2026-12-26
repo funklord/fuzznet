@@ -39391,6 +39391,13 @@ SABOTAGES = [
 		"",
 		"a screen reader hears \"Copy\" twice in the joining panel, nothing saying which; make qtty -- sec 2120",
 	),
+	(
+		"notebook-trees-as-wide-as-longest",
+		"gui/notebook_view.cpp",
+		"\tm_trees->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);\n\tm_trees->setMinimumContentsLength(12);\n",
+		"",
+		"the notebook is as wide as its longest choice of whose notes, 332 px with one share taken; make qtty's notebook_shared -- sec 2121",
+	),
 ]
 
 

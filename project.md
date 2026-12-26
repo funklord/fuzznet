@@ -106501,3 +106501,25 @@ Each keeps "Copy" on its face, which fits a phone's row, and is named for what i
 
 **Tests:** `make qttycheck`. Sabotage, applied by hand and caught by `make qtty`:
 `estate-join-copies-said-alike`.
+
+## 2121. The notebook's chooser of whose notes no wider than a cover screen, 2026-12-26 {#notebook-trees-width}
+
+Status:  settled 2026-12-26
+Decides: notebook-trees-width
+
+294157e7's "My notes (and 1 shared with you)" made the notebook 332 px wide for anybody
+holding a shared tree -- past a folding phone's 320 px cover screen -- because a combo box is as
+wide as its longest choice, and a long sharer's name would have made it wider still. It now asks
+for twelve characters (`AdjustToMinimumContentsLengthWithIcon`): the choice shown is cut on a
+narrow page and the list, opened, shows each whole -- as the catalog view's choosers do. 253 px
+now.
+
+**The render had not seen this as the fault it was.** Its empty node answered `list received`
+with the catch-all "ok 0 0", which the notebook read as one share from a sharer called "0": the
+empty notebook said "No notes of your own yet..." and never "Nothing here yet", and its width
+failure looked like the fixture's. The node answers `ok 0` and the fixture does now; a second
+case, `notebook_shared`, renders the notebook with one share taken, and failed at 332 px before
+the change.
+
+**Tests:** `make qttycheck`. Sabotage, applied by hand and caught by `make qtty`
+(`notebook_shared` past 320 px): `notebook-trees-as-wide-as-longest`.

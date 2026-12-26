@@ -394,6 +394,11 @@ static int empty_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *repl
 static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	/* NO SHARE TAKEN, AS A NODE SAYS IT, sec 2121: `ok 0`. The catch-all's
+	 * "ok 0 0" read as one share from a sharer called "0", so the notes
+	 * said "1 shared with you" and never "Nothing here yet". */
+	if (!strcmp(line, "list received"))
+		return (size_t)snprintf(reply, cap, "ok 0\n");
 	/* A DEVICE LET IN by nobody knows whom, sec 1874. */
 	if (!strcmp(line, "list power 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 1 0 device,%064d,there,1797000000,-,new,-\n", 7);
@@ -436,6 +441,16 @@ static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 	return (size_t)snprintf(reply, cap, "error no such note\n");
 }
 
+/* ONE SHARE TAKEN AND NO NOTE OF ONE'S OWN, sec 2121: the chooser's first
+ * choice is "My notes (and 1 shared with you)", which made the notebook 332
+ * px, past a 320 px cover screen. */
+static size_t shared_notes_node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	if (!strcmp(line, "list received"))
+		return (size_t)snprintf(reply, cap, "ok 1 bob,192.0.2.1,6280\n");
+	return empty_node(ctx, line, reply, cap);
+}
+
 #ifdef FZN_LOG_FILE_ON
 /* A host that never answers, for the log widget. sec 468. */
 static int silent_host(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -470,6 +485,7 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_ledger_view ledger_v;
 	fzn_sched_view sched_v;
 	fzn_notebook_view notes_v(empty_node, nullptr);
+	fzn_notebook_view notes_shared_v(shared_notes_node, nullptr);
 	fzn_retention_view retention_v(empty_node, nullptr);
 	fzn_governance_view governance_v(empty_node, nullptr);
 	fzn_objects_view objects_v(empty_node, nullptr);
@@ -847,6 +863,7 @@ static void test_every_widget_survives_a_terminal(void)
 			 * tells an empty notebook from a silent node, which a
 			 * terminal is the likeliest place to lose. */
 			{ "notebook_view", &notes_v, "Nothing here yet" },
+			{ "notebook_shared", &notes_shared_v, "No notes of your own yet" },
 			/* THE ESTATE'S RULES WARN BEFORE THE CLICK, sec 485. */
 			{ "retention_view", &retention_v, "every host it reaches" },
 			/* WHAT A ROOT'S CHANGE NEEDS, said before the click, on
