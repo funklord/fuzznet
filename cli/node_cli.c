@@ -196,7 +196,8 @@ static const char *const usage_pieces[] = {
 	      "                (KEY as config-schema lists it, net.address; net/address is\n"
 	      "                 taken too. This machine's name is host.name; where it is\n"
 	      "                 reached net.address, HOST:PORT as every --address takes it)\n"
-	      "  config-clear --key KEY                     (follow the default again)\n"
+	      "  config-clear --key KEY                     (follow the default again:\n"
+	      "                the product's, where its profile gives one)\n"
 	      "  prekey-show\n"
 	      "  peer-list\n"
 	      "  peer-remove --name NAME\n"
@@ -5695,7 +5696,10 @@ static int do_config_set(const cli_opts_t *o) {
  * BACK TO THE DEFAULT (sec 1103): the value set here cleared, so the
  * setting follows the default, or a value set for every host, again -- the
  * window's "Default (X)". The choice not to have one, kept apart from a value
- * that happens to equal the default, which config-set cannot express.
+ * that happens to equal the default, which config-set cannot express. For a
+ * key the host's profile names the default is the product's value, in force
+ * at once and moved by a revision (sec 2117); config-get then says it as
+ * `VALUE  [default]`.
  */
 static int do_config_clear(const cli_opts_t *o) {
 	if (!o->key) {

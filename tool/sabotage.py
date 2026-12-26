@@ -60,6 +60,55 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"preset-clear-empties",
+		"node/settings.c",
+		"\tif (!set && own && ns->follows && ns->follows(ns->follows_ctx, key, key_len, value, sizeof(value),\n",
+		"\tif (0 && !set && own && ns->follows && ns->follows(ns->follows_ctx, key, key_len, value, sizeof(value),\n",
+		"a person's clear of a key the profile names empties the cell, read as the setting's unset off, and the next revision turns it on; apply_test, and make livecheck's live_preset g -- sec 2117",
+	),
+	(
+		"preset-clear-unmarked",
+		"node/daemon.c",
+		"\tif (!preset_set(NULL, mark_key, mark)) {\n\t\tsay(FZN_ENTRY_WARNING, \"node/preset\",\n",
+		"\tif (1) {\n\t\tsay(FZN_ENTRY_WARNING, \"node/preset\",\n",
+		"a clear writes the profile's value as the person's, which no revision moves and nothing shows as the default; make livecheck's live_preset g only -- sec 2117",
+	),
+	(
+		"preset-own-cell-shown-set",
+		"node/daemon.c",
+		"\tif (at == 1u && preset_owns(key, key_len, value, value_len))\n",
+		"\tif (0 && preset_owns(key, key_len, value, value_len))\n",
+		"the profile's own value reads as set on this host, so a person cannot tell following the default from a choice; make livecheck's live_preset g only -- sec 2117",
+	),
+	(
+		"preset-emptied-cell-filled",
+		"node/presets.c",
+		"\t\tif (!has && !marked && keeps_mark && before && ops->unset) {\n",
+		"\t\tif (0 && !has && !marked && keeps_mark && before && ops->unset) {\n",
+		"a cell a person emptied before sec 2117, reading off, is filled on by the product's next revision -- fuzzypickles' reproduction; presets_test -- sec 2117",
+	),
+	(
+		"preset-equal-choice-adopted",
+		"node/presets.c",
+		"\t\t\tif (marked || !same(held, len, t[i].value) || !keeps_mark || !adopt)\n",
+		"\t\t\tif (marked || !same(held, len, t[i].value) || !keeps_mark)\n",
+		"a value a person chose equal to the product's is adopted as the product's, and moved by its next revision; presets_test -- sec 2117",
+	),
+	(
+		"reach-relaying-off-cleared",
+		"gui/reach_view.cpp",
+		"\tconst int rc = fzn_rpc_config_set(&m_rpc->c, \"relay.enabled\", 13, on ? \"on\" : \"off\", on ? 2 : 3, nullptr, 0,\n\t                                  nullptr);\n",
+		"\tconst int rc = on ? fzn_rpc_config_set(&m_rpc->c, \"relay.enabled\", 13, \"on\", 2, nullptr, 0, nullptr)\n\t                  : fzn_rpc_config_clear(&m_rpc->c, \"relay.enabled\", 13);\n",
+		"the Reach page's off is a clear, which follows a product's default that may be on; reach_view_test -- sec 2117",
+	),
+	(
+		"location-sample-off-cleared",
+		"gui/location_view.cpp",
+		"set_choice(\"location.enabled\", on ? QStringLiteral(\"on\") : QStringLiteral(\"off\"));\n",
+		"set_choice(\"location.enabled\", on ? QStringLiteral(\"on\") : QString());\n",
+		"the Location page's off is a clear, which follows a product's default that may be on; location_view_test -- sec 2117",
+	),
+	(
 		"rule-resume-retaken-from-old-alarm",
 		"node/daemon.c",
 		"\t\tif (rule_resumed_since(h->id, h->host, h->since)) {\n",

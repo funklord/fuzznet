@@ -415,6 +415,10 @@ bool fzn_settings_view::apply()
 	int rc;
 	int restart = 0;
 
+	/* FOLLOWING IS A CLEAR, and the node makes it mean what "Default (X)" says
+	 * (sec 2117): for a key the host's profile names, X is the product's value
+	 * (the schema row says it), written back as the profile's own and moved by
+	 * its next revision. "off" chosen is a value, and stands. */
 	if (follow) {
 		rc = fzn_rpc_config_clear(&m_rpc->c, e->key, e->key_len);
 	} else {

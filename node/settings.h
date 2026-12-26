@@ -116,6 +116,18 @@ typedef struct fzn_node_settings {
 	 * host's own cell by `set setting`. NULL for every key. */
 	int (*may_set)(void *ctx, const uint8_t *key, size_t key_len, fzn_setting_rank_t rank);
 	void *may_set_ctx;
+	/* A CLEAR THAT FOLLOWS THIS HOST'S PROFILE, sec 2117: for this host's own
+	 * cell of `key`, 1 with the value the profile gives it in `value` (`cap`)
+	 * and `*value_len` -- `remove setting` then writes that value, the
+	 * default in force at once, and tells `followed` once it is written so
+	 * the profile takes the cell as its own again and a revision moves it. 0
+	 * for a key the profile gives no value: the clear is a clear. NULL, both,
+	 * for every key. `follows_ctx` is handed to both. */
+	int (*follows)(void *ctx, const uint8_t *key, size_t key_len, uint8_t *value, size_t cap,
+	               size_t *value_len);
+	void (*followed)(void *ctx, const uint8_t *key, size_t key_len, const uint8_t *value,
+	                 size_t value_len);
+	void *follows_ctx;
 	/* HOW OFTEN `set setting` WRITES A CELL, sec 1034, when set: a write within
 	 * the cell's window is held, the newest standing, answered `ok held`, and
 	 * written as it would have been by `fzn_node_settings_due` once the window

@@ -70,6 +70,44 @@ static const char *cell(const char *key)
 
 static const fzn_preset_ops_t OPS = { NULL, cell_get, cell_set };
 
+/* A PERSON'S `remove setting` before sec 2117: the cell and its mark gone. */
+static void cell_drop(const char *key)
+{
+	int i;
+
+	for (i = 0; i < n_cells; i++)
+		if (!strcmp(cells[i].key, key)) {
+			cells[i] = cells[--n_cells];
+			return;
+		}
+}
+
+/* WHAT A KEY READS AS WITH NO CELL: every key here is a flag whose
+ * declaration says off, as relay/enabled's and location/enabled's do. */
+static int unset_off(void *ctx, const char *key, char *value, size_t cap, size_t *len)
+{
+	(void)ctx;
+	(void)key;
+	if (cap < 3u)
+		return 0;
+	memcpy(value, "off", 3u);
+	*len = 3u;
+	return 1;
+}
+
+static int kept_told;
+
+static void kept(void *ctx, const char *key, const char *value)
+{
+	(void)ctx;
+	(void)key;
+	(void)value;
+	kept_told++;
+}
+
+/* THE DAEMON'S: it knows what an empty cell reads as. */
+static const fzn_preset_ops_t DAEMON = { NULL, cell_get, cell_set, unset_off, kept };
+
 int main(void)
 {
 	static const fzn_preset_value_t MINE[] = {
@@ -194,6 +232,116 @@ int main(void)
 		              && fzn_preset_apply(NULL, V2, 3u, &OPS) == 2 && !strcmp(cell("a/x"), "two")
 		              && !strcmp(cell("a/y"), "old"),
 		      "a host from before the marks did not adopt the preset's value, or took another's");
+	}
+
+	/* ---- following the default, sec 2117 */
+	{
+		/* A PRODUCT'S VALUES, as fzpd's: on where the setting's own default is
+		 * off. Revision 5 the same; revision 6 moves share-new to off. */
+		static const fzn_preset_value_t R4[] = {
+			{ "relay/enabled", "on", FZN_PRESET_HOST },
+			{ "location/enabled", "on", FZN_PRESET_HOST },
+			{ "location/share-new", "on", FZN_PRESET_HOST },
+			{ "location/follow", "on", FZN_PRESET_HOST },
+		};
+		static const fzn_preset_value_t R6[] = {
+			{ "relay/enabled", "on", FZN_PRESET_HOST },
+			{ "location/enabled", "on", FZN_PRESET_HOST },
+			{ "location/share-new", "off", FZN_PRESET_HOST },
+			{ "location/follow", "on", FZN_PRESET_HOST },
+			{ "location/every", "300", FZN_PRESET_HOST },
+		};
+
+		/* FUZZYPICKLES' REPRODUCTION (20261226T1735Z): revision 4 on a host
+		 * from before; the Location and Reach pages' off, a clear, empties
+		 * three cells and lets their marks go; revision 5 filled them on. */
+		n_cells = 0;
+		CHECK(fzn_preset_apply(NULL, R4, 4u, &OPS) == 4 && !strcmp(cell("location/enabled"), "on"),
+		      "revision 4 did not write the product's values");
+		cell_set(NULL, FZN_PRESET_APPLIED_KEY, "- 0.4");
+		cell_drop("relay/enabled");
+		cell_drop(FZN_PRESET_WROTE_PREFIX "relay/enabled");
+		cell_drop("location/enabled");
+		cell_drop(FZN_PRESET_WROTE_PREFIX "location/enabled");
+		cell_drop("location/share-new");
+		cell_drop(FZN_PRESET_WROTE_PREFIX "location/share-new");
+		cell_set(NULL, "location/follow", "off");
+		cell_drop(FZN_PRESET_WROTE_PREFIX "location/follow");
+		kept_told = 0;
+		CHECK(fzn_preset_apply(NULL, R4, 4u, &DAEMON) == 3 && kept_told == 3,
+		      "the cells a person emptied before were not kept, each told");
+		CHECK(!strcmp(cell("relay/enabled"), "off") && !strcmp(cell("location/enabled"), "off")
+		              && !strcmp(cell("location/share-new"), "off") && !strcmp(cell("location/follow"), "off"),
+		      "a person's off came back on at the product's next revision");
+		CHECK(!strcmp(cell(FZN_PRESET_WROTE_PREFIX "location/enabled"), "")
+		              && !strcmp(cell(FZN_PRESET_FOLLOW_KEY), "1"),
+		      "a kept cell was marked the preset's, or the host not marked through");
+		cell_set(NULL, FZN_PRESET_APPLIED_KEY, "- 0.6");
+		CHECK(fzn_preset_apply(NULL, R6, 5u, &DAEMON) == 1 && !strcmp(cell("location/enabled"), "off")
+		              && !strcmp(cell("location/share-new"), "off") && !strcmp(cell("location/every"), "300")
+		              && !strcmp(cell(FZN_PRESET_WROTE_PREFIX "location/every"), "300"),
+		      "a later revision turned a kept off on, or did not fill a key new to it");
+
+		/* AN UNTOUCHED SAVE WRITES NOTHING: applied again, as it stands. */
+		writes = 0;
+		CHECK(fzn_preset_apply(NULL, R6, 5u, &DAEMON) == 0 && writes == 0,
+		      "applying what already stands wrote something");
+
+		/* A FRESH HOST: nothing emptied by anybody, everything filled. */
+		n_cells = 0;
+		kept_told = 0;
+		CHECK(fzn_preset_apply(NULL, R4, 4u, &DAEMON) == 4 && kept_told == 0
+		              && !strcmp(cell("location/share-new"), "on")
+		              && !strcmp(cell(FZN_PRESET_WROTE_PREFIX "location/share-new"), "on"),
+		      "a fresh host's empty cells were kept rather than filled");
+		/* THE DEFAULT CHANGED, a cell following it: a clear since sec 2117 is
+		 * the preset's value with its mark (the daemon writes it so), and takes
+		 * the new default. */
+		CHECK(fzn_preset_apply(NULL, R6, 5u, &DAEMON) == 2 && !strcmp(cell("location/share-new"), "off")
+		              && !strcmp(cell(FZN_PRESET_WROTE_PREFIX "location/share-new"), "off"),
+		      "a cell following the default did not take the product's new one");
+		/* THE OLD DEFAULT PINNED: chosen equal to it, the mark let go (the
+		 * daemon's gate), it holds when the default moves. */
+		cell_set(NULL, "location/share-new", "off");
+		cell_drop(FZN_PRESET_WROTE_PREFIX "location/share-new");
+		CHECK(fzn_preset_apply(NULL, R4, 4u, &DAEMON) == 0 && !strcmp(cell("location/share-new"), "off"),
+		      "a value pinned at the old default did not hold");
+		/* CHOSEN EQUAL TO TODAY'S DEFAULT on a host through sec 2117: not
+		 * adopted as the preset's, so a revision that moves the default does
+		 * not move it. */
+		{
+			static const fzn_preset_value_t ENABLED_OFF[] = {
+				{ "location/enabled", "off", FZN_PRESET_HOST },
+			};
+
+			cell_drop(FZN_PRESET_WROTE_PREFIX "location/enabled");
+			CHECK(fzn_preset_apply(NULL, R4, 4u, &DAEMON) == 0
+			              && !strcmp(cell(FZN_PRESET_WROTE_PREFIX "location/enabled"), "")
+			              && fzn_preset_apply(NULL, ENABLED_OFF, 1u, &DAEMON) == 0
+			              && !strcmp(cell("location/enabled"), "on"),
+			      "a value chosen equal to the product's was adopted, and moved with it");
+		}
+		/* AN EMPTY CELL ON A HOST MARKED THROUGH: a remote clear, or a key new
+		 * to a revision -- the product's value, followed. */
+		cell_drop("relay/enabled");
+		cell_drop(FZN_PRESET_WROTE_PREFIX "relay/enabled");
+		kept_told = 0;
+		CHECK(fzn_preset_apply(NULL, R4, 4u, &DAEMON) == 1 && kept_told == 0
+		              && !strcmp(cell("relay/enabled"), "on"),
+		      "an empty cell on a host marked through was not the product's");
+		/* FROM BEFORE, WHERE THE PRODUCT AGREES with the unset reading: the
+		 * cell follows, marked. */
+		{
+			static const fzn_preset_value_t OFF[] = {
+				{ "relay/enabled", "off", FZN_PRESET_HOST },
+			};
+
+			n_cells = 0;
+			cell_set(NULL, FZN_PRESET_APPLIED_KEY, "- 0.1");
+			CHECK(fzn_preset_apply(NULL, OFF, 1u, &DAEMON) == 1
+			              && !strcmp(cell(FZN_PRESET_WROTE_PREFIX "relay/enabled"), "off"),
+			      "a cell from before whose reading the product agrees with did not follow it");
+		}
 	}
 
 	printf("presets_test: %d checks, %d failure(s)\n", checks, failures);

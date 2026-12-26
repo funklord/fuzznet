@@ -18,6 +18,7 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QHash>
 #include <QHeaderView>
 #include <QMouseEvent>
@@ -480,11 +481,28 @@ int main(int argc, char **argv)
 	      "new contacts shown to about 10 km was not set");
 	CHECK(v.status().contains("to about 10 km, the first time"), "what a new contact sees was not said");
 	loc_said.clear();
+	/* OFF IS WRITTEN, sec 2117: a clear follows the default, which a
+	 * product's profile may make on and a revision moves, so a person's off
+	 * came back on after an update (fuzzypickles, 20261226T1735Z). */
 	v.choose_share_new(0);
-	CHECK(loc_said.contains("remove setting estate location/share-new; ") && v.share_new() == 0,
-	      "not shared did not clear the setting");
+	CHECK(loc_said.contains("set setting estate location/share-new off; ") && v.share_new() == 0
+	              && !loc_said.contains("remove setting estate location/share-new; "),
+	      "not shared was not written as off");
+	{
+		bool default_said = false;
+		for (QComboBox *c : v.findChildren<QComboBox *>())
+			for (int k = 0; k < c->count(); k++)
+				default_said = default_said || c->itemText(k) == "Not shared (default)";
+		CHECK(!default_said, "not shared was called the default, which a product may make shared");
+	}
+	loc_said.clear();
 	v.choose_sample(false);
-	CHECK(!v.samples() && !loc_cells.contains("location/enabled"), "no longer keeping the position did not clear it");
+	CHECK(!v.samples() && loc_said == "set setting host location/enabled off; "
+	              && loc_cells.value("location/enabled") == "off",
+	      "no longer keeping the position was not written as off");
+	loc_said.clear();
+	v.choose_follow(false);
+	CHECK(loc_said == "set setting estate location/follow off; ", "not following was not written as off");
 	{
 		QCheckBox *more = nullptr;
 		for (QCheckBox *c : v.findChildren<QCheckBox *>())

@@ -194,12 +194,14 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 
 fzn_reach_view::~fzn_reach_view() { delete m_rpc; }
 
-/* RELAYING, chosen: on written, off cleared to follow the default (off),
- * and what it means said. */
+/* RELAYING, chosen: on and off each written, a choice that outlives a
+ * revision of the product's profile (sec 2117), and what it means said. Off
+ * was a clear, which follows the default -- a product's may be on -- so a
+ * person who turned relaying off had it on again after an update. */
 bool fzn_reach_view::choose_relaying(bool on)
 {
-	const int rc = on ? fzn_rpc_config_set(&m_rpc->c, "relay.enabled", 13, "on", 2, nullptr, 0, nullptr)
-	                  : fzn_rpc_config_clear(&m_rpc->c, "relay.enabled", 13);
+	const int rc = fzn_rpc_config_set(&m_rpc->c, "relay.enabled", 13, on ? "on" : "off", on ? 2 : 3, nullptr, 0,
+	                                  nullptr);
 	const QString why = QString::fromUtf8(m_rpc->c.error);
 
 	(void)refresh();

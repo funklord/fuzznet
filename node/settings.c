@@ -1130,6 +1130,10 @@ static int unhex_byte(uint8_t c)
 	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
+/* A HELD WRITE'S FIRST BYTE: 0 a clear, 1 a set, HELD_FOLLOWS a clear taken
+ * as the profile's value (sec 2117). */
+#define HELD_FOLLOWS 2u
+
 /* A HELD WRITE, its window passed: written as `set setting` would have. */
 static void write_due(void *ctx, const uint8_t *rkey, size_t rkey_len, const uint8_t *rvalue,
                       size_t rvalue_len, unsigned long held)
@@ -1138,6 +1142,8 @@ static void write_due(void *ctx, const uint8_t *rkey, size_t rkey_len, const uin
 	const size_t at = sizeof(HELD_PREFIX) - 1u;
 	uint8_t about[FZN_SUBJECT_LEN];
 	size_t i;
+
+	fzn_node_settings_err_t err;
 
 	(void)held;
 	if (rkey_len <= at + 2u + 2u * FZN_SUBJECT_LEN + 1u || !rvalue_len
@@ -1150,10 +1156,13 @@ static void write_due(void *ctx, const uint8_t *rkey, size_t rkey_len, const uin
 			return;
 		about[i] = (uint8_t)(hi * 16 + lo);
 	}
-	(void)write_told(ns, (fzn_scope_t)(rkey[at] - '0'), about,
-	                 rkey + at + 3u + 2u * FZN_SUBJECT_LEN,
+	err = write_told(ns, (fzn_scope_t)(rkey[at] - '0'), about, rkey + at + 3u + 2u * FZN_SUBJECT_LEN,
 	                 rkey_len - (at + 3u + 2u * FZN_SUBJECT_LEN), rvalue[0] != 0u, rvalue + 1,
 	                 rvalue_len - 1u);
+	/* A CLEAR THAT FOLLOWED THE PROFILE, held: the profile's once written. */
+	if (err == FZN_NODE_SETTINGS_OK && rvalue[0] == HELD_FOLLOWS && ns->followed)
+		ns->followed(ns->follows_ctx, rkey + at + 3u + 2u * FZN_SUBJECT_LEN,
+		             rkey_len - (at + 3u + 2u * FZN_SUBJECT_LEN), rvalue + 1, rvalue_len - 1u);
 }
 
 size_t fzn_node_settings_due(const fzn_node_settings_t *ns, uint64_t now_ms)
@@ -1180,6 +1189,7 @@ static size_t set_setting(const fzn_node_settings_t *ns, int set, const uint8_t 
 	size_t w_len, key_len, value_len = 0;
 	fzn_scope_t scope;
 	fzn_node_settings_err_t err;
+	int own, follows = 0;
 
 	if (!word(&at, &left, &w, &w_len) || !scope_of(ns, w, w_len, &scope, about)
 	    || !word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
@@ -1212,14 +1222,24 @@ static size_t set_setting(const fzn_node_settings_t *ns, int set, const uint8_t 
 		}
 	}
 	/* THIS HOST'S PROFILE, sec 908: on its own cell, by its rank. */
-	if (scope == FZN_SCOPE_HOST && ns->may_set && ns->id
-	    && memcmp(about, ns->id->pubkey, FZN_PUBKEY_LEN) == 0) {
+	own = scope == FZN_SCOPE_HOST && ns->id && memcmp(about, ns->id->pubkey, FZN_PUBKEY_LEN) == 0;
+	if (own && ns->may_set) {
 		fzn_setting_rank_t rank = FZN_SETTING_RANK_HOST;
 
 		(void)fzn_node_apply_rank(ns->apply, ns->id->pubkey, scope, about, &rank);
 		if (!ns->may_set(ns->may_set_ctx, key, key_len, rank))
 			return say(reply, cap, FZN_REPLY_DENIED,
 			           "this host's profile keeps that setting from this rank");
+	}
+	/* FOLLOWING THE DEFAULT, sec 2117: a clear of a key the profile gives a
+	 * value is that value, the profile's again. Left a clear, the cell read
+	 * as the setting's unset value -- `off` where the product said `on` --
+	 * and the next revision filled it with the product's, so a person who
+	 * had turned something off found it on after an update. */
+	if (!set && own && ns->follows && ns->follows(ns->follows_ctx, key, key_len, value, sizeof(value),
+	                                                &value_len)) {
+		set = 1;
+		follows = 1;
 	}
 	/* HELD TO ITS WINDOW, sec 1034, where a rate gate is set. */
 	if (ns->rate && ns->now_ms) {
@@ -1230,7 +1250,7 @@ static size_t set_setting(const fzn_node_settings_t *ns, int set, const uint8_t 
 		const fzn_schema_entry_t *we = fzn_node_schema_find(ns->schema, key, key_len);
 		uint64_t every = we && we->every_ms ? we->every_ms : FZN_NODE_SETTINGS_EVERY_MS;
 
-		rvalue[0] = set ? 1u : 0u;
+		rvalue[0] = follows ? HELD_FOLLOWS : set ? 1u : 0u;
 		if (rkey_len && value_len < sizeof(rvalue)) {
 			memcpy(rvalue + 1, value, value_len);
 			if (fzn_rate_offer(ns->rate, rkey, rkey_len, rvalue, 1u + value_len,
@@ -1245,6 +1265,8 @@ static size_t set_setting(const fzn_node_settings_t *ns, int set, const uint8_t 
 	err = write_told(ns, scope, about, key, key_len, set, value, value_len);
 	if (err != FZN_NODE_SETTINGS_OK)
 		return refuse(reply, cap, err);
+	if (follows && ns->followed)
+		ns->followed(ns->follows_ctx, key, key_len, value, value_len);
 	return say(reply, cap, FZN_REPLY_OK, NULL);
 }
 

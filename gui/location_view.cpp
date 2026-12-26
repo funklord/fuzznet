@@ -168,7 +168,9 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_every->addItems({ tr("Every 30 s (default)"), tr("Every 5 minutes"), tr("Every 15 minutes"), tr("Every hour") });
 	m_every->setAccessibleName(tr("How often this device's position is kept"));
 	m_share_new = new fzn_combo_box(m_choices);
-	m_share_new->addItems({ tr("Not shared (default)"), tr("Shared exactly"), tr("Shared to about 1 km"),
+	/* NO "(default)" ON "Not shared", sec 2117: a product's profile may share
+	 * by default, so off is said as a choice and written as one. */
+	m_share_new->addItems({ tr("Not shared"), tr("Shared exactly"), tr("Shared to about 1 km"),
 	                        tr("Shared to about 10 km") });
 	m_share_new->setAccessibleName(tr("What a new contact sees of your position"));
 	m_follow = new QCheckBox(tr("Ask contacts' positions every 30 s"), m_choices);
@@ -304,9 +306,12 @@ bool fzn_location_view::set_choice(const char *key, const QString &value)
 	return rc == FZN_RPC_OK;
 }
 
+/* OFF IS WRITTEN, sec 2117, never a clear: a clear follows the default, which a
+ * product's profile may make on, and a revision of it moves. A person who
+ * turned their position off had it on again after an update. */
 void fzn_location_view::choose_sample(bool on)
 {
-	const bool done = set_choice("location.enabled", on ? QStringLiteral("on") : QString());
+	const bool done = set_choice("location.enabled", on ? QStringLiteral("on") : QStringLiteral("off"));
 
 	read_choices();
 	/* WHAT IT DID, only where it did it: a refusal stays said. */
@@ -326,7 +331,7 @@ void fzn_location_view::choose_share_new(int i)
 	bool done;
 
 	if (i <= 0)
-		done = set_choice("location.share-new", QString())
+		done = set_choice("location.share-new", QStringLiteral("off"))
 		       && set_choice("location.share-new-precision", QString());
 	else
 		done = set_choice("location.share-new-precision", i == 1 ? QString() : QString::number(i - 1))
@@ -340,7 +345,7 @@ void fzn_location_view::choose_share_new(int i)
 
 void fzn_location_view::choose_follow(bool on)
 {
-	set_choice("location.follow", on ? QStringLiteral("on") : QString());
+	set_choice("location.follow", on ? QStringLiteral("on") : QStringLiteral("off"));
 	read_choices();
 }
 

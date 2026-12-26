@@ -20434,6 +20434,7 @@ static int preset_may(void *ctx, const uint8_t *key, size_t key_len, fzn_setting
 	static const char APPLIED[] = FZN_PRESET_APPLIED_KEY;
 	static const char CHOSEN[] = FZN_PRESET_CHOSEN_KEY;
 	static const char WROTE[] = FZN_PRESET_WROTE_PREFIX;
+	static const char FOLLOW[] = FZN_PRESET_FOLLOW_KEY;
 	const fzn_preset_value_t *extra = daemon_ext ? daemon_ext->preset_values : NULL;
 	size_t n_extra = daemon_ext ? daemon_ext->n_preset_values : 0u;
 	char mark_key[128], held[256];
@@ -20443,6 +20444,7 @@ static int preset_may(void *ctx, const uint8_t *key, size_t key_len, fzn_setting
 	(void)ctx;
 	if ((key_len == sizeof(APPLIED) - 1u && memcmp(key, APPLIED, key_len) == 0)
 	    || (key_len == sizeof(CHOSEN) - 1u && memcmp(key, CHOSEN, key_len) == 0)
+	    || (key_len == sizeof(FOLLOW) - 1u && memcmp(key, FOLLOW, key_len) == 0)
 	    || (key_len >= sizeof(WROTE) - 1u && memcmp(key, WROTE, sizeof(WROTE) - 1u) == 0))
 		return 0;
 	may = fzn_preset_may(active_preset, extra, n_extra, (const char *)key, key_len, (int)rank);
@@ -20464,6 +20466,106 @@ static int preset_may(void *ctx, const uint8_t *key, size_t key_len, fzn_setting
 	return may;
 }
 
+/* THE MARK'S KEY for `key`, FZN_PRESET_WROTE_PREFIX and the key: 1, or 0 where
+ * it would not fit. */
+static int preset_mark_key(const uint8_t *key, size_t key_len, char mark_key[128])
+{
+	static const char WROTE[] = FZN_PRESET_WROTE_PREFIX;
+
+	if (key_len + sizeof(WROTE) > 128u)
+		return 0;
+	memcpy(mark_key, WROTE, sizeof(WROTE) - 1u);
+	memcpy(mark_key + sizeof(WROTE) - 1u, key, key_len);
+	mark_key[sizeof(WROTE) - 1u + key_len] = '\0';
+	return 1;
+}
+
+/* FOLLOWING THE DEFAULT, sec 2117: a clear of this host's own cell of a key the
+ * profile gives a value -- the product's, the consumer's over fuzznet's -- is
+ * that value, the profile's again (node/settings.h, `follows`). A key nobody
+ * may set never reaches here: the gate refused it. */
+static int preset_follows(void *ctx, const uint8_t *key, size_t key_len, uint8_t *value, size_t cap,
+                          size_t *value_len)
+{
+	const fzn_preset_value_t *v =
+	        fzn_preset_value_of(active_preset, daemon_ext ? daemon_ext->preset_values : NULL,
+	                            daemon_ext ? daemon_ext->n_preset_values : 0u, (const char *)key,
+	                            key_len);
+	size_t n;
+
+	(void)ctx;
+	if (!v || v->who == FZN_PRESET_NOBODY || (n = strlen(v->value)) > cap)
+		return 0;
+	memcpy(value, v->value, n);
+	*value_len = n;
+	return 1;
+}
+
+static void preset_followed(void *ctx, const uint8_t *key, size_t key_len, const uint8_t *value,
+                            size_t value_len)
+{
+	char mark_key[128], mark[FZN_SETTING_VALUE_MAX + 1u];
+
+	(void)ctx;
+	if (value_len >= sizeof(mark) || !preset_mark_key(key, key_len, mark_key)) {
+		say(FZN_ENTRY_WARNING, "node/preset", "%.*s was cleared to the profile's value, too long to mark it the profile's",
+		    (int)key_len, (const char *)key);
+		return;
+	}
+	memcpy(mark, value, value_len);
+	mark[value_len] = '\0';
+	if (!preset_set(NULL, mark_key, mark)) {
+		say(FZN_ENTRY_WARNING, "node/preset",
+		    "%.*s was cleared to the profile's %s, and not marked the profile's: a revision will not move it",
+		    (int)key_len, (const char *)key, mark);
+		return;
+	}
+	journal_pushed = 1;
+	say(FZN_ENTRY_NOTE, "node/preset", "%.*s cleared: it follows the profile's default again, %s",
+	    (int)key_len, (const char *)key, mark);
+}
+
+/* WHETHER THIS HOST'S CELL OF `key`, holding `value`, IS THE PROFILE'S: what the
+ * preset wrote there, still standing (sec 973) -- the default, followed. */
+static int preset_owns(const uint8_t *key, size_t key_len, const uint8_t *value, size_t value_len)
+{
+	char mark_key[128], mark[256];
+	size_t mark_len = 0;
+
+	if ((!active_preset && !(daemon_ext && daemon_ext->n_preset_values)) || !node_settings.id
+	    || !fzn_preset_value_of(active_preset, daemon_ext ? daemon_ext->preset_values : NULL,
+	                            daemon_ext ? daemon_ext->n_preset_values : 0u, (const char *)key, key_len)
+	    || !preset_mark_key(key, key_len, mark_key))
+		return 0;
+	return preset_get(NULL, mark_key, mark, sizeof(mark), &mark_len) && mark_len == value_len
+	       && memcmp(mark, value, value_len) == 0;
+}
+
+/* WHAT A KEY READS AS WITH NO CELL, sec 2117: its declaration's default. */
+static int preset_unset(void *ctx, const char *key, char *value, size_t cap, size_t *len)
+{
+	const fzn_schema_entry_t *e = fzn_node_schema_find(&node_schema, (const uint8_t *)key, strlen(key));
+	size_t n;
+
+	(void)ctx;
+	if (!e || !e->def[0] || (n = strlen(e->def)) > cap) {
+		say(FZN_ENTRY_INFO, "node/preset", "%s has no declared default: an empty cell takes the profile's",
+		    key);
+		return 0;
+	}
+	memcpy(value, e->def, n);
+	*len = n;
+	return 1;
+}
+
+static void preset_kept(void *ctx, const char *key, const char *value)
+{
+	(void)ctx;
+	say(FZN_ENTRY_NOTE, "node/preset",
+	    "%s was emptied by a person before sec 2117 and read %s: kept %s as theirs, not the profile's", key,
+	    value, value);
+}
+
 /* APPLIED ONCE A HOST MAY WRITE ITS OWN CELLS, and when it or the consumer's values
  * moved: `preset/applied` says what was last. */
 static int preset_chose, preset_done;
@@ -20471,7 +20573,7 @@ static int preset_chose, preset_done;
 static void preset_tick(void)
 {
 	static uint64_t next;
-	const fzn_preset_ops_t ops = { NULL, preset_get, preset_set };
+	const fzn_preset_ops_t ops = { NULL, preset_get, preset_set, preset_unset, preset_kept };
 	const fzn_preset_value_t *extra = daemon_ext ? daemon_ext->preset_values : NULL;
 	size_t n_extra = daemon_ext ? daemon_ext->n_preset_values : 0u, len = 0;
 	char want[64], held[64];
@@ -20507,10 +20609,20 @@ static void preset_tick(void)
 	(void)snprintf(want, sizeof(want), "%s %lu.%lu", active_preset ? active_preset->name : "-",
 	               active_preset ? (unsigned long)active_preset->revision : 0ul,
 	               daemon_ext ? (unsigned long)daemon_ext->preset_revision : 0ul);
+	/* THE SAME PROFILE, already applied -- on a host that has been through the
+	 * cells a person emptied before sec 2117. One that has not is applied
+	 * again now, so those are kept before anything reads them as following. */
 	if (preset_get(NULL, FZN_PRESET_APPLIED_KEY, held, sizeof(held) - 1u, &len) && len == strlen(want)
 	    && memcmp(held, want, len) == 0) {
-		preset_done = 1;
-		return;
+		size_t follow_len = 0;
+		char follow[8];
+
+		if (preset_get(NULL, FZN_PRESET_FOLLOW_KEY, follow, sizeof(follow), &follow_len)) {
+			preset_done = 1;
+			return;
+		}
+		say(FZN_ENTRY_INFO, "node/preset", "the profile %s applied again: this host is from before sec 2117",
+		    want);
 	}
 	wrote = fzn_preset_apply(active_preset, extra, n_extra, &ops);
 	if (wrote < 0 || !preset_set(NULL, FZN_PRESET_APPLIED_KEY, want)) {
@@ -39222,8 +39334,13 @@ static int local_setting(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 		                               &value_len, &rank);
 	}
 	/* SET ABOVE THIS HOST -- its group's or the estate's -- is 2: either way
-	 * not this host's own, as the client has read it since sec 868. */
+	 * not this host's own, as the client has read it since sec 868. THE
+	 * PROFILE'S OWN, what it wrote and nobody changed, is 0, the default
+	 * followed (sec 2117): it moves with a revision, as nothing a person set
+	 * does. */
 	at = (uint8_t)(!got ? 0u : host && scope == FZN_SCOPE_HOST ? 1u : 2u);
+	if (at == 1u && preset_owns(key, key_len, value, value_len))
+		at = 0u;
 	if (!got) {
 		value_len = strlen(e->def) < sizeof(value) ? strlen(e->def) : sizeof(value);
 		memcpy(value, e->def, value_len);
@@ -39261,15 +39378,22 @@ static int schema_row_put(void *ctx, const fzn_schema_entry_t *e)
 	struct schema_rows *s = ctx;
 	uint8_t row[1500], out[1520];
 	uint32_t row_len = 0, out_len = 0;
-	const size_t key_len = strlen(e->key), def_len = strlen(e->def), unit_len = strlen(e->unit);
+	const size_t key_len = strlen(e->key), unit_len = strlen(e->unit);
 	size_t summary_len = strlen(e->summary);
+	/* THE DEFAULT HERE, sec 2117: the profile's value for a key it names, the
+	 * product's over fuzznet's, which is what following the default gives. */
+	const fzn_preset_value_t *p =
+	        fzn_preset_value_of(active_preset, daemon_ext ? daemon_ext->preset_values : NULL,
+	                            daemon_ext ? daemon_ext->n_preset_values : 0u, e->key, key_len);
+	const char *def = p ? p->value : e->def;
+	const size_t def_len = strlen(def);
 
 	/* A SUMMARY PAST THE ROW'S ROOM is cut, as the clients cut it anyway. */
 	if (summary_len > 1024u)
 		summary_len = 1024u;
 	if (fzn_settings_local_schema_row_build(row, sizeof(row), (const uint8_t *)e->key, (uint32_t)key_len,
 	                                        (uint8_t)e->type, (uint8_t)e->scopes, (uint16_t)e->flags, e->min,
-	                                        e->max, (const uint8_t *)e->def, (uint32_t)def_len,
+	                                        e->max, (const uint8_t *)def, (uint32_t)def_len,
 	                                        (const uint8_t *)e->unit, (uint32_t)unit_len,
 	                                        (const uint8_t *)e->summary, (uint32_t)summary_len, &row_len)
 	            != SITU_OK
@@ -62812,6 +62936,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				}
 				node_settings.decided = setting_decided;
 				node_settings.may_set = preset_may;
+				node_settings.follows = preset_follows;
+				node_settings.followed = preset_followed;
 				admin.records_local = records_and_decisions_local;
 				admin.records_ctx = &node_records;
 				admin.settings = &node_settings;

@@ -151,8 +151,24 @@ static int same(const char *held, size_t len, const char *value)
  * A HOST FROM BEFORE has no marks. A value equal to the preset's now is taken
  * as the preset's; any other stays a choice, as an old preset value cannot be
  * told from a person's.
+ *
+ * A CELL EMPTIED BEFORE sec 2117, `before`: a person's `remove setting` let
+ * the mark go and left the cell empty, read as the setting's unset value --
+ * `off [default]` -- and a revision then filled it with the preset's, turning
+ * back on what a person had turned off. On a host the preset was applied to
+ * before, an empty cell with no mark is such a cell, and keeps the value it
+ * read as, the person's now, where that differs from the preset's. A key new
+ * to the preset in that same application looks the same, and is kept too:
+ * the cost, once, of never turning a person's off back on.
+ *
+ * ADOPTING AN UNMARKED VALUE EQUAL TO THE PRESET'S, `adopt`, is for a host
+ * not yet through sec 2117 alone. The daemon's gate lets a mark go by
+ * clearing it, so on a host through, an unmarked value is a person's word
+ * however it compares -- `off` chosen while the product said `off` included,
+ * which adopting would have turned on at a revision that said `on`.
  */
-static long apply_table(const fzn_preset_value_t *t, size_t n, const fzn_preset_ops_t *ops)
+static long apply_table(const fzn_preset_value_t *t, size_t n, const fzn_preset_ops_t *ops,
+                        int before, int adopt)
 {
 	char held[256], mark[256], mark_key[128];
 	size_t i, len, mark_len;
@@ -175,7 +191,7 @@ static long apply_table(const fzn_preset_value_t *t, size_t n, const fzn_preset_
 		/* SOMEBODY'S CHOICE STANDS: a value the preset did not write. */
 		if (has && t[i].who != FZN_PRESET_NOBODY
 		    && !(marked && len == mark_len && memcmp(held, mark, len) == 0)) {
-			if (marked || !same(held, len, t[i].value) || !keeps_mark)
+			if (marked || !same(held, len, t[i].value) || !keeps_mark || !adopt)
 				continue;
 			/* FROM BEFORE THE MARKS, and the preset's value: the preset's. */
 			if (!ops->set(ops->ctx, mark_key, t[i].value))
@@ -187,6 +203,20 @@ static long apply_table(const fzn_preset_value_t *t, size_t n, const fzn_preset_
 			    && !ops->set(ops->ctx, mark_key, t[i].value))
 				return -1;
 			continue;
+		}
+		/* EMPTIED BY A PERSON BEFORE sec 2117: kept at what it read as. */
+		if (!has && !marked && keeps_mark && before && ops->unset) {
+			len = 0;
+			if (ops->unset(ops->ctx, t[i].key, held, sizeof(held) - 1u, &len)
+			    && !same(held, len, t[i].value)) {
+				held[len] = '\0';
+				if (!ops->set(ops->ctx, t[i].key, held))
+					return -1;
+				if (ops->kept)
+					ops->kept(ops->ctx, t[i].key, held);
+				wrote++;
+				continue;
+			}
 		}
 		if (!ops->set(ops->ctx, t[i].key, t[i].value))
 			return -1;
@@ -200,15 +230,27 @@ static long apply_table(const fzn_preset_value_t *t, size_t n, const fzn_preset_
 long fzn_preset_apply(const fzn_preset_t *preset, const fzn_preset_value_t *extra, size_t n_extra,
                       const fzn_preset_ops_t *ops)
 {
+	char word[64];
+	size_t len = 0;
 	long a = 0, b;
+	int follows = 0, before = 0;
 
 	if (!ops || !ops->get || !ops->set)
 		return -1;
+	/* A HOST FROM BEFORE sec 2117: applied to, and not yet through the cells a
+	 * person emptied then. */
+	if (ops->unset) {
+		follows = ops->get(ops->ctx, FZN_PRESET_FOLLOW_KEY, word, sizeof(word), &len);
+		len = 0;
+		before = !follows && ops->get(ops->ctx, FZN_PRESET_APPLIED_KEY, word, sizeof(word), &len);
+	}
 	if (preset) {
-		a = apply_table(preset->values, preset->n_values, ops);
+		a = apply_table(preset->values, preset->n_values, ops, before, !follows);
 		if (a < 0)
 			return -1;
 	}
-	b = apply_table(extra, n_extra, ops);
-	return b < 0 ? -1 : a + b;
+	b = apply_table(extra, n_extra, ops, before, !follows);
+	if (b < 0 || (ops->unset && !follows && !ops->set(ops->ctx, FZN_PRESET_FOLLOW_KEY, "1")))
+		return -1;
+	return a + b;
 }

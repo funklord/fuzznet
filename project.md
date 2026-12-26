@@ -106132,3 +106132,91 @@ taken, a pull to its end, a node with no catalogs; `fzn_test_shot` at 320 px and
 Sabotage: `catalog-restore-stop-heard`, `catalog-restore-stopped-checking-makes-nothing`,
 `catalog-restore-bytes-once-an-inode` (file_catalog_test), `catalog-view-restore-only-into-empty`,
 `catalog-view-stop-reaches-thread`, `catalog-view-pull-is-its-own` (catalog_view_test).
+
+## 2117. Following the default under a profile: the product's value, and off kept off, 2026-12-26 {#preset-follow-default}
+
+Status:  settled 2026-12-26
+Decides: preset-follow-default
+
+**Reported by fuzzypickles, 20261226T1735Z, a privacy fault.** fzpd's product values
+(`ext.preset_values`, revision 4) put `relay/enabled`, `location/enabled`, `location/share-new`
+and `location/follow` on. The Location and Reach pages turned one off with
+`fzn_rpc_config_clear`; `preset_may` let the mark of sec 973 go, so the cell was empty, read as
+the declaration's `off` -- `config-get` said `off [default]` where a fresh install is on -- and
+an empty cell is what `fzn_preset_apply` fills when the revision moves. Reproduced on one store:
+three of the four came back on under revision 5, so somebody who turned position sharing off
+would have had it on again after an update, every new contact granted it exactly. No release
+has moved fzpd's revision past 4 since 17 November, so nobody was hit; fzpd holds it until this
+is pushed.
+
+Two faults: the pages wrote "follow the default" where the person meant off; and "follow the
+default" itself meant two things -- the declaration's value while the cell was empty, the
+product's once a revision filled it. The global rule (a config file records choices, not values)
+asks for both apart: off is a choice, and following is a choice too, the choice to get the new
+default when it changes.
+
+**What the default is, for a key the profile names: the profile's value**, the product's over
+fuzznet's. A person's `remove setting` of this host's own cell of such a key writes that value
+back as the preset's own, its mark beside it (`node/settings.h`, `follows` and `followed`, the
+daemon's `preset_follows`), so it is in force at once and a revision moves it -- which is what
+following means. Held by the rate gate (sec 1034), the held write carries that it follows, and
+is marked when it lands. A key nobody may set is refused before it gets there, as before.
+
+**Shown as the default.** The binary value row answers AT 0 for a cell still holding what the
+preset wrote (`preset_owns`), so `config-get` prints `on  [default]` and the settings window
+selects "Default (on)"; the binary schema row gives the profile's value as the key's default,
+so "Default (X)" names the product's. A person's value, the product's included, reads AT 1,
+`[this host]`.
+
+**Off is written.** `location_view`'s `choose_sample`, `choose_share_new(0)` and
+`choose_follow`, and `reach_view`'s `choose_relaying`, write `off`; "Not shared" lost its
+"(default)", which a product may make shared. `location.every`'s and `location.share-new-precision`'s
+clears stay clears: a person choosing "Every 30 s (default)" means the default. The settings
+window and `config-clear` keep their clear, which now does what their words say.
+
+**A cell emptied before this change** read as the declaration's value and, on the pages, was
+meant as off. The first application of the profile on a host it was applied to before
+(`preset/applied` held, `preset/follow` not) keeps such a cell -- empty and unmarked -- at the
+value it read as, the person's now, where that differs from the profile's; where they agree the
+cell follows, marked. The daemon applies once more at its next start for this alone, the
+revision unmoved, and writes `preset/follow` (nobody's to set) so no later empty cell is taken
+for one. A key new to the profile in that same application looks the same and is kept at its
+declared value too: the cost, once, of never turning a person's off on. The entries say which
+cells were kept.
+
+**A value chosen equal to the product's** was adopted as the product's at the next application
+(sec 973's "host from before the marks"), because the daemon's gate lets a mark go by clearing
+it -- sec 973's own test wrote an empty mark instead, which the daemon never does. So a person's
+`off` chosen while a profile said `off` would have moved to `on` with a revision that said so.
+Adopting is now for a host not yet through this section alone.
+
+*Rejected:* remembering a person's removal as "never fill" -- it keeps the cell reading the
+declaration's `off` while the profile's default is `on`, so "Default" would mean two values
+again, and a person who chose to follow would never get the product's new default; an AT 3 "the
+product's" on the binary value row, so `config-get` could say `[default, product]` -- a wire
+change for a word, when the schema row already says what the default here is; making every
+reader of a setting fall back to the profile's value for an empty cell -- every reader of every
+key, where writing the value once serves them all.
+
+**Left:** a clear of this host's cell made by another host's admin arrives as a clear (judged
+there, sec 908), and reads as the declaration's value until the next application fills it with
+the profile's; the text verb `get setting here` still says a followed cell's rank, as binary
+clients do not ask it; the text `get schema` gives the declaration's default. fuzzypickles is
+told: their pages need nothing more than this pushed (the four switches are fuzznet's views), and
+fzpd may move its revision once it is.
+
+**Tests:** `presets_test`: fuzzypickles' reproduction -- revision 4, the pages' clears, revision 5
+-- keeps all four off, each told, the host marked through, and a later revision turns none on
+while filling a key new to it; the global rule's three: applying what stands writes nothing, a
+cell following the default takes the product's new one, a value pinned at the old default
+holds; a value chosen equal to the product's is not adopted; a fresh host's empty cells are
+filled. `apply_test`: a clear of a key the profile names writes its value and tells the profile,
+another key's clear is a clear, another host's cell does not follow, a held clear lands as the
+profile's. `location_view_test` and `reach_view_test`: off written, never a clear, and no
+"Not shared (default)". `live_preset` g, now given the command line: under `relay` a clear of
+`relay/enabled` is `on`, marked, `on  [default]`, its entry logged; it follows switches to
+`userd` and back; `off` written stands through a switch to `vault` and a restart.
+Sabotage: `preset-clear-empties` (apply_test, live_preset g), `preset-clear-unmarked`,
+`preset-own-cell-shown-set` (live_preset g only), `preset-emptied-cell-filled`,
+`preset-equal-choice-adopted` (presets_test), `reach-relaying-off-cleared` (reach_view_test),
+`location-sample-off-cleared` (location_view_test) -- each caught by hand.

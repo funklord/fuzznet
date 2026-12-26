@@ -19,6 +19,14 @@
  * outlives an update and one the preset chose follows it. A key the profile does not name is
  * the user's, as it always was.
  *
+ * FOLLOWING THE DEFAULT, sec 2117: a key the profile names has the profile's
+ * value as its default. A person's `remove setting` of it writes that value
+ * back as the preset's own (the daemon's `follows`), so it is in force at once
+ * and a revision moves it; `off` chosen is a value, and stands. A cell a person
+ * emptied before sec 2117 read as the setting's unset value, and meant it: the
+ * first application since keeps that value as the person's (`unset`), where it
+ * differs from the profile's, rather than filling the cell.
+ *
  * ON AN UPDATE the preset is applied, then the consumer's own values over it, so
  * the consumer's stand. `preset/applied` says what was last applied, and a change
  * of the name or either revision is what applies it again.
@@ -57,6 +65,10 @@
 /* WHAT THE PRESET WROTE IN A CELL, sec 973: under this prefix and the key, so a
  * revision replaces only what is still the preset's. Nobody's to set. */
 #define FZN_PRESET_WROTE_PREFIX "preset/wrote/"
+/* A CLEAR FOLLOWS THE PRESET HERE, sec 2117: written once a host has been
+ * through the cells a person emptied before, so nothing empty is taken for one
+ * of those again. Nobody's to set. */
+#define FZN_PRESET_FOLLOW_KEY "preset/follow"
 
 /* WHAT THIS BINARY WAS BUILT AS: `full`, `small` or `client`. */
 #ifndef FZN_PRESET_BUILD
@@ -85,6 +97,13 @@ typedef struct fzn_preset_ops {
 	int (*get)(void *ctx, const char *key, char *value, size_t cap, size_t *len);
 	/* 1 written. */
 	int (*set)(void *ctx, const char *key, const char *value);
+	/* WHAT `key` READS AS WITH NO CELL, sec 2117: 1 with it, 0 not known.
+	 * NULL where no cell can have been emptied by a person before sec 2117
+	 * (a client's file): every empty cell is then filled. */
+	int (*unset)(void *ctx, const char *key, char *value, size_t cap, size_t *len);
+	/* TOLD of a cell emptied before sec 2117 kept at `value`, its unset
+	 * reading, as the person's. May be NULL. */
+	void (*kept)(void *ctx, const char *key, const char *value);
 } fzn_preset_ops_t;
 
 /* THE PRESET NAMED `name`, or NULL. */

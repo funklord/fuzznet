@@ -538,6 +538,28 @@ static int mem_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject
 
 static char reply[2048];
 
+/* A PROFILE GIVING `product/k` the value `on`, sec 2117, and what it was told. */
+static char followed_seen[64];
+
+static int follows_on(void *ctx, const uint8_t *key, size_t key_len, uint8_t *value, size_t cap,
+                      size_t *value_len)
+{
+	(void)ctx;
+	if (key_len != 9u || memcmp(key, "product/k", 9u) != 0 || cap < 2u)
+		return 0;
+	memcpy(value, "on", 2u);
+	*value_len = 2u;
+	return 1;
+}
+
+static void followed_note(void *ctx, const uint8_t *key, size_t key_len, const uint8_t *value,
+                          size_t value_len)
+{
+	(void)ctx;
+	(void)snprintf(followed_seen, sizeof(followed_seen), "%.*s=%.*s", (int)key_len, (const char *)key,
+	               (int)value_len, (const char *)value);
+}
+
 /* A STUB UNSEAL, sec 874: `box:6f70656e` opens to "opened", nothing else. */
 static size_t stub_unseal(void *ctx, const uint8_t *value, size_t len, uint8_t *out, size_t cap)
 {
@@ -1209,6 +1231,53 @@ static void test_settings_judged(void)
 			}
 			ns.rate = NULL;
 			ns.now_ms = NULL;
+		}
+		/* FOLLOWING THE DEFAULT, sec 2117: a clear of this host's own cell of
+		 * a key its profile gives a value writes that value, and tells the
+		 * profile so it marks it its own; any other clear is a clear. Held
+		 * by the rate gate, the same once written. Left a clear, the cell read
+		 * as the setting's unset `off` where the product said `on`, and the
+		 * next revision turned it on again (fuzzypickles, 20261226T1735Z). */
+		{
+			static fzn_rate_slot_t follow_rows[8];
+			static fzn_rate_t follow_gate;
+			int at, quick = 0;
+
+			ns.follows = follows_on;
+			ns.followed = followed_note;
+			followed_seen[0] = '\0';
+			CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "set setting host product/k off") && replied("ok")
+			              && said(&ns, FZN_ORIGIN_SAME_USER, "remove setting host product/k") && replied("ok")
+			              && in_force(&ns, FZN_SCOPE_HOST, 0x91, "product/k", "on", FZN_SETTING_RANK_ROOT)
+			              && !strcmp(followed_seen, "product/k=on"),
+			      "a clear of a key the profile gives a value did not write the profile's, marked");
+			followed_seen[0] = '\0';
+			CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "set setting host other/k off") && replied("ok")
+			              && said(&ns, FZN_ORIGIN_SAME_USER, "remove setting host other/k") && replied("ok")
+			              && in_force(&ns, FZN_SCOPE_HOST, 0x91, "other/k", NULL, FZN_SETTING_RANK_HOST)
+			              && !followed_seen[0],
+			      "a clear of a key the profile does not name was not a clear");
+			(void)snprintf(line, sizeof(line), "remove setting host=%s product/k", m_hex);
+			CHECK(said(&ns, FZN_ORIGIN_SAME_USER, line) && replied("ok") && !followed_seen[0],
+			      "another host's cell followed this host's profile");
+			fzn_rate_init(&follow_gate, follow_rows, 8u);
+			ns.rate = &follow_gate;
+			ns.now_ms = clock_now_ms;
+			for (at = 0; at < 4; at++)
+				quick += said(&ns, FZN_ORIGIN_SAME_USER, "set setting host product/k off")
+				         && strcmp(reply, "ok\n") == 0;
+			CHECK(quick == 4 && said(&ns, FZN_ORIGIN_SAME_USER, "remove setting host product/k")
+			              && replied("ok held") && !followed_seen[0],
+			      "a quick clear was not held");
+			clock_at += 1u;
+			CHECK(fzn_node_settings_due(&ns, clock_now_ms()) == 1u
+			              && in_force(&ns, FZN_SCOPE_HOST, 0x91, "product/k", "on", FZN_SETTING_RANK_ROOT)
+			              && !strcmp(followed_seen, "product/k=on"),
+			      "a held clear was not written as the profile's value, marked");
+			ns.rate = NULL;
+			ns.now_ms = NULL;
+			ns.follows = NULL;
+			ns.followed = NULL;
 		}
 		CHECK(said(&ns, FZN_ORIGIN_LOCAL, "set setting estate x 1") && replied("denied")
 		              && said(&ns, FZN_ORIGIN_SAME_USER, "set setting estate Bad 1")

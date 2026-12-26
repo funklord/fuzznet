@@ -84,6 +84,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(relay_said, sizeof relay_said, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* RELAYING OFF, written (sec 2117). */
+	if (!strcmp(line, "set setting host relay/enabled off")) {
+		relay_off = 1;
+		snprintf(relay_said, sizeof relay_said, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "get schema relay/quota"))
 		return (size_t)snprintf(reply, cap, "ok relay/quota,count,host,0,1000000000000000000,104857600,-,bytes,relays\n");
 	if (!strcmp(line, "get setting here relay/quota"))
@@ -210,12 +216,14 @@ int main(int argc, char **argv)
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
 	CHECK(0, "deliberate");
 	failures--;
-	/* RELAYING AS A TICK (sec 1705): as the node says it; off cleared to the
-	 * default, on written, each said by the relay's own line. */
+	/* RELAYING AS A TICK (sec 1705): as the node says it; off and on each
+	 * written -- off was a clear, which follows a default a product's profile
+	 * may make on, and came back on after an update (sec 2117) -- and each
+	 * said by the relay's own line. */
 	CHECK(v.refresh() && v.relaying(), "the tick did not show the relay on as the node said it");
-	CHECK(v.choose_relaying(false) && !strcmp(relay_said, "remove setting host relay/enabled") && !v.relaying()
+	CHECK(v.choose_relaying(false) && !strcmp(relay_said, "set setting host relay/enabled off") && !v.relaying()
 	              && v.relay() == "This host does not relay for others.",
-	      "relaying off was not cleared to the default, or not said");
+	      "relaying off was not written as off, or not said");
 	CHECK(v.choose_relaying(true) && !strcmp(relay_said, "set setting host relay/enabled on") && v.relaying()
 	              && v.relay().startsWith("This host relays for others"),
 	      "relaying on was not written, or not said");
