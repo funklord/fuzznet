@@ -102907,9 +102907,10 @@ their own (sec 1541), a 600 ms timer started as the press arrived: with
 52cc439 it ran to 1.1 s after the finger, and a finger lifted before that
 opened nothing.
 
-**Not taken yet.** fuzzypickles found that with 52cc439 a tap in a menu's sheet
-acts twice, and it ended their app on Android (qtkit told). The submodule stays
-at 9bbd7fc until a qtkit commit mends that; this change works with both.
+**Taken with the mend, sec 2127.** fuzzypickles found that with 52cc439 a tap in
+a menu's sheet acts twice, and it ended their app on Android (qtkit told). The
+submodule stayed at 9bbd7fc until qtkit 2a46540 mended that; this change works
+with both.
 
 **The hold counted from when the press was made.** Event timestamps are on no
 clock a program can read, so `gui/press_age.h` keeps one: an application filter
@@ -106691,3 +106692,23 @@ claim is another's wakes anyway), applied by hand: q failed, "a holding the clai
 time(s), b 1, and 2 packet(s) came"; `wake-undelegated` now names q too.
 
 **Left:** nothing of this.
+
+## 2127. qtkit taken at 2a46540, the tap that acted twice mended, 2026-12-26 {#qtkit-2a46540}
+
+Status:  settled 2026-12-26
+Decides: qtkit-2a46540
+
+Sec 2079 held the submodule at 9bbd7fc: with qtkit 52cc439 a tap in a menu's
+sheet acted twice, and ended fuzzypickles' app on Android. qtkit 2a46540 (their
+message of 2026-12-26) mends it: `qtkit_finger_acts()` in `qtkit_finger.h` says
+whether a finger's press has acted, rows put back under a finger taken away are
+covered too, and a sheet that has done one thing does no other; two of qtkit's
+checks fail without it. So the submodule moves to 2a46540, bringing 52cc439's
+press as the finger lifts (sec 2079's hold from the press's making is for this)
+and its scroll bar a finger can hold, the notifier saying whether a server is
+there, and a disabled row's reason under it.
+
+**Measured here:** `make test` whole and `make qttycheck` pass against it. On a
+phone, not here: fuzzypickles' File > Take a photo on an emulator is the proof
+qtkit asks for, and the menu's single act there.
+
