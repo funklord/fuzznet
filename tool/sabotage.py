@@ -12124,7 +12124,14 @@ SABOTAGES = [
 		"node/daemon.c",
 		"\tif (!wake_delegated())\n\t\treturn;\n",
 		"",
-		"every program of a machine sends each wake, not the one holding its claim; live_hostup b -- sec 1947",
+		"every program of a machine sends each wake, not the one holding its claim; live_hostup b and q -- sec 1947",
+	),
+	(
+		"wake-claim-unheeded",
+		"node/daemon.c",
+		"\tif (got == 0)\n\t\ttold = 1;\n\treturn got != 0;\n}\n\nstatic void face_off_say",
+		"\tif (got == 0)\n\t\ttold = 1;\n\treturn 1;\n}\n\nstatic void face_off_say",
+		"a program finding the machine's wake claim another's says so and wakes all the same; live_hostup q -- sec 1947",
 	),
 	(
 		"machine-setting-on-no-peer",

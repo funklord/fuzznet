@@ -96071,11 +96071,11 @@ set a switch's object `on`, once a minute, signed by different hosts.
   still wakes the others, as before; only the copies within one machine go.
 - **The alarms of waking** (sec 1815's needed machine nothing here can wake) are that
   program's too.
-- *Measured only in part:* `live_hostup` b sees A wake R by the claim; two programs of one
-  machine waking at once is not yet run by a test.
+- *Measured:* `live_hostup` b sees A wake R by the claim, and q two programs of one machine
+  finding R silent at once, one waking and the other not, then the other taking over: sec 2125.
 - **AcoustID is asked by one program of a machine too**, by the claim `acoustid`: sec 1993.
 
-**Tests:** `tool/live_hostup.py` b. Sabotage: one entry (caught by b's line).
+**Tests:** `tool/live_hostup.py` b and q (sec 2125). Sabotage: two entries.
 ## 1949. The key a host is in charge as, said to the estate, 2026-12-23 {#acts-as}
 
 Status:  settled 2026-12-23
@@ -106658,3 +106658,36 @@ and caught by exchange_test: `push-copies-the-pulls-digest`, `plan-room-a-reques
 - The root, 31.7 MiB at 300 and some 100 KiB a host: one an estate, so not what a box of a
   thousand pays, but 2.5 MiB of it at 120 was freed memory kept by malloc.
 - Not measured past 300 daemons; the 1000 column is the rate's arithmetic.
+
+## 2125. Two programs of one machine, one wake, and the other's after it, 2026-12-26 {#wake-once-measured}
+
+Status:  settled 2026-12-26
+Decides: wake-once-measured
+
+Sec 1947 gave a machine's wakes to the one program of it holding the claim `wake`, and said it
+was measured only in part: `live_hostup` b had one program of A's machine, so nothing ran two
+finding a held machine silent together, or the second taking over once the first went.
+
+- **`live_hostup` q now does**: B, a second store on A's machine (its own store, the same
+  machine id and runtime directory, as netcfgd's and diskcfgd's daemons on stores named apart,
+  sec 1950), joins at the script's end, so no earlier phase reads its silence. A holds R, B
+  hears the hold and R's `host/wake`, and R stops: for 25 s every magic packet is counted.
+  Exactly one of the two says it wakes the estate's machines, the other that another program of
+  its machine does, the other's log has no wake of R, and the packets are no more than the
+  holder's wakes logged. The holder stopped, the other takes the claim, says so, and wakes R
+  within 30 s.
+- **The test found no fault**: one program woke, the other held back, and the hand-over woke R
+  (2026-12-26: A held the claim, sent the one packet of the 25 s, B said it was another's; A
+  stopped, B took the claim and woke R in 5 s; the whole script ran in about 10 minutes of its
+  1560 s deadline).
+- *Rejected:* asking the packets alone to number one -- the holder resends while R stays silent,
+  so how many a window holds is its cadence, not the claim; the other's log having no wake, and
+  the packets not outnumbering the holder's logged wakes, is what tells one sender from two. And
+  starting B with the rest of the script: a member left silent through phases c to p could
+  raise a silence alarm on A, and c0 refuses any.
+
+**Tests:** `tool/live_hostup.py` q and q2. Sabotage: `wake-claim-unheeded` (a program told the
+claim is another's wakes anyway), applied by hand: q failed, "a holding the claim woke it 1
+time(s), b 1, and 2 packet(s) came"; `wake-undelegated` now names q too.
+
+**Left:** nothing of this.

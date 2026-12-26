@@ -39,6 +39,9 @@
        switched off by the store's start.conf -- hostup goes on whichever program serves
     p  R started again with its clock an hour ahead of A's, as a guest keeping local time is,
        and turned off from A: switched off all the same (sec 1950)
+    q  two programs of A's machine on stores named apart, B joined now, both find R held and
+       silent: one holds the claim `wake` and sends every packet, the other says it is another's
+       and sends none; the one waking stopped, the other takes the claim and wakes R (sec 1947)
 
 The faults build, so A's silence threshold (3 minutes) can be cut to 5 s:
 `FZN_TUNE_WAKE_SILENT_MS`. Switching off is a file touched, never a machine.
@@ -130,7 +133,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	base = free_slot(43000, 4, 500, 2)
+	base = free_slot(43000, 4, 500, 3)
 	port = {"r": str(base), "a": str(base + 1)}
 	catch = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 	catch.bind(("127.0.0.1", 0))
@@ -610,6 +613,100 @@ def main(argv):
 					time.sleep(0.5)
 				print("livecheck: p: R's clock an hour ahead of A's, turned off from A, it switched off in %.0f s"
 				      % (time.monotonic() - began))
+			# q: TWO PROGRAMS OF A's MACHINE, stores named apart (sec 1950), both finding R held and
+			# silent at once: one sends the wakes, the other says the claim is another's (sec 1947);
+			# the one waking stopped, the other takes the claim and wakes. B joins only now, so no
+			# phase before reads its silence.
+			r_tag = "r" if "r" in started else "rf"
+			os.environ["XDG_RUNTIME_DIR"] = os.path.join(scratch, "run")
+			dirs["b"] = os.path.join(scratch, "b")
+			socks["b"] = os.path.join(sock_dir, "b")
+			port["b"] = str(base + 2)
+			os.mkdir(dirs["b"])
+			tunes = dict(A_TUNES)
+			os.environ.update(tunes)
+			try:
+				os.environ["FZN_MACHINE_ID"] = "live-hostup-a"
+				started["b"] = daemon(run, "b", dirs["b"], socks["b"], extra=["--udp-port=" + port["b"]])
+			finally:
+				for k in tunes:
+					del os.environ[k]
+			polled("b", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			got = said("b", "get prekey").split()
+			card = said("r", "add peer %s delegable" % got[1]).split()
+			if len(card) != 2 or card[0] != "ok":
+				raise failed("q: r: add peer answered %r" % card)
+			with open(path, "w") as f:
+				f.write(card[1] + "\n")
+			pid = started["b"].proc.pid
+			if not said("b", "add join " + path).startswith("ok"):
+				raise failed("q: b: add join did not take")
+			until = time.monotonic() + 30.0
+			while time.monotonic() < until:
+				try:
+					if said("b", "status").startswith("ok "):
+						break
+				except OSError:
+					pass
+				time.sleep(0.2)
+			if started["b"].proc.pid != pid:
+				raise failed("q: b: did not start again in place")
+			polled("b", "list capability", lambda g: "member,1,1,0" in g.split()[2:], "not a member", 60.0)
+			expect(socks["b"], "b", "set setting host net/address 127.0.0.1 " + port["b"], "ok")
+			expect(socks["a"], "a", "add hostup backup twin 600", "ok")
+			polled("b", "get hostup backup", lambda g: g.startswith("ok held "), "A's hold on R never reached B", 90.0)
+			polled("b", "get setting host=%s host/wake" % r_full, lambda g: g.startswith("ok ") and " lan%20" in g,
+			       "R's host/wake never reached B", 60.0)
+			catch.setblocking(False)
+			try:
+				while True:
+					catch.recv(256)
+			except (BlockingIOError, OSError):
+				pass
+			catch.settimeout(1.0)
+			woke_re = re.compile(r"(?:woke|could not wake) host %s" % r_key)
+			mine_re = re.compile(r"this program wakes the estate's machines")
+			theirs_re = re.compile(r"another program of this machine wakes the estate's machines: not this one")
+			before = {k: len(woke_re.findall(started[k].log())) for k in ("a", "b")}
+			started.pop(r_tag).stop()
+			packets = 0
+			began = time.monotonic()
+			while time.monotonic() - began < 25.0:
+				try:
+					if catch.recv(256) == b"\xff" * 6 + MAC * 16:
+						packets += 1
+				except socket.timeout:
+					pass
+			time.sleep(1.0)
+			logs = {k: started[k].log() for k in ("a", "b")}
+			woke = {k: len(woke_re.findall(logs[k])) - before[k] for k in ("a", "b")}
+			holders = [k for k in ("a", "b") if mine_re.search(logs[k])]
+			if len(holders) != 1:
+				raise failed("q: %d programs of A's machine said they wake (%s), not one; woke %r"
+				             % (len(holders), ",".join(holders), woke))
+			holder = holders[0]
+			other = "b" if holder == "a" else "a"
+			if not theirs_re.search(logs[other]):
+				raise failed("q: %s never said another program of its machine wakes" % other)
+			if woke[other] or not woke[holder] or not packets or packets > woke[holder]:
+				raise failed("q: R silent, %s holding the claim woke it %d time(s), %s %d, and %d packet(s) came"
+				             % (holder, woke[holder], other, woke[other], packets))
+			print("livecheck: q: R held and silent, of two programs of A's machine %s woke it (%d packet(s) "
+			      "in 25 s, each its own) and %s left it to it" % (holder, packets, other))
+			started.pop(holder).stop()
+			began = time.monotonic()
+			packet = b""
+			while time.monotonic() - began < 30.0 and packet != b"\xff" * 6 + MAC * 16:
+				try:
+					packet = catch.recv(256)
+				except socket.timeout:
+					pass
+			if packet != b"\xff" * 6 + MAC * 16:
+				raise failed("q: %s stopped, %s sent R no wake in 30 s" % (holder, other))
+			started[other].wait_for(mine_re, "%s taking the wake claim over" % other, 10.0)
+			started[other].wait_for(woke_re, "%s waking R" % other, 10.0)
+			print("livecheck: q2: %s stopped, %s took the claim and woke R in %.0f s"
+			      % (holder, other, time.monotonic() - began))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):
