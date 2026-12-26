@@ -389,6 +389,15 @@ SABOTAGES = [
 		"the table of ways is made whole at the first hello, 864 KiB a daemon; live_memory b -- sec 2066",
 	),
 	(
+		"reconcile-lacked-cleared-whole",
+		"node/reconcile.c",
+		"\tround_let_go(t);\n\tmemset(&t->round, 0",
+		"\tround_let_go(t);\n\tif ((t->lacked = calloc(FZN_HOLDINGS_MAX, sizeof(*t->lacked))))\n"
+		"\t\tt->lacked_room = FZN_HOLDINGS_MAX;\n\tmemset(&t->round, 0",
+		"each talk's lacked ids made 4096 at once by calloc every class round, which clears a "
+		"block taken from freed heap whole, 128 KiB a talk; live_memory b -- sec 2126",
+	),
+	(
 		"verify-memo-made-large",
 		"node/verify_memo.h",
 		"#define FZN_VERIFY_MEMO_SLOTS 4096u\n",

@@ -1199,11 +1199,14 @@ struct fzn_reconcile_talk {
 	const uint8_t *reply;
 	size_t reply_len;
 	fzn_reconcile_claims_t *claims;
-	/* What the class round lacks of one class, and those of them applied --
-	 * FZN_HOLDINGS_MAX each, allocated at its first round -- and its own ids,
-	 * grown (sec 970). */
+	/* What the class round lacks of one class, grown to it up to
+	 * FZN_HOLDINGS_MAX, and those of them applied, as many as it lacks --
+	 * both let go when the exchange ends (sec 2126). Calloc'd whole at a
+	 * talk's first round and kept, a block taken from freed heap was cleared
+	 * whole, 128 KiB of each of a round's nine talks. And its own ids, grown
+	 * (sec 970). */
 	uint8_t (*lacked)[FZN_HOLDINGS_ID_LEN], (*took)[FZN_HOLDINGS_ID_LEN];
-	size_t n_took;
+	size_t lacked_room, took_room, n_took;
 	uint8_t (*ids_buf)[FZN_HOLDINGS_ID_LEN];
 	size_t held_ids_room;
 	uint8_t fetched_item[FZN_BUCKETS_ITEM_MAX], pushed_item[FZN_BUCKETS_ITEM_MAX];
@@ -1340,6 +1343,16 @@ static void stager_let_go(fzn_reconcile_talk_t *t)
 		t->claims->stager = NULL;
 }
 
+/* WHAT THE CLASS ROUND LACKED AND TOOK LET GO, sec 2126: the round's own, and
+ * a talk is kept between rounds, nine of them at once. */
+static void round_let_go(fzn_reconcile_talk_t *t)
+{
+	free(t->lacked);
+	free(t->took);
+	t->lacked = t->took = NULL;
+	t->lacked_room = t->took_room = t->n_took = 0;
+}
+
 fzn_reconcile_talk_t *fzn_reconcile_talk_new(fzn_reconcile_claims_t *claims)
 {
 	fzn_reconcile_talk_t *t = calloc(1u, sizeof(*t));
@@ -1354,8 +1367,7 @@ void fzn_reconcile_talk_free(fzn_reconcile_talk_t *t)
 	if (!t)
 		return;
 	stager_let_go(t);
-	free(t->lacked);
-	free(t->took);
+	round_let_go(t);
 	free(t->ids_buf);
 	free(t->own_buckets);
 	free(t->peer_buckets);
@@ -1403,6 +1415,7 @@ int fzn_reconcile_talk_step(fzn_reconcile_talk_t *t, const uint8_t *reply, size_
 		return 1;
 	}
 	stager_let_go(t);
+	round_let_go(t);
 	if (err)
 		*err = *t->err;
 	return 0;
@@ -1426,6 +1439,7 @@ static fzn_reconcile_err_t drive(fzn_reconcile_talk_t *t, fzn_reconcile_ask_t as
 	}
 	t->reply = NULL;
 	stager_let_go(t);
+	round_let_go(t);
 	return *t->err;
 }
 
@@ -1508,7 +1522,7 @@ static int fetch_go(fzn_reconcile_talk_t *t)
 				switch (outcome) {
 				case FZN_NODE_APPLY_APPLIED:
 					tally->applied++;
-					if (t->n_took < FZN_HOLDINGS_MAX)
+					if (t->n_took < t->took_room)
 						memcpy(t->took[t->n_took++], id, sizeof(id));
 					break;
 				case FZN_NODE_APPLY_WAITING:
@@ -1806,6 +1820,19 @@ static int round_go(fzn_reconcile_talk_t *t)
 					f->skipped++;
 					continue;
 				}
+				/* ROOM AS LACKED, doubling from 64 to FZN_HOLDINGS_MAX. */
+				if (f->n_lacked == t->lacked_room) {
+					size_t room = t->lacked_room ? 2u * t->lacked_room : 64u;
+					void *more;
+
+					if (room > FZN_HOLDINGS_MAX)
+						room = FZN_HOLDINGS_MAX;
+					more = realloc(t->lacked, room * sizeof(*t->lacked));
+					if (!more)
+						STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+					t->lacked = more;
+					t->lacked_room = room;
+				}
 				memcpy(t->lacked[f->n_lacked++], id, FZN_HOLDINGS_ID_LEN);
 			}
 			f->from += count;
@@ -1813,7 +1840,17 @@ static int round_go(fzn_reconcile_talk_t *t)
 		tally->lacked += f->n_lacked;
 		if (f->stated > 0 && f->from >= f->total && f->n_lacked == 0u && f->skipped == 0u)
 			settle(ap->settled, SETTLED_CLASS, f->theirs[f->c], f->state);
+		/* AS MANY TAKEN AS LACKED at the most, the room of the class before
+		 * let go. */
 		t->n_took = 0;
+		free(t->took);
+		t->took = NULL;
+		t->took_room = 0;
+		if (f->n_lacked) {
+			if (!(t->took = malloc(f->n_lacked * sizeof(*t->took))))
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			t->took_room = f->n_lacked;
+		}
 		memset(&t->fetch, 0, sizeof(t->fetch));
 		t->fetch.cls = (uint8_t)f->c;
 		t->fetch.n = f->n_lacked;
@@ -1832,12 +1869,7 @@ fzn_reconcile_err_t fzn_reconcile_round_begin(fzn_reconcile_talk_t *t, fzn_node_
 	if (!t || !ap || !ap->store || !ap->hash || !ap->hash->hash || !tally)
 		return FZN_RECONCILE_ERR_MALFORMED;
 	memset(tally, 0, sizeof(*tally));
-	if (!t->lacked)
-		t->lacked = calloc(FZN_HOLDINGS_MAX, sizeof(*t->lacked));
-	if (!t->took)
-		t->took = calloc(FZN_HOLDINGS_MAX, sizeof(*t->took));
-	if (!t->lacked || !t->took)
-		return FZN_RECONCILE_ERR_STORE;
+	round_let_go(t);
 	memset(&t->round, 0, sizeof(t->round));
 	t->round.ap = ap;
 	t->round.notes = notes;

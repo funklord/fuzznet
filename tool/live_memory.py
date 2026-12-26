@@ -53,8 +53,12 @@ ASKED_RE = re.compile(r"a sibling in this round's turn: 127\.0\.0\.1 port (\d+)"
 # A DAEMON'S PRIVATE DIRTY MEMORY at most, KiB: measured at 3.8 to 4.0 MiB
 # after sec 2066 and 9.7 before. Close above, so that a table made whole
 # again -- the ways' 864 KiB -- is over it; and 64 KiB more a member past
-# eleven, where 31 hosts measured 39 KiB a host more than 12.
-MEMORY_KIB = 4352 + 64 * max(0, MEMBERS - 11)
+# eleven, where 31 hosts measured 39 KiB a host more than 12. Sec 2126: a
+# round's reconciliation talks, nine at once since sec 2116, hold some
+# 30 KiB each between rounds; measured 4184 to 4256 KiB a member and the
+# root 4396 to 4524, so 4736 -- the root's most and some 200 KiB, and the
+# least daemon with the ways made whole (5048) still over it.
+MEMORY_KIB = 4736 + 64 * max(0, MEMBERS - 11)
 FFMPEG_RE = re.compile(r"/lib(avcodec|avformat|avutil|swresample)\.so")
 
 

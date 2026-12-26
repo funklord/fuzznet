@@ -106649,7 +106649,7 @@ and caught by exchange_test: `push-copies-the-pulls-digest`, `plan-room-a-reques
 **Left:**
 - `live_memory` b's bound of 4352 KiB a daemon of an estate of 12 (sec 2066) fails at c7e5b881
   itself: medians 4708 KiB there, 5052, 4680 and 4564 with this section, on the ml350 at load 50.
-  What crossed it since it was set is not found here; the bound is not raised here either.
+  Found, cut and fitted in sec 2126.
 - The memo is still the largest block that grows with the estate: some 4.8 MiB a member at 1000
   hosts, 9.6 at its 65536 slots. Whether it may stop growing sooner, trading CPU, wants a run of
   1000.
@@ -106712,3 +106712,74 @@ there, and a disabled row's reason under it.
 phone, not here: fuzzypickles' File > Take a photo on an emulator is the proof
 qtkit asks for, and the menu's single act there.
 
+
+## 2126. What crossed live_memory's bound: each reconciliation talk's lacked ids kept, 2026-12-26 {#talk-lacked-let-go}
+
+Status:  settled 2026-12-26
+Decides: talk-lacked-let-go
+
+**Why.** `live_memory` b (sec 2066) holds every daemon of an idle estate of 12 to 4352 KiB of
+private dirty memory, set at e9818026 from 3.8-4.0 MiB measured, close above so that a table
+made whole again -- the ways' 864 KiB -- is over it. It failed on master (sec 2123, *Left*).
+
+**When it crossed, measured** (the faults daemon built at each commit, b alone run against it by
+one copy of the script; the ml350 at load 48-70 throughout, and the figure does not follow the
+load: e9818026 read 3860 and 3832 between runs of master at the same load):
+
+| commit | median KiB | max |
+|---|---|---|
+| e9818026, the bound set | 3832-3908 | 4044 |
+| 875d4de8 | 5420 | 5828 |
+| 85a6902c | 4012 | 4272 |
+| 4e6bffb3 | 4036 | 4228 |
+| b1215f5d | 4008-4036 | 4336 |
+| c7e5b881 | 4752-4880 | 5360 |
+| 0e5f81f5 | 4548-5164 | 5572 |
+
+875d4de8 crossed it once and something before 85a6902c brought it back (1ddcf64f by its
+subject, not built). What crossed it for good is c7e5b881 (sec 2116): reconciliation asks a
+round's peers at once, a talk each, nine of them, each kept between rounds. Read from a member by
+`/proc/PID/smaps` and, for each talk's blocks by gdb, `/proc/PID/pagemap`'s present bits: the
+heap grew some 500-800 KiB, and of it the talks' `lacked` -- 4096 ids, 128 KiB, calloc'd at a
+talk's first round and kept -- held 164 to 928 KiB a daemon, in steps of 128. A block calloc
+took from mmap had one page written, the ids an idle round lacks; a block it took from freed heap
+memory it cleared, and all 32 pages were dirty -- in every daemon the whole blocks were exactly
+those in the heap. A daemon's total less its `lacked` was 4250-4300 in every one, so it was also
+the whole spread between daemons. Before c7e5b881 the class round's `lacked` and `took` were one
+static pair, touched only as written.
+
+**Cut.** `lacked` grows as ids are lacked, by realloc, which clears nothing, doubling from 64 to
+FZN_HOLDINGS_MAX, and `took` is made as many as lacked before the fetch; both are let go when the
+exchange ends (`round_let_go`, from the step that ends it, the blocking driver and the next
+class round's begin). An idle round lacks nothing and allocates nothing. After: a member
+4184-4256 KiB, the root 4396-4524, the spread some 300 KiB where it was 900. Letting go is not
+what saves it: a whole block calloc'd each class round and let go at its end measured 4652-5548
+(the sabotage below), the freed pages staying dirty in the heap; nor is the grown room kept --
+kept between rounds it measured as the cut.
+
+**Fitted.** What is left above b1215f5d is the talks themselves: some 19 KiB of a talk (its
+request, the fetched and pushed items, the frames) and its own and the peer's buckets, some
+30 KiB a talk, about 300 KiB a daemon at nine and at most twice that at FZND_ROUND_TARGETS_MAX --
+a fixed cost of asking at once, not one that grows with the estate. The root already stood at
+4336 at b1215f5d. The bound is 4736 KiB: the root's most and some 200 KiB, and the least daemon
+with the ways made whole (4184 + 864 = 5048) still over it.
+
+*Rejected:* raising the bound alone -- the talks' kept `lacked` was memory an idle daemon held
+for nothing, the spread it made (900 KiB) wider than the ways' 864 the bound is there to see;
+judging the median instead of each daemon -- a change of what b guards, and unneeded once the
+spread is gone; freeing the talks between rounds -- nine run at once, so the round's peak is
+the same, and each round would make them again.
+
+**Why it went unseen.** `live_memory` runs only in `livecheck-faults` (and `livecheck-all`,
+which runs it with `livecheck`), not in `make test` nor `make livecheck`; no commit between
+e9818026 and this one says it ran either.
+
+**Tests:** `live_memory` b (livecheck-faults), three runs with this section, each passing;
+`make test`. Sabotage, each built and run by hand against b: `reconcile-lacked-cleared-whole`
+(each talk's `lacked` calloc'd whole each class round; every run failed b, medians 5304 and 5332)
+and `reach-made-whole` again, at the new bound (every daemon over, 5068 the least).
+
+**Left:**
+- A talk's 19 KiB is calloc'd whole, its two 4 KiB items with it, though most talks never carry
+  an item: made at an item's first use, nine talks would hold some 70 KiB less.
+- Each talk keeps its own copy of this node's buckets (`own_buckets`), the same rows nine times.
