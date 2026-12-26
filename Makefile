@@ -449,7 +449,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
              node/journal.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
-             messages/line.h messages/attachment.h messages/reply.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h \
+             messages/line.h messages/attachment.h messages/reply.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/wake.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
              contact/contact.h \
              log/rules.h \
@@ -597,7 +597,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              wire/test/tamper_test.c \
              session/test/random_test.c local/test/vocabulary_test.c \
              local/test/client_test.c local/test/escape_test.c \
-             node/test/types_test.c node/test/meter_test.c node/test/rule_load_test.c node/test/rule_budget_test.c node/test/sync_load_test.c node/test/schema_test.c node/test/settings_registry_test.c location/test/location_test.c \
+             node/test/types_test.c node/test/meter_test.c node/test/rule_load_test.c node/test/rule_budget_test.c node/test/sync_load_test.c node/test/round_parts_test.c node/test/schema_test.c node/test/settings_registry_test.c location/test/location_test.c \
              node/test/log_list_test.c node/test/clocks_test.c node/test/ages_test.c node/test/drafts_test.c node/test/visited_test.c node/test/login1_test.c node/test/hostup_user_test.c node/test/backup_file_test.c \
              location/test/tpv_test.c location/test/gpsd_test.c \
              sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c search/test/search_test.c search/test/remote_test.c \
@@ -748,6 +748,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/node/test/rule_load_test \
              $(BUILD_DIR)/node/test/rule_budget_test \
              $(BUILD_DIR)/node/test/sync_load_test \
+             $(BUILD_DIR)/node/test/round_parts_test \
              $(BUILD_DIR)/node/test/log_list_test \
              $(BUILD_DIR)/node/test/clocks_test \
              $(BUILD_DIR)/node/test/ages_test \
@@ -7331,6 +7332,11 @@ $(BUILD_DIR)/node/test/rule_budget_test: $(BUILD_DIR)/node/test/rule_budget_test
 # Sync-load, what waits to cross and whether it drains, sec 966.
 $(BUILD_DIR)/node/test/sync_load_test: $(BUILD_DIR)/node/test/sync_load_test.o \
                                        $(BUILD_DIR)/node/sync_load.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# A round's parts summed, a step's own work apart from its waits, sec 2108, 2118.
+$(BUILD_DIR)/node/test/round_parts_test: $(BUILD_DIR)/node/test/round_parts_test.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 

@@ -106347,8 +106347,9 @@ rebase, which that test's estate does not exercise each round. See Left.
 **Left:**
 - `live_rule_load` c contradicted secs 2099 and 2102: the test was wrong, closed by sec 2118 --
   each way alone, and a phase f for pushes.
-- A test that catches `round-parts-wait-in-turn-as-own` again: a step that waits in turn every
-  round of a live estate, made late by a fault knob as M2's digest is.
+- A test that catches `round-parts-wait-in-turn-as-own` again: closed by sec 2118, the sums
+  tested apart in `round_parts_test`. `reconcile-refused-is-not-past` is caught by buckets_test
+  there too.
 - Fewer trips a peer (sec 2108's second item): the four kinds' buckets asked in one message. Now
   a matter of bytes and turns rather than the round's time, which waits one peer's chain.
 - The claims pass an id over for the whole pass when the talk that claimed it fails; another
@@ -106417,3 +106418,30 @@ after it was held to carry the place past it, and the change of list made the ne
 through from the start anyway. The check now refuses one with an item after it that both hold,
 and asks again with the peer's list unchanged: the refused one must come in the next round. The
 old check (the list changed since) is kept. Applied by hand, the sabotage fails both.
+
+### A round's parts summed apart, and tested
+
+Sabotage `round-parts-wait-in-turn-as-own` (sec 2108: a step's waits for its peers in turn counted
+as its own work) was caught by `live_round_parts` b only while reconciliation waited in turn every
+round; since sec 2116 nothing does (sec 2116, Left). What still waits in turn -- the grants' push
+after a pairing, a rebase, the logs' replica count when an archive prunes -- does not do so every
+round of an estate a live script can make late by a knob.
+
+So the sums moved out of the daemon into `node/round_parts.h` (`fzn_round_parts_*`, the same
+arithmetic, inline, the clock and the time waited in turn passed in by the daemon), and
+`node/test/round_parts_test` checks them without a round: a step of 1200 ms that waited 1000 in
+turn is 200 own and 1000 waited; the wait to the next step is the step's; a wait in turn between
+steps is no step's; a step never waited longer than it took; work in a step's wait moved to its
+own, never more than the wait; every part of a round adds up to it; a step 0 or past the table is
+counted nowhere. The daemon keeps its wrappers, and its log line is unchanged.
+
+*Rejected:* a fault knob making a peer's journal push late and a pairing in `live_round_parts` to
+start the grants' push -- a round in a hundred would exercise it, and the script would test the
+pairing as much as the sums; a unit test reaching into `node/daemon.c` -- it has no seam for it.
+
+**Tests:** `node/test/round_parts_test` (new), `buckets_test` (the refused item),
+`tool/live_rule_load.py` (a to f). Sabotage: `round-parts-wait-in-turn-as-own` re-pointed at the
+header, caught by round_parts_test; `reconcile-refused-is-not-past` by buckets_test; both
+applied by hand. `live_round_parts` a to c pass.
+
+**Left:** nothing of these.

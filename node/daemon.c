@@ -169,6 +169,7 @@
 #include "responsible.h"
 #include "siblings.h"
 #include "sync_load.h"
+#include "round_parts.h"
 #endif
 #include "peer_persist.h"
 #include "notes.h"
@@ -4283,55 +4284,33 @@ static const char *const round_step_names[] = {
 };
 #define ROUND_STEPS (sizeof(round_step_names) / sizeof(round_step_names[0]))
 
-static struct {
-	uint64_t own[ROUND_STEPS], waited[ROUND_STEPS];
-	/* The step last run, and when it ended: 0 before the round's first. */
-	int step;
-	uint64_t step_ended;
-	/* `waited_in_turn_ms` as the step began. */
-	uint64_t in_turn_at;
-} round_parts;
+/* SUMMED BY `node/round_parts.h`, on the daemon's clock and its time waited in
+ * turn (`waited_in_turn_ms`), so the sums are tested apart (sec 2118). */
+_Static_assert(ROUND_STEPS <= FZN_ROUND_PARTS_STEPS, "a round's steps past the parts' table");
+static fzn_round_parts_t round_parts;
 
 static void round_parts_begin(void)
 {
-	memset(&round_parts, 0, sizeof(round_parts));
+	fzn_round_parts_begin(&round_parts);
 }
 
 /* A STEP BEGUN at `began`: the wait since the last step's end is the last step's. */
 static void round_parts_step(int step, uint64_t began)
 {
-	if (round_parts.step > 0 && (size_t)round_parts.step < ROUND_STEPS && began >= round_parts.step_ended)
-		round_parts.waited[round_parts.step] += began - round_parts.step_ended;
-	round_parts.step = step;
-	round_parts.in_turn_at = waited_in_turn_ms;
+	fzn_round_parts_step(&round_parts, step, began, waited_in_turn_ms);
 }
 
 /* WORK DONE IN A STEP'S WAIT, sec 2116: its conversations' answers taken in the
  * loop, `ms` of them -- its own time, not its wait. */
 static void round_parts_own_in_wait(int step, uint64_t ms)
 {
-	if (step <= 0 || (size_t)step >= ROUND_STEPS)
-		return;
-	if (ms > round_parts.waited[step])
-		ms = round_parts.waited[step];
-	round_parts.waited[step] -= ms;
-	round_parts.own[step] += ms;
+	fzn_round_parts_own_in_wait(&round_parts, step, ms);
 }
 
+/* A STEP DONE now: its peers waited for in turn within it are its wait too. */
 static void round_parts_step_done(int step, uint64_t began)
 {
-	const uint64_t now = mono_ms();
-	/* ITS PEERS WAITED FOR IN TURN, within the step, are its wait too. */
-	uint64_t in_turn = waited_in_turn_ms - round_parts.in_turn_at;
-
-	if (in_turn > now - began)
-		in_turn = now - began;
-	if (step > 0 && (size_t)step < ROUND_STEPS) {
-		round_parts.own[step] += now - began - in_turn;
-		round_parts.waited[step] += in_turn;
-	}
-	round_parts.in_turn_at = waited_in_turn_ms;
-	round_parts.step_ended = now;
+	fzn_round_parts_step_done(&round_parts, step, began, mono_ms(), waited_in_turn_ms);
 }
 
 /* SAID AT THE ROUND'S END, at debug: every step that took 10 ms or more, its
