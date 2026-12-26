@@ -104818,7 +104818,7 @@ neither `over` comes. **Sabotage:** `call-watch-over-only-when-quiet` (an `over`
 another call rings) and `call-watch-over-unsaid-on-answer` (none for a call answered here), both
 live_call w2, applied by hand and caught.
 
-## 2094. A host named past ASCII held and listed by its name, 2026-12-26 {#hostup-name-file-unreadable}
+## 2094. A host named past ASCII held and listed by its name, and a file reference not read said as one, 2026-12-26 {#hostup-name-file-unreadable}
 
 Status:  settled 2026-12-26
 Decides: hostup-name-file-unreadable
@@ -104860,3 +104860,36 @@ hold of the host by its name past ASCII answered "malformed ..."`.
 `hostup-user-listed-name-unchecked`, `hostup-user-listed-name-raw`.
 
 **Left for sec 2094's names:** netcfgd to unescape the listed names and widen its reader.
+
+### A file reference that cannot be read, said as one
+
+**A file reference refused for anything but its name was its raw text** (fuzzypickles,
+2026-12-26). Sec 2089 said one refused for a name that hides, but `fzn:file/ROOT/KEY/012
+bill.pdf` (a leading zero), `.../12 ../bill.pdf` (a path) or `.../12` (no name) still showed as
+written in the conversation and the chat list. **`fzn_attachment_unreadable`**
+(`messages/attachment.h`) recognises it: the scheme, `fzn:` or `fzp:`, then two whole fields of
+64 lower-case hex digits each ended by `/`, as only a sender writing a reference writes them,
+and refused by `fzn_attachment_parse` and not one whose name hides; anything less is somebody's
+words and shown as written. Both views say it "a file, not to be had: what it says of the file
+cannot be read", in a reply too, and offer no Get. Rejected: saying every text that starts
+`fzn:file/` so, which would hide a person typing about a reference.
+
+**The host's words hook now says which**: `fzn_hidden_file_words_t` is `QString(
+fzn_hidden_file_why_t why, const QString &name_shown, quint64 size)`, `why`
+`FZN_HIDDEN_FILE_NAME_HIDES` (the name written out and the size, as before) or
+`FZN_HIDDEN_FILE_UNREADABLE` (an empty name and 0, there being none to trust). A source break
+for a host that gave words: its function takes the reason first. Drawing a line is not logged,
+as sec 2089's was not: it runs at every refresh, and the line itself is what is said.
+
+**Tests for sec 2094's files.** `attachment_test`: the three refusals and a `fzp:` one read as
+not to be had; a reference read, one whose name hides, anything short of the two fields, a
+field in upper case, and a text cut by its length before the second `/` are not.
+`conversation_view_test`: dan's file with each of the three said so, not fetched, the host told
+`1` with no name or size; `conversations_view_test`: bob's newest of each, the path in a reply,
+said so and in the host's words, and `fzn:file/0303030303030303/12 bill.pdf` shown as written.
+
+**Sabotage for sec 2094's files**, each applied by hand and caught: `attachment-unreadable-unread`
+(attachment_test and both views' tests), `attachment-unreadable-upper-taken` (attachment_test),
+`hidden-file-unreadable-raw` and `hidden-file-unreadable-untold` (both views' tests).
+
+**Left for sec 2094's files:** fuzzypickles to take the hook's new first argument.

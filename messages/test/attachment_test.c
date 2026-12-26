@@ -124,6 +124,36 @@ static void test_what_is_refused(void)
 		CHECK(fzn_attachment_hidden(many, (size_t)n, &h) && h.name_shown_len == FZN_ATTACHMENT_NAME_SHOWN_MAX,
 		      "a name of 32 soft hyphens did not fit its room written out");
 	}
+	/* AND ONE REFUSED FOR ANYTHING ELSE, sec 2094 (fuzzypickles): its scheme
+	 * and two whole fields, and then what is not read -- a leading zero, a
+	 * path, no name -- is a file not to be had, where it was shown as its
+	 * raw text; anything less, or a reference read, is not. */
+	{
+#define UNREADABLE(s) fzn_attachment_unreadable(s, strlen(s))
+		CHECK(UNREADABLE("fzn:file/" ROOT "/" KEY "/012 bill.pdf") && UNREADABLE("fzn:file/" ROOT "/" KEY "/12 ../bill.pdf")
+		              && UNREADABLE("fzn:file/" ROOT "/" KEY "/12") && UNREADABLE("fzn:file/" ROOT "/" KEY "/")
+		              && UNREADABLE("fzp:file/" ROOT "/" KEY "/x"),
+		      "a reference refused for its size or its name was not said as one that cannot be read");
+		CHECK(!UNREADABLE("fzn:file/" ROOT "/" KEY "/10 report.pdf")
+		              && !UNREADABLE("fzn:file/" ROOT "/" KEY "/10 report\xe2\x80\xae" "fdp.xbap"),
+		      "a reference read, or one refused for its name hiding, was said as one that cannot be read");
+		CHECK(!UNREADABLE("fzn:file/") && !UNREADABLE("fzn:file/" ROOT) && !UNREADABLE("fzn:file/" ROOT "/")
+		              && !UNREADABLE("fzn:file/" ROOT "/" KEY) && !UNREADABLE("fzn:file/" ROOT "/" ROOT "0/12 a")
+		              && !UNREADABLE("fzx:file/" ROOT "/" KEY "/12"),
+		      "less than the scheme and two whole fields was said as a reference");
+		/* LOWER CASE, as only a sender writing a reference writes it. */
+#define LOWER_AB "abababababababababababababababababababababababababababababababab"
+#define UPPER_AB "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB"
+		CHECK(UNREADABLE("fzn:file/" LOWER_AB "/" KEY "/012 a") && !UNREADABLE("fzn:file/" UPPER_AB "/" KEY "/012 a")
+		              && !UNREADABLE("fzn:file/" ROOT "/" UPPER_AB "/012 a"),
+		      "a field in upper case was said as a reference");
+#undef LOWER_AB
+#undef UPPER_AB
+		/* ITS LENGTH IS THE TEXT'S: nothing past it read. */
+		CHECK(!fzn_attachment_unreadable("fzn:file/" ROOT "/" KEY "/12", 9u + 64u + 1u + 64u),
+		      "a field cut by the length was read past it");
+#undef UNREADABLE
+	}
 	static const char *const BAD[] = {
 		"fzn:file/",
 		"fzx:file/" ROOT "/" KEY "/1 a",

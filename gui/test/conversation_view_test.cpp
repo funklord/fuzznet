@@ -109,6 +109,9 @@ static int file_unknown;
  * bytes the node writes for it -- a picture, or something that would run;
  * `file_exec` writes it with the executable bit. */
 static char file_name[80] = "holiday.jpg";
+/* WHAT FOLLOWS DAN'S FILE'S TWO FIELDS, as the line escapes it, where set:
+ * a size or a name not read (sec 2094). */
+static char file_tail[80];
 static QByteArray file_bytes("exported bytes");
 static int file_exec;
 /* The file dan sent: its root is 64 hex digits of the number 3. */
@@ -794,8 +797,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 2 0 " BOB ",dan," ID2 ",in,-,1700005800000,1700005800000,1,"
 		                        "fzn:sticker/%064d/%064d/1000/7%%20waving " BOB ",dan," ID1 ",in,-,"
-		                        "1700005700000,1700005700000,1,fzn:file/%064d/%064d/2500000%%20%s\n",
-		                        1, 2, 3, 4, file_name);
+		                        "1700005700000,1700005700000,1,fzn:file/%064d/%064d/%s%s\n",
+		                        1, 2, 3, 4, file_tail[0] ? file_tail : "2500000%20",
+		                        file_tail[0] ? "" : file_name);
 	/* THE FILE, WHOLE HERE once asked for. */
 	/* THE FILE NOT KNOWN YET, its holder away (sec 1551). */
 	if (file_unknown && !strcmp(line, "get file " FILE_ROOT))
@@ -1662,14 +1666,31 @@ int main(int argc, char **argv)
 		last_file[0] = '\0';
 		CHECK(!d.fetch() && !last_file[0], "a file refused for a name that hides was asked for");
 		QString given;
-		d.set_hidden_file_words([&given](const QString &name, quint64 size) {
-			given = QStringLiteral("%1 %2").arg(name).arg(size);
+		d.set_hidden_file_words([&given](fzn_hidden_file_why_t why, const QString &name, quint64 size) {
+			given = QStringLiteral("%1 %2 %3").arg(int(why)).arg(name).arg(size);
 			return QStringLiteral("held back: %1").arg(name);
 		});
 		CHECK(d.refresh() && d.lines().value(0) == "23:48 dan: held back: report<U+202E>fdp.xbap"
-		              && given == "report<U+202E>fdp.xbap 2500000",
-		      "a host's words for a file not to be had were not shown, or not given the name and size");
-		d.set_hidden_file_words([](const QString &, quint64) { return QString(); });
+		              && given == "0 report<U+202E>fdp.xbap 2500000",
+		      "a host's words for a file not to be had were not shown, or not given why, the name and size");
+		/* REFUSED FOR ANYTHING ELSE, sec 2094 (fuzzypickles): a leading zero,
+		 * a path, no name -- each was its raw `fzn:file/...`. Said so, never
+		 * fetched, and the host told it cannot be read, with no name or size. */
+		for (const char *tail : { "012%20bill.pdf", "12%20../bill.pdf", "12" }) {
+			snprintf(file_tail, sizeof file_tail, "%s", tail);
+			given.clear();
+			CHECK(d.refresh() && d.lines().value(0) == "23:48 dan: held back: " && given == "1  0",
+			      "a host was not told a file refused for its size or name cannot be read");
+		}
+		d.set_hidden_file_words(nullptr);
+		CHECK(d.refresh()
+		              && d.lines().value(0) == "23:48 dan: a file, not to be had: what it says of the file cannot be read",
+		      "a file refused for its size or name was not said as one not to be had");
+		d.select_line(0);
+		last_file[0] = '\0';
+		CHECK(!d.fetch() && !last_file[0], "a file refused for having no name was asked for");
+		file_tail[0] = '\0';
+		d.set_hidden_file_words([](fzn_hidden_file_why_t, const QString &, quint64) { return QString(); });
 		CHECK(d.refresh() && d.lines().value(0) == "23:48 dan: a file, not to be had: its name holds signs that do not show",
 		      "a host's empty words did not keep fuzznet's");
 		d.set_hidden_file_words(nullptr);

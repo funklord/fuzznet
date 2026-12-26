@@ -184,6 +184,32 @@ int fzn_attachment_hidden(const char *text, size_t len, fzn_attachment_hidden_t 
 	return 1;
 }
 
+/* `n` lower-case hex digits at `p`, then a `/`: `n` + 1 bytes read, no more. */
+static int lower_hex_field(const char *p, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (!((p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'f')))
+			return 0;
+	return p[n] == '/';
+}
+
+int fzn_attachment_unreadable(const char *text, size_t len)
+{
+	fzn_attachment_t ref;
+	int hiding = 0;
+	const size_t key_at = SCHEME_LEN + 2u * FZN_ATTACHMENT_ROOT_LEN + 1u;
+
+	/* A REFERENCE READ, a file or one whose name hides (sec 2089), is not
+	 * one of these; nor is anything short of its two fields. */
+	if (!text || parse(text, len, &ref, &hiding) || len < key_at + 2u * FZN_ATTACHMENT_KEY_LEN + 1u
+	    || (memcmp(text, SCHEME, SCHEME_LEN) != 0 && memcmp(text, FZP_SCHEME, SCHEME_LEN) != 0))
+		return 0;
+	return lower_hex_field(text + SCHEME_LEN, 2u * FZN_ATTACHMENT_ROOT_LEN)
+	       && lower_hex_field(text + key_at, 2u * FZN_ATTACHMENT_KEY_LEN);
+}
+
 const char *fzn_attachment_kind(const char *name, size_t len)
 {
 	static const struct {

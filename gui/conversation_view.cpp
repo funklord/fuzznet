@@ -4211,7 +4211,7 @@ QList<QPair<QString, QString>> fzn_conversation_view::waiting() const { return m
 
 void fzn_conversation_view::on_waiting_changed(std::function<void()> told) { m_waiting_told = std::move(told); }
 
-void fzn_conversation_view::set_hidden_file_words(std::function<QString(const QString &, quint64)> words)
+void fzn_conversation_view::set_hidden_file_words(fzn_hidden_file_words_t words)
 {
 	m_hidden_file_words = std::move(words);
 }

@@ -578,7 +578,7 @@ void fzn_conversations_view::on_action(std::function<void(const QString &, const
 
 void fzn_conversations_view::set_now(uint32_t utc_s) { m_now = utc_s; }
 
-void fzn_conversations_view::set_hidden_file_words(std::function<QString(const QString &, quint64)> words)
+void fzn_conversations_view::set_hidden_file_words(fzn_hidden_file_words_t words)
 {
 	m_hidden_file_words = std::move(words);
 }

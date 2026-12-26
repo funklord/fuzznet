@@ -73,6 +73,16 @@ typedef struct fzn_attachment_hidden {
  * reference `fzn_attachment_parse` reads included. */
 int fzn_attachment_hidden(const char *text, size_t len, fzn_attachment_hidden_t *out);
 
+/* A REFERENCE REFUSED FOR ANYTHING ELSE, sec 2094: the scheme, `fzn:` or
+ * `fzp:`, then two whole fields of 64 lower-case hex digits each ended by
+ * `/` -- a file's root and key, written as only a sender writing a
+ * reference writes them -- and then what neither `fzn_attachment_parse` nor
+ * `fzn_attachment_hidden` reads: a size with a leading zero, a name that is
+ * a path, no name at all. 1 for such a reference, never a file to open and
+ * no longer shown as its raw text; 0 for anything else, anything less than
+ * the scheme and two whole fields included, which is somebody's words. */
+int fzn_attachment_unreadable(const char *text, size_t len);
+
 /* A FILE'S KIND BY ITS NAME, sec 1574: the media type its extension
  * says, for the common photographs, tunes, videos and documents -- what a
  * library sorts and filters by when a received file enters it, as a

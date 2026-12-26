@@ -31,6 +31,7 @@
 #include "notebook_view.h"
 
 #include "asked.h"
+#include "hidden_file_words.h"
 
 #include <QByteArray>
 #include <QElapsedTimer>
@@ -112,9 +113,12 @@ public:
 	 * hides (sec 2071): its line says "a file, not to be had: its name holds
 	 * signs that do not show" unless the host gives its own words here, from
 	 * the name with each such sign written as `<U+XXXX>` and the size
-	 * claimed; empty words keep fuzznet's. Read when the lines are next drawn
-	 * (`open`, `refresh`). */
-	void set_hidden_file_words(std::function<QString(const QString &name_shown, quint64 size)> words);
+	 * claimed; empty words keep fuzznet's. One refused for anything else,
+	 * its scheme and two key fields whole (sec 2094), says "a file, not to
+	 * be had: what it says of the file cannot be read", the host told
+	 * FZN_HIDDEN_FILE_UNREADABLE with no name or size. Read when the lines
+	 * are next drawn (`open`, `refresh`). */
+	void set_hidden_file_words(fzn_hidden_file_words_t words);
 	bool save_file(const QByteArray &ref, const QString &where);
 	/* A FILE OPENED OR SHARED BY ANOTHER PROGRAM, sec 1991 -- "Open" and
 	 * "Share with an app..." in a file line's menu, and a host's Files page
@@ -507,7 +511,7 @@ private:
 	 * with its conversation, sent in turn after it (sec 2071). */
 	QList<QPair<QString, QString>> m_waiting;
 	std::function<void()> m_waiting_told;
-	std::function<QString(const QString &, quint64)> m_hidden_file_words;
+	fzn_hidden_file_words_t m_hidden_file_words;
 	bool m_waiting_look = false;
 	bool send_after(const QString &conversation, const QString &path);
 	void send_waiting();

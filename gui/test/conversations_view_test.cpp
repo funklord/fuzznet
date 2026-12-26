@@ -51,8 +51,14 @@
 #define HIDING_REF                                                                                       \
 	"0303030303030303030303030303030303030303030303030303030303030303/"                              \
 	"0404040404040404040404040404040404040404040404040404040404040404/10%20report\xe2\x80\xae" "fdp.xbap"
+/* A FILE'S TWO FIELDS, sec 2094. */
+#define UNREAD_FIELDS                                                    \
+	"0303030303030303030303030303030303030303030303030303030303030303/" \
+	"0404040404040404040404040404040404040404040404040404040404040404"
 static int about_line; /* bob's newest: 1 a reaction, 2 a reply, 3 one taken back, 5 an edit,
-                        * 6 a file whose name hides (sec 2089), 7 a reply with one */
+                        * 6 a file whose name hides (sec 2089), 7 a reply with one, 8 a file
+                        * whose size cannot be read (sec 2094), 9 a reply with one whose name is
+                        * a path, 10 one with no name, 11 less than a reference */
 static int checks, failures;
 
 #define CHECK(cond, what)                                                                            \
@@ -268,6 +274,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        : about_line == 5 ? "fzn:edit/00112233445566778899aabbccddeeff%20at%209%20then"
 		                        : about_line == 6 ? "fzn:file/" HIDING_REF
 		                        : about_line == 7 ? "fzn:reply/00112233445566778899aabbccddeeff%20fzn:file/" HIDING_REF
+		                        : about_line == 8 ? "fzn:file/" UNREAD_FIELDS "/012%20bill.pdf"
+		                        : about_line == 9 ? "fzn:reply/00112233445566778899aabbccddeeff%20fzn:file/" UNREAD_FIELDS
+		                                            "/12%20../bill.pdf"
+		                        : about_line == 10 ? "fzn:file/" UNREAD_FIELDS "/12"
+		                        : about_line == 11 ? "fzn:file/0303030303030303/12%20bill.pdf"
 		                                          : "fzn:react/00112233445566778899aabbccddeeff");
 	/* DAN'S MISSED CALL AT 23:30, his newest (sec 1270). */
 	if (!strcmp(line, "list message newest") && called)
@@ -410,16 +421,36 @@ int main(int argc, char **argv)
 	      "a reply with a file refused for a name that hides was shown as its reference in the list");
 	{
 		QString given;
-		v.set_hidden_file_words([&given](const QString &name, quint64 size) {
-			given = QStringLiteral("%1 %2").arg(name).arg(size);
+		v.set_hidden_file_words([&given](fzn_hidden_file_why_t why, const QString &name, quint64 size) {
+			given = QStringLiteral("%1 %2 %3").arg(int(why)).arg(name).arg(size);
 			return QStringLiteral("held back: %1").arg(name);
 		});
 		about_line = 6;
 		CHECK(v.refresh() && v.shown().value(1) == "  bob -- held back: report<U+202E>fdp.xbap -- 23:50 (2 unread)"
-		              && given == "report<U+202E>fdp.xbap 10",
-		      "a host's words for a file not to be had were not shown in the list, or not given its name and size");
+		              && given == "0 report<U+202E>fdp.xbap 10",
+		      "a host's words for a file not to be had were not shown in the list, or not given why, its name and size");
+		/* REFUSED FOR ANYTHING ELSE, sec 2094 (fuzzypickles): the host told it
+		 * cannot be read, with no name or size. */
+		for (int line : { 8, 9, 10 }) {
+			about_line = line;
+			given.clear();
+			CHECK(v.refresh() && v.shown().value(1) == "  bob -- held back:  -- 23:50 (2 unread)" && given == "1  0",
+			      "a host was not told a file in the list refused for its size or name cannot be read");
+		}
 		v.set_hidden_file_words(nullptr);
 	}
+	/* AND IN FUZZNET'S WORDS: a leading zero, a path in a reply, no name -- each
+	 * was its raw `fzn:file/...`; less than the two fields is somebody's words. */
+	for (int line : { 8, 9, 10 }) {
+		about_line = line;
+		CHECK(v.refresh()
+		              && v.shown().value(1)
+		                         == "  bob -- a file, not to be had: what it says of the file cannot be read -- 23:50 (2 unread)",
+		      "a file refused for its size or name was shown as its reference in the list");
+	}
+	about_line = 11;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- fzn:file/0303030303030303/12 bill.pdf -- 23:50 (2 unread)",
+	      "less than a file's two fields was not shown as written");
 	about_line = 0;
 	/* WHAT WAITS TO BE SENT, sec 1766, before what was last said: its words, or
 	 * that there is one where it is long; a note's draft is none of these. */
