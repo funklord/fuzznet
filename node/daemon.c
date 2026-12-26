@@ -49026,6 +49026,11 @@ typedef struct weighed {
 	uint64_t stored_max, moved_max;
 } weighed_t;
 
+/* SUMS THAT STOP AT THE TOP, for every weighing: the logs' (with log files) and the rest. */
+static inline uint64_t sat_add(uint64_t a, uint64_t b) { return UINT64_MAX - a < b ? UINT64_MAX : a + b; }
+
+static inline uint64_t sat_mul(uint64_t a, uint64_t b) { return b && a > UINT64_MAX / b ? UINT64_MAX : a * b; }
+
 #ifdef FZN_LOG_FILE_ON
 /* ONE HOST'S SERIES SUMMED: every program of every directory a rule reaches, and what comes in
  * a day for the copies kept. */
@@ -49034,9 +49039,6 @@ struct weigh_sum {
 	int bound;
 };
 
-static uint64_t sat_add(uint64_t a, uint64_t b) { return UINT64_MAX - a < b ? UINT64_MAX : a + b; }
-
-static uint64_t sat_mul(uint64_t a, uint64_t b) { return b && a > UINT64_MAX / b ? UINT64_MAX : a * b; }
 
 static void weigh_add(struct weigh_sum *sum, const fzn_retain_weight_t *w, uint64_t times)
 {
@@ -49096,6 +49098,7 @@ static int weigh_rule(int estate, const fzn_retain_rule_t *rule, weighed_t *out,
 	fzn_setting_rank_t rank;
 	size_t len = 0;
 
+	(void)in_force; /* read only where logs are kept in files */
 	memset(out, 0, sizeof(*out));
 	out->data = (unsigned)rule->data;
 	out->hosts = out->machines = 1u;
