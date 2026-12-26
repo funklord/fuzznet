@@ -106345,8 +106345,8 @@ waits in turn no more; the in-turn accounting still serves the grants' push, the
 rebase, which that test's estate does not exercise each round. See Left.
 
 **Left:**
-- `live_rule_load` c contradicts secs 2099 and 2102, which count pushes for a rule at both ends;
-  the test or the counting is wrong, and it is not this section's.
+- `live_rule_load` c contradicted secs 2099 and 2102: the test was wrong, closed by sec 2118 --
+  each way alone, and a phase f for pushes.
 - A test that catches `round-parts-wait-in-turn-as-own` again: a step that waits in turn every
   round of a live estate, made late by a fault knob as M2's digest is.
 - Fewer trips a peer (sec 2108's second item): the four kinds' buckets asked in one message. Now
@@ -106359,3 +106359,50 @@ rebase, which that test's estate does not exercise each round. See Left.
 - Every member now asks the root's host at the same moment; at 12 hosts on a loaded ml350 the
   root's chain was the slowest, 2.4-3.2 s. Spreading the root's host over the pass, or resting it
   more turns (sec 2075), if it shows at real sizes.
+
+## 2118. live_rule_load takes each way alone, a refused item asked again, a round's parts tested apart, 2026-12-26 {#rule-load-each-way}
+
+Status:  settled 2026-12-26
+Decides: rule-load-each-way
+
+### live_rule_load: the test was wrong, not the counting
+
+`tool/live_rule_load.py` failed at c in 3 of 3 runs at sec 2116 and at its parent (sec 2116,
+Left). Its c, written with sec 2068, said that nothing of one rule is counted against another:
+at A, B's rule asked and stored nothing; A's own rule served nothing of B's pulls; at B, A's rule
+asked and stored nothing. That held while a log copy reached a host only by its own fetch. Since
+secs 2099 and 2102 a copy may come by the other host's push, and a push is counted for the rule
+that takes it at both ends: served at the receiver, asks and bytes at the pusher. So with both
+ways on, B's pushes of its log to A were served for A's rule at A, and A's pushes to B were
+asks for B's rule at A -- what those sections decided, and what c forbade. Which round came
+first after a segment closed decided the way a copy took; b failed the same way when every copy
+came by push (A, the pusher, serves nothing). **The counting is as secs 2099 and 2102 say; the
+test predated them and was never run against them.**
+
+**How it went unseen.** live_rule_load is in `make livecheck-faults`, as it has been since sec
+2068; nothing is missing from a list. Secs 2099 and 2102 each ran `live_rule_budget` and the
+unit tests, the tests of their own sections, and not `livecheck-faults` whole (the long target),
+so a script of the same counting beside it was not run when the counting changed. Its check was
+timing-dependent besides, so a run of it then might have passed.
+
+**Changed** (`tool/live_rule_load.py`): a to e run with each log fetched alone
+(`FZN_TUNE_LOG_ROUTE` 1), as `live_rule_budget` a to h have since sec 2099 -- the way b and c were
+written for, so c's separation holds exactly. A new f takes the other way: both started again
+pushing alone (route 2), and counted from there, A's pushes are asks and bytes up for B's rule at
+A and served bytes for it at B, and still nothing of one rule is another's -- at A B's rule
+serves and stores nothing more and A's own asks nothing more; at B B's rule asks nothing more and
+A's serves and stores nothing more. b gains a check: B's rule received no fewer bytes than it
+stored, since every request of a fetch carries the rule (it was "asks at least one", which the
+first request of a fetch alone satisfied).
+
+*Rejected:* c loosened to allow what pushes count -- with both ways on, which counts a run
+produced would still depend on timing, and the check would say little; the counting changed to
+fit c -- it would undo secs 2099 and 2102.
+
+**Measured** (the ml350, load 45-60): 16 of 16 passed a to f, in two rounds of 8 side by side (the
+second with b's new check, B's rule receiving 5.0-11.7 KB for 4.7-10.9 KB stored), each run about
+25 s.
+Sabotage, each applied by hand: `reconcile-rule-not-carried` now caught at b in 3 of 3 (B's rule
+stored 4.7-7.8 KB and was counted 145-241 bytes received; with both ways on and b's old check it
+passed 3 of 3 here, the weakness sec 2116 noted); `daemon-rule-not-carried` at b, 2 of 2;
+`daemon-push-not-counted-for-rule` and `daemon-pushed-not-counted` at f, 3 of 3 each.

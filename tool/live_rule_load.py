@@ -11,7 +11,8 @@ of the other's log -- A's `keep * copy count 50`, B's `keep * copy count 40`
     b  A grants B retention; B pulls A's packed segments under its rule: at
        B that rule has asked, received and stored bytes, and at A, which
        answered, the same rule's id has served requests and sent bytes --
-       one rule's load read at both ends, by one id
+       one rule's load read at both ends, by one id; and no fewer bytes
+       received for it than it stored, every request of a fetch carrying it
     c  and nothing of one rule is another's: A's rule at A has asked and
        stored nothing for B's pulls, B's rule at A has stored nothing, and
        at B nothing is counted against A's rule but what it served
@@ -19,6 +20,19 @@ of the other's log -- A's `keep * copy count 50`, B's `keep * copy count 40`
        them still: the counts are kept across a restart
     e  the command line's `rule-load --estate` at A sums B's rule over both
        hosts, and names it held on two
+    f  both started again pushing their logs and fetching none: A's pushes
+       are counted for B's rule at both ends -- asks at A, the pusher, as
+       B names the rule in its answers (sec 2102), and served at B, which
+       took them (sec 2099) -- and still nothing of one rule is another's:
+       at A B's rule serves and stores nothing more and A's own asks
+       nothing more, at B B's rule asks nothing more and A's serves and
+       stores nothing more
+
+Through a to e each host only fetches the other's log (FZN_TUNE_LOG_ROUTE 1),
+the way b and c were written for (sec 2068): a copy pushed is counted for
+the rule that takes it at both ends since secs 2099 and 2102, so with both
+ways at once which host counted what for which rule depended on which round
+came first after a segment closed (sec 2118). f takes the other way alone.
 
 At a fuzznet without the counting, phase a is answered as a verb it does not
 know.
@@ -91,6 +105,8 @@ def main(argv):
 	port = {"a": str(base), "b": str(base + 1)}
 	rule = {"a": RULE_A, "b": RULE_B}
 	os.environ["FZN_TUNE_PULL_EVERY"] = ROUND_S
+	# EACH LOG FETCHED, NONE PUSHED, through a to e: the way known, sec 2118.
+	os.environ["FZN_TUNE_LOG_ROUTE"] = "1"
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -190,6 +206,11 @@ def main(argv):
 			if cls != "retain" or tot["asks"] < 1 or tot["down"] <= 0 or tot["up"] <= 0 or tot["stored"] <= 0 \
 			   or day["down"] != tot["down"]:
 				raise failed("b: B's rule %s at B: %r, %r" % (rid, cls, tot))
+			# EVERY BYTE KEPT CAME DOWN IN AN ANSWER FOR IT: each request of a fetch
+			# carries the rule, its first and those resumed from an answer alike.
+			if tot["down"] < tot["stored"]:
+				raise failed("b: B's rule %s stored %d bytes and was counted only %d received: a fetch's "
+				             "later requests asked for no rule: %r" % (rid, tot["stored"], tot["down"], tot))
 			served = [v for v in at_a.values() if v[0] == rid]
 			if not served or served[0][3]["served"] < 1 or served[0][3]["served_out"] <= 0 \
 			   or served[0][3]["served_in"] <= 0:
@@ -246,6 +267,52 @@ def main(argv):
 				                (here.stdout + here.stderr)[-300:], there.returncode,
 				                (there.stdout + there.stderr)[-300:], said("a", "rrpc ruleload")[:500]))
 			print("livecheck: e: rule-load --estate at A: %s" % mine[0])
+
+			# f: every copy pushed, none fetched: A's pushes counted for B's
+			# rule at both ends, and nothing of one rule another's.
+			started.pop("b").stop()
+			started.pop("a").stop()
+			os.environ["FZN_TUNE_LOG_ROUTE"] = "2"
+			up("a", "a-pushing").wait_for(ROUND_DONE_RE, "A's first round, pushing")
+			up("b", "b-pushing")
+
+			def totals(who, of):
+				got = [v for v in rules(socks[who], who).values() if v[0] == of]
+				return got[0][3] if got else dict.fromkeys(COUNTS, 0)
+
+			def grown(before, after):
+				return {k: after[k] - before[k] for k in COUNTS}
+
+			# A'S OWN RULE, which has fetched B's copies by now: the other
+			# side of every check below.
+			polled(lambda: RULE_A in rules(socks["a"], "a"), "f: A has no row for its own rule %r: %r"
+			       % (RULE_A, said("a", "list rule-load")[:600]))
+			a_id = rules(socks["a"], "a")[RULE_A][0]
+			then = {("a", rid): totals("a", rid), ("b", rid): totals("b", rid)}
+			then[("a", a_id)] = totals("a", a_id)
+			then[("b", a_id)] = totals("b", a_id)
+
+			def pushes_counted():
+				return grown(then[("a", rid)], totals("a", rid))["asks"] > 0 \
+				       and grown(then[("b", rid)], totals("b", rid))["served"] > 0
+
+			polled(pushes_counted, "f: A's pushes not counted for B's rule at both ends: at A %r, at B %r"
+			       % (totals("a", rid), totals("b", rid)))
+			now = {k: grown(v, totals(*k)) for k, v in then.items()}
+			at_a_b, at_b_b = now[("a", rid)], now[("b", rid)]
+			if at_a_b["up"] <= 0 or at_a_b["down"] <= 0 or at_a_b["served"] or at_a_b["stored"]:
+				raise failed("f: at A, the pusher, B's rule grew by %r: asks and bytes moved, and nothing "
+				             "served or stored, were wanted" % at_a_b)
+			if at_b_b["asks"] or at_b_b["served_out"] <= 0 or at_b_b["served_in"] <= 0:
+				raise failed("f: at B, which took the pushes, B's rule grew by %r: served bytes, and no "
+				             "asks, were wanted" % at_b_b)
+			if now[("a", a_id)]["asks"]:
+				raise failed("f: A counted its pushing against its own rule: %r" % now[("a", a_id)])
+			if now[("b", a_id)]["served"] or now[("b", a_id)]["stored"]:
+				raise failed("f: B counted A's pushes against A's rule: %r" % now[("b", a_id)])
+			print("livecheck: f: A's pushes counted for B's rule %s: %d asks, %d bytes out at A; %d "
+			      "served, %d bytes in at B; nothing against A's rule %s"
+			      % (rid, at_a_b["asks"], at_a_b["up"], at_b_b["served"], at_b_b["served_in"], a_id))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):
@@ -274,8 +341,8 @@ def main(argv):
 					if alive:
 						print("livecheck: FAILED -- daemon %d outlived its phase" % pid)
 						return 1
-	print("livecheck: each rule's load is counted against it, at both ends, kept, and summed "
-	      "over the estate")
+	print("livecheck: each rule's load is counted against it, at both ends, fetched or pushed, kept, "
+	      "and summed over the estate")
 	return 0
 
 
