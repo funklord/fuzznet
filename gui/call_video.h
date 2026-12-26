@@ -66,6 +66,8 @@ public:
 	bool attach(int fd, const QString &id);
 	void stop();
 	bool running() const;
+	/* The call whose picture is carried, or was last. */
+	QString id() const { return m_id; }
 	QString trouble() const { return m_trouble; }
 
 	/* THE PICTURE TO SHOW, as it arrives: one participant's -- the one first

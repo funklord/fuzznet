@@ -31740,6 +31740,13 @@ SABOTAGES = [
 		"a way chosen where there is none to choose, and logged as not had; call_bar_test -- sec 2112",
 	),
 	(
+		"call-bar-camera-outlives-call",
+		"gui/call_bar.cpp",
+		"\tif (m_camera->isChecked() && m_camera_call != id) {\n",
+		"\tif (0 && m_camera->isChecked() && m_camera_call != id) {\n",
+		"a camera turned on in one call is on in the next answered over it, unasked; call_bar_test -- sec 2113",
+	),
+	(
 		"call-sound-mute-ignored",
 		"local/call_sound.c",
 		"\t\ts->pending[s->pending_n++] = s->muted ? 0 : pcm[i];\n",

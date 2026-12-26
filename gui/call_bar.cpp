@@ -167,6 +167,19 @@ void fzn_call_bar::carry(const QString &id, bool up)
 		(void)m_audio->start(id);
 	else
 		m_audio->look_again();
+	/* THE CAMERA IS ONE CALL'S, sec 2113: turned on in one call and
+	 * another answered over it, the camera was on in the new one unasked
+	 * -- "Stop camera", this end's picture up (fuzzypickles, Android 16)
+	 * -- the button's state and the picture's wish both outliving their
+	 * call. Off here as another call comes up; a video call turns it on
+	 * again below, once, as each does. And the picture's channel is the
+	 * new call's. */
+	if (m_camera->isChecked() && m_camera_call != id) {
+		log(tr("The camera was on for another call: it is off for this one until asked for."));
+		set_camera(false);
+	}
+	if (m_video && m_video->running() && m_video->id() != id)
+		m_video->stop();
 	if (m_video && !m_video->running())
 		(void)m_video->start(id);
 }
@@ -728,6 +741,7 @@ void fzn_call_bar::set_camera(bool on)
 	m_camera->setChecked(on);
 	m_camera->blockSignals(false);
 	m_camera->setText(on ? tr("Stop camera") : tr("Camera"));
+	m_camera_call = on ? m_up_id : QString();
 	show_pictures();
 }
 

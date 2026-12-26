@@ -195,6 +195,9 @@ private:
 	 * on once already, as video calls start with it. */
 	QHash<QString, QString> m_rung;
 	QHash<QString, bool> m_camera_begun;
+	/* THE CALL THE CAMERA WAS TURNED ON FOR (sec 2113): another call is
+	 * not sent this one's picture unasked. */
+	QString m_camera_call;
 	/* THE CALL WHOSE SPEAKER WAS CHOSEN FOR IT, once, as it came up. */
 	QString m_speaker_begun;
 	std::function<void(const QString &)> m_log_told;

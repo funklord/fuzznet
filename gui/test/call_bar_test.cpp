@@ -648,6 +648,37 @@ int main(int argc, char **argv)
 		thin.refresh();
 	}
 
+	/* THE CAMERA OF THE CALL BEFORE, sec 2113: on in a video call with bob,
+	 * an audio call from cleo answered over it -- bob's ended -- and the
+	 * camera was on in cleo's unasked, "Stop camera" (fuzzypickles,
+	 * Android 16). It starts off there; a video call after it starts with
+	 * it on, as each does. No channel opens (no node at the socket), so no
+	 * camera is opened either. */
+	{
+		fzn_call_bar seen(node, nullptr, QStringLiteral("/nonexistent"));
+
+		seen.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		seen.set_now(NOW);
+		second_up = 0;
+		snprintf(live, sizeof live, "1 " IN ",up,3," BOB);
+		ended_in[0] = ended_second[0] = '\0';
+		CHECK(seen.refresh() && seen.buttons().contains("Stop camera"), "fixture: a video call up, its camera on");
+		snprintf(live, sizeof live, "2 " IN ",up,3," BOB " " SECOND ",ringing-in,1," CLEO);
+		seen.refresh();
+		CHECK(seen.answer() && seen.up_id() == SECOND && seen.buttons().contains("Camera")
+		              && !seen.buttons().contains("Stop camera") && !seen.own_picture_shown(),
+		      "the camera of the call before was on in an audio call answered over it");
+		snprintf(live, sizeof live, "0");
+		snprintf(ended_second, sizeof ended_second, "ended");
+		seen.refresh();
+		snprintf(live, sizeof live, "1 " OUT ",up,3," BOB);
+		ended_out[0] = '\0';
+		CHECK(seen.refresh() && seen.buttons().contains("Stop camera"), "a video call after it did not start with the camera on");
+		snprintf(live, sizeof live, "0");
+		seen.set_now(NOW + 100u);
+		seen.refresh();
+	}
+
 	/* THE CALL OVER, HEARD BY ITS SOUND FIRST, sec 2109: the node refuses
 	 * its frames "the call ended" before the bar has refreshed, and the
 	 * bar is told, says the ending and carries nothing. */

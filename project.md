@@ -105988,3 +105988,39 @@ android-26, 28 and 35 against the Qt 6.12 Android kit, the reading in it.
 **Left:** fuzzypickles to see no Speaker on the emulators and a tablet, and Speaker on a phone
 with an earpiece; untested on a device. Whether an Android 9 to 11 phone lists its earpiece in
 `getDevices` outputs is the platform's word, not measured here.
+
+## 2113. The camera is one call's: off in the next call answered over it, 2026-12-26 {#call-camera-per-call}
+
+Status:  settled 2026-12-26
+Decides: call-camera-per-call
+
+**From fuzzypickles, 2026-12-26 15:06Z** (Android 16): the camera turned on in one call, an audio
+call from somebody else answered over it, and the camera was on in the new call unasked -- "Stop
+camera", their own picture up; they saw no picture arrive at the other end.
+
+**Where it outlived its call**, two places. The bar's Camera button stayed checked: `refresh`
+turned the camera off only with no call up, and turned it on once per video call, so a call up
+after another never asked whether the camera was this call's. And `call_video` keeps a wish for
+the camera (`m_camera_wanted`) that turns it on with the next channel opened -- the next call's,
+too. Beside it, the picture's channel was started only where none ran, so one still open for the
+call before was kept for the new one.
+
+**Now the camera belongs to the call it was turned on for** (`m_camera_call`, set by
+`set_camera`). As another call comes up (`carry`), a camera on for a different call is turned
+off -- the button, the wish and this end's picture -- and logged ("The camera was on for another
+call: it is off for this one until asked for."); a channel open for the call before is closed
+and the new call's opened (`call_video::id`). A video call still starts with the camera on, once,
+as each does (sec 1491); an audio call starts with it off.
+
+*Rejected:* clearing the wish in `call_video` at each `start` (a host may ask for the camera
+before the channel opens, which `set_camera` documents); keeping the camera on across an "end and
+answer" because the person had it on (nobody answering a call of sound expects to be seen).
+
+**Tests.** `call_bar_test`: a video call with bob up, its camera on; cleo's audio call answered
+over it, bob's ended: "Camera", not "Stop camera", no own picture; then a video call: "Stop
+camera" again. No channel opens there (no node at the socket), so no camera is opened. Sabotage,
+applied by hand and caught: `call-bar-camera-outlives-call` (call_bar_test). `call_bar.cpp` and
+`call_video.cpp` compile under the NDK r27 clang at android-26, 28 and 35 against the Qt 6.12
+Android kit (call_video's one warning, `QImage::mirrored` deprecated in 6.12, is from before).
+
+**Left:** fuzzypickles to walk it: camera on in one call, an audio call answered over it.
