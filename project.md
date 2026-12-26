@@ -105260,3 +105260,36 @@ VOICE_COMMUNICATION and mode IN_COMMUNICATION, the volume keys the call's volume
 moving the sound; `MODIFY_AUDIO_SETTINGS` in their manifest; their ask, if it is not the
 socket's, callable from the sound's thread. The picture (`call_video`) still runs on the
 window's thread.
+
+## 2101. Answer over a call up, at a phone's width, says what it ends above the buttons, 2026-12-26 {#answer-ends-phone}
+
+Status:  settled 2026-12-26
+Decides: answer-ends-phone
+
+**From fuzzypickles, 2026-12-26 10:26Z** (Android 13, the walk of sec 2100): on the ringing screen
+with a call up, "Answer and end the call with bo" was cut at both ends of its button in an upright
+window 1080 dots wide at 420 dpi -- 411 of Qt's logical pixels -- and Decline was squeezed to a
+quarter of the width; a longer name cut more. The bar asked 469 pixels for that line in the test
+below, and a phone's window does not grow.
+
+**At a phone's width** (`fzn_phone_layout`, under 600, or as a host pins it; sec 1271) the bar now
+says what Answer ends as a sentence of its own above Decline and Answer -- "Answering ends the
+call with bo." or "... in cabin." (`call_bar_ending`, word-wrapped) -- and the button says
+"Answer". At a desktop's width the button says it all as before (sec 1491's "end and answer"
+words). The bar reads the width at each resize and is watched with `fzn_phone_layout_watch`, so
+a pin reaches it at once. *Rejected:* the words on two lines inside the button (a QPushButton
+does not wrap, and a hand-drawn two-line button would leave the bar's other buttons unlike it);
+the short button at every width (the desktop's button said what it does and fit).
+
+**The bar's own test is now at a desktop's width** (900): it shows itself as a window of its own,
+which before was as narrow as its words -- a phone's layout once there is one.
+
+**Tests.** `call_bar_test`: cleo ringing as a screen over the call with bob, at 411 wide: the bar
+asks no more than 411, no button narrower than its words, Answer saying "Answer" and the
+sentence above it; widened to 900, the button says "Answer and end the call with bob" and the
+sentence is gone. Without the change the bar asked 469 of 411 and the check failed.
+
+**Sabotage for sec 2101**, each applied by hand and caught by call_bar_test:
+`call-bar-phone-answer-long`, `call-bar-phone-width-unread`.
+
+**Left for sec 2101:** fuzzypickles to look at it on the phone at 420 dpi with a long name.

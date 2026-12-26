@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QImage>
+#include <QLabel>
 #include <QList>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -134,6 +135,10 @@ int main(int argc, char **argv)
 	}
 	fzn_call_bar bar(node, nullptr);
 
+	/* A DESKTOP'S WIDTH: the bar shows itself, here a window of its own,
+	 * which would otherwise be as narrow as its words -- a phone's layout
+	 * (sec 2101), tried on its own below. */
+	bar.resize(900, 120);
 	bar.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
 	bar.set_now(NOW);
 	CHECK(bar.refresh() && bar.isHidden() && bar.said().isEmpty(), "the bar showed with no call");
@@ -458,6 +463,48 @@ int main(int argc, char **argv)
 		snprintf(ended_in, sizeof ended_in, "hung-up");
 		seen_bar.refresh();
 		CHECK(!seen_bar.picture_shown(), "the picture stayed once the call was gone");
+	}
+
+	/* ANSWER OVER A CALL UP AT A PHONE'S WIDTH, sec 2101: 1080 dots at
+	 * 420 dpi is 411 wide, and "Answer and end the call with bob" was cut
+	 * at both ends of its button on the ringing screen, Decline squeezed.
+	 * There, what it ends is said above the buttons and the button says
+	 * Answer, every button as wide as its words; at a desktop's width the
+	 * button says it all again. */
+	{
+		fzn_call_bar narrow(node, nullptr);
+
+		narrow.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		narrow.set_screen(true);
+		snprintf(live, sizeof live, "2 " IN ",up,1," BOB " " SECOND ",ringing-in,1," CLEO);
+		ended_in[0] = ended_second[0] = '\0';
+		narrow.resize(411, 760);
+		narrow.show();
+		QCoreApplication::processEvents();
+		CHECK(narrow.refresh() && narrow.screen(), "fixture: cleo ringing as a screen over the call with bob");
+		QCoreApplication::processEvents();
+		{
+			QStringList cut;
+			for (QPushButton *b : narrow.findChildren<QPushButton *>())
+				if (b->isVisible() && b->width() < b->sizeHint().width())
+					cut << QStringLiteral("%1 (%2 of %3)").arg(b->text()).arg(b->width()).arg(b->sizeHint().width());
+			const QLabel *ending = narrow.findChild<QLabel *>("call_bar_ending");
+			/* A PHONE'S WINDOW DOES NOT GROW: the bar has to fit in it. */
+			if (narrow.minimumSizeHint().width() > 411)
+				cut << QStringLiteral("the bar wants %1 of 411").arg(narrow.minimumSizeHint().width());
+			CHECK(cut.isEmpty() && narrow.buttons().contains("Answer") && ending && ending->isVisible()
+			              && ending->text() == "Answering ends the call with bob.",
+			      qPrintable("at a phone's width a button was cut, or what Answer ends not said above it: "
+			                 + cut.join(", ")));
+		}
+		narrow.resize(900, 400);
+		QCoreApplication::processEvents();
+		CHECK(narrow.buttons().contains("Answer and end the call with bob")
+		              && !narrow.findChild<QLabel *>("call_bar_ending")->isVisible(),
+		      "at a desktop's width Answer did not say what it ends on its button");
+		narrow.hide();
+		snprintf(live, sizeof live, "0");
+		narrow.refresh();
 	}
 
 	/* A MICROPHONE ALLOWED DURING THE CALL, sec 2100: refused, the bar says

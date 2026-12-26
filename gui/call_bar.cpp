@@ -5,6 +5,7 @@
 #include "clock_words.h"
 #include "call_video.h"
 #include "rpc_ask.h"
+#include "phone_layout.h"
 
 #include <QByteArray>
 #include <QBoxLayout>
@@ -13,6 +14,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTimer>
 
 #include <string.h>
@@ -80,10 +82,18 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_row->addWidget(m_said, 1);
 	/* DECLINE ON THE LEFT, ANSWER ON THE RIGHT, as a phone's own dialer
 	 * has them -- side by side in the bar and on the screen alike. */
+	/* WHAT ANSWER ENDS, above the two at a phone's width (sec 2101). */
+	m_ending = fzn_plain_label(this);
+	m_ending->setObjectName(QStringLiteral("call_bar_ending"));
+	m_ending->setWordWrap(true);
+	m_ending->hide();
+	auto *choosing = new QVBoxLayout;
+	choosing->addWidget(m_ending);
 	auto *choose = new QHBoxLayout;
 	choose->addWidget(m_decline);
 	choose->addWidget(m_answer);
-	m_row->addLayout(choose);
+	choosing->addLayout(choose);
+	m_row->addLayout(choosing);
 	for (QPushButton *b : { m_mute, m_speaker, m_camera, m_hang_up })
 		m_row->addWidget(b);
 	connect(m_answer, &QPushButton::clicked, [this]() { answer(); });
@@ -112,6 +122,7 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	 * list calls left every button showing over an empty window. */
 	for (QPushButton *b : { m_answer, m_decline, m_mute, m_speaker, m_camera, m_hang_up })
 		b->hide();
+	fzn_phone_layout_watch(this);
 	refresh();
 }
 
@@ -329,7 +340,7 @@ bool fzn_call_bar::refresh()
 	 * ringing here, and Answer says it ends the one up. */
 	m_answer->setVisible(m_state == FZN_RPC_RINGING_IN);
 	m_decline->setVisible(m_state == FZN_RPC_RINGING_IN);
-	m_answer->setText(m_state == FZN_RPC_RINGING_IN && up ? answer_ending(m_seen.value(m_up_id)) : tr("Answer"));
+	say_answer();
 	m_mute->setVisible(up != nullptr);
 	m_speaker->setVisible(up && m_audio->can_choose_speaker());
 	m_camera->setVisible(up && m_video);
@@ -353,6 +364,35 @@ QString fzn_call_bar::answer_ending(const seen &up)
 {
 	return up.group.isEmpty() ? tr("Answer and end the call with %1").arg(up.who)
 	                          : tr("Answer and end the call in %1").arg(up.group);
+}
+
+/* AT A PHONE'S WIDTH, said as a sentence of its own: "Answer and end the
+ * call with bo" on its button was cut at both ends in 411 dp and Decline
+ * squeezed to a quarter (fuzzypickles, Android 13, sec 2101). */
+QString fzn_call_bar::answer_ends(const seen &up)
+{
+	return up.group.isEmpty() ? tr("Answering ends the call with %1.").arg(up.who)
+	                          : tr("Answering ends the call in %1.").arg(up.group);
+}
+
+void fzn_call_bar::say_answer()
+{
+	const bool ending = m_state == FZN_RPC_RINGING_IN && !m_up_id.isEmpty();
+	const seen up = m_seen.value(m_up_id);
+
+	m_answer->setText(ending && !m_phone ? answer_ending(up) : tr("Answer"));
+	m_ending->setText(ending && m_phone ? answer_ends(up) : QString());
+	m_ending->setVisible(ending && m_phone);
+}
+
+void fzn_call_bar::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	const bool phone = fzn_phone_layout(event->size().width());
+	if (phone != m_phone) {
+		m_phone = phone;
+		say_answer();
+	}
 }
 
 /* THE CALL UP `id` IN WORDS: how long, and how this end is heard and what

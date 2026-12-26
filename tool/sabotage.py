@@ -31523,6 +31523,20 @@ SABOTAGES = [
 		"a video call starts on the earpiece, the phone held away from the ear; call_bar_test -- sec 2100",
 	),
 	(
+		"call-bar-phone-answer-long",
+		"gui/call_bar.cpp",
+		"\tm_answer->setText(ending && !m_phone ? answer_ending(up) : tr(\"Answer\"));\n",
+		"\tm_answer->setText(ending ? answer_ending(up) : tr(\"Answer\"));\n",
+		"at a phone's width Answer over a call up is cut at both ends of its button; call_bar_test -- sec 2101",
+	),
+	(
+		"call-bar-phone-width-unread",
+		"gui/call_bar.cpp",
+		"\t\tm_phone = phone;\n\t\tsay_answer();\n",
+		"\t\tm_phone = phone;\n",
+		"Answer keeps the words of the width before until the next refresh; call_bar_test -- sec 2101",
+	),
+	(
 		"call-bar-speaker-not-offered",
 		"gui/call_bar.cpp",
 		"\tm_speaker->setVisible(up && m_audio->can_choose_speaker());\n",

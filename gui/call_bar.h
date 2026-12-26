@@ -133,6 +133,11 @@ public:
 	bool picture_shown() const;
 	bool own_picture_shown() const;
 
+protected:
+	/* A PHONE'S WIDTH, sec 2101: Answer over a call up says what it ends
+	 * in a line of its own above the buttons, the button only "Answer". */
+	void resizeEvent(QResizeEvent *event) override;
+
 private:
 	uint32_t now() const;
 	bool respond(const char *what, int state);
@@ -175,6 +180,12 @@ private:
 	};
 	QHash<QString, seen> m_seen;
 	static QString answer_ending(const seen &up);
+	static QString answer_ends(const seen &up);
+	/* WHAT ANSWER SAYS, at the width now: on a phone's the ending in
+	 * `m_ending` above the buttons, at a desktop's on the button. */
+	void say_answer();
+	bool m_phone = false;
+	QLabel *m_ending;
 	/* Whom this window rang, by call; the calls whose camera was turned
 	 * on once already, as video calls start with it. */
 	QHash<QString, QString> m_rung;
