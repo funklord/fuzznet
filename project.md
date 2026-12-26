@@ -104017,3 +104017,28 @@ escaped or let hide, and the hostup word left escaped.
 
 **Told**: fuzzypickles, netcfgd and diskcfgd, that a setting's value may now be UTF-8 -- the
 integrator's to send.
+
+## 2091. The catalog's journal builds where there is no fanotify, 2026-12-26 {#catalog-journal-no-fanotify}
+
+Status:  settled 2026-12-26
+Decides: catalog-journal-no-fanotify
+
+netcfgd's phone node, built with the NDK (27.2, API 28, x86_64 and arm64),
+stopped building at 6f4e3748: the node's objects gained
+`file_catalog/journal.o` (sec 2083), and `file_catalog/journal.c` included
+`<sys/fanotify.h>`, which Android's C library does not have. Their build
+leaves the catalog out (`FZN_CATALOG=0`) and still links the node's shelf, so
+the file has to compile there.
+
+The journal now includes `<sys/fanotify.h>` only where `__has_include` finds
+it (`FZN_CATALOG_FANOTIFY`). Without it the fanotify arm is not compiled: the
+watcher hears by inotify alone, and a watch that insists on fanotify is
+refused with a log entry that says this build has none. Checked by compiling
+the file with the NDK's clang for x86_64 and aarch64 at API 28 (the file
+before the change fails there with the same error netcfgd met), and the
+inotify-only arm with gcc, warnings on, by forcing the guard off.
+
+Rejected: leaving `journal.o` out of the node's objects when `FZN_CATALOG=0`.
+The daemon starts watchers from a host setting (sec 2083) and the call would
+need its own guard at each use; one guard in the one file that names the
+header keeps every build linking the same objects.

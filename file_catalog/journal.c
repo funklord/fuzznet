@@ -35,7 +35,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__has_include)
+#if __has_include(<sys/fanotify.h>)
+#define FZN_CATALOG_FANOTIFY 1
 #include <sys/fanotify.h>
+#endif
+#endif
+#ifndef FZN_CATALOG_FANOTIFY
+#define FZN_CATALOG_FANOTIFY 0
+#endif
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/random.h>
@@ -1187,6 +1195,7 @@ static int inotify_drain(watcher_t *w)
 	return 1;
 }
 
+#if FZN_CATALOG_FANOTIFY
 /* ----------------------------------------------------------- fanotify */
 
 #define FAN_MASK                                                                                                   \
@@ -1305,9 +1314,15 @@ static int fanotify_drain(watcher_t *w)
 	return 1;
 }
 
+#endif
+
 static int drain(watcher_t *w)
 {
+#if FZN_CATALOG_FANOTIFY
 	int ok = w->how == FZN_FILE_CATALOG_HEAR_FANOTIFY ? fanotify_drain(w) : inotify_drain(w);
+#else
+	int ok = inotify_drain(w);
+#endif
 
 	return flush_out(w) && ok;
 }
@@ -1465,6 +1480,7 @@ static int listen_on(watcher_t *w)
 
 static int begin_hearing(watcher_t *w, fzn_file_catalog_hearing_t want)
 {
+#if FZN_CATALOG_FANOTIFY
 	if (want != FZN_FILE_CATALOG_HEAR_INOTIFY) {
 		w->notify_fd = fanotify_init(FAN_CLASS_NOTIF | FAN_CLOEXEC | FAN_NONBLOCK | FAN_REPORT_DFID_NAME
 		                                     | FAN_REPORT_FID,
@@ -1484,6 +1500,13 @@ static int begin_hearing(watcher_t *w, fzn_file_catalog_hearing_t want)
 		if (want == FZN_FILE_CATALOG_HEAR_FANOTIFY)
 			return 0;
 	}
+#else
+	/* A C library without fanotify (Android's bionic): inotify alone. */
+	if (want == FZN_FILE_CATALOG_HEAR_FANOTIFY) {
+		CATALOG_LOG(w->log, SUB, FLOG_ERR, "fanotify asked for %s, and this build has none", w->root);
+		return 0;
+	}
+#endif
 	if ((w->notify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) < 0) {
 		CATALOG_LOG(w->log, SUB, FLOG_ERR, "inotify could not be set up: %s", strerror(errno));
 		return 0;
