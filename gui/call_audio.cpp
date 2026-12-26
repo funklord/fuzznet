@@ -191,6 +191,19 @@ static bool voice_mode(bool call)
 	return true;
 }
 
+/* THE PHONE IN A TELEPHONE CALL, sec 2110: AudioManager.getMode() reads
+ * MODE_IN_CALL (2) for as long as one lasts, though this app set its own
+ * mode, and needs no permission (fuzzypickles, Android 16 and 13). ASKED
+ * FROM THE SOUND'S THREAD, once a second: a read of the audio service,
+ * which may be asked from any thread (QJniObject attaches this one to the
+ * VM), where the window's thread may be the one held. */
+static bool voice_in_phone_call()
+{
+	QJniObject am = voice_audio_manager();
+
+	return am.isValid() && am.callMethod<jint>("getMode", "()I") == 2;
+}
+
 /* THE LOUDSPEAKER, OR THE QUIET WAY: from Android 12 a communication device
  * chosen from those offered -- a headset first, then the earpiece -- and
  * before it the speakerphone switch. The AudioDeviceInfo type chosen, or
@@ -280,6 +293,11 @@ struct fzn_call_audio_engine {
 	 * reopening failed, so a second's retry is not logged each time. */
 	bool in_lost = false, out_lost = false, told_failing = false;
 	uint64_t lost_at = 0;
+	/* A DEVICE AWAY, by the above; THE PHONE IN A TELEPHONE CALL (sec
+	 * 2110), read once a second through `phone_in_call` where the phone
+	 * says, whether or not it took the devices: AWAY is either. */
+	bool device_away = false, phone_call = false;
+	std::function<bool()> phone_in_call;
 	/* THIS END AWAY, said to the other end; THE OTHER END AWAY, as it said. */
 	std::atomic<bool> away{ false }, other_away{ false };
 	/* THE CALL OVER AT THE NODE (sec 2109): its frames refused "the call
@@ -314,6 +332,7 @@ struct fzn_call_audio_engine {
 	bool playing() const;
 	QString stopped(bool input);
 	void mend(uint64_t now);
+	void mend_devices(uint64_t now);
 	void end(const QString &why);
 	bool ended_at_node();
 };
@@ -501,11 +520,37 @@ QString fzn_call_audio_engine::stopped(bool input)
 	return QString();
 }
 
+/* THE CALL'S SOUND LOOKED AT ONCE A SECOND, on the sound's thread: the
+ * phone in a telephone call (sec 2110), its devices (sec 2105); AWAY,
+ * said to the other end, while either lasts. */
+void fzn_call_audio_engine::mend(uint64_t now)
+{
+	const QString words = QObject::tr("Your phone is in a telephone call: they hear nothing from you meanwhile, "
+	                                  "and are told so.");
+	const bool in_call = phone_in_call && phone_in_call();
+
+	if (in_call != phone_call) {
+		phone_call = in_call;
+		log(in_call ? QObject::tr("The phone is in a telephone call: the other end is told this end is away "
+		                          "while it lasts.")
+		            : QObject::tr("The phone's telephone call is over: the other end is no longer told this end "
+		                          "is away."));
+	}
+	mend_devices(now);
+	away = device_away || phone_call;
+	/* SAID HERE TOO, where no device's trouble says more. */
+	std::lock_guard<std::mutex> hold(said_lock);
+	if (phone_call && trouble.isEmpty())
+		trouble = words;
+	else if (!phone_call && trouble == words)
+		trouble.clear();
+}
+
 /* A DEVICE TAKEN AWAY, OPENED AGAIN, sec 2105: looked at once a second, on
  * the sound's thread. A device that stopped is closed and both are opened
  * again at the call's rate; one that will not open yet is tried again at
  * the next second, the call meanwhile sending silence and saying AWAY. */
-void fzn_call_audio_engine::mend(uint64_t now)
+void fzn_call_audio_engine::mend_devices(uint64_t now)
 {
 	if (!in_lost && !out_lost) {
 		const QString in_why = may_record && hearing() ? stopped(true) : QString();
@@ -517,7 +562,7 @@ void fzn_call_audio_engine::mend(uint64_t now)
 		out_lost = !out_why.isEmpty();
 		lost_at = now;
 		told_failing = false;
-		away = true;
+		device_away = true;
 		log(in_lost && out_lost ? QObject::tr("The call's microphone (%1) and speaker (%2) were stopped by the "
 		                                      "system: they are opened again.")
 		                                  .arg(in_why, out_why)
@@ -536,7 +581,7 @@ void fzn_call_audio_engine::mend(uint64_t now)
 	in_lost = may_record && !hearing();
 	out_lost = !playing();
 	if (!in_lost && !out_lost) {
-		away = false;
+		device_away = false;
 		log(QObject::tr("The call's sound was opened again after %1 ms.").arg(now - lost_at));
 		return;
 	}
@@ -748,6 +793,13 @@ bool fzn_call_audio::start(const QString &id)
 	e->test_sink = m_test_sink;
 	e->test_alive = m_test_alive;
 	e->test_reopen = m_test_reopen;
+	/* THE PHONE IN A TELEPHONE CALL, read once a second (sec 2110): the
+	 * test's word, or the phone's. */
+	e->phone_in_call = m_test_phone_call;
+#ifdef FZN_CALL_VOICE_STREAMS
+	if (!test)
+		e->phone_in_call = voice_in_phone_call;
+#endif
 	/* THE THREAD'S LOG LINES, to the window's thread. */
 	QObject *life = m_life;
 	e->log = [this, life](const QString &line) {

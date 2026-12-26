@@ -493,6 +493,53 @@ int main(int argc, char **argv)
 		node_ended = 0;
 	}
 
+	/* THE PHONE IN A TELEPHONE CALL, sec 2110: its mode MODE_IN_CALL for as
+	 * long as the telephone call lasts, the devices never taken (Android 16
+	 * and 13). Away said within a second and told to the other end for the
+	 * whole of it, said here, logged once; over, the word stops and the
+	 * other end's goes 2.5 s later. */
+	{
+		fzn_call_audio kim(node, nullptr), lou(node, nullptr);
+		bool in_call = false;
+		uint64_t t = 40000;
+		QStringList told;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		kim.set_test_io([](int16_t *pcm, size_t cap) {
+			size_t i;
+			for (i = 0; i < 160u && i < cap; i++)
+				pcm[i] = 0;
+			return i;
+		}, [](const int16_t *, size_t) {});
+		kim.set_test_phone_call([&in_call]() { return in_call; });
+		kim.on_log([&told](const QString &line) { told << line; });
+		lou.set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		CHECK(kim.start(CALL) && lou.start(CALL), "fixture: a call for a telephone call to come over");
+		auto turns = [&](int n) {
+			for (int i = 0; i < n; i++, t += 20) {
+				kim.tick(t);
+				lou.tick(t);
+			}
+		};
+		turns(60);
+		CHECK(!kim.away() && !lou.other_away(), "a call with no telephone call was said away");
+		in_call = true;
+		turns(60);
+		CHECK(kim.away() && lou.other_away() && kim.trouble().contains("telephone call"),
+		      "a telephone call was not said here, nor told to the other end");
+		turns(300);
+		CHECK(kim.away() && lou.other_away() && told.filter("is in a telephone call").size() == 1,
+		      "the other end was not told for the whole of a telephone call, or it was logged each second");
+		in_call = false;
+		turns(60);
+		CHECK(!kim.away() && kim.trouble().isEmpty() && !told.isEmpty() && told.last().contains("telephone call is over"),
+		      "a telephone call over was still said here, or not logged");
+		turns(150);
+		CHECK(!lou.other_away(), "the other end was still said away after the telephone call");
+		kim.stop();
+		lou.stop();
+	}
+
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

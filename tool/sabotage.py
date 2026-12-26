@@ -31705,6 +31705,20 @@ SABOTAGES = [
 		"a call its sound heard was over is still said up on the bar; call_bar_test -- sec 2109",
 	),
 	(
+		"call-audio-phone-call-unread",
+		"gui/call_audio.cpp",
+		"\tconst bool in_call = phone_in_call && phone_in_call();\n",
+		"\tconst bool in_call = false;\n",
+		"a telephone call that takes nothing from the call is never said to the other end, who hears silence unexplained; call_audio_test -- sec 2110",
+	),
+	(
+		"call-audio-phone-call-not-away",
+		"gui/call_audio.cpp",
+		"\taway = device_away || phone_call;\n",
+		"\taway = device_away;\n",
+		"a telephone call is said here but the other end is not told; call_audio_test -- sec 2110",
+	),
+	(
 		"call-sound-mute-ignored",
 		"local/call_sound.c",
 		"\t\ts->pending[s->pending_n++] = s->muted ? 0 : pcm[i];\n",

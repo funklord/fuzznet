@@ -105875,3 +105875,46 @@ and `call-audio-over-window-untold` (call_audio_test), `call-bar-over-unrefreshe
 
 **Left:** fuzzypickles to see a held window's call end on the phone: one refusal in the log, the
 microphone off at once, the mode NORMAL when the window is free.
+
+## 2110. A telephone call said AWAY for the whole of it, by the phone's mode, 2026-12-26 {#call-away-phone-mode}
+
+Status:  settled 2026-12-26
+Decides: call-away-phone-mode
+
+**From fuzzypickles, 2026-12-26 15:06Z**, to sec 2105's question: a telephone call answered
+during ours took none of our streams on Android 16 or 13, so `mend` found no device stopped and
+no AWAY was said; on 13 the microphone sent silence for as long as the telephone call lasted.
+`AudioManager.getMode()` read **MODE_IN_CALL (2) for the whole telephone call** on both, though
+this app had set its own mode (MODE_IN_COMMUNICATION, sec 2100), and it needs no permission.
+
+**So the once-a-second look reads it** (`mend`, on the sound's thread): while the mode is 2
+this end is AWAY -- said to the other end as a device taken away is (sec 2105's word on stream
+4), whether or not the phone took the devices -- and the bar here says "Your phone is in a
+telephone call: they hear nothing from you meanwhile, and are told so." where no device's
+trouble says more. The start and the end are logged once each; the other end's word goes 2.5 s
+after the last, as before. AWAY is now either a device away or the telephone call
+(`device_away || phone_call`). Android only (`FZN_CALL_VOICE_STREAMS`); a test stands for it
+with `set_test_phone_call`.
+
+**The mode is read on the sound's thread**, not the window's, where the AudioManager is
+otherwise asked (sec 2100): it is a read of the audio service, which answers any thread, and
+the window's thread is the one that may be held -- the case sec 2109 began with. `QJniObject`
+attaches the sound's thread to the VM on its first call and Qt lets it go as the thread ends.
+Setting the mode and choosing the device stay on the window's thread.
+
+*Rejected:* `TelephonyManager`'s call state (needs READ_PHONE_STATE, a runtime permission asked
+for nothing a person would see the need of); a callback on the mode's change
+(`addOnModeChangedListener`, Android 12 on, a Java listener and its executor for what a read
+once a second already gives); reading it only while a device is away (on both versions none
+was).
+
+**Tests:** `call_audio_test`: kim's phone in a telephone call for six seconds, the devices never
+taken: within a second kim is away, said here, and lou's `other_away` says so; for the whole of
+it, logged once; over, the word stops, the trouble goes, logged, and lou's is gone after it.
+Sabotage, applied by hand and caught: `call-audio-phone-call-unread`,
+`call-audio-phone-call-not-away` (call_audio_test). The Android read has none: it is not built
+here. `call_audio.cpp` compiles clean with `-Wall -Wextra` under the NDK r27 clang for aarch64 at
+android-26, 28 and 35 against the Qt 6.12 Android kit, the new read in it.
+
+**Left:** fuzzypickles to walk it: a telephone call answered during ours, the other end's bar
+saying so for the whole of it and the word gone a few seconds after; untested on a device.

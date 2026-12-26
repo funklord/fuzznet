@@ -35,6 +35,8 @@
  * call answered, headphones put in -- is looked at once a second on the
  * sound's thread and opened again until it opens, at the call's codec;
  * meanwhile silence goes out and the other end is told this end is away.
+ * So, too, for as long as the phone is in a telephone call (sec 2110),
+ * read from its AudioManager's mode, whether or not it took the devices.
  *
  * Through Qt 6 Multimedia, built only where it is (FZN_CAMERA_ON, which
  * says the build has it); elsewhere `trouble` says why there is no sound.
@@ -96,7 +98,8 @@ public:
 	/* A DEVICE TAKEN AWAY BY THE SYSTEM (sec 2105) -- a telephone call
 	 * answered, headphones put in: noticed once a second and opened again
 	 * until it opens, the call's codec kept. AWAY while this end's sound
-	 * is gone, said to the other end; OTHER_AWAY while the other end says
+	 * is gone, or the phone is in a telephone call (sec 2110), said to the
+	 * other end; OTHER_AWAY while the other end says
 	 * its own is. */
 	bool away() const;
 	bool other_away() const;
@@ -140,6 +143,9 @@ public:
 		m_test_alive = alive;
 		m_test_reopen = reopen;
 	}
+	/* WHETHER THE PHONE IS IN A TELEPHONE CALL (sec 2110), in place of its
+	 * AudioManager's mode, read once a second as the devices are. */
+	void set_test_phone_call(std::function<bool()> in_call) { m_test_phone_call = in_call; }
 	/* Whether the microphone is allowed, in place of the phone's answer. */
 	void set_test_permission(std::function<bool()> allowed) { m_test_permission = allowed; }
 	/* Where the sound goes, in place of the phone's: told `loud`, whether
@@ -180,6 +186,7 @@ private:
 	std::function<bool()> m_test_permission;
 	std::function<bool(bool)> m_test_route;
 	std::function<bool(bool)> m_test_alive, m_test_reopen;
+	std::function<bool()> m_test_phone_call;
 };
 
 #endif /* FZN_GUI_CALL_AUDIO_H */
