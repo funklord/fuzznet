@@ -8894,7 +8894,7 @@ static int rule_load_read(fzn_rpc_t *c, char *text, fzn_rpc_rule_load_fn each, v
 }
 
 int fzn_rpc_rule_load(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_rule_load_fn each, void *ctx, size_t *total) {
-	static uint8_t text[8192];
+	static FZN_PER_THREAD uint8_t text[8192];
 	size_t len = 0;
 	int asks_text = 0;
 	if (total) *total = 0;
