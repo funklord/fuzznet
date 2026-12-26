@@ -37,6 +37,15 @@ int fzn_call_sound_codec(fzn_call_sound_t *s, const fzn_call_codec_t *codec)
 	return 0;
 }
 
+int fzn_call_sound_over(const fzn_rpc_t *c)
+{
+	static const char ended[] = "the call ended";
+
+	if (!c || !c->error[0])
+		return 0;
+	return !strncmp(c->error, ended, sizeof(ended) - 1u) || !strcmp(c->error, "no such call");
+}
+
 unsigned fzn_call_sound_rate(const fzn_call_sound_t *s) { return s && s->codec ? s->codec->rate : 8000u; }
 
 size_t fzn_call_sound_frame(const fzn_call_sound_t *s)

@@ -45,9 +45,17 @@ static struct {
 	size_t n;
 } node_frames;
 
+/* THE CALL ENDED AT THE NODE (sec 2109): frames refused so, and counted --
+ * asked from the sound's thread. */
+static std::atomic<int> node_ended{ 0 }, ended_asks{ 0 };
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	if (node_ended && (!strncmp(line, "add frame ", 10) || !strncmp(line, "list frame ", 11))) {
+		ended_asks++;
+		return (size_t)snprintf(reply, cap, "error the call ended: hung-up\n");
+	}
 	if (!strncmp(line, "add frame " CALL " ", 10 + 16 + 1)) {
 		unsigned stream, piece, pieces;
 		unsigned long seq, at;
@@ -439,6 +447,50 @@ int main(int argc, char **argv)
 		CHECK(hal.codec() == codec && ida.codec() == codec, "a device opened again changed the call's codec");
 		hal.stop();
 		ida.stop();
+	}
+
+	/* THE CALL OVER AT THE NODE, sec 2109: the window held -- it never
+	 * hears the end -- and the sound's thread, its frames refused "the
+	 * call ended", stops by itself: asked once, the microphone read no
+	 * more, said once; the window, free again, is told and stops it. */
+	{
+		fzn_call_audio jo(node, nullptr);
+		std::atomic<int> read{ 0 };
+		int over_told = 0;
+		QStringList told;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		jo.set_test_io(
+		        [&read](int16_t *pcm, size_t cap) {
+			        size_t i;
+			        read++;
+			        for (i = 0; i < 160u && i < cap; i++)
+				        pcm[i] = 0;
+			        return i;
+		        },
+		        [](const int16_t *, size_t) {});
+		jo.set_test_thread(true);
+		jo.on_log([&told](const QString &line) { told << line; });
+		jo.on_over([&over_told]() { over_told++; });
+		CHECK(jo.start(CALL) && jo.running(), "fixture: a call on the sound's own thread");
+		QThread::msleep(200);
+		ended_asks = 0;
+		node_ended = 1;
+		/* THE WINDOW HELD: no event of its own runs. */
+		QThread::msleep(500);
+		const int asks = ended_asks, reads = read;
+		QThread::msleep(500);
+		CHECK(asks >= 1 && asks <= 2 && ended_asks == asks && read == reads,
+		      qPrintable(QStringLiteral("a call over at the node went on being asked for (%1 asks, then %2), "
+		                                "or its microphone read")
+		                         .arg(asks)
+		                         .arg(ended_asks.load())));
+		CHECK(jo.running() && over_told == 0, "fixture: the window, held, was not yet told");
+		QCoreApplication::processEvents();
+		CHECK(!jo.running() && over_told == 1 && jo.trouble().contains("over"),
+		      "the window was not told the call was over, nor stopped its sound");
+		CHECK(told.filter("is over").size() == 1, "the call over was not logged, or logged more than once");
+		node_ended = 0;
 	}
 
 	CHECK(0, "deliberate");

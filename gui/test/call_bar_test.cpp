@@ -55,6 +55,8 @@ static int out_hung; /* the ring out, hung up to answer */
 static int respond_refused, respond_silent;
 /* THE OTHER END'S PHONE HAS TAKEN ITS SOUND (sec 2105): its word listed. */
 static int away_word;
+/* THE CALL ENDED AT THE NODE, its frames refused so (sec 2109). */
+static int frames_over;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -100,6 +102,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(ended_in, sizeof ended_in, "ended");
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	if (!strncmp(line, "add frame ", 10) && frames_over)
+		return (size_t)snprintf(reply, cap, "error the call ended: hung-up\n");
 	/* THE CALL'S SOUND, while it is up: frames taken, none to give. */
 	if (!strncmp(line, "add frame ", 10))
 		return (size_t)snprintf(reply, cap, "ok sent\n");
@@ -580,6 +584,35 @@ int main(int argc, char **argv)
 		      "a video call did not start on the loudspeaker");
 		snprintf(live, sizeof live, "0");
 		loud.refresh();
+	}
+
+	/* THE CALL OVER, HEARD BY ITS SOUND FIRST, sec 2109: the node refuses
+	 * its frames "the call ended" before the bar has refreshed, and the
+	 * bar is told, says the ending and carries nothing. */
+	{
+		fzn_call_bar ender(node, nullptr);
+
+		ender.audio()->set_test_io([](int16_t *pcm, size_t cap) {
+			size_t i;
+			for (i = 0; i < 160u && i < cap; i++)
+				pcm[i] = 0;
+			return i;
+		}, [](const int16_t *, size_t) {});
+		ender.set_now(NOW);
+		snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
+		ended_in[0] = '\0';
+		CHECK(ender.refresh() && ender.audio()->running(), "fixture: a call up, its sound carried");
+		snprintf(live, sizeof live, "0");
+		snprintf(ended_in, sizeof ended_in, "hung-up");
+		frames_over = 1;
+		ender.set_now(NOW + 5u);
+		ender.audio()->tick(1000);
+		QCoreApplication::processEvents();
+		CHECK(!ender.audio()->running() && ender.said() == "Call with bob ended, 0:05.",
+		      "a call over, heard by its sound, was not said ended on the bar");
+		frames_over = 0;
+		ender.set_now(NOW + 5u + FZN_CALL_BAR_ENDED_S);
+		ender.refresh();
 	}
 
 	CHECK(0, "deliberate");

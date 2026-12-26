@@ -105831,3 +105831,47 @@ checked by hand.
   call.
 - Fewer trips a peer: the four kinds' buckets asked in one message rather than four -- a wire
   message and an older host's answer to keep.
+
+## 2109. A call over at the node stops its sound by itself, and tells the window, 2026-12-26 {#call-sound-over}
+
+Status:  settled 2026-12-26
+Decides: call-sound-over
+
+**From fuzzypickles, 2026-12-26 15:06Z** (Android 16 and 13 in emulators, at 1b67f0eb, the walk
+of secs 2100, 2101, 2105): where the window was held -- a Qt paint waiting for a surface -- or
+did not hear the end, the sound's thread (sec 2100) went on. `fzn_call_sound_send` was refused
+"the call ended: hung-up", `tick` returned, and the next turn asked again: about a hundred
+times a second, the microphone open and the phone left in MODE_IN_COMMUNICATION, for the
+minute until the window looked; each refusal a line in their log. The thread was the only part
+of the window that ran, and it had heard the end.
+
+**The thread knows by itself now.** `fzn_call_sound_over` (local/call_sound.h) says whether
+the node's last refusal ends the call -- `the call ended: WHY`, a call ended in the last 30 s
+(sec 1082), or `no such call` -- and not any other failure (the node not answering, a frame
+refused), which may pass and is tried at the next turn as before. Refused so at sending or at
+reading (a call with the microphone refused sends nothing, and hears the end only there), the
+engine **ends**: its devices closed, its timer stopped, no device read and nothing asked again,
+the log told once ("The node says the call is over (the call ended: hung-up): its sound is
+stopped, the microphone closed."). **The window is told** on its own thread: `fzn_call_audio`
+stops itself there -- which puts the phone's mode back, `MODE_NORMAL`, where the AudioManager
+has been asked from the start (sec 2100) -- says "The call is over: ..." in `trouble`, and calls
+`on_over`, on which the bar refreshes and says the ending. A window still held keeps the mode
+until it is free; the microphone is closed at once.
+
+*Rejected:* putting the mode back from the sound's thread too (the AudioManager is the window's,
+sec 2100, and the refusal is the part that cost: the microphone open and the asks); stopping at
+any refusal (a node that does not answer for a moment would end a call that is up); reading the
+call's state with `get call ID` each second (an ask more for what the refusal already says).
+
+**Tests:** `call_sound_test`: a frame refused because the call ended is said over, a success
+clears it, a refusal of another kind is not. `call_audio_test`: a call on the sound's own
+thread, the node then refusing every frame "the call ended", the window held a second: asked
+once or twice and then nothing, the microphone read no more, the window not yet told; free
+again, it is told once, the sound stopped, the trouble said, logged once. `call_bar_test`: the
+node's refusal heard by the sound before the bar refreshed: the bar says "Call with bob ended,
+0:05." and carries nothing. Sabotage, each applied by hand and caught: `call-sound-over-unread`
+(call_sound_test, call_audio_test -- 25 asks in half a second, then 50), `call-audio-over-goes-on`
+and `call-audio-over-window-untold` (call_audio_test), `call-bar-over-unrefreshed` (call_bar_test).
+
+**Left:** fuzzypickles to see a held window's call end on the phone: one refusal in the log, the
+microphone off at once, the mode NORMAL when the window is free.

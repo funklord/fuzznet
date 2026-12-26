@@ -115,6 +115,13 @@ public:
 	 * did that a person would not see -- its thread, the phone's voice
 	 * streams or why not, the microphone opened late. */
 	void on_log(std::function<void(const QString &line)> told) { m_log_told = told; }
+	/* THE CALL OVER AT THE NODE (sec 2109): its frames refused because the
+	 * call ended, the sound's thread stops by itself -- devices closed,
+	 * timer stopped, logged once -- and this is stopped on the window's
+	 * thread, the phone's mode put back, and `told` called there, for the
+	 * host to refresh. A window held meanwhile no longer holds the call's
+	 * microphone open. */
+	void on_over(std::function<void()> told) { m_over_told = told; }
 
 	using source_fn = std::function<size_t(int16_t *pcm, size_t cap)>;
 	using sink_fn = std::function<void(const int16_t *pcm, size_t n)>;
@@ -165,6 +172,7 @@ private:
 	 * after it is not delivered to it. */
 	QObject *m_life;
 	std::function<void(const QString &)> m_log_told;
+	std::function<void()> m_over_told;
 	source_fn m_test_source;
 	sink_fn m_test_sink;
 	int m_test_rate = 8000;

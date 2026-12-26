@@ -282,6 +282,14 @@ struct fzn_call_audio_engine {
 	uint64_t lost_at = 0;
 	/* THIS END AWAY, said to the other end; THE OTHER END AWAY, as it said. */
 	std::atomic<bool> away{ false }, other_away{ false };
+	/* THE CALL OVER AT THE NODE (sec 2109): its frames refused "the call
+	 * ended" or "no such call". The thread stops by itself -- devices
+	 * closed, timer stopped, said once -- and the window is told through
+	 * `told_over`, on its own thread, where the phone's mode is put back:
+	 * a window held, or one that did not hear the end, left the thread
+	 * asking a hundred times a second with the microphone open. */
+	std::atomic<bool> over{ false };
+	std::function<void(const QString &why)> told_over;
 	/* THE SYSTEM'S DEVICES CHOSEN AGAIN, on the window's thread, for the
 	 * next reopening: headphones put in are the default now. */
 	std::function<void()> rechoose;
@@ -306,6 +314,8 @@ struct fzn_call_audio_engine {
 	bool playing() const;
 	QString stopped(bool input);
 	void mend(uint64_t now);
+	void end(const QString &why);
+	bool ended_at_node();
 };
 
 #ifdef FZN_CALL_VOICE_STREAMS
@@ -565,12 +575,40 @@ void fzn_call_audio_engine::close()
 	in = out = nullptr;
 }
 
+/* THE CALL OVER AT THE NODE, sec 2109: the sound stops here, once, and
+ * the window is told. */
+void fzn_call_audio_engine::end(const QString &why)
+{
+	if (over.exchange(true))
+		return;
+	close();
+	if (timer)
+		timer->stop();
+	away = false;
+	log(QObject::tr("The node says the call is over (%1): its sound is stopped, the microphone closed.").arg(why));
+	if (told_over)
+		told_over(why);
+}
+
+/* A REFUSAL THAT SAYS THE CALL IS OVER, the sound stopped for it: whether
+ * it did. */
+bool fzn_call_audio_engine::ended_at_node()
+{
+	if (!fzn_call_sound_over(&rpc.c))
+		return false;
+	end(QString::fromUtf8(rpc.c.error));
+	return true;
+}
+
 void fzn_call_audio_engine::tick(uint64_t now)
 {
 	int16_t played[FZN_CALL_SOUND_FRAME_MAX];
 	QVector<int16_t> captured;
 	const size_t frame = fzn_call_sound_frame(&sound);
 
+	/* OVER: nothing read, nothing asked, until the window stops it. */
+	if (over)
+		return;
 	sound.muted = muted ? 1 : 0;
 	/* A DEVICE TAKEN AWAY, looked at once a second (sec 2105), and the
 	 * other end told while it is. */
@@ -610,11 +648,18 @@ void fzn_call_audio_engine::tick(uint64_t now)
 		fzn_audio_down(raw, in_factor, in_channels, &captured);
 	}
 #endif
-	if (fzn_call_sound_send(&sound, &rpc.c, captured.constData(), (size_t)captured.size(), now) < 0)
-		return; /* the call went: whatever ends it stops this */
+	if (fzn_call_sound_send(&sound, &rpc.c, captured.constData(), (size_t)captured.size(), now) < 0) {
+		/* THE CALL OVER, stopped here (sec 2109); any other refusal may
+		 * pass, and the next turn tries again. */
+		(void)ended_at_node();
+		return;
+	}
 	sent = sound.seq;
-	/* IN: whatever arrived, into the jitter buffer; the other end's word. */
-	(void)fzn_call_sound_receive(&sound, &rpc.c);
+	/* IN: whatever arrived, into the jitter buffer; the other end's word.
+	 * A call over is heard here too where nothing went out -- the
+	 * microphone refused, a codec holding a frame back. */
+	if (fzn_call_sound_receive(&sound, &rpc.c) < 0 && ended_at_node())
+		return;
 	other_away = fzn_call_sound_away(&sound, now) == 1;
 	/* HOW IT IS HEARD, once a second (sec 1026). */
 	if (++ticks % 50u == 0u && fzn_call_sound_quality(&sound, &rpc.c, now) == 1) {
@@ -710,6 +755,19 @@ bool fzn_call_audio::start(const QString &id)
 			log(line);
 		else
 			QMetaObject::invokeMethod(life, [this, line]() { log(line); }, Qt::QueuedConnection);
+	};
+	/* THE CALL OVER AT THE NODE, told by the thread (sec 2109): stopped
+	 * here, on the window's thread -- the phone's mode put back -- and the
+	 * host told, to refresh. Another call by then is not stopped. */
+	e->told_over = [this, life, e](const QString &why) {
+		QMetaObject::invokeMethod(life, [this, e, why]() {
+			if (m_engine != e || !running())
+				return;
+			stop();
+			m_trouble = QObject::tr("The call is over: %1.").arg(why);
+			if (m_over_told)
+				m_over_told();
+		}, Qt::QueuedConnection);
 	};
 	/* OPUS WHERE THE BUILD HAS IT, opened fresh for this call; the devices
 	 * may still send it back to mu-law. A test asks for it by its rate. */

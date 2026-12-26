@@ -31,6 +31,8 @@ static struct {
 	char rows[64][480];
 	size_t n;
 	int adds, lose_at;
+	/* THE CALL ENDED AT THE NODE, sec 2109: every frame refused so. */
+	int over;
 } node_frames;
 
 static int node(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply, size_t cap,
@@ -50,6 +52,10 @@ static int node(void *ctx, const char *verb, const char *arg, size_t arg_len, ui
 		char hex[420];
 
 		node_frames.adds++;
+		if (node_frames.over) {
+			*reply_len = (size_t)snprintf((char *)reply, cap, "error the call ended: hung-up");
+			return FZN_RPC_OK;
+		}
 		if (sscanf(line + 6 + 16 + 1, "%u %lu %lu %u %u %419s", &stream, &seq, &at, &piece, &pieces, hex) != 6)
 			return FZN_RPC_ERR_MALFORMED;
 		if (node_frames.adds == node_frames.lose_at) {
@@ -259,6 +265,24 @@ int main(void)
 		      "mu-law at an end with a codec was not played at its rate, each sample repeated");
 		CHECK(fzn_call_sound_quality(&alice, &c, 6000) == 0 && !alice.have_quality,
 		      "the report of stream 0 was read as how this end's codec is heard");
+	}
+
+	/* THE CALL OVER, sec 2109: a frame refused because the call ended is
+	 * said over, so a front end stops asking; a refusal of another kind is
+	 * not, and a success clears it. */
+	{
+		static fzn_call_sound_t dan;
+
+		fzn_call_sound_start(&dan, CALL, 7000);
+		node_frames.over = 1;
+		CHECK(fzn_call_sound_send(&dan, &c, said, FZN_ULAW_FRAME_SAMPLES, 7020) < 0 && fzn_call_sound_over(&c) == 1,
+		      "a frame refused because the call ended was not said over");
+		node_frames.over = 0;
+		CHECK(fzn_call_sound_quality(&dan, &c, 7040) == 1 && !fzn_call_sound_over(&c),
+		      "a call was still said over after the node answered");
+		fzn_call_sound_start(&dan, "fedcba9876543210", 7000);
+		CHECK(fzn_call_sound_quality(&dan, &c, 7060) < 0 && c.error[0] && !fzn_call_sound_over(&c),
+		      "a refusal of another kind was said to end the call");
 	}
 
 	CHECK(0, "deliberate");

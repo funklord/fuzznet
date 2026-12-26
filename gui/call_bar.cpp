@@ -103,6 +103,9 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	connect(m_speaker, &QPushButton::toggled, [this](bool on) { set_speaker(on); });
 	/* WHAT THE SOUND DID THAT NOBODY SEES, to the host's log (sec 2100). */
 	m_audio->on_log([this](const QString &line) { log(line); });
+	/* THE CALL OVER, AS ITS SOUND HEARD (sec 2109): a refresh says so,
+	 * where the bar had not heard the end itself. */
+	m_audio->on_over([this]() { refresh(); });
 	connect(m_camera, &QPushButton::toggled, [this](bool on) { set_camera(on); });
 	if (m_video) {
 		m_video->on_picture([this](const QImage &image) {

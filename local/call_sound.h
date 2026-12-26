@@ -129,6 +129,16 @@ size_t fzn_call_sound_frame(const fzn_call_sound_t *s);
 int fzn_call_sound_send(fzn_call_sound_t *s, fzn_rpc_t *c, const int16_t *pcm, size_t n,
                         uint64_t now_ms);
 
+/* THE CALL OVER, as the node's last refusal says (sec 2109): `the call
+ * ended: WHY` for one it ended in the last 30 s, `no such call` for one
+ * it never had or forgot. 1 where a front end should stop the call's sound
+ * -- close its devices, stop its timer, tell its window -- and 0 for any
+ * other failure (the node not answering, a frame refused), which may pass.
+ * Asked after `fzn_call_sound_send` or `_receive` returned negative: a
+ * front end that went on asking asked a hundred times a second with the
+ * microphone open (fuzzypickles, Android). */
+int fzn_call_sound_over(const fzn_rpc_t *c);
+
 /* WHAT ARRIVED, read into the jitter buffer: a few reads at most. The
  * frames taken, or a negative FZN_RPC_ code. */
 int fzn_call_sound_receive(fzn_call_sound_t *s, fzn_rpc_t *c);
