@@ -148,7 +148,7 @@ int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out)
 
 int fzn_attachment_hidden(const char *text, size_t len, fzn_attachment_hidden_t *out)
 {
-	static fzn_attachment_t ref;
+	fzn_attachment_t ref;
 	int hiding = 0;
 	size_t i = 0, o = 0;
 
