@@ -209,21 +209,44 @@ def main(argv):
 			left = members[0]
 			for k in members[1:]:
 				started[k].stop()
-			time.sleep(6 * float(ROUND_S))
+			# SIX OF ITS OWN ROUNDS, NOT EIGHTEEN SECONDS: the root's host
+			# rests while a sibling answered within FZND_ROOT_REST_ROUNDS
+			# rounds begun, and a round asking ten silent siblings runs
+			# longer than its 3 s on a loaded machine -- a fixed sleep there
+			# left m00 still in that window, resting rightly, in one run of
+			# four beside other work. Counted by the line each round's start
+			# says of the root's host, asked or resting.
+			began = time.monotonic()
 			mark = len(started[left].log())
-			r_mark = rounds(left)
-			until = time.monotonic() + 30 * float(ROUND_S)
-			while rounds(left) - r_mark < 5:
+			until = began + 60 * float(ROUND_S)
+			while True:
+				said = started[left].log()[mark:]
+				if said.count(ROOT_ASKED) + said.count(ROOT_RESTS) >= 6:
+					break
 				if time.monotonic() > until:
-					raise failed("c: %s ran %d rounds alone" % (left, rounds(left) - r_mark))
+					raise failed("c: %s began %d rounds alone in %.0f s"
+					             % (left, said.count(ROOT_ASKED) + said.count(ROOT_RESTS),
+					                time.monotonic() - began))
 				time.sleep(1.0)
-			said = started[left].log()[mark:]
-			asked_root, rested = said.count(ROOT_ASKED), said.count(ROOT_RESTS)
-			if rested or asked_root < 4:
-				raise failed("c: alone with the root's host, %s asked it in %d of its last rounds and "
-				             "let it rest in %d" % (left, asked_root, rested))
-			print("livecheck: c: alone with the root's host, %s asked it in each of its last %d rounds"
-			      % (left, asked_root))
+			settled = time.monotonic() - began
+			mark = len(started[left].log())
+			while True:
+				said = started[left].log()[mark:]
+				asked_root, rested = said.count(ROOT_ASKED), said.count(ROOT_RESTS)
+				if asked_root + rested >= 5:
+					break
+				if time.monotonic() > until:
+					raise failed("c: %s began %d rounds alone after its first six"
+					             % (left, asked_root + rested))
+				time.sleep(1.0)
+			# ASKED FOR WANT OF A SIBLING, not in a turn that came round.
+			lonely = said.count(ROOT_ASKED + ": no sibling answered lately")
+			if rested or lonely < asked_root:
+				raise failed("c: alone with the root's host, %s asked it in %d of its last %d rounds, "
+				             "%d for want of a sibling, and let it rest in %d"
+				             % (left, asked_root, asked_root + rested, lonely, rested))
+			print("livecheck: c: alone with the root's host, %s asked it in each of its last %d rounds, "
+			      "after six rounds alone in %.0f s" % (left, asked_root, settled))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):
