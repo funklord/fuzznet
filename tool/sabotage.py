@@ -123,6 +123,20 @@ SABOTAGES = [
 		"call-watch writes a lone caller \"ada also bea\" unquoted, read as ada with bea rung; live_group_call a only -- sec 2089",
 	),
 	(
+		"call-watch-over-only-when-quiet",
+		"cli/node_cli.c",
+		"\t\t\tif (rings_on) continue;\n",
+		"\t\t\tif (rings_on) continue;\n\t\t\tint others = 0;\n\t\t\tfor (size_t i = 0; i < n; i++) others |= now[i].state == FZN_RPC_RINGING_IN;\n\t\t\tif (others) continue;\n",
+		"call-watch says a ring that stops `over` only once none rings, so a call answered on another device stays up beside one still ringing; live_call w2 -- sec 2096",
+	),
+	(
+		"call-watch-over-unsaid-on-answer",
+		"cli/node_cli.c",
+		"\t\t\tif (rings_on) continue;\n",
+		"\t\t\tif (rings_on || still) continue;\n",
+		"call-watch says nothing when a ring is answered here; live_call w2 -- sec 2096",
+	),
+	(
 		"call-watch-ringing-unsaid",
 		"cli/node_cli.c",
 		"\tif (!now[0] || strcmp(now, said) == 0) return;\n",

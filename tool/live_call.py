@@ -55,6 +55,9 @@ contact's. Each host's own client is a caller on its socket.
        outlives B stopped in i and restarted in j, and says each ring of j and l -- a
        host that goes away is waited for, as fuzzypickles' `fzp-gui --watch`
        relies on (sec 1703)
+    w2 A rings B twice: A hangs up the first, and call-watch says `missed ID
+       hung-up ada`, then `over ID`, and no `quiet` with the second ringing on; B
+       answers the second, and it says `over ID` then `quiet` (sec 2096)
 
 Against a daemon that takes no call's word from a session, a never rings; against
 one whose asked session is dropped when the other host's frame comes, b is never
@@ -581,6 +584,48 @@ def main(argv):
 				raise failed("w: call-watch ended %d when B went away: %r"
 				             % (watch.proc.returncode, watch.said()[-5:]))
 			print("livecheck: w: call-watch outlived B stopped and restarted, and said its next ring")
+
+			# w2: EACH RING THAT STOPS SAID, sec 2096 (fuzzypickles 20261226T0536Z):
+			# A rings B twice, both ringing in. A hangs up the first: call-watch
+			# says `missed ID hung-up ada` and then `over ID`, and no `quiet`, the
+			# second ringing on. B answers the second here: `over ID`, then
+			# `quiet`. Until then a ring that stopped while another rang was never
+			# said, and a phone's service showed a call answered on the desktop
+			# as ringing still.
+			two = []
+			for _ in range(2):
+				rung = ask(socks["a"], "add call bea audio").split()
+				if len(rung) != 2 or rung[0] != "ok":
+					raise failed("w2: A's add call answered %r" % rung)
+				two.append(rung[1])
+			for one in two:
+				until("w2: B never held both of A's rings",
+				      lambda: calls(socks["b"]).get(one) == "ringing-in", 20.0)
+				until("w2: call-watch never said both rings",
+				      lambda: any(line.startswith("ring %s " % one) for line in watch.said()), 10.0)
+			before = len(watch.said())
+			expect(socks["a"], "a", "set call %s hangup" % two[0], "ok")
+			until("w2: call-watch never said `over` for the ring A hung up",
+			      lambda: "over %s" % two[0] in watch.said()[before:], 15.0)
+			time.sleep(3.0)
+			after = watch.said()[before:]
+			if "missed %s hung-up ada" % two[0] not in after \
+			   or after.index("missed %s hung-up ada" % two[0]) > after.index("over %s" % two[0]):
+				raise failed("w2: call-watch said %r: not `missed` before `over`" % after)
+			if "quiet" in after or "over %s" % two[1] in after:
+				raise failed("w2: call-watch said %r with the second call ringing on" % after)
+			before = len(watch.said())
+			got = binary(socks["b"], bytes([0x12, 0x86]) + bytes.fromhex(two[1]) + bytes([2]))
+			if got != [bytes([0x13, 0, 0])]:
+				raise failed("w2: B's answer in binary answered %r" % got)
+			until("w2: call-watch never said `over` and `quiet` for the ring B answered",
+			      lambda: watch.said()[before:][-2:] == ["over %s" % two[1], "quiet"], 15.0)
+			if any(line.startswith("missed ") for line in watch.said()[before:]):
+				raise failed("w2: call-watch said the call B answered missed: %r" % watch.said()[before:])
+			expect(socks["a"], "a", "set call %s hangup" % two[1], "ok")
+			until("w2: B still held the call A hung up", lambda: two[1] not in calls(socks["b"]))
+			print("livecheck: w2: of two rings, call-watch said `missed` and `over` for the one hung up, "
+			      "the other ringing on, and `over` then `quiet` for the one answered")
 
 			# k: THE RECEIVER'S RING TIME, sec 1073.
 			expect(socks["b"], "b", "set setting host call/ring 5s", "ok")

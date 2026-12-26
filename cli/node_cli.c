@@ -660,8 +660,11 @@ static const char *const usage_pieces[] = {
 	      "                 who are no contact, and `ringing ID also NAME... [+N]`,\n"
 	      "                 the whole of them again, where who else it rings changes\n"
 	      "                 after; `missed ID REASON [NAME]`\n"
-	      "                 when one stopped unanswered, `quiet` when none rings any\n"
-	      "                 more; a group's call says `NAME in GROUP`; every name\n"
+	      "                 when one stopped unanswered, `over ID` after it and when\n"
+	      "                 one stops ringing here for any other reason -- answered\n"
+	      "                 or turned away here or on another device -- `quiet` when\n"
+	      "                 none rings any more; a group's call says `NAME in GROUP`;\n"
+	      "                 every name\n"
 	      "                 in double quotes where it holds a space, is `also` or\n"
 	      "                 begins with `+` (`\"Bo in Town\" in Cabin`), a `\"` or\n"
 	      "                 `\\` in it after a `\\`; for a phone's service while its\n"
@@ -1662,7 +1665,9 @@ static int do_notes_import(const char *path, const char *label) {
  * call-watch: a line when a call starts ringing for this user -- `ring ID
  * audio` or `ring ID video`, the caller's contact name after it where
  * known and `in GROUP` after that for a group's call -- `missed ID REASON
- * [NAME]` when one stops ringing without being answered or turned away, and `quiet` once none rings any more, until
+ * [NAME]` when one stops ringing without being answered or turned away,
+ * `over ID` after it and whenever any other one stops ringing here, for
+ * whatever reason (sec 2096), and `quiet` once none rings any more, until
  * it is killed. For a phone's daemon service, which turns the first into
  * the incoming-call notification and the second into taking it down.
  *
@@ -1804,14 +1809,24 @@ static int do_call_watch(void) {
 		 * taking it or turning it away anywhere, as the node says why
 		 * (fuzznet secs 1082, 1090). Said before `quiet`, so a service
 		 * that takes the ring down can leave the missed call up. */
+		/* OVER, sec 2096: every call that rang in here and rings no more --
+		 * answered or turned away here or on another of this user's
+		 * devices, hung up, missed, its host restarted -- after its
+		 * `missed` line where it has one, so a reader takes down each ring
+		 * as it stops, and not only all of them at `quiet`. */
 		for (size_t j = 0; j < had_n; j++) {
 			if (had[j].state != FZN_RPC_RINGING_IN) continue;
-			int still = 0;
-			for (size_t i = 0; i < n && !still; i++) still = strcmp(had[j].id, now[i].id) == 0;
+			int still = 0, rings_on = 0;
+			for (size_t i = 0; i < n && !still; i++)
+				if (strcmp(had[j].id, now[i].id) == 0) {
+					still = 1;
+					rings_on = now[i].state == FZN_RPC_RINGING_IN;
+				}
+			if (rings_on) continue;
 			char why[FZN_RPC_REASON_MAX] = "";
-			if (still || fzn_rpc_ended(c, had[j].id, why, sizeof why) != FZN_RPC_OK || !fzn_rpc_missed(why))
-				continue;
-			say_missed(c, &had[j], why);
+			if (!still && fzn_rpc_ended(c, had[j].id, why, sizeof why) == FZN_RPC_OK && fzn_rpc_missed(why))
+				say_missed(c, &had[j], why);
+			printf("over %s\n", had[j].id);
 		}
 		int rings = 0;
 		for (size_t i = 0; i < n; i++) {

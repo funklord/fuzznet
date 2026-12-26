@@ -104780,3 +104780,40 @@ passed over as before.
 0x7fffffff`; now 0 failures in 67 checks. `make schema` passes against the installed 1.21.
 Sabotage: `situ-required-need-held-to-leaf`, the 1.20 line put back, applied by hand and
 caught by `tags_test`.
+
+## 2096. call-watch says each ring that stops, `over ID`, 2026-12-26 {#call-watch-over}
+
+Status:  settled 2026-12-26
+Decides: call-watch-over
+
+**From fuzzypickles, 20261226T0536Z.** call-watch said `ring ID` as a call started ringing here,
+`missed ID REASON [WHO]` as one stopped unanswered, and `quiet` once none rang any more. A ring
+answered or turned away -- here, or on another of this user's devices (`answered-elsewhere`,
+`declined-elsewhere`, sec 1090) -- said nothing of its own: alone, `quiet` came and the service
+took its notification down; beside another call still ringing, nothing came at all, and a phone
+went on showing a call already answered on the desktop.
+
+**`over ID`** is now said for every call that rang in here and rings no more, whatever the reason:
+answered or turned away here or elsewhere, hung up, rung out, its host restarted and the call
+gone. It is read where `missed` was, in the CLI's own comparison of one `list call` with the
+next, so it needs nothing new from the node: a call that leaves the list, or stays in it no
+longer ringing in, has stopped. **A missed call says both**, `missed ID REASON [WHO]` and then
+`over ID`, so a reader that takes a ring down on `over` needs to know no other line, and one that
+keeps a missed call up reads `missed` first, as before. `quiet` follows the last `over` where
+nothing rings any more. A reader that knows no `over` line passes over it, as it would any line
+from after it; the `event call` the node publishes, and the window's call bar and call view that
+read the calls on it, are unchanged.
+
+**Rejected:** the reason on the line (`over ID answered-elsewhere`): a call answered here is still
+listed, up, and has no end reason to give, and the one reason a reader acts on, missed, already
+has its own line. `over` only where another call still rings, `quiet` standing for the last:
+two shapes for one fact, and a reader that keys on ids would need both.
+
+Left: nothing.
+
+Tests: `tool/live_call.py` w2: A rings B twice; A hangs up the first, and B's call-watch says
+`missed ID hung-up ada` and then `over ID`, and no `quiet` while the second rings on; B answers the
+second, and call-watch says `over ID` then `quiet`, and no `missed`. With the CLI as it was,
+neither `over` comes. **Sabotage:** `call-watch-over-only-when-quiet` (an `over` held back while
+another call rings) and `call-watch-over-unsaid-on-answer` (none for a call answered here), both
+live_call w2, applied by hand and caught.
