@@ -77,6 +77,9 @@ extern "C" {
 #include "../visitors_view.h"
 #include "../rules_view.h"
 #include "../apart_view.h"
+#ifdef FZN_SPOOL_FILE_ON
+#include "../catalog_view.h"
+#endif
 #include "../clients_view.h"
 #include "../check_view.h"
 #include "../power_view.h"
@@ -507,6 +510,22 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_connect_view connect_v(empty_node, nullptr);
 	fzn_rules_view rules_v(empty_node, nullptr);
 	fzn_apart_view apart_v(empty_node, nullptr);
+#ifdef FZN_SPOOL_FILE_ON
+	/* NO VERSIONS KEPT IS SAID (sec 2114), of a store that is nobody's: the
+	 * person's own is never read into a test's output. */
+	fzn_catalog_view catalog_v(empty_node, nullptr);
+	{
+		const QByteArray was = qgetenv("XDG_DATA_HOME");
+
+		qputenv("XDG_DATA_HOME", "/nonexistent/fzn-qtty");
+		catalog_v.answer_binary(empty_binary, nullptr);
+		(void)catalog_v.refresh();
+		if (was.isNull())
+			qunsetenv("XDG_DATA_HOME");
+		else
+			qputenv("XDG_DATA_HOME", was);
+	}
+#endif
 	fzn_clients_view clients_v(empty_node, nullptr);
 	(void)clients_v.refresh();
 	fzn_check_view check_v(empty_node, nullptr);
@@ -874,6 +893,9 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "visitors_view", &visitors_v, "not one of yours" },
 			{ "rules_view", &rules_v, "Nobody is let in everywhere" },
 			{ "apart_view", &apart_v, "You have no other device." },
+#ifdef FZN_SPOOL_FILE_ON
+			{ "catalog_view", &catalog_v, "No versions are kept in" },
+#endif
 			{ "clients_view", &clients_v, "No app uses this device." },
 			{ "check_view", &check_v, "01234  56789" },
 			{ "power_view", &power_v, "in as a device of" },

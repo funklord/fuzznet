@@ -64,7 +64,8 @@ typedef enum fzn_file_catalog_err {
 	FZN_FILE_CATALOG_ERR_MEMORY = -7,
 	FZN_FILE_CATALOG_ERR_TARGET = -8,    /* a restore's target is not an empty directory */
 	FZN_FILE_CATALOG_ERR_BUSY = -9,      /* another scan holds the store */
-	FZN_FILE_CATALOG_ERR_INCOMPLETE = -10 /* done, but something was not read or not set */
+	FZN_FILE_CATALOG_ERR_INCOMPLETE = -10, /* done, but something was not read or not set */
+	FZN_FILE_CATALOG_ERR_STOPPED = -11   /* its caller asked it to stop, sec 2114 */
 } fzn_file_catalog_err_t;
 
 const char *fzn_file_catalog_err_str(fzn_file_catalog_err_t err);
@@ -338,5 +339,28 @@ typedef struct fzn_file_catalog_restore_result {
 fzn_file_catalog_err_t fzn_file_catalog_restore(fzn_file_catalog_store_t *store, uint64_t number,
                                                 const char *target, fzn_file_catalog_unset_fn unset, void *ctx,
                                                 fzn_file_catalog_restore_result_t *result);
+
+/* HOW FAR A RESTORE IS, sec 2114, for a caller that shows it -- the GUI's
+ * catalog view, whose restore runs while the person goes on. `checking`
+ * while the version is read whole first, nothing made yet; then the paths
+ * made of the version's, and the bytes written of its regular files'. */
+typedef struct fzn_file_catalog_restore_progress {
+	int checking;
+	uint64_t entries, entries_total;
+	uint64_t bytes, bytes_total;
+} fzn_file_catalog_restore_progress_t;
+
+/* Told after each path read or made, and each MiB written; a value not 0
+ * stops the restore there, which ends STOPPED. Stopped while it checks,
+ * nothing is made; after, what is made stays under the target, as it is the
+ * caller's own directory and a restore removes nothing. */
+typedef int (*fzn_file_catalog_restore_step_fn)(void *ctx, const fzn_file_catalog_restore_progress_t *progress);
+
+/* `fzn_file_catalog_restore` with its progress told to `step`, which may
+ * stop it; `ctx` is both callbacks'. */
+fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t *store, uint64_t number,
+                                                        const char *target, fzn_file_catalog_unset_fn unset,
+                                                        fzn_file_catalog_restore_step_fn step, void *ctx,
+                                                        fzn_file_catalog_restore_result_t *result);
 
 #endif /* FZN_FILE_CATALOG_H */

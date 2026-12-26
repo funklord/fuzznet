@@ -103896,7 +103896,8 @@ watches go on the tree (`progress` in the watch's options, new) and once it hear
 root and store; starting with the directories watched so far, watching by fanotify or inotify
 and for how long, waiting to be begun again, or stopping; its pid; how often it was begun; why
 it last stopped. **No GUI line**: no view of the file catalog exists yet (grep of `gui/`), so
-the line the brief asks for "where one exists" waits for one.
+the line the brief asks for "where one exists" waits for one -- sec 2114 built the view, and the
+line with it.
 
 ### The deltas measured
 
@@ -103949,7 +103950,7 @@ Sabotage, each applied by hand and caught: `file-catalog-delta-same-unchecked`,
 - A pull of deltas between stores that hold the base: a pull moves a delta on the version the
   puller holds since sec 2104.
 - The scan by the journal read the last version three times: once since sec 2103.
-- A view of the file catalog in the GUI, with the watcher's line in it.
+- A view of the file catalog in the GUI, with the watcher's line in it: `gui/catalog_view`, sec 2114.
 - diskcfgd told of `catalog/watch/` and of `--full-every`/`--full-share` (not done here).
 
 ## 2087. A setting carries UTF-8, so a host is named in its user's own language, 2026-12-26 {#setting-values-utf8}
@@ -106024,3 +106025,110 @@ applied by hand and caught: `call-bar-camera-outlives-call` (call_bar_test). `ca
 Android kit (call_video's one warning, `QImage::mirrored` deprecated in 6.12, is from before).
 
 **Left:** fuzzypickles to walk it: camera on in one call, an audio call answered over it.
+
+## 2114. The file catalog in the GUI: versions, files, changes, a restore that does not hold the window, 2026-12-26 {#catalog-view}
+
+Status:  settled 2026-12-26
+Decides: catalog-view
+
+Sec 2083's *leave* list: "A view of the file catalog in the GUI, with the watcher's line in
+it." Until now a person reached the catalog only by `fuzznet catalog-*`; the holder's rule is
+that the GUI is the product (sec 1705), and a restore is exactly what a person who lost a file
+does. `gui/catalog_view.{h,cpp}`, `fzn_catalog_view`, on the host's ask callback as every view.
+
+### What it shows and does
+
+- **A store chosen**: the command line's default (`$XDG_DATA_HOME/fuzznet/catalog`, said as "the
+  usual place"), every store the node's watchers and grants name, a pull's store, and any
+  folder chosen by Other. One that is absent, or that others could reach (EXPOSED, sec 2049),
+  is said in words and not read.
+- **Its versions, newest first**: number, when made, how many paths (and how many not read),
+  and how each is kept -- "whole, 6.2 KB" or "changes since 3, 574 bytes" (sec 2083). A version
+  is never written over, so each is counted once and kept by store and number; a refresh reads
+  only the new ones.
+- **The watcher's line**, sec 2083: from `fzn_rpc_catalog_watches_each`, the watcher whose store
+  is the one chosen -- starting with so many folders, watched for how long and by how many
+  watches, waiting to be begun again and why, or stopping; "Not watched: each new version reads
+  all of ROOT again" where none is. **Its button** begins one by the host setting the node
+  follows, `catalog/watch/NAME` = `STORE ROOT` (NAME a word of the tree's last folder, numbered
+  where taken; refused for a store path with a space, which the setting cannot carry), and ends
+  one by clearing that setting. A line that only said "not watched" and sent the person to the
+  settings view to type a key would be the generic settings view the holder ruled out
+  (sec 1704's lesson).
+- **A version's files**: path, type, size (a symlink's target), modified; a find line narrows
+  them as they come.
+- **What changed**, between the two versions chosen or the one chosen and the one before it:
+  each path added, gone or changed, and what changed in words -- the same merge of two sorted
+  readings as `catalog-diff`, counting the bits a version is made for.
+- **Restore...**: the version chosen made again in an empty folder the person picks. A folder
+  with anything in it is refused before anything is read. Its end says every attribute set, or
+  how many things were not, each then listed below -- path, what, why -- as the command line
+  says each.
+- **Between your devices**, behind its expander as rarely used (what diskcfgd sets up once): the
+  devices that may copy versions from here, a grant given (to the store's own tree unless a
+  folder in it is named) and taken back; and a device's versions copied into a folder here,
+  its progress from `fzn_rpc_catalog_pull_state` every second -- only a row whose root and
+  store are this view's own is taken as its pull, since the node keeps one at a time -- its end
+  choosing the store it filled.
+
+### Nothing holds the window
+
+The store is read **by this program, through the library, not through the node**: the catalog
+is as sensitive as the files and is "read only by the host it backs up" (the holder, sec 2049);
+the node serves a version only to a granted host's pull, and asking it for a person on this
+host would add a reading path nothing needs. Reading is **in steps from the event loop**
+(`fzn_long_work`, sec 1710): the versions one at a time, a version's paths 2048 a step, a
+comparison 2048 paths a step; Stop ends any of them.
+
+**A restore is one library call**, so it runs **on a thread of its own** with a store handle of
+its own, and the library gained what that needs: `fzn_file_catalog_restore_stepped`, whose step
+callback is told, after each path read or made and each MiB written, how far it is -- checking
+the version, paths made of the version's, bytes written of the bytes it will write (its pieces',
+once an inode) -- and returns non-zero to stop; it then ends `FZN_FILE_CATALOG_ERR_STOPPED`
+(new). Stopped while it checks, nothing is made; after, what was made stays: the folder is the
+person's own, a restore removes nothing, and the third pass that closes directories is not
+run. The view polls the thread ten times a second for a thin progress bar and a line ("3 of
+26 paths, 1.2 MB of 16.0 MB"); Stop is heard at the next path or MiB; a view closed stops it
+and waits. One restore in the program at a time (a mutex), as node/files keeps buffers of its
+own a second thread would share. `fzn_file_catalog_restore` is the stepped one with no step.
+
+### Where a person reaches it
+
+**A page of its own, for the host program** -- fuzzypickles, which shows fuzznet's views as its
+pages, as it shows the library, alarms and rules views. *Rejected:* inside the hosts view's
+More choices, beside its backup of the host's keys -- two tables and a long job inside an
+expander already holding a dozen acts would push both off a phone's screen; a button there
+opening a window, which a phone's host shows as a sheet over its pages anyway. Until
+fuzzypickles adds the page no window here reaches the view; a note to them goes with this
+change.
+
+At a phone's width (sec 1271) the Kept and Modified columns fold away and the path column
+narrows; the rows of buttons fit 320 px as they are (folding them at a resize overlapped the
+rows below in the 320 px shot). Every word is in `tr()`, counts by `%n`. Every act and decision
+is said to the host's log (`on_log`).
+
+*Rejected:* a QThread or QtConcurrent -- `std::thread` with an atomic stop and a mutex for the
+progress is all a single job needs, and the tree's other worker threads are `std::thread`;
+deleting what a stopped restore made -- a recursive delete of a folder the person chose, from
+a library that otherwise only writes beneath it; reading the store through new node verbs
+(above).
+
+**Left:** a scan from the GUI -- `fzn_file_catalog_scan` has no step callback yet, and diskcfgd's
+nightly backups make the versions; one path's every attribute (owner, xattrs, extents) shown
+on choosing it, as `catalog-list PATH` prints; restoring one path or folder rather than the
+whole version; a pull has no way to be stopped through the typed client, so the view offers
+none; the page in fuzzypickles (theirs).
+
+**Tests:** `file_catalog_test` (`test_stepped`: progress reaches the version's paths and bytes,
+a stop while checking makes nothing, a stop after the first path leaves it and ends STOPPED);
+`catalog_view_test` over a store the test makes with the library and a scripted node, text
+and binary: versions newest first and how each is kept, the watcher's line and its button
+through `catalog/watch/src`, a version's files and a find, what changed 1 to 3 and 2 to 1, a
+restore into an empty folder and refused into one in use, a restore stopped, a store others
+could read refused, a grant given and taken back, a pull refused BUSY, another's pull not
+taken, a pull to its end, a node with no catalogs; `fzn_test_shot` at 320 px and wide;
+`qtty_render_test` puts it in front of a terminal, "No versions are kept in" said at 23 columns
+(its nine other failures name other views and were left as they stand).
+Sabotage: `catalog-restore-stop-heard`, `catalog-restore-stopped-checking-makes-nothing`,
+`catalog-restore-bytes-once-an-inode` (file_catalog_test), `catalog-view-restore-only-into-empty`,
+`catalog-view-stop-reaches-thread`, `catalog-view-pull-is-its-own` (catalog_view_test).

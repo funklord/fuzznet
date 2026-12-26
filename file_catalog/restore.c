@@ -62,7 +62,21 @@ typedef struct restore {
 	uint8_t *io;
 	char piece_path[FZN_FILE_CATALOG_DIR_MAX + 32u];
 	int failed;
+	/* ITS CALLER'S, sec 2114: told how far, and may stop it. */
+	fzn_file_catalog_restore_step_fn step;
+	fzn_file_catalog_restore_progress_t progress;
+	int stopped;
 } restore_t;
+
+/* HOW FAR, told to the caller that asked; whether it is to go on. */
+static int going_on(restore_t *r)
+{
+	if (r->stopped)
+		return 0;
+	if (r->step && r->step(r->ctx, &r->progress) != 0)
+		r->stopped = 1;
+	return !r->stopped;
+}
 
 static void say(restore_t *r, const char *path, fzn_file_catalog_unset_t what, const char *detail, int error)
 {
@@ -284,6 +298,10 @@ static int put_content(restore_t *r, const fzn_file_catalog_entry_t *e, int fd)
 				at += n;
 				in_ext += n;
 			}
+			r->progress.bytes += (uint64_t)got;
+			/* STOPPED MID-FILE: its bytes so far stay, and it is said not written. */
+			if (!err && !going_on(r))
+				err = ECANCELED;
 		}
 		(void)close(in);
 		(void)unlink(r->piece_path);
@@ -448,6 +466,31 @@ static void finish_one(restore_t *r, const fzn_file_catalog_entry_t *e)
 	(void)close(fd);
 }
 
+/* WHETHER `group` IS MET FIRST, for the bytes a restore will write: 1 for
+ * a path with no hard link or the first name of one, 0 for another name of
+ * it, -1 out of memory. */
+static int first_of_group(uint8_t **seen, size_t *cap, uint64_t group)
+{
+	if (!group)
+		return 1;
+	if (group >= *cap) {
+		size_t n = *cap ? *cap : 64u;
+		uint8_t *grown;
+
+		while (n <= group)
+			n *= 2u;
+		if (!(grown = realloc(*seen, n)))
+			return -1;
+		memset(grown + *cap, 0, n - *cap);
+		*seen = grown;
+		*cap = n;
+	}
+	if ((*seen)[group])
+		return 0;
+	(*seen)[group] = 1;
+	return 1;
+}
+
 /* THE TARGET: an empty directory, or none, then made mode 0700. */
 static int open_target(fzn_file_catalog_store_t *store, const char *target)
 {
@@ -485,10 +528,20 @@ fzn_file_catalog_err_t fzn_file_catalog_restore(fzn_file_catalog_store_t *store,
                                                 const char *target, fzn_file_catalog_unset_fn unset, void *ctx,
                                                 fzn_file_catalog_restore_result_t *result)
 {
+	return fzn_file_catalog_restore_stepped(store, number, target, unset, NULL, ctx, result);
+}
+
+fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t *store, uint64_t number,
+                                                        const char *target, fzn_file_catalog_unset_fn unset,
+                                                        fzn_file_catalog_restore_step_fn step, void *ctx,
+                                                        fzn_file_catalog_restore_result_t *result)
+{
 	fzn_file_catalog_reader_t rd;
 	fzn_file_catalog_entry_t *e;
 	fzn_file_catalog_err_t err;
 	restore_t r;
+	uint8_t *counted = NULL;
+	size_t cap_counted = 0;
 	int rc;
 
 	if (!store || !target || !result)
@@ -499,16 +552,40 @@ fzn_file_catalog_err_t fzn_file_catalog_restore(fzn_file_catalog_store_t *store,
 	r.unset = unset;
 	r.ctx = ctx;
 	r.result = result;
+	r.step = step;
+	r.progress.checking = 1;
 	if (!fzn_file_catalog_store_path(store, r.piece_path, sizeof(r.piece_path), ".restore"))
 		return FZN_FILE_CATALOG_ERR_MALFORMED;
 	/* THE FIRST READING: whole, its end matching, before anything is made. */
 	if ((err = fzn_file_catalog_reader_open(store, number, &rd)) != FZN_FILE_CATALOG_OK)
 		return err;
-	while ((rc = fzn_file_catalog_reader_next(&rd, &e)) == 1)
-		;
+	while ((rc = fzn_file_catalog_reader_next(&rd, &e)) == 1) {
+		r.progress.entries_total++;
+		/* THE BYTES THE RESTORE WILL WRITE: its pieces', once an inode. */
+		if (!e->step && e->type == FZN_FILE_CATALOG_REGULAR && e->content == FZN_FILE_CATALOG_CONTENT_PRESENT) {
+			const int first = first_of_group(&counted, &cap_counted, e->link_group);
+
+			if (first < 0) {
+				rc = FZN_FILE_CATALOG_ERR_MEMORY;
+				break;
+			}
+			for (size_t i = 0; first && i < e->n_pieces; i++)
+				r.progress.bytes_total += e->pieces[i].length;
+		}
+		if (!going_on(&r))
+			break;
+	}
+	free(counted);
 	fzn_file_catalog_reader_close(&rd);
 	if (rc < 0)
 		return (fzn_file_catalog_err_t)rc;
+	if (r.stopped) {
+		CATALOG_LOG(store->log, "file_catalog/restore", FLOG_NOTE,
+		            "stopped as asked before restoring the version %llu into %s: nothing was made",
+		            (unsigned long long)number, target);
+		return FZN_FILE_CATALOG_ERR_STOPPED;
+	}
+	r.progress.checking = 0;
 	if ((r.target = open_target(store, target)) < 0) {
 		/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
 		const int why = errno;
@@ -526,17 +603,20 @@ fzn_file_catalog_err_t fzn_file_catalog_restore(fzn_file_catalog_store_t *store,
 	            (unsigned long long)number, store->dir, target);
 	/* THE SECOND: every path made. */
 	if ((err = fzn_file_catalog_reader_open(store, number, &rd)) == FZN_FILE_CATALOG_OK) {
-		while (!r.failed && (rc = fzn_file_catalog_reader_next(&rd, &e)) == 1) {
+		while (!r.failed && !r.stopped && (rc = fzn_file_catalog_reader_next(&rd, &e)) == 1) {
+			r.progress.entries++;
 			if (e->step) {
 				static const char *const steps[] = { "", "path", "names", "xattrs", "flags", "content", "changed" };
 
 				say(&r, e->path, FZN_FILE_CATALOG_UNSET_UNREAD, steps[e->step], (int)e->error);
-				continue;
+			} else {
+				make_one(&r, e, rd.item_at);
 			}
-			make_one(&r, e, rd.item_at);
+			(void)going_on(&r);
 		}
-		/* THE THIRD: from the last to the first. */
-		for (size_t i = r.n_later; i-- > 0 && !r.failed;) {
+		/* THE THIRD: from the last to the first -- not after a stop, as
+		 * what it sets is what closes a directory to its children. */
+		for (size_t i = r.n_later; i-- > 0 && !r.failed && !r.stopped;) {
 			if (fzn_file_catalog_reader_at(&rd, r.later[i], &e) != 1) {
 				r.failed = 1;
 				break;
@@ -556,6 +636,13 @@ fzn_file_catalog_err_t fzn_file_catalog_restore(fzn_file_catalog_store_t *store,
 	(void)close(r.target);
 	if (err == FZN_FILE_CATALOG_OK && r.failed)
 		err = FZN_FILE_CATALOG_ERR_MEMORY;
+	if (err == FZN_FILE_CATALOG_OK && r.stopped) {
+		CATALOG_LOG(store->log, "file_catalog/restore", FLOG_NOTE,
+		            "stopped as asked restoring the version %llu into %s: %llu of %llu paths made, left there",
+		            (unsigned long long)number, target, (unsigned long long)r.progress.entries,
+		            (unsigned long long)r.progress.entries_total);
+		return FZN_FILE_CATALOG_ERR_STOPPED;
+	}
 	if (err == FZN_FILE_CATALOG_OK && result->unset)
 		err = FZN_FILE_CATALOG_ERR_INCOMPLETE;
 	if (err)

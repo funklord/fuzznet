@@ -1574,7 +1574,7 @@ endif
 GUI_SRCS := gui/trust_view.cpp gui/qr_view.cpp gui/notebook_view.cpp \
             gui/retention_view.cpp gui/governance_view.cpp gui/objects_view.cpp \
             gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp gui/location_view.cpp gui/devices_view.cpp gui/pair_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp \
-            gui/forks_view.cpp gui/logins_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
+            gui/forks_view.cpp gui/logins_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/catalog_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
             gui/traffic_view.cpp gui/search_view.cpp \
             gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
             gui/call_view.cpp gui/call_bar.cpp gui/group_view.cpp \
@@ -1620,7 +1620,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/asked.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/press_age.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/press_age.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -1628,7 +1628,7 @@ GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/governance_view_test.cpp gui/test/objects_view_test.cpp \
             gui/test/settings_view_test.cpp gui/test/contacts_view_test.cpp gui/test/check_view_test.cpp gui/test/devices_view_test.cpp gui/test/pair_view_test.cpp gui/test/hosts_view_test.cpp gui/test/power_view_test.cpp \
             gui/test/conversation_view_test.cpp gui/test/forks_view_test.cpp gui/test/logins_view_test.cpp \
-            gui/test/library_view_test.cpp gui/test/work_view_test.cpp gui/test/music_view_test.cpp gui/test/photo_view_test.cpp gui/test/reach_view_test.cpp gui/test/load_view_test.cpp gui/test/alarms_view_test.cpp gui/test/connect_view_test.cpp gui/test/visitors_view_test.cpp gui/test/rules_view_test.cpp gui/test/apart_view_test.cpp gui/test/clients_view_test.cpp gui/test/estate_tree_test.cpp gui/test/agenda_view_test.cpp gui/test/tasks_view_test.cpp gui/test/people_view_test.cpp gui/test/mail_view_test.cpp gui/test/calendar_view_test.cpp gui/test/rpc_ask_test.cpp \
+            gui/test/library_view_test.cpp gui/test/work_view_test.cpp gui/test/music_view_test.cpp gui/test/photo_view_test.cpp gui/test/reach_view_test.cpp gui/test/load_view_test.cpp gui/test/alarms_view_test.cpp gui/test/connect_view_test.cpp gui/test/visitors_view_test.cpp gui/test/rules_view_test.cpp gui/test/apart_view_test.cpp gui/test/catalog_view_test.cpp gui/test/clients_view_test.cpp gui/test/estate_tree_test.cpp gui/test/agenda_view_test.cpp gui/test/tasks_view_test.cpp gui/test/people_view_test.cpp gui/test/mail_view_test.cpp gui/test/calendar_view_test.cpp gui/test/rpc_ask_test.cpp \
             gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp \
             gui/test/conversations_view_test.cpp gui/test/sticker_picker_view_test.cpp \
             gui/test/sticker_editor_view_test.cpp \
@@ -7373,6 +7373,21 @@ $(BUILD_DIR)/file_catalog/test/catalog_journal_test: $(BUILD_DIR)/file_catalog/t
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(sort $^) -o $@
 
+# THE FILE CATALOG IN THE GUI, sec 2114: its view reads a store through the
+# library, so its test links the library and the typed client both -- the
+# two lists share objects, hence the sort. Here, below FILE_CATALOG_OBJS,
+# as a rule's prerequisites are read where the rule is.
+ifdef GUI_ON
+ifdef SPOOL_FILE_ON
+TEST_BINS += $(BUILD_DIR)/gui/test/catalog_view_test
+$(BUILD_DIR)/gui/test/catalog_view_test: $(BUILD_DIR)/gui/test/catalog_view_test.o \
+                                       $(BUILD_DIR)/gui/catalog_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS) \
+                                       $(FILE_CATALOG_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(sort $^) $(QT_LIBS) $(LDFLAGS_GC) -o $@
+endif
+endif
+
 # What login1 says holds the machine up, sec 1830.
 $(BUILD_DIR)/node/test/login1_test: $(BUILD_DIR)/node/test/login1_test.o $(BUILD_DIR)/node/login1.o \
                                     $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/wire/generated/situ.o
@@ -10228,6 +10243,9 @@ QTTY_RENDER_OBJS := $(QTKIT_OBJS) $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/cli/lo
                     $(BUILD_DIR)/catalog/catalog.o $(BUILD_DIR)/wire/generated/attribute_row.o \
                     $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                     $(BUILD_DIR)/constant_time/constant_time.o $(QTTY_RPC_OBJS)
+# THE FILE CATALOG'S VIEW reads a store through the library (sec 2114): what
+# of it the rest do not link already, where the library is built at all.
+QTTY_RENDER_OBJS += $(filter-out $(QTTY_RENDER_OBJS),$(if $(SPOOL_FILE_ON),$(FILE_CATALOG_OBJS)))
 
 qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(THORVG_OBJS)) $(if $(LOG_FILE_ON),$(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o $(BUILD_DIR)/log/ring.o $(BUILD_DIR)/log/view.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/log/capture.o))
 	@if [ -z "$(QTTY_DIR)" ]; then \
@@ -10333,6 +10351,7 @@ qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(TH
 	       gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
 	       gui/location_view.cpp \
 	       gui/provision_view.cpp \
+	       $(if $(SPOOL_FILE_ON),-DFZN_SPOOL_FILE_ON gui/catalog_view.cpp) \
 	       $(if $(LOG_FILE_ON),-DFZN_LOG_FILE_ON gui/entries_view.cpp $(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o \
 	         $(BUILD_DIR)/log/ring.o $(BUILD_DIR)/log/view.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o \
 	         $(BUILD_DIR)/log/capture.o) \

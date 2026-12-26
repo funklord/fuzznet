@@ -753,6 +753,58 @@ static uint64_t own_bytes(fzn_file_catalog_store_t *s, uint64_t n)
  * into a store keeping every version whole reads; a whole one every N; one
  * past its share written whole; a base written over refused; a delta
  * restored. */
+/* A RESTORE TOLD HOW FAR AND STOPPED, sec 2114: the progress reaches the
+ * version's totals, a stop while it checks makes nothing, and a stop after
+ * the first path leaves what it made and ends STOPPED. */
+struct stepping {
+	int stop_at; /* 0 never; 1 while checking; 2 after the first path made */
+	int calls, saw_checking, saw_making;
+	fzn_file_catalog_restore_progress_t last;
+};
+
+static int on_step(void *ctx, const fzn_file_catalog_restore_progress_t *p)
+{
+	struct stepping *s = ctx;
+
+	s->calls++;
+	s->last = *p;
+	if (p->checking)
+		s->saw_checking = 1;
+	else
+		s->saw_making = 1;
+	return (s->stop_at == 1 && p->checking) || (s->stop_at == 2 && !p->checking && p->entries >= 1u);
+}
+
+static void test_stepped(void)
+{
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_restore_result_t rr;
+	struct stepping st;
+	struct stat sb;
+
+	CHECK(open_store(&s, "store"), "the store would not open again");
+	memset(&st, 0, sizeof(st));
+	CHECK(fzn_file_catalog_restore_stepped(&s, 2, at("stepped"), NULL, on_step, &st, &rr) == FZN_FILE_CATALOG_OK,
+	      "a restore told how far did not restore");
+	CHECK(st.saw_checking && st.saw_making && !st.last.checking && st.last.entries_total > 4u
+	              && st.last.entries == st.last.entries_total && st.last.bytes_total >= 10000u
+	              && st.last.bytes == st.last.bytes_total,
+	      "a restore's progress did not reach the version's paths and bytes");
+	memset(&st, 0, sizeof(st));
+	st.stop_at = 1;
+	CHECK(fzn_file_catalog_restore_stepped(&s, 2, at("stopped-early"), NULL, on_step, &st, &rr)
+	              == FZN_FILE_CATALOG_ERR_STOPPED
+	              && stat(at("stopped-early"), &sb) != 0 && errno == ENOENT,
+	      "a restore stopped while it checked did not end STOPPED, or made its target");
+	memset(&st, 0, sizeof(st));
+	st.stop_at = 2;
+	CHECK(fzn_file_catalog_restore_stepped(&s, 2, at("stopped-late"), NULL, on_step, &st, &rr)
+	              == FZN_FILE_CATALOG_ERR_STOPPED
+	              && st.last.entries < st.last.entries_total && stat(at("stopped-late"), &sb) == 0,
+	      "a restore stopped after its first path did not stop there, or took away what it made");
+	fzn_file_catalog_store_close(&s);
+}
+
 static void test_deltas(void)
 {
 	fzn_file_catalog_store_t d, w;
@@ -1025,6 +1077,7 @@ int main(void)
 	test_round_trip();
 	test_identity();
 	test_history();
+	test_stepped();
 	test_deltas();
 	test_refusals();
 #ifdef FZN_FLOG_ON

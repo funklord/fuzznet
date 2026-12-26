@@ -39265,6 +39265,48 @@ SABOTAGES = [
 		"\tif (1)\n",
 		"a members pull begun with little room refuses the rest; admin_test -- sec 2088",
 	),
+	(
+		"catalog-restore-stop-heard",
+		"file_catalog/restore.c",
+		"\tif (r->step && r->step(r->ctx, &r->progress) != 0)\n\t\tr->stopped = 1;\n",
+		"\tif (r->step)\n\t\t(void)r->step(r->ctx, &r->progress);\n",
+		"a restore asked to stop goes on to its end; file_catalog_test, catalog_view_test -- sec 2114",
+	),
+	(
+		"catalog-restore-stopped-checking-makes-nothing",
+		"file_catalog/restore.c",
+		"\tif (r.stopped) {\n\t\tCATALOG_LOG(store->log, \"file_catalog/restore\", FLOG_NOTE,\n\t\t            \"stopped as asked before",
+		"\tif (0) {\n\t\tCATALOG_LOG(store->log, \"file_catalog/restore\", FLOG_NOTE,\n\t\t            \"stopped as asked before",
+		"a restore stopped while it checks the version makes its target all the same; file_catalog_test -- sec 2114",
+	),
+	(
+		"catalog-restore-bytes-once-an-inode",
+		"file_catalog/restore.c",
+		"\t\t\tfor (size_t i = 0; first && i < e->n_pieces; i++)\n",
+		"\t\t\tfor (size_t i = 0; i < e->n_pieces; i++)\n",
+		"a restore's bytes to write count a hard-linked file once a name, so its progress never reaches the end; file_catalog_test -- sec 2114",
+	),
+	(
+		"catalog-view-restore-only-into-empty",
+		"gui/catalog_view.cpp",
+		"\tif (target.exists() && !target.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) {\n",
+		"\tif (0) {\n",
+		"a restore into a folder in use is begun, to be refused by the library only after it read the version whole; catalog_view_test -- sec 2114",
+	),
+	(
+		"catalog-view-stop-reaches-thread",
+		"gui/catalog_view.cpp",
+		"\treturn on->stop_asked ? 1 : 0;\n",
+		"\treturn 0;\n",
+		"Stop pressed during a restore is never heard by its thread; catalog_view_test -- sec 2114",
+	),
+	(
+		"catalog-view-pull-is-its-own",
+		"gui/catalog_view.cpp",
+		"\tif (m_on->pull_root.toUtf8() != st.root || m_on->pull_into.toUtf8() != st.into)\n\t\treturn; /* another's, or the node has not begun ours yet */\n",
+		"",
+		"another pull's end, the node keeping one at a time, is said as this view's; catalog_view_test -- sec 2114",
+	),
 ]
 
 
