@@ -108,8 +108,10 @@ public:
 	QString codec() const;
 
 	/* THE LOUDSPEAKER OR THE EARPIECE (a headset where one is), where the
-	 * device has the choice: a phone. Kept across calls until changed;
-	 * applied as a call starts and at once during one. */
+	 * device has the choice: a phone with an earpiece or a headset beside
+	 * its loudspeaker -- not a tablet or an emulator, which offer the
+	 * loudspeaker alone (sec 2112), nor a desktop. Kept across calls until
+	 * changed; applied as a call starts and at once during one. */
 	bool can_choose_speaker() const;
 	void set_speaker(bool loud);
 	bool speaker() const { return m_loud; }
@@ -149,8 +151,10 @@ public:
 	/* Whether the microphone is allowed, in place of the phone's answer. */
 	void set_test_permission(std::function<bool()> allowed) { m_test_permission = allowed; }
 	/* Where the sound goes, in place of the phone's: told `loud`, whether
-	 * it went. Makes the choice one this device has. */
+	 * it went. Makes the choice one this device has, unless `two_ways`
+	 * says the device offers a loudspeaker alone now (sec 2112). */
 	void set_test_route(std::function<bool(bool loud)> route) { m_test_route = route; }
+	void set_test_speaker_ways(std::function<bool()> two_ways) { m_test_two_ways = two_ways; }
 	/* One 20 ms turn, at `now_ms`: the timer's, public for a test. Refused
 	 * while the call runs on the sound's own thread. */
 	void tick(uint64_t now_ms);
@@ -186,7 +190,9 @@ private:
 	std::function<bool()> m_test_permission;
 	std::function<bool(bool)> m_test_route;
 	std::function<bool(bool)> m_test_alive, m_test_reopen;
-	std::function<bool()> m_test_phone_call;
+	std::function<bool()> m_test_phone_call, m_test_two_ways;
+	/* THE CHOICE OF SPEAKER LAST SAID TO THE LOG: -1 never, 0 none, 1 two ways. */
+	mutable int m_two_ways_said = -1;
 };
 
 #endif /* FZN_GUI_CALL_AUDIO_H */

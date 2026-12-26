@@ -40,6 +40,7 @@ extern "C" {
  * AAudio is asked directly, and the AudioManager through JNI. */
 #if defined(Q_OS_ANDROID) && defined(FZN_CAMERA_ON)
 #define FZN_CALL_VOICE_STREAMS 1
+#include <QJniEnvironment>
 #include <QJniObject>
 #include <QtCore/qcoreapplication_platform.h>
 #include <aaudio/AAudio.h>
@@ -202,6 +203,50 @@ static bool voice_in_phone_call()
 	QJniObject am = voice_audio_manager();
 
 	return am.isValid() && am.callMethod<jint>("getMode", "()I") == 2;
+}
+
+/* TWO WAYS TO CHOOSE FROM, sec 2112: the loudspeaker and, beside it, an
+ * earpiece or a headset. From Android 12 the communication devices the
+ * phone offers -- what `voice_route` chooses from; before it the outputs
+ * it has (AudioManager.getDevices, Android 6), an earpiece among them
+ * where there is one. A tablet or an emulator offers a loudspeaker alone,
+ * and Speaker there was a button that changed nothing (fuzzypickles). */
+static bool voice_two_ways()
+{
+	/* AudioDeviceInfo's TYPE_, as `voice_route` names them. */
+	static const int quiet[] = { 26, 7, 3, 22, 4, 1 };
+	QJniObject am = voice_audio_manager();
+	bool loud = false, other = false;
+	auto seen = [&](const QJniObject &device) {
+		const jint type = device.isValid() ? device.callMethod<jint>("getType", "()I") : -1;
+
+		loud = loud || type == 2;
+		for (int q : quiet)
+			other = other || type == q;
+	};
+
+	if (!am.isValid())
+		return false;
+	if (QNativeInterface::QAndroidApplication::sdkVersion() >= 31) {
+		QJniObject offered = am.callObjectMethod("getAvailableCommunicationDevices", "()Ljava/util/List;");
+		const jint n = offered.isValid() ? offered.callMethod<jint>("size", "()I") : 0;
+
+		for (jint i = 0; i < n; i++)
+			seen(offered.callObjectMethod("get", "(I)Ljava/lang/Object;", i));
+	} else {
+		/* GET_DEVICES_OUTPUTS, 2. */
+		QJniObject outputs = am.callObjectMethod("getDevices", "(I)[Landroid/media/AudioDeviceInfo;", (jint)2);
+		QJniEnvironment env;
+
+		if (outputs.isValid()) {
+			const jobjectArray each = outputs.object<jobjectArray>();
+			const jsize n = env->GetArrayLength(each);
+
+			for (jsize i = 0; i < n; i++)
+				seen(QJniObject::fromLocalRef(env->GetObjectArrayElement(each, i)));
+		}
+	}
+	return loud && other;
 }
 
 /* THE LOUDSPEAKER, OR THE QUIET WAY: from Android 12 a communication device
@@ -973,9 +1018,13 @@ void fzn_call_audio::stop()
 	m_refused = false;
 }
 
-/* WHERE THE SOUND GOES, as chosen: said to the phone, or to the test. */
+/* WHERE THE SOUND GOES, as chosen: said to the phone, or to the test.
+ * Nowhere to choose, nothing is said (sec 2112): a tablet's loudspeaker
+ * is where its sound goes. */
 void fzn_call_audio::route()
 {
+	if (!can_choose_speaker())
+		return;
 	if (m_test_route) {
 		if (!m_test_route(m_loud))
 			log(m_loud ? QObject::tr("The loudspeaker could not be chosen.")
@@ -994,13 +1043,31 @@ void fzn_call_audio::route()
 #endif
 }
 
+/* ONLY WHERE THERE ARE TWO WAYS (sec 2112): the loudspeaker and an earpiece
+ * or a headset beside it, asked each time -- a headset comes and goes --
+ * and logged as the answer changes. A desktop has no such choice. */
 bool fzn_call_audio::can_choose_speaker() const
 {
+	bool two = false;
+
+	if (m_test_route) {
+		two = !m_test_two_ways || m_test_two_ways();
+	} else {
 #ifdef FZN_CALL_VOICE_STREAMS
-	return true;
+		two = voice_two_ways();
 #else
-	return m_test_route != nullptr;
+		return false;
 #endif
+	}
+	if ((int)two != m_two_ways_said) {
+		m_two_ways_said = two;
+		if (m_log_told)
+			m_log_told(two ? QObject::tr("The phone has an earpiece or a headset beside its loudspeaker: Speaker "
+			                             "is offered.")
+			               : QObject::tr("The phone offers its loudspeaker alone: no Speaker is offered, the sound "
+			                             "being there."));
+	}
+	return two;
 }
 
 void fzn_call_audio::set_speaker(bool loud)

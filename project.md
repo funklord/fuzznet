@@ -105950,3 +105950,41 @@ buttons again. Without the change the words were 189 wide beside them and the ba
 
 **Left:** fuzzypickles to look at it on the phone with a long name and a notice; untested on a
 device.
+
+## 2112. Speaker offered only where there are two ways to choose from, 2026-12-26 {#call-speaker-two-ways}
+
+Status:  settled 2026-12-26
+Decides: call-speaker-two-ways
+
+**From fuzzypickles, 2026-12-26 15:06Z** (Android 16 and 13, emulators): where the phone offers
+only a loudspeaker -- a tablet, every emulator -- the log said "The phone offered no earpiece or
+headset", the sound was on the loudspeaker, and the bar still offered "Speaker", a button that
+changed nothing. `can_choose_speaker()` was true on every Android (sec 2100).
+
+**Now it is true only where there are two ways**: the loudspeaker and, beside it, an earpiece or
+a headset -- the types `voice_route` chooses for the quiet way (BLE, Bluetooth SCO, wired and USB
+headsets, wired headphones, the earpiece). **How it is learnt:** from Android 12 the phone's
+`getAvailableCommunicationDevices()`, the very list Speaker then chooses from; before 12 (where
+Speaker is `setSpeakerphoneOn`) the outputs from `getDevices(GET_DEVICES_OUTPUTS)` (Android 6),
+which name the earpiece where the phone has one. It is asked at each refresh of the bar -- a
+headset comes and goes, and on a tablet one brings the button -- and the answer is logged as it
+changes ("The phone offers its loudspeaker alone: no Speaker is offered, the sound being
+there."). Where there is no choice no way is chosen either (`route` does nothing), so the start
+of a call no longer logs a refusal. **The desktop is as it was**: no choice, no button. A test
+stands for the answer with `set_test_speaker_ways`.
+
+*Rejected:* the telephony feature (`FEATURE_TELEPHONY`) as the sign of an earpiece (a tablet
+with a SIM has none, and a phone's headset is a choice on a tablet too); asking once per call (a
+headset put in mid-call would not bring the button); keeping the button and greying it (a
+control that can never do anything is noise on a bar this narrow, sec 2111).
+
+**Tests.** `call_bar_test`: a call up where the phone offers its loudspeaker alone -- Mute and
+Hang up, nothing routed, the log told once; then two ways -- Speaker, the call on the earpiece,
+as sec 2100's checks go on. Sabotage, applied by hand and caught by call_bar_test:
+`call-audio-speaker-without-choice`, `call-audio-route-without-choice`. The Android reading has
+none: it is not built here. `call_audio.cpp` compiles clean under the NDK r27 clang at
+android-26, 28 and 35 against the Qt 6.12 Android kit, the reading in it.
+
+**Left:** fuzzypickles to see no Speaker on the emulators and a tablet, and Speaker on a phone
+with an earpiece; untested on a device. Whether an Android 9 to 11 phone lists its earpiece in
+`getDevices` outputs is the platform's word, not measured here.

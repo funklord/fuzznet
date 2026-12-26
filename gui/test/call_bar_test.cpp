@@ -563,13 +563,24 @@ int main(int argc, char **argv)
 		fzn_call_bar loud(node, nullptr);
 		QList<bool> routed;
 
+		bool two_ways = false;
+		QStringList told;
+
 		loud.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
 		loud.audio()->set_test_route([&routed](bool on) {
 			routed << on;
 			return true;
 		});
+		loud.on_log([&told](const QString &line) { told << line; });
+		/* A LOUDSPEAKER ALONE, sec 2112 -- a tablet, an emulator: no
+		 * Speaker, nothing chosen, and the log told why. */
+		loud.audio()->set_test_speaker_ways([&two_ways]() { return two_ways; });
 		snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
 		ended_in[0] = '\0';
+		CHECK(loud.refresh() && loud.buttons() == QStringList({ "Mute", "Hang up" }) && routed.isEmpty()
+		              && told.filter("loudspeaker alone").size() == 1,
+		      "a phone with a loudspeaker alone offered Speaker, chose a way, or did not log why");
+		two_ways = true;
 		CHECK(loud.refresh() && loud.buttons() == QStringList({ "Mute", "Speaker", "Hang up" }) && routed == QList<bool>({ false })
 		              && !loud.audio()->speaker(),
 		      "a call of sound up did not offer the speaker, or did not start on the earpiece");

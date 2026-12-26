@@ -31726,6 +31726,20 @@ SABOTAGES = [
 		"at a phone's width the bar's words keep 60 pixels beside four buttons, seven lines cut; call_bar_test -- sec 2111",
 	),
 	(
+		"call-audio-speaker-without-choice",
+		"gui/call_audio.cpp",
+		"\t\ttwo = !m_test_two_ways || m_test_two_ways();\n",
+		"\t\ttwo = true;\n",
+		"Speaker offered where the phone has a loudspeaker alone, a button that changes nothing; call_bar_test -- sec 2112",
+	),
+	(
+		"call-audio-route-without-choice",
+		"gui/call_audio.cpp",
+		"\tif (!can_choose_speaker())\n\t\treturn;\n\tif (m_test_route) {\n",
+		"\tif (m_test_route) {\n",
+		"a way chosen where there is none to choose, and logged as not had; call_bar_test -- sec 2112",
+	),
+	(
 		"call-sound-mute-ignored",
 		"local/call_sound.c",
 		"\t\ts->pending[s->pending_n++] = s->muted ? 0 : pcm[i];\n",
