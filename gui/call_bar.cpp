@@ -418,6 +418,15 @@ QString fzn_call_bar::up_words(const QString &id) const
 
 	if (!m_audio->quality().isEmpty())
 		line += QStringLiteral(" (%1)").arg(m_audio->quality());
+	/* THE OTHER END'S SOUND TAKEN BY ITS PHONE, as it said (sec 2105): the
+	 * silence explained, not taken for a fault of this end's. */
+	if (m_audio->other_away())
+		line += QLatin1Char(' ')
+		        + (s.group.isEmpty() ? tr("%1's phone has taken the call's sound for now -- another call, as a rule: "
+		                                  "they hear nothing, and say nothing.")
+		                                       .arg(s.who)
+		                             : tr("A phone in the call has taken its sound for now -- another call, as a "
+		                                  "rule: they hear nothing, and say nothing."));
 	if (!trouble.isEmpty())
 		line += QLatin1Char(' ') + trouble;
 	return line;

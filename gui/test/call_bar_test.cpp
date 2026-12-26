@@ -53,6 +53,8 @@ static int second_up; /* cleo's call, answered over bob's */
 static int out_hung; /* the ring out, hung up to answer */
 /* EVERY ANSWER, DECLINE AND HANG UP REFUSED, or not answered (sec 2028). */
 static int respond_refused, respond_silent;
+/* THE OTHER END'S PHONE HAS TAKEN ITS SOUND (sec 2105): its word listed. */
+static int away_word;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -101,6 +103,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* THE CALL'S SOUND, while it is up: frames taken, none to give. */
 	if (!strncmp(line, "add frame ", 10))
 		return (size_t)snprintf(reply, cap, "ok sent\n");
+	if (!strncmp(line, "list frame ", 11) && away_word)
+		return (size_t)snprintf(reply, cap, "ok 1 0 4,0,0,0,1,01\n");
 	if (!strncmp(line, "list frame ", 11))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	/* RUNG FROM THIS WINDOW (sec 1491): carol, whom the node names no user
@@ -165,6 +169,17 @@ int main(int argc, char **argv)
 	}
 	bar.set_now(NOW + 42u);
 	CHECK(bar.refresh() && bar.said() == "In a call with bob (audio), 0:42.", "a call up did not say how long it has run");
+	/* BOB'S PHONE TAKES HIS SOUND, sec 2105: said on the bar while he says
+	 * so, and gone a few seconds after he stops. */
+	away_word = 1;
+	bar.audio()->tick(1000);
+	bar.tick();
+	CHECK(bar.said().startsWith("In a call with bob (audio), 0:42. bob's phone has taken the call's sound"),
+	      "the other end's sound taken by its phone was not said on the bar");
+	away_word = 0;
+	bar.audio()->tick(1000 + 3000);
+	bar.tick();
+	CHECK(bar.said() == "In a call with bob (audio), 0:42.", "the other end was still said away after it stopped saying so");
 	bar.set_muted(true);
 	CHECK(bar.audio()->muted() && bar.buttons() == QStringList({ "Unmute", "Hang up" }),
 	      "Mute did not mute the call's sound, or its button did not offer Unmute");

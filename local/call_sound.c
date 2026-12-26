@@ -121,7 +121,7 @@ int fzn_call_sound_receive(fzn_call_sound_t *s, fzn_rpc_t *c)
 
 		if (rc != FZN_RPC_OK)
 			return taken ? taken : rc;
-		for (i = 0; i < n; i++)
+		for (i = 0; i < n; i++) {
 			/* MU-LAW ON STREAM 0, THE CODEC'S ON 1 where this end has
 			 * one, each whole: a frame of another stream or in pieces is
 			 * another reader's. */
@@ -131,6 +131,12 @@ int fzn_call_sound_receive(fzn_call_sound_t *s, fzn_rpc_t *c)
 			        || (got[i].stream == FZN_CALL_SOUND_CODED_STREAM && s->codec
 			            && fzn_jitter_take(&s->coded, got[i].seq, got[i].media, got[i].len))))
 				taken++;
+			/* THE OTHER END'S WORD (sec 2105), not sound: one it does
+			 * not know is passed by, as an end from before passes this. */
+			else if (got[i].pieces == 1u && got[i].stream == FZN_CALL_SOUND_WORD_STREAM && got[i].len >= 1u
+			         && got[i].media[0] == FZN_CALL_SOUND_WORD_AWAY)
+				s->away_new = 1;
+		}
 		if (next == s->from)
 			break;
 		s->from = next;
@@ -180,6 +186,30 @@ int fzn_call_sound_play(fzn_call_sound_t *s, int16_t *out)
 		for (k = 0; k < times; k++)
 			out[i * times + k] = low[i];
 	return 1;
+}
+
+int fzn_call_sound_say_away(fzn_call_sound_t *s, fzn_rpc_t *c, uint64_t now_ms)
+{
+	const uint8_t word = FZN_CALL_SOUND_WORD_AWAY;
+	int taken = 0, rc;
+
+	if (!s || !c)
+		return FZN_RPC_ERR_MALFORMED;
+	rc = fzn_rpc_frame_add(c, s->id, FZN_CALL_SOUND_WORD_STREAM, s->word_seq++, (uint32_t)(now_ms - s->started_ms),
+	                       &word, 1u, &taken);
+	return rc != FZN_RPC_OK ? rc : taken ? 1 : 0;
+}
+
+int fzn_call_sound_away(fzn_call_sound_t *s, uint64_t now_ms)
+{
+	if (!s)
+		return 0;
+	if (s->away_new) {
+		s->away_new = 0;
+		s->away_seen = 1;
+		s->away_at = now_ms;
+	}
+	return s->away_seen && now_ms - s->away_at < FZN_CALL_SOUND_AWAY_MS;
 }
 
 int fzn_call_sound_quality(fzn_call_sound_t *s, fzn_rpc_t *c, uint64_t now_ms)

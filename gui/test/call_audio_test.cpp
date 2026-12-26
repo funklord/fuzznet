@@ -360,6 +360,87 @@ int main(int argc, char **argv)
 		gus.stop();
 	}
 
+	/* A DEVICE TAKEN AWAY MID-CALL, sec 2105: hal's microphone stopped by
+	 * the system -- a telephone call answered -- is noticed within a
+	 * second, silence goes out meanwhile and ida is told hal is away; it
+	 * will not open again for two seconds, tried each second and logged
+	 * once; then it opens, hal is heard again, the word stops and ida's
+	 * bar would say nothing of it past FZN_CALL_SOUND_AWAY_MS. The codec
+	 * is the call's throughout. */
+	{
+		fzn_call_audio hal(node, nullptr), ida(node, nullptr);
+		bool alive = true, opens = false;
+		int reopened = 0, read_lost = 0;
+		uint64_t t = 20000;
+		QStringList told;
+		QVector<int16_t> got;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		hal.set_test_io(
+		        [&alive, &read_lost](int16_t *pcm, size_t cap) {
+			        size_t i;
+			        read_lost += !alive;
+			        for (i = 0; i < 160u && i < cap; i++)
+				        pcm[i] = 3000;
+			        return i;
+		        },
+		        [](const int16_t *, size_t) {});
+		hal.set_test_devices([&alive](bool input) { return !input || alive; },
+		                     [&opens, &alive, &reopened](bool input) {
+			                     if (input && opens) {
+				                     alive = true;
+				                     reopened++;
+			                     }
+			                     return !input || opens;
+		                     });
+		hal.on_log([&told](const QString &line) { told << line; });
+		ida.set_test_io([](int16_t *, size_t) { return (size_t)0; },
+		                [&got](const int16_t *pcm, size_t n) {
+			                for (size_t i = 0; i < n; i++)
+				                got.append(pcm[i]);
+		                });
+		CHECK(hal.start(CALL) && ida.start(CALL), "a call to lose a device in did not start");
+		const QString codec = hal.codec();
+		auto turns = [&](int n) {
+			for (int i = 0; i < n; i++, t += 20) {
+				hal.tick(t);
+				ida.tick(t);
+			}
+		};
+		turns(60);
+		CHECK(!hal.away() && !ida.other_away() && hal.trouble().isEmpty(), "a call with its devices was said away");
+		/* THE PHONE TAKES THE MICROPHONE. */
+		alive = false;
+		const uint32_t before = hal.frames_sent();
+		turns(60);
+		CHECK(hal.away() && ida.other_away() && !hal.trouble().isEmpty(),
+		      "a microphone taken away was not noticed, said here, nor told to the other end");
+		CHECK(told.join("\n").contains("microphone was stopped by the system")
+		              && told.join("\n").contains("would not open again yet"),
+		      "a microphone taken away and not reopening was not logged");
+		CHECK(hal.frames_sent() - before >= 55u && read_lost <= 30,
+		      "the call stopped sending while the microphone was away, or read it all the same");
+		{
+			int last = 0;
+			for (int i = got.size() - 160; i >= 0 && i < got.size(); i++)
+				last |= got[i];
+			CHECK(last == 0, "the other end heard anything but silence while the microphone was away");
+		}
+		turns(60);
+		CHECK(told.filter("would not open again yet").size() == 1, "a second's failed reopening was logged each time");
+		/* LET GO: opened at the next look, heard again, the word stopped. */
+		opens = true;
+		turns(60);
+		CHECK(reopened >= 1 && !hal.away() && hal.trouble().isEmpty() && told.last().contains("opened again after"),
+		      "a microphone let go was not opened again, nor logged");
+		CHECK(!got.isEmpty() && got.last() > 1000, "the other end did not hear the microphone opened again");
+		turns(150);
+		CHECK(!ida.other_away(), "the other end was still said away after its sound came back");
+		CHECK(hal.codec() == codec && ida.codec() == codec, "a device opened again changed the call's codec");
+		hal.stop();
+		ida.stop();
+	}
+
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

@@ -105370,3 +105370,94 @@ of the rule. Across versions, A only pushing: a fuzznetd of this section pushing
 before (e867f4e8) is answered in words once and pushed to as ever, B keeping 7.8 KB of copies
 and A counting nothing for its rule; one from before pushing to this one, B keeps 7.7 KB and
 counts it served, as sec 2099 does.
+
+## 2105. A call's device taken away by the phone is opened again, and the other end told, 2026-12-26 {#call-device-mend}
+
+Status:  settled 2026-12-26
+Decides: call-device-mend
+
+**From fuzzypickles, 2026-12-26 11:45Z** (Android 16 in an emulator, at 85a6902c): a telephone
+call answered during ours -- the phone's own, over its network -- ends our microphone's stream as
+the sound's route changes (AAudio "stream disconnected"; Qt stops a `QAudioSource` with an I/O
+error). `call_audio` never looked at its devices, so for the rest of our call the other end got
+no frame at all, both ends still "up" and nothing said. Headphones or Bluetooth arriving end a
+stream the same way. Their patch closed and opened the devices once a second after a stop, and
+measured 50 frames a second at the other end before, 14 to 41 during, 50 after (0 without it);
+it was written against the call's sound before sec 2100, so its idea was taken, not its lines.
+
+### A device taken away, looked at once a second and opened again
+
+On the sound's thread (sec 2100), at the 25th turn of every 50, **`mend`** asks each open device
+whether it has stopped: Qt's `QAudioSource` or `QAudioSink` in `StoppedState`, with its error
+(the five of `QAudio::Error`, in words); the phone's AAudio stream `DISCONNECTED`, `STOPPED` or
+`CLOSED` by `AAudioStream_getState` (looked up with the rest, sec 2100), or a read or write that
+returned an error -- AAUDIO_ERROR_DISCONNECTED as the route changes -- kept for the look. A
+device that stopped is logged once with why ("The call's microphone was stopped by the system
+(I/O error): it is opened again."), both devices are closed and opened again, and where that
+fails it is tried again at the next second: logged once ("would not open again yet: tried each
+second"), not each second, and logged when it opens, with how long it was away. AAudio's own
+advice is the same: close a disconnected stream and open a new one, which then goes where the
+phone's sound now goes. **Qt's devices are chosen again** on the window's thread at the loss --
+`QMediaDevices`' defaults, headphones put in being the default then -- for the next second's
+try; the engine reads them under its lock.
+
+**The call's codec is kept.** At a call's start the engine carries Opus where both devices take
+48 kHz and mu-law otherwise (sec 1254), and `fzn_call_sound_codec` changes a codec only before
+the first frame: the other end decodes what it began with. Opened again (`open(again)`), a
+device that will not take the call's rate is not opened -- no fallback to mu-law mid-call --
+and is tried again; AAudio's streams were already asked for the call's rate, or a whole multiple.
+The same holds now for a microphone allowed late (sec 2100), whose reopening could have sent a
+call back to mu-law mid-call where the new microphone did not take 48 kHz.
+
+**While the microphone is away the call sends silence**, as muted does: the other end's reports,
+the round trip and its jitter buffer go on, and the call is not left with nothing heard from this
+end. The speaker away, nothing is played.
+
+### "Away", said to the other end
+
+The call had no word for this: Mute is this end's alone (silence sent, nothing said), and the
+call's live words (sec 1020) move a call, not its sound. **A word costs little on the frames**:
+`fzn_call_sound_say_away` sends a frame of one byte, `FZN_CALL_SOUND_WORD_AWAY`, on a stream of
+its own, 4 (`FZN_CALL_SOUND_WORD_STREAM`) -- past the 0 to 3 a node measures, so it brings no
+report, and passed on by every node as any frame is (`call_frame_put`, `say_frame`). Said once a
+second while a device is away, after the loss is noticed and while reopening fails;
+`fzn_call_sound_receive` reads it with the sound and `fzn_call_sound_away` holds it 2.5 s past
+the last (`FZN_CALL_SOUND_AWAY_MS`), so it goes by itself when the word stops -- no "back" word
+to lose. **An end from before** reads streams 0 and 1 (sound) and 2 (pictures) alone and passes
+it by. The other end's bar says "bob's phone has taken the call's sound for now -- another call,
+as a rule: they hear nothing, and say nothing." (in a group's call, "A phone in the call ..."),
+and this end's says "Your phone has taken the call's sound -- another call, as a rule: it is
+opened again as soon as it is let go, and they are told."
+
+*Rejected:* a call state on the node (a new kind beside `ring` ... `others`, held per call and
+answered in `call_row`) -- four layers changed for a word only the two ends' front ends read;
+reusing Mute -- nothing of it goes on the wire; AAudio's error callback -- it runs on AAudio's
+own thread and may not close the stream there, so it would only set a flag the once-a-second look
+reads anyway from the read's result and the stream's state; reopening only the device that
+stopped -- the phone's voice streams open both or neither (sec 2100), and during a telephone call
+both are taken; falling back to mu-law where a new device will not take Opus's rate -- the codec
+cannot change mid-call.
+
+**Left:** fuzzypickles to walk it on the emulator and a phone -- a telephone call answered during
+ours (the other end's frames before, during, after; the word on its bar), headphones and
+Bluetooth put in and taken out. **The word is said only while a device will not open**: where
+Android lets the voice streams open again during the telephone call and gives them silence (as
+fuzzypickles measured, 14 to 41 frames a second during), the other end hears silence and is told
+nothing after the first second; knowing a telephone call is up (`AudioManager.getMode()` being
+`MODE_IN_CALL`, or `TelephonyManager`'s call state, which needs READ_PHONE_STATE) would let it be
+said for the whole of it. The Android branch is syntax-checked only.
+
+**Tests:** `call_audio_test`: hal's test microphone stops mid-call (`set_test_devices`, standing
+for a device's state and its opening): noticed within a second and logged; silence goes out
+(55 frames or more in 60 turns) and ida hears silence; hal says the sound is away and ida's
+`other_away` says so; it will not open for two looks, logged once; let go, it is opened at the
+next look, logged with how long, ida hears hal's tone again, the word stops and ida's `other_away`
+is gone 2.5 s later; the codec the same throughout. `call_bar_test`: a word listed from bob is
+said on the bar after its time, and gone 3 s after the word stops. Nothing plays sound: the test
+devices are functions. Sabotage: `call-audio-lost-unnoticed`, `call-audio-lost-not-reopened`,
+`call-audio-lost-sends-nothing`, `call-audio-away-unsaid`, `call-audio-reopen-failure-each-second`
+(call_audio_test); `call-sound-away-word-unread` (call_audio_test, call_bar_test);
+`call-bar-other-away-unsaid` (call_bar_test). The kept codec on Qt's devices has none: the
+tests' devices are functions and never reach that branch. The Android branch compiles clean
+with `-Wall -Wextra` under the NDK r27 clang for aarch64 at android-26, 28 and 35 against the
+Qt 6.12 Android kit, the AAudio code in it.

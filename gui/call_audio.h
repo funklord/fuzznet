@@ -31,6 +31,11 @@
  * the loudspeaker or the earpiece (a headset where one is). Elsewhere
  * there is no such choice, and `can_choose_speaker` says so.
  *
+ * A DEVICE TAKEN AWAY MID-CALL (sec 2105) -- the phone's own telephone
+ * call answered, headphones put in -- is looked at once a second on the
+ * sound's thread and opened again until it opens, at the call's codec;
+ * meanwhile silence goes out and the other end is told this end is away.
+ *
  * Through Qt 6 Multimedia, built only where it is (FZN_CAMERA_ON, which
  * says the build has it); elsewhere `trouble` says why there is no sound.
  * TEST SEAM: `set_test_io` replaces both devices with functions, in any
@@ -38,7 +43,7 @@
  * node; `tick` is public for it, and such a call runs on the test's thread
  * unless `set_test_thread` asks for the sound's own. `set_test_permission`
  * and `set_test_route` stand for the phone's microphone permission and its
- * speaker choice.
+ * speaker choice, `set_test_devices` for a device stopping and opening.
  *
  * NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -88,6 +93,14 @@ public:
 	QString quality() const;
 	uint32_t frames_sent() const;
 
+	/* A DEVICE TAKEN AWAY BY THE SYSTEM (sec 2105) -- a telephone call
+	 * answered, headphones put in: noticed once a second and opened again
+	 * until it opens, the call's codec kept. AWAY while this end's sound
+	 * is gone, said to the other end; OTHER_AWAY while the other end says
+	 * its own is. */
+	bool away() const;
+	bool other_away() const;
+
 	/* WHAT THE CALL CARRIES: "Opus" or "mu-law", as of start. */
 	QString codec() const;
 
@@ -111,6 +124,15 @@ public:
 	/* A test's call on the sound's own thread and 20 ms timer, as a
 	 * device's is, rather than on the test's `tick`. */
 	void set_test_thread(bool own) { m_test_thread = own; }
+	/* A TEST'S DEVICE STOPPING (sec 2105): `alive(input)` says whether the
+	 * microphone (true) or the speaker still runs, looked at once a second
+	 * as a device's state is; `reopen(input)`, asked at each opening again,
+	 * whether it opened. */
+	void set_test_devices(std::function<bool(bool input)> alive, std::function<bool(bool input)> reopen)
+	{
+		m_test_alive = alive;
+		m_test_reopen = reopen;
+	}
 	/* Whether the microphone is allowed, in place of the phone's answer. */
 	void set_test_permission(std::function<bool()> allowed) { m_test_permission = allowed; }
 	/* Where the sound goes, in place of the phone's: told `loud`, whether
@@ -149,6 +171,7 @@ private:
 	bool m_test_thread = false;
 	std::function<bool()> m_test_permission;
 	std::function<bool(bool)> m_test_route;
+	std::function<bool(bool)> m_test_alive, m_test_reopen;
 };
 
 #endif /* FZN_GUI_CALL_AUDIO_H */

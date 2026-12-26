@@ -73,6 +73,7 @@ struct voice_api {
 	decltype(&AAudioStream_write) write;
 	decltype(&AAudioStream_getSampleRate) rate;
 	decltype(&AAudioStream_getChannelCount) channels;
+	decltype(&AAudioStream_getState) state;
 	decltype(&AAudio_convertResultToText) words;
 };
 
@@ -106,6 +107,7 @@ static const voice_api *voice_api_get()
 		FZN_VOICE_SYM(write, AAudioStream_write)
 		FZN_VOICE_SYM(rate, AAudioStream_getSampleRate)
 		FZN_VOICE_SYM(channels, AAudioStream_getChannelCount)
+		FZN_VOICE_SYM(state, AAudioStream_getState)
 		FZN_VOICE_SYM(words, AAudio_convertResultToText)
 #undef FZN_VOICE_SYM
 		return true;
@@ -264,8 +266,28 @@ struct fzn_call_audio_engine {
 #ifdef FZN_CALL_VOICE_STREAMS
 	const voice_api *voice = nullptr;
 	AAudioStream *voice_in = nullptr, *voice_out = nullptr;
-	bool open_voice(int rate);
+	/* WHAT A READ OR A WRITE LAST REFUSED WITH, AAUDIO_OK while none has:
+	 * AAUDIO_ERROR_DISCONNECTED as the phone's sound goes another way. */
+	aaudio_result_t voice_in_said = AAUDIO_OK, voice_out_said = AAUDIO_OK;
+	bool open_voice(int rate, bool quiet);
 #endif
+
+	/* A DEVICE TAKEN AWAY MID-CALL, sec 2105: the microphone or the speaker
+	 * stopped by the system -- a telephone call answered, headphones put
+	 * in -- noticed once a second and opened again until it opens. While
+	 * it is away the call sends silence, as muted, and says AWAY to the
+	 * other end. `lost_at` when it went, `told_failing` once its first
+	 * reopening failed, so a second's retry is not logged each time. */
+	bool in_lost = false, out_lost = false, told_failing = false;
+	uint64_t lost_at = 0;
+	/* THIS END AWAY, said to the other end; THE OTHER END AWAY, as it said. */
+	std::atomic<bool> away{ false }, other_away{ false };
+	/* THE SYSTEM'S DEVICES CHOSEN AGAIN, on the window's thread, for the
+	 * next reopening: headphones put in are the default now. */
+	std::function<void()> rechoose;
+	/* A TEST'S DEVICES, standing for a device's state and its opening. */
+	std::function<bool(bool input)> test_alive, test_reopen;
+	bool test_in_up = true, test_out_up = true;
 
 	~fzn_call_audio_engine()
 	{
@@ -277,30 +299,38 @@ struct fzn_call_audio_engine {
 		std::lock_guard<std::mutex> hold(said_lock);
 		trouble = t;
 	}
-	void open();
+	void open(bool again = false, bool quiet = false);
 	void close();
 	void tick(uint64_t now);
+	bool hearing() const;
+	bool playing() const;
+	QString stopped(bool input);
+	void mend(uint64_t now);
 };
 
 #ifdef FZN_CALL_VOICE_STREAMS
 /* THE PHONE'S VOICE STREAMS, both or neither: whether they opened. */
-bool fzn_call_audio_engine::open_voice(int rate)
+bool fzn_call_audio_engine::open_voice(int rate, bool quiet)
 {
 	QString why;
 
 	voice = voice_api_get();
+	voice_in_said = voice_out_said = AAUDIO_OK;
 	if (!voice) {
-		log(QObject::tr("This phone has no AAudio for a call (Android before 9): its sound goes through "
-		                "Qt's devices, with no echo canceller asked for."));
+		if (!quiet)
+			log(QObject::tr("This phone has no AAudio for a call (Android before 9): its sound goes through "
+			                "Qt's devices, with no echo canceller asked for."));
 		return false;
 	}
 	voice_out = voice_open(voice, false, rate, &out_factor, &out_channels, &why);
 	if (voice_out && may_record)
 		voice_in = voice_open(voice, true, rate, &in_factor, &in_channels, &why);
 	if (!voice_out || (may_record && !voice_in)) {
-		log(QObject::tr("The phone's voice streams did not open (%1): the call's sound goes through Qt's "
-		                "devices, with no echo canceller asked for.")
-		            .arg(why));
+		/* A REOPENING'S FAILURE is logged once by `mend`, not each second. */
+		if (!quiet)
+			log(QObject::tr("The phone's voice streams did not open (%1): the call's sound goes through Qt's "
+			                "devices, with no echo canceller asked for.")
+			            .arg(why));
 		close();
 		return false;
 	}
@@ -312,31 +342,48 @@ bool fzn_call_audio_engine::open_voice(int rate)
 }
 #endif
 
-/* THE DEVICES OPENED, on the thread the sound runs on. */
-void fzn_call_audio_engine::open()
+/* THE DEVICES OPENED, on the thread the sound runs on. AGAIN, mid-call
+ * (secs 2100, 2105): the call's codec is kept -- the other end decodes
+ * what it started with, and a codec changes only before the first frame --
+ * so a device that will not take the call's rate is not opened. QUIET, a
+ * reopening tried each second: its failure is logged once, by `mend`. */
+void fzn_call_audio_engine::open(bool again, bool quiet)
 {
-	if (test)
-		return; /* the test's functions are the devices */
+	(void)quiet; /* the phone's voice streams' alone */
+	if (test) {
+		/* THE TEST'S FUNCTIONS ARE THE DEVICES: opened again as it says. */
+		if (again) {
+			test_in_up = !may_record || !test_reopen || test_reopen(true);
+			test_out_up = !test_reopen || test_reopen(false);
+		}
+		return;
+	}
 #ifdef FZN_CAMERA_ON
 	QAudioFormat fin, fout;
 	int rate = (int)fzn_call_sound_rate(&sound);
 
 #ifdef FZN_CALL_VOICE_STREAMS
-	if (open_voice(rate))
+	if (open_voice(rate, quiet))
 		return;
 #endif
-	const QAudioDevice in_dev = may_record ? in_device : QAudioDevice();
+	QAudioDevice in_dev, out_dev;
+	{
+		/* CHOSEN ON THE WINDOW'S THREAD, again at a device's loss. */
+		std::lock_guard<std::mutex> hold(said_lock);
+		in_dev = may_record ? in_device : QAudioDevice();
+		out_dev = out_device;
+	}
 	in_factor = in_dev.isNull() ? 0 : fzn_audio_factor(in_dev, &fin, rate);
-	out_factor = out_device.isNull() ? 0 : fzn_audio_factor(out_device, &fout, rate);
+	out_factor = out_dev.isNull() ? 0 : fzn_audio_factor(out_dev, &fout, rate);
 	/* OPUS ONLY WHERE BOTH DEVICES TAKE ITS RATE, as fuzzypickles' call:
-	 * mu-law at 8 kHz otherwise. */
-	if (rate != (int)FZN_ULAW_RATE && ((!in_dev.isNull() && !in_factor) || !out_factor)) {
+	 * mu-law at 8 kHz otherwise -- at the call's start, never mid-call. */
+	if (!again && rate != (int)FZN_ULAW_RATE && ((!in_dev.isNull() && !in_factor) || !out_factor)) {
 		(void)fzn_call_sound_codec(&sound, nullptr);
 		opus_on = false;
 		rate = (int)FZN_ULAW_RATE;
 		log(QObject::tr("No device here takes Opus's 48 kHz: the call carries mu-law at 8 kHz."));
 		in_factor = in_dev.isNull() ? 0 : fzn_audio_factor(in_dev, &fin, rate);
-		out_factor = out_device.isNull() ? 0 : fzn_audio_factor(out_device, &fout, rate);
+		out_factor = out_dev.isNull() ? 0 : fzn_audio_factor(out_dev, &fout, rate);
 	}
 	if (!in_factor && may_record) {
 		say_trouble(QObject::tr("No microphone this call can use."));
@@ -349,14 +396,151 @@ void fzn_call_audio_engine::open()
 	if (!out_factor) {
 		say_trouble(QObject::tr("No speaker this call can use."));
 	} else {
-		auto *sink = new QAudioSink(out_device, fout);
+		auto *sink = new QAudioSink(out_dev, fout);
 		out_channels = fout.channelCount();
 		sink_device = sink;
 		out = sink->start();
 	}
 #else
+	(void)again;
 	say_trouble(QObject::tr("This build has no sound: it was made without Qt Multimedia."));
 #endif
+}
+
+/* THE MICROPHONE AND THE SPEAKER RUNNING, as far as this end opened them. */
+bool fzn_call_audio_engine::hearing() const
+{
+	if (test)
+		return test_in_up;
+	bool up = in != nullptr;
+#ifdef FZN_CALL_VOICE_STREAMS
+	up = up || voice_in != nullptr;
+#endif
+	return up;
+}
+
+bool fzn_call_audio_engine::playing() const
+{
+	if (test)
+		return test_out_up;
+	bool up = out != nullptr;
+#ifdef FZN_CALL_VOICE_STREAMS
+	up = up || voice_out != nullptr;
+#endif
+	return up;
+}
+
+#ifdef FZN_CAMERA_ON
+/* QT'S WORD FOR WHY A DEVICE STOPPED (QAudio::Error's order). */
+static QString qt_audio_error_words(int error)
+{
+	switch (error) {
+	case 0:
+		return QStringLiteral("no error");
+	case 1:
+		return QStringLiteral("open error");
+	case 2:
+		return QStringLiteral("I/O error");
+	case 3:
+		return QStringLiteral("underrun");
+	case 4:
+		return QStringLiteral("fatal error");
+	default:
+		return QStringLiteral("error %1").arg(error);
+	}
+}
+#endif
+
+/* WHY THE MICROPHONE (`input`) OR THE SPEAKER HAS STOPPED, empty while it
+ * runs or was never opened: Qt's device stopped, with its error; the
+ * phone's stream disconnected or refusing, with AAudio's word. */
+QString fzn_call_audio_engine::stopped(bool input)
+{
+	if (test)
+		return (input ? test_in_up : test_out_up) && test_alive && !test_alive(input)
+		               ? QStringLiteral("the test's device stopped")
+		               : QString();
+#ifdef FZN_CALL_VOICE_STREAMS
+	if (AAudioStream *s = input ? voice_in : voice_out) {
+		const aaudio_result_t said = input ? voice_in_said : voice_out_said;
+		const aaudio_stream_state_t state = voice->state(s);
+
+		if (said < 0)
+			return QString::fromUtf8(voice->words(said));
+		if (state == AAUDIO_STREAM_STATE_DISCONNECTED)
+			return QStringLiteral("stream disconnected");
+		if (state == AAUDIO_STREAM_STATE_STOPPED || state == AAUDIO_STREAM_STATE_CLOSED)
+			return QStringLiteral("stream stopped (state %1)").arg((int)state);
+		return QString();
+	}
+#endif
+#ifdef FZN_CAMERA_ON
+	if (input && source_device) {
+		const auto *source = static_cast<const QAudioSource *>(source_device);
+
+		if (source->state() == QAudio::StoppedState)
+			return qt_audio_error_words((int)source->error());
+	}
+	if (!input && sink_device) {
+		const auto *sink = static_cast<const QAudioSink *>(sink_device);
+
+		if (sink->state() == QAudio::StoppedState)
+			return qt_audio_error_words((int)sink->error());
+	}
+#endif
+	return QString();
+}
+
+/* A DEVICE TAKEN AWAY, OPENED AGAIN, sec 2105: looked at once a second, on
+ * the sound's thread. A device that stopped is closed and both are opened
+ * again at the call's rate; one that will not open yet is tried again at
+ * the next second, the call meanwhile sending silence and saying AWAY. */
+void fzn_call_audio_engine::mend(uint64_t now)
+{
+	if (!in_lost && !out_lost) {
+		const QString in_why = may_record && hearing() ? stopped(true) : QString();
+		const QString out_why = playing() ? stopped(false) : QString();
+
+		if (in_why.isEmpty() && out_why.isEmpty())
+			return;
+		in_lost = !in_why.isEmpty();
+		out_lost = !out_why.isEmpty();
+		lost_at = now;
+		told_failing = false;
+		away = true;
+		log(in_lost && out_lost ? QObject::tr("The call's microphone (%1) and speaker (%2) were stopped by the "
+		                                      "system: they are opened again.")
+		                                  .arg(in_why, out_why)
+		    : in_lost ? QObject::tr("The call's microphone was stopped by the system (%1): it is opened again.")
+		                        .arg(in_why)
+		              : QObject::tr("The call's speaker was stopped by the system (%1): it is opened again.")
+		                        .arg(out_why));
+		/* HEADPHONES PUT IN are the default now: chosen again, for the
+		 * next second's try, where the system's devices are. */
+		if (rechoose)
+			rechoose();
+	}
+	close();
+	say_trouble(QString());
+	open(true, true);
+	in_lost = may_record && !hearing();
+	out_lost = !playing();
+	if (!in_lost && !out_lost) {
+		away = false;
+		log(QObject::tr("The call's sound was opened again after %1 ms.").arg(now - lost_at));
+		return;
+	}
+	say_trouble(QObject::tr("Your phone has taken the call's sound -- another call, as a rule: it is opened "
+	                        "again as soon as it is let go, and they are told."));
+	if (!told_failing) {
+		told_failing = true;
+		log(in_lost && out_lost ? QObject::tr("The call's microphone and speaker would not open again yet: "
+		                                      "tried each second, the other end told the sound is away.")
+		    : in_lost ? QObject::tr("The call's microphone would not open again yet: tried each second, the "
+		                            "other end told the sound is away.")
+		              : QObject::tr("The call's speaker would not open again yet: tried each second, the other "
+		                            "end told the sound is away."));
+	}
 }
 
 void fzn_call_audio_engine::close()
@@ -388,8 +572,18 @@ void fzn_call_audio_engine::tick(uint64_t now)
 	const size_t frame = fzn_call_sound_frame(&sound);
 
 	sound.muted = muted ? 1 : 0;
-	/* OUT: what was captured, at the call's rate, mono. */
-	if (test_source && may_record) {
+	/* A DEVICE TAKEN AWAY, looked at once a second (sec 2105), and the
+	 * other end told while it is. */
+	if (ticks % 50u == 25u) {
+		mend(now);
+		if (away)
+			(void)fzn_call_sound_say_away(&sound, &rpc.c, now);
+	}
+	/* OUT: what was captured, at the call's rate, mono -- silence while the
+	 * microphone is away, so the call goes on as muted. */
+	if (in_lost) {
+		captured.fill(0, (int)frame);
+	} else if (test_source && may_record) {
 		int16_t buf[FZN_CALL_SOUND_FRAME_MAX * 2];
 		const size_t n = test_source(buf, sizeof(buf) / sizeof(buf[0]));
 		for (size_t i = 0; i < n; i++)
@@ -405,18 +599,23 @@ void fzn_call_audio_engine::tick(uint64_t now)
 		const int32_t room = (int32_t)(FZN_CALL_SOUND_FRAME_MAX * in_factor);
 		std::vector<int16_t> buf((size_t)room * (size_t)in_channels);
 		QByteArray raw;
-		int32_t got;
+		int32_t got = 0;
 
 		while (raw.size() < 8 * room * in_channels * 2 && (got = voice->read(voice_in, buf.data(), room, 0)) > 0)
 			raw.append(reinterpret_cast<const char *>(buf.data()), got * in_channels * 2);
+		/* REFUSED -- AAUDIO_ERROR_DISCONNECTED as the route changes --
+		 * kept for the next look (sec 2105). */
+		if (got < 0)
+			voice_in_said = got;
 		fzn_audio_down(raw, in_factor, in_channels, &captured);
 	}
 #endif
 	if (fzn_call_sound_send(&sound, &rpc.c, captured.constData(), (size_t)captured.size(), now) < 0)
 		return; /* the call went: whatever ends it stops this */
 	sent = sound.seq;
-	/* IN: whatever arrived, into the jitter buffer. */
+	/* IN: whatever arrived, into the jitter buffer; the other end's word. */
 	(void)fzn_call_sound_receive(&sound, &rpc.c);
+	other_away = fzn_call_sound_away(&sound, now) == 1;
 	/* HOW IT IS HEARD, once a second (sec 1026). */
 	if (++ticks % 50u == 0u && fzn_call_sound_quality(&sound, &rpc.c, now) == 1) {
 		const QString q = sound.trip_ms >= 0
@@ -428,7 +627,9 @@ void fzn_call_audio_engine::tick(uint64_t now)
 	/* PLAY: a frame a tick, so the buffer drains as fast as it fills. */
 	if (!fzn_call_sound_play(&sound, played))
 		return;
-	if (test_sink) {
+	if (out_lost) {
+		return; /* the speaker away: nothing to play it on */
+	} else if (test_sink) {
 		test_sink(played, frame);
 	} else if (out && out_factor > 0) {
 #ifdef FZN_CAMERA_ON
@@ -438,7 +639,10 @@ void fzn_call_audio_engine::tick(uint64_t now)
 #ifdef FZN_CALL_VOICE_STREAMS
 	else if (voice_out) {
 		const QByteArray wide = fzn_audio_up(played, frame, out_factor, out_channels);
-		(void)voice->write(voice_out, wide.constData(), (int32_t)(wide.size() / 2 / out_channels), 0);
+		const aaudio_result_t put =
+		        voice->write(voice_out, wide.constData(), (int32_t)(wide.size() / 2 / out_channels), 0);
+		if (put < 0)
+			voice_out_said = put;
 	}
 #endif
 }
@@ -497,6 +701,8 @@ bool fzn_call_audio::start(const QString &id)
 	e->test = test;
 	e->test_source = m_test_source;
 	e->test_sink = m_test_sink;
+	e->test_alive = m_test_alive;
+	e->test_reopen = m_test_reopen;
 	/* THE THREAD'S LOG LINES, to the window's thread. */
 	QObject *life = m_life;
 	e->log = [this, life](const QString &line) {
@@ -548,6 +754,20 @@ bool fzn_call_audio::start(const QString &id)
 	if (!test) {
 		e->in_device = QMediaDevices::defaultAudioInput();
 		e->out_device = QMediaDevices::defaultAudioOutput();
+		/* CHOSEN AGAIN AT A DEVICE'S LOSS (sec 2105), on the window's
+		 * thread where Qt's media devices are; the engine gone by then
+		 * -- another call -- told nothing. */
+		e->rechoose = [this, life, e]() {
+			QMetaObject::invokeMethod(life, [this, e]() {
+				if (m_engine != e)
+					return;
+				const QAudioDevice in = QMediaDevices::defaultAudioInput();
+				const QAudioDevice out = QMediaDevices::defaultAudioOutput();
+				std::lock_guard<std::mutex> hold(e->said_lock);
+				e->in_device = in;
+				e->out_device = out;
+			}, Qt::QueuedConnection);
+		};
 	}
 #endif
 #ifdef FZN_CALL_VOICE_STREAMS
@@ -596,15 +816,18 @@ void fzn_call_audio::reopen()
 		e->close();
 		e->may_record = true;
 		e->say_trouble(QString());
-		e->open();
+		e->open(true);
 	};
 
 	if (!e)
 		return;
 	m_refused = false;
 #ifdef FZN_CAMERA_ON
-	if (!e->test)
-		e->in_device = QMediaDevices::defaultAudioInput();
+	if (!e->test) {
+		const QAudioDevice chosen = QMediaDevices::defaultAudioInput();
+		std::lock_guard<std::mutex> hold(e->said_lock);
+		e->in_device = chosen;
+	}
 #endif
 	if (m_on_thread)
 		QMetaObject::invokeMethod(m_on_thread, again, Qt::QueuedConnection);
@@ -700,6 +923,10 @@ void fzn_call_audio::set_muted(bool muted)
 }
 
 bool fzn_call_audio::muted() const { return m_engine && m_engine->muted; }
+
+bool fzn_call_audio::away() const { return m_engine && running() && m_engine->away; }
+
+bool fzn_call_audio::other_away() const { return m_engine && running() && m_engine->other_away; }
 
 uint32_t fzn_call_audio::frames_sent() const { return m_engine ? m_engine->sent.load() : 0u; }
 

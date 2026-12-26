@@ -46,6 +46,15 @@ extern "C" {
 #define FZN_CALL_SOUND_ULAW_STREAM 0u
 #define FZN_CALL_SOUND_CODED_STREAM 1u
 #define FZN_CALL_SOUND_REDUNDANT_PCT 1u
+/* A WORD TO THE OTHER END, sec 2105, not sound: a frame of one byte on a
+ * stream of its own, past the streams a node measures (0 to 3), so it costs
+ * no report. An end from before reads streams 0 to 2 alone and passes it
+ * by; a node passes any stream on. AWAY: this end's phone has taken the
+ * call's sound -- a telephone call answered, as a rule -- said once a
+ * second while it lasts, and held at the other end AWAY_MS past the last. */
+#define FZN_CALL_SOUND_WORD_STREAM 4u
+#define FZN_CALL_SOUND_WORD_AWAY 1u
+#define FZN_CALL_SOUND_AWAY_MS 2500u
 
 /* A CODEC, the front end's: RATE in Hz, a whole multiple of 8000; FRAME the
  * samples in 20 ms at it, at most FZN_CALL_SOUND_FRAME_MAX. ENCODE takes one
@@ -90,6 +99,11 @@ typedef struct fzn_call_sound {
 	int have_quality;
 	unsigned loss_pct;
 	long trip_ms;
+	/* THE OTHER END'S WORDS (sec 2105): `away_new` set as one arrives,
+	 * `away_at` when that was seen; this end's own numbered apart. */
+	int away_new, away_seen;
+	uint64_t away_at;
+	uint32_t word_seq;
 } fzn_call_sound_t;
 
 /* Carry call `id` (FZN_RPC_ID_HEX hex digits) from `now_ms`: 0, or -1 for
@@ -125,6 +139,16 @@ int fzn_call_sound_receive(fzn_call_sound_t *s, fzn_rpc_t *c);
  * concealed (sec 1792) -- its pitch carried on, fading to silence by 60 ms;
  * 0 while buffering, `out` untouched. */
 int fzn_call_sound_play(fzn_call_sound_t *s, int16_t *out);
+
+/* AWAY SAID TO THE OTHER END (sec 2105): this end's phone has taken the
+ * call's sound. A front end says it once a second while that lasts. 1 when
+ * the node took it, 0 when it did not go on, or a negative FZN_RPC_ code. */
+int fzn_call_sound_say_away(fzn_call_sound_t *s, fzn_rpc_t *c, uint64_t now_ms);
+
+/* WHETHER THE OTHER END SAID IT IS AWAY within FZN_CALL_SOUND_AWAY_MS of
+ * `now_ms`: 1 or 0. Looked at after `fzn_call_sound_receive`, which reads
+ * the word with the sound. */
+int fzn_call_sound_away(fzn_call_sound_t *s, uint64_t now_ms);
 
 /* HOW THIS END IS HEARD, read from the node: 1 with `have_quality` and the
  * rest set, 0 when the other end has not reported yet, or a negative
