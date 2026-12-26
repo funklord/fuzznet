@@ -4,13 +4,20 @@
  * tone reaches bob's speaker after the jitter buffer's three frames, close
  * to what she said; muted, she sends silence and he hears it; the other
  * end's report is said once a second; and a call id of the wrong shape is
- * refused.
+ * refused. Sec 2100: a microphone allowed during a call opened at the next
+ * look; the sound on a thread of its own, going on while the window's is
+ * held; the speaker chosen.
  */
 #include "../call_audio.h"
 #include "../call_opus.h"
 
 #include <QCoreApplication>
+#include <QList>
+#include <QStringList>
+#include <QThread>
 #include <QVector>
+
+#include <atomic>
 
 #include <math.h>
 
@@ -246,6 +253,113 @@ int main(int argc, char **argv)
 			fzn_call_opus_close(o);
 		}
 	}
+	/* A MICROPHONE ALLOWED DURING THE CALL, sec 2100: refused at the start,
+	 * only the speaker opens and the refusal is said; allowed then in the
+	 * phone's settings, the next look opens it, and what it hears goes out.
+	 * Looked at only while a refusal stands. */
+	{
+		fzn_call_audio erin(node, nullptr);
+		bool allowed = false;
+		int asked = 0, read = 0;
+		QStringList told;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		erin.set_test_io(
+		        [&read](int16_t *pcm, size_t cap) {
+			        size_t i;
+			        for (i = 0; i < 160u && i < cap; i++)
+				        pcm[i] = 1000;
+			        read++;
+			        return i;
+		        },
+		        [](const int16_t *, size_t) {});
+		erin.set_test_permission([&allowed, &asked]() {
+			asked++;
+			return allowed;
+		});
+		erin.on_log([&told](const QString &line) { told << line; });
+		CHECK(erin.start(CALL) && erin.trouble().contains("microphone") && told.join("\n").contains("not allowed"),
+		      "a microphone refused at the start of a call was not said, nor logged");
+		for (k = 0; k < 5; k++)
+			erin.tick(5000 + 20u * (unsigned)k);
+		CHECK(read == 0 && erin.frames_sent() == 0u, "a microphone refused was read");
+		erin.look_again();
+		CHECK(erin.trouble().contains("microphone") && read == 0, "a microphone still refused was opened at a look");
+		allowed = true;
+		CHECK(erin.start(CALL) && erin.trouble().isEmpty() && told.last().contains("allowed during the call"),
+		      "a microphone allowed during the call was not opened at the next refresh, nor logged");
+		for (k = 0; k < 5; k++)
+			erin.tick(5100 + 20u * (unsigned)k);
+		CHECK(read == 5 && erin.frames_sent() == 5u, "a microphone allowed during the call was not heard");
+		{
+			const int looks = asked;
+			erin.look_again();
+			CHECK(asked == looks, "the permission was looked at again with no refusal standing");
+		}
+		erin.stop();
+	}
+
+	/* ON A THREAD OF ITS OWN, sec 2100: the window's thread held for a
+	 * second -- a camera waiting for its surface -- and the call's frames
+	 * go on at their 20 ms, captured off the window's thread; the window
+	 * told in its log. */
+	{
+		fzn_call_audio fay(node, nullptr);
+		std::atomic<int> off_window{ 0 }, on_window{ 0 };
+		QThread *window = QThread::currentThread();
+		QStringList told;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		fay.set_test_io(
+		        [&off_window, &on_window, window](int16_t *pcm, size_t cap) {
+			        size_t i;
+			        (QThread::currentThread() == window ? on_window : off_window)++;
+			        for (i = 0; i < 160u && i < cap; i++)
+				        pcm[i] = 0;
+			        return i;
+		        },
+		        [](const int16_t *, size_t) {});
+		fay.set_test_thread(true);
+		fay.on_log([&told](const QString &line) { told << line; });
+		CHECK(fay.start(CALL) && fay.running(), "a call on the sound's own thread did not start");
+		QThread::msleep(1000);
+		const uint32_t sent = fay.frames_sent();
+		fay.tick(9000);
+		CHECK(fay.frames_sent() - sent <= 1u, "a test's tick ran beside the sound's own thread");
+		fay.stop();
+		CHECK(sent >= 15u && off_window > 0 && on_window == 0,
+		      "the call's sound stopped while the window's thread was held, or ran on it");
+		{
+			const uint32_t after = fay.frames_sent();
+			QThread::msleep(100);
+			CHECK(!fay.running() && fay.frames_sent() == after, "a call's sound went on after it stopped");
+		}
+		QCoreApplication::processEvents();
+		CHECK(told.join("\n").contains("thread of its own"), "the window's log was not told of the sound's thread");
+	}
+
+	/* THE LOUDSPEAKER OR THE EARPIECE, sec 2100: a choice only where the
+	 * device has one; kept across calls, said to the device as a call
+	 * starts and at once during one. */
+	{
+		fzn_call_audio gus(node, nullptr);
+		QList<bool> routed;
+
+		CHECK(!gus.can_choose_speaker(), "a desktop offered a choice of speaker");
+		gus.set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		gus.set_test_route([&routed](bool loud) {
+			routed << loud;
+			return true;
+		});
+		gus.set_speaker(true);
+		CHECK(gus.can_choose_speaker() && routed.isEmpty() && gus.speaker(),
+		      "a speaker chosen with no call was said to the device, or not kept");
+		CHECK(gus.start(CALL) && routed == QList<bool>({ true }), "a call did not start on the speaker chosen");
+		gus.set_speaker(false);
+		CHECK(routed == QList<bool>({ true, false }) && !gus.speaker(), "a speaker chosen during a call was not said at once");
+		gus.stop();
+	}
+
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

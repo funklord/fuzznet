@@ -55,7 +55,8 @@ public:
 	~fzn_call_bar() override;
 
 	/* Ask which calls live, show the one that matters, carry its media
-	 * once up, and say an ending. Whether the node answered. */
+	 * once up, and say an ending. Whether the node answered. A microphone
+ * refused is looked at again (sec 2100). */
 	bool refresh();
 
 	/* RING `who` -- a contact's name, or several joined by commas -- with
@@ -74,6 +75,10 @@ public:
 	QString up_id() const { return m_up_id; }
 	void set_muted(bool muted);
 	void set_camera(bool on);
+	/* THE LOUDSPEAKER OR THE EARPIECE, offered where the device has the
+	 * choice -- a phone (sec 2100): a video call starts on the
+	 * loudspeaker, a call of sound on the earpiece, as a phone's own do. */
+	void set_speaker(bool loud);
 
 	/* WHAT IS SHOWN: the line, and the buttons offered, by their words. */
 	QString said() const;
@@ -174,6 +179,8 @@ private:
 	 * on once already, as video calls start with it. */
 	QHash<QString, QString> m_rung;
 	QHash<QString, bool> m_camera_begun;
+	/* THE CALL WHOSE SPEAKER WAS CHOSEN FOR IT, once, as it came up. */
+	QString m_speaker_begun;
 	std::function<void(const QString &)> m_log_told;
 	QImage m_remote, m_own;
 	void show_pictures();
@@ -186,7 +193,7 @@ private:
 	QString m_ended;
 	uint32_t m_ended_at = 0;
 	QLabel *m_said;
-	QPushButton *m_answer, *m_decline, *m_mute, *m_camera, *m_hang_up;
+	QPushButton *m_answer, *m_decline, *m_mute, *m_speaker, *m_camera, *m_hang_up;
 	class QBoxLayout *m_row;
 	bool m_screen_allowed = false, m_screen_on = false, m_ringing = false;
 	std::function<void(bool)> m_ringing_told;

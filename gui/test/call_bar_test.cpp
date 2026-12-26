@@ -460,6 +460,66 @@ int main(int argc, char **argv)
 		CHECK(!seen_bar.picture_shown(), "the picture stayed once the call was gone");
 	}
 
+	/* A MICROPHONE ALLOWED DURING THE CALL, sec 2100: refused, the bar says
+	 * so; allowed in the phone's settings, it is opened and the refusal
+	 * gone at the bar's next second, and at its next refresh -- coming back
+	 * to the window may bring either first. */
+	{
+		fzn_call_bar shy(node, nullptr);
+		bool allowed = false;
+
+		shy.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		shy.audio()->set_test_permission([&allowed]() { return allowed; });
+		snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
+		ended_in[0] = '\0';
+		CHECK(shy.refresh() && shy.said().contains("microphone"), "a microphone refused was not said on the bar");
+		allowed = true;
+		shy.tick();
+		CHECK(!shy.said().contains("microphone") && shy.audio()->trouble().isEmpty(),
+		      "a microphone allowed during the call was still refused at the bar's next second");
+		shy.audio()->stop();
+		allowed = false;
+		CHECK(shy.refresh() && shy.said().contains("microphone"), "fixture: the microphone refused again");
+		allowed = true;
+		CHECK(shy.refresh() && !shy.said().contains("microphone") && shy.audio()->trouble().isEmpty(),
+		      "a microphone allowed during the call was still refused at the bar's next refresh");
+		snprintf(live, sizeof live, "0");
+		shy.refresh();
+	}
+
+	/* THE SPEAKER, sec 2100: offered on a call up where the device has the
+	 * choice, a call of sound starting on the earpiece and a video call on
+	 * the loudspeaker; pressed, said to the device and the button saying
+	 * what it will do next. Not offered where there is no choice -- every
+	 * check above. */
+	{
+		fzn_call_bar loud(node, nullptr);
+		QList<bool> routed;
+
+		loud.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		loud.audio()->set_test_route([&routed](bool on) {
+			routed << on;
+			return true;
+		});
+		snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
+		ended_in[0] = '\0';
+		CHECK(loud.refresh() && loud.buttons() == QStringList({ "Mute", "Speaker", "Hang up" }) && routed == QList<bool>({ false })
+		              && !loud.audio()->speaker(),
+		      "a call of sound up did not offer the speaker, or did not start on the earpiece");
+		loud.findChild<QPushButton *>("call_bar_speaker")->click();
+		CHECK(routed == QList<bool>({ false, true }) && loud.audio()->speaker()
+		              && loud.buttons() == QStringList({ "Mute", "Speaker off", "Hang up" }),
+		      "Speaker pressed did not put the call on the loudspeaker, or its button did not offer Speaker off");
+		CHECK(loud.refresh() && routed.size() == 2, "the speaker was chosen again for the same call at a refresh");
+		loud.findChild<QPushButton *>("call_bar_speaker")->click();
+		snprintf(live, sizeof live, "1 " SECOND ",up,3," CLEO);
+		CHECK(loud.refresh() && routed == QList<bool>({ false, true, false, true }) && loud.buttons().contains("Speaker off")
+		              && loud.audio()->id() == SECOND,
+		      "a video call did not start on the loudspeaker");
+		snprintf(live, sizeof live, "0");
+		loud.refresh();
+	}
+
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

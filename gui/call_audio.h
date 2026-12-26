@@ -11,15 +11,35 @@
  * cannot run at the rate is run at its own when that is a whole multiple,
  * averaged down and repeated up, and stereo is folded to mono. With the microphone
  * refused (a phone's permission) only the speaker opens: the other end is
- * still heard.
+ * still heard; allowed later, in the phone's settings, it is opened at the
+ * next look (`look_again`, sec 2100) -- looked at, never asked again.
+ *
+ * ON A THREAD OF ITS OWN (sec 2100): capture, sending and playing run on
+ * the call's sound thread, with its own client handle on the host's ask
+ * callback (sec 2090), so whatever holds the window's thread -- a camera
+ * waiting for a surface, a long layout -- does not hold the call. The
+ * window is only told: `trouble`, `quality` and `frames_sent` are read
+ * from what the thread last said, and log lines come to `on_log` on the
+ * window's thread. THE HOST'S ASK IS THEREFORE CALLED FROM THAT THREAD:
+ * the socket's ask is; an ask of a host's own must be too.
+ *
+ * ON ANDROID, A CALL'S SOUND (sec 2100): the phone is put in communication
+ * mode for the call, the microphone opened with the voice-communication
+ * preset (the platform's echo canceller) and the speaker with the voice-
+ * communication usage (the call's volume, the earpiece), through AAudio
+ * where the phone has it, Qt's devices otherwise; `set_speaker` chooses
+ * the loudspeaker or the earpiece (a headset where one is). Elsewhere
+ * there is no such choice, and `can_choose_speaker` says so.
  *
  * Through Qt 6 Multimedia, built only where it is (FZN_CAMERA_ON, which
  * says the build has it); elsewhere `trouble` says why there is no sound.
  * TEST SEAM: `set_test_io` replaces both devices with functions, in any
  * build, so a test with no sound card drives the whole path through the
- * node; `tick` is public for it.
+ * node; `tick` is public for it, and such a call runs on the test's thread
+ * unless `set_test_thread` asks for the sound's own. `set_test_permission`
+ * and `set_test_route` stand for the phone's microphone permission and its
+ * speaker choice.
  *
- * Through the typed client on the host's ask callback (`rpc_ask.h`).
  * NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_CALL_AUDIO_H
@@ -33,11 +53,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-class QIODevice;
 class QObject;
-class QTimer;
-struct fzn_gui_rpc;
-struct fzn_call_sound;
+class QThread;
+struct fzn_call_audio_engine;
 
 class fzn_call_audio {
 public:
@@ -47,13 +65,19 @@ public:
 	fzn_call_audio &operator=(const fzn_call_audio &) = delete;
 
 	/* Carry the sound of call `id` (16 hex); stop. Running for it already
-	 * is a no-op. Whether it started. */
+	 * is a no-op but for `look_again`. Whether it started. */
 	bool start(const QString &id);
 	void stop();
 	bool running() const { return !m_id.isEmpty(); }
 	QString id() const { return m_id; }
 	/* Why there is no sound, or empty. */
-	QString trouble() const { return m_trouble; }
+	QString trouble() const;
+
+	/* A MICROPHONE REFUSED, LOOKED AT AGAIN (sec 2100): where the call's
+	 * trouble is a refusal and the permission is there now -- allowed in
+	 * the phone's settings during the call -- the devices are opened
+	 * again. Looked at, never asked for. A host calls it at each refresh. */
+	void look_again();
 
 	/* Muted, silence goes out in place of the microphone: the frames go
 	 * on, so the other end's reports and the round trip do too. */
@@ -61,43 +85,70 @@ public:
 	bool muted() const;
 	/* How this end is heard, as the other end last reported it; empty
 	 * until it has. */
-	QString quality() const { return m_quality; }
+	QString quality() const;
 	uint32_t frames_sent() const;
 
 	/* WHAT THE CALL CARRIES: "Opus" or "mu-law", as of start. */
 	QString codec() const;
+
+	/* THE LOUDSPEAKER OR THE EARPIECE (a headset where one is), where the
+	 * device has the choice: a phone. Kept across calls until changed;
+	 * applied as a call starts and at once during one. */
+	bool can_choose_speaker() const;
+	void set_speaker(bool loud);
+	bool speaker() const { return m_loud; }
+
+	/* A LINE FOR THE HOST'S LOG, on the window's thread: what the sound
+	 * did that a person would not see -- its thread, the phone's voice
+	 * streams or why not, the microphone opened late. */
+	void on_log(std::function<void(const QString &line)> told) { m_log_told = told; }
 
 	using source_fn = std::function<size_t(int16_t *pcm, size_t cap)>;
 	using sink_fn = std::function<void(const int16_t *pcm, size_t n)>;
 	/* Mono both ways at `rate`, in place of the devices: 8000 for mu-law,
 	 * 48000 for Opus where the build has it. */
 	void set_test_io(source_fn source, sink_fn sink, int rate = 8000);
-	/* One 20 ms turn, at `now_ms`: the timer's, public for a test. */
+	/* A test's call on the sound's own thread and 20 ms timer, as a
+	 * device's is, rather than on the test's `tick`. */
+	void set_test_thread(bool own) { m_test_thread = own; }
+	/* Whether the microphone is allowed, in place of the phone's answer. */
+	void set_test_permission(std::function<bool()> allowed) { m_test_permission = allowed; }
+	/* Where the sound goes, in place of the phone's: told `loud`, whether
+	 * it went. Makes the choice one this device has. */
+	void set_test_route(std::function<bool(bool loud)> route) { m_test_route = route; }
+	/* One 20 ms turn, at `now_ms`: the timer's, public for a test. Refused
+	 * while the call runs on the sound's own thread. */
 	void tick(uint64_t now_ms);
 
 private:
-	void open_devices();
-	void close_devices();
+	bool microphone_allowed() const;
+	void reopen();
+	void route();
+	void log(const QString &line);
 
-	struct fzn_gui_rpc *m_rpc;
-	struct fzn_call_sound *m_sound;
-	QString m_id, m_trouble, m_quality;
-	QTimer *m_timer = nullptr;
-	/* WHAT A PERMISSION'S ANSWER IS TOLD THROUGH, gone with this: an
-	 * answer arriving after it is not delivered to it. */
+	fzn_notebook_view_ask_t m_ask;
+	void *m_ask_ctx;
+	/* THE CALL'S SOUND, and the thread it runs on where it has one. The
+	 * engine stays after `stop`, so what it last said is read until the
+	 * next call; the thread does not. */
+	struct fzn_call_audio_engine *m_engine = nullptr;
+	QThread *m_thread = nullptr;
+	QObject *m_on_thread = nullptr;
+	QString m_id, m_trouble;
+	/* A REFUSAL STANDS: the microphone not allowed when last looked at. */
+	bool m_refused = false;
+	bool m_loud = false;
+	/* WHAT A PERMISSION'S ANSWER AND THE THREAD'S LOG LINES ARE TOLD
+	 * THROUGH, on the window's thread, gone with this: an answer arriving
+	 * after it is not delivered to it. */
 	QObject *m_life;
+	std::function<void(const QString &)> m_log_told;
 	source_fn m_test_source;
 	sink_fn m_test_sink;
 	int m_test_rate = 8000;
-	/* THE CALL'S OPUS, opened fresh for each call: an encoder's state is
-	 * one call's. NULL where the build has none. */
-	struct fzn_call_opus *m_opus = nullptr;
-	uint64_t m_ticks = 0;
-	/* The devices, where the build has them, each at a whole multiple of
-	 * the call's rate and its own channel count. */
-	QObject *m_source_device = nullptr, *m_sink_device = nullptr;
-	QIODevice *m_in = nullptr, *m_out = nullptr;
-	int m_in_factor = 0, m_in_channels = 1, m_out_factor = 0, m_out_channels = 1;
+	bool m_test_thread = false;
+	std::function<bool()> m_test_permission;
+	std::function<bool(bool)> m_test_route;
 };
 
 #endif /* FZN_GUI_CALL_AUDIO_H */

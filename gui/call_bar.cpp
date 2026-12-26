@@ -55,12 +55,15 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_decline = new QPushButton(tr("Decline"), this);
 	m_mute = new QPushButton(tr("Mute"), this);
 	m_mute->setCheckable(true);
+	m_speaker = new QPushButton(tr("Speaker"), this);
+	m_speaker->setCheckable(true);
 	m_camera = new QPushButton(tr("Camera"), this);
 	m_camera->setCheckable(true);
 	m_hang_up = new QPushButton(tr("Hang up"), this);
 	m_answer->setObjectName(QStringLiteral("call_bar_answer"));
 	m_decline->setObjectName(QStringLiteral("call_bar_decline"));
 	m_mute->setObjectName(QStringLiteral("call_bar_mute"));
+	m_speaker->setObjectName(QStringLiteral("call_bar_speaker"));
 	m_camera->setObjectName(QStringLiteral("call_bar_camera"));
 	m_hang_up->setObjectName(QStringLiteral("call_bar_hangup"));
 	/* THE OTHER END'S PICTURE above the line, while a video call is up and
@@ -81,12 +84,15 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	choose->addWidget(m_decline);
 	choose->addWidget(m_answer);
 	m_row->addLayout(choose);
-	for (QPushButton *b : { m_mute, m_camera, m_hang_up })
+	for (QPushButton *b : { m_mute, m_speaker, m_camera, m_hang_up })
 		m_row->addWidget(b);
 	connect(m_answer, &QPushButton::clicked, [this]() { answer(); });
 	connect(m_decline, &QPushButton::clicked, [this]() { decline(); });
 	connect(m_hang_up, &QPushButton::clicked, [this]() { hang_up(); });
 	connect(m_mute, &QPushButton::toggled, [this](bool on) { set_muted(on); });
+	connect(m_speaker, &QPushButton::toggled, [this](bool on) { set_speaker(on); });
+	/* WHAT THE SOUND DID THAT NOBODY SEES, to the host's log (sec 2100). */
+	m_audio->on_log([this](const QString &line) { log(line); });
 	connect(m_camera, &QPushButton::toggled, [this](bool on) { set_camera(on); });
 	if (m_video) {
 		m_video->on_picture([this](const QImage &image) {
@@ -104,7 +110,7 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	QObject::connect(m_ticker, &QTimer::timeout, [this]() { tick(); });
 	/* NOTHING OFFERED until a call is read (sec 1513): a node that cannot
 	 * list calls left every button showing over an empty window. */
-	for (QPushButton *b : { m_answer, m_decline, m_mute, m_camera, m_hang_up })
+	for (QPushButton *b : { m_answer, m_decline, m_mute, m_speaker, m_camera, m_hang_up })
 		b->hide();
 	refresh();
 }
@@ -131,8 +137,22 @@ void fzn_call_bar::carry(const QString &id, bool up)
 			m_video->stop();
 		return;
 	}
+	/* A NEW CALL'S SPEAKER, chosen once as it comes up (sec 2100): a
+	 * video call on the loudspeaker, a call of sound on the earpiece --
+	 * the call before stopped first, so the choice is not said to it. */
+	if (m_audio->running() && m_audio->id() != id)
+		m_audio->stop();
+	if (m_audio->can_choose_speaker() && m_speaker_begun != id) {
+		m_speaker_begun = id;
+		set_speaker((m_seen.value(id).kinds & 2) != 0);
+	}
+	/* THE SAME CALL: a microphone refused looked at again, sec 2100 --
+	 * allowed in the phone's settings during the call, nobody heard the
+	 * person for the rest of it (fuzzypickles' Android walk). */
 	if (m_audio->id() != id || !m_audio->running())
 		(void)m_audio->start(id);
+	else
+		m_audio->look_again();
 	if (m_video && !m_video->running())
 		(void)m_video->start(id);
 }
@@ -311,6 +331,7 @@ bool fzn_call_bar::refresh()
 	m_decline->setVisible(m_state == FZN_RPC_RINGING_IN);
 	m_answer->setText(m_state == FZN_RPC_RINGING_IN && up ? answer_ending(m_seen.value(m_up_id)) : tr("Answer"));
 	m_mute->setVisible(up != nullptr);
+	m_speaker->setVisible(up && m_audio->can_choose_speaker());
 	m_camera->setVisible(up && m_video);
 	m_hang_up->setVisible(up || m_state == FZN_RPC_RINGING_OUT);
 	/* RINGING HERE: the host told as it starts and stops, and the bar a
@@ -403,6 +424,10 @@ void fzn_call_bar::say_shown()
 void fzn_call_bar::tick()
 {
 	if (!m_up_id.isEmpty() && !m_id.isEmpty()) {
+		/* EACH SECOND TOO: coming back from the phone's settings may
+		 * bring no refresh (sec 2100). */
+		if (m_audio->running())
+			m_audio->look_again();
 		say_shown();
 		show_pictures();
 	}
@@ -616,6 +641,15 @@ void fzn_call_bar::set_muted(bool muted)
 	m_mute->setText(muted ? tr("Unmute") : tr("Mute"));
 }
 
+void fzn_call_bar::set_speaker(bool loud)
+{
+	m_audio->set_speaker(loud);
+	m_speaker->blockSignals(true);
+	m_speaker->setChecked(loud);
+	m_speaker->blockSignals(false);
+	m_speaker->setText(loud ? tr("Speaker off") : tr("Speaker"));
+}
+
 void fzn_call_bar::set_camera(bool on)
 {
 	if (m_video)
@@ -632,7 +666,7 @@ QString fzn_call_bar::said() const { return m_said->text(); }
 QStringList fzn_call_bar::buttons() const
 {
 	QStringList out;
-	for (const QPushButton *b : { m_decline, m_answer, m_mute, m_camera, m_hang_up })
+	for (const QPushButton *b : { m_decline, m_answer, m_mute, m_speaker, m_camera, m_hang_up })
 		if (!b->isHidden())
 			out << b->text();
 	return out;

@@ -105148,3 +105148,115 @@ with about 260 KB stored and nothing moved; after, 16 of 16 passed a to i, in tw
 (the second beside three sabotaged copies), i counting 7 to 28 pieces served and 7.6 to 35 KB
 moved for the pushed rule; with `daemon-pushed-not-counted` applied, 3 of 3 failed at i, nothing
 moved.
+
+## 2100. A call's sound on a phone: the microphone allowed late, the voice streams, a thread of its own, 2026-12-26 {#call-sound-phone}
+
+Status:  settled 2026-12-26
+Decides: call-sound-phone
+
+**From fuzzypickles, 2026-12-26 09:58Z**: a whole call walked on Android 16 in an emulator, with
+`gui/call_audio.cpp` at 7b8c2943. Three faults were `call_audio`'s.
+
+### A microphone allowed during the call is opened
+
+Refused at the first call, the bar said "The microphone was not allowed, so they cannot hear
+you", and allowed then in the phone's settings it stayed so for the rest of the call: `start`
+asked once, and the bar's `carry` started the sound again only for another call. **`look_again`**
+now looks at the permission -- never asks -- while a refusal stands, and where it is there opens
+the devices again on the sound's thread, the refusal cleared and the host's log told. The bar
+calls it at every refresh of the call up and at its own second (coming back to the window may
+bring either first). With no refusal standing it does not look, so a call costs nothing more.
+
+### The phone told it is a call
+
+`dumpsys audio` in the call: the microphone was source VOICE_RECOGNITION with no effect, and the
+sound played as USAGE_MEDIA in mode NORMAL -- no echo canceller asked for, the volume keys on
+the media volume, no earpiece. **Qt cannot say otherwise**: in the Android kit here (Qt 6.12)
+`QAudioSink` and `QAudioSource` are AAudio streams whose usage comes from a private
+`AudioEndpointRole` (MediaPlayback, SoundEffect, Accessibility, Other -- no voice) and whose input
+preset is fixed at VOICE_RECOGNITION (`qaaudiostream_p.h`); there is no public role, category or
+preset on either, nor on `QAudioDevice`. The Qt 5 `setCategory("voice")` is gone. So on Android
+(`Q_OS_ANDROID` with Qt Multimedia, `FZN_CALL_VOICE_STREAMS`), and only there:
+
+- **The phone in a call**: `AudioManager.setMode(MODE_IN_COMMUNICATION)` through `QJniObject` as a
+  call's sound starts, `MODE_NORMAL` and `clearCommunicationDevice()` (Android 12 on) as it stops.
+- **AAudio asked directly**, the microphone with `AAUDIO_INPUT_PRESET_VOICE_COMMUNICATION` (the
+  platform's echo canceller and noise suppressor) and the speaker with
+  `AAUDIO_USAGE_VOICE_COMMUNICATION` and `AAUDIO_CONTENT_TYPE_SPEECH`, mono 16-bit at the call's
+  rate (or a whole multiple of it), read and written without waiting at each 20 ms turn. Looked
+  up with `dlopen("libaaudio.so")`, not linked, so fuzzypickles' `gui.pro` needs nothing new;
+  before Android 9 (no usage or preset to set), or where either stream will not open, Qt's
+  devices as before, and the log says why.
+- **The loudspeaker or the earpiece**, a new **Speaker** button on the bar (`call_bar_speaker`,
+  "Speaker" / "Speaker off", saying what it will do next as Mute does), offered only where
+  `can_choose_speaker()` -- a phone. From Android 12 a communication device chosen from
+  `getAvailableCommunicationDevices()`: the loudspeaker, or else a BLE or Bluetooth headset, a
+  wired or USB headset, wired headphones, the earpiece, in that order; before it
+  `setSpeakerphoneOn`. A video call starts on the loudspeaker and a call of sound on the
+  earpiece, as a phone's own dialer does; the choice is kept until changed.
+
+**Built and syntax-checked only**: `call_audio.cpp` and `call_bar.cpp` compile clean with
+`-Wall -Wextra` under the NDK r27 clang for aarch64 at android-26, 28 and 35 against the Qt
+6.12 Android kit, and the desktop build is unchanged by them (the `#if` is off). **Nothing of
+it has run on a phone or an emulator**: whether the echo canceller engages, whether the volume
+keys follow, the route chosen, and the streams' timing are fuzzypickles' to walk.
+**`MODIFY_AUDIO_SETTINGS`** must be in the app's manifest (a normal permission, granted at
+install): Android's audio service ignores `setMode` from an app without it (its source; the
+reference does not say), and fuzzypickles is told to check it is there.
+
+*Rejected:* reaching `QPlatformAudioSink::setRole` through Qt's private headers (no voice role
+to set, and private API moves between releases); `setSpeakerphoneOn` alone (deprecated in
+Android 14); an `AcousticEchoCanceler` on an `AudioRecord` session (the preset asks for it
+already, and it needs Java-side session plumbing); a role on the desktop (PipeWire and
+PulseAudio take a `media.role` property Qt does not pass; nothing reported missing there).
+
+### The sound on a thread of its own
+
+The sound rode on the window's thread, a 20 ms `QTimer`, so whatever held that thread held the
+call: with the camera on 12 to 25 frames of 50 a second heard, none for a second coming back
+to the front, none for five going Home. **Capture, sending and playing now run on the call's
+sound thread** (`QThread` "call sound", high priority), its timer a precise 20 ms, its devices
+made and closed there (on `QThread::finished`). The engine (`fzn_call_audio_engine`) holds its
+own client handle on the host's ask (`fzn_gui_rpc_init` on a fresh handle, sec 2090), so every
+room a call writes is that thread's. **The window is only told**: `trouble` and `quality` behind
+a mutex, `frames_sent`, `muted` and the codec as atomics, log lines queued to the window's
+thread through `on_log` (the bar passes them to its host's log). The permission, the device
+choice (`QMediaDevices`) and the AudioManager stay on the window's thread. **The host's ask is
+now called from the sound's thread**: the socket's is safe for that; a host's own ask must be.
+A test's devices (`set_test_io`) run on the test's `tick` as before unless `set_test_thread`
+asks for the thread; `tick` is refused while the thread runs.
+
+*Rejected:* only raising the timer's priority on the window's thread (the thread itself is what
+is held); Qt's pull mode on the window thread (the same thread).
+
+**Tests.** `call_audio_test`: a microphone refused at the start is said and logged, not read,
+and nothing sent; still refused, a look opens nothing; allowed, the next `start` of the same
+call (the bar's refresh) opens it, the trouble gone and the log told, and what it hears goes
+out; with no refusal standing the permission is not looked at. On its own thread, the test's
+thread held a second: at least 15 frames sent, every capture off the test's thread, a direct
+`tick` refused beside it, nothing sent after `stop`, the log told. The speaker: no choice on a
+desktop; chosen with no call it is kept and not said; a call starts on it; changed during one
+it is said at once. `call_bar_test`: the refusal said on the bar and gone at the bar's next
+second, and again at its next refresh; Speaker offered on a call up where there is a choice,
+an audio call on the earpiece, pressed onto the loudspeaker with "Speaker off", not chosen
+again at a refresh, and a video call started on the loudspeaker. Nothing plays sound: the
+tests use the null functions as before, and a one-off run of the device path on the thread
+(no seam) under `strace` refusing `/dev/snd/pcmC*p` opened no device (PulseAudio unreachable
+for the account), said "No speaker this call can use." and left the amplifier off.
+
+**Sabotage for sec 2100**, each applied by hand and caught: `call-audio-refused-read`,
+`call-audio-allowed-late-unopened` (call_bar_test too), `call-audio-on-window-thread`,
+`call-audio-route-unsaid-at-start` (call_bar_test too) by call_audio_test;
+`call-bar-refresh-looks-not`, `call-bar-tick-looks-not`, `call-bar-video-on-earpiece` and
+`call-bar-speaker-not-offered` by call_bar_test. The older entries on these files were moved to
+the new code and caught again: `audio-opus-at-any-rate`, `call-audio-mute-dropped`,
+`call-audio-plays-nothing`, `call-audio-quality-unsaid`, `call-bar-buttons-shown-unread`,
+`bar-tick-silent`. The Android branch has none: it is not built here, so a mutation of it would
+change nothing the suite runs.
+
+**Left for sec 2100:** fuzzypickles to walk a call on a phone (the emulator cannot judge an echo)
+and on the emulator: `dumpsys audio` should show the source VOICE_COMMUNICATION, the usage
+VOICE_COMMUNICATION and mode IN_COMMUNICATION, the volume keys the call's volume, and Speaker
+moving the sound; `MODIFY_AUDIO_SETTINGS` in their manifest; their ask, if it is not the
+socket's, callable from the sound's thread. The picture (`call_video`) still runs on the
+window's thread.
