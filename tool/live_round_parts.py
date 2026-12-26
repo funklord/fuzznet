@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A round's parts said, its waits apart from its own work: sec 2108.
+"""A round's parts said, its waits apart from its own work: sec 2108; and
+reconciliation asking its peers at once: sec 2116.
 
 Four stores over loopback: R a root and three members joined to it, each
 pulling from R (`--root-at`) and setting its address, rounds of 3 s. M2 answers
@@ -13,10 +14,16 @@ Run against `make fuzznetd-faults`' daemon.
     b  M0's rounds name M2's lateness as reconciliation's wait, not its own
        work: in each of its last rounds that waited 1200 ms or more on it,
        reconciliation's own time stays under 700 ms
+    c  M0 asks its peers at once (sec 2116): in its passes that waited on M2,
+       two or more requests were out together, and another peer's
+       reconciliation was over while M2's digest was still awaited -- asked
+       in turn, a pass waited the late peer's time on top of every other's
 
 Against a daemon that drops the wait between two steps, a fails; against one
-that counts a step's waits in turn as its own work, b fails -- at 300 hosts
-the second read as 11 to 14 s of reconciliation's own work a round.
+that counts a step's waits in turn as its own work, b failed while
+reconciliation waited in turn -- at 300 hosts that read as 11 to 14 s of
+reconciliation's own work a round; against one that asks one peer at a time,
+c fails.
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses:
 one deadline, each daemon in its own process group, and every daemon
@@ -47,6 +54,23 @@ PARTS_RE = re.compile(r"a round's parts, (\d+) ms: ([^\n]*)")
 PART_RE = re.compile(r"([a-z-]+) (\d+)\+(\d+)")
 REST_RE = re.compile(r"(\d+) ms the rest$")
 LATE_SAID = "answered %d ms late" % LATE_MS
+OVER_RE = re.compile(r"reconciliation with \S+ port (\d+) over, (\d+) ms into the pass")
+AT_ONCE_RE = re.compile(r"reconciliation asked (\d+) peer\(s\) at once, (\d+) request\(s\) out together at most")
+
+
+def passes_of(text):
+	"""Each reconciliation pass: ({port: ms into the pass at its end}, peers, most out together)."""
+	out, overs = [], {}
+	for line in text.splitlines():
+		m = OVER_RE.search(line)
+		if m:
+			overs[int(m.group(1))] = int(m.group(2))
+			continue
+		m = AT_ONCE_RE.search(line)
+		if m:
+			out.append((overs, int(m.group(1)), int(m.group(2))))
+			overs = {}
+	return out
 
 
 def answering(sock):
@@ -157,6 +181,23 @@ def main(argv):
 			      "%d-%d ms, its own work %d ms at most"
 			      % (len(waited), len(rounds), min(p["reconcile"][1] for _, p in waited),
 			         max(p["reconcile"][1] for _, p in waited), max(p["reconcile"][0] for _, p in waited)))
+
+			# c: the peers asked at once.
+			passes = passes_of(started["m0"].log()[mark["m0"]:])
+			late = [(overs, peers, most) for overs, peers, most in passes
+			        if overs.get(port["m2"], 0) >= LATE_MS - 300]
+			at_once = [(overs, peers, most) for overs, peers, most in late
+			           if most >= 2 and any(ms + 1000 <= overs[port["m2"]]
+			                                for p, ms in overs.items() if p != port["m2"])]
+			if len(at_once) < ROUNDS // 2:
+				raise failed("c: of m0's %d passes that waited on m2, %d asked its peers at once: %r"
+				             % (len(late), len(at_once), late))
+			print("livecheck: c: %d of m0's %d passes that waited on m2 asked %d-%d peers at once, up to %d "
+			      "requests out together; the others over in %d ms at most, m2's in %d-%d"
+			      % (len(at_once), len(late), min(p for _, p, _ in at_once), max(p for _, p, _ in at_once),
+			         max(m for _, _, m in at_once),
+			         max(ms for o, _, _ in at_once for p, ms in o.items() if p != port["m2"]),
+			         min(o[port["m2"]] for o, _, _ in at_once), max(o[port["m2"]] for o, _, _ in at_once)))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):
@@ -170,7 +211,7 @@ def main(argv):
 		finally:
 			for d in started.values():
 				d.stop()
-	print("livecheck: a round's parts said, its waits apart from its own work")
+	print("livecheck: a round's parts said, its waits apart from its own work, its peers asked at once")
 	return 0
 
 

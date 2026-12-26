@@ -445,6 +445,54 @@ fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcil
                                         fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
                                         size_t reply_cap, fzn_reconcile_tally_t *tally);
 
+/*
+ * EACH EXCHANGE AS A CONVERSATION'S STEPS, sec 2116: the class round, a kind's
+ * buckets fetched and pushed, run as `node/talk.h` runs one -- a request out,
+ * the step called with its answer, the next request -- so a round asks all its
+ * peers at once and waits about the slowest peer's trips rather than the sum
+ * of every peer's. The calls above drive the same steps through their `ask`.
+ *
+ * A TALK is one peer's: begun with one exchange at a time (`_begin`, with what
+ * the call above takes but the ask and its buffers), then stepped. Each step
+ * is given the answer to the last request -- NULL for none, or for the first
+ * step -- and says 1 with the next request in `request` (room `cap`, at least
+ * FZN_RECONCILE_REQUEST_MAX) and its length, or 0 when the exchange is over,
+ * its outcome in `*err` and the tally filled. What the exchange's arguments
+ * point at is read until then. Kept between rounds: what it grows -- its ids,
+ * the buckets listed -- is kept with it.
+ *
+ * CLAIMS, shared by the talks of one pass (NULL for none): an object or an
+ * item lacked from several peers at once is fetched from the first talk to
+ * list it, the others passing it over for the pass -- asked in turn, the
+ * second found it held -- and one large item is staged at a time, as the
+ * kinds have one place to put one together. Cleared at each pass's start.
+ */
+#define FZN_RECONCILE_REQUEST_MAX (FZN_RECONCILE_ITEM_PUT_HEAD_LEN + FZN_RECONCILE_PIECE_MAX)
+
+typedef struct fzn_reconcile_talk fzn_reconcile_talk_t;
+typedef struct fzn_reconcile_claims fzn_reconcile_claims_t;
+
+fzn_reconcile_claims_t *fzn_reconcile_claims_new(void);
+void fzn_reconcile_claims_clear(fzn_reconcile_claims_t *c);
+/* How often a talk found another's claim since the last clear. */
+size_t fzn_reconcile_claims_passed(const fzn_reconcile_claims_t *c);
+void fzn_reconcile_claims_free(fzn_reconcile_claims_t *c);
+
+/* NULL when there is no memory. */
+fzn_reconcile_talk_t *fzn_reconcile_talk_new(fzn_reconcile_claims_t *claims);
+void fzn_reconcile_talk_free(fzn_reconcile_talk_t *t);
+
+fzn_reconcile_err_t fzn_reconcile_round_begin(fzn_reconcile_talk_t *t, fzn_node_apply_t *ap,
+                                              const fzn_reconcile_notes_t *notes, fzn_reconcile_tally_t *tally);
+fzn_reconcile_err_t fzn_reconcile_buckets_begin(fzn_reconcile_talk_t *t, const fzn_buckets_t *b,
+                                                fzn_buckets_kind_t kind, const fzn_reconcile_filer_t *filer,
+                                                fzn_reconcile_bucket_tally_t *tally);
+fzn_reconcile_err_t fzn_reconcile_push_begin(fzn_reconcile_talk_t *t, const fzn_buckets_t *b, fzn_buckets_kind_t kind,
+                                             const fzn_reconcile_gate_t *gate, const fzn_reconcile_filer_t *filer,
+                                             const fzn_reconcile_sent_t *sent, fzn_reconcile_bucket_tally_t *tally);
+int fzn_reconcile_talk_step(fzn_reconcile_talk_t *t, const uint8_t *reply, size_t reply_len, uint8_t *request,
+                            size_t cap, size_t *request_len, fzn_reconcile_err_t *err);
+
 /* ANOTHER PEER TO ASK the same bridge of: how, and its context. */
 typedef struct fzn_reconcile_witness {
 	fzn_reconcile_ask_t ask;

@@ -36,6 +36,10 @@ typedef struct fzn_node_talk {
 	unsigned timeout_ms;   /* each answer's wait */
 	fzn_node_talk_step_fn step;
 	fzn_node_talk_over_fn over;
+	/* TOLD AS EACH REQUEST LEAVES, or NULL: what the step set for its request
+	 * to carry -- the rule it is made for, sec 2068 -- is read as it is sent,
+	 * after the step has returned (sec 2116). */
+	void (*told)(void *ctx);
 	void *ctx;
 	uint8_t *request;      /* the step's, written into for each request */
 	size_t cap;
@@ -51,5 +55,11 @@ int fzn_node_talk_start(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_caller
                         uint64_t expires_at, unsigned timeout_ms, fzn_node_talk_step_fn step,
                         fzn_node_talk_over_fn over, void *ctx, uint8_t *request, size_t cap,
                         size_t request_len);
+
+/* THE SAME, `sent` told as each request leaves (may be NULL). */
+int fzn_node_talk_start_sent(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_caller_t *caller,
+                             uint64_t expires_at, unsigned timeout_ms, fzn_node_talk_step_fn step,
+                             fzn_node_talk_over_fn over, void (*sent)(void *ctx), void *ctx, uint8_t *request,
+                             size_t cap, size_t request_len);
 
 #endif /* FZN_NODE_TALK_H */

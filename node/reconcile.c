@@ -53,17 +53,17 @@ static int is(const uint8_t *m, size_t len, uint8_t type)
 
 /* ---- the server ------------------------------------------------------------ */
 
-/* One class's ids, ascending: the answer's, and the round's own. TWO
- * BUFFERS, NOT ONE SHARED: a node answering a peer while it is in the middle
+/* One class's ids, ascending, as answered. NOT THE ROUND'S OWN, which each
+ * talk keeps (sec 2116): a node answering a peer while it is in the middle
  * of its own round -- or one process playing both sides, as a suite does --
  * would otherwise overwrite the list the round is searching, and fetch what
- * it holds. 128 KiB each is not stack. sec 555. */
-/* GROWN, sec 970: a class's every id, served and held. */
-static uint8_t (*served_ids)[FZN_HOLDINGS_ID_LEN], (*ids_buf)[FZN_HOLDINGS_ID_LEN];
+ * it holds. sec 555. */
+/* GROWN, sec 970: a class's every id, served. */
+static uint8_t (*served_ids)[FZN_HOLDINGS_ID_LEN];
 /* NAMED APART from the buckets' `served_room` below: two file-scope
  * statics of one name are one variable in C, and the ids' room once
  * passed for the buckets', so a peer was answered `unsupported`. */
-static size_t served_ids_room, held_ids_room;
+static size_t served_ids_room;
 
 static size_t answer_digest(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash,
                             uint8_t *reply, size_t reply_cap)
@@ -1017,60 +1017,466 @@ static void settle(fzn_reconcile_settled_t *s, uint8_t what, const uint8_t a[32]
 	s->rows[at].until = s->now + FZN_RECONCILE_SETTLED_S;
 }
 
-/* What this node lacks of one class, fetched and applied. */
-static uint8_t lacked[FZN_HOLDINGS_MAX][FZN_HOLDINGS_ID_LEN];
-/* Those of them applied, to be looked for among what is held after. */
-static uint8_t took[FZN_HOLDINGS_MAX][FZN_HOLDINGS_ID_LEN];
-static size_t n_took;
+/* ---- the asking side as steps, sec 2116 -------------------------------------
+ *
+ * EACH EXCHANGE A CONVERSATION'S STEPS, so a round asks all its peers at once
+ * (`node/talk.h`): the class round, a kind's buckets fetched, and pushed, each
+ * written as it was -- loops with an ask in them -- and resumed where it asked
+ * when the answer comes. What lives across an ask is kept in the exchange's
+ * frame in the talk, never on the stack; the blocking calls drive the same
+ * steps with their `ask`, so one body answers both. At 300 hosts the round
+ * asked its nine peers in turn, some 54 trips one after another, and waited
+ * 11 of a 19.5 s round for them (sec 2108).
+ *
+ * THE RESUMPTION is a switch on the line last asked from -- Duff's device, as
+ * protothreads use it: a `case` inside the loops. Two rules follow, and every
+ * machine below keeps them: no ask inside another `switch`, and nothing read
+ * after an ask that was set on the stack before it.
+ */
+enum { STEP_DONE = 0, STEP_ASK = 1 };
+
+#define STEP_CAT_(a, b) a##b
+#define STEP_CAT(a, b) STEP_CAT_(a, b)
+/* A machine's body, between these two. */
+#define STEP_BEGIN(f)                                                                         \
+	if ((f)->line < 0)                                                                    \
+		return STEP_DONE;                                                             \
+	switch ((f)->line) {                                                                  \
+	case 0:
+#define STEP_END(f)                                                                           \
+	}                                                                                     \
+	(f)->err = FZN_RECONCILE_OK;                                                          \
+	(f)->line = -1;                                                                       \
+	return STEP_DONE
+/* THE REQUEST IN `t->request`, `len` bytes, asked: resumed here with its answer
+ * in `t->reply`, NULL for none. */
+#define STEP_ASK_FOR(f, len)                                                                  \
+	do {                                                                                  \
+		t->request_len = (len);                                                       \
+		(f)->line = __LINE__;                                                         \
+		return STEP_ASK;                                                              \
+	case __LINE__:;                                                                       \
+	} while (0)
+/* ANOTHER MACHINE, begun by the caller, run to its end from here. */
+#define STEP_AWAIT(f, go)                                                                     \
+	do {                                                                                  \
+		(f)->line = __LINE__;                                                         \
+		goto STEP_CAT(awaited_, __LINE__);                                            \
+	case __LINE__:                                                                        \
+	STEP_CAT(awaited_, __LINE__):                                                         \
+		if ((go)(t) == STEP_ASK)                                                      \
+			return STEP_ASK;                                                      \
+	} while (0)
+#define STEP_DONE_WITH(f, e)                                                                  \
+	do {                                                                                  \
+		(f)->err = (e);                                                               \
+		(f)->line = -1;                                                               \
+		return STEP_DONE;                                                             \
+	} while (0)
+
+/* Buckets and ids taken from a reply before the next request reuses it. */
+#define BUCKETS_PER 32u
+#define IDS_PER 64u
+
+/* WHAT EACH EXCHANGE KEEPS ACROSS AN ASK, its frame: one each, since a talk
+ * runs one exchange at a time and each nests in one way only -- a class round
+ * its fetch, a kind's buckets a bucket and that an item, a push an item. */
+struct fetch_frame {
+	int line;
+	fzn_reconcile_err_t err;
+	uint8_t cls;
+	size_t n, start, batch;
+};
+
+struct round_frame {
+	int line;
+	fzn_reconcile_err_t err;
+	fzn_node_apply_t *ap;
+	const fzn_reconcile_notes_t *notes;
+	fzn_reconcile_tally_t *tally;
+	uint8_t theirs[FZN_HOLDINGS_CLASSES][FZN_HOLDINGS_ID_LEN];
+	uint32_t their_count[FZN_HOLDINGS_CLASSES];
+	int listed[FZN_HOLDINGS_CLASSES];
+	uint8_t state[32], wanted[FZN_BUCKET_SUM_WANTED_LEN];
+	size_t c, n_mine, n_lacked, from, total, skipped;
+	uint32_t buckets;
+	int stated, by_sums;
+};
+
+struct item_frame {
+	int line;
+	fzn_reconcile_err_t err;
+	fzn_buckets_kind_t kind;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	const fzn_reconcile_filer_t *filer;
+	const uint8_t *subject;
+	uint32_t month;
+	size_t got, total, len;
+	/* `skipped`: large, and another talk staging one, sec 2116. */
+	int is_large, skipped;
+	fzn_node_apply_outcome_t large;
+};
+
+struct take_frame {
+	int line;
+	fzn_reconcile_err_t err;
+	const fzn_buckets_t *b;
+	fzn_buckets_kind_t kind;
+	const fzn_reconcile_filer_t *filer;
+	uint8_t subject[FZN_PUBKEY_LEN];
+	uint32_t month;
+	fzn_reconcile_bucket_tally_t *tally;
+	uint8_t ids[IDS_PER][FZN_BUCKETS_ID_LEN];
+	uint64_t from, total, through;
+	size_t count, i, skipped;
+	uint8_t last[FZN_BUCKETS_ID_LEN];
+	int seen, clean;
+};
+
+struct buckets_frame {
+	int line;
+	fzn_reconcile_err_t err;
+	const fzn_buckets_t *b;
+	fzn_buckets_kind_t kind;
+	const fzn_reconcile_filer_t *filer;
+	fzn_reconcile_bucket_tally_t *tally;
+	struct {
+		uint8_t subject[FZN_PUBKEY_LEN];
+		uint32_t month;
+		uint64_t count;
+		uint8_t digest[FZN_BUCKETS_ID_LEN];
+	} page[BUCKETS_PER];
+	uint64_t from, total;
+	size_t count, i, lacked_before, nothing_before;
+	fzn_bucket_t mine;
+};
+
+struct put_frame {
+	int line;
+	fzn_reconcile_err_t err;
+	const fzn_buckets_t *b;
+	fzn_buckets_kind_t kind;
+	fzn_bucket_t k;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	const fzn_reconcile_filer_t *filer;
+	const fzn_reconcile_sent_t *sent;
+	fzn_reconcile_bucket_tally_t *tally;
+	uint8_t ref[FZN_BUCKETS_REF_MAX];
+	size_t len, offset, tries, sends, ref_len, n;
+	uint64_t size;
+	int asking, large, ruled;
+};
+
+struct push_frame {
+	int line;
+	fzn_reconcile_err_t err;
+	const fzn_buckets_t *b;
+	fzn_buckets_kind_t kind;
+	const fzn_reconcile_gate_t *gate;
+	const fzn_reconcile_filer_t *filer;
+	const fzn_reconcile_sent_t *sent;
+	fzn_reconcile_bucket_tally_t *tally;
+	size_t n_own, n_peer, i, p;
+	uint64_t total, from;
+	const fzn_bucket_t *theirs;
+	uint8_t ids[64][FZN_BUCKETS_ID_LEN];
+	size_t n_ids, got, j, lacked_before, unsendable, kept_before;
+	uint64_t at, mine, their_from, through, their_total, their_at;
+	uint8_t last[FZN_BUCKETS_ID_LEN], expected[FZN_BUCKETS_ID_LEN];
+	int overflow, clean, whole;
+};
+
+struct fzn_reconcile_talk {
+	/* THE EXCHANGE UNDER WAY, and where its outcome is. */
+	int (*go)(fzn_reconcile_talk_t *t);
+	const fzn_reconcile_err_t *err;
+	/* ITS LAST REQUEST, and whether it is out: an answer is the exchange's only
+	 * then. */
+	uint8_t request[FZN_RECONCILE_REQUEST_MAX];
+	size_t request_len;
+	int asked;
+	/* The answer, borrowed for the step. */
+	const uint8_t *reply;
+	size_t reply_len;
+	fzn_reconcile_claims_t *claims;
+	/* What the class round lacks of one class, and those of them applied --
+	 * FZN_HOLDINGS_MAX each, allocated at its first round -- and its own ids,
+	 * grown (sec 970). */
+	uint8_t (*lacked)[FZN_HOLDINGS_ID_LEN], (*took)[FZN_HOLDINGS_ID_LEN];
+	size_t n_took;
+	uint8_t (*ids_buf)[FZN_HOLDINGS_ID_LEN];
+	size_t held_ids_room;
+	uint8_t fetched_item[FZN_BUCKETS_ITEM_MAX], pushed_item[FZN_BUCKETS_ITEM_MAX];
+	/* THIS NODE'S BUCKETS, THE PEER'S, AND THE PEER'S IDS OF ONE, each grown to
+	 * fit and kept between rounds (sec 791): a bucket per subject a month
+	 * accrues for ever, and a month of one busy conversation can hold more
+	 * lines than any room chosen for it. */
+	fzn_bucket_t *own_buckets, *peer_buckets;
+	size_t own_room, peer_room;
+	uint8_t (*peer_ids)[FZN_BUCKETS_ID_LEN];
+	size_t peer_ids_room;
+	struct round_frame round;
+	struct fetch_frame fetch;
+	struct buckets_frame buckets;
+	struct take_frame take;
+	struct item_frame item;
+	struct push_frame push;
+	struct put_frame put;
+};
+
+/* WHAT THE TALKS OF ONE PASS HAVE TAKEN TO FETCH, sec 2116: an object or an item
+ * lacked from several peers at once is fetched from the first that lists it,
+ * where asked in turn the second found it held. Kept for the pass: one whose
+ * fetch fails is fetched next round. And the one talk staging a large item, the
+ * kinds having one place to put it together. */
+struct fzn_reconcile_claims {
+	struct claim {
+		const fzn_reconcile_talk_t *owner; /* NULL: an empty place */
+		uint8_t what;
+		uint8_t id[FZN_BUCKETS_ID_LEN];
+	} *rows;
+	size_t cap, used;
+	const fzn_reconcile_talk_t *stager;
+	/* Asked of another talk's claim, and found it, since the last clear. */
+	size_t passed;
+};
+
+_Static_assert(FZN_HOLDINGS_ID_LEN == FZN_BUCKETS_ID_LEN, "an object's id and an item's are claimed alike");
+
+fzn_reconcile_claims_t *fzn_reconcile_claims_new(void)
+{
+	return calloc(1u, sizeof(fzn_reconcile_claims_t));
+}
+
+void fzn_reconcile_claims_clear(fzn_reconcile_claims_t *c)
+{
+	if (!c)
+		return;
+	if (c->rows)
+		memset(c->rows, 0, c->cap * sizeof(*c->rows));
+	c->used = 0;
+	c->stager = NULL;
+	c->passed = 0;
+}
+
+size_t fzn_reconcile_claims_passed(const fzn_reconcile_claims_t *c)
+{
+	return c ? c->passed : 0u;
+}
+
+void fzn_reconcile_claims_free(fzn_reconcile_claims_t *c)
+{
+	if (!c)
+		return;
+	free(c->rows);
+	free(c);
+}
+
+static size_t claim_at(const struct claim *rows, size_t cap, uint8_t what, const uint8_t id[FZN_BUCKETS_ID_LEN])
+{
+	size_t at = ((size_t)id[0] | (size_t)id[1] << 8 | (size_t)id[2] << 16 | (size_t)id[3] << 24) ^ what;
+
+	for (at &= cap - 1u; rows[at].owner; at = (at + 1u) & (cap - 1u))
+		if (rows[at].what == what && memcmp(rows[at].id, id, FZN_BUCKETS_ID_LEN) == 0)
+			break;
+	return at;
+}
+
+/* `t` TO FETCH (`what`, `id`): 1 when it may -- taken now, or by it already, or
+ * with no claims kept -- and 0 when another talk of the pass has it. `what` is
+ * a class, or 0x40 and a kind. With no room to grow the table, 1: fetched as
+ * when asked in turn, perhaps twice. */
+static int claim(fzn_reconcile_talk_t *t, uint8_t what, const uint8_t id[FZN_BUCKETS_ID_LEN])
+{
+	fzn_reconcile_claims_t *c = t->claims;
+	size_t at;
+
+	if (!c)
+		return 1;
+	if ((c->used + 1u) * 2u > c->cap) {
+		const size_t cap = c->cap ? c->cap * 2u : 256u;
+		struct claim *more = calloc(cap, sizeof(*more));
+		size_t i;
+
+		if (!more)
+			return 1;
+		for (i = 0; i < c->cap; i++)
+			if (c->rows[i].owner)
+				more[claim_at(more, cap, c->rows[i].what, c->rows[i].id)] = c->rows[i];
+		free(c->rows);
+		c->rows = more;
+		c->cap = cap;
+	}
+	at = claim_at(c->rows, c->cap, what, id);
+	if (c->rows[at].owner) {
+		if (c->rows[at].owner == t)
+			return 1;
+		c->passed++;
+		return 0;
+	}
+	c->rows[at].owner = t;
+	c->rows[at].what = what;
+	memcpy(c->rows[at].id, id, FZN_BUCKETS_ID_LEN);
+	c->used++;
+	return 1;
+}
+
+#define CLAIM_KIND(kind) ((uint8_t)(0x40u | (unsigned)(kind)))
+
+/* THE ONE STAGER OF THE PASS, `t`, or 0 while another is. */
+static int stager_take(fzn_reconcile_talk_t *t)
+{
+	if (!t->claims)
+		return 1;
+	if (t->claims->stager && t->claims->stager != t)
+		return 0;
+	t->claims->stager = t;
+	return 1;
+}
+
+static void stager_let_go(fzn_reconcile_talk_t *t)
+{
+	if (t->claims && t->claims->stager == t)
+		t->claims->stager = NULL;
+}
+
+fzn_reconcile_talk_t *fzn_reconcile_talk_new(fzn_reconcile_claims_t *claims)
+{
+	fzn_reconcile_talk_t *t = calloc(1u, sizeof(*t));
+
+	if (t)
+		t->claims = claims;
+	return t;
+}
+
+void fzn_reconcile_talk_free(fzn_reconcile_talk_t *t)
+{
+	if (!t)
+		return;
+	stager_let_go(t);
+	free(t->lacked);
+	free(t->took);
+	free(t->ids_buf);
+	free(t->own_buckets);
+	free(t->peer_buckets);
+	free(t->peer_ids);
+	free(t);
+}
+
+/* AN EXCHANGE BEGUN in `t`: `go` its machine, `err` its frame's outcome. */
+static void talk_begin(fzn_reconcile_talk_t *t, int (*go)(fzn_reconcile_talk_t *), const fzn_reconcile_err_t *err)
+{
+	stager_let_go(t);
+	t->go = go;
+	t->err = err;
+	t->asked = 0;
+	t->reply = NULL;
+	t->reply_len = 0;
+}
+
+int fzn_reconcile_talk_step(fzn_reconcile_talk_t *t, const uint8_t *reply, size_t reply_len, uint8_t *request,
+                            size_t cap, size_t *request_len, fzn_reconcile_err_t *err)
+{
+	int r;
+
+	if (!t || !t->go) {
+		if (err)
+			*err = FZN_RECONCILE_ERR_MALFORMED;
+		return 0;
+	}
+	t->reply = t->asked ? reply : NULL;
+	t->reply_len = t->asked && reply ? reply_len : 0u;
+	t->asked = 0;
+	r = t->go(t);
+	/* A REQUEST THE CALLER CANNOT CARRY is one never answered: the exchange
+	 * ends as for a peer that did not answer. */
+	while (r == STEP_ASK && (!request || !request_len || t->request_len > cap)) {
+		t->reply = NULL;
+		t->reply_len = 0;
+		r = t->go(t);
+	}
+	t->reply = NULL;
+	if (r == STEP_ASK) {
+		memcpy(request, t->request, t->request_len);
+		*request_len = t->request_len;
+		t->asked = 1;
+		return 1;
+	}
+	stager_let_go(t);
+	if (err)
+		*err = *t->err;
+	return 0;
+}
+
+/* THE BLOCKING CALLS' DRIVER: the exchange begun in `t` asked through `ask`
+ * until it ends. */
+static fzn_reconcile_err_t drive(fzn_reconcile_talk_t *t, fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
+                                 size_t reply_cap)
+{
+	const uint8_t *answer = NULL;
+	size_t answer_len = 0;
+
+	for (;;) {
+		t->reply = answer;
+		t->reply_len = answer_len;
+		if (t->go(t) != STEP_ASK)
+			break;
+		answer_len = 0;
+		answer = ask(ask_ctx, t->request, t->request_len, reply, reply_cap, &answer_len) ? reply : NULL;
+	}
+	t->reply = NULL;
+	stager_let_go(t);
+	return *t->err;
+}
 
 /* Fetch and apply `lacked[0 .. n)`, `FZN_RECONCILE_ASK_MAX` at a time: each
  * object hashed to one of the ids asked, so a peer sends nothing it was not
  * asked for; what does not fit is asked again; a batch that brings nothing
  * is given up on for the round -- the peer no longer holds it. */
-static fzn_reconcile_err_t fetch(fzn_node_apply_t *ap, const fzn_reconcile_notes_t *notes,
-                                 fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t cls, size_t n,
-                                 uint8_t *reply, size_t reply_cap, fzn_reconcile_tally_t *tally)
+static int fetch_go(fzn_reconcile_talk_t *t)
 {
-	uint8_t request[FZN_RECONCILE_OBJECTS_QUERY_HEAD_LEN
-	                + (size_t)FZN_RECONCILE_ASK_MAX * FZN_HOLDINGS_ID_LEN];
+	struct fetch_frame *f = &t->fetch;
+	fzn_node_apply_t *ap = t->round.ap;
+	fzn_reconcile_tally_t *tally = t->round.tally;
 	uint8_t got[FZN_RECONCILE_ASK_MAX];
-	size_t start = 0;
+	size_t qlen, count, i, j, kept;
+	fzn_node_apply_tally_t at;
+	situ_msg_t m;
+	situ_view_t v, e;
+	uint32_t need;
 
-	while (start < n) {
-		size_t batch = n - start < FZN_RECONCILE_ASK_MAX ? n - start : FZN_RECONCILE_ASK_MAX;
-		const size_t qlen = FZN_RECONCILE_OBJECTS_QUERY_HEAD_LEN + (batch * FZN_HOLDINGS_ID_LEN);
-		size_t reply_len = 0, count, i, j, kept = 0;
-		fzn_node_apply_tally_t t;
-		situ_msg_t m;
-		situ_view_t v, e;
-		uint32_t need = 0;
-
+	STEP_BEGIN(f);
+	while (f->start < f->n) {
+		f->batch = f->n - f->start < FZN_RECONCILE_ASK_MAX ? f->n - f->start : FZN_RECONCILE_ASK_MAX;
+		qlen = FZN_RECONCILE_OBJECTS_QUERY_HEAD_LEN + (f->batch * FZN_HOLDINGS_ID_LEN);
 		/* THE QUERY WRITTEN THROUGH ITS VIEW, sec 1391: the count before
 		 * the ids, the ids one after another where the run starts. */
-		memset(request, 0, qlen);
-		situ_msg_init(&m, request, (uint32_t)qlen);
+		memset(t->request, 0, qlen);
+		situ_msg_init(&m, t->request, (uint32_t)qlen);
 		if (fzn_reconcile_wire_fzn_reconcile_objects_query_view(&m, 0u, (uint32_t)qlen, &v) != SITU_OK)
-			return FZN_RECONCILE_ERR_MALFORMED;
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_MALFORMED);
 		fzn_reconcile_wire_fzn_reconcile_objects_query_version_set(v, (uint8_t)FZN_CMD_RECONCILE);
 		fzn_reconcile_wire_fzn_reconcile_objects_query_type_set(v, FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_OBJECTS_QUERY);
-		fzn_reconcile_wire_fzn_reconcile_objects_query_class_set(v, cls);
-		fzn_reconcile_wire_fzn_reconcile_objects_query_count_set(&m, v, (uint8_t)batch);
+		fzn_reconcile_wire_fzn_reconcile_objects_query_class_set(v, f->cls);
+		fzn_reconcile_wire_fzn_reconcile_objects_query_count_set(&m, v, (uint8_t)f->batch);
 		if (fzn_reconcile_wire_fzn_reconcile_objects_query_ids_at(v, 0u, &e) != SITU_OK)
-			return FZN_RECONCILE_ERR_MALFORMED;
-		memcpy(situ_base(e), lacked[start], batch * FZN_HOLDINGS_ID_LEN);
-		if (!ask(ask_ctx, request, qlen, reply, reply_cap, &reply_len))
-			return FZN_RECONCILE_ERR_NO_ANSWER;
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_MALFORMED);
+		memcpy(situ_base(e), t->lacked[f->start], f->batch * FZN_HOLDINGS_ID_LEN);
+		STEP_ASK_FOR(f, qlen);
+		if (!t->reply)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
 		/* THE PAGE'S FRAME READ AS THE SCHEMA SAYS, and each object taken
 		 * as it is read, as before; EXACTLY ITS OBJECTS checked once all
 		 * are, by `required`, where the hand walk's last check was. */
-		if (!is(reply, reply_len, (uint8_t)FZN_RECONCILE_OBJECTS) || reply_len < FZN_RECONCILE_OBJECTS_HEAD_LEN
-		    || reply_len > UINT32_MAX)
-			return FZN_RECONCILE_ERR_SHAPE;
-		situ_msg_init(&m, reply, (uint32_t)reply_len);
-		if (fzn_reconcile_wire_fzn_reconcile_objects_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
-		    || fzn_reconcile_wire_fzn_reconcile_objects_class_get(v) != cls)
-			return FZN_RECONCILE_ERR_SHAPE;
+		if (!is(t->reply, t->reply_len, (uint8_t)FZN_RECONCILE_OBJECTS)
+		    || t->reply_len < FZN_RECONCILE_OBJECTS_HEAD_LEN || t->reply_len > UINT32_MAX)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+		situ_msg_init(&m, (uint8_t *)(uintptr_t)t->reply, (uint32_t)t->reply_len);
+		if (fzn_reconcile_wire_fzn_reconcile_objects_view(&m, 0u, (uint32_t)t->reply_len, &v) != SITU_OK
+		    || fzn_reconcile_wire_fzn_reconcile_objects_class_get(v) != f->cls)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 		count = fzn_reconcile_wire_fzn_reconcile_objects_count_get(v);
+		kept = 0;
 		memset(got, 0, sizeof(got));
 		for (i = 0; i < count; i++) {
 			uint8_t id[FZN_HOLDINGS_ID_LEN];
@@ -1078,46 +1484,51 @@ static fzn_reconcile_err_t fetch(fzn_node_apply_t *ap, const fzn_reconcile_notes
 			size_t len;
 
 			if (fzn_reconcile_wire_fzn_reconcile_objects_objects_at(v, (uint32_t)i, &e) != SITU_OK)
-				return FZN_RECONCILE_ERR_SHAPE;
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 			len = fzn_reconcile_wire_fzn_reconcile_object_len_get(e);
 			object = fzn_reconcile_wire_fzn_reconcile_object_object_ptr(e);
 			if (!ap->hash->hash(ap->hash->ctx, id, sizeof(id), object, len))
-				return FZN_RECONCILE_ERR_STORE;
-			for (j = 0; j < batch; j++)
-				if (!got[j] && memcmp(lacked[start + j], id, sizeof(id)) == 0)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			for (j = 0; j < f->batch; j++)
+				if (!got[j] && memcmp(t->lacked[f->start + j], id, sizeof(id)) == 0)
 					break;
-			if (j == batch) {
+			if (j == f->batch) {
 				/* UNASKED, or asked once and sent twice. */
 				tally->refused++;
 			} else {
+				fzn_node_apply_outcome_t outcome;
+
 				got[j] = 1;
 				kept++;
-				memset(&t, 0, sizeof(t));
-				switch (cls == (uint8_t)FZN_HOLDINGS_NOTES
-				                ? notes->file(notes->ctx, object, len)
-				                : fzn_node_apply_object(ap, object, len, &t)) {
+				memset(&at, 0, sizeof(at));
+				outcome = f->cls == (uint8_t)FZN_HOLDINGS_NOTES ? t->round.notes->file(t->round.notes->ctx, object, len)
+				                                                 : fzn_node_apply_object(ap, object, len, &at);
+				if (outcome == FZN_NODE_APPLY_NOT_SAVED)
+					STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+				switch (outcome) {
 				case FZN_NODE_APPLY_APPLIED:
 					tally->applied++;
-					if (n_took < FZN_HOLDINGS_MAX)
-						memcpy(took[n_took++], id, sizeof(id));
+					if (t->n_took < FZN_HOLDINGS_MAX)
+						memcpy(t->took[t->n_took++], id, sizeof(id));
 					break;
 				case FZN_NODE_APPLY_WAITING:
 					tally->waiting++;
 					break;
 				case FZN_NODE_APPLY_NOT_SAVED:
-					return FZN_RECONCILE_ERR_STORE;
+					break;
 				case FZN_NODE_APPLY_REFUSED:
 					tally->refused++;
-					note_refused(tally, cls, object, len);
+					note_refused(tally, f->cls, object, len);
 					break;
 				}
 			}
 		}
-		if (fzn_reconcile_wire_fzn_reconcile_objects_required(reply, (uint32_t)reply_len, &need) != SITU_OK
-		    || need != reply_len)
-			return FZN_RECONCILE_ERR_SHAPE;
+		need = 0;
+		if (fzn_reconcile_wire_fzn_reconcile_objects_required(t->reply, (uint32_t)t->reply_len, &need) != SITU_OK
+		    || need != t->reply_len)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 		if (kept == 0u) {
-			start += batch;
+			f->start += f->batch;
 			continue;
 		}
 		/* WHAT DID NOT FIT IS ASKED AGAIN: moved to the batch's end, so the
@@ -1125,15 +1536,15 @@ static fzn_reconcile_err_t fetch(fzn_node_apply_t *ap, const fzn_reconcile_notes
 		{
 			uint8_t later[FZN_RECONCILE_ASK_MAX][FZN_HOLDINGS_ID_LEN];
 
-			for (i = 0, j = 0; i < batch; i++)
+			for (i = 0, j = 0; i < f->batch; i++)
 				if (!got[i])
-					memcpy(later[j++], lacked[start + i], FZN_HOLDINGS_ID_LEN);
-			start += batch - j;
+					memcpy(later[j++], t->lacked[f->start + i], FZN_HOLDINGS_ID_LEN);
+			f->start += f->batch - j;
 			if (j)
-				memcpy(lacked[start], later, j * FZN_HOLDINGS_ID_LEN);
+				memcpy(t->lacked[f->start], later, j * FZN_HOLDINGS_ID_LEN);
 		}
 	}
-	return FZN_RECONCILE_OK;
+	STEP_END(f);
 }
 
 /* WHO MAY SAY WHAT, as this node holds it, in one hash: what an object judged and not
@@ -1157,20 +1568,21 @@ static int held_state(const fzn_node_apply_t *ap, uint8_t state[32])
 
 /* WHAT WAS APPLIED AND IS NOT HELD is counted apart and noted, with the state
  * it was judged in. */
-static void note_unkept(fzn_node_apply_t *ap, fzn_holdings_class_t cls, const uint8_t state[32],
+static void note_unkept(fzn_reconcile_talk_t *t, fzn_holdings_class_t cls, const uint8_t state[32],
                         fzn_reconcile_tally_t *tally)
 {
+	fzn_node_apply_t *ap = t->round.ap;
 	size_t held = 0, i;
 
-	if (!n_took
-	    || fzn_holdings_ids_all(ap->store, ap->hash, cls, &ids_buf, &held_ids_room, &held) != FZN_HOLDINGS_OK)
+	if (!t->n_took
+	    || fzn_holdings_ids_all(ap->store, ap->hash, cls, &t->ids_buf, &t->held_ids_room, &held) != FZN_HOLDINGS_OK)
 		return;
-	for (i = 0; i < n_took; i++) {
-		if (fzn_holdings_among((const uint8_t(*)[FZN_HOLDINGS_ID_LEN])ids_buf, held, took[i]))
+	for (i = 0; i < t->n_took; i++) {
+		if (fzn_holdings_among((const uint8_t(*)[FZN_HOLDINGS_ID_LEN])t->ids_buf, held, t->took[i]))
 			continue;
 		tally->applied--;
 		tally->unkept++;
-		settle(ap->settled, SETTLED_OBJECT, took[i], state);
+		settle(ap->settled, SETTLED_OBJECT, t->took[i], state);
 	}
 }
 
@@ -1185,37 +1597,29 @@ static size_t differ_of(const uint8_t *wanted, uint32_t buckets)
 	return n;
 }
 
-/* THE PEER'S SUMS OF CLASS `cls` in `buckets`, against this node's `n_mine`
- * ids in `ids_buf`: 1 with the buckets that differ in `wanted`; 0 where the
- * peer answered no sums, a host from before, so the class is listed whole;
- * -1 where it did not answer. */
-static int class_sums_differ(fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t cls, uint32_t buckets,
-                             size_t n_mine, uint8_t *request, uint8_t *reply, size_t reply_cap,
+/* THE PEER'S SUMS OF CLASS `cls` in `buckets`, the answer in `t->reply`,
+ * against this node's `n_mine` ids in `t->ids_buf`: 1 with the buckets that
+ * differ in `wanted`; 0 where the peer answered no sums, a host from before, so
+ * the class is listed whole. */
+static int class_sums_differ(const fzn_reconcile_talk_t *t, uint8_t cls, uint32_t buckets, size_t n_mine,
                              uint8_t wanted[FZN_BUCKET_SUM_WANTED_LEN])
 {
 	static uint8_t mine[FZN_BUCKET_SUM_MAX * FZN_BUCKET_SUM_LEN];
-	size_t reply_len = 0;
-	uint32_t wrote = 0, need = 0, b;
+	uint32_t need = 0, b;
 	situ_msg_t m;
 	situ_view_t v, at;
 
-	(void)fzn_reconcile_wire_fzn_reconcile_class_sums_query_build(request, FZN_RECONCILE_CLASS_SUMS_QUERY_LEN,
-	                                                              (uint8_t)FZN_CMD_RECONCILE,
-	                                                              FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS_QUERY,
-	                                                              cls, (uint16_t)buckets, &wrote);
-	if (!ask(ask_ctx, request, FZN_RECONCILE_CLASS_SUMS_QUERY_LEN, reply, reply_cap, &reply_len))
-		return -1;
-	if (!is(reply, reply_len, (uint8_t)FZN_RECONCILE_CLASS_SUMS) || reply_len > UINT32_MAX
-	    || fzn_reconcile_wire_fzn_reconcile_class_sums_required(reply, (uint32_t)reply_len, &need) != SITU_OK
-	    || need != reply_len)
+	if (!is(t->reply, t->reply_len, (uint8_t)FZN_RECONCILE_CLASS_SUMS) || t->reply_len > UINT32_MAX
+	    || fzn_reconcile_wire_fzn_reconcile_class_sums_required(t->reply, (uint32_t)t->reply_len, &need) != SITU_OK
+	    || need != t->reply_len)
 		return 0;
-	situ_msg_init(&m, reply, (uint32_t)reply_len);
-	if (fzn_reconcile_wire_fzn_reconcile_class_sums_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)t->reply, (uint32_t)t->reply_len);
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_view(&m, 0u, (uint32_t)t->reply_len, &v) != SITU_OK
 	    || fzn_reconcile_wire_fzn_reconcile_class_sums_validate(v) != SITU_OK
 	    || fzn_reconcile_wire_fzn_reconcile_class_sums_class_get(v) != cls
 	    || fzn_reconcile_wire_fzn_reconcile_class_sums_bucket_count_get(v) != buckets)
 		return 0;
-	class_sums_of((const uint8_t (*)[FZN_HOLDINGS_ID_LEN])ids_buf, n_mine, buckets, mine);
+	class_sums_of((const uint8_t (*)[FZN_HOLDINGS_ID_LEN])t->ids_buf, n_mine, buckets, mine);
 	memset(wanted, 0, FZN_BUCKET_SUM_WANTED_LEN);
 	for (b = 0; b < buckets; b++) {
 		if (fzn_reconcile_wire_fzn_reconcile_class_sums_sums_at(v, b, &at) != SITU_OK)
@@ -1228,213 +1632,243 @@ static int class_sums_differ(fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t cls
 	return 1;
 }
 
-fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcile_notes_t *notes,
-                                        fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
-                                        size_t reply_cap, fzn_reconcile_tally_t *tally)
+static int round_go(fzn_reconcile_talk_t *t)
 {
-	uint8_t theirs[FZN_HOLDINGS_CLASSES][FZN_HOLDINGS_ID_LEN];
-	uint32_t their_count[FZN_HOLDINGS_CLASSES];
-	uint8_t request[FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN];
-	uint8_t state[32], wanted[FZN_BUCKET_SUM_WANTED_LEN];
-	size_t reply_len = 0, n, c;
-	uint32_t buckets;
-	int listed[FZN_HOLDINGS_CLASSES], stated = -1, by_sums;
+	struct round_frame *f = &t->round;
+	fzn_node_apply_t *ap = f->ap;
+	fzn_reconcile_tally_t *tally = f->tally;
+	uint32_t wrote, need;
+	situ_msg_t m;
+	situ_view_t v, e, first;
+	size_t n, count, i, asked_len;
+	const uint8_t *ids;
 
-	if (!ap || !ap->store || !ap->hash || !ap->hash->hash || !ask || !reply || !tally
-	    || reply_cap < FZN_RECONCILE_REPLY_MIN)
-		return FZN_RECONCILE_ERR_MALFORMED;
-	memset(tally, 0, sizeof(*tally));
-	{
-		uint32_t wrote = 0, need = 0;
-		situ_msg_t m;
-		situ_view_t v, e;
+	STEP_BEGIN(f);
+	wrote = 0;
+	(void)fzn_reconcile_wire_fzn_reconcile_digest_query_build(t->request, FZN_RECONCILE_DIGEST_QUERY_LEN,
+	                                                          (uint8_t)FZN_CMD_RECONCILE,
+	                                                          FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_DIGEST_QUERY, &wrote);
+	STEP_ASK_FOR(f, FZN_RECONCILE_DIGEST_QUERY_LEN);
+	if (!t->reply)
+		STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+	/* EXACTLY ITS CLASSES by `required`, read through the view -- and
+	 * NOT `validate`d, deliberately (sec 1391): the schema bounds a
+	 * class at 8 and the count at 9, and a newer peer's digest naming a
+	 * class this build does not know is passed over, not refused. */
+	need = 0;
+	if (!is(t->reply, t->reply_len, (uint8_t)FZN_RECONCILE_DIGEST) || t->reply_len < FZN_RECONCILE_DIGEST_HEAD_LEN
+	    || t->reply_len > UINT32_MAX
+	    || fzn_reconcile_wire_fzn_reconcile_digest_required(t->reply, (uint32_t)t->reply_len, &need) != SITU_OK
+	    || need != t->reply_len)
+		STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)t->reply, (uint32_t)t->reply_len);
+	if (fzn_reconcile_wire_fzn_reconcile_digest_view(&m, 0u, (uint32_t)t->reply_len, &v) != SITU_OK)
+		STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+	memset(f->listed, 0, sizeof(f->listed));
+	for (n = 0; n < fzn_reconcile_wire_fzn_reconcile_digest_count_get(v); n++) {
+		uint8_t cls;
 
-		(void)fzn_reconcile_wire_fzn_reconcile_digest_query_build(request, FZN_RECONCILE_DIGEST_QUERY_LEN,
-		                                                          (uint8_t)FZN_CMD_RECONCILE,
-		                                                          FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_DIGEST_QUERY, &wrote);
-		if (!ask(ask_ctx, request, FZN_RECONCILE_DIGEST_QUERY_LEN, reply, reply_cap, &reply_len))
-			return FZN_RECONCILE_ERR_NO_ANSWER;
-		/* EXACTLY ITS CLASSES by `required`, read through the view -- and
-		 * NOT `validate`d, deliberately (sec 1391): the schema bounds a
-		 * class at 8 and the count at 9, and a newer peer's digest naming a
-		 * class this build does not know is passed over, not refused. */
-		if (!is(reply, reply_len, (uint8_t)FZN_RECONCILE_DIGEST) || reply_len < FZN_RECONCILE_DIGEST_HEAD_LEN
-		    || reply_len > UINT32_MAX
-		    || fzn_reconcile_wire_fzn_reconcile_digest_required(reply, (uint32_t)reply_len, &need) != SITU_OK
-		    || need != reply_len)
-			return FZN_RECONCILE_ERR_SHAPE;
-		situ_msg_init(&m, reply, (uint32_t)reply_len);
-		if (fzn_reconcile_wire_fzn_reconcile_digest_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK)
-			return FZN_RECONCILE_ERR_SHAPE;
-		memset(listed, 0, sizeof(listed));
-		for (n = 0; n < fzn_reconcile_wire_fzn_reconcile_digest_count_get(v); n++) {
-			uint8_t cls;
-
-			if (fzn_reconcile_wire_fzn_reconcile_digest_classes_at(v, (uint32_t)n, &e) != SITU_OK)
-				return FZN_RECONCILE_ERR_SHAPE;
-			cls = fzn_reconcile_wire_fzn_reconcile_class_class_get(e);
-			/* A CLASS THIS BUILD DOES NOT KNOW is a newer peer's, passed over. */
-			if (cls >= FZN_HOLDINGS_CLASSES)
-				continue;
-			listed[cls] = 1;
-			their_count[cls] = fzn_reconcile_wire_fzn_reconcile_class_count_get(e);
-			memcpy(theirs[cls], fzn_reconcile_wire_fzn_reconcile_class_digest_ptr(e), FZN_HOLDINGS_ID_LEN);
-		}
+		if (fzn_reconcile_wire_fzn_reconcile_digest_classes_at(v, (uint32_t)n, &e) != SITU_OK)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+		cls = fzn_reconcile_wire_fzn_reconcile_class_class_get(e);
+		/* A CLASS THIS BUILD DOES NOT KNOW is a newer peer's, passed over. */
+		if (cls >= FZN_HOLDINGS_CLASSES)
+			continue;
+		f->listed[cls] = 1;
+		f->their_count[cls] = fzn_reconcile_wire_fzn_reconcile_class_count_get(e);
+		memcpy(f->theirs[cls], fzn_reconcile_wire_fzn_reconcile_class_digest_ptr(e), FZN_HOLDINGS_ID_LEN);
 	}
-	for (c = 0; c < FZN_HOLDINGS_CLASSES; c++) {
-		uint8_t mine[FZN_HOLDINGS_ID_LEN];
-		size_t my_count = 0, n_mine = 0, n_lacked = 0, from = 0, total;
-		fzn_holdings_err_t herr;
-		fzn_reconcile_err_t err;
+	for (f->c = 0; f->c < FZN_HOLDINGS_CLASSES; f->c++) {
+		{
+			uint8_t mine[FZN_HOLDINGS_ID_LEN];
+			size_t my_count = 0;
+			fzn_holdings_err_t herr;
 
-		if (!listed[c] || their_count[c] == 0u)
-			continue;
-		/* NOTE CLAIMS ONLY WHERE THERE IS A NOTES STORE to file them. */
-		if (c == FZN_HOLDINGS_NOTES && (!notes || !notes->file))
-			continue;
-		if (their_count[c] == COUNT_FULL) {
-			tally->full++;
-			continue;
+			f->n_mine = 0;
+			f->n_lacked = 0;
+			f->from = 0;
+			f->skipped = 0;
+			if (!f->listed[f->c] || f->their_count[f->c] == 0u)
+				continue;
+			/* NOTE CLAIMS ONLY WHERE THERE IS A NOTES STORE to file them. */
+			if (f->c == FZN_HOLDINGS_NOTES && (!f->notes || !f->notes->file))
+				continue;
+			if (f->their_count[f->c] == COUNT_FULL) {
+				tally->full++;
+				continue;
+			}
+			herr = fzn_holdings_digest(ap->store, ap->hash, (fzn_holdings_class_t)f->c, mine, &my_count);
+			if (herr == FZN_HOLDINGS_OK && my_count == f->their_count[f->c]
+			    && memcmp(mine, f->theirs[f->c], sizeof(mine)) == 0)
+				continue;
+			if (herr == FZN_HOLDINGS_FULL) {
+				tally->full++;
+				continue;
+			}
+			/* ONCE A ROUND, where the first class differs: one taken after that is
+			 * judged again next round, when the state has settled. */
+			if (f->stated < 0)
+				f->stated = ap->settled && held_state(ap, f->state);
+			/* THEIRS AS IT WAS when its ids were gone through and none was lacking,
+			 * and nothing changed here since: one held there and superseded here makes
+			 * two differ for good, and every id was listed for it every round. sec
+			 * 1884. */
+			if (herr == FZN_HOLDINGS_OK && f->stated > 0
+			    && settled(ap->settled, SETTLED_CLASS, f->theirs[f->c], f->state))
+				continue;
+			if (herr != FZN_HOLDINGS_OK
+			    || fzn_holdings_ids_all(ap->store, ap->hash, (fzn_holdings_class_t)f->c, &t->ids_buf,
+			                            &t->held_ids_room, &f->n_mine) != FZN_HOLDINGS_OK)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
 		}
-		herr = fzn_holdings_digest(ap->store, ap->hash, (fzn_holdings_class_t)c, mine,
-		                           &my_count);
-		if (herr == FZN_HOLDINGS_OK && my_count == their_count[c]
-		    && memcmp(mine, theirs[c], sizeof(mine)) == 0)
-			continue;
-		if (herr == FZN_HOLDINGS_FULL) {
-			tally->full++;
-			continue;
-		}
-		/* ONCE A ROUND, where the first class differs: one taken after that is
-		 * judged again next round, when the state has settled. */
-		if (stated < 0)
-			stated = ap->settled && held_state(ap, state);
-		/* THEIRS AS IT WAS when its ids were gone through and none was lacking,
-		 * and nothing changed here since: one held there and superseded here makes
-		 * two differ for good, and every id was listed for it every round. sec
-		 * 1884. */
-		if (herr == FZN_HOLDINGS_OK && stated > 0 && settled(ap->settled, SETTLED_CLASS, theirs[c], state))
-			continue;
-		if (herr != FZN_HOLDINGS_OK
-		    || fzn_holdings_ids_all(ap->store, ap->hash, (fzn_holdings_class_t)c, &ids_buf,
-		                            &held_ids_room, &n_mine) != FZN_HOLDINGS_OK)
-			return FZN_RECONCILE_ERR_STORE;
 		tally->classes++;
-		total = their_count[c];
+		f->total = f->their_count[f->c];
 		/* BY SUMS FIRST, sec 2093, where the class is more than a bucket: only
 		 * the ids of a bucket whose sums differ are listed. A peer that answers
 		 * otherwise -- a host from before, not knowing the message -- is listed
 		 * whole, as ever. */
-		buckets = fzn_buckets_for(n_mine > total ? n_mine : total, FZN_RECONCILE_CLASS_IDS_A_BUCKET,
-		                          FZN_BUCKET_SUM_MAX);
-		by_sums = 0;
-		if (buckets > 1u) {
-			switch (class_sums_differ(ask, ask_ctx, (uint8_t)c, buckets, n_mine, request, reply, reply_cap,
-			                          wanted)) {
-			case -1:
-				return FZN_RECONCILE_ERR_NO_ANSWER;
-			case 0:
-				break;
-			default: {
-				const size_t differ = differ_of(wanted, buckets);
+		f->buckets = fzn_buckets_for(f->n_mine > f->total ? f->n_mine : f->total, FZN_RECONCILE_CLASS_IDS_A_BUCKET,
+		                             FZN_BUCKET_SUM_MAX);
+		f->by_sums = 0;
+		if (f->buckets > 1u) {
+			wrote = 0;
+			(void)fzn_reconcile_wire_fzn_reconcile_class_sums_query_build(
+			        t->request, FZN_RECONCILE_CLASS_SUMS_QUERY_LEN, (uint8_t)FZN_CMD_RECONCILE,
+			        FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS_QUERY, (uint8_t)f->c, (uint16_t)f->buckets,
+			        &wrote);
+			STEP_ASK_FOR(f, FZN_RECONCILE_CLASS_SUMS_QUERY_LEN);
+			if (!t->reply)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+			if (class_sums_differ(t, (uint8_t)f->c, f->buckets, f->n_mine, f->wanted)) {
+				const size_t differ = differ_of(f->wanted, f->buckets);
 
-				by_sums = 1;
+				f->by_sums = 1;
 				tally->summed++;
 				tally->buckets_differ += differ;
 				/* AS MANY AS THE FIRST PAGE SAYS THOSE BUCKETS HOLD; none
 				 * where no bucket differs, the digests' difference being
 				 * their counts' alone. */
-				total = differ ? UINT32_MAX : 0u;
-				break;
-			}
+				f->total = differ ? UINT32_MAX : 0u;
 			}
 		}
 		/* THEIR IDS, A PAGE AT A TIME, each this node does not hold
 		 * noted. A page that brings none ends the listing: a peer whose
 		 * class shrank since its digest is asked again next round. */
-		while (from < total) {
-			size_t count, i, asked_len;
-			uint32_t wrote = 0, need = 0;
-			situ_msg_t m;
-			situ_view_t v, first;
-			const uint8_t *ids;
-
-			if (by_sums) {
+		while (f->from < f->total) {
+			wrote = 0;
+			if (f->by_sums) {
 				(void)fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_build(
-				        request, FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN, (uint8_t)FZN_CMD_RECONCILE,
-				        FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_BUCKET_IDS_QUERY, (uint8_t)c, (uint16_t)buckets,
-				        (uint32_t)from, wanted, &wrote);
+				        t->request, FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN, (uint8_t)FZN_CMD_RECONCILE,
+				        FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_BUCKET_IDS_QUERY, (uint8_t)f->c,
+				        (uint16_t)f->buckets, (uint32_t)f->from, f->wanted, &wrote);
 				asked_len = FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN;
 			} else {
-				(void)fzn_reconcile_wire_fzn_reconcile_ids_query_build(request, FZN_RECONCILE_IDS_QUERY_LEN,
+				(void)fzn_reconcile_wire_fzn_reconcile_ids_query_build(t->request, FZN_RECONCILE_IDS_QUERY_LEN,
 				                                                       (uint8_t)FZN_CMD_RECONCILE,
 				                                                       FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_IDS_QUERY,
-				                                                       (uint8_t)c, (uint32_t)from, &wrote);
+				                                                       (uint8_t)f->c, (uint32_t)f->from, &wrote);
 				asked_len = FZN_RECONCILE_IDS_QUERY_LEN;
 			}
-			if (!ask(ask_ctx, request, asked_len, reply, reply_cap, &reply_len))
-				return FZN_RECONCILE_ERR_NO_ANSWER;
+			STEP_ASK_FOR(f, asked_len);
+			if (!t->reply)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
 			/* THE PAGE READ WHOLE AS THE SCHEMA SAYS, sec 1391, of the
 			 * class and page asked. */
-			if (!is(reply, reply_len, (uint8_t)FZN_RECONCILE_IDS) || reply_len < FZN_RECONCILE_IDS_HEAD_LEN
-			    || reply_len > UINT32_MAX
-			    || fzn_reconcile_wire_fzn_reconcile_ids_required(reply, (uint32_t)reply_len, &need) != SITU_OK
-			    || need != reply_len)
-				return FZN_RECONCILE_ERR_SHAPE;
-			situ_msg_init(&m, reply, (uint32_t)reply_len);
-			if (fzn_reconcile_wire_fzn_reconcile_ids_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+			need = 0;
+			if (!is(t->reply, t->reply_len, (uint8_t)FZN_RECONCILE_IDS) || t->reply_len < FZN_RECONCILE_IDS_HEAD_LEN
+			    || t->reply_len > UINT32_MAX
+			    || fzn_reconcile_wire_fzn_reconcile_ids_required(t->reply, (uint32_t)t->reply_len, &need) != SITU_OK
+			    || need != t->reply_len)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+			situ_msg_init(&m, (uint8_t *)(uintptr_t)t->reply, (uint32_t)t->reply_len);
+			if (fzn_reconcile_wire_fzn_reconcile_ids_view(&m, 0u, (uint32_t)t->reply_len, &v) != SITU_OK
 			    || fzn_reconcile_wire_fzn_reconcile_ids_validate(v) != SITU_OK
-			    || fzn_reconcile_wire_fzn_reconcile_ids_class_get(v) != (uint8_t)c
-			    || fzn_reconcile_wire_fzn_reconcile_ids_from_get(v) != from)
-				return FZN_RECONCILE_ERR_SHAPE;
+			    || fzn_reconcile_wire_fzn_reconcile_ids_class_get(v) != (uint8_t)f->c
+			    || fzn_reconcile_wire_fzn_reconcile_ids_from_get(v) != f->from)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 			count = fzn_reconcile_wire_fzn_reconcile_ids_count_get(v);
-			if (by_sums)
-				total = fzn_reconcile_wire_fzn_reconcile_ids_total_get(v);
+			if (f->by_sums)
+				f->total = fzn_reconcile_wire_fzn_reconcile_ids_total_get(v);
 			tally->ids_listed += count;
 			if (count == 0u)
 				break;
 			if (fzn_reconcile_wire_fzn_reconcile_ids_ids_at(v, 0u, &first) != SITU_OK)
-				return FZN_RECONCILE_ERR_SHAPE;
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 			ids = situ_base(first);
-			for (i = 0; i < count && n_lacked < FZN_HOLDINGS_MAX; i++) {
+			for (i = 0; i < count && f->n_lacked < FZN_HOLDINGS_MAX; i++) {
 				const uint8_t *id = ids + (i * FZN_HOLDINGS_ID_LEN);
 
-				if (!fzn_holdings_among((const uint8_t(*)[FZN_HOLDINGS_ID_LEN])ids_buf,
-				                        n_mine, id)
-				    && !(stated > 0 && settled(ap->settled, SETTLED_OBJECT, id, state)))
-					memcpy(lacked[n_lacked++], id, FZN_HOLDINGS_ID_LEN);
+				if (fzn_holdings_among((const uint8_t(*)[FZN_HOLDINGS_ID_LEN])t->ids_buf, f->n_mine, id)
+				    || (f->stated > 0 && settled(ap->settled, SETTLED_OBJECT, id, f->state)))
+					continue;
+				/* ANOTHER PEER'S TALK FETCHES IT this pass, sec 2116. */
+				if (!claim(t, (uint8_t)f->c, id)) {
+					f->skipped++;
+					continue;
+				}
+				memcpy(t->lacked[f->n_lacked++], id, FZN_HOLDINGS_ID_LEN);
 			}
-			from += count;
+			f->from += count;
 		}
-		tally->lacked += n_lacked;
-		if (stated > 0 && from >= total && n_lacked == 0u)
-			settle(ap->settled, SETTLED_CLASS, theirs[c], state);
-		n_took = 0;
-		err = fetch(ap, notes, ask, ask_ctx, (uint8_t)c, n_lacked, reply, reply_cap, tally);
-		if (stated > 0)
-			note_unkept(ap, (fzn_holdings_class_t)c, state, tally);
-		if (err != FZN_RECONCILE_OK)
-			return err;
+		tally->lacked += f->n_lacked;
+		if (f->stated > 0 && f->from >= f->total && f->n_lacked == 0u && f->skipped == 0u)
+			settle(ap->settled, SETTLED_CLASS, f->theirs[f->c], f->state);
+		t->n_took = 0;
+		memset(&t->fetch, 0, sizeof(t->fetch));
+		t->fetch.cls = (uint8_t)f->c;
+		t->fetch.n = f->n_lacked;
+		STEP_AWAIT(f, fetch_go);
+		if (f->stated > 0)
+			note_unkept(t, (fzn_holdings_class_t)f->c, f->state, tally);
+		if (t->fetch.err != FZN_RECONCILE_OK)
+			STEP_DONE_WITH(f, t->fetch.err);
 	}
+	STEP_END(f);
+}
+
+fzn_reconcile_err_t fzn_reconcile_round_begin(fzn_reconcile_talk_t *t, fzn_node_apply_t *ap,
+                                              const fzn_reconcile_notes_t *notes, fzn_reconcile_tally_t *tally)
+{
+	if (!t || !ap || !ap->store || !ap->hash || !ap->hash->hash || !tally)
+		return FZN_RECONCILE_ERR_MALFORMED;
+	memset(tally, 0, sizeof(*tally));
+	if (!t->lacked)
+		t->lacked = calloc(FZN_HOLDINGS_MAX, sizeof(*t->lacked));
+	if (!t->took)
+		t->took = calloc(FZN_HOLDINGS_MAX, sizeof(*t->took));
+	if (!t->lacked || !t->took)
+		return FZN_RECONCILE_ERR_STORE;
+	memset(&t->round, 0, sizeof(t->round));
+	t->round.ap = ap;
+	t->round.notes = notes;
+	t->round.tally = tally;
+	t->round.stated = -1;
+	talk_begin(t, round_go, &t->round.err);
 	return FZN_RECONCILE_OK;
+}
+
+fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcile_notes_t *notes,
+                                        fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
+                                        size_t reply_cap, fzn_reconcile_tally_t *tally)
+{
+	fzn_reconcile_talk_t *t;
+	fzn_reconcile_err_t err;
+
+	if (!ap || !ap->store || !ap->hash || !ap->hash->hash || !ask || !reply || !tally
+	    || reply_cap < FZN_RECONCILE_REPLY_MIN)
+		return FZN_RECONCILE_ERR_MALFORMED;
+	t = fzn_reconcile_talk_new(NULL);
+	if (!t)
+		return FZN_RECONCILE_ERR_STORE;
+	err = fzn_reconcile_round_begin(t, ap, notes, tally);
+	if (err == FZN_RECONCILE_OK)
+		err = drive(t, ask, ask_ctx, reply, reply_cap);
+	fzn_reconcile_talk_free(t);
+	return err;
 }
 
 /* ---- append-only kinds, the round's half --------------------------------- */
 
-/* Buckets and ids taken from a reply before the next request reuses it. */
-#define BUCKETS_PER 32u
-#define IDS_PER 64u
-
-static uint8_t fetched_item[FZN_BUCKETS_ITEM_MAX];
-
-/* ONE ITEM BY ID, whole, in as many pieces as the replies take: its bytes
- * into fetched_item, `*len` of them, 0 when the peer no longer holds it. */
-/* ONE ITEM BY ID, whole, in as many pieces as the replies take. One that
- * fits a row lands in fetched_item, `*len` bytes, 0 when the peer no longer
- * holds it. One past FZN_BUCKETS_ITEM_MAX goes piece by piece to the kind's
- * STAGE and then FINISH (sec 570), its outcome in `*large` with `*len` 0; a
- * kind that takes none, or a stage that refuses, is REFUSED and asked no
- * more. */
 /* ---- the asking side's messages, through situ's code, sec 1390 ---------- */
 
 /* AN ITEM'S QUERY, from `offset`. */
@@ -1581,67 +2015,72 @@ fzn_reconcile_err_t fzn_reconcile_peer_holds(fzn_buckets_kind_t kind,
 	return FZN_RECONCILE_OK;
 }
 
-static fzn_reconcile_err_t fetch_item(fzn_buckets_kind_t kind,
-                                      const uint8_t id[FZN_BUCKETS_ID_LEN],
-                                      const fzn_reconcile_filer_t *filer,
-                                      const uint8_t *subject, uint32_t month,
-                                      fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
-                                      size_t reply_cap, size_t *len, int *is_large,
-                                      fzn_node_apply_outcome_t *large)
+/* ONE ITEM BY ID, whole, in as many pieces as the replies take. One that
+ * fits a row lands in the talk's fetched_item, `len` bytes, 0 when the peer no
+ * longer holds it. One past FZN_BUCKETS_ITEM_MAX goes piece by piece to the
+ * kind's STAGE and then FINISH (sec 570), its outcome in `large` with `len` 0;
+ * a kind that takes none, or a stage that refuses, is REFUSED and asked no
+ * more. A large one while another talk of the pass stages one is `skipped`,
+ * for the next round: the kinds have one place to put an item together. */
+static int item_go(fzn_reconcile_talk_t *t)
 {
-	uint8_t request[FZN_RECONCILE_ITEM_QUERY_LEN];
-	size_t got = 0, total = 0, reply_len = 0, n;
+	struct item_frame *f = &t->item;
+	const fzn_reconcile_filer_t *filer = f->filer;
 	situ_msg_t m;
 	situ_view_t v;
+	size_t n;
 
-	*len = 0;
-	*is_large = 0;
+	STEP_BEGIN(f);
 	do {
-		item_query(request, (uint8_t)kind, id, (uint32_t)got);
-		if (!ask(ask_ctx, request, sizeof(request), reply, reply_cap, &reply_len))
-			return FZN_RECONCILE_ERR_NO_ANSWER;
-		if (!item_answer(&m, reply, reply_len, (uint8_t)kind, id, (uint32_t)got, &v))
-			return FZN_RECONCILE_ERR_SHAPE;
+		item_query(t->request, (uint8_t)f->kind, f->id, (uint32_t)f->got);
+		STEP_ASK_FOR(f, FZN_RECONCILE_ITEM_QUERY_LEN);
+		if (!t->reply)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+		if (!item_answer(&m, t->reply, t->reply_len, (uint8_t)f->kind, f->id, (uint32_t)f->got, &v))
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 		/* ONE LENGTH FOR THE WHOLE ITEM: a peer that changes it part way
 		 * is answering for another item. */
-		if (got == 0u) {
-			total = fzn_reconcile_wire_fzn_reconcile_item_total_get(v);
-			if (total > FZN_BUCKETS_LARGE_MAX)
-				return FZN_RECONCILE_ERR_SHAPE;
-			*is_large = total > FZN_BUCKETS_ITEM_MAX;
-			if (*is_large && (!filer->stage || !filer->finish)) {
-				*large = FZN_NODE_APPLY_REFUSED;
-				return FZN_RECONCILE_OK;
+		if (f->got == 0u) {
+			f->total = fzn_reconcile_wire_fzn_reconcile_item_total_get(v);
+			if (f->total > FZN_BUCKETS_LARGE_MAX)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+			f->is_large = f->total > FZN_BUCKETS_ITEM_MAX;
+			if (f->is_large && (!filer->stage || !filer->finish)) {
+				f->large = FZN_NODE_APPLY_REFUSED;
+				STEP_DONE_WITH(f, FZN_RECONCILE_OK);
 			}
-		} else if (fzn_reconcile_wire_fzn_reconcile_item_total_get(v) != total) {
-			return FZN_RECONCILE_ERR_SHAPE;
+			if (f->is_large && !stager_take(t)) {
+				f->skipped = 1;
+				STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+			}
+		} else if (fzn_reconcile_wire_fzn_reconcile_item_total_get(v) != f->total) {
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 		}
-		if (total == 0u)
-			return FZN_RECONCILE_OK;
+		if (f->total == 0u)
+			STEP_DONE_WITH(f, FZN_RECONCILE_OK);
 		n = fzn_reconcile_wire_fzn_reconcile_item_len_get(v);
 		/* A PIECE THAT MOVES NOTHING ends it, or a peer could keep this
 		 * asking for ever. */
-		if (n == 0u || n > total - got)
-			return FZN_RECONCILE_ERR_SHAPE;
-		if (*is_large) {
-			if (!filer->stage(filer->ctx, id, total, got, fzn_reconcile_wire_fzn_reconcile_item_bytes_ptr(v), n)) {
-				*large = FZN_NODE_APPLY_REFUSED;
-				return FZN_RECONCILE_OK;
+		if (n == 0u || n > f->total - f->got)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+		if (f->is_large) {
+			if (!filer->stage(filer->ctx, f->id, f->total, f->got, fzn_reconcile_wire_fzn_reconcile_item_bytes_ptr(v),
+			                  n)) {
+				f->large = FZN_NODE_APPLY_REFUSED;
+				STEP_DONE_WITH(f, FZN_RECONCILE_OK);
 			}
 		} else {
-			memcpy(fetched_item + got, fzn_reconcile_wire_fzn_reconcile_item_bytes_ptr(v), n);
+			memcpy(t->fetched_item + f->got, fzn_reconcile_wire_fzn_reconcile_item_bytes_ptr(v), n);
 		}
-		got += n;
-	} while (got < total);
-	if (*is_large)
-		*large = filer->finish(filer->ctx, subject, month, id, total);
+		f->got += n;
+	} while (f->got < f->total);
+	if (f->is_large)
+		f->large = filer->finish(filer->ctx, f->subject, f->month, f->id, f->total);
 	else
-		*len = total;
-	return FZN_RECONCILE_OK;
+		f->len = f->total;
+	STEP_END(f);
 }
 
-/* ONE OF THE PEER'S BUCKETS that differs from this node's: its ids paged,
- * and each this node lacks fetched, checked against its id, and filed. */
 /* HOW FAR ONE BUCKET WAS GONE THROUGH with this peer, sec 1884: its row, made where
  * there is none with `make`, or NULL. Few are ever wanted, those that differ and change,
  * so they are looked through; past THROUGH_MAX they are all forgotten. Good until the
@@ -1695,103 +2134,126 @@ static struct fzn_reconcile_through *through_of(fzn_reconcile_settled_t *s, uint
 	return t;
 }
 
-static fzn_reconcile_err_t take_bucket(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
-                                       const fzn_reconcile_filer_t *filer, const uint8_t *subject,
-                                       uint32_t month, fzn_reconcile_ask_t ask, void *ask_ctx,
-                                       uint8_t *reply, size_t reply_cap,
-                                       fzn_reconcile_bucket_tally_t *tally)
+/* ONE OF THE PEER'S BUCKETS that differs from this node's: its ids paged,
+ * and each this node lacks fetched, checked against its id, and filed. */
+/* THE PLACE OF THE ID GONE THROUGH in `take_go`, counted from 1. */
+#define TAKE_AT (f->from - f->count + f->i + 1u)
+static int take_go(fzn_reconcile_talk_t *t)
 {
-	uint8_t request[FZN_RECONCILE_BUCKET_IDS_QUERY_LEN];
-	uint8_t ids[IDS_PER][FZN_BUCKETS_ID_LEN];
-	uint64_t from = 0, total;
-	size_t reply_len = 0, count, i;
+	struct take_frame *f = &t->take;
+	const fzn_reconcile_filer_t *filer = f->filer;
+	fzn_reconcile_bucket_tally_t *tally = f->tally;
 	situ_msg_t m;
 	situ_view_t v;
-	const uint8_t *listed = NULL;
-	struct fzn_reconcile_through *far = through_of(filer->settled, THROUGH_TAKEN, kind, subject, month, 0);
-	/* THE LAST ONE GONE THROUGH is asked for again, to see that it is where it was. */
-	uint64_t through = far ? far->theirs : 0;
-	uint8_t last[FZN_BUCKETS_ID_LEN];
-	int seen = through > 0u, clean = 1;
+	const uint8_t *listed;
+	struct fzn_reconcile_through *far;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	fzn_node_apply_outcome_t outcome;
+	size_t len;
 
-	if (seen) {
-		memcpy(last, far->last_theirs, sizeof(last));
-		from = through - 1u;
+	STEP_BEGIN(f);
+	far = through_of(filer->settled, THROUGH_TAKEN, f->kind, f->subject, f->month, 0);
+	/* THE LAST ONE GONE THROUGH is asked for again, to see that it is where it was. */
+	f->through = far ? far->theirs : 0;
+	f->seen = f->through > 0u;
+	f->clean = 1;
+	if (f->seen) {
+		memcpy(f->last, far->last_theirs, sizeof(f->last));
+		f->from = f->through - 1u;
 	}
 	do {
-		bucket_ids_query(request, (uint8_t)kind, subject, month, (uint32_t)from);
-		if (!ask(ask_ctx, request, sizeof(request), reply, reply_cap, &reply_len))
-			return FZN_RECONCILE_ERR_NO_ANSWER;
-		if (!bucket_ids_page(&m, reply, reply_len, (uint8_t)kind, subject, month, (uint32_t)from, &v, &listed))
-			return FZN_RECONCILE_ERR_SHAPE;
-		total = fzn_reconcile_wire_fzn_reconcile_bucket_ids_total_get(v);
-		count = fzn_reconcile_wire_fzn_reconcile_bucket_ids_count_get(v);
-		if (seen) {
-			seen = 0;
-			if (count == 0u || memcmp(listed, last, sizeof(last)) != 0) {
+		bucket_ids_query(t->request, (uint8_t)f->kind, f->subject, f->month, (uint32_t)f->from);
+		STEP_ASK_FOR(f, FZN_RECONCILE_BUCKET_IDS_QUERY_LEN);
+		if (!t->reply)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+		listed = NULL;
+		if (!bucket_ids_page(&m, t->reply, t->reply_len, (uint8_t)f->kind, f->subject, f->month, (uint32_t)f->from,
+		                     &v, &listed))
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+		f->total = fzn_reconcile_wire_fzn_reconcile_bucket_ids_total_get(v);
+		f->count = fzn_reconcile_wire_fzn_reconcile_bucket_ids_count_get(v);
+		if (f->seen) {
+			f->seen = 0;
+			if (f->count == 0u || memcmp(listed, f->last, sizeof(f->last)) != 0) {
 				/* ANOTHER LIST than the one gone through: from its start. */
-				from = through = 0;
-				total = 1;
+				f->from = f->through = 0;
+				f->total = 1;
 				continue;
 			}
 		}
 		/* A PAGE THAT BRINGS NONE ends the listing: a bucket that shrank
 		 * since is asked again next round. */
-		if (count == 0u)
+		if (f->count == 0u)
 			break;
-		if (count > IDS_PER)
-			count = IDS_PER;
-		memcpy(ids, listed, count * FZN_BUCKETS_ID_LEN);
-		from += count;
-		for (i = 0; i < count; i++) {
-			const uint64_t at = from - count + i + 1u;
-			uint8_t id[FZN_BUCKETS_ID_LEN];
-			size_t len = 0;
-			int is_large = 0;
-			fzn_node_apply_outcome_t outcome = FZN_NODE_APPLY_REFUSED;
-			fzn_reconcile_err_t err;
-
-			if (fzn_buckets_has(b, kind, ids[i]) || settled(filer->settled, SETTLED_ITEM, ids[i], NULL)) {
+		if (f->count > IDS_PER)
+			f->count = IDS_PER;
+		memcpy(f->ids, listed, f->count * FZN_BUCKETS_ID_LEN);
+		f->from += f->count;
+		for (f->i = 0; f->i < f->count; f->i++) {
+			if (fzn_buckets_has(f->b, f->kind, f->ids[f->i]) || settled(filer->settled, SETTLED_ITEM, f->ids[f->i], NULL)) {
 				/* NOTHING BEFORE IT LACKING: the next round starts here. */
-				if (clean && at > through) {
-					through = at;
-					memcpy(last, ids[i], sizeof(last));
+				if (f->clean && TAKE_AT > f->through) {
+					f->through = TAKE_AT;
+					memcpy(f->last, f->ids[f->i], sizeof(f->last));
 				}
 				continue;
 			}
+			/* ANOTHER PEER'S TALK FETCHES IT this pass, sec 2116: lacking here
+			 * still, so the next round does not start past it. */
+			if (!claim(t, CLAIM_KIND(f->kind), f->ids[f->i])) {
+				f->skipped++;
+				f->clean = 0;
+				continue;
+			}
 			tally->lacked++;
-			err = fetch_item(kind, ids[i], filer, subject, month, ask, ask_ctx, reply, reply_cap,
-			                 &len, &is_large, &outcome);
-			if (err != FZN_RECONCILE_OK)
-				return err;
-			if (!is_large) {
+			memset(&t->item, 0, sizeof(t->item));
+			t->item.kind = f->kind;
+			memcpy(t->item.id, f->ids[f->i], FZN_BUCKETS_ID_LEN);
+			t->item.filer = filer;
+			t->item.subject = f->subject;
+			t->item.month = f->month;
+			t->item.large = FZN_NODE_APPLY_REFUSED;
+			STEP_AWAIT(f, item_go);
+			stager_let_go(t);
+			if (t->item.err != FZN_RECONCILE_OK)
+				STEP_DONE_WITH(f, t->item.err);
+			if (t->item.skipped) {
+				f->skipped++;
+				f->clean = 0;
+				continue;
+			}
+			outcome = t->item.large;
+			if (!t->item.is_large) {
+				len = t->item.len;
 				/* LISTED AND NO LONGER THERE, let go by the peer's rules. */
 				if (len == 0u) {
 					tally->nothing++;
-					settle(filer->settled, SETTLED_ITEM, ids[i], NULL);
-					if (clean && at > through) {
-						through = at;
-						memcpy(last, ids[i], sizeof(last));
+					settle(filer->settled, SETTLED_ITEM, f->ids[f->i], NULL);
+					if (f->clean && TAKE_AT > f->through) {
+						f->through = TAKE_AT;
+						memcpy(f->last, f->ids[f->i], sizeof(f->last));
 					}
 					continue;
 				}
 				/* WHAT WAS ASKED FOR, or nothing: an item is its id's. A
 				 * large one the kind checked in FINISH. */
-				if (!fzn_buckets_id(b->hash, fetched_item, len, id))
-					return FZN_RECONCILE_ERR_STORE;
-				if (memcmp(id, ids[i], sizeof(id)) != 0) {
-					clean = 0;
+				if (!fzn_buckets_id(f->b->hash, t->fetched_item, len, id))
+					STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+				if (memcmp(id, f->ids[f->i], sizeof(id)) != 0) {
+					f->clean = 0;
 					tally->refused++;
 					continue;
 				}
-				outcome = filer->file(filer->ctx, subject, month, fetched_item, len);
+				outcome = filer->file(filer->ctx, f->subject, f->month, t->fetched_item, len);
 			}
 			if (outcome != FZN_NODE_APPLY_APPLIED) {
-				clean = 0;
-			} else if (clean && at > through) {
-				through = at;
-				memcpy(last, ids[i], sizeof(last));
+				f->clean = 0;
+			} else if (f->clean && TAKE_AT > f->through) {
+				f->through = TAKE_AT;
+				memcpy(f->last, f->ids[f->i], sizeof(f->last));
 			}
+			if (outcome == FZN_NODE_APPLY_NOT_SAVED)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
 			switch (outcome) {
 			case FZN_NODE_APPLY_APPLIED:
 				tally->applied++;
@@ -1800,18 +2262,126 @@ static fzn_reconcile_err_t take_bucket(const fzn_buckets_t *b, fzn_buckets_kind_
 				tally->waiting++;
 				break;
 			case FZN_NODE_APPLY_NOT_SAVED:
-				return FZN_RECONCILE_ERR_STORE;
+				break;
 			case FZN_NODE_APPLY_REFUSED:
 				tally->refused++;
 				break;
 			}
 		}
-	} while (from < total);
-	far = through ? through_of(filer->settled, THROUGH_TAKEN, kind, subject, month, 1) : NULL;
+	} while (f->from < f->total);
+	far = f->through ? through_of(filer->settled, THROUGH_TAKEN, f->kind, f->subject, f->month, 1) : NULL;
 	if (far) {
-		far->theirs = through;
-		memcpy(far->last_theirs, last, sizeof(last));
+		far->theirs = f->through;
+		memcpy(far->last_theirs, f->last, sizeof(f->last));
 	}
+	STEP_END(f);
+}
+#undef TAKE_AT
+
+static int buckets_go(fzn_reconcile_talk_t *t)
+{
+	struct buckets_frame *f = &t->buckets;
+	const fzn_reconcile_filer_t *filer = f->filer;
+	fzn_reconcile_bucket_tally_t *tally = f->tally;
+	situ_msg_t m;
+	situ_view_t v;
+	size_t i;
+
+	STEP_BEGIN(f);
+	do {
+		buckets_query(t->request, (uint8_t)f->kind, (uint32_t)f->from);
+		STEP_ASK_FOR(f, FZN_RECONCILE_BUCKETS_QUERY_LEN);
+		if (!t->reply)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+		if (!buckets_page(&m, t->reply, t->reply_len, (uint8_t)f->kind, (uint32_t)f->from, &v))
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+		f->total = fzn_reconcile_wire_fzn_reconcile_buckets_total_get(v);
+		if (f->total == COUNT_FULL) {
+			tally->full = 1;
+			STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+		}
+		f->count = fzn_reconcile_wire_fzn_reconcile_buckets_count_get(v);
+		if (f->count == 0u)
+			break;
+		if (f->count > BUCKETS_PER)
+			f->count = BUCKETS_PER;
+		for (i = 0; i < f->count; i++) {
+			fzn_bucket_t one;
+
+			if (!bucket_at(v, i, &one))
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+			memcpy(f->page[i].subject, one.subject, FZN_PUBKEY_LEN);
+			f->page[i].month = one.month;
+			f->page[i].count = one.count;
+			memcpy(f->page[i].digest, one.digest, FZN_BUCKETS_ID_LEN);
+		}
+		f->from += f->count;
+		for (f->i = 0; f->i < f->count; f->i++) {
+			if (f->page[f->i].count == 0u)
+				continue;
+			if (fzn_buckets_gone(f->b, f->kind, f->page[f->i].subject, f->page[f->i].month)) {
+				tally->passed++;
+				continue;
+			}
+			if (fzn_buckets_bucket(f->b, f->kind, f->page[f->i].subject, f->page[f->i].month, &f->mine)
+			    != FZN_BUCKETS_OK)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			if (f->mine.count == f->page[f->i].count
+			    && memcmp(f->mine.digest, f->page[f->i].digest, FZN_BUCKETS_ID_LEN) == 0)
+				continue;
+			/* THE RULES ARE ASKED ONLY OF A BUCKET THAT DIFFERS: asking costs
+			 * the kind a walk of what it holds, and one that agrees needs
+			 * nothing fetched either way. sec 566. */
+			if (filer->wanted && !filer->wanted(filer->ctx, f->page[f->i].subject, f->page[f->i].month)) {
+				if (filer->passed_over)
+					filer->passed_over(filer->ctx, f->page[f->i].subject, f->page[f->i].month,
+					                   f->page[f->i].count);
+				tally->passed++;
+				continue;
+			}
+			/* GONE THROUGH ALREADY, both as they are now. */
+			if (settled(filer->settled, SETTLED_TAKEN, f->page[f->i].digest, f->mine.digest))
+				continue;
+			tally->buckets++;
+			f->lacked_before = tally->lacked;
+			f->nothing_before = tally->nothing;
+			if (filer->taking)
+				filer->taking(filer->ctx, f->page[f->i].subject, f->page[f->i].month, 1);
+			memset(&t->take, 0, sizeof(t->take));
+			t->take.b = f->b;
+			t->take.kind = f->kind;
+			t->take.filer = filer;
+			memcpy(t->take.subject, f->page[f->i].subject, FZN_PUBKEY_LEN);
+			t->take.month = f->page[f->i].month;
+			t->take.tally = tally;
+			STEP_AWAIT(f, take_go);
+			if (filer->taking)
+				filer->taking(filer->ctx, f->page[f->i].subject, f->page[f->i].month, 0);
+			if (t->take.err != FZN_RECONCILE_OK)
+				STEP_DONE_WITH(f, t->take.err);
+			/* NOTHING TO TAKE, every id accounted for -- none left to another
+			 * peer's talk (sec 2116). */
+			if (tally->lacked - f->lacked_before == tally->nothing - f->nothing_before && !t->take.skipped)
+				settle(filer->settled, SETTLED_TAKEN, f->page[f->i].digest, f->mine.digest);
+		}
+	} while (f->from < f->total);
+	STEP_END(f);
+}
+
+fzn_reconcile_err_t fzn_reconcile_buckets_begin(fzn_reconcile_talk_t *t, const fzn_buckets_t *b,
+                                                fzn_buckets_kind_t kind, const fzn_reconcile_filer_t *filer,
+                                                fzn_reconcile_bucket_tally_t *tally)
+{
+	if (!t || !b || !b->store || !b->hash || !b->hash->hash || (unsigned)kind >= FZN_BUCKETS_KINDS || !filer
+	    || !filer->file || !tally)
+		return FZN_RECONCILE_ERR_MALFORMED;
+	memset(tally, 0, sizeof(*tally));
+	memset(&t->buckets, 0, sizeof(t->buckets));
+	t->buckets.b = b;
+	t->buckets.kind = kind;
+	t->buckets.filer = filer;
+	t->buckets.tally = tally;
+	talk_begin(t, buckets_go, &t->buckets.err);
 	return FZN_RECONCILE_OK;
 }
 
@@ -1821,112 +2391,24 @@ fzn_reconcile_err_t fzn_reconcile_buckets(const fzn_buckets_t *b, fzn_buckets_ki
                                           uint8_t *reply, size_t reply_cap,
                                           fzn_reconcile_bucket_tally_t *tally)
 {
-	uint8_t request[FZN_RECONCILE_BUCKETS_QUERY_LEN];
-	struct {
-		uint8_t subject[FZN_PUBKEY_LEN];
-		uint32_t month;
-		uint64_t count;
-		uint8_t digest[FZN_BUCKETS_ID_LEN];
-	} page[BUCKETS_PER];
-	uint64_t from = 0, total;
-	size_t reply_len = 0, count, i;
-	situ_msg_t m;
-	situ_view_t v;
+	fzn_reconcile_talk_t *t;
+	fzn_reconcile_err_t err;
 
 	if (!b || !b->store || !b->hash || !b->hash->hash || (unsigned)kind >= FZN_BUCKETS_KINDS
 	    || !filer || !filer->file || !ask || !reply || !tally
 	    || reply_cap < FZN_RECONCILE_REPLY_MIN)
 		return FZN_RECONCILE_ERR_MALFORMED;
-	memset(tally, 0, sizeof(*tally));
-	do {
-		buckets_query(request, (uint8_t)kind, (uint32_t)from);
-		if (!ask(ask_ctx, request, sizeof(request), reply, reply_cap, &reply_len))
-			return FZN_RECONCILE_ERR_NO_ANSWER;
-		if (!buckets_page(&m, reply, reply_len, (uint8_t)kind, (uint32_t)from, &v))
-			return FZN_RECONCILE_ERR_SHAPE;
-		total = fzn_reconcile_wire_fzn_reconcile_buckets_total_get(v);
-		if (total == COUNT_FULL) {
-			tally->full = 1;
-			return FZN_RECONCILE_OK;
-		}
-		count = fzn_reconcile_wire_fzn_reconcile_buckets_count_get(v);
-		if (count == 0u)
-			break;
-		if (count > BUCKETS_PER)
-			count = BUCKETS_PER;
-		for (i = 0; i < count; i++) {
-			fzn_bucket_t one;
-
-			if (!bucket_at(v, i, &one))
-				return FZN_RECONCILE_ERR_SHAPE;
-			memcpy(page[i].subject, one.subject, FZN_PUBKEY_LEN);
-			page[i].month = one.month;
-			page[i].count = one.count;
-			memcpy(page[i].digest, one.digest, FZN_BUCKETS_ID_LEN);
-		}
-		from += count;
-		for (i = 0; i < count; i++) {
-			fzn_bucket_t mine;
-			fzn_reconcile_err_t err;
-
-			if (page[i].count == 0u)
-				continue;
-			if (fzn_buckets_gone(b, kind, page[i].subject, page[i].month)) {
-				tally->passed++;
-				continue;
-			}
-			if (fzn_buckets_bucket(b, kind, page[i].subject, page[i].month, &mine)
-			    != FZN_BUCKETS_OK)
-				return FZN_RECONCILE_ERR_STORE;
-			if (mine.count == page[i].count
-			    && memcmp(mine.digest, page[i].digest, FZN_BUCKETS_ID_LEN) == 0)
-				continue;
-			/* THE RULES ARE ASKED ONLY OF A BUCKET THAT DIFFERS: asking costs
-			 * the kind a walk of what it holds, and one that agrees needs
-			 * nothing fetched either way. sec 566. */
-			if (filer->wanted && !filer->wanted(filer->ctx, page[i].subject, page[i].month)) {
-				if (filer->passed_over)
-					filer->passed_over(filer->ctx, page[i].subject, page[i].month,
-					                   page[i].count);
-				tally->passed++;
-				continue;
-			}
-			/* GONE THROUGH ALREADY, both as they are now. */
-			if (settled(filer->settled, SETTLED_TAKEN, page[i].digest, mine.digest))
-				continue;
-			tally->buckets++;
-			{
-				const size_t lacked_before = tally->lacked, nothing_before = tally->nothing;
-
-				if (filer->taking)
-					filer->taking(filer->ctx, page[i].subject, page[i].month, 1);
-				err = take_bucket(b, kind, filer, page[i].subject, page[i].month, ask, ask_ctx,
-				                  reply, reply_cap, tally);
-				if (filer->taking)
-					filer->taking(filer->ctx, page[i].subject, page[i].month, 0);
-				if (err != FZN_RECONCILE_OK)
-					return err;
-				/* NOTHING TO TAKE, every id accounted for. */
-				if (tally->lacked - lacked_before == tally->nothing - nothing_before)
-					settle(filer->settled, SETTLED_TAKEN, page[i].digest, mine.digest);
-			}
-		}
-	} while (from < total);
-	return FZN_RECONCILE_OK;
+	t = fzn_reconcile_talk_new(NULL);
+	if (!t)
+		return FZN_RECONCILE_ERR_STORE;
+	err = fzn_reconcile_buckets_begin(t, b, kind, filer, tally);
+	if (err == FZN_RECONCILE_OK)
+		err = drive(t, ask, ask_ctx, reply, reply_cap);
+	fzn_reconcile_talk_free(t);
+	return err;
 }
 
 /* ---- push, the pusher's half, sec 569 ------------------------------------- */
-
-/* THIS NODE'S BUCKETS, THE PEER'S, AND THE PEER'S IDS OF ONE, each grown
- * to fit and kept between rounds (sec 791): a bucket per subject a month
- * accrues for ever, and a month of one busy conversation can hold more
- * lines than any room chosen for it. */
-static fzn_bucket_t *own_buckets;
-static size_t own_room;
-static fzn_bucket_t *peer_buckets;
-static size_t peer_room;
-static uint8_t (*peer_ids)[FZN_BUCKETS_ID_LEN];
-static size_t peer_ids_room;
 
 /* `list` (room `*room`) grown to hold `want` of `size` bytes each: the
  * list, moved or not, or NULL when it cannot grow, `list` then kept. */
@@ -1947,7 +2429,6 @@ static void *grown(void *list, size_t *room, size_t want, size_t size)
 	*room = n;
 	return more;
 }
-static uint8_t pushed_item[FZN_BUCKETS_ITEM_MAX];
 
 static int by_id(const void *a, const void *b)
 {
@@ -1966,88 +2447,83 @@ static int by_id(const void *a, const void *b)
  * which rule takes it, and one the peer names is told to `took_for`. A
  * peer from before answers that in words: the piece is sent again as ever,
  * and so is the rest of this push (`tally->unnamed_peer`). */
-static fzn_reconcile_err_t push_item(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
-                                     const fzn_bucket_t *k, const uint8_t id[FZN_BUCKETS_ID_LEN],
-                                     const fzn_reconcile_filer_t *filer,
-                                     const fzn_reconcile_sent_t *sent, fzn_reconcile_ask_t ask,
-                                     void *ask_ctx, uint8_t *reply, size_t reply_cap,
-                                     fzn_reconcile_bucket_tally_t *tally)
+static int put_go(fzn_reconcile_talk_t *t)
 {
-	static uint8_t request[FZN_RECONCILE_ITEM_PUT_HEAD_LEN + FZN_RECONCILE_PIECE_MAX];
-	uint8_t ref[FZN_BUCKETS_REF_MAX];
-	size_t len = 0, offset = 0, reply_len = 0, tries, sends = 0, ref_len = 0;
-	uint64_t size = 0;
-	int asking = 1, large = 0;
+	struct put_frame *f = &t->put;
+	const fzn_reconcile_filer_t *filer = f->filer;
+	const fzn_reconcile_sent_t *sent = f->sent;
+	fzn_reconcile_bucket_tally_t *tally = f->tally;
 	fzn_buckets_err_t got;
+	uint32_t held;
+	uint8_t said;
+	situ_msg_t m;
+	situ_view_t v;
 
-	got = fzn_buckets_item(b, kind, id, pushed_item, sizeof(pushed_item), &len, NULL, NULL);
+	STEP_BEGIN(f);
+	got = fzn_buckets_item(f->b, f->kind, f->id, t->pushed_item, sizeof(t->pushed_item), &f->len, NULL, NULL);
 	/* ONE ITS KIND KEEPS is read through the kind, piece by piece. */
 	if (got == FZN_BUCKETS_LARGE) {
 		if (!filer || !filer->read
-		    || fzn_buckets_ref(b, kind, id, ref, &ref_len, &size) != FZN_BUCKETS_OK)
-			return FZN_RECONCILE_OK;
-		len = (size_t)size;
-		large = 1;
+		    || fzn_buckets_ref(f->b, f->kind, f->id, f->ref, &f->ref_len, &f->size) != FZN_BUCKETS_OK)
+			STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+		f->len = (size_t)f->size;
+		f->large = 1;
 	} else if (got != FZN_BUCKETS_OK) {
-		return FZN_RECONCILE_OK; /* let go since it was listed */
+		STEP_DONE_WITH(f, FZN_RECONCILE_OK); /* let go since it was listed */
 	}
-	tries = 3u * (len / FZN_RECONCILE_PIECE_MAX + 2u);
-	while (sends++ < tries) {
-		size_t n = len - offset < FZN_RECONCILE_PIECE_MAX ? len - offset : FZN_RECONCILE_PIECE_MAX;
-		const int ruled = sent && sent->took_for && !tally->unnamed_peer;
-		uint32_t held;
-		uint8_t said;
-		situ_msg_t m;
-		situ_view_t v;
-
-		if (asking)
-			n = 0u;
-		asking = 0;
+	f->tries = 3u * (f->len / FZN_RECONCILE_PIECE_MAX + 2u);
+	f->asking = 1;
+	while (f->sends++ < f->tries) {
+		f->n = f->len - f->offset < FZN_RECONCILE_PIECE_MAX ? f->len - f->offset : FZN_RECONCILE_PIECE_MAX;
+		f->ruled = sent && sent->took_for && !tally->unnamed_peer;
+		if (f->asking)
+			f->n = 0u;
+		f->asking = 0;
 		/* EACH PIECE WRITTEN THROUGH ITS VIEW, sec 1390: the head set, the
 		 * length before the bytes so they are found in their place. */
-		memset(request, 0, FZN_RECONCILE_ITEM_PUT_HEAD_LEN);
-		situ_msg_init(&m, request, (uint32_t)(FZN_RECONCILE_ITEM_PUT_HEAD_LEN + n));
-		if (fzn_reconcile_wire_fzn_reconcile_item_put_view(&m, 0u, (uint32_t)(FZN_RECONCILE_ITEM_PUT_HEAD_LEN + n), &v)
+		memset(t->request, 0, FZN_RECONCILE_ITEM_PUT_HEAD_LEN);
+		situ_msg_init(&m, t->request, (uint32_t)(FZN_RECONCILE_ITEM_PUT_HEAD_LEN + f->n));
+		if (fzn_reconcile_wire_fzn_reconcile_item_put_view(&m, 0u, (uint32_t)(FZN_RECONCILE_ITEM_PUT_HEAD_LEN + f->n), &v)
 		    != SITU_OK)
-			return FZN_RECONCILE_ERR_MALFORMED;
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_MALFORMED);
 		fzn_reconcile_wire_fzn_reconcile_item_put_version_set(v, (uint8_t)FZN_CMD_RECONCILE);
 		fzn_reconcile_wire_fzn_reconcile_item_put_type_set(v, FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEM_PUT);
-		fzn_reconcile_wire_fzn_reconcile_item_put_kind_set(v, (uint8_t)kind);
-		memcpy(fzn_reconcile_wire_fzn_reconcile_item_put_subject_ptr(v), k->subject, FZN_PUBKEY_LEN);
-		fzn_reconcile_wire_fzn_reconcile_item_put_month_set(v, k->month);
-		memcpy(fzn_reconcile_wire_fzn_reconcile_item_put_id_ptr(v), id, FZN_BUCKETS_ID_LEN);
-		fzn_reconcile_wire_fzn_reconcile_item_put_total_set(v, (uint32_t)len);
-		fzn_reconcile_wire_fzn_reconcile_item_put_offset_set(v, (uint32_t)offset);
-		fzn_reconcile_wire_fzn_reconcile_item_put_len_set(&m, v, (uint16_t)n);
-		if (large) {
-			if (n && !filer->read(filer->ctx, ref, ref_len, offset,
-			                      fzn_reconcile_wire_fzn_reconcile_item_put_bytes_ptr(v), n))
-				return FZN_RECONCILE_ERR_STORE;
+		fzn_reconcile_wire_fzn_reconcile_item_put_kind_set(v, (uint8_t)f->kind);
+		memcpy(fzn_reconcile_wire_fzn_reconcile_item_put_subject_ptr(v), f->k.subject, FZN_PUBKEY_LEN);
+		fzn_reconcile_wire_fzn_reconcile_item_put_month_set(v, f->k.month);
+		memcpy(fzn_reconcile_wire_fzn_reconcile_item_put_id_ptr(v), f->id, FZN_BUCKETS_ID_LEN);
+		fzn_reconcile_wire_fzn_reconcile_item_put_total_set(v, (uint32_t)f->len);
+		fzn_reconcile_wire_fzn_reconcile_item_put_offset_set(v, (uint32_t)f->offset);
+		fzn_reconcile_wire_fzn_reconcile_item_put_len_set(&m, v, (uint16_t)f->n);
+		if (f->large) {
+			if (f->n && !filer->read(filer->ctx, f->ref, f->ref_len, f->offset,
+			                         fzn_reconcile_wire_fzn_reconcile_item_put_bytes_ptr(v), f->n))
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
 		} else {
-			memcpy(fzn_reconcile_wire_fzn_reconcile_item_put_bytes_ptr(v), pushed_item + offset, n);
+			memcpy(fzn_reconcile_wire_fzn_reconcile_item_put_bytes_ptr(v), t->pushed_item + f->offset, f->n);
 		}
 		/* ITEM_PUT_RULED IS ITEM_PUT'S LAYOUT, its type apart: the piece
 		 * written once, its type set through the ruled message's view. */
-		if (ruled) {
-			if (fzn_reconcile_wire_fzn_reconcile_item_put_ruled_view(&m, 0u, (uint32_t)(FZN_RECONCILE_ITEM_PUT_HEAD_LEN + n),
+		if (f->ruled) {
+			if (fzn_reconcile_wire_fzn_reconcile_item_put_ruled_view(&m, 0u, (uint32_t)(FZN_RECONCILE_ITEM_PUT_HEAD_LEN + f->n),
 			                                                       &v)
 			    != SITU_OK)
-				return FZN_RECONCILE_ERR_MALFORMED;
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_MALFORMED);
 			fzn_reconcile_wire_fzn_reconcile_item_put_ruled_type_set(v, FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEM_PUT_RULED);
 		}
-		if (!ask(ask_ctx, request, FZN_RECONCILE_ITEM_PUT_HEAD_LEN + n, reply, reply_cap,
-		         &reply_len))
-			return FZN_RECONCILE_ERR_NO_ANSWER;
+		STEP_ASK_FOR(f, FZN_RECONCILE_ITEM_PUT_HEAD_LEN + f->n);
+		if (!t->reply)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
 		/* THE ANSWER READ AS THE SCHEMA SAYS, sec 1390: a `took` of its
 		 * enum, of the item pushed -- and to a ruled piece, the rule. */
-		situ_msg_init(&m, reply, (uint32_t)reply_len);
-		if (ruled && is(reply, reply_len, (uint8_t)FZN_RECONCILE_ITEM_TOOK_RULED)
-		    && reply_len == FZN_RECONCILE_ITEM_TOOK_RULED_LEN) {
+		situ_msg_init(&m, (uint8_t *)(uintptr_t)t->reply, (uint32_t)t->reply_len);
+		if (f->ruled && is(t->reply, t->reply_len, (uint8_t)FZN_RECONCILE_ITEM_TOOK_RULED)
+		    && t->reply_len == FZN_RECONCILE_ITEM_TOOK_RULED_LEN) {
 			if (fzn_reconcile_wire_fzn_reconcile_item_took_ruled_view(&m, 0u, &v) != SITU_OK
 			    || fzn_reconcile_wire_fzn_reconcile_item_took_ruled_validate(v) != SITU_OK
-			    || fzn_reconcile_wire_fzn_reconcile_item_took_ruled_kind_get(v) != (uint8_t)kind
-			    || memcmp(fzn_reconcile_wire_fzn_reconcile_item_took_ruled_id_ptr(v), id, FZN_BUCKETS_ID_LEN) != 0)
-				return FZN_RECONCILE_ERR_SHAPE;
+			    || fzn_reconcile_wire_fzn_reconcile_item_took_ruled_kind_get(v) != (uint8_t)f->kind
+			    || memcmp(fzn_reconcile_wire_fzn_reconcile_item_took_ruled_id_ptr(v), f->id, FZN_BUCKETS_ID_LEN) != 0)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 			held = fzn_reconcile_wire_fzn_reconcile_item_took_ruled_held_get(v);
 			said = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_took_ruled_took_get(v);
 			/* THE PIECE AND ITS ANSWER, the peer's rule's, as the peer
@@ -2055,52 +2531,70 @@ static fzn_reconcile_err_t push_item(const fzn_buckets_t *b, fzn_buckets_kind_t 
 			if (fzn_reconcile_wire_fzn_reconcile_item_took_ruled_ruled_get(v)) {
 				tally->named++;
 				sent->took_for(sent->ctx, fzn_reconcile_wire_fzn_reconcile_item_took_ruled_rule_ptr(v),
-				               FZN_RECONCILE_ITEM_PUT_HEAD_LEN + n, reply_len);
+				               FZN_RECONCILE_ITEM_PUT_HEAD_LEN + f->n, t->reply_len);
 			}
-		} else if (is(reply, reply_len, (uint8_t)FZN_RECONCILE_ITEM_TOOK) && reply_len == FZN_RECONCILE_ITEM_TOOK_LEN) {
+		} else if (is(t->reply, t->reply_len, (uint8_t)FZN_RECONCILE_ITEM_TOOK)
+		           && t->reply_len == FZN_RECONCILE_ITEM_TOOK_LEN) {
 			if (fzn_reconcile_wire_fzn_reconcile_item_took_view(&m, 0u, &v) != SITU_OK
 			    || fzn_reconcile_wire_fzn_reconcile_item_took_validate(v) != SITU_OK
-			    || fzn_reconcile_wire_fzn_reconcile_item_took_kind_get(v) != (uint8_t)kind
-			    || memcmp(fzn_reconcile_wire_fzn_reconcile_item_took_id_ptr(v), id, FZN_BUCKETS_ID_LEN) != 0)
-				return FZN_RECONCILE_ERR_SHAPE;
+			    || fzn_reconcile_wire_fzn_reconcile_item_took_kind_get(v) != (uint8_t)f->kind
+			    || memcmp(fzn_reconcile_wire_fzn_reconcile_item_took_id_ptr(v), f->id, FZN_BUCKETS_ID_LEN) != 0)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 			held = fzn_reconcile_wire_fzn_reconcile_item_took_held_get(v);
 			said = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_took_took_get(v);
-		} else if (ruled) {
+		} else if (f->ruled) {
 			/* A HOST FROM BEFORE, knowing no ITEM_PUT_RULED: this piece
 			 * again as ITEM_PUT, from where it was, and the rest of the
 			 * push as ever. */
 			tally->unnamed_peer = 1;
-			asking = n == 0u;
+			f->asking = f->n == 0u;
 			continue;
 		} else {
-			return FZN_RECONCILE_ERR_SHAPE;
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+		}
+		if (said == FZN_RECONCILE_TOOK_MORE) {
+			if (held > f->len)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+			f->offset = held;
+			continue;
 		}
 		switch (said) {
-		case FZN_RECONCILE_TOOK_MORE:
-			if (held > len)
-				return FZN_RECONCILE_ERR_SHAPE;
-			offset = held;
-			continue;
 		case FZN_RECONCILE_TOOK_KEPT:
 			tally->sent++;
 			/* THE SENT HOOK SEES A ROW'S ITEM; a large one it is not shown. */
-			if (sent && sent->kept && !large)
-				sent->kept(sent->ctx, k->subject, k->month, pushed_item, len);
-			return FZN_RECONCILE_OK;
+			if (sent && sent->kept && !f->large)
+				sent->kept(sent->ctx, f->k.subject, f->k.month, t->pushed_item, f->len);
+			break;
 		case FZN_RECONCILE_TOOK_HELD:
 			tally->held++;
-			return FZN_RECONCILE_OK;
+			break;
 		case FZN_RECONCILE_TOOK_REFUSED:
 			tally->refused++;
-			return FZN_RECONCILE_OK;
+			break;
 		case FZN_RECONCILE_TOOK_NOT_WANTED:
 			tally->passed++;
-			return FZN_RECONCILE_OK;
+			break;
 		default:
-			return FZN_RECONCILE_ERR_SHAPE;
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
 		}
+		STEP_DONE_WITH(f, FZN_RECONCILE_OK);
 	}
-	return FZN_RECONCILE_OK;
+	STEP_END(f);
+}
+
+/* AN ITEM'S PUSH BEGUN in `t`, its bucket `k`. */
+static void put_begin(fzn_reconcile_talk_t *t, const fzn_buckets_t *b, fzn_buckets_kind_t kind, const fzn_bucket_t *k,
+                      const uint8_t id[FZN_BUCKETS_ID_LEN], const fzn_reconcile_filer_t *filer,
+                      const fzn_reconcile_sent_t *sent, fzn_reconcile_bucket_tally_t *tally)
+{
+	memset(&t->put, 0, sizeof(t->put));
+	t->put.b = b;
+	t->put.kind = kind;
+	t->put.k = *k;
+	memcpy(t->put.id, id, FZN_BUCKETS_ID_LEN);
+	t->put.filer = filer;
+	t->put.sent = sent;
+	t->put.tally = tally;
 }
 
 fzn_reconcile_err_t fzn_reconcile_push_one(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
@@ -2111,6 +2605,8 @@ fzn_reconcile_err_t fzn_reconcile_push_one(const fzn_buckets_t *b, fzn_buckets_k
                                            uint8_t *reply, size_t reply_cap,
                                            fzn_reconcile_bucket_tally_t *tally)
 {
+	fzn_reconcile_talk_t *t;
+	fzn_reconcile_err_t err;
 	fzn_bucket_t k;
 
 	if (!b || !b->store || !b->hash || (unsigned)kind >= FZN_BUCKETS_KINDS || !subject || !id
@@ -2120,7 +2616,14 @@ fzn_reconcile_err_t fzn_reconcile_push_one(const fzn_buckets_t *b, fzn_buckets_k
 	memset(&k, 0, sizeof(k));
 	memcpy(k.subject, subject, FZN_PUBKEY_LEN);
 	k.month = month;
-	return push_item(b, kind, &k, id, filer, NULL, ask, ask_ctx, reply, reply_cap, tally);
+	t = fzn_reconcile_talk_new(NULL);
+	if (!t)
+		return FZN_RECONCILE_ERR_STORE;
+	put_begin(t, b, kind, &k, id, filer, NULL, tally);
+	talk_begin(t, put_go, &t->put.err);
+	err = drive(t, ask, ask_ctx, reply, reply_cap);
+	fzn_reconcile_talk_free(t);
+	return err;
 }
 
 fzn_reconcile_err_t fzn_reconcile_fetch_one(fzn_buckets_kind_t kind,
@@ -2170,6 +2673,245 @@ fzn_reconcile_err_t fzn_reconcile_fetch_one(fzn_buckets_kind_t kind,
 	return FZN_RECONCILE_OK;
 }
 
+static int push_go(fzn_reconcile_talk_t *t)
+{
+	struct push_frame *f = &t->push;
+	const fzn_reconcile_filer_t *filer = f->filer;
+	fzn_reconcile_bucket_tally_t *tally = f->tally;
+	/* THIS NODE'S BUCKET gone through: set where each is begun, and as a step
+	 * resumes, from the frame's place. */
+	const fzn_bucket_t *k = t->own_buckets && f->i < f->n_own ? &t->own_buckets[f->i] : NULL;
+	struct fzn_reconcile_through *far;
+	situ_msg_t m;
+	situ_view_t v;
+	size_t count, i;
+	const uint8_t *listed;
+
+	STEP_BEGIN(f);
+	{
+		const fzn_buckets_err_t own = fzn_buckets_list_all(f->b, f->kind, &t->own_buckets, &t->own_room, &f->n_own);
+
+		if (own == FZN_BUCKETS_FULL) {
+			tally->full = 1;
+			STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+		}
+		if (own != FZN_BUCKETS_OK)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+	}
+	if (f->n_own == 0u)
+		STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+	/* THE PEER'S BUCKETS, every page: what it would be served of this kind
+	 * is what it is compared on. */
+	do {
+		buckets_query(t->request, (uint8_t)f->kind, (uint32_t)f->from);
+		STEP_ASK_FOR(f, FZN_RECONCILE_BUCKETS_QUERY_LEN);
+		if (!t->reply)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+		if (!buckets_page(&m, t->reply, t->reply_len, (uint8_t)f->kind, (uint32_t)f->from, &v))
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+		f->total = fzn_reconcile_wire_fzn_reconcile_buckets_total_get(v);
+		if (f->total == COUNT_FULL) {
+			tally->full = 1;
+			STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+		}
+		count = fzn_reconcile_wire_fzn_reconcile_buckets_count_get(v);
+		if (count == 0u)
+			break;
+		{
+			fzn_bucket_t *more = grown(t->peer_buckets, &t->peer_room, f->n_peer + count, sizeof(*t->peer_buckets));
+
+			if (!more) {
+				tally->full = 1;
+				STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+			}
+			t->peer_buckets = more;
+		}
+		for (i = 0; i < count; i++) {
+			if (!bucket_at(v, i, &t->peer_buckets[f->n_peer]))
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+			f->n_peer++;
+		}
+		f->from += count;
+	} while (f->from < f->total);
+	/* BOTH ASCENDING by subject and then month, so one walk pairs them. */
+	for (f->i = 0; f->i < f->n_own; f->i++) {
+		k = &t->own_buckets[f->i];
+		f->theirs = NULL;
+		f->n_ids = 0;
+		f->at = 0;
+		f->mine = 0;
+		f->overflow = 0;
+		f->clean = 1;
+		f->whole = 1;
+		f->their_from = 0;
+		f->through = 0;
+		while (f->p < f->n_peer) {
+			int d = memcmp(t->peer_buckets[f->p].subject, k->subject, FZN_PUBKEY_LEN);
+
+			if (d > 0 || (d == 0 && t->peer_buckets[f->p].month >= k->month))
+				break;
+			f->p++;
+		}
+		if (f->p < f->n_peer && memcmp(t->peer_buckets[f->p].subject, k->subject, FZN_PUBKEY_LEN) == 0
+		    && t->peer_buckets[f->p].month == k->month)
+			f->theirs = &t->peer_buckets[f->p];
+		if (f->theirs && f->theirs->count == k->count
+		    && memcmp(f->theirs->digest, k->digest, FZN_BUCKETS_ID_LEN) == 0)
+			continue;
+		/* NOT THE PEER'S TO BE GIVEN, by this node's own gate. */
+		if (f->gate && (!f->gate->serves || !f->gate->serves(f->gate->ctx, f->kind, k->subject))) {
+			tally->passed++;
+			continue;
+		}
+		if (f->theirs && filer && settled(filer->settled, SETTLED_PUSHED, f->theirs->digest, k->digest))
+			continue;
+		tally->buckets++;
+		f->lacked_before = tally->lacked;
+		f->unsendable = 0;
+		/* FROM WHERE BOTH LISTS WERE GONE THROUGH, where each is as it was there. */
+		far = f->theirs && filer ? through_of(filer->settled, THROUGH_PUSHED, f->kind, k->subject, k->month, 0) : NULL;
+		if (far && far->mine && far->theirs) {
+			if (fzn_buckets_ids(f->b, f->kind, k->subject, k->month, far->mine - 1u, f->ids, 1u, &f->got, &f->mine)
+			    != FZN_BUCKETS_OK)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			if (f->got == 1u && memcmp(f->ids[0], far->last_mine, sizeof(f->last)) == 0) {
+				f->at = f->through = far->mine;
+				memcpy(f->last, far->last_mine, sizeof(f->last));
+				f->their_from = far->theirs;
+				f->whole = 0;
+			}
+		}
+		/* WHAT IT HOLDS OF THIS BUCKET, sorted to be searched. */
+		if (f->theirs) {
+			f->their_total = 0;
+			f->their_at = f->whole ? 0u : f->their_from - 1u;
+			if (!f->whole)
+				memcpy(f->expected, far->last_theirs, sizeof(f->expected));
+			do {
+				bucket_ids_query(t->request, (uint8_t)f->kind, k->subject, k->month, (uint32_t)f->their_at);
+				STEP_ASK_FOR(f, FZN_RECONCILE_BUCKET_IDS_QUERY_LEN);
+				if (!t->reply)
+					STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+				listed = NULL;
+				if (!bucket_ids_page(&m, t->reply, t->reply_len, (uint8_t)f->kind, k->subject, k->month,
+				                     (uint32_t)f->their_at, &v, &listed))
+					STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
+				f->their_total = fzn_reconcile_wire_fzn_reconcile_bucket_ids_total_get(v);
+				count = fzn_reconcile_wire_fzn_reconcile_bucket_ids_count_get(v);
+				if (!f->whole && f->their_at == f->their_from - 1u
+				    && (count == 0u || memcmp(listed, f->expected, sizeof(f->expected)) != 0)) {
+					/* ANOTHER LIST than it was: all of both. */
+					f->whole = 1;
+					f->their_at = f->at = f->through = 0;
+					f->their_total = 1;
+					continue;
+				}
+				if (count == 0u)
+					break;
+				{
+					uint8_t(*more)[FZN_BUCKETS_ID_LEN] =
+					        grown(t->peer_ids, &t->peer_ids_room, f->n_ids + count, sizeof(*t->peer_ids));
+
+					if (!more) {
+						f->overflow = 1;
+						break;
+					}
+					t->peer_ids = more;
+				}
+				memcpy(t->peer_ids[f->n_ids], listed, count * FZN_BUCKETS_ID_LEN);
+				f->n_ids += count;
+				f->their_at += count;
+			} while (f->their_at < f->their_total);
+			/* NO ROOM TO COMPARE, the list not grown: the bucket is left,
+			 * not half sent. */
+			if (f->overflow) {
+				tally->full = 1;
+				continue;
+			}
+			qsort(t->peer_ids, f->n_ids, FZN_BUCKETS_ID_LEN, by_id);
+		}
+		/* EACH OF THIS NODE'S IT LACKS, sent. */
+		do {
+			if (fzn_buckets_ids(f->b, f->kind, k->subject, k->month, f->at, f->ids, 64u, &f->got, &f->mine)
+			    != FZN_BUCKETS_OK)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			for (f->j = 0; f->j < f->got; f->j++) {
+				size_t item_len = 0;
+
+				f->kept_before = tally->sent + tally->held;
+				if (f->n_ids && bsearch(f->ids[f->j], t->peer_ids, f->n_ids, FZN_BUCKETS_ID_LEN, by_id)) {
+					if (f->clean) {
+						f->through = f->at + f->j + 1u;
+						memcpy(f->last, f->ids[f->j], sizeof(f->last));
+					}
+					continue;
+				}
+				tally->lacked++;
+				/* LET GO HERE: an id, with nothing to send. */
+				if (fzn_buckets_item(f->b, f->kind, f->ids[f->j], t->pushed_item, sizeof(t->pushed_item), &item_len,
+				                     NULL, NULL)
+				    == FZN_BUCKETS_ABSENT) {
+					f->unsendable++;
+					if (f->clean) {
+						f->through = f->at + f->j + 1u;
+						memcpy(f->last, f->ids[f->j], sizeof(f->last));
+					}
+					continue;
+				}
+				put_begin(t, f->b, f->kind, k, f->ids[f->j], filer, f->sent, tally);
+				STEP_AWAIT(f, put_go);
+				if (t->put.err != FZN_RECONCILE_OK)
+					STEP_DONE_WITH(f, t->put.err);
+				f->clean = f->clean && tally->sent + tally->held > f->kept_before;
+				if (f->clean) {
+					f->through = f->at + f->j + 1u;
+					memcpy(f->last, f->ids[f->j], sizeof(f->last));
+				}
+			}
+			f->at += f->got;
+		} while (f->got && f->at < f->mine);
+		if (f->theirs && filer && tally->lacked - f->lacked_before == f->unsendable)
+			settle(filer->settled, SETTLED_PUSHED, f->theirs->digest, k->digest);
+		/* AND OF THEIRS AS FAR AS THIS NODE TOOK THEM: one past that is not here yet, and
+		 * once it is, is to be found among theirs and not sent back to them. */
+		if (f->theirs && filer && f->through) {
+			const struct fzn_reconcile_through *taken =
+			        through_of(filer->settled, THROUGH_TAKEN, f->kind, k->subject, k->month, 0);
+			uint64_t t_at = taken ? taken->theirs : 0u;
+			uint8_t t_last[FZN_BUCKETS_ID_LEN];
+
+			if (taken)
+				memcpy(t_last, taken->last_theirs, sizeof(t_last));
+			far = t_at ? through_of(filer->settled, THROUGH_PUSHED, f->kind, k->subject, k->month, 1) : NULL;
+			if (far) {
+				far->mine = f->through;
+				memcpy(far->last_mine, f->last, sizeof(f->last));
+				far->theirs = t_at;
+				memcpy(far->last_theirs, t_last, sizeof(t_last));
+			}
+		}
+	}
+	STEP_END(f);
+}
+
+fzn_reconcile_err_t fzn_reconcile_push_begin(fzn_reconcile_talk_t *t, const fzn_buckets_t *b, fzn_buckets_kind_t kind,
+                                             const fzn_reconcile_gate_t *gate, const fzn_reconcile_filer_t *filer,
+                                             const fzn_reconcile_sent_t *sent, fzn_reconcile_bucket_tally_t *tally)
+{
+	if (!t || !b || !b->store || !b->hash || !b->hash->hash || (unsigned)kind >= FZN_BUCKETS_KINDS || !tally)
+		return FZN_RECONCILE_ERR_MALFORMED;
+	memset(tally, 0, sizeof(*tally));
+	memset(&t->push, 0, sizeof(t->push));
+	t->push.b = b;
+	t->push.kind = kind;
+	t->push.gate = gate;
+	t->push.filer = filer;
+	t->push.sent = sent;
+	t->push.tally = tally;
+	talk_begin(t, push_go, &t->push.err);
+	return FZN_RECONCILE_OK;
+}
+
 fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
                                        const fzn_reconcile_gate_t *gate,
                                        const fzn_reconcile_filer_t *filer,
@@ -2177,223 +2919,20 @@ fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_
                                        fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
                                        size_t reply_cap, fzn_reconcile_bucket_tally_t *tally)
 {
-	uint8_t request[FZN_RECONCILE_BUCKETS_QUERY_LEN];
-	size_t n_own = 0, n_peer = 0, reply_len = 0, i, p = 0;
-	uint64_t total = 0, from = 0;
+	fzn_reconcile_talk_t *t;
+	fzn_reconcile_err_t err;
 
 	if (!b || !b->store || !b->hash || !b->hash->hash || (unsigned)kind >= FZN_BUCKETS_KINDS
 	    || !ask || !reply || !tally || reply_cap < FZN_RECONCILE_REPLY_MIN)
 		return FZN_RECONCILE_ERR_MALFORMED;
-	memset(tally, 0, sizeof(*tally));
-	switch (fzn_buckets_list_all(b, kind, &own_buckets, &own_room, &n_own)) {
-	case FZN_BUCKETS_OK:
-		break;
-	case FZN_BUCKETS_FULL:
-		tally->full = 1;
-		return FZN_RECONCILE_OK;
-	default:
+	t = fzn_reconcile_talk_new(NULL);
+	if (!t)
 		return FZN_RECONCILE_ERR_STORE;
-	}
-	if (n_own == 0u)
-		return FZN_RECONCILE_OK;
-	/* THE PEER'S BUCKETS, every page: what it would be served of this kind
-	 * is what it is compared on. */
-	do {
-		size_t count;
-		situ_msg_t m;
-		situ_view_t v;
-
-		buckets_query(request, (uint8_t)kind, (uint32_t)from);
-		if (!ask(ask_ctx, request, sizeof(request), reply, reply_cap, &reply_len))
-			return FZN_RECONCILE_ERR_NO_ANSWER;
-		if (!buckets_page(&m, reply, reply_len, (uint8_t)kind, (uint32_t)from, &v))
-			return FZN_RECONCILE_ERR_SHAPE;
-		total = fzn_reconcile_wire_fzn_reconcile_buckets_total_get(v);
-		if (total == COUNT_FULL) {
-			tally->full = 1;
-			return FZN_RECONCILE_OK;
-		}
-		count = fzn_reconcile_wire_fzn_reconcile_buckets_count_get(v);
-		if (count == 0u)
-			break;
-		{
-			fzn_bucket_t *more = grown(peer_buckets, &peer_room, n_peer + count,
-			                           sizeof(*peer_buckets));
-
-			if (!more) {
-				tally->full = 1;
-				return FZN_RECONCILE_OK;
-			}
-			peer_buckets = more;
-		}
-		for (i = 0; i < count; i++) {
-			if (!bucket_at(v, i, &peer_buckets[n_peer]))
-				return FZN_RECONCILE_ERR_SHAPE;
-			n_peer++;
-		}
-		from += count;
-	} while (from < total);
-	/* BOTH ASCENDING by subject and then month, so one walk pairs them. */
-	for (i = 0; i < n_own; i++) {
-		const fzn_bucket_t *k = &own_buckets[i];
-		const fzn_bucket_t *theirs = NULL;
-		uint8_t ids[64][FZN_BUCKETS_ID_LEN];
-		size_t n_ids = 0, got, j, item_len = 0;
-		uint64_t at = 0, mine = 0;
-		fzn_reconcile_err_t err;
-		int overflow = 0, clean = 1, whole = 1;
-		size_t lacked_before, unsendable;
-		uint64_t their_from = 0, through = 0;
-		uint8_t last[FZN_BUCKETS_ID_LEN];
-		struct fzn_reconcile_through *far;
-
-		while (p < n_peer) {
-			int d = memcmp(peer_buckets[p].subject, k->subject, FZN_PUBKEY_LEN);
-
-			if (d > 0 || (d == 0 && peer_buckets[p].month >= k->month))
-				break;
-			p++;
-		}
-		if (p < n_peer && memcmp(peer_buckets[p].subject, k->subject, FZN_PUBKEY_LEN) == 0
-		    && peer_buckets[p].month == k->month)
-			theirs = &peer_buckets[p];
-		if (theirs && theirs->count == k->count
-		    && memcmp(theirs->digest, k->digest, FZN_BUCKETS_ID_LEN) == 0)
-			continue;
-		/* NOT THE PEER'S TO BE GIVEN, by this node's own gate. */
-		if (gate && (!gate->serves || !gate->serves(gate->ctx, kind, k->subject))) {
-			tally->passed++;
-			continue;
-		}
-		if (theirs && filer && settled(filer->settled, SETTLED_PUSHED, theirs->digest, k->digest))
-			continue;
-		tally->buckets++;
-		lacked_before = tally->lacked;
-		unsendable = 0;
-		/* FROM WHERE BOTH LISTS WERE GONE THROUGH, where each is as it was there. */
-		far = theirs && filer ? through_of(filer->settled, THROUGH_PUSHED, kind, k->subject, k->month, 0) : NULL;
-		if (far && far->mine && far->theirs) {
-			if (fzn_buckets_ids(b, kind, k->subject, k->month, far->mine - 1u, ids, 1u, &got, &mine) != FZN_BUCKETS_OK)
-				return FZN_RECONCILE_ERR_STORE;
-			if (got == 1u && memcmp(ids[0], far->last_mine, sizeof(last)) == 0) {
-				at = through = far->mine;
-				memcpy(last, far->last_mine, sizeof(last));
-				their_from = far->theirs;
-				whole = 0;
-			}
-		}
-		/* WHAT IT HOLDS OF THIS BUCKET, sorted to be searched. */
-		if (theirs) {
-			uint8_t q[FZN_RECONCILE_BUCKET_IDS_QUERY_LEN];
-			uint64_t their_total = 0, f = whole ? 0u : their_from - 1u;
-			uint8_t expected[FZN_BUCKETS_ID_LEN];
-
-			if (!whole)
-				memcpy(expected, far->last_theirs, sizeof(expected));
-			do {
-				uint8_t(*more)[FZN_BUCKETS_ID_LEN];
-				size_t count;
-				situ_msg_t m;
-				situ_view_t v;
-				const uint8_t *listed = NULL;
-
-				bucket_ids_query(q, (uint8_t)kind, k->subject, k->month, (uint32_t)f);
-				if (!ask(ask_ctx, q, sizeof(q), reply, reply_cap, &reply_len))
-					return FZN_RECONCILE_ERR_NO_ANSWER;
-				if (!bucket_ids_page(&m, reply, reply_len, (uint8_t)kind, k->subject, k->month, (uint32_t)f, &v,
-				                     &listed))
-					return FZN_RECONCILE_ERR_SHAPE;
-				their_total = fzn_reconcile_wire_fzn_reconcile_bucket_ids_total_get(v);
-				count = fzn_reconcile_wire_fzn_reconcile_bucket_ids_count_get(v);
-				if (!whole && f == their_from - 1u
-				    && (count == 0u || memcmp(listed, expected, sizeof(expected)) != 0)) {
-					/* ANOTHER LIST than it was: all of both. */
-					whole = 1;
-					f = at = through = 0;
-					their_total = 1;
-					continue;
-				}
-				if (count == 0u)
-					break;
-				more = grown(peer_ids, &peer_ids_room, n_ids + count, sizeof(*peer_ids));
-				if (!more) {
-					overflow = 1;
-					break;
-				}
-				peer_ids = more;
-				memcpy(peer_ids[n_ids], listed, count * FZN_BUCKETS_ID_LEN);
-				n_ids += count;
-				f += count;
-			} while (f < their_total);
-			/* NO ROOM TO COMPARE, the list not grown: the bucket is left,
-			 * not half sent. */
-			if (overflow) {
-				tally->full = 1;
-				continue;
-			}
-			qsort(peer_ids, n_ids, FZN_BUCKETS_ID_LEN, by_id);
-		}
-		/* EACH OF THIS NODE'S IT LACKS, sent. */
-		do {
-			if (fzn_buckets_ids(b, kind, k->subject, k->month, at, ids, 64u, &got, &mine)
-			    != FZN_BUCKETS_OK)
-				return FZN_RECONCILE_ERR_STORE;
-			for (j = 0; j < got; j++) {
-				const size_t kept_before = tally->sent + tally->held;
-
-				if (n_ids && bsearch(ids[j], peer_ids, n_ids, FZN_BUCKETS_ID_LEN, by_id)) {
-					if (clean) {
-						through = at + j + 1u;
-						memcpy(last, ids[j], sizeof(last));
-					}
-					continue;
-				}
-				tally->lacked++;
-				/* LET GO HERE: an id, with nothing to send. */
-				if (fzn_buckets_item(b, kind, ids[j], pushed_item, sizeof(pushed_item), &item_len, NULL,
-				                     NULL)
-				    == FZN_BUCKETS_ABSENT) {
-					unsendable++;
-					if (clean) {
-						through = at + j + 1u;
-						memcpy(last, ids[j], sizeof(last));
-					}
-					continue;
-				}
-				err = push_item(b, kind, k, ids[j], filer, sent, ask, ask_ctx, reply,
-				                reply_cap, tally);
-				if (err != FZN_RECONCILE_OK)
-					return err;
-				clean = clean && tally->sent + tally->held > kept_before;
-				if (clean) {
-					through = at + j + 1u;
-					memcpy(last, ids[j], sizeof(last));
-				}
-			}
-			at += got;
-		} while (got && at < mine);
-		if (theirs && filer && tally->lacked - lacked_before == unsendable)
-			settle(filer->settled, SETTLED_PUSHED, theirs->digest, k->digest);
-		/* AND OF THEIRS AS FAR AS THIS NODE TOOK THEM: one past that is not here yet, and
-		 * once it is, is to be found among theirs and not sent back to them. */
-		if (theirs && filer && through) {
-			const struct fzn_reconcile_through *taken =
-			        through_of(filer->settled, THROUGH_TAKEN, kind, k->subject, k->month, 0);
-			uint64_t t_at = taken ? taken->theirs : 0u;
-			uint8_t t_last[FZN_BUCKETS_ID_LEN];
-
-			if (taken)
-				memcpy(t_last, taken->last_theirs, sizeof(t_last));
-			far = t_at ? through_of(filer->settled, THROUGH_PUSHED, kind, k->subject, k->month, 1) : NULL;
-			if (far) {
-				far->mine = through;
-				memcpy(far->last_mine, last, sizeof(last));
-				far->theirs = t_at;
-				memcpy(far->last_theirs, t_last, sizeof(t_last));
-			}
-		}
-	}
-	return FZN_RECONCILE_OK;
+	err = fzn_reconcile_push_begin(t, b, kind, gate, filer, sent, tally);
+	if (err == FZN_RECONCILE_OK)
+		err = drive(t, ask, ask_ctx, reply, reply_cap);
+	fzn_reconcile_talk_free(t);
+	return err;
 }
 
 /* ---- a stream behind a peer's base ------------------------------------- */

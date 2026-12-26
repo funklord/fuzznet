@@ -105824,12 +105824,8 @@ Sabotage: `round-parts-gap-dropped` (live_round_parts a: "a round of 791 ms name
 checked by hand.
 
 **Left:**
-- Reconciliation asked of a round's peers at once, as every other step is: its client, a blocking
-  ask per trip, made a conversation (`node/talk.h`, as the members' pull is), so a round waits
-  the slowest peer's six trips rather than all 54. A day's work over `node/reconcile.c`; on the
-  NAS at 300 it would take some 11 s out of a 19.5 s round, on real machines some 2.5 s of 50 ms
-  trips. Whether it is worth that before an estate of real machines says so is the coordinator's
-  call.
+- Reconciliation asked of a round's peers at once: built, sec 2116 -- the slowest rounds at 300
+  hosts waited one peer's six trips, 1-1.6 s, where they waited 11-12 s.
 - Fewer trips a peer: the four kinds' buckets asked in one message rather than four -- a wire
   message and an older host's answer to keep.
 
@@ -106220,3 +106216,146 @@ Sabotage: `preset-clear-empties` (apply_test, live_preset g), `preset-clear-unma
 `preset-own-cell-shown-set` (live_preset g only), `preset-emptied-cell-filled`,
 `preset-equal-choice-adopted` (presets_test), `reach-relaying-off-cleared` (reach_view_test),
 `location-sample-off-cleared` (location_view_test) -- each caught by hand.
+
+  message and an older host's answer to keep; now a matter of bytes and turns, sec 2116.
+
+## 2116. Reconciliation asks a round's peers at once, 2026-12-26 {#reconcile-at-once}
+
+Status:  settled 2026-12-26
+Decides: reconcile-at-once
+
+**Why.** Sec 2108 named where a 300-host round's time went: reconciliation was the one step that
+still asked its peers one after another, a blocking ask each trip (`peer_ask`) -- a digest, the
+sums and ids of a class that differs, buckets for each of four kinds, records twice -- some six
+trips a peer, eight siblings and the root's host in turn, some 54 trips in a row. On the NAS at
+300 hosts that was 11-12 s of a 19.5 s round, waiting; on real machines it would be 54 network
+round trips a round, 2.7 s at 50 ms. Every other step has asked all its peers at once since sec
+636.
+
+**What.** Each exchange of `node/reconcile.c` -- the class round (`round_go`, with its fetch),
+a kind's buckets fetched (`buckets_go`, a bucket `take_go`, an item `item_go`) and pushed
+(`push_go`, an item `put_go`) -- is now a conversation's steps: written as it was, its loops with
+an ask in them, and resumed where it asked when the answer comes. The resumption is a switch on
+the line last asked from (Duff's device, as protothreads use it); what lives across an ask is in
+the exchange's frame in a talk (`fzn_reconcile_talk_t`), never on the stack. Two rules follow
+and each machine keeps them: no ask inside another `switch`, and nothing read after an ask that
+was set on the stack before it. The blocking calls (`fzn_reconcile_round`, `_buckets`, `_push`,
+`_push_one`) drive the same steps through their `ask`, so one body serves both, and
+`reconcile_test`, `buckets_test`, `log_buckets_test` and `piece_buckets_test` pass unchanged.
+
+The daemon (`reconcile_start`, `ROUND_RECONCILE`) starts one conversation a peer through
+`node/talk.h`, as the members' pull is run: its exchanges in the order the pass asked them in
+turn -- the classes, a conversation's lines fetched and pushed, records both ways, logs, pieces
+-- every peer's at once, and the round goes on once all are over (`ROUND_RECONCILE_SETTLE`, a
+step added last to the enum so the steps' numbers in the log stay as they were). Kept from the
+pass in turn: each exchange's errors said as before, and a failed class round or conversations'
+exchange ending that peer's pass; a peer silent, or past its two misses this pass (sec 1492), not
+asked again, its requests answered as none without going out; every request metered by type and
+class or kind (sec 2093's `reconcile pass moved`), and the pass's summary line as it was. The
+talks are kept between rounds, with what they grow (a class's ids, the buckets listed).
+
+What an exchange reads of the daemon while it runs -- whose objects are being filed
+(`filing_from`, sec 1924), whose the settled rows are (sec 1882), the rule its asks are made for
+(sec 2068) -- is set as its step begins and put back as its request leaves or it ends
+(`reconcile_enter`, `reconcile_leave`). The rule must still be on as the request is sent, after
+the step returns, so `node/talk.h` gained `fzn_node_talk_start_sent`: a hook told as each
+request leaves, where the rule is put back.
+
+**Two things asking in turn never met.** An object or item lacked from several peers is now
+listed by several talks at once, where in turn the second found it held; each pass's talks share
+claims (`fzn_reconcile_claims_t`), the first talk to list an id fetches it, the others pass it
+over for the pass -- a fetch that fails is made next round -- and a bucket or class with an id
+left to another talk is not noted as gone through (secs 1882, 1884). And the kinds have one place
+to put a large item together (`log_buckets`' staging): one talk stages at a time, and a large
+item met while another stages is left for the next round, where staging two at once had the
+first's next piece refused.
+
+**The round's parts** (sec 2108): reconciliation's wait is now the time from its start to the
+settle step, the slowest peer's chain of trips; the work its conversations do as their answers
+come, in the loop, is moved from that wait to its own (`round_parts_own_in_wait`). And a debug
+line at the pass's end says how much was asked at once: `reconciliation asked N peer(s) at once,
+K request(s) out together at most; the last over N ms into the pass, N ms of it its own work; N
+fetch(es) left to another peer's`, with each peer's `reconciliation with HOST port P over, N ms
+into the pass, N ask(s)`.
+
+No wire change: the messages, their order with each peer and an older peer's answers are as
+they were.
+
+**Measured.**
+
+300 hosts on the NAS (`test-run --on nas`, `make scale SCALE_HOSTS=300`, rounds of 10 s), against
+sec 2108's run c, the same script and machine:
+
+| run | the NAS | a round, median / p90 / max | reconcile, % own+waited, every round / slowest tenth | the three slowest rounds' reconcile wait |
+|---|---|---|---|---|
+| 2108 c, in turn | load 12 at its start, 116-162 during | 3424 / 5273 / 19540 ms | 2+34 / 2+34 | 11.3-12.1 s |
+| d, at once | load 13 at its start, about 143 during | 3697 / 5394 / 50905 ms | 2+24 / 2+25 | 46.9 s (m009), 1.9, 2.1 s |
+| e, at once, the peer named | load 19 at its start, 110-143 during | 3624 / 6073 / 8835 ms | 2+24 / 2+22 | 1.5, 1.0, 1.3 s: the last peer over 1.2-1.6 s into the pass, in 6 asks |
+
+The tail is what went: the slowest rounds waited one peer's six trips, 1-1.6 s at that load, where
+they waited 54 in a row. The median round did not move -- reconciliation is still about a quarter
+of a round's wait, one chain of trips each 200 ms or more on a machine running 300 daemons at
+load 110-160 -- and the contacts, journal and members steps are next (4+14, 1+9, 0+7). Run d's
+one round of 50.9 s, 46.9 s of it reconciliation's wait at m009, is not explained: no run keeps
+the logs, so `scale_estate.py` now names, for each of the slowest three rounds, the peer its
+reconciliation was over with last, how far into the pass and in how many asks; run e had no such
+round. Its other figures: CPU 0.461 s a member a round, 113.5 KiB a round (reconcile 16.1),
+spread median 9 s, the run 1000 s.
+
+Locally (the ml350, load about 55), `tool/live_round_parts.py` with M2 1500 ms late: M0's
+reconciliation waited 3000-4582 ms (sec 2108: 3019-4571) -- M2 sleeps through every sibling's
+digest, so its own lateness is the whole wait either way -- while its other two peers' were over
+in 116 ms at most, three requests out together. At 12 hosts (`scale_estate.py --hosts 12`), the
+slowest rounds' reconciliation waited 2.4-3.2 s on one peer, the root's host, in 7-9 asks: every
+member now asks it at once.
+
+*Rejected:* a thread or a coroutine a peer, the blocking code kept as it was -- `node/daemon.c`
+is built for Android with the library, whose C library has no `makecontext`, and threads would
+put a lock round every store the exchanges touch; the four kinds' buckets asked in one message
+-- fewer trips, but a wire message and an older host's answer to keep, and asking at once took
+the trips' sum out of the round anyway (see Left); fetching an id lacked from two peers from
+both and letting the second filing find it held -- the bytes of a catch-up from nine peers nine
+times over.
+
+**Tests.** `buckets_test`: two talks side by side over one peer's 50 items each fetched once,
+by one or the other, both talks asking together in most turns, and a second pass finding nothing
+(`test_two_talks_at_once`); two large items in two buckets, one staged in the first pass and the
+other in the next, none refused (`test_one_large_item_staged_at_once`). `tool/live_round_parts.py`
+c: M0's passes that waited on M2's late digest asked their peers at once -- several requests out
+together, another peer's reconciliation over while M2's was still awaited. live_round_parts a and b,
+the unit tests named above, `make test`, and live_rejoin, live_witness, live_archive,
+live_siblings, live_logs, live_estate and live_quiet_round pass. `live_rule_load` fails at c, here
+three runs of three -- A's own rule counted served for B's pushes (sec 2099), or B's rule counted
+for A's pushes (sec 2102) -- and fails the same way at the parent commit, built apart and run
+twice (once at c, once at b); its b, a log copy's fetch counted for its rule, passed in each run
+here.
+
+Sabotage: `reconcile-talks-fetch-alike` (buckets_test: items fetched by both talks),
+`reconcile-two-stagers` (buckets_test: a large item refused), `reconcile-one-peer-at-once`
+(live_round_parts: only the root's host reconciled, so M2 is never asked -- caught before c),
+`reconcile-rule-not-carried` (live_rule_load b: the rule's asks 0 -- weak, b having failed so
+once at the parent too), each checked by hand; the 27
+entries over the old client re-pointed at its new spelling and checked by hand against the four
+unit tests, 26 caught -- `reconcile-refused-is-not-past` is caught by none, and was not at the
+parent commit either (checked there the same way). Removed:
+`reconcile-answer-lists-into-its-own-buffer` -- the round's ids are its talk's own, no longer a
+file-scope buffer an answer could share. `round-parts-wait-in-turn-as-own` (sec 2108) is no longer
+caught by live_round_parts b: reconciliation, the step that waited in turn every round there,
+waits in turn no more; the in-turn accounting still serves the grants' push, the texts and a
+rebase, which that test's estate does not exercise each round. See Left.
+
+**Left:**
+- `live_rule_load` c contradicts secs 2099 and 2102, which count pushes for a rule at both ends;
+  the test or the counting is wrong, and it is not this section's.
+- A test that catches `round-parts-wait-in-turn-as-own` again: a step that waits in turn every
+  round of a live estate, made late by a fault knob as M2's digest is.
+- Fewer trips a peer (sec 2108's second item): the four kinds' buckets asked in one message. Now
+  a matter of bytes and turns rather than the round's time, which waits one peer's chain.
+- The claims pass an id over for the whole pass when the talk that claimed it fails; another
+  talk could take it up the same round.
+- Run d's 46.9 s reconciliation wait at one member: unexplained. The next run that meets one has
+  the peer named in `scale_estate.py`'s slowest rounds; a long chain with one peer (a catch-up,
+  an ask an item) and a peer answering just inside each 3 s wait are the two candidates.
+- Every member now asks the root's host at the same moment; at 12 hosts on a loaded ml350 the
+  root's chain was the slowest, 2.4-3.2 s. Spreading the root's host over the pass, or resting it
+  more turns (sec 2075), if it shows at real sizes.

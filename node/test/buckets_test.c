@@ -1813,6 +1813,147 @@ static void test_a_push_past_16384_ids(void)
 	big_clear(&big_b);
 }
 
+/* ---- two talks at once, sec 2116 ------------------------------------------ */
+
+/* WHAT TWO TALKS ASKED, by type, and the turns in which both had a request
+ * out. */
+static size_t asked_of_type[32];
+static size_t both_out;
+
+/* TWO TALKS SIDE BY SIDE, as the daemon runs a round's: each in turn given the
+ * answer to its last request and asked its next, until both are over. */
+static void side_by_side(fzn_reconcile_talk_t *t1, fzn_reconcile_talk_t *t2, fzn_reconcile_ask_t asker,
+                         fzn_reconcile_err_t *e1, fzn_reconcile_err_t *e2)
+{
+	static uint8_t request[FZN_RECONCILE_REQUEST_MAX], replies[2][8192];
+	fzn_reconcile_talk_t *talks[2] = { t1, t2 };
+	fzn_reconcile_err_t *errs[2] = { e1, e2 };
+	const uint8_t *reply[2] = { NULL, NULL };
+	size_t reply_len[2] = { 0, 0 }, len = 0, i;
+	int live[2] = { 1, 1 };
+
+	memset(asked_of_type, 0, sizeof(asked_of_type));
+	both_out = 0;
+	while (live[0] || live[1]) {
+		for (i = 0; i < 2u; i++) {
+			if (!live[i])
+				continue;
+			live[i] = fzn_reconcile_talk_step(talks[i], reply[i], reply_len[i], request, sizeof(request), &len,
+			                                  errs[i]);
+			if (!live[i])
+				continue;
+			if (len > 1u && request[1] < 32u)
+				asked_of_type[request[1]]++;
+			reply_len[i] = 0;
+			reply[i] = asker(&asked, request, len, replies[i], sizeof(replies[i]), &reply_len[i]) ? replies[i]
+			                                                                                      : NULL;
+		}
+		both_out += live[0] && live[1];
+	}
+}
+
+/* TWO PEERS' TALKS AT ONCE, both lacking the same: each item fetched once,
+ * from whichever listed it first, and B brought up to A all the same. Asked
+ * in turn, the second found the first's items held; at once, without the
+ * claims, each was fetched from both. */
+static void test_two_talks_at_once(void)
+{
+	fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+	fzn_reconcile_talk_t *t1 = fzn_reconcile_talk_new(claims), *t2 = fzn_reconcile_talk_new(claims);
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_bucket_tally_t b1, b2;
+	fzn_reconcile_err_t e1 = FZN_RECONCILE_ERR_MALFORMED, e2 = FZN_RECONCILE_ERR_MALFORMED;
+	uint8_t s1[FZN_PUBKEY_LEN], s2[FZN_PUBKEY_LEN];
+	unsigned i;
+	int all = 1;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	wanted_months_below = 0;
+	asked.lie = 0;
+	asked.store = &store_a;
+	asked.cap = 0;
+	asked.gate = NULL;
+	subject_of(s1, 12);
+	subject_of(s2, 13);
+	for (i = 0; i < 40u; i++)
+		all &= add_n(&A, s1, 740u, i, 25u);
+	for (i = 0; i < 10u; i++)
+		all &= add_n(&A, s2, 741u, 100u + i, 25u);
+	CHECK(all && claims && t1 && t2, "fixture: fifty items at A in two buckets, and two talks");
+	if (!claims || !t1 || !t2)
+		goto out;
+	CHECK(fzn_reconcile_buckets_begin(t1, &B, FZN_BUCKETS_MESSAGES, &filer, &b1) == FZN_RECONCILE_OK
+	              && fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_MESSAGES, &filer, &b2) == FZN_RECONCILE_OK,
+	      "two talks would not begin");
+	side_by_side(t1, t2, ask, &e1, &e2);
+	CHECK(e1 == FZN_RECONCILE_OK && e2 == FZN_RECONCILE_OK && same_buckets(),
+	      "two talks at once did not bring B up to A");
+	CHECK(both_out > 10u, "the two talks did not ask side by side");
+	CHECK(asked_of_type[FZN_RECONCILE_ITEM_QUERY] == 50u && b1.applied + b2.applied == 50u && b1.refused + b2.refused == 0u
+	              && b1.applied && b2.applied,
+	      "items lacked from both talks were not each fetched once, by one or the other (sec 2116)");
+	CHECK(fzn_reconcile_claims_passed(claims) >= 49u, "a talk did not pass over what the other was fetching");
+	/* THE NEXT PASS, the claims cleared: nothing left to take. */
+	fzn_reconcile_claims_clear(claims);
+	CHECK(fzn_reconcile_buckets_begin(t1, &B, FZN_BUCKETS_MESSAGES, &filer, &b1) == FZN_RECONCILE_OK
+	              && fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_MESSAGES, &filer, &b2) == FZN_RECONCILE_OK,
+	      "two talks would not begin again");
+	side_by_side(t1, t2, ask, &e1, &e2);
+	CHECK(e1 == FZN_RECONCILE_OK && e2 == FZN_RECONCILE_OK && b1.lacked + b2.lacked == 0u
+	              && asked_of_type[FZN_RECONCILE_ITEM_QUERY] == 0u,
+	      "a second pass at once found something to take");
+out:
+	fzn_reconcile_talk_free(t1);
+	fzn_reconcile_talk_free(t2);
+	fzn_reconcile_claims_free(claims);
+}
+
+/* TWO LARGE ITEMS AT ONCE, from two talks: the kind has one place to put an
+ * item together, so the second waits for the next pass rather than taking
+ * that place from the first -- which refused the first's next piece. Both are
+ * held after the next pass, none refused. */
+static void test_one_large_item_staged_at_once(void)
+{
+	static uint8_t big[LARGE_LEN];
+	fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+	fzn_reconcile_talk_t *t1 = fzn_reconcile_talk_new(claims), *t2 = fzn_reconcile_talk_new(claims);
+	fzn_reconcile_bucket_tally_t b1, b2;
+	fzn_reconcile_err_t e1 = FZN_RECONCILE_ERR_MALFORMED, e2 = FZN_RECONCILE_ERR_MALFORMED;
+	uint8_t s1[FZN_PUBKEY_LEN], s2[FZN_PUBKEY_LEN], id1[FZN_BUCKETS_ID_LEN], id2[FZN_BUCKETS_ID_LEN];
+	size_t i;
+	int pass;
+
+	large_fresh();
+	subject_of(s2, 31);
+	for (i = 0; i < sizeof(big); i++)
+		big[i] = (uint8_t)(i * 7u + (i >> 8) + 3u);
+	CHECK(claims && t1 && t2 && large_fixture(s1, id1) && fzn_buckets_id(&HASH, big, sizeof(big), id2)
+	              && large_keep(&large_a, s2, 791u, big, sizeof(big), id2),
+	      "fixture: two large items at A in two buckets, and two talks");
+	if (!claims || !t1 || !t2)
+		goto out;
+	for (pass = 0; pass < 2; pass++) {
+		fzn_reconcile_claims_clear(claims);
+		CHECK(fzn_reconcile_buckets_begin(t1, &B, FZN_BUCKETS_LOGS, &LARGE_B, &b1) == FZN_RECONCILE_OK
+		              && fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_LOGS, &LARGE_B, &b2) == FZN_RECONCILE_OK,
+		      "two talks would not begin");
+		side_by_side(t1, t2, large_ask, &e1, &e2);
+		CHECK(e1 == FZN_RECONCILE_OK && e2 == FZN_RECONCILE_OK && b1.refused + b2.refused == 0u,
+		      "a large item was refused: two talks staged at once (sec 2116)");
+		if (pass == 0)
+			CHECK(both_out > 0u && b1.applied + b2.applied >= 2u
+			              && !(fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id1) && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id2)),
+			      "the first pass did not take one large item and leave the other for the next");
+	}
+	CHECK(fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id1) && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id2),
+	      "after two passes B does not hold both large items");
+out:
+	fzn_reconcile_talk_free(t1);
+	fzn_reconcile_talk_free(t2);
+	fzn_reconcile_claims_free(claims);
+}
+
 int main(void)
 {
 	test_an_item_is_held_once();
@@ -1837,6 +1978,8 @@ int main(void)
 	test_an_item_let_go();
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();
+	test_two_talks_at_once();
+	test_one_large_item_staged_at_once();
 	printf("buckets_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

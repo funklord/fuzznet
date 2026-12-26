@@ -80,6 +80,9 @@ ROUND_END_RE = re.compile(r"a round's end, (\d+) ms")
 # A ROUND'S PARTS, sec 2108: each step's own time and its wait, OWN+WAITED.
 ROUND_PARTS_RE = re.compile(r"a round's parts, (\d+) ms: ([^\n]*)")
 ROUND_PART_RE = re.compile(r"([a-z-]+) (\d+)\+(\d+)")
+# EACH PEER'S RECONCILIATION OVER, sec 2116: how far into its pass, and in how
+# many asks -- the slowest names the peer a round's reconciliation waited on.
+RECONCILE_OVER_RE = re.compile(r"reconciliation with \S+ port (\d+) over, (\d+) ms into the pass, (\d+) ask")
 # THE ESTATE'S WRITERS REFUSED, sec 2074: members a pull could not take, and
 # wrap keys a sibling would not exchange -- past a table of 80 writers, both.
 UNPROVED_RE = re.compile(r"(\d+) member\(s\) from \S+ did not prove")
@@ -173,6 +176,7 @@ class host:
 		self.held = []
 		self.rounds = []
 		self.parts = []
+		self.part_peers = []
 		self.unproved = []
 		self.wrap_failed = []
 		self.reconcile = {}
@@ -275,9 +279,14 @@ class host:
 			self.asked.add(int(p))
 		for m in ROUND_END_RE.finditer(text):
 			self.rounds.append(int(m.group(1)))
+		at = 0
 		for m in ROUND_PARTS_RE.finditer(text):
 			self.parts.append((int(m.group(1)), {name: (int(own), int(waited)) for name, own, waited
 			                                     in ROUND_PART_RE.findall(m.group(2))}))
+			overs = [(int(o.group(2)), int(o.group(1)), int(o.group(3)))
+			         for o in RECONCILE_OVER_RE.finditer(text, at, m.start())]
+			self.part_peers.append(max(overs) if overs else None)
+			at = m.end()
 		for m in UNPROVED_RE.finditer(text):
 			self.unproved.append(int(m.group(1)))
 		for regex, into in ((HELD_RE, self.held), (WRAP_FAILED_RE, self.wrap_failed)):
@@ -544,6 +553,7 @@ def run(args):
 				h.read_log(until=w0_wall)
 				h.rounds = []
 				h.parts = []
+				h.part_peers = []
 				h.reconcile = {}
 			held_before = {h.tag: len(h.held) for h in hosts}
 			# THE PROFILE OVER THE WINDOW ALONE: a start, which applies the whole
@@ -818,7 +828,8 @@ def round_parts(hosts, profiled, result):
 	in the window: over every round, and over the slowest tenth -- each step's
 	own time and the wait after it, as a share of those rounds' time -- and
 	the slowest three rounds as their hosts said them."""
-	every = [(total, parts, h.tag) for h in hosts if h is not profiled for total, parts in h.parts]
+	every = [(total, parts, h.tag, peer) for h in hosts if h is not profiled
+	         for (total, parts), peer in zip(h.parts, h.part_peers)]
 	if not every:
 		print("scale: a round's parts: none said in the window", flush=True)
 		return
@@ -827,7 +838,7 @@ def round_parts(hosts, profiled, result):
 	for label, rounds in (("every round", every), ("the slowest tenth", every[:max(1, len(every) // 10)])):
 		total = sum(r[0] for r in rounds) or 1
 		own, waited = {}, {}
-		for _, parts, _ in rounds:
+		for _, parts, _, _ in rounds:
 			for name, (o, w) in parts.items():
 				own[name] = own.get(name, 0) + o
 				waited[name] = waited.get(name, 0) + w
@@ -838,11 +849,15 @@ def round_parts(hosts, profiled, result):
 		      % (label, len(rounds), rounds[-1][0], ", ".join("%s %.0f+%.0f" % (k, 100.0 * own[k] / total,
 		                                                                       100.0 * waited[k] / total)
 		                                                      for k in top)), flush=True)
-	result["round_parts_slowest"] = [{"host": t, "ms": total, "parts": parts} for total, parts, t in every[:3]]
-	for total, parts, t in every[:3]:
-		print("scale:   %s %d ms: %s" % (t, total, ", ".join("%s %d+%d" % (k, o, w) for k, (o, w) in
-		                                                         sorted(parts.items(),
-		                                                                key=lambda kv: -sum(kv[1]))[:6])),
+	result["round_parts_slowest"] = [{"host": t, "ms": total, "parts": parts} for total, parts, t, _ in every[:3]]
+	for total, parts, t, peer in every[:3]:
+		# THE PEER ITS RECONCILIATION WAITED LONGEST ON, sec 2116: its port, how
+		# far into the pass it was over, and in how many asks.
+		print("scale:   %s %d ms: %s%s" % (t, total, ", ".join("%s %d+%d" % (k, o, w) for k, (o, w) in
+		                                                           sorted(parts.items(),
+		                                                                  key=lambda kv: -sum(kv[1]))[:6]),
+		                                   "; reconciled last with port %d, %d ms into the pass, %d asks" % (peer[1], peer[0], peer[2])
+		                                   if peer else ""),
 		      flush=True)
 
 

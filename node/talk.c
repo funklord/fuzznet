@@ -32,6 +32,8 @@ static void go_on(fzn_node_talk_t *talk, const uint8_t *reply, size_t reply_len)
 		return;
 	}
 	talk->sent++;
+	if (talk->told)
+		talk->told(talk->ctx);
 }
 
 static void answered(void *ctx, const uint8_t *reply, size_t reply_len)
@@ -47,6 +49,15 @@ int fzn_node_talk_start(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_caller
                         fzn_node_talk_over_fn over, void *ctx, uint8_t *request, size_t cap,
                         size_t request_len)
 {
+	return fzn_node_talk_start_sent(talk, asks, caller, expires_at, timeout_ms, step, over, NULL, ctx, request, cap,
+	                                request_len);
+}
+
+int fzn_node_talk_start_sent(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_caller_t *caller,
+                             uint64_t expires_at, unsigned timeout_ms, fzn_node_talk_step_fn step,
+                             fzn_node_talk_over_fn over, void (*sent)(void *ctx), void *ctx, uint8_t *request,
+                             size_t cap, size_t request_len)
+{
 	if (!talk || talk->live || !asks || !caller || !step || !over || !request
 	    || request_len > cap)
 		return 0;
@@ -56,6 +67,7 @@ int fzn_node_talk_start(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_caller
 	talk->timeout_ms = timeout_ms;
 	talk->step = step;
 	talk->over = over;
+	talk->told = sent;
 	talk->ctx = ctx;
 	talk->request = request;
 	talk->cap = cap;
@@ -65,5 +77,7 @@ int fzn_node_talk_start(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_caller
 		return 0;
 	talk->sent = 1;
 	talk->live = 1;
+	if (talk->told)
+		talk->told(talk->ctx);
 	return 1;
 }

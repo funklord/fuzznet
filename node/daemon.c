@@ -4200,7 +4200,10 @@ enum {
 	ROUND_RECEIVED,
 	ROUND_SHARES_SETTLE,
 	ROUND_ADDRESS,
-	ROUND_ADDRESS_SETTLE
+	ROUND_ADDRESS_SETTLE,
+	/* RECONCILIATION'S CONVERSATIONS OVER, sec 2116: last, so the steps
+	 * before keep their numbers in the log ("round step N"). */
+	ROUND_RECONCILE_SETTLE
 };
 
 /* WHAT THE LOOP RUNS, a step a pass, 0 ending it: the round; or what a
@@ -4215,7 +4218,7 @@ enum {
  * one. Given nothing and lacking nothing, the step sends nothing. */
 static const int round_plan[] = {
 	ROUND_START,    ROUND_MESSAGES_ROUND,  ROUND_JOURNAL,         ROUND_JOURNAL_SETTLE,
-	ROUND_RECONCILE,
+	ROUND_RECONCILE, ROUND_RECONCILE_SETTLE,
 	ROUND_ROUTING,  ROUND_ROUTING_AFTER,   ROUND_GRANTS,          ROUND_MESSAGES,        ROUND_MESSAGES_AFTER,
 	ROUND_MEMBERS,  ROUND_NOTES,           ROUND_NOTES_SETTLE,    ROUND_RECEIVED_IN_ROUND,
 	ROUND_RECEIVED_SETTLE_IN_ROUND,        ROUND_CONTACTS,        ROUND_CONTACTS_SETTLE,
@@ -4276,6 +4279,7 @@ static const char *const round_step_names[] = {
 	[ROUND_SHARES_SETTLE] = "shares-settle",
 	[ROUND_ADDRESS] = "address",
 	[ROUND_ADDRESS_SETTLE] = "address-settle",
+	[ROUND_RECONCILE_SETTLE] = "reconcile-settle",
 };
 #define ROUND_STEPS (sizeof(round_step_names) / sizeof(round_step_names[0]))
 
@@ -4300,6 +4304,18 @@ static void round_parts_step(int step, uint64_t began)
 		round_parts.waited[round_parts.step] += began - round_parts.step_ended;
 	round_parts.step = step;
 	round_parts.in_turn_at = waited_in_turn_ms;
+}
+
+/* WORK DONE IN A STEP'S WAIT, sec 2116: its conversations' answers taken in the
+ * loop, `ms` of them -- its own time, not its wait. */
+static void round_parts_own_in_wait(int step, uint64_t ms)
+{
+	if (step <= 0 || (size_t)step >= ROUND_STEPS)
+		return;
+	if (ms > round_parts.waited[step])
+		ms = round_parts.waited[step];
+	round_parts.waited[step] -= ms;
+	round_parts.own[step] += ms;
 }
 
 static void round_parts_step_done(int step, uint64_t began)
@@ -4758,6 +4774,28 @@ static int talk_start_over(fzn_node_talk_t *talk, struct meter *m, const struct 
 	leg_answered(m->leg, m->began, 0, 1);
 	if (m->silences)
 		silent_mark(pt);
+	return 0;
+}
+
+/* A ROUND TARGET'S CONVERSATION, `told` as each of its requests leaves, sec
+ * 2116: the round told when it is over. */
+static int talk_start_told(fzn_node_talk_t *talk, struct meter *m, const struct pull_target *pt, uint64_t now,
+                           fzn_node_talk_step_fn step, fzn_node_talk_over_fn over, void (*told)(void *ctx), void *ctx,
+                           uint8_t *request, size_t cap, size_t len)
+{
+	m->pt = pt;
+	m->silences = 1;
+	m->leg = leg_of(&pt->caller.node);
+	m->host = pt->host;
+	meter_asked(m, len);
+	/* COUNTED AWAITED FIRST: `told` is told as the first request leaves. */
+	round_pending++;
+	if (fzn_node_talk_start_sent(talk, &round_asks, (fzn_caller_t *)&pt->caller, now + 300u, 3000u, step, over,
+	                             told, ctx, request, cap, len))
+		return 1;
+	round_pending--;
+	leg_answered(m->leg, m->began, 0, 1);
+	silent_mark(pt);
 	return 0;
 }
 
@@ -8039,20 +8077,23 @@ static struct {
 	uint32_t times;
 } reconcile_moved[RECONCILE_TYPES][RECONCILE_SUBS];
 
-static int counted_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
-                       size_t reply_cap, size_t *reply_len)
+/* A REQUEST OF THE PASS COUNTED as asked, whether it went or not -- one of a
+ * peer gone silent was counted, as the pass in turn counted it -- and its
+ * answer's bytes once they come. */
+static void reconcile_moved_asked(unsigned type, unsigned sub, size_t len)
 {
-	const int ok = peer_ask(ctx, request, request_len, reply, reply_cap, reply_len);
-	const unsigned type = request_len > 1u ? request[1] : 0u, sub = request_len > 2u ? request[2] : 0u;
-
 	if (type < RECONCILE_TYPES) {
 		const unsigned at = sub < RECONCILE_SUBS ? sub : RECONCILE_SUBS - 1u;
 
-		reconcile_moved[type][at].asked += request_len;
-		reconcile_moved[type][at].answered += ok ? *reply_len : 0u;
+		reconcile_moved[type][at].asked += len;
 		reconcile_moved[type][at].times++;
 	}
-	return ok;
+}
+
+static void reconcile_moved_answered(unsigned type, unsigned sub, size_t len)
+{
+	if (type < RECONCILE_TYPES)
+		reconcile_moved[type][sub < RECONCILE_SUBS ? sub : RECONCILE_SUBS - 1u].answered += len;
 }
 
 /* SAID AT DEBUG, each message and class or kind that moved anything, and set
@@ -8083,18 +8124,518 @@ static void reconcile_moved_say(void)
 		    line);
 }
 
-/* ONE ROUND OF RECONCILIATION against every pull peer, sec 551: what the
- * journal did not bring -- cut before this node saw it -- fetched from what
- * the peer holds, every round, so a gap one peer leaves another fills. */
-static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t now)
-{
-	static uint8_t reply[FZND_PULL_REPLY_MAX];
-	fzn_reconcile_notes_t notes = { notes_file, &node_notes };
-	size_t t, lacked = 0, applied = 0, unkept = 0, waiting = 0, refused = 0, foreign = 0;
-	size_t nothing = 0, lines_lacked = 0, lines_filed = 0, lines_passed = 0, lines_pushed = 0;
-	size_t segments_taken = 0, segments_refused = 0, segments_pushed = 0;
-	size_t pieces_taken = 0, pieces_pushed = 0, pieces_refused = 0;
+/* ---- reconciliation, every peer at once, sec 2116 ---------------------------
+ *
+ * ONE CONVERSATION A PEER, its exchanges in the order the pass asked them in
+ * turn -- the classes, a conversation's lines fetched and pushed, the records
+ * both ways, the logs, the pieces -- and every peer's at once, the round going
+ * on once all are over (ROUND_RECONCILE_SETTLE). Asked in turn, some six trips
+ * a peer, nine peers one after another: at 300 hosts on the NAS the round
+ * waited 11-12 s of 19.5 s here (sec 2108), and on real machines it would wait
+ * 54 round trips of the network a round.
+ *
+ * WHAT AN EXCHANGE READS OF THE DAEMON while it runs -- whose objects are being
+ * filed (`filing_from`), whose the settled rows are, the rule its asks are made
+ * for -- is set as its step begins and put back as its request leaves or it
+ * ends (`reconcile_enter`, `reconcile_leave`), so each step reads them as the
+ * pass in turn did. An object or item two peers list, both lacked, is fetched
+ * from one (`fzn_reconcile_claims_t`).
+ */
+enum reconcile_part {
+	RECONCILE_CLASSES,
+	RECONCILE_LINES_IN,
+	RECONCILE_LINES_OUT,
+	RECONCILE_RECORDS_IN,
+	RECONCILE_RECORDS_OUT,
+	RECONCILE_LOGS_IN,
+	RECONCILE_LOGS_OUT,
+	RECONCILE_PIECES_IN,
+	RECONCILE_PIECES_OUT,
+	RECONCILE_OVER
+};
 
+struct reconcile_peer {
+	fzn_node_talk_t talk;
+	struct meter m;
+	struct pull_target *pt;
+	/* KEPT BETWEEN ROUNDS, with what it grows. */
+	fzn_reconcile_talk_t *rt;
+	uint8_t request[FZN_RECONCILE_REQUEST_MAX];
+	enum reconcile_part part;
+	uint64_t now, began_ms;
+	/* ASKS IT LEFT UNANSWERED this pass, as `peer_asking.missed` (sec 1492). */
+	unsigned missed;
+	size_t asks;
+	/* ITS LAST REQUEST: out, and what it was, for the meter and the words. */
+	int out;
+	unsigned type, sub, command;
+	size_t asked_len;
+	/* WHAT THE EXCHANGE UNDER WAY POINTS AT. */
+	struct serving_to to;
+	fzn_reconcile_gate_t gate;
+	fzn_reconcile_filer_t lines;
+	fzn_reconcile_sent_t owed, for_rule;
+	fzn_reconcile_tally_t tally;
+	fzn_reconcile_bucket_tally_t bt;
+	unsigned long route;
+	/* THE RULE ITS WORK IS FOR between its steps, sec 2068: `rule_now`'s. */
+	int ruled;
+	uint8_t rule_id[FZN_RULE_ID_LEN];
+	char rule_hex[FZN_RULE_ID_HEX + 1u];
+	uint64_t rule_began_us;
+};
+
+static struct reconcile_peer reconcile_peers[FZND_ROUND_TARGETS_MAX];
+static size_t n_reconcile_peers;
+static fzn_reconcile_claims_t *reconcile_claims;
+static fzn_reconcile_notes_t reconcile_notes;
+/* THE PASS, summed for its end. */
+static struct {
+	size_t peers, foreign, lacked, applied, unkept, waiting, refused, nothing;
+	size_t lines_lacked, lines_filed, lines_passed, lines_pushed;
+	size_t segments_taken, segments_refused, segments_pushed;
+	size_t pieces_taken, pieces_pushed, pieces_refused;
+	/* Requests out now, and at most together. */
+	size_t out, most_out, talks;
+	/* ITS OWN WORK in its steps, between the round's -- the round's parts
+	 * name it apart from the wait -- and when the last peer's was over. */
+	uint64_t began_ms, own_ms, last_over_ms;
+} reconcile_pass;
+
+/* THE CONVERSATION WHOSE STEP RUNS, or NULL, and the rule worked for outside it. */
+static struct reconcile_peer *reconcile_in;
+static struct {
+	int on;
+	uint8_t id[FZN_RULE_ID_LEN];
+	char hex[FZN_RULE_ID_HEX + 1u];
+	uint64_t began_us;
+} reconcile_outside;
+
+static void reconcile_leave(void)
+{
+	struct reconcile_peer *rp = reconcile_in;
+
+	if (!rp)
+		return;
+	rp->ruled = rule_now.on;
+	if (rule_now.on) {
+		memcpy(rp->rule_id, rule_now.id, sizeof(rp->rule_id));
+		memcpy(rp->rule_hex, rule_now.hex, sizeof(rp->rule_hex));
+		rp->rule_began_us = rule_now.began_us;
+	}
+	rule_now.on = reconcile_outside.on;
+	memcpy(rule_now.id, reconcile_outside.id, sizeof(rule_now.id));
+	memcpy(rule_now.hex, reconcile_outside.hex, sizeof(rule_now.hex));
+	rule_now.began_us = reconcile_outside.began_us;
+	filing_from = NULL;
+	reconcile_in = NULL;
+}
+
+static void reconcile_enter(struct reconcile_peer *rp)
+{
+	if (reconcile_in == rp)
+		return;
+	reconcile_leave();
+	reconcile_outside.on = rule_now.on;
+	memcpy(reconcile_outside.id, rule_now.id, sizeof(rule_now.id));
+	memcpy(reconcile_outside.hex, rule_now.hex, sizeof(rule_now.hex));
+	reconcile_outside.began_us = rule_now.began_us;
+	rule_now.on = rp->ruled;
+	if (rp->ruled) {
+		memcpy(rule_now.id, rp->rule_id, sizeof(rule_now.id));
+		memcpy(rule_now.hex, rp->rule_hex, sizeof(rule_now.hex));
+		rule_now.began_us = rp->rule_began_us;
+	}
+	filing_from = &rp->pt->caller.node;
+	memcpy(rounds_settled.peer, rp->pt->is_root_at ? node_apply.root : rp->pt->node, FZN_PUBKEY_LEN);
+	rounds_settled.now = rp->now;
+	reconcile_in = rp;
+}
+
+/* AN EXCHANGE OVER with `err`: said and summed as the pass in turn said it, and
+ * `rp->part` the next to try, or RECONCILE_OVER where the pass in turn went on
+ * to the next peer. */
+static void reconcile_part_over(struct reconcile_peer *rp, fzn_reconcile_err_t err)
+{
+	const struct pull_target *pt = rp->pt;
+	const fzn_reconcile_tally_t *tally = &rp->tally;
+	const fzn_reconcile_bucket_tally_t *bt = &rp->bt;
+	const enum reconcile_part was = rp->part;
+
+	rp->part = was + 1;
+	switch (was) {
+	case RECONCILE_CLASSES:
+		if (err != FZN_RECONCILE_OK) {
+			say(FZN_ENTRY_WARNING, "reconcile", "the estate's state from %s: %s", pt->host,
+			    fzn_reconcile_err_str(err));
+			rp->part = RECONCILE_OVER;
+			break;
+		}
+		if (tally->applied || tally->refused || tally->full)
+			say(tally->refused || tally->full ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
+			    "%zu object(s) from %s, %zu refused, %zu class(es) too large to list", tally->applied, pt->host,
+			    tally->refused, tally->full);
+		/* WHICH, sec 737: a refusal repeated every round said nothing of
+		 * what it refused. */
+		if (tally->refused_class)
+			say(FZN_ENTRY_DEBUG, "reconcile",
+			    "refused from %s port %ld: class %u, issuer %02x%02x%02x%02x, stream %lu, kind "
+			    "%#lx",
+			    pt->host, pt->port, (unsigned)tally->refused_class, tally->refused_issuer[0],
+			    tally->refused_issuer[1], tally->refused_issuer[2], tally->refused_issuer[3],
+			    (unsigned long)tally->refused_stream, (unsigned long)tally->refused_kind);
+		reconcile_pass.lacked += tally->lacked;
+		reconcile_pass.applied += tally->applied;
+		reconcile_pass.unkept += tally->unkept;
+		reconcile_pass.waiting += tally->waiting;
+		reconcile_pass.refused += tally->refused;
+		break;
+	case RECONCILE_LINES_IN:
+		if (err != FZN_RECONCILE_OK) {
+			say(FZN_ENTRY_WARNING, "reconcile", "conversations from %s: %s", pt->host, fzn_reconcile_err_str(err));
+			rp->part = RECONCILE_OVER;
+			break;
+		}
+		if (bt->applied || bt->waiting || bt->refused || bt->full)
+			say(bt->refused || bt->full ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
+			    "%zu line(s) from %s, %zu waiting for a key, %zu refused%s", bt->applied + bt->waiting, pt->host,
+			    bt->waiting, bt->refused, bt->full ? ", too many months to list" : "");
+		reconcile_pass.lines_lacked += bt->lacked;
+		reconcile_pass.lines_filed += bt->applied + bt->waiting;
+		reconcile_pass.lines_passed += bt->passed;
+		break;
+	case RECONCILE_LINES_OUT:
+		if (err != FZN_RECONCILE_OK) {
+			say(FZN_ENTRY_WARNING, "reconcile", "conversations to %s: %s", pt->host, fzn_reconcile_err_str(err));
+			rp->part = RECONCILE_OVER;
+			break;
+		}
+		if (bt->sent || bt->refused)
+			say(bt->refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
+			    "%zu line(s) pushed to %s, %zu refused there", bt->sent, pt->host, bt->refused);
+		reconcile_pass.lines_pushed += bt->sent;
+		break;
+	case RECONCILE_RECORDS_IN:
+		if (err != FZN_RECONCILE_OK)
+			say(FZN_ENTRY_WARNING, "reconcile", "records from %s: %s", pt->host, fzn_reconcile_err_str(err));
+		reconcile_pass.nothing += bt->nothing;
+		if (err == FZN_RECONCILE_OK && (bt->applied || bt->refused))
+			say(bt->refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
+			    "%zu record(s) taken from %s, %zu refused", bt->applied, pt->host, bt->refused);
+		break;
+	case RECONCILE_RECORDS_OUT:
+		if (err != FZN_RECONCILE_OK)
+			say(FZN_ENTRY_WARNING, "reconcile", "records to %s: %s", pt->host, fzn_reconcile_err_str(err));
+		else if (bt->sent || bt->refused)
+			say(bt->refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
+			    "%zu record(s) pushed to %s, %zu refused there", bt->sent, pt->host, bt->refused);
+		break;
+	case RECONCILE_LOGS_IN:
+		if (err != FZN_RECONCILE_OK)
+			say(FZN_ENTRY_WARNING, "log/copy", "logs from %s: %s", pt->host, fzn_reconcile_err_str(err));
+		else {
+			reconcile_pass.segments_taken += bt->applied;
+			reconcile_pass.segments_refused += bt->refused;
+		}
+		break;
+	case RECONCILE_LOGS_OUT:
+		if (err != FZN_RECONCILE_OK)
+			say(FZN_ENTRY_WARNING, "log/copy", "logs to %s: %s", pt->host, fzn_reconcile_err_str(err));
+		else
+			reconcile_pass.segments_pushed += bt->sent;
+		if (bt->unnamed_peer)
+			say(FZN_ENTRY_DEBUG, "node/rule-load", "logs pushed to %s counted for no rule: it runs a fuzznet "
+			    "from before that names none, and was pushed to as ever", pt->host);
+		else if (bt->named)
+			say(FZN_ENTRY_DEBUG, "node/rule-load", "%zu piece(s) of logs pushed to %s counted for the rules "
+			    "that took them there", bt->named, pt->host);
+		break;
+	case RECONCILE_PIECES_IN:
+		if (err != FZN_RECONCILE_OK)
+			say(FZN_ENTRY_WARNING, "log/copy", "pieces from %s: %s", pt->host, fzn_reconcile_err_str(err));
+		else
+			reconcile_pass.pieces_taken += bt->applied;
+		break;
+	case RECONCILE_PIECES_OUT:
+		if (err != FZN_RECONCILE_OK)
+			say(FZN_ENTRY_WARNING, "log/copy", "pieces to %s: %s", pt->host, fzn_reconcile_err_str(err));
+		else {
+			reconcile_pass.pieces_pushed += bt->sent;
+			reconcile_pass.pieces_refused += bt->refused;
+		}
+		break;
+	case RECONCILE_OVER:
+		rp->part = RECONCILE_OVER;
+		break;
+	}
+}
+
+/* THE NEXT EXCHANGE THAT APPLIES to the peer, from `rp->part`, begun: 1, or 0
+ * with none left. Entered. */
+static int reconcile_begin_part(struct reconcile_peer *rp)
+{
+	const struct pull_target *pt = rp->pt;
+
+	while (rp->part < RECONCILE_OVER) {
+		fzn_reconcile_err_t err = FZN_RECONCILE_OK;
+		int skip = 0;
+
+		/* THE GATE A PEER ASKING WOULD MEET, sec 569: the peer as this node serves it. */
+		rp->to.sender = pt->is_root_at ? node_apply.root : pt->node;
+		rp->to.holds = -1;
+		rp->gate.serves = serves_bucket;
+		rp->gate.ctx = &rp->to;
+		rp->gate.serves_item = NULL;
+		switch (rp->part) {
+		case RECONCILE_CLASSES:
+			reconcile_notes.file = notes_file;
+			reconcile_notes.ctx = &node_notes;
+			err = fzn_reconcile_round_begin(rp->rt, &node_apply, notes_on ? &reconcile_notes : NULL, &rp->tally);
+			break;
+		/* THEN THE CONVERSATIONS, by bucket (sec 564): a device away past
+		 * the journal's window is handed the lines it missed. After the
+		 * classes, so a member's chain is here before its lines. */
+		case RECONCILE_LINES_IN:
+			if (!messages_on || !messages_upgrade()) {
+				rp->part = RECONCILE_LINES_OUT;
+				skip = 1;
+				break;
+			}
+			memset(&rp->lines, 0, sizeof(rp->lines));
+			rp->lines.file = line_file;
+			rp->lines.wanted = line_wanted;
+			rp->lines.ctx = &line_rules;
+			rp->lines.passed_over = line_passed_over;
+			rp->lines.settled = &rounds_settled;
+			err = fzn_reconcile_buckets_begin(rp->rt, &node_messages.buckets, FZN_BUCKETS_MESSAGES, &rp->lines,
+			                                  &rp->bt);
+			break;
+		/* AND PUSHED, sec 569: what the peer lacks, for a peer that cannot
+		 * reach this node, through the gate a peer asking would meet. When
+		 * both reach each other each pull already brought it, so this costs
+		 * one listing. */
+		case RECONCILE_LINES_OUT:
+			rp->owed.kept = line_pushed;
+			rp->owed.ctx = &node_messages;
+			rp->owed.took_for = NULL;
+			err = fzn_reconcile_push_begin(rp->rt, &node_messages.buckets, FZN_BUCKETS_MESSAGES, &rp->gate, &rp->lines,
+			                               &rp->owed, &rp->bt);
+			break;
+		/* AND RECORDS, both ways, sec 814: every host's, from and to every
+		 * member. */
+		case RECONCILE_RECORDS_IN:
+			if (!node_records.b) {
+				rp->part = RECONCILE_RECORDS_OUT;
+				skip = 1;
+				break;
+			}
+			err = fzn_reconcile_buckets_begin(rp->rt, &records_store, FZN_BUCKETS_RECORDS, &records_filer, &rp->bt);
+			break;
+		case RECONCILE_RECORDS_OUT:
+			err = fzn_reconcile_push_begin(rp->rt, &records_store, FZN_BUCKETS_RECORDS, &rp->gate, &records_filer,
+			                               NULL, &rp->bt);
+			break;
+#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
+		/* AND LOGS, both ways, sec 571: what this host is served of the
+		 * peer's -- its own, or every source's with the retention
+		 * capability -- and what the peer may hold of this host's. NOT BY
+		 * ONE THAT LEAVES THE LOG DIRECTORY TO ANOTHER, sec 1993: the
+		 * keeper exchanges its segments and its copies. */
+		case RECONCILE_LOGS_IN:
+			if (!logs_ready || node_logs.kept_elsewhere) {
+				rp->part = RECONCILE_LOGS_OUT;
+				skip = 1;
+				break;
+			}
+			/* ONE WAY ONLY, in a test (the faults build alone), sec 2099: 1 fetches and
+			 * pushes nothing, 2 pushes and fetches nothing, so a copy's way is known. */
+			rp->route = FZN_TUNE("LOG_ROUTE", 0u, 2u);
+			if (rp->route == 2u) {
+				say(FZN_ENTRY_DEBUG, "log/copy", "logs from %s not fetched: this host only pushes them "
+				    "(FZN_TUNE_LOG_ROUTE)", pt->host);
+				skip = 1;
+				break;
+			}
+			err = fzn_reconcile_buckets_begin(rp->rt, &logs_store, FZN_BUCKETS_LOGS, &logs_filer, &rp->bt);
+			break;
+		case RECONCILE_LOGS_OUT:
+			if (rp->route == 1u) {
+				say(FZN_ENTRY_DEBUG, "log/copy", "logs to %s not pushed: this host only fetches them "
+				    "(FZN_TUNE_LOG_ROUTE)", pt->host);
+				skip = 1;
+				break;
+			}
+			/* EACH PIECE COUNTED FOR THE PEER'S RULE THAT TAKES IT, sec 2102. */
+			rp->for_rule.kept = NULL;
+			rp->for_rule.ctx = NULL;
+			rp->for_rule.took_for = logs_push_took;
+			err = fzn_reconcile_push_begin(rp->rt, &logs_store, FZN_BUCKETS_LOGS, &rp->gate, &logs_filer,
+			                               &rp->for_rule, &rp->bt);
+			break;
+		/* AND PIECES, sec 597: those placed on this host fetched, those
+		 * placed on the peer pushed, through the same gate -- by the
+		 * archive's keeper, sec 1993. */
+		case RECONCILE_PIECES_IN:
+			if (!pieces_ready || node_logs.kept_elsewhere) {
+				rp->part = RECONCILE_PIECES_OUT;
+				skip = 1;
+				break;
+			}
+			rp->to.sender = pt->pairing.node;
+			err = fzn_reconcile_buckets_begin(rp->rt, &logs_store, FZN_BUCKETS_PIECES, &pieces_filer, &rp->bt);
+			break;
+		case RECONCILE_PIECES_OUT:
+			rp->to.sender = pt->pairing.node;
+			err = fzn_reconcile_push_begin(rp->rt, &logs_store, FZN_BUCKETS_PIECES, &rp->gate, &pieces_filer, NULL,
+			                               &rp->bt);
+			break;
+#endif
+		default:
+			skip = 1;
+			break;
+		}
+		if (skip) {
+			rp->part++;
+			continue;
+		}
+		if (err == FZN_RECONCILE_OK)
+			return 1;
+		reconcile_part_over(rp, err);
+	}
+	return 0;
+}
+
+/* THE PEER'S EXCHANGES CARRIED ON with `reply`, NULL for none: 1 with its next
+ * request in `request` (`*len` bytes), 0 when all are over. Entered. */
+static int reconcile_go(struct reconcile_peer *rp, const uint8_t *reply, size_t reply_len, size_t *len)
+{
+	fzn_reconcile_err_t err = FZN_RECONCILE_OK;
+
+	while (rp->part < RECONCILE_OVER) {
+		if (fzn_reconcile_talk_step(rp->rt, reply, reply_len, rp->request, sizeof(rp->request), len, &err)) {
+			rp->type = *len > 1u ? rp->request[1] : 0u;
+			rp->sub = *len > 2u ? rp->request[2] : 0u;
+			rp->command = *len ? rp->request[0] : 0u;
+			rp->asked_len = *len;
+			reconcile_moved_asked(rp->type, rp->sub, *len);
+			/* NOT ASKED OF A PEER SILENT NOW, nor of one past its misses this
+			 * pass: no answer, as in turn (secs 726, 1492). */
+			if (silent_peer(rp->pt) || rp->missed >= FZND_PASS_MISSES) {
+				reply = NULL;
+				reply_len = 0;
+				continue;
+			}
+			return 1;
+		}
+		reply = NULL;
+		reply_len = 0;
+		reconcile_part_over(rp, err);
+		if (!reconcile_begin_part(rp))
+			break;
+	}
+	rp->part = RECONCILE_OVER;
+	return 0;
+}
+
+/* AN ANSWER TO THE PEER'S LAST REQUEST, or none: metered, and a miss counted
+ * and said as `peer_ask` says it. */
+static void reconcile_answered(struct reconcile_peer *rp, const uint8_t *reply, size_t reply_len)
+{
+	meter_answer(&rp->m, reply, reply_len);
+	reconcile_moved_answered(rp->type, rp->sub, reply ? reply_len : 0u);
+	if (rp->out) {
+		rp->out = 0;
+		reconcile_pass.out--;
+	}
+	if (reply)
+		return;
+	rp->missed++;
+	/* WHICH ASK, AND HOW LONG, sec 1492. */
+	say(FZN_ENTRY_DEBUG, "node", "%s did not answer a %zu-byte ask, command %u, in %llu ms%s", rp->pt->host,
+	    rp->asked_len, rp->command, (unsigned long long)(mono_ms() - rp->m.began),
+	    rp->missed >= FZND_PASS_MISSES ? "; not asked again this pass" : "");
+}
+
+/* EVERY EXCHANGE LEFT ENDED without asking: the peer passed over for the rest
+ * of the pass. */
+static void reconcile_drain(struct reconcile_peer *rp)
+{
+	size_t len = 0;
+
+	rp->missed = FZND_PASS_MISSES;
+	reconcile_enter(rp);
+	while (reconcile_go(rp, NULL, 0, &len))
+		;
+	reconcile_leave();
+}
+
+static void reconcile_peer_over(struct reconcile_peer *rp)
+{
+	const uint64_t now = mono_ms();
+
+	reconcile_pass.last_over_ms = now;
+	say(FZN_ENTRY_DEBUG, "reconcile", "reconciliation with %s port %ld over, %llu ms into the pass, %zu ask(s)",
+	    rp->pt->host, rp->pt->port, (unsigned long long)(now - reconcile_pass.began_ms), rp->asks);
+}
+
+/* ITS REQUEST LEFT: what the step set for it is put back. */
+static void reconcile_talk_sent(void *ctx)
+{
+	struct reconcile_peer *rp = ctx;
+
+	reconcile_leave();
+	rp->out = 1;
+	rp->asks++;
+	if (++reconcile_pass.out > reconcile_pass.most_out)
+		reconcile_pass.most_out = reconcile_pass.out;
+}
+
+static int reconcile_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request, size_t cap,
+                               size_t *request_len)
+{
+	struct reconcile_peer *rp = ctx;
+	const uint64_t began = mono_ms();
+	size_t len = 0;
+	int more;
+
+	reconcile_answered(rp, reply, reply_len);
+	reconcile_enter(rp);
+	more = reconcile_go(rp, reply, reply_len, &len) && len <= cap;
+	if (more) {
+		memcpy(request, rp->request, len);
+		*request_len = len;
+		meter_asked(&rp->m, len);
+	} else {
+		reconcile_leave();
+	}
+	reconcile_pass.own_ms += mono_ms() - began;
+	return more;
+}
+
+static void reconcile_talk_over(void *ctx)
+{
+	struct reconcile_peer *rp = ctx;
+
+	/* ENDED BY A REQUEST THAT COULD NOT LEAVE: the rest as for a silent peer. */
+	if (rp->part < RECONCILE_OVER)
+		reconcile_drain(rp);
+	reconcile_leave();
+	reconcile_peer_over(rp);
+	round_talk_over(NULL);
+}
+
+/* ONE PASS OF RECONCILIATION against every pull peer, sec 551: what the
+ * journal did not bring -- cut before this node saw it -- fetched from what
+ * the peer holds, every round, so a gap one peer leaves another fills. Each
+ * peer asked at once, sec 2116, the round waiting until all are over. */
+static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t now)
+{
+	size_t t;
+
+	memset(&reconcile_pass, 0, sizeof(reconcile_pass));
+	reconcile_pass.began_ms = mono_ms();
+	reconcile_pass.peers = npulls;
+	n_reconcile_peers = 0;
 	if (!node_apply.store || !node_apply.journal || !node_apply.root)
 		return;
 	{
@@ -8144,219 +8685,68 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 		}
 #endif
 	}
+	/* THE TALKS' CLAIMS, cleared for the pass: without them each peer's talk
+	 * fetches what it lacks, two of them perhaps the same. */
+	if (!reconcile_claims && !(reconcile_claims = fzn_reconcile_claims_new()))
+		say(FZN_ENTRY_WARNING, "reconcile", "no memory to note what each peer's reconciliation fetches: an object "
+		    "lacked from two peers may be fetched from both");
+	fzn_reconcile_claims_clear(reconcile_claims);
 	for (t = 0; t < npulls; t++) {
-		struct peer_asking asking = { &pulls[t].caller, now, pulls[t].host, &pulls[t], 0 };
-
-		fzn_reconcile_tally_t tally;
+		struct reconcile_peer *rp;
+		size_t len = 0;
 
 		if (silent_peer(&pulls[t]))
 			continue;
-
 		if (!peer_in_estate(&pulls[t])) {
-			foreign++;
+			reconcile_pass.foreign++;
 			continue;
 		}
-		filing_from = &pulls[t].caller.node;
-		memcpy(rounds_settled.peer, pulls[t].is_root_at ? node_apply.root : pulls[t].node, FZN_PUBKEY_LEN);
-		rounds_settled.now = now;
-		fzn_reconcile_err_t err = fzn_reconcile_round(&node_apply, notes_on ? &notes : NULL,
-		                                              counted_ask, &asking, reply, sizeof(reply),
-		                                              &tally);
-
-		if (err != FZN_RECONCILE_OK) {
-			say(FZN_ENTRY_WARNING, "reconcile", "the estate's state from %s: %s",
-			    pulls[t].host, fzn_reconcile_err_str(err));
+		if (n_reconcile_peers == FZND_ROUND_TARGETS_MAX)
+			break;
+		rp = &reconcile_peers[n_reconcile_peers];
+		if (!rp->rt && !(rp->rt = fzn_reconcile_talk_new(reconcile_claims))) {
+			say(FZN_ENTRY_WARNING, "reconcile", "no memory to reconcile with %s this round", pulls[t].host);
 			continue;
 		}
-		if (tally.applied || tally.refused || tally.full)
-			say(tally.refused || tally.full ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
-			    "%zu object(s) from %s, %zu refused, %zu class(es) too large to list",
-			    tally.applied, pulls[t].host, tally.refused, tally.full);
-		/* WHICH, sec 737: a refusal repeated every round said nothing of
-		 * what it refused. */
-		if (tally.refused_class)
-			say(FZN_ENTRY_DEBUG, "reconcile",
-			    "refused from %s port %ld: class %u, issuer %02x%02x%02x%02x, stream %lu, kind "
-			    "%#lx",
-			    pulls[t].host, pulls[t].port, (unsigned)tally.refused_class,
-			    tally.refused_issuer[0], tally.refused_issuer[1], tally.refused_issuer[2],
-			    tally.refused_issuer[3], (unsigned long)tally.refused_stream,
-			    (unsigned long)tally.refused_kind);
-		lacked += tally.lacked;
-		applied += tally.applied;
-		unkept += tally.unkept;
-		waiting += tally.waiting;
-		refused += tally.refused;
-		/* THEN THE CONVERSATIONS, by bucket (sec 564): a device away past
-		 * the journal's window is handed the lines it missed. After the
-		 * classes, so a member's chain is here before its lines. */
-		if (messages_on && messages_upgrade()) {
-			fzn_reconcile_filer_t lines = { line_file,         line_wanted, &line_rules,
-			                                NULL,              NULL,        NULL,
-			                                line_passed_over,  &rounds_settled, NULL, NULL };
-			fzn_reconcile_bucket_tally_t bt;
-
-			err = fzn_reconcile_buckets(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &lines,
-			                            counted_ask, &asking, reply, sizeof(reply), &bt);
-			if (err != FZN_RECONCILE_OK) {
-				say(FZN_ENTRY_WARNING, "reconcile", "conversations from %s: %s",
-				    pulls[t].host, fzn_reconcile_err_str(err));
-				continue;
-			}
-			if (bt.applied || bt.waiting || bt.refused || bt.full)
-				say(bt.refused || bt.full ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
-				    "%zu line(s) from %s, %zu waiting for a key, %zu refused%s",
-				    bt.applied + bt.waiting, pulls[t].host, bt.waiting, bt.refused,
-				    bt.full ? ", too many months to list" : "");
-			lines_lacked += bt.lacked;
-			lines_filed += bt.applied + bt.waiting;
-			lines_passed += bt.passed;
-			/* AND PUSHED, sec 569: what the peer lacks, for a peer that
-			 * cannot reach this node, through the gate a peer asking would
-			 * meet. When both reach each other each pull already brought it,
-			 * so this costs one listing. */
-			{
-				struct serving_to to = {
-					pulls[t].is_root_at ? node_apply.root : pulls[t].node, -1
-				};
-				fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
-
-				fzn_reconcile_sent_t owed = { line_pushed, &node_messages, NULL };
-
-				err = fzn_reconcile_push(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &gate,
-				                         &lines, &owed, counted_ask, &asking, reply, sizeof(reply),
-				                         &bt);
-				if (err != FZN_RECONCILE_OK) {
-					say(FZN_ENTRY_WARNING, "reconcile", "conversations to %s: %s",
-					    pulls[t].host, fzn_reconcile_err_str(err));
-					continue;
-				}
-				if (bt.sent || bt.refused)
-					say(bt.refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
-					    "%zu line(s) pushed to %s, %zu refused there", bt.sent,
-					    pulls[t].host, bt.refused);
-				lines_pushed += bt.sent;
-			}
+		n_reconcile_peers++;
+		rp->pt = &pulls[t];
+		rp->part = RECONCILE_CLASSES;
+		rp->now = now;
+		rp->began_ms = mono_ms();
+		rp->missed = 0;
+		rp->asks = 0;
+		rp->out = 0;
+		rp->ruled = 0;
+		rp->route = 0;
+		reconcile_pass.talks++;
+		reconcile_enter(rp);
+		if (!reconcile_begin_part(rp) || !reconcile_go(rp, NULL, 0, &len)) {
+			reconcile_leave();
+			reconcile_peer_over(rp);
+			continue;
 		}
-		/* AND RECORDS, both ways, sec 814: every host's, from and to every
-		 * member. */
-		if (node_records.b) {
-			struct serving_to to = {
-				pulls[t].is_root_at ? node_apply.root : pulls[t].node, -1
-			};
-			fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
-			fzn_reconcile_bucket_tally_t rt;
-
-			err = fzn_reconcile_buckets(&records_store, FZN_BUCKETS_RECORDS, &records_filer,
-			                            counted_ask, &asking, reply, sizeof(reply), &rt);
-			if (err != FZN_RECONCILE_OK)
-				say(FZN_ENTRY_WARNING, "reconcile", "records from %s: %s", pulls[t].host,
-				    fzn_reconcile_err_str(err));
-			nothing += rt.nothing;
-			if (err == FZN_RECONCILE_OK && (rt.applied || rt.refused))
-				say(rt.refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
-				    "%zu record(s) taken from %s, %zu refused", rt.applied, pulls[t].host,
-				    rt.refused);
-			err = fzn_reconcile_push(&records_store, FZN_BUCKETS_RECORDS, &gate,
-			                         &records_filer, NULL, counted_ask, &asking, reply,
-			                         sizeof(reply), &rt);
-			if (err != FZN_RECONCILE_OK)
-				say(FZN_ENTRY_WARNING, "reconcile", "records to %s: %s", pulls[t].host,
-				    fzn_reconcile_err_str(err));
-			else if (rt.sent || rt.refused)
-				say(rt.refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
-				    "%zu record(s) pushed to %s, %zu refused there", rt.sent,
-				    pulls[t].host, rt.refused);
-		}
-#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
-		/* AND LOGS, both ways, sec 571: what this host is served of the
-		 * peer's -- its own, or every source's with the retention
-		 * capability -- and what the peer may hold of this host's. */
-		/* NOT BY ONE THAT LEAVES THE LOG DIRECTORY TO ANOTHER, sec 1993: the
-		 * keeper exchanges its segments and its copies. */
-		if (logs_ready && !node_logs.kept_elsewhere) {
-			struct serving_to to = {
-				pulls[t].is_root_at ? node_apply.root : pulls[t].node, -1
-			};
-			fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
-			fzn_reconcile_bucket_tally_t lt;
-			/* ONE WAY ONLY, in a test (the faults build alone), sec 2099: 1 fetches and
-			 * pushes nothing, 2 pushes and fetches nothing, so a copy's way is known. */
-			const unsigned long route = FZN_TUNE("LOG_ROUTE", 0u, 2u);
-
-			if (route == 2u) {
-				say(FZN_ENTRY_DEBUG, "log/copy", "logs from %s not fetched: this host only pushes them "
-				    "(FZN_TUNE_LOG_ROUTE)", pulls[t].host);
-			} else {
-				err = fzn_reconcile_buckets(&logs_store, FZN_BUCKETS_LOGS, &logs_filer, counted_ask,
-				                            &asking, reply, sizeof(reply), &lt);
-				if (err != FZN_RECONCILE_OK)
-					say(FZN_ENTRY_WARNING, "log/copy", "logs from %s: %s", pulls[t].host,
-					    fzn_reconcile_err_str(err));
-				else {
-					segments_taken += lt.applied;
-					segments_refused += lt.refused;
-				}
-			}
-			if (route == 1u) {
-				say(FZN_ENTRY_DEBUG, "log/copy", "logs to %s not pushed: this host only fetches them "
-				    "(FZN_TUNE_LOG_ROUTE)", pulls[t].host);
-			} else {
-				/* EACH PIECE COUNTED FOR THE PEER'S RULE THAT TAKES IT, sec 2102. */
-				const fzn_reconcile_sent_t for_rule = { NULL, NULL, logs_push_took };
-
-				err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_LOGS, &gate, &logs_filer, &for_rule,
-				                         counted_ask, &asking, reply, sizeof(reply), &lt);
-				if (err != FZN_RECONCILE_OK)
-					say(FZN_ENTRY_WARNING, "log/copy", "logs to %s: %s", pulls[t].host,
-					    fzn_reconcile_err_str(err));
-				else
-					segments_pushed += lt.sent;
-				if (lt.unnamed_peer)
-					say(FZN_ENTRY_DEBUG, "node/rule-load", "logs pushed to %s counted for no rule: it runs a fuzznet "
-					    "from before that names none, and was pushed to as ever", pulls[t].host);
-				else if (lt.named)
-					say(FZN_ENTRY_DEBUG, "node/rule-load", "%zu piece(s) of logs pushed to %s counted for the rules "
-					    "that took them there", lt.named, pulls[t].host);
-			}
-		}
-		/* AND PIECES, sec 597: those placed on this host fetched, those
-		 * placed on the peer pushed, through the same gate -- by the
-		 * archive's keeper, sec 1993. */
-		if (pieces_ready && !node_logs.kept_elsewhere) {
-			struct serving_to to = { pulls[t].pairing.node, -1 };
-			fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
-			fzn_reconcile_bucket_tally_t pt;
-
-			err = fzn_reconcile_buckets(&logs_store, FZN_BUCKETS_PIECES, &pieces_filer,
-			                            counted_ask, &asking, reply, sizeof(reply), &pt);
-			if (err != FZN_RECONCILE_OK)
-				say(FZN_ENTRY_WARNING, "log/copy", "pieces from %s: %s", pulls[t].host,
-				    fzn_reconcile_err_str(err));
-			else
-				pieces_taken += pt.applied;
-			err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_PIECES, &gate, &pieces_filer,
-			                         NULL, counted_ask, &asking, reply, sizeof(reply), &pt);
-			if (err != FZN_RECONCILE_OK)
-				say(FZN_ENTRY_WARNING, "log/copy", "pieces to %s: %s", pulls[t].host,
-				    fzn_reconcile_err_str(err));
-			else {
-				pieces_pushed += pt.sent;
-				pieces_refused += pt.refused;
-			}
-		}
-#endif
+		if (talk_start_told(&rp->talk, &rp->m, rp->pt, now, reconcile_talk_step, reconcile_talk_over,
+		                    reconcile_talk_sent, rp, rp->request, sizeof(rp->request), len))
+			continue;
+		/* NOT SENT: no answer, as in turn, and the rest of the pass not asked. */
+		rp->missed++;
+		say(FZN_ENTRY_DEBUG, "node", "%s did not answer a %zu-byte ask, command %u: it could not be sent; not "
+		    "asked again this pass", rp->pt->host, len, (unsigned)rp->request[0]);
+		reconcile_drain(rp);
+		reconcile_peer_over(rp);
 	}
+}
+
+/* THE PASS OVER, every peer's: said as the pass in turn said it, and how much
+ * at once it asked. */
+static void reconcile_settle(void)
+{
 	filing_from = NULL;
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
-	if (pieces_taken || pieces_pushed || pieces_refused)
-		say(pieces_refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "log/copy",
-		    "pieces of archived segments: %zu taken, %zu pushed, %zu refused there",
-		    pieces_taken, pieces_pushed, pieces_refused);
-#else
-	(void)pieces_taken;
-	(void)pieces_pushed;
-	(void)pieces_refused;
+	if (reconcile_pass.pieces_taken || reconcile_pass.pieces_pushed || reconcile_pass.pieces_refused)
+		say(reconcile_pass.pieces_refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "log/copy",
+		    "pieces of archived segments: %zu taken, %zu pushed, %zu refused there", reconcile_pass.pieces_taken,
+		    reconcile_pass.pieces_pushed, reconcile_pass.pieces_refused);
 #endif
 	/* EVERY PASS THAT RAN SAYS SO, at debug, as the trim's and the cut's do. */
 	say(FZN_ENTRY_DEBUG, "reconcile",
@@ -8364,8 +8754,22 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 	    "%zu applied, %zu waiting, %zu refused; lines %zu lacked, %zu filed, %zu month(s) "
 	    "passed over, %zu pushed; segments %zu taken, %zu refused, %zu pushed; %zu object(s) already "
 	    "replaced here, %zu record(s) listed there and gone",
-	    npulls, foreign, lacked, applied, waiting, refused, lines_lacked, lines_filed,
-	    lines_passed, lines_pushed, segments_taken, segments_refused, segments_pushed, unkept, nothing);
+	    reconcile_pass.peers, reconcile_pass.foreign, reconcile_pass.lacked, reconcile_pass.applied,
+	    reconcile_pass.waiting, reconcile_pass.refused, reconcile_pass.lines_lacked, reconcile_pass.lines_filed,
+	    reconcile_pass.lines_passed, reconcile_pass.lines_pushed, reconcile_pass.segments_taken,
+	    reconcile_pass.segments_refused, reconcile_pass.segments_pushed, reconcile_pass.unkept,
+	    reconcile_pass.nothing);
+	/* HOW MUCH AT ONCE, sec 2116: the peers asked together, the most requests
+	 * out at one time, how long until the last was over, and its own work among
+	 * the waits. */
+	say(FZN_ENTRY_DEBUG, "reconcile",
+	    "reconciliation asked %zu peer(s) at once, %zu request(s) out together at most; the last over %llu ms "
+	    "into the pass, %llu ms of it its own work; %zu fetch(es) left to another peer's",
+	    reconcile_pass.talks, reconcile_pass.most_out,
+	    (unsigned long long)(reconcile_pass.last_over_ms > reconcile_pass.began_ms
+	                                 ? reconcile_pass.last_over_ms - reconcile_pass.began_ms
+	                                 : 0u),
+	    (unsigned long long)reconcile_pass.own_ms, fzn_reconcile_claims_passed(reconcile_claims));
 	reconcile_moved_say();
 	if (n_held_back || held_back_dropped)
 		say(FZN_ENTRY_DEBUG, "reconcile",
@@ -63747,9 +64151,16 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					break;
 				case ROUND_RECONCILE:
 #ifdef FZN_RECORD_STORE_FILE_ON
-					answering_local = 1;
-					reconcile_estate(pulls, npulls, round_now);
-					answering_local = 0;
+					/* Every peer at once, the round waiting. sec 2116. */
+					reconcile_start(pulls, npulls, round_now);
+#endif
+					break;
+				case ROUND_RECONCILE_SETTLE:
+#ifdef FZN_RECORD_STORE_FILE_ON
+					reconcile_settle();
+					/* ITS CONVERSATIONS' OWN WORK, done while the round waited on them. */
+					if (plan == round_plan || held_at)
+						round_parts_own_in_wait(ROUND_RECONCILE, reconcile_pass.own_ms);
 #endif
 					break;
 				case ROUND_ROUTING:
