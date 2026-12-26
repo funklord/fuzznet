@@ -104282,8 +104282,13 @@ again on demand (`node/rule_budget.h`, the judging alone; the daemon reads and w
   retention passes still apply it, so a suspended keep keeps.
 - **A device may not write the estate's settings**: one that suspends a rule says it in the same
   alarm at ERROR and holds it here alone; a host that may -- a root, an admin -- takes it up for
-  the estate when it reads that alarm (`auto by HOST`), unless the rule is kept running or lets
-  go as that host holds it. Once the estate's word stands the device's own hold goes, so a
+  the estate when it reads that alarm (`auto by HOST`) **only where its own judgement agrees**:
+  the rule past its budget in that host's own measured day, or another host besides the device
+  saying it heavy in its own alarm -- the part of the estate's sum it can see
+  (`fzn_rule_budget_confirms`). Otherwise the rule runs on and the person is told, the alarm
+  `fzn.rule.untaken.ID.HOST` (WARNING) naming the device and the rule, said while the device's
+  word stands and the estate's does not. Never taken up: a rule kept running or that lets go as
+  that host holds it. Once the estate's word stands the device's own hold goes, so a
   resume anywhere is its too; a device asked to resume what the estate suspended says whose it
   is. A resume restarts the rule's hour, so it is not suspended again at the next judging.
 - **Evaluated**: `list rule-evaluate [FROM]` weighs every retention rule in force by sec 2069's
@@ -104319,11 +104324,21 @@ up); a suspension that lets go of what the rule holds (that is removing it, the 
 **Not yet:** only log copies carry their rule (sec 2068), so only they are stopped by a
 suspension; records, messages, named files and catalog pulls are judged once they are counted.
 A push carries no rule, so a pusher is not stopped by the receiver's suspension, though the
-receiver's own copies are. The estate's rules window (sec 1872) carries no load. Whether a
-device's word should be taken up by a root at all, or a root's judgement should be its own, is
-the holder's to say; built as the first.
+receiver's own copies are. The estate's rules window (sec 1872) carries no load. A root
+does not gather the estate's sums itself (rejected above), so a rule heavy only summed across
+hosts, and on none alone, is not taken up from a device's word; the person has the device's
+alarm and `rule-evaluate --estate`.
 
-**Tests:** `rule_budget_test`: the measures from a row; heavy past a budget and not at it, the
+*Decided 2026-12-26* (by the coordinating session of the integration, not the holder, whose to
+overturn it is) whether a device's word is taken up as it stands: no, a root's judgement is its
+own. Security: a device stolen, or wrong, that suspends a rule alone would otherwise stop it on
+every host -- a backup's retention among them -- by one alarm. The device's own hold stays on the
+device; the estate's word needs a host that may write it to see the load itself, or a second host
+to say so.
+
+**Tests:** `rule_budget_test`: the measures from a row; a device's lone suspension confirmed by this
+host's own day past a budget (not at it, not by the hour's pace alone, never with no budget) or
+by another host saying it heavy, and by nothing else; heavy past a budget and not at it, the
 measure furthest past named; nothing suspended with `over` 0 or no budget; ten times for `after`
 suspends, a second short does not, a judging under it starts again, a resume restarts it; a
 prune, a drop policy and a rule kept running never suspended. `tool/live_rule_budget.py`: a, B's
@@ -104336,7 +104351,8 @@ it fails at a: "list rule-budget answered 'unsupported'". `retention_view_test`:
 opens, the heavy rule first with its load, budget and weight; Suspend, Resume, Keep running sent;
 a prune's refusal said. `settings_local` vectors for ops 158 to 162; `rpc_probe` holds the three
 calls to the binary leg. Sabotage: `rule-budget-never-heavy`, `rule-budget-suspends-at-once`,
-`rule-budget-resume-not-restarted`, `rule-budget-spares-nothing` (rule_budget_test),
+`rule-budget-resume-not-restarted`, `rule-budget-spares-nothing`, `rule-budget-takes-up-any-word`
+(rule_budget_test),
 `retention-view-load-not-evaluated` (retention_view_test), `daemon-auto-suspend-off`,
 `daemon-device-suspension-not-taken-up`, `daemon-prune-suspended-by-hand` and
 `daemon-suspended-still-fetches` (live_rule_budget c and d), each applied by hand and caught. The

@@ -38588,7 +38588,7 @@ SABOTAGES = [
 	(
 		"daemon-device-suspension-not-taken-up",
 		"node/daemon.c",
-		"\t\t(void)fzn_node_alarms_each(&node_alarms, rule_adopt_one, &a);\n",
+		"\t\trule_adopt(force, n_force, &budget);\n",
 		"\t\t;\n",
 		"a device's suspension of a rule too heavy stays its own, and no root takes it up for the estate; make livecheck's live_rule_budget c -- sec 2081",
 	),
@@ -38605,6 +38605,13 @@ SABOTAGES = [
 		"\trefresh();\n\tevaluate_now();\n}\n",
 		"\trefresh();\n}\n",
 		"the view opens with nothing said of what each rule costs; retention_view_test -- sec 2081",
+	),
+	(
+		"rule-budget-takes-up-any-word",
+		"node/rule_budget.c",
+		"\tif (others_heavy)\n\t\treturn 1;\n",
+		"\tif (1 || others_heavy)\n\t\treturn 1;\n",
+		"a root takes up any device's lone suspension for the estate, so a stolen device stops a backup's rule everywhere; rule_budget_test's confirms checks -- sec 2081",
 	),
 ]
 

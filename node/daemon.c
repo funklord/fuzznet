@@ -49582,49 +49582,147 @@ static int rule_hold_write(const uint8_t id[FZN_RULE_ID_LEN], int suspend, const
 
 /* A HOST THAT SUSPENDED A RULE HERE ALONE, sec 2081 -- a device that may not write the estate's
  * settings -- says so in its alarm, `fzn.rule.heavy.ID` at ERROR, which every host holds. A host
- * that may write them takes it up for the estate, unless the rule is kept running or lets go as
- * this host holds it; one that may not finds its write refused and leaves it. */
-struct rule_adopt {
-	const struct rule_force *force;
-	size_t n_force;
-	int tried, took;
+ * that may write them takes it up for the estate only where its OWN judgement agrees: the rule
+ * past its budget in this host's own day, or another host besides the device saying it heavy
+ * (`fzn_rule_budget_confirms`). A device alone, stolen or wrong, would otherwise stop a rule --
+ * a backup's among them -- on every host. Where it does not agree the rule runs on and the person
+ * is told, `fzn.rule.untaken.ID.HOST`, naming the device and the rule. Never taken up: a rule kept
+ * running, or one that lets go as this host holds it. */
+#define RULE_UNTAKEN_MAX 16u
+struct rule_heard {
+	uint8_t id[FZN_RULE_ID_LEN];
+	uint8_t host[FZN_NODE_ALARM_ID_LEN];
+	int alone; /* at ERROR: suspended there alone */
+	char text[160];
 };
+struct rule_adopt {
+	struct rule_heard *rows;
+	size_t n, cap;
+};
+/* THE SUSPENSIONS NOT TAKEN UP at the last walk, said again at every pass until the next. */
+static struct rule_heard rule_untaken[RULE_UNTAKEN_MAX];
+static size_t rule_untaken_n;
 
 static void rule_adopt_one(void *ctx, const fzn_node_alarm_t *x)
 {
 	static const char prefix[] = "fzn.rule.heavy.";
 	struct rule_adopt *a = ctx;
-	uint8_t id[FZN_RULE_ID_LEN];
-	char why[48], err[96];
-	size_t k;
+	struct rule_heard *h;
 
-	if (x->level != FZN_NODE_ALARM_ERROR || strncmp(x->subject, prefix, sizeof(prefix) - 1u) != 0
+	if ((x->level != FZN_NODE_ALARM_ERROR && x->level != FZN_NODE_ALARM_WARNING)
+	    || strncmp(x->subject, prefix, sizeof(prefix) - 1u) != 0
 	    || strlen(x->subject) != sizeof(prefix) - 1u + FZN_RULE_ID_HEX
-	    || !fzn_rule_id_parse(x->subject + sizeof(prefix) - 1u, FZN_RULE_ID_HEX, id)
-	    || (contact_id && !memcmp(x->host, contact_id->pubkey, FZN_NODE_ALARM_ID_LEN))
-	    || rule_ids_has(&rule_holds.suspended, id) || rule_kept_running(id) || a->tried > 4)
+	    || (contact_id && !memcmp(x->host, contact_id->pubkey, FZN_NODE_ALARM_ID_LEN)))
 		return;
-	for (k = 0; k < a->n_force; k++)
-		if (!memcmp(a->force[k].id, id, FZN_RULE_ID_LEN) && fzn_rule_budget_spares(&a->force[k].rule))
+	if (a->n == a->cap) {
+		size_t cap = a->cap ? a->cap * 2u : 16u;
+		struct rule_heard *grown = realloc(a->rows, cap * sizeof(*grown));
+
+		if (!grown)
 			return;
-	a->tried++;
-	(void)snprintf(why, sizeof(why), "auto by %02x%02x%02x%02x", x->host[0], x->host[1], x->host[2], x->host[3]);
-	if (!node_settings.estate
-	    || fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)err,
-	                                   (size_t)snprintf(err, sizeof(err), RULE_SUSPENDED_KEY "%s", x->subject + sizeof(prefix) - 1u),
-	                                   1, (const uint8_t *)why, strlen(why))
-	               != FZN_NODE_SETTINGS_OK) {
-		say(FZN_ENTRY_DEBUG, "node/rule-budget", "%02x%02x%02x%02x suspended the rule %s alone; this host may not "
-		    "suspend it for the estate", x->host[0], x->host[1], x->host[2], x->host[3], x->subject + sizeof(prefix) - 1u);
-		return;
+		a->rows = grown;
+		a->cap = cap;
 	}
-	a->took++;
-	rule_holds.stale = 1;
-	journal_pushed = 1;
-	news_round_due = 1;
-	say(FZN_ENTRY_WARNING, "node/rule-budget", "the rule %s suspended for the estate, as %02x%02x%02x%02x suspended it "
-	    "there alone for its load: %s", x->subject + sizeof(prefix) - 1u, x->host[0], x->host[1], x->host[2], x->host[3],
-	    x->text);
+	h = &a->rows[a->n];
+	if (!fzn_rule_id_parse(x->subject + sizeof(prefix) - 1u, FZN_RULE_ID_HEX, h->id))
+		return;
+	memcpy(h->host, x->host, sizeof(h->host));
+	h->alone = x->level == FZN_NODE_ALARM_ERROR;
+	(void)snprintf(h->text, sizeof(h->text), "%s", x->text);
+	a->n++;
+}
+
+/* OTHER HOSTS' ALARMS walked for lone suspensions: each taken up for the estate, or kept running
+ * and told of, as this host's own judgement says. */
+static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn_rule_budget_t *budget)
+{
+	struct rule_adopt a = { NULL, 0, 0 };
+	fzn_setting_rank_t rank;
+	size_t i, j, k, tried = 0;
+	int may;
+
+	(void)fzn_node_alarms_each(&node_alarms, rule_adopt_one, &a);
+	rule_untaken_n = 0;
+	may = contact_id && node_settings.estate
+	      && fzn_node_apply_rank(&node_apply, contact_id->pubkey, FZN_SCOPE_ESTATE, node_settings.estate, &rank) == 1;
+	for (i = 0; i < a.n && tried < 5u; i++) {
+		const struct rule_heard *h = &a.rows[i];
+		const fzn_rule_load_row_t *row;
+		fzn_rule_measured_t own;
+		char hex[FZN_RULE_ID_HEX + 1u], key[sizeof(RULE_SUSPENDED_KEY) + FZN_RULE_ID_HEX], why[48];
+		size_t others = 0;
+		int spares = 0;
+
+		if (!h->alone || rule_ids_has(&rule_holds.suspended, h->id) || rule_kept_running(h->id))
+			continue;
+		for (k = 0; k < n_force; k++)
+			if (!memcmp(force[k].id, h->id, FZN_RULE_ID_LEN) && fzn_rule_budget_spares(&force[k].rule))
+				spares = 1;
+		if (spares)
+			continue;
+		fzn_rule_id_hex(h->id, hex);
+		if (!may) {
+			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%02x%02x%02x%02x suspended the rule %s alone; this host may not "
+			    "suspend it for the estate", h->host[0], h->host[1], h->host[2], h->host[3], hex);
+			continue;
+		}
+		/* WHO ELSE SAYS IT HEAVY: hosts other than the one that suspended it, and this one. */
+		for (j = 0; j < a.n; j++)
+			if (j != i && !memcmp(a.rows[j].id, h->id, FZN_RULE_ID_LEN)
+			    && memcmp(a.rows[j].host, h->host, FZN_NODE_ALARM_ID_LEN) != 0)
+				others++;
+		row = fzn_rule_load_get(&rule_load, h->id);
+		if (row)
+			fzn_rule_budget_measure(row, wall_clock(), &own);
+		tried++;
+		if (!fzn_rule_budget_confirms(row ? &own : NULL, budget, others)) {
+			say(FZN_ENTRY_WARNING, "node/rule-budget", "%02x%02x%02x%02x suspended the rule %s alone for its load, "
+			    "and this host does not take it up for the estate: the rule is %s here in its own day, and no other "
+			    "host says it heavy; it runs on, and the person is told: %s", h->host[0], h->host[1], h->host[2],
+			    h->host[3], hex, row ? "within its budget" : "not counted", h->text);
+			if (rule_untaken_n < RULE_UNTAKEN_MAX)
+				rule_untaken[rule_untaken_n++] = *h;
+			continue;
+		}
+		(void)snprintf(why, sizeof(why), "auto by %02x%02x%02x%02x", h->host[0], h->host[1], h->host[2], h->host[3]);
+		(void)snprintf(key, sizeof(key), RULE_SUSPENDED_KEY "%s", hex);
+		if (fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)key,
+		                                strlen(key), 1, (const uint8_t *)why, strlen(why))
+		    != FZN_NODE_SETTINGS_OK) {
+			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%02x%02x%02x%02x suspended the rule %s alone; this host's "
+			    "write of the estate's word was refused", h->host[0], h->host[1], h->host[2], h->host[3], hex);
+			continue;
+		}
+		rule_holds.stale = 1;
+		journal_pushed = 1;
+		news_round_due = 1;
+		say(FZN_ENTRY_WARNING, "node/rule-budget", "the rule %s suspended for the estate, as %02x%02x%02x%02x suspended "
+		    "it there alone for its load and this host %s: %s", hex, h->host[0], h->host[1], h->host[2], h->host[3],
+		    others ? "hears another host say it heavy" : "finds it past its budget in its own day", h->text);
+	}
+	free(a.rows);
+}
+
+/* THE SUSPENSIONS NOT TAKEN UP, said in every pass while they stand. */
+static void rule_untaken_alarms(void)
+{
+	size_t i;
+
+	for (i = 0; i < rule_untaken_n; i++) {
+		const struct rule_heard *h = &rule_untaken[i];
+		char hex[FZN_RULE_ID_HEX + 1u], subject[sizeof("fzn.rule.untaken.") + FZN_RULE_ID_HEX + 1u + 8u];
+
+		if (rule_ids_has(&rule_holds.suspended, h->id))
+			continue;
+		fzn_rule_id_hex(h->id, hex);
+		(void)snprintf(subject, sizeof(subject), "fzn.rule.untaken.%s.%02x%02x%02x%02x", hex, h->host[0], h->host[1],
+		               h->host[2], h->host[3]);
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+		                         "the device %02x%02x%02x%02x suspended the rule %s for its load, and this host does "
+		                         "not see it past its budget: it runs on everywhere else. Suspend it with "
+		                         "`rule-suspend` if it is too heavy, or look at that device if it is not yours: %s",
+		                         h->host[0], h->host[1], h->host[2], h->host[3], hex, h->text);
+	}
 }
 
 /* THE RULES JUDGED, in the alarms' pass: each rule counted here against the budget, heavy said in
@@ -49644,17 +49742,16 @@ static void rule_budget_alarms(void)
 		n_force = rules_in_force(force);
 		forced_ms = mono ? mono : 1u;
 	}
-	/* ANOTHER HOST'S SUSPENSION, taken up for the estate where this host may. */
+	rule_budget_now(&budget);
+	/* ANOTHER HOST'S SUSPENSION, taken up for the estate where this host may and agrees. */
 	if (!adopted_ms || mono < adopted_ms || mono - adopted_ms >= RULE_ADOPT_EVERY_MS) {
-		struct rule_adopt a = { force, n_force, 0, 0 };
-
 		adopted_ms = mono ? mono : 1u;
 		rule_holds_read();
-		(void)fzn_node_alarms_each(&node_alarms, rule_adopt_one, &a);
+		rule_adopt(force, n_force, &budget);
 	}
+	rule_untaken_alarms();
 	if (!rule_load.n)
 		return;
-	rule_budget_now(&budget);
 	for (i = 0; i < rule_load.n; i++) {
 		const fzn_rule_load_row_t *row = &rule_load.rows[i];
 		char hex[FZN_RULE_ID_HEX + 1u], subject[sizeof("fzn.rule.heavy.") + FZN_RULE_ID_HEX], a[32], b[32], tail[200];

@@ -118,6 +118,16 @@ int fzn_rule_budget_judge(fzn_rule_watches_t *w, const uint8_t id[FZN_RULE_ID_LE
                           const fzn_rule_measured_t *m, const fzn_rule_budget_t *budget, int suspended,
                           int may_suspend, uint64_t now_s, fzn_rule_verdict_t *out);
 
+/* WHETHER ANOTHER HOST'S LONE SUSPENSION IS TAKEN UP for the estate, sec
+ * 2081: a root or an admin takes up a device's word only where its own
+ * judgement of the rule agrees -- its OWN day past the budget on a measure
+ * that has one, or `others_heavy` hosts besides the one that suspended it
+ * saying the rule heavy in their own alarms, the part of the estate's sum
+ * this host can see. A device alone, stolen or wrong, stops nothing
+ * estate-wide; where this answers 0 the rule runs on and the person is told.
+ * `own` NULL where this host counts nothing for the rule. */
+int fzn_rule_budget_confirms(const fzn_rule_measured_t *own, const fzn_rule_budget_t *budget, size_t others_heavy);
+
 /* 1 for a retention rule that lets go -- a prune, a drop policy, a thin --
  * which its load never suspends: stopping it makes the load grow. */
 int fzn_rule_budget_spares(const struct fzn_retain_rule *r);

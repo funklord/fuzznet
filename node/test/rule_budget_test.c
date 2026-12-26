@@ -173,12 +173,41 @@ static void test_never_suspended(void)
 	fzn_rule_watches_free(&w);
 }
 
+/* A DEVICE'S LONE SUSPENSION TAKEN UP only where this host's own judgement
+ * agrees: its own day past a budget, or another host saying it heavy. */
+static void test_confirms(void)
+{
+	fzn_rule_measured_t own;
+	fzn_rule_budget_t none;
+
+	memset(&own, 0, sizeof(own));
+	memset(&none, 0, sizeof(none));
+	CHECK(!fzn_rule_budget_confirms(NULL, &BUDGET, 0), "a rule this host counts nothing for is not taken up on a device's word");
+	CHECK(!fzn_rule_budget_confirms(&own, &BUDGET, 0), "nor one this host counts nothing of in a day");
+	own.day[FZN_RULE_MOVED] = 1000u;
+	own.day[FZN_RULE_KEPT] = 5000u;
+	own.day[FZN_RULE_HELD] = 2000000u;
+	CHECK(!fzn_rule_budget_confirms(&own, &BUDGET, 0), "nor one at its budget on every measure, not past it");
+	own.hour[FZN_RULE_MOVED] = 1000000u;
+	CHECK(!fzn_rule_budget_confirms(&own, &BUDGET, 0), "nor by an hour's pace this host's day does not hold");
+	own.day[FZN_RULE_KEPT] = 5001u;
+	CHECK(fzn_rule_budget_confirms(&own, &BUDGET, 0), "a day past one budget here confirms it");
+	own.day[FZN_RULE_KEPT] = 0u;
+	own.day[FZN_RULE_HELD] = 2000001u;
+	CHECK(fzn_rule_budget_confirms(&own, &BUDGET, 0), "the time held as well");
+	CHECK(!fzn_rule_budget_confirms(&own, &none, 0), "but no budget is never past");
+	memset(&own, 0, sizeof(own));
+	CHECK(fzn_rule_budget_confirms(&own, &BUDGET, 1), "another host besides the device saying it heavy confirms it");
+	CHECK(fzn_rule_budget_confirms(NULL, &BUDGET, 2), "even where this host counts nothing for it");
+}
+
 int main(void)
 {
 	test_measures();
 	test_heavy_warns();
 	test_suspends_when_sustained();
 	test_never_suspended();
+	test_confirms();
 	if (failures) {
 		printf("rule_budget_test: %d of %d checks failed\n", failures, checks);
 		return 1;

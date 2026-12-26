@@ -172,3 +172,17 @@ int fzn_rule_budget_spares(const struct fzn_retain_rule *r)
 		return 0;
 	return r->kind == FZN_RETAIN_PRUNE || r->kind == FZN_RETAIN_THIN || (r->kind == FZN_RETAIN_POLICY && r->drop);
 }
+
+int fzn_rule_budget_confirms(const fzn_rule_measured_t *own, const fzn_rule_budget_t *budget, size_t others_heavy)
+{
+	int k;
+
+	if (others_heavy)
+		return 1;
+	if (!own || !budget)
+		return 0;
+	for (k = 0; k < FZN_RULE_MEASURES; k++)
+		if (budget->day[k] && own->day[k] > budget->day[k])
+			return 1;
+	return 0;
+}
