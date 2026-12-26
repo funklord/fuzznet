@@ -1469,7 +1469,10 @@ int fzn_node_settings_carried(const fzn_node_settings_t *ns, const uint8_t *key,
  * of the user's other devices with the version it is known to hold -- the
  * one in force when its position on the setter's estate stream covers the
  * record that carried it, else 0 -- and when this node last heard its
- * position. A device never heard reads 0, so it shows as behind. */
+ * position. A device never heard reads 0, so it shows as behind; and so
+ * does one whose last digest came before the setter first set anything of
+ * the estate's, whose position on that stream was not kept (sec 2093),
+ * until it next talks. */
 static size_t list_holders(const fzn_node_settings_t *ns, const uint8_t *at, size_t left,
                            char *reply, size_t cap)
 {

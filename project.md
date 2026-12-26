@@ -104966,14 +104966,18 @@ node's longer row read by its front. `settings_local` vectors for the two shapes
 `rule-evaluated-by-unsaid` (live d), and
 `rpc-evaluated-old-row-unread` (rpc_test).
 
-## 2093. Reconciliation by sums, 2026-12-26 {#class-by-sums}
+## 2093. Reconciliation by sums, the rules read on a change, and the siblings' positions for the setters alone, 2026-12-26 {#class-by-sums}
 
 Status:  settled 2026-12-26
 Decides: class-by-sums
 
-**Why.** Sec 2075 left reconciliation (sec 551) the largest cost that grows with the estate,
-measured at 300 hosts (the holder's goal, 2026-12-25: estates of hundreds of machines, some 1000
-hosts): 1152-1265 KiB of a member's 1205-1694 a round.
+**Why.** Sec 2075 left three costs that grow with the estate, measured at 300 hosts (the
+holder's goal, 2026-12-25: estates of hundreds of machines, some 1000 hosts): reconciliation
+(sec 551) was 1152-1265 KiB of a member's 1205-1694 a round; `remote_admin`, asked of every
+remote request served, read the estate's rules (`rules_read`) once a second, a walk of every
+setting twice -- 64 per cent of a member's instructions; and `list setting-holders`' copy of each
+sibling's position on every estate stream (sec 811, sec 2066) was the estate's square, some 8 MB
+a daemon at a thousand hosts.
 
 **A class by sums** (`node/reconcile.c`, messages 22-24 of `node/reconcile_wire.situ`): a
 holdings class whose digest differs was listed whole, every id of it, though two hosts' classes
@@ -104986,21 +104990,51 @@ the ids of those buckets alone; what follows -- the objects asked, applied, refu
 was. Sums that all agree list nothing. A host from before, answering the sums in words, is listed
 whole in the same round, as ever; what a host answers to the old messages is unchanged.
 
+**The rules read on a change** (`rules_unmoved` in the daemon): `rules_read` still looks at most
+once a second, but reads again only where something the rules are read from has moved: the
+store's stamps of the settings, grants, root changes and admin confirmations (a setter's standing
+is judged by them), the revocations' generation, the estate, this host's key -- or a rule that
+waits its time (sec 1936) is due. A store that cannot say where a slot stands (stamp 0) is read
+each second as before, and anything else the rules hang on by once a minute
+(`RULES_READ_AGAIN_MS`). Said at debug each time they are read, with how often they were found
+standing.
+
+**The siblings' positions for the setters alone** (decided by the holder, 2026-12-25, as sec 2066
+left it to them): a sibling's digest keeps a position only on the estate stream of a key that set
+an estate setting standing here -- the only positions `list setting-holders` asks. The setters
+are read again where the settings' stamp has moved and five seconds have passed. The cost the
+holder accepted: a setter new since a sibling's last digest has no position kept for that
+sibling, which reads as behind until they next talk (`node/settings.h` says so of the verb).
+
 **Seen by message:** the daemon counts what each reconciliation message moved, by its type and
 class or kind, and says it at debug at a pass's end; `tool/scale_estate.py` reads it and reports
 asks, KiB asked and KiB answered a member a round by message (`reconcile_by_message`), so the
 next measurement at 300 says which message a round's reconciliation is.
 
-*Rejected:* a class's ids sorted and compared by ranges -- the bucket sums need no sort and
-match the journal's and members' shape (sec 2075).
+*Rejected:* reading the rules on a notification from each writer of the settings -- the writers
+are many (journal, reconcile, local verbs, rrpc) and a missed one would leave the rules stale
+with nothing to show it, where the stamps are the store's own; keeping every sibling's position
+on every stream for exactness -- the holder chose the linear cost; a class's ids sorted and
+compared by ranges -- the bucket sums need no sort and match the journal's and members' shape.
 
 **Tests.** `reconcile_test` `test_a_class_by_sums`: A holds 201 settings, B 200 of them; B's
 round sums the class, finds one bucket differing, lists fewer than 40 ids and takes the one; a
 host answering the sums in words is listed whole (202 ids) and the same difference by sums costs
-under a quarter of those bytes; level, nothing is summed or listed. Sabotage:
-`class-sums-never-asked`, `class-sums-every-bucket-differs`, `class-sums-one-bucket`,
-`class-sums-older-host-refused` (reconcile_test).
+under a quarter of those bytes; level, nothing is summed or listed. `tool/live_rules_read.py`
+(in `livecheck-faults`): three machines of one estate; (a) M1 runs M2's verbs twice a second for
+20 s and M2 reads the rules at most twice (here: 40 requests, 1 read); (b) a rule added at M1 is
+read at M2 at its next request once held, the reads before found standing (3 reads, 19
+standing); (c) 1500 settings written at M2 each read back as written, which holds sec 2075's
+memo of the settings' hashes to comparing its inputs whole; (d) a sibling's digest naming three
+estate streams keeps M2's positions on the one setter's alone.
 
-**Left:** measured at 300 hosts it is not -- the ml350 was loaded, and the run is
-`tool/scale_estate.py` at 300 on an idle NAS: whether reconciliation falls from most of a round,
-and which message is left, `reconcile_by_message` will say.
+Sabotage: `class-sums-never-asked`, `class-sums-every-bucket-differs`, `class-sums-one-bucket`,
+`class-sums-older-host-refused` (reconcile_test); `rules-read-every-second`,
+`rules-read-blind-to-settings`, `settings-memo-slot-alone`, `estate-setter-everyone`
+(live_rules_read); `reach-rows-never-rebuilt`, `reach-rows-past-the-way` (live_fetch_serving,
+sec 2075's index of the reach table by address, which had none).
+
+**Left:** measured at 300 hosts it is not -- the ml350 was loaded, and the run is the
+coordinator's (`tool/scale_estate.py` at 300 on an idle NAS): whether reconciliation falls from
+most of a round, and which message is left, `reconcile_by_message` will say. Resident memory at
+300 (75 MiB in sec 2075) with the setters' positions alone, the same run.

@@ -27,7 +27,10 @@
  *                                     value as SCOPE,ABOUT,KEY,RANK,VERSION,VALUE
  *     list setting-holders KEY [FROM] ok VERSION FROM SHOWN MORE, then each of
  *                                     the user's other devices as
- *                                     HOST,HELD,AT (sec 811)
+ *                                     HOST,HELD,AT (sec 811); a device whose
+ *                                     last digest came before KEY's setter set
+ *                                     anything of the estate's reads as
+ *                                     behind until it next talks (sec 2093)
  *
  * SCOPE is `estate`, `host` (this node) or `host=KEYHEX` (another node, which
  * takes an admin's or a root's standing). RANK is `root`, `admin` or `host`.
@@ -86,7 +89,9 @@ typedef struct fzn_node_settings {
 	 * i'th one's host key, its position on (`issuer`, `stream`) as its last
 	 * digest told this node (0 when it named none), and when that digest
 	 * came, ms (0: never heard). 0 past the last. NULL answers the verb
-	 * unsupported. */
+	 * unsupported. The daemon keeps a position only on the estate stream
+	 * of a host that set an estate setting held when the digest came (sec
+	 * 2093): of any other, 0. */
 	int (*sibling_at)(void *ctx, size_t i, const uint8_t issuer[FZN_PUBKEY_LEN],
 	                  uint32_t stream, uint8_t host[FZN_PUBKEY_LEN], uint64_t *received,
 	                  uint64_t *heard_ms);

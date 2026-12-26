@@ -8294,7 +8294,14 @@ static size_t n_journal_talks;
  * in an estate of 31, some 190 MB a host at a thousand. The verb reads only
  * the estate stream, so a sibling keeps a position a host, by the host's
  * place in one table of issuers every sibling shares: 8 bytes, where a
- * digest's position on every stream was 48. */
+ * digest's position on every stream was 48.
+ *
+ * AND ONLY THE ISSUERS THAT SET AN ESTATE SETTING HELD NOW, sec 2093: the
+ * verb asks a device's position on a setting's setter's stream, and nobody
+ * else's; a position a host for every sibling was still the estate's square,
+ * some 8 MB a daemon at a thousand hosts. A setter new since a sibling's last
+ * digest has no position kept for that sibling, which reads as behind until
+ * they next talk. */
 static struct sibling_heard {
 	uint8_t key[FZN_PUBKEY_LEN];
 	uint64_t at_ms;
@@ -8368,14 +8375,77 @@ static size_t heard_issuer(const uint8_t issuer[FZN_PUBKEY_LEN], int add)
 	return n_heard_issuers++;
 }
 
+/* THE ESTATE'S SETTERS: every key that set an estate setting standing here,
+ * ascending, read again where the settings have moved and at least
+ * ESTATE_SETTERS_EVERY_MS since -- or each time, where the store cannot say. */
+#define ESTATE_SETTERS_EVERY_MS 5000u
+static struct {
+	uint8_t (*keys)[FZN_PUBKEY_LEN];
+	size_t n, cap;
+	uint64_t stamp, read_ms;
+	int short_of; /* memory, so some are missing: said once */
+} estate_setters;
+
+static void estate_setter_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	(void)ctx;
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || !node_settings.estate || memcmp(s->about, node_settings.estate, FZN_PUBKEY_LEN) != 0)
+		return;
+	if (estate_setters.n == estate_setters.cap) {
+		const size_t cap = estate_setters.cap ? 2u * estate_setters.cap : 16u;
+		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(estate_setters.keys, cap * sizeof(*more));
+
+		if (!more) {
+			if (!estate_setters.short_of)
+				say(FZN_ENTRY_WARNING, "journal", "no memory for the estate's setters past %zu: the siblings' "
+				                                  "positions on the rest's streams are not kept, and read as behind",
+				    estate_setters.n);
+			estate_setters.short_of = 1;
+			return;
+		}
+		estate_setters.keys = more;
+		estate_setters.cap = cap;
+	}
+	memcpy(estate_setters.keys[estate_setters.n++], s->setter, FZN_PUBKEY_LEN);
+}
+
+static void estate_setters_read(void)
+{
+	const uint64_t now = mono_ms() ? mono_ms() : 1u;
+	const uint64_t stamp = node_settings.store && node_settings.store->stamp
+	                               ? node_settings.store->stamp(node_settings.store->ctx, FZN_PERSIST_SETTING)
+	                               : 0u;
+	size_t i, kept = 0;
+
+	if (estate_setters.read_ms && ((stamp && stamp == estate_setters.stamp) || now < estate_setters.read_ms + ESTATE_SETTERS_EVERY_MS))
+		return;
+	estate_setters.n = 0;
+	estate_setters.stamp = stamp;
+	estate_setters.read_ms = now;
+	(void)fzn_node_settings_each(&node_settings, estate_setter_kept, NULL);
+	/* EACH ONCE, in order, so a digest's issuer is found by halves. */
+	qsort(estate_setters.keys, estate_setters.n, sizeof(*estate_setters.keys), key_order);
+	for (i = 0; i < estate_setters.n; i++)
+		if (!kept || memcmp(estate_setters.keys[kept - 1u], estate_setters.keys[i], FZN_PUBKEY_LEN) != 0)
+			memmove(estate_setters.keys[kept++], estate_setters.keys[i], FZN_PUBKEY_LEN);
+	estate_setters.n = kept;
+}
+
+static int estate_setter(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return estate_setters.n && bsearch(key, estate_setters.keys, estate_setters.n, sizeof(*estate_setters.keys), key_order);
+}
+
 static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exchange_digest_t *d)
 {
 	struct sibling_heard *h = NULL;
 	uint64_t *received = NULL;
-	size_t i, n = 0;
+	size_t i, n = 0, named = 0, kept = 0;
 
 	if (d->n != d->total)
 		return;
+	estate_setters_read();
 	for (i = 0; i < n_siblings_heard; i++)
 		if (memcmp(siblings_heard[i].key, key, FZN_PUBKEY_LEN) == 0)
 			h = &siblings_heard[i];
@@ -8394,7 +8464,7 @@ static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exc
 		memcpy(h->key, key, FZN_PUBKEY_LEN);
 	}
 	for (i = 0; i < d->n; i++)
-		if (d->theirs[i].stream == FZN_NODE_JOURNAL_STREAM
+		if (d->theirs[i].stream == FZN_NODE_JOURNAL_STREAM && estate_setter(d->theirs[i].issuer)
 		    && heard_issuer(d->theirs[i].issuer, 1) == (size_t)-1) {
 			say(FZN_ENTRY_WARNING, "journal", "no room to keep a sibling's positions on "
 			    "the estate streams: its last ones kept, %zu issuer(s) known",
@@ -8409,12 +8479,20 @@ static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exc
 	/* AS A DIGEST NAMING ONE TWICE WAS READ BEFORE, the last it names. */
 	for (i = 0; i < d->n; i++)
 		if (d->theirs[i].stream == FZN_NODE_JOURNAL_STREAM) {
-			size_t at = heard_issuer(d->theirs[i].issuer, 0);
+			size_t at;
 
+			named++;
+			if (!estate_setter(d->theirs[i].issuer))
+				continue;
+			at = heard_issuer(d->theirs[i].issuer, 0);
 			received[at] = d->theirs[i].received;
+			kept++;
 			if (at + 1u > n)
 				n = at + 1u;
 		}
+	say(FZN_ENTRY_DEBUG, "journal", "a sibling's positions kept on %zu of the %zu estate stream(s) its digest named, "
+	                                "those of the estate's %zu setter(s)",
+	    kept, named, estate_setters.n);
 	free(h->received);
 	h->received = received;
 	h->n = n;
@@ -47547,6 +47625,55 @@ static int rules_default(void)
 	return rules_default_said(&said);
 }
 
+/* WHAT THE RULES WERE LAST READ FROM, sec 2093: read once a second, the walk
+ * of every setting twice was 64 per cent of a member's work at 300 hosts, asked
+ * of every remote request served. Now read again only where something they are
+ * read from has moved: the settings, the grants, root changes and
+ * confirmations a setter's standing is judged by, the revocations, the estate,
+ * this host's key -- or a rule that waits its time (sec 1936) is due. A store
+ * that cannot say where a slot stands (stamp 0) is read each second as before,
+ * and anything else they hang on by once a minute. */
+#define RULES_READ_AGAIN_MS 60000u
+static const fzn_persist_slot_t rules_read_slots[] = { FZN_PERSIST_SETTING, FZN_PERSIST_GRANT, FZN_PERSIST_ROOT_CHANGE,
+	                                               FZN_PERSIST_ADMIN_CONFIRM };
+static struct {
+	uint64_t stamps[sizeof(rules_read_slots) / sizeof(rules_read_slots[0])];
+	uint64_t revocations, whole_ms;
+	uint8_t estate[FZN_PUBKEY_LEN], self[FZN_PUBKEY_LEN];
+	size_t reads, kept; /* how often read, and how often what was read stood */
+} rules_from;
+
+/* 1 where nothing the rules are read from has moved since `rules_from` was taken, 0 where it has; either way
+ * `rules_from` is now. */
+static int rules_unmoved(uint64_t now)
+{
+	const fzn_persist_ops_t *store = node_settings.store;
+	int same = rules_here.read_ms && now < rules_from.whole_ms + RULES_READ_AGAIN_MS
+	           && !(heard_cells.next_ms && now >= heard_cells.next_ms);
+	uint8_t estate[FZN_PUBKEY_LEN] = { 0 }, self[FZN_PUBKEY_LEN] = { 0 };
+	uint64_t revocations = fzn_revocation_generation(node_apply.revocations);
+	size_t i;
+
+	for (i = 0; i < sizeof(rules_read_slots) / sizeof(rules_read_slots[0]); i++) {
+		const uint64_t stamp = store && store->stamp ? store->stamp(store->ctx, rules_read_slots[i]) : 0u;
+
+		same = same && stamp && stamp == rules_from.stamps[i];
+		rules_from.stamps[i] = stamp;
+	}
+	if (node_settings.estate)
+		memcpy(estate, node_settings.estate, FZN_PUBKEY_LEN);
+	if (routing_self)
+		memcpy(self, routing_self, FZN_PUBKEY_LEN);
+	same = same && revocations == rules_from.revocations && !memcmp(estate, rules_from.estate, sizeof(estate))
+	       && !memcmp(self, rules_from.self, sizeof(self));
+	rules_from.revocations = revocations;
+	memcpy(rules_from.estate, estate, sizeof(estate));
+	memcpy(rules_from.self, self, sizeof(self));
+	if (!same)
+		rules_from.whole_ms = now;
+	return same;
+}
+
 static void rules_read(void)
 {
 	const uint64_t now = mono_ms();
@@ -47555,6 +47682,13 @@ static void rules_read(void)
 
 	if (rules_here.read_ms && now < rules_here.read_ms + 1000u)
 		return;
+	/* NOTHING THEY ARE READ FROM HAS MOVED: what was read stands, looked at again in a second. */
+	if (rules_unmoved(now)) {
+		rules_here.read_ms = now ? now : 1u;
+		rules_from.kept++;
+		return;
+	}
+	rules_from.reads++;
 	/* A NEW ESTATE: what it holds is old to this host. */
 	if (node_settings.estate && memcmp(heard_cells.estate, node_settings.estate, FZN_PUBKEY_LEN) != 0) {
 		memcpy(heard_cells.estate, node_settings.estate, FZN_PUBKEY_LEN);
@@ -47587,6 +47721,10 @@ static void rules_read(void)
 	members_here.n = 0;
 	(void)fzn_node_settings_each(&node_settings, member_kept, NULL);
 	heard_cells.ready = node_settings.estate != NULL;
+	say(FZN_ENTRY_DEBUG, "node/visit", "the estate's rules read: %zu rule(s) and %zu member(s) of its groups reach this "
+	                                   "machine; read %zu time(s), and %zu time(s) found standing as nothing they are "
+	                                   "read from had moved",
+	    rules_here.n, members_here.n, rules_from.reads, rules_from.kept);
 }
 
 /* THE MOST the estate's rules give `who` here of `what`, "" for everything; with `who`
