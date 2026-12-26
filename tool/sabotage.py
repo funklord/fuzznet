@@ -38613,6 +38613,27 @@ SABOTAGES = [
 		"\tif (1 || others_heavy)\n\t\treturn 1;\n",
 		"a root takes up any device's lone suspension for the estate, so a stolen device stops a backup's rule everywhere; rule_budget_test's confirms checks -- sec 2081",
 	),
+	(
+		"thread-binary-answer-shared",
+		"local/rpc_binary.c",
+		"\tstatic FZN_PER_THREAD uint8_t buf[2u * FZN_LOCAL_BINARY_MAX + 4u];\n",
+		"\tstatic uint8_t buf[2u * FZN_LOCAL_BINARY_MAX + 4u];\n",
+		"two threads read their binary answers into one buffer and are given each other's; rpc_threads_test, threadcheck -- sec 2090",
+	),
+	(
+		"thread-procedure-request-shared",
+		"local/rpc.c",
+		"\tstatic FZN_PER_THREAD uint8_t body[FZN_LOCAL_BINARY_MAX], req[FZN_LOCAL_BINARY_MAX];\n",
+		"\tstatic uint8_t body[FZN_LOCAL_BINARY_MAX], req[FZN_LOCAL_BINARY_MAX];\n",
+		"two threads build their procedure calls in one room and one is sent the other's arguments; rpc_threads_test, threadcheck -- sec 2090",
+	),
+	(
+		"thread-room-unfreed",
+		"local/rpc.c",
+		"\tkept(c, heap_gone, room);\n\treturn *at;\n",
+		"\treturn *at;\n",
+		"a thread's room on the heap outlives the thread, one a view's job; sancheck only, LeakSanitizer over rpc_threads_test -- sec 2090",
+	),
 ]
 
 

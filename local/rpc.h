@@ -28,6 +28,16 @@ extern "C" {
  * socket and a line back -- and reads the answer into `out`. FZN_RPC_OK, or the
  * failure's code with `c->error` saying why in words: the node's own where it
  * gave some, otherwise what went wrong getting an answer at all.
+ *
+ * FROM SEVERAL THREADS, sec 2090: each thread calls on a handle of its own,
+ * and then any call may be made from any thread at once -- every room a call
+ * writes, a request built or an answer read, is its thread's own
+ * (local/per_thread.h), and what a thread keeps on the heap between calls is
+ * freed as it ends. ONE HANDLE used from two threads at once is the caller's
+ * to serialize: its error, its reply and its answerer are its own. The
+ * program's log (fzn_rpc_log_to) is set before a thread asks. The node's
+ * command line, fzn_node_cli_main, and the address book's and calendar's
+ * readers in pim/ are a program's, called from one thread.
  */
 /* Answers a node's request in place of a socket: `reply` takes the reply line
  * and `*reply_len` its length, as fuzznetd would send it. For what must reach
@@ -101,7 +111,8 @@ typedef struct fzn_rpc_call {
 void fzn_rpc_init(fzn_rpc_t *c);
 /* THE PROGRAM'S LOG for every client made from here on, the widgets' own among
  * them, which no caller reaches to set one by one; NULL for none, as it is until
- * told. A client's own `log` may be set to another after. */
+ * told. A client's own `log` may be set to another after. Set as the program
+ * starts, before a thread makes a client: it is the one setting all share. */
 void fzn_rpc_log_to(void (*log)(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text),
                     void *ctx);
 
@@ -124,10 +135,8 @@ int fzn_rpc_object_get(fzn_rpc_t *c, const char *name, fzn_rpc_object_t *out, in
  * FZN_RPC_ERR_UNKNOWN_MSG_TYPE for no such procedure, or a node from before
  * the binary call, whose text `call` is the caller's to ask.
  *
- * ONE CALL AT A TIME PER PROCESS (sec 1418): this call builds its request in
- * static room, and every binary call's answer is read into the static buffer
- * of `fzn_rpc_binary`, so two threads calling at once overwrite each other.
- * A program calling from several threads serializes its calls. */
+ * From several threads, each on a handle of its own, as every call (sec 2090):
+ * its request and its answer are built and read in its thread's own room. */
 #define FZN_RPC_PROCEDURE_NAME_MAX 32u
 int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_t args_len, uint8_t *out,
                       size_t cap, size_t *out_len);

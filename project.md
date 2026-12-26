@@ -75641,7 +75641,8 @@ links this archive or `daemon-lib`, not both: they share objects.
 `fzn_rpc_procedure` builds its request in static room and every binary
 call reads its answer into `fzn_rpc_binary`'s static buffer; a program
 calling from several threads serializes its calls. Said in
-`local/rpc.h` beside the call.
+`local/rpc.h` beside the call. *Superseded by sec 2090*: each thread on a
+handle of its own may call at once.
 
 **Tests:** `make client-link-check` passes: "a client of its own linked
 and ran: -21 the node is not running -- nothing answers there".
@@ -104363,3 +104364,80 @@ asks stayed still either way; c now reads what A was asked for it too.
 day against a byte; c, suspended alone at B two seconds after suspension was switched on, at a
 pace of 0.4 to 0.9 MB a day, and taken up by A within the next pass; the evaluation of three
 rules took 1 to 73 ms.
+
+## 2090. The typed client from several threads: every room a call writes is its thread's own, 2026-12-26 {#client-threads}
+
+Status:  settled 2026-12-26
+Decides: client-threads
+
+**What failed** (fuzzypickles, 2026-12-26). Two threads, each asking its own node
+`fzn_rpc_status` 2000 times at once: 19 failed and 42 of 4000 were answered OK with the other
+node's key. `fzn_rpc_binary` read every binary answer into one static buffer, and some 150
+other statics in the client -- requests built (`fzn_rpc_procedure`'s, `machine_req_body`),
+listings held between pages, rooms an answer is copied into -- were shared the same way. Sec
+1418 had said one call at a time per process, but our own views broke it: `estate_tree`,
+`retention_view` and `pair_view` each ask on a `std::thread` while the window goes on asking.
+Each of them already gives the thread a client of its own (`fzn_gui_rpc_init` on a fresh
+handle), so the fault was the library's, not the views'.
+
+**Decided (the coordinator):** the client is safe for calls from several threads on separate
+handles. One handle used from two threads at once stays the caller's to serialize -- its error,
+its reply room and its answerer are one -- as `local/rpc.h` now says, and `fzn_rpc_log_to` is
+set before a thread asks. The node's command line (`fzn_node_cli_main`, `cli/node_cli.c`, 15 MB
+of statics) and the address book's and calendar's readers in `pim/` are a program's and are
+called from one thread; they are in the archive and not in `RPC_LINK_OBJS`, and stay shared.
+
+**How.** `local/per_thread.h` defines `FZN_PER_THREAD`, `_Thread_local` unless a target
+defines `FZN_NO_THREAD_LOCAL`, when each is shared as before. Every writable static in the
+objects a view links (`RPC_LINK_OBJS`) is `static FZN_PER_THREAD`: 158, in `local/rpc.c`,
+`rpc_binary.c`, `rpc_media.c`, `call_sound.c`, `search/filter.c`, `search/words.c`,
+`node/contact_card.c`, `node/contact_devices.c`, `node/trusted.c` and `sticker/pack.c`. Seven
+stay shared on purpose: the program's log and its context, the key that frees a thread's heap
+(three), and `contact/contact.c`'s hook a program sets once. Found from the objects, not the
+source: `make threadcheck` (`tool/thread_check.py`, part of `make test`) reads `objdump -t` of
+every object in `RPC_LINK_OBJS` and refuses a symbol in `.bss` or `.data` not on its list.
+
+- **What a thread keeps on the heap is freed as it ends.** Listings held between calls
+  (a peer, group, notes or library listing's rows, the group members' reply, the water's
+  orders) are each thread's now, so a view's job thread would leave a copy behind every job.
+  Each is named once a thread to `kept()`, and a `pthread_key_t` destructor releases them as
+  the thread ends. The program's first thread is not: its last as long as the program.
+- **The large rooms are on the heap, not in thread-local storage**: a checklist's items
+  (`node_item_t[128]`, 134 kB, five sites), a pack's stickers (311 kB, two), the sharers' keys
+  and names (266 kB) and a log entry's text (135 kB). `thread_room()` makes each at the
+  thread's first call that needs it, zeroed, kept to its end. A program linking the client as
+  a shared library -- fuzzypickles' Android build -- has its thread-local block allocated and
+  zeroed whole for each thread that touches it; these would have been 1.6 of its 2.1 MB. It is
+  559 kB now, the largest `sticker/pack.c`'s two 68 kB entries.
+- **What thread-local storage costs an executable, measured** (glibc 2.41, the ml350): twenty
+  threads each with a 2 MB `_Thread_local` array, one byte of it written, raised the resident
+  set by nothing measurable (1672 kB against 1724 kB), and 800 threads made and joined in turn
+  the same; the pages a thread never writes are never given.
+- **For a consumer:** `local/per_thread.h` is installed and in the manifest, as the sources it
+  builds include it, and `tool/consumer_check.c` includes it; `make client-flags` names
+  `-pthread`, the key being POSIX threads', which glibc before 2.34 keeps apart.
+
+*Rejected:* a lock around every call -- the views ask off the window's thread so that a slow
+node does not stop it, and one lock would make each wait on the other again; the rooms on the
+handle -- `fzn_rpc_t` is on callers' stacks, and 2 MB more each would overflow them; every
+large room on the heap per call -- some hundred sites with a `free` on every return path, where
+a thread's own room needs one line at each.
+
+**Tests.** `local/test/rpc_threads_test` (in `make test`): two threads, each on a handle
+answered by a node of its own in process, which pauses after reading the request and after
+writing the answer; 2000 status calls and 2000 procedure calls each, every one to carry its own
+node's key or its own arguments, then a call that keeps a room on the heap. At master it fails
+every run: of 2000 a thread, 237 to 468 status calls failed and 334 to 684 were answered with
+the other's key; procedures alike. Now 0. `tool/live_threads.py` (in `livecheck`) runs it at
+two running fuzznetd of two users, 2000 status calls each: at master 27 and 40, then 38 and 37,
+answered with the other's key and 6, then 2, failed; now 0. `make tsancheck` builds it under
+ThreadSanitizer (`SANITIZE=thread`, its own tree) and runs it: no race reported. Under
+`sancheck`, LeakSanitizer holds the freeing at a thread's end. The embedded profile builds.
+
+Sabotage: `thread-binary-answer-shared` (rpc_threads_test, 424 and 468 crossed; threadcheck
+names `buf.0`), `thread-procedure-request-shared` (rpc_threads_test, 363 and 336 procedures
+answered with the other's arguments; threadcheck), `thread-room-unfreed` (sancheck only:
+LeakSanitizer, 622624 bytes in 2 allocations), each applied by hand and seen to fail.
+
+**Left:** the `cli/` and `pim/` statics above, should a view come to call them from a thread;
+`contact/contact.c`'s hook and the program's log are set once by contract, not by lock.

@@ -1,6 +1,7 @@
 /* Words as every search reads them, sec 1287: lifted from the sticker
  * matcher, sec 1272. */
 #include "words.h"
+#include "../local/per_thread.h"
 
 #include <string.h>
 
@@ -206,7 +207,7 @@ int fzn_search_common_word(const char *w, size_t n)
 
 unsigned fzn_search_score(const fzn_search_words_t *q, const char *text, size_t text_len)
 {
-	static fzn_search_words_t t;
+	static FZN_PER_THREAD fzn_search_words_t t;
 	size_t i, j, telling = 0, found = 0, run = 0, best_run = 0, prev = 0;
 	unsigned score = 0;
 	int all_common = 1;

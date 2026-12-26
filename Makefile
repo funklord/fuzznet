@@ -121,6 +121,14 @@ CFLAGS  := -Og -g -fsanitize=address,undefined -fno-omit-frame-pointer \
 LSAN_OPTIONS ?= suppressions=$(CURDIR)/tool/lsan.supp:print_suppressions=0
 export LSAN_OPTIONS
 endif
+# SANITIZE=thread, ThreadSanitizer, for the client called from threads, sec
+# 2090: `tsancheck` builds local/test/rpc_threads_test so, apart, and runs it.
+# Not for the suite, whose programs are one thread each.
+ifeq ($(SANITIZE),thread)
+CFLAGS  := -Og -g -fsanitize=thread -fno-omit-frame-pointer
+TSAN_OPTIONS ?= halt_on_error=1:exitcode=66
+export TSAN_OPTIONS
+endif
 # Split, because generated and vendored sources need one half and not the
 # other. CFLAGS_WARN is about OUR source; everything else in CFLAGS is about
 # the BUILD -- architecture, optimisation level, sanitizers, a sysroot.
@@ -432,6 +440,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h \
+             local/per_thread.h \
              cli/node_cli.h cli/deploy.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/sent_smaller.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/rule_load.h node/rule_budget.h node/sync_load.h node/schema.h node/auth.h node/challenge_mschap.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/ages.h node/drafts.h node/visited.h node/backup_file.h node/clocks_binary.h \
@@ -528,7 +537,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              claim/test/claim_test.c claim/test/claim_walk_test.c \
              record/test/store_test.c \
              qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/voice_test.c media/test/voice_decode_test.c media/test/placeless_test.c \
-             local/test/rpc_test.c local/test/call_sound_test.c \
+             local/test/rpc_test.c local/test/rpc_threads_test.c local/test/call_sound_test.c \
              blob/test/blob_test.c blob/test/levels_test.c ratchet/test/ratchet_test.c \
              ratchet/test/ratchet_fuzz.c session/test/session_fuzz.c \
              prekey/test/prekey_test.c prekey/test/prekey_fuzz.c \
@@ -679,6 +688,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/media/test/picture_print_test \
              $(BUILD_DIR)/media/test/voice_test $(BUILD_DIR)/media/test/voice_decode_test $(BUILD_DIR)/media/test/placeless_test \
              $(BUILD_DIR)/local/test/rpc_test \
+             $(BUILD_DIR)/local/test/rpc_threads_test \
              $(BUILD_DIR)/local/test/call_sound_test \
              $(BUILD_DIR)/location/test/geo_test \
              $(BUILD_DIR)/net/test/own_address_test \
@@ -4118,6 +4128,17 @@ $(BUILD_DIR)/local/test/rpc_test: $(BUILD_DIR)/local/test/rpc_test.o $(RPC_OBJS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS_GC) -o $@
 
+# TWO THREADS, EACH CALLING ITS OWN NODE AT ONCE, sec 2090: the whole client
+# archive, as a program calling from threads links it, and the node's
+# procedure answerer as its scripted nodes' own. `tool/live_threads.py` runs it
+# at two running nodes as well. The objects before the archive: flog's, which
+# every test names (below) and the archive holds too, are then the ones linked,
+# where the archive's first had them defined twice on the NAS.
+$(BUILD_DIR)/local/test/rpc_threads_test: $(BUILD_DIR)/local/test/rpc_threads_test.o $(BUILD_DIR)/node/rrpc_binary.o \
+                                          $(BUILD_DIR)/libfuzznet-client.a
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(filter-out %.a,$^) $(filter %.a,$^) $(LDFLAGS_GC) -pthread -o $@ $(if $(PNG_ON),$(JPEG_LIBS)) -lm
+
 # AND AGAINST A RUNNING NODE: the same client linked into a probe that
 # `livecheck` runs at a fresh host's fuzznetd (tool/live_rpc.py), so the
 # grammar the client reads is the one the daemon speaks.
@@ -7046,7 +7067,12 @@ $(BUILD_DIR)/libfuzznet-client.a: $(RPC_LINK_OBJS) $(CLIENT_LIB_EXTRA) $(MONO_OB
 	@rm -f $@
 	$(AR) rcs $@ $(sort $(filter %.o,$^))
 
-.PHONY: client-lib client-flags client-link-check
+.PHONY: client-lib client-flags client-link-check threadcheck
+# EVERY STATIC A CALL WRITES, ITS THREAD'S OWN, sec 2090: read from the
+# objects a view links, so one a macro or a generated file declares is not
+# missed. Part of `test`, with local/test/rpc_threads_test beside it.
+threadcheck: $(RPC_LINK_OBJS)
+	@python3 tool/thread_check.py $(RPC_LINK_OBJS)
 client-lib: $(BUILD_DIR)/libfuzznet-client.a
 
 # `fuzznet`, THE NODE'S COMMAND LINE under fuzznet's own name (sec 1583): the
@@ -7099,7 +7125,7 @@ $(YEAR_PROBE): $(BUILD_DIR)/tool/year_probe.o $(BUILD_DIR)/libfuzznet-client.a
 
 client-flags:
 	@echo "FZN_CLIENT_CFLAGS=-I$(abspath .) -I$(abspath wire/generated)"
-	@echo "FZN_CLIENT_LIBS=$(abspath $(BUILD_DIR)/libfuzznet-client.a) $(LDFLAGS_GC) -lm"
+	@echo "FZN_CLIENT_LIBS=$(abspath $(BUILD_DIR)/libfuzznet-client.a) $(LDFLAGS_GC) -pthread -lm"
 	@echo "FZN_CLIENT_VOICE_LIBS=$(MEDIA_DECODE_LIBS)"
 	@echo "FZN_CLIENT_PICTURE_LIBS=$(JPEG_LIBS)"
 
@@ -7682,7 +7708,7 @@ $(BUILD_DIR)/chunk/test/agreement_test: $(BUILD_DIR)/chunk/test/agreement_test.o
 # after a plain build appears to pass either way.
 # ctcheck runs first because it is about the library rather than the tests, and
 # because a failure there is more interesting than any assertion below it.
-test: codegencheck runtests
+test: codegencheck runtests threadcheck
 
 # The suite without the codegen gate, which exists for ONE caller.
 #
@@ -8401,6 +8427,17 @@ arrangements:
 	@$(if $(QR_DECODE_ON),$(MAKE) --no-print-directory -s manifest FZN_GUI=0 | grep -q '^backend qr/decode.c ' \
 		|| { echo "arrangements: with no GUI the manifest names no recogniser"; exit 1; },echo "arrangements: no quirc here, so no recogniser to name")
 
+# TWO THREADS CALLING AT ONCE UNDER ThreadSanitizer, sec 2090: a race on any
+# room the client writes is reported, whether or not it crossed an answer in
+# this run. Its own tree, as sancheck's.
+.PHONY: tsancheck
+tsancheck:
+	@test -n "$(BUILD_DIR)" || { echo "BUILD_DIR is empty; refusing"; exit 1; }
+	@case "$(BUILD_DIR)" in /*) echo "BUILD_DIR must be relative; refusing"; exit 1 ;; esac
+	@$(MAKE) --no-print-directory BUILD_DIR=$(BUILD_DIR)-tsan SANITIZE=thread $(BUILD_DIR)-tsan/local/test/rpc_threads_test
+	@$(BUILD_DIR)-tsan/local/test/rpc_threads_test
+	@echo "tsancheck: two threads calling at once, no race reported"
+
 sancheck:
 	@test -n "$(BUILD_DIR)" || { echo "BUILD_DIR is empty; refusing"; exit 1; }
 	@case "$(BUILD_DIR)" in /*) echo "BUILD_DIR must be relative; refusing"; exit 1 ;; esac
@@ -8411,7 +8448,7 @@ sancheck:
 # where `livecheck` is many and ends at the first failure. LIVE_JOBS=N at once.
 LIVE_JOBS ?=
 livecheck-all: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
-               $(BUILD_DIR)/fuzznet-duplicates fuzznetd-faults
+               $(BUILD_DIR)/fuzznet-duplicates fuzznetd-faults $(BUILD_DIR)/local/test/rpc_threads_test
 	@MAKE="$(MAKE_UNMARKED)" python3 tool/live_all.py $(BUILD_DIR) $(LIVE_JOBS)
 
 # THE LIVE SCRIPTS OVER A SANITIZED DAEMON, sec 889: `sancheck` reaches what
@@ -9478,7 +9515,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
 # logged: a small machine, by default overcommit. What grows goes on the heap.
 FUZZNETD_BSS_MAX := 536870912
 livecheck: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
-           $(BUILD_DIR)/fuzznet-duplicates $(YEAR_PROBE)
+           $(BUILD_DIR)/fuzznet-duplicates $(YEAR_PROBE) $(BUILD_DIR)/local/test/rpc_threads_test
 ifeq ($(and $(FUZZNETD),$(RECORD_STORE_FILE_ON),$(LOG_FILE_ON),$(NOTES_ON),$(GROUPS_ON)),)
 	@echo "livecheck: SKIPPED -- it needs fuzznetd, the record store, log files, notes" \
 	      "and groups (its scripts use both to test others), and this build lacks one"
@@ -9560,6 +9597,7 @@ endif
 	@$(if $(GROUPS_ON),timeout 700 python3 tool/live_many_groups.py $(FUZZNETD),echo \
 	  "livecheck: many groups SKIPPED -- this build has no groups")
 	@timeout 120 python3 tool/live_rpc.py $(FUZZNETD) $(RPC_PROBE)
+	@TMPDIR=/dev/shm timeout 200 python3 tool/live_threads.py $(FUZZNETD) $(BUILD_DIR)/local/test/rpc_threads_test
 	@# A WRITE ASKED AGAIN AFTER NO ANSWER, done once (sec 2027): the node
 	@# stopped while the typed client asks, then let go and asked again.
 	@TMPDIR=/dev/shm timeout 150 python3 tool/live_asked.py $(FUZZNETD) $(RPC_PROBE)

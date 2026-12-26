@@ -42,6 +42,7 @@
 /hex/test/hex_test
 /local/test/call_sound_test
 /local/test/rpc_test
+/local/test/rpc_threads_test
 /tool/rpc_probe
 /tool/sticker_convert
 /tool/sticker_convert_test
@@ -339,6 +340,7 @@
 /san/
 /*-coverage/
 /*-san/
+/*-tsan/
 /*-arr-*/
 *.gcov
 *.gcda

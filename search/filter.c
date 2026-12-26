@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../facet/codec.h"
+#include "../local/per_thread.h"
 
 int fzn_search_filter_word(fzn_search_filter_words_t *f, int negated, const char *word, size_t n)
 {
@@ -76,7 +77,7 @@ static int filter_words_read(fzn_search_filter_words_t *f, const char *line, siz
 
 size_t fzn_search_filter_exclude_encode(fzn_search_filter_words_t *f, uint8_t *out, size_t cap)
 {
-	static fzn_search_filter_words_t x;
+	static FZN_PER_THREAD fzn_search_filter_words_t x;
 
 	if (!f || !out || f->n_pos || !f->n_neg)
 		return 0;
@@ -92,7 +93,7 @@ size_t fzn_search_filter_exclude_encode(fzn_search_filter_words_t *f, uint8_t *o
 int fzn_search_filter_line_parts(const char *line, size_t len, uint8_t *keep, size_t keep_cap, size_t *keep_len,
                                  uint8_t *drop, size_t drop_cap, size_t *drop_len)
 {
-	static fzn_search_filter_words_t f;
+	static FZN_PER_THREAD fzn_search_filter_words_t f;
 
 	if (!line || !keep || !keep_len || !drop || !drop_len)
 		return 0;
@@ -137,7 +138,7 @@ static int filter_words_read(fzn_search_filter_words_t *f, const char *line, siz
 
 size_t fzn_search_filter_line(const char *line, size_t len, uint8_t *out, size_t cap)
 {
-	static fzn_search_filter_words_t f;
+	static FZN_PER_THREAD fzn_search_filter_words_t f;
 
 	if (!line || !out || !filter_words_read(&f, line, len))
 		return 0;

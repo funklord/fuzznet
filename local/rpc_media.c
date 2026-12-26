@@ -6,6 +6,7 @@
 #include "client.h"
 #include "rpc_binary.h"
 #include "rpc_err.h"
+#include "per_thread.h"
 #include "../hex/hex.h"
 #include "../node/live.h"
 #include "../wire/status.h"
@@ -141,7 +142,7 @@ int fzn_rpc_media_fd(const fzn_rpc_media_t *m) { return m ? m->fd : -1; }
 int fzn_rpc_media_send(fzn_rpc_media_t *m, uint8_t stream, uint32_t seq, uint32_t at_ms,
                        const uint8_t *media, size_t len)
 {
-	static uint8_t msg[FZN_LOCAL_BINARY_MAX];
+	static FZN_PER_THREAD uint8_t msg[FZN_LOCAL_BINARY_MAX];
 	fzn_live_word_t w;
 	size_t n;
 

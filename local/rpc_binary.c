@@ -4,6 +4,7 @@
 
 #include "client.h"
 #include "rpc_err.h"
+#include "per_thread.h"
 #include "vocabulary.h"
 #include "../wire/status.h"
 
@@ -133,7 +134,7 @@ static int hand_on(fzn_rpc_t *c, const uint8_t *buf, size_t len, fzn_rpc_binary_
 int fzn_rpc_binary(fzn_rpc_t *c, const uint8_t *msg, size_t len, fzn_rpc_binary_each_t each,
                    void *ctx, int *text)
 {
-	static uint8_t buf[2u * FZN_LOCAL_BINARY_MAX + 4u];
+	static FZN_PER_THREAD uint8_t buf[2u * FZN_LOCAL_BINARY_MAX + 4u];
 	uint8_t head[2];
 	struct iovec io[2];
 	struct msghdr m;

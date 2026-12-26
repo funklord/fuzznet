@@ -269,6 +269,7 @@
 #include <fuzznet/local/rpc_limits.h>
 #include <fuzznet/local/rpc_encoding.h>
 #include <fuzznet/local/rpc_compat.h>
+#include <fuzznet/local/per_thread.h>
 #include <fuzznet/local/rpc_sticker_read.h>
 #include <fuzznet/local/rpc_media.h>
 #include <fuzznet/local/call_sound.h>
@@ -616,6 +617,7 @@
 #include "local/rpc_limits.h"
 #include "local/rpc_encoding.h"
 #include "local/rpc_compat.h"
+#include "local/per_thread.h"
 #include "local/rpc_sticker_read.h"
 #include "local/rpc_media.h"
 #include "local/call_sound.h"

@@ -17,6 +17,7 @@
 
 #include "rpc_encoding.h"
 #include "rpc_err.h"
+#include "per_thread.h"
 #include "../location/location.h"
 
 #include "client.h"
@@ -124,6 +125,86 @@ static int room_for(fzn_rpc_t *c, void *items, size_t *room, size_t need, size_t
 	*at = more;
 	*room = grown;
 	return FZN_RPC_OK;
+}
+
+/* WHAT A THREAD'S OWN STATICS HOLD ON THE HEAP, freed when the thread ends,
+ * sec 2090: a list kept between calls -- a listing's rows, a reply grown to
+ * the longest page -- is each thread's own, so a view's thread that asked once
+ * and ended would leave its rows behind, one copy a job. Each is named here
+ * once a thread, by the call that keeps it, and released by a key's
+ * destructor as the thread ends. The program's first thread is not: its
+ * statics last as long as the program. */
+#ifndef FZN_NO_THREAD_LOCAL
+#include <pthread.h>
+#define KEPT_MAX 48u
+struct kept_heap {
+	void (*release)(void *what);
+	void *what;
+};
+static FZN_PER_THREAD struct kept_heap kept_heaps[KEPT_MAX];
+static FZN_PER_THREAD size_t kept_count;
+static pthread_key_t kept_key;
+static pthread_once_t kept_once = PTHREAD_ONCE_INIT;
+static int kept_key_made;
+
+static void kept_release(void *heaps) {
+	struct kept_heap *k = heaps;
+	for (size_t i = 0; i < kept_count; i++) k[i].release(k[i].what);
+	kept_count = 0;
+}
+
+static void kept_key_make(void) {
+	kept_key_made = pthread_key_create(&kept_key, kept_release) == 0;
+}
+#endif
+
+static void kept(fzn_rpc_t *c, void (*release)(void *what), void *what) {
+#ifdef FZN_NO_THREAD_LOCAL
+	(void)c;
+	(void)release;
+	(void)what;
+#else
+	for (size_t i = 0; i < kept_count; i++)
+		if (kept_heaps[i].what == what) return;
+	(void)pthread_once(&kept_once, kept_key_make);
+	if (!kept_key_made || kept_count == KEPT_MAX) {
+		FZN_RPC_LOG(c, FZN_ENTRY_WARNING,
+		            "a list this thread keeps between calls is not freed when the thread ends: %s",
+		            kept_key_made ? "more are kept than the client counts on" : "no key to free them by");
+		return;
+	}
+	kept_heaps[kept_count].release = release;
+	kept_heaps[kept_count].what = what;
+	if (kept_count++ == 0) (void)pthread_setspecific(kept_key, kept_heaps);
+#endif
+}
+
+static void heap_gone(void *what) {
+	void **at = what;
+	free(*at);
+	*at = NULL;
+}
+static void peer_list_gone(void *what) { fzn_rpc_peer_list_release(what); }
+static void group_list_gone(void *what) { fzn_rpc_group_list_release(what); }
+static void notes_list_gone(void *what) { fzn_rpc_notes_list_release(what); }
+static void library_list_gone(void *what) { fzn_rpc_library_list_release(what); }
+
+/* A CALL'S LARGER ROOM, each thread's own and on the heap, sec 2090: made at
+ * the thread's first call that needs it, zeroed, and kept to its end. A
+ * hundred kilobytes and more each, which as thread-local storage every
+ * thread of a program linking the client as a shared library would be given
+ * whole, whether it ever called. NULL, said on the handle, when memory has run
+ * out. */
+static void *thread_room(fzn_rpc_t *c, void *room, size_t bytes) {
+	void **at = room;
+	if (*at) return *at;
+	if (!(*at = calloc(1, bytes))) {
+		(void)fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for the room this call reads into");
+		return NULL;
+	}
+	FZN_RPC_LOG(c, FZN_ENTRY_DEBUG, "this thread's room of %zu bytes made, kept until it ends", bytes);
+	kept(c, heap_gone, room);
+	return *at;
 }
 
 void fzn_rpc_peer_list_release(fzn_rpc_peer_list_resp_t *v) {
@@ -790,8 +871,8 @@ static int node_name_word(const char *name, size_t len, char *out) {
  * it stands (sec 2017). Four buffers in turn, for a line naming several. */
 #define NODE_WORD_MAX (1u + FZN_CONTACT_NAME_WORD_MAX)
 static const char *node_who_word(const char *w, size_t n) {
-	static char room[4][NODE_WORD_MAX + 64u];
-	static unsigned turn;
+	static FZN_PER_THREAD char room[4][NODE_WORD_MAX + 64u];
+	static FZN_PER_THREAD unsigned turn;
 	char *out = room[turn++ & 3u];
 	const size_t at = n && w[0] == '@' ? 1u : 0u;
 	out[0] = '@';
@@ -840,8 +921,8 @@ int fzn_rpc_node_card_read(const char *text, size_t text_len, char *name, size_t
                        char *address, size_t address_cap) {
 	if (name_cap) name[0] = '\0';
 	if (address_cap) address[0] = '\0';
-	static uint8_t bytes[FZN_CONTACT_CARD_MAX];
-	static fzn_contact_card_t card;
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_CARD_MAX];
+	static FZN_PER_THREAD fzn_contact_card_t card;
 	size_t len = 0;
 	if (!text || fzn_contact_card_from_text(text, text_len, bytes, sizeof bytes, &len) !=
 	                 FZN_CONTACT_CARD_OK ||
@@ -867,7 +948,8 @@ int fzn_rpc_node_card_read(const char *text, size_t text_len, char *name, size_t
  * being named, which may keep its own name; NULL when not known.
  */
 static int node_name_is_free(fzn_rpc_t *c, const char *name, size_t name_len, const uint8_t *key) {
-	static fzn_rpc_peer_list_resp_t held;
+	static FZN_PER_THREAD fzn_rpc_peer_list_resp_t held;
+	kept(c, peer_list_gone, &held);
 	const int rc = fzn_rpc_peer_list(c, &held);
 	if (rc != FZN_RPC_OK) return rc;
 	for (size_t i = 0; i < held.count; i++) {
@@ -914,8 +996,8 @@ static int node_peer_request_send(fzn_rpc_t *c, const uint8_t *card, size_t card
 		snprintf(as, sizeof as, " as %.*s", node_name_word(self, self_len, word), word);
 	}
 	{
-		static uint8_t bytes[FZN_CONTACT_CARD_MAX];
-		static fzn_contact_card_t parsed;
+		static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_CARD_MAX];
+		static FZN_PER_THREAD fzn_contact_card_t parsed;
 		size_t len = 0;
 		const int read = fzn_contact_card_from_text((const char *)card, card_len, bytes, sizeof bytes,
 		                                            &len) == FZN_CONTACT_CARD_OK &&
@@ -1146,9 +1228,9 @@ static int node_group_rows(fzn_rpc_t *c, fzn_rpc_group_list_resp_t *out) {
 
 /* A contact's root by name, for the members a group names by name: the
  * contacts read once and sorted, and read again only for a name not there. */
-static fzn_rpc_peer_list_resp_t member_peers;
-static const fzn_rpc_peer_list_entry_t **member_sorted;
-static size_t member_sorted_room, member_sorted_count;
+static FZN_PER_THREAD fzn_rpc_peer_list_resp_t member_peers;
+static FZN_PER_THREAD const fzn_rpc_peer_list_entry_t **member_sorted;
+static FZN_PER_THREAD size_t member_sorted_room, member_sorted_count;
 
 static int peer_by_name_cmp(const void *a, const void *b) {
 	return strcmp((*(const fzn_rpc_peer_list_entry_t *const *)a)->name,
@@ -1159,6 +1241,8 @@ static int member_peers_read(fzn_rpc_t *c) {
 	/* Nothing to search until this is whole: a listing cut short leaves its
 	 * rows, which the sorted pointers do not describe, and may have moved them. */
 	member_sorted_count = 0;
+	kept(c, peer_list_gone, &member_peers);
+	kept(c, heap_gone, &member_sorted);
 	/* IN BINARY where the node reads it, sec 1192. */
 	const int rc = fzn_rpc_peer_list(c, &member_peers);
 	if (rc != FZN_RPC_OK) return rc;
@@ -1196,8 +1280,9 @@ static int node_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 	}
 	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
 	size_t from = 0;
-	static char *reply;
-	static size_t reply_room;
+	static FZN_PER_THREAD char *reply;
+	static FZN_PER_THREAD size_t reply_room;
+	kept(c, heap_gone, &reply);
 	/* The contacts are read again at most once a call: a name missing from a
 	 * listing just read is not a contact's -- one whose contact carries a
 	 * state the listing leaves out, say -- and reading again would not find
@@ -1345,7 +1430,8 @@ static int node_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
 	if (rc == FZN_RPC_OK) rc = node_group_members(c, group, group_len, self, out);
 	if (rc != FZN_RPC_OK) return rc;
 	memcpy(out->self_root, self, 32);
-	static fzn_rpc_group_list_resp_t rows;
+	static FZN_PER_THREAD fzn_rpc_group_list_resp_t rows;
+	kept(c, group_list_gone, &rows);
 	/* IN BINARY where the node reads it, sec 1192: the text listing is the
 	 * fallback, not a path of its own. */
 	rc = node_group_list(c, &rows);
@@ -1418,12 +1504,14 @@ static int node_explain_who(fzn_rpc_t *c, int rc, const char *prefix, const char
 	const int group = prefix[0] == '@';
 	int found = 0, asked = FZN_RPC_OK;
 	if (group) {
-		static fzn_rpc_group_list_resp_t all;
+		static FZN_PER_THREAD fzn_rpc_group_list_resp_t all;
+		kept(c, group_list_gone, &all);
 		asked = fzn_rpc_group_list(c, &all);
 		for (size_t i = 0; asked == FZN_RPC_OK && i < all.count && !found; i++)
 			found = all.entries[i].name_len == who_len && memcmp(all.entries[i].name, who, who_len) == 0;
 	} else {
-		static fzn_rpc_peer_list_resp_t all;
+		static FZN_PER_THREAD fzn_rpc_peer_list_resp_t all;
+		kept(c, peer_list_gone, &all);
 		asked = fzn_rpc_peer_list(c, &all);
 		for (size_t i = 0; asked == FZN_RPC_OK && i < all.count && !found; i++)
 			found = all.entries[i].name_len == who_len && memcmp(all.entries[i].name, who, who_len) == 0;
@@ -1659,7 +1747,7 @@ static int moved_binary(fzn_rpc_t *c, const uint8_t *req, uint32_t n, struct mov
 	return FZN_RPC_OK;
 }
 
-static struct moved_answer moved;
+static FZN_PER_THREAD struct moved_answer moved;
 
 /* A messages request of one body asked; *text 1 where the verb is to be. */
 /* `body_len` BY ITS ADDRESS, read once the body is built: an argument
@@ -1667,7 +1755,7 @@ static struct moved_answer moved;
 static int moved_messages_ask(fzn_rpc_t *c, situ_err_t built, const uint8_t *body, const uint32_t *body_len,
                               situ_err_t (*wrap)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *),
                               int *text) {
-	static uint8_t req[1100];
+	static FZN_PER_THREAD uint8_t req[1100];
 	uint32_t n = 0;
 	if (built != SITU_OK || wrap(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, body, *body_len, &n) != SITU_OK) {
 		*text = 1;
@@ -1697,7 +1785,7 @@ static int moved_count(uint32_t *count, uint8_t *more) {
 static int moved_more_ask(fzn_rpc_t *c, uint8_t cmd, situ_err_t built, const uint8_t *body, const uint32_t *body_len,
                           situ_err_t (*wrap)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *),
                           int *text) {
-	static uint8_t req[1100];
+	static FZN_PER_THREAD uint8_t req[1100];
 	uint32_t n = 0;
 	if (built != SITU_OK || wrap(req, sizeof req, cmd, body, *body_len, &n) != SITU_OK) {
 		*text = 1;
@@ -1826,7 +1914,7 @@ int fzn_rpc_message_export(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
 	    || path[0] != '/' || memchr(path, '\n', path_len) || memchr(path, '\r', path_len) || memchr(path, '\0', path_len))
 		return encode_failed(c);
 	{
-		static uint8_t body[1100];
+		static FZN_PER_THREAD uint8_t body[1100];
 		uint32_t body_len = 0;
 		int text = 0;
 		const int rc = moved_messages_ask(
@@ -1847,7 +1935,7 @@ int fzn_rpc_message_export(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
 			return FZN_RPC_OK;
 		}
 	}
-	static char arg[16 + NODE_WORD_MAX + 16 + 1024];
+	static FZN_PER_THREAD char arg[16 + NODE_WORD_MAX + 16 + 1024];
 	const int arg_len = snprintf(arg, sizeof arg, "message %s export %.*s", node_who_word(peer, peer_len), (int)path_len, path);
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, n = 0, b = 0;
@@ -2308,7 +2396,7 @@ static int node_abs_path(const char *path, size_t path_len, char *out, size_t ca
 
 /* THE STATUS ok's WORDS of the last rest_ask, for a change that says more
  * than ok (sec 2000). */
-static char rest_said[FZN_STATUS_WHY_MAX + 1];
+static FZN_PER_THREAD char rest_said[FZN_STATUS_WHY_MAX + 1];
 
 /* THE REST MOVED IN BINARY, fuzznet sec 2000: each row of the answer given
  * to `row`, which answers 0 for one it cannot read, then the STATUS. */
@@ -2554,8 +2642,8 @@ static int rest_one_row(void *ctx, const uint8_t *msg, size_t len) {
 static int rest_files_ask(fzn_rpc_t *c, situ_err_t built, const uint8_t *body, const uint32_t *body_len,
                           situ_err_t (*wrap)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *),
                           uint8_t want, situ_view_t *b, int *text) {
-	static uint8_t req[1200];
-	static struct rest_one one;
+	static FZN_PER_THREAD uint8_t req[1200];
+	static FZN_PER_THREAD struct rest_one one;
 	uint32_t n = 0;
 	if (built != SITU_OK || wrap(req, sizeof req, (uint8_t)FZN_CMD_FILES, body, *body_len, &n) != SITU_OK) {
 		*text = 1;
@@ -2571,8 +2659,8 @@ static int rest_files_ask(fzn_rpc_t *c, situ_err_t built, const uint8_t *body, c
  * past the request line needs no file staged; `ok`'s root into `root`. */
 static int request_send_binary(fzn_rpc_t *c, const uint8_t *card, size_t card_len, const char *name, size_t name_len,
                                const char *self, size_t self_len, uint8_t root[32], int *text) {
-	static uint8_t body[2 + 2 * FZN_RPC_PEER_NAME_MAX + 2 + 4096], req[sizeof body + 8];
-	static struct rest_one one;
+	static FZN_PER_THREAD uint8_t body[2 + 2 * FZN_RPC_PEER_NAME_MAX + 2 + 4096], req[sizeof body + 8];
+	static FZN_PER_THREAD struct rest_one one;
 	uint32_t body_len = 0, n = 0;
 	situ_msg_t m;
 	situ_view_t v, b;
@@ -2631,7 +2719,7 @@ static int ref_parts(const char ref[145], uint8_t root[32], uint8_t key[32], uin
 
 static int file_part_binary(fzn_rpc_t *c, const char ref[145], uint64_t offset, uint64_t part, const char *full,
                             int *text) {
-	static uint8_t body[1200];
+	static FZN_PER_THREAD uint8_t body[1200];
 	uint8_t root[32], key[32];
 	uint64_t length = 0;
 	uint32_t body_len = 0;
@@ -2645,7 +2733,7 @@ static int file_part_binary(fzn_rpc_t *c, const char ref[145], uint64_t offset, 
 }
 
 static int file_put_binary(fzn_rpc_t *c, uint8_t op, const char *full, uint8_t tier, situ_view_t *b, int *text) {
-	static uint8_t body[1200];
+	static FZN_PER_THREAD uint8_t body[1200];
 	uint32_t body_len = 0;
 	const situ_err_t built = fzn_files_local_put_ask_build(body, sizeof body, tier == FZN_RPC_BLOB_TIER_PUBLIC ? 1u : 0u,
 	                                                       (const uint8_t *)full, (uint32_t)strlen(full), &body_len);
@@ -2855,7 +2943,7 @@ static int node_file_ref(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *ke
 		if (!node_ref(rest, rest_len, r, k, &length)) return unreadable(c);
 		memcpy(ref, rest, 144);
 	} else {
-		static fzn_rpc_blob_status_resp_t st;
+		static FZN_PER_THREAD fzn_rpc_blob_status_resp_t st;
 		int rc = node_file_status(c, root, &st);
 		if (rc != FZN_RPC_OK) return rc;
 		if (!st.known) return fail(c, FZN_RPC_ERR_STORAGE_IO, "not all here");
@@ -2937,7 +3025,7 @@ static int node_file_export_part(fzn_rpc_t *c, const uint8_t root[32], const uin
  * at rest in one answer -- so `done`, from any `from`. */
 static int node_file_check(fzn_rpc_t *c, const uint8_t root[32], uint64_t from, fzn_rpc_blob_scrub_resp_t *out) {
 	memset(out, 0, sizeof(*out));
-	static fzn_rpc_blob_status_resp_t st;
+	static FZN_PER_THREAD fzn_rpc_blob_status_resp_t st;
 	int rc = node_file_status(c, root, &st);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!st.known) return fail(c, FZN_RPC_ERR_STORAGE_IO, "not all here");
@@ -3259,9 +3347,11 @@ static int node_items_have(fzn_rpc_t *c, const uint8_t id[32], const char *hex, 
  * `add item`, `set note ID item N text|check|uncheck`, `remove item`. A
  * note just made has no items, `fresh`, so none are read. */
 static int node_items_write(fzn_rpc_t *c, const char *hex, int fresh, const node_item_t *want, size_t n_want) {
-	static node_item_t have[NODE_ITEMS_MAX];
+	static FZN_PER_THREAD node_item_t *have_room;
+	node_item_t *const have = thread_room(c, &have_room, NODE_ITEMS_MAX * sizeof *have);
 	uint8_t id[32];
 	size_t n_have = 0;
+	if (!have) return c->error_code;
 	if (!node_key(hex, 64, id)) return encode_failed(c);
 	int rc = fresh ? FZN_RPC_OK : node_items_have(c, id, hex, have, &n_have);
 	for (size_t i = 0; rc == FZN_RPC_OK && i < n_want; i++) {
@@ -3329,8 +3419,10 @@ static int node_notes_show(fzn_rpc_t *c, const char *tree, const uint8_t id[32],
 	out->contested = contested != 0;
 	if (pending) return FZN_RPC_OK; /* the text is not here yet: a title alone */
 	if (type == 0x0002) { /* a checklist: its items, as the clients' text */
-		static node_item_t items[NODE_ITEMS_MAX];
+		static FZN_PER_THREAD node_item_t *items_room;
+		node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
 		size_t n = 0;
+		if (!items) return c->error_code;
 		rc = node_items_read(c, tree, hex, items, &n);
 		if (rc == FZN_RPC_OK) node_items_encode(items, n, out->text, &out->text_len);
 		return rc;
@@ -3418,8 +3510,10 @@ static int node_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *ti
 	if (text_len > FZN_RPC_NOTES_TEXT_MAX)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that note's text is too long");
 	if (folder && text_len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a folder has no text");
-	static node_item_t items[NODE_ITEMS_MAX];
+	static FZN_PER_THREAD node_item_t *items_room;
+	node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
 	size_t n_items = 0;
+	if (!items) return c->error_code;
 	if (list && !node_items_decode(text, text_len, items, &n_items)) return node_items_refused(c);
 	/* IN BINARY FIRST, sec 2002: the note made, then its text or items,
 	 * each call asking in binary and by its verb where the node reads none. */
@@ -3476,9 +3570,12 @@ static int node_notes_edit(fzn_rpc_t *c, const uint8_t id[32], uint8_t fields, c
 		size_t type = 0;
 		rc = node_note_type(c, id, hex, &type);
 		if (rc == FZN_RPC_OK && type == 0x0002) {
-			static node_item_t items[NODE_ITEMS_MAX];
+			static FZN_PER_THREAD node_item_t *items_room;
+			node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
 			size_t n = 0;
-			rc = node_items_decode(text, text_len, items, &n) ? FZN_RPC_OK : node_items_refused(c);
+			rc = !items                                         ? c->error_code
+			     : node_items_decode(text, text_len, items, &n) ? FZN_RPC_OK
+			                                                    : node_items_refused(c);
 			/* ITS ITEMS ARE A CHANGE EACH, so its title is one as well. */
 			if (rc == FZN_RPC_OK && both)
 				rc = fzn_rpc_note_set(c, id, FZN_RPC_NOTE_SET_TITLE, (const uint8_t *)title, title_len);
@@ -3778,10 +3875,15 @@ static int node_notes_shares(fzn_rpc_t *c, fzn_rpc_notes_shares_resp_t *out) {
 	{
 		/* IN BINARY FIRST, sec 2002: a contact's tree, or one whose sharer
 		 * is gone; a group member's is read through the group's notebook. */
-		static uint8_t keys[FZN_RPC_NOTES_SHARES_LIST_MAX][32], kinds[FZN_RPC_NOTES_SHARES_LIST_MAX];
-		static char said[FZN_RPC_NOTES_SHARES_LIST_MAX][FZN_RPC_PEER_NAME_MAX + 1];
+		static FZN_PER_THREAD uint8_t (*keys_room)[32], *kinds_room;
+		static FZN_PER_THREAD char (*said_room)[FZN_RPC_PEER_NAME_MAX + 1];
+		uint8_t(*const keys)[32] = thread_room(c, &keys_room, FZN_RPC_NOTES_SHARES_LIST_MAX * sizeof *keys);
+		uint8_t *const kinds = keys ? thread_room(c, &kinds_room, FZN_RPC_NOTES_SHARES_LIST_MAX) : NULL;
+		char(*const said)[FZN_RPC_PEER_NAME_MAX + 1] =
+		    kinds ? thread_room(c, &said_room, FZN_RPC_NOTES_SHARES_LIST_MAX * sizeof *said) : NULL;
 		size_t n = 0;
 		int text = 0;
+		if (!said) return c->error_code;
 		const int brc = sharers_binary(c, NULL, 0, keys, kinds, said, FZN_RPC_NOTES_SHARES_LIST_MAX, &n, &text);
 		if (!text && brc != FZN_RPC_OK) return brc;
 		for (size_t i = 0; !text && i < n; i++) {
@@ -3833,7 +3935,8 @@ static int node_notes_shares(fzn_rpc_t *c, fzn_rpc_notes_shares_resp_t *out) {
 		from += listed;
 		if (!listed || from >= total) break;
 	}
-	static fzn_rpc_notes_list_resp_t roots_held;
+	static FZN_PER_THREAD fzn_rpc_notes_list_resp_t roots_held;
+	kept(c, notes_list_gone, &roots_held);
 	fzn_rpc_notes_list_resp_t *roots = &roots_held;
 	static const uint8_t top[32];
 	int rc = FZN_RPC_OK;
@@ -4015,7 +4118,7 @@ static int node_join_approve(fzn_rpc_t *c, const uint8_t *request, size_t reques
 	char hex[2 * FZN_RPC_PREKEY_RECORD_LEN + 1], arg[FZN_REQUEST_MAX];
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	static char said[8001];
+	static FZN_PER_THREAD char said[8001];
 	int in_text = 0;
 	/* IN BINARY FIRST, sec 2002, the card as the verb says it. */
 	int rc = approve_binary(c, request, said, sizeof said, &rest_len, &in_text);
@@ -4029,8 +4132,8 @@ static int node_join_approve(fzn_rpc_t *c, const uint8_t *request, size_t reques
 	}
 	/* The card, opened here only to say whether it says where this host
 	 * is: the text is what travels, unchanged. */
-	static char text[FZN_PROVISION_TEXT_MAX_LEN];
-	static uint8_t card[FZN_PROVISION_MAX_LEN];
+	static FZN_PER_THREAD char text[FZN_PROVISION_TEXT_MAX_LEN];
+	static FZN_PER_THREAD uint8_t card[FZN_PROVISION_MAX_LEN];
 	size_t card_len = 0;
 	fzn_provision_card_t opened;
 	if (rest_len >= sizeof text) return unreadable(c);
@@ -4632,7 +4735,7 @@ int fzn_rpc_host_join_admit(fzn_rpc_t *c, const uint8_t *request, size_t request
 	 * set, then the machine let in as `add peer RECORD delegable` lets it
 	 * (IDENTITY 32's approve); each by its verb from a node of before. */
 	{
-		static fzn_rpc_config_get_resp_t own;
+		static FZN_PER_THREAD fzn_rpc_config_get_resp_t own;
 		rc = setting_binary(c, FZN_SETTINGS_LOCAL_OP_VALUE, "net.address", 11, 0, NULL, 0, &own, &text);
 		if (!text) *says_where = rc == FZN_RPC_OK && own.set_at == FZN_SCHEMA_HOST && own.value_len;
 	}
@@ -4641,7 +4744,7 @@ int fzn_rpc_host_join_admit(fzn_rpc_t *c, const uint8_t *request, size_t request
 		*says_where = rc == FZN_RPC_OK && rest_len && !(rest_len >= 6 && !memcmp(rest, "absent", 6));
 	}
 	char hex[2 * FZN_RPC_PREKEY_RECORD_LEN + 1], arg[FZN_REQUEST_MAX];
-	static char said[8001];
+	static FZN_PER_THREAD char said[8001];
 	rc = approve_binary(c, request, said, sizeof said, &rest_len, &text);
 	if (!text && rc != FZN_RPC_OK) return rc;
 	if (!text) {
@@ -5446,7 +5549,7 @@ static int node_library_fill(fzn_rpc_t *c, fzn_rpc_library_list_entry_t *e, size
 			if (end - at == 16 && memcmp(rest + at, me, 16) == 0) claimed = 1;
 			at = end < rest_len ? end + 1 : end;
 		}
-		static fzn_rpc_blob_status_resp_t st;
+		static FZN_PER_THREAD fzn_rpc_blob_status_resp_t st;
 		rc = node_file_status(c, e[i].root, &st);
 		if (rc != FZN_RPC_OK) return rc;
 		if (st.known) e[i].size = st.byte_len;
@@ -5480,7 +5583,8 @@ static int node_library_show(fzn_rpc_t *c, const uint8_t root[32], fzn_rpc_libra
 	memset(out, 0, sizeof(*out));
 	char hex[65];
 	fzn_hex_encode(root, 32, hex);
-	static fzn_rpc_library_list_all_t one;
+	static FZN_PER_THREAD fzn_rpc_library_list_all_t one;
+	kept(c, library_list_gone, &one);
 	int rc = node_catalog_entries(c, hex, &one);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!one.count) return fail(c, FZN_RPC_ERR_STORAGE_IO, "that file is not in the library");
@@ -5610,7 +5714,8 @@ static int node_group_sharers_at(fzn_rpc_t *c, const char *want,
 static int node_group_sharers(fzn_rpc_t *c, const uint8_t chat_id[32],
                               uint8_t keys[NODE_GROUP_SHARERS_MAX][32], size_t *n) {
 	*n = 0;
-	static fzn_rpc_group_list_resp_t rows;
+	static FZN_PER_THREAD fzn_rpc_group_list_resp_t rows;
+	kept(c, group_list_gone, &rows);
 	int rc = node_group_list(c, &rows);
 	char want[2 + FZN_RPC_PEER_NAME_MAX + 1] = "";
 	for (size_t i = 0; rc == FZN_RPC_OK && i < rows.count; i++)
@@ -5685,7 +5790,8 @@ static int node_group_notes_list(fzn_rpc_t *c, const uint8_t chat_id[32], const 
 	out->count = 0;
 	out->truncated = 0;
 	if (rc != FZN_RPC_OK) return rc;
-	static fzn_rpc_notes_list_resp_t one_held;
+	static FZN_PER_THREAD fzn_rpc_notes_list_resp_t one_held;
+	kept(c, notes_list_gone, &one_held);
 	fzn_rpc_notes_list_resp_t *one = &one_held;
 	int any = 0, last = FZN_RPC_OK;
 	char why[sizeof(c->error)] = "";
@@ -5722,7 +5828,8 @@ int fzn_rpc_group_notebook_held(fzn_rpc_t *c, const char *group, size_t group_le
 	size_t n = 0;
 	const int rc = node_group_sharers_at(c, want, keys, &n);
 	if (rc != FZN_RPC_OK) return rc;
-	static fzn_rpc_notes_list_resp_t one;
+	static FZN_PER_THREAD fzn_rpc_notes_list_resp_t one;
+	kept(c, notes_list_gone, &one);
 	const uint8_t top[32] = {0};
 	for (size_t i = 0; i < n && !*held; i++) {
 		if (node_shared_notes(c, keys[i], top, &one) == FZN_RPC_OK && one.count) *held = 1;
@@ -5824,7 +5931,7 @@ static int identity_ask(fzn_rpc_t *c, const uint8_t *req, size_t req_len, unsign
  * where not wanted -- the one way any call here asks it (secs 2001, 2002). */
 static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t root[32], int *text) {
 	static const uint8_t ask[] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_IDENTITY };
-	static struct identity_answer a;
+	static FZN_PER_THREAD struct identity_answer a;
 	situ_view_t v, b;
 	const int rc = identity_ask(c, ask, sizeof ask, FZN_IDENTITY_LOCAL_OP_IDENTITY_ROW, &a, &v, text);
 	if (*text || rc != FZN_RPC_OK) return rc;
@@ -5837,7 +5944,7 @@ static int identity_binary(fzn_rpc_t *c, uint8_t host[32], uint8_t root[32], int
 /* `get prekey` in binary: the signed record, raw. */
 static int prekey_binary(fzn_rpc_t *c, uint8_t record[FZN_RPC_PREKEY_RECORD_LEN], int *text) {
 	static const uint8_t ask[] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_PREKEY };
-	static struct identity_answer a;
+	static FZN_PER_THREAD struct identity_answer a;
 	situ_view_t v, b;
 	const int rc = identity_ask(c, ask, sizeof ask, FZN_IDENTITY_LOCAL_OP_PREKEY_ROW, &a, &v, text);
 	if (*text || rc != FZN_RPC_OK) return rc;
@@ -5851,7 +5958,7 @@ _Static_assert(FZN_RPC_PREKEY_RECORD_LEN == 138, "a prekey record is the identit
 /* A JOIN APPROVED in binary, `add peer RECORD delegable`: the card's text. */
 static int approve_binary(fzn_rpc_t *c, const uint8_t record[FZN_RPC_PREKEY_RECORD_LEN], char *card, size_t cap,
                           size_t *card_len, int *text) {
-	static struct identity_answer a;
+	static FZN_PER_THREAD struct identity_answer a;
 	uint8_t req[2 + FZN_RPC_PREKEY_RECORD_LEN] = { FZN_CMD_IDENTITY, FZN_IDENTITY_LOCAL_OP_APPROVE };
 	situ_view_t v, b;
 	*card_len = 0;
@@ -5870,7 +5977,7 @@ static int approve_binary(fzn_rpc_t *c, const uint8_t record[FZN_RPC_PREKEY_RECO
 /* A COUNT OF FILES answered `want`, for a reset or a backup. */
 static int identity_files_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, unsigned want, uint64_t *files,
                                  int *text) {
-	static struct identity_answer a;
+	static FZN_PER_THREAD struct identity_answer a;
 	situ_view_t v, b;
 	const int rc = identity_ask(c, req, req_len, want, &a, &v, text);
 	if (*text || rc != FZN_RPC_OK) return rc;
@@ -6772,7 +6879,8 @@ int fzn_rpc_contact_remove(fzn_rpc_t *c, const uint8_t key[32]) {
 	const int changed = contact_change(c, FZN_CONTACTS_LOCAL_OP_REMOVE, key, NULL, 0, &text);
 	if (!text) return changed;
 	/* BY THE NAME THE NODE LISTS FOR IT, where the node reads no binary. */
-	static fzn_rpc_peer_list_resp_t all;
+	static FZN_PER_THREAD fzn_rpc_peer_list_resp_t all;
+	kept(c, peer_list_gone, &all);
 	int rc = node_peer_list(c, &all);
 	for (size_t i = 0; rc == FZN_RPC_OK && i < all.count; i++)
 		if (memcmp(all.entries[i].root_pubkey, key, 32) == 0) {
@@ -7037,7 +7145,8 @@ int fzn_rpc_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 	 * among this user's groups, as fzn_rpc_group_show finds it (sec 1179). A
 	 * group by no such name, or a node reading no binary, goes by the verb. */
 	if (!text && group_len && group_len <= FZN_RPC_PEER_NAME_MAX) {
-		static fzn_rpc_group_list_resp_t all;
+		static FZN_PER_THREAD fzn_rpc_group_list_resp_t all;
+		kept(c, group_list_gone, &all);
 		uint8_t id[32];
 		int found = 0;
 		if (fzn_rpc_group_list(c, &all) == FZN_RPC_OK)
@@ -7164,7 +7273,8 @@ int fzn_rpc_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
 		found = fzn_hex_decode(hex, id, sizeof id) == 0;
 	}
 	if (!found) {
-		static fzn_rpc_group_list_resp_t all;
+		static FZN_PER_THREAD fzn_rpc_group_list_resp_t all;
+		kept(c, group_list_gone, &all);
 		if (fzn_rpc_group_list(c, &all) != FZN_RPC_OK) return node_group_show(c, group, group_len, out);
 		for (size_t i = 0; i < all.count && !found; i++)
 			if (all.entries[i].name_len == group_len && memcmp(all.entries[i].name, group, group_len) == 0) {
@@ -7187,7 +7297,8 @@ int fzn_rpc_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
 		/* ITS NAME, as the verbs' answer carries it (sec 1983): the binary
 		 * roster has none, and a group asked by its id is named by the
 		 * listing's row of that id. */
-		static fzn_rpc_group_list_resp_t named;
+		static FZN_PER_THREAD fzn_rpc_group_list_resp_t named;
+		kept(c, group_list_gone, &named);
 		const char *name = group;
 		size_t name_len = group_len;
 		if (rc == FZN_RPC_OK && group_len == 64 && fzn_rpc_group_list(c, &named) == FZN_RPC_OK)
@@ -7907,8 +8018,8 @@ int fzn_rpc_contact_asked_list(fzn_rpc_t *c, fzn_rpc_contact_asked_list_resp_t *
 int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                        fzn_rpc_card_show_resp_t *out) {
 	/* IN BINARY, sec 2000: the card's bytes, written as `FZC1:` text here. */
-	static struct rest_card got;
-	static char words[FZN_CONTACT_CARD_TEXT_MAX];
+	static FZN_PER_THREAD struct rest_card got;
+	static FZN_PER_THREAD char words[FZN_CONTACT_CARD_TEXT_MAX];
 	uint8_t req[3 + 32];
 	int text = 0;
 	memset(out, 0, sizeof(*out));
@@ -8705,7 +8816,7 @@ int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void
 	char arg[96];
 	const char *rest = NULL;
 	size_t rest_len = 0, len = 0;
-	static uint8_t text[8192];
+	static FZN_PER_THREAD uint8_t text[8192];
 	int n = snprintf(arg, sizeof arg, "jobs");
 	if (!each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the jobs to");
 	/* THE PROCEDURE CALLED IN BINARY FIRST, sec 1990: its answer the same
@@ -9359,8 +9470,13 @@ static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t 
 	} else if (!open.pending && open.content_type == 0x0002) {
 		/* ITS ITEMS, each FLAGS LEN TEXT as fuzznet keeps them: only the
 		 * tick kept, as many as the text path reads. */
-		static node_item_t items[NODE_ITEMS_MAX];
+		static FZN_PER_THREAD node_item_t *items_room;
+		node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
 		size_t n = 0;
+		if (!items) {
+			fzn_rpc_note_open_release(&open);
+			return c->error_code;
+		}
 		for (size_t at = 0; at + 3 <= open.text_len && n < NODE_ITEMS_MAX;) {
 			const size_t len = (size_t)((uint8_t)open.text[at + 1] << 8 | (uint8_t)open.text[at + 2]);
 			if (len > open.text_len - at - 3) break;
@@ -9628,7 +9744,7 @@ int fzn_rpc_note_set_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_a
 	const int rc = write_binary(c, msg, msg_len, 0, NULL, &text);
 	if (!text) return rc;
 	/* THE VERB, `set note ID FIELD [VALUE]`, the value as the verb takes it. */
-	static char arg[64 + 16 + 64 + 3 * 1024 + 8];
+	static FZN_PER_THREAD char arg[64 + 16 + 64 + 3 * 1024 + 8];
 	char hex[65], after[64];
 	size_t used;
 	fzn_hex_encode(id, 32, hex);
@@ -9675,7 +9791,7 @@ int fzn_rpc_note_item(fzn_rpc_t *c, const uint8_t id[32], int what, unsigned ind
 		return encode_failed(c);
 	const int rc = write_binary(c, msg, msg_len, 0, NULL, &tx);
 	if (!tx) return rc;
-	static char arg[64 + 32 + 7900];
+	static FZN_PER_THREAD char arg[64 + 32 + 7900];
 	char hex[65];
 	int n;
 	fzn_hex_encode(id, 32, hex);
@@ -9697,7 +9813,7 @@ int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, 
 
 int fzn_rpc_note_set_text_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_at_t *where, const char *text,
                              size_t text_len) {
-	static uint8_t row[32 + 4 + 4 + 2 + 8000 + 2 + 16], msg[sizeof row + 8];
+	static FZN_PER_THREAD uint8_t row[32 + 4 + 4 + 2 + 8000 + 2 + 16], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	size_t at = 0;
 	int tx = 0;
@@ -9741,7 +9857,7 @@ static int note_item_words(fzn_rpc_t *c, const uint8_t id[32], size_t index, con
 		return encode_failed(c);
 	const int rc = write_binary(c, msg, msg_len, 0, NULL, &tx);
 	if (!tx) return rc;
-	static char arg[64 + 32 + 7900 + 16];
+	static FZN_PER_THREAD char arg[64 + 32 + 7900 + 16];
 	char hex[65];
 	fzn_hex_encode(id, 32, hex);
 	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "note %s item %zu text %.*s", hex, index, (int)len, text));
@@ -9752,7 +9868,7 @@ static int note_item_words(fzn_rpc_t *c, const uint8_t id[32], size_t index, con
  * only its first piece can say. */
 static int note_whole_binary(fzn_rpc_t *c, const uint8_t id[32], const char *title, size_t title_len,
                              const char *text, size_t text_len, int *tx) {
-	static uint8_t row[32 + 1 + 255 + 4 + 4 + 2 + 7800], msg[sizeof row + 8];
+	static FZN_PER_THREAD uint8_t row[32 + 1 + 255 + 4 + 4 + 2 + 7800], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	size_t at = 0;
 	*tx = 0;
@@ -9862,7 +9978,7 @@ static int notes_import_page_text(fzn_rpc_t *c, const uint8_t parent[32], const 
 
 int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *path,
                           size_t path_len, fzn_rpc_notes_import_resp_t *out) {
-	static fzn_rpc_notes_import_resp_t page;
+	static FZN_PER_THREAD fzn_rpc_notes_import_resp_t page;
 	memset(out, 0, sizeof(*out));
 	/* A page at a time, from NEXT until it is 0 (fuzznet sec 991); bounded
 	 * as every paging here is, should a node answer without moving on. */
@@ -11140,7 +11256,7 @@ int fzn_rpc_ring(fzn_rpc_t *c, const char *who, size_t who_len, uint8_t kinds,
 			return encode_failed(c);
 	}
 	{
-		static uint8_t body[1060];
+		static FZN_PER_THREAD uint8_t body[1060];
 		uint32_t body_len = 0;
 		int text = 0;
 		const int brc = moved_messages_ask(
@@ -11655,7 +11771,8 @@ int fzn_rpc_calls(fzn_rpc_t *c, fzn_rpc_entry_t *out, size_t cap, size_t *count)
 }
 
 int fzn_rpc_user_name(fzn_rpc_t *c, const uint8_t user[32], char *name, size_t cap) {
-	static fzn_rpc_peer_list_resp_t peers;
+	static FZN_PER_THREAD fzn_rpc_peer_list_resp_t peers;
+	kept(c, peer_list_gone, &peers);
 	if (!cap) return 0;
 	name[0] = '\0';
 	if (fzn_rpc_peer_list(c, &peers) != FZN_RPC_OK) return 0;
@@ -11668,7 +11785,8 @@ int fzn_rpc_user_name(fzn_rpc_t *c, const uint8_t user[32], char *name, size_t c
 }
 
 int fzn_rpc_call_others_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *first, char *out, size_t cap) {
-	static fzn_rpc_peer_list_resp_t peers;
+	static FZN_PER_THREAD fzn_rpc_peer_list_resp_t peers;
+	kept(c, peer_list_gone, &peers);
 	const char *named[FZN_RPC_OTHERS_MAX + 1];
 	size_t n = 0, unnamed;
 	int w = 0;
@@ -11701,7 +11819,8 @@ int fzn_rpc_call_others_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char
 }
 
 int fzn_rpc_group_name_of(fzn_rpc_t *c, const uint8_t group[32], char *name, size_t cap) {
-	static fzn_rpc_group_list_resp_t groups;
+	static FZN_PER_THREAD fzn_rpc_group_list_resp_t groups;
+	kept(c, group_list_gone, &groups);
 	if (!cap) return 0;
 	name[0] = '\0';
 	if (fzn_rpc_group_list(c, &groups) != FZN_RPC_OK) return 0;
@@ -12237,7 +12356,8 @@ int fzn_rpc_fork_settle(fzn_rpc_t *c, const char *subject, const char *value) {
 		                snprintf(arg, sizeof arg, "setting estate %s %.*s", subject, (int)esc_len, esc));
 	}
 	/* The cell holds half the key, so the contact is found by that half. */
-	static fzn_rpc_peer_list_resp_t peers;
+	static FZN_PER_THREAD fzn_rpc_peer_list_resp_t peers;
+	kept(c, peer_list_gone, &peers);
 	const int rc = fzn_rpc_peer_list(c, &peers);
 	if (rc != FZN_RPC_OK) return rc;
 	for (size_t i = 0; i < peers.count; i++) {
@@ -12253,7 +12373,8 @@ void fzn_rpc_fork_subject_label(fzn_rpc_t *c, const char *subject, char *out, si
 	const size_t prefix = sizeof fork_contact_name - 1;
 	snprintf(out, cap, "%s", subject);
 	if (strncmp(subject, fork_contact_name, prefix) != 0) return;
-	static fzn_rpc_peer_list_resp_t peers;
+	static FZN_PER_THREAD fzn_rpc_peer_list_resp_t peers;
+	kept(c, peer_list_gone, &peers);
 	if (fzn_rpc_peer_list(c, &peers) != FZN_RPC_OK) return;
 	for (size_t i = 0; i < peers.count; i++) {
 		char hex[65];
@@ -12274,8 +12395,8 @@ void fzn_rpc_fork_subject_label(fzn_rpc_t *c, const char *subject, char *out, si
  * find theirs by halving: each row walked every member, members squared --
  * 400 million compares a refresh at a group of 20000 (2026-11-10). Static,
  * as qsort carries no context; a call is never re-entered. */
-static const fzn_rpc_group_member_entry_t *water_members;
-static size_t *water_by_key, *water_by_name, water_room;
+static FZN_PER_THREAD const fzn_rpc_group_member_entry_t *water_members;
+static FZN_PER_THREAD size_t *water_by_key, *water_by_name, water_room;
 
 static int water_key_cmp(const void *a, const void *b) {
 	return memcmp(water_members[*(const size_t *)a].root_pubkey,
@@ -12378,6 +12499,8 @@ int fzn_rpc_group_water(fzn_rpc_t *c, const char *group, size_t group_len,
                          fzn_rpc_group_show_resp_t *out) {
 	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
 	const size_t n = out->member_count;
+	kept(c, heap_gone, &water_by_key);
+	kept(c, heap_gone, &water_by_name);
 	if (n > water_room) {
 		size_t *k = realloc(water_by_key, n * sizeof *k);
 		if (k) water_by_key = k;
@@ -13872,9 +13995,10 @@ int fzn_rpc_peer_request_send(fzn_rpc_t *c, const uint8_t *card_blob, size_t car
 
 int fzn_rpc_contact_by_card(fzn_rpc_t *c, const char *card, size_t len, char who[FZN_RPC_CARD_WHO_MAX + 1],
                             char name[FZN_RPC_PEER_NAME_MAX + 1]) {
-	static uint8_t bytes[FZN_CONTACT_CARD_MAX];
-	static fzn_contact_card_t read;
-	static fzn_rpc_peer_list_resp_t held;
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_CARD_MAX];
+	static FZN_PER_THREAD fzn_contact_card_t read;
+	static FZN_PER_THREAD fzn_rpc_peer_list_resp_t held;
+	kept(c, peer_list_gone, &held);
 	fzn_rpc_peer_request_send_resp_t sent;
 	char offered[FZN_RPC_PEER_NAME_MAX + 1];
 	size_t n = 0;
@@ -14864,9 +14988,11 @@ static int node_log_show(fzn_rpc_t *c, fzn_rpc_log_show_resp_t *out) {
 				return unreadable(c);
 			/* Decoded whole -- an escaped text is never longer than its
 			 * reply -- and cut to the clients' line below, as the clients expect its own. */
-			static uint8_t said[FZN_REPLY_MAX];
+			static FZN_PER_THREAD uint8_t *said_room;
+			uint8_t *const said = thread_room(c, &said_room, FZN_REPLY_MAX);
 			size_t said_len = 0;
-			if (!fzn_unescape((const uint8_t *)text, text_len, said, sizeof said, &said_len))
+			if (!said) return c->error_code;
+			if (!fzn_unescape((const uint8_t *)text, text_len, said, FZN_REPLY_MAX, &said_len))
 				return unreadable(c);
 			log_entry_put(out, time_us, lv[0], sub, sub_len, said, said_len, cut != 0,
 			              total > from + listed ? total - from - listed : 0);
@@ -16754,15 +16880,17 @@ int fzn_rpc_sticker_file_write(fzn_rpc_t *c, const uint8_t root[32], const char 
                                 size_t path_len, uint64_t *pack_id) {
 	char hex[65];
 	fzn_hex_encode(root, 32, hex);
-	static fzn_rpc_node_sticker_items_resp_t items;
+	static FZN_PER_THREAD fzn_rpc_node_sticker_items_resp_t *items_room;
+	fzn_rpc_node_sticker_items_resp_t *const items = thread_room(c, &items_room, sizeof *items);
+	if (!items) return c->error_code;
 	/* THE PACK'S STICKERS AND A REFERENCE in binary first, as the typed calls
 	 * ask them (2026-12-23, fuzznet sec 1979). */
-	int rc = fzn_rpc_sticker_items(c, hex, 64, &items);
+	int rc = fzn_rpc_sticker_items(c, hex, 64, items);
 	if (rc != FZN_RPC_OK) return rc;
-	if (!items.count) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that pack holds no sticker");
+	if (!items->count) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that pack holds no sticker");
 	char text[FZN_STICKER_REF_MAX + 1];
 	size_t text_len = 0;
-	rc = fzn_rpc_sticker_reference(c, hex, 64, items.entries[0].id, text, sizeof text, &text_len);
+	rc = fzn_rpc_sticker_reference(c, hex, 64, items->entries[0].id, text, sizeof text, &text_len);
 	if (rc != FZN_RPC_OK) return rc;
 	static const char scheme[] = "fzn:sticker/";
 	const size_t at = sizeof scheme - 1;
@@ -16770,7 +16898,7 @@ int fzn_rpc_sticker_file_write(fzn_rpc_t *c, const uint8_t root[32], const char 
 	if (text_len < at + 129 || memcmp(text, scheme, at) != 0 || text[at + 64] != '/' ||
 	    !node_key(text + at + 65, 64, key))
 		return unreadable(c);
-	static fzn_rpc_blob_export_resp_t written;
+	static FZN_PER_THREAD fzn_rpc_blob_export_resp_t written;
 	rc = node_file_export(c, root, key, path, path_len, &written);
 	if (rc != FZN_RPC_OK || !pack_id) return rc;
 	/* ITS OWN ID in binary first, a row. */
@@ -17122,40 +17250,42 @@ void fzn_rpc_sticker_pack_word(const fzn_sticker_ref_t *ref, uint64_t length, ch
 int fzn_rpc_sticker_manifest(fzn_rpc_t *c, const char *pack, size_t pack_len,
                               fzn_sticker_manifest_t *out) {
 	fzn_rpc_sticker_manifest_init(out, NULL, 0);
-	static fzn_rpc_node_sticker_items_resp_t items;
-	const int rc = fzn_rpc_sticker_items(c, pack, pack_len, &items);
+	static FZN_PER_THREAD fzn_rpc_node_sticker_items_resp_t *items_room;
+	fzn_rpc_node_sticker_items_resp_t *const items = thread_room(c, &items_room, sizeof *items);
+	if (!items) return c->error_code;
+	const int rc = fzn_rpc_sticker_items(c, pack, pack_len, items);
 	if (rc != FZN_RPC_OK) return rc;
 	/* Allocated to fit, as client/sticker_read.h's readers are: released
 	 * with fzn_rpc_sticker_manifest_release. */
-	fzn_sticker_entry_t *entries = calloc(items.count ? items.count : 1, sizeof(*entries));
+	fzn_sticker_entry_t *entries = calloc(items->count ? items->count : 1, sizeof(*entries));
 	if (!entries) return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "no room for that pack's stickers");
-	fzn_rpc_sticker_manifest_init(out, entries, items.count);
-	for (size_t i = 0; i < items.count; i++) {
+	fzn_rpc_sticker_manifest_init(out, entries, items->count);
+	for (size_t i = 0; i < items->count; i++) {
 		fzn_sticker_entry_t *e = &out->entries[out->count++];
-		e->id = items.entries[i].id;
-		e->type = items.entries[i].type;
-		e->flags = items.entries[i].flags;
-		e->text_limit = items.entries[i].text_limit;
+		e->id = items->entries[i].id;
+		e->type = items->entries[i].type;
+		e->flags = items->entries[i].flags;
+		e->text_limit = items->entries[i].text_limit;
 		/* The box and its paint (fuzznet sec 864), so the words are drawn
 		 * on the art on a node too; the main rendition's size stands as a
 		 * rendition with no path, which is what the box is scaled by. */
-		e->text_x = items.entries[i].text_x;
-		e->text_y = items.entries[i].text_y;
-		e->text_w = items.entries[i].text_w;
-		e->text_h = items.entries[i].text_h;
-		e->text_fill = items.entries[i].text_fill;
-		e->text_ink = items.entries[i].text_ink;
-		e->text_turn = items.entries[i].text_turn;
-		if (items.entries[i].main_w && items.entries[i].main_h) {
+		e->text_x = items->entries[i].text_x;
+		e->text_y = items->entries[i].text_y;
+		e->text_w = items->entries[i].text_w;
+		e->text_h = items->entries[i].text_h;
+		e->text_fill = items->entries[i].text_fill;
+		e->text_ink = items->entries[i].text_ink;
+		e->text_turn = items->entries[i].text_turn;
+		if (items->entries[i].main_w && items->entries[i].main_h) {
 			e->renditions[0].role = FZN_STICKER_MAIN;
-			e->renditions[0].width = items.entries[i].main_w;
-			e->renditions[0].height = items.entries[i].main_h;
+			e->renditions[0].width = items->entries[i].main_w;
+			e->renditions[0].height = items->entries[i].main_h;
 			e->rendition_count = 1;
 		}
-		const size_t n = items.entries[i].description_len < FZN_STICKER_DESC_MAX
-		                     ? items.entries[i].description_len
+		const size_t n = items->entries[i].description_len < FZN_STICKER_DESC_MAX
+		                     ? items->entries[i].description_len
 		                     : FZN_STICKER_DESC_MAX;
-		memcpy(e->description, items.entries[i].description, n);
+		memcpy(e->description, items->entries[i].description, n);
 		e->description_len = n;
 	}
 	return FZN_RPC_OK;
@@ -17879,7 +18009,7 @@ static int draft_binary(fzn_rpc_t *c, const uint8_t *req, uint32_t n, struct dra
 	return FZN_RPC_OK;
 }
 
-static struct draft_answer drafted;
+static FZN_PER_THREAD struct draft_answer drafted;
 
 static int draft_set_binary(fzn_rpc_t *c, const char *place, size_t place_len, const char *text, size_t text_len,
                             int *by_verb) {
@@ -19159,7 +19289,7 @@ int fzn_rpc_unread_all(fzn_rpc_t *c, fzn_rpc_unread_entry_t *out, size_t cap, si
 static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int attach, const uint8_t *root,
                           const char *text, size_t text_len, const uint8_t *given, int *by_verb) {
 	static const uint8_t no_root[32];
-	static uint8_t inner[640], req[660];
+	static FZN_PER_THREAD uint8_t inner[640], req[660];
 	uint8_t key[32], id[16];
 	uint32_t inner_len = 0, req_len = 0;
 	char hex[65];
@@ -19203,7 +19333,7 @@ static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int att
  * or a name it could not place, which the verb explains. */
 static int lines_binary(fzn_rpc_t *c, const char *who, size_t who_len, size_t from, struct conversations_answer *a,
                         int *older, int *text) {
-	static uint8_t inner[96], req[112];
+	static FZN_PER_THREAD uint8_t inner[96], req[112];
 	uint32_t inner_len = 0, req_len = 0;
 	const uint16_t max = (uint16_t)(a->cap >= 0xffffu ? 0xffffu : a->cap + 1u);
 	uint8_t key[32];
@@ -19331,7 +19461,7 @@ int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out) {
 	 * page of 65535 rows at a time where the verb took a reply's worth --
 	 * this user's own lines to a contact, not yet settled, kept. */
 	for (uint32_t from = 0;; from += 0xffffu) {
-		static uint8_t inner[64], req[80];
+		static FZN_PER_THREAD uint8_t inner[64], req[80];
 		static const uint8_t everyone[32];
 		uint32_t inner_len = 0, req_len = 0;
 		struct conversations_answer a;
@@ -19902,7 +20032,7 @@ static int procedure_name_ok(const char *name) {
  * whose text verb the caller asks instead, and nothing else said. */
 static int procedure_asked(fzn_rpc_t *c, const uint8_t *host, const char *name, const uint8_t *args, size_t args_len,
                            uint8_t *out, size_t cap, size_t *out_len, int *asks_text) {
-	static uint8_t body[FZN_LOCAL_BINARY_MAX], req[FZN_LOCAL_BINARY_MAX];
+	static FZN_PER_THREAD uint8_t body[FZN_LOCAL_BINARY_MAX], req[FZN_LOCAL_BINARY_MAX];
 	uint32_t body_len = 0, n = 0;
 	struct procedure_answer a;
 	int text = 0, rc;
@@ -22548,7 +22678,7 @@ int fzn_rpc_apart_go(fzn_rpc_t *there, fzn_rpc_apart_move_t *m, const char *code
 }
 
 int fzn_rpc_apart_forget(fzn_rpc_t *here, const char *was) {
-	static fzn_rpc_roots_t roots;
+	static FZN_PER_THREAD fzn_rpc_roots_t roots;
 	fzn_rpc_host_revoke_resp_t voted;
 	uint8_t key[32];
 	char hex[65];
@@ -23155,13 +23285,13 @@ static int machine_binary(fzn_rpc_t *c, const uint8_t *req, size_t req_len, stru
 
 /* A REQUEST: its body built as TYPE, then framed as the op NAME; its length,
  * 0 where a field would not fit the schema. */
-static uint8_t machine_req_body[FZN_LOCAL_BINARY_MAX];
+static FZN_PER_THREAD uint8_t machine_req_body[FZN_LOCAL_BINARY_MAX];
 #define MACHINE_REQ(req, name, type, ...)                                                                    \
 	machine_frame(req, sizeof(req),                                                                      \
 	              fzn_members_local_##type##_build(machine_req_body, (uint32_t)sizeof(machine_req_body), \
 	                                               __VA_ARGS__, &machine_req_len),                       \
 	              FZN_MEMBERS_LOCAL_OP_##name)
-static uint32_t machine_req_len;
+static FZN_PER_THREAD uint32_t machine_req_len;
 
 static size_t machine_frame(uint8_t *req, size_t cap, situ_err_t built, unsigned op) {
 	if (built != SITU_OK || cap < 2u + (size_t)machine_req_len) return 0;
@@ -24260,7 +24390,7 @@ int fzn_rpc_blob_add_cancel_now(fzn_rpc_t *c) {
 
 int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const char *name, const char *value,
                         size_t value_len) {
-	static uint8_t row[32 + 1 + 1 + 16 + 2 + 2048], msg[sizeof row + 8];
+	static FZN_PER_THREAD uint8_t row[32 + 1 + 1 + 16 + 2 + 2048], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	int text = 0;
 	if (!root || !name || !name[0] || strlen(name) > 16 || (value && !value_len))
@@ -24917,7 +25047,7 @@ static int catalog_path_ok(const char *path, size_t max) {
 }
 
 int fzn_rpc_catalog_grant(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *store) {
-	static uint8_t body[32u + 4u + FZN_RPC_CATALOG_ROOT_MAX + FZN_RPC_CATALOG_STORE_MAX], req[sizeof body + 2u];
+	static FZN_PER_THREAD uint8_t body[32u + 4u + FZN_RPC_CATALOG_ROOT_MAX + FZN_RPC_CATALOG_STORE_MAX], req[sizeof body + 2u];
 	uint32_t body_len = 0, req_len = 0;
 	struct catalog_answer a;
 	if (!host || !catalog_path_ok(root, FZN_RPC_CATALOG_ROOT_MAX) || !catalog_path_ok(store, FZN_RPC_CATALOG_STORE_MAX))
@@ -24932,7 +25062,7 @@ int fzn_rpc_catalog_grant(fzn_rpc_t *c, const uint8_t host[32], const char *root
 }
 
 int fzn_rpc_catalog_revoke(fzn_rpc_t *c, const uint8_t host[32], const char *root) {
-	static uint8_t body[32u + 2u + FZN_RPC_CATALOG_ROOT_MAX], req[sizeof body + 2u];
+	static FZN_PER_THREAD uint8_t body[32u + 2u + FZN_RPC_CATALOG_ROOT_MAX], req[sizeof body + 2u];
 	uint32_t body_len = 0, req_len = 0;
 	struct catalog_answer a;
 	if (!host || !catalog_path_ok(root, FZN_RPC_CATALOG_ROOT_MAX))
@@ -25024,7 +25154,7 @@ int fzn_rpc_catalog_watches_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn
 }
 
 int fzn_rpc_catalog_pull(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *into, uint64_t at) {
-	static uint8_t body[32u + 12u + FZN_RPC_CATALOG_ROOT_MAX + FZN_RPC_CATALOG_STORE_MAX], req[sizeof body + 2u];
+	static FZN_PER_THREAD uint8_t body[32u + 12u + FZN_RPC_CATALOG_ROOT_MAX + FZN_RPC_CATALOG_STORE_MAX], req[sizeof body + 2u];
 	uint32_t body_len = 0, req_len = 0;
 	struct catalog_answer a;
 	if (!host || !catalog_path_ok(root, FZN_RPC_CATALOG_ROOT_MAX) || !catalog_path_ok(into, FZN_RPC_CATALOG_STORE_MAX))

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../chain/root_log.h"
+#include "../local/per_thread.h"
 
 /* ---- what is held ----------------------------------------------------------- */
 
@@ -484,7 +485,7 @@ static fzn_node_trusted_made_t make_as(const fzn_node_trusted_t *t, int remove, 
                                        const uint8_t *cut, int fallback, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
                                        const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts, uint8_t *out, size_t *len)
 {
-	static uint8_t fbs[256][FZN_PUBKEY_LEN];
+	static FZN_PER_THREAD uint8_t fbs[256][FZN_PUBKEY_LEN];
 	uint8_t members[256][FZN_PUBKEY_LEN];
 	const fzn_trusted_set_record_t *base, *was_out = NULL;
 	fzn_trusted_set_draft_t d;
@@ -648,7 +649,7 @@ static fzn_node_trusted_made_t as_it_is_k(const fzn_node_trusted_t *t, int halt,
 	d.members = members;
 	d.member_count = t->now->member_count;
 	{
-		static uint8_t fbs[256][FZN_PUBKEY_LEN];
+		static FZN_PER_THREAD uint8_t fbs[256][FZN_PUBKEY_LEN];
 
 		d.fallback_count = fallbacks_of(t->now, NULL, NULL, fbs);
 		d.fallbacks = fbs;

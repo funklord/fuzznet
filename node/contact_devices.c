@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "settings.h"
+#include "../local/per_thread.h"
 #include "trusted.h"
 #include "../record/record.h"
 #include "../state/setting.h"
@@ -189,7 +190,7 @@ static uint64_t created_at(const uint8_t record[FZN_PREKEY_LEN_TOTAL])
 fzn_contact_device_err_t fzn_contact_device_keep(const fzn_persist_ops_t *store,
                                                  const fzn_contact_device_t *d)
 {
-	static uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
 	fzn_contact_device_t held;
 	size_t len = 0;
 
@@ -210,7 +211,7 @@ fzn_contact_device_err_t fzn_contact_device_keep(const fzn_persist_ops_t *store,
 static fzn_contact_device_err_t device_get_in(const fzn_persist_ops_t *store, fzn_persist_slot_t slot,
                                               const uint8_t key[FZN_PUBKEY_LEN], fzn_contact_device_t *out)
 {
-	static uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
 	size_t len = 0;
 
 	if (!store || !store->load || !key || !out)
@@ -243,7 +244,7 @@ struct devices_walk {
 
 static int device_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
 {
-	static fzn_contact_device_t past;
+	static FZN_PER_THREAD fzn_contact_device_t past;
 	struct devices_walk *w = arg;
 
 	if (device_get_in(w->store, w->slot, key, w->n < w->cap ? &w->out[w->n] : &past)
@@ -282,7 +283,7 @@ fzn_contact_device_err_t fzn_contact_device_list(const fzn_persist_ops_t *store,
 
 fzn_contact_device_err_t fzn_contact_heard_keep(const fzn_persist_ops_t *store, const fzn_contact_device_t *d)
 {
-	static uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
 	size_t len = 0;
 
 	if (!store || !store->save || !d)
@@ -370,7 +371,7 @@ int fzn_contact_devices_offer_reply(const uint8_t *reply, size_t reply_len)
 int fzn_contact_devices_offer(const fzn_contact_device_t *d, fzn_contact_devices_ask_t ask,
                               void *ctx)
 {
-	static uint8_t request[FZN_CONTACT_DEVICES_OFFER_MAX];
+	static FZN_PER_THREAD uint8_t request[FZN_CONTACT_DEVICES_OFFER_MAX];
 	uint8_t reply[FZN_CONTACT_DEVICES_TAKEN_LEN + 8u];
 	size_t len = 0, reply_len = 0;
 
@@ -384,7 +385,7 @@ size_t fzn_contact_devices_offer_answer(const uint8_t *request, size_t request_l
                                         int (*take)(void *ctx, const fzn_contact_device_t *d),
                                         void *ctx, uint8_t *reply, size_t reply_cap)
 {
-	static fzn_contact_device_t d;
+	static FZN_PER_THREAD fzn_contact_device_t d;
 	uint32_t wrote = 0;
 	uint8_t taken;
 
@@ -438,7 +439,7 @@ int fzn_contact_devices_query_step(fzn_contact_devices_querying_t *q, const uint
                                    size_t reply_len, uint8_t *request, size_t cap,
                                    size_t *request_len, int *done)
 {
-	static fzn_contact_device_t d;
+	static FZN_PER_THREAD fzn_contact_device_t d;
 	size_t k, n;
 	situ_msg_t m;
 	situ_view_t v, e;
@@ -494,7 +495,7 @@ int fzn_contact_devices_query(int whose, fzn_contact_devices_ask_t ask, void *ct
                               void (*take)(void *ctx, const fzn_contact_device_t *d),
                               void *take_ctx, size_t *count)
 {
-	static uint8_t reply[FZN_CONTACT_DEVICES_REPLY_MAX];
+	static FZN_PER_THREAD uint8_t reply[FZN_CONTACT_DEVICES_REPLY_MAX];
 	fzn_contact_devices_querying_t q;
 	uint8_t request[FZN_CONTACT_DEVICES_QUERY_LEN];
 	size_t request_len = 0, reply_len;
@@ -524,7 +525,7 @@ size_t fzn_contact_devices_query_answer(const uint8_t *request, size_t request_l
                                                        fzn_contact_device_t *out),
                                         void *ctx, uint8_t *reply, size_t reply_cap)
 {
-	static fzn_contact_device_t d;
+	static FZN_PER_THREAD fzn_contact_device_t d;
 	int (*entry_at)(void *, size_t, fzn_contact_device_t *);
 	size_t at = FZN_CONTACT_DEVICES_LIST_HEAD_LEN, i, n = 0, len;
 	situ_msg_t m;
@@ -1131,7 +1132,7 @@ int fzn_contact_estate_query_step(fzn_contact_estate_querying_t *q, const uint8_
                                   size_t reply_len, uint8_t *request, size_t cap,
                                   size_t *request_len, int *done)
 {
-	static fzn_contact_estate_item_t item;
+	static FZN_PER_THREAD fzn_contact_estate_item_t item;
 	size_t k, n;
 	situ_msg_t m;
 	situ_view_t v, e;
@@ -1188,8 +1189,8 @@ size_t fzn_contact_estate_answer(const uint8_t *request, size_t request_len,
                                                 fzn_contact_estate_item_t *out),
                                  uint8_t k, void *ctx, uint8_t *reply, size_t reply_cap)
 {
-	static fzn_contact_estate_item_t item;
-	static uint8_t bytes[FZN_CONTACT_ESTATE_ITEM_MAX];
+	static FZN_PER_THREAD fzn_contact_estate_item_t item;
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_ESTATE_ITEM_MAX];
 	size_t at = FZN_CONTACT_DEVICES_ITEMS_HEAD_LEN, i, n = 0, len = 0;
 	uint32_t from;
 	situ_msg_t m;
@@ -1311,7 +1312,7 @@ fzn_contact_device_err_t fzn_contact_estate_keep(const fzn_persist_ops_t *store,
                                                  const uint8_t owner[FZN_PUBKEY_LEN],
                                                  const fzn_contact_estate_item_t *item)
 {
-	static uint8_t row[ESTATE_ROW_MAX];
+	static FZN_PER_THREAD uint8_t row[ESTATE_ROW_MAX];
 	uint8_t key[FZN_PUBKEY_LEN];
 	size_t len = 0;
 
@@ -1431,7 +1432,7 @@ fzn_contact_device_err_t fzn_contact_estate_keep_k_setting(const fzn_persist_ops
                                                            const uint8_t owner[FZN_PUBKEY_LEN],
                                                            const uint8_t *setting, size_t len)
 {
-	static uint8_t row[ESTATE_ROW_MAX], held[ESTATE_ROW_MAX];
+	static FZN_PER_THREAD uint8_t row[ESTATE_ROW_MAX], held[ESTATE_ROW_MAX];
 	uint8_t key[FZN_PUBKEY_LEN], k;
 	fzn_setting_t s, t;
 	size_t held_len = 0;
@@ -1471,7 +1472,7 @@ struct estate_each_walk {
 
 static int estate_each_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
 {
-	static uint8_t row[ESTATE_ROW_MAX];
+	static FZN_PER_THREAD uint8_t row[ESTATE_ROW_MAX];
 	struct estate_each_walk *w = arg;
 	uint8_t filed[FZN_PUBKEY_LEN];
 	size_t len = 0;
@@ -1538,8 +1539,8 @@ fzn_contact_device_err_t fzn_contact_estate_take_row(const fzn_persist_ops_t *st
                                                      const fzn_sign_ops_t *sign, uint32_t stream,
                                                      const uint8_t *row, size_t len)
 {
-	static fzn_contact_estate_item_t item;
-	static fzn_contact_act_t act;
+	static FZN_PER_THREAD fzn_contact_estate_item_t item;
+	static FZN_PER_THREAD fzn_contact_act_t act;
 
 	if (!store || !store->load || !hash || !hash->hash || !sign || !row)
 		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
@@ -1646,7 +1647,7 @@ size_t fzn_contact_rows_answer(const uint8_t *request, size_t request_len,
                                int (*row_at)(void *ctx, size_t i, uint8_t *out, size_t *len),
                                void *ctx, uint8_t *reply, size_t reply_cap)
 {
-	static uint8_t row[FZN_CONTACT_ESTATE_ROW_MAX];
+	static FZN_PER_THREAD uint8_t row[FZN_CONTACT_ESTATE_ROW_MAX];
 	size_t at = FZN_CONTACT_DEVICES_KEPT_ROWS_HEAD_LEN, i, n = 0, len = 0;
 	uint32_t from;
 	situ_msg_t m;
@@ -1719,7 +1720,7 @@ int fzn_contact_acts_query_step(fzn_contact_acts_querying_t *q, const uint8_t *r
                                 size_t reply_len, uint8_t *request, size_t cap,
                                 size_t *request_len, int *done)
 {
-	static fzn_contact_act_t act;
+	static FZN_PER_THREAD fzn_contact_act_t act;
 	size_t k, n;
 	situ_msg_t m;
 	situ_view_t v, e;
@@ -1772,7 +1773,7 @@ size_t fzn_contact_acts_answer(const uint8_t *request, size_t request_len,
                                              size_t i, fzn_contact_act_t *out),
                                void *ctx, uint8_t *reply, size_t reply_cap)
 {
-	static fzn_contact_act_t act;
+	static FZN_PER_THREAD fzn_contact_act_t act;
 	size_t at = FZN_CONTACT_DEVICES_ACT_ENTRIES_HEAD_LEN, i, n = 0;
 	uint32_t from;
 	situ_msg_t m;
@@ -1833,7 +1834,7 @@ fzn_contact_device_err_t fzn_contact_act_keep(const fzn_persist_ops_t *store,
                                               const uint8_t key[FZN_PUBKEY_LEN],
                                               uint32_t stream, const fzn_contact_act_t *act)
 {
-	static uint8_t row[ACT_ROW_HEAD + FZN_CONTACT_ACT_MAX];
+	static FZN_PER_THREAD uint8_t row[ACT_ROW_HEAD + FZN_CONTACT_ACT_MAX];
 	uint8_t rkey[FZN_PUBKEY_LEN];
 	size_t len;
 
@@ -1875,7 +1876,7 @@ static void cut_key_add(struct cut_keys_walk *w, const uint8_t key[FZN_PUBKEY_LE
 static int cut_key_walked(void *ctx, const uint8_t *row, size_t len)
 {
 	static const uint8_t NOTHING[32] = { 0 };
-	static fzn_contact_estate_item_t item;
+	static FZN_PER_THREAD fzn_contact_estate_item_t item;
 	struct cut_keys_walk *w = ctx;
 	fzn_revocation_record_t rec;
 
@@ -2194,8 +2195,8 @@ static int strict_stands(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
 
 static int estate_row_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
 {
-	static uint8_t row[ESTATE_ROW_MAX];
-	static fzn_contact_estate_item_t item;
+	static FZN_PER_THREAD uint8_t row[ESTATE_ROW_MAX];
+	static FZN_PER_THREAD fzn_contact_estate_item_t item;
 	struct estate_walk *w = arg;
 	uint8_t filed[FZN_PUBKEY_LEN];
 	size_t len = 0;
@@ -2243,7 +2244,7 @@ static int estate_row_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
 /* THE ROOT'S OWN RECORDS, sec 776's slot, as votes with no chain. */
 static int estate_root_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
 {
-	static fzn_contact_estate_item_t item;
+	static FZN_PER_THREAD fzn_contact_estate_item_t item;
 	struct estate_walk *w = arg;
 	uint8_t row[REVOCATION_ROW_LEN];
 	fzn_revocation_record_t rec;
@@ -2414,8 +2415,8 @@ struct first_walk {
 
 static int first_row_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
 {
-	static uint8_t row[ESTATE_ROW_MAX];
-	static fzn_contact_estate_item_t item;
+	static FZN_PER_THREAD uint8_t row[ESTATE_ROW_MAX];
+	static FZN_PER_THREAD fzn_contact_estate_item_t item;
 	const struct first_walk *w = arg;
 	fzn_revocation_record_t rec;
 	size_t len = 0;
@@ -2952,7 +2953,7 @@ size_t fzn_contact_devices_line_show_answer(const uint8_t *request, size_t reque
                                                          size_t cap, size_t *prev_len),
                                             void *ctx, uint8_t *reply, size_t reply_cap)
 {
-	static uint8_t prev[FZN_CONTACT_DEVICES_LINE_RECORD_MAX];
+	static FZN_PER_THREAD uint8_t prev[FZN_CONTACT_DEVICES_LINE_RECORD_MAX];
 	size_t prev_len = 0;
 	uint32_t wrote = 0, need = 0;
 	situ_msg_t m;
@@ -3296,7 +3297,7 @@ static void disown_read(const uint8_t *e, fzn_contact_disown_t *out)
 int fzn_contact_disown_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
                            size_t at, fzn_contact_disown_t *out)
 {
-	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	static FZN_PER_THREAD uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
 	long n;
 
 	if (!store || !store->load || !contact || !out || at / DISOWN_PIECE > UINT32_MAX)
@@ -3313,7 +3314,7 @@ int fzn_contact_disown_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t 
 static int disown_find(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
                        const uint8_t group[FZN_PUBKEY_LEN], const uint8_t id[16], size_t *found, size_t *count)
 {
-	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	static FZN_PER_THREAD uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
 	uint32_t k;
 	int hit = 0;
 
@@ -3343,7 +3344,7 @@ static int disown_find(const fzn_persist_ops_t *store, const fzn_hash_ops_t *has
 int fzn_contact_disown_add(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
                            const uint8_t *group, const uint8_t id[16], uint64_t at_ms)
 {
-	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	static FZN_PER_THREAD uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN];
 	const uint8_t *g = group ? group : NO_GROUP;
 	size_t found = 0, count = 0;
 	long n;
@@ -3368,7 +3369,7 @@ int fzn_contact_disown_add(const fzn_persist_ops_t *store, const fzn_hash_ops_t 
 int fzn_contact_disown_drop(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
                             const uint8_t *group, const uint8_t id[16])
 {
-	static uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN], last[DISOWN_PIECE * DISOWN_ENTRY_LEN];
+	static FZN_PER_THREAD uint8_t bytes[DISOWN_PIECE * DISOWN_ENTRY_LEN], last[DISOWN_PIECE * DISOWN_ENTRY_LEN];
 	const uint8_t *g = group ? group : NO_GROUP;
 	size_t found = 0, count = 0;
 	uint32_t hole_k, last_k;

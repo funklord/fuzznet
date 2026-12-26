@@ -1,5 +1,6 @@
 /* A call's sound through the node: local/call_sound.h, fuzznet sec 1235. */
 #include "call_sound.h"
+#include "per_thread.h"
 
 #include <string.h>
 
@@ -106,7 +107,7 @@ int fzn_call_sound_send(fzn_call_sound_t *s, fzn_rpc_t *c, const int16_t *pcm, s
 
 int fzn_call_sound_receive(fzn_call_sound_t *s, fzn_rpc_t *c)
 {
-	static fzn_rpc_frame_t got[8];
+	static FZN_PER_THREAD fzn_rpc_frame_t got[8];
 	int reads, taken = 0;
 
 	if (!s || !c)

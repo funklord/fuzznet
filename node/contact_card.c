@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../contact/contact.h"
+#include "../local/per_thread.h"
 #include "../wire/bytes.h"
 
 const char *fzn_contact_card_err_str(fzn_contact_card_err_t err)
@@ -65,7 +66,7 @@ static int fields_ok(const fzn_contact_card_t *card)
  * encode. The signature covers every byte before it. */
 static size_t build(const fzn_contact_card_t *card, const uint8_t sig[FZN_SIG_LEN], uint8_t *out, size_t cap)
 {
-	static uint8_t host[FZN_CONTACT_DEVICE_MAX];
+	static FZN_PER_THREAD uint8_t host[FZN_CONTACT_DEVICE_MAX];
 	uint8_t seeds[FZN_CONTACT_CARD_SEEDS_MAX * (1u + FZN_CONTACT_DEVICE_ADDRESS_MAX + 4u)];
 	size_t host_len = 0, i;
 	uint32_t at = 0, wrote = 0;
@@ -97,7 +98,7 @@ static size_t build(const fzn_contact_card_t *card, const uint8_t sig[FZN_SIG_LE
 
 fzn_contact_card_err_t fzn_contact_card_sign(fzn_contact_card_t *card, const fzn_sign_ops_t *sign)
 {
-	static uint8_t bytes[FZN_CONTACT_CARD_MAX];
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_CARD_MAX];
 	static const uint8_t unsigned_yet[FZN_SIG_LEN];
 	size_t n;
 
@@ -178,7 +179,7 @@ fzn_contact_card_err_t fzn_contact_card_decode(const uint8_t *bytes, size_t len,
 static fzn_contact_card_err_t verify(const fzn_contact_card_t *card, const fzn_sign_ops_t *sign,
                                      const fzn_cap_id_t *member, uint64_t now, int worded)
 {
-	static uint8_t bytes[FZN_CONTACT_CARD_MAX];
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_CARD_MAX];
 	size_t n;
 
 	if (!card || !sign || !sign->verify || !member)

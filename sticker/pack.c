@@ -1,6 +1,7 @@
 #include "pack.h"
 #include "../wire/drawable.h"
 #include "../search/words.h"
+#include "../local/per_thread.h"
 
 #include "../wire/bytes.h"
 #include "../hex/hex.h"
@@ -429,7 +430,7 @@ static int inside(const fzn_sticker_entry_t *e, uint32_t dl)
 static int open_pack(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *out,
                      const uint8_t **data, size_t *data_len)
 {
-	static fzn_sticker_entry_t one;
+	static FZN_PER_THREAD fzn_sticker_entry_t one;
 	reader_t rd, first;
 	const uint8_t *b;
 	uint32_t dl;
@@ -853,7 +854,7 @@ int fzn_sticker_spec_parse(const char *text, size_t len, fzn_sticker_manifest_t 
 {
 	/* PAST THE ROOM, each further sticker is read here and let go, so its
 	 * lines are still checked and the count still made. */
-	static fzn_sticker_entry_t spare;
+	static FZN_PER_THREAD fzn_sticker_entry_t spare;
 	fzn_sticker_entry_t *cur = NULL, *entries;
 	const char *p = text, *text_end;
 	size_t line = 0, cap;
@@ -1553,7 +1554,7 @@ unsigned fzn_sticker_match(const char *typed, size_t typed_len, const char *cons
                            const size_t *phrase_lens, size_t phrase_count, const char *description,
                            size_t description_len)
 {
-	static fzn_search_words_t t, p;
+	static FZN_PER_THREAD fzn_search_words_t t, p;
 	unsigned best = 0, s, hits = 0;
 	size_t i, j;
 
