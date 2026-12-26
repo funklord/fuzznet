@@ -38860,6 +38860,20 @@ SABOTAGES = [
 		"a root takes up any device's lone suspension for the estate, so a stolen device stops a backup's rule everywhere; rule_budget_test's confirms checks -- sec 2081",
 	),
 	(
+		"reconcile-push-not-told",
+		"node/reconcile.c",
+		"\tif (taker->pushed)\n\t\ttaker->pushed(taker->ctx, subject, month);\n",
+		"",
+		"a piece pushed here is never told to its kind, so the rule that takes it counts nothing moved for it; buckets_test's push-tells-its-kind check -- sec 2099",
+	),
+	(
+		"daemon-pushed-not-counted",
+		"node/daemon.c",
+		"\t\t} else if (pushed_for.on) {\n",
+		"\t\t} else if (0 && pushed_for.on) {\n",
+		"log copies pushed to a host are stored against the rule that took them and never counted as moved for it, so a rule fed by pushes reads as moving nothing; make livecheck's live_rule_budget a -- sec 2099",
+	),
+	(
 		"thread-binary-answer-shared",
 		"local/rpc_binary.c",
 		"\tstatic FZN_PER_THREAD uint8_t buf[2u * FZN_LOCAL_BINARY_MAX + 4u];\n",

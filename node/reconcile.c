@@ -764,6 +764,9 @@ static size_t answer_put(const fzn_reconcile_server_t *srv, const uint8_t *reque
 	}
 	if (offset != st->held)
 		return answer_took(reply, reply_cap, kind, id, FZN_RECONCILE_TOOK_MORE, st->held);
+	/* TAKEN FOR A RULE HERE, sec 2099: the kind counts the piece against it. */
+	if (taker->pushed)
+		taker->pushed(taker->ctx, subject, month);
 	/* A LARGE ITEM'S PIECES go to its kind, sec 570; this keeps only how
 	 * far it is. */
 	if (st->total > FZN_BUCKETS_ITEM_MAX) {

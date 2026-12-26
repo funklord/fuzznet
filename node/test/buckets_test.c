@@ -530,7 +530,7 @@ static fzn_reconcile_err_t round_b_from_a(fzn_reconcile_bucket_tally_t *t, size_
 {
 	static uint8_t reply[8192];
 	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL,
-		                        NULL,    NULL,          note_declined, remembering, note_taking };
+		                        NULL,    NULL,          note_declined, remembering, note_taking, NULL };
 
 	asked.store = &store_a;
 	asked.cap = cap;
@@ -737,14 +737,30 @@ static uint8_t sender_a[FZN_PUBKEY_LEN];
  * puts unanswered, as a hop broken off. */
 static struct receiving {
 	int taking, flip, drop;
-	size_t puts, bytes;
+	size_t puts, bytes, pieces;
 } receiving;
+
+/* THE PIECES B'S KIND WAS TOLD IT TOOK, sec 2099, by month. */
+static struct {
+	size_t calls, of_month[4];
+	uint32_t first_month;
+} pushed;
+
+static void note_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month)
+{
+	(void)ctx;
+	(void)subject;
+	pushed.calls++;
+	if (month >= pushed.first_month && month - pushed.first_month < 4u)
+		pushed.of_month[month - pushed.first_month]++;
+}
 
 static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
                 size_t reply_cap, size_t *reply_len)
 {
 	static uint8_t copy[FZN_RECONCILE_ITEM_PUT_HEAD_LEN + FZN_RECONCILE_PIECE_MAX];
-	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL,
+		                        note_pushed };
 	fzn_reconcile_server_t srv;
 	size_t n;
 
@@ -756,8 +772,10 @@ static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
 	srv.sender = sender_a;
 	if (request_len >= 2u && request[1] == FZN_RECONCILE_ITEM_PUT) {
 		receiving.puts++;
-		if (request_len > FZN_RECONCILE_ITEM_PUT_HEAD_LEN)
+		if (request_len > FZN_RECONCILE_ITEM_PUT_HEAD_LEN) {
 			receiving.bytes += request_len - FZN_RECONCILE_ITEM_PUT_HEAD_LEN;
+			receiving.pieces++;
+		}
 		/* ONLY A PIECE CARRYING BYTES is lost, so the loss lands mid-item. */
 		if (receiving.drop > 0 && request_len > FZN_RECONCILE_ITEM_PUT_HEAD_LEN) {
 			receiving.drop--;
@@ -820,6 +838,48 @@ static void test_a_push_brings_a_peer_up(void)
 	      "a second push sent anything");
 }
 
+/* A PUSH CARRIES NO RULE, sec 2099, so the kind taking it is told of every
+ * piece it takes, by the bucket's subject and month, to count it against the
+ * rule that holds that bucket here: each piece of an item in pieces, nothing
+ * for an item held already or a bucket not wanted, nothing when nothing is
+ * pushed. */
+static void test_a_push_tells_its_kind(void)
+{
+	uint8_t s1[FZN_PUBKEY_LEN], s2[FZN_PUBKEY_LEN], s3[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t t;
+	int all = 1;
+
+	fresh();
+	memset(sender_a, 0xa0, sizeof(sender_a));
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	memset(&receiving, 0, sizeof(receiving));
+	memset(&pushed, 0, sizeof(pushed));
+	pushed.first_month = 780u;
+	receiving.taking = 1;
+	wanted_months_below = 783;
+	subject_of(s1, 30);
+	subject_of(s2, 31);
+	subject_of(s3, 32);
+	all &= add_n(&A, s1, 780u, 0u, 25u) && add_n(&A, s1, 780u, 1u, 25u) && add_n(&A, s1, 780u, 2u, 25u);
+	all &= add_n(&B, s1, 780u, 1u, 25u);
+	all &= add_n(&A, s2, 781u, 400u, FZN_BUCKETS_ITEM_MAX);
+	all &= add_n(&A, s3, 783u, 401u, 25u);
+	CHECK(all, "fixture: two small items B lacks, one in pieces, one of a month B does not want");
+	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK, "the push failed");
+	if (t.sent != 3u || pushed.of_month[0] != 2u || pushed.of_month[1] < 2u || pushed.of_month[3] != 0u
+	    || pushed.calls != receiving.pieces)
+		fprintf(stderr, "    %zu sent, told of %zu pieces (%zu, %zu, %zu, %zu by month) of %zu pushed\n", t.sent, pushed.calls,
+		        pushed.of_month[0], pushed.of_month[1], pushed.of_month[2], pushed.of_month[3], receiving.pieces);
+	CHECK(t.sent == 3u && pushed.of_month[0] == 2u && pushed.of_month[1] >= 2u && pushed.of_month[3] == 0u
+	              && pushed.calls == receiving.pieces,
+	      "B's kind was not told of each piece it took, by its month, and only those");
+	memset(&pushed, 0, sizeof(pushed));
+	pushed.first_month = 780u;
+	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK && pushed.calls == 0u,
+	      "a push that took nothing told the kind of a piece");
+	wanted_months_below = 0;
+}
+
 /* LET GO ON BOTH SIDES, sec 1882, each other items: the digests never agree,
  * and every round asked again for each id the peer lists and has no longer.
  * Once asked, not again; a new item is fetched with nothing else asked for;
@@ -828,7 +888,7 @@ static void test_what_is_settled_is_not_asked_again(void)
 {
 	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
 	fzn_reconcile_settled_t settled;
-	fzn_reconcile_filer_t pushing = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, &settled, NULL };
+	fzn_reconcile_filer_t pushing = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, &settled, NULL, NULL };
 	uint8_t s[FZN_PUBKEY_LEN], ids[40][FZN_BUCKETS_ID_LEN];
 	fzn_reconcile_bucket_tally_t t;
 	uint64_t total = 0;
@@ -918,7 +978,7 @@ static int to_b_counted(void *ctx, const uint8_t *request, size_t request_len, u
 static int round_of_a(fzn_reconcile_settled_t *settled, fzn_reconcile_bucket_tally_t *took, fzn_reconcile_bucket_tally_t *gave)
 {
 	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
-	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, settled, NULL };
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, settled, NULL, NULL };
 
 	ids_listed = 0;
 	asked.store = &store_b;
@@ -1188,9 +1248,9 @@ static fzn_node_apply_outcome_t large_file(void *ctx, const uint8_t subject[FZN_
 }
 
 static const fzn_reconcile_filer_t LARGE_A = { large_file, NULL, &large_a, large_stage,
-	                                       large_finish, large_read, NULL, NULL, NULL };
+	                                       large_finish, large_read, NULL, NULL, NULL, NULL };
 static const fzn_reconcile_filer_t LARGE_B = { large_file, NULL, &large_b, large_stage,
-	                                       large_finish, large_read, NULL, NULL, NULL };
+	                                       large_finish, large_read, NULL, NULL, NULL, NULL };
 
 /* A ASKED BY B, serving its large items through its kind. */
 static int large_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -1276,7 +1336,7 @@ static void test_large_items_pulled_and_pushed(void)
 {
 	static uint8_t reply[8192];
 	uint8_t s1[FZN_PUBKEY_LEN], id[FZN_BUCKETS_ID_LEN];
-	fzn_reconcile_filer_t no_large = { large_file, NULL, &large_b, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t no_large = { large_file, NULL, &large_b, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_bucket_tally_t t;
 	fzn_bucket_t a, b;
 	fzn_reconcile_err_t err;
@@ -1649,6 +1709,7 @@ int main(void)
 	test_what_is_not_taken();
 	test_a_gate_serves_only_what_it_may();
 	test_a_push_brings_a_peer_up();
+	test_a_push_tells_its_kind();
 	test_what_is_settled_is_not_asked_again();
 	test_a_bucket_is_gone_on_with();
 	test_ids_served_leave_the_buckets_room();

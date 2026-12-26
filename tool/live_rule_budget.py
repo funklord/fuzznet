@@ -33,6 +33,15 @@ in seconds and B keeps pulling them.
        reads afresh and says it suspended by hand, A's word, and once A's resume has arrived
        says it running; suspended again at A, B, asked to resume it as soon as that word has
        arrived, reads afresh and refuses
+    i  sec 2099: both started again, A only pushing its log and B only taking what is pushed,
+       B keeping A's copies under a new rule: every copy comes by A's push, which names no rule,
+       and B counts each piece as served for the rule that took it -- moved, as fetched copies
+       are -- while asking nothing for it
+
+Through a to h each host only fetches the other's log (FZN_TUNE_LOG_ROUTE 1): a copy pushed
+before it is fetched is counted against its rule as served rather than asked for, and those
+phases count what B asked and A served for the rule, so the way is fixed for them, and i takes
+the other way.
 
 At a fuzznet without budgets, phase a is answered as a verb it does not know.
 
@@ -62,6 +71,8 @@ SETTLE = 150.0
 RULE_A = "keep * copy count 50"
 RULE_B = "keep * copy count 40"
 PRUNE_B = "prune * copy count 60"
+# B'S RULE IN i, a new id: the one before is suspended there.
+RULE_B_PUSHED = "keep * copy count 45"
 # `list rule-budget`'s fields, and `list rule-evaluate`'s.
 BUDGET = ["id", "cls", "state", "kept", "worst", "moved", "stored", "held", "budget_moved", "budget_stored",
           "budget_held", "label"]
@@ -114,6 +125,8 @@ def main(argv):
 	# THE STORE'S WALKS, spaced by half a minute and more in a running daemon, every two seconds.
 	for knob in ("RULE_HOLDS_READ_MS", "RULE_FORCE_READ_MS", "RULE_ADOPT_EVERY_MS"):
 		os.environ["FZN_TUNE_" + knob] = "2000"
+	# EACH LOG BY FETCH ALONE through h, sec 2099; i by push alone.
+	os.environ["FZN_TUNE_LOG_ROUTE"] = "1"
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -250,7 +263,8 @@ def main(argv):
 			       lambda: "c: B's rule not suspended: %r" % mine("b", RULE_B), 60.0)
 			polled(lambda: urllib.parse.unquote(said("a", "get setting estate rule/suspended/" + rid)).startswith("ok ")
 			               and " auto" in urllib.parse.unquote(said("a", "get setting estate rule/suspended/" + rid)),
-			       lambda: "c: A never read B's suspension: %r" % said("a", "get setting estate rule/suspended/" + rid),
+			       lambda: "c: A never read B's suspension: %r, A's own count of the rule %r" % (
+			               said("a", "get setting estate rule/suspended/" + rid), said("a", "get rule-cost " + rid)),
 			       60.0)
 			polled(lambda: ("fzn.rule.heavy." + rid + ",error") in alarms("b"),
 			       lambda: "c: B's alarm does not say suspended: %r" % alarms("b")[:600], 30.0)
@@ -422,6 +436,31 @@ def main(argv):
 				raise failed("h: B, asked to resume what the estate had just suspended, answered %r" % got)
 			print("livecheck: h: B, its holds read ten minutes apart, says the rule suspended by hand, the "
 			      "word of %s, as soon as that word has arrived, and refuses to resume it (%s)" % (setter, got))
+
+			# i: every copy by A's push, which names no rule: B counts it as moved for the rule that
+			# took it, sec 2099.
+			started["b"].stop()
+			started["a"].stop()
+			rule["b"] = RULE_B_PUSHED
+			os.environ["FZN_TUNE_LOG_ROUTE"] = "2"
+			up("a", "a-pushing").wait_for(ROUND_DONE_RE, "A's first round, pushing")
+			up("b", "b-pushed")
+
+			def pushed_moved():
+				return int((mine("b", RULE_B_PUSHED) or {}).get("moved", "0"))
+
+			polled(lambda: mine("b", RULE_B_PUSHED) is not None and counted("b", mine("b", RULE_B_PUSHED)["id"], 3) > 0
+			               and pushed_moved() > 0,
+			       lambda: "i: B's rule took A's pushed copies and counted nothing moved: %r, %r"
+			               % (mine("b", RULE_B_PUSHED),
+			                  said("b", "get rule-cost " + (mine("b", RULE_B_PUSHED) or {}).get("id", "0"))))
+			pushed = mine("b", RULE_B_PUSHED)
+			if int(pushed["stored"]) == 0 or asks("b", pushed["id"]) != 0:
+				raise failed("i: B's rule fed by pushes alone stored %s and asked %d: %r"
+				             % (pushed["stored"], asks("b", pushed["id"]), said("b", "get rule-cost " + pushed["id"])))
+			print("livecheck: i: every copy pushed: B's rule %s counted %d pieces served, %s bytes moved, %s "
+			      "stored, and asked nothing" % (pushed["id"], counted("b", pushed["id"], 3), pushed["moved"],
+			                                     pushed["stored"]))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

@@ -319,6 +319,13 @@ typedef struct fzn_reconcile_filer {
 	 * kind can count it against the rule that wanted it. NULL where nobody
 	 * counts. */
 	void (*taking)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, int begun);
+	/* A PIECE OF AN ITEM PUSHED HERE TAKEN, sec 2099: in order, of a bucket
+	 * `wanted`, about to be kept. A push carries no rule -- the pusher does
+	 * not know which of this node's rules wants it -- so the kind is told,
+	 * to count the request that carried it against the rule that holds its
+	 * bucket here. Not for a piece answered held, not wanted or out of
+	 * order. NULL where nobody counts. */
+	void (*pushed)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month);
 } fzn_reconcile_filer_t;
 
 typedef struct fzn_reconcile_bucket_tally {

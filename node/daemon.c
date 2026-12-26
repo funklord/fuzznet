@@ -759,6 +759,13 @@ static struct {
 	char hex[FZN_RULE_ID_HEX + 1u];
 	uint64_t began_us;
 } rule_now;
+/* THE RULE A PUSH SERVED NOW IS TAKEN FOR, sec 2099: set by a kind's `pushed`
+ * while a request is answered, read once it is, so a piece pushed here -- which
+ * carries no rule -- is counted as served for the rule that holds it here. */
+static struct {
+	int on;
+	uint8_t id[FZN_RULE_ID_LEN];
+} pushed_for;
 /* THE SETTINGS DECLARED, sec 686: fuzznet's, and the extension's. */
 static fzn_node_schema_t node_schema;
 /* Who may log in, sec 1737: filled where the settings are. */
@@ -2476,6 +2483,7 @@ static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const f
 
 	if (req)
 		family = fzn_meter_family_of(req->payload, req->payload_len, key, &key_len);
+	pushed_for.on = 0;
 	/* WHAT THE LADDER HAS LET GO, sec 917: said, so the asker waits for nothing. */
 	if (req && result == FZN_NODE_REMOTE_GRANTED
 	    && !fzn_pressure_admits(host_pressure.state,
@@ -2515,8 +2523,21 @@ static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const f
 			fzn_rule_load_count(&rule_load, rule, FZN_RULE_SERVED, 1u, wall_clock());
 			fzn_rule_load_count(&rule_load, rule, FZN_RULE_SERVED_IN, req->payload_len, wall_clock());
 			fzn_rule_load_count(&rule_load, rule, FZN_RULE_SERVED_OUT, n <= reply_cap ? n : 0u, wall_clock());
+		} else if (pushed_for.on) {
+			/* A PIECE PUSHED HERE FOR ONE OF THIS HOST'S RULES, sec 2099: the
+			 * push named none, the rule that took it is counted as serving it. */
+			char hex[FZN_RULE_ID_HEX + 1u];
+
+			fzn_rule_id_hex(pushed_for.id, hex);
+			fzn_rule_load_count(&rule_load, pushed_for.id, FZN_RULE_SERVED, 1u, wall_clock());
+			fzn_rule_load_count(&rule_load, pushed_for.id, FZN_RULE_SERVED_IN, req->payload_len, wall_clock());
+			fzn_rule_load_count(&rule_load, pushed_for.id, FZN_RULE_SERVED_OUT, n <= reply_cap ? n : 0u,
+			                    wall_clock());
+			say(FZN_ENTRY_TRACE, "node/rule-load", "a piece pushed by %s, %zu bytes in and %zu out, counted as "
+			    "served for the rule %s that took it", peer, req->payload_len, n <= reply_cap ? n : (size_t)0u, hex);
 		}
 	}
+	pushed_for.on = 0;
 	return n;
 }
 
@@ -6483,7 +6504,7 @@ static size_t records_and_decisions_local(void *ctx, fzn_origin_t origin,
 /* WHAT THE ROUNDS NEED NOT ASK AGAIN, sec 1882, of each peer in turn. */
 static fzn_reconcile_settled_t rounds_settled;
 static fzn_reconcile_filer_t records_filer = { record_file, NULL, &node_records,
-	                                       NULL,        NULL, NULL, NULL, &rounds_settled, NULL };
+	                                       NULL,        NULL, NULL, NULL, &rounds_settled, NULL, NULL };
 
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 /* THIS HOST'S LOG AS BUCKET ITEMS, sec 571: its packed segments, and the
@@ -6540,6 +6561,19 @@ static void logs_stored(const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, u
 
 	(void)fzn_rule_load_note(&rule_load, id, cls, label, strlen(label), wall_clock());
 	fzn_rule_load_count(&rule_load, id, FZN_RULE_STORED, bytes, wall_clock());
+}
+
+/* A PIECE PUSHED HERE TAKEN, sec 2099: the rule that holds its month here
+ * is the one the request carrying it was served for, counted once the
+ * request is answered (`metered_remote`). */
+static void logs_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month)
+{
+	char label[FZN_RETAIN_TEXT_MAX];
+	const fzn_rule_class_t cls = logs_rule(subject, month, pushed_for.id, label, sizeof(label));
+
+	(void)ctx;
+	(void)fzn_rule_load_note(&rule_load, pushed_for.id, cls, label, strlen(label), wall_clock());
+	pushed_for.on = 1;
 }
 
 /* A SUSPENDED RULE TAKES NO NEW WORK, sec 2081: a bucket the rule holding it here would fetch is
@@ -6656,6 +6690,7 @@ static int logs_up(void)
 	logs_filer.file = logs_file_counted;
 	logs_filer.finish = logs_finish_was ? logs_finish_counted : NULL;
 	logs_filer.taking = logs_taking;
+	logs_filer.pushed = logs_pushed;
 	logs_wanted_was = logs_filer.wanted;
 	logs_filer.wanted = logs_wanted_held;
 	if (node_logs.archive[0]) {
@@ -6718,7 +6753,7 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	const fzn_node_apply_t *ap = (const fzn_node_apply_t *)ctx;
 	struct serving_to to = { sender, -1 };
 	fzn_reconcile_gate_t gate = { serves_bucket, &to, SERVES_PIECE };
-	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_server_t srv;
 
 	size_t n;
@@ -7994,7 +8029,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 		if (messages_on && messages_upgrade()) {
 			fzn_reconcile_filer_t lines = { line_file,         line_wanted, &line_rules,
 			                                NULL,              NULL,        NULL,
-			                                line_passed_over,  &rounds_settled, NULL };
+			                                line_passed_over,  &rounds_settled, NULL, NULL };
 			fzn_reconcile_bucket_tally_t bt;
 
 			err = fzn_reconcile_buckets(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &lines,
@@ -8081,23 +8116,36 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			};
 			fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
 			fzn_reconcile_bucket_tally_t lt;
+			/* ONE WAY ONLY, in a test (the faults build alone), sec 2099: 1 fetches and
+			 * pushes nothing, 2 pushes and fetches nothing, so a copy's way is known. */
+			const unsigned long route = FZN_TUNE("LOG_ROUTE", 0u, 2u);
 
-			err = fzn_reconcile_buckets(&logs_store, FZN_BUCKETS_LOGS, &logs_filer, counted_ask,
-			                            &asking, reply, sizeof(reply), &lt);
-			if (err != FZN_RECONCILE_OK)
-				say(FZN_ENTRY_WARNING, "log/copy", "logs from %s: %s", pulls[t].host,
-				    fzn_reconcile_err_str(err));
-			else {
-				segments_taken += lt.applied;
-				segments_refused += lt.refused;
+			if (route == 2u) {
+				say(FZN_ENTRY_DEBUG, "log/copy", "logs from %s not fetched: this host only pushes them "
+				    "(FZN_TUNE_LOG_ROUTE)", pulls[t].host);
+			} else {
+				err = fzn_reconcile_buckets(&logs_store, FZN_BUCKETS_LOGS, &logs_filer, counted_ask,
+				                            &asking, reply, sizeof(reply), &lt);
+				if (err != FZN_RECONCILE_OK)
+					say(FZN_ENTRY_WARNING, "log/copy", "logs from %s: %s", pulls[t].host,
+					    fzn_reconcile_err_str(err));
+				else {
+					segments_taken += lt.applied;
+					segments_refused += lt.refused;
+				}
 			}
-			err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_LOGS, &gate, &logs_filer, NULL,
-			                         counted_ask, &asking, reply, sizeof(reply), &lt);
-			if (err != FZN_RECONCILE_OK)
-				say(FZN_ENTRY_WARNING, "log/copy", "logs to %s: %s", pulls[t].host,
-				    fzn_reconcile_err_str(err));
-			else
-				segments_pushed += lt.sent;
+			if (route == 1u) {
+				say(FZN_ENTRY_DEBUG, "log/copy", "logs to %s not pushed: this host only fetches them "
+				    "(FZN_TUNE_LOG_ROUTE)", pulls[t].host);
+			} else {
+				err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_LOGS, &gate, &logs_filer, NULL,
+				                         counted_ask, &asking, reply, sizeof(reply), &lt);
+				if (err != FZN_RECONCILE_OK)
+					say(FZN_ENTRY_WARNING, "log/copy", "logs to %s: %s", pulls[t].host,
+					    fzn_reconcile_err_str(err));
+				else
+					segments_pushed += lt.sent;
+			}
 		}
 		/* AND PIECES, sec 597: those placed on this host fetched, those
 		 * placed on the peer pushed, through the same gate -- by the

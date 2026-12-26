@@ -104174,8 +104174,9 @@ that keeps, else the default), so a copy's fetch, its time and the bytes it land
 none per rule), message and attachment rules' fetches, named files (sec 1821, whose fetch runs in
 the files' steps after `named_pass` asks it), file catalog pulls (sec 2056), stream and load
 watches, calls at the estate or a group, alarms. A push carries no rule: the pusher does not know
-which of the receiver's rules wants it, so the receiver counts the bytes it kept and the pusher's
-sending is unattributed.
+which of the receiver's rules wants it, so the receiver counts the bytes it kept -- and, since sec
+2099, each piece it takes as served for the rule that took it -- and the pusher's sending is
+unattributed.
 
 *Rejected:* the rule's id in the version 3 envelope itself -- a round with no name (a build
 without a log file) would then send none; a rule's index or a store key as its id -- one rule
@@ -105083,3 +105084,67 @@ three times (and 4 logged runs took the new branch 88 to 126 times each). Sabota
 `file-catalog-journal-found-twice-unwatched`, caught by that check (timing, as the test is).
 
 Left: nothing known.
+
+## 2099. A copy pushed for a rule counted as that rule's moved bytes, 2026-12-26 {#rule-load-pushed}
+
+Status:  settled 2026-12-26
+Decides: rule-load-pushed
+
+`tool/live_rule_budget.py` failed in phase a, about half its runs and most when the machine was
+busy, with "B's rule moved nothing": some 260 KB stored against B's keep and not one byte moved.
+Reproduced in 4 of 8 copies run side by side at a load of 70 to 80. The guess handed on was
+right, and the cause is the node's: a log copy reaches a host two ways. B fetches it in its own
+round, its requests carrying its rule (sec 2068), counted as asked and answered for that rule;
+or A pushes it in A's round, and a push names no rule, since the pusher does not know which of
+the receiver's rules wants it. B counted what it kept either way (`logs_stored`), and the bytes
+moved only on the fetch. Whichever of the two rounds came first after a segment closed decided
+the way; under load A's often did, and in the failing runs every copy came by push.
+
+So a rule fed by pushes read as moving nothing -- not as heavy, not suspended, however much it
+cost. The holder's aim (2026-12-25) is the load a rule really makes, so the node was wrong, not
+the test.
+
+**Built:**
+
+- **A piece pushed is the rule's that takes it.** The filer of an append-only kind gains
+  `pushed` (`node/reconcile.h`): `answer_put` calls it for each piece it takes -- in order, of a
+  bucket `wanted`, about to be kept -- with the bucket's subject and month. Not for a piece
+  answered held, not wanted or out of order: what the receiver refused is the pusher's waste,
+  and a suspended rule, whose buckets `wanted` turns away (sec 2081), is not charged for
+  pushes it refused.
+- **The daemon counts it as served for that rule**: `logs_pushed` finds the rule that holds the
+  month here (`logs_rule`, as a fetch does) and marks it; once the request is answered,
+  `metered_remote` counts it as a request served for the rule, its bytes in and the answer's out
+  (`FZN_RULE_SERVED`, `_IN`, `_OUT`), which the budget's moved measure sums (sec 2081). Only a
+  request that carried no rule: one that names its own is counted for that one, as before. Said
+  in the log at TRACE (`node/rule-load`).
+- **Each way alone, in a test**: `FZN_TUNE_LOG_ROUTE` (the faults build alone) 1 only fetches the
+  logs and pushes none, 2 only pushes and fetches none, so a live test knows the way a copy came.
+
+*Rejected:* counting a pushed copy's bytes as asked and answered (`ASKS`, `DOWN`) -- B asked
+nothing, and phase c's "B asks nothing for a suspended rule" reads asks; counting every piece
+pushed, refused ones too -- a rule would be charged for what it turned away, a suspended one
+for every push it refuses; the test's expectation loosened to the bytes stored -- moved is the
+measure the budget judges, and the rule's real moved bytes were not counted.
+
+**Left:** the pusher still counts its pushing against no rule. A root judging a device's lone
+suspension (sec 2081) reads its own measured day of the device's rule, and a rule fed only by
+the root's pushes shows nothing there, so the root would not take it up. Counting it at the
+pusher needs the receiver to name the rule in its answer (`fzn_reconcile_item_took`), a wire
+change, not made here. The other kinds pushed (messages, records) count nothing per rule yet,
+as sec 2068 says; they take `pushed` when they are counted.
+
+**Tests:** `buckets_test` `test_a_push_tells_its_kind`: two small items, one in pieces and one
+of a month not wanted pushed; the kind told of each piece it took, by month, and of nothing for
+the month refused, and nothing for a push that took nothing. `tool/live_rule_budget.py`: a to h
+run with each log fetched alone (`FZN_TUNE_LOG_ROUTE` 1), the way they were written for -- c
+and e count what B asked and A served for the rule; i, both started again with each log pushed
+alone, B keeping A's copies under a new rule: B's rule counts the pieces served, moved bytes
+above 0 and asks nothing. Sabotage: `reconcile-push-not-told` (buckets_test),
+`daemon-pushed-not-counted` (live_rule_budget i), each applied by hand and caught.
+
+**Measured** (the ml350 at a load of 60 to 80, copies side by side): before, 4 of 8 failed at a
+with about 260 KB stored and nothing moved; after, 16 of 16 passed a to i, in two rounds of 8
+(the second beside three sabotaged copies), i counting 7 to 28 pieces served and 7.6 to 35 KB
+moved for the pushed rule; with `daemon-pushed-not-counted` applied, 3 of 3 failed at i, nothing
+moved.
