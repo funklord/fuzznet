@@ -104965,3 +104965,42 @@ node's longer row read by its front. `settings_local` vectors for the two shapes
 `rule-resume-reads-stale` (live h), `rule-evaluate-reads-stale` (live h),
 `rule-evaluated-by-unsaid` (live d), and
 `rpc-evaluated-old-row-unread` (rpc_test).
+
+## 2093. Reconciliation by sums, 2026-12-26 {#class-by-sums}
+
+Status:  settled 2026-12-26
+Decides: class-by-sums
+
+**Why.** Sec 2075 left reconciliation (sec 551) the largest cost that grows with the estate,
+measured at 300 hosts (the holder's goal, 2026-12-25: estates of hundreds of machines, some 1000
+hosts): 1152-1265 KiB of a member's 1205-1694 a round.
+
+**A class by sums** (`node/reconcile.c`, messages 22-24 of `node/reconcile_wire.situ`): a
+holdings class whose digest differs was listed whole, every id of it, though two hosts' classes
+differ in a few. Where a class holds more than 16 ids on either side, the asker now asks its
+sums (CLASS_SUMS_QUERY): its ids cut into buckets by their first bytes, n / 16 of them, a power of
+two up to 1024, each bucket's sum the first 16 bytes of its ids added modulo 2^128 --
+`record/bucket_sum.h`'s shape, as the journal's digest took in sec 2075. The buckets whose sums
+differ are asked for by a bitmap (CLASS_BUCKET_IDS_QUERY) and answered as an IDS page is, `total`
+the ids of those buckets alone; what follows -- the objects asked, applied, refused -- is as it
+was. Sums that all agree list nothing. A host from before, answering the sums in words, is listed
+whole in the same round, as ever; what a host answers to the old messages is unchanged.
+
+**Seen by message:** the daemon counts what each reconciliation message moved, by its type and
+class or kind, and says it at debug at a pass's end; `tool/scale_estate.py` reads it and reports
+asks, KiB asked and KiB answered a member a round by message (`reconcile_by_message`), so the
+next measurement at 300 says which message a round's reconciliation is.
+
+*Rejected:* a class's ids sorted and compared by ranges -- the bucket sums need no sort and
+match the journal's and members' shape (sec 2075).
+
+**Tests.** `reconcile_test` `test_a_class_by_sums`: A holds 201 settings, B 200 of them; B's
+round sums the class, finds one bucket differing, lists fewer than 40 ids and takes the one; a
+host answering the sums in words is listed whole (202 ids) and the same difference by sums costs
+under a quarter of those bytes; level, nothing is summed or listed. Sabotage:
+`class-sums-never-asked`, `class-sums-every-bucket-differs`, `class-sums-one-bucket`,
+`class-sums-older-host-refused` (reconcile_test).
+
+**Left:** measured at 300 hosts it is not -- the ml350 was loaded, and the run is
+`tool/scale_estate.py` at 300 on an idle NAS: whether reconciliation falls from most of a round,
+and which message is left, `reconcile_by_message` will say.

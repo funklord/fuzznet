@@ -86,7 +86,8 @@ static void key(uint8_t out[FZN_PUBKEY_LEN], uint8_t seed)
 
 /* ---- a store per node ---------------------------------------------------- */
 
-#define ROWS 64
+/* ROOM FOR A CLASS PAST ITS FIRST BUCKETS, sec 2093: 200 settings and more. */
+#define ROWS 256
 
 struct row {
 	int used;
@@ -790,6 +791,83 @@ static void test_a_bridge_witnessed(void)
 	      "with no witness answering, the same bridge did not move B2 unconfirmed");
 }
 
+/* ---- a class by sums, sec 2093 --------------------------------------------- */
+
+/* A PEER COUNTED, and one from before the sums: it answers them as a host
+ * that does not know the message does, in words. */
+struct counted {
+	struct peer peer;
+	int old;
+	size_t bytes, sums_asked;
+};
+
+static int counted_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *out,
+                       size_t out_cap, size_t *reply_len)
+{
+	struct counted *c = (struct counted *)ctx;
+
+	if (request_len > 1u && (request[1] == FZN_RECONCILE_CLASS_SUMS_QUERY || request[1] == FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY)) {
+		c->sums_asked++;
+		if (c->old) {
+			static const char WORDS[] = "malformed";
+
+			memcpy(out, WORDS, sizeof(WORDS) - 1u);
+			*reply_len = sizeof(WORDS) - 1u;
+			c->bytes += request_len + *reply_len;
+			return 1;
+		}
+	}
+	if (!ask(&c->peer, request, request_len, out, out_cap, reply_len))
+		return 0;
+	c->bytes += request_len + *reply_len;
+	return 1;
+}
+
+/* A AND B hold the same 200 settings and A one more: B's round asks the
+ * settings' sums, finds the one bucket that differs, lists its ids alone and
+ * takes the one -- in under a quarter of the bytes the whole listing took,
+ * which a host from before is still listed by. Level, the class is not
+ * listed at all. */
+static void test_a_class_by_sums(void)
+{
+	static node_t a, b, c;
+	struct counted pa = { { &a, sizeof(reply), 0, 0 }, 0, 0, 0 };
+	fzn_reconcile_tally_t t;
+	size_t whole;
+	char k[16];
+	int i, ok;
+
+	ok = node_up(&a) && node_up(&b) && node_up(&c);
+	for (i = 0; ok && i < 200; i++) {
+		(void)snprintf(k, sizeof(k), "many/%d", i);
+		ok = setting(&a, 0x91, FZN_SCOPE_ESTATE, 0x91, k, "x") && setting(&b, 0x91, FZN_SCOPE_ESTATE, 0x91, k, "x")
+		     && setting(&c, 0x91, FZN_SCOPE_ESTATE, 0x91, k, "x");
+	}
+	ok = ok && setting(&a, 0x91, FZN_SCOPE_ESTATE, 0x91, "one/more", "y");
+	CHECK(ok && held(&a, FZN_HOLDINGS_SETTINGS) == 201u && held(&b, FZN_HOLDINGS_SETTINGS) == 200u,
+	      "fixture: A holds 201 settings and B the 200 of them");
+	CHECK(fzn_reconcile_round(&b.ap, NULL, counted_ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.classes == 1u && t.summed == 1u && t.buckets_differ == 1u && t.lacked == 1u
+	              && t.applied == 1u && t.ids_listed < 40u && same(&a, &b),
+	      "by sums, the one setting B lacked was not found in its bucket alone and taken");
+	pa.old = 1;
+	pa.bytes = 0;
+	CHECK(setting(&a, 0x91, FZN_SCOPE_ESTATE, 0x91, "one/again", "z")
+	              && fzn_reconcile_round(&c.ap, NULL, counted_ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.summed == 0u && t.lacked == 2u && t.applied == 2u && t.ids_listed == 202u,
+	      "a host answering the sums in words was not listed whole");
+	whole = pa.bytes;
+	pa.old = 0;
+	pa.bytes = 0;
+	CHECK(fzn_reconcile_round(&b.ap, NULL, counted_ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.summed == 1u && t.applied == 1u && same(&a, &b) && pa.bytes * 4u < whole,
+	      "by sums, a class differing in one took a quarter of the whole listing's bytes or more");
+	pa.sums_asked = 0;
+	CHECK(fzn_reconcile_round(&b.ap, NULL, counted_ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.classes == 0u && pa.sums_asked == 0u,
+	      "level, a class was summed or listed");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -814,6 +892,7 @@ int main(void)
 	test_a_stream_behind_a_peers_base();
 	test_note_claims();
 	test_a_bridge_witnessed();
+	test_a_class_by_sums();
 	if (failures) {
 		fprintf(stderr, "reconcile_test: %d of %d checks failed\n", failures, checks);
 		return 1;

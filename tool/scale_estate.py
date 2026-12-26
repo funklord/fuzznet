@@ -71,6 +71,25 @@ ROUND_END_RE = re.compile(r"a round's end, (\d+) ms")
 # wrap keys a sibling would not exchange -- past a table of 80 writers, both.
 UNPROVED_RE = re.compile(r"(\d+) member\(s\) from \S+ did not prove")
 WRAP_FAILED_RE = re.compile(r"refused: unsupported|wrap keys with \S+: the peer's answer")
+# WHAT A PASS OF RECONCILIATION MOVED, by message and class or kind (sec 2093).
+RECONCILE_RE = re.compile(r"reconcile pass moved [^:]*:((?: \d+\.\d+:\d+/\d+/\d+)+)")
+RECONCILE_TYPES = {1: "digest", 3: "ids", 5: "objects", 7: "base", 9: "buckets", 11: "bucket-ids",
+                   13: "item", 15: "item-put", 17: "held", 19: "card", 21: "row-put",
+                   22: "class-sums", 24: "class-bucket-ids"}
+RECONCILE_CLASSES = ["grants", "roots", "votes", "confirms", "retention", "roster", "successions",
+                     "settings", "notes"]
+RECONCILE_KINDS = ["messages", "logs", "pieces", "records"]
+
+
+def reconcile_name(type_, sub):
+	name = RECONCILE_TYPES.get(type_, "type %d" % type_)
+	if type_ in (3, 5, 22, 24) and sub < len(RECONCILE_CLASSES):
+		return "%s %s" % (name, RECONCILE_CLASSES[sub])
+	if 9 <= type_ <= 16 and sub < len(RECONCILE_KINDS):
+		return "%s %s" % (name, RECONCILE_KINDS[sub])
+	return name
+
+
 PORT_BASE = 40000
 
 
@@ -142,6 +161,7 @@ class host:
 		self.rounds = []
 		self.unproved = []
 		self.wrap_failed = []
+		self.reconcile = {}
 
 	def start(self, fuzznetd, extra, env, segment, wrap=()):
 		os.makedirs(self.log_dir, exist_ok=True)
@@ -226,6 +246,14 @@ class host:
 				end = text.find("\n", m.end())
 				line = text[start:end if end >= 0 else len(text)].split(" - - ", 1)[-1][:200]
 				into.append((int(m.group(1)), line) if into is self.held else line)
+		for m in RECONCILE_RE.finditer(text):
+			for item in m.group(1).split():
+				what, counts = item.split(":")
+				type_, sub = (int(x) for x in what.split("."))
+				times, asked, answered = (int(x) for x in counts.split("/"))
+				name = reconcile_name(type_, sub)
+				have = self.reconcile.get(name, (0, 0, 0))
+				self.reconcile[name] = (have[0] + times, have[1] + asked, have[2] + answered)
 
 	def ticks(self):
 		try:
@@ -392,6 +420,7 @@ def run(args):
 			for h in hosts:
 				h.read_log()
 				h.rounds = []
+				h.reconcile = {}
 			asked_at, asked_rounds = {}, {}
 			while True:
 				now = time.monotonic()
@@ -505,6 +534,21 @@ def run(args):
 			                                                   key=lambda kv: -kv[1])))
 			print("scale: a round's own time, every host: %s" % fmt(result["round_ms"], " ms", 0),
 			      flush=True)
+			# RECONCILIATION BY MESSAGE, counted once at the member that asked:
+			# asks and KiB asked and answered per member a round (sec 2093).
+			moved = {}
+			for h in mem:
+				for name, (times, asked, answered) in h.reconcile.items():
+					have = moved.get(name, (0, 0, 0))
+					moved[name] = (have[0] + times, have[1] + asked, have[2] + answered)
+			result["reconcile_by_message"] = {
+				name: [round(t / member_rounds, 2), round(a / member_rounds / 1024.0, 2),
+				       round(b / member_rounds / 1024.0, 2)] for name, (t, a, b) in moved.items()}
+			if moved:
+				print("scale: reconciliation asked by a member a round, asks/KiB asked/KiB answered: %s"
+				      % ", ".join("%s %.1f/%.1f/%.1f" % (name, v[0], v[1], v[2]) for name, v in
+				                  sorted(result["reconcile_by_message"].items(), key=lambda kv: -kv[1][2])),
+				      flush=True)
 
 			# SPREAD: one setting, written at one member, read at every other host.
 			writer = mem[len(mem) // 2]

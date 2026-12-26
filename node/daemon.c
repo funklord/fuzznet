@@ -7830,6 +7830,60 @@ static size_t routing_remote(void *ctx, const uint8_t *sender, int contact,
 	return 2u + len;
 }
 
+/* WHAT A PASS OF RECONCILIATION MOVED, by message and by the class or kind it
+ * names, sec 2093: the meter counts the family whole, and at 300 hosts that
+ * family was most of a round with nothing to say which of its messages. */
+#define RECONCILE_TYPES 32u
+#define RECONCILE_SUBS 16u
+static struct {
+	uint64_t asked, answered;
+	uint32_t times;
+} reconcile_moved[RECONCILE_TYPES][RECONCILE_SUBS];
+
+static int counted_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
+                       size_t reply_cap, size_t *reply_len)
+{
+	const int ok = peer_ask(ctx, request, request_len, reply, reply_cap, reply_len);
+	const unsigned type = request_len > 1u ? request[1] : 0u, sub = request_len > 2u ? request[2] : 0u;
+
+	if (type < RECONCILE_TYPES) {
+		const unsigned at = sub < RECONCILE_SUBS ? sub : RECONCILE_SUBS - 1u;
+
+		reconcile_moved[type][at].asked += request_len;
+		reconcile_moved[type][at].answered += ok ? *reply_len : 0u;
+		reconcile_moved[type][at].times++;
+	}
+	return ok;
+}
+
+/* SAID AT DEBUG, each message and class or kind that moved anything, and set
+ * to nothing for the next pass. */
+static void reconcile_moved_say(void)
+{
+	char line[1024];
+	size_t at = 0;
+	unsigned type, sub;
+
+	for (type = 0; type < RECONCILE_TYPES; type++)
+		for (sub = 0; sub < RECONCILE_SUBS; sub++) {
+			int w;
+
+			if (!reconcile_moved[type][sub].times)
+				continue;
+			w = snprintf(line + at, sizeof(line) - at, " %u.%u:%u/%llu/%llu", type, sub,
+			             (unsigned)reconcile_moved[type][sub].times,
+			             (unsigned long long)reconcile_moved[type][sub].asked,
+			             (unsigned long long)reconcile_moved[type][sub].answered);
+			if (w > 0 && (size_t)w < sizeof(line) - at)
+				at += (size_t)w;
+		}
+	memset(reconcile_moved, 0, sizeof(reconcile_moved));
+	if (at)
+		say(FZN_ENTRY_DEBUG, "reconcile", "reconcile pass moved (type.class or kind, asks, bytes asked, bytes "
+		                                  "answered):%s",
+		    line);
+}
+
 /* ONE ROUND OF RECONCILIATION against every pull peer, sec 551: what the
  * journal did not bring -- cut before this node saw it -- fetched from what
  * the peer holds, every round, so a gap one peer leaves another fills. */
@@ -7907,7 +7961,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 		memcpy(rounds_settled.peer, pulls[t].is_root_at ? node_apply.root : pulls[t].node, FZN_PUBKEY_LEN);
 		rounds_settled.now = now;
 		fzn_reconcile_err_t err = fzn_reconcile_round(&node_apply, notes_on ? &notes : NULL,
-		                                              peer_ask, &asking, reply, sizeof(reply),
+		                                              counted_ask, &asking, reply, sizeof(reply),
 		                                              &tally);
 
 		if (err != FZN_RECONCILE_OK) {
@@ -7944,7 +7998,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			fzn_reconcile_bucket_tally_t bt;
 
 			err = fzn_reconcile_buckets(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &lines,
-			                            peer_ask, &asking, reply, sizeof(reply), &bt);
+			                            counted_ask, &asking, reply, sizeof(reply), &bt);
 			if (err != FZN_RECONCILE_OK) {
 				say(FZN_ENTRY_WARNING, "reconcile", "conversations from %s: %s",
 				    pulls[t].host, fzn_reconcile_err_str(err));
@@ -7971,7 +8025,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 				fzn_reconcile_sent_t owed = { line_pushed, &node_messages };
 
 				err = fzn_reconcile_push(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &gate,
-				                         &lines, &owed, peer_ask, &asking, reply, sizeof(reply),
+				                         &lines, &owed, counted_ask, &asking, reply, sizeof(reply),
 				                         &bt);
 				if (err != FZN_RECONCILE_OK) {
 					say(FZN_ENTRY_WARNING, "reconcile", "conversations to %s: %s",
@@ -7995,7 +8049,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			fzn_reconcile_bucket_tally_t rt;
 
 			err = fzn_reconcile_buckets(&records_store, FZN_BUCKETS_RECORDS, &records_filer,
-			                            peer_ask, &asking, reply, sizeof(reply), &rt);
+			                            counted_ask, &asking, reply, sizeof(reply), &rt);
 			if (err != FZN_RECONCILE_OK)
 				say(FZN_ENTRY_WARNING, "reconcile", "records from %s: %s", pulls[t].host,
 				    fzn_reconcile_err_str(err));
@@ -8005,7 +8059,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 				    "%zu record(s) taken from %s, %zu refused", rt.applied, pulls[t].host,
 				    rt.refused);
 			err = fzn_reconcile_push(&records_store, FZN_BUCKETS_RECORDS, &gate,
-			                         &records_filer, NULL, peer_ask, &asking, reply,
+			                         &records_filer, NULL, counted_ask, &asking, reply,
 			                         sizeof(reply), &rt);
 			if (err != FZN_RECONCILE_OK)
 				say(FZN_ENTRY_WARNING, "reconcile", "records to %s: %s", pulls[t].host,
@@ -8028,7 +8082,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
 			fzn_reconcile_bucket_tally_t lt;
 
-			err = fzn_reconcile_buckets(&logs_store, FZN_BUCKETS_LOGS, &logs_filer, peer_ask,
+			err = fzn_reconcile_buckets(&logs_store, FZN_BUCKETS_LOGS, &logs_filer, counted_ask,
 			                            &asking, reply, sizeof(reply), &lt);
 			if (err != FZN_RECONCILE_OK)
 				say(FZN_ENTRY_WARNING, "log/copy", "logs from %s: %s", pulls[t].host,
@@ -8038,7 +8092,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 				segments_refused += lt.refused;
 			}
 			err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_LOGS, &gate, &logs_filer, NULL,
-			                         peer_ask, &asking, reply, sizeof(reply), &lt);
+			                         counted_ask, &asking, reply, sizeof(reply), &lt);
 			if (err != FZN_RECONCILE_OK)
 				say(FZN_ENTRY_WARNING, "log/copy", "logs to %s: %s", pulls[t].host,
 				    fzn_reconcile_err_str(err));
@@ -8054,14 +8108,14 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			fzn_reconcile_bucket_tally_t pt;
 
 			err = fzn_reconcile_buckets(&logs_store, FZN_BUCKETS_PIECES, &pieces_filer,
-			                            peer_ask, &asking, reply, sizeof(reply), &pt);
+			                            counted_ask, &asking, reply, sizeof(reply), &pt);
 			if (err != FZN_RECONCILE_OK)
 				say(FZN_ENTRY_WARNING, "log/copy", "pieces from %s: %s", pulls[t].host,
 				    fzn_reconcile_err_str(err));
 			else
 				pieces_taken += pt.applied;
 			err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_PIECES, &gate, &pieces_filer,
-			                         NULL, peer_ask, &asking, reply, sizeof(reply), &pt);
+			                         NULL, counted_ask, &asking, reply, sizeof(reply), &pt);
 			if (err != FZN_RECONCILE_OK)
 				say(FZN_ENTRY_WARNING, "log/copy", "pieces to %s: %s", pulls[t].host,
 				    fzn_reconcile_err_str(err));
@@ -8091,6 +8145,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 	    "replaced here, %zu record(s) listed there and gone",
 	    npulls, foreign, lacked, applied, waiting, refused, lines_lacked, lines_filed,
 	    lines_passed, lines_pushed, segments_taken, segments_refused, segments_pushed, unkept, nothing);
+	reconcile_moved_say();
 	if (n_held_back || held_back_dropped)
 		say(FZN_ENTRY_DEBUG, "reconcile",
 		    "%zu month(s) of older history held back by the retention rules%s", n_held_back,

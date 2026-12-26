@@ -54,7 +54,12 @@ typedef enum fzn_reconcile_type {
 	FZN_RECONCILE_HELD = 18,
 	FZN_RECONCILE_CARD_QUERY = 19,
 	FZN_RECONCILE_CARD = 20,
-	FZN_RECONCILE_ROW_PUT = 21
+	FZN_RECONCILE_ROW_PUT = 21,
+	/* A class by sums, sec 2093: its ids summed by bucket, and the ids of the
+	 * buckets that differ, answered as IDS. */
+	FZN_RECONCILE_CLASS_SUMS_QUERY = 22,
+	FZN_RECONCILE_CLASS_SUMS = 23,
+	FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY = 24
 } fzn_reconcile_type_t;
 
 /* What a receiver says of a pushed item: `node/reconcile_wire.situ`'s
@@ -94,6 +99,15 @@ typedef enum fzn_reconcile_has {
 #define FZN_RECONCILE_ITEM_HEAD_LEN 45u
 #define FZN_RECONCILE_ITEM_PUT_HEAD_LEN 81u
 #define FZN_RECONCILE_ITEM_TOOK_LEN 40u
+#define FZN_RECONCILE_CLASS_SUMS_QUERY_LEN 5u
+#define FZN_RECONCILE_CLASS_SUMS_HEAD_LEN 9u
+#define FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN 137u
+/* A CLASS'S IDS A BUCKET, about, when it is compared by sums (sec 2093): a
+ * class of n ids is asked in n / 16 buckets, a power of two up to
+ * FZN_BUCKET_SUM_MAX -- 16 bytes of sums for every 16 ids, where a differing
+ * bucket lists its 16 at 32 bytes each. A class of 16 or fewer is listed
+ * whole, as before. */
+#define FZN_RECONCILE_CLASS_IDS_A_BUCKET 16u
 /* The most bytes one pushed piece carries: a request is put back together
  * up to 32 KiB (sec 447), and this leaves its head and envelope room. */
 #define FZN_RECONCILE_PIECE_MAX 2048u
@@ -254,6 +268,9 @@ typedef struct fzn_reconcile_tally {
 	uint8_t refused_issuer[4];
 	uint32_t refused_stream;
 	uint32_t refused_kind;
+	/* BY SUMS, sec 2093: classes whose sums the peer answered, and of
+	 * theirs, the buckets that differed and the ids those listed. */
+	size_t summed, buckets_differ, ids_listed;
 } fzn_reconcile_tally_t;
 
 /* WHERE A NOTE CLAIM GOES, sec 555: one note record, filed by the notes

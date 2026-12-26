@@ -45,6 +45,9 @@ typedef enum fzn_reconcile_wire_fzn_reconcile_type {
 	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CARD_QUERY = 19,
 	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CARD = 20,
 	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ROW_PUT = 21,
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS_QUERY = 22,
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS = 23,
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_BUCKET_IDS_QUERY = 24,
 } fzn_reconcile_wire_fzn_reconcile_type_t;
 
 /** Whether a value names a member of fzn_reconcile_type (section 8.7).
@@ -73,6 +76,9 @@ static inline int fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_w
 	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CARD_QUERY:
 	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CARD:
 	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ROW_PUT:
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS_QUERY:
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS:
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_BUCKET_IDS_QUERY:
 		return 1;
 	default:
 		return 0;
@@ -1921,6 +1927,512 @@ situ_err_t fzn_reconcile_wire_fzn_reconcile_objects_check(situ_view_t view, uint
 #define FZN_RECONCILE_WIRE_FZN_RECONCILE_OBJECTS_TYPE_CHECK 1u
 #define FZN_RECONCILE_WIRE_FZN_RECONCILE_OBJECTS_CLASS_CHECK 2u
 #define FZN_RECONCILE_WIRE_FZN_RECONCILE_OBJECTS_OBJECTS_CHECK 3u
+
+/* ---- struct fzn_reconcile_class_sums_query ---- */
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_SIZE_FIXED 5u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_SIZE_MIN   5u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_SIZE_MAX   5u
+
+/* INVALIDATION: nothing invalidates a fzn_reconcile_class_sums_query view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_SIZE_FIXED, out);
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_VERSION_VALUE_MIN 6u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_VERSION_VALUE_MAX 6u
+
+/** fzn_reconcile_class_sums_query.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_class_sums_query_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_query_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_TYPE_VALUE_MIN 22u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_TYPE_VALUE_MAX 22u
+
+/** fzn_reconcile_class_sums_query.type : fzn_reconcile_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_reconcile_wire_fzn_reconcile_type_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_type_get(situ_view_t view)
+{
+	return (fzn_reconcile_wire_fzn_reconcile_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_query_type_set(situ_view_t view, fzn_reconcile_wire_fzn_reconcile_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_CLASS_VALUE_MAX 8u
+
+/** fzn_reconcile_class_sums_query.class : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_class_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_class_sums_query_class_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_query_class_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_BUCKET_COUNT_VALUE_MIN 1u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_BUCKET_COUNT_VALUE_MAX 1024u
+
+/** fzn_reconcile_class_sums_query.bucket_count : u16  at AbsoluteStatic(0x03)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_bucket_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 3u));
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_query_bucket_count_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 3u, (uint16_t)value);
+}
+
+/** How many bytes a whole `fzn_reconcile_class_sums_query` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_SIZE_FIXED;
+	return have >= FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_check(situ_view_t view, uint32_t *which);
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_VERSION_CHECK 0u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_TYPE_CHECK 1u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_CLASS_CHECK 2u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_BUCKET_COUNT_CHECK 3u
+
+/* ---- struct fzn_reconcile_sum ---- */
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_FIXED 16u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_MIN   16u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_MAX   16u
+
+/* INVALIDATION: nothing invalidates a fzn_reconcile_sum view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_sum_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_FIXED, out);
+}
+
+/** fzn_reconcile_sum.sum : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SUM_COUNT 16u
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_sum_sum_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `fzn_reconcile_sum` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_sum_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_FIXED;
+	return have >= FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_sum_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_sum_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct fzn_reconcile_class_sums ---- */
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_SIZE_MIN   25u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_SIZE_MAX   16393u
+
+/* INVALIDATION: a fzn_reconcile_class_sums view, and every view derived from
+ * it, is invalidated by writing `bucket_count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_VERSION_VALUE_MIN 6u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_VERSION_VALUE_MAX 6u
+
+/** fzn_reconcile_class_sums.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_class_sums_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_class_sums_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_TYPE_VALUE_MIN 23u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_TYPE_VALUE_MAX 23u
+
+/** fzn_reconcile_class_sums.type : fzn_reconcile_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_reconcile_wire_fzn_reconcile_type_t fzn_reconcile_wire_fzn_reconcile_class_sums_type_get(situ_view_t view)
+{
+	return (fzn_reconcile_wire_fzn_reconcile_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_type_set(situ_view_t view, fzn_reconcile_wire_fzn_reconcile_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_CLASS_VALUE_MAX 8u
+
+/** fzn_reconcile_class_sums.class : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_class_sums_class_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_class_sums_class_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_class_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_reconcile_class_sums.total : u32  at AbsoluteStatic(0x03)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_reconcile_wire_fzn_reconcile_class_sums_total_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 3u));
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_total_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 3u, (uint32_t)value);
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_BUCKET_COUNT_VALUE_MIN 1u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_BUCKET_COUNT_VALUE_MAX 1024u
+
+/** fzn_reconcile_class_sums.bucket_count : u16  at AbsoluteStatic(0x07)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_reconcile_wire_fzn_reconcile_class_sums_bucket_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 7u));
+}
+/* No plain setter: `bucket_count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_reconcile_wire_fzn_reconcile_class_sums_bucket_count_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_reconcile_class_sums.sums : fzn_reconcile_sum  at AbsoluteStatic(0x09)
+ * size=Bounded(16, 16384) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_reconcile_wire_fzn_reconcile_class_sums_sums_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 7u)));
+}
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_sums_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_FIXED;
+	const uint32_t base   = 9u;
+
+	if (index >= fzn_reconcile_wire_fzn_reconcile_class_sums_sums_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
+}
+
+/** How many bytes a whole `fzn_reconcile_class_sums` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 9u;
+	uint32_t pos = 9u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_reconcile_class_sums.sums: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 7u))), 16u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_reconcile_wire_fzn_reconcile_class_sums_bucket_count_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 7u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_check(situ_view_t view, uint32_t *which);
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_VERSION_CHECK 0u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_TYPE_CHECK 1u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_CLASS_CHECK 2u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_BUCKET_COUNT_CHECK 3u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_SUMS_CHECK 4u
+
+/* ---- struct fzn_reconcile_class_bucket_ids_query ---- */
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_SIZE_FIXED 137u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_SIZE_MIN   137u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_SIZE_MAX   137u
+
+/* INVALIDATION: nothing invalidates a fzn_reconcile_class_bucket_ids_query view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_SIZE_FIXED, out);
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_VERSION_VALUE_MIN 6u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_VERSION_VALUE_MAX 6u
+
+/** fzn_reconcile_class_bucket_ids_query.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_TYPE_VALUE_MIN 24u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_TYPE_VALUE_MAX 24u
+
+/** fzn_reconcile_class_bucket_ids_query.type : fzn_reconcile_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_reconcile_wire_fzn_reconcile_type_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_type_get(situ_view_t view)
+{
+	return (fzn_reconcile_wire_fzn_reconcile_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_type_set(situ_view_t view, fzn_reconcile_wire_fzn_reconcile_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_CLASS_VALUE_MAX 8u
+
+/** fzn_reconcile_class_bucket_ids_query.class : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_class_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_class_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_class_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_BUCKET_COUNT_VALUE_MIN 1u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_BUCKET_COUNT_VALUE_MAX 1024u
+
+/** fzn_reconcile_class_bucket_ids_query.bucket_count : u16  at AbsoluteStatic(0x03)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_bucket_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 3u));
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_bucket_count_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 3u, (uint16_t)value);
+}
+
+/** fzn_reconcile_class_bucket_ids_query.from : u32  at AbsoluteStatic(0x05)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 5u));
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 5u, (uint32_t)value);
+}
+
+/** fzn_reconcile_class_bucket_ids_query.wanted : u8  at AbsoluteStatic(0x09)
+ * size=Fixed(128) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_WANTED_COUNT 128u
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_wanted_ptr(situ_view_t view)
+{
+	return situ_base(view) + 9u;
+}
+
+/** How many bytes a whole `fzn_reconcile_class_bucket_ids_query` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_SIZE_FIXED;
+	return have >= FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_check(situ_view_t view, uint32_t *which);
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_VERSION_CHECK 0u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_TYPE_CHECK 1u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_CLASS_CHECK 2u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_BUCKET_COUNT_CHECK 3u
 
 /* ---- struct fzn_reconcile_buckets_query ---- */
 

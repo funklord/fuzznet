@@ -93,6 +93,30 @@ struct fzn_reconcile_class size=37 repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_class.count              offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_class.digest             offset=AbsoluteStatic(0x05) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
 
+struct fzn_reconcile_class_bucket_ids_query size=137 repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_class_bucket_ids_query.version offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_bucket_ids_query.type offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_bucket_ids_query.class offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_bucket_ids_query.bucket_count offset=AbsoluteStatic(0x03) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_class_bucket_ids_query.from offset=AbsoluteStatic(0x05) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_class_bucket_ids_query.wanted offset=AbsoluteStatic(0x09) size=Fixed(128) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_reconcile_class_sums size=25..16393 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_class_sums.version       offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_sums.type          offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_sums.class         offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_sums.total         offset=AbsoluteStatic(0x03) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_class_sums.bucket_count  offset=AbsoluteStatic(0x07) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_class_sums.sums          offset=AbsoluteStatic(0x09) size=Bounded(16, 16384) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_reconcile_class_sums.sums[]        offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_reconcile_class_sums.sums[].sum    offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_reconcile_class_sums_query size=5 repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_class_sums_query.version offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_sums_query.type    offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_sums_query.class   offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_class_sums_query.bucket_count offset=AbsoluteStatic(0x03) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
 struct fzn_reconcile_digest size=3..336 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_digest.version           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_reconcile_digest.type              offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
@@ -219,3 +243,6 @@ struct fzn_reconcile_spine_entry size=96 atomic=NonAtomic
   fzn_reconcile_spine_entry.id           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_reconcile_spine_entry.prev         offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_reconcile_spine_entry.subject      offset=AbsoluteStatic(0x40) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_reconcile_sum size=16 atomic=NonAtomic
+  fzn_reconcile_sum.sum                  offset=AbsoluteStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum fzn_reconcile_type : u8 unknown=error
-  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21
+  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21 class_sums_query=22 class_sums=23 class_bucket_ids_query=24
 
 enum fzn_reconcile_took : u8 unknown=error
   more=0 kept=1 held=2 refused=3 not_wanted=4
@@ -97,6 +97,28 @@ struct fzn_reconcile_class size=37
   @0x0000   1         u8         class  max=8
   @0x0001   4         u32        count  big
   @0x0005   32        u8         digest  big
+
+struct fzn_reconcile_class_bucket_ids_query size=137
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=24
+  @0x0002   1         u8         class  max=8
+  @0x0003   2         u16        bucket_count  big min=1 max=1024
+  @0x0005   4         u32        from  big
+  @0x0009   128       u8         wanted  big
+
+struct fzn_reconcile_class_sums size=25..16393
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=23
+  @0x0002   1         u8         class  max=8
+  @0x0003   4         u32        total  big
+  @0x0007   2         u16        bucket_count  big min=1 max=1024
+  @0x0009   16..16384 fzn_reconcile_sum sums  big sized-by=bucket_count
+
+struct fzn_reconcile_class_sums_query size=5
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=22
+  @0x0002   1         u8         class  max=8
+  @0x0003   2         u16        bucket_count  big min=1 max=1024
 
 struct fzn_reconcile_digest size=3..336
   @0x0000   1         u8         version  must_eq=6
@@ -210,3 +232,6 @@ struct fzn_reconcile_spine_entry size=96
   @0x0000   32        u8         id  big
   @0x0020   32        u8         prev  big
   @0x0040   32        u8         subject  big
+
+struct fzn_reconcile_sum size=16
+  @0x0000   16        u8         sum  big

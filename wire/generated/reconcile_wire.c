@@ -667,6 +667,219 @@ situ_err_t fzn_reconcile_wire_fzn_reconcile_objects_validate(situ_view_t view)
 	return fzn_reconcile_wire_fzn_reconcile_objects_check(view, NULL);
 }
 
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_class_sums_query.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_query_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums_query.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_class_sums_query_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums_query.type [must_eq = 22] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_query_type_get(view) != 22) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums_query.class [max = 8] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_query_class_get(view) > 8) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_CLASS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums_query.bucket_count [min = 1] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_query_bucket_count_get(view) < 1) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums_query.bucket_count [max = 1024] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_query_bucket_count_get(view) > 1024) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_query_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_class_sums_query_check(view, NULL);
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_sum_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_SUM_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_sum_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_sum_check(view, NULL);
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_class_sums.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_class_sums_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums.type [must_eq = 23] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_type_get(view) != 23) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums.class [max = 8] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_class_get(view) > 8) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_CLASS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums.bucket_count [min = 1] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_bucket_count_get(view) < 1) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums.bucket_count [max = 1024] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_bucket_count_get(view) > 1024) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_sums.sums: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 9u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 7u))), 16u))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_SUMS_SUMS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_class_sums.sums is a run of `fzn_reconcile_sum`. Its elements are
+	 * not validated here: one has nothing to refuse, names
+	 * itself, or takes arguments (26.789). */
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_sums_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_class_sums_check(view, NULL);
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_class_bucket_ids_query.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_bucket_ids_query.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_bucket_ids_query.type [must_eq = 24] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_type_get(view) != 24) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_bucket_ids_query.class [max = 8] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_class_get(view) > 8) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_CLASS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_bucket_ids_query.bucket_count [min = 1] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_bucket_count_get(view) < 1) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_class_bucket_ids_query.bucket_count [max = 1024] */
+	if (fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_bucket_count_get(view) > 1024) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_BUCKET_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_check(view, NULL);
+}
+
 situ_err_t fzn_reconcile_wire_fzn_reconcile_buckets_query_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller

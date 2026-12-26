@@ -5,6 +5,7 @@
 #include "../wire/generated/reconcile_wire_build.h"
 
 #include "../wire/bytes.h"
+#include "../record/bucket_sum.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -150,6 +151,112 @@ static size_t answer_ids(const fzn_persist_ops_t *store, const fzn_hash_ops_t *h
 			return 0;
 		memcpy(situ_base(first), served_ids[from], count * FZN_HOLDINGS_ID_LEN);
 	}
+	return len;
+}
+
+/* ---- a class by sums, sec 2093 ------------------------------------------- */
+
+/* AN ID'S BUCKET AND ITS PART OF THE SUM: its first bytes, an id being a hash. */
+static void class_sums_of(const uint8_t (*ids)[FZN_HOLDINGS_ID_LEN], size_t n, uint32_t buckets, uint8_t *sums)
+{
+	size_t i;
+
+	memset(sums, 0, (size_t)buckets * FZN_BUCKET_SUM_LEN);
+	for (i = 0; i < n; i++)
+		fzn_bucket_sum_add(sums + (size_t)fzn_bucket_of(ids[i], 0u, buckets) * FZN_BUCKET_SUM_LEN, ids[i]);
+}
+
+static size_t answer_class_sums(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash,
+                                const uint8_t *request, size_t request_len, uint8_t *reply,
+                                size_t reply_cap)
+{
+	static uint8_t sums[FZN_BUCKET_SUM_MAX * FZN_BUCKET_SUM_LEN];
+	size_t n = 0;
+	uint32_t buckets, wrote = 0;
+	uint8_t cls;
+	situ_msg_t m;
+	situ_view_t q;
+
+	if (request_len != FZN_RECONCILE_CLASS_SUMS_QUERY_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_query_view(&m, 0u, &q) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_class_sums_query_validate(q) != SITU_OK)
+		return 0;
+	cls = fzn_reconcile_wire_fzn_reconcile_class_sums_query_class_get(q);
+	buckets = fzn_reconcile_wire_fzn_reconcile_class_sums_query_bucket_count_get(q);
+	if (!fzn_buckets_valid(buckets, FZN_BUCKET_SUM_MAX)
+	    || reply_cap < FZN_RECONCILE_CLASS_SUMS_HEAD_LEN + (size_t)buckets * FZN_BUCKET_SUM_LEN
+	    || fzn_holdings_ids_all(store, hash, (fzn_holdings_class_t)cls, &served_ids, &served_ids_room, &n)
+	               != FZN_HOLDINGS_OK
+	    || n > UINT32_MAX)
+		return 0;
+	class_sums_of((const uint8_t (*)[FZN_HOLDINGS_ID_LEN])served_ids, n, buckets, sums);
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_build(reply, (uint32_t)reply_cap, (uint8_t)FZN_CMD_RECONCILE,
+	                                                      FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS, cls,
+	                                                      (uint32_t)n, sums, buckets * FZN_BUCKET_SUM_LEN, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+/* THE IDS OF THE BUCKETS ASKED, ascending and paged as a whole class's are:
+ * `total` theirs alone, `from` counted among them. */
+static size_t answer_class_bucket_ids(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash,
+                                      const uint8_t *request, size_t request_len, uint8_t *reply,
+                                      size_t reply_cap)
+{
+	const uint8_t *wanted;
+	size_t n = 0, i, total = 0, from, room, put = 0, len;
+	uint32_t buckets;
+	uint8_t cls, *at = NULL;
+	situ_msg_t m, out;
+	situ_view_t q, v, first;
+
+	if (request_len != FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN || reply_cap < FZN_RECONCILE_IDS_HEAD_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_view(&m, 0u, &q) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_validate(q) != SITU_OK)
+		return 0;
+	cls = fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_class_get(q);
+	buckets = fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_bucket_count_get(q);
+	from = fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_from_get(q);
+	wanted = fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_wanted_ptr(q);
+	if (!fzn_buckets_valid(buckets, FZN_BUCKET_SUM_MAX)
+	    || fzn_holdings_ids_all(store, hash, (fzn_holdings_class_t)cls, &served_ids, &served_ids_room, &n)
+	               != FZN_HOLDINGS_OK)
+		return 0;
+	room = (reply_cap - FZN_RECONCILE_IDS_HEAD_LEN) / FZN_HOLDINGS_ID_LEN;
+	if (room > 0xffffu)
+		room = 0xffffu;
+	/* COUNTED FIRST, so the message is sized to what it carries. */
+	for (i = 0; i < n; i++)
+		if (fzn_bucket_wanted(wanted, fzn_bucket_of(served_ids[i], 0u, buckets)) && total++ >= from && put < room)
+			put++;
+	if (total > UINT32_MAX)
+		return 0;
+	len = FZN_RECONCILE_IDS_HEAD_LEN + (put * FZN_HOLDINGS_ID_LEN);
+	situ_msg_init(&out, reply, (uint32_t)len);
+	if (fzn_reconcile_wire_fzn_reconcile_ids_view(&out, 0u, (uint32_t)len, &v) != SITU_OK)
+		return 0;
+	fzn_reconcile_wire_fzn_reconcile_ids_version_set(v, (uint8_t)FZN_CMD_RECONCILE);
+	fzn_reconcile_wire_fzn_reconcile_ids_type_set(v, FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_IDS);
+	fzn_reconcile_wire_fzn_reconcile_ids_class_set(v, cls);
+	fzn_reconcile_wire_fzn_reconcile_ids_total_set(v, (uint32_t)total);
+	fzn_reconcile_wire_fzn_reconcile_ids_from_set(v, (uint32_t)from);
+	fzn_reconcile_wire_fzn_reconcile_ids_count_set(&out, v, (uint16_t)put);
+	if (put) {
+		if (fzn_reconcile_wire_fzn_reconcile_ids_ids_at(v, 0u, &first) != SITU_OK)
+			return 0;
+		at = situ_base(first);
+	}
+	for (i = 0, total = 0; at && i < n; i++)
+		if (fzn_bucket_wanted(wanted, fzn_bucket_of(served_ids[i], 0u, buckets)) && total++ >= from && put) {
+			memcpy(at, served_ids[i], FZN_HOLDINGS_ID_LEN);
+			at += FZN_HOLDINGS_ID_LEN;
+			put--;
+		}
 	return len;
 }
 
@@ -746,6 +853,10 @@ size_t fzn_reconcile_serve(const fzn_reconcile_server_t *srv, const uint8_t *req
 		               : 0u;
 	if (request[1] == (uint8_t)FZN_RECONCILE_IDS_QUERY)
 		return answer_ids(store, hash, request, request_len, reply, reply_cap);
+	if (request[1] == (uint8_t)FZN_RECONCILE_CLASS_SUMS_QUERY)
+		return answer_class_sums(store, hash, request, request_len, reply, reply_cap);
+	if (request[1] == (uint8_t)FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY)
+		return answer_class_bucket_ids(store, hash, request, request_len, reply, reply_cap);
 	if (request[1] == (uint8_t)FZN_RECONCILE_OBJECTS_QUERY)
 		return answer_objects(store, hash, request, request_len, reply, reply_cap);
 	{
@@ -1018,16 +1129,71 @@ static void note_unkept(fzn_node_apply_t *ap, fzn_holdings_class_t cls, const ui
 	}
 }
 
+/* HOW MANY BUCKETS `wanted` names. */
+static size_t differ_of(const uint8_t *wanted, uint32_t buckets)
+{
+	size_t n = 0;
+	uint32_t b;
+
+	for (b = 0; b < buckets; b++)
+		n += (size_t)fzn_bucket_wanted(wanted, b);
+	return n;
+}
+
+/* THE PEER'S SUMS OF CLASS `cls` in `buckets`, against this node's `n_mine`
+ * ids in `ids_buf`: 1 with the buckets that differ in `wanted`; 0 where the
+ * peer answered no sums, a host from before, so the class is listed whole;
+ * -1 where it did not answer. */
+static int class_sums_differ(fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t cls, uint32_t buckets,
+                             size_t n_mine, uint8_t *request, uint8_t *reply, size_t reply_cap,
+                             uint8_t wanted[FZN_BUCKET_SUM_WANTED_LEN])
+{
+	static uint8_t mine[FZN_BUCKET_SUM_MAX * FZN_BUCKET_SUM_LEN];
+	size_t reply_len = 0;
+	uint32_t wrote = 0, need = 0, b;
+	situ_msg_t m;
+	situ_view_t v, at;
+
+	(void)fzn_reconcile_wire_fzn_reconcile_class_sums_query_build(request, FZN_RECONCILE_CLASS_SUMS_QUERY_LEN,
+	                                                              (uint8_t)FZN_CMD_RECONCILE,
+	                                                              FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_SUMS_QUERY,
+	                                                              cls, (uint16_t)buckets, &wrote);
+	if (!ask(ask_ctx, request, FZN_RECONCILE_CLASS_SUMS_QUERY_LEN, reply, reply_cap, &reply_len))
+		return -1;
+	if (!is(reply, reply_len, (uint8_t)FZN_RECONCILE_CLASS_SUMS) || reply_len > UINT32_MAX
+	    || fzn_reconcile_wire_fzn_reconcile_class_sums_required(reply, (uint32_t)reply_len, &need) != SITU_OK
+	    || need != reply_len)
+		return 0;
+	situ_msg_init(&m, reply, (uint32_t)reply_len);
+	if (fzn_reconcile_wire_fzn_reconcile_class_sums_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_class_sums_validate(v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_class_sums_class_get(v) != cls
+	    || fzn_reconcile_wire_fzn_reconcile_class_sums_bucket_count_get(v) != buckets)
+		return 0;
+	class_sums_of((const uint8_t (*)[FZN_HOLDINGS_ID_LEN])ids_buf, n_mine, buckets, mine);
+	memset(wanted, 0, FZN_BUCKET_SUM_WANTED_LEN);
+	for (b = 0; b < buckets; b++) {
+		if (fzn_reconcile_wire_fzn_reconcile_class_sums_sums_at(v, b, &at) != SITU_OK)
+			return 0;
+		if (memcmp(fzn_reconcile_wire_fzn_reconcile_sum_sum_ptr(at), mine + (size_t)b * FZN_BUCKET_SUM_LEN,
+		           FZN_BUCKET_SUM_LEN)
+		    != 0)
+			fzn_bucket_want(wanted, b);
+	}
+	return 1;
+}
+
 fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcile_notes_t *notes,
                                         fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
                                         size_t reply_cap, fzn_reconcile_tally_t *tally)
 {
 	uint8_t theirs[FZN_HOLDINGS_CLASSES][FZN_HOLDINGS_ID_LEN];
 	uint32_t their_count[FZN_HOLDINGS_CLASSES];
-	uint8_t request[FZN_RECONCILE_IDS_QUERY_LEN];
-	uint8_t state[32];
+	uint8_t request[FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN];
+	uint8_t state[32], wanted[FZN_BUCKET_SUM_WANTED_LEN];
 	size_t reply_len = 0, n, c;
-	int listed[FZN_HOLDINGS_CLASSES], stated = -1;
+	uint32_t buckets;
+	int listed[FZN_HOLDINGS_CLASSES], stated = -1, by_sums;
 
 	if (!ap || !ap->store || !ap->hash || !ap->hash->hash || !ask || !reply || !tally
 	    || reply_cap < FZN_RECONCILE_REPLY_MIN)
@@ -1110,22 +1276,58 @@ fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcil
 			return FZN_RECONCILE_ERR_STORE;
 		tally->classes++;
 		total = their_count[c];
+		/* BY SUMS FIRST, sec 2093, where the class is more than a bucket: only
+		 * the ids of a bucket whose sums differ are listed. A peer that answers
+		 * otherwise -- a host from before, not knowing the message -- is listed
+		 * whole, as ever. */
+		buckets = fzn_buckets_for(n_mine > total ? n_mine : total, FZN_RECONCILE_CLASS_IDS_A_BUCKET,
+		                          FZN_BUCKET_SUM_MAX);
+		by_sums = 0;
+		if (buckets > 1u) {
+			switch (class_sums_differ(ask, ask_ctx, (uint8_t)c, buckets, n_mine, request, reply, reply_cap,
+			                          wanted)) {
+			case -1:
+				return FZN_RECONCILE_ERR_NO_ANSWER;
+			case 0:
+				break;
+			default: {
+				const size_t differ = differ_of(wanted, buckets);
+
+				by_sums = 1;
+				tally->summed++;
+				tally->buckets_differ += differ;
+				/* AS MANY AS THE FIRST PAGE SAYS THOSE BUCKETS HOLD; none
+				 * where no bucket differs, the digests' difference being
+				 * their counts' alone. */
+				total = differ ? UINT32_MAX : 0u;
+				break;
+			}
+			}
+		}
 		/* THEIR IDS, A PAGE AT A TIME, each this node does not hold
 		 * noted. A page that brings none ends the listing: a peer whose
 		 * class shrank since its digest is asked again next round. */
 		while (from < total) {
-			size_t count, i;
+			size_t count, i, asked_len;
 			uint32_t wrote = 0, need = 0;
 			situ_msg_t m;
 			situ_view_t v, first;
 			const uint8_t *ids;
 
-			(void)fzn_reconcile_wire_fzn_reconcile_ids_query_build(request, FZN_RECONCILE_IDS_QUERY_LEN,
-			                                                       (uint8_t)FZN_CMD_RECONCILE,
-			                                                       FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_IDS_QUERY,
-			                                                       (uint8_t)c, (uint32_t)from, &wrote);
-			if (!ask(ask_ctx, request, FZN_RECONCILE_IDS_QUERY_LEN, reply, reply_cap,
-			         &reply_len))
+			if (by_sums) {
+				(void)fzn_reconcile_wire_fzn_reconcile_class_bucket_ids_query_build(
+				        request, FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN, (uint8_t)FZN_CMD_RECONCILE,
+				        FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_CLASS_BUCKET_IDS_QUERY, (uint8_t)c, (uint16_t)buckets,
+				        (uint32_t)from, wanted, &wrote);
+				asked_len = FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN;
+			} else {
+				(void)fzn_reconcile_wire_fzn_reconcile_ids_query_build(request, FZN_RECONCILE_IDS_QUERY_LEN,
+				                                                       (uint8_t)FZN_CMD_RECONCILE,
+				                                                       FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_IDS_QUERY,
+				                                                       (uint8_t)c, (uint32_t)from, &wrote);
+				asked_len = FZN_RECONCILE_IDS_QUERY_LEN;
+			}
+			if (!ask(ask_ctx, request, asked_len, reply, reply_cap, &reply_len))
 				return FZN_RECONCILE_ERR_NO_ANSWER;
 			/* THE PAGE READ WHOLE AS THE SCHEMA SAYS, sec 1391, of the
 			 * class and page asked. */
@@ -1141,6 +1343,9 @@ fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcil
 			    || fzn_reconcile_wire_fzn_reconcile_ids_from_get(v) != from)
 				return FZN_RECONCILE_ERR_SHAPE;
 			count = fzn_reconcile_wire_fzn_reconcile_ids_count_get(v);
+			if (by_sums)
+				total = fzn_reconcile_wire_fzn_reconcile_ids_total_get(v);
+			tally->ids_listed += count;
 			if (count == 0u)
 				break;
 			if (fzn_reconcile_wire_fzn_reconcile_ids_ids_at(v, 0u, &first) != SITU_OK)

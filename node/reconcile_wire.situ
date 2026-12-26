@@ -33,6 +33,9 @@ enum fzn_reconcile_type : u8 {
 	card_query    = 19,  // "Your contact card?" from a host about to leave.
 	card          = 20,  // "This."
 	row_put       = 21,  // "Take this, which you have not." `held` answers it.
+	class_sums_query = 22, // "That class's ids, summed by bucket." sec 2093.
+	class_sums    = 23,  // "These sums, of this many."
+	class_bucket_ids_query = 24, // "That class's ids in these buckets, from this one." `ids` answers.
 }
 
 // What a receiver says of an item pushed to it, sec 569.
@@ -132,6 +135,43 @@ struct fzn_reconcile_objects {
 	u8                    class   [max = 8];
 	u16                   count;
 	fzn_reconcile_object  objects[count];
+}
+
+// ---- a class by sums, sec 2093: record/bucket_sum.h's shape ---------------
+//
+// A class whose digest differs was listed whole, every id of it, though two
+// hosts' classes differ in a few: at 300 hosts that was most of a round. Its
+// ids are cut into buckets by their first bytes, each bucket's sum their first
+// 16 bytes added modulo 2^128; only the ids of a bucket whose sums differ are
+// listed, answered as `ids` are, `total` the ids of those buckets.
+
+struct fzn_reconcile_class_sums_query {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = class_sums_query];
+	u8                  class   [max = 8];
+	u16                 bucket_count [min = 1, max = 1024];   // a power of two
+}
+
+struct fzn_reconcile_sum {
+	u8  sum[16];
+}
+
+struct fzn_reconcile_class_sums {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = class_sums];
+	u8                  class   [max = 8];
+	u32                 total;              // every id of the class held
+	u16                 bucket_count [min = 1, max = 1024];
+	fzn_reconcile_sum   sums[bucket_count];
+}
+
+struct fzn_reconcile_class_bucket_ids_query {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = class_bucket_ids_query];
+	u8                  class   [max = 8];
+	u16                 bucket_count [min = 1, max = 1024];
+	u32                 from;               // the first of those buckets' ids wanted
+	u8                  wanted[128];        // a bit a bucket, the first the high bit of byte 0
 }
 
 // ---- append-only kinds, by bucket: node/buckets.h, sec 564 ----------------
