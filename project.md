@@ -106523,3 +106523,31 @@ the change.
 
 **Tests:** `make qttycheck`. Sabotage, applied by hand and caught by `make qtty`
 (`notebook_shared` past 320 px): `notebook-trees-as-wide-as-longest`.
+
+## 2122. The render's own faults: hidden buttons with no words yet, and words broken by a line, 2026-12-26 {#qtty-render-check-faults}
+
+Status:  settled 2026-12-26
+Decides: qtty-render-check-faults
+
+Of the nine failures `qtty_render_test` had at faf5e590 (and at 4e6bffb3), two were the views' (secs 2120,
+2121), two the empty node's (sec 2121), and these five were the check's:
+
+- **"speaks two buttons alike" with nothing named**, in the conversation, library, duplicates and
+  share views: `fzn_notice_line`'s action and, since c2895386, its second action -- two buttons
+  with no words, hidden until something is offered, and worded then. A hidden button is heard by
+  nobody. A hidden button with no words is now passed over; one hidden **with** words still
+  counts, which is how sec 2120's second "Copy", hidden until the line is shown, was found. And a
+  button that says nothing is named in the message by its class, object name and parent, where
+  the message ended in nothing.
+- **visitors_view "not one of yours"**: at 80 columns the sentence breaks after "not", so the
+  words were never on one line -- in this test's font or in a terminal's -- and containment cannot
+  cross a line. It is asked for "from a machine that is not".
+
+**Measured and left: the test does not call `Qtty::setup`**, so it lays out in the platform's
+font rather than qtty's cells: a wrapped line can be longer than the grid and is cut at its
+edge (the visitors' second line was). Calling it gave 25 failures, nearly all the 320 px
+cover-screen check, which measures pixels in the font a phone's window has and would measure
+DejaVu Sans Mono's. Rendering in the cells' font while measuring width in the application's is
+the way through, and it moves every floor this test prints -- a pass of its own.
+
+**Tests:** `make qttycheck`, 483 checks, no failure.

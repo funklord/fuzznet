@@ -907,7 +907,10 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "alarms_view", &alarms_v, "Nothing is wrong." },
 			{ "connect_view", &connect_v, "Configuring this machine." },
 			/* WHAT SOMEBODY LET IN IS NOT, said first (sec 1835). */
-			{ "visitors_view", &visitors_v, "not one of yours" },
+			/* WORDS ON ONE LINE AT 80, sec 2122: "not one of yours" is
+			 * broken after "not" there, in the cells' font and in this
+			 * test's alike, and a line break is no containment. */
+			{ "visitors_view", &visitors_v, "from a machine that is not" },
 			{ "rules_view", &rules_v, "Nobody is let in everywhere" },
 			{ "apart_view", &apart_v, "You have no other device." },
 #ifdef FZN_SPOOL_FILE_ON
@@ -1019,8 +1022,24 @@ static void test_every_widget_survives_a_terminal(void)
 							numbered << t->accessibleName();
 					if (auto *b = qobject_cast<QAbstractButton *>(c)) {
 						QString said = b->accessibleName().isEmpty() ? b->text() : b->accessibleName();
+						/* A HIDDEN BUTTON WITH NO WORDS YET, sec 2122: a
+						 * notice's action, worded as it is offered, is heard
+						 * by nobody until then. Hidden with words, it still
+						 * counts -- two "Copy" shown together later. */
+						if (said.isEmpty() && !b->isVisibleTo(cases[i].widget))
+							continue;
+						/* A BUTTON THAT SAYS NOTHING NAMED BY WHAT IT IS, sec
+						 * 2122: four views failed with the words left empty,
+						 * and the message could not say whose buttons. */
 						if (spoken.contains(said))
-							twice << said;
+							twice << (said.isEmpty() ? QStringLiteral("(nothing: %1 \"%2\" in %3)")
+							                                   .arg(QString::fromLatin1(b->metaObject()->className()),
+							                                        b->objectName(),
+							                                        b->parentWidget()
+							                                                ? QString::fromLatin1(b->parentWidget()->metaObject()->className())
+							                                                          + QLatin1Char(' ') + b->parentWidget()->accessibleName()
+							                                                : QString())
+							                         : said);
 						spoken << said;
 					}
 				}
