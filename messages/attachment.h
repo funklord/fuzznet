@@ -89,4 +89,13 @@ int fzn_attachment_unreadable(const char *text, size_t len);
  * client names a file it adds. NULL for a name this does not know. */
 const char *fzn_attachment_kind(const char *name, size_t len);
 
+/* THE NAME FITTED TO `max` BYTES, at most FZN_ATTACHMENT_NAME_MAX, the one rule for the window
+ * and the command line (sec 2106): a name that fits is as it is; past it the end of the stem
+ * goes, whole characters at a time, and the extension stays -- a short last part after a dot,
+ * 16 bytes at most with the dot -- so the receiver still sees what kind of file it is; the stem
+ * ends in no space or dot. `name` is UTF-8, already shown as it is (fzn_text_unhidden). Its
+ * length written to `out` (`cap` of at least `max`), or (size_t)-1 for a name that is not
+ * UTF-8 or a `max` of 0. */
+size_t fzn_attachment_name_fit(const char *name, size_t len, size_t max, char *out, size_t cap);
+
 #endif /* FZN_MESSAGES_ATTACHMENT_H */

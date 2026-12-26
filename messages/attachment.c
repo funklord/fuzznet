@@ -252,3 +252,56 @@ const char *fzn_attachment_kind(const char *name, size_t len)
 	}
 	return NULL;
 }
+
+/* THE LENGTH OF THE UTF-8 CHARACTER BEFORE `end`, or 0 where there is none whole. */
+static size_t char_before(const char *s, size_t end)
+{
+	size_t n = 1u;
+
+	while (n <= 4u && n <= end && ((unsigned char)s[end - n] & 0xc0u) == 0x80u)
+		n++;
+	return n <= end && n <= 4u ? n : 0u;
+}
+
+size_t fzn_attachment_name_fit(const char *name, size_t len, size_t max, char *out, size_t cap)
+{
+	size_t dot = len, ext = 0, stem, i;
+
+	if (!name || !out || !max || max > FZN_ATTACHMENT_NAME_MAX || cap < max || !fzn_text_drawable((const unsigned char *)name, len))
+		return (size_t)-1;
+	if (len <= max) {
+		memcpy(out, name, len);
+		return len;
+	}
+	/* AN EXTENSION is a short last part after a dot, not the whole name. */
+	for (i = len; i-- > 1u;)
+		if (name[i] == '.') {
+			dot = i;
+			break;
+		}
+	if (dot < len && len - dot <= 16u && len - dot < max)
+		ext = len - dot;
+	stem = ext ? dot : len;
+	while (stem && stem > max - ext) {
+		const size_t n = char_before(name, stem);
+
+		if (!n)
+			return (size_t)-1;
+		stem -= n;
+	}
+	/* A NAME ENDS IN NO SPACE, and its stem in no dot or space. */
+	while (stem && (name[stem - 1u] == ' ' || name[stem - 1u] == '.'))
+		stem--;
+	if (!stem) {
+		/* NOTHING LEFT OF THE STEM: its first character, as the window keeps. */
+		stem = 1u;
+		while (stem < len && ((unsigned char)name[stem] & 0xc0u) == 0x80u)
+			stem++;
+		if (stem + ext > max)
+			ext = 0;
+	}
+	memcpy(out, name, stem);
+	memcpy(out + stem, name + len - ext, ext);
+	return stem + ext;
+}
+

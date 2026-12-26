@@ -594,6 +594,17 @@ def main(argv):
 				raise failed("j2: the line went under no name without U+202E")
 			print("livecheck: j2: a name hiding how it ends sent without what hides it, and said")
 
+			# j3: A NAME PAST 64 BYTES (sec 2106): shortened as the window shortens it, the end of
+			# its stem gone and its extension kept, and said -- it was refused.
+			longname = os.path.join(scratch, "PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_SEQUENCE_ok.txt")
+			with open(longname, "w") as f:
+				f.write("words\n")
+			r = cli(prog, ["file-send", "--to", other, "--file", longname] + at)
+			if "sent PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_.txt " not in r.stdout \
+			   or "its name shortened to fit" not in r.stdout:
+				raise failed("j3: a name past 64 bytes was sent as %r %r" % (r.stdout, r.stderr))
+			print("livecheck: j3: a name past 64 bytes shortened as the window does, and said")
+
 			# k: A LINE SAID AGAIN (sec 1783), by the id the listing prints.
 			cli(prog, ["message-send", "--to", other, "--text", "see you at 8"] + at)
 			ids = [ln.split()[0] for ln in cli(prog, ["inbox", "--peer", other, "--ids"] + at).stdout.splitlines()

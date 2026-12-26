@@ -259,8 +259,46 @@ static void test_a_name_without_what_hides(void)
 	}
 }
 
+/* FITTED TO 64 BYTES, sec 2106: the window's rule, the command line's now too. */
+static int fit_is(const char *in, size_t max, const char *want)
+{
+	char out[FZN_ATTACHMENT_NAME_MAX];
+	const size_t n = fzn_attachment_name_fit(in, strlen(in), max, out, sizeof(out));
+
+	return want ? n == strlen(want) && memcmp(out, want, n) == 0 : n == (size_t)-1;
+}
+
+static void test_a_name_fitted(void)
+{
+	/* THE WINDOW'S OWN CASE (conversation_view_test), the same answer. */
+	static const char LONG_SV[] = "Kv\xc3\xa4ll vid sj\xc3\xb6n med familjen och hunden p\xc3\xa5 bryggan i solnedg\xc3\xa5ngen 2026.jpg";
+
+	CHECK(fit_is("short.jpg", 64u, "short.jpg"), "a name that fits changed");
+	CHECK(fit_is(LONG_SV, 64u, "Kv\xc3\xa4ll vid sj\xc3\xb6n med familjen och hunden p\xc3\xa5 bryggan i solne.jpg"),
+	      "a long name not shortened at its stem as the window shortens it");
+	CHECK(fit_is("PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_SEQUENCE_ok.txt", 64u,
+	             "PXL_20261224_031522847.PORTRAIT.ORIGINAL_EXPOSURE_BRACKETED_.txt"),
+	      "a camera's long name not shortened as the window shortens it");
+	{
+		char out[FZN_ATTACHMENT_NAME_MAX];
+		const size_t n = fzn_attachment_name_fit(LONG_SV, sizeof(LONG_SV) - 1u, 64u, out, sizeof(out));
+
+		CHECK(n != (size_t)-1 && n <= 64u && memcmp(out + n - 4u, ".jpg", 4u) == 0 && fzn_text_drawable((const unsigned char *)out, n),
+		      "a long name is past 64 bytes, lost its extension, or cut a character");
+	}
+	/* WHOLE CHARACTERS: a two-byte one at the edge goes whole. */
+	CHECK(fit_is("abcdefgh\xc3\xa4.txt", 12u, "abcdefgh.txt") && fit_is("abcdefgh\xc3\xa4.txt", 13u, "abcdefgh.txt")
+	              && fit_is("abcdefgh\xc3\xa4.txt", 14u, "abcdefgh\xc3\xa4.txt"),
+	      "a character cut in half, or one that fits dropped");
+	CHECK(fit_is("abc  .d.txt", 10u, "abc.txt") || fit_is("abc  .d.txt", 10u, "abc  .d.txt") ? fit_is("abc   x.txt", 9u, "abc.txt") : 0,
+	      "a shortened stem ends in a space or a dot");
+	CHECK(fit_is("a.verylongextensionthatisnotone", 10u, "a.verylong"), "a long last part kept as an extension");
+	CHECK(fit_is("\xff\xfe.txt", 64u, NULL) && fit_is("x.txt", 0u, NULL) && fit_is("x.txt", 65u, NULL), "what is no name fitted");
+}
+
 int main(void)
 {
+	test_a_name_fitted();
 	test_a_name_without_what_hides();
 	test_a_kind_by_name();
 	test_written_and_read_back();

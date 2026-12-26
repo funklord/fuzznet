@@ -25393,6 +25393,27 @@ SABOTAGES = [
 		"a setting written for another host waits for the next timed round, up to a minute; live_via a may catch it -- sec 1913",
 	),
 	(
+		"attachment-fit-drops-extension",
+		"messages/attachment.c",
+		"\tif (dot < len && len - dot <= 16u && len - dot < max)\n\t\text = len - dot;\n",
+		"\t(void)dot;\n",
+		"a name shortened to fit loses its extension, and its receiver what kind of file it is; attachment_test -- sec 2106",
+	),
+	(
+		"attachment-fit-cuts-a-character",
+		"messages/attachment.c",
+		"\t\tconst size_t n = char_before(name, stem);\n",
+		"\t\tconst size_t n = 1u;\n",
+		"a name shortened to fit is cut inside a character; attachment_test -- sec 2106",
+	),
+	(
+		"file-send-long-name-refused",
+		"cli/node_cli.c",
+		"\tif (fitted == (size_t)-1) {\n",
+		"\tif (fitted == (size_t)-1 || fitted != named_len) {\n",
+		"file-send refuses a name past 64 bytes that the window would send shortened; live_node_cli j3 only -- sec 2106",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",
@@ -32720,13 +32741,6 @@ SABOTAGES = [
 		"a phone's file name past 64 bytes is refused as a name too long; conversation_view_test",
 	),
 	(
-		"attachment-name-cut-mid-character",
-		"gui/staged_file.h",
-		"\twhile (!stem.isEmpty() && stem.toUtf8().size() > room) {\n",
-		"\twhile (!stem.isEmpty() && stem.size() > room) {\n",
-		"a long name is cut by characters, not bytes, and goes past 64 bytes; conversation_view_test",
-	),
-	(
 		"library-view-long-name-said-whole",
 		"gui/library_view.cpp",
 		".arg(name.size() > 40 ? name.left(24) + QStringLiteral(\"...\") + name.right(12) : name)",
@@ -38602,8 +38616,8 @@ SABOTAGES = [
 	(
 		"attachment-own-name-hiding-kept",
 		"gui/staged_file.h",
-		"\tconst QString name = fzn_attachment_name_shown(given);\n",
-		"\tconst QString name = given;\n",
+		"\tconst QByteArray shown = fzn_attachment_name_shown(given).toUtf8();\n",
+		"\tconst QByteArray shown = given.toUtf8();\n",
 		"a sender's own file named with U+202E is refused for its name, not sent without it; conversation_view_test -- sec 2071",
 	),
 	(

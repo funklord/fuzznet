@@ -21,6 +21,9 @@
 
 #include <qtkit/qtkit_picked.h>
 
+extern "C" {
+#include "../messages/attachment.h"
+}
 #include "../wire/drawable.h"
 
 #include <functional>
@@ -176,25 +179,14 @@ inline QString fzn_attachment_name_shown(const QString &name)
  * sees what kind of file it is. A name that fits is as it was. */
 inline QString fzn_attachment_name(const QString &given, int max_bytes = 64)
 {
-	const QString name = fzn_attachment_name_shown(given);
-	if (name.toUtf8().size() <= max_bytes)
-		return name;
-	const int dot = name.lastIndexOf(QLatin1Char('.'));
-	/* AN EXTENSION is a short last part after a dot, not the whole name. */
-	const QString ext = dot > 0 && name.mid(dot).toUtf8().size() <= 16 ? name.mid(dot) : QString();
-	QString stem = ext.isEmpty() ? name : name.left(dot);
-	const int room = max_bytes - ext.toUtf8().size();
+	/* BY THE ONE RULE, the command line's too (sec 2106). */
+	const QByteArray shown = fzn_attachment_name_shown(given).toUtf8();
+	char fitted[FZN_ATTACHMENT_NAME_MAX];
+	const size_t n = max_bytes > 0 && max_bytes <= (int)FZN_ATTACHMENT_NAME_MAX
+	                         ? fzn_attachment_name_fit(shown.constData(), (size_t)shown.size(), (size_t)max_bytes, fitted, sizeof(fitted))
+	                         : (size_t)-1;
 
-	while (!stem.isEmpty() && stem.toUtf8().size() > room) {
-		stem.chop(1);
-		/* NOT HALF A PAIR: a character past the basic plane is two. */
-		if (!stem.isEmpty() && stem.back().isHighSurrogate())
-			stem.chop(1);
-	}
-	/* A NAME ENDS IN NO SPACE, and its stem in no dot or space. */
-	while (!stem.isEmpty() && (stem.back() == QLatin1Char(' ') || stem.back() == QLatin1Char('.')))
-		stem.chop(1);
-	return stem.isEmpty() ? name.left(1) + ext : stem + ext;
+	return n == (size_t)-1 ? QString::fromUtf8(shown) : QString::fromUtf8(fitted, (int)n);
 }
 
 #endif

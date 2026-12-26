@@ -103543,7 +103543,8 @@ mark (sec 2071). **One rule for both now, `fzn_text_unhidden`** (`wire/drawable.
 hides taken out, the joiner inside an emoji and a flag's tags kept where they join;
 `fzn_attachment_name_shown` calls it, and `file-send` sends under the name it gives and says
 "sent 10 reportfdp.txt (6 bytes) to ..., its name without what hid how it ends". Not
-changed: `file-send` still refuses a name past 64 bytes where the window shortens it.
+changed then: `file-send` refused a name past 64 bytes where the window shortens it -- shortened
+the same way since sec 2106.
 
 **Tests, failing at master:** `live_weigh` d, the refusal `retention-add` prints on the binary
 leg is the node's whole words, within 200 bytes and force first; `live_node_cli` j2, a file
@@ -105639,3 +105640,25 @@ moved to the new code and caught again.
   for one asker's version, or a mark, once no puller holds that version.
 - A delta past the share is made again at each pull that asks it, then thrown away.
 - The live script does not yet say which of its pulls came as a delta.
+
+## 2106. file-send shortens a long name as the window does, by one rule, 2026-12-26 {#name-fit}
+
+Status:  settled 2026-12-26
+Decides: name-fit
+
+Sec 2086 left it: `file-send` refused a name past the 64 bytes a reference carries, where the
+window shortens it (`fzn_attachment_name`, gui/staged_file.h) -- a phone's camera names a photograph
+past that. **One rule for both now, in C**: `fzn_attachment_name_fit` (messages/attachment.h). A
+name that fits is as it is; past it the end of the stem goes, whole characters at a time, and the
+extension stays -- a short last part after a dot, 16 bytes at most with it -- so the receiver
+still sees what kind of file it is, and the stem ends in no space or dot. The window's
+`fzn_attachment_name` calls it on the name shown as it is; `file-send` too, and says "its name
+shortened to fit" beside what it sent, as it says what hid how a name ends (sec 2086).
+
+*Rejected:* the C rule written beside the window's Qt one: two rules drift, as the two refusals
+of sec 2086 had.
+
+**Tests:** `attachment_test` asks the window's own two cases of `conversation_view_test` of the C
+rule and gets the window's answers, and a character at the edge goes whole;
+`conversation_view_test` unchanged and passing on the shared rule; `tool/live_node_cli.py` j3, a
+camera's 75-byte name sent shortened, as the window sends it, and said. Sabotage: three entries.

@@ -2403,13 +2403,18 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 	unsigned char shown[PATH_MAX];
 	const size_t shown_len = fzn_text_unhidden((const unsigned char *)base, strlen(base), shown, sizeof shown);
 	const int unhidden = shown_len != (size_t)-1 && shown_len != strlen(base);
-	ref.name_len = unhidden ? shown_len : strlen(base);
-	if (ref.name_len > FZN_ATTACHMENT_NAME_MAX) {
-		say("that filename is longer than a reference can carry (%d bytes)\n",
-		        FZN_ATTACHMENT_NAME_MAX);
+	const char *named = unhidden ? (const char *)shown : base;
+	const size_t named_len = unhidden ? shown_len : strlen(base);
+	/* PAST 64 BYTES, SHORTENED as the window shortens it (sec 2106): the end of the stem,
+	 * whole characters, the extension kept; said below, as what hid is. */
+	const size_t fitted = fzn_attachment_name_fit(named, named_len, FZN_ATTACHMENT_NAME_MAX, ref.name, sizeof(ref.name));
+	if (fitted == (size_t)-1) {
+		say("\"%s\" is not a name a reference can carry -- no separators, no "
+		    "leading dot, no control characters\n", base);
 		return 1;
 	}
-	memcpy(ref.name, unhidden ? (const char *)shown : base, ref.name_len);
+	ref.name_len = fitted;
+	const int shortened = fitted != named_len;
 
 	/* Checked as a reference would be, though the node writes the one that
 	 * goes out: a name no reference can carry is the sender's to fix. */
@@ -2427,9 +2432,9 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 	const int rc = fzn_rpc_message_attach(&g_call, to, strlen(to), is_group, added.root, ref.name, ref.name_len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
-	printf("sent %s (%llu bytes) to %s%s%s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
+	printf("sent %s (%llu bytes) to %s%s%s%s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
 	       is_group ? "the group " : "", to, clean[0] ? ", without where it was taken" : "",
-	       unhidden ? ", its name without what hid how it ends" : "");
+	       unhidden ? ", its name without what hid how it ends" : "", shortened ? ", its name shortened to fit" : "");
 	return 0;
 }
 
