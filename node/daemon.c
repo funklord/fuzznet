@@ -2927,6 +2927,7 @@ static struct leg_meter {
 	uint64_t asked_at, answered_at, window_from, window_bytes, said_window;
 	uint32_t lost_in_row, outstanding;
 	fzn_reach_floor_t floor; /* its last answers' times, sec 1994 */
+	uint64_t probed_at;      /* when last asked as a way nothing is sent on, sec 2107; monotonic, 0 never */
 } *leg_meters;
 static size_t n_leg_meters, leg_meters_cap;
 /* Legs met when no room could be had: not measured, and counted so `list leg`
@@ -15449,7 +15450,7 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *as
 		if (measured && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {
 			/* AND FASTER AT ITS FLOOR, sec 1994: else what was measured is the host's load. */
 			if (fzn_reach_faster(in_floor, alt_floor)) {
-				say(FZN_ENTRY_INFO, "node/reach", "%02x%02x%02x%02x answers in %u ms at %s port %u, at least %u, where it is "
+				say(FZN_ENTRY_NOTE, "node/reach", "%02x%02x%02x%02x answers in %u ms at %s port %u, at least %u, where it is "
 				    "asked in %u, at least %u: that way is taken", who[0], who[1], who[2], who[3], (unsigned)alt_ms, there,
 				    (unsigned)there_port, (unsigned)alt_floor, (unsigned)in_ms, (unsigned)in_floor);
 				way = alt;
@@ -15467,6 +15468,148 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *as
 	}
 	return (way.source == FZN_REACH_HELLO || way.source == FZN_REACH_INTRODUCED)
 	       && fzn_udp_addr_text(&way.remote, seen, seen_port) == FZN_UDP_OK;
+}
+
+/* A WAY NOTHING IS SENT ON, MEASURED, sec 2107: of two live ways to a host, the one beside the
+ * way in use carries nothing, so it had no measure, and only ways measured are compared (sec
+ * 1934) -- a cable come up beside a VPN through another country was never taken. Now and then
+ * it is asked the time, sealed as any ask of that host and sent from the same socket, which is
+ * small, answered by every host and carries nothing of the traffic; the answer measured into its
+ * leg as any answer is. The traffic stays where it is until the way is measured faster by sec
+ * 1934's margin, when the next look at the host's ways takes it. Between rounds only, as the
+ * load's asks: a round's talks hold their ways, and its start builds the targets anew. */
+#define FZND_PROBES_AT_ONCE 8u
+static struct way_probe {
+	fzn_caller_t *caller;
+	size_t leg;
+	uint64_t began;
+	uint8_t who[4];
+	char host[FZN_UDP_HOST_MAX];
+	uint16_t port;
+} way_probes[FZND_PROBES_AT_ONCE];
+/* SET WHILE THE TARGETS' ASKS ARE CANCELLED for a round's start: no silence of the way. */
+static int way_probes_ending;
+
+static void way_probe_answered(void *ctx, const uint8_t *reply, size_t reply_len)
+{
+	struct way_probe *p = (struct way_probe *)ctx;
+
+	if (!p->caller)
+		return;
+	p->caller = NULL;
+	if (way_probes_ending) {
+		if (p->leg < n_leg_meters && leg_meters[p->leg].outstanding)
+			leg_meters[p->leg].outstanding--;
+		return;
+	}
+	leg_answered(p->leg, p->began, reply_len, !reply);
+	if (reply)
+		say(FZN_ENTRY_DEBUG, "node/reach", "%02x%02x%02x%02x answered at %s port %u, a way nothing is sent on, in %llu ms",
+		    p->who[0], p->who[1], p->who[2], p->who[3], p->host, (unsigned)p->port,
+		    (unsigned long long)(mono_ms() - p->began));
+	else
+		say(FZN_ENTRY_DEBUG, "node/reach", "%02x%02x%02x%02x did not answer at %s port %u, a way nothing is sent on, "
+		    "%u in a row", p->who[0], p->who[1], p->who[2], p->who[3], p->host, (unsigned)p->port,
+		    p->leg < n_leg_meters ? (unsigned)leg_meters[p->leg].lost_in_row : 0u);
+}
+
+/* BEFORE THE TARGETS ARE BUILT ANEW: every probe out given up, as no silence of its way. */
+static void way_probes_end(void)
+{
+	size_t i;
+
+	way_probes_ending = 1;
+	for (i = 0; i < FZND_PROBES_AT_ONCE; i++)
+		if (way_probes[i].caller)
+			(void)fzn_node_asks_cancel(&round_asks, way_probes[i].caller);
+	for (i = 0; i < FZND_PROBES_AT_ONCE; i++)
+		way_probes[i].caller = NULL;
+	way_probes_ending = 0;
+}
+
+static void way_probe_tick(struct pull_target *pulls, size_t npulls, int between)
+{
+	const uint64_t ms = mono_ms(), now = wall_clock();
+	size_t i, k, free_at;
+
+	if (!between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)
+		return;
+	for (i = 0; i < npulls; i++) {
+		struct pull_target *pt = &pulls[i];
+		const fzn_random_ops_t *rng = pt->caller.rng;
+		fzn_udp_addr_t ways[8], node, was;
+		fzn_reach_pair_t alt;
+		struct leg_meter *m;
+		uint8_t nonce[FZN_NODE_TIME_NONCE_LEN], ask[FZN_NODE_TIME_ASK_LEN];
+		char host[FZN_UDP_HOST_MAX];
+		uint16_t port = 0;
+		uint32_t msg = 0;
+		size_t n, w, leg, len;
+		uint64_t sent_ms;
+		int sent;
+
+		if (pt->gone || !pt->port || pt->fd < 0 || pt->caller.fd < 0 || !rng || !rng->fill || silent_peer(pt)
+		    || relayed_of(pt, now) >= 0)
+			continue;
+		for (free_at = FZND_PROBES_AT_ONCE, k = 0; k < FZND_PROBES_AT_ONCE; k++) {
+			if (way_probes[k].caller == &pt->caller)
+				break;
+			if (!way_probes[k].caller && free_at == FZND_PROBES_AT_ONCE)
+				free_at = k;
+		}
+		if (k < FZND_PROBES_AT_ONCE)
+			continue; /* one out to this host already */
+		if (free_at == FZND_PROBES_AT_ONCE)
+			return;
+		/* THE WAY IN USE AS THE TABLE HAS IT, as `heard_way` looks: one where only one is live
+		 * has nothing beside it, and is asked nothing more. */
+		n = fzn_reach_ways(&reach_table, pt->pairing.node, now, ways, sizeof(ways) / sizeof(ways[0]));
+		for (w = 0; w < n && !same_way(&ways[w], &pt->caller.node); w++)
+			;
+		if (w == n || !fzn_reach_beside(&reach_table, pt->pairing.node, &ways[w], now, &alt)
+		    || same_way(&alt.remote, &ways[w]))
+			continue;
+		/* IN THE FORM THE TARGET'S SOCKET SENDS TO, and its leg the one an ask there would meter. */
+		if (fzn_udp_addr_text(&alt.remote, host, &port) != FZN_UDP_OK
+		    || fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK
+		    || (leg = leg_of(&node)) == FZND_LEG_NONE)
+			continue;
+		m = &leg_meters[leg];
+		if (!fzn_reach_probe_due(m->answered, m->lost_in_row, m->probed_at, ms))
+			continue;
+		m->probed_at = ms ? ms : 1u;
+		/* NOT ON A LEG PAST ITS BUDGET, sec 1210: a probe is no message, and can wait. */
+		if (leg_over_budget(leg)) {
+			say(FZN_ENTRY_DEBUG, "node/reach", "%02x%02x%02x%02x not asked at %s port %u, a way nothing is sent on: "
+			    "the leg is over its budget", pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2],
+			    pt->pairing.node[3], host, (unsigned)port);
+			continue;
+		}
+		if (!rng->fill(rng->ctx, nonce, sizeof(nonce)) || !(len = fzn_node_time_ask(nonce, ask, sizeof(ask))))
+			continue;
+		/* SENT THERE BY THE TARGET'S OWN CALLER, numbered on with its asks, so the answer comes
+		 * to the socket the round awaits on; the way in use put back at once. */
+		was = pt->caller.node;
+		pt->caller.node = node;
+		sent_ms = mono_ms();
+		sent = fzn_caller_send(&pt->caller, ask, len, now + 60u, &msg) == FZN_CALLER_OK;
+		pt->caller.node = was;
+		if (!sent || !fzn_node_asks_await(&round_asks, &pt->caller, msg, 3000u, way_probe_answered, &way_probes[free_at])) {
+			say(FZN_ENTRY_DEBUG, "node/reach", "%02x%02x%02x%02x could not be asked at %s port %u, a way nothing is sent "
+			    "on: %s", pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3], host,
+			    (unsigned)port, sent ? "no room to await its answer" : "the ask would not go");
+			continue;
+		}
+		leg_asked(leg, len);
+		way_probes[free_at].caller = &pt->caller;
+		way_probes[free_at].leg = leg;
+		way_probes[free_at].began = sent_ms;
+		memcpy(way_probes[free_at].who, pt->pairing.node, sizeof(way_probes[free_at].who));
+		(void)snprintf(way_probes[free_at].host, sizeof(way_probes[free_at].host), "%s", host);
+		way_probes[free_at].port = port;
+		if (fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)
+			return;
+	}
 }
 
 static void load_contact_targets(void)
@@ -63248,7 +63391,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					intro_note_silent(pulls, npulls_base, npulls);
 #endif
 					silent_round_start();
+					/* THE LOAD'S ASKS AND THE PROBES ended together: one caller may carry both. */
+					way_probes_ending = 1;
 					load_asks_end();
+					way_probes_end();
 					here_named();
 					near_probe();
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -63881,6 +64027,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("backup_made_tick", backup_made_tick());
 			LOOP_TIMED("secret_tick", secret_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
+			LOOP_TIMED("way_probe_tick", way_probe_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("shares_pass", shares_pass(!npulls));
 			LOOP_TIMED("apart_tick", apart_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("apart_carry_tick", apart_carry_tick(!round_step));

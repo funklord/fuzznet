@@ -275,6 +275,15 @@ int fzn_reach_begun(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], co
 	return 0;
 }
 
+int fzn_reach_probe_due(uint64_t answered, uint32_t lost_in_row, uint64_t probed_at_ms, uint64_t now_ms)
+{
+	const uint64_t gap = answered < FZN_REACH_PROBE_SETTLE && lost_in_row < FZN_REACH_PROBE_LOST
+	                             ? FZN_REACH_PROBE_SOON_MS
+	                             : FZN_REACH_PROBE_EVERY_MS;
+
+	return !probed_at_ms || now_ms < probed_at_ms || now_ms - probed_at_ms >= gap;
+}
+
 void fzn_reach_floor_note(fzn_reach_floor_t *f, uint32_t ms)
 {
 	if (!f)

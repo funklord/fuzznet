@@ -165,6 +165,26 @@ void fzn_reach_floor_note(fzn_reach_floor_t *f, uint32_t ms);
 /* The least of what was noted, into `ms`: 1, or 0 where nothing was. */
 int fzn_reach_floor_of(const fzn_reach_floor_t *f, uint32_t *ms);
 
+/* WHETHER A WAY NOTHING IS SENT ON IS TO BE ASKED NOW, sec 2107: a way beside the one in use
+ * (`fzn_reach_beside`) carries nothing, so it is never measured, and only ways measured are
+ * compared (sec 1934) -- a cable come up beside a VPN through another country was never taken.
+ * So it is asked something small now and then, its answer measured as any other. `answered`
+ * is how many answers its leg has had, `lost_in_row` its asks unanswered since the last,
+ * `probed_at_ms` when it was last asked so, 0 for never, all monotonic.
+ *
+ *     settling   every FZN_REACH_PROBE_SOON_MS until FZN_REACH_PROBE_SETTLE answers: a leg's
+ *                measure begins at a pessimistic prior and moves an eighth a sample (sec
+ *                202), so a few answers leave it near the prior, slower than any way in use
+ *     settled    every FZN_REACH_PROBE_EVERY_MS, which keeps the measure within the half hour
+ *                a comparison takes (sec 1934) and follows a way that changes
+ *     silent     every FZN_REACH_PROBE_EVERY_MS from FZN_REACH_PROBE_LOST in a row unanswered:
+ *                a way whose hellos come through and whose asks do not is not asked often */
+#define FZN_REACH_PROBE_SETTLE 32u
+#define FZN_REACH_PROBE_SOON_MS 2000u
+#define FZN_REACH_PROBE_EVERY_MS 60000u
+#define FZN_REACH_PROBE_LOST 3u
+int fzn_reach_probe_due(uint64_t answered, uint32_t lost_in_row, uint64_t probed_at_ms, uint64_t now_ms);
+
 /* EVERY WAY STILL HELD for `host` at `now`, each remote once, into `out`, at
  * most `cap` of them: how many were written. A hello said at each, sec 1907,
  * finds a host back where it was before its newest way, which is gone. */

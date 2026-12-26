@@ -338,6 +338,27 @@ static void test_floor(void)
 	CHECK(fzn_reach_floor_of(&f, &ms) && ms == 300u, "a way slowed kept the floor of its answers before");
 }
 
+/* AN UNUSED WAY ASKED, sec 2107: soon until its measure has left the prior, then once a minute,
+ * and once a minute where it answers nothing. */
+static void test_probe_due(void)
+{
+	const uint64_t t = 1000000u;
+
+	CHECK(fzn_reach_probe_due(0u, 0u, 0u, t), "a way never asked was not asked");
+	CHECK(!fzn_reach_probe_due(0u, 0u, t, t + FZN_REACH_PROBE_SOON_MS - 1u)
+	              && fzn_reach_probe_due(0u, 0u, t, t + FZN_REACH_PROBE_SOON_MS),
+	      "a way settling was not asked every FZN_REACH_PROBE_SOON_MS, or more often");
+	CHECK(fzn_reach_probe_due(FZN_REACH_PROBE_SETTLE - 1u, 0u, t, t + FZN_REACH_PROBE_SOON_MS),
+	      "a way one answer short of settled was asked as one settled");
+	CHECK(!fzn_reach_probe_due(FZN_REACH_PROBE_SETTLE, 0u, t, t + FZN_REACH_PROBE_EVERY_MS - 1u)
+	              && fzn_reach_probe_due(FZN_REACH_PROBE_SETTLE, 0u, t, t + FZN_REACH_PROBE_EVERY_MS),
+	      "a way settled was asked more often than once a minute, or never again");
+	CHECK(!fzn_reach_probe_due(1u, FZN_REACH_PROBE_LOST, t, t + FZN_REACH_PROBE_SOON_MS)
+	              && fzn_reach_probe_due(1u, FZN_REACH_PROBE_LOST, t, t + FZN_REACH_PROBE_EVERY_MS)
+	              && fzn_reach_probe_due(1u, FZN_REACH_PROBE_LOST - 1u, t, t + FZN_REACH_PROBE_SOON_MS),
+	      "a way answering nothing was asked every few seconds, or never again");
+}
+
 /* GROWN AS FILLED, sec 2066: a table full of held pairs says so, one with a
  * lapsed pair does not, and moved onto a larger one it keeps every pair where
  * it was -- so a learnt way lands where it would have in a table that large
@@ -479,6 +500,7 @@ int main(void)
 	test_beside();
 	test_begun();
 	test_floor();
+	test_probe_due();
 	test_faster();
 	test_onward();
 	test_in_use();

@@ -24679,6 +24679,27 @@ SABOTAGES = [
 		"of two ways alike, the one measured while the host was busy is left for the other; live_together c only, at load -- sec 1994",
 	),
 	(
+		"probe-not-settled",
+		"node/reach.c",
+		"\tconst uint64_t gap = answered < FZN_REACH_PROBE_SETTLE && lost_in_row < FZN_REACH_PROBE_LOST\n",
+		"\tconst uint64_t gap = 0 && lost_in_row < FZN_REACH_PROBE_LOST\n",
+		"a way nothing is sent on is asked once a minute from its first answer, and its measure is still near the prior a quarter hour on; reach_test -- sec 2107",
+	),
+	(
+		"probe-silence-asked-soon",
+		"node/reach.c",
+		"\tconst uint64_t gap = answered < FZN_REACH_PROBE_SETTLE && lost_in_row < FZN_REACH_PROBE_LOST\n",
+		"\tconst uint64_t gap = answered < FZN_REACH_PROBE_SETTLE\n",
+		"a way whose hellos come through and whose asks do not is asked every 2 s for ever; reach_test -- sec 2107",
+	),
+	(
+		"way-probe-never-sent",
+		"node/daemon.c",
+		"\tif (!between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)\n\t\treturn;\n\tfor (i = 0; i < npulls; i++) {\n\t\tstruct pull_target *pt = &pulls[i];\n\t\tconst fzn_random_ops_t *rng = pt->caller.rng;\n",
+		"\tif (1 || !between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)\n\t\treturn;\n\tfor (i = 0; i < npulls; i++) {\n\t\tstruct pull_target *pt = &pulls[i];\n\t\tconst fzn_random_ops_t *rng = pt->caller.rng;\n",
+		"a faster way nothing is sent on is never measured, and the slow way is kept while it answers; live_together e only -- sec 2107",
+	),
+	(
 		"sibling-hello-unserved",
 		"node/daemon.c",
 		"\treturn serving_state && serving_state->udp_fd >= 0 ? serving_state->udp_fd : pt->fd;\n",

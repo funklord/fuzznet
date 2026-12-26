@@ -105662,3 +105662,67 @@ of sec 2086 had.
 rule and gets the window's answers, and a character at the edge goes whole;
 `conversation_view_test` unchanged and passing on the shared rule; `tool/live_node_cli.py` j3, a
 camera's 75-byte name sent shortened, as the window sends it, and said. Sabotage: three entries.
+
+## 2107. A way nothing is sent on, measured by asking it the time, 2026-12-26 {#way-probe}
+
+Status:  settled 2026-12-26
+Decides: way-probe
+
+Sec 1861's "two paths held at once, each measured for loss and round trip", which sec 1934 left
+as its own step: of two live ways to a host, the one beside the way in use (sec 1994's
+`fzn_reach_beside`) carried nothing, so it had no measure, and only ways measured within the
+half hour are compared (`way_ms`) -- the traffic stayed on the slow way for as long as it
+answered. **What sec 1994 already covered, and what it did not.** A way that *begins* while
+another is in use is taken by sec 1916's rule at its first hello where that hello comes ahead
+of the way in use's -- a host that moved -- and is measured by what is then sent on it; sec 1994
+added nothing that measures a way nothing is sent on. Measured in `tool/live_together.py` e's
+first form: the first host at addresses never used, the second and third took it at its first
+hello there, by that rule, with no probe. The gap is the other case: **a way live beside the
+one in use for longer than half an hour, or since a restart** (a host's legs are its own and
+begin again), and then the way in use slows -- a VPN through another country that was taken
+while the cable was down, the cable then up beside it.
+
+- **Now and then the way beside is asked the time** (`way_probe_tick`): the time ask of sec
+  719, 18 bytes sealed as any ask of that host, answered by every host and carrying nothing of
+  the traffic, sent from the target's own socket by its own caller, numbered on with its asks,
+  with the address the reach table has for the way beside put in for that one send -- so the
+  answer comes to the socket the round awaits on. Its answer, or its silence, goes into that
+  way's leg as any answer does (`leg_answered`): latency, loss and floor. **Nothing moves the
+  traffic but the measure**: sec 1934's margin and sec 1994's floor decide, at the next look at
+  the host's ways, which a hello from the way beside brings within 20 s.
+- **How often** (`fzn_reach_probe_due`): every 2 s until the way's leg has had 32 answers, then
+  once a minute; once a minute too from three unanswered in a row. A leg's measure begins at
+  the pessimistic prior, 1000 ms and a quarter lost, and moves an eighth a sample (sec 202):
+  after a few answers it is near the prior, slower than any way in use, and at once a minute
+  it would take a quarter hour to come near the way's own time. 32 answers leave 1.4 % of the
+  prior, a minute's asks of 18 bytes. Once a minute keeps the measure within sec 1934's half
+  hour and follows a way that changes; a way whose hellos come through and whose asks do not
+  is not asked every 2 s for ever.
+- **Bounds:** only where a way is live beside the one in use, so none where only one is; one
+  out to a host at a time, eight at once, and none while the round's ask table is half full;
+  between rounds only, as the load's asks, and given up without counting a silence
+  at a round's start, which builds the targets anew; none to a host silent or reached by a
+  relay; none on a leg past its `net/budget` (sec 1210), said at debug -- the tree marks no link
+  as metered otherwise. Each answer and silence is said at debug, with the way; a way taken is
+  said at note now (sec 1934's line, at info before).
+
+*Rejected:* a new message for it -- the time ask is answered by every host already, and an
+older host answers it too; a hello, which nothing answers (sec 622); probing every way held,
+which would ask ways that are gone; once a minute from the first answer, as above; asking
+through a copy of the caller, whose answer the ask table would not match to it (`e->caller !=
+caller` in `fzn_node_asks_ready`) and drop.
+
+**Measured,** `tool/live_together.py` e: both networks fast, the second host started again so
+that it has measured nothing, the way it asks the third by slowed by 150 ms on its side: the other taken in 80 s, 23 probes answered there, and kept for
+45 s; the whole script passed in 6 min 38 s on the ml350 (phases 0 to d as before, d's take in
+60 s). With `way_probe_tick` returning at once, e failed: after 240 s the second still asked
+the third on the slowed way, "one of them unmeasured (150 and 0 ms)". e's first form -- the
+first host back at addresses never used -- is what showed sec 1916's rule taking a new way at
+its first hello (above), so it measured nothing of this. The script's bound is 1100 s now.
+
+**Left:** contact hosts (a friend's server reached by a cable and a VPN) are not probed: their
+targets are built again with `load_contact_targets`, whose asks this does not yet end, so a
+probe out to one would be left awaited on a caller rebuilt under it.
+
+**Tests:** `reach_test` (probe_due), `tool/live_together.py` e. Sabotage: `probe-not-settled`,
+`probe-silence-asked-soon` (reach_test), `way-probe-never-sent` (live_together e only).

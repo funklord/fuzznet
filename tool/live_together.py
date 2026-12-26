@@ -15,10 +15,15 @@ it is now. Then all move again for half a minute and back, as a change undone do
     c  a second network beside the first, and hellos heard by both: each keeps to one way
     d  the second network slowed by 150 ms each way: each host asking another on it takes the
        first, measured faster, and keeps to it (sec 1934)
+    e  both networks fast again and the second host started again, so that it has measured
+       nothing: it asks the third by one way, which is then slowed on its side, and takes the
+       other, which nothing was ever sent on, measured faster by asks of the time alone, and
+       keeps to it (sec 2107)
 
 a and b were failed before sec 1914: the hosts went on asking each other at the old addresses,
 by a hello heard before the move, for minutes. 0 was failed in seven starts of eight before sec
-1917, by a minute; c before sec 1916, each way left for the other at every hello. Its first step
+1917, by a minute; c before sec 1916, each way left for the other at every hello; e before sec
+2107, the slowed way kept for as long as it answered. Its first step
 was failed every time before sec 2031: where a member said it is went to the next timed rounds,
 and a member's address pushed between rounds was kept and asked by nobody until then -- in eight
 starts at once, one in five failed 0 so.
@@ -28,7 +33,7 @@ machine's network is touched, and all of it goes with the script. Where that can
 says so and passes nothing: exit 0, "skipped". TMPDIR=/dev/shm keeps the stores in memory,
 which is what `make livecheck` runs it with.
 
-Every wait ends: 840 s for the whole, less for each. Daemons are ended by the script and die
+Every wait ends: 1100 s for the whole, less for each. Daemons are ended by the script and die
 with it.
 """
 
@@ -45,7 +50,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 840.0
+live_trim.DEADLINE = time.monotonic() + 1100.0
 WHO = ("h1", "h2", "h3")
 PORT = 48090
 # HOW LONG ALL OF THEM MAY TAKE to find each other after a move: a timed round, and some. Before
@@ -60,6 +65,12 @@ TOLD_S = 12.0
 # TWO HELLOS AND SOME, in which a host with two live ways to another changes for neither.
 KEEPS_S = 45.0
 TURNED = b"asked there from now"
+# HOW LONG A WAY NOTHING IS SENT ON MAY TAKE to be measured and taken: beside the way in use from
+# its second hello or so, 40 s; 32 answers 2 s apart, a minute and the rounds between; the round
+# after, a minute; and some.
+PROBED_S = 240.0
+# WHAT A HOST SAYS OF A PROBE ANSWERED, sec 2107.
+PROBED = b"a way nothing is sent on, in"
 
 
 def sh(*lines):
@@ -176,6 +187,22 @@ def main(argv):
 					if len(f) > 13 and f[0].startswith("10.8.") and f[13] == "1":
 						out.append("%s at %s" % (who, f[0]))
 			return out
+
+		def asking_third():
+			"""Where the second asks the third now: its legs to the third in use."""
+			out = []
+			for row in ask(socks["h2"], "list leg 0").split()[4:]:
+				f = row.split(",")
+				if len(f) > 13 and f[0].endswith(".3:%d" % PORT) and f[13] == "1":
+					out.append(f[0].split(":")[0])
+			return out
+
+		def probes_answered(who, at):
+			n = 0
+			for name in os.listdir(os.path.join(scratch, "log-" + who)):
+				with open(os.path.join(scratch, "log-" + who, name), "rb") as f:
+					n += f.read().count(b"answered at %s port %d, " % (at.encode(), PORT) + PROBED)
+			return n
 
 		def turned():
 			"""How many times each host has turned to another way so far."""
@@ -310,6 +337,47 @@ def main(argv):
 					raise failed("d: the faster way was not kept: %s, %s then %s" % (slow_legs(), before, turned()))
 				print("livecheck: d: the second network slowed, %d asking on it took the first in %.1f s and kept to it"
 				      % (len(on_second), took), flush=True)
+
+				# e: A FASTER WAY NOTHING IS SENT ON, sec 2107. Both networks fast, and the second
+				# started again: a restart measures nothing, so the way it does not ask the third by
+				# has carried nothing to it.
+				for n in WHO:
+					sh("%s -n %s qdisc del dev eth1 root" % (tc, n))
+				probed_before = {at: probes_answered("h2", at) for at in ("10.8.0.3", "10.9.1.3")}
+				started["h2"].stop()
+
+				class inside_h2:
+					fuzznetd, scratch, started = os.path.join(sock_dir, "in-h2"), run.scratch, run.started
+
+				started["h2"] = daemon(inside_h2, "h2", dirs["h2"], socks["h2"], extra=["--udp-port=%d" % PORT])
+				all_found("e: the second started again", FOUND_S)
+				end = time.monotonic() + FOUND_S
+				while len(asking_third()) != 1 and time.monotonic() < end:
+					all_found("e: the second started again", MEET_S)
+					time.sleep(1.0)
+				if len(asking_third()) != 1:
+					raise failed("e: the second does not ask the third by one way: %s" % asking_third())
+				slowed = asking_third()[0]
+				other = "10.8.0.3" if slowed.startswith("10.9.") else "10.9.1.3"
+				# THE WAY IN USE SLOWED on the second's side alone, as its VPN would be.
+				sh("%s -n h2 qdisc add dev %s root netem delay 150ms" % (tc, "eth0" if slowed.startswith("10.9.") else "eth1"))
+				began = time.monotonic()
+				while asking_third() != [other]:
+					if time.monotonic() - began > PROBED_S:
+						raise failed("e: after %.0f s the second still asks the third at %s, slowed, with %s beside it: %s"
+						             % (PROBED_S, slowed, other, asking_third()))
+					all_found("e: on the way to the faster one", FOUND_S)
+					time.sleep(2.0)
+				took = time.monotonic() - began
+				probed = probes_answered("h2", other) - probed_before[other]
+				if not probed:
+					raise failed("e: the third was taken at %s with no probe answered there, so this looked at nothing" % other)
+				before = turned()
+				time.sleep(KEEPS_S)
+				if asking_third() != [other] or turned() != before:
+					raise failed("e: the faster way was not kept: %s, %s then %s" % (asking_third(), before, turned()))
+				print("livecheck: e: the second, started again, asked the third at %s; slowed there, it took %s in %.1f s, "
+				      "%d probes answered there, and kept to it" % (slowed, other, took, probed), flush=True)
 			print("livecheck: three hosts that meet, move at once and have two ways: passed")
 			return 0
 		except (failed, TimeoutError) as e:
