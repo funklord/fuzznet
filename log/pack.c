@@ -19,8 +19,6 @@
 #include <zstd.h>
 
 #define PATH_MAX_ 512u
-/* Segments one pass packs at most; the rest wait for the next. */
-
 
 /* One chunk read and one zstd buffer out, held for the process: a packer
  * runs one segment at a time. */
@@ -133,47 +131,85 @@ static int compress_into(ZSTD_CCtx *cc, FILE *out, const uint8_t *in, size_t n,
 	return 1;
 }
 
-fzn_log_pack_err_t fzn_log_pack_segment(const char *log_path, const char *zst_path,
-                                        const uint8_t prev[FZN_LOG_PACK_HASH_LEN],
-                                        const fzn_hash_ops_t *hash,
-                                        const fzn_log_pack_signer_t *signer,
-                                        uint8_t hash_out[FZN_LOG_PACK_HASH_LEN])
+/* ONE SEGMENT BEING PACKED: its files, its zstd stream and the chain's
+ * state so far, so a packer may stop between chunks and go on (sec 2085). */
+struct packing {
+	FILE *in, *out;
+	ZSTD_CCtx *cc;
+	uint8_t prev[FZN_LOG_PACK_HASH_LEN], state[FZN_LOG_PACK_HASH_LEN];
+};
+
+static void packing_close(struct packing *p)
 {
-	uint8_t state[FZN_LOG_PACK_HASH_LEN];
+	ZSTD_freeCCtx(p->cc);
+	if (p->in)
+		(void)fclose(p->in);
+	if (p->out)
+		(void)fclose(p->out);
+	p->cc = NULL;
+	p->in = p->out = NULL;
+}
+
+static fzn_log_pack_err_t packing_open(struct packing *p, const char *log_path, const char *zst_path,
+                                       const uint8_t prev[FZN_LOG_PACK_HASH_LEN])
+{
+	p->in = fopen(log_path, "rb");
+	p->out = p->in ? fopen(zst_path, "wb") : NULL;
+	p->cc = ZSTD_createCCtx();
+	if (!p->in || !p->out) {
+		packing_close(p);
+		return FZN_LOG_PACK_ERR_FILE;
+	}
+	if (!p->cc || ZSTD_isError(ZSTD_CCtx_setParameter(p->cc, ZSTD_c_checksumFlag, 1))) {
+		packing_close(p);
+		return FZN_LOG_PACK_ERR_ZSTD;
+	}
+	memcpy(p->prev, prev, sizeof(p->prev));
+	memcpy(p->state, prev, sizeof(p->state));
+	return FZN_LOG_PACK_OK;
+}
+
+/* AT MOST `budget` MORE BYTES of the segment read, folded and compressed,
+ * a chunk at a time, so a step may run over by less than one; `*ended` once
+ * the segment has been read to its end. `*worked` gains what was read. */
+static fzn_log_pack_err_t packing_more(struct packing *p, const fzn_hash_ops_t *hash, uint64_t budget,
+                                       int *ended, uint64_t *worked)
+{
+	uint64_t done = 0;
+	size_t n;
+
+	*ended = 0;
+	while (done < budget) {
+		if ((n = fread(chunk, 1u, sizeof(chunk), p->in)) == 0u) {
+			if (ferror(p->in))
+				return FZN_LOG_PACK_ERR_FILE;
+			*ended = 1;
+			break;
+		}
+		if (!fold_chunk(hash, p->state, chunk, n))
+			return FZN_LOG_PACK_ERR_CHAIN;
+		if (!compress_into(p->cc, p->out, chunk, n, ZSTD_e_continue))
+			return FZN_LOG_PACK_ERR_ZSTD;
+		done += n;
+		*worked += n;
+	}
+	return FZN_LOG_PACK_OK;
+}
+
+/* THE TRAILER written, the frame ended and the file synced and closed; the
+ * segment's hash in `hash_out`. The packing is closed whatever the answer. */
+static fzn_log_pack_err_t packing_finish(struct packing *p, const fzn_log_pack_signer_t *signer,
+                                         uint8_t hash_out[FZN_LOG_PACK_HASH_LEN])
+{
 	char trailer[64u + (4u * FZN_LOG_PACK_HASH_LEN) + SIG_SUFFIX_LEN + 2u],
 	        ph[(FZN_LOG_PACK_HASH_LEN * 2u) + 1u],
 	        hh[(FZN_LOG_PACK_HASH_LEN * 2u) + 1u];
-	fzn_log_pack_err_t err = FZN_LOG_PACK_ERR_FILE;
-	FILE *in = NULL, *out = NULL;
-	ZSTD_CCtx *cc = NULL;
-	size_t n;
+	fzn_log_pack_err_t err = FZN_LOG_PACK_ERR_ZSTD;
+	FILE *out;
 	int k;
 
-	if (!log_path || !zst_path || !prev || !hash || !hash->hash || !hash_out)
-		return FZN_LOG_PACK_ERR_MALFORMED;
-	in = fopen(log_path, "rb");
-	out = in ? fopen(zst_path, "wb") : NULL;
-	cc = ZSTD_createCCtx();
-	if (!in || !out)
-		goto done;
-	err = FZN_LOG_PACK_ERR_ZSTD;
-	if (!cc || ZSTD_isError(ZSTD_CCtx_setParameter(cc, ZSTD_c_checksumFlag, 1)))
-		goto done;
-	memcpy(state, prev, sizeof(state));
-	while ((n = fread(chunk, 1u, sizeof(chunk), in)) > 0u) {
-		if (!fold_chunk(hash, state, chunk, n)) {
-			err = FZN_LOG_PACK_ERR_CHAIN;
-			goto done;
-		}
-		if (!compress_into(cc, out, chunk, n, ZSTD_e_continue))
-			goto done;
-	}
-	if (ferror(in)) {
-		err = FZN_LOG_PACK_ERR_FILE;
-		goto done;
-	}
-	to_hex(prev, FZN_LOG_PACK_HASH_LEN, ph);
-	to_hex(state, FZN_LOG_PACK_HASH_LEN, hh);
+	to_hex(p->prev, FZN_LOG_PACK_HASH_LEN, ph);
+	to_hex(p->state, FZN_LOG_PACK_HASH_LEN, hh);
 	k = snprintf(trailer, sizeof(trailer), "#fuzznet-log-trailer 1 prev=%s hash=%s", ph, hh);
 	if (k <= 0 || (size_t)k + SIG_SUFFIX_LEN + 2u > sizeof(trailer))
 		goto done;
@@ -186,20 +222,43 @@ fzn_log_pack_err_t fzn_log_pack_segment(const char *log_path, const char *zst_pa
 		k += (int)SIG_SUFFIX_LEN;
 	}
 	trailer[k++] = '\n';
-	if (!compress_into(cc, out, (const uint8_t *)trailer, (size_t)k, ZSTD_e_end))
+	if (!compress_into(p->cc, p->out, (const uint8_t *)trailer, (size_t)k, ZSTD_e_end))
 		goto done;
 	err = FZN_LOG_PACK_ERR_FILE;
-	if (fflush(out) != 0 || fsync(fileno(out)) != 0)
+	if (fflush(p->out) != 0 || fsync(fileno(p->out)) != 0)
 		goto done;
-	memcpy(hash_out, state, FZN_LOG_PACK_HASH_LEN);
+	out = p->out;
+	p->out = NULL;
+	if (fclose(out) != 0)
+		goto done;
+	memcpy(hash_out, p->state, FZN_LOG_PACK_HASH_LEN);
 	err = FZN_LOG_PACK_OK;
 done:
-	ZSTD_freeCCtx(cc);
-	if (in)
-		(void)fclose(in);
-	if (out && fclose(out) != 0 && err == FZN_LOG_PACK_OK)
-		err = FZN_LOG_PACK_ERR_FILE;
+	packing_close(p);
 	return err;
+}
+
+fzn_log_pack_err_t fzn_log_pack_segment(const char *log_path, const char *zst_path,
+                                        const uint8_t prev[FZN_LOG_PACK_HASH_LEN],
+                                        const fzn_hash_ops_t *hash,
+                                        const fzn_log_pack_signer_t *signer,
+                                        uint8_t hash_out[FZN_LOG_PACK_HASH_LEN])
+{
+	struct packing p = { NULL, NULL, NULL, { 0 }, { 0 } };
+	fzn_log_pack_err_t err;
+	uint64_t worked = 0;
+	int ended = 0;
+
+	if (!log_path || !zst_path || !prev || !hash || !hash->hash || !hash_out)
+		return FZN_LOG_PACK_ERR_MALFORMED;
+	err = packing_open(&p, log_path, zst_path, prev);
+	if (err == FZN_LOG_PACK_OK)
+		err = packing_more(&p, hash, UINT64_MAX, &ended, &worked);
+	if (err != FZN_LOG_PACK_OK || !ended) {
+		packing_close(&p);
+		return err != FZN_LOG_PACK_OK ? err : FZN_LOG_PACK_ERR_FILE;
+	}
+	return packing_finish(&p, signer, hash_out);
 }
 
 /* ---- trailers ---------------------------------------------------------- */
@@ -610,49 +669,99 @@ static int write_chain(int fd, const uint8_t hash[FZN_LOG_PACK_HASH_LEN])
 	return pwrite(fd, t, 65u, 0) == 65 && ftruncate(fd, 65) == 0 && fsync(fd) == 0;
 }
 
-fzn_log_pack_err_t fzn_log_pack_dir(const char *dir, const char *program,
-                                    const fzn_hash_ops_t *hash,
-                                    const fzn_log_pack_signer_t *signer, uint64_t now_us,
-                                    uint64_t settle_us, size_t *packed)
+/* THE PASS LET GO: the segment under way closed and its part-written file
+ * removed, the chain's lock given back, the list freed. */
+void fzn_log_pack_dir_end(fzn_log_pack_stepping_t *s)
 {
-	/* EVERY SEGMENT DUE PACKING, sec 704, in room kept and grown across
-	 * calls: oldest first, so the chain runs in time order however many. */
-	static struct segment *segs;
-	static size_t segs_cap;
-	char chain_path[PATH_MAX_], from[PATH_MAX_], to[PATH_MAX_], tmp[PATH_MAX_];
-	uint8_t prev[FZN_LOG_PACK_HASH_LEN], next[FZN_LOG_PACK_HASH_LEN];
+	struct packing p;
+	struct flock lk;
+
+	if (!s)
+		return;
+	if (s->on && s->phase == 1) {
+		p.in = s->in;
+		p.out = s->out;
+		p.cc = s->cc;
+		packing_close(&p);
+	}
+	if (s->on && s->phase == 2)
+		fzn_log_pack_verify_end(&s->check);
+	if (s->on && s->phase != 0 && s->at < s->n) {
+		char tmp[PATH_MAX_];
+
+		if (snprintf(tmp, sizeof(tmp), "%s/%s.zst.new", s->dir, s->names[s->at]) < (int)sizeof(tmp))
+			(void)remove(tmp);
+	}
+	if (s->on && !s->idle && s->fd >= 0) {
+		memset(&lk, 0, sizeof(lk));
+		lk.l_type = F_UNLCK;
+		lk.l_whence = SEEK_SET;
+		(void)fcntl(s->fd, F_SETLK, &lk);
+		(void)close(s->fd);
+	}
+	free(s->names);
+	s->names = NULL;
+	s->cap = s->n = s->at = 0;
+	s->in = s->out = s->cc = NULL;
+	s->fd = -1;
+	s->phase = 0;
+	s->on = 0;
+}
+
+fzn_log_pack_err_t fzn_log_pack_dir_begin(fzn_log_pack_stepping_t *s, const char *dir,
+                                          const char *program, const fzn_hash_ops_t *hash,
+                                          const fzn_log_pack_signer_t *signer, uint64_t now_us,
+                                          uint64_t settle_us)
+{
+	struct segment *segs = NULL;
+	size_t cap = 0, n = 0, i;
+	char chain_path[PATH_MAX_];
 	fzn_log_pack_err_t err = FZN_LOG_PACK_OK;
 	struct flock lk;
 	struct dirent *e;
-	size_t n = 0, i;
 	DIR *d;
-	int fd, k;
+	int k;
 
-	if (!dir || !program || !program[0] || strchr(program, '/') || !hash || !packed)
+	if (!s || s->on || !dir || !program || !program[0] || strchr(program, '/') || !hash
+	    || !hash->hash || strlen(dir) >= sizeof(s->dir))
 		return FZN_LOG_PACK_ERR_MALFORMED;
-	*packed = 0;
+	memset(s, 0, offsetof(fzn_log_pack_stepping_t, check));
+	s->fd = -1;
 	k = snprintf(chain_path, sizeof(chain_path), "%s/%s.chain", dir, program);
 	if (k <= 0 || (size_t)k >= sizeof(chain_path))
 		return FZN_LOG_PACK_ERR_MALFORMED;
-	fd = open(chain_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-	if (fd < 0)
+	strcpy(s->dir, dir);
+	s->hash = hash;
+	if (signer) {
+		s->signer = *signer;
+		s->has_signer = 1;
+	}
+	s->fd = open(chain_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (s->fd < 0)
 		return FZN_LOG_PACK_ERR_FILE;
 	memset(&lk, 0, sizeof(lk));
 	lk.l_type = F_WRLCK;
 	lk.l_whence = SEEK_SET;
 	/* ANOTHER INSTANCE PACKING is not an error: it will pack these. */
-	if (fcntl(fd, F_SETLK, &lk) != 0) {
-		(void)close(fd);
-		return (errno == EACCES || errno == EAGAIN) ? FZN_LOG_PACK_OK : FZN_LOG_PACK_ERR_FILE;
+	if (fcntl(s->fd, F_SETLK, &lk) != 0) {
+		const int busy = errno == EACCES || errno == EAGAIN;
+
+		(void)close(s->fd);
+		s->fd = -1;
+		if (!busy)
+			return FZN_LOG_PACK_ERR_FILE;
+		s->on = s->idle = 1;
+		return FZN_LOG_PACK_OK;
 	}
-	if (!read_chain(fd, prev)) {
-		err = FZN_LOG_PACK_ERR_CHAIN;
-		goto done;
+	s->on = 1;
+	if (!read_chain(s->fd, s->prev)) {
+		fzn_log_pack_dir_end(s);
+		return FZN_LOG_PACK_ERR_CHAIN;
 	}
 	d = opendir(dir);
 	if (!d) {
-		err = FZN_LOG_PACK_ERR_FILE;
-		goto done;
+		fzn_log_pack_dir_end(s);
+		return FZN_LOG_PACK_ERR_FILE;
 	}
 	while ((e = readdir(d)) != NULL) {
 		uint64_t at = closed_at(e->d_name, program);
@@ -666,53 +775,154 @@ fzn_log_pack_err_t fzn_log_pack_dir(const char *dir, const char *program,
 		 * sec 470. */
 		if (at <= now_us + settle_us && (now_us < at || now_us - at < settle_us))
 			continue;
-		if (n == segs_cap) {
-			size_t cap = segs_cap ? 2u * segs_cap : 64u;
-			struct segment *grown = realloc(segs, cap * sizeof(*grown));
+		if (n == cap) {
+			size_t more = cap ? 2u * cap : 64u;
+			struct segment *grown = realloc(segs, more * sizeof(*grown));
 
 			if (!grown) {
 				err = FZN_LOG_PACK_ERR_FILE;
 				break;
 			}
 			segs = grown;
-			segs_cap = cap;
+			cap = more;
 		}
 		segs[n].at = at;
 		strcpy(segs[n].name, e->d_name);
 		n++;
 	}
 	(void)closedir(d);
-	if (err != FZN_LOG_PACK_OK)
-		goto done;
-	if (n)
+	if (err == FZN_LOG_PACK_OK && n) {
+		/* OLDEST FIRST, so the chain runs in time order however many. */
 		qsort(segs, n, sizeof(segs[0]), by_time);
-	for (i = 0; i < n; i++) {
-		if (snprintf(from, sizeof(from), "%s/%s", dir, segs[i].name) >= (int)sizeof(from)
-		    || snprintf(to, sizeof(to), "%s/%s.zst", dir, segs[i].name) >= (int)sizeof(to)
-		    || snprintf(tmp, sizeof(tmp), "%s/%s.zst.new", dir, segs[i].name)
-		               >= (int)sizeof(tmp)) {
+		s->names = malloc(n * sizeof(*s->names));
+		if (!s->names)
+			err = FZN_LOG_PACK_ERR_FILE;
+		for (i = 0; s->names && i < n; i++)
+			memcpy(s->names[i], segs[i].name, sizeof(s->names[i]));
+		s->n = s->cap = s->names ? n : 0u;
+	}
+	free(segs);
+	if (err != FZN_LOG_PACK_OK)
+		fzn_log_pack_dir_end(s);
+	return err;
+}
+
+fzn_log_pack_err_t fzn_log_pack_dir_step(fzn_log_pack_stepping_t *s, uint64_t budget, int *done,
+                                         size_t *packed)
+{
+	char from[PATH_MAX_], to[PATH_MAX_], tmp[PATH_MAX_] = "";
+	fzn_log_pack_err_t err = FZN_LOG_PACK_OK;
+	uint64_t worked = 0;
+
+	if (!s || !done || !packed)
+		return FZN_LOG_PACK_ERR_MALFORMED;
+	*done = 0;
+	*packed = s->packed;
+	if (!s->on) {
+		*done = 1;
+		return FZN_LOG_PACK_OK;
+	}
+	while (!s->idle && s->at < s->n && worked < budget) {
+		if (snprintf(from, sizeof(from), "%s/%s", s->dir, s->names[s->at]) >= (int)sizeof(from)
+		    || snprintf(to, sizeof(to), "%s/%s.zst", s->dir, s->names[s->at]) >= (int)sizeof(to)
+		    || snprintf(tmp, sizeof(tmp), "%s/%s.zst.new", s->dir, s->names[s->at]) >= (int)sizeof(tmp)) {
 			err = FZN_LOG_PACK_ERR_MALFORMED;
 			break;
 		}
-		err = fzn_log_pack_segment(from, tmp, prev, hash, signer, next);
-		if (err == FZN_LOG_PACK_OK && fzn_log_pack_verify(tmp, prev, hash, next) != FZN_LOG_PACK_OK)
-			err = FZN_LOG_PACK_ERR_CHAIN;
-		/* THE CHAIN MOVES ONLY WITH THE FILE: renamed into place, the
-		 * chain written, and only then the segment removed. */
-		if (err == FZN_LOG_PACK_OK
-		    && (rename(tmp, to) != 0 || !write_chain(fd, next) || remove(from) != 0))
-			err = FZN_LOG_PACK_ERR_FILE;
-		if (err != FZN_LOG_PACK_OK) {
-			(void)remove(tmp);
-			break;
+		if (s->phase == 0) {
+			struct packing p;
+
+			err = packing_open(&p, from, tmp, s->prev);
+			if (err != FZN_LOG_PACK_OK)
+				break;
+			s->in = p.in;
+			s->out = p.out;
+			s->cc = p.cc;
+			memcpy(s->state, p.state, sizeof(s->state));
+			s->phase = 1;
+		} else if (s->phase == 1) {
+			struct packing p;
+			int ended = 0;
+
+			p.in = s->in;
+			p.out = s->out;
+			p.cc = s->cc;
+			memcpy(p.prev, s->prev, sizeof(p.prev));
+			memcpy(p.state, s->state, sizeof(p.state));
+			err = packing_more(&p, s->hash, budget - worked, &ended, &worked);
+			memcpy(s->state, p.state, sizeof(s->state));
+			if (err == FZN_LOG_PACK_OK && ended) {
+				s->in = s->out = s->cc = NULL;
+				err = packing_finish(&p, s->has_signer ? &s->signer : NULL, s->next);
+				/* THE PACKED FILE CHECKED, unpacked against the chain,
+				 * before anything moves: in steps of its own. */
+				if (err == FZN_LOG_PACK_OK)
+					err = fzn_log_pack_verify_begin(&s->check, tmp, s->prev, s->hash, NULL,
+					                                UINT64_MAX);
+				s->phase = 2;
+			}
+			if (err != FZN_LOG_PACK_OK)
+				break;
+		} else {
+			uint8_t checked[FZN_LOG_PACK_HASH_LEN];
+			const uint64_t before = s->check.unpacked;
+			int checked_done = 0, is_signed = 0;
+
+			err = fzn_log_pack_verify_step(&s->check, budget - worked, &checked_done, checked, &is_signed,
+			                               NULL);
+			worked += s->check.unpacked - before;
+			if (err == FZN_LOG_PACK_OK && checked_done
+			    && memcmp(checked, s->next, FZN_LOG_PACK_HASH_LEN) != 0)
+				err = FZN_LOG_PACK_ERR_CHAIN;
+			/* A PACKED FILE THAT DOES NOT CHECK is the chain's failure,
+			 * whatever the check stopped at. */
+			if (err != FZN_LOG_PACK_OK) {
+				err = FZN_LOG_PACK_ERR_CHAIN;
+				break;
+			}
+			if (!checked_done)
+				continue;
+			/* THE CHAIN MOVES ONLY WITH THE FILE: renamed into place, the
+			 * chain written, and only then the segment removed. */
+			s->phase = 0;
+			if (rename(tmp, to) != 0 || !write_chain(s->fd, s->next) || remove(from) != 0) {
+				err = FZN_LOG_PACK_ERR_FILE;
+				break;
+			}
+			memcpy(s->prev, s->next, sizeof(s->prev));
+			s->at++;
+			s->packed++;
 		}
-		memcpy(prev, next, sizeof(prev));
-		(*packed)++;
 	}
-done:
-	lk.l_type = F_UNLCK;
-	(void)fcntl(fd, F_SETLK, &lk);
-	(void)close(fd);
+	*packed = s->packed;
+	if (err == FZN_LOG_PACK_OK && !s->idle && s->at < s->n)
+		return FZN_LOG_PACK_OK;
+	/* A SEGMENT THAT FAILED leaves no part-written file behind. */
+	if (err != FZN_LOG_PACK_OK && tmp[0])
+		(void)remove(tmp);
+	*done = 1;
+	fzn_log_pack_dir_end(s);
+	return err;
+}
+
+fzn_log_pack_err_t fzn_log_pack_dir(const char *dir, const char *program,
+                                    const fzn_hash_ops_t *hash,
+                                    const fzn_log_pack_signer_t *signer, uint64_t now_us,
+                                    uint64_t settle_us, size_t *packed)
+{
+	/* ONE CALL, steps without a budget: the pass is large, so one is kept
+	 * for the calls that do not step. */
+	static fzn_log_pack_stepping_t s;
+	fzn_log_pack_err_t err;
+	int done = 0;
+
+	if (!packed)
+		return FZN_LOG_PACK_ERR_MALFORMED;
+	*packed = 0;
+	err = fzn_log_pack_dir_begin(&s, dir, program, hash, signer, now_us, settle_us);
+	while (err == FZN_LOG_PACK_OK && !done)
+		err = fzn_log_pack_dir_step(&s, UINT64_MAX, &done, packed);
+	fzn_log_pack_dir_end(&s);
 	return err;
 }
 

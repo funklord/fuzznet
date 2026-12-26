@@ -13530,8 +13530,8 @@ SABOTAGES = [
 	(
 		"pack-chains-from-the-previous-segment",
 		"log/pack.c",
-		"\tmemcpy(state, prev, sizeof(state));\n\twhile ((n = fread(chunk,",
-		"\tmemset(state, 0, sizeof(state));\n\twhile ((n = fread(chunk,",
+		"\tmemcpy(p->state, prev, sizeof(p->state));\n\treturn FZN_LOG_PACK_OK;\n",
+		"\tmemset(p->state, 0, sizeof(p->state));\n\treturn FZN_LOG_PACK_OK;\n",
 		"each segment's hash starts afresh, so removing or reordering a segment breaks nothing -- sec 459",
 	),
 	(
@@ -28093,8 +28093,8 @@ SABOTAGES = [
 	(
 		"alarm-log-rules-unsaid",
 		"node/daemon.c",
-		"\t\t\tlog_failures_now++, say(FZN_ENTRY_WARNING, \"log\", \"closed segments of %s would not all pack\",\n",
-		"\t\t\tsay(FZN_ENTRY_WARNING, \"log\", \"closed segments of %s would not all pack\",\n",
+		"\t\t\tlog_failures_now++, say(FZN_ENTRY_WARNING, \"log\", \"closed segments of %s would not all pack: %s\",\n",
+		"\t\t\tsay(FZN_ENTRY_WARNING, \"log\", \"closed segments of %s would not all pack: %s\",\n",
 		"logs grow past their rules and the count of failures never moves; live_alarm_faults only -- sec 1823",
 	),
 	(
@@ -38514,6 +38514,34 @@ SABOTAGES = [
 		"\trule_leave();\n\trule_load_save(dlog.store, 1);\n\tflush_held();\n",
 		"\trule_leave();\n\tflush_held();\n",
 		"a rule's load counted since the last save is lost at every stop; make livecheck's live_rule_load d catches it -- sec 2068",
+	),
+	(
+		"log-pack-step-past-budget",
+		"log/pack.c",
+		"\t\t\terr = packing_more(&p, s->hash, budget - worked, &ended, &worked);\n",
+		"\t\t\terr = packing_more(&p, s->hash, UINT64_MAX, &ended, &worked);\n",
+		"a step of the log's pass reads a whole segment, the loop held for all of it; pack_test's test_steps -- sec 2085",
+	),
+	(
+		"log-pack-lock-not-taken",
+		"log/pack.c",
+		"\tif (fcntl(s->fd, F_SETLK, &lk) != 0) {\n\t\tconst int busy",
+		"\tif (0) {\n\t\tconst int busy",
+		"a stepped pass holds no lock on the chain, and another instance packs the same segments between its steps; pack_test's test_steps -- sec 2085",
+	),
+	(
+		"log-pass-in-one-slice",
+		"node/daemon.c",
+		"\t\t\terr = fzn_log_pack_dir_step(&log_packing.pass, FZN_LOG_PACK_CHUNK, &done, &n);\n",
+		"\t\t\terr = fzn_log_pack_dir_step(&log_packing.pass, UINT64_MAX, &done, &n);\n",
+		"the daemon packs a segment in one slice, `status` waiting out the whole of it; live_log_pack b -- sec 2085",
+	),
+	(
+		"log-pass-waits-between-slices",
+		"node/daemon.c",
+		"\t\t\t                                                                     || log_packing_on()\n",
+		"",
+		"the loop sleeps its second between the pass's slices, a segment of 96 MiB packed over minutes; live_log_pack a -- sec 2085",
 	),
 ]
 

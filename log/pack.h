@@ -269,4 +269,47 @@ fzn_log_pack_err_t fzn_log_pack_dir(const char *dir, const char *program,
                                     const fzn_log_pack_signer_t *signer, uint64_t now_us,
                                     uint64_t settle_us, size_t *packed);
 
+/*
+ * THE SAME PASS IN STEPS, sec 2085, for a caller with a loop to keep
+ * turning: a segment of megabytes is read, compressed, hashed and checked
+ * again unpacked, which held a daemon's loop for seconds at the end of a
+ * round when it ran in one call. BEGIN takes the chain's lock and lists the
+ * settled segments, as `fzn_log_pack_dir` does; each STEP does at most
+ * `budget` more bytes of that work -- read to pack, or unpacked to check,
+ * a 64 KiB chunk at a time, so a step runs over by less than one -- and
+ * sets `*done` once every segment listed is packed or one failed: then its
+ * answer is the pass's, `*packed` counts the segments it packed, and the
+ * lock is let go. A pass that finds the chain locked by another instance
+ * is done at its first step, with nothing packed. END lets a pass go part
+ * way: the segment under way stays unpacked, its part-written file removed,
+ * and is packed whole by a later pass. Between steps the chain's file stays
+ * open and locked, so a caller must not run another call of this file on
+ * the same program meanwhile -- closing any descriptor of the chain's file
+ * would let the lock go. The struct is large: keep it where it lives long.
+ */
+typedef struct fzn_log_pack_stepping {
+	int on;      /* a pass is under way, BEGIN to its last STEP or END */
+	int fd;      /* the chain's file, locked, while `on` and not `idle` */
+	int idle;    /* nothing to pack, or another instance packs */
+	int phase;   /* 0 the next segment, 1 packing it, 2 checking it */
+	const fzn_hash_ops_t *hash;
+	fzn_log_pack_signer_t signer;
+	int has_signer;
+	char dir[512];
+	char (*names)[256]; /* the settled segments, oldest first */
+	size_t n, at, cap, packed;
+	void *in, *out, *cc; /* the segment under way, while `phase` is 1 */
+	uint8_t prev[FZN_LOG_PACK_HASH_LEN], state[FZN_LOG_PACK_HASH_LEN];
+	uint8_t next[FZN_LOG_PACK_HASH_LEN];
+	fzn_log_pack_verifying_t check;
+} fzn_log_pack_stepping_t;
+
+fzn_log_pack_err_t fzn_log_pack_dir_begin(fzn_log_pack_stepping_t *s, const char *dir,
+                                          const char *program, const fzn_hash_ops_t *hash,
+                                          const fzn_log_pack_signer_t *signer, uint64_t now_us,
+                                          uint64_t settle_us);
+fzn_log_pack_err_t fzn_log_pack_dir_step(fzn_log_pack_stepping_t *s, uint64_t budget, int *done,
+                                         size_t *packed);
+void fzn_log_pack_dir_end(fzn_log_pack_stepping_t *s);
+
 #endif /* FZN_LOG_PACK_H */

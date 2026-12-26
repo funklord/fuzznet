@@ -24,7 +24,8 @@ is reported per round, so it reads the same at the default 60 s.
 
 --gate fails the run where an estate's size costs a host more than it should:
 a host asking its siblings slower than its turns allow, a setting slower than
-the turns spread it, a loop held past its warning. `make scale-gate` runs it
+the turns spread it, a loop held past its warning -- and a round's end that
+held a loop past --round-end-ms at any time, a start's included (sec 2085). `make scale-gate` runs it
 at 100 hosts.
 
 RUN IT WHERE ITS PORTS ARE ITS OWN: a few hundred daemons hold thousands of
@@ -545,6 +546,15 @@ def run(args):
 			result["held_count"] = len(held)
 			result["held_hosts"] = len({t for _, t, _ in held})
 			result["held_max"] = [{"ms": ms, "host": t, "said": w} for ms, t, w in held[:5]]
+			# AT THE ROUND'S END, at any time, a start's included (sec 2085): the
+			# log's packing ran there in one call and held a host 3.4 to 4.9 s
+			# each time it closed a segment, outside any measuring window.
+			at_end = [(ms, t) for ms, t, w in held if w.startswith("a round's end held the loop")]
+			result["held_round_end_max"] = at_end[0][0] if at_end else 0
+			print("scale: held at the round's end: %d warning(s), the longest %d ms%s"
+			      % (len(at_end), result["held_round_end_max"],
+			         "".join("\nscale:   %s %s" % (t, w) for ms, t, w in held
+			                 if w.startswith("a round's end held the loop"))[:1200]), flush=True)
 			print("scale: loop held: %d warning(s) on %d host(s), %d in the window%s"
 			      % (len(held), result["held_hosts"], result.get("held_in_window", 0),
 			         "".join("\nscale:   %s %d ms: %s" % (t, ms, w) for ms, t, w in held[:5])),
@@ -568,6 +578,9 @@ def run(args):
 			if args.gate and result.get("held_in_window_max", 0) > args.held_ms:
 				bad.append("a loop held %d ms in the window, past %d"
 				           % (result["held_in_window_max"], args.held_ms))
+			if args.gate and result["held_round_end_max"] > args.round_end_ms:
+				bad.append("a round's end held a loop %d ms, past %d"
+				           % (result["held_round_end_max"], args.round_end_ms))
 			slow = {k: v for k, v in result["listing_ms"].items() if v > args.listing_ms}
 			if args.gate and slow:
 				bad.append("a listing of every host took %s, past %d ms"
@@ -647,6 +660,8 @@ def main(argv):
 	p.add_argument("--asked-rounds", type=int, default=0)
 	p.add_argument("--spread-rounds", type=int, default=0)
 	p.add_argument("--held-ms", type=int, default=3000)
+	p.add_argument("--round-end-ms", type=int, default=1000,
+	               help="with --gate, the longest a round's end may hold a loop, at any time")
 	p.add_argument("--listing-ms", type=int, default=1000,
 	               help="with --gate, the longest a listing of every host may take")
 	p.add_argument("--journal-kib", type=float, default=0.0,

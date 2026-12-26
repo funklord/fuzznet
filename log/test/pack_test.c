@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <zstd.h>
 
@@ -983,6 +984,116 @@ static void test_three_hundred_segments(void)
 	CHECK(rmdir(dir) == 0, "the directory of 300 did not empty");
 }
 
+/* THE PASS IN STEPS, sec 2085: three segments of 300000 bytes packed a
+ * budget at a time, the same chain as one call makes; each step bounded,
+ * so a daemon's loop answers between them; the chain locked against
+ * another instance between steps; and a pass let go part way leaves the
+ * segment under way unpacked and whole, for the next pass. */
+static void test_steps(void)
+{
+	static const uint64_t SETTLE = 10u * 1000000u;
+	static const size_t SIZE = 300000u;
+	static fzn_log_pack_stepping_t s;
+	char dir[96], path[3][160], z[3u * 160u + 8u], chain_path[128], text[80];
+	uint8_t zero[32] = { 0 }, h[3][32], want[32], prev[32];
+	size_t packed = 0, i, steps = 0, longest = 0;
+	int done = 0, all_made = 1, first_done = -1;
+	fzn_log_pack_err_t err;
+	FILE *f;
+
+	snprintf(dir, sizeof(dir), "%s/steps", top);
+	snprintf(chain_path, sizeof(chain_path), "%s/netcfgd.chain", dir);
+	CHECK(mkdir(dir, 0700) == 0, "fixture: a directory of its own");
+	for (i = 0; i < 3u; i++) {
+		snprintf(path[i], sizeof(path[i]), "%s/netcfgd.%zu.%zu.log", dir, 1000000u + i * 1000u, i);
+		all_made &= make_segment(path[i], SIZE) == SIZE;
+	}
+	CHECK(all_made, "fixture: three segments of 300000 bytes");
+
+	/* LET GO PART WAY: nothing packed, nothing part-written, the lock back. */
+	CHECK(fzn_log_pack_dir_begin(&s, dir, "netcfgd", &HASH, NULL, 9000000u + SETTLE, SETTLE)
+	              == FZN_LOG_PACK_OK
+	              && fzn_log_pack_dir_step(&s, FZN_LOG_PACK_CHUNK, &done, &packed) == FZN_LOG_PACK_OK
+	              && !done && packed == 0u,
+	      "a pass begun takes one step and is not done");
+	CHECK(fzn_log_pack_dir_begin(&s, dir, "netcfgd", &HASH, NULL, 9000000u + SETTLE, SETTLE)
+	              == FZN_LOG_PACK_ERR_MALFORMED,
+	      "a second pass on the same struct is refused while one is on");
+	/* ANOTHER INSTANCE, a process of its own, finds the chain locked
+	 * between the steps and packs nothing. */
+	{
+		pid_t child = fork();
+
+		if (child == 0) {
+			size_t other = 9;
+
+			_exit(fzn_log_pack_dir(dir, "netcfgd", &HASH, NULL, 9000000u + SETTLE, SETTLE, &other)
+			                      == FZN_LOG_PACK_OK
+			              && other == 0u
+			      ? 0
+			      : 1);
+		} else {
+			int st = 0;
+
+			CHECK(child > 0 && waitpid(child, &st, 0) == child && WIFEXITED(st)
+			              && WEXITSTATUS(st) == 0,
+			      "another instance packs nothing while a stepped pass holds the chain");
+		}
+	}
+	fzn_log_pack_dir_end(&s);
+	snprintf(z, sizeof(z), "%s.zst.new", path[0]);
+	CHECK(exists(path[0]) && !exists(z) && s.on == 0,
+	      "a pass let go part way leaves the segment whole and no part-written file");
+
+	/* THE WHOLE PASS, a chunk a step. */
+	err = fzn_log_pack_dir_begin(&s, dir, "netcfgd", &HASH, NULL, 9000000u + SETTLE, SETTLE);
+	done = 0;
+	while (err == FZN_LOG_PACK_OK && !done && steps < 1000u) {
+		const size_t was = packed;
+
+		err = fzn_log_pack_dir_step(&s, FZN_LOG_PACK_CHUNK, &done, &packed);
+		steps++;
+		if (packed > was && first_done < 0)
+			first_done = (int)steps;
+		if (packed - was > longest)
+			longest = packed - was;
+	}
+	CHECK(err == FZN_LOG_PACK_OK && done && packed == 3u, "the stepped pass packed all three");
+	/* EACH STEP BOUNDED: a segment is read once and unpacked once, about
+	 * twice its size in work, and a step does a chunk, so packing the
+	 * first took some ten steps; a step that ignored its budget would have
+	 * packed it, or all three, in one. */
+	CHECK(first_done >= (int)((2u * SIZE) / FZN_LOG_PACK_CHUNK) && longest == 1u
+	              && steps >= (6u * SIZE) / FZN_LOG_PACK_CHUNK,
+	      "a step did more than its budget");
+	memcpy(prev, zero, sizeof(prev));
+	for (i = 0; i < 3u; i++) {
+		snprintf(z, sizeof(z), "%s.zst", path[i]);
+		chain(seg, SIZE, prev, want);
+		CHECK(!exists(path[i]) && fzn_log_pack_verify(z, prev, &HASH, h[i]) == FZN_LOG_PACK_OK
+		              && memcmp(h[i], want, 32u) == 0,
+		      "each segment packed in steps chains from the one before, as in one call");
+		memcpy(prev, h[i], sizeof(prev));
+		(void)remove(z);
+	}
+	f = fopen(chain_path, "r");
+	CHECK(f && fgets(text, sizeof(text), f) && strlen(text) == 65u, "the chain file holds a hash");
+	if (f)
+		(void)fclose(f);
+	{
+		char hex[65];
+		size_t k;
+
+		for (k = 0; k < 32u; k++)
+			snprintf(hex + 2u * k, 3u, "%02x", h[2][k]);
+		CHECK(strncmp(text, hex, 64u) == 0, "and it is the newest segment's, kept as the steps went");
+	}
+	CHECK(fzn_log_pack_dir_step(&s, FZN_LOG_PACK_CHUNK, &done, &packed) == FZN_LOG_PACK_OK && done,
+	      "a step after the pass is done answers done");
+	(void)remove(chain_path);
+	CHECK(rmdir(dir) == 0, "the directory of the steps did not empty");
+}
+
 int main(void)
 {
 	(void)snprintf(top, sizeof(top), "/tmp/fzn-pack-test-XXXXXX");
@@ -997,6 +1108,7 @@ int main(void)
 	test_signed_trailers();
 	test_archive();
 	test_three_hundred_segments();
+	test_steps();
 	CHECK(rmdir(top) == 0, "the scratch directory is empty, and goes");
 
 	if (failures) {

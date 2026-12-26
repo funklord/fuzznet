@@ -104180,3 +104180,70 @@ sending is unattributed.
 without a log file) would then send none; a rule's index or a store key as its id -- one rule
 would be many ids across the estate, and the sums would not add up; minute buckets for the hour
 -- 60 more counts a rule for a precision nobody asked.
+
+## 2085. The log packed between answers, and a hold at a round's end judged, 2026-12-26 {#log-pack-steps}
+
+Status:  settled 2026-12-26
+Decides: log-pack-steps
+
+**What was asked.** Integrating secs 2066-2068, `make scale-gate` (sec 2067) held the root's loop
+about 9.5 s at "round step 23" -- the round's end -- and its listings ran 1.2-3.1 s, past the
+gate's 1 s; the integrator laid it to sec 2068's per-rule counting, which those runs added.
+
+**Measured: not the rule's counting.** Two scale-gate runs side by side on the NAS, under the
+same load, one of this tree with sec 2068 and one without, each round's end timed by part:
+
+| build | held at a round's end | of it, the log | listings, ms |
+|---|---|---|---|
+| with sec 2068 | root 1767 ms, members up to 3589 | 1581-3485 ms | 87, 316 |
+| without | root 4903 ms, members up to 3429 | 772-4799 ms | 121, 316 |
+| with, the NAS quiet | root 545 ms | 528 ms | 159, 240 |
+
+The integration's own run without sec 2068 held members 8.3-9.0 s at step 23 as well, beside a
+second estate of 100 on the same machine. The listings' spread is the machine's load; sec 2068
+adds no hold of note.
+
+**The cause: the log packed in one call at a round's end** (`log_round`, sec 476). Every settled
+segment of every program was read, compressed, hashed into the chain, unpacked again to be
+checked and synced (sec 459) before the round could end -- 16 MiB a segment under the harness,
+8 MiB by default -- so a host held its loop each time it closed one, for as long as its share of
+the machine made that: half a second on a quiet NAS, 3.4-4.9 s loaded, and a segment of 96 MiB
+on the ml350 at load 110 left `status` unanswered past 5 s in two asks of three.
+
+**Built:**
+
+- **A pass in steps** (`log/pack.h`): `fzn_log_pack_dir_begin` takes the chain's lock and lists
+  the settled segments; each `fzn_log_pack_dir_step` reads to pack, or unpacks to check, at most
+  its budget more bytes, a 64 KiB chunk at a time; `fzn_log_pack_dir_end` lets a pass go part
+  way, the segment under way left whole and its part-written file removed. The lock stays held
+  between steps. `fzn_log_pack_dir` is the same pass with no budget, so there is one packer.
+- **The daemon packs a slice a pass of its loop**: a round's end begins the pass over the
+  programs, and every pass of the loop steps it for at most 20 ms (FZN_TUNE_LOG_PACK_SLICE_MS),
+  waiting for nothing between slices while one is on. The rules over the directory (retention,
+  the archive, the copies) run once the pass is done: each takes the chain's lock itself, and
+  closing its descriptor would let the pass's go, POSIX record locks being the process's. A
+  round's end that finds a pass still on leaves its rules to the next. A stop lets the pass go.
+- **A round's end that holds the loop says which part**: "a round's end held the loop N ms: the
+  roots, the notes' history, texts, files, the shelf, the log", each in ms, past the loop-held
+  warning (sec 993); and the loop-held line names "round step 23, the round's end".
+- **`make scale-gate` judges a round's end at any time**, a start's included
+  (`--round-end-ms`, 1000): the holds above all fell outside its measuring window, so it passed.
+
+**After**, at 100 hosts on the NAS: no round's end held a loop 1 s; 22 loop-held warnings on 22
+hosts, all a start's step 7 and at most 1427 ms (410-449 before); listings 85 and 147 ms.
+`live_log_pack` at the ml350 at load 110: 96 MiB packed over 14-22 s in 474-679 slices, the
+longest 74 ms, `status` waiting at most 72 ms.
+
+*Rejected:* packing in a child process -- a process to reap and the lock to hand over, for what a
+bounded step does in the loop; leaving it whole but between rounds -- the hold moves, it does not
+shrink.
+
+**Tests:** `pack_test` `test_steps`: three segments packed a chunk a step, chained as one call
+chains them, none in fewer than its share of steps; another process finds the chain locked
+between steps and packs nothing; a pass let go leaves its segment whole and nothing
+part-written. `live_log_pack` (livecheck-faults): a segment of 96 MiB packed while `status` is
+answered within 500 ms, no hold said at the round's end, in more than one slice, and a second
+one, nothing asked, without the loop waiting between slices; at the build before, `status` went
+unanswered. Sabotage: `log-pack-step-past-budget` and `log-pack-lock-not-taken` (pack_test),
+`log-pass-in-one-slice` (live_log_pack b), `log-pass-waits-between-slices` (live_log_pack d);
+`pack-chains-from-the-previous-segment` and `alarm-log-rules-unsaid` follow the code they hold.

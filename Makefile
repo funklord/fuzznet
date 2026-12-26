@@ -9720,8 +9720,9 @@ livecheck-embedded: embedded $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 # every host takes to ask every sibling and one setting to reach every host,
 # and the loop-held warnings. Long, so in no livecheck. `scale-gate` runs it
 # at 100 hosts and fails where an estate's size costs a host more than it
-# should: the gate others run before a change to what a round does. Its
-# daemons hold thousands of ephemeral ports: on a shared machine run it under
+# should: the gate others run before a change to what a round does -- and
+# where a round's end held a loop past 1 s at any time, a start's included
+# (sec 2085). Its daemons hold thousands of ephemeral ports: on a shared machine run it under
 # test-run, whose loopback is its own, so no other live script loses a port.
 SCALE_HOSTS ?= 30
 # KiB the journal may cross a member a round, for each host of the estate.
@@ -9764,6 +9765,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 700 python3 tool/live_estate_sums.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
+	@# A CLOSED SEGMENT OF 96 MiB PACKED while `status` is answered, sec 2085.
+	@TMPDIR=/dev/shm timeout 330 python3 tool/live_log_pack.py $(BUILD_DIR)/faults/fuzznetd
 	@# TWO HOSTS RUNNING AS ONE, sec 1967: a backup restored beside the device it
 	@# came from, said on both; minutes apart made seconds by the knob.
 	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 540 python3 tool/live_twin.py $(BUILD_DIR)/faults/fuzznetd

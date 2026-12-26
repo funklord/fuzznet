@@ -1756,13 +1756,30 @@ static int log_upkeep_ours(void)
 }
 #endif
 
+#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
+/* THE LOG PACKED BETWEEN ANSWERS, sec 2085. A segment of megabytes read,
+ * compressed, hashed and unpacked again to be checked held the loop for
+ * seconds at the end of a round -- 3.4 to 4.9 s at a root and members of
+ * an estate of 100 under `make scale-gate`, every segment a host closed --
+ * and nothing was answered meanwhile. A round's end now begins a pass over
+ * the programs, and every pass of the loop does at most a slice of it;
+ * the rules over the directory, which would take the chain's lock from
+ * under the pass (sec 474), run once it is done. */
+#define FZND_LOG_PACK_SLICE_MS 20u
+static struct {
+	int on;
+	fzn_log_pack_stepping_t pass;
+	char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
+	size_t n_programs, at, packed;
+	uint64_t began_ms, slices, longest_ms;
+} log_packing;
+#endif
+
+static void log_rules(void);
+
 static void log_round(void)
 {
 #ifdef FZN_LOG_FILE_ON
-	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX], all_rules[FZN_RETAIN_RULES_MAX];
-	static char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
-	size_t n = 0, n_rules = 0, n_all = 0, n_programs, pi;
-
 	if (!dlog.on)
 		return;
 	/* THE LAST ROUND'S, now whole. */
@@ -1770,20 +1787,122 @@ static void log_round(void)
 	log_failures_now = 0;
 	if (!log_upkeep_ours())
 		return;
-	n_programs = log_programs(programs);
 #ifdef FZN_LOG_PACK_ON
-	for (pi = 0; pi < n_programs && dlog.hash; pi++) {
-		if (FZN_FAULT_REFUSE("log.rules")
-		    || fzn_log_pack_dir(dlog.logger.dir, programs[pi], dlog.hash,
-		                     dlog.has_signer ? &dlog.signer : NULL, log_now_us(),
-		                     FZN_LOG_PACK_SETTLE_DEFAULT, &n)
-		    != FZN_LOG_PACK_OK)
-			log_failures_now++, say(FZN_ENTRY_WARNING, "log", "closed segments of %s would not all pack",
-			    programs[pi]);
-		else if (n)
-			say(FZN_ENTRY_INFO, "log", "%zu segment(s) of %s packed", n, programs[pi]);
+	/* A PASS STILL UNDER WAY from the round before: its rules wait for it. */
+	if (log_packing.on) {
+		say(FZN_ENTRY_DEBUG, "log", "a round's end found the log still packing, %zu of %zu program(s) done; "
+		    "the rules wait for it", log_packing.at, log_packing.n_programs);
+		return;
+	}
+	if (dlog.hash) {
+		log_packing.n_programs = log_programs(log_packing.programs);
+		log_packing.at = 0;
+		log_packing.packed = 0;
+		log_packing.slices = 0;
+		log_packing.longest_ms = 0;
+		log_packing.began_ms = mono_ms();
+		log_packing.on = 1;
+		return;
 	}
 #endif
+#endif
+	log_rules();
+}
+
+#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
+/* A SLICE OF THE PASS, every pass of the loop: a chunk at a time until
+ * FZND_LOG_PACK_SLICE_MS are spent, each program's settled segments in
+ * turn, and the rules once every program is done. */
+static void log_pack_pump(void)
+{
+	const uint64_t began = mono_ms();
+	uint64_t took;
+
+	if (!log_packing.on)
+		return;
+	while (log_packing.on && mono_ms() - began < FZN_TUNE("LOG_PACK_SLICE_MS", FZND_LOG_PACK_SLICE_MS, 60000u)) {
+		fzn_log_pack_err_t err = FZN_LOG_PACK_OK;
+		const char *program;
+		size_t n = 0;
+		int done = 0;
+
+		if (log_packing.at >= log_packing.n_programs) {
+			took = mono_ms() - log_packing.began_ms;
+			say(FZN_ENTRY_DEBUG, "log", "the log's pass packed %zu segment(s) of %zu program(s) over %llu ms "
+			    "in %llu slice(s), the longest %llu ms", log_packing.packed, log_packing.n_programs,
+			    (unsigned long long)took, (unsigned long long)log_packing.slices,
+			    (unsigned long long)log_packing.longest_ms);
+			log_packing.on = 0;
+			log_rules();
+			break;
+		}
+		program = log_packing.programs[log_packing.at];
+		if (!log_packing.pass.on) {
+			err = FZN_FAULT_REFUSE("log.rules") ? FZN_LOG_PACK_ERR_FILE
+			      : fzn_log_pack_dir_begin(&log_packing.pass, dlog.logger.dir, program, dlog.hash,
+			                               dlog.has_signer ? &dlog.signer : NULL, log_now_us(),
+			                               FZN_LOG_PACK_SETTLE_DEFAULT);
+		}
+		if (err == FZN_LOG_PACK_OK)
+			err = fzn_log_pack_dir_step(&log_packing.pass, FZN_LOG_PACK_CHUNK, &done, &n);
+		if (err != FZN_LOG_PACK_OK) {
+			fzn_log_pack_dir_end(&log_packing.pass);
+			log_failures_now++, say(FZN_ENTRY_WARNING, "log", "closed segments of %s would not all pack: %s",
+			    program, fzn_log_pack_err_str(err));
+			done = 1;
+		} else if (done && n) {
+			say(FZN_ENTRY_INFO, "log", "%zu segment(s) of %s packed", n, program);
+		}
+		if (done) {
+			log_packing.packed += n;
+			log_packing.at++;
+		}
+	}
+	took = mono_ms() - began;
+	log_packing.slices++;
+	if (took > log_packing.longest_ms)
+		log_packing.longest_ms = took;
+}
+
+/* A PASS UNDER WAY waits for nothing between its slices. */
+static int log_packing_on(void)
+{
+	return log_packing.on;
+}
+
+/* STOPPING MID-PASS: the segment under way left whole for the next start. */
+static void log_pack_stop(void)
+{
+	if (log_packing.pass.on)
+		say(FZN_ENTRY_DEBUG, "log", "stopping with %s part packed: it is packed whole at the next start",
+		    log_packing.programs[log_packing.at]);
+	fzn_log_pack_dir_end(&log_packing.pass);
+	log_packing.on = 0;
+}
+#else
+static void log_pack_pump(void)
+{
+}
+
+static int log_packing_on(void)
+{
+	return 0;
+}
+
+static void log_pack_stop(void)
+{
+}
+#endif
+
+/* THE RULES OVER THE LOG DIRECTORY, after its pass has packed what settled. */
+static void log_rules(void)
+{
+#ifdef FZN_LOG_FILE_ON
+	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX], all_rules[FZN_RETAIN_RULES_MAX];
+	static char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
+	size_t n = 0, n_rules = 0, n_all = 0, n_programs, pi;
+
+	n_programs = log_programs(programs);
 	n_rules = gather_rules(rules);
 	/* ONLY THE RULES THAT REACH THIS NODE, sec 480: a rule scoped to
 	 * another host or machine is that one's. */
@@ -2798,7 +2917,7 @@ static uint64_t boot_ms(void)
 #define FZND_LOOP_HELD_MS 1000u
 static uint64_t loop_free_ms, loop_longest_ms, loop_gap_ms;
 static const char *loop_longest;
-static char loop_longest_step[32];
+static char loop_longest_step[48];
 
 static void loop_note(const char *what, uint64_t began)
 {
@@ -56359,6 +56478,8 @@ static void flush_held(void)
 static int stop_serving(int lfd, const char *sock_path, int ufd)
 {
 	sound_stop();
+	/* THE LOG'S PASS let go, its segment under way left whole (sec 2085). */
+	log_pack_stop();
 	/* THE RULES' LOAD KEPT, before the store's last flush (sec 2068). */
 	rule_leave();
 	rule_load_save(dlog.store, 1);
@@ -61407,8 +61528,11 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			if (round_step && !round_pending && !step_held) {
 				const uint64_t step_began = mono_ms();
 
+				/* THE ROUND'S END NAMED, sec 2085: `make scale-gate` judges a
+				 * hold there at any time, a start's included. */
 				(void)snprintf(loop_longest_step, sizeof(loop_longest_step),
-				               "round step %d", round_step);
+				               round_step == ROUND_END ? "round step %d, the round's end" : "round step %d",
+				               round_step);
 				/* ONLY IN ITS OWN STEPS: a line written meanwhile may have taken its place. */
 				if (plan != onward_plan)
 					onward_on = 0;
@@ -61691,20 +61815,44 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					/* THE ROUND'S END IN ONE STEP, from the history pass on: the
 					 * live checks take "history pass" for a round done, so what
 					 * follows it runs before anything is answered, as it did. */
-					roots_watched();
-					history_trim();
+					{
+						/* EACH PART TIMED, sec 2085, and said where the end held
+						 * the loop past its warning: the log's packing held it
+						 * seconds here, and "round step 23" did not say which. */
+						uint64_t part[6], at = mono_ms();
+						const uint64_t end_began = at;
+
+						memset(part, 0, sizeof(part));
+						roots_watched();
+						part[0] = mono_ms() - at, at += part[0];
+						history_trim();
+						part[1] = mono_ms() - at, at += part[1];
 #ifdef FZN_SPOOL_FILE_ON
-					fetch_texts(pulls, npulls, round_now);
-					/* EVERY WANTED FILE, each round: the pump begins the
-					 * next when none is out (sec 694). */
-					files.fresh = 1;
-					fetch_files(pulls, npulls, round_now);
-					collect_texts();
+						fetch_texts(pulls, npulls, round_now);
+						part[2] = mono_ms() - at, at += part[2];
+						/* EVERY WANTED FILE, each round: the pump begins the
+						 * next when none is out (sec 694). */
+						files.fresh = 1;
+						fetch_files(pulls, npulls, round_now);
+						part[3] = mono_ms() - at, at += part[3];
+						collect_texts();
+						part[4] = mono_ms() - at, at += part[4];
 #endif
-					/* THE LOG LAST, sec 476: packing and the rules after the
-					 * pulls, so an estate rule pulled this round applies this
-					 * round rather than the next. */
-					log_round();
+						/* THE LOG LAST, sec 476: packing and the rules after the
+						 * pulls, so an estate rule pulled this round applies this
+						 * round rather than the next -- begun here and done a
+						 * slice a pass from now (sec 2085). */
+						log_round();
+						part[5] = mono_ms() - at;
+						if (mono_ms() - end_began >= FZN_TUNE("LOOP_HELD_MS", FZND_LOOP_HELD_MS, 600000u))
+							say(FZN_ENTRY_WARNING, "node/round",
+							    "a round's end held the loop %llu ms: the roots %llu, the notes' history %llu, "
+							    "texts %llu, files %llu, the shelf %llu, the log %llu",
+							    (unsigned long long)(mono_ms() - end_began), (unsigned long long)part[0],
+							    (unsigned long long)part[1], (unsigned long long)part[2],
+							    (unsigned long long)part[3], (unsigned long long)part[4],
+							    (unsigned long long)part[5]);
+					}
 					next_pull = wall_clock() + pull_every;
 					/* A CHANGE'S ROUND THAT MISSED A LIVE PEER asks again
 					 * soon, sec 1149, within news's follow-ups. */
@@ -61756,6 +61904,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* A FILE CATALOG'S PULL, the same, sec 2056. */
 			file_catalog_pump();
 #endif
+			/* THE LOG'S PASS, a slice every pass, sec 2085. */
+			LOOP_TIMED("log packing", log_pack_pump());
 			/* WHAT RUNS BETWEEN ROUNDS waits for the round to end, as it
 			 * did when the round was one piece: each asks the same peers
 			 * the round is asking, from state the round is moving. */
@@ -62052,6 +62202,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			loop_before_answering();
 			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((round_step && !round_pending && !step_held)
 			                                                                     || logs_verifying() || tending.on
+			                                                                     || log_packing_on()
 			                                                                     || put_running()
 			                                                                     || messages_order_pending()
 			                                                                     || (!round_step && texts_waiting())
