@@ -105918,3 +105918,35 @@ android-26, 28 and 35 against the Qt 6.12 Android kit, the new read in it.
 
 **Left:** fuzzypickles to walk it: a telephone call answered during ours, the other end's bar
 saying so for the whole of it and the word gone a few seconds after; untested on a device.
+
+## 2111. The bar's words a line of their own above the buttons at a phone's width, 2026-12-26 {#call-bar-words-phone}
+
+Status:  settled 2026-12-26
+Decides: call-bar-words-phone
+
+**From fuzzypickles, 2026-12-26 15:06Z** (Android 16, at 411 of Qt's pixels): with Speaker (sec
+2100) a call up has four buttons in the bar's row -- Mute, Speaker, Camera, Hang up -- and the
+words beside them had 60 pixels: seven lines of "In a call / with bo / (audio), / 0:03. / (they
+lose / 0%, 15 ms / round trip)", cut at the top and the bottom with a long name or a notice.
+
+**At a phone's width** (`fzn_phone_layout`, as sec 2101 reads it, at each resize and at a pin)
+**the words are a line of their own above the buttons**, the whole width, wrapped as they need;
+at a desktop's width they are beside the buttons again, as before (`place_words`, moving the
+label between the bar's column and its row). The ringing screen (sec 1247) stacks them above
+anyway, and is unchanged.
+
+*Rejected:* only where the words would not fit beside the buttons (a bar that moves its words
+as a name or a notice comes and goes); fewer words at a phone's width (the time, how it is
+heard and a notice are each what somebody looks at the bar for); smaller buttons (Hang up has to
+be found without looking).
+
+**Tests.** `call_bar_test`: a video call up with Bartholomew_Featherstonehaugh, the microphone
+refused (a notice), four buttons, at 411 wide: the words at least 300 wide, above every button,
+as high as their wrapped lines, and the bar asking no more than 411; widened to 900, beside the
+buttons again. Without the change the words were 189 wide beside them and the bar asked 555 of
+411. Sabotage, applied by hand and caught: `call-bar-phone-words-beside` (call_bar_test).
+`call_bar.cpp` compiles clean under the NDK r27 clang at android-26, 28 and 35 against the Qt
+6.12 Android kit.
+
+**Left:** fuzzypickles to look at it on the phone with a long name and a notice; untested on a
+device.

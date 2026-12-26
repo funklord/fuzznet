@@ -75,10 +75,10 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_picture->setObjectName(QStringLiteral("call_bar_picture"));
 	m_picture->setAccessibleName(tr("The other end's picture"));
 	m_picture->hide();
-	auto *col = new QBoxLayout(QBoxLayout::TopToBottom, this);
-	col->addWidget(m_picture);
+	m_col = new QBoxLayout(QBoxLayout::TopToBottom, this);
+	m_col->addWidget(m_picture);
 	m_row = new QBoxLayout(QBoxLayout::LeftToRight);
-	col->addLayout(m_row);
+	m_col->addLayout(m_row);
 	m_row->addWidget(m_said, 1);
 	/* DECLINE ON THE LEFT, ANSWER ON THE RIGHT, as a phone's own dialer
 	 * has them -- side by side in the bar and on the screen alike. */
@@ -395,6 +395,24 @@ void fzn_call_bar::resizeEvent(QResizeEvent *event)
 	if (phone != m_phone) {
 		m_phone = phone;
 		say_answer();
+		place_words();
+	}
+}
+
+/* THE WORDS ABOVE THE BUTTONS AT A PHONE'S WIDTH, sec 2111: beside Mute,
+ * Speaker, Camera and Hang up they had 60 pixels of 411, seven lines cut
+ * at the top and the bottom with a long name or a notice (fuzzypickles,
+ * Android 16). Beside them again at a desktop's. */
+void fzn_call_bar::place_words()
+{
+	const bool beside = m_row->indexOf(m_said) >= 0;
+
+	if (m_phone && beside) {
+		m_row->removeWidget(m_said);
+		m_col->insertWidget(m_col->indexOf(m_picture) + 1, m_said);
+	} else if (!m_phone && !beside) {
+		m_col->removeWidget(m_said);
+		m_row->insertWidget(0, m_said, 1);
 	}
 }
 

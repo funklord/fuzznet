@@ -45,6 +45,7 @@ static int checks, failures;
 #define CLEO "c1e0000000000000000000000000000000000000000000000000000000000001"
 #define SECOND "5555666677778888"
 #define CABIN "cab1000000000000000000000000000000000000000000000000000000000001"
+#define BART "ba70000000000000000000000000000000000000000000000000000000000001"
 
 static char live[512] = "0";
 static int listed; /* `list call` asked */
@@ -64,7 +65,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list call") && ++listed)
 		return (size_t)snprintf(reply, cap, "ok %s\n", live);
 	if (!strcmp(line, "list contact 0"))
-		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " cleo," CLEO "\n");
+		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " cleo," CLEO " Bartholomew_Featherstonehaugh," BART "\n");
 	if (!strcmp(line, "list group 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 cabin,3," CABIN ",0\n");
 	if (!strncmp(line, "set call ", 9) && respond_silent)
@@ -584,6 +585,56 @@ int main(int argc, char **argv)
 		      "a video call did not start on the loudspeaker");
 		snprintf(live, sizeof live, "0");
 		loud.refresh();
+	}
+
+	/* THE WORDS ABOVE THE BUTTONS AT A PHONE'S WIDTH, sec 2111: a video
+	 * call up with a long name and a notice, four buttons -- Mute,
+	 * Speaker, Camera, Hang up -- at 411 wide; beside them the words had
+	 * 60 pixels, seven lines cut (fuzzypickles, Android 16). There they
+	 * take the width above the buttons, whole; at a desktop's width they
+	 * are beside the buttons again. */
+	{
+		fzn_call_bar thin(node, nullptr, QStringLiteral("/nonexistent"));
+
+		thin.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		thin.audio()->set_test_route([](bool) { return true; });
+		thin.audio()->set_test_permission([]() { return false; });
+		thin.set_now(NOW);
+		snprintf(live, sizeof live, "1 " IN ",up,3," BART);
+		ended_in[0] = '\0';
+		thin.resize(411, 400);
+		thin.show();
+		QCoreApplication::processEvents();
+		CHECK(thin.refresh() && thin.buttons().size() == 4 && thin.said().contains("Bartholomew")
+		              && thin.said().contains("microphone"),
+		      "fixture: a video call up with a long name, a notice and four buttons");
+		QCoreApplication::processEvents();
+		{
+			const QLabel *words = thin.findChild<QLabel *>("call_bar_text");
+			QStringList wrong;
+			for (QPushButton *b : thin.findChildren<QPushButton *>())
+				if (b->isVisible() && words && words->geometry().bottom() >= b->geometry().top())
+					wrong << QStringLiteral("not above %1").arg(b->text());
+			if (words && words->width() < 300)
+				wrong << QStringLiteral("%1 wide").arg(words->width());
+			if (words && words->height() < words->heightForWidth(words->width()))
+				wrong << QStringLiteral("cut, %1 of %2 high").arg(words->height()).arg(words->heightForWidth(words->width()));
+			if (thin.minimumSizeHint().width() > 411)
+				wrong << QStringLiteral("the bar wants %1 of 411").arg(thin.minimumSizeHint().width());
+			CHECK(words && wrong.isEmpty(), qPrintable("at a phone's width the bar's words were not a line of their "
+			                                           "own above the buttons, whole: "
+			                                           + wrong.join(", ")));
+			thin.resize(900, 200);
+			QCoreApplication::processEvents();
+			const QPushButton *hang = thin.findChild<QPushButton *>("call_bar_hangup");
+			CHECK(words && hang && words->geometry().right() < hang->geometry().left()
+			              && words->geometry().bottom() >= hang->geometry().top(),
+			      "at a desktop's width the bar's words were not beside the buttons again");
+		}
+		thin.hide();
+		snprintf(live, sizeof live, "0");
+		thin.set_now(NOW + 100u);
+		thin.refresh();
 	}
 
 	/* THE CALL OVER, HEARD BY ITS SOUND FIRST, sec 2109: the node refuses

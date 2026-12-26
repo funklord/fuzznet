@@ -135,7 +135,8 @@ public:
 
 protected:
 	/* A PHONE'S WIDTH, sec 2101: Answer over a call up says what it ends
-	 * in a line of its own above the buttons, the button only "Answer". */
+	 * in a line of its own above the buttons, the button only "Answer";
+	 * and the bar's words are a line of their own above them (sec 2111). */
 	void resizeEvent(QResizeEvent *event) override;
 
 private:
@@ -184,6 +185,10 @@ private:
 	/* WHAT ANSWER SAYS, at the width now: on a phone's the ending in
 	 * `m_ending` above the buttons, at a desktop's on the button. */
 	void say_answer();
+	/* THE WORDS ON A LINE OF THEIR OWN above the buttons at a phone's
+	 * width (sec 2111), beside them at a desktop's. */
+	void place_words();
+	class QBoxLayout *m_col;
 	bool m_phone = false;
 	QLabel *m_ending;
 	/* Whom this window rang, by call; the calls whose camera was turned

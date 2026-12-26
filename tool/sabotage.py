@@ -31719,6 +31719,13 @@ SABOTAGES = [
 		"a telephone call is said here but the other end is not told; call_audio_test -- sec 2110",
 	),
 	(
+		"call-bar-phone-words-beside",
+		"gui/call_bar.cpp",
+		"\t\tsay_answer();\n\t\tplace_words();\n",
+		"\t\tsay_answer();\n",
+		"at a phone's width the bar's words keep 60 pixels beside four buttons, seven lines cut; call_bar_test -- sec 2111",
+	),
+	(
 		"call-sound-mute-ignored",
 		"local/call_sound.c",
 		"\t\ts->pending[s->pending_n++] = s->muted ? 0 : pcm[i];\n",
