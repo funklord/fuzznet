@@ -34665,6 +34665,9 @@ static struct live_kept {
 		 * whether its session was asked anew for want of one */
 		uint64_t first_ms, heard_ms;
 		uint8_t renewed;
+#ifdef FZN_TEST_FAULTS
+		uint64_t first_heard_ms; /* its first RINGING, for FZN_TUNE_OTHERS_LATE_MS */
+#endif
 		struct live_path path; /* this hub's path to the participant, sec 1027 */
 	} *participants;
 	size_t n_participants, participants_cap;
@@ -43028,6 +43031,10 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 		case FZN_LIVE_RINGING:
 			/* STILL RINGING THERE, sec 1062. */
 			c->heard_ms = m->heard_ms = wall_ms();
+#ifdef FZN_TEST_FAULTS
+			if (!m->first_heard_ms)
+				m->first_heard_ms = m->heard_ms;
+#endif
 			return;
 		case FZN_LIVE_ANSWER:
 			/* JOINED: told who each other joined participant is, and each told
@@ -43283,13 +43290,25 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
  * until the others joined (sec 1024's PARTICIPANT words). Said with each ring,
  * as a ring is, a word lost being said again a second on. A host from before
  * reads the kind as nothing. */
-static void live_say_others(struct live_kept *k, size_t m)
+static void live_say_others(struct live_kept *k, size_t m, uint64_t now_ms)
 {
 	static uint8_t others[FZN_LIVE_OTHERS_MAX][FZN_PUBKEY_LEN];
 	uint8_t word[FZN_SESSION_FRAME_PAYLOAD_MAX];
 	fzn_live_word_t w;
 	size_t total = 0, n, len;
 
+#ifdef FZN_TEST_FAULTS
+	/* SAID LATE, in the faults build alone (sec 2089): to the last rung, not
+	 * until FZN_TUNE_OTHERS_LATE_MS after it first said it rings -- so a test
+	 * sees a member learn who else is rung after its ring was shown, however
+	 * slowly the ring got there. */
+	if (FZN_TUNE("OTHERS_LATE_MS", 0u, 60000u) && m + 1u == k->n_participants
+	    && (!k->participants[m].first_heard_ms
+	        || now_ms < k->participants[m].first_heard_ms + FZN_TUNE("OTHERS_LATE_MS", 0u, 60000u)))
+		return;
+#else
+	(void)now_ms;
+#endif
 	n = call_others(k, k->participants[m].whom, others, FZN_LIVE_OTHERS_MAX, &total);
 	if (!n)
 		return;
@@ -43495,7 +43514,7 @@ static void live_pump(void)
 					k->participants[m].first_ms = now_ms;
 				k->participants[m].ringing = 2; /* said: rung, waiting for an answer */
 				k->participants[m].rung_ms = now_ms;
-				live_say_others(k, m);
+				live_say_others(k, m, now_ms);
 			}
 		}
 	}

@@ -6,9 +6,15 @@ Three stores over loopback, A a contact of B and of C, each host running through
        and each is told who else is rung (sec 2054): `list call`'s seventh field
        C's user at B, B's at C, and C's at A beside B as the first rung; and
        `fuzznet call-list` on B says "with ada  also rung: someone else", C
-       being no contact of B's; `fuzznet call-watch` on B and C says
-       `ring ID audio ada also +1` (sec 2073). Against a hub
-       that names nobody else, the field is `-` or absent
+       being no contact of B's; `fuzznet call-watch` on B says
+       `ring ID audio ada also +1` (sec 2073). C knows A as "ada also bea",
+       and its call-watch quotes the lone caller (sec 2089): unquoted it read
+       as ada with bea rung beside. Run as the Makefile runs it,
+       FZN_TUNE_OTHERS_LATE_MS holds who else is rung from C, the last rung,
+       for 3 s after its first ring: C's call-watch says `ring ID audio
+       "ada also bea"` and then `ringing ID also +1` (sec 2089) -- the second,
+       once learnt, was never said. Against a hub that names nobody else, the
+       field is `-` or absent
     b  both answer; A holds it up
     c  A sends a frame; B and C each read it
     d  B sends a frame; A reads it, and C reads it too, A's host passing it on
@@ -30,7 +36,7 @@ Three stores over loopback, A a contact of B and of C, each host running through
        B and C, and `fuzznet call-history --peer @cabin` on B says "ada called
        everyone in cabin"; against a record naming no caller, "A call in cabin"
     w  `fuzznet call-watch` on B and C says the group's ring as `ring ID audio
-       ada in cabin`, then A rings cabin again and hangs up unanswered, and each
+       ada in cabin` (`"ada also bea" in cabin` at C), then A rings cabin again and hangs up unanswered, and each
        says `missed ID hung-up ada in cabin` (sec 2012): a phone's service
        shows the rest of the line as who calls. Against a watch that names no
        group, `ring ID audio ada`
@@ -161,6 +167,10 @@ def main(argv):
 	base = free_slot(49200, 4, 200, 3)
 	port = {"a": str(base), "b": str(base + 1), "c": str(base + 2)}
 	names = {"b": "bea", "c": "cy"}
+	# A AS EACH KNOWS IT, escaped as the verb takes a name, and as call-watch
+	# writes it (sec 2089): at C a name that reads as two unquoted.
+	a_named = {"b": "ada", "c": "ada%20also%20bea"}
+	a_said = {"b": "ada", "c": '"ada also bea"'}
 	started = {}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -187,7 +197,7 @@ def main(argv):
 				if got.strip() != "ok " + keys[who]:
 					raise failed("a: add contact %s answered %r" % (names[who], got))
 				until("%s never kept A's request" % who.upper(),
-				      lambda: ask(socks[who], "grant request %s ada" % keys["a"]) == "ok", 30.0)
+				      lambda: ask(socks[who], "grant request %s %s" % (keys["a"], a_named[who])) == "ok", 30.0)
 			two = re.compile(HOSTS_RE.pattern.replace("([1-9]\\d*)", "([2-9]|[1-9]\\d+)"))
 			started["a"].wait_for(two, "A holding both hosts", within=HOSTS_S)
 			for who in ("b", "c"):
@@ -214,12 +224,22 @@ def main(argv):
 			said = cli_said(cli, socks["b"], "call-list")
 			if "with ada  also rung: someone else" not in said:
 				raise failed("a: call-list on B said %r, not C rung beside it" % said)
-			# a: AND THE RING LINE SAYS IT, sec 2073: the other no contact here.
+			# a: AND THE RING LINE SAYS IT, sec 2073: the other no contact here
+			# -- or, learnt after the ring was said, a `ringing` line after
+			# it (sec 2089). C learns it late where the hub holds it.
+			late = int(os.environ.get("FZN_TUNE_OTHERS_LATE_MS", "0") or "0") > 0
+			ringing = "ringing %s also +1" % call
 			for who in ("b", "c"):
+				ring = "ring %s audio %s" % (call, a_said[who])
 				w = watches.pop("a" + who)
 				until("a: %s's call-watch never said who else is rung, saying %r"
 				      % (who.upper(), w.said()),
-				      lambda: "ring %s audio ada also +1" % call in w.said())
+				      lambda: ring + " also +1" in w.said()
+				      or (ring in w.said() and ringing in w.said()
+				          and w.said().index(ring) < w.said().index(ringing)))
+				if who == "c" and late and w.said()[:2] != [ring, ringing]:
+					raise failed("a: C's call-watch, told who else is rung after its ring, "
+					             "said %r, not the ring and then `ringing ID also +1`" % w.said())
 				w.stop()
 			print("livecheck: a: A rang B and C at once, both hold it ringing in, and each "
 			      "is told who else is rung")
@@ -338,7 +358,7 @@ def main(argv):
 				w = watches[who]
 				until("w: %s's call-watch never said the group's ring, saying %r"
 				      % (who.upper(), w.said()),
-				      lambda: "ring %s audio ada in cabin" % call in w.said())
+				      lambda: "ring %s audio %s in cabin" % (call, a_said[who]) in w.said())
 			expect(socks["b"], "b", "set call %s answer" % call, "ok")
 			until("g: A never held the call up", lambda: rows(socks["a"]).get(call, [""])[0] == "up")
 			expect(socks["c"], "c", "set call %s decline" % call, "ok")
@@ -370,13 +390,13 @@ def main(argv):
 				      lambda: rows(socks[who]).get(again[1], [""])[0] == "ringing-in")
 				until("w: %s's call-watch never said the second ring, saying %r"
 				      % (who.upper(), watches[who].said()),
-				      lambda: "ring %s audio ada in cabin" % again[1] in watches[who].said())
+				      lambda: "ring %s audio %s in cabin" % (again[1], a_said[who]) in watches[who].said())
 			expect(socks["a"], "a", "set call %s hangup" % again[1], "ok")
 			for who in ("b", "c"):
 				w = watches[who]
 				until("w: %s's call-watch never said the group's missed call, saying %r"
 				      % (who.upper(), w.said()),
-				      lambda: "missed %s hung-up ada in cabin" % again[1] in w.said())
+				      lambda: "missed %s hung-up %s in cabin" % (again[1], a_said[who]) in w.said())
 			print("livecheck: w: call-watch said the group's ring and its missed call as "
 			      "`ada in cabin` on B and C")
 		except failed as e:

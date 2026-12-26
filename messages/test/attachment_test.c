@@ -94,6 +94,36 @@ static void test_what_is_refused(void)
 		own.name_len = 17u;
 		CHECK(!fzn_attachment_format(&own, out, sizeof(out), &len), "a name holding U+202E was written");
 	}
+	/* AND SAID AS ONE REFUSED, sec 2089: the reference read for its size and
+	 * its name with what hides written out, where a view had shown the raw
+	 * `fzn:file/...`; a name read, or a reference otherwise wrong, is none. */
+	{
+		fzn_attachment_hidden_t h;
+		static const char REF[] = "fzn:file/" ROOT "/" KEY "/10 report\xe2\x80\xae" "fdp.xbap";
+
+		CHECK(fzn_attachment_hidden(REF, strlen(REF), &h) && h.size == 10u
+		              && !strcmp(h.name_shown, "report<U+202E>fdp.xbap") && h.name_shown_len == 22u,
+		      "a reference refused for U+202E was not read as one, its sign written out");
+		CHECK(fzn_attachment_hidden("fzn:file/" ROOT "/" KEY "/3 a\xc2\xad" "b",
+		                            strlen("fzn:file/" ROOT "/" KEY "/3 a\xc2\xad" "b"), &h)
+		              && !strcmp(h.name_shown, "a<U+00AD>b"),
+		      "a soft hyphen was not written out as <U+00AD>");
+		CHECK(!fzn_attachment_hidden("fzn:file/" ROOT "/" KEY "/10 report.pdf",
+		                             strlen("fzn:file/" ROOT "/" KEY "/10 report.pdf"), &h),
+		      "a reference that is read was said as refused");
+		CHECK(!fzn_attachment_hidden("fzn:file/" ROOT "/" KEY "/01 a\xe2\x80\xae" "b",
+		                             strlen("fzn:file/" ROOT "/" KEY "/01 a\xe2\x80\xae" "b"), &h)
+		              && !fzn_attachment_hidden("fzn:file/" ROOT "/" KEY "/1 .a\xe2\x80\xae" "b",
+		                                        strlen("fzn:file/" ROOT "/" KEY "/1 .a\xe2\x80\xae" "b"), &h),
+		      "a reference wrong besides its hiding name was said as one refused for it");
+		/* EVERY BYTE A SIGN, the room's worst: 32 soft hyphens, 256 bytes. */
+		char many[9u + 64u + 1u + 64u + 1u + 2u + 64u + 1u];
+		int n = snprintf(many, sizeof(many), "fzn:file/" ROOT "/" KEY "/1 ");
+		for (int k = 0; k < 32; k++, n += 2)
+			memcpy(many + n, "\xc2\xad", 2u);
+		CHECK(fzn_attachment_hidden(many, (size_t)n, &h) && h.name_shown_len == FZN_ATTACHMENT_NAME_SHOWN_MAX,
+		      "a name of 32 soft hyphens did not fit its room written out");
+	}
 	static const char *const BAD[] = {
 		"fzn:file/",
 		"fzx:file/" ROOT "/" KEY "/1 a",

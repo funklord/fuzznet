@@ -55,6 +55,24 @@ int fzn_attachment_format(const fzn_attachment_t *a, char *out, size_t cap, size
  * ordinary message it is. Every attachment a client shows passes here. */
 int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out);
 
+/* A REFERENCE REFUSED FOR ITS NAME HIDING, sec 2089: whole and well formed
+ * in every way but that its name holds a sign that turns the writing or
+ * draws nothing (`fzn_text_hides`, sec 2071), so `fzn_attachment_parse`
+ * refuses it and it is never a file to open. Without this a view showed it
+ * as its raw `fzn:file/...` text. `name_shown` is the name with every such
+ * sign written as `<U+XXXX>`, so a view may say what was sent without
+ * drawing what hides; at most four bytes for each byte of the name. */
+#define FZN_ATTACHMENT_NAME_SHOWN_MAX (4u * FZN_ATTACHMENT_NAME_MAX)
+typedef struct fzn_attachment_hidden {
+	uint64_t size; /* the sender's claim */
+	char name_shown[FZN_ATTACHMENT_NAME_SHOWN_MAX + 1u];
+	size_t name_shown_len;
+} fzn_attachment_hidden_t;
+
+/* 1 where `text` is such a reference, into `out`; 0 for anything else, a
+ * reference `fzn_attachment_parse` reads included. */
+int fzn_attachment_hidden(const char *text, size_t len, fzn_attachment_hidden_t *out);
+
 /* A FILE'S KIND BY ITS NAME, sec 1574: the media type its extension
  * says, for the common photographs, tunes, videos and documents -- what a
  * library sorts and filters by when a received file enters it, as a

@@ -649,16 +649,19 @@ static const char *const usage_pieces[] = {
 	      "                 calls, newest first, kept on every device of yours: when, and as the\n"
 	      "                 window says it -- \"Missed call from NAME\", \"You called\n"
 	      "                 NAME, 1:05\", a group's \"cy called everyone in GROUP,\n"
-	      "                 2:05\")\n"
+	      "                 2:05\")\n",
 	      "  call-watch                                  (prints `ring ID audio|video [NAME]` when a\n"
 	      "                 call starts ringing for this user, and after it `also NAME...\n"
 	      "                 [+N]` where a call of several rings others too, N those\n"
-	      "                 who are no contact; `missed ID REASON [NAME]`\n"
+	      "                 who are no contact, and `ringing ID also NAME... [+N]`,\n"
+	      "                 the whole of them again, where who else it rings changes\n"
+	      "                 after; `missed ID REASON [NAME]`\n"
 	      "                 when one stopped unanswered, `quiet` when none rings any\n"
-	      "                 more; a group's call says `NAME in GROUP`, either name\n"
-	      "                 in double quotes where it holds a space (`\"Bo in Town\" in\n"
-	      "                 Cabin`), a `\"` or `\\` in it after a `\\`; for a phone's\n"
-	      "                 service while its app is gone)\n"
+	      "                 more; a group's call says `NAME in GROUP`; every name\n"
+	      "                 in double quotes where it holds a space, is `also` or\n"
+	      "                 begins with `+` (`\"Bo in Town\" in Cabin`), a `\"` or\n"
+	      "                 `\\` in it after a `\\`; for a phone's service while its\n"
+	      "                 app is gone)\n"
 	      "  group-create --group NAME                   (a group is its own principal --\n"
 	      "                                                you become its creator/admin)\n"
 	      "  group-add-member --group NAME --peer PEER_NAME\n"
@@ -1656,29 +1659,42 @@ static int do_notes_import(const char *path, const char *label) {
  * node cannot be asked at the start; afterwards a node that goes away is
  * waited for, since the service restarts it.
  */
+/* A NAME AS ONE WORD OF THE LINE: in double quotes where it holds a space
+ * (fzn_rpc_quoted_name, sec 2037), a `"` or `\` in it after a `\` -- and in
+ * them too where it is the word `also` or begins with `+`, so neither reads
+ * as the marker of who else is rung or its count (sec 2073). */
+static const char *watch_name(const char *name, char *quoted, size_t cap) {
+	const char *word = fzn_rpc_quoted_name(name, quoted, cap);
+	if (word == name && (strcmp(name, "also") == 0 || name[0] == '+')) {
+		snprintf(quoted, cap, "\"%s\"", name);
+		word = quoted;
+	}
+	return word;
+}
+
 /* WHO CALLS, as the line's last words: the caller's contact name, only where
  * the node says whose the call is and it is a contact; and for a group's call
  * (sec 1984) ` in GROUP` after it, this user's name for the group -- the
  * caller `someone` where no contact is -- so a reader that shows the rest of
  * the line as who calls says "cy in Cabin", as the window's call bar does
- * (sec 2012). Either name of a group's line in double quotes where it holds
- * a space (fzn_rpc_quoted_name, sec 2037), so a reader can tell the two
- * apart. Empty for a call of its own from no contact. */
+ * (sec 2012). Every name as `watch_name` writes it, a lone caller's too
+ * (sec 2089): unquoted, "Bo also cy" read as Bo with cy rung beside, and
+ * "Bo in Town" as Bo in the group Town. Empty for a call of its own from no
+ * contact. */
 static void caller_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char *out, size_t cap) {
 	char name[FZN_RPC_PEER_NAME_MAX + 1] = "", group[FZN_RPC_PEER_NAME_MAX + 1] = "";
 	char quoted_name[2 * FZN_RPC_PEER_NAME_MAX + 3], quoted_group[2 * FZN_RPC_PEER_NAME_MAX + 3];
 	if (e->has_user) fzn_rpc_user_name(c, e->user, name, sizeof name);
 	if (e->has_group) fzn_rpc_group_name_of(c, e->group, group, sizeof group);
 	if (group[0])
-		snprintf(out, cap, " %s in %s", name[0] ? fzn_rpc_quoted_name(name, quoted_name, sizeof quoted_name) : "someone",
-		         fzn_rpc_quoted_name(group, quoted_group, sizeof quoted_group));
-	else snprintf(out, cap, "%s%s", name[0] ? " " : "", name);
+		snprintf(out, cap, " %s in %s", name[0] ? watch_name(name, quoted_name, sizeof quoted_name) : "someone",
+		         watch_name(group, quoted_group, sizeof quoted_group));
+	else snprintf(out, cap, "%s%s", name[0] ? " " : "", name[0] ? watch_name(name, quoted_name, sizeof quoted_name) : "");
 }
 
 /* WHO ELSE THE CALL RINGS, sec 2073, as the ring line's last words, after
- * WHO: ` also NAME... [+N]`, each a contact's name as `caller_words` quotes
- * one -- and in double quotes too where it is the word `also` or begins
- * with `+`, so neither reads as the marker or the count -- then `+N` for N
+ * WHO: ` also NAME... [+N]`, each a contact's name as `watch_name` writes
+ * it, then `+N` for N
  * rung who are no contact here or were not named (sec 2054's OTHERS names
  * at most FZN_RPC_OTHERS_MAX). Empty for a call of two and a group's call,
  * so a ring line from before reads as it did. */
@@ -1693,24 +1709,36 @@ static void others_words(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char *out, size
 			unnamed++;
 			continue;
 		}
-		const char *word = fzn_rpc_quoted_name(name, quoted, sizeof quoted);
-		if (word == name && (strcmp(name, "also") == 0 || name[0] == '+')) {
-			snprintf(quoted, sizeof quoted, "\"%s\"", name);
-			word = quoted;
-		}
-		at += (size_t)snprintf(out + at, cap - at, " %s", word);
+		at += (size_t)snprintf(out + at, cap - at, " %s", watch_name(name, quoted, sizeof quoted));
 	}
 	if (unnamed && at < cap) snprintf(out + at, cap - at, " +%zu", unnamed);
 }
 
+/* ` also NAME... [+N]` as `others_words` says it: room for every name quoted. */
+#define WATCH_OTHERS_MAX (FZN_RPC_OTHERS_MAX * (2 * FZN_RPC_PEER_NAME_MAX + 4) + 32)
+
 /* `ring ID audio|video [WHO] [also NAME... [+N]]`, WHO as `caller_words`
- * says it and who else is rung as `others_words` does. */
-static void say_ring(fzn_rpc_t *c, const fzn_rpc_entry_t *e) {
+ * says it and who else is rung as `others_words` does, into `said`. */
+static void say_ring(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char said[WATCH_OTHERS_MAX]) {
 	char who[4 * FZN_RPC_PEER_NAME_MAX + 16];
-	static char others[FZN_RPC_OTHERS_MAX * (2 * FZN_RPC_PEER_NAME_MAX + 4) + 32];
 	caller_words(c, e, who, sizeof who);
-	others_words(c, e, others, sizeof others);
-	printf("ring %s %s%s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", who, others);
+	others_words(c, e, said, WATCH_OTHERS_MAX);
+	printf("ring %s %s%s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", who, said);
+}
+
+/* WHO ELSE IS RUNG, SAID AGAIN, sec 2089: `ringing ID also NAME... [+N]`,
+ * the whole of it as it now stands, where it is not what the call's `ring`
+ * line or the last such line said. A ring line is printed once, and the
+ * hub tells a member who else is rung after it rings (sec 2054), so one
+ * read between the two ended at WHO and a name learnt later was never
+ * said. Nothing where nobody else is rung any more. `said` holds what was
+ * last said, and is brought up to date. */
+static void say_ringing(fzn_rpc_t *c, const fzn_rpc_entry_t *e, char said[WATCH_OTHERS_MAX]) {
+	static char now[WATCH_OTHERS_MAX];
+	others_words(c, e, now, sizeof now);
+	if (!now[0] || strcmp(now, said) == 0) return;
+	printf("ringing %s%s\n", e->id, now);
+	memcpy(said, now, sizeof now);
 }
 
 /* `missed ID REASON [WHO]`, as `ring` says its caller. */
@@ -1723,6 +1751,9 @@ static void say_missed(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *why) 
 static int do_call_watch(void) {
 	fzn_rpc_t *c = &g_call;
 	static fzn_rpc_entry_t had[FZN_RPC_CALLS_MAX], now[FZN_RPC_CALLS_MAX];
+	/* WHO ELSE EACH CALL RINGING IN WAS SAID TO RING, by its place in `had`
+	 * and then `now` (sec 2089). */
+	static char had_said[FZN_RPC_CALLS_MAX][WATCH_OTHERS_MAX], now_said[FZN_RPC_CALLS_MAX][WATCH_OTHERS_MAX];
 	size_t had_n = 0, n = 0;
 	if (fzn_rpc_calls(c, had, FZN_RPC_CALLS_MAX, &had_n) != FZN_RPC_OK) {
 		say("%s\n", c->error);
@@ -1730,8 +1761,9 @@ static int do_call_watch(void) {
 	}
 	int ringing = 0;
 	for (size_t i = 0; i < had_n; i++) {
+		had_said[i][0] = '\0';
 		if (had[i].state != FZN_RPC_RINGING_IN) continue;
-		say_ring(c, &had[i]);
+		say_ring(c, &had[i], had_said[i]);
 		ringing = 1;
 	}
 	fflush(stdout);
@@ -1769,16 +1801,23 @@ static int do_call_watch(void) {
 		}
 		int rings = 0;
 		for (size_t i = 0; i < n; i++) {
+			now_said[i][0] = '\0';
 			if (now[i].state != FZN_RPC_RINGING_IN) continue;
 			rings = 1;
-			int known = 0;
-			for (size_t j = 0; j < had_n; j++)
-				known |= strcmp(had[j].id, now[i].id) == 0 && had[j].state == FZN_RPC_RINGING_IN;
-			if (!known) say_ring(c, &now[i]);
+			size_t known = had_n;
+			for (size_t j = 0; j < had_n && known == had_n; j++)
+				if (strcmp(had[j].id, now[i].id) == 0 && had[j].state == FZN_RPC_RINGING_IN) known = j;
+			if (known == had_n) {
+				say_ring(c, &now[i], now_said[i]);
+			} else {
+				memcpy(now_said[i], had_said[known], sizeof now_said[i]);
+				say_ringing(c, &now[i], now_said[i]);
+			}
 		}
 		if (ringing && !rings) printf("quiet\n");
 		ringing = rings;
 		memcpy(had, now, n * sizeof now[0]);
+		memcpy(had_said, now_said, n * sizeof now_said[0]);
 		had_n = n;
 		fflush(stdout);
 	}

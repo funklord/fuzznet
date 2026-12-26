@@ -29,6 +29,7 @@
 
 #include "rpc_ask.h"
 #include "sticker_render.h"
+#include "hidden_file_words.h"
 
 extern "C" {
 #include "../local/rpc_encoding.h"
@@ -450,8 +451,9 @@ QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigne
 /* WHAT A LINE SAYS, sec 1129: a file or a sticker said as one, by the
  * library's own readers (`fzn_attachment_parse`, `fzn_sticker_ref_parse`),
  * rather than as the reference it rides in; anything else as its text. All
- * of it someone else's, so all of it in caret form. */
-static QString content_words(const char *text, size_t len)
+ * of it someone else's, so all of it in caret form. A file not to be had,
+ * its name hiding (sec 2089), in `hidden`'s words: it was its raw reference. */
+static QString content_words(const char *text, size_t len, const fzn_hidden_file_words_t &hidden)
 {
 	static fzn_attachment_t file;
 	static fzn_sticker_ref_t sticker;
@@ -465,6 +467,8 @@ static QString content_words(const char *text, size_t len)
 		fzn_rpc_tty_escape(file.name, file.name_len, shown, sizeof shown);
 		return QObject::tr("a file: %1, %2").arg(QString::fromUtf8(shown), fzn_size_words(file.size));
 	}
+	if (fzn_hidden_file_said(text, len, hidden, &out))
+		return out;
 	if (fzn_sticker_ref_parse(text, len, &sticker)) {
 		const char *said = sticker.text_len ? sticker.text : sticker.description;
 		size_t said_len = sticker.text_len ? sticker.text_len : sticker.description_len;
@@ -504,6 +508,8 @@ struct about_lines {
 	};
 	QHash<QByteArray, edit> edits;
 	bool group = false;
+	/* A FILE NOT TO BE HAD, in the host's words where it gave any (sec 2089). */
+	fzn_hidden_file_words_t hidden;
 };
 
 /* THE LINES HELD, sec 2006: the node's rows of every page shown, newest
@@ -605,12 +611,12 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 			continue;
 		}
 		a->words.insert(id_of(l), l->state == FZN_RPC_LINE_UNSENT ? QObject::tr("This line was taken back.")
-		                                                          : content_words(l->text, l->text_len));
+		                                                          : content_words(l->text, l->text_len, a->hidden));
 	}
 	/* A LINE QUOTED BY A REPLY IS QUOTED AS IT NOW READS. */
 	for (const fzn_rpc_inbox_entry_t *l : oldest_first)
 		if (const about_lines::edit *e = edit_for(l, *a))
-			a->words.insert(id_of(l), content_words(e->words.constData(), (size_t)e->words.size()));
+			a->words.insert(id_of(l), content_words(e->words.constData(), (size_t)e->words.size(), a->hidden));
 }
 
 /* A LINE'S WORDS, a reply's with the start of the line it answers, and the
@@ -628,15 +634,15 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 		said = QObject::tr("This line was taken back.");
 	else if (fzn_message_reply_parse(l->text, l->text_len, id, &at)) {
 		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id)).simplified();
-		const QString body = edited ? content_words(edited->words.constData(), (size_t)edited->words.size())
-		                            : content_words(l->text + at, l->text_len - at);
+		const QString body = edited ? content_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden)
+		                            : content_words(l->text + at, l->text_len - at, a.hidden);
 		said = to.isEmpty() ? QObject::tr("(in reply to a line not shown) %1").arg(body)
 		                    : QObject::tr("(in reply to \"%1\") %2")
 		                              .arg(to.size() > 40 ? to.left(39) + QChar(0x2026) : to, body);
 	} else if (edited) {
-		said = content_words(edited->words.constData(), (size_t)edited->words.size());
+		said = content_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden);
 	} else {
-		said = content_words(l->text, l->text_len);
+		said = content_words(l->text, l->text_len, a.hidden);
 	}
 	/* CHANGED BY ITS WRITER, sec 1783, and said so. */
 	if (edited)
@@ -1239,6 +1245,7 @@ void fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	about_lines about;
 	QByteArray to, reaction;
 
+	about.hidden = m_hidden_file_words;
 	gather_held(m_held->lines, group, &about);
 	m_lines->clear();
 	for (int i = m_held->lines.size(); i-- > 0;) {
@@ -3080,6 +3087,7 @@ bool fzn_conversation_view::show_older()
 	uint8_t quoted[FZN_MESSAGE_ID_LEN];
 	size_t at = 0;
 
+	about.hidden = m_hidden_file_words;
 	gather_held(m_held->lines, group, &about);
 	/* THE ROWS SHOWN ALREADY that quote a line of this page, or name one,
 	 * said again: theirs was "a line not shown". */
@@ -4191,10 +4199,21 @@ bool fzn_conversation_view::send_after(const QString &conversation, const QStrin
 	if (!m_sending->running() && m_to_send.isEmpty() && m_waiting.isEmpty())
 		return send_file_to(conversation, path);
 	m_waiting.append(qMakePair(conversation, path));
+	if (m_waiting_told)
+		m_waiting_told();
 	/* SAID, and so told the host's log. */
 	m_notice->say(tr("%1 will be sent after the file being sent.").arg(qtkit_picked_name(path)));
 	send_waiting();
 	return true;
+}
+
+QList<QPair<QString, QString>> fzn_conversation_view::waiting() const { return m_waiting; }
+
+void fzn_conversation_view::on_waiting_changed(std::function<void()> told) { m_waiting_told = std::move(told); }
+
+void fzn_conversation_view::set_hidden_file_words(std::function<QString(const QString &, quint64)> words)
+{
+	m_hidden_file_words = std::move(words);
 }
 
 /* THE NEXT THAT WAITS, once nothing is being sent and no batch is left. */
@@ -4214,6 +4233,8 @@ void fzn_conversation_view::send_waiting()
 		return;
 	}
 	const QPair<QString, QString> next = m_waiting.takeFirst();
+	if (m_waiting_told)
+		m_waiting_told();
 	(void)send_file_to(next.first, next.second);
 	send_waiting();
 }

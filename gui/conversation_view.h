@@ -101,6 +101,20 @@ public:
 	 * what comes to the conversation open at the ask. Whether it asked. */
 	void on_take_photo(std::function<void(std::function<void(const QString &path)> taken)> take);
 	bool take_photo();
+	/* WHAT WAITS TO BE SENT, sec 2089: a photo taken or a recording made
+	 * while another file was being sent (sec 2071), oldest first, each as
+	 * the conversation it goes to (NAME or @GROUP) and the file's path --
+	 * so a host shows it, or holds its window open, without guessing.
+	 * `told` is called each time one is added or goes. */
+	QList<QPair<QString, QString>> waiting() const;
+	void on_waiting_changed(std::function<void()> told);
+	/* A FILE NOT TO BE HAD, sec 2089 -- one whose name holds a sign that
+	 * hides (sec 2071): its line says "a file, not to be had: its name holds
+	 * signs that do not show" unless the host gives its own words here, from
+	 * the name with each such sign written as `<U+XXXX>` and the size
+	 * claimed; empty words keep fuzznet's. Read when the lines are next drawn
+	 * (`open`, `refresh`). */
+	void set_hidden_file_words(std::function<QString(const QString &name_shown, quint64 size)> words);
 	bool save_file(const QByteArray &ref, const QString &where);
 	/* A FILE OPENED OR SHARED BY ANOTHER PROGRAM, sec 1991 -- "Open" and
 	 * "Share with an app..." in a file line's menu, and a host's Files page
@@ -492,6 +506,8 @@ private:
 	/* MADE HERE WHILE ANOTHER FILE WENT -- a photo, a recording -- each
 	 * with its conversation, sent in turn after it (sec 2071). */
 	QList<QPair<QString, QString>> m_waiting;
+	std::function<void()> m_waiting_told;
+	std::function<QString(const QString &, quint64)> m_hidden_file_words;
 	bool m_waiting_look = false;
 	bool send_after(const QString &conversation, const QString &path);
 	void send_waiting();

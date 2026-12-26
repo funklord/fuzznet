@@ -17,7 +17,9 @@ static const char SCHEME[] = "fzn:file/";
 static const char FZP_SCHEME[] = "fzp:file/";
 #define SCHEME_LEN (sizeof(SCHEME) - 1u)
 
-static int name_carried(const char *name, size_t len)
+/* THE NAME'S SHAPE, all a reference asks of it but that nothing in it
+ * hides (sec 2071). */
+static int name_shaped(const char *name, size_t len)
 {
 	size_t i;
 
@@ -31,10 +33,15 @@ static int name_carried(const char *name, size_t len)
 			return 0;
 	}
 	/* DRAWABLE, sec 1822: C1 and malformed UTF-8 too, which a terminal acts
-	 * on. AND SHOWN AS IT IS, sec 2071: nothing that turns the direction of
-	 * writing or draws nothing, which could show "fdp.xbap" as "pabx.pdf". */
-	return fzn_text_drawable((const unsigned char *)name, len)
-	       && !fzn_text_hides((const unsigned char *)name, len);
+	 * on. */
+	return fzn_text_drawable((const unsigned char *)name, len);
+}
+
+/* AND SHOWN AS IT IS, sec 2071: nothing that turns the direction of writing
+ * or draws nothing, which could show "fdp.xbap" as "pabx.pdf". */
+static int name_carried(const char *name, size_t len)
+{
+	return name_shaped(name, len) && !fzn_text_hides((const unsigned char *)name, len);
 }
 
 static int nibble(char c)
@@ -91,7 +98,9 @@ int fzn_attachment_format(const fzn_attachment_t *a, char *out, size_t cap, size
 	return 1;
 }
 
-int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out)
+/* THE REFERENCE READ, its name held to `name_carried`, or only to
+ * `name_shaped` where `hiding` -- which then says whether it hides. */
+static int parse(const char *text, size_t len, fzn_attachment_t *out, int *hiding)
 {
 	const char *p, *end, *digits;
 	uint64_t size = 0;
@@ -121,12 +130,57 @@ int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out)
 		return 0;
 	p++;
 	name_len = (size_t)(end - p);
-	if (!name_carried(p, name_len))
+	if (hiding ? !name_shaped(p, name_len) : !name_carried(p, name_len))
 		return 0;
+	if (hiding)
+		*hiding = fzn_text_hides((const unsigned char *)p, name_len);
 	out->size = size;
 	memcpy(out->name, p, name_len);
 	out->name[name_len] = '\0';
 	out->name_len = name_len;
+	return 1;
+}
+
+int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out)
+{
+	return parse(text, len, out, NULL);
+}
+
+int fzn_attachment_hidden(const char *text, size_t len, fzn_attachment_hidden_t *out)
+{
+	static fzn_attachment_t ref;
+	int hiding = 0;
+	size_t i = 0, o = 0;
+
+	if (!out || !parse(text, len, &ref, &hiding) || !hiding)
+		return 0;
+	memset(out, 0, sizeof(*out));
+	out->size = ref.size;
+	/* EACH SIGN THAT DRAWS NOTHING WRITTEN OUT, every one `fzn_cp_unseen`
+	 * names -- an emoji's joiner too, as this name is shown to be looked at,
+	 * not opened. Four bytes of room for each byte of the name: a two-byte
+	 * sign is the eight of `<U+00AD>`. */
+	while (i < ref.name_len) {
+		const size_t at = i;
+		const uint32_t c = fzn_text_next_cp((const unsigned char *)ref.name, ref.name_len, &i);
+
+		if (fzn_cp_unseen(c)) {
+			char sign[12];
+			int n = snprintf(sign, sizeof(sign), "<U+%04X>", (unsigned)c);
+
+			if (n < 0 || o + (size_t)n > FZN_ATTACHMENT_NAME_SHOWN_MAX)
+				return 0;
+			memcpy(out->name_shown + o, sign, (size_t)n);
+			o += (size_t)n;
+		} else {
+			if (o + (i - at) > FZN_ATTACHMENT_NAME_SHOWN_MAX)
+				return 0;
+			memcpy(out->name_shown + o, ref.name + at, i - at);
+			o += i - at;
+		}
+	}
+	out->name_shown[o] = '\0';
+	out->name_shown_len = o;
 	return 1;
 }
 

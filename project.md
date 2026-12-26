@@ -104042,3 +104042,68 @@ Rejected: leaving `journal.o` out of the node's objects when `FZN_CATALOG=0`.
 The daemon starts watchers from a host setting (sec 2083) and the call would
 need its own guard at each use; one guard in the one file that names the
 header keeps every build linking the same objects.
+
+## 2089. A file not to be had said as one, call-watch's lone caller quoted and who else rung said again, and what waits asked, 2026-12-26 {#hidden-file-said}
+
+Status:  settled 2026-12-26
+Decides: hidden-file-said
+
+Four from fuzzypickles, taking 4cd065f7 into their window.
+
+**A file not to be had was its raw reference.** Sec 2071 refuses a reference whose name holds a
+sign that turns the writing or draws nothing, and a refused reference is the words of its line --
+so the conversation and the chat list showed `fzn:file/<root>/<key>/10 report<U+202E>fdp.xbap`
+as it came, the sign in it drawn, and a host could say it no other way. **`fzn_attachment_hidden`**
+(`messages/attachment.h`) reads such a reference -- well formed in every way but the name's
+hiding -- for its size and the name with each sign written as `<U+XXXX>`; anything else, a
+reference that parses included, is not one. Both views say it "a file, not to be had: its name
+holds signs that do not show" (`gui/hidden_file_words.h`), in a reply's words too, and
+**`set_hidden_file_words`** on `fzn_conversation_view` and `fzn_conversations_view` lets a host
+give its own, from the written-out name and the size; empty words keep fuzznet's. It is still no
+file: nothing offers Get, Open or Save on it. The written-out name is all a host is given -- never
+the sign itself, which a host drawing it raw would draw again. Every sign `fzn_cp_unseen` names is
+written out, an emoji's joiner among them, since this name is shown to be looked at, not opened.
+
+**call-watch did not quote a lone caller.** Sec 2073 quoted the names after `also`, and sec 2037
+a group line's two, but a call of its own wrote its caller as it stood: a contact named "Bo also
+cy", nobody else rung, read as Bo with cy rung beside, and "Bo in Town" as Bo calling in Town.
+Every name on the line now goes through one rule, `watch_name`: in double quotes where it holds
+a space, is the word `also` or begins with `+`. A one-word name is written as before. `missed`
+lines too, which name the caller the same way.
+
+**Who else is rung, learnt after the ring, was never said.** The hub tells a member who else a
+call rings after its RING (sec 2054), and call-watch printed a call's ring line once, when it
+first saw it ringing: read between the two, the line ended at WHO and the rest was never said.
+**`ringing ID also NAME... [+N]`** is a new line, printed where who else a call ringing in rings,
+as `others_words` says it, is not what that call's `ring` line or its last `ringing` line said:
+the whole of them as they stand, not what was added, so a reader replaces what it showed. Nothing
+where nobody else is rung any more. A reader of `ring` lines reads them as before; one that knows
+no `ringing` line passes over it, as it would a line from after it.
+
+**What waits to be sent could not be asked.** Sec 2071's list of a photo or a recording made
+while a file was being sent (`m_waiting`) was the view's alone. **`waiting()`** gives it, oldest
+first, each as the conversation it goes to and the file's path, and **`on_waiting_changed`** is
+called each time one is added or goes. A callback, as the view's others are: it has no Q_OBJECT.
+
+**Tests**, each failing with its fix taken out (the library and GUI ones call what master did
+not have, so by their sabotage entries below): `attachment_test`, a reference refused for
+U+202E read as one with its sign written out, a soft hyphen as `<U+00AD>`, a name of 32 of
+them filling its room, and a reference that parses, or is wrong besides, said as none. `conversation_view_test`: dan's file
+named `report<U+202E>fdp.xbap` said as not to be had and not fetched, a host's words given the
+name and size, empty words keeping fuzznet's; a photo taken while a file goes listed by
+`waiting()` with its conversation and told once as it waits and once as it goes.
+`conversations_view_test`: bob's newest such a file, alone and in a reply, and in a host's words.
+`tool/live_group_call.py` a, run on the faults build with **`FZN_TUNE_OTHERS_LATE_MS=3000`**,
+which holds who else is rung from the last rung until 3 s after it first says it rings: C, who
+knows A as "ada also bea", says `ring ID audio "ada also bea"` and then `ringing ID also +1`. With
+the CLI as it was, C says `ring ID audio ada also bea` and nothing more. The script now runs on
+`faults/fuzznetd`, the tune read by that build alone.
+
+**Sabotage:** `attachment-hidden-unread`, `conversation-hidden-file-raw`,
+`conversations-hidden-file-raw`, `conversations-hidden-reply-raw`, `hidden-file-host-words-unasked`,
+`conversation-waiting-unasked`, `conversation-waiting-added-untold`,
+`conversation-waiting-gone-untold` (the unit and GUI tests), `call-watch-lone-caller-unquoted`,
+`call-watch-ringing-unsaid` (live_group_call a), each applied by hand and caught.
+`call-watch-others-unsaid`, `hub-others-unsaid`, `attachment-name-terminal-codes` and
+`attachment-name-hiding-read` re-aimed at the lines as they now stand. fuzzypickles is told by
+the integrator.

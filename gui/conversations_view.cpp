@@ -14,6 +14,7 @@
 
 #include "rpc_ask.h"
 #include "voice_words.h"
+#include "hidden_file_words.h"
 
 extern "C" {
 #include "../messages/reply.h"
@@ -137,8 +138,9 @@ static QString when_words(uint32_t now, uint64_t ms)
 	                                 : at.toString(QStringLiteral("yyyy-MM-dd"));
 }
 
-/* WHAT THE NEWEST LINE SAYS, with who wrote it where that is not plain. */
-static QString line_words(const fzn_rpc_newest_entry_t *e)
+/* WHAT THE NEWEST LINE SAYS, with who wrote it where that is not plain;
+ * a file not to be had in `hidden`'s words (sec 2089). */
+static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file_words_t &hidden)
 {
 	QString what;
 	switch ((fzn_rpc_newest_kind_t)e->kind) {
@@ -166,9 +168,14 @@ static QString line_words(const fzn_rpc_newest_entry_t *e)
 		uint8_t id[FZN_MESSAGE_ID_LEN];
 		size_t at = 0, n = 0;
 
-		if (fzn_message_reply_parse(e->text, e->text_len, id, &at))
-			what = said(e->text + at, e->text_len - at);
-		else if (fzn_message_edit_parse(e->text, e->text_len, id, &at))
+		/* A FILE NOT TO BE HAD, sec 2089: refused for a name that hides, it
+		 * came as words and was shown as its raw reference. */
+		if (fzn_message_reply_parse(e->text, e->text_len, id, &at)) {
+			if (!fzn_hidden_file_said(e->text + at, e->text_len - at, hidden, &what))
+				what = said(e->text + at, e->text_len - at);
+		} else if (fzn_hidden_file_said(e->text, e->text_len, hidden, &what)) {
+			/* said */
+		} else if (fzn_message_edit_parse(e->text, e->text_len, id, &at))
 			what = QObject::tr("changed a line: %1").arg(said(e->text + at, e->text_len - at));
 		else if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &n))
 			what = n ? QObject::tr("reacted %1").arg(said(e->text + at, n)) : QObject::tr("took back a reaction");
@@ -570,6 +577,11 @@ void fzn_conversations_view::on_action(std::function<void(const QString &, const
 }
 
 void fzn_conversations_view::set_now(uint32_t utc_s) { m_now = utc_s; }
+
+void fzn_conversations_view::set_hidden_file_words(std::function<QString(const QString &, quint64)> words)
+{
+	m_hidden_file_words = std::move(words);
+}
 
 void fzn_conversations_view::set_badge(std::function<QString(const QString &, bool *)> badge)
 {
@@ -1038,7 +1050,7 @@ bool fzn_conversations_view::refresh()
 		row r;
 		r.name = name;
 		const QString shown_name = said(name.toUtf8().constData(), (size_t)name.toUtf8().size());
-		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e));
+		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e, m_hidden_file_words));
 		if (e->kind == FZN_RPC_NEWEST_NONE && !is_group && waiting.contains(key))
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("waiting for them to answer"));
 		r.name_len = shown_name.size();

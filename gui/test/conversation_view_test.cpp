@@ -1648,6 +1648,35 @@ int main(int argc, char **argv)
 		(void)d.open("dan");
 	}
 
+	/* A FILE NOT TO BE HAD, sec 2089 (fuzzypickles, taking 4cd065f7): its
+	 * name holds U+202E, so its reference is refused (sec 2071) -- it was
+	 * shown as the raw `fzn:file/...`. Said in words, a host's where it
+	 * gives them, from the name with the sign written out; never fetched.
+	 * Here, once dan's picture is drawn: a refresh before then read it
+	 * again, and that read wrote `last_file` under a save's check. */
+	{
+		snprintf(file_name, sizeof file_name, "%s", "report\xe2\x80\xae" "fdp.xbap");
+		CHECK(d.open("dan") && d.lines().value(0) == "23:48 dan: a file, not to be had: its name holds signs that do not show",
+		      "a file refused for a name that hides was not said as one not to be had");
+		d.select_line(0);
+		last_file[0] = '\0';
+		CHECK(!d.fetch() && !last_file[0], "a file refused for a name that hides was asked for");
+		QString given;
+		d.set_hidden_file_words([&given](const QString &name, quint64 size) {
+			given = QStringLiteral("%1 %2").arg(name).arg(size);
+			return QStringLiteral("held back: %1").arg(name);
+		});
+		CHECK(d.refresh() && d.lines().value(0) == "23:48 dan: held back: report<U+202E>fdp.xbap"
+		              && given == "report<U+202E>fdp.xbap 2500000",
+		      "a host's words for a file not to be had were not shown, or not given the name and size");
+		d.set_hidden_file_words([](const QString &, quint64) { return QString(); });
+		CHECK(d.refresh() && d.lines().value(0) == "23:48 dan: a file, not to be had: its name holds signs that do not show",
+		      "a host's empty words did not keep fuzznet's");
+		d.set_hidden_file_words(nullptr);
+		snprintf(file_name, sizeof file_name, "%s", "holiday.jpg");
+		CHECK(d.refresh() && d.lines().value(0) == "23:48 dan: a file: holiday.jpg, 2.4 MB", "fixture: dan's file back");
+	}
+
 	/* THE CONVERSATION WRITTEN OUT, sec 1991: to the place given, the node
 	 * writing it and the view saying how much; over a file there, through
 	 * a staged one the node writes new and copied out. */
@@ -3119,12 +3148,29 @@ int main(int argc, char **argv)
 			 * 20261225T1436Z): it waits, said, and goes after -- it was told
 			 * to wait and then was in no list. */
 			sent_names.clear();
+			/* AND ASKED BY THE HOST, sec 2089: what waits, in order, and told
+			 * each time it changes -- once as the photo waits, once as it goes. */
+			QStringList told;
+			f.on_waiting_changed([&f, &told]() {
+				QStringList now;
+				for (const QPair<QString, QString> &w : f.waiting())
+					now << w.first + " " + w.second.section(QLatin1Char('/'), -1);
+				told << now.join(",");
+			});
+			const bool none_before = f.waiting().isEmpty();
 			const bool sending = f.send_file(file("first.txt", "sent before the photo")) && f.working();
 			const bool waits = f.take_photo() && f.status() == "snap.txt will be sent after the file being sent.";
+			const QList<QPair<QString, QString>> waiting = f.waiting();
+			CHECK(none_before && waiting.size() == 1 && waiting.value(0).first == "bob"
+			              && waiting.value(0).second == snap && told == QStringList({ "bob snap.txt" }),
+			      "a photo waiting to be sent was not given to the host, or its change not told");
 			CHECK(sending && waits
 			              && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
 			              && sent_names == "first.txt snap.txt " && strstr(last_add, " snap.txt"),
 			      "a photo taken while a file was being sent was not sent after it");
+			CHECK(f.waiting().isEmpty() && told == QStringList({ "bob snap.txt", "" }),
+			      "a photo sent after the file was still said to wait, or its going not told");
+			f.on_waiting_changed(nullptr);
 			f.on_take_photo(nullptr);
 		}
 		/* A PHONE'S NAME PAST 64 BYTES (fuzzypickles' walk): sent under its

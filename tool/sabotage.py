@@ -60,6 +60,76 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"attachment-hidden-unread",
+		"messages/attachment.c",
+		"\tif (!out || !parse(text, len, &ref, &hiding) || !hiding)\n",
+		"\tif (!out || !parse(text, len, &ref, &hiding) || hiding)\n",
+		"a reference refused for a name that hides is not read as one; attachment_test -- sec 2089",
+	),
+	(
+		"conversation-hidden-file-raw",
+		"gui/conversation_view.cpp",
+		"\tif (fzn_hidden_file_said(text, len, hidden, &out))\n\t\treturn out;\n",
+		"",
+		"a file refused for a name that hides shows as its raw reference in the conversation; conversation_view_test -- sec 2089",
+	),
+	(
+		"conversations-hidden-file-raw",
+		"gui/conversations_view.cpp",
+		"} else if (fzn_hidden_file_said(e->text, e->text_len, hidden, &what)) {\n",
+		"} else if (false) {\n",
+		"a file refused for a name that hides shows as its raw reference in the chat list; conversations_view_test -- sec 2089",
+	),
+	(
+		"conversations-hidden-reply-raw",
+		"gui/conversations_view.cpp",
+		"\t\t\tif (!fzn_hidden_file_said(e->text + at, e->text_len - at, hidden, &what))\n",
+		"\t\t\tif (true)\n",
+		"a reply with a file refused for a name that hides shows the raw reference in the chat list; conversations_view_test -- sec 2089",
+	),
+	(
+		"hidden-file-host-words-unasked",
+		"gui/hidden_file_words.h",
+		"\t        host ? host(",
+		"\t        false ? host(",
+		"a host's words for a file not to be had are never asked; conversation_view_test, conversations_view_test -- sec 2089",
+	),
+	(
+		"conversation-waiting-unasked",
+		"gui/conversation_view.cpp",
+		"fzn_conversation_view::waiting() const { return m_waiting; }",
+		"fzn_conversation_view::waiting() const { return {}; }",
+		"a host asking what waits to be sent is told nothing; conversation_view_test -- sec 2089",
+	),
+	(
+		"conversation-waiting-added-untold",
+		"gui/conversation_view.cpp",
+		"\tm_waiting.append(qMakePair(conversation, path));\n\tif (m_waiting_told)\n\t\tm_waiting_told();\n",
+		"\tm_waiting.append(qMakePair(conversation, path));\n",
+		"a host is not told a photo waits to be sent; conversation_view_test -- sec 2089",
+	),
+	(
+		"conversation-waiting-gone-untold",
+		"gui/conversation_view.cpp",
+		"\tconst QPair<QString, QString> next = m_waiting.takeFirst();\n\tif (m_waiting_told)\n\t\tm_waiting_told();\n",
+		"\tconst QPair<QString, QString> next = m_waiting.takeFirst();\n",
+		"a host is not told a photo that waited has gone; conversation_view_test -- sec 2089",
+	),
+	(
+		"call-watch-lone-caller-unquoted",
+		"cli/node_cli.c",
+		"name[0] ? watch_name(name, quoted_name, sizeof quoted_name) : \"\");\n",
+		"name);\n",
+		"call-watch writes a lone caller \"ada also bea\" unquoted, read as ada with bea rung; live_group_call a only -- sec 2089",
+	),
+	(
+		"call-watch-ringing-unsaid",
+		"cli/node_cli.c",
+		"\tif (!now[0] || strcmp(now, said) == 0) return;\n",
+		"\treturn;\n",
+		"call-watch never says who else is rung where it is learnt after the ring; live_group_call a only -- sec 2089",
+	),
+	(
 		"rpc-group-id-text-refused",
 		"local/rpc.c",
 		"\tif (!group_len || (!by_id && group_len > FZN_RPC_PEER_NAME_MAX)) return encode_failed(c);\n",
@@ -76,7 +146,7 @@ SABOTAGES = [
 	(
 		"call-watch-others-unsaid",
 		"cli/node_cli.c",
-		"audio\", who, others);\n",
+		"audio\", who, said);\n",
 		"audio\", who, \"\");\n",
 		"call-watch's ring line says nobody else rung; live_group_call a only -- sec 2073",
 	),
@@ -27932,8 +28002,8 @@ SABOTAGES = [
 	(
 		"attachment-name-terminal-codes",
 		"messages/attachment.c",
-		"\treturn fzn_text_drawable((const unsigned char *)name, len)\n",
-		"\treturn 1\n",
+		"\treturn fzn_text_drawable((const unsigned char *)name, len);\n",
+		"\treturn 1;\n",
 		"a sender names a picture with U+009D and a reader's terminal runs what follows -- sec 1822",
 	),
 	(
@@ -36522,7 +36592,7 @@ SABOTAGES = [
 	(
 		"hub-others-unsaid",
 		"node/daemon.c",
-		"\t\t\t\tlive_say_others(k, m);\n",
+		"\t\t\t\tlive_say_others(k, m, now_ms);\n",
 		"",
 		"a call of several tells nobody rung who else it rings; make livecheck's live_group_call a -- sec 2054",
 	),
@@ -38111,8 +38181,8 @@ SABOTAGES = [
 	(
 		"attachment-name-hiding-read",
 		"messages/attachment.c",
-		"\treturn fzn_text_drawable((const unsigned char *)name, len)\n\t       && !fzn_text_hides((const unsigned char *)name, len);\n",
-		"\treturn fzn_text_drawable((const unsigned char *)name, len);\n",
+		"\treturn name_shaped(name, len) && !fzn_text_hides((const unsigned char *)name, len);\n",
+		"\treturn name_shaped(name, len);\n",
 		"a file's name turned round by U+202E, \"fdp.xbap\" shown as \"pabx.pdf\" beside Open, is read; attachment_test -- sec 2071",
 	),
 	(

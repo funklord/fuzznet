@@ -158,6 +158,12 @@ public:
 	 * empty for none, and `*stale` set where it should be dimmed. Read at
 	 * each refresh. */
 	void set_badge(std::function<QString(const QString &name, bool *stale)> badge);
+	/* A FILE NOT TO BE HAD, sec 2089 -- one whose name holds a sign that
+	 * hides (sec 2071): a row says "a file, not to be had: its name holds
+	 * signs that do not show" unless the host gives its own words here,
+	 * from the name with each such sign written as `<U+XXXX>` and the size
+	 * claimed; empty words keep fuzznet's. Read at each refresh. */
+	void set_hidden_file_words(std::function<QString(const QString &name_shown, quint64 size)> words);
 	/* WHY A ROW'S ACTION CANNOT BE TAKEN, where it is offered disabled --
 	 * empty where it can. As `actions` last offered it. */
 	QString refused(const QString &action) const;
@@ -230,6 +236,7 @@ private:
 	 * when the node could not say. */
 	bool callable(const QString &group, QStringList *who);
 	std::function<QString(const QString &, bool *)> m_badge;
+	std::function<QString(const QString &, quint64)> m_hidden_file_words;
 	/* Each action `actions` offered disabled, with why. */
 	QHash<QString, QString> m_refused;
 
