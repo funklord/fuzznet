@@ -9811,6 +9811,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 500 python3 tool/live_memory.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN ESTATE'S ROUND BY SUMS, ITS ROOT'S HOST IN TURNS, sec 2075.
 	@TMPDIR=/dev/shm timeout 700 python3 tool/live_estate_sums.py $(BUILD_DIR)/faults/fuzznetd
+	@# EMPTYING THE TRASH IN AN ESTATE OF FORTY, past a purge's 32 hosts, sec 2088.
+	@TMPDIR=/dev/shm timeout 1900 python3 tool/live_purge_wide.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CLOSED SEGMENT OF 96 MiB PACKED while `status` is answered, sec 2085.

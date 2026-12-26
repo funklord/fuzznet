@@ -4950,6 +4950,7 @@ static void test_members_join_the_admitted_set(void)
 	/* AN ESTATE OF A THOUSAND HOSTS, sec 2074, each named twice. */
 	static uint8_t keys[2000u][FZN_PUBKEY_LEN];
 	size_t i;
+	int all = 1;
 
 	setup(1);
 	memset(keys[0], 0x71, FZN_PUBKEY_LEN);
@@ -4980,6 +4981,20 @@ static void test_members_join_the_admitted_set(void)
 	              && admits(keys[10]) && admits(keys[14]) && !admits(keys[9])
 	              && !admits(keys[15]) && notes.admitted_count == 7u,
 	      "and the next round's five replace them");
+	/* AN ESTATE OF A THOUSAND, sec 2088: every member admitted, where 80
+	 * at most once were and the notes of the rest refused. */
+	for (i = 0; i < 1000u; i++) {
+		memset(keys[i], 0x80, FZN_PUBKEY_LEN);
+		keys[i][0] = (uint8_t)(i >> 8);
+		keys[i][1] = (uint8_t)i;
+	}
+	CHECK(fzn_node_notes_admit_members(&notes, (const uint8_t (*)[FZN_PUBKEY_LEN])keys, 1000u)
+	                      == 1000u
+	              && admits(SELF) && admits(PEER),
+	      "a thousand members are admitted, and the node's own set is kept");
+	for (i = 0; i < 1000u && all; i++)
+		all = admits(keys[i]);
+	CHECK(all, "every one of the thousand");
 }
 
 /* PUSHED TEXTS, sec 448: one node in the test is both ends, so the fake
@@ -5549,6 +5564,56 @@ static void test_unpaired_partner(void)
 	CHECK(ask(line) == FZN_REPLY_ERROR, "and the note is gone");
 }
 
+/* EMPTYING THE TRASH IN AN ESTATE OF MANY HOSTS, sec 2088: a hundred
+ * members, each a partner, every one pinned. A purge once pinned 32 hosts
+ * at most, and the node admitted 80, so this was refused MALFORMED. */
+static void test_empty_trash_among_many(void)
+{
+	static uint8_t keys[100][FZN_PUBKEY_LEN];
+	uint8_t query[FZN_NOTES_SYNC_PURGES_QUERY_LEN] = { FZN_CMD_NOTES,
+		                                           FZN_NOTES_SYNC_PURGES_QUERY };
+	uint8_t out[FZN_NOTES_SYNC_REPLY_MAX];
+	char b[65], line[200];
+	size_t i, asked = 0, answered = 0;
+	int ok = 1;
+
+	setup(0);
+	for (i = 0; i < 100u; i++) {
+		memset(keys[i], 0x3c, FZN_PUBKEY_LEN);
+		keys[i][0] = (uint8_t)i;
+	}
+	CHECK(fzn_node_notes_admit_members(&notes, (const uint8_t (*)[FZN_PUBKEY_LEN])keys, 100u)
+	              == 100u,
+	      "fixture: a hundred members admitted");
+	for (i = 0; i < 100u && ok; i++)
+		ok = fzn_node_notes_remote(&notes, keys[i], 0, query, sizeof(query), out, sizeof(out)) > 0u;
+	CHECK(ok, "fixture: each asks for this node's purges, and so is a partner");
+	CHECK(ask("add note top bin") == FZN_REPLY_OK, "fixture: a note to bin");
+	take_id(b);
+	snprintf(line, sizeof(line), "set note %s trash", b);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: it is trashed");
+	CHECK(ask("remove note trash") == FZN_REPLY_OK && !strcmp(detail_of(), "1 1"),
+	      "emptying the trash among a hundred partners queues the purge");
+	{
+		uint8_t id[FZN_TREE_ID_LEN];
+
+		for (i = 0; i < FZN_TREE_ID_LEN; i++) {
+			unsigned v = 0;
+
+			(void)sscanf(b + (2u * i), "%2x", &v);
+			id[i] = (uint8_t)v;
+		}
+		CHECK(fzn_notes_purge_counts(&notes.store, id, &asked, &answered) == FZN_NOTES_OK
+		              && asked == 100u && answered == 0u
+		              && fzn_notes_purge_pins(&notes.store, id, keys[99]),
+		      "pinned to every one of them");
+	}
+	CHECK(fzn_node_notes_remote(&notes, keys[99], 0, query, sizeof(query), out, sizeof(out))
+	                      == FZN_NOTES_SYNC_LIST_HEAD_LEN + FZN_TREE_ID_LEN
+	              && out[2] == 1u,
+	      "and the hundredth is told of it when it asks");
+}
+
 /* A PARTNER SEEN WHILE THE CLOCK READ YEARS AHEAD, sec 470: once the clock
  * is set back it ages from the new time, rather than being pinned until the
  * clock catches up -- the shape of fuzzypickles' sec 156 defect. */
@@ -5797,6 +5862,7 @@ int main(void)
 	test_the_title_cache();
 	test_writes_mark_fresh();
 	test_unpaired_partner();
+	test_empty_trash_among_many();
 	test_a_partner_seen_in_the_future_ages_from_now();
 	test_search();
 

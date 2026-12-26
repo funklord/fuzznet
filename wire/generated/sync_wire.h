@@ -1648,9 +1648,9 @@ situ_err_t fzn_sync_wire_fzn_notes_sync_purges_check(situ_view_t view, uint32_t 
 
 /* ---- struct fzn_notes_sync_writers_query ---- */
 
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_QUERY_SIZE_FIXED 2u
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_QUERY_SIZE_MIN   2u
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_QUERY_SIZE_MAX   2u
+#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_QUERY_SIZE_FIXED 6u
+#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_QUERY_SIZE_MIN   6u
+#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_QUERY_SIZE_MAX   6u
 
 /* INVALIDATION: nothing invalidates a fzn_notes_sync_writers_query view.
  * Every member has a fixed size, so no write can move another.
@@ -1695,6 +1695,18 @@ static inline fzn_sync_wire_fzn_notes_sync_type_t fzn_sync_wire_fzn_notes_sync_w
 static inline void fzn_sync_wire_fzn_notes_sync_writers_query_type_set(situ_view_t view, fzn_sync_wire_fzn_notes_sync_type_t value)
 {
 	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_notes_sync_writers_query.from : u32  at AbsoluteStatic(0x02)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_sync_wire_fzn_notes_sync_writers_query_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 2u));
+}
+static inline void fzn_sync_wire_fzn_notes_sync_writers_query_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 2u, (uint32_t)value);
 }
 
 /** How many bytes a whole `fzn_notes_sync_writers_query` needs, given `have` of them.
@@ -1785,8 +1797,8 @@ situ_err_t fzn_sync_wire_fzn_notes_sync_writer_check(situ_view_t view, uint32_t 
 
 /* ---- struct fzn_notes_sync_writers ---- */
 
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_SIZE_MIN   3u
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_SIZE_MAX   2051u
+#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_SIZE_MIN   12u
+#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_SIZE_MAX   2097132u
 
 /* INVALIDATION: a fzn_notes_sync_writers view, and every view derived from
  * it, is invalidated by writing `count` -- those decide where the
@@ -1846,35 +1858,53 @@ static inline void fzn_sync_wire_fzn_notes_sync_writers_type_set(situ_view_t vie
 	(situ_base(view))[1u] = (uint8_t)value;
 }
 
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_COUNT_VALUE_MAX 64u
-
-/** fzn_notes_sync_writers.count : u8  at AbsoluteStatic(0x02)
- * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+/** fzn_notes_sync_writers.total : u32  at AbsoluteStatic(0x02)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
-static inline uint8_t fzn_sync_wire_fzn_notes_sync_writers_count_get(situ_view_t view)
+static inline uint32_t fzn_sync_wire_fzn_notes_sync_writers_total_get(situ_view_t view)
 {
-	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+	return (uint32_t)(situ_get_be32(situ_base(view) + 2u));
 }
-static inline uint8_t *fzn_sync_wire_fzn_notes_sync_writers_count_ptr(situ_view_t view)
+static inline void fzn_sync_wire_fzn_notes_sync_writers_total_set(situ_view_t view, uint32_t value)
 {
-	return (uint8_t *)(situ_base(view) + 2u);
+	situ_put_be32(situ_base(view) + 2u, (uint32_t)value);
+}
+
+/** fzn_notes_sync_writers.from : u32  at AbsoluteStatic(0x06)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_sync_wire_fzn_notes_sync_writers_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 6u));
+}
+static inline void fzn_sync_wire_fzn_notes_sync_writers_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 6u, (uint32_t)value);
+}
+
+/** fzn_notes_sync_writers.count : u16  at AbsoluteStatic(0x0A)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_sync_wire_fzn_notes_sync_writers_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 10u));
 }
 /* No plain setter: `count` decides where later members
  * start, so writing it must invalidate outstanding views. Use
  * fzn_sync_wire_fzn_notes_sync_writers_count_set(),
  * which takes the message and bumps its generation. */
 
-/** fzn_notes_sync_writers.writers : fzn_notes_sync_writer  at AbsoluteStatic(0x03)
- * size=Bounded(0, 2048) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+/** fzn_notes_sync_writers.writers : fzn_notes_sync_writer  at AbsoluteStatic(0x0C)
+ * size=Bounded(0, 2097120) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
 static inline uint32_t fzn_sync_wire_fzn_notes_sync_writers_writers_count(situ_view_t view)
 {
-	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]));
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 10u)));
 }
 static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_writers_at(situ_view_t view, uint32_t index, situ_view_t *out)
 {
 	const uint32_t stride = FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITER_SIZE_FIXED;
-	const uint32_t base   = 3u;
+	const uint32_t base   = 12u;
 
 	if (index >= fzn_sync_wire_fzn_notes_sync_writers_writers_count(view)) {
 		return SITU_ERR_BOUNDS;
@@ -1894,8 +1924,8 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_writers_at(situ_vi
  */
 static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 3u;
-	uint32_t pos = 3u;
+	uint32_t at = 12u;
+	uint32_t pos = 12u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -1912,7 +1942,7 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_required(const uin
 		return SITU_ERR_TRUNCATED;
 	}
 	{
-		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[2u])), 32u);
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 10u))), 32u);
 
 		at = situ_need_u32(at, len);
 	}
@@ -1926,9 +1956,9 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_required(const uin
  * views. In a SITU_CHECKED build a stale view is then caught on
  * use; in a release build the check compiles out.
  */
-static inline void fzn_sync_wire_fzn_notes_sync_writers_count_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+static inline void fzn_sync_wire_fzn_notes_sync_writers_count_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
 {
-	(situ_base(view))[2u] = (uint8_t)value;
+	situ_put_be16(situ_base(view) + 10u, (uint16_t)value);
 	situ_msg_touch(msg);
 }
 
@@ -1948,8 +1978,7 @@ situ_err_t fzn_sync_wire_fzn_notes_sync_writers_validate(situ_view_t view);
 situ_err_t fzn_sync_wire_fzn_notes_sync_writers_check(situ_view_t view, uint32_t *which);
 #define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_VERSION_CHECK 0u
 #define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_TYPE_CHECK 1u
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_COUNT_CHECK 2u
-#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_WRITERS_CHECK 3u
+#define FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_WRITERS_CHECK 2u
 
 /* ---- struct fzn_notes_sync_text_push ---- */
 

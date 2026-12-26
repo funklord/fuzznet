@@ -104567,6 +104567,139 @@ twice, once each beside the node's own set, and the next round's five replace th
 `test_a_stream_found_through_the_index`, beside two hundred streams; `reach_test` `test_room`.
 `make scale-gate` counts the refusals. Sabotage, each applied by hand and caught:
 `notes-writers-past-eighty`, `notes-writers-twice` (notes_test), `members-pull-never-grows`
-(admin_test), `journal-stream-found-by-scan` (node_journal_test), `reach-top-not-raised`
+(admin_test; `members-pull-grows` of sec 2088 since), `journal-stream-found-by-scan` (node_journal_test), `reach-top-not-raised`
 (reach_test), `round-members-not-grown` (scale-gate's refusal count). `reach-room-moves-nothing`
 went at integration, the same fault as sec 2066's `reach-grown-loses-its-ways`, repointed.
+
+## 2088. Emptying the trash, and a share's writers, in an estate of a thousand hosts, 2026-12-26 {#purge-wide}
+
+Status:  settled 2026-12-26
+Decides: purge-wide
+
+The holder's goal is estates of hundreds of machines and about a thousand hosts, with no
+arbitrary caps. Emptying the trash failed MALFORMED in any estate of more than 32 hosts: a
+purge pinned its hosts in one row (sec 427) counting them in a u8 of at most
+`FZN_NOTES_PURGE_ASK_MAX`, 32, and `fzn_notes_purge_add` refused a set past it. The note
+stayed trashed for good and the person was told only that the request was malformed. Beside
+it, four more caps an estate of a thousand overflows:
+
+- **a share's writers**, `FZN_NOTES_SYNC_WRITERS_MAX` 64 (sec 437): the WRITERS answer was a
+  u8 count of at most 64 in one reply, and a share written by more was not answered at all,
+  so its recipient pulled nothing;
+- **the node's admitted writers**, `FZN_NODE_NOTES_WRITERS` 80 (`node/notes.h`): the members
+  past it were not admitted, and every note they wrote was refused DENIED;
+- **the partners an emptying pins**, listed into room for 80, so an emptying beside more
+  refused "the partners would not list";
+- **the members a round's pull proves** (`node/members.h`), into room for 80, the rest counted
+  refused.
+
+### The purge grown to the estate
+
+A purge is now a **head** under the note's id (`fzn_persist_note_purge_head_body`, tag 34 in
+slot 19): when it was queued and last asked, a u32 count of hosts and a u32 count of answers.
+Its hosts, deduplicated and **in key order**, are in **pieces of 16**
+(`fzn_persist_note_purge_hosts_body`, tag 35) in a new slot, `FZN_PERSIST_NOTE_PURGE_HOSTS`
+82 (81 on its branch; renumbered at integration, 81 being sec 2068's `FZN_PERSIST_RULE_LOAD`),
+each under a hash of a domain word, the note's id and the piece's number. So no row grows
+with the estate (a piece is 530 bytes, under the persist cache's 4096 and every test
+fixture's row), an answer rewrites one piece and the head, and a host is found among a
+thousand by halving over the pieces, about six reads (`fzn_notes_purge_pins`, which
+`answer_purges` and `purges_next_own` ask instead of reading every purge whole).
+`fzn_notes_purge_counts` reads the head alone; `fzn_notes_purge_pending` reads the head
+alone; `fzn_notes_purge_get` reads every piece into a set grown to it
+(`fzn_notes_purge_t` holds pointers now: zeroed before its first read, let go by
+`fzn_notes_purge_free`). The new slot is named wherever slots are: the core and rank
+tables, the handover (own), `fuzznet`'s store printer and the GUI's store view.
+
+**The order of writes**: pieces, then the head, so a crash leaves pieces no head names (the
+next purge of the note overwrites them) and never a head naming pieces not written; dropping
+it, the head first, then its pieces, so a crash leaves a stray piece and never a head that
+cannot read -- which would be a purge pending for ever. An answer writes its piece, then the
+head's count, so a crash leaves the count one short, never over; `fzn_notes_purge_due`, each
+round's re-ask, counts the answers again from the pieces and writes the head, so a short
+count mends within a round. The count is what `purges_next_own` finishes an all-answered
+purge by.
+
+**The old row still reads** (tag 19, a u8 count of at most 32): `head_read` tells the two by
+the tag, and the old set is held in memory, sorted, until its first change -- an answer, a
+due round's stamp, a release -- writes it in the grown form. Nothing is rewritten at read,
+so a follower, which writes nothing, reads either.
+
+Rejected: **one row of 33 bytes a host** (33 kB at a thousand), whose size a load cannot know
+before it reads it -- the backend's `load` answers 0 for absent and for too small alike, and
+`pending`, asked for every note listed, would have needed a walk of the slot for each miss;
+and every answer would rewrite the whole set. **Pieces in slot 19 itself** under derived
+subjects: every listing of purges (`list`, `due`, `release`, the queue's FULL count) would
+then have had to skip them.
+
+### A share's writers a page at a time
+
+`writers_query` carries a u32 `from`; `writers` a u32 total, a u32 first and a u16 count
+(`notes/sync_wire.situ`, as the index pages). The server names the distinct writers sorted,
+from a list grown to the claims it offers (sorted and made unique, where a quadratic search
+of a fixed 64 was), as many as fit the reply; the puller takes a page only from the first it
+has not got, refuses one past its total or an empty one with writers left (asked for ever
+otherwise), and grows `fzn_notes_pulling_t`'s writers as pages come. A share whose writers
+change between pages is taken as its pages said: a writer missed is refused this pull and
+named the next. The wire changed in place (sec 924); a peer from before answers the new
+query with nothing, as it would have answered a share of more than 64.
+
+### The node's sets grown
+
+`fzn_node_notes_t`'s `admitted` and `pulls` are on the heap, grown to the members a round
+admits; the set it outgrows is **kept, not freed**, until `fzn_node_notes_free`: a purge or a
+pull awaited over the loop (sec 636) holds a copy of the policy naming it. Each is twice the
+last, so all kept come to less than the set. Emptying the trash walks every partner
+(`fzn_notes_partners_all`, through `fzn_persist_each`) into room grown to them. The daemon's
+writer keys, the members the last round proved and each round talk's members are grown the
+same way. **Integrated with sec 2074**, which grew the same sets on another branch: one design
+each is kept. The admitted set is sec 2074's -- members each once by sorting, SIZE_MAX and the
+set kept on no memory -- grown by `writers_room` as here, a new set with the old one kept in
+`outgrown` (at most 48), never reallocated under a policy in flight. The members pull grows
+by sec 2074's `fzn_node_members_pull_grow`, which serves sec 2075's pull by sums too; this
+branch's `fzn_node_members_pull_begin_grown` went, its test calling begin and grow. The
+trash's partners are listed by `fzn_notes_partners_all` here, where sec 2074 doubled a table
+to 65,536.
+
+### Tested
+
+`notes_store_test` `test_purge_wide`: emptying the trash with a thousand hosts (two named
+twice) queues one purge pinned to each once, held as a head and 63 pieces; 999 answers leave
+it waiting with every answer kept, the last completes it, and finishing leaves no piece; a
+second purge of a thousand silent hosts is released whole (sec 472). An old row of three
+hosts, B answered, reads with its stamps and its answer, pins the two left, is written in the
+grown form by the next answer, and completes. **At master it fails** eight checks: the
+emptying is MALFORMED. `notes_sync_test` `test_share_wide`: a share written by a thousand
+members and A, named a page at a time, pulled whole by B with every note admitted; **at
+master** the sharer does not answer and B pulls nothing (two checks). Its tables now carry
+their own size and find rows through buckets (a walk of every row for every load made this
+case take a minute). `notes_test`: a thousand members admitted where 79 were; emptying the
+trash among a hundred partners queues a purge pinned to all of them, and the hundredth is told
+of it. `admin_test`: a members pull begun with room for one grows to hold both members.
+`tool/live_purge_wide.py` (`make livecheck-faults`, about ten minutes on the NAS under
+test-run): forty hosts in one estate, each joined by an invite of its own, a note every host
+holds, and once more than 32 have asked N for its purges (their rows in N's store), N trashes
+the note and empties its trash: "ok 1 1", the purge pinned to its 39 partners in 3 pieces,
+and the note gone from all forty, no purge row or piece left. **At master it fails**: N,
+among 39 partners, answers `malformed malformed`. Each host's port is taken as it starts,
+below the ephemeral range: two runs in three had a port of a host not yet started taken by
+the other daemons' client sockets, a round's siblings each.
+
+Sabotage: ten entries, each applied by hand and caught -- `purge-wide-*` (an old row not
+read, an answer not counted, the halving turned the wrong way, a finished purge's pieces left,
+a host that answered still pinned) by `notes_store_test`; `writers-paged-*` (no next page, a
+page from anywhere taken, a page past the reply) by `notes_sync_test`, the second only once
+its case kept the rest of the sharer honest; `node-notes-admits-all-members` by `notes_test`
+(a write past the room, which crashed it; dropped at integration with the code it named, sec
+2074's `notes-writers-past-eighty` holding the same place); `members-pull-grows` by
+`admin_test`, which replaced sec 2074's `members-pull-never-grows` at the same line. Eight
+entries whose code moved were spelled again and are caught as before.
+
+### What is left
+
+- `FZN_NOTES_PURGE_MAX`, 32 purges queued at once: a trash of more notes is FULL until some
+  finish (sec 484 says so to the person). It is a count of notes, not of hosts, and was left.
+- `FZN_NOTE_BASES_MAX`, 16 bases of a version: a note changed apart on more than 16 hosts at
+  once. Left as a note's shape, not an estate's.
+- The daemon's `FZND_PULL_TARGETS_MAX` and `FZND_SIBLING_TARGETS_MAX`, 8 each, are a round's
+  turn (sec 964), not a cap on the estate.

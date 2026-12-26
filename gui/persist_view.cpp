@@ -55,6 +55,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("note record");
 	case FZN_PERSIST_NOTE_PURGE:
 		return QStringLiteral("note purge");
+	case FZN_PERSIST_NOTE_PURGE_HOSTS:
+		return QStringLiteral("note purge's hosts");
 	case FZN_PERSIST_NOTE_PARTNER:
 		return QStringLiteral("notes partner");
 	case FZN_PERSIST_CONTACT:

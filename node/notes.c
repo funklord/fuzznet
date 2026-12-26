@@ -162,8 +162,11 @@ static uint64_t now(const fzn_node_notes_t *n)
 	return n->now_ms ? n->now_ms() : 0u;
 }
 
-/* ROOM FOR `want` WRITERS, sec 2074, the author's issuer and policy pointed
- * at where the rows now are. 0 for no memory, the rows as they were. */
+/* ROOM FOR `want` WRITERS, secs 2074 and 2088, the author's issuer and policy
+ * pointed at where the rows now are. A NEW SET, the old one kept, not
+ * reallocated: a purge or a pull awaited over the loop holds a copy of the
+ * policy naming it (sec 636), so it lives until `fzn_node_notes_free`. 0 for
+ * no memory, or 48 sets outgrown, the rows as they were. */
 static int writers_room(fzn_node_notes_t *n, size_t want)
 {
 	fzn_notes_writer_t *grown;
@@ -171,10 +174,15 @@ static int writers_room(fzn_node_notes_t *n, size_t want)
 
 	if (want <= n->admitted_room)
 		return 1;
-	room = want + want / 2u + 16u;
-	grown = realloc(n->admitted, room * sizeof(*grown));
-	if (!grown)
+	if (n->admitted && n->n_outgrown >= sizeof(n->outgrown) / sizeof(n->outgrown[0]))
 		return 0;
+	room = 2u * n->admitted_room > want ? 2u * n->admitted_room : want + want / 2u + 16u;
+	if (room > SIZE_MAX / sizeof(*grown) || !(grown = malloc(room * sizeof(*grown))))
+		return 0;
+	if (n->admitted) {
+		memcpy(grown, n->admitted, n->admitted_count * sizeof(*grown));
+		n->outgrown[n->n_outgrown++] = n->admitted;
+	}
 	n->admitted = grown;
 	n->admitted_room = room;
 	if (n->author.issuer)
@@ -201,6 +209,8 @@ fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_o
 		return FZN_NOTES_ERR_MALFORMED;
 	if (!view && !(view = calloc(1u, sizeof(*view))))
 		return FZN_NOTES_ERR_BACKEND;
+	/* OPENED AGAIN: what the last opening grew is let go first. */
+	fzn_node_notes_free(notes);
 	memset(notes, 0, sizeof(*notes));
 	/* AS MANY WRITERS AS ARE GIVEN, sec 2074, on the heap. */
 	if (!writers_room(notes, peer_count + 1u)
@@ -3079,6 +3089,9 @@ void fzn_node_notes_free(fzn_node_notes_t *notes)
 	free(notes->admitted);
 	notes->admitted = NULL;
 	notes->admitted_count = notes->admitted_room = notes->base_count = 0;
+	for (i = 0; i < notes->n_outgrown; i++)
+		free(notes->outgrown[i]);
+	notes->n_outgrown = 0;
 	free(notes->pulls);
 	notes->pulls = NULL;
 	notes->pull_count = 0;
@@ -3500,11 +3513,11 @@ int fzn_node_notes_release_purges(fzn_node_notes_t *n, size_t *released, size_t 
 
 static size_t empty_trash(fzn_node_notes_t *n, char *reply, size_t cap)
 {
-	/* AS MANY PARTNERS AS PULLED, sec 2074: a table of 80 refused to list
-	 * an estate's past it, and every emptying of the trash with it. */
+	/* GROWN TO THE ESTATE, sec 2088: every partner and every pull. */
 	static uint8_t (*partners)[FZN_PUBKEY_LEN];
+	static size_t partners_room;
 	static fzn_notes_writer_t *asked;
-	static size_t partners_room, asked_room;
+	static size_t asked_room;
 	size_t queued = 0, pending = 0, i, n_partners = 0, n_asked = 0;
 	char detail[48];
 	fzn_notes_err_t err;
@@ -3512,35 +3525,17 @@ static size_t empty_trash(fzn_node_notes_t *n, char *reply, size_t cap)
 
 	/* EVERY NODE HOLDING COPIES IS ASKED: those this one pulls from, and
 	 * its partners, which pulled from it. A store that cannot list its
-	 * partners refuses, rather than purging past nodes it forgot. A list
-	 * past its room fails whole (persist.h), so the room doubles until it
-	 * lists, to 65536. */
-	for (;;) {
-		if (partners_room
-		    && fzn_notes_partners(&n->store, partners, partners_room, &n_partners)
-		               == FZN_NOTES_OK)
-			break;
-		if (partners_room >= (1u << 16))
-			return say(reply, cap, FZN_REPLY_ERROR, "the partners would not list");
-		{
-			size_t room = partners_room ? 2u * partners_room : 128u;
-			void *grown = realloc(partners, room * sizeof(*partners));
-
-			if (!grown)
-				return say(reply, cap, FZN_REPLY_ERROR,
-				           "no memory to list the partners");
-			partners = grown;
-			partners_room = room;
-		}
-	}
+	 * partners refuses, rather than purging past nodes it forgot. */
+	if (fzn_notes_partners_all(&n->store, &partners, &partners_room, &n_partners)
+	    != FZN_NOTES_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the partners would not list");
 	if (n->pull_count + n_partners > asked_room) {
-		size_t room = n->pull_count + n_partners;
-		void *grown = realloc(asked, room * sizeof(*asked));
+		void *more = realloc(asked, (n->pull_count + n_partners) * sizeof(*asked));
 
-		if (!grown)
-			return say(reply, cap, FZN_REPLY_ERROR, "no memory to list the partners");
-		asked = grown;
-		asked_room = room;
+		if (!more)
+			return say(reply, cap, FZN_REPLY_ERROR, "no memory to name the hosts to ask");
+		asked = more;
+		asked_room = n->pull_count + n_partners;
 	}
 	/* FIRST, WHAT THE SILENT PIN, sec 472: a purge waiting a month on a
 	 * node gone as long is finished before the count below is taken. */

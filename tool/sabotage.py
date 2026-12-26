@@ -9955,8 +9955,8 @@ SABOTAGES = [
 	(
 		"notes-purge-dedups",
 		"notes/purge.c",
-		"\t\tif (seen)\n\t\t\tcontinue;\n",
-		"",
+		"\t\tif (n == 0u || memcmp(p.asked[n - 1u], p.asked[i], FZN_PUBKEY_LEN) != 0)\n\t\t\tmemmove(p.asked[n++], p.asked[i], FZN_PUBKEY_LEN);\n",
+		"\t\tmemmove(p.asked[n++], p.asked[i], FZN_PUBKEY_LEN);\n",
 		"a host named twice can be answered once, and the purge waits for ever -- fuzzypickles' sec 20 defect, sec 427",
 	),
 	(
@@ -10018,8 +10018,8 @@ SABOTAGES = [
 	(
 		"notes-purge-pending-unreadable",
 		"notes/purge.c",
-		"\treturn fzn_notes_purge_get(store, id, &p) != FZN_NOTES_ERR_ABSENT;\n",
-		"\treturn fzn_notes_purge_get(store, id, &p) == FZN_NOTES_OK;\n",
+		"\treturn head_read(store, id, &h, NULL) != FZN_NOTES_ERR_ABSENT;\n",
+		"\treturn head_read(store, id, &h, NULL) == FZN_NOTES_OK;\n",
 		"a purge row that will not read lets its note back into view and back onto the wire -- sec 427",
 	),
 	(
@@ -12823,9 +12823,9 @@ SABOTAGES = [
 	(
 		"sync-writers-each-once",
 		"notes/sync.c",
-		"\t\tif (seen)\n\t\t\tcontinue;\n\t\tif (n >= FZN_NOTES_SYNC_WRITERS_MAX)",
-		"\t\tif (n >= FZN_NOTES_SYNC_WRITERS_MAX)",
-		"a writer is named once per note, and a share written by a few fills the list -- sec 437",
+		"\t\tif (total == 0u || memcmp(writers[total - 1u], writers[i], FZN_PUBKEY_LEN) != 0)\n\t\t\tmemmove(writers[total++], writers[i], FZN_PUBKEY_LEN);\n",
+		"\t\tmemmove(writers[total++], writers[i], FZN_PUBKEY_LEN);\n",
+		"a writer is named once per note, not once -- secs 437, 2088",
 	),
 	(
 		"notes-shared-top-is-roots",
@@ -17060,15 +17060,15 @@ SABOTAGES = [
 	(
 		"notes-sync-finishes-an-answered-purge",
 		"notes/sync.c",
-		"\t\t\tif (answered == p.asked_count) {",
-		"\t\t\tif (0) {",
+		"\t\tif (answered == asked) {",
+		"\t\tif (0) {",
 		"a purge whose erase failed after the last host answered is owed no question, so no round reaches it again: the note is never erased and holds its queue slot for good -- reported by fuzzypickles, sec 507",
 	),
 	(
 		"notes-release-finishes-an-answered-purge",
 		"notes/purge.c",
-		"\t\tif (changed) {\n\t\t\terr = save(store, &p);\n\t\t\tif (err != FZN_NOTES_OK)\n\t\t\t\treturn err;\n\t\t}\n",
-		"\t\tif (!changed)\n\t\t\tcontinue;\n\t\terr = save(store, &p);\n\t\tif (err != FZN_NOTES_OK)\n\t\t\treturn err;\n",
+		"\t\tif (changed) {\n\t\t\terr = save(store, &p);\n\t\t\tif (err != FZN_NOTES_OK)\n\t\t\t\treturn err;\n\t\t}\n\t\t/* EVERY HOST ANSWERED",
+		"\t\tif (!changed)\n\t\t\tcontinue;\n\t\terr = save(store, &p);\n\t\tif (err != FZN_NOTES_OK)\n\t\t\treturn err;\n\t\t/* EVERY HOST ANSWERED",
 		"a release that only finishes purges whose answers it changed never retries one whose erase failed after its last answer -- sec 507",
 	),
 	(
@@ -26437,8 +26437,8 @@ SABOTAGES = [
 	(
 		"purges-step-passes-a-finished-purge",
 		"notes/sync.c",
-		"\t\tif (fzn_notes_purge_get(g->store, id, &p) != FZN_NOTES_OK)\n\t\t\treturn purges_next_own(g, request, request_len, done);\n",
-		"",
+		"\t\t\tif (fzn_notes_purge_counts(g->store, id, &asked, &answered) != FZN_NOTES_OK)\n\t\t\t\treturn purges_next_own(g, request, request_len, done);\n",
+		"\t\t\t(void)asked;\n\t\t\t(void)answered;\n",
 		"a purge another host's answer finished while this one was awaited is answered again, and the conversation fails on the store -- sec 636",
 	),
 	(
@@ -35666,13 +35666,6 @@ SABOTAGES = [
 		"a member named by several peers is admitted once a peer, and the writers grow with every peer asked; notes_test -- sec 2074",
 	),
 	(
-		"members-pull-never-grows",
-		"node/members.c",
-		"\tif (!p->grown)\n\t\treturn 0;\n",
-		"\tif (1)\n\t\treturn 0;\n",
-		"a members pull keeps the room it began with, and every member past it is counted refused; admin_test -- sec 2074",
-	),
-	(
 		"journal-stream-found-by-scan",
 		"node/journal.c",
 		"\treturn fzn_journal_entry(&nj->journal, key, stream);\n",
@@ -37551,8 +37544,8 @@ SABOTAGES = [
 	(
 		'purge-finish-erases-a-change',
 		'notes/purge.c',
-		'\tif (fzn_notes_purge_outlived(store, id))\n\t\treturn store->ops->remove(',
-		'\tif (0)\n\t\treturn store->ops->remove(',
+		'\tif (fzn_notes_purge_outlived(store, id))\n\t\treturn drop(store, id)',
+		'\tif (0)\n\t\treturn drop(store, id)',
 		'a purge whose consent completes erases a change that came since; notes_store_test -- sec 2023',
 	),
 	(
@@ -38675,6 +38668,69 @@ SABOTAGES = [
 		"\tkept(c, heap_gone, room);\n\treturn *at;\n",
 		"\treturn *at;\n",
 		"a thread's room on the heap outlives the thread, one a view's job; sancheck only, LeakSanitizer over rpc_threads_test -- sec 2090",
+	),
+	(
+		"purge-wide-old-row-read",
+		"notes/purge.c",
+		"\tif (blob[1] == FZN_PERSIST_BLOB_NOTE_PURGE_HEAD) {\n",
+		"\tif (1) {\n",
+		"a purge written before the grown form will not read, and its note is pending for good; notes_store_test -- sec 2088",
+	),
+	(
+		"purge-wide-answer-counted",
+		"notes/purge.c",
+		"\t\th.answered = h.answered < h.asked ? h.answered + 1u : h.asked;\n",
+		"",
+		"an answer written to its piece is never counted, and consent never completes; notes_store_test -- sec 2088",
+	),
+	(
+		"purge-wide-find-halves",
+		"notes/purge.c",
+		"\t\tif (memcmp(host, hosts[0], FZN_PUBKEY_LEN) < 0) {\n\t\t\thi = k;\n",
+		"\t\tif (memcmp(host, hosts[0], FZN_PUBKEY_LEN) < 0) {\n\t\t\tlo = k + 1u;\n",
+		"a host in an earlier piece is never found, its answer ignored; notes_store_test -- sec 2088",
+	),
+	(
+		"purge-wide-drop-pieces",
+		"notes/purge.c",
+		"\tfor (k = 0; k < pieces; k++)\n\t\tif (piece_subject(store, id, k, subject))",
+		"\tfor (k = 0; k < 0u; k++)\n\t\tif (piece_subject(store, id, k, subject))",
+		"a finished purge leaves its pieces behind, a thousand hosts' worth a note; notes_store_test -- sec 2088",
+	),
+	(
+		"purge-wide-pins-searched",
+		"notes/purge.c",
+		"\treturn find_host(store, id, h.asked, host, hosts, answered, &k, &at) == 1 && !answered[at];\n",
+		"\treturn find_host(store, id, h.asked, host, hosts, answered, &k, &at) == 1;\n",
+		"a host that answered is still told the purge waits on it; notes_store_test -- sec 2088",
+	),
+	(
+		"writers-paged-next-page",
+		"notes/sync.c",
+		"\t\tif (p->n_writers < total) {\n\t\t\tpull_writers_query(p, request, request_len);",
+		"\t\tif (0) {\n\t\t\tpull_writers_query(p, request, request_len);",
+		"a share's writers past the first page are never asked, and their notes are refused; notes_sync_test -- sec 2088",
+	),
+	(
+		"writers-paged-from-asked",
+		"notes/sync.c",
+		"\t\tif (fzn_sync_wire_fzn_notes_sync_writers_from_get(v) != p->n_writers\n\t\t    || count",
+		"\t\tif (count",
+		"a writers page from anywhere is taken as the next; notes_sync_test -- sec 2088",
+	),
+	(
+		"writers-paged-fits-reply",
+		"notes/sync.c",
+		"\tif (page > (cap - FZN_NOTES_SYNC_WRITERS_HEAD_LEN) / FZN_PUBKEY_LEN)\n\t\tpage = (cap - FZN_NOTES_SYNC_WRITERS_HEAD_LEN) / FZN_PUBKEY_LEN;\n",
+		"",
+		"a share's writers past one reply are not answered at all; notes_sync_test -- sec 2088",
+	),
+	(
+		"members-pull-grows",
+		"node/members.c",
+		"\tif (!p->grown || p->cap > SIZE_MAX / 2u / FZN_PUBKEY_LEN)\n",
+		"\tif (1)\n",
+		"a members pull begun with little room refuses the rest; admin_test -- sec 2088",
 	),
 ]
 

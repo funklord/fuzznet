@@ -133,12 +133,15 @@ struct fzn_notes_sync_wraps_query size=3..515
 struct fzn_notes_sync_writer size=32
   @0x0000   32        u8         key  big
 
-struct fzn_notes_sync_writers size=3..2051
+struct fzn_notes_sync_writers size=12..2097132
   @0x0000   1         u8         version  must_eq=8
   @0x0001   1         fzn_notes_sync_type type  must_eq=10
-  @0x0002   1         u8         count  max=64
-  @0x0003   0..2048   fzn_notes_sync_writer writers  sized-by=count
+  @0x0002   4         u32        total  big
+  @0x0006   4         u32        from  big
+  @0x000a   2         u16        count  big
+  @0x000c   0..2097120 fzn_notes_sync_writer writers  sized-by=count
 
-struct fzn_notes_sync_writers_query size=2
+struct fzn_notes_sync_writers_query size=6
   @0x0000   1         u8         version  must_eq=8
   @0x0001   1         fzn_notes_sync_type type  must_eq=9
+  @0x0002   4         u32        from  big

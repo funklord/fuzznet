@@ -949,6 +949,120 @@ situ_err_t fzn_persist_wire_fzn_persist_note_purge_body_validate(situ_view_t vie
 	return fzn_persist_wire_fzn_persist_note_purge_body_check(view, NULL);
 }
 
+situ_err_t fzn_persist_wire_fzn_persist_note_purge_head_body_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGE_HEAD_BODY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_persist_note_purge_head_body.asked_count [min = 1] */
+	if (fzn_persist_wire_fzn_persist_note_purge_head_body_asked_count_get(view) < 1) {
+		*which = FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGE_HEAD_BODY_ASKED_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_persist_wire_fzn_persist_note_purge_head_body_validate(situ_view_t view)
+{
+	return fzn_persist_wire_fzn_persist_note_purge_head_body_check(view, NULL);
+}
+
+situ_err_t fzn_persist_wire_fzn_persist_note_purge_hosts_body_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGE_HOSTS_BODY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_persist_note_purge_hosts_body.count [min = 1] */
+	if (fzn_persist_wire_fzn_persist_note_purge_hosts_body_count_get(view) < 1) {
+		*which = FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGE_HOSTS_BODY_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_persist_note_purge_hosts_body.count [max = 16] */
+	if (fzn_persist_wire_fzn_persist_note_purge_hosts_body_count_get(view) > 16) {
+		*which = FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGE_HOSTS_BODY_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_persist_note_purge_hosts_body.hosts: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])), 33u))) {
+		*which = FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGE_HOSTS_BODY_HOSTS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_persist_note_purge_hosts_body.hosts: each `fzn_persist_purge_host` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]));
+		uint32_t run_at = 1u;
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = FZN_PERSIST_WIRE_FZN_PERSIST_PURGE_HOST_SIZE_FIXED;
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_persist_wire_fzn_persist_purge_host_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGE_HOSTS_BODY_HOSTS_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_persist_wire_fzn_persist_note_purge_hosts_body_validate(situ_view_t view)
+{
+	return fzn_persist_wire_fzn_persist_note_purge_hosts_body_check(view, NULL);
+}
+
 situ_err_t fzn_persist_wire_fzn_persist_note_partner_body_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller

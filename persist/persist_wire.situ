@@ -280,13 +280,35 @@ struct fzn_persist_purge_host {
 }
 
 // A purge awaiting consensus: when it was queued, when its hosts were last
-// asked, and the set pinned at queue time, deduplicated, at most
-// FZN_NOTES_PURGE_ASK_MAX = 32. notes/purge.c, sec 427.
+// asked, and the set pinned at queue time, deduplicated, at most 32. Read
+// and no longer written, sec 2088. notes/purge.c, sec 427.
 struct fzn_persist_note_purge_body {
 	u64 queued_at;
 	u64 last_push;
 	u8  asked_count [max = 32];
 	fzn_persist_purge_host asked[asked_count];
+}
+
+// THE SAME PURGE GROWN TO THE ESTATE, sec 2088: the row above counts its
+// hosts in a u8 at most 32, so emptying the trash in an estate of more hosts
+// was refused. This head holds the counts, the hosts asked and those that
+// have answered, and the hosts themselves are in pieces of 16 in slot
+// FZN_PERSIST_NOTE_PURGE_HOSTS, so no row grows with the estate and an answer
+// rewrites one piece. Tag 34, under the note's id where the row above was;
+// that row still reads, and is written in this form at its next change.
+struct fzn_persist_note_purge_head_body {
+	u64 queued_at;
+	u64 last_push;
+	u32 asked_count [min = 1];
+	u32 answered_count;
+}
+
+// One piece of a purge's pinned hosts, sec 2088: 1 to 16 of them, the whole
+// set in key order across the pieces, under a hash of the note's id and the
+// piece's number. Tag 35. notes/purge.c.
+struct fzn_persist_note_purge_hosts_body {
+	u8  count [min = 1, max = 16];
+	fzn_persist_purge_host hosts[count];
 }
 
 // A node that pulls notes from this one: when it last did. notes/sync.c,

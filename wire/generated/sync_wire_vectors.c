@@ -113,7 +113,7 @@ static inline int situ_check_run(const struct situ_check_case *cases,
 
 /* fzn_notes_sync_writers_query / ask */
 static const uint8_t vector_fzn_notes_sync_writers_query_ask[FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_QUERY_SIZE_FIXED] = {
-	0x08, 0x09,
+	0x08, 0x09, 0x00, 0x00, 0x00, 0x00,
 };
 
 static void test_fzn_notes_sync_writers_query_ask(void **state)
@@ -132,30 +132,33 @@ static void test_fzn_notes_sync_writers_query_ask(void **state)
 	 * bytes it came from. This is what catches a layout change. */
 	fzn_sync_wire_fzn_notes_sync_writers_query_version_set(view, fzn_sync_wire_fzn_notes_sync_writers_query_version_get(view));
 	fzn_sync_wire_fzn_notes_sync_writers_query_type_set(view, fzn_sync_wire_fzn_notes_sync_writers_query_type_get(view));
+	fzn_sync_wire_fzn_notes_sync_writers_query_from_set(view, fzn_sync_wire_fzn_notes_sync_writers_query_from_get(view));
 	situ_check_bytes(buf, vector_fzn_notes_sync_writers_query_ask, sizeof(buf));
 }
 
 /* fzn_notes_sync_writers / one */
-static const uint8_t vector_fzn_notes_sync_writers_one[35u] = {
-	0x08, 0x0A, 0x01, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+static const uint8_t vector_fzn_notes_sync_writers_one[44u] = {
+	0x08, 0x0A, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
 };
 
 static void test_fzn_notes_sync_writers_one(void **state)
 {
-	uint8_t     buf[35u];
+	uint8_t     buf[44u];
 	situ_msg_t  msg;
 	situ_view_t view;
 
 	(void)state;
 	memcpy(buf, vector_fzn_notes_sync_writers_one, sizeof(buf));
-	situ_msg_init(&msg, buf, 35u);
-	situ_check_eq(fzn_sync_wire_fzn_notes_sync_writers_view(&msg, 0, 35u, &view), SITU_OK);
+	situ_msg_init(&msg, buf, 44u);
+	situ_check_eq(fzn_sync_wire_fzn_notes_sync_writers_view(&msg, 0, 44u, &view), SITU_OK);
 	situ_check_eq(fzn_sync_wire_fzn_notes_sync_writers_validate(view), SITU_OK);
 
 	/* Every value written back through its own setter must reproduce the
 	 * bytes it came from. This is what catches a layout change. */
 	fzn_sync_wire_fzn_notes_sync_writers_version_set(view, fzn_sync_wire_fzn_notes_sync_writers_version_get(view));
 	fzn_sync_wire_fzn_notes_sync_writers_type_set(view, fzn_sync_wire_fzn_notes_sync_writers_type_get(view));
+	fzn_sync_wire_fzn_notes_sync_writers_total_set(view, fzn_sync_wire_fzn_notes_sync_writers_total_get(view));
+	fzn_sync_wire_fzn_notes_sync_writers_from_set(view, fzn_sync_wire_fzn_notes_sync_writers_from_get(view));
 	fzn_sync_wire_fzn_notes_sync_writers_count_set(&msg, view, fzn_sync_wire_fzn_notes_sync_writers_count_get(view));
 	situ_check_bytes(buf, vector_fzn_notes_sync_writers_one, sizeof(buf));
 }

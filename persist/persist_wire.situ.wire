@@ -112,6 +112,16 @@ struct fzn_persist_note_purge_body size=17..1073
   @0x0010   1         u8         asked_count  max=32
   @0x0011   0..1056   fzn_persist_purge_host asked  sized-by=asked_count
 
+struct fzn_persist_note_purge_head_body size=24
+  @0x0000   8         u64        queued_at  big
+  @0x0008   8         u64        last_push  big
+  @0x0010   4         u32        asked_count  big min=1
+  @0x0014   4         u32        answered_count  big
+
+struct fzn_persist_note_purge_hosts_body size=34..529
+  @0x0000   1         u8         count  min=1 max=16
+  @0x0001   33..528   fzn_persist_purge_host hosts  big sized-by=count
+
 struct fzn_persist_note_purged_body size=1
   @0x0000   1         u8         version  must_eq=1
 

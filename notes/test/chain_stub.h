@@ -21,7 +21,11 @@
 
 #include "../author.h"
 
+/* A SUITE NEEDING MORE WRITERS names its own, as a share of a thousand
+ * does (sec 2088). */
+#ifndef CHAIN_STUB_ISSUERS
 #define CHAIN_STUB_ISSUERS 8u
+#endif
 
 static struct {
 	uint8_t issuer[CHAIN_STUB_ISSUERS][FZN_PUBKEY_LEN];

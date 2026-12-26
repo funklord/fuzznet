@@ -3713,6 +3713,36 @@ int main(void)
 				      "a peer answering no sums was not asked its members whole");
 			}
 		}
+		/* INTO ROOM GROWN AS MEMBERS PROVE, sec 2088: begun with room for
+		 * one, it ends with both members, where a fixed room refused the
+		 * second. */
+		{
+			static uint8_t page[16384];
+			fzn_node_members_pulling_t pull;
+			uint8_t req[FZN_NODE_MEMBERS_QUERY_LEN];
+			uint8_t (*grown)[FZN_PUBKEY_LEN] = malloc(FZN_PUBKEY_LEN);
+			size_t req_len = 0, page_len, pages = 0, room = 1u;
+			int done = 0;
+			fzn_node_members_err_t merr;
+
+			merr = fzn_node_members_pull_begin(&pull, node.id.pubkey,
+			                                   &state.config.remote_capability, 2100u,
+			                                   &node.sign, admin.revocations, grown, room,
+			                                   req, sizeof(req), &req_len);
+			if (merr == FZN_NODE_MEMBERS_OK)
+				fzn_node_members_pull_grow(&pull, &grown, &room);
+			while (merr == FZN_NODE_MEMBERS_OK && !done && pages++ < 64u) {
+				page_len = 0;
+				(void)members_ask(&mp, req, req_len, page, sizeof(page), &page_len);
+				merr = fzn_node_members_pull_step(&pull, page, page_len, req, sizeof(req),
+				                                  &req_len, &done);
+			}
+			CHECK(grown && merr == FZN_NODE_MEMBERS_OK && done && pull.count == n && room >= n
+			              && listed(grown, pull.count, m1.id.pubkey)
+			              && listed(grown, pull.count, m2.id.pubkey),
+			      "a members pull begun with room for one did not grow to hold both");
+			free(grown);
+		}
 		{
 			static uint8_t page[16384];
 			uint8_t q[FZN_NODE_MEMBERS_QUERY_LEN] = { FZN_CMD_MEMBERS, FZN_NODE_MEMBERS_QUERY, 0u, 0u };

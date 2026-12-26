@@ -54,9 +54,22 @@
 
 #include "view.h"
 
-/* Purges awaiting consent at once, and hosts one may ask. */
+/* Purges awaiting consent at once. */
 #define FZN_NOTES_PURGE_MAX 32u
-#define FZN_NOTES_PURGE_ASK_MAX 32u
+
+/*
+ * HOSTS ONE MAY ASK: AS MANY AS THE ESTATE HAS, sec 2088. A purge was once
+ * held in one row counting its hosts in a u8 at most 32, so emptying the
+ * trash in an estate of more hosts was refused MALFORMED. It is held now as
+ * a head under the note's id -- when it was queued and last asked, how many
+ * hosts it pinned and how many have answered -- and its hosts, in key order,
+ * in pieces of this many under a hash of the id and the piece's number
+ * (FZN_PERSIST_NOTE_PURGE_HOSTS). No row grows with the estate, an answer
+ * rewrites one piece, and a host is found among a thousand by reading a
+ * few. The old row still reads, and is written in this form at its next
+ * change.
+ */
+#define FZN_NOTES_PURGE_PIECE 16u
 
 /* Re-ask a host that has not answered no more often than this. */
 #define FZN_NOTES_PURGE_RETRY_MS 60000u
@@ -80,21 +93,26 @@ static inline fzn_notes_asking_t fzn_notes_asking(const fzn_notes_writer_t *host
 	return a;
 }
 
-/* One queued purge, as held. */
+/* One queued purge, as held. GROWN TO ITS SET, sec 2088: zeroed before
+ * its first read, and let go with `fzn_notes_purge_free`; read again, it
+ * reuses what it holds. */
 typedef struct fzn_notes_purge {
 	uint8_t id[FZN_TREE_ID_LEN];
 	uint64_t queued_at_ms;
 	/* Wall clock, so it compares across a restart. */
 	uint64_t last_push_ms;
 	size_t asked_count;
-	uint8_t asked[FZN_NOTES_PURGE_ASK_MAX][FZN_PUBKEY_LEN];
-	uint8_t answered[FZN_NOTES_PURGE_ASK_MAX];
+	uint8_t (*asked)[FZN_PUBKEY_LEN]; /* in key order, once each */
+	uint8_t *answered;
+	size_t room;
 } fzn_notes_purge_t;
+
+void fzn_notes_purge_free(fzn_notes_purge_t *p);
 
 /*
  * Queue a purge of note `id`, to be consented to by `asking`, deduplicated.
- * MALFORMED for an unspelled set or one past FZN_NOTES_PURGE_ASK_MAX; FULL past
- * FZN_NOTES_PURGE_MAX. `*complete` is 1 when nobody is to be asked: nothing is
+ * MALFORMED for an unspelled set, or for one with hosts and a store with no
+ * hash to file them under; FULL past FZN_NOTES_PURGE_MAX. `*complete` is 1 when nobody is to be asked: nothing is
  * queued then, and the caller finishes it with `fzn_notes_purge_finish`. A
  * purge already queued for `id` keeps its pinned set and is not re-pinned.
  */
@@ -102,9 +120,24 @@ fzn_notes_err_t fzn_notes_purge_add(const fzn_notes_store_t *store,
                                     const uint8_t id[FZN_TREE_ID_LEN], fzn_notes_asking_t asking,
                                     uint64_t now_ms, int *complete);
 
-/* Read one queued purge. ABSENT when none is queued for `id`. */
+/* Read one queued purge, every host. ABSENT when none is queued for `id`;
+ * BACKEND when there is no memory for its set. */
 fzn_notes_err_t fzn_notes_purge_get(const fzn_notes_store_t *store,
                                     const uint8_t id[FZN_TREE_ID_LEN], fzn_notes_purge_t *out);
+
+/* Whether the purge queued for `id` pins `host` and `host` has not answered:
+ * what a host asking which purges wait on it is told, read from the few
+ * pieces its key could be in. 0 for none queued, or one that will not read. */
+int fzn_notes_purge_pins(const fzn_notes_store_t *store, const uint8_t id[FZN_TREE_ID_LEN],
+                         const uint8_t host[FZN_PUBKEY_LEN]);
+
+/* How many hosts the purge queued for `id` pinned and how many have
+ * answered, from its head alone. ABSENT or SHAPE as `fzn_notes_purge_get`. A
+ * crash between an answer and its count leaves the count one short, never
+ * over, and the next `fzn_notes_purge_due` counts again. */
+fzn_notes_err_t fzn_notes_purge_counts(const fzn_notes_store_t *store,
+                                       const uint8_t id[FZN_TREE_ID_LEN], size_t *asked,
+                                       size_t *answered);
 
 /* Whether a purge is queued for `id`: such a note is kept out of what a user
  * is shown, and out of what is pushed to siblings (see the header). */
@@ -166,7 +199,8 @@ fzn_notes_err_t fzn_notes_purge_list(const fzn_notes_store_t *store,
 
 /* The queued purges due to be asked again -- never asked, or last asked
  * FZN_NOTES_PURGE_RETRY_MS or more before `now_ms` -- into `ids`, `cap` of
- * them, each marked asked at `now_ms`. The caller asks each one's hosts that
+ * them, each marked asked at `now_ms`, its count of answers taken again
+ * from its hosts. The caller asks each one's hosts that
  * have not answered (`fzn_notes_purge_get`). */
 fzn_notes_err_t fzn_notes_purge_due(const fzn_notes_store_t *store, uint64_t now_ms,
                                     uint8_t (*ids)[FZN_TREE_ID_LEN], size_t cap, size_t *count);

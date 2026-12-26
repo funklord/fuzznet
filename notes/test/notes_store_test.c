@@ -1107,7 +1107,7 @@ static void test_purge(void)
 	fzn_notes_author_t a = author_as(KEY_A, &ops_a), b = author_as(KEY_B, &ops_b);
 	fzn_notes_writer_t hosts[3];
 	fzn_notes_asking_t zeroed;
-	fzn_notes_purge_t p;
+	fzn_notes_purge_t p = { 0 };
 	uint8_t root[FZN_TREE_ID_LEN], one[FZN_TREE_ID_LEN], two[FZN_TREE_ID_LEN];
 	uint8_t three[FZN_TREE_ID_LEN], due[4][FZN_TREE_ID_LEN];
 	fzn_note_t note;
@@ -1366,12 +1366,170 @@ static void test_purge(void)
 	{
 		struct row *r = find(FZN_PERSIST_NOTE_PURGE, one);
 
+		/* THE COUNT OF HOSTS, a u32 in the head since sec 2088, zeroed. */
 		if (r)
-			r->bytes[FZN_PERSIST_HEAD_LEN + OFF_COUNT_FOR_TEST] = 0u;
+			memset(r->bytes + FZN_PERSIST_HEAD_LEN + OFF_COUNT_FOR_TEST, 0, 4u);
 		CHECK(r && fzn_notes_purge_get(&store, one, &p) == FZN_NOTES_ERR_SHAPE
 		              && fzn_notes_purge_pending(&store, one),
 		      "a damaged purge still counts as pending");
 	}
+	fzn_notes_purge_free(&p);
+}
+
+/* ---- a purge in an estate of a thousand hosts, sec 2088 ------------------ */
+
+#define WIDE_HOSTS 1000u
+
+/* The `i`th host of the wide estate: a key no other names. */
+static void wide_key(uint8_t key[FZN_PUBKEY_LEN], size_t i)
+{
+	memset(key, 0x5a, FZN_PUBKEY_LEN);
+	key[0] = (uint8_t)(i >> 8);
+	key[1] = (uint8_t)i;
+	key[FZN_PUBKEY_LEN - 1u] = (uint8_t)(i * 7u);
+}
+
+static size_t rows_in(fzn_persist_slot_t slot)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < MEM_ROWS; i++)
+		n += rows[i].used && rows[i].slot == slot;
+	return n;
+}
+
+static void test_purge_wide(void)
+{
+	static fzn_notes_writer_t hosts[WIDE_HOSTS + 2u];
+	fzn_sign_ops_t ops_a;
+	fzn_notes_author_t a = author_as(KEY_A, &ops_a);
+	fzn_notes_purge_t p;
+	uint8_t root[FZN_TREE_ID_LEN], one[FZN_TREE_ID_LEN], two[FZN_TREE_ID_LEN];
+	uint8_t key[FZN_PUBKEY_LEN];
+	fzn_note_t note;
+	size_t i, n = 0;
+	int complete = -1, ok = 1;
+
+	wipe();
+	memset(&p, 0, sizeof(p));
+	memset(root, 0, sizeof(root));
+	for (i = 0; i < WIDE_HOSTS; i++)
+		wide_key(hosts[i].key, i);
+	/* TWO NAMED AGAIN, so the set is still deduplicated at this size. */
+	wide_key(hosts[WIDE_HOSTS].key, 17u);
+	wide_key(hosts[WIDE_HOSTS + 1u].key, WIDE_HOSTS - 1u);
+	note = titled("to go from a thousand hosts", "");
+	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 1u, one) == FZN_NOTES_OK
+	              && fzn_notes_edit(&a, one, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, 2u) == FZN_NOTES_OK,
+	      "fixture: a trashed note");
+	CHECK(fzn_notes_purge_trash(&store, &author_view, KEY_A,
+	                            fzn_notes_asking(hosts, WIDE_HOSTS + 2u), 10u, &n)
+	                      == FZN_NOTES_OK
+	              && n == 1u && fzn_notes_purge_pending(&store, one),
+	      "emptying the trash in an estate of a thousand hosts queues the purge");
+	CHECK(fzn_notes_purge_get(&store, one, &p) == FZN_NOTES_OK && p.asked_count == WIDE_HOSTS
+	              && p.queued_at_ms == 10u,
+	      "pinned to every host once");
+	CHECK(rows_in(FZN_PERSIST_NOTE_PURGE) == 1u
+	              && rows_in(FZN_PERSIST_NOTE_PURGE_HOSTS)
+	                         == (WIDE_HOSTS + FZN_NOTES_PURGE_PIECE - 1u) / FZN_NOTES_PURGE_PIECE,
+	      "held as a head and its hosts in pieces, no row grown with the estate");
+	wide_key(key, 500u);
+	CHECK(fzn_notes_purge_pins(&store, one, key) && !fzn_notes_purge_pins(&store, one, KEY_C),
+	      "a host of the thousand is found pinned, one outside it is not");
+	for (i = 0; i + 1u < WIDE_HOSTS && ok; i++) {
+		wide_key(key, i);
+		ok = fzn_notes_purge_answer(&store, one, key, &complete) == FZN_NOTES_OK && !complete;
+	}
+	CHECK(ok && fzn_notes_purge_pending(&store, one) && held_claims(one) == 1,
+	      "every host but one answered: still waiting, the note held");
+	CHECK(fzn_notes_purge_get(&store, one, &p) == FZN_NOTES_OK && p.asked_count == WIDE_HOSTS,
+	      "and the set still reads whole");
+	for (i = 0, n = 0; i < p.asked_count; i++)
+		n += p.answered[i] ? 1u : 0u;
+	CHECK(n == WIDE_HOSTS - 1u, "with every answer but one kept");
+	wide_key(key, WIDE_HOSTS - 1u);
+	CHECK(fzn_notes_purge_answer(&store, one, key, &complete) == FZN_NOTES_OK && complete,
+	      "the last host's answer completes consent");
+	{
+		size_t asked = 0, answered = 0;
+
+		CHECK(fzn_notes_purge_counts(&store, one, &asked, &answered) == FZN_NOTES_OK
+		              && asked == WIDE_HOSTS && answered == WIDE_HOSTS
+		              && !fzn_notes_purge_pins(&store, one, key),
+		      "its head counts every answer, and the last host is pinned no longer");
+	}
+	CHECK(fzn_notes_purge_finish(&store, one) == FZN_NOTES_OK && !fzn_notes_purge_pending(&store, one)
+	              && held_claims(one) == 0 && rows_in(FZN_PERSIST_NOTE_PURGE_HOSTS) == 0u,
+	      "and the purge finishes, the note erased and every piece gone");
+
+	/* RELEASED, sec 472, at this size too. */
+	note = titled("released", "");
+	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_NOTE, &note, 3u, two) == FZN_NOTES_OK
+	              && fzn_notes_edit(&a, two, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, 4u) == FZN_NOTES_OK
+	              && fzn_notes_purge_add(&store, two, fzn_notes_asking(hosts, WIDE_HOSTS), 5u,
+	                                     &complete)
+	                         == FZN_NOTES_OK,
+	      "fixture: a second purge of a thousand hosts");
+	{
+		size_t released = 0, finished = 0;
+
+		hear_c = 0;
+		CHECK(fzn_notes_purge_release(&store, 6000u, 1000u, heard_stub, NULL, &released,
+		                              &finished)
+		                      == FZN_NOTES_OK
+		              && released == WIDE_HOSTS && finished == 1u
+		              && !fzn_notes_purge_pending(&store, two) && held_claims(two) == 0,
+		      "a thousand silent hosts are released and the purge finished");
+	}
+
+	/* THE OLD ROW, sec 427: a u8 count of at most 32, read as it was and
+	 * written in the grown form at its first change. */
+	{
+		uint8_t blob[FZN_PERSIST_HEAD_LEN + 17u + (3u * (FZN_PUBKEY_LEN + 1u))];
+		uint8_t *body = blob + FZN_PERSIST_HEAD_LEN;
+		const uint8_t *three_keys[3] = { KEY_C, KEY_B, KEY_A };
+		size_t asked = 0, answered = 0;
+
+		memset(blob, 0, sizeof(blob));
+		CHECK(fzn_persist_head_write(blob, sizeof(blob), sizeof(blob) - FZN_PERSIST_HEAD_LEN,
+		                             FZN_PERSIST_BLOB_NOTE_PURGE)
+		              == FZN_PERSIST_OK,
+		      "fixture: an old row's head");
+		body[7] = 21u;  /* queued at 21 */
+		body[15] = 22u; /* last asked at 22 */
+		body[16] = 3u;
+		for (i = 0; i < 3u; i++) {
+			memcpy(body + 17u + (i * (FZN_PUBKEY_LEN + 1u)), three_keys[i], FZN_PUBKEY_LEN);
+			body[17u + (i * (FZN_PUBKEY_LEN + 1u)) + FZN_PUBKEY_LEN] = i == 1u ? 1u : 0u;
+		}
+		CHECK(OPS.save(NULL, FZN_PERSIST_NOTE_PURGE, two, blob, sizeof(blob)),
+		      "fixture: an old row of three hosts, B answered, under a note's id");
+		CHECK(fzn_notes_purge_pending(&store, two) && fzn_notes_purge_get(&store, two, &p) == FZN_NOTES_OK
+		              && p.asked_count == 3u && p.queued_at_ms == 21u && p.last_push_ms == 22u
+		              && fzn_notes_purge_counts(&store, two, &asked, &answered) == FZN_NOTES_OK
+		              && asked == 3u && answered == 1u,
+		      "an old row reads: its three hosts, its stamps, B's answer");
+		CHECK(fzn_notes_purge_pins(&store, two, KEY_A) && !fzn_notes_purge_pins(&store, two, KEY_B),
+		      "and pins the hosts that have not answered");
+		CHECK(fzn_notes_purge_answer(&store, two, KEY_C, &complete) == FZN_NOTES_OK && !complete
+		              && find(FZN_PERSIST_NOTE_PURGE, two)
+		              && find(FZN_PERSIST_NOTE_PURGE, two)->bytes[1] == FZN_PERSIST_BLOB_NOTE_PURGE_HEAD
+		              && rows_in(FZN_PERSIST_NOTE_PURGE_HOSTS) == 1u,
+		      "an answer writes it in the grown form");
+		CHECK(fzn_notes_purge_get(&store, two, &p) == FZN_NOTES_OK && p.asked_count == 3u
+		              && p.queued_at_ms == 21u
+		              && fzn_notes_purge_counts(&store, two, &asked, &answered) == FZN_NOTES_OK
+		              && answered == 2u && fzn_notes_purge_pins(&store, two, KEY_A)
+		              && !fzn_notes_purge_pins(&store, two, KEY_C),
+		      "with every host and answer it held");
+		CHECK(fzn_notes_purge_answer(&store, two, KEY_A, &complete) == FZN_NOTES_OK && complete
+		              && fzn_notes_purge_finish(&store, two) == FZN_NOTES_OK
+		              && !fzn_notes_purge_pending(&store, two)
+		              && rows_in(FZN_PERSIST_NOTE_PURGE_HOSTS) == 0u,
+		      "and the last answer completes it, nothing left behind");
+	}
+	fzn_notes_purge_free(&p);
 }
 
 /* ---- import, sec 429 ---------------------------------------------------- */
@@ -2463,6 +2621,7 @@ int main(void)
 	test_a_view_kept_by_its_adds();
 	test_purge();
 	test_purge_outlived();
+	test_purge_wide();
 	test_history_bound();
 	test_two_devices();
 	test_import_parsing();

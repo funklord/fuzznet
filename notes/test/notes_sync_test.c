@@ -9,11 +9,14 @@
 
 #include "../author.h"
 #include "blob_stub.h"
+/* A share of a thousand writers chains each, sec 2088. */
+#define CHAIN_STUB_ISSUERS 1024u
 #include "chain_stub.h"
 #include "../purge.h"
 #include "../received.h"
 #include "../share.h"
 #include "../sync.h"
+#include "../../wire/bytes.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,22 +114,51 @@ struct row {
 	 * record. sec 437. */
 	uint8_t bytes[FZN_PERSIST_HEAD_LEN + (2u * FZN_PUBKEY_LEN) + FZN_RECORD_MAX_LEN];
 	size_t len;
+	size_t chain; /* the next row in its bucket, one past its index; 0 none */
 };
 
+/* ITS OWN SIZE: MEM_ROWS for every case but a share of a thousand
+ * writers, sec 2088, which lends both tables a larger room -- and its rows
+ * found through buckets, since a walk of every row for every load made that
+ * case take a minute. */
+#define TABLE_BUCKETS 8192u
+
 struct table {
-	struct row rows[MEM_ROWS];
+	struct row *rows;
+	size_t n;
+	size_t bucket[TABLE_BUCKETS]; /* one past the first row's index; 0 none */
+	size_t spare;                 /* where a free row is looked for first */
 };
+
+static size_t bucket_of(fzn_persist_slot_t slot, const uint8_t *subject)
+{
+	uint32_t h = 2166136261u ^ (uint32_t)slot;
+	size_t i;
+
+	for (i = 0; subject && i < FZN_PUBKEY_LEN; i++)
+		h = (h ^ subject[i]) * 16777619u;
+	return h % TABLE_BUCKETS;
+}
 
 static struct row *find(struct table *t, fzn_persist_slot_t slot, const uint8_t *subject)
 {
 	size_t i;
 
-	for (i = 0; i < MEM_ROWS; i++)
-		if (t->rows[i].used && t->rows[i].slot == slot
-		    && t->rows[i].has_subject == (subject != NULL)
-		    && (!subject || memcmp(t->rows[i].subject, subject, FZN_PUBKEY_LEN) == 0))
-			return &t->rows[i];
+	for (i = t->bucket[bucket_of(slot, subject)]; i; i = t->rows[i - 1u].chain) {
+		struct row *r = &t->rows[i - 1u];
+
+		if (r->used && r->slot == slot && r->has_subject == (subject != NULL)
+		    && (!subject || memcmp(r->subject, subject, FZN_PUBKEY_LEN) == 0))
+			return r;
+	}
 	return NULL;
+}
+
+static void table_clear(struct table *t)
+{
+	memset(t->rows, 0, t->n * sizeof(*t->rows));
+	memset(t->bucket, 0, sizeof(t->bucket));
+	t->spare = 0;
 }
 
 static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out,
@@ -148,9 +180,20 @@ static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	struct row *r = find(t, slot, subject);
 	size_t i;
 
-	for (i = 0; !r && i < MEM_ROWS; i++)
-		if (!t->rows[i].used)
-			r = &t->rows[i];
+	if (!r && len <= sizeof(r->bytes))
+		for (i = 0; i < t->n; i++) {
+			const size_t at = (t->spare + i) % t->n;
+
+			if (!t->rows[at].used) {
+				const size_t b = bucket_of(slot, subject);
+
+				r = &t->rows[at];
+				r->chain = t->bucket[b];
+				t->bucket[b] = at + 1u;
+				t->spare = at + 1u;
+				break;
+			}
+		}
 	if (!r || len > sizeof(r->bytes))
 		return 0;
 	r->used = 1;
@@ -168,7 +211,7 @@ static int mem_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t max
 	struct table *t = (struct table *)ctx;
 	size_t i, n = 0;
 
-	for (i = 0; i < MEM_ROWS; i++)
+	for (i = 0; i < t->n; i++)
 		if (t->rows[i].used && t->rows[i].slot == slot && t->rows[i].has_subject) {
 			if (n == max)
 				return 0;
@@ -181,10 +224,20 @@ static int mem_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t max
 
 static int mem_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject)
 {
-	struct row *r = find((struct table *)ctx, slot, subject);
+	struct table *t = (struct table *)ctx;
+	struct row *r = find(t, slot, subject);
+	size_t *at;
 
-	if (r)
-		r->used = 0;
+	if (!r)
+		return 1;
+	/* OUT OF ITS BUCKET, then free. */
+	for (at = &t->bucket[bucket_of(slot, subject)]; *at; at = &t->rows[*at - 1u].chain)
+		if (&t->rows[*at - 1u] == r) {
+			*at = r->chain;
+			break;
+		}
+	r->used = 0;
+	r->chain = 0;
 	return 1;
 }
 
@@ -217,12 +270,13 @@ static size_t rows_of(const struct table *t, fzn_persist_slot_t slot)
 {
 	size_t i, n = 0;
 
-	for (i = 0; i < MEM_ROWS; i++)
+	for (i = 0; i < t->n; i++)
 		n += t->rows[i].used && t->rows[i].slot == slot;
 	return n;
 }
 
-static struct table table_a, table_b;
+static struct row rows_a[MEM_ROWS], rows_b[MEM_ROWS];
+static struct table table_a = { rows_a, MEM_ROWS, { 0 }, 0 }, table_b = { rows_b, MEM_ROWS, { 0 }, 0 };
 static fzn_persist_ops_t ops_a = { mem_load, mem_save, mem_list, mem_remove, &table_a, NULL, NULL };
 static fzn_persist_ops_t ops_b = { mem_load, mem_save, mem_list, mem_remove, &table_b, NULL, NULL };
 static fzn_notes_store_t store_a, store_b;
@@ -371,8 +425,8 @@ static int wraps(const fzn_notes_store_t *to, peer_t *from, const uint8_t *as)
 
 static void reset(void)
 {
-	memset(&table_a, 0, sizeof(table_a));
-	memset(&table_b, 0, sizeof(table_b));
+	table_clear(&table_a);
+	table_clear(&table_b);
 }
 
 static void test_converge(void)
@@ -854,7 +908,7 @@ static void test_share_table(void)
 		struct row *r = NULL;
 		uint8_t subject[FZN_PUBKEY_LEN];
 
-		for (i = 0; i < MEM_ROWS; i++)
+		for (i = 0; i < table_a.n; i++)
 			if (table_a.rows[i].used && table_a.rows[i].slot == FZN_PERSIST_NOTE_SHARE
 			    && table_a.rows[i].len > FZN_PERSIST_HEAD_LEN + FZN_TREE_ID_LEN
 			    && memcmp(table_a.rows[i].bytes + FZN_PERSIST_HEAD_LEN + FZN_TREE_ID_LEN,
@@ -1117,21 +1171,26 @@ static int ask_liar(void *ctx, const uint8_t *request, size_t request_len, uint8
                     size_t reply_cap, size_t *reply_len)
 {
 	if (request_len == FZN_NOTES_SYNC_WRITERS_QUERY_LEN
-	    && request[1] == FZN_NOTES_SYNC_WRITERS_QUERY && reply_cap >= 3u + FZN_PUBKEY_LEN) {
+	    && request[1] == FZN_NOTES_SYNC_WRITERS_QUERY
+	    && reply_cap >= FZN_NOTES_SYNC_WRITERS_HEAD_LEN + FZN_PUBKEY_LEN) {
+		memset(reply, 0, FZN_NOTES_SYNC_WRITERS_HEAD_LEN);
 		reply[0] = FZN_CMD_NOTES;
 		reply[1] = FZN_NOTES_SYNC_WRITERS;
-		reply[2] = 1u;
-		memcpy(reply + 3, KEY_A, FZN_PUBKEY_LEN);
-		*reply_len = 3u + FZN_PUBKEY_LEN;
+		reply[5] = 1u;  /* one writer in all */
+		reply[11] = 1u; /* and here */
+		memcpy(reply + FZN_NOTES_SYNC_WRITERS_HEAD_LEN, KEY_A, FZN_PUBKEY_LEN);
+		*reply_len = FZN_NOTES_SYNC_WRITERS_HEAD_LEN + FZN_PUBKEY_LEN;
 		return 1;
 	}
 	return ask_scoped(ctx, request, request_len, reply, reply_cap, reply_len);
 }
 
-/* A sharer whose writers answer is `junk_len` bytes of nonsense, its count
- * byte `junk_count` when that is set. */
+/* A sharer whose writers answer is `junk_len` bytes of nonsense, its total,
+ * first and count `junk_total`, `junk_from` and `junk_count` when the count
+ * is set. */
 static size_t junk_len;
 static int junk_count = -1;
+static uint32_t junk_total, junk_from;
 
 static int ask_junk(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
                     size_t reply_cap, size_t *reply_len)
@@ -1146,8 +1205,12 @@ static int ask_junk(void *ctx, const uint8_t *request, size_t request_len, uint8
 	reply[0] = FZN_CMD_NOTES;
 	reply[1] = FZN_NOTES_SYNC_WRITERS;
 	memset(reply + 2, 0x41, junk_len - 2u);
-	if (junk_count >= 0 && junk_len > 2u)
-		reply[2] = (uint8_t)junk_count;
+	if (junk_count >= 0 && junk_len >= FZN_NOTES_SYNC_WRITERS_HEAD_LEN) {
+		fzn_put_be32(reply + 2, junk_total);
+		fzn_put_be32(reply + 6, junk_from);
+		reply[10] = (uint8_t)((unsigned)junk_count >> 8);
+		reply[11] = (uint8_t)junk_count;
+	}
 	*reply_len = junk_len;
 	return 1;
 }
@@ -1334,8 +1397,8 @@ static void test_received(void)
 		static uint8_t out[FZN_NOTES_SYNC_REPLY_MAX];
 
 		CHECK(fzn_notes_sync_answer_scoped(&store_a, &scope, q, sizeof(q), out, sizeof(out))
-		                      == 3u + (2u * FZN_PUBKEY_LEN)
-		              && out[2] == 2u,
+		                      == FZN_NOTES_SYNC_WRITERS_HEAD_LEN + (2u * FZN_PUBKEY_LEN)
+		              && fzn_get_be32(out + 2) == 2u && out[11] == 2u,
 		      "the sharer names its two writers, each once");
 		CHECK(fzn_notes_sync_answer(&store_a, both(), KEY_B, 1u, q, sizeof(q), out,
 		                            sizeof(out))
@@ -1405,7 +1468,7 @@ static void test_received(void)
 		struct row *r = NULL;
 		uint8_t subject[FZN_PUBKEY_LEN];
 
-		for (i = 0; i < MEM_ROWS && !r; i++)
+		for (i = 0; i < table_b.n && !r; i++)
 			if (table_b.rows[i].used && table_b.rows[i].slot == FZN_PERSIST_SHARED_NOTE)
 				r = &table_b.rows[i];
 		memset(subject, 0x6b, sizeof(subject));
@@ -1419,14 +1482,31 @@ static void test_received(void)
 	CHECK(fzn_notes_sync_pull_shared(&from_alice, &sign_b, ask_junk, NULL, &t)
 	              == FZN_NOTES_SYNC_SHAPE,
 	      "a writers answer with no count is SHAPE");
-	junk_len = 3u + FZN_PUBKEY_LEN + 1u;
+	/* A PAGE, sec 2088: the one asked, moving on, and its keys there. */
+	junk_count = 1;
+	junk_total = 3u;
+	junk_from = 1u;
+	junk_len = FZN_NOTES_SYNC_WRITERS_HEAD_LEN + FZN_PUBKEY_LEN;
+	/* THE REST HONEST, so the page's first alone can refuse it. */
+	CHECK(fzn_notes_sync_pull_shared(&from_alice, &sign_b, ask_junk, &from_a, &t)
+	              == FZN_NOTES_SYNC_SHAPE,
+	      "a writers page from past the first asked is SHAPE");
+	junk_count = 0;
+	junk_from = 0;
+	junk_len = FZN_NOTES_SYNC_WRITERS_HEAD_LEN;
 	CHECK(fzn_notes_sync_pull_shared(&from_alice, &sign_b, ask_junk, NULL, &t)
 	              == FZN_NOTES_SYNC_SHAPE,
-	      "a writers answer whose count is past the bound is SHAPE");
-	/* ONLY THE LENGTH CHECK can refuse this one: a count within the bound,
-	 * naming two keys where one arrived. */
+	      "an empty writers page with writers left is SHAPE, not asked for ever");
 	junk_count = 2;
-	junk_len = 3u + FZN_PUBKEY_LEN;
+	junk_total = 1u;
+	junk_len = FZN_NOTES_SYNC_WRITERS_HEAD_LEN + (2u * FZN_PUBKEY_LEN);
+	CHECK(fzn_notes_sync_pull_shared(&from_alice, &sign_b, ask_junk, NULL, &t)
+	              == FZN_NOTES_SYNC_SHAPE,
+	      "a writers page naming more than its total is SHAPE");
+	/* ONLY THE LENGTH CHECK can refuse this one: a count within the
+	 * total, naming two keys where one arrived. */
+	junk_total = 2u;
+	junk_len = FZN_NOTES_SYNC_WRITERS_HEAD_LEN + FZN_PUBKEY_LEN;
 	CHECK(fzn_notes_sync_pull_shared(&from_alice, &sign_b, ask_junk, &from_a, &t)
 	              == FZN_NOTES_SYNC_SHAPE,
 	      "a writers answer naming two keys with one present is SHAPE");
@@ -1437,6 +1517,85 @@ static void test_received(void)
 	              && t.offered == 0u,
 	      "an empty share names no writers and pulls nothing");
 	(void)o;
+}
+
+/* ---- a share of a thousand writers, sec 2088 ----------------------------- */
+
+#define WIDE_WRITERS 1000u
+#define WIDE_ROWS 4096u
+
+/* A SHARE WRITTEN BY A THOUSAND MEMBERS: named a page at a time, where at
+ * most 64 writers were once named and a share written by more was not
+ * answered at all. */
+static void test_share_wide(void)
+{
+	static struct row wide_a[WIDE_ROWS], wide_b[WIDE_ROWS];
+	static fzn_notes_writer_t many[WIDE_WRITERS + 1u];
+	static uint8_t reach[FZN_NOTES_MAX][FZN_TREE_ID_LEN];
+	static uint8_t out[FZN_NOTES_SYNC_REPLY_MAX];
+	struct row *was_a = table_a.rows, *was_b = table_b.rows;
+	fzn_notes_author_t a = author_on(&store_a, KEY_A, &sign_a);
+	uint8_t f[FZN_TREE_ID_LEN], id[FZN_TREE_ID_LEN], seed[1][FZN_TREE_ID_LEN];
+	uint8_t q[FZN_NOTES_SYNC_WRITERS_QUERY_LEN] = { FZN_CMD_NOTES, FZN_NOTES_SYNC_WRITERS_QUERY };
+	fzn_notes_sync_scope_t scope = { 0 };
+	scoped_peer_t from_a = { &store_a, &scope };
+	fzn_notes_received_t seam;
+	fzn_persist_ops_t seam_ops;
+	fzn_notes_store_t from_alice;
+	fzn_notes_sync_tally_t t;
+	size_t i, len;
+	int ok = 1;
+
+	table_a.rows = wide_a;
+	table_a.n = WIDE_ROWS;
+	table_b.rows = wide_b;
+	table_b.n = WIDE_ROWS;
+	reset();
+	memcpy(many[0].key, KEY_A, FZN_PUBKEY_LEN);
+	for (i = 1; i <= WIDE_WRITERS; i++) {
+		memset(many[i].key, 0x6c, FZN_PUBKEY_LEN);
+		many[i].key[0] = (uint8_t)(i >> 8);
+		many[i].key[1] = (uint8_t)i;
+	}
+	a.policy = fzn_notes_policy_writers(many, WIDE_WRITERS + 1u);
+	CHECK(write(&a, "shared by a thousand", f), "fixture: A's folder");
+	for (i = 1; i <= WIDE_WRITERS && ok; i++) {
+		fzn_sign_ops_t sign = { toy_verify, toy_sign, many[i].key };
+		fzn_notes_author_t w = author_on(&store_a, many[i].key, &sign);
+
+		w.policy = a.policy;
+		ok = write_under(&w, f, "one of a thousand", id);
+	}
+	CHECK(ok, "fixture: a note under it by each of a thousand members");
+	CHECK(fzn_notes_view_load(&store_a, &view) == FZN_NOTES_OK, "fixture: A's view");
+	memcpy(seed[0], f, FZN_TREE_ID_LEN);
+	scope.ids = (const uint8_t (*)[FZN_TREE_ID_LEN])reach;
+	scope.count = fzn_notes_share_reach(&view, (const uint8_t (*)[FZN_TREE_ID_LEN])seed, 1u,
+	                                    reach, FZN_NOTES_MAX);
+	CHECK(scope.count == WIDE_WRITERS + 1u, "fixture: the share reaches all of them");
+
+	len = fzn_notes_sync_answer_scoped(&store_a, &scope, q, sizeof(q), out, sizeof(out));
+	CHECK(len > FZN_NOTES_SYNC_WRITERS_HEAD_LEN && fzn_get_be32(out + 2) == WIDE_WRITERS + 1u
+	              && fzn_get_be32(out + 6) == 0u
+	              && len == FZN_NOTES_SYNC_WRITERS_HEAD_LEN
+	                                + (((size_t)out[10] << 8 | out[11]) * FZN_PUBKEY_LEN)
+	              && ((size_t)out[10] << 8 | out[11]) < WIDE_WRITERS,
+	      "the sharer names a thousand and one writers, a page at a time");
+
+	CHECK(fzn_notes_received_ops(&seam, &ops_b, &HASH, KEY_A, &seam_ops) == FZN_NOTES_OK
+	              && fzn_notes_store_init(&from_alice, &seam_ops, &HASH) == FZN_NOTES_OK,
+	      "fixture: B opens A's tree");
+	CHECK(fzn_notes_sync_pull_shared(&from_alice, &sign_b, ask_scoped, &from_a, &t)
+	                      == FZN_NOTES_SYNC_OK
+	              && t.learned == WIDE_WRITERS + 1u && t.refused == 0u
+	              && held(&from_alice) == WIDE_WRITERS + 1u,
+	      "B pulls the share whole, every writer's note admitted");
+
+	table_a.rows = was_a;
+	table_a.n = MEM_ROWS;
+	table_b.rows = was_b;
+	table_b.n = MEM_ROWS;
+	reset();
 }
 
 /* ---- wrap keys, sec 520 ---------------------------------------------------- */
@@ -1634,6 +1793,7 @@ int main(void)
 	test_share_scope();
 	test_share_scope_floor();
 	test_received();
+	test_share_wide();
 	test_received_bound();
 	test_partner_from_purges_query();
 	test_wrap_exchange();

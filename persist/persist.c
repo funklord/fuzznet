@@ -521,6 +521,7 @@ int fzn_persist_slot_is_core(fzn_persist_slot_t slot)
 	case FZN_PERSIST_PAIRED_NODE:
 	case FZN_PERSIST_NOTE:
 	case FZN_PERSIST_NOTE_PURGE:
+	case FZN_PERSIST_NOTE_PURGE_HOSTS:
 	case FZN_PERSIST_NOTE_PARTNER:
 	case FZN_PERSIST_CONTACT:
 	case FZN_PERSIST_SHARED_NOTE:
@@ -579,6 +580,7 @@ fzn_rank_t fzn_persist_slot_rank(fzn_persist_slot_t slot)
 		return FZN_RANK_REFETCH;
 	case FZN_PERSIST_NOTE:
 	case FZN_PERSIST_NOTE_PURGE:
+	case FZN_PERSIST_NOTE_PURGE_HOSTS:
 	case FZN_PERSIST_NOTE_PARTNER:
 	case FZN_PERSIST_NOTE_SHARE:
 	case FZN_PERSIST_SHARED_NOTE:

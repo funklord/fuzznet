@@ -130,12 +130,12 @@ struct fzn_node_records;
  * an old copy of what is emptied is the cost accepted. sec 434. */
 #define FZN_NODE_NOTES_PARTNER_AGE_MS (30ull * 24u * 3600u * 1000u)
 
-/* THE NODES A NOTES STORE ADMITS besides this one -- the nodes paired to it,
- * the nodes it pulls from and the estate's members its pulls proved -- are
- * as many as the estate holds, on the heap, sec 2074. They were a table of
- * 80: past it an estate's members went unadmitted, their notes refused and
- * their wrap keys asked for "unsupported", 583 times in one host's log at
- * 300 hosts. */
+/* The nodes a notes store admits besides this one -- the nodes paired to
+ * it, those it pulls from and the estate's members -- and the partners a
+ * purge pins: AS MANY AS THE ESTATE HAS, sec 2088, each set grown to it.
+ * At most 80 were once admitted, so in an estate of more hosts the notes of
+ * the rest were refused, and emptying the trash beside more than 80
+ * partners would not list them. */
 
 /* What `add import` reads at once: a Keep note's file, 1 MiB, and a KNotes
  * calendar, 16 MiB. A file past either is refused and named, not cut. */
@@ -184,14 +184,20 @@ typedef int (*fzn_node_notes_span_fn)(void *ctx, const uint8_t *root, uint64_t f
 typedef struct fzn_node_notes {
 	fzn_notes_store_t store;
 	fzn_notes_author_t author;
-	/* ITSELF FIRST, then the rest, allocated (sec 2074): `admitted_room`
-	 * rows held, `fzn_node_notes_free` lets them go. */
+	/* ITSELF FIRST, then the rest, allocated (secs 2074, 2088): `admitted_room`
+	 * rows held, `fzn_node_notes_free` lets them go. The policy's. */
 	fzn_notes_writer_t *admitted;
 	size_t admitted_count, admitted_room;
+	/* THE SETS IT OUTGREW, kept until `fzn_node_notes_free`: a
+	 * conversation in flight holds a copy of the policy naming one. Each
+	 * at least twice the last, so never more than the set itself, all told. */
+	fzn_notes_writer_t *outgrown[48];
+	size_t n_outgrown;
 	/* How many of `admitted` the node was opened with -- itself, its
 	 * peers and its pulls -- before any member proved by a chain. sec 445. */
 	size_t base_count;
-	/* The nodes this one pulls from, which a purge always asks; allocated. */
+	/* The nodes this one pulls from, which a purge always asks; as many
+	 * as it was opened with, allocated. */
 	fzn_notes_writer_t *pulls;
 	size_t pull_count;
 	/* Where every note's content is sealed and opened, sec 514 -- the
@@ -269,10 +275,10 @@ typedef struct fzn_node_notes {
 /*
  * Set up over the node's store, signing as `self` with `sign`, ids from
  * `rng`, admitting `self` and the `peer_count` keys in `peers`, and pulling
- * from the `pull_count` keys in `pulls`, which should be among `peers`.
- * As many of either as are given, sec 2074; BACKEND when there is no memory
- * for them. A struct opened before is let go with `fzn_node_notes_free`
- * first.
+ * from the `pull_count` keys in `pulls`, which should be among `peers`. As
+ * many of either as there are, sec 2088; BACKEND with no memory for them.
+ * `notes` is zeroed or opened before, whose sets are let go here;
+ * `fzn_node_notes_free` lets them go.
  */
 fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_ops_t *store,
                                     const fzn_hash_ops_t *hash, const fzn_sign_ops_t *sign,

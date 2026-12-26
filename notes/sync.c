@@ -395,6 +395,52 @@ fzn_notes_err_t fzn_notes_partners(const fzn_notes_store_t *store,
 	return FZN_NOTES_OK;
 }
 
+struct partners_taking {
+	uint8_t (**keys)[FZN_PUBKEY_LEN];
+	size_t *room, *count;
+	int short_of_memory;
+};
+
+static int partner_take(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	struct partners_taking *t = arg;
+
+	if (*t->count == *t->room) {
+		const size_t room = *t->room ? *t->room * 2u : 64u;
+		void *more = room <= SIZE_MAX / FZN_PUBKEY_LEN ? realloc(*t->keys, room * FZN_PUBKEY_LEN) : NULL;
+
+		if (!more) {
+			t->short_of_memory = 1;
+			return 0;
+		}
+		*t->keys = more;
+		*t->room = room;
+	}
+	memcpy((*t->keys)[(*t->count)++], subject, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+fzn_notes_err_t fzn_notes_partners_all(const fzn_notes_store_t *store,
+                                       uint8_t (**keys)[FZN_PUBKEY_LEN], size_t *room,
+                                       size_t *count)
+{
+	struct partners_taking t;
+
+	if (!store || !store->ops || !keys || !room || !count)
+		return FZN_NOTES_ERR_MALFORMED;
+	*count = 0;
+	t.keys = keys;
+	t.room = room;
+	t.count = count;
+	t.short_of_memory = 0;
+	if (!fzn_persist_each(store->ops, FZN_PERSIST_NOTE_PARTNER, partner_take, &t)
+	    || t.short_of_memory) {
+		*count = 0;
+		return FZN_NOTES_ERR_BACKEND;
+	}
+	return FZN_NOTES_OK;
+}
+
 fzn_notes_err_t fzn_notes_partner_seen_at(const fzn_notes_store_t *store,
                                           const uint8_t key[FZN_PUBKEY_LEN], uint64_t *ms)
 {
@@ -438,25 +484,20 @@ static size_t answer_purges(const fzn_notes_store_t *store, const uint8_t *sende
                             uint8_t *reply, size_t cap)
 {
 	static uint8_t ids[FZN_NOTES_PURGE_MAX][FZN_TREE_ID_LEN];
-	static fzn_notes_purge_t p;
 	uint8_t pins[FZN_NOTES_SYNC_PURGES_MAX][FZN_TREE_ID_LEN];
-	size_t count = 0, i, j, n = 0;
+	size_t count = 0, i, n = 0;
 	uint32_t wrote = 0;
 
 	if (cap < FZN_NOTES_SYNC_LIST_HEAD_LEN)
 		return 0;
 	if (sender && fzn_notes_purge_list(store, ids, FZN_NOTES_PURGE_MAX, &count) == FZN_NOTES_OK)
 		for (i = 0; i < count && n < FZN_NOTES_SYNC_PURGES_MAX; i++) {
-			int pinned = 0;
-
-			if (fzn_notes_purge_get(store, ids[i], &p) != FZN_NOTES_OK)
+			/* FROM THE FEW PIECES ITS KEY COULD BE IN, sec 2088: a
+			 * purge of a thousand hosts is not read whole for each. */
+			if (!fzn_notes_purge_pins(store, ids[i], sender)
+			    || cap - FZN_NOTES_SYNC_LIST_HEAD_LEN < (n + 1u) * FZN_TREE_ID_LEN)
 				continue;
-			for (j = 0; j < p.asked_count && !pinned; j++)
-				pinned = !p.answered[j]
-				         && fzn_ct_memeq(p.asked[j], sender, FZN_PUBKEY_LEN);
-			if (!pinned || cap - FZN_NOTES_SYNC_LIST_HEAD_LEN < (n + 1u) * FZN_TREE_ID_LEN)
-				continue;
-			memcpy(pins[n], p.id, FZN_TREE_ID_LEN);
+			memcpy(pins[n], ids[i], FZN_TREE_ID_LEN);
 			n++;
 		}
 	/* BUILT BY THE GENERATED BUILDER, sec 1393. */
@@ -721,48 +762,75 @@ size_t fzn_notes_sync_answer(const fzn_notes_store_t *store, fzn_notes_policy_t 
 	return 0;
 }
 
-/* The distinct writers of what `scope` reaches, sorted. 0 bytes past
- * FZN_NOTES_SYNC_WRITERS_MAX. */
+/* The distinct writers of what `scope` reaches, sorted, a page of them from
+ * the query's `from`: as many as fit `cap`, sec 2088. */
 static size_t answer_writers(const fzn_notes_store_t *store, const fzn_notes_sync_scope_t *scope,
-                             size_t request_len, uint8_t *reply, size_t cap)
+                             const uint8_t *request, size_t request_len, uint8_t *reply,
+                             size_t cap)
 {
 	static struct offer_room room; /* grown to the notes there are (sec 1826) */
-	static uint8_t writers[FZN_NOTES_SYNC_WRITERS_MAX][FZN_PUBKEY_LEN];
+	/* GROWN TO THE WRITERS THERE ARE, sec 2088: one a claim at most. */
+	static uint8_t (*writers)[FZN_PUBKEY_LEN];
+	static size_t writers_room;
 	static uint8_t record[FZN_RECORD_MAX_LEN];
-	size_t total, i, j, n = 0;
+	size_t total, from, page, i, n = 0;
+	situ_msg_t m;
+	situ_view_t q;
+	uint32_t wrote = 0;
 
-	if (request_len != FZN_NOTES_SYNC_WRITERS_QUERY_LEN)
+	/* THE QUERY READ AS THE SCHEMA SAYS, sec 1392. */
+	if (request_len != FZN_NOTES_SYNC_WRITERS_QUERY_LEN || cap < FZN_NOTES_SYNC_WRITERS_HEAD_LEN
+	    || cap > UINT32_MAX)
 		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_sync_wire_fzn_notes_sync_writers_query_view(&m, 0u, &q) != SITU_OK
+	    || fzn_sync_wire_fzn_notes_sync_writers_query_validate(q) != SITU_OK)
+		return 0;
+	from = fzn_sync_wire_fzn_notes_sync_writers_query_from_get(q);
 	total = offered(store, scope, &room);
+	if (total > writers_room) {
+		void *more = realloc(writers, total * FZN_PUBKEY_LEN);
+
+		/* NO MEMORY TO NAME THEM is no answer, never a short list, which
+		 * would refuse some writers' notes with nothing saying why. */
+		if (!more)
+			return 0;
+		writers = more;
+		writers_room = total;
+	}
 	for (i = 0; i < total; i++) {
 		fzn_record_t rec;
 		size_t len = 0;
-		int seen = 0;
 
 		if (fzn_notes_get_key(store, room.keys[i], record, sizeof(record), &len) != FZN_NOTES_OK
 		    || fzn_record_open(record, len, &rec) != FZN_RECORD_OK)
 			continue;
-		for (j = 0; j < n && !seen; j++)
-			seen = memcmp(writers[j], fzn_record_issuer(rec), FZN_PUBKEY_LEN) == 0;
-		if (seen)
-			continue;
-		if (n >= FZN_NOTES_SYNC_WRITERS_MAX)
-			return 0;
 		memcpy(writers[n++], fzn_record_issuer(rec), FZN_PUBKEY_LEN);
 	}
-	if (cap < FZN_NOTES_SYNC_LIST_HEAD_LEN + (n * FZN_PUBKEY_LEN))
+	/* EACH ONCE, in key order, so a page from `from` is the same page
+	 * asked twice. */
+	if (n)
+		qsort(writers, n, FZN_PUBKEY_LEN, key_order);
+	for (i = 0, total = 0; i < n; i++)
+		if (total == 0u || memcmp(writers[total - 1u], writers[i], FZN_PUBKEY_LEN) != 0)
+			memmove(writers[total++], writers[i], FZN_PUBKEY_LEN);
+	if (from > total)
+		from = total;
+	page = total - from;
+	if (page > (cap - FZN_NOTES_SYNC_WRITERS_HEAD_LEN) / FZN_PUBKEY_LEN)
+		page = (cap - FZN_NOTES_SYNC_WRITERS_HEAD_LEN) / FZN_PUBKEY_LEN;
+	if (page > 0xffffu)
+		page = 0xffffu;
+	if (total > UINT32_MAX
+	    || fzn_sync_wire_fzn_notes_sync_writers_build(reply, (uint32_t)cap, FZN_CMD_NOTES,
+	                                                  FZN_SYNC_WIRE_FZN_NOTES_SYNC_TYPE_WRITERS,
+	                                                  (uint32_t)total, (uint32_t)from,
+	                                                  writers ? (const uint8_t *)(writers + from)
+	                                                          : (const uint8_t *)"",
+	                                                  (uint32_t)(page * FZN_PUBKEY_LEN), &wrote)
+	               != SITU_OK)
 		return 0;
-	qsort(writers, n, FZN_PUBKEY_LEN, key_order);
-	{
-		uint32_t wrote = 0;
-
-		if (fzn_sync_wire_fzn_notes_sync_writers_build(reply, (uint32_t)cap, FZN_CMD_NOTES,
-		                                               FZN_SYNC_WIRE_FZN_NOTES_SYNC_TYPE_WRITERS, (const uint8_t *)writers,
-		                                               (uint32_t)(n * FZN_PUBKEY_LEN), &wrote)
-		    != SITU_OK)
-			return 0;
-	}
-	return FZN_NOTES_SYNC_LIST_HEAD_LEN + (n * FZN_PUBKEY_LEN);
+	return wrote;
 }
 
 uint64_t fzn_notes_sync_scope_digest(const fzn_notes_store_t *store, const fzn_notes_sync_scope_t *scope)
@@ -792,7 +860,7 @@ size_t fzn_notes_sync_answer_scoped(const fzn_notes_store_t *store,
 	if (is_type(request, request_len, FZN_NOTES_SYNC_RECORDS_QUERY))
 		return answer_records(store, scope, request, request_len, reply, reply_cap);
 	if (is_type(request, request_len, FZN_NOTES_SYNC_WRITERS_QUERY))
-		return answer_writers(store, scope, request_len, reply, reply_cap);
+		return answer_writers(store, scope, request, request_len, reply, reply_cap);
 	/* A CONTACT'S WRAP KEYS, sec 520: only for notes in its scope. */
 	if (is_type(request, request_len, FZN_NOTES_SYNC_WRAPS_QUERY))
 		return answer_wraps(store, scope, request, request_len, reply, reply_cap);
@@ -904,6 +972,17 @@ static fzn_notes_sync_err_t pull_end(fzn_notes_pulling_t *p, int *done, fzn_note
 	return err;
 }
 
+/* THE NEXT PAGE OF THE SHARER'S WRITERS, from those taken so far. */
+static void pull_writers_query(const fzn_notes_pulling_t *p, uint8_t *request, size_t *len)
+{
+	uint32_t wrote = 0;
+
+	(void)fzn_sync_wire_fzn_notes_sync_writers_query_build(request, FZN_NOTES_SYNC_WRITERS_QUERY_LEN, FZN_CMD_NOTES,
+	                                                       FZN_SYNC_WIRE_FZN_NOTES_SYNC_TYPE_WRITERS_QUERY,
+	                                                       (uint32_t)p->n_writers, &wrote);
+	*len = FZN_NOTES_SYNC_WRITERS_QUERY_LEN;
+}
+
 static void pull_index_query(const fzn_notes_pulling_t *p, uint8_t *request, size_t *len)
 {
 	uint32_t wrote = 0;
@@ -938,7 +1017,7 @@ static fzn_notes_sync_err_t pull_begin(fzn_notes_pulling_t *p, const fzn_notes_s
 	memset(&p->tally, 0, sizeof(p->tally));
 	p->store = store;
 	p->sign = sign;
-	p->from = p->total = p->pages = p->n_want = p->at = 0;
+	p->from = p->total = p->pages = p->n_want = p->at = p->n_writers = 0;
 	*done = 0;
 	return FZN_NOTES_SYNC_OK;
 }
@@ -970,13 +1049,7 @@ fzn_notes_sync_err_t fzn_notes_sync_pull_shared_begin(fzn_notes_pulling_t *p,
 	if (err != FZN_NOTES_SYNC_OK)
 		return err;
 	p->phase = PULL_WRITERS;
-	{
-		uint32_t wrote = 0;
-
-		(void)fzn_sync_wire_fzn_notes_sync_writers_query_build(request, FZN_NOTES_SYNC_WRITERS_QUERY_LEN, FZN_CMD_NOTES,
-		                                                       FZN_SYNC_WIRE_FZN_NOTES_SYNC_TYPE_WRITERS_QUERY, &wrote);
-	}
-	*request_len = FZN_NOTES_SYNC_WRITERS_QUERY_LEN;
+	pull_writers_query(p, request, request_len);
 	return FZN_NOTES_SYNC_OK;
 }
 
@@ -985,7 +1058,7 @@ fzn_notes_sync_err_t fzn_notes_sync_pull_step(fzn_notes_pulling_t *p, const uint
                                               size_t *request_len, int *done)
 {
 	fzn_notes_sync_err_t err;
-	size_t count, i;
+	size_t count, total, i;
 	situ_msg_t m;
 	situ_view_t v, e;
 	uint32_t need = 0;
@@ -999,9 +1072,9 @@ fzn_notes_sync_err_t fzn_notes_sync_pull_step(fzn_notes_pulling_t *p, const uint
 	if (p->phase == PULL_WRITERS) {
 		/* WHO WROTE WHAT IS SHARED, sec 437: the writers admitted, in the
 		 * sharer's tree alone. */
-		/* READ WHOLE AS THE SCHEMA SAYS, sec 1392: at most 64 writers and
-		 * EXACTLY THEM. */
-		if (reply_len < FZN_NOTES_SYNC_LIST_HEAD_LEN || reply_len > UINT32_MAX
+		/* READ WHOLE AS THE SCHEMA SAYS, sec 1392: EXACTLY ITS WRITERS,
+		 * a page of them from the first not yet taken, sec 2088. */
+		if (reply_len < FZN_NOTES_SYNC_WRITERS_HEAD_LEN || reply_len > UINT32_MAX
 		    || !is_type(reply, reply_len, FZN_NOTES_SYNC_WRITERS)
 		    || fzn_sync_wire_fzn_notes_sync_writers_required(reply, (uint32_t)reply_len, &need) != SITU_OK
 		    || need != reply_len)
@@ -1011,13 +1084,40 @@ fzn_notes_sync_err_t fzn_notes_sync_pull_step(fzn_notes_pulling_t *p, const uint
 		    || fzn_sync_wire_fzn_notes_sync_writers_validate(v) != SITU_OK)
 			return pull_end(p, done, FZN_NOTES_SYNC_SHAPE);
 		count = fzn_sync_wire_fzn_notes_sync_writers_count_get(v);
-		if (count > FZN_NOTES_SYNC_WRITERS_MAX)
+		total = fzn_sync_wire_fzn_notes_sync_writers_total_get(v);
+		/* THE PAGE ASKED, no more than is left, and some of it unless
+		 * none is: a page that moves nothing on would be asked for ever. */
+		if (fzn_sync_wire_fzn_notes_sync_writers_from_get(v) != p->n_writers
+		    || count > total - (total < p->n_writers ? total : p->n_writers)
+		    || (count == 0u && p->n_writers < total))
 			return pull_end(p, done, FZN_NOTES_SYNC_SHAPE);
+		if (p->n_writers + count > p->writers_cap) {
+			size_t room = p->writers_cap ? p->writers_cap : 64u;
+			void *more;
+
+			while (room < p->n_writers + count)
+				room *= 2u;
+			more = realloc(p->writers, room * sizeof(*p->writers));
+			if (!more)
+				return pull_end(p, done, FZN_NOTES_SYNC_STORE);
+			p->writers = more;
+			p->writers_cap = room;
+		}
 		for (i = 0; i < count; i++) {
 			if (fzn_sync_wire_fzn_notes_sync_writers_writers_at(v, (uint32_t)i, &e) != SITU_OK)
 				return pull_end(p, done, FZN_NOTES_SYNC_SHAPE);
-			memcpy(p->writers[i].key, fzn_sync_wire_fzn_notes_sync_writer_key_ptr(e), FZN_PUBKEY_LEN);
+			memcpy(p->writers[p->n_writers + i].key, fzn_sync_wire_fzn_notes_sync_writer_key_ptr(e),
+			       FZN_PUBKEY_LEN);
 		}
+		p->n_writers += count;
+		/* MORE TO COME: the next page. A share whose writers changed
+		 * between pages is taken as its pages said; a writer missed is
+		 * refused this pull and named the next. */
+		if (p->n_writers < total) {
+			pull_writers_query(p, request, request_len);
+			return FZN_NOTES_SYNC_OK;
+		}
+		count = p->n_writers;
 		/* NOBODY WROTE ANYTHING SHARED: nothing to pull, and an empty
 		 * policy denies, so there is no pull to make either. */
 		if (count == 0u)
@@ -1175,36 +1275,28 @@ static fzn_notes_sync_err_t purges_next_ack(fzn_notes_purging_t *g, uint8_t *req
 static fzn_notes_sync_err_t purges_next_own(fzn_notes_purging_t *g, uint8_t *request,
                                             size_t *request_len, int *done)
 {
-	static fzn_notes_purge_t p;
-	size_t j;
-
 	for (; g->at < g->n_own; g->at++) {
-		int pinned = 0;
+		const uint8_t *id = g->own[g->at];
+		size_t asked = 0, answered = 0;
 
-		if (fzn_notes_purge_get(g->store, g->own[g->at], &p) != FZN_NOTES_OK)
+		/* THE HEAD'S COUNTS, and the pieces only where the host's key
+		 * could be, sec 2088. */
+		if (fzn_notes_purge_counts(g->store, id, &asked, &answered) != FZN_NOTES_OK)
 			continue;
 		/* EVERY HOST ANSWERED AND THE PURGE STILL QUEUED: the erase after
 		 * the last answer failed, and no host is owed a question any more,
 		 * so nothing below would ever reach it. Finish it first. Reported
 		 * by fuzzypickles, whose purge had the same edge (their sec 191). */
-		{
-			size_t answered = 0;
-
-			for (j = 0; j < p.asked_count; j++)
-				answered += p.answered[j] ? 1u : 0u;
-			if (answered == p.asked_count) {
-				if (fzn_notes_purge_finish(g->store, p.id) != FZN_NOTES_OK)
-					return purges_end(g, done, FZN_NOTES_SYNC_STORE);
-				g->tally.finished++;
-				continue;
-			}
+		if (answered == asked) {
+			if (fzn_notes_purge_finish(g->store, id) != FZN_NOTES_OK)
+				return purges_end(g, done, FZN_NOTES_SYNC_STORE);
+			g->tally.finished++;
+			continue;
 		}
 		/* ONLY A HOST THE PURGE PINNED, AND ONLY UNTIL IT ANSWERS. */
-		for (j = 0; j < p.asked_count && !pinned; j++)
-			pinned = !p.answered[j] && fzn_ct_memeq(p.asked[j], g->host, FZN_PUBKEY_LEN);
-		if (!pinned)
+		if (!fzn_notes_purge_pins(g->store, id, g->host))
 			continue;
-		*request_len = purge_build(request, p.id, -1);
+		*request_len = purge_build(request, id, -1);
 		g->tally.asked++;
 		g->phase = PURGES_OWN;
 		return FZN_NOTES_SYNC_OK;
@@ -1246,7 +1338,6 @@ fzn_notes_sync_err_t fzn_notes_sync_purges_step(fzn_notes_purging_t *g, const ui
                                                 size_t reply_len, uint8_t *request,
                                                 size_t cap, size_t *request_len, int *done)
 {
-	static fzn_notes_purge_t p;
 	size_t i, n = 0;
 	uint8_t erased = 0;
 	const uint8_t *ids = NULL;
@@ -1272,8 +1363,12 @@ fzn_notes_sync_err_t fzn_notes_sync_purges_step(fzn_notes_purging_t *g, const ui
 		g->tally.erased++;
 		/* GONE MEANWHILE: another host's answer, awaited beside this
 		 * one, completed its consent and finished it. */
-		if (fzn_notes_purge_get(g->store, id, &p) != FZN_NOTES_OK)
-			return purges_next_own(g, request, request_len, done);
+		{
+			size_t asked = 0, answered = 0;
+
+			if (fzn_notes_purge_counts(g->store, id, &asked, &answered) != FZN_NOTES_OK)
+				return purges_next_own(g, request, request_len, done);
+		}
 		if (fzn_notes_purge_answer(g->store, id, g->host, &complete) != FZN_NOTES_OK)
 			return purges_end(g, done, FZN_NOTES_SYNC_STORE);
 		/* CONSENT COMPLETE: erase here too, then drop the entry. */

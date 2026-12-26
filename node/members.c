@@ -338,7 +338,7 @@ static int members_room(fzn_node_members_pulling_t *p)
 
 	if (p->count < p->cap)
 		return 1;
-	if (!p->grown)
+	if (!p->grown || p->cap > SIZE_MAX / 2u / FZN_PUBKEY_LEN)
 		return 0;
 	room = p->cap ? 2u * p->cap : 64u;
 	if (room < p->total)

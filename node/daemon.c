@@ -4418,6 +4418,9 @@ static int heap_room(void **table, size_t *cap, size_t want, size_t size);
  * restart. */
 static void admit_writers(const fzn_node_state_t *state, const fzn_node_roots_t *roots)
 {
+	/* GROWN TO THE ESTATE, sec 2088: every standing root, member peer and
+	 * member the round proved, where 80 at most were once admitted and the
+	 * notes of the rest refused. */
 	static uint8_t (*keys)[FZN_PUBKEY_LEN];
 	static size_t keys_room;
 	size_t n, i, want;

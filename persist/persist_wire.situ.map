@@ -204,6 +204,19 @@ struct fzn_persist_note_purge_body size=17..1073 mutate=Shifting repr=ValueConve
   fzn_persist_note_purge_body.asked[].host offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic effect=EffectOnWrite
   fzn_persist_note_purge_body.asked[].answered offset=FrameStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord effect=EffectOnWrite
 
+struct fzn_persist_note_purge_head_body size=24 repr=ValueConverted effect=EffectOnWrite
+  fzn_persist_note_purge_head_body.queued_at offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord effect=EffectOnWrite
+  fzn_persist_note_purge_head_body.last_push offset=AbsoluteStatic(0x08) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord effect=EffectOnWrite
+  fzn_persist_note_purge_head_body.asked_count offset=AbsoluteStatic(0x10) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord effect=EffectOnWrite
+  fzn_persist_note_purge_head_body.answered_count offset=AbsoluteStatic(0x14) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord effect=EffectOnWrite
+
+struct fzn_persist_note_purge_hosts_body size=34..529 mutate=Shifting atomic=NonAtomic effect=EffectOnWrite
+  fzn_persist_note_purge_hosts_body.count offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord effect=EffectOnWrite
+  fzn_persist_note_purge_hosts_body.hosts offset=AbsoluteStatic(0x01) size=Bounded(33, 528) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting effect=EffectOnWrite
+  fzn_persist_note_purge_hosts_body.hosts[] offset=FrameStatic(0x00) size=Fixed(33) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic effect=EffectOnWrite
+  fzn_persist_note_purge_hosts_body.hosts[].host offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic effect=EffectOnWrite
+  fzn_persist_note_purge_hosts_body.hosts[].answered offset=FrameStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord effect=EffectOnWrite
+
 struct fzn_persist_note_purged_body size=1 effect=EffectOnWrite
   fzn_persist_note_purged_body.version   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord effect=EffectOnWrite
 

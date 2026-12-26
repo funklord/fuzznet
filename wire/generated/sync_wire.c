@@ -707,15 +707,10 @@ situ_err_t fzn_sync_wire_fzn_notes_sync_writers_check(situ_view_t view, uint32_t
 		*which = FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_TYPE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_notes_sync_writers.count [max = 64] */
-	if (fzn_sync_wire_fzn_notes_sync_writers_count_get(view) > 64) {
-		*which = FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_COUNT_CHECK;
-		return SITU_ERR_CONSTRAINT;
-	}
 	/* fzn_notes_sync_writers.writers: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
 	 * message that does not fit is called malformed. */
-	if (situ_remaining_u32(view.limit, 3u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u])), 32u))) {
+	if (situ_remaining_u32(view.limit, 12u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 10u))), 32u))) {
 		*which = FZN_SYNC_WIRE_FZN_NOTES_SYNC_WRITERS_WRITERS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}

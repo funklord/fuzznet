@@ -126,9 +126,13 @@ struct fzn_notes_sync_purges {
 // WHO WROTE WHAT IS SHARED, sec 437: asked by a contact under the share
 // capability and answered with the distinct writers of the notes the share
 // reaches, sorted. The recipient admits exactly these in the sharer's tree.
+// A PAGE AT A TIME FROM `from`, sec 2088, as the index is: a share written
+// by a thousand members is 32000 bytes of keys, past one reply, where a u8
+// count of at most 64 once refused it whole.
 struct fzn_notes_sync_writers_query {
 	u8                   version [must_eq = 8];
 	fzn_notes_sync_type  type    [must_eq = writers_query];
+	u32                  from;
 }
 
 struct fzn_notes_sync_writer {
@@ -138,7 +142,9 @@ struct fzn_notes_sync_writer {
 struct fzn_notes_sync_writers {
 	u8                     version [must_eq = 8];
 	fzn_notes_sync_type    type    [must_eq = writers];
-	u8                     count   [max = 64];       // FZN_NOTES_SYNC_WRITERS_MAX
+	u32                    total;                    // writers the server names
+	u32                    from;                     // the first in this page
+	u16                    count;                    // as many as the reply holds
 	fzn_notes_sync_writer  writers[count];
 }
 

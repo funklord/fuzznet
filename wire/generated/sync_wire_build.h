@@ -1129,6 +1129,7 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_query_build(
 		uint32_t situ_cap,
 		uint8_t version,
 		fzn_sync_wire_fzn_notes_sync_type_t type,
+		uint32_t from,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -1151,6 +1152,13 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_query_build(
 	}
 	situ_out[situ_at] = (uint8_t)type;
 	situ_at += 1u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)from);
+	situ_at += 4u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
@@ -1239,6 +1247,8 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_build(
 		uint32_t situ_cap,
 		uint8_t version,
 		fzn_sync_wire_fzn_notes_sync_type_t type,
+		uint32_t total,
+		uint32_t from,
 		const uint8_t *writers,
 		uint32_t writers_len,
 		uint32_t *situ_wrote)
@@ -1264,6 +1274,20 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_build(
 	}
 	situ_out[situ_at] = (uint8_t)type;
 	situ_at += 1u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)total);
+	situ_at += 4u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)from);
+	situ_at += 4u;
 
 	/* writers: a run of `fzn_notes_sync_writer` the caller
 	 * built. Walked with the element's own `_required`, because
@@ -1326,14 +1350,15 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writers_build(
 		}
 	}
 	/* count: how many the walk found. */
-	if (situ_count > 255u) {
+	if (situ_count > 65535u) {
 		return SITU_ERR_CONSTRAINT;
 	}
-	if (situ_cap - situ_at < 1u) {
+	if (situ_cap - situ_at < 2u) {
 		return SITU_ERR_BOUNDS;
 	}
-	situ_out[situ_at] = (uint8_t)situ_count;
-	situ_at += 1u;
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)situ_count);
+	situ_at += 2u;
 
 	if (situ_cap - situ_at < writers_len) {
 		return SITU_ERR_BOUNDS;

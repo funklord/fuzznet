@@ -143,14 +143,17 @@ struct fzn_notes_sync_wraps_query size=3..515 mutate=Shifting atomic=NonAtomic
 struct fzn_notes_sync_writer size=32 atomic=NonAtomic
   fzn_notes_sync_writer.key              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
-struct fzn_notes_sync_writers size=3..2051 mutate=Shifting atomic=NonAtomic
+struct fzn_notes_sync_writers size=12..2097132 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_notes_sync_writers.version         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_notes_sync_writers.type            offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  fzn_notes_sync_writers.count           offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
-  fzn_notes_sync_writers.writers         offset=AbsoluteStatic(0x03) size=Bounded(0, 2048) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_notes_sync_writers.total           offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  fzn_notes_sync_writers.from            offset=AbsoluteStatic(0x06) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  fzn_notes_sync_writers.count           offset=AbsoluteStatic(0x0A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_notes_sync_writers.writers         offset=AbsoluteStatic(0x0C) size=Bounded(0, 2097120) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   fzn_notes_sync_writers.writers[]       offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_notes_sync_writers.writers[].key   offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
-struct fzn_notes_sync_writers_query size=2
+struct fzn_notes_sync_writers_query size=6 repr=ValueConverted atomic=NonAtomic
   fzn_notes_sync_writers_query.version   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_notes_sync_writers_query.type      offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_notes_sync_writers_query.from      offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic

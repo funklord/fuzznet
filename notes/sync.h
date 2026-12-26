@@ -103,11 +103,12 @@ enum fzn_notes_sync_type {
 
 /* WHO WROTE WHAT IS SHARED, sec 437: the distinct writers of the notes a
  * share reaches, which a recipient admits in that sharer's tree and nowhere
- * else. At most FZN_NOTES_SYNC_WRITERS_MAX; a share written by more is not
- * answered, since a short list would refuse some writers' notes with nothing
- * saying why. */
-#define FZN_NOTES_SYNC_WRITERS_QUERY_LEN 2u
-#define FZN_NOTES_SYNC_WRITERS_MAX 64u
+ * else. A PAGE AT A TIME, sec 2088: as many as the share has, where at most
+ * 64 were once named and a share written by more went unanswered. A query
+ * names the first wanted; a page says how many there are, where it starts
+ * and how many it holds. */
+#define FZN_NOTES_SYNC_WRITERS_QUERY_LEN 6u
+#define FZN_NOTES_SYNC_WRITERS_HEAD_LEN 12u
 
 #define FZN_NOTES_SYNC_PURGE_LEN (2u + FZN_TREE_ID_LEN)
 #define FZN_NOTES_SYNC_PURGE_ACK_LEN (2u + FZN_TREE_ID_LEN + 1u)
@@ -175,6 +176,13 @@ uint64_t fzn_notes_sync_scope_digest(const fzn_notes_store_t *store, const fzn_n
 /* The nodes that pull notes from this one, `cap` of them. */
 fzn_notes_err_t fzn_notes_partners(const fzn_notes_store_t *store,
                                    uint8_t (*keys)[FZN_PUBKEY_LEN], size_t cap, size_t *count);
+
+/* ALL OF THEM, sec 2088: into `*keys`, grown to `*room` as the walk finds
+ * them, however many the estate has. BACKEND when the store cannot walk or
+ * there is no memory, never a short list. The caller frees `*keys`. */
+fzn_notes_err_t fzn_notes_partners_all(const fzn_notes_store_t *store,
+                                       uint8_t (**keys)[FZN_PUBKEY_LEN], size_t *room,
+                                       size_t *count);
 
 /* When the partner `key` last pulled, by the clock of the node it pulled
  * from. ABSENT when it is no partner, SHAPE when its record will not read. */
@@ -246,7 +254,10 @@ typedef struct fzn_notes_pulling {
 	const fzn_notes_store_t *store;
 	const fzn_sign_ops_t *sign;
 	fzn_notes_policy_t policy;
-	fzn_notes_writer_t writers[FZN_NOTES_SYNC_WRITERS_MAX]; /* a share's, the policy's */
+	/* A SHARE'S WRITERS, the policy's: on the heap, grown as pages
+	 * arrive, sec 2088, and kept for the next pull as `want` is. */
+	fzn_notes_writer_t *writers;
+	size_t writers_cap, n_writers;
 	int phase;
 	size_t from, total, pages;             /* the index read so far */
 	/* ON THE HEAP, grown as an index asks, sec 928: 64 share talks of these came to

@@ -472,13 +472,17 @@ typedef enum fzn_persist_slot {
 	 * load it made here, by the hour for a day and in total. TRACE: lost, a
 	 * rule's load is counted afresh. Kept by fuzznetd. sec 2068. */
 	FZN_PERSIST_RULE_LOAD = 81u,
+	/* A queued purge's pinned hosts, in pieces of 16 under a hash of the
+	 * note's id and the piece's number, beside its head in NOTE_PURGE.
+	 * `notes/purge.c` keeps it. sec 2088. */
+	FZN_PERSIST_NOTE_PURGE_HOSTS = 82u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 82u
+#define FZN_PERSIST_SLOT_END 83u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest
@@ -562,6 +566,11 @@ typedef enum fzn_persist_err {
 /* A note's wrap key, in slot 32: 32 bytes. `notes/store.c` keeps it.
  * sec 520. */
 #define FZN_PERSIST_BLOB_NOTE_WRAP 33u
+/* A purge's head and a piece of its hosts, in slots 19 and 81, sec 2088:
+ * the purge grown to the estate. `notes/purge.c` keeps them; 19 above still
+ * reads. */
+#define FZN_PERSIST_BLOB_NOTE_PURGE_HEAD 34u
+#define FZN_PERSIST_BLOB_NOTE_PURGE_HOSTS 35u
 
 /* Write a blob head, or refuse when `cap` cannot hold head and body. */
 fzn_persist_err_t fzn_persist_head_write(uint8_t *out, size_t cap, size_t body,
@@ -693,7 +702,8 @@ int fzn_persist_each(const fzn_persist_ops_t *ops, fzn_persist_slot_t slot,
  * NOT CORE: NODE_PEER and PAIRED_NODE, the sessions a node serves and a
  * device holds. Lost, a device re-pairs; nothing is admitted that was not.
  *
- * NOT CORE EITHER: NOTE, NOTE_PURGE and NOTE_PARTNER (secs 425, 427, 433).
+ * NOT CORE EITHER: NOTE, NOTE_PURGE (with NOTE_PURGE_HOSTS, sec 2088) and
+ * NOTE_PARTNER (secs 425, 427, 433).
  * A note is the user's data, signed, and a sibling holds the same records:
  * lost, it is fetched again, and rolled back, the signature still says who
  * wrote what. A lost purge leaves a trashed note held until it is emptied again,
