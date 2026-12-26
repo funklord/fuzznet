@@ -737,9 +737,21 @@ int fzn_file_catalog_writer_gone(fzn_file_catalog_writer_t *w, const fzn_file_ca
 	return 1;
 }
 
-/* A VERSION'S DEPTH AND THE DIGEST ITS OWN END CARRIES, read from its head
- * and its last frame -- the chain is checked by whoever reads it whole. */
-static int version_tail(const fzn_file_catalog_store_t *store, uint64_t number, uint32_t *depth, uint8_t digest[32])
+int fzn_file_catalog_version_base(const fzn_file_catalog_store_t *store, uint64_t number, uint64_t *base)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	fzn_file_catalog_reader_t r;
+
+	if (!fzn_file_catalog_version_path(store, path, sizeof(path), number)
+	    || open_file(store, path, number, &r, HEAD_AHEAD) != FZN_FILE_CATALOG_OK)
+		return 0;
+	*base = r.base_number;
+	fzn_file_catalog_reader_close(&r);
+	return 1;
+}
+
+int fzn_file_catalog_version_tail(const fzn_file_catalog_store_t *store, uint64_t number, uint32_t *depth,
+                                  uint8_t digest[32])
 {
 	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
 	fzn_file_catalog_reader_t r;
@@ -770,32 +782,44 @@ int fzn_file_catalog_writer_open_after(fzn_file_catalog_writer_t *w, const fzn_f
                                        uint64_t made_us, uint64_t device, const char *root, uint64_t base)
 {
 	uint8_t digest[32];
-	uint32_t depth = 0, wrote = 0;
+	uint32_t depth = 0;
 	const char *whole = NULL;
 
 	if (!base)
 		whole = "it is the first";
 	else if (!store->deltas_max)
 		whole = "every version is written whole here";
-	else if (!version_tail(store, base, &depth, digest))
+	else if (!fzn_file_catalog_version_tail(store, base, &depth, digest))
 		whole = "the version under it would not read";
 	else if (depth + 1u > store->deltas_max || depth + 1u > FZN_FILE_CATALOG_DELTAS_LIMIT)
 		whole = "as many deltas as are kept stand on the last whole version";
-	if (!fzn_file_catalog_writer_open(w, store, number, made_us, device, root))
-		return 0;
 	if (whole) {
+		if (!fzn_file_catalog_writer_open(w, store, number, made_us, device, root))
+			return 0;
 		CATALOG_LOG(store->log, "file_catalog/store", FLOG_DEBUG, "writing the version %llu whole: %s",
 		            (unsigned long long)number, whole);
 		return 1;
 	}
-	if (fzn_file_catalog_row_base_build(w->body, FZN_FILE_CATALOG_BODY_MAX, base, depth + 1u, digest, &wrote) != SITU_OK
+	return fzn_file_catalog_writer_open_delta(w, store, number, made_us, device, root, base, depth + 1u, digest);
+}
+
+int fzn_file_catalog_writer_open_delta(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number,
+                                       uint64_t made_us, uint64_t device, const char *root, uint64_t base,
+                                       uint32_t depth, const uint8_t digest[32])
+{
+	uint32_t wrote = 0;
+
+	if (!base || base >= number || !depth || depth > FZN_FILE_CATALOG_DELTAS_LIMIT
+	    || !fzn_file_catalog_writer_open(w, store, number, made_us, device, root))
+		return 0;
+	if (fzn_file_catalog_row_base_build(w->body, FZN_FILE_CATALOG_BODY_MAX, base, depth, digest, &wrote) != SITU_OK
 	    || !put_frame(w, FZN_FILE_CATALOG_ROW_FRAME_KIND_BASE, wrote)) {
 		fzn_file_catalog_writer_abandon(w);
 		return 0;
 	}
 	w->delta = 1;
 	w->base = base;
-	w->depth = depth + 1u;
+	w->depth = depth;
 	CATALOG_LOG(store->log, "file_catalog/store", FLOG_DEBUG, "writing the version %llu as a delta on %llu, %u deep",
 	            (unsigned long long)number, (unsigned long long)base, (unsigned)w->depth);
 	return 1;

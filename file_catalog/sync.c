@@ -293,6 +293,7 @@ void fzn_file_catalog_serve_init(fzn_file_catalog_serve_t *s, const fzn_hash_ops
                                  const fzn_random_ops_t *rng, struct flog_t *log)
 {
 	memset(s, 0, sizeof(*s));
+	s->base.fd = -1;
 	s->hash = hash;
 	s->aead = aead;
 	s->rng = rng;
@@ -307,6 +308,8 @@ static void serve_reset(fzn_file_catalog_serve_t *s)
 {
 	if (s->reading)
 		fzn_file_catalog_reader_close(&s->reader);
+	if (s->base_reading)
+		fzn_file_catalog_reader_close(&s->base);
 	if (s->writing)
 		fzn_file_catalog_writer_abandon(&s->writer);
 	if (s->digesting)
@@ -319,6 +322,10 @@ static void serve_reset(fzn_file_catalog_serve_t *s)
 	s->rel = NULL;
 	s->rel_len = 0;
 	s->found = 0;
+	s->have = 0;
+	s->have_depth = 0;
+	memset(s->have_digest, 0, sizeof(s->have_digest));
+	s->delta = s->own = s->base_reading = s->base_has = 0;
 	s->reading = s->writing = s->digesting = 0;
 	s->fd = -1;
 	s->stage = 0;
@@ -374,40 +381,56 @@ static size_t version_reply(const fzn_file_catalog_serve_t *s, uint8_t *reply, s
 	return len;
 }
 
+/* THE NEXT ITEM OF `r`, and where it is at or under the part `rel` (every
+ * item for ""), that item with its path made relative to the part in
+ * `*moved`: 1, 2 for an item outside the part, 0 at the end, or an error.
+ * `*found` is set where the part's own directory is met. */
+static int part_next(fzn_file_catalog_reader_t *r, const char *rel, size_t rel_len, fzn_file_catalog_entry_t *moved,
+                     int *found)
+{
+	fzn_file_catalog_entry_t *e;
+	size_t skip;
+	int rc;
+
+	if ((rc = fzn_file_catalog_reader_next(r, &e)) != 1)
+		return rc;
+	if (!rel_len) {
+		/* THE WHOLE VERSION, a delta written out whole (sec 2083). */
+		skip = 0;
+		*found |= !e->path_len && !e->step && e->type == FZN_FILE_CATALOG_DIRECTORY;
+	} else if (e->path_len == rel_len && memcmp(e->path, rel, rel_len) == 0) {
+		skip = e->path_len;
+		*found |= !e->step && e->type == FZN_FILE_CATALOG_DIRECTORY;
+	} else if (e->path_len > rel_len && memcmp(e->path, rel, rel_len) == 0 && e->path[rel_len] == '/') {
+		skip = rel_len + 1u;
+	} else {
+		return 2;
+	}
+	*moved = *e;
+	moved->path = e->path + skip;
+	moved->path_len = e->path_len - skip;
+	return 1;
+}
+
 /* A PART CUT OUT, a slice further: the entries at or under `rel`, their
  * paths made relative to it, into a version of the part's own store. 1
  * when the part is written, 0 when there is more, -1 on a failure. */
 static int cut_slice(fzn_file_catalog_serve_t *s)
 {
 	const uint64_t until = s->reader.at + s->slice;
-	fzn_file_catalog_entry_t *e;
+	fzn_file_catalog_entry_t moved;
 	int rc = 1;
 
 	while (s->reader.at < until) {
-		fzn_file_catalog_entry_t moved;
-		size_t skip;
-
-		if ((rc = fzn_file_catalog_reader_next(&s->reader, &e)) == 0)
+		if ((rc = part_next(&s->reader, s->rel, s->rel_len, &moved, &s->found)) == 2)
+			continue;
+		if (rc == 0)
 			break;
 		if (rc < 0)
 			return -1;
-		if (!s->rel_len) {
-			/* THE WHOLE VERSION, a delta written out whole (sec 2083). */
-			skip = 0;
-			s->found |= !e->path_len && !e->step && e->type == FZN_FILE_CATALOG_DIRECTORY;
-		} else if (e->path_len == s->rel_len && memcmp(e->path, s->rel, s->rel_len) == 0) {
-			skip = e->path_len;
-			s->found |= !e->step && e->type == FZN_FILE_CATALOG_DIRECTORY;
-		}
-		else if (e->path_len > s->rel_len && memcmp(e->path, s->rel, s->rel_len) == 0 && e->path[s->rel_len] == '/')
-			skip = s->rel_len + 1u;
-		else
-			continue;
-		moved = *e;
-		moved.path = e->path + skip;
-		moved.path_len = e->path_len - skip;
-		if (!(e->step ? fzn_file_catalog_writer_unread(&s->writer, moved.path, moved.path_len, e->step, (int)e->error)
-		              : fzn_file_catalog_writer_entry(&s->writer, &moved)))
+		if (!(moved.step ? fzn_file_catalog_writer_unread(&s->writer, moved.path, moved.path_len, moved.step,
+		                                                  (int)moved.error)
+		                 : fzn_file_catalog_writer_entry(&s->writer, &moved)))
 			return -1;
 	}
 	s->done = s->reader.at;
@@ -428,15 +451,126 @@ static int cut_slice(fzn_file_catalog_serve_t *s)
 	return 1;
 }
 
+/* THE ASKER'S VERSION ONE ITEM ON, within the part: 1, 0 at its end, or
+ * an error. */
+static int base_next(fzn_file_catalog_serve_t *s)
+{
+	int rc, found = 0;
+
+	while ((rc = part_next(&s->base, s->rel, s->rel_len, &s->base_item, &found)) == 2)
+		;
+	s->base_has = rc == 1;
+	return rc;
+}
+
+static int item_order(const fzn_file_catalog_entry_t *a, const fzn_file_catalog_entry_t *b)
+{
+	const int c = fzn_file_catalog_path_cmp(a->path, a->path_len, b->path, b->path_len);
+
+	return c ? c : a->step - b->step;
+}
+
+/* A DELTA FOR THE ASKER, a slice further (sec 2104): the version asked read
+ * beside the one the asker holds, a path written where any item of it
+ * differs, and said gone where only the asker's has it. 1 when written, 0
+ * when there is more, -1 on a failure, -2 where the part is no directory
+ * of the version, -3 where the delta holds past the store's share of the
+ * paths and the version is to be sent whole. */
+static int delta_slice(fzn_file_catalog_serve_t *s)
+{
+	const uint64_t until = s->reader.at + s->slice;
+	fzn_file_catalog_entry_t moved;
+	int rc = 1;
+
+	while (s->reader.at < until) {
+		const fzn_file_catalog_entry_t *was;
+
+		if ((rc = part_next(&s->reader, s->rel, s->rel_len, &moved, &s->found)) == 2)
+			continue;
+		if (rc == 0)
+			break;
+		if (rc < 0)
+			return -1;
+		/* THE ASKER'S ITEMS BEFORE IT are in no version it is sent. */
+		while (s->base_has && item_order(&s->base_item, &moved) < 0)
+			if (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item) || base_next(s) < 0)
+				return -1;
+		was = s->base_has && item_order(&s->base_item, &moved) == 0 ? &s->base_item : NULL;
+		if (!fzn_file_catalog_writer_item(&s->writer, &moved, was) || (was && base_next(s) < 0))
+			return -1;
+	}
+	s->done = s->reader.at;
+	if (rc != 0)
+		return 0;
+	while (s->base_has)
+		if (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item) || base_next(s) < 0)
+			return -1;
+	fzn_file_catalog_reader_close(&s->reader);
+	fzn_file_catalog_reader_close(&s->base);
+	s->reading = s->base_reading = 0;
+	if (!s->found) {
+		fzn_file_catalog_writer_abandon(&s->writer);
+		s->writing = 0;
+		return -2;
+	}
+	s->writing = 0;
+	if (!fzn_file_catalog_writer_finish(&s->writer, &s->part, s->number))
+		return -1;
+	/* PAST THE STORE'S SHARE, the version goes whole: every reading of it,
+	 * and of what stands on it, would read both (sec 2083). */
+	if (s->writer.paths * 100u > (uint64_t)s->store.delta_share * (s->writer.offered ? s->writer.offered : 1u)) {
+		SYNC_LOG(s->log, "file_catalog/serve", FLOG_INFO,
+		         "version %llu of %s as a delta on %llu holds %llu paths of %llu, past %u%%: sent whole",
+		         (unsigned long long)s->number, s->root, (unsigned long long)s->have,
+		         (unsigned long long)s->writer.paths, (unsigned long long)s->writer.offered,
+		         (unsigned)s->store.delta_share);
+		(void)unlink(s->path);
+		return -3;
+	}
+	SYNC_LOG(s->log, "file_catalog/serve", FLOG_INFO, "version %llu of %s made a delta on %llu: %llu paths of %llu",
+	         (unsigned long long)s->number, s->root, (unsigned long long)s->have, (unsigned long long)s->writer.paths,
+	         (unsigned long long)s->writer.offered);
+	return 1;
+}
+
+/* A HASH'S FIRST 16 BYTES, as hex. */
+static void hex16(const uint8_t h[32], char out[33])
+{
+	static const char digits[] = "0123456789abcdef";
+
+	for (unsigned i = 0; i < 16u; i++) {
+		out[2u * i] = digits[h[i] >> 4];
+		out[2u * i + 1u] = digits[h[i] & 15u];
+	}
+	out[32] = '\0';
+}
+
+/* WHAT NAMES A DELTA'S STORE, or a sent file's mark: the root, then the
+ * version's number and a digest. Its length. */
+static size_t root_and(const char *root, uint64_t number, const uint8_t digest[32], uint8_t *out, size_t cap)
+{
+	const size_t n = strlen(root);
+
+	if (n + 1u + 8u + 32u > cap)
+		return 0;
+	memcpy(out, root, n);
+	out[n] = '\0';
+	for (unsigned i = 0; i < 8u; i++)
+		out[n + 1u + i] = (uint8_t)(number >> (56u - 8u * i));
+	memcpy(out + n + 9u, digest, 32u);
+	return n + 41u;
+}
+
 /* THE PART'S STORE, `dir/parts/HEX` with HEX the first 16 bytes of the
- * part's BLAKE2b: made where it is not there, mode 0700. */
-static int part_store(fzn_file_catalog_serve_t *s)
+ * part's BLAKE2b -- or of `key`, a delta's (sec 2104): made where it is not
+ * there, mode 0700. */
+static int part_store_of(fzn_file_catalog_serve_t *s, const uint8_t *key, size_t key_len)
 {
 	uint8_t h[32];
 	char dir[FZN_FILE_CATALOG_DIR_MAX];
 	int n;
 
-	if (s->hash->hash(s->hash->ctx, h, sizeof(h), (const uint8_t *)s->root, strlen(s->root)) != 1)
+	if (s->hash->hash(s->hash->ctx, h, sizeof(h), key, key_len) != 1)
 		return 0;
 	memset(&s->part, 0, sizeof(s->part));
 	s->part.hash = s->hash;
@@ -453,15 +587,153 @@ static int part_store(fzn_file_catalog_serve_t *s)
 	return n > 0 && (size_t)n < sizeof(dir) && (mkdir(dir, 0700) == 0 || errno == EEXIST);
 }
 
-/* THE VERSION'S FILE BEGUN BEING MADE READY: the store's own, or a part
- * cut out of it first. 0 with a STATUS's words in `*why`. */
-static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t number, const char **why)
+static int part_store(fzn_file_catalog_serve_t *s)
+{
+	return part_store_of(s, (const uint8_t *)s->root, strlen(s->root));
+}
+
+/* THE MARK OF A FILE SENT as version `number` of `root`, whose end carries
+ * `digest`: `dir/sent/HEX`, an empty file, so that an asker naming that
+ * file is known to hold what this store holds under that number. */
+static int sent_mark(const fzn_file_catalog_serve_t *s, const char *root, uint64_t number, const uint8_t digest[32],
+                     char *out, size_t cap)
+{
+	uint8_t key[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 64u], h[32];
+	char hex[33];
+	const size_t n = root_and(root, number, digest, key, sizeof(key));
+	int w;
+
+	if (!n || s->hash->hash(s->hash->ctx, h, sizeof(h), key, n) != 1)
+		return 0;
+	hex16(h, hex);
+	w = snprintf(out, cap, "%s/sent/%s", s->store.dir, hex);
+	return w > 0 && (size_t)w < cap;
+}
+
+/* THE ASKER HOLDS WHAT THIS STORE HOLDS as version `have` of `root`: the
+ * file it names is one this store sent it -- marked when sent; the store's
+ * own whole version, sent as it is; or a part or a delta written out whole,
+ * cut once per number (those sent before sec 2104 carry no mark). */
+static int asker_holds(fzn_file_catalog_serve_t *s, const char *root, uint64_t have, const uint8_t digest[32])
+{
+	char mark[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	uint8_t d[32];
+	uint32_t depth = 0;
+	struct stat st;
+
+	if (sent_mark(s, root, have, digest, mark, sizeof(mark)) && stat(mark, &st) == 0)
+		return 1;
+	if (strcmp(s->reader.root, root) == 0 && fzn_file_catalog_version_tail(&s->store, have, &depth, d) && !depth
+	    && memcmp(d, digest, 32u) == 0)
+		return 1;
+	return part_store(s) && fzn_file_catalog_version_tail(&s->part, have, &depth, d) && memcmp(d, digest, 32u) == 0;
+}
+
+/* THE FILE MADE READY, marked as sent (sec 2104): an asker naming it later
+ * may be sent a delta on it. A mark not made costs that asker the version
+ * whole, and is said. */
+static void mark_sent(fzn_file_catalog_serve_t *s)
+{
+	char mark[FZN_FILE_CATALOG_DIR_MAX + 64u], dir[FZN_FILE_CATALOG_DIR_MAX + 32u];
+	uint8_t digest[32];
+	uint32_t depth = 0;
+	int fd;
+
+	if (!fzn_file_catalog_version_tail(s->own ? &s->store : &s->part, s->number, &depth, digest)
+	    || !sent_mark(s, s->root, s->number, digest, mark, sizeof(mark))
+	    || !fzn_file_catalog_store_path(&s->store, dir, sizeof(dir), "sent") || (mkdir(dir, 0700) != 0 && errno != EEXIST)
+	    || ((fd = open(mark, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600)) < 0)) {
+		SYNC_LOG(s->log, "file_catalog/serve", FLOG_WARN,
+		         "version %llu of %s was not marked as sent; a delta on it will not be made: %s",
+		         (unsigned long long)s->number, s->root, strerror(errno));
+		return;
+	}
+	(void)close(fd);
+	SYNC_LOG(s->log, "file_catalog/serve", FLOG_DEBUG, "version %llu of %s marked as sent, %u deep",
+	         (unsigned long long)s->number, s->root, (unsigned)depth);
+}
+
+/* THE VERSION'S FILE BEGUN BEING MADE READY AS A DELTA on the one the
+ * asker holds (sec 2104), `s->reader` open on the version asked: 1, or 0
+ * where it is sent whole -- the asker's version is not one this store sent
+ * it, or will not be read here. */
+static int delta_begin(fzn_file_catalog_serve_t *s, const char *root)
+{
+	uint8_t key[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 64u];
+	const size_t outer = strlen(s->reader.root);
+	const char *rel = strcmp(s->reader.root, root) == 0 ? "" : root + (outer == 1u ? 1u : outer + 1u);
+	size_t key_len;
+	struct stat st;
+
+	if (!s->have || s->have >= s->number || s->have_depth + 1u > FZN_FILE_CATALOG_DELTAS_LIMIT)
+		return 0;
+	if (!asker_holds(s, root, s->have, s->have_digest)) {
+		SYNC_LOG(s->log, "file_catalog/serve", FLOG_INFO,
+		         "the asker's version %llu of %s is not one sent from here: version %llu sent whole",
+		         (unsigned long long)s->have, root, (unsigned long long)s->number);
+		return 0;
+	}
+	s->rel_len = strlen(rel);
+	free(s->rel);
+	if (!(s->rel = strdup(rel)) || !(key_len = root_and(root, s->have, s->have_digest, key, sizeof(key)))
+	    || !part_store_of(s, key, key_len)
+	    || !fzn_file_catalog_version_path(&s->part, s->path, sizeof(s->path), s->number))
+		return 0;
+	/* ITS OWN FILE'S SHARE IS CHECKED HERE, not by the writer: a delta past
+	 * it is sent whole, never written whole over a base this store lacks. */
+	s->part.delta_share = UINT32_MAX;
+	s->delta = 1;
+	/* MADE BEFORE for this asker's version: a version never changes. */
+	if (stat(s->path, &st) == 0) {
+		fzn_file_catalog_reader_close(&s->reader);
+		s->reading = 0;
+		s->stage = 2;
+		SYNC_LOG(s->log, "file_catalog/serve", FLOG_INFO, "version %llu of %s as a delta on %llu made before",
+		         (unsigned long long)s->number, root, (unsigned long long)s->have);
+		return 1;
+	}
+	if (fzn_file_catalog_reader_open(&s->store, s->have, &s->base) != FZN_FILE_CATALOG_OK) {
+		s->base.fd = -1;
+		s->delta = 0;
+		return 0;
+	}
+	s->base_reading = 1;
+	if (base_next(s) < 0
+	    || !fzn_file_catalog_writer_open_delta(&s->writer, &s->part, s->number, s->reader.made_us, s->reader.device, root,
+	                                           s->have, s->have_depth + 1u, s->have_digest)) {
+		fzn_file_catalog_reader_close(&s->base);
+		s->base_reading = 0;
+		s->delta = 0;
+		return 0;
+	}
+	s->writing = 1;
+	{
+		uint64_t read = 0;
+
+		if (fzn_file_catalog_version_size(&s->store, s->number, NULL, &read, NULL) == FZN_FILE_CATALOG_OK)
+			s->size = read;
+	}
+	s->stage = 1;
+	SYNC_LOG(s->log, "file_catalog/serve", FLOG_INFO, "making version %llu of %s a delta on %llu, which the asker holds",
+	         (unsigned long long)s->number, root, (unsigned long long)s->have);
+	return 1;
+}
+
+/* THE VERSION'S FILE BEGUN BEING MADE READY: a delta on the asker's where
+ * `as_delta` and it may be, else the store's own, or a part cut out of it
+ * first. 0 with a STATUS's words in `*why`. */
+static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t number, uint64_t have,
+                       const uint8_t have_digest[32], uint32_t have_depth, int as_delta, const char **why)
 {
 	struct stat st;
 	fzn_file_catalog_err_t err;
 
 	serve_reset(s);
 	s->number = number;
+	s->have = have;
+	s->have_depth = have_depth;
+	if (have_digest)
+		memcpy(s->have_digest, have_digest, 32u);
 	(void)snprintf(s->root, sizeof(s->root), "%s", root);
 	if ((err = fzn_file_catalog_reader_open(&s->store, number, &s->reader)) != FZN_FILE_CATALOG_OK) {
 		*why = err == FZN_FILE_CATALOG_ERR_ABSENT ? "no such version of that catalog here"
@@ -474,9 +746,17 @@ static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t n
 		serve_reset(s);
 		return 0;
 	}
+	if (as_delta && delta_begin(s, root))
+		return 1;
+	/* NOT AS A DELTA: what was begun for one let go. */
+	free(s->rel);
+	s->rel = NULL;
+	s->rel_len = 0;
+	s->delta = 0;
 	if (strcmp(s->reader.root, root) == 0 && !s->reader.delta) {
 		fzn_file_catalog_reader_close(&s->reader);
 		s->reading = 0;
+		s->own = 1;
 		if (!fzn_file_catalog_version_path(&s->store, s->path, sizeof(s->path), number)) {
 			*why = "the store's path is too long";
 			return 0;
@@ -533,8 +813,17 @@ static int serve_slice(fzn_file_catalog_serve_t *s, const char **why)
 	uint8_t digest[32];
 
 	if (s->stage == 1) {
-		const int rc = cut_slice(s);
+		const int rc = s->delta ? delta_slice(s) : cut_slice(s);
 
+		if (rc == -3) {
+			/* PAST THE SHARE: the version whole, as the asker still asks. */
+			char root[sizeof(s->root)];
+			uint8_t have_digest[32];
+
+			memcpy(root, s->root, sizeof(root));
+			memcpy(have_digest, s->have_digest, 32u);
+			return serve_begin(s, root, s->number, s->have, have_digest, s->have_depth, 0, why);
+		}
 		if (rc < 0) {
 			*why = rc == -2 ? "that path is no directory in that version of the catalog"
 			                : "the part's version could not be made here";
@@ -612,6 +901,7 @@ static int serve_slice(fzn_file_catalog_serve_t *s, const char **why)
 		}
 		if (finished) {
 			s->stage = 4;
+			mark_sent(s);
 			SYNC_LOG(s->log, "file_catalog/serve", FLOG_INFO, "version %llu of %s ready to be pulled, %llu bytes",
 			         (unsigned long long)s->number, s->root, (unsigned long long)s->size);
 			return 1;
@@ -625,6 +915,13 @@ static int serve_slice(fzn_file_catalog_serve_t *s, const char **why)
 
 size_t fzn_file_catalog_serve_version(fzn_file_catalog_serve_t *s, const fzn_file_catalog_grant_t *grant, const char *root,
                                       uint64_t at, uint8_t *reply, size_t cap)
+{
+	return fzn_file_catalog_serve_version_from(s, grant, root, at, 0u, NULL, 0u, reply, cap);
+}
+
+size_t fzn_file_catalog_serve_version_from(fzn_file_catalog_serve_t *s, const fzn_file_catalog_grant_t *grant,
+                                           const char *root, uint64_t at, uint64_t have, const uint8_t digest[32],
+                                           uint32_t depth, uint8_t *reply, size_t cap)
 {
 	const char *why = NULL;
 	fzn_file_catalog_err_t err;
@@ -651,11 +948,16 @@ size_t fzn_file_catalog_serve_version(fzn_file_catalog_serve_t *s, const fzn_fil
 	number = at ? at : s->store.latest;
 	if (!number)
 		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "that catalog has no version here yet");
-	if (s->stage == 0 || s->number != number || strcmp(s->root, root) != 0) {
+	if (!digest)
+		have = 0;
+	/* THE ASKER'S OWN VERSION is part of what it asks: another's makes
+	 * another file. */
+	if (s->stage == 0 || s->number != number || strcmp(s->root, root) != 0 || s->have != have
+	    || (have && memcmp(s->have_digest, digest, 32u) != 0)) {
 		if (!idle)
 			return fzn_status_write(reply, cap, FZN_STATUS_BUSY,
 			                        "another version is being made ready here; ask again");
-		if (!serve_begin(s, root, number, &why))
+		if (!serve_begin(s, root, number, have, digest, depth, have != 0, &why))
 			return fzn_status_write(reply, cap, FZN_STATUS_ERROR, why);
 	}
 	if (s->stage != 4 && !serve_slice(s, &why)) {
@@ -712,6 +1014,24 @@ size_t fzn_file_catalog_serve_answer(fzn_file_catalog_serve_t *s, const fzn_file
 			return fzn_status_write(reply, cap, FZN_STATUS_DENIED, "no catalog of that path is granted to this host");
 		}
 		return fzn_file_catalog_serve_version(s, grant, root, fzn_catalog_sync_version_ask_at_get(b), reply, cap);
+	}
+	if (op == FZN_CATALOG_SYNC_OP_VERSION_FROM && fzn_catalog_sync_message_body_version_from_view(v, &b) == SITU_OK) {
+		const size_t len = fzn_catalog_sync_version_from_root_len(b);
+
+		memcpy(root, fzn_catalog_sync_version_from_root_ptr(b), len);
+		root[len] = '\0';
+		if (!fzn_file_catalog_sync_root_ok(root, len))
+			return fzn_status_write(reply, cap, FZN_STATUS_MALFORMED, "not an absolute path");
+		if (!(grant = fzn_file_catalog_grants_find(grants, sender, root))) {
+			SYNC_LOG(s->log, "file_catalog/serve", FLOG_NOTE,
+			         "refused %02x%02x%02x%02x the catalog of %s: nothing here grants it that", sender[0],
+			         sender[1], sender[2], sender[3], root);
+			return fzn_status_write(reply, cap, FZN_STATUS_DENIED, "no catalog of that path is granted to this host");
+		}
+		return fzn_file_catalog_serve_version_from(s, grant, root, fzn_catalog_sync_version_from_at_get(b),
+		                                           fzn_catalog_sync_version_from_have_get(b),
+		                                           fzn_catalog_sync_version_from_digest_ptr(b),
+		                                           fzn_catalog_sync_version_from_depth_get(b), reply, cap);
 	}
 	if (op == FZN_CATALOG_SYNC_OP_BLOB && fzn_catalog_sync_message_body_blob_view(v, &b) == SITU_OK) {
 		/* THE STORE THE ASKER WAS GRANTED: the one open, where it is, so the
@@ -818,20 +1138,45 @@ fzn_file_catalog_err_t fzn_file_catalog_pull_begin(fzn_file_catalog_pull_t *p, c
 	}
 	(void)snprintf(p->root, sizeof(p->root), "%s", root);
 	p->at = at;
+	/* THE VERSION HELD, told the source (sec 2104): the newest, where a
+	 * delta may stand on it here. */
+	if (p->into.latest && (!at || at > p->into.latest) && p->into.deltas_max
+	    && fzn_file_catalog_version_tail(&p->into, p->into.latest, &p->have_depth, p->have_digest)
+	    && p->have_depth + 1u <= p->into.deltas_max && p->have_depth + 1u <= FZN_FILE_CATALOG_DELTAS_LIMIT)
+		p->have = p->into.latest;
 	p->flight = FZN_FILE_CATALOG_SYNC_FLIGHT;
 	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
 		p->places[i].piece = FZN_FILE_CATALOG_PULL_FREE;
 	p->stage = FZN_FILE_CATALOG_PULL_ASKING;
-	SYNC_LOG(log, "file_catalog/pull", FLOG_INFO, "pulling version %llu of %s into %s",
-	         (unsigned long long)at, root, into);
+	if (p->have)
+		SYNC_LOG(log, "file_catalog/pull", FLOG_INFO,
+		         "pulling version %llu of %s into %s, as a delta on the version %llu held here where the source may",
+		         (unsigned long long)at, root, into, (unsigned long long)p->have);
+	else
+		SYNC_LOG(log, "file_catalog/pull", FLOG_INFO, "pulling version %llu of %s into %s",
+		         (unsigned long long)at, root, into);
 	return FZN_FILE_CATALOG_OK;
 }
 
 static int ask_version(fzn_file_catalog_pull_t *p, uint8_t *request, size_t cap, size_t *len)
 {
-	uint8_t body[8u + 2u + FZN_FILE_CATALOG_SYNC_ROOT_MAX];
+	uint8_t body[8u + 8u + 32u + 1u + 2u + FZN_FILE_CATALOG_SYNC_ROOT_MAX];
 	uint32_t body_len = 0, wrote = 0;
 
+	/* THE VERSION HELD NAMED, so that a delta on it may come: a source
+	 * before sec 2104 refuses the ask, and is asked whole. */
+	if (p->have && !p->whole_only) {
+		if (fzn_catalog_sync_version_from_build(body, sizeof(body), p->at, p->have, p->have_digest,
+		                                        (uint8_t)p->have_depth, (const uint8_t *)p->root,
+		                                        (uint32_t)strlen(p->root), &body_len)
+		            != SITU_OK
+		    || fzn_catalog_sync_message_build_version_from(request, (uint32_t)cap, (uint8_t)FZN_CMD_CATALOG, body,
+		                                                   body_len, &wrote)
+		               != SITU_OK)
+			return 0;
+		*len = wrote;
+		return 1;
+	}
 	if (fzn_catalog_sync_version_ask_build(body, sizeof(body), p->at, (const uint8_t *)p->root, (uint32_t)strlen(p->root),
 	                                       &body_len)
 	            != SITU_OK
@@ -892,6 +1237,31 @@ static int kept_root(fzn_file_catalog_pull_t *p, char *out, size_t cap)
 	return 1;
 }
 
+/* THE VERSION HELD, and every version under it, linked into `incoming`
+ * beside a delta on it -- a reading finds a delta's base beside it -- or
+ * those links taken away again. 1, or 0 with errno. */
+static int base_link(fzn_file_catalog_pull_t *p, int on)
+{
+	char from[FZN_FILE_CATALOG_DIR_MAX + 64u], to[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	uint64_t n = p->have, next = 0;
+
+	if (!p->have || (!on && !p->based))
+		return 1;
+	p->based = on;
+	for (unsigned depth = 0; n && depth <= FZN_FILE_CATALOG_DELTAS_LIMIT; depth++, n = next) {
+		if (!fzn_file_catalog_version_path(&p->into, from, sizeof(from), n)
+		    || !fzn_file_catalog_version_path(&p->incoming, to, sizeof(to), n)
+		    || !fzn_file_catalog_version_base(&p->into, n, &next)) {
+			errno = ENOENT;
+			return !on;
+		}
+		(void)unlink(to);
+		if (on && link(from, to) != 0)
+			return 0;
+	}
+	return 1;
+}
+
 /* THE VERSION'S FILE, whole here: opened out of its blob into `incoming`,
  * its head checked -- the root and number asked -- and its list then read a
  * step a call (`list_step`). */
@@ -920,11 +1290,25 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 		return;
 	}
 	(void)chmod(path, 0400);
+	/* A DELTA ON THE VERSION HELD is read beside it (sec 2104). */
+	if (p->have && !p->whole_only && !base_link(p, 1)) {
+		pull_fail(p, "the version held here could not be read beside the one pulled: %s", strerror(errno));
+		return;
+	}
 	if ((err = fzn_file_catalog_reader_open(&p->incoming, p->number, &p->reader)) != FZN_FILE_CATALOG_OK) {
 		pull_fail(p, "the version pulled does not read: %s", fzn_file_catalog_err_str(err));
 		return;
 	}
 	p->reading = 1;
+	p->delta = p->reader.delta != NULL;
+	if (p->delta && p->reader.base_number != p->have) {
+		pull_fail(p, "the version pulled is a delta on %llu, not on the %llu held here",
+		          (unsigned long long)p->reader.base_number, (unsigned long long)p->have);
+		return;
+	}
+	SYNC_LOG(p->log, "file_catalog/pull", FLOG_INFO, "version %llu of %s came %s, %llu bytes",
+	         (unsigned long long)p->number, p->root, p->delta ? "as a delta on the version held" : "whole",
+	         (unsigned long long)p->version_ref.length);
 	if (strcmp(p->reader.root, p->root) != 0) {
 		pull_fail(p, "the version pulled is of %s, not of %s", p->reader.root, p->root);
 		return;
@@ -999,6 +1383,7 @@ static void pull_finish(fzn_file_catalog_pull_t *p)
 		return;
 	}
 	(void)unlink(from);
+	(void)base_link(p, 0);
 	p->stage = FZN_FILE_CATALOG_PULL_DONE;
 	SYNC_LOG(p->log, "file_catalog/pull", FLOG_INFO,
 	         "version %llu of %s pulled: %zu piece(s), %llu held already, %llu fetched, %llu of %llu bytes fetched, "
@@ -1342,6 +1727,16 @@ static void version_taken(fzn_file_catalog_pull_t *p, const uint8_t *reply, size
 			p->ask_at_ms = now_ms + BUSY_AGAIN_MS;
 			return;
 		}
+		/* A SOURCE BEFORE SEC 2104 reads no ask naming the version held: it
+		 * is asked whole, at once. */
+		if (p->have && !p->whole_only && (code == FZN_STATUS_MALFORMED || code == FZN_STATUS_UNSUPPORTED)) {
+			p->whole_only = 1;
+			p->ask_at_ms = now_ms;
+			SYNC_LOG(p->log, "file_catalog/pull", FLOG_INFO,
+			         "the source of %s reads no ask for a delta (%.*s): asked for the version whole", p->root,
+			         (int)why_len, why ? (const char *)why : "no reason given");
+			return;
+		}
 		pull_fail(p, "the source refused: %.*s", (int)why_len, why ? (const char *)why : "no reason given");
 		return;
 	}
@@ -1464,6 +1859,7 @@ void fzn_file_catalog_pull_end(fzn_file_catalog_pull_t *p)
 	if (p->reading)
 		fzn_file_catalog_reader_close(&p->reader);
 	p->reading = 0;
+	(void)base_link(p, 0);
 	if (p->lock_fd >= 0)
 		(void)close(p->lock_fd);
 	p->lock_fd = -1;

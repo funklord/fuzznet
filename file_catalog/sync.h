@@ -140,6 +140,17 @@ typedef struct fzn_file_catalog_serve {
 	char *rel;
 	size_t rel_len;
 	int found; /* the part's own directory met in the version */
+	/* THE VERSION THE ASKER HOLDS (sec 2104), as it asked: its number, 0
+	 * for none, the digest its end carries and its depth there. `delta`
+	 * where the version is made as a delta on it -- `base` that version read
+	 * beside the one asked, `base_item` its item now, `base_has` 0 at its
+	 * end; `own` where the store's own file is served as it is. */
+	uint64_t have;
+	uint8_t have_digest[32];
+	uint32_t have_depth;
+	int delta, own, base_reading, base_has;
+	fzn_file_catalog_reader_t base;
+	fzn_file_catalog_entry_t base_item;
 	fzn_file_catalog_digest_t digest;
 	int digesting, fd;
 	uint64_t size, at, done;
@@ -159,6 +170,15 @@ void fzn_file_catalog_serve_close(fzn_file_catalog_serve_t *s);
  * refused as a STATUS. The reply's length, 0 for no room. */
 size_t fzn_file_catalog_serve_version(fzn_file_catalog_serve_t *s, const fzn_file_catalog_grant_t *grant, const char *root,
                                       uint64_t at, uint8_t *reply, size_t cap);
+/* A `version_from` ANSWERED (sec 2104): as `fzn_file_catalog_serve_version`,
+ * the asker holding version `have` (0 for none) of `root`, its end's
+ * `digest` and its `depth` there. The version is made a delta on `have`
+ * where this store sent the asker that very file -- its own, a part cut, or
+ * a delta it made -- and the delta holds no more than the store's
+ * `delta_share` of the paths; else whole. */
+size_t fzn_file_catalog_serve_version_from(fzn_file_catalog_serve_t *s, const fzn_file_catalog_grant_t *grant,
+                                           const char *root, uint64_t at, uint64_t have, const uint8_t digest[32],
+                                           uint32_t depth, uint8_t *reply, size_t cap);
 /* A `blob`'s spool message answered from `grant`'s store, as node/files
  * answers one; a STATUS where the store will not open, 0 where the message
  * is none node/files reads. */
@@ -224,6 +244,16 @@ typedef struct fzn_file_catalog_pull {
 	char root[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 1u];
 	uint64_t at, number;
 	fzn_node_file_ref_t version_ref;
+	/* THE VERSION THIS STORE HOLDS, told the source so that it may send a
+	 * delta on it (sec 2104): `have` 0 for none, or where the store keeps
+	 * every version whole or its deltas stand as deep as it keeps them.
+	 * `whole_only` once the source read no such ask; `based` while `have`
+	 * is linked into `incoming` for the delta's reading; `delta` where the
+	 * version came as one. */
+	uint64_t have;
+	uint8_t have_digest[32];
+	uint32_t have_depth;
+	int whole_only, based, delta;
 	/* THE VERSION ASK: out, and when to ask again; how many in a row went
 	 * unanswered, FZN_FILE_CATALOG_SYNC_UNANSWERED ending the pull. */
 	int asking;

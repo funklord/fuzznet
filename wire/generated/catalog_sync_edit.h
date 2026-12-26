@@ -85,6 +85,83 @@ static inline situ_err_t fzn_catalog_sync_version_ask_edit_decode(const situ_msg
 	return SITU_OK;
 }
 
+/* `version_from`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint64_t at;
+	uint64_t have;
+	uint8_t digest[32u];
+	uint8_t depth;
+	uint16_t root_len;
+	const uint8_t *root;	/* into your backing */
+	uint32_t root_span;
+} fzn_catalog_sync_version_from_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_catalog_sync_version_from_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_catalog_sync_version_from_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_catalog_sync_version_from_root_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_catalog_sync_version_from_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_catalog_sync_version_from_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_catalog_sync_version_from_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_catalog_sync_version_from_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->at = (uint64_t)fzn_catalog_sync_version_from_at_get(view);
+	out->have = (uint64_t)fzn_catalog_sync_version_from_have_get(view);
+	{
+		const uint8_t *from = fzn_catalog_sync_version_from_digest_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->digest[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->depth = (uint8_t)fzn_catalog_sync_version_from_depth_get(view);
+	out->root_len = (uint16_t)fzn_catalog_sync_version_from_root_len_get(view);
+	out->root_span = fzn_catalog_sync_version_from_root_len(view);
+	out->root     = backing + at;
+	for (uint32_t i = 0u; i < out->root_span; i++) {
+		backing[at + i] = fzn_catalog_sync_version_from_root_ptr(view)[i];
+	}
+	at += out->root_span;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `blob`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

@@ -17,6 +17,8 @@
 
 #include "../../wire/cmd.h"
 #include "../../wire/status.h"
+#include "../../wire/generated/catalog_sync.h"
+#include "../../wire/generated/catalog_sync_build.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -222,6 +224,9 @@ typedef struct run {
 	int side_done;
 	fzn_node_files_err_t side_err;
 	size_t side_steps_beside;
+	/* A SOURCE BEFORE SEC 2104: an ask naming the version held is no
+	 * request it reads, and is answered as such. */
+	int old_source;
 } run_t;
 
 #define OUT_MAX 256u
@@ -247,8 +252,10 @@ static void drive(fzn_file_catalog_pull_t *p, fzn_file_catalog_serve_t *s, const
 	while (!fzn_file_catalog_pull_over(p) && steps++ < 2000000u) {
 		while (n_out < OUT_MAX
 		       && fzn_file_catalog_pull_next(p, now, 1, &kind, &tag, request, sizeof(request), &len)) {
-			size_t n = fzn_file_catalog_serve_answer(s, g, r->sender ? r->sender : PULLER, request, len, reply,
-			                                         sizeof(reply));
+			size_t n = r->old_source && len > 1u && request[1] == FZN_CATALOG_SYNC_OP_VERSION_FROM
+			                   ? fzn_status_write(reply, sizeof(reply), FZN_STATUS_MALFORMED, "not a catalog's request")
+			                   : fzn_file_catalog_serve_answer(s, g, r->sender ? r->sender : PULLER, request, len,
+			                                                   reply, sizeof(reply));
 
 			if (kind == FZN_FILE_CATALOG_PULL_ASK_BLOB) {
 				r->blob_answers++;
@@ -540,8 +547,9 @@ static void test_resume(void)
 	CHECK(same_versions("source", v2, "into", v2) && restore_from("into", v2, "restored2")
 	              && same_bytes("src/new1", "restored2/new1") && same_bytes("src/big", "restored2/big"),
 	      "the version pulled after a cut did not restore the tree");
-	/* A DELTA AT THE SOURCE, sent whole (sec 2083): the puller holds no
-	 * base for it, and keeps it whole. */
+	/* A DELTA AT THE SOURCE: sent as a delta on the version the puller
+	 * holds (sec 2104), and to a store holding nothing, whole -- never the
+	 * source's own delta, on a base the puller may lack (sec 2083). */
 	{
 		fzn_file_catalog_store_t a, b;
 		uint32_t at_source = 0, here = 9;
@@ -549,9 +557,20 @@ static void test_resume(void)
 		CHECK(open_store(&a, "source") && open_store(&b, "into")
 		              && fzn_file_catalog_version_size(&a, v2, NULL, NULL, &at_source) == FZN_FILE_CATALOG_OK
 		              && fzn_file_catalog_version_size(&b, v2, NULL, NULL, &here) == FZN_FILE_CATALOG_OK
-		              && at_source == 1u && here == 0u,
-		      "a version kept as a delta at the source was not pulled whole");
+		              && at_source == 1u && here == 1u,
+		      "a version kept as a delta at the source was not pulled as a delta on the version held");
 		fzn_file_catalog_store_close(&a);
+		fzn_file_catalog_store_close(&b);
+		memset(&r, 0, sizeof(r));
+		CHECK(pull_of(&p, "into-fresh", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull into an empty store");
+		drive(&p, &serve, &grants, &r);
+		CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && !p.delta, p.why[0] ? p.why : "a pull into an empty store failed");
+		fzn_file_catalog_pull_end(&p);
+		here = 9;
+		CHECK(open_store(&b, "into-fresh")
+		              && fzn_file_catalog_version_size(&b, v2, NULL, NULL, &here) == FZN_FILE_CATALOG_OK && here == 0u
+		              && same_versions("source", v2, "into-fresh", v2),
+		      "a version kept as a delta at the source was not pulled whole into a store holding no base");
 		fzn_file_catalog_store_close(&b);
 	}
 }
@@ -863,6 +882,147 @@ static void test_small_pieces(void)
 /* THE VERSION'S LIST READ A STEP AT A TIME, sec 2059: 1300 names, read over
  * several steps of FZN_FILE_CATALOG_SYNC_LIST_STEP, each a return to the
  * caller's loop, never in one. */
+/* A VERSION'S DEPTH IN A STORE, 99 where it will not say. */
+static uint32_t depth_in(const char *store_rel, uint64_t number)
+{
+	fzn_file_catalog_store_t st;
+	uint32_t depth = 99;
+
+	if (!open_store(&st, store_rel))
+		return 99;
+	if (fzn_file_catalog_version_size(&st, number, NULL, NULL, &depth) != FZN_FILE_CATALOG_OK)
+		depth = 99;
+	fzn_file_catalog_store_close(&st);
+	return depth;
+}
+
+/* A VERSION_FROM ASKED of the source until it is ready, as the asker
+ * holding version `have` whose end carries `digest`: 1 once ready. */
+static int ask_from(const char *root, uint64_t have, const uint8_t digest[32], uint32_t depth)
+{
+	static uint8_t request[8192], reply[1024];
+	uint8_t body[8u + 8u + 32u + 1u + 2u + 4096u];
+	uint32_t body_len = 0, len = 0;
+
+	if (fzn_catalog_sync_version_from_build(body, sizeof(body), 0u, have, digest, (uint8_t)depth, (const uint8_t *)root,
+	                                        (uint32_t)strlen(root), &body_len)
+	            != SITU_OK
+	    || fzn_catalog_sync_message_build_version_from(request, sizeof(request), (uint8_t)FZN_CMD_CATALOG, body,
+	                                                   body_len, &len)
+	               != SITU_OK)
+		return 0;
+	for (unsigned i = 0; i < 10000u; i++) {
+		const size_t n = fzn_file_catalog_serve_answer(&serve, &grants, PULLER, request, len, reply, sizeof(reply));
+
+		if (n < 3u || reply[0] != FZN_CMD_CATALOG)
+			return 0;
+		if (reply[2] == 1u)
+			return 1;
+	}
+	return 0;
+}
+
+/* A PULL OF A DELTA, sec 2104: a store holding the version before is sent
+ * what changed since, and reads the whole version from it; a source before
+ * sec 2104, and a puller before it, still pull whole; an asker naming a
+ * version this store never sent it, or a change past the store's share, is
+ * sent the version whole. */
+static void test_delta_pull(void)
+{
+	static fzn_file_catalog_pull_t p;
+	fzn_file_catalog_store_t st;
+	run_t r, w;
+	char root[512];
+	uint64_t v3, v4, v5, v6, v7, delta_bytes;
+	uint8_t digest[32];
+	uint32_t depth = 0;
+	char name[64];
+
+	(void)snprintf(root, sizeof(root), "%s", at("src"));
+	put("src/many03", 3500, 77); /* bytes changed */
+	(void)unlink(at("src/many05"));  /* a path gone */
+	CHECK((v3 = scan_into("source")) == v2 + 1u, "fixture: a third version");
+	memset(&r, 0, sizeof(r));
+	CHECK(pull_of(&p, "into", root, 0) == FZN_FILE_CATALOG_OK && p.have == v2,
+	      "a pull into a store holding the version before did not name it");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.number == v3 && p.delta,
+	      p.why[0] ? p.why : "a version was not pulled as a delta on the one held");
+	delta_bytes = p.version_ref.length;
+	fzn_file_catalog_pull_end(&p);
+	CHECK(depth_in("into", v3) == 2u, "the version pulled as a delta is not kept as one on the version held");
+	CHECK(same_versions("source", v3, "into", v3), "the version pulled as a delta does not read as the source's, path by path");
+	CHECK(restore_from("into", v3, "restored3") && same_bytes("src/many03", "restored3/many03")
+	              && !exists("restored3/many05") && same_bytes("src/big", "restored3/big"),
+	      "the version pulled as a delta did not restore the tree");
+	/* THE SAME VERSION WHOLE, into a store holding nothing: what the delta
+	 * spared. */
+	memset(&w, 0, sizeof(w));
+	CHECK(pull_of(&p, "into-whole", root, 0) == FZN_FILE_CATALOG_OK, "fixture: the third version pulled whole");
+	drive(&p, &serve, &grants, &w);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && !p.delta && p.number == v3,
+	      p.why[0] ? p.why : "a pull into an empty store was not sent the version whole");
+	printf("  version %llu: %llu bytes whole, %llu as a delta; the delta's pull %llu bytes of blobs, an empty store's %llu\n",
+	       (unsigned long long)v3, (unsigned long long)p.version_ref.length, (unsigned long long)delta_bytes,
+	       (unsigned long long)r.blob_bytes, (unsigned long long)w.blob_bytes);
+	CHECK(delta_bytes * 3u < p.version_ref.length, "a delta moved no fewer bytes than the version whole");
+	fzn_file_catalog_pull_end(&p);
+
+	/* A PULLER BEFORE SEC 2104 asks with version_ask: whole. */
+	put("src/many04", 3600, 78);
+	CHECK((v4 = scan_into("source")) == v3 + 1u, "fixture: a fourth version");
+	memset(&r, 0, sizeof(r));
+	CHECK(pull_of(&p, "into", root, 0) == FZN_FILE_CATALOG_OK, "fixture: an old puller's pull");
+	p.whole_only = 1;
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && !p.delta && depth_in("into", v4) == 0u
+	              && same_versions("source", v4, "into", v4),
+	      p.why[0] ? p.why : "a version asked by version_ask was not sent whole");
+	fzn_file_catalog_pull_end(&p);
+
+	/* A SOURCE BEFORE SEC 2104 refuses the ask naming the version held as
+	 * malformed: asked again whole. */
+	put("src/many06", 3700, 79);
+	CHECK((v5 = scan_into("source")) == v4 + 1u, "fixture: a fifth version");
+	memset(&r, 0, sizeof(r));
+	r.old_source = 1;
+	CHECK(pull_of(&p, "into", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull from an old source");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.whole_only && !p.delta && depth_in("into", v5) == 0u
+	              && same_versions("source", v5, "into", v5),
+	      p.why[0] ? p.why : "a source that reads no ask for a delta was not asked whole");
+	fzn_file_catalog_pull_end(&p);
+
+	/* AN ASKER NAMING A VERSION THIS STORE NEVER SENT IT -- the same number,
+	 * another file -- is sent the version whole; naming the one it was sent,
+	 * a delta. */
+	put("src/many07", 3800, 80);
+	CHECK((v6 = scan_into("source")) == v5 + 1u, "fixture: a sixth version");
+	memset(digest, 0x5a, sizeof(digest));
+	CHECK(ask_from(root, v5, digest, 0u) && serve.stage == 4 && !serve.delta,
+	      "a delta was made on a version the asker names but this store never sent it");
+	CHECK(open_store(&st, "into") && fzn_file_catalog_version_tail(&st, v5, &depth, digest),
+	      "fixture: the version the puller holds");
+	fzn_file_catalog_store_close(&st);
+	CHECK(ask_from(root, v5, digest, depth) && serve.stage == 4 && serve.delta,
+	      "no delta was made on the version this store sent the asker");
+
+	/* PAST THE SOURCE'S SHARE of the paths: whole. */
+	for (unsigned i = 0; i < 24u; i++) {
+		(void)snprintf(name, sizeof(name), "src/many%02u", i);
+		if (exists(name))
+			put(name, 2000u + i, 90u + i);
+	}
+	CHECK((v7 = scan_into("source")) == v6 + 1u, "fixture: a seventh version");
+	memset(&r, 0, sizeof(r));
+	CHECK(pull_of(&p, "into", root, 0) == FZN_FILE_CATALOG_OK && p.have == v5, "fixture: a pull of most paths changed");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.number == v7 && !p.delta && depth_in("into", v7) == 0u
+	              && same_versions("source", v7, "into", v7),
+	      p.why[0] ? p.why : "a delta past the source's share was sent as one");
+	fzn_file_catalog_pull_end(&p);
+}
+
 static void test_list_steps(void)
 {
 	static fzn_file_catalog_pull_t p;
@@ -938,6 +1098,7 @@ int main(void)
 	test_slow_link();
 	test_small_pieces();
 	test_list_steps();
+	test_delta_pull();
 	fzn_file_catalog_serve_close(&serve);
 	fzn_file_catalog_grants_free(&grants);
 #ifdef FZN_FLOG_ON

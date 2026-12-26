@@ -75,6 +75,51 @@ situ_err_t fzn_catalog_sync_version_ask_validate(situ_view_t view)
 	return fzn_catalog_sync_version_ask_check(view, NULL);
 }
 
+situ_err_t fzn_catalog_sync_version_from_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CATALOG_SYNC_VERSION_FROM_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* version_from.root_len [min = 1] */
+	if (fzn_catalog_sync_version_from_root_len_get(view) < 1) {
+		*which = FZN_CATALOG_SYNC_VERSION_FROM_ROOT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* version_from.root_len [max = 4096] */
+	if (fzn_catalog_sync_version_from_root_len_get(view) > 4096) {
+		*which = FZN_CATALOG_SYNC_VERSION_FROM_ROOT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* version_from.root: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 51u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 49u))))) {
+		*which = FZN_CATALOG_SYNC_VERSION_FROM_ROOT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_catalog_sync_version_from_validate(situ_view_t view)
+{
+	return fzn_catalog_sync_version_from_check(view, NULL);
+}
+
 situ_err_t fzn_catalog_sync_version_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -571,12 +616,12 @@ situ_err_t fzn_catalog_sync_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_catalog_sync_message_op_get(view) == 1u ? (fzn_catalog_sync_message_body_version_ask_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 2u ? 105u : (fzn_catalog_sync_message_op_get(view) == 3u ? (fzn_catalog_sync_message_body_blob_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 128u ? (fzn_catalog_sync_message_body_grant_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 129u ? (fzn_catalog_sync_message_body_revoke_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 130u ? 0u : (fzn_catalog_sync_message_op_get(view) == 131u ? (fzn_catalog_sync_message_body_grant_row_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 132u ? (fzn_catalog_sync_message_body_pull_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 133u ? 0u : (fzn_catalog_sync_message_op_get(view) == 134u ? (fzn_catalog_sync_message_body_pull_row_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 135u ? 0u : (fzn_catalog_sync_message_op_get(view) == 136u ? (fzn_catalog_sync_message_body_watch_row_extent(view)) : 0u)))))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_catalog_sync_message_op_get(view) == 1u ? (fzn_catalog_sync_message_body_version_ask_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 2u ? 105u : (fzn_catalog_sync_message_op_get(view) == 3u ? (fzn_catalog_sync_message_body_blob_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 4u ? (fzn_catalog_sync_message_body_version_from_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 128u ? (fzn_catalog_sync_message_body_grant_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 129u ? (fzn_catalog_sync_message_body_revoke_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 130u ? 0u : (fzn_catalog_sync_message_op_get(view) == 131u ? (fzn_catalog_sync_message_body_grant_row_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 132u ? (fzn_catalog_sync_message_body_pull_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 133u ? 0u : (fzn_catalog_sync_message_op_get(view) == 134u ? (fzn_catalog_sync_message_body_pull_row_extent(view)) : (fzn_catalog_sync_message_op_get(view) == 135u ? 0u : (fzn_catalog_sync_message_op_get(view) == 136u ? (fzn_catalog_sync_message_body_watch_row_extent(view)) : 0u))))))))))))))) {
 		*which = FZN_CATALOG_SYNC_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.version_ask, op.version, op.blob, op.grant, op.revoke, op.grants, op.grant_row, op.pull, op.pull_state, op.pull_row, op.watches, op.watch_row, and `default: error` for the rest. */
-	if (fzn_catalog_sync_message_op_get(view) != 1u && fzn_catalog_sync_message_op_get(view) != 2u && fzn_catalog_sync_message_op_get(view) != 3u && fzn_catalog_sync_message_op_get(view) != 128u && fzn_catalog_sync_message_op_get(view) != 129u && fzn_catalog_sync_message_op_get(view) != 130u && fzn_catalog_sync_message_op_get(view) != 131u && fzn_catalog_sync_message_op_get(view) != 132u && fzn_catalog_sync_message_op_get(view) != 133u && fzn_catalog_sync_message_op_get(view) != 134u && fzn_catalog_sync_message_op_get(view) != 135u && fzn_catalog_sync_message_op_get(view) != 136u) {
+	/* message.body: an arm for op.version_ask, op.version, op.blob, op.version_from, op.grant, op.revoke, op.grants, op.grant_row, op.pull, op.pull_state, op.pull_row, op.watches, op.watch_row, and `default: error` for the rest. */
+	if (fzn_catalog_sync_message_op_get(view) != 1u && fzn_catalog_sync_message_op_get(view) != 2u && fzn_catalog_sync_message_op_get(view) != 3u && fzn_catalog_sync_message_op_get(view) != 4u && fzn_catalog_sync_message_op_get(view) != 128u && fzn_catalog_sync_message_op_get(view) != 129u && fzn_catalog_sync_message_op_get(view) != 130u && fzn_catalog_sync_message_op_get(view) != 131u && fzn_catalog_sync_message_op_get(view) != 132u && fzn_catalog_sync_message_op_get(view) != 133u && fzn_catalog_sync_message_op_get(view) != 134u && fzn_catalog_sync_message_op_get(view) != 135u && fzn_catalog_sync_message_op_get(view) != 136u) {
 		*which = FZN_CATALOG_SYNC_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -631,6 +676,25 @@ situ_err_t fzn_catalog_sync_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_CATALOG_SYNC_MESSAGE_BODY_BLOB_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.version_from: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_catalog_sync_message_op_get(view) != 4u) ? fzn_catalog_sync_message_body_version_from_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_catalog_sync_version_from_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CATALOG_SYNC_MESSAGE_BODY_VERSION_FROM_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

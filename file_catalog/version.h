@@ -51,6 +51,13 @@ int fzn_file_catalog_writer_open(fzn_file_catalog_writer_t *w, const fzn_file_ca
  * says which. 1, or 0. */
 int fzn_file_catalog_writer_open_after(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number,
                                        uint64_t made_us, uint64_t device, const char *root, uint64_t base);
+/* THE NEXT VERSION, `number`, AS A DELTA ON `base` -- a version another
+ * store may hold rather than this one's (sec 2104): `depth` how many deltas
+ * stand on the whole version under it with this one (1 on a whole base),
+ * `digest` the one `base`'s end carries. 1, or 0. */
+int fzn_file_catalog_writer_open_delta(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number,
+                                       uint64_t made_us, uint64_t device, const char *root, uint64_t base,
+                                       uint32_t depth, const uint8_t digest[32]);
 int fzn_file_catalog_writer_entry(fzn_file_catalog_writer_t *w, const fzn_file_catalog_entry_t *e);
 /* AN ITEM OF THE NEW VERSION, in the walk's order, beside the base's item
  * of the same path and step, `was` (NULL where it had none): written by a
@@ -88,6 +95,16 @@ void fzn_file_catalog_digest_push(fzn_file_catalog_digest_t *d, const uint8_t *d
 /* The digest and key; the state let go either way. 1, or 0. */
 int fzn_file_catalog_digest_end(fzn_file_catalog_digest_t *d, uint8_t digest[32], uint8_t key[32]);
 void fzn_file_catalog_digest_drop(fzn_file_catalog_digest_t *d);
+
+/* A VERSION'S DEPTH AND THE DIGEST ITS OWN END CARRIES, read from its head
+ * and its last frame -- the chain is checked by whoever reads it whole: what
+ * a puller tells its source of the version it holds, and what the source
+ * sets it beside (sec 2104). 1, or 0. */
+int fzn_file_catalog_version_tail(const fzn_file_catalog_store_t *store, uint64_t number, uint32_t *depth,
+                                  uint8_t digest[32]);
+/* THE VERSION A DELTA IS READ AGAINST, from its head: 0 for a whole one.
+ * 1, or 0 where it will not open. */
+int fzn_file_catalog_version_base(const fzn_file_catalog_store_t *store, uint64_t number, uint64_t *base);
 
 /* A store's paths: `dir/what`, 1 when it fits. */
 int fzn_file_catalog_store_path(const fzn_file_catalog_store_t *store, char *out, size_t cap, const char *what);

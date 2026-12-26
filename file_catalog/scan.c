@@ -1569,6 +1569,9 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 				CATALOG_LOG(store->log, "file_catalog/scan", FLOG_ERR,
 				            "refused to scan %s into the store %s, which keeps %s", root, store->dir,
 				            s->prev.root);
+				/* Closed here: a delta's reading has no descriptor of its own
+				 * for the end to see. */
+				fzn_file_catalog_reader_close(&s->prev);
 				err = FZN_FILE_CATALOG_ERR_ROOT;
 				goto out;
 			}

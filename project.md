@@ -103945,7 +103945,8 @@ Sabotage, each applied by hand and caught: `file-catalog-delta-same-unchecked`,
 
 ### What the deltas and the watcher leave
 
-- A pull of deltas between stores that hold the base: today every pull moves a whole version.
+- A pull of deltas between stores that hold the base: a pull moves a delta on the version the
+  puller holds since sec 2104.
 - The scan by the journal read the last version three times: once since sec 2103.
 - A view of the file catalog in the GUI, with the watcher's line in it.
 - diskcfgd told of `catalog/watch/` and of `--full-every`/`--full-share` (not done here).
@@ -105560,3 +105561,81 @@ the bound.
   hears a path twice then.
 - The filter takes about 1/128 of the last version's bytes: 420 KB for 200,000 paths, some 12
   MB for the ml350's 5.7 M.
+
+## 2104. A pull of a catalog moves a delta on the version the puller holds, 2026-12-26 {#catalog-pull-delta}
+
+Status:  settled 2026-12-26
+Decides: catalog-pull-delta
+
+Sec 2083's *What the deltas and the watcher leave*: every pull moved a whole version -- about
+270 bytes a path, 53.6 MB for 200,000 files however few changed -- and the puller kept it
+whole, though it held the version before.
+
+### What crosses
+
+**`version_from`, FZN_CMD_CATALOG op 4** (`catalog_sync.situ`): `version_ask`'s AT and ROOT,
+and the version the asker holds of that root -- HAVE, the digest its file's end carries, its
+depth there. The answer is the same `version`; its file is a delta on HAVE (sec 2083's layout,
+its base frame naming HAVE, the puller's digest and depth + 1) or the version whole, and the
+puller reads which from the file.
+
+- **The source makes a delta only on a file it sent**: one it marked when it made it ready
+  (`sent/HEX` in the store, HEX from the root, the number and the file's end digest), its own
+  whole version sent as it is, or a part or delta-made-whole cut once per number before this
+  (sec 2056, 2083), found by its digest. A digest naming anything else -- the same number from
+  another source, a version damaged at the puller -- is sent the version whole: a delta's base
+  digest is the puller's, and its reader would check a delta against a base that only claims
+  to be the source's.
+- **Made the way a part is cut**: the version asked read beside HAVE, a slice an ask, both
+  within the part where ROOT is one; a path written where any item differs, `gone` where only
+  HAVE has it; kept in `parts/HEX/` (HEX from the root, HAVE and its digest), once per number.
+  **Past the store's share** (`delta_share`, 25%) it is thrown away and the version sent whole,
+  as a scan writes such a delta whole.
+- **The puller names the newest version it holds** where a delta may stand on it there -- its
+  depth + 1 within the store's `deltas_max` (16; 0 keeps every version whole and names
+  nothing). The delta comes into `incoming/` with the held version and every one under it
+  linked beside it, is read whole there (its chain and its base's end checked, as any reading
+  does), and is put into `versions/` as it came: **the store keeps it a delta**, read whole by
+  every reader as sec 2083's are. A delta on another version than the one named is refused.
+- **Older peers**: a puller before this asks `version_ask` and is sent the version whole, as
+  before. A source before this reads no op 4 and answers MALFORMED ("not a catalog's
+  request"); the puller then asks `version_ask` at once and is sent it whole, said at info.
+
+*Rejected:* the puller writing the delta out whole on arrival -- the bytes moved fall, but the
+next pull's base would be a file the source never sent, so every other pull would go whole;
+the source trusting the digest it is told -- the reader checks the base's end against the
+digest the delta carries, which the source copies from the asker, so nothing would catch a
+puller whose version of that number is another's; a field added to `version_ask` -- a source
+before this refuses a longer message as malformed all the same, and a new op says what it is.
+
+### The pull of a delta, measured and tested
+
+`catalog_sync_test` (119 checks), the tree of sec 2056, 31 paths: a file's bytes changed and
+one removed, version 3 pulled into a store holding version 2 (itself pulled as a delta on 1):
+**2,218 bytes moved for the version where it is 11,745 whole**, the pull's blobs 6,168 bytes
+with the changed piece -- 527,152 into an empty store; kept two deep; read whole, path by path
+in every attribute, the source's version 3; restored, the removed file not there. A puller
+asking `version_ask` and one asking a source that refuses op 4 (the test answers as such a
+source does) pulled whole and kept it whole; an asker naming version 5 with a digest the
+source never sent is sent it whole, the true digest a delta; most paths changed, whole. The
+version the source keeps as a delta, pulled into a store holding nothing, whole as before.
+`tool/live_catalog_pull.py` a to i passing through the nodes. The three catalog tests clean
+under AddressSanitizer and UBSan -- after a leak they found, older than this: a scan refusing
+another root left a delta's reading open, the end closing a reading only where it has a
+descriptor of its own, which a delta's has not; it is closed where the root is refused. With 200,000 files the delta a
+scan writes for 1% is 536,164 bytes against 53.6 MB whole (sec 2083); the delta a pull moves
+is that one's paths again, made against the puller's version.
+
+Sabotage, each applied by hand and caught by catalog_sync_test:
+`file-catalog-pull-delta-base-unchecked`, `-old-source-refused`, `-share-ignored`,
+`-gone-unsaid`; `file-catalog-part-leaks`, `-part-no-directory` and `-delta-served-as-is`
+moved to the new code and caught again.
+
+### What the pull of a delta leaves
+
+- The source reads two versions to make a delta where it read one to send a version whole;
+  for a backup each night that is the trade sec 2083 made for the scan.
+- `parts/` and `sent/` keep what they made, as parts always did: nothing removes a delta made
+  for one asker's version, or a mark, once no puller holds that version.
+- A delta past the share is made again at each pull that asks it, then thrown away.
+- The live script does not yet say which of its pulls came as a delta.
