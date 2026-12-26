@@ -1148,9 +1148,22 @@ static void test_a_bucket_is_gone_on_with(void)
 	              && took.applied == 1u && gave.sent == 1u && gave.held == 0u && same_buckets(),
 	      "one more at each did not cross, or what was just taken was sent back");
 
-	/* REFUSED, and asked for again from there, with what came after it kept. */
+	/* REFUSED, and asked for again from there, with what came after it kept:
+	 * the peer's list as it was, so the next round starts where this one
+	 * stopped -- before the refused one, not past one held after it (sec
+	 * 2118). A bucket lists its ids in the order they were taken, so the one
+	 * held both sides is taken at the peer after the refused one. */
 	memcpy(refused_subject, s, sizeof(refused_subject));
-	CHECK(add_n(&B, s, 781u, 2004u, 25u) && round_of_a(&settled, &took, &gave) && took.refused == 1u, "fixture: one refused");
+	CHECK(add_n(&B, s, 781u, 2004u, 25u) && add_n(&B, s, 781u, 2007u, 25u) && add_n(&A, s, 781u, 2007u, 25u)
+	              && round_of_a(&settled, &took, &gave) && took.refused == 1u && took.lacked == 1u,
+	      "fixture: one refused, and one after it held");
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	CHECK(round_of_a(&settled, &took, &gave) && took.lacked == 1u && took.applied == 1u && same_buckets(),
+	      "one refused was gone past, the peer's list unchanged, and never asked for again");
+	/* AND WITH THE LIST CHANGED SINCE: gone through from its start. */
+	memcpy(refused_subject, s, sizeof(refused_subject));
+	CHECK(add_n(&B, s, 781u, 2006u, 25u) && round_of_a(&settled, &took, &gave) && took.refused == 1u,
+	      "fixture: another refused");
 	memset(refused_subject, 0xff, sizeof(refused_subject));
 	CHECK(add_n(&B, s, 781u, 2005u, 25u) && round_of_a(&settled, &took, &gave) && took.applied == 2u && same_buckets(),
 	      "one refused was gone past, and never asked for again");

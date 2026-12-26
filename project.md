@@ -106406,3 +106406,14 @@ Sabotage, each applied by hand: `reconcile-rule-not-carried` now caught at b in 
 stored 4.7-7.8 KB and was counted 145-241 bytes received; with both ways on and b's old check it
 passed 3 of 3 here, the weakness sec 2116 noted); `daemon-rule-not-carried` at b, 2 of 2;
 `daemon-push-not-counted-for-rule` and `daemon-pushed-not-counted` at f, 3 of 3 each.
+
+### A refused item asked again from where the round stopped
+
+Sabotage `reconcile-refused-is-not-past` (sec 1884: an item refused leaves its bucket not gone
+through past it, so the next round asks for it again) was caught by nothing, before sec 2116 too.
+`buckets_test`'s gone-on-with check refused one item and then added another at the peer: a bucket
+lists its ids in the order they were taken, so the refused one was always the last listed, nothing
+after it was held to carry the place past it, and the change of list made the next round go
+through from the start anyway. The check now refuses one with an item after it that both hold,
+and asks again with the peer's list unchanged: the refused one must come in the next round. The
+old check (the list changed since) is kept. Applied by hand, the sabotage fails both.

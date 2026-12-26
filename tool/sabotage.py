@@ -24053,7 +24053,7 @@ SABOTAGES = [
 		"node/reconcile.c",
 		"\t\t\tif (outcome != FZN_NODE_APPLY_APPLIED) {\n\t\t\t\tf->clean = 0;\n",
 		"\t\t\tif (outcome != FZN_NODE_APPLY_APPLIED) {\n",
-		"an item refused once is never asked for again for six hours -- sec 1884",
+		"an item refused once is never asked for again for six hours, the round after it started past the ids held after it; buckets_test's gone-on-with check -- sec 1884, 2118",
 	),
 	(
 		"reconcile-class-with-none-lacking",
