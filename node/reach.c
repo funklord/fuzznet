@@ -2,6 +2,8 @@
 #include "reach.h"
 
 #include <arpa/inet.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 static uint64_t hold_of(fzn_reach_source_t source)
@@ -57,6 +59,34 @@ int fzn_reach_use(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap)
 	memset(pairs + r->top, 0, (cap - r->top) * sizeof(*pairs));
 	r->pairs = pairs;
 	r->cap = cap;
+	return 1;
+}
+
+int fzn_reach_room(fzn_reach_t *r, size_t first, uint64_t now, size_t *grown_to)
+{
+	fzn_reach_pair_t *was, *grown;
+	size_t cap;
+
+	if (grown_to)
+		*grown_to = 0u;
+	if (!r)
+		return 0;
+	if (r->pairs && r->cap && !fzn_reach_full(r, now))
+		return 1;
+	cap = r->pairs && r->cap ? r->cap : 0u;
+	if (cap > SIZE_MAX / 2u / sizeof(*grown))
+		return 0;
+	cap = cap ? cap * 2u : (first ? first : 1u);
+	if (!(grown = calloc(cap, sizeof(*grown))))
+		return 0;
+	was = r->pairs && r->cap ? r->pairs : NULL;
+	if (!fzn_reach_use(r, grown, cap)) {
+		free(grown);
+		return 0;
+	}
+	free(was);
+	if (grown_to)
+		*grown_to = cap;
 	return 1;
 }
 

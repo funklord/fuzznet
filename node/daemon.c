@@ -3549,9 +3549,10 @@ static int waiting_in_turn;
 /* WHERE A HOST IS REACHED, sec 1036: one table and its rule (`node/reach.h`), up
  * to the hello table's size. GROWN TO THE WAYS THERE ARE, sec 2066: made whole
  * at the first hello and cleared, it held 864 KiB on a host of two hosts -- and
- * it is grown only when full, so the oldest way goes only at FZND_REACH_PAIRS,
- * as before. */
-#define FZND_REACH_PAIRS 4096u
+ * it is grown only when full. PAST 4096 PAIRS, sec 2092: it stopped there,
+ * some 1500 hosts, and then forgot the oldest way though it was live; now it
+ * doubles whenever every pair is held, and a way goes only where it has
+ * lapsed (`fzn_reach_room`). */
 #define FZND_REACH_FIRST 64u
 static fzn_reach_t reach_table;
 /* BUMPED AT EVERY WAY LEARNT, so an index over the table knows it is stale. */
@@ -3565,8 +3566,15 @@ static uint64_t reach_version;
  * whole and compared. Short inputs only, which those are: a setting's whole
  * object, hashed for its setter's act once a row, is hashed as ever. 2048 slots
  * of every input were too few at 300 hosts, each walk passing over more inputs
- * than slots and finding none (measured, sec 2075). */
-#define SETTINGS_MEMO_SLOTS 16384u
+ * than slots and finding none (measured, sec 2075). GROWN AS IT IS USED, sec
+ * 2092: made whole at its first hash, 16384 slots of 196 bytes, the inputs'
+ * FNV spread a dozen hosts' few hundred over most of its pages, some 1.2 MiB a
+ * daemon of an estate of 12 that it never needed. It begins at
+ * SETTINGS_MEMO_FIRST slots and doubles, every input placed again, when three
+ * quarters are taken, up to SETTINGS_MEMO_MOST: a memo, whose misses past it
+ * are hashed as ever, not a bound on what is held. */
+#define SETTINGS_MEMO_FIRST 256u
+#define SETTINGS_MEMO_MOST 65536u
 #define SETTINGS_MEMO_IN 128u
 static struct settings_memo {
 	uint16_t in_len;
@@ -3574,27 +3582,70 @@ static struct settings_memo {
 	uint8_t in[SETTINGS_MEMO_IN];
 	uint8_t out[64];
 } *settings_memo;
+static size_t settings_memo_slots, settings_memo_taken;
+
+static uint64_t settings_memo_key(const uint8_t *in, size_t in_len, size_t out_len)
+{
+	uint64_t h = 0xcbf29ce484222325ull;
+	size_t i;
+
+	for (i = 0; i < in_len; i++)
+		h = (h ^ in[i]) * 0x100000001b3ull;
+	return h ^ out_len;
+}
+
+/* THE MEMO MADE, or doubled where three quarters are taken and it may grow: 1
+ * where it has a table, 0 where none could be had. A table that cannot be
+ * doubled stays as it is. */
+static int settings_memo_room(void)
+{
+	struct settings_memo *grown;
+	size_t slots, i, taken = 0;
+
+	if (settings_memo && (settings_memo_taken < settings_memo_slots / 4u * 3u
+	                      || settings_memo_slots >= SETTINGS_MEMO_MOST))
+		return 1;
+	slots = settings_memo ? settings_memo_slots * 2u : SETTINGS_MEMO_FIRST;
+	if (!(grown = calloc(slots, sizeof(*grown)))) {
+		say(FZN_ENTRY_WARNING, "settings", "no room for %zu remembered settings' hashes: %s",
+		    slots, settings_memo ? "the memo stays as it is" : "every hash is made again");
+		return settings_memo != NULL;
+	}
+	for (i = 0; settings_memo && i < settings_memo_slots; i++) {
+		const struct settings_memo *m = &settings_memo[i];
+		struct settings_memo *to;
+
+		if (!m->out_len)
+			continue;
+		to = &grown[(size_t)(settings_memo_key(m->in, m->in_len, m->out_len) % slots)];
+		taken += !to->out_len;
+		*to = *m;
+	}
+	if (settings_memo)
+		say(FZN_ENTRY_DEBUG, "settings", "the memo of settings' hashes grown from %zu slots to %zu, "
+		    "%zu of them taken", settings_memo_slots, slots, settings_memo_taken);
+	free(settings_memo);
+	settings_memo = grown;
+	settings_memo_slots = slots;
+	settings_memo_taken = taken;
+	return 1;
+}
 
 static int settings_memo_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, size_t in_len)
 {
 	const fzn_hash_ops_t *real = ctx;
 	struct settings_memo *m;
-	uint64_t h = 0xcbf29ce484222325ull;
-	size_t i;
 
-	if (in_len > SETTINGS_MEMO_IN || out_len > sizeof(m->out) || out_len == 0u
-	    || (!settings_memo && !(settings_memo = calloc(SETTINGS_MEMO_SLOTS, sizeof(*settings_memo)))))
+	if (in_len > SETTINGS_MEMO_IN || out_len > sizeof(m->out) || out_len == 0u || !settings_memo_room())
 		return real->hash(real->ctx, out, out_len, in, in_len);
-	for (i = 0; i < in_len; i++)
-		h = (h ^ in[i]) * 0x100000001b3ull;
-	h ^= out_len;
-	m = &settings_memo[(size_t)(h % SETTINGS_MEMO_SLOTS)];
+	m = &settings_memo[(size_t)(settings_memo_key(in, in_len, out_len) % settings_memo_slots)];
 	if (m->out_len == out_len && m->in_len == in_len && memcmp(m->in, in, in_len) == 0) {
 		memcpy(out, m->out, out_len);
 		return 1;
 	}
 	if (!real->hash(real->ctx, out, out_len, in, in_len))
 		return 0;
+	settings_memo_taken += !m->out_len;
 	m->in_len = (uint16_t)in_len;
 	m->out_len = (uint8_t)out_len;
 	memcpy(m->in, in, in_len);
@@ -3609,35 +3660,28 @@ static int reach_ready(void)
 	static int tried;
 
 	if (!tried) {
-		fzn_reach_pair_t *pairs = calloc(FZND_REACH_FIRST, sizeof(*pairs));
-
 		tried = 1;
-		fzn_reach_init(&reach_table, pairs, pairs ? FZND_REACH_FIRST : 0u);
-		if (!pairs)
+		fzn_reach_init(&reach_table, NULL, 0u);
+		if (!fzn_reach_room(&reach_table, FZND_REACH_FIRST, 0u, NULL))
 			say(FZN_ENTRY_WARNING, "reach", "no room for the table of ways hosts are reached: "
 			    "every host is asked where its contact record says");
 	}
 	return reach_table.cap != 0u;
 }
 
-/* `host`'S WAY LEARNT, the table doubled first where it is full and below its
- * bound; where no room is had, the oldest goes as it would at the bound. */
+/* `host`'S WAY LEARNT, the table doubled first where every pair is held; where
+ * no room is had, the oldest goes. */
 static void reach_learn(const uint8_t host[FZN_PUBKEY_LEN], fzn_reach_local_t local,
                         const fzn_udp_addr_t *remote, fzn_reach_source_t source, uint64_t now)
 {
-	if (reach_table.cap < FZND_REACH_PAIRS && fzn_reach_full(&reach_table, now)) {
-		size_t cap = reach_table.cap * 2u < FZND_REACH_PAIRS ? reach_table.cap * 2u : FZND_REACH_PAIRS;
-		fzn_reach_pair_t *was = reach_table.pairs, *grown = calloc(cap, sizeof(*grown));
+	size_t was = reach_table.cap, grown = 0;
 
-		if (grown && fzn_reach_use(&reach_table, grown, cap)) {
-			free(was);
-			say(FZN_ENTRY_DEBUG, "reach", "the table of ways grown to %zu pairs, every one held", cap);
-		} else {
-			free(grown);
-			say(FZN_ENTRY_WARNING, "reach", "no room to grow the table of ways past %zu pairs: "
-			    "the oldest way goes", reach_table.cap);
-		}
-	}
+	if (!fzn_reach_room(&reach_table, FZND_REACH_FIRST, now, &grown))
+		say(FZN_ENTRY_WARNING, "reach", "no room to grow the table of ways past %zu pairs, every "
+		    "one held: the oldest way goes", reach_table.cap);
+	else if (grown)
+		say(FZN_ENTRY_DEBUG, "reach", "the table of ways grown from %zu pairs to %zu, every one held",
+		    was, grown);
 	fzn_reach_learn(&reach_table, host, local, remote, source, now);
 	reach_version++;
 }
@@ -3794,7 +3838,7 @@ static struct reach_row {
 	uint8_t key[FZND_WAY_KEY_LEN];
 	uint32_t at;
 } *reach_rows;
-static size_t n_reach_rows;
+static size_t n_reach_rows, n_reach_rows_room;
 static uint64_t reach_rows_version = UINT64_MAX;
 
 static int reach_row_order(const void *a, const void *b)
@@ -3809,10 +3853,21 @@ static int reach_rows_ready(void)
 
 	if (reach_rows_version == reach_version && reach_rows)
 		return 1;
-	if (!reach_rows && !(reach_rows = malloc(FZND_REACH_PAIRS * sizeof(*reach_rows))))
-		return 0;
+	/* AS MANY ROWS AS THE TABLE HAS PAIRS, grown with it (sec 2092). */
+	if (!reach_rows || n_reach_rows_room < reach_table.cap) {
+		struct reach_row *more = realloc(reach_rows, (reach_table.cap ? reach_table.cap : 1u) * sizeof(*more));
+
+		if (!more) {
+			say(FZN_ENTRY_WARNING, "reach", "no room to index %zu ways by address: a frame goes "
+			    "to the address it names", reach_table.cap);
+			return 0;
+		}
+		reach_rows = more;
+		n_reach_rows_room = reach_table.cap ? reach_table.cap : 1u;
+		reach_rows_version = UINT64_MAX;
+	}
 	n_reach_rows = 0;
-	for (i = 0; i < reach_table.top && i < FZND_REACH_PAIRS; i++) {
+	for (i = 0; i < reach_table.top && i < reach_table.cap; i++) {
 		const fzn_reach_pair_t *p = &reach_table.pairs[i];
 
 		if (!p->used || p->local != FZN_REACH_SERVING || p->source != FZN_REACH_HELLO

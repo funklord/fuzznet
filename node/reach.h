@@ -21,7 +21,8 @@
  * open; an advertised address may sit behind a NAT nothing outside reaches.
  *
  * THE TABLE IS THE CALLER'S, of any size, as the node's other tables are (sec
- * 704): a full one gives its oldest pair way, one past its hold first.
+ * 704): a full one gives its oldest pair way, one past its hold first -- or,
+ * grown by `fzn_reach_room` (sec 2092), only a lapsed one.
  */
 #ifndef FZN_NODE_REACH_H
 #define FZN_NODE_REACH_H
@@ -86,6 +87,15 @@ int fzn_reach_full(const fzn_reach_t *r, uint64_t now);
  * it holds copied in the same places, the rest cleared. 1, or 0 and nothing
  * changed. The pairs it had are the caller's to free. */
 int fzn_reach_use(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap);
+
+/* ROOM FOR A WAY MORE, sec 2092, for a table whose pairs are the heap's (or
+ * none yet): where every pair is held, the table doubled -- `first` pairs where
+ * it had none -- and the pairs it had freed, so a way learnt next puts out no
+ * live way. No bound but the memory there is: the oldest held way goes only
+ * where the heap refuses, as a lapsed one goes before it either way. 1 where
+ * there is room, `*grown_to` (where not NULL) the new size or 0 for none made;
+ * 0 where the table is full and could not grow. */
+int fzn_reach_room(fzn_reach_t *r, size_t first, uint64_t now, size_t *grown_to);
 
 /* `host` MAY BE REACHED at `remote` from `local`, learnt from `source` at `now`:
  * the same host, local and remote replaced, else a free pair, else the oldest. */

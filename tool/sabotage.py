@@ -151,6 +151,20 @@ SABOTAGES = [
 		"call-watch's ring line says nobody else rung; live_group_call a only -- sec 2073",
 	),
 	(
+		"reach-stops-at-4096",
+		"node/reach.c",
+		"\tif (cap > SIZE_MAX / 2u / sizeof(*grown))\n\t\treturn 0;\n",
+		"\tif (cap >= 4096u)\n\t\treturn 0;\n",
+		"the table of ways stops at 4096 pairs, some 1500 hosts, and puts out the oldest live way; reach_test -- sec 2092",
+	),
+	(
+		"settings-memo-made-large",
+		"node/daemon.c",
+		"#define SETTINGS_MEMO_FIRST 256u\n",
+		"#define SETTINGS_MEMO_FIRST 16384u\n",
+		"the memo of settings' hashes begins whole, 3 MiB spread a page an input; live_memory b -- sec 2092",
+	),
+	(
 		"reach-grown-loses-its-ways",
 		"node/reach.c",
 		"\tif (r->pairs && r->top)\n\t\tmemcpy(pairs, r->pairs, r->top * sizeof(*pairs));\n\tmemset(pairs + r->top, 0, (cap - r->top) * sizeof(*pairs));\n",
@@ -168,7 +182,7 @@ SABOTAGES = [
 		"reach-made-whole",
 		"node/daemon.c",
 		"#define FZND_REACH_FIRST 64u\n",
-		"#define FZND_REACH_FIRST FZND_REACH_PAIRS\n",
+		"#define FZND_REACH_FIRST 4096u\n",
 		"the table of ways is made whole at the first hello, 864 KiB a daemon; live_memory b -- sec 2066",
 	),
 	(

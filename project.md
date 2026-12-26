@@ -104703,3 +104703,50 @@ entries whose code moved were spelled again and are caught as before.
   once. Left as a note's shape, not an estate's.
 - The daemon's `FZND_PULL_TARGETS_MAX` and `FZND_SIBLING_TARGETS_MAX`, 8 each, are a round's
   turn (sec 964), not a cap on the estate.
+
+## 2092. The settings' memo grown as it is used, and the table of ways past 4096, 2026-12-26 {#memo-and-ways-grown}
+
+Status:  settled 2026-12-26
+Decides: memo-and-ways-grown
+
+**Why.** `live_memory` (sec 2066) failed on master: the median daemon of its estate of 12 held
+5200 KiB of private memory (5112 to 5452) against its 4352, where 33b621b2 measured some 3.9
+MiB. And the table of ways (secs 1036, 2066) stopped at 4096 pairs, some 1500 hosts, putting
+out its oldest way though it was live -- the holder's rule is no arbitrary caps (sec 2066's
+goal: estates of hundreds of machines, some 1000 hosts).
+
+**The cause:** sec 2075's memo of the settings' hashes, 16384 slots of 196 bytes, was made
+whole at its first hash, and the inputs' FNV spread a dozen hosts' few hundred inputs over most
+of its 3 MiB, a page each: made to grow as it is used, below, the same twelve daemons hold a
+median of 3760 KiB (3724 to 4032), 1440 KiB less, with nothing else changed -- the table of
+ways does not reach its first doubling at 12 hosts.
+
+**Now:**
+
+- **The memo begins at 256 slots** (49 KiB) and doubles, every input placed again by its FNV,
+  when three quarters are taken, up to 65536 (12 MiB): a memo, whose misses past it are hashed
+  as ever, not a bound on what a host holds. The ceiling is four times sec 2075's 16384, which
+  300 hosts needed; it is reached only where so many inputs are hashed.
+- **The table of ways grows without a bound** (`fzn_reach_room`, `node/reach.h`): doubled from
+  the heap whenever every pair is held, so a way learnt next puts out no live way; a lapsed pair
+  is still taken first, and the oldest held way goes only where the heap refuses, said as a
+  warning. The index `caller_out` reads (sec 2075) grows with it, where it stopped at 4096 too.
+
+**Tests:** `live_memory` passes again, median 3760 KiB; `reach_test` `test_wide`: 5000 hosts'
+ways, half by a hello and half advertised, all kept in a table grown from 64 pairs to no more
+than twice the ways; then, the hellos lapsed, 1000 new ways take their pairs and the table does
+not grow, and no advertised way is put out. Sabotage, each applied by hand and caught:
+`reach-stops-at-4096` (reach_test: four checks, a live way put out among them),
+`settings-memo-made-large` (live_memory b, median 5108 KiB); `reach-made-whole` moved to the
+first size it would be made at.
+
+**`make scale-gate` on the NAS** (test-run, beside another session's full suite) passes, every
+bound held: each of 99 members asked all 98 siblings within 15 to 16 of its rounds (45
+allowed), one setting at all 99 hosts in 5 to 6 s, CPU a member-round 0.183 s median, resident
+12.0 MiB a member, 63 KiB a member a round (journal 17.2, members 9.9, reconcile 18.1), the
+listings 58 and 139 ms, no loop held in the window.
+
+**What bounds it now:** the daemon learns ways from hellos (held 300 s) and introductions (600
+s) alone, so the table holds the ways heard in the last ten minutes -- a pair a host and way, sized
+to the estate -- and its pairs lapse to be taken again. Nothing that never lapses is learnt
+there.

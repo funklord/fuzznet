@@ -5,6 +5,7 @@
 #include "../reach.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures, checks;
@@ -411,9 +412,70 @@ static void test_room(void)
 	      "past the first room, a way was forgotten, or looked for past the last taken");
 }
 
+/* PAST 4096 PAIRS, sec 2092: a table grown by `fzn_reach_room` holds every
+ * live way of 5000 hosts -- half by a hello, half advertised -- where it stopped
+ * at 4096 and put out the oldest live way; and grows no further while a
+ * lapsed pair can be taken. */
+#define WIDE_HOSTS 5000u
+static void wide_host(uint8_t key[FZN_PUBKEY_LEN], fzn_udp_addr_t *remote, size_t i)
+{
+	memset(key, 0x5a, FZN_PUBKEY_LEN);
+	key[0] = (uint8_t)(i >> 8);
+	key[1] = (uint8_t)i;
+	memset(remote, 0, sizeof(*remote));
+	remote->storage[0] = (uint8_t)(i >> 8);
+	remote->storage[1] = (uint8_t)i;
+	remote->len = 16u;
+}
+
+static void test_wide(void)
+{
+	fzn_reach_t r;
+	uint8_t key[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t remote;
+	fzn_reach_pair_t p;
+	size_t i, grown, lost = 0, refused = 0, cap;
+
+	fzn_reach_init(&r, NULL, 0u);
+	CHECK(fzn_reach_room(&r, 64u, 10u, &grown) && r.cap == 64u && grown == 64u,
+	      "an empty table was not made at its first size");
+	for (i = 0; i < WIDE_HOSTS; i++) {
+		wide_host(key, &remote, i);
+		/* REFUSED, the way is learnt still, as the daemon learns it: the oldest goes. */
+		refused += !fzn_reach_room(&r, 64u, 10u, NULL);
+		fzn_reach_learn(&r, key, FZN_REACH_SERVING, &remote,
+		                i % 2u ? FZN_REACH_ADVERTISED : FZN_REACH_HELLO, 10u);
+	}
+	CHECK(refused == 0u, "the table found no room before every host's way was learnt");
+	CHECK(r.cap >= WIDE_HOSTS && r.cap <= 2u * WIDE_HOSTS,
+	      "the table was not grown to the ways there are, and no further");
+	for (i = 0; i < WIDE_HOSTS; i++) {
+		wide_host(key, &remote, i);
+		if (!fzn_reach_best(&r, key, 11u, &p) || memcmp(&p.remote, &remote, sizeof(remote)) != 0)
+			lost++;
+	}
+	CHECK(lost == 0u, "a live way was put out of a table past 4096 pairs");
+	/* THE HELLOS LAPSED: new ways take their pairs, the table as it was. */
+	cap = r.cap;
+	for (i = WIDE_HOSTS; i < WIDE_HOSTS + 1000u; i++) {
+		wide_host(key, &remote, i);
+		CHECK(fzn_reach_room(&r, 64u, 11u + FZN_REACH_HELLO_S, &grown), "no room with lapsed ways");
+		fzn_reach_learn(&r, key, FZN_REACH_SERVING, &remote, FZN_REACH_HELLO, 11u + FZN_REACH_HELLO_S);
+	}
+	CHECK(r.cap == cap, "the table grew while a lapsed way could be taken");
+	for (i = 1, lost = 0; i < WIDE_HOSTS; i += 2u) {
+		wide_host(key, &remote, i);
+		if (!fzn_reach_best(&r, key, 11u + FZN_REACH_HELLO_S, &p))
+			lost++;
+	}
+	CHECK(lost == 0u, "an advertised way, held until replaced, went for a lapsed one's");
+	free(r.pairs);
+}
+
 int main(void)
 {
 	test_grown();
+	test_wide();
 	test_beside();
 	test_begun();
 	test_floor();
