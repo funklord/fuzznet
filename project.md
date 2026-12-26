@@ -106487,3 +106487,17 @@ the render's `sticker_render.o` built without it, as the window's has been all a
 
 **Tests:** `make qttycheck` passes, 483 checks. Sabotage, applied by hand and caught by
 `make qtty` ("no bound was armed"): `qtty-render-run-unbounded`.
+
+## 2120. The machine list's two Copy buttons said apart, 2026-12-26 {#estate-join-copies}
+
+Status:  settled 2026-12-26
+Decides: estate-join-copies
+
+`qtty_render_test` found the estate tree's joining panel speaking two buttons alike: "Copy"
+beside the machine's key and "Copy" beside the line to give the new machine. Once the line is
+shown both are on the screen, and a screen reader said "Copy" twice with nothing saying which.
+Each keeps "Copy" on its face, which fits a phone's row, and is named for what it copies:
+"Copy this machine's key", "Copy the line for the new machine".
+
+**Tests:** `make qttycheck`. Sabotage, applied by hand and caught by `make qtty`:
+`estate-join-copies-said-alike`.

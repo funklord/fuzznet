@@ -348,6 +348,10 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		auto *key_row = new QHBoxLayout, *paste_row = new QHBoxLayout, *answer_row = new QHBoxLayout;
 		auto *copy_key = new QPushButton(tr("Copy"), m_join), *copy_answer = new QPushButton(tr("Copy"), m_join);
 		auto *close = new QPushButton(tr("Close"), m_join);
+		/* TWO COPIES, SAID APART, sec 2120: both "Copy" to a screen reader
+		 * once the line is shown beside the key, and nothing said which. */
+		copy_key->setAccessibleName(tr("Copy this machine's key"));
+		copy_answer->setAccessibleName(tr("Copy the line for the new machine"));
 
 		m_join_said = fzn_plain_label(m_join);
 		m_join_said->setWordWrap(true);

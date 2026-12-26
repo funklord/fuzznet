@@ -39384,6 +39384,13 @@ SABOTAGES = [
 		"",
 		"the terminal render runs with no bound of its own, and a view that waits holds `make check` for good; make qtty -- sec 2119",
 	),
+	(
+		"estate-join-copies-said-alike",
+		"gui/estate_tree.cpp",
+		"\t\tcopy_key->setAccessibleName(tr(\"Copy this machine's key\"));\n\t\tcopy_answer->setAccessibleName(tr(\"Copy the line for the new machine\"));\n",
+		"",
+		"a screen reader hears \"Copy\" twice in the joining panel, nothing saying which; make qtty -- sec 2120",
+	),
 ]
 
 
