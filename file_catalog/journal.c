@@ -74,8 +74,9 @@ const char *fzn_file_catalog_walk_why_str(int why, int lost)
 	case FZN_FILE_CATALOG_WALK_OTHER_ROOT: return "the watcher watches another root";
 	case FZN_FILE_CATALOG_WALK_NO_CUT: return "the journal does not reach back to the last scan";
 	case FZN_FILE_CATALOG_WALK_INCOMPLETE: return "some directory is not watched";
-	case FZN_FILE_CATALOG_WALK_DAMAGED: return "the journal could not be read";
+	case FZN_FILE_CATALOG_WALK_DAMAGED: return "the journal, or the last version, could not be read";
 	case FZN_FILE_CATALOG_WALK_TOO_MANY: return "the marks reached half the tree";
+	case FZN_FILE_CATALOG_WALK_RELINKED: return "names of an inode moved while the journal's scan read them";
 	case FZN_FILE_CATALOG_WALK_LOST:
 		switch (lost) {
 		case FZN_FILE_CATALOG_LOST_OVERFLOW: return "the kernel's queue of events overflowed";

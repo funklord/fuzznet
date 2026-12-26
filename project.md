@@ -103181,6 +103181,8 @@ Where the marks read again reach half the paths of the last version (counted by 
 pass; a reader knows its count only at its end) the scan walks instead
 (`the marks reached half the tree`), which bounds what the second pass holds.
 
+*Since sec 2103 the three passes are one reading, and the bound went with what it bounded.*
+
 **What differs from a walk, by decision -- extended here, the holder's to overturn**: an
 entry copied keeps the access time of the stat that last read it. Atime alone is no state
 (the holder, sec 2049), and reading it again for every path is the walk this avoids.
@@ -103944,8 +103946,7 @@ Sabotage, each applied by hand and caught: `file-catalog-delta-same-unchecked`,
 ### What the deltas and the watcher leave
 
 - A pull of deltas between stores that hold the base: today every pull moves a whole version.
-- The scan by the journal still reads the last version three times; reading it once, holding
-  the marks' regions, is the next cut.
+- The scan by the journal read the last version three times: once since sec 2103.
 - A view of the file catalog in the GUI, with the watcher's line in it.
 - diskcfgd told of `catalog/watch/` and of `--full-every`/`--full-share` (not done here).
 
@@ -105461,3 +105462,101 @@ devices are functions. Sabotage: `call-audio-lost-unnoticed`, `call-audio-lost-n
 tests' devices are functions and never reach that branch. The Android branch compiles clean
 with `-Wall -Wextra` under the NDK r27 clang for aarch64 at android-26, 28 and 35 against the
 Qt 6.12 Android kit, the AAudio code in it.
+
+## 2103. The scan by the journal reads the last version once, 2026-12-26 {#journal-scan-once}
+
+Status:  settled 2026-12-26
+Decides: journal-scan-once
+
+Sec 2083's *What the deltas and the watcher leave*: a scan by the journal stat()ed only what
+moved, but read the last version three times -- a first pass for the marks its notes add and
+the inodes the marks touch, then the new version written from a second reading with a third
+beside it for what each item was -- hashing its chain each time. Sec 2083 measured that on
+tmpfs this reading, not the version written, was the scan's time.
+
+### One reading, the walk's cursor
+
+The scan goes through the last version once, with the cursor a walk uses (`prev_at`): in the
+walk's order each item is copied where no mark is, and each mark is read again where it falls
+-- visited as the walk would visit the path, its items written at once beside the last
+version's there, and what the last version had at the mark (and under it, for a tree) that the
+reading did not find said gone. Nothing of the tree is held: no regions, no second pass.
+
+- **Notes of what was not read last time** are marks, as before: the cursor holds an entry
+  apart while it looks one item past it for notes of the same path, and reads the path again
+  where it finds one (a tree, for names not read).
+- **Link counts** (sec 2072): a name added to or taken from an inode moves the others' link
+  count and group, and no watch of theirs says so. Inodes of several names at a mark -- the
+  last version's there and what the reading finds -- are touched as the cursor meets them, and
+  a later name of a touched inode is read again, as before. A name the walk meets *before* that
+  mark has been copied already. So every path a mark of more than an open names is stat()ed
+  before the reading, and an inode of several names there is touched first: a name added, or
+  bytes written under another name, read the names met earlier again in their place. The last
+  version's inode at a path now gone is known only from the version: for that, every copied
+  name's inode goes into a filter (four bits, about sixteen bits a path, sized from the
+  version's bytes), and **where an inode was touched after a name of it was copied, the version
+  is written again**, the last version read a second time with every touch known -- a name
+  taken from an inode whose other names come first in the walk's order, a directory of hard
+  links removed. Touched late again on that second reading (links moving while it reads), the
+  scan walks: `names of an inode moved while the journal's scan read them` (walk 11).
+- **A last version that will not read to its end** makes the scan walk, as sec 2072's first
+  pass did: what it copies, it has only from that reading
+  (`the journal, or the last version, could not be read`).
+- **The bound of half the tree went with what it bounded** (sec 2072: "which bounds what the
+  second pass holds"). Nothing is held now, a mark costs the walk's visit of its path and an
+  `openat2` of its parent, and stopping halfway to walk would throw away what was read.
+  `FZN_FILE_CATALOG_WALK_TOO_MANY` stays in the header, no longer said.
+- **A head without its version**: `fzn_file_catalog_version_size` and the writer's look at its
+  base's tail read a version's head with 8 KiB of read-ahead, not 1 MiB; every scan asks both.
+
+`fzn_file_catalog_scan_result_t` gains `reads`: how often the last version was read from its
+start -- 1 by a walk and by the journal, 2 where the version was written again; the scan's last
+log line says it.
+
+*Rejected:* a first pass holding the last version's items at each mark, then the version
+written in a second -- two readings where one does; a filter of only the inodes the last
+version had of several names -- `ln a b` touches an inode the version knew as one name's, so
+the filter must hold every copied name; holding copied names of several links back to the end
+-- a version is written in the walk's order, and one entry held back holds back every path
+after it.
+
+### The scan read once, measured
+
+Two trees of 200,000 files of a few bytes (directories of 1000) on tmpfs, each with its store
+and an inotify watcher, scanned, then each round 1% of each tree's files appended to and one
+scan by the journal of each, timed, the order alternating each round (a script of this session's, not kept:
+`live_file_catalog_journal.py --measure`'s steps run as rounds). The ml350, at a load of
+40 to 65 from other sessions:
+
+    versions        before (e867f4e8)          after
+    deltas, 8       6.22 - 9.45 s, median 8.13   2.37 - 4.11 s, median 2.91
+    whole, 6        7.14 - 10.38 s, median 9.54  3.65 - 5.35 s, median 4.19
+
+The deltas each round were 536,164 bytes either way, the whole versions 53,630,662. **The scan
+by the journal took about a third of the time with deltas, under half with every version
+whole** -- what is left in the whole case is the 54 MB version written and hashed. The same
+binary against itself, 6 rounds beforehand: 5.8 to 11.0 s, the load's own spread.
+
+### The scan read once, tested
+
+`catalog_journal_test` (54 checks): a scan by the journal of an unchanged tree reads the last
+version once; the changes of sec 2072 read it twice (`t/b/pair-too` taken from an inode whose
+other name, `t/a/pair`, the walk meets first) and agree with a walk, as before; 1200 files
+changed of 9000 read it once -- by the scan's count, and by the kernel's count of the bytes the
+process read (`rchar`, /proc/self/io): 2,688,890 bytes for a version of 2,481,535, where three
+readings would be past 7 MB; the last version damaged in its middle, the scan walks saying so.
+`file_catalog_test`, `catalog_sync_test` and `live_file_catalog_journal.py` unchanged and
+passing. Sabotage, each applied by hand and caught by catalog_journal_test:
+`file-catalog-journal-read-twice` (a second reading before the first: the counts and the bytes),
+`-touched-late-unseen` (the walk disagrees), `-damaged-copied`; `-other-names-unread` and
+`-sibling-untouched` moved to the new code and caught again. `-bound-before-counted` went with
+the bound.
+
+### What reading once leaves
+
+- A version written again reads the bytes of the files its marks name a second time; it needs
+  hard links changed, or a false match of the filter (a sixteenth of the version's bytes in
+  bits: about 17 bits a path of 270 bytes, 0.2% a touched inode), and the `unread` callback
+  hears a path twice then.
+- The filter takes about 1/128 of the last version's bytes: 420 KB for 200,000 paths, some 12
+  MB for the ml350's 5.7 M.

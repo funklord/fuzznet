@@ -28,8 +28,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#define IN_CAP (1024u * 1024u)
+/* A head and a base frame, read without the version: its root at most. */
+#define HEAD_AHEAD 8192u
+
 static fzn_file_catalog_err_t open_file(const fzn_file_catalog_store_t *store, const char *path, uint64_t number,
-                                        fzn_file_catalog_reader_t *r);
+                                        fzn_file_catalog_reader_t *r, size_t ahead);
 static fzn_file_catalog_err_t open_whole(const fzn_file_catalog_store_t *store, const char *path, uint64_t number,
                                          fzn_file_catalog_reader_t *r, unsigned below);
 
@@ -746,7 +750,7 @@ static int version_tail(const fzn_file_catalog_store_t *store, uint64_t number, 
 	int ok = 0;
 
 	if (!fzn_file_catalog_version_path(store, path, sizeof(path), number)
-	    || open_file(store, path, number, &r) != FZN_FILE_CATALOG_OK)
+	    || open_file(store, path, number, &r, HEAD_AHEAD) != FZN_FILE_CATALOG_OK)
 		return 0;
 	if (fstat(r.fd, &st) == 0 && (uint64_t)st.st_size >= sizeof(tail)
 	    && pread(r.fd, tail, sizeof(tail), st.st_size - (off_t)sizeof(tail)) == (ssize_t)sizeof(tail)
@@ -928,7 +932,6 @@ void fzn_file_catalog_writer_abandon(fzn_file_catalog_writer_t *w)
 
 /* ---------------------------------------------------------------- reader */
 
-#define IN_CAP (1024u * 1024u)
 /* A `gone` frame as the merge sees it: no step a version's notes take. */
 #define GONE_STEP 0x100
 
@@ -1044,8 +1047,11 @@ static int peek_kind(fzn_file_catalog_reader_t *r)
 
 /* ONE VERSION'S OWN FILE opened at `path`: its head read, and a delta's
  * base frame after it. */
+/* A VERSION'S FILE OPENED, its head read (and its base frame, a delta's),
+ * reading ahead at most `ahead` bytes at a time: IN_CAP for a reading,
+ * HEAD_AHEAD where only the head is wanted (sec 2103). */
 static fzn_file_catalog_err_t open_file(const fzn_file_catalog_store_t *store, const char *path, uint64_t number,
-                                        fzn_file_catalog_reader_t *r)
+                                        fzn_file_catalog_reader_t *r, size_t ahead)
 {
 	fzn_file_catalog_row_frame_kind_t kind;
 	situ_view_t body, v;
@@ -1068,8 +1074,8 @@ static fzn_file_catalog_err_t open_file(const fzn_file_catalog_store_t *store, c
 	}
 	/* A DELTA IS SMALL: a read-ahead no larger than its file, since a
 	 * reading of a version holds one for every file under it. */
-	r->in_cap = fstat(r->fd, &st) == 0 && st.st_size >= 0 && (uint64_t)st.st_size < IN_CAP ? (size_t)st.st_size + 1u
-	                                                                                        : IN_CAP;
+	r->in_cap = fstat(r->fd, &st) == 0 && st.st_size >= 0 && (uint64_t)st.st_size < ahead ? (size_t)st.st_size + 1u
+	                                                                                       : ahead;
 	r->cap = FZN_FILE_CATALOG_FRAME_ROOM;
 	r->buf = malloc(r->cap);
 	r->in = malloc(r->in_cap);
@@ -1122,7 +1128,7 @@ static fzn_file_catalog_err_t open_whole(const fzn_file_catalog_store_t *store, 
 	char base_path[FZN_FILE_CATALOG_DIR_MAX + 64u];
 	uint32_t base_depth;
 
-	if ((err = open_file(store, path, number, r)) != FZN_FILE_CATALOG_OK || !r->base_number)
+	if ((err = open_file(store, path, number, r, IN_CAP)) != FZN_FILE_CATALOG_OK || !r->base_number)
 		return err;
 	/* A DELTA: its own file read beside its base, read whole in turn. */
 	if (below >= FZN_FILE_CATALOG_DELTAS_LIMIT) {
@@ -1210,7 +1216,7 @@ fzn_file_catalog_err_t fzn_file_catalog_version_size(const fzn_file_catalog_stor
 
 		if (!fzn_file_catalog_version_path(store, path, sizeof(path), number))
 			return FZN_FILE_CATALOG_ERR_MALFORMED;
-		if ((err = open_file(store, path, number, &r)) != FZN_FILE_CATALOG_OK)
+		if ((err = open_file(store, path, number, &r, HEAD_AHEAD)) != FZN_FILE_CATALOG_OK)
 			return err;
 		if (fstat(r.fd, &st) != 0) {
 			fzn_file_catalog_reader_close(&r);

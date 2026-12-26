@@ -252,6 +252,24 @@ static fzn_file_catalog_err_t scan(fzn_file_catalog_store_t *s, const char *root
 	return (walk ? fzn_file_catalog_scan_walk : fzn_file_catalog_scan)(s, at(root_rel), 0, NULL, NULL, &res);
 }
 
+/* THE BYTES THIS PROCESS HAS READ, as the kernel counts them (rchar): a
+ * witness of how often a scan read the last version that is not the scan's
+ * own count (sec 2103). 0 where /proc does not say. */
+static uint64_t bytes_read(void)
+{
+	char line[128];
+	unsigned long long n = 0;
+	FILE *f = fopen("/proc/self/io", "r");
+
+	if (!f)
+		return 0;
+	while (fgets(line, sizeof(line), f))
+		if (sscanf(line, "rchar: %llu", &n) == 1)
+			break;
+	(void)fclose(f);
+	return (uint64_t)n;
+}
+
 /* TWO VERSIONS THE SAME in everything a version is made for, link groups
  * included, path by path: 1, or 0 naming the first that is not. */
 static int same_state(fzn_file_catalog_store_t *a, uint64_t na, fzn_file_catalog_store_t *b, uint64_t nb)
@@ -450,6 +468,7 @@ static void test_journal(void)
 	CHECK(scan(&s, "t", 0) == FZN_FILE_CATALOG_OK && res.number == 0
 	              && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED && res.visited <= 2u,
 	      "a scan by the journal of an unchanged tree stat()ed more than nothing");
+	CHECK(res.reads == 1, "a scan by the journal of an unchanged tree read the last version more than once");
 	printf("  unchanged: %llu entries, a scan by the journal stat()ed %llu\n", (unsigned long long)entries,
 	       (unsigned long long)res.visited);
 	/* A FILE READ, and nothing else: no version. */
@@ -476,6 +495,11 @@ static void test_journal(void)
 	       (unsigned long long)res.entries, (unsigned long long)res.visited, (unsigned long long)res.marks,
 	       (unsigned long long)res.changed);
 	CHECK(res.visited * 2u < res.entries, "the scan by the journal stat()ed half the tree or more");
+	/* A NAME TAKEN FROM AN INODE whose other name the walk meets first
+	 * (t/b/pair-too, t/a/pair): that name was copied before the touch, so
+	 * the version is written again, the last one read twice (sec 2103). */
+	printf("  changed: the last version read %u time(s)\n", (unsigned)res.reads);
+	CHECK(res.reads == 2, "a name taken from an inode whose other name came first did not write the version again");
 	walk_agrees(&s, n, "fresh1", "the changes");
 	/* AND BACK: a directory readable again, the flag taken off, the linked
 	 * name gone. */
@@ -526,9 +550,23 @@ static void test_journal(void)
 			(void)snprintf(name, sizeof(name), "t/flood/f%05d", i);
 			append(name, "y");
 		}
-		rc = scan(&s, "t", 0);
-		CHECK(rc == FZN_FILE_CATALOG_OK && res.number == 7 && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED,
-		      "1200 files changed of 9000 were not read by the journal");
+		{
+			uint64_t last = 0, before = bytes_read(), after;
+
+			(void)fzn_file_catalog_version_size(&s, s.latest, NULL, &last, NULL);
+			rc = scan(&s, "t", 0);
+			after = bytes_read();
+			CHECK(rc == FZN_FILE_CATALOG_OK && res.number == 7 && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED,
+			      "1200 files changed of 9000 were not read by the journal");
+			/* READ ONCE (sec 2103): by its own count, and by the kernel's
+			 * count of the bytes read -- the last version's, the journal's
+			 * and 1200 files of a few bytes. */
+			printf("  1200 changed: the last version %llu bytes, read %u time(s); %llu bytes read by the scan\n",
+			       (unsigned long long)last, (unsigned)res.reads, (unsigned long long)(after - before));
+			CHECK(res.reads == 1, "a scan by the journal read the last version more than once");
+			CHECK(!before || (after - before < last + last / 2u && after - before >= last),
+			      "the bytes a scan by the journal read are not the last version's once");
+		}
 		walk_agrees(&s, res.number, "fresh3", "after the overflow");
 	}
 	/* A PATH THAT MOVES AGAIN WHILE A SCAN RUNS, after the scan's ask and
@@ -614,6 +652,63 @@ static void test_journal(void)
 			(void)stop_watcher(&w, SIGTERM);
 		}
 	}
+	fzn_file_catalog_store_close(&s);
+}
+
+/* THE LAST VERSION DAMAGED under a scan by the journal: it copies what it
+ * has not read from that version, so what the version would not give it
+ * cannot be copied, and the scan walks (sec 2103), as the first pass of
+ * sec 2072 made it. */
+static void test_damaged(void)
+{
+	fzn_file_catalog_store_t s;
+	watcher_t w;
+	char name[64], path[512], said;
+	struct stat st;
+	int fd;
+
+	(void)mkdir(at("dm"), 0755);
+	for (int i = 0; i < 300; i++) {
+		(void)snprintf(name, sizeof(name), "dm/f%03d", i);
+		put(name, "d\n");
+	}
+	if (!open_store(&s, "dms")) {
+		CHECK(0, "the damaged tree's store did not open");
+		return;
+	}
+	CHECK(scan(&s, "dm", 0) == FZN_FILE_CATALOG_OK && res.number == 1, "the damaged tree's first scan made no version");
+	if (!start_watcher(&w, "dms", "dm", 0, 0, &said)) {
+		CHECK(0, "the damaged tree's watcher did not say it was ready");
+		(void)stop_watcher(&w, SIGTERM);
+		fzn_file_catalog_store_close(&s);
+		return;
+	}
+	(void)scan(&s, "dm", 0); /* the cut */
+	CHECK(scan(&s, "dm", 0) == FZN_FILE_CATALOG_OK && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED,
+	      "the damaged tree's scan after its cut did not read the journal");
+	append("dm/f150", "more\n");
+	/* ONE BYTE of the version's middle changed: its chain no longer meets
+	 * its end. */
+	if (!fzn_file_catalog_version_path(&s, path, sizeof(path), 1) || chmod(path, 0600) != 0
+	    || stat(path, &st) != 0 || (fd = open(path, O_RDWR)) < 0) {
+		CHECK(0, "the damaged tree's version could not be opened to damage it");
+	} else {
+		uint8_t b = 0;
+
+		if (pread(fd, &b, 1, st.st_size / 2) == 1) {
+			b ^= 0x01u;
+			if (pwrite(fd, &b, 1, st.st_size / 2) != 1)
+				fprintf(stderr, "  could not damage the version\n");
+		}
+		(void)close(fd);
+		(void)chmod(path, 0400);
+		(void)scan(&s, "dm", 0);
+		CHECK(res.walk_why == FZN_FILE_CATALOG_WALK_DAMAGED,
+		      "a scan by the journal over a damaged last version did not walk, saying so");
+		printf("  the last version damaged: %s, %llu entries\n", fzn_file_catalog_walk_why_str(res.walk_why, 0),
+		       (unsigned long long)res.entries);
+	}
+	CHECK(stop_watcher(&w, SIGTERM) == 0, "the damaged tree's watcher did not stop cleanly");
 	fzn_file_catalog_store_close(&s);
 }
 
@@ -727,6 +822,7 @@ int main(int argc, char **argv)
 	printf("  hearing by %s\n", hearing == FZN_FILE_CATALOG_HEAR_FANOTIFY ? "fanotify" : "inotify");
 	test_journal();
 	test_nested();
+	test_damaged();
 #ifdef FZN_FLOG_ON
 	CHECK(seen.journal_info >= 1, "the journal was not logged at info under file_catalog/journal");
 	CHECK(seen.journal_debug >= 1, "a cut was not logged at debug under file_catalog/journal");

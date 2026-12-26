@@ -477,7 +477,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_node_shelf_err_str", r_shelf, 9 },
 	{ "fzn_node_files_err_str", r_files, 14 },
 	{ "fzn_file_catalog_err_str", r_file_catalog, 11 },
-	{ "fzn_file_catalog_walk_why_str", r_walk_why, 11 },
+	{ "fzn_file_catalog_walk_why_str", r_walk_why, 12 },
 #endif
 #ifdef FZN_LOG_FILE_ON
 	{ "fzn_logger_err_str", r_logger, 4 },

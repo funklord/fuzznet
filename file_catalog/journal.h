@@ -108,7 +108,8 @@ typedef enum fzn_file_catalog_walk_why {
 	FZN_FILE_CATALOG_WALK_INCOMPLETE = 7,
 	FZN_FILE_CATALOG_WALK_LOST = 8, /* `lost` says why */
 	FZN_FILE_CATALOG_WALK_DAMAGED = 9,
-	FZN_FILE_CATALOG_WALK_TOO_MANY = 10 /* the marks reached half the tree */
+	FZN_FILE_CATALOG_WALK_TOO_MANY = 10, /* no longer said: the bound went with sec 2103 */
+	FZN_FILE_CATALOG_WALK_RELINKED = 11  /* inodes' names moved while it read them, twice */
 } fzn_file_catalog_walk_why_t;
 
 /* WHY, in words: `lost` says which loss for WALK_LOST; "unknown" for a

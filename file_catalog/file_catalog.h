@@ -290,6 +290,10 @@ typedef struct fzn_file_catalog_scan_result {
 	uint64_t bytes;
 	uint32_t depth;
 	int delta;
+	/* HOW OFTEN THE LAST VERSION WAS READ from its start (sec 2103): once
+	 * by a walk and by the journal, twice where an inode was touched after
+	 * a name of it was copied, 0 where there was none. */
+	uint32_t reads;
 } fzn_file_catalog_scan_result_t;
 
 typedef void (*fzn_file_catalog_unread_fn)(void *ctx, const char *path, int step, int error);
