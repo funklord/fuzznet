@@ -106445,3 +106445,45 @@ header, caught by round_parts_test; `reconcile-refused-is-not-past` by buckets_t
 applied by hand. `live_round_parts` a to c pass.
 
 **Left:** nothing of these.
+
+## 2119. `make qttycheck` took 40 minutes compiling, one view after another; the render bounds itself, 2026-12-26 {#qtty-render-objects}
+
+Status:  settled 2026-12-26
+Decides: qtty-render-objects
+
+**Found:** `make qttycheck` at 62c151ed was killed by a 40-minute `timeout` after printing
+"with quirc", and read as a hang in the call views secs 2109-2113 had just changed. **It was
+not one.** The recipe compiled the test and every view it draws -- some seventy Qt sources -- in
+a single `g++` call, which compiles its sources in turn on one core: 1306 s for that call alone
+at a load of 70, after qtty's library. The test, once built, ran in 9 s; under `strace` it opened
+nothing under `/dev/snd` and connected nowhere, and it links no Qt Multimedia, so no call view
+in it can reach a sound device.
+
+**Now the views are objects of their own**, `$(BUILD_DIR)/qtty-build/gui/*.o`, compiled side
+by side (on icecream under `fmake --share`), named in `DEPS`, behind the flags stamp, and
+removed by `clean` with the other build trees; only the test is compiled in the recipe, where
+qtty's headers are. A whole `make qttycheck` measured 387 s with every object of the tree
+rebuilt, 116-196 s warm at a load of 70-98 -- most of that qtty's own library, built fresh in
+each run's scratch (sec 208).
+
+**And the run bounds itself:** `qtty_render_test` arms a 600 s alarm before anything else and,
+past it, says that a view under the render waits and never returns, and fails; at its end it
+checks the alarm was armed. qtty's own suite has the same bound (`QTTY_TEST_TIMEOUT`). A bound
+in the recipe would not hold for whoever runs the binary by hand.
+
+*Rejected:* linking the window's `$(BUILD_DIR)/gui` objects -- `call_audio.o` and
+`camera_feed.o` are built there with Qt Multimedia, and this render must open no sound device;
+keeping qtty's built library between runs -- the scratch per run is sec 208's answer to two runs
+destroying each other, and the time it costs is minutes, not the forty.
+
+**Whether it belongs among the gates:** it is in `make check` since sec 205; it is not among the
+five gates a commit runs, which is how the faults of
+secs 1212, 1453 and 2120-2121 rode past them. At two to three minutes it can be: run
+`make qttycheck` with the gates for any commit that touches `gui/` -- the holder's and the
+dispatching session's call, not made here.
+
+**Left:** `-DFZN_THORVG_ON` is not in the flags stamp, so a thorvg checkout fetched later leaves
+the render's `sticker_render.o` built without it, as the window's has been all along.
+
+**Tests:** `make qttycheck` passes, 483 checks. Sabotage, applied by hand and caught by
+`make qtty` ("no bound was armed"): `qtty-render-run-unbounded`.

@@ -10,14 +10,12 @@
  * So this one asserts the SCREEN, through the same renderer a terminal uses,
  * and it is the only thing here that would have caught that defect.
  *
- * IT IS NOT PART OF `make check`, and that is deliberate rather than
- * reluctant. It needs a qtty checkout, and qtty is pre-alpha with the API
- * movement its README promises -- so a target wired into the default gate
- * would break this tree whenever that one moved, and a gate that breaks for
- * somebody else's reasons is a gate people switch off. `make qtty
- * QTTY_DIR=../qtty` is the same arrangement `make schema SITU_DIR=../situ`
- * uses for the same reason, down to extracting their HEAD read-only rather
- * than building in their tree.
+ * IT RUNS IN `make check` AS `qttycheck` (sec 205), which skips out loud
+ * where it cannot run, and `make qtty` is the strict form. It was opt-in
+ * first, for qtty being pre-alpha, and stopped running for a while unseen.
+ * qtty is vendored and pinned, and its HEAD is extracted read-only rather
+ * than built in its tree. It is not one of the gates a commit runs (sec
+ * 2119 has the cost).
  *
  * THE PROTOCOL IS THEIRS AND GETTING IT WRONG LOOKS LIKE A DEFECT IN US. A
  * widget must have WA_DontShowOnScreen, be resized in CELL units through
@@ -135,6 +133,8 @@ extern "C" {
 
 #include <cstdio>
 #include <cstring>
+#include <csignal>
+#include <unistd.h>
 
 static uint8_t ISSUER[FZN_PUBKEY_LEN];
 static uint8_t SUBJECT[FZN_SUBJECT_LEN];
@@ -1052,6 +1052,25 @@ static void test_every_widget_survives_a_terminal(void)
 	}
 }
 
+/* THE RUN BOUNDS ITSELF, sec 2119: a view that waits on something under the
+ * render -- a thread never stopped, a reply never coming -- ends the run as a
+ * failure here, said, rather than holding `make check` until somebody's
+ * timeout kills it with nothing printed. A healthy run is ten seconds, a
+ * minute at a load of 70. Only what is safe in a signal handler. */
+#define RUN_BOUND_S 600
+#define RUN_BOUND_WORDS(s) #s
+#define RUN_BOUND_SAID(s) RUN_BOUND_WORDS(s)
+
+static void run_over_bound(int sig)
+{
+	static const char said[] = "qtty_render_test: FAIL -- still running after " RUN_BOUND_SAID(RUN_BOUND_S)
+	                           " s, so a view under the render waits and never returns; ended here\n";
+
+	(void)sig;
+	(void)!write(2, said, sizeof(said) - 1u);
+	_exit(1);
+}
+
 int main(int argc, char **argv)
 {
 	fzn_trust_t trust;
@@ -1059,6 +1078,8 @@ int main(int argc, char **argv)
 	int cols;
 
 	qputenv("QT_QPA_PLATFORM", "offscreen");
+	signal(SIGALRM, run_over_bound);
+	alarm(RUN_BOUND_S);
 	QApplication app(argc, argv);
 
 	memset(root, 0xa7, sizeof(root));
@@ -1350,6 +1371,10 @@ int main(int argc, char **argv)
 		failures = before;
 		checks -= 1;
 	}
+
+	/* AND THE BOUND WAS ARMED: time left on it, or nothing would end a
+	 * run that hangs. */
+	CHECK(alarm(0) > 0, "no bound was armed on the run, so a view that hangs holds the gate for good");
 
 	printf("qtty_render_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures == 0 ? 0 : 1;

@@ -2685,7 +2685,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(THORVG_OBJS:.o=.d) $(QR_DECODE_OBJS:.o=.d) \
        $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d $(BUILD_DIR)/tool/year_probe.d \
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
-       $(BUILD_DIR)/gui/test/screenshot.d
+       $(BUILD_DIR)/gui/test/screenshot.d $(QTTY_VIEW_OBJS:.o=.d)
 
 .PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
@@ -10253,7 +10253,44 @@ QTTY_RENDER_OBJS := $(QTKIT_OBJS) $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/cli/lo
 # of it the rest do not link already, where the library is built at all.
 QTTY_RENDER_OBJS += $(filter-out $(QTTY_RENDER_OBJS),$(if $(SPOOL_FILE_ON),$(FILE_CATALOG_OBJS)))
 
-qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(THORVG_OBJS)) $(if $(LOG_FILE_ON),$(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o $(BUILD_DIR)/log/ring.o $(BUILD_DIR)/log/view.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/log/capture.o))
+# THE VIEWS THE RENDER DRAWS, AS OBJECTS OF THEIR OWN, sec 2119. They were
+# one g++ call with the test, every view compiled in turn on one core: 1306 s
+# at a load of 70, and with qtty's library before it a `make qttycheck` was
+# killed at 40 minutes with the test never started, which read as a hang.
+# As objects they compile side by side, on icecream under fmake, and a second
+# run compiles none. Their own tree and not $(BUILD_DIR)/gui: the window's
+# objects carry flags this render must not -- call_audio.o and camera_feed.o
+# are built with Qt Multimedia there, and this test opens no sound device.
+QTTY_VIEW_SRCS := gui/trust_view.cpp gui/log_view.cpp \
+                  gui/qr_view.cpp gui/authz_view.cpp gui/capability_view.cpp \
+                  gui/sweep_view.cpp gui/revocation_view.cpp gui/journal_view.cpp \
+                  gui/sync_view.cpp gui/transfer_view.cpp gui/state_view.cpp \
+                  gui/config_view.cpp gui/link_view.cpp gui/leg_view.cpp gui/peer_view.cpp \
+                  gui/manifest_view.cpp gui/ledger_view.cpp gui/sched_view.cpp \
+                  gui/persist_view.cpp gui/notebook_view.cpp gui/retention_view.cpp \
+                  gui/governance_view.cpp gui/objects_view.cpp gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp \
+                  gui/devices_view.cpp gui/pair_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp gui/forks_view.cpp gui/logins_view.cpp \
+                  gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
+                  gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
+                  gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \
+                  gui/call_bar.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/new_group_view.cpp \
+                  gui/sticker_render.cpp \
+                  gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
+                  gui/location_view.cpp \
+                  gui/provision_view.cpp \
+                  $(if $(SPOOL_FILE_ON),gui/catalog_view.cpp) \
+                  $(if $(LOG_FILE_ON),gui/entries_view.cpp)
+QTTY_VIEW_OBJS := $(QTTY_VIEW_SRCS:gui/%.cpp=$(BUILD_DIR)/qtty-build/gui/%.o)
+# The defines the one call gave every source, the test's own included.
+QTTY_VIEW_DEFS := $(if $(THORVG_ON),-DFZN_THORVG_ON -I$(THORVG_DIR)/inc) \
+                  $(if $(SPOOL_FILE_ON),-DFZN_SPOOL_FILE_ON) $(if $(LOG_FILE_ON),-DFZN_LOG_FILE_ON)
+ifdef GUI_ON
+$(QTTY_VIEW_OBJS): $(BUILD_DIR)/qtty-build/gui/%.o: gui/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_BUILD) $(CXXFLAGS_WARN) $(QT_CFLAGS) $(QTTY_VIEW_DEFS) -MMD -MP -c $< -o $@
+endif
+
+qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_VIEW_OBJS) $(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(THORVG_OBJS)) $(if $(LOG_FILE_ON),$(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o $(BUILD_DIR)/log/ring.o $(BUILD_DIR)/log/view.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/log/capture.o))
 	@if [ -z "$(QTTY_DIR)" ]; then \
 		echo "qtty: QTTY_DIR is empty, so the widgets were NOT rendered."; \
 		exit 1; \
@@ -10339,26 +10376,9 @@ qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(TH
 		echo "qtty: QUIRC_DIR unset -- the render is checked for SHAPE only."; \
 		echo "qtty: add QUIRC_DIR=../fuzzypickles/quirc to decode it too."; \
 	fi; \
-	$(CXX) $(CXXFLAGS_BUILD) $(CXXFLAGS_WARN) $(QT_CFLAGS) $$qflags -I"$$scratch/include" \
-	       gui/test/qtty_render_test.cpp gui/trust_view.cpp gui/log_view.cpp \
-	       gui/qr_view.cpp gui/authz_view.cpp gui/capability_view.cpp \
-	       gui/sweep_view.cpp gui/revocation_view.cpp gui/journal_view.cpp \
-	       gui/sync_view.cpp gui/transfer_view.cpp gui/state_view.cpp \
-	       gui/config_view.cpp gui/link_view.cpp gui/leg_view.cpp gui/peer_view.cpp \
-	       gui/manifest_view.cpp gui/ledger_view.cpp gui/sched_view.cpp \
-	       gui/persist_view.cpp gui/notebook_view.cpp gui/retention_view.cpp \
-	       gui/governance_view.cpp gui/objects_view.cpp gui/settings_view.cpp gui/contacts_view.cpp gui/check_view.cpp \
-	       gui/devices_view.cpp gui/pair_view.cpp gui/hosts_view.cpp gui/power_view.cpp gui/conversation_view.cpp gui/forks_view.cpp gui/logins_view.cpp \
-	       gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
-	       gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
-	       gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \
-	       gui/call_bar.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/new_group_view.cpp \
-	       gui/sticker_render.cpp $(if $(THORVG_ON),-DFZN_THORVG_ON -I$(THORVG_DIR)/inc $(THORVG_OBJS)) \
-	       gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
-	       gui/location_view.cpp \
-	       gui/provision_view.cpp \
-	       $(if $(SPOOL_FILE_ON),-DFZN_SPOOL_FILE_ON gui/catalog_view.cpp) \
-	       $(if $(LOG_FILE_ON),-DFZN_LOG_FILE_ON gui/entries_view.cpp $(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o \
+	$(CXX) $(CXXFLAGS_BUILD) $(CXXFLAGS_WARN) $(QT_CFLAGS) $(QTTY_VIEW_DEFS) $$qflags -I"$$scratch/include" \
+	       gui/test/qtty_render_test.cpp $(QTTY_VIEW_OBJS) $(if $(THORVG_ON),$(THORVG_OBJS)) \
+	       $(if $(LOG_FILE_ON),$(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o \
 	         $(BUILD_DIR)/log/ring.o $(BUILD_DIR)/log/view.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o \
 	         $(BUILD_DIR)/log/capture.o) \
 	       $(QTTY_RENDER_OBJS) \
@@ -11444,7 +11464,8 @@ clean:
 	@# quirc's the devices view links (sec 1158).
 	@for d in "$(BUILD_DIR)/faults" "$(BUILD_DIR)/lean" "$(BUILD_DIR)/embedded" \
 	          "$(BUILD_DIR)/thorvg-build" "$(BUILD_DIR)/quirc-build" "$(BUILD_DIR)/miniz-build" \
-	          "$(BUILD_DIR)/qtkit-build" "$(BUILD_DIR)/softkeys-build" "$(BOARD_DIR)"; do \
+	          "$(BUILD_DIR)/qtkit-build" "$(BUILD_DIR)/softkeys-build" "$(BUILD_DIR)/qtty-build" \
+	          "$(BOARD_DIR)"; do \
 		if [ -d "$$d" ]; then echo "removing $$d"; rm -rf "$$d"; fi; \
 	done
 	@# AND `arrangements`' trees, one an arrangement, each named from the
@@ -11510,6 +11531,6 @@ $(FLAGS_STAMP): flags-stamp-every-time
 # shared library refused it at link time (netcfgd, 2026-12-25).
 $(OBJS) $(TEST_OBJS) $(GUI_OBJS) $(GUI_TOBJ) $(THORVG_OBJS) $(QR_DECODE_OBJS) $(PROG_OBJS) \
 $(PNG_OBJS) $(JPEG_OBJS) $(FLOG_OBJS) $(MONO_OBJS) $(QTKIT_OBJS) $(MINIZ_OBJS) $(QUIRC_OBJS) \
-$(SOFTKEYS_OBJS) $(BUILD_DIR)/qr/test/decode_test.o $(BUILD_DIR)/gui/test/screenshot.o: $(FLAGS_STAMP)
+$(SOFTKEYS_OBJS) $(QTTY_VIEW_OBJS) $(BUILD_DIR)/qr/test/decode_test.o $(BUILD_DIR)/gui/test/screenshot.o: $(FLAGS_STAMP)
 
 -include $(DEPS)

@@ -39377,6 +39377,13 @@ SABOTAGES = [
 		"",
 		"another pull's end, the node keeping one at a time, is said as this view's; catalog_view_test -- sec 2114",
 	),
+	(
+		"qtty-render-run-unbounded",
+		"gui/test/qtty_render_test.cpp",
+		"\talarm(RUN_BOUND_S);\n",
+		"",
+		"the terminal render runs with no bound of its own, and a view that waits holds `make check` for good; make qtty -- sec 2119",
+	),
 ]
 
 
