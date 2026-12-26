@@ -24,6 +24,9 @@ static int checks, failures;
 #define NAS "aaaa000000000000000000000000000000000000000000000000000000000002"
 #define NAS2 "aaaa100000000000000000000000000000000000000000000000000000000003"
 
+/* NAS2's name, sec 2094: past ASCII, with a space and a comma, as `get setting` escapes it. */
+static const char *nas2_name = "\xc3\x85sas%20telefon%2c%20hall";
+
 static char asked[8][256];
 static int n_asked;
 
@@ -40,12 +43,15 @@ static size_t node(void *ctx, const char *line, char *said, size_t cap)
 		return (size_t)snprintf(said, cap, "ok host desk\n");
 	if (!strcmp(line, "get setting host=" NAS " host/name"))
 		return (size_t)snprintf(said, cap, "ok host nas\n");
+	if (!strcmp(line, "get setting host=" NAS2 " host/name"))
+		return (size_t)snprintf(said, cap, "ok host %s\n", nas2_name);
 	if (!strncmp(line, "get setting host=", 17))
 		return (size_t)snprintf(said, cap, "ok absent\n");
 	if (!strcmp(line, FZN_HOSTUP_USER_SWITCH_OFF_ASK))
 		return (size_t)snprintf(said, cap, "ok yes start.conf 1800 0.60 42\n");
 	if (!strncmp(line, "list hostup", 11))
-		return (size_t)snprintf(said, cap, "ok 0 1 0 aaaa000000000000,1111111111111111,funk-1000_local,1,2,0,3\n");
+		return (size_t)snprintf(said, cap, "ok 0 2 0 aaaa000000000000,1111111111111111,funk-1000_local,1,2,0,3 "
+		                                   "aaaa100000000000,1111111111111111,funk-1000_local,1,2,0,3\n");
 	return (size_t)snprintf(said, cap, "ok\n");
 }
 
@@ -182,7 +188,24 @@ int main(void)
 	CHECK(!strncmp(ask("hold self 0", reply, sizeof(reply)) ? reply : "", "malformed", 9), "a hold of 0 s taken");
 	CHECK(!strncmp(ask("hold self 604801", reply, sizeof(reply)) ? reply : "", "malformed", 9), "a hold past a week taken");
 	CHECK(!strncmp(ask("hold self 60 Bad.Why", reply, sizeof(reply)) ? reply : "", "malformed", 9), "a why of other letters taken");
-	CHECK(!strncmp(ask("hold se;lf 60", reply, sizeof(reply)) ? reply : "", "malformed", 9), "a machine of other letters taken");
+	CHECK(!strncmp(ask("hold se\x01lf 60", reply, sizeof(reply)) ? reply : "", "malformed", 9) && n_asked == 0,
+	      "a machine with a control in it taken");
+	/* A HOST NAMED PAST ASCII, sec 2094: one word, its space %20, passed as it came, as `get
+	 * hostup` reads it; what hides, a control escaped, or an escape that is none, refused. */
+	CHECK(!strcmp(ask("hold \xc3\x85sas%20telefon 60", reply, sizeof(reply)) ? reply : "", "ok")
+	              && !strncmp(asked[0], "add hostup \xc3\x85sas%20telefon ", 27),
+	      "a host named past ASCII was not held by its name");
+	(void)ask("on \xc3\x85sas%20telefon", reply, sizeof(reply));
+	CHECK(!strcmp(asked[0], "set hostup \xc3\x85sas%20telefon on"), "a host named past ASCII not switched by its name");
+	CHECK(!strncmp(ask("hold report\xe2\x80\xae" "fdp 60", reply, sizeof(reply)) ? reply : "", "malformed", 9)
+	              && n_asked == 0,
+	      "a machine whose name turns the writing taken");
+	CHECK(!strncmp(ask("hold a%0ab 60", reply, sizeof(reply)) ? reply : "", "malformed", 9) && n_asked == 0,
+	      "a machine with an escaped line end taken");
+	CHECK(!strncmp(ask("hold a%zzb 60", reply, sizeof(reply)) ? reply : "", "malformed", 9) && n_asked == 0,
+	      "a machine with an escape that is none taken");
+	CHECK(!strncmp(ask("hold " SELF "0 60", reply, sizeof(reply)) ? reply : "", "malformed", 9) && n_asked == 0,
+	      "a machine of 65 bytes taken");
 	CHECK(!strncmp(ask("shout self", reply, sizeof(reply)) ? reply : "", "malformed", 9), "an unknown verb taken");
 	CHECK(!strncmp(ask("on self now", reply, sizeof(reply)) ? reply : "", "malformed", 9), "`on` with more taken");
 	/* A START OF A KEY made whole, and one two hosts share refused. */
@@ -216,8 +239,19 @@ int main(void)
 	      "a program with no word on who may let anybody");
 	/* A LIST with the hosts' names. */
 	(void)ask("list", reply, sizeof(reply));
-	CHECK(!strcmp(reply, "ok 0 1 0 aaaa000000000000,1111111111111111,funk-1000_local,1,2,0,3,nas,desk"),
-	      "the list's rows are not named, this host too");
+	CHECK(!strcmp(reply, "ok 0 2 0 aaaa000000000000,1111111111111111,funk-1000_local,1,2,0,3,nas,desk "
+	                     "aaaa100000000000,1111111111111111,funk-1000_local,1,2,0,3,\xc3\x85sas%20telefon%2c%20hall,desk"),
+	      "the list's rows are not named, this host too, a name past ASCII escaped");
+	/* WRITTEN AS THE ESCAPE WRITES IT, whatever case of hex the node used; one that would hide
+	 * or is not UTF-8 never listed. */
+	nas2_name = "a%2C%20b";
+	CHECK(ask("list", reply, sizeof(reply)) && strstr(reply, ",a%2c%20b,desk") != NULL,
+	      "a name with a comma not written escaped in lower case");
+	nas2_name = "report\xe2\x80\xae" "fdp";
+	CHECK(ask("list", reply, sizeof(reply)) && strstr(reply, ",3,-,desk") != NULL, "a name that turns the writing listed");
+	nas2_name = "a%ffb";
+	CHECK(ask("list", reply, sizeof(reply)) && strstr(reply, ",3,-,desk") != NULL, "a name not UTF-8 listed");
+	nas2_name = "\xc3\x85sas%20telefon%2c%20hall";
 	CHECK(!strncmp(ask("list x", reply, sizeof(reply)) ? reply : "", "malformed", 9), "a list from a word taken");
 	test_switch_off_word();
 	test_carries_counts_the_way_off();

@@ -5,6 +5,8 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include "hostup_user.h"
+#include "../local/escape.h"
+#include "../state/setting.h"
 
 #include <errno.h>
 #include <pwd.h>
@@ -36,36 +38,40 @@ static int why_word(const char *w)
 	return at > 0u;
 }
 
-/* A MACHINE as the line names it: letters, digits, `.`, `_` and `-`, at most 64, so it can
- * neither end the line nor start another word. */
+/* A MACHINE as the line names it, sec 2094: one word, `self`, a key or its start, or a host's
+ * name as `host/name` holds it -- UTF-8 that draws (sec 2087), "\xc3\x85sas telefon" -- with a
+ * space, a `%`, a comma or a control written %XX, as `get hostup` reads it: "\xc3\x85sas%20telefon".
+ * 1 to 64 bytes unescaped, held to fzn_setting_value_ok, so what hides or acts on a terminal
+ * never reaches the node; it was letters, digits, `.`, `_` and `-` alone, and a host named past
+ * ASCII could not be held by its name (netcfgd, 2026-12-26). */
 static int machine_word(const char *w)
 {
-	size_t at;
+	uint8_t plain[FZN_HOSTUP_USER_NAME_MAX];
+	size_t len = 0;
 
-	for (at = 0; w[at]; at++)
-		if (at >= 64u
-		    || !((w[at] >= 'a' && w[at] <= 'z') || (w[at] >= 'A' && w[at] <= 'Z') || (w[at] >= '0' && w[at] <= '9')
-		         || w[at] == '.' || w[at] == '_' || w[at] == '-'))
-			return 0;
-	return at > 0u;
+	return w && *w && fzn_unescape((const uint8_t *)w, strlen(w), plain, sizeof(plain), &len) && len > 0u
+	       && fzn_setting_value_ok(plain, len);
 }
 
-/* A HOST'S NAME as a row may carry it, as machine_word less the length. */
-static int name_word(const char *w)
-{
-	return machine_word(w) && strlen(w) < 64u;
-}
-
-/* THE VALUE of `ok SCOPE VALUE`, unescaped of nothing: a name has no escapes. */
+/* THE NAME `get setting` answers, `ok SCOPE VALUE`, into `out` as a row carries it, sec 2094:
+ * unescaped, held to fzn_setting_value_ok and FZN_HOSTUP_USER_NAME_MAX bytes, and escaped again,
+ * so a space or a comma in it cannot break the row. 0 for none, or one out of shape. */
 static int setting_value(const char *answer, char *out, size_t cap)
 {
 	const char *v;
+	uint8_t plain[FZN_HOSTUP_USER_NAME_MAX];
+	size_t len = 0, written = 0, word;
 
 	if (strncmp(answer, "ok ", 3) != 0 || !strncmp(answer, "ok absent", 9) || !(v = strchr(answer + 3, ' ')))
 		return 0;
 	v++;
-	(void)snprintf(out, cap, "%.*s", (int)strcspn(v, " \r\n"), v);
-	return out[0] != '\0';
+	word = strcspn(v, " \r\n");
+	if (!word || !fzn_unescape((const uint8_t *)v, word, plain, sizeof(plain), &len) || !len
+	    || !fzn_setting_value_ok(plain, len) || cap < 1u
+	    || fzn_escape(plain, len, out, cap - 1u, &written) != len)
+		return 0;
+	out[written] = '\0';
+	return 1;
 }
 
 /* THE ESTATE'S HOSTS, every page of `list sibling`, into rows of `KEY,...` kept as they came;
@@ -142,7 +148,7 @@ static int whole_key(const char *start, fzn_hostup_user_ask_t ask, void *ctx, ch
 		if (strncmp(keys[i], start, len) != 0)
 			continue;
 		if (found && strcmp(whole, keys[i]) != 0) {
-			(void)snprintf(err, err_cap, "`%s` starts both %.16s and %.16s: give more of the key", start, whole, keys[i]);
+			(void)snprintf(err, err_cap, "`%.15s` starts both %.16s and %.16s: give more of the key", start, whole, keys[i]);
 			siblings_free(keys, n);
 			return 0;
 		}
@@ -151,7 +157,7 @@ static int whole_key(const char *start, fzn_hostup_user_ask_t ask, void *ctx, ch
 	}
 	siblings_free(keys, n);
 	if (!found)
-		(void)snprintf(err, err_cap, "no host of this estate has a key starting `%s`", start);
+		(void)snprintf(err, err_cap, "no host of this estate has a key starting `%.15s`", start);
 	return found;
 }
 
@@ -161,10 +167,10 @@ static int whole_key(const char *start, fzn_hostup_user_ask_t ask, void *ctx, ch
 static size_t named(char *reply, size_t cap, size_t len, fzn_hostup_user_ask_t ask, void *ctx)
 {
 	struct known {
-		char id[17], name[64];
+		char id[17], name[FZN_HOSTUP_USER_NAME_SHOWN_MAX + 1u];
 	} *known = NULL;
 	size_t n_known = 0, i, used, at;
-	char **keys = NULL, err[128], answer[512], value[256], asked[160], *out;
+	char **keys = NULL, err[128], answer[512], value[FZN_HOSTUP_USER_NAME_SHOWN_MAX + 1u], asked[160], *out;
 	const char *row;
 	unsigned long from = 0, shown = 0;
 	int more = 0, skip;
@@ -186,8 +192,8 @@ static size_t named(char *reply, size_t cap, size_t len, fzn_hostup_user_ask_t a
 		(void)snprintf(known[0].id, sizeof(known[0].id), "%.16s", answer + 3);
 		at = ask(ctx, "get setting host host/name", answer, sizeof(answer) - 1u);
 		answer[at] = '\0';
-		(void)snprintf(known[0].name, sizeof(known[0].name), "%.63s",
-		               setting_value(answer, value, sizeof(value)) && name_word(value) ? value : "-");
+		(void)snprintf(known[0].name, sizeof(known[0].name), "%s",
+		               setting_value(answer, value, sizeof(value)) ? value : "-");
 		n_known = 1;
 	}
 	for (i = 0; i < n_keys; i++) {
@@ -195,8 +201,8 @@ static size_t named(char *reply, size_t cap, size_t len, fzn_hostup_user_ask_t a
 		(void)snprintf(asked, sizeof(asked), "get setting host=%s host/name", keys[i]);
 		at = ask(ctx, asked, answer, sizeof(answer) - 1u);
 		answer[at] = '\0';
-		(void)snprintf(known[n_known].name, sizeof(known[0].name), "%.63s",
-		               setting_value(answer, value, sizeof(value)) && name_word(value) ? value : "-");
+		(void)snprintf(known[n_known].name, sizeof(known[0].name), "%s",
+		               setting_value(answer, value, sizeof(value)) ? value : "-");
 		n_known++;
 	}
 	siblings_free(keys, n_keys);
@@ -269,7 +275,7 @@ static void who_of(uid_t uid, char *who, size_t cap)
 static size_t answered(char *reply, size_t cap, const char *line, size_t len, uid_t uid, fzn_hostup_user_may_t may,
                        void *may_ctx, fzn_hostup_user_ask_t ask, void *ask_ctx)
 {
-	char text[200], w[4][72], request[256], err[200], who[48], whole[65];
+	char text[256], w[4][256], request[640], err[200], who[48], whole[65];
 	const char *no;
 	int count, writes, switched, self, listing;
 	fzn_hostup_user_kind_t kind;
@@ -280,7 +286,7 @@ static size_t answered(char *reply, size_t cap, const char *line, size_t len, ui
 	memcpy(text, line, len);
 	text[len] = '\0';
 	memset(w, 0, sizeof(w));
-	count = sscanf(text, "%71s %71s %71s %71s", w[0], w[1], w[2], w[3]);
+	count = sscanf(text, "%255s %255s %255s %255s", w[0], w[1], w[2], w[3]);
 	if (count < 1)
 		return said(reply, cap, "malformed", "hostup takes hold, release, on, off, get, list or switch-off");
 	/* WHO SWITCHES THIS MACHINE OFF, sec 2070: the store's face, as it says beside its claim. */

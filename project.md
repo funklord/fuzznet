@@ -104817,3 +104817,46 @@ second, and call-watch says `over ID` then `quiet`, and no `missed`. With the CL
 neither `over` comes. **Sabotage:** `call-watch-over-only-when-quiet` (an `over` held back while
 another call rings) and `call-watch-over-unsaid-on-answer` (none for a call answered here), both
 live_call w2, applied by hand and caught.
+
+## 2094. A host named past ASCII held and listed by its name, 2026-12-26 {#hostup-name-file-unreadable}
+
+Status:  settled 2026-12-26
+Decides: hostup-name-file-unreadable
+
+### A host's name past ASCII in `hostup-user`
+
+**A host named past ASCII could not be held by its name** (netcfgd, 2026-12-26). Sec 2087 made
+`host/name` UTF-8 that draws, and `get hostup NAME` unescaped its word, but `fzn_hostup_user`
+(`node/hostup_user.c`, sec 1944) still held MACHINE to letters, digits, `.`, `_` and `-`: `hold
+Åsas%20telefon 60` and `on` by such a name answered `malformed`, and `list` wrote `-` after each
+row for a host so named, its reader assuming "a name has no escapes". Now MACHINE is unescaped
+by the local grammar's one rule (`local/escape.h`), held to `fzn_setting_value_ok`, 1 to 64
+bytes, and passed on as typed, the node unescaping it as `get hostup` does; a word with an
+override, a control, an escape that is none or 65 bytes is still `malformed` and reaches no
+node. Every refusal and answer is logged where the daemon serves the verb (`node/hostup`, the
+line and the reply), as before.
+
+**The list's shape**, which netcfgd's `hostup_text.c` reads: each row is
+`ROW,TARGET_NAME,HOLDER_NAME` as before, and each name is now **escaped** -- a byte up to a
+space, a `%`, a comma or DEL as `%` and two lower-case hex digits, bytes past ASCII as they
+stand, `Åsas%20telefon%2c%20hall` -- so a space or a comma cannot break the row; `-` for a host
+the estate does not name, or whose name does not unescape, draw or fit. A name is written in at
+most `FZN_HOSTUP_USER_NAME_SHOWN_MAX` (192) bytes; `host/name` holds 32, so 96 at most in
+practice, and a reader's `%63[^, \n]` cuts a 32-byte name full of spaces or commas and wants
+widening to 96. The reader unescapes the name it shows. Rejected: writing the name raw, as
+before -- a comma in it would split the row, and netcfgd could not tell a name from the next
+field; and a quoted form, which the local grammar has nowhere else.
+
+**Tests for sec 2094's names.** `hostup_user_test`: a host named "Åsas telefon" held and
+switched by `Åsas%20telefon`; a control, an override, an escaped line end, a false escape and
+65 bytes refused unasked; the list naming a host `Åsas%20telefon%2c%20hall`, a node's `%2C`
+written `%2c`, and a name that hides or is not UTF-8 written `-`. `tool/live_ext.py` b0h: the
+ext daemon named "Åsas telefon", held by its name through `get hostup-user`, listed with the
+name escaped on both sides of its row, and let go by it; before the change b0h fails with `a
+hold of the host by its name past ASCII answered "malformed ..."`.
+
+**Sabotage for sec 2094's names**, each applied by hand and caught by hostup_user_test:
+`hostup-user-name-past-ascii-refused` (live_ext b0h too), `hostup-user-machine-hiding-taken`,
+`hostup-user-listed-name-unchecked`, `hostup-user-listed-name-raw`.
+
+**Left for sec 2094's names:** netcfgd to unescape the listed names and widen its reader.

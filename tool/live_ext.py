@@ -813,6 +813,23 @@ def main(argv):
 			got = ask(sock, "get hostup-user release self backup")
 			if got != "ok" or not ask(sock, "get hostup self").startswith("ok idle"):
 				raise failed("b0h: the user's release did not let the hold go: %r" % got)
+			# A HOST NAMED PAST ASCII, sec 2094: held by its name, one word with its space %20,
+			# and listed by it escaped, so a space or comma cannot break the row. Before, the
+			# name was refused as `malformed` and the list said `-` (netcfgd, 2026-12-26).
+			if ask(sock, "set setting host host/name \u00c5sas%20telefon") != "ok":
+				raise failed("b0h: the host could not be named \"\u00c5sas telefon\"")
+			got = ask(sock, "get hostup-user hold \u00c5sas%20telefon 60 named")
+			if got != "ok":
+				raise failed("b0h: a hold of the host by its name past ASCII answered %r" % got)
+			got = ask(sock, "get hostup-user list")
+			if not any(r.endswith(",\u00c5sas%20telefon,\u00c5sas%20telefon") and ("-%d_named," % os.getuid()) in r
+			           for r in got.split(" ")):
+				raise failed("b0h: the list does not name the host \"\u00c5sas%%20telefon\": %r" % got)
+			got = ask(sock, "get hostup-user release \u00c5sas%20telefon named")
+			if got != "ok" or not ask(sock, "get hostup self").startswith("ok idle"):
+				raise failed("b0h: a release by the name past ASCII answered %r" % got)
+			if ask(sock, "remove setting host host/name") != "ok":
+				raise failed("b0h: the host's name could not be taken back")
 			if ask(sock, "set derived host/wake lan aa:bb:cc:dd:ee:01") != "ok 1":
 				raise failed("b0h: a setting nobody set was not derived")
 			if ask(sock, "set derived host/wake lan aa:bb:cc:dd:ee:02") != "ok 1":

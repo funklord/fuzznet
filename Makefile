@@ -7380,7 +7380,7 @@ $(BUILD_DIR)/node/test/login1_test: $(BUILD_DIR)/node/test/login1_test.o $(BUILD
 	$(CC) $(CFLAGS) $^ -o $@
 
 # Hostup for a machine's own users, sec 1944.
-$(BUILD_DIR)/node/test/hostup_user_test: $(BUILD_DIR)/node/test/hostup_user_test.o $(BUILD_DIR)/node/hostup_user.o
+$(BUILD_DIR)/node/test/hostup_user_test: $(BUILD_DIR)/node/test/hostup_user_test.o $(BUILD_DIR)/node/hostup_user.o $(BUILD_DIR)/local/escape.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 

@@ -8,7 +8,9 @@
  *     release MACHINE [WHY]        that hold let go
  *     on MACHINE, off MACHINE      the plain switch (sec 1827)
  *     get MACHINE                  as `get hostup`
- *     list [FROM]                  as `list hostup`, each row with the two hosts' names after it
+ *     list [FROM]                  as `list hostup`, each row with the two hosts' names after it,
+ *                                  `ROW,TARGET_NAME,HOLDER_NAME`, `-` for a host the estate does
+ *                                  not name
  *     switch-off                   whether the program serving this machine's store switches the
  *                                  machine off, sec 2070: `ok yes BY IDLE VERSION PID`, `ok no -
  *                                  IDLE VERSION PID`, or `ok unknown` where its face says nothing
@@ -18,6 +20,15 @@
  * MACHINE is `self`, a host's name, or the start of its key, four hex digits or more: a start
  * shorter than fuzznet's sixteen is made whole among the estate's hosts, and one two hosts
  * share is refused rather than chosen between, as a hold may wake a machine.
+ *
+ * A HOST'S NAME, sec 2094, is UTF-8 that draws (sec 2087), as `host/name` holds it: 1 to 32
+ * bytes there, "\xc3\x85sas telefon". On the line, MACHINE and each name `list` writes are one
+ * word in the local grammar's escape (`local/escape.h`): a byte up to a space, a `%`, a comma or
+ * DEL as `%` and two lower-case hex digits, every byte past ASCII as it stands --
+ * "\xc3\x85sas%20telefon". A reader unescapes a listed name, which is at most
+ * FZN_HOSTUP_USER_NAME_SHOWN_MAX bytes so written; one that does not unescape, draw or fit is
+ * never listed, `-` in its place. Before sec 2094 a name was letters, digits, `.`, `_` and `-`
+ * alone, and a host named past ASCII was `-` and could not be held by its name.
  *
  * WHO MAY is the serving program's: `may` is asked with the kind and whether the machine is
  * another, and answers NULL for yes or the sentence of its refusal. The tag is made from the
@@ -31,6 +42,11 @@
 
 #include <stddef.h>
 #include <sys/types.h>
+
+/* A MACHINE word's bytes unescaped at most, a key's 64 hex digits; and a listed name's, written
+ * escaped, three bytes for each. */
+#define FZN_HOSTUP_USER_NAME_MAX 64u
+#define FZN_HOSTUP_USER_NAME_SHOWN_MAX (3u * FZN_HOSTUP_USER_NAME_MAX)
 
 typedef enum fzn_hostup_user_kind {
 	FZN_HOSTUP_USER_READ = 0, /* get, list */
