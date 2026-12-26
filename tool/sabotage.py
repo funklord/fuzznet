@@ -38932,7 +38932,7 @@ SABOTAGES = [
 	(
 		"reconcile-push-not-told",
 		"node/reconcile.c",
-		"\tif (taker->pushed)\n\t\ttaker->pushed(taker->ctx, subject, month);\n",
+		"\tif (taker->pushed)\n\t\tform.named = taker->pushed(taker->ctx, subject, month, form.rule) == 1;\n",
 		"",
 		"a piece pushed here is never told to its kind, so the rule that takes it counts nothing moved for it; buckets_test's push-tells-its-kind check -- sec 2099",
 	),
@@ -38942,6 +38942,34 @@ SABOTAGES = [
 		"\t\t} else if (pushed_for.on) {\n",
 		"\t\t} else if (0 && pushed_for.on) {\n",
 		"log copies pushed to a host are stored against the rule that took them and never counted as moved for it, so a rule fed by pushes reads as moving nothing; make livecheck's live_rule_budget a -- sec 2099",
+	),
+	(
+		"reconcile-took-names-no-rule",
+		"node/reconcile.c",
+		"(fzn_reconcile_wire_fzn_reconcile_took_t)took, held, form->named ? 1u : 0u,\n",
+		"(fzn_reconcile_wire_fzn_reconcile_took_t)took, held, 0u,\n",
+		"a receiver answers a ruled push naming no rule, so the pusher counts its pushing for none and a root never sees a rule fed by its pushes past its budget; buckets_test's push-counted-for-the-peers-rule check -- sec 2102",
+	),
+	(
+		"reconcile-push-asks-no-rule",
+		"node/reconcile.c",
+		"\t\tconst int ruled = sent && sent->took_for && !tally->unnamed_peer;\n",
+		"\t\tconst int ruled = 0;\n",
+		"a push counted for the receiver's rule never asks which, so it is told none; buckets_test's push-counted-for-the-peers-rule check -- sec 2102",
+	),
+	(
+		"reconcile-older-peer-not-pushed",
+		"node/reconcile.c",
+		"\t\t\ttally->unnamed_peer = 1;\n\t\t\tasking = n == 0u;\n\t\t\tcontinue;\n",
+		"\t\t\treturn FZN_RECONCILE_ERR_SHAPE;\n",
+		"a host from before, answering a ruled push in words, is never pushed to again; buckets_test's older-peer check -- sec 2102",
+	),
+	(
+		"daemon-push-not-counted-for-rule",
+		"node/daemon.c",
+		"\tfzn_rule_load_count(&rule_load, rule, FZN_RULE_ASKS, 1u, wall_clock());\n\tfzn_rule_load_count(&rule_load, rule, FZN_RULE_UP, sent, wall_clock());\n\tfzn_rule_load_count(&rule_load, rule, FZN_RULE_DOWN, answered, wall_clock());\n",
+		"",
+		"a host pushing its log counts its pushing for no rule, so it never takes up a device's suspension of a rule fed only by its pushes; make livecheck's live_rule_budget i -- sec 2102",
 	),
 	(
 		"thread-binary-answer-shared",

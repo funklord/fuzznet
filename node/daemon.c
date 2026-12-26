@@ -6565,8 +6565,10 @@ static void logs_stored(const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, u
 
 /* A PIECE PUSHED HERE TAKEN, sec 2099: the rule that holds its month here
  * is the one the request carrying it was served for, counted once the
- * request is answered (`metered_remote`). */
-static void logs_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month)
+ * request is answered (`metered_remote`) -- and named to a pusher that asks
+ * (sec 2102), so it counts its pushing for the same rule. */
+static int logs_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                       uint8_t rule[FZN_RECONCILE_RULE_LEN])
 {
 	char label[FZN_RETAIN_TEXT_MAX];
 	const fzn_rule_class_t cls = logs_rule(subject, month, pushed_for.id, label, sizeof(label));
@@ -6574,6 +6576,29 @@ static void logs_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32
 	(void)ctx;
 	(void)fzn_rule_load_note(&rule_load, pushed_for.id, cls, label, strlen(label), wall_clock());
 	pushed_for.on = 1;
+	memcpy(rule, pushed_for.id, FZN_RECONCILE_RULE_LEN);
+	return 1;
+}
+
+_Static_assert(FZN_RECONCILE_RULE_LEN == FZN_RULE_ID_LEN, "a rule named in a push's answer is a rule's id");
+
+/* A PIECE OF THIS HOST'S LOG PUSHED, TAKEN THERE FOR ONE OF THE PEER'S RULES, sec 2102: the
+ * piece and its answer counted for that rule as a fetch's asks are -- asked, bytes up, the
+ * answer's down -- so this host's day of the rule holds what pushing for it cost here, as the
+ * peer's holds what taking it cost there. Its words are the peer's, so it is an id alone here,
+ * judged by its own host (`rule_budget_alarms`). */
+static void logs_push_took(void *ctx, const uint8_t rule[FZN_RECONCILE_RULE_LEN], size_t sent, size_t answered)
+{
+	char hex[FZN_RULE_ID_HEX + 1u];
+
+	(void)ctx;
+	fzn_rule_id_hex(rule, hex);
+	fzn_rule_load_count(&rule_load, rule, FZN_RULE_ASKS, 1u, wall_clock());
+	fzn_rule_load_count(&rule_load, rule, FZN_RULE_UP, sent, wall_clock());
+	fzn_rule_load_count(&rule_load, rule, FZN_RULE_DOWN, answered, wall_clock());
+	fzn_meter_rule_count(&traffic, hex, sent, answered, wall_clock());
+	say(FZN_ENTRY_TRACE, "node/rule-load", "a piece of this host's log pushed, %zu bytes and %zu answered, counted for "
+	    "the rule %s that took it there", sent, answered, hex);
 }
 
 /* A SUSPENDED RULE TAKES NO NEW WORK, sec 2081: a bucket the rule holding it here would fetch is
@@ -8057,7 +8082,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 				};
 				fzn_reconcile_gate_t gate = { serves_bucket, &to, NULL };
 
-				fzn_reconcile_sent_t owed = { line_pushed, &node_messages };
+				fzn_reconcile_sent_t owed = { line_pushed, &node_messages, NULL };
 
 				err = fzn_reconcile_push(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &gate,
 				                         &lines, &owed, counted_ask, &asking, reply, sizeof(reply),
@@ -8138,13 +8163,22 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 				say(FZN_ENTRY_DEBUG, "log/copy", "logs to %s not pushed: this host only fetches them "
 				    "(FZN_TUNE_LOG_ROUTE)", pulls[t].host);
 			} else {
-				err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_LOGS, &gate, &logs_filer, NULL,
+				/* EACH PIECE COUNTED FOR THE PEER'S RULE THAT TAKES IT, sec 2102. */
+				const fzn_reconcile_sent_t for_rule = { NULL, NULL, logs_push_took };
+
+				err = fzn_reconcile_push(&logs_store, FZN_BUCKETS_LOGS, &gate, &logs_filer, &for_rule,
 				                         counted_ask, &asking, reply, sizeof(reply), &lt);
 				if (err != FZN_RECONCILE_OK)
 					say(FZN_ENTRY_WARNING, "log/copy", "logs to %s: %s", pulls[t].host,
 					    fzn_reconcile_err_str(err));
 				else
 					segments_pushed += lt.sent;
+				if (lt.unnamed_peer)
+					say(FZN_ENTRY_DEBUG, "node/rule-load", "logs pushed to %s counted for no rule: it runs a fuzznet "
+					    "from before that names none, and was pushed to as ever", pulls[t].host);
+				else if (lt.named)
+					say(FZN_ENTRY_DEBUG, "node/rule-load", "%zu piece(s) of logs pushed to %s counted for the rules "
+					    "that took them there", lt.named, pulls[t].host);
 			}
 		}
 		/* AND PIECES, sec 597: those placed on this host fetched, those

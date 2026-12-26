@@ -36,7 +36,9 @@ in seconds and B keeps pulling them.
     i  sec 2099: both started again, A only pushing its log and B only taking what is pushed,
        B keeping A's copies under a new rule: every copy comes by A's push, which names no rule,
        and B counts each piece as served for the rule that took it -- moved, as fetched copies
-       are -- while asking nothing for it
+       are -- while asking nothing for it; and sec 2102, B names that rule in its answer, so A
+       counts its pushing for it too, moved in A's own day; suspended at B alone, the rule fed
+       only by A's pushes is taken up by A for the estate, as A finds it past its budget there
 
 Through a to h each host only fetches the other's log (FZN_TUNE_LOG_ROUTE 1): a copy pushed
 before it is fetched is counted against its rule as served rather than asked for, and those
@@ -170,6 +172,15 @@ def main(argv):
 
 		def asks(who, rid):
 			return counted(who, rid, 0)
+
+		def day_moved(who, rid):
+			"""The rule's day at `who` as the budget's moved measure sums it: bytes up and down, served
+			in and out; -1 for none counted."""
+			cost = said(who, "get rule-cost " + rid).split()
+			if len(cost) < 4 or cost[0] != "ok":
+				return -1
+			day = [int(x) for x in cost[3].split(",")]
+			return day[1] + day[2] + day[4] + day[5]
 
 		def alarms(who):
 			"""Every alarm `who` holds, as `list alarm` pages them: `HOST,SUBJECT,LEVEL,...` each."""
@@ -461,6 +472,26 @@ def main(argv):
 			print("livecheck: i: every copy pushed: B's rule %s counted %d pieces served, %s bytes moved, %s "
 			      "stored, and asked nothing" % (pushed["id"], counted("b", pushed["id"], 3), pushed["moved"],
 			                                     pushed["stored"]))
+			# A, THE PUSHER, counts its pushing for B's rule, as B names it, sec 2102.
+			pid = pushed["id"]
+			polled(lambda: asks("a", pid) > 0 and day_moved("a", pid) > 0,
+			       lambda: "i: A pushed for B's rule and counted nothing for it: %r" % said("a", "get rule-cost " + pid),
+			       60.0)
+			print("livecheck: i: A counted %d pushes, %d bytes moved, for B's rule %s that took them"
+			      % (asks("a", pid), day_moved("a", pid), pid))
+			# AND TAKES UP B'S SUSPENSION of it, as A's own day finds it past the byte's budget.
+			does("a", "set setting estate rule/suspend/after 2s")
+			polled(lambda: (mine("b", RULE_B_PUSHED) or {}).get("state") == "suspended",
+			       lambda: "i: B's pushed rule not suspended: %r" % mine("b", RULE_B_PUSHED), 60.0)
+
+			def word():
+				return urllib.parse.unquote(said("a", "get setting estate rule/suspended/" + pid))
+
+			polled(lambda: word().startswith("ok ") and " auto by " in word(),
+			       lambda: "i: A never took up B's suspension of the pushed rule: %r, A's own count of it %r, A's "
+			               "alarms %r" % (word(), said("a", "get rule-cost " + pid), alarms("a")[:600]), 60.0)
+			print("livecheck: i: B suspended the rule fed by pushes alone, and A took it up for the estate (%r)"
+			      % word())
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

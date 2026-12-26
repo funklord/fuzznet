@@ -190,6 +190,18 @@ struct fzn_reconcile_item_put size=81..65616 mutate=Shifting repr=ValueConverted
   fzn_reconcile_item_put.len             offset=AbsoluteStatic(0x4F) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_item_put.bytes           offset=AbsoluteStatic(0x51) size=Bounded(0, 65535) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
+struct fzn_reconcile_item_put_ruled size=81..65616 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_item_put_ruled.version   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_put_ruled.type      offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_put_ruled.kind      offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_put_ruled.subject   offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_reconcile_item_put_ruled.month     offset=AbsoluteStatic(0x23) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_item_put_ruled.id        offset=AbsoluteStatic(0x27) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_reconcile_item_put_ruled.total     offset=AbsoluteStatic(0x47) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_item_put_ruled.offset    offset=AbsoluteStatic(0x4B) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_item_put_ruled.len       offset=AbsoluteStatic(0x4F) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_item_put_ruled.bytes     offset=AbsoluteStatic(0x51) size=Bounded(0, 65535) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
 struct fzn_reconcile_item_query size=39 repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_item_query.version       offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_reconcile_item_query.type          offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
@@ -204,6 +216,16 @@ struct fzn_reconcile_item_took size=40 repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_item_took.id             offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   fzn_reconcile_item_took.took           offset=AbsoluteStatic(0x23) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   fzn_reconcile_item_took.held           offset=AbsoluteStatic(0x24) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+
+struct fzn_reconcile_item_took_ruled size=49 repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_item_took_ruled.version  offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_took_ruled.type     offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_took_ruled.kind     offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_took_ruled.id       offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_reconcile_item_took_ruled.took     offset=AbsoluteStatic(0x23) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_took_ruled.held     offset=AbsoluteStatic(0x24) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  fzn_reconcile_item_took_ruled.ruled    offset=AbsoluteStatic(0x28) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_item_took_ruled.rule     offset=AbsoluteStatic(0x29) size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
 
 struct fzn_reconcile_object size=5..2050 mutate=Shifting repr=ValueConverted
   fzn_reconcile_object.len               offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

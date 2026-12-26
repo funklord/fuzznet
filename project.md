@@ -104175,8 +104175,8 @@ none per rule), message and attachment rules' fetches, named files (sec 1821, wh
 the files' steps after `named_pass` asks it), file catalog pulls (sec 2056), stream and load
 watches, calls at the estate or a group, alarms. A push carries no rule: the pusher does not know
 which of the receiver's rules wants it, so the receiver counts the bytes it kept -- and, since sec
-2099, each piece it takes as served for the rule that took it -- and the pusher's sending is
-unattributed.
+2099, each piece it takes as served for the rule that took it -- and, since sec 2102, names that
+rule in its answer, so the pusher counts its sending for it too.
 
 *Rejected:* the rule's id in the version 3 envelope itself -- a round with no name (a build
 without a log file) would then send none; a rule's index or a store key as its id -- one rule
@@ -105127,12 +105127,10 @@ pushed, refused ones too -- a rule would be charged for what it turned away, a s
 for every push it refuses; the test's expectation loosened to the bytes stored -- moved is the
 measure the budget judges, and the rule's real moved bytes were not counted.
 
-**Left:** the pusher still counts its pushing against no rule. A root judging a device's lone
-suspension (sec 2081) reads its own measured day of the device's rule, and a rule fed only by
-the root's pushes shows nothing there, so the root would not take it up. Counting it at the
-pusher needs the receiver to name the rule in its answer (`fzn_reconcile_item_took`), a wire
-change, not made here. The other kinds pushed (messages, records) count nothing per rule yet,
-as sec 2068 says; they take `pushed` when they are counted.
+**Left:** the pusher counting its pushing for the receiver's rule -- closed by sec 2102: the
+receiver names the rule in its answer, and a root takes up a device's suspension of a rule fed
+only by its pushes. The other kinds pushed (messages, records) count nothing per rule yet, as
+sec 2068 says; they take `pushed` when they are counted.
 
 **Tests:** `buckets_test` `test_a_push_tells_its_kind`: two small items, one in pieces and one
 of a month not wanted pushed; the kind told of each piece it took, by month, and of nothing for
@@ -105293,3 +105291,82 @@ sentence is gone. Without the change the bar asked 469 of 411 and the check fail
 `call-bar-phone-answer-long`, `call-bar-phone-width-unread`.
 
 **Left for sec 2101:** fuzzypickles to look at it on the phone at 420 dpi with a long name.
+
+## 2102. A pushed piece's rule named in its answer, and counted by the pusher too, 2026-12-26 {#rule-load-pusher}
+
+Status:  settled 2026-12-26
+Decides: rule-load-pusher
+
+Sec 2099 left the pusher counting its pushing against no rule. Since then the receiver of a
+pushed log copy counted each piece it took as served for the rule that holds its month there,
+and the host that pushed it counted nothing for any rule. So a rule fed by pushes showed little
+or nothing in the pusher's measured day, and a root judging a device's lone suspension (sec
+2081) -- which it takes up only where its own day of the rule is past the budget, or another
+host says it heavy -- did not take up a device's suspension of a rule the root fed by pushing.
+`tool/live_rule_budget.py` showed it: with copies coming both ways, c failed in 3 of 7 runs
+with "A never read B's suspension: 'ok absent'"; phases a to h fetch only since sec 2099.
+
+**Nothing on the wire said it already.** A push names no rule (the cause envelope of sec 2068
+carries the asker's rule, and the pusher has none), and the receiver's rules for another host's
+copies are its own selection of the estate's (`fzn_log_buckets_holder`: the first keep that
+covers the month for that source, else a log policy that keeps, else the default), with its own
+suspensions; the pusher could only guess it.
+
+**Built:**
+
+- **Two messages** (`node/reconcile_wire.situ`): `item_put_ruled` (25), `item_put`'s layout,
+  its type apart, asking which rule takes the piece; and `item_took_ruled` (26), `item_took`
+  and `ruled` (0 or 1) and the rule's eight-byte id (sec 2068's), all zero where none.
+- **The receiver names the rule.** The kind's `pushed` (sec 2099) gives the rule it counted the
+  piece for (`node/reconcile.h`; the daemon's `logs_pushed`, the same id `metered_remote`
+  counts as served), and `answer_put` answers a ruled piece with it -- named exactly for the
+  pieces it counts there, and for nothing it answered held, not wanted or out of order, so
+  both ends count the same pieces.
+- **The pusher counts it**: `fzn_reconcile_sent_t` gains `took_for`; with it set,
+  `fzn_reconcile_push` sends each piece ruled and tells `took_for` each rule named, with the
+  piece's bytes and its answer's. The daemon's log push counts them as a fetch's asks are
+  counted (`FZN_RULE_ASKS`, `_UP`, `_DOWN`, and the meter's rule row), an id alone here, whose
+  own host judges it (sec 2081 skips another host's rule). Said at TRACE a piece, and at DEBUG
+  a push (`node/rule-load`).
+- **A host from before** answers `item_put_ruled` in words, as any message it does not know:
+  that piece is sent again as `item_put`, and the rest of that push as ever, counted for no
+  rule (`tally.unnamed_peer`, said at DEBUG). One empty piece more a kind and peer a round.
+  A host from before is never sent the new answer: only a ruled piece gets one.
+
+The pusher's bytes are the piece and its answer as the exchange makes them, without the
+envelope of names `caller_wrap` puts round them (some tens of bytes), which the receiver's
+served bytes include; the two days agree to that.
+
+*Rejected:* naming the rule in every `item_took` -- a pusher from before reads only the
+40-byte answer and would refuse every push; a flag in `item_put` -- a receiver from before
+reads it exactly and would refuse the piece; the pusher working out the receiver's rule from
+the estate's rules -- it cannot see the receiver's own selection or its suspensions, and a guess
+counted is worse than nothing; asking once a bucket in a message of its own -- a round trip
+more for every bucket pushed, where the answer already goes back; counting the pusher's
+sending as served -- it asked, and served nothing.
+
+**Left:** the other kinds pushed (messages, records) still count nothing per rule (sec 2068);
+they name theirs once they are counted, through the same `pushed`.
+
+**Tests:** `buckets_test` `test_a_push_counted_for_the_peers_rule`: two small items and one in
+pieces pushed counting, and one of a month not wanted; the pusher told of every piece the
+receiver's kind counted, by the rule of its month, with its bytes and its answer's, and of
+nothing else; a receiver from before, answering the ruled piece in words, pushed to as ever
+after one such answer, naming nothing; a push that counts nothing asks no rule. The vectors
+gain a ruled push and its answer. `tool/live_rule_budget.py` i: A, only pushing, counts asks
+and moved bytes for B's rule; B suspends that rule alone and A takes it up for the estate (`auto
+by` B). Sabotage: `reconcile-took-names-no-rule`, `reconcile-push-asks-no-rule`,
+`reconcile-older-peer-not-pushed` (buckets_test), `daemon-push-not-counted-for-rule`
+(live_rule_budget i); `reconcile-push-not-told` follows the code it holds.
+
+**Measured** (the ml350 at a load of 55 to 65, copies side by side): 16 of 16 passed a to i, in
+two rounds of 8 each beside three sabotaged copies; in i A counted 5 to 36 pushes for B's rule,
+the pieces B counted served or one more (B read first, A a moment after), and 7.6 to 42 KB moved
+against B's 4.8 to 46 KB -- B's served bytes carry the names' envelope, about 100 bytes a piece
+-- and took up B's suspension each time. With
+`daemon-push-not-counted-for-rule` applied, 3 of 3 failed at A counting nothing, and 3 more with
+that check left out failed at "A never took up B's suspension: 'ok absent'", A having no count
+of the rule. Across versions, A only pushing: a fuzznetd of this section pushing to one from
+before (e867f4e8) is answered in words once and pushed to as ever, B keeping 7.8 KB of copies
+and A counting nothing for its rule; one from before pushing to this one, B keeps 7.7 KB and
+counts it served, as sec 2099 does.

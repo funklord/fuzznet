@@ -36,6 +36,8 @@ enum fzn_reconcile_type : u8 {
 	class_sums_query = 22, // "That class's ids, summed by bucket." sec 2093.
 	class_sums    = 23,  // "These sums, of this many."
 	class_bucket_ids_query = 24, // "That class's ids in these buckets, from this one." `ids` answers.
+	item_put_ruled = 25, // "Take this item, these bytes of it, and say for which rule." sec 2102.
+	item_took_ruled = 26, // "Of it I hold so much -- and took this piece for this rule."
 }
 
 // What a receiver says of an item pushed to it, sec 569.
@@ -263,6 +265,40 @@ struct fzn_reconcile_item_took {
 	u8                  id[32];
 	fzn_reconcile_took  took;
 	u32                 held;               // bytes held of it, for `more`
+}
+
+// ---- a push counted for the receiver's rule, sec 2102 ---------------------
+//
+// A push names no rule: the pusher does not know which of the receiver's
+// rules wants it. The receiver counts each piece it takes against the rule
+// that holds its bucket there (sec 2099); a pusher that asks with
+// `item_put_ruled` -- `item_put`'s layout, its type apart -- is answered
+// `item_took_ruled`, naming that rule's id (node/rule_load.h's, 8 bytes)
+// for a piece taken, so it counts the bytes it pushed for the same rule. A
+// host from before answers the type in words, and is pushed to as ever.
+
+struct fzn_reconcile_item_put_ruled {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = item_put_ruled];
+	u8                  kind    [max = 3];
+	u8                  subject[32];
+	u32                 month;
+	u8                  id[32];
+	u32                 total   [min = 1, max = 67108864]; // the item's length
+	u32                 offset;             // where these bytes start
+	u16                 len;
+	u8                  bytes[len];
+}
+
+struct fzn_reconcile_item_took_ruled {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = item_took_ruled];
+	u8                  kind    [max = 3];
+	u8                  id[32];
+	fzn_reconcile_took  took;
+	u32                 held;               // bytes held of it, for `more`
+	u8                  ruled   [max = 1];  // 1: this piece was taken for `rule`
+	u8                  rule[8];            // all zero where `ruled` is 0
 }
 
 // WHETHER A HOST HAS WHAT ANOTHER IS ABOUT TO GIVE UP, sec 1883: rows of one

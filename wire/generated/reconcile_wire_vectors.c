@@ -458,6 +458,63 @@ static void test_fzn_reconcile_row_put_two(void **state)
 	situ_check_bytes(buf, vector_fzn_reconcile_row_put_two, sizeof(buf));
 }
 
+/* fzn_reconcile_item_put_ruled / two */
+static const uint8_t vector_fzn_reconcile_item_put_ruled_two[83u] = {
+	0x06, 0x19, 0x00, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x00, 0x00, 0x00, 0x02, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x61, 0x62,
+};
+
+static void test_fzn_reconcile_item_put_ruled_two(void **state)
+{
+	uint8_t     buf[83u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_reconcile_item_put_ruled_two, sizeof(buf));
+	situ_msg_init(&msg, buf, 83u);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_item_put_ruled_view(&msg, 0, 83u, &view), SITU_OK);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_item_put_ruled_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_reconcile_wire_fzn_reconcile_item_put_ruled_version_set(view, fzn_reconcile_wire_fzn_reconcile_item_put_ruled_version_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_put_ruled_type_set(view, fzn_reconcile_wire_fzn_reconcile_item_put_ruled_type_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_put_ruled_kind_set(view, fzn_reconcile_wire_fzn_reconcile_item_put_ruled_kind_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_put_ruled_month_set(view, fzn_reconcile_wire_fzn_reconcile_item_put_ruled_month_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_put_ruled_total_set(view, fzn_reconcile_wire_fzn_reconcile_item_put_ruled_total_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_put_ruled_offset_set(view, fzn_reconcile_wire_fzn_reconcile_item_put_ruled_offset_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_put_ruled_len_set(&msg, view, fzn_reconcile_wire_fzn_reconcile_item_put_ruled_len_get(view));
+	situ_check_bytes(buf, vector_fzn_reconcile_item_put_ruled_two, sizeof(buf));
+}
+
+/* fzn_reconcile_item_took_ruled / kept */
+static const uint8_t vector_fzn_reconcile_item_took_ruled_kept[FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_SIZE_FIXED] = {
+	0x06, 0x1A, 0x00, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44,
+};
+
+static void test_fzn_reconcile_item_took_ruled_kept(void **state)
+{
+	uint8_t     buf[FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_reconcile_item_took_ruled_kept, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_SIZE_FIXED);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_item_took_ruled_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_item_took_ruled_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_reconcile_wire_fzn_reconcile_item_took_ruled_version_set(view, fzn_reconcile_wire_fzn_reconcile_item_took_ruled_version_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_took_ruled_type_set(view, fzn_reconcile_wire_fzn_reconcile_item_took_ruled_type_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_took_ruled_kind_set(view, fzn_reconcile_wire_fzn_reconcile_item_took_ruled_kind_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_took_ruled_took_set(view, fzn_reconcile_wire_fzn_reconcile_item_took_ruled_took_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_took_ruled_held_set(view, fzn_reconcile_wire_fzn_reconcile_item_took_ruled_held_get(view));
+	fzn_reconcile_wire_fzn_reconcile_item_took_ruled_ruled_set(view, fzn_reconcile_wire_fzn_reconcile_item_took_ruled_ruled_get(view));
+	situ_check_bytes(buf, vector_fzn_reconcile_item_took_ruled_kept, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -474,6 +531,8 @@ int main(void)
 		situ_check_case(test_fzn_reconcile_card_query_ask),
 		situ_check_case(test_fzn_reconcile_card_two),
 		situ_check_case(test_fzn_reconcile_row_put_two),
+		situ_check_case(test_fzn_reconcile_item_put_ruled_two),
+		situ_check_case(test_fzn_reconcile_item_took_ruled_kept),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

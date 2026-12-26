@@ -59,7 +59,11 @@ typedef enum fzn_reconcile_type {
 	 * buckets that differ, answered as IDS. */
 	FZN_RECONCILE_CLASS_SUMS_QUERY = 22,
 	FZN_RECONCILE_CLASS_SUMS = 23,
-	FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY = 24
+	FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY = 24,
+	/* A push asking for the rule that takes it, and the answer naming it,
+	 * sec 2102. */
+	FZN_RECONCILE_ITEM_PUT_RULED = 25,
+	FZN_RECONCILE_ITEM_TOOK_RULED = 26
 } fzn_reconcile_type_t;
 
 /* What a receiver says of a pushed item: `node/reconcile_wire.situ`'s
@@ -99,6 +103,9 @@ typedef enum fzn_reconcile_has {
 #define FZN_RECONCILE_ITEM_HEAD_LEN 45u
 #define FZN_RECONCILE_ITEM_PUT_HEAD_LEN 81u
 #define FZN_RECONCILE_ITEM_TOOK_LEN 40u
+#define FZN_RECONCILE_ITEM_TOOK_RULED_LEN 49u
+/* A rule's id as a receiver names it, node/rule_load.h's FZN_RULE_ID_LEN. */
+#define FZN_RECONCILE_RULE_LEN 8u
 #define FZN_RECONCILE_CLASS_SUMS_QUERY_LEN 5u
 #define FZN_RECONCILE_CLASS_SUMS_HEAD_LEN 9u
 #define FZN_RECONCILE_CLASS_BUCKET_IDS_QUERY_LEN 137u
@@ -324,8 +331,10 @@ typedef struct fzn_reconcile_filer {
 	 * not know which of this node's rules wants it -- so the kind is told,
 	 * to count the request that carried it against the rule that holds its
 	 * bucket here. Not for a piece answered held, not wanted or out of
-	 * order. NULL where nobody counts. */
-	void (*pushed)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month);
+	 * order. 1 with that rule's id in `rule`, which a pusher that asked
+	 * is answered (sec 2102); 0 names none. NULL where nobody counts. */
+	int (*pushed)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+	              uint8_t rule[FZN_RECONCILE_RULE_LEN]);
 } fzn_reconcile_filer_t;
 
 typedef struct fzn_reconcile_bucket_tally {
@@ -339,6 +348,10 @@ typedef struct fzn_reconcile_bucket_tally {
 	size_t waiting;  /* items filed whose key, or writer, is not here yet */
 	size_t refused;  /* items judged and refused, or not their id */
 	size_t full;     /* 1 when either side has too many buckets to list */
+	/* PUSHED FOR THE PEER'S RULES, sec 2102: pieces whose answer named the
+	 * rule that took them, and 1 where the peer answered ITEM_PUT_RULED in
+	 * words, a host from before. */
+	size_t named, unnamed_peer;
 } fzn_reconcile_bucket_tally_t;
 
 /* ONE KIND WITH ONE PEER: its buckets compared, and where one differs, its
@@ -399,11 +412,21 @@ fzn_reconcile_err_t fzn_reconcile_push_one(const fzn_buckets_t *b, fzn_buckets_k
  * `held` it had, `refused`, and `passed` its rules would not hold. */
 /* WHAT A PUSHER IS TOLD OF EACH ITEM THE PEER KEPT, sec 569: what the
  * kind owes beside it -- for a line, its month's key, which the peer has
- * no stream of this node's to learn it from. */
+ * no stream of this node's to learn it from. KEPT may be NULL.
+ *
+ * AND OF EACH PIECE THE PEER TOOK FOR ONE OF ITS RULES, sec 2102: with
+ * TOOK_FOR set the pieces are sent as ITEM_PUT_RULED, and for each the peer
+ * answers naming the rule that took it, TOOK_FOR is told that rule's id,
+ * the piece's bytes as sent and its answer's -- what the peer counts as
+ * served for the rule -- so the pusher counts them for it too. A peer from
+ * before, answering the message in words, is sent the piece again as
+ * ITEM_PUT and the rest of that push as ever, and names nothing. NULL
+ * pushes as ever. */
 typedef struct fzn_reconcile_sent {
 	void (*kept)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
 	             const uint8_t *item, size_t len);
 	void *ctx;
+	void (*took_for)(void *ctx, const uint8_t rule[FZN_RECONCILE_RULE_LEN], size_t sent, size_t answered);
 } fzn_reconcile_sent_t;
 
 fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_t kind,

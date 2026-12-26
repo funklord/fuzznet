@@ -736,8 +736,8 @@ static uint8_t sender_a[FZN_PUBKEY_LEN];
  * changes a byte of the next piece in flight; `drop` > 0 loses that many
  * puts unanswered, as a hop broken off. */
 static struct receiving {
-	int taking, flip, drop;
-	size_t puts, bytes, pieces;
+	int taking, flip, drop, older;
+	size_t puts, bytes, pieces, ruled, unknown;
 } receiving;
 
 /* THE PIECES B'S KIND WAS TOLD IT TOOK, sec 2099, by month. */
@@ -746,13 +746,25 @@ static struct {
 	uint32_t first_month;
 } pushed;
 
-static void note_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month)
+/* B'S RULE FOR A MONTH, in the test: the month's four bytes, twice. */
+static void rule_of_month(uint32_t month, uint8_t rule[FZN_RECONCILE_RULE_LEN])
+{
+	unsigned i;
+
+	for (i = 0; i < FZN_RECONCILE_RULE_LEN; i++)
+		rule[i] = (uint8_t)(month >> (8u * (3u - i % 4u)));
+}
+
+static int note_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                       uint8_t rule[FZN_RECONCILE_RULE_LEN])
 {
 	(void)ctx;
 	(void)subject;
 	pushed.calls++;
 	if (month >= pushed.first_month && month - pushed.first_month < 4u)
 		pushed.of_month[month - pushed.first_month]++;
+	rule_of_month(month, rule);
+	return 1;
 }
 
 static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -770,7 +782,20 @@ static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
 	srv.hash = &HASH;
 	srv.takers[FZN_BUCKETS_MESSAGES] = receiving.taking ? &filer : NULL;
 	srv.sender = sender_a;
-	if (request_len >= 2u && request[1] == FZN_RECONCILE_ITEM_PUT) {
+	/* A PIECE ASKING FOR ITS RULE, sec 2102: a host from before answers it
+	 * in words, as one it does not know. */
+	if (request_len >= 2u && request[1] == FZN_RECONCILE_ITEM_PUT_RULED) {
+		receiving.ruled++;
+		if (receiving.older) {
+			static const char words[] = "error unknown request";
+
+			receiving.unknown++;
+			memcpy(reply, words, sizeof(words) - 1u);
+			*reply_len = sizeof(words) - 1u;
+			return 1;
+		}
+	}
+	if (request_len >= 2u && (request[1] == FZN_RECONCILE_ITEM_PUT || request[1] == FZN_RECONCILE_ITEM_PUT_RULED)) {
 		receiving.puts++;
 		if (request_len > FZN_RECONCILE_ITEM_PUT_HEAD_LEN) {
 			receiving.bytes += request_len - FZN_RECONCILE_ITEM_PUT_HEAD_LEN;
@@ -877,6 +902,99 @@ static void test_a_push_tells_its_kind(void)
 	pushed.first_month = 780u;
 	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK && pushed.calls == 0u,
 	      "a push that took nothing told the kind of a piece");
+	wanted_months_below = 0;
+}
+
+/* WHAT A's PUSH WAS TOLD OF B's RULES, sec 2102. */
+static struct {
+	size_t calls, of_month[4], sent, answered, odd;
+} took_for;
+
+static void note_took_for(void *ctx, const uint8_t rule[FZN_RECONCILE_RULE_LEN], size_t sent, size_t answered)
+{
+	const uint32_t month = ((uint32_t)rule[0] << 24) | ((uint32_t)rule[1] << 16) | ((uint32_t)rule[2] << 8) | rule[3];
+	uint8_t want[FZN_RECONCILE_RULE_LEN];
+
+	(void)ctx;
+	rule_of_month(month, want);
+	took_for.calls++;
+	took_for.sent += sent;
+	took_for.answered += answered;
+	if (memcmp(rule, want, sizeof(want)) != 0 || month < 780u || month - 780u >= 4u
+	    || answered != FZN_RECONCILE_ITEM_TOOK_RULED_LEN)
+		took_for.odd++;
+	else
+		took_for.of_month[month - 780u]++;
+}
+
+static fzn_reconcile_err_t push_a_to_b_counted(fzn_reconcile_bucket_tally_t *t)
+{
+	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
+	const fzn_reconcile_sent_t sent = { NULL, NULL, note_took_for };
+
+	return fzn_reconcile_push(&A, FZN_BUCKETS_MESSAGES, NULL, NULL, &sent, to_b, NULL, reply, sizeof(reply), t);
+}
+
+/* THE PUSHER COUNTS FOR THE RECEIVER'S RULE, sec 2102: each piece B takes,
+ * B names the rule that took it in its answer, and A is told that rule with
+ * the piece's bytes and its answer's -- for every piece B's kind counted, by
+ * its month's rule, and for nothing B did not take. A push that does not
+ * count asks no rule. B from before, answering the ruled piece in words, is
+ * pushed to as ever after one such answer, and names nothing. */
+static void test_a_push_counted_for_the_peers_rule(void)
+{
+	uint8_t s1[FZN_PUBKEY_LEN], s2[FZN_PUBKEY_LEN], s3[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t t;
+	int all = 1, older;
+
+	for (older = 0; older < 2; older++) {
+		fresh();
+		memset(sender_a, 0xa0, sizeof(sender_a));
+		memset(refused_subject, 0xff, sizeof(refused_subject));
+		memset(&receiving, 0, sizeof(receiving));
+		memset(&pushed, 0, sizeof(pushed));
+		memset(&took_for, 0, sizeof(took_for));
+		pushed.first_month = 780u;
+		receiving.taking = 1;
+		receiving.older = older;
+		wanted_months_below = 783;
+		subject_of(s1, 40);
+		subject_of(s2, 41);
+		subject_of(s3, 42);
+		all &= add_n(&A, s1, 780u, 0u, 25u) && add_n(&A, s1, 780u, 1u, 25u) && add_n(&A, s1, 780u, 2u, 25u);
+		all &= add_n(&B, s1, 780u, 1u, 25u);
+		all &= add_n(&A, s2, 781u, 400u, FZN_BUCKETS_ITEM_MAX);
+		all &= add_n(&A, s3, 783u, 401u, 25u);
+		CHECK(all, "fixture: two small items B lacks, one in pieces, one of a month B does not want");
+		CHECK(push_a_to_b_counted(&t) == FZN_RECONCILE_OK && t.sent == 3u && pushed.calls == receiving.pieces,
+		      "the push counted for B's rules did not bring B up");
+		if (!older) {
+			if (took_for.calls != pushed.calls || t.named != pushed.calls || took_for.odd
+			    || took_for.of_month[0] != pushed.of_month[0] || took_for.of_month[1] != pushed.of_month[1]
+			    || took_for.of_month[3] != 0u
+			    || took_for.sent != receiving.bytes + pushed.calls * FZN_RECONCILE_ITEM_PUT_HEAD_LEN)
+				fprintf(stderr, "    told of %zu (%zu named, %zu odd, %zu+%zu by month) of %zu taken; %zu bytes "
+				        "sent of %zu\n", took_for.calls, t.named, took_for.odd, took_for.of_month[0],
+				        took_for.of_month[1], pushed.calls, took_for.sent,
+				        receiving.bytes + pushed.calls * FZN_RECONCILE_ITEM_PUT_HEAD_LEN);
+			CHECK(took_for.calls == pushed.calls && t.named == pushed.calls && !took_for.odd
+			              && took_for.of_month[0] == pushed.of_month[0] && took_for.of_month[1] == pushed.of_month[1]
+			              && took_for.of_month[3] == 0u && !t.unnamed_peer
+			              && took_for.sent == receiving.bytes + pushed.calls * FZN_RECONCILE_ITEM_PUT_HEAD_LEN
+			              && took_for.answered == pushed.calls * FZN_RECONCILE_ITEM_TOOK_RULED_LEN,
+			      "A was not told of each piece B took by the rule B took it for, with its bytes, and only those");
+		} else {
+			CHECK(t.unnamed_peer == 1u && receiving.unknown == 1u && receiving.ruled == 1u && took_for.calls == 0u
+			              && t.named == 0u,
+			      "B from before was not pushed to as ever after one answer in words, naming nothing");
+		}
+	}
+	/* NOT COUNTING, NOT ASKING. */
+	memset(&receiving, 0, sizeof(receiving));
+	receiving.taking = 1;
+	(void)add_n(&A, s1, 780u, 3u, 25u);
+	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK && t.sent == 1u && receiving.ruled == 0u,
+	      "a push that counts nothing asked for the rule");
 	wanted_months_below = 0;
 }
 
@@ -1710,6 +1828,7 @@ int main(void)
 	test_a_gate_serves_only_what_it_may();
 	test_a_push_brings_a_peer_up();
 	test_a_push_tells_its_kind();
+	test_a_push_counted_for_the_peers_rule();
 	test_what_is_settled_is_not_asked_again();
 	test_a_bucket_is_gone_on_with();
 	test_ids_served_leave_the_buckets_room();

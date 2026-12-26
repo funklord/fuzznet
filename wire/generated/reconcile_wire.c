@@ -1347,6 +1347,129 @@ situ_err_t fzn_reconcile_wire_fzn_reconcile_item_took_validate(situ_view_t view)
 	return fzn_reconcile_wire_fzn_reconcile_item_took_check(view, NULL);
 }
 
+situ_err_t fzn_reconcile_wire_fzn_reconcile_item_put_ruled_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_item_put_ruled.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_put_ruled_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_put_ruled.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_item_put_ruled_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_put_ruled.type [must_eq = 25] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_put_ruled_type_get(view) != 25) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_put_ruled.kind [max = 3] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_put_ruled_kind_get(view) > 3) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_KIND_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_put_ruled.total [min = 1] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_put_ruled_total_get(view) < 1) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_TOTAL_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_put_ruled.total [max = 67108864] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_put_ruled_total_get(view) > 67108864) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_TOTAL_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_put_ruled.bytes: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 81u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 79u))))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_PUT_RULED_BYTES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_item_put_ruled_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_item_put_ruled_check(view, NULL);
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_item_took_ruled_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_item_took_ruled.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_took_ruled_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_took_ruled.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_item_took_ruled_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_took_ruled.type [must_eq = 26] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_took_ruled_type_get(view) != 26) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_took_ruled.kind [max = 3] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_took_ruled_kind_get(view) > 3) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_KIND_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_took_ruled.took: `fzn_reconcile_took` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_took_is_known(fzn_reconcile_wire_fzn_reconcile_item_took_ruled_took_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_TOOK_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_item_took_ruled.ruled [max = 1] */
+	if (fzn_reconcile_wire_fzn_reconcile_item_took_ruled_ruled_get(view) > 1) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEM_TOOK_RULED_RULED_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_item_took_ruled_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_item_took_ruled_check(view, NULL);
+}
+
 situ_err_t fzn_reconcile_wire_fzn_reconcile_row_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
